@@ -15,7 +15,7 @@ import (
 // optional C library. An empty OS or Arch stands for the host's.
 type Target struct {
 	OS   string // darwin, ios, iossimulator, linux, android, openbsd, freebsd, netbsd, windows, wasi, or none
-	Arch string // amd64, arm64, riscv64 (with linux, the BSDs and none), arm and riscv32 (with none alone), or wasm32 (with wasi alone)
+	Arch string // amd64, arm64, riscv64 (with linux, the BSDs and none), arm (with linux and none), 386 (with linux alone), riscv32 (with none alone), or wasm32 (with wasi alone)
 	// Libc is "" for the system's usual C library (glibc on Linux) or
 	// "musl". It chooses the C toolchain's triple and separates the
 	// object cache; file selection and @build do not see it, because no
@@ -25,7 +25,7 @@ type Target struct {
 }
 
 var knownOS = map[string]bool{"darwin": true, "linux": true, "android": true, "ios": true, "iossimulator": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true, "wasi": true}
-var knownArch = map[string]bool{"amd64": true, "arm64": true, "riscv64": true, "wasm32": true, "arm": true, "riscv32": true}
+var knownArch = map[string]bool{"amd64": true, "arm64": true, "riscv64": true, "wasm32": true, "arm": true, "riscv32": true, "386": true}
 
 // Pairs says whether an OS and an architecture make a target: WASI is
 // WebAssembly's, and WebAssembly has no other system here; riscv64 is
@@ -44,9 +44,17 @@ func Pairs(os, arch string) bool {
 	if arch == "riscv64" {
 		return os == "linux" || os == "freebsd" || os == "openbsd" || os == "netbsd" || os == "none"
 	}
-	if arch == "arm" || arch == "riscv32" {
-		// The microcontrollers, freestanding: a Cortex-M4 and rv32imac.
+	if arch == "arm" {
+		// An armv7 Linux, and freestanding a Cortex-M4.
+		return os == "linux" || os == "none"
+	}
+	if arch == "riscv32" {
+		// rv32imac, a microcontroller's, freestanding.
 		return os == "none"
+	}
+	if arch == "386" {
+		// i686 Linux with SSE2 (docs/targets.md, step 9).
+		return os == "linux"
 	}
 	return (os == "wasi") == (arch == "wasm32")
 }
@@ -210,8 +218,14 @@ func Parse(s string) (Target, error) {
 		if arch == "riscv64" {
 			return Target{}, fmt.Errorf("target %q: riscv64 is built for linux, freebsd, openbsd, netbsd and none only (as in linux/riscv64)", s)
 		}
-		if arch == "arm" || arch == "riscv32" {
+		if arch == "arm" {
+			return Target{}, fmt.Errorf("target %q: arm is built for linux (armv7) and none (a Cortex-M4) only: linux/arm, none/arm", s)
+		}
+		if arch == "riscv32" {
 			return Target{}, fmt.Errorf("target %q: %s is built freestanding only, for a microcontroller: none/%s", s, arch, arch)
+		}
+		if arch == "386" {
+			return Target{}, fmt.Errorf("target %q: 386 is built for linux only: linux/386", s)
 		}
 		return Target{}, fmt.Errorf("target %q: %s does not run on %s (WebAssembly is wasi/wasm32)", s, osName, arch)
 	}
@@ -234,13 +248,23 @@ func knownList() string {
 	return strings.Join(names, ", ") + ", and linux-musl/ARCH"
 }
 
+// MaxScalarAlign is the most a scalar is aligned to inside a struct, or
+// 0 for its own size: the i386 System V ABI aligns the 8-byte numbers
+// to 4 there.
+func (t Target) MaxScalarAlign() int64 {
+	if t.Resolve().Arch == "386" {
+		return 4
+	}
+	return 0
+}
+
 // PointerBits is the width of a pointer on the target: 64, but for
 // wasm32's 32. Every architecture is little-endian.
 func (t Target) PointerBits() int {
 	switch t.Resolve().Arch {
 	case "amd64", "arm64", "riscv64":
 		return 64
-	case "wasm32", "arm", "riscv32":
+	case "wasm32", "arm", "riscv32", "386":
 		return 32
 	}
 	return 0
@@ -269,9 +293,15 @@ func (t Target) cArch() string {
 	if t.Arch == "wasm32" || t.Arch == "riscv64" || t.Arch == "riscv32" {
 		return t.Arch
 	}
-	if t.Arch == "arm" {
+	if t.Arch == "arm" && t.OS == "none" {
 		// A Cortex-M runs Thumb alone.
 		return "thumbv7em"
+	}
+	if t.Arch == "arm" {
+		return "arm"
+	}
+	if t.Arch == "386" {
+		return "i686"
 	}
 	return "x86_64"
 }
@@ -281,6 +311,13 @@ func (t Target) Triple() string {
 	t = t.Resolve()
 	switch t.OS {
 	case "linux":
+		if t.Arch == "arm" {
+			// The hard-float EABI's, as Debian names its armhf.
+			if t.Libc == "musl" {
+				return "arm-linux-musleabihf"
+			}
+			return "arm-linux-gnueabihf"
+		}
 		if t.Libc == "musl" {
 			return t.cArch() + "-linux-musl"
 		}
@@ -330,6 +367,19 @@ func (t Target) ZigTriple() string {
 	t = t.Resolve()
 	switch t.OS {
 	case "linux":
+		if t.Arch == "arm" {
+			if t.Libc == "musl" {
+				return "arm-linux-musleabihf"
+			}
+			return "arm-linux-gnueabihf"
+		}
+		if t.Arch == "386" {
+			// zig spells i386 x86.
+			if t.Libc == "musl" {
+				return "x86-linux-musl"
+			}
+			return "x86-linux-gnu"
+		}
 		if t.Libc == "musl" {
 			return t.cArch() + "-linux-musl"
 		}

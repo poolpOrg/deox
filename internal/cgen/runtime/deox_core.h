@@ -91,6 +91,9 @@ typedef uint8_t dx_u8;
 typedef uint16_t dx_u16;
 typedef uint32_t dx_u32;
 typedef uint64_t dx_u64;
+/* A 64-bit word known to be 8-aligned, which i386 does not assume of a
+ * uint64_t: an atomic on one is lock-free there too. */
+typedef uint64_t dx_u64_aligned __attribute__((aligned(8)));
 /* i128 and u128 are the C compiler's __int128, which no 32-bit target's
  * GCC has: there, or with DX_NO_INT128, the runtime is built without
  * them (docs/targets.md, step 5). */

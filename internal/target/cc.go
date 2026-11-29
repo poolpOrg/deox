@@ -30,6 +30,20 @@ func (t Target) CFlags() []string {
 	if t.Resolve().OS == "windows" {
 		flags = append(flags, "-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00")
 	}
+	if r := t.Resolve(); r.OS == "linux" && r.Arch == "386" {
+		// i686 with SSE2's floats, not the x87's wider ones, so that a
+		// double is rounded as everywhere else; 64-bit files and times.
+		flags = append(flags, "-march=i686", "-msse2", "-mfpmath=sse", "-D_FILE_OFFSET_BITS=64", "-D_TIME_BITS=64")
+	}
+	if r := t.Resolve(); r.OS == "linux" && r.Arch == "arm" {
+		// armv7 with VFPv3 and the hard-float convention, Thumb-2:
+		// Debian's armhf, whatever level a compiler defaults to.
+		flags = append(flags, "-march=armv7-a", "-mfpu=vfpv3-d16", "-mfloat-abi=hard", "-mthumb")
+		// A 32-bit C library's off_t and time_t are 32 bits unless asked:
+		// files past 2 GiB and times past 2038 are a size's and an
+		// offset's, as SPEC 4.1 says.
+		flags = append(flags, "-D_FILE_OFFSET_BITS=64", "-D_TIME_BITS=64")
+	}
 	return flags
 }
 
@@ -132,7 +146,8 @@ func (t Target) ThreadFlags() []string {
 // no DLL but the system's; Winsock and the system's random generator;
 // and a main thread stack of 8 MiB, which is what the other systems
 // give and foreign code is promised (SPEC §6.1), where Windows gives
-// 1 MiB. On macOS: no folding of functions whose code is the same,
+// 1 MiB. On i386: libatomic, for the 8-byte atomics. On macOS: no
+// folding of functions whose code is the same,
 // which the linker there does to an optimised program. A folded
 // function keeps one of its names, and a panic's trace, a profile and
 // a task dump name functions by address: the pieces the compiler moves
@@ -148,6 +163,11 @@ func (t Target) LDFlags() []string {
 	case "android":
 		// A panic's message goes to logcat too (deox.c, dx_panic_log).
 		return []string{"-llog"}
+	}
+	if t.Resolve().Arch == "386" {
+		// An 8-byte atomic on i386, whose 8-byte numbers are aligned to
+		// 4 in a struct, is libatomic's call (cmpxchg8b within).
+		return []string{"-latomic"}
 	}
 	return nil
 }

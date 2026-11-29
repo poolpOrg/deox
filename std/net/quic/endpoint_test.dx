@@ -1,0 +1,221 @@
+// QUIC over UDP on the loopback: an echo server whose streams run
+// under a task scope and a client on many streams, a stream dropped
+// before its end reset at the peer, a client made to prove its address
+// with a Retry, the stop channel, closing, and a certificate the client
+// does not trust.
+
+import "crypto/x509"
+import "io"
+import "sync"
+import "task"
+import "time"
+
+fn server_cfg(p: Pki) -> ServerConfig {
+    let mut chain = List[x509.Certificate]()
+    chain.push(p.leaf.copy())
+    return ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
+}
+
+fn client_cfg(p: Pki) -> ClientConfig {
+    let mut roots = x509.pool()
+    roots.add(p.root)
+    let mut c = config(h3())
+    c.name = "www.example.test"
+    c.roots = roots
+    return c
+}
+
+// Reads a stream to its end and sends it all back.
+fn echo(s: own Stream) -> Result[int, io.Error] {
+    let mut st = s
+    let data = io.read_all(&st)?
+    st.write(data)?
+    st.close_write()
+    return Ok(data.len() as int)
+}
+
+// Serves a connection: each stream the client opens echoed in a child
+// of a scope, which ends with the connection.
+fn serve_conn(c: own Conn) -> Result[int, prelude.Error] {
+    let mut served = 0
+    with sc = task.scope() {
+        loop {
+            match c.accept_stream() {
+                Ok(s)  => {
+                    // The child takes the stream off a channel: a closure
+                    // cannot give away what it captured.
+                    let handoff = chan Stream(1)
+                    handoff <- s
+                    sc.start(fn() -> Result[int, prelude.Error] {
+                        let st = (<-handoff) or return Ok(0)
+                        return Ok(echo(st)?)
+                    })
+                    served += 1
+                }
+                Err(_) => break
+            }
+        }
+        discard sc.wait()
+    }
+    return Ok(served)
+}
+
+fn accept_and_serve(l: own Listener) {
+    loop {
+        match l.accept() {
+            Ok(c)  => { spawn serve_task(c) }
+            Err(_) => return
+        }
+    }
+}
+
+fn serve_task(c: own Conn) {
+    discard serve_conn(c)
+}
+
+fn round_trip(c: Conn, k: int) -> Result[int, io.Error] {
+    let mut s = c.open_stream() or return Err(io.Error.data("no stream"))
+    let msg = pattern(k as u64, 20000 + 997 * k as size, false)
+    s.write(msg)?
+    s.close_write()
+    let back = io.read_all(&s)?
+    if back != msg { return Err(io.Error.data(f"stream {k}: {back.len()} bytes back, not {msg.len()}")) }
+    return Ok(back.len() as int)
+}
+
+@test fn an_echo_over_loopback_on_many_streams() -> Result[(), io.Error] {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    spawn accept_and_serve(l.copy())
+    let c = match dial(l.addr(), client_cfg(p)) {
+        Ok(c)  => c
+        Err(e) => panic(e.message())
+    }
+    assert(c.alpn() == "h3", f"ALPN {c.alpn()}")
+    let total = sync.atomic(0)
+    with sc = task.scope() {
+        for k in 0..20 {
+            let cc = c.copy()
+            let t = total.copy()
+            sc.start(fn() -> Result[int, prelude.Error] {
+                let n = round_trip(cc, k)?
+                discard t.add(n)
+                return Ok(n)
+            })
+        }
+        sc.wait() or panic("a stream failed")
+    }
+    assert(total.load() > 20 * 20000, f"{total.load()} bytes echoed")
+    c.close(0, "done")
+    l.close()
+    return Ok(())
+}
+
+// A server that reads a little of each stream and lets it go.
+fn drop_streams(l: own Listener) {
+    let c = l.accept() or return
+    loop {
+        match c.accept_stream() {
+            Ok(s)  => {
+                let mut st = s
+                discard st.read(3)
+            }
+            Err(_) => return
+        }
+    }
+}
+
+@test fn a_stream_dropped_before_its_end_is_reset_at_the_peer() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    spawn drop_streams(l.copy())
+    let c = dial(l.addr(), client_cfg(p)) or panic("dial")
+    let mut s = c.open_stream() or panic("a stream")
+    s.write("hello") or panic("written")
+    match s.read(100) {
+        Ok(d)  => assert(false, f"read {d.len()} bytes from a dropped stream")
+        Err(e) => assert(e.message() == "quic: stream reset by the peer with code 0", e.message())
+    }
+    // Its other end was asked to stop: writes fail once that is in.
+    let mut failed = false
+    for _ in 0..50 {
+        match s.write("more") {
+            Ok(_)  => time.sleep(10 * time.millisecond)
+            Err(e) => {
+                assert(e.message() == "quic: the peer stopped the stream with code 0" || e.message() == "quic: no such stream", e.message())
+                failed = true
+                break
+            }
+        }
+    }
+    assert(failed, "the peer's STOP_SENDING")
+    c.close(0, "")
+    l.close()
+}
+
+@test fn a_client_proves_its_address_with_a_retry() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen_with("127.0.0.1:0", server_cfg(p), limits(), 0) or panic("listen")
+    spawn accept_and_serve(l.copy())
+    let c = match dial(l.addr(), client_cfg(p)) {
+        Ok(c)  => c
+        Err(e) => panic(e.message())
+    }
+    assert(c.info.get(fn(i) -> bool { return i.retried }), "the client was retried")
+    match round_trip(c, 1) {
+        Ok(n)  => assert(n > 20000, "echoed")
+        Err(e) => assert(false, e.message())
+    }
+    c.close(0, "")
+    l.close()
+}
+
+fn close_after(stop: own chan (), ms: int) {
+    time.sleep(time.milliseconds(ms))
+    close(stop)
+}
+
+@test fn the_stop_channel_and_closing() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    let c = dial(l.addr(), client_cfg(p)) or panic("dial")
+    let srv = l.accept() or panic("accept")
+    // A wait for a stream the server never opens, ended by stop.
+    let mut waiting = c.copy()
+    let stop = chan ()(1)
+    waiting.set_stop(stop.copy())
+    spawn close_after(stop.copy(), 20)
+    match waiting.accept_stream() {
+        Ok(_)  => assert(false, "a stream nobody opened")
+        Err(e) => assert(e.message() == "quic: cancelled", e.message())
+    }
+    // The client closes; the server's wait ends with its code.
+    c.close(7, "bye")
+    match srv.accept_stream() {
+        Ok(_)  => assert(false, "a stream from a closed connection")
+        Err(e) => match e {
+            PeerClosed(code, reason, app) => assert(code == 7 && reason == "bye" && app, e.message())
+            _ => assert(false, e.message())
+        }
+    }
+    match c.open_stream() {
+        Ok(_)  => assert(false, "a stream on a closed connection")
+        Err(_) => { }
+    }
+    l.close()
+}
+
+@test fn a_certificate_the_client_does_not_trust_fails_the_dial() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    let mut cfg = config(h3())
+    cfg.name = "www.example.test"
+    match dial(l.addr(), cfg) {
+        Ok(_)  => assert(false, "a dial to an untrusted server")
+        Err(e) => match e {
+            LocalClosed(code, _, app) => assert(code == crypto_error(unknown_ca) && !app, e.message())
+            _                         => assert(false, e.message())
+        }
+    }
+    l.close()
+}
