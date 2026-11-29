@@ -9,6 +9,25 @@ import (
 // specification, version 1.3).
 const (
 	opName                  = 5
+	opExtInstImport         = 11
+	opExtInst               = 12
+	opTypeFloat             = 22
+	opConvertFToU           = 109
+	opConvertFToS           = 110
+	opConvertSToF           = 111
+	opConvertUToF           = 112
+	opFConvert              = 115
+	opFNegate               = 127
+	opFAdd                  = 129
+	opFSub                  = 131
+	opFMul                  = 133
+	opFDiv                  = 136
+	opFOrdEqual             = 180
+	opFUnordNotEqual        = 183
+	opFOrdLessThan          = 184
+	opFOrdGreaterThan       = 186
+	opFOrdLessThanEqual     = 188
+	opFOrdGreaterThanEqual  = 190
 	opMemberName            = 6
 	opMemoryModel           = 14
 	opEntryPoint            = 15
@@ -84,8 +103,11 @@ const (
 	opReturn                = 253
 	opReturnValue           = 254
 
-	capShader = 1
-	capInt64  = 11
+	capShader  = 1
+	capInt64   = 11
+	capFloat64 = 10
+
+	glslSqrt = 31
 
 	storageInput         = 1
 	storagePrivate       = 6
@@ -96,6 +118,7 @@ const (
 	decArrayStride   = 6
 	decBuiltIn       = 11
 	decNonWritable   = 24
+	decNoContraction = 42
 	decBinding       = 33
 	decDescriptorSet = 34
 	decOffset        = 35
@@ -111,6 +134,7 @@ const (
 type module struct {
 	next   uint32
 	caps   []uint32
+	ext    []uint32
 	entry  []uint32
 	modes  []uint32
 	names  []uint32
@@ -199,6 +223,17 @@ func (m *module) constInt(t uint32, bits int, v uint64) uint32 {
 	return id
 }
 
+// floatT is a float type of 32 or 64 bits.
+func (m *module) floatT(bits int) uint32 {
+	return m.typ(fmt.Sprintf("f%d", bits), opTypeFloat, uint32(bits))
+}
+
+// constBits is a constant of type t given by its bits, of one or two
+// words.
+func (m *module) constBits(t uint32, bits int, v uint64) uint32 {
+	return m.constInt(t, bits, v)
+}
+
 func (m *module) constBool(v bool) uint32 {
 	key := fmt.Sprint("b.", v)
 	if id, ok := m.consts[key]; ok {
@@ -238,6 +273,7 @@ func (m *module) words() []uint32 {
 	out := []uint32{0x07230203, 0x00010300, 0, m.next, 0}
 	inst(&out, opCapability, capShader)
 	out = append(out, m.caps...)
+	out = append(out, m.ext...)
 	inst(&out, opMemoryModel, 0, 1) // Logical, GLSL450
 	out = append(out, m.entry...)
 	out = append(out, m.modes...)

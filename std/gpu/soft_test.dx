@@ -1,0 +1,90 @@
+// The software division and square root against the processor's,
+// which are correctly rounded: random bit patterns, which are every
+// kind of float, and the edges of each.
+
+import "math"
+
+fn next(s: mut u64) -> u64 {
+    s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+    return s ^ (s >> 29)
+}
+
+fn same64(a: f64, b: f64) -> bool {
+    return f64.to_bits(a) == f64.to_bits(b) || (a != a && b != b)
+}
+
+fn same32(a: f32, b: f32) -> bool {
+    return f32.to_bits(a) == f32.to_bits(b) || (a != a && b != b)
+}
+
+// A bit pattern, or a value near 1, a tiny one or a huge one, so that
+// normal quotients, subnormal ones and overflows all come up.
+fn pick64(s: mut u64) -> f64 {
+    let r = next(&s)
+    return match r % 4 {
+        0 => f64.from_bits(next(&s))
+        1 => f64.from_bits((next(&s) & 0x000F_FFFF_FFFF_FFFF) | 0x3FF0_0000_0000_0000)
+        2 => f64.from_bits(next(&s) & 0x801F_FFFF_FFFF_FFFF)
+        _ => f64.from_bits((next(&s) & 0x800F_FFFF_FFFF_FFFF) | 0x7FE0_0000_0000_0000)
+    }
+}
+
+fn pick32(s: mut u64) -> f32 {
+    let r = next(&s)
+    let w = (next(&s) & 0xFFFF_FFFF) as u32
+    return match r % 4 {
+        0 => f32.from_bits(w)
+        1 => f32.from_bits((w & 0x007F_FFFF) | 0x3F80_0000)
+        2 => f32.from_bits(w & 0x80FF_FFFF)
+        _ => f32.from_bits((w & 0x807F_FFFF) | 0x7F00_0000)
+    }
+}
+
+@test fn division_is_correctly_rounded() {
+    let mut s: u64 = 1
+    for _ in 0..300_000 {
+        let a = pick64(&s)
+        let b = pick64(&s)
+        assert(same64(div_f64(a, b), a / b), f"{f64.to_bits(a):x} / {f64.to_bits(b):x}: {div_f64(a, b)}, not {a / b}")
+        let c = pick32(&s)
+        let d = pick32(&s)
+        assert(same32(div_f32(c, d), c / d), f"{f32.to_bits(c):x} / {f32.to_bits(d):x}: {div_f32(c, d)}, not {c / d}")
+    }
+}
+
+@test fn square_root_is_correctly_rounded() {
+    let mut s: u64 = 7
+    for _ in 0..300_000 {
+        let a = pick64(&s)
+        assert(same64(sqrt_f64(a), math.sqrt(a)), f"sqrt {f64.to_bits(a):x}: {sqrt_f64(a)}, not {math.sqrt(a)}")
+        let c = pick32(&s)
+        let want = math.sqrt(c as f64) as f32  // exact: an f64 root of an f32 rounds once
+        assert(same32(sqrt_f32(c), want), f"sqrt {f32.to_bits(c):x}: {sqrt_f32(c)}, not {want}")
+    }
+}
+
+@test fn the_edges_divide_as_ieee_754_says() {
+    let inf = math.inf()
+    let cases: [14]f64 = [
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        inf,
+        -inf,
+        math.nan(),
+        5e-324,
+        -5e-324,
+        2.2250738585072014e-308,
+        1.7976931348623157e308,
+        3.0,
+        0.1,
+        1e-300,
+    ]
+    for a in cases {
+        for b in cases {
+            assert(same64(div_f64(a, b), a / b), f"{a} / {b}: {div_f64(a, b)}, not {a / b}")
+        }
+        assert(same64(sqrt_f64(a), math.sqrt(a)), f"sqrt {a}: {sqrt_f64(a)}")
+    }
+}

@@ -1,0 +1,23 @@
+// What a program says of its units (docs/units.md). A unit is checked
+// at compile time and erased before code generation, so a number with a
+// unit is the number at run time and prints as the number: `{d}` of an
+// f64[m] is the 3.5 an f64 prints. This package names the unit.
+//
+//   import "units"
+//   import "units/si"
+//
+//   let g = 9.81 * si.m / (si.s * si.s)
+//   print(f"{g} {units.name(g)}")          // 9.81 m/s**2
+//
+// The SI units themselves are the package units/si.
+
+/// The unit of x as a constant string, in one form whatever the source
+/// wrote: the units with positive exponents first, then a / and the
+/// others, each with its exponent after ** and in the order of their
+/// names, `kg*m/s**2`, with parentheses around two or more below the
+/// line, `kg*m**2/(A*s**3)`. An alias is
+/// its definition, so the name of an f64[si.N] is kg*m/s**2; a scaled
+/// unit keeps its name, km. It is resolved at the call, where the unit
+/// is known: x is not evaluated, and a function generic in U cannot ask
+/// for the name of an f64[U], since its one instance has no U.
+@builtin pub fn name[T](x: T) -> string

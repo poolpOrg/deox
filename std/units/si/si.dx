@@ -1,0 +1,100 @@
+// The International System of Units (docs/units.md): the seven base
+// units, the derived units with names of their own, and the scales and
+// units outside the system that programs use most.
+//
+//   import "units/si"
+//
+//   fn kinetic(mass: f64[si.kg], v: f64[si.m / si.s]) -> f64[si.J] {
+//       return 0.5 * mass * v * v
+//   }
+//
+// A unit is a compile-time symbol: f64[si.m] is a double at run time,
+// and the names cost nothing in the program that uses them. A scaled
+// unit, km or h, is a unit of its own, and changing scale is written,
+// f64[si.m].rescale(d), never done behind the program's back.
+//
+// The names are short, as the SI writes them: m, s, g. A local of the
+// same name hides one, so a program written with these names writes
+// them si.m, as the examples here do.
+//
+// Temperatures are in kelvin only: a degree Celsius is a kelvin moved
+// by 273.15, and a unit here is a scale, never an offset.
+
+import "math"
+
+// Base units.
+
+/// The metre, of length.
+pub unit m
+/// The kilogram, of mass.
+pub unit kg
+/// The second, of time.
+pub unit s
+/// The ampere, of electric current.
+pub unit A
+/// The kelvin, of thermodynamic temperature.
+pub unit K
+/// The mole, of amount of substance.
+pub unit mol
+/// The candela, of luminous intensity.
+pub unit cd
+
+// Derived units with names of their own.
+
+/// The radian, of plane angle: a metre per metre, which is no unit, so
+/// it is a base unit here, for an angle to be told from a ratio.
+pub unit rad
+/// The hertz, of frequency: one per second.
+pub unit Hz = 1 / s
+/// The newton, of force.
+pub unit N = kg * m / s**2
+/// The pascal, of pressure.
+pub unit Pa = N / m**2
+/// The joule, of energy.
+pub unit J = N * m
+/// The watt, of power.
+pub unit W = J / s
+/// The coulomb, of electric charge.
+pub unit C = A * s
+/// The volt, of electric potential.
+pub unit V = W / A
+/// The ohm, of electric resistance.
+pub unit ohm = V / A
+/// The farad, of capacitance.
+pub unit F = C / V
+/// The tesla, of magnetic flux density.
+pub unit T = V * s / m**2
+
+// Scales.
+
+/// The gram, a thousandth of a kilogram.
+pub unit g = kg / 1000
+/// The kilometre.
+pub unit km = 1000 * m
+/// The centimetre.
+pub unit cm = m / 100
+/// The millimetre.
+pub unit mm = m / 1000
+/// The millisecond.
+pub unit ms = s / 1000
+/// The microsecond.
+pub unit us = s / 1000000
+/// The nanosecond.
+pub unit ns = s / 1000000000
+/// The minute.
+pub unit min = 60 * s
+/// The hour.
+pub unit h = 3600 * s
+/// The kilojoule.
+pub unit kJ = 1000 * J
+/// The kilowatt.
+pub unit kW = 1000 * W
+/// The degree of arc, π/180 of a radian.
+pub unit deg = (math.pi / 180.0) * rad
+
+/// The standard gravity at the Earth's surface.
+pub let g0: f64[m / s**2] = 9.80665
+/// The speed of light in vacuum.
+pub let c: f64[m / s] = 299792458.0
+/// The Newtonian constant of gravitation.
+pub let G: f64[m**3 / (kg * s**2)] = 6.6743e-11

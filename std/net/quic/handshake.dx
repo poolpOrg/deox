@@ -702,6 +702,12 @@ pub fn server_handshake(config: own ServerConfig) -> Result[Handshake, Error] {
     return Ok(h)
 }
 
+// A server's transport parameters, once the connection knows the
+// client's first destination ID: before the ClientHello is fed.
+fn (h: mut Handshake) set_params(p: Params) {
+    h.local_params = encode_params(p)
+}
+
 fn (h: mut Handshake) send(level: Level, data: own string) {
     h.events.push(Event.Send(level: level, data: data))
 }
