@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // narrowSrc compares integers of different types, converts them with a
@@ -18,7 +19,9 @@ import (
 // a wrong width or signedness would show: the minimum against the
 // widest unsigned values, and conversions to each kind of narrower or
 // other-signed type.
-const narrowSrc = `fn yes(b: bool) -> string {
+const narrowSrc = `import "strings"
+
+fn yes(b: bool) -> string {
     if b { return "y" }
     return "n"
 }
@@ -38,6 +41,12 @@ fn main() {
     let pos: i64 = 65535
     print(f"{fits as u8} {top as i64} {pos as u64} {pos as u16} {neg as i8} {w as i64}")
     print(f"{u8.saturate(low)} {u8.saturate(big)} {i8.saturate(big)} {i8.saturate(low)} {u64.saturate(neg)} {i64.saturate(big)} {i16.saturate(mid)} {u32.saturate(mid)}")
+    // The float parser's wide arithmetic: hexadecimal, a long decimal,
+    // and a subnormal.
+    let x = strings.parse_float("0x1.fffffffffffffp1023") or 0.0
+    let y = strings.parse_float("3.14159265358979323846264338327950288") or 0.0
+    let z = strings.parse_float("4.9406564584124654e-324") or 0.0
+    print(f"{yes(x == 1.7976931348623157e308)} {yes(y == 3.141592653589793)} {yes(z == 5e-324)} {yes(z > 0.0)}")
 }
 `
 
@@ -45,13 +54,16 @@ const narrowWant = `y y y y n y
 y y y n n y
 255 9223372036854775807 65535 65535 -1 4000000000
 0 255 127 -128 0 9223372036854775807 -32768 0
+y y y y
 `
 
 // TestNarrowNeedsNo128 holds the code of mixed comparisons, checked
 // conversions and saturation between integers of 64 bits or fewer to
 // 64-bit arithmetic (docs/targets.md, step 5): a target whose C
 // compiler has no __int128 builds them. The program prints what the
-// rules of SPEC §4.3 and §4.4 say.
+// rules of SPEC §4.3 and §4.4 say, and prints it the same when the
+// runtime and the program are built with DX_NO_INT128 and __int128
+// made a name nothing declares, as a 32-bit target's compiler would.
 func TestNarrowNeedsNo128(t *testing.T) {
 	needCC(t)
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "narrow.dx", []byte(narrowSrc))
@@ -71,6 +83,11 @@ func TestNarrowNeedsNo128(t *testing.T) {
 	}
 	if string(out) != narrowWant {
 		t.Errorf("got:\n%s\nwant:\n%s", out, narrowWant)
+	}
+	no128 := compileCWith(t, target.HostCC(target.OnPath), []string{"-DDX_NO_INT128", "-D__int128=dx_no_int128"}, c)
+	out, err = exec.Command(no128).CombinedOutput()
+	if err != nil || string(out) != narrowWant {
+		t.Errorf("without __int128: %v\n%s\nwant:\n%s", err, out, narrowWant)
 	}
 }
 

@@ -52,7 +52,7 @@ func TestAudit(t *testing.T) {
 		"example.com/app (the root)",
 		"fs      main.dx:8:34   os.read_file",
 		"example.com/fast ../fast",
-		"in fast.sum, 4 lines (linux)",
+		"in fast.sum, 4 lines (android, linux)",
 		"extern \"c\" fn strlen",
 		"calls   fast.dx:10:22",
 		"net     fetch.dx:6:26  net.dial",

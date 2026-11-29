@@ -7,6 +7,7 @@
 
 import "os"
 import "strings"
+import "task"
 import "time"
 
 @test fn directory_and_environment() -> Result[(), prelude.Error] {
@@ -213,6 +214,33 @@ fn scratch(name: string) -> string {
         Err(Exit(_, status, _)) => assert(status == 128 + 15, f"status {status}")
         Ok(_)                   => panic("a pipeline past its time succeeded")
         Err(e)                  => panic(e.message())
+    }
+    return Ok
+}
+
+@test fn children_waited_for_at_once_each_get_their_status() -> Result[(), prelude.Error] {
+    // Each task waits for its own child through the poller, on a pidfd
+    // or a kqueue that watches the exit: the children end in another
+    // order than they started, one of them by a signal, and each wait
+    // has its own child's status.
+    let mut hs = List[task.Handle[int]]()
+    with s = task.scope() {
+        for i in 0..16 {
+            hs.push(s.start(fn() {
+                let script = if i == 5 { "kill -9 $$" } else { f"sleep 0.{(16 - i) % 4}; exit {i}" }
+                let mut stages = List[Command]()
+                stages.push(sh(script))
+                return Ok(pipeline(stages).status()?)
+            }))
+        }
+        s.wait()?
+    }
+    let mut i = 16
+    while let Some(h) = hs.pop() {
+        i -= 1
+        let want = if i == 5 { 128 + 9 } else { i }
+        let got = h.take()
+        assert(got == want, f"child {i}: status {got}, want {want}")
     }
     return Ok
 }

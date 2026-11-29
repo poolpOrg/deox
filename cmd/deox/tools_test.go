@@ -875,3 +875,84 @@ fn main() {
 		t.Errorf("deox run: exit %d\n%s%s", code, out, errs)
 	}
 }
+
+// TestLinkPkgConfig builds and runs a program that imports a header and
+// links a library that only a pkg-config on PATH knows the place of:
+// its --cflags find the header, its --libs the library.
+func TestLinkPkgConfig(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake pkg-config is a shell script")
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang, which reads C headers")
+	}
+	cache, dir, lib := t.TempDir(), t.TempDir(), t.TempDir()
+	inc := filepath.Join(lib, "include", "fake")
+	if err := os.MkdirAll(inc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(inc, "fake.h"), []byte("int fake_answer(void);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lib, "fake.c"), []byte("int fake_answer(void) { return 42; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("clang", "-c", "-o", filepath.Join(lib, "fake.o"), filepath.Join(lib, "fake.c")).CombinedOutput(); err != nil {
+		t.Fatalf("compiling the library: %v\n%s", err, out)
+	}
+	if out, err := exec.Command("ar", "rcs", filepath.Join(lib, "libfake.a"), filepath.Join(lib, "fake.o")).CombinedOutput(); err != nil {
+		t.Fatalf("archiving the library: %v\n%s", err, out)
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\n[ \"$2\" = fake ] || { echo \"Package $2 was not found\" >&2; exit 1; }\ncase \"$1\" in --cflags) echo '-I" + filepath.Join(lib, "include") + "';; --libs) echo '-L" + lib + " -lfake';; esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "pkg-config"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PKG_CONFIG", "")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	src := `import "fake/fake.h"
+
+link "pkg-config:fake"
+
+fn main() {
+    unsafe { print(f"{fake.fake_answer()}") }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "42\n" {
+		t.Errorf("deox run: exit %d\n%s%s", code, out, errs)
+	}
+	// A package it does not know is the checker's error, at the line.
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(strings.Replace(src, "pkg-config:fake", "pkg-config:nope", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "build", "main.dx"); code == 0 || !strings.Contains(errs, `main.dx:3:1: link "pkg-config:nope": pkg-config does not find nope: Package nope was not found`) {
+		t.Errorf("deox build with an unknown package: exit %d\n%s", code, errs)
+	}
+}
+
+// TestLinkFramework links a framework on macOS.
+func TestLinkFramework(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("frameworks are macOS's")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "ffi"
+
+link "framework:Foundation"
+
+extern "c" fn NSHomeDirectory() -> *ffi.c_void
+
+fn main() {
+    unsafe { print(f"{NSHomeDirectory() != nil}") }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "true\n" {
+		t.Errorf("deox run: exit %d\n%s%s", code, out, errs)
+	}
+}

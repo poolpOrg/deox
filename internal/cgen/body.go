@@ -2336,6 +2336,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		if am := g.info.ArenaMakes[c]; am != nil {
 			return g.genArenaMake(c, am)
 		}
+		if kr := g.info.KernelRuns[c]; kr != nil {
+			return g.genKernelRun(c, kr, consume)
+		}
 	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:

@@ -13,6 +13,27 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-29, a child is reaped through the poller
+
+`dx_rt_wait` used to poll `waitpid` with a backoff that tops out at
+10 ms; it now parks the task on a descriptor that turns readable when
+the child exits, a pidfd on Linux and a kqueue watching `EVFILT_PROC`
+elsewhere (docs/commands.md, step 5). Measured on the M4 Pro with
+`bench/reap/reap.dx`, a script that runs `true` 1000 times one after
+the other, built with `-O` by the driver before and after, the two run
+alternately three times under a load average of 160 to 220 from other
+builds, which is why each run costs milliseconds: a shell loop of
+`/usr/bin/true` took 6.99 s then. `/usr/bin/time -l` gives the rest.
+
+| 1000 runs of `true` | before | after |
+|---|---:|---:|
+| best wall time | 6.76 s | 5.63 s |
+| user + system, best | 3.34 s | 2.99 s |
+| involuntary context switches, fewest | 138,483 | 86,903 |
+
+Waiting for one `sleep 1`, the program before switched 6155 times and
+the one after 557.
+
 ## 2026-11-29, poly1305 over secrets
 
 `std/crypto/poly1305` now holds its limbs, key halves and block as
@@ -111,6 +132,30 @@ twenty times the portable SHA-256 from 1 KiB up, and twenty to ninety
 times the portable AES-GCM. Neither backend is ahead of the other
 outside the noise. A quiet run, and amd64's, belong to step 4, which
 is the first step to move a number.
+
+## 2026-11-29, ML-DSA-65 against OpenSSL
+
+std/crypto/mldsa (docs/postquantum.md, step 3) is portable deoxlang
+over `Secret[u32]` with no SIMD. Each figure is one run of `deox test
+-bench std/crypto/mldsa` and of `openssl speed -seconds 2 ML-DSA-65`
+(OpenSSL 4.1, with its NEON code), one after the other on the M4 Pro
+above at a load average of 80 to 115, so read the ratios and not the
+figures. Go's ML-DSA is in its FIPS module, `crypto/internal/fips140/mldsa`,
+which nothing outside the standard library can import, and has no
+benchmark of the three operations to run.
+
+| ML-DSA-65, µs per operation | deoxlang | OpenSSL |
+|---|---:|---:|
+| key generation | 263 | 184 |
+| signing | 2301 | 1054 |
+| verification | 234 | 199 |
+
+Signing is hedged and tries some five candidates on average; each
+attempt finds the challenge's coefficients by reading every place
+under a mask, and expands the matrix again from ρ rather than keeping
+its 30 KiB, which OpenSSL does not do. Those are the costs of the
+constant-time challenge and of the stack, and where to look first if
+signing is to be faster.
 
 ## 2026-11-28, ML-KEM-768 against OpenSSL and Go
 

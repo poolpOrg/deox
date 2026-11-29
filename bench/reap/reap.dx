@@ -1,0 +1,17 @@
+#!/usr/bin/env deox
+// Runs `true` N times, one after the other, 1000 unless an argument
+// says otherwise, and prints the time per run: what a script of many
+// short commands pays for each one, the wait for the child above all
+// (docs/commands.md, step 5).
+import "os"
+import "os/process"
+import "strings"
+import "time"
+
+let n = strings.parse_int(os.args().get(1) or "1000") or 1000
+let start = time.now()
+for _ in 0..n {
+    cmd"true".run()?
+}
+let d = time.since(start)
+print(f"{n} runs of true: {d.millis()} ms, {d.nanos() / n / 1000} us each")

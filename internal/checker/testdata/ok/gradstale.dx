@@ -1,0 +1,16 @@
+// A Var of a node that rewind dropped panics where it is used, saying
+// what happened (docs/tensors.md, "Gradients").
+import "tensor"
+import "tensor/grad"
+
+fn main() {
+    let mut g = grad.Tape[f64].new()
+    let w = g.param(tensor.ones[f64]([2]))
+    let start = g.mark()
+    let x = g.input(tensor.full[f64]([2], 3.0))
+    let loss = g.sum(g.mul(w, x))
+    g.backward(loss)
+    print(f"{g.grad(w)}")
+    g.rewind(start)
+    let _ = g.mul(w, x)
+}

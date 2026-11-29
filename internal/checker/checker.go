@@ -78,6 +78,9 @@ type Checker struct {
 	fills     []*fillCtx
 	builds    map[*types.TypeParam]builder
 	fieldArgs []fieldArg
+	// gpuBounds is set while the type arguments of a call of std/gpu
+	// are checked, whose trivial bound is a buffer's (kernel.go).
+	gpuBounds bool
 	// arenaLit is the literal an arena's make is checking, which may hold
 	// views of the arena; arenaLitPlaces are the places they view.
 	arenaLit       ast.Expr // a struct literal, a variant's call, or a bare variant
@@ -724,7 +727,9 @@ func (c *Checker) checkPackage(p *pkg) {
 		c.file = fd.file
 		c.checkBody(p, fd)
 	}
-	// Pass 6: effects, over the package's call graph (effects.go).
+	// Pass 6: kernels and what they reach (kernel.go), and effects,
+	// over the package's call graph (effects.go).
+	c.checkKernels(p)
 	c.checkEffects(p)
 	// Pass 7: what the package's code reaches (caps.go).
 	c.checkCaps(p)
@@ -906,7 +911,8 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			}
 			c.importInto(p, f, d)
 		case *ast.LinkDecl:
-			// Linking is a backend concern.
+			c.file = f.Name
+			c.checkLink(d)
 		case *ast.UnitDecl:
 			c.file = f.Name
 			c.collectUnit(p, d)
@@ -998,6 +1004,7 @@ var attrKinds = map[string]string{
 	"noblock":       "a function",
 	"realtime":      "a function",
 	"steps":         "a const",
+	"kernel":        "a function",
 }
 
 // Attributes returns the name of every attribute, sorted: those of
@@ -1020,7 +1027,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @noalloc, @nopanic, @noblock, @realtime, @steps and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @noalloc, @nopanic, @noblock, @realtime, @kernel, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
@@ -1654,6 +1661,12 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		case marker == "equatable" && (unhashable || !types.IsHashable(arg)) && hasMarkerBound(tp, "hashable"):
 			// One cause, one error: what cannot be hashed is reported
 			// as that, and the message asks for equals() as well.
+		case marker == "trivial" && c.gpuBounds:
+			fix := "make it a @c struct of numbers"
+			if b, ok := arg.(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
+				fix = "encode it as bytes in a Buffer[u8]"
+			}
+			c.errorf(pos, "gpu.Buffer[T] holds plain values: %s is not one; %s", arg, fix)
 		case marker == "float" && types.HasUnit(arg):
 			c.errorf(pos, "%s does not satisfy float: a number with a unit is not float, as it is not numeric; strip the unit, x as %s (docs/units.md)", arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
 		case marker == "float":

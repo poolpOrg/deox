@@ -540,9 +540,16 @@ static char **dx_child_env(dx_list_raw *env) {
 
 /* The chdir action of posix_spawn: POSIX 2024 named it without the _np,
  * and macOS 26 deprecated the old name for the new one, which earlier
- * releases lack; a build for one of those keeps the old. */
+ * releases lack; a build for one of those keeps the old. Bionic has it
+ * from API 34, above the android targets' 29: there a child cannot be
+ * given a directory, and the spawn fails rather than run it in this
+ * process's. */
 static int dx_spawn_addchdir(posix_spawn_file_actions_t *fa, const char *dir) {
-#if defined(__APPLE__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 260000
+#if defined(__ANDROID__) && __ANDROID_API__ < 34
+	(void)fa;
+	(void)dir;
+	return ENOTSUP;
+#elif defined(__APPLE__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 260000
 	return posix_spawn_file_actions_addchdir(fa, dir);
 #else
 	return posix_spawn_file_actions_addchdir_np(fa, dir);
@@ -618,9 +625,9 @@ int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *en
 			else if (s == DX_STREAM_STDOUT && i == 2) posix_spawn_file_actions_adddup2(&fa, 1, 2);
 			else if (s >= 0) posix_spawn_file_actions_adddup2(&fa, s, i);
 		}
-		if (cdir != NULL) dx_spawn_addchdir(&fa, cdir);
+		if (cdir != NULL) e = dx_spawn_addchdir(&fa, cdir);
 		pid_t child;
-		e = posix_spawnp(&child, argv[0], &fa, &at, argv, envp);
+		if (e == 0) e = posix_spawnp(&child, argv[0], &fa, &at, argv, envp);
 		if (e == 0) *pid = (int)child;
 	}
 	posix_spawnattr_destroy(&at);
@@ -661,11 +668,46 @@ int dx_rt_pipe(int fds[2]) {
 	return 0;
 }
 
+#if defined(__linux__)
+#include <sys/syscall.h>
+#ifndef SYS_pidfd_open
+#define SYS_pidfd_open 434 /* the same number on every architecture */
+#endif
+#endif
+
+/* A descriptor that turns readable once the child has exited, for the
+ * poller to wake the waiting task on, or -1 when the system gives
+ * none: a pidfd on Linux 5.3 and later, and elsewhere a kqueue that
+ * watches the child's exit, since a kqueue's own descriptor is
+ * readable while it holds an event. A child that is gone already, or a
+ * system that refuses (seccomp, an old kernel), is -1 too, and the
+ * caller polls. */
+static int dx_exit_fd(int pid) {
+#if defined(__linux__)
+	return (int)syscall(SYS_pidfd_open, (pid_t)pid, 0); /* close-on-exec */
+#else
+	int kq = kqueue();
+	if (kq < 0) return -1;
+	dx_cloexec(kq);
+	struct kevent ev;
+	EV_SET(&ev, (uintptr_t)pid, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+	if (kevent(kq, &ev, 1, NULL, 0, NULL) != 0) {
+		close(kq);
+		return -1;
+	}
+	return kq;
+#endif
+}
+
 /* Reaps the child: its exit status, or 128 plus the signal that ended
- * it. The wait polls with a backoff that tops out at ten milliseconds,
- * so it never holds a worker thread. */
+ * it. A child still running is waited for through the poller, which
+ * parks the task, not its worker thread, until the child exits
+ * (dx_exit_fd). Where the system gives no descriptor for that, and
+ * under simulation, the wait polls with a backoff that tops out at ten
+ * milliseconds, so it never holds a worker thread either. */
 int dx_rt_wait(int pid, dx_int *status) {
 	int64_t backoff = 100000;
+	bool waited = false;
 	for (;;) {
 		int st;
 		pid_t r = waitpid((pid_t)pid, &st, WNOHANG);
@@ -679,6 +721,17 @@ int dx_rt_wait(int pid, dx_int *status) {
 			if (dx_errno() == EINTR) continue;
 			return dx_errno();
 		}
+#ifndef DX_SIM
+		if (!waited) {
+			waited = true;
+			int fd = dx_exit_fd(pid);
+			if (fd >= 0) {
+				dx_wait_fd(fd, DX_WAIT_READ);
+				close(fd);
+				continue;
+			}
+		}
+#endif
 		dx_sleep_ns(backoff);
 		if (backoff < 10000000) backoff *= 2;
 	}

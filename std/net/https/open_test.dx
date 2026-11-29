@@ -1,0 +1,137 @@
+// Bodies read as they arrive over TLS, by HTTP/2 and by HTTP/1.1:
+// the end-to-end tests of http's Client.open and of sse, again.
+import "context"
+import "io"
+import "net/http"
+import "net/sse"
+import "strings"
+import "time"
+import "crypto/tls"
+
+// Three events, each once the test gives a turn, then "[DONE]"; on
+// /lines, three lines the same way; on /hop, a redirect to /events.
+struct Feed : http.Producer {
+    path: string
+    made: int
+    turn: chan ()
+}
+
+fn (f: mut Feed) next(stop: chan ()) -> Result[Option[string], http.Error] {
+    f.made = f.made + 1
+    if f.made > 4 { return Ok(None) }
+    if f.made > 1 {
+        select {
+            case <-f.turn:
+                { }
+            case <-stop:
+                return Ok(None)
+        }
+    }
+    if f.path == "/lines" {
+        if f.made > 3 { return Ok(None) }
+        return Ok(Some(f"line {f.made}\n"))
+    }
+    let mut e = sse.event(if f.made == 4 { "[DONE]" } else { f"token {f.made}" })
+    e.id = Some(f"{f.made}")
+    return Ok(Some(sse.format(e) or return Err(http.Error.Malformed(what: "event"))))
+}
+
+struct Live : http.Handler {
+    turn: chan ()
+}
+
+fn (l: Live) handle(req: http.Request) -> http.Response {
+    if req.path() == "/hop" { return http.redirect(302, "/events") }
+    if req.path() == "/whole" { return http.response(200, "all at once") }
+    let mut resp = http.streaming(200, if req.path() == "/events" { "text/event-stream" } else { "text/plain" }, Feed{ path: req.path(), made: 0, turn: l.turn.copy() })
+    resp.trailers.set("X-Proto", req.proto)
+    return resp
+}
+
+fn serve_live(l: own tls.Listener, h: own Live) {
+    discard serve(l, h)
+}
+
+// A client of the test's authority that speaks HTTP/2 when h2 is true
+// and HTTP/1.1 alone otherwise.
+fn speaking(dir: string, h2: bool) -> Result[Client, Error] {
+    let mut cfg = tls.config()
+    cfg.roots_file = dir + "/ca.pem"
+    if !h2 { cfg.alpn.push("http/1.1") }
+    return client_with(cfg)
+}
+
+@test fn bodies_stream_over_tls_both_ways() -> Result[(), Error] {
+    let dir = pki() or return Ok
+    let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
+    let base = f"https://localhost:{port_of(l.addr())}"
+    let turn = chan ()(1)
+    spawn serve_live(l, Live{ turn: turn.copy() })
+    for h2 in [true, false] {
+        let proto = if h2 { "HTTP/2" } else { "HTTP/1.1" }
+        let mut c = speaking(dir, h2)?
+        c.http.timeout = 200 * time.millisecond
+        // Lines, each read before the next is made, after pauses
+        // longer than the timeout, which covers the head only.
+        let resp = c.open(http.request("GET", base + "/lines", "")?)?
+        assert(resp.ok() && resp.headers.get("content-length").is_none(), f"{proto} {resp.status}")
+        let mut lines = io.buffered(resp.into_body())
+        for i in 1..=3 {
+            if i > 1 {
+                time.sleep(300 * time.millisecond)
+                turn <- ()
+            }
+            let got = (lines.read_line() or panic(f"{proto} line {i}")) or ""
+            assert(got == f"line {i}", f"{proto}: {got}")
+        }
+        turn <- ()
+        assert((lines.read_line() or panic("the end")).is_none(), f"{proto}: the end")
+        let body = lines.into_source()
+        assert(body.finished() && (body.trailers().get("x-proto") or "?") == proto, f"{proto}: the trailers")
+        // Server-sent events through a redirect.
+        let hop = c.open(http.request("GET", base + "/hop", "")?)?
+        assert((hop.headers.get("content-type") or "?") == "text/event-stream", f"{proto}: the redirect is followed")
+        let mut events = sse.reader(hop.into_body())
+        let mut got = List[string]()
+        loop {
+            let e = (events.next() or panic(f"{proto}: an event")) or break
+            if e.data == "[DONE]" { break }
+            got.push(e.data.copy())
+            turn <- ()
+        }
+        assert(got.len() == 3 && got[2] == "token 3" && events.last_id() == "4", f"{proto}: {got.len()} events")
+        // A whole body by text, and one past max_body refused.
+        assert(c.open(http.request("GET", base + "/whole", "")?)?.text()? == "all at once", f"{proto}: text")
+        c.http.limits.max_body = 4
+        match c.open(http.request("GET", base + "/whole", "")?)?.text() {
+            Ok(t)  => panic(f"{proto}: read [{t}] past max_body")
+            Err(e) => assert(e.message() == "http: body larger than 4 bytes", f"{proto}: {e.message()}")
+        }
+        c.close()
+    }
+    return Ok
+}
+
+@test fn a_context_ends_a_body_that_waits_over_tls() -> Result[(), Error] {
+    let dir = pki() or return Ok
+    let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
+    let base = f"https://localhost:{port_of(l.addr())}"
+    let turn = chan ()(1)
+    spawn serve_live(l, Live{ turn: turn.copy() })
+    for h2 in [true, false] {
+        let c = speaking(dir, h2)?
+        let ctx = context.with_timeout(context.background(), 300 * time.millisecond)
+        let resp = c.open_ctx(ctx, http.request("GET", base + "/lines", "")?)?
+        let mut body = resp.into_body()
+        assert(body.next(100)? == "line 1\n", "the first line")
+        // The second is never let go: the context ends the wait.
+        let started = time.now()
+        match body.read(100) {
+            Ok(s)  => panic(f"read [{s}]")
+            Err(e) => assert(strings.contains(e.message(), "cancelled"), e.message())
+        }
+        assert(time.now() - started < (2 * time.second).nanos(), "within the context's time")
+        c.close()
+    }
+    return Ok
+}

@@ -64,3 +64,22 @@ fn save(db: sql.Conn, it: Item) -> Result[(), Error] {
     discard db.exec_struct("update item set name = :name where id = :id", it)?
     return Ok
 }
+
+struct ByEmail {
+    pub email: string
+}
+
+// SQL written by hand, bound to the struct of its parameters and of its rows.
+let user_by_email = sql.query[ByEmail, User]("select user_id, name, email from users where email = :email")
+
+// The migrations production runs, and every query checked against them.
+@test fn queries_fit_the_schema() -> Result[(), sql.Error] {
+    let db = sqlite.open_memory()?
+    sql.migrate(db, [
+        sql.migration(1, "users", "create table users (user_id integer primary key, name text not null, email text)"),
+    ])?
+    sql.check_all(db, [user_by_email.checker()])?
+    let ada = user_by_email.optional(db, ByEmail{ email: "ada@example.com" })?
+    assert(ada.is_none(), "an empty table")
+    return Ok
+}

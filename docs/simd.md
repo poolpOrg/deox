@@ -509,6 +509,36 @@ Each step stands alone, with its own test:
    `-mgeneral-regs-only`. Test: step 2's program under wasmtime, arm64's
    qemu and `TestFreestanding`'s host; a v3 binary refused at start
    under qemu's `-cpu` for v2.
+
+   *Done.* A wasi/wasm32 build is given `-msimd128`
+   (`target.CFlags`), so a `Simd` is WebAssembly's 128-bit vectors;
+   binaryen reads the feature from the module, and Asyncify runs as
+   before. `deox build -cpu=x86-64-v2`, `-v3` or `-v4` (cmd/deox,
+   `target.CPULevel`) passes `-march` to every C unit and the runtime
+   and to the IR unit's clang, and writes `"target-cpu"` on the IR's
+   functions, all in the cache keys; any other target is refused with
+   the one to build for. The hosted runtime checks before `main`, in a
+   constructor of the first priority built for the baseline with its
+   own `cpuid`, what the compiler's macros say it may use (`__SSE4_2__`,
+   `__AVX2__`, `__AVX512F__` and their kin, so a `-march` of
+   `$DEOX_CFLAGS` is checked too), and panics with the level and the
+   first feature the CPU lacks: `this program is built for x86-64-v3
+   (deox build -cpu), and this CPU has no avx`. The fallback is the C
+   compiler's to choose rather than the driver's: deox_core.h
+   defines `DX_GENERAL_REGS_ONLY` where x86-64 has no `__SSE2__` or
+   arm64 no `__ARM_FP`, which is what `-mgeneral-regs-only` does, and a
+   `Simd` is then the struct of lanes. The freestanding runtime leaves
+   out its float text and its math there, which gcc refused to compile
+   under that flag before, so integer lanes build in a kernel and a
+   float is refused where the program computes with one. Tested by
+   `TestSimdWasm`, ok/simd.dx under wasmtime against the build for the
+   machine; by `TestCrossBuildRuns`, ok/simd.dx for linux/arm64 and
+   linux/riscv64 under qemu and both backends; by `TestFreestanding`'s
+   `general-regs` case, testdata/freestanding/lanes.dx built with
+   `-mgeneral-regs-only` and run on its host; by `TestCPULevel`, which
+   refuses a level it does not know and one for arm64, and runs a v3
+   build under qemu's `-cpu max`, where it prints, and `-cpu Nehalem`,
+   where it panics, under both backends; and by `TestSimdFlags`.
 7. **ChaCha20 over four blocks.** `std/crypto/chacha20` runs four
    blocks at once in `Simd[u32, 4]`, a block a lane, with
    `wrapping_add` as today, and keeps the scalar path for one. Test:
