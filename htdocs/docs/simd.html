@@ -528,12 +528,44 @@ refuses a level it does not know and one for arm64, and runs a v3
 build under qemu's <code>-cpu max</code>, where it prints, and <code>-cpu Nehalem</code>,
 where it panics, under both backends; and by <code>TestSimdFlags</code>.</p>
 </li>
-<li><strong>ChaCha20 over four blocks.</strong> <code>std/crypto/chacha20</code> runs four
+<li>
+<p><strong>ChaCha20 over four blocks.</strong> <code>std/crypto/chacha20</code> runs four
 blocks at once in <code>Simd[u32, 4]</code>, a block a lane, with
 <code>wrapping_add</code> as today, and keeps the scalar path for one. Test:
 its vectors and <code>chacha20poly1305</code>'s unchanged; a benchmark against
 the scalar path, and the same rounds with trapping <code>+</code>, to put a
-number on the overflow section. <code>blake3</code>'s four chunks follow.</li>
+number on the overflow section. <code>blake3</code>'s four chunks follow.</p>
+<p><em>Done.</em> <code>Cipher.xor</code> takes whole blocks four at a time while four
+are left (<code>blocks4</code> in std/crypto/chacha20/chacha20.dx): sixteen
+<code>Simd[u32, 4]</code>, word i of the four states in one, their counters
+<code>next</code> to <code>next + 3</code>, and <code>quarter4</code>, the scalar quarter-round's
+text over a vector with <code>Simd[u32, 4].wrapping_add</code>, on the columns
+and the diagonals; word i of block k is lane k of the result. The
+rest goes one block at a time, as before. The fourth block's counter
+is never past the last, which <code>left()</code> checks, so no lane's counter
+wraps. Writing it found two costs in step 5's lowering, fixed
+here: a vector result, and a local vector or array of vectors, was
+a slot of the frame that the panic handler reaches, which LLVM
+could not keep in a register. A value of lanes alone has nothing to
+drop, and is a plain alloca now (<code>lanesOnly</code> in
+internal/cgen/llvmsimd.go), unless a <code>defer</code> mentions it; under the
+LLVM backend the four-block path had been ten times slower than C.
+Tested by the vectors of chacha20 and chacha20poly1305, unchanged,
+under both backends, and by <code>four_blocks_at_once_are_four_blocks</code>,
+which holds the four-block path to the one-block one at every
+length around the step and from counters that put the fourth block
+on the last. Measured by the benchmarks of chacha20_test.dx, on an
+arm64 laptop with NEON, best of ten under load: 1 MiB XORed at 309
+MB/s one block at a time and 594 MB/s four at a time with the C
+backend, 324 and 511 MB/s with the LLVM backend. The overflow
+section's number, <code>rounds4_trapping_add</code> against
+<code>rounds4_wrapping_add</code>, the rounds (the first half of each
+quarter-round) with every add trapping or wrapping over the same
+operands masked to 31 bits: 338 against 275 ns with C
+(23% more), 342 against 248 ns with LLVM (38%), and in the C
+compiler's code five instructions an add, the branch among them,
+on both NEON and SSE2. <code>blake3</code> is not done.</p>
+</li>
 <li><strong>mandelbrot and nbody</strong> as above, nbody's pairs in <code>Simd[f64, 2]</code>
 or <code>4</code>. Test: <code>bench/suite.py</code>, which checks their output, and a
 section of bench/RESULTS.md against C, Rust and Zig.</li>
