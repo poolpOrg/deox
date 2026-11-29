@@ -61,8 +61,11 @@ or more, and one with the top bit set, are taken as the RFC says:
 reduced, and with the bit ignored.</p>
 <p>What is promised about time: <code>public_key</code> and <code>shared</code> take the same
 time whatever the secret and the peer&#39;s key hold; the arithmetic is
-that of <code>curve25519</code>, which says how. Secrets are not wiped from
-memory, and side channels other than time are out of scope.</p>
+that of <code>curve25519</code>, which says how, over secrets the checker
+holds to it (<code>Secret[u8]</code>). There are two <code>declassify</code> calls: where
+a key leaves as a string, and the outcome of the check for a point
+of low order. The keys, strings, are not wiped from memory, and side
+channels other than time are out of scope.</p>
 <p>Keys travel as raw bytes in most protocols. For files and for other
 tools, <code>private_der</code> and <code>public_der</code> (with <code>_pem</code> forms) write a
 secret as PKCS #8 and a public key as SubjectPublicKeyInfo (RFC

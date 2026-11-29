@@ -58,11 +58,19 @@ addition, subtraction or multiplication, a shift by a constant or a
 mask; the ladder swaps with a mask, and the signing multiplication
 reads every entry of its table and keeps one with a mask. That holds
 as far as the processor multiplies in constant time, which the
-common 64-bit ones do. <code>decode</code>, <code>scalar_canonical</code>,
-<code>double_base_mul</code> and <code>is_small_order</code> are for public values, a
-signature and a public key, and take time that depends on them.
-Nothing is wiped from memory, and side channels other than time are
-out of scope.</p>
+common 64-bit ones do. The limbs of field elements and of scalars
+are secrets (<code>Secret[u64]</code>), so the checker holds the arithmetic to
+this, and every mask passes a value barrier. <code>decode</code>,
+<code>scalar_canonical</code>, <code>double_base_mul</code>, <code>Point.equal</code> and
+<code>is_small_order</code> are for public values, a signature and a public
+key, and take time that depends on them: the arithmetic is the same,
+and they let its results out where they decide. There are seven
+<code>declassify</code> calls: <code>public32</code>, where an encoding or a public key
+leaves as bytes or a scalar is taken apart for a verification, the
+answer of <code>Point.equal</code>, the four outcomes of <code>decode</code>, and that of
+<code>is_small_order</code>. Field elements and scalars held in locals are
+wiped where their scope ends; the arrays the caller passes are not,
+and side channels other than time are out of scope.</p>
 <p>The constants of curve25519, computed when the package is compiled
 (docs/consteval.md) by the package&#39;s own arithmetic, from the
 definitions of RFC 7748 and RFC 8032: p = 2^255 - 19,
@@ -73,9 +81,9 @@ a scalar is five limbs of 52 bits. Each is checked as it is made,
 and a check that fails is an error of the build.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#x25519"><code>pub fn x25519(scalar: [32]u8, u: [32]u8) -&gt; [32]u8</code></a></li>
-<li><a href="#x25519_base"><code>pub fn x25519_base(scalar: [32]u8) -&gt; [32]u8</code></a></li>
-<li><a href="#scalar_reduce"><code>pub fn scalar_reduce(wide: [64]u8) -&gt; Scalar</code></a></li>
+<li><a href="#x25519"><code>pub fn x25519(scalar: [32]Secret[u8], u: [32]Secret[u8]) -&gt; [32]Secret[u8]</code></a></li>
+<li><a href="#x25519_base"><code>pub fn x25519_base(scalar: [32]Secret[u8]) -&gt; [32]u8</code></a></li>
+<li><a href="#scalar_reduce"><code>pub fn scalar_reduce(wide: [64]Secret[u8]) -&gt; Scalar</code></a></li>
 <li><a href="#scalar_canonical"><code>pub fn scalar_canonical(b: [32]u8) -&gt; Option[Scalar]</code></a></li>
 <li><a href="#scalar_mul_add"><code>pub fn scalar_mul_add(a: Scalar, b: Scalar, c: Scalar) -&gt; Scalar</code></a></li>
 <li><a href="#identity"><code>pub fn identity() -&gt; Point</code></a></li>
@@ -84,7 +92,7 @@ and a check that fails is an error of the build.</p>
 <li><a href="#double_base_mul"><code>pub fn double_base_mul(a: Scalar, p: Point, b: Scalar) -&gt; Point</code></a></li>
 <li><a href="#Scalar"><code>pub struct Scalar { ... }</code></a>
 <ul>
-<li><a href="#Scalar.bytes"><code>pub fn (s: Scalar) bytes() -&gt; [32]u8</code></a></li>
+<li><a href="#Scalar.bytes"><code>pub fn (s: Scalar) bytes() -&gt; [32]Secret[u8]</code></a></li>
 </ul>
 </li>
 <li><a href="#Point"><code>pub struct Point { ... }</code></a>
@@ -99,21 +107,23 @@ and a check that fails is an error of the build.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="x25519"><a href="#x25519">fn x25519</a></h3>
-<pre>pub fn x25519(scalar: [32]u8, u: [32]u8) -&gt; [32]u8</pre>
+<pre>pub fn x25519(scalar: [32]<a href="prelude.html#Secret">Secret</a>[u8], u: [32]<a href="prelude.html#Secret">Secret</a>[u8]) -&gt; [32]<a href="prelude.html#Secret">Secret</a>[u8]</pre>
 <p>X25519 of RFC 7748 §5: the u-coordinate of <code>scalar</code> times the point
 whose u-coordinate is <code>u</code>. The scalar is clamped as the RFC says,
 the top bit of <code>u</code> is ignored and a <code>u</code> of p or more is taken
 modulo p. The result is all zeros for a point of low order, which
-the caller must refuse. Constant time in both arguments.</p>
+the caller must refuse. Constant time in both arguments, and the
+scalar and the result are secrets.</p>
 <h3 id="x25519_base"><a href="#x25519_base">fn x25519_base</a></h3>
-<pre>pub fn x25519_base(scalar: [32]u8) -&gt; [32]u8</pre>
+<pre>pub fn x25519_base(scalar: [32]<a href="prelude.html#Secret">Secret</a>[u8]) -&gt; [32]u8</pre>
 <p>X25519 of the base point, u = 9: the public key of a secret. The
 same answer as <code>x25519(scalar, nine)</code>, about three times faster: it
-goes through the table of <code>base_mul</code>. Constant time.</p>
+goes through the table of <code>base_mul</code>. Constant time; the result is
+public, a public key.</p>
 <h3 id="scalar_reduce"><a href="#scalar_reduce">fn scalar_reduce</a></h3>
-<pre>pub fn scalar_reduce(wide: [64]u8) -&gt; <a href="#Scalar">Scalar</a></pre>
+<pre>pub fn scalar_reduce(wide: [64]<a href="prelude.html#Secret">Secret</a>[u8]) -&gt; <a href="#Scalar">Scalar</a></pre>
 <p>The scalar of 64 little-endian bytes, reduced modulo L: what a
-SHA-512 digest becomes in Ed25519. Constant time.</p>
+SHA-512 digest becomes in Ed25519. Constant time, over secrets.</p>
 <h3 id="scalar_canonical"><a href="#scalar_canonical">fn scalar_canonical</a></h3>
 <pre>pub fn scalar_canonical(b: [32]u8) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Scalar">Scalar</a>]</pre>
 <p>The scalar of 32 little-endian bytes when they are its one
@@ -154,8 +164,9 @@ both scalars.</p>
 <p>An integer modulo L, the order of the base point: always below L.</p>
 <h4 id="Scalar.bytes"><a href="#Scalar.bytes">fn (Scalar) bytes</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Scalar">Scalar</a>) bytes() -&gt; [32]u8</pre>
-<p>The scalar as 32 little-endian bytes. Constant time.</p>
+<pre>pub fn (s: <a href="#Scalar">Scalar</a>) bytes() -&gt; [32]<a href="prelude.html#Secret">Secret</a>[u8]</pre>
+<p>The scalar as 32 little-endian bytes, secrets: the S of a signature
+is let out by the caller. Constant time.</p>
 </div>
 <h3 id="Point"><a href="#Point">struct Point</a></h3>
 <pre>pub struct Point {
@@ -183,7 +194,8 @@ y = Y/Z, xy = T/Z.</p>
 <pre>pub fn (p: <a href="#Point">Point</a>) encode() -&gt; [32]u8</pre>
 <p>The encoding of RFC 8032 §5.1.2: y as 32 little-endian bytes, with
 the low bit of x in the top bit. It is the one encoding of the
-point. Constant time.</p>
+point. Constant time; the encoding is public, a key or the R of a
+signature.</p>
 </div>
 <h4 id="Point.is_small_order"><a href="#Point.is_small_order">fn (Point) is_small_order</a></h4>
 <div class="method">

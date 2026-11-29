@@ -96,9 +96,15 @@ be empty. The three variants do not verify each other&#39;s signatures.</p>
 <p>What is promised about time: making a key and signing take the same
 time whatever the seed and the message hold; the scalar
 multiplication reads all of its table for every digit, as
-<code>curve25519</code> describes. Verifying works on public values and takes
-time that depends on them. Seeds and expanded keys are not wiped
-from memory, and side channels other than time are out of scope.</p>
+<code>curve25519</code> describes, and the scalars of signing, the secret one
+and the nonce, are secrets the checker holds to it (<code>Secret[u64]</code>
+limbs). There is one <code>declassify</code> call, where S leaves as the
+second half of a signature. The seed and the prefix that makes the
+nonces are hashed by <code>sha512</code>, which takes strings, so they are held
+as plain bytes and kept from branches by that package&#39;s discipline.
+Verifying works on public values and takes time that depends on
+them. Seeds and expanded keys are not wiped from memory, and side
+channels other than time are out of scope.</p>
 <p>For files and for other tools, <code>private_der</code> and <code>public_der</code> (with
 <code>_pem</code> forms) write a seed as PKCS #8 and a public key as
 SubjectPublicKeyInfo (RFC 8410), which is what <code>openssl genpkey

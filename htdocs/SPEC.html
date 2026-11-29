@@ -1876,9 +1876,15 @@ errors: the comparison stops at the first difference.</li>
 <code>T.truncate(s)</code>; a narrowing <code>T(s)</code>, <code>T.saturate(s)</code> and <code>U(s)</code> of
 the secret's own <code>U</code> are errors.</li>
 <li>A public <code>T</code> is taken as a <code>Secret[T]</code> where one is wanted, as an
-operand beside a secret, an argument, a field or a <code>let</code>. A secret
-is never given where a public value is wanted, and is never
-formatted.</li>
+operand beside a secret, an argument, a field or a <code>let</code>, and so is
+an array <code>[N]T</code> where a <code>[N]Secret[T]</code> is wanted, which is copied. A
+slice is not, nor an array passed <code>mut</code>: what they view stays
+public. A secret is never given where a public value is wanted, and
+is never formatted.</li>
+<li>At build time (a <code>const</code>, docs/consteval.md) a secret is evaluated
+as the integer it holds, its comparisons as masks, and <code>declassify</code>
+and <code>subtle.barrier</code> give their argument: a constant computed by
+arithmetic over secrets is a constant.</li>
 <li>A foreign declaration (§9) may take and return pointers to secrets,
 <code>*Secret[u8]</code>, and the C behind it is trusted to keep the rules as
 its signature is trusted. A pointer to secrets is not given where a
@@ -1909,10 +1915,11 @@ secrets: <code>choose_secret</code> by a mask, <code>equal_secrets</code> giving
 of a row of a table, and the <code>barrier</code> and <code>mask_of</code> they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, <code>@ct_test</code> (§8.5). <code>poly1305</code> is written over secrets, with
-two <code>declassify</code> calls, and secrets cross into foreign code by
-pointers to them; the library's other constant-time packages are not
-yet (docs/secrets.md, step 7).</p>
+time, <code>@ct_test</code> (§8.5). <code>poly1305</code>, the bitsliced <code>aes</code>,
+<code>curve25519</code>, <code>x25519</code> and <code>ed25519</code>'s signing are written over
+secrets, and each package's doc counts its <code>declassify</code> calls, and
+secrets cross into foreign code by pointers to them; <code>chacha20</code> is
+not yet (docs/secrets.md, step 7).</p>
 <h2 id="5-strings"><a href="#5-strings">5. Strings</a></h2>
 <p>The deciding question is whether <code>string</code> guarantees valid UTF-8. Rust says
 yes and pays with <code>OsStr</code>, <code>Path</code>, <code>CStr</code>, and the conversions between them,

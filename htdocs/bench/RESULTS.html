@@ -44,6 +44,27 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-29-aes-curve25519-x25519-and-ed25519-over-secrets"><a href="#2026-11-29-aes-curve25519-x25519-and-ed25519-over-secrets">2026-11-29, aes, curve25519, x25519 and ed25519 over secrets</a></h2>
+<p>docs/secrets.md, step 7. The machine was too loaded (load average 40
+to 150) for times, so this counts instructions retired, which load
+does not change (<code>/usr/bin/time -l</code> on the M4 Pro). The program makes
+2000 X25519 shared secrets and 2000 Ed25519 signatures and encrypts
+3.2 MiB with AES-256-CTR. The rows are main before the step, the step,
+and the step with the wipe of a local written as an inlined memset
+rather than a call of <code>dx_rt_wipe</code> (its own change).</p>
+<table>
+<thead>
+<tr><th>backend</th><th style="text-align:right">before</th><th style="text-align:right">over secrets</th><th style="text-align:right">and the inlined wipe</th></tr>
+</thead>
+<tbody>
+<tr><td>C</td><td style="text-align:right">1,743,034,704</td><td style="text-align:right">2,118,557,151 (+21.5%)</td><td style="text-align:right">1,866,797,553 (+7.1%)</td></tr>
+<tr><td>LLVM</td><td style="text-align:right">1,913,716,937</td><td style="text-align:right">2,241,557,637 (+17.1%)</td><td style="text-align:right">2,019,365,131 (+5.5%)</td></tr>
+</tbody>
+</table>
+<p>Most of what the step adds is the wipe of the field elements that
+every function of curve25519 holds in locals, some three thousand per
+ladder. What is left with the inlined wipe is those stores, the value
+barriers, and comparisons made by arithmetic.</p>
 <h2 id="2026-11-29-mandelbrot-and-nbody-over-simd"><a href="#2026-11-29-mandelbrot-and-nbody-over-simd">2026-11-29, mandelbrot and nbody over Simd</a></h2>
 <p><code>bench/mandelbrot/simd</code> and <code>bench/nbody/simd</code> are the two programs
 over portable vectors (docs/simd.md, step 8), built by each backend

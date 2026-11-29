@@ -77,9 +77,16 @@ table implementation, which leaks the key through the cache, is not
 used. Control flow and memory access depend on the lengths of the
 key and the data and on nothing else. The removal of CBC padding
 checks every padding byte in the same time whatever is wrong, but
-its outcome, and the length of the plaintext, are visible. What is
-not promised: the key, the round keys and the plaintext are not
-wiped from memory, and nothing is done against an attacker who
+its outcome, and the length of the plaintext, are visible. The state, the
+key schedule and the round keys are secrets (<code>Secret[u64]</code>,
+<code>Secret[u32]</code>), so the checker holds the cipher to this: no branch
+on them, no index by them, no operation but a bitwise one, a shift
+by a constant or a wrapping one. There are five <code>declassify</code>
+calls: where a word of a result leaves as a string, where CTR XORs
+a word or a byte of keystream into the data, and the outcome of the
+removal of CBC padding and the length it leaves. A Cipher held in
+a local is wiped where its scope ends. What is not promised: the
+key and the plaintext, strings, are not wiped from memory, and nothing is done against an attacker who
 measures power or can induce faults. Being portable and constant
 time costs speed: this runs at tens of megabytes a second where a
 processor&#39;s AES instructions reach gigabytes, and CBC encryption,
