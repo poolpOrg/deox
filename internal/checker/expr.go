@@ -467,6 +467,9 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		if sh := scaleHint(want, op.typ); sh != "" {
 			// f64[km] where f64[m] is wanted (docs/units.md).
 			hint = ": " + sh
+		} else if uh := unitOnlyHint(op, want); uh != "" {
+			// f64[m] for a C parameter that has none, or the reverse.
+			hint = "; " + uh
 		} else {
 			hint = floatHint(op, want)
 		}

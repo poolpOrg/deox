@@ -227,6 +227,10 @@ func (l *llGen) dbgType(t types.Type) int {
 		if x.IsUntyped() {
 			return l.dbgType(types.Default(x))
 		}
+		if len(x.Unit) > 0 && c != "dx_"+x.Name {
+			// f64[m/s]: the typedef the C unit declares (unitTypedef).
+			return d.dbgNamed(c, l.dbgType(types.WithUnit(x, nil)))
+		}
 		if enc, ok := llBasicDebug[x.Name]; ok && c == "dx_"+x.Name {
 			base := d.node(fmt.Sprintf("!DIBasicType(name: %s, size: %s, encoding: %s)", llString(x.Name), enc[0], enc[1]))
 			return d.dbgNamed(c, base)

@@ -1016,6 +1016,9 @@ func (g *Gen) cType(t types.Type) string {
 		if x.IsUntyped() {
 			return g.cType(types.Default(x))
 		}
+		if g.debug && len(x.Unit) > 0 && !x.Unit.HasParam() {
+			return g.unitTypedef(x)
+		}
 		return "dx_" + x.Name
 	case *types.Tuple:
 		if len(x.Elems) == 0 {

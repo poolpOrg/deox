@@ -1342,8 +1342,17 @@ refused. A number
 with a unit has the arithmetic but is not `numeric`: a generic body
 checked once could not tell that a square metre is not a metre.
 Units are erased before code generation: `f64[m]` is a `double` to
-both backends, to C and to a debugger, so a program with units
-compiles to the code of the same program without them.
+both backends, so a program with units compiles to the code of the
+same program without them. An `extern "c"` declaration may give its
+parameters and result units, `extern "c" fn hypot(x: f64[m], y:
+f64[m]) -> f64[m]`, and an `@c` struct's fields, which keep C's
+layout; a value with a unit for a C parameter without one is refused
+with the edit, `x as f64`, as one without for a parameter with one is,
+`x as f64[m]`. A debug build (`-g`) declares a number with a unit
+under a typedef of the number, `dxu_f64_m_per_s`, which the
+debugger's description names `f64[m/s]`, and gdb and lldb show the
+value with its unit, `2.5 m/s`; a build without `-g` has no trace of
+it.
 
 A **scaled unit**, `unit km = 1000 * m`, `unit eur_cent = EUR / 100`
 or `unit deg = (math.pi / 180.0) * rad`, is a symbol of its own:
