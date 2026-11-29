@@ -1,0 +1,274 @@
+// The standard library against libcrypto (docs/assurance.md, step 5):
+// each fuzz function computes an operation in std and through OpenSSL's
+// EVP interface on what the input says, and panics on a difference. The
+// fuzz functions live here because this package links libcrypto
+// already: where there is none to link, its tests are skipped with it.
+import "crypto/aead"
+import "crypto/aesgcm"
+import "crypto/chacha20poly1305"
+import "crypto/ed25519"
+import "crypto/hkdf"
+import "crypto/hmac"
+import "crypto/pbkdf2"
+import "crypto/sha1"
+import "crypto/sha256"
+import "crypto/sha3"
+import "crypto/sha512"
+import "crypto/x25519"
+import "encoding/hex"
+
+@c struct EVP_CIPHER_CTX { }
+
+extern "c" fn EVP_Digest(data: *ffi.c_void, count: ffi.c_size_t, md: *ffi.c_void, size: *mut ffi.c_uint, kind: *EVP_MD, engine: *ffi.c_void) -> ffi.c_int
+extern "c" fn HMAC(md: *EVP_MD, key: *ffi.c_void, key_len: ffi.c_int, data: *ffi.c_void, n: ffi.c_size_t, out: *ffi.c_void, out_len: *mut ffi.c_uint) -> *ffi.c_void
+extern "c" fn PKCS5_PBKDF2_HMAC(pass: *ffi.c_void, pass_len: ffi.c_int, salt: *ffi.c_void, salt_len: ffi.c_int, iterations: ffi.c_int, md: *EVP_MD, n: ffi.c_int, out: *ffi.c_void) -> ffi.c_int
+extern "c" fn EVP_PKEY_CTX_set_hkdf_md(ctx: *mut EVP_PKEY_CTX, md: *EVP_MD) -> ffi.c_int
+extern "c" fn EVP_PKEY_CTX_set1_hkdf_salt(ctx: *mut EVP_PKEY_CTX, salt: *ffi.c_void, n: ffi.c_int) -> ffi.c_int
+extern "c" fn EVP_PKEY_CTX_set1_hkdf_key(ctx: *mut EVP_PKEY_CTX, key: *ffi.c_void, n: ffi.c_int) -> ffi.c_int
+extern "c" fn EVP_PKEY_CTX_add1_hkdf_info(ctx: *mut EVP_PKEY_CTX, info: *ffi.c_void, n: ffi.c_int) -> ffi.c_int
+extern "c" fn EVP_CIPHER_CTX_new() -> *mut EVP_CIPHER_CTX
+extern "c" fn EVP_CIPHER_CTX_free(ctx: *mut EVP_CIPHER_CTX)
+extern "c" fn EVP_CIPHER_CTX_ctrl(ctx: *mut EVP_CIPHER_CTX, kind: ffi.c_int, arg: ffi.c_int, p: *ffi.c_void) -> ffi.c_int
+extern "c" fn EVP_EncryptInit_ex(ctx: *mut EVP_CIPHER_CTX, cipher: *EVP_CIPHER, engine: *ffi.c_void, key: *ffi.c_void, iv: *ffi.c_void) -> ffi.c_int
+extern "c" fn EVP_EncryptUpdate(ctx: *mut EVP_CIPHER_CTX, out: *ffi.c_void, out_len: *mut ffi.c_int, data: *ffi.c_void, n: ffi.c_int) -> ffi.c_int
+extern "c" fn EVP_EncryptFinal_ex(ctx: *mut EVP_CIPHER_CTX, out: *ffi.c_void, out_len: *mut ffi.c_int) -> ffi.c_int
+extern "c" fn EVP_aes_128_gcm() -> *EVP_CIPHER
+extern "c" fn EVP_aes_256_gcm() -> *EVP_CIPHER
+extern "c" fn EVP_chacha20_poly1305() -> *EVP_CIPHER
+extern "c" fn EVP_PKEY_new_raw_private_key(kind: ffi.c_int, engine: *ffi.c_void, key: *ffi.c_void, n: ffi.c_size_t) -> *mut EVP_PKEY
+extern "c" fn EVP_PKEY_new_raw_public_key(kind: ffi.c_int, engine: *ffi.c_void, key: *ffi.c_void, n: ffi.c_size_t) -> *mut EVP_PKEY
+extern "c" fn EVP_PKEY_get_raw_public_key(key: *mut EVP_PKEY, out: *ffi.c_void, n: *mut ffi.c_size_t) -> ffi.c_int
+
+let nid_x25519: ffi.c_int = 1034
+let nid_ed25519: ffi.c_int = 1087
+let nid_hkdf: ffi.c_int = 1036
+let ctrl_aead_get_tag: ffi.c_int = 0x10
+
+fn md_of(name: string) -> *EVP_MD {
+    return digest(name) or panic(f"libcrypto has no {name}")
+}
+
+fn out_buf(n: size) -> Buf {
+    return buf(n) or panic("out of memory")
+}
+
+// The input cut in two where its first byte says.
+fn halves(data: string) -> (string, string) {
+    if data.len() == 0 { return ("", "") }
+    let rest = data[1..]
+    let n = data[0] as size % (rest.len() + 1)
+    return (rest[..n].copy(), rest[n..].copy())
+}
+
+fn differ(what: string, ours: string, theirs: string) {
+    if ours != theirs { panic(f"{what}: std gives {hex.encode(ours)}, libcrypto {hex.encode(theirs)}") }
+}
+
+fn lib_digest(name: string, data: string) -> string {
+    let b = out_buf(64)
+    let mut n = 0 as ffi.c_uint
+    unsafe {
+        if EVP_Digest(ffi.string_data(data), data.len() as ffi.c_size_t, b.p, &n, md_of(name), nil) != 1 as ffi.c_int {
+            panic(f"libcrypto's {name} failed")
+        }
+        return ffi.string_from(b.p, n as size)
+    }
+}
+
+@fuzz fn digests_agree(data: string) {
+    differ("SHA-1", sha1.sum(data), lib_digest("SHA1", data))
+    differ("SHA-224", sha256.sum224(data), lib_digest("SHA224", data))
+    differ("SHA-256", sha256.sum(data), lib_digest("SHA256", data))
+    differ("SHA-384", sha512.sum384(data), lib_digest("SHA384", data))
+    differ("SHA-512", sha512.sum(data), lib_digest("SHA512", data))
+    differ("SHA-512/224", sha512.sum512_224(data), lib_digest("SHA512-224", data))
+    differ("SHA-512/256", sha512.sum512_256(data), lib_digest("SHA512-256", data))
+    differ("SHA3-224", sha3.sum224(data), lib_digest("SHA3-224", data))
+    differ("SHA3-256", sha3.sum(data), lib_digest("SHA3-256", data))
+    differ("SHA3-384", sha3.sum384(data), lib_digest("SHA3-384", data))
+    differ("SHA3-512", sha3.sum512(data), lib_digest("SHA3-512", data))
+}
+
+fn lib_hmac(name: string, key: string, msg: string) -> string {
+    let b = out_buf(64)
+    let mut n = 0 as ffi.c_uint
+    unsafe {
+        if HMAC(md_of(name), ffi.string_data(key), key.len() as ffi.c_int, ffi.string_data(msg), msg.len() as ffi.c_size_t, b.p, &n) == nil {
+            panic(f"libcrypto's HMAC over {name} failed")
+        }
+        return ffi.string_from(b.p, n as size)
+    }
+}
+
+// The input is a key and a message.
+@fuzz fn hmac_agrees(data: string) {
+    let (key, msg) = halves(data)
+    differ("HMAC-SHA-1", hmac.sum(sha1.hash, key, msg), lib_hmac("SHA1", key, msg))
+    differ("HMAC-SHA-256", hmac.sum(sha256.hash, key, msg), lib_hmac("SHA256", key, msg))
+    differ("HMAC-SHA-384", hmac.sum(sha512.hash384, key, msg), lib_hmac("SHA384", key, msg))
+    differ("HMAC-SHA-512", hmac.sum(sha512.hash, key, msg), lib_hmac("SHA512", key, msg))
+    differ("HMAC-SHA3-256", hmac.sum(sha3.hash, key, msg), lib_hmac("SHA3-256", key, msg))
+}
+
+fn lib_hkdf(name: string, ikm: string, salt: string, info: string, n: size) -> string {
+    let b = out_buf(n)
+    unsafe {
+        let ctx = EVP_PKEY_CTX_new_id(nid_hkdf, nil)
+        if ctx == nil { panic("libcrypto has no HKDF") }
+        let mut len = n as ffi.c_size_t
+        let ok = EVP_PKEY_derive_init(ctx) == 1 as ffi.c_int &&
+            EVP_PKEY_CTX_set_hkdf_md(ctx, md_of(name)) == 1 as ffi.c_int &&
+            EVP_PKEY_CTX_set1_hkdf_salt(ctx, ffi.string_data(salt), salt.len() as ffi.c_int) == 1 as ffi.c_int &&
+            EVP_PKEY_CTX_set1_hkdf_key(ctx, ffi.string_data(ikm), ikm.len() as ffi.c_int) == 1 as ffi.c_int &&
+            EVP_PKEY_CTX_add1_hkdf_info(ctx, ffi.string_data(info), info.len() as ffi.c_int) == 1 as ffi.c_int &&
+            EVP_PKEY_derive(ctx, b.p, &len) == 1 as ffi.c_int
+        EVP_PKEY_CTX_free(ctx)
+        if !ok { panic(f"libcrypto's HKDF over {name} failed") }
+        return ffi.string_from(b.p, len as size)
+    }
+}
+
+// The input is the length of the output, then the key material, the
+// salt and the info, cut where the input says.
+@fuzz fn hkdf_agrees(data: string) {
+    if data.len() < 2 { return }
+    let n = data[0] as size % 160 + 1
+    let (ikm, rest) = halves(data[1..])
+    let (salt, info) = halves(rest)
+    // libcrypto refuses a key of no bytes; std derives from it.
+    if ikm.len() == 0 { return }
+    let ours = hkdf.derive(sha256.hash, ikm, salt, info, n) or panic("HKDF-SHA-256 of up to 160 bytes")
+    differ("HKDF-SHA-256", ours, lib_hkdf("SHA256", ikm, salt, info, n))
+    let ours512 = hkdf.derive(sha512.hash, ikm, salt, info, n) or panic("HKDF-SHA-512 of up to 160 bytes")
+    differ("HKDF-SHA-512", ours512, lib_hkdf("SHA512", ikm, salt, info, n))
+}
+
+fn lib_pbkdf2(name: string, password: string, salt: string, iterations: size, n: size) -> string {
+    let b = out_buf(n)
+    unsafe {
+        if PKCS5_PBKDF2_HMAC(ffi.string_data(password), password.len() as ffi.c_int, ffi.string_data(salt), salt.len() as ffi.c_int,
+            iterations as ffi.c_int, md_of(name), n as ffi.c_int, b.p) != 1 as ffi.c_int {
+            panic(f"libcrypto's PBKDF2 over {name} failed")
+        }
+        return ffi.string_from(b.p, n)
+    }
+}
+
+// The input is the count of iterations and the length of the output,
+// then the password and the salt.
+@fuzz fn pbkdf2_agrees(data: string) {
+    if data.len() < 3 { return }
+    let iterations = data[0] as size % 4 + 1
+    let n = data[1] as size % 100 + 1
+    let (password, salt) = halves(data[2..])
+    let ours = pbkdf2.derive(sha256.hash, password, salt, iterations, n) or panic("PBKDF2-SHA-256")
+    differ("PBKDF2-SHA-256", ours, lib_pbkdf2("SHA256", password, salt, iterations, n))
+    let ours1 = pbkdf2.derive(sha1.hash, password, salt, iterations, n) or panic("PBKDF2-SHA-1")
+    differ("PBKDF2-SHA-1", ours1, lib_pbkdf2("SHA1", password, salt, iterations, n))
+}
+
+// The ciphertext and the 16-byte tag, as std's seal gives them.
+fn lib_seal(cipher: *EVP_CIPHER, key: string, nonce: string, msg: string, aad: string) -> string {
+    let b = out_buf(msg.len())
+    let tag = out_buf(16)
+    let rest = out_buf(16)
+    unsafe {
+        let ctx = EVP_CIPHER_CTX_new()
+        if ctx == nil { panic("out of memory") }
+        let mut n = 0 as ffi.c_int
+        let mut last = 0 as ffi.c_int
+        let ok = EVP_EncryptInit_ex(ctx, cipher, nil, ffi.string_data(key), ffi.string_data(nonce)) == 1 as ffi.c_int &&
+            EVP_EncryptUpdate(ctx, nil, &n, ffi.string_data(aad), aad.len() as ffi.c_int) == 1 as ffi.c_int &&
+            EVP_EncryptUpdate(ctx, b.p, &n, ffi.string_data(msg), msg.len() as ffi.c_int) == 1 as ffi.c_int &&
+            EVP_EncryptFinal_ex(ctx, rest.p, &last) == 1 as ffi.c_int &&
+            EVP_CIPHER_CTX_ctrl(ctx, ctrl_aead_get_tag, 16, tag.p) == 1 as ffi.c_int
+        EVP_CIPHER_CTX_free(ctx)
+        if !ok { panic("libcrypto's AEAD failed") }
+        return ffi.string_from(b.p, msg.len()) + ffi.string_from(tag.p, 16)
+    }
+}
+
+fn sealed(r: Result[string, aead.Error]) -> string {
+    return match r {
+        Ok(s)  => s.copy()
+        Err(e) => panic(e.message())
+    }
+}
+
+// The input is a key of 32 bytes, a nonce of 12, the length of the
+// associated data, then the associated data and the message.
+@fuzz fn aead_agrees(data: string) {
+    if data.len() < 45 { return }
+    let key = data[..32]
+    let nonce = data[32..44]
+    let (aad, msg) = halves(data[44..])
+    unsafe {
+        differ("AES-256-GCM", sealed(aesgcm.seal(key, nonce, msg, aad)), lib_seal(EVP_aes_256_gcm(), key, nonce, msg, aad))
+        differ("AES-128-GCM", sealed(aesgcm.seal(key[..16], nonce, msg, aad)), lib_seal(EVP_aes_128_gcm(), key[..16], nonce, msg, aad))
+        differ("ChaCha20-Poly1305", sealed(chacha20poly1305.seal(key, nonce, msg, aad)), lib_seal(EVP_chacha20_poly1305(), key, nonce, msg, aad))
+    }
+}
+
+fn raw_key(nid: ffi.c_int, private: bool, b: string) -> Key {
+    unsafe {
+        let k = if private {
+            EVP_PKEY_new_raw_private_key(nid, nil, ffi.string_data(b), b.len() as ffi.c_size_t)
+        } else {
+            EVP_PKEY_new_raw_public_key(nid, nil, ffi.string_data(b), b.len() as ffi.c_size_t)
+        }
+        if k == nil { panic("libcrypto refuses a raw key of 32 bytes") }
+        return Key{ raw: k, private: private }
+    }
+}
+
+fn raw_public(k: Key) -> string {
+    let b = out_buf(32)
+    let mut n = 32 as ffi.c_size_t
+    unsafe {
+        if EVP_PKEY_get_raw_public_key(k.raw, b.p, &n) != 1 as ffi.c_int { panic("libcrypto gives no public key") }
+        return ffi.string_from(b.p, n as size)
+    }
+}
+
+// The input is a secret of 32 bytes and a peer's public value of 32,
+// any bytes: a point of low order, a u past the field, the top bit set.
+@fuzz fn x25519_agrees(data: string) {
+    if data.len() < 64 { return }
+    let secret = data[..32]
+    let peer = data[32..64]
+    let k = raw_key(nid_x25519, true, secret)
+    differ("X25519 public key", x25519.public_key(secret) or panic("a secret of 32 bytes"), raw_public(k))
+    let theirs = k.derive(raw_key(nid_x25519, false, peer))
+    match (x25519.shared(secret, peer), theirs) {
+        (Ok(a), Ok(b)) => differ("X25519", a, b)
+        (Err(_), Err(_)) => {}
+        (Ok(_), Err(e)) => panic(f"X25519: std agrees on a secret libcrypto refuses: {e.message()}")
+        (Err(e), Ok(_)) => panic(f"X25519: std refuses what libcrypto agrees on: {e.message()}")
+    }
+}
+
+fn lib_ed25519_sign(k: Key, msg: string) -> string {
+    let b = out_buf(64)
+    unsafe {
+        let ctx = MdCtx{ raw: EVP_MD_CTX_new() }
+        if ctx.raw == nil { panic("out of memory") }
+        let mut n = 64 as ffi.c_size_t
+        if EVP_DigestSignInit(ctx.raw, nil, nil, nil, k.raw) != 1 as ffi.c_int ||
+            EVP_DigestSign(ctx.raw, b.p, &n, ffi.string_data(msg), msg.len() as ffi.c_size_t) != 1 as ffi.c_int {
+            panic("libcrypto's Ed25519 failed")
+        }
+        return ffi.string_from(b.p, n as size)
+    }
+}
+
+// The input is a seed of 32 bytes and a message. Ed25519 is
+// deterministic: the signatures must be the same bytes.
+@fuzz fn ed25519_agrees(data: string) {
+    if data.len() < 32 { return }
+    let seed = data[..32]
+    let msg = data[32..]
+    let k = raw_key(nid_ed25519, true, seed)
+    let private = ed25519.private_key(seed) or panic("a seed of 32 bytes")
+    differ("Ed25519 public key", ed25519.public_key(private) or panic("a private key"), raw_public(k))
+    differ("Ed25519", ed25519.sign(private, msg) or panic("a private key signs"), lib_ed25519_sign(k, msg))
+}
