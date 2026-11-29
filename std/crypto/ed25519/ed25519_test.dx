@@ -286,3 +286,11 @@ fn sign_takes_the_same_time_whatever_the_message(msg: string) -> Result[(), Erro
     discard sign("a seed of thirty-two bytes......", msg)?
     return Ok
 }
+
+// A Signer made once signs in the same time whatever the message.
+@ct_test(64)
+fn a_signer_signs_in_the_same_time_whatever_the_message(msg: string) -> Result[(), Error] {
+    let s = signer("a seed of thirty-two bytes......")?
+    discard s.sign(msg)
+    return Ok
+}

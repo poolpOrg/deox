@@ -1,3 +1,4 @@
+import "internal/ct"
 import "crypto/blake3"
 import "hash"
 import "encoding/hex"
@@ -230,4 +231,27 @@ fn (c: mut Chunks) read(max: size) -> Result[string, io.Error] {
 @bench fn sha512_64k(n: int) {
     let msg = strings.repeat("x", 65536)
     for _ in 0..n { discard sum(sha512.hash, "a key of some length", msg) }
+}
+
+// A forged tag is refused in the same time, however much of it is
+// right (deox test -ct): x of zeros makes a tag right but for its last
+// byte, random bytes one wrong from its first.
+@ct_test(31)
+fn verify_takes_the_same_time_wherever_the_tag_differs(x: string) {
+    let key = "a key of public bytes"
+    let msg = "a message of public bytes"
+    discard verify(s256.hash, key, msg, ct.forged(sum(s256.hash, key, msg), x))
+}
+
+@ct_test(31)
+fn a_mac_verifies_in_the_same_time_wherever_the_tag_differs(x: string) {
+    let mut m = new(s256.hash, "a key of public bytes")
+    m.update("a message of public bytes")
+    discard m.verify(ct.forged(m.sum(), x))
+}
+
+@ct_test(31)
+fn equal_takes_the_same_time_wherever_the_tags_differ(x: string) {
+    let want = sum(s256.hash, "a key of public bytes", "a message")
+    discard equal(ct.forged(want, x), want)
 }

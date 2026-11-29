@@ -302,6 +302,8 @@ pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result
 /// The plaintext of what `seal` returned, given the same nonce and
 /// aad. Anything that is not as it was when the message was sealed is
 /// the error `Authentication`, and no plaintext is returned.
+/// A forged tag is refused in time that does not depend on how many
+/// of its bytes are right.
 pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
     if nonce.len() == 0 { return Err(aead.Error.NonceLength(got: 0)) }
     if sealed.len() < overhead { return Err(aead.Error.TooShort(got: sealed.len())) }
@@ -325,6 +327,8 @@ pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -> Resul
 }
 
 /// `open` under a key of 16, 24 or 32 bytes, for a single message.
+/// A forged tag is refused in time that does not depend on how many
+/// of its bytes are right.
 pub fn open(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
     let c = new(key)?
     return c.open(nonce, sealed, aad)

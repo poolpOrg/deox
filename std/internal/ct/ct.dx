@@ -44,3 +44,21 @@ pub fn bytes(seed: u64, n: size) -> string {
     }
     return sb.into_string()
 }
+
+/// want with its first bytes xored with x and its last byte flipped,
+/// for a timing test of a comparison (`deox test -ct`): from x of zero
+/// bytes, a forgery right in all but its last byte; from random bytes,
+/// one wrong from its first. Both are refused, and a comparison that
+/// stops at the first difference takes longer on the first. x is at
+/// most one byte shorter than want.
+pub fn forged(want: string, x: string) -> string {
+    assert(want.len() > 0 && x.len() < want.len(), "forged: x must be shorter than want")
+    let mut sb = strbuf()
+    for i in 0..want.len() {
+        let mut b = want[i]
+        if i < x.len() { b = b ^ x[i] }
+        if i == want.len() - 1 { b = b ^ 1 }
+        sb.push_byte(b)
+    }
+    return sb.into_string()
+}
