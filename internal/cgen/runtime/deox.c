@@ -657,6 +657,9 @@ struct dx_task {
 #ifdef DX_ASAN
 	void *asan_fake; /* the sanitizer's fake frames of this task while it is off a thread */
 #endif
+#ifdef DX_TSAN
+	void *tsan_fiber; /* ThreadSanitizer's state of this task, made when it first runs */
+#endif
 };
 
 /* The last word of a task's stack names the task while it lives: the
@@ -729,6 +732,9 @@ typedef struct dx_worker {
 	size_t asan_size;
 	void *asan_fake;
 #endif
+#ifdef DX_TSAN
+	void *tsan_fiber; /* the thread's own, taken when its first task runs */
+#endif
 } dx_worker;
 
 static __thread dx_worker *dx_cur_worker;
@@ -757,22 +763,22 @@ void __sanitizer_start_switch_fiber(void **fake_stack_save, const void *bottom, 
 void __sanitizer_finish_switch_fiber(void *fake_stack_save, const void **bottom_old, size_t *size_old);
 
 /* The worker is about to run t. */
-static void dx_asan_to_task(dx_worker *w, dx_task *t) {
+static void dx_san_to_task(dx_worker *w, dx_task *t) {
 	__sanitizer_start_switch_fiber(&w->asan_fake, t->stack, t->stack_size);
 }
 /* The worker is back on its thread's stack. */
-static void dx_asan_in_worker(dx_worker *w) {
+static void dx_san_in_worker(dx_worker *w) {
 	__sanitizer_finish_switch_fiber(w->asan_fake, NULL, NULL);
 }
 /* t is about to leave its stack for the worker's, for good when it has
  * ended: its fake frames are then freed, not kept. */
-static void dx_asan_to_worker(dx_task *t, bool ended) {
+static void dx_san_to_worker(dx_task *t, bool ended) {
 	dx_worker *w = dx_worker_now();
 	__sanitizer_start_switch_fiber(ended ? NULL : &t->asan_fake, w->asan_bottom, w->asan_size);
 }
 /* t runs, for the first time or again, perhaps on another thread: the
  * stack it came from is that thread's. */
-static void dx_asan_in_task(dx_task *t) {
+static void dx_san_in_task(dx_task *t) {
 	const void *bottom;
 	size_t size;
 	__sanitizer_finish_switch_fiber(t->asan_fake, &bottom, &size);
@@ -824,14 +830,45 @@ static void dx_asan_call_on_stack(void *sp, void (*fn)(void *), void *arg, const
 void __lsan_register_root_region(const void *p, size_t size);
 void __lsan_unregister_root_region(const void *p, size_t size);
 #define dx_lsan_stacks(p, size) __lsan_register_root_region(p, size)
+#define dx_tsan_gone(t) ((void)0)
 #define dx_lsan_stacks_gone(p, size) __lsan_unregister_root_region(p, size)
 /* Where the stack pointer is, about: see DX_STACK_CHECK. */
 #define DX_SP_HERE() ((uintptr_t)__builtin_frame_address(0))
+#elif defined(DX_TSAN)
+/* ThreadSanitizer keeps a shadow call stack and a clock per thread, and
+ * is told of each switch between task stacks as a switch of fibers
+ * (<sanitizer/tsan_interface.h>): a task is a fiber of its own, made
+ * the first time it runs and destroyed when it has ended, and a worker
+ * switches back to its thread's fiber. The switch carries the clock, so
+ * what a task did before it parked happens before what it does on the
+ * thread that resumes it, as the run queues already order it. */
+void *__tsan_get_current_fiber(void);
+void *__tsan_create_fiber(unsigned flags);
+void __tsan_destroy_fiber(void *fiber);
+void __tsan_switch_to_fiber(void *fiber, unsigned flags);
+
+static void dx_san_to_task(dx_worker *w, dx_task *t) {
+	if (w->tsan_fiber == NULL) w->tsan_fiber = __tsan_get_current_fiber();
+	if (t->tsan_fiber == NULL) t->tsan_fiber = __tsan_create_fiber(0);
+	__tsan_switch_to_fiber(t->tsan_fiber, 0);
+}
+static void dx_san_to_worker(dx_task *t, bool ended) {
+	DX_UNUSED(t);
+	DX_UNUSED(ended);
+	__tsan_switch_to_fiber(dx_worker_now()->tsan_fiber, 0);
+}
+#define dx_san_in_worker(w) ((void)0)
+#define dx_san_in_task(t) ((void)0)
+#define dx_tsan_gone(t) do { if ((t)->tsan_fiber != NULL) __tsan_destroy_fiber((t)->tsan_fiber); } while (0)
+#define DX_CALL_ON_STACK(sp, fn, arg, bottom, size) dx_call_on_stack(sp, fn, arg)
+#define dx_lsan_stacks(p, size) ((void)0)
+#define dx_lsan_stacks_gone(p, size) ((void)0)
 #else
-#define dx_asan_to_task(w, t) ((void)0)
-#define dx_asan_in_worker(w) ((void)0)
-#define dx_asan_to_worker(t, ended) ((void)0)
-#define dx_asan_in_task(t) ((void)0)
+#define dx_san_to_task(w, t) ((void)0)
+#define dx_san_in_worker(w) ((void)0)
+#define dx_san_to_worker(t, ended) ((void)0)
+#define dx_san_in_task(t) ((void)0)
+#define dx_tsan_gone(t) ((void)0)
 #define DX_CALL_ON_STACK(sp, fn, arg, bottom, size) dx_call_on_stack(sp, fn, arg)
 #define dx_lsan_stacks(p, size) ((void)0)
 #define dx_lsan_stacks_gone(p, size) ((void)0)
@@ -1407,12 +1444,12 @@ static void dx_unwind(void) {
 
 static void dx_task_entry(void) {
 	dx_task *t = dx_current();
-	dx_asan_in_task(t);
+	dx_san_in_task(t);
 	t->fn(t->arg);
 	/* Whatever cycles the task left behind are its own to collect. */
 	if (t->gc.nroots > 0) dx_collect_cycles();
 	t->state = DX_FINISHED;
-	dx_asan_to_worker(t, true);
+	dx_san_to_worker(t, true);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
 	abort();
 }
@@ -1684,9 +1721,9 @@ static __attribute__((noinline)) void dx_proc_lost(dx_worker *w, dx_task *t) {
 	t->state = DX_RUNNABLE;
 	/* Told to the sanitizer as every switch is: without it, the thread's
 	 * loop finished a switch it had not been told had started. */
-	dx_asan_to_worker(t, false);
+	dx_san_to_worker(t, false);
 	dx_ctx_switch(&t->ctx, &w->ctx);
-	dx_asan_in_task(t);
+	dx_san_in_task(t);
 }
 
 /* Around a system call of the runtime's own that may block (a read or
@@ -1877,9 +1914,9 @@ static void dx_park(int why, void *on, pthread_mutex_t **unlock, int n) {
 	t->state = DX_PARKED;
 	t->unlock_after = unlock;
 	t->unlock_count = n;
-	dx_asan_to_worker(t, false);
+	dx_san_to_worker(t, false);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
-	dx_asan_in_task(t);
+	dx_san_in_task(t);
 }
 
 void dx_yield(void) {
@@ -1894,9 +1931,9 @@ void dx_yield(void) {
 	if (t->host > 0) return;
 #endif
 	t->state = DX_RUNNABLE;
-	dx_asan_to_worker(t, false);
+	dx_san_to_worker(t, false);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
-	dx_asan_in_task(t);
+	dx_san_in_task(t);
 }
 
 /* The monitor (dx_mon_scan, on the timer's thread) and the threads it
@@ -2045,7 +2082,7 @@ __attribute__((noreturn)) void dx_exit(int code) {
 	if (t == NULL || t->callback > 0 || t->foreign > 0) exit(code);
 	if (dx_stop_begin(code)) w->ending = true;
 	t->state = DX_PARKED;
-	dx_asan_to_worker(t, false);
+	dx_san_to_worker(t, false);
 	dx_ctx_switch(&t->ctx, &w->ctx);
 	abort();
 }
@@ -2203,9 +2240,9 @@ static void dx_schedule(void) {
 		if (t == NULL) break;
 		w->current = t;
 		t->state = DX_RUNNING;
-		dx_asan_to_task(w, t);
+		dx_san_to_task(w, t);
 		dx_ctx_switch(&w->ctx, &t->ctx);
-		dx_asan_in_worker(w);
+		dx_san_in_worker(w);
 		w->current = NULL;
 		int state = t->state;
 		if (t->unlock_after) {
@@ -2225,6 +2262,7 @@ static void dx_schedule(void) {
 				break;
 			}
 			free(t->gc.roots);
+			dx_tsan_gone(t);
 			*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
 			dx_stack_free(t->stack, t->stack_size);
 			free(t);
@@ -2323,9 +2361,9 @@ static void dx_host_loop(void) {
 		for (;;) {
 			w->current = t;
 			t->state = DX_RUNNING;
-			dx_asan_to_task(w, t);
+			dx_san_to_task(w, t);
 			dx_ctx_switch(&w->ctx, &t->ctx);
-			dx_asan_in_worker(w);
+			dx_san_in_worker(w);
 			w->current = NULL;
 			bool released = t->host == 0;
 			if (t->unlock_after) {
@@ -2389,9 +2427,9 @@ void dx_main_thread(void (*fn)(void *), void *arg) {
 	fn(arg);
 	t->host = 0;
 	t->state = DX_RUNNABLE;
-	dx_asan_to_worker(t, false);
+	dx_san_to_worker(t, false);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
-	dx_asan_in_task(t);
+	dx_san_in_task(t);
 }
 #endif
 
@@ -5900,9 +5938,9 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 		dx_sim.n--;
 		w->current = t;
 		t->state = DX_RUNNING;
-		dx_asan_to_task(w, t);
+		dx_san_to_task(w, t);
 		dx_ctx_switch(&w->ctx, &t->ctx);
-		dx_asan_in_worker(w);
+		dx_san_in_worker(w);
 		w->current = NULL;
 		int state = t->state;
 		if (t->unlock_after) {
@@ -5916,6 +5954,7 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 		case DX_FINISHED:
 			if (t->is_main) dx_sim_exit(dx_exit_code);
 			free(t->gc.roots);
+			dx_tsan_gone(t);
 			*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
 			dx_stack_free(t->stack, t->stack_size);
 			free(t);
