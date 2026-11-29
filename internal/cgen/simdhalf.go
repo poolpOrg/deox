@@ -153,9 +153,13 @@ func (l *llGen) halfSimdOp(name string, s vecShape, rt types.Type, vec func(int)
 	fs := halfVecShape(n)
 	wide := func(i int) string { return l.vhalfToF32(b, n, vec(i)) }
 	back := func(f string) llVal { return l.vresult(rt, s, l.vhalfFromF32(b, n, f)) }
-	bits := func(op, k string) llVal {
+	bits := func(op string, k int) llVal {
+		mask := vconst(n, "i16", fmt.Sprint(int16(k)))
+		if l.halfNative() {
+			mask = l.vsplat(s.vt, "i16", l.halfMask(k), n)
+		}
 		r := l.tmp()
-		l.emit("%s = %s %s %s, %s", r, op, s.vt, vec(0), vconst(n, "i16", k))
+		l.emit("%s = %s %s %s, %s", r, op, s.vt, vec(0), mask)
 		return l.vresult(rt, s, r)
 	}
 	switch name {
@@ -165,9 +169,9 @@ func (l *llGen) halfSimdOp(name string, s vecShape, rt types.Type, vec func(int)
 		l.emit("%s = f%s %s %s, %s", r, name, fs.vt, x, y)
 		return back(r), true
 	case "neg":
-		return bits("xor", "-32768"), true
+		return bits("xor", 0x8000), true
 	case "abs":
-		return bits("and", "32767"), true
+		return bits("and", 0x7fff), true
 	case "equals":
 		c := l.vcompare("eq", fs, wide(0), wide(1))
 		return llVal{t: types.Typ[types.Bool], v: l.vall(n, c)}, true
