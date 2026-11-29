@@ -615,16 +615,59 @@ Each step is one pull request.
    `std/encoding/json` on the same documents, recorded here. Whether
    memoization is needed, and for which rules, is decided from it.
 
+   *Done.* `examples/mini.dx` is a language of `let`, assignment,
+   `print`, `if`/`else` and `while` over integers, booleans and
+   strings, with deoxlang's operators from `||` to `*` through
+   `%prec` and unary `-` and `!`. Its grammar is a `const`, compiled
+   while the example is built, and a `const _ = peg.check...` holds
+   each AST type to its rule. `decode` makes the AST, with
+   `from_binary` for the operators, and an evaluator walks it under a
+   budget of statements. It runs a program (the primes below 30, a few
+   expressions, strings joined) and six broken ones: a syntax error
+   reported with its expected set, a name defined twice, a name not
+   defined, an operand of the wrong type, a loop that does not end, and
+   a division by zero. `TestPrograms` and `TestLLVMBackend` run it, and
+   `docs/implementation.md` lists it with the other parsers.
+
+   The benchmark is two `@bench` functions in `std/peg/peg_test.dx`
+   (`deox test -bench std/peg`). Each parses one document of 20 000
+   objects, 1.6 MB, best of three runs, on an AMD Ryzen AI Max+ 395
+   with clang 23:
+
+   | backend | `json.parse` | the JSON grammar | ratio |
+   |---|---:|---:|---:|
+   | C | 25.8 ms | 116.2 ms | 4.5 |
+   | LLVM | 21.3 ms | 73.6 ms | 3.5 |
+
+   That is the factor step 1 found (4.5 on another machine and
+   document) and the one the sketch expected of a parsing machine. The
+   parse takes 7 instructions of the machine per byte, and the
+   instructions per byte stay the same from 800 bytes to 1.6 MB. They
+   stay the same for `%prec` expressions too, about 11 a byte in a flat
+   sum of products and about 50 per level of nested parentheses through
+   six levels, from 2 to 1 000 levels deep. Nothing backtracks over
+   more than a token. So memoization is not added: none of these
+   grammars has a rule a choice retries at the same position over more
+   than a few bytes, and the budget of steps already turns the grammars
+   that would (exponential backtracking, step 1's test) into an error.
+   `a_parse_takes_steps_in_proportion_to_its_input` holds the steps
+   per byte to those bounds, so that a change that makes the machine
+   backtrack more fails a test. Spacing was no trouble in the example:
+   `_` after each token, and `__` where a keyword needs a space, read
+   as plainly as an implicit rule would, so that question stays closed.
+
 ## Open questions
 
 - **Memoization.** Full packrat makes time linear and memory rules
   times input. Memoizing only rules that a choice can retry at the same
   position, found by the grammar compiler, may give most of it for
-  little. Step 5 measures before anything is added.
+  little. Step 5 measured and added nothing: the grammars here take a
+  constant number of steps a byte. A grammar that shows the need
+  reopens it.
 - **Spacing.** Every token rule ends with `_` in the examples. pest
   inserts an implicit `WHITESPACE` between items of rules it marks;
   that saves typing and costs a rule that acts at a distance. Left
-  out until the examples of step 5 say it hurts.
+  out: step 5's example did not need it.
 - **Error recovery.** A compiler wants more than the first error, and
   an editor wants a tree for broken input. Labelled failures with
   recovery expressions (Medeiros and Mascarenhas) fit PEG; tree-sitter

@@ -21,10 +21,11 @@ import "time"
 
 // What a handler's task tells the connection's: a response, the head
 // of a streaming one with the channel that says when to make the next
-// piece, a piece, and the end of the body, whole or failed.
+// piece and the one closed when its stream is over, a piece, and the
+// end of the body, whole or failed.
 enum Out {
     Whole(id: u32, resp: http.Response)
-    Head(id: u32, resp: http.Response, more: chan ())
+    Head(id: u32, resp: http.Response, more: chan (), over: chan ())
     Piece(id: u32, data: string)
     End(id: u32, failed: bool, trailers: http.Headers)
 }
@@ -128,7 +129,15 @@ fn reply(resp: own http.Response, id: u32, results: own chan Out, gone: own chan
         return
     }
     let more = chan ()(1)
-    if !tell(results, gone, w, Head(id: id, resp: resp.copy(), more: more.copy())) { return }
+    // The producer's stop: the server's, or the end of the stream, by
+    // the peer's reset or the connection's, so that a producer that
+    // waits for its next piece hears that nobody wants it any more.
+    let over = chan ()(1)
+    let stop = chan ()(1)
+    let returned = chan ()(1)
+    defer close(returned)
+    spawn stop_when(w.stop(), over.copy(), gone.copy(), returned.copy(), stop.copy())
+    if !tell(results, gone, w, Head(id: id, resp: resp.copy(), more: more.copy(), over: over)) { return }
     loop {
         select {
             case go := <-more:
@@ -136,7 +145,7 @@ fn reply(resp: own http.Response, id: u32, results: own chan Out, gone: own chan
             case <-gone:
                 return
         }
-        let piece = match resp.produce(w.stop()) {
+        let piece = match resp.produce(stop) {
             Ok(got) => got
             Err(e)  => {
                 log.warn(f"http2: a streaming response failed: {e.message()}")
@@ -150,6 +159,31 @@ fn reply(resp: own http.Response, id: u32, results: own chan Out, gone: own chan
         }
         if !tell(results, gone, w, Piece(id: id, data: data)) { return }
     }
+}
+
+// A streaming response's task as the connection's task holds it: more
+// asks it for the next piece, and over says its stream is over.
+struct Feeding {
+    more: chan ()
+    over: chan ()
+}
+
+// Ends the task's loop and its producer's wait.
+fn (f: Feeding) stop() {
+    close(f.more)
+    close(f.over)
+}
+
+// Closes stop when the server stops, the stream or the connection is
+// over, or the producer's task has returned, whichever is first.
+fn stop_when(server: own chan (), over: own chan (), gone: own chan (), returned: own chan (), stop: own chan ()) {
+    select {
+        case <-server:   { }
+        case <-over:     { }
+        case <-gone:     { }
+        case <-returned: { }
+    }
+    close(stop)
 }
 
 // Reads what the peer sends, waiting for it until wake receives: 1
@@ -221,9 +255,10 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
     let back = Back{ nudge: w.reading(), cancels: sync.atomic(0) }
     let mut seen_cancels = 0
     let results = chan Out(16)
-    // The streams whose body a handler's task makes, and the channel
-    // that tells it to make the next piece.
-    let mut feeds = Map[u32, chan ()]()
+    // The streams whose body a handler's task makes, the channel that
+    // tells it to make the next piece, and the one closed when the
+    // stream is over.
+    let mut feeds = Map[u32, Feeding]()
     let gone = chan ()(1)
     let wake = w.reading()
     let patience = if cfg.http.write_timeout > 0 as time.Duration { cfg.http.write_timeout } else { 30 * time.second }
@@ -243,20 +278,20 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
             select {
                 case r := <-results:
                     match own (r or break) {
-                        Whole(id, resp)           => {
+                        Whole(id, resp)            => {
                             running -= 1
                             c.respond(id, resp)
                         }
-                        Head(id, resp, more)      => {
-                            feeds.insert(id, more)
+                        Head(id, resp, more, over) => {
+                            feeds.insert(id, Feeding{ more: more, over: over })
                             c.respond(id, resp)
                         }
-                        Piece(id, data)           => {
+                        Piece(id, data)            => {
                             if feeds.contains(id) { discard c.give(id, data) }
                         }
-                        End(id, failed, trailers) => {
-                            if let Some(more) = feeds.remove(id) {
-                                close(more)
+                        End(id, failed, trailers)  => {
+                            if let Some(f) = feeds.remove(id) {
+                                f.stop()
                                 running -= 1
                                 c.finish_feed(id, failed, trailers)
                             }
@@ -269,16 +304,17 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
         // A stream that is over stops its maker; one whose piece is
         // out has the next made.
         while let Some(id) = c.starved.pop_front() {
-            if let Some(more) = feeds.remove(id) {
-                close(more)
+            if let Some(f) = feeds.remove(id) {
+                f.stop()
                 running -= 1
             }
         }
         while let Some(id) = c.hungry.pop_front() {
             if feeds.contains(id) {
+                let more = feeds[id].more.copy()
                 select {
-                    case feeds[id] <- (): { }
-                    default:              { }
+                    case more <- (): { }
+                    default:         { }
                 }
             }
         }

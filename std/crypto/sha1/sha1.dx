@@ -16,7 +16,9 @@
 // new designs use sha256. `hash` describes it to the packages that
 // work over any hash (hmac, hkdf, pbkdf2).
 //
-// This is portable scalar code with the 80 rounds written out and the
+// Where the processor has SHA-1 instructions (SHA-NI, or ARMv8's SHA1),
+// the blocks are compressed by them (docs/hwcrypto.md); otherwise this
+// is portable scalar code with the 80 rounds written out and the
 // state held in locals. Its control flow and memory access depend on
 // the length of the input and never on its bytes: the function is
 // additions, rotations and bitwise logic on 32-bit words, with no
@@ -408,10 +410,15 @@ pub fn (h: mut Hasher) update(data: string) {
             at += 1
         }
         if h.held < 64 { return }
-        compress(&h.h, words(h.buf))
+        compress1(&h.h, words(h.buf))
         h.held = 0
     }
-    // Whole blocks are compressed straight from data.
+    // Whole blocks are compressed straight from data, by the CPU's
+    // instructions where it has them.
+    let whole = (n - at) / 64
+    if whole > 0 && blocks_fast(&h.h, data, at, whole) {
+        at += 64 * whole
+    }
     while n - at >= 64 {
         let p = data[at..at + 64]
         compress(&h.h, [
@@ -449,7 +456,7 @@ pub fn (h: mut Hasher) update_bytes(data: []u8) {
         h.buf[h.held] = data[i]
         h.held += 1
         if h.held == 64 {
-            compress(&h.h, words(h.buf))
+            compress1(&h.h, words(h.buf))
             h.held = 0
         }
     }
@@ -483,12 +490,12 @@ pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     block[h.held] = 0x80
     for i in h.held + 1..64 as size { block[i] = 0 }
     if h.held >= 56 {
-        compress(&st, words(block))
+        compress1(&st, words(block))
         for i in 0..56 as size { block[i] = 0 }
     }
     let bits = h.total << 3
     for i in 0..8 as size { block[56 + i] = u8.truncate(bits >> (56 - 8 * i) as u64) }
-    compress(&st, words(block))
+    compress1(&st, words(block))
     for i in 0..20 as size { out[i] = u8.truncate(st[i / 4] >> (24 - 8 * (i % 4)) as u32) }
 }
 

@@ -1,0 +1,83 @@
+// SHA-1 on SHA-NI (docs/hwcrypto.md, step 7). abcd holds a, b, c and d
+// in lanes 3 to 0, and the message words of four rounds go in lanes 3
+// to 0 too, the first in lane 3; e rides in lane 3 of the vector that
+// sha1nexte makes from the a of four rounds before.
+import "internal/cpu"
+
+// blocks_fast folds the n blocks from data[at] into st with the CPU's
+// instructions, if it has them, and says whether it did.
+fn blocks_fast(st: mut [5]u32, data: string, at: size, n: size) -> bool {
+    if cpu.sha1() {
+        blocks_ni(&st, data, at, n)
+        return true
+    }
+    return false
+}
+
+// compress1 folds one block of words into st, with the instructions if
+// the CPU has them.
+fn compress1(st: mut [5]u32, m: [16]u32) {
+    if cpu.sha1() {
+        let mut abcd: Simd[u32, 4] = [st[3], st[2], st[1], st[0]]
+        let mut e = st[4]
+        rounds(&abcd, &e, rev(quad(m, 0)), rev(quad(m, 1)), rev(quad(m, 2)), rev(quad(m, 3)))
+        store(&st, abcd, e)
+    } else {
+        compress(&st, m)
+    }
+}
+
+// A vector of four words in the opposite order: the first in lane 3.
+fn rev(v: Simd[u32, 4]) -> Simd[u32, 4] {
+    return v.shuffle([3, 2, 1, 0])
+}
+
+fn store(st: mut [5]u32, abcd: Simd[u32, 4], e: u32) {
+    st[0] = abcd[3]
+    st[1] = abcd[2]
+    st[2] = abcd[1]
+    st[3] = abcd[0]
+    st[4] = e
+}
+
+@cpu("sha1") fn blocks_ni(st: mut [5]u32, data: string, at: size, n: size) {
+    let mut abcd: Simd[u32, 4] = [st[3], st[2], st[1], st[0]]
+    let mut e = st[4]
+    for b in 0..n {
+        let p = at + 64 * b
+        rounds(&abcd, &e, rev(load4(data, p)), rev(load4(data, p + 16)), rev(load4(data, p + 32)), rev(load4(data, p + 48)))
+    }
+    store(&st, abcd, e)
+}
+
+// The 80 rounds of one block, w0 to w3 its sixteen words with the first
+// of each four in lane 3, and the state added back. Group g is rounds
+// 4g to 4g + 3, of function g / 5; the schedule makes the words of group
+// g + 1 (sha1msg2), starts those of g + 3 (sha1msg1) and adds those of
+// g to the words of g + 2, as Intel's reference does.
+@cpu("sha1") fn rounds(abcd: mut Simd[u32, 4], e: mut u32, w0: Simd[u32, 4], w1: Simd[u32, 4], w2: Simd[u32, 4], w3: Simd[u32, 4]) {
+    let abcd0 = abcd
+    let e0: Simd[u32, 4] = [0, 0, 0, e]
+    let mut m: [4]Simd[u32, 4] = [w0, w1, w2, w3]
+    let mut prev = abcd
+    let mut x = abcd
+    for g in 0..20 as size {
+        let c = g % 4
+        let we = if g == 0 { Simd[u32, 4].wrapping_add(e0, m[0]) } else { cpu.sha1nexte(prev, m[c]) }
+        prev = x
+        if g >= 3 && g <= 18 { m[(g + 1) % 4] = cpu.sha1msg2(m[(g + 1) % 4], m[c]) }
+        x = match g / 5 {
+            0 => cpu.sha1rnds4(x, we, 0)
+            1 => cpu.sha1rnds4(x, we, 1)
+            2 => cpu.sha1rnds4(x, we, 2)
+            _ => cpu.sha1rnds4(x, we, 3)
+        }
+        if g >= 1 && g <= 16 { m[(g + 3) % 4] = cpu.sha1msg1(m[(g + 3) % 4], m[c]) }
+        if g >= 2 && g <= 17 { m[(g + 2) % 4] = m[(g + 2) % 4] ^ m[c] }
+    }
+    // The e of the block's end: a of four rounds before the last,
+    // rotated, plus the e it started with.
+    let last = cpu.sha1nexte(prev, e0)
+    abcd = Simd[u32, 4].wrapping_add(x, abcd0)
+    e = last[3]
+}

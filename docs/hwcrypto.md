@@ -1,8 +1,7 @@
 # Crypto at hardware speed: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; the rest is not implemented. It is
+Status: built. Steps 1 to 7 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether the standard library's hashes and ciphers
 can use the instructions processors have for them, SHA-NI, AES-NI and
 PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
@@ -602,6 +601,49 @@ unit until then.
    on ARMv8.2's SHA512 (Apple cores and Neoverse have it) and on
    Intel's SHA512 where the CPU reports it, Keccak's `eor3`, `rax1`
    and `bcax` on ARMv8.2's SHA3. Test: as step 4, per package.
+
+   *Done.* std/crypto/sha1 has `blocks_ni` in sha1_amd64.dx, on
+   `sha1rnds4`, `sha1nexte`, `sha1msg1` and `sha1msg2` in the order of
+   Intel's reference, abcd in lanes 3 to 0 and e riding in lane 3, and
+   `blocks_ce` in sha1_arm64.dx, on `sha1c`, `sha1p`, `sha1m`, `sha1h`,
+   `sha1su0` and `sha1su1`, abcd in lanes 0 to 3 and e a word of its own;
+   both run the 80 rounds as twenty groups of four. std/crypto/sha512
+   has `blocks_ce` in sha512_arm64.dx, on `sha512h`, `sha512h2`,
+   `sha512su0` and `sha512su1`, the state as four vectors and a fifth
+   that takes turns with them, two rounds a step, as Linux's
+   sha512-ce-core.S does. std/crypto/sha3's permutation is `keccak_ce`
+   in sha3_arm64.dx, generated from the portable round lane for lane:
+   each lane in lane 0 of a vector, the column parities two `eor3`
+   each, theta's D by `rax1`, theta, rho and pi in one `xar` a lane and
+   chi in one `bcax` a lane; the portable one is now
+   `keccak_portable`. The state is held as secrets, and a vector holds
+   none yet (docs/secrets.md, open questions), so it enters the lanes
+   through one `declassify`, in `lane`, as chacha20's and aes's round
+   keys do, and goes back into the secrets at the end. Each package
+   gives its whole blocks to `blocks_fast` and its buffered and padding
+   blocks to `compress1`, and falls back to the portable code, which
+   other.dx is alone elsewhere: on amd64 for SHA-512, whose Intel
+   instructions (VSHA512RNDS2) have no intrinsic yet, and for SHA-3,
+   which has no instruction there. Tested by the packages' vectors, run
+   by `TestCpuKernels` as the machine has them and with each of
+   `-sha1`, `-sha512`, `-sha3` and `none`; by each package's
+   paths_test.dx, whose `@fuzz` and `@test` hold the instructions to
+   the portable code at every length and offset tried, and the sponge
+   to the portable permutation from fifty states; natively on
+   linux/amd64 under gcc and both backends; and on arm64 under qemu's
+   user emulation, `-cpu max`, which has SHA512 and SHA3, and
+   `cortex-a57`, which has neither, through a freestanding build linked
+   with cmd/deox/testdata/freestanding/host.c and a runtime that reads
+   ID_AA64ISAR0_EL1, which Linux and qemu let a program read: the
+   digests of SHA-1, SHA-512, SHA-384, SHA3-256, SHA3-512 and SHAKE256 at
+   21 lengths, whole and fed in uneven pieces, agree with the portable
+   code's on amd64, and each kernel with one operation broken does not.
+   SHA-1 on SHA-NI hashes 1 MiB at 1.85 GB/s on an AMD Ryzen AI Max+
+   395, against 1.27 GB/s for the portable code, which is fast already
+   on that core, and 2.67 GB/s for OpenSSL. Not in this step: Intel's
+   SHA512, for want of an intrinsic and of a machine to test it on, and
+   arm64 figures, which qemu's mean nothing of; CI's Linux arm64 job,
+   on cores with SHA512 and SHA3, runs the packages' tests there.
 
 ## Open questions
 

@@ -1110,6 +1110,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "$ csv\nname      role           age  city           note\n--------  -------------  ---  -------------  -----------------\nAda       engineer        36  London         wrote \"the\" notes\nGrace     admiral         85  Arlington, VA\nLinus     engineer        54  Portland       two\\nlines\nMargaret  engineer         9  Boston\n\u00c9mile     mathematician       Paris\nKen       engineer        81  Berkeley       unix\n(6 rows)\n$ csv --sort age\nname      role           age  city           note\n--------  -------------  ---  -------------  -----------------\n\u00c9mile     mathematician       Paris\nMargaret  engineer         9  Boston\nAda       engineer        36  London         wrote \"the\" notes\nLinus     engineer        54  Portland       two\\nlines\nKen       engineer        81  Berkeley       unix\nGrace     admiral         85  Arlington, VA\n(6 rows)\n$ csv --sort age --desc --select name,age\nname      age\n--------  ---\nGrace      85\nKen        81\nLinus      54\nAda        36\nMargaret    9\n\u00c9mile\n(6 rows)\n$ csv --sort name --select name,city\nname      city\n--------  -------------\nAda       London\nGrace     Arlington, VA\nKen       Berkeley\nLinus     Portland\nMargaret  Boston\n\u00c9mile     Paris\n(6 rows)\n$ csv --where role=engineer --sort city --select city,name\ncity      name\n--------  --------\nBerkeley  Ken\nBoston    Margaret\nLondon    Ada\nPortland  Linus\n(4 rows)\n$ csv --where age=9.0\nname      role      age  city    note\n--------  --------  ---  ------  ----\nMargaret  engineer    9  Boston\n(1 row)\n$ csv --count-by role\nrole           count\n-------------  -----\nengineer           4\nadmiral            1\nmathematician      1\n(3 rows)\n$ csv --count-by role --sort count --desc\nrole           count\n-------------  -----\nengineer           4\nadmiral            1\nmathematician      1\n(3 rows)\n$ csv --where city=Paris --select note,name\nnote  name\n----  -----\n      \u00c9mile\n(1 row)\n$ csv --where name=Nobody\nname  role  age  city  note\n----  ----  ---  ----  ----\n(0 rows)\n$ csv --select name,rank\ncsv: there is no column rank\n$ csv --where role\ncsv: --where wants col=value, not role\n$ csv --sort\ncsv: flag --sort needs a value\n$ csv --limit 3\ncsv: unknown flag --limit\n$ csv < [a,b\\n1,\"open\\n2,3\\n]\ncsv: line 2: a quoted field is never closed\n$ csv < [a,b\\n1,x\"y\\n]\ncsv: line 2: a quote inside a field that is not quoted\n$ csv < [a,b\\n\"x\"y,2\\n]\ncsv: line 2: text after a closing quote\n$ csv < [a,b\\n1,2\\n3\\n4,5\\n]\ncsv: record 3: the field count is 1, the header's is 2\n$ csv < []\ncsv: no header line\n$ csv < [a,b\\r\\n\"1\"\"\",\"\"\"2\"\\r\\n]\na   b\n--  --\n1\"  \"2\n(1 row)\n",
 		},
 		{
+			// A language from a grammar: std/peg parses it, decode makes
+			// its AST, and the grammar is compiled at build time.
+			file:    "mini.dx",
+			dir:     "../../examples",
+			wantOut: "2\n3\n5\n7\n11\n13\n17\n19\n23\n29\nprimes: 10\n5 9 -4 2\ntrue false\nfew enough\n$ print 1 +;\npeg: 1:10: expected [ \\t\\n], '#', [0-9], 'true', 'false', '\\'', [a-z_], '-', '!' or '(', found \";\"\n$ let x = 1; let x = 2;\nmini: x is defined twice; assign it with x = ...;\n$ print y;\nmini: y is not defined; define it with let y = ...;\n$ print 1 + true;\nmini: + wants an int, not a bool\n$ let i = 0; while true { i = i + 1; }\nmini: the program ran out of steps\n$ print 1 / (2 - 2);\nmini: / by zero\n",
+		},
+		{
 			file:    "tpl.dx",
 			dir:     "../../examples",
 			args:    []string{"selftest"},
@@ -1968,6 +1975,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/calc.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/csv.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/tpl.dx", args: []string{"selftest"}, must: true},
+		{file: "../../examples/mini.dx", must: true},
 		{file: "../../examples/chat.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/pipe.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/fetch.dx", args: []string{"selftest"}, must: true},

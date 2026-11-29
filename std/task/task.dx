@@ -280,6 +280,17 @@ fn bridge(node: own Node, ctx: own ctxs.Context) {
     }
 }
 
+/// The deadline of the scope the current task belongs to, inherited
+/// or its own, as Unix nanoseconds: None outside a scope, or in a
+/// scope without one. A library reads it to say how long the caller
+/// will wait, as a gRPC client sends it as grpc-timeout.
+pub fn deadline() -> Option[int] {
+    if !in_scope() { return None }
+    let at = current().deadline()
+    if at == 0 { return None }
+    return Some(at)
+}
+
 /// A context.Context that is done when the current task's scope is,
 /// with the scope's deadline, for a library that takes one
 /// (sql.exec_ctx). Outside a scope, context.background(). It is
