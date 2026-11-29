@@ -1,0 +1,466 @@
+// sort, group_by and the aggregates.
+//
+// A group is the rows whose key columns hold the same values, nulls
+// included: a null is a key of its own. Each key column's values are
+// numbered by a Map, which hashes them with std's keyed hash, and the
+// numbers of a row's keys are numbered again as a tuple, so no two
+// different keys share a group. Groups come out in the order of their
+// first row, whatever the hash: a Map is walked in another order on
+// each run, and a report must not change order between two runs.
+
+import "math/decimal"
+
+// The value of a float as a key: -0.0 is 0.0, and every NaN one NaN.
+fn float_key(x: f64) -> u64 {
+    if x != x { return 0x7FF8000000000000 }
+    if x == 0.0 { return 0 }
+    return f64.to_bits(x)
+}
+
+// A number for each row of c, the same for rows of the same value, in
+// the order the values are first seen; a null is 0.
+fn (c: Column) ids() -> List[u64] {
+    let mut out = ids_of([c.copy()])
+    return out.remove(0)
+}
+
+// The numbers of ids for each of cs, columns of one type, numbered
+// together: a value has the same number in each.
+fn ids_of(cs: []Column) -> List[List[u64]] {
+    let mut all = List[List[u64]]()
+    if cs.len() == 0 { return all }
+    match cs[0].kind {
+        I64 | Time => {
+            let mut seen = Map[i64, u64]()
+            for c in cs {
+                let mut out = List[u64].with_capacity(c.len)
+                for i in 0..c.len {
+                    if c.null(i) {
+                        out.push(0)
+                    } else {
+                        let x = c.ival(i)
+                        let id = match seen.get(x) {
+                            Some(k) => k
+                            None    => {
+                                let k = seen.len() as u64 + 1
+                                seen.insert(x, k)
+                                k
+                            }
+                        }
+                        out.push(id)
+                    }
+                }
+                all.push(out)
+            }
+        }
+        F64        => {
+            let mut seen = Map[u64, u64]()
+            for c in cs {
+                let mut out = List[u64].with_capacity(c.len)
+                for i in 0..c.len {
+                    if c.null(i) {
+                        out.push(0)
+                    } else {
+                        let x = float_key(c.fval(i))
+                        let id = match seen.get(x) {
+                            Some(k) => k
+                            None    => {
+                                let k = seen.len() as u64 + 1
+                                seen.insert(x, k)
+                                k
+                            }
+                        }
+                        out.push(id)
+                    }
+                }
+                all.push(out)
+            }
+        }
+        Bool       => {
+            for c in cs {
+                let mut out = List[u64].with_capacity(c.len)
+                for i in 0..c.len { out.push(if c.null(i) { 0 } else if c.bval(i) { 2 } else { 1 }) }
+                all.push(out)
+            }
+        }
+        Str        => {
+            let mut seen = Map[string, u64]()
+            for c in cs {
+                let mut out = List[u64].with_capacity(c.len)
+                for i in 0..c.len {
+                    if c.null(i) {
+                        out.push(0)
+                    } else {
+                        let x = c.str_at(i)
+                        let id = match seen.get(x) {
+                            Some(k) => k
+                            None    => {
+                                let k = seen.len() as u64 + 1
+                                seen.insert(x.copy(), k)
+                                k
+                            }
+                        }
+                        out.push(id)
+                    }
+                }
+                all.push(out)
+            }
+        }
+        Dec(_)     => {
+            let mut seen = Map[i128, u64]()
+            for c in cs {
+                let mut out = List[u64].with_capacity(c.len)
+                for i in 0..c.len {
+                    if c.null(i) {
+                        out.push(0)
+                    } else {
+                        let x = c.buf.coeffs[c.start + i]
+                        let id = match seen.get(x) {
+                            Some(k) => k
+                            None    => {
+                                let k = seen.len() as u64 + 1
+                                seen.insert(x, k)
+                                k
+                            }
+                        }
+                        out.push(id)
+                    }
+                }
+                all.push(out)
+            }
+        }
+    }
+    return all
+}
+
+// The rows of each group, groups in the order of their first row.
+fn groups_of(keys: []Column, n: size) -> List[List[size]] {
+    let mut out = List[List[size]]()
+    if keys.len() == 0 {
+        if n > 0 {
+            let mut all = List[size].with_capacity(n)
+            for i in 0..n { all.push(i) }
+            out.push(all)
+        }
+        return out
+    }
+    let mut ids = keys[0].ids()
+    for k in 1..keys.len() {
+        let more = keys[k].ids()
+        let mut seen = Map[(u64, u64), u64]()
+        for i in 0..n {
+            let pair = (ids[i], more[i])
+            ids[i] = match seen.get(pair) {
+                Some(g) => g
+                None    => {
+                    let g = seen.len() as u64
+                    seen.insert(pair, g)
+                    g
+                }
+            }
+        }
+    }
+    // Number the groups again, by first row.
+    let mut group = Map[u64, size]()
+    for i in 0..n {
+        match group.get(ids[i]) {
+            Some(g) => out[g].push(i)
+            None    => {
+                group.insert(ids[i], out.len())
+                let mut rows = List[size]()
+                rows.push(i)
+                out.push(rows)
+            }
+        }
+    }
+    return out
+}
+
+/// A frame's rows split by the values of some columns, for agg.
+pub struct GroupBy {
+    frame: Frame
+    keys: List[string]
+}
+
+/// The rows grouped by the values of the columns named; agg says what
+/// to compute for each group.
+pub fn (f: Frame) group_by(keys: []string) -> GroupBy {
+    let mut ks = List[string]()
+    for k in keys { ks.push(k.copy()) }
+    return GroupBy{ frame: f.copy(), keys: ks }
+}
+
+/// A frame of a row for each group, in the order of the group's first
+/// row: the key columns, then a column for each aggregate, named by its
+/// output_name. Each expression is an aggregate, aliased or not, of an
+/// expression over the frame: col("qty").sum(), (col("qty") *
+/// col("price")).sum().alias("notional").
+pub fn (g: GroupBy) agg(exprs: []Expr) -> Result[Frame, Error] {
+    let f = g.frame
+    let mut keys = List[Column]()
+    let mut names = List[string]()
+    for k in g.keys {
+        let i = f.index_of(k) or return Err(f.no_column(k))
+        for m in names {
+            if m == k { return Err(Duplicate(name: k.copy())) }
+        }
+        keys.push(f.cols[i].copy())
+        names.push(k.copy())
+    }
+    let mut kinds = List[Type]()
+    for e in exprs {
+        kinds.push(e.agg_kind(f)?)
+        let name = e.output_name()
+        for m in names {
+            if m == name { return Err(Duplicate(name: name)) }
+        }
+        names.push(name)
+    }
+    let groups = groups_of(keys, f.height)
+    let mut firsts = List[size]()
+    for rows in groups { firsts.push(rows[0]) }
+    let mut cols = List[Column]()
+    for c in keys { cols.push(c.gather(firsts)) }
+    for k in 0..exprs.len() { cols.push(exprs[k].aggregate(f, groups, kinds[k])?) }
+    return Ok(Frame{ cols: cols, height: groups.len() })
+}
+
+// The type an aggregate gives over f, or why it is not one.
+fn (e: Expr) agg_kind(f: Frame) -> Result[Type, Error] {
+    return match e.n {
+        Alias(a, _)      => a.agg_kind(f)
+        Aggregate(op, a) => {
+            let t = a.kind_in(f)?
+            match op {
+                Count | NUnique => Ok(Type.I64)
+                First | Last    => Ok(t)
+                Sum             => match t {
+                    I64 | F64 | Dec(_) => Ok(t)
+                    _                  => Err(mistyped(f"sum of {t.name()} in {e}; sum takes a number, and count counts values"))
+                }
+                Min | Max       => match t {
+                    Bool => Err(mistyped(f"{op.name()} of bool in {e}; a bool has no order, count the trues with {a.receiver()}.cast_i64().sum()"))
+                    _    => Ok(t)
+                }
+                Mean            => match t {
+                    I64 | F64 => Ok(Type.F64)
+                    Dec(s)    => Err(mistyped(f"mean of {t.name()} in {e}; a decimal's mean has to be rounded: {a.receiver()}.mean_dec({s}, decimal.Rounding.HalfEven)"))
+                    _         => Err(mistyped(f"mean of {t.name()} in {e}; mean takes a number"))
+                }
+            }
+        }
+        MeanDec(a, s, _) => {
+            let t = a.kind_in(f)?
+            if !same_kind(t, I64) && !same_kind(t, Dec(scale: 0)) { return Err(mistyped(f"mean_dec of {t.name()} in {e}; mean_dec takes a decimal or an integer, and cast_dec makes one")) }
+            if s > 38 { return Err(mistyped(f"scale {s} in {e}; a decimal's scale is at most 38")) }
+            Ok(Type.Dec(scale: s))
+        }
+        _                => {
+            discard e.kind_in(f)?
+            Err(mistyped(f"{e} is not an aggregate; agg takes count, sum, min, max, mean, mean_dec, first, last or n_unique of an expression, as {e.receiver()}.first()"))
+        }
+    }
+}
+
+// The column of the aggregate e, a row for each group.
+fn (e: Expr) aggregate(f: Frame, groups: []List[size], kind: Type) -> Result[Column, Error] {
+    let name = e.output_name()
+    return match e.n {
+        Alias(a, _)      => Ok(a.aggregate(f, groups, kind)?.named(name))
+        Aggregate(op, a) => reduce(op, a.eval(f)?, groups, kind, name)
+        MeanDec(a, s, m) => {
+            let c = a.eval(f)?
+            let mut b = builder()
+            for g in 0..groups.len() {
+                let mut total = decimal.zero()
+                let mut n: i64 = 0
+                for i in groups[g] {
+                    if !c.null(i) {
+                        total = total.add(c.dec_at(i, name)?) or return Err(Overflow(column: name.copy(), row: g))
+                        n += 1
+                    }
+                }
+                if n == 0 {
+                    b.coeff(0, false)
+                } else {
+                    let q = total.div(decimal.from_i64(n), s, m) or return Err(Overflow(column: name.copy(), row: g))
+                    b.coeff(q.coefficient(), true)
+                }
+            }
+            Ok(b.finish(name, kind))
+        }
+        _                => Err(mistyped(f"{e} is not an aggregate"))
+    }
+}
+
+fn reduce(op: Agg, c: Column, groups: []List[size], kind: Type, name: string) -> Result[Column, Error] {
+    let mut b = builder()
+    match op {
+        Count     => {
+            for rows in groups {
+                let mut n: i64 = 0
+                for i in rows {
+                    if !c.null(i) { n += 1 }
+                }
+                b.int(n, true)
+            }
+        }
+        NUnique   => {
+            let ids = c.ids()
+            // The group that last counted each id.
+            let mut mark = List[size]()
+            for _ in 0..c.len + 1 { mark.push(0) }
+            for g in 0..groups.len() {
+                let mut n: i64 = 0
+                for i in groups[g] {
+                    let id = ids[i] as size
+                    if mark[id] != g + 1 {
+                        mark[id] = g + 1
+                        n += 1
+                    }
+                }
+                b.int(n, true)
+            }
+        }
+        First     => {
+            for rows in groups { b.push_row(c, rows[0]) }
+        }
+        Last      => {
+            for rows in groups { b.push_row(c, rows[rows.len() - 1]) }
+        }
+        Sum       => {
+            for g in 0..groups.len() {
+                let rows = groups[g]
+                match c.kind {
+                    I64 => {
+                        let mut xs = List[i64]()
+                        for i in rows {
+                            if !c.null(i) { xs.push(c.ival(i)) }
+                        }
+                        let s = sum_i64(xs) or return Err(Overflow(column: name.copy(), row: g))
+                        b.int(s, xs.len() > 0)
+                    }
+                    F64 => {
+                        let mut xs = List[f64]()
+                        for i in rows {
+                            if !c.null(i) { xs.push(c.fval(i)) }
+                        }
+                        b.float(if xs.len() > 0 { sum_f64(xs) } else { 0.0 }, xs.len() > 0)
+                    }
+                    _   => {
+                        let mut t: i128 = 0
+                        let mut any = false
+                        for i in rows {
+                            if !c.null(i) {
+                                t = i128.checked_add(t, c.buf.coeffs[c.start + i]) or return Err(Overflow(column: name.copy(), row: g))
+                                any = true
+                            }
+                        }
+                        if t > dec_limit || t < -dec_limit { return Err(Overflow(column: name.copy(), row: g)) }
+                        b.coeff(t, any)
+                    }
+                }
+            }
+        }
+        Mean      => {
+            for rows in groups {
+                let mut xs = List[f64]()
+                for i in rows {
+                    if !c.null(i) { xs.push(if same_kind(c.kind, F64) { c.fval(i) } else { c.ival(i) as f64 }) }
+                }
+                b.float(if xs.len() > 0 { sum_f64(xs) / xs.len() as f64 } else { 0.0 }, xs.len() > 0)
+            }
+        }
+        Min | Max => {
+            let max = match op {
+                Max => true
+                _   => false
+            }
+            for rows in groups {
+                let mut best: Option[size] = None
+                for i in rows {
+                    if !c.null(i) {
+                        best = match best {
+                            None    => Some(i)
+                            Some(j) => {
+                                let d = c.order(i, j)
+                                let better = if c.nan_at(i) { false } else if c.nan_at(j) { true } else { (max && d > 0) || (!max && d < 0) }
+                                if better { Some(i) } else { Some(j) }
+                            }
+                        }
+                    }
+                }
+                match best {
+                    Some(j) => b.push_row(c, j)
+                    None    => b.push_row(c, rows[0])
+                }
+            }
+        }
+    }
+    return Ok(b.finish(name, kind))
+}
+
+fn (c: Column) nan_at(i: size) -> bool {
+    return same_kind(c.kind, F64) && c.fval(i) != c.fval(i)
+}
+
+// How the value at row i compares with the one at row j, neither
+// null: a float NaN above every number, -0.0 equal to 0.0, text
+// bytewise, false below true.
+fn (c: Column) order(i: size, j: size) -> int {
+    return match c.kind {
+        I64 | Time => {
+            let (x, y) = (c.ival(i), c.ival(j))
+            three_way(x < y, x == y)
+        }
+        F64        => {
+            let (x, y) = (c.fval(i), c.fval(j))
+            if x != x { if y != y { 0 } else { 1 } } else if y != y { -1 } else { three_way(x < y, x == y) }
+        }
+        Bool       => {
+            let (x, y) = (c.bval(i), c.bval(j))
+            if x == y { 0 } else if x { 1 } else { -1 }
+        }
+        Str        => {
+            let x = c.str_at(i)
+            let y = c.str_at(j)
+            three_way(x < y, x == y)
+        }
+        Dec(_)     => {
+            let (x, y) = (c.buf.coeffs[c.start + i], c.buf.coeffs[c.start + j])
+            three_way(x < y, x == y)
+        }
+    }
+}
+
+/// The rows ordered by the columns named, the first deciding and the
+/// next breaking ties, rows equal in all of them kept in their order.
+/// A float NaN comes after every number; nulls come last, or first
+/// when nulls_last is false, whichever way the rows are ordered.
+pub fn (f: Frame) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -> Result[Frame, Error] {
+    let mut cols = List[Column]()
+    for k in keys {
+        let i = f.index_of(k) or return Err(f.no_column(k))
+        cols.push(f.cols[i].copy())
+    }
+    let mut rows = List[size].with_capacity(f.height)
+    for i in 0..f.height { rows.push(i) }
+    rows.sort(fn(a, b) { return before(cols, a, b, descending, nulls_last) })
+    let mut out = List[Column]()
+    for c in f.cols { out.push(c.gather(rows)) }
+    return Ok(Frame{ cols: out, height: f.height })
+}
+
+// Whether row a comes before row b.
+fn before(cols: []Column, a: size, b: size, descending: bool, nulls_last: bool) -> bool {
+    for c in cols {
+        let (na, nb) = (c.null(a), c.null(b))
+        if na || nb {
+            if na && nb { continue }
+            return na != nulls_last
+        }
+        let d = c.order(a, b)
+        if d != 0 { return if descending { d > 0 } else { d < 0 } }
+    }
+    return false
+}

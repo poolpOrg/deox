@@ -109,7 +109,7 @@ interface Filter {
 }
 
 
-@realtime                                           // ERROR "@realtime is not checked yet (docs/effects.md, step 4): remove it until it is"
+@realtime
 fn tick() { }
 
 @noblock struct Reg { }                             // ERROR "@noblock belongs before a function, not before a struct; remove it"

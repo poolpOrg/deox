@@ -270,6 +270,8 @@ func (p *printer) typ(t ast.Type) {
 		p.typ(t.Elem)
 	case *ast.ConstType:
 		p.text(t.Lit)
+	case *ast.UnitArgType:
+		p.text(format.UnitExpr(t.Unit))
 	case *ast.TupleType:
 		p.text("(")
 		p.typeList(t.Elems, ", ")

@@ -904,6 +904,10 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 	} else {
 		obj = c.fn.scope.Lookup(e.Name)
 	}
+	if obj == nil && c.scriptLets[e.Name] && !c.inScriptMain() {
+		c.errorf(e.At, "%s is a let of the script's top level, a local of its main, which a function does not see; pass it to the function as a parameter", e.Name)
+		return c.invalidOp(e.At)
+	}
 	if obj == nil {
 		c.errorf(e.At, "undefined: %s", e.Name)
 		return c.invalidOp(e.At)
@@ -1180,6 +1184,8 @@ func isBool(t types.Type) bool {
 
 func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	switch e.Op {
+	case token.POW:
+		return c.power(e, want)
 	case token.LAND, token.LOR:
 		x := c.valueExpr(e.X, nil, "operand")
 		y := c.valueExpr(e.Y, nil, "operand")
@@ -1819,6 +1825,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok && e.Sel == "from_bits" && types.IsSimd(n) {
 			// The float lanes whose encodings a Simd of integers holds.
 			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}
+		}
+		if ok && e.Sel == "wire_size" && c.wireOf(n) != nil {
+			return c.wireSize(n, e)
 		}
 		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
 			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
@@ -2759,13 +2768,21 @@ func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 		c.errorf(e.At, "%s is not generic", x.typ)
 		return c.invalidOp(e.At)
 	}
-	args := c.typeArgs(e)
-	if len(args) != len(n.TypeParams) {
-		c.errorf(e.At, "%s takes %d type argument(s), %d given", n, len(n.TypeParams), len(args))
+	if len(e.Index) != len(n.TypeParams) {
+		c.errorf(e.At, "%s takes %d type argument(s), %d given", n, len(n.TypeParams), len(e.Index))
 		return c.invalidOp(e.At)
 	}
-	for i, a := range args {
-		c.checkTypeArg(n.TypeParams[i], a, e.Index[i].Pos())
+	args := make([]types.Type, len(e.Index))
+	for i, ix := range e.Index {
+		if tp := n.TypeParams[i]; tp.Unit != nil {
+			// Vec3[m / s]{...}: a unit, read as one.
+			if args[i] = c.unitArg(tp, ix); args[i] == nil {
+				return c.invalidOp(e.At)
+			}
+			continue
+		}
+		args[i] = c.typeArg(ix)
+		c.checkTypeArg(n.TypeParams[i], args[i], ix.Pos())
 	}
 	inst := n.Instantiate(args)
 	if !c.checkSimdShape(inst, e.At) {
@@ -2874,6 +2891,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	case builtinfn:
 		return c.builtinCall(callee, e)
 	case funcref:
+		if isGPU(callee.fn, "Device", "run") && callee.recv != nil {
+			return c.kernelRun(callee, e, want)
+		}
 		op := c.callSig(callee, e, want)
 		c.scopeCall(callee, e, op)
 		return op
@@ -3996,7 +4016,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.errorf(e.At, "cannot infer %s for %s; write %s[...](...)", tp.Name, name, name)
 				return c.invalidOp(e.At)
 			}
+			c.gpuBounds = callee.fn != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Path == "gpu"
 			c.checkTypeArg(tp, binds[tp], e.At)
+			c.gpuBounds = false
 		}
 		sig = types.Subst(sig, binds).(*types.Signature)
 		if packed {
@@ -4111,6 +4133,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	if op := MemOp(callee.fn); op != "" {
 		c.checkMemOp(op, callee.fn, binds, bound, e.At)
+	}
+	if gpuAtomic(callee.fn) {
+		c.checkGPUAtomic(callee.fn, binds, e.At)
 	}
 	c.checkCallConflicts(callee, asig, ops, bound)
 	c.holdCall(e, callee, asig, ops, bound, recvChg, opChg)
@@ -4543,6 +4568,8 @@ func containsParam(t types.Type) bool {
 		return true
 	case *types.Basic:
 		return x.Unit.HasParam()
+	case *types.UnitArg:
+		return x.Vec.HasParam()
 	case *types.Named:
 		for _, a := range x.Args {
 			if containsParam(a) {

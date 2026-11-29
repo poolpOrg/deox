@@ -43,7 +43,7 @@ func auditCommand(args []string, stdout, stderr io.Writer) int {
 type auditUse struct {
 	Module  string   `json:"module"`
 	Version string   `json:"version,omitempty"`
-	Cap     string   `json:"cap"` // fs, net, process, ffi, unsafe, or calls
+	Cap     string   `json:"cap"` // a capability, or calls
 	File    string   `json:"file"`
 	Line    int      `json:"line"`
 	Col     int      `json:"col"`
@@ -55,7 +55,13 @@ type auditUse struct {
 
 // auditKinds is the order of a module's lines: the capabilities, then
 // the calls to foreign functions.
-var auditKinds = []string{"fs", "net", "process", "ffi", "unsafe", "calls"}
+var auditKinds = func() []string {
+	var kinds []string
+	for _, c := range checker.AllCaps() {
+		kinds = append(kinds, c.String())
+	}
+	return append(kinds, "calls")
+}()
 
 // audit checks the package in dir for each hosted target and writes the
 // report.
@@ -262,7 +268,7 @@ func auditTarget(info *checker.Info, mod *checker.Module, std, tgt string, uses 
 				}
 				continue
 			}
-			for c := checker.CapFS; c <= checker.CapUnsafe; c <<= 1 {
+			for _, c := range checker.AllCaps() {
 				if callee.Charged()&c != 0 {
 					add(m, c.String(), n.File, n.Pos.Line, n.Pos.Col, auditFuncName(n.Fn))
 				}

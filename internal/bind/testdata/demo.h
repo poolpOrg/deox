@@ -4,6 +4,8 @@
 #define DEMO_NAME "demo"
 typedef struct demo_ctx demo_ctx;
 typedef enum { DEMO_OK = 0, DEMO_ERR = -1, DEMO_BIG = 1 << 4 } demo_status;
+/* No negative values: clang makes it unsigned, as SDL_PixelFormat. */
+typedef enum { DEMO_RGB = 0x16161804u, DEMO_ARGB = 0x16362004u, DEMO_NEXT } demo_format;
 struct demo_point { int x, y; double weight; unsigned char tag[4]; };
 typedef int (*demo_cb)(void *user, const char *msg);
 demo_ctx *demo_open(const char *path, int flags);

@@ -1,0 +1,37 @@
+// A certificate and a request come from a peer. Reading one, and every
+// question asked of what was read, must not panic, and what was read
+// must read again the same.
+
+@fuzz fn parse_never_panics(data: string) {
+    match parse(data) {
+        Ok(c)  => {
+            match parse(c.der()) {
+                Ok(again) => assert(again.fingerprint() == c.fingerprint(), "a certificate read again has the same fingerprint")
+                Err(e)    => panic(f"a certificate read does not read again: {kind(e)}")
+            }
+            discard c.public_key()
+            discard c.matches("example.com")
+            discard c.matches("127.0.0.1")
+            discard c.pem()
+        }
+        Err(_) => { }
+    }
+}
+
+@fuzz fn parse_pem_never_panics(data: string) {
+    discard parse_pem_all(data)
+    discard parse_request_pem(data)
+}
+
+@fuzz fn parse_request_never_panics(data: string) {
+    match parse_request(data) {
+        Ok(r)  => {
+            match parse_request(r.der()) {
+                Ok(_)  => { }
+                Err(e) => panic(f"a request read does not read again: {kind(e)}")
+            }
+            discard r.public_key()
+        }
+        Err(_) => { }
+    }
+}

@@ -64,13 +64,13 @@ var RiscvFreeFlags = []string{"-march=rv64gc", "-mabi=lp64d", "-mcmodel=medany"}
 // being 3 folded and 3.0000000000000004 computed on glibc, and a
 // program's result would depend on whether an argument is a constant,
 // on the optimisation level and on the backend. sqrt, the rounding
-// functions, fabs, fmin, fmax and fmod are exact or correctly rounded
+// functions, fabs, copysign, fmin, fmax and fmod are exact or correctly rounded
 // either way and stay the compiler's to fold.
 var libmCalls = []string{
 	"sin", "cos", "tan", "asin", "acos", "atan", "atan2",
-	"sinh", "cosh", "tanh",
-	"exp", "exp2", "log", "log2", "log10",
-	"pow", "cbrt", "hypot",
+	"sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
+	"exp", "exp2", "expm1", "log", "log2", "log10", "log1p",
+	"pow", "powf", "cbrt", "hypot",
 }
 
 // MathFlags make every call of those functions a call of the target's

@@ -319,8 +319,18 @@ func (p *printer) file(f *ast.File) {
 	for _, a := range f.Attrs {
 		p.item(a.At.Line, endLine(a), p.attr(a))
 	}
+	// A script's statements stand among its declarations, in the order
+	// written.
+	stmts := f.Stmts
 	for _, d := range f.Decls {
+		for len(stmts) > 0 && stmts[0].Pos().Offset < d.Pos().Offset {
+			p.stmtItem(stmts[0])
+			stmts = stmts[1:]
+		}
 		p.decl(d)
+	}
+	for _, s := range stmts {
+		p.stmtItem(s)
 	}
 }
 
@@ -705,6 +715,8 @@ func (p *printer) typ(t ast.Type) string {
 		return strings.Join(alts, " | ")
 	case *ast.ConstType:
 		return t.Lit
+	case *ast.UnitArgType:
+		return UnitExpr(t.Unit)
 	case *ast.NamedType:
 		s := strings.Join(t.Path, ".")
 		if len(t.Args) > 0 {

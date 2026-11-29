@@ -51,8 +51,11 @@ are spelled. Last updated: 2026-11-28.
   indented further, blank comment lines among them, are code run as a
   test of the package (SPEC §8.5). The first line of a file may be a `#!`
   line, `#!/usr/bin/env deox`, which is a comment: a file that has one
-  and is executable is a script, and `deox FILE.dx ARG...` is `deox run
-  FILE.dx ARG...`.
+  is a script, and `deox FILE ARG...` is `deox run FILE ARG...`. In a
+  script, a statement may stand at the top level, where any other file
+  has only declarations, and a `let` there is a statement, a local of
+  the script's implicit `main` (SPEC §11.15). Whether a file is a
+  script is its first two bytes, so the grammar stays context-free.
 - Integer literals: `42`, `0xff`, `0o755`, `0b1010`, with `_` separators.
   Untyped until context types them (SPEC §4.2). Grammar:
 
@@ -459,6 +462,9 @@ fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T
 fn zeroed[N: size]() -> [N]u8            // N is also a size in the body: for i in 0..N
 fn mean[U: unit](xs: []f64[U]) -> f64[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
 let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
+struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }
+fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] // U is a unit of the method
+let p: Vec3[m / s] = Vec3{x: 1.0, y: 0.0, z: 0.0}
 
 let xs = List[int]()                   // explicit when not inferable
 let ys: List[int] = List()             // inferred from expected type
@@ -500,7 +506,7 @@ fn read[T: Parse](s: string) -> Option[T] { return T.parse(s) }
 
 Marker bounds use the inferred property names: `T: copyable`,
 `T: shareable`, `T: trivial`, `T: equatable`, `T: hashable`, `T: ordered`,
-`T: numeric`, and `T: formattable`, what an f-string can interpolate: the
+`T: numeric`, `T: float` (the float types, which are numeric), and `T: formattable`, what an f-string can interpolate: the
 built-in types and any type with `format()`. Several bounds join with `+`: `[T: HasArea + copyable]`. A
 bare `T` can only be moved (SPEC §3.1), so a generic function that copies,
 compares, hashes or shares a `T` says so in the bound. A key of a `Map`
@@ -869,6 +875,17 @@ comes after the `wait`. A scope is not bound by `let` nor kept in a
 field, and a function that starts tasks in its caller's scope takes it
 by borrow: `fn fan(s: task.Scope[Error])`.
 
+A task of a cancelled scope does not wait: a receive gives `None`, so
+`let j = <-jobs or break` ends its loop, a sleep returns early, and a
+`select` takes the arm that receives from `task.done()`:
+
+```
+select {
+    case j := <-jobs:      handle(j)    // None once jobs is closed
+    case <-task.done():    return Err(task.Error.Cancelled)
+}
+```
+
 ## 12. Unsafe and foreign code
 
 ```
@@ -953,7 +970,8 @@ implements it in the file beside the declaring one, `app_wasi.js` for
 `app_wasi.dx`, as `export function now_ms() { return performance.now(); }`;
 the parameters and result are bools, numbers, strings, `[]u8` and
 `js.Value`, a result may be a `js.Promise[T]` that a task waits for,
-and
+`@export("greet") fn greet(name: string) -> string` is called from
+the page, and
 a result `Result[T, js.Error]` catches a throw, `extern "js" fn
 parse(s: string) -> Result[f64, js.Error]` (SPEC §9, docs/js.md).
 
@@ -1082,6 +1100,7 @@ postfix   x.f   t.0   x[i]   f(x)   x?
 unary     -x   !x   ~x   &x   *p   <-ch   ref x   ref mut x   weak h
                                         (& only at a call site; * only in unsafe)
 as        x as T                        (-x as u8 converts -x; a * b as f64 converts b)
+power     **                            (-x ** 2 and a ** b ** c refused)
 mul       *   /   %   <<   >>   &
 add       +   -   |   ^
 compare   ==   !=   <   <=   >   >=
@@ -1162,6 +1181,16 @@ fallback  or
   `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`. The power
   is named the same way, `i64.pow(x, n)`, which traps, and
   `wrapping_pow`, `saturating_pow` and `checked_pow`, with `n` a `u64`.
+- `x ** n` is the power (SPEC §4.3): `T.pow(x, n)` on an integer, with
+  `n` a `u64` (`x ** k as u64` for a signed `k`), the library's `pow`
+  on two floats of one type, and the method `fn (x: T) pow(n: u64) ->
+  T` on a type of the program's own. It binds tighter than `*` and
+  looser than `as` and the prefix operators, and the two readings
+  other languages disagree on are refused rather than chosen: `-x ** 2`
+  asks for `-(x ** 2)` or `(-x) ** 2`, and `a ** b ** c` for the
+  parentheses. There is no `**=`. Where a type or an operand begins,
+  `**` is two stars: `**T` is a pointer to a pointer and `**pp`
+  dereferences twice, but `a**p` is a power, and `a * *p` the product.
 - A conversion is written `x as T`, not as a call: `x as i32` widens
   or traps on narrowing (SPEC §4.4). The two that change the value are
   calls on the type: `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
@@ -1237,10 +1266,12 @@ A file-level attribute is the first non-comment line of the file.
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
+@wire(be) @size(8) struct Udp { src: u16, dst: u16, len: u16, @le sum: u16 }  // a byte form: Udp.get(xs, at), u.put(&xs, at)
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
-@realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call; not checked yet
+@realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call (docs/effects.md)
+@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) { }  // run by a device, an invocation an index (docs/gpu.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
@@ -1306,7 +1337,8 @@ C gives the struct and refuses an assertion that disagrees, with the
 real size and every field's offset in the message, so a struct written
 to match a format, a device or a C header is checked where it is
 declared. `deox bind` writes them on every struct it binds, from the
-layout clang reports. On a struct without `@c` they are refused.
+layout clang reports. On a `@wire` struct they state its byte form.
+On any other struct they are refused.
 
 `@bits(uN)` before a struct, N one of 8, 16, 32, 64 and 128, makes it
 one integer whose fields are bit ranges, placed from bit 0 up in the
@@ -1319,18 +1351,35 @@ the integer. `@size(n)` may state a `@bits` struct's size, and
 `@offset(n)`, a byte offset, is refused on its fields. `deox bind` writes
 each run of a C struct's bit-fields as `@bits` structs (SPEC §9).
 
+`@wire(be)`, `@wire(le)` or `@wire` before a struct gives it a byte
+form: its fields one after the other with no padding, each word in the
+order the struct says, big-endian or little-endian, or the one `@be` or
+`@le` before the field says (SPEC §3.6). `@wire` alone is for a struct
+none of whose words is wider than a byte. A field is a fixed-width
+integer of 8 to 64 bits, `f32`, `f64`, a `@bits` struct, another
+`@wire` struct, or an array of these. `T.wire_size`, `T.get(xs, at)`,
+`T.read(s, at)`, `v.put(&xs, at)` and `v.push(&sb)` are derived.
+`@size(n)` and `@offset(n)` state the byte form, and `@be` and `@le`
+are refused on a field of any other struct.
+
 `@noblock`, `@noalloc`, `@nopanic` and `@realtime` are the checked
 effects of docs/effects.md: each promises something of the function
 and of everything it reaches, and the checker holds it to the promise
 through every call, the ones the compiler inserts included. They go
 before a function, a method, a builtin or C declaration, which is
 trusted, or a method of an interface, which every type that claims the
-interface must keep. `@noblock`, `@noalloc` and `@nopanic` are
-checked today (SPEC §6.1): within a package each effect is inferred
-over the call graph, so a function without the attribute may be called
-by one with it when its own reach keeps it; across packages only what
-is written counts. `@nopanic` implies `@noalloc`. `@realtime` is
-reserved and refused with the step of the sketch that will check it.
+interface must keep. All four are checked (SPEC §6.1): within a
+package each effect is inferred over the call graph, so a function
+without the attribute may be called by one with it when its own reach
+keeps it; across packages only what is written counts. `@nopanic`
+implies `@noalloc`, and `@realtime` the three others.
+
+`@kernel` goes before a top-level function whose first parameter is
+the invocation's index, `i: size`: `gpu.Device.run(saxpy, n, a, xs,
+&ys)` calls it for each index below `n`, a `[]T` parameter given a
+`gpu.Buffer[T]` and a `mut []T` one `&b` of one (SPEC §6.5). The checker
+holds it, and what it calls, to what a device runs, and writes its
+`mut []T` parameters at `ys[i]` alone or through `std/gpu`'s atomics.
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

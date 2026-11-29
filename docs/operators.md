@@ -449,6 +449,31 @@ Each step stands alone, with its own test:
    idempotent on it, `a**p` refused with its fix, `math.pow` called
    for floats under `mathsame.dx`, `x ** 100` on `bigint.Int` equal to
    `x.pow(100)`.
+
+   *Done.* The lexer reads `**` as one token, `token.POW`, and the
+   parser makes it the two stars it was where a type or an operand
+   begins (`splitPow` in internal/parser), so `**T`, `**mut T` and
+   `**pp` read as before; a unit's `s**2` takes the token. In an
+   expression `**` binds tighter than `*` and looser than `as` and the
+   prefix operators, and `parsePow` refuses `-x ** 2` (and `~x ** 2`)
+   and `a ** b ** c` with the parentheses to write, quoting the source.
+   `power` in internal/checker/power.go checks `x ** y` as a call
+   recorded in `OpCalls`: on an integer `T.pow(x, y)`, checked by
+   `intOp`, so it traps and is computed as step 4 built it; on two
+   floats of one type a `CallBuiltin` "pow", which both backends
+   compile as a call of the library's `pow` or `powf` (`powf` joins
+   `libmCalls`); on a type with `fn (x: T) pow(n: u64) -> T` the call
+   `x.pow(n)`. A constant base takes the type wanted of it. A signed
+   exponent, floats of two types, an `f16`, a unit, a secret, a `pow`
+   of another shape or none, and `x ** p` with a pointer `p` (which
+   asks for `x * *p`) are each refused. Tested by `TestOperators` in
+   internal/lexer, `TestPower` and `TestMessages` in internal/parser,
+   `TestTreeIsFormatted` over the new files, ok/powop.dx under both
+   backends (integers, floats, a `Mod7` with `pow`, the order of the
+   operands, a trap), `mathsame.dx` with `**` beside `math.pow`,
+   `powers_and_roots` in std/math/bigint (`x ** 100 == x.pow(100)`),
+   err/powop.dx, and the tree-sitter corpus. SPEC §4.3 and SYNTAX.md
+   §14 say the rule.
 6. **`ring` and `field`.** The markers in internal/types/types.go and
    `implements` in internal/checker/checker.go, `zero` and `one` on the
    built-in numbers, and the C generator's choice per instance.
