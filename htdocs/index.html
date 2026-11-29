@@ -36,7 +36,7 @@
 </header>
 
 <div class="ticker" aria-label="Latest">
-  <p><b>Latest</b> rationals, CSV, PEG parsers, <code>f16</code>, <code>@noalloc</code>, <code>m[i, j] = x</code>, <code>extern "js"</code>, <code>deox repl</code> and linux/riscv64 are in, and a design sketch for each of issues #63 to #86. <a href="personas.html">Who they are for →</a></p>
+  <p><b>Latest</b> <code>@realtime</code> and the other effects checked through every call, task scopes with deadlines, <code>deox test -sched=seed:N</code>, the crypto over <code>Secret[T]</code>, ML-DSA, <code>f16</code> and <code>bf16</code> everywhere, <code>cmd"..."</code>, <code>std/dom</code>, and the 32-bit, riscv64, Android and iOS targets are in. <a href="personas.html">Who they are for →</a></p>
 </div>
 
 <main id="top">
@@ -105,7 +105,7 @@ hello, world
     <article class="card c-green">
       <div class="sprite" aria-hidden="true">&amp;</div>
       <h3>TASKS</h3>
-      <p>Go's model: <code>spawn</code>, channels and <code>select</code>, and task scopes that join. A task is cheap, and one that waits on a channel, timer or socket costs nothing.</p>
+      <p>Go's model: <code>spawn</code>, channels and <code>select</code>, and task scopes that join, cancel, carry deadlines and lend their frame. A task is cheap, one that waits on a channel, timer or socket costs nothing, and a test can run them under a seed it replays.</p>
     </article>
     <article class="card c-cyan">
       <div class="sprite" aria-hidden="true">?</div>
