@@ -33,10 +33,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>hardening.md</b></nav>
 <main>
 <h1 id="hardened-builds-a-design-sketch"><a href="#hardened-builds-a-design-sketch">Hardened builds: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 is done: a
-program is built with stack canaries and, on the ELF systems, as a PIE
-with full RELRO, whatever the C compiler defaults to; its <em>Done</em>
-paragraph says how it is tested. The rest is not built. It is
+<p>Status: a sketch, being built step by step. Steps 1 and 2 are done: a
+program is built with stack canaries, landing pads for indirect
+branches and, on the ELF systems, as a PIE with full RELRO, whatever
+the C compiler defaults to; their <em>Done</em> paragraphs say how each is
+tested. The rest is not built. It is
 written to find out which of the exploit mitigations OpenBSD built
 into its compiler, linker and loader fit deox, what each costs, and
 which are on by default, behind a flag, or not taken. Issue #146.</p>
@@ -203,11 +204,10 @@ it makes, and the IR deox writes has none. So the LLVM backend must
 emit them itself, as it already does for <code>-fno-builtin-NAME</code>
 (<code>builtinAttrs</code>, <code>cgen.FunctionAttrs</code>) and frame pointers
 (<code>cgen.FramePointers</code>).</p>
-<p>One consequence is a bug today: on OpenBSD/amd64 with IBT hardware,
-and OpenBSD/arm64 with BTI, a program built with <code>-backend=llvm</code> that
-calls a function value or an interface method branches to a function
-with no landing pad, and dies with <code>SIGILL</code>. Step 2 fixes it; until
-then the LLVM backend's link for OpenBSD needs <code>-z nobtcfi</code>.</p>
+<p>One consequence was a bug: on OpenBSD/amd64 with IBT hardware, and
+OpenBSD/arm64 with BTI, a program built with <code>-backend=llvm</code> that
+calls a function value or an interface method branched to a function
+with no landing pad, and died with <code>SIGILL</code>. Step 2 fixed it.</p>
 <h2 id="the-design"><a href="#the-design">The design</a></h2>
 <p>Every item, its decision, and what it costs. The costs are measured
 on the M4 Pro of bench/RESULTS.md under heavy load (other builds
@@ -248,7 +248,7 @@ runtime the strong one, and the cost is gone.</p>
 <tr><td><code>-fstack-protector-strong</code></td><td><strong>on by default</strong> for the runtime, hosted targets but Windows; <code>-fstack-protector</code> for the program's units</td></tr>
 <tr><td><code>-D_FORTIFY_SOURCE=2</code></td><td><strong>on by default</strong>, Linux, in an optimised build</td></tr>
 <tr><td><code>-fstack-clash-protection</code></td><td><strong>on by default</strong>, Linux amd64 and arm64</td></tr>
-<tr><td><code>-fcf-protection=branch</code>, <code>-mbranch-protection=standard</code></td><td><strong>on by default</strong> once the runtime's assembly has its landing pads (step 2)</td></tr>
+<tr><td><code>-fcf-protection=branch</code>, <code>-mbranch-protection=standard</code></td><td><strong>on by default</strong>, ELF targets, amd64 and arm64 (step 2)</td></tr>
 <tr><td>shadow stacks: CET, shadow call stack</td><td><strong>not now</strong>: the runtime's stack switch would have to switch them (open question)</td></tr>
 <tr><td>RETGUARD</td><td><strong>OpenBSD's compiler's</strong>: nothing for deox to do</td></tr>
 <tr><td>execute-only text</td><td><strong>nothing to emit</strong>; a test that a program runs under it (step 3)</td></tr>
@@ -270,7 +270,7 @@ runtime the strong one, and the cost is gone.</p>
 <tr><th>Target</th><th>Compile</th><th>Link</th></tr>
 </thead>
 <tbody>
-<tr><td>linux, freebsd, netbsd, openbsd</td><td><code>-fPIE -fstack-protector-strong</code>; on Linux <code>-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2</code>, and <code>-fstack-clash-protection</code> on amd64 and arm64</td><td><code>-pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack</code></td></tr>
+<tr><td>linux, freebsd, netbsd, openbsd</td><td><code>-fPIE -fstack-protector-strong</code>, <code>-fcf-protection=branch</code> on amd64, <code>-mbranch-protection=standard</code> on arm64; on Linux <code>-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2</code>, and <code>-fstack-clash-protection</code> on amd64 and arm64</td><td><code>-pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack</code></td></tr>
 <tr><td>darwin</td><td><code>-fstack-protector-strong</code></td><td>nothing: PIE is the platform's</td></tr>
 <tr><td>windows</td><td>nothing</td><td><code>-Wl,--dynamicbase,--high-entropy-va,--nxcompat</code>, defaults since binutils 2.36, written so an older one gets them</td></tr>
 <tr><td>wasi, none</td><td>nothing</td><td>nothing</td></tr>
@@ -324,8 +324,13 @@ binary as not protected;</li>
 <li>the LLVM backend's IR: the module flags <code>cf-protection-branch</code>, or
 <code>branch-target-enforcement</code> and <code>sign-return-address</code>;</li>
 <li>the inline assembly of docs/asm.md, which is a block in a function
-and needs nothing, the function having its landing pad.</li>
+and needs nothing, the function having its landing pad;</li>
+<li>the runtime's readers of frame records, the panic trace and the
+profiler: a return address signed by pac-ret carries the signature
+in its top bits, which <code>xpaclri</code> strips.</li>
 </ul>
+<p>Not on macOS: Apple's arm64 processes are not arm64e unless built so,
+and the platform enforces neither feature on them.</p>
 <p>The shadow-stack half (<code>-fcf-protection=return</code>, CET's <code>SHSTK</code>,
 <code>-fsanitize=shadow-call-stack</code>) is not taken now: a task's stack
 switch would have to save and restore the shadow stack pointer, and
@@ -428,13 +433,46 @@ a link for every other hosted target, left to CI's cross jobs, and
 a measurement on amd64, which this machine runs only under
 emulation.</p>
 </li>
-<li><strong>Landing pads.</strong> <code>endbr64</code> and <code>bti c</code> in the runtime's assembly,
+<li>
+<p><strong>Landing pads.</strong> <code>endbr64</code> and <code>bti c</code> in the runtime's assembly,
 the property notes, the IR module flags, and the two flags on by
 default. Tests: <code>objdump</code> of an amd64 and an arm64 build, under
 both backends, finds a landing pad at every function whose address
 is taken; a Linux arm64 build has the BTI property note; on
 hardware with BTI (CI's arm64 runner, if it has it) a program that
-calls function values and interface methods runs.</li>
+calls function values and interface methods runs.</p>
+<p><em>Done.</em> <code>HardenFlags</code> adds <code>-fcf-protection=branch</code> on amd64 and
+<code>-mbranch-protection=standard</code> on arm64, on the ELF systems. The
+runtime's routines open with <code>DX_LANDING</code> (deox_os.h), <code>endbr64</code> or
+<code>bti c</code> when the compiler enforces them; they are called directly
+today, so this keeps them valid targets if one ever is not. The
+LLVM backend no longer names the attributes itself: <code>irHardening</code>
+(cmd/deox/irharden.go) compiles an empty function with the IR's
+clang and the C unit's mitigation flags, once per clang and flags,
+and copies the attributes and the module flags clang wrote that are
+mitigations onto every function and into the module
+(<code>cgen.FunctionAttrs</code>, <code>cgen.ModuleFlags</code>). That gives the IR what
+clang gives C on any target, OpenBSD's own defaults included, and
+it fixed a fault of step 1 that CI had not run: on Linux arm64 the
+IR's canary read glibc's <code>__stack_chk_guard</code> directly, which a PIE
+cannot link, until the <code>PIC Level</code> and <code>PIE Level</code> flags came with
+the rest. The panic trace and the profiler strip the signature of a
+return address they read from a frame record (<code>dx_ret_addr</code>,
+<code>xpaclri</code>). <code>TestLandingPads</code> builds a program that calls through
+function values, under both backends, in a cache of its own, and
+requires the IBT (amd64) or BTI (arm64) bit in the GNU property note
+of every object; <code>TestHardenAttrs</code> parses clang 21's probe for
+OpenBSD arm64; <code>TestModuleFlags</code> and <code>TestFunctionAttrs</code> the two
+rewrites. Run on Ubuntu 24.04 (gcc 13, clang 18) on arm64 with
+pointer authentication, where the panic-trace tests pass, and on
+amd64 under emulation. On the bench, interleaved on Linux arm64
+under heavy load, the programs moved by -12% to +6%, in no one
+direction: the landing pads and the signing cost less than that
+noise.
+Not checked: hardware that enforces IBT or BTI (OpenBSD, or a Linux
+arm64 binary whose start files carry the note too), which no CI
+runner has.</p>
+</li>
 <li><strong>OpenBSD guards.</strong> A test that the runtime's C names no
 <code>syscall(</code> outside <code>__linux__</code>, and a cross build for OpenBSD amd64
 and arm64 checked for no <code>PT_OPENBSD_NOBTCFI</code> and no

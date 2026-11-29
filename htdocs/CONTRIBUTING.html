@@ -54,6 +54,7 @@ always read <code>std/</code> from the tree.</p>
 <tr><td><code>internal/token</code>, <code>lexer</code>, <code>ast</code>, <code>parser</code></td><td>the front end</td></tr>
 <tr><td><code>internal/types</code>, <code>checker</code></td><td>types, and the type and ownership checker</td></tr>
 <tr><td><code>internal/cgen</code></td><td>the C backend (<code>gen.go</code>, <code>body.go</code>, <code>builtins.go</code>), the LLVM backend (<code>llvm*.go</code>), and the C runtime under <code>runtime/</code></td></tr>
+<tr><td><code>internal/gpugen</code></td><td>a <code>@kernel</code>'s SPIR-V module, which <code>gpu.Device.run</code> hands to a Vulkan device (docs/gpu.md)</td></tr>
 <tr><td><code>internal/format</code>, <code>doc</code>, <code>lsp</code>, <code>testrun</code>, <code>cover</code>, <code>prof</code>, <code>modget</code>, <code>bind</code></td><td><code>deox fmt</code>, <code>doc</code>, <code>lsp</code>, <code>test</code>, <code>cover</code>, <code>prof</code>, <code>get</code>, <code>bind</code></td></tr>
 <tr><td><code>internal/debugger</code></td><td>the gdb and lldb scripts for <code>-g</code> builds, in Python; <code>deox gdb-script</code>, <code>lldb-script</code></td></tr>
 <tr><td><code>std/</code></td><td>the standard library, in deoxlang; each package's <code>_test.dx</code> files are its tests</td></tr>

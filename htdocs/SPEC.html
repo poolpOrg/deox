@@ -2396,10 +2396,23 @@ function; or else it is used only through <code>gpu.atomic_add(&amp;ys, k, v)</c
 and its kin, at any index, which a device has for <code>u32</code> and <code>i32</code>
 alone. One parameter is one or the other; <code>ys.len()</code> is either.</p>
 <p>A bounds check and an overflow trap are kept in a kernel as anywhere
-else (§2.6). <code>gpu.cpu()</code> is a device that runs the invocations one
-after another on the processor, the reference a GPU's results are
-compared with; a Vulkan device runs no kernel yet, and <code>run</code> returns an
-<code>Error</code> that says so (docs/gpu.md, step 4).</p>
+else (§2.6). On a Vulkan device a check that fails writes what failed,
+where, and the invocation's index to a status buffer the dispatch
+carries, the first invocation to fail by an atomic compare-and-swap,
+and the invocation returns; when the dispatch ends <code>run</code> panics on the
+host with that message, as the check would have on the processor:</p>
+<pre class="code">panic: index out of range
+  in kernel main.peek (/src/app/main.dx:10), invocation 299
+  at gpu.Device.kernel_dispatch
+  at main.main</pre>
+<p>What the other invocations wrote is in the buffers, and nothing reads
+it: the process is ending (§7.6). <code>gpu.cpu()</code> is a device that runs the
+invocations one after another on the processor, the reference a GPU's
+results are compared with. The compiler writes a kernel's SPIR-V
+(internal/gpugen) for what docs/gpu.md's steps have reached: integers
+of 32 and 64 bits, bools and control flow so far. On a Vulkan device a
+kernel beyond them is an <code>Error</code> of <code>run</code> that says what it uses and
+which step brings it, and it runs on <code>gpu.cpu()</code>.</p>
 <h2 id="7-errors-and-failure"><a href="#7-errors-and-failure">7. Errors and failure</a></h2>
 <p>Recoverable errors are values; bugs are panics. This section is about the
 first; panics are §7.6.</p>
@@ -4460,10 +4473,14 @@ compiler defaults to: on Linux, the BSDs and macOS stack canaries,
 the one for arrays, for the program's units, whose accesses are
 checked; on the ELF systems a position-independent
 executable with full RELRO (<code>-z relro -z now</code>) and a stack that is
-not executable; on Linux amd64 and arm64 stack clash probes, and in
+not executable; on the same systems landing pads for indirect
+branches, <code>-fcf-protection=branch</code> (IBT) on amd64 and
+<code>-mbranch-protection=standard</code> (BTI and signed return addresses) on
+arm64; on Linux amd64 and arm64 stack clash probes, and in
 an optimised build <code>_FORTIFY_SOURCE=2</code>; on Windows ASLR with high
-entropy and DEP. The LLVM backend's functions carry the attributes
-that clang gives C compiled so (<code>ssp</code>, <code>probe-stack</code>). They
+entropy and DEP. The LLVM backend's functions carry the attributes,
+and its module the flags, that the IR's clang gives C compiled so,
+read from what it writes for an empty function. They
 lead the compiler's flags, so <code>$DEOX_CFLAGS</code> can take one back;
 <code>deox build -hardening=off</code> leaves them all out. A library
 (<code>-buildmode=c-archive</code>) gets the compile flags alone, <code>-fPIC</code>
