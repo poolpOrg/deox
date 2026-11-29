@@ -761,6 +761,11 @@ jobs:
     # iossimulator/arm64 with the runner's Xcode, then std's tests and
     # the examples' selftests run in an iPhone simulator. It reports
     # without failing the workflow until it has been seen to pass.
+    # Like the macOS job, it runs on a macOS runner, of which a public
+    # repository has only a few: on every pull request it held the
+    # required check for an hour in the queue. It runs for a push to
+    # `platforms`, or everywhere once CI_PLATFORMS is `on`.
+    if: ${{ github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on' }}
     runs-on: macos-15
     timeout-minutes: 90
     continue-on-error: true
