@@ -3510,7 +3510,10 @@ handshake over CRYPTO frames, the packet number spaces and their ACKs,
 streams with their states and flow control, connection IDs, closing,
 draining, the idle timeout, stateless reset and key update, and limits
 on what a peer may make it hold, each refused with its code; RFC 9002's
-loss detection, probe timeout and NewReno with pacing); `websocket` (RFC 6455 over a
+loss detection, probe timeout and NewReno with pacing; `dial`,
+`listen`, `Conn` and `Stream` over UDP, a task for each socket and
+each connection, Retry under load, and streams as io.Reader and
+io.Writer that a drop resets); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -3763,9 +3766,9 @@ Date are defined in terms of each other; the database itself is the
 system's, searched for in `$ZONEINFO` and the usual directories, and
 is not embedded. A Date still carries only its offset: the
 abbreviation is a fact of the zone and the instant, so format_zone
-takes the zone. A blocking read, write, accept or dial in
-`net` and `os` watches a stop channel when one is set (`set_stop`,
-`dial_until`, `dial_ctx`): the task parks on the descriptor and on the
+takes the zone. A blocking read, write, accept, dial or wait for a
+datagram in `net` and `os` watches a stop channel when one is set
+(`set_stop`, `Udp.set_stop`, `dial_until`, `dial_ctx`): the task parks on the descriptor and on the
 channel at once, as a select does, and the call fails with
 `io.Error.Cancelled` when the channel receives or closes first. An
 accepted connection inherits its listener's channel, so `http.serve_ctx`
@@ -4237,8 +4240,9 @@ The systems are `darwin`, `ios`, `iossimulator`, `linux`, `android`,
 `openbsd`, `freebsd`, `netbsd`, `windows`, `none` and `wasi`, the
 architectures `amd64`, `arm64`, `riscv64`, which pairs with `linux`,
 the BSDs and `none`, `arm`, which is an armv7 with `linux` and a
-Cortex-M4 with `none`, `riscv32` (rv32imac), which pairs with `none`
-alone, and `wasm32`, which pairs with `wasi` alone;
+Cortex-M4 with `none`, `386` (i686 with SSE2), which pairs with
+`linux` alone, `riscv32` (rv32imac), which pairs with `none` alone,
+and `wasm32`, which pairs with `wasi` alone;
 `android` pairs with `amd64` and `arm64`, `ios` and `iossimulator` with
 `arm64`. Any other word after an underscore is part of the file's
 name. A system may be another as well, as in Go: `android` is Linux
@@ -5419,6 +5423,7 @@ later steps.
   | `linux/amd64` | natively | run in CI: the whole suite |
   | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
   | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md) |
+  | `linux/386` | from `linux/amd64` (clang, Debian's i686 cross C library and libatomic) | cross-built, and run natively in CI by `TestCrossBuildRuns`, through the cross C library's dynamic linker: the examples' selftests and a panic's trace, under the C backend (docs/targets.md, step 9) |
   | `linux/arm` | from `linux/amd64` (clang, lld, Debian's armhf cross C library) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: the examples' selftests and a panic's trace, under the C backend, which is the only one that builds for a 32-bit target (docs/targets.md, step 8) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
   | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
