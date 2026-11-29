@@ -186,7 +186,7 @@ func (c *Checker) checkStructLayout(p *pkg, d *ast.StructDecl) {
 		return
 	}
 	if packed == nil {
-		if nat := naturalAlign(n); want < nat {
+		if nat := naturalAlign(n, c.cfg.Target.PointerBits()); want < nat {
 			c.errorf(align.At, "@align(%d) is below the %d bytes %s needs, and @align only raises an alignment: write @align(%d) or more, or @packed to place the fields at any byte", want, nat, d.Name, nat)
 			return
 		}
@@ -254,7 +254,7 @@ func (c *Checker) checkSizeOffset(d *ast.StructDecl, n *types.Named) {
 		c.errorf(a.At, "@%s states the C layout of a @c struct, and %s has none: write @c @size(n) struct %s, or remove it", a.Name, d.Name, d.Name)
 		return
 	}
-	lo, err := types.LayoutOf(n)
+	lo, err := types.LayoutFor(n, c.cfg.Target.PointerBits())
 	if err != nil {
 		c.errorf(d.At, "the layout of %s cannot be computed: %v", d.Name, err)
 		return
@@ -319,11 +319,11 @@ func alignOne(t types.Type) bool {
 	return false
 }
 
-// naturalAlign is a struct's alignment as C lays it out, before its own
-// @align is applied; 1 where the layout cannot be computed, which asks
-// nothing of @align.
-func naturalAlign(t types.Type) int64 {
-	lo, err := types.LayoutOf(t)
+// naturalAlign is a struct's alignment as C lays it out for a target of
+// ptrBits-wide pointers, before its own @align is applied; 1 where the
+// layout cannot be computed, which asks nothing of @align.
+func naturalAlign(t types.Type, ptrBits int) int64 {
+	lo, err := types.LayoutFor(t, ptrBits)
 	if err != nil {
 		return 1
 	}

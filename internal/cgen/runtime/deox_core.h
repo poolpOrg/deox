@@ -166,8 +166,17 @@ enum {
 	                   * the lender's frame, never counted, never dropped (SPEC 3.1) */
 };
 
+/* A box's count of handles is a pointer's width: no more handles than
+ * addresses can exist, and a 32-bit target has its atomics of that
+ * width and perhaps no wider (docs/targets.md, step 6). */
+#if UINTPTR_MAX > 0xffffffffu
+typedef int64_t dx_count;
+#else
+typedef int32_t dx_count;
+#endif
+
 typedef struct dx_hdr {
-	int64_t count;
+	dx_count count;
 	uint16_t flags;
 	uint16_t xl;   /* exclusivity: live borrows through ref mut handles, or DX_XL_EXCL */
 	uint32_t weak; /* number of weak handles */
