@@ -2806,7 +2806,7 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
-`random`, `rational`), `tensor`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
+`random`, `rational`), `tensor` and `tensor/grad`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
 (dataframes),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
@@ -3242,7 +3242,24 @@ whose `matmul`, `sum`, `max` and `softmax` along the last axis are in
 package fixes, so their bits are the same on every target; a large
 `matmul` splits its rows across the tasks of a scope, which changes
 where an element is computed and never its bits. `max` of those types
-passes over a NaN, as `math.fmax` does.
+passes over a NaN, as `math.fmax` does. `tensor.randn(shape, &rng)`
+draws a tensor from the standard normal distribution with a
+`random.Rng`.
+`tensor/grad` takes gradients in reverse mode on a tape,
+`grad.Tape[T]`, which owns every tensor: a `Var` is a node's index and
+the tape's identity, a trivial value, and each operation is a method of
+the tape, `g.matmul(x, w)`, that computes the value and records its
+backward rule. `param` and `input` make the leaves, `mark()` and
+`rewind(m)` drop the nodes after the mark and every gradient so that a
+training step reuses the tape, `backward(loss)` fills the gradients of
+a loss of one element, `grad(v)` and `value(v)` borrow them, and
+`step_sgd(lr)` moves every parameter. The operations are closed: the
+element-wise ones, `scale`, `matmul`, `add_rows`, `sum`, `mean`,
+`relu`, `tanh`, `exp`, `log`, `softmax`, `cross_entropy` over class
+labels, `mse`, `reshape`, `transpose` and `concat`; `custom(inputs,
+forward, backward)` adds one from two closures. A `Var` of another
+tape, or of a node a rewind dropped, panics saying which. Its tapes'
+identities come from `sync`, so it is not built for `os = "none"`.
 `sql` is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
 with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
