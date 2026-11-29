@@ -149,6 +149,10 @@ fn instance() -> Result[*mut VkInstance_T, Error] {
             engineVersion: 0,
             apiVersion: (1 << 22) | (1 << 12),  // VK_API_VERSION_1_1
         }
+        // A loader that knows of portability drivers (MoltenVK) lists
+        // them only when asked to.
+        let portable = ffi.to_cstring("VK_KHR_portability_enumeration")
+        let mut names: [1]*ffi.c_char = [portable.ptr()]
         let mut ici = VkInstanceCreateInfo{
             sType: VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
             pNext: nil,
@@ -159,12 +163,57 @@ fn instance() -> Result[*mut VkInstance_T, Error] {
             enabledExtensionCount: 0,
             ppEnabledExtensionNames: nil,
         }
+        if offered(instance_extensions()[..], "VK_KHR_portability_enumeration") {
+            ici.flags = VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR
+            ici.enabledExtensionCount = 1
+            ici.ppEnabledExtensionNames = &names[0]
+        }
         let mut raw: *mut VkInstance_T = nil
         let r = vkCreateInstance(&ici, nil, &raw)
         if r == VK_ERROR_INCOMPATIBLE_DRIVER || r == VK_ERROR_INITIALIZATION_FAILED { return Err(Error.NoDriver) }
         if r != VK_SUCCESS { return Err(failed("vkCreateInstance", r)) }
         return Ok(raw)
     }
+}
+
+// The extensions the loader offers an instance, or none when it does not
+// say.
+fn instance_extensions() -> List[VkExtensionProperties] {
+    let mut out = List[VkExtensionProperties]()
+    unsafe {
+        let mut n: u32 = 0
+        if vkEnumerateInstanceExtensionProperties(nil, &n, nil) != VK_SUCCESS || n == 0 { return out }
+        for _ in 0..n { out.push(VkExtensionProperties()) }
+        let r = vkEnumerateInstanceExtensionProperties(nil, &n, &out[0])
+        if r != VK_SUCCESS && r != VK_INCOMPLETE { return List[VkExtensionProperties]() }
+        while out.len() > n as size { discard out.pop() }
+    }
+    return out
+}
+
+// The extensions a physical device offers, or none when it does not say.
+fn device_extensions(phys: *mut VkPhysicalDevice_T) -> List[VkExtensionProperties] {
+    let mut out = List[VkExtensionProperties]()
+    unsafe {
+        let mut n: u32 = 0
+        if vkEnumerateDeviceExtensionProperties(phys, nil, &n, nil) != VK_SUCCESS || n == 0 { return out }
+        for _ in 0..n { out.push(VkExtensionProperties()) }
+        let r = vkEnumerateDeviceExtensionProperties(phys, nil, &n, &out[0])
+        if r != VK_SUCCESS && r != VK_INCOMPLETE { return List[VkExtensionProperties]() }
+        while out.len() > n as size { discard out.pop() }
+    }
+    return out
+}
+
+// Whether name is among the extensions props.
+fn offered(props: []VkExtensionProperties, name: string) -> bool {
+    for k in 0..props.len() {
+        let mut e = props[k]
+        unsafe {
+            if ffi.from_cstring(&e.extensionName[0]) == name { return true }
+        }
+    }
+    return false
 }
 
 // The physical devices of an instance, each with its first queue family
@@ -286,6 +335,10 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
         core.int64 = have.shaderInt64 != 0
         want.shaderFloat64 = have.shaderFloat64
         core.float64 = have.shaderFloat64 != 0
+        // A portability driver's device (MoltenVK's) is created with
+        // the extension that says the program knows it is one.
+        let subset = ffi.to_cstring("VK_KHR_portability_subset")
+        let mut exts: [1]*ffi.c_char = [subset.ptr()]
         let mut dci = VkDeviceCreateInfo{
             sType: VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
             pNext: nil,
@@ -297,6 +350,10 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
             enabledExtensionCount: 0,
             ppEnabledExtensionNames: nil,
             pEnabledFeatures: &want,
+        }
+        if offered(device_extensions(core.phys)[..], "VK_KHR_portability_subset") {
+            dci.enabledExtensionCount = 1
+            dci.ppEnabledExtensionNames = &exts[0]
         }
         let r = vkCreateDevice(core.phys, &dci, nil, &core.device)
         if r != VK_SUCCESS { return Err(failed("vkCreateDevice", r)) }
