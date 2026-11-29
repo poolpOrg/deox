@@ -2182,6 +2182,10 @@ func (l *llGen) coerce(v llVal, want types.Type) llVal {
 }
 
 func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
+	if lit := l.g.info.Literals[e]; lit != nil {
+		l.g.literalNotYet(lit)
+		return llVal{t: lit.Type, v: "zeroinitializer"}
+	}
 	if l.g.info.XlTemps[e] {
 		if _, fs := e.(*ast.FString); !fs {
 			// An operand counts a borrow until e has been evaluated.

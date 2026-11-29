@@ -107,6 +107,9 @@ const (
 	EvalSteps
 	// EvalLimit is the memory or the depth of calls spent.
 	EvalLimit
+	// EvalRefused is a literal its type's from_literal refused, with
+	// the library's message (evallit.go).
+	EvalRefused
 )
 
 // EvalCall is one call on the chain of an EvalError: the function
@@ -169,6 +172,7 @@ type evaluator struct {
 	decls      map[*types.Var]*ast.ValueDecl
 	files      map[*ast.FuncDecl]string // where each function is, for the chain
 	globals    map[*types.Var]*evalGlobal
+	conv       map[*Literal]*evalGlobal   // literals of types with from_literal (evallit.go)
 	lits       map[*ast.BasicLit]*big.Int // integer literals, parsed once
 
 	steps, mem int64
@@ -181,7 +185,7 @@ type evaluator struct {
 }
 
 func newEvaluator(info *Info) *evaluator {
-	ev := &evaluator{info: info, decls: map[*types.Var]*ast.ValueDecl{}, files: map[*ast.FuncDecl]string{}, globals: map[*types.Var]*evalGlobal{}, lits: map[*ast.BasicLit]*big.Int{}, maxSteps: evalMaxSteps}
+	ev := &evaluator{info: info, decls: map[*types.Var]*ast.ValueDecl{}, files: map[*ast.FuncDecl]string{}, globals: map[*types.Var]*evalGlobal{}, conv: map[*Literal]*evalGlobal{}, lits: map[*ast.BasicLit]*big.Int{}, maxSteps: evalMaxSteps}
 	for _, p := range info.Packages {
 		for _, d := range info.Decls[p] {
 			if vd, ok := d.Decl.(*ast.ValueDecl); ok && d.Var != nil {
@@ -200,6 +204,7 @@ func newEvaluator(info *Info) *evaluator {
 // compute. A const it could not compute is an error.
 func (c *Checker) evalGlobals() {
 	ev := newEvaluator(c.info)
+	c.convertLiterals(ev)
 	for _, p := range c.info.Packages {
 		for _, d := range c.info.Decls[p] {
 			vd, ok := d.Decl.(*ast.ValueDecl)
@@ -813,6 +818,13 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 	if !ev.step(e) {
 		return nil
 	}
+	if lit := ev.info.Literals[e]; lit != nil {
+		v, err := ev.literal(lit)
+		if err != nil {
+			return ev.fail(e, "%s is not a %s: %s", lit.Text, lit.Type, err.Msg)
+		}
+		return ev.copyOf(e, v)
+	}
 	if f := ev.info.Consts[e]; f != nil {
 		t := ev.typeOf(e, want)
 		if f.IsFloat {
@@ -905,6 +917,8 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 			ev.ctl, ev.label = ctlContinue, x.Label
 		}
 		return nil
+	case *ast.TryExpr:
+		return ev.try(x)
 	}
 	return ev.fail(e, "this expression is not evaluated at build time yet")
 }

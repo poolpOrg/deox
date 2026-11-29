@@ -1756,10 +1756,22 @@ names the four; it must be `pub` for literals outside its package, and
 `E` has a `message()`, which is what a literal the type refuses
 reports. A constant of the wrong kind, `1.5` where a `literal.Integer`
 is taken or `1 / 3` where a `literal.Decimal` is, is refused at the
-literal. The conversion itself runs when the program is built, by the
-evaluator of docs/consteval.md, which is not built yet: until it is, a
-constant of the right kind is refused too, saying so, and a type with
-no `from_literal` is refused with the hint to declare one.
+literal. A type with no `from_literal` is refused with the hint to
+declare one.
+
+The conversion runs when the program is built, by the evaluator of
+a `const` (§8, docs/consteval.md): the constant is
+handed to `from_literal` in its shape, a lone literal as written (`1.50`
+is the digits `150` at scale 2) and an expression with the smallest
+exact scale, and the `Ok` is the literal's value. An `Err` is a compile
+error at the literal with the error's `message()`. A `from_literal`
+that does what only the running program can, such as printing, is an
+error at its declaration; one that traps or does not end within its
+step budget is an error at the literal. A literal stands where its
+type is wanted: in a `let`, an argument, a field, a result. Beside a
+value in an operator it does not take the other operand's type yet.
+The backends do not emit the value yet (docs/literals.md, step 4): a
+program that holds such a literal checks, and its build is refused.
 
 **A constant expression is exact.** An expression of untyped constants
 is evaluated by the compiler, without rounding or overflow, in the

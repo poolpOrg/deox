@@ -1,7 +1,7 @@
 # Literals for user types: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, steps 3 to 6 are not built and not decided;
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done, steps 4 to 6 are not built and not decided;
 the *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
@@ -411,6 +411,45 @@ Each step stands alone, with its own test:
    `sameType`, `literalTakes`, `retypeLiteral`). Test: a Decimal of 38 digits
    accepted and of 39 refused with the library's message; the
    evaluator's step budget reached by a hostile `from_literal`.
+
+   *Done.* Where a constant stands and a type with `from_literal` is
+   wanted, a `let`, an argument, a field or a result, the checker puts
+   the constant in its shape (`literalOf`, internal/checker/evallit.go)
+   and records it in `Info.Literals`: a lone decimal literal with its
+   digits as written, `1.50` as `150` at scale 2 and `1.5e3` as `1500`
+   at scale 0, and an expression with the smallest exact scale, so
+   `19.99 * 3` is `5997` at scale 2; a decimal with no ending expansion
+   is refused there, with step 2's message. After a check with no
+   error, before the `const`s, each is converted: the evaluator calls
+   `from_literal` on the shape, on a budget of its own of 10^6 steps
+   (`evalLiteralSteps`), and the value in the `Ok` is the literal's
+   (`Literal.Value`). An `Err` is the error of "Errors" above, at the
+   literal, with the error's `message()`, which the evaluator computes
+   too. A `from_literal` that reaches what only the running program
+   can do, or what the evaluator does not do, is refused once, at its
+   declaration, with the chain of calls; one that traps or spends its
+   budget is refused at the literal. The sketch asked for the first to
+   be found where the function is written, before any literal; the
+   evaluator infers no purity ahead, so it is found by the first
+   literal that runs it, and reported at the declaration. A `const`
+   whose computation reaches a converted literal reads its value. The
+   evaluator gained `?` on a `Result` or an `Option`, with the error's
+   lift into the function's own (`try`), which a `from_literal` that
+   parses needs. A literal beside a value in an operator still does
+   not adapt (step 5), and says so. The backends do not emit the value
+   yet: a literal of `Info.Literals` is refused by both, pointing at
+   step 4, so a program that holds one checks and does not build.
+
+   Tests: `TestLiteralConversion` checks the shape each constant is
+   handed in, an integer of 200 bits, negative decimals, a computed
+   scale, a rational in lowest terms, a string; a `Decimal` of 38 digits
+   accepted through `std/math/decimal`'s `parse`, with its coefficient,
+   and one of 39 refused with `decimal`'s message; and a `const` that
+   reads a literal inside the function it calls.
+   `testdata/err/literaleval.dx` has a refusal by `Err`, one of a
+   computed constant, a trap, a spent budget, and a `from_literal` that
+   prints, refused once for two literals; `testdata/err/literal.dx`
+   keeps step 2's errors.
 4. **Values as data.** `constVal` holds 128-bit integers, which it
    refuses today (`constBinary` stops at 64 bits); plain values are
    static data, strings immortal, lists built from a static copy.

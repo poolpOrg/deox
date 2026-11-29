@@ -1,0 +1,82 @@
+// Literals of a type of the program's own, converted when the program
+// is built (docs/literals.md, step 3): the type's from_literal runs in
+// the compiler, an Err is an error at the literal with the type's
+// message, and a from_literal that cannot run there is refused where
+// it is declared, once.
+import "literal"
+
+struct Fault {
+    text: string
+}
+
+fn (f: Fault) message() -> string {
+    return f.text.copy()
+}
+
+// Cents: at most two digits after the point.
+struct Money {
+    cents: i64
+}
+
+pub fn Money.from_literal(lit: literal.Decimal) -> Result[Money, Fault] {
+    if lit.scale > 2 {
+        return Err(Fault{ text: f"{lit.format()} has more than 2 decimals" })
+    }
+    let mut cents: i64 = 0
+    for i in 0..lit.digits.len() {
+        cents = cents * 10 + (lit.digits[i] - 48) as i64
+    }
+    if lit.scale < 2 {
+        cents *= 10
+    }
+    if lit.scale < 1 {
+        cents *= 10
+    }
+    return Ok(Money{ cents: if lit.neg { -cents } else { cents } })
+}
+
+// Small: the from_literal asserts what it should have returned an Err
+// for.
+struct Small {
+    n: int
+}
+
+pub fn Small.from_literal(lit: literal.Integer) -> Result[Small, Fault] {
+    assert(lit.digits.len() < 3, "too many digits")
+    return Ok(Small{ n: 0 })
+}
+
+// Spin never returns.
+struct Spin {
+    n: int
+}
+
+pub fn Spin.from_literal(lit: literal.Integer) -> Result[Spin, Fault] {
+    let mut n = 0
+    while true {
+        n = (n + 1) % 7
+    }
+    return Ok(Spin{ n: n })
+}
+
+// Noisy prints, which only the running program can do.
+struct Noisy {
+    n: int
+}
+
+pub fn Noisy.from_literal(lit: literal.Integer) -> Result[Noisy, Fault] {   // ERROR "Noisy.from_literal cannot convert a literal when the program is built: it calls print"
+    print(lit.digits)
+    return Ok(Noisy{ n: 0 })
+}
+
+fn main() {
+    let a: Money = 19.99
+    let b: Money = -0.5
+    let c: Money = 1.999                       // ERROR "1.999 is not a Money: 1.999 has more than 2 decimals; Money.from_literal converts the literal when the program is built, so change the literal, or parse the text at run time, where the error is a value"
+    let d: Money = 1 / 8                       // ERROR "1 / 8 is not a Money: 0.125 has more than 2 decimals"
+    let e: Small = 12
+    let f: Small = 123                         // ERROR "123 is not a Small: Small.from_literal traps on it when the program is built: an assertion fails: too many digits; it should return an Err for a constant it refuses"
+    let g: Spin = 1                            // ERROR "1 is not a Spin: Spin.from_literal took more than 1000000 steps to convert it when the program is built"
+    let h: Noisy = 1
+    let i: Noisy = 2
+}
