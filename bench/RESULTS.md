@@ -13,6 +13,37 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-29, crypto: AES-GCM on 512-bit registers
+
+#456 step 1 (docs/hwcrypto.md, step 8): AES-CTR on VAES and GHASH on
+VPCLMULQDQ, sixteen blocks a turn on four zmm registers, or eight ymm
+where the CPU has no AVX-512. `bench/crypto/run.py --runs 5 --ms 300`,
+AMD Ryzen AI Max+ 395, Linux, gcc 16.2, load average 5 rising to 23 by
+the end, then the same with `DEOX_CPU=-avx512`, the 256-bit kernels:
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C | 256-bit C backend (MB/s) | 256-bit LLVM backend (MB/s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| AES-128-GCM seal | 64 B | 843.6 | 136.3 | 104.2 | 6.2× | 138.5 | 112.6 |
+| AES-128-GCM seal | 1 KiB | 7,937.5 | 1,772.9 | 1,632.1 | 4.5× | 1,706.5 | 1,648.0 |
+| AES-128-GCM seal | 16 KiB | 24,901.2 | 7,605.6 | 7,497.6 | 3.3× | 5,788.7 | 7,122.1 |
+| AES-128-GCM seal | 1 MiB | 28,738.8 | 3,980.3 | 2,145.9 | 7.2× | 3,606.7 | 2,176.0 |
+| AES-256-GCM seal | 64 B | 801.5 | 129.3 | 110.2 | 6.2× | 138.0 | 111.9 |
+| AES-256-GCM seal | 1 KiB | 7,369.5 | 1,750.0 | 1,625.0 | 4.2× | 1,657.5 | 1,580.4 |
+| AES-256-GCM seal | 16 KiB | 22,703.2 | 7,346.4 | 7,329.8 | 3.1× | 5,356.9 | 6,423.9 |
+| AES-256-GCM seal | 1 MiB | 25,023.5 | 4,001.0 | 2,130.2 | 6.3× | 3,405.1 | 2,118.0 |
+
+On the 128-bit kernels of the section below the same seal was 1.7 GB/s
+at 16 KiB, 15.7 times behind OpenSSL; it is now 3.3. AES-128 CTR alone
+over 1 MiB runs at 24 to 28 GB/s on the 512-bit kernel under gcc, clang
+and the LLVM backend. What is left is step 2's: OpenSSL interleaves
+the two passes, and `seal` copies the message more than once, which
+bounds it at 1 MiB, where the copies leave the caches. Two things the
+kernels had to learn, both in their comments: a helper gcc does not
+inline costs a `vzeroupper` and a call per use, so the counter blocks
+and the loads are written in the kernels; and a helper that is not
+`@cpu` goes to the LLVM unit under the LLVM backend, away from the
+kernel, which is why its first figures were a third of these.
+
 ## 2026-11-29, crypto: AES-GCM on the CPU's instructions
 
 docs/hwcrypto.md steps 5 and 6: std/crypto/aes encrypts on AES-NI and
