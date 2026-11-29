@@ -221,6 +221,16 @@ memory. `get` checks the number against a table and the type against
 It is deoxlang over a `Map` and a lock, in `std/ffi`; the toolkit's
 destroy notify (`GClosureNotify`) is where a binding drops it.
 
+Settled on #85 when step 4 was built: a `ref mut T` cannot sit in a
+table that every task reaches (SPEC §6.3), and neither can a closure or
+an interface value over one, so the table holds numbers alone, the type
+key and the address of a record. `get` returns another count of the
+value, a `ref mut T`, rather than a borrow, which would have no source.
+Three builtins make this possible: `ffi.type_key[T]()`,
+`ffi.into_raw[T](h)`, which moves a handle's count into a record that
+notes the task it belongs to, and `ffi.from_raw[T](addr)`, unsafe, which
+takes it back and panics in any other task.
+
 ## The binding and the sample
 
 A module, `github.com/poolpOrg/deox-gtk`, fetched with `deox get`
@@ -358,6 +368,23 @@ Each step stands alone, with its own test:
 4. **`ffi.Handle[T]`.** In `std/ffi`. Test: std/ffi's tests (a round
    trip through a C callback, a dropped handle and a wrong type each
    panic), and `examples/callbacks.dx` given a context.
+
+   *Done.* `std/ffi/handle.dx` is the handle and its table,
+   `sync.Mutex[Map[u64, (u64, size)]]`, as the amendment above says.
+   `ffi.type_key`, `into_raw` and `from_raw` are cgen builtins:
+   `type_key` is FNV-1a of `types.KeyString` at compile time;
+   `into_raw` writes a `dx_raw_ref` (the box, and the task's roots as
+   its identity, which every runtime has), and `from_raw` checks the
+   task and frees the record. The checker refuses `from_raw` outside
+   unsafe, with the edit. The handle is a number with no destructor:
+   C may hold it past any scope, so it is released by `release()`, and
+   `Handle[T].from_ptr` rebuilds one from a destroy notify's pointer.
+   Tests: std/ffi's `handle_test.dx` (a round trip through an
+   `extern "c"` callback, two handles, the table's count dropped by
+   release, type keys); cgen's `TestPrograms` on `handlereleased.dx`,
+   `handletype.dx` and `handletask.dx`, each with its panic; the
+   checker's `fromraw.dx`; and `examples/callbacks.dx`, whose click
+   callback reads its counter through a handle.
 5. **GTK 4 through `import "gtk/gtk.h"`.** Whatever the header shows
    `deox bind` gets wrong, fixed in `internal/bind`, one commit each.
    Test: `internal/bind`'s tests on the reduced cases, and a program

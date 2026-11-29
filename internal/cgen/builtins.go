@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"hash/fnv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -701,6 +702,18 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s)(uintptr_t)p_addr;", g.cType(sig.Result))
 	case "ffi..address":
 		body = "return (dx_size)(uintptr_t)p_p;"
+	case "ffi..type_key":
+		// The same number in every unit of a program and every build:
+		// FNV-1a of the type's full name.
+		h := fnv.New64a()
+		h.Write([]byte(g.typeKey(inst.binds[fn.Sig.TypeParams[0]])))
+		body = fmt.Sprintf("return UINT64_C(%d);", h.Sum64())
+	case "ffi..into_raw":
+		// The handle's count moves into the record, with the task whose
+		// count it is: a ref mut's count is not atomic (SPEC §6.3).
+		body = "dx_raw_ref *r = malloc(sizeof *r);\n\tif (r == NULL) dx_panic_cstr(\"out of memory\");\n\tr->box = (void *)p_h;\n\tr->task = dx_current_roots();\n\treturn (dx_size)(uintptr_t)r;"
+	case "ffi..from_raw":
+		body = fmt.Sprintf("dx_raw_ref *r = (dx_raw_ref *)(uintptr_t)p_addr;\n\tif (r->task != dx_current_roots()) dx_panic_cstr(\"ffi.from_raw: the value belongs to the task that made it, and a ref mut never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread\");\n\t%s h = (%s)r->box;\n\tfree(r);\n\treturn h;", g.cType(sig.Result), g.cType(sig.Result))
 	case "gpu..size_of":
 		body = "(void)p_p; return (dx_size)sizeof(*p_p);"
 	case "gpu..fast_div":
