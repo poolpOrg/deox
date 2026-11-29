@@ -746,3 +746,63 @@ func TestSecretHasher(t *testing.T) {
 		run(t, compileLLVM(t, bc, ll))
 	})
 }
+
+// secretArraysSource takes public arrays where arrays of secrets are
+// wanted: in a let, a field, an argument and a returned value.
+const secretArraysSource = `let limbs: [3]u64 = [1, 2, 3]
+struct Fe { v: [3]Secret[u64] }
+fn sum(b: [4]Secret[u8]) -> Secret[u8] { return u8.wrapping_add(u8.wrapping_add(b[0], b[1]), u8.wrapping_add(b[2], b[3])) }
+fn wide() -> [4]Secret[u8] {
+    let b: [4]u8 = [9, 8, 7, 6]
+    return b
+}
+fn main() {
+    let f = Fe{ v: limbs }
+    let mut b: [4]u8 = [10, 20, 30, 40]
+    let s: [4]Secret[u8] = b
+    b[0] = 0
+    let w = wide()
+    print(f"{declassify(f.v[2])} {declassify(sum(b))} {declassify(s[0])} {declassify(sum(w))}")
+}
+`
+
+// TestSecretArrays runs secretArraysSource under both backends: a public
+// array is copied into an array of secrets, which the C backend gives
+// the same C type.
+func TestSecretArrays(t *testing.T) {
+	needCC(t)
+	t.Parallel()
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "arrays.dx", []byte(secretArraysSource))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	const out = "3 90 10 30\n"
+	run := func(t *testing.T, bin string) {
+		got, err := exec.Command(bin).CombinedOutput()
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, got)
+		}
+		if string(got) != out {
+			t.Errorf("got %q, want %q", got, out)
+		}
+	}
+	t.Run("c", func(t *testing.T) {
+		t.Parallel()
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, compileC(t, c, Links(info)...))
+	})
+	t.Run("llvm", func(t *testing.T) {
+		t.Parallel()
+		if _, err := exec.LookPath(clangPath()); err != nil {
+			t.Skip("no clang")
+		}
+		bc, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, compileLLVM(t, bc, ll))
+	})
+}

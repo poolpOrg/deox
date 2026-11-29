@@ -60,6 +60,7 @@ func (t *cType) String() string {
 var builtinWords = map[string]bool{
 	"void": true, "char": true, "short": true, "int": true, "long": true, "float": true, "double": true,
 	"signed": true, "unsigned": true, "_Bool": true, "bool": true, "__int128": true,
+	"_Float16": true, "__fp16": true, "__bf16": true,
 }
 
 type typeParser struct {

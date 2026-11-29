@@ -2301,26 +2301,43 @@ fn (s: Server) tick() -> time.Duration {
 /// as a warning, and accept is tried again after 5 ms, then twice as
 /// long each time up to a second, until a connection is accepted. When
 /// accept fails otherwise, as it does once the listener's stop channel
-/// fires, every connection's next wait ends too.
+/// fires, every connection's next wait ends too. The connections are
+/// tasks of a scope (std/task): serve returns once every one of them
+/// has ended, and when the task that serves is cancelled, as a task of
+/// a scope of its own, accept fails and the connections are cancelled.
 pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener, h: own H) -> Result[(), Error] {
     let keeper = s.keeper()
     let mut pause = 0 as time.Duration
-    loop {
-        let conn = match l.accept() {
-            Ok(c)  => c
-            Err(e) => {
-                if e.is_temporary() {
-                    pause = net.retry_pause(pause)
-                    log.warn(f"http: accept: {e.message()}; trying again in {pause.format()}")
-                    time.sleep(pause)
-                    continue
+    with conns = task.scope() {
+        loop {
+            let conn = match l.accept() {
+                Ok(c)  => c
+                Err(e) => {
+                    if e.is_temporary() {
+                        pause = net.retry_pause(pause)
+                        log.warn(f"http: accept: {e.message()}; trying again in {pause.format()}")
+                        time.sleep(pause)
+                        continue
+                    }
+                    keeper.stop()
+                    // The connections end at their next wait: joined.
+                    discard conns.wait()
+                    return Err(Io(err: e))
                 }
-                keeper.stop()
-                return Err(Io(err: e))
             }
+            pause = 0 as time.Duration
+            // The task's closure cannot move what it captured out, so
+            // the connection is handed over in a cell it is taken from.
+            let held = sync.mutex(Some(conn))
+            let watch = keeper.watch()
+            // A connection's failure is its own: it does not take the
+            // server, nor the other connections, down.
+            conns.start(fn() -> Result[(), prelude.Error] {
+                let c = held.swap(None) or return Ok
+                connection(c, h.copy(), s.copy(), watch.copy())
+                return Ok
+            })
         }
-        pause = 0 as time.Duration
-        spawn connection(conn, h.copy(), s.copy(), keeper.watch())
     }
 }
 

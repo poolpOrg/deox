@@ -64,6 +64,10 @@ static volatile int dx_wasm_unwinding, dx_wasm_rewinding;
 static uint32_t dx_rand_state = 2463534242u;
 
 static uint32_t dx_rand(void) {
+#ifdef DX_SIM
+	(void)dx_rand_state;
+	return (uint32_t)(dx_wasi_splitmix(&dx_wsim.choice) >> 32);
+#endif
 	uint32_t x = dx_rand_state;
 	x ^= x << 13;
 	x ^= x >> 17;
@@ -116,7 +120,21 @@ static void dx_park(int why, void *on, dx_lock_t **mus, int n) {
 	dx_wasm_park();
 }
 
-void dx_spawn(void (*fn)(void *), void *ctx) { dx_ready(dx_task_new(fn, ctx)); }
+#ifdef DX_SIM
+/* A yield point (deox_wasi.c, dx_wsim): at the run's rate another task
+ * may run here; not where JavaScript is below, which no unwind saves. */
+void dx_sim_yield_point(void) {
+	if (dx_wsim.yield <= 0 || dx_wasm_cur == NULL || dx_js_depth > 0) return;
+	if ((double)(dx_wasi_splitmix(&dx_wsim.yields) >> 11) * 0x1p-53 < dx_wsim.yield) dx_yield();
+}
+#endif
+
+void dx_spawn(void (*fn)(void *), void *ctx) {
+	dx_ready(dx_task_new(fn, ctx));
+#ifdef DX_SIM
+	dx_sim_yield_point();
+#endif
+}
 
 /* A task scope's node (deox.h). The links of the tree are under one
  * lock: scopes are made and ended far less often than they are waited
@@ -141,12 +159,13 @@ static bool dx_scope_cancel_locked(dx_scope *s, int reason) {
 	return true;
 }
 
-dx_scope *dx_scope_new(dx_size stop_elem) {
+dx_scope *dx_scope_new(dx_size stop_elem) { return dx_scope_child(dx_task_scope(), stop_elem); }
+
+dx_scope *dx_scope_child(dx_scope *p, dx_size stop_elem) {
 	dx_scope *s = calloc(1, sizeof *s);
 	if (s == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(&s->hdr);
 	s->stop = dx_chan_new(stop_elem, 0, NULL);
-	dx_scope *p = dx_task_scope();
 	if (p == NULL) return s;
 	(void)dx_scope_mu;
 	s->parent = p;
@@ -189,23 +208,25 @@ void dx_scope_shorten(dx_scope *s, int64_t at_ns) {
 	(void)dx_scope_mu;
 }
 
-void dx_scope_end(dx_scope *s) {
+/* Takes s out of its parent's children; with close, also closes its
+ * stop unless a cancel did. A drop only unlinks: a channel from done()
+ * that outlives a context is not closed by its going. */
+static void dx_scope_leave(dx_scope *s, bool close) {
 	(void)dx_scope_mu;
 	dx_scope *p = s->parent;
-	if (s->ended) p = NULL;
-	if (!s->ended) {
-		s->ended = true;
-		if (s->reason == 0) dx_chan_close(s->stop);
-		if (p != NULL) {
-			if (s->prev != NULL) s->prev->next = s->next;
-			else p->kids = s->next;
-			if (s->next != NULL) s->next->prev = s->prev;
-			s->parent = s->next = s->prev = NULL;
-		}
+	if (close && !s->ended && s->reason == 0) dx_chan_close(s->stop);
+	if (close) s->ended = true;
+	if (p != NULL) {
+		if (s->prev != NULL) s->prev->next = s->next;
+		else p->kids = s->next;
+		if (s->next != NULL) s->next->prev = s->prev;
+		s->parent = s->next = s->prev = NULL;
 	}
 	(void)dx_scope_mu;
 	if (p != NULL) dx_scope_drop(p);
 }
+
+void dx_scope_end(dx_scope *s) { dx_scope_leave(s, true); }
 
 dx_chan *dx_scope_stop(dx_scope *s) { return s->stop; }
 
@@ -221,7 +242,7 @@ void dx_scope_share(dx_scope *s) {
 
 void dx_scope_drop(dx_scope *s) {
 	if (!dx_dec(&s->hdr)) return;
-	dx_scope_end(s);
+	dx_scope_leave(s, false);
 	dx_chan_drop(s->stop);
 	free(s);
 }
@@ -257,6 +278,9 @@ void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 	t->scope = dx_scope_copy(scope);
 	t->stop = scope->stop;
 	dx_ready(t);
+#ifdef DX_SIM
+	dx_sim_yield_point();
+#endif
 }
 
 dx_scope *dx_task_scope(void) { return dx_wasm_cur == NULL ? NULL : dx_wasm_cur->scope; }
@@ -727,6 +751,9 @@ void dx_mutex_init(dx_mutex *m) {
 }
 
 void dx_mutex_lock(dx_mutex *m) {
+#ifdef DX_SIM
+	dx_sim_yield_point();
+#endif
 	if (m->state == 0) {
 		m->state = 1;
 		return;
@@ -743,11 +770,14 @@ void dx_mutex_unlock(dx_mutex *m) {
 	dx_waiter *w = m->head;
 	if (w == NULL) {
 		m->state = 0;
-		return;
+	} else {
+		m->head = w->next;
+		if (m->tail == w) m->tail = NULL;
+		dx_ready(w->task);
 	}
-	m->head = w->next;
-	if (m->tail == w) m->tail = NULL;
-	dx_ready(w->task);
+#ifdef DX_SIM
+	dx_sim_yield_point();
+#endif
 }
 
 void dx_mutex_destroy(dx_mutex *m) { (void)m; }
@@ -796,8 +826,18 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 				if (dx_wasm_in_page && dx_wasm_on_page > 0) return DX_WASM_PAGE;
 				/* Every task waits on another, and nothing from outside
 				 * can come: WebAssembly here has no I/O to wait for. */
+#ifdef DX_SIM
+				static char msg[128];
+				snprintf(msg, sizeof msg, "every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=%llu)", (unsigned long long)dx_wsim.seed);
+				dx_panic_cstr(msg);
+#endif
 				dx_panic_cstr("every task is waiting, and nothing can wake one: a deadlock");
 			}
+#ifdef DX_SIM
+			/* The virtual clock moves to the first sleeper, at once. */
+			dx_wsim.now = dx_wasm_sleepers->wake;
+			continue;
+#endif
 			int64_t d = dx_wasm_sleepers->wake - now;
 			if (dx_wasm_in_page) return d;
 			struct timespec ts;
@@ -806,8 +846,28 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 			nanosleep(&ts, NULL);
 			continue;
 		}
-		dx_wasm_runq = t->next;
-		if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
+#ifdef DX_SIM
+		/* The next task is drawn from the ready ones, in the order they
+		 * were readied, by the seed's schedule stream. */
+		int n = 0;
+		for (dx_task *x = dx_wasm_runq; x != NULL; x = x->next) n++;
+		if (n > 1) {
+			int i = (int)(dx_wasi_splitmix(&dx_wsim.sched) % (uint64_t)n);
+			dx_task **p = &dx_wasm_runq, *prev = NULL;
+			for (; i > 0; i--) {
+				prev = *p;
+				p = &(*p)->next;
+			}
+			t = *p;
+			*p = t->next;
+			if (dx_wasm_runq_tail == t) dx_wasm_runq_tail = prev;
+			t->next = NULL;
+		} else
+#endif
+		{
+			dx_wasm_runq = t->next;
+			if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
+		}
 		dx_wasm_cur = t;
 		dx_pads = t->pads;
 		dx_stack_limit = (uintptr_t)t->stack;

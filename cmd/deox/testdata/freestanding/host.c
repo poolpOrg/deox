@@ -135,7 +135,17 @@ __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
 
 void dx_start(void);
 
+/* prog.dx's interrupt handler, @nopanic @noblock: called first, before
+ * the program has started, as an interrupt may be. The other programs
+ * built with this host have none. */
+__attribute__((weak)) unsigned long long on_tick(unsigned long long n);
+
 __attribute__((noreturn)) void host_main(void) {
+	if (on_tick) {
+		put("irq ");
+		put_u(on_tick(14));
+		put("\n");
+	}
 	dx_start();
 	quit(0);
 }

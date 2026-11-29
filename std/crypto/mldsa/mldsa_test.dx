@@ -415,6 +415,24 @@ fn rounding_at(r: u32, g2: u32) {
     }
 }
 
+// Verification's SampleInBall, on public bytes, gives the challenge
+// signing's gives by masks, for many c̃ of each length.
+@test fn challenges_agree() {
+    let taus: [3]size = [39, 49, 60]
+    for t in 0..3 as size {
+        let tau = taus[t]
+        let n = 32 + 16 * t
+        for round in 0..200 as size {
+            let mut sb = strbuf()
+            for k in 0..n { sb.push_byte(u8.truncate(round * 131 + k * 7 + t)) }
+            let ct = sb.into_string()
+            let a = sample_in_ball(secret_bytes(ct, 0, n)[..], tau)
+            let b = sample_in_ball_public(ct, tau)
+            for i in 0..256 as size { assert(open(a.c[i]) == open(b.c[i]), f"round {round} of τ {tau}: coefficient {i}") }
+        }
+    }
+}
+
 // --- The public API ------------------------------------------------------
 
 @test fn round_trips() -> Result[(), Error] {
@@ -513,4 +531,32 @@ fn sign_in_a_task(sk: own PrivateKey87, out: own chan string) {
     let sig = sk.sign("a message", "") or panic("signs")
     let pk = sk.public_key()
     for _ in 0..n { discard pk.verify("a message", sig, "") }
+}
+
+// One attempt at a signature takes the same time whatever the key's
+// secrets hold (deox test -ct). Signing as a whole does not, as FIPS
+// 204 allows: how many attempts it makes is public. ρ and μ are fixed,
+// and the input is K, then a byte for each coefficient of s1 and of s2
+// of ML-DSA-65, of which the low three bits are η minus the
+// coefficient, so that zeros and random bytes are both keys.
+@ct_test(2848)
+fn an_attempt_takes_the_same_time(b: string) -> Result[(), Error] {
+    let all = secret_bytes(b, 0, b.len())
+    let mut s1 = [5]Poly{}
+    for j in 0..5 as size {
+        for c in 0..256 as size { s1[j].c[c] = field_sub(4, (all[32 + 256 * j + c] & 7) as u32) }
+    }
+    let mut s2 = [6]Poly{}
+    for i in 0..6 as size {
+        for c in 0..256 as size { s2[i].c[c] = field_sub(4, (all[32 + 256 * (5 + i) + c] & 7) as u32) }
+    }
+    let mut rho = [32]u8{}
+    for i in 0..32 as size { rho[i] = u8.truncate(7 * i + 1) }
+    let (sk, _) = make_key[6, 5](rho, all[0..32], s1, s2)
+    let mut mu = [64]u8{}
+    for i in 0..64 as size { mu[i] = u8.truncate(3 * i) }
+    let rhopp = sk.private_seed(mu, no_rnd)
+    let mut cand = Candidate[5]{ ct: [64]Secret[u8]{}, z: [5]Poly{}, h: [2048]Secret[u32]{} }
+    discard sk.attempt(mu, rhopp, 0, &cand)
+    return Ok
 }

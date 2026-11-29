@@ -562,3 +562,17 @@ fn accumulated[K: size](n: size) -> string {
     let (_, ct) = dk.encapsulation_key().encapsulate()
     for _ in 0..n { discard dk.decapsulate(ct) }
 }
+
+// Decapsulation takes the same time for a ciphertext as it was made and
+// for one that was tampered with (deox test -ct): the input is xored
+// onto a ciphertext of ML-KEM-768 under a fixed key, so zeros leave it
+// as it was and random bytes give the implicit rejection.
+@ct_test(1088)
+fn decapsulation_takes_the_same_time(b: string) -> Result[(), Error] {
+    let dk = keygen[3](secrets(strings.repeat("d", 32)), secrets(strings.repeat("z", 32)))
+    let (_, c) = dk.ek.encaps(secrets(strings.repeat("m", 32)))
+    let mut sb = strbuf()
+    for i in 0..c.len() { sb.push_byte(c[i] ^ b[i]) }
+    discard dk.decapsulate(sb.into_string())?
+    return Ok
+}

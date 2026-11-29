@@ -270,6 +270,53 @@ __asm__(
 	"	fld fs11, 200(a1)\n"
 #endif
 	"	ret\n");
+#elif defined(__arm__)
+/* The record is r4 to r11, sp, lr and d8 to d15: what the AAPCS with
+ * VFP says a call preserves (deox_os.h). Thumb-2, as the program is. */
+__asm__(
+	".text\n"
+	".syntax unified\n"
+	".thumb\n"
+	".globl " DX_SYM(dx_ctx_switch) "\n"
+	".type " DX_SYM(dx_ctx_switch) ", %function\n"
+	".p2align 2\n"
+	".thumb_func\n"
+	DX_SYM(dx_ctx_switch) ":\n"
+	"	stm r0, {r4-r11}\n"
+	"	mov r2, sp\n"
+	"	str r2, [r0, #32]\n"
+	"	str lr, [r0, #36]\n"
+	"	add r2, r0, #40\n"
+	"	vstmia r2, {d8-d15}\n"
+	"	ldm r1, {r4-r11}\n"
+	"	ldr r2, [r1, #32]\n"
+	"	mov sp, r2\n"
+	"	ldr lr, [r1, #36]\n"
+	"	add r2, r1, #40\n"
+	"	vldmia r2, {d8-d15}\n"
+	"	bx lr\n");
+#elif defined(__i386__)
+/* cdecl: from at 4(%esp), to at 8(%esp); the saved stack pointer is at
+ * the return address, which ret pops on the way back. */
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_ctx_switch) "\n"
+	".type " DX_SYM(dx_ctx_switch) ", @function\n"
+	".p2align 4\n"
+	DX_SYM(dx_ctx_switch) ":\n"
+	"	movl 4(%esp), %eax\n"
+	"	movl 8(%esp), %edx\n"
+	"	movl %ebx, 0(%eax)\n"
+	"	movl %esi, 4(%eax)\n"
+	"	movl %edi, 8(%eax)\n"
+	"	movl %ebp, 12(%eax)\n"
+	"	movl %esp, 16(%eax)\n"
+	"	movl 0(%edx), %ebx\n"
+	"	movl 4(%edx), %esi\n"
+	"	movl 8(%edx), %edi\n"
+	"	movl 12(%edx), %ebp\n"
+	"	movl 16(%edx), %esp\n"
+	"	ret\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"
@@ -330,6 +377,47 @@ __asm__(
 	"	ld s0, 0(sp)\n"
 	"	addi sp, sp, 16\n"
 	"	ret\n");
+#elif defined(__arm__)
+/* A frame record as clang makes one in Thumb code: r7 at the saved r7,
+ * the return address above it. */
+__asm__(
+	".text\n"
+	".syntax unified\n"
+	".thumb\n"
+	".globl " DX_SYM(dx_call_on_stack) "\n"
+	".type " DX_SYM(dx_call_on_stack) ", %function\n"
+	".p2align 2\n"
+	".thumb_func\n"
+	DX_SYM(dx_call_on_stack) ":\n"
+	"	push {r7, lr}\n"
+	"	mov r7, sp\n"
+	"	mov sp, r0\n"
+	"	mov r0, r2\n"
+	"	blx r1\n"
+	"	mov sp, r7\n"
+	"	pop {r7, pc}\n");
+#elif defined(__i386__)
+/* An ebp frame record, as on x86-64; the callee's argument on the new
+ * stack, which is 16-byte aligned at the call as cdecl wants. */
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_call_on_stack) "\n"
+	".type " DX_SYM(dx_call_on_stack) ", @function\n"
+	".p2align 4\n"
+	DX_SYM(dx_call_on_stack) ":\n"
+	"	pushl %ebp\n"
+	"	movl %esp, %ebp\n"
+	"	movl 8(%ebp), %eax\n"
+	"	movl 12(%ebp), %ecx\n"
+	"	movl 16(%ebp), %edx\n"
+	"	movl %eax, %esp\n"
+	"	andl $-16, %esp\n"
+	"	subl $12, %esp\n"
+	"	pushl %edx\n"
+	"	calll *%ecx\n"
+	"	movl %ebp, %esp\n"
+	"	popl %ebp\n"
+	"	ret\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"
@@ -379,6 +467,37 @@ __asm__(
 	DX_LANDING
 	"	mv a0, sp\n"
 	"	tail " DX_SYM(dx_stack_strip_c) "\n");
+#elif defined(__arm__)
+/* Called as an ordinary function, as on RISC-V. */
+__asm__(
+	".text\n"
+	".syntax unified\n"
+	".thumb\n"
+	".globl " DX_SYM(dx_stack_strip) "\n"
+	".type " DX_SYM(dx_stack_strip) ", %function\n"
+	".p2align 2\n"
+	".thumb_func\n"
+	DX_SYM(dx_stack_strip) ":\n"
+	"	mov r0, sp\n"
+	"	b " DX_SYM(dx_stack_strip_c) "\n");
+#elif defined(__i386__)
+/* An ordinary call, as on RISC-V: the caller's stack pointer, above
+ * the return address, is the argument. */
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_stack_strip) "\n"
+	".type " DX_SYM(dx_stack_strip) ", @function\n"
+	".p2align 4\n"
+	DX_SYM(dx_stack_strip) ":\n"
+	"	pushl %ebp\n"
+	"	movl %esp, %ebp\n"
+	"	leal 8(%ebp), %eax\n"
+	"	subl $4, %esp\n"
+	"	pushl %eax\n"
+	"	calll " DX_SYM(dx_stack_strip_c) "\n"
+	"	movl %ebp, %esp\n"
+	"	popl %ebp\n"
+	"	ret\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"
@@ -550,26 +669,31 @@ static char **dx_child_env(dx_list_raw *env) {
 /* The chdir action of posix_spawn: POSIX 2024 named it without the _np,
  * and macOS 26 deprecated the old name for the new one, which earlier
  * releases lack; a build for one of those keeps the old. Bionic has it
- * from API 34, above the android targets' 29, which fork for a child
- * given a directory instead (dx_android_spawn). */
-__attribute__((unused)) static int dx_spawn_addchdir(posix_spawn_file_actions_t *fa, const char *dir) {
-#if defined(__ANDROID__) && __ANDROID_API__ < 34
-	(void)fa;
-	(void)dir;
-	return ENOTSUP;
-#elif defined(__APPLE__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 260000
+ * from API 34, above the android targets' 29, and iOS not at all: there
+ * a child given a directory is forked instead (dx_fork_spawn). */
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if (defined(__ANDROID__) && __ANDROID_API__ < 34) || (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+#define DX_SPAWN_NO_CHDIR 1
+#endif
+#ifndef DX_SPAWN_NO_CHDIR
+static int dx_spawn_addchdir(posix_spawn_file_actions_t *fa, const char *dir) {
+#if defined(__APPLE__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 260000
 	return posix_spawn_file_actions_addchdir(fa, dir);
 #else
 	return posix_spawn_file_actions_addchdir_np(fa, dir);
 #endif
 }
+#endif
 
-#if defined(__ANDROID__)
-/* Bionic's posix_spawnp reports a command it cannot run as a child that
- * exits with 127, where glibc's and the BSDs' return the error; so on
- * Android the command is looked for on $PATH first, as posix_spawnp
- * would, and one that is nowhere is ENOENT. The path is malloc'd. */
-static int dx_android_find(const char *cmd, char **path) {
+#if defined(__ANDROID__) || defined(DX_SPAWN_NO_CHDIR)
+/* The command as posix_spawnp would find it on $PATH: what an exec
+ * after a fork runs (dx_fork_spawn), and on Android what every spawn
+ * runs, since Bionic's posix_spawnp reports a command it cannot run as
+ * a child that exits with 127, where glibc's and the BSDs' return the
+ * error. One that is nowhere is ENOENT. The path is malloc'd. */
+static int dx_spawn_find(const char *cmd, char **path) {
 	if (strchr(cmd, '/') != NULL) {
 		*path = strdup(cmd);
 		return access(cmd, X_OK) == 0 ? 0 : errno;
@@ -595,14 +719,19 @@ static int dx_android_find(const char *cmd, char **path) {
 	return e;
 }
 
+#endif
+
+#if defined(DX_SPAWN_NO_CHDIR)
 /* A child given a directory, without posix_spawn's chdir action: fork,
  * and in the child only what may be called there (dup2, fcntl, signal,
  * sigprocmask, chdir, execve), each stream as the file actions would
  * set it; an error before the exec comes back through a pipe closed on
  * exec, so that a directory that is not there is the spawn's error. */
-static int dx_android_spawn(const char *path, char **argv, char **envp, const char *dir, const int dups[3], pid_t *child) {
+static int dx_fork_spawn(const char *path, char **argv, char **envp, const char *dir, const int dups[3], pid_t *child) {
 	int ep[2];
-	if (pipe2(ep, O_CLOEXEC) != 0) return errno;
+	if (pipe(ep) != 0) return errno; /* pipe2 is iOS 27's */
+	dx_cloexec(ep[0]);
+	dx_cloexec(ep[1]);
 	pid_t pid = fork();
 	if (pid < 0) {
 		int e = errno;
@@ -726,9 +855,9 @@ int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *en
 			else if (s >= 0) posix_spawn_file_actions_adddup2(&fa, s, i);
 		}
 		pid_t child;
-#if defined(__ANDROID__) && __ANDROID_API__ < 34
+#if defined(DX_SPAWN_NO_CHDIR)
 		char *path = NULL;
-		e = dx_android_find(argv[0], &path);
+		if (cdir != NULL) e = dx_spawn_find(argv[0], &path);
 		if (e == 0 && cdir != NULL) {
 			int dups[3];
 			for (int i = 0; i < 3; i++) {
@@ -738,10 +867,20 @@ int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *en
 				        : s == DX_STREAM_STDOUT && i == 2 ? 1
 				        : s >= 0 ? s : -1;
 			}
-			e = dx_android_spawn(path, argv, envp, cdir, dups, &child);
+			e = dx_fork_spawn(path, argv, envp, cdir, dups, &child);
 		} else if (e == 0) {
-			e = posix_spawn(&child, path, &fa, &at, argv, envp);
+#if defined(__ANDROID__)
+			e = dx_spawn_find(argv[0], &path);
+			if (e == 0) e = posix_spawn(&child, path, &fa, &at, argv, envp);
+#else
+			e = posix_spawnp(&child, argv[0], &fa, &at, argv, envp);
+#endif
 		}
+		free(path);
+#elif defined(__ANDROID__)
+		char *path = NULL;
+		e = dx_spawn_find(argv[0], &path);
+		if (e == 0) e = posix_spawn(&child, path, &fa, &at, argv, envp);
 		free(path);
 #else
 		if (cdir != NULL) e = dx_spawn_addchdir(&fa, cdir);

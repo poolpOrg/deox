@@ -10,7 +10,7 @@ import (
 
 //go:embed runtime/deox.h runtime/deox.c runtime/deox_core.h runtime/deox_core.c runtime/deox_sys.h runtime/deox_os.h runtime/deox_os_posix.c
 //go:embed runtime/deox_os_windows.h runtime/deox_os_windows.c runtime/deox_os_wintext.h
-//go:embed runtime/deox_fuzz.c runtime/deox_free.h runtime/deox_free.c runtime/deox_float.c runtime/deox_wasi.c
+//go:embed runtime/deox_fuzz.c runtime/deox_free.h runtime/deox_free.c runtime/deox_float.c runtime/deox_parse.c runtime/deox_wasi.c
 //go:embed runtime/deox_tasks.c runtime/deox_park.wat runtime/deox_host.js runtime/deox_repl.c
 var runtimeFS embed.FS
 

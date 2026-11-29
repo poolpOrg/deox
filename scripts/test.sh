@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native sanitizer android android-emulator"
+other_jobs="prose native sanitizer android android-emulator ios ios-simulator"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -46,6 +46,7 @@ cgen_cross='^TestWindowsRuntimeWarnings$'
 # The tests that build for android with the NDK run in the android job,
 # as the Windows ones do in theirs.
 driver_android='^TestAndroidExamples$'
+driver_ios='^TestIOSExamples$'
 # SDL3 has no Android build on the runner, so the example that imports
 # its header is not built for android.
 skips_android='^TestAndroidExamples/android/(amd64|arm64)/grid: imports a C header there is none of here'
@@ -58,12 +59,15 @@ skips_fast=': the tables are Unicode '
 # which a runner whose core_pattern pipes to a collector does not.
 # TestCrossObjects compiles with a bare `clang --target=TRIPLE`, which
 # finds a target's C library headers only for glibc on arm64 and
-# riscv64 there (libc6-dev-arm64-cross, libc6-dev-riscv64-cross): macOS and the BSDs have none, and musl's are
-# found by musl-gcc, not by clang (for wasm32 as for the others).
+# riscv64 there (libc6-dev-arm64-cross, libc6-dev-riscv64-cross): macOS,
+# iOS, Android and the BSDs have none, and musl's are found by musl-gcc,
+# not by clang (for wasm32 as for the others).
 # Ubuntu has no musl toolchain for arm64 or riscv64, so TestCrossBuildRuns
 # cannot build linux-musl/arm64 or linux-musl/riscv64. The wasi/wasm32 tests run: the job installs
-# wasmtime, a WASI sysroot, binaryen and node.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)'
+# wasmtime, a WASI sysroot, binaryen and node. No job installs zig, which
+# TestBuildWithoutCC builds with when it is there, and frameworks are
+# macOS's.
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^TestLinkFramework: frameworks are macOS'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
@@ -193,16 +197,18 @@ check_htdocs() {
 	fi
 }
 
-# Everything but the driver and the backends.
+# Everything but the driver and the backends. internal/testrun builds
+# and runs every std package's tests, which takes more than go test's
+# default 10 minutes on a runner.
 job_fast() {
 	local pkgs
 	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$')
 	# shellcheck disable=SC2086 # one word per package
-	run_tests fast "$skips_fast" $pkgs
+	run_tests fast "$skips_fast" $pkgs -timeout 25m
 }
 
 job_driver() {
-	run_tests driver "$skips_driver" ./cmd/deox -timeout 20m -skip "$driver_cross|$driver_android"
+	run_tests driver "$skips_driver" ./cmd/deox -timeout 20m -skip "$driver_cross|$driver_android|$driver_ios"
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
@@ -286,6 +292,40 @@ job_android_emulator() {
 	return $status
 }
 
+# The iOS targets (docs/mobile.md, step 5): every example built for the
+# device and the simulator with Xcode's clang.
+skips_ios='^TestIOSExamples/(ios|iossimulator)/arm64/grid: imports SDL3'
+job_ios() {
+	run_tests ios "$skips_ios" ./cmd/deox -timeout 20m -run "$driver_ios"
+}
+
+# The std packages whose tests do not run in the simulator, and why:
+# iOS has no OpenSSL to link; the simulator's processes find no sh,
+# echo or sleep to start (os/process, os/pty) and get no SIGWINCH
+# (os/term); and iOS has no Vulkan to link (gpu).
+ios_simulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|net/(https|quic|wss)|os/(process|pty|term)|gpu'
+
+# std's tests and the examples' selftests for iossimulator/arm64, run in
+# the booted simulator.
+job_ios_simulator() {
+	local driver status=0 dir
+	if ! xcrun simctl list devices booted 2> /dev/null | grep -q '(Booted)'; then
+		echo "no simulator is booted" >&2
+		return 1
+	fi
+	driver=$(build_driver)
+	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
+		if printf '%s\n' "${dir#std/}" | grep -Eq "^($ios_simulator_skip)\$"; then
+			echo "=== $dir: skipped (scripts/test.sh, ios_simulator_skip)"
+			continue
+		fi
+		echo "=== $dir"
+		"$driver" test -target iossimulator/arm64 "$dir" || status=1
+	done
+	SELFTEST_RUN=scripts/simctl-run.sh scripts/selftests.sh "$driver" -target iossimulator/arm64 2>&1 | tee selftests-ios.log || status=1
+	return $status
+}
+
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
 }
@@ -358,6 +398,8 @@ run_job() {
 	native) job_native ;;
 	android) job_android ;;
 	android-emulator) job_android_emulator ;;
+	ios) job_ios ;;
+	ios-simulator) job_ios_simulator ;;
 	*)
 		echo "no job $1; the jobs are: $jobs $other_jobs" >&2
 		exit 2

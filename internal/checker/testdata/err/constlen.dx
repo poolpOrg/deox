@@ -1,0 +1,29 @@
+// A const that cannot be an array length (docs/consteval.md, step 6).
+
+struct Box {
+    xs: [n]u8
+}
+
+fn make() -> size {
+    let b = Box{ xs: [n]u8{} }  // ERROR "n cannot be this length: its value needs the array type it sizes (n needs make needs [n])"
+    return b.xs.len()
+}
+
+const n: size = make()
+
+fn other() -> size {
+    let a = [m]u8{}  // ERROR "m cannot be this length: its value needs the array type it sizes (m needs other needs [m])"
+    return a.len()
+}
+
+const m: size = other()
+
+const name: string = "abc"
+let plain: size = 4
+const negative: int = 0 - 3
+
+fn main() {
+    let a: [name]u8 = [name]u8{}          // ERROR "name is a string, and an array length is an integer: declare it as a const of an integer type"
+    let b: [plain]u8 = [plain]u8{}        // ERROR "array length must be an integer literal, a const of an integer type, or a constant parameter"
+    let c: [negative]u8 = [negative]u8{}  // ERROR "negative is -3, which is not an array length"
+}

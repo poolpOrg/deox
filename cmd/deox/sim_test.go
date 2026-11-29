@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -334,6 +335,55 @@ func TestSimFaults(t *testing.T) {
 	}
 }
 
+// TestSimReplay holds DEOX_SCHED_TRACE and DEOX_SCHED_REPLAY
+// (docs/simulation.md, step 7) to their meaning over simProgram: the
+// decisions seed 7 traces, replayed under seed 8, give seed 7's
+// interleaving; an empty file, or one whose decisions are all out of
+// range, takes the first candidate everywhere, the same under any
+// seed; and a replay traces what it decided.
+func TestSimReplay(t *testing.T) {
+	bin := buildSim(t, simProgram)
+	dir := t.TempDir()
+	run := func(seed string, env ...string) string {
+		t.Helper()
+		cmd := exec.Command(bin)
+		cmd.Env = append(append(os.Environ(), "DEOX_SCHED="+seed), env...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("DEOX_SCHED=%s %v: %v\n%s", seed, env, err, out)
+		}
+		return string(out)
+	}
+	trace := filepath.Join(dir, "trace")
+	seven := run("7", "DEOX_SCHED_TRACE="+trace)
+	if got := run("8", "DEOX_SCHED_REPLAY="+trace); got != seven {
+		t.Errorf("seed 7's decisions under seed 8 do not give seed 7's run:\n%s\n--- and ---\n%s", seven, got)
+	}
+	again := filepath.Join(dir, "again")
+	run("8", "DEOX_SCHED_REPLAY="+trace, "DEOX_SCHED_TRACE="+again)
+	a, _ := os.ReadFile(trace)
+	b, _ := os.ReadFile(again)
+	if strings.SplitN(string(a), "\n", 2)[1] != strings.SplitN(string(b), "\n", 2)[1] {
+		t.Errorf("a replay traces other decisions than it replayed")
+	}
+	empty, wild := filepath.Join(dir, "empty"), filepath.Join(dir, "wild")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wild, []byte("s 99 2\nx 0 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first := run("7", "DEOX_SCHED_REPLAY="+empty)
+	for _, c := range []struct{ seed, file string }{{"8", empty}, {"7", wild}} {
+		if got := run(c.seed, "DEOX_SCHED_REPLAY="+c.file); got != first {
+			t.Errorf("DEOX_SCHED=%s replaying %s: not the first candidates' run:\n%s\n--- and ---\n%s", c.seed, filepath.Base(c.file), first, got)
+		}
+	}
+	if first == seven {
+		t.Errorf("the first candidates' run is seed 7's")
+	}
+}
+
 // TestSimRefusesPipes holds the one wait that is still refused under
 // simulation to its message: a descriptor that is not a socket, here
 // the pipe of a child's output, has no poller to wait on.
@@ -379,8 +429,13 @@ func TestSimStdNet(t *testing.T) {
 	for _, pkg := range []string{"net", "net/http"} {
 		t.Run(pkg, func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.Command(driver(t), "test", "-sched=seeds:100", filepath.Join(std, pkg))
-			cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
+			// A test that hangs holds every seed for the minutes of its
+			// own timeout: fail here first, with what passed so far.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, driver(t), "test", "-sched=seeds:100", filepath.Join(std, pkg))
+			cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_SCHED_SAVE=0")
+			cmd.WaitDelay = 10 * time.Second
 			out, err := cmd.CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "ok: ") {
 				t.Errorf("std/%s under -sched=seeds:100: %v\n%s", pkg, err, out)
@@ -499,7 +554,10 @@ fn main() {
     print("after the dump")
 }
 `, false, []string{
-			"task dump: 2 tasks, 1 worker\n\ntask 1 (main) [runnable]:\n  at main.main\n\ntask 2 [sleep]:\n  at time.sleep\n",
+			// Which frames of the sleeper are left depends on the C
+			// compiler: napper and time.sleep end in a call, which gcc
+			// makes a jump, and clang may inline napper into its spawn.
+			"task dump: 2 tasks, 1 worker\n\ntask 1 (main) [runnable]:\n  at main.main\n\ntask 2 [sleep]:\n  at ",
 			"after the dump\n",
 		}},
 		{"host", `import "runtime/sim"
@@ -547,7 +605,8 @@ func TestSimSqlite(t *testing.T) {
 	run := func(sched string) string {
 		t.Helper()
 		cmd := exec.Command(driver(t), "test", "-sched="+sched, filepath.Join(std, "database/sqlite"))
-		cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
+		// Its failures are shrunk, and kept nowhere: not in std.
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_SCHED_SAVE=0")
 		out, _ := cmd.CombinedOutput()
 		if !strings.Contains(string(out), "the_library_is_there") {
 			t.Skipf("std/database/sqlite does not build here:\n%s", out)

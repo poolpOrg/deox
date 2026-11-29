@@ -56,7 +56,12 @@ class ClientTest(unittest.TestCase):
             replies.append(r)
             if r.get("done"):
                 break
-        self.assertTrue(any("session restarted" in e for e in kinds(replies, "error")), replies)
+        # Interrupted while it was compiled, on a busy machine, the input
+        # is dropped before it runs; while it ran, the session restarts.
+        errs = kinds(replies, "error")
+        if any("interrupted before it ran" in e for e in errs):
+            return
+        self.assertTrue(any("session restarted" in e for e in errs), replies)
         r = self.s.run(":replay")
         self.assertIn("n: int = 3", "".join(kinds(r, "text")))
 
@@ -70,7 +75,7 @@ class ClientTest(unittest.TestCase):
 class KernelTest(unittest.TestCase):
     def test_kernel(self):
         try:
-            from jupyter_client.manager import start_new_kernel
+            from jupyter_client.manager import KernelManager
             import ipykernel  # noqa: F401
         except ImportError:
             self.skipTest("jupyter_client and ipykernel are not installed")
@@ -82,8 +87,15 @@ class KernelTest(unittest.TestCase):
             def get_kernel_spec(self, name):
                 return ks.KernelSpec.from_resource_dir(os.path.join(here, "kernelspec", "deoxlang"))
 
-        km, kc = start_new_kernel(kernel_name="deoxlang", kernel_spec_manager=Specs(), env=env)
+        # start_new_kernel would hand the spec manager to start_kernel,
+        # not to the manager, which then looks deoxlang up where it is
+        # not installed.
+        km = KernelManager(kernel_name="deoxlang", kernel_spec_manager=Specs())
+        km.start_kernel(env=env)
+        kc = km.client()
+        kc.start_channels()
         try:
+            kc.wait_for_ready(timeout=60)
             outputs = []
             reply = kc.execute_interactive("let a = 2\nprint(\"hi\")\na * 21\n", output_hook=outputs.append, timeout=120)
             self.assertEqual(reply["content"]["status"], "ok")

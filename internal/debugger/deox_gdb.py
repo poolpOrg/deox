@@ -30,12 +30,14 @@ class GdbValue(object):
             t = t.unqualified()
             if t.code == gdb.TYPE_CODE_TYPEDEF:
                 n = t.name
-                if n and (n.startswith("dxt_") or n in ("dx_string", "dx_rune", "dx_unit_", "dx_chan", "dx_u8", "dx_i8") or n in _dx_info.types):
+                if n and (n.startswith("dxt_") or n in ("dx_string", "dx_rune", "dx_unit_", "dx_chan", "dx_u8", "dx_i8", "dx_f16", "dx_bf16") or n in _dx_info.types):
                     return n
                 t = t.target()
                 continue
             if t.code in (gdb.TYPE_CODE_STRUCT, gdb.TYPE_CODE_UNION):
                 return t.tag or t.name
+            if t.code == gdb.TYPE_CODE_FLT and t.name in ("f16", "bf16") and t.sizeof == 2:
+                return t.name
             return None
         return None
 
@@ -85,6 +87,13 @@ class GdbValue(object):
 
     def to_int(self):
         return int(self.v)
+
+    def bits16(self):
+        try:
+            data = bytes(self.v.bytes)
+        except AttributeError:  # gdb before 14
+            data = self.read(int(self.v.address), 2)
+        return int.from_bytes(data[:2], "little")
 
     def native(self):
         return self.v.format_string(raw=True)

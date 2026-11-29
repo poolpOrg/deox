@@ -13,6 +13,26 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-29, aes, curve25519, x25519 and ed25519 over secrets
+
+docs/secrets.md, step 7. The machine was too loaded (load average 40
+to 150) for times, so this counts instructions retired, which load
+does not change (`/usr/bin/time -l` on the M4 Pro). The program makes
+2000 X25519 shared secrets and 2000 Ed25519 signatures and encrypts
+3.2 MiB with AES-256-CTR. The rows are main before the step, the step,
+and the step with the wipe of a local written as an inlined memset
+rather than a call of `dx_rt_wipe` (its own change).
+
+| backend | before | over secrets | and the inlined wipe |
+|---|---:|---:|---:|
+| C | 1,743,034,704 | 2,118,557,151 (+21.5%) | 1,866,797,553 (+7.1%) |
+| LLVM | 1,913,716,937 | 2,241,557,637 (+17.1%) | 2,019,365,131 (+5.5%) |
+
+Most of what the step adds is the wipe of the field elements that
+every function of curve25519 holds in locals, some three thousand per
+ladder. What is left with the inlined wipe is those stores, the value
+barriers, and comparisons made by arithmetic.
+
 ## 2026-11-29, mandelbrot and nbody over Simd
 
 `bench/mandelbrot/simd` and `bench/nbody/simd` are the two programs
@@ -200,6 +220,27 @@ twenty times the portable SHA-256 from 1 KiB up, and twenty to ninety
 times the portable AES-GCM. Neither backend is ahead of the other
 outside the noise. A quiet run, and amd64's, belong to step 4, which
 is the first step to move a number.
+
+## 2026-11-29, ML-DSA-65 signing with a masked SampleInBall
+
+docs/postquantum.md's step 5 made SampleInBall constant time, so that
+one signing attempt is (`an_attempt_takes_the_same_time`, a
+`@ct_test`). Main's std/crypto/mldsa and the new one, each `deox test
+-bench`, interleaved three times on the M4 Pro above at load averages
+of 36 to 110:
+
+| ML-DSA-65, µs per operation, median of three | before | after |
+|---|---:|---:|
+| key generation | 667 | 596 |
+| signing | 1735 | 3629 |
+| verification | 315 | 418 |
+
+Signing costs about twice what it did: each attempt now reads 264 bytes
+of SHAKE256 over all 256 places twice, where it read some 70 over the
+places below i. Verification was measured with the masked sampler too;
+it has since taken back the one with branches, since its c̃ is public,
+and later runs at a load of 140 were too noisy to say more than that it
+is where it was.
 
 ## 2026-11-29, ML-DSA-65 against OpenSSL
 

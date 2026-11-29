@@ -93,7 +93,7 @@
   <div class="tbl text"><table>
 <thead><tr><th>language</th><th>generics</th><th>at compile time</th><th>calling C</th></tr></thead>
 <tbody>
-<tr><td><b>deox</b></td><td>Type parameters bounded by structural interfaces, monomorphised</td><td>Ordinary functions on integers and floats run by the compiler, <code>const</code>, loops over a struct's fields; no macros. Strings and lists <span class="tag road">Planned</span> (<a href="https://github.com/poolpOrg/deox/issues/9">#9</a>)</td><td><code>import "zlib.h"</code> reads the header at build time; calls in <code>unsafe</code>; callbacks; <code>deox bind</code></td></tr>
+<tr><td><b>deox</b></td><td>Type parameters bounded by structural interfaces, monomorphised</td><td>Ordinary functions on integers, floats, strings, lists and maps run by the compiler, <code>const</code>, loops over a struct's fields; no macros</td><td><code>import "zlib.h"</code> reads the header at build time; calls in <code>unsafe</code>; callbacks; <code>deox bind</code></td></tr>
 <tr><td>C</td><td><code>_Generic</code> and macros</td><td>The preprocessor; constant expressions</td><td>Native</td></tr>
 <tr><td>C++</td><td>Templates; concepts since C++20</td><td><code>constexpr</code> and <code>consteval</code> functions, templates</td><td>Includes C headers</td></tr>
 <tr><td>Rust</td><td>Traits, monomorphised</td><td><code>const fn</code>; declarative and procedural macros</td><td><code>extern</code> blocks; bindgen, a crate, reads headers</td></tr>
@@ -137,7 +137,7 @@
   <h2 class="h2"><span>06</span> Where each of the others is stronger</h2>
   <ul class="claims">
 <li class="claim"><h4>C</h4><p>It runs everywhere, from 8-bit microcontrollers up, with decades of compilers, tools and standards. Its binaries are smaller: 14 KiB stripped in the suite, where deox's are some 90.</p></li>
-<li class="claim"><h4>C++</h4><p>A vast ecosystem, and more compile-time power than deox has: templates and <code>constexpr</code> reach floats, strings and containers.</p></li>
+<li class="claim"><h4>C++</h4><p>A vast ecosystem, and templates, a compile-time language of their own, where deox only runs ordinary functions when it builds.</p></li>
 <li class="claim"><h4>Rust</h4><p>The borrow checker proves what deox pays a reference count for, so shared data costs nothing when it runs. crates.io, a mature async ecosystem, many targets, 32-bit and embedded among them, and years in production. It was faster in <code>strings</code> and <code>dispatch</code>.</p></li>
 <li class="claim"><h4>Go</h4><p>A collector means no ownership to think about. A scheduler that beat deox's in <code>tasks</code>, TLS and cryptography written in Go that use the CPU's instructions, a compiler that cross-compiles without a C toolchain, and a large, stable ecosystem.</p></li>
 <li class="claim"><h4>Zig</h4><p><code>comptime</code> is far more general than deox's compile-time evaluation. <code>zig cc</code> cross-compiles C with the C libraries it carries, which deox itself uses when it finds zig. It was faster in <code>nbody</code>, <code>hashmap</code> and <code>dispatch</code>, and used the least memory in <code>binarytrees</code>.</p></li>
@@ -153,12 +153,10 @@
   <h2 class="h2"><span>07</span> What deox does not have yet</h2>
   <span class="tag road">Planned</span>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/63">#63</a> 32-bit targets, and riscv64 beyond Linux.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> iOS and Android targets.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/9">#9</a> Strings and lists computed at build time.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> The rest of capabilities: a dependency's grant in <code>deox.mod</code> is checked today; the clock and randomness are next.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> Cryptography on the CPU's instructions.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/67">#67</a> Promises across the boundary with JavaScript, exports, and <code>std/dom</code>; <code>js.Value</code> and its dynamic API are in.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> Sample apps for iOS and Android; the targets and the library build modes are in.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> AES, GHASH and the other hashes on the CPU's instructions; SHA-256 uses them today.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/66">#66</a> HTTP/3; <code>std/net/quic</code> dials and listens over UDP today.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> The standard library's decimals, big integers and rationals written as literals; a type of your own takes them today.</li>
 <li>No macros, by design, and no package ecosystem, a non-goal for now (<a href="SPEC.html#1-goals">SPEC §1</a>).</li>
   </ul>
   <p class="back"><a href="#top">↑ Top</a></p>

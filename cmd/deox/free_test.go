@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -16,7 +17,8 @@ import (
 
 // freeWant is what testdata/freestanding/prog.dx prints and what its
 // host is told: the panic's message after the destructor has run.
-const freeWant = `a=3 b=2 n=3
+const freeWant = `irq 78
+a=3 b=2 n=3
 len=10 last=81
 name=deox tags=2 n_is_42_5=true
 ["a","b"]
@@ -136,11 +138,14 @@ func TestFreestanding(t *testing.T) {
 			}
 			// build builds src for none/ARCH, checks what its object
 			// leaves undefined, links it with the host and runs it.
+			buildErrs := ""
 			build := func(src, name, undefined string) (string, error) {
 				obj := filepath.Join(dir, name+".o")
-				if out, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+arch, "-o", obj, src); code != 0 {
-					t.Fatalf("deox build -target none/%s %s: exit %d\n%s%s", arch, filepath.Base(src), code, out, errs)
+				bout, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+arch, "-o", obj, src)
+				if code != 0 {
+					t.Fatalf("deox build -target none/%s %s: exit %d\n%s%s", arch, filepath.Base(src), code, bout, errs)
 				}
+				buildErrs = errs
 				nm := "nm"
 				if p, err := exec.LookPath("llvm-nm"); err == nil {
 					nm = p
@@ -204,6 +209,10 @@ func TestFreestanding(t *testing.T) {
 			if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 {
 				t.Errorf("the program ended with %v, want the host's exit 3 for a panic", err)
 			}
+			// The handler's bound, which the host's stack must have.
+			if !regexp.MustCompile(`deox: on_tick is @nopanic and checks no stack: it and its calls use at most [1-9][0-9]* bytes below its caller\n`).MatchString(buildErrs) {
+				t.Errorf("the build does not report on_tick's stack:\n%s", buildErrs)
+			}
 			if out != c.want {
 				t.Errorf("the program printed:\n%s\nwant:\n%s", out, c.want)
 			}
@@ -260,7 +269,9 @@ func TestWasm(t *testing.T) {
 	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() == 0 {
 		t.Errorf("the panic did not end the program: %v", err)
 	}
-	want := strings.TrimSuffix(freeWant, "host: panic: integer overflow in +\n")
+	// No host.c here: nothing calls on_tick, and the panic goes to stderr.
+	want := strings.TrimPrefix(freeWant, "irq 78\n")
+	want = strings.TrimSuffix(want, "host: panic: integer overflow in +\n")
 	if stdout.String() != want {
 		t.Errorf("the program printed:\n%s\nwant:\n%s", stdout.String(), want)
 	}
@@ -290,6 +301,34 @@ func TestWasmTests(t *testing.T) {
 	if code != 1 || !strings.Contains(out, "ok   doubles") || !strings.Contains(out, "FAIL fails") ||
 		!strings.Contains(out, "twice one is not three") || !strings.Contains(out, "FAIL: 1 passed, 1 failed") {
 		t.Errorf("deox test -target wasi/wasm32: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestWasmSim runs the simulator under wasmtime (docs/simulation.md,
+// step 8): the lost update between two atomic operations of
+// internal/testrun/testdata/atomicrace passes without -sched and is
+// found under one of the seeds 1 to 200, whose rerun names the target;
+// std/time's tests pass under three seeds on the virtual clock; and
+// strict, which watches foreign calls, is refused.
+func TestWasmSim(t *testing.T) {
+	wasmReady(t)
+	cache, dir := t.TempDir(), t.TempDir()
+	race, _ := filepath.Abs("../../internal/testrun/testdata/atomicrace")
+	std, _ := filepath.Abs("../../std")
+	if out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", race); code != 0 || !strings.Contains(out, "ok   keeps_every_increment") {
+		t.Errorf("without -sched: exit %d\n%s%s", code, out, errs)
+	}
+	out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "-sched=seeds:200", race)
+	m := regexp.MustCompile(`(?m)^FAIL keeps_every_increment \(seed ([0-9]+) of 200, `).FindStringSubmatch(out)
+	if code != 1 || m == nil || !strings.Contains(out, "panic: two tasks of fifty increments left ") ||
+		!strings.Contains(out, "rerun: deox test -sched=seed:"+m[1]+" -target wasi/wasm32 "+race+"\n") {
+		t.Errorf("-sched=seeds:200: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "-sched=seeds:3", filepath.Join(std, "time")); code != 0 || !strings.Contains(out, "ok: ") {
+		t.Errorf("std/time under -sched=seeds:3: exit %d\n%s%s", code, out, errs)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "-sched=strict", race); code == 0 || !strings.Contains(errs, "-sched=strict watches a native run's foreign calls") {
+		t.Errorf("-sched=strict under wasi/wasm32: exit %d\n%s", code, errs)
 	}
 }
 

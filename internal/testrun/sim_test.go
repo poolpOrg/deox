@@ -1,7 +1,9 @@
 package testrun
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -20,7 +22,18 @@ func TestSimLostUpdate(t *testing.T) {
 		t.Skip("no C compiler")
 	}
 	t.Setenv("DEOX_WORKERS", "1")
-	const dir = "testdata/lostupdate"
+	// A copy, where the shrunk run is written (step 7).
+	dir := filepath.Join(t.TempDir(), "lostupdate")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("testdata/lostupdate/bank_test.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bank_test.dx"), src, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	run := func(sched []uint64) (*Result, string) {
 		t.Helper()
 		var out strings.Builder
@@ -45,8 +58,30 @@ func TestSimLostUpdate(t *testing.T) {
 			t.Errorf("under the seeds 1 to 200: the report lacks %q:\n%s", want, out)
 		}
 	}
+	// Shrunk (step 7) to the switches that lose the update: at most
+	// two that run another task than the one readied longest ago,
+	// where the run that failed made seven switches in all.
+	kept := filepath.Join("testdata", "sched", "keeps_every_deposit", m[1])
+	sm := regexp.MustCompile(`(?m)^     shrunk to ([12]) switch(es)? and 0 faults: ` + regexp.QuoteMeta(kept) + `$`).FindStringSubmatch(out)
+	if sm == nil {
+		t.Errorf("under the seeds 1 to 200: the report lacks the shrunk run, %s:\n%s", kept, out)
+	}
+	file := filepath.Join(dir, kept)
+	ds, err := readTrace(file)
+	if sw, _ := counts(ds); err != nil || sm != nil && strconv.Itoa(sw) != sm[1] {
+		t.Errorf("%s: %v, %d switches; want what the report says:\n%v", file, err, sw, ds)
+	}
+	// The shrunk run is replayed before the test runs, even without
+	// -sched, and fails it the same way.
+	res, again := run(nil)
+	if res.Failed != 1 || !strings.Contains(again, "FAIL keeps_every_deposit (replaying "+kept+")\n") || !strings.Contains(again, panicked) {
+		t.Errorf("with %s kept: want it replayed and failing:\n%s", kept, again)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "testdata")); err != nil {
+		t.Fatal(err)
+	}
 	seed, _ := strconv.ParseUint(m[1], 10, 64)
-	res, again := run([]uint64{seed})
+	res, again = run([]uint64{seed})
 	if res.Failed != 1 || !strings.Contains(again, "FAIL keeps_every_deposit (seed "+m[1]+", ") || !strings.Contains(again, panicked) {
 		t.Errorf("under the seed it reported, %d: want the same failure:\n%s", seed, again)
 	}
@@ -59,6 +94,7 @@ func TestSimSeedsAttr(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
+	t.Setenv("DEOX_SCHED_SAVE", "0")
 	var out strings.Builder
 	res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second}, "testdata/seeded", &out)
 	if err != nil {
@@ -128,6 +164,7 @@ func TestSimDiskFaults(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
+	t.Setenv("DEOX_SCHED_SAVE", "0")
 	var out strings.Builder
 	res, err := Run(Options{StdRoot: "../../std", Timeout: 60 * time.Second}, "testdata/wal", &out)
 	if err != nil {
@@ -156,6 +193,7 @@ func TestSimForeign(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
+	t.Setenv("DEOX_SCHED_SAVE", "0")
 	run := func(opts Options) (*Result, string) {
 		t.Helper()
 		var out strings.Builder
@@ -186,5 +224,40 @@ func TestSimForeign(t *testing.T) {
 	}
 	if res.Passed != 1 || res.Failed != 1 {
 		t.Errorf("under strict: want 1 passed, 1 failed; got %d, %d", res.Passed, res.Failed)
+	}
+}
+
+// TestSimAtomicRace is docs/simulation.md's test of step 8: two tasks
+// that increment an AtomicInt by a load and a store, with no park
+// between them, pass on one worker of the hosted scheduler and lose an
+// increment under some seed of 1 to 200, which a yield point between
+// the load and the store makes possible; that seed fails again alone.
+func TestSimAtomicRace(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	t.Setenv("DEOX_WORKERS", "1")
+	t.Setenv("DEOX_SCHED_SAVE", "0")
+	const dir = "testdata/atomicrace"
+	run := func(sched []uint64) (*Result, string) {
+		t.Helper()
+		var out strings.Builder
+		res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Sched: sched}, dir, &out)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+		return res, out.String()
+	}
+	if res, out := run(nil); res.Passed != 1 {
+		t.Fatalf("without -sched: want the test passed:\n%s", out)
+	}
+	res, out := run(seedRange(200))
+	m := regexp.MustCompile(`(?m)^FAIL keeps_every_increment \(seed ([0-9]+) of 200, `).FindStringSubmatch(out)
+	if res.Failed != 1 || m == nil || !strings.Contains(out, "panic: two tasks of fifty increments left ") {
+		t.Fatalf("under the seeds 1 to 200: want an increment lost under one, named:\n%s", out)
+	}
+	seed, _ := strconv.ParseUint(m[1], 10, 64)
+	if res, again := run([]uint64{seed}); res.Failed != 1 || !strings.Contains(again, "FAIL keeps_every_increment (seed "+m[1]+", ") {
+		t.Errorf("under the seed it reported, %d: want the same failure:\n%s", seed, again)
 	}
 }

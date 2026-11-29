@@ -111,23 +111,35 @@ func LayoutOf(t Type) (*Layout, error) { return LayoutFor(t, 64) }
 
 // LayoutFor is LayoutOf for a target whose pointers are ptrBits wide,
 // as target.PointerBits says.
-func LayoutFor(t Type, ptrBits int) (*Layout, error) {
+func LayoutFor(t Type, ptrBits int) (*Layout, error) { return LayoutForABI(t, ptrBits, 0) }
+
+// LayoutForABI is LayoutFor where a scalar is aligned to no more than
+// maxAlign bytes inside a struct, as target.MaxScalarAlign says (4 on
+// i386, for the 8-byte numbers); 0 is a scalar's own size.
+func LayoutForABI(t Type, ptrBits int, maxAlign int64) (*Layout, error) {
 	if ptrBits == 0 {
 		ptrBits = 64
 	}
-	l := &layouter{done: map[Type]*Layout{}, ptr: int64(ptrBits / 8)}
+	l := &layouter{done: map[Type]*Layout{}, ptr: int64(ptrBits / 8), maxAlign: maxAlign}
 	return l.of(t)
 }
 
 type layouter struct {
-	done map[Type]*Layout // by type; a nil value marks one being laid out
-	ptr  int64            // a pointer's size in bytes
+	done     map[Type]*Layout // by type; a nil value marks one being laid out
+	ptr      int64            // a pointer's size in bytes
+	maxAlign int64            // the most a scalar is aligned to, or 0
 }
 
 func (l *layouter) of(t Type) (*Layout, error) {
 	if IsScalar(t) {
 		s := l.scalarSize(t)
-		return &Layout{Size: s, Align: s}, nil
+		a := s
+		if l.maxAlign > 0 && s == 8 && a > l.maxAlign {
+			// The 8-byte numbers and handles; i128 is the runtime's
+			// struct aligned to 16, as __int128 is elsewhere.
+			a = l.maxAlign
+		}
+		return &Layout{Size: s, Align: a}, nil
 	}
 	if n, ok := t.(*Named); ok {
 		// Instances of a generic type are shared, so the pointer is a
