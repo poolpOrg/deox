@@ -1768,8 +1768,12 @@ error at the literal with the error's `message()`. A `from_literal`
 that does what only the running program can, such as printing, is an
 error at its declaration; one that traps or does not end within its
 step budget is an error at the literal. A literal stands where its
-type is wanted: in a `let`, an argument, a field, a result. Beside a
-value in an operator it does not take the other operand's type yet.
+type is wanted: in a `let`, an argument, a field, a result, and beside
+a value of the type in an operator, where it takes that type before
+the operator is looked up, so `big * 3` is `big.mul(3)` and `n == 0`
+is `n.equals(0)` with the literal converted; a `mul` that returns a
+`Result` is still no operator, and `price * 3` is refused as any
+`price * other` is.
 The value is read-only data, as a `const`'s is: no code of the type
 runs for it when the program does, its strings are immortal, and a
 list in it is copied from read-only items at each evaluation of the

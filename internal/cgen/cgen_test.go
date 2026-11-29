@@ -224,6 +224,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "19.99 -2.50 12345678901234567890123456789012345678\n57896044618658097711785492504343953926634992332820282019728792003956564819949\n-2722258935367507707706996859454145691648\n34028236692093846346337460743176821145700\ndeox\n",
 		},
 		{
+			// Literals beside values take their type (docs/literals.md).
+			file:    "literaloperands.dx",
+			wantOut: "4820814132776970826625886277023487807566608981348378505904129\n3213876088517980551083924184682325205044405987565585670602752\ntrue false true true\n3402823669209384634633746074317682114560\n",
+		},
+		{
 			// What the compiler cannot compute runs at start-up, and
 			// traps there.
 			file:      "evaltrap.dx",
@@ -1774,6 +1779,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/evalheap.dx", must: true},
 		{file: "../checker/testdata/ok/constlen.dx", must: true},
 		{file: "../checker/testdata/ok/literalvalues.dx", must: true},
+		{file: "../checker/testdata/ok/literaloperands.dx", must: true},
 		{file: "../checker/testdata/ok/memops.dx", must: true},
 		{file: "../checker/testdata/ok/layout.dx", must: true},
 		{file: "../checker/testdata/ok/exittemps.dx", must: true},
