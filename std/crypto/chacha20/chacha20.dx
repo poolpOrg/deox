@@ -61,6 +61,7 @@ pub enum Error {
 }
 
 /// The error as one line.
+@noblock
 pub fn (e: Error) message() -> string {
     return match e {
         KeyLength(got)   => f"a ChaCha20 key is {key_size} bytes, not {got}"
@@ -299,6 +300,7 @@ pub struct Cipher {
 /// the key. RFC 8439's AEAD starts at block 1 and keeps block 0 for
 /// the authenticator's key; a format that has only ChaCha20 usually
 /// starts at 0.
+@noalloc @noblock
 pub fn new(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != nonce_size { return Err(NonceLength(got: nonce.len())) }
@@ -309,6 +311,7 @@ pub fn new(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
 /// long enough to be drawn at random for every message. The first 16
 /// bytes of the nonce and the key give a subkey through HChaCha20, and
 /// the rest is ChaCha20 under that subkey.
+@noblock
 pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != nonce_size_x { return Err(NonceLength(got: nonce.len())) }
@@ -323,12 +326,14 @@ pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] 
 /// data XORed with the keystream from the block `counter` on, under a
 /// 32-byte key and a 12-byte nonce: the ciphertext of a plaintext, and
 /// the plaintext of a ciphertext. The result is as long as data.
+@noblock
 pub fn xor(key: string, nonce: string, counter: u32, data: string) -> Result[string, Error] {
     let mut c = new(key, nonce, counter)?
     return c.xor(data)
 }
 
 /// `xor` for XChaCha20, with a 24-byte nonce.
+@noblock
 pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -> Result[string, Error] {
     let mut c = new_x(key, nonce, counter)?
     return c.xor(data)
@@ -336,6 +341,7 @@ pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -> Result[s
 
 /// One 64-byte block of the keystream: the ChaCha20 block function of
 /// RFC 8439 §2.3.
+@noblock
 pub fn block(key: string, nonce: string, counter: u32) -> Result[string, Error] {
     let mut c = new(key, nonce, counter)?
     return c.keystream(block_size)
@@ -344,6 +350,7 @@ pub fn block(key: string, nonce: string, counter: u32) -> Result[string, Error] 
 /// HChaCha20: a 32-byte subkey from a 32-byte key and a 16-byte nonce.
 /// It is the step that turns the 24-byte nonce of XChaCha20 into a key
 /// and a 12-byte nonce; `new_x` applies it.
+@noblock
 pub fn hchacha20(key: string, nonce: string) -> Result[string, Error] {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != 16 { return Err(NonceLength(got: nonce.len())) }
@@ -375,6 +382,7 @@ fn (c: mut Cipher) refill() {
 /// any length: the result for a message is the same however it is cut
 /// up. When data would pass the last block the result is
 /// `CounterOverflow` and the cipher is unchanged.
+@noblock
 pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
     return c.xor_lanes(data, true)
 }
@@ -435,12 +443,14 @@ fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error]
 
 /// The next n bytes of the keystream themselves, which is `xor` of n
 /// zero bytes.
+@noblock
 pub fn (c: mut Cipher) keystream(n: size) -> Result[string, Error] {
     return c.xor(strings.repeat("\x00", n))
 }
 
 /// Moves to the start of the block `counter`, so that the next byte
 /// of keystream is its first. Any block costs the same.
+@realtime
 pub fn (c: mut Cipher) seek(counter: u32) {
     c.next = counter as u64
     c.used = block_size
