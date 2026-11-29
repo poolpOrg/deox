@@ -948,6 +948,9 @@ struct dx_task {
 	 * host_next links the waiters. */
 	int host;
 	dx_task *host_next;
+	/* gpu.cpu(): the group of a kernel's invocation the task runs, or
+	 * NULL (dx_gpu_group_run). */
+	struct dx_gpu_group *gpu;
 #ifdef DX_SIM
 	int sim_host; /* the simulated host it runs as (sim.host), 0 for 127.0.0.1 */
 #endif
@@ -7832,6 +7835,83 @@ void dx_wg_wait(dx_wg *w) {
 void dx_wg_free(dx_wg *w) {
 	pthread_mutex_destroy(&w->mu);
 	free(w);
+}
+
+/* gpu.cpu()'s workgroups (docs/gpu.md, step 7): the invocations of a
+ * group of a kernel that calls gpu.barrier() run as tasks, and a
+ * barrier parks each until every invocation still running is there,
+ * then wakes them all: each phase between two barriers runs for the
+ * whole group before the next begins. An invocation that ends counts
+ * as there from then on. */
+typedef struct dx_gpu_group {
+	pthread_mutex_t mu;
+	dx_size alive, arrived;
+	dx_waiter *head, *tail;
+	dx_wg *done;
+} dx_gpu_group;
+
+typedef struct {
+	dx_gpu_group *g;
+	void (*fn)(void *);
+	void *env;
+} dx_gpu_inv;
+
+/* Under mu: once every invocation still running is at the barrier,
+ * wakes them. */
+static void dx_gpu_release(dx_gpu_group *g) {
+	if (g->arrived == 0 || g->arrived < g->alive) return;
+	g->arrived = 0;
+	dx_waiter *x;
+	while ((x = dx_wq_claim(&g->head, &g->tail)) != NULL) dx_ready(x->task);
+}
+
+static void dx_gpu_inv_main(void *p) {
+	dx_gpu_inv *inv = p;
+	dx_gpu_group *g = inv->g;
+	dx_current()->gpu = g;
+	inv->fn(inv->env);
+	dx_current()->gpu = NULL;
+	pthread_mutex_lock(&g->mu);
+	g->alive--;
+	dx_gpu_release(g);
+	pthread_mutex_unlock(&g->mu);
+	dx_wg_add(g->done, -1);
+}
+
+void dx_gpu_group_run(dx_size n, void (*fn)(void *), void *envs, dx_size env_size) {
+	dx_gpu_group g;
+	pthread_mutex_init(&g.mu, NULL);
+	g.alive = n;
+	g.arrived = 0;
+	g.head = g.tail = NULL;
+	g.done = dx_wg_new();
+	dx_wg_add(g.done, (dx_int)n);
+	dx_gpu_inv *invs = malloc(n * sizeof *invs);
+	if (invs == NULL) dx_panic_cstr("out of memory");
+	for (dx_size k = 0; k < n; k++) {
+		invs[k] = (dx_gpu_inv){ &g, fn, (char *)envs + k * env_size };
+		dx_spawn(dx_gpu_inv_main, &invs[k]);
+	}
+	dx_wg_wait(g.done);
+	dx_wg_free(g.done);
+	free(invs);
+	pthread_mutex_destroy(&g.mu);
+}
+
+void dx_gpu_barrier(void) {
+	dx_gpu_group *g = dx_current()->gpu;
+	if (g == NULL) return; /* a kernel called as a function: a group of one */
+	pthread_mutex_lock(&g->mu);
+	g->arrived++;
+	if (g->arrived >= g->alive) {
+		dx_gpu_release(g);
+		pthread_mutex_unlock(&g->mu);
+		return;
+	}
+	dx_waiter x = { dx_current(), NULL, NULL, 0, false, NULL };
+	dx_wq_push(&g->head, &g->tail, &x);
+	pthread_mutex_t *mu = &g->mu;
+	dx_park(DX_WAIT_WG, g, &mu, 1);
 }
 
 /* ------------------------------------------------------------------ */
