@@ -1,0 +1,118 @@
+// Frames from Parquet files, through encoding/parquet.
+
+import "encoding/parquet"
+import "io"
+
+fn unreadable(e: parquet.Error) -> Error {
+    return Unreadable(why: e.message())
+}
+
+// The column of a chunk read from a file.
+fn column_of_chunk(ch: parquet.Chunk) -> Result[Column, Error] {
+    let c = ch.column
+    let name = c.name
+    let n = match ch.values {
+        Bools(xs)   => xs.len()
+        Ints(xs)    => xs.len()
+        Floats(xs)  => xs.len()
+        Text(_, os) => os.len() - 1
+        Wide(xs)    => xs.len()
+    }
+    let valid = ch.valid.copy()
+    let ok = fn(i: size) -> bool { return valid.len() == 0 || valid[i] }
+    let mut b = builder()
+    let kind = match c.kind {
+        Bool                => Type.Bool
+        Int32(_) | Int64(_) => Type.I64
+        Float | Double      => Type.F64
+        Text | Bytes        => Type.Str
+        Decimal(p, s)       => {
+            if p > 38 || s > 38 { return Err(Unreadable(why: f"column \"{name}\" is a decimal of precision {p}, past the 38 digits a Dec holds; read it with encoding/parquet")) }
+            Type.Dec(scale: s)
+        }
+        Date | Timestamp(_, _) | Int96 => Type.Time
+    }
+    match ch.values {
+        Bools(xs)        => {
+            for i in 0..n { b.boolean(xs[i], ok(i)) }
+        }
+        Floats(xs)       => {
+            for i in 0..n { b.float(xs[i], ok(i)) }
+        }
+        Text(text, offs) => {
+            for i in 0..n { b.str(text[offs[i] as size..offs[i + 1] as size], ok(i)) }
+        }
+        Wide(xs)         => {
+            for i in 0..n {
+                if xs[i] > dec_limit || xs[i] < -dec_limit { return Err(Overflow(column: name.copy(), row: i)) }
+                b.coeff(xs[i], ok(i))
+            }
+        }
+        Ints(xs)         => {
+            let unit: i64 = match c.kind {
+                Date            => 86400000000000
+                Timestamp(u, _) => u
+                _               => 1
+            }
+            for i in 0..n {
+                match c.kind {
+                    Decimal(_, _) => b.coeff(xs[i] as i128, ok(i))
+                    Int64(false)  => {
+                        if xs[i] < 0 { return Err(Unreadable(why: f"column \"{name}\" is an unsigned 64-bit integer whose value at row {i} is past i64.max; read it with encoding/parquet")) }
+                        b.int(xs[i], ok(i))
+                    }
+                    _             => {
+                        let v = i64.checked_mul(xs[i], unit) or return Err(Overflow(column: name.copy(), row: i))
+                        b.int(v, ok(i))
+                    }
+                }
+            }
+        }
+    }
+    return Ok(b.finish(name, kind))
+}
+
+/// The frame of every column of the Parquet file of size bytes that
+/// src reads. A column of a Parquet type maps to: BOOLEAN to Bool, the
+/// integers to I64, FLOAT and DOUBLE to F64, strings and bytes to Str,
+/// a DECIMAL of up to 38 digits to Dec at its scale, and DATE,
+/// TIMESTAMP and INT96 to Time, a timestamp not adjusted to UTC read
+/// as if it were. A nested column is Unreadable, naming it; pick the
+/// others with read_parquet_columns.
+pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -> Result[Frame, Error] {
+    let f = match parquet.open(src, size) {
+        Ok(f)  => f
+        Err(e) => return Err(unreadable(e))
+    }
+    let mut names = List[string]()
+    for c in f.columns() { names.push(c.name.copy()) }
+    return frame_of_file(f, names)
+}
+
+/// The frame of the columns named, in that order, of a Parquet file:
+/// only their chunks are read.
+pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []string) -> Result[Frame, Error] {
+    let f = match parquet.open(src, size) {
+        Ok(f)  => f
+        Err(e) => return Err(unreadable(e))
+    }
+    let mut names = List[string]()
+    for c in columns { names.push(c.copy()) }
+    return frame_of_file(f, names)
+}
+
+fn frame_of_file[R: io.ReaderAt](f: parquet.File[R], names: []string) -> Result[Frame, Error] {
+    let mut cols = List[Column]()
+    for n in names {
+        for c in cols {
+            if c.name == n { return Err(Duplicate(name: n.copy())) }
+        }
+        let ch = match f.read_column(n) {
+            Ok(ch) => ch
+            Err(e) => return Err(unreadable(e))
+        }
+        cols.push(column_of_chunk(ch)?)
+    }
+    let height = if cols.len() > 0 { cols[0].len } else { f.num_rows() as size }
+    return Ok(Frame{ cols: cols, height: height })
+}
