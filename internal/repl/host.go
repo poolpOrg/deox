@@ -186,7 +186,9 @@ func (c *Compiler) Input(unit string, libs []string) (string, error) {
 		// import library; dx_repl_enter is what the host looks up.
 		args = append(args, "-shared", implib(host), "-Wl,--export-all-symbols")
 	default:
-		args = append(args, "-shared")
+		// libm is the input's own: the host, linked --as-needed, need
+		// not load it.
+		args = append(args, "-shared", "-lm")
 	}
 	args = append(args, linkArgs...)
 	if c.os == "windows" {

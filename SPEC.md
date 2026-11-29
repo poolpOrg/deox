@@ -1770,8 +1770,10 @@ error at its declaration; one that traps or does not end within its
 step budget is an error at the literal. A literal stands where its
 type is wanted: in a `let`, an argument, a field, a result. Beside a
 value in an operator it does not take the other operand's type yet.
-The backends do not emit the value yet (docs/literals.md, step 4): a
-program that holds such a literal checks, and its build is refused.
+The value is read-only data, as a `const`'s is: no code of the type
+runs for it when the program does, its strings are immortal, and a
+list in it is copied from read-only items at each evaluation of the
+literal, so that the copy is the program's own.
 
 **A constant expression is exact.** An expression of untyped constants
 is evaluated by the compiler, without rounding or overflow, in the
@@ -4375,8 +4377,11 @@ ended first, with that run's output and the command that reruns it,
 `deox test -sched=seed:N DIR`; a seed above one that failed is not
 run. The same seed, test binary and inputs give the same run, so the
 command gives the same failure. A test's timeout is real time, a
-seed's run each. Benchmarks are not simulated, and neither are the
-tests of `-target wasi/wasm32` yet, where `-sched` is refused. A test
+seed's run each. Benchmarks are not simulated. The tests of `-target
+wasi/wasm32` are simulated by the WebAssembly
+scheduler over the same streams of the seed (the schedule, select,
+the hash keys and the entropy, the yield points, the virtual clock),
+without a network, faults, traces or `strict`. A test
 whose runs called foreign code passes with the line that names it
 beneath. `-sched=strict`, alone (each test under its own seeds or the
 seed 1) or after a comma (`-sched=seeds:K,strict`), makes the first

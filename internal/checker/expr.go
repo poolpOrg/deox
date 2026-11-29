@@ -3988,6 +3988,13 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.startScope, c.startInLoop = nil, false
 			} else {
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+				if lit, ok := unparenExpr(bound[i]).(*ast.FuncLit); ok && isTaskLaunch(callee.fn) {
+					// launch's closure is a task's body: its builder
+					// marks what it captures shared.
+					if ci := c.info.Closures[lit]; ci != nil {
+						ci.Task = true
+					}
+				}
 			}
 			opChg[i][1] = c.xlMark()
 			c.escaping = true
