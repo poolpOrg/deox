@@ -272,3 +272,28 @@ func TestLiteralOperands(t *testing.T) {
 		t.Errorf("%d literal operands and %d operators, want 8 and 4", operands, ops)
 	}
 }
+
+// TestComplexLiterals: the refusals of complex.Complex[T].from_literal,
+// a generic from_literal run for each instance (docs/rational-complex.md,
+// step 6). Its accepted literals are std/math/complex's literals test.
+func TestComplexLiterals(t *testing.T) {
+	for _, c := range []struct{ decl, want string }{
+		{"let z: complex.Complex[int] = 2.5", "2.5 is not a complex.Complex[int]: a Complex over an integer type has integer parts"},
+		{"let z: complex.Complex[i64] = 100000000000000000000000000000000000000000", "is not a complex.Complex[i64]: the constant is beyond what a Complex holds"},
+		{"let z: complex.Complex[u8] = 300", "300 is not a complex.Complex[u8]: complex.Complex[u8].from_literal traps on it when the program is built: a conversion to u8 does not fit"},
+		{"let z: complex.Complex[u8] = -1", "-1 is not a complex.Complex[u8]"},
+		{"let z: complex.Complex[f64] = 1 / 3", "1 / 3 has no exact decimal, and complex.Complex[f64] takes decimal literals"},
+	} {
+		src := "import \"math/complex\"\n\nfn main() {\n    " + c.decl + "\n    print(f\"{z}\")\n}\n"
+		_, errs := Check(Config{StdRoot: stdRoot}, "lit.dx", []byte(src))
+		found := false
+		for _, e := range errs {
+			if strings.Contains(e.Msg, c.want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s: got %v, want an error containing %q", c.decl, errs, c.want)
+		}
+	}
+}
