@@ -7762,6 +7762,26 @@ void dx_rt_wipe(void *p, dx_size n) {
  * parks, and an unlock that takes one off the count owes one wake-up:
  * sema keeps those sent before their waiter reached the queue. */
 enum { DX_MU_LOCKED = 1, DX_MU_WOKEN = 2, DX_MU_STARVING = 4, DX_MU_SHIFT = 3 };
+
+/* Under ThreadSanitizer a Mutex is told to be one: its atomics already
+ * order what the holders do, but as a lock the sanitizer names it among
+ * the locks held in a report and checks the order deox code takes them
+ * in. What the lock does inside, its parking and its wake-ups, is code
+ * of the runtime's own the sanitizer is shown (the divert annotations
+ * end the region pre_lock and pre_unlock begin, where it looks away). */
+#if defined(DX_TSAN) && !defined(DX_SIM)
+void __tsan_mutex_create(void *addr, unsigned flags);
+void __tsan_mutex_destroy(void *addr, unsigned flags);
+void __tsan_mutex_pre_lock(void *addr, unsigned flags);
+void __tsan_mutex_post_lock(void *addr, unsigned flags, int recursion);
+int __tsan_mutex_pre_unlock(void *addr, unsigned flags);
+void __tsan_mutex_post_unlock(void *addr, unsigned flags);
+void __tsan_mutex_pre_divert(void *addr, unsigned flags);
+void __tsan_mutex_post_divert(void *addr, unsigned flags);
+#define DX_TSAN_MU(call) (call)
+#else
+#define DX_TSAN_MU(call) ((void)0)
+#endif
 #define DX_MUTEX_STARVE_NS 1000000
 #define DX_MUTEX_SPINS 4
 
@@ -7770,6 +7790,7 @@ void dx_mutex_init(dx_mutex *m) {
 	m->state = 0;
 	m->sema = 0;
 	m->head = m->tail = NULL;
+	DX_TSAN_MU(__tsan_mutex_create(m, 0));
 }
 
 #ifdef DX_SIM
@@ -7883,7 +7904,9 @@ static void dx_mutex_lock_slow(dx_mutex *m) {
 		if ((old & (DX_MU_LOCKED | DX_MU_STARVING)) == 0) return; /* taken */
 		bool first = wait_start != 0;
 		if (wait_start == 0) wait_start = dx_now_ns();
+		DX_TSAN_MU(__tsan_mutex_pre_divert(m, 0));
 		dx_mutex_sleep(m, first);
+		DX_TSAN_MU(__tsan_mutex_post_divert(m, 0));
 		starving = starving || dx_now_ns() - wait_start > DX_MUTEX_STARVE_NS;
 		old = __atomic_load_n(&m->state, __ATOMIC_RELAXED);
 		if ((old & DX_MU_STARVING) != 0) {
@@ -7901,32 +7924,44 @@ static void dx_mutex_lock_slow(dx_mutex *m) {
 }
 
 void dx_mutex_lock(dx_mutex *m) {
+	DX_TSAN_MU(__tsan_mutex_pre_lock(m, 0));
 	int32_t free = 0;
-	if (dx_mu_cas(m, &free, DX_MU_LOCKED)) return;
-	dx_mutex_lock_slow(m);
+	if (!dx_mu_cas(m, &free, DX_MU_LOCKED)) dx_mutex_lock_slow(m);
+	DX_TSAN_MU(__tsan_mutex_post_lock(m, 0, 0));
 }
 
-void dx_mutex_unlock(dx_mutex *m) {
-	int32_t new = __atomic_sub_fetch(&m->state, DX_MU_LOCKED, __ATOMIC_ACQ_REL);
+/* The wake-up an unlock owes, if any: none when nobody waits or
+ * somebody is awake already (a task that took the lock, a waiter on
+ * its way, a spinner). */
+static void dx_mutex_unlock_wake(dx_mutex *m, int32_t new) {
 	if (new == 0) return;
 	if ((new & DX_MU_STARVING) != 0) {
+		DX_TSAN_MU(__tsan_mutex_pre_divert(m, 0));
 		dx_mutex_wake(m, true);
+		DX_TSAN_MU(__tsan_mutex_post_divert(m, 0));
 		return;
 	}
 	int32_t old = new;
 	for (;;) {
-		/* Nobody to wake, or somebody is awake already: a task that
-		 * took the lock, a waiter on its way, a spinner. */
 		if ((old >> DX_MU_SHIFT) == 0 || (old & (DX_MU_LOCKED | DX_MU_WOKEN | DX_MU_STARVING)) != 0) return;
 		if (dx_mu_cas(m, &old, (old - (1 << DX_MU_SHIFT)) | DX_MU_WOKEN)) {
+			DX_TSAN_MU(__tsan_mutex_pre_divert(m, 0));
 			dx_mutex_wake(m, false);
+			DX_TSAN_MU(__tsan_mutex_post_divert(m, 0));
 			return;
 		}
 	}
 }
+
+void dx_mutex_unlock(dx_mutex *m) {
+	DX_TSAN_MU(__tsan_mutex_pre_unlock(m, 0));
+	dx_mutex_unlock_wake(m, __atomic_sub_fetch(&m->state, DX_MU_LOCKED, __ATOMIC_ACQ_REL));
+	DX_TSAN_MU(__tsan_mutex_post_unlock(m, 0));
+}
 #endif /* DX_SIM */
 
 void dx_mutex_destroy(dx_mutex *m) {
+	DX_TSAN_MU(__tsan_mutex_destroy(m, 0));
 	pthread_mutex_destroy(&m->mu);
 }
 

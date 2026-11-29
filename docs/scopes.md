@@ -612,14 +612,15 @@ Each step stands alone, with its own test:
    tasks reading the elements where they are, and one more building a
    list stored in the frame and copied after the wait, ten times) run
    under both backends, five seeds of the simulated scheduler and
-   AddressSanitizer with both backends. Under ThreadSanitizer the
-   runtime's own part is clean since #455's first step: a task is a
-   fiber to the sanitizer, and the locks a parked task holds, which
-   its worker releases after the switch, are shown as the task's
-   unlocks (`TestThreadSanitizerSeesTasks` in cmd/deox). These tests
-   run under `-fsanitize=thread` once the scopes' own happens-before
-   edges (the join, the share walk) are shown to it too, #455's
-   second step.
+   AddressSanitizer with both backends, and under ThreadSanitizer with
+   the C backend, where nothing is reported (#455). A task is a fiber
+   to the sanitizer, the locks a parked task holds, which its worker
+   releases after the switch, are shown as the task's unlocks, and a
+   `sync.Mutex` is a lock to it. The join and the share walk needed
+   nothing of their own: the join is ordered by the wait group's lock,
+   and the walk sets the shared flag only on an object not shared yet
+   (`TestThreadSanitizerSeesTasks` in cmd/deox). The LLVM backend's
+   own code is not instrumented yet: its IR does not ask for it.
 6. **Unwinding through a scope.** The parent's panic joins before the
    outer frames' destructors. Test: a parent that panics while children
    read a borrowed list, under AddressSanitizer, finding no use after

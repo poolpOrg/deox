@@ -16,8 +16,10 @@ import (
 // nothing. Before, every task switch read as one thread touching
 // another's stack, and every lock a parked task held as unlocked by
 // the wrong thread. The second has a race, two tasks bumping one word
-// of C memory, and it is reported, between the two tasks. Last, the
-// tests of std/sync run under it and pass with nothing reported.
+// of C memory, and it is reported, between the two tasks. A third
+// takes two sync.Mutexes in both orders, which the sanitizer reports
+// as a deadlock in waiting. Last, the tests of std/sync run under it
+// and pass with nothing reported.
 func TestThreadSanitizerSeesTasks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the runtime under a sanitizer")
@@ -43,7 +45,7 @@ func TestThreadSanitizerSeesTasks(t *testing.T) {
 		}
 		return bin
 	}
-	quiet, racy := build("quiet", tsanQuietProgram), build("racy", tsanRacyProgram)
+	quiet, racy, order := build("quiet", tsanQuietProgram), build("racy", tsanRacyProgram), build("order", tsanLockOrderProgram)
 	for i := 0; i < 3; i++ {
 		out, err := exec.Command(quiet).CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
@@ -57,6 +59,12 @@ func TestThreadSanitizerSeesTasks(t *testing.T) {
 	text := string(out)
 	if err == nil || !strings.Contains(text, "WARNING: ThreadSanitizer: data race") || !strings.Contains(text, "bump") {
 		t.Fatalf("the race between two tasks was not reported: %v\n%s", err, text)
+	}
+	// A sync.Mutex is a lock to the sanitizer, so two taken in both
+	// orders are a deadlock it reports, though this run never waits.
+	out, err = exec.Command(order).CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "WARNING: ThreadSanitizer: lock-order-inversion") {
+		t.Fatalf("two Mutexes taken in both orders were not reported: %v\n%s", err, out)
 	}
 	// std/sync's own tests: contended locks, waits, a lock that starves.
 	// Before the fiber switches were left out of the instrumentation
@@ -132,6 +140,17 @@ fn main() {
     spawn bump(p, done.copy())
     discard <-done
     discard <-done
+    print("done")
+}
+`
+
+const tsanLockOrderProgram = `import "sync"
+
+fn main() {
+    let a = sync.mutex(0)
+    let b = sync.mutex(0)
+    a.lock(fn(x: mut int) { b.lock(fn(y: mut int) { y += 1 }) })
+    b.lock(fn(y: mut int) { a.lock(fn(x: mut int) { x += 1 }) })
     print("done")
 }
 `
