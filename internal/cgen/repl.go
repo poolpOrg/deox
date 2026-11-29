@@ -177,8 +177,8 @@ func (g *Gen) emitREPLFunc(inst *fnInst) bool {
 // How much of a value the session shows: nested values to this depth,
 // and of a list or an array this many items, then `...`.
 const (
-	showDepth = 4
-	showItems = 20
+	ShowDepth = 4
+	ShowItems = 20
 )
 
 // pushShown appends to the builder sb the text the session shows for
@@ -190,7 +190,7 @@ const (
 func (g *Gen) pushShown(sb string, t types.Type, val string, depth int) {
 	text := func(s string) { g.w("dx_sb_push_cstr(&%s, %q);", sb, s) }
 	opaque := func() { text("<" + t.String() + ">") }
-	if depth > showDepth {
+	if depth > ShowDepth {
 		text("...")
 		return
 	}
@@ -199,7 +199,7 @@ func (g *Gen) pushShown(sb string, t types.Type, val string, depth int) {
 		g.w("for (dx_size %s = 0; %s < %s; %s++) {", i, i, n, i)
 		g.fn.indent++
 		g.w("if (%s > 0) dx_sb_push_cstr(&%s, \", \");", i, sb)
-		g.w("if (%s == %d) { dx_sb_push_cstr(&%s, \"...\"); break; }", i, showItems, sb)
+		g.w("if (%s == %d) { dx_sb_push_cstr(&%s, \"...\"); break; }", i, ShowItems, sb)
 		g.pushShown(sb, elemOf(t), strings.ReplaceAll(item, "@", i), depth+1)
 		g.fn.indent--
 		g.w("}")

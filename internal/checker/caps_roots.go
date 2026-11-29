@@ -136,6 +136,10 @@ var stdRoots = map[string]map[Cap]string{
 			sqlite3_open_v2 sqlite3_prepare_v2 sqlite3_progress_handler
 			sqlite3_reset sqlite3_step`,
 	},
+	"dom": {
+		// Through std/js's global, which is charged ffi.
+		0: `next_frame`,
+	},
 	"encoding/binary": {
 		0: `get_u16_be get_u16_le get_u32_be get_u32_le get_u64_be
 			get_u64_le push_u16_be push_u16_le push_u32_be push_u32_le
@@ -150,7 +154,9 @@ var stdRoots = map[string]map[Cap]string{
 	"gpu": {
 		// Opening a device names no file and no address: the loader's
 		// drivers are the system's, as tls's default trust store is.
-		0: `memcpy memset size_of vkAllocateCommandBuffers
+		0: `Device.run atomic_add atomic_and atomic_exchange atomic_load
+			atomic_max atomic_min atomic_or atomic_store atomic_sub atomic_xor
+			calloc free memcpy memset size_of vkAllocateCommandBuffers
 			vkAllocateDescriptorSets vkAllocateMemory vkBeginCommandBuffer
 			vkBindBufferMemory vkCmdBindDescriptorSets vkCmdBindPipeline
 			vkCmdDispatch vkCmdPipelineBarrier vkCreateBuffer
@@ -183,7 +189,8 @@ var stdRoots = map[string]map[Cap]string{
 		0: `dup js_array js_bool js_byte_len js_bytes js_call js_copy_bytes
 			js_f64 js_get js_index js_kind js_new js_null js_number js_push
 			js_set js_string js_text js_truth js_undefined live_values release
-			forget take`,
+			forget take promise_new resolve reject func_new func_value func_free
+			js_events js_next js_unlisten run`,
 	},
 	"math": {
 		0: `abs acos acosh asin asinh atan atan2 atanh cbrt ceil copysign
@@ -279,7 +286,8 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"task": {
 		// Starting a task in a scope is free, as spawn is.
-		0: `cancelled cell done launch`,
+		0: `Node.cancel Node.deadline Node.end Node.reason Node.shorten
+			Node.stop cancelled cell current done in_scope launch lift node`,
 	},
 	"time": {
 		// now is the monotonic clock, a timer: none.

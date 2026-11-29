@@ -67,12 +67,41 @@ fn run[R: io.Reader](src: own R, o: Opts) -> string {
     }
 }
 
-// Reads text whole and a byte at a time, and holds both to want.
+// The records as read_record reads them into one Record.
+fn run_records[R: io.Reader](src: own R, o: Opts) -> string {
+    let mut r = reader(src)
+    r.delimiter = o.delimiter
+    r.comment = o.comment
+    r.fields = o.fields
+    r.trim_leading_space = o.trim
+    r.lazy_quotes = o.lazy
+    let mut rec = record()
+    let mut recs = List[List[string]]()
+    loop {
+        match r.read_record(&rec) {
+            Ok(true)  => {
+                let mut fields = List[string]()
+                for i in 0..rec.len() { fields.push(rec.field(i).copy()) }
+                recs.push(fields)
+            }
+            Ok(false) => break
+            Err(e)    => return kind(e)
+        }
+    }
+    return show(recs)
+}
+
+// Reads text whole and a byte at a time, by read and by read_record,
+// and holds each to want.
 fn reads(text: string, o: Opts, want: string) {
     let whole = run(io.string_reader(text), o)
     assert(whole == want, f"{whole}, wanted {want}: {text}")
     let trickled = run(Trickle{ text: text.copy(), at: 0 }, o)
     assert(trickled == want, f"{trickled} a byte at a time, wanted {want}: {text}")
+    let recs = run_records(io.string_reader(text), o)
+    assert(recs == want, f"{recs} by read_record, wanted {want}: {text}")
+    let trickled_recs = run_records(Trickle{ text: text.copy(), at: 0 }, o)
+    assert(trickled_recs == want, f"{trickled_recs} by read_record a byte at a time, wanted {want}: {text}")
 }
 
 fn with_delimiter(d: u8) -> Opts {

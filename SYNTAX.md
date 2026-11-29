@@ -886,6 +886,18 @@ select {
 }
 ```
 
+A scope made in a task of another scope is cancelled with it, and
+`s.within(d)` gives it a deadline its nested scopes inherit:
+
+```
+with s = task.scope() {
+    s.within(time.seconds(5))
+    let rows = s.start(fn() { return db.query_ctx(task.context(), q, []) })
+    s.wait()?                           // DeadlineExceeded after five seconds
+    show(rows.take())
+}
+```
+
 ## 12. Unsafe and foreign code
 
 ```
@@ -918,7 +930,9 @@ receives, and `ffi.from_cstring(p)` copies back. For bytes that are not
 text, `ffi.string_data(s)` is a pointer to the bytes of `s` themselves,
 to pass with `s.len()`, and `ffi.string_from(p, n)` copies `n` bytes at
 `p` into a string. A `link "m"` anywhere in the program adds `-lm` to
-the link.
+the link; `link "pkg-config:gtk4"` adds what pkg-config says of gtk4,
+and `link "framework:Cocoa"`, in a `_darwin.dx` file, `-framework
+Cocoa` (SPEC §8.6).
 
 A trailing `...` makes a C function variadic: `extern "c" fn printf(fmt:
 *ffi.c_char, ...) -> ffi.c_int`. The extra arguments are values with C's
@@ -970,7 +984,8 @@ implements it in the file beside the declaring one, `app_wasi.js` for
 `app_wasi.dx`, as `export function now_ms() { return performance.now(); }`;
 the parameters and result are bools, numbers, strings, `[]u8` and
 `js.Value`, a result may be a `js.Promise[T]` that a task waits for,
-and
+`@export("greet") fn greet(name: string) -> string` is called from
+the page, and
 a result `Result[T, js.Error]` catches a throw, `extern "js" fn
 parse(s: string) -> Result[f64, js.Error]` (SPEC §9, docs/js.md).
 
@@ -1099,6 +1114,7 @@ postfix   x.f   t.0   x[i]   f(x)   x?
 unary     -x   !x   ~x   &x   *p   <-ch   ref x   ref mut x   weak h
                                         (& only at a call site; * only in unsafe)
 as        x as T                        (-x as u8 converts -x; a * b as f64 converts b)
+power     **                            (-x ** 2 and a ** b ** c refused)
 mul       *   /   %   <<   >>   &
 add       +   -   |   ^
 compare   ==   !=   <   <=   >   >=
@@ -1179,6 +1195,16 @@ fallback  or
   `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`. The power
   is named the same way, `i64.pow(x, n)`, which traps, and
   `wrapping_pow`, `saturating_pow` and `checked_pow`, with `n` a `u64`.
+- `x ** n` is the power (SPEC §4.3): `T.pow(x, n)` on an integer, with
+  `n` a `u64` (`x ** k as u64` for a signed `k`), the library's `pow`
+  on two floats of one type, and the method `fn (x: T) pow(n: u64) ->
+  T` on a type of the program's own. It binds tighter than `*` and
+  looser than `as` and the prefix operators, and the two readings
+  other languages disagree on are refused rather than chosen: `-x ** 2`
+  asks for `-(x ** 2)` or `(-x) ** 2`, and `a ** b ** c` for the
+  parentheses. There is no `**=`. Where a type or an operand begins,
+  `**` is two stars: `**T` is a pointer to a pointer and `**pp`
+  dereferences twice, but `a**p` is a power, and `a * *p` the product.
 - A conversion is written `x as T`, not as a call: `x as i32` widens
   or traps on narrowing (SPEC §4.4). The two that change the value are
   calls on the type: `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
@@ -1259,6 +1285,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
 @realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call (docs/effects.md)
+@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) { }  // run by a device, an invocation an index (docs/gpu.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
@@ -1360,6 +1387,13 @@ package each effect is inferred over the call graph, so a function
 without the attribute may be called by one with it when its own reach
 keeps it; across packages only what is written counts. `@nopanic`
 implies `@noalloc`, and `@realtime` the three others.
+
+`@kernel` goes before a top-level function whose first parameter is
+the invocation's index, `i: size`: `gpu.Device.run(saxpy, n, a, xs,
+&ys)` calls it for each index below `n`, a `[]T` parameter given a
+`gpu.Buffer[T]` and a `mut []T` one `&b` of one (SPEC §6.5). The checker
+holds it, and what it calls, to what a device runs, and writes its
+`mut []T` parameters at `ys[i]` alone or through `std/gpu`'s atomics.
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

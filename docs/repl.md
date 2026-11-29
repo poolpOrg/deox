@@ -1,6 +1,6 @@
 # A REPL: a design sketch
 
-Status: a sketch, not a decision; steps 1 to 4 of "How it would be
+Status: a sketch, not a decision; steps 1 to 5 of "How it would be
 built" are done, but for `^C` while an input runs, and their *Done*
 paragraphs say what was built and how it is tested. It is
 written to find out whether a compiled language with ownership can
@@ -539,6 +539,44 @@ In order, each step shipping on its own:
    every fast-path case of the table compared with its compiled text;
    an input that runs out of the budget compiled and shown the same; a
    `let mut` never read from the evaluator.
+
+   *Done.* `checker.EvalExpr` runs the evaluator on one expression of
+   the session's check, with the values of locals given, and
+   `internal/repl/fast.go` calls it on an input of a running session
+   before compiling it, with 10^6 steps (`fastSteps`). An expression is
+   answered when its type is one the fast path holds: integers of up to
+   64 bits, bool, rune, f32 and f64, and tuples, arrays and the
+   session's own structs of them, with no `format` or `message`. A
+   NaN is compiled, since its text is the C library's. An input of
+   `let`s is answered when each is immutable, binds one name and has
+   such a type, without runes or numbers with units. Its values are
+   kept by the driver as literals, and the next compiled input declares
+   them before its own statements and passes them on to the host, so
+   the host's value is the evaluator's. A float's literal is the
+   shortest text that reads back as the same number, and a negative
+   zero or an infinity has none, so it is compiled. The evaluator reads
+   the session's values it computed itself, by the variables of the
+   current check, and nothing else: a compiled value, a `let mut`, a
+   string or a list makes the input compiled, as does any error,
+   budget or trap. The text is `shownText`, the Go twin of cgen's
+   `pushShown`, with floats as C's `%g` writes them (`cFloat`), and
+   `cgen.ShowDepth` and `cgen.ShowItems` shared by both. What the
+   evaluator holds grows with docs/consteval.md: strings and lists at
+   its step 5. The evaluator does not compare untyped constants yet,
+   so `1 < 2` is compiled.
+
+   Tests: `TestFastPath` in `internal/repl` runs nine sessions with the
+   fast path and without, compares their output and errors, and counts
+   the inputs the evaluator answered: integers and bool, floats in
+   both of `%g`'s forms, a rune, tuples, arrays, structs and nesting
+   past the depth, an array longer than the items shown, session
+   functions and lets read by a compiled `print` and by a later
+   expression, a string, a `let mut` and a value computed from one,
+   all compiled, an input that runs out of the budget, compiled and
+   shown the same, and a trap left to the compiled input. `TestRunning`
+   runs each of its sessions both ways, with the same output wanted:
+   a struct with a drop of its own is compiled, and `:reset` forgets
+   the values the host never received.
 6. **`deox repl -json` and the Jupyter kernel.** Test: the protocol in
    `internal/repl`; the kernel driven by `jupyter_client` when it is
    installed, a skip saying so otherwise, and CI installing it.

@@ -1,0 +1,164 @@
+// join: the rows of two frames whose key columns hold the same values.
+// The keys of both are numbered together, as group_by numbers them, a
+// table of the other frame's rows is built by those numbers, and this
+// frame's rows are walked in order. A null key matches nothing, as in
+// SQL.
+
+/// Which rows a join keeps.
+pub enum How {
+    /// The pairs of rows whose keys are equal.
+    Inner
+    /// As Inner, and each row of this frame that matches none, with
+    /// nulls for the other frame's columns.
+    Left
+    /// The rows of this frame that match a row of the other, once each,
+    /// with this frame's columns only.
+    Semi
+    /// The rows of this frame that match none of the other.
+    Anti
+}
+
+/// The rows of f joined with those of other where the columns named
+/// on hold the same values in both: of the same type in both, a Dec of
+/// the same scale. The rows come in f's order, and for each in other's.
+/// The result has f's columns, then other's that are not keys, a name f
+/// has as well taking "_right"; Semi and Anti keep f's alone.
+pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Result[Frame, Error] {
+    if on.len() == 0 { return Err(mistyped("a join on no columns; name the key columns in on")) }
+    let mut mine = List[Column]()
+    let mut theirs = List[Column]()
+    for k in on {
+        let i = f.index_of(k) or return Err(f.no_column(k))
+        let j = other.index_of(k) or return Err(other.no_column(k))
+        let (a, b) = (f.cols[i].copy(), other.cols[j].copy())
+        if !same_type(a.kind, b.kind) {
+            let fix = match b.kind {
+                Dec(s) => f"col(\"{k}\").cast_dec({s}, decimal.Rounding.HalfEven)"
+                I64    => f"col(\"{k}\").cast_i64()"
+                F64    => f"col(\"{k}\").cast_f64()"
+                Str    => f"col(\"{k}\").cast_str()"
+                _      => f"col(\"{k}\")"
+            }
+            return Err(mistyped(f"join key \"{k}\" is {a.kind.name()} here and {b.kind.name()} in the other frame; give them one type, as with_column(\"{k}\", {fix}) on this one"))
+        }
+        mine.push(a)
+        theirs.push(b)
+    }
+    let (left, right) = key_ids(mine, theirs, f.height, other.height)
+    let mut table = Map[u64, List[size]]()
+    for j in 0..other.height {
+        let id = right[j]
+        if id != 0 {
+            if !table.contains(id) { table.insert(id, List[size]()) }
+            discard table.update(id, fn(rows) { rows.push(j) })
+        }
+    }
+    let mut rows = List[size]()
+    let mut pairs = List[Option[size]]()
+    for i in 0..f.height {
+        let found = if left[i] == 0 { None } else { table.get(left[i]).copy() }
+        match how {
+            Inner | Left => match found {
+                Some(js) => {
+                    for j in js {
+                        rows.push(i)
+                        pairs.push(Some(j))
+                    }
+                }
+                None     => match how {
+                    Left => {
+                        rows.push(i)
+                        pairs.push(None)
+                    }
+                    _    => { }
+                }
+            }
+            Semi         => {
+                if found.is_some() { rows.push(i) }
+            }
+            Anti         => {
+                if found.is_none() { rows.push(i) }
+            }
+        }
+    }
+    let mut cols = List[Column]()
+    for c in f.cols { cols.push(c.gather(rows)) }
+    match how {
+        Semi | Anti => return Ok(Frame{ cols: cols, height: rows.len() })
+        _           => { }
+    }
+    for c in other.cols {
+        let mut key = false
+        for k in on {
+            if c.name == k { key = true }
+        }
+        if !key {
+            let name = if f.index_of(c.name).is_some() { f"{c.name}_right" } else { c.name.copy() }
+            for d in cols {
+                if d.name == name { return Err(Duplicate(name: name)) }
+            }
+            cols.push(c.gather_some(pairs).named(name))
+        }
+    }
+    return Ok(Frame{ cols: cols, height: rows.len() })
+}
+
+// The numbers of the keys of each row of the two frames, numbered
+// together; 0 for a row with a null key.
+fn key_ids(mine: []Column, theirs: []Column, n: size, m: size) -> (List[u64], List[u64]) {
+    let mut left = List[u64]()
+    let mut right = List[u64]()
+    for k in 0..mine.len() {
+        let mut both = ids_of([mine[k].copy(), theirs[k].copy()])
+        let b = both.remove(1)
+        let a = both.remove(0)
+        if k == 0 {
+            left = a
+            right = b
+        } else {
+            let mut seen = Map[(u64, u64), u64]()
+            left = combine(left, a, &seen)
+            right = combine(right, b, &seen)
+        }
+    }
+    return (left, right)
+}
+
+fn combine(ids: []u64, more: []u64, seen: mut Map[(u64, u64), u64]) -> List[u64] {
+    let mut out = List[u64].with_capacity(ids.len())
+    for i in 0..ids.len() {
+        if ids[i] == 0 || more[i] == 0 {
+            out.push(0)
+        } else {
+            let pair = (ids[i], more[i])
+            let id = match seen.get(pair) {
+                Some(g) => g
+                None    => {
+                    let g = seen.len() as u64 + 1
+                    seen.insert(pair, g)
+                    g
+                }
+            }
+            out.push(id)
+        }
+    }
+    return out
+}
+
+// The rows of c that pairs names, a null where it names none.
+fn (c: Column) gather_some(pairs: []Option[size]) -> Column {
+    let mut b = builder()
+    for p in pairs {
+        match p {
+            Some(i) => b.push_row(c, i)
+            None    => match c.kind {
+                I64 | Time => b.int(0, false)
+                F64        => b.float(0.0, false)
+                Bool       => b.boolean(false, false)
+                Str        => b.str("", false)
+                Dec(_)     => b.coeff(0, false)
+            }
+        }
+    }
+    return b.finish(c.name, c.kind)
+}

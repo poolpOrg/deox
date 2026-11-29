@@ -107,6 +107,18 @@ func (p *Parser) peek(n int) token.Token {
 
 func (p *Parser) is(k token.Kind) bool { return p.tok.Kind == k }
 
+// splitPow makes a ** where a type or an operand begins the two stars it
+// is there: **T is a pointer to a pointer, and **p dereferences twice.
+func (p *Parser) splitPow() {
+	if !p.is(token.POW) {
+		return
+	}
+	pos := p.tok.Pos
+	p.tok = token.Token{Kind: token.MUL, Pos: pos}
+	second := token.Token{Kind: token.MUL, Pos: token.Pos{Line: pos.Line, Col: pos.Col + 1, Offset: pos.Offset + 1}}
+	p.ahead = append([]token.Token{second}, p.ahead...)
+}
+
 func (p *Parser) got(k token.Kind) bool {
 	if p.tok.Kind == k {
 		p.next()
@@ -176,14 +188,10 @@ func unitCallName(name string) bool {
 
 // parseUnitExpr parses a unit expression: names, `*`, `/`, `**` with an
 // integer, numbers and parentheses; a number other than 1 is a scaled
-// unit's factor, which the checker allows in a unit declaration only. `**` is two stars to the lexer, which
-// read one after another here, where nothing is dereferenced.
+// unit's factor, which the checker allows in a unit declaration only.
 func (p *Parser) parseUnitExpr() ast.UnitExpr {
 	x := p.parseUnitTerm()
 	for p.is(token.MUL) || p.is(token.QUO) {
-		if p.is(token.MUL) && p.peek(1).Kind == token.MUL {
-			break
-		}
 		op := p.tok.Kind
 		pos := p.tok.Pos
 		p.next()
@@ -194,9 +202,8 @@ func (p *Parser) parseUnitExpr() ast.UnitExpr {
 
 func (p *Parser) parseUnitTerm() ast.UnitExpr {
 	x := p.parseUnitPrimary()
-	for p.is(token.MUL) && p.peek(1).Kind == token.MUL {
+	for p.is(token.POW) {
 		pos := p.tok.Pos
-		p.next()
 		p.next()
 		neg := p.got(token.SUB)
 		if !p.is(token.INT) {
@@ -429,7 +436,11 @@ func (p *Parser) parseFile() *ast.File {
 					p.endStmt()
 					return
 				}
-				if p.is(token.IDENT) || p.tok.Kind.IsKeyword() {
+				// A word followed by a name, `impl P` or `class C`, is a
+				// declaration of another language, not a statement:
+				// parseDecl says what it expected.
+				misdeclared := p.is(token.IDENT) && p.peek(1).Kind == token.IDENT
+				if (p.is(token.IDENT) || p.tok.Kind.IsKeyword()) && !misdeclared {
 					p.fixf(p.tok.Pos, "Make the file a script", 0, 0, "#!/usr/bin/env deox\n", "a statement stands in a function: put this one in fn main, or make the file a script, whose statements at the top level are its main, with a first line #!/usr/bin/env deox")
 					panic(bailout{})
 				}
@@ -958,6 +969,7 @@ func (p *Parser) parseInterface(pos token.Pos, attrs []*ast.Attr, pub bool) *ast
 
 func (p *Parser) parseType() ast.Type {
 	pos := p.tok.Pos
+	p.splitPow()
 	switch p.tok.Kind {
 	case token.IDENT:
 		if p.tok.Lit == "borrow" && startsType(p.peek(1).Kind) {
@@ -1076,7 +1088,7 @@ func (p *Parser) parseType() ast.Type {
 // startsType reports whether a token of kind k can begin a type.
 func startsType(k token.Kind) bool {
 	switch k {
-	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.FN, token.EXTERN:
+	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.POW, token.FN, token.EXTERN:
 		return true
 	}
 	return false
@@ -1086,7 +1098,7 @@ func startsType(k token.Kind) bool {
 // an expression. Used where either may appear (generic arguments).
 func (p *Parser) startsTypeOnly() bool {
 	switch p.tok.Kind {
-	case token.REF, token.WEAK, token.MUL, token.FN:
+	case token.REF, token.WEAK, token.MUL, token.POW, token.FN:
 		return true
 	case token.LBRACK:
 		// `[]T` or `[N]T` is a type; `[a, b]` is an array literal. Only the
@@ -1370,6 +1382,7 @@ func (p *Parser) parseSelect() *ast.SelectStmt {
 func (p *Parser) parseExpr() ast.Expr { return p.parseBinary(1) }
 
 func (p *Parser) parseBinary(minPrec int) ast.Expr {
+	start := p.tok.Pos
 	x := p.parseAs()
 	for {
 		op := p.tok.Kind
@@ -1389,11 +1402,40 @@ func (p *Parser) parseBinary(minPrec int) ast.Expr {
 				r.Hi = p.parseBinary(prec + 1)
 			}
 			x = r
+		case token.POW:
+			x = p.parsePow(x, start, pos)
 		default:
 			y := p.parseBinary(prec + 1)
 			x = &ast.BinaryExpr{At: pos, Op: op, X: x, Y: y}
 		}
 	}
+}
+
+// parsePow reads the exponent of x ** y. Its two readings that other
+// languages disagree on are refused rather than chosen: a negated base,
+// -x ** 2, and a chain, a ** b ** c (SYNTAX.md §14).
+func (p *Parser) parsePow(x ast.Expr, start, pos token.Pos) ast.Expr {
+	prec := token.POW.Precedence()
+	text := func(from token.Pos) string { return p.lex.Text(from.Offset, p.tok.Pos.Offset) }
+	yStart := p.tok.Pos
+	y := p.parseBinary(prec + 1)
+	ys := text(yStart)
+	if u, ok := x.(*ast.UnaryExpr); ok && (u.Op == token.SUB || u.Op == token.TILDE) {
+		xs := p.lex.Text(start.Offset+len(u.Op.String()), pos.Offset)
+		p.errorf(u.At, "%s%s ** %s could be read two ways; write %s(%s ** %s) or (%s%s) ** %s", u.Op, xs, ys, u.Op, xs, ys, u.Op, xs, ys)
+	}
+	e := &ast.BinaryExpr{At: pos, Op: token.POW, X: x, Y: y}
+	for p.is(token.POW) {
+		at := p.tok.Pos
+		p.next()
+		zStart := p.tok.Pos
+		z := p.parseBinary(prec + 1)
+		xs := p.lex.Text(start.Offset, pos.Offset)
+		zs := text(zStart)
+		p.errorf(at, "%s ** %s ** %s could be read two ways; write (%s ** %s) ** %s or %s ** (%s ** %s)", xs, ys, zs, xs, ys, zs, xs, ys, zs)
+		e = &ast.BinaryExpr{At: at, Op: token.POW, X: e, Y: z}
+	}
+	return e
 }
 
 func (p *Parser) parseOrFallback() ast.Expr {
@@ -1423,7 +1465,7 @@ func (p *Parser) startsExpr() bool {
 	switch p.tok.Kind {
 	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.FSTRING, token.CMDSTRING,
 		token.RUNE, token.TRUE, token.FALSE, token.NIL, token.LPAREN, token.LBRACK,
-		token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.LARROW,
+		token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.POW, token.LARROW,
 		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE, token.REF, token.WEAK,
 		token.RETURN, token.BREAK, token.CONTINUE:
 		return true
@@ -1448,6 +1490,7 @@ func (p *Parser) parseAs() ast.Expr {
 
 func (p *Parser) parseUnary() ast.Expr {
 	pos := p.tok.Pos
+	p.splitPow()
 	switch p.tok.Kind {
 	case token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.LARROW:
 		op := p.tok.Kind
@@ -1791,7 +1834,7 @@ func (p *Parser) parsePrimary() ast.Expr {
 // `[N]T{...}` rather than a one-element array literal.
 func (p *Parser) startsTypeAfterBracket() bool {
 	switch p.tok.Kind {
-	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.FN:
+	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.POW, token.FN:
 		return true
 	}
 	return false

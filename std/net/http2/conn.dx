@@ -60,6 +60,12 @@ struct Stream {
     // a HEAD.
     handling: bool
     head_only: bool
+    // A client's: the response's body goes to the caller as it
+    // arrives, and its window is given back as the caller reads it.
+    streamed: bool
+    // A server's: the response's body comes a piece at a time, out is
+    // the piece on its way, and the stream ends at finish_feed.
+    feeding: bool
     // When the request must be whole (a server's), and when the
     // response must be sent, by time.now(); 0 for no limit.
     recv_deadline: int
@@ -89,6 +95,8 @@ fn new_stream(id: u32, send_window: int) -> Stream {
         out_trailers: List[Field](),
         handling: false,
         head_only: false,
+        streamed: false,
+        feeding: false,
         recv_deadline: 0,
         send_deadline: 0,
     }
@@ -176,6 +184,14 @@ struct Core {
     // that have their outcome.
     ready: Deque[(u32, http.Request)]
     done: Deque[(u32, Result[http.Response, Error])]
+    // A client's streamed responses: the heads, which come before
+    // their outcome in done, and the pieces of their bodies.
+    heads: Deque[(u32, http.Response)]
+    pieces: Deque[(u32, string)]
+    // A server's fed streams: those whose next piece may be made, and
+    // those that ended before their body did.
+    hungry: Deque[u32]
+    starved: Deque[u32]
 }
 
 fn new_core(server: bool, cfg: Server) -> Core {
@@ -223,6 +239,10 @@ fn new_core(server: bool, cfg: Server) -> Core {
         flood: Flood{ since: time.now(), resets: 0, control: 0, empty: 0 },
         ready: Deque[(u32, http.Request)](),
         done: Deque[(u32, Result[http.Response, Error])](),
+        heads: Deque[(u32, http.Response)](),
+        pieces: Deque[(u32, string)](),
+        hungry: Deque[u32](),
+        starved: Deque[u32](),
     }
 }
 
@@ -328,6 +348,7 @@ fn (c: Core) open_streams() -> size {
 // before it knew is let pass.
 fn (c: mut Core) retire(st: own Stream, by_us: bool) {
     if c.server && st.handling { c.lingering += 1 }
+    if st.feeding { c.starved.push_back(st.id) }
     c.remember(st.id, by_us)
     if c.streams.len() == 0 { c.idle_since = c.now }
 }
@@ -429,9 +450,9 @@ fn (c: mut Core) pump() {
                 continue
             }
             let last = st.out_pos + n == st.out.len()
-            let ends = last && st.out_trailers.len() == 0
+            let ends = last && !st.feeding && st.out_trailers.len() == 0
             c.put(frame(frame_data, if ends { flag_end_stream } else { 0 }, id, st.out[st.out_pos..st.out_pos + n]))
-            if last && !ends {
+            if last && !ends && !st.feeding {
                 c.send_headers(id, st.out_trailers, true)
                 st.out_trailers.clear()
             }
@@ -439,7 +460,14 @@ fn (c: mut Core) pump() {
             st.send_window -= n as int
             c.send_window -= n as int
             moved = true
-            if last {
+            if last && st.feeding {
+                // The piece is out: the next may be made.
+                discard c.sendq.remove(i)
+                st.out = ""
+                st.send_deadline = 0
+                c.hungry.push_back(id)
+                c.streams.insert(id, st)
+            } else if last {
                 discard c.sendq.remove(i)
                 st.out = ""
                 c.sent_all(st)
@@ -617,9 +645,14 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
         return
     }
     st.recv_avail -= n
-    st.credit += n
+    // A streamed body's window comes back as the caller reads it
+    // (consumed); its padding at once.
+    st.credit += if st.streamed { n - data.len() as int } else { n }
     if data.len() == 0 && !end { c.count(2) }
-    if !st.dropped {
+    if st.streamed && !st.dropped {
+        st.body_len += data.len()
+        if data.len() > 0 { c.pieces.push_back((id, data.copy())) }
+    } else if !st.dropped {
         if st.body_len + data.len() > c.http.max_body {
             if c.server {
                 c.answer(st, http.response(413, "payload too large\n"))
@@ -666,7 +699,7 @@ fn (c: mut Core) message_end(st: own Stream) {
         c.stream_error(id, protocol_error)
         return
     }
-    let body = if s.body.len() == 1 { (s.body.get(0) or "").copy() } else { strings.join(s.body, "") }
+    let body = if s.streamed { "" } else if s.body.len() == 1 { (s.body.get(0) or "").copy() } else { strings.join(s.body, "") }
     s.body.clear()
     if c.server {
         s.handling = true
@@ -1219,7 +1252,12 @@ fn (c: mut Core) response_head(id: u32, fields: List[Field], end: bool, overflow
     st.status = status
     st.headers = head.headers.copy()
     st.declared = head.declared
-    if st.declared > 0 && st.declared as size > c.http.max_body && !st.head_only {
+    if st.streamed {
+        let mut resp = http.response(status, "")
+        resp.headers = head.headers.copy()
+        c.heads.push_back((id, resp))
+    }
+    if st.declared > 0 && st.declared as size > c.http.max_body && !st.head_only && !st.streamed {
         c.rst(id, cancel)
         c.done.push_back((id, Err(Http(err: http.Error.BodyTooLarge(limit: c.http.max_body)))))
         c.retire(st, true)
@@ -1243,12 +1281,15 @@ fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
         Ok(_)  => r.status >= 200
         Err(_) => false
     }
-    // A streaming response is HTTP/1.1's only, for now.
-    if r.refuse_take_over() || !sound || r.is_streaming() { r = http.response(500, "internal server error\n") }
+    if r.refuse_take_over() || !sound { r = http.response(500, "internal server error\n") }
+    let bodiless = r.status == 204 || r.status == 304
+    if r.is_streaming() {
+        c.answer_fed(s, r, bodiless)
+        return
+    }
     let mut fields = List[Field]()
     fields.push(Field{ name: ":status", value: f"{r.status}", sensitive: false })
     push_headers(&fields, r.headers)
-    let bodiless = r.status == 204 || r.status == 304
     if !r.headers.contains("Content-Length") && !bodiless { fields.push(Field{ name: "content-length", value: f"{r.body.len()}", sensitive: false }) }
     if r.body.len() > 0 && !r.headers.contains("Content-Type") { fields.push(Field{ name: "content-type", value: "text/plain; charset=utf-8", sensitive: false }) }
     // Trailers follow a body, so a HEAD, a 204 and a 304 go without.
@@ -1270,6 +1311,82 @@ fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
     c.pump()
 }
 
+// A server's: the head of a streaming response, whose body comes
+// from the handler's task a piece at a time (give), each asked for
+// once the one before is out (hungry), until finish_feed. A HEAD, a
+// 204 and a 304 end with the head, and their producer is not asked
+// (starved).
+fn (c: mut Core) answer_fed(st: own Stream, r: http.Response, bodiless: bool) {
+    let mut s = st
+    let mut fields = List[Field]()
+    fields.push(Field{ name: ":status", value: f"{r.status}", sensitive: false })
+    push_headers(&fields, r.headers)
+    if bodiless || s.head_only {
+        c.send_headers(s.id, fields, true)
+        c.starved.push_back(s.id)
+        c.sent_all(s)
+        return
+    }
+    c.send_headers(s.id, fields, false)
+    push_headers(&s.out_trailers, r.trailers)
+    s.feeding = true
+    s.out = ""
+    s.out_pos = 0
+    c.hungry.push_back(s.id)
+    c.streams.insert(s.id, s)
+}
+
+// A server's: the next piece of a fed stream's body, sent within the
+// windows and under its own write timeout. False when the stream is
+// gone.
+fn (c: mut Core) give(id: u32, piece: string) -> bool {
+    let mut st = c.streams.remove(id) or return false
+    if !st.feeding || piece.len() == 0 {
+        if st.feeding { c.hungry.push_back(id) }
+        c.streams.insert(id, st)
+        return true
+    }
+    st.out = piece.copy()
+    st.out_pos = 0
+    if c.write_timeout > 0 as time.Duration { st.send_deadline = c.now + c.write_timeout.nanos() }
+    c.sendq.push(id)
+    c.streams.insert(id, st)
+    c.pump()
+    return true
+}
+
+// A server's: the end of a fed stream's body, with its trailers; or,
+// when failed, a reset, which the client reads as a body cut short.
+fn (c: mut Core) finish_feed(id: u32, failed: bool) {
+    let mut st = c.streams.remove(id) or return
+    st.feeding = false
+    if failed {
+        c.streams.insert(id, st)
+        c.stream_error(id, internal_error)
+        return
+    }
+    if st.out_trailers.len() > 0 {
+        c.send_headers(id, st.out_trailers, true)
+        st.out_trailers.clear()
+    } else {
+        c.put(frame(frame_data, flag_end_stream, id, ""))
+    }
+    c.sent_all(st)
+}
+
+// A client's: the caller has read n more bytes of a streamed body,
+// whose window is given back once half of it is.
+fn (c: mut Core) consumed(id: u32, n: int) {
+    let mut st = c.streams.remove(id) or return
+    st.credit += n
+    if !st.recv_closed && st.credit * 2 >= default_window {
+        c.put(frame(frame_window_update, 0, id, u32_payload(st.credit as u32)))
+        st.recv_avail += st.credit
+        st.credit = 0
+    }
+    c.streams.insert(id, st)
+}
+
 // A server's: a handler has returned.
 fn (c: mut Core) respond(id: u32, resp: http.Response) {
     let mut st = match c.streams.remove(id) {
@@ -1287,6 +1404,12 @@ fn (c: mut Core) respond(id: u32, resp: http.Response) {
 // A client's: opens a stream for a request and returns its number.
 // The request is one http checked (Client.outgoing).
 fn (c: mut Core) request(req: http.Request) -> Result[u32, Error] {
+    return c.open_stream(req, false)
+}
+
+// request, for a response whose body goes to the caller as it arrives
+// (streamed) when streamed is true.
+fn (c: mut Core) open_stream(req: http.Request, streamed: bool) -> Result[u32, Error] {
     if c.dead || c.goaway_recv || c.goaway_sent || c.next_id > 0x7fffffff { return Err(Unprocessed) }
     let id = c.next_id
     c.next_id += 2
@@ -1307,6 +1430,7 @@ fn (c: mut Core) request(req: http.Request) -> Result[u32, Error] {
     }
     let mut st = new_stream(id, c.peer_window)
     st.head_only = req.method == "HEAD"
+    st.streamed = streamed
     c.idle_since = 0
     c.send_headers(id, fields, !has_body)
     if !has_body {

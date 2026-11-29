@@ -317,6 +317,59 @@ static void dx_sim_seed(void) {
 }
 #endif
 
+/* A program built for an x86-64 level (deox build -cpu, docs/simd.md)
+ * runs only where the CPU has what the level promises: the compiler
+ * may use any of it anywhere. What the C compiler was told is in its
+ * macros, -march=x86-64-v3 or $DEOX_CFLAGS's own, and this asks cpuid
+ * for each before main, rather than let the program die of an illegal
+ * instruction. The function itself is built for the baseline, and does
+ * its own cpuid: nothing it runs may need the level. A constructor of
+ * the first priority, it runs before the others. */
+#if defined(__x86_64__) && defined(__SSE4_2__)
+#if defined(__AVX512F__)
+#define DX_CPU_LEVEL "x86-64-v4"
+#elif defined(__AVX2__)
+#define DX_CPU_LEVEL "x86-64-v3"
+#else
+#define DX_CPU_LEVEL "x86-64-v2"
+#endif
+__attribute__((constructor(101), target("arch=x86-64"))) static void dx_cpu_level(void) {
+	uint32_t a, b, c, d, max, c1, b7 = 0, c81 = 0, xcr0 = 0;
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0), "c"(0));
+	max = a;
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c1), "=d"(d) : "a"(1), "c"(0));
+	if (max >= 7) __asm__ volatile("cpuid" : "=a"(a), "=b"(b7), "=c"(c), "=d"(d) : "a"(7), "c"(0));
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x80000000), "c"(0));
+	if (a >= 0x80000001) __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c81), "=d"(d) : "a"(0x80000001), "c"(0));
+	if (c1 & (1u << 27)) {
+		uint32_t hi;
+		__asm__ volatile("xgetbv" : "=a"(xcr0), "=d"(hi) : "c"(0));
+	}
+	struct { const char *name; bool has; } need[] = {
+		{"cx16", c1 & (1u << 13)}, {"popcnt", c1 & (1u << 23)}, {"sse3", c1 & 1u},
+		{"ssse3", c1 & (1u << 9)}, {"sse4.1", c1 & (1u << 19)}, {"sse4.2", c1 & (1u << 20)},
+		{"lahf", c81 & 1u},
+#if defined(__AVX2__)
+		/* The ymm registers saved by the system, too (XCR0's bits 1, 2). */
+		{"avx", (c1 & (1u << 28)) && (xcr0 & 6) == 6}, {"avx2", b7 & (1u << 5)},
+		{"bmi1", b7 & (1u << 3)}, {"bmi2", b7 & (1u << 8)}, {"f16c", c1 & (1u << 29)},
+		{"fma", c1 & (1u << 12)}, {"lzcnt", c81 & (1u << 5)}, {"movbe", c1 & (1u << 22)},
+#endif
+#if defined(__AVX512F__)
+		{"avx512f", (b7 & (1u << 16)) && (xcr0 & 0xe6) == 0xe6}, {"avx512bw", b7 & (1u << 30)},
+		{"avx512cd", b7 & (1u << 28)}, {"avx512dq", b7 & (1u << 17)}, {"avx512vl", b7 & (1u << 31)},
+#endif
+	};
+	for (size_t i = 0; i < sizeof need / sizeof need[0]; i++) {
+		if (!need[i].has) {
+			fprintf(stderr, "panic: this program is built for %s (deox build -cpu), and this CPU has no %s\n", DX_CPU_LEVEL, need[i].name);
+			fflush(stderr);
+			abort();
+		}
+	}
+}
+#endif
+
 void dx_init(int argc, char **argv) {
 	dx_argc = argc;
 	dx_argv = argv;
@@ -366,10 +419,23 @@ __attribute__((noreturn)) void dx_xl_panic(void) {
 	dx_panic_cstr("exclusivity violation: the object is modified through a ref mut handle while a borrow through another handle is live");
 }
 
+/* On Android a panic's message goes to logcat as well: an app's
+ * standard error goes nowhere. The trace stays on standard error, which
+ * a test run through adb shows. */
+#if defined(__ANDROID__)
+#include <android/log.h>
+static void dx_panic_log(const char *msg, int len) {
+	__android_log_print(ANDROID_LOG_FATAL, "deox", "panic: %.*s", len, msg);
+}
+#else
+#define dx_panic_log(msg, len) ((void)0)
+#endif
+
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	DX_FX_CHECK(4, "panics");
 	fflush(stdout);
 	fprintf(stderr, "panic: %s\n", msg);
+	dx_panic_log(msg, (int)strlen(msg));
 	fflush(stderr);
 	dx_backtrace();
 	dx_unwind();
@@ -383,6 +449,7 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 	DX_FX_CHECK(4, "panics");
 	fflush(stdout);
 	fprintf(stderr, "panic: %.*s\n", (int)msg.len, dx_str_data(msg));
+	dx_panic_log(dx_str_data(msg), (int)msg.len);
 	fflush(stderr);
 	dx_backtrace();
 	dx_unwind();
@@ -617,8 +684,8 @@ struct dx_task {
 	void *wait_on;
 	uintptr_t task_fp;
 	volatile bool swapping;
-	dx_atomic *scope; /* the task scope's cancellation flag (dx_spawn_scoped), or NULL */
-	dx_chan *stop;    /* and its stop channel, closed when the flag is set */
+	dx_scope *scope; /* the task scope's node (dx_spawn_scoped), or NULL */
+	dx_chan *stop;    /* and its stop channel, read at every park */
 	/* runtime.main_thread: how deep the task is in calls of it, while it
 	 * holds the program's first thread or waits for it (dx_host);
 	 * host_next links the waiters. */
@@ -1457,6 +1524,114 @@ void dx_spawn(void (*fn)(void *), void *ctx) {
 	dx_ready(dx_task_new(fn, ctx, dx_sched.stack_size));
 }
 
+/* A task scope's node (deox.h). The links of the tree are under one
+ * lock: scopes are made and ended far less often than they are waited
+ * on, and a cancel walks a subtree under it, closing each stop. A child
+ * holds a count on its parent while it is linked. */
+struct dx_scope {
+	dx_hdr hdr;
+	int reason;          /* under dx_scope_mu */
+	int64_t deadline_ns; /* under dx_scope_mu */
+	dx_chan *stop;
+	struct dx_scope *parent, *kids, *next, *prev;
+	bool ended;
+};
+
+static pthread_mutex_t dx_scope_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static bool dx_scope_cancel_locked(dx_scope *s, int reason) {
+	if (s->reason != 0 || s->ended) return false;
+	s->reason = reason;
+	dx_chan_close(s->stop);
+	for (dx_scope *k = s->kids; k != NULL; k = k->next) dx_scope_cancel_locked(k, reason);
+	return true;
+}
+
+dx_scope *dx_scope_new(dx_size stop_elem) {
+	dx_scope *s = calloc(1, sizeof *s);
+	if (s == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(&s->hdr);
+	s->stop = dx_chan_new(stop_elem, 0, NULL);
+	dx_scope *p = dx_task_scope();
+	if (p == NULL) return s;
+	pthread_mutex_lock(&dx_scope_mu);
+	s->parent = p;
+	dx_inc(&p->hdr);
+	s->next = p->kids;
+	if (p->kids != NULL) p->kids->prev = s;
+	p->kids = s;
+	s->deadline_ns = p->deadline_ns;
+	if (p->reason != 0) dx_scope_cancel_locked(s, p->reason);
+	pthread_mutex_unlock(&dx_scope_mu);
+	return s;
+}
+
+bool dx_scope_cancel(dx_scope *s, int reason) {
+	pthread_mutex_lock(&dx_scope_mu);
+	bool won = dx_scope_cancel_locked(s, reason);
+	pthread_mutex_unlock(&dx_scope_mu);
+	return won;
+}
+
+int dx_scope_reason(dx_scope *s) {
+	if (s == NULL) return 0;
+	pthread_mutex_lock(&dx_scope_mu);
+	int r = s->reason;
+	pthread_mutex_unlock(&dx_scope_mu);
+	return r;
+}
+
+int64_t dx_scope_deadline(dx_scope *s) {
+	if (s == NULL) return 0;
+	pthread_mutex_lock(&dx_scope_mu);
+	int64_t d = s->deadline_ns;
+	pthread_mutex_unlock(&dx_scope_mu);
+	return d;
+}
+
+void dx_scope_shorten(dx_scope *s, int64_t at_ns) {
+	pthread_mutex_lock(&dx_scope_mu);
+	if (s->deadline_ns == 0 || at_ns < s->deadline_ns) s->deadline_ns = at_ns;
+	pthread_mutex_unlock(&dx_scope_mu);
+}
+
+void dx_scope_end(dx_scope *s) {
+	pthread_mutex_lock(&dx_scope_mu);
+	dx_scope *p = s->parent;
+	if (s->ended) p = NULL;
+	if (!s->ended) {
+		s->ended = true;
+		if (s->reason == 0) dx_chan_close(s->stop);
+		if (p != NULL) {
+			if (s->prev != NULL) s->prev->next = s->next;
+			else p->kids = s->next;
+			if (s->next != NULL) s->next->prev = s->prev;
+			s->parent = s->next = s->prev = NULL;
+		}
+	}
+	pthread_mutex_unlock(&dx_scope_mu);
+	if (p != NULL) dx_scope_drop(p);
+}
+
+dx_chan *dx_scope_stop(dx_scope *s) { return s->stop; }
+
+dx_scope *dx_scope_copy(dx_scope *s) {
+	dx_inc(&s->hdr);
+	return s;
+}
+
+void dx_scope_share(dx_scope *s) {
+	dx_share(&s->hdr);
+	dx_share(&s->stop->hdr);
+}
+
+void dx_scope_drop(dx_scope *s) {
+	if (!dx_dec(&s->hdr)) return;
+	dx_scope_end(s);
+	dx_chan_drop(s->stop);
+	free(s);
+}
+
 typedef struct {
 	dx_task_closure f;
 	dx_wg *running;
@@ -1468,35 +1643,30 @@ static void dx_task_closure_run(void *p) {
 	s.f.fn(s.f.env);
 	dx_task *t = dx_current();
 	if (t->gc.nroots > 0) dx_collect_cycles();
-	dx_atomic *flag = t->scope;
-	dx_chan *stop = t->stop;
+	dx_scope *scope = t->scope;
 	t->scope = NULL;
 	t->stop = NULL;
 	if (s.f.drop) s.f.drop(s.f.env);
-	dx_chan_drop(stop);
+	dx_scope_drop(scope);
 	dx_wg_add(s.running, -1);
 	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
-	if (dx_dec(&flag->hdr)) free(flag);
 }
 
-void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope, dx_chan *stop) {
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 	dx_scoped *p = malloc(sizeof *p);
 	if (p == NULL) dx_panic_cstr("out of memory");
 	p->f = f;
 	p->running = running;
 	dx_share(&running->hdr);
 	dx_inc(&running->hdr);
-	dx_share(&scope->hdr);
-	dx_inc(&scope->hdr);
-	dx_share(&stop->hdr);
-	dx_inc(&stop->hdr);
+	dx_scope_share(scope);
 	dx_task *t = dx_task_new(dx_task_closure_run, p, dx_sched.stack_size);
-	t->scope = scope;
-	t->stop = stop;
+	t->scope = dx_scope_copy(scope);
+	t->stop = scope->stop;
 	dx_ready(t);
 }
 
-dx_atomic *dx_task_scope(void) {
+dx_scope *dx_task_scope(void) {
 	dx_worker *w = dx_worker_now();
 	return w == NULL || w->current == NULL ? NULL : w->current->scope;
 }
@@ -1505,6 +1675,7 @@ dx_chan *dx_task_stop(void) {
 	dx_worker *w = dx_worker_now();
 	return w == NULL || w->current == NULL ? NULL : w->current->stop;
 }
+
 
 /* The task's stack and its size name the stack it is running on, which
  * is what the prologue check and the panic trace go by, so they are

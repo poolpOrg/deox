@@ -47,7 +47,8 @@ type running struct {
 	cc             *Compiler
 	stdout, stderr *os.File
 	host           *host
-	live           []value // what the next input sees, in the order it is passed
+	live           []value     // what the next input sees, in the order it is passed
+	consts         []fastValue // what the next input sees that the host does not hold yet
 }
 
 // Start makes the session run its inputs as well as check them: each
@@ -65,11 +66,13 @@ func (s *Session) Running() bool { return s.run != nil }
 // last first, so that their values are dropped in the order nested
 // blocks end, and exits.
 func (s *Session) Quit() {
-	if s.run == nil || s.run.host == nil {
+	if s.run == nil {
 		return
 	}
-	s.run.host.quit()
-	s.run.host, s.run.live = nil, nil
+	if s.run.host != nil {
+		s.run.host.quit()
+	}
+	s.run.host, s.run.live, s.run.consts = nil, nil, nil
 }
 
 // program is an input's program: the session's declarations, and the
@@ -77,6 +80,7 @@ func (s *Session) Quit() {
 type program struct {
 	f      *file
 	params []value
+	consts []fastValue // declared from their literals before the input, and passed on
 	next   []value
 	shows  []string // the names whose values are shown after the input's statements, by line
 	never  bool     // the input is an expression of type never, panic(...), and ends the function
@@ -135,6 +139,9 @@ func assembleInput(decls []*decl, st *stmt, p *program) {
 	f.synth("fn " + inputFunc + "(" + list(params, value.param) + ") -> Result[(), Error] {")
 	for _, a := range aliases {
 		f.synth(a)
+	}
+	for _, c := range p.consts {
+		f.synth("let " + c.name + ": " + c.typ.String() + " = " + c.lit)
 	}
 	f.synth("{")
 	if p.never {
@@ -284,6 +291,13 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 			p.next = append(p.next, v)
 		}
 	}
+	// The values the fast path computed are handed to the host here.
+	p.consts = r.consts
+	for _, c := range r.consts {
+		if !hidden[c.name] {
+			p.next = append(p.next, value{name: c.name, typ: c.typ})
+		}
+	}
 	p.next = append(p.next, own...)
 	if st.show {
 		shown = append(shown, shownType(info, st.input, s))
@@ -332,7 +346,7 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 	case failed:
 		return nil, errs, false
 	}
-	r.live = p.next
+	r.live, r.consts = p.next, nil
 	if st.show {
 		t := shown[0]
 		if t == nil {
@@ -399,6 +413,11 @@ func (s *Session) liveWith(name string) []string {
 			names = append(names, v.name)
 		}
 	}
+	for _, c := range s.run.consts {
+		if w.MatchString(c.typ.String()) {
+			names = append(names, c.name)
+		}
+	}
 	return names
 }
 
@@ -411,7 +430,10 @@ func (s *Session) restarted() string {
 	for _, v := range s.run.live {
 		names = append(names, v.name)
 	}
-	s.run.host, s.run.live = nil, nil
+	for _, c := range s.run.consts {
+		names = append(names, c.name)
+	}
+	s.run.host, s.run.live, s.run.consts = nil, nil, nil
 	s.gone = append(s.gone, s.stmts...)
 	s.stmts = nil
 	if len(names) == 0 {

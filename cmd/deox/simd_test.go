@@ -1,0 +1,77 @@
+package main
+
+import (
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/poolpOrg/deox/internal/target"
+)
+
+// TestSimdWasm builds ok/simd.dx for wasi/wasm32, whose Simd is
+// WebAssembly's 128-bit vectors (-msimd128, docs/simd.md), and runs it
+// under wasmtime: it prints what the build for this machine prints.
+func TestSimdWasm(t *testing.T) {
+	wasmReady(t)
+	cache, dir := t.TempDir(), t.TempDir()
+	src, _ := filepath.Abs("../../internal/checker/testdata/ok/simd.dx")
+	native, mod := filepath.Join(dir, "simd"), filepath.Join(dir, "simd.wasm")
+	if out, errs, code := cli(t, cache, dir, "", "build", "-o", native, src); code != 0 {
+		t.Fatalf("deox build: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
+		t.Fatalf("deox build -target wasi/wasm32: exit %d\n%s%s", code, out, errs)
+	}
+	want, err := exec.Command(native).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, want)
+	}
+	got, err := exec.Command("wasmtime", "run", mod).CombinedOutput()
+	if err != nil || string(got) != string(want) {
+		t.Errorf("under wasmtime (%v):\n%s\nwant:\n%s", err, got, want)
+	}
+}
+
+// TestCPULevel checks -cpu: a level the driver does not know, and a
+// level for a target that is not amd64, are refused; a program built
+// for x86-64-v3 runs under qemu on a CPU that has AVX2, and on one that
+// has only x86-64-v2's, under either backend, panics before main
+// with what the CPU lacks instead of dying of an illegal instruction.
+func TestCPULevel(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	hello, _ := filepath.Abs("../../examples/hello/hello.dx")
+	if _, errs, code := cli(t, cache, dir, "", "build", "-cpu=x86-64-v9", "-o", filepath.Join(dir, "x"), hello); code != 2 || !strings.Contains(errs, "x86-64-v2, x86-64-v3 or x86-64-v4") {
+		t.Errorf("-cpu=x86-64-v9: exit %d\n%s", code, errs)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "build", "-cpu=x86-64-v3", "-target", "linux/arm64", "-o", filepath.Join(dir, "x"), hello); code != 2 || !strings.Contains(errs, "names an x86-64 level, and the target is linux/arm64") {
+		t.Errorf("-cpu=x86-64-v3 -target linux/arm64: exit %d\n%s", code, errs)
+	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the levels are run under qemu-x86_64 on linux/amd64")
+	}
+	emu := crossRunner(target.Target{OS: "linux", Arch: "amd64"})
+	if emu == "" {
+		t.Skip("no qemu-x86_64 to run the levels under")
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			if _, err := exec.LookPath("clang"); backend == "llvm" && err != nil {
+				t.Skip("no clang")
+			}
+			bin := filepath.Join(dir, "hello-v3-"+backend)
+			if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-cpu=x86-64-v3", "-o", bin, hello); code != 0 {
+				t.Fatalf("deox build -cpu=x86-64-v3: exit %d\n%s%s", code, out, errs)
+			}
+			out, err := exec.Command(emu, "-cpu", "max", bin).CombinedOutput()
+			if err != nil || !strings.Contains(string(out), "hello") {
+				t.Errorf("on a CPU with AVX2 (%v):\n%s", err, out)
+			}
+			out, err = exec.Command(emu, "-cpu", "Nehalem", bin).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "panic: this program is built for x86-64-v3 (deox build -cpu), and this CPU has no avx") {
+				t.Errorf("on an x86-64-v2 CPU (%v):\n%s", err, out)
+			}
+		})
+	}
+}

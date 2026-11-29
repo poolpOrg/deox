@@ -54,7 +54,7 @@ struct dx_task {
 	bool started, done;
 	int64_t wake;           /* a sleeper's deadline */
 	dx_task *next;          /* in the run queue or among the sleepers */
-	dx_atomic *scope;       /* the task scope's cancellation flag, or NULL (deox.h) */
+	dx_scope *scope;        /* the task scope's node, or NULL (deox.h) */
 	dx_chan *stop;          /* and its stop channel */
 };
 
@@ -98,6 +98,9 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg) {
  * Asyncify, the code before the import does not run again on the
  * rewind: what is after it does. */
 static __attribute__((noinline)) void dx_wasm_park(void) {
+	/* JavaScript called in, through an export or a js.Func, and its
+	 * frames are below: no unwind can save them (docs/js.md). */
+	if (dx_js_depth > 0) dx_panic_cstr("a function JavaScript called would park, which it cannot: JavaScript is below it on the stack; start a task, with js.promise, for what waits");
 	dx_task *t = dx_wasm_cur;
 	t->sp = dx_wasm_get_sp();
 	dx_wasm_unwinding = 1;
@@ -115,6 +118,114 @@ static void dx_park(int why, void *on, dx_lock_t **mus, int n) {
 
 void dx_spawn(void (*fn)(void *), void *ctx) { dx_ready(dx_task_new(fn, ctx)); }
 
+/* A task scope's node (deox.h). The links of the tree are under one
+ * lock: scopes are made and ended far less often than they are waited
+ * on, and a cancel walks a subtree under it, closing each stop. A child
+ * holds a count on its parent while it is linked. */
+struct dx_scope {
+	dx_hdr hdr;
+	int reason;          /* under dx_scope_mu */
+	int64_t deadline_ns; /* under dx_scope_mu */
+	dx_chan *stop;
+	struct dx_scope *parent, *kids, *next, *prev;
+	bool ended;
+};
+
+static int dx_scope_mu;
+
+static bool dx_scope_cancel_locked(dx_scope *s, int reason) {
+	if (s->reason != 0 || s->ended) return false;
+	s->reason = reason;
+	dx_chan_close(s->stop);
+	for (dx_scope *k = s->kids; k != NULL; k = k->next) dx_scope_cancel_locked(k, reason);
+	return true;
+}
+
+dx_scope *dx_scope_new(dx_size stop_elem) {
+	dx_scope *s = calloc(1, sizeof *s);
+	if (s == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(&s->hdr);
+	s->stop = dx_chan_new(stop_elem, 0, NULL);
+	dx_scope *p = dx_task_scope();
+	if (p == NULL) return s;
+	(void)dx_scope_mu;
+	s->parent = p;
+	dx_inc(&p->hdr);
+	s->next = p->kids;
+	if (p->kids != NULL) p->kids->prev = s;
+	p->kids = s;
+	s->deadline_ns = p->deadline_ns;
+	if (p->reason != 0) dx_scope_cancel_locked(s, p->reason);
+	(void)dx_scope_mu;
+	return s;
+}
+
+bool dx_scope_cancel(dx_scope *s, int reason) {
+	(void)dx_scope_mu;
+	bool won = dx_scope_cancel_locked(s, reason);
+	(void)dx_scope_mu;
+	return won;
+}
+
+int dx_scope_reason(dx_scope *s) {
+	if (s == NULL) return 0;
+	(void)dx_scope_mu;
+	int r = s->reason;
+	(void)dx_scope_mu;
+	return r;
+}
+
+int64_t dx_scope_deadline(dx_scope *s) {
+	if (s == NULL) return 0;
+	(void)dx_scope_mu;
+	int64_t d = s->deadline_ns;
+	(void)dx_scope_mu;
+	return d;
+}
+
+void dx_scope_shorten(dx_scope *s, int64_t at_ns) {
+	(void)dx_scope_mu;
+	if (s->deadline_ns == 0 || at_ns < s->deadline_ns) s->deadline_ns = at_ns;
+	(void)dx_scope_mu;
+}
+
+void dx_scope_end(dx_scope *s) {
+	(void)dx_scope_mu;
+	dx_scope *p = s->parent;
+	if (s->ended) p = NULL;
+	if (!s->ended) {
+		s->ended = true;
+		if (s->reason == 0) dx_chan_close(s->stop);
+		if (p != NULL) {
+			if (s->prev != NULL) s->prev->next = s->next;
+			else p->kids = s->next;
+			if (s->next != NULL) s->next->prev = s->prev;
+			s->parent = s->next = s->prev = NULL;
+		}
+	}
+	(void)dx_scope_mu;
+	if (p != NULL) dx_scope_drop(p);
+}
+
+dx_chan *dx_scope_stop(dx_scope *s) { return s->stop; }
+
+dx_scope *dx_scope_copy(dx_scope *s) {
+	dx_inc(&s->hdr);
+	return s;
+}
+
+void dx_scope_share(dx_scope *s) {
+	dx_share(&s->hdr);
+	dx_share(&s->stop->hdr);
+}
+
+void dx_scope_drop(dx_scope *s) {
+	if (!dx_dec(&s->hdr)) return;
+	dx_scope_end(s);
+	dx_chan_drop(s->stop);
+	free(s);
+}
+
 typedef struct {
 	dx_task_closure f;
 	dx_wg *running;
@@ -125,36 +236,32 @@ static void dx_task_closure_run(void *p) {
 	free(p);
 	s.f.fn(s.f.env);
 	dx_task *t = dx_wasm_cur;
-	dx_atomic *flag = t->scope;
-	dx_chan *stop = t->stop;
+	dx_scope *scope = t->scope;
 	t->scope = NULL;
 	t->stop = NULL;
 	if (s.f.drop) s.f.drop(s.f.env);
-	dx_chan_drop(stop);
+	dx_scope_drop(scope);
 	dx_wg_add(s.running, -1);
 	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
-	if (dx_dec(&flag->hdr)) free(flag);
 }
 
-void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope, dx_chan *stop) {
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 	dx_scoped *p = malloc(sizeof *p);
 	if (p == NULL) dx_panic_cstr("out of memory");
 	p->f = f;
 	p->running = running;
 	dx_share(&running->hdr);
 	dx_inc(&running->hdr);
-	dx_share(&scope->hdr);
-	dx_inc(&scope->hdr);
-	dx_share(&stop->hdr);
-	dx_inc(&stop->hdr);
+	dx_scope_share(scope);
 	dx_task *t = dx_task_new(dx_task_closure_run, p);
-	t->scope = scope;
-	t->stop = stop;
+	t->scope = dx_scope_copy(scope);
+	t->stop = scope->stop;
 	dx_ready(t);
 }
 
-dx_atomic *dx_task_scope(void) { return dx_wasm_cur == NULL ? NULL : dx_wasm_cur->scope; }
+dx_scope *dx_task_scope(void) { return dx_wasm_cur == NULL ? NULL : dx_wasm_cur->scope; }
 dx_chan *dx_task_stop(void) { return dx_wasm_cur == NULL ? NULL : dx_wasm_cur->stop; }
+
 
 void dx_yield(void) {
 	dx_ready(dx_wasm_cur);

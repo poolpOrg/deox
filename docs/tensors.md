@@ -442,7 +442,9 @@ Each step stands alone, with its own test:
    the row once for four and leaves each element's order as `dot`'s;
    takes 64 columns to a block; and above `m * k * n` of 2^21 splits the
    rows into at most 16 parts across a task scope, which shares the
-   operands through one `ref` and copies nothing per task. `sum` is
+   operands through one `ref` and copies nothing per task
+   (kernels_tasks.dx; on `os = "none"`, which has no tasks,
+   kernels_flat.dx computes the rows in one pass). `sum` is
    the same with `+`; `max` takes the lanes' max and then one lane's
    with each element of the tail, so a NaN is passed over and `-0.0`
    is below `0.0` on every target, where the scalar `max` keeps the
@@ -469,6 +471,33 @@ Each step stands alone, with its own test:
    against central differences in `f64`; a two-layer network that
    learns XOR from a fixed seed (`std/math/random`) in a set number of
    steps; a stale `Var` and one of another tape panic.
+
+   *Done.* std/tensor/grad is the package, with every name above and
+   `scale`, `neg`, `sub` and `div`; std/tensor gains `randn(shape,
+   &rng)`, which the example above uses. What building it settled: a
+   `Var` holds the tape's identity, its node's index and the epoch the
+   node was made in, which `rewind` ends, so a `Var` of a dropped node
+   is caught even when a new node has taken its index; the identities
+   come from a package-level `sync.AtomicInt`, the one way std has to
+   count across tapes, so the package is not built for `os = "none"`
+   (internal/checker/none_test.go lists it); `cross_entropy(logits,
+   labels)` takes the class of each row as a `[]size`, PyTorch's
+   convention, its rule softmax less one-hot over the rows; `sum`,
+   `mean`, `mse` and `cross_entropy` give a tensor of shape `[]`, and
+   `backward` refuses a loss of more than one element, naming
+   `g.sum(x)` or `g.mean(x)`; a parameter the loss does not reach gets
+   a gradient of zeros, so `step_sgd` and `grad` need no case for it;
+   and the panic of a misused `Var` is two messages, one for another
+   tape and one for a dropped node, each naming the operation. Tested
+   by std/tensor/grad/grad_test.dx: every operation's gradient against
+   central differences in `f64`, through a weighted sum so that each
+   element has a gradient of its own, a value used twice, a custom
+   operation and a chain of them; a network of 8 tanh units that
+   learns XOR from `random.seed(42)` in 2000 steps of SGD; a
+   parameter the loss does not reach; a rewind that keeps the
+   parameters; and the messages of the refusals, read from the
+   function that makes them. ok/gradstale.dx, under `TestPrograms`, is
+   a program that dies of a stale `Var`. SPEC §8.2 lists the package.
 6. **`f16` and `bf16` elements**, after #79: `Tensor[f16]` and
    `Tensor[bf16]` as storage, `to[f32]()` and back, and the kernels
    converting a block of lanes at a time. Test: round trips over every

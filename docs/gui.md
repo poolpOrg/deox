@@ -322,6 +322,29 @@ Each step stands alone, with its own test:
    `PATH` in the driver's tests, a header that only its `--cflags`
    find, every error above, and `framework:Foundation` linked on
    darwin.
+
+   *Done.* `internal/target` splits a link line (`SplitLink`), asks
+   pkg-config once a process for each package (`PkgConfig`, which
+   reads `$PKG_CONFIG`), and turns a program's lines into the
+   compiler's and the linker's flags (`LinkFlags`), which the driver,
+   the test runner and the REPL use where they wrote `-l` before. The
+   checker refuses an unknown prefix, a prefix with nothing after it,
+   `framework:` for a system other than darwin, and a package
+   pkg-config does not find, with its message and the `apt` or `brew`
+   command (`checkLink`); a freestanding or WebAssembly build is left
+   to the driver, which refuses every link line there. A header import
+   gets the `--cflags` of the packages its importer links, both to find
+   the header and to bind it. The units are compiled with them, and the
+   executable's cache key holds both sets of flags. A c-archive's
+   header writes the flags in its "link with" comment. Tests:
+   `internal/target`'s `TestSplitLink` and `TestLinkFlags`, the
+   checker's `TestLinkErrors` (every error, and the lines that are not
+   one) and `TestHeaderPkgConfig` (a header only `--cflags` find), and
+   the driver's `TestLinkPkgConfig` (a fake `pkg-config` on `PATH`, a
+   header and a static library it alone knows the place of, run, and an
+   unknown package) and `TestLinkFramework` (`framework:Foundation` on
+   darwin). The prefixes are spelled in the string, so the grammar,
+   the formatter and the tree-sitter grammar are unchanged.
 3. **`deox build -gui`.** In `cmd/deox`, SPEC §10. Test: the
    windows-cross job checks the subsystem in the PE header.
 4. **`ffi.Handle[T]`.** In `std/ffi`. Test: std/ffi's tests (a round
@@ -356,8 +379,6 @@ Each step stands alone, with its own test:
 - **Where the module lives**: `github.com/poolpOrg/deox-gtk`, or a
   directory of this repository outside std, as long as `deox get` has
   no registry.
-- **The spelling of `link`'s prefixes**: a string keeps the grammar;
-  `link pkg "gtk4"` would be a contextual keyword more.
 - **Callbacks that wait**: a handler that could park, by running each
   callback as a task the event loop waits for, would let a click
   handler read a channel. It needs the toolkit's loop to be re-entered
