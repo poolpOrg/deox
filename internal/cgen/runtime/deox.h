@@ -73,10 +73,13 @@ void dx_memprof_free(void *p);
 void dx_fx_enter(unsigned mask, const char *name);
 void dx_fx_leave(void);
 void dx_fx_check(unsigned eff, const char *what);
+void dx_fx_panicking(void);
 #define DX_FX_ENTER(mask, name) dx_fx_enter((mask), (name))
 #define DX_FX_LEAVE() dx_fx_leave()
 #define DX_FX_CHECK(eff, what) dx_fx_check((eff), (what))
+#define DX_FX_PANICKING() dx_fx_panicking()
 #else
+#define DX_FX_PANICKING() ((void)0)
 #define DX_FX_ENTER(mask, name) ((void)0)
 #define DX_FX_LEAVE() ((void)0)
 #define DX_FX_CHECK(eff, what) ((void)0)

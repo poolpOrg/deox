@@ -433,6 +433,7 @@ static void dx_panic_log(const char *msg, int len) {
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	DX_FX_CHECK(4, "panics");
+	DX_FX_PANICKING();
 	fflush(stdout);
 	fprintf(stderr, "panic: %s\n", msg);
 	dx_panic_log(msg, (int)strlen(msg));
@@ -447,6 +448,7 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
 	DX_FX_CHECK(4, "panics");
+	DX_FX_PANICKING();
 	fflush(stdout);
 	fprintf(stderr, "panic: %.*s\n", (int)msg.len, dx_str_data(msg));
 	dx_panic_log(dx_str_data(msg), (int)msg.len);
@@ -965,6 +967,10 @@ void dx_fx_enter(unsigned mask, const char *name) {
 }
 
 void dx_fx_leave(void) { dx_fx_now()->depth--; }
+
+/* A panic outside @nopanic ends the test: the cleanups that unwinding
+ * runs are its own, not those of the functions that were running. */
+void dx_fx_panicking(void) { dx_fx_now()->depth = 0; }
 
 void dx_fx_check(unsigned eff, const char *what) {
 	struct dx_fx_stack *s = dx_fx_now();

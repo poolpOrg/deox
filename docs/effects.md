@@ -536,7 +536,10 @@ Each step stands alone, with its own test:
    and `eprint` `@realtime`. One that finds the effect in force writes
    `effects: NAME is @EFFECT, but it allocates` (or `frees`, `parks`,
    `panics`, `moves a shared count`, `calls C`, `writes to a file`)
-   and aborts, so the test fails with it. A builtin inlined at its call
+   and aborts, so the test fails with it. A panic outside `@nopanic`
+   empties the stack first: what its unwinding frees is the test's,
+   so a failing `assert`, declared `@noalloc`, is reported as the
+   panic it is. A builtin inlined at its call
    site has no entry, and is seen only through the annotated function
    that calls it; a system call other than these is not seen. Without
    the flag nothing is emitted for it. Tested by `TestEffectsSanitizer` in internal/testrun,
@@ -544,7 +547,7 @@ Each step stands alone, with its own test:
    whose prelude declares `List.push` `@noalloc`: under both backends
    the test whose `@noalloc` function pushes aborts with
    `List.push is @noalloc, but it allocates`, and the one that uses
-   `push_within` passes; and by `TestStdPackagesEffects`, every std
+   `push_within` passes, and a failing `assert` is a plain panic; and by `TestStdPackagesEffects`, every std
    package's tests under the C backend, and under the LLVM backend the
    packages that declare effects (prelude, math, strings,
    encoding/binary, sync, atomic).

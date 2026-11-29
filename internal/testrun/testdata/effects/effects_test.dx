@@ -3,6 +3,7 @@
 // it is not: a push may grow the list. The checker trusts the
 // declaration and accepts fill; at run time the push allocates under
 // fill's promise, and the run aborts naming the builtin that lied.
+import "strings"
 
 @noalloc
 fn fill(xs: mut List[int]) {
@@ -24,4 +25,11 @@ fn keep(xs: mut List[int]) -> bool {
     let mut xs = List[int].with_capacity(4)
     assert(keep(&xs))
     assert(xs.len() == 1)
+}
+
+// assert is declared @noalloc; when it fails, what the panic unwinds is
+// the test's to free, and the failure is the panic.
+@test fn a_failing_assert_is_a_panic() {
+    let s = strings.repeat("x", 3)
+    assert(s.len() == 2, "a plain failure")
 }

@@ -360,8 +360,8 @@ func copyStd(t *testing.T, dir string) string {
 // TestEffectsSanitizer runs testdata/effects under deox test -effects,
 // over a standard library whose List.push is wrongly declared @noalloc:
 // the checker trusts it, and the sanitizer aborts the test that pushes,
-// naming the builtin, while the one that keeps the promise passes. Both
-// backends.
+// naming the builtin, while the one that keeps the promise passes, and a
+// failing assert, declared @noalloc, is the panic it is. Both backends.
 func TestEffectsSanitizer(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
@@ -379,13 +379,17 @@ func TestEffectsSanitizer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", backend, err, out.String())
 		}
-		if res.Passed != 1 || res.Failed != 1 {
-			t.Errorf("%s: want 1 passed, 1 failed; got %d, %d:\n%s", backend, res.Passed, res.Failed, out.String())
+		if res.Passed != 1 || res.Failed != 2 {
+			t.Errorf("%s: want 1 passed, 2 failed; got %d, %d:\n%s", backend, res.Passed, res.Failed, out.String())
 		}
-		for _, want := range []string{"FAIL a_lying_builtin_aborts", "effects: List.push is @noalloc, but it allocates", "ok   an_honest_one_runs"} {
+		for _, want := range []string{"FAIL a_lying_builtin_aborts", "effects: List.push is @noalloc, but it allocates", "ok   an_honest_one_runs",
+			"FAIL a_failing_assert_is_a_panic", "panic: a plain failure"} {
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("%s: output lacks %q:\n%s", backend, want, out.String())
 			}
+		}
+		if strings.Contains(out.String(), "assert is @noalloc") {
+			t.Errorf("%s: a failing assert is reported as breaking its effect:\n%s", backend, out.String())
 		}
 	}
 }
