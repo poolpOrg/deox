@@ -523,6 +523,46 @@ Each step is one pull request with its own tests.
    as structs. Test: grpc's interop `test.proto` and `messages.proto`
    generated and compared with a committed golden file, then used by
    steps 3 and 5's tests in place of the hand-written structs.
+
+   *Done,* in deox-grpc (the `generator` branch), as a protoc plugin,
+   which settles the open choice above. `cmd/protoc-gen-deox` decodes
+   protoc's `CodeGeneratorRequest` with `encoding/protobuf`, through
+   hand-written structs for the part of `descriptor.proto` it reads
+   (`protogen`), and answers with a `.pb.dx` file per `.proto`. The
+   directory protoc writes into is one deox package, so a run writes
+   one proto package, and a type of another package is refused, except
+   `google.protobuf`'s `Timestamp`, `Duration` and `Empty`. Those are
+   structs in a new `wkt` package, with conversions to and from `time`.
+   A message is a struct tagged for the codec, with `Name.new()` for
+   its zero value, since a struct literal names every field. A nested
+   type is `Outer_Inner`. An enum is a named `i32` with a constant per
+   value, in lower case, after the snake-case names of the messages it
+   is declared in. A message field, a proto3 `optional` and each member
+   of a `oneof` are `Option`s, and `repeated` is a `List`. A map is a
+   `Map` where the codec has one for its key and value. Otherwise, for
+   instance with a `sint32` key, it is a `List` of its entry struct,
+   which is the same wire format. A field named like a deox keyword
+   gets an underscore after it (`type_`). A service `Greeter` gives an
+   interface `GreeterServer`, a method per call taking the
+   `grpc.Call`. `greeter(impl)` is the `grpc.Service` that calls each
+   method of `impl` by its name, and `greeter_client(conn)` is a client
+   with a method per call. Leading comments become doc comments, and
+   the output is as `deox fmt` writes it, match arms aligned as it
+   aligns them. proto2 files, groups, and a message that holds itself
+   through an `Option`, which would make a struct of infinite size, are
+   refused with the reason. Through a `List` or a `Map` it is not.
+   grpc's `test.proto`, `messages.proto` and `empty.proto` are committed
+   in `protogen/testdata`, from grpc-proto at 50ff5a33, the revision
+   grpc-go v1.67.1's interop code was generated from. protoc's
+   descriptors for them equal the ones grpc-go embeds, byte for byte.
+   The interop package's messages and `TestService` are now generated
+   from them. `protogen`'s tests check that the generator writes the
+   committed files from the committed descriptor set, and, where
+   protoc is installed, that protoc makes that set from the `.proto`
+   files. They also cover each rule of the mapping and each refusal.
+   With the generated code, `scripts/interop.sh` passes all fourteen
+   cases both ways against grpc-go v1.67.1. `oneof` stays a set of
+   `Option` fields until variants take tags (step 7).
 7. **The rest that servers expect.** Deadlines from the task's
    context once scopes carry them, gzip compression,
    `grpc.health.v1`, keepalive pings, and `oneof` as an enum once

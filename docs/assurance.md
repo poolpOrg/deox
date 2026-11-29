@@ -551,6 +551,24 @@ Each step is one pull request, with its tests:
    a schedule that fuzzes each function for a few minutes and keeps
    the corpus between runs. Test: one run, by hand.
 
+   *Done.* .github/workflows/fuzz.yml runs `scripts/test.sh ci-job
+   fuzz` on one `ubuntu-24.04` runner, Mondays at 04:17 UTC, and not
+   on a fork's schedule. The job fuzzes each of the 30 `@fuzz`
+   functions of std/crypto, in thirteen packages, for `FUZZTIME` (two
+   minutes) one after another, goes on past a failure and fails at the
+   end naming each; `FUZZ_PACKAGES` gives it other directories. The
+   inputs that reach new code, under `$DEOX_CACHE/fuzz`, are restored
+   from the Actions cache before a run and saved after it, failed or
+   not, so a run starts where the last stopped. An input that fails is
+   written to its package's `testdata/fuzz` and uploaded as the
+   `fuzz-failures` artifact, to be committed so that the tests run it
+   from then on. At two minutes a function the run is some seventy
+   minutes a week of a public repository's free Linux minutes.
+   `workflow_dispatch` takes the time per function, and a pull request
+   that changes the workflow runs it at ten seconds a function: that
+   was the run by hand, on the pull request of this step, in eleven
+   minutes, each function 1,024 to 308,224 runs and none failing.
+
 ## Open questions
 
 - **Where `-ct` and fuzzing run.** GitHub's runners are shared and
