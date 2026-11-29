@@ -62,23 +62,50 @@ const char *dx_rt_strerror(int code);
 extern int dx_memprof_on;
 void dx_memprof_alloc(void *p, size_t n);
 void dx_memprof_free(void *p);
+
+/* The sanitizer of `deox test -effects` (docs/effects.md, step 5), in
+ * a build with -DDX_EFFECTS: the entry of a function declared with
+ * effects pushes them with its name on the task's stack of effects, and
+ * what the runtime does that breaks one of the effects there aborts,
+ * naming the innermost function that declared it. The bits are the
+ * checker's: 1 @noblock, 2 @noalloc, 4 @nopanic, 8 @realtime. */
+#ifdef DX_EFFECTS
+void dx_fx_enter(unsigned mask, const char *name);
+void dx_fx_leave(void);
+void dx_fx_check(unsigned eff, const char *what);
+void dx_fx_panicking(void);
+#define DX_FX_ENTER(mask, name) dx_fx_enter((mask), (name))
+#define DX_FX_LEAVE() dx_fx_leave()
+#define DX_FX_CHECK(eff, what) dx_fx_check((eff), (what))
+#define DX_FX_PANICKING() dx_fx_panicking()
+#else
+#define DX_FX_PANICKING() ((void)0)
+#define DX_FX_ENTER(mask, name) ((void)0)
+#define DX_FX_LEAVE() ((void)0)
+#define DX_FX_CHECK(eff, what) ((void)0)
+#endif
+
 static inline void *dx_malloc(size_t n) {
+	DX_FX_CHECK(2, "allocates");
 	void *p = malloc(n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, n);
 	return p;
 }
 static inline void *dx_calloc(size_t count, size_t n) {
+	DX_FX_CHECK(2, "allocates");
 	void *p = calloc(count, n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, count * n);
 	return p;
 }
 static inline void *dx_realloc(void *old, size_t n) {
+	DX_FX_CHECK(2, "allocates");
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_free(old);
 	void *p = realloc(old, n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, n);
 	return p;
 }
 static inline void dx_free(void *p) {
+	if (p != NULL) DX_FX_CHECK(2, "frees");
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_free(p);
 	free(p);
 }
@@ -327,14 +354,33 @@ void dx_wg_add(dx_wg *w, dx_int n);
 void dx_wg_wait(dx_wg *w);
 void dx_wg_free(dx_wg *w);
 
-/* A task of a task scope (std/task, docs/scopes.md) runs a closure and
- * carries the scope's cancellation flag, which task.cancelled() reads,
- * and its stop channel, closed when the flag is set: a receive, a send,
- * a select, a sleep or an I/O wait of the task that would park waits on
- * it too, and completes when it is closed (dx_select). It holds a count
- * on the flag, the channel and the scope's wait group, and when the
- * closure has returned it collects its cycles, forgets the flag and the
- * channel, drops the closure and only then takes itself off the wait group: by
+/* A task scope's node in the runtime (std/task, docs/scopes.md): why it
+ * was cancelled (0 while it is not, 1 cancelled, 2 its deadline), its
+ * deadline as Unix nanoseconds (0 for none), and its stop channel,
+ * closed when it is cancelled or ends. A node made by a task of another
+ * scope is that scope's child: cancelling a node cancels its children,
+ * from the root down, through the links the runtime keeps, and a child
+ * made in a cancelled scope is cancelled at once. dx_scope_end takes a
+ * node out of its parent's children and closes its stop. */
+typedef struct dx_scope dx_scope;
+dx_scope *dx_scope_new(dx_size stop_elem);
+bool dx_scope_cancel(dx_scope *s, int reason);
+int dx_scope_reason(dx_scope *s);
+int64_t dx_scope_deadline(dx_scope *s);
+void dx_scope_shorten(dx_scope *s, int64_t at_ns);
+void dx_scope_end(dx_scope *s);
+dx_chan *dx_scope_stop(dx_scope *s);
+dx_scope *dx_scope_copy(dx_scope *s);
+void dx_scope_share(dx_scope *s);
+void dx_scope_drop(dx_scope *s);
+
+/* A task of a task scope runs a closure and carries the scope's node,
+ * which task.cancelled() reads, and its stop channel: a receive, a
+ * send, a select, a sleep or an I/O wait of the task that would park
+ * waits on it too, and completes when it is closed (dx_select). It
+ * holds a count on the node and on the scope's wait group, and when the
+ * closure has returned it collects its cycles, forgets the node, drops
+ * the closure and only then takes itself off the wait group: by
  * the time the scope's wait returns, nothing of the task refers to what
  * it handed over, which may then be of any type. */
 typedef struct dx_task_closure {
@@ -342,8 +388,8 @@ typedef struct dx_task_closure {
 	void (*fn)(void *);
 	void (*drop)(void *);
 } dx_task_closure;
-void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope, dx_chan *stop);
-dx_atomic *dx_task_scope(void);
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope);
+dx_scope *dx_task_scope(void);
 dx_chan *dx_task_stop(void);
 
 /* ------------------------------------------------------------------ */

@@ -94,5 +94,11 @@ func (c *Checker) staticRef(tp *types.TypeParam, e *ast.SelectorExpr) *operand {
 		sig := types.Subst(m.Sig, map[*types.TypeParam]types.Type{it.Self: tp}).(*types.Signature)
 		return &operand{mode: funcref, sig: sig, typ: sig, pos: e.At, static: &StaticRef{Of: tp, Name: e.Sel}}
 	}
+	if (e.Sel == "zero" || e.Sel == "one") && types.IsRingParam(tp, false) {
+		// A ring's T.zero() and T.one(): a number's are the constants,
+		// a type of the program's own declares them (ring.go).
+		sig := &types.Signature{Result: tp}
+		return &operand{mode: funcref, sig: sig, typ: sig, pos: e.At, static: &StaticRef{Of: tp, Name: e.Sel}}
+	}
 	return nil
 }

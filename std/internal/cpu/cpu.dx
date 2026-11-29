@@ -22,24 +22,24 @@
 
 /// Whether the CPU has AES rounds as instructions: AES-NI on amd64,
 /// FEAT_AES on arm64.
-@noblock @builtin pub fn aes() -> bool
+@nopanic @noblock @builtin pub fn aes() -> bool
 
 /// Whether the CPU multiplies 64-bit polynomials over GF(2), carry-less:
 /// PCLMULQDQ on amd64, FEAT_PMULL on arm64.
-@noblock @builtin pub fn clmul() -> bool
+@nopanic @noblock @builtin pub fn clmul() -> bool
 
 /// Whether the CPU has SHA-1's rounds as instructions: SHA-NI with SSSE3
 /// and SSE4.1 on amd64, FEAT_SHA1 on arm64.
-@noblock @builtin pub fn sha1() -> bool
+@nopanic @noblock @builtin pub fn sha1() -> bool
 
 /// Whether the CPU has SHA-256's rounds as instructions: SHA-NI with
 /// SSSE3 and SSE4.1 on amd64, FEAT_SHA256 on arm64.
-@noblock @builtin pub fn sha2() -> bool
+@nopanic @noblock @builtin pub fn sha2() -> bool
 
 /// Whether the CPU has SHA-512's rounds as instructions: SHA512 with AVX
 /// state saved by the system on amd64, FEAT_SHA512 on arm64.
-@noblock @builtin pub fn sha512() -> bool
+@nopanic @noblock @builtin pub fn sha512() -> bool
 
 /// Whether the CPU has SHA-3's three-way xor, rotate and bit-clear:
 /// FEAT_SHA3 on arm64. amd64 has none.
-@noblock @builtin pub fn sha3() -> bool
+@nopanic @noblock @builtin pub fn sha3() -> bool

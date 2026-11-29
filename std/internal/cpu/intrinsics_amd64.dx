@@ -1,0 +1,66 @@
+// amd64's instructions for cryptography, one function each, named after
+// the instruction (docs/hwcrypto.md). Each is @cpu with the feature it
+// needs, and is called from a @cpu function that has it:
+//
+//   @cpu("aes") fn rounds(s: Simd[u8, 16], keys: [11]Simd[u8, 16]) -> Simd[u8, 16] { ... }
+//
+// A vector's lanes are the instruction's in the order Intel numbers
+// them, lane 0 the lowest bits of the register. An operand the
+// instruction encodes is a literal.
+
+/// One round of AES encryption of the state s with the round key k:
+/// ShiftRows, SubBytes and MixColumns, then k (AESENC).
+@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesenc(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+
+/// The last round of AES encryption, without MixColumns (AESENCLAST).
+@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesenclast(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+
+/// One round of AES decryption, with a key that went through aesimc
+/// (AESDEC).
+@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesdec(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+
+/// The last round of AES decryption, without InvMixColumns (AESDECLAST).
+@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesdeclast(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+
+/// InvMixColumns of a round key, for the decryption rounds (AESIMC).
+@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesimc(k: Simd[u8, 16]) -> Simd[u8, 16]
+
+/// The key schedule's step: SubWord of words 1 and 3 of k, each also
+/// rotated and xored with rcon, a literal (AESKEYGENASSIST).
+@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aeskeygenassist(k: Simd[u8, 16], rcon: u8) -> Simd[u8, 16]
+
+/// The carry-less product of a word of a and a word of b, 128 bits:
+/// which is a literal, 0x00, 0x01, 0x10 or 0x11, whose bit 0 picks a's
+/// and bit 4 b's (PCLMULQDQ). The query clmul() says whether the
+/// CPU has it.
+@cpu("clmul") @noalloc @nopanic @noblock @builtin pub fn clmul64(a: Simd[u64, 2], b: Simd[u64, 2], which: u8) -> Simd[u64, 2]
+
+/// Two rounds of SHA-256 on the state in abef and cdgh, with the
+/// message words and constants in lanes 0 and 1 of wk; the new abef
+/// (SHA256RNDS2).
+@cpu("sha2") @noalloc @nopanic @noblock @builtin pub fn sha256rnds2(cdgh: Simd[u32, 4], abef: Simd[u32, 4], wk: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// The first half of SHA-256's message schedule for four words
+/// (SHA256MSG1).
+@cpu("sha2") @noalloc @nopanic @noblock @builtin pub fn sha256msg1(a: Simd[u32, 4], b: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// The second half of SHA-256's message schedule for four words
+/// (SHA256MSG2).
+@cpu("sha2") @noalloc @nopanic @noblock @builtin pub fn sha256msg2(a: Simd[u32, 4], b: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// Four rounds of SHA-1 on abcd, with e added to the first word of the
+/// message: f, a literal from 0 to 3, picks the rounds' function and
+/// constant (SHA1RNDS4).
+@cpu("sha1") @noalloc @nopanic @noblock @builtin pub fn sha1rnds4(abcd: Simd[u32, 4], we: Simd[u32, 4], f: u8) -> Simd[u32, 4]
+
+/// The next e, a's lane 3 rotated by 30, added to lane 3 of b
+/// (SHA1NEXTE).
+@cpu("sha1") @noalloc @nopanic @noblock @builtin pub fn sha1nexte(a: Simd[u32, 4], b: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// The first half of SHA-1's message schedule for four words
+/// (SHA1MSG1).
+@cpu("sha1") @noalloc @nopanic @noblock @builtin pub fn sha1msg1(a: Simd[u32, 4], b: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// The second half of SHA-1's message schedule for four words
+/// (SHA1MSG2).
+@cpu("sha1") @noalloc @nopanic @noblock @builtin pub fn sha1msg2(a: Simd[u32, 4], b: Simd[u32, 4]) -> Simd[u32, 4]

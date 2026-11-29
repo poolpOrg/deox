@@ -170,3 +170,33 @@ func TestCArchiveRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestCArchiveMainThread: in a library, runtime.main_thread panics and
+// says that the host runs the event loop, since the first thread is
+// the host program's (docs/gui.md, step 1).
+func TestCArchiveMainThread(t *testing.T) {
+	t.Parallel()
+	cache := sharedCache(t)
+	std, _ := filepath.Abs("../../std")
+	pkg, _ := filepath.Abs("testdata/carchive/mainthread")
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "libmainthread.a")
+	cmd := exec.Command(driver(t), "build", "-buildmode=c-archive", "-o", lib, pkg)
+	cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("deox build: %v\n%s", err, out)
+	}
+	host := filepath.Join(dir, "host.c")
+	if err := os.WriteFile(host, []byte("#include \"libmainthread.h\"\n\nint main(void) {\n\tlib_on_main();\n\treturn 0;\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "host")
+	if out, err := exec.Command("cc", "-I", dir, "-o", bin, host, lib, "-lm", "-lpthread").CombinedOutput(); err != nil {
+		t.Fatalf("linking the host: %v\n%s", err, out)
+	}
+	out, err := exec.Command(bin).CombinedOutput()
+	const want = "a library has no main thread of its own: the program that links it runs its event loop, and calls into the library from there"
+	if err == nil || !strings.Contains(string(out), want) || strings.Contains(string(out), "ran on the main thread") {
+		t.Errorf("the host: %v\n%s\nwant a panic saying %q", err, out, want)
+	}
+}

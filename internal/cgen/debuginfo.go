@@ -37,8 +37,8 @@ type debugType struct {
 	Name string `json:"n"`
 	// Kind is struct, enum, tuple, array, slice, fn, iface, opaque (a
 	// builtin with a layout of the runtime's: List, Map, strbuf), named (a
-	// name for another type's layout) or niche (an Option that is the
-	// nullable handle).
+	// name for another type's layout), niche (an Option that is the
+	// nullable handle) or unit (a number with a unit, Elem the number).
 	Kind string `json:"k"`
 	// Fields are a struct's, as C name and source name.
 	Fields [][2]string `json:"f,omitempty"`
@@ -93,6 +93,26 @@ func (g *Gen) debugNote(name string, t types.Type) {
 		g.dbg = &debugState{types: map[string]types.Type{}, vtables: map[string]debugVtable{}}
 	}
 	g.dbg.types[name] = t
+}
+
+// unitTypedef is the C name of a number with a unit in a debug build: a
+// typedef of the number, dxu_f64_m_per_s, which the description names
+// f64[m/s] so that a debugger shows the unit (docs/units.md). It is the
+// number to C, and a build without -g spells it dx_f64: units are
+// erased from the code either way.
+func (g *Gen) unitTypedef(b *types.Basic) string {
+	name := "dxu_" + b.Name + "_" + unitC(b.Unit.String())
+	if g.dbg == nil || g.dbg.types[name] == nil {
+		fmt.Fprintf(&g.pre, "typedef dx_%s %s;\n", b.Name, name)
+		g.debugNote(name, b)
+	}
+	return name
+}
+
+// unitC spells a unit's text as part of a C identifier: kg*m/s**2 is
+// kg_m_per_s_2 and si.m is si_m.
+func unitC(u string) string {
+	return strings.NewReplacer("**", "_", "*", "_", "/", "_per_", ".", "_", "-", "neg").Replace(u)
 }
 
 // debugVtable records the method table of concrete for iface.
@@ -160,6 +180,9 @@ func (g *Gen) debugDescribe(t types.Type) debugType {
 		return d
 	}
 	switch x := t.(type) {
+	case *types.Basic:
+		// A number with a unit: the unit, and the number it is to C.
+		d.Kind, d.Elem = "unit", types.WithUnit(x, nil).String()
 	case *types.Tuple:
 		d.Kind = "tuple"
 	case *types.Signature:

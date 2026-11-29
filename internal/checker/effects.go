@@ -66,9 +66,10 @@ var effectAttrs = map[string]int{
 	"realtime": 0,
 }
 
-// declaredEffects is what a declaration's attributes promise:
-// @nopanic promises @noalloc too, and @realtime all three.
-func declaredEffects(attrs []*ast.Attr) Effect {
+// DeclaredEffects is what a declaration's attributes promise, which
+// the sanitizer of `deox test -effects` holds the function to at run
+// time: @nopanic promises @noalloc too, and @realtime all three.
+func DeclaredEffects(attrs []*ast.Attr) Effect {
 	var e Effect
 	for _, ce := range checked {
 		if hasAttr(attrs, ce.attr) {
@@ -137,7 +138,7 @@ func (c *Checker) checkEffects(p *pkg) {
 		c.checkEffectAttrs(fd.decl.Attrs)
 		if fd.decl.Body == nil {
 			// A builtin, a C function: its declaration is trusted.
-			c.info.Effects[fd.obj] |= declaredEffects(fd.decl.Attrs)
+			c.info.Effects[fd.obj] |= DeclaredEffects(fd.decl.Attrs)
 			continue
 		}
 		ef := &effectFunc{fd: fd, keeps: allChecked}
@@ -543,7 +544,7 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 	if fn.Decl.Body != nil {
 		ef.outside = append(ef.outside, fn)
 	}
-	declared := declaredEffects(fn.Decl.Attrs)
+	declared := DeclaredEffects(fn.Decl.Attrs)
 	called := fmt.Sprintf(verb, name)
 	for _, ce := range checked {
 		if declared&ce.eff != 0 {

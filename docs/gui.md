@@ -304,7 +304,7 @@ Each step stands alone, with its own test:
    `DX_SIM` the turns are kept by a queue of its own (`dx_sim_host`).
    A library built with `-buildmode=c-archive` (#84) has no host
    thread, and `main_thread` there panics, saying the program that
-   links it runs its own loop.
+   links it runs its own loop (cmd/deox's `TestCArchiveMainThread`).
    The task dump says "waiting for the main thread"; the debugger
    scripts' table is unchanged and they say "parked". Tests: std/
    runtime's `main_thread_test.dx` (inside and outside, across a
@@ -347,6 +347,14 @@ Each step stands alone, with its own test:
    the formatter and the tree-sitter grammar are unchanged.
 3. **`deox build -gui`.** In `cmd/deox`, SPEC §10. Test: the
    windows-cross job checks the subsystem in the PE header.
+
+   *Done.* `-gui` adds `-mwindows` to the link of a Windows program,
+   and to the executable's cache key; for another system it adds
+   nothing. With `-buildmode=c-archive` or `c-shared` it is refused,
+   since the host's link decides. Tests: `TestWindowsGUI`, run by the
+   windows-cross job, reads the PE header
+   with `debug/pe`: the console subsystem without the flag, the GUI
+   one with it. `TestGUILibraryRefused` covers the refusal.
 4. **`ffi.Handle[T]`.** In `std/ffi`. Test: std/ffi's tests (a round
    trip through a C callback, a dropped handle and a wrong type each
    panic), and `examples/callbacks.dx` given a context.

@@ -153,6 +153,7 @@ var valuesWant = []string{
 	`date = 1970-01-02T02:01:01+01:00`,
 	`flag = true`,
 	`ratio = 2.5`,
+	`speed = 2.5 meter/second`,
 	`letter = 'x'`,
 	`small = 200`,
 }

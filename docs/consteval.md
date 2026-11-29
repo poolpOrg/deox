@@ -519,6 +519,63 @@ In order, each step shipping on its own:
    compared value for value; after it, the package's vectors and the
    RFC 8032 tests of `ed25519` pass unchanged under both backends and
    wasmtime; the build time of the package, measured.
+
+   *Done.* `std/crypto/curve25519/tables.dx` is a page of `const`s
+   computed by the package's arithmetic: `d` from -121665 and the
+   inverse of 121666, `sqrt(-1)` as `2^((p - 5)/8)` squared and doubled,
+   `L` from its definition in a `u128`, `R` and `R^2` by doublings
+   modulo `L` with `sc_add`, the Montgomery factor by Newton's
+   iteration, and the 264 points of both tables by additions and
+   doublings of the base point that `decode` makes of `y = 4/5`, put
+   at `Z = 1` with one inversion for all of them (Montgomery's trick).
+   Each checks itself as it is made with `assert`: `d * 121666` is
+   -121665, `sqrt(-1)` squared is -1, `R^2 / R` is `R`, `L` times the
+   factor is -1 modulo 2^52, and `L` times the base point is the
+   identity, so a constant that is wrong fails the build with the
+   assertion's message. `fe_to_bytes` gave its arithmetic to a new
+   `fe_canonical`, the limbs of an element's value below `p`, which
+   both the encoding and the tables use.
+
+   The evaluator grew what this took. The 128-bit integers
+   (`internal/checker/evalwide.go`) are two words, `Value.Hi` above
+   `Bits`; an operation with a 128-bit operand is exact in `big.Int`
+   and checked against the kind as the narrower ones are, with the
+   wrapping arithmetic, the shifts, the masks and the conversions to
+   and from a word, which are what a field multiplication is made of,
+   on the two words directly. `assert` and `panic` are computed: one
+   that fires is a trap, with its message when it is a literal.
+
+   Before the old file was deleted, every constant was compared with
+   it value for value, by a test of the package reading both: all 3999
+   limbs are the same. `scripts/curve25519_tables.py` is gone, and the
+   curve model `scripts/pubkey_vectors.py` read from it (`P`, `L`,
+   `D`, `B`, `add`, `mul`, `recover_x`) is that script's own.
+
+   The measurement the speed question waited on: the package's
+   constants take 4.37 million steps, 3.98 million of them the tables
+   and 1.1 million of those the check of `L * B`. The interpreter runs
+   them at some 3.5 million steps a second, slower than step 1's ten
+   million: a field multiplication is twenty-five 128-bit products,
+   and most of the time is allocation and the lookups of the checker's
+   side tables. So a program that imports `ed25519` or `x25519` takes
+   about a second more to check, 1.25 s of processor time instead of
+   0.17 s, on every build. That is the cost of a tree-walking
+   interpreter, and the case for the compiled form the open question
+   below asks about.
+
+   Tests: the package's vectors and `ed25519`'s RFC 8032 and
+   Wycheproof tests pass unchanged under both backends, and built for
+   `wasi/wasm32` and run by wasmtime, a program signing RFC 8032's
+   first vector gives its key and its signature (checked by hand: `deox
+   test` builds for the host only). `TestStaticData`
+   checks that the eight constants are read-only static data, the same
+   bytes for `linux/amd64`, `none/arm64` and `wasi/wasm32`, and that
+   `d`'s low limb is RFC 8032's. `evalsame.dx` computes twelve 128-bit
+   results, products, shifts both ways, the saturating and checked
+   forms, mixed comparisons and conversions, as a `const` and at run
+   time, under both backends. `testdata/err/consteval.dx` has an
+   `assert` that fails, with its message and its chain, a `panic` with
+   its message, and a 128-bit addition that overflows.
 5. **The compile-time heap, and frozen strings and lists.** Strings,
    builders, lists, maps and boxes during an evaluation; strings,
    `List[T]` and `ref T` in a result, as immortal read-only objects.

@@ -1,0 +1,160 @@
+// arm64's intrinsics against FIPS 197 and against Arm's definitions of
+// the instructions, written lane by lane (the Arm ARM's pseudocode).
+
+@cpu("aes") fn aes_holds() {
+    let zero = Simd[u8, 16].splat(0)
+    // A round is AddRoundKey of the previous key, then aese and aesmc.
+    assert(aesmc(aese(plain, key0)) ^ key1 == start2, "the first round of FIPS 197's AES-128")
+    assert(aese(start10, zero) ^ key10 == cipher, "the last round, without MixColumns")
+    assert(aesd(aese(plain, zero), zero) == plain, "aesd undoes aese")
+    assert(aesmc(unmixed) == mixed, "MixColumns of a column")
+    assert(aesimc(mixed) == unmixed, "InvMixColumns of a column")
+    assert(aesimc(aesmc(start1)) == start1, "aesimc undoes aesmc")
+}
+
+@test fn aes_rounds() {
+    if aes() { aes_holds() }
+}
+
+@cpu("clmul") fn clmul_holds() {
+    for i in 0 as u64..16 {
+        let a = dwords(2 * i)
+        let b = dwords(2 * i + 1)
+        assert(clmul64(a, b, 0x00) == clmul_model(a[0], b[0]), "clmul64 0x00 is a[0] * b[0]")
+        assert(clmul64(a, b, 0x01) == clmul_model(a[1], b[0]), "clmul64 0x01 is a[1] * b[0]")
+        assert(clmul64(a, b, 0x10) == clmul_model(a[0], b[1]), "clmul64 0x10 is a[0] * b[1]")
+        assert(clmul64(a, b, 0x11) == clmul_model(a[1], b[1]), "clmul64 0x11 is a[1] * b[1]")
+    }
+}
+
+@test fn carry_less_products() {
+    if clmul() { clmul_holds() }
+}
+
+// SHA256H and SHA256H2: four rounds on abcd (x, a in lane 0) and efgh
+// (y), giving both halves of the new state.
+fn sha256_rounds(x0: Simd[u32, 4], y0: Simd[u32, 4], w: Simd[u32, 4]) -> (Simd[u32, 4], Simd[u32, 4]) {
+    let mut x = x0 as [4]u32
+    let mut y = y0 as [4]u32
+    let wl = w as [4]u32
+    for e in 0 as size..4 {
+        let t = add(add(add(y[3], big1(y[0])), ch(y[0], y[1], y[2])), wl[e])
+        let a = add(add(t, big0(x[0])), maj(x[0], x[1], x[2]))
+        let new_e = add(t, x[3])
+        y = [new_e, y[0], y[1], y[2]]
+        x = [a, x[0], x[1], x[2]]
+    }
+    return (x as Simd[u32, 4], y as Simd[u32, 4])
+}
+
+@cpu("sha2") fn sha2_holds() {
+    for i in 0 as u64..16 {
+        let abcd = words(4 * i)
+        let efgh = words(4 * i + 1)
+        let wk = words(4 * i + 2)
+        let w12 = words(4 * i + 3)
+        let (x, y) = sha256_rounds(abcd, efgh, wk)
+        assert(sha256h(abcd, efgh, wk) == x, "sha256h is the new abcd")
+        assert(sha256h2(efgh, abcd, wk) == y, "sha256h2 is the new efgh")
+        let w0 = abcd as [4]u32
+        let w4l = efgh as [4]u32
+        let su0 = w4(add(w0[0], small0(w0[1])), add(w0[1], small0(w0[2])), add(w0[2], small0(w0[3])), add(w0[3], small0(w4l[0])))
+        assert(sha256su0(abcd, efgh) == su0, "sha256su0 is w[i] + σ0(w[i + 1])")
+        let t = wk as [4]u32
+        let w8 = efgh as [4]u32
+        let wl = w12 as [4]u32
+        let r0 = add(add(t[0], w8[1]), small1(wl[2]))
+        let r1 = add(add(t[1], w8[2]), small1(wl[3]))
+        let r2 = add(add(t[2], w8[3]), small1(r0))
+        let r3 = add(add(t[3], wl[0]), small1(r1))
+        assert(sha256su1(wk, efgh, w12) == w4(r0, r1, r2, r3), "sha256su1 adds w[i - 7] and σ1(w[i - 2])")
+    }
+}
+
+@test fn sha256_rounds_and_schedule() {
+    if sha2() { sha2_holds() }
+}
+
+// SHA1C, SHA1P and SHA1M: four rounds of one group on abcd (a in lane
+// 0) and e, the message words with their constant added in wk.
+fn sha1_rounds(group: u8, abcd: Simd[u32, 4], e0: u32, wk: Simd[u32, 4]) -> Simd[u32, 4] {
+    let mut x = abcd as [4]u32
+    let mut e = e0
+    let w = wk as [4]u32
+    for i in 0 as size..4 {
+        let a = add(add(add(e, rotl(x[0], 5)), sha1f(group, x[1], x[2], x[3])), w[i])
+        e = x[3]
+        x = [a, x[0], rotl(x[1], 30), x[2]]
+    }
+    return x as Simd[u32, 4]
+}
+
+@cpu("sha1") fn sha1_holds() {
+    for i in 0 as u64..16 {
+        let abcd = words(3 * i)
+        let wk = words(3 * i + 1)
+        let w8 = words(3 * i + 2)
+        let e = u32.truncate(mix(i))
+        assert(sha1c(abcd, e, wk) == sha1_rounds(0, abcd, e, wk), "sha1c is four rounds of choose")
+        assert(sha1p(abcd, e, wk) == sha1_rounds(1, abcd, e, wk), "sha1p is four rounds of parity")
+        assert(sha1m(abcd, e, wk) == sha1_rounds(2, abcd, e, wk), "sha1m is four rounds of majority")
+        assert(sha1h(e) == rotl(e, 30), "sha1h rotates by 30")
+        let a = abcd as [4]u32
+        let b = wk as [4]u32
+        let c = w8 as [4]u32
+        assert(sha1su0(abcd, wk, w8) == w4(a[2] ^ a[0] ^ c[0], a[3] ^ a[1] ^ c[1], b[0] ^ a[2] ^ c[2], b[1] ^ a[3] ^ c[3]), "sha1su0 xors w[i - 14], w[i - 16] and w[i - 8]")
+        let t: [4]u32 = [a[0] ^ b[1], a[1] ^ b[2], a[2] ^ b[3], a[3]]
+        assert(sha1su1(abcd, wk) == w4(rotl(t[0], 1), rotl(t[1], 1), rotl(t[2], 1), rotl(t[3], 1) ^ rotl(t[0], 2)), "sha1su1 rotates by 1")
+    }
+}
+
+@test fn sha1_rounds_and_schedule() {
+    if sha1() { sha1_holds() }
+}
+
+fn big0_64(x: u64) -> u64 { return rotr64(x, 28) ^ rotr64(x, 34) ^ rotr64(x, 39) }
+fn big1_64(x: u64) -> u64 { return rotr64(x, 14) ^ rotr64(x, 18) ^ rotr64(x, 41) }
+fn small0_64(x: u64) -> u64 { return rotr64(x, 1) ^ rotr64(x, 8) ^ (x >> 7) }
+fn small1_64(x: u64) -> u64 { return rotr64(x, 19) ^ rotr64(x, 61) ^ (x >> 6) }
+
+@cpu("sha512") fn sha512_holds() {
+    for i in 0 as u64..16 {
+        let x = dwords(3 * i)
+        let y = dwords(3 * i + 1)
+        let w = dwords(3 * i + 2)
+        // SHA512H and SHA512H2 take the destination, which holds W, as
+        // their first operand: here x is W, y is X and w is Y.
+        let hi = add64(add64((w[1] & y[0]) ^ (~w[1] & y[1]), big1_64(w[1])), x[1])
+        let t = add64(hi, w[0])
+        let lo = add64(add64((t & w[1]) ^ (~t & y[0]), big1_64(t)), x[0])
+        assert(sha512h(x, y, w) == q2(lo, hi), "sha512h")
+        let hi2 = add64(add64((y[0] & w[1]) ^ (y[0] & w[0]) ^ (w[1] & w[0]), big0_64(w[0])), x[1])
+        let lo2 = add64(add64((hi2 & w[0]) ^ (hi2 & w[1]) ^ (w[1] & w[0]), big0_64(hi2)), x[0])
+        assert(sha512h2(x, y, w) == q2(lo2, hi2), "sha512h2")
+        assert(sha512su0(x, y) == q2(add64(x[0], small0_64(x[1])), add64(x[1], small0_64(y[0]))), "sha512su0")
+        assert(sha512su1(x, y, w) == q2(add64(add64(x[0], small1_64(y[0])), w[0]), add64(add64(x[1], small1_64(y[1])), w[1])), "sha512su1")
+    }
+}
+
+@test fn sha512_rounds_and_schedule() {
+    if sha512() { sha512_holds() }
+}
+
+@cpu("sha3") fn sha3_holds() {
+    for i in 0 as u64..16 {
+        let a = dwords(3 * i)
+        let b = dwords(3 * i + 1)
+        let c = dwords(3 * i + 2)
+        assert(eor3(a, b, c) == a ^ b ^ c, "eor3 is a ^ b ^ c")
+        assert(bcax(a, b, c) == a ^ (b & ~c), "bcax is a ^ (b & ~c)")
+        assert(rax1(a, b) == q2(a[0] ^ rotr64(b[0], 63), a[1] ^ rotr64(b[1], 63)), "rax1 rotates b left by 1")
+        let x = a ^ b
+        assert(xar(a, b, 1) == q2(rotr64(x[0], 1), rotr64(x[1], 1)), "xar rotates a ^ b right")
+        assert(xar(a, b, 63) == q2(rotr64(x[0], 63), rotr64(x[1], 63)), "xar by 63")
+        assert(xar(a, b, 0) == x, "xar by 0 is a ^ b")
+    }
+}
+
+@test fn sha3_instructions() {
+    if sha3() { sha3_holds() }
+}
