@@ -440,7 +440,10 @@ jobs:
       - name: Check the standard library and the examples
         run: |
           status=0
-          for unit in std/*/ examples/*.dx examples/hello; do
+          # Every package of the library: std is laid out in packages
+          # under packages (crypto/sha256), so a directory of std/*/ may
+          # hold none of its own.
+          for unit in $(find std -name '*.dx' ! -name '*_test.dx' | sed 's|/[^/]*$||' | sort -u) examples/*.dx examples/hello; do
             ./deox check "$unit" > /dev/null || { echo "deox check $unit failed"; status=1; }
           done
           exit $status
@@ -635,7 +638,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           status=0
-          for unit in std/*/ examples/*.dx examples/hello; do
+          # Every package of the library, as on macOS.
+          for unit in $(find std -name '*.dx' ! -name '*_test.dx' | sed 's|/[^/]*$||' | sort -u) examples/*.dx examples/hello; do
             ./deox.exe check "$unit" > /dev/null || { echo "deox check $unit failed"; ./deox.exe check "$unit" 2>&1 | head -5; status=1; }
           done
           exit $status
