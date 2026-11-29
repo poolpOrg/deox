@@ -4476,12 +4476,20 @@ later steps.
   is reached by every later input and by the values of earlier ones
   that hold the old one, a closure, a function value or an interface's
   method, unless a type the function's parameters hold was redefined
-  in between: those values keep the old body. Implementation status:
+  in between: those values keep the old body. An input that the
+  compile-time evaluator computes (docs/consteval.md) within a budget
+  of 10^6 steps is answered without being compiled, with the text the
+  compiled input would show: an expression of integers, bools, runes,
+  floats, and tuples, arrays and the session's structs of them, or
+  immutable `let`s of those without runes or units, whose values the
+  next compiled input receives as literals. It reads only constants
+  and the values the evaluator computed; anything else is compiled.
+  Implementation status:
   `^C` while an input runs ends the host, which is an open question of
   docs/repl.md; a generic function is reached that way only by the
   inputs that use it, and a `@nopanic` one not at all; an imported
   package's `let mut` values are each input's own; on Windows inputs
-  are checked and not run (docs/repl.md, steps 5 to 7).
+  are checked and not run (docs/repl.md, steps 6 and 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
