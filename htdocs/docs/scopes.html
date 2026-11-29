@@ -34,9 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>scopes.md</b></nav>
 <main>
 <h1 id="structured-concurrency-a-design-sketch"><a href="#structured-concurrency-a-design-sketch">Structured concurrency: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and
-how it is tested; steps 6 and 7 are not implemented. The scope's spawn, first
+how it is tested; step 7 is not. The scope's spawn, first
 sketched as <code>s.spawn(f)</code>, is built as <code>s.start(f)</code>, since <code>spawn</code> is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -621,10 +621,28 @@ are released by its worker after the switch. The test under
 <code>-fsanitize=thread</code> is to be added once that is fixed, which is
 tracked as an issue of its own.</p>
 </li>
-<li><strong>Unwinding through a scope.</strong> The parent's panic joins before the
+<li>
+<p><strong>Unwinding through a scope.</strong> The parent's panic joins before the
 outer frames' destructors. Test: a parent that panics while children
 read a borrowed list, under AddressSanitizer, finding no use after
-free.</li>
+free.</p>
+<p><em>Done.</em> Nothing had to be built. A panic runs each frame's cleanup
+handler innermost first (<code>dx_unwind</code>) before it ends the process,
+and the handler of the frame that holds the <code>with</code> drops the scope,
+whose destructor cancels the children and waits for them, parking
+the panicking task while they end. The frames above, which own what
+the children borrowed, are unwound only after that. A child that
+parks is woken by the cancel (step 3). One that computes without
+parking is waited for until it ends, the cost the sketch names.
+Tested by <code>TestScopePanicJoins</code> in <code>cmd/deox/scopes_test.go</code>, under
+both backends with AddressSanitizer. Four children each read a list
+borrowed from the frame above about a hundred thousand times,
+without parking, and the parent panics a millisecond in. The test
+checks that the process fails on the panic, that every child ends
+before the outer frame's destructor runs, and that the sanitizer
+reports nothing. With the destructor's wait taken out, it reports
+the children's reads as a heap use after free.</p>
+</li>
 <li><strong>Users.</strong> argon2's lanes, <code>std/context</code>'s propagation and
 <code>http</code>'s per-connection tasks moved onto scopes, measured.</li>
 </ol>

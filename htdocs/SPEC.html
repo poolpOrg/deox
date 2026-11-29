@@ -1879,6 +1879,12 @@ the secret's own <code>U</code> are errors.</li>
 operand beside a secret, an argument, a field or a <code>let</code>. A secret
 is never given where a public value is wanted, and is never
 formatted.</li>
+<li>A foreign declaration (§9) may take and return pointers to secrets,
+<code>*Secret[u8]</code>, and the C behind it is trusted to keep the rules as
+its signature is trusted. A pointer to secrets is not given where a
+pointer to public data is wanted, and <code>ffi.as_void</code> of one is an
+error: C would read the secrets as plain bytes. A raw read through
+a <code>*Secret[T]</code> gives a secret.</li>
 <li><code>Secret[T]</code> is <code>trivial</code>, <code>copyable</code> and <code>shareable</code>, and not
 <code>equatable</code>, <code>ordered</code>, <code>hashable</code>, <code>numeric</code> or <code>formattable</code>: a
 <code>List</code>, a <code>chan</code> or an <code>Option</code> holds one, a <code>Map</code> key cannot be one,
@@ -1904,8 +1910,9 @@ of a row of a table, and the <code>barrier</code> and <code>mask_of</code> they 
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
 time, <code>@ct_test</code> (§8.5). <code>poly1305</code> is written over secrets, with
-two <code>declassify</code> calls; the library's other constant-time packages
-are not yet (docs/secrets.md, steps 7 and 8).</p>
+two <code>declassify</code> calls, and secrets cross into foreign code by
+pointers to them; the library's other constant-time packages are not
+yet (docs/secrets.md, step 7).</p>
 <h2 id="5-strings"><a href="#5-strings">5. Strings</a></h2>
 <p>The deciding question is whether <code>string</code> guarantees valid UTF-8. Rust says
 yes and pays with <code>OsStr</code>, <code>Path</code>, <code>CStr</code>, and the conversions between them,
@@ -2172,8 +2179,11 @@ converts. <code>task.context()</code> is a <code>context.Context</code> that is 
 current task's scope is cancelled or ends, with the scope's deadline,
 and <code>context.background()</code> outside a scope. <code>s.within_context(ctx)</code>
 cancels the scope when <code>ctx</code> is done, with <code>ctx</code>'s reason, and takes
-<code>ctx</code>'s deadline. Not built yet: the joins of a panic, and the users
-of std moved onto scopes (docs/scopes.md, steps 6 and 7).</p>
+<code>ctx</code>'s deadline. A panic in the block unwinds the scope like any
+<code>with</code> (§7.6): its destructor cancels the children and waits for them
+before the frames above, which own what they borrowed, are unwound. A
+panic in a child ends the process, as any task's does. Not built yet:
+the users of std moved onto scopes (docs/scopes.md, step 7).</p>
 <p>**<code>@noblock</code> is a checked promise that a function never parks.** A
 function declared <code>@noblock</code> (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a
