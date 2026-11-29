@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/llama/model.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../for-you.html">Your job</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › examples › llama › <b>model.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="model.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// The Llama architecture: RMSNorm, rotary positions on adjacent pairs,
+// attention with grouped keys and values and a cache of them, and a
+// SwiGLU feed-forward, in f32 as llama.cpp computes it.
+
+import "math"
+
+struct Config {
+    vocab: size
+    embd: size
+    layers: size
+    heads: size
+    kv_heads: size
+    ff: size
+    context: size
+    eps: f32
+    rope_base: f32
+}
+
+struct Layer {
+    attn_norm: List[f32]
+    wq: Weight
+    wk: Weight
+    wv: Weight
+    wo: Weight
+    ffn_norm: List[f32]
+    gate: Weight
+    up: Weight
+    down: Weight
+}
+
+struct Model {
+    cfg: Config
+    embed: Weight
+    layers: List[Layer]
+    norm: List[f32]
+    out: Weight
+}
+
+// The keys and values of every position so far, a list per layer,
+// position after position.
+struct Cache {
+    keys: List[List[f32]]
+    values: List[List[f32]]
+    len: size
+}
+
+fn load_model(g: Gguf) -&gt; Result[Model, string] {
+    match g.kv.get("general.architecture") {
+        Some(Text(a)) =&gt; { if a != "llama" { return Err(f"the model is a {a}; this runs llama") } }
+        _             =&gt; return Err("the file names no general.architecture")
+    }
+    let heads = g.int("llama.attention.head_count")?
+    let cfg = Config{
+        vocab: 0,
+        embd: g.int("llama.embedding_length")?,
+        layers: g.int("llama.block_count")?,
+        heads: heads,
+        kv_heads: g.int("llama.attention.head_count_kv") or heads,
+        ff: g.int("llama.feed_forward_length")?,
+        context: g.int("llama.context_length")?,
+        eps: g.float("llama.attention.layer_norm_rms_epsilon", 1e-5)? as f32,
+        rope_base: g.float("llama.rope.freq_base", 10000.0)? as f32,
+    }
+    if cfg.heads == 0 || cfg.embd % cfg.heads != 0 || cfg.kv_heads == 0 || cfg.heads % cfg.kv_heads != 0 {
+        return Err(f"{cfg.heads} heads over {cfg.kv_heads} key heads do not divide an embedding of {cfg.embd}")
+    }
+    let mut layers = List[Layer]()
+    for i in 0..cfg.layers {
+        let p = f"blk.{i}."
+        layers.push(Layer{
+            attn_norm: g.floats(p + "attn_norm.weight")?,
+            wq: g.weight(p + "attn_q.weight")?,
+            wk: g.weight(p + "attn_k.weight")?,
+            wv: g.weight(p + "attn_v.weight")?,
+            wo: g.weight(p + "attn_output.weight")?,
+            ffn_norm: g.floats(p + "ffn_norm.weight")?,
+            gate: g.weight(p + "ffn_gate.weight")?,
+            up: g.weight(p + "ffn_up.weight")?,
+            down: g.weight(p + "ffn_down.weight")?,
+        })
+    }
+    let embed = g.weight("token_embd.weight")?
+    // A model without output.weight ties it to the embeddings.
+    let out = if g.tensors.contains("output.weight") { g.weight("output.weight")? } else { g.weight("token_embd.weight")? }
+    let mut c = cfg
+    c.vocab = embed.rows()
+    return Ok(Model{ cfg: c, embed: embed, layers: layers, norm: g.floats("output_norm.weight")?, out: out })
+}
+
+fn new_cache(m: Model) -&gt; Cache {
+    let mut keys = List[List[f32]]()
+    let mut values = List[List[f32]]()
+    for _ in 0..m.cfg.layers {
+        keys.push(List[f32]())
+        values.push(List[f32]())
+    }
+    return Cache{ keys: keys, values: values, len: 0 }
+}
+
+fn rms_norm(x: []f32, w: []f32, eps: f32) -&gt; List[f32] {
+    let mut s: f32 = 0.0
+    for v in x { s += v * v }
+    let scale = (1.0 / math.sqrt((s / (x.len() as f32) + eps) as f64)) as f32
+    let mut out = List[f32].with_capacity(x.len())
+    for i in 0..x.len() { out.push(x[i] * scale * w[i]) }
+    return out
+}
+
+// Rotates each adjacent pair of each head of x by its position.
+fn rope(x: mut List[f32], heads: size, dim: size, pos: size, base: f32) {
+    for h in 0..heads {
+        for i in 0..dim / 2 {
+            let theta = (pos as f64) * math.pow(base as f64, -2.0 * (i as f64) / (dim as f64))
+            let c = math.cos(theta) as f32
+            let s = math.sin(theta) as f32
+            let a = x[h * dim + 2 * i]
+            let b = x[h * dim + 2 * i + 1]
+            x[h * dim + 2 * i] = a * c - b * s
+            x[h * dim + 2 * i + 1] = a * s + b * c
+        }
+    }
+}
+
+fn silu(x: f32) -&gt; f32 { return x / (1.0 + math.exp(-(x as f64)) as f32) }
+
+// The logits of the next token after token at the cache's position.
+fn (m: Model) step(cache: mut Cache, token: size) -&gt; Result[List[f32], string] {
+    let cfg = m.cfg
+    if token &gt;= cfg.vocab { return Err(f"token {token} is past the vocabulary of {cfg.vocab}") }
+    if cache.len &gt;= cfg.context { return Err(f"the context of {cfg.context} tokens is full") }
+    let pos = cache.len
+    let dim = cfg.embd / cfg.heads
+    let kv_dim = dim * cfg.kv_heads
+    let group = cfg.heads / cfg.kv_heads
+    let mut x = m.embed.row(token)
+    for l in 0..cfg.layers {
+        let layer = m.layers[l]
+        let h = rms_norm(x[..], layer.attn_norm[..], cfg.eps)
+        let mut q = layer.wq.apply(h[..])
+        let mut k = layer.wk.apply(h[..])
+        let v = layer.wv.apply(h[..])
+        rope(&amp;q, cfg.heads, dim, pos, cfg.rope_base)
+        rope(&amp;k, cfg.kv_heads, dim, pos, cfg.rope_base)
+        for e in k { cache.keys[l].push(e) }
+        for e in v { cache.values[l].push(e) }
+        let mut att = List[f32].with_capacity(cfg.embd)
+        for _ in 0..cfg.embd { att.push(0.0) }
+        let scale = (1.0 / math.sqrt(dim as f64)) as f32
+        for hd in 0..cfg.heads {
+            let kh = hd / group
+            let mut scores = List[f32].with_capacity(pos + 1)
+            let mut top: f32 = 0.0
+            for t in 0..pos + 1 {
+                let mut s: f32 = 0.0
+                for i in 0..dim { s += q[hd * dim + i] * cache.keys[l][t * kv_dim + kh * dim + i] }
+                s *= scale
+                if t == 0 || s &gt; top { top = s }
+                scores.push(s)
+            }
+            let mut total: f32 = 0.0
+            for t in 0..pos + 1 {
+                scores[t] = math.exp((scores[t] - top) as f64) as f32
+                total += scores[t]
+            }
+            for t in 0..pos + 1 {
+                let p = scores[t] / total
+                for i in 0..dim { att[hd * dim + i] += p * cache.values[l][t * kv_dim + kh * dim + i] }
+            }
+        }
+        let o = layer.wo.apply(att[..])
+        for i in 0..cfg.embd { x[i] += o[i] }
+        let h2 = rms_norm(x[..], layer.ffn_norm[..], cfg.eps)
+        let a = layer.gate.apply(h2[..])
+        let b = layer.up.apply(h2[..])
+        let mut z = List[f32].with_capacity(cfg.ff)
+        for i in 0..cfg.ff { z.push(silu(a[i]) * b[i]) }
+        let d = layer.down.apply(z[..])
+        for i in 0..cfg.embd { x[i] += d[i] }
+    }
+    cache.len += 1
+    let y = rms_norm(x[..], m.norm[..], cfg.eps)
+    return Ok(m.out.apply(y[..]))
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

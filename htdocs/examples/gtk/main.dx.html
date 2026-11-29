@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/gtk/main.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../for-you.html">Your job</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › examples › gtk › <b>main.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="main.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// gtk: a counter and a text field, in a GTK 4 window (docs/gui.md).
+//
+//   gtk            open the window: + counts the clicks, and fetch
+//                  GETs the URL typed above it, in a task, and shows
+//                  the answer
+//   gtk selftest   the same window, driven: three clicks, then a
+//                  fetch from an in-process server, each read back
+//                  from the labels; it prints what it read and quits
+//
+// The interface runs on the main thread, where gtk.app puts it. The
+// fetch runs in a task of its own, so the window keeps answering while
+// it waits, and the task posts the answer to a gtk.Mailbox, whose
+// closure sets the label on the main thread.
+import "github.com/poolpOrg/deox-gtk/gtk"
+import "context"
+import "net"
+import "net/http"
+import "os"
+
+struct Model {
+    clicks: int
+    answers: int
+}
+
+fn fetch(url: own string, mbox: own gtk.Mailbox) {
+    match http.get(url) {
+        Ok(resp) =&gt; mbox.post(f"{resp.status} {resp.body}")
+        Err(e)   =&gt; mbox.post(f"error: {e.message()}")
+    }
+}
+
+// The site the selftest fetches from.
+struct Site : http.Handler { }
+
+fn (s: Site) handle(req: http.Request) -&gt; http.Response {
+    return http.response(200, f"hello from {req.path()}")
+}
+
+fn main() {
+    let selftest = os.args().len() &gt; 1 &amp;&amp; os.args()[1] == "selftest"
+    let mut base = ""
+    let ctx = context.with_cancel(context.background())
+    if selftest {
+        let l = match net.listen("127.0.0.1:0") {
+            Ok(l)  =&gt; l
+            Err(e) =&gt; panic(f"listen: {e.message()}")
+        }
+        base = "http://" + l.addr()
+        spawn http.serve_ctx(l, Site{}, ctx.copy())
+    }
+    let model = ref mut Model{ clicks: 0, answers: 0 }
+    let status = gtk.app("org.deoxlang.Counter", fn(a: gtk.App) {
+        let w = a.window("deox counter")
+        let col = gtk.vbox(6)
+        let count = gtk.label("0 clicks")
+        let plus = gtk.button("+")
+        let url = gtk.entry()
+        url.set_text("https://example.com/")
+        let go = gtk.button("fetch")
+        let answer = gtk.label("")
+        for widget in [count.widget(), plus.widget(), url.widget(), go.widget(), answer.widget()] {
+            col.append(widget)
+        }
+        w.set_child(col.widget())
+
+        let m = model.copy()
+        let shown = count.copy()
+        plus.on_click(fn() {
+            m.clicks += 1
+            shown.set_text(f"{m.clicks} clicks")
+        })
+        let m2 = model.copy()
+        let to = answer.copy()
+        let mbox = gtk.mailbox(fn(s: string) {
+            m2.answers += 1
+            to.set_text(s)
+        })
+        let typed = url.copy()
+        go.on_click(fn() {
+            spawn fetch(typed.text(), mbox.copy())
+        })
+        w.present()
+
+        if selftest {
+            for i in 0..3 {
+                plus.activate()
+                gtk.run_until(fn() -&gt; bool { return model.clicks &gt; i })
+            }
+            print(f"count: {count.text()}")
+            url.set_text(base + "/deox")
+            go.activate()
+            gtk.run_until(fn() -&gt; bool { return model.answers &gt; 0 })
+            print(f"answer: {answer.text()}")
+            print(f"title: {w.title()}")
+            a.quit()
+        }
+    })
+    ctx.cancel()
+    if status != 0 { os.exit(status) }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

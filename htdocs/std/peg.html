@@ -110,9 +110,12 @@ change the field.</p>
 <li><a href="#max_nesting"><code>pub let max_nesting: size = 64</code></a></li>
 <li><a href="#default_depth"><code>pub let default_depth: size = 10000</code></a></li>
 <li><a href="#compile"><code>pub fn compile(grammar: string) -&gt; Result[Grammar, Error]</code></a></li>
+<li><a href="#must"><code>pub fn must(grammar: string) -&gt; Grammar</code></a></li>
 <li><a href="#decode"><code>pub fn decode[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, input: string) -&gt; Result[T, Error]</code></a></li>
 <li><a href="#from_node"><code>pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -&gt; Result[T, Error]</code></a></li>
 <li><a href="#from_choice"><code>pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#check"><code>pub fn check[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](g: Grammar, rule: string) -&gt; bool</code></a></li>
+<li><a href="#check_choice"><code>pub fn check_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](g: Grammar, rule: string) -&gt; bool</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -159,6 +162,11 @@ keeps them to a fraction of a task&#39;s stack.</p>
 <pre>pub fn compile(grammar: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Grammar">Grammar</a>, <a href="#Error">Error</a>]</pre>
 <p>Compiles a grammar, or says what is wrong with it, where, and how to
 fix it. Compile once and keep the Grammar.</p>
+<h3 id="must"><a href="#must">fn must</a></h3>
+<pre>pub fn must(grammar: string) -&gt; <a href="#Grammar">Grammar</a></pre>
+<p>The grammar compiled, or a panic with compile&#39;s message: for a
+grammar known when the program is written, const g = peg.must(text),
+where the panic is a build error.</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
 <pre>pub fn decode[T: fields[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](t: <a href="#Tree">Tree</a>, input: string) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
 <p>The T that the tree&#39;s root describes: from_node at the root.</p>
@@ -175,6 +183,20 @@ n&#39;s first child that names one, its payload decoded from that child,
 a named field from the child&#39;s children with its name, an unnamed
 one from the child itself. A node with no such child is a Mismatch
 that lists the labels it wants.</p>
+<h3 id="check"><a href="#check">fn check</a></h3>
+<pre>pub fn check[T: fields[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](g: <a href="#Grammar">Grammar</a>, rule: string) -&gt; bool</pre>
+<p>True when each field of the struct T reads a label that the rule
+named rule gives the children of its node, as many times as the
+field takes; otherwise a panic that says which field and what to
+change. Meant for a const, const _ = peg.check[Sum](sum, &#34;Sum&#34;),
+where the panic is a build error: decode then cannot fail for a
+label the grammar lacks. A nested type is checked by a check of its
+own, against its own rule.</p>
+<h3 id="check_choice"><a href="#check_choice">fn check_choice</a></h3>
+<pre>pub fn check_choice[T: variants[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](g: <a href="#Grammar">Grammar</a>, rule: string) -&gt; bool</pre>
+<p>True when the rule named rule labels a child with the name of each
+variant of the enum T, as from_choice reads them; otherwise a panic
+that names the variant. Meant for a const, as check is.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {

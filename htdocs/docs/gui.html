@@ -34,12 +34,73 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>gui.md</b></nav>
 <main>
 <h1 id="desktop-guis-a-design-sketch"><a href="#desktop-guis-a-design-sketch">Desktop GUIs: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its <em>Done</em> paragraph says what was built and how it is
-tested; the rest is not. It was written to find out what a desktop program with
-windows, buttons and text fields needs from deoxlang, which of it
-belongs in the language, the runtime and the driver, and which in a
-library outside std, and to pick the first toolkit to bind.</p>
+<p>Status: built. Every step of "How it would be built" is done, and its
+<em>Done</em> paragraph says what was built and how it is tested. The page
+starts with how to write a GTK program; the rest is the sketch it was
+built from, kept as the record of what was chosen and why. It was
+written to find out what a desktop program with windows, buttons and
+text fields needs from deoxlang, which of it belongs in the language,
+the runtime and the driver, and which in a library outside std, and
+to pick the first toolkit to bind.</p>
+<h2 id="writing-a-gtk-program"><a href="#writing-a-gtk-program">Writing a GTK program</a></h2>
+<p>GTK 4 comes as a module of its own,
+<a href="https://github.com/poolpOrg/deox-gtk">github.com/poolpOrg/deox-gtk</a>,
+which a program requires in its <code>deox.mod</code>:</p>
+<pre class="code">module example.com/counter
+require github.com/poolpOrg/deox-gtk https://github.com/poolpOrg/deox-gtk.git v0.1.0</pre>
+<p><code>deox get .</code> fetches it and pins it in <code>deox.lock</code>. Building needs
+GTK 4's headers and pkg-config (<code>apt install libgtk-4-dev</code>,
+<code>brew install gtk4</code>): the module says <code>link "pkg-config:gtk4"</code>, and
+the driver asks pkg-config for the rest.</p>
+<pre class="code">import "github.com/poolpOrg/deox-gtk/gtk"
+
+struct Clicks {
+    n: int
+}
+
+fn main() {
+    let clicks = ref mut Clicks{ n: 0 }
+    discard gtk.app("org.example.Counter", fn(a: gtk.App) {
+        let w = a.window("counter")
+        let col = gtk.vbox(6)
+        let count = gtk.label("0 clicks")
+        let plus = gtk.button("+")
+        col.append(count.widget())
+        col.append(plus.widget())
+        w.set_child(col.widget())
+        let n = clicks.copy()
+        plus.on_click(fn() {
+            n.n += 1
+            count.set_text(f"{n.n} clicks")
+        })
+        w.present()
+    })
+}</pre>
+<p>What to know:</p>
+<ul>
+<li><strong>The main thread.</strong> GTK is not thread-safe, and on macOS the
+window system answers only the process's first thread. <code>gtk.app</code>
+runs the application there, through <code>runtime.main_thread</code>, and
+returns when its last window is closed. Every other function of the
+module panics on any other thread, and the message says so.</li>
+<li><strong>Signals are closures.</strong> <code>on_click</code> keeps its closure in an
+<code>ffi.Handle</code> for as long as the button lives. GTK's destroy notify
+releases it.</li>
+<li><strong>Work that waits goes to a task.</strong> A click handler runs inside
+GTK's loop and must not park. To fetch a URL, it spawns a task. The
+task posts its answer to a <code>gtk.Mailbox</code>, made on the main thread,
+and GTK's loop hands each post to the mailbox's closure there,
+through <code>g_idle_add</code>.</li>
+<li><strong>Below the module</strong> is the header itself:
+<code>import c "gtk/gtk.h"</code> binds all of GTK 4 (step 5), for what the
+safe layer does not cover yet, inside <code>unsafe</code>.</li>
+<li><strong>A Windows program</strong> is built with <code>deox build -gui</code>, so that it
+opens no console.</li>
+</ul>
+<p>[<code>examples/gtk/</code>](../examples/gtk) is a counter and a text field whose
+URL a task fetches. <code>examples/gtk selftest</code> drives it: it clicks, then
+fetches from a server in the same process, and prints what the labels
+then read. CI runs that under Xvfb.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>The website lists desktop GUIs among the things deoxlang does not
 cover. Nothing stops a program from calling a toolkit through the FFI
@@ -419,14 +480,48 @@ without pkg-config's gtk4 or a display, and passes under
 <code>xvfb-run</code> on Ubuntu 24.04 arm64 with libgtk-4-dev. The cgen tests'
 own link turns link lines into flags through <code>target.LinkFlags</code>,
 as the driver does. Nothing else in gtk.h is refused: the import
-checks whole. Not done here: a CI job with GTK 4 and Xvfb, which is
-step 6's.</p>
+checks whole. The C half of the cgen job installs GTK 4 and Xvfb and
+runs under <code>xvfb-run</code>, so it runs the program and does not skip it.</p>
 </li>
-<li><strong>The module and the sample</strong>, <code>deox-gtk</code> in a repository of its
+<li>
+<p><strong>The module and the sample</strong>, <code>deox-gtk</code> in a repository of its
 own and <code>examples/gtk/</code> here, with a CI job that installs GTK 4 and
 Xvfb and drives the sample (a click through <code>gtk_widget_activate</code>,
 the label read back). A page, <code>docs/gui.md</code> turned from a sketch
-into how to write one, beside docs/macos.md.</li>
+into how to write one, beside docs/macos.md.</p>
+<p><em>Done.</em> The module is
+<a href="https://github.com/poolpOrg/deox-gtk">github.com/poolpOrg/deox-gtk</a>,
+a repository of its own, as the user chose over a directory here.
+It holds one package, <code>gtk</code>, over <code>import c "gtk/gtk.h"</code>:</p>
+<ul>
+<li><code>app</code>, which runs a <code>GtkApplication</code> inside
+<code>runtime.main_thread_get</code>;</li>
+<li>windows, a vertical box, labels, buttons and entries;</li>
+<li><code>on_click</code>, whose closure an <code>ffi.Handle</code> keeps and GTK's
+destroy notify releases;</li>
+<li><code>run_until</code>, which turns GTK's loop until a condition holds;</li>
+<li><code>Mailbox</code>, which a task posts strings to, and which <code>g_idle_add</code>
+hands to a closure on the main thread.</li>
+</ul>
+<p>Every function checks <code>runtime.is_main_thread</code> and panics with the
+way out. glib's few functions are declared in the module, since
+<code>deox bind</code> keeps only gtk/'s own declarations.
+<code>examples/gtk/</code> requires it at <code>v0.1.0</code>, pinned in its <code>deox.lock</code>
+and <code>deox.sum</code>. It is a counter and an entry whose URL a task
+fetches, the answer coming back through a mailbox.
+cgen's <code>TestGTKSample</code> fetches the module with
+<code>modget.Download</code>, builds the sample under both backends, and
+runs <code>selftest</code>. That clicks three times through
+<code>gtk_widget_activate</code>, waiting each time for the click from GTK's
+loop (a shown button is pressed for a moment first), then fetches
+from a server in the same process, and checks what the labels
+read. It runs in the C half of the cgen job, under <code>xvfb-run</code>.
+<code>compileLLVM</code> now links through <code>target.LinkFlags</code> as <code>compileC</code>
+does, since <code>pkg-config:gtk4</code> is not a library name. The driver's
+tests that build every example for Windows, Android and iOS skip
+examples/gtk, which those targets have no GTK for. The section
+above is the how-to.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
@@ -443,9 +538,8 @@ everywhere, and the interface in HTML.</li>
 <li>**<code>.app</code> bundles** on macOS: <code>deox build -gui</code> could write
 <code>NAME.app</code> with an <code>Info.plist</code> and the icon, as <code>go</code> does not and
 Fyne's tool does. Not needed for a window to open.</li>
-<li><strong>Where the module lives</strong>: <code>github.com/poolpOrg/deox-gtk</code>, or a
-directory of this repository outside std, as long as <code>deox get</code> has
-no registry.</li>
+<li><strong>Where the module lives</strong>: settled. It is
+<code>github.com/poolpOrg/deox-gtk</code>, a repository of its own (step 6).</li>
 <li><strong>Callbacks that wait</strong>: a handler that could park, by running each
 callback as a task the event loop waits for, would let a click
 handler read a channel. It needs the toolkit's loop to be re-entered

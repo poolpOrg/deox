@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/llama/gguf.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../for-you.html">Your job</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › examples › llama › <b>gguf.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="gguf.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// A GGUF file (docs/tensors.md, "Inference"): a header, a table of
+// typed keys and values, a table of tensors and their data, aligned,
+// all little endian.
+
+import "encoding/binary"
+
+enum Value {
+    // Every integer type, and a bool as 0 or 1.
+    Int(i64)
+    Float(f64)
+    Text(string)
+    Array(List[Value])
+}
+
+struct TensorInfo {
+    // ne, the fastest-varying first, as GGUF lists them.
+    dims: List[size]
+    kind: u32
+    // From the start of the data.
+    offset: size
+}
+
+struct Gguf {
+    file: string
+    kv: Map[string, Value]
+    tensors: Map[string, TensorInfo]
+    data: size
+}
+
+struct Cursor {
+    s: string
+    at: size
+}
+
+fn (c: mut Cursor) take(n: size) -&gt; Result[size, string] {
+    if n &gt; c.s.len() || c.at &gt; c.s.len() - n {
+        return Err(f"the file ends at byte {c.s.len()}, inside a field at {c.at}")
+    }
+    let at = c.at
+    c.at += n
+    return Ok(at)
+}
+
+fn (c: mut Cursor) u32() -&gt; Result[u32, string] {
+    let at = c.take(4)?
+    return Ok(binary.u32_le(c.s, at))
+}
+
+fn (c: mut Cursor) u64() -&gt; Result[u64, string] {
+    let at = c.take(8)?
+    return Ok(binary.u64_le(c.s, at))
+}
+
+fn (c: mut Cursor) count() -&gt; Result[size, string] {
+    let n = c.u64()?
+    if n &gt; c.s.len() as u64 { return Err(f"a count of {n} at byte {c.at - 8}, past the end of the file") }
+    return Ok(n as size)
+}
+
+fn (c: mut Cursor) text() -&gt; Result[string, string] {
+    let n = c.count()?
+    let at = c.take(n)?
+    return Ok(c.s[at..at + n].copy())
+}
+
+// The two's complement of the low bits of v, of a field of that many.
+fn signed(v: u64, bits: u64) -&gt; i64 {
+    if bits &lt; 64 &amp;&amp; v &gt;= (1 as u64) &lt;&lt; (bits - 1) {
+        return (v as i64) - ((1 as i64) &lt;&lt; bits)
+    }
+    if bits == 64 &amp;&amp; v &gt;= (1 as u64) &lt;&lt; 63 {
+        return -(((~v) as i64)) - 1
+    }
+    return v as i64
+}
+
+fn (c: mut Cursor) value(kind: u32) -&gt; Result[Value, string] {
+    return match kind {
+        0  =&gt; { let at = c.take(1)?; Ok(Int(c.s[at] as i64)) }
+        1  =&gt; { let at = c.take(1)?; Ok(Int(signed(c.s[at] as u64, 8))) }
+        2  =&gt; { let at = c.take(2)?; Ok(Int(binary.u16_le(c.s, at) as i64)) }
+        3  =&gt; { let at = c.take(2)?; Ok(Int(signed(binary.u16_le(c.s, at) as u64, 16))) }
+        4  =&gt; Ok(Int(c.u32()? as i64))
+        5  =&gt; Ok(Int(signed(c.u32()? as u64, 32)))
+        6  =&gt; Ok(Float(f32.from_bits(c.u32()?) as f64))
+        7  =&gt; { let at = c.take(1)?; Ok(Int(c.s[at] as i64)) }
+        8  =&gt; Ok(Text(c.text()?))
+        9  =&gt; {
+            let inner = c.u32()?
+            let n = c.count()?
+            let mut xs = List[Value]()
+            for _ in 0..n { xs.push(c.value(inner)?) }
+            Ok(Array(xs))
+        }
+        10 =&gt; Ok(Int(signed(c.u64()?, 64)))
+        11 =&gt; Ok(Int(signed(c.u64()?, 64)))
+        12 =&gt; Ok(Float(f64.from_bits(c.u64()?)))
+        _  =&gt; Err(f"a value of type {kind} at byte {c.at - 4}, which GGUF does not define")
+    }
+}
+
+fn read_gguf(file: own string) -&gt; Result[Gguf, string] {
+    let mut c = Cursor{ s: file, at: 0 }
+    let magic = c.u32()?
+    if magic != 0x46554747 { return Err("not a GGUF file: it does not start with GGUF") }
+    let version = c.u32()?
+    if version != 2 &amp;&amp; version != 3 { return Err(f"GGUF version {version}; this reads 2 and 3") }
+    let ntensors = c.count()?
+    let nkv = c.count()?
+    let mut kv = Map[string, Value]()
+    for _ in 0..nkv {
+        let key = c.text()?
+        let kind = c.u32()?
+        let v = c.value(kind)?
+        kv.insert(key, v)
+    }
+    let mut align: size = 32
+    match kv.get("general.alignment") {
+        Some(Int(a)) =&gt; { if a &gt; 0 { align = a as size } }
+        _            =&gt; { }
+    }
+    let mut tensors = Map[string, TensorInfo]()
+    for _ in 0..ntensors {
+        let name = c.text()?
+        let rank = c.u32()?
+        let mut dims = List[size]()
+        for _ in 0..rank { dims.push(c.count()?) }
+        let kind = c.u32()?
+        let offset = c.count()?
+        tensors.insert(name, TensorInfo{ dims: dims, kind: kind, offset: offset })
+    }
+    let Cursor{ s, at } = c
+    let data = (at + align - 1) / align * align
+    return Ok(Gguf{ file: s, kv: kv, tensors: tensors, data: data })
+}
+
+fn (g: Gguf) int(key: string) -&gt; Result[size, string] {
+    return match g.kv.get(key) {
+        Some(Int(v)) =&gt; if v &gt;= 0 { Ok(v as size) } else { Err(f"{key} is {v}, below zero") }
+        Some(_)      =&gt; Err(f"{key} is not an integer")
+        None         =&gt; Err(f"the file has no {key}")
+    }
+}
+
+fn (g: Gguf) float(key: string, otherwise: f64) -&gt; Result[f64, string] {
+    return match g.kv.get(key) {
+        Some(Float(v)) =&gt; Ok(v)
+        Some(Int(v))   =&gt; Ok(v as f64)
+        Some(_)        =&gt; Err(f"{key} is not a number")
+        None           =&gt; Ok(otherwise)
+    }
+}
+
+fn (g: Gguf) texts(key: string) -&gt; Result[List[string], string] {
+    let mut out = List[string]()
+    match g.kv.get(key) {
+        Some(Array(xs)) =&gt; {
+            for x in xs {
+                match x {
+                    Text(s) =&gt; out.push(s.copy())
+                    _       =&gt; return Err(f"{key} holds something other than strings")
+                }
+            }
+        }
+        Some(_)         =&gt; return Err(f"{key} is not an array")
+        None            =&gt; return Err(f"the file has no {key}")
+    }
+    return Ok(out)
+}
+
+fn (g: Gguf) ints(key: string) -&gt; List[i64] {
+    let mut out = List[i64]()
+    match g.kv.get(key) {
+        Some(Array(xs)) =&gt; {
+            for x in xs {
+                match x {
+                    Int(v) =&gt; out.push(v)
+                    _      =&gt; { }
+                }
+            }
+        }
+        _               =&gt; { }
+    }
+    return out
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

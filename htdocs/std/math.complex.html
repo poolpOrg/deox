@@ -38,10 +38,15 @@
 <p>Complex numbers over any number type: Complex[T], a real and an
 imaginary part.</p>
 <pre><code>let z = complex.of(1.0, 2.0)
-let w = z * z + complex.Complex[f64].one()      // -2+4i
+let w = z * z + 1                               // -2+4i
 print(f&#34;{w} {w.conj()} {w * 0.5}&#34;)              // -2+4i -2-4i -1+2i
-let g = complex.of(3, 4) * complex.of(3, -4)    // 25+0i, a Gaussian integer</code></pre>
-<p>A Complex is a value with two public fields, re and im, and no
+let g = complex.of(3, 4) * complex.of(3, -4)    // 25+0i, a Gaussian integer
+let r: complex.Complex[f64] = 2.5               // 2.5+0i</code></pre>
+<p>A real literal is a Complex where one is wanted, and beside one in
+an operator, converted when the program is built: exact over an
+integer part type, which refuses a fraction, and the nearest double
+over f64.
+A Complex is a value with two public fields, re and im, and no
 invariant to keep. <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> and unary <code>-</code> are its
 operations, through add, sub, mul, div and neg; <code>z * k</code>, <code>k * z</code> and
 <code>z / k</code>, with k of the part type, scale both parts, through scale
@@ -103,6 +108,7 @@ digits near the branch cuts, near 1 and at the ends of the range.</p>
 <ul>
 <li><a href="#Complex.zero"><code>pub fn Complex[T].zero() -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.one"><code>pub fn Complex[T].one() -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.from_literal"><code>pub fn Complex[T].from_literal(lit: literal.Decimal) -&gt; Result[Complex[T], LiteralError]</code></a></li>
 <li><a href="#Complex.add"><code>pub fn (a: Complex[T]) add(b: Complex[T]) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.sub"><code>pub fn (a: Complex[T]) sub(b: Complex[T]) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.mul"><code>pub fn (a: Complex[T]) mul(b: Complex[T]) -&gt; Complex[T]</code></a></li>
@@ -114,6 +120,11 @@ digits near the branch cuts, near 1 and at the ends of the range.</p>
 <li><a href="#Complex.unscale"><code>pub fn (a: Complex[T]) unscale(k: T) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.pow"><code>pub fn (a: Complex[T]) pow(n: u64) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.format"><code>pub fn (a: Complex[T]) format() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#LiteralError"><code>pub enum LiteralError { ... }</code></a>
+<ul>
+<li><a href="#LiteralError.message"><code>pub fn (e: LiteralError) message() -&gt; string</code></a></li>
 </ul>
 </li>
 </ul>
@@ -227,6 +238,16 @@ reals beyond -1 and 1. atanh(1) is inf+0i.</p>
 <pre>pub fn <a href="#Complex">Complex</a>[T].one() -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>One, 1+0i.</p>
 </div>
+<h4 id="Complex.from_literal"><a href="#Complex.from_literal">fn Complex.from_literal</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Complex">Complex</a>[T].from_literal(lit: <a href="literal.html#Decimal">literal.Decimal</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Complex">Complex</a>[T], <a href="#LiteralError">LiteralError</a>]</pre>
+<p>A literal of a Complex, a real constant where one is wanted: <code>let
+z: Complex[f64] = 2.5</code> is 2.5+0i, and <code>z + 1</code> and <code>z == 0</code> read as
+written (docs/literals.md). The compiler calls this when the program
+is built. Over an integer type the constant is exact and has no
+fraction; over f64 it is the double nearest it, as <code>let x: f64 =
+2.5</code> is, and over f32 that double rounded to f32.</p>
+</div>
 <h4 id="Complex.add"><a href="#Complex.add">fn (Complex) add</a></h4>
 <div class="method">
 <pre>pub fn (a: <a href="#Complex">Complex</a>[T]) add(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
@@ -291,6 +312,20 @@ complex exponent, complex.pow over the floats.</p>
 <pre>pub fn (a: <a href="#Complex">Complex</a>[T]) format() -&gt; string</pre>
 <p>The text: &#34;1+2i&#34;, &#34;1-2i&#34;, &#34;0+0i&#34;, the parts as an f-string writes
 them, so &#34;1-0i&#34; over floats for a negative zero and &#34;nan+nani&#34;.</p>
+</div>
+<h3 id="LiteralError"><a href="#LiteralError">enum LiteralError</a></h3>
+<pre>pub enum LiteralError {
+    /// A constant with a fraction, for a Complex over an integer type.
+    Fraction
+    /// A constant beyond what the conversion reads: more than 38
+    /// digits for an integer part, or beyond f64.
+    Range
+}</pre>
+<p>Why a literal is not a Complex[T]: a real constant T does not hold.</p>
+<h4 id="LiteralError.message"><a href="#LiteralError.message">fn (LiteralError) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#LiteralError">LiteralError</a>) message() -&gt; string</pre>
+<p>What the compiler says of a literal Complex[T] refuses.</p>
 </div>
 </main>
 

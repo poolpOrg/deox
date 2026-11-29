@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/llama/main.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../for-you.html">Your job</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › examples › llama › <b>main.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="main.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// llama: runs a Llama-architecture model from a GGUF file
+// (docs/tensors.md, step 7), F32, F16 and Q8_0 tensors, with the
+// byte-level BPE tokenizer the file carries, greedily or sampled from
+// a seed.
+//
+//   deox run examples/llama MODEL.gguf "Once upon a time" [-n 32]
+//       [-temp 0.8 -seed 7] [-logits]
+//
+// It prints the prompt's tokens, the tokens it made and their text;
+// -logits also prints the logits of each step, which the tests hold to
+// a reference in Python.
+
+import "math"
+import "math/random"
+import "os"
+import "strings"
+
+struct Options {
+    model: string
+    prompt: string
+    count: size
+    temp: f64
+    seed: u64
+    logits: bool
+}
+
+fn usage() -&gt; string {
+    return "usage: llama MODEL.gguf PROMPT [-n COUNT] [-temp T -seed S] [-logits]"
+}
+
+fn parse(args: []string) -&gt; Result[Options, string] {
+    let mut o = Options{ model: "", prompt: "", count: 16, temp: 0.0, seed: 1, logits: false }
+    let mut plain = List[string]()
+    let mut i: size = 0
+    while i &lt; args.len() {
+        let a = args[i]
+        if a == "-logits" {
+            o.logits = true
+        } else if a == "-n" || a == "-temp" || a == "-seed" {
+            if i + 1 == args.len() { return Err(f"{a} wants a value; {usage()}") }
+            let v = args[i + 1]
+            i += 1
+            if a == "-temp" {
+                match strings.parse_float(v) {
+                    Some(t) =&gt; o.temp = t
+                    None    =&gt; return Err(f"-temp {v} is not a number")
+                }
+            } else {
+                let n = match strings.parse_int(v) {
+                    Some(n) =&gt; n
+                    None    =&gt; -1
+                }
+                if n &lt; 0 { return Err(f"{a} {v} is not a count") }
+                if a == "-n" { o.count = n as size } else { o.seed = n as u64 }
+            }
+        } else {
+            plain.push(a.copy())
+        }
+        i += 1
+    }
+    if plain.len() != 2 { return Err(usage()) }
+    o.model = plain[0].copy()
+    o.prompt = plain[1].copy()
+    return Ok(o)
+}
+
+fn argmax(xs: []f32) -&gt; size {
+    let mut best: size = 0
+    for i in 1..xs.len() {
+        if xs[i] &gt; xs[best] { best = i }
+    }
+    return best
+}
+
+// A token drawn from the softmax of the logits over temp.
+fn sample(xs: []f32, temp: f64, rng: mut random.Rng) -&gt; size {
+    let top = xs[argmax(xs)] as f64
+    let mut ps = List[f64].with_capacity(xs.len())
+    let mut total = 0.0
+    for x in xs {
+        let p = math.exp((x as f64 - top) / temp)
+        ps.push(p)
+        total += p
+    }
+    let mut r = rng.float() * total
+    for i in 0..ps.len() {
+        r -= ps[i]
+        if r &lt; 0.0 { return i }
+    }
+    return ps.len() - 1
+}
+
+// Text with the bytes that are not printable ASCII escaped.
+fn escaped(s: string) -&gt; string {
+    let mut sb = strbuf()
+    for i in 0..s.len() {
+        let c = s[i]
+        if c == '\\' {
+            sb.push("\\\\")
+        } else if c &gt;= 32 &amp;&amp; c &lt; 127 {
+            sb.push_byte(c)
+        } else if c == '\n' {
+            sb.push("\\n")
+        } else {
+            let digits = "0123456789abcdef"
+            sb.push("\\x")
+            sb.push_byte(digits[(c &gt;&gt; 4) as size])
+            sb.push_byte(digits[(c &amp; 15) as size])
+        }
+    }
+    return sb.into_string()
+}
+
+fn ids(xs: []size) -&gt; string {
+    let mut sb = strbuf()
+    for i in 0..xs.len() {
+        if i &gt; 0 { sb.push(" ") }
+        sb.push(f"{xs[i]}")
+    }
+    return sb.into_string()
+}
+
+fn generate(o: Options) -&gt; Result[(), string] {
+    let file = match os.read_file(o.model) {
+        Ok(s)  =&gt; s
+        Err(e) =&gt; return Err(f"{o.model}: {e.message()}")
+    }
+    let g = read_gguf(file)?
+    let model = load_model(g)?
+    let tok = load_tokenizer(g)?
+    let prompt = tok.encode(o.prompt)
+    print(f"prompt: {ids(prompt[..])}")
+    let mut cache = new_cache(model)
+    let mut rng = random.seed(o.seed)
+    let mut logits = List[f32]()
+    for t in prompt { logits = model.step(&amp;cache, t)? }
+    let mut made = List[size]()
+    let mut text = strbuf()
+    for _ in 0..o.count {
+        if o.logits {
+            let mut sb = strbuf()
+            for i in 0..logits.len() {
+                if i &gt; 0 { sb.push(" ") }
+                sb.push(f"{logits[i]}")
+            }
+            print(f"logits: {sb.into_string()}")
+        }
+        let next = if o.temp &gt; 0.0 { sample(logits[..], o.temp, &amp;rng) } else { argmax(logits[..]) }
+        made.push(next)
+        text.push(tok.decode(next))
+        if tok.eos == Some(next) || cache.len == model.cfg.context { break }
+        logits = model.step(&amp;cache, next)?
+    }
+    print(f"tokens: {ids(made[..])}")
+    print(f"text: {escaped(text.into_string())}")
+    return Ok(())
+}
+
+fn main() {
+    let args = os.args()
+    let o = match parse(args[1..]) {
+        Ok(o)  =&gt; o
+        Err(e) =&gt; {
+            eprint(e)
+            os.exit(2)
+        }
+    }
+    match generate(o) {
+        Ok(_)  =&gt; { }
+        Err(e) =&gt; {
+            eprint(f"llama: {e}")
+            os.exit(1)
+        }
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

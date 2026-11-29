@@ -1622,7 +1622,9 @@ and <code>string</code> a string literal. The name is reserved, as <code>drop</c
 <code>from_literal</code> of another shape is an error at its declaration, which
 names the four; it must be <code>pub</code> for literals outside its package, and
 <code>E</code> has a <code>message()</code>, which is what a literal the type refuses
-reports. A constant of the wrong kind, <code>1.5</code> where a <code>literal.Integer</code>
+reports. A generic type declares it once, <code>fn Complex[T].from_literal</code>,
+and each instance converts its literals with <code>T</code> bound to its argument.
+A constant of the wrong kind, <code>1.5</code> where a <code>literal.Integer</code>
 is taken or <code>1 / 3</code> where a <code>literal.Decimal</code> is, is refused at the
 literal. A type with no <code>from_literal</code> is refused with the hint to
 declare one.</p>
@@ -2431,7 +2433,8 @@ it in the order it was sent; a dial across a partition waits for the
 heal or its stop channel. The faults of <code>sim.Network.faults</code> and
 <code>sim.disk</code> are drawn from a sixth stream of the seed: a delivery that
 resets its connection (ECONNRESET at both ends, after what they hold),
-a read that returns part of what is there; and on the runtime's calls
+a read that returns part of what is there, a datagram lost on its way;
+and on the runtime's calls
 on regular files, an open, read, write or rename that fails with EIO (a
 write as often with ENOSPC), a write cut short with ENOSPC, a sync that
 fails with EIO. <code>sim.buggify()</code> is false outside the simulator and,
@@ -2773,7 +2776,9 @@ when what it reaches is pure and it is given constants
 types included, with the traps of §4.3 and its named forms,
 <code>bool</code>, <code>rune</code>, <code>f32</code> and <code>f64</code>, strings, <code>strbuf</code>, <code>List[T]</code>,
 <code>Map[K, V]</code> and <code>ref T</code>, and arrays, tuples, structs and enums of
-them, through loops, matches, methods and generic functions. A
+them, through loops, matches (through a <code>ref</code> too), struct patterns,
+<code>?</code> and <code>or</code>, methods, generic functions and the reflection of §3.1
+(fields and variants loops, their names, tags and <code>match type</code>). A
 string, a list or a <code>ref</code> in the result is frozen as an immortal
 object, never counted nor freed; a <code>Map</code> may be used while the value
 is computed, but not iterated over and not kept in the result, since
@@ -2800,7 +2805,7 @@ a <code>let</code> to start-up is an error for a <code>const</code>, at its init
 that says what stopped the evaluation and what to do about it, with
 the chain of calls that led there, innermost last: a spent budget, a
 trap (an overflow, an index out of bounds, an <code>assert</code> that fails or
-a <code>panic</code>, with its message when it is a literal), something only the
+a <code>panic</code>, with its message), something only the
 running program can do (a builtin that reaches the system or the
 process, a foreign function, a package-level <code>let mut</code>, an inexact
 function of <code>math</code>, a <code>Map</code> in the result or iterated over), or what
@@ -2809,8 +2814,11 @@ builtins). Its
 budget is a hundred million steps, which <code>@steps(n)</code> before it
 replaces (SYNTAX.md §16), so that what a package means depends on its
 sources and on no flag; a <code>let</code> it reads is evaluated on a <code>let</code>'s
-budget. The language server does not evaluate a <code>const</code>; <code>deox
-check</code> and every build do.</li>
+budget. <code>const _ = check(...)</code> names nothing and is never emitted:
+it is a check at build time, whose trap is an error that says
+"this check at build time fails" and gives the message, as
+<code>peg.check</code> uses it. The language server does not evaluate a
+<code>const</code>; <code>deox check</code> and every build do.</li>
 <li><strong>Package-level values</strong> own their data and cannot be moved; copy them.
 Every task can reach one, so its type is held to what may cross a task
 boundary. A package-level <code>let</code> must be shareable (§6.3), as what a
@@ -2952,8 +2960,14 @@ from_choice[T], an enum from a node, the variant named by the label of
 its first child that names one, a named payload field from that
 child's labelled children and an unnamed one from the child itself;
 an Error.Mismatch with the path from the node, "rest[1].op", when a
-child is missing or given more times than the field takes;
-docs/parsers.md);
+child is missing or given more times than the field takes; must, a
+grammar compiled or a panic with compile's message, so that
+<code>const g = peg.must(text)</code> is a grammar in static data whose mistake
+is a build error; check[T] and check_choice[T], which panic when a
+field of T reads a label the rule does not give, or takes it a number
+of times the rule does not, or a variant has no alternative labelled
+with its name, so that <code>const _ = peg.check[T](g, "Rule")</code> holds the
+types to the grammar at build time; docs/parsers.md);
 <code>io</code> (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
@@ -3288,7 +3302,8 @@ on what a peer may make it hold, each refused with its code; RFC 9002's
 loss detection, probe timeout and NewReno with pacing; <code>dial</code>,
 <code>listen</code>, <code>Conn</code> and <code>Stream</code> over UDP, a task for each socket and
 each connection, Retry under load, and streams as io.Reader and
-io.Writer that a drop resets); <code>websocket</code> (RFC 6455 over a
+io.Writer that a drop resets; and under the simulator, between two
+hosts with datagrams lost and a partition healed, for a hundred seeds); <code>websocket</code> (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,

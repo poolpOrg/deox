@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>parsers.md</b></nav>
 <main>
 <h1 id="parser-generators-and-the-macros-question-a-design-sketch"><a href="#parser-generators-and-the-macros-question-a-design-sketch">Parser generators, and the macros question: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and
 how it is tested; the rest is not implemented. It is written to find out how a deoxlang program turns a grammar
 into a parser without a second language in the build and without
@@ -116,7 +116,7 @@ the compiler must know (SYNTAX.md §16).</li>
 <tr><td>a table computed before the program runs</td><td><code>lazy_static!</code>, C's X-macros, <code>build.rs</code> writing a <code>.rs</code> file</td><td>a package-level <code>let</code> computed by pure functions is static data; <code>const</code> makes it an error when it is not</td><td>step 1 done, <code>const</code> next (#9)</td></tr>
 <tr><td>a file in the binary</td><td><code>include_bytes!</code>, <code>include_str!</code></td><td><code>@embed("PATH")</code></td><td>done</td></tr>
 <tr><td>a literal of a library's type</td><td><code>dec!(19.99)</code>, C++'s <code>19.99_d</code></td><td>the literal itself, <code>let p: Decimal = 19.99</code></td><td>in progress (#10)</td></tr>
-<tr><td>a little language in a string, checked at build time</td><td><code>regex!</code>, <code>sqlx::query!</code>, <code>html!</code></td><td>a <code>const</code> that calls the language's own parser: an error in the text is a build error that names it (below, "Grammars at build time")</td><td>after #9 step 5</td></tr>
+<tr><td>a little language in a string, checked at build time</td><td><code>regex!</code>, <code>sqlx::query!</code>, <code>html!</code></td><td>a <code>const</code> that calls the language's own parser: an error in the text is a build error that names it (below, "Grammars at build time")</td><td>done for <code>std/peg</code> (#76)</td></tr>
 <tr><td>a command line</td><td><code>cmd!</code> (xshell, duct)</td><td><code>cmd"..."</code>, split at compile time</td><td>sketched (#20)</td></tr>
 <tr><td>code for one platform</td><td><code>#ifdef</code>, <code>cfg!</code></td><td><code>@build(...)</code> and platform file names (SPEC §8.5)</td><td>done</td></tr>
 <tr><td>a generic function over numbers</td><td><code>MAX(a, b)</code>, <code>impl Trait for</code> each integer type by <code>macro_rules!</code></td><td>a generic function with a bound (SPEC §3.1)</td><td>done</td></tr>
@@ -332,7 +332,7 @@ Code that wants no AST at all walks the <code>Tree</code>.</p>
 step 5), the grammar is compiled while the program is built:</p>
 <pre class="code" data-lang="dx">@embed("sum.peg") let sum_grammar: string
 const sum = peg.must(sum_grammar)       // must panics with compile's message; a panic in a const is a build error</pre>
-<pre class="code">app/sum.dx:2:13: sum is not a constant: evaluating peg.must(sum_grammar) panicked: peg: Sum at 2:23 calls Nmu, which is not defined; did you mean Num?</pre>
+<pre class="code">app/sum.dx:2:13: sum is not a constant: its evaluation traps: it panics: peg: Sum at 2:23 calls Nmu, which is not defined; did you mean Num?; ...</pre>
 <ul>
 <li>The compiled <code>Grammar</code> is static data: in ROM on firmware, and no
 start-up cost anywhere.</li>
@@ -476,12 +476,63 @@ absent children as empty Options, Lists and <code>false</code>; and each
 mismatch, word for word, at the root, in a list and in a variant.
 They pass under <code>deox test</code> and <code>deox test -backend=llvm</code>.</p>
 </li>
-<li><strong>Grammars at build time.</strong> <code>peg.must</code>, <code>peg.check[T]</code>, and the
+<li>
+<p><strong>Grammars at build time.</strong> <code>peg.must</code>, <code>peg.check[T]</code>, and the
 gaps the evaluator shows when it runs <code>compile</code> (it needs #9 steps
 2 and 5, <code>const</code> and the compile-time heap). Test: a grammar
 compiled by a <code>const</code> is static data and gives the trees the
 run-time one gives; a grammar error and a type mismatch, each a
-build error with its message, held in <code>internal/checker/testdata</code>.</li>
+build error with its message, held in <code>internal/checker/testdata</code>.</p>
+<p><em>Done.</em> <code>compile</code> runs in the evaluator unchanged. What it asked of
+the evaluator was <code>?</code> (an <code>Err</code> converted as the checker said, lifted
+into a variant or kept; boxing into <code>Error</code> is refused), <code>or</code>, a
+variant whose payload is <code>()</code> written without it (<code>return Ok</code>), a
+<code>match</code>, <code>if let</code> and <code>while let</code> through a <code>ref</code> to an enum, and
+struct patterns, in a <code>let</code> and in a match. <code>check[T]</code> asked for
+compile-time reflection: fields and variants loops run once per
+field or variant of the type bound in the frame, binding the
+field's type parameter as cgen does, with <code>f.name</code>, <code>f.index</code>,
+<code>f.tag(KEY)</code>, <code>f.get(v)</code>, <code>v.name</code>, <code>v.index</code> and <code>match type
+f.type</code> (<code>internal/checker/evalreflect.go</code>; a loop over a variant's
+fields and a literal a loop fills are left for later and say so).
+A <code>panic</code> in a <code>const</code> now gives its message whatever computes it,
+<code>e.message()</code> here, where it gave it only for a literal. And
+<code>const _ = expr</code> is evaluated, where it was skipped: it names
+nothing and is never emitted, and its trap reads "this check at
+build time fails: it panics: MSG".</p>
+<p><code>peg.must</code> is <code>compile</code> or a panic with its message. A <code>Grammar</code>
+keeps, for each rule, the labels its node's children can have and
+how many times, from none to more than one, computed from the rule
+at <code>compile</code> (a silent rule's labels are its caller's; one reached
+from itself repeats them). <code>check[T](g, rule)</code> panics on a field of
+T whose label the rule never gives ("label one in the grammar"),
+gives more than once when the field takes one ("make the field a
+List"), or may leave out when it takes exactly one ("make the field
+an Option"), and on a rule the grammar does not have;
+<code>check_choice[T]</code> on a variant whose name labels no alternative.
+Each returns <code>true</code>, so that <code>const _ = peg.check[T](g, "Rule")</code> has
+a value. A field that only the grammar can say the shape of, a
+nested type from the rule its label calls, is checked by a <code>check</code>
+of its own against that rule; <code>check</code> cannot follow it, since
+<code>Decode</code> is not a fields bound. As for <code>decode</code>, only the fields
+<code>peg</code> can see are checked, so the AST's fields are <code>pub</code> outside the
+package.</p>
+<p>Compiling the JSON grammar of step 1 takes between 100 000 and
+300 000 steps of the evaluator's budget of a hundred million.</p>
+<p>Tests: <code>internal/checker/testdata/ok/evalreflect.dx</code> computes a
+summary through each new form of the evaluator and prints it next
+to the same computation at run time; <code>evalpeg.dx</code> declares
+<code>const sums = peg.must(...)</code> and <code>const _ = peg.check[...]</code> for its
+three types, and parses five inputs with it and with the grammar
+compiled at run time, trees and errors alike. Both run under both
+backends (<code>TestPrograms</code>, <code>TestLLVMBackend</code>), and <code>TestStaticData</code>
+checks that <code>at_build</code> and <code>sums</code> are static data, not computed at
+start-up. <code>testdata/err/pegconst.dx</code> holds a grammar error in a
+<code>const</code>, each of <code>check</code>'s refusals and <code>check_choice</code>'s, word for
+word. In <code>std/peg</code>, the JSON grammar compiled by a <code>const</code> parses
+as the run-time one, and <code>typed_test.dx</code> checks each of its types
+against its rule with a <code>const _</code>.</p>
+</li>
 <li><strong>Expressions.</strong> A form for binary operators by precedence, the
 place left recursion is wanted:
 <code>Expr &lt;- %prec(Atom; '||'; '&amp;&amp;'; '==' '!='; '+' '-'; '*' '/' '%'; right '**')</code>,

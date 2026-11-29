@@ -39,7 +39,7 @@
 that deox test -sched runs it against, its hosts and its faults.</p>
 <pre><code>let net = sim.network()
 net.latency(1 * time.millisecond, 50 * time.millisecond)
-net.faults(sim.NetFaults{ reset: 0.001, partial_read: 0.05 })
+net.faults(sim.NetFaults{ reset: 0.001, partial_read: 0.05, loss: 0.01 })
 sim.disk(sim.DiskFaults{ error: 0.001, short_write: 0.001, fsync: 0.0005 })
 sim.host(&#34;a&#34;, fn() { start_node(&#34;a:7000&#34;) })
 net.partition(&#34;a&#34;, &#34;b&#34;)
@@ -137,6 +137,9 @@ order it was sent.</p>
     /// Of a read returning fewer of the bytes that are there than it
     /// asked for, at least one.
     pub partial_read: f64
+    /// Of a datagram being lost on its way, which its sender is not
+    /// told of.
+    pub loss: f64
 }</pre>
 <p>The rates of the network&#39;s faults, each a probability from 0 to 1.</p>
 <h3 id="DiskFaults"><a href="#DiskFaults">struct DiskFaults</a></h3>

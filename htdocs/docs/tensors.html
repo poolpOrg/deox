@@ -527,7 +527,8 @@ and a <code>bf16</code> product and of the conversions, which <code>TestPrograms
 <code>TestLLVMBackend</code>, both forms of <code>TestSimdLowerings</code> and
 <code>TestCrossBuildRuns</code> compare. SPEC §8.2 says so.</p>
 </li>
-<li>**<code>examples/llama</code>.** The GGUF reader, the model, the tokenizer and
+<li>
+<p>**<code>examples/llama</code>.** The GGUF reader, the model, the tokenizer and
 the sampler, with an expected output in internal/cgen/cgen_test.go.
 Test: a GGUF of a tiny model with weights from a fixed seed, written
 by the test, run by the example and by a reference in Python with no
@@ -535,7 +536,44 @@ dependencies (tests already compare with python), the logits within
 1e-4 of each other since Python's floats are <code>f64</code>, and the greedy
 tokens equal; the same model with Q8_0 weights, its tokens equal to
 llama.cpp's when <code>llama-cli</code> is installed and skipped, saying so,
-when it is not.</li>
+when it is not.</p>
+<p><em>Done.</em> examples/llama is five files: gguf.dx reads the header, the
+keys and values and the tensor table, every count checked against
+the file's length; weights.dx reads F32 and F16 tensors into a
+<code>Tensor[f32]</code>, F16 through <code>f16.from_bits</code> now that #79 gives the
+type, and keeps Q8_0 ones quantized, whose matrix-vector product
+quantizes its input to Q8_0 too and sums each block's products as
+integers, as llama.cpp's CPU does; model.dx is RMSNorm, rotary
+positions on adjacent pairs (llama.cpp's for this architecture),
+attention over grouped key heads with a cache, and SwiGLU, each
+matrix by a vector through <code>Tensor.matmul</code>; bpe.dx is GPT-2's
+byte-level BPE, its split into words written out by hand for ASCII,
+a byte past ASCII taken for a letter; main.dx samples greedily, or
+from the softmax over <code>-temp</code> with <code>-seed</code>, and stops at the end of
+text or of the context. It prints the prompt's tokens, the tokens
+it made and their text with the bytes that are not printable
+escaped, and with <code>-logits</code> every step's logits. Tested by
+<code>TestLlama</code> (internal/cgen/llama_test.go), over a model of two
+layers, an embedding of 64, four heads over two key heads and a
+vocabulary of 295, written by llamaGGUF from a fixed seed, its
+embeddings in F16: the greedy output under both backends is
+<code>llamaWant</code> in cgen_test.go, and the Q8_0 model's <code>llamaQ8Want</code>;
+the logits within 1e-4 of testdata/llama_ref.py's, Python in <code>f64</code>
+with nothing past its standard library (7e-6 apart on arm64), and
+the tokens equal; breaking the sign of the rotation fails it. The
+Q8_0 model is held to llama.cpp's <code>llama-completion</code> or
+<code>llama-cli</code>, with an <code>f32</code> cache of keys and values, on the CPU and
+without flash attention, and skipped, saying so, when neither is
+installed or the <code>llama-cli</code> is one that only chats. Against
+llama.cpp at ad6c668 its sixteen tokens are equal, and so are the
+F32 model's; with flash attention on, llama.cpp's default on the
+CPU, the Q8_0 model's sixth token differs, its softmax summed in
+another order picking the other side of a near tie. The Q8_0
+model is not held to Python: the reference's activations, in
+<code>f64</code>, round to other integers than the example's <code>f32</code> ones at a
+few places, which changes the logits by a few hundredths and soon
+the tokens.</p>
+</li>
 <li><strong>Binding llama.cpp.</strong> <code>examples/llamacpp</code>, <code>import "llama.h"</code>
 (§9) with <code>link "llama"</code>, an owned model and context whose <code>drop</code>
 frees them, and generation of a few tokens. Test: skipped, saying

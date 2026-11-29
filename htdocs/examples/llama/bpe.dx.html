@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/llama/bpe.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../for-you.html">Your job</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › examples › llama › <b>bpe.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="bpe.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// The byte-level BPE a GGUF file carries (tokenizer.ggml.model
+// "gpt2"): GPT-2's split into words, each word's bytes as tokens, and
+// the merges applied, the lowest rank first.
+
+import "strings"
+
+struct Tokenizer {
+    // Each token's bytes, and the token of some bytes.
+    pieces: List[string]
+    ids: Map[string, size]
+    // The rank of the merge of two tokens, keyed a * vocab + b.
+    ranks: Map[u64, size]
+    // The token of each byte.
+    bytes: List[size]
+    // Tokens that stand for no text, as control tokens do.
+    control: List[bool]
+    bos: Option[size]
+    eos: Option[size]
+}
+
+// GPT-2 writes a byte as a rune, so that a token is printable: a byte
+// that is printable as Latin-1 is its own rune, and the others are
+// 256, 257 and so on in order.
+fn printable(b: size) -&gt; bool {
+    return (b &gt;= 33 &amp;&amp; b &lt;= 126) || (b &gt;= 161 &amp;&amp; b &lt;= 172) || (b &gt;= 174 &amp;&amp; b &lt;= 255)
+}
+
+fn rune_bytes() -&gt; Map[u32, u8] {
+    let mut m = Map[u32, u8]()
+    let mut n: u32 = 0
+    for b in 0..(256 as size) {
+        if printable(b) {
+            m.insert(b as u32, b as u8)
+        } else {
+            m.insert(256 + n, b as u8)
+            n += 1
+        }
+    }
+    return m
+}
+
+fn decode_piece(s: string, runes: Map[u32, u8]) -&gt; Result[string, string] {
+    let mut sb = strbuf()
+    let mut i: size = 0
+    while i &lt; s.len() {
+        let (r, w) = strings.decode_rune(s, i)
+        match runes.get(r as u32) {
+            Some(b) =&gt; sb.push_byte(b)
+            None    =&gt; return Err(f"token {s} holds the rune {r as u32}, which GPT-2's byte encoding does not use")
+        }
+        i += w
+    }
+    return Ok(sb.into_string())
+}
+
+fn load_tokenizer(g: Gguf) -&gt; Result[Tokenizer, string] {
+    match g.kv.get("tokenizer.ggml.model") {
+        Some(Text(t)) =&gt; { if t != "gpt2" { return Err(f"the tokenizer is {t}; this reads gpt2, byte-level BPE") } }
+        _             =&gt; return Err("the file names no tokenizer.ggml.model")
+    }
+    let runes = rune_bytes()
+    let tokens = g.texts("tokenizer.ggml.tokens")?
+    let types = g.ints("tokenizer.ggml.token_type")
+    let mut pieces = List[string]()
+    let mut ids = Map[string, size]()
+    let mut control = List[bool]()
+    for i in 0..tokens.len() {
+        let ctl = i &lt; types.len() &amp;&amp; types[i] == 3
+        control.push(ctl)
+        if ctl {
+            pieces.push("")
+            continue
+        }
+        let p = decode_piece(tokens[i], runes)?
+        if !ids.contains(p) { ids.insert(p.copy(), i) }
+        pieces.push(p)
+    }
+    let mut bytes = List[size]()
+    for b in 0..(256 as size) {
+        let mut sb = strbuf()
+        sb.push_byte(b as u8)
+        match ids.get(sb.into_string()) {
+            Some(id) =&gt; bytes.push(id)
+            None     =&gt; return Err(f"the vocabulary has no token for the byte {b}")
+        }
+    }
+    let vocab = tokens.len() as u64
+    let mut ranks = Map[u64, size]()
+    let merges = g.texts("tokenizer.ggml.merges")?
+    for r in 0..merges.len() {
+        let m = merges[r]
+        let mut sp: size = 0
+        while sp &lt; m.len() &amp;&amp; m[sp] != ' ' { sp += 1 }
+        if sp == m.len() { return Err(f"merge {r}, {m}, is not two tokens and a space") }
+        let a = decode_piece(m[..sp], runes)?
+        let b = decode_piece(m[sp + 1..], runes)?
+        match (ids.get(a), ids.get(b)) {
+            (Some(x), Some(y)) =&gt; {
+                let key = (x as u64) * vocab + (y as u64)
+                if !ranks.contains(key) { ranks.insert(key, r) }
+            }
+            _                  =&gt; return Err(f"merge {r}, {m}, joins a token the vocabulary lacks")
+        }
+    }
+    let bos = match g.int("tokenizer.ggml.bos_token_id") {
+        Ok(v)  =&gt; Some(v)
+        Err(_) =&gt; None
+    }
+    let eos = match g.int("tokenizer.ggml.eos_token_id") {
+        Ok(v)  =&gt; Some(v)
+        Err(_) =&gt; None
+    }
+    return Ok(Tokenizer{ pieces: pieces, ids: ids, ranks: ranks, bytes: bytes, control: control, bos: bos, eos: eos })
+}
+
+// GPT-2's classes of bytes, a byte past ASCII taken for a letter.
+fn letter(c: u8) -&gt; bool { return (c &gt;= 'a' &amp;&amp; c &lt;= 'z') || (c &gt;= 'A' &amp;&amp; c &lt;= 'Z') || c &gt;= 0x80 }
+
+fn digit(c: u8) -&gt; bool { return c &gt;= '0' &amp;&amp; c &lt;= '9' }
+
+fn space(c: u8) -&gt; bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0x0b || c == 0x0c }
+
+fn other(c: u8) -&gt; bool { return !letter(c) &amp;&amp; !digit(c) &amp;&amp; !space(c) }
+
+fn run(s: string, from: size, class: fn(u8) -&gt; bool) -&gt; size {
+    let mut i = from
+    while i &lt; s.len() &amp;&amp; class(s[i]) { i += 1 }
+    return i
+}
+
+// The words of s, as GPT-2's pattern splits them:
+// 's|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+
+fn words(s: string) -&gt; List[string] {
+    let mut out = List[string]()
+    let mut i: size = 0
+    let n = s.len()
+    while i &lt; n {
+        let mut end = i
+        if s[i] == '\'' &amp;&amp; i + 1 &lt; n {
+            let c = s[i + 1]
+            if c == 's' || c == 't' || c == 'm' || c == 'd' {
+                end = i + 2
+            } else if i + 2 &lt; n &amp;&amp; ((c == 'r' &amp;&amp; s[i + 2] == 'e') || (c == 'v' &amp;&amp; s[i + 2] == 'e') || (c == 'l' &amp;&amp; s[i + 2] == 'l')) {
+                end = i + 3
+            }
+        }
+        if end == i {
+            let j = if s[i] == ' ' &amp;&amp; i + 1 &lt; n &amp;&amp; !space(s[i + 1]) { i + 1 } else { i }
+            if letter(s[j]) {
+                end = run(s, j, letter)
+            } else if digit(s[j]) {
+                end = run(s, j, digit)
+            } else if other(s[j]) {
+                end = run(s, j, other)
+            } else {
+                let w = run(s, i, space)
+                end = if w &lt; n &amp;&amp; w - i &gt; 1 { w - 1 } else { w }
+            }
+        }
+        out.push(s[i..end].copy())
+        i = end
+    }
+    return out
+}
+
+fn (t: Tokenizer) rank(a: size, b: size) -&gt; Option[size] {
+    return t.ranks.get((a as u64) * (t.pieces.len() as u64) + (b as u64)).copy()
+}
+
+fn (t: Tokenizer) encode(s: string) -&gt; List[size] {
+    let mut out = List[size]()
+    match t.bos {
+        Some(b) =&gt; out.push(b)
+        None    =&gt; { }
+    }
+    for w in words(s) {
+        let mut syms = List[size]()
+        for i in 0..w.len() { syms.push(t.bytes[w[i] as size]) }
+        loop {
+            let mut best: Option[(size, size)] = None
+            for i in 0..syms.len() - 1 {
+                match t.rank(syms[i], syms[i + 1]) {
+                    Some(r) =&gt; {
+                        let better = match best {
+                            Some((_, br)) =&gt; r &lt; br
+                            None          =&gt; true
+                        }
+                        if better { best = Some((i, r)) }
+                    }
+                    None    =&gt; { }
+                }
+            }
+            match best {
+                Some((i, _)) =&gt; {
+                    let joined = t.pieces[syms[i]] + t.pieces[syms[i + 1]]
+                    match t.ids.get(joined) {
+                        Some(id) =&gt; {
+                            syms[i] = id
+                            syms.remove(i + 1)
+                        }
+                        None     =&gt; break
+                    }
+                }
+                None         =&gt; break
+            }
+            if syms.len() &lt; 2 { break }
+        }
+        for x in syms { out.push(x) }
+    }
+    return out
+}
+
+fn (t: Tokenizer) decode(id: size) -&gt; string {
+    if id &gt;= t.pieces.len() || t.control[id] { return "" }
+    return t.pieces[id].copy()
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

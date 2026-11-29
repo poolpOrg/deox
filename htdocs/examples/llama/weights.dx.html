@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/llama/weights.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../for-you.html">Your job</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › examples › llama › <b>weights.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="weights.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// The tensors of a model: F32 and F16 ones read into a Tensor[f32],
+// Q8_0 ones kept quantized, with a matrix-vector product of their own.
+
+import "encoding/binary"
+import "math"
+import "tensor"
+
+const F32: u32 = 0
+const F16: u32 = 1
+const Q8_0: u32 = 8
+
+// Q8_0 stores a row in blocks of 32 values: an f16 scale and 32 i8s,
+// each value the scale times its i8.
+const BLOCK: size = 32
+
+struct Q8 {
+    rows: size
+    cols: size
+    // A scale per block, rows * cols / 32 of them, row by row.
+    scales: List[f32]
+    quants: List[i8]
+}
+
+enum Weight {
+    Dense(tensor.Tensor[f32])
+    Quantized(Q8)
+}
+
+fn (g: Gguf) info(name: string) -&gt; Result[TensorInfo, string] {
+    return match g.tensors.get(name) {
+        Some(t) =&gt; Ok(TensorInfo{ dims: t.dims.copy(), kind: t.kind, offset: t.offset })
+        None    =&gt; Err(f"the file has no tensor {name}")
+    }
+}
+
+// The rows of a tensor, the product of every dim past the first, and
+// its columns, the first.
+fn shape2(t: TensorInfo) -&gt; (size, size) {
+    let mut rows: size = 1
+    for i in 1..t.dims.len() { rows *= t.dims[i] }
+    return (rows, if t.dims.len() == 0 { 1 } else { t.dims[0] })
+}
+
+fn (g: Gguf) span(name: string, t: TensorInfo, n: size) -&gt; Result[size, string] {
+    let at = g.data + t.offset
+    if at &gt; g.file.len() || n &gt; g.file.len() - at {
+        return Err(f"tensor {name} runs past the end of the file")
+    }
+    return Ok(at)
+}
+
+fn (g: Gguf) floats(name: string) -&gt; Result[List[f32], string] {
+    let t = g.info(name)?
+    let (rows, cols) = shape2(t)
+    let n = rows * cols
+    let mut out = List[f32].with_capacity(n)
+    match t.kind {
+        F32  =&gt; {
+            let at = g.span(name, t, 4 * n)?
+            for i in 0..n { out.push(f32.from_bits(binary.u32_le(g.file, at + 4 * i))) }
+        }
+        F16  =&gt; {
+            let at = g.span(name, t, 2 * n)?
+            for i in 0..n { out.push(f16.from_bits(binary.u16_le(g.file, at + 2 * i)) as f32) }
+        }
+        Q8_0 =&gt; {
+            let q = g.q8(name, t)?
+            for r in 0..rows { for x in q.row(r) { out.push(x) } }
+        }
+        _    =&gt; return Err(f"tensor {name} is of type {t.kind}; this reads F32 (0), F16 (1) and Q8_0 (8)")
+    }
+    return Ok(out)
+}
+
+fn (g: Gguf) q8(name: string, t: TensorInfo) -&gt; Result[Q8, string] {
+    let (rows, cols) = shape2(t)
+    if cols % BLOCK != 0 { return Err(f"tensor {name} is Q8_0 with rows of {cols}, not a multiple of {BLOCK}") }
+    let blocks = rows * cols / BLOCK
+    let at = g.span(name, t, blocks * (2 + BLOCK))?
+    let mut scales = List[f32].with_capacity(blocks)
+    let mut quants = List[i8].with_capacity(rows * cols)
+    for b in 0..blocks {
+        let p = at + b * (2 + BLOCK)
+        scales.push(f16.from_bits(binary.u16_le(g.file, p)) as f32)
+        for j in 0..BLOCK { quants.push(signed(g.file[p + 2 + j] as u64, 8) as i8) }
+    }
+    return Ok(Q8{ rows: rows, cols: cols, scales: scales, quants: quants })
+}
+
+fn (g: Gguf) weight(name: string) -&gt; Result[Weight, string] {
+    let t = g.info(name)?
+    if t.kind == Q8_0 { return Ok(Quantized(g.q8(name, t)?)) }
+    let (rows, cols) = shape2(t)
+    return Ok(Dense(tensor.from_list(g.floats(name)?, [rows, cols])))
+}
+
+fn (q: Q8) row(r: size) -&gt; List[f32] {
+    let mut out = List[f32].with_capacity(q.cols)
+    let nb = q.cols / BLOCK
+    for b in 0..nb {
+        let d = q.scales[r * nb + b]
+        for j in 0..BLOCK { out.push(d * (q.quants[r * q.cols + b * BLOCK + j] as f32)) }
+    }
+    return out
+}
+
+fn (w: Weight) rows() -&gt; size {
+    return match w {
+        Dense(t)     =&gt; t.shape()[0]
+        Quantized(q) =&gt; q.rows
+    }
+}
+
+// Row r, the embedding of token r.
+fn (w: Weight) row(r: size) -&gt; List[f32] {
+    return match w {
+        Dense(t)     =&gt; {
+            let n = t.shape()[1]
+            let mut out = List[f32].with_capacity(n)
+            for x in t.data()[r * n..r * n + n] { out.push(x) }
+            out
+        }
+        Quantized(q) =&gt; q.row(r)
+    }
+}
+
+// w times x, x of w's columns.
+fn (w: Weight) apply(x: []f32) -&gt; List[f32] {
+    return match w {
+        Dense(t)     =&gt; {
+            let y = t.matmul(tensor.from(x, [x.len()]))
+            let mut out = List[f32].with_capacity(y.len())
+            for v in y.data() { out.push(v) }
+            out
+        }
+        Quantized(q) =&gt; q.apply(x)
+    }
+}
+
+// As llama.cpp computes it: x quantized to Q8_0 too, each block's
+// products summed as integers and scaled by both scales.
+fn (q: Q8) apply(x: []f32) -&gt; List[f32] {
+    let nb = q.cols / BLOCK
+    let mut xd = List[f32].with_capacity(nb)
+    let mut xq = List[i32].with_capacity(q.cols)
+    for b in 0..nb {
+        let mut amax: f32 = 0.0
+        for j in 0..BLOCK {
+            let a = math.abs(x[b * BLOCK + j] as f64) as f32
+            if a &gt; amax { amax = a }
+        }
+        let d = amax / 127.0
+        let id: f32 = if d != 0.0 { 1.0 / d } else { 0.0 }
+        xd.push((d as f16) as f32)
+        for j in 0..BLOCK { xq.push(math.round((x[b * BLOCK + j] * id) as f64) as i32) }
+    }
+    let mut out = List[f32].with_capacity(q.rows)
+    for r in 0..q.rows {
+        let mut sum: f32 = 0.0
+        for b in 0..nb {
+            let mut isum: i32 = 0
+            let base = r * q.cols + b * BLOCK
+            for j in 0..BLOCK { isum += (q.quants[base + j] as i32) * xq[b * BLOCK + j] }
+            sum += (isum as f32) * (q.scales[r * nb + b] * xd[b])
+        }
+        out.push(sum)
+    }
+    return out
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>
