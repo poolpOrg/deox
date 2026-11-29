@@ -226,3 +226,38 @@ func TestSimForeign(t *testing.T) {
 		t.Errorf("under strict: want 1 passed, 1 failed; got %d, %d", res.Passed, res.Failed)
 	}
 }
+
+// TestSimAtomicRace is docs/simulation.md's test of step 8: two tasks
+// that increment an AtomicInt by a load and a store, with no park
+// between them, pass on one worker of the hosted scheduler and lose an
+// increment under some seed of 1 to 200, which a yield point between
+// the load and the store makes possible; that seed fails again alone.
+func TestSimAtomicRace(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	t.Setenv("DEOX_WORKERS", "1")
+	t.Setenv("DEOX_SCHED_SAVE", "0")
+	const dir = "testdata/atomicrace"
+	run := func(sched []uint64) (*Result, string) {
+		t.Helper()
+		var out strings.Builder
+		res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Sched: sched}, dir, &out)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+		return res, out.String()
+	}
+	if res, out := run(nil); res.Passed != 1 {
+		t.Fatalf("without -sched: want the test passed:\n%s", out)
+	}
+	res, out := run(seedRange(200))
+	m := regexp.MustCompile(`(?m)^FAIL keeps_every_increment \(seed ([0-9]+) of 200, `).FindStringSubmatch(out)
+	if res.Failed != 1 || m == nil || !strings.Contains(out, "panic: two tasks of fifty increments left ") {
+		t.Fatalf("under the seeds 1 to 200: want an increment lost under one, named:\n%s", out)
+	}
+	seed, _ := strconv.ParseUint(m[1], 10, 64)
+	if res, again := run([]uint64{seed}); res.Failed != 1 || !strings.Contains(again, "FAIL keeps_every_increment (seed "+m[1]+", ") {
+		t.Errorf("under the seed it reported, %d: want the same failure:\n%s", seed, again)
+	}
+}
