@@ -440,7 +440,10 @@ jobs:
       - name: Check the standard library and the examples
         run: |
           status=0
-          for unit in std/*/ examples/*.dx examples/hello; do
+          # Every package of the library: std is laid out in packages
+          # under packages (crypto/sha256), so a directory of std/*/ may
+          # hold none of its own.
+          for unit in $(find std -name '*.dx' ! -name '*_test.dx' | sed 's|/[^/]*$||' | sort -u) examples/*.dx examples/hello; do
             ./deox check "$unit" > /dev/null || { echo "deox check $unit failed"; status=1; }
           done
           exit $status
@@ -635,7 +638,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           status=0
-          for unit in std/*/ examples/*.dx examples/hello; do
+          # Every package of the library, as on macOS.
+          for unit in $(find std -name '*.dx' ! -name '*_test.dx' | sed 's|/[^/]*$||' | sort -u) examples/*.dx examples/hello; do
             ./deox.exe check "$unit" > /dev/null || { echo "deox check $unit failed"; ./deox.exe check "$unit" 2>&1 | head -5; status=1; }
           done
           exit $status
@@ -755,6 +759,13 @@ jobs:
           "$adb" shell getprop sys.boot_completed
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: scripts/test.sh ci-job android-emulator
+      # docs/mobile.md, step 6: the sample app built with Gradle and its
+      # instrumented test run in the same emulator.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: '8.14.3'
+          add-job-summary: never
+      - run: scripts/test.sh ci-job android-app
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -763,6 +774,7 @@ jobs:
             test-*.log
             selftests-android.log
             emulator.log
+            examples/mobile/android/app/build/reports/
           retention-days: 7
 
   ios:
@@ -799,6 +811,9 @@ jobs:
           echo "booting $udid"
           xcrun simctl bootstatus "$udid" -b
       - run: scripts/test.sh ci-job ios-simulator
+      # docs/mobile.md, step 6: the sample app built with xcodebuild for
+      # a device and the simulator, and its XCTest run in the simulator.
+      - run: scripts/test.sh ci-job ios-app
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -806,6 +821,7 @@ jobs:
           path: |
             test-*.log
             selftests-ios.log
+            examples/mobile/ios/build/derived/Logs/
           retention-days: 7
 
   linux-arm64:

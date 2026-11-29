@@ -49,6 +49,30 @@ the copies `seal` makes of the message, which the drop from 16 KiB to
 a byte swap each; with the byte-at-a-time `word` the 16 KiB seal was
 1,170 MB/s.
 
+## 2026-11-29, a matrix product on a GPU, through workgroups
+
+docs/gpu.md, step 7. `bench/matmul/gpu` is an n by n f32 product as a
+kernel of groups of 256, each a 16 by 16 block of the product, through
+two tiles of shared memory and two barriers a round. It is timed
+against std/tensor's `Simd` kernel on the processor (bench/matmul/deox).
+The device's times are the best of three dispatches, without the
+uploads. The machine has an AMD Ryzen AI Max (Strix Halo) and its
+Radeon 8060S, under RADV (Mesa), on Linux.
+
+`deox run bench/matmul/gpu N`:
+
+| n | Simd, processor (ms) | Radeon 8060S (ms) | farthest element |
+|---:|---:|---:|---:|
+| 512 | 37 | 1 | 3.8e-05 |
+| 1024 | 252 | 12 | 7.6e-05 |
+| 2048 | 1751 | 94 | 1.6e-04 |
+
+The device sums each element in another order than the processor
+does, hence the last column. At 256 the device's product is the same as
+`gpu.cpu()`'s, bit for bit. `gpu.cpu()` takes 2 seconds there, since it
+runs a kernel with barriers as a task an invocation: it is the
+reference, not a fallback.
+
 ## 2026-11-29, aes, curve25519, x25519 and ed25519 over secrets
 
 docs/secrets.md, step 7. The machine was too loaded (load average 40

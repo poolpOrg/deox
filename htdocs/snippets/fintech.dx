@@ -12,6 +12,14 @@ fn split(total: decimal.Decimal, count: int) -> Result[decimal.Decimal, Error] {
     return Ok(total.div(decimal.from_int(count), 2, decimal.Rounding.HalfEven)?)
 }
 
+// A literal is exact: 19.99 is 1999 at scale 2, and the 3 of mul(3)
+// is a Decimal too. No operator: add and mul return a Result.
+fn order() -> Result[decimal.Decimal, Error] {
+    let price: decimal.Decimal = 19.99
+    let fee: decimal.Decimal = 2.50
+    return Ok(price.mul(3)?.add(fee)?)
+}
+
 fn cents(balance: i64, fee: i64) -> Option[i64] {
     return i64.checked_sub(balance, fee)  // None instead of a wrong number
 }

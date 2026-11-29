@@ -1,0 +1,77 @@
+// Workgroups (docs/gpu.md, step 7): a group's shared memory and its
+// barriers, on gpu.cpu() and on a Vulkan device.
+
+// Each invocation's out[i] is the total of its group of 32, the tile
+// halved five times, its rounds a parameter.
+@kernel(workgroup: 32) fn group_sum(i: size, rounds: size, xs: []u32, out: mut []u32, tile: shared [32]u32) {
+    let l = local_index()
+    tile[l] = xs[i]
+    barrier()
+    for step in 0..rounds {
+        let half: size = 16 >> step
+        if l < half { tile[l] = tile[l] + tile[l + half] }
+        barrier()
+    }
+    out[i] = tile[0] * 1000 + group_index() as u32
+}
+
+// Each invocation reads its neighbour's value, written before the
+// barrier: what the barrier makes visible.
+@kernel(workgroup: 8) fn rotate(i: size, xs: []u32, out: mut []u32, tile: shared [8]u32) {
+    let l = local_index()
+    tile[l] = xs[i]
+    barrier()
+    out[i] = tile[(l + 1) % 8]
+}
+
+fn sums(dev: Device) -> Result[List[u32], Error] {
+    let mut v = List[u32]()
+    for k in 0..128 { v.push(k as u32 % 10) }
+    let xs = dev.upload(v[..])?
+    let mut out = dev.zeroed[u32](128)?
+    dev.run(group_sum, 128, 5, xs, &out)?
+    return out.read()
+}
+
+fn rotated(dev: Device) -> Result[List[u32], Error] {
+    let mut v = List[u32]()
+    for k in 0..64 { v.push(k as u32) }
+    let xs = dev.upload(v[..])?
+    let mut out = dev.zeroed[u32](64)?
+    dev.run(rotate, 64, xs, &out)?
+    return out.read()
+}
+
+@test fn a_group_sums_through_its_tile() -> Result[(), Error] {
+    for dev in [cpu(), open()?] {
+        let got = sums(dev)?
+        for k in 0..got.len() {
+            let mut want: u32 = 0
+            for j in (k / 32) * 32..(k / 32) * 32 + 32 { want += j as u32 % 10 }
+            want = want * 1000 + (k / 32) as u32
+            assert(got[k] == want, f"{dev.name()}, element {k}: {got[k]}, not {want}")
+        }
+    }
+    return Ok
+}
+
+@test fn a_barrier_shows_the_others_writes() -> Result[(), Error] {
+    for dev in [cpu(), open()?] {
+        let got = rotated(dev)?
+        for k in 0..got.len() {
+            let want = ((k / 8) * 8 + (k % 8 + 1) % 8) as u32
+            assert(got[k] == want, f"{dev.name()}, element {k}: {got[k]}, not {want}")
+        }
+    }
+    return Ok
+}
+
+@test fn run_asks_for_whole_groups() -> Result[(), Error] {
+    for dev in [cpu(), open()?] {
+        let xs = dev.zeroed[u32](10)?
+        let mut out = dev.zeroed[u32](10)?
+        let r = dev.run(rotate, 10, xs, &out)
+        assert(message(r) == "gpu: run's kernel runs in workgroups of 8, and 10 invocations are not a whole number of them: round n up to a multiple of 8, and have the invocations past the end do nothing but reach the barriers", message(r))
+    }
+    return Ok
+}

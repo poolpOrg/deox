@@ -93,7 +93,7 @@
   <div class="tbl text"><table>
 <thead><tr><th>language</th><th>generics</th><th>at compile time</th><th>calling C</th></tr></thead>
 <tbody>
-<tr><td><b>deox</b></td><td>Type parameters bounded by structural interfaces, monomorphised</td><td>Ordinary functions on integers, floats, strings, lists and maps run by the compiler, <code>const</code>, loops over a struct's fields; no macros</td><td><code>import "zlib.h"</code> reads the header at build time; calls in <code>unsafe</code>; callbacks; <code>deox bind</code></td></tr>
+<tr><td><b>deox</b></td><td>Type parameters bounded by structural interfaces, monomorphised</td><td>Ordinary functions on integers, floats, strings, lists and maps run by the compiler, <code>const</code>, literals a library's type takes as written, loops over a struct's fields; no macros</td><td><code>import "zlib.h"</code> reads the header at build time; calls in <code>unsafe</code>; callbacks; <code>deox bind</code></td></tr>
 <tr><td>C</td><td><code>_Generic</code> and macros</td><td>The preprocessor; constant expressions</td><td>Native</td></tr>
 <tr><td>C++</td><td>Templates; concepts since C++20</td><td><code>constexpr</code> and <code>consteval</code> functions, templates</td><td>Includes C headers</td></tr>
 <tr><td>Rust</td><td>Traits, monomorphised</td><td><code>const fn</code>; declarative and procedural macros</td><td><code>extern</code> blocks; bindgen, a crate, reads headers</td></tr>
@@ -156,7 +156,6 @@
 <li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> Sample apps for iOS and Android; the targets and the library build modes are in.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> AES, GHASH and the other hashes on the CPU's instructions; SHA-256 uses them today.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/66">#66</a> HTTP/3; <code>std/net/quic</code> dials and listens over UDP today.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> The standard library's decimals, big integers and rationals written as literals; a type of your own takes them today.</li>
 <li>No macros, by design, and no package ecosystem, a non-goal for now (<a href="SPEC.html#1-goals">SPEC §1</a>).</li>
   </ul>
   <p class="back"><a href="#top">↑ Top</a></p>

@@ -1209,6 +1209,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 3 5 7 9 true -1\nclicks 3\n",
 		},
 		{
+			file:    "fnalias.dx",
+			wantOut: "1 2 3 4 -1 1 -5\n",
+		},
+		{
+			file:    "fnptreffects.dx",
+			wantOut: "2 5 7\n",
+		},
+		{
 			file:    "xlok.dx",
 			wantOut: "hits 2\nfirst 10\nsecond 11\n",
 		},
@@ -1521,6 +1529,12 @@ func TestPrograms(t *testing.T) {
 			dir:     "../gpugen/testdata",
 			vulkan:  true,
 			wantOut: "18 operations, 512 pairs: 0 differ\n",
+		},
+		{
+			file:    "workgroups.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "reduce: 64 groups of 64, 0 differ\nmatmul: 64 by 64 in tiles of 16, 0 differ\ngpu: run's kernel runs in workgroups of 64, and 100 invocations are not a whole number of them: round n up to a multiple of 64, and have the invocations past the end do nothing but reach the barriers\n",
 		},
 		{
 			file:    "integers.dx",
@@ -1913,6 +1927,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/webstack.dx", must: true},
 		{file: "../../examples/lisp.dx", must: true},
 		{file: "../../examples/callbacks.dx", must: true},
+		{file: "../checker/testdata/ok/fnalias.dx", must: true},
+		{file: "../checker/testdata/ok/fnptreffects.dx", must: true},
 		{file: "../../examples/ffi.dx", must: true},
 		{file: "../../examples/kv.dx", lines: 2, must: true},
 		{file: "../../examples/mk.dx", args: []string{"selftest"}, must: true},

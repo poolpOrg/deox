@@ -1,0 +1,96 @@
+// The product of two n by n f32 matrices on a GPU (docs/gpu.md, step
+// 7): a kernel of groups of 256, each a block of 16 by 16 of the
+// product, through two tiles of shared memory, beside std/tensor's
+// vector kernel on the processor (bench/matmul/deox) and the same
+// kernel on gpu.cpu(). Prints the time of each, without the uploads,
+// and how far the device's product is from the processor's. Not in
+// bench/suite.py, which runs no device: run it with deox run.
+import "gpu"
+import "os"
+import "strings"
+import "tensor"
+import "time"
+
+@kernel(workgroup: 256) fn matmul(i: size, n: size, a: []f32, b: []f32, out: mut []f32, ta: shared [256]f32, tb: shared [256]f32) {
+    let l = gpu.local_index()
+    let g = gpu.group_index()
+    let blocks = n / 16
+    let row = (g / blocks) * 16 + l / 16
+    let col = (g % blocks) * 16 + l % 16
+    let mut acc: f32 = 0.0
+    for t in 0..n / 16 {
+        ta[l] = a[row * n + t * 16 + l % 16]
+        tb[l] = b[(t * 16 + l / 16) * n + col]
+        gpu.barrier()
+        for k in 0..16 {
+            let kk = k as size
+            acc = acc + ta[(l / 16) * 16 + kk] * tb[kk * 16 + l % 16]
+        }
+        gpu.barrier()
+    }
+    out[i] = acc
+}
+
+fn noise(n: size, seed: u64) -> List[f32] {
+    let mut s = seed
+    let mut out = List[f32].with_capacity(n)
+    for _ in 0..n {
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        out.push((((s >> 33) % 2001) as f32 - 1000.0) / 1000.0)
+    }
+    return out
+}
+
+// The kernel on dev: its product, row by row, and the milliseconds of
+// the best of three dispatches.
+fn on(dev: gpu.Device, n: size, a: List[f32], b: List[f32]) -> Result[(List[f32], f64), gpu.Error] {
+    let ba = dev.upload(a[..])?
+    let bb = dev.upload(b[..])?
+    let mut out = dev.zeroed[f32](n * n)?
+    let mut best: f64 = 0.0
+    for round in 0..3 {
+        let t0 = time.now()
+        dev.run(matmul, n * n, n, ba, bb, &out)?
+        let ms = time.millis(time.now() - t0) as f64
+        if round == 0 || ms < best { best = ms }
+    }
+    let blocked = out.read()?
+    let mut rows = List[f32].with_capacity(n * n)
+    for _ in 0..n * n { rows.push(0.0) }
+    let blocks = n / 16
+    for i in 0..n * n {
+        let g = i / 256
+        let l = i % 256
+        rows[((g / blocks) * 16 + l / 16) * n + (g % blocks) * 16 + l % 16] = blocked[i]
+    }
+    return Ok((rows, best))
+}
+
+fn main() -> Result[(), gpu.Error] {
+    let args = os.args()
+    let n = (strings.parse_int(args.get(1) or "1024") or 1024) as size
+    if n % 16 != 0 { panic("n is a multiple of 16") }
+    let a = noise(n * n, 1)
+    let b = noise(n * n, 2)
+    let ta = tensor.from(a[..], [n, n])
+    let tb = tensor.from(b[..], [n, n])
+    let t0 = time.now()
+    let c = ta.matmul(tb)
+    let simd = time.millis(time.now() - t0)
+    let dev = gpu.open_flushing()?
+    let (d, dms) = on(dev, n, a, b)?
+    let mut far: f32 = 0.0
+    let want = c.data()
+    for k in 0..n * n {
+        let e = if d[k] > want[k] { d[k] - want[k] } else { want[k] - d[k] }
+        if e > far { far = e }
+    }
+    print(f"matmul {n}x{n} f32: Simd on the processor {simd} ms, {dev.name()} {dms} ms; farthest element {far}")
+    if n <= 256 {
+        let (h, hms) = on(gpu.cpu(), n, a, b)?
+        let mut same = true
+        for k in 0..n * n { if f32.to_bits(h[k]) != f32.to_bits(d[k]) { same = false } }
+        print(f"gpu.cpu() {hms} ms, the same as the device bit for bit: {same}")
+    }
+    return Ok(())
+}

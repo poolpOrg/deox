@@ -410,12 +410,18 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		return types.Typ[types.Invalid]
 	}
 	if op.mode == funcref && want != nil {
-		if ws, ok := want.(*types.Signature); ok && ws.Extern != "" {
+		// A C function pointer type, or a named type over one.
+		if ws, ok := types.Underlying(want).(*types.Signature); ok && ws.Extern != "" {
 			if c.cFunctionPointer(op, ws) {
 				c.info.FuncRefs[op.expr] = op.fn
-				c.recordType(op, ws)
+				c.recordType(op, want)
 				op.mode = value
-				return ws
+				if ws.Effects != 0 {
+					// Held to the type's effects once the package's
+					// are known (fneffects.go).
+					c.fnPtrConvs = append(c.fnPtrConvs, fnPtrConv{file: c.file, at: op.pos, fn: op.fn, to: want, effects: Effect(ws.Effects)})
+				}
+				return want
 			}
 			return types.Typ[types.Invalid]
 		}
@@ -804,7 +810,7 @@ func (c *Checker) valueExpr(e ast.Expr, want types.Type, what string) *operand {
 	if op.mode == funcref {
 		// A function name becomes a value where a C function pointer is
 		// wanted; assignTo does the conversion.
-		if ws, ok := want.(*types.Signature); ok && ws.Extern != "" {
+		if ws, ok := types.Underlying(want).(*types.Signature); ok && ws.Extern != "" {
 			return op
 		}
 		if c.funcValue(op, want) {
