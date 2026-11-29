@@ -405,6 +405,8 @@ static void dx_panic_log(const char *msg, int len) {
 #endif
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
+	DX_FX_CHECK(4, "panics");
+	DX_FX_PANICKING();
 	fflush(stdout);
 	fprintf(stderr, "panic: %s\n", msg);
 	dx_panic_log(msg, (int)strlen(msg));
@@ -418,6 +420,8 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 }
 
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
+	DX_FX_CHECK(4, "panics");
+	DX_FX_PANICKING();
 	fflush(stdout);
 	fprintf(stderr, "panic: %.*s\n", (int)msg.len, dx_str_data(msg));
 	dx_panic_log(dx_str_data(msg), (int)msg.len);
@@ -466,8 +470,14 @@ static void dx_print_fd(int fd, dx_string s) {
 	dx_block_end(call);
 }
 
-void dx_print(dx_string s) { dx_print_fd(1, s); }
-void dx_eprint(dx_string s) { dx_print_fd(2, s); }
+void dx_print(dx_string s) {
+	DX_FX_CHECK(8, "writes to a file");
+	dx_print_fd(1, s);
+}
+void dx_eprint(dx_string s) {
+	DX_FX_CHECK(8, "writes to a file");
+	dx_print_fd(2, s);
+}
 
 /* The memory of boxes (deox_core.h, dx_box_new). A box of up to 128
  * bytes comes from a cache of the thread: a free list for each size, in
@@ -512,6 +522,7 @@ static inline dx_box_cache *dx_bcache_get(void) {
 }
 
 dx_hdr *dx_box_new(size_t n) {
+	DX_FX_CHECK(2, "allocates a box");
 	dx_box_cache *c = dx_bcache_get();
 	__atomic_store_n(&c->live, c->live + 1, __ATOMIC_RELAXED);
 	dx_hdr *h;
@@ -543,6 +554,7 @@ dx_hdr *dx_box_new(size_t n) {
 }
 
 void dx_box_free(dx_hdr *h) {
+	DX_FX_CHECK(2, "frees a box");
 	unsigned k = (h->flags & DX_CLASS_MASK) >> DX_CLASS_SHIFT;
 	if (k == 0) {
 		free(h);
@@ -656,6 +668,9 @@ struct dx_task {
 	dx_task *host_next;
 #ifdef DX_ASAN
 	void *asan_fake; /* the sanitizer's fake frames of this task while it is off a thread */
+#endif
+#ifdef DX_EFFECTS
+	struct dx_fx_stack *fx; /* the effects in force (dx_fx_enter), made on first use */
 #endif
 };
 
@@ -892,6 +907,58 @@ static struct {
 static inline bool dx_stopping(void) { return atomic_load_explicit(&dx_stop.on, memory_order_relaxed) != 0; }
 
 static inline dx_task *dx_current(void) { return dx_worker_now()->current; }
+
+#ifdef DX_EFFECTS
+/* The sanitizer's stack of effects (docs/effects.md, step 5): one per
+ * task, since a task may park inside a @noalloc function and another
+ * run on its thread; one per thread for code that runs on none. Frames
+ * past DX_FX_MAX are counted and not kept. */
+#define DX_FX_MAX 64
+struct dx_fx_stack {
+	unsigned mask[DX_FX_MAX];
+	const char *name[DX_FX_MAX];
+	int depth;
+};
+static __thread struct dx_fx_stack dx_fx_thread;
+
+static struct dx_fx_stack *dx_fx_now(void) {
+	dx_worker *w = dx_cur_worker;
+	dx_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL) return &dx_fx_thread;
+	/* The C library's: dx_calloc would check, and come back here. */
+	if (t->fx == NULL) t->fx = (calloc)(1, sizeof *t->fx);
+	return t->fx == NULL ? &dx_fx_thread : t->fx;
+}
+
+void dx_fx_enter(unsigned mask, const char *name) {
+	struct dx_fx_stack *s = dx_fx_now();
+	if (s->depth < DX_FX_MAX) {
+		s->mask[s->depth] = mask;
+		s->name[s->depth] = name;
+	}
+	s->depth++;
+}
+
+void dx_fx_leave(void) { dx_fx_now()->depth--; }
+
+/* A panic outside @nopanic ends the test: the cleanups that unwinding
+ * runs are its own, not those of the functions that were running. */
+void dx_fx_panicking(void) { dx_fx_now()->depth = 0; }
+
+void dx_fx_check(unsigned eff, const char *what) {
+	struct dx_fx_stack *s = dx_fx_now();
+	int top = s->depth < DX_FX_MAX ? s->depth : DX_FX_MAX;
+	for (int i = top - 1; i >= 0; i--) {
+		if (!(s->mask[i] & eff)) continue;
+		const char *attr = eff == 1 ? "noblock" : eff == 2 ? "noalloc" : eff == 4 ? "nopanic" : "realtime";
+		s->depth = 0; /* what follows may do what it checks */
+		fflush(stdout);
+		fprintf(stderr, "effects: %s is @%s, but it %s\n", s->name[i], attr, what);
+		fflush(stderr);
+		abort();
+	}
+}
+#endif
 
 /* Whether a prologue check that fired at sp found the end of the stack
  * (1) or only a stride boundary inside a larger one (0). Called from
@@ -1734,6 +1801,7 @@ static __attribute__((noinline)) ssize_t dx_block_write(int fd, const void *p, s
  * call lasts; a call that returns to find it taken continues on another
  * thread. A call made from a callback has no proc to leave. */
 void dx_foreign_call(void (*fn)(void *), void *arg) {
+	DX_FX_CHECK(8, "calls C");
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
 	if (t == NULL) {
@@ -1867,6 +1935,7 @@ void dx_callback_noblock(void (*fn)(void *), void *arg) {
 /* dx_park switches to the worker; the worker releases the given mutexes
  * once the task is off its stack. Returns when another task readies it. */
 static void dx_park(int why, void *on, pthread_mutex_t **unlock, int n) {
+	DX_FX_CHECK(1, "parks");
 	dx_task *t = dx_current();
 	t->wait = why;
 	t->wait_on = on;
@@ -2225,6 +2294,9 @@ static void dx_schedule(void) {
 				break;
 			}
 			free(t->gc.roots);
+#ifdef DX_EFFECTS
+			(free)(t->fx);
+#endif
 			*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
 			dx_stack_free(t->stack, t->stack_size);
 			free(t);
@@ -5916,6 +5988,9 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 		case DX_FINISHED:
 			if (t->is_main) dx_sim_exit(dx_exit_code);
 			free(t->gc.roots);
+#ifdef DX_EFFECTS
+			(free)(t->fx);
+#endif
 			*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
 			dx_stack_free(t->stack, t->stack_size);
 			free(t);

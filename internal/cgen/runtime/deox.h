@@ -62,23 +62,50 @@ const char *dx_rt_strerror(int code);
 extern int dx_memprof_on;
 void dx_memprof_alloc(void *p, size_t n);
 void dx_memprof_free(void *p);
+
+/* The sanitizer of `deox test -effects` (docs/effects.md, step 5), in
+ * a build with -DDX_EFFECTS: the entry of a function declared with
+ * effects pushes them with its name on the task's stack of effects, and
+ * what the runtime does that breaks one of the effects there aborts,
+ * naming the innermost function that declared it. The bits are the
+ * checker's: 1 @noblock, 2 @noalloc, 4 @nopanic, 8 @realtime. */
+#ifdef DX_EFFECTS
+void dx_fx_enter(unsigned mask, const char *name);
+void dx_fx_leave(void);
+void dx_fx_check(unsigned eff, const char *what);
+void dx_fx_panicking(void);
+#define DX_FX_ENTER(mask, name) dx_fx_enter((mask), (name))
+#define DX_FX_LEAVE() dx_fx_leave()
+#define DX_FX_CHECK(eff, what) dx_fx_check((eff), (what))
+#define DX_FX_PANICKING() dx_fx_panicking()
+#else
+#define DX_FX_PANICKING() ((void)0)
+#define DX_FX_ENTER(mask, name) ((void)0)
+#define DX_FX_LEAVE() ((void)0)
+#define DX_FX_CHECK(eff, what) ((void)0)
+#endif
+
 static inline void *dx_malloc(size_t n) {
+	DX_FX_CHECK(2, "allocates");
 	void *p = malloc(n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, n);
 	return p;
 }
 static inline void *dx_calloc(size_t count, size_t n) {
+	DX_FX_CHECK(2, "allocates");
 	void *p = calloc(count, n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, count * n);
 	return p;
 }
 static inline void *dx_realloc(void *old, size_t n) {
+	DX_FX_CHECK(2, "allocates");
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_free(old);
 	void *p = realloc(old, n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, n);
 	return p;
 }
 static inline void dx_free(void *p) {
+	if (p != NULL) DX_FX_CHECK(2, "frees");
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_free(p);
 	free(p);
 }
