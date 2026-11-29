@@ -428,24 +428,7 @@ func (c *Checker) simdLaneCall(callee *operand, e *ast.CallExpr) *operand {
 	name := callee.conv[len("simd_"):]
 	t := callee.typ
 	if name == "from_bits" {
-		bits, ok := simdBits(t)
-		if !ok {
-			c.errorf(e.At, "%s.from_bits makes float lanes from their encodings, and %s's are integers; for another integer's bits write %s.truncate(x)", t, t, t)
-			c.checkArgs(e)
-			return c.invalidOp(e.At)
-		}
-		if len(e.Args) != 1 || e.Args[0].Name != "" {
-			c.errorf(e.At, "%s.from_bits takes one %s", t, bits)
-			c.checkArgs(e)
-			return c.invalidOp(e.At)
-		}
-		x := c.expr(e.Args[0].Value, bits)
-		if x.mode == invalid {
-			return x
-		}
-		c.assignTo(x, bits, t.String()+".from_bits", x.pos)
-		c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: "bits"}
-		return &operand{mode: value, typ: t, pos: e.At}
+		return c.simdFromBits(t, e)
 	}
 	recv := e.Fun.(*ast.SelectorExpr).X
 	if name == "to_bits" {
@@ -547,6 +530,57 @@ func (c *Checker) simdLaneCall(callee *operand, e *ast.CallExpr) *operand {
 	}
 	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: res, Args: args, Conv: "shuffle", Lanes: lanes}
 	return &operand{mode: value, typ: res, pos: e.At}
+}
+
+// simdFromBits checks Simd[T, N].from_bits(v): the bits of v, a Simd
+// of the same width, under t's lanes. Lane i of the result is what a
+// little-endian target's memory holds at its bytes, as on every target
+// deoxlang has, so a Simd[u8, 16] is a Simd[u32, 4] of four
+// little-endian words. Float lanes are the common case, from the
+// unsigned integers of their width, which is what an untyped argument
+// is taken as.
+func (c *Checker) simdFromBits(t types.Type, e *ast.CallExpr) *operand {
+	tl, tn, ok := types.SimdShape(t)
+	if !ok {
+		c.errorf(e.At, "from_bits needs the lanes known; call %s.from_bits where they are a lane type", t)
+		c.checkArgs(e)
+		return c.invalidOp(e.At)
+	}
+	width := types.LaneBits(tl) * tn
+	if len(e.Args) != 1 || e.Args[0].Name != "" {
+		c.errorf(e.At, "%s.from_bits takes one Simd of %d bits", t, width)
+		c.checkArgs(e)
+		return c.invalidOp(e.At)
+	}
+	want := t
+	if bits, ok := simdBits(t); ok {
+		want = bits
+	}
+	x := c.expr(e.Args[0].Value, want)
+	if x.mode == invalid {
+		return x
+	}
+	if x.isUntyped() {
+		c.assignTo(x, want, t.String()+".from_bits", x.pos)
+		x.typ = want
+	}
+	fl, fn, ok := types.SimdShape(x.typ)
+	if !ok || !types.IsSimd(x.typ) || types.LaneBits(fl)*fn != width {
+		c.errorf(x.pos, "%s.from_bits takes a Simd of %d bits, the same bits under other lanes, and %s is not one; write %s.from_bits(v) with v a %s", t, width, x.typ, t, sameWidth(t, tl, width))
+		return c.invalidOp(e.At)
+	}
+	c.consume(x, "convert")
+	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: "bits"}
+	return &operand{mode: value, typ: t, pos: e.At}
+}
+
+// sameWidth names a Simd of width bits other than t, for a message.
+func sameWidth(t types.Type, tl *types.Basic, width int64) string {
+	lane := types.Typ[types.U8]
+	if tl.Kind == types.U8 {
+		lane = types.Typ[types.U32]
+	}
+	return t.(*types.Named).Origin().Instantiate([]types.Type{lane, &types.ConstValue{Val: width / types.LaneBits(lane)}}).String()
 }
 
 // checkArgs checks a call's arguments for their own errors, when the

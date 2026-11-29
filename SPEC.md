@@ -1720,7 +1720,11 @@ language pleasant to write.
   so that no result depends on the target, and an integer `abs` of the
   minimum traps. `v.to_bits()` is a float vector's encodings, a `Simd`
   of the unsigned integers of its lanes' width, and
-  `Simd[f32, 4].from_bits(u)` the floats back. Both backends lower a
+  `Simd[f32, 4].from_bits(u)` the floats back. `Simd[T, N].from_bits(v)`
+  takes any `Simd` of the same width in bits: the same bits under other
+  lanes, lane `i` the bytes a little-endian target's memory holds there,
+  as every target has, so a `Simd[u8, 16]` is a `Simd[u32, 4]` of four
+  little-endian words. Both backends lower a
   `Simd` to the C compiler's vectors, or to a loop over the lanes where
   it has none, with the same bits.
 - **Which float results are exact.** `+ - * /` on floats, the
