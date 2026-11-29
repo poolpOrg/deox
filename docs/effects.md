@@ -139,7 +139,7 @@ explicit atomics (`AtomicInt`, and the orders of docs/freestanding.md),
 which a lock-free queue between the audio thread and the rest is
 built on.
 
-## @nopanic and the checks that cannot be disabled
+## `@nopanic` and the checks that cannot be disabled
 
 SPEC §2.6 is not weakened. No check is turned off, and no build flag
 appears. `@nopanic` asks instead that every check in its reach be one
