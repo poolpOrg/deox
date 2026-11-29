@@ -272,26 +272,46 @@ void dx_sb_push_int(dx_sb *sb, dx_int v) {
 	dx_sb_push_uint(sb, (dx_uint)v);
 }
 
-#if defined(DX_HAS_INT128)
+/* Nineteen digits at a time, the most a word holds. */
 void dx_sb_push_u128(dx_sb *sb, dx_u128 v) {
 	char tmp[40];
 	int i = sizeof tmp;
-	do {
-		tmp[--i] = (char)('0' + (int)(v % 10));
-		v /= 10;
-	} while (v != 0);
+	dx_u128 big = dx_u128_of_u64(UINT64_C(10000000000000000000));
+	for (;;) {
+		uint64_t chunk;
+		bool last = dx_u128_hi(v) == 0;
+		if (last) {
+			chunk = dx_u128_lo(v);
+		} else {
+			dx_u128 r = dx_u128_of_u64(0);
+#if defined(DX_HAS_INT128)
+			r = v % big;
+			v /= big;
+#else
+			v = dx_u128_divmod(v, big, &r);
+#endif
+			chunk = dx_u128_lo(r);
+		}
+		int n = 0;
+		do {
+			tmp[--i] = (char)('0' + (int)(chunk % 10));
+			chunk /= 10;
+			n++;
+		} while (chunk != 0);
+		if (last) break;
+		while (n++ < 19) tmp[--i] = '0';
+	}
 	dx_sb_push_bytes(sb, tmp + i, (dx_size)(sizeof tmp - (dx_size)i));
 }
 
 void dx_sb_push_i128(dx_sb *sb, dx_i128 v) {
-	if (v < 0) {
+	if (dx_i128_neg(v)) {
 		dx_sb_push_bytes(sb, "-", 1);
-		dx_sb_push_u128(sb, (dx_u128)0 - (dx_u128)v);
+		dx_sb_push_u128(sb, dx_u128_wneg(dx_u128_of_i128(v)));
 		return;
 	}
-	dx_sb_push_u128(sb, (dx_u128)v);
+	dx_sb_push_u128(sb, dx_u128_of_i128(v));
 }
-#endif
 
 void dx_sb_push_bool(dx_sb *sb, dx_bool v) {
 	dx_sb_push_cstr(sb, v ? "true" : "false");
