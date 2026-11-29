@@ -1,0 +1,257 @@
+import "strings"
+
+// A value on one line, as the encoder writes it inline: integers,
+// floats, strings and dates each spelled their own way.
+fn show(v: Value) -> string {
+    let mut sb = strbuf()
+    write_inline(v, &sb)
+    return sb.into_string()
+}
+
+// The value at a dotted path of keys, which must be there.
+fn dig(v: Value, path: string) -> Value {
+    let mut cur = v.copy()
+    for k in strings.split(path, ".") {
+        let next = match cur.get(k) {
+            Some(x) => x.copy()
+            None    => panic(f"no {k} in {path}")
+        }
+        cur = next
+    }
+    return cur
+}
+
+// The document text parses, and shows as want.
+fn reads(text: string, want: string) {
+    match parse(text) {
+        Ok(v)  => {
+            let got = show(v)
+            assert(got == want, f"{text:?}\n  reads as {got}\n  not as   {want}")
+        }
+        Err(e) => panic(f"{text:?}: {e.message()}")
+    }
+}
+
+// The document text is refused, with a message that contains want.
+fn refuses(text: string, want: string) {
+    match parse(text) {
+        Ok(v)  => panic(f"{text:?} was read, as {show(v)}; it should be refused with {want:?}")
+        Err(e) => assert(strings.contains(e.message(), want), f"{text:?}: the message is {e.message():?}, without {want:?}")
+    }
+}
+
+@test fn the_specification_example() -> Result[(), Error] {
+    let text = r"
+# This is a TOML document
+
+title = 'TOML Example'
+
+[owner]
+name = 'Tom Preston-Werner'
+dob = 1979-05-27T07:32:00-08:00
+
+[database]
+enabled = true
+ports = [ 8000, 8001, 8002 ]
+data = [ ['delta', 'phi'], [3.14] ]
+temp_targets = { cpu = 79.5, case = 72.0 }
+
+[servers]
+
+[servers.alpha]
+ip = '10.0.0.1'
+role = 'frontend'
+
+[servers.beta]
+ip = '10.0.0.2'
+role = 'backend'
+"
+
+    let v = parse(text)?
+    assert((dig(v, "title").as_string() or "") == "TOML Example", "title")
+    let dob = dig(v, "owner.dob").as_datetime() or panic("no dob")
+    assert(dob.format() == "1979-05-27T07:32:00-08:00" && dob.date.offset == -8 * 3600, f"dob is {dob.format()}")
+    assert(show(dig(v, "database")) == "{ enabled = true, ports = [8000, 8001, 8002], data = [[\"delta\", \"phi\"], [3.14]], temp_targets = { cpu = 79.5, case = 72.0 } }", "database")
+    assert(dig(v, "servers").len() == 2, "two servers")
+    assert((dig(v, "servers.beta.role").as_string() or "") == "backend", "beta's role")
+    match v {
+        Table(t) => assert(strings.join(t.keys(), ",") == "title,owner,database,servers" && t.line("database") == 10, f"keys {strings.join(t.keys(), ",")}, database on line {t.line("database")}")
+        _        => panic("not a table")
+    }
+    return Ok
+}
+
+@test fn strings_of_the_four_kinds() {
+    reads("a = \"tab\\there \\\"q\\\" \\u00e9 \\U0001F600\"", "{ a = \"tab\\there \\\"q\\\" é 😀\" }")
+    reads("a = 'C:\\Users\\nodejs'", "{ a = 'C:\\Users\\nodejs' }")
+    reads("a = \"\"\"\nRoses\nViolets\"\"\"", "{ a = \"Roses\\nViolets\" }")
+    reads("a = \"\"\"The quick \\\n\n   brown \\\n   fox.\"\"\"", "{ a = \"The quick brown fox.\" }")
+    reads("a = \"\"\"Here are two quotes: \"\". Simple.\"\"\"", "{ a = 'Here are two quotes: \"\". Simple.' }")
+    reads("a = \"\"\"\"This,\" she said, \"is just a pointless statement.\"\"\"\"", "{ a = '\"This,\" she said, \"is just a pointless statement.\"' }")
+    reads("a = '''\nThe first newline is\ntrimmed in raw strings.'''", "{ a = \"The first newline is\\ntrimmed in raw strings.\" }")
+    reads("a = ''''That,' she said, 'is still pointless.''''", "{ a = \"'That,' she said, 'is still pointless.'\" }")
+    reads("a = \"\"", "{ a = \"\" }")
+    refuses("a = \"no end", "a string is not closed on its line")
+    refuses("a = \"bad \\x41\"", "\\x is not an escape TOML has")
+    refuses("a = \"\\uD800\"", "is not a Unicode scalar value")
+    refuses("a = \"tab\u{7f}\"", "a control character in a string")
+    refuses("a = \"\"\"a\"\"\"\"\"\"", "too many quotes")
+    refuses("a = '''x''''''", "too many quotes")
+    refuses("a = '''x", "a multi-line string is not closed")
+}
+
+@test fn integers_and_floats() {
+    reads("a = +99\nb = 42\nc = 0\nd = -17\ne = 1_000\nf = 5_349_221", "{ a = 99, b = 42, c = 0, d = -17, e = 1000, f = 5349221 }")
+    reads("a = 0xDEADBEEF\nb = 0xdead_beef\nc = 0o755\nd = 0b11010110", "{ a = 3735928559, b = 3735928559, c = 493, d = 214 }")
+    reads("a = 9223372036854775807\nb = -9223372036854775808", "{ a = 9223372036854775807, b = -9223372036854775808 }")
+    reads("a = +1.0\nb = 3.1415\nc = -0.01\nd = 5e+22\ne = 1e06\nf = -2E-2\ng = 6.626e-34\nh = 224_617.445_991_228", "{ a = 1.0, b = 3.1415, c = -0.01, d = 5e+22, e = 1000000.0, f = -0.02, g = 6.626e-34, h = 224617.445991228 }")
+    reads("a = inf\nb = +inf\nc = -inf\nd = nan\ne = -nan\nf = -0.0", "{ a = inf, b = inf, c = -inf, d = nan, e = nan, f = -0.0 }")
+    refuses("a = 9223372036854775808", "outside the range of a 64-bit integer")
+    refuses("a = 0x1_0000_0000_0000_0000", "larger than a 64-bit integer holds")
+    refuses("a = 012", "a leading zero")
+    refuses("a = 1__2", "is not a number TOML has")
+    refuses("a = _1", "is not a value")
+    refuses("a = 1_", "is not a number TOML has")
+    refuses("a = -0x1", "is not a number TOML has")
+    refuses("a = 0xG", "is not a number TOML has")
+    refuses("a = 1.", "needs digits after its point")
+    refuses("a = .5", "is not a value")
+    refuses("a = 1e", "needs digits in its exponent")
+    refuses("a = 03.14", "a leading zero")
+    refuses("a = 1e400", "too large for a 64-bit float")
+    refuses("a = True", "True is not a value")
+}
+
+@test fn dates_and_times() -> Result[(), Error] {
+    reads("a = 1979-05-27T07:32:00Z\nb = 1979-05-27T00:32:00.999999-07:00\nc = 1979-05-27 07:32:00z", "{ a = 1979-05-27T07:32:00Z, b = 1979-05-27T00:32:00.999999-07:00, c = 1979-05-27T07:32:00Z }")
+    reads("a = 1979-05-27T07:32:00\nb = 1979-05-27\nc = 07:32:00\nd = 00:32:00.5", "{ a = 1979-05-27T07:32:00, b = 1979-05-27, c = 07:32:00, d = 00:32:00.5 }")
+    // Digits past nanoseconds are cut off, not rounded.
+    reads("a = 00:00:00.1234567899", "{ a = 00:00:00.123456789 }")
+    let v = parse("d = 2024-02-29")?
+    let d = dig(v, "d").as_datetime() or panic("no d")
+    match d.kind {
+        LocalDate => assert(d.date.year == 2024 && d.date.month == 2 && d.date.day == 29, "the fields")
+        _         => panic("not a LocalDate")
+    }
+    refuses("a = 2023-02-29", "2023-02-29 is not a date")
+    refuses("a = 1979-13-01", "is not a date")
+    refuses("a = 24:00:00", "is not a time of day")
+    refuses("a = 07:32", "with its seconds")
+    refuses("a = 1979-05-27T07:32:00+25:00", "is not an offset")
+    refuses("a = 1979-05-27T", "a time is HH:MM:SS")
+    refuses("a = 1979-5-27", "a date is YYYY-MM-DD")
+    return Ok
+}
+
+@test fn tables_headers_and_dotted_keys() {
+    reads("[a.b.c]\nx = 1\n[a]\ny = 2", "{ a = { b = { c = { x = 1 } }, y = 2 } }")
+    reads("name.first = \"Tom\"\nname.\"last\" = 'P'\nsite . \"google.com\" = true", "{ name = { first = \"Tom\", last = \"P\" }, site = { \"google.com\" = true } }")
+    reads("[fruit]\napple.color = \"red\"\napple.taste.sweet = true\n[fruit.apple.texture]\nsmooth = true", "{ fruit = { apple = { color = \"red\", taste = { sweet = true }, texture = { smooth = true } } } }")
+    reads("[[fruits]]\nname = \"apple\"\n[fruits.physical]\ncolor = \"red\"\n[[fruits.varieties]]\nname = \"red delicious\"\n[[fruits.varieties]]\nname = \"granny smith\"\n[[fruits]]\nname = \"banana\"", "{ fruits = [{ name = \"apple\", physical = { color = \"red\" }, varieties = [{ name = \"red delicious\" }, { name = \"granny smith\" }] }, { name = \"banana\" }] }")
+    reads("a = { x = 1, y.z = 2 }\nb = {}\nc = [ { n = 1 }, [] ]", "{ a = { x = 1, y = { z = 2 } }, b = {}, c = [{ n = 1 }, []] }")
+    reads("a = [\n  1, # one\n  2,\n]", "{ a = [1, 2] }")
+    reads("\"\" = 1\n'a b' = 2", "{ \"\" = 1, \"a b\" = 2 }")
+    reads("[ x . y ]\n[[ z ]]", "{ x = { y = {} }, z = [{}] }")
+}
+
+@test fn what_toml_calls_invalid() {
+    refuses("a = 1\na = 2", "a is defined twice, first on line 1")
+    refuses("\"\" = 1\n'' = 2", "\"\" is defined twice")
+    refuses("[a]\nb = 1\n[a]", "the table [a] is defined twice, first on line 1")
+    refuses("a.b = 1\n[a]", "a is a table defined by dotted keys on line 1, and cannot have a header")
+    refuses("[a.b.c]\nz = 9\n[a]\nb.c.t = 1", "a dotted key cannot add to")
+    refuses("a = {}\n[a.b]", "a is an inline table, defined on line 1, and a header cannot add to it")
+    refuses("a = { b = 1 }\na.c = 2", "a is an inline table")
+    refuses("a = [1]\n[[a]]", "adds to an array, defined on line 1")
+    refuses("[[a]]\n[a]", "a is an array of tables")
+    refuses("a = 1\na.b = 2", "a is a value")
+    refuses("a = { b = 1, }", "an inline table cannot end with a comma")
+    refuses("a = { b = 1,\n c = 2 }", "an inline table is on one line")
+    refuses("a = { b = 1, b = 2 }", "b is defined twice")
+    refuses("a = 1 b = 2", "expected the end of the line")
+    refuses("a =", "expected a value")
+    refuses("= 1", "expected a key")
+    refuses("a b = 1", "expected = after the key")
+    refuses("[a", "expected ] to close the header")
+    refuses("[[a]", "expected ]] to close the header")
+    refuses("[a]]", "expected the end of the line")
+    refuses("a = \"\"\"x\"\"\" = 1", "expected the end of the line")
+    refuses("\"\"\"a\"\"\" = 1", "a multi-line string cannot be a key")
+    refuses("a = [1 2]", "expected , or ] in an array")
+    refuses("a = 1 # \u{0}", "a control character in a comment")
+    refuses("a = 1\rb = 2", "expected the end of the line")
+    refuses("a = \"\xff\"", "the text is not UTF-8")
+}
+
+@test fn an_error_points_at_its_line_and_column() {
+    match parse("a = 1\n# é\nb = \"é\" x") {
+        Err(Syntax(line, column, at, msg)) => assert(line == 3 && column == 9 && at == 20 && msg == "expected the end of the line", f"{line}:{column} at {at}: {msg}")
+        _ => panic("not refused")
+    }
+    match parse("[t]\nk = 1\n[t]") {
+        Err(e) => assert(e.message() == "toml: line 3, column 1: the table [t] is defined twice, first on line 1", e.message())
+        _      => panic("not refused")
+    }
+}
+
+@test fn nesting_is_limited() {
+    let mut deep = strbuf()
+    deep.push("a = ")
+    for _ in 0..200 { deep.push("[") }
+    for _ in 0..200 { deep.push("]") }
+    match parse(deep.into_string()) {
+        Err(TooDeep(line, column, _, limit)) => assert(line == 1 && column > 4 && limit == max_depth, f"{line}:{column}")
+        _ => panic("not refused")
+    }
+    let mut keys = strbuf()
+    keys.push("[k")
+    for _ in 0..200 { keys.push(".k") }
+    keys.push("]")
+    match parse(keys.into_string()) {
+        Err(TooDeep(_, _, _, _)) => { }
+        _                        => panic("a deep header was not refused")
+    }
+    reads("a = [[[[1]]]]", "{ a = [[[[1]]]] }")
+}
+
+// Parsing what encode writes gives the same Value: the same keys in the
+// same order, with values of the same types.
+fn round_trips(text: string) {
+    let v = parse(text) or panic(f"{text:?} is not read")
+    let out = v.encode()
+    match parse(out) {
+        Ok(w)  => assert(show(w) == show(v), f"{text:?}\n  encodes as\n{out}\n  which reads as {show(w)}, not {show(v)}")
+        Err(e) => panic(f"{text:?} encodes as\n{out}\n  which is refused: {e.message()}")
+    }
+}
+
+@test fn encode_writes_what_parse_reads_back() {
+    let docs = [
+        "title = \"TOML Example\"\n[owner]\nname = \"Tom\"\ndob = 1979-05-27T07:32:00-08:00\n[database]\nports = [ 8000, 8001 ]\ntemp = { cpu = 79.5 }",
+        "[[fruits]]\nname = \"apple\"\n[fruits.physical]\ncolor = \"red\"\n[[fruits.varieties]]\nname = \"red delicious\"\n[[fruits]]\nname = \"banana\"",
+        "a.b.c = 1\n[x.y]\n[x.z]\nq = [{ r = 1 }, 2]\n\"quoted key\" = 'lit\\eral'",
+        "s = \"\\u0000 \\b \\f \\r \\n \\t \\\" \\\\ é\"\nt = \"it's\"\nu = \"it's \\\"x\\\"\"",
+        "f = [inf, -inf, nan, 0.1, 1e300, -0.0, 5e-324, 123456789012345680.0]\nd = [1979-05-27, 07:32:00.25, 1979-05-27T07:32:00, 1979-05-27T07:32:00+05:30]",
+        "empty = {}\nnone = []\n[t]\n[[aot]]\n[[aot]]\nx = 1",
+    ]
+    for d in docs { round_trips(d) }
+}
+
+@test fn encode_lays_a_document_out() {
+    let v = parse("z = 1\n[a]\nk = 'v'\n[a.b]\n[[a.c]]\nn = 1\n[[a.c]]\nn = 2\n[only.inner]\nx = true\n[d]\ne = { f = 1 }") or panic("not read")
+    let want = "z = 1\n\n[a]\nk = \"v\"\n\n[a.b]\n\n[[a.c]]\nn = 1\n\n[[a.c]]\nn = 2\n\n[only.inner]\nx = true\n\n[d.e]\nf = 1\n"
+    let got = v.encode()
+    assert(got == want, f"encodes as\n{got}\nnot\n{want}")
+}
+
+@test fn a_table_is_built_and_encoded() {
+    let mut t = table()
+    t.insert("name", String("deox"))
+    t.insert("version", Integer(1 as i64))
+    let mut dep = table()
+    dep.insert("strings", String("std"))
+    t.insert("dependencies", Table(dep))
+    t.insert("version", Integer(2 as i64))
+    assert(strings.join(t.keys(), ",") == "name,version,dependencies", "insert replaces in place")
+    assert(t.encode() == "name = \"deox\"\nversion = 2\n\n[dependencies]\nstrings = \"std\"\n", t.encode())
+}
