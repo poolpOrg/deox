@@ -1652,8 +1652,8 @@ operators, conversions and constants in full.
   rounded in its own type, whatever the processor has: it is computed
   in `f32` and rounded back, which gives the same bits, and `a + b + c`
   is two roundings, as for any float. A 16-bit float is two bytes,
-  aligned at two. It is not yet a `Simd` lane, nor passed to or from C
-  by value: `f16.to_bits(x)` is.
+  aligned at two. By value in a C signature it is C's `_Float16` or
+  `__bf16` (§9).
 - **`int`** and **`uint`**: the default arithmetic integers, always 64 bits.
   `int` is a distinct type, not an alias of `i64`, so that it means
   "an ordinary number" and never "exactly this C type".
@@ -4486,6 +4486,17 @@ Variadic C functions are in: a trailing `...` in an `extern "c"`
 declaration or pointer type takes any further arguments, each a value
 with C's representation and its own type, passed with C's promotions;
 each call site gets its own carrier across the stack switch.
+A 16-bit float by value in a C signature, of a C function, a C
+function pointer type, a callback or an `@export` function, is C's
+`_Float16` for an `f16` and `__bf16` for a `bf16`, which the C ABIs of
+amd64 and arm64 pass in a vector register (docs/f16.md); on any other
+target, wasm32 among them, whose C has neither, it is refused, with
+`f16.to_bits(x)`, a `u16`, to pass instead. A `@c` struct that holds
+one is refused by value, since C passes it in vector registers as well:
+it is passed through a pointer. In the variadic part of a C call, which
+C promotes to a `double`, it is refused with the `as f64` to write.
+`deox bind` binds `_Float16` as an `f16`, `__bf16` as a `bf16`, and
+ARM's `__fp16`, a storage format, as an `f16` in memory.
 A C library that must be called on the process's first thread, as
 SDL's video functions and AppKit must, is called inside
 `runtime.main_thread` (§6.2), where every call of the task is made from
