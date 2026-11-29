@@ -106,9 +106,12 @@ type Gen struct {
 	// their initialisers evaluate to, nil for one that is not constant.
 	valueDecls   map[*types.Var]*ast.ValueDecl
 	constGlobals map[*types.Var]*constVal
-	seeded       bool   // bridge mode: the entry package's functions are queued; later instances come from bodies
-	initFn       string // the globals initialiser, "" when there are none
-	shallow      bool   // emitting a shallow drop: skip candidate children
+	// litGlobals are the read-only objects holding the values of
+	// literals converted by from_literal, "" for one that has none.
+	litGlobals map[*checker.Literal]string
+	seeded     bool   // bridge mode: the entry package's functions are queued; later instances come from bodies
+	initFn     string // the globals initialiser, "" when there are none
+	shallow    bool   // emitting a shallow drop: skip candidate children
 	// structuralTop makes the next Named drop skip the type's own drop
 	// method, for the receiver inside that method.
 	structuralTop bool

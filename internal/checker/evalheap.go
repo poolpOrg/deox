@@ -276,7 +276,7 @@ func (ev *evaluator) builtinCall(x *ast.CallExpr, ci *CallInfo) *Value {
 		if evalString(t) {
 			return &Value{Bits: uint64(len(v.S))}
 		}
-		if _, ok := types.Underlying(t).(*types.Array); ok {
+		if evalSeq(t) {
 			return &Value{Bits: uint64(len(v.Elems))}
 		}
 	case "copy":

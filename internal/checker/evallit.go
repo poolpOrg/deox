@@ -350,3 +350,41 @@ func (ev *evaluator) try(x *ast.TryExpr) *Value {
 	ev.ctl, ev.ret = ctlReturn, r
 	return nil
 }
+
+// evalSeq reports whether t holds its elements in Value.Elems, in
+// order: an array, a List or a slice. A slice is a view of the
+// elements of what it slices, the same values, so that what is written
+// through a mut slice is written there.
+func evalSeq(t types.Type) bool {
+	switch types.Underlying(t).(type) {
+	case *types.Array, *types.Slice:
+		return true
+	}
+	return opaqueName(t) == "List"
+}
+
+// sliceOf is base[r], a view of its elements lo to hi.
+func (ev *evaluator) sliceOf(x *ast.IndexExpr, base *Value, r *ast.RangeExpr) *Value {
+	lo, hi := uint64(0), uint64(len(base.Elems))
+	if r.Lo != nil {
+		v := ev.expr(r.Lo, types.Typ[types.Size])
+		if v == nil {
+			return nil
+		}
+		lo = v.Bits
+	}
+	if r.Hi != nil {
+		v := ev.expr(r.Hi, types.Typ[types.Size])
+		if v == nil {
+			return nil
+		}
+		hi = v.Bits
+		if r.Inclusive {
+			hi++
+		}
+	}
+	if lo > hi || hi > uint64(len(base.Elems)) {
+		return ev.failAs(EvalTrap, x, "a slice out of bounds")
+	}
+	return &Value{Elems: base.Elems[lo:hi:hi]}
+}
