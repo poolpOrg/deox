@@ -3155,7 +3155,7 @@ manifest.
 
 The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
-`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
+`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`, `toml`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
 `random`, `rational`), `tensor` and `tensor/grad`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
 (dataframes),
@@ -3443,7 +3443,13 @@ io.Reader and written to an io.Writer, strict by default with every
 error naming its line and column, the bytes of a quoted field kept as
 they are so that every record written reads back as itself, and
 records as structs through `fields[T]`, a column by its csv tag or its
-field's name); `frame` (dataframes: tables of named columns typed I64,
+field's name); `toml` (all of TOML 1.0.0: a Value whose tables keep
+the document's order, a Datetime of TOML's four kinds, a parser for
+untrusted text that refuses everything the specification calls
+invalid with an error naming its line and column, an encoder whose
+output parses back to the same Value, and structs through `fields[T]`,
+a key by its toml tag or its field's name, a nested struct as a
+`[table]` and a List of them as `[[tables]]`); `frame` (dataframes: tables of named columns typed I64,
 F64, Bool, Str, Dec of one scale and Time, with nulls, made from a
 slice of structs and read back as them through `fields[T]`, the
 struct checked against the frame before the first row with every
