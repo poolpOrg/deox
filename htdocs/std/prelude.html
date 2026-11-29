@@ -322,7 +322,8 @@ pub fn panic(msg: string) -&gt; never</pre>
 standard error and aborts the whole process, every task with it.
 For bugs; a failure a caller could handle is a Result.</p>
 <h3 id="declassify"><a href="#declassify">fn declassify</a></h3>
-<pre>pub fn declassify[T](s: <a href="#Secret">Secret</a>[T]) -&gt; T</pre>
+<pre>@noalloc @nopanic @noblock @realtime
+pub fn declassify[T](s: <a href="#Secret">Secret</a>[T]) -&gt; T</pre>
 <p>The value inside a secret, made public. Every place a package lets
 a secret be seen is a call of this function, which <code>grep -n
 declassify</code> lists, as <code>grep -n unsafe</code> lists unsafe code.</p>
