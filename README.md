@@ -112,7 +112,9 @@ It installs on Linux and macOS, amd64 and arm64.
 
 deox compiles through C, so the machine that builds programs needs a C
 compiler (`cc`, `gcc` or `clang`). `-backend=llvm` needs clang 15 or
-later.
+later, and clang 17 or later to link the C unit into the IR's module
+and inline across the two; with clang 15 or 16 the unit is compiled on
+its own.
 
 To build from source instead, you need Go 1.26.10:
 
@@ -159,6 +161,7 @@ builds and runs. A few to start with:
 | [`mk.dx`](examples/mk.dx) | a parallel task runner that skips what has not changed |
 | [`sum.dx`](examples/sum.dx) | SHA-256 or BLAKE3 over a tree of files, by a pool of tasks |
 | [`errors.dx`](examples/errors.dx) | a tour of `?`, `or`, `wrap`, `defer` and `errdefer` |
+| [`orbit.dx`](examples/orbit.dx) | a satellite's orbit and a throw, every quantity with its SI unit checked at compile time |
 
 ## Standard library
 
@@ -186,8 +189,9 @@ it, and `deox doc -html -o site std` builds a site of all of it.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
   and bzip2 to decompress; tar and zip.
 - **Numbers:** `math`, `math/bigint`, `math/decimal` for money,
-  `math/rational`, `math/complex`, `math/random`, `tensor`, n-dimensional arrays of numbers, and
-  `literal`, the shapes a type takes a literal in.
+  `math/rational`, `math/complex`, `math/random`, `tensor`, n-dimensional arrays of numbers,
+  `units/si`, the SI units that numbers carry and the compiler checks
+  (`units.name` says one), and `literal`, the shapes a type takes a literal in.
 - **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
   SPIR-V module run over them (docs/gpu.md).
 

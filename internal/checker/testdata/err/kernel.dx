@@ -83,6 +83,9 @@ fn fill(ys: mut []f32) { }
 @kernel fn hands_out(i: size, ys: mut []f32) {
     fill(&ys)                                                  // ERROR "ys is a mut []f32 of a kernel, indexed at its own invocation only: write ys[i], ys.len()"
 }
+fn fast_half(h: f16) -> f16 {
+    return gpu.fast_div(h, h)                                  // ERROR "gpu.fast_div works on an f32 or an f64, and f16 is neither"
+}
 @kernel fn float_atomic(i: size, ys: mut []f32) {
     discard gpu.atomic_add(&ys, i, 1.0)                        // ERROR "gpu.atomic_add works on a u32 or an i32"
 }

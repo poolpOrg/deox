@@ -21,7 +21,9 @@ package gpugen
 
 import (
 	"fmt"
+	"math"
 	"math/big"
+	"strconv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -47,6 +49,11 @@ type Module struct {
 	// Buffers are the kernel's slice parameters, by index, in binding
 	// order from 2.
 	Buffers []int
+	// Floats says the kernel computes on floats, which a device runs
+	// only when the program accepts that it may flush subnormal ones
+	// to zero (gpu.open_flushing); Float64, on f64s, which a device
+	// runs only when it has shaderFloat64.
+	Floats, Float64 bool
 }
 
 // Arg is a scalar parameter in the argument buffer: Param indexes the
@@ -101,7 +108,10 @@ type gen struct {
 	files  map[*types.Func]string
 
 	u32, u64, boolT uint32
-	status          uint32 // the status buffer's variable
+	f32, f64        uint32     // declared when a kernel uses them
+	glsl            uint32     // GLSL.std.450, imported for fast_sqrt
+	want            types.Type // what exprAs wants of the expression expr emits next
+	status          uint32     // the status buffer's variable
 	argsVar         uint32
 	args            map[*types.Var]int // a scalar parameter's member of the argument buffer
 	argTypes        map[*types.Var]types.Type
@@ -154,11 +164,87 @@ func (g *gen) scalar(t types.Type) (id uint32, bits int, signed bool) {
 	case types.U64, types.Uint, types.Size:
 		return g.u64, 64, false
 	}
+	switch b.Kind {
+	case types.F32:
+		g.out.Floats = true
+		if g.f32 == 0 {
+			g.f32 = g.m.floatT(32)
+		}
+		return g.f32, 32, true
+	case types.F64:
+		g.out.Floats, g.out.Float64 = true, true
+		if g.f64 == 0 {
+			inst(&g.m.caps, opCapability, capFloat64)
+			g.f64 = g.m.floatT(64)
+		}
+		return g.f64, 64, true
+	}
 	if b.IsFloat() {
-		refuse("a kernel of %s does not run on a GPU yet (docs/gpu.md, step 5): run it on gpu.cpu()", b)
+		refuse("a kernel's %s does not run on a GPU yet (#79): compute in f32", b)
 	}
 	refuse("a kernel's %s does not run on a GPU yet: integers of 32 and 64 bits do; run it on gpu.cpu()", b)
 	return
+}
+
+// isFloat reports whether t is f32 or f64.
+func isFloat(t types.Type) bool {
+	b, ok := types.Underlying(t).(*types.Basic)
+	return ok && (b.Kind == types.F32 || b.Kind == types.F64)
+}
+
+// exact emits a float operation that SPIR-V's NoContraction keeps
+// from being fused with another: + - * round once each (SPEC §4.3).
+func (g *gen) exact(op, t, a, b uint32) uint32 {
+	return g.precise(op, t, a, b)
+}
+
+// precise emits an instruction decorated NoContraction, which a driver
+// takes as exact: it is not combined with another into what rounds
+// otherwise, a conversion to an integer and back into a truncation
+// that keeps the sign of a zero, say.
+func (g *gen) precise(op, t uint32, operands ...uint32) uint32 {
+	r := g.value(op, t, operands...)
+	g.m.decorate(r, decNoContraction)
+	return r
+}
+
+// gpuFunc is std/gpu's function name, which a kernel's / and sqrt
+// call on a device.
+func (g *gen) gpuFunc(name string) *types.Func {
+	for _, p := range g.info.Packages {
+		if p.Path == "gpu" && p.Scope != nil {
+			if fn, ok := p.Scope.LookupLocal(name).(*types.Func); ok {
+				return fn
+			}
+		}
+	}
+	refuse("internal: std/gpu declares no %s", name)
+	return nil
+}
+
+// callFunc emits a call of fn, a function of the module, on args.
+func (g *gen) callFunc(fn *types.Func, args []uint32) uint32 {
+	if _, ok := g.funcs[fn]; !ok {
+		g.funcs[fn] = g.m.id()
+		g.pending = append(g.pending, fn)
+	}
+	res := g.m.void()
+	if r := fn.Sig.Result; r != nil && !types.Identical(r, types.Unit) {
+		res, _, _ = g.scalar(r)
+	}
+	v := g.value(opFunctionCall, res, append([]uint32{g.funcs[fn]}, args...)...)
+	// A check that failed in the callee ends this function too.
+	g.ifThen(g.value(opLoad, g.boolT, g.trapped), g.leave)
+	if res == g.m.void() {
+		return 0
+	}
+	return v
+}
+
+// soft is the call of std/gpu's correctly rounded name_f32 or name_f64.
+func (g *gen) soft(name string, t types.Type, args ...uint32) uint32 {
+	_, bits, _ := g.scalar(t)
+	return g.callFunc(g.gpuFunc(fmt.Sprintf("%s_f%d", name, bits)), args)
 }
 
 func (g *gen) module() {
@@ -684,14 +770,29 @@ func unparen(e ast.Expr) ast.Expr {
 func (g *gen) constant(e ast.Expr, t types.Type) (uint32, bool) {
 	var v *big.Int
 	if f := g.info.Consts[e]; f != nil {
-		if f.IsFloat {
-			refuse("a float does not run on a GPU yet (docs/gpu.md, step 5)")
+		if f.IsFloat || isFloat(t) {
+			fv := f.Float
+			if !f.IsFloat {
+				fv, _ = new(big.Float).SetInt(f.Int).Float64()
+			}
+			return g.floatConst(t, fv), true
 		}
 		v = f.Int
 	} else if lit, ok := unparen(e).(*ast.BasicLit); ok {
 		switch lit.Lit {
 		case "true", "false":
 			return g.m.constBool(lit.Lit == "true"), true
+		}
+		if lit.Kind == token.FLOAT || (lit.Kind == token.INT && isFloat(t)) {
+			fv, err := strconv.ParseFloat(strings.ReplaceAll(lit.Lit, "_", ""), 64)
+			if err != nil {
+				if n, ok := new(big.Int).SetString(strings.ReplaceAll(lit.Lit, "_", ""), 0); ok {
+					fv, _ = new(big.Float).SetInt(n).Float64()
+				} else {
+					refuse("internal: the literal %s", lit.Lit)
+				}
+			}
+			return g.floatConst(t, fv), true
 		}
 		if lit.Kind != token.INT {
 			refuse("this literal does not run on a GPU yet: %s", lit.Lit)
@@ -710,6 +811,19 @@ func (g *gen) constant(e ast.Expr, t types.Type) (uint32, bool) {
 	mask := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), uint(bits)), big.NewInt(1))
 	u := new(big.Int).And(v, mask) // two's complement of a negative
 	return g.m.constInt(id, bits, u.Uint64()), true
+}
+
+// floatConst is the float v as a constant of type t, rounded once to
+// an f32.
+func (g *gen) floatConst(t types.Type, v float64) uint32 {
+	id, bits, _ := g.scalar(t)
+	if !isFloat(t) {
+		refuse("internal: a float constant of type %s", t)
+	}
+	if bits == 32 {
+		return g.m.constBits(id, 32, uint64(math.Float32bits(float32(v))))
+	}
+	return g.m.constBits(id, 64, math.Float64bits(v))
 }
 
 func (g *gen) typeOf(e ast.Expr) types.Type {
@@ -735,13 +849,19 @@ func (g *gen) exprAs(e ast.Expr, want types.Type) uint32 {
 			return c
 		}
 	}
+	g.want = want
 	return g.expr(e)
 }
 
 // expr emits e: its value's id, 0 for no value.
 func (g *gen) expr(e ast.Expr) uint32 {
+	want := g.want
+	g.want = nil
 	if t := g.info.Types[e]; t != nil {
-		if _, isUnit := t.(*types.Tuple); !isUnit {
+		if untyped(t) {
+			t = want
+		}
+		if _, isUnit := t.(*types.Tuple); !isUnit && t != nil {
 			if c, ok := g.constant(e, t); ok {
 				return c
 			}
@@ -769,18 +889,21 @@ func (g *gen) expr(e ast.Expr) uint32 {
 	case *ast.BinaryExpr:
 		return g.binary(x)
 	case *ast.UnaryExpr:
-		return g.unary(x)
+		return g.unary(x, want)
 	case *ast.IndexExpr:
 		b, i := g.element(x)
 		return g.value(opLoad, g.elemType(b), g.value(opAccessChain, b.ptr, b.v, g.c32(0), i))
 	case *ast.CallExpr:
 		return g.call(x)
 	case *ast.IfExpr:
-		return g.valued(e, func(result uint32) { g.ifStmt(x.If, g.typeOf(e), result) })
+		t := g.typed(e, want)
+		return g.valued(t, func(result uint32) { g.ifStmt(x.If, t, result) })
 	case *ast.MatchExpr:
-		return g.valued(e, func(result uint32) { g.match(x, g.typeOf(e), result) })
+		t := g.typed(e, want)
+		return g.valued(t, func(result uint32) { g.match(x, t, result) })
 	case *ast.BlockExpr:
-		return g.valued(e, func(result uint32) { g.arm(x.Block, g.typeOf(e), result) })
+		t := g.typed(e, want)
+		return g.valued(t, func(result uint32) { g.arm(x.Block, t, result) })
 	case *ast.ControlExpr:
 		switch x.Kind {
 		case token.RETURN:
@@ -796,10 +919,18 @@ func (g *gen) expr(e ast.Expr) uint32 {
 	return 0
 }
 
-// valued emits an expression with arms, gen, whose value it stores in
-// a variable of its own when it has one.
-func (g *gen) valued(e ast.Expr, gen func(result uint32)) uint32 {
+// typed is e's type, or want when the checker left it untyped.
+func (g *gen) typed(e ast.Expr, want types.Type) types.Type {
 	t := g.typeOf(e)
+	if untyped(t) && want != nil {
+		return want
+	}
+	return t
+}
+
+// valued emits an expression with arms, gen, of type t, whose value it
+// stores in a variable of its own when it has one.
+func (g *gen) valued(t types.Type, gen func(result uint32)) uint32 {
 	if b, ok := t.(*types.Basic); ok && b.Kind == types.Never {
 		gen(0)
 		return 0
@@ -934,6 +1065,9 @@ func (g *gen) binary(x *ast.BinaryExpr) uint32 {
 	}
 	a := g.exprAs(x.X, xt)
 	b := g.exprAs(x.Y, yt)
+	if isFloat(xt) {
+		return g.floatBinary(x.Op, xt, a, b)
+	}
 	_, bits, signed := g.scalar(xt)
 	if bits == 1 {
 		switch x.Op {
@@ -959,10 +1093,39 @@ func (g *gen) binary(x *ast.BinaryExpr) uint32 {
 	return g.arith(x.Op, xt, a, b, yt, x, x.At)
 }
 
+// floatBinary emits a op b on floats of type t: + - * once rounded,
+// / correctly rounded in software, the comparisons as IEEE 754 has
+// them, a NaN unequal to everything.
+func (g *gen) floatBinary(op token.Kind, t types.Type, a, b uint32) uint32 {
+	id, _, _ := g.scalar(t)
+	switch op {
+	case token.ADD:
+		return g.exact(opFAdd, id, a, b)
+	case token.SUB:
+		return g.exact(opFSub, id, a, b)
+	case token.MUL:
+		return g.exact(opFMul, id, a, b)
+	case token.QUO:
+		return g.soft("div", t, a, b)
+	}
+	cmp := map[token.Kind]uint32{
+		token.EQL: opFOrdEqual, token.NEQ: opFUnordNotEqual, token.LSS: opFOrdLessThan,
+		token.LEQ: opFOrdLessThanEqual, token.GTR: opFOrdGreaterThan, token.GEQ: opFOrdGreaterThanEqual,
+	}
+	if o, ok := cmp[op]; ok {
+		return g.value(o, g.boolT, a, b)
+	}
+	refuse("%s on floats does not run on a GPU yet: + - * / and the comparisons do", op)
+	return 0
+}
+
 // arith emits a op b on integers of type t, with its check unless the
 // checker proved it safe; b is of type bt, which a shift's count may
 // differ in.
 func (g *gen) arith(op token.Kind, t types.Type, a, b uint32, bt types.Type, n ast.Node, pos token.Pos) uint32 {
+	if isFloat(t) {
+		return g.floatBinary(op, t, a, b)
+	}
 	id, bits, signed := g.scalar(t)
 	safe := g.info.SafeOps[n]
 	m := g.m
@@ -1064,9 +1227,9 @@ func (g *gen) arith(op token.Kind, t types.Type, a, b uint32, bt types.Type, n a
 	return 0
 }
 
-func (g *gen) unary(x *ast.UnaryExpr) uint32 {
-	t := g.typeOf(x)
-	v := g.expr(x.X)
+func (g *gen) unary(x *ast.UnaryExpr, want types.Type) uint32 {
+	t := g.typed(x, want)
+	v := g.exprAs(x.X, t)
 	id, bits, signed := g.scalar(t)
 	switch x.Op {
 	case token.NOT:
@@ -1074,6 +1237,9 @@ func (g *gen) unary(x *ast.UnaryExpr) uint32 {
 	case token.TILDE:
 		return g.value(opNot, id, v)
 	case token.SUB:
+		if isFloat(t) {
+			return g.precise(opFNegate, id, v)
+		}
 		if signed {
 			minS := g.m.constInt(id, bits, uint64(1)<<(bits-1))
 			g.check(g.value(opIEqual, g.boolT, v, minS), "integer overflow in negation", x.At)
@@ -1101,6 +1267,11 @@ func (g *gen) call(x *ast.CallExpr) uint32 {
 		}
 		refuse("%s does not run on a GPU yet", ci.Builtin)
 	case checker.CallConversion:
+		if len(ci.Args) == 1 && (ci.Conv == "float_to_bits" || ci.Conv == "float_from_bits") {
+			id, _, _ := g.scalar(ci.ConvType)
+			g.scalar(g.typeOf(ci.Args[0]))
+			return g.value(opBitcast, id, g.expr(ci.Args[0]))
+		}
 		if len(ci.Args) != 1 || (ci.Conv != "" && ci.Conv != "truncate") {
 			refuse("this conversion does not run on a GPU yet")
 		}
@@ -1119,15 +1290,32 @@ func (g *gen) call(x *ast.CallExpr) uint32 {
 		refuse("this call does not run on a GPU yet")
 	}
 	fn := ci.Fn
+	if fn != nil && fn.Builtin && fn.Pkg != nil && fn.Recv == nil {
+		switch {
+		case fn.Pkg.Path == "math" && fn.Name() == "sqrt":
+			t := g.typeOf(x)
+			return g.soft("sqrt", t, g.exprAs(ci.Args[0], t))
+		case fn.Pkg.Path == "math":
+			refuse("math.%s does not run on a GPU yet: of math, sqrt alone is written to be correctly rounded there (docs/gpu.md); run the kernel on gpu.cpu()", fn.Name())
+		case fn.Pkg.Path == "gpu" && fn.Name() == "fast_div":
+			t := g.typeOf(x)
+			id, _, _ := g.scalar(t)
+			return g.value(opFDiv, id, g.exprAs(ci.Args[0], t), g.exprAs(ci.Args[1], t))
+		case fn.Pkg.Path == "gpu" && fn.Name() == "fast_sqrt":
+			t := g.typeOf(x)
+			id, _, _ := g.scalar(t)
+			if g.glsl == 0 {
+				g.glsl = g.m.id()
+				inst(&g.m.ext, opExtInstImport, append([]uint32{g.glsl}, str("GLSL.std.450")...)...)
+			}
+			return g.value(opExtInst, id, g.glsl, glslSqrt, g.exprAs(ci.Args[0], t))
+		}
+	}
 	if fn == nil || fn.Builtin || fn.Decl == nil || fn.Decl.Body == nil {
 		if fn != nil && fn.Pkg != nil && fn.Pkg.Path == "gpu" {
 			refuse("gpu.%s does not run on a GPU yet (docs/gpu.md, step 6): run the kernel on gpu.cpu()", fn.Name())
 		}
 		refuse("a builtin does not run on a GPU yet")
-	}
-	if _, ok := g.funcs[fn]; !ok {
-		g.funcs[fn] = g.m.id()
-		g.pending = append(g.pending, fn)
 	}
 	var args []uint32
 	for i, a := range ci.Args {
@@ -1136,17 +1324,7 @@ func (g *gen) call(x *ast.CallExpr) uint32 {
 		}
 		args = append(args, g.exprAs(a, fn.Sig.Params[i].Type))
 	}
-	res := g.m.void()
-	if r := fn.Sig.Result; r != nil && !types.Identical(r, types.Unit) {
-		res, _, _ = g.scalar(r)
-	}
-	v := g.value(opFunctionCall, res, append([]uint32{g.funcs[fn]}, args...)...)
-	// A check that failed in the callee ends this function too.
-	g.ifThen(g.value(opLoad, g.boolT, g.trapped), g.leave)
-	if res == g.m.void() {
-		return 0
-	}
-	return v
+	return g.callFunc(fn, args)
 }
 
 // convert emits x as t: an integer of another width or signedness,
@@ -1154,6 +1332,9 @@ func (g *gen) call(x *ast.CallExpr) uint32 {
 func (g *gen) convert(e ast.Expr, to types.Type, truncate bool, pos token.Pos) uint32 {
 	from := g.typeOf(e)
 	v := g.expr(e)
+	if isFloat(from) || isFloat(to) {
+		return g.floatConvert(v, from, to, pos)
+	}
 	_, fb, fs := g.scalar(from)
 	tid, tb, ts := g.scalar(to)
 	if fb == 1 || tb == 1 {
@@ -1204,6 +1385,57 @@ func (g *gen) convert(e ast.Expr, to types.Type, truncate bool, pos token.Pos) u
 		return g.value(opUConvert, tid, x)
 	}
 	return x
+}
+
+// floatConvert emits v as to, from or to a float: between floats and
+// from an integer rounded once, as Vulkan does; from a float to an
+// integer truncated toward zero, and checked to fit, a NaN fitting
+// nothing.
+func (g *gen) floatConvert(v uint32, from, to types.Type, pos token.Pos) uint32 {
+	tid, tb, ts := g.scalar(to)
+	fid, fb, fs := g.scalar(from)
+	if fb == 1 || tb == 1 {
+		refuse("a conversion between bool and float does not run on a GPU yet")
+	}
+	switch {
+	case isFloat(from) && isFloat(to):
+		if fb == tb {
+			return v
+		}
+		return g.precise(opFConvert, tid, v)
+	case isFloat(to):
+		if fs {
+			return g.precise(opConvertSToF, tid, v)
+		}
+		return g.precise(opConvertUToF, tid, v)
+	}
+	// In range when lo < v < hi, both exact in the float.
+	var lo, hi float64
+	if ts {
+		lo, hi = -math.Ldexp(1, tb-1)-1, math.Ldexp(1, tb-1)
+	} else {
+		lo, hi = -1, math.Ldexp(1, tb)
+	}
+	k := func(x float64) uint32 {
+		if fb == 32 {
+			return g.m.constBits(fid, 32, uint64(math.Float32bits(float32(x))))
+		}
+		return g.m.constBits(fid, 64, math.Float64bits(x))
+	}
+	above := g.value(opFOrdGreaterThan, g.boolT, v, k(lo))
+	if ts && float64(float32(lo)) != lo && fb == 32 {
+		// -2^(w-1) - 1 is not an f32: test >= -2^(w-1).
+		above = g.value(opFOrdGreaterThanEqual, g.boolT, v, k(-math.Ldexp(1, tb-1)))
+	}
+	if ts && fb == 64 && tb == 64 {
+		above = g.value(opFOrdGreaterThanEqual, g.boolT, v, k(-math.Ldexp(1, 63)))
+	}
+	ok := g.value(opLogicalAnd, g.boolT, above, g.value(opFOrdLessThan, g.boolT, v, k(hi)))
+	g.check(g.value(opLogicalNot, g.boolT, ok), "value does not fit in conversion", pos)
+	if ts {
+		return g.precise(opConvertFToS, tid, v)
+	}
+	return g.precise(opConvertFToU, tid, v)
 }
 
 // match emits a match on an integer, its arms tested in order, its
