@@ -33,9 +33,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>scopes.md</b></nav>
 <main>
 <h1 id="structured-concurrency-a-design-sketch"><a href="#structured-concurrency-a-design-sketch">Structured concurrency: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and
-how it is tested; steps 4 to 7 are not implemented. The scope's spawn, first
+how it is tested; steps 5 to 7 are not implemented. The scope's spawn, first
 sketched as <code>s.spawn(f)</code>, is built as <code>s.start(f)</code>, since <code>spawn</code> is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -490,12 +490,66 @@ noise, and the same ping-pong between two children of a scope took
 0.05 s of CPU against 0.03 s: every park there locks the stop
 channel too and waits on two queues.</p>
 </li>
-<li><strong>Deadlines and nesting.</strong> <code>within</code>, the inherited deadline, the
+<li>
+<p><strong>Deadlines and nesting.</strong> <code>within</code>, the inherited deadline, the
 scope tree, <code>task.context()</code> and <code>within_context</code>. Test: nested
 scopes cancelled from the root, a deadline ending an <code>sql</code> query
 through <code>task.context()</code>, no task left behind
 (<code>TestTimeoutsLeaveNothing</code> in <code>cmd/deox/sched_test.go</code> is the
-model).</li>
+model).</p>
+<p><em>Done.</em> The runtime has its <code>dx_scope</code> now, in <code>deox.c</code> and
+<code>deox_tasks.c</code>: a node with the reason it was cancelled (1 for
+<code>Cancelled</code>, 2 for <code>DeadlineExceeded</code>), its deadline in Unix
+nanoseconds, its stop channel and its links in the tree, all under
+one lock. It takes the place of step 1's flag and step 3's channel
+in <code>dx_task</code>, which keeps <code>stop</code> as a cached field so that a park
+still makes one load. <code>Scope[E].new()</code> makes the node under the
+current task's own node, inheriting its deadline, and cancelled at
+once if that one is. A cancel walks the subtree from the node down
+under the lock, closing each stop, with no task to propagate it, and
+the first cancel of a node is the one that wins, which is how the
+first error is elected. <code>wait</code> and the destructor end the node once
+the children have: it leaves the tree and its stop is closed, which
+releases whatever was waiting on it. std/task sees the node as an
+opaque <code>Node</code>, like <code>sync.WaitGroup</code>. A deadline is kept by a task
+rather than an entry of the runtime's own: <code>s.within(d)</code> shortens
+the node's deadline and spawns one task, which sleeps on the timer
+heap with <code>time.sleep_or(d, stop)</code> and cancels with
+<code>DeadlineExceeded</code> unless the scope ends first. That keeps the timer
+thread, the simulator's timers and the WebAssembly sleepers as they
+are. The scope counts those tasks, and <code>wait</code> returns only once they
+have ended, so a deadline that is called off leaves nothing asleep.
+<code>wait</code> returns the first child's error, or else, for a scope that
+its deadline or its parent cancelled, <code>DeadlineExceeded</code> or
+<code>Cancelled</code> converted into <code>E</code> by <code>lift</code>, a builtin that makes the
+conversion <code>?</code> would. Step 2's check that <code>task.Error</code> lifts into
+<code>E</code> is what makes it total. <code>check()</code> now tells the two reasons
+apart. <code>s.within_context(ctx)</code> takes <code>ctx</code>'s deadline and spawns
+one counted task that cancels the scope when <code>ctx</code> is done, with
+<code>ctx</code>'s reason. <code>task.context()</code> is <code>context.background()</code> outside a
+scope. Inside one it is a context with the scope's deadline, plus a
+task that cancels it when the scope is cancelled, or ends, so
+nothing of it outlives the scope. A deadline is left to the
+context's own timer, so that it reports <code>DeadlineExceeded</code>.
+Tested by std/task's tests, under both backends, three seeds of
+the simulated scheduler and AddressSanitizer:</p>
+<ul>
+<li>two children each wait on an inner scope of three parked tasks,
+and a third child's error at the root wakes all six, each inner
+<code>wait</code> returning <code>Cancelled</code>;</li>
+<li>a scope made in an already cancelled scope is cancelled;</li>
+<li>a deadline wakes three parked tasks and <code>wait</code> returns
+<code>DeadlineExceeded</code>, not before;</li>
+<li>an inner scope shortens an hour's deadline to ten milliseconds,
+and another inherits its outer scope's;</li>
+<li>two thousand scopes with an hour's deadline end at once;</li>
+<li><code>task.context()</code> and <code>within_context</code> bridge both ways, with a
+cancelled context and one whose deadline passes.</li>
+</ul>
+<p>And by std/database/sql's <code>a_scope_deadline_ends_a_query</code>: a query
+of a million rows, read through <code>task.context()</code> in a child, stops
+at its scope's twenty-millisecond deadline, cancelled.</p>
+</li>
 <li><strong>Borrowing.</strong> The capture rule, the cross-child exclusivity, the
 share walk at spawn and at join, pointers in the environment in both
 backends (<code>emitThunk</code>, <code>llvm2.go</code>'s <code>spawnStmt</code>). Test:

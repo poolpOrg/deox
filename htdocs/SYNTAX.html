@@ -745,6 +745,14 @@ by borrow: <code>fn fan(s: task.Scope[Error])</code>.</p>
     case j := &lt;-jobs:      handle(j)    // None once jobs is closed
     case &lt;-task.done():    return Err(task.Error.Cancelled)
 }</pre>
+<p>A scope made in a task of another scope is cancelled with it, and
+<code>s.within(d)</code> gives it a deadline its nested scopes inherit:</p>
+<pre class="code">with s = task.scope() {
+    s.within(time.seconds(5))
+    let rows = s.start(fn() { return db.query_ctx(task.context(), q, []) })
+    s.wait()?                           // DeadlineExceeded after five seconds
+    show(rows.take())
+}</pre>
 <h2 id="12-unsafe-and-foreign-code"><a href="#12-unsafe-and-foreign-code">12. Unsafe and foreign code</a></h2>
 <pre class="code">link "ssl"
 

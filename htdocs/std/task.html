@@ -60,12 +60,21 @@ false; and a read, a write, an accept or a dial with no stop channel
 of its own returns io.Error.Cancelled. A loop that computes without
 parking asks: check()? ends it with Cancelled, and cancelled() says
 the same as a bool. sync.WaitGroup.wait and Mutex.lock still wait.</p>
+<p>A scope made in a task of another scope is that scope&#39;s child, and is
+cancelled with it: cancelling a scope cancels the tree below it.
+s.within(d) gives a scope a deadline, which its children inherit and
+may shorten; when it passes the scope is cancelled with
+DeadlineExceeded, which wait() returns lifted into the scope&#39;s error
+type. task.context() is a context.Context done when the current
+task&#39;s scope is, for libraries that take one, and s.within_context(ctx)
+cancels a scope when ctx is done.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#scope"><code>pub fn scope() -&gt; Scope[prelude.Error]</code></a></li>
 <li><a href="#cancelled"><code>pub fn cancelled() -&gt; bool</code></a></li>
 <li><a href="#done"><code>pub fn done() -&gt; chan ()</code></a></li>
 <li><a href="#check"><code>pub fn check() -&gt; Result[(), Error]</code></a></li>
+<li><a href="#context"><code>pub fn context() -&gt; ctxs.Context</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -77,6 +86,8 @@ the same as a bool. sync.WaitGroup.wait and Mutex.lock still wait.</p>
 <li><a href="#Scope.start"><code>pub fn (s: Scope[E]) start[T](f: own fn() -&gt; Result[T, E]) -&gt; Handle[T]</code></a></li>
 <li><a href="#Scope.wait"><code>pub fn (s: own Scope[E]) wait() -&gt; Result[(), E]</code></a></li>
 <li><a href="#Scope.is_cancelled"><code>pub fn (s: Scope[E]) is_cancelled() -&gt; bool</code></a></li>
+<li><a href="#Scope.within"><code>pub fn (s: Scope[E]) within(d: time.Duration)</code></a></li>
+<li><a href="#Scope.within_context"><code>pub fn (s: Scope[E]) within_context(ctx: ctxs.Context)</code></a></li>
 </ul>
 </li>
 <li><a href="#Handle"><code>pub struct Handle[T] { ... }</code></a>
@@ -100,15 +111,22 @@ cancelled, for a select: case &lt;-task.done(): is the arm a cancelled
 select takes. Outside a scope, a channel that is never closed.</p>
 <h3 id="check"><a href="#check">fn check</a></h3>
 <pre>pub fn check() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
-<p>Err(Cancelled) when the scope the current task belongs to has been
-cancelled, for a loop that computes without parking:
-task.check()? ends the task there.</p>
+<p>Err(Cancelled), or Err(DeadlineExceeded), when the scope the current
+task belongs to has been cancelled, for a loop that computes without
+parking: task.check()? ends the task there.</p>
+<h3 id="context"><a href="#context">fn context</a></h3>
+<pre>pub fn context() -&gt; <a href="context.html#Context">ctxs.Context</a></pre>
+<p>A context.Context that is done when the current task&#39;s scope is,
+with the scope&#39;s deadline, for a library that takes one
+(sql.exec_ctx). Outside a scope, context.background(). It is
+cancelled when the scope ends, so it is for calls made inside it.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
-    /// A sibling failed, or the block was left without wait().
+    /// A sibling failed, the block was left without wait(), or a scope
+    /// the scope was made in was cancelled.
     Cancelled
-    /// The scope&#39;s deadline passed.
+    /// The scope&#39;s deadline, or one it inherited, passed.
     DeadlineExceeded
 }</pre>
 <p>Why a task of a scope was told to stop.</p>
@@ -126,7 +144,9 @@ with s = task.scope() { ... }.</p>
 <h4 id="Scope.new"><a href="#Scope.new">fn Scope.new</a></h4>
 <div class="method">
 <pre>pub fn <a href="#Scope">Scope</a>[E].new() -&gt; <a href="#Scope">Scope</a>[E]</pre>
-<p>A scope whose tasks return Result[T, E] for any T.</p>
+<p>A scope whose tasks return Result[T, E] for any T. Made in a task
+of another scope, it is a child of that scope: cancelled when it is,
+and under its deadline.</p>
 </div>
 <h4 id="Scope.start"><a href="#Scope.start">fn (Scope) start</a></h4>
 <div class="method">
@@ -140,13 +160,31 @@ cancelled and wait() returns it, unless another task failed first.</p>
 <div class="method">
 <pre>pub fn (s: own <a href="#Scope">Scope</a>[E]) wait() -&gt; <a href="prelude.html#Result">Result</a>[(), E]</pre>
 <p>Parks until every task of the scope has ended, and returns the
-first error one of them returned, or Ok when none did. It consumes
-the scope: after it, the handles&#39; results may be taken.</p>
+first error one of them returned, or Ok when none did. A scope
+cancelled by its deadline, or by the scope it was made in, returns
+DeadlineExceeded or Cancelled as its error type holds them. It
+consumes the scope: after it, the handles&#39; results may be taken.</p>
 </div>
 <h4 id="Scope.is_cancelled"><a href="#Scope.is_cancelled">fn (Scope) is_cancelled</a></h4>
 <div class="method">
 <pre>pub fn (s: <a href="#Scope">Scope</a>[E]) is_cancelled() -&gt; bool</pre>
-<p>Whether the scope has been cancelled: one of its tasks failed.</p>
+<p>Whether the scope has been cancelled: one of its tasks failed, its
+deadline passed or the scope it was made in was cancelled.</p>
+</div>
+<h4 id="Scope.within"><a href="#Scope.within">fn (Scope) within</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Scope">Scope</a>[E]) within(d: <a href="time.html#Duration">time.Duration</a>)</pre>
+<p>Gives the scope a deadline d from now: when it passes, the scope and
+the scopes made in its tasks are cancelled with DeadlineExceeded. A
+deadline the scope has already, of its own or inherited, that is
+earlier stands.</p>
+</div>
+<h4 id="Scope.within_context"><a href="#Scope.within_context">fn (Scope) within_context</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Scope">Scope</a>[E]) within_context(ctx: <a href="context.html#Context">ctxs.Context</a>)</pre>
+<p>Cancels the scope when ctx is done: DeadlineExceeded when ctx&#39;s
+deadline passed, else Cancelled. The scope takes ctx&#39;s deadline when
+it is earlier than its own.</p>
 </div>
 <h3 id="Handle"><a href="#Handle">struct Handle</a></h3>
 <pre>pub struct Handle[T] {

@@ -2049,9 +2049,21 @@ outside a scope. A task started by plain <code>spawn</code>, the main task
 included, is never cancelled, and its parks are unchanged. A child's result and error need not
 be shareable: a child is taken off its scope's count only once it has
 returned, collected its cycles and dropped its closure, so when <code>wait</code>
-returns nothing of the child refers to what it handed over. Not built
-yet: deadlines and nesting, and borrowing from the enclosing frame
-(docs/scopes.md, steps 4 to 7).</p>
+returns nothing of the child refers to what it handed over. A scope
+made in a task of another scope is its child. Cancelling a scope
+cancels every scope below it, and a scope made in a cancelled one is
+cancelled at once. <code>s.within(d)</code> gives a scope a deadline <code>d</code> from
+now, which the scopes made in its tasks inherit and may shorten. When
+it passes, the scope is cancelled with <code>task.Error.DeadlineExceeded</code>,
+which <code>check()</code> returns. <code>wait</code> returns the first error a child
+returned. Failing that, a scope its deadline or its parent cancelled
+returns <code>DeadlineExceeded</code> or <code>Cancelled</code>, converted into <code>E</code> as <code>?</code>
+converts. <code>task.context()</code> is a <code>context.Context</code> that is done when the
+current task's scope is cancelled or ends, with the scope's deadline,
+and <code>context.background()</code> outside a scope. <code>s.within_context(ctx)</code>
+cancels the scope when <code>ctx</code> is done, with <code>ctx</code>'s reason, and takes
+<code>ctx</code>'s deadline. Not built yet: borrowing from the enclosing frame
+and the joins of a panic (docs/scopes.md, steps 5 to 7).</p>
 <p>**<code>@noblock</code> is a checked promise that a function never parks.** A
 function declared <code>@noblock</code> (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a
@@ -2861,7 +2873,7 @@ Response's trailers are read after a chunked body, a <code>Body</code>'s by its
 HTTP/1.0); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on <code>atomic</code>);
 <code>task</code> (task scopes, §6.1: Scope bound by <code>with</code>, start, wait, a
-Handle's take, and check, cancelled and done for the task that asks);
+Handle's take, within and within_context, and check, cancelled, done and context for the task that asks);
 <code>atomic</code> (load, store, swap, compare_swap and fetch_add on an integer
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and <code>volatile</code> (read and write of a number through a
