@@ -231,7 +231,8 @@ Attributes stand before a declaration; the set is closed:
 match with `_`), `@embed("file")` (a `let` holding a file's bytes),
 `@tag("json", "id")` (on a field, for reflective code), `@c`,
 `@packed`, `@align(n)`, `@size(n)`, `@offset(n)`, `@bits(u64)`,
-`@wire(be)`, `@be`, `@le` (C, bit and byte layouts), `@section("name")`, `@export("name")`, `@arena`,
+`@wire(be)`, `@be`, `@le`, `@mmio`, `@ro`, `@wo`, `@rw` (C, bit, byte and
+register layouts), `@section("name")`, `@export("name")`, `@arena`,
 `@noblock`, `@noalloc`, `@nopanic`, `@realtime` (checked effects),
 `@steps(n)` (a `const`'s budget of evaluation), and
 `@build(os == "linux")` at the top of a file. SYNTAX §16.

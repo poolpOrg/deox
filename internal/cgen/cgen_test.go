@@ -331,6 +331,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "true true 484675 1985228803 true false\n1099511627775 18014398509477888 true\nfalse 2 7079658614226421240 9 -8 137\ntrue false\n13551331278757830149 -1 true\n-8 0\n7 15 127\n-1 7 247\n633825300114114700748351602688 -67108864 true\n67108863 633825300114114700748351602687 201326591\n4660 true\n5 true 2\nroot true true 9223372036854775809\n",
 		},
 		{
+			file:    "mmio.dx",
+			wantOut: "true false 65 65 769\n524295 655369 9 0\n",
+		},
+		{
 			file:    "wire.dx",
 			wantOut: "65 65\nabfeff010203048877665544332211ffffffffffffffff901f0000c03f000000000000d0bfed090001fe0001000302ffffff020380020103040500000607000008\ntrue -2 -1 8080 1.5 -0.25 493 127 -128 8\ntrue true true true\n3 0 255 255 7\n",
 		},
@@ -1643,6 +1647,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"below"}, must: true},
 		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"literal"}, must: true},
 		{file: "../checker/testdata/ok/wire.dx", must: true},
+		{file: "../checker/testdata/ok/mmio.dx", must: true},
 		{file: "../checker/testdata/ok/units.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},

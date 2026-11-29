@@ -3953,6 +3953,8 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		return l.enumOp(x, ci)
 	case checker.CallBitsOp:
 		return l.bitsOp(x, ci)
+	case checker.CallMmio:
+		return l.mmio(x, ci)
 	case checker.CallDefault:
 		t := l.g.subst(ci.ConvType)
 		if l.isScalar(t) {

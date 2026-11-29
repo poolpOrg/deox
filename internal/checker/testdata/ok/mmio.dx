@@ -1,0 +1,49 @@
+// @mmio structs (docs/layout.md) over ordinary memory standing for a
+// device: a PL011 map with gaps and a @bits register, and an array of
+// registers, read and written through volatile.Regs, then the memory
+// read back as plain numbers.
+import "ffi"
+import "volatile"
+
+@bits(u32) struct Flags {
+    _: u4
+    rx_empty: bool
+    tx_full: bool
+    _: u26
+}
+
+@mmio @size(0x34) struct Pl011 {
+    @rw dr: u32
+    @rw rsr: u32
+    _: [16]u8
+    @ro @offset(0x18) fr: Flags
+    _: [4]u8
+    @rw ilpr: u32
+    @rw ibrd: u32
+    @rw fbrd: u32
+    @rw lcr_h: u32
+    @rw @offset(0x30) cr: u32
+}
+
+@mmio struct Fifo {
+    @wo data: [4]u16
+    @ro count: u8
+    @rw ctl: u8
+}
+
+fn main() {
+    let mut mem = [16]u32{}
+    mem[6] = 0x20
+    let mut fmem = [3]u32{}
+    unsafe {
+        let uart = volatile.at[Pl011](ffi.address(&mem))
+        let f = uart.fr.read()
+        uart.dr.write(65)
+        uart.cr.write(0x301)
+        print(f"{f.tx_full} {f.rx_empty} {uart.dr.read()} {mem[0]} {mem[12]}")
+        let q = volatile.at[Fifo](ffi.address(&fmem))
+        for i in 0..4 { q.data[i].write(i as u16 + 7) }
+        q.ctl.write(9)
+        print(f"{fmem[0]} {fmem[1]} {q.ctl.read()} {q.count.read()}")
+    }
+}

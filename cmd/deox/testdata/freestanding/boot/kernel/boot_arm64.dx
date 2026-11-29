@@ -1,16 +1,36 @@
-// arm64 under qemu's virt machine: a PL011 at 0x0900_0000, written
-// through volatile, and the level 1 table that mmu_on maps the first
+// arm64 under qemu's virt machine: a PL011 at 0x0900_0000, an @mmio
+// register map reached through volatile.Regs, and the level 1 table that mmu_on maps the first
 // two GiB with, device memory and then RAM, before it turns the MMU on
 // with inline assembly (docs/asm.md).
-import "ffi"
 import "volatile"
 
-let UART: size = 0x0900_0000
-let UART_DR: size = 0x00
-let UART_FR: size = 0x18
-let UART_CR: size = 0x30
-/// The flag register's bit for a full transmit FIFO.
-let TXFF: u32 = 0x20
+/// The PL011's flag register.
+@bits(u32) struct Flags {
+    _: u4  // cts, dsr, dcd, busy: not used here
+    rx_empty: bool
+    tx_full: bool
+    _: u26
+}
+
+/// The PL011's registers, as its technical reference manual maps
+/// them, up to the control register.
+@mmio @size(0x34) struct Pl011 {
+    @rw dr: u32
+    @rw rsr: u32
+    _: [16]u8
+    @ro @offset(0x18) fr: Flags
+    _: [4]u8
+    @rw ilpr: u32
+    @rw ibrd: u32
+    @rw fbrd: u32
+    @rw lcr_h: u32
+    @rw @offset(0x30) cr: u32
+}
+
+/// The UART of the virt machine, at the address its device tree gives.
+fn console() -> volatile.Regs[Pl011] {
+    unsafe { return volatile.at[Pl011](0x0900_0000) }
+}
 
 /// The translation table the boot code fills and points TTBR0 at.
 @align(4096) @export("boot_l1") let mut boot_l1: [512]u64 = [512]u64{}
@@ -59,16 +79,14 @@ fn mmu_on() {
 /// the host, before anything prints.
 @section(".text.boot") @export("uart_init")
 fn uart_init() {
-    unsafe { volatile.write(ffi.ptr_at[u32](UART + UART_CR), 0x301 as u32) }
+    console().cr.write(0x301)  // UARTEN, TXE, RXE
 }
 
 /// Writes one byte, waiting for room in the FIFO.
 @export("uart_putc")
 fn uart_putc(c: u8) {
-    unsafe {
-        let fr = ffi.ptr_at[u32](UART + UART_FR)
-        while (volatile.read(fr) & TXFF) != 0 { }
-        volatile.write(ffi.ptr_at[u32](UART + UART_DR), c as u32)
-    }
+    let uart = console()
+    while uart.fr.read().tx_full { }
+    uart.dr.write(c as u32)
     count_sent()
 }

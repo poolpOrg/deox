@@ -67,6 +67,11 @@ type Checker struct {
 	bitsDecls map[*types.Named]*bitsDecl
 	// wireDecls are the @wire structs, for their byte forms (wire.go).
 	wireDecls map[*types.Named]*wireDecl
+	// mmioDecls are the @mmio structs, for their registers, and
+	// mmioRecv the receivers of read() and write(v), where a register
+	// may be selected (mmio.go).
+	mmioDecls map[*types.Named]*mmioDecl
+	mmioRecv  map[ast.Expr]bool
 	// fieldNarrow is the type f.get(v) has in the arm of a match type
 	// being checked, for each handle f (reflect.go).
 	fieldNarrow map[*types.Var]types.Type
@@ -830,6 +835,11 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 				if n := c.namedOf(p, sd.Name); n != nil {
 					c.finishBits(n)
 					c.finishWire(n)
+					if n.Mmio != nil {
+						c.finishMmio(n)
+						c.checkMmioSizeOffset(sd, n, attrOf(sd.Attrs, "size"))
+						c.checkByteOrderAttrs(sd)
+					}
 				}
 				c.checkStructLayout(p, sd)
 			}
@@ -997,6 +1007,10 @@ var attrKinds = map[string]string{
 	"wire":          "a struct",
 	"be":            "a field",
 	"le":            "a field",
+	"mmio":          "a struct",
+	"ro":            "a field",
+	"wo":            "a field",
+	"rw":            "a field",
 	"offset":        "a field",
 	"noalloc":       "a function",
 	"nopanic":       "a function",
@@ -1026,7 +1040,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @noalloc, @nopanic, @noblock, @realtime, @kernel, @steps and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @mmio, @ro, @wo, @rw, @noalloc, @nopanic, @noblock, @realtime, @kernel, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
@@ -1280,6 +1294,10 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 		}
 		if n.Attrs["bits"] {
 			c.resolveBitsStruct(p, d, n, scope)
+			return
+		}
+		if n.Attrs["mmio"] {
+			c.resolveMmio(p, d, n, scope)
 			return
 		}
 		st := &types.Struct{}

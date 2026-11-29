@@ -1267,6 +1267,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @wire(be) @size(8) struct Udp { src: u16, dst: u16, len: u16, @le sum: u16 }  // a byte form: Udp.get(xs, at), u.put(&xs, at)
+@mmio struct Timer { @rw load: u32, @ro value: u32, @wo clear: u32 }  // a device's registers, through volatile.Regs[Timer]
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
@@ -1361,6 +1362,15 @@ integer of 8 to 64 bits, `f32`, `f64`, a `@bits` struct, another
 `T.read(s, at)`, `v.put(&xs, at)` and `v.push(&sb)` are derived.
 `@size(n)` and `@offset(n)` state the byte form, and `@be` and `@le`
 are refused on a field of any other struct.
+
+`@mmio` before a struct makes it a map of a device's registers (SPEC
+§3.7), placed one after the other as written, gaps being fields named
+`_`. Every other field says how it is reached, `@ro`, `@wo` or `@rw`,
+which are refused on a field of any other struct. A register is an
+unsigned integer of 8 to 64 bits, a `@bits` struct, or an array of
+these, at an offset that is a multiple of its width. `@size(n)` and
+`@offset(n)` state the map. `regs.f.read()` and `regs.f.write(v)`,
+`regs` a `volatile.Regs[T]`, are the only uses of a register.
 
 `@noblock`, `@noalloc`, `@nopanic` and `@realtime` are the checked
 effects of docs/effects.md: each promises something of the function

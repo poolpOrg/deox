@@ -100,6 +100,9 @@ type operand struct {
 	mode opMode
 	typ  types.Type
 	pos  token.Pos
+	// mmio is set on a register on the way to its read() or write(v)
+	// (mmio.go).
+	mmio *mmioRef
 
 	// Ownership.
 	borrowed bool       // the value is a borrow
@@ -1774,6 +1777,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	// share a name, and the call means the method (SPEC §3).
 	called := c.calleeSel == e
 	c.calleeSel = nil
+	if called && (e.Sel == "read" || e.Sel == "write") {
+		c.markMmioRecv(e.X)
+	}
 	if op, ok := c.fieldSelector(e); ok {
 		return op
 	}
@@ -1907,6 +1913,18 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	default:
 		c.describeNonValue(x, "selector")
 		return c.invalidOp(e.At)
+	}
+	if x.mmio != nil {
+		if called && (e.Sel == "read" || e.Sel == "write") {
+			return c.mmioMethod(e, x)
+		}
+		c.errorf(e.At, "%s is a register, reached by %s.read() and %s.write(v) and nothing else", exprString(x.mmio.sel), exprString(x.mmio.sel), exprString(x.mmio.sel))
+		return c.invalidOp(e.At)
+	}
+	if dev := types.RegsOf(x.typ); dev != nil {
+		if op := c.mmioSelector(e, x, dev); op != nil {
+			return op
+		}
 	}
 	if called && types.IsSimd(x.typ) && simdLaneOp(e.Sel) {
 		// A shuffle, or a float's encoding, whose result type the
@@ -2218,6 +2236,9 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 	default:
 		c.describeNonValue(x, "index")
 		return c.invalidOp(e.At)
+	}
+	if x.mmio != nil {
+		return c.mmioIndex(e, x)
 	}
 	if op, done := c.userIndex(e, x, before, want); done {
 		return op
@@ -3030,6 +3051,8 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return c.enumOp(callee, e)
 	}
 	switch callee.conv {
+	case "mmio_read", "mmio_write":
+		return c.mmioCall(callee, e)
 	case "from_bits":
 		return c.fromBits(callee, e)
 	case "bits()":
@@ -4134,6 +4157,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if op := MemOp(callee.fn); op != "" {
 		c.checkMemOp(op, callee.fn, binds, bound, e.At)
 	}
+	c.checkMmioAt(callee.fn, binds, e.At)
 	if gpuAtomic(callee.fn) {
 		c.checkGPUAtomic(callee.fn, binds, e.At)
 	}
