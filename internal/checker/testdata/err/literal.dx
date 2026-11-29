@@ -22,6 +22,11 @@ pub fn Money.from_literal(lit: literal.Decimal) -> Result[Money, Fault] {
     return Err(Fault{ text: lit.format() })
 }
 
+// A product of money can fail, so no operator calls it.
+fn (a: Money) mul(b: Money) -> Result[Money, Fault] {
+    return Ok(Money{ cents: a.cents * b.cents })
+}
+
 struct Count {
     n: int
 }
@@ -98,5 +103,10 @@ fn main() {
     let k: Money = 0.1 + 0.2
     let m = Count{ n: 1 }
     discard m == 2.5                                // ERROR "2.5 is not an integer"
+    let p = Money{ cents: 1 }
+    discard p * 3                                   // ERROR "Money.mul returns Result[Money, Fault], and the method behind an operator returns the type itself"
+    discard 2.5 * p                                 // ERROR "Money.mul returns Result[Money, Fault]"
+    discard m * 2                                   // ERROR "cannot apply * to values of type Count"
+    discard p == 1 / 3                              // ERROR "1 / 3 has no exact decimal, and Money takes decimal literals"
     discard Plain{ n: 1 } == 2.5                    // ERROR "untyped float constant cannot be used as Plain; give Plain a from_literal function (docs/literals.md)"
 }

@@ -762,6 +762,11 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 
 // expr checks e with an optional expected type.
 func (c *Checker) expr(e ast.Expr, want types.Type) *operand {
+	if lit := c.info.Literals[e]; lit != nil {
+		// Checked again, as an operator's operand is in the call it
+		// becomes: the type it took through its from_literal.
+		return &operand{mode: value, typ: lit.Type, pos: e.Pos(), expr: e}
+	}
 	op := c.expr0(e, want)
 	if op.pos.Line == 0 {
 		op.pos = e.Pos()
@@ -1282,6 +1287,11 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		// A vector's operator: the call of its method (simd.go).
 		return op
 	}
+	// A literal beside a value of a type that takes literals takes the
+	// value's type first: big * 3 is big.mul(<3 as a bigint.Int>).
+	if !c.literalBeside(x, y) || !c.literalBeside(y, x) {
+		return c.invalidOp(e.At)
+	}
 	if name := OperatorMethod(e.Op); name != "" && !x.isUntyped() && !y.isUntyped() && types.Identical(x.typ, y.typ) {
 		// Arithmetic on a type of the program's own is a call of its
 		// method, and is checked as that call and nothing else.
@@ -1723,7 +1733,9 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 	case xu:
 		if !types.Representable(xb, y.typ) {
 			if hint, handled := c.literalHint(x, y.typ); handled {
-				c.errorf(x.pos, "%s", besideHint(hint, x, y.typ))
+				if c.literalBeside(x, y) {
+					return y.typ, true
+				}
 			} else if len(xb.Unit) > 0 && types.IsNumeric(y.typ) {
 				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
@@ -1736,7 +1748,9 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 	case yu:
 		if !types.Representable(yb, x.typ) {
 			if hint, handled := c.literalHint(y, x.typ); handled {
-				c.errorf(y.pos, "%s", besideHint(hint, y, x.typ))
+				if c.literalBeside(y, x) {
+					return x.typ, true
+				}
 			} else if len(yb.Unit) > 0 && types.IsNumeric(x.typ) {
 				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {

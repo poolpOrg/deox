@@ -289,14 +289,25 @@ func (c *Checker) literalHint(op *operand, want types.Type) (msg string, handled
 	return "", true
 }
 
-// besideHint is the error for the constant op beside a value of t, a
-// type that takes literals: the hint, or, for a constant of the right
-// kind, that a literal does not take the other operand's type yet.
-func besideHint(hint string, op *operand, t types.Type) string {
-	if hint != "" {
-		return hint
+// literalBeside gives the constant op the type of other, a value of a
+// type that takes literals, as the operand of a binary operator: the
+// constant is converted, and the operator is then that type's. It
+// reports false when it refused op, of the wrong kind.
+func (c *Checker) literalBeside(op, other *operand) bool {
+	if other.isUntyped() || c.info.Literals[op.expr] != nil {
+		return true
 	}
-	return fmt.Sprintf("%s takes literals through %s.from_literal, but a literal beside a value does not take its type yet (docs/literals.md, step 5); declare it first, let k: %s = %s, and use k", t, t, t, constString(op.expr))
+	hint, handled := c.literalHint(op, other.typ)
+	if !handled {
+		return true
+	}
+	if hint != "" {
+		c.errorf(op.pos, "%s", hint)
+		return false
+	}
+	n := other.typ.(*types.Named)
+	fn := n.Origin().AssocFunc("from_literal")
+	return c.literalOf(op, n, fn, c.literalShape(fn.Sig.Params[0].Type))
 }
 
 // finiteDecimal reports whether r has an ending decimal expansion: its
