@@ -30,6 +30,15 @@ func (t Target) CFlags() []string {
 	if t.Resolve().OS == "windows" {
 		flags = append(flags, "-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00")
 	}
+	if r := t.Resolve(); r.OS == "linux" && r.Arch == "arm" {
+		// armv7 with VFPv3 and the hard-float convention, Thumb-2:
+		// Debian's armhf, whatever level a compiler defaults to.
+		flags = append(flags, "-march=armv7-a", "-mfpu=vfpv3-d16", "-mfloat-abi=hard", "-mthumb")
+		// A 32-bit C library's off_t and time_t are 32 bits unless asked:
+		// files past 2 GiB and times past 2038 are a size's and an
+		// offset's, as SPEC 4.1 says.
+		flags = append(flags, "-D_FILE_OFFSET_BITS=64", "-D_TIME_BITS=64")
+	}
 	return flags
 }
 

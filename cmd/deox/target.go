@@ -250,9 +250,10 @@ func lldFor(t target.Target, e toolEnv) []string {
 // (bench/RESULTS.md).
 func (tc toolchain) needsFramePointers() bool {
 	t := tc.target
-	if t.Arch == "riscv64" {
+	if t.Arch == "riscv64" || t.Arch == "arm" {
 		// The C compiler omits them there at -O2, and the runtime walks
-		// RISC-V's frame records (docs/targets.md).
+		// the frame records: RISC-V's, and clang's in Thumb code, r7 at
+		// the saved r7 and the return address (docs/targets.md).
 		return true
 	}
 	if t.Arch != "amd64" || t.OS == "darwin" {
@@ -553,6 +554,9 @@ func (tc toolchain) howTo() string {
 		deb := "arm64"
 		if t.Arch == "amd64" || t.Arch == "riscv64" {
 			deb = t.Arch
+		}
+		if t.Arch == "arm" {
+			deb = "armhf"
 		}
 		fmt.Fprintf(&b, "  - on Debian or Ubuntu, install the cross packages clang looks for by itself: gcc-%s, or only its libc6-dev-%s-cross and libgcc-13-dev-%s-cross, and lld to link;\n", strings.ReplaceAll(t.Triple(), "_", "-"), deb, deb)
 		fmt.Fprintf(&b, "  - set $CC to a cross compiler for the target, such as %s-gcc.\n", t.Triple())

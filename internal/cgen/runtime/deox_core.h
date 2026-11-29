@@ -1910,4 +1910,14 @@ uintptr_t dx_js_enter(void);
 void dx_js_leave(uintptr_t old);
 #endif
 
+/* Before each atomic operation of the program: under the simulator a
+ * point where another task may run (docs/simulation.md, step 8), and
+ * nothing in any other build. */
+#ifdef DX_SIM
+void dx_sim_yield_point(void);
+#define DX_SIM_YIELD_POINT() dx_sim_yield_point()
+#else
+#define DX_SIM_YIELD_POINT() ((void)0)
+#endif
+
 #endif /* DX_CORE_H */

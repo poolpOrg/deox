@@ -270,6 +270,31 @@ __asm__(
 	"	fld fs11, 200(a1)\n"
 #endif
 	"	ret\n");
+#elif defined(__arm__)
+/* The record is r4 to r11, sp, lr and d8 to d15: what the AAPCS with
+ * VFP says a call preserves (deox_os.h). Thumb-2, as the program is. */
+__asm__(
+	".text\n"
+	".syntax unified\n"
+	".thumb\n"
+	".globl " DX_SYM(dx_ctx_switch) "\n"
+	".type " DX_SYM(dx_ctx_switch) ", %function\n"
+	".p2align 2\n"
+	".thumb_func\n"
+	DX_SYM(dx_ctx_switch) ":\n"
+	"	stm r0, {r4-r11}\n"
+	"	mov r2, sp\n"
+	"	str r2, [r0, #32]\n"
+	"	str lr, [r0, #36]\n"
+	"	add r2, r0, #40\n"
+	"	vstmia r2, {d8-d15}\n"
+	"	ldm r1, {r4-r11}\n"
+	"	ldr r2, [r1, #32]\n"
+	"	mov sp, r2\n"
+	"	ldr lr, [r1, #36]\n"
+	"	add r2, r1, #40\n"
+	"	vldmia r2, {d8-d15}\n"
+	"	bx lr\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"
@@ -330,6 +355,25 @@ __asm__(
 	"	ld s0, 0(sp)\n"
 	"	addi sp, sp, 16\n"
 	"	ret\n");
+#elif defined(__arm__)
+/* A frame record as clang makes one in Thumb code: r7 at the saved r7,
+ * the return address above it. */
+__asm__(
+	".text\n"
+	".syntax unified\n"
+	".thumb\n"
+	".globl " DX_SYM(dx_call_on_stack) "\n"
+	".type " DX_SYM(dx_call_on_stack) ", %function\n"
+	".p2align 2\n"
+	".thumb_func\n"
+	DX_SYM(dx_call_on_stack) ":\n"
+	"	push {r7, lr}\n"
+	"	mov r7, sp\n"
+	"	mov sp, r0\n"
+	"	mov r0, r2\n"
+	"	blx r1\n"
+	"	mov sp, r7\n"
+	"	pop {r7, pc}\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"
@@ -379,6 +423,19 @@ __asm__(
 	DX_LANDING
 	"	mv a0, sp\n"
 	"	tail " DX_SYM(dx_stack_strip_c) "\n");
+#elif defined(__arm__)
+/* Called as an ordinary function, as on RISC-V. */
+__asm__(
+	".text\n"
+	".syntax unified\n"
+	".thumb\n"
+	".globl " DX_SYM(dx_stack_strip) "\n"
+	".type " DX_SYM(dx_stack_strip) ", %function\n"
+	".p2align 2\n"
+	".thumb_func\n"
+	DX_SYM(dx_stack_strip) ":\n"
+	"	mov r0, sp\n"
+	"	b " DX_SYM(dx_stack_strip_c) "\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"

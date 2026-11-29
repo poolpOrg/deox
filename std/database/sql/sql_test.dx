@@ -364,18 +364,20 @@ fn nested_count(db: Conn) -> Result[size, Error] {
                 match rows.next() {
                     Ok(Some(_)) => seen += 1
                     Ok(None)    => panic("a million rows came before the deadline")
+                    // The query's own context may hear of the deadline
+                    // before the scope does: its error is returned, so
+                    // the scope fails either way.
                     Err(e)      => {
                         assert(e.kind.format() == "cancelled", e.kind.format())
-                        break
+                        return Err(e)
                     }
                 }
                 clock.sleep(clock.millisecond)
             }
-            return Ok(seen)
         })
         match s.wait() {
             Ok(_)  => panic("a scope past its deadline waited Ok")
-            Err(e) => assert(e.message() == "task deadline exceeded", e.message())
+            Err(e) => assert(e.message() == "task deadline exceeded" || strings.contains(e.message(), "cancel"), e.message())
         }
     }
     assert(clock.since(t0) < 10 * clock.second, "the query ended at the deadline")
