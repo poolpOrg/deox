@@ -886,6 +886,18 @@ select {
 }
 ```
 
+A scope made in a task of another scope is cancelled with it, and
+`s.within(d)` gives it a deadline its nested scopes inherit:
+
+```
+with s = task.scope() {
+    s.within(time.seconds(5))
+    let rows = s.start(fn() { return db.query_ctx(task.context(), q, []) })
+    s.wait()?                           // DeadlineExceeded after five seconds
+    show(rows.take())
+}
+```
+
 ## 12. Unsafe and foreign code
 
 ```

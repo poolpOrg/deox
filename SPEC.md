@@ -2193,9 +2193,21 @@ outside a scope. A task started by plain `spawn`, the main task
 included, is never cancelled, and its parks are unchanged. A child's result and error need not
 be shareable: a child is taken off its scope's count only once it has
 returned, collected its cycles and dropped its closure, so when `wait`
-returns nothing of the child refers to what it handed over. Not built
-yet: deadlines and nesting, and borrowing from the enclosing frame
-(docs/scopes.md, steps 4 to 7).
+returns nothing of the child refers to what it handed over. A scope
+made in a task of another scope is its child. Cancelling a scope
+cancels every scope below it, and a scope made in a cancelled one is
+cancelled at once. `s.within(d)` gives a scope a deadline `d` from
+now, which the scopes made in its tasks inherit and may shorten. When
+it passes, the scope is cancelled with `task.Error.DeadlineExceeded`,
+which `check()` returns. `wait` returns the first error a child
+returned. Failing that, a scope its deadline or its parent cancelled
+returns `DeadlineExceeded` or `Cancelled`, converted into `E` as `?`
+converts. `task.context()` is a `context.Context` that is done when the
+current task's scope is cancelled or ends, with the scope's deadline,
+and `context.background()` outside a scope. `s.within_context(ctx)`
+cancels the scope when `ctx` is done, with `ctx`'s reason, and takes
+`ctx`'s deadline. Not built yet: borrowing from the enclosing frame
+and the joins of a panic (docs/scopes.md, steps 5 to 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
@@ -3075,7 +3087,7 @@ Response's trailers are read after a chunked body, a `Body`'s by its
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
 `task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
-Handle's take, and check, cancelled and done for the task that asks);
+Handle's take, within and within_context, and check, cancelled, done and context for the task that asks);
 `atomic` (load, store, swap, compare_swap and fetch_add on an integer
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and `volatile` (read and write of a number through a
