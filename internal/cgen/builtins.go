@@ -578,19 +578,23 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_node.p);"
 	case "task..node":
 		body = fmt.Sprintf("return (%s){ dx_scope_new(sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
+	case "context..root":
+		body = fmt.Sprintf("return (%s){ dx_scope_child(NULL, sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
+	case "context..child":
+		body = fmt.Sprintf("return (%s){ dx_scope_child(p_parent.p, sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
 	case "task..current":
 		body = fmt.Sprintf("dx_scope *s = dx_task_scope();\n\treturn (%s){ s != NULL ? dx_scope_copy(s) : NULL };", g.cType(sig.Result))
-	case "task.Node.cancel":
+	case "task.Node.cancel", "context.Node.cancel":
 		body = "return self.p != NULL && dx_scope_cancel(self.p, (int)p_reason);"
-	case "task.Node.reason":
+	case "task.Node.reason", "context.Node.reason":
 		body = "return self.p != NULL ? dx_scope_reason(self.p) : 0;"
-	case "task.Node.deadline":
+	case "task.Node.deadline", "context.Node.deadline":
 		body = "return self.p != NULL ? (dx_int)dx_scope_deadline(self.p) : 0;"
-	case "task.Node.shorten":
+	case "task.Node.shorten", "context.Node.shorten":
 		body = "if (self.p != NULL) dx_scope_shorten(self.p, (int64_t)p_at_ns);"
-	case "task.Node.end":
+	case "task.Node.end", "context.Node.end":
 		body = "if (self.p != NULL) dx_scope_end(self.p);"
-	case "task.Node.stop":
+	case "task.Node.stop", "context.Node.stop":
 		// Outside a scope, a channel nobody closes.
 		body = fmt.Sprintf("return self.p != NULL ? dx_chan_copy(dx_scope_stop(self.p)) : dx_chan_new(sizeof(%s), 0, NULL);", g.cType(types.Unit))
 	case "task..lift":

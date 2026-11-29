@@ -2331,8 +2331,11 @@ cancels the scope when `ctx` is done, with `ctx`'s reason, and takes
 `ctx`'s deadline. A panic in the block unwinds the scope like any
 `with` (§7.6): its destructor cancels the children and waits for them
 before the frames above, which own what they borrowed, are unwound. A
-panic in a child ends the process, as any task's does. Not built yet:
-the users of std moved onto scopes (docs/scopes.md, step 7).
+panic in a child ends the process, as any task's does. In std, the
+lanes of `crypto/argon2` are a scope's tasks, `http`'s `serve` runs
+each connection as a task of a scope and returns once they have
+ended, and `std/context`'s tree is the runtime's tree of scopes, so
+`with_cancel` starts no task.
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
