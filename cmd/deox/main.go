@@ -95,7 +95,9 @@ func check(name string, src []byte) *checker.Info {
 	var info *checker.Info
 	var errs []*checker.Error
 	if src == nil {
-		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot(), Target: tgt}, name)
+		// A package of a standard library source tree is checked
+		// against that tree, whose @builtin declarations are its own.
+		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRootFor(name), Target: tgt}, name)
 	} else {
 		info, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
 	}
