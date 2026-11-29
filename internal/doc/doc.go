@@ -21,8 +21,8 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
-	"github.com/poolpOrg/deox/internal/format"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/format"
 	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/parser"
 	platform "github.com/poolpOrg/deox/internal/target"
@@ -53,8 +53,8 @@ type Options struct {
 type Package struct {
 	Name       string // the last element of ImportPath
 	ImportPath string
-	Dir        string // the directory, or the file of a one-file package
-	Doc        string // the overview
+	Dir        string   // the directory, or the file of a one-file package
+	Doc        string   // the overview
 	Units      []*Value // unit declarations, unit m and unit N = kg * m / s**2
 	Consts     []*Value
 	Vars       []*Value
