@@ -3447,7 +3447,11 @@ the width written, floats that keep theirs, a str kept as its bytes,
 extensions and the timestamp, a decoder for untrusted bytes that does
 not recurse, refuses nesting past max_depth and checks every length
 against the bytes left before allocating, and an encoder that writes
-each value in its smallest form); `frame` (dataframes: tables of named columns typed I64,
+each value in its smallest form; structs through `fields[T]` as Go's
+vmihailenco/msgpack writes them, a key by its msgpack tag with
+omitempty, an absent key a zero value, each sized integer at its
+type's width, so a struct with a Go struct's field types is written to
+the same bytes); `frame` (dataframes: tables of named columns typed I64,
 F64, Bool, Str, Dec of one scale and Time, with nulls, made from a
 slice of structs and read back as them through `fields[T]`, the
 struct checked against the frame before the first row with every
