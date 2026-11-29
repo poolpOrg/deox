@@ -179,7 +179,7 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   dataframes of typed columns.
 - **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).
 - **Cryptography:** hashes, MACs, key derivation, password hashing,
-  AEADs, X25519 and Ed25519, and the post-quantum ML-KEM, all written
+  AEADs, X25519 and Ed25519, and the post-quantum ML-KEM and ML-DSA, all written
   in deox in constant time. RSA,
   ECDSA, ECDH and X.509 use the system's libcrypto.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz

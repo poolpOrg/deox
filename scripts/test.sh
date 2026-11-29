@@ -69,10 +69,10 @@ skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic lef
 skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/grid: imports a C header there is none of here|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
 # SDL3 is not packaged for the runner's Ubuntu; docs/games.md's step 4
 # builds it in a job of its own, which allows no skip. Ubuntu 24.04's
-# OpenSSL is 3.0, and ML-KEM came with 3.5: the test that compares
-# std/crypto/mlkem with the openssl command runs on macOS, whose OpenSSL
-# is Homebrew's.
-skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM'
+# OpenSSL is 3.0, and ML-KEM and ML-DSA came with 3.5: the tests that
+# compare std/crypto/mlkem and std/crypto/mldsa with the openssl command
+# run on macOS, whose OpenSSL is Homebrew's.
+skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA'
 
 usage() {
 	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
