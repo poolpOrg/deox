@@ -269,7 +269,9 @@ func TestWasm(t *testing.T) {
 	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() == 0 {
 		t.Errorf("the panic did not end the program: %v", err)
 	}
-	want := strings.TrimSuffix(freeWant, "host: panic: integer overflow in +\n")
+	// No host.c here: nothing calls on_tick, and the panic goes to stderr.
+	want := strings.TrimPrefix(freeWant, "irq 78\n")
+	want = strings.TrimSuffix(want, "host: panic: integer overflow in +\n")
 	if stdout.String() != want {
 		t.Errorf("the program printed:\n%s\nwant:\n%s", stdout.String(), want)
 	}
