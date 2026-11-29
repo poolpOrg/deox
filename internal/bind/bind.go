@@ -300,8 +300,9 @@ func Bind(opts Options, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	args := append(append([]string{}, opts.Flags...), "-x", "c", "-fsyntax-only", "-Xclang", "-ast-dump=json", header)
+	args := append(append([]string{}, opts.Flags...), "-x", "c", "-fsyntax-only", "-Xclang", "-ast-dump=json", "-")
 	cmd := exec.Command(clang, args...)
+	cmd.Stdin = including(header)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -334,6 +335,14 @@ func Bind(opts Options, w io.Writer) error {
 		return err
 	}
 	return b.write(w)
+}
+
+// including is a translation unit that includes the header, which
+// clang reads in its place: a header is not a main file, where
+// #pragma once does nothing, and GTK's gtk.h, included again from
+// within, would then undefine what its own headers check for.
+func including(header string) io.Reader {
+	return strings.NewReader("#include \"" + filepath.ToSlash(header) + "\"\n")
 }
 
 // ours says whether a file is one whose declarations are bound: the
@@ -558,8 +567,10 @@ func (b *binder) record(d *node, anon map[string]string, file string, order int)
 // preprocessor expands it (expandMacros), or as a constant expression
 // over the others.
 func (b *binder) readMacros(clang, header string) error {
-	args := append(append([]string{}, b.opts.Flags...), "-x", "c", "-E", "-dD", header)
-	out, err := exec.Command(clang, args...).Output()
+	args := append(append([]string{}, b.opts.Flags...), "-x", "c", "-E", "-dD", "-")
+	cmd := exec.Command(clang, args...)
+	cmd.Stdin = including(header)
+	out, err := cmd.Output()
 	if err != nil {
 		return nil // the declarations are what matters
 	}

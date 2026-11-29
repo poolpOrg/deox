@@ -253,3 +253,39 @@ func TestBindEffects(t *testing.T) {
 		t.Error("the effects are written without -effects")
 	}
 }
+
+// checkBound writes text as a package beside a main and checks it.
+func checkBound(t *testing.T, text string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bound.dx"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte("fn main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	std, _ := filepath.Abs("../../std")
+	if _, errs := checker.CheckDir(checker.Config{StdRoot: std}, dir); len(errs) > 0 {
+		t.Errorf("the bindings do not check: %v\n%s", errs, text)
+	}
+}
+
+// TestBindOnce binds testdata/once/once/once.h, an umbrella as GTK's
+// gtk.h is: #pragma once, a macro its parts check for, and a part that
+// includes it again. Read as clang's main file, where #pragma once does
+// nothing, the second copy would undefine the macro before the part
+// that checks it (docs/gui.md, step 5).
+func TestBindOnce(t *testing.T) {
+	var out bytes.Buffer
+	opts := bind.Options{Header: "testdata/once/once/once.h", Dir: "testdata/once/once", Clang: clang(t)}
+	if err := bind.Bind(opts, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{"extern \"c\" fn once_a() -> ffi.c_int", "extern \"c\" fn once_b() -> ffi.c_int"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	checkBound(t, text)
+}
