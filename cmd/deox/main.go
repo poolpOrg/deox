@@ -473,12 +473,19 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// the runtime header, so a change recompiles only the units it
 	// reached; the rest are linked as they were.
 	//
+	// pkg-config's flags (SPEC §8.6): its include directories go to
+	// each unit, and its libraries to the link.
+	pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+	if err != nil {
+		fatal(err)
+	}
 	// A fast build compiles them with tcc when it can: ucc and uflags
 	// are the units' compiler and flags, tccRT the runtime it compiled.
 	// The units are deoxlang, whose accesses are checked: they get the
 	// stack protector for arrays alone, the runtime the strong one
 	// (docs/hardening.md, step 1).
 	unitFlags, unitOwn := unitProtector(cflags), unitProtector(ownFlags)
+	unitFlags = append(unitFlags, pkgCFlags...)
 	ucc, uflags := cc, unitFlags
 	var tccLib, tccRT string
 	var tccOnce sync.Once
@@ -717,7 +724,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// tcc's objects are not position-independent.
 		hardLD = slices.DeleteFunc(slices.Clone(hardLD), func(f string) bool { return f == "-pie" })
 	}
-	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append([]string{}, cflags...), tc.link...), hardLD...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " "))+tc.target.ExeSuffix())
+	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append([]string{}, cflags...), tc.link...), hardLD...), strings.Join(objects, " "), strings.Join(append(append(append([]string{}, libFlags...), pkgCFlags...), linkArgs...), " "))+tc.target.ExeSuffix())
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
 	if inPlace {
 		if _, err := os.Stat(cached); err == nil {
@@ -736,11 +743,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		args = append(args, tccLib)
 	}
 	args = append(args, libFlags...)
-	for _, l := range libs {
+	for _, a := range linkArgs {
 		// The runtime's own, below: macOS's linker warns of a library
 		// named twice.
-		if l != "m" {
-			args = append(args, "-l"+l)
+		if a != "-lm" {
+			args = append(args, a)
 		}
 	}
 	// After the objects: a linker that reads its arguments once keeps

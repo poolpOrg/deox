@@ -10,6 +10,7 @@ import (
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // A library build (-buildmode=c-archive or c-shared, docs/mobile.md)
@@ -78,15 +79,19 @@ func libraryProgram(name string, info *checker.Info) error {
 // beside it, named as out is with .h: libgreet.h for libgreet.a.
 func writeLibrary(tc toolchain, info *checker.Info, out string, objects, libs []string) error {
 	base := strings.TrimSuffix(filepath.Base(out), filepath.Ext(out))
+	_, linkArgs, err := target.LinkFlags(libs)
+	if err != nil {
+		return err
+	}
 	links := []string{}
-	for _, l := range libs {
-		if l != "m" {
-			links = append(links, l)
+	for _, a := range linkArgs {
+		if a != "-lm" {
+			links = append(links, a)
 		}
 	}
-	links = append(links, "m")
+	links = append(links, "-lm")
 	if len(tc.target.ThreadFlags()) > 0 {
-		links = append(links, "pthread")
+		links = append(links, "-lpthread")
 	}
 	hdr, err := cgen.LibraryHeader(info, libMode, headerGuard(base), links)
 	if err != nil {
@@ -157,9 +162,13 @@ func writeShared(tc toolchain, info *checker.Info, out string, link, objects, li
 		return err
 	}
 	args = append(append(append(args, "-o", lk.out), objects...), libFlags...)
-	for _, l := range libs {
-		if l != "m" {
-			args = append(args, "-l"+l)
+	_, linkArgs, err := target.LinkFlags(libs)
+	if err != nil {
+		return err
+	}
+	for _, a := range linkArgs {
+		if a != "-lm" {
+			args = append(args, a)
 		}
 	}
 	args = append(append(args, "-lm"), linkerFlags(tc, tc.target.LDFlags())...)

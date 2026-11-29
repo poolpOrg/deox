@@ -13,7 +13,8 @@ import (
 // each @export function and value of the program, declared with C's
 // standard types and the @c structs they name, and nothing of the
 // runtime's. mode is the build's -buildmode, guard the include guard;
-// links are the -l flags a host links with, written in a comment.
+// links are the flags a host links with, -lz or -framework Cocoa,
+// written in a comment.
 func LibraryHeader(info *checker.Info, mode, guard string, links []string) (string, error) {
 	h := &header{done: map[*types.Named]bool{}}
 	var decls []string
@@ -68,7 +69,7 @@ func LibraryHeader(info *checker.Info, mode, guard string, links []string) (stri
 	if len(links) > 0 {
 		b.WriteString("/* link with:")
 		for _, l := range links {
-			b.WriteString(" -l" + l)
+			b.WriteString(" " + l)
 		}
 		b.WriteString(" */\n")
 	}

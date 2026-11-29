@@ -132,15 +132,18 @@ func (c *Compiler) Input(unit string, libs []string) (string, error) {
 		return "", err
 	}
 	defer os.Remove(src)
-	args := []string{"-I", inc, src}
+	pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+	if err != nil {
+		return "", err
+	}
+	args := append([]string{"-I", inc}, pkgCFlags...)
+	args = append(args, src)
 	if c.os == "darwin" {
 		args = append(args, "-bundle", "-undefined", "dynamic_lookup")
 	} else {
 		args = append(args, "-shared")
 	}
-	for _, l := range libs {
-		args = append(args, "-l"+l)
-	}
+	args = append(args, linkArgs...)
 	if err := c.build(so, args); err != nil {
 		return "", fmt.Errorf("building the input: %w", err)
 	}

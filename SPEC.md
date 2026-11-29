@@ -4053,6 +4053,25 @@ across the build. Platform differences live in the platform-suffixed files
 that already hold the platform-specific declarations. No build script for
 the common case; a build script is a later tool for the uncommon one.
 
+```
+link "z"                      // -lz
+link "pkg-config:gtk4"        // the flags of pkg-config --cflags --libs gtk4
+link "framework:Cocoa"        // -framework Cocoa
+```
+
+A link line is a library's name, or a prefix that says where the flags
+come from and a name. `pkg-config:` asks pkg-config (`$PKG_CONFIG`, else
+`pkg-config` on `PATH`): its `--cflags` go to clang when a header is
+imported (§9) by a package that links it, and to the C compiler of each
+unit; its `--libs` go to the link. What it says is part of the build
+cache's key, so an upgraded library rebuilds. A package it does not find
+is an error at the line, with its message and the command that installs
+the package. `framework:` is a macOS framework: on another system it is
+an error, and the line belongs in a `_darwin.dx` file (§8.5). Another
+prefix, or a prefix with no name after it, is an error. A colon that
+starts the string has no prefix before it: `link ":libz.a"` is
+`-l:libz.a`.
+
 A program holds what it reaches. A release build compiles every
 function and every package-level table into a section of its own and
 the link leaves out those nothing refers to, so importing a package for
