@@ -482,7 +482,9 @@ A closure passed to a borrow-mode parameter captures by borrow, because the
 callee cannot keep it and so the borrow cannot escape. A closure passed to a
 move-mode parameter, stored anywhere, or handed to a spawned task must
 capture by move or explicit copy. The callee's parameter mode decides; there
-is no escaping annotation on the closure itself.
+is no escaping annotation on the closure itself. The one exception is the
+closure a task scope's `start` is given: its task ends before the `with`
+does, so it borrows what is declared before the `with` (§6.1).
 
 A closure may be called more than once, so inside its body its captures
 are borrows and cannot be moved out; copy them. A capture by borrow is
@@ -2222,12 +2224,29 @@ docs/scopes.md). A `task.Scope[E]` is bound by `with`, and the tasks
 started through it are its children; `task.scope()` is a
 `Scope[Error]`. `s.start(f)`, the scope's spawn (`spawn` itself is a
 keyword), runs the closure `f`, a `fn() -> Result[T, E]`, as a task and
-returns a `task.Handle[T]`. The closure captures as a spawned one does:
-by move, each capture shareable, and a function value with an
-environment is refused; the captured values are marked shared when
-the closure is made. Unlike a spawned closure's, its body cannot move
-a capture out, since its environment drops what it captured: it
-returns a copy. `s.wait()` takes the scope by own, parks until
+returns a `task.Handle[T]`. A child cannot outlive its scope, nor its
+scope the `with`, so the closure **borrows** what is declared before
+the `with`. A capture of a variable declared before it is a borrow,
+through a pointer in the environment, and so is a borrow local whose
+source was declared before it, such as a loop variable over a
+parameter's list. A variable declared in the `with` body is captured
+by move, as a spawned closure's are, and so is a number only read,
+which is copied. What a child borrows or captures must be shareable,
+or trivially copyable: in generic code a borrowed `T` needs
+`T: shareable`. Exclusivity (§2.9) extends across the children by
+variable. A variable a child changes is held by that child alone until
+`s.wait()`: no other child may capture it, and on any path that has
+not waited the block may not use it. A variable a child reads may be
+read by every child and by the block, and changed by none of them
+until `s.wait()`. A child that changes a variable may not be started in
+a loop inside the `with`, where several would change it at once; its
+parts come back through handles instead. A child started from inside
+another child captures by move. What a child stores into a variable
+it changes is marked shared when the child ends, before `wait` returns.
+A function value with an environment is refused, and the captured
+values are marked shared when the closure is made. Unlike a spawned
+closure's, its body cannot move a capture out, since its environment
+drops what it captured: it returns a copy. `s.wait()` takes the scope by own, parks until
 every child has ended, and returns `Ok` or the first error a child
 returned; the first child to fail cancels its siblings, and the errors
 after it are dropped. `h.take()` takes the handle by own and returns the
@@ -2279,8 +2298,8 @@ converts. `task.context()` is a `context.Context` that is done when the
 current task's scope is cancelled or ends, with the scope's deadline,
 and `context.background()` outside a scope. `s.within_context(ctx)`
 cancels the scope when `ctx` is done, with `ctx`'s reason, and takes
-`ctx`'s deadline. Not built yet: borrowing from the enclosing frame
-and the joins of a panic (docs/scopes.md, steps 5 to 7).
+`ctx`'s deadline. Not built yet: the joins of a panic, and the users
+of std moved onto scopes (docs/scopes.md, steps 6 and 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
