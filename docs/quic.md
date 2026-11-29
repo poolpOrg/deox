@@ -635,6 +635,51 @@ Each step stands alone, with its own test:
    requests and responses between this library's two ends; RFC 9204's
    examples that use no dynamic table; interop with aioquic's HTTP/3
    and with curl where it has HTTP/3.
+
+   *Done.* `std/net/http3`. `serve(l, h)` serves a QUIC listener whose
+   ALPN is `alpn()` ("h3") with `net/http`'s handlers, as
+   `http2.serve` does: each request stream in a task of its own, the
+   request whole (its body held to `http.Limits.max_body`, past which
+   413), the response written as HEADERS, DATA of 16 KB at most, and
+   the trailers' HEADERS, a streaming response's pieces as they come.
+   `dial(addr, cfg)` and `connect(conn)` make a `ClientConn` that any
+   number of tasks `send` over, each request on a stream of its own,
+   interim responses passed over. Each side opens its control stream
+   with SETTINGS, its largest field section and no dynamic table, and
+   keeps it for the connection; the peer's control stream must start
+   with SETTINGS (else H3_MISSING_SETTINGS), carries no DATA, HEADERS
+   or second SETTINGS (H3_FRAME_UNEXPECTED), and a server's GOAWAY
+   stops new requests; a second control or QPACK stream is
+   H3_STREAM_CREATION_ERROR, a push stream H3_STREAM_CREATION_ERROR or
+   H3_ID_ERROR, and the end of either H3_CLOSED_CRITICAL_STREAM.
+   Reserved and unknown frame types and settings are passed over, and
+   HTTP/2's are errors. QPACK has the static table of Appendix A and
+   HPACK's Huffman code: a field is an index, a literal with a static
+   name, or a literal with its name, Huffman-coded when shorter; a
+   section that refers to a dynamic table is QPACK_DECOMPRESSION_FAILED,
+   and the peer's encoder and decoder streams may only set a capacity
+   of 0 and cancel streams. A request is checked as `net/http2`'s is:
+   pseudo-fields first and once, lower-case names, no field of a
+   connection, the authority and Host that agree, a Content-Length that
+   matches its DATA; one that does not is reset with H3_MESSAGE_ERROR
+   and gets no response. `quic.reset_code` tells a reset's code from
+   the error of a read. Tested by `std/net/http3/http3_test.dx`: RFC
+   9204's B.1, the one example without a dynamic table, decoded; field
+   sections, every entry of the static table and every byte through
+   Huffman round-tripped; ten sections that need a dynamic table or do
+   not parse refused; SETTINGS read, and one given twice and one of
+   HTTP/2's refused; GET, POST, HEAD, a 404, trailers, a body of 500 KB
+   and ten requests at once from as many tasks between the two ends
+   over the loopback; and, from a raw QUIC client, two control
+   streams, a control stream without SETTINGS first, DATA on it, an
+   insertion on the encoder stream, DATA before a request's HEADERS
+   and a reference to a dynamic table, each closing the connection
+   with its code, and a field name in capitals reset with
+   H3_MESSAGE_ERROR. `TestHTTP3Interop` in internal/cgen, over
+   testdata/http3.dx: aioquic's HTTP/3 client against this server, this
+   client against aioquic's server, a GET and a POST of 30 KB each way,
+   and curl's `--http3-only` where curl has HTTP/3, which Ubuntu's does
+   not.
 9. **QPACK's dynamic table**, its encoder and decoder streams and the
    blocked streams limit. Test: RFC 9204 Appendix B; a peer that
    exceeds the blocked streams or the table's capacity closed with its

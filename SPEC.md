@@ -3140,7 +3140,7 @@ and protocol, those Go keeps in golang.org/x/crypto included),
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
 `random`, `rational`), `tensor` and `tensor/grad`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
 (dataframes),
-`net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
+`net/` (`http`, `https`, `http2`, `http3`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
 `import "crypto/sha256"` is used as `sha256`; where Go's name differs
@@ -3550,7 +3550,13 @@ loss detection, probe timeout and NewReno with pacing; `dial`,
 `listen`, `Conn` and `Stream` over UDP, a task for each socket and
 each connection, Retry under load, and streams as io.Reader and
 io.Writer that a drop resets; and under the simulator, between two
-hosts with datagrams lost and a partition healed, for a hundred seeds); `websocket` (RFC 6455 over a
+hosts with datagrams lost and a partition healed, for a hundred seeds);
+`http3` (RFC 9114 over `quic`, with QPACK, RFC 9204, without a
+dynamic table: `serve` with `net/http`'s handlers, a request a stream
+in a task of its own, and a client connection that many tasks send
+over; the control and QPACK streams held to their rules, a malformed
+request reset with H3_MESSAGE_ERROR, and what breaks the protocol
+closing the connection with its code); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,

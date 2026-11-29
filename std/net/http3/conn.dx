@@ -1,0 +1,229 @@
+// What both sides of a connection do: this side's control stream,
+// opened first and kept for the connection, and the peer's
+// unidirectional streams, read and held to their rules.
+
+@build(os != "none" && os != "wasi")
+
+import "io"
+import "net/http"
+import "net/quic"
+import "sync"
+
+// What the peer's control stream said, for the side that sends: the
+// largest field section it takes (0 for no limit), and the GOAWAY it
+// sent (-1 for none).
+struct Peer {
+    max_field_section: sync.AtomicInt
+    goaway: sync.AtomicInt
+}
+
+fn peer() -> Peer {
+    return Peer{ max_field_section: sync.atomic(0), goaway: sync.atomic(-1) }
+}
+
+// Opens this side's control stream with its SETTINGS, and serves the
+// peer's unidirectional streams until the connection ends. The control
+// stream is held here, and so open, for as long.
+fn start(c: quic.Conn, lim: Limits, is_server: bool, p: Peer) -> Result[(), quic.ConnError] {
+    let mut ctl = c.open_uni()?
+    let mut first = strbuf()
+    quic.put_varint(&first, stream_control)
+    first.push(settings_frame(lim.max_field_section))
+    match ctl.write(first.into_string()) {
+        Ok(_)  => { }
+        Err(_) => return Err(c.closure() or quic.ConnError.Cancelled)
+    }
+    spawn uni_streams(c.copy(), ctl, is_server, p.copy())
+    return Ok(())
+}
+
+fn uni_streams(c: own quic.Conn, ctl: own quic.SendStream, is_server: bool, p: own Peer) {
+    let mut seen = List[u64]()
+    loop {
+        let s = match c.accept_uni() {
+            Ok(s)  => s
+            Err(_) => {
+                discard ctl
+                return
+            }
+        }
+        let mut f = frames(s)
+        let kind = match f.varint() {
+            Ok(k)  => match k {
+                Some(k) => k
+                None    => continue
+            }
+            Err(_) => continue
+        }
+        if kind == stream_control || kind == stream_qpack_encoder || kind == stream_qpack_decoder {
+            if seen.contains(kind) {
+                c.close(h3_stream_creation_error, f"a second stream of type 0x{kind:x}")
+                return
+            }
+            seen.push(kind)
+        }
+        if kind == stream_control {
+            spawn control_stream(c.copy(), f, is_server, p.copy())
+        } else if kind == stream_qpack_encoder {
+            spawn qpack_stream(c.copy(), f, true)
+        } else if kind == stream_qpack_decoder {
+            spawn qpack_stream(c.copy(), f, false)
+        } else if kind == stream_push {
+            // A client does not push, and this client asks for no pushes:
+            // it sends no MAX_PUSH_ID (§4.6).
+            if is_server {
+                c.close(h3_stream_creation_error, "a push stream from a client")
+            } else {
+                c.close(h3_id_error, "a push stream, and no MAX_PUSH_ID was sent")
+            }
+            return
+        } else {
+            // A type this side does not know is passed over (§6.2).
+            f.s.stop_sending(h3_stream_creation_error)
+        }
+    }
+}
+
+// The peer's control stream: SETTINGS first, then GOAWAY and what this
+// side does not use; its end ends the connection (§6.2.1).
+fn control_stream(c: own quic.Conn, f: own Frames[quic.RecvStream], is_server: bool, p: own Peer) {
+    let mut fr = f
+    let mut first = true
+    loop {
+        let next = match fr.next(65536) {
+            Ok(n)            => n
+            Err((code, why)) => {
+                c.close(code, why)
+                return
+            }
+        }
+        let (kind, payload) = match next {
+            Some(x) => x
+            None    => {
+                if c.closure() == None { c.close(h3_closed_critical_stream, "the control stream ended") }
+                return
+            }
+        }
+        if first {
+            first = false
+            if kind != frame_settings {
+                c.close(h3_missing_settings, f"a control stream that starts with a frame of type 0x{kind:x}")
+                return
+            }
+            match read_settings(payload) {
+                Ok(max)          => {
+                    if let Some(m) = max { p.max_field_section.store(m as int) }
+                }
+                Err((code, why)) => {
+                    c.close(code, why)
+                    return
+                }
+            }
+            continue
+        }
+        if kind == frame_settings || kind == frame_data || kind == frame_headers || kind == frame_push_promise || http2_only(kind) {
+            c.close(h3_frame_unexpected, f"a frame of type 0x{kind:x} on the control stream")
+            return
+        }
+        if kind == frame_goaway {
+            let (id, end) = quic.read_varint(payload, 0) or (0, 0)
+            if end != payload.len() || end == 0 {
+                c.close(h3_frame_error, "a GOAWAY that is not one integer")
+                return
+            }
+            // A server's names a stream: those from it on are not
+            // processed (§5.2).
+            if !is_server {
+                if id % 4 != 0 {
+                    c.close(h3_id_error, f"a GOAWAY of stream {id}, which is not a client's request stream")
+                    return
+                }
+                let before = p.goaway.load()
+                if before >= 0 && id as int > before {
+                    c.close(h3_id_error, "a GOAWAY above the one before")
+                    return
+                }
+                p.goaway.store(id as int)
+            }
+            continue
+        }
+        if kind == frame_max_push_id && !is_server {
+            c.close(h3_frame_unexpected, "MAX_PUSH_ID from a server")
+            return
+        }
+        // CANCEL_PUSH, MAX_PUSH_ID, reserved and unknown types: nothing
+        // this side acts on.
+    }
+}
+
+// The peer's QPACK encoder or decoder stream. With no dynamic table,
+// the only instructions a peer may send are a capacity of 0 and the
+// cancellation of a stream (RFC 9204 §4.3, §4.4).
+fn qpack_stream(c: own quic.Conn, f: own Frames[quic.RecvStream], encoder: bool) {
+    let mut fr = f
+    let code = if encoder { qpack_encoder_stream_error } else { qpack_decoder_stream_error }
+    loop {
+        match fr.fill(1) {
+            Ok(got) => {
+                if !got {
+                    if c.closure() == None { c.close(h3_closed_critical_stream, "a QPACK stream ended") }
+                    return
+                }
+            }
+            Err(_)  => return
+        }
+        // Instructions are at most a few bytes: what is buffered is
+        // enough, or more is read.
+        let b = fr.buf[0]
+        let (prefix, ok) = if encoder {
+            if b & 0xe0 == 0x20 { (5 as u8, true) } else { (0 as u8, false) }
+        } else {
+            if b & 0xc0 == 0x40 { (6 as u8, true) } else { (0 as u8, false) }
+        }
+        if !ok {
+            c.close(code, if encoder { "an insertion into a dynamic table of capacity 0" } else { "an acknowledgement of a dynamic table that is not used" })
+            return
+        }
+        let mut v: u64 = 0
+        let mut end: size = 0
+        loop {
+            match read_int(fr.buf, 0, prefix) {
+                Ok((value, at)) => {
+                    v = value
+                    end = at
+                    break
+                }
+                Err(_)          => {
+                    let n = fr.buf.len() + 1
+                    match fr.fill(n) {
+                        Ok(got) => {
+                            if !got {
+                                c.close(code, "a QPACK stream that ends inside an instruction")
+                                return
+                            }
+                        }
+                        Err(_)  => return
+                    }
+                }
+            }
+        }
+        fr.buf = fr.buf[end..].copy()
+        if encoder && v != 0 {
+            c.close(code, f"a dynamic table capacity of {v}, past the 0 this side allows")
+            return
+        }
+    }
+}
+
+// Resets both directions of a request's stream with code: a malformed
+// message, or one this side gives up on.
+fn abandon(f: mut Frames[quic.Stream], code: u64) {
+    f.s.reset(code)
+    f.s.stop_sending(code)
+}
+
+// An io error of a stream read: the peer's reset code if it was one.
+fn read_failure(e: io.Error) -> Error {
+    if let Some(code) = quic.reset_code(e) { return Error.Reset(code: code, reason: "") }
+    return Error.Http(err: http.Error.Io(err: e.copy()))
+}
