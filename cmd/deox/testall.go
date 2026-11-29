@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/poolpOrg/deox/internal/cover"
 )
@@ -88,13 +89,20 @@ var (
 	treeNeeds   = regexp.MustCompile(`(?m)^no tests run for (\S+) in `)
 )
 
+// timing is -ct and -cttime, which each package's run is given.
+type timing struct {
+	on   bool
+	time time.Duration
+}
+
 // testTree is `deox test [flags] DIR/...`: the tests of every package
 // under root. Each package is built and run by a process of its own, as
 // many at a time as jobs, and reported on one line, in the order of the
 // directories; what a package printed is shown when it failed, or with
 // -v. With coverage the profiles are merged: the last line has the
 // figure of the whole tree, and -coverprofile keeps the merged profile.
-func testTree(root string, jobs int, verbose, bench bool, mode, sched string, cov *coverFlags, stdout, stderr io.Writer) int {
+// With -ct the packages are timed one at a time unless -p says otherwise.
+func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched string, cov *coverFlags, stdout, stderr io.Writer) int {
 	dirs, err := packageDirs(root)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -132,6 +140,17 @@ func testTree(root string, jobs int, verbose, bench bool, mode, sched string, co
 	}
 	if sched != "" {
 		args = append(args, "-sched="+sched)
+	}
+	if ct.on {
+		args = append(args, "-ct")
+		if ct.time > 0 {
+			args = append(args, "-cttime="+ct.time.String())
+		}
+		// Timings taken side by side measure each other: one package
+		// at a time, unless -p says otherwise.
+		if jobs < 1 {
+			jobs = 1
+		}
 	}
 	if cov != nil {
 		args = append(args, "-cover", "-covermode="+cov.mode)

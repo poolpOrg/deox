@@ -227,3 +227,12 @@ fn scalar_mul_add_takes_the_same_time(wide: string) {
     let b = scalar_reduce(secret_bytes64("a fixed scalar of sixty-four bytes, which is reduced modulo L...."))
     discard scalar_mul_add(a, b, a).bytes()
 }
+
+// The sum of two points takes the same time whatever the points, here
+// a secret multiple of the base point and a fixed one.
+@ct_test(64)
+fn plus_takes_the_same_time(wide: string) {
+    let p = base_mul(scalar_reduce(secret_bytes64(wide)))
+    let q = base_mul(scalar_reduce(secret_bytes64("a fixed scalar of sixty-four bytes, which is reduced modulo L....")))
+    discard p.plus(q).encode()
+}

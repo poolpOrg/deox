@@ -137,6 +137,8 @@ pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -> Resul
 /// The plaintext of what `seal` returned, given the same key, nonce
 /// and aad. Anything that is not as it was when the message was sealed
 /// is the error `Authentication`, and no plaintext is returned.
+/// A forged tag is refused in time that does not depend on how many
+/// of its bytes are right.
 pub fn open(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
     let mut c = convert(chacha20.new(key, nonce, 1))?
     return open_with(&c, sealed, aad)

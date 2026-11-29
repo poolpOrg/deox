@@ -282,11 +282,15 @@ module.exports = grammar({
     parameter: $ => seq(
       field('name', $.identifier),
       ':',
-      optional($.mode),
+      optional(choice($.mode, $.shared_mode)),
       optional($.variadic_modifier),
       field('type', $._type),
       optional(seq('=', field('default', $._expression))),
     ),
+
+    // tile: shared [N]T, a kernel's workgroup memory; shared is a word
+    // only there.
+    shared_mode: _ => 'shared',
 
     variadic_modifier: _ => '..',
 
@@ -458,8 +462,10 @@ module.exports = grammar({
     // borrow Node: a value of an @arena struct that an arena made.
     borrow_type: $ => prec.right(seq('borrow', field('element', $._type))),
 
+    // A C function pointer type may carry the effects a call of it
+    // keeps: @noblock extern "c" fn(...).
     function_type: $ => prec.right(1, seq(
-      optional(seq('extern', field('abi', $.string_literal))),
+      optional(seq(repeat(field('effect', $.attribute)), 'extern', field('abi', $.string_literal))),
       'fn',
       '(',
       commaSep(choice($.function_type_parameter, $.variadic_marker)),

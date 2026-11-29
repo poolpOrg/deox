@@ -65,6 +65,11 @@ func TestIOSExamples(t *testing.T) {
 				t.Parallel()
 				skipGTKExample(t, name, tg)
 				src, _ := filepath.Abs(filepath.Join("../../examples", name))
+				if name == mobileExample {
+					build(t, "-buildmode=c-archive", "-target", tg, "-o", filepath.Join(t.TempDir(), "libgreet.a"), mobileLibrary(t))
+					built.Add(1)
+					return
+				}
 				out := filepath.Join(t.TempDir(), "prog")
 				build(t, "-target", tg, "-o", out, src)
 				checkIOSMachO(t, out, macho.TypeExec, platform)

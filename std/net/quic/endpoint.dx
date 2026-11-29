@@ -88,6 +88,32 @@ fn stream_io(e: StreamError) -> io.Error {
     }
 }
 
+/// The code a stream's read or write failed with when the peer reset
+/// the stream or asked this side to stop sending on it, as the error
+/// those return says; None for any other error.
+pub fn reset_code(e: io.Error) -> Option[u64] {
+    let why = match e {
+        Data(w) => w.copy()
+        _       => return None
+    }
+    for prefix in [
+        "quic: stream reset by the peer with code ",
+        "quic: the peer stopped the stream with code ",
+    ] {
+        if strings.starts_with(why, prefix) {
+            let digits = why[prefix.len()..]
+            if digits.len() == 0 || digits.len() > 19 { return None }
+            let mut v: u64 = 0
+            for i in 0..digits.len() {
+                if digits[i] < '0' || digits[i] > '9' { return None }
+                v = v * 10 + (digits[i] - '0') as u64
+            }
+            return Some(v)
+        }
+    }
+    return None
+}
+
 /// A client's configuration for dial: the application protocols it
 /// offers, and the system's roots. Its name, "" here, is the host of
 /// the address dialed unless set.
