@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>startup.md</b></nav>
 <main>
 <h1 id="start-up-and-builds-without-a-system-c-compiler-a-design-sketch"><a href="#start-up-and-builds-without-a-system-c-compiler-a-design-sketch">Start-up, and builds without a system C compiler: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done; their <em>Done</em> paragraphs say what was built.
+<p>Status: built. Steps 1 to 3 of "How it would be built" are done, and
+their <em>Done</em> paragraphs say what was built. Step 4 was dropped: an
+edited script stays bound by cc ("An edited script stays with cc").
 It is written for issue #77, from the website's "Not yet a fit" line for
 sysadmins: every machine that builds a script needs a C compiler, and
 start-up is slower than sh or Python. It asks where the time of a
@@ -184,7 +185,32 @@ on both systems: <code>deox</code> starting, a hash and a stat, and the program.
 keeps the front end, since what it reads is not one file; the full
 front-end cache bench/RESULTS.md weighs ("What a front-end cache would
 take") would serve those, and is not proposed here.</p>
-<h3 id="an-edited-script-tcc-where-it-can-run"><a href="#an-edited-script-tcc-where-it-can-run">An edited script: tcc, where it can run</a></h3>
+<h3 id="an-edited-script-stays-with-cc"><a href="#an-edited-script-stays-with-cc">An edited script stays with cc</a></h3>
+<p><em>Dropped.</em> What follows was the proposal. It assumed <code>__int128</code> was
+all that kept tcc from the runtime and the generated code. Tried with
+the tcc that distributions ship, 0.9.27 (the last release; Debian
+bookworm's, on arm64), it is only the first error. The runtime also
+uses these, and that tcc has none of them:</p>
+<ul>
+<li><code>&lt;stdatomic.h&gt;</code>, <code>_Atomic</code> (19 uses) and the <code>__atomic_*</code> builtins
+(some 35);</li>
+<li><code>__thread</code> (11);</li>
+<li><code>__builtin_mul_overflow</code>, <code>__builtin_add_overflow</code> and
+<code>__builtin_sub_overflow</code> (20 in the runtime's headers, 3 in the
+generator);</li>
+<li><code>__auto_type</code> (3 in the generator);</li>
+<li><code>__builtin_ctzll</code>, <code>__builtin_clzll</code> and <code>__builtin_bswap*</code>.</li>
+</ul>
+<p>tcc's unreleased mob branch has some of these, not all. Making the
+runtime compile under that tcc would mean a second implementation of
+its atomics and thread-local storage, which tcc on arm64 cannot
+express without inline assembly or library calls. That is a larger
+and riskier change than the 100 ms it would save, on the case that
+matters least: steps 1 and 2 already make the unchanged run, the one
+a script is run with, a few milliseconds. So an edited script
+compiles its unit with cc, and the fast path's tcc stays what it is
+today: tried, and replaced by cc for what it cannot compile.</p>
+<p>The proposal was:</p>
 <p>The fast path exists and needs the runtime and the generated code to
 compile with tcc. <code>__int128</code> is on nine lines of the runtime's
 headers and twenty of the generator's: the 128-bit integer types of the
@@ -210,8 +236,8 @@ format. A release could carry the runtime's object for its own target,
 built by its own CI's compiler, but an object's cache key names the
 compiler that built it, and one built by another compiler on another
 system is a promise about ABI and C library versions that the cache
-today never has to make. With tcc working, the runtime compiles in
-about 50 ms, which ends the question for the systems tcc builds for.</p>
+today never has to make. (With tcc working, the runtime would have
+compiled in about 50 ms; tcc was dropped, above.)</p>
 <h3 id="a-build-without-the-systems-c-compiler"><a href="#a-build-without-the-systems-c-compiler">A build without the system's C compiler</a></h3>
 <p>What deox needs to build for this machine is a C compiler and linker,
 and the target's C headers and startup files. "No C compiler" can mean
@@ -255,8 +281,8 @@ neither written as an instruction (SPEC §1, goal 5):</p>
 </thead>
 <tbody>
 <tr><td>unchanged</td><td style="text-align:right">160 ms</td><td style="text-align:right">about 5</td><td style="text-align:right">62</td><td style="text-align:right">about 5</td></tr>
-<tr><td>edited</td><td style="text-align:right">380</td><td style="text-align:right">380</td><td style="text-align:right">176</td><td style="text-align:right">about 80, with tcc</td></tr>
-<tr><td>first run</td><td style="text-align:right">600</td><td style="text-align:right">600</td><td style="text-align:right">654</td><td style="text-align:right">under 200, with tcc</td></tr>
+<tr><td>edited</td><td style="text-align:right">380</td><td style="text-align:right">380</td><td style="text-align:right">176</td><td style="text-align:right">176 (step 4, tcc, dropped)</td></tr>
+<tr><td>first run</td><td style="text-align:right">600</td><td style="text-align:right">600</td><td style="text-align:right">654</td><td style="text-align:right">654 (step 4, tcc, dropped)</td></tr>
 <tr><td>no cc, no zig</td><td style="text-align:right">an error</td><td style="text-align:right">an error with the fix</td><td style="text-align:right">an error</td><td style="text-align:right">an error with the fix</td></tr>
 <tr><td>no cc, zig</td><td style="text-align:right">an error</td><td style="text-align:right">builds</td><td style="text-align:right">an error</td><td style="text-align:right">builds</td></tr>
 </tbody>
@@ -369,7 +395,8 @@ so that half has not been run. A program that links a system
 library (OpenSSL) is not given the system's library directories
 under zig, which links against the C library it carries.</p>
 </li>
-<li><strong>128-bit integers under tcc.</strong> The runtime's <code>dx_i128</code> and
+<li><em>Dropped</em> (see "An edited script stays with cc"). **128-bit
+integers under tcc.** The runtime's <code>dx_i128</code> and
 <code>dx_u128</code> for <code>__TINYC__</code>, and the generator's calls for a tcc unit.
 Test: the tests of 128-bit arithmetic, overflow and hashing run
 under tcc where it is installed, objects of tcc and cc link

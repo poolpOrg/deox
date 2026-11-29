@@ -34,10 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>hardening.md</b></nav>
 <main>
 <h1 id="hardened-builds-a-design-sketch"><a href="#hardened-builds-a-design-sketch">Hardened builds: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 are done: a
+<p>Status: a sketch, being built step by step. Steps 1 to 3 are done: a
 program is built with stack canaries, landing pads for indirect
 branches and, on the ELF systems, as a PIE with full RELRO, whatever
-the C compiler defaults to; their <em>Done</em> paragraphs say how each is
+the C compiler defaults to, and the runtime is checked for what
+OpenBSD kills a process for; their <em>Done</em> paragraphs say how each is
 tested. The rest is not built. It is
 written to find out which of the exploit mitigations OpenBSD built
 into its compiler, linker and loader fit deox, what each costs, and
@@ -474,11 +475,27 @@ Not checked: hardware that enforces IBT or BTI (OpenBSD, or a Linux
 arm64 binary whose start files carry the note too), which no CI
 runner has.</p>
 </li>
-<li><strong>OpenBSD guards.</strong> A test that the runtime's C names no
+<li>
+<p><strong>OpenBSD guards.</strong> A test that the runtime's C names no
 <code>syscall(</code> outside <code>__linux__</code>, and a cross build for OpenBSD amd64
 and arm64 checked for no <code>PT_OPENBSD_NOBTCFI</code> and no
 <code>PT_OPENBSD_WXNEEDED</code>. Running there waits on the open question of
-an OpenBSD runner.</li>
+an OpenBSD runner.</p>
+<p><em>Done,</em> from the source, for want of a sysroot as much as of a
+runner: no CI job has OpenBSD's headers and libraries, so the cross
+build cannot be linked and its segments read. What decides those
+segments is deox's own: <code>TestOpenBSDFlags</code> (internal/target) checks
+that nothing deox gives the compiler or the linker for OpenBSD amd64
+and arm64 is <code>nobtcfi</code>, <code>wxneeded</code>, <code>execstack</code> or turns the landing
+pads off; and <code>TestRuntimeOpenBSDGuards</code> (internal/cgen) reads the
+runtime and fails on a <code>syscall(</code> outside a preprocessor branch for
+Linux, where pinsyscalls would kill the process, and on any
+<code>PROT_EXEC</code>, which W^X refuses. Execute-only text needs nothing
+more: the runtime reads its executable from the file, not from its
+text, and the LLVM backend's IR gets clang's <code>"no-jump-tables"</code> for
+OpenBSD amd64 from the probe of step 2. Running a program there still
+waits on the open question of an OpenBSD runner.</p>
+</li>
 <li>**<code>-sandbox</code> on OpenBSD.** The table above in cmd/deox or
 internal/cgen, from <code>Info.Caps</code> of <code>main</code>; a refusal, with the
 chain, when <code>main</code> reaches <code>ffi</code> outside std. Tests: the promises

@@ -4310,12 +4310,15 @@ floats, and tuples, arrays and the session's structs of them, or
 immutable <code>let</code>s of those without runes or units, whose values the
 next compiled input receives as literals. It reads only constants
 and the values the evaluator computed; anything else is compiled.
+<code>deox repl -json</code> is the same session for a program, a notebook's
+kernel (editors/jupyter): JSON requests and replies, one a line,
+the program's output among the replies (docs/repl.md, step 6).
 Implementation status:
 <code>^C</code> while an input runs ends the host, which is an open question of
 docs/repl.md; a generic function is reached that way only by the
 inputs that use it, and a <code>@nopanic</code> one not at all; an imported
 package's <code>let mut</code> values are each input's own; on Windows inputs
-are checked and not run (docs/repl.md, steps 6 and 7).
+are checked and not run (docs/repl.md, step 7).
 A build is fast or release. A release build compiles the C at <code>-O2</code>;
 a fast one at <code>-O0</code>, where the C compiler spends a quarter of the
 time (bench/RESULTS.md), and with tcc when <code>$DEOX_TCC</code> names one,

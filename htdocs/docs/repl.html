@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>repl.md</b></nav>
 <main>
 <h1 id="a-repl-a-design-sketch"><a href="#a-repl-a-design-sketch">A REPL: a design sketch</a></h1>
-<p>Status: a sketch, not a decision; steps 1 to 5 of "How it would be
-built" are done, but for <code>^C</code> while an input runs, and their <em>Done</em>
+<p>Status: a sketch, not a decision; steps 1 to 6 of "How it would be
+built" are done, but for <code>^C</code> while an input runs and Jupyter in CI,
+and their <em>Done</em>
 paragraphs say what was built and how it is tested. It is
 written to find out whether a compiled language with ownership can
 offer <code>deox repl</code>: evaluate declarations, statements and expressions
@@ -582,9 +583,49 @@ runs each of its sessions both ways, with the same output wanted:
 a struct with a drop of its own is compiled, and <code>:reset</code> forgets
 the values the host never received.</p>
 </li>
-<li>**<code>deox repl -json</code> and the Jupyter kernel.** Test: the protocol in
+<li>
+<p>**<code>deox repl -json</code> and the Jupyter kernel.** Test: the protocol in
 <code>internal/repl</code>; the kernel driven by <code>jupyter_client</code> when it is
-installed, a skip saying so otherwise, and CI installing it.</li>
+installed, a skip saying so otherwise, and CI installing it.</p>
+<p><em>Done</em>, but for CI installing Jupyter, which is asked on #82.
+<code>deox repl -json</code> is <code>RunJSON</code> (<code>internal/repl/json.go</code>): one JSON
+object a line each way. A request is <code>{"input": TEXT}</code>, a cell,
+whose lines are read as typed ones are, so a cell may hold a
+declaration and the statements after it; <code>{"command": TEXT}</code>; or
+<code>{"interrupt": true}</code>, read while an input runs. A reply is the
+banner first, then for each request <code>{"shown": LINE}</code> per line the
+session shows, <code>{"stream": "stdout"|"stderr", "text": ...}</code> for what
+the program wrote, <code>{"text": ...}</code> for a command's output,
+<code>{"error": ...}</code> with <code>input</code>, <code>line</code> and <code>col</code> when it has a
+position, and <code>{"done": true, "input": N}</code>. The end of the requests
+ends the session: the drops' output, and <code>{"done": true, "quit":
+true}</code>. The program's output is captured with no input of its own
+(the driver's is the protocol): the host gets pipes for its
+standard output and error and <code>DEOX_REPL_MARK</code> in its environment,
+and before each answer it flushes them and writes a mark on each,
+so the driver takes what came before the marks as the input's
+(<code>host.output</code>), or what came before their end when the host ended.
+An input's output is sent when it ends, not as it is written. An
+interrupt sends the host <code>SIGINT</code>, which ends it, as <code>^C</code> does at a
+terminal. In <code>-json</code> mode the driver takes <code>SIGINT</code> too, since a
+notebook interrupts its kernel's process group: it interrupts the
+input and lives on. The kernel is <code>editors/jupyter/deox_kernel</code>, a
+wrapper kernel of <code>ipykernel</code> around <code>client.py</code>, a client of the
+protocol in plain Python. Its result is the cell's shown lines as
+<code>text/plain</code>, its errors make the cell's status <code>error</code>, and a
+<code>KeyboardInterrupt</code> becomes an interrupt request. What a notebook
+shows is text; the open question of more than text stays open.</p>
+<p>Tests: <code>TestJSON</code> in <code>internal/repl</code>, a cell of three inputs with
+the program's output among them, an error with its position, a
+command, a request that is not one, and the drops' output at the
+end. <code>TestJupyter</code> in <code>cmd/deox</code> runs <code>editors/jupyter/test_client.py</code>
+with the driver it built: the client on a cell, an error, a
+command, an interrupt of a loop followed by <code>:replay</code>, and the end
+of the session; and the kernel through <code>jupyter_client</code>, a cell's
+streams and result and a cell with an error, skipped, saying so,
+where <code>jupyter_client</code> and <code>ipykernel</code> are not installed, as they
+are not in CI yet.</p>
+</li>
 <li><strong>Windows.</strong> A DLL cannot leave symbols undefined: the host exports
 an import library that each input links against. Test: the step 2
 sessions under the Windows job.</li>
