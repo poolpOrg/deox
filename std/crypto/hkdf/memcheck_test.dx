@@ -1,0 +1,22 @@
+// Under Memcheck (TestCtValgrind, docs/assurance.md): the secrets
+// poisoned, what is public made defined before it is compared.
+import "internal/ct"
+
+import "crypto/sha256"
+import "crypto/sha512"
+
+@test fn memcheck_derive() {
+    for n in [1, 32, 33, 255] {
+        let ikm = ct.bytes(1, 40)
+        ct.poison(ikm)
+        let a = derive(sha256.hash, ikm, "salt", "info", n as size) or panic("sha256")
+        let b = derive(sha512.hash, ikm, "", "info", n as size) or panic("sha512")
+        let prk = extract(sha256.hash, "salt", ikm)
+        let c = expand(sha256.hash, prk, "info", n as size) or panic("expand")
+        ct.unpoison(a)
+        ct.unpoison(b)
+        ct.unpoison(c)
+        assert(a == c, "derive is extract then expand")
+        ct.unpoison(ikm)
+    }
+}

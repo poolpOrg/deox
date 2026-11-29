@@ -84,11 +84,12 @@ jobs:
       # and the tutorial's; OpenSSL's and SQLite's headers, the Vulkan
       # loader and Mesa's lavapipe, a Vulkan device on the processor, so
       # that the packages that bind them are tested and not skipped;
-      # SPIRV-Tools, whose spirv-val checks internal/gpugen's modules.
+      # SPIRV-Tools, whose spirv-val checks internal/gpugen's modules;
+      # valgrind, which TestCtValgrind runs std/crypto's tests under.
       - uses: ./.github/actions/apt
         with:
           name: fast
-          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev mesa-vulkan-drivers spirv-tools
+          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev mesa-vulkan-drivers spirv-tools valgrind
       - name: Install tree-sitter, and look at what is there
         # The grammar under editors/ is generated and parsed over every
         # .dx file in the tree by go test ./editors.
@@ -128,10 +129,11 @@ jobs:
       # qemu-user-static to build for linux/arm64 and linux/riscv64 and
       # run them; qemu-system-x86, qemu-system-arm and
       # qemu-system-misc with opensbi, riscv64's, to boot TestBoot's
-      # kernels; file(1) to look at
-      # what was built; the Vulkan loader, Mesa's lavapipe and
-      # SPIRV-Tools for TestVulkan. What is built for Windows is the
-      # windows-cross job's.
+      # kernels; the bare-metal gcc of arm and of riscv, for the libgcc
+      # TestFreestanding links none/arm and none/riscv32 with; file(1)
+      # to look at what was built; the Vulkan loader, Mesa's lavapipe and
+      # SPIRV-Tools for TestVulkan; python3-venv for TestJupyter's
+      # modules. What is built for Windows is the windows-cross job's.
       - uses: ./.github/actions/apt
         with:
           name: driver
@@ -140,8 +142,9 @@ jobs:
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
             gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
             qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
+            gcc-arm-none-eabi gcc-riscv64-unknown-elf
             clang-20 lld-20 libclang-rt-20-dev-wasm32
-            libvulkan-dev mesa-vulkan-drivers spirv-tools
+            libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
       # The wasi/wasm32 tests: wasmtime runs the modules; the wasi-sdk
       # 26 sysroot is wasi-libc for wasm32-wasip1 (Ubuntu's predates
       # it), built with LLVM 20, so clang-20 and its wasm-ld build for
@@ -187,7 +190,7 @@ jobs:
           ls -l "$want"
       - name: What is installed
         run: |
-          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
+          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
             command -v "$tool"
           done
           clang --version
@@ -204,6 +207,28 @@ jobs:
           chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
           "$chrome" --version
           echo "DEOX_BROWSER=$chrome" >> "$GITHUB_ENV"
+      - name: Restore the Jupyter modules
+        id: jupyter
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/jupyter
+          key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
+      - name: The Jupyter modules TestJupyter drives the kernel with
+        # TestJupyter runs `python3 -I`, which ignores user
+        # site-packages, so the modules go into a virtual environment
+        # whose python3 comes first on the PATH. A restored one that no
+        # longer works (the runner's python changed under it) is made
+        # again.
+        run: |
+          venv="$RUNNER_TEMP/jupyter"
+          modules='import jupyter_client, ipykernel'
+          if ! "$venv/bin/python3" -I -c "$modules" 2> /dev/null; then
+            rm -rf "$venv"
+            python3 -m venv "$venv"
+            "$venv/bin/pip" install --quiet -r scripts/ci-jupyter.txt
+          fi
+          echo "$venv/bin" >> "$GITHUB_PATH"
+          "$venv/bin/python3" -I -c "$modules"
       - run: scripts/test.sh ci-job driver
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -272,7 +297,7 @@ jobs:
             command -v "$tool"
           done
           venv="$RUNNER_TEMP/venv"
-          modules='import cryptography, cryptography_vectors, nacl, blake3, argon2, bcrypt, passlib, websockets, h2, hpack, httpx, zlib'
+          modules='import cryptography, cryptography_vectors, nacl, blake3, argon2, bcrypt, passlib, websockets, h2, hpack, httpx, zlib, pyarrow'
           if ! "$venv/bin/python3" -I -c "$modules" 2> /dev/null; then
             rm -rf "$venv"
             python3 -m venv "$venv"
@@ -418,7 +443,8 @@ jobs:
           CI_TEST_LOG: test-macos.log
           # std/gpu links the Vulkan loader, which macOS has only with
           # MoltenVK (docs/gpu.md, step 8).
-          ALLOW_SKIPS: '^TestStdPackages/gpu: '
+          # Valgrind does not run on macOS (TestCtValgrind).
+          ALLOW_SKIPS: '^TestStdPackages/gpu: |^TestCtValgrind: no valgrind'
         run: scripts/ci-test.sh ./internal/testrun -timeout 20m
       - name: The examples' selftests
         if: ${{ !cancelled() }}
@@ -746,7 +772,7 @@ jobs:
       - uses: ./.github/actions/apt
         with:
           name: fast
-          packages: gcc git libssl-dev libsqlite3-dev libvulkan-dev mesa-vulkan-drivers spirv-tools
+          packages: gcc git libssl-dev libsqlite3-dev libvulkan-dev mesa-vulkan-drivers spirv-tools valgrind
       - name: go test
         env:
           ALLOW_SKIPS_EXTRA: '^TestTreeSitter[A-Za-z]+: tree-sitter is not installed'

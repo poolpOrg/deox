@@ -49,6 +49,8 @@ jobs:
     name: prose and editor support
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      heavy: ${{ steps.changes.outputs.heavy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,9 +101,12 @@ jobs:
           retention-days: 7
 
   # The one check main's ruleset requires; ci.yml has a job of the same
-  # name for the pushes it runs for.
+  # name for the pushes it runs for. When a change is ci.yml's too
+  # (heavy), this job takes another name: the ruleset takes the first
+  # "all checks" that passes, and this one would pass in seconds while
+  # ci.yml's tests still run, merging the change before they finish.
   all:
-    name: all checks
+    name: ${{ needs.prose.outputs.heavy == 'true' && 'prose gate (ci.yml decides)' || 'all checks' }}
     if: ${{ always() }}
     needs: [prose]
     runs-on: ubuntu-24.04

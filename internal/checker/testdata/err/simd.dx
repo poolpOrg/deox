@@ -5,7 +5,7 @@
 // or store whose lanes go past a fixed array, a shuffle's lanes that are
 // no literal or not there, and float functions on integer lanes.
 fn widths() {
-    let a: Simd[int, 4] = [1, 2, 3, 4]              // ERROR "int is not a lane type: a lane is i8 to i64, u8 to u64, f32 or f64; write Simd[i64, 4]"
+    let a: Simd[int, 4] = [1, 2, 3, 4]              // ERROR "int is not a lane type: a lane is i8 to i64, u8 to u64, f16, bf16, f32 or f64; write Simd[i64, 4]"
     let b: Simd[f32, 3] = [1.0, 2.0, 3.0]           // ERROR "Simd[f32, 3]: a Simd has a power of two lanes; write Simd[f32, 4] and leave a lane unused"
     let c = Simd[f64, 16].splat(1.0)                // ERROR "Simd[f64, 16] is 1024 bits, and a Simd is at most 512: write Simd[f64, 8], or two of them"
     let d: Mask[string, 4] = Mask[f32, 4].splat(true) // ERROR "string is not a lane type"

@@ -1,0 +1,54 @@
+// The CPU's instructions against the portable compression (docs/
+// hwcrypto.md): the same state from the same blocks, at every offset.
+// Where the CPU has none, or under DEOX_CPU=-sha2, blocks_fast says so
+// and there is nothing to compare.
+
+// The state after the whole blocks of data from at, both ways, or None
+// where the CPU has no instructions.
+fn both_ways(data: string, at: size) -> Option[([8]u32, [8]u32)] {
+    let n = (data.len() - at) / 64
+    let mut fast = new().h
+    if !blocks_fast(&fast, data, at, n) { return None }
+    let mut slow = new().h
+    blocks(&slow, data, at, n)
+    return Some((fast, slow))
+}
+
+@fuzz fn paths_agree(data: string) {
+    for at in 0..4 as size {
+        if at > data.len() { return }
+        if let Some((fast, slow)) = both_ways(data, at) {
+            assert(fast == slow, "the instructions and the portable code agree")
+        }
+    }
+}
+
+@test fn paths_agree_on_lengths_and_offsets() {
+    let mut sb = strbuf()
+    let mut x: u32 = 12345
+    for i in 0..1100 as size {
+        x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
+        sb.push_byte(u8.truncate(x >> 24))
+    }
+    let data = sb.into_string()
+    let lens: [9]size = [0, 63, 64, 65, 127, 128, 200, 1024, 1100]
+    for len in lens {
+        let s = data[0..len].copy()
+        for at in 0..4 as size {
+            if at > len { continue }
+            if let Some((fast, slow)) = both_ways(s, at) {
+                assert(fast == slow, f"the paths agree on {len} bytes from {at}")
+            }
+        }
+        // One block at a time, as a buffered block is.
+        if len >= 64 {
+            let mut m = [16]u32{}
+            for i in 0..16 as size { m[i] = (s[4 * i] as u32 << 24) | (s[4 * i + 1] as u32 << 16) | (s[4 * i + 2] as u32 << 8) | s[4 * i + 3] as u32 }
+            let mut a = new().h
+            let mut b = new().h
+            compress1(&a, m)
+            compress(&b, m)
+            assert(a == b, "compress1 and compress agree")
+        }
+    }
+}

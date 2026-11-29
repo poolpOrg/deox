@@ -1,0 +1,123 @@
+import "encoding/parquet"
+import "io"
+import "math/decimal"
+import "time"
+
+// Written by pyarrow, by scripts/parquet_files.py.
+@embed("testdata/trades.parquet") let pq_trades: string
+@embed("testdata/nested.parquet") let pq_nested: string
+
+struct PqRow {
+    pub id: i64
+    pub qty: Option[i64]
+    pub price: Option[decimal.Decimal]
+    pub rate: Option[f64]
+    pub name: Option[string]
+    pub ok: Option[bool]
+    pub day: Option[time.Date]
+    pub at: Option[time.Date]
+}
+
+@test fn reads_what_pyarrow_wrote() -> Result[(), Error] {
+    let f = read_parquet(io.string_reader(pq_trades), pq_trades.len() as u64)?
+    let mut types = List[string]()
+    for s in f.schema() { types.push(f"{s.name}:{s.kind.name()}") }
+    assert(f.height() == 3 && strings_join(types) == "id:i64 qty:i64 price:decimal[38,2] rate:f64 name:str ok:bool day:datetime[ns, UTC] at:datetime[ns, UTC]", strings_join(types))
+    let rows = f.rows[PqRow]()?
+    let a = rows[0]
+    assert(a.id == 1 && a.qty == Some(10) && (a.rate or 0.0) == 0.1 && (a.name or "") == "EUR" && a.ok == Some(true), "row 0")
+    assert(match a.price {
+        Some(p) => p.format() == "19.99"
+        None    => false
+    }, "price 0")
+    assert(match a.day {
+        Some(d) => d.equals(time.date(2026, 11, 28))
+        None    => false
+    }, "day 0")
+    assert(match a.at {
+        Some(d) => d.unix() == 1764333296
+        None    => false
+    }, "at 0")
+    let b = rows[1]
+    assert(b.qty.is_none() && b.rate.is_none() && (b.name or "") == "été" && b.ok == Some(false) && b.day.is_none(), "row 1")
+    assert(match b.at {
+        Some(d) => d.unix() == 0
+        None    => false
+    }, "at 1")
+    let c = rows[2]
+    assert(c.qty == Some(-3) && c.price.is_none() && (c.rate or 0.0) == 1e300 && c.name.is_none() && c.ok.is_none() && c.at.is_none(), "row 2")
+    assert(match c.day {
+        Some(d) => d.equals(time.date(1969, 12, 31))
+        None    => false
+    }, "day 2")
+    // Only the columns asked for, in their order.
+    let g = read_parquet_columns(io.string_reader(pq_trades), pq_trades.len() as u64, ["name", "id"])?
+    assert(g.width() == 2 && g.columns()[0] == "name" && g.column("id")?.ival(2) == 3, "two columns")
+    return Ok(())
+}
+
+fn strings_join(xs: []string) -> string {
+    let mut sb = strbuf()
+    for i in 0..xs.len() {
+        if i > 0 { sb.push(" ") }
+        sb.push(xs[i])
+    }
+    return sb.into_string()
+}
+
+@test fn parquet_errors() {
+    match read_parquet(io.string_reader(pq_nested), pq_nested.len() as u64) {
+        Ok(_)  => panic("a nested column read")
+        Err(e) => assert(e.message() == "frame: parquet: column \"tags\" is nested (a list or a group); only flat columns are read", e.message())
+    }
+    match read_parquet_columns(io.string_reader(pq_nested), pq_nested.len() as u64, ["id"]) {
+        Ok(f)  => assert(f.height() == 2, "the flat column of a nested file")
+        Err(e) => panic(e.message())
+    }
+    match read_parquet_columns(io.string_reader(pq_trades), pq_trades.len() as u64, ["id", "id"]) {
+        Ok(_)  => panic("a column twice")
+        Err(e) => assert(e.message() == "frame: two columns named \"id\"; rename one first", e.message())
+    }
+    match read_parquet(io.string_reader("not parquet at all"), 18) {
+        Ok(_)  => panic("text read")
+        Err(e) => assert(e.message() == "frame: parquet: the file does not start with PAR1 (at byte 0)", e.message())
+    }
+}
+
+@test fn round_trips_through_parquet() -> Result[(), Error] {
+    let codecs: [3]parquet.Codec = [parquet.Codec.Plain, parquet.Codec.Snappy, parquet.Codec.Zstd]
+    let mut rows = List[Maybe]()
+    rows.push(Maybe{ a: Some(1), b: None, c: Some(5), d: None, e: Some(-3), x: None, y: Some(0.5), ok: Some(false), name: None, price: Some(dec("2.50")), at: None, skipped: None })
+    rows.push(Maybe{ a: None, b: Some(-9000000000), c: None, d: Some(9), e: None, x: Some(0.1 + 0.2), y: None, ok: None, name: Some("été"), price: None, at: Some(time.from_unix_nanos(-1)), skipped: None })
+    rows.push(Maybe{ a: Some(3), b: Some(0), c: Some(0), d: Some(0), e: Some(0), x: Some(1e300), y: Some(3.0), ok: Some(true), name: Some(""), price: Some(dec("-12345678901234567890.123")), at: Some(time.datetime(2026, 11, 28, 12, 34, 56)), skipped: None })
+    let f = from_rows[Maybe](rows)?
+    for codec in codecs {
+        let data = f.to_parquet(codec)?
+        let g = read_parquet(io.string_reader(data), data.len() as u64)?
+        assert(g.format() == f.format() && g.width() == f.width(), g.format())
+        let back = g.rows[Maybe]()?
+        for i in 0..rows.len() {
+            let (a, b) = (rows[i].copy(), back[i].copy())
+            assert(a.a == b.a && a.b == b.b && a.x == b.x && a.ok == b.ok && a.name == b.name, f"row {i}")
+            assert(match (a.price, b.price) {
+                (Some(p), Some(q)) => p.equals(q)
+                (None, None)       => true
+                _                  => false
+            }, f"price {i}")
+            assert(match (a.at, b.at) {
+                (Some(p), Some(q)) => p.equals(q)
+                (None, None)       => true
+                _                  => false
+            }, f"at {i}")
+        }
+    }
+    // What pyarrow wrote, written again, reads back the same.
+    let t = read_parquet(io.string_reader(pq_trades), pq_trades.len() as u64)?
+    let again = t.to_parquet()?
+    let u = read_parquet(io.string_reader(again), again.len() as u64)?
+    assert(u.format() == t.format(), u.format())
+    let mut sink = Sink{ sb: strbuf() }
+    t.write_parquet(&sink)?
+    assert(sink.sb.copy().into_string() == again, "write_parquet writes to_parquet")
+    return Ok(())
+}

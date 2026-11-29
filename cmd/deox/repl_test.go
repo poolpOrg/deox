@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -34,12 +33,10 @@ func TestRepl(t *testing.T) {
 
 // TestJupyter runs editors/jupyter/test_client.py with the driver:
 // the kernel's client of deox repl -json, and the kernel itself through
-// jupyter_client where it is installed, which the script skips, saying
-// so, where it is not.
+// jupyter_client, which CI installs (scripts/ci-jupyter.txt). Where it
+// is not installed the kernel's test is skipped, and so is this one,
+// saying so.
 func TestJupyter(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("inputs are not run on Windows yet (docs/repl.md, step 7)")
-	}
 	py, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("no python3")
@@ -58,4 +55,9 @@ func TestJupyter(t *testing.T) {
 		t.Fatalf("test_client.py: %v\n%s", err, out)
 	}
 	t.Logf("%s", out)
+	// The kernel's own test is a skip of this one, which CI, where the
+	// modules are installed, does not allow (scripts/test.sh).
+	if strings.Contains(string(out), "skipped 'jupyter_client and ipykernel are not installed'") {
+		t.Skip("jupyter_client and ipykernel are not installed: the client was tested, the kernel was not")
+	}
 }

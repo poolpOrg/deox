@@ -1,0 +1,35 @@
+// Under Memcheck (TestCtValgrind, docs/assurance.md): the secrets
+// poisoned, what is public made defined before it is compared.
+import "internal/ct"
+
+import s256 "crypto/sha256"
+import s3 "crypto/sha3"
+import s512 "crypto/sha512"
+
+fn marked[H: hash.Hash + copyable](h: H, k: size, n: size) {
+    let key = ct.bytes(1, k)
+    let msg = ct.bytes(3, n)
+    ct.poison(key)
+    ct.poison(msg)
+    let tag = sum(h, key, msg)
+    ct.unpoison(tag)
+    let mut m = new(h, key)
+    m.update(msg)
+    let again = m.sum()
+    ct.unpoison(again)
+    assert(again == tag, "in pieces as in one")
+    assert(verify(h, key, msg, tag), "a tag verifies")
+    assert(!verify(h, key, msg, ct.bytes(5, tag.len())), "another does not")
+    ct.unpoison(key)
+    ct.unpoison(msg)
+}
+
+@test fn memcheck_tags() {
+    for k in [0, 16, 64, 65, 200] {
+        for n in [0, 1, 64, 129] {
+            marked(s256.hash, k as size, n as size)
+            marked(s512.hash, k as size, n as size)
+            marked(s3.hash, k as size, n as size)
+        }
+    }
+}

@@ -32,7 +32,7 @@ struct Pending {
 }
 
 // A streamed body between the connection's task, which puts what
-// arrives, and the caller's, which reads it and counts in taken what
+// arrives, and the reader's, which reads it and counts in taken what
 // the task is to give back as window.
 struct Feed {
     state: sync.Mutex[Pending]
@@ -67,6 +67,20 @@ fn (f: Feed) end(outcome: own Result[http.Response, Error]) {
         Err(e)   => f.state.lock(fn(p) { p.err = Some(e.copy()) })
     }
     f.poke()
+}
+
+// How a Body reaches the connection's task: nudge ends its wait, and
+// cancels counts the bodies given up, whose own flag says which.
+struct Back {
+    nudge: chan ()
+    cancels: sync.AtomicInt
+}
+
+fn (b: Back) wake() {
+    select {
+        case b.nudge <- (): { }
+        default:            { }
+    }
 }
 
 // Hands a call its outcome: the reply, or the end of the body of one
@@ -200,7 +214,7 @@ pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> Result[(http.R
     let feed = new_feed()
     let gone = sync.atomic(0)
     let head = cc.call(req, stop, Some(feed.copy()), gone.copy())?
-    return Ok((head, Body{ cc: cc.copy(), feed: feed, gone: gone, stop: stop.copy(), held: "", pos: 0, over: false, trailers: http.headers(), owed: 0 }))
+    return Ok((head, new_body(Back{ nudge: cc.nudge.copy(), cancels: cc.cancels.copy() }, feed, gone, stop)))
 }
 
 fn (cc: ClientConn) call(req: http.Request, stop: chan (), feed: own Option[Feed], gone: own sync.AtomicInt) -> Result[http.Response, Error] {
@@ -244,6 +258,10 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
     // for one.
     let mut active = Map[u32, Call]()
     let mut queued = Deque[Call]()
+    // The streaming requests' producers, each in a task of its own, and
+    // what they make.
+    let mut pulls = Map[u32, Pull]()
+    let made = chan Out(16)
     let mut seen_cancels = 0
     let mut busy_at = time.now()
     c.start()
@@ -272,9 +290,43 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
             let call = queued.pop_front() or break
             if call.gone.load() != 0 { continue }
             match c.open_stream(call.req, call.feed != None) {
-                Ok(id) => active.insert(id, call)
+                Ok(id) => {
+                    if call.req.is_streaming() {
+                        let p = Pull{ more: chan ()(1), quit: chan ()(1) }
+                        spawn pull_request(call.req.copy(), id, made.copy(), p.more.copy(), p.quit.copy(), cc.gone.copy(), cc.nudge.copy())
+                        pulls.insert(id, p)
+                    }
+                    active.insert(id, call)
+                }
                 Err(e) => call.reply <- Err(e)
             }
+        }
+        // A request's pieces as its producer makes them, each asked for
+        // once the one before is out; a stream that is over stops it.
+        loop {
+            select {
+                case m := <-made:
+                    match own (m or break) {
+                        Piece(id, data)    => {
+                            if pulls.contains(id) { discard c.give(id, data) }
+                        }
+                        End(id, failed, _) => {
+                            if let Some(p) = pulls.remove(id) {
+                                p.stop()
+                                c.finish_feed(id, failed, http.headers())
+                            }
+                        }
+                        _                  => { }
+                    }
+                default:
+                    break
+            }
+        }
+        while let Some(id) = c.starved.pop_front() {
+            if let Some(p) = pulls.remove(id) { p.stop() }
+        }
+        while let Some(id) = c.hungry.pop_front() {
+            if pulls.contains(id) { pulls[id].go() }
         }
         // The heads of streamed responses go back as send's replies
         // do, and their bodies' pieces to their feeds; a reader's
@@ -339,7 +391,7 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
             if !c.has_output() { break }
             continue
         }
-        if c.has_output() || c.done.len() > 0 || c.heads.len() > 0 || c.pieces.len() > 0 { continue }
+        if c.has_output() || c.done.len() > 0 || c.heads.len() > 0 || c.pieces.len() > 0 || c.hungry.len() > 0 || c.starved.len() > 0 { continue }
         // What the server sends, or a nudge: a request, a caller that
         // gave up, a close, the clock.
         if look(&s, &c, cc.nudge) < 0 { break }
@@ -365,15 +417,71 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
         if let Some(call) = active.remove(id) { deliver(call, Err(Closed(code: c.dead_code, what: c.dead_why.copy()))) }
     }
     while let Some(call) = queued.pop_front() { call.reply <- Err(Unprocessed) }
+    for id in pulls.keys() {
+        if let Some(p) = pulls.remove(id) { p.stop() }
+    }
     close(cc.gone)
     hang_up(s)
 }
 
-/// The body of a response that open returned, read as it arrives over
-/// its stream. It is an io.Reader. Dropping it before its end resets
-/// the stream.
+// A streaming request's producer, seen from the connection's task:
+// more says to make the next piece, quit is the producer's stop.
+struct Pull {
+    more: chan ()
+    quit: chan ()
+}
+
+fn (p: Pull) go() {
+    select {
+        case p.more <- (): { }
+        default:           { }
+    }
+}
+
+fn (p: Pull) stop() {
+    close(p.more)
+    close(p.quit)
+}
+
+// The producer of a streaming request in a task of its own: a piece
+// each time more receives, until it closes or the connection is gone.
+fn pull_request(req: own http.Request, id: u32, made: own chan Out, more: own chan (), quit: own chan (), gone: own chan (), nudge: own chan ()) {
+    let back = Back{ nudge: nudge, cancels: sync.atomic(0) }
+    loop {
+        select {
+            case go := <-more:
+                if go == None { return }
+            case <-gone:
+                return
+        }
+        let out = match req.produce(quit) {
+            Ok(got) => match got {
+                Some(data) => Out.Piece(id: id, data: data.copy())
+                None       => Out.End(id: id, failed: false, trailers: http.headers())
+            }
+            Err(_)  => Out.End(id: id, failed: true, trailers: http.headers())
+        }
+        let last = match out {
+            Piece(_, _) => false
+            _           => true
+        }
+        select {
+            case made <- out:
+                back.wake()
+            case <-gone:
+                return
+        }
+        if last { return }
+    }
+}
+
+/// A body read as it arrives over its stream: a response's that
+/// ClientConn.open returned, or a request's that a StreamHandler is
+/// given. It is an io.Reader. Dropping a response's before its end
+/// resets the stream; dropping a request's lets the rest of it go
+/// unread.
 pub struct Body {
-    cc: ClientConn
+    back: Back
     feed: Feed
     gone: sync.AtomicInt
     stop: chan ()
@@ -384,6 +492,10 @@ pub struct Body {
     trailers: http.Headers
     // Read and not yet told to the connection's task.
     owed: int
+}
+
+fn new_body(back: own Back, feed: own Feed, gone: own sync.AtomicInt, stop: chan ()) -> Body {
+    return Body{ back: back, feed: feed, gone: gone, stop: stop.copy(), held: "", pos: 0, over: false, trailers: http.headers(), owed: 0 }
 }
 
 // What a read finds in a feed.
@@ -397,8 +509,8 @@ enum Step {
 /// Up to max bytes of the body, waiting for at least one; "" at its
 /// end. A stream that ends short, by a reset or the end of the
 /// connection, fails with the error that ended it; stop, receiving or
-/// closing while a read waits, with http's Cancelled, and the stream
-/// is reset.
+/// closing while a read waits, with http's Cancelled, and the body is
+/// given up as a drop gives it up. A request's stop is the server's.
 pub fn (b: mut Body) next(max: size) -> Result[string, Error] {
     if max == 0 { return Ok("") }
     loop {
@@ -412,7 +524,7 @@ pub fn (b: mut Body) next(max: size) -> Result[string, Error] {
             if b.owed * 2 >= default_window {
                 discard b.feed.taken.add(b.owed)
                 b.owed = 0
-                b.cc.wake()
+                b.back.wake()
             }
             return Ok(out)
         }
@@ -441,7 +553,7 @@ pub fn (b: mut Body) next(max: size) -> Result[string, Error] {
                 if b.owed > 0 {
                     discard b.feed.taken.add(b.owed)
                     b.owed = 0
-                    b.cc.wake()
+                    b.back.wake()
                 }
                 select {
                     case <-b.feed.ready:
@@ -484,14 +596,14 @@ pub fn (b: Body) trailers() -> http.Headers {
 fn (b: mut Body) cancel() {
     b.over = true
     b.gone.store(1)
-    discard b.cc.cancels.add(1)
-    b.cc.wake()
+    discard b.back.cancels.add(1)
+    b.back.wake()
 }
 
 fn (b: own Body) drop() {
     if !b.over {
         b.gone.store(1)
-        discard b.cc.cancels.add(1)
-        b.cc.wake()
+        discard b.back.cancels.add(1)
+        b.back.wake()
     }
 }

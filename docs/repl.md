@@ -1,9 +1,8 @@
 # A REPL: a design sketch
 
 Status: a sketch, not a decision; steps 1 to 6 of "How it would be
-built" are done, but for `^C` while an input runs and Jupyter in CI,
-and their *Done*
-paragraphs say what was built and how it is tested. It is
+built" are done, and step 7 is built and waits on a run on Windows.
+Their *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether a compiled language with ownership can
 offer `deox repl`: evaluate declarations, statements and expressions
 one input at a time, keep what they define, and show each value with
@@ -235,9 +234,10 @@ may have written a file or sent a request, and repeating it is the
 user's choice. `:replay` runs the dropped inputs again, in order, for
 a session where that is safe.
 
-An interrupt while an input runs (`^C`) goes to the host. What it does
-there is an open question (below); at the prompt it clears the input
-being typed, as a shell does.
+An interrupt while an input runs (`^C`) goes to the host, and ends
+it: the session restarts as after a panic, and `:replay` brings the
+values back. At the prompt it clears the input being typed, as a shell
+does.
 
 ## The fast path
 
@@ -461,8 +461,7 @@ In order, each step shipping on its own:
    of a session, the message for a gone value, `:replay` of a session
    that prints.
 
-   *Done*, but for what `^C` does while an input runs, which waits on
-   the open question below (asked on #82). A host that ends, by a panic
+   *Done.* A host that ends, by a panic
    or a signal, leaves the session with its declarations and none of
    its values: the driver says `the session restarted:`, names the
    values that were live, and keeps the inputs of statements it had
@@ -484,8 +483,12 @@ In order, each step shipping on its own:
    it drops the input being typed and asks again; while an input runs
    it is the host's, which has the terminal's process group and ends
    by the signal's default action, so the session restarts as after a
-   panic, and the driver drops its own copy. Which of the two answers
-   of the open question that should be is left to it.
+   panic, and the driver drops its own copy. That is the answer the
+   author chose on #82 for the open question below: ending the host
+   stops any input, a loop that never checks a context included, and
+   the restart says what is gone and `:replay` brings it back.
+   Cancelling the input's task first, with a second `^C` ending the
+   host, may come later.
 
    Tests: `TestRestart` in `internal/repl`, three sessions with a
    panic in the middle, the panic's trace left out of what is
@@ -582,7 +585,10 @@ In order, each step shipping on its own:
    `internal/repl`; the kernel driven by `jupyter_client` when it is
    installed, a skip saying so otherwise, and CI installing it.
 
-   *Done*, but for CI installing Jupyter, which is asked on #82.
+   *Done.* CI installs `jupyter_client` and `ipykernel` in the
+   `driver` job, pinned in `scripts/ci-jupyter.txt` and cached as
+   `scripts/ci-requirements.txt`'s modules are, as the author chose on
+   #82.
    `deox repl -json` is `RunJSON` (`internal/repl/json.go`): one JSON
    object a line each way. A request is `{"input": TEXT}`, a cell,
    whose lines are read as typed ones are, so a cell may hold a
@@ -619,18 +625,51 @@ In order, each step shipping on its own:
    command, an interrupt of a loop followed by `:replay`, and the end
    of the session; and the kernel through `jupyter_client`, a cell's
    streams and result and a cell with an error, skipped, saying so,
-   where `jupyter_client` and `ipykernel` are not installed, as they
-   are not in CI yet.
+   where `jupyter_client` and `ipykernel` are not installed. That skip
+   is `TestJupyter`'s own, which CI does not allow.
 7. **Windows.** A DLL cannot leave symbols undefined: the host exports
    an import library that each input links against. Test: the step 2
    sessions under the Windows job.
 
+   *Done*, but not yet run on Windows: no Windows machine was at hand,
+   and the Windows job runs on the `platforms` workflow, not on pull
+   requests, so the sessions wait on a `platforms` run. With MinGW,
+   the host is linked with `-Wl,--export-all-symbols` and
+   `-Wl,--out-implib`, and each input is a DLL linked with `-shared`
+   against that import library, which names the executable as the
+   module it imports from. So both are linked under their final names
+   in a directory of their own and renamed into place, the library
+   first. The host loads the DLL with `LoadLibraryA` and finds
+   `dx_repl_enter` with `GetProcAddress`. A Windows process inherits
+   no descriptor beyond its standard three, so the two command pipes
+   are inherited handles (`AdditionalInheritedHandles`), named in
+   `DEOX_REPL_IN` and `DEOX_REPL_OUT`, which the host turns into
+   descriptors with `_open_osfhandle` (`internal/repl/pipes_windows.go`,
+   `runtime/deox_repl.c`). An interrupt ends the host with
+   `TerminateProcess`, since Windows sends no signal to another
+   process. At the console, `^C` reaches every process attached to it:
+   the runtime's default handler ends the host, and the driver's own
+   handler keeps it alive. Nothing else differs from the other systems.
+   An interrupt that comes while an input is still checked or compiled,
+   which on a busy machine is seconds, used to find no input running
+   and be lost, leaving a loop to run forever: it now marks the input,
+   which is dropped before it runs (`[n]: interrupted before it ran`),
+   and an interrupt between inputs does nothing.
+
+   Tests: the `platforms` workflow's Windows suite now runs
+   `./internal/repl`, every session of steps 2 to 6, and its
+   `./cmd/deox` entry runs `TestRepl` and `TestJupyter` with their
+   inputs run. Until a run of it passes, this step is not ticked on
+   #82. `TestInterruptPhases` in `internal/repl` checks the interrupt of
+   an input being built.
+
 ## Open questions
 
-- **Interrupting an input.** `^C` while an input loops forever: end
-  the host (the session's values are lost, as after a panic), or
-  cancel the input's task (docs/scopes.md), which only a task that
-  checks its context notices. A second `^C` could end the host.
+- **Interrupting an input.** Settled on #82: `^C` while an input
+  runs ends the host, and the session's values are lost, as after a
+  panic. Cancelling the input's task first (docs/scopes.md), which
+  only a task that checks its context notices, with a second `^C`
+  ending the host, may come later.
 - **Line editing.** History and editing want a terminal in raw mode;
   the module has no dependency, and `rlwrap deox repl` works today.
   Whether the driver grows its own line editor, and completion from
