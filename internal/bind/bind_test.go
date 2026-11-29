@@ -34,3 +34,30 @@ func TestParseType(t *testing.T) {
 		t.Error("const char * points at a const char")
 	}
 }
+
+// TestVectorType: the SIMD vectors clang spells, and what is not one.
+func TestVectorType(t *testing.T) {
+	for in, want := range map[string]struct {
+		n    int
+		elem string
+	}{
+		"__attribute__((__vector_size__(4 * sizeof(float)))) float": {4, "float"},
+		"__attribute__((neon_vector_type(4))) float":                {4, "float"},
+		"__attribute__((neon_polyvector_type(16))) poly8_t":         {16, "poly8_t"},
+		"int __attribute__((ext_vector_type(4)))":                   {4, "int"},
+	} {
+		n, elem, ok := vectorType(in)
+		if !ok || n != want.n || elem != want.elem {
+			t.Errorf("%q: %d %q %v, want %d %q", in, n, elem, ok, want.n, want.elem)
+		}
+	}
+	for _, in := range []string{
+		"float",
+		"__attribute__((__vector_size__(4 * sizeof(float)))) float *",
+		"__attribute__((__vector_size__(4 * sizeof(float)))) float (float)",
+	} {
+		if _, _, ok := vectorType(in); ok {
+			t.Errorf("%q is read as a vector", in)
+		}
+	}
+}
