@@ -864,6 +864,12 @@ func (l *llGen) allocaFor(t types.Type, what string) string {
 		return l.allocaPlain(l.mem(t), a, what)
 	}
 	lo := l.layoutOf(t)
+	if lanesOnly(t) {
+		// Vectors, which have nothing to drop and which the panic
+		// handler never reads: kept out of the frame, where LLVM
+		// could not hold them in registers (llvmsimd.go).
+		return l.allocaPlain(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
+	}
 	return l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
 }
 
@@ -874,6 +880,11 @@ func (l *llGen) allocaVar(t types.Type, v *types.Var, what string) string {
 	if l.isScalar(t) && (!isTrivial(t) || (v != nil && l.fn.deferVars[v])) {
 		_, a := l.scalarLayout(t)
 		return l.alloca(l.mem(t), a, what)
+	}
+	if v != nil && l.fn.deferVars[v] && !l.isScalar(t) {
+		// A defer's, which the handler reaches: in the frame.
+		lo := l.layoutOf(t)
+		return l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
 	}
 	return l.allocaFor(t, what)
 }
