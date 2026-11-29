@@ -1,0 +1,9 @@
+import "dom"
+
+extern "js" fn now_ms() -> f64
+
+fn main() {
+    let mut t = 0.0
+    unsafe { t = now_ms() }
+    dom.body().set_attr("data-t", f"{t}")
+}

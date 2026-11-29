@@ -114,3 +114,39 @@ func TestAuditGrants(t *testing.T) {
 		}
 	}
 }
+
+// TestAuditJS audits a page program (docs/js.md): its extern "js"
+// function is listed for wasi/wasm32 alone, with the file the page
+// loads it from, and std/dom is charged ffi where it is named.
+func TestAuditJS(t *testing.T) {
+	t.Parallel()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	if code := audit(std, "testdata/audit/page", false, &out, &errs); code != 0 {
+		t.Fatalf("deox audit: exit %d\n%s", code, errs.String())
+	}
+	path := filepath.Join("testdata", "audit", "page.golden")
+	if *updateAudit {
+		if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != string(want) {
+		t.Errorf("deox audit differs from %s (go test ./cmd/deox -run TestAuditJS -update-audit rewrites it):\n%s", path, out.String())
+	}
+	for _, line := range []string{
+		`extern "js" fn now_ms, from example.com/page/page_wasi.js (wasi)`,
+		"dom.body (wasi)",
+	} {
+		if !strings.Contains(string(want), line) {
+			t.Errorf("the audit has no %q", line)
+		}
+	}
+}
