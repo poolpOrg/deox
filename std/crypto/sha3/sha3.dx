@@ -35,16 +35,19 @@
 // stronger than the function's level: 128 bits for SHAKE128, 256 for
 // SHAKE256.
 //
-// This is portable code over 64-bit lanes with the round of
-// Keccak-f[1600] written out and the 25 lanes held in locals; it uses
-// no SIMD. Its control flow and memory access depend on the lengths of
+// Where the processor has ARMv8.2's SHA3 instructions, the permutation
+// runs on them (docs/hwcrypto.md). Otherwise this is portable code over
+// 64-bit lanes with the round of Keccak-f[1600] written out and the 25
+// lanes held in locals; it uses no SIMD. Its control flow and memory access depend on the lengths of
 // its inputs and never on their bytes: the permutation is xors,
 // rotations and bitwise logic, with no table indexed by data and no
 // branch on data. The state is held as secrets (`Secret[u64]` lanes),
 // so the checker holds the permutation to that, and is wiped where a
 // hasher, a Shake or an Output ends; the `_secret` forms feed it and
 // read it without the secret ever being public. The public outputs
-// leave through one `declassify`, in `public_lane`.
+// leave through one `declassify`, in `public_lane`, and on the
+// instructions the state through one more, in `lane`, where it enters
+// vectors, which hold no secrets yet.
 import "encoding/binary"
 import "encoding/hex"
 import "io"
@@ -81,12 +84,13 @@ let round_constants: [24]u64 = [
     0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
 ]
 
-// keccak applies Keccak-f[1600] to the state, lane (x, y) at index
-// x + 5y. The lanes live in locals for the 24 rounds and a round is
+// keccak_portable applies Keccak-f[1600] to the state, lane (x, y) at
+// index x + 5y; keccak is it, or the CPU's instructions where it has
+// them (sha3_arm64.dx). The lanes live in locals for the 24 rounds and a round is
 // written out: the column parities and what theta xors into each
 // column; each lane xored, rotated and moved to its place (theta, rho
 // and pi in one step); chi along each row; the round constant.
-fn keccak(a: mut [25]Secret[u64]) {
+fn keccak_portable(a: mut [25]Secret[u64]) {
     let mut a0 = a[0]
     let mut a1 = a[1]
     let mut a2 = a[2]

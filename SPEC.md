@@ -2082,9 +2082,9 @@ time, `@ct_test` (§8.5). `poly1305`, `chacha20`, the bitsliced
 secrets, and each package's doc counts its `declassify` calls, and
 secrets cross into foreign code by pointers to them. `chacha20`'s
 rounds on four blocks in `Simd[u32, 4]` take its state through a
-`declassify`, and so do `aes`'s round keys where they enter the
-lanes of the CPU's instructions (docs/hwcrypto.md): a vector holds
-no secrets yet (docs/secrets.md, open questions).
+`declassify`, and so do `aes`'s round keys and `sha3`'s state where
+they enter the lanes of the CPU's instructions (docs/hwcrypto.md): a
+vector holds no secrets yet (docs/secrets.md, open questions).
 
 ## 5. Strings
 
