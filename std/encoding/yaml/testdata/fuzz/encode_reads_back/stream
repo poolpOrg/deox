@@ -1,0 +1,9 @@
+%YAML 1.2
+---
+a: &a [1, 2.5, .inf, ~, yes, 0o17]
+b: *a
+c: >-
+  folded
+  text
+...
+--- 'two'

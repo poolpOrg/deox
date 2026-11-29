@@ -1,3 +1,5 @@
+import "crypto/internal/aesgcm_hw"
+
 // The CPU's carry-less multiplication against mix (docs/hwcrypto.md,
 // step 6): the same GHASH state from both, over every length and
 // offset, from a state that is not zero. Where the CPU has none, or
@@ -28,7 +30,8 @@ fn portable(c: Cipher, start: [2]u64, data: string, at: size) -> [2]u64 {
 fn hw_path(c: Cipher, start: [2]u64, data: string, at: size) -> [2]u64 {
     let mut y = start
     let n = (data.len() - at) / 16
-    let wide = ghash_wide(c.wide, &y, data, at, n)
+    let mut wide: size = 0
+    if let Some(p) = c.wide { wide = aesgcm_hw.ghash(p, &y, data, at, n) }
     ghash_hw(c.hp, &y, data, at + 16 * wide, n - wide)
     return y
 }
@@ -70,4 +73,107 @@ fn agree(key: string, data: string, at: size) {
     assert(c.hp[2][0] == y[0] && c.hp[2][1] == y[1], "H^3")
     c.mix(&y, 0, 0)
     assert(c.hp[3][0] == y[0] && c.hp[3][1] == y[1], "H^4")
+}
+
+// seal, which on the 512-bit instructions runs CTR and GHASH in one
+// loop, against the construction it replaced: CTR over the zero block
+// and the plaintext, then the tag over the ciphertext.
+fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> string {
+    let (high, low) = c.first_block(nonce)
+    let stream = c.ctr32(high, low, zero_block + plaintext) or panic("ctr32")
+    let ciphertext = stream[16..]
+    return ciphertext + c.tag(stream[..16], ciphertext, aad)
+}
+
+@test fn seal_agrees_with_two_passes() {
+    let sizes: [3]size = [16, 24, 32]
+    let lens: [46]size = [
+        0,
+        1,
+        15,
+        16,
+        17,
+        255,
+        256,
+        257,
+        511,
+        512,
+        513,
+        767,
+        768,
+        1024,
+        1100,
+        2,
+        31,
+        32,
+        33,
+        63,
+        64,
+        65,
+        127,
+        128,
+        129,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800,
+        900,
+        1000,
+        1023,
+        1025,
+        1040,
+        1056,
+        1072,
+        1088,
+        1095,
+        3,
+        5,
+        7,
+        9,
+        11,
+    ]
+    for kl in sizes {
+        let c = new(noise_bytes(u32.truncate(kl), kl)) or panic("key")
+        for len in lens {
+            for al in [0, 5, 16, 40] {
+                let pt = noise_bytes(u32.truncate(len + 7), len)
+                let aad = noise_bytes(u32.truncate(al + 3), al as size)
+                let nonce = noise_bytes(u32.truncate(len), 12)
+                let sealed = c.seal(nonce, pt, aad) or panic("seal")
+                assert(sealed == two_passes(c, nonce, pt, aad), f"seal of {len} bytes with {al} of aad under a key of {kl}")
+                assert((c.open(nonce, sealed, aad) or "") == pt, "and open")
+            }
+        }
+        // A nonce of another length, hashed to a counter block.
+        let pt = noise_bytes(9, 1000)
+        let odd = noise_bytes(10, 20)
+        assert((c.seal(odd, pt, "") or "") == two_passes(c, odd, pt, ""), "seal under a 20-byte nonce")
+    }
+}
+
+// The stitched loop stops where the low 32 bits of the counter would
+// wrap, and the rest goes on from there.
+@test fn seal_stops_where_the_counter_wraps() {
+    let c = new(noise_bytes(1, 16)) or panic("key")
+    let data = noise_bytes(2, 1024)
+    if let Some(k) = c.keys {
+        if let Some(p) = c.wide {
+            let high = 0x0102_0304_0506_0708 as u64
+            let low = 0x1111_1111_FFFF_FFE0 as u64
+            let mut y: [2]u64 = [0, 0]
+            let mut out = strbuf()
+            let done = aesgcm_hw.seal(k, p, high, low, &y, data, &out)
+            assert(done == 0 || done == 512, f"{done} bytes before the wrap of 32 blocks")
+            if done > 0 {
+                let want = c.ctr32(high, low, data[..done]) or panic("ctr32")
+                assert(out.into_string() == want, "the ciphertext before the wrap")
+                let mut y2: [2]u64 = [0, 0]
+                c.absorb(&y2, want)
+                assert(y[0] == y2[0] && y[1] == y2[1], "and its GHASH")
+            }
+        }
+    }
 }

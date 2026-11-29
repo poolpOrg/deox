@@ -1,0 +1,17 @@
+@build(os != "none")
+
+// Writing a chart to a file, where there are files: not in a build
+// for a kernel or firmware.
+
+import "os"
+import "strings"
+
+/// The chart written to path, as SVG; the extension must be .svg.
+pub fn (c: Chart) write(path: string) -> Result[(), Error] {
+    if !strings.ends_with(path, ".svg") { return Err(Extension(path.copy())) }
+    let text = c.svg()?
+    match os.write_file(path, text) {
+        Ok(_)  => return Ok(())
+        Err(e) => return Err(Write(path.copy(), e.message()))
+    }
+}

@@ -1,8 +1,8 @@
 # Crypto at hardware speed: a design sketch
 
-Status: built. Steps 1 to 8 of "How it would be built" are done, and
-their *Done* paragraphs say what was built and how it is tested; steps
-9 and 10, #456's, are not. It is
+Status: built. Steps 1 to 9 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested; step
+10, #456's last, is not. It is
 written to find out whether the standard library's hashes and ciphers
 can use the instructions processors have for them, SHA-NI, AES-NI and
 PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
@@ -704,6 +704,42 @@ After #72, #456 carries three more steps:
 9. **Stitching.** CTR and GHASH in one loop over the wide registers, as
    OpenSSL does. Measured in bench/RESULTS.md against OpenSSL on the
    same machine.
+
+   *Done.* The wide kernels of step 8 are std/crypto/internal/aesgcm_hw
+   now, with the stitched one, so that std/crypto/aes's CTR and
+   std/crypto/aesgcm's seal, open and GHASH share them without a public
+   API, as the user chose on #456: an internal package, which only
+   std/crypto and below may import. It expands its own round keys from
+   the key, the FIPS 197 expansion with AESKEYGENASSIST's S-box, so
+   neither package reads the other's; `keys` and `powers` make opaque
+   `Keys` and `Powers`, None without the instructions, and `reduce`,
+   the end of every GHASH of std, is its. `seal512` encrypts sixteen
+   counter blocks a turn and, between the first four rounds, multiplies
+   the sixteen ciphertext blocks before them by H^16 down to H, then
+   reduces once, so that the AES and the carry-less units work at
+   once; it stops before the low 32 bits of GCM's counter would wrap,
+   and the reduction and the appends are written in it, four groups to
+   an append, since a call costs a `vzeroupper`. aesgcm's `seal` from
+   256 bytes up encrypts the tag's mask block alone and writes the
+   ciphertext straight into its result, which the tag ends, where it
+   copied the message twice; below that, one pass of CTR over the zero
+   block and the message is still cheaper. `open` keeps its two passes,
+   GHASH over the ciphertext and then CTR, each on the wide kernels, so
+   that nothing is decrypted before the tag is checked. Tested by
+   aesgcm_hw's own tests, the key expansion against FIPS 197's appendix
+   A in every lane and the stitched seal against `ctr` then `ghash` at
+   every number of groups to eight; by aesgcm's
+   `seal_agrees_with_two_passes`, the seal against the construction it
+   replaced at 46 lengths to 1,100 bytes, four lengths of associated
+   data, both kinds of nonce and the three key sizes, and
+   `seal_stops_where_the_counter_wraps`; the stitched kernel without
+   the fold of the state fails them; under `TestCpuKernels` with
+   `-avx512` and `none` too; and by `TestWideKernelsRegisters`, which
+   finds `seal512`'s VAESENC and VPCLMULQDQ on zmm registers. AES-128-GCM
+   seal runs at 8.0 GB/s at 16 KiB under gcc and 9.5 under the LLVM
+   backend, from 7.6 and 7.5, and at 5.1 and 5.7 GB/s at 1 MiB, from 4.0
+   and 2.1, with OpenSSL 3.3 times ahead at 16 KiB and 5.3 to 5.9 at
+   1 MiB (bench/RESULTS.md, "AES-GCM stitched").
 10. **SHA-512 on Intel.** VSHA512RNDS2, once an intrinsic or the inline
    assembly of #64 can reach it, tested as step 7.
 
