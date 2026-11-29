@@ -186,16 +186,16 @@ func TestBuildConditionMatrix(t *testing.T) {
 // reason, for every target alike, so a typo never silently drops a file.
 func TestBuildConditionErrors(t *testing.T) {
 	cases := map[string]string{
-		`os == "linx"`:                   `unknown operating system "linx"`,
-		`arch == "x86_64"`:               `unknown architecture "x86_64"`,
-		`libc == "musl"`:                 "unknown name libc",
-		`os == arch`:                     "not a build condition",
-		`os`:                             "not a build condition",
-		`"linux"`:                        "not a build condition",
-		`os < "linux"`:                   "not a build condition",
-		`true`:                           "not a build condition",
-		`os == "linux" || arch == "arm"`: `unknown architecture "arm"`,
-		`os == "darwin" && os == "beos"`: `unknown operating system "beos"`,
+		`os == "linx"`:                     `unknown operating system "linx"`,
+		`arch == "x86_64"`:                 `unknown architecture "x86_64"`,
+		`libc == "musl"`:                   "unknown name libc",
+		`os == arch`:                       "not a build condition",
+		`os`:                               "not a build condition",
+		`"linux"`:                          "not a build condition",
+		`os < "linux"`:                     "not a build condition",
+		`true`:                             "not a build condition",
+		`os == "linux" || arch == "sparc"`: `unknown architecture "sparc"`,
+		`os == "darwin" && os == "beos"`:   `unknown operating system "beos"`,
 	}
 	for _, tg := range target.All() {
 		for cond, want := range cases {
