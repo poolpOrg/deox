@@ -1,9 +1,9 @@
 # Commands as literals: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
-built", streams and pipelines in the library, the literal, script
-mode, the script cache and reaping without polling, are done; step 6,
-the lint, is not. It is written to find out whether deoxlang can
+Status: built. The six steps of "How it would be built", streams
+and pipelines in the library, the literal, script mode, the script
+cache, reaping without polling and the lint for shells within, are
+done; what is left is under "Open questions". It is written to find out whether deoxlang can
 replace a shell script for the work shell scripts are used for,
 running other programs and wiring them together, with shell injection
 impossible by construction and a failed command an error that `?` can
@@ -514,6 +514,31 @@ Each step stands alone, with its own test:
 6. **The lint for shells within.** The warning of the section above,
    and `process.quote`. Test: the warning for `sh -c {x}` and `ssh {h}
    {x}`, none for `sh -c 'echo hi'`.
+   *Done.* This is the compiler's first warning, and with it the
+   class: `Info.Warnings`, printed by `deox check`, `build` and `run`
+   as `FILE:LINE:COL: warning: ...` without failing them, and a
+   diagnostic of severity Warning in the language server (SPEC §10).
+   internal/checker/cmdlint.go looks through each stage for a shell,
+   `sh`, `bash`, `dash`, `zsh`, `ksh`, `mksh` or `ash` by the last
+   element of its path, and takes the word after `-c` or a cluster
+   holding `c` as the script; for `ssh` it skips the options, with the
+   value of those that take one, then the host, and takes every word
+   after it. An interpolation in such a word is the warning, which
+   names `process.quote` with the interpolation as written, unless
+   it is a call of `process.quote` or an f-string whose
+   interpolations all are. `process.quote` is deoxlang in process.dx:
+   the value in single quotes, each `'` in it written `'\''`. Tests:
+   `TestCmdShellLint` (internal/checker) has the warning and its
+   position for `sh -c {x}`, `bash -ec`, `sudo -u app sh -c`, `ssh {h}
+   {x}` and a spread after `ssh -p 2222 -o ...`, and none for `sh -c
+   'echo hi'`, the arguments after a script, a quoted value alone or
+   in an f-string, the host, `echo sh {x}` and `grep -c {x}`;
+   `TestCmdShellWarning` (cmd/deox) runs `deox check` and `deox run`
+   on one, which print it and succeed; `TestDiagnostics`
+   (internal/lsp) has it as a warning at the interpolation;
+   `quote_is_read_back_by_a_shell_as_it_is` (posix_test.dx) passes
+   fifteen values, quotes, `$`, backquotes, newlines and an empty one
+   among them, through `sh -c "printf %s ..."` and gets each back.
 
 ## Open questions
 

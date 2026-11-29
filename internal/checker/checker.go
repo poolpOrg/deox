@@ -482,6 +482,17 @@ func (c *Checker) errorf(pos token.Pos, format string, args ...any) {
 	c.errors = append(c.errors, &Error{File: c.file, Pos: pos, Msg: fmt.Sprintf(format, args...)})
 }
 
+// warnf records a warning, once however often the code is checked.
+func (c *Checker) warnf(pos token.Pos, format string, args ...any) {
+	w := &Error{File: c.file, Pos: pos, Msg: fmt.Sprintf(format, args...)}
+	for _, o := range c.info.Warnings {
+		if *o == *w {
+			return
+		}
+	}
+	c.info.Warnings = append(c.info.Warnings, w)
+}
+
 // fixf records an error with the fix it spells out; a nil fix records
 // the error alone.
 func (c *Checker) fixf(pos token.Pos, fix *token.Fix, format string, args ...any) {

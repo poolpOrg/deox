@@ -98,6 +98,7 @@ func check(name string, src []byte) *checker.Info {
 	} else {
 		info, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
 	}
+	printWarnings(info)
 	for _, e := range errs {
 		fmt.Fprintln(os.Stderr, e)
 	}
@@ -106,6 +107,17 @@ func check(name string, src []byte) *checker.Info {
 		os.Exit(1)
 	}
 	return info
+}
+
+// printWarnings prints what the checker warned of, which fails nothing
+// (SPEC §10, Warnings).
+func printWarnings(info *checker.Info) {
+	if info == nil {
+		return
+	}
+	for _, w := range info.Warnings {
+		fmt.Fprintf(os.Stderr, "%s:%s: warning: %s\n", w.File, w.Pos, w.Msg)
+	}
 }
 
 // generate checks the package at name and returns the whole program as
@@ -1497,19 +1509,7 @@ func main() {
 			os.Exit(1)
 		}
 	case "check":
-		var errs []*checker.Error
-		if src == nil {
-			_, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot(), Target: tgt}, name)
-		} else {
-			_, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
-		}
-		for _, e := range errs {
-			fmt.Fprintln(os.Stderr, e)
-		}
-		if len(errs) > 0 {
-			fmt.Fprintf(os.Stderr, "%d error(s)\n", len(errs))
-			os.Exit(1)
-		}
+		check(name, src)
 		fmt.Println("ok")
 	case "emit":
 		if backend == "llvm" {
