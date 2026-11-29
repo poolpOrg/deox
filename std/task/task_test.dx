@@ -512,3 +512,44 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
     }
     return Ok
 }
+
+// A task sees its scope's deadline, the earlier of its own and the
+// one it inherits, and none outside a scope or in a scope without one.
+@test fn a_task_reads_its_deadline() {
+    assert(deadline() == None, "no deadline outside a scope")
+    with s = Scope[Fail].new() {
+        s.start(fn() -> Result[int, Fail] {
+            assert(deadline() == None, "none in a scope without one")
+            return Ok(0)
+        })
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(e.message())
+        }
+    }
+    let before = time.unix_nanos()
+    with outer = Scope[Fail].new() {
+        outer.within(time.hours(1))
+        outer.start(fn() -> Result[int, Fail] {
+            let at = deadline() or panic("the scope's deadline")
+            assert(at >= before + time.hours(1) as int && at <= time.unix_nanos() + time.hours(1) as int, "an hour from the start")
+            with inner = Scope[Fail].new() {
+                inner.within(time.minutes(1))
+                inner.start(fn() -> Result[int, Fail] {
+                    let near = deadline() or panic("the inner deadline")
+                    assert(near < at, "the inner, earlier deadline")
+                    return Ok(0)
+                })
+                match inner.wait() {
+                    Ok(_)  => { }
+                    Err(e) => panic(e.message())
+                }
+            }
+            return Ok(0)
+        })
+        match outer.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(e.message())
+        }
+    }
+}
