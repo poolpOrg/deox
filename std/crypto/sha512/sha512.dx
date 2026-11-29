@@ -24,7 +24,9 @@
 // password needs pbkdf2 or better. `sum(key + msg)` with the full
 // 64-byte digest is not a MAC either; hmac is.
 //
-// This is portable scalar code with the 80 rounds written out and the
+// Where the processor has ARMv8.2's SHA512 instructions, the blocks
+// are compressed by them (docs/hwcrypto.md); otherwise, and on amd64
+// for now, this is portable scalar code with the 80 rounds written out and the
 // state held in locals; it uses no SIMD. Its control flow and memory
 // access depend on the length of the input and never on its bytes: the
 // function is additions, rotations and bitwise logic on 64-bit words,
@@ -535,10 +537,15 @@ pub fn (h: mut Hasher) update(data: string) {
             at += 1
         }
         if h.held < 128 { return }
-        compress(&h.h, words(h.buf))
+        compress1(&h.h, words(h.buf))
         h.held = 0
     }
-    // Whole blocks are compressed straight from data.
+    // Whole blocks are compressed straight from data, by the CPU's
+    // instructions where it has them.
+    let whole = (n - at) / 128
+    if whole > 0 && blocks_fast(&h.h, data, at, whole) {
+        at += 128 * whole
+    }
     while n - at >= 128 {
         let p = data[at..at + 128]
         compress(&h.h, [
@@ -576,7 +583,7 @@ pub fn (h: mut Hasher) update_bytes(data: []u8) {
         h.buf[h.held] = data[i]
         h.held += 1
         if h.held == 128 {
-            compress(&h.h, words(h.buf))
+            compress1(&h.h, words(h.buf))
             h.held = 0
         }
     }
@@ -611,7 +618,7 @@ pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     block[h.held] = 0x80
     for i in h.held + 1..128 as size { block[i] = 0 }
     if h.held >= 112 {
-        compress(&st, words(block))
+        compress1(&st, words(block))
         for i in 0..128 as size { block[i] = 0 }
     }
     // The length in bytes is kept in 64 bits, so its top three bits
@@ -619,7 +626,7 @@ pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     block[119] = u8.truncate(h.total >> 61)
     let bits = h.total << 3
     for i in 0..8 as size { block[120 + i] = u8.truncate(bits >> (56 - 8 * i) as u64) }
-    compress(&st, words(block))
+    compress1(&st, words(block))
     for i in 0..h.out { out[i] = u8.truncate(st[i / 8] >> (56 - 8 * (i % 8)) as u64) }
 }
 

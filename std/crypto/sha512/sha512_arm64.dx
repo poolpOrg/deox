@@ -1,0 +1,81 @@
+// SHA-512 on ARMv8.2's SHA512 instructions (docs/hwcrypto.md, step 7),
+// as Linux's sha512-ce-core.S has it. The state is four vectors, ab,
+// cd, ef and gh, and a fifth takes turns with them: two rounds move the
+// roles of the five by one. The sixteen message words are eight
+// vectors, each made again from those before it in the first 64 rounds.
+import "internal/cpu"
+
+// blocks_fast folds the n blocks from data[at] into st with the CPU's
+// instructions, if it has them, and says whether it did.
+fn blocks_fast(st: mut [8]u64, data: string, at: size, n: size) -> bool {
+    if cpu.sha512() {
+        blocks_ce(&st, data, at, n, k2)
+        return true
+    }
+    return false
+}
+
+// compress1 folds one block of words into st, with the instructions if
+// the CPU has them.
+fn compress1(st: mut [8]u64, m: [16]u64) {
+    if cpu.sha512() {
+        let mut m8 = [8]Simd[u64, 2]{}
+        for i in 0..8 as size { m8[i] = pair(m, i) }
+        compress_ce(&st, m8, k2)
+    } else {
+        compress(&st, m)
+    }
+}
+
+@cpu("sha512") fn blocks_ce(st: mut [8]u64, data: string, at: size, n: size, kk: [40]Simd[u64, 2]) {
+    let mut m8 = [8]Simd[u64, 2]{}
+    for b in 0..n {
+        let p = at + 128 * b
+        for i in 0..8 as size { m8[i] = load2(data, p + 16 * i) }
+        compress_ce(&st, m8, kk)
+    }
+}
+
+// The five registers of each pair of rounds: i0 to i4, by rounds mod 5.
+let roles: [5][5]size = [
+    [0, 1, 2, 3, 4],
+    [3, 0, 4, 2, 1],
+    [2, 3, 1, 4, 0],
+    [4, 2, 0, 1, 3],
+    [1, 4, 3, 0, 2],
+]
+
+@cpu("sha512") fn compress_ce(st: mut [8]u64, w: [8]Simd[u64, 2], kk: [40]Simd[u64, 2]) {
+    let mut s = [5]Simd[u64, 2]{}
+    for i in 0..4 as size { s[i] = [st[2 * i], st[2 * i + 1]] }
+    let s0 = s
+    let mut m = w
+    for j in 0..40 as size {
+        let r = roles[j % 5]
+        let i0 = r[0]
+        let i1 = r[1]
+        let i2 = r[2]
+        let i3 = r[3]
+        let i4 = r[4]
+        let c = j % 8
+        let wk = Simd[u64, 2].wrapping_add(kk[j], m[c]).shuffle([1, 0])
+        let fg = s[i2].shuffle_with(s[i3], [1, 2])
+        let de = s[i1].shuffle_with(s[i2], [1, 2])
+        s[i3] = Simd[u64, 2].wrapping_add(s[i3], wk)
+        if j < 32 {
+            let w9 = m[(j + 4) % 8].shuffle_with(m[(j + 5) % 8], [1, 2])
+            m[c] = cpu.sha512su0(m[c], m[(j + 1) % 8])
+            s[i3] = cpu.sha512h(s[i3], fg, de)
+            m[c] = cpu.sha512su1(m[c], m[(j + 7) % 8], w9)
+        } else {
+            s[i3] = cpu.sha512h(s[i3], fg, de)
+        }
+        s[i4] = Simd[u64, 2].wrapping_add(s[i1], s[i3])
+        s[i3] = cpu.sha512h2(s[i3], s[i1], s[i0])
+    }
+    for i in 0..4 as size {
+        let v = Simd[u64, 2].wrapping_add(s[i], s0[i])
+        st[2 * i] = v[0]
+        st[2 * i + 1] = v[1]
+    }
+}
