@@ -1,0 +1,71 @@
+// bench/mandelbrot over portable vectors (docs/simd.md): four pixels of
+// a row at once, a lane each. Each lane does the scalar program's
+// operations in its order, so the total is the scalar's.
+import "os"
+import "strings"
+
+// The escape counts of four points: how many of the 50 steps each
+// takes before |z|^2 passes 4. A lane that has escaped stops counting,
+// and the loop ends when every lane has.
+fn escape4(cr: Simd[f64, 4], ci: Simd[f64, 4]) -> Simd[i64, 4] {
+    let two = Simd[f64, 4].splat(2.0)
+    let four = Simd[f64, 4].splat(4.0)
+    let one = Simd[i64, 4].splat(1)
+    let zero = Simd[i64, 4].splat(0)
+    let mut zr = Simd[f64, 4].splat(0.0)
+    let mut zi = Simd[f64, 4].splat(0.0)
+    let mut n = zero
+    let mut live = Mask[f64, 4].splat(true)
+    for _ in 0..50 {
+        live = live & (zr * zr + zi * zi).le(four)
+        if !live.any() { break }
+        let t = zr * zr - zi * zi + cr
+        zi = two * zr * zi + ci
+        zr = t
+        n += (live as Mask[i64, 4]).choose(one, zero)
+    }
+    return n
+}
+
+// The scalar count of one point, for the pixels of a row past the
+// last four.
+fn escape(cr: f64, ci: f64) -> int {
+    let mut zr = 0.0
+    let mut zi = 0.0
+    let mut i = 0
+    while i < 50 && zr * zr + zi * zi <= 4.0 {
+        let t = zr * zr - zi * zi + cr
+        zi = 2.0 * zr * zi + ci
+        zr = t
+        i += 1
+    }
+    return i
+}
+
+fn main() {
+    let args = os.args()
+    let size = strings.parse_int(args.get(1) or "2000") or 2000
+    let w = size
+    let h = size
+    let mut total = 0
+    for y in 0..h {
+        let ci = 2.0 * y as f64 / h as f64 - 1.0
+        let civ = Simd[f64, 4].splat(ci)
+        let mut x = 0
+        while x + 4 <= w {
+            let cr = [
+                2.0 * x as f64 / w as f64 - 1.5,
+                2.0 * (x + 1) as f64 / w as f64 - 1.5,
+                2.0 * (x + 2) as f64 / w as f64 - 1.5,
+                2.0 * (x + 3) as f64 / w as f64 - 1.5,
+            ] as Simd[f64, 4]
+            total += escape4(cr, civ).reduce_sum() as int
+            x += 4
+        }
+        while x < w {
+            total += escape(2.0 * x as f64 / w as f64 - 1.5, ci)
+            x += 1
+        }
+    }
+    print(f"{w}x{h} iterations: {total}")
+}

@@ -26,20 +26,61 @@ std/crypto/curve25519 are not published answers: they are computed here with
 Python's integers, on fixed edge cases and on random inputs from a
 seeded generator, and the package's limb arithmetic must agree.
 """
-import importlib.util
 import json
 import os
 import random
 import re
 import sys
+import types
+
+
+# The curve of RFC 7748 and RFC 8032, in Python's integers: the model the
+# package's limb arithmetic is held to. std/crypto/curve25519/tables.dx
+# computes its constants with that arithmetic, at build time, so this
+# model is what keeps them honest (docs/consteval.md, step 4).
+P = 2**255 - 19
+L = 2**252 + 27742317777372353535851937790883648493
+D = (-121665 * pow(121666, P - 2, P)) % P
+SQRT_M1 = pow(2, (P - 1) // 4, P)
+
+
+def recover_x(y, sign):
+    u = (y * y - 1) % P
+    v = (D * y * y + 1) % P
+    x = (u * pow(v, 3, P) * pow(u * pow(v, 7, P), (P - 5) // 8, P)) % P
+    if (v * x * x - u) % P != 0:
+        x = x * SQRT_M1 % P
+    assert (v * x * x - u) % P == 0
+    if x & 1 != sign:
+        x = P - x
+    return x
+
+
+B = (recover_x(4 * pow(5, P - 2, P) % P, 0), 4 * pow(5, P - 2, P) % P)
+
+
+def add(p, q):
+    """Affine addition on the twisted Edwards curve; it is complete."""
+    x1, y1 = p
+    x2, y2 = q
+    t = D * x1 * x2 * y1 * y2 % P
+    x3 = (x1 * y2 + x2 * y1) * pow(1 + t, P - 2, P) % P
+    y3 = (y1 * y2 + x1 * x2) * pow(1 - t, P - 2, P) % P
+    return (x3, y3)
+
+
+def mul(k, p):
+    q = (0, 1)
+    while k:
+        if k & 1:
+            q = add(q, p)
+        p = add(p, p)
+        k >>= 1
+    return q
 
 
 def load_curve():
-    spec = importlib.util.spec_from_file_location(
-        "curve25519_tables", os.path.join(os.path.dirname(os.path.abspath(__file__)), "curve25519_tables.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return types.SimpleNamespace(P=P, L=L, D=D, B=B, add=add, mul=mul, recover_x=recover_x)
 
 
 def le(x, n=32):

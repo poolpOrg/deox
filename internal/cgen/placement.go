@@ -200,7 +200,7 @@ func (g *Gen) unalignedC(t types.Type) string {
 // alignment, and the C compiler knows better. The struct's layout is
 // the same in both units, which the C unit asserts.
 func (g *Gen) llKeepsInC(fn *types.Func) bool {
-	if fnAttr(fn, "section") || fnAttr(fn, "export") {
+	if fnAttr(fn, "section") || fnAttr(fn, "export") || g.cpuFeatures(fn) != 0 {
 		return true
 	}
 	if g.packedFns == nil {

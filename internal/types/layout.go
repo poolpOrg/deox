@@ -287,7 +287,7 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 				return l.record(lo, []nf{{"pid", i32}, {"in_fd", i32}, {"out_fd", i32}, {"err_fd", i32}})
 			case "cstring":
 				return l.record(lo, []nf{{"p", ptrT}})
-			case "Mutex", "AtomicInt", "WaitGroup":
+			case "Mutex", "AtomicInt", "WaitGroup", "Node":
 				return l.record(lo, []nf{{"p", ptrT}})
 			case "Simd", "Mask":
 				// N lanes, aligned as one lane is, under either lowering

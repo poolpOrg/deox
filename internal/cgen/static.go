@@ -233,7 +233,7 @@ func cFloatValue(f float64) string {
 
 // allZero reports whether every number in v is zero.
 func allZero(v *checker.Value) bool {
-	if v.Bits != 0 || v.Tag != 0 {
+	if v.Bits != 0 || v.Hi != 0 || v.Tag != 0 {
 		return false
 	}
 	for _, el := range v.Elems {

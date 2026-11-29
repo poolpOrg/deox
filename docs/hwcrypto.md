@@ -242,13 +242,14 @@ intrinsics do not exist on wasm32 or under `none` with
 `-mgeneral-regs-only`, where `Simd` falls back to integer lanes in
 general registers.
 
-The kernels need one thing `Simd` does not have yet: the same 128
-bits as another lane type, a `Simd[u8, 16]` as a `Simd[u32, 4]` after
-a byte shuffle. `Simd[u32, 4].from_bits(v)` and `v.to_bits()` in
-docs/simd.md cross between a float's lanes and their bits; the kernels
-want the general form between any two shapes of one width, which costs
-no instruction. That is an open question for docs/simd.md, not a piece
-of this sketch.
+The kernels need the same 128 bits as another lane type, a
+`Simd[u8, 16]` as a `Simd[u32, 4]` after a byte shuffle. That is
+`Simd[u32, 4].from_bits(v)`: `from_bits`, which crossed between a
+float's lanes and their bits, takes any `Simd` of the same width, lane
+`i` the bytes that a little-endian target's memory holds there, as
+every target's does, and costs no instruction (docs/simd.md,
+"Operations"). It was an open question here, settled for the general
+`from_bits` over a method of its own.
 
 ## Testing both paths
 
@@ -430,6 +431,64 @@ unit until then.
    instructions and with `DEOX_CPU=none`, where the entry test's panic
    is the expected output; `TestCpuProven` finds no test in the C of a
    call under the `if`.
+
+   *Done.* `@cpu` is an attribute of SYNTAX.md §16, read by the parser
+   as any other; the checker (internal/checker/cpu.go) records each
+   function's features in `Info.CpuFeatures` and refuses every error
+   above, and the calls that test the CPU are `Info.CpuTests`, with the
+   features to test: those the caller is neither compiled with nor
+   under `if cpu.X()` for, `&&` joining tests and closures inside
+   included. Recording the tests rather than the proofs is the one
+   change of name from the text above. A `@cpu` function is also not a
+   method, which an interface would call without a test, nor `main`,
+   `@test`, `@bench`, `@fuzz`, `@ct_test` or `@export`; a closure in
+   one is compiled without its features; and a `@nopanic` function
+   calls one only under the proving `if`. The C backend (cgen/cpu.go)
+   writes `DX_CPU_TARGET("...")`, the target attribute, on each, and
+   `DX_CPU_NEED(mask, msg)` before a call the checker marked, whose
+   panic says `this CPU has no aes instructions: test cpu.aes() before
+   calling four`. `DX_CPU_KERNELS` (deox_core.h) holds where the C
+   compiler has vectors and the target is amd64 or arm64: elsewhere,
+   tcc and `-DDX_SIMD_PORTABLE` included, every `@cpu` function is its
+   panic and the queries answer false. The LLVM backend keeps `@cpu`
+   functions in the C unit (`llKeepsInC`), as it keeps every function
+   that touches a vector until docs/simd.md step 5, and calls
+   `dx_cpu_need` before a marked call of its own. The intrinsics are
+   `@cpu` builtins of std/internal/cpu, in intrinsics_amd64.dx and
+   intrinsics_arm64.dx, open-coded at each call: on amd64 as the
+   compilers' `__builtin_ia32_*`, which need no header, and on arm64
+   as arm_neon.h's, which a unit includes when it calls one. Three
+   things differ from the table above. The carry-less product is
+   `clmul64`, since `clmul` is the query's name in the same package,
+   and has amd64's selector on both architectures. `shuffle_bytes`,
+   `alignr` and `blend16` are not intrinsics: a shuffle with constant
+   lanes in a `@cpu("sha2")` function, compiled for SSSE3 and SSE4.1,
+   is `pshufb`, `palignr` or `pblendw` already, and the kernels'
+   indices are constants. And `@cpu("sha512")` on amd64 asks for AVX
+   alone, since no intrinsic of the package needs Intel's SHA512 and
+   older compilers do not know its name. The open question of
+   reinterpreting a `Simd` was settled for `from_bits` taking any
+   `Simd` of the same width (docs/simd.md, "Operations"). Tested by
+   std/internal/cpu's intrinsics_amd64_test.dx and
+   intrinsics_arm64_test.dx, which hold each intrinsic to FIPS 197's
+   round vectors and to the manuals' definitions of the instructions,
+   written lane by lane over random inputs, each under `if cpu.X()`, so
+   that `TestCpuWord`'s runs under each `DEOX_CPU` take both paths;
+   they passed on an Apple M5 under clang and on linux/arm64 under gcc
+   with every feature, and on linux/amd64 under gcc and qemu, whose
+   CPU has `aes clmul sha1 sha2`. By `TestCpuErrors`, which checks
+   internal/checker/testdata/cpu/err_amd64.dx and err_arm64.dx as files
+   of std/internal/cpu for their architecture, with err/cpu.dx for a
+   file of every architecture; `TestFileOneArch` for the `@build`
+   conditions that make a file one architecture's; `TestCpuTests` and
+   cgen's `TestCpuProven`, which find a test in the C of a call only
+   where the caller lacks a feature; and `TestCpuEntry`, which runs a
+   program's call on the host as the CPU has it, then with
+   `DEOX_CPU=none`, in the portable form and under the LLVM backend,
+   where the panic is the output. Not in this step: the qemu runs with
+   a feature off in CI and `TestFreestanding`'s reading, which come
+   with step 4's first kernel, and the intrinsics' LLVM form, which
+   waits for docs/simd.md step 5.
 4. **SHA-256.** `blocks_ni` on SHA-NI and on ARMv8's SHA2, the state
    held in two registers across blocks, SHA-224 through the same
    function. Test: the package's vectors under both masks, the
@@ -463,10 +522,6 @@ unit until then.
   blocks with the GHASH of the previous one, which is where OpenSSL's
   last factor of two lies. It is a kernel to write, not a language
   question, once step 6 has numbers.
-- **Reinterpreting a `Simd`.** The kernels need a `Simd[u8, 16]` as a
-  `Simd[u32, 4]`; whether that is `Simd[u32, 4].from_bits(v)` widened
-  to any shape of the same width, or a method of its own, is for
-  docs/simd.md to decide, and step 3 needs it.
 - **`Secret` lanes.** When std's ciphers carry keys as `Secret`
   (docs/secrets.md), the intrinsics need `Simd` lanes that are
   secrets, or forms over `[16]Secret[u8]`. Not needed until then.
