@@ -282,3 +282,9 @@ change to the lexer.
 - `deox-mode.el` byte-compiles without warnings on Emacs 29.
 - The VS Code extension compiles and packages into a `.vsix`. It has not
   been run inside VS Code by the authors of this page.
+
+## Jupyter
+
+[`jupyter/`](jupyter/README.md) is a Jupyter kernel: `ipykernel`'s
+wrapper around `deox repl -json`, a session whose cells are run and
+whose values are shown as text.

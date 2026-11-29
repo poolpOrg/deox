@@ -4565,12 +4565,15 @@ later steps.
   immutable `let`s of those without runes or units, whose values the
   next compiled input receives as literals. It reads only constants
   and the values the evaluator computed; anything else is compiled.
+  `deox repl -json` is the same session for a program, a notebook's
+  kernel (editors/jupyter): JSON requests and replies, one a line,
+  the program's output among the replies (docs/repl.md, step 6).
   Implementation status:
   `^C` while an input runs ends the host, which is an open question of
   docs/repl.md; a generic function is reached that way only by the
   inputs that use it, and a `@nopanic` one not at all; an imported
   package's `let mut` values are each input's own; on Windows inputs
-  are checked and not run (docs/repl.md, steps 6 and 7).
+  are checked and not run (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
