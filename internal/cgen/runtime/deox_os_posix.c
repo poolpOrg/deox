@@ -178,6 +178,7 @@ __asm__(
 	".globl " DX_SYM(dx_ctx_switch) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_ctx_switch) ":\n"
+	DX_LANDING
 	"	stp x19, x20, [x0, #0]\n"
 	"	stp x21, x22, [x0, #16]\n"
 	"	stp x23, x24, [x0, #32]\n"
@@ -211,6 +212,7 @@ __asm__(
 	".globl " DX_SYM(dx_ctx_switch) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_ctx_switch) ":\n"
+	DX_LANDING
 	"	sd ra, 0(a0)\n"
 	"	sd sp, 8(a0)\n"
 	"	sd s0, 16(a0)\n"
@@ -274,6 +276,7 @@ __asm__(
 	".globl " DX_SYM(dx_ctx_switch) "\n"
 	".p2align 4\n"
 	DX_SYM(dx_ctx_switch) ":\n"
+	DX_LANDING
 	"	movq %rbx, 0(%rdi)\n"
 	"	movq %rbp, 8(%rdi)\n"
 	"	movq %r12, 16(%rdi)\n"
@@ -297,6 +300,7 @@ __asm__(
 	".globl " DX_SYM(dx_call_on_stack) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_call_on_stack) ":\n"
+	DX_LANDING
 	"	stp x29, x30, [sp, #-16]!\n"
 	"	mov x29, sp\n"
 	"	mov sp, x0\n"
@@ -313,6 +317,7 @@ __asm__(
 	".globl " DX_SYM(dx_call_on_stack) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_call_on_stack) ":\n"
+	DX_LANDING
 	"	addi sp, sp, -16\n"
 	"	sd ra, 8(sp)\n"
 	"	sd s0, 0(sp)\n"
@@ -331,6 +336,7 @@ __asm__(
 	".globl " DX_SYM(dx_call_on_stack) "\n"
 	".p2align 4\n"
 	DX_SYM(dx_call_on_stack) ":\n"
+	DX_LANDING
 	"	pushq %rbp\n"
 	"	movq %rsp, %rbp\n"
 	"	movq %rdi, %rsp\n"
@@ -347,6 +353,7 @@ __asm__(
 	".globl " DX_SYM(dx_stack_strip) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_stack_strip) ":\n"
+	DX_LANDING
 	"	stp x29, x30, [sp, #-80]!\n"
 	"	mov x29, sp\n"
 	"	stp x9, x10, [sp, #16]\n"
@@ -369,6 +376,7 @@ __asm__(
 	".globl " DX_SYM(dx_stack_strip) "\n"
 	".p2align 2\n"
 	DX_SYM(dx_stack_strip) ":\n"
+	DX_LANDING
 	"	mv a0, sp\n"
 	"	tail " DX_SYM(dx_stack_strip_c) "\n");
 #elif defined(__x86_64__)
@@ -377,6 +385,7 @@ __asm__(
 	".globl " DX_SYM(dx_stack_strip) "\n"
 	".p2align 4\n"
 	DX_SYM(dx_stack_strip) ":\n"
+	DX_LANDING
 	"	pushq %rbp\n"
 	"	movq %rsp, %rbp\n"
 	"	pushq %rcx\n"
@@ -541,10 +550,9 @@ static char **dx_child_env(dx_list_raw *env) {
 /* The chdir action of posix_spawn: POSIX 2024 named it without the _np,
  * and macOS 26 deprecated the old name for the new one, which earlier
  * releases lack; a build for one of those keeps the old. Bionic has it
- * from API 34, above the android targets' 29: there a child cannot be
- * given a directory, and the spawn fails rather than run it in this
- * process's. */
-static int dx_spawn_addchdir(posix_spawn_file_actions_t *fa, const char *dir) {
+ * from API 34, above the android targets' 29, which fork for a child
+ * given a directory instead (dx_android_spawn). */
+__attribute__((unused)) static int dx_spawn_addchdir(posix_spawn_file_actions_t *fa, const char *dir) {
 #if defined(__ANDROID__) && __ANDROID_API__ < 34
 	(void)fa;
 	(void)dir;
@@ -555,6 +563,91 @@ static int dx_spawn_addchdir(posix_spawn_file_actions_t *fa, const char *dir) {
 	return posix_spawn_file_actions_addchdir_np(fa, dir);
 #endif
 }
+
+#if defined(__ANDROID__)
+/* Bionic's posix_spawnp reports a command it cannot run as a child that
+ * exits with 127, where glibc's and the BSDs' return the error; so on
+ * Android the command is looked for on $PATH first, as posix_spawnp
+ * would, and one that is nowhere is ENOENT. The path is malloc'd. */
+static int dx_android_find(const char *cmd, char **path) {
+	if (strchr(cmd, '/') != NULL) {
+		*path = strdup(cmd);
+		return access(cmd, X_OK) == 0 ? 0 : errno;
+	}
+	const char *dirs = getenv("PATH");
+	if (dirs == NULL || *dirs == 0) dirs = "/system/bin:/system/xbin";
+	int e = ENOENT;
+	for (const char *d = dirs;; d++) {
+		const char *end = strchr(d, ':');
+		size_t n = end ? (size_t)(end - d) : strlen(d);
+		char *full = malloc(n + strlen(cmd) + 3);
+		snprintf(full, n + strlen(cmd) + 3, "%.*s/%s", (int)n, n > 0 ? d : ".", cmd);
+		if (access(full, X_OK) == 0) {
+			*path = full;
+			return 0;
+		}
+		if (errno == EACCES) e = EACCES;
+		free(full);
+		if (end == NULL) break;
+		d = end;
+	}
+	*path = NULL;
+	return e;
+}
+
+/* A child given a directory, without posix_spawn's chdir action: fork,
+ * and in the child only what may be called there (dup2, fcntl, signal,
+ * sigprocmask, chdir, execve), each stream as the file actions would
+ * set it; an error before the exec comes back through a pipe closed on
+ * exec, so that a directory that is not there is the spawn's error. */
+static int dx_android_spawn(const char *path, char **argv, char **envp, const char *dir, const int dups[3], pid_t *child) {
+	int ep[2];
+	if (pipe2(ep, O_CLOEXEC) != 0) return errno;
+	pid_t pid = fork();
+	if (pid < 0) {
+		int e = errno;
+		close(ep[0]);
+		close(ep[1]);
+		return e;
+	}
+	if (pid == 0) {
+		int e = 0;
+		for (int i = 0; i < 3 && e == 0; i++) {
+			if (dups[i] < 0) continue;
+			if (dups[i] == i) {
+				if (fcntl(i, F_SETFD, 0) != 0) e = errno;
+			} else if (dup2(dups[i], i) < 0) {
+				e = errno;
+			}
+		}
+		signal(SIGPIPE, SIG_DFL);
+		sigset_t none;
+		sigemptyset(&none);
+		sigprocmask(SIG_SETMASK, &none, NULL);
+		if (e == 0 && chdir(dir) != 0) e = errno;
+		if (e == 0) {
+			execve(path, argv, envp);
+			e = errno;
+		}
+		while (write(ep[1], &e, sizeof e) < 0 && errno == EINTR) {
+		}
+		_exit(127);
+	}
+	close(ep[1]);
+	int e = 0;
+	ssize_t n;
+	while ((n = read(ep[0], &e, sizeof e)) < 0 && errno == EINTR) {
+	}
+	close(ep[0]);
+	if (n == (ssize_t)sizeof e) {
+		while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
+		}
+		return e;
+	}
+	*child = pid;
+	return 0;
+}
+#endif
 
 /* Whether s holds a NUL byte, which no argument, name, directory or
  * environment entry of a child can carry: the system would end the
@@ -625,9 +718,28 @@ int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *en
 			else if (s == DX_STREAM_STDOUT && i == 2) posix_spawn_file_actions_adddup2(&fa, 1, 2);
 			else if (s >= 0) posix_spawn_file_actions_adddup2(&fa, s, i);
 		}
-		if (cdir != NULL) e = dx_spawn_addchdir(&fa, cdir);
 		pid_t child;
+#if defined(__ANDROID__) && __ANDROID_API__ < 34
+		char *path = NULL;
+		e = dx_android_find(argv[0], &path);
+		if (e == 0 && cdir != NULL) {
+			int dups[3];
+			for (int i = 0; i < 3; i++) {
+				int s = streams[i];
+				dups[i] = s == DX_STREAM_PIPE ? (i == 0 ? p[i][0] : p[i][1])
+				        : s == DX_STREAM_NULL ? nul
+				        : s == DX_STREAM_STDOUT && i == 2 ? 1
+				        : s >= 0 ? s : -1;
+			}
+			e = dx_android_spawn(path, argv, envp, cdir, dups, &child);
+		} else if (e == 0) {
+			e = posix_spawn(&child, path, &fa, &at, argv, envp);
+		}
+		free(path);
+#else
+		if (cdir != NULL) e = dx_spawn_addchdir(&fa, cdir);
 		if (e == 0) e = posix_spawnp(&child, argv[0], &fa, &at, argv, envp);
+#endif
 		if (e == 0) *pid = (int)child;
 	}
 	posix_spawnattr_destroy(&at);

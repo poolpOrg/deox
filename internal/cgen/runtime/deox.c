@@ -320,52 +320,25 @@ static void dx_sim_seed(void) {
 /* A program built for an x86-64 level (deox build -cpu, docs/simd.md)
  * runs only where the CPU has what the level promises: the compiler
  * may use any of it anywhere. What the C compiler was told is in its
- * macros, -march=x86-64-v3 or $DEOX_CFLAGS's own, and this asks cpuid
- * for each before main, rather than let the program die of an illegal
- * instruction. The function itself is built for the baseline, and does
- * its own cpuid: nothing it runs may need the level. A constructor of
- * the first priority, it runs before the others. */
+ * macros, -march=x86-64-v3 or $DEOX_CFLAGS's own, and this asks the
+ * CPU before main, rather than let the program die of an illegal
+ * instruction. It and dx_cpu_x86_level are built for the baseline:
+ * nothing they run may need the level. A constructor of the first
+ * priority, it runs before the others. */
 #if defined(__x86_64__) && defined(__SSE4_2__)
 #if defined(__AVX512F__)
-#define DX_CPU_LEVEL "x86-64-v4"
+#define DX_CPU_LEVEL 4
 #elif defined(__AVX2__)
-#define DX_CPU_LEVEL "x86-64-v3"
+#define DX_CPU_LEVEL 3
 #else
-#define DX_CPU_LEVEL "x86-64-v2"
+#define DX_CPU_LEVEL 2
 #endif
 __attribute__((constructor(101), target("arch=x86-64"))) static void dx_cpu_level(void) {
-	uint32_t a, b, c, d, max, c1, b7 = 0, c81 = 0, xcr0 = 0;
-	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0), "c"(0));
-	max = a;
-	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c1), "=d"(d) : "a"(1), "c"(0));
-	if (max >= 7) __asm__ volatile("cpuid" : "=a"(a), "=b"(b7), "=c"(c), "=d"(d) : "a"(7), "c"(0));
-	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x80000000), "c"(0));
-	if (a >= 0x80000001) __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c81), "=d"(d) : "a"(0x80000001), "c"(0));
-	if (c1 & (1u << 27)) {
-		uint32_t hi;
-		__asm__ volatile("xgetbv" : "=a"(xcr0), "=d"(hi) : "c"(0));
-	}
-	struct { const char *name; bool has; } need[] = {
-		{"cx16", c1 & (1u << 13)}, {"popcnt", c1 & (1u << 23)}, {"sse3", c1 & 1u},
-		{"ssse3", c1 & (1u << 9)}, {"sse4.1", c1 & (1u << 19)}, {"sse4.2", c1 & (1u << 20)},
-		{"lahf", c81 & 1u},
-#if defined(__AVX2__)
-		/* The ymm registers saved by the system, too (XCR0's bits 1, 2). */
-		{"avx", (c1 & (1u << 28)) && (xcr0 & 6) == 6}, {"avx2", b7 & (1u << 5)},
-		{"bmi1", b7 & (1u << 3)}, {"bmi2", b7 & (1u << 8)}, {"f16c", c1 & (1u << 29)},
-		{"fma", c1 & (1u << 12)}, {"lzcnt", c81 & (1u << 5)}, {"movbe", c1 & (1u << 22)},
-#endif
-#if defined(__AVX512F__)
-		{"avx512f", (b7 & (1u << 16)) && (xcr0 & 0xe6) == 0xe6}, {"avx512bw", b7 & (1u << 30)},
-		{"avx512cd", b7 & (1u << 28)}, {"avx512dq", b7 & (1u << 17)}, {"avx512vl", b7 & (1u << 31)},
-#endif
-	};
-	for (size_t i = 0; i < sizeof need / sizeof need[0]; i++) {
-		if (!need[i].has) {
-			fprintf(stderr, "panic: this program is built for %s (deox build -cpu), and this CPU has no %s\n", DX_CPU_LEVEL, need[i].name);
-			fflush(stderr);
-			abort();
-		}
+	const char *lacks = NULL;
+	if (dx_cpu_x86_level(&lacks) < DX_CPU_LEVEL) {
+		fprintf(stderr, "panic: this program is built for x86-64-v%d (deox build -cpu), and this CPU has no %s\n", DX_CPU_LEVEL, lacks);
+		fflush(stderr);
+		abort();
 	}
 }
 #endif
@@ -432,6 +405,8 @@ static void dx_panic_log(const char *msg, int len) {
 #endif
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
+	DX_FX_CHECK(4, "panics");
+	DX_FX_PANICKING();
 	fflush(stdout);
 	fprintf(stderr, "panic: %s\n", msg);
 	dx_panic_log(msg, (int)strlen(msg));
@@ -445,6 +420,8 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 }
 
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
+	DX_FX_CHECK(4, "panics");
+	DX_FX_PANICKING();
 	fflush(stdout);
 	fprintf(stderr, "panic: %.*s\n", (int)msg.len, dx_str_data(msg));
 	dx_panic_log(dx_str_data(msg), (int)msg.len);
@@ -493,8 +470,14 @@ static void dx_print_fd(int fd, dx_string s) {
 	dx_block_end(call);
 }
 
-void dx_print(dx_string s) { dx_print_fd(1, s); }
-void dx_eprint(dx_string s) { dx_print_fd(2, s); }
+void dx_print(dx_string s) {
+	DX_FX_CHECK(8, "writes to a file");
+	dx_print_fd(1, s);
+}
+void dx_eprint(dx_string s) {
+	DX_FX_CHECK(8, "writes to a file");
+	dx_print_fd(2, s);
+}
 
 /* The memory of boxes (deox_core.h, dx_box_new). A box of up to 128
  * bytes comes from a cache of the thread: a free list for each size, in
@@ -539,6 +522,7 @@ static inline dx_box_cache *dx_bcache_get(void) {
 }
 
 dx_hdr *dx_box_new(size_t n) {
+	DX_FX_CHECK(2, "allocates a box");
 	dx_box_cache *c = dx_bcache_get();
 	__atomic_store_n(&c->live, c->live + 1, __ATOMIC_RELAXED);
 	dx_hdr *h;
@@ -570,6 +554,7 @@ dx_hdr *dx_box_new(size_t n) {
 }
 
 void dx_box_free(dx_hdr *h) {
+	DX_FX_CHECK(2, "frees a box");
 	unsigned k = (h->flags & DX_CLASS_MASK) >> DX_CLASS_SHIFT;
 	if (k == 0) {
 		free(h);
@@ -683,6 +668,9 @@ struct dx_task {
 	dx_task *host_next;
 #ifdef DX_ASAN
 	void *asan_fake; /* the sanitizer's fake frames of this task while it is off a thread */
+#endif
+#ifdef DX_EFFECTS
+	struct dx_fx_stack *fx; /* the effects in force (dx_fx_enter), made on first use */
 #endif
 };
 
@@ -919,6 +907,58 @@ static struct {
 static inline bool dx_stopping(void) { return atomic_load_explicit(&dx_stop.on, memory_order_relaxed) != 0; }
 
 static inline dx_task *dx_current(void) { return dx_worker_now()->current; }
+
+#ifdef DX_EFFECTS
+/* The sanitizer's stack of effects (docs/effects.md, step 5): one per
+ * task, since a task may park inside a @noalloc function and another
+ * run on its thread; one per thread for code that runs on none. Frames
+ * past DX_FX_MAX are counted and not kept. */
+#define DX_FX_MAX 64
+struct dx_fx_stack {
+	unsigned mask[DX_FX_MAX];
+	const char *name[DX_FX_MAX];
+	int depth;
+};
+static __thread struct dx_fx_stack dx_fx_thread;
+
+static struct dx_fx_stack *dx_fx_now(void) {
+	dx_worker *w = dx_cur_worker;
+	dx_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL) return &dx_fx_thread;
+	/* The C library's: dx_calloc would check, and come back here. */
+	if (t->fx == NULL) t->fx = (calloc)(1, sizeof *t->fx);
+	return t->fx == NULL ? &dx_fx_thread : t->fx;
+}
+
+void dx_fx_enter(unsigned mask, const char *name) {
+	struct dx_fx_stack *s = dx_fx_now();
+	if (s->depth < DX_FX_MAX) {
+		s->mask[s->depth] = mask;
+		s->name[s->depth] = name;
+	}
+	s->depth++;
+}
+
+void dx_fx_leave(void) { dx_fx_now()->depth--; }
+
+/* A panic outside @nopanic ends the test: the cleanups that unwinding
+ * runs are its own, not those of the functions that were running. */
+void dx_fx_panicking(void) { dx_fx_now()->depth = 0; }
+
+void dx_fx_check(unsigned eff, const char *what) {
+	struct dx_fx_stack *s = dx_fx_now();
+	int top = s->depth < DX_FX_MAX ? s->depth : DX_FX_MAX;
+	for (int i = top - 1; i >= 0; i--) {
+		if (!(s->mask[i] & eff)) continue;
+		const char *attr = eff == 1 ? "noblock" : eff == 2 ? "noalloc" : eff == 4 ? "nopanic" : "realtime";
+		s->depth = 0; /* what follows may do what it checks */
+		fflush(stdout);
+		fprintf(stderr, "effects: %s is @%s, but it %s\n", s->name[i], attr, what);
+		fflush(stderr);
+		abort();
+	}
+}
+#endif
 
 /* Whether a prologue check that fired at sp found the end of the stack
  * (1) or only a stride boundary inside a larger one (0). Called from
@@ -1761,6 +1801,7 @@ static __attribute__((noinline)) ssize_t dx_block_write(int fd, const void *p, s
  * call lasts; a call that returns to find it taken continues on another
  * thread. A call made from a callback has no proc to leave. */
 void dx_foreign_call(void (*fn)(void *), void *arg) {
+	DX_FX_CHECK(8, "calls C");
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
 	if (t == NULL) {
@@ -1894,6 +1935,7 @@ void dx_callback_noblock(void (*fn)(void *), void *arg) {
 /* dx_park switches to the worker; the worker releases the given mutexes
  * once the task is off its stack. Returns when another task readies it. */
 static void dx_park(int why, void *on, pthread_mutex_t **unlock, int n) {
+	DX_FX_CHECK(1, "parks");
 	dx_task *t = dx_current();
 	t->wait = why;
 	t->wait_on = on;
@@ -2252,6 +2294,9 @@ static void dx_schedule(void) {
 				break;
 			}
 			free(t->gc.roots);
+#ifdef DX_EFFECTS
+			(free)(t->fx);
+#endif
 			*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
 			dx_stack_free(t->stack, t->stack_size);
 			free(t);
@@ -2635,6 +2680,20 @@ static void dx_lib_enter(void) {
 #define DX_FP_RECORD(fp) ((uintptr_t)(fp))
 #endif
 
+/* A return address as a frame record holds it, without the signature
+ * that pointer authentication (-mbranch-protection, docs/hardening.md)
+ * puts in its top bits on arm64: xpaclri strips x30, and is a no-op on
+ * a core without the feature. */
+#if defined(__aarch64__)
+static inline uintptr_t dx_ret_addr(uintptr_t p) {
+	register uintptr_t lr __asm__("x30") = p;
+	__asm__("hint #7" : "+r"(lr));
+	return lr;
+}
+#else
+#define dx_ret_addr(p) (p)
+#endif
+
 /* Frames are found through the frame-pointer chain where the compiler
  * keeps one: a build with -g (which says so with DX_FRAME_POINTERS),
  * arm64 and macOS. A release build on x86-64 with glibc omits frame
@@ -2696,7 +2755,7 @@ static __attribute__((noinline)) int dx_bt_capture(void **pcs, int max) {
 	while (n < max) {
 		uintptr_t a = (uintptr_t)fp;
 		if (a < lo || a > hi - 2 * sizeof(uintptr_t) || (a & (sizeof(uintptr_t) - 1)) != 0) break;
-		uintptr_t next = fp[0], pc = fp[1];
+		uintptr_t next = fp[0], pc = dx_ret_addr(fp[1]);
 		if (pc == 0) break;
 		pcs[n++] = (void *)pc;
 		if (DX_FP_RECORD(next) <= a) break;
@@ -5929,6 +5988,9 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 		case DX_FINISHED:
 			if (t->is_main) dx_sim_exit(dx_exit_code);
 			free(t->gc.roots);
+#ifdef DX_EFFECTS
+			(free)(t->fx);
+#endif
 			*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
 			dx_stack_free(t->stack, t->stack_size);
 			free(t);
@@ -7720,7 +7782,7 @@ static int dx_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pc
 	fp = DX_FP_RECORD(fp);
 	while (n < max) {
 		if (fp < lo || fp > hi - 2 * sizeof(uintptr_t) || (fp & (sizeof(uintptr_t) - 1)) != 0) break;
-		uintptr_t next = ((const uintptr_t *)fp)[0], ret = ((const uintptr_t *)fp)[1];
+		uintptr_t next = ((const uintptr_t *)fp)[0], ret = dx_ret_addr(((const uintptr_t *)fp)[1]);
 		/* The outermost frame of a task has no caller: on arm64 what it
 		 * holds as one is the address the task was started at. */
 		if (ret < 4096 || ret == (uintptr_t)dx_task_entry) break;
@@ -7783,7 +7845,7 @@ static int dx_prof_walk(dx_prof_thread *pt, uintptr_t pc, uintptr_t sp, uintptr_
 			/* Unless the walk above already came through it (the task is
 			 * between entering the call and leaving its stack). */
 			bool seen = false;
-			uintptr_t ret = ((const uintptr_t *)tfp)[1];
+			uintptr_t ret = dx_ret_addr(((const uintptr_t *)tfp)[1]);
 			for (int i = 1; i < n; i++)
 				if (pcs[i] == ret - 1) seen = true;
 			if (!seen) {
@@ -7868,7 +7930,7 @@ static void dx_prof_handler(int sig, siginfo_t *si, void *ucv) {
 #if defined(DX_UC)
 	const ucontext_t *uc = ucv;
 	DX_UC(uc, pc, sp, fp);
-	lr = DX_UC_LR(uc);
+	lr = dx_ret_addr(DX_UC_LR(uc));
 #else
 	DX_UNUSED(ucv);
 #endif

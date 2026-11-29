@@ -29,7 +29,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	key := pkg + "." + recv + "." + fn.Name()
 	if r, op, ok := isSimdKey(key); ok {
 		// The prelude's vectors (simd.go).
-		fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", g.signatureC(inst), g.simdBuiltin(inst, r, op))
+		g.writeBuiltin(inst, g.simdBuiltin(inst, r, op))
 		return
 	}
 	var body string
@@ -689,6 +689,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return (dx_size)(uintptr_t)p_p;"
 	case "gpu..size_of":
 		body = "(void)p_p; return (dx_size)sizeof(*p_p);"
+	case "gpu..fast_div":
+		body = "return p_a / p_b;"
+	case "gpu..fast_sqrt":
+		if b, ok := sig.Result.(*types.Basic); ok && b.Kind == types.F32 {
+			body = "return __builtin_sqrtf(p_x);"
+		} else {
+			body = "return __builtin_sqrt(p_x);"
+		}
 	case "gpu.Device.run":
 		// Each call is a dispatch emitted where it is written
 		// (kernel.go); the function itself is never called.
@@ -877,7 +885,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		g.unsupported("the builtin " + strings.TrimPrefix(key, "."))
 		body = "abort();"
 	}
-	fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", g.signatureC(inst), body)
+	g.writeBuiltin(inst, body)
 }
 
 // dropLocal returns the statement dropping an own parameter at the end of

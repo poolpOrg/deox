@@ -917,6 +917,7 @@ var attributes = [][2]string{
 	{"builtin", "implemented by the runtime"},
 	{"align", "@align(n): a @c struct or a package-level value at a multiple of n bytes"},
 	{"c", "a struct with C's layout"},
+	{"clones", "@clones(\"x86-64-v3\"): also compiled for that x86-64 level, the copy a call runs chosen before main (docs/simd.md)"},
 	{"cold", "rarely called: kept out of line"},
 	{"copyable", "a marker the type claims"},
 	{"cpu", "@cpu(\"aes\"): compiled for those CPU features; a caller without them tests the CPU (docs/hwcrypto.md)"},

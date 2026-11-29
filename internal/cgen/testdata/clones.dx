@@ -1,0 +1,50 @@
+// A function compiled for the baseline and for x86-64-v3 and v4
+// (docs/simd.md, step 9): whichever copy the CPU runs, the result is
+// the plain function's, bit for bit. The sum has no fused
+// multiply-add in any copy (SPEC §4.3), and the integer arithmetic
+// traps as anywhere.
+
+@clones("x86-64-v3", "x86-64-v4")
+fn mix(xs: []f64, k: u64) -> (f64, u64) {
+    let mut acc = Simd[f64, 4].splat(0.0)
+    let mut h = k
+    let mut i: size = 0
+    while i + 4 <= xs.len() {
+        let v = Simd[f64, 4].load(xs, i)
+        acc = acc + v * v
+        h = u64.wrapping_mul(h ^ (i as u64), 0x9e3779b97f4a7c15)
+        i += 4
+    }
+    return (acc.reduce_sum(), h)
+}
+
+fn plain(xs: []f64, k: u64) -> (f64, u64) {
+    let mut acc = Simd[f64, 4].splat(0.0)
+    let mut h = k
+    let mut i: size = 0
+    while i + 4 <= xs.len() {
+        let v = Simd[f64, 4].load(xs, i)
+        acc = acc + v * v
+        h = u64.wrapping_mul(h ^ (i as u64), 0x9e3779b97f4a7c15)
+        i += 4
+    }
+    return (acc.reduce_sum(), h)
+}
+
+// A method and a function with no result are cloned as well.
+struct Counter { n: int }
+
+@clones("x86-64-v3")
+fn (c: mut Counter) bump(by: int) {
+    c.n += by
+}
+
+fn main() {
+    let mut xs = List[f64]()
+    for i in 0..1000 { xs.push(1.0 / (i as f64 + 1.0)) }
+    let (a, ha) = mix(xs[..], 7)
+    let (b, hb) = plain(xs[..], 7)
+    let mut c = Counter{ n: 0 }
+    for i in 0..10 { c.bump(i) }
+    print(f"{a} {ha} {a == b && ha == hb} {c.n}")
+}

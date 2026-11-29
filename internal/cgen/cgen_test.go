@@ -204,7 +204,13 @@ func TestPrograms(t *testing.T) {
 		{
 			// Each line twice: computed by the compiler, then at run time.
 			file:    "evalsame.dx",
-			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\nhalt other 128 128\n",
+			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\nhalt other 128 128\n17134975606245761295 1311768467463790320 16304872122928831454 18282773015276577825 9223372036854775807 0 1 9879256270586670968 228635 18446744073709551615 8589934590 1885667171979196544 \n17134975606245761295 1311768467463790320 16304872122928831454 18282773015276577825 9223372036854775807 0 1 9879256270586670968 228635 18446744073709551615 8589934590 1885667171979196544 \n",
+		},
+		{
+			// Strings, lists and a box computed by the compiler, each line
+			// next to the same computation at run time.
+			file:    "evalheap.dx",
+			wantOut: "hello 6 w2 x true\nhello 6 w2 x true\nw0w1w2w3w4end!\nw0=40 w1=41 w2=40 w3=353 w4=1 end!=60 \nw0=40 w1=41 w2=40 w3=353 w4=1 end!=60 \n1 0 4 9 16 25 7 8 7 \n1 0 4 9 16 25 7 8 7 \n7 6 more\n7 seven seven\n",
 		},
 		{
 			// What the compiler cannot compute runs at start-up, and
@@ -331,6 +337,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "true true 484675 1985228803 true false\n1099511627775 18014398509477888 true\nfalse 2 7079658614226421240 9 -8 137\ntrue false\n13551331278757830149 -1 true\n-8 0\n7 15 127\n-1 7 247\n633825300114114700748351602688 -67108864 true\n67108863 633825300114114700748351602687 201326591\n4660 true\n5 true 2\nroot true true 9223372036854775809\n",
 		},
 		{
+			file:    "mmio.dx",
+			wantOut: "true false 65 65 769\n524295 655369 9 0\n",
+		},
+		{
 			file:    "wire.dx",
 			wantOut: "65 65\nabfeff010203048877665544332211ffffffffffffffff901f0000c03f000000000000d0bfed090001fe0001000302ffffff020380020103040500000607000008\ntrue -2 -1 8080 1.5 -0.25 493 127 -128 8\ntrue true true true\n3 0 255 255 7\n",
 		},
@@ -349,6 +359,22 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "unittypes.dx",
 			wantOut: "3.5 1 4 5 26.5\n1.75 8 0\ndt 1\n",
+		},
+		{
+			file:    "unitc.dx",
+			wantOut: "5 4 10 293.5 7\n",
+		},
+		{
+			file:    "orbit.dx",
+			dir:     "../../examples",
+			args:    []string{"selftest"},
+			wantOut: orbitWant,
+		},
+		{
+			file:    "orbit_plain.dx",
+			dir:     "testdata",
+			args:    []string{"selftest"},
+			wantOut: orbitWant,
 		},
 		{
 			file:      "rescale.dx",
@@ -658,6 +684,13 @@ func TestPrograms(t *testing.T) {
 			wantOut:   "inner defer\ndefer 0\nok 1\ninner errdefer\ninner defer\nerrdefer 1\ndefer 1\nerr explicit\ninner defer\nerrdefer 2\ndefer 2\nerr negative\ninner defer\ndefer 3\nok 3\ninner defer\nerrdefer 4\ndefer 4\nerr negative\nfind done\nfind done\nfind failed\n6 -1\n",
 			wantExit:  -1,
 			wantPanic: "boom",
+		},
+		{
+			// @clones (docs/simd.md, step 9): the copy the CPU runs
+			// gives the plain function's result.
+			file:    "clones.dx",
+			dir:     "testdata",
+			wantOut: "1.64393 1117573250168466243 true 45\n",
 		},
 		{
 			// Inline assembly (docs/asm.md): amd64 and arm64 hosts.
@@ -1415,6 +1448,18 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "floats.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "18 operations, 512 pairs: 0 differ\n",
+		},
+		{
+			file:    "integers.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "1: true\n63: true\n64: true\n65: true\n1000: true\n",
+		},
+		{
 			file:    "kernels.dx",
 			vulkan:  true,
 			wantOut: "cpu\n 3 6 9 12 1\n1.5 1\n 100 100 100 100 100 100 100 100 100 100 = 1000\n4080 bytes\n",
@@ -1662,18 +1707,22 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"below"}, must: true},
 		{file: "../checker/testdata/ok/bitstrap.dx", args: []string{"literal"}, must: true},
 		{file: "../checker/testdata/ok/wire.dx", must: true},
+		{file: "../checker/testdata/ok/mmio.dx", must: true},
 		{file: "../checker/testdata/ok/units.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
 		{file: "../checker/testdata/ok/unitparams.dx", must: true},
 		{file: "../checker/testdata/ok/unittypes.dx", must: true},
+		{file: "../checker/testdata/ok/unitc.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "testdata/inlineasm.dx", must: true},
+		{file: "testdata/clones.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
 		{file: "../checker/testdata/ok/evalsame.dx", must: true},
+		{file: "../checker/testdata/ok/evalheap.dx", must: true},
 		{file: "../checker/testdata/ok/memops.dx", must: true},
 		{file: "../checker/testdata/ok/layout.dx", must: true},
 		{file: "../checker/testdata/ok/exittemps.dx", must: true},
@@ -1795,6 +1844,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/fetch.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/lru.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/sim.dx", args: []string{"selftest"}, must: true},
+		{file: "../../examples/orbit.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/big.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/tar.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/asm.dx", args: []string{"selftest"}, must: true},

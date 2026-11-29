@@ -61,6 +61,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -98,6 +99,7 @@ func check(name string, src []byte) *checker.Info {
 	} else {
 		info, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
 	}
+	printWarnings(info)
 	for _, e := range errs {
 		fmt.Fprintln(os.Stderr, e)
 	}
@@ -106,6 +108,17 @@ func check(name string, src []byte) *checker.Info {
 		os.Exit(1)
 	}
 	return info
+}
+
+// printWarnings prints what the checker warned of, which fails nothing
+// (SPEC §10, Warnings).
+func printWarnings(info *checker.Info) {
+	if info == nil {
+		return
+	}
+	for _, w := range info.Warnings {
+		fmt.Fprintf(os.Stderr, "%s:%s: warning: %s\n", w.File, w.Pos, w.Msg)
+	}
 }
 
 // generate checks the package at name and returns the whole program as
@@ -541,9 +554,10 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// it is optimised, so that a call from the IR into a bridge, a
 	// map's get or a string's hash, can be inlined as it is within the
 	// C backend's unit. Should clang not take the C so (flags of
-	// another compiler in $DEOX_CFLAGS), the unit is an object of its
-	// own, as before.
-	whole := ll != "" && !debug && len(units) == 1
+	// another compiler in $DEOX_CFLAGS), or should it be older than
+	// clang 17, which ignores the bitcode given an IR file, the unit is
+	// an object of its own, as before.
+	whole := ll != "" && !debug && len(units) == 1 && linksBitcode(tc)
 	wholeBC := ""
 	compileUnit := func(i int) {
 		u := units[i]
@@ -631,7 +645,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					irFlags = append(irFlags, "-Wno-pass-failed", "-Xclang", "-mlink-bitcode-file", "-Xclang", wholeBC)
 				}
 			}
-			attrs := hardenAttrs(unitOwn)
+			attrs, modFlags := irHardening(tc, unitOwn, cache)
 			if cpuLevel != "" {
 				// What clang gives the C unit's functions, which the IR's
 				// are inlined with.
@@ -640,7 +654,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			if wholeBC != "" {
 				attrs = append(attrs, builtinAttrs(unitOwn)...)
 			}
-			text := cgen.FunctionAttrs(ll, attrs)
+			text := cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)
 			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", text)+".o")
 			if _, err := os.Stat(irObj); err == nil {
 				return
@@ -1051,37 +1065,6 @@ func builtinAttrs(flags []string) []string {
 	return attrs
 }
 
-// hardenAttrs are the function attributes clang gives C compiled with
-// the hardening flags among flags, which it does not give IR: the
-// LLVM backend's functions get them from here. The last of
-// -fstack-protector-strong and -fno-stack-protector wins, as in clang.
-func hardenAttrs(flags []string) []string {
-	var ssp string
-	var probe bool
-	for _, f := range flags {
-		switch f {
-		case "-fstack-protector-strong":
-			ssp = "sspstrong"
-		case "-fstack-protector":
-			ssp = "ssp"
-		case "-fno-stack-protector":
-			ssp = ""
-		case "-fstack-clash-protection":
-			probe = true
-		case "-fno-stack-clash-protection":
-			probe = false
-		}
-	}
-	var attrs []string
-	if ssp != "" {
-		attrs = append(attrs, ssp)
-	}
-	if probe {
-		attrs = append(attrs, `"probe-stack"="inline-asm"`)
-	}
-	return attrs
-}
-
 // unitProtector is flags with the strong stack protector of
 // HardenFlags made the one for arrays alone. The strong one also
 // guards every function that takes a local's address, which generated
@@ -1125,6 +1108,34 @@ func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string) string {
 	}
 	return bc
 }
+
+// linksBitcode reports whether the IR's clang links -mlink-bitcode-file
+// into a module it reads from an IR file: clang 17 does, 16 and earlier
+// ignore it and leave the unit's functions undefined. A version it does
+// not recognise is taken to.
+func linksBitcode(tc toolchain) bool {
+	out, err := exec.Command(tc.ir[0], append(append([]string{}, tc.ir[1:]...), "--version")...).Output()
+	if err != nil {
+		return true
+	}
+	return clangLinksBitcode(string(out))
+}
+
+// clangLinksBitcode reads clang's --version: LLVM 17, or Apple clang 16,
+// which is LLVM 17, or later.
+func clangLinksBitcode(version string) bool {
+	m := clangVersion.FindStringSubmatch(version)
+	if m == nil {
+		return true
+	}
+	major, _ := strconv.Atoi(m[2])
+	if m[1] != "" {
+		return major >= 16
+	}
+	return major >= 17
+}
+
+var clangVersion = regexp.MustCompile(`(Apple )?clang version (\d+)\.`)
 
 // compileJobs is how many compilers a build runs at once: -j, else
 // $DEOX_JOBS, else the number of processors.
@@ -1470,7 +1481,7 @@ func main() {
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode,
-			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds}
+			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, Effects: flags.effects}
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot
 		}
@@ -1528,19 +1539,7 @@ func main() {
 			os.Exit(1)
 		}
 	case "check":
-		var errs []*checker.Error
-		if src == nil {
-			_, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot(), Target: tgt}, name)
-		} else {
-			_, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
-		}
-		for _, e := range errs {
-			fmt.Fprintln(os.Stderr, e)
-		}
-		if len(errs) > 0 {
-			fmt.Fprintf(os.Stderr, "%d error(s)\n", len(errs))
-			os.Exit(1)
-		}
+		check(name, src)
 		fmt.Println("ok")
 	case "emit":
 		if backend == "llvm" {

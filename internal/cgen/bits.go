@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
@@ -33,12 +34,19 @@ func signedOf(b *types.Basic) *types.Basic {
 
 // bitsMaskC is a width's mask at bit 0, in the backing type.
 func (g *Gen) bitsMaskC(backing *types.Basic, width int) string {
+	if k := wideKind(backing); k != "" {
+		_, hi := intRange(width, false)
+		return wideLit(k, hi)
+	}
 	w := g.cType(backing)
 	return fmt.Sprintf("((%s)~(%s)0 >> %d)", w, w, types.BitsBacking(backing)-width)
 }
 
 // bitsReadC reads a field out of word, a value of the backing type.
 func (g *Gen) bitsReadC(bl *types.BitsLayout, bf *types.BitField, word string) string {
+	if wideKind(bl.Backing) != "" {
+		return g.bitsReadWide(bl, bf, word)
+	}
 	w := g.cType(bl.Backing)
 	bits := fmt.Sprintf("(((%s)(%s) >> %d) & %s)", w, word, bf.Offset, g.bitsMaskC(bl.Backing, bf.Width))
 	rt := g.subst(bf.Type)
@@ -55,10 +63,41 @@ func (g *Gen) bitsReadC(bl *types.BitsLayout, bf *types.BitField, word string) s
 		if bf.Signed {
 			// Up to the top of the word, then down again, arithmetic.
 			b := types.BitsBacking(bl.Backing)
-			return fmt.Sprintf("((%s)((%s)((%s)(%s) << %d) >> %d))", g.cType(rt), g.cType(signedOf(bl.Backing)), w, word, b-bf.Offset-bf.Width, b-bf.Width)
+			v := fmt.Sprintf("((%s)((%s)(%s) << %d) >> %d)", g.cType(signedOf(bl.Backing)), w, word, b-bf.Offset-bf.Width, b-bf.Width)
+			if wideKind(u) != "" {
+				return wideConv(signedOf(bl.Backing), u, v)
+			}
+			return fmt.Sprintf("((%s)%s)", g.cType(rt), v)
+		}
+		if wideKind(u) != "" {
+			return wideConv(bl.Backing, u, bits)
 		}
 	}
 	return fmt.Sprintf("((%s)%s)", g.cType(rt), bits)
+}
+
+// bitsReadWide is bitsReadC for a u128 word.
+func (g *Gen) bitsReadWide(bl *types.BitsLayout, bf *types.BitField, word string) string {
+	bits := fmt.Sprintf("dx_u128_and(dx_u128_lsr(%s, %d), %s)", word, bf.Offset, g.bitsMaskC(bl.Backing, bf.Width))
+	rt := g.subst(bf.Type)
+	if inner := types.BitsOf(rt); inner != nil {
+		return fmt.Sprintf("((%s){ .%s = %s })", g.cType(rt), fieldC(types.BitsWord), wideConv(bl.Backing, inner.Backing, bits))
+	}
+	switch u := types.Underlying(rt).(type) {
+	case *types.Enum:
+		return fmt.Sprintf("((%s){ .tag = (uint32_t)dx_u128_lo(%s) })", g.cType(rt), bits)
+	case *types.Basic:
+		if u.Kind == types.Bool {
+			return fmt.Sprintf("(dx_u128_cmp(%s, %s) != 0)", bits, wideZero("u128"))
+		}
+		if bf.Signed {
+			b := types.BitsBacking(bl.Backing)
+			v := fmt.Sprintf("dx_i128_asr(dx_i128_of_u128(dx_u128_lsl(%s, %d)), %d)", word, b-bf.Offset-bf.Width, b-bf.Width)
+			return wideConv(types.Typ[types.I128], u, v)
+		}
+		return wideConv(bl.Backing, u, bits)
+	}
+	return bits
 }
 
 // bitsValueC turns v, a value written to a field, into the field's
@@ -67,18 +106,54 @@ func (g *Gen) bitsReadC(bl *types.BitsLayout, bf *types.BitField, word string) s
 func (g *Gen) bitsValueC(bl *types.BitsLayout, bf *types.BitField, v string, owner types.Type) string {
 	w := g.cType(bl.Backing)
 	rt := g.subst(bf.Type)
+	wide := wideKind(bl.Backing) != ""
 	if inner := types.BitsOf(rt); inner != nil {
+		if wide || wideKind(inner.Backing) != "" {
+			return wideConv(inner.Backing, bl.Backing, fmt.Sprintf("(%s).%s", v, fieldC(types.BitsWord)))
+		}
 		return fmt.Sprintf("((%s)(%s).%s)", w, v, fieldC(types.BitsWord))
 	}
 	switch u := types.Underlying(rt).(type) {
 	case *types.Enum:
+		if wide {
+			return fmt.Sprintf("dx_u128_of_u64((%s).tag)", v)
+		}
 		return fmt.Sprintf("((%s)(%s).tag)", w, v)
 	case *types.Basic:
 		if u.Kind == types.Bool {
+			if wide {
+				return fmt.Sprintf("dx_u128_of_u64(%s)", v)
+			}
 			return fmt.Sprintf("((%s)(%s))", w, v)
 		}
 		t := g.tmp("bv")
 		g.w("%s %s = %s;", g.cType(rt), t, v)
+		if k := wideKind(u); k != "" || wide {
+			if bits, signed, _ := intLimits(u); bf.Width < bits {
+				msg := g.stringLit(fmt.Sprintf("field %s of %s is %d bits: value out of range", bf.Name, owner, bf.Width))
+				lo, hi := intRange(bf.Width, bf.Signed)
+				var conds []string
+				if k != "" {
+					if bf.Signed {
+						conds = append(conds, fmt.Sprintf("dx_%s_cmp(%s, %s) < 0", k, t, wideLit(k, lo)))
+					}
+					conds = append(conds, fmt.Sprintf("dx_%s_cmp(%s, %s) > 0", k, t, wideLit(k, hi)))
+				} else {
+					if bf.Signed {
+						conds = append(conds, fmt.Sprintf("%s < %s", t, cInt(lo)))
+					} else if signed {
+						conds = append(conds, fmt.Sprintf("%s < 0", t))
+					}
+					conds = append(conds, fmt.Sprintf("%s > %s", t, cInt(hi)))
+				}
+				g.w("if (%s) dx_panic(%s);", strings.Join(conds, " || "), msg)
+			}
+			bits := wideConv(u, bl.Backing, t)
+			if wide {
+				return fmt.Sprintf("dx_u128_and(%s, %s)", bits, g.bitsMaskC(bl.Backing, bf.Width))
+			}
+			return fmt.Sprintf("(%s & %s)", bits, g.bitsMaskC(bl.Backing, bf.Width))
+		}
 		if bits, _, _ := intLimits(u); bf.Width < bits {
 			msg := g.stringLit(fmt.Sprintf("field %s of %s is %d bits: value out of range", bf.Name, owner, bf.Width))
 			r := g.cType(rt)
@@ -115,6 +190,10 @@ func (g *Gen) storeBits(lhs ast.Expr, sel *checker.Selection, r string) {
 		pt = g.unalignedC(bl.Backing)
 	}
 	g.w("%s *%s = &%s;", pt, p, g.genPlace(lhs))
+	if wideKind(bl.Backing) != "" {
+		g.w("*%s = dx_u128_or(dx_u128_and(*%s, dx_u128_not(dx_u128_lsl(%s, %d))), dx_u128_lsl(%s, %d));", p, p, g.bitsMaskC(bl.Backing, bf.Width), bf.Offset, bits, bf.Offset)
+		return
+	}
 	g.w("*%s = (%s)((*%s & ~(%s << %d)) | (%s << %d));", p, w, p, g.bitsMaskC(bl.Backing, bf.Width), bf.Offset, bits, bf.Offset)
 }
 
@@ -148,7 +227,12 @@ func (g *Gen) genBitsLit(x *ast.StructLit, n *types.Named, consume bool) string 
 	bl := types.BitsOf(n)
 	w := g.cType(bl.Backing)
 	word := g.tmp("w")
-	g.w("%s %s = 0;", w, word)
+	wide := wideKind(bl.Backing) != ""
+	if wide {
+		g.w("%s %s = %s;", w, word, wideZero("u128"))
+	} else {
+		g.w("%s %s = 0;", w, word)
+	}
 	for _, fi := range x.Fields {
 		bf := bl.Field(fi.Name)
 		if bf == nil {
@@ -157,6 +241,10 @@ func (g *Gen) genBitsLit(x *ast.StructLit, n *types.Named, consume bool) string 
 		rt := g.subst(bf.Type)
 		v := g.tmp("f")
 		g.w("%s %s = %s;", g.cType(rt), v, g.coerce(g.genExpr(fi.Value, true), g.typeOf(fi.Value), rt))
+		if wide {
+			g.w("%s = dx_u128_or(%s, dx_u128_lsl(%s, %d));", word, word, g.bitsValueC(bl, bf, v, n), bf.Offset)
+			continue
+		}
 		g.w("%s |= (%s)(%s << %d);", word, w, g.bitsValueC(bl, bf, v, n), bf.Offset)
 	}
 	return g.ownedTemp(n, fmt.Sprintf("((%s){ .%s = %s })", g.cType(n), fieldC(types.BitsWord), word), consume)

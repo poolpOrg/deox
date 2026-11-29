@@ -83,11 +83,12 @@ jobs:
       # A C compiler for everything; git for the module fetcher's tests
       # and the tutorial's; OpenSSL's and SQLite's headers, the Vulkan
       # loader and Mesa's lavapipe, a Vulkan device on the processor, so
-      # that the packages that bind them are tested and not skipped.
+      # that the packages that bind them are tested and not skipped;
+      # SPIRV-Tools, whose spirv-val checks internal/gpugen's modules.
       - uses: ./.github/actions/apt
         with:
           name: fast
-          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev mesa-vulkan-drivers
+          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev mesa-vulkan-drivers spirv-tools
       - name: Install tree-sitter, and look at what is there
         # The grammar under editors/ is generated and parsed over every
         # .dx file in the tree by go test ./editors.
@@ -225,16 +226,19 @@ jobs:
           # gzip, b3sum and the zone database as references; the other
           # compressors, curl, nghttp2, protoc and SQLite for the
           # interop tests; valgrind; python3; the Vulkan loader, which
-          # a program that imports gpu links.
+          # a program that imports gpu links, and lavapipe, which runs
+          # its kernels.
           - half: c
             packages: >-
               gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
               zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
-              libsqlite3-dev valgrind protobuf-compiler libvulkan-dev
+              libsqlite3-dev valgrind protobuf-compiler libvulkan-dev mesa-vulkan-drivers
           # The LLVM half is the same programs under the LLVM backend,
           # compared with the C backend's, then the standard library's
           # tests and every example and tutorial program built by it.
-          # It needs clang 15 or later (ubuntu-24.04 has 18) and the
+          # It needs clang 17 or later (ubuntu-24.04 has 18), the first
+          # to link the C unit into the IR's module, as the driver does
+          # only then (15 and 16 compile it apart), and the
           # libraries the programs link, with a Vulkan driver for
           # std/gpu's tests, and none of the tools.
           - half: llvm
@@ -742,7 +746,7 @@ jobs:
       - uses: ./.github/actions/apt
         with:
           name: fast
-          packages: gcc git libssl-dev libsqlite3-dev libvulkan-dev mesa-vulkan-drivers
+          packages: gcc git libssl-dev libsqlite3-dev libvulkan-dev mesa-vulkan-drivers spirv-tools
       - name: go test
         env:
           ALLOW_SKIPS_EXTRA: '^TestTreeSitter[A-Za-z]+: tree-sitter is not installed'

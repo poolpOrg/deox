@@ -154,7 +154,7 @@ var stdRoots = map[string]map[Cap]string{
 	"gpu": {
 		// Opening a device names no file and no address: the loader's
 		// drivers are the system's, as tls's default trust store is.
-		0: `Device.run atomic_add atomic_and atomic_exchange atomic_load
+		0: `Device.run fast_div fast_sqrt atomic_add atomic_and atomic_exchange atomic_load
 			atomic_max atomic_min atomic_or atomic_store atomic_sub atomic_xor
 			calloc free memcpy memset size_of vkAllocateCommandBuffers
 			vkAllocateDescriptorSets vkAllocateMemory vkBeginCommandBuffer
@@ -169,7 +169,7 @@ var stdRoots = map[string]map[Cap]string{
 			vkDestroyPipelineLayout vkDestroyShaderModule vkEndCommandBuffer
 			vkEnumeratePhysicalDevices vkFreeMemory
 			vkGetBufferMemoryRequirements vkGetDeviceQueue
-			vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceProperties
+			vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceProperties
 			vkGetPhysicalDeviceQueueFamilyProperties vkMapMemory vkQueueSubmit
 			vkUnmapMemory vkUpdateDescriptorSets vkWaitForFences`,
 	},
@@ -300,6 +300,10 @@ var stdRoots = map[string]map[Cap]string{
 		// now is the monotonic clock, a timer: none.
 		CapClock: `local_offset unix_nanos`,
 		0:        `now sleep_ns sleep_or_ns`,
+	},
+	"units": {
+		// name is a constant string the checker computes.
+		0: `name`,
 	},
 	"volatile": {
 		0: `read write`,

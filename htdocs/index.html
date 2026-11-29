@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
 
 <header class="topbar">
   <a class="brand" href="#top"><img src="assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
@@ -320,7 +321,7 @@ fn (f: Figure) area() -> f64 {
         <code id="build-cmd">deox build hello.dx &amp;&amp; ./hello</code>
         <button type="button" data-copy="build-cmd" class="btn btn-small">Copy</button>
       </div>
-      <p class="fine">Linux and macOS, amd64 and arm64; <a href="targets.html">every target, and how each is tested</a>. deox compiles through C, so the machine needs <code>cc</code>; <code>-backend=llvm</code> wants clang 15 or later. <a href="install.sh"><code>install.sh</code></a> is here, and at the root of <a href="https://github.com/poolpOrg/deox">the repository</a>.</p>
+      <p class="fine">Linux and macOS, amd64 and arm64; <a href="targets.html">every target, and how each is tested</a>. deox compiles through C, so the machine needs <code>cc</code>; <code>-backend=llvm</code> wants clang 15 or later, 17 or later at its best. <a href="install.sh"><code>install.sh</code></a> is here, and at the root of <a href="https://github.com/poolpOrg/deox">the repository</a>.</p>
     </div>
     <div class="guides">
       <h3>Coming from…</h3>

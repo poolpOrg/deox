@@ -2,6 +2,7 @@ package target
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -13,11 +14,11 @@ func TestHardenFlags(t *testing.T) {
 		cflags  []string
 		ldflags []string
 	}{
-		{"linux/amd64", true, []string{"-fPIE", "-fstack-protector-strong", "-fstack-clash-protection", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
-		{"linux/arm64", false, []string{"-fPIE", "-fstack-protector-strong", "-fstack-clash-protection"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
+		{"linux/amd64", true, []string{"-fPIE", "-fstack-protector-strong", "-fcf-protection=branch", "-fstack-clash-protection", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
+		{"linux/arm64", false, []string{"-fPIE", "-fstack-protector-strong", "-mbranch-protection=standard", "-fstack-clash-protection"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
 		{"linux/riscv64", true, []string{"-fPIE", "-fstack-protector-strong", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
-		{"openbsd/amd64", true, []string{"-fPIE", "-fstack-protector-strong"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
-		{"freebsd/arm64", true, []string{"-fPIE", "-fstack-protector-strong"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
+		{"openbsd/amd64", true, []string{"-fPIE", "-fstack-protector-strong", "-fcf-protection=branch"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
+		{"freebsd/arm64", true, []string{"-fPIE", "-fstack-protector-strong", "-mbranch-protection=standard"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
 		{"darwin/arm64", true, []string{"-fstack-protector-strong"}, nil},
 		{"windows/amd64", true, nil, []string{"-Wl,--dynamicbase,--high-entropy-va,--nxcompat"}},
 		{"wasi/wasm32", true, nil, nil},
@@ -50,6 +51,29 @@ func TestSimdFlags(t *testing.T) {
 	for level, ok := range map[string]bool{"x86-64-v2": true, "x86-64-v3": true, "x86-64-v4": true, "x86-64": false, "v3": false, "haswell": false} {
 		if CPULevel(level) != ok {
 			t.Errorf("CPULevel(%q) = %v", level, !ok)
+		}
+	}
+}
+
+// TestOpenBSDFlags checks that nothing deox gives the compiler or the
+// linker for OpenBSD turns off what OpenBSD enforces: -z nobtcfi lifts
+// the landing pads' enforcement, -z wxneeded W^X, -z execstack the
+// stack's (docs/hardening.md, step 3).
+func TestOpenBSDFlags(t *testing.T) {
+	for _, a := range []string{"amd64", "arm64"} {
+		tg := Target{OS: "openbsd", Arch: a}
+		var all []string
+		for _, f := range [][]string{tg.CFlags(), tg.ThreadFlags(), tg.LDFlags(), tg.SectionFlags(), tg.GCFlags(), tg.HardenFlags(true), tg.HardenLDFlags()} {
+			all = append(all, f...)
+		}
+		for _, f := range all {
+			// -Wl,-z,nobtcfi is three words of the linker's.
+			for _, w := range strings.Split(f, ",") {
+				switch w {
+				case "nobtcfi", "wxneeded", "execstack", "-fcf-protection=none", "-mbranch-protection=none":
+					t.Errorf("openbsd/%s is built with %s", a, f)
+				}
+			}
 		}
 	}
 }

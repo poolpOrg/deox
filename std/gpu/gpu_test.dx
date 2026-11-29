@@ -3,6 +3,7 @@
 // each error. The tests need a Vulkan loader and a driver.
 
 import "io"
+import "math"
 import "os"
 import "os/process"
 import "strings"
@@ -301,10 +302,56 @@ fn message[T](r: Result[T, Error]) -> string {
         assert(message(r) == "gpu: gpu.cpu() runs kernels, not SPIR-V modules: open a Vulkan device, gpu.open()", message(r))
     }
     let dev = open()?
-    let x: [1]i32 = [1]
+    let x: [1]f32 = [1.0]
     let gx = dev.upload(x[..])?
-    let mut gy = dev.zeroed[i32](1)?
-    let r = dev.run(scale, 1, 2, gx, &gy)
-    assert(strings.starts_with(message(r), "gpu: a kernel does not run on a Vulkan device yet"), message(r))
+    let mut gy = dev.zeroed[f32](1)?
+    let r = dev.run(halve, 1, gx, &gy)
+    assert(strings.starts_with(message(r), "gpu: a kernel on floats runs on a device opened with gpu.open_flushing()"), message(r))
+    let fd = open_flushing()?
+    let fx = fd.upload(x[..])?
+    let mut fy = fd.zeroed[f32](1)?
+    let ok = fd.run(halve, 1, fx, &fy)
+    assert(message(ok) == "ok" && (fy.read()?)[0] == 0.5, message(ok))
+    return Ok
+}
+
+@kernel fn quick(i: size, xs: []f64, ys: mut []f64) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = fast_div(xs[i], 3.0) + fast_sqrt(xs[i]) - xs[i] / 3.0
+}
+
+@test fn the_fast_forms_are_near_the_exact_ones() -> Result[(), Error] {
+    assert(fast_div(1.0, 4.0) == 0.25 && fast_sqrt(2.25 as f32) == 1.5, "on the processor, the hardware's")
+    let dev = open_flushing()?
+    let mut x = List[f64]()
+    for k in 1..200 { x.push(k as f64 * 0.37) }
+    let gx = dev.upload(x[..])?
+    let mut gy = dev.zeroed[f64](x.len())?
+    dev.run(quick, x.len(), gx, &gy)?
+    let got = gy.read()?
+    for k in 0..x.len() {
+        let want = math.sqrt(x[k])
+        assert(got[k] > want * 0.999999 && got[k] < want * 1.000001, f"{x[k]}: {got[k]}, near {want}")
+    }
+    return Ok
+}
+
+@kernel fn halve(i: size, xs: []f32, ys: mut []f32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = xs[i] / 2.0
+}
+
+@test fn a_kernel_runs_on_the_device_as_on_the_cpu() -> Result[(), Error] {
+    let dev = open()?
+    let mut x = List[i32]()
+    for k in 0..130 { x.push(k as i32 * 1000 - 65000) }
+    let gx = dev.upload(x[..])?
+    let mut gy = dev.zeroed[i32](130)?
+    dev.run(scale, 129, 7, gx, &gy)?
+    let got = gy.read()?
+    for k in 0..got.len() {
+        let want = if k < 129 { x[k] * 7 } else { 0 }
+        assert(got[k] == want, f"element {k}: {got[k]}, not {want}")
+    }
     return Ok
 }

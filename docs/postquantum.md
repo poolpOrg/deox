@@ -1,6 +1,6 @@
 # Post-quantum cryptography: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their *Done* paragraphs say what was built. It is
 written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
 can be written in deoxlang under `Secret[T]` (docs/secrets.md), so that
@@ -465,6 +465,36 @@ Each step is one pull request, and stands alone with its own tests.
    one where the lists share nothing and the handshake fails with the
    library's reason; an unknown name refused at `dial`. Skipped below
    OpenSSL 3.5, saying why.
+
+   *Done.* `Config.groups` is a `List[string]` of OpenSSL's names,
+   joined by colons for `SSL_CTX_set1_groups_list` (the control 92 of
+   `SSL_CTX_ctrl`) when the Config is made into a Context, so `dial`,
+   `client_context` and `listen` refuse a name the library does not
+   know with a `Config` error naming the list, before anything is
+   sent; a name with a colon or a NUL in it, which would split the
+   list, is refused before the library sees it. OpenSSL 3 queues no
+   reason for an unknown group, so the error carries one only where a
+   library does. Empty is the library's default. `Conn.group()` is
+   `SSL_group_to_name` of `SSL_get_negotiated_group` (the control
+   134 of `SSL_ctrl`), both OpenSSL 3.0: the library's name, which is
+   "X25519MLKEM768" for the hybrid but "x25519" and "secp384r1" for
+   the classic groups, in lower case where `groups` takes either, as
+   the doc comment says; "" before the handshake, without asking the
+   library, since OpenSSL 3.0 reads a session that is not there yet
+   (CI's arm64 runner found it). Tests in
+   std/crypto/tls/tls_test.dx: `the_group_asked_for_is_used`, both
+   ends this package on any OpenSSL 3, each preferring a different
+   group of the two they share, and none before a handshake;
+   `negotiates_the_hybrid_with_openssl_s_server` and
+   `negotiates_the_hybrid_with_openssl_s_client`, which see
+   X25519MLKEM768 from the client's side and from the server's;
+   `groups_that_share_nothing_fail`, a client that offers only
+   secp384r1 to an `s_server -groups X25519MLKEM768`, refused with the
+   library's error queue; and `unknown_groups_are_refused` at `dial`,
+   at `listen` and for a colon. The three that need the hybrid skip,
+   saying which of the library and the command lacks it, below OpenSSL
+   3.5, as Ubuntu 24.04's 3.0 does in CI; they run on macOS against
+   Homebrew's.
 5. **Timing tests.** Once `@ct_test` exists (docs/secrets.md, step 5):
    decapsulation of valid against tampered ciphertexts, and signing
    with two different keys, each a `@ct_test` that passes under both

@@ -454,9 +454,12 @@ Each step stands alone, with its own test:
    an NDK is installed, and checks that the headers are Bionic's at API
    29. What Bionic does not have at 29 is the runtime's, under
    `__ANDROID__`: the chdir action of `posix_spawn` is API 34, so a
-   child given a directory fails to spawn with `ENOTSUP` rather than
-   run in this process's (the error was dropped before, on every
-   system); a panic's message is written to liblog too
+   child given a directory is forked, and changes directory and execs
+   itself, its error before the exec coming back through a pipe
+   (`dx_android_spawn`); Bionic's `posix_spawnp` reports a command it
+   cannot run as a child that exits with 127, so the command is looked
+   for on `$PATH` first and one that is nowhere is `ENOENT`
+   (`dx_android_find`); a panic's message is written to liblog too
    (`dx_panic_log`, and `-llog` in `LDFlags`). `system_temp_dir` is
    `/data/local/tmp` there (`std/os/tempdir_android.dx`) rather than a
    question to the runtime. `getrandom`, `getauxval` and `dladdr` are
@@ -477,7 +480,15 @@ Each step stands alone, with its own test:
    x86-64 emulator of API 29 from its SDK, and runs std's tests and the
    examples' selftests there (`scripts/test.sh ci-job android`, then
    `ci-job android-emulator`); it reports without failing the workflow
-   until it has been seen to pass.
+   until it has been seen to pass. Its first runs had every example
+   built for both targets, every example's selftest and 91 of std's
+   107 packages pass in the emulator; of the others, those that link
+   OpenSSL or SQLite (no Android build of either), make hard links
+   (which a shell's process may not under `/data/local/tmp`), need
+   64-bit integers of the emulator's Vulkan or a `SIGWINCH` of its
+   console are skipped there, by name, in `scripts/test.sh`, and
+   `std/os/process` failed until the two fixes above, checked on Linux
+   with the Android path forced on.
 5. **`ios/arm64` and `iossimulator/arm64`.** The targets, the
    `xcrun` toolchain and its preflight, the runtime's iOS corners,
    `deox test` through `simctl`. Test: the tables of step 4; on the

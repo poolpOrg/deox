@@ -1,8 +1,12 @@
 package cgen
 
 import (
+	"math"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/poolpOrg/deox/internal/checker"
 )
@@ -280,6 +284,97 @@ fn main() {
 	}
 	if llWith != llWithout {
 		t.Errorf("the IR differs with and without units:\n%s", firstDiff(llWith, llWithout))
+	}
+}
+
+// TestUnitDebug checks what a debug build says of a number with a unit
+// (docs/units.md): the C declares it under a typedef of the number,
+// dxu_f64_m_per_s, the description names that typedef f64[m/s], and the
+// IR's debug information is that typedef over the number; a build
+// without -g has none of it.
+func TestUnitDebug(t *testing.T) {
+	src := `unit m
+unit s
+
+@c struct Reading {
+    v: f64[m / s]
+    n: u32
+}
+
+fn main() {
+    let speed: f64[m / s] = 2.5
+    let r = Reading{ v: speed, n: 1 }
+    print(f"{speed} {r.v}")
+}
+`
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "unitdebug.dx", []byte(src))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	plain, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, plainLL, err := GenerateLLVM(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain, "dxu_") || strings.Contains(plainLL, "dxu_") {
+		t.Errorf("a build without -g names a unit")
+	}
+	u, c := debugOfSource(t, src)
+	for _, want := range []string{"typedef dx_f64 dxu_f64_m_per_s;", "dxu_f64_m_per_s m_v;"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("the debug unit lacks %q", want)
+		}
+	}
+	if d := u.Types["dxu_f64_m_per_s"]; d.Name != "f64[m/s]" || d.Kind != "unit" || d.Elem != "f64" {
+		t.Errorf("dxu_f64_m_per_s is described as %+v, want f64[m/s], a unit over f64", d)
+	}
+	_, ll, _, err := GenerateLLVMDebug(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`!DIDerivedType\(tag: DW_TAG_typedef, name: "dxu_f64_m_per_s", baseType: ![0-9]+\)`).MatchString(ll) {
+		t.Errorf("the IR's debug information has no typedef dxu_f64_m_per_s")
+	}
+}
+
+// orbitWant is what examples/orbit.dx prints, and what its twin
+// without units, testdata/orbit_plain.dx, prints too.
+const orbitWant = "orbit at 408 km: 7668.1 m/s, once every 92.58 min\n  after 5555 steps: back within 18.2 m of the start, never more than 4.3 m off the circle\n  energy -2.9400e+07 m**2/s**2, kept to a part in a billion\nthrow at 20 m/s, 45 deg: lands 40.80 m away after 2.885 s, 10.20 m at the top\n  the formula says 40.79 m\n"
+
+// TestUnitsCompileTime compares the compile time of examples/orbit.dx
+// with that of the same program without units (docs/units.md): checking
+// units is a merge of short vectors per operation, and what it costs is
+// lost in the rest of a compilation. The best of a few runs of each is
+// compared, generously, since the machine may be busy; the twin is held
+// to print what the example prints by TestPrograms.
+func TestUnitsCompileTime(t *testing.T) {
+	compile := func(path string) time.Duration {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		best := time.Duration(math.MaxInt64)
+		for range 5 {
+			start := time.Now()
+			info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, path, src)
+			if len(errs) > 0 {
+				t.Fatalf("%s: %v", path, errs[0])
+			}
+			if _, err := Generate(info); err != nil {
+				t.Fatal(err)
+			}
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	with := compile("../../examples/orbit.dx")
+	without := compile("testdata/orbit_plain.dx")
+	t.Logf("orbit.dx compiles in %v, without its units in %v", with, without)
+	if with > 2*without+50*time.Millisecond {
+		t.Errorf("orbit.dx takes %v to compile and the same program without units %v: units are to cost next to nothing", with, without)
 	}
 }
 

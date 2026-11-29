@@ -1,0 +1,57 @@
+// @mmio structs (docs/layout.md): registers misused against their
+// modes, a register taken as a value, a misaligned register, modes
+// missing or doubled, types a register cannot be, a map whose @size or
+// @offset disagrees, and volatile.at outside unsafe or of another type.
+import "volatile"
+
+@bits(u32) struct Flags {
+    _: u5
+    tx_full: bool
+    _: u26
+}
+
+@mmio struct Uart {
+    @rw dr: u32
+    @wo icr: u32
+    @ro fr: Flags
+    @rw fifo: [4]u32
+}
+
+@mmio struct Bad {
+    @rw a: u8
+    @rw b: u32                                      // ERROR "register b of Bad is 4 bytes wide and lies at offset 1, which is not a multiple of 4: one access of its width cannot reach it there; correct the gaps before it"
+    c: u8                                           // ERROR "register c of Bad says nothing of how it is reached: write @ro, @wo or @rw before it"
+    @ro @wo d: u8                                   // ERROR "register d is said to be both @ro and @wo; keep one"
+    @ro e: i16                                      // ERROR "register e of the @mmio struct Bad is i16, and a register holds bits, not a signed number: write u16"
+    @ro f: bool                                     // ERROR "register f of the @mmio struct Bad is bool: a register is an unsigned integer of 8 to 64 bits, a @bits struct, or an array of these"
+    @rw _: [2]u8                                    // ERROR "_ is a gap between registers, which is never read or written; remove @rw"
+}
+
+@mmio @size(0x10) struct Sized {                    // ERROR "Sized is 0xc bytes of registers, and @size(0x10) says 0x10"
+    @rw a: u32
+    _: [4]u8
+    @rw @offset(0x4) b: u32                         // ERROR "register b of Sized is at offset 0x8, and @offset(0x4) says 0x4"
+}
+
+@mmio @c struct WithC {                             // ERROR "@c says nothing of an @mmio struct, which is a map of registers at their offsets and never a value; remove @c"
+    @rw a: u32
+}
+
+struct Plain {
+    @ro a: u32                                      // ERROR "@ro says how a register of an @mmio struct is reached, and Plain is not one: write @mmio struct Plain, or remove it"
+}
+
+fn main() {
+    let u = volatile.at[Uart](0x0900_0000)          // ERROR "volatile.at[Uart] claims that a device of this shape is mapped at the address, which nothing can check: call it in unsafe"
+    unsafe {
+        let _ = volatile.at[Plain](0)               // ERROR "volatile.at reaches the registers of a device, and Plain is not an @mmio struct"
+    }
+    u.fr.write(Flags.from_bits(0))                  // ERROR "u.fr is read-only (@ro at"
+    let _ = u.icr.read()                            // ERROR "u.icr is write-only (@wo at"
+    let r = u.dr                                    // ERROR "u.dr is a register of Uart and not a value: read it with u.dr.read() and write it with u.dr.write(v), each one access of the device"
+    let _ = u.fifo.read()                           // ERROR "u.fifo is an array of 4 registers: index the one to reach, u.fifo[i].read(...)"
+    let _ = u.dr[0].read()                          // ERROR "u.dr is one register, not an array of them; remove the index"
+    let _ = u.fifo[4].read()                        // ERROR "u.fifo has 4 registers, and 4 is past the last"
+    u.dr.write("x")                                 // ERROR "string"
+    let _ = u.dr.read(1)                            // ERROR "u.dr.read() takes nothing: it is one load of the register"
+}

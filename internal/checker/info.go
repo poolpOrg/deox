@@ -125,6 +125,9 @@ type Info struct {
 	// CpuFeatures are the features each @cpu function is compiled
 	// with, the runtime's DX_CPU_ bits (cpu.go, docs/hwcrypto.md).
 	CpuFeatures map[*types.Func]uint64
+	// Clones are the x86-64 levels a @clones function is compiled for
+	// beside the baseline, in the order written (docs/simd.md, step 9).
+	Clones map[*types.Func][]string
 	// CpuTests are the calls of a @cpu function that test the CPU
 	// first, with the features to test: those the caller is neither
 	// compiled with nor under an if cpu.X() for.
@@ -231,6 +234,10 @@ type Info struct {
 	// builds, or to x when the factor is one. It maps a command literal
 	// to the block that builds its Pipeline (cmdlit.go).
 	Erased map[ast.Expr]ast.Expr
+	// Warnings are what the checker saw that may be a mistake and is
+	// not an error: the build goes on (SPEC §10, Warnings). The first is the lint
+	// of a cmd literal's interpolation into a shell within (cmdlint.go).
+	Warnings []*Error
 }
 
 // XlOp is the value of Info.XlBorrow for a borrow counted while one
@@ -312,11 +319,15 @@ const (
 	// the @bits struct, or v.bits(), Conv "bits" with ConvType the
 	// struct's integer; Args holds raw or v (docs/layout.md).
 	CallBitsOp
+	// CallMmio is regs.f.read() or regs.f.write(v) of a register of an
+	// @mmio struct, in Mmio; Args holds v (mmio.go).
+	CallMmio
 )
 
 // CallInfo is a resolved call.
 type CallInfo struct {
 	Kind     CallKind
+	Mmio     *MmioAccess
 	Fn       *types.Func
 	Sig      *types.Signature // after inference
 	Binds    map[*types.TypeParam]types.Type
@@ -457,6 +468,7 @@ func newInfo() *Info {
 		InBounds:      map[*ast.IndexExpr]bool{},
 		LanesInBounds: map[*ast.CallExpr]bool{},
 		CpuFeatures:   map[*types.Func]uint64{},
+		Clones:        map[*types.Func][]string{},
 		CpuTests:      map[*ast.CallExpr]uint64{},
 		MatchDeref:    map[ast.Expr]bool{},
 		MatchArena:    map[ast.Expr]bool{},

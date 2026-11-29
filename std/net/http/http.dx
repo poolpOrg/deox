@@ -56,6 +56,7 @@ import "log"
 import "net"
 import "strings"
 import "sync"
+import "task"
 import "time"
 import "net/url"
 
@@ -1260,8 +1261,10 @@ fn (r: own Release) drop() {
 /// A redirect to another scheme, host or port goes without the
 /// request's Authorization, Proxy-Authorization, Cookie and Host. The
 /// whole call ends with Timeout once the client's timeout has passed.
+/// Inside a task scope it ends with Cancelled when the scope is
+/// cancelled, by its deadline or a sibling's error (task.done()).
 pub fn (c: Client) send(req: own Request) -> Result[Response, Error] {
-    return c.send_until(req, chan ()(1))
+    return c.send_until(req, task.done())
 }
 
 /// send, given up with Cancelled once ctx is done.
@@ -1333,9 +1336,11 @@ pub fn (r: own Incoming[S]) text() -> Result[string, Error] {
 /// send follows them. The client's timeout covers the connections, the
 /// redirects and the head, and not the body, which may rightly stay
 /// open for an hour: the body ends with the server, or when it is
-/// dropped.
+/// dropped. Inside a task scope the call and a read of the body that
+/// waits end with Cancelled when the scope is cancelled, by its
+/// deadline or a sibling's error (task.done()).
 pub fn (c: Client) open(req: own Request) -> Result[Incoming[net.Conn], Error] {
-    return c.open_until(req, chan ()(1))
+    return c.open_until(req, task.done())
 }
 
 /// open, given up with Cancelled once ctx is done: a read of the body

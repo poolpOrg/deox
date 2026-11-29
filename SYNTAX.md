@@ -1283,11 +1283,13 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @wire(be) @size(8) struct Udp { src: u16, dst: u16, len: u16, @le sum: u16 }  // a byte form: Udp.get(xs, at), u.put(&xs, at)
+@mmio struct Timer { @rw load: u32, @ro value: u32, @wo clear: u32 }  // a device's registers, through volatile.Regs[Timer]
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
 @realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call (docs/effects.md)
 @kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) { }  // run by a device, an invocation an index (docs/gpu.md)
+@clones("x86-64-v3") fn dot(xs: []f32, ys: []f32) -> f32 { }  // also compiled for that level, the copy run chosen at start (docs/simd.md)
 @cpu("aes", "clmul") fn seal_blocks(...) { }  // compiled for those CPU features, in a file for one architecture (docs/hwcrypto.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
@@ -1320,6 +1322,14 @@ callee's features tests the CPU first and panics if the CPU lacks it
 whose C compiler cannot compile them, tcc's or the portable form,
 compiles each as its panic, and std/internal/cpu answers that the CPU
 has none.
+
+`@clones("x86-64-v3")` compiles the function for the baseline and for
+each x86-64 level named, `"x86-64-v2"`, `"x86-64-v3"` or `"x86-64-v4"`,
+once each, and a call runs the copy for the highest of them the CPU
+has, chosen before `main` from what `cpuid` says, else the baseline's:
+every copy gives the same result, since no level changes what an
+operation means. On another architecture the function is compiled once.
+A clone cannot be `@inline`, `@cpu` or `@kernel`, and has a body.
 
 `@test` takes one optional argument, by name as a call's is (§5b):
 `@test(seeds: N)`, N an integer literal of 1 or more, runs the test
@@ -1394,6 +1404,15 @@ integer of 8 to 64 bits, `f32`, `f64`, a `@bits` struct, another
 `T.read(s, at)`, `v.put(&xs, at)` and `v.push(&sb)` are derived.
 `@size(n)` and `@offset(n)` state the byte form, and `@be` and `@le`
 are refused on a field of any other struct.
+
+`@mmio` before a struct makes it a map of a device's registers (SPEC
+§3.7), placed one after the other as written, gaps being fields named
+`_`. Every other field says how it is reached, `@ro`, `@wo` or `@rw`,
+which are refused on a field of any other struct. A register is an
+unsigned integer of 8 to 64 bits, a `@bits` struct, or an array of
+these, at an offset that is a multiple of its width. `@size(n)` and
+`@offset(n)` state the map. `regs.f.read()` and `regs.f.write(v)`,
+`regs` a `volatile.Regs[T]`, are the only uses of a register.
 
 `@noblock`, `@noalloc`, `@nopanic` and `@realtime` are the checked
 effects of docs/effects.md: each promises something of the function

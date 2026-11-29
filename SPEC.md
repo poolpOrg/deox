@@ -1348,8 +1348,17 @@ refused. A number
 with a unit has the arithmetic but is not `numeric`: a generic body
 checked once could not tell that a square metre is not a metre.
 Units are erased before code generation: `f64[m]` is a `double` to
-both backends, to C and to a debugger, so a program with units
-compiles to the code of the same program without them.
+both backends, so a program with units compiles to the code of the
+same program without them. An `extern "c"` declaration may give its
+parameters and result units, `extern "c" fn hypot(x: f64[m], y:
+f64[m]) -> f64[m]`, and an `@c` struct's fields, which keep C's
+layout; a value with a unit for a C parameter without one is refused
+with the edit, `x as f64`, as one without for a parameter with one is,
+`x as f64[m]`. A debug build (`-g`) declares a number with a unit
+under a typedef of the number, `dxu_f64_m_per_s`, which the
+debugger's description names `f64[m/s]`, and gdb and lldb show the
+value with its unit, `2.5 m/s`; a build without `-g` has no trace of
+it.
 
 A **scaled unit**, `unit km = 1000 * m`, `unit eur_cent = EUR / 100`
 or `unit deg = (math.pi / 180.0) * rad`, is a symbol of its own:
@@ -1395,7 +1404,17 @@ and a call infers `U` from a `Vec3[m]` as from an `f64[m]`. A receiver
 and may return `f64[U**2]` or `Vec3[U / s]`. Units are erased, so
 every `Vec3[...]` has the layout of a `Vec3` without units and a
 method of a type generic only in units has one instance.
-`std/units/si` is the sketch's last step.
+The package `units/si` declares the SI's base units, its derived
+units with names (`si.N = kg * m / s**2`, `si.J`, `si.W`, `si.V`),
+scales (`si.km`, `si.g`, `si.ms`, `si.h`, `si.deg`) and constants
+with their units (`si.g0`, `si.c`, `si.G`). `units.name(x)` is the unit
+of `x` as a constant string, resolved at the call, which does not
+evaluate `x`: the units of the numerator and then those of the
+denominator, each in the order of their names, `kg*m/s**2`. An alias
+is its definition and a scaled unit keeps its name. It is refused on a
+number without a unit and on one whose unit has a unit parameter in
+it, since the one instance of a function generic in units has no
+unit to name. `deox doc` lists a package's units as declared.
 
 ### 3.4 Default arguments and variadic parameters
 
@@ -1574,6 +1593,45 @@ docs/layout.md. Both backends call the four functions as C the C
 generator writes beside the derived equality: an unaligned load or
 store of the runtime for each word, swapped where the order is not the
 target's.
+
+### 3.7 Register blocks
+
+`@mmio struct T { ... }` is the register map of a device
+(docs/layout.md): its registers placed one after the other from offset
+0, in the order written, gaps being fields named `_` of any size. It
+is never a value: it cannot be made, copied or borrowed, and is reached
+only through `volatile.Regs[T]`, which `volatile.at[T](addr)` makes
+from the device's address. That call is the one claim the program
+makes, that a device of this shape is mapped there, so it is refused
+outside `unsafe`, and on a `T` that is not `@mmio`; every access after
+it is safe, since a register holds bits and nothing a device puts there
+invalidates a value of the program.
+
+Each register says its mode, `@ro`, `@wo` or `@rw`, and one that says
+none is refused. A register is an unsigned integer of 8 to 64 bits, a
+`@bits` struct of at most 64 bits (§3.5), or an array of these, whose
+elements are registers; its offset is a multiple of its width, which
+the checker holds it to with the offset in the refusal. `@size(n)`
+states the map's size and `@offset(n)` a register's offset. An `@mmio`
+struct takes neither `@c`, `@packed`, `@align`, `@arena`, `@bits`,
+`@wire` nor type parameters.
+
+`regs.f.read()` is one volatile load of the register `f` at its width,
+and `regs.f.write(v)` one volatile store; a register of an array is
+indexed first, `regs.f[i].read()`, with a bounds check. `read` on a
+`@wo` register and `write` on an `@ro` one are refused with the mode
+and where it is written, and `regs.f` used any other way is refused:
+it is not a value, so a read that pops a FIFO is seen where it
+happens. A change of one field of a `@bits` register is written out, a
+`read`, an assignment and a `write`. The backends emit exactly one
+access a call, never merged, split or reordered against another
+volatile access. `volatile.Regs[T]` is an address: trivially copyable,
+and not shareable (§6.3), since two tasks changing one register race
+in a way no type can see.
+
+Implementation status: in. A register's access is a load or a store
+through a volatile pointer of its width in C, `load volatile` and
+`store volatile` in the IR; a `@bits` register is its word.
 
 ## 4. Numerics
 
@@ -2057,6 +2115,20 @@ unless the word holds a slash. A literal is lowered to calls of
 their results may, a package-level `let` included, and it is a use of
 the `process` capability where its pipeline is run.
 
+The program started may itself hand an argument to a shell: `sh -c`
+(and `bash`, `dash`, `zsh`, `ksh`, `mksh`, `ash`, with `-c` alone or in
+a cluster such as `-ec`) runs the word after it as a script, and `ssh`
+joins the words after its host into a command line the remote shell
+splits. An interpolation into that script, or into a word after the
+host of `ssh`, is a warning (§10) that names `process.quote(x)`, which
+quotes for a POSIX shell. A shell or `ssh` is found wherever it
+stands in a stage, after `sudo` or `docker exec` too; an option of
+`ssh` that takes a value is skipped with it. There is no warning when
+each value interpolated there is a call of `process.quote`, directly
+or as an interpolation of an f-string all of whose interpolations
+are, nor for the host itself, nor for the words after a script, which
+the shell gives it as `$0`, `$1`, and so on.
+
 ## 6. Concurrency
 
 ### 6.1 Tasks
@@ -2290,7 +2362,8 @@ bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
 `@nopanic` caller does not repeat. The builtins that cannot panic are
-declared `@nopanic`.
+declared `@nopanic`. What the checker trusts, a builtin's or another
+package's declaration, `deox test -effects` checks at run time (§10).
 
 **`@realtime` is a checked promise for code with a deadline.** It
 implies the three others, and refuses, beyond them, what makes the
@@ -2560,10 +2633,37 @@ and its kin, at any index, which a device has for `u32` and `i32`
 alone. One parameter is one or the other; `ys.len()` is either.
 
 A bounds check and an overflow trap are kept in a kernel as anywhere
-else (§2.6). `gpu.cpu()` is a device that runs the invocations one
-after another on the processor, the reference a GPU's results are
-compared with; a Vulkan device runs no kernel yet, and `run` returns an
-`Error` that says so (docs/gpu.md, step 4).
+else (§2.6). On a Vulkan device a check that fails writes what failed,
+where, and the invocation's index to a status buffer the dispatch
+carries, the first invocation to fail by an atomic compare-and-swap,
+and the invocation returns; when the dispatch ends `run` panics on the
+host with that message, as the check would have on the processor:
+
+```
+panic: index out of range
+  in kernel main.peek (/src/app/main.dx:10), invocation 299
+  at gpu.Device.kernel_dispatch
+  at main.main
+```
+
+What the other invocations wrote is in the buffers, and nothing reads
+it: the process is ending (§7.6). `gpu.cpu()` is a device that runs the
+invocations one after another on the processor, the reference a GPU's
+results are compared with. The compiler writes a kernel's SPIR-V
+(internal/gpugen) for what docs/gpu.md's steps have reached: integers
+of 32 and 64 bits, bools, `f32` and `f64`, and control flow so far. On
+a Vulkan device a kernel beyond them is an `Error` of `run` that says
+what it uses and which step brings it, and it runs on `gpu.cpu()`.
+
+**A kernel's floats keep §4.3 on a device**, but for subnormals. `+ - *`
+round once and are never fused; `/` and `math.sqrt` are correctly
+rounded in software, since Vulkan lets a device's own be inexact, and
+`gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)` are the device's own, for a
+program that asks for them by name; the rest of `math` does not run in
+a kernel on a GPU. A device may flush a subnormal operand or result to
+zero, as most do: a float kernel runs only on a device opened with
+`gpu.open_flushing()`, which accepts that, and `run` on another is an
+`Error` that says so.
 
 ## 7. Errors and failure
 
@@ -2766,10 +2866,15 @@ visibility, and import.
   has run, so a store made by one is never kept past the variable's own.
   A `let` whose initialiser calls functions is computed by the compiler
   when what it reaches is pure and it is given constants
-  (docs/consteval.md): integer arithmetic of up to 64 bits with the
-  traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
-  and arrays, tuples, structs and enums of them, through loops,
-  matches, methods and generic functions. A float is computed with the
+  (docs/consteval.md): integer arithmetic of every width, the 128-bit
+  types included, with the traps of §4.3 and its named forms,
+  `bool`, `rune`, `f32` and `f64`, strings, `strbuf`, `List[T]`,
+  `Map[K, V]` and `ref T`, and arrays, tuples, structs and enums of
+  them, through loops, matches, methods and generic functions. A
+  string, a list or a `ref` in the result is frozen as an immortal
+  object, never counted nor freed; a `Map` may be used while the value
+  is computed, but not iterated over and not kept in the result, since
+  its layout and its order are those of the process's hash key (§8.2). A float is computed with the
   operations §4.3 calls exact, each rounded to its type as the target
   rounds it and none fused, so the value is the bits the program would
   compute at start-up; the inexact functions of `math` are never
@@ -2780,8 +2885,8 @@ visibility, and import.
   public ones (§4.6). Its value is static data as above, the same on every
   target. Anything else the evaluation reaches (a builtin, a foreign
   function, a package-level `mut`, a value that is not itself a
-  constant, an inexact function of `math`, a 16-bit float, a string,
-  an operator on a secret), a trap, or more than ten million steps
+  constant, an inexact function of `math`, a 16-bit float, a `Map` in
+  the result or iterated over, an operator on a secret), a trap, or more than ten million steps
   of evaluation leaves the value to its initialiser, which computes it
   at start-up, and traps there if it traps: the compiler changes when
   the value is computed, never what it is.
@@ -2791,11 +2896,13 @@ visibility, and import.
   a `let` to start-up is an error for a `const`, at its initialiser,
   that says what stopped the evaluation and what to do about it, with
   the chain of calls that led there, innermost last: a spent budget, a
-  trap (an overflow, an index out of bounds), something only the
+  trap (an overflow, an index out of bounds, an `assert` that fails or
+  a `panic`, with its message when it is a literal), something only the
   running program can do (a builtin that reaches the system or the
   process, a foreign function, a package-level `let mut`, an inexact
-  function of `math`), or what the evaluator does not compute yet
-  (16-bit floats, strings, most builtins). Its
+  function of `math`, a `Map` in the result or iterated over), or what
+  the evaluator does not compute yet (16-bit floats, closures, most
+  builtins). Its
   budget is a hundred million steps, which `@steps(n)` before it
   replaces (SYNTAX.md §16), so that what a package means depends on its
   sources and on no flag; a `let` it reads is evaluated on a `let`'s
@@ -3088,7 +3195,9 @@ a whole body is, in constant memory and without `max_body`;
 returns an `Incoming` at the end of the last head, its timeout
 covering the connections, the redirects and the head and not the
 body, whose waits end with the caller's stop or context, and whose
-drop ends the call; `streaming` is a Response whose body a `Producer`
+drop ends the call; given no stop, `open` and `send` take the task
+scope's, `task.done()`, so a scope's deadline or a sibling's error
+ends them and a read of the body; `streaming` is a Response whose body a `Producer`
 makes after the head, a piece at a time, each piece one chunk asked
 for only once the one before is written, under its own write timeout,
 unframed to HTTP/1.0 and cut short when the producer fails or the
@@ -3228,10 +3337,11 @@ stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
 §10); `runtime/sim` (what a test sees of the simulator, §6.2:
 network, and the latency of its deliveries); `ffi`;
-`tls` (a binding to the system's OpenSSL: a Config, a Context made
-from it once, client, server, dial, dial_ctx and listen, and a Conn
-that is an io.Reader and an io.Writer with close, peer_certificate,
-version, cipher, alpn and key_update); `https` (http's client and
+`tls` (a binding to the system's OpenSSL: a Config, whose groups name
+the key exchanges to offer, X25519MLKEM768 among them from OpenSSL
+3.5, a Context made from it once, client, server, dial, dial_ctx and
+listen, and a Conn that is an io.Reader and an io.Writer with close,
+peer_certificate, version, cipher, group, alpn and key_update); `https` (http's client and
 server over tls, with the same limits, timeouts and strictness: get,
 post, a Client that follows redirects between the two schemes, a
 Server, serve and listen_and_serve; both ends speak HTTP/2 when ALPN
@@ -3249,8 +3359,8 @@ response's body as a `Body` read as it arrives, its stream's window
 given back as it is read and not held to `max_body`, and a
 streaming response goes out a piece at a time, each made once the
 one before is within the window); `quic` (RFC 9000's wire
-format, RFC 9001's packet protection and its TLS 1.3 handshake so
-far, docs/quic.md:
+format, RFC 9001's packet protection and its TLS 1.3 handshake, and
+the connection so far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,
 every frame and the transport parameters, each encoded and parsed, a
 malformed one refused with the code a connection closes with; the
@@ -3261,7 +3371,12 @@ packet that does not open dropped; a TLS 1.3 handshake in deoxlang
 without records, fed and polled by encryption level, on x25519 or
 P-256 and a server's RSA, ECDSA or Ed25519 certificate verified by
 `x509`, carrying ALPN and the transport parameters, a peer's mistake
-refused with CRYPTO_ERROR and its alert); `websocket` (RFC 6455 over a
+refused with CRYPTO_ERROR and its alert; and the connection as a
+machine without I/O, internal until step 6's dial and listen: the
+handshake over CRYPTO frames, the packet number spaces and their ACKs,
+streams with their states and flow control, connection IDs, closing,
+draining, the idle timeout, stateless reset and key update, and limits
+on what a peer may make it hold, each refused with its code); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -3439,7 +3554,11 @@ which runs kernels (§6.5) but no SPIR-V module; `run(kernel, n, ...)`
 dispatches a kernel, and `atomic_add` and its kin (`sub`, `min`, `max`,
 `and`, `or`, `xor`, `exchange`, `load`, `store`) are what a kernel's
 invocations share a `mut []u32` or `mut []i32` through, each returning
-what the element held, the arithmetic wrapping.
+what the element held, the arithmetic wrapping. `open_flushing` is the
+device `open` takes, for float kernels, accepting that it may flush
+subnormals; `fast_div` and `fast_sqrt` are the hardware's division and
+square root, and `div_f32`, `div_f64`, `sqrt_f32` and `sqrt_f64` the
+correctly rounded ones a kernel's `/` and `math.sqrt` are on a device.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
 which returns a guard that owns the file, reads keys through it and
@@ -3618,9 +3737,10 @@ signatures, with Ed25519ctx and Ed25519ph) are written in the
 language over `curve25519`, a low-level package that holds the field
 modulo 2^255 - 19 in five 51-bit limbs with 128-bit products, the
 Montgomery ladder, the Edwards curve and the scalars modulo the group
-order; its constants and its table of base multiples are generated
-(`scripts/curve25519_tables.py`), and its arithmetic is tested against
-Python's integers. They are the ones to use by default: any 32 bytes
+order; its constants and its table of base multiples are `const`s
+computed at build time by that same arithmetic (§8, docs/consteval.md),
+with checks that fail the build if one is wrong, and the arithmetic is
+tested against Python's integers. They are the ones to use by default: any 32 bytes
 are a key, there is no parameter to choose, and nothing links. Making
 a key, signing and agreeing on a secret take the same time whatever
 the secrets hold: no branch and no table index depends on one, the
@@ -4107,6 +4227,21 @@ command gives the same failure. A test's timeout is real time, a
 seed's run each. Benchmarks are not simulated, and neither are the
 tests of `-target wasi/wasm32` yet, where `-sched` is refused.
 
+`deox test -effects DIR` runs the tests under the sanitizer of the
+checked effects (§6.1), which checks at run time what the checker
+trusts: the declarations of builtins and of other packages. Every
+function and builtin declared with an effect is entered through a C
+entry that pushes what it declares, with its name, on the running
+task's stack of effects, and the runtime, compiled with `-DDX_EFFECTS`,
+aborts the test with `effects: NAME is @EFFECT, but it ...` naming the
+innermost function that declared the effect, when it allocates or frees
+under `@noalloc`, parks under `@noblock`, panics under `@nopanic`, or
+moves a shared count, calls C or writes to a file under `@realtime`.
+Under the LLVM backend a function declared with an effect is compiled
+by the C one, so that its entry is seen. A pass shows that no
+declaration lied on the paths the tests took. It does not combine with
+`-cover`, `-fuzz`, `-sched` or another target.
+
 A package may carry data files: `@embed("PATH")` before a package-level
 `let NAME: string` makes the contents of the file at PATH its value
 (SYNTAX §16). PATH is below the directory of the declaring file, so a
@@ -4554,12 +4689,15 @@ later steps.
   immutable `let`s of those without runes or units, whose values the
   next compiled input receives as literals. It reads only constants
   and the values the evaluator computed; anything else is compiled.
+  `deox repl -json` is the same session for a program, a notebook's
+  kernel (editors/jupyter): JSON requests and replies, one a line,
+  the program's output among the replies (docs/repl.md, step 6).
   Implementation status:
   `^C` while an input runs ends the host, which is an open question of
   docs/repl.md; a generic function is reached that way only by the
   inputs that use it, and a `@nopanic` one not at all; an imported
   package's `let mut` values are each input's own; on Windows inputs
-  are checked and not run (docs/repl.md, steps 6 and 7).
+  are checked and not run (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -4600,6 +4738,17 @@ later steps.
   lists the fixes and `-d` prints a diff, both exiting 1 when there is
   one. A fix that is a choice, the arms a match lacks, is only offered
   by the language server.
+- **Warnings.** The checker reports errors, which stop the build, and
+  warnings, which do not: what may be a mistake but is not one in
+  every program. They are in `Info.Warnings`, and `deox check`,
+  `deox build` and `deox run` print each as `FILE:LINE:COL: warning:
+  MESSAGE` on standard error, before any error, and exit as they would
+  without it; the language server sends each as a diagnostic of
+  severity Warning. A warning is silenced by writing what it asks
+  for, not by a flag or an attribute. `deox run` of a script it has
+  cached runs the executable without checking it again, so it prints
+  no warning. The only warning so far is a command literal's
+  interpolation into a shell within (§5.4).
 - **Documentation** (`internal/doc`, `deox doc`) is generated from
   source: the `///` comments and the package overview of SYNTAX §2, and
   every exported declaration printed as source. `deox doc PATH` prints
@@ -4718,10 +4867,14 @@ later steps.
   the one for arrays, for the program's units, whose accesses are
   checked; on the ELF systems a position-independent
   executable with full RELRO (`-z relro -z now`) and a stack that is
-  not executable; on Linux amd64 and arm64 stack clash probes, and in
+  not executable; on the same systems landing pads for indirect
+  branches, `-fcf-protection=branch` (IBT) on amd64 and
+  `-mbranch-protection=standard` (BTI and signed return addresses) on
+  arm64; on Linux amd64 and arm64 stack clash probes, and in
   an optimised build `_FORTIFY_SOURCE=2`; on Windows ASLR with high
-  entropy and DEP. The LLVM backend's functions carry the attributes
-  that clang gives C compiled so (`ssp`, `probe-stack`). They
+  entropy and DEP. The LLVM backend's functions carry the attributes,
+  and its module the flags, that the IR's clang gives C compiled so,
+  read from what it writes for an empty function. They
   lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
   `deox build -hardening=off` leaves them all out. A library
   (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
@@ -4737,7 +4890,10 @@ later steps.
   first feature missing. Another target is refused. A wasi/wasm32
   build has WebAssembly's 128-bit vectors (`-msimd128`), and a build
   whose target has no vector registers (`-mgeneral-regs-only`) the
-  lanes of the portable form.
+  lanes of the portable form. `@clones("x86-64-v3")` on a function
+  (SYNTAX §16) compiles it for the baseline and for each level named,
+  and a call runs the copy for the highest of them the CPU has, chosen
+  before `main`; every copy gives the same result.
 - **A program without a console** (docs/gui.md). `deox build -gui`
   links a Windows program for the GUI subsystem (`-mwindows`): no
   console opens when it starts, and what it prints goes nowhere. The
