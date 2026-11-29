@@ -173,7 +173,10 @@ fn signed() {
 
 // trap runs one operation that must not return. The operands are read
 // from the edge tables, so nothing is folded when the program is built.
-fn trap(what: string) {
+// The tables are static data, which a C compiler with __int128 can see
+// through and inline trap into main: @noinline keeps its frame in the
+// panic trace, which TestProgramsWithoutInt128 compares across builds.
+@noinline fn trap(what: string) {
     let umax = u_edges[8 - 1]
     let imax = i_edges[5]
     let imin = i_edges[12 - 1]
