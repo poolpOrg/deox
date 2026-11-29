@@ -1,7 +1,8 @@
 # A REPL: a design sketch
 
-Status: a sketch, not a decision; steps 1 to 5 of "How it would be
-built" are done, but for `^C` while an input runs, and their *Done*
+Status: a sketch, not a decision; steps 1 to 6 of "How it would be
+built" are done, but for `^C` while an input runs and Jupyter in CI,
+and their *Done*
 paragraphs say what was built and how it is tested. It is
 written to find out whether a compiled language with ownership can
 offer `deox repl`: evaluate declarations, statements and expressions
@@ -580,6 +581,46 @@ In order, each step shipping on its own:
 6. **`deox repl -json` and the Jupyter kernel.** Test: the protocol in
    `internal/repl`; the kernel driven by `jupyter_client` when it is
    installed, a skip saying so otherwise, and CI installing it.
+
+   *Done*, but for CI installing Jupyter, which is asked on #82.
+   `deox repl -json` is `RunJSON` (`internal/repl/json.go`): one JSON
+   object a line each way. A request is `{"input": TEXT}`, a cell,
+   whose lines are read as typed ones are, so a cell may hold a
+   declaration and the statements after it; `{"command": TEXT}`; or
+   `{"interrupt": true}`, read while an input runs. A reply is the
+   banner first, then for each request `{"shown": LINE}` per line the
+   session shows, `{"stream": "stdout"|"stderr", "text": ...}` for what
+   the program wrote, `{"text": ...}` for a command's output,
+   `{"error": ...}` with `input`, `line` and `col` when it has a
+   position, and `{"done": true, "input": N}`. The end of the requests
+   ends the session: the drops' output, and `{"done": true, "quit":
+   true}`. The program's output is captured with no input of its own
+   (the driver's is the protocol): the host gets pipes for its
+   standard output and error and `DEOX_REPL_MARK` in its environment,
+   and before each answer it flushes them and writes a mark on each,
+   so the driver takes what came before the marks as the input's
+   (`host.output`), or what came before their end when the host ended.
+   An input's output is sent when it ends, not as it is written. An
+   interrupt sends the host `SIGINT`, which ends it, as `^C` does at a
+   terminal. In `-json` mode the driver takes `SIGINT` too, since a
+   notebook interrupts its kernel's process group: it interrupts the
+   input and lives on. The kernel is `editors/jupyter/deox_kernel`, a
+   wrapper kernel of `ipykernel` around `client.py`, a client of the
+   protocol in plain Python. Its result is the cell's shown lines as
+   `text/plain`, its errors make the cell's status `error`, and a
+   `KeyboardInterrupt` becomes an interrupt request. What a notebook
+   shows is text; the open question of more than text stays open.
+
+   Tests: `TestJSON` in `internal/repl`, a cell of three inputs with
+   the program's output among them, an error with its position, a
+   command, a request that is not one, and the drops' output at the
+   end. `TestJupyter` in `cmd/deox` runs `editors/jupyter/test_client.py`
+   with the driver it built: the client on a cell, an error, a
+   command, an interrupt of a loop followed by `:replay`, and the end
+   of the session; and the kernel through `jupyter_client`, a cell's
+   streams and result and a cell with an error, skipped, saying so,
+   where `jupyter_client` and `ipykernel` are not installed, as they
+   are not in CI yet.
 7. **Windows.** A DLL cannot leave symbols undefined: the host exports
    an import library that each input links against. Test: the step 2
    sessions under the Windows job.

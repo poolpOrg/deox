@@ -1,9 +1,6 @@
 package cgen
 
 import (
-	"fmt"
-	"strings"
-
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/types"
 )
@@ -162,43 +159,11 @@ func boundSize1(t types.Type, seen map[*types.Named]bool) int {
 	return 32
 }
 
-// noPanicBody is the C header of the unchecked body: the entry's, under
-// NAME_np, static whatever the entry is.
-func noPanicBody(header string, inst *fnInst) string {
-	h := strings.Replace(header, " "+inst.name+"(", " "+inst.name+"_np(", 1)
-	if inst.external {
-		h = "static " + h
-	}
-	return h
-}
-
-// noPanicEntryC writes the C entry of a @nopanic body: the check of its
-// bound, then the call.
-func (g *Gen) noPanicEntryC(inst *fnInst, header string) string {
-	var args []string
-	if inst.sig.Recv != nil {
-		args = append(args, "self")
-	}
-	for _, p := range inst.sig.Params {
-		args = append(args, "p_"+sanitize(p.Name))
-	}
-	call := fmt.Sprintf("%s_np(%s)", inst.name, strings.Join(args, ", "))
-	switch {
-	case isNever(inst.sig.Result):
-		call += "; __builtin_unreachable();"
-	case g.resultCType(inst.sig) == "void":
-		call += ";"
-	default:
-		call = "return " + call + ";"
-	}
-	return fmt.Sprintf("%s {\n\tDX_STACK_NEED(%d);\n\t%s\n}\n\n", header, g.noPanicNeed(inst.fn), call)
-}
-
 // noPanicDirect reports whether the function being emitted calls inst's
 // unchecked body directly: both are of the set, and the callee's body
 // is in this unit and this backend.
 func (g *Gen) noPanicDirect(inst *fnInst) bool {
-	if g.fn == nil || !g.fn.noPanic || inst == nil || len(inst.binds) > 0 || !g.noPanicFn(inst.fn) {
+	if g.effects || g.fn == nil || !g.fn.noPanic || inst == nil || len(inst.binds) > 0 || !g.noPanicFn(inst.fn) {
 		return false
 	}
 	if inst.external && inst.fn.Pkg != g.pkg {

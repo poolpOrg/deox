@@ -2299,7 +2299,8 @@ bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
 `@nopanic` caller does not repeat. The builtins that cannot panic are
-declared `@nopanic`.
+declared `@nopanic`. What the checker trusts, a builtin's or another
+package's declaration, `deox test -effects` checks at run time (§10).
 
 **`@realtime` is a checked promise for code with a deadline.** It
 implies the three others, and refuses, beyond them, what makes the
@@ -4136,6 +4137,21 @@ command gives the same failure. A test's timeout is real time, a
 seed's run each. Benchmarks are not simulated, and neither are the
 tests of `-target wasi/wasm32` yet, where `-sched` is refused.
 
+`deox test -effects DIR` runs the tests under the sanitizer of the
+checked effects (§6.1), which checks at run time what the checker
+trusts: the declarations of builtins and of other packages. Every
+function and builtin declared with an effect is entered through a C
+entry that pushes what it declares, with its name, on the running
+task's stack of effects, and the runtime, compiled with `-DDX_EFFECTS`,
+aborts the test with `effects: NAME is @EFFECT, but it ...` naming the
+innermost function that declared the effect, when it allocates or frees
+under `@noalloc`, parks under `@noblock`, panics under `@nopanic`, or
+moves a shared count, calls C or writes to a file under `@realtime`.
+Under the LLVM backend a function declared with an effect is compiled
+by the C one, so that its entry is seen. A pass shows that no
+declaration lied on the paths the tests took. It does not combine with
+`-cover`, `-fuzz`, `-sched` or another target.
+
 A package may carry data files: `@embed("PATH")` before a package-level
 `let NAME: string` makes the contents of the file at PATH its value
 (SYNTAX §16). PATH is below the directory of the declaring file, so a
@@ -4583,12 +4599,15 @@ later steps.
   immutable `let`s of those without runes or units, whose values the
   next compiled input receives as literals. It reads only constants
   and the values the evaluator computed; anything else is compiled.
+  `deox repl -json` is the same session for a program, a notebook's
+  kernel (editors/jupyter): JSON requests and replies, one a line,
+  the program's output among the replies (docs/repl.md, step 6).
   Implementation status:
   `^C` while an input runs ends the host, which is an open question of
   docs/repl.md; a generic function is reached that way only by the
   inputs that use it, and a `@nopanic` one not at all; an imported
   package's `let mut` values are each input's own; on Windows inputs
-  are checked and not run (docs/repl.md, steps 6 and 7).
+  are checked and not run (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,

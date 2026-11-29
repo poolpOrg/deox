@@ -26,6 +26,10 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// effects builds for the sanitizer of `deox test -effects`
+	// (effects.go): every function declared with an effect is entered
+	// through a C entry that tells the runtime so.
+	effects bool
 	// neon says the unit calls an intrinsic of arm64's (cpu.go).
 	neon bool
 	// fieldRounds names, for the handle of each fields[T] loop being
@@ -357,8 +361,9 @@ func newGen(info *checker.Info) *Gen {
 	return g
 }
 
-func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
+func generate(info *checker.Info, tests bool, cov *coverPlan, effects ...bool) (string, error) {
 	g := newGen(info)
+	g.effects = len(effects) > 0 && effects[0]
 	g.cov = cov.unit(nil)
 	if g.main == nil {
 		return "", &Error{"no main package"}
@@ -2227,12 +2232,19 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.endOfValueFn(sig)
 	}
 	g.fn = nil
-	if fs.noPanic {
+	if mask := g.fxMask(inst.fn); fs.noPanic || mask != 0 {
+		// A body behind an entry: for the check of a @nopanic chain's
+		// stack (nopanic.go), for the sanitizer's push of the effects
+		// (effects.go), or both.
 		header := g.signatureC(inst)
-		body := noPanicBody(header, inst)
+		suffix, need := "_fx", 0
+		if fs.noPanic {
+			suffix, need = "_np", g.noPanicNeed(inst.fn)
+		}
+		body := bodyHeader(header, inst, suffix)
 		fmt.Fprintf(&g.protos, "%s;\n", body)
 		g.funcs.WriteString(g.cpuBody(inst, body, g.assemble(body, fs, inst.name)))
-		g.funcs.WriteString(g.noPanicEntryC(inst, header))
+		g.funcs.WriteString(g.entryC(inst, header, suffix, need, mask))
 		return
 	}
 	fs.prologue = g.replSlot(inst)
@@ -2418,6 +2430,9 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 		if x.IsHalf() {
 			return fmt.Sprintf("(dx_%s_to_f32(%s) == dx_%s_to_f32(%s))", x.Name, a, x.Name, b)
 		}
+		if k := wideKind(x); k != "" {
+			return fmt.Sprintf("(dx_%s_cmp(%s, %s) == 0)", k, a, b)
+		}
 		return fmt.Sprintf("(%s == %s)", a, b)
 	case *types.Ptr:
 		return fmt.Sprintf("(%s == %s)", a, b)
@@ -2566,8 +2581,9 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 		case x.Kind == types.I128 || x.Kind == types.U128:
 			// Both halves: one word would make every pair of keys that
 			// differ above bit 63 collide.
-			mix(path)
-			mix(fmt.Sprintf("(unsigned __int128)%s >> 64", path))
+			k := wideKind(x)
+			mix(fmt.Sprintf("dx_%s_lo(%s)", k, path))
+			mix(fmt.Sprintf("dx_%s_hi(%s)", k, path))
 		default:
 			mix(path)
 		}
