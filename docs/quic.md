@@ -608,6 +608,28 @@ Each step stands alone, with its own test:
 7. **Under the simulator**, once docs/simulation.md's step 4 simulates
    UDP. Test: step 6's tests under a hundred seeds, with loss,
    latency and a partition healed, each run equal for its seed.
+
+   *Done.* The simulator lost a datagram only when nobody was bound to
+   its port, so `sim.NetFaults` gained `loss`, the rate at which a
+   datagram is lost on its way, drawn from the faults' stream of the
+   seed and logged with them; the struct's other uses give it 0.
+   Nothing else changed for QUIC: under a host other than 127.0.0.1 a
+   socket on every interface is bound on that host, so a listener on
+   "0.0.0.0:4433" under `sim.host("server", ...)` is "server:4433" and
+   a client's datagrams come from its own host, whose name the server
+   answers to. `std/net/quic/sim_test.dx`, under `@test(seeds: 100)`:
+   a server on host "server" and a client on host "client", a latency
+   of 2 to 20 ms, 5 % of datagrams lost, and the two hosts partitioned
+   for two seconds from 150 ms; eight streams of 20 to 27 KB each echo
+   whole after the heal, for every seed. The certificate is made at the
+   virtual time, which libcrypto does not read, so the client verifies
+   it at that time (`ClientConfig.verify_at`); its leaf and root are
+   Ed25519, whose signatures are deterministic, and every random byte
+   of the handshake and the connection IDs is the seed's.
+   `TestSimQuic` in cmd/deox builds the same exchange over the public
+   API under `-DDX_SIM` and runs it under three seeds, each twice: six
+   streams come back whole, a seed's two runs print the same virtual
+   times, and the seeds print different ones.
 8. **HTTP/3 and QPACK without a dynamic table.** `std/net/http3`,
    `serve` and a client connection, with `net/http`'s handlers. Test:
    requests and responses between this library's two ends; RFC 9204's
