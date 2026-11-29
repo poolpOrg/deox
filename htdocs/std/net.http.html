@@ -973,7 +973,10 @@ descriptor left, no memory) does not end the server: it is logged
 as a warning, and accept is tried again after 5 ms, then twice as
 long each time up to a second, until a connection is accepted. When
 accept fails otherwise, as it does once the listener&#39;s stop channel
-fires, every connection&#39;s next wait ends too.</p>
+fires, every connection&#39;s next wait ends too. The connections are
+tasks of a scope (std/task): serve returns once every one of them
+has ended, and when the task that serves is cancelled, as a task of
+a scope of its own, accept fails and the connections are cancelled.</p>
 </div>
 <h4 id="Server.serve_ctx"><a href="#Server.serve_ctx">fn (Server) serve_ctx</a></h4>
 <div class="method">

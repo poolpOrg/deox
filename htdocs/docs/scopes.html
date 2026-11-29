@@ -34,9 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>scopes.md</b></nav>
 <main>
 <h1 id="structured-concurrency-a-design-sketch"><a href="#structured-concurrency-a-design-sketch">Structured concurrency: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
-built" are done, and their <em>Done</em> paragraphs say what was built and
-how it is tested; step 7 is not. The scope's spawn, first
+<p>Status: built. The seven steps of "How it would be built" are done,
+and their <em>Done</em> paragraphs say what was built and how it is tested;
+the open questions at the end remain open. The scope's spawn, first
 sketched as <code>s.spawn(f)</code>, is built as <code>s.start(f)</code>, since <code>spawn</code> is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -643,8 +643,56 @@ before the outer frame's destructor runs, and that the sanitizer
 reports nothing. With the destructor's wait taken out, it reports
 the children's reads as a heap use after free.</p>
 </li>
-<li><strong>Users.</strong> argon2's lanes, <code>std/context</code>'s propagation and
-<code>http</code>'s per-connection tasks moved onto scopes, measured.</li>
+<li>
+<p><strong>Users.</strong> argon2's lanes, <code>std/context</code>'s propagation and
+<code>http</code>'s per-connection tasks moved onto scopes, measured.</p>
+<p><em>Done.</em> Three users moved onto scopes.</p>
+<ul>
+<li><strong>argon2.</strong> <code>run_tasks</code> in <code>std/crypto/argon2/argon2_tasks.dx</code> starts
+each slice's lanes as tasks of a scope, which borrow the pieces of
+memory and the shape from its frame (step 5). The wait group
+counted by hand, and the copy of the pieces' handles each task
+took, are gone.</li>
+<li><strong>std/context.</strong> A context is a node of the runtime's tree
+(<code>dx_scope_child</code>, a node under a given parent rather than the
+current task's), seen through std/context's own opaque <code>Node</code>,
+since std/task imports std/context and not the reverse.
+<code>with_cancel</code> makes a child node, and a cancel walks the tree
+below it. The task that <code>with_cancel</code> spawned to watch its parent
+is gone, as the sketch asked. A deadline still sleeps in a task of
+its own, as a scope's does (step 4). A node that is dropped leaves
+the tree without closing its channel, so a <code>done()</code> channel kept
+after its context is not closed by the context's going; a scope's
+node is still ended, and its channel closed, by <code>wait</code> and the
+destructor.</li>
+<li><strong>http.</strong> <code>Server.serve</code> accepts into a scope. Each connection is a
+task of it, handed the connection through a cell, since a task's
+closure cannot move a capture out. It always returns <code>Ok</code>, as the
+sketch suggests while supervision is open, so a connection's
+failure takes nothing else down. When accept fails for good, the
+loop stops the keeper and waits for the connections, which end at
+their next wait, so <code>serve</code> returns once they have; before, they
+ran on after it. A server whose task is cancelled, as a task of a
+scope of its own, has its accept and its connections cancelled.</li>
+</ul>
+<p>Measured on a machine under a load average of about 130, so each
+figure is several runs' range, not a precise ratio:</p>
+<ul>
+<li><code>context.with_cancel</code> and its cancel went from 26–27 µs to
+0.9–1.3 µs. 10,000 to 800,000 children that are never cancelled
+went from 39–51 µs each to 2.2–2.3 µs, the time of a task's start
+and of its stack against a node.</li>
+<li>Argon2id with 4 lanes: at 1 MiB, 3 passes, 8.7–28 ms per hash on
+main against 11.9–19 ms; at 16 MiB, 246–520 ms against 150–167 ms.
+The scope costs nothing that shows.</li>
+<li>An http server answering one request per connection took 3.5–5.6
+ms a request on main against 4.4–8.9 ms, a spread the load makes
+wider than any difference.</li>
+</ul>
+<p>Tested by std/context's, std/task's, std/time's, std/database/sql's,
+std/crypto/argon2's and std/crypto/password's tests, and by those of
+std/net/http, https, http2, websocket and wss, all unchanged.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

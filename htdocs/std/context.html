@@ -71,7 +71,8 @@ ctx.cancel()</code></pre>
 <h3 id="with_cancel"><a href="#with_cancel">fn with_cancel</a></h3>
 <pre>pub fn with_cancel(parent: <a href="#Context">Context</a>) -&gt; <a href="#Context">Context</a></pre>
 <p>A child that is done when parent is, or when cancel() is called on
-it; its deadline is the parent&#39;s.</p>
+it; its deadline is the parent&#39;s. It costs a node in the tree, and
+no task.</p>
 <h3 id="with_deadline"><a href="#with_deadline">fn with_deadline</a></h3>
 <pre>pub fn with_deadline(parent: <a href="#Context">Context</a>, at_ns: int) -&gt; <a href="#Context">Context</a></pre>
 <p>A child that is also done once the Unix time in nanoseconds at_ns
