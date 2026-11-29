@@ -3800,6 +3800,21 @@ its foreign declarations**, and the compiler aggregates the requirements
 across the build. Platform differences live in the platform-suffixed files
 that already hold the platform-specific declarations. No build script for
 the common case; a build script is a later tool for the uncommon one.</p>
+<pre class="code">link "z"                      // -lz
+link "pkg-config:gtk4"        // the flags of pkg-config --cflags --libs gtk4
+link "framework:Cocoa"        // -framework Cocoa</pre>
+<p>A link line is a library's name, or a prefix that says where the flags
+come from and a name. <code>pkg-config:</code> asks pkg-config (<code>$PKG_CONFIG</code>, else
+<code>pkg-config</code> on <code>PATH</code>): its <code>--cflags</code> go to clang when a header is
+imported (§9) by a package that links it, and to the C compiler of each
+unit; its <code>--libs</code> go to the link. What it says is part of the build
+cache's key, so an upgraded library rebuilds. A package it does not find
+is an error at the line, with its message and the command that installs
+the package. <code>framework:</code> is a macOS framework: on another system it is
+an error, and the line belongs in a <code>_darwin.dx</code> file (§8.5). Another
+prefix, or a prefix with no name after it, is an error. A colon that
+starts the string has no prefix before it: <code>link ":libz.a"</code> is
+<code>-l:libz.a</code>.</p>
 <p>A program holds what it reaches. A release build compiles every
 function and every package-level table into a section of its own and
 the link leaves out those nothing refers to, so importing a package for
@@ -4367,6 +4382,16 @@ lead the compiler's flags, so <code>$DEOX_CFLAGS</code> can take one back;
 for <code>-fPIE</code>; a shared one (<code>c-shared</code>) the link's too, but for
 <code>-pie</code>; and the tests
 that <code>internal/testrun</code> builds get none.</li>
+<li><strong>CPU levels</strong> (docs/simd.md, Targets). <code>deox build
+-cpu=x86-64-v2</code>, <code>-v3</code> or <code>-v4</code> lets an amd64 program use what that
+level of CPU has: <code>-march</code> for the C units and the runtime,
+<code>target-cpu</code> for the IR, in every cache key. Before <code>main</code> the
+program checks with <code>cpuid</code> that the CPU has every feature the
+compiler was told it may use, and panics naming the level and the
+first feature missing. Another target is refused. A wasi/wasm32
+build has WebAssembly's 128-bit vectors (<code>-msimd128</code>), and a build
+whose target has no vector registers (<code>-mgeneral-regs-only</code>) the
+lanes of the portable form.</li>
 <li><strong>Language server</strong> (<code>internal/lsp</code>, <code>deox lsp</code>). The Language
 Server Protocol over standard input and output, with the JSON-RPC
 framing and the protocol's types written by hand, since the toolchain

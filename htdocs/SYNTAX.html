@@ -773,7 +773,9 @@ receives, and <code>ffi.from_cstring(p)</code> copies back. For bytes that are n
 text, <code>ffi.string_data(s)</code> is a pointer to the bytes of <code>s</code> themselves,
 to pass with <code>s.len()</code>, and <code>ffi.string_from(p, n)</code> copies <code>n</code> bytes at
 <code>p</code> into a string. A <code>link "m"</code> anywhere in the program adds <code>-lm</code> to
-the link.</p>
+the link; <code>link "pkg-config:gtk4"</code> adds what pkg-config says of gtk4,
+and <code>link "framework:Cocoa"</code>, in a <code>_darwin.dx</code> file, <code>-framework
+Cocoa</code> (SPEC §8.6).</p>
 <p>A trailing <code>...</code> makes a C function variadic: <code>extern "c" fn printf(fmt:
 *ffi.c_char, ...) -&gt; ffi.c_int</code>. The extra arguments are values with C's
 representation, each with its own type and C's promotions, so an <code>int</code>

@@ -307,7 +307,9 @@ length.</p>
 sin, exp, log, pow and the rest, are the host's: the object leaves
 them undefined, for a C math library or the host's own. Vector
 registers are used for floats as the ABI says; a kernel that does
-not save them adds <code>-mgeneral-regs-only</code> through <code>$DEOX_CFLAGS</code>.</p>
+not save them adds <code>-mgeneral-regs-only</code> through <code>$DEOX_CFLAGS</code>,
+and the runtime then leaves out its floats' text and math
+(<code>DX_GENERAL_REGS_ONLY</code>, docs/simd.md step 6).</p>
 </li>
 <li>
 <p>**Volatile, atomics with orders, <code>@packed</code>/<code>@align</code>, <code>@section</code>,

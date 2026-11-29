@@ -492,11 +492,42 @@ and <code>truncate</code> and <code>saturate</code>. Tested by ok/simd.dx in
 bridge; and by <code>TestSimdTraps</code>, each trap under the LLVM backend
 as well.</p>
 </li>
-<li><strong>Targets.</strong> <code>-msimd128</code> for wasi/wasm32, the <code>-cpu</code> levels in
+<li>
+<p><strong>Targets.</strong> <code>-msimd128</code> for wasi/wasm32, the <code>-cpu</code> levels in
 internal/target with the start-up check, and the fallback under
 <code>-mgeneral-regs-only</code>. Test: step 2's program under wasmtime, arm64's
 qemu and <code>TestFreestanding</code>'s host; a v3 binary refused at start
-under qemu's <code>-cpu</code> for v2.</li>
+under qemu's <code>-cpu</code> for v2.</p>
+<p><em>Done.</em> A wasi/wasm32 build is given <code>-msimd128</code>
+(<code>target.CFlags</code>), so a <code>Simd</code> is WebAssembly's 128-bit vectors;
+binaryen reads the feature from the module, and Asyncify runs as
+before. <code>deox build -cpu=x86-64-v2</code>, <code>-v3</code> or <code>-v4</code> (cmd/deox,
+<code>target.CPULevel</code>) passes <code>-march</code> to every C unit and the runtime
+and to the IR unit's clang, and writes <code>"target-cpu"</code> on the IR's
+functions, all in the cache keys; any other target is refused with
+the one to build for. The hosted runtime checks before <code>main</code>, in a
+constructor of the first priority built for the baseline with its
+own <code>cpuid</code>, what the compiler's macros say it may use (<code>__SSE4_2__</code>,
+<code>__AVX2__</code>, <code>__AVX512F__</code> and their kin, so a <code>-march</code> of
+<code>$DEOX_CFLAGS</code> is checked too), and panics with the level and the
+first feature the CPU lacks: <code>this program is built for x86-64-v3
+(deox build -cpu), and this CPU has no avx</code>. The fallback is the C
+compiler's to choose rather than the driver's: deox_core.h
+defines <code>DX_GENERAL_REGS_ONLY</code> where x86-64 has no <code>__SSE2__</code> or
+arm64 no <code>__ARM_FP</code>, which is what <code>-mgeneral-regs-only</code> does, and a
+<code>Simd</code> is then the struct of lanes. The freestanding runtime leaves
+out its float text and its math there, which gcc refused to compile
+under that flag before, so integer lanes build in a kernel and a
+float is refused where the program computes with one. Tested by
+<code>TestSimdWasm</code>, ok/simd.dx under wasmtime against the build for the
+machine; by <code>TestCrossBuildRuns</code>, ok/simd.dx for linux/arm64 and
+linux/riscv64 under qemu and both backends; by <code>TestFreestanding</code>'s
+<code>general-regs</code> case, testdata/freestanding/lanes.dx built with
+<code>-mgeneral-regs-only</code> and run on its host; by <code>TestCPULevel</code>, which
+refuses a level it does not know and one for arm64, and runs a v3
+build under qemu's <code>-cpu max</code>, where it prints, and <code>-cpu Nehalem</code>,
+where it panics, under both backends; and by <code>TestSimdFlags</code>.</p>
+</li>
 <li><strong>ChaCha20 over four blocks.</strong> <code>std/crypto/chacha20</code> runs four
 blocks at once in <code>Simd[u32, 4]</code>, a block a lane, with
 <code>wrapping_add</code> as today, and keeps the scalar path for one. Test:
