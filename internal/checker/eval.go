@@ -1081,12 +1081,15 @@ func (ev *evaluator) place(e ast.Expr) *Value {
 			return v
 		}
 		xt := ev.typeOf(x.X, nil)
-		if _, ok := types.Underlying(xt).(*types.Array); !ok && opaqueName(xt) != "List" {
-			return ev.fail(x, "only arrays, lists, strings and maps are indexed at build time yet")
+		if !evalSeq(xt) {
+			return ev.fail(x, "only arrays, lists, slices, strings and maps are indexed at build time yet")
 		}
 		base := ev.place(x.X)
 		if base == nil {
 			return nil
+		}
+		if r, ok := x.Index[0].(*ast.RangeExpr); ok {
+			return ev.sliceOf(x, base, r)
 		}
 		it := ev.typeOf(x.Index[0], types.Typ[types.Size])
 		k, ok := intKindOf(it)

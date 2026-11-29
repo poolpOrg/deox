@@ -58,6 +58,8 @@ type constVal struct {
 	// agg is set when the value holds an aggregate somewhere, which
 	// decides how an array of it is laid out on the page.
 	agg bool
+	// wide is the kind of a 128-bit integer, i128 or u128.
+	wide string
 }
 
 // staticGlobal returns the constant a package-level value is emitted as,
@@ -147,6 +149,10 @@ func (g *Gen) constGlobal(v *types.Var) *constVal {
 		return nil
 	}
 	c := g.constExpr(vd.Value, v.Type)
+	if lit := g.info.Literals[vd.Value]; c == nil && lit != nil && lit.Value != nil {
+		// Converted by its type's from_literal (docs/literals.md).
+		c = g.constValue(lit.Value, v.Type)
+	}
 	if c == nil {
 		if val := g.info.Values[vd.Value]; val != nil {
 			// Computed by the checker (docs/consteval.md).
@@ -172,11 +178,16 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 			return &constVal{kind: constFloat, f: cFloatValue(math.Float64frombits(val.Bits))}
 		}
 		bits, signed, ok := intLimits(u)
-		if !ok || bits > 64 {
+		if !ok {
 			return nil
 		}
 		n := new(big.Int).SetUint64(val.Bits)
-		if signed {
+		if bits == 128 {
+			n.Or(n, new(big.Int).Lsh(new(big.Int).SetUint64(val.Hi), 64))
+			if signed && val.Hi>>63 != 0 {
+				n.Sub(n, new(big.Int).Lsh(big.NewInt(1), 128))
+			}
+		} else if signed {
 			n.SetInt64(int64(val.Bits))
 		}
 		return constInteger(n, u)
@@ -264,11 +275,54 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 	return nil
 }
 
-// literalNotYet reports a literal of a type with from_literal, whose
-// value the checker computed and the backends do not emit yet
-// (docs/literals.md, step 4).
-func (g *Gen) literalNotYet(lit *checker.Literal) {
-	g.errorf("%s: the literal %s of %s was converted when the program was built, and emitting its value is not built yet (docs/literals.md, step 4); call a function of the type's package instead", lit.Pos(), lit.Text, lit.Type)
+// literalGlobal is the read-only object holding the value of lit, a
+// literal its type's from_literal converted when the program was built
+// (docs/literals.md): defined once in the unit, with external linkage
+// for the LLVM backend, which reads it from there. Its strings are
+// immortal and its lists' items read-only arrays, as a const's are.
+func (g *Gen) literalGlobal(lit *checker.Literal, external bool) (string, bool) {
+	if name, ok := g.litGlobals[lit]; ok {
+		return name, name != ""
+	}
+	if g.litGlobals == nil {
+		g.litGlobals = map[*checker.Literal]string{}
+	}
+	var c *constVal
+	if lit.Value != nil {
+		c = g.constValue(lit.Value, lit.Type)
+	}
+	if c == nil {
+		g.litGlobals[lit] = ""
+		g.errorf("%s: the literal %s of %s has a value the backends cannot lay out as static data (docs/literals.md); call a function of the type's package instead", lit.Pos(), lit.Text, lit.Type)
+		return "", false
+	}
+	g.staticN++
+	name := fmt.Sprintf("dxv_%d", g.staticN)
+	link := "static "
+	if external {
+		link = ""
+	}
+	ct := g.cType(lit.Type)
+	fmt.Fprintf(&g.data, "%sconst %s %s = %s;\n", link, ct, name, g.constInit(c))
+	g.litGlobals[lit] = name
+	return name, true
+}
+
+// genLiteral is the value of lit: its object, read where the type is
+// trivial, and copied where it owns something, so that what the copy
+// owns is its own: a list of the literal is items of its own, made
+// from the read-only ones.
+func (g *Gen) genLiteral(lit *checker.Literal, consume bool) string {
+	name, ok := g.literalGlobal(lit, false)
+	if !ok {
+		return "0"
+	}
+	ct := g.cType(lit.Type)
+	obj := fmt.Sprintf("(*((%s *)&%s))", ct, name)
+	if isTrivial(lit.Type) {
+		return obj
+	}
+	return g.ownedTemp(lit.Type, fmt.Sprintf("%s(&%s)", g.copyFn(lit.Type), obj), consume)
 }
 
 // cFloatValue spells a float the checker computed, which may be an
@@ -540,9 +594,6 @@ func constInteger(n *big.Int, b *types.Basic) *constVal {
 	if !ok || b.IsUntyped() {
 		return nil
 	}
-	if bits > 64 {
-		bits = 64
-	}
 	lo, hi := big.NewInt(0), new(big.Int).Lsh(big.NewInt(1), uint(bits))
 	if signed {
 		hi.Rsh(hi, 1)
@@ -551,7 +602,7 @@ func constInteger(n *big.Int, b *types.Basic) *constVal {
 	if n.Cmp(lo) < 0 || n.Cmp(hi) >= 0 {
 		return nil
 	}
-	return &constVal{kind: constInt, i: n}
+	return &constVal{kind: constInt, i: n, wide: wideKind(b)}
 }
 
 func (g *Gen) constUnary(x *ast.UnaryExpr, want types.Type) *constVal {
@@ -727,6 +778,8 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 	switch c.kind {
 	case constInt:
 		switch {
+		case c.wide != "":
+			sb.WriteString(wideLit(c.wide, c.i))
 		case c.i.IsInt64() && c.i.Int64() == math.MinInt64:
 			sb.WriteString("(-9223372036854775807LL - 1)")
 		case c.i.IsInt64():

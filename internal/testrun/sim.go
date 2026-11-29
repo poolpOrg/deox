@@ -78,6 +78,11 @@ func testSeeds(bin string, sched []uint64, strict bool) (map[string][]uint64, er
 	if err != nil {
 		return nil, fmt.Errorf("listing the tests' seeds: %v", err)
 	}
+	return seedsOf(list, sched, strict)
+}
+
+// seedsOf is testSeeds from what --list-seeds printed.
+func seedsOf(list []byte, sched []uint64, strict bool) (map[string][]uint64, error) {
 	seeds := map[string][]uint64{}
 	for _, line := range strings.Split(strings.TrimSpace(string(list)), "\n") {
 		name, num, ok := strings.Cut(line, " ")
@@ -115,8 +120,10 @@ type simRun struct {
 // the command that reruns it. A seed above one that failed is not run;
 // those below it all are, so that which seed is reported does not
 // depend on which run ended first. A passing test whose runs called
-// foreign code says so, from the run of its last seed.
-func runSimulated(bin, dir, name string, seeds []uint64, strict bool, env []string, timeout time.Duration, verbose bool, res *Result, out io.Writer) {
+// foreign code says so, from the run of its last seed. runOne, when it
+// is not nil, runs one seed instead of bin itself, as under wasmtime,
+// and the failure is not shrunk: only a native run keeps a trace.
+func runSimulated(bin, dir, name string, seeds []uint64, strict bool, env []string, timeout time.Duration, verbose bool, runOne func(seed uint64) simRun, res *Result, out io.Writer) {
 	start := time.Now()
 	var (
 		mu    sync.Mutex
@@ -139,7 +146,12 @@ func runSimulated(bin, dir, name string, seeds []uint64, strict bool, env []stri
 				seed := seeds[next]
 				next++
 				mu.Unlock()
-				r := runSeed(bin, dir, name, seed, strict, env, timeout)
+				var r simRun
+				if runOne != nil {
+					r = runOne(seed)
+				} else {
+					r = runSeed(bin, dir, name, seed, strict, env, timeout)
+				}
 				mu.Lock()
 				if (r.failed || r.timedOut) && (first == nil || r.seed < first.seed) {
 					first = &r
@@ -185,7 +197,7 @@ func runSimulated(bin, dir, name string, seeds []uint64, strict bool, env []stri
 			mode = ",strict"
 		}
 		fmt.Fprintf(out, "     rerun: deox test -sched=seed:%d%s %s\n", first.seed, mode, dir)
-		if !first.timedOut {
+		if !first.timedOut && runOne == nil {
 			if file, sw, faults := shrink(bin, dir, name, first.seed, strict, env, timeout); file != "" {
 				rel, err := filepath.Rel(dir, file)
 				if err != nil {

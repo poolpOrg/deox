@@ -22,8 +22,9 @@ class DeoxKernel(Kernel):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.session = Session()
-        self.banner = self.session.banner
+        # Not self.session, which is the kernel's Jupyter session.
+        self.repl = Session()
+        self.banner = self.repl.banner
 
     def do_execute(self, code, silent, store_history=True, user_expressions=None, allow_stdin=False):
         shown, errors = [], []
@@ -39,13 +40,13 @@ class DeoxKernel(Kernel):
                 errors.append(r["error"])
 
         try:
-            self.session.run(code, on_reply)
+            self.repl.run(code, on_reply)
         except KeyboardInterrupt:
             # Jupyter interrupts the kernel with SIGINT: the session
             # interrupts the input, and the cell ends as it then does.
-            self.session.interrupt()
+            self.repl.interrupt()
             while True:
-                r = self.session._read()
+                r = self.repl._read()
                 on_reply(r)
                 if r.get("done"):
                     break
@@ -64,7 +65,7 @@ class DeoxKernel(Kernel):
                 "payload": [], "user_expressions": {}}
 
     def do_shutdown(self, restart):
-        self.session.close()
+        self.repl.close()
         if restart:
-            self.session = Session()
+            self.repl = Session()
         return {"status": "ok", "restart": restart}

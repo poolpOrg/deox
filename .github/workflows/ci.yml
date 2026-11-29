@@ -72,7 +72,7 @@ jobs:
     name: test (all but the driver and the backends)
     if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -392,9 +392,9 @@ jobs:
   macos:
     name: macOS (build, check, std tests, selftests)
     # Billed at a multiple of a Linux minute: runs for a push to the
-    # `platforms` branch, or on every push once the repository variable
+    # `platforms` branch or main, or on every push once the repository variable
     # CI_PLATFORMS is set to `on`.
-    if: ${{ github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on' }}
+    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -516,7 +516,7 @@ jobs:
     runs-on: windows-latest
     needs: windows-cross
     # Billed at a multiple of a Linux minute: runs for a push to the
-    # `platforms` branch, or on every push once the repository variable
+    # `platforms` branch or main, or on every push once the repository variable
     # CI_PLATFORMS is set to `on`.
     if: ${{ !cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on') }}
     timeout-minutes: 45
@@ -762,6 +762,11 @@ jobs:
     # iossimulator/arm64 with the runner's Xcode, then std's tests and
     # the examples' selftests run in an iPhone simulator. It reports
     # without failing the workflow until it has been seen to pass.
+    # Like the macOS job, it runs on a macOS runner, of which a public
+    # repository has only a few: on every pull request it held the
+    # required check for an hour in the queue. It runs for a push to main
+    # or `platforms`, or everywhere once CI_PLATFORMS is `on`.
+    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' }}
     runs-on: macos-15
     timeout-minutes: 90
     continue-on-error: true

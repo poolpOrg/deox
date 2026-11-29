@@ -1,7 +1,7 @@
 # Literals for user types: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, steps 4 to 6 are not built and not decided;
+Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+would be built" are done, steps 5 and 6 are not built and not decided;
 the *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
@@ -456,6 +456,35 @@ Each step stands alone, with its own test:
    Touches internal/cgen (static.go, llvm.go). Test: the generated C
    for a `Decimal` literal is an initialiser and calls nothing; a
    `bigint.Int` literal under the leak checker, in a loop.
+
+   *Done.* Each literal of `Info.Literals` is a read-only object of
+   the unit (`literalGlobal`, internal/cgen/static.go), laid out from
+   its value by `constValue`, which now holds 128-bit integers, spelled
+   in two words with `DX_U128_LIT` and `DX_I128_LIT` as a 128-bit
+   literal is. A use reads the object in place where the type is
+   trivial, which a `decimal.Decimal` is, and is a copy of it where the
+   type owns something (`genLiteral`), so that a `bigint.Int`'s limbs
+   are a list of the program's own, made from read-only items, and its
+   strings are immortal. The LLVM backend reads the same object, which
+   the C unit defines with external linkage, and copies it through the
+   type's copy bridge. A package-level `let` of such a type is static
+   data, as a `const` is. The sketch's step 4 waited for consteval's
+   frozen lists; what it built is a copy per evaluation all the same,
+   since a literal's list may be grown by its owner. For
+   `bigint.parse` to run in the compiler, the evaluator gained slices:
+   `x[lo..hi]` of an array, a list or a slice is a view of the same
+   elements, and `len` reads one, so a list passed where a `[]u64` is
+   wanted is read in place.
+
+   Tests: `testLiteralData` in `TestStaticData` checks that a
+   `Decimal`, a `bigint.Int`, a string-shaped literal and two
+   package-level ones are initialisers of read-only data, the 128-bit
+   coefficients in two words and the limbs over arrays of their own,
+   and that `main` calls neither `from_literal` nor `parse`.
+   `ok/literalvalues.dx` prints each, a bigint literal summed a hundred
+   times in a loop and one passed to a function, under both backends
+   (`TestPrograms`, `TestLLVMBackend`); `TestConstHeap` runs it under
+   AddressSanitizer's leak checker.
 5. **Literals beside values.** `big * 3`, `n == 0`: the literal takes
    the other operand's type before `userOperator` is tried. Touches
    internal/checker/expr.go. Test: `TestLiteralOperands`, over
