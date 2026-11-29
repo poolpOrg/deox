@@ -248,3 +248,46 @@ func compileCWith(t *testing.T, cc string, extra []string, c string) string {
 		return ""
 	})
 }
+
+// TestClonesC checks the C of testdata/clones.dx for linux/amd64: a
+// copy of mix for the baseline and one for each level, under the
+// target attribute, a pointer the constructor sets from the CPU's level
+// (the highest first), and mix forwarding through it; and that a
+// target with no x86-64 levels compiles mix once. TestPrograms and
+// TestLLVMBackend run it.
+func TestClonesC(t *testing.T) {
+	src, err := os.ReadFile("testdata/clones.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen := func(tg target.Target) string {
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: tg}, "clones.dx", src)
+		if len(errs) > 0 {
+			t.Fatalf("check: %v", errs[0])
+		}
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := gen(target.Target{OS: "linux", Arch: "amd64"})
+	for _, want := range []string{
+		"static dxt_tup_f64_u64 dxe_main_f_mix__base(",
+		`DX_CPU_TARGET("arch=x86-64-v3") static dxt_tup_f64_u64 dxe_main_f_mix__v3(`,
+		`DX_CPU_TARGET("arch=x86-64-v4") static dxt_tup_f64_u64 dxe_main_f_mix__v4(`,
+		"*dxe_main_f_mix__ptr = dxe_main_f_mix__base;",
+		"if (level >= 4) { dxe_main_f_mix__ptr = dxe_main_f_mix__v4; return; }\n\tif (level >= 3) { dxe_main_f_mix__ptr = dxe_main_f_mix__v3; return; }",
+		"return dxe_main_f_mix__ptr(p_xs, p_k);",
+		"dxe_main_Counter_m_bump__ptr(self, p_by);",
+	} {
+		if !strings.Contains(c, want) {
+			t.Errorf("the C for linux/amd64 has no %q", want)
+		}
+	}
+	// The C unit decides by its macros: an arm64 build of the same C
+	// takes the #else, the function as written.
+	if !strings.Contains(c, "#if DX_CPU_KERNELS && defined(__x86_64__)") {
+		t.Errorf("the copies are not kept to x86-64")
+	}
+}

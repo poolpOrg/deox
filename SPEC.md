@@ -4769,7 +4769,10 @@ later steps.
   first feature missing. Another target is refused. A wasi/wasm32
   build has WebAssembly's 128-bit vectors (`-msimd128`), and a build
   whose target has no vector registers (`-mgeneral-regs-only`) the
-  lanes of the portable form.
+  lanes of the portable form. `@clones("x86-64-v3")` on a function
+  (SYNTAX §16) compiles it for the baseline and for each level named,
+  and a call runs the copy for the highest of them the CPU has, chosen
+  before `main`; every copy gives the same result.
 - **A program without a console** (docs/gui.md). `deox build -gui`
   links a Windows program for the GUI subsystem (`-mwindows`): no
   console opens when it starts, and what it prints goes nowhere. The

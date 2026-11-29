@@ -66,6 +66,48 @@ uint64_t dx_cpu_x86(void) {
 	return w;
 }
 
+/* The x86-64 level this CPU has, 1 to 4 (x86-64, -v2, -v3, -v4), and
+ * in *lacks the first feature of the next one it lacks. What a build
+ * for a level (deox build -cpu) checks before main, and what picks a
+ * @clones function's copy (docs/simd.md, steps 6 and 9). Built for the
+ * baseline, with its own cpuid: it runs before anything else knows
+ * what the CPU has. */
+#if defined(__x86_64__) && !defined(__TINYC__)
+__attribute__((target("arch=x86-64"))) int dx_cpu_x86_level(const char **lacks) {
+	uint32_t a, b, c, d, max, c1, b7 = 0, c81 = 0, xcr0 = 0;
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0), "c"(0));
+	max = a;
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c1), "=d"(d) : "a"(1), "c"(0));
+	if (max >= 7) __asm__ volatile("cpuid" : "=a"(a), "=b"(b7), "=c"(c), "=d"(d) : "a"(7), "c"(0));
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x80000000), "c"(0));
+	if (a >= 0x80000001) __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c81), "=d"(d) : "a"(0x80000001), "c"(0));
+	if (c1 & (1u << 27)) {
+		uint32_t hi;
+		__asm__ volatile("xgetbv" : "=a"(xcr0), "=d"(hi) : "c"(0));
+	}
+	/* Each level's features, after the last's; AVX's and AVX-512's
+	 * need the system to save their registers too (XCR0). */
+	struct { int level; const char *name; bool has; } need[] = {
+		{2, "cx16", c1 & (1u << 13)}, {2, "popcnt", c1 & (1u << 23)}, {2, "sse3", c1 & 1u},
+		{2, "ssse3", c1 & (1u << 9)}, {2, "sse4.1", c1 & (1u << 19)}, {2, "sse4.2", c1 & (1u << 20)},
+		{2, "lahf", c81 & 1u},
+		{3, "avx", (c1 & (1u << 28)) && (xcr0 & 6) == 6}, {3, "avx2", b7 & (1u << 5)},
+		{3, "bmi1", b7 & (1u << 3)}, {3, "bmi2", b7 & (1u << 8)}, {3, "f16c", c1 & (1u << 29)},
+		{3, "fma", c1 & (1u << 12)}, {3, "lzcnt", c81 & (1u << 5)}, {3, "movbe", c1 & (1u << 22)},
+		{4, "avx512f", (b7 & (1u << 16)) && (xcr0 & 0xe6) == 0xe6}, {4, "avx512bw", b7 & (1u << 30)},
+		{4, "avx512cd", b7 & (1u << 28)}, {4, "avx512dq", b7 & (1u << 17)}, {4, "avx512vl", b7 & (1u << 31)},
+	};
+	for (size_t i = 0; i < sizeof need / sizeof need[0]; i++) {
+		if (!need[i].has) {
+			if (lacks != NULL) *lacks = need[i].name;
+			return need[i].level - 1;
+		}
+	}
+	if (lacks != NULL) *lacks = NULL;
+	return 4;
+}
+#endif
+
 /* The fields of ID_AA64ISAR0_EL1: AES in bits 4 to 7 (2 with PMULL),
  * SHA1 in 8 to 11, SHA2 in 12 to 15 (2 with SHA512), SHA3 in 32 to 35. */
 uint64_t dx_cpu_arm64_isar0(uint64_t isar0) {

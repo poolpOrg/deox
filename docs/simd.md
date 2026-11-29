@@ -610,6 +610,34 @@ Each step stands alone, with its own test:
    it. It is not an ifunc, which only ELF has. Test: each version run
    under qemu's `-cpu`, with the same result.
 
+   *Done.* `@clones("x86-64-v2", "x86-64-v3", "x86-64-v4")`, any of
+   them once each, is checked in internal/checker/clones.go (a level
+   it does not know, one named twice, none, a non-literal, and
+   `@inline`, `@cpu` or `@kernel` beside it, are errors) and recorded
+   in `Info.Clones`. The C backend (internal/cgen/clones.go) writes
+   the body once under `NAME__base` and once a level under
+   `NAME__v3` and its kin, each with `target("arch=x86-64-v3")`, and
+   `NAME` itself forwards its arguments through `NAME__ptr`, which a
+   constructor sets before `main` to the copy of the highest level
+   named that the CPU has; until then it holds the baseline's. The
+   CPU's level is `dx_cpu_x86_level` (deox_core.c), its own `cpuid`
+   and `xgetbv` built for the baseline, which step 6's start-up check
+   now calls as well. All of it is under `DX_CPU_KERNELS` on x86-64:
+   on arm64, under tcc and in the portable form the function is
+   compiled once, as written, so the same source builds everywhere.
+   A method is cloned as a function is, and so is every instance of a
+   generic one. Under the LLVM backend a cloned function stays in the
+   C unit (`llKeepsInC`), as a `@cpu` one does. A `@nopanic` function
+   is compiled once: its entry is not the forwarder's. SYNTAX §16 has
+   the attribute. Tested by err/clones.dx; by `TestClonesC`, which
+   reads the copies, the pointer, the constructor's order and the
+   forwarding in the C for linux/amd64; by testdata/clones.dx in
+   `TestPrograms` and `TestLLVMBackend`, a cloned `mix` against the
+   same function without the attribute, bit for bit, and a cloned
+   method; and by `TestClones`, which runs it under qemu's `-cpu
+   qemu64`, `Nehalem`, `Haswell` and `max`, with each backend, to the
+   same output.
+
 ## Open questions
 
 - **Iterating by chunks.** `for v in simd.chunks[8](xs)`, with the tail
