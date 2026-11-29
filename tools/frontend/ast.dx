@@ -51,6 +51,21 @@ fn (e: Decl) dump(depth: int, sb: mut strbuf) {
     }
 }
 
+/// Where the node begins, as its Pos() says.
+pub fn (e: Decl) pos() -> Pos {
+    return match e {
+        ImportDecl(n)    => n.pos()
+        LinkDecl(n)      => n.pos()
+        ValueDecl(n)     => n.pos()
+        FuncDecl(n)      => n.pos()
+        StructDecl(n)    => n.pos()
+        EnumDecl(n)      => n.pos()
+        InterfaceDecl(n) => n.pos()
+        TypeDecl(n)      => n.pos()
+        UnitDecl(n)      => n.pos()
+    }
+}
+
 /// UnitExpr is a unit expression: names of units, `*`, `/`, `**` with an
 /// integer literal, the literal `1`, and parentheses. In a scaled unit's
 /// declaration it may also hold the factor: number literals and names
@@ -72,6 +87,18 @@ fn (e: UnitExpr) dump(depth: int, sb: mut strbuf) {
         UnitOp(n)    => n.dump(depth, &sb)
         UnitPow(n)   => n.dump(depth, &sb)
         UnitParen(n) => n.dump(depth, &sb)
+    }
+}
+
+/// Where the node begins, as its Pos() says.
+pub fn (e: UnitExpr) pos() -> Pos {
+    return match e {
+        UnitName(n)  => n.pos()
+        UnitOne(n)   => n.pos()
+        UnitNum(n)   => n.pos()
+        UnitOp(n)    => n.pos()
+        UnitPow(n)   => n.pos()
+        UnitParen(n) => n.pos()
     }
 }
 
@@ -109,6 +136,26 @@ fn (e: Type) dump(depth: int, sb: mut strbuf) {
         BorrowType(n)  => n.dump(depth, &sb)
         BoundSet(n)    => n.dump(depth, &sb)
         BoundParam(n)  => n.dump(depth, &sb)
+    }
+}
+
+/// Where the node begins, as its Pos() says.
+pub fn (e: Type) pos() -> Pos {
+    return match e {
+        ConstType(n)   => n.pos()
+        UnitArgType(n) => n.pos()
+        NamedType(n)   => n.pos()
+        ArrayType(n)   => n.pos()
+        SliceType(n)   => n.pos()
+        TupleType(n)   => n.pos()
+        RefType(n)     => n.pos()
+        WeakType(n)    => n.pos()
+        ChanType(n)    => n.pos()
+        FuncType(n)    => n.pos()
+        PtrType(n)     => n.pos()
+        BorrowType(n)  => n.pos()
+        BoundSet(n)    => n.pos()
+        BoundParam(n)  => n.pos()
     }
 }
 
@@ -158,6 +205,32 @@ fn (e: Stmt) dump(depth: int, sb: mut strbuf) {
         UnsafeStmt(n)   => n.dump(depth, &sb)
         AsmStmt(n)      => n.dump(depth, &sb)
         SelectStmt(n)   => n.dump(depth, &sb)
+    }
+}
+
+/// Where the node begins, as its Pos() says.
+pub fn (e: Stmt) pos() -> Pos {
+    return match e {
+        Block(n)        => n.pos()
+        ExprStmt(n)     => n.pos()
+        LetStmt(n)      => n.pos()
+        AssignStmt(n)   => n.pos()
+        SendStmt(n)     => n.pos()
+        ReturnStmt(n)   => n.pos()
+        FillStmt(n)     => n.pos()
+        BreakStmt(n)    => n.pos()
+        ContinueStmt(n) => n.pos()
+        IfStmt(n)       => n.pos()
+        ForStmt(n)      => n.pos()
+        WhileStmt(n)    => n.pos()
+        LoopStmt(n)     => n.pos()
+        DeferStmt(n)    => n.pos()
+        DiscardStmt(n)  => n.pos()
+        SpawnStmt(n)    => n.pos()
+        WithStmt(n)     => n.pos()
+        UnsafeStmt(n)   => n.pos()
+        AsmStmt(n)      => n.pos()
+        SelectStmt(n)   => n.pos()
     }
 }
 
@@ -220,6 +293,37 @@ fn (e: Expr) dump(depth: int, sb: mut strbuf) {
     }
 }
 
+/// Where the node begins, as its Pos() says.
+pub fn (e: Expr) pos() -> Pos {
+    return match e {
+        Ident(n)        => n.pos()
+        BasicLit(n)     => n.pos()
+        FString(n)      => n.pos()
+        CmdLit(n)       => n.pos()
+        UnaryExpr(n)    => n.pos()
+        BinaryExpr(n)   => n.pos()
+        RangeExpr(n)    => n.pos()
+        CallExpr(n)     => n.pos()
+        IndexExpr(n)    => n.pos()
+        SelectorExpr(n) => n.pos()
+        StructLit(n)    => n.pos()
+        TupleLit(n)     => n.pos()
+        ArrayLit(n)     => n.pos()
+        ParenExpr(n)    => n.pos()
+        FuncLit(n)      => n.pos()
+        IfExpr(n)       => n.pos()
+        MatchExpr(n)    => n.pos()
+        BlockExpr(n)    => n.pos()
+        TryExpr(n)      => n.pos()
+        OrExpr(n)       => n.pos()
+        ControlExpr(n)  => n.pos()
+        RefExpr(n)      => n.pos()
+        WeakExpr(n)     => n.pos()
+        ChanExpr(n)     => n.pos()
+        TypeExpr(n)     => n.pos()
+    }
+}
+
 /// Pattern is a destructuring pattern in let, for, if let, and match.
 pub enum Pattern {
     WildcardPat(WildcardPat)
@@ -249,6 +353,22 @@ fn (e: Pattern) dump(depth: int, sb: mut strbuf) {
     }
 }
 
+/// Where the node begins, as its Pos() says.
+pub fn (e: Pattern) pos() -> Pos {
+    return match e {
+        WildcardPat(n) => n.pos()
+        TypePat(n)     => n.pos()
+        BindPat(n)     => n.pos()
+        LitPat(n)      => n.pos()
+        RangePat(n)    => n.pos()
+        TuplePat(n)    => n.pos()
+        VariantPat(n)  => n.pos()
+        StructPat(n)   => n.pos()
+        OrPat(n)       => n.pos()
+        AtPat(n)       => n.pos()
+    }
+}
+
 /// File is one source file.
 pub struct File {
     pub name: string
@@ -268,6 +388,11 @@ pub fn File.empty() -> File {
         script: false,
         stmts: List[Stmt](),
     }
+}
+
+/// Where the File begins, as its Pos() says.
+pub fn (n: File) pos() -> Pos {
+    return Pos{ line: 1, col: 1, offset: 0 }
 }
 
 fn (n: File) dump(depth: int, sb: mut strbuf) {
@@ -329,6 +454,11 @@ pub fn Attr.empty() -> Attr {
     }
 }
 
+/// Where the Attr begins, as its Pos() says.
+pub fn (n: Attr) pos() -> Pos {
+    return n.at
+}
+
 fn (n: Attr) dump(depth: int, sb: mut strbuf) {
     sb.push("(Attr")
     if n.name.len() > 0 {
@@ -375,6 +505,11 @@ pub fn ImportDecl.empty() -> ImportDecl {
     }
 }
 
+/// Where the ImportDecl begins, as its Pos() says.
+pub fn (n: ImportDecl) pos() -> Pos {
+    return n.at
+}
+
 fn (n: ImportDecl) dump(depth: int, sb: mut strbuf) {
     sb.push("(ImportDecl")
     if n.alias.len() > 0 {
@@ -401,6 +536,11 @@ pub fn LinkDecl.empty() -> LinkDecl {
         at: Pos{ line: 0, col: 0, offset: 0 },
         lib: "",
     }
+}
+
+/// Where the LinkDecl begins, as its Pos() says.
+pub fn (n: LinkDecl) pos() -> Pos {
+    return n.at
 }
 
 fn (n: LinkDecl) dump(depth: int, sb: mut strbuf) {
@@ -441,6 +581,11 @@ pub fn ValueDecl.empty() -> ValueDecl {
         value: None,
         embedded: false,
     }
+}
+
+/// Where the ValueDecl begins, as its Pos() says.
+pub fn (n: ValueDecl) pos() -> Pos {
+    return n.at
 }
 
 fn (n: ValueDecl) dump(depth: int, sb: mut strbuf) {
@@ -500,6 +645,11 @@ pub fn Param.empty() -> Param {
         shared: false,
         default: None,
     }
+}
+
+/// Where the Param begins, as its Pos() says.
+pub fn (n: Param) pos() -> Pos {
+    return n.at
 }
 
 fn (n: Param) dump(depth: int, sb: mut strbuf) {
@@ -653,6 +803,11 @@ pub fn FuncDecl.empty() -> FuncDecl {
         where: List[Constraint](),
         body: None,
     }
+}
+
+/// Where the FuncDecl begins, as its Pos() says.
+pub fn (n: FuncDecl) pos() -> Pos {
+    return n.at
 }
 
 fn (n: FuncDecl) dump(depth: int, sb: mut strbuf) {
@@ -812,6 +967,11 @@ pub fn StructDecl.empty() -> StructDecl {
     }
 }
 
+/// Where the StructDecl begins, as its Pos() says.
+pub fn (n: StructDecl) pos() -> Pos {
+    return n.at
+}
+
 fn (n: StructDecl) dump(depth: int, sb: mut strbuf) {
     sb.push("(StructDecl")
     if n.attrs.len() > 0 {
@@ -937,6 +1097,11 @@ pub fn EnumDecl.empty() -> EnumDecl {
     }
 }
 
+/// Where the EnumDecl begins, as its Pos() says.
+pub fn (n: EnumDecl) pos() -> Pos {
+    return n.at
+}
+
 fn (n: EnumDecl) dump(depth: int, sb: mut strbuf) {
     sb.push("(EnumDecl")
     if n.attrs.len() > 0 {
@@ -1002,6 +1167,11 @@ pub fn InterfaceDecl.empty() -> InterfaceDecl {
         methods: List[FuncDecl](),
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
+}
+
+/// Where the InterfaceDecl begins, as its Pos() says.
+pub fn (n: InterfaceDecl) pos() -> Pos {
+    return n.at
 }
 
 fn (n: InterfaceDecl) dump(depth: int, sb: mut strbuf) {
@@ -1077,6 +1247,11 @@ pub fn TypeDecl.empty() -> TypeDecl {
     }
 }
 
+/// Where the TypeDecl begins, as its Pos() says.
+pub fn (n: TypeDecl) pos() -> Pos {
+    return n.at
+}
+
 fn (n: TypeDecl) dump(depth: int, sb: mut strbuf) {
     sb.push("(TypeDecl")
     if n.attrs.len() > 0 {
@@ -1133,6 +1308,11 @@ pub fn UnitDecl.empty() -> UnitDecl {
     }
 }
 
+/// Where the UnitDecl begins, as its Pos() says.
+pub fn (n: UnitDecl) pos() -> Pos {
+    return n.at
+}
+
 fn (n: UnitDecl) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnitDecl")
     if n.pub_ { sb.push(" Pub=true") }
@@ -1163,6 +1343,11 @@ pub fn UnitName.empty() -> UnitName {
     }
 }
 
+/// Where the UnitName begins, as its Pos() says.
+pub fn (n: UnitName) pos() -> Pos {
+    return n.at
+}
+
 fn (n: UnitName) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnitName")
     if n.path.len() > 0 {
@@ -1191,6 +1376,11 @@ pub fn UnitOne.empty() -> UnitOne {
     }
 }
 
+/// Where the UnitOne begins, as its Pos() says.
+pub fn (n: UnitOne) pos() -> Pos {
+    return n.at
+}
+
 fn (n: UnitOne) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnitOne")
     sb.push(")")
@@ -1212,6 +1402,11 @@ pub fn UnitNum.empty() -> UnitNum {
         kind: Kind.Eof,
         lit: "",
     }
+}
+
+/// Where the UnitNum begins, as its Pos() says.
+pub fn (n: UnitNum) pos() -> Pos {
+    return n.at
 }
 
 fn (n: UnitNum) dump(depth: int, sb: mut strbuf) {
@@ -1244,6 +1439,11 @@ pub fn UnitOp.empty() -> UnitOp {
         x: None,
         y: None,
     }
+}
+
+/// Where the UnitOp begins, as its Pos() says.
+pub fn (n: UnitOp) pos() -> Pos {
+    return n.at
 }
 
 fn (n: UnitOp) dump(depth: int, sb: mut strbuf) {
@@ -1284,6 +1484,11 @@ pub fn UnitPow.empty() -> UnitPow {
     }
 }
 
+/// Where the UnitPow begins, as its Pos() says.
+pub fn (n: UnitPow) pos() -> Pos {
+    return n.at
+}
+
 fn (n: UnitPow) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnitPow")
     if let Some(x) = n.x {
@@ -1314,6 +1519,11 @@ pub fn UnitParen.empty() -> UnitParen {
     }
 }
 
+/// Where the UnitParen begins, as its Pos() says.
+pub fn (n: UnitParen) pos() -> Pos {
+    return n.at
+}
+
 fn (n: UnitParen) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnitParen")
     if let Some(x) = n.x {
@@ -1338,6 +1548,11 @@ pub fn ConstType.empty() -> ConstType {
         at: Pos{ line: 0, col: 0, offset: 0 },
         lit: "",
     }
+}
+
+/// Where the ConstType begins, as its Pos() says.
+pub fn (n: ConstType) pos() -> Pos {
+    return n.at
 }
 
 fn (n: ConstType) dump(depth: int, sb: mut strbuf) {
@@ -1365,6 +1580,11 @@ pub fn UnitArgType.empty() -> UnitArgType {
         at: Pos{ line: 0, col: 0, offset: 0 },
         unit: None,
     }
+}
+
+/// Where the UnitArgType begins, as its Pos() says.
+pub fn (n: UnitArgType) pos() -> Pos {
+    return n.at
 }
 
 fn (n: UnitArgType) dump(depth: int, sb: mut strbuf) {
@@ -1397,6 +1617,11 @@ pub fn NamedType.empty() -> NamedType {
         unit: None,
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
+}
+
+/// Where the NamedType begins, as its Pos() says.
+pub fn (n: NamedType) pos() -> Pos {
+    return n.at
 }
 
 fn (n: NamedType) dump(depth: int, sb: mut strbuf) {
@@ -1446,6 +1671,11 @@ pub fn ArrayType.empty() -> ArrayType {
     }
 }
 
+/// Where the ArrayType begins, as its Pos() says.
+pub fn (n: ArrayType) pos() -> Pos {
+    return n.at
+}
+
 fn (n: ArrayType) dump(depth: int, sb: mut strbuf) {
     sb.push("(ArrayType")
     if let Some(x) = n.len {
@@ -1476,6 +1706,11 @@ pub fn SliceType.empty() -> SliceType {
     }
 }
 
+/// Where the SliceType begins, as its Pos() says.
+pub fn (n: SliceType) pos() -> Pos {
+    return n.at
+}
+
 fn (n: SliceType) dump(depth: int, sb: mut strbuf) {
     sb.push("(SliceType")
     if let Some(x) = n.elem {
@@ -1501,6 +1736,11 @@ pub fn TupleType.empty() -> TupleType {
         elems: List[Type](),
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
+}
+
+/// Where the TupleType begins, as its Pos() says.
+pub fn (n: TupleType) pos() -> Pos {
+    return n.at
 }
 
 fn (n: TupleType) dump(depth: int, sb: mut strbuf) {
@@ -1535,6 +1775,11 @@ pub fn RefType.empty() -> RefType {
     }
 }
 
+/// Where the RefType begins, as its Pos() says.
+pub fn (n: RefType) pos() -> Pos {
+    return n.at
+}
+
 fn (n: RefType) dump(depth: int, sb: mut strbuf) {
     sb.push("(RefType")
     if n.mut_ { sb.push(" Mut=true") }
@@ -1563,6 +1808,11 @@ pub fn WeakType.empty() -> WeakType {
     }
 }
 
+/// Where the WeakType begins, as its Pos() says.
+pub fn (n: WeakType) pos() -> Pos {
+    return n.at
+}
+
 fn (n: WeakType) dump(depth: int, sb: mut strbuf) {
     sb.push("(WeakType")
     if n.mut_ { sb.push(" Mut=true") }
@@ -1587,6 +1837,11 @@ pub fn ChanType.empty() -> ChanType {
         at: Pos{ line: 0, col: 0, offset: 0 },
         elem: None,
     }
+}
+
+/// Where the ChanType begins, as its Pos() says.
+pub fn (n: ChanType) pos() -> Pos {
+    return n.at
 }
 
 fn (n: ChanType) dump(depth: int, sb: mut strbuf) {
@@ -1624,6 +1879,11 @@ pub fn FuncType.empty() -> FuncType {
         params_end: Pos{ line: 0, col: 0, offset: 0 },
         result: None,
     }
+}
+
+/// Where the FuncType begins, as its Pos() says.
+pub fn (n: FuncType) pos() -> Pos {
+    return n.at
 }
 
 fn (n: FuncType) dump(depth: int, sb: mut strbuf) {
@@ -1678,6 +1938,11 @@ pub fn PtrType.empty() -> PtrType {
     }
 }
 
+/// Where the PtrType begins, as its Pos() says.
+pub fn (n: PtrType) pos() -> Pos {
+    return n.at
+}
+
 fn (n: PtrType) dump(depth: int, sb: mut strbuf) {
     sb.push("(PtrType")
     if n.mut_ { sb.push(" Mut=true") }
@@ -1707,6 +1972,11 @@ pub fn Block.empty() -> Block {
     }
 }
 
+/// Where the Block begins, as its Pos() says.
+pub fn (n: Block) pos() -> Pos {
+    return n.at
+}
+
 fn (n: Block) dump(depth: int, sb: mut strbuf) {
     sb.push("(Block")
     if n.stmts.len() > 0 {
@@ -1733,6 +2003,12 @@ pub fn ExprStmt.empty() -> ExprStmt {
     return ExprStmt{
         x: None,
     }
+}
+
+/// Where the ExprStmt begins, as its Pos() says.
+pub fn (n: ExprStmt) pos() -> Pos {
+    if let Some(c) = n.x { return c.pos() }
+    return Pos{ line: 0, col: 0, offset: 0 }
 }
 
 fn (n: ExprStmt) dump(depth: int, sb: mut strbuf) {
@@ -1764,6 +2040,11 @@ pub fn LetStmt.empty() -> LetStmt {
         type: None,
         value: None,
     }
+}
+
+/// Where the LetStmt begins, as its Pos() says.
+pub fn (n: LetStmt) pos() -> Pos {
+    return n.at
 }
 
 fn (n: LetStmt) dump(depth: int, sb: mut strbuf) {
@@ -1806,6 +2087,11 @@ pub fn AssignStmt.empty() -> AssignStmt {
     }
 }
 
+/// Where the AssignStmt begins, as its Pos() says.
+pub fn (n: AssignStmt) pos() -> Pos {
+    return n.at
+}
+
 fn (n: AssignStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(AssignStmt")
     if n.op != Kind.Eof {
@@ -1842,6 +2128,11 @@ pub fn SendStmt.empty() -> SendStmt {
     }
 }
 
+/// Where the SendStmt begins, as its Pos() says.
+pub fn (n: SendStmt) pos() -> Pos {
+    return n.at
+}
+
 fn (n: SendStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(SendStmt")
     if let Some(x) = n.chan_ {
@@ -1872,6 +2163,11 @@ pub fn ReturnStmt.empty() -> ReturnStmt {
     }
 }
 
+/// Where the ReturnStmt begins, as its Pos() says.
+pub fn (n: ReturnStmt) pos() -> Pos {
+    return n.at
+}
+
 fn (n: ReturnStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(ReturnStmt")
     if let Some(x) = n.value {
@@ -1898,6 +2194,11 @@ pub fn FillStmt.empty() -> FillStmt {
         name: "",
         value: None,
     }
+}
+
+/// Where the FillStmt begins, as its Pos() says.
+pub fn (n: FillStmt) pos() -> Pos {
+    return n.at
 }
 
 fn (n: FillStmt) dump(depth: int, sb: mut strbuf) {
@@ -1929,6 +2230,11 @@ pub fn BreakStmt.empty() -> BreakStmt {
     }
 }
 
+/// Where the BreakStmt begins, as its Pos() says.
+pub fn (n: BreakStmt) pos() -> Pos {
+    return n.at
+}
+
 fn (n: BreakStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(BreakStmt")
     if n.label.len() > 0 {
@@ -1951,6 +2257,11 @@ pub fn ContinueStmt.empty() -> ContinueStmt {
         at: Pos{ line: 0, col: 0, offset: 0 },
         label: "",
     }
+}
+
+/// Where the ContinueStmt begins, as its Pos() says.
+pub fn (n: ContinueStmt) pos() -> Pos {
+    return n.at
 }
 
 fn (n: ContinueStmt) dump(depth: int, sb: mut strbuf) {
@@ -1986,6 +2297,11 @@ pub fn IfStmt.empty() -> IfStmt {
         then: None,
         else_: None,
     }
+}
+
+/// Where the IfStmt begins, as its Pos() says.
+pub fn (n: IfStmt) pos() -> Pos {
+    return n.at
 }
 
 fn (n: IfStmt) dump(depth: int, sb: mut strbuf) {
@@ -2036,6 +2352,11 @@ pub fn ForStmt.empty() -> ForStmt {
         iter: None,
         body: None,
     }
+}
+
+/// Where the ForStmt begins, as its Pos() says.
+pub fn (n: ForStmt) pos() -> Pos {
+    return n.at
 }
 
 fn (n: ForStmt) dump(depth: int, sb: mut strbuf) {
@@ -2089,6 +2410,11 @@ pub fn WhileStmt.empty() -> WhileStmt {
     }
 }
 
+/// Where the WhileStmt begins, as its Pos() says.
+pub fn (n: WhileStmt) pos() -> Pos {
+    return n.at
+}
+
 fn (n: WhileStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(WhileStmt")
     if n.label.len() > 0 {
@@ -2134,6 +2460,11 @@ pub fn LoopStmt.empty() -> LoopStmt {
     }
 }
 
+/// Where the LoopStmt begins, as its Pos() says.
+pub fn (n: LoopStmt) pos() -> Pos {
+    return n.at
+}
+
 fn (n: LoopStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(LoopStmt")
     if n.label.len() > 0 {
@@ -2165,6 +2496,11 @@ pub fn DeferStmt.empty() -> DeferStmt {
     }
 }
 
+/// Where the DeferStmt begins, as its Pos() says.
+pub fn (n: DeferStmt) pos() -> Pos {
+    return n.at
+}
+
 fn (n: DeferStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(DeferStmt")
     if n.on_err { sb.push(" OnErr=true") }
@@ -2189,6 +2525,11 @@ pub fn DiscardStmt.empty() -> DiscardStmt {
         at: Pos{ line: 0, col: 0, offset: 0 },
         x: None,
     }
+}
+
+/// Where the DiscardStmt begins, as its Pos() says.
+pub fn (n: DiscardStmt) pos() -> Pos {
+    return n.at
 }
 
 fn (n: DiscardStmt) dump(depth: int, sb: mut strbuf) {
@@ -2216,6 +2557,11 @@ pub fn SpawnStmt.empty() -> SpawnStmt {
     }
 }
 
+/// Where the SpawnStmt begins, as its Pos() says.
+pub fn (n: SpawnStmt) pos() -> Pos {
+    return n.at
+}
+
 fn (n: SpawnStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(SpawnStmt")
     if let Some(x) = n.call {
@@ -2241,6 +2587,11 @@ pub fn WithBinding.empty() -> WithBinding {
         name: "",
         value: None,
     }
+}
+
+/// Where the WithBinding begins, as its Pos() says.
+pub fn (n: WithBinding) pos() -> Pos {
+    return n.at
 }
 
 fn (n: WithBinding) dump(depth: int, sb: mut strbuf) {
@@ -2272,6 +2623,11 @@ pub fn WithStmt.empty() -> WithStmt {
         bindings: List[WithBinding](),
         body: None,
     }
+}
+
+/// Where the WithStmt begins, as its Pos() says.
+pub fn (n: WithStmt) pos() -> Pos {
+    return n.at
 }
 
 fn (n: WithStmt) dump(depth: int, sb: mut strbuf) {
@@ -2309,6 +2665,11 @@ pub fn UnsafeStmt.empty() -> UnsafeStmt {
     }
 }
 
+/// Where the UnsafeStmt begins, as its Pos() says.
+pub fn (n: UnsafeStmt) pos() -> Pos {
+    return n.at
+}
+
 fn (n: UnsafeStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnsafeStmt")
     if let Some(x) = n.body {
@@ -2335,6 +2696,11 @@ pub fn AsmStmt.empty() -> AsmStmt {
         blocks: List[AsmBlock](),
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
+}
+
+/// Where the AsmStmt begins, as its Pos() says.
+pub fn (n: AsmStmt) pos() -> Pos {
+    return n.at
 }
 
 fn (n: AsmStmt) dump(depth: int, sb: mut strbuf) {
@@ -2585,6 +2951,11 @@ pub fn SelectStmt.empty() -> SelectStmt {
     }
 }
 
+/// Where the SelectStmt begins, as its Pos() says.
+pub fn (n: SelectStmt) pos() -> Pos {
+    return n.at
+}
+
 fn (n: SelectStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(SelectStmt")
     if n.cases.len() > 0 {
@@ -2615,6 +2986,11 @@ pub fn Ident.empty() -> Ident {
     }
 }
 
+/// Where the Ident begins, as its Pos() says.
+pub fn (n: Ident) pos() -> Pos {
+    return n.at
+}
+
 fn (n: Ident) dump(depth: int, sb: mut strbuf) {
     sb.push("(Ident")
     if n.name.len() > 0 {
@@ -2639,6 +3015,11 @@ pub fn BasicLit.empty() -> BasicLit {
         kind: Kind.Eof,
         lit: "",
     }
+}
+
+/// Where the BasicLit begins, as its Pos() says.
+pub fn (n: BasicLit) pos() -> Pos {
+    return n.at
 }
 
 fn (n: BasicLit) dump(depth: int, sb: mut strbuf) {
@@ -2703,6 +3084,11 @@ pub fn FString.empty() -> FString {
         at: Pos{ line: 0, col: 0, offset: 0 },
         parts: List[FStringPart](),
     }
+}
+
+/// Where the FString begins, as its Pos() says.
+pub fn (n: FString) pos() -> Pos {
+    return n.at
 }
 
 fn (n: FString) dump(depth: int, sb: mut strbuf) {
@@ -2782,6 +3168,11 @@ pub fn CmdLit.empty() -> CmdLit {
     }
 }
 
+/// Where the CmdLit begins, as its Pos() says.
+pub fn (n: CmdLit) pos() -> Pos {
+    return n.at
+}
+
 fn (n: CmdLit) dump(depth: int, sb: mut strbuf) {
     sb.push("(CmdLit")
     if n.raw.len() > 0 {
@@ -2818,6 +3209,11 @@ pub fn UnaryExpr.empty() -> UnaryExpr {
     }
 }
 
+/// Where the UnaryExpr begins, as its Pos() says.
+pub fn (n: UnaryExpr) pos() -> Pos {
+    return n.at
+}
+
 fn (n: UnaryExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnaryExpr")
     if n.op != Kind.Eof {
@@ -2849,6 +3245,11 @@ pub fn BinaryExpr.empty() -> BinaryExpr {
         x: None,
         y: None,
     }
+}
+
+/// Where the BinaryExpr begins, as its Pos() says.
+pub fn (n: BinaryExpr) pos() -> Pos {
+    return n.at
 }
 
 fn (n: BinaryExpr) dump(depth: int, sb: mut strbuf) {
@@ -2888,6 +3289,11 @@ pub fn RangeExpr.empty() -> RangeExpr {
         hi: None,
         inclusive: false,
     }
+}
+
+/// Where the RangeExpr begins, as its Pos() says.
+pub fn (n: RangeExpr) pos() -> Pos {
+    return n.at
 }
 
 fn (n: RangeExpr) dump(depth: int, sb: mut strbuf) {
@@ -2963,6 +3369,11 @@ pub fn CallExpr.empty() -> CallExpr {
     }
 }
 
+/// Where the CallExpr begins, as its Pos() says.
+pub fn (n: CallExpr) pos() -> Pos {
+    return n.at
+}
+
 fn (n: CallExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(CallExpr")
     if let Some(x) = n.fun {
@@ -3015,6 +3426,11 @@ pub fn IndexExpr.empty() -> IndexExpr {
     }
 }
 
+/// Where the IndexExpr begins, as its Pos() says.
+pub fn (n: IndexExpr) pos() -> Pos {
+    return n.at
+}
+
 fn (n: IndexExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(IndexExpr")
     if let Some(x) = n.x {
@@ -3050,6 +3466,11 @@ pub fn SelectorExpr.empty() -> SelectorExpr {
         x: None,
         sel: "",
     }
+}
+
+/// Where the SelectorExpr begins, as its Pos() says.
+pub fn (n: SelectorExpr) pos() -> Pos {
+    return n.at
 }
 
 fn (n: SelectorExpr) dump(depth: int, sb: mut strbuf) {
@@ -3118,6 +3539,11 @@ pub fn StructLit.empty() -> StructLit {
     }
 }
 
+/// Where the StructLit begins, as its Pos() says.
+pub fn (n: StructLit) pos() -> Pos {
+    return n.at
+}
+
 fn (n: StructLit) dump(depth: int, sb: mut strbuf) {
     sb.push("(StructLit")
     if let Some(x) = n.type {
@@ -3160,6 +3586,11 @@ pub fn TupleLit.empty() -> TupleLit {
     }
 }
 
+/// Where the TupleLit begins, as its Pos() says.
+pub fn (n: TupleLit) pos() -> Pos {
+    return n.at
+}
+
 fn (n: TupleLit) dump(depth: int, sb: mut strbuf) {
     sb.push("(TupleLit")
     if n.elems.len() > 0 {
@@ -3193,6 +3624,11 @@ pub fn ArrayLit.empty() -> ArrayLit {
         elems: List[Expr](),
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
+}
+
+/// Where the ArrayLit begins, as its Pos() says.
+pub fn (n: ArrayLit) pos() -> Pos {
+    return n.at
 }
 
 fn (n: ArrayLit) dump(depth: int, sb: mut strbuf) {
@@ -3232,6 +3668,11 @@ pub fn ParenExpr.empty() -> ParenExpr {
     }
 }
 
+/// Where the ParenExpr begins, as its Pos() says.
+pub fn (n: ParenExpr) pos() -> Pos {
+    return n.at
+}
+
 fn (n: ParenExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(ParenExpr")
     if let Some(x) = n.x {
@@ -3263,6 +3704,11 @@ pub fn FuncLit.empty() -> FuncLit {
         body: None,
         expr: None,
     }
+}
+
+/// Where the FuncLit begins, as its Pos() says.
+pub fn (n: FuncLit) pos() -> Pos {
+    return n.at
 }
 
 fn (n: FuncLit) dump(depth: int, sb: mut strbuf) {
@@ -3306,6 +3752,12 @@ pub fn IfExpr.empty() -> IfExpr {
     return IfExpr{
         if_: None,
     }
+}
+
+/// Where the IfExpr begins, as its Pos() says.
+pub fn (n: IfExpr) pos() -> Pos {
+    if let Some(c) = n.if_ { return c.at }
+    return Pos{ line: 0, col: 0, offset: 0 }
 }
 
 fn (n: IfExpr) dump(depth: int, sb: mut strbuf) {
@@ -3384,6 +3836,11 @@ pub fn MatchExpr.empty() -> MatchExpr {
     }
 }
 
+/// Where the MatchExpr begins, as its Pos() says.
+pub fn (n: MatchExpr) pos() -> Pos {
+    return n.at
+}
+
 fn (n: MatchExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(MatchExpr")
     if n.own_ { sb.push(" Own=true") }
@@ -3424,6 +3881,12 @@ pub fn BlockExpr.empty() -> BlockExpr {
     }
 }
 
+/// Where the BlockExpr begins, as its Pos() says.
+pub fn (n: BlockExpr) pos() -> Pos {
+    if let Some(c) = n.block { return c.at }
+    return Pos{ line: 0, col: 0, offset: 0 }
+}
+
 fn (n: BlockExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(BlockExpr")
     if let Some(x) = n.block {
@@ -3448,6 +3911,11 @@ pub fn TryExpr.empty() -> TryExpr {
         at: Pos{ line: 0, col: 0, offset: 0 },
         x: None,
     }
+}
+
+/// Where the TryExpr begins, as its Pos() says.
+pub fn (n: TryExpr) pos() -> Pos {
+    return n.at
 }
 
 fn (n: TryExpr) dump(depth: int, sb: mut strbuf) {
@@ -3476,6 +3944,11 @@ pub fn OrExpr.empty() -> OrExpr {
         x: None,
         fallback: None,
     }
+}
+
+/// Where the OrExpr begins, as its Pos() says.
+pub fn (n: OrExpr) pos() -> Pos {
+    return n.at
 }
 
 fn (n: OrExpr) dump(depth: int, sb: mut strbuf) {
@@ -3513,6 +3986,11 @@ pub fn ControlExpr.empty() -> ControlExpr {
     }
 }
 
+/// Where the ControlExpr begins, as its Pos() says.
+pub fn (n: ControlExpr) pos() -> Pos {
+    return n.at
+}
+
 fn (n: ControlExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(ControlExpr")
     if n.kind != Kind.Eof {
@@ -3548,6 +4026,11 @@ pub fn RefExpr.empty() -> RefExpr {
     }
 }
 
+/// Where the RefExpr begins, as its Pos() says.
+pub fn (n: RefExpr) pos() -> Pos {
+    return n.at
+}
+
 fn (n: RefExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(RefExpr")
     if n.mut_ { sb.push(" Mut=true") }
@@ -3572,6 +4055,11 @@ pub fn WeakExpr.empty() -> WeakExpr {
         at: Pos{ line: 0, col: 0, offset: 0 },
         x: None,
     }
+}
+
+/// Where the WeakExpr begins, as its Pos() says.
+pub fn (n: WeakExpr) pos() -> Pos {
+    return n.at
 }
 
 fn (n: WeakExpr) dump(depth: int, sb: mut strbuf) {
@@ -3599,6 +4087,11 @@ pub fn ChanExpr.empty() -> ChanExpr {
         elem: None,
         cap: None,
     }
+}
+
+/// Where the ChanExpr begins, as its Pos() says.
+pub fn (n: ChanExpr) pos() -> Pos {
+    return n.at
 }
 
 fn (n: ChanExpr) dump(depth: int, sb: mut strbuf) {
@@ -3630,6 +4123,12 @@ pub fn TypeExpr.empty() -> TypeExpr {
     }
 }
 
+/// Where the TypeExpr begins, as its Pos() says.
+pub fn (n: TypeExpr) pos() -> Pos {
+    if let Some(c) = n.t { return c.pos() }
+    return Pos{ line: 0, col: 0, offset: 0 }
+}
+
 fn (n: TypeExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(TypeExpr")
     if let Some(x) = n.t {
@@ -3653,6 +4152,11 @@ pub fn WildcardPat.empty() -> WildcardPat {
     }
 }
 
+/// Where the WildcardPat begins, as its Pos() says.
+pub fn (n: WildcardPat) pos() -> Pos {
+    return n.at
+}
+
 fn (n: WildcardPat) dump(depth: int, sb: mut strbuf) {
     sb.push("(WildcardPat")
     sb.push(")")
@@ -3672,6 +4176,11 @@ pub fn TypePat.empty() -> TypePat {
         at: Pos{ line: 0, col: 0, offset: 0 },
         types: List[Type](),
     }
+}
+
+/// Where the TypePat begins, as its Pos() says.
+pub fn (n: TypePat) pos() -> Pos {
+    return n.at
 }
 
 fn (n: TypePat) dump(depth: int, sb: mut strbuf) {
@@ -3705,6 +4214,11 @@ pub fn BorrowType.empty() -> BorrowType {
     }
 }
 
+/// Where the BorrowType begins, as its Pos() says.
+pub fn (n: BorrowType) pos() -> Pos {
+    return n.at
+}
+
 fn (n: BorrowType) dump(depth: int, sb: mut strbuf) {
     sb.push("(BorrowType")
     if let Some(x) = n.elem {
@@ -3729,6 +4243,11 @@ pub fn BoundSet.empty() -> BoundSet {
         at: Pos{ line: 0, col: 0, offset: 0 },
         alts: List[List[Type]](),
     }
+}
+
+/// Where the BoundSet begins, as its Pos() says.
+pub fn (n: BoundSet) pos() -> Pos {
+    return n.at
 }
 
 fn (n: BoundSet) dump(depth: int, sb: mut strbuf) {
@@ -3770,6 +4289,11 @@ pub fn BoundParam.empty() -> BoundParam {
     }
 }
 
+/// Where the BoundParam begins, as its Pos() says.
+pub fn (n: BoundParam) pos() -> Pos {
+    return n.at
+}
+
 fn (n: BoundParam) dump(depth: int, sb: mut strbuf) {
     sb.push("(BoundParam")
     if n.name.len() > 0 {
@@ -3804,6 +4328,11 @@ pub fn BindPat.empty() -> BindPat {
     }
 }
 
+/// Where the BindPat begins, as its Pos() says.
+pub fn (n: BindPat) pos() -> Pos {
+    return n.at
+}
+
 fn (n: BindPat) dump(depth: int, sb: mut strbuf) {
     sb.push("(BindPat")
     if n.name.len() > 0 {
@@ -3828,6 +4357,11 @@ pub fn LitPat.empty() -> LitPat {
         lit: None,
         neg: false,
     }
+}
+
+/// Where the LitPat begins, as its Pos() says.
+pub fn (n: LitPat) pos() -> Pos {
+    return n.at
 }
 
 fn (n: LitPat) dump(depth: int, sb: mut strbuf) {
@@ -3858,6 +4392,11 @@ pub fn RangePat.empty() -> RangePat {
         hi: None,
         inclusive: false,
     }
+}
+
+/// Where the RangePat begins, as its Pos() says.
+pub fn (n: RangePat) pos() -> Pos {
+    return n.at
 }
 
 fn (n: RangePat) dump(depth: int, sb: mut strbuf) {
@@ -3891,6 +4430,11 @@ pub fn TuplePat.empty() -> TuplePat {
         elems: List[Pattern](),
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
+}
+
+/// Where the TuplePat begins, as its Pos() says.
+pub fn (n: TuplePat) pos() -> Pos {
+    return n.at
 }
 
 fn (n: TuplePat) dump(depth: int, sb: mut strbuf) {
@@ -3929,6 +4473,11 @@ pub fn VariantPat.empty() -> VariantPat {
         args: List[Pattern](),
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
+}
+
+/// Where the VariantPat begins, as its Pos() says.
+pub fn (n: VariantPat) pos() -> Pos {
+    return n.at
 }
 
 fn (n: VariantPat) dump(depth: int, sb: mut strbuf) {
@@ -3974,6 +4523,11 @@ pub fn StructPat.empty() -> StructPat {
         fields: List[FieldPat](),
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
+}
+
+/// Where the StructPat begins, as its Pos() says.
+pub fn (n: StructPat) pos() -> Pos {
+    return n.at
 }
 
 fn (n: StructPat) dump(depth: int, sb: mut strbuf) {
@@ -4048,6 +4602,11 @@ pub fn OrPat.empty() -> OrPat {
     }
 }
 
+/// Where the OrPat begins, as its Pos() says.
+pub fn (n: OrPat) pos() -> Pos {
+    return n.at
+}
+
 fn (n: OrPat) dump(depth: int, sb: mut strbuf) {
     sb.push("(OrPat")
     if n.alts.len() > 0 {
@@ -4077,6 +4636,12 @@ pub fn AtPat.empty() -> AtPat {
         bind: None,
         pat: None,
     }
+}
+
+/// Where the AtPat begins, as its Pos() says.
+pub fn (n: AtPat) pos() -> Pos {
+    if let Some(c) = n.bind { return c.at }
+    return Pos{ line: 0, col: 0, offset: 0 }
 }
 
 fn (n: AtPat) dump(depth: int, sb: mut strbuf) {

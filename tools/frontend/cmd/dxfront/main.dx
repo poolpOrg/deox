@@ -3,13 +3,15 @@
 // (docs/front-end-in-deox.md).
 //
 //   dxfront tokens FILE    as `deox tokens FILE` prints them
+//   dxfront dump FILE      the tree and the errors, as `deox parse FILE`
+//   dxfront errors FILE    each error, and the edits of its fix
 import "github.com/poolpOrg/deox/tools/frontend"
 import "os"
 
 fn main() {
     let args = os.args()
     if args.len() != 3 {
-        discard os.stderr().write("usage: dxfront tokens FILE\n")
+        discard os.stderr().write("usage: dxfront tokens|dump|errors FILE\n")
         os.exit(2)
     }
     let name = args[2].copy()
@@ -31,6 +33,27 @@ fn main() {
         for e in errs { err.push(f"{name}:{e.pos.text()}: {e.msg}\n") }
         discard os.stderr().write(err.into_string())
         if errs.len() > 0 { os.exit(1) }
+        return
+    }
+    if args[1] == "dump" {
+        let (f, _, errs) = frontend.parse_file(name, src)
+        discard os.stdout().write(frontend.dump_file(f))
+        let mut err = strbuf()
+        for e in errs { err.push(e.text(name) + "\n") }
+        discard os.stderr().write(err.into_string())
+        if errs.len() > 0 { os.exit(1) }
+        return
+    }
+    if args[1] == "errors" {
+        let (_, _, errs) = frontend.parse_file(name, src)
+        let mut out = strbuf()
+        for e in errs {
+            out.push(e.text(name) + "\n")
+            if let Some(fx) = e.fix {
+                for ed in fx.edits { out.push(f"\tfix {frontend.go_quote(fx.title)}: [{ed.off}, {ed.end}) {frontend.go_quote(ed.new_text)}\n") }
+            }
+        }
+        discard os.stdout().write(out.into_string())
         return
     }
     discard os.stderr().write(f"dxfront: no command {args[1]}\n")
