@@ -214,6 +214,7 @@ func (c *Checker) checkEffects(p *pkg) {
 	}
 	e.instances()
 	e.conversions()
+	e.fnPtrConversions()
 	e.noPanicReach(order)
 	for _, ef := range order {
 		c.info.EffectSteps[ef.fd.obj] = ef.steps()

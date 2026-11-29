@@ -9,7 +9,7 @@ import (
 	"github.com/poolpOrg/deox/internal/types"
 )
 
-// @kernel (docs/gpu.md): a top-level function that gpu.Device.run calls
+// `@kernel` (docs/gpu.md): a top-level function that gpu.Device.run calls
 // once an invocation, its first parameter the invocation's index. A
 // kernel and what it calls keep to what a GPU runs: numbers, bool,
 // Simd, @c structs and arrays of those, payload-free enums and the
@@ -31,6 +31,10 @@ type KernelRun struct {
 	Device *types.Named
 	// Binding is std/gpu's Binding, a buffer as a dispatch binds it.
 	Binding *types.Named
+	// Workgroup is the kernel's `@kernel(workgroup: N)`, 0 for none, and
+	// Barriers says it calls gpu.barrier().
+	Workgroup int
+	Barriers  bool
 }
 
 // isGPU reports whether fn is std/gpu's function or method name.
@@ -138,13 +142,17 @@ func (c *Checker) kernelRun(callee *operand, e *ast.CallExpr, want types.Type) *
 		{Name: "kernel", Mode: ast.Borrow, Type: ks},
 		{Name: "n", Mode: ast.Borrow, Type: types.Typ[types.Size]},
 	}
-	for i, p := range ks.Params[1:] {
+	for _, p := range ks.Params[1:] {
+		if p.Shared {
+			// The group's memory, which run makes.
+			continue
+		}
 		np := &types.Param{Name: p.Name, Mode: ast.Borrow, Type: p.Type}
 		if st, ok := p.Type.(*types.Slice); ok {
 			bt := buffer.Instantiate([]types.Type{st.Elem})
 			np.Type = bt
 			np.Mode = p.Mode
-			if a := kernelArg(e, i+2); a != nil && !c.bufferArg(a, kernel, p, bt) {
+			if a := kernelArg(e, len(params)); a != nil && !c.bufferArg(a, kernel, p, bt) {
 				return bail(0)
 			}
 		}
@@ -159,7 +167,8 @@ func (c *Checker) kernelRun(callee *operand, e *ast.CallExpr, want types.Type) *
 			fd = fs.fn.Decl
 		}
 	}
-	c.info.KernelRuns[e] = &KernelRun{Kernel: kernel, Fn: fd, Device: run.Recv, Binding: binding}
+	c.info.KernelRuns[e] = &KernelRun{Kernel: kernel, Fn: fd, Device: run.Recv, Binding: binding,
+		Workgroup: KernelWorkgroup(kernel), Barriers: KernelBarriers(c.info, kernel)}
 	return op
 }
 
@@ -248,7 +257,7 @@ type kernelPass struct {
 	kernel  *types.Func // the kernel being walked
 }
 
-// checkKernels checks every @kernel function of the package, once their
+// checkKernels checks every `@kernel` function of the package, once their
 // bodies are checked.
 func (c *Checker) checkKernels(p *pkg) {
 	k := &kernelPass{c: c, p: p, state: map[*types.Func]int{}, outside: map[*types.Func]string{}, decls: map[*types.Func]*funcDecl{}}
@@ -260,6 +269,9 @@ func (c *Checker) checkKernels(p *pkg) {
 		k.decls[fd.obj] = fd
 		if hasAttr(fd.decl.Attrs, "kernel") {
 			kernels = append(kernels, fd)
+		} else if fd.decl.Body != nil && p.Package.Path != "gpu" {
+			c.file = fd.file
+			c.groupCallsOutside(fd)
 		}
 	}
 	for _, fd := range kernels {
@@ -269,6 +281,7 @@ func (c *Checker) checkKernels(p *pkg) {
 		}
 		k.kernel = fd.obj
 		k.races(fd)
+		k.workgroup(fd)
 		k.walk(fd.obj)
 	}
 }
@@ -310,6 +323,10 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 		}
 		st, isSlice := p.Type.(*types.Slice)
 		switch {
+		case p.Shared:
+			if !k.sharedParam(fd, p, at) {
+				ok = false
+			}
 		case p.Mode == ast.Own:
 			c.errorf(at, "a kernel's parameters are borrowed: write %s: %s, without own", p.Name, p.Type)
 			ok = false
@@ -637,6 +654,10 @@ func (k *kernelPass) walk(fn *types.Func) {
 				refuse(x.At, "a kernel cannot read or write the package-level let mut %s: the device has no copy of it; pass it as a parameter", x.Name)
 			}
 		case *ast.CallExpr:
+			if name := c.gpuGroupCall(x); name != "" && fn != k.kernel {
+				refuse(x.At, "gpu.%s() is called in the kernel's own body: call it there and pass what it returns", name)
+				return false
+			}
 			if !k.call(x, refuse) {
 				return false
 			}

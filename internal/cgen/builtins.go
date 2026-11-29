@@ -555,14 +555,18 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "net.Udp.close":
 		body = "if (self.fd >= 0) dx_rt_close(self.fd);\n\tif (self.stop) dx_chan_drop(self.stop);"
 	case "sync..mutex", "task..cell":
+		// What a lock holds is reached by every task that has the lock,
+		// so every counted object in it counts atomically (SPEC §6.2):
+		// what it is made with, what lock and get leave in it, what get
+		// hands out of it and what swap puts in.
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v; return (%s){ c };", rt, rt)
+		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v;%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
 	case "sync.Mutex.lock":
-		body = "dx_mutex_lock(&self.p->mu); p_f.fn(p_f.env, &self.p->val); dx_mutex_unlock(&self.p->mu);"
+		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); p_f.fn(p_f.env, &self.p->val);%s dx_mutex_unlock(&self.p->mu);", g.shareCall(mutexElem(sig.Recv.Type), "&self.p->val"))
 	case "sync.Mutex.get":
-		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); %s r = p_f.fn(p_f.env, &self.p->val); dx_mutex_unlock(&self.p->mu); return r;", g.cType(sig.Result))
+		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); %s r = p_f.fn(p_f.env, &self.p->val);%s%s dx_mutex_unlock(&self.p->mu); return r;", g.cType(sig.Result), g.shareCall(mutexElem(sig.Recv.Type), "&self.p->val"), g.shareCall(sig.Result, "&r"))
 	case "sync.Mutex.swap":
-		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); %s old = self.p->val; self.p->val = p_v; dx_mutex_unlock(&self.p->mu); return old;", g.cType(sig.Result))
+		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu);%s %s old = self.p->val; self.p->val = p_v; dx_mutex_unlock(&self.p->mu); return old;", g.shareCall(sig.Result, "&p_v"), g.cType(sig.Result))
 	case "sync..atomic":
 		body = fmt.Sprintf("dx_atomic *a = malloc(sizeof *a); dx_hdr_init(&a->hdr); __atomic_store_n(&a->v, p_v, __ATOMIC_SEQ_CST); return (%s){ a };", g.cType(sig.Result))
 	case "atomic..fence":
@@ -740,6 +744,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		} else {
 			body = "return __builtin_sqrt(p_x);"
 		}
+	case "gpu..local_index", "gpu..group_index":
+		// Written where they are called, from the kernel's index
+		// (kernel.go); the functions themselves are never called.
+		body = "abort();"
+	case "gpu..barrier":
+		body = "dx_gpu_barrier();"
 	case "gpu.Device.run":
 		// Each call is a dispatch emitted where it is written
 		// (kernel.go); the function itself is never called.
@@ -1189,4 +1199,22 @@ func (g *Gen) gpuAtomic(name string, sig *types.Signature) string {
 		"atomic_exchange": "p_v",
 	}[name]
 	return fmt.Sprintf("%s%s old = %s;\n\t%s = %s;\n\treturn old;", check, ct, at, at, nv)
+}
+
+// mutexElem is T of a sync.Mutex[T].
+func mutexElem(t types.Type) types.Type {
+	return t.(*types.Named).Args[0]
+}
+
+// shareCall is a call of the function that marks what *at reaches as
+// shared, " f(at);", or "" when nothing in t is counted.
+func (g *Gen) shareCall(t types.Type, at string) string {
+	fn := ""
+	if t != nil {
+		fn = g.shareFn(t)
+	}
+	if fn == "" {
+		return ""
+	}
+	return fmt.Sprintf(" %s(%s);", fn, at)
 }

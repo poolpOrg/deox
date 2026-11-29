@@ -1,0 +1,365 @@
+// What both sides of a connection do: this side's control stream,
+// opened first and kept for the connection, and the peer's
+// unidirectional streams, read and held to their rules.
+
+@build(os != "none" && os != "wasi")
+
+import "io"
+import "net/http"
+import "net/quic"
+import "sync"
+import "time"
+
+// What the peer's control stream said, for the side that sends: the
+// largest field section it takes (0 for no limit), and the GOAWAY it
+// sent (-1 for none); and the connection's QPACK.
+struct Peer {
+    max_field_section: sync.AtomicInt
+    goaway: sync.AtomicInt
+    q: Qpack
+    // Closed when the connection's streams are over.
+    done: chan ()
+}
+
+fn peer(lim: Limits) -> Peer {
+    return Peer{ max_field_section: sync.atomic(0), goaway: sync.atomic(-1), q: qpack(lim), done: chan ()(1) }
+}
+
+// A connection's QPACK (RFC 9204): the decoder of what the peer's
+// encoder inserts, the encoder of this side's sections, and what goes
+// on this side's encoder and decoder streams, which tasks of their own
+// write.
+struct Qpack {
+    dec: sync.Mutex[QDecoder]
+    enc: sync.Mutex[QEncoder]
+    enc_out: chan string
+    dec_out: chan string
+    mine: size
+}
+
+fn qpack(lim: Limits) -> Qpack {
+    return Qpack{
+        dec: sync.mutex(qdecoder(lim.qpack_capacity, lim.qpack_blocked)),
+        enc: sync.mutex(qencoder()),
+        enc_out: chan string(256),
+        dec_out: chan string(256),
+        mine: lim.qpack_capacity,
+    }
+}
+
+// A section of fields, the instructions it needs sent on the encoder
+// stream first.
+fn (q: Qpack) encode(fields: List[Field]) -> string {
+    // The instructions are queued under the lock: the peer applies them
+    // in the order the table here was filled.
+    let out = q.enc_out.copy()
+    return q.enc.get(fn(e) -> string {
+        let (ins, section) = e.encode(fields)
+        if ins.len() > 0 { out <- ins }
+        return section
+    })
+}
+
+// The fields of a section on a stream, waiting while it is blocked on
+// insertions that have not come (§2.1.2). An Err closes the connection
+// with QPACK_DECOMPRESSION_FAILED.
+fn (q: Qpack) decode(c: quic.Conn, stream_id: u64, block: string, max: size) -> Result[List[Field], string] {
+    loop {
+        let out = q.dec_out.copy()
+        let (outcome, wake) = q.dec.get(fn(d) -> (Result[Option[List[Field]], string], Option[chan ()]) {
+            match d.decode(block, max) {
+                Ok(dd)   => match dd {
+                    Fields(fs, ric) => {
+                        discard d.blocked.remove(stream_id)
+                        // Queued under the lock, in the order of what the
+                        // encoder is told it knows.
+                        let ack = d.section_ack(stream_id, ric)
+                        if ack.len() > 0 { out <- ack }
+                        return (Ok(Some(fs.copy())), None)
+                    }
+                    Blocked(ric)    => {
+                        if !d.blocked.contains(stream_id) {
+                            if d.blocked.len() as u64 >= d.max_blocked { return (Err(f"more than {d.max_blocked} streams blocked on the dynamic table"), None) }
+                            discard d.blocked.insert(stream_id)
+                        }
+                        let w = chan ()(1)
+                        d.waiting.push(Waiter{ ric: ric, wake: w.copy() })
+                        return (Ok(None), Some(w))
+                    }
+                }
+                Err(why) => return (Err(why), None)
+            }
+        })
+        match own outcome {
+            Ok(r)    => match own r {
+                Some(fs) => return Ok(fs)
+                None     => { }
+            }
+            Err(why) => return Err(why)
+        }
+        // Blocked: until the insertions come, or the connection ends.
+        let w = wake or panic("http3: a blocked section without a waker")
+        loop {
+            let t = time.timer(time.second)
+            select {
+                case <-w:
+                    t.stop()
+                    break
+                case <-t.c:
+                    { }
+            }
+            if c.closure() != None { return Err("the connection ended") }
+        }
+    }
+}
+
+// Writes what comes on ch to one of this side's QPACK streams, until
+// the connection's streams are over.
+fn qpack_writer(s: own quic.SendStream, ch: own chan string, done: own chan ()) {
+    let mut st = s
+    loop {
+        select {
+            case d := <-ch:
+                let data = d or return
+                match st.write(data) {
+                    Ok(_)  => { }
+                    Err(_) => return
+                }
+            case <-done:
+                return
+        }
+    }
+}
+
+// Opens this side's control stream with its SETTINGS, and its QPACK
+// encoder and decoder streams, and serves the peer's unidirectional
+// streams until the connection ends. The control stream is held there,
+// and so open, for as long.
+fn start(c: quic.Conn, lim: Limits, is_server: bool, p: Peer) -> Result[(), quic.ConnError] {
+    let mut ctl = c.open_uni()?
+    let mut first = strbuf()
+    quic.put_varint(&first, stream_control)
+    first.push(settings_frame(lim))
+    match ctl.write(first.into_string()) {
+        Ok(_)  => { }
+        Err(_) => return Err(c.closure() or quic.ConnError.Cancelled)
+    }
+    if lim.qpack_capacity > 0 {
+        let mut enc = c.open_uni()?
+        let mut dec = c.open_uni()?
+        let mut t = strbuf()
+        quic.put_varint(&t, stream_qpack_encoder)
+        match enc.write(t.into_string()) {
+            Ok(_)  => { }
+            Err(_) => return Err(c.closure() or quic.ConnError.Cancelled)
+        }
+        let mut t2 = strbuf()
+        quic.put_varint(&t2, stream_qpack_decoder)
+        match dec.write(t2.into_string()) {
+            Ok(_)  => { }
+            Err(_) => return Err(c.closure() or quic.ConnError.Cancelled)
+        }
+        spawn qpack_writer(enc, p.q.enc_out.copy(), p.done.copy())
+        spawn qpack_writer(dec, p.q.dec_out.copy(), p.done.copy())
+    }
+    spawn uni_streams(c.copy(), ctl, is_server, p.copy())
+    return Ok(())
+}
+
+fn uni_streams(c: own quic.Conn, ctl: own quic.SendStream, is_server: bool, p: own Peer) {
+    let mut seen = List[u64]()
+    loop {
+        let s = match c.accept_uni() {
+            Ok(s)  => s
+            Err(_) => {
+                discard ctl
+                close(p.done)
+                return
+            }
+        }
+        let mut f = frames(s)
+        let kind = match f.varint() {
+            Ok(k)  => match k {
+                Some(k) => k
+                None    => continue
+            }
+            Err(_) => continue
+        }
+        if kind == stream_control || kind == stream_qpack_encoder || kind == stream_qpack_decoder {
+            if seen.contains(kind) {
+                c.close(h3_stream_creation_error, f"a second stream of type 0x{kind:x}")
+                return
+            }
+            seen.push(kind)
+        }
+        if kind == stream_control {
+            spawn control_stream(c.copy(), f, is_server, p.copy())
+        } else if kind == stream_qpack_encoder {
+            spawn qpack_stream(c.copy(), f, true, p.q.copy())
+        } else if kind == stream_qpack_decoder {
+            spawn qpack_stream(c.copy(), f, false, p.q.copy())
+        } else if kind == stream_push {
+            // A client does not push, and this client asks for no pushes:
+            // it sends no MAX_PUSH_ID (§4.6).
+            if is_server {
+                c.close(h3_stream_creation_error, "a push stream from a client")
+            } else {
+                c.close(h3_id_error, "a push stream, and no MAX_PUSH_ID was sent")
+            }
+            return
+        } else {
+            // A type this side does not know is passed over (§6.2).
+            f.s.stop_sending(h3_stream_creation_error)
+        }
+    }
+}
+
+// The peer's control stream: SETTINGS first, then GOAWAY and what this
+// side does not use; its end ends the connection (§6.2.1).
+fn control_stream(c: own quic.Conn, f: own Frames[quic.RecvStream], is_server: bool, p: own Peer) {
+    let mut fr = f
+    let mut first = true
+    loop {
+        let next = match fr.next(65536) {
+            Ok(n)            => n
+            Err((code, why)) => {
+                c.close(code, why)
+                return
+            }
+        }
+        let (kind, payload) = match next {
+            Some(x) => x
+            None    => {
+                if c.closure() == None { c.close(h3_closed_critical_stream, "the control stream ended") }
+                return
+            }
+        }
+        if first {
+            first = false
+            if kind != frame_settings {
+                c.close(h3_missing_settings, f"a control stream that starts with a frame of type 0x{kind:x}")
+                return
+            }
+            match read_settings(payload) {
+                Ok(ps)           => {
+                    if let Some(m) = ps.max_field_section { p.max_field_section.store(m as int) }
+                    let cap = ps.qpack_capacity
+                    let mine = p.q.mine
+                    p.q.enc.lock(fn(e) { e.allow(cap, mine) })
+                }
+                Err((code, why)) => {
+                    c.close(code, why)
+                    return
+                }
+            }
+            continue
+        }
+        if kind == frame_settings || kind == frame_data || kind == frame_headers || kind == frame_push_promise || http2_only(kind) {
+            c.close(h3_frame_unexpected, f"a frame of type 0x{kind:x} on the control stream")
+            return
+        }
+        if kind == frame_goaway {
+            let (id, end) = quic.read_varint(payload, 0) or (0, 0)
+            if end != payload.len() || end == 0 {
+                c.close(h3_frame_error, "a GOAWAY that is not one integer")
+                return
+            }
+            // A server's names a stream: those from it on are not
+            // processed (§5.2).
+            if !is_server {
+                if id % 4 != 0 {
+                    c.close(h3_id_error, f"a GOAWAY of stream {id}, which is not a client's request stream")
+                    return
+                }
+                let before = p.goaway.load()
+                if before >= 0 && id as int > before {
+                    c.close(h3_id_error, "a GOAWAY above the one before")
+                    return
+                }
+                p.goaway.store(id as int)
+            }
+            continue
+        }
+        if kind == frame_max_push_id && !is_server {
+            c.close(h3_frame_unexpected, "MAX_PUSH_ID from a server")
+            return
+        }
+        // CANCEL_PUSH, MAX_PUSH_ID, reserved and unknown types: nothing
+        // this side acts on.
+    }
+}
+
+// The peer's QPACK encoder or decoder stream: what its encoder inserts
+// into the table this side decodes with, which lets blocked sections
+// go and is acknowledged; and what its decoder acknowledged of this
+// side's insertions (RFC 9204 §4.2).
+fn qpack_stream(c: own quic.Conn, f: own Frames[quic.RecvStream], encoder: bool, q: own Qpack) {
+    let mut fr = f
+    let code = if encoder { qpack_encoder_stream_error } else { qpack_decoder_stream_error }
+    let mut held = fr.buf.copy()
+    loop {
+        if held.len() > 0 {
+            if encoder {
+                let data = held.copy()
+                let out = q.dec_out.copy()
+                let (failed, wake) = q.dec.get(fn(d) -> (string, List[chan ()]) {
+                    match d.on_encoder(data) {
+                        Ok(_)    => {
+                            let inc = d.increment()
+                            if inc.len() > 0 { out <- inc }
+                            return ("", d.ready())
+                        }
+                        Err(why) => return (why, List[chan ()]())
+                    }
+                })
+                if failed.len() > 0 {
+                    c.close(code, failed)
+                    return
+                }
+                for w in wake {
+                    select {
+                        case w <- (): { }
+                        default:      { }
+                    }
+                }
+                held = ""
+            } else {
+                let data = held.copy()
+                let (used, failed) = q.enc.get(fn(e) -> (size, string) {
+                    match e.on_decoder(data) {
+                        Ok(n)    => return (n, "")
+                        Err(why) => return (0, why)
+                    }
+                })
+                if failed.len() > 0 {
+                    c.close(code, failed)
+                    return
+                }
+                held = held[used..].copy()
+            }
+        }
+        match fr.s.read(65536) {
+            Ok(more) => {
+                if more.len() == 0 {
+                    if c.closure() == None { c.close(h3_closed_critical_stream, "a QPACK stream ended") }
+                    return
+                }
+                held = held + more
+            }
+            Err(_)   => return
+        }
+    }
+}
+
+// Resets both directions of a request's stream with code: a malformed
+// message, or one this side gives up on.
+fn abandon(f: mut Frames[quic.Stream], code: u64) {
+    f.s.reset(code)
+    f.s.stop_sending(code)
+}
+
+// An io error of a stream read: the peer's reset code if it was one.
+fn read_failure(e: io.Error) -> Error {
+    if let Some(code) = quic.reset_code(e) { return Error.Reset(code: code, reason: "") }
+    return Error.Http(err: http.Error.Io(err: e.copy()))
+}

@@ -372,16 +372,27 @@ struct dx_string;
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg);
 __attribute__((noreturn)) void dx_panic(struct dx_string msg);
 
-static inline void dx_bounds(dx_size i, dx_size len) {
+/* The checks of the generated code: always in line, as unoptimized
+ * builds would otherwise call a function for every index and every
+ * + of the program. Not in a debug build (-g): unoptimized code keeps
+ * every inlined local in a slot of its own, and frames that grow so
+ * take recursion the main stack holds otherwise past its end. */
+#if defined(__GNUC__) && !defined(DX_DEBUG)
+#define DX_CHECK_FN static inline __attribute__((always_inline))
+#else
+#define DX_CHECK_FN static inline
+#endif
+
+DX_CHECK_FN void dx_bounds(dx_size i, dx_size len) {
 	if (__builtin_expect(i >= len, 0)) dx_panic_cstr("index out of range");
 }
 
-static inline void dx_slice_bounds(dx_size lo, dx_size hi, dx_size len) {
+DX_CHECK_FN void dx_slice_bounds(dx_size lo, dx_size hi, dx_size len) {
 	if (__builtin_expect(lo > hi || hi > len, 0)) dx_panic_cstr("slice bounds out of range");
 }
 
 #define DX_ARITH(T, NAME, OP, BUILTIN)                                              \
-	static inline T NAME(T a, T b) {                                                \
+	DX_CHECK_FN T NAME(T a, T b) {                                                  \
 		T r;                                                                        \
 		if (__builtin_expect(BUILTIN(a, b, &r), 0)) dx_panic_cstr("integer overflow in " #OP); \
 		return r;                                                                   \
@@ -391,22 +402,22 @@ static inline void dx_slice_bounds(dx_size lo, dx_size hi, dx_size len) {
 #define DX_INT_OPS(T, S, U)                                         \
 	DX_ARITH(T, dx_add_##S, +, __builtin_add_overflow)              \
 	DX_ARITH(T, dx_sub_##S, -, __builtin_sub_overflow)              \
-	static inline T dx_div_##S(T a, T b) {                          \
+	DX_CHECK_FN T dx_div_##S(T a, T b) {                            \
 		if (__builtin_expect(b == 0, 0)) dx_panic_cstr("division by zero"); \
 		if ((T)-1 < (T)0 && a == (T)((U)1 << (sizeof(T) * 8 - 1)) && b == (T)-1) \
 			dx_panic_cstr("integer overflow in /");                 \
 		return a / b;                                               \
 	}                                                               \
-	static inline T dx_rem_##S(T a, T b) {                          \
+	DX_CHECK_FN T dx_rem_##S(T a, T b) {                            \
 		if (__builtin_expect(b == 0, 0)) dx_panic_cstr("division by zero"); \
 		if ((T)-1 < (T)0 && a == (T)((U)1 << (sizeof(T) * 8 - 1)) && b == (T)-1) return 0; \
 		return a % b;                                               \
 	}                                                               \
-	static inline T dx_shl_##S(T a, dx_uint n) {                    \
+	DX_CHECK_FN T dx_shl_##S(T a, dx_uint n) {                      \
 		if (__builtin_expect(n >= sizeof(T) * 8, 0)) dx_panic_cstr("shift count out of range"); \
 		return (T)((U)a << n);                                      \
 	}                                                               \
-	static inline T dx_shr_##S(T a, dx_uint n) {                    \
+	DX_CHECK_FN T dx_shr_##S(T a, dx_uint n) {                      \
 		if (__builtin_expect(n >= sizeof(T) * 8, 0)) dx_panic_cstr("shift count out of range"); \
 		return a >> n;                                              \
 	}
@@ -434,12 +445,12 @@ DX_INT_OPS(dx_i128, i128, dx_u128)
 /* A size moved by an offset. The builtins compute in unbounded
  * precision whatever their operands' types, and say whether the result
  * fits the size it is stored in. */
-static inline dx_size dx_add_size_offset(dx_size a, dx_offset b) {
+DX_CHECK_FN dx_size dx_add_size_offset(dx_size a, dx_offset b) {
 	dx_size r;
 	if (__builtin_expect(__builtin_add_overflow(a, b, &r), 0)) dx_panic_cstr("integer overflow in +");
 	return r;
 }
-static inline dx_size dx_sub_size_offset(dx_size a, dx_offset b) {
+DX_CHECK_FN dx_size dx_sub_size_offset(dx_size a, dx_offset b) {
 	dx_size r;
 	if (__builtin_expect(__builtin_sub_overflow(a, b, &r), 0)) dx_panic_cstr("integer overflow in -");
 	return r;
@@ -451,7 +462,7 @@ static inline dx_size dx_sub_size_offset(dx_size a, dx_offset b) {
  * __muloti4 on arm64, which libgcc does not have. The magnitudes are
  * multiplied unsigned, which every compiler does in line, and the
  * product compared with the bound its sign allows. */
-static inline bool dx_mul_overflow_i128(dx_i128 a, dx_i128 b, dx_i128 *r) {
+DX_CHECK_FN bool dx_mul_overflow_i128(dx_i128 a, dx_i128 b, dx_i128 *r) {
 	dx_u128 ua = a < 0 ? (dx_u128)0 - (dx_u128)a : (dx_u128)a;
 	dx_u128 ub = b < 0 ? (dx_u128)0 - (dx_u128)b : (dx_u128)b;
 	dx_u128 p;
@@ -459,7 +470,7 @@ static inline bool dx_mul_overflow_i128(dx_i128 a, dx_i128 b, dx_i128 *r) {
 	*r = (dx_i128)((dx_u128)a * (dx_u128)b);
 	return over || p > ((dx_u128)1 << 127) - ((a < 0) == (b < 0));
 }
-static inline dx_i128 dx_mul_i128(dx_i128 a, dx_i128 b) {
+DX_CHECK_FN dx_i128 dx_mul_i128(dx_i128 a, dx_i128 b) {
 	dx_i128 r;
 	if (__builtin_expect(dx_mul_overflow_i128(a, b, &r), 0)) dx_panic_cstr("integer overflow in *");
 	return r;
@@ -797,19 +808,19 @@ static inline dx_i128 dx_rem_i128(dx_i128 a, dx_i128 b) {
 	dx_u128_divmod(dx_i128_mag_(a), dx_i128_mag_(b), &r);
 	return dx_i128_of_u128(dx_i128_neg(a) ? dx_u128_wneg(r) : r);
 }
-static inline dx_u128 dx_shl_u128(dx_u128 a, dx_uint n) {
+DX_CHECK_FN dx_u128 dx_shl_u128(dx_u128 a, dx_uint n) {
 	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
 	return dx_u128_lsl(a, (unsigned)n);
 }
-static inline dx_u128 dx_shr_u128(dx_u128 a, dx_uint n) {
+DX_CHECK_FN dx_u128 dx_shr_u128(dx_u128 a, dx_uint n) {
 	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
 	return dx_u128_lsr(a, (unsigned)n);
 }
-static inline dx_i128 dx_shl_i128(dx_i128 a, dx_uint n) {
+DX_CHECK_FN dx_i128 dx_shl_i128(dx_i128 a, dx_uint n) {
 	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
 	return dx_i128_lsl(a, (unsigned)n);
 }
-static inline dx_i128 dx_shr_i128(dx_i128 a, dx_uint n) {
+DX_CHECK_FN dx_i128 dx_shr_i128(dx_i128 a, dx_uint n) {
 	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
 	return dx_i128_asr(a, (unsigned)n);
 }
