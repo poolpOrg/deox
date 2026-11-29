@@ -3255,9 +3255,32 @@ static int dx_bt_base(struct dl_phdr_info *info, size_t size, void *data) {
 	return 1; /* the first object is the executable */
 }
 
+/* Opens the file whose mapping holds this code, as /proc/self/maps
+ * names it: the executable, even when the dynamic linker was run as a
+ * command (ld-linux.so.2 PROGRAM) and /proc/self/exe is the linker. */
+static int dx_bt_open_self(void) {
+	FILE *f = fopen("/proc/self/maps", "re");
+	if (f == NULL) return -1;
+	uintptr_t here = (uintptr_t)dx_bt_base;
+	char line[1024];
+	int fd = -1;
+	while (fgets(line, sizeof line, f) != NULL) {
+		unsigned long lo, hi;
+		int off = 0;
+		if (sscanf(line, "%lx-%lx %*s %*s %*s %*s %n", &lo, &hi, &off) != 2 || off == 0) continue;
+		if (here < lo || here >= hi || line[off] != '/') continue;
+		line[off + strcspn(line + off, "\n")] = '\0';
+		fd = open(line + off, O_RDONLY | O_CLOEXEC);
+		break;
+	}
+	fclose(f);
+	return fd;
+}
+
 static bool dx_bt_open(dx_bt_image *im) {
 	memset(im, 0, sizeof *im);
-	int fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+	int fd = dx_bt_open_self();
+	if (fd < 0) fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
 	if (fd < 0) return false;
 	struct stat st;
 	if (fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(ElfW(Ehdr))) {
@@ -5700,23 +5723,16 @@ static int dx_sim_hosts(dx_simaddr *a, const char *hosts[2]) {
 }
 
 /* Waits for s to change, or for stop to fire, or with none the task's
- * scope: ECANCELED then. The caller holds a reference to s across the
- * wait. */
+ * scope: ECANCELED then. Only that stop is watched, as dx_wait_fd_or
+ * does: a select would watch the scope's stop too and, once it fired,
+ * answer as if s had changed, and the caller would spin. The caller
+ * holds a reference to s across the wait. */
 static int dx_ss_wait(dx_simsock *s, dx_chan *stop) {
 	if (stop == NULL) stop = dx_task_stop();
 	if (dx_stop_fired(stop)) return ECANCELED;
 	char got;
-	if (stop == NULL) {
-		dx_chan_recv(s->kick, &got);
-		return 0;
-	}
-	char tmp[64];
-	void *sbuf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
-	dx_sel_case cases[2] = { { s->kick, 0, &got, false }, { stop, 0, sbuf, false } };
-	int i = dx_select(cases, 2, false);
-	if (i == 1 && cases[1].ok && stop->drop_elem) stop->drop_elem(sbuf);
-	if (sbuf != tmp) free(sbuf);
-	return i == 1 ? ECANCELED : 0;
+	dx_sel_case kick = { s->kick, 0, &got, false };
+	return dx_select_in(&kick, 1, false, stop) == 1 ? ECANCELED : 0;
 }
 
 static int dx_sim_listen(dx_string addr, int *fd_out) {

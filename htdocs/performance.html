@@ -86,7 +86,7 @@
   <h2 class="h2"><span>02</span> Where deox is slower</h2>
   <ul class="claims">
 <li class="claim"><h4>In the suite.</h4><p>Rust is three times faster in <code>strings</code> and twice as fast in <code>dispatch</code>, where Zig is ahead too. C and Zig are ahead in <code>sieve</code> and <code>hashmap</code>, by 7 to 21%. Go's scheduler beats deox's in <code>tasks</code>; deox's ping-pong is the fastest, 26 ms for 200,000 round trips against Go's 51. A counted box carries a 16-byte header, so <code>binarytrees</code> peaks at twice C's memory without arenas. And a deox binary is some 90 KiB stripped, where C's is 14.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-a-cache-of-boxes-for-each-thread">bench/RESULTS.md, the run above</a> · <a href="bench/RESULTS.html#tasks">tasks, in detail</a></p></li>
-<li class="claim"><h4>Cryptography, against OpenSSL.</h4><p>std/crypto is portable code that uses none of the CPU's crypto instructions yet. On an Apple M5 under load, OpenSSL over the ARMv8 crypto extensions was five to twenty times the portable SHA-256 from 1 KiB up, and twenty to ninety times the portable AES-GCM; the figures moved with the load, the ratios held. ML-KEM-768 is portable deox with no SIMD: three to four times OpenSSL's time on an M4 Pro under heavy load, and faster than Go's portable code at encapsulation and decapsulation.</p>
+<li class="claim"><h4>Cryptography, against OpenSSL.</h4><p>SHA-256 runs on SHA-NI or ARMv8's SHA2 instructions where the CPU has them: on an Apple M5 under load, three to four times the portable code under the C backend, ahead of OpenSSL at 64 bytes and within about twice of it from 1 KiB up. The rest of std/crypto is portable code: OpenSSL over the ARMv8 crypto extensions was twenty to ninety times the portable AES-GCM; the figures moved with the load, the ratios held. Holding keys as <code>Secret[T]</code> costs 5 to 7% more instructions over X25519, Ed25519 and AES-CTR, most of it the wipe of what each function leaves in its locals. ML-KEM-768 is portable deox with no SIMD: three to four times OpenSSL's time on an M4 Pro under heavy load, and faster than Go's portable code at encapsulation and decapsulation.</p>
 <div class="tbl"><table>
 <thead><tr><th>ML-KEM-768, µs per operation</th><th>deox</th><th>OpenSSL 4.1</th><th>Go 1.26.10</th></tr></thead>
 <tbody>
@@ -94,7 +94,7 @@
 <tr><td>encapsulation</td><td class="dx">135</td><td>49</td><td>591</td></tr>
 <tr><td>decapsulation</td><td class="dx">283</td><td>77</td><td>653</td></tr>
 </tbody></table></div>
-<p>One run each, at a load average of 90 to 140: read the ratios, not the figures.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-crypto-the-portable-code-against-openssl">bench/RESULTS.md, the portable code against OpenSSL</a> · <a href="bench/RESULTS.html#2026-11-28-ml-kem-768-against-openssl-and-go">ML-KEM-768 against OpenSSL and Go</a> · <a href="https://github.com/poolpOrg/deox/issues/72">#72</a></p></li>
+<p>One run each, at a load average of 90 to 140: read the ratios, not the figures.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-crypto-the-portable-code-against-openssl">bench/RESULTS.md, the portable code against OpenSSL</a> · <a href="bench/RESULTS.html#2026-11-29-crypto-sha-256-on-the-cpus-instructions">SHA-256 on the CPU's instructions</a> · <a href="bench/RESULTS.html#2026-11-29-aes-curve25519-x25519-and-ed25519-over-secrets">over secrets</a> · <a href="bench/RESULTS.html#2026-11-28-ml-kem-768-against-openssl-and-go">ML-KEM-768 against OpenSSL and Go</a> · <a href="https://github.com/poolpOrg/deox/issues/72">#72</a></p></li>
   </ul>
 </section>
 
@@ -157,7 +157,8 @@ fn dot(xs: []f32, ys: []f32) -&gt; f32 {
     while i + 8 &lt;= xs.len() &amp;&amp; i + 8 &lt;= ys.len() {
         acc += Simd[f32, 8].load(xs, i) * Simd[f32, 8].load(ys, i)
         i += 8
-    }</pre><p>No benchmark in <code>bench/</code> measures it yet.</p><p class="src">Source: <a href="docs/simd.html">docs/simd.md, steps 1 to 5</a> · <a href="https://github.com/poolpOrg/deox/issues/13">#13</a></p></li>
+    }</pre><p><code>bench/mandelbrot/simd</code> counts four pixels at once: on an Apple M5 under load, 246 ms against the scalar program's 879 under the C backend, and 4.5 times C's speed. <code>bench/nbody/simd</code> gains nothing: three coordinates in four lanes waste one, and a strict IEEE <code>sqrt</code> rules out the approximation that would win.</p><p class="src">Source: <a href="docs/simd.html">docs/simd.md</a> · <a href="bench/RESULTS.html#2026-11-29-mandelbrot-and-nbody-over-simd">bench/RESULTS.md, mandelbrot and nbody over Simd</a></p></li>
+<li class="claim"><h4>Code chosen by the CPU it runs on.</h4><p><code>-cpu=x86-64-v3</code> builds for a level of x86-64, and <code>@clones("x86-64-v2", "x86-64-v3", "x86-64-v4")</code> compiles a function for each and picks one at run time. A <code>wasi/wasm32</code> build gets <code>simd128</code>. ChaCha20 runs four blocks at once on NEON and SSE2.</p><p class="src">Source: <a href="docs/simd.html#how-it-would-be-built">docs/simd.md, steps 6 to 9</a></p></li>
   </ul>
 </section>
 
@@ -204,11 +205,8 @@ let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">
   <h2 class="h2"><span>10</span> On the roadmap</h2>
   <span class="tag road">On the roadmap</span>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/13">#13</a> SIMD on wasm's <code>simd128</code>, ChaCha20 over four blocks, and a choice of code by CPU at run time.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> SHA, AES and carry-less multiply on the CPU's instructions; the runtime detects them today, and nothing uses them yet.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/9">#9</a> Strings and lists computed when built, and the Unicode and curve25519 tables with them.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/77">#77</a> Faster start-up for a script that changed, and builds without a system C compiler.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/14">#14</a> <code>@wire</code> formats declared as structs, and <code>@mmio</code> registers.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> AES, carry-less multiply, SHA-1, SHA-512 and SHA-3 on the CPU's instructions; SHA-256 uses them today.</li>
+<li><a href="docs/consteval.html#how-it-would-be-built">docs/consteval.md, step 7</a> The Unicode tables computed when built, as curve25519's are today.</li>
   </ul>
   <p class="back"><a href="#top">↑ Top</a></p>
 </section>
