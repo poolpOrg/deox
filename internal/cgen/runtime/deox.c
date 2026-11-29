@@ -5,6 +5,9 @@
 #include <math.h>
 #include <time.h>
 #include "deox_os.h"
+#ifdef DX_SIM
+#include <stdarg.h>
+#endif
 
 /* errno of the thread this task is on now. The C library declares the
  * function behind errno const, so a compiler may ask for the address
@@ -201,6 +204,12 @@ static struct {
 	uint64_t choice; /* select's */
 	uint64_t entropy; /* random.entropy's, os.entropy's and rand.bytes' */
 	uint64_t net;     /* the network's latencies */
+	uint64_t faults;  /* every fault's draw, and buggify's */
+	double disk_error, disk_short, disk_fsync; /* sim.disk */
+	double buggify;   /* how often sim.buggify is true in this run */
+	uint64_t switches; /* how many times a task was given the thread */
+	int nfaults;       /* the faults injected */
+	char **flog;       /* the first DX_SIM_FAULT_LOG of them, worded */
 	int64_t lat_min, lat_max; /* the bounds of a latency, sim.Network.latency */
 	dx_task **runq;
 	int n, cap;
@@ -216,6 +225,8 @@ static struct {
  * them: 10 microseconds to a millisecond. */
 #define DX_SIM_LAT_MIN 10000LL
 #define DX_SIM_LAT_MAX 1000000LL
+/* How many injected faults a failed run lists; the rest are counted. */
+#define DX_SIM_FAULT_LOG 50
 #endif
 
 
@@ -309,6 +320,11 @@ static void dx_sim_seed(void) {
 	uint64_t hash = dx_rt_splitmix(&state);
 	dx_sim.entropy = dx_rt_splitmix(&state);
 	dx_sim.net = dx_rt_splitmix(&state);
+	dx_sim.faults = dx_rt_splitmix(&state);
+	/* buggify: off in a quarter of the runs, and else true at a rate
+	 * of one in a hundred, one in ten or one in four. */
+	static const double rates[4] = { 0, 0.01, 0.1, 0.25 };
+	dx_sim.buggify = rates[dx_rt_splitmix(&dx_sim.faults) % 4];
 	dx_sim.lat_min = DX_SIM_LAT_MIN;
 	dx_sim.lat_max = DX_SIM_LAT_MAX;
 	uint64_t *keys[6] = { &dx_hash_k0, &dx_hash_k1, &dx_hash_a0, &dx_hash_a1, &dx_hash_b0, &dx_hash_b1 };
@@ -341,6 +357,96 @@ __attribute__((constructor(101), target("arch=x86-64"))) static void dx_cpu_leve
 		abort();
 	}
 }
+#endif
+
+#ifdef DX_SIM
+/* A draw from the faults' stream. */
+static uint64_t dx_sim_fault_draw(void) { return dx_rt_splitmix(&dx_sim.faults); }
+
+/* Whether a fault of probability p is injected now. */
+static bool dx_sim_fault(double p) {
+	if (p <= 0) return false;
+	return (double)(dx_sim_fault_draw() >> 11) * 0x1p-53 < p;
+}
+
+/* Logs a fault that was injected, at the virtual time it was. */
+__attribute__((format(printf, 1, 2))) static void dx_sim_log_fault(const char *fmt, ...) {
+	int i = dx_sim.nfaults++;
+	if (i >= DX_SIM_FAULT_LOG) return;
+	if (dx_sim.flog == NULL && (dx_sim.flog = calloc(DX_SIM_FAULT_LOG, sizeof *dx_sim.flog)) == NULL) return;
+	char what[320];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(what, sizeof what, fmt, ap);
+	va_end(ap);
+	int64_t t = dx_sim.now - DX_SIM_EPOCH_NS;
+	char line[400];
+	snprintf(line, sizeof line, "%lld.%06lld s: %s", (long long)(t / 1000000000), (long long)(t % 1000000000 / 1000), what);
+	dx_sim.flog[i] = strdup(line);
+}
+
+/* What a failed run says of itself, after its own report: the seed,
+ * how many switches it made, the virtual time, and the faults injected. */
+static void dx_sim_report(void) {
+	int64_t t = dx_sim.now - DX_SIM_EPOCH_NS;
+	fprintf(stderr, "simulation: DEOX_SCHED=%llu, %llu switch%s, %d fault%s, %lld.%03lld s virtual\n", (unsigned long long)dx_sim.seed,
+		(unsigned long long)dx_sim.switches, dx_sim.switches == 1 ? "" : "es", dx_sim.nfaults, dx_sim.nfaults == 1 ? "" : "s", (long long)(t / 1000000000), (long long)(t % 1000000000 / 1000000));
+	for (int i = 0; i < dx_sim.nfaults && i < DX_SIM_FAULT_LOG; i++)
+		if (dx_sim.flog != NULL && dx_sim.flog[i] != NULL) fprintf(stderr, "  fault at %s\n", dx_sim.flog[i]);
+	if (dx_sim.nfaults > DX_SIM_FAULT_LOG) fprintf(stderr, "  and %d more\n", dx_sim.nfaults - DX_SIM_FAULT_LOG);
+	fflush(stderr);
+}
+
+/* Disk faults (sim.disk) on the runtime's calls on files. A descriptor
+ * that is not a regular file, a pipe or a terminal, never fails here:
+ * the program's output is not the disk. */
+enum { DX_DISK_OPEN, DX_DISK_READ, DX_DISK_WRITE, DX_DISK_RENAME, DX_DISK_SYNC };
+
+static bool dx_sim_is_file(int fd) {
+	struct stat st;
+	return fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+/* The error to fail op with, or 0: EIO, or for a write ENOSPC as
+ * often, at sim.disk's rate of errors, or of failed syncs for a sync. */
+static int dx_sim_disk_fault(int op, int fd) {
+	double p = op == DX_DISK_SYNC ? dx_sim.disk_fsync : dx_sim.disk_error;
+	if (p <= 0 || (fd >= 0 && !dx_sim_is_file(fd))) return 0;
+	if (!dx_sim_fault(p)) return 0;
+	static const char *ops[] = { "an open", "a read", "a write", "a rename", "a sync" };
+	int e = op == DX_DISK_WRITE && (dx_sim_fault_draw() & 1) ? ENOSPC : EIO;
+	dx_sim_log_fault("%s failed with %s", ops[op], e == EIO ? "EIO" : "ENOSPC");
+	return e;
+}
+
+/* How much of a write of n bytes to fd is made before it fails with
+ * ENOSPC, at sim.disk's rate of short writes; n when it is not cut. */
+static dx_size dx_sim_short_write(int fd, dx_size n) {
+	if (n < 2 || dx_sim.disk_short <= 0 || !dx_sim_is_file(fd) || !dx_sim_fault(dx_sim.disk_short)) return n;
+	dx_size k = 1 + (dx_size)(dx_sim_fault_draw() % (uint64_t)(n - 1));
+	dx_sim_log_fault("a write of %zu bytes stopped after %zu, with ENOSPC", (size_t)n, (size_t)k);
+	return k;
+}
+
+void dx_rt_sim_disk(double error, double short_write, double fsync) {
+	dx_sim.disk_error = error;
+	dx_sim.disk_short = short_write;
+	dx_sim.disk_fsync = fsync;
+}
+
+bool dx_rt_sim_buggify(void) {
+	if (!dx_sim_fault(dx_sim.buggify)) return false;
+	dx_sim_log_fault("buggify");
+	return true;
+}
+#else
+void dx_rt_sim_disk(double error, double short_write, double fsync) {
+	DX_UNUSED(error);
+	DX_UNUSED(short_write);
+	DX_UNUSED(fsync);
+}
+
+bool dx_rt_sim_buggify(void) { return false; }
 #endif
 
 void dx_init(int argc, char **argv) {
@@ -410,6 +516,9 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	dx_panic_log(msg, (int)strlen(msg));
 	fflush(stderr);
 	dx_backtrace();
+#ifdef DX_SIM
+	dx_sim_report();
+#endif
 	dx_unwind();
 	fflush(stdout);
 	dx_cov_flush();
@@ -423,6 +532,9 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 	dx_panic_log(dx_str_data(msg), (int)msg.len);
 	fflush(stderr);
 	dx_backtrace();
+#ifdef DX_SIM
+	dx_sim_report();
+#endif
 	dx_unwind();
 	fflush(stdout);
 	dx_cov_flush();
@@ -654,6 +766,9 @@ struct dx_task {
 	 * host_next links the waiters. */
 	int host;
 	dx_task *host_next;
+#ifdef DX_SIM
+	int sim_host; /* the simulated host it runs as (sim.host), 0 for 127.0.0.1 */
+#endif
 #ifdef DX_ASAN
 	void *asan_fake; /* the sanitizer's fake frames of this task while it is off a thread */
 #endif
@@ -1429,6 +1544,11 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
 	uintptr_t top = ((uintptr_t)t->stack + t->stack_size - 16) & ~(uintptr_t)15;
 	dx_ctx_init(&t->ctx, t->stack, t->stack_size, top, dx_task_entry);
 	*DX_STACK_OWNER(t->stack, t->stack_size) = t;
+#ifdef DX_SIM
+	/* A task runs as the host of the task that spawned it. */
+	dx_worker *w = dx_worker_now();
+	if (w != NULL && w->current != NULL) t->sim_host = w->current->sim_host;
+#endif
 	return t;
 }
 
@@ -3718,6 +3838,10 @@ int dx_select(dx_sel_case *cases, int n, bool has_default) {
 /* os                                                                  */
 
 int dx_rt_open(dx_string path, int *fd_out) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_OPEN, -1);
+	if (fe) return fe;
+#endif
 	char *cpath = malloc(path.len + 1);
 	memcpy(cpath, dx_str_data(path), path.len);
 	cpath[path.len] = 0;
@@ -3746,6 +3870,10 @@ static ssize_t dx_read_parked(int fd, char *p, dx_size n, dx_chan *stop, int *er
 }
 
 int dx_rt_read_all(int fd, dx_string *out, dx_chan *stop) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_READ, fd);
+	if (fe) return fe;
+#endif
 	int e = 0;
 	struct stat st;
 	dx_size cap = 0;
@@ -4549,6 +4677,10 @@ int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
 #ifdef DX_SIM
 	if (DX_SIM_FD(fd)) return dx_sim_read(fd, max, out, stop);
 #endif
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_READ, fd);
+	if (fe) return fe;
+#endif
 	/* Nothing asked, nothing read: the descriptor is not touched, so
 	 * this empty string is not the one that means end of input. */
 	if (max == 0) {
@@ -4588,6 +4720,12 @@ int dx_rt_write(int fd, dx_string data, dx_chan *stop) {
 #ifdef DX_SIM
 	if (DX_SIM_FD(fd)) return dx_sim_write(fd, data, stop);
 #endif
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_WRITE, fd);
+	if (fe) return fe;
+	dx_size whole = data.len;
+	data.len = dx_sim_short_write(fd, data.len);
+#endif
 	const char *p = dx_str_data(data);
 	dx_size left = data.len;
 	bool hung = false;
@@ -4609,6 +4747,9 @@ int dx_rt_write(int fd, dx_string data, dx_chan *stop) {
 		if (e == EIO) hung = true;
 		else if (e) return e;
 	}
+#ifdef DX_SIM
+	if (data.len < whole) return ENOSPC;
+#endif
 	return 0;
 }
 
@@ -4730,9 +4871,18 @@ int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
 /* A task that leaves something for another waiter sends once more.    */
 /*                                                                     */
 /* Names resolve from the table: a name is known once something listens */
-/* or binds on it, an address is itself, localhost is 127.0.0.1 and    */
-/* then ::1. A dial to an address nobody listens on is refused, as on  */
-/* a host, and a name nobody bound is not found.                       */
+/* or binds on it, or a task runs as it, an address is itself, and     */
+/* localhost is the task's host, or 127.0.0.1 and then ::1. A dial to   */
+/* an address nobody listens on is refused, as on a host, and a name   */
+/* nobody bound is not found.                                          */
+/*                                                                     */
+/* Every task runs as a host (sim.host), the one of the task that      */
+/* spawned it, and 127.0.0.1 for the main task: a dial comes from it,  */
+/* and a listener on every interface is bound on it. A partition holds */
+/* back what is delivered between two hosts until it heals, and the    */
+/* faults of sim.Network.faults and sim.disk are drawn from a stream of */
+/* the seed of their own; every fault injected is logged, and the log  */
+/* is printed when the run fails (dx_sim_report).                      */
 
 /* What a connection holds that its peer has not read, delivered or on
  * the way: a write past it waits for the peer to read. A delivery is
@@ -4757,7 +4907,7 @@ typedef struct dx_simsock {
 	int kind;
 	int refs; /* the table's, each event's that names it, the peer's */
 	int fd;
-	char host[INET6_ADDRSTRLEN]; /* bound to, or connected to */
+	char host[256]; /* bound to, or connected to */
 	int port;
 	bool v6, wild;
 	bool closed;
@@ -4773,22 +4923,26 @@ typedef struct dx_simsock {
 	int64_t last;   /* the time of this end's last delivery */
 	bool eof;       /* the peer's end of stream has arrived */
 	bool shut;      /* this end's sending half is closed */
-	bool reset;     /* the peer was closed before it was accepted */
+	bool reset;     /* ECONNRESET: refused when dialed, or a fault */
+	bool connected; /* a dialer's: the listener's answer has arrived */
+	bool orphan;    /* a write went to a peer that had closed */
 	/* A UDP socket: the datagrams delivered and not received. */
 	dx_simdgram *dq, *dq_tail;
 	int ndq;
 } dx_simsock;
 
-enum { DX_SE_DATA, DX_SE_EOF, DX_SE_ARRIVE, DX_SE_DGRAM };
+enum { DX_SE_DATA, DX_SE_EOF, DX_SE_ARRIVE, DX_SE_CONNECTED, DX_SE_DGRAM };
 
 typedef struct dx_simev {
 	int64_t at;
 	uint64_t seq;
 	int kind;
+	int src, dst; /* the hosts it goes between (dx_sim_host_id) */
 	dx_simsock *to, *from;
 	char *data;
 	dx_size n;
 	dx_simdgram *dg;
+	struct dx_simev *next; /* held back by a partition */
 } dx_simev;
 
 static struct {
@@ -4800,12 +4954,47 @@ static struct {
 	int next_port;
 	char **names; /* the names something was bound on */
 	int nnames;
+	char **hosts; /* every host named, by id less one; 0 is 127.0.0.1 */
+	int nhosts;
+	int *cut; /* the partitions, as pairs of host ids */
+	int ncut;
+	dx_simev *held, *held_tail; /* what partitions hold back, in order */
+	double reset, partial_read; /* sim.Network.faults */
 } dx_simnet = { .next_port = DX_SIM_PORT0 };
 
 static void *dx_sim_alloc(dx_size n) {
 	void *p = calloc(1, n);
 	if (p == NULL) dx_panic_cstr("out of memory");
 	return p;
+}
+
+/* A host's id: 0 for 127.0.0.1, and one more than its place in the
+ * table for any other, which is added the first time it is named. */
+static int dx_sim_host_id(const char *h) {
+	if (strcmp(h, "127.0.0.1") == 0) return 0;
+	for (int i = 0; i < dx_simnet.nhosts; i++)
+		if (strcmp(dx_simnet.hosts[i], h) == 0) return i + 1;
+	char **grown = realloc(dx_simnet.hosts, sizeof *grown * (dx_size)(dx_simnet.nhosts + 1));
+	if (grown == NULL) dx_panic_cstr("out of memory");
+	dx_simnet.hosts = grown;
+	if ((dx_simnet.hosts[dx_simnet.nhosts] = strdup(h)) == NULL) dx_panic_cstr("out of memory");
+	return ++dx_simnet.nhosts;
+}
+
+static const char *dx_sim_host_name(int id) {
+	return id == 0 ? "127.0.0.1" : dx_simnet.hosts[id - 1];
+}
+
+/* The host the running task is. */
+static const char *dx_sim_task_host(void) {
+	dx_worker *w = dx_worker_now();
+	return dx_sim_host_name(w != NULL && w->current != NULL ? w->current->sim_host : 0);
+}
+
+static bool dx_sim_cut(int a, int b) {
+	for (int i = 0; i < dx_simnet.ncut; i += 2)
+		if ((dx_simnet.cut[i] == a && dx_simnet.cut[i + 1] == b) || (dx_simnet.cut[i] == b && dx_simnet.cut[i + 1] == a)) return true;
+	return false;
 }
 
 static void dx_ss_unref(dx_simsock *s) {
@@ -4872,15 +5061,26 @@ static bool dx_simev_before(const dx_simev *a, const dx_simev *b) {
 	return a->at < b->at || (a->at == b->at && a->seq < b->seq);
 }
 
-static dx_simev *dx_simev_push(int64_t at, int kind, dx_simsock *to, dx_simsock *from) {
+static void dx_simev_insert(dx_simev *e);
+
+/* An event from host src to host dst, which a partition between the
+ * two holds back. */
+static dx_simev *dx_simev_push(int64_t at, int kind, dx_simsock *to, dx_simsock *from, const char *src, const char *dst) {
 	dx_simev *e = dx_sim_alloc(sizeof *e);
 	e->at = at;
-	e->seq = dx_simnet.seq++;
 	e->kind = kind;
 	e->to = to;
 	e->from = from;
+	e->src = dx_sim_host_id(src);
+	e->dst = dx_sim_host_id(dst);
+	e->seq = dx_simnet.seq++;
 	to->refs++;
 	if (from) from->refs++;
+	dx_simev_insert(e);
+	return e;
+}
+
+static void dx_simev_insert(dx_simev *e) {
 	if (dx_simnet.nev == dx_simnet.capev) {
 		dx_simnet.capev = dx_simnet.capev ? dx_simnet.capev * 2 : 64;
 		dx_simev **grown = realloc(dx_simnet.ev, sizeof *grown * (dx_size)dx_simnet.capev);
@@ -4893,7 +5093,6 @@ static dx_simev *dx_simev_push(int64_t at, int kind, dx_simsock *to, dx_simsock 
 		i = (i - 1) / 2;
 	}
 	dx_simnet.ev[i] = e;
-	return e;
 }
 
 static dx_simev *dx_simev_pop(void) {
@@ -4954,16 +5153,34 @@ static void dx_ss_enqueue_dgram(dx_simsock *s, dx_simdgram *d) {
 
 static void dx_ss_refuse(dx_simsock *c);
 
-/* Fires one event. */
+/* ECONNRESET for s from here on, what it holds read first. */
+static void dx_ss_reset(dx_simsock *s) {
+	s->reset = true;
+	dx_ss_kick(s);
+}
+
+/* Fires one event, or holds it back while a partition is between its
+ * hosts. */
 static void dx_simev_fire(dx_simev *e) {
+	if (e->src != e->dst && dx_sim_cut(e->src, e->dst)) {
+		e->next = NULL;
+		if (dx_simnet.held_tail) dx_simnet.held_tail->next = e; else dx_simnet.held = e;
+		dx_simnet.held_tail = e;
+		return;
+	}
 	dx_simsock *to = e->to;
 	switch (e->kind) {
 	case DX_SE_DATA:
 		e->from->flight -= e->n;
-		if (!to->closed) {
-			dx_ss_append(to, e->data, e->n);
-			dx_ss_kick(to);
+		if (to->closed || to->reset) break;
+		if (dx_simnet.reset > 0 && dx_sim_fault(dx_simnet.reset)) {
+			dx_sim_log_fault("reset the connection between %s and %s", dx_sim_host_name(e->src), dx_sim_host_name(e->dst));
+			dx_ss_reset(to);
+			dx_ss_reset(e->from);
+			break;
 		}
+		dx_ss_append(to, e->data, e->n);
+		dx_ss_kick(to);
 		break;
 	case DX_SE_EOF:
 		to->eof = true;
@@ -4984,6 +5201,12 @@ static void dx_simev_fire(dx_simev *e) {
 		to->backlog[to->nback++] = e->from;
 		e->from->refs++;
 		dx_ss_kick(to);
+		/* The dialer hears after another latency: a round trip. */
+		if (e->from->peer != NULL) dx_simev_push(dx_ss_when(e->from), DX_SE_CONNECTED, e->from->peer, NULL, dx_sim_host_name(e->dst), dx_sim_host_name(e->src));
+		break;
+	case DX_SE_CONNECTED:
+		to->connected = true;
+		dx_ss_kick(to);
 		break;
 	case DX_SE_DGRAM:
 		dx_ss_enqueue_dgram(to, e->dg);
@@ -4992,8 +5215,39 @@ static void dx_simev_fire(dx_simev *e) {
 	}
 	dx_ss_unref(to);
 	if (e->from) dx_ss_unref(e->from);
+	if (e->dg != NULL) {
+		dx_str_drop(e->dg->from);
+		free(e->dg);
+	}
 	free(e->data);
 	free(e);
+}
+
+/* sim.Network.partition: what is delivered between hosts a and b, both
+ * ways, is held back from here on. */
+static void dx_sim_partition(const char *a, const char *b) {
+	int x = dx_sim_host_id(a), y = dx_sim_host_id(b);
+	if (x == y || dx_sim_cut(x, y)) return;
+	int *grown = realloc(dx_simnet.cut, sizeof *grown * (dx_size)(dx_simnet.ncut + 2));
+	if (grown == NULL) dx_panic_cstr("out of memory");
+	dx_simnet.cut = grown;
+	dx_simnet.cut[dx_simnet.ncut++] = x;
+	dx_simnet.cut[dx_simnet.ncut++] = y;
+}
+
+/* sim.Network.heal: every partition ends, and what they held back is
+ * delivered now, in the order it was sent: each keeps its place in
+ * the order events were made, which is before anything sent since. */
+static void dx_sim_heal(void) {
+	dx_simnet.ncut = 0;
+	dx_simev *e = dx_simnet.held;
+	dx_simnet.held = dx_simnet.held_tail = NULL;
+	while (e != NULL) {
+		dx_simev *next = e->next;
+		if (e->at < dx_sim.now) e->at = dx_sim.now;
+		dx_simev_insert(e);
+		e = next;
+	}
 }
 
 /* The scheduler's: fires every event whose time has come. */
@@ -5098,6 +5352,15 @@ static bool dx_sim_port_used(int kind, int port) {
 /* Binds s to a, a port of 0 being the next free one from DX_SIM_PORT0,
  * the same in every run. */
 static int dx_sim_bind(dx_simsock *s, dx_simaddr *a) {
+	/* Every interface of a task's host is that host: the main task's,
+	 * 127.0.0.1, has them all. */
+	const char *me = dx_sim_task_host();
+	if (a->wild && strcmp(me, "127.0.0.1") != 0) {
+		strcpy(a->host, me);
+		a->wild = false;
+		a->v6 = strchr(me, ':') != NULL;
+		a->name = !a->v6 && strspn(me, "0123456789.") != strlen(me);
+	}
 	int port = a->port;
 	if (port == 0) {
 		for (int tries = 0;; tries++) {
@@ -5135,6 +5398,12 @@ static dx_string dx_sim_format(const char *host, bool v6, int port) {
  * names what nobody bound (ENOENT). */
 static int dx_sim_hosts(dx_simaddr *a, const char *hosts[2]) {
 	if (a->name && strcmp(a->host, "localhost") == 0) {
+		/* A task's own host, or the loopback's two addresses. */
+		const char *me = dx_sim_task_host();
+		if (strcmp(me, "127.0.0.1") != 0) {
+			hosts[0] = me;
+			return 1;
+		}
 		hosts[0] = "127.0.0.1";
 		hosts[1] = "::1";
 		return 2;
@@ -5144,9 +5413,11 @@ static int dx_sim_hosts(dx_simaddr *a, const char *hosts[2]) {
 	return 1;
 }
 
-/* Waits for s to change, or for stop to fire: ECANCELED then. The
- * caller holds a reference to s across the wait. */
+/* Waits for s to change, or for stop to fire, or with none the task's
+ * scope: ECANCELED then. The caller holds a reference to s across the
+ * wait. */
 static int dx_ss_wait(dx_simsock *s, dx_chan *stop) {
+	if (stop == NULL) stop = dx_task_stop();
 	if (dx_stop_fired(stop)) return ECANCELED;
 	char got;
 	if (stop == NULL) {
@@ -5236,8 +5507,12 @@ static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop) {
 	strcpy(srv->host, host);
 	srv->port = a.port;
 	srv->v6 = v6;
-	strcpy(c->host, v6 ? "::1" : "127.0.0.1");
-	c->v6 = v6;
+	/* The dialer is the task's host, or the loopback of the dialed
+	 * address's family. */
+	const char *me = dx_sim_task_host();
+	if (strcmp(me, "127.0.0.1") == 0 && v6) me = "::1";
+	strcpy(c->host, me);
+	c->v6 = strchr(me, ':') != NULL;
 	c->port = dx_simnet.next_port++;
 	if (dx_simnet.next_port > 65535) dx_simnet.next_port = DX_SIM_PORT0;
 	c->peer = srv;
@@ -5245,19 +5520,24 @@ static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop) {
 	srv->refs++;
 	c->refs++;
 	/* The connection reaches the listener after a latency, and the
-	 * dialer hears so after another: a round trip. What either end
-	 * writes meanwhile follows. */
+	 * listener's answer the dialer after another (DX_SE_CONNECTED): a
+	 * round trip, which a partition between the two holds back. What
+	 * either end writes meanwhile follows. */
 	int64_t at = dx_ss_when(c);
 	srv->last = at;
-	dx_simev_push(at, DX_SE_ARRIVE, l, srv);
+	dx_simev_push(at, DX_SE_ARRIVE, l, srv, c->host, srv->host);
 	dx_ss_unref(srv);
-	int64_t rtt = at - dx_sim.now + dx_sim_latency();
-	bool passed = true;
-	if (stop != NULL) passed = dx_sleep_or(rtt, stop);
-	else dx_sleep_ns(rtt);
-	if (!passed) {
+	for (;;) {
+		if (c->reset) {
+			e = ECONNREFUSED;
+			break;
+		}
+		if (c->connected) break;
+		if ((e = dx_ss_wait(c, stop)) != 0) break;
+	}
+	if (e != 0) {
 		dx_sim_close(c->fd);
-		return ECANCELED;
+		return e;
 	}
 	*fd_out = c->fd;
 	return 0;
@@ -5279,6 +5559,11 @@ static int dx_sim_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
 		}
 		if (s->in_len > 0) {
 			dx_size n = s->in_len < max ? s->in_len : max;
+			if (n > 1 && dx_simnet.partial_read > 0 && dx_sim_fault(dx_simnet.partial_read)) {
+				dx_size k = 1 + (dx_size)(dx_sim_fault_draw() % (uint64_t)(n - 1));
+				dx_sim_log_fault("a read on %s:%d returned %zu of %zu bytes", s->host, s->port, (size_t)k, (size_t)n);
+				n = k;
+			}
 			*out = dx_str_from(s->in + s->in_off, n);
 			s->in_off += n;
 			s->in_len -= n;
@@ -5320,8 +5605,14 @@ static int dx_sim_write(int fd, dx_string data, dx_chan *stop) {
 			e = ECONNRESET;
 			break;
 		}
-		if (s->shut || peer == NULL || peer->closed) {
+		if (s->shut || ((peer == NULL || peer->closed) && s->orphan)) {
 			e = EPIPE;
+			break;
+		}
+		if (peer == NULL || peer->closed) {
+			/* As on a host, the first write after the peer closed is
+			 * taken and lost, and the next fails. */
+			s->orphan = true;
 			break;
 		}
 		dx_size used = s->flight + peer->in_len;
@@ -5332,7 +5623,7 @@ static int dx_sim_write(int fd, dx_string data, dx_chan *stop) {
 		}
 		dx_size n = left < room ? left : room;
 		if (n > DX_SIM_SEGMENT) n = DX_SIM_SEGMENT;
-		dx_simev *ev = dx_simev_push(dx_ss_when(s), DX_SE_DATA, peer, s);
+		dx_simev *ev = dx_simev_push(dx_ss_when(s), DX_SE_DATA, peer, s, s->host, peer->host);
 		ev->data = malloc(n);
 		if (ev->data == NULL) dx_panic_cstr("out of memory");
 		memcpy(ev->data, p, n);
@@ -5351,7 +5642,7 @@ static int dx_sim_write(int fd, dx_string data, dx_chan *stop) {
 static void dx_ss_send_eof(dx_simsock *s) {
 	if (s->shut) return;
 	s->shut = true;
-	if (s->peer != NULL && !s->peer->closed) dx_simev_push(dx_ss_when(s), DX_SE_EOF, s->peer, NULL);
+	if (s->peer != NULL && !s->peer->closed) dx_simev_push(dx_ss_when(s), DX_SE_EOF, s->peer, NULL, s->host, s->peer->host);
 }
 
 static void dx_sim_close_write(int fd) {
@@ -5425,7 +5716,11 @@ static int dx_sim_send_to(int fd, dx_string data, dx_string addr) {
 	int nh = dx_sim_hosts(&a, hosts);
 	if (nh == 0) return ENOENT;
 	dx_simsock *to = NULL;
-	for (int i = 0; i < nh && to == NULL; i++) to = dx_sim_find(DX_SS_UDP, hosts[i], a.port, false);
+	const char *dst = NULL;
+	for (int i = 0; i < nh && to == NULL; i++) {
+		to = dx_sim_find(DX_SS_UDP, hosts[i], a.port, false);
+		dst = hosts[i];
+	}
 	if (to == NULL) return 0;
 	dx_simdgram *d = malloc(sizeof *d + data.len);
 	if (d == NULL) dx_panic_cstr("out of memory");
@@ -5436,7 +5731,7 @@ static int dx_sim_send_to(int fd, dx_string data, dx_string addr) {
 	const char *from = s->host;
 	if (s->wild) from = s->v6 ? "::1" : "127.0.0.1";
 	d->from = dx_sim_format(from, s->v6, s->port);
-	dx_simev *ev = dx_simev_push(dx_sim.now + dx_sim_latency(), DX_SE_DGRAM, to, NULL);
+	dx_simev *ev = dx_simev_push(dx_sim.now + dx_sim_latency(), DX_SE_DGRAM, to, NULL, from, dst);
 	ev->dg = d;
 	return 0;
 }
@@ -5469,20 +5764,76 @@ static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from
 	return e;
 }
 
-/* sim.Network.latency: the bounds of the latencies drawn from here on. */
+/* A host's name as sim.host and sim.Network.partition take it: a name,
+ * or an address written as the system writes it. */
+static void dx_sim_host_arg(dx_string name, char out[256], const char *what) {
+	if (name.len == 0 || name.len >= 256 || memchr(dx_str_data(name), 0, name.len) != NULL || memchr(dx_str_data(name), ':', name.len) != NULL) {
+		static char msg[512];
+		snprintf(msg, sizeof msg, "%s: \"%.*s\" is not a host; give a name (\"a\") or an IPv4 address (\"10.0.0.1\")", what, (int)(name.len < 200 ? name.len : 200), dx_str_data(name));
+		dx_panic_cstr(msg);
+	}
+	memcpy(out, dx_str_data(name), name.len);
+	out[name.len] = 0;
+	unsigned char bin[4];
+	if (inet_pton(AF_INET, out, bin) == 1) inet_ntop(AF_INET, bin, out, 256);
+}
+
+/* The runtime's side of runtime/sim. */
 void dx_rt_sim_latency(int64_t lo, int64_t hi) {
 	if (lo < 0) lo = 0;
 	if (hi < lo) hi = lo;
 	dx_sim.lat_min = lo;
 	dx_sim.lat_max = hi;
 }
+
+void dx_rt_sim_net_faults(double reset, double partial_read) {
+	dx_simnet.reset = reset;
+	dx_simnet.partial_read = partial_read;
+}
+
+void dx_rt_sim_partition(dx_string a, dx_string b) {
+	char x[256], y[256];
+	dx_sim_host_arg(a, x, "sim.Network.partition");
+	dx_sim_host_arg(b, y, "sim.Network.partition");
+	dx_sim_partition(x, y);
+}
+
+void dx_rt_sim_heal(void) { dx_sim_heal(); }
+
+/* sim.host: the running task is host name from here on, and what it
+ * spawns too; the host it was is returned, for sim_host_leave. */
+dx_int dx_rt_sim_host_enter(dx_string name) {
+	char h[256];
+	dx_sim_host_arg(name, h, "sim.host");
+	if (strspn(h, "0123456789.") != strlen(h)) dx_sim_register(h);
+	dx_task *t = dx_current();
+	int old = t->sim_host;
+	t->sim_host = dx_sim_host_id(h);
+	return old;
+}
+
+void dx_rt_sim_host_leave(dx_int old) { dx_current()->sim_host = (int)old; }
 #else
-/* Outside the simulator the network is the host's, and its latencies
- * are its own. */
+/* Outside the simulator the network is the host's: its latencies, its
+ * faults and its hosts are its own. */
 void dx_rt_sim_latency(int64_t lo, int64_t hi) {
 	DX_UNUSED(lo);
 	DX_UNUSED(hi);
 }
+void dx_rt_sim_net_faults(double reset, double partial_read) {
+	DX_UNUSED(reset);
+	DX_UNUSED(partial_read);
+}
+void dx_rt_sim_partition(dx_string a, dx_string b) {
+	DX_UNUSED(a);
+	DX_UNUSED(b);
+}
+void dx_rt_sim_heal(void) {}
+dx_int dx_rt_sim_host_enter(dx_string name) {
+	DX_UNUSED(name);
+	return 0;
+}
+void dx_rt_sim_host_leave(dx_int old) { DX_UNUSED(old); }
 #endif /* DX_SIM */
 
 
@@ -5855,6 +6206,7 @@ static void dx_dump_run(void);
  * is no other thread to join. */
 __attribute__((noreturn)) static void dx_sim_exit(int code) {
 	fflush(stdout);
+	if (code != 0) dx_sim_report();
 	exit(code);
 }
 
@@ -5898,6 +6250,7 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 		dx_task *t = dx_sim.runq[i];
 		memmove(&dx_sim.runq[i], &dx_sim.runq[i + 1], sizeof *dx_sim.runq * (dx_size)(dx_sim.n - i - 1));
 		dx_sim.n--;
+		dx_sim.switches++;
 		w->current = t;
 		t->state = DX_RUNNING;
 		dx_asan_to_task(w, t);
@@ -6205,6 +6558,10 @@ int dx_rt_rmdir(dx_string path) {
 }
 
 int dx_rt_rename(dx_string from, dx_string to) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_RENAME, -1);
+	if (fe) return fe;
+#endif
 	char *a = dx_cstr(from), *b = dx_cstr(to);
 	int r = rename(a, b);
 	int e = errno;
@@ -6279,6 +6636,10 @@ int dx_rt_stat_full(dx_string path, int fd, bool follow, dx_stat_info *out) {
 }
 
 int dx_rt_open_with(dx_string path, bool rd, bool wr, bool append, bool create, bool create_new, bool trunc, dx_int mode, int *fd_out) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_OPEN, -1);
+	if (fe) return fe;
+#endif
 	if (append) wr = true;
 	/* Nothing to do with the file, or a change asked of one opened
 	 * only for reading: refused here, where the system would either
@@ -6311,6 +6672,10 @@ int dx_rt_seek(int fd, dx_offset offset, int whence, dx_u64 *pos) {
  * beyond its length is not allocated: a caller may ask for "the rest"
  * with a large max. */
 int dx_rt_pread(int fd, dx_size max, dx_u64 offset, dx_string *out) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_READ, fd);
+	if (fe) return fe;
+#endif
 	if (offset > (dx_u64)INT64_MAX) return EINVAL;
 	struct stat st;
 	if (max != 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
@@ -6350,6 +6715,12 @@ int dx_rt_pread(int fd, dx_size max, dx_u64 offset, dx_string *out) {
 }
 
 int dx_rt_pwrite(int fd, dx_string data, dx_u64 offset) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_WRITE, fd);
+	if (fe) return fe;
+	dx_size whole = data.len;
+	data.len = dx_sim_short_write(fd, data.len);
+#endif
 	if (offset > (dx_u64)INT64_MAX || data.len > (dx_u64)INT64_MAX - offset) return EFBIG;
 	const char *p = dx_str_data(data);
 	dx_size done = 0;
@@ -6364,6 +6735,9 @@ int dx_rt_pwrite(int fd, dx_string data, dx_u64 offset) {
 		}
 		done += (dx_size)n;
 	}
+#ifdef DX_SIM
+	if (data.len < whole) return ENOSPC;
+#endif
 	return 0;
 }
 
@@ -6376,6 +6750,10 @@ int dx_rt_ftruncate(int fd, dx_u64 len) {
 }
 
 int dx_rt_fsync(int fd, bool data_only) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_SYNC, fd);
+	if (fe) return fe;
+#endif
 	for (;;) {
 		uint32_t call = dx_block_begin();
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
@@ -7373,6 +7751,10 @@ int dx_rt_term_winch(void) {
 /* ================================================================== */
 
 int dx_rt_create(dx_string path, int *fd_out) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_OPEN, -1);
+	if (fe) return fe;
+#endif
 	char *c = dx_cstr(path);
 	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	int e = errno;
@@ -7383,6 +7765,12 @@ int dx_rt_create(dx_string path, int *fd_out) {
 }
 
 int dx_rt_write_all(int fd, dx_string data) {
+#ifdef DX_SIM
+	int fe = dx_sim_disk_fault(DX_DISK_WRITE, fd);
+	if (fe) return fe;
+	dx_size whole = data.len;
+	data.len = dx_sim_short_write(fd, data.len);
+#endif
 	const char *p = dx_str_data(data);
 	dx_size left = data.len;
 	while (left > 0) {
@@ -7395,6 +7783,9 @@ int dx_rt_write_all(int fd, dx_string data) {
 		p += n;
 		left -= (dx_size)n;
 	}
+#ifdef DX_SIM
+	if (data.len < whole) return ENOSPC;
+#endif
 	return 0;
 }
 

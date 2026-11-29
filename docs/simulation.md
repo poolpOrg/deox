@@ -1,10 +1,10 @@
 # Deterministic simulation testing: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built", the scheduler, the virtual clock, `deox test -sched`
-and the network, are done, and their *Done* paragraphs say what was
-built and how it is tested; steps 5 to 8 are not built, so nothing
-injects faults and a failure is not shrunk yet. It is
+Status: a sketch, being built step by step. Steps 1 to 5 of "How it
+would be built", the scheduler, the virtual clock, `deox test -sched`,
+the network and the faults, are done, and their *Done* paragraphs say
+what was built and how it is tested; steps 6 to 8 are not built, so
+foreign calls are not reported and a failure is not shrunk yet. It is
 written to find out whether `deox test` can run a concurrent
 program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
@@ -192,6 +192,23 @@ nobody registered is `io.Error.NotFound`. Nothing leaves the process.
 Several nodes of a cluster are tasks of one process, each with
 addresses of its own.
 
+Which host a connection comes from is the task's (settled on #18):
+every task runs as a host, the one of the task that spawned it, and
+`127.0.0.1` for the main task. `sim.host("a", f)` runs `f`, and every
+task it spawns, as host `a`; a dial from them comes from `a`, a listener
+on every interface, `listen(":7000")`, is bound on `a:7000`, and
+`localhost` is `a`. Code under test needs no change to be a node:
+
+```
+sim.host("a", fn() { start_node(net, ":7000") })
+sim.host("b", fn() { start_node(net, ":7000") })
+```
+
+A dial that names its source (`sim.dial_from`) was not taken, since it
+changes the code under test as a clock passed as an argument does; nor
+was a partition by the listeners a task holds, which says nothing of a
+task with none or with several.
+
 ### Files
 
 Files are real, and the runtime's calls on them are synchronous system
@@ -216,6 +233,8 @@ if sim.buggify() { return Err(Timeout) }    // false outside the simulator
   ENOSPC), from the runtime's wrappers of open, read, write, rename and
   `sync`, so the code under test sees what a failing disk would give.
   A short write writes part and fails.
+- A partition is between hosts, the tasks' (above): `partition("a",
+  "b")` holds back everything delivered between the two.
 - A reset ends a connection with ECONNRESET at both ends; a partial
   read returns fewer bytes than were available; a partition holds back
   deliveries between two addresses until `heal`.
@@ -566,6 +585,78 @@ Each step stands alone, with its own test:
    `runtime/sim`. Test: a write-ahead log that checks its fsyncs,
    under faults, recovers or reports every injected error as an
    `io.Error`; the fault list printed on failure.
+   *Done.* Every task runs as a simulated host, an id in the task that
+   the runtime gives a spawned task from the one that spawns it, 0 for
+   127.0.0.1 and the main task. `sim.host(name, f)` sets the running
+   task's for the call of `f` and puts it back after; a name or an IPv4
+   address is taken, and anything else (`"a:7000"`, an empty string)
+   panics with what to give. Under a host other than 127.0.0.1 a dial's
+   end is that host, a listener or a UDP socket on every interface is
+   bound on it, and `localhost` is it; the host is known to the network
+   from its first use. Every event of the network says which two hosts
+   it goes between: a connection's bytes and its end between the two
+   ends' hosts, its arrival from the dialer's to the dialed one, and a
+   datagram from its sender's host to the one it was sent to. A dial is
+   now an arrival at the listener and an answer back, each after a
+   latency, and it returns when the answer arrives, so a dial across a
+   partition waits for the heal, or for its stop channel; a listener
+   closed meanwhile is ECONNREFUSED. `sim.Network.partition(a, b)` cuts
+   the two hosts both ways: an event between them that falls due is
+   held back, in the order it fell due, and `heal()` ends every
+   partition and gives the held events back to the clock at the present
+   time with their place in the order events were made, which is before
+   anything sent since, so a stream stays in order. Faults are drawn
+   from a sixth stream of the seed. `sim.Network.faults(NetFaults{
+   reset, partial_read })` makes a delivery of a connection's bytes
+   reset it instead, at the rate `reset`: both ends read what they hold
+   and then ECONNRESET, and their writes fail with it; and a read that
+   could return n bytes, n of 2 or more, returns from 1 to n - 1 at the
+   rate `partial_read`. Datagrams have no faults of their own beyond
+   being lost when nobody is bound. `sim.disk(DiskFaults{ error,
+   short_write, fsync })` falls on the runtime's calls on regular
+   files: an open, `open_with` or `create`, a read, `read_all` or
+   `pread`, a write, `write_all` or `pwrite`, and a rename fail at the
+   rate `error` with EIO, a write as often with ENOSPC; a write is cut
+   at the rate `short_write`, its first 1 to n - 1 bytes written and
+   ENOSPC returned; and a sync fails with EIO at the rate `fsync`. A
+   descriptor that is not a regular file, a pipe or a terminal, never
+   fails, so the program's own output is not the disk. `sim.buggify()`
+   is false outside the simulator, a call into the runtime that returns
+   it, and under it true at a rate drawn once per run from the faults'
+   stream: never in a quarter of the runs, and in the others one call
+   in a hundred, in ten or in four; FoundationDB's choice per site is
+   not made, since nothing in a run names a site the same way twice
+   but its address, which differs between runs. Every fault injected,
+   a true buggify included, is counted and the first fifty are worded
+   with their virtual time; a run that panics, or exits with a code
+   other than 0, which a failed test does, ends its output with a line
+   saying its seed, how many switches the scheduler made, how many
+   faults it injected and the virtual time, then the faults, which the
+   runner shows with the rest of the run. Outside the simulator every
+   call of `runtime/sim` does nothing. Tested by `TestSimDiskFaults` in
+   internal/testrun (`sim_test.go`), over `testdata/wal`: a log of
+   lines, each a payload and its checksum, acknowledges a record once
+   it is written and synced, and after any error opens the file again,
+   keeping the records that check and cutting off a torn write's
+   bytes; under 2% of each disk fault, 200 records under each of the
+   seeds 1 to 100 lose none that was acknowledged, every error the log
+   reports is EIO or ENOSPC, and some are injected under every seed. A
+   log that does not open the file again after an error loses most of
+   its records under the first seed. A test there that trusts the disk
+   fails, and its run's report lists the open that failed. In cmd/deox
+   (`sim_test.go`), `TestSimPartition` runs two hosts with a latency of
+   exactly 5 ms: a listener on `:7000` in host `a` is `a:7000`, `b`
+   dials it in 10 ms, and what `b` writes at 110 ms, while the two are
+   partitioned from 50 ms to 550 ms, arrives at 550; `TestSimFaults`
+   injects a partial read and a reset, holds their outcome and
+   buggify's count to the seed, finds buggify off under some of eight
+   seeds and on under others, and reads the report of the failed run;
+   and `TestSimReports` holds `sim.host`'s refusal to its words. Two
+   things of step 4 changed on the way: a wait on a socket with no
+   stop channel of its own stops with the task's scope, as a hosted
+   wait now does, and the first write to a peer that closed is taken
+   and lost, as on a host, and only the next fails with EPIPE, which
+   std/net's `a_scope_stops_accept_and_read` relies on.
 6. **Foreign code reported**, and `-sched=strict`. Test: std/database/sqlite's
    tests report their calls; under `strict` the first call fails.
 7. **Traces and shrinking.** `DEOX_SCHED_TRACE`, `DEOX_SCHED_REPLAY`,
