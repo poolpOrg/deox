@@ -1027,7 +1027,8 @@ a <code>?</code> after every <code>+</code> is the method call with less to read
 marker <code>numeric</code> stays what it was, the built-in numbers: generic code
 bounded by it uses literals and conversions that no method gives. A
 type parameter has no operators of a user type's, as it has no methods
-but those of its bounds. <strong>Indexing a user type</strong> reads through a
+but those of its bounds, except through the markers <code>ring</code> and
+<code>field</code> (§11.1), which give it the arithmetic and no literal. <strong>Indexing a user type</strong> reads through a
 method of one fixed shape too: <code>fn (m: T) index(i: I, j: J) -&gt; borrow
 E</code>, the receiver and the indices borrowed, no type parameter, at least
 one index and a returned borrow (§2.9), makes <code>m[i, j]</code> the call
@@ -4950,6 +4951,19 @@ except <code>Secret[T]</code> (§4.6).</li>
 without a unit. It implies <code>numeric</code>, so a <code>float</code> parameter has all
 that a <code>numeric</code> one has; generic code over it is code for the float
 types only, such as std/math/complex's elementary functions.</li>
+<li><code>ring</code>: <code>+</code>, <code>-</code>, <code>*</code>, unary <code>-</code> and their compound assignments on
+<code>T</code>, and the functions <code>T.zero()</code> and <code>T.one()</code>; <code>field</code> adds <code>/</code>. The
+built-in numbers without a unit are rings and the floats fields
+(<code>int.zero()</code>, <code>f64.one()</code> are the constants); an integer is no
+field, as its <code>/</code> truncates. A type of the program's own is a ring
+when it has <code>add</code>, <code>sub</code>, <code>mul</code> and <code>neg</code> in the operator's shape
+(§3.1) and <code>fn T.zero() -&gt; T</code> and <code>fn T.one() -&gt; T</code>, and a field when
+it also has <code>div</code>: <code>bigint.Int</code> and <code>rational.Rational</code> are.
+<code>decimal.Decimal</code> is not, as its <code>add</code> can fail. <code>numeric</code> implies
+<code>ring</code> and <code>float</code> implies <code>field</code>. A body bounded by <code>ring</code> alone
+has no literals, <code>T.zero()</code> is written for <code>0</code>, and each instance
+compiles the built-in operator where <code>T</code> is a number and the method
+call where it is a type of the program's own.</li>
 <li><code>formattable</code>: what an f-string interpolates (SYNTAX §19).</li>
 </ul>
 <h3 id="112-default-values"><a href="#112-default-values">11.2 Default values</a></h3>

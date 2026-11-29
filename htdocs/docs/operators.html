@@ -470,12 +470,44 @@ operands, a trap), <code>mathsame.dx</code> with <code>**</code> beside <code>ma
 err/powop.dx, and the tree-sitter corpus. SPEC §4.3 and SYNTAX.md
 §14 say the rule.</p>
 </li>
-<li>**<code>ring</code> and <code>field</code>.** The markers in internal/types/types.go and
+<li>
+<p>**<code>ring</code> and <code>field</code>.** The markers in internal/types/types.go and
 <code>implements</code> in internal/checker/checker.go, <code>zero</code> and <code>one</code> on the
 built-in numbers, and the C generator's choice per instance.
 <code>bigint.Int</code> gains <code>Int.zero()</code> and <code>Int.one()</code>. Test: <code>horner</code> over
 <code>int</code>, <code>f64</code> and <code>bigint.Int</code>; <code>Decimal</code> refused with its message; a
-<code>numeric</code> parameter passed to a <code>ring</code> one.</li>
+<code>numeric</code> parameter passed to a <code>ring</code> one.</p>
+<p><em>Done.</em> <code>ring</code> and <code>field</code> are markers of the universe
+(internal/checker/checker.go), <code>MarkerImplies</code> makes <code>numeric</code> a
+<code>ring</code> and <code>float</code> a <code>field</code>, and <code>notRing</code> in
+internal/checker/ring.go is what <code>implements</code> asks of a type
+argument: a number without a unit or a secret (a field only if it
+is a float), or a type with <code>add</code>, <code>sub</code>, <code>mul</code>, <code>neg</code> (and <code>div</code>)
+in the operator's shape and <code>fn T.zero() -&gt; T</code> and <code>fn T.one() -&gt;
+T</code>, each missing piece named, and a fallible <code>add</code> with the message
+above. In a body bounded by <code>ring</code> and not <code>numeric</code>, <code>ringBinary</code>
+checks <code>a + b</code>, <code>a - b</code>, <code>a * b</code> and <code>a / b</code> (for a field) on two
+<code>T</code>, the unary <code>-</code> and the compound assignments, which stmt.go
+writes out, and records the call <code>a.add(b)</code> in <code>RingCalls</code>, with no
+method yet; a literal, <code>/</code> on a ring and <code>%</code> are refused. <code>T.zero()</code>
+and <code>T.one()</code> are a <code>StaticRef</code> (static.go), and on a number type
+<code>int.zero()</code> is the constant (<code>numberUnit</code>, through <code>Erased</code>). The C
+generator compiles each instance: the built-in operator and the
+constant where <code>T</code> is a number, and where it is a type of the
+program's own the call, whose method <code>methodInstance</code> finds on the
+type (<code>ringCall</code> and <code>numberStatic</code> in internal/cgen/reflect.go).
+<code>bigint.Int</code> gains <code>Int.zero()</code> and <code>Int.one()</code>; <code>rational.Rational</code>
+had them. Tested by ok/rings.dx under both backends, <code>horner</code> over
+<code>int</code>, <code>f64</code> and <code>bigint.Int</code>, <code>solve2</code> over <code>f64</code> and exactly over
+rationals, a <code>numeric</code> parameter passed on to a <code>ring</code> one, and a
+trap of <code>i64</code>'s <code>*</code> inside the ring body; and by err/rings.dx
+(<code>Decimal</code>, <code>int</code> as a field, a type without <code>add</code> or without
+<code>zero</code>, a string, a unit, a literal, <code>/</code> on a ring, <code>%</code>, an unbounded
+parameter passed on). SPEC §3.1 and §11.1 and SYNTAX.md say the
+rule. A type's <code>div</code> is taken as a field's division whatever it
+rounds to, so <code>bigint.Int</code>, whose <code>div</code> truncates, is a <code>field</code> by
+this rule; see the open questions.</p>
+</li>
 <li>**<code>std/math/rational</code> and <code>std/math/complex</code>**, a field over
 <code>bigint.Int</code> and a field over <code>f64</code> with <code>scale</code> by <code>f64</code>. Test: a
 generic Gaussian elimination solving the same systems exactly over
@@ -498,6 +530,11 @@ stays easy to read is unclear.</li>
 reading its target twice.</li>
 <li>**Returned mutable borrows beyond <code>index_mut</code>.** The rule is general;
 a <code>get_mut</code> that returns <code>borrow mut Option[V]</code> is the next candidate.</li>
+<li>**A user type's <code>div</code> as a field's.** By the rule of step 6 a type
+with <code>div</code> is a field, and <code>bigint.Int</code> has one, which truncates: an
+algorithm correct over a field gives wrong answers over it, as over
+<code>int</code>, which the markers refuse. A field could ask for a method only
+a field has (<code>inv</code>, or <code>recip</code>), or a type could say so.</li>
 <li><strong>Small integers in ring code.</strong> <code>T.one() + T.one()</code> is how <code>2</code> is
 written; a <code>T.from_int(n)</code> would be shorter and is one more function
 every ring must have.</li>

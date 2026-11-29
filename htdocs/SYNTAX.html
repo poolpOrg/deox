@@ -450,7 +450,9 @@ fn Port.parse(s: string) -&gt; Option[Port] { ... }
 fn read[T: Parse](s: string) -&gt; Option[T] { return T.parse(s) }</pre>
 <p>Marker bounds use the inferred property names: <code>T: copyable</code>,
 <code>T: shareable</code>, <code>T: trivial</code>, <code>T: equatable</code>, <code>T: hashable</code>, <code>T: ordered</code>,
-<code>T: numeric</code>, <code>T: float</code> (the float types, which are numeric), and <code>T: formattable</code>, what an f-string can interpolate: the
+<code>T: numeric</code>, <code>T: float</code> (the float types, which are numeric), <code>T: ring</code> and
+<code>T: field</code> (+ - * and unary -, and / for a field, with <code>T.zero()</code> and
+<code>T.one()</code>, over numbers and types with those methods; SPEC §11.1), and <code>T: formattable</code>, what an f-string can interpolate: the
 built-in types and any type with <code>format()</code>. Several bounds join with <code>+</code>: <code>[T: HasArea + copyable]</code>. A
 bare <code>T</code> can only be moved (SPEC §3.1), so a generic function that copies,
 compares, hashes or shares a <code>T</code> says so in the bound. A key of a <code>Map</code>

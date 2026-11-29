@@ -99,6 +99,8 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#random_range"><code>pub fn random_range(lo: Int, hi: Int) -&gt; Option[Int]</code></a></li>
 <li><a href="#Int"><code>pub struct Int { ... }</code></a>
 <ul>
+<li><a href="#Int.zero"><code>pub fn Int.zero() -&gt; Int</code></a></li>
+<li><a href="#Int.one"><code>pub fn Int.one() -&gt; Int</code></a></li>
 <li><a href="#Int.to_string_base"><code>pub fn (x: Int) to_string_base(base: int) -&gt; string</code></a></li>
 <li><a href="#Int.format"><code>pub fn (x: Int) format() -&gt; string</code></a></li>
 <li><a href="#Int.to_hex"><code>pub fn (x: Int) to_hex() -&gt; string</code></a></li>
@@ -259,6 +261,17 @@ range is empty.</p>
     // private fields omitted
 }</pre>
 <p>An integer of any size.</p>
+<h4 id="Int.zero"><a href="#Int.zero">fn Int.zero</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Int">Int</a>.zero() -&gt; <a href="#Int">Int</a></pre>
+<p>Zero, as a function on the type: what a ring asks of it, so that
+generic code over [T: ring] runs over Int.</p>
+</div>
+<h4 id="Int.one"><a href="#Int.one">fn Int.one</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Int">Int</a>.one() -&gt; <a href="#Int">Int</a></pre>
+<p>One, as a function on the type.</p>
+</div>
 <h4 id="Int.to_string_base"><a href="#Int.to_string_base">fn (Int) to_string_base</a></h4>
 <div class="method">
 <pre>pub fn (x: <a href="#Int">Int</a>) to_string_base(base: int) -&gt; string</pre>
