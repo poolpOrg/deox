@@ -146,6 +146,11 @@ var jobs int
 // exploit mitigations of target.HardenFlags (docs/hardening.md).
 var hardening = true
 
+// cpuLevel is build -cpu, an x86-64 level the program may assume: the
+// C compiler's -march, the IR's target-cpu, and in every cache key;
+// the runtime checks the CPU for it before main (docs/simd.md).
+var cpuLevel string
+
 // libMode is -buildmode when it is c-archive or c-shared: build writes
 // a static or shared library and its header instead of a program
 // (docs/mobile.md). library is whether it is either, shared whether
@@ -407,6 +412,12 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// that holds no counter and has the same text either way.
 		cflags = append(cflags, "-DDX_COVER="+cov.mode)
 	}
+	if cpuLevel != "" {
+		// In the flags, and so in every cache key: the runtime's
+		// object too, whose check reads the level from the compiler's
+		// macros.
+		cflags = append(cflags, "-march="+cpuLevel)
+	}
 	if flags := os.Getenv("DEOX_CFLAGS"); flags != "" {
 		cflags = append(strings.Fields(flags), cflags...)
 	}
@@ -475,7 +486,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// (profile is set by now where the target needs frame pointers.)
 	// Not for a library: what tcc compiles needs its libtcc1.a, which
 	// the host's link would not have.
-	if fast && !library && !profile && cov == nil && sysroot == "" && !tc.cross && target.TCCTarget(tc.target) {
+	if fast && !library && !profile && cov == nil && sysroot == "" && cpuLevel == "" && !tc.cross && target.TCCTarget(tc.target) {
 		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" {
 			tflags := target.TCCFlags(cflags)
 			if obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt); err != nil {
@@ -591,6 +602,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				irLevel = "-O0"
 			}
 			irFlags := append([]string{irLevel}, sectionFlags...)
+			if cpuLevel != "" {
+				irFlags = append(irFlags, "-march="+cpuLevel)
+			}
 			for _, f := range ownFlags {
 				if f == "-fPIE" || f == "-fPIC" {
 					irFlags = append(irFlags, f)
@@ -607,6 +621,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				}
 			}
 			attrs := hardenAttrs(unitOwn)
+			if cpuLevel != "" {
+				// What clang gives the C unit's functions, which the IR's
+				// are inlined with.
+				attrs = append(attrs, `"target-cpu"="`+cpuLevel+`"`)
+			}
 			if wholeBC != "" {
 				attrs = append(attrs, builtinAttrs(unitOwn)...)
 			}
@@ -1346,6 +1365,12 @@ func main() {
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
 	hardening = !flags.noHarden
+	if cpuLevel = flags.cpu; cpuLevel != "" {
+		if r := tgt.Resolve(); r.Arch != "amd64" || tgt.IsFreestanding() || tgt.IsWasm() {
+			fmt.Fprintf(os.Stderr, "-cpu=%s names an x86-64 level, and the target is %s; build for linux/amd64, darwin/amd64 or windows/amd64, or leave -cpu out\n", cpuLevel, tgt)
+			os.Exit(2)
+		}
+	}
 	if flags.buildmode == "c-archive" || flags.buildmode == "c-shared" {
 		libMode, library, shared = flags.buildmode, true, flags.buildmode == "c-shared"
 	}

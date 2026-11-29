@@ -4631,6 +4631,16 @@ later steps.
   for `-fPIE`; a shared one (`c-shared`) the link's too, but for
   `-pie`; and the tests
   that `internal/testrun` builds get none.
+- **CPU levels** (docs/simd.md, Targets). `deox build
+  -cpu=x86-64-v2`, `-v3` or `-v4` lets an amd64 program use what that
+  level of CPU has: `-march` for the C units and the runtime,
+  `target-cpu` for the IR, in every cache key. Before `main` the
+  program checks with `cpuid` that the CPU has every feature the
+  compiler was told it may use, and panics naming the level and the
+  first feature missing. Another target is refused. A wasi/wasm32
+  build has WebAssembly's 128-bit vectors (`-msimd128`), and a build
+  whose target has no vector registers (`-mgeneral-regs-only`) the
+  lanes of the portable form.
 - **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain
