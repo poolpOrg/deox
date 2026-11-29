@@ -918,7 +918,9 @@ receives, and `ffi.from_cstring(p)` copies back. For bytes that are not
 text, `ffi.string_data(s)` is a pointer to the bytes of `s` themselves,
 to pass with `s.len()`, and `ffi.string_from(p, n)` copies `n` bytes at
 `p` into a string. A `link "m"` anywhere in the program adds `-lm` to
-the link.
+the link; `link "pkg-config:gtk4"` adds what pkg-config says of gtk4,
+and `link "framework:Cocoa"`, in a `_darwin.dx` file, `-framework
+Cocoa` (SPEC §8.6).
 
 A trailing `...` makes a C function variadic: `extern "c" fn printf(fmt:
 *ffi.c_char, ...) -> ffi.c_int`. The extra arguments are values with C's
@@ -1271,6 +1273,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
 @realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call (docs/effects.md)
+@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) { }  // run by a device, an invocation an index (docs/gpu.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
@@ -1372,6 +1375,13 @@ package each effect is inferred over the call graph, so a function
 without the attribute may be called by one with it when its own reach
 keeps it; across packages only what is written counts. `@nopanic`
 implies `@noalloc`, and `@realtime` the three others.
+
+`@kernel` goes before a top-level function whose first parameter is
+the invocation's index, `i: size`: `gpu.Device.run(saxpy, n, a, xs,
+&ys)` calls it for each index below `n`, a `[]T` parameter given a
+`gpu.Buffer[T]` and a `mut []T` one `&b` of one (SPEC §6.5). The checker
+holds it, and what it calls, to what a device runs, and writes its
+`mut []T` parameters at `ys[i]` alone or through `std/gpu`'s atomics.
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

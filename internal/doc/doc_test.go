@@ -16,6 +16,7 @@ import (
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/parser"
+	platform "github.com/poolpOrg/deox/internal/target"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files under testdata/golden")
@@ -976,5 +977,44 @@ pub struct Point {
 	}
 	if point := items(t, p, p.Find("Point")); strings.Contains(point, "reordering") {
 		t.Errorf("Point has no tags, and is said to have its order as API:\n%s", point)
+	}
+}
+
+// TestDocUses documents the package os, checked for linux/amd64, with
+// what each function uses (docs/capabilities.md), against the golden
+// os_uses.txt; and the same package, not checked, without it.
+func TestDocUses(t *testing.T) {
+	t.Parallel()
+	linux := platform.Target{OS: "linux", Arch: "amd64"}
+	p, err := Build("../../std/os", Options{ImportPath: "os", StdRoot: "../../std", Target: linux})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := text(t, p)
+	golden(t, "os_uses.txt", got)
+	for _, want := range []string{
+		"pub fn open(path: string) -> Result[File, io.Error]  // uses fs\n",
+		"pub fn env(name: string) -> Option[string]  // uses env\n",
+		"pub fn args() -> List[string]\n",
+		"pub fn temp_dir() -> string  // uses env\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the page of os has no %q", want)
+		}
+	}
+	var sb strings.Builder
+	if err := WriteItems(&sb, p, p.Find("open")); err != nil || !strings.Contains(sb.String(), "    Uses fs (docs/capabilities.md).\n") {
+		t.Errorf("deox doc os open: %v\n%s", err, sb.String())
+	}
+	sb.Reset()
+	if err := WriteBrief(&sb, p, []string{"open", "args"}); err != nil || !strings.Contains(sb.String(), " Uses fs.\n") || strings.Contains(sb.String(), "args() -> List[string]  // The command line: the program's name as it was run, then its arguments. Uses") {
+		t.Errorf("deox doc -brief os open args: %v\n%s", err, sb.String())
+	}
+	q, err := Build("../../std/os", Options{ImportPath: "os", Target: linux})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(text(t, q), "// uses") {
+		t.Errorf("os documented without a check says what it uses")
 	}
 }

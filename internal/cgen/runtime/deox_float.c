@@ -325,24 +325,23 @@ static void dx_bin_sub(dx_bin *a, const dx_bin *b) { /* a -= b, a >= b */
 
 /* The double nearest q * 2^bexp (q > 0), half to even, sticky saying
  * that the true value is a little above q * 2^bexp. */
-static double dx_make_double(unsigned __int128 q, int bexp, bool sticky) {
-	int L = 0;
-	for (unsigned __int128 t = q; t != 0; t >>= 1) L++;
+static double dx_make_double(dx_w128 q, int bexp, bool sticky) {
+	int L = dx_w128_bits(q);
 	int e = L - 1 + bexp; /* the value is in [2^e, 2^(e+1)) */
 	if (e > 1023) return __builtin_inf();
 	int drop = e >= -1022 ? L - 53 : (-1074 - bexp); /* bits below the last kept */
 	uint64_t mant;
 	if (drop <= 0) {
-		mant = (uint64_t)(q << -drop);
+		mant = dx_w128_shl(q, -drop).lo;
 	} else if (drop > L + 1) {
 		return 0.0; /* below half the smallest subnormal */
 	} else {
-		unsigned __int128 kept = drop >= 128 ? 0 : q >> drop;
-		unsigned __int128 rest = drop >= 128 ? q : q & ((((unsigned __int128)1) << drop) - 1);
-		unsigned __int128 half = ((unsigned __int128)1) << (drop - 1);
-		mant = (uint64_t)kept;
+		dx_w128 rest = dx_w128_and(q, dx_w128_mask(drop));
+		dx_w128 half = dx_w128_shl(dx_w128_of(1), drop - 1);
+		mant = dx_w128_shr(q, drop).lo;
 		/* Half to even; sticky breaks a tie upward. */
-		if (rest > half || (rest == half && (sticky || (mant & 1)))) mant++;
+		int c = dx_w128_cmp(rest, half);
+		if (c > 0 || (c == 0 && (sticky || (mant & 1)))) mant++;
 	}
 	if (e >= -1022) {
 		if (mant >> 53) { /* rounding carried to a new bit */
@@ -439,7 +438,7 @@ bool dx_rt_parse_float(dx_string s, dx_f64 *out) {
 			}
 		}
 		/* Two spare bits below, for the sticky to sit under. */
-		v = m == 0 ? 0.0 : dx_make_double(((unsigned __int128)m << 2) | (sticky ? 1 : 0), bexp - 2, false);
+		v = m == 0 ? 0.0 : dx_make_double(dx_w128_or(dx_w128_shl(dx_w128_of(m), 2), dx_w128_of(sticky)), bexp - 2, false);
 	} else {
 		/* Decimal. The first 800 significant digits, and a 1 after them
 		 * when any digit past them is not 0: enough to decide every
@@ -517,7 +516,7 @@ bool dx_rt_parse_float(dx_string s, dx_f64 *out) {
 				}
 				bool sticky = false;
 				for (int b = 0; b < drop && !sticky; b++) sticky = (num.l[b / 32] >> (b % 32)) & 1;
-				v = dx_make_double(((unsigned __int128)top << 2) | (sticky ? 1 : 0), drop - 2, false);
+				v = dx_make_double(dx_w128_or(dx_w128_shl(dx_w128_of(top), 2), dx_w128_of(sticky)), drop - 2, false);
 			} else {
 				den.l[0] = 1;
 				den.n = 1;
@@ -530,18 +529,18 @@ bool dx_rt_parse_float(dx_string s, dx_f64 *out) {
 				 * up instead. */
 				if (s >= 0) dx_bin_shl(&num, s);
 				else dx_bin_shl(&den, -s);
-				unsigned __int128 q = 0;
+				dx_w128 q = dx_w128_of(0);
 				static dx_bin t;
 				for (int bit = 68; bit >= 0; bit--) {
 					t = den;
 					dx_bin_shl(&t, bit);
 					if (dx_bin_cmp(&num, &t) >= 0) {
 						dx_bin_sub(&num, &t);
-						q |= ((unsigned __int128)1) << bit;
+						q = dx_w128_or(q, dx_w128_shl(dx_w128_of(1), bit));
 					}
 				}
 				bool sticky = num.n != 0;
-				v = dx_make_double((q << 1) | (sticky ? 1 : 0), -s - 1, false);
+				v = dx_make_double(dx_w128_or(dx_w128_shl(q, 1), dx_w128_of(sticky)), -s - 1, false);
 			}
 		}
 	}

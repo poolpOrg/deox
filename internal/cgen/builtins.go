@@ -688,6 +688,13 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return (dx_size)(uintptr_t)p_p;"
 	case "gpu..size_of":
 		body = "(void)p_p; return (dx_size)sizeof(*p_p);"
+	case "gpu.Device.run":
+		// Each call is a dispatch emitted where it is written
+		// (kernel.go); the function itself is never called.
+		body = "abort();"
+	case "gpu..atomic_add", "gpu..atomic_sub", "gpu..atomic_min", "gpu..atomic_max", "gpu..atomic_and",
+		"gpu..atomic_or", "gpu..atomic_xor", "gpu..atomic_exchange", "gpu..atomic_load", "gpu..atomic_store":
+		body = g.gpuAtomic(fn.Name(), sig)
 	case "ffi..to_cstring":
 		body = fmt.Sprintf("%s c; c.p = malloc(p_s.len + 1); memcpy(c.p, dx_str_data(p_s), p_s.len); c.p[p_s.len] = 0; return c;", g.cType(sig.Result))
 	case "ffi..from_cstring":
@@ -1079,4 +1086,32 @@ func wipingChan(elem types.Type, mk string) string {
 		return "dx_chan_wiping(" + mk + ")"
 	}
 	return mk
+}
+
+// gpuAtomic is the C body of one of std/gpu's atomics, on gpu.cpu(),
+// whose invocations run one after another: the plain operation on
+// xs[k], the index checked, the arithmetic wrapping in the unsigned
+// type of the element's width, as the device's instruction does.
+func (g *Gen) gpuAtomic(name string, sig *types.Signature) string {
+	el := sig.Params[0].Type.(*types.Slice).Elem
+	ct := g.cType(el)
+	check := "dx_bounds(p_k, p_xs->len);\n\t"
+	at := "p_xs->ptr[p_k]"
+	switch name {
+	case "atomic_load":
+		return check + "return " + at + ";"
+	case "atomic_store":
+		return check + at + " = p_v;"
+	}
+	nv := map[string]string{
+		"atomic_add":      fmt.Sprintf("(%s)((uint32_t)old + (uint32_t)p_v)", ct),
+		"atomic_sub":      fmt.Sprintf("(%s)((uint32_t)old - (uint32_t)p_v)", ct),
+		"atomic_min":      "p_v < old ? p_v : old",
+		"atomic_max":      "p_v > old ? p_v : old",
+		"atomic_and":      "old & p_v",
+		"atomic_or":       "old | p_v",
+		"atomic_xor":      "old ^ p_v",
+		"atomic_exchange": "p_v",
+	}[name]
+	return fmt.Sprintf("%s%s old = %s;\n\t%s = %s;\n\treturn old;", check, ct, at, at, nv)
 }

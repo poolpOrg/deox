@@ -17,6 +17,8 @@ var hostedStd = []string{
 	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag", "gpu",
 	"log", "net", "net/http", "net/http2", "net/https", "net/websocket", "net/wss", "os",
 	"os/process", "os/pty", "os/term", "runtime", "runtime/sim", "sync", "task",
+	// Its tapes take their identities from a sync.AtomicInt.
+	"tensor/grad",
 }
 
 // TestStdSortsForNone checks every standard package for none/amd64,
@@ -30,7 +32,7 @@ func TestStdSortsForNone(t *testing.T) {
 	wasiStd := []string{}
 	for _, p := range hostedStd {
 		switch p {
-		case "context", "flag", "log", "os", "crypto/rand", "sync", "task":
+		case "context", "flag", "log", "os", "crypto/rand", "sync", "task", "tensor/grad":
 		default:
 			wasiStd = append(wasiStd, p)
 		}

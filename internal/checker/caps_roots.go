@@ -136,6 +136,10 @@ var stdRoots = map[string]map[Cap]string{
 			sqlite3_open_v2 sqlite3_prepare_v2 sqlite3_progress_handler
 			sqlite3_reset sqlite3_step`,
 	},
+	"dom": {
+		// Through std/js's global, which is charged ffi.
+		0: `next_frame`,
+	},
 	"encoding/binary": {
 		0: `get_u16_be get_u16_le get_u32_be get_u32_le get_u64_be
 			get_u64_le push_u16_be push_u16_le push_u32_be push_u32_le
@@ -150,7 +154,9 @@ var stdRoots = map[string]map[Cap]string{
 	"gpu": {
 		// Opening a device names no file and no address: the loader's
 		// drivers are the system's, as tls's default trust store is.
-		0: `memcpy memset size_of vkAllocateCommandBuffers
+		0: `Device.run atomic_add atomic_and atomic_exchange atomic_load
+			atomic_max atomic_min atomic_or atomic_store atomic_sub atomic_xor
+			calloc free memcpy memset size_of vkAllocateCommandBuffers
 			vkAllocateDescriptorSets vkAllocateMemory vkBeginCommandBuffer
 			vkBindBufferMemory vkCmdBindDescriptorSets vkCmdBindPipeline
 			vkCmdDispatch vkCmdPipelineBarrier vkCreateBuffer

@@ -1,0 +1,6 @@
+// Where Android keeps temporary files when the environment does not
+// say: it has no /tmp. An app's process has $TMPDIR, its cache
+// directory; a program run through adb, as a test is, has this.
+fn system_temp_dir() -> string {
+    return "/data/local/tmp"
+}
