@@ -79,9 +79,14 @@ func compileC(t *testing.T, c string, libs ...string) string {
 		args := append(append([]string{}, flags...), AsmFlags(host, c)...)
 		args = append(args, "-o", bin, src, rtObj, "-I", include, "-lm")
 		args = append(args, target.HostLibraryFlags(libs)...)
-		for _, l := range libs {
-			if l != "m" {
-				args = append(args, "-l"+l)
+		pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+		if err != nil {
+			return err.Error()
+		}
+		args = append(args, pkgCFlags...)
+		for _, a := range linkArgs {
+			if a != "-lm" {
+				args = append(args, a)
 			}
 		}
 		args = append(args, host.LDFlags()...)
@@ -143,6 +148,7 @@ func TestPrograms(t *testing.T) {
 		args      []string
 		libcrypto bool // the program links libcrypto, and is skipped without it
 		vulkan    bool // the program imports gpu, which links the Vulkan loader, and is skipped without it
+		gtk       bool // the program imports gtk/gtk.h, and is skipped without GTK 4 or a display
 	}{
 		{
 			file:    "guards.dx",
@@ -1515,6 +1521,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "cpu\n 3 6 9 12 1\n1.5 1\n 100 100 100 100 100 100 100 100 100 100 = 1000\n4080 bytes\n",
 		},
 		{
+			// GTK 4 through its header (docs/gui.md, step 5), under Xvfb
+			// in CI.
+			file:    "gtkwindow.dx",
+			dir:     "testdata",
+			gtk:     true,
+			wantOut: "version 4\ntitle deox\nvisible true\nclosed\n",
+		},
+		{
 			file:     "ownership.dx",
 			files:    map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"},
 			wantOut:  "5 5 5 5 x x\nline one\n\n",
@@ -1529,6 +1543,14 @@ func TestPrograms(t *testing.T) {
 			t.Parallel()
 			if tc.libcrypto && !haveLibcrypto(t) {
 				t.Skip("the program binds libcrypto and this machine has none to link")
+			}
+			if tc.gtk {
+				if exec.Command("pkg-config", "--exists", "gtk4").Run() != nil {
+					t.Skip("the program imports gtk/gtk.h, and pkg-config knows no gtk4 here")
+				}
+				if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+					t.Skip("the program opens a window, and there is no display (run it under xvfb-run)")
+				}
 			}
 			if tc.vulkan && !haveLibrary(t, "vulkan") {
 				t.Skip("the program imports gpu, which links the Vulkan loader, and this machine has none")
