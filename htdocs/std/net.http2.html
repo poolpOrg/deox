@@ -169,6 +169,7 @@ symbol.</p>
 <li><a href="#Body.next"><code>pub fn (b: mut Body) next(max: size) -&gt; Result[string, Error]</code></a></li>
 <li><a href="#Body.read"><code>pub fn (b: mut Body) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Body.finished"><code>pub fn (b: Body) finished() -&gt; bool</code></a></li>
+<li><a href="#Body.ended"><code>pub fn (b: Body) ended() -&gt; chan ()</code></a></li>
 <li><a href="#Body.trailers"><code>pub fn (b: Body) trailers() -&gt; http.Headers</code></a></li>
 </ul>
 </li>
@@ -458,6 +459,16 @@ is io.Error.Data with the message.</p>
 <div class="method">
 <pre>pub fn (b: <a href="#Body">Body</a>) finished() -&gt; bool</pre>
 <p>Whether the body has been read to its end, or ended short.</p>
+</div>
+<h4 id="Body.ended"><a href="#Body.ended">fn (Body) ended</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Body">Body</a>) ended() -&gt; chan ()</pre>
+<p>A request&#39;s Body, as a StreamHandler has it: a channel closed once
+the request&#39;s stream is over, whichever way, answered in full, reset
+by the client, or its connection gone. A handler that waits on
+something else selects on it too, so that it hears of a client that
+has gone before it has sent a response, as gRPC&#39;s cancellation asks.
+A response&#39;s Body, from ClientConn.open, is never closed.</p>
 </div>
 <h4 id="Body.trailers"><a href="#Body.trailers">fn (Body) trailers</a></h4>
 <div class="method">
