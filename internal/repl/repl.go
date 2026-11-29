@@ -41,13 +41,22 @@ type Session struct {
 	path  string  // the name the assembled file is checked under
 	decls []*decl // in the order they were entered
 	stmts []*stmt
-	n     int // the number of the last input
+	gone  []*stmt // the inputs whose values a restart ended, for :replay
+	n     int     // the number of the last input
+
+	// redefined counts the redefinitions of each of the session's
+	// types, which tell a function's slot from its earlier ones
+	// (cgen.REPL.Types).
+	redefined map[string]int
 
 	// lastLocs is where each line of the file the last check saw came
 	// from, for reading its Info back as inputs.
 	lastLocs []loc
 
 	run *running // nil for a session that checks and does not run
+
+	noFast   bool // every input is compiled: the fast path is off
+	fastHits int  // the inputs the fast path answered
 }
 
 // decl is one declaration of an input.
@@ -64,8 +73,9 @@ type decl struct {
 type stmt struct {
 	input int
 	text  string
-	names []string // what its top-level lets declare
-	show  bool     // one expression, whose value is shown
+	names []string    // what its top-level lets declare
+	show  bool        // one expression, whose value is shown
+	fast  []fastValue // the values of its lets, when the evaluator computed them
 }
 
 // New starts a session whose imports resolve as a file of dir would.
@@ -135,7 +145,7 @@ func (s *Session) Type(src string) Reply {
 func (s *Session) Reset() {
 	s.Quit()
 	run := s.run
-	*s = Session{cfg: s.cfg, path: s.path, run: run}
+	*s = Session{cfg: s.cfg, path: s.path, run: run, noFast: s.noFast}
 }
 
 // parse reads an input: declarations ([]*decl) or statements (*stmt).
@@ -301,6 +311,14 @@ func (s *Session) addDecls(ds []*decl) Reply {
 		return Reply{Errors: errs}
 	}
 	s.decls = decls
+	for _, d := range replaced {
+		if d.sig != "" && !strings.HasPrefix(d.sig, "fn ") {
+			if s.redefined == nil {
+				s.redefined = map[string]int{}
+			}
+			s.redefined[d.key]++
+		}
+	}
 	var r Reply
 	for _, d := range ds {
 		if d.sig != "" {
@@ -346,6 +364,10 @@ func (s *Session) addStmt(st *stmt) Reply {
 		return Reply{Errors: errs}
 	}
 	if s.run != nil {
+		if lines, ok := s.fast(st, info); ok {
+			s.stmts = append(s.stmts, st)
+			return Reply{Lines: lines}
+		}
 		lines, errs, kept := s.runInput(st, info)
 		if kept {
 			s.stmts = append(s.stmts, st)
@@ -473,6 +495,8 @@ func (s *Session) check(decls []*decl, stmts []*stmt, input int) (*checker.Info,
 		if name, ok := strings.CutPrefix(msg, "undefined: "); ok {
 			if in, ok := values[name]; ok && l.input != 0 && isDecl(decls, l.input) {
 				msg = fmt.Sprintf("%s is a value of the session (input %d), which a function cannot see; take it as a parameter", name, in)
+			} else if in := s.goneInput(name); !ok && in != 0 {
+				msg = fmt.Sprintf("%s is gone: it was a value of input %d, lost when the session restarted; compute it again, or :replay", name, in)
 			}
 		}
 		msg = lineRef.ReplaceAllStringFunc(msg, func(m string) string {
@@ -511,6 +535,17 @@ func (s *Session) check(decls []*decl, stmts []*stmt, input int) (*checker.Info,
 		errs = kept
 	}
 	return nil, errs
+}
+
+// goneInput is the input whose let declared name, among those a
+// restart dropped, or 0.
+func (s *Session) goneInput(name string) int {
+	for i := len(s.gone) - 1; i >= 0; i-- {
+		if s.gone[i].declares(name) {
+			return s.gone[i].input
+		}
+	}
+	return 0
 }
 
 func isDecl(decls []*decl, input int) bool {

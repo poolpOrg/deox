@@ -1,0 +1,39 @@
+// What a ring or a field bound refuses, in the body and at the call.
+import "math/decimal"
+
+fn h[T: ring](a: T, b: T) -> T { return a * b + a }
+
+fn f[T: field](a: T, b: T) -> T { return a / b }
+
+fn lit[T: ring](a: T) -> T { return a * 2 }  // ERROR "T may be a type of the program's own, which has no literals; write T.zero() or T.one()"
+
+fn quo[T: ring](a: T) -> T { return a / a }  // ERROR "T is a ring, which has no /: an integer's truncates, which is not the inverse of *; bound it by field, [T: field]"
+
+fn rem[T: field](a: T) -> T { return a % a }  // ERROR "T is a field, which has + - * and unary -, and no %"
+
+fn any[T](a: T) -> T { return h(a, a) }  // ERROR "T may be any type here, and this needs it to be ring; bound it: [T: ring]"
+
+struct P { x: int }
+
+struct Q { x: int }
+
+fn (a: Q) add(b: Q) -> Q { return a }
+
+fn (a: Q) sub(b: Q) -> Q { return a }
+
+fn (a: Q) mul(b: Q) -> Q { return a }
+
+fn (a: Q) neg() -> Q { return a }
+
+unit m
+
+fn main() {
+    let a = f(7, 2)  // ERROR "int does not satisfy field: an integer is no field: its / truncates"
+    let d = decimal.from_int(1)
+    let e = h(d, d)                  // ERROR "decimal.Decimal does not satisfy ring: its add returns Result[decimal.Decimal, decimal.Error], and an operator returns the type itself, -> decimal.Decimal; call the method and handle the result, a.add(b)?"
+    let p = h(P{ x: 1 }, P{ x: 2 })  // ERROR "P does not satisfy ring: it has no method add; a ring has the operators' methods, fn (a: P) add(b: P) -> P"
+    let q = h(Q{ x: 1 }, Q{ x: 2 })  // ERROR "Q does not satisfy ring: it has no function Q.zero() -> Q; declare fn Q.zero() -> Q"
+    let s = h("a", "b")              // ERROR "string does not satisfy ring: a ring is a number, or a type of the program's own"
+    let w: f64[m] = 1.0
+    let u = h(w, w)  // ERROR "a number with a unit is not a ring"
+}

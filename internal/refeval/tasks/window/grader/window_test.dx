@@ -1,0 +1,38 @@
+fn show(l: List[int]) -> string {
+    let mut b = strbuf()
+    for x in l { b.push(f"{x} ") }
+    return b.into_string()
+}
+
+fn naive(xs: []int, k: size) -> List[int] {
+    let mut out = List[int]()
+    if k == 0 || k > xs.len() { return out }
+    for i in 0..xs.len() - k + 1 {
+        let mut m = xs[i]
+        for j in i..i + k { if xs[j] > m { m = xs[j] } }
+        out.push(m)
+    }
+    return out
+}
+
+@test fn windows() {
+    let xs = [1, 3, -1, -3, 5, 3, 6, 7]
+    assert(show(window_max(xs[..], 3)) == "3 3 5 5 6 7 ", show(window_max(xs[..], 3)))
+    assert(show(window_max(xs[..], 1)) == show(naive(xs[..], 1)), "k = 1")
+    assert(show(window_max(xs[..], 8)) == "7 ", "the whole")
+    assert(window_max(xs[..], 9).len() == 0, "too wide")
+    assert(window_max(xs[..], 0).len() == 0, "zero")
+}
+
+@test fn against_naive() {
+    let mut xs = List[int]()
+    let mut v = 7
+    for _ in 0..300 {
+        v = (v * 31 + 11) % 101
+        xs.push(v - 50)
+    }
+    for k in [2, 5, 17, 300] {
+        let k = k as size
+        assert(show(window_max(xs[..], k)) == show(naive(xs[..], k)), f"k = {k}")
+    }
+}

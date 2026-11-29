@@ -47,7 +47,8 @@ type running struct {
 	cc             *Compiler
 	stdout, stderr *os.File
 	host           *host
-	live           []value // what the next input sees, in the order it is passed
+	live           []value     // what the next input sees, in the order it is passed
+	consts         []fastValue // what the next input sees that the host does not hold yet
 }
 
 // Start makes the session run its inputs as well as check them: each
@@ -65,11 +66,13 @@ func (s *Session) Running() bool { return s.run != nil }
 // last first, so that their values are dropped in the order nested
 // blocks end, and exits.
 func (s *Session) Quit() {
-	if s.run == nil || s.run.host == nil {
+	if s.run == nil {
 		return
 	}
-	s.run.host.quit()
-	s.run.host, s.run.live = nil, nil
+	if s.run.host != nil {
+		s.run.host.quit()
+	}
+	s.run.host, s.run.live, s.run.consts = nil, nil, nil
 }
 
 // program is an input's program: the session's declarations, and the
@@ -77,8 +80,10 @@ func (s *Session) Quit() {
 type program struct {
 	f      *file
 	params []value
+	consts []fastValue // declared from their literals before the input, and passed on
 	next   []value
 	shows  []string // the names whose values are shown after the input's statements, by line
+	never  bool     // the input is an expression of type never, panic(...), and ends the function
 	nextAt int      // the line of the call of next, from 1
 	showAt []int    // the line of each show of shows
 }
@@ -135,7 +140,20 @@ func assembleInput(decls []*decl, st *stmt, p *program) {
 	for _, a := range aliases {
 		f.synth(a)
 	}
+	for _, c := range p.consts {
+		f.synth("let " + c.name + ": " + c.typ.String() + " = " + c.lit)
+	}
 	f.synth("{")
+	if p.never {
+		// What follows would be unreachable, and the input does not
+		// hand its values on.
+		f.text(st.input, 1, 1, st.text)
+		f.synth("}")
+		f.synth("}")
+		f.synth("fn main() {}")
+		p.nextAt, p.showAt, p.f = -1, p.showAt[:0], f
+		return
+	}
 	if st.show {
 		f.synth(showFunc + "(")
 		f.text(st.input, 1, 1, st.text)
@@ -273,9 +291,17 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 			p.next = append(p.next, v)
 		}
 	}
+	// The values the fast path computed are handed to the host here.
+	p.consts = r.consts
+	for _, c := range r.consts {
+		if !hidden[c.name] {
+			p.next = append(p.next, value{name: c.name, typ: c.typ})
+		}
+	}
 	p.next = append(p.next, own...)
 	if st.show {
 		shown = append(shown, shownType(info, st.input, s))
+		p.never = isNever(shown[0])
 	} else {
 		for _, v := range own {
 			p.shows = append(p.shows, v.name)
@@ -291,7 +317,7 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 			fns[fd.Name] = fn
 		}
 	}
-	unit, err := cgen.GenerateInput(pinfo, cgen.REPL{Input: fns[inputFunc], Next: fns[nextFunc], Show: fns[showFunc]})
+	unit, err := cgen.GenerateInput(pinfo, cgen.REPL{Input: fns[inputFunc], Next: fns[nextFunc], Show: fns[showFunc], Types: s.typeVersions()})
 	if err != nil {
 		return nil, []string{fmt.Sprintf("[%d]: this input cannot be run yet: %v", st.input, err)}, false
 	}
@@ -315,14 +341,12 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 	switch out {
 	case ended:
 		r.host.quit()
-		r.host, r.live = nil, nil
-		s.stmts = nil
-		errs = append(errs, "the session's process ended, and its values with it; its declarations are kept (docs/repl.md, step 3)")
+		errs = append(errs, s.restarted())
 		return nil, errs, false
 	case failed:
 		return nil, errs, false
 	}
-	r.live = p.next
+	r.live, r.consts = p.next, nil
 	if st.show {
 		t := shown[0]
 		if t == nil {
@@ -389,5 +413,83 @@ func (s *Session) liveWith(name string) []string {
 			names = append(names, v.name)
 		}
 	}
+	for _, c := range s.run.consts {
+		if w.MatchString(c.typ.String()) {
+			names = append(names, c.name)
+		}
+	}
 	return names
+}
+
+// restarted forgets the values of a host that ended, by a panic or a
+// signal, and says which are gone. The inputs that made them are kept
+// for :replay, and the next input starts a new host, each input's unit
+// holding the session's declarations.
+func (s *Session) restarted() string {
+	var names []string
+	for _, v := range s.run.live {
+		names = append(names, v.name)
+	}
+	for _, c := range s.run.consts {
+		names = append(names, c.name)
+	}
+	s.run.host, s.run.live, s.run.consts = nil, nil, nil
+	s.gone = append(s.gone, s.stmts...)
+	s.stmts = nil
+	if len(names) == 0 {
+		return "the session restarted; its declarations are kept"
+	}
+	verb := "is"
+	if len(names) > 1 {
+		verb = "are"
+	}
+	return fmt.Sprintf("the session restarted: %s %s gone, and :replay runs again the inputs that made them; its declarations are kept", andList(names), verb)
+}
+
+// andList is names as a sentence lists them: a, b and c.
+func andList(names []string) string {
+	if len(names) == 1 {
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// Replay runs again the inputs of statements that a restart dropped, in
+// the order they were entered, each as a new input. It stops at the
+// first that does not stay in the session, which stays gone with those
+// after it.
+func (s *Session) Replay() Reply {
+	if len(s.gone) == 0 {
+		return Reply{Errors: []string{":replay has nothing to run: no input was lost to a restart"}}
+	}
+	gone := s.gone
+	s.gone = nil
+	var r Reply
+	for i, st := range gone {
+		kept := len(s.stmts)
+		rep := s.Eval(st.text, true)
+		r.Lines = append(r.Lines, rep.Lines...)
+		r.Errors = append(r.Errors, rep.Errors...)
+		if len(s.gone) > 0 || len(s.stmts) == kept {
+			s.gone = append(s.gone, gone[i:]...)
+			break
+		}
+	}
+	return r
+}
+
+func isNever(t types.Type) bool {
+	b, ok := t.(*types.Basic)
+	return ok && b.Kind == types.Never
+}
+
+// typeVersions is the session's redefined types with the number of
+// times each was, in the order of their names.
+func (s *Session) typeVersions() string {
+	var vs []string
+	for name, n := range s.redefined {
+		vs = append(vs, fmt.Sprintf("%s=%d", name, n))
+	}
+	sort.Strings(vs)
+	return strings.Join(vs, ",")
 }

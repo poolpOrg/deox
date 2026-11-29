@@ -144,6 +144,9 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		if u.Kind == types.Bool {
 			return &constVal{kind: constBool, b: val.Bits != 0}
 		}
+		if u.Kind == types.F32 || u.Kind == types.F64 {
+			return &constVal{kind: constFloat, f: cFloatValue(math.Float64frombits(val.Bits))}
+		}
 		bits, signed, ok := intLimits(u)
 		if !ok || bits > 64 {
 			return nil
@@ -214,9 +217,23 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 	return nil
 }
 
+// cFloatValue spells a float the checker computed, which may be an
+// infinity or a NaN (the one quiet NaN: docs/consteval.md, step 3).
+func cFloatValue(f float64) string {
+	switch {
+	case math.IsNaN(f):
+		return "NAN"
+	case math.IsInf(f, 1):
+		return "INFINITY"
+	case math.IsInf(f, -1):
+		return "-(INFINITY)"
+	}
+	return cFloat(f)
+}
+
 // allZero reports whether every number in v is zero.
 func allZero(v *checker.Value) bool {
-	if v.Bits != 0 || v.Tag != 0 {
+	if v.Bits != 0 || v.Hi != 0 || v.Tag != 0 {
 		return false
 	}
 	for _, el := range v.Elems {

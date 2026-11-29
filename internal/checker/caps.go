@@ -17,24 +17,33 @@ import (
 // transitively, and the code that names a root is charged for it: a
 // call through an interface, a function value or a bound names
 // nothing, since the code that runs was named by whoever made the
-// value. This pass records the sets; nothing is refused yet.
+// value. The grants of deox.mod are checked against the sets in
+// grants.go.
 
 // Cap is a set of capabilities.
-type Cap uint8
+type Cap uint16
 
 const (
 	// CapFS is naming a file or a directory, to open, change or list it.
 	CapFS Cap = 1 << iota
 	// CapNet is opening a connection or a listener by address.
 	CapNet
-	// CapProcess is starting a process, sending a signal, installing a
-	// signal handler or reading the environment.
+	// CapProcess is starting a process, sending a signal or installing
+	// a signal handler.
 	CapProcess
 	// CapFFI is declaring a C function, importing a header or linking
 	// a library, outside the standard library.
 	CapFFI
 	// CapUnsafe is an unsafe block outside the standard library.
 	CapUnsafe
+	// CapEnv is reading the environment, where credentials live.
+	CapEnv
+	// CapClock is reading the wall clock or the local time zone's
+	// offset. The monotonic clock is none: it is a timer, and says
+	// nothing about the world.
+	CapClock
+	// CapRandom is reading the system's entropy.
+	CapRandom
 )
 
 // capNames are the capabilities as deox.mod spells them, in the order
@@ -42,7 +51,16 @@ const (
 var capNames = []struct {
 	c    Cap
 	name string
-}{{CapFS, "fs"}, {CapNet, "net"}, {CapProcess, "process"}, {CapFFI, "ffi"}, {CapUnsafe, "unsafe"}}
+}{{CapFS, "fs"}, {CapNet, "net"}, {CapEnv, "env"}, {CapProcess, "process"}, {CapClock, "clock"}, {CapRandom, "random"}, {CapFFI, "ffi"}, {CapUnsafe, "unsafe"}}
+
+// AllCaps lists every capability, in the order a set is written.
+func AllCaps() []Cap {
+	out := make([]Cap, len(capNames))
+	for i, n := range capNames {
+		out[i] = n.c
+	}
+	return out
+}
 
 // String writes the set as deox.mod would: "fs net", or "none".
 func (s Cap) String() string {
@@ -84,6 +102,27 @@ type FuncCaps struct {
 	// Own are what its own code does that is a capability by itself: an
 	// unsafe block, a C declaration, a link line, a header import.
 	Own []CapSite
+	// Trust is the allow line of the root manifest that grants the
+	// function's package ffi or unsafe, when the function uses what the
+	// line grants of them: its callers in other packages are charged
+	// the line's other capabilities instead (Charged).
+	Trust   *Allow
+	charged Cap
+}
+
+// trustCaps are the capabilities whose grant is a trust boundary: C
+// and a raw pointer can do anything, and the line says what they do.
+const trustCaps = CapFFI | CapUnsafe
+
+// Charged is what a caller in another package is charged for naming
+// the function: its set, but for a function its package's grant trusts
+// with ffi or unsafe, which is charged the other capabilities of that
+// grant in place of those two.
+func (fc *FuncCaps) Charged() Cap {
+	if fc.Trust != nil {
+		return fc.charged
+	}
+	return fc.Set
 }
 
 // CapName is a function named at a place of a file.
@@ -135,7 +174,12 @@ func (c *Checker) checkCaps(p *pkg) {
 		case fd.decl.Body != nil:
 			cp.collect(fc, fd.file, fd.decl)
 		case fd.decl.Extern != "" && !cp.std:
-			fc.Own = append(fc.Own, CapSite{File: fd.file, Pos: fd.decl.At, Cap: CapFFI, What: "extern \"" + fd.decl.Extern + "\" fn " + fd.decl.Name})
+			what := "extern \"" + fd.decl.Extern + "\" fn " + fd.decl.Name
+			if imp, ok := c.info.JS[fd.obj]; ok {
+				// A page's JavaScript: the file the page loads it from.
+				what += ", from " + imp.Module
+			}
+			fc.Own = append(fc.Own, CapSite{File: fd.file, Pos: fd.decl.At, Cap: CapFFI, What: what})
 		}
 		for _, s := range fc.Own {
 			fc.Set |= s.Cap
@@ -172,19 +216,52 @@ func (c *Checker) checkCaps(p *pkg) {
 		changed = false
 		for _, fc := range order {
 			for _, n := range fc.Names {
-				if callee := c.info.Caps.Funcs[n.Fn]; callee != nil && fc.Set|callee.Set != fc.Set {
-					fc.Set |= callee.Set
+				callee := c.info.Caps.Funcs[n.Fn]
+				if callee == nil {
+					continue
+				}
+				set := callee.Set
+				if n.Fn.Pkg != p.Package {
+					set = callee.Charged()
+				}
+				if fc.Set|set != fc.Set {
+					fc.Set |= set
 					changed = true
 				}
 			}
 		}
 	}
+	trust := c.trustOf(p)
 	for _, fd := range p.funcs {
 		if fc := c.info.Caps.Funcs[fd.obj]; fc != nil {
 			pc.Set |= fc.Set
+			if b := trust.trusted(); fc.Set&b != 0 && !fc.Root {
+				fc.Trust, fc.charged = trust, fc.Set&^b|trust.Set&^trustCaps
+			}
 		}
 	}
 	c.info.Caps.Packages[p.Package] = pc
+}
+
+// trustOf returns the allow line that grants package p ffi or unsafe,
+// or nil. The standard library is trusted already: its own C and
+// unsafe are never charged.
+func (c *Checker) trustOf(p *pkg) *Allow {
+	if c.module == nil || c.dirInStd(p.Dir) {
+		return nil
+	}
+	if a, _ := c.module.GrantOf(p.Path); a.trusted() != 0 {
+		return a
+	}
+	return nil
+}
+
+// trusted is what of ffi and unsafe the line grants; none for no line.
+func (a *Allow) trusted() Cap {
+	if a == nil {
+		return 0
+	}
+	return a.Set & trustCaps
 }
 
 // collect records what a function with a body names: its body, and the

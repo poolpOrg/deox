@@ -1,0 +1,25 @@
+import "math"
+
+pub struct Vec2 {
+    pub x: f64
+    pub y: f64
+}
+
+pub fn (a: Vec2) add(b: Vec2) -> Vec2 { return Vec2{ x: a.x + b.x, y: a.y + b.y } }
+pub fn (a: Vec2) sub(b: Vec2) -> Vec2 { return Vec2{ x: a.x - b.x, y: a.y - b.y } }
+pub fn (a: Vec2) neg() -> Vec2 { return Vec2{ x: -a.x, y: -a.y } }
+pub fn (a: Vec2) scale(k: f64) -> Vec2 { return Vec2{ x: a.x * k, y: a.y * k } }
+pub fn (a: Vec2) equals(b: Vec2) -> bool { return a.x == b.x && a.y == b.y }
+
+pub fn (a: Vec2) compare(b: Vec2) -> int {
+    let la = a.len()
+    let lb = b.len()
+    if la != lb { return if la < lb { -1 } else { 1 } }
+    if a.x != b.x { return if a.x < b.x { -1 } else { 1 } }
+    if a.y != b.y { return if a.y < b.y { -1 } else { 1 } }
+    return 0
+}
+
+pub fn dot(a: Vec2, b: Vec2) -> f64 { return a.x * b.x + a.y * b.y }
+
+pub fn (v: Vec2) len() -> f64 { return math.sqrt(v.x * v.x + v.y * v.y) }

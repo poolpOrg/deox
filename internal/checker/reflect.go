@@ -265,7 +265,7 @@ func (c *Checker) sameGeneric(name string, alts [][]types.Type) types.Type {
 // commonMarkers are the markers every alternative gives.
 func (c *Checker) commonMarkers(alts [][]types.Type) []types.Type {
 	var out []types.Type
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "formattable"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "formattable"} {
 		m, ok := c.universe.Lookup(marker).(*types.TypeName)
 		if !ok {
 			continue
@@ -630,9 +630,10 @@ func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
 			if p, ok := t.(*types.Pattern); ok {
 				for _, a := range p.Args {
 					if tp, ok := a.(*types.TypeParam); ok && tp.Index == -1 {
-						tn := types.NewTypeName(tp.Name, arm.At, nil)
+						at := boundParamAt(arm.Pattern, tp.Name, arm.At)
+						tn := types.NewTypeName(tp.Name, at, nil)
 						tn.Type = tp
-						c.declare(c.fn.scope, tp.Name, tn, arm.At)
+						c.declare(c.fn.scope, tp.Name, tn, at)
 					}
 				}
 			}
@@ -759,6 +760,27 @@ func stringLit(e ast.Expr) (string, bool) {
 		return lit.Lit, true
 	}
 	return "", false
+}
+
+// boundParamAt is where an arm's pattern names the parameter name, the
+// E of List[E: Codec], or def when it does not.
+func boundParamAt(pat ast.Pattern, name string, def token.Pos) token.Pos {
+	tp, ok := pat.(*ast.TypePat)
+	if !ok {
+		return def
+	}
+	for _, t := range tp.Types {
+		nt, ok := t.(*ast.NamedType)
+		if !ok {
+			continue
+		}
+		for _, a := range nt.Args {
+			if bp, ok := a.(*ast.BoundParam); ok && bp.Name == name {
+				return bp.At
+			}
+		}
+	}
+	return def
 }
 
 // altType reads an alternative of a fields[...] bound or the type of an

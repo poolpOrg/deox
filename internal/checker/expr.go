@@ -31,8 +31,11 @@ type funcState struct {
 	loops        []*loopFrame       // the loops around the current statement, innermost last
 	loopDepth    int
 	labels       map[string]bool
-	unsafe       int
-	terminated   bool // control cannot continue past this point
+	// cpuProven are the CPU's features the code being checked is
+	// under an if cpu.X() for, closures within included (cpu.go).
+	cpuProven  uint64
+	unsafe     int
+	terminated bool // control cannot continue past this point
 	// inferResult lets the first return with a value fix the result type
 	// of a closure whose signature did not state one.
 	inferResult bool
@@ -76,6 +79,7 @@ func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn
 	if outer != nil {
 		fs.depth = outer.depth + 1
 		fs.unsafe = outer.unsafe
+		fs.cpuProven = outer.cpuProven
 	}
 	return fs
 }
@@ -467,6 +471,9 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		if sh := scaleHint(want, op.typ); sh != "" {
 			// f64[km] where f64[m] is wanted (docs/units.md).
 			hint = ": " + sh
+		} else if uh := unitOnlyHint(op, want); uh != "" {
+			// f64[m] for a C parameter that has none, or the reverse.
+			hint = "; " + uh
 		} else {
 			hint = floatHint(op, want)
 		}
@@ -595,6 +602,7 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 		c.errorf(op.pos, "%s takes what one arena made in two or more parameters, which each call is checked to give it; it cannot be a function value. Wrap the call in a closure", op.fn.Name())
 	case len(op.fn.Sig.TypeParams) > 0:
 		c.errorf(op.pos, "%s is generic; wrap it in a closure to pass it", op.fn.Name())
+	case c.cpuValue(op.fn, op.pos):
 	case MemOp(op.fn) != "":
 		c.errorf(op.pos, "%s is compiled at each call, with the order written there, and is not a value: call it where it is needed", MemOp(op.fn))
 	case op.fn.Extern != "":
@@ -815,6 +823,8 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		return c.basicLit(e)
 	case *ast.FString:
 		return c.fstring(e)
+	case *ast.CmdLit:
+		return c.cmdLit(e, want)
 	case *ast.ParenExpr:
 		return c.expr(e.X, want)
 	case *ast.UnaryExpr:
@@ -901,6 +911,10 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 		obj = vn
 	} else {
 		obj = c.fn.scope.Lookup(e.Name)
+	}
+	if obj == nil && c.scriptLets[e.Name] && !c.inScriptMain() {
+		c.errorf(e.At, "%s is a let of the script's top level, a local of its main, which a function does not see; pass it to the function as a parameter", e.Name)
+		return c.invalidOp(e.At)
 	}
 	if obj == nil {
 		c.errorf(e.At, "undefined: %s", e.Name)
@@ -1012,8 +1026,12 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		if b, ok := t.(*types.Basic); ok && b.IsUntyped() {
 			t = types.Default(b)
 		}
-		if types.HoldsSecret(t) {
+		if text, ok := c.cmdArgs[part.X]; ok && c.isCollection(t) {
+			c.errorf(part.X.Pos(), "%s is a %s, which is several arguments; write {..%s}", text, t, text)
+		} else if types.HoldsSecret(t) {
 			c.errorf(part.X.Pos(), "%s is a %s, and formatting it writes the secret out; declassify(%s) first, where it is meant to be seen", secretText(part.X), t, secretText(part.X))
+		} else if _, ok := c.cmdArgs[part.X]; ok && !c.formattable(t) {
+			c.errorf(part.X.Pos(), "cannot pass a value of type %s as an argument; an argument is a number, a string, or a value with a format() -> string method", t)
 		} else if !c.formattable(t) {
 			c.errorf(part.X.Pos(), "cannot format a value of type %s in an f-string; give %s a format() -> string method", t, t)
 		} else if b, ok := types.Underlying(t).(*types.Basic); ok && part.Spec != "" && (b.Kind == types.I128 || b.Kind == types.U128) {
@@ -1023,6 +1041,18 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		}
 	}
 	return &operand{mode: value, typ: types.Typ[types.String], pos: e.At}
+}
+
+// isCollection reports whether t is a List, an array or a slice.
+func (c *Checker) isCollection(t types.Type) bool {
+	if r, ok := t.(*types.Ref); ok {
+		t = r.Elem
+	}
+	switch types.Underlying(t).(type) {
+	case *types.Array, *types.Slice:
+		return true
+	}
+	return c.isList(t)
 }
 
 func (c *Checker) formattable(t types.Type) bool {
@@ -1137,6 +1167,9 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if op := c.userOperator(e, e.X, nil, x.typ, "neg", before, want); op != nil {
 			return op
 		}
+		if types.IsRingParam(x.typ, false) && !types.IsNumeric(x.typ) {
+			return c.ringCall(e, e.X, nil, x.typ, "neg")
+		}
 		if !types.IsNumeric(x.typ) {
 			c.errorf(e.At, "cannot negate %s%s", x.typ, c.operatorHint(x.typ, "neg", "-"))
 		}
@@ -1162,6 +1195,8 @@ func isBool(t types.Type) bool {
 
 func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	switch e.Op {
+	case token.POW:
+		return c.power(e, want)
 	case token.LAND, token.LOR:
 		x := c.valueExpr(e.X, nil, "operand")
 		y := c.valueExpr(e.Y, nil, "operand")
@@ -1224,6 +1259,9 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		if op := c.userOperator(e, e.X, []ast.Expr{e.Y}, x.typ, name, before, want); op != nil {
 			return op
 		}
+	}
+	if op, done := c.ringBinary(e, x, y); done {
+		return op
 	}
 	if e.Op == token.MUL || e.Op == token.QUO || e.Op == token.REM {
 		// v * k, k * v and v / k on a type with a scalar: a call of its
@@ -1802,6 +1840,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			// The float lanes whose encodings a Simd of integers holds.
 			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}
 		}
+		if ok && e.Sel == "wire_size" && c.wireOf(n) != nil {
+			return c.wireSize(n, e)
+		}
 		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
 			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
 		}
@@ -1861,6 +1902,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		}
 		if lim := c.typeLimit(x.typ, e); lim != nil {
 			return lim
+		}
+		if (e.Sel == "zero" || e.Sel == "one") && types.IsNumericMarker(x.typ) {
+			// A number's T.zero() and T.one(), which a ring asks of
+			// every type it takes (docs/operators.md).
+			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
 		}
 		if ok {
 			if m := n.Method(e.Sel); m != nil {
@@ -2741,13 +2787,21 @@ func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 		c.errorf(e.At, "%s is not generic", x.typ)
 		return c.invalidOp(e.At)
 	}
-	args := c.typeArgs(e)
-	if len(args) != len(n.TypeParams) {
-		c.errorf(e.At, "%s takes %d type argument(s), %d given", n, len(n.TypeParams), len(args))
+	if len(e.Index) != len(n.TypeParams) {
+		c.errorf(e.At, "%s takes %d type argument(s), %d given", n, len(n.TypeParams), len(e.Index))
 		return c.invalidOp(e.At)
 	}
-	for i, a := range args {
-		c.checkTypeArg(n.TypeParams[i], a, e.Index[i].Pos())
+	args := make([]types.Type, len(e.Index))
+	for i, ix := range e.Index {
+		if tp := n.TypeParams[i]; tp.Unit != nil {
+			// Vec3[m / s]{...}: a unit, read as one.
+			if args[i] = c.unitArg(tp, ix); args[i] == nil {
+				return c.invalidOp(e.At)
+			}
+			continue
+		}
+		args[i] = c.typeArg(ix)
+		c.checkTypeArg(n.TypeParams[i], args[i], ix.Pos())
 	}
 	inst := n.Instantiate(args)
 	if !c.checkSimdShape(inst, e.At) {
@@ -2809,6 +2863,7 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 	defer c.closeXl()
 	op := c.call0(e, want)
 	c.checkSimdCall(e)
+	c.checkCpuCall(e)
 	return op
 }
 
@@ -2856,6 +2911,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	case builtinfn:
 		return c.builtinCall(callee, e)
 	case funcref:
+		if isGPU(callee.fn, "Device", "run") && callee.recv != nil {
+			return c.kernelRun(callee, e, want)
+		}
 		op := c.callSig(callee, e, want)
 		c.scopeCall(callee, e, op)
 		return op
@@ -2992,6 +3050,8 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return c.enumOp(callee, e)
 	}
 	switch callee.conv {
+	case "zero", "one":
+		return c.numberUnit(callee, e)
 	case "from_bits":
 		return c.fromBits(callee, e)
 	case "bits()":
@@ -3978,7 +4038,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.errorf(e.At, "cannot infer %s for %s; write %s[...](...)", tp.Name, name, name)
 				return c.invalidOp(e.At)
 			}
+			c.gpuBounds = callee.fn != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Path == "gpu"
 			c.checkTypeArg(tp, binds[tp], e.At)
+			c.gpuBounds = false
 		}
 		sig = types.Subst(sig, binds).(*types.Signature)
 		if packed {
@@ -4093,6 +4155,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	if op := MemOp(callee.fn); op != "" {
 		c.checkMemOp(op, callee.fn, binds, bound, e.At)
+	}
+	if gpuAtomic(callee.fn) {
+		c.checkGPUAtomic(callee.fn, binds, e.At)
 	}
 	c.checkCallConflicts(callee, asig, ops, bound)
 	c.holdCall(e, callee, asig, ops, bound, recvChg, opChg)
@@ -4525,6 +4590,8 @@ func containsParam(t types.Type) bool {
 		return true
 	case *types.Basic:
 		return x.Unit.HasParam()
+	case *types.UnitArg:
+		return x.Vec.HasParam()
 	case *types.Named:
 		for _, a := range x.Args {
 			if containsParam(a) {
@@ -5230,7 +5297,12 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 	defer c.leaveBorrowScope()
 	c.ifHeader(s)
 	saved := c.snapshot()
+	proven := c.fn.cpuProven
+	if s.Let == nil {
+		c.fn.cpuProven |= c.cpuProves(s.Cond)
+	}
 	thenOp := c.blockValue(s.Then, want)
+	c.fn.cpuProven = proven
 	if thenOp.mode == novalue && thenOp.noval == nil {
 		thenOp.noval = noValueOf(s.Then.At, "branch", &ast.BlockExpr{Block: s.Then})
 	}
@@ -5467,6 +5539,9 @@ func patternBinds(p ast.Pattern, f func(*ast.BindPat)) {
 }
 
 func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
+	if e.Param {
+		return c.matchTypeParam(e, want)
+	}
 	if e.Type {
 		return c.matchType(e, want)
 	}

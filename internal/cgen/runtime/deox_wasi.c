@@ -30,7 +30,25 @@ __attribute__((weak)) int dx_test_main(int argc, char **argv);
 /* What wasm-ld places at the bottom of the stack, which grows down to
  * it: linear memory has no guard page, so the prologue's check is what
  * stops an overflow from writing over the data below. */
-extern char __stack_low;
+extern char __stack_low, __stack_high;
+
+/* A call from JavaScript into the program (docs/js.md), an export's or
+ * a js.Func's: on the module's own stack when the page called while the
+ * program waits, whose limit is then that stack's rather than the last
+ * task's, or on a task's when JavaScript the task called calls back.
+ * Nothing parks under it. */
+uintptr_t dx_js_enter(void) {
+	uintptr_t old = dx_stack_limit;
+	char here;
+	if ((uintptr_t)&here < (uintptr_t)&__stack_high) dx_stack_limit = (uintptr_t)&__stack_low;
+	dx_js_depth++;
+	return old;
+}
+
+void dx_js_leave(uintptr_t old) {
+	dx_js_depth--;
+	dx_stack_limit = old;
+}
 
 void *dx_host_alloc(size_t n, size_t align) {
 	(void)align; /* malloc's alignment, 16, is all the runtime asks */
@@ -835,21 +853,40 @@ typedef struct dx_web_wait {
 
 static dx_web_wait *dx_web_waits;
 
-int dx_rt_web_fetch(dx_string method, dx_string url, dx_string content_type, dx_string body, dx_int *status, dx_string *out) {
-	if (!dx_wasm_in_page) return ENOTSUP;
-	int32_t id = dx_web_fetch_import(dx_str_data(method), (int32_t)method.len, dx_str_data(url), (int32_t)url.len,
-		dx_str_data(content_type), (int32_t)content_type.len, dx_str_data(body), (int32_t)body.len);
-	if (id < 0) return -id;
+/* Parks the task until the page settles id, and returns what
+ * dx_web_settle was given. */
+static int32_t dx_web_park(int32_t id) {
 	dx_web_wait w = { id, 0, dx_wasm_cur, dx_web_waits };
 	dx_web_waits = &w;
 	dx_wasm_on_page++;
 	dx_wasm_park();
 	/* Settled: dx_web_settle took w off the list. */
-	if (w.len < 0) return -w.len;
-	char *buf = malloc(w.len > 0 ? (size_t)w.len : 1);
+	return w.len;
+}
+
+/* std/js's wait (docs/js.md): a promise is numbered as a fetch is, and
+ * settled the same way; one that has settled already is not waited
+ * for, since its settling went by when no task waited on it. */
+__attribute__((import_module("deox_js"), import_name("settled")))
+int32_t dx_js_settled(int32_t id);
+
+int dx_rt_js_wait(int32_t id) {
+	if (!dx_wasm_in_page) return ENOTSUP;
+	if (!dx_js_settled(id)) (void)dx_web_park(id);
+	return 0;
+}
+
+int dx_rt_web_fetch(dx_string method, dx_string url, dx_string content_type, dx_string body, dx_int *status, dx_string *out) {
+	if (!dx_wasm_in_page) return ENOTSUP;
+	int32_t id = dx_web_fetch_import(dx_str_data(method), (int32_t)method.len, dx_str_data(url), (int32_t)url.len,
+		dx_str_data(content_type), (int32_t)content_type.len, dx_str_data(body), (int32_t)body.len);
+	if (id < 0) return -id;
+	int32_t len = dx_web_park(id);
+	if (len < 0) return -len;
+	char *buf = malloc(len > 0 ? (size_t)len : 1);
 	if (buf == NULL) return ENOMEM;
 	*status = dx_web_take(id, buf);
-	*out = dx_str_from(buf, (dx_size)w.len);
+	*out = dx_str_from(buf, (dx_size)len);
 	free(buf);
 	return 0;
 }

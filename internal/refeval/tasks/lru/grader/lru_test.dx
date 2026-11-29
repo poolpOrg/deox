@@ -1,0 +1,40 @@
+import "strings"
+
+fn order(c: Cache) -> string { return strings.join(c.keys(), " ") }
+
+@test fn evicts() {
+    let mut c = Cache.new(2)
+    c.put("a", 1)
+    c.put("b", 2)
+    assert((c.get("a") or 0) == 1, "a")
+    c.put("c", 3)
+    assert(c.get("b").is_none(), "b was least recently used")
+    assert(c.len() == 2, "two")
+    assert(order(c) == "c a", order(c))
+}
+
+@test fn replaces() {
+    let mut c = Cache.new(2)
+    c.put("a", 1)
+    c.put("b", 2)
+    c.put("a", 10)
+    assert(c.len() == 2, "replacing does not grow")
+    assert(order(c) == "a b", order(c))
+    c.put("c", 3)
+    assert(c.get("b").is_none(), "b dropped")
+    assert((c.get("a") or 0) == 10, "a replaced")
+}
+
+@test fn misses_change_nothing() {
+    let mut c = Cache.new(3)
+    c.put("x", 1)
+    c.put("y", 2)
+    assert(c.get("z").is_none(), "a miss")
+    assert(order(c) == "y x", order(c))
+}
+
+@test fn zero() {
+    let mut c = Cache.new(0)
+    c.put("a", 1)
+    assert(c.len() == 0 && c.get("a").is_none(), "holds nothing")
+}

@@ -24,7 +24,7 @@ type command struct {
 }
 
 const (
-	targetHelp = "-target OS/ARCH works for another platform: linux, linux-musl, darwin, openbsd, freebsd,\nnetbsd, windows, or none (no system: build writes an object for a host to link) on amd64 or arm64,\nlinux/riscv64, and wasi/wasm32 (a .wasm module; test runs it under wasmtime) (default: this machine, or $DEOX_OS/$DEOX_ARCH). The C compiler\nfor another target is $CC, else the mingw-w64 gcc for windows, else zig cc when zig is installed, else\nclang --target=TRIPLE; -sysroot DIR (default $DEOX_SYSROOT) is passed to it as --sysroot. -backend=llvm emits the user's functions\nas LLVM IR, compiled by clang."
+	targetHelp = "-target OS/ARCH works for another platform: linux, linux-musl, android, darwin, openbsd, freebsd,\nnetbsd, windows, or none (no system: build writes an object for a host to link) on amd64 or arm64,\nlinux/riscv64, and wasi/wasm32 (a .wasm module; test runs it under wasmtime) (default: this machine, or $DEOX_OS/$DEOX_ARCH). The C compiler\nfor another target is $CC, else the mingw-w64 gcc for windows, the NDK's clang ($ANDROID_NDK_HOME) for android\n(test runs it through adb), else zig cc when zig is installed, else clang --target=TRIPLE; -sysroot DIR (default $DEOX_SYSROOT) is passed to it as --sysroot. -backend=llvm emits the user's functions\nas LLVM IR, compiled by clang."
 	modeHelp   = "-fast compiles the C at -O0, with tcc when $DEOX_TCC names one or tcc is on PATH and $CC is\nunset, falling back to cc when tcc cannot compile it; -O (or -release) at -O2. build is -O unless told\notherwise, run and test -fast; $DEOX_MODE=fast or release changes that default for all three. The\nLLVM backend's builds are the same in either mode."
 	jobsHelp   = "-j N (default: $DEOX_JOBS, else the number of processors) is how many C units are compiled at\nonce: the packages, the runtime and the IR unit of -backend=llvm."
 	coverHelp  = "-cover counts the statements that run, in the package under test or, with -coverpkg, in the\npackages named (import paths, PATH/..., ./... for the module, ... for everything); -covermode=set\n(the default) records whether a block ran, count how many times. Either backend counts."
@@ -40,8 +40,8 @@ var commands = []command{
 	{name: "build", args: "PATH", lines: []string{
 		"compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)",
 		"check, emit and build take -target OS/ARCH to work for another platform"},
-		flags: []string{"-o", "-g", "-trimpath", "-profile", "-fast", "-O", "-release", "-j", "-cover", "-covermode=set", "-covermode=count", "-coverpkg=", "-backend=c", "-backend=llvm", "-target", "-sysroot", "-buildmode=exe", "-buildmode=c-archive", "-hardening=off"},
-		long:  "usage: deox build [-g [-trimpath]] [-profile] [-fast|-O] [-j N] [-cover] [-o OUT] [-backend=c|llvm] [-target OS/ARCH] [-sysroot DIR] [-buildmode=exe|c-archive] [-hardening=off] PATH\n\n" + modeHelp + "\n" + jobsHelp + "\n\n-g builds without optimisation and with what a debugger needs (docs/debugging.md; under\n-backend=llvm lines and names, not yet locals); -profile keeps\nframe pointers so that a profile or a task dump walks every stack. A program built with -cover\nwrites a profile into the directory $DEOX_COVERDIR each time it ends.\n\nThe same sources, compiler and flags give the same executable byte for byte, wherever and whenever\nit is built. A -g build names its sources where they are; -trimpath names them relative to the\nmodule's root instead, so that a debug build is the same on every machine too.\n\n-buildmode=c-archive writes a static library (-o libNAME.a, the default) and its header (libNAME.h)\ninstead of a program: the package has no main, and C calls its @export functions, from any thread;\nthe runtime starts on the first call (docs/mobile.md).\n\nA program is built with stack canaries and, on ELF systems, as a position-independent executable\nwith full RELRO and a stack that is not executable; -hardening=off leaves them out (docs/hardening.md).\n\n" + targetHelp + "\n\n" + coverHelp},
+		flags: []string{"-o", "-g", "-trimpath", "-profile", "-fast", "-O", "-release", "-j", "-cover", "-covermode=set", "-covermode=count", "-coverpkg=", "-backend=c", "-backend=llvm", "-target", "-sysroot", "-buildmode=exe", "-buildmode=c-archive", "-buildmode=c-shared", "-hardening=off", "-cpu", "-gui"},
+		long:  "usage: deox build [-g [-trimpath]] [-profile] [-fast|-O] [-j N] [-cover] [-o OUT] [-backend=c|llvm] [-target OS/ARCH] [-sysroot DIR] [-buildmode=exe|c-archive|c-shared] [-hardening=off] [-cpu LEVEL] [-gui] PATH\n\n" + modeHelp + "\n" + jobsHelp + "\n\n-g builds without optimisation and with what a debugger needs (docs/debugging.md; under\n-backend=llvm lines and names, not yet locals); -profile keeps\nframe pointers so that a profile or a task dump walks every stack. A program built with -cover\nwrites a profile into the directory $DEOX_COVERDIR each time it ends.\n\nThe same sources, compiler and flags give the same executable byte for byte, wherever and whenever\nit is built. A -g build names its sources where they are; -trimpath names them relative to the\nmodule's root instead, so that a debug build is the same on every machine too.\n\n-buildmode=c-archive writes a static library (-o libNAME.a, the default) and its header (libNAME.h)\ninstead of a program: the package has no main, and C calls its @export functions, from any thread;\nthe runtime starts on the first call (docs/mobile.md). -buildmode=c-shared writes a shared library\n(libNAME.so, libNAME.dylib on macOS) that shows its exports and nothing else.\n\nA program is built with stack canaries and, on ELF systems, as a position-independent executable\nwith full RELRO and a stack that is not executable; -hardening=off leaves them out (docs/hardening.md).\n\n-cpu=x86-64-v2, x86-64-v3 or x86-64-v4 lets an amd64 program use what that level of CPU has,\nAVX2 and fused multiply-add from v3: the program checks before main that the CPU has them, and\npanics with what it lacks (docs/simd.md).\n\n-gui links a Windows program for the GUI subsystem: no console opens, and what it prints goes\nnowhere. Elsewhere it changes nothing (docs/gui.md).\n\n" + targetHelp + "\n\n" + coverHelp},
 	{name: "run", args: "PATH [ARG...]", lines: []string{"build the package at PATH into the cache and run it with the arguments"},
 		flags: []string{"-fast", "-O", "-release", "-j", "-backend=c", "-backend=llvm"},
 		long:  "usage: deox run [-fast|-O] [-j N] [-backend=c|llvm] PATH [ARG...]\n\n" + modeHelp + "\n" + jobsHelp + "\n\nThe program gets the arguments after PATH, this process's standard streams and environment, and\nits exit status is deox's. The executable is kept in the cache, so a second run of the same\nsources links nothing."},
@@ -72,16 +72,17 @@ var commands = []command{
 		long: "usage: deox expand PATH NAME[TYPE, ...]\n\nNAME is a generic function of the package at PATH; TYPE is written as the package writes it:\nPoint, shape.Shape, Pair[int, string]. Each `for f in fields[T]` is unrolled, a block a field\nwith a `// field NAME` line above it, and f.name, f.index and f.get(v) are what they are in that\nround. The result is printed as source, then checked beside the package it came from: an error is\nreported at its line in what was printed, as expansion:LINE:COL (docs/reflection.md)."},
 	{name: "web", args: "PATH", lines: []string{"build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html"},
 		flags: []string{"-o", "-g", "-sysroot"},
-		long:  "usage: deox web [-g] [-o DIR] [-sysroot DIR] PATH\n\nBuilds the program as deox build -target wasi/wasm32 does, into DIR/app.wasm (default web/), and\nwrites beside it deox_host.js, which runs a module in a page or in node, and index.html, a page that\nruns the program and shows its output. Serve the directory: a page cannot load a module from a\nfile:// address. The page passes ?arg=X&arg=Y as the program's arguments.\n\nThe host gives a program WASI over the page: files in memory, under /, gone when it ends; the\nclocks; randomness; no environment and no standard input. A sleep suspends the module, the page going\non, and std/web fetches with the page's fetch; both need JavaScript Promise Integration\n(WebAssembly.Suspending, which Chrome has had since 137, and node 26), without which a sleep waits in a loop\nand a fetch fails. Other pages import deox_host.js and call run(wasm, options) (docs/freestanding.md)."},
+		long:  "usage: deox web [-g] [-o DIR] [-sysroot DIR] PATH\n\nBuilds the program as deox build -target wasi/wasm32 does, into DIR/app.wasm (default web/), and\nwrites beside it deox_host.js, which runs a module in a page or in node, and index.html, a page that\nruns the program and shows its output. Serve the directory: a page cannot load a module from a\nfile:// address. The page passes ?arg=X&arg=Y as the program's arguments.\n\nThe host gives a program WASI over the page: files in memory, under /, gone when it ends; the\nclocks; randomness; no environment and no standard input. A sleep or a fetch (std/web, the page's fetch) parks\nits task, and the scheduler returns to the page's event loop until a timer or the response wakes it,\nso the page goes on meanwhile, in any browser: nothing needs JavaScript Promise Integration. Other pages import deox_host.js and call run(wasm, options) (docs/freestanding.md)."},
 	{name: "get", args: "DIR", lines: []string{"fetch the git dependencies of the module above DIR and write deox.lock and deox.sum"}},
 	{name: "mod", args: "tidy DIR", lines: []string{
 		"drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;",
-		"mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it"},
-		flags: []string{"tidy", "verify", "download", "vendor", "graph", "why"},
-		long:  "usage: deox mod (tidy|verify|download|vendor|graph) [DIR]\n       deox mod why PKG [DIR]\n\ntidy      drop the requirements nothing imports, then fetch (deox get)\nverify    hash the dependencies again, in vendor/ or in the module cache, and compare with deox.sum\ndownload  fetch into the module cache what deox.lock pins, check it against deox.sum, build nothing\nvendor    copy the dependencies under vendor/, from which the module is then built, offline\ngraph     print the requirement graph: MODULE REQUIRED WHERE, an edge a line\nwhy PKG   print the shortest chain of imports from the module to the package or module PKG"},
+		"mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it,",
+		"mod allow writes an allow line for each dependency with what it uses"},
+		flags: []string{"tidy", "verify", "download", "vendor", "graph", "why", "allow"},
+		long:  "usage: deox mod (tidy|verify|download|vendor|graph|allow) [DIR]\n       deox mod why PKG [DIR]\n\ntidy      drop the requirements nothing imports, then fetch (deox get)\nverify    hash the dependencies again, in vendor/ or in the module cache, and compare with deox.sum\ndownload  fetch into the module cache what deox.lock pins, check it against deox.sum, build nothing\nvendor    copy the dependencies under vendor/, from which the module is then built, offline\ngraph     print the requirement graph: MODULE REQUIRED WHERE, an edge a line\nwhy PKG   print the shortest chain of imports from the module to the package or module PKG\nallow     write into deox.mod an allow line for each dependency no line covers, granting what it\n          uses today on every hosted target, tests included (docs/capabilities.md)"},
 	{name: "audit", args: "DIR", lines: []string{"list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json"},
 		flags: []string{"-json"},
-		long:  "usage: deox audit [-json] DIR\n\nChecks the package at DIR for every hosted target and prints, for each module of its build, the\ncapabilities its code uses (fs, net, process, ffi, unsafe) at each place it names something of\nanother module or of the standard library that uses them, its unsafe blocks with the function\nand the lines they span, its extern \"c\" declarations, link lines and header imports, and its\ncalls to them (docs/capabilities.md). A line that only some targets build is followed by them.\n-json writes one object a line instead, for a CI job to compare with the last release's."},
+		long:  "usage: deox audit [-json] DIR\n\nChecks the package at DIR for every hosted target and prints, for each module of its build, the\ncapabilities its code uses (fs, net, env, process, clock, random, ffi, unsafe) at each place it names something of\nanother module or of the standard library that uses them, its unsafe blocks with the function\nand the lines they span, its extern \"c\" declarations, link lines and header imports, and its\ncalls to them (docs/capabilities.md). A line that only some targets build is followed by them.\n-json writes one object a line instead, for a CI job to compare with the last release's. Each module\nis shown with its grant when deox.mod has allow lines, and a use beyond one is written to standard\nerror as deox build would refuse it, and makes the audit exit 1."},
 	{name: "doc", args: "PATH", lines: []string{"print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site"},
 		flags: []string{"-all", "-brief", "-html", "-o", "-target"},
 		long:  "usage: deox doc [-all] [-target OS/ARCH] PATH [NAME]\n       deox doc [-all] [-target OS/ARCH] -brief PATH NAME...\n       deox doc [-all] [-target OS/ARCH] -html -o DIR PATH...\n\n-brief prints each NAME on one line, its signature and the first sentence of its doc, a type with\nits methods below it. -all includes what is not exported. A standard package is named by its\nimport path, and std is the whole standard library. -target documents the files another platform builds (default: this\nmachine, or $DEOX_OS/$DEOX_ARCH)."},
@@ -204,14 +205,29 @@ func wantsHelp(cmd string, args []string) bool {
 	return false
 }
 
-// isScript reports whether a command line's first word is a .dx file
-// to run rather than a command.
+// isScript reports whether a command line's first word is a file to
+// run rather than a command: a .dx file, or a file that is not named as
+// a command is and whose first line is #!, so that a script installed
+// as /usr/local/bin/backup runs.
 func isScript(word string) bool {
-	if !strings.HasSuffix(word, ".dx") {
+	st, err := os.Stat(word)
+	if err != nil || st.IsDir() {
 		return false
 	}
-	st, err := os.Stat(word)
-	return err == nil && !st.IsDir()
+	if strings.HasSuffix(word, ".dx") {
+		return true
+	}
+	if commandHelp(word) != "" && !strings.ContainsAny(word, `/\`) {
+		return false
+	}
+	f, err := os.Open(word)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, 2)
+	n, _ := io.ReadFull(f, head)
+	return n == 2 && string(head) == "#!"
 }
 
 // dispatch runs the commands that need neither a target nor a PATH, and

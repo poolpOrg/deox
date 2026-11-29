@@ -23,7 +23,8 @@
 //	deox web PATH                    build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html
 //	deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 //	deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
-//	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
+//	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it,
+//	                                 mod allow writes an allow line for each dependency with what it uses
 //	deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
 //	deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //	deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
@@ -145,9 +146,23 @@ var jobs int
 // exploit mitigations of target.HardenFlags (docs/hardening.md).
 var hardening = true
 
-// library is -buildmode=c-archive: build writes a static library and
-// its header instead of a program (docs/mobile.md).
-var library bool
+// gui is build -gui: a Windows program is linked for the GUI subsystem,
+// and opens no console (docs/gui.md). Elsewhere it changes nothing.
+var gui bool
+
+// cpuLevel is build -cpu, an x86-64 level the program may assume: the
+// C compiler's -march, the IR's target-cpu, and in every cache key;
+// the runtime checks the CPU for it before main (docs/simd.md).
+var cpuLevel string
+
+// libMode is -buildmode when it is c-archive or c-shared: build writes
+// a static or shared library and its header instead of a program
+// (docs/mobile.md). library is whether it is either, shared whether
+// it is c-shared.
+var (
+	libMode         string
+	library, shared bool
+)
 
 // debugFlags are what a debug build (-g) compiles with. -O0 rather than
 // -Og: at -Og the compiler still keeps locals in registers it reuses and
@@ -204,7 +219,7 @@ func buildMode(cmd, flag string) (string, error) {
 // itself, so that a program that did not change is the same file from
 // one run to the next. Otherwise build writes out and returns it.
 func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) string {
-	if library && (tgt.FreeRuntime() || cov != nil || profile) {
+	if library {
 		libraryRefusal(cov != nil || profile)
 	}
 	if tgt.IsWasm() {
@@ -328,7 +343,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	}
 	if out == "" && library {
 		abs, _ := filepath.Abs(name)
-		out = "lib" + strings.TrimSuffix(filepath.Base(abs), ".dx") + ".a"
+		out = "lib" + strings.TrimSuffix(filepath.Base(abs), ".dx") + libSuffix()
 	} else if out == "" {
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + tgt.ExeSuffix()
@@ -401,6 +416,12 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// that holds no counter and has the same text either way.
 		cflags = append(cflags, "-DDX_COVER="+cov.mode)
 	}
+	if cpuLevel != "" {
+		// In the flags, and so in every cache key: the runtime's
+		// object too, whose check reads the level from the compiler's
+		// macros.
+		cflags = append(cflags, "-march="+cpuLevel)
+	}
 	if flags := os.Getenv("DEOX_CFLAGS"); flags != "" {
 		cflags = append(strings.Fields(flags), cflags...)
 	}
@@ -418,6 +439,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		}
 		cflags = append(hf, cflags...)
 		hardLD = tc.target.HardenLDFlags()
+	}
+	if shared && tc.target.Resolve().OS != "darwin" && !slices.Contains(cflags, "-fPIC") {
+		// Every object of a shared library is position-independent,
+		// the runtime's too, hardened or not; on Darwin all code is.
+		cflags = append([]string{"-fPIC"}, cflags...)
 	}
 	// What makes the compiler build for the target leads its arguments;
 	// for this machine there is nothing to add.
@@ -451,12 +477,19 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// the runtime header, so a change recompiles only the units it
 	// reached; the rest are linked as they were.
 	//
+	// pkg-config's flags (SPEC §8.6): its include directories go to
+	// each unit, and its libraries to the link.
+	pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+	if err != nil {
+		fatal(err)
+	}
 	// A fast build compiles them with tcc when it can: ucc and uflags
 	// are the units' compiler and flags, tccRT the runtime it compiled.
 	// The units are deoxlang, whose accesses are checked: they get the
 	// stack protector for arrays alone, the runtime the strong one
 	// (docs/hardening.md, step 1).
 	unitFlags, unitOwn := unitProtector(cflags), unitProtector(ownFlags)
+	unitFlags = append(unitFlags, pkgCFlags...)
 	ucc, uflags := cc, unitFlags
 	var tccLib, tccRT string
 	var tccOnce sync.Once
@@ -464,7 +497,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// (profile is set by now where the target needs frame pointers.)
 	// Not for a library: what tcc compiles needs its libtcc1.a, which
 	// the host's link would not have.
-	if fast && !library && !profile && cov == nil && sysroot == "" && !tc.cross && target.TCCTarget(tc.target) {
+	if fast && !library && !profile && cov == nil && sysroot == "" && cpuLevel == "" && !tc.cross && target.TCCTarget(tc.target) {
 		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" {
 			tflags := target.TCCFlags(cflags)
 			if obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt); err != nil {
@@ -580,6 +613,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				irLevel = "-O0"
 			}
 			irFlags := append([]string{irLevel}, sectionFlags...)
+			if cpuLevel != "" {
+				irFlags = append(irFlags, "-march="+cpuLevel)
+			}
 			for _, f := range ownFlags {
 				if f == "-fPIE" || f == "-fPIC" {
 					irFlags = append(irFlags, f)
@@ -596,6 +632,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				}
 			}
 			attrs, modFlags := irHardening(tc, unitOwn, cache)
+			if cpuLevel != "" {
+				// What clang gives the C unit's functions, which the IR's
+				// are inlined with.
+				attrs = append(attrs, `"target-cpu"="`+cpuLevel+`"`)
+			}
 			if wholeBC != "" {
 				attrs = append(attrs, builtinAttrs(unitOwn)...)
 			}
@@ -668,6 +709,12 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// have (OpenSSL on macOS), or where the user says it is.
 		libFlags = target.HostLibraryFlags(libs)
 	}
+	if shared {
+		if err := writeShared(tc, info, out, append(append([]string{cc}, cflags...), tc.link...), objects, libFlags, libs, append(hardLD, gcFlags...)); err != nil {
+			fatal(err)
+		}
+		return out
+	}
 	if library {
 		if err := writeLibrary(tc, info, out, objects, libs); err != nil {
 			fatal(err)
@@ -681,7 +728,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// tcc's objects are not position-independent.
 		hardLD = slices.DeleteFunc(slices.Clone(hardLD), func(f string) bool { return f == "-pie" })
 	}
-	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append([]string{}, cflags...), tc.link...), hardLD...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " "))+tc.target.ExeSuffix())
+	var guiLD []string
+	if gui && tc.target.Resolve().OS == "windows" {
+		guiLD = []string{"-mwindows"}
+	}
+	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append(append([]string{}, cflags...), tc.link...), hardLD...), guiLD...), strings.Join(objects, " "), strings.Join(append(append(append([]string{}, libFlags...), pkgCFlags...), linkArgs...), " "))+tc.target.ExeSuffix())
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
 	if inPlace {
 		if _, err := os.Stat(cached); err == nil {
@@ -700,11 +751,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		args = append(args, tccLib)
 	}
 	args = append(args, libFlags...)
-	for _, l := range libs {
+	for _, a := range linkArgs {
 		// The runtime's own, below: macOS's linker warns of a library
 		// named twice.
-		if l != "m" {
-			args = append(args, "-l"+l)
+		if a != "-lm" {
+			args = append(args, a)
 		}
 	}
 	// After the objects: a linker that reads its arguments once keeps
@@ -712,6 +763,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	args = append(args, "-lm")
 	args = append(args, linkerFlags(tc, tc.target.LDFlags())...)
 	args = append(args, hardLD...)
+	args = append(args, guiLD...)
 	args = append(args, gcFlags...)
 	args = append(args, lk.flags...)
 	linkErr := tc.run("link", lk.dir, args)
@@ -1212,6 +1264,8 @@ func modCommand(args []string) int {
 		err = modget.Download(dir, os.Stdout)
 	case "vendor":
 		err = modget.Vendor(dir, os.Stdout)
+	case "allow":
+		err = modget.Allow(dir, stdRoot(), os.Stdout)
 	default:
 		usage()
 	}
@@ -1296,7 +1350,20 @@ func main() {
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
 	hardening = !flags.noHarden
-	library = flags.buildmode == "c-archive"
+	gui = flags.gui
+	if cpuLevel = flags.cpu; cpuLevel != "" {
+		if r := tgt.Resolve(); r.Arch != "amd64" || tgt.IsFreestanding() || tgt.IsWasm() {
+			fmt.Fprintf(os.Stderr, "-cpu=%s names an x86-64 level, and the target is %s; build for linux/amd64, darwin/amd64 or windows/amd64, or leave -cpu out\n", cpuLevel, tgt)
+			os.Exit(2)
+		}
+	}
+	if flags.buildmode == "c-archive" || flags.buildmode == "c-shared" {
+		libMode, library, shared = flags.buildmode, true, flags.buildmode == "c-shared"
+		if gui {
+			fmt.Fprintf(os.Stderr, "-gui links a program, and -buildmode=%s builds a library, whose host's link says whether it has a console; drop -gui\n", libMode)
+			os.Exit(2)
+		}
+	}
 	out, debug, profile, cov := flags.out, flags.debug, flags.profile, flags.cov
 	verbose, bench, pkgJobs, targetSet := flags.verbose, flags.bench, flags.jobs, flags.targetSet
 	mode, err := buildMode(cmd, flags.mode)
@@ -1310,8 +1377,8 @@ func main() {
 		case "test":
 			// A test is run, not only built, and this machine runs only
 			// its own programs.
-			if !tgt.IsHost() && !tgt.IsWasm() {
-				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s) or wasi/wasm32, under wasmtime, not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
+			if !tgt.IsHost() && !tgt.IsWasm() && tgt.Resolve().OS != "android" {
+				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s), wasi/wasm32, under wasmtime, or android, through adb, not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
 				os.Exit(2)
 			}
 		default:
@@ -1375,6 +1442,20 @@ func main() {
 			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds}
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot
+		}
+		if tgt.Resolve().OS == "android" {
+			tc := selectToolchain(tgt, sysroot, hostEnv())
+			dir, err := os.MkdirTemp("", "deox-probe-")
+			if err != nil {
+				fatal(err)
+			}
+			err = tc.preflight(dir)
+			os.RemoveAll(dir)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			opts.Target, opts.CC, opts.CFlags = tgt, tc.cc[0], append(append([]string{}, tc.cc[1:]...), opts.CFlags...)
 		}
 		if cov != nil {
 			opts.Cover, opts.CoverCount, opts.CoverPkg, opts.CoverProfile = true, cov.mode == "count", cov.pkgs, cov.profile

@@ -332,6 +332,12 @@ class DeoxFormatter(object):
             return self.interface(v, d, depth)
         if kind == "opaque":
             return self.opaque(v, d, depth)
+        if kind == "unit":
+            # A number with a unit, f64[m/s]: the number, then the unit.
+            under = v.strip_typedef()
+            n = d["n"]
+            text = self._format(under, depth) if under is not None else v.native()
+            return text + " " + n[n.index("[") + 1:-1]
         if kind == "named":
             if d["n"] == "time.Duration":
                 return deox_duration(v.to_int())

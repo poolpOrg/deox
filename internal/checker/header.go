@@ -12,6 +12,7 @@ import (
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/bind"
 	"github.com/poolpOrg/deox/internal/parser"
+	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -50,8 +51,16 @@ func (c *Checker) loadHeader(path, importer string) (*pkg, error) {
 		clang = "clang"
 	}
 	var near string
+	var flags []string
 	if ip := c.pkgs[importer]; ip != nil {
 		near = ip.Dir
+		if near != "" {
+			flags = append(flags, "-I", near)
+		}
+		// Where the header is, for a library that keeps it in a
+		// directory of its own, is what pkg-config says of the
+		// packages the importer links (checkLink reports the error).
+		flags = append(flags, pkgConfigCFlags(ip.files)...)
 	}
 	header := ""
 	if near != "" {
@@ -60,15 +69,11 @@ func (c *Checker) loadHeader(path, importer string) (*pkg, error) {
 		}
 	}
 	if header == "" {
-		found, err := systemHeader(clang, path)
+		found, err := systemHeader(clang, path, flags)
 		if err != nil {
 			return nil, err
 		}
 		header = found
-	}
-	var flags []string
-	if near != "" {
-		flags = append(flags, "-I", near)
 	}
 	// A header in a directory, SDL3/SDL.h, binds the directory with it:
 	// an umbrella header declares little itself.
@@ -98,8 +103,8 @@ func (c *Checker) loadHeader(path, importer string) (*pkg, error) {
 
 // systemHeader asks the C compiler where #include <path> leads: the
 // first file it reports including, with -H.
-func systemHeader(clang, path string) (string, error) {
-	cmd := exec.Command(clang, "-x", "c", "-E", "-H", "-o", os.DevNull, "-")
+func systemHeader(clang, path string, flags []string) (string, error) {
+	cmd := exec.Command(clang, append(append([]string{"-x", "c"}, flags...), "-E", "-H", "-o", os.DevNull, "-")...)
 	cmd.Stdin = strings.NewReader("#include <" + path + ">\n")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -129,6 +134,24 @@ func includedHeader(out, path string) string {
 		}
 	}
 	return ""
+}
+
+// pkgConfigCFlags are the compiler flags of the pkg-config packages
+// that files link.
+func pkgConfigCFlags(files []*ast.File) []string {
+	var out []string
+	for _, f := range files {
+		for _, d := range f.Decls {
+			if l, ok := d.(*ast.LinkDecl); ok {
+				if prefix, name := target.SplitLink(l.Lib); prefix == "pkg-config" {
+					if cflags, _, err := target.PkgConfig(name); err == nil {
+						out = append(out, cflags...)
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 // bound keeps what a header was bound to, for as long as the process

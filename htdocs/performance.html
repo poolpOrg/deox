@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deox performance</title>
+<meta name="description" content="How fast deoxlang is, measured: the benchmark suite against C, Rust, Go, Zig and V, and what makes the speed: no tracing collector, arenas, stackful tasks, SIMD, two backends.">
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="index.html#features">Features</a>
+    <a href="personas.html">Who for</a>
+    <a href="for-you.html">Your job</a>
+    <a href="security.html">Security</a>
+    <a href="performance.html" aria-current="page">Performance</a>
+    <a href="targets.html">Targets</a>
+    <a href="compare.html">Compare</a>
+    <a href="docs/README.html">Docs</a>
+    <a href="std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+
+<section class="section who-intro" id="performance">
+  <p class="kicker">Performance</p>
+  <h1 class="h1">How fast, measured</h1>
+  <p class="lede">The numbers first, with their machine, date and method, and where deox loses. Then what makes it fast. Every figure is from <a href="bench/RESULTS.html">bench/RESULTS.md</a>.</p>
+  <p class="status"><b>Status:</b> these are small programs on one or two machines, measured by the author while the compiler changes every day. Read them as where deox stands, not as a promise; <a href="bench/RESULTS.html#how-to-reproduce">how to reproduce</a> them is one command.</p>
+  <ul class="road">
+    <li><a href="#suite">The suite against C, Rust, Go, Zig and V</a></li>
+    <li><a href="#loses">Where deox is slower</a></li>
+    <li><a href="#builds">Build and start-up times</a></li>
+    <li><a href="#memory">No tracing collector</a></li>
+    <li><a href="#arenas">Arenas</a></li>
+    <li><a href="#tasks">Stackful tasks</a></li>
+    <li><a href="#simd">SIMD</a></li>
+    <li><a href="#compile-time">Work done when built</a></li>
+    <li><a href="#backends">Two backends</a></li>
+    <li><a href="#roadmap">On the roadmap</a></li>
+  </ul>
+</section>
+
+<section class="persona" id="suite">
+  <h2 class="h2"><span>01</span> The suite against C, Rust, Go, Zig and V</h2>
+  <ul class="claims">
+<li class="claim"><h4>Nine programs, seven compilers.</h4><p>Each benchmark is the idiomatic program in each language, reading the same input and printing the same output; the suite checks the outputs agree before it reports a time. Python and Swift are not in the suite, so this page says nothing about their speed.</p><p class="figure">2026-11-28, AMD Ryzen AI MAX+ 395 (16 cores, 32 threads), 125 GiB, Arch Linux. gcc 16.2.1 <code>-O2</code>, rustc 1.100.1 <code>-O</code>, go 1.27.1, zig 0.17.1 <code>ReleaseFast</code>, V 0.5.2 <code>-prod</code> (with its garbage collector), deox release builds. Run time is the best of 5 wall-clock runs of the whole process, in ms; lower is better.</p>
+<div class="tbl"><table>
+<thead><tr><th>benchmark</th><th>C</th><th>Rust</th><th>Go</th><th>Zig</th><th>V</th><th>deox · C</th><th>deox · LLVM</th></tr></thead>
+<tbody>
+<tr><td>wordcount</td><td>60.5</td><td>49.4</td><td>95.5</td><td>46.8</td><td>2452.7</td><td class="dx">36.9</td><td class="dx">49.3</td></tr>
+<tr><td>binarytrees</td><td>684.3</td><td>1083.8</td><td>652.4</td><td>900.1</td><td>1093.1</td><td class="dx">382.6</td><td class="dx">436.7</td></tr>
+<tr><td>nbody</td><td>197.2</td><td>140.8</td><td>271.5</td><td>128.1</td><td>205.6</td><td class="dx">196.0</td><td class="dx">151.9</td></tr>
+<tr><td>mandelbrot</td><td>164.5</td><td>162.3</td><td>159.0</td><td>159.5</td><td>162.4</td><td class="dx">163.1</td><td class="dx">161.5</td></tr>
+<tr><td>sieve</td><td>111.1</td><td>132.9</td><td>139.8</td><td>120.4</td><td>278.1</td><td class="dx">128.4</td><td class="dx">148.5</td></tr>
+<tr><td>hashmap</td><td>177.6</td><td>313.0</td><td>316.4</td><td>162.8</td><td>227.3</td><td class="dx">196.5</td><td class="dx">238.3</td></tr>
+<tr><td>strings</td><td>230.2</td><td>82.7</td><td>226.0</td><td>523.0</td><td>&gt;120 s</td><td class="dx">251.0</td><td class="dx">326.6</td></tr>
+<tr><td>dispatch</td><td>149.4</td><td>66.0</td><td>155.8</td><td>83.4</td><td>165.2</td><td class="dx">134.5</td><td class="dx">195.1</td></tr>
+<tr><td>tasks</td><td>1667.4</td><td>1340.7</td><td>96.3</td><td>517.6</td><td>&gt;120 s</td><td class="dx">309.9</td><td class="dx">280.5</td></tr>
+</tbody></table></div>
+<p><code>tasks</code> compares different models, not equal terms: C and Rust start an OS thread per task, Go its goroutines, Zig <code>std.Io</code>'s tasks, V OS threads, deox its own scheduler; V's run took 8.8 to 10.0 s when run again on its own. deox's 195.1 ms for <code>dispatch</code> under LLVM is noise: best of 10, it is 166 ms.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-a-cache-of-boxes-for-each-thread">bench/RESULTS.md, a cache of boxes for each thread</a> · <a href="bench/RESULTS.html#2026-11-28-seven-compilers-c-rust-go-zig-v-and-both-deoxlang-backends">seven compilers, the method</a></p></li>
+<li class="claim"><h4>Two later runs, same machine and method.</h4><p><code>wordcount</code> now counts with <code>strings.Fields.count()</code>, a loop the C compiler vectorises, as Rust's counts <code>split_whitespace()</code>. <code>binarytrees</code> has a version over <a href="#arenas">arenas</a>.</p>
+<div class="tbl"><table>
+<thead><tr><th>benchmark</th><th>C</th><th>Rust</th><th>Go</th><th>Zig</th><th>deox · C</th><th>deox · LLVM</th></tr></thead>
+<tbody>
+<tr><td>wordcount, ms</td><td>60.7</td><td>51.8</td><td>90.7</td><td>45.7</td><td class="dx">16.1</td><td class="dx">16.8</td></tr>
+<tr><td>binarytrees, ms</td><td>701.2</td><td>1102.4</td><td>712.1</td><td>904.8</td><td class="dx">395.0</td><td class="dx">442.1</td></tr>
+<tr><td>binarytrees, peak RSS</td><td>34 MiB</td><td>33 MiB</td><td>47 MiB</td><td>16 MiB</td><td class="dx">66 MiB</td><td class="dx">66 MiB</td></tr>
+</tbody></table></div>
+<p class="figure"><b>binarytrees over arenas</b>, deox C backend: 172.8 ms and 20 MiB.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-the-llvm-backend-links-its-c-unit-in-and-a-bulk-count-of-fields">bench/RESULTS.md, a bulk count of fields</a> · <a href="bench/RESULTS.html#2026-11-28-binarytrees-over-arenas">binarytrees over arenas</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="loses">
+  <h2 class="h2"><span>02</span> Where deox is slower</h2>
+  <ul class="claims">
+<li class="claim"><h4>In the suite.</h4><p>Rust is three times faster in <code>strings</code> and twice as fast in <code>dispatch</code>, where Zig is ahead too. C and Zig are ahead in <code>sieve</code> and <code>hashmap</code>, by 7 to 21%. Go's scheduler beats deox's in <code>tasks</code>; deox's ping-pong is the fastest, 26 ms for 200,000 round trips against Go's 51. A counted box carries a 16-byte header, so <code>binarytrees</code> peaks at twice C's memory without arenas. And a deox binary is some 90 KiB stripped, where C's is 14.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-a-cache-of-boxes-for-each-thread">bench/RESULTS.md, the run above</a> · <a href="bench/RESULTS.html#tasks">tasks, in detail</a></p></li>
+<li class="claim"><h4>Cryptography, against OpenSSL.</h4><p>std/crypto is portable code that uses none of the CPU's crypto instructions yet. On an Apple M5 under load, OpenSSL over the ARMv8 crypto extensions was five to twenty times the portable SHA-256 from 1 KiB up, and twenty to ninety times the portable AES-GCM; the figures moved with the load, the ratios held. ML-KEM-768 is portable deox with no SIMD: three to four times OpenSSL's time on an M4 Pro under heavy load, and faster than Go's portable code at encapsulation and decapsulation.</p>
+<div class="tbl"><table>
+<thead><tr><th>ML-KEM-768, µs per operation</th><th>deox</th><th>OpenSSL 4.1</th><th>Go 1.26.10</th></tr></thead>
+<tbody>
+<tr><td>key generation</td><td class="dx">237</td><td>76</td><td>187</td></tr>
+<tr><td>encapsulation</td><td class="dx">135</td><td>49</td><td>591</td></tr>
+<tr><td>decapsulation</td><td class="dx">283</td><td>77</td><td>653</td></tr>
+</tbody></table></div>
+<p>One run each, at a load average of 90 to 140: read the ratios, not the figures.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-crypto-the-portable-code-against-openssl">bench/RESULTS.md, the portable code against OpenSSL</a> · <a href="bench/RESULTS.html#2026-11-28-ml-kem-768-against-openssl-and-go">ML-KEM-768 against OpenSSL and Go</a> · <a href="https://github.com/poolpOrg/deox/issues/72">#72</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="builds">
+  <h2 class="h2"><span>03</span> Build and start-up times</h2>
+  <span class="tag strong">Today</span>
+  <ul class="claims">
+<li class="claim"><h4>Fast builds while editing, release builds to ship.</h4><p><code>deox run</code> and <code>deox test</code> build fast, the C at <code>-O0</code>; <code>deox build</code> is a release, <code>-O2</code>. The units of a build are compiled side by side, and the runtime once per compiler and flags.</p>
+<div class="tbl"><table>
+<thead><tr><th><code>deox build</code>, s</th><th>fast, side by side</th><th>release, side by side</th></tr></thead>
+<tbody>
+<tr><td>cold, empty cache</td><td>0.37 to 0.42</td><td>1.74 to 1.79</td></tr>
+<tr><td>one edit</td><td>0.12 to 0.28</td><td>0.23 to 1.16</td></tr>
+<tr><td>nothing changed</td><td>0.04 to 0.06</td><td>0.04 to 0.07</td></tr>
+</tbody></table></div>
+<p class="figure">2026-11-27, the AMD machine above, gcc 16.2.1, best of 5, over wordcount, lisp, kv and mk.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-27-compile-time-fast-builds-and-parallel-units">bench/RESULTS.md, compile time</a> · <a href="SPEC.html#10-compiler-and-toolchain">SPEC §10</a></p></li>
+<li class="claim"><h4>deox run, cached.</h4><p><code>deox run FILE</code> keys a lone file that imports only the standard library by its bytes, the compiler and the build's settings, and on a hit runs the cached executable without parsing anything.</p><p class="figure"><b>An unchanged script</b>: 158 ms before, 15 ms after; <code>python3 -c pass</code> 56 ms, <code>sh -c true</code> 11 ms. 2026-11-28, Apple M4 Pro, macOS, load average 34, median of 15 runs.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-deox-run-finds-a-script-by-its-own-key">bench/RESULTS.md, deox run finds a script by its own key</a> · <a href="docs/startup.html">docs/startup.md, steps 1 and 2</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="memory">
+  <h2 class="h2"><span>04</span> No tracing collector</h2>
+  <span class="tag strong">Today</span>
+  <ul class="claims">
+<li class="claim"><h4>Counted, not traced, and freed on time.</h4><p>A value is freed when its last owner goes, at a point the source shows. Moves and borrows touch no count. Counts are plain integers until an object crosses to another task, and then atomic for that object alone. Cycles are left to a backup collector that looks only at the types that can form one, never the whole heap, and never stops the world.</p><p class="src">Source: <a href="SPEC.html#23-reference-counting-for-everything-that-outlives-a-scope">SPEC §2.3</a> · <a href="SPEC.html#24-cycles">§2.4</a> · <a href="SPEC.html#63-sharing-across-tasks">§6.3</a></p></li>
+<li class="claim"><h4>Boxes from a cache of each thread.</h4><p>A box of up to 128 bytes comes from a free list of the thread that makes it, filled in chunks of 64 KiB. That took <code>binarytrees</code> from 2319.7 ms to 382.6 ms on the C backend.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-a-cache-of-boxes-for-each-thread">bench/RESULTS.md, a cache of boxes for each thread</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="arenas">
+  <h2 class="h2"><span>05</span> Arenas</h2>
+  <span class="tag strong">Today</span>
+  <ul class="claims">
+<li class="claim"><h4>A tree made in one place and freed in one go.</h4><p>A value made in an arena is a borrow of the arena: no header, no count, a pointer bump to make it, and the whole arena released at once. The rules that already keep borrows in their scope keep it safe.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/tools.dx">with a = arena.new() {
+    let leaf = a.make(Node{ value: 1, left: None, right: None })
+    let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
+    print(f&quot;{sum(root)}&quot;)
+}  // the whole tree is released here, in one go</pre><p class="figure"><b>binarytrees over arenas</b>: 172.8 ms and 20 MiB, against 701.2 ms and 34 MiB for C. <b>A Lisp over arenas</b>: 90.4 ms against 218.4 over counted boxes, at twice the memory, 176 MiB against 78: an arena keeps every temporary until it is reset.</p><p class="src">Source: <a href="docs/arenas.html">docs/arenas.md</a> · <a href="std/arena.html">std/arena</a> · <a href="bench/RESULTS.html#2026-11-28-a-lisp-over-arenas">bench/RESULTS.md, a Lisp over arenas</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="tasks">
+  <h2 class="h2"><span>06</span> Stackful tasks</h2>
+  <span class="tag strong">Today</span>
+  <ul class="claims">
+<li class="claim"><h4>Cheap to start, free while they wait.</h4><p>Each task reserves 256 KiB of address space, committed by the OS page by page as it is touched, so ten thousand tasks use a few megabytes. Stacks are never moved. A work-stealing scheduler runs them on a pool of threads, and a task waiting on a socket, a channel or a timer holds no thread: kqueue on macOS and OpenBSD, epoll on Linux.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/network.dx">for j in jobs {
+    spawn job(ctx.copy(), j.copy(), done.copy())
+}</pre><p class="figure"><b>tasks</b>: 200,000 ping-pong round trips in 26 ms, 100,000 tasks spawned in 269 ms, C backend; Go's goroutines took 51 and 88. 2026-11-28, the AMD machine above.</p><p class="src">Source: <a href="SPEC.html#61-tasks">SPEC §6.1</a> · <a href="SPEC.html#62-scheduler">§6.2</a> · <a href="bench/RESULTS.html#tasks">bench/RESULTS.md, tasks</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="simd">
+  <h2 class="h2"><span>07</span> SIMD</h2>
+  <span class="tag strong">Today</span>
+  <ul class="claims">
+<li class="claim"><h4>Vectors that mean the same on every target.</h4><p><code>Simd[T, N]</code> and <code>Mask[T, N]</code> are plain values, with operators, loads and stores, shuffles and reductions. Their lanes still trap on overflow, and a load the loop proves in bounds costs no check. The C backend writes GNU C vectors, or a portable loop where the compiler has none; the LLVM backend writes LLVM vectors.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// Eight lanes at a time; each load is one bounds check, proven here.
+fn dot(xs: []f32, ys: []f32) -&gt; f32 {
+    let mut acc = Simd[f32, 8].splat(0.0)
+    let mut i: size = 0
+    while i + 8 &lt;= xs.len() &amp;&amp; i + 8 &lt;= ys.len() {
+        acc += Simd[f32, 8].load(xs, i) * Simd[f32, 8].load(ys, i)
+        i += 8
+    }</pre><p>No benchmark in <code>bench/</code> measures it yet.</p><p class="src">Source: <a href="docs/simd.html">docs/simd.md, steps 1 to 5</a> · <a href="https://github.com/poolpOrg/deox/issues/13">#13</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="compile-time">
+  <h2 class="h2"><span>08</span> Work done when built</h2>
+  <span class="tag strong">Today</span>
+  <ul class="claims">
+<li class="claim"><h4>Tables the compiler computes.</h4><p>A package-level value, or a <code>const</code>, computed from ordinary functions on integers and floats is run by the compiler and emitted as read-only data, the same bits on every target, so nothing runs at start-up.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/tables.dx">fn crc_table() -&gt; [256]u32 {
+    let mut t = [256]u32{}
+    for n in 0 as size..256 {
+        let mut c = n as u32
+        for _ in 0..8 {
+            c = if c &amp; 1 != 0 { 0xedb88320 ^ (c &gt;&gt; 1) } else { c &gt;&gt; 1 }
+        }
+        t[n] = c
+    }
+    return t
+}
+
+let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">docs/consteval.md, steps 1 to 3</a></p></li>
+<li class="claim"><h4>Bits laid out by declaration.</h4><p>A <code>@bits</code> struct is one integer whose fields are bit ranges: a read is a shift and a mask, a write a mask, a shift and an or, never C's bit-fields, whose order depends on the ABI.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/kernel.dx">@bits(u64) @size(8) struct Pte {
+    present: bool
+    writable: bool
+    user: bool
+    _: u9
+    frame: u40
+    _: u11
+    no_execute: bool
+}</pre><p class="src">Source: <a href="SPEC.html#35-bit-field-structs">SPEC §3.5</a> · <a href="docs/layout.html">docs/layout.md, steps 1 to 3</a></p></li>
+<li class="claim"><h4>Reflection unrolled.</h4><p><code>json.decode[T]</code> and <code>rows.scan[T]()</code> loop over a struct's fields at compile time, so nothing is looked up by name when the program runs.</p><p class="src">Source: <a href="docs/reflection.html">docs/reflection.md</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="backends">
+  <h2 class="h2"><span>09</span> Two backends</h2>
+  <span class="tag strong">Today</span>
+  <ul class="claims">
+<li class="claim"><h4>C by default, LLVM on request.</h4><p>The C backend writes C, which gcc or clang compiles for the target. <code>-backend=llvm</code> writes LLVM IR for clang 15 or later, and links the C unit it still needs into the same module, so clang inlines across. Neither is ahead everywhere: in the suite above LLVM is faster in <code>nbody</code> and <code>tasks</code>, C in most of the rest.</p><pre class="code sh"><span class="p">$</span> deox build -o tool main.dx
+<span class="p">$</span> deox build -backend=llvm -o tool main.dx</pre><p class="src">Source: <a href="SPEC.html#10-compiler-and-toolchain">SPEC §10</a> · <a href="bench/RESULTS.html#2026-11-28-the-llvm-backend-links-its-c-unit-in-and-a-bulk-count-of-fields">bench/RESULTS.md, the LLVM backend links its C unit in</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="roadmap">
+  <h2 class="h2"><span>10</span> On the roadmap</h2>
+  <span class="tag road">On the roadmap</span>
+  <ul class="road">
+<li><a href="https://github.com/poolpOrg/deox/issues/13">#13</a> SIMD on wasm's <code>simd128</code>, ChaCha20 over four blocks, and a choice of code by CPU at run time.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> SHA, AES and carry-less multiply on the CPU's instructions; the runtime detects them today, and nothing uses them yet.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/9">#9</a> Strings and lists computed when built, and the Unicode and curve25519 tables with them.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/77">#77</a> Faster start-up for a script that changed, and builds without a system C compiler.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/14">#14</a> <code>@wire</code> formats declared as structs, and <code>@mmio</code> registers.</li>
+  </ul>
+  <p class="back"><a href="#top">↑ Top</a></p>
+</section>
+
+</main>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p class="badges">
+    <span class="badge">BEST VIEWED AT ANY RESOLUTION</span>
+    <span class="badge">NO GC INSIDE</span>
+    <span class="badge">NO COOKIES</span>
+    <span class="badge">MADE WITH &lt;/&gt;</span>
+  </p>
+</footer>
+
+<script src="main.js" defer></script>
+</body>
+</html>

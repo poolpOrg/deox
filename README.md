@@ -170,7 +170,8 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   `time/business` (holiday calendars, from data), `context`, `sync`,
   `task` (task scopes),
   and `atomic` and `volatile` for unsafe code; `js` for a page's
-  JavaScript, called from a program built for WebAssembly.
+  JavaScript, called from a program built for WebAssembly, and `dom`
+  for its document.
 - **Network:** TCP and UDP, HTTP/1.1, HTTP/2, TLS (through OpenSSL 3),
   WebSocket, and QUIC's wire format.
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,
@@ -179,7 +180,7 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   dataframes of typed columns.
 - **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).
 - **Cryptography:** hashes, MACs, key derivation, password hashing,
-  AEADs, X25519 and Ed25519, and the post-quantum ML-KEM, all written
+  AEADs, X25519 and Ed25519, and the post-quantum ML-KEM and ML-DSA, all written
   in deox in constant time. RSA,
   ECDSA, ECDH and X.509 use the system's libcrypto.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
@@ -219,7 +220,8 @@ deox expand PATH NAME[TYPE]      print a function that walks the fields of a typ
 deox web PATH                    build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html
 deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
-                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
+                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it,
+                                 mod allow writes an allow line for each dependency with what it uses
 deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
 deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT

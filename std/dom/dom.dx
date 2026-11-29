@@ -1,0 +1,13 @@
+// The page's document, for a program built for wasi/wasm32 and run in
+// a page (deox web, docs/js.md): elements found, made, changed and
+// listened to, the page's address, its localStorage and its animation
+// frames, so that a page program needs no JavaScript of its own.
+//
+//   let n = dom.create("p")
+//   n.set_text("hello")
+//   dom.body().append(n)
+//   for _ in dom.by_id("go").events("click", 16) { ... }
+//
+// It is a layer over std/js, and reaches what the page reaches: a
+// program that uses it is charged ffi (docs/capabilities.md). Built for
+// anything else, the package has nothing: there is no page.

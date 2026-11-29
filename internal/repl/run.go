@@ -24,16 +24,39 @@ empty line ends it.
 :list        the session as a program
 :save FILE   write the session to FILE as a program
 :reset       forget every input, dropping the session's values
+:replay      run again the inputs whose values a restart ended
 :help        this text
 :quit        leave; so does the end of the input
 `
 
 // Run reads inputs from in until :quit or the end of in. Values and
 // types go to out, errors to errs. With prompt, each input is asked for
-// with `deox> ` and each line that continues one with `...   `.
-func Run(s *Session, in io.Reader, out, errs io.Writer, prompt bool) {
+// with `deox> ` and each line that continues one with `...   `. An
+// interrupt on intr at the prompt drops the input being typed; one
+// while an input runs is the host's, and is dropped here.
+func Run(s *Session, in io.Reader, out, errs io.Writer, prompt bool, intr <-chan os.Signal) {
 	defer s.Quit()
-	r := bufio.NewReader(in)
+	type read struct {
+		line string
+		err  error
+	}
+	lines := make(chan read)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		r := bufio.NewReader(in)
+		for {
+			line, err := r.ReadString('\n')
+			select {
+			case lines <- read{line, err}:
+			case <-done:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
 	var text strings.Builder
 	for {
 		if prompt {
@@ -43,13 +66,21 @@ func Run(s *Session, in io.Reader, out, errs io.Writer, prompt bool) {
 				fmt.Fprint(out, "...   ")
 			}
 		}
-		line, err := r.ReadString('\n')
-		eof := err != nil
-		line = strings.TrimRight(line, "\r\n")
+		var rd read
+		select {
+		case rd = <-lines:
+		case <-intr:
+			text.Reset()
+			fmt.Fprintln(out)
+			continue
+		}
+		eof := rd.err != nil
+		line := strings.TrimRight(rd.line, "\r\n")
 		if text.Len() == 0 && strings.HasPrefix(strings.TrimSpace(line), ":") {
 			if !command(s, strings.TrimSpace(line), out, errs) {
 				return
 			}
+			drain(intr)
 			if eof {
 				break
 			}
@@ -60,14 +91,10 @@ func Run(s *Session, in io.Reader, out, errs io.Writer, prompt bool) {
 			text.WriteString(line + "\n")
 		}
 		rep := s.Eval(text.String(), final)
+		drain(intr)
 		if !rep.More {
 			text.Reset()
-			for _, l := range rep.Lines {
-				fmt.Fprintln(out, l)
-			}
-			for _, e := range rep.Errors {
-				fmt.Fprintln(errs, e)
-			}
+			show(rep, out, errs)
 		}
 		if eof {
 			break
@@ -75,6 +102,27 @@ func Run(s *Session, in io.Reader, out, errs io.Writer, prompt bool) {
 	}
 	if prompt {
 		fmt.Fprintln(out)
+	}
+}
+
+// drain drops the interrupts that came while an input ran: the host had
+// them.
+func drain(intr <-chan os.Signal) {
+	for {
+		select {
+		case <-intr:
+		default:
+			return
+		}
+	}
+}
+
+func show(rep Reply, out, errs io.Writer) {
+	for _, l := range rep.Lines {
+		fmt.Fprintln(out, l)
+	}
+	for _, e := range rep.Errors {
+		fmt.Fprintln(errs, e)
 	}
 }
 
@@ -90,14 +138,10 @@ func command(s *Session, line string, out, errs io.Writer) bool {
 		fmt.Fprint(out, help)
 	case ":reset":
 		s.Reset()
+	case ":replay":
+		show(s.Replay(), out, errs)
 	case ":type", ":t":
-		rep := s.Type(arg)
-		for _, l := range rep.Lines {
-			fmt.Fprintln(out, l)
-		}
-		for _, e := range rep.Errors {
-			fmt.Fprintln(errs, e)
-		}
+		show(s.Type(arg), out, errs)
 	case ":list":
 		src, err := s.Source()
 		if err != nil {

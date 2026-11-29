@@ -16,7 +16,80 @@ fn same(name: string, folded: f64, computed: f64) {
     bad += 1
 }
 
+// The exact operations, computed by the compiler (docs/consteval.md,
+// step 3): each const below is the same call made at run time, bit for
+// bit. A NaN is any NaN, as its bits are not evaluated.
+fn exact(a: f64, b: f64) -> [28]f64 {
+    let fa = a as f32
+    let fb = b as f32
+    let mut acc = a
+    acc *= b
+    acc -= a
+    let small = i32.saturate(a)
+    return [
+        a + b, a - b, a * b, a / b, -a,
+        a * b + a,  // two roundings, never fused
+        math.sqrt(a), math.floor(a), math.ceil(a), math.trunc(a), math.round(a), math.abs(a),
+        math.fmin(a, b), math.fmax(a, b), math.fmod(a, b), math.fma(a, b, -a),
+        (fa + fb) as f64, (fa * fb) as f64, (fa / fb) as f64, (fa - fb) as f64,
+        small as f64, (small as i64 * 1_000_003) as f32 as f64,
+        u64.saturate(b * 1.0e19) as f64, u64.saturate(b * 1.0e19) as f32 as f64,
+        i64.saturate(a) as f64, acc,
+        if a < b { 1.0 } else if a == b { 0.0 } else if a > b { -1.0 } else { 2.0 },
+        if fa <= fb { 1.0 } else { 0.0 },
+    ]
+}
+
+fn third(x: f32) -> f32 {
+    return x / 3.0
+}
+
+const exact_tenth: [28]f64 = exact(0.1, 3.0)
+const exact_neg: [28]f64 = exact(-2.5, 0.7)
+const exact_huge: [28]f64 = exact(1.0e308, 10.0)
+const exact_zeros: [28]f64 = exact(-0.0, 0.0)
+const exact_halves: [28]f64 = exact(2.5, -0.0)
+const exact_fused: [28]f64 = exact(1.0 + 1.0 / 134217728.0, 1.0 + 1.0 / 134217728.0)
+const exact_tiny: [28]f64 = exact(5e-324, 0.5)
+const exact_rem: [28]f64 = exact(-7.5, -2.0)
+const exact_inf: [28]f64 = exact(math.inf(), 2.0)
+const exact_nan: [28]f64 = exact(math.nan(), -math.inf())
+const root2: f64 = math.sqrt(2.0)
+const third32: f32 = third(1.0)
+
+fn same_bits(name: string, built: [28]f64, run: [28]f64) {
+    for i in 0..28 as size {
+        let x = built[i]
+        let y = run[i]
+        if f64.to_bits(x) == f64.to_bits(y) || (x != x && y != y) { continue }
+        print(f"{name} {i}: {x:.17g} by the compiler, {y:.17g} at run time")
+        bad += 1
+    }
+}
+
+fn exact_at_run_time(name: string, built: [28]f64, a: f64, b: f64) {
+    same_bits(name, built, exact(hidden(a), hidden(b)))
+}
+
 fn main() {
+    exact_at_run_time("tenth", exact_tenth, 0.1, 3.0)
+    exact_at_run_time("neg", exact_neg, -2.5, 0.7)
+    exact_at_run_time("huge", exact_huge, 1.0e308, 10.0)
+    exact_at_run_time("zeros", exact_zeros, -0.0, 0.0)
+    exact_at_run_time("halves", exact_halves, 2.5, -0.0)
+    exact_at_run_time("fused", exact_fused, 1.0 + 1.0 / 134217728.0, 1.0 + 1.0 / 134217728.0)
+    exact_at_run_time("tiny", exact_tiny, 5e-324, 0.5)
+    exact_at_run_time("rem", exact_rem, -7.5, -2.0)
+    exact_at_run_time("inf", exact_inf, math.inf(), 2.0)
+    exact_at_run_time("nan", exact_nan, math.nan(), -math.inf())
+    if f64.to_bits(root2) != f64.to_bits(math.sqrt(hidden(2.0))) {
+        print("root2 differs")
+        bad += 1
+    }
+    if f32.to_bits(third32) != f32.to_bits(third(hidden(1.0) as f32)) {
+        print("third32 differs")
+        bad += 1
+    }
     same("cbrt 27", math.cbrt(27.0), math.cbrt(hidden(27.0)))
     same("cbrt 0.1", math.cbrt(0.1), math.cbrt(hidden(0.1)))
     same("cbrt 1e10", math.cbrt(1e10), math.cbrt(hidden(1e10)))
@@ -44,6 +117,10 @@ fn main() {
     same("pow half", math.pow(3.0, 0.5), math.pow(hidden(3.0), hidden(0.5)))
     same("pow two", math.pow(3.1, 2.0), math.pow(hidden(3.1), hidden(2.0)))
     same("pow", math.pow(1.7, 9.3), math.pow(hidden(1.7), hidden(9.3)))
+    same("** third", 27.0 ** (1.0 / 3.0), hidden(27.0) ** hidden(1.0 / 3.0))
+    same("** two", 3.1 ** 2, hidden(3.1) ** 2.0)
+    same("** pow", 1.7 ** 9.3, math.pow(hidden(1.7), hidden(9.3)))
+    same("** f32", ((1.7 as f32) ** 9.3) as f64, (hidden(1.7) as f32 ** hidden(9.3) as f32) as f64)
     same("hypot", math.hypot(1e10, 3.0), math.hypot(hidden(1e10), hidden(3.0)))
     same("hypot 3 4", math.hypot(3.0, 4.0), math.hypot(hidden(3.0), hidden(4.0)))
     same("sqrt", math.sqrt(123456.789), math.sqrt(hidden(123456.789)))

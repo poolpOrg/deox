@@ -14,6 +14,10 @@ import (
 func (g *Gen) emitBuiltin(inst *fnInst) {
 	fn := inst.fn
 	sig := inst.sig
+	if wl := types.WireDerived(fn); wl != nil {
+		g.emitWire(inst, wl)
+		return
+	}
 	pkg := ""
 	if fn.Pkg != nil {
 		pkg = fn.Pkg.Name
@@ -336,7 +340,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = sb.String()
 	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3":
 		// The runtime's word of features (docs/hwcrypto.md).
-		body = fmt.Sprintf("return (dx_cpu_word() & DX_CPU_%s) != 0;", strings.ToUpper(fn.Name()))
+		// A unit without kernels answers none (cpu.go).
+		body = fmt.Sprintf("return DX_CPU_KERNELS && (dx_cpu_word() & DX_CPU_%s) != 0;", strings.ToUpper(fn.Name()))
 	case "random..entropy":
 		body = "return dx_rt_entropy();"
 	case "rand..bytes":
@@ -458,6 +463,35 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..rename":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int e = dx_rt_rename(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "js..release":
+		body = "dx_js_release(p_slot);"
+	case "js..dup":
+		body = "return dx_js_dup(p_slot);"
+	case "js..live_values":
+		body = "return dx_js_live();"
+	case "js..take":
+		body = g.jsTake(sig.Result.(*types.Named))
+	case "js..forget":
+		body = "dx_js_forget(p_id);"
+	case "js..promise_new":
+		body = "return dx_js_promise_new();"
+	case "js..resolve":
+		body = g.jsResolve(sig.Params[1].Type)
+	case "js..reject":
+		body = g.jsHostCall("reject", &types.Signature{Params: sig.Params}) + "(p_id, p_msg);"
+	case "js..run":
+		// The closure moves into the task, which drops it when it ends.
+		if !g.jsRun {
+			g.jsRun = true
+			g.protos.WriteString("static void dxj_run(void *p) {\n\tstruct { void *env; void (*fn)(void *); void (*drop)(void *); } c;\n\t__builtin_memcpy(&c, p, sizeof c);\n\tfree(p);\n\tc.fn(c.env);\n\tif (c.drop != NULL) c.drop(c.env);\n}\n")
+		}
+		body = fmt.Sprintf("%s *c = malloc(sizeof *c);\n\tif (c == NULL) dx_panic_cstr(\"out of memory\");\n\t*c = p_f;\n\tdx_spawn(dxj_run, c);", g.cType(sig.Params[0].Type))
+	case "js..func_new":
+		body = g.jsFuncNew(sig.Params[0].Type)
+	case "js..func_value":
+		body = "return dx_js_func_new((void *)(uintptr_t)p_closure);"
+	case "js..func_free":
+		body = "struct { void *env; void *fn; void (*drop)(void *); } *c = (void *)(uintptr_t)p_closure;\n\tdx_js_func_drop(c);\n\tif (c->drop != NULL) c->drop(c->env);\n\tfree(c);"
 	case "web..request":
 		// The page's fetch, which suspends the module until it settles.
 		rt := sig.Result.(*types.Named)
@@ -528,9 +562,54 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return &self.p->v;"
 	case "task..launch":
 		// The closure moves into the task, which drops it when it ends.
-		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_cancel.p);"
+		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_node.p);"
+	case "task..node":
+		body = fmt.Sprintf("return (%s){ dx_scope_new(sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
+	case "task..current":
+		body = fmt.Sprintf("dx_scope *s = dx_task_scope();\n\treturn (%s){ s != NULL ? dx_scope_copy(s) : NULL };", g.cType(sig.Result))
+	case "task.Node.cancel":
+		body = "return self.p != NULL && dx_scope_cancel(self.p, (int)p_reason);"
+	case "task.Node.reason":
+		body = "return self.p != NULL ? dx_scope_reason(self.p) : 0;"
+	case "task.Node.deadline":
+		body = "return self.p != NULL ? (dx_int)dx_scope_deadline(self.p) : 0;"
+	case "task.Node.shorten":
+		body = "if (self.p != NULL) dx_scope_shorten(self.p, (int64_t)p_at_ns);"
+	case "task.Node.end":
+		body = "if (self.p != NULL) dx_scope_end(self.p);"
+	case "task.Node.stop":
+		// Outside a scope, a channel nobody closes.
+		body = fmt.Sprintf("return self.p != NULL ? dx_chan_copy(dx_scope_stop(self.p)) : dx_chan_new(sizeof(%s), 0, NULL);", g.cType(types.Unit))
+	case "task..lift":
+		// The conversion ? makes (§7.2), into the scope's error type,
+		// which Scope[E].new() checked can take it.
+		et := sig.Result
+		from := sig.Params[0].Type
+		switch u := types.Underlying(et).(type) {
+		case *types.Interface:
+			iface := et.(*types.Named)
+			body = fmt.Sprintf("%s *b = malloc(sizeof *b); dx_hdr_init(&b->hdr); b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", g.boxName(from), g.cType(iface), g.vtable(iface, from))
+		case *types.Enum:
+			if types.Identical(et, from) {
+				body = "return p_e;"
+				break
+			}
+			for _, v := range u.Variants {
+				if len(v.Fields) == 1 && types.Identical(v.Fields[0].Type, from) {
+					body = fmt.Sprintf("return (%s){ .tag = %d, .u.%s = { .%s = p_e } };", g.cType(et), v.Index, variantC(v.Name), fieldName(v.Fields[0], 0))
+					break
+				}
+			}
+		}
+		if body == "" {
+			body = fmt.Sprintf("dx_panic_cstr(\"a task.Error does not lift into %s\");", et)
+		}
 	case "task..cancelled":
-		body = "dx_atomic *a = dx_task_scope();\n\treturn a != NULL && __atomic_load_n(&a->v, __ATOMIC_SEQ_CST) != 0;"
+		body = "return dx_scope_reason(dx_task_scope()) != 0;"
+	case "task..in_scope":
+		body = "return dx_task_scope() != NULL;"
+	case "task..done":
+		body = fmt.Sprintf("dx_chan *c = dx_task_stop();\n\treturn c != NULL ? dx_chan_copy(c) : dx_chan_new(sizeof(%s), 0, NULL);", g.cType(types.Unit))
 	case "sync..wait_group":
 		body = fmt.Sprintf("return (%s){ dx_wg_new() };", g.cType(sig.Result))
 	case "sync.WaitGroup.add":
@@ -598,6 +677,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int e = dx_prof_cpu_stop();\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "runtime..dump_tasks":
 		body = "dx_dump_tasks();"
+	case "sim..set_latency":
+		body = "dx_rt_sim_latency(p_min, p_max);"
 	case "ffi..as_ptr":
 		body = fmt.Sprintf("return (%s)p_p;", g.cType(sig.Result))
 	case "ffi..as_void":
@@ -608,6 +689,13 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return (dx_size)(uintptr_t)p_p;"
 	case "gpu..size_of":
 		body = "(void)p_p; return (dx_size)sizeof(*p_p);"
+	case "gpu.Device.run":
+		// Each call is a dispatch emitted where it is written
+		// (kernel.go); the function itself is never called.
+		body = "abort();"
+	case "gpu..atomic_add", "gpu..atomic_sub", "gpu..atomic_min", "gpu..atomic_max", "gpu..atomic_and",
+		"gpu..atomic_or", "gpu..atomic_xor", "gpu..atomic_exchange", "gpu..atomic_load", "gpu..atomic_store":
+		body = g.gpuAtomic(fn.Name(), sig)
 	case "ffi..to_cstring":
 		body = fmt.Sprintf("%s c; c.p = malloc(p_s.len + 1); memcpy(c.p, dx_str_data(p_s), p_s.len); c.p[p_s.len] = 0; return c;", g.cType(sig.Result))
 	case "ffi..from_cstring":
@@ -727,7 +815,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..exit":
 		body = "dx_exit((int)p_code);"
 	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2",
-		"math..trunc", "math..cbrt", "math..asin", "math..acos", "math..atan", "math..sinh", "math..cosh", "math..tanh", "math..log10", "math..exp2":
+		"math..trunc", "math..cbrt", "math..asin", "math..acos", "math..atan", "math..sinh", "math..cosh", "math..tanh", "math..log10", "math..exp2",
+		"math..log1p", "math..expm1", "math..asinh", "math..acosh", "math..atanh":
 		body = fmt.Sprintf("return %s(p_x);", fn.Name())
 	case "io..temporary":
 		body = "return dx_rt_errno_temporary((int)p_code);"
@@ -737,6 +826,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return hypot(p_x, p_y);"
 	case "math..fmod":
 		body = "return fmod(p_x, p_y);"
+	case "math..copysign":
+		body = "return copysign(p_x, p_y);"
 	case "math..fma":
 		body = "return fma(p_x, p_y, p_z);"
 	case "math..popcount":
@@ -777,6 +868,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		fmt.Fprintf(&g.protos, "static bool %s_skip(%s *self);\n", inst.name, g.cType(sig.Recv.Type))
 		fmt.Fprintf(&g.funcs, "static bool %s_skip(%s *self) { dx_string out; return dx_rt_next_field(self->s, &self->pos, &out); }\n\n", inst.name, g.cType(sig.Recv.Type))
 	default:
+		if g.cpuIntrinsic(fn) {
+			// Open-coded at every call (cpu.go), which is the only way
+			// one is reached: an intrinsic is no value.
+			body = "dx_panic_cstr(\"internal: an intrinsic is open-coded at its calls\");"
+			break
+		}
 		g.unsupported("the builtin " + strings.TrimPrefix(key, "."))
 		body = "abort();"
 	}
@@ -996,4 +1093,32 @@ func wipingChan(elem types.Type, mk string) string {
 		return "dx_chan_wiping(" + mk + ")"
 	}
 	return mk
+}
+
+// gpuAtomic is the C body of one of std/gpu's atomics, on gpu.cpu(),
+// whose invocations run one after another: the plain operation on
+// xs[k], the index checked, the arithmetic wrapping in the unsigned
+// type of the element's width, as the device's instruction does.
+func (g *Gen) gpuAtomic(name string, sig *types.Signature) string {
+	el := sig.Params[0].Type.(*types.Slice).Elem
+	ct := g.cType(el)
+	check := "dx_bounds(p_k, p_xs->len);\n\t"
+	at := "p_xs->ptr[p_k]"
+	switch name {
+	case "atomic_load":
+		return check + "return " + at + ";"
+	case "atomic_store":
+		return check + at + " = p_v;"
+	}
+	nv := map[string]string{
+		"atomic_add":      fmt.Sprintf("(%s)((uint32_t)old + (uint32_t)p_v)", ct),
+		"atomic_sub":      fmt.Sprintf("(%s)((uint32_t)old - (uint32_t)p_v)", ct),
+		"atomic_min":      "p_v < old ? p_v : old",
+		"atomic_max":      "p_v > old ? p_v : old",
+		"atomic_and":      "old & p_v",
+		"atomic_or":       "old | p_v",
+		"atomic_xor":      "old ^ p_v",
+		"atomic_exchange": "p_v",
+	}[name]
+	return fmt.Sprintf("%s%s old = %s;\n\t%s = %s;\n\treturn old;", check, ct, at, at, nv)
 }

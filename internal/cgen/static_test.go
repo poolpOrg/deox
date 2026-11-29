@@ -148,13 +148,28 @@ func staticInit(c, name string) string {
 func testComputedData(t *testing.T) {
 	c := generateFile(t, "../checker/testdata/ok/evalsame.dx", "", nil)
 	body := initBody(t, c, "dxg_init")
-	for _, name := range []string{"table", "int_results", "loop_results", "shape_table", "point_table", "mixed_results", "hello", "norm", "halt", "halt_pair"} {
+	for _, name := range []string{"table", "int_results", "loop_results", "shape_table", "point_table", "mixed_results", "hello", "norm", "halt", "halt_pair", "wide_results"} {
 		if staticInit(c, name) == "" {
 			t.Errorf("%s is not read-only static data", name)
 		}
 		if strings.Contains(body, "dxg_"+name+" = ") {
 			t.Errorf("%s is assigned at start-up", name)
 		}
+	}
+	// Floats (step 3): the exact operations, an infinity and a NaN
+	// among them.
+	c = generateFile(t, "../checker/testdata/ok/mathsame.dx", "", nil)
+	body = initBody(t, c, "dxg_init")
+	for _, name := range []string{"exact_tenth", "exact_huge", "exact_zeros", "exact_fused", "exact_inf", "exact_nan", "root2", "third32"} {
+		if staticInit(c, name) == "" || strings.Contains(body, "dxg_"+name+" = ") {
+			t.Errorf("%s is not computed by the compiler", name)
+		}
+	}
+	if init := staticInit(c, "exact_nan"); !strings.Contains(init, "NAN") || !strings.Contains(init, "-(INFINITY)") {
+		t.Errorf("exact_nan does not spell its NaNs and infinities: %s", init)
+	}
+	if init := staticInit(c, "root2"); init != "1.4142135623730951" {
+		t.Errorf("root2 is %q, not the double nearest the square root of 2", init)
 	}
 	c = generateFile(t, "../checker/testdata/ok/powers.dx", "", nil)
 	body = initBody(t, c, "dxg_init")
@@ -181,12 +196,15 @@ func testComputedTables(t *testing.T) {
 	src := []byte(`import "hash"
 import "compress/bzip2"
 import "compress/flate"
+import "crypto/ed25519"
 
 fn main() {
-    print(f"{hash.crc32("a")} {hash.crc64("a")}")
+    print(f"{hash.crc32("a")} {hash.crc64("a")} {ed25519.verify("", "", "")}")
 }
 `)
-	tables := []string{"crc32_of", "crc32_wide", "crc64_of", "crc64_wide", "crc_of", "len_sym", "dist_sym"}
+	tables := []string{"crc32_of", "crc32_wide", "crc64_of", "crc64_wide", "crc_of", "len_sym", "dist_sym",
+		// curve25519's, computed by its own arithmetic (step 4).
+		"const_d", "const_2d", "const_sqrt_m1", "const_l", "const_r", "const_rr", "base_table", "base_odd"}
 	var first map[string]string
 	for _, tg := range []string{"linux/amd64", "none/arm64", "wasi/wasm32"} {
 		c := generateFile(t, "tables.dx", tg, src)
@@ -216,6 +234,8 @@ fn main() {
 		"crc64_of": "{ { 0, 12911341560706588527ULL, 17619267392293085275ULL,",
 		"crc_of":   "{ { 0, 79764919, 159529838, 222504665,",
 		"len_sym":  "{ { 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 9, 9, 10,",
+		// d's low limb, as RFC 8032's d gives it.
+		"const_d": "{ { 929955233495203,",
 	} {
 		if !strings.HasPrefix(first[name], want) {
 			t.Errorf("%s starts %.80s, want %s", name, first[name], want)

@@ -1,9 +1,9 @@
 # A JavaScript FFI for the browser: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, and their *Done* paragraphs say what was built
-and how it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
-WebAssembly can call the page's JavaScript and be called by it, what
+Status: built. Every step of "How it would be built" is done, and its
+*Done* paragraph says what was built and how it is tested; the open
+questions at the end are still open. It was written to find out how a
+deoxlang program built for WebAssembly can call the page's JavaScript and be called by it, what
 each crossing of the boundary costs, how a JavaScript `Promise` meets
 the runtime's tasks, and how the boundary shows in capabilities
 (docs/capabilities.md).
@@ -148,20 +148,14 @@ fn load(urls: []string) -> Result[List[string], Error] {
 }
 ```
 
-The host keeps the promise in its table and attaches a `then` that
-records the settlement in a queue. The waiting task is parked on the
-slot (`DX_WAIT_JS`). When the scheduler finds nothing ready, it no
-longer panics with a deadlock while a task waits on JavaScript: it
-calls one suspending import, `dx_js.idle(deadline)`, which returns when
-a promise settles or the next sleeper's time comes, and readies the
-tasks whose promises settled. So the module as a whole waits only when
-every task waits, and the page runs meanwhile. `time.sleep` goes
-through the same idle instead of `poll_oneoff`, and `std/web`'s fetch
-becomes a promise its task waits for.
-
-Idling needs JSPI, as sleeping and fetching do today. Without it a
-`wait` is an error that says so, as fetch is; WebAssembly without JSPI
-is #83, which would lift this along with the rest.
+The host numbers the promise as it numbers a fetch and attaches a
+`then` that records the settlement. The waiting task parks on the
+number, as a fetch's does (docs/web-event-loop.md): when no task is
+ready the scheduler returns to the page, which settles the number
+between two of its runs and readies the task. So the module waits only
+when every task waits, the page runs meanwhile, and no JSPI is needed.
+(This was first sketched as a suspending import, `dx_js.idle`; #83 made
+the scheduler return to the page instead, and promises park on that.)
 
 ### Calls from JavaScript
 
@@ -350,22 +344,135 @@ Each step is one pull request, with its tests:
 3. **`js.Value` and `std/js`.** The slot table, drop and copy; the
    dynamic API. Tests: std/js's own under node, a slot count that
    returns to zero after a loop of a million values.
+
+   *Done.* `js.Value` (std/js/js_wasi.dx) is a struct of a slot, an
+   `i32`, whose drop releases it and whose `copy()` takes a second one
+   through two builtins, `release` and `dup`, that call the host's
+   `deox_js` imports (deox_core.h); `js.live_values()` is the count of
+   slots held. deox_host.js keeps the table, slot 0 never given and a
+   released slot given again. `checkJSSignature` takes a borrowed
+   `js.Value` parameter and a `js.Value` result, or a Result of one;
+   one that is `own` or `mut` is an error, each tested by
+   `TestExternJS`. The C backend passes the slot, and the host's
+   wrapper gives the function the value it holds and holds what it
+   returns in a new slot (kind `value` in the `deox.js` section). The
+   dynamic API is std/js's own extern "js" functions, in
+   std/js/js_wasi.js: `global`, `null`, `undefined`, `array`,
+   `Value.from_f64`, `from_string`, `from_bool`, `from_bytes` (a copy),
+   `get`, `set`, `index`, `push`, `call` and `new`, whose Result holds
+   what they throw, `kind`, and `as_f64`, `as_string`, `as_bool` and
+   `bytes`, each `None` when the kind differs. A `js.Value.from(x)` of
+   any of those kinds would need an overload, which deoxlang does not
+   have, hence one constructor per kind. `js_global` is charged `ffi`
+   in caps_roots.go; a value handed over is used for free. `TestWeb`'s
+   `js values` case runs the API under node, values across both ways,
+   a throw as a call's error, and a million values made, copied, pushed
+   and popped that leave the table as it was.
 4. **Promises and the idle.** `js.Promise[T]`, `wait`, `DX_WAIT_JS`,
    `dx_js.idle`; sleeping through it; `std/web` over it, so that a
    fetch parks its task alone. Tests: two tasks, one waiting on a
    promise the JS settles later while the other prints; a rejection as
    an error; a fetch beside a task that keeps counting.
+
+   *Done.* `js.Promise[T]` (std/js/js_wasi.dx) is a struct of a
+   number, the result of an `extern "js"` function whose T crosses back
+   as a result does, or is `()`; `checkJSSignature` refuses one of
+   another T and one as a parameter, each tested by `TestExternJS`.
+   The host numbers what the function returns, resolved by
+   `Promise.resolve`, from the counter of fetches, and settles it as a
+   fetch through `dx_web_settle`. `p.wait()` takes it by `own` and calls
+   the builtin `take[T]`, whose body (internal/cgen/js.go) parks the
+   task on the number through `dx_rt_js_wait` (deox_wasi.c), which
+   factors the fetch's park out as `dx_web_park` and does not park on a
+   promise that has settled already, and then calls an import
+   `deox_js.take_` and T's key, whose wrapper is built from its line in
+   the `deox.js` section as an `extern "js"` function's: the value held
+   to T, or the rejection, or a value of another type's `TypeError`, as
+   the Result's error. Only the runtime with tasks defines
+   `dx_rt_js_wait`, so a program that waits is linked with the
+   scheduler. Dropping a promise lets the host forget it. Sleeping is
+   the scheduler's return to the page and std/web's fetch already parks
+   its task alone (#83, `TestWeb`'s `page` case), so this step adds no
+   idle of its own. `TestWeb`'s `js promises` case runs, under node, a
+   task waiting on a promise that another task resolves through JS, a
+   rejection, a `number` where a `bigint` is declared, a promise that
+   settled before its wait, one of `()`, one of a `js.Value` and one
+   dropped unwaited, with no value left held.
 5. **Exports.** `@export` with JS types, held to `@noblock`, the
    `start` entry of the host; `js.promise`, `js.func`, `js.events`.
    Tests: the error for an export that parks; JS calling an export
    while a task waits; an async export awaited from JS; events fed
    faster than read.
+
+   *Done.* In a build for `wasi/wasm32`, an `@export` whose parameters
+   and result all have a JavaScript kind is an export to JavaScript
+   (`checkJSExport`, internal/checker/js.go, recorded in
+   `Info.JSExports`): its parameters are borrowed, not a promise, and
+   its result is not a `[]u8`. The effects pass holds it to `@noblock`
+   as if written, with an error that says to return a promise; a closure
+   given to `js.promise` is not part of its reach, as a spawn's is not.
+   `TestJSExport` tests each error. The C backend (`jsExport`,
+   internal/cgen/js.go) writes a WebAssembly export of that name that
+   raises a string or bytes from a buffer of `dx_js_alloc`, a value from
+   a slot, which it drops after the call, and lowers the result, a
+   string's through `dx_js_ret_len` and `dx_js_ret_free`, with a line
+   of module `export` in the `deox.js` section. The call runs between
+   `dx_js_enter` and `dx_js_leave` (deox_wasi.c), which give the stack
+   limit of the stack it runs on, the module's own when the page calls
+   while the program waits, and count the depth under which a park
+   panics (deox_tasks.c), the runtime's guard for a `js.Func`, which the
+   checker does not see. deox_host.js's `start` returns, once the
+   program first waits or has ended, its wrapped exports and `done`,
+   the promise `run` now returns; an export wakes the program after the
+   call, so that what it started runs, and throws once it has ended.
+   `js.promise(f)` takes a number for a promise of the host's, which a
+   task of a builtin `run` resolves through `resolve_` and T's key, an
+   import wrapped as an `extern "js"` function, or rejects with the
+   error's message; since it is numbered as a waited promise is, a task
+   may also `wait` on it. `js.func(f)` copies a `fn(js.Value) ->
+   js.Value` to the heap, whose address the host's function passes to
+   the export `dx_js_invoke` with its arguments as an array; `Func`'s
+   drop frees it, and a call after throws. `js.events(target, name,
+   cap)` is an `Events` that a for loop drives rather than a channel:
+   its `next()` waits on a promise of the next event from
+   std/js/js_wasi.js, whose listener queues up to cap and drops the
+   oldest, so a task receiving waits on the page as one waiting on any
+   promise does, and the scheduler waits instead of finding a deadlock.
+   `TestWeb`'s `js exports` case runs, under node, exports of strings,
+   numbers, values and bytes called while the main task waits on
+   events, an async export awaited and another rejected, a `js.Func`
+   called, five events dispatched at once into a queue of two, and an
+   export called after the program has ended.
 6. **`std/dom`, an example page and a browser in CI.** `std/dom`, an
    example under `examples/web/` (a counter that fetches), and a test
    that serves it and drives a headless Chromium
    (`--headless --dump-dom --virtual-time-budget`), with a CI job that
    installs it; `deox audit` lists JS imports. Tests: the page's final
    DOM against the expected one; audit's golden output.
+
+   *Done.* std/dom (std/dom/dom_wasi.dx) is written over std/js, with a
+   file of JavaScript, dom_wasi.js, for `frame` alone: `by_id`, `query`,
+   `create`, `body`, `Element`'s `text`, `set_text`, `attr`, `set_attr`,
+   `append`, `remove`, `events` and `value`, `location`, `storage` and
+   its `get`, `set` and `remove`, and `frame`, a `js.Promise[f64]` of the
+   next animation frame. It is charged `ffi` through `js.global`, as
+   the sketch says; whether it can be charged less is still the open
+   question below. Built for anything else the package is empty, and its
+   one native test only compiles it so. examples/web is a counter that
+   builds its page, fetches its greeting with std/web and counts the
+   clicks on its button; built for anything else, page.dx says how to
+   run it. `TestWebBrowser` (cmd/deox/browser_test.go) builds it with
+   deox web, serves it with a greeting beside it, and loads it with
+   `?arg=selftest`, under which it clicks its own button three times,
+   in a headless Chromium (`--headless --dump-dom
+   --virtual-time-budget`), whose final DOM it compares with the one
+   expected. The test takes the browser from `DEOX_BROWSER` or finds
+   one by its usual names, and skips without one; ci.yml's driver job
+   sets `DEOX_BROWSER` to the runner image's Google Chrome, which it
+   has preinstalled, so the job requires it. `deox audit` lists an
+   `extern "js"` declaration with the file the page loads it from
+   (caps.go), for the targets that build it; `TestAuditJS` checks a
+   page program's audit against testdata/audit/page.golden.
 
 ## Open questions
 

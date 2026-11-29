@@ -20,7 +20,10 @@
 // values it made itself, and panics on one the wire cannot carry: a
 // number past max_varint, a connection ID longer than 20 bytes.
 //
-// The handshake and the connection are the later steps of
+// The TLS 1.3 handshake that makes the keys is handshake.dx's, on a
+// system only: its certificates and signatures are the system's
+// libcrypto, so under none and wasi this package is the wire format
+// and the protection alone. The connection is a later step of
 // docs/quic.md.
 
 import "encoding/binary"

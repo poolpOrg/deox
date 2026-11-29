@@ -472,10 +472,71 @@ Each step stands alone, with its own test:
 4. **Types generic in units.** `Vec3[m/s]`, methods with `U**2`.
    Test: the vector type of a simulation; `Vec3[m]` and `Vec3[s]`
    refused together.
+
+   *Done.* A struct, an enum or a named type may have unit
+   parameters, `struct Vec3[U: unit]`: `declareType` makes each a unit
+   parameter before any use of the type is resolved, and its fields,
+   `x: f64[U]`, are numbers whose vectors hold it. A unit argument is
+   held as a `types.UnitArg`, in an instance's `Args` as in a call's
+   bindings, and a type's own parameters passed on, the `Vec3[U]` of
+   its methods, are one too (`types.ParamArg`); `types.Subst`,
+   `types.Unify` (by `MatchUnit`) and `types.Identical` read it, so
+   `Vec3[m]` and `Vec3[s]` are two types and a call infers `U` from a
+   `Vec3[m]` as from an `f64[m]`. A type's argument is written as a
+   unit expression, `Vec3[m / s]`, which the parser reads as one
+   (`ast.UnitArgType`) when it holds `*` or `/`, and which the checker
+   reads as a unit wherever the parameter is one (`unitTypeArg` in
+   internal/checker/units.go), in a type and, as `Vec3[m]{...}` or
+   `Vec3[m].zero()`, in an expression; a type given for a unit is
+   refused, as is a unit given for a type. A receiver `Vec3[U]` binds
+   `U` as a unit in the method, so the body is checked once, and a
+   method returns `f64[U**2]` or `Vec3[U / s]`. The checker's instances
+   are keyed with their units, unit parameters told apart by identity,
+   while `types.KeyString` leaves units out, so `Vec3[m]` and
+   `Vec3[s]` are one C type, spelled as `Vec3` (`mangle`), and a method
+   of a type generic only in units is plain to both backends
+   (`generic` in internal/cgen/gen.go). Tested by `TestUnitTypes` in
+   internal/cgen, which generates the C and the IR of a program using
+   `Vec3[m]` and `Vec3[s]` and of the same program with a `Vec3`
+   without units, and holds them equal byte for byte with one
+   definition of the struct; by ok/unittypes.dx under both backends in
+   `TestPrograms` and `TestLLVMBackend` (a step of a simulation, a dot
+   product in `m**2`, a norm through `math.sqrt`, a velocity from
+   `per`, a function on the type, a body generic in `U` summing
+   vectors, and a type generic in a type and a unit); and by
+   err/unittypes.dx for the refusals: `Vec3[m]` and `Vec3[s]` passed
+   or assigned together, `Vec3[f64]` in a type and in an expression,
+   a unit given for a type, `U` plus a known unit in a method, and
+   `U**2` returned as `U`.
 5. **C and debuggers.** Units on `extern "c"` parameters and `@c`
    fields; the type's name with its unit in the debug information
    (internal/cgen/debuginfo.go). Test: a C function called with a unit
    and refused without one; gdb printing `f64[m/s]` for a local.
+
+   *Done.* Units on an `extern "c"` declaration's parameters and
+   result and on an `@c` struct's fields are checked as anywhere else
+   and erased as anywhere else, so the struct has C's layout and the
+   call passes the number. A number with a unit used where the same
+   number without one is wanted, or the reverse, is refused with the
+   cast that fixes it (`unitOnlyHint` in internal/checker/units.go),
+   `strip the unit with d as f64`. In a debug build `cType` spells a
+   number with a unit as a typedef of the number, `typedef dx_f64
+   dxu_f64_m_per_s;` (`unitTypedef` in internal/cgen/debuginfo.go),
+   which the unit's description names `f64[m/s]` with the kind `unit`,
+   and the LLVM backend's debug information is the same typedef over
+   the number; the scripts of internal/debugger print the number and
+   then its unit, `speed = 2.5 meter/second`. A build without `-g`
+   spells the number `dx_f64`, so the code with and without units is
+   still the same. Tested by ok/unitc.dx under both backends in
+   `TestPrograms` and `TestLLVMBackend` (libm's `hypot` declared over
+   `f64[m]`, `fabs` passed `b as f64`, `cabsf` taking an `@c` struct of
+   `f32[m]` fields by value), by err/unitc.dx for the two refusals and
+   their edits, by `TestUnitDebug` in internal/cgen (the typedef, the
+   field of an `@c` struct declared with it, its description, the IR's
+   typedef, and nothing of it without `-g`), and by a local `speed` in
+   cmd/deox/testdata/dbgtypes.dx, which `TestGDBValues`,
+   `TestGDBLLVMValues`, `TestLLDBValues` and `TestLLDBLLVM` see as
+   `speed = 2.5 meter/second`.
 6. **`std/units/si`, `units.name`, and a program.** The SI units, the
    constant string, `deox doc` printing units as written; a physics
    example in examples/ written with them. Test: the example's

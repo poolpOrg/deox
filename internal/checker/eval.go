@@ -31,18 +31,22 @@ import (
 //
 // Integers are 64 bits on every target, and nothing a pure function
 // reaches depends on the target's byte order or pointer width, so the
-// value is the same whichever target the program is built for. This
-// first step holds integers of up to 64 bits, bool, rune, and arrays,
-// tuples, structs and enums of them; floats, strings and the heap come
-// later (docs/consteval.md, steps 3 and 5).
+// value is the same whichever target the program is built for. It
+// holds integers of every width (the 128-bit ones in evalwide.go),
+// bool, rune, f32 and f64 with the exact operations of math
+// (evalfloat.go), and arrays, tuples, structs and enums of them; an
+// assert or a panic that fires is a trap. Strings and the heap come
+// later (docs/consteval.md, step 5).
 
 // Value is a value computed when the program is compiled. It carries
 // no type: whoever reads it knows the type it was computed for.
 type Value struct {
 	// Bits is an integer, sign-extended to 64 bits for a signed type
 	// and zero-extended for an unsigned one; a bool as 0 or 1; a rune
-	// as its code point.
+	// as its code point; a float as the bits of the f64 equal to it.
 	Bits uint64
+	// Hi is the high word of an i128 or a u128, whose low word is Bits.
+	Hi uint64
 	// Elems are an array's elements, a tuple's, a struct's fields in
 	// declaration order, or an enum variant's payload.
 	Elems []*Value
@@ -85,11 +89,11 @@ type EvalKind int
 
 const (
 	// EvalNotYet is what the evaluator does not do yet: the compiler's
-	// part to fix (docs/consteval.md, steps 3 and 5).
+	// part to fix (docs/consteval.md, step 5).
 	EvalNotYet EvalKind = iota
 	// EvalImpure is what only the running program can do: a builtin
 	// that reaches the system, a foreign function, a package-level
-	// let mut.
+	// let mut, an inexact function of math.
 	EvalImpure
 	// EvalTrap is a trap the program would hit at start-up.
 	EvalTrap
@@ -318,6 +322,29 @@ func (ev *evaluator) global(v *types.Var) (*Value, *EvalError) {
 	return g.val, g.err
 }
 
+// EvalExpr evaluates e, an expression of the program info is the check
+// of, within steps, where locals holds the values of the local
+// variables it may read: the fast path of `deox repl` (docs/repl.md).
+// What the evaluator cannot compute is an error, as for a package-level
+// value.
+func EvalExpr(info *Info, e ast.Expr, locals map[*types.Var]*Value, steps int64) (*Value, *EvalError) {
+	ev := newEvaluator(info)
+	ev.maxSteps = steps
+	vars := map[*types.Var]*Value{}
+	for v, x := range locals {
+		vars[v] = x
+	}
+	ev.frames = []*evalFrame{{vars: vars, at: e.Pos()}}
+	val := ev.expr(e, info.Types[e])
+	if ev.err == nil && ev.ctl != ctlNone {
+		ev.fail(e, "the expression leaves")
+	}
+	if ev.err != nil {
+		return nil, ev.err
+	}
+	return val, nil
+}
+
 // callsAny reports whether e is a call of a function or a method, with
 // a body or not.
 func (ev *evaluator) callsAny(e ast.Expr) bool {
@@ -346,7 +373,7 @@ func hostedBuiltin(fn *types.Func) bool {
 	}
 	switch fn.Pkg.Path {
 	case "os", "io", "net", "time", "task", "sync", "atomic", "arena", "runtime", "volatile", "ffi", "web",
-		"math/random", "crypto/rand", "internal/cpu", "hash":
+		"math/random", "crypto/rand", "internal/cpu", "hash", "runtime/sim":
 		return true
 	case "prelude":
 		return fn.Recv == nil && (fn.Name() == "print" || fn.Name() == "eprint" || fn.Name() == "close")
@@ -418,7 +445,7 @@ func (ev *evaluator) alloc(n ast.Node, elems int) []*Value {
 // copyOf is a value of its own, equal to v: what a binding or a store
 // holds, so that changing it in place changes nothing else.
 func (ev *evaluator) copyOf(n ast.Node, v *Value) *Value {
-	c := &Value{Bits: v.Bits, Tag: v.Tag}
+	c := &Value{Bits: v.Bits, Hi: v.Hi, Tag: v.Tag}
 	if v.Elems != nil {
 		c.Elems = ev.alloc(n, len(v.Elems))
 		if c.Elems == nil {
@@ -681,6 +708,17 @@ func (k intKind) intOp(name string, a, b uint64) (r uint64, fits bool) {
 	if op == "pow" {
 		return k.pow(mode, a, b)
 	}
+	if mode == "wrapping" {
+		// The low bits of the true result, whatever the signedness.
+		switch op {
+		case "add":
+			return k.norm(a + b), true
+		case "sub":
+			return k.norm(a - b), true
+		case "mul":
+			return k.norm(a * b), true
+		}
+	}
 	x, y := k.big(a), k.big(b)
 	n := new(big.Int)
 	switch op {
@@ -757,10 +795,15 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		return nil
 	}
 	if f := ev.info.Consts[e]; f != nil {
+		t := ev.typeOf(e, want)
 		if f.IsFloat {
-			return ev.fail(e, "floats are not evaluated at build time yet")
+			bits, ok := floatKindOf(t)
+			if !ok {
+				return ev.fail(e, "a constant of type %s is not evaluated at build time yet", t)
+			}
+			return floatValue(f.Float, bits)
 		}
-		return ev.intConst(e, f.Int, ev.typeOf(e, want))
+		return ev.intConst(e, f.Int, t)
 	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -854,6 +897,13 @@ func (ev *evaluator) elem(v *Value, i int, el ast.Expr, t types.Type) bool {
 }
 
 func (ev *evaluator) intConst(e ast.Expr, n *big.Int, t types.Type) *Value {
+	if k, ok := wideKindOf(t); ok {
+		v, ok := k.bigValue(n)
+		if !ok {
+			return ev.fail(e, "%s does not fit %s", n, t)
+		}
+		return v
+	}
 	k, ok := constKindOf(t)
 	if !ok {
 		return ev.fail(e, "a constant of type %s is not evaluated at build time yet", t)
@@ -866,6 +916,9 @@ func (ev *evaluator) intConst(e ast.Expr, n *big.Int, t types.Type) *Value {
 }
 
 func (ev *evaluator) lit(x *ast.BasicLit, t types.Type) *Value {
+	if bits, ok := floatKindOf(t); ok && (x.Kind == token.INT || x.Kind == token.FLOAT) {
+		return ev.floatLit(x, bits)
+	}
 	switch x.Kind {
 	case token.INT:
 		n := ev.lits[x]
@@ -1016,6 +1069,23 @@ func (ev *evaluator) unary(x *ast.UnaryExpr, want types.Type) *Value {
 		}
 		return boolValue(v.Bits == 0)
 	case token.SUB, token.TILDE:
+		if bits, ok := floatKindOf(t); ok && x.Op == token.SUB {
+			v := ev.expr(x.X, t)
+			if v == nil {
+				return nil
+			}
+			return floatValue(-v.float(), bits)
+		}
+		if k, ok := wideKindOf(t); ok {
+			if lit, isLit := unparen(x.X).(*ast.BasicLit); isLit && lit.Kind == token.INT && x.Op == token.SUB && k.signed {
+				n, ok := new(big.Int).SetString(strings.ReplaceAll(lit.Lit, "_", ""), 0)
+				if !ok {
+					return ev.fail(x, "a malformed literal")
+				}
+				return ev.intConst(x, n.Neg(n), t)
+			}
+			return ev.wideUnary(x, k, t)
+		}
 		k, ok := intKindOf(t)
 		if !ok {
 			break
@@ -1097,6 +1167,23 @@ func (ev *evaluator) binary(x *ast.BinaryExpr, want types.Type) *Value {
 		r, _ := intKind{8, false}.arith(x.Op, a.Bits, b.Bits)
 		return &Value{Bits: r}
 	}
+	if bits, ok := floatKindOf(t); ok {
+		a := ev.expr(x.X, t)
+		if a == nil {
+			return nil
+		}
+		b := ev.expr(x.Y, t)
+		if b == nil {
+			return nil
+		}
+		if r, ok := floatArith(x.Op, a.float(), b.float(), bits); ok {
+			return r
+		}
+		return ev.fail(x, "the operator %s on %s is not evaluated at build time yet", x.Op, t)
+	}
+	if k, ok := wideKindOf(t); ok {
+		return ev.wideBinary(x, k, t)
+	}
 	k, ok := intKindOf(t)
 	if !ok {
 		return ev.fail(x, "the operator %s on %s is not evaluated at build time yet", x.Op, t)
@@ -1175,9 +1262,20 @@ func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
 	if ev.info.MixedCompares[x] {
 		at, bt = ev.typeOf(x.X, nil), ev.typeOf(x.Y, nil)
 	}
-	ak, aok := intKindOf(at)
-	bk, bok := intKindOf(bt)
 	_, named := ot.(*types.Named)
+	if _, ok := floatKindOf(ot); ok && !named && !ev.info.MixedCompares[x] {
+		a := ev.expr(x.X, ot)
+		if a == nil {
+			return nil
+		}
+		b := ev.expr(x.Y, ot)
+		if b == nil {
+			return nil
+		}
+		return boolValue(floatCompare(x.Op, a.float(), b.float()))
+	}
+	ak, aok := anyIntKindOf(at)
+	bk, bok := anyIntKindOf(bt)
 	if named || !(aok && bok || evalBool(ot) && (x.Op == token.EQL || x.Op == token.NEQ)) {
 		return ev.fail(x, "comparing values of type %s is not evaluated at build time yet", ot)
 	}
@@ -1188,6 +1286,9 @@ func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
 	b := ev.expr(x.Y, bt)
 	if b == nil {
 		return nil
+	}
+	if ak.bits == 128 || bk.bits == 128 {
+		return boolValue(wideCompare(x.Op, ak.toBig(a), bk.toBig(b)))
 	}
 	c := cmpInt(a.Bits, ak.signed, b.Bits, bk.signed)
 	var r bool
@@ -1276,6 +1377,12 @@ func (ev *evaluator) zero(n ast.Node, t types.Type) *Value {
 		if _, ok := constKindOf(t); ok || evalBool(t) {
 			return &Value{}
 		}
+		if _, ok := floatKindOf(t); ok {
+			return &Value{} // +0.0
+		}
+		if _, ok := wideKindOf(t); ok {
+			return &Value{}
+		}
 	case *types.Array:
 		v := &Value{Elems: ev.alloc(n, int(u.Len))}
 		if v.Elems == nil && u.Len > 0 {
@@ -1353,6 +1460,21 @@ func (ev *evaluator) conversion(x *ast.CallExpr, ci *CallInfo) *Value {
 	if ci.Conv == "rename" {
 		return ev.expr(ci.Args[0], nil)
 	}
+	if r, done := ev.floatConversion(x, ci, t); done {
+		return r
+	}
+	if k, ok := anyIntKindOf(t); ok {
+		at := ev.typeOf(ci.Args[0], nil)
+		if b, ok := at.(*types.Basic); ok && b.IsUntyped() {
+			if k.bits == 128 && ci.Conv == "" {
+				return ev.expr(ci.Args[0], t)
+			}
+			at = types.Typ[types.Int]
+		}
+		if r, done := ev.wideConversion(x, ci, k, at); done {
+			return r
+		}
+	}
 	k, ok := intKindOf(t)
 	if !ok || (ci.Conv != "" && ci.Conv != "truncate" && ci.Conv != "saturate") {
 		return ev.fail(x, "a conversion to %s is not evaluated at build time yet", t)
@@ -1406,6 +1528,9 @@ func (ev *evaluator) conversion(x *ast.CallExpr, ci *CallInfo) *Value {
 
 func (ev *evaluator) intOpCall(x *ast.CallExpr, ci *CallInfo) *Value {
 	t := ev.subst(ci.ConvType)
+	if k, ok := wideKindOf(t); ok && len(ci.Args) == 2 {
+		return ev.wideIntOpCall(x, ci, k, t)
+	}
 	k, ok := intKindOf(t)
 	if !ok || len(ci.Args) != 2 {
 		return ev.fail(x, "%s.%s is not evaluated at build time yet", t, ci.Conv)
@@ -1426,6 +1551,12 @@ func (ev *evaluator) intOpCall(x *ast.CallExpr, ci *CallInfo) *Value {
 	if mode != "checked" {
 		return &Value{Bits: r}
 	}
+	return ev.checkedOption(x, &Value{Bits: r}, fits)
+}
+
+// checkedOption is the Option a checked operation gives: Some(r) when
+// the result fits.
+func (ev *evaluator) checkedOption(x *ast.CallExpr, r *Value, fits bool) *Value {
 	opt, ok := ev.typeOf(x, nil).(*types.Named)
 	if !ok {
 		return ev.fail(x, "an Option of an unknown type")
@@ -1447,7 +1578,7 @@ func (ev *evaluator) intOpCall(x *ast.CallExpr, ci *CallInfo) *Value {
 		if v.Elems = ev.alloc(x, 1); v.Elems == nil {
 			return nil
 		}
-		v.Elems[0] = &Value{Bits: r}
+		v.Elems[0] = r
 	}
 	return v
 }
@@ -1460,6 +1591,12 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 		return ev.fail(x, "a call dispatched by type is not evaluated at build time yet")
 	}
 	if fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
+		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "math" {
+			return ev.mathCall(x, ci, fn.Name())
+		}
+		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" && (fn.Name() == "assert" || fn.Name() == "panic") {
+			return ev.assertCall(x, ci, fn.Name())
+		}
 		// What the arguments call runs first, as in the program, so
 		// that os.args().len() is refused for os.args.
 		if ci.Recv != nil && ev.callsAny(ci.Recv) && ev.expr(ci.Recv, nil) == nil {
@@ -1484,12 +1621,17 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 	if len(ev.frames) > evalMaxDepth {
 		return ev.failAs(EvalLimit, x, "calls nest more than %d deep", evalMaxDepth)
 	}
-	binds := map[*types.TypeParam]types.Type{}
+	// A function that is not generic has no bindings, and most calls
+	// are of one: the map is made only when there is one to keep.
+	var binds map[*types.TypeParam]types.Type
 	for tp, t := range ci.Binds {
+		if binds == nil {
+			binds = map[*types.TypeParam]types.Type{}
+		}
 		binds[tp] = ev.subst(t)
 	}
 	d := fn.Decl
-	f := &evalFrame{fn: fn, binds: binds, vars: map[*types.Var]*Value{}, at: d.Pos()}
+	f := &evalFrame{fn: fn, binds: binds, vars: make(map[*types.Var]*Value, len(d.Params)+8), at: d.Pos()}
 	if ci.Kind == CallMethod {
 		if ci.Derefs > 0 || d.Receiver == nil {
 			return ev.fail(x, "a method called through a handle is not evaluated at build time yet")
@@ -1498,6 +1640,10 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 		if n, ok := rt.(*types.Named); ok {
 			for i, tp := range n.Origin().TypeParams {
 				if i < len(n.Args) {
+					if binds == nil {
+						binds = map[*types.TypeParam]types.Type{}
+						f.binds = binds
+					}
 					binds[tp] = n.Args[i]
 				}
 			}
@@ -1779,6 +1925,23 @@ func (ev *evaluator) assign(s *ast.AssignStmt) {
 		if v != nil {
 			dst.Bits, _ = intKind{8, false}.arith(op, dst.Bits, v.Bits)
 		}
+		return
+	}
+	if bits, ok := floatKindOf(t); ok {
+		v := ev.expr(s.RHS, t)
+		if v == nil {
+			return
+		}
+		r, ok := floatArith(op, dst.float(), v.float(), bits)
+		if !ok {
+			ev.fail(s, "the assignment %s on %s is not evaluated at build time yet", s.Op, t)
+			return
+		}
+		dst.Bits = r.Bits
+		return
+	}
+	if k, ok := wideKindOf(t); ok {
+		ev.wideAssign(s, op, k, t, dst)
 		return
 	}
 	k, ok := intKindOf(t)

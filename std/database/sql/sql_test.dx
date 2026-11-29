@@ -7,6 +7,8 @@ import "context"
 import "database/sqlite"
 import dec "math/decimal"
 import "strings"
+import "task"
+import clock "time"
 
 // What the driver was asked, in order.
 struct Log {
@@ -57,6 +59,15 @@ fn (c: mut FakeConn) prepare(query: string) -> Result[DriverStmt, Error] {
     let mut bound = List[Value]()
     for _ in 0..names.len() { bound.push(Null) }
     return Ok(FakeStmt{ log: c.log.copy(), query: query.copy(), names: names, bound: bound, at: 0, total: total, started: false })
+}
+
+fn (c: FakeConn) split(text: string) -> Result[List[string], Error] {
+    let mut out = List[string]()
+    for piece in strings.split(text, ";") {
+        let t = strings.trim(piece, " \t\n")
+        if t.len() > 0 { out.push(t.copy()) }
+    }
+    return Ok(out)
 }
 
 fn (s: FakeStmt) param_count() -> size { return s.names.len() }
@@ -337,4 +348,35 @@ fn nested_count(db: Conn) -> Result[size, Error] {
     ctx.cancel()
     assert(outcome(rows.next()) == "cancelled" && outcome(db.exec_ctx(ctx, "insert ?", [int(1)])) == "cancelled", "between rows, and before a statement")
     return Ok
+}
+
+// A scope's deadline reaches a query through task.context(): the rows
+// stop coming, cancelled, once it passes.
+@test fn a_scope_deadline_ends_a_query() {
+    let t0 = clock.now()
+    with s = task.scope() {
+        s.within(20 * clock.millisecond)
+        s.start(fn() -> Result[int, prelude.Error] {
+            let (db, _) = fake()
+            let mut rows = db.query_ctx(task.context(), "count 1000000", [])?
+            let mut seen = 0
+            loop {
+                match rows.next() {
+                    Ok(Some(_)) => seen += 1
+                    Ok(None)    => panic("a million rows came before the deadline")
+                    Err(e)      => {
+                        assert(e.kind.format() == "cancelled", e.kind.format())
+                        break
+                    }
+                }
+                clock.sleep(clock.millisecond)
+            }
+            return Ok(seen)
+        })
+        match s.wait() {
+            Ok(_)  => panic("a scope past its deadline waited Ok")
+            Err(e) => assert(e.message() == "task deadline exceeded", e.message())
+        }
+    }
+    assert(clock.since(t0) < 10 * clock.second, "the query ended at the deadline")
 }

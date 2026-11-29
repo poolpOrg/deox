@@ -27,10 +27,11 @@
 // tanh, sqrt and softmax, compute in f64 and round to T, and are meant
 // for the float types.
 //
-// The kernels here are written once over T, scalar. The vector kernels
-// for f32 and f64 are the next step of docs/tensors.md.
+// The kernels here are written once over T, scalar, and matmul, sum,
+// max and softmax take vector ones for f32 and f64, in kernels.dx.
 
 import "math"
+import "math/random"
 
 /// An n-dimensional array of numbers of type T.
 pub struct Tensor[T: numeric] {
@@ -81,6 +82,21 @@ pub fn zeros[T: numeric](shape: []size) -> Tensor[T] {
 /// A tensor of the given shape whose every element is one.
 pub fn ones[T: numeric](shape: []size) -> Tensor[T] {
     return full(shape, 1 as u8 as T)
+}
+
+/// A tensor of the given shape whose elements are drawn by rng from the
+/// standard normal distribution, mean 0 and deviation 1, in f64 and
+/// rounded to T: the same elements for the same seed.
+///
+/// Example:
+///     let mut rng = random.seed(7)
+///     let w = tensor.randn[f64]([2, 3], &rng)
+///     assert(w.shape_text() == "[2, 3]", "the shape")
+pub fn randn[T: numeric](shape: []size, rng: mut random.Rng) -> Tensor[T] {
+    let n = count(shape)
+    let mut elems = List[T].with_capacity(n)
+    for _ in 0..n { elems.push(rng.gaussian() as T) }
+    return Tensor[T]{ dims: to_list(shape), elems: elems }
 }
 
 /// The tensors joined along an axis. They have one rank, and equal
@@ -419,7 +435,9 @@ pub fn (a: Tensor[T]) add_rows(b: Tensor[T]) -> Tensor[T] {
 
 /// The product of matrices, [m, k] by [k, n] giving [m, n], or of a
 /// matrix by a vector, [m, k] by [k] giving [m]. Each element is the sum
-/// of its k products in order. Panics when the shapes do not multiply.
+/// of its k products in order; for f32 and f64, in vector lanes, with
+/// fma, in the order kernels.dx gives, the same on every target. Panics
+/// when the shapes do not multiply.
 ///
 /// Example:
 ///     let a = tensor.from[int]([1, 2, 3, 4], [2, 2])
@@ -430,33 +448,58 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
     let m = a.dims[0]
     let k = a.dims[1]
     let n = if b.dims.len() == 1 { 1 } else { b.dims[1] }
+    let mut dims = List[size]()
+    dims.push(m)
+    if b.dims.len() == 2 { dims.push(n) }
+    match type T {
+        f32 => return Tensor[T]{ dims: dims, elems: matmul_f32(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
+        f64 => return Tensor[T]{ dims: dims, elems: matmul_f64(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
+        _   => return Tensor[T]{ dims: dims, elems: matmul_any(a.elems[..], b.elems[..], m, k, n) }
+    }
+}
+
+// The product written once over T, scalar, each element's k products
+// summed in order.
+fn matmul_any[T: numeric](a: []T, b: []T, m: size, k: size, n: size) -> List[T] {
     let mut elems = List[T].with_capacity(m * n)
     for _ in 0..m * n { elems.push(T()) }
     for i in 0..m {
         for p in 0..k {
-            let x = a.elems[i * k + p]
+            let x = a[i * k + p]
             for j in 0..n {
-                elems[i * n + j] = elems[i * n + j] + x * b.elems[p * n + j]
+                elems[i * n + j] = elems[i * n + j] + x * b[p * n + j]
             }
         }
     }
-    let mut dims = List[size]()
-    dims.push(m)
-    if b.dims.len() == 2 { dims.push(n) }
-    return Tensor[T]{ dims: dims, elems: elems }
+    return elems
 }
 
 // --- Reductions -----------------------------------------------------
 
-/// The sum of the elements, in order; zero for none.
+/// The sum of the elements, in order; zero for none. For f32 and f64,
+/// in vector lanes, in the order kernels.dx gives.
 pub fn (t: Tensor[T]) sum() -> T {
+    match type T {
+        f32 => return sum_f32(t.elems[..])
+        f64 => return sum_f64(t.elems[..])
+        _   => { }
+    }
     let mut s = T()
     for x in t.elems { s = s + x }
     return s
 }
 
-/// The largest element. Panics on a tensor with none.
+/// The largest element. Panics on a tensor with none. For f32 and f64
+/// it is computed in vector lanes and passes over a NaN, as math.fmax
+/// does, unless every element is one.
 pub fn (t: Tensor[T]) max() -> T {
+    if t.elems.len() > 0 {
+        match type T {
+            f32 => return max_f32(t.elems[..])
+            f64 => return max_f64(t.elems[..])
+            _   => { }
+        }
+    }
     return t.elems[t.argmax()]
 }
 
@@ -585,12 +628,21 @@ pub fn (t: Tensor[T]) relu() -> Tensor[T] {
 
 /// The softmax along an axis: each element's exponential over the sum
 /// of the exponentials along the axis, the largest subtracted first so
-/// that none overflows. Each line along the axis sums to one.
+/// that none overflows. Each line along the axis sums to one. Along the
+/// last axis of an f32 or f64 tensor, the max, the sum and the division
+/// are in vector lanes and in T, and only the exponentials in f64.
 pub fn (t: Tensor[T]) softmax(axis: size) -> Tensor[T] {
     check_axis("softmax", t.dims[..], axis)
     let outer = count(t.dims[..axis])
     let n = t.dims[axis]
     let inner = count(t.dims[axis + 1..])
+    if inner == 1 {
+        match type T {
+            f32 => return Tensor[T]{ dims: t.dims.copy(), elems: softmax_f32(t.elems[..], n) }
+            f64 => return Tensor[T]{ dims: t.dims.copy(), elems: softmax_f64(t.elems[..], n) }
+            _   => { }
+        }
+    }
     let mut elems = List[T].with_capacity(t.elems.len())
     for _ in 0..t.elems.len() { elems.push(T()) }
     for o in 0..outer {

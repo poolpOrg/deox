@@ -1,10 +1,10 @@
 # Deterministic simulation testing: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built", the scheduler, the virtual clock and `deox test
--sched`, are done, and their *Done* paragraphs say what was built and
-how it is tested; steps 4 to 8 are not built, so the network is not
-simulated, nothing injects faults and a failure is not shrunk yet. It is
+Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+would be built", the scheduler, the virtual clock, `deox test -sched`
+and the network, are done, and their *Done* paragraphs say what was
+built and how it is tested; steps 5 to 8 are not built, so nothing
+injects faults and a failure is not shrunk yet. It is
 written to find out whether `deox test` can run a concurrent
 program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
@@ -506,6 +506,62 @@ Each step stands alone, with its own test:
    names in the runtime under `dx_rt_*`; `runtime/sim`'s `network`.
    Test: std/net's and std/net/http's tests pass under a hundred seeds;
    a dial to an outside address is refused with its message.
+
+   *Done.* Under `DX_SIM` the runtime's socket calls, `dx_rt_listen`,
+   `accept`, `dial`, `read`, `write`, `close`, `close_write`,
+   `local_addr`, `bind_udp`, `send_to` and `recv_from`, are the
+   simulator's, and `std/net` is unchanged above them. A simulated
+   socket's descriptor is 2^30 or more, so a file and a socket are told
+   apart by the number, and is the lowest free one above that, as a
+   host gives them. A listener and a UDP socket are an address in a
+   table; a port of 0 is the next free one from 49152, the same in
+   every run, and a listener on every interface (`:0`, `[::]:0`) takes
+   a dial to any address. A name is known once something listens or
+   binds on it and stays known for the run; `localhost` is 127.0.0.1
+   and then ::1, as `a_name_is_dialed_at_each_of_its_addresses`
+   expects of a host; a dial to an address nobody listens on is
+   ECONNREFUSED, and to a name nobody bound `io.Error.NotFound`. An
+   address is parsed by the hosted rules, so the same strings are
+   refused, and no resolver is asked. A connection is two ends, each
+   holding what was delivered to it and not read. A write is cut into
+   segments of at most 64 KiB, each an event on the virtual clock at a
+   latency drawn from a fifth stream of the seed, split after the
+   others so that theirs do not move, and never before the end's last
+   delivery, so a stream stays in order; what an end has written and
+   its peer not read is at most 256 KiB, past which the write waits for
+   a read, which is what a host's socket buffers do to a writer whose
+   peer is slow or never reads. A datagram is an event of its own and
+   may overtake another; one sent to a port nobody bound, or past 256
+   waiting, is lost. A dial is a round trip: the connection reaches the
+   listener's backlog after one latency and the dialer hears after
+   another; a listener closed meanwhile, or one whose backlog of 128 is
+   full, resets it. `close_write` and `close` send the end after what is
+   on the way, a write after either is EPIPE, and a write to a peer that
+   closed is EPIPE too. A task that must wait waits on the socket's
+   channel of one byte, with its stop channel where it has one, which
+   is looked at first as a host's wait does; whatever changes the
+   socket sends on it, and a task that leaves something behind for
+   another waiter sends again, so four tasks accepting on one listener
+   are woken one per connection. The scheduler fires the events that
+   are due before each draw, and when nothing can run the clock moves
+   to the first sleeper or the first event, whichever is first; a run
+   with neither and nothing runnable is still the deadlock it was.
+   `runtime/sim` is a package of one handle for now: `sim.network()`,
+   whose `latency(min, max)` sets the bounds of the latencies drawn
+   from then on, 10 µs to 1 ms until it is called, and does nothing
+   outside the simulator, so a test that sets it runs on a host too.
+   Partitions, resets and the other faults are step 5's. A wait on a
+   descriptor that is not a socket, a pipe or a terminal, still panics,
+   now saying that only sockets are simulated. Tested in cmd/deox
+   (`sim_test.go`): `TestSimNetwork` listens on `a:7000`, dials it and
+   echoes a request with the latency set to exactly 5 ms, and the times
+   it prints, 10 ms for the dial and 20 for the answer, are the virtual
+   clock's under every seed; a dial to 93.184.216.34:80 is "Connection
+   refused" and one to example.com:80 "not found". `TestSimRefusesPipes`
+   holds the panic of a read from a child's output to its words, and
+   `TestSimStdNet` runs std/net's 17 tests and std/net/http's 39 under
+   `-sched=seeds:100`, which all pass unchanged; it is skipped with
+   `-short`.
 5. **Faults and `buggify`.** The disk and network faults of
    `runtime/sim`. Test: a write-ahead log that checks its fsyncs,
    under faults, recovers or reports every injected error as an

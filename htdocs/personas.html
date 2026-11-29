@@ -19,6 +19,11 @@
   <nav aria-label="Main">
     <a href="index.html#features">Features</a>
     <a href="personas.html" aria-current="page">Who for</a>
+    <a href="for-you.html">Your job</a>
+    <a href="security.html">Security</a>
+    <a href="performance.html">Performance</a>
+    <a href="targets.html">Targets</a>
+    <a href="compare.html">Compare</a>
     <a href="docs/README.html">Docs</a>
     <a href="std/index.html">Std</a>
     <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
@@ -30,7 +35,7 @@
 <section class="section who-intro" id="who">
   <p class="kicker">Who is deox for?</p>
   <h1 class="h1">Is it worth an afternoon?</h1>
-  <p class="lede">Kinds of programmers, and for each one where deox makes the work easier, with the source of every claim.</p>
+  <p class="lede">Kinds of programmers, and for each one where deox makes the work easier, with the source of every claim. <a href="for-you.html">Pick your job for the short version →</a></p>
   <p class="status"><b>Status:</b> deox is young and its design is still a draft that moves. Here is what it already does well, and where it is going.</p>
   <p class="legend"><span class="tag strong">Today</span> is in the compiler, the standard library or the tools now. <span class="tag road">On the roadmap</span> is a design sketch or an open issue, not a promise.</p>
 
@@ -219,6 +224,20 @@ fn save(db: sql.Conn, it: Item) -&gt; Result[(), Error] {
     discard db.exec_struct(&quot;update item set name = :name where id = :id&quot;, it)?
     return Ok
 }</pre><p class="src">Source: <a href="docs/queries.html">docs/queries.md, step 1</a> · <a href="std/database.sql.html">std/database/sql</a></p></li>
+<li class="claim"><h4>Migrations, and queries checked against them.</h4><p><code>sql.migrate</code> applies each migration once, in order, in its own transaction, and refuses one whose text has changed since it was applied. <code>sql.query[P, R]</code> binds SQL written by hand to the struct of its parameters and the struct of its rows, and <code>check_all</code>, in a test, prepares every query on the migrated database: a parameter no field gives, or a field no column fills, fails the test, not production.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/backend.dx">// SQL written by hand, bound to the struct of its parameters and of its rows.
+let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email from users where email = :email&quot;)
+
+// The migrations production runs, and every query checked against them.
+@test fn queries_fit_the_schema() -&gt; Result[(), sql.Error] {
+    let db = sqlite.open_memory()?
+    sql.migrate(db, [
+        sql.migration(1, &quot;users&quot;, &quot;create table users (user_id integer primary key, name text not null, email text)&quot;),
+    ])?
+    sql.check_all(db, [user_by_email.checker()])?
+    let ada = user_by_email.optional(db, ByEmail{ email: &quot;ada@example.com&quot; })?
+    assert(ada.is_none(), &quot;an empty table&quot;)
+    return Ok
+}</pre><p class="src">Source: <a href="docs/queries.html">docs/queries.md, steps 3 and 4</a> · <a href="std/database.sql.html">std/database/sql</a></p></li>
 <li class="claim"><h4>Errors are values.</h4><p><code>?</code> passes an error up, <code>or</code> supplies a default or a return, <code>wrap</code> adds context, and an ignored <code>Result</code> is a compile error.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/backend_refused.dx">save(&quot;draft&quot;)</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/backend_refused.dx">this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it</pre><p class="src">Source: <a href="SPEC.html#75-ignoring-an-error-is-a-compile-error">SPEC §7.5</a> · <a href="examples/errors.dx.html">examples/errors.dx</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
@@ -227,7 +246,7 @@ fn save(db: sql.Conn, it: Item) -&gt; Result[(), Error] {
 <li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> Capabilities per package, granted in <code>deox.mod</code>; <code>deox audit</code> lists what each module uses today.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you want an ORM: structs bind statements and read rows, and <a href="docs/queries.html">docs/queries.md</a> (<a href="https://github.com/poolpOrg/deox/issues/70">#70</a>) sketches what comes next and what is left out on purpose. Or a large package ecosystem, a stated non-goal for now.</p>
+  <p class="notfit"><b>Not a fit if</b> you want an ORM, and none is planned: deox has SQL written by hand, structs in and out, migrations, and queries checked against the database by a test, but no query builder, no lazy relations and no cache of loaded rows; <a href="docs/queries.html">docs/queries.md</a> says why. <b>Not yet a fit if</b> you want a large package ecosystem, a stated non-goal for now.</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/http.dx.html">examples/http.dx: a server and its client in one program</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -265,12 +284,12 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/imple
 <li><a href="https://github.com/poolpOrg/deox/issues/16">#16</a> <code>@ct_test</code>, and the standard library's constant-time packages moved onto <code>Secret[T]</code>, starting with <code>poly1305</code>. Until then their promise is the code's discipline.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/13">#13</a> SIMD shuffles and reductions, and ChaCha20 over four blocks at once; <code>Simd[T, N]</code> is in.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> What each dependency may reach, granted in <code>deox.mod</code>. <code>deox audit</code> lists today, per module, where its code reaches the file system, the network, other processes, C or <code>unsafe</code>, with its unsafe blocks and C declarations; nothing refuses a build on it yet.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/71">#71</a> ML-DSA and the hybrid groups of <code>tls</code>. ML-KEM is in: <code>mlkem</code>, at its three parameter sets, under <code>Secret[T]</code>, over SHA-3 that keeps its state as secrets.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/71">#71</a> The hybrid groups of <code>tls</code>. ML-KEM and ML-DSA are in: <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, under <code>Secret[T]</code>, over SHA-3 that keeps its state as secrets.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> SHA, AES and carry-less multiply on the CPU's instructions. The runtime reads the CPU's crypto features today, and <code>DEOX_CPU</code> turns them off; nothing uses them yet.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/73">#73</a> Published vectors over every primitive, and a path to an audit. A ledger of Wycheproof's files says which run and why each other does not, and the 2,370 cases of HMAC, HKDF, PBKDF2 and KMAC run today.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, though the Wycheproof vectors have started (<a href="https://github.com/poolpOrg/deox/issues/73">#73</a>). Or post-quantum signatures: ML-KEM is in, ML-DSA is not yet (<a href="https://github.com/poolpOrg/deox/issues/71">#71</a>). Or the CPU's speed: SHA-256, for one, is portable scalar code, several times slower than libraries that use the SHA instructions, which the runtime detects but nothing uses yet (<a href="https://github.com/poolpOrg/deox/issues/72">#72</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, though the Wycheproof vectors have started (<a href="https://github.com/poolpOrg/deox/issues/73">#73</a>). Or post-quantum key exchange in TLS: <code>mlkem</code> and <code>mldsa</code> are in, but <code>tls</code> cannot yet ask for the hybrid groups (<a href="https://github.com/poolpOrg/deox/issues/71">#71</a>). Or the CPU's speed: SHA-256, for one, is portable scalar code, several times slower than libraries that use the SHA instructions, which the runtime detects but nothing uses yet (<a href="https://github.com/poolpOrg/deox/issues/72">#72</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/sum.dx.html">examples/sum.dx: SHA-256 or BLAKE3 over a tree of files, hashed by a pool of tasks</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -296,7 +315,7 @@ unit eur_cent = EUR / 100
 fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {
     return i64[eur_cent].rescale(price)  // times 100, exactly
 }</pre><p class="src">Source: <a href="docs/units.html">docs/units.md, steps 1 and 2</a></p></li>
-<li class="claim"><h4>Days, and CSV into structs.</h4><p><code>time.Day</code> is a calendar day with no time and no zone, for a settlement or a due date: weekdays, month ends, and months added as a calendar adds them. <code>std/time/business</code> makes holiday calendars from data a program loads, and a day outside what a calendar knows is an error rather than a guess. <code>encoding/csv</code> reads and writes records, and a header's columns into a struct's fields, a <code>Decimal</code> among them.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">struct Trade {
+<li class="claim"><h4>Days, and CSV into structs.</h4><p><code>time.Day</code> is a calendar day with no time and no zone, for a settlement or a due date: weekdays, month ends, and months added as a calendar adds them. <code>std/time/business</code> makes holiday calendars from data a program loads, rolls a day to a business day and counts business days, and a day outside what a calendar knows is an error rather than a guess. <code>std/time/daycount</code> has ISDA's day counts as exact fractions that multiply a <code>Decimal</code> with one rounding. <code>encoding/csv</code> reads and writes records, and a header's columns into a struct's fields, a <code>Decimal</code> among them.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">struct Trade {
     pub id: string
     pub amount: decimal.Decimal
 }
@@ -308,21 +327,30 @@ fn trades(text: string) -&gt; Result[List[Trade], Error] {
 // is 28 February.
 fn next_month(d: time.Day) -&gt; time.Day {
     return d.add_months(1)
-}</pre><p class="src">Source: <a href="docs/business-days.html">docs/business-days.md, steps 1 and 2</a> · <a href="docs/dataframes.html">docs/dataframes.md, step 1</a> · <a href="std/encoding.csv.html">std/encoding/csv</a></p></li>
+}</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">// T+2: the second business day after the trade, over a calendar the
+// program loaded.
+fn settlement(cal: business.Calendar, trade: time.Day) -&gt; Result[time.Day, Error] {
+    return Ok(cal.add_business_days(trade, 2)?)
+}
+
+// ACT/360 interest, exact until the one rounding named.
+fn interest(owed: decimal.Decimal, start: time.Day, end: time.Day) -&gt; Result[decimal.Decimal, Error] {
+    let yf = daycount.Convention.Act360.fraction(start, end)?
+    return Ok(yf.of(owed, 2, decimal.Rounding.HalfEven)?)
+}</pre><p class="src">Source: <a href="docs/business-days.html">docs/business-days.md</a> · <a href="docs/dataframes.html">docs/dataframes.md, step 1</a> · <a href="std/encoding.csv.html">std/encoding/csv</a></p></li>
 <li class="claim"><h4>Integers of any size.</h4><p><code>math/bigint</code>, checked against Python's integers.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">let big = bigint.parse(&quot;123456789012345678901234567890&quot;)?.pow(3)</pre><p class="src">Source: <a href="std/math.bigint.html">std/math/bigint</a> · <a href="docs/implementation.html#the-repository">implementation notes, bigint</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Exact literals for decimals and big integers: constants are folded exactly and <code>std/literal</code> gives the shape today; the conversion at build time is next.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/11">#11</a> Units in generic types and C declarations, and <code>std/units/si</code>.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/74">#74</a> Rolling a day to a business day, business-day arithmetic and day counts; the calendars are in.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/75">#75</a> Dataframes: typed columns, exact decimal kernels, and a program's structs at the edges.</li>
   </ul>
   <div class="proposed"><p class="out-label">Proposed syntax, from <code>docs/literals.md</code> (<a href="https://github.com/poolpOrg/deox/issues/10">#10</a>). A sketch, not a decision; the conversion is not implemented yet:</p><pre class="code" data-lang="dx">let price: decimal.Decimal = 19.99                // coefficient 1999, scale 2: exact
 let fee: decimal.Decimal = 2.50                   // scale 2, prints 2.50
 let limit: decimal.Decimal = 1_000_000            // an integer is a decimal too
 let total = price.mul(fee)?                       // no operator: add and mul return a Result</pre></div>
-  <p class="notfit"><b>Not yet a fit if</b> you need business-day arithmetic: there are days and holiday calendars, not yet rolls or day counts (<a href="https://github.com/poolpOrg/deox/issues/74">#74</a>). Or dataframes: there is CSV, not yet the frame (<a href="https://github.com/poolpOrg/deox/issues/75">#75</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need dataframes: there is CSV, not yet the frame (<a href="https://github.com/poolpOrg/deox/issues/75">#75</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="std/math.decimal.html">std/math/decimal, or <code>deox doc math/decimal</code></a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -609,19 +637,18 @@ int</pre><p class="src">Source: <a href="docs/repl.html">docs/repl.md, step 1</a
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim"><h4>A page that runs your program.</h4><p><code>deox web</code> builds a <code>wasi/wasm32</code> module and writes the page that runs it.</p><pre class="code sh"><span class="p">$</span> deox web -o site examples/maze.dx</pre><p class="src">Source: <a href="README.html#commands">README, deox web</a> · <a href="docs/freestanding.html">docs/freestanding.md</a></p></li>
-<li class="claim"><h4>The page's fetch.</h4><p><code>web</code> gives the module the page's <code>fetch</code>. A fetch needs the browser's JavaScript Promise Integration (JSPI) today; without it a fetch fails.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/web.dx">let r = web.get(&quot;/data.json&quot;)?  // the page&#x27;s fetch; the module waits for it</pre><p class="src">Source: <a href="std/web.html">std/web</a></p></li>
+<li class="claim"><h4>The page's fetch.</h4><p><code>web</code> gives the module the page's <code>fetch</code>. A fetch parks only its task; the others run, and the page goes on, in any browser.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/web.dx">let r = web.get(&quot;/data.json&quot;)?  // the page&#x27;s fetch; the module waits for it</pre><p class="src">Source: <a href="std/web.html">std/web</a></p></li>
 <li class="claim"><h4>Calls into the page's JavaScript.</h4><p>An <code>extern "js"</code> function is implemented in the JavaScript module beside its file, which <code>deox web</code> copies into the site; a missing export stops the module before it starts, naming it. Numbers and booleans cross today, in <code>unsafe</code> as a C call is.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/page_wasi.dx">// now_ms is in page_wasi.js, beside this file: deox web copies it, and
 // the host fills the import from its export. Numbers cross today.
 extern &quot;js&quot; fn now_ms() -&gt; f64</pre><p class="src">Source: <a href="docs/js.html">docs/js.md, step 1</a></p></li>
-<li class="claim"><h4>Sleeping without JSPI.</h4><p>In a page, the scheduler's idle is the browser's event loop: a task that sleeps returns to the page, which calls back when its timer is due, so a browser without JSPI keeps painting.</p><p class="src">Source: <a href="docs/web-event-loop.html">docs/web-event-loop.md, step 1</a></p></li>
+<li class="claim"><h4>No JSPI needed.</h4><p>In a page, the scheduler's idle is the browser's event loop: a sleep or a fetch returns to the page, which calls back when its timer is due or the response is in, so a browser without JavaScript Promise Integration runs it as one with it does.</p><p class="src">Source: <a href="docs/web-event-loop.html">docs/web-event-loop.md</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/67">#67</a> Strings, byte slices and throws across the boundary, then <code>js.Value</code> and promises.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/83">#83</a> A fetch that parks its task, so that fetching needs no JSPI either.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need the DOM, or calls into JavaScript with strings, objects or promises: numbers cross today (<a href="https://github.com/poolpOrg/deox/issues/67">#67</a>). Or a fetch in a browser without JSPI: sleeping works there, fetching does not yet (<a href="https://github.com/poolpOrg/deox/issues/83">#83</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need the DOM, or calls into JavaScript with strings, objects or promises: numbers cross today (<a href="https://github.com/poolpOrg/deox/issues/67">#67</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/implementation.html#status">implementation notes: deox web</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>

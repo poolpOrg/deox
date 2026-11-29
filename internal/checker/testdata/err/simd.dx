@@ -42,7 +42,7 @@ fn lanes(a: [8]f32, small: [2]f32) {
     discard Simd[f32, 4].load(small, 0)             // ERROR "load at 0 is out of range: small has 2 elements, fewer than the 4 lanes"
 }
 
-fn shuffles(v: Simd[f32, 4], i: Simd[i32, 4], n: Simd[u32, 4], k: size, idx: [4]size) {
+fn shuffles(v: Simd[f32, 4], i: Simd[i32, 4], n: Simd[u32, 4], k: size, idx: [4]size, b8: Simd[u8, 8]) {
     discard v.shuffle(idx)                          // ERROR "the lanes of a shuffle are a literal, [3, 2, 1, 0]: the instruction is chosen when the program is compiled"
     discard v.shuffle([0, k])                       // ERROR "the lanes of a shuffle are a literal"
     discard v.shuffle([0, 4])                       // ERROR "lane 4 is not there: a Simd[f32, 4] has lanes 0 to 3"
@@ -51,8 +51,11 @@ fn shuffles(v: Simd[f32, 4], i: Simd[i32, 4], n: Simd[u32, 4], k: size, idx: [4]
     discard v.shuffle_with(i, [0, 1])               // ERROR "shuffle_with shuffles two vectors of one type, and this is Simd[i32, 4], not Simd[f32, 4]"
     discard v.shuffle()                             // ERROR "shuffle takes the lanes: v.shuffle([3, 2, 1, 0])"
     discard n.to_bits()                             // ERROR "to_bits gives the encodings of float lanes, and Simd[u32, 4]'s are integers, which are their own"
-    discard Simd[i32, 4].from_bits(n)               // ERROR "Simd[i32, 4].from_bits makes float lanes from their encodings, and Simd[i32, 4]'s are integers; for another integer's bits write Simd[i32, 4].truncate(x)"
-    discard Simd[f32, 4].from_bits(i)               // ERROR "cannot use a value of type Simd[i32, 4] as Simd[u32, 4] in Simd[f32, 4].from_bits"
+    discard Simd[i32, 4].from_bits(n)
+    discard Simd[f32, 4].from_bits(i)
+    discard Simd[u32, 4].from_bits(b8)              // ERROR "Simd[u32, 4].from_bits takes a Simd of 128 bits, the same bits under other lanes, and Simd[u8, 8] is not one; write Simd[u32, 4].from_bits(v) with v a Simd[u8, 16]"
+    discard Simd[u8, 16].from_bits(i.lt(i))         // ERROR "and Mask[i32, 4] is not one; write Simd[u8, 16].from_bits(v) with v a Simd[u32, 4]"
+    discard Simd[u64, 2].from_bits(k)               // ERROR "Simd[u64, 2].from_bits takes a Simd of 128 bits, the same bits under other lanes, and size is not one"
     discard n.sqrt()                                // ERROR "sqrt is for float lanes, and Simd[u32, 4]'s are integers; convert first, x as Simd[f64, 4]"
     discard i.fma(i, i)                             // ERROR "fma is for float lanes, and Simd[i32, 4]'s are integers"
     discard Simd[u8, 16].splat(1).round()           // ERROR "round is for float lanes, and Simd[u8, 16]'s are integers; convert first, x as Simd[f32, 16]"

@@ -159,7 +159,8 @@ func (g *Gen) genMatchType(x *ast.MatchExpr, consume bool) string {
 		g.errorf("internal: no arm of a match type matches field %s, of type %s", r.field.Name, ft)
 		return "0"
 	}
-	arm, ta := x.Arms[pick], mi.Arms[pick]
+	ta := mi.Arms[pick]
+	arm := x.Arms[pick]
 	saved := g.fn.inst.binds
 	if containsTypeParam(ta.Elem) {
 		binds := map[*types.TypeParam]types.Type{}
@@ -170,6 +171,34 @@ func (g *Gen) genMatchType(x *ast.MatchExpr, consume bool) string {
 		g.fn.inst.binds = binds
 	}
 	defer func() { g.fn.inst.binds = saved }()
+	return g.genTypeArm(x, arm, fmt.Sprintf("%s: %s", r.field.Name, ft), consume)
+}
+
+// genMatchTypeParam emits the arm of a `match type T` that the instance
+// at hand takes: the first that names the type T is bound to, or _.
+func (g *Gen) genMatchTypeParam(x *ast.MatchExpr, consume bool) string {
+	pm := g.info.ParamMatches[x]
+	if pm == nil {
+		g.errorf("internal: a match type T the checker did not record")
+		return "0"
+	}
+	t := g.subst(pm.Param)
+	for i, arm := range pm.Arms {
+		pick := arm == nil
+		for _, at := range arm {
+			pick = pick || types.Identical(t, g.subst(at))
+		}
+		if pick {
+			return g.genTypeArm(x, x.Arms[i], fmt.Sprintf("%s: %s", pm.Param.Name, t), consume)
+		}
+	}
+	g.errorf("internal: no arm of match type %s is for %s", pm.Param.Name, t)
+	return "0"
+}
+
+// genTypeArm emits the one arm of a match type that is compiled, and
+// gives the match's value; the comment says why that arm.
+func (g *Gen) genTypeArm(x *ast.MatchExpr, arm *ast.MatchArm, why string, consume bool) string {
 	rt := g.typeOf(x)
 	g.pushScope(false, "")
 	defer g.popScope()
@@ -180,7 +209,7 @@ func (g *Gen) genMatchType(x *ast.MatchExpr, consume bool) string {
 		g.branchType(res, rt)
 		flag = g.borrowedResult(x, res, rt)
 	}
-	g.w("/* %s: %s */ {", r.field.Name, ft)
+	g.w("/* %s */ {", why)
 	g.fn.indent++
 	g.pushScope(false, "")
 	if be, ok := arm.Body.(*ast.BlockExpr); ok {
@@ -227,6 +256,32 @@ func (g *Gen) genArenaMake(x *ast.CallExpr, am *checker.ArenaMake) string {
 // staticFunc returns the function T.name stands for in this instance,
 // T a type parameter whose interface bound asks for fn Self.name: the
 // one the type T is bound to declares, with the type's arguments.
+// ringCall is the method call an operator of a ring-generic body is in
+// this instance, nil where T is a number and the operator is built in.
+func (g *Gen) ringCall(x ast.Expr) *ast.CallExpr {
+	call := g.info.RingCalls[x]
+	if call == nil || types.IsNumeric(g.typeOf(call)) {
+		return nil
+	}
+	return call
+}
+
+// numberStatic is T.zero() or T.one() of a ring T bound to a number:
+// the constant.
+func (g *Gen) numberStatic(s *checker.StaticRef) (string, bool) {
+	t := g.subst(s.Of)
+	if !types.IsNumeric(t) || (s.Name != "zero" && s.Name != "one") {
+		return "", false
+	}
+	if s.Name == "zero" {
+		return g.zeroValue(t), true
+	}
+	if types.IsInteger(t) {
+		return fmt.Sprintf("((%s)1)", g.cType(t)), true
+	}
+	return g.convExprMode(types.Typ[types.F64], t, "1.0", ""), true
+}
+
 func (g *Gen) staticFunc(s *checker.StaticRef) (*types.Func, map[*types.TypeParam]types.Type) {
 	t := g.subst(s.Of)
 	n, ok := t.(*types.Named)

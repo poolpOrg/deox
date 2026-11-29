@@ -1,0 +1,215 @@
+// Every operation's gradient against central differences in f64, a
+// network that learns XOR, and the panics of a Var used where it does
+// not belong.
+
+import "math"
+import "math/random"
+import "tensor"
+
+fn noise(shape: []size, seed: u64) -> tensor.Tensor[f64] {
+    let mut rng = random.seed(seed)
+    return tensor.randn[f64](shape, &rng)
+}
+
+// Positive numbers, for log and div.
+fn positive(shape: []size, seed: u64) -> tensor.Tensor[f64] {
+    let t = noise(shape, seed)
+    return t.map(fn(x) => math.abs(x) + 0.5)
+}
+
+// The loss checked: sum(out * w), w fixed noise of out's shape, so that
+// every element of out has a gradient of its own.
+fn weighted(g: mut Tape[f64], out: Var) -> Var {
+    let w = g.input(noise(g.value(out).shape(), 99))
+    return g.sum(g.mul(out, w))
+}
+
+// The loss of build over the inputs, with the gradient of each.
+fn run(inputs: []tensor.Tensor[f64], build: fn(mut Tape[f64], []Var) -> Var) -> (f64, List[tensor.Tensor[f64]]) {
+    let mut g = Tape[f64].new()
+    let mut vs = List[Var]()
+    for t in inputs { vs.push(g.param(t.copy())) }
+    let out = build(&g, vs[..])
+    let loss = weighted(&g, out)
+    g.backward(loss)
+    let mut grads = List[tensor.Tensor[f64]]()
+    for v in vs { grads.push(g.grad(v).copy()) }
+    return (g.value(loss).data()[0], grads)
+}
+
+// Each input's gradient from the tape against (f(x + h) - f(x - h)) / 2h
+// for every element.
+fn check(name: string, inputs: []tensor.Tensor[f64], build: fn(mut Tape[f64], []Var) -> Var) {
+    let (_, grads) = run(inputs, build)
+    let h = 1e-6
+    for i in 0..inputs.len() {
+        for e in 0..inputs[i].len() {
+            let mut plus = List[tensor.Tensor[f64]]()
+            let mut minus = List[tensor.Tensor[f64]]()
+            for j in 0..inputs.len() {
+                let mut p = inputs[j].copy().into_list()
+                let mut m = inputs[j].copy().into_list()
+                if j == i {
+                    p[e] = p[e] + h
+                    m[e] = m[e] - h
+                }
+                plus.push(tensor.from_list(p, inputs[j].shape()))
+                minus.push(tensor.from_list(m, inputs[j].shape()))
+            }
+            let (fp, _) = run(plus[..], build)
+            let (fm, _) = run(minus[..], build)
+            let want = (fp - fm) / (2.0 * h)
+            let got = grads[i].data()[e]
+            if math.abs(got - want) > 1e-5 * (1.0 + math.abs(want)) {
+                panic(f"{name}: the gradient of input {i} at {e} is {got}, and central differences give {want}")
+            }
+        }
+    }
+}
+
+fn pair(a: own tensor.Tensor[f64], b: own tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
+    let mut l = List[tensor.Tensor[f64]]()
+    l.push(a)
+    l.push(b)
+    return l
+}
+
+fn one(a: own tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
+    let mut l = List[tensor.Tensor[f64]]()
+    l.push(a)
+    return l
+}
+
+@test fn elementwise() {
+    check("add", pair(noise([2, 3], 1), noise([2, 3], 2))[..], fn(g, v) => g.add(v[0], v[1]))
+    check("sub", pair(noise([2, 3], 1), noise([2, 3], 2))[..], fn(g, v) => g.sub(v[0], v[1]))
+    check("mul", pair(noise([2, 3], 1), noise([2, 3], 2))[..], fn(g, v) => g.mul(v[0], v[1]))
+    check("div", pair(noise([2, 3], 1), positive([2, 3], 2))[..], fn(g, v) => g.div(v[0], v[1]))
+    check("neg", one(noise([4], 3))[..], fn(g, v) => g.neg(v[0]))
+    check("scale", one(noise([4], 3))[..], fn(g, v) => g.scale(v[0], -2.5))
+    check("a value used twice", one(noise([3], 4))[..], fn(g, v) => g.mul(v[0], v[0]))
+}
+
+@test fn products() {
+    check("matmul", pair(noise([3, 4], 5), noise([4, 2], 6))[..], fn(g, v) => g.matmul(v[0], v[1]))
+    check("matmul by a vector", pair(noise([3, 4], 5), noise([4], 6))[..], fn(g, v) => g.matmul(v[0], v[1]))
+    check("add_rows", pair(noise([3, 4], 7), noise([4], 8))[..], fn(g, v) => g.add_rows(v[0], v[1]))
+}
+
+@test fn reductions() {
+    check("sum", one(noise([2, 3], 9))[..], fn(g, v) => g.sum(v[0]))
+    check("mean", one(noise([2, 3], 9))[..], fn(g, v) => g.mean(v[0]))
+    check("mse", pair(noise([2, 3], 10), noise([2, 3], 11))[..], fn(g, v) => g.mse(v[0], v[1]))
+    check("cross_entropy", one(noise([3, 4], 12))[..], fn(g, v) => g.cross_entropy(v[0], [2, 0, 3]))
+}
+
+@test fn functions() {
+    // relu away from zero, where it has no derivative.
+    check("relu", one(noise([2, 5], 13).map(fn(x) => if math.abs(x) < 0.01 { 0.5 } else { x }))[..], fn(g, v) => g.relu(v[0]))
+    check("tanh", one(noise([2, 5], 14))[..], fn(g, v) => g.tanh(v[0]))
+    check("exp", one(noise([2, 5], 15))[..], fn(g, v) => g.exp(v[0]))
+    check("log", one(positive([2, 5], 16))[..], fn(g, v) => g.log(v[0]))
+    check("softmax along 1", one(noise([3, 4], 17))[..], fn(g, v) => g.softmax(v[0], 1))
+    check("softmax along 0", one(noise([3, 4], 18))[..], fn(g, v) => g.softmax(v[0], 0))
+}
+
+@test fn shapes() {
+    check("reshape", one(noise([2, 3], 19))[..], fn(g, v) => g.reshape(v[0], [3, 2]))
+    check("transpose", one(noise([2, 3], 20))[..], fn(g, v) => g.transpose(v[0]))
+    check("concat along 0", pair(noise([2, 3], 21), noise([1, 3], 22))[..], fn(g, v) => g.concat(v[..], 0))
+    check("concat along 1", pair(noise([2, 3], 21), noise([2, 2], 22))[..], fn(g, v) => g.concat(v[..], 1))
+}
+
+// x * x as a custom operation, its rule 2x times the gradient.
+@test fn custom() {
+    check("custom", one(noise([5], 23))[..], fn(g, v) => g.custom(v[..], fn(ts) => ts[0] * ts[0], fn(ts, y, d) {
+        let mut out = List[tensor.Tensor[f64]]()
+        out.push(d * ts[0] * 2.0)
+        return out
+    }))
+}
+
+@test fn chain() {
+    // A small network, every rule at once.
+    let ins = pair(noise([4, 3], 24), noise([3, 2], 25))
+    check("a chain", ins[..], fn(g, v) => g.tanh(g.add_rows(g.matmul(v[0], v[1]), g.input(noise([2], 26)))))
+}
+
+// A network of two layers learns XOR from a fixed seed: tanh over 8
+// hidden units, then one output, by mean squared error and SGD.
+@test fn learns_xor() {
+    let mut rng = random.seed(42)
+    let mut g = Tape[f32].new()
+    let w1 = g.param(tensor.randn[f32]([2, 8], &rng))
+    let b1 = g.param(tensor.zeros[f32]([8]))
+    let w2 = g.param(tensor.randn[f32]([8, 1], &rng))
+    let b2 = g.param(tensor.zeros[f32]([1]))
+    let xs = tensor.from[f32]([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], [4, 2])
+    let ys = tensor.from[f32]([0.0, 1.0, 1.0, 0.0], [4, 1])
+    let start = g.mark()
+    let mut first: f32 = 0.0
+    let mut last: f32 = 0.0
+    for step in 0..2000 {
+        g.rewind(start)
+        let x = g.input(xs.copy())
+        let h = g.tanh(g.add_rows(g.matmul(x, w1), b1))
+        let out = g.add_rows(g.matmul(h, w2), b2)
+        let loss = g.mse(out, g.input(ys.copy()))
+        g.backward(loss)
+        g.step_sgd(0.2)
+        last = g.value(loss).data()[0]
+        if step == 0 { first = last }
+        if step == 1999 {
+            let o = g.value(out).data()
+            assert(o[0] < 0.2 && o[1] > 0.8 && o[2] > 0.8 && o[3] < 0.2, f"XOR after 2000 steps: {o[0]} {o[1]} {o[2]} {o[3]}")
+        }
+    }
+    assert(last < 0.01 && last < first, f"the loss went from {first} to {last}")
+    assert(g.grad(w1).shape_text() == "[2, 8]", "a parameter's gradient has its shape")
+}
+
+@test fn an_unreached_param_has_zeros() {
+    let mut g = Tape[f64].new()
+    let a = g.param(noise([2], 30))
+    let b = g.param(noise([3], 31))
+    g.backward(g.sum(a))
+    assert(g.grad(b).sum() == 0.0 && g.grad(a).sum() == 2.0, "zeros where the loss does not reach")
+}
+
+@test fn rewind_keeps_params() {
+    let mut g = Tape[f64].new()
+    let w = g.param(tensor.ones[f64]([2]))
+    let m = g.mark()
+    let x = g.input(tensor.full[f64]([2], 3.0))
+    g.backward(g.sum(g.mul(w, x)))
+    g.step_sgd(0.5)
+    g.rewind(m)
+    assert(g.value(w).data()[0] == -0.5, "the step changed the param")
+    let y = g.input(tensor.ones[f64]([2]))
+    g.backward(g.sum(g.mul(w, y)))
+    assert(g.grad(w).data()[1] == 1.0, "the param's gradient after a rewind")
+}
+
+// What a stale Var, a Var of another tape and a loss of many elements
+// panic with, read from the functions that make the messages;
+// ok/gradstale.dx is a program that dies of the first.
+@test fn refusals() {
+    let mut g = Tape[f64].new()
+    let mut h = Tape[f64].new()
+    let m = g.mark()
+    let x = g.input(tensor.ones[f64]([2]))
+    assert(g.refusal(x, "neg") == None, "a live Var")
+    g.rewind(m)
+    let _ = g.input(tensor.ones[f64]([2]))
+    eq_msg(g.refusal(x, "neg"), "neg of a Var of a node rewind(mark) dropped: make it again after the rewind")
+    let y = h.input(tensor.ones[f64]([2]))
+    eq_msg(g.refusal(y, "add"), "add of a Var of another tape: each tape's operations take the Vars it made")
+    assert(loss_message("[2]") == "backward of a node of shape [2]: a loss has one element; reduce it first, g.sum(x) or g.mean(x)", "the loss message")
+}
+
+fn eq_msg(got: Option[string], want: string) {
+    match got {
+        Some(m) => assert(m == want, f"got {m}, want {want}")
+        None    => panic(f"no refusal, want {want}")
+    }
+}

@@ -69,7 +69,12 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	var objs []string
 	for _, unit := range []string{"prog", "deox_rt"} {
 		obj := filepath.Join(tmp, unit+".o")
-		args := append(append([]string{}, flags...), "-c", filepath.Join(tmp, unit+".c"), "-o", obj)
+		args := append([]string{}, flags...)
+		if unit == "prog" {
+			// The dialect of its inline assembly (cgen.AsmFlags).
+			args = append(args, cgen.AsmFlags(tgt, c)...)
+		}
+		args = append(args, "-c", filepath.Join(tmp, unit+".c"), "-o", obj)
 		if o, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "compiling %s for %s failed:\n%s", unit, tgt, o)
 			os.Exit(1)
