@@ -4,6 +4,17 @@
 // declaration and accepts fill; at run time the push allocates under
 // fill's promise, and the run aborts naming the builtin that lied.
 import "strings"
+import "ffi"
+
+// A C function is trusted as declared; the switch to the system stack
+// around the call keeps every effect.
+@realtime
+extern "c" fn abs(x: ffi.c_int) -> ffi.c_int
+
+@realtime
+fn magnitude(x: ffi.c_int) -> ffi.c_int {
+    unsafe { return abs(x) }
+}
 
 @noalloc
 fn fill(xs: mut List[int]) {
@@ -32,4 +43,8 @@ fn keep(xs: mut List[int]) -> bool {
 @test fn a_failing_assert_is_a_panic() {
     let s = strings.repeat("x", 3)
     assert(s.len() == 2, "a plain failure")
+}
+
+@test fn a_declared_c_function_runs() {
+    assert(magnitude(-3) == 3)
 }

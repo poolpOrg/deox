@@ -51,8 +51,9 @@ func (l *llGen) runCleanup(c llCleanup) {
 			// The wipe of a local holding secrets (docs/secrets.md),
 			// by every path out of its scope; the panic handler,
 			// which reads fn.all, has no use for it.
-			l.declare("dx_rt_wipe", "declare void @dx_rt_wipe(ptr, i64)")
-			l.emit("call void @dx_rt_wipe(ptr %s, i64 %d)", c.v.ptr, l.layoutOf(c.v.t).size)
+			// A volatile memset, which LLVM never drops and inlines.
+			l.declare("llvm.memset", "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)")
+			l.emit("call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 %d, i1 true)", c.v.ptr, l.layoutOf(c.v.t).size)
 		}
 	case c.defer_ != nil:
 		if c.onErr && !l.fn.errExit {

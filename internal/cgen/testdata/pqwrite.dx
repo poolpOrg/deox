@@ -1,0 +1,67 @@
+// Writes a frame of every column type, with nulls, as Parquet under
+// each codec into the directory it is given, and prints the frame's
+// values, a line a value, as parquet_test.go's pyarrow script prints
+// them: name, row, text, with floats as their bits.
+
+import "encoding/parquet"
+import "frame"
+import "math/decimal"
+import "os"
+import "time"
+
+struct Row {
+    pub id: i64
+    pub qty: Option[i64]
+    pub rate: Option[f64]
+    pub ok: Option[bool]
+    pub name: Option[string]
+    pub price: Option[decimal.Decimal]
+    pub at: Option[time.Date]
+}
+
+fn dec(s: string) -> decimal.Decimal {
+    return decimal.parse(s) or panic(s)
+}
+
+fn main() {
+    let args = os.args()
+    let dir = args.get(1) or panic("usage: pqwrite DIR")
+    let mut rows = List[Row]()
+    for i in 0..2500 as size {
+        let k = i as i64
+        rows.push(Row{
+            id: k,
+            qty: if i % 7 == 3 { None } else { Some(k * 7919 - 9000000) },
+            rate: if i % 5 == 1 { None } else { Some((k as f64) / 3.0 - 400.0) },
+            ok: if i % 11 == 0 { None } else { Some(i % 2 == 0) },
+            name: if i % 13 == 2 { None } else { Some(f"n{i % 37}é") },
+            price: if i % 17 == 4 { None } else { Some(dec(f"{k * 31 - 20000}.{i % 100:02}")) },
+            at: if i % 19 == 5 { None } else { Some(time.from_unix_nanos((1700000000000000000 + (k - 1000) * 1000000007) as int)) },
+        })
+    }
+    let f = frame.from_rows[Row](rows) or panic("from_rows")
+    let codecs: [3](string, parquet.Codec) = [("plain", parquet.Codec.Plain), ("snappy", parquet.Codec.Snappy), ("zstd", parquet.Codec.Zstd)]
+    for (name, codec) in codecs {
+        let data = match f.to_parquet(codec) {
+            Ok(d)  => d
+            Err(e) => panic(e.message())
+        }
+        os.write_file(f"{dir}/{name}.parquet", data) or panic("writing")
+    }
+    for c in f.schema() {
+        let col = f.column(c.name) or panic(c.name)
+        for i in 0..f.height() {
+            let t = if col.is_null(i) { "null" } else {
+                match col.kind() {
+                    I64    => f"{col.i64s()[i]}"
+                    F64    => f"{f64.to_bits(col.f64s()[i])}"
+                    Bool   => if col.bool_at(i) { "true" } else { "false" }
+                    Str    => col.str_at(i).copy()
+                    Dec(s) => (decimal.from_parts(col.coefficients()[i], s) or panic("dec")).format()
+                    Time   => f"{col.nanos()[i]}"
+                }
+            }
+            print(f"{c.name}\t{i}\t{t}")
+        }
+    }
+}

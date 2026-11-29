@@ -116,3 +116,72 @@ fn frame_of_file[R: io.ReaderAt](f: parquet.File[R], names: []string) -> Result[
     let height = if cols.len() > 0 { cols[0].len } else { f.num_rows() as size }
     return Ok(Frame{ cols: cols, height: height })
 }
+
+// The column as a chunk to write.
+fn (c: Column) chunk() -> parquet.Chunk {
+    let mut valid = List[bool]()
+    if c.nulls > 0 {
+        for i in 0..c.len { valid.push(!c.null(i)) }
+    }
+    let (kind, values) = match c.kind {
+        I64    => {
+            let mut xs = List[i64].with_capacity(c.len)
+            for i in 0..c.len { xs.push(c.ival(i)) }
+            (parquet.Kind.Int64(signed: true), parquet.Values.Ints(xs: xs))
+        }
+        Time   => {
+            let mut xs = List[i64].with_capacity(c.len)
+            for i in 0..c.len { xs.push(c.ival(i)) }
+            (parquet.Kind.Timestamp(unit: 1, utc: true), parquet.Values.Ints(xs: xs))
+        }
+        F64    => {
+            let mut xs = List[f64].with_capacity(c.len)
+            for i in 0..c.len { xs.push(c.fval(i)) }
+            (parquet.Kind.Double, parquet.Values.Floats(xs: xs))
+        }
+        Bool   => {
+            let mut xs = List[bool].with_capacity(c.len)
+            for i in 0..c.len { xs.push(c.bval(i)) }
+            (parquet.Kind.Bool, parquet.Values.Bools(xs: xs))
+        }
+        Str    => {
+            let mut text = strbuf()
+            let mut offs = List[u32].with_capacity(c.len + 1)
+            offs.push(0)
+            for i in 0..c.len {
+                text.push(c.str_at(i))
+                offs.push(text.len() as u32)
+            }
+            (parquet.Kind.Text, parquet.Values.Text(text: text.into_string(), offsets: offs))
+        }
+        Dec(s) => {
+            let mut xs = List[i128].with_capacity(c.len)
+            for i in 0..c.len { xs.push(c.buf.coeffs[c.start + i]) }
+            (parquet.Kind.Decimal(precision: 38, scale: s), parquet.Values.Wide(xs: xs))
+        }
+    }
+    return parquet.chunk(parquet.column(c.name, kind, true), values, valid)
+}
+
+/// The frame as a Parquet file, compressed by codec: every column
+/// OPTIONAL, I64 as INT64, F64 as DOUBLE, Bool as BOOLEAN, Str as a
+/// STRING in a dictionary, Dec as a DECIMAL(38, scale) in 16 bytes,
+/// Time as a TIMESTAMP of nanoseconds in UTC; a row group per million
+/// rows. What read_parquet reads back as this frame.
+pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -> Result[string, Error] {
+    let mut chunks = List[parquet.Chunk]()
+    for c in f.cols { chunks.push(c.chunk()) }
+    return match parquet.encode(chunks, codec) {
+        Ok(s)  => Ok(s)
+        Err(e) => Err(unreadable(e))
+    }
+}
+
+/// Writes the frame to dst as to_parquet makes it.
+pub fn (f: Frame) write_parquet[W: io.Writer](dst: mut W, codec: parquet.Codec = parquet.Codec.Snappy) -> Result[(), Error] {
+    let data = f.to_parquet(codec)?
+    return match dst.write(data) {
+        Ok(_)  => Ok(())
+        Err(e) => Err(Unreadable(why: e.message()))
+    }
+}

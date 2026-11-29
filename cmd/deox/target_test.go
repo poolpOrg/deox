@@ -61,6 +61,8 @@ func TestTriples(t *testing.T) {
 		"none/amd64":         {"x86_64-unknown-none", "x86_64-freestanding-none"},
 		"none/arm64":         {"aarch64-unknown-none", "aarch64-freestanding-none"},
 		"none/riscv64":       {"riscv64-unknown-none", "riscv64-freestanding-none"},
+		"none/arm":           {"thumbv7em-unknown-none-eabihf", "thumb-freestanding-eabihf"},
+		"none/riscv32":       {"riscv32-unknown-none", "riscv32-freestanding-none"},
 		"wasi/wasm32":        {"wasm32-wasip1", "wasm32-wasi"},
 		"android/amd64":      {"x86_64-linux-android29", ""},
 		"android/arm64":      {"aarch64-linux-android29", ""},
@@ -77,7 +79,7 @@ func TestTriples(t *testing.T) {
 		if tg.Triple() != w[0] || tg.ZigTriple() != w[1] {
 			t.Errorf("%s: triples %q and %q, want %q and %q", s, tg.Triple(), tg.ZigTriple(), w[0], w[1])
 		}
-		if want := map[bool]int{true: 32, false: 64}[tg.Arch == "wasm32"]; tg.PointerBits() != want || tg.SizeBits() != 64 {
+		if want := map[bool]int{true: 32, false: 64}[tg.Arch == "wasm32" || tg.Arch == "arm" || tg.Arch == "riscv32"]; tg.PointerBits() != want || tg.SizeBits() != 64 {
 			t.Errorf("%s: %d-bit pointers and a %d-bit size", s, tg.PointerBits(), tg.SizeBits())
 		}
 	}
@@ -506,7 +508,8 @@ func TestTargetErrors(t *testing.T) {
 		want []string
 	}{
 		{args: []string{"check", "-target", "plan9/amd64", "testdata/debug.dx"}, want: []string{`unknown operating system "plan9"`, "linux"}},
-		{args: []string{"build", "-target", "linux/riscv32", "testdata/debug.dx"}, want: []string{`unknown architecture "riscv32"`, "riscv64"}},
+		{args: []string{"build", "-target", "linux/mips", "testdata/debug.dx"}, want: []string{`unknown architecture "mips"`, "riscv64"}},
+		{args: []string{"build", "-target", "linux/riscv32", "testdata/debug.dx"}, want: []string{"riscv32 is built freestanding only", "none/riscv32"}},
 		{args: []string{"build", "-target", "linux", "testdata/debug.dx"}, want: []string{"is not OS/ARCH", "linux/arm64"}},
 		{args: []string{"check", "testdata/debug.dx"}, env: []string{"DEOX_ARCH=mips"}, want: []string{"DEOX_ARCH", `unknown architecture "mips"`}},
 		{args: []string{"test", "-target", f, "../../std/encoding/hex"}, want: []string{"deox test builds the tests and runs them", f, target.Host().String(), "android, through adb", "deox check -target " + f}},

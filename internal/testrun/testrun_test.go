@@ -379,11 +379,11 @@ func TestEffectsSanitizer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", backend, err, out.String())
 		}
-		if res.Passed != 1 || res.Failed != 2 {
-			t.Errorf("%s: want 1 passed, 2 failed; got %d, %d:\n%s", backend, res.Passed, res.Failed, out.String())
+		if res.Passed != 2 || res.Failed != 2 {
+			t.Errorf("%s: want 2 passed, 2 failed; got %d, %d:\n%s", backend, res.Passed, res.Failed, out.String())
 		}
 		for _, want := range []string{"FAIL a_lying_builtin_aborts", "effects: List.push is @noalloc, but it allocates", "ok   an_honest_one_runs",
-			"FAIL a_failing_assert_is_a_panic", "panic: a plain failure"} {
+			"FAIL a_failing_assert_is_a_panic", "panic: a plain failure", "ok   a_declared_c_function_runs"} {
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("%s: output lacks %q:\n%s", backend, want, out.String())
 			}

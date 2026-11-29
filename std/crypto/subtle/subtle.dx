@@ -63,6 +63,8 @@
 // the buffer it leaves, and when it is dropped, its whole capacity; and
 // the slot of a channel of secrets once its value is received.
 
+import "internal/ct"
+
 /// Whether a and b are the same bytes, in time that depends on their
 /// length alone, so that a comparison cannot tell where they differ.
 /// Strings of different lengths are unequal, and that answer is
@@ -71,7 +73,8 @@ pub fn equal(a: string, b: string) -> bool {
     if a.len() != b.len() { return false }
     let mut diff: u8 = 0
     for i in 0..a.len() { diff = diff | (a[i] ^ b[i]) }
-    return diff == 0
+    // The answer is public: the time spent on it is what must not be.
+    return ct.defined(diff == 0)
 }
 
 /// equal, over arrays or slices of bytes.
@@ -79,7 +82,7 @@ pub fn equal_bytes(a: []u8, b: []u8) -> bool {
     if a.len() != b.len() { return false }
     let mut diff: u8 = 0
     for i in 0..a.len() { diff = diff | (a[i] ^ b[i]) }
-    return diff == 0
+    return ct.defined(diff == 0)
 }
 
 // All ones when the low bit of pick is set and zero when it is not, by

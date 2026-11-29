@@ -76,6 +76,24 @@ __attribute__((weak)) void *memset(void *dst, int c, size_t n) {
 	return dst;
 }
 
+#if defined(__ARM_EABI__)
+/* The ARM EABI's names for the same, which clang calls on arm; a C
+ * library has them, libgcc does not. __aeabi_memset takes the length
+ * before the byte. */
+__attribute__((weak)) void __aeabi_memcpy(void *dst, const void *src, size_t n) { memcpy(dst, src, n); }
+__attribute__((weak)) void __aeabi_memcpy4(void *dst, const void *src, size_t n) { memcpy(dst, src, n); }
+__attribute__((weak)) void __aeabi_memcpy8(void *dst, const void *src, size_t n) { memcpy(dst, src, n); }
+__attribute__((weak)) void __aeabi_memmove(void *dst, const void *src, size_t n) { memmove(dst, src, n); }
+__attribute__((weak)) void __aeabi_memmove4(void *dst, const void *src, size_t n) { memmove(dst, src, n); }
+__attribute__((weak)) void __aeabi_memmove8(void *dst, const void *src, size_t n) { memmove(dst, src, n); }
+__attribute__((weak)) void __aeabi_memset(void *dst, size_t n, int c) { memset(dst, c, n); }
+__attribute__((weak)) void __aeabi_memset4(void *dst, size_t n, int c) { memset(dst, c, n); }
+__attribute__((weak)) void __aeabi_memset8(void *dst, size_t n, int c) { memset(dst, c, n); }
+__attribute__((weak)) void __aeabi_memclr(void *dst, size_t n) { memset(dst, 0, n); }
+__attribute__((weak)) void __aeabi_memclr4(void *dst, size_t n) { memset(dst, 0, n); }
+__attribute__((weak)) void __aeabi_memclr8(void *dst, size_t n) { memset(dst, 0, n); }
+#endif
+
 __attribute__((weak)) int memcmp(const void *a, const void *b, size_t n) {
 	const volatile unsigned char *x = a;
 	const unsigned char *y = b;
@@ -204,9 +222,67 @@ __attribute__((weak)) double copysign(double x, double y) {
 	return b.f;
 }
 
-/* sqrt is one instruction on every architecture, correctly rounded. */
+/* sqrt without a double-precision unit (a Cortex-M4, rv32imac), where
+ * the compiler's own would call sqrt: the mantissa m, made even in its
+ * exponent, shifted so that its root has 54 bits, root and remainder
+ * found two bits at a time; the 54th bit and the remainder round to
+ * nearest even. Correctly rounded, as the instructions are. */
+static double dx_sqrt_bits(double x) {
+	dx_bits b = { x };
+	int e = (int)((b.u >> 52) & 0x7ff);
+	if (e == 0x7ff || x <= 0) {
+		if (x == 0 || x != x || (e == 0x7ff && !(b.u >> 63))) return x; /* 0, -0, NaN, +inf */
+		dx_bits nan;
+		nan.u = UINT64_C(0x7ff8000000000000);
+		return nan.f;
+	}
+	uint64_t m = b.u & ((UINT64_C(1) << 52) - 1);
+	if (e == 0) {
+		while (!(m >> 52)) {
+			m <<= 1;
+			e--;
+		}
+		e++;
+	} else {
+		m |= UINT64_C(1) << 52;
+	}
+	e -= 1023;
+	if (e & 1) {
+		m <<= 1;
+		e--;
+	}
+	/* N = m * 2^54, in [2^106, 2^108): its root q in [2^53, 2^54). */
+	dx_w128 n = dx_w128_shl(dx_w128_of(m), 54);
+	uint64_t q = 0, r = 0;
+	for (int i = 63; i >= 0; i--) {
+		uint64_t two = (i >= 32 ? n.hi >> (2 * (i - 32)) : n.lo >> (2 * i)) & 3;
+		r = (r << 2) | two;
+		uint64_t t = (q << 2) | 1;
+		if (r >= t) {
+			r -= t;
+			q = (q << 1) | 1;
+		} else {
+			q <<= 1;
+		}
+	}
+	uint64_t mant = q >> 1;
+	if ((q & 1) && (r != 0 || (mant & 1))) mant++;
+	int exp = e / 2;
+	if (mant >> 53) {
+		mant >>= 1;
+		exp++;
+	}
+	dx_bits out;
+	out.u = ((uint64_t)(exp + 1023) << 52) | (mant & ((UINT64_C(1) << 52) - 1));
+	return out.f;
+}
+
+/* sqrt is one instruction where there is a double-precision unit,
+ * correctly rounded. */
 __attribute__((weak)) double sqrt(double x) {
-#if defined(__x86_64__)
+#if defined(DX_SOFT_SQRT) /* the soft one everywhere, for its test */
+	return dx_sqrt_bits(x);
+#elif defined(__x86_64__)
 	double r;
 	__asm__("sqrtsd %1, %0" : "=x"(r) : "x"(x));
 	return r;
@@ -218,8 +294,10 @@ __attribute__((weak)) double sqrt(double x) {
 	double r;
 	__asm__("fsqrt.d %0, %1" : "=f"(r) : "f"(x));
 	return r;
+#elif defined(__wasm__)
+	return __builtin_sqrt(x); /* f64.sqrt */
 #else
-	return __builtin_sqrt(x);
+	return dx_sqrt_bits(x);
 #endif
 }
 

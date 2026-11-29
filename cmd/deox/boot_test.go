@@ -121,7 +121,7 @@ func TestBoot(t *testing.T) {
 			case "arm64":
 				cflags = append(cflags, "-mgeneral-regs-only")
 			case "riscv64":
-				abi = append(abi, target.RiscvFreeFlags...)
+				abi = append(abi, target.FreeArchFlags(target.Target{OS: "none", Arch: "riscv64"})...)
 			}
 			hostObj, bootObj := filepath.Join(dir, c.arch+"-host.o"), filepath.Join(dir, c.arch+"-boot.o")
 			run("clang", append(append(abi, cflags...), "-c", filepath.Join(boot, "host.c"), "-o", hostObj)...)

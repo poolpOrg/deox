@@ -1,0 +1,16 @@
+// A handle asked for as another type panics (docs/gui.md).
+import "ffi"
+
+struct Counter {
+    n: int
+}
+
+struct Label {
+    text: string
+}
+
+fn main() {
+    let h = ffi.Handle[Counter].new(ref mut Counter{ n: 1 })
+    print("made")
+    discard ffi.Handle[Label].get(h.ptr())
+}
