@@ -7,7 +7,9 @@
  * answers on descriptor 4: "show N" and N bytes for each value an input
  * shows, then "ok" when the input ran, "err" when it failed through an
  * error, which it has printed, or "load TEXT" when it could not be
- * loaded.
+ * loaded. Before each answer, with DEOX_REPL_MARK in its environment,
+ * it writes a mark on its standard output and error, which the driver
+ * then reads through pipes: what came before the mark is the input's.
  *
  * An input that runs calls dx_repl_wait at its end, with the addresses
  * of the values the next input sees, so the next input runs inside it
@@ -39,9 +41,30 @@ static void dx_repl_write(const char *p, size_t n) {
 	}
 }
 
+/* Set when the driver reads the program's output (deox repl -json): a
+ * mark on each stream ends what an input wrote. */
+static int dx_repl_mark = -1;
+
+static void dx_repl_marks(void) {
+	static const char mark[] = "\x1e" "deox-repl\x1e";
+	if (dx_repl_mark < 0) dx_repl_mark = getenv("DEOX_REPL_MARK") != NULL;
+	if (!dx_repl_mark) return;
+	for (int fd = 1; fd <= 2; fd++) {
+		const char *p = mark;
+		size_t n = sizeof mark - 1;
+		while (n > 0) {
+			ssize_t w = write(fd, p, n);
+			if (w <= 0) break;
+			p += w;
+			n -= (size_t)w;
+		}
+	}
+}
+
 static void dx_repl_reply(const char *s) {
 	fflush(stdout);
 	fflush(stderr);
+	dx_repl_marks();
 	dx_repl_write(s, strlen(s));
 }
 

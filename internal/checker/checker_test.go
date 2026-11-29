@@ -48,47 +48,54 @@ func TestErrors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := map[int][]string{}
-			for i, line := range strings.Split(string(src), "\n") {
-				for _, m := range errorRe.FindAllStringSubmatch(line, -1) {
-					want[i+1] = append(want[i+1], m[1])
-				}
-			}
-			_, errs := Check(Config{StdRoot: stdRoot}, name, src)
-			got := map[int][]string{}
-			for _, e := range errs {
-				if e.File != name {
-					t.Errorf("error in another file: %v", e)
-					continue
-				}
-				got[e.Pos.Line] = append(got[e.Pos.Line], e.Msg)
-			}
-			for line, subs := range want {
-				for _, sub := range subs {
-					found := false
-					for _, msg := range got[line] {
-						if strings.Contains(msg, sub) {
-							found = true
-						}
-					}
-					if !found {
-						t.Errorf("line %d: expected an error containing %q, got %v", line, sub, got[line])
-					}
-				}
-			}
-			for line, msgs := range got {
-				for _, msg := range msgs {
-					matched := false
-					for _, sub := range want[line] {
-						if strings.Contains(msg, sub) {
-							matched = true
-						}
-					}
-					if !matched {
-						t.Errorf("line %d: unexpected error: %s", line, msg)
-					}
-				}
-			}
+			matchErrors(t, name, string(src), func() []*Error { _, errs := Check(Config{StdRoot: stdRoot}, name, src); return errs }())
 		})
+	}
+}
+
+// matchErrors holds the errors of the file name, whose source is src, to
+// its `// ERROR "substring"` comments: every error expected, and every
+// expectation met. An error in another file is one too many.
+func matchErrors(t *testing.T, name, src string, errs []*Error) {
+	t.Helper()
+	want := map[int][]string{}
+	for i, line := range strings.Split(src, "\n") {
+		for _, m := range errorRe.FindAllStringSubmatch(line, -1) {
+			want[i+1] = append(want[i+1], m[1])
+		}
+	}
+	got := map[int][]string{}
+	for _, e := range errs {
+		if e.File != name {
+			t.Errorf("error in another file: %v", e)
+			continue
+		}
+		got[e.Pos.Line] = append(got[e.Pos.Line], e.Msg)
+	}
+	for line, subs := range want {
+		for _, sub := range subs {
+			found := false
+			for _, msg := range got[line] {
+				if strings.Contains(msg, sub) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("line %d: expected an error containing %q, got %v", line, sub, got[line])
+			}
+		}
+	}
+	for line, msgs := range got {
+		for _, msg := range msgs {
+			matched := false
+			for _, sub := range want[line] {
+				if strings.Contains(msg, sub) {
+					matched = true
+				}
+			}
+			if !matched {
+				t.Errorf("line %d: unexpected error: %s", line, msg)
+			}
+		}
 	}
 }

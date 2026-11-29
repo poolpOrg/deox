@@ -129,7 +129,13 @@ Conversions between lane types follow §4.4 per lane: `v as Simd[f64, 4]`
 widens a `Simd[f32, 4]`, `f as Simd[i32, 4]` traps if any lane does not
 fit, and `Simd[i32, 4].truncate(x)` and `Simd[u8, 16].saturate(x)` are
 the named forms. `v.to_bits()` and `Simd[f32, 4].from_bits(u)` cross
-between a float's lanes and their bits.
+between a float's lanes and their bits, and `Simd[T, N].from_bits(v)`
+takes any `Simd` of the same width: the same bits under other lanes,
+in the order a little-endian target's memory holds them, which is every
+target's, so `Simd[u32, 4].from_bits(bytes)` reads a `Simd[u8, 16]` as
+four little-endian words and costs no instruction. That is what
+docs/hwcrypto.md's kernels need between a byte shuffle and the rounds;
+it was settled there, in its step 3, over a method of its own.
 
 ## Integer lanes and overflow
 
@@ -469,7 +475,9 @@ Each step stands alone, with its own test:
    product that only `fma` keeps, and the encodings against
    `f32.to_bits`, in `TestPrograms`, `TestLLVMBackend` and every
    lowering of `TestSimdLowerings`; by `TestSimdTraps` for an `abs` of
-   the minimum and sums that do not fit; and by err/simd.dx.
+   the minimum and sums that do not fit; and by err/simd.dx. Since
+   docs/hwcrypto.md's step 3, `from_bits` takes any `Simd` of the
+   same width, which ok/simd.dx's line of words from bytes holds.
 5. **The LLVM backend,** in internal/cgen/llvm*.go. Test: the programs
    of steps 2 to 4 in `TestLLVMBackend`, the same bits as the C backend.
 
@@ -579,12 +587,56 @@ Each step stands alone, with its own test:
 8. **mandelbrot and nbody** as above, nbody's pairs in `Simd[f64, 2]`
    or `4`. Test: `bench/suite.py`, which checks their output, and a
    section of bench/RESULTS.md against C, Rust and Zig.
+
+   *Done.* bench/mandelbrot/simd is `escape4` above, four pixels of a
+   row a vector and the row's last pixels one at a time;
+   bench/nbody/simd holds each body's position and velocity in a
+   `Simd[f64, 4]`, x, y, z and a zero, whose `reduce_sum` adds x and
+   y, then z and the zero, then the two, which is the scalar's
+   `(x + y) + z`. bench/suite.py builds a `bench/<name>/simd`
+   directory with each backend (`simd`, `simd-llvm`) and holds its
+   output to the others'. bench/RESULTS.md's section, on an Apple M5
+   with NEON: mandelbrot 2000 in 246 ms with the C backend and 277
+   ms with the LLVM one, against 879 and 1375 ms for the scalar
+   program and 1116 for C; nbody no faster than the scalar program,
+   0.22 against 0.19 s, since three coordinates fill three of four
+   lanes, which are two registers on NEON, and a distance is a sum
+   across them. There is no Rust or Zig in the section: neither was
+   on the machine.
 9. **Choosing at run time.** `@clones("x86-64-v3")` on a function, an
    attribute added to SYNTAX.md §16, compiles it for the baseline and
    for each level named; a call goes through a pointer the runtime sets
    from `cpuid` before `main`, so no version runs on a CPU that lacks
    it. It is not an ifunc, which only ELF has. Test: each version run
    under qemu's `-cpu`, with the same result.
+
+   *Done.* `@clones("x86-64-v2", "x86-64-v3", "x86-64-v4")`, any of
+   them once each, is checked in internal/checker/clones.go (a level
+   it does not know, one named twice, none, a non-literal, and
+   `@inline`, `@cpu` or `@kernel` beside it, are errors) and recorded
+   in `Info.Clones`. The C backend (internal/cgen/clones.go) writes
+   the body once under `NAME__base` and once a level under
+   `NAME__v3` and its kin, each with `target("arch=x86-64-v3")`, and
+   `NAME` itself forwards its arguments through `NAME__ptr`, which a
+   constructor sets before `main` to the copy of the highest level
+   named that the CPU has; until then it holds the baseline's. The
+   CPU's level is `dx_cpu_x86_level` (deox_core.c), its own `cpuid`
+   and `xgetbv` built for the baseline, which step 6's start-up check
+   now calls as well. All of it is under `DX_CPU_KERNELS` on x86-64:
+   on arm64, under tcc and in the portable form the function is
+   compiled once, as written, so the same source builds everywhere.
+   A method is cloned as a function is, and so is every instance of a
+   generic one. Under the LLVM backend a cloned function stays in the
+   C unit (`llKeepsInC`), as a `@cpu` one does. A `@nopanic` function
+   is compiled once: its entry is not the forwarder's. SYNTAX §16 has
+   the attribute. Tested by err/clones.dx; by `TestClonesC`, which
+   reads the copies, the pointer, the constructor's order and the
+   forwarding in the C for linux/amd64; by testdata/clones.dx in
+   `TestPrograms` and `TestLLVMBackend`, a cloned `mix` against the
+   same function without the attribute, bit for bit, and a cloned
+   method; and by `TestClones`, which runs it under qemu's `-cpu
+   qemu64`, `Nehalem`, `Haswell` and `max`, with each backend, to the
+   same output.
 
 ## Open questions
 

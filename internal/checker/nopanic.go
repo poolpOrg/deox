@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -147,6 +148,15 @@ func (e *effectsPass) trapCall(ef *effectFunc, x *ast.CallExpr) {
 	ci := c.info.Calls[x]
 	if ci == nil {
 		return
+	}
+	if missing := c.info.CpuTests[x]; missing != 0 && ci.Fn != nil {
+		names := CpuNames(missing)
+		under := make([]string, len(names))
+		for i, n := range names {
+			under[i] = "cpu." + n + "()"
+		}
+		ef.trap(x.At, fmt.Sprintf("calls %s, which tests the CPU first and panics if it lacks %s", ci.Fn.Name(), strings.Join(names, " or ")),
+			fmt.Sprintf("call it under if %s { }", strings.Join(under, " && ")))
 	}
 	switch ci.Kind {
 	case CallConversion:

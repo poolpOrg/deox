@@ -1,0 +1,85 @@
+// bench/nbody over portable vectors (docs/simd.md): a body's position
+// and velocity are each a Simd[f64, 4], x, y and z and a lane of zero,
+// so that the scalar program's three operations, one a coordinate, are
+// one. Each lane does the scalar's operation in its order, and the
+// squared distance, a sum over the lanes, adds them in the scalar's
+// order with the zero last, so the energies are the scalar's to the
+// last bit.
+import "os"
+import "strings"
+import "math"
+
+struct Body {
+    p: Simd[f64, 4]
+    v: Simd[f64, 4]
+    mass: f64
+}
+
+// A position or a velocity: x, y, z and the lane of zero.
+fn xyz(x: f64, y: f64, z: f64) -> Simd[f64, 4] {
+    return [x, y, z, 0.0] as Simd[f64, 4]
+}
+
+// The sum of the lanes, (x + y) + z: reduce_sum's tree adds x and y,
+// then z and the zero, which leaves z as it is, then the two.
+fn sum3(v: Simd[f64, 4]) -> f64 {
+    return v.reduce_sum()
+}
+let PI = 3.141592653589793
+let SOLAR_MASS = 4.0 * PI * PI
+let DAYS_PER_YEAR = 365.24
+
+fn advance(bodies: mut [5]Body, dt: f64) {
+    for i in 0..5 as size {
+        for j in (i + 1)..5 as size {
+            let d = bodies[i].p - bodies[j].p
+            let d2 = sum3(d * d)
+            let mag = dt / (d2 * math.sqrt(d2))
+            let mj = bodies[j].mass * mag
+            let mi = bodies[i].mass * mag
+            bodies[i].v = bodies[i].v - d * Simd[f64, 4].splat(mj)
+            bodies[j].v = bodies[j].v + d * Simd[f64, 4].splat(mi)
+        }
+    }
+    let vdt = Simd[f64, 4].splat(dt)
+    for i in 0..5 as size {
+        bodies[i].p = bodies[i].p + vdt * bodies[i].v
+    }
+}
+
+fn energy(bodies: [5]Body) -> f64 {
+    let mut e = 0.0
+    for i in 0..5 as size {
+        let b = bodies[i]
+        e += 0.5 * b.mass * sum3(b.v * b.v)
+        for j in (i + 1)..5 as size {
+            let d = b.p - bodies[j].p
+            e -= b.mass * bodies[j].mass / math.sqrt(sum3(d * d))
+        }
+    }
+    return e
+}
+
+fn offset_momentum(bodies: mut [5]Body) {
+    let mut m = Simd[f64, 4].splat(0.0)
+    for i in 0..5 as size {
+        m += bodies[i].v * Simd[f64, 4].splat(bodies[i].mass)
+    }
+    bodies[0].v = -m / Simd[f64, 4].splat(SOLAR_MASS)
+}
+
+fn main() {
+    let args = os.args()
+    let n = strings.parse_int(args.get(1) or "5000000") or 5000000
+    let mut bodies: [5]Body = [
+        Body{ p: xyz(0.0, 0.0, 0.0), v: xyz(0.0, 0.0, 0.0), mass: SOLAR_MASS },
+        Body{ p: xyz(4.84143144246472090e+00, -1.16032004402742839e+00, -1.03622044471123109e-01), v: xyz(1.66007664274403694e-03 * DAYS_PER_YEAR, 7.69901118419740425e-03 * DAYS_PER_YEAR, -6.90460016972063023e-05 * DAYS_PER_YEAR), mass: 9.54791938424326609e-04 * SOLAR_MASS },
+        Body{ p: xyz(8.34336671824457987e+00, 4.12479856412430479e+00, -4.03523417114321381e-01), v: xyz(-2.76742510726862411e-03 * DAYS_PER_YEAR, 4.99852801234917238e-03 * DAYS_PER_YEAR, 2.30417297573763929e-05 * DAYS_PER_YEAR), mass: 2.85885980666130812e-04 * SOLAR_MASS },
+        Body{ p: xyz(1.28943695621391310e+01, -1.51111514016986312e+01, -2.23307578892655734e-01), v: xyz(2.96460137564761618e-03 * DAYS_PER_YEAR, 2.37847173959480950e-03 * DAYS_PER_YEAR, -2.96589568540237556e-05 * DAYS_PER_YEAR), mass: 4.36624404335156298e-05 * SOLAR_MASS },
+        Body{ p: xyz(1.53796971148509165e+01, -2.59193146099879641e+01, 1.79258772950371181e-01), v: xyz(2.68067772490389322e-03 * DAYS_PER_YEAR, 1.62824170038242295e-03 * DAYS_PER_YEAR, -9.51592254519715870e-05 * DAYS_PER_YEAR), mass: 5.15138902046611451e-05 * SOLAR_MASS },
+    ]
+    offset_momentum(&bodies)
+    print(f"{energy(bodies):.9f}")
+    for _ in 0..n { advance(&bodies, 0.01) }
+    print(f"{energy(bodies):.9f}")
+}

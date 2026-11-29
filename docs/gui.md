@@ -347,6 +347,14 @@ Each step stands alone, with its own test:
    the formatter and the tree-sitter grammar are unchanged.
 3. **`deox build -gui`.** In `cmd/deox`, SPEC §10. Test: the
    windows-cross job checks the subsystem in the PE header.
+
+   *Done.* `-gui` adds `-mwindows` to the link of a Windows program,
+   and to the executable's cache key; for another system it adds
+   nothing. With `-buildmode=c-archive` or `c-shared` it is refused,
+   since the host's link decides. Tests: `TestWindowsGUI`, run by the
+   windows-cross job, reads the PE header
+   with `debug/pe`: the console subsystem without the flag, the GUI
+   one with it. `TestGUILibraryRefused` covers the refusal.
 4. **`ffi.Handle[T]`.** In `std/ffi`. Test: std/ffi's tests (a round
    trip through a C callback, a dropped handle and a wrong type each
    panic), and `examples/callbacks.dx` given a context.

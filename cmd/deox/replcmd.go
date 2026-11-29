@@ -15,8 +15,12 @@ import (
 // directory, so a module's packages are there as well as the standard
 // library's.
 func replCommand(args []string, in *os.File, out, errs io.Writer) int {
+	asJSON := len(args) > 0 && args[0] == "-json"
+	if asJSON {
+		args = args[1:]
+	}
 	if len(args) > 0 {
-		fmt.Fprintf(errs, "deox repl takes no argument; got %s\nusage: deox repl\n", args[0])
+		fmt.Fprintf(errs, "deox repl takes no argument but -json; got %s\nusage: deox repl [-json]\n", args[0])
 		return 2
 	}
 	dir, err := os.Getwd()
@@ -28,6 +32,28 @@ func replCommand(args []string, in *os.File, out, errs io.Writer) int {
 	cc, why := repl.HostCompiler(cacheDir())
 	if why == nil && !tgt.IsHost() {
 		why = fmt.Errorf("the session runs on this machine, and -target names %s", tgt)
+	}
+	if why == nil && asJSON {
+		// The program's output is read and sent as replies.
+		s.Start(cc, os.Stdout, os.Stderr)
+		s.Capture()
+		// A notebook interrupts its kernel's process group: the driver
+		// lives on, and the input is interrupted. A handler rather than
+		// an ignored signal, which the host would inherit.
+		intr := make(chan os.Signal, 1)
+		signal.Notify(intr, os.Interrupt)
+		defer signal.Stop(intr)
+		go func() {
+			for range intr {
+				s.Interrupt()
+			}
+		}()
+		repl.RunJSON(s, in, out, nil)
+		return 0
+	}
+	if asJSON {
+		repl.RunJSON(s, in, out, why)
+		return 0
 	}
 	if why == nil {
 		// The host's output is the terminal's, or the file's, as a
