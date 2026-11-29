@@ -371,6 +371,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if err := tc.preflight(dir); err != nil {
 		fatal(err)
 	}
+	if ll != "" {
+		tc = tc.withCCHeaders()
+	}
 	cc := tc.cc[0]
 	if !debug && !profile && tc.needsFramePointers() {
 		// Where a panic has nothing but the frame-pointer chain to find
