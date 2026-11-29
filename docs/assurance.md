@@ -1,6 +1,6 @@
 # Cryptographic assurance: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
 built" are done; the rest is not built. It is written to find out what the standard library's cryptography can show
 an auditor before one is hired: which published vectors run over
 which primitive, what is measured of time and what is checked of the
@@ -466,6 +466,32 @@ Each step is one pull request, with its tests:
    piece 4's last kind, skipped as `TestPublicKeyOpenSSL` is where
    there is no libcrypto to link. Test: their corpora, which hold the
    edge cases of the vector files as seeds.
+
+   *Done.* std/crypto/pkey/differential_test.dx, in `pkey` because it
+   links libcrypto already: its tests are skipped where there is none,
+   and the file binds what `pkey.dx` does not, EVP's one-shot digest,
+   `HMAC`, `PKCS5_PBKDF2_HMAC`, HKDF through `EVP_PKEY_CTX`, the AEAD
+   cipher contexts and raw X25519 and Ed25519 keys. Seven fuzz
+   functions, each panicking on the first difference with both
+   answers in hex: `digests_agree` (SHA-1, the six SHA-2, the four
+   SHA-3), `hmac_agrees` (over SHA-1, SHA-256, SHA-384, SHA-512 and
+   SHA3-256), `hkdf_agrees` (over SHA-256 and SHA-512, up to 160
+   bytes; libcrypto refuses a key of no bytes, which std derives from,
+   so that input is left out), `pbkdf2_agrees` (over SHA-1 and SHA-256,
+   1 to 4 iterations), `aead_agrees` (AES-128-GCM, AES-256-GCM and
+   ChaCha20-Poly1305: the sealed bytes, ciphertext and tag),
+   `x25519_agrees` (the public key, and the shared secret with a peer of
+   any 32 bytes, where both must agree or both refuse) and
+   `ed25519_agrees` (the public key, and the signature byte for byte:
+   Ed25519 is deterministic). Their seeds are the vector files' edge
+   cases: lengths around SHA-2's blocks and SHA-3's rates, HMAC keys
+   shorter and longer than a block, Wycheproof's X25519 peers of low
+   order, past the field and with the top bit set, and RFC 8032's first
+   two seeds. Each was fuzzed for a minute on a desk against OpenSSL
+   4.1, 13,000 to 35,000 runs; nothing differed. SHAKE, KMAC, BLAKE2
+   and XChaCha20 are left out: EVP's one-shot digest has no output
+   length for a XOF, OpenSSL has no KMAC or BLAKE2 of the lengths std
+   takes behind the same call, and no XChaCha20.
 6. **`@ct_test` coverage.** Waits for docs/secrets.md step 5. A
    `@ct_test` for each promise of piece 3, and `TestCtCoverage`.
    Test: `deox test -ct` over std/crypto passing on a quiet machine,
