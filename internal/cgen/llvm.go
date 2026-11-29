@@ -2183,8 +2183,28 @@ func (l *llGen) coerce(v llVal, want types.Type) llVal {
 
 func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
 	if lit := l.g.info.Literals[e]; lit != nil {
-		l.g.literalNotYet(lit)
-		return llVal{t: lit.Type, v: "zeroinitializer"}
+		// The object the C unit defines: read in place where the type
+		// is trivial, copied into a temporary of its own where it owns
+		// something, as genLiteral does.
+		name, ok := l.g.literalGlobal(lit, true)
+		if !ok {
+			return llVal{t: types.Typ[types.Invalid], v: "undef"}
+		}
+		t := lit.Type
+		if l.isScalar(t) {
+			l.declare(name, fmt.Sprintf("@%s = external global %s", name, l.mem(t)))
+		} else {
+			l.declare(name, fmt.Sprintf("@%s = external global i8", name))
+		}
+		if isTrivial(t) {
+			return llVal{t: t, v: l.load(t, "@"+name), place: true}
+		}
+		out := l.allocaFor(t, "lit")
+		l.emit("call void @%s(ptr %s, ptr @%s)", l.copyBridge(t), out, name)
+		if l.isScalar(t) {
+			return llVal{t: t, v: l.load(t, out), tmp: l.newTemp(t, out)}
+		}
+		return llVal{t: t, v: out, tmp: l.newTemp(t, out)}
 	}
 	if l.g.info.XlTemps[e] {
 		if _, fs := e.(*ast.FString); !fs {
