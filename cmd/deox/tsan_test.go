@@ -16,7 +16,8 @@ import (
 // nothing. Before, every task switch read as one thread touching
 // another's stack, and every lock a parked task held as unlocked by
 // the wrong thread. The second has a race, two tasks bumping one word
-// of C memory, and it is reported, between the two tasks.
+// of C memory, and it is reported, between the two tasks. Last, the
+// tests of std/sync run under it and pass with nothing reported.
 func TestThreadSanitizerSeesTasks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the runtime under a sanitizer")
@@ -56,6 +57,16 @@ func TestThreadSanitizerSeesTasks(t *testing.T) {
 	text := string(out)
 	if err == nil || !strings.Contains(text, "WARNING: ThreadSanitizer: data race") || !strings.Contains(text, "bump") {
 		t.Fatalf("the race between two tasks was not reported: %v\n%s", err, text)
+	}
+	// std/sync's own tests: contended locks, waits, a lock that starves.
+	// Before the fiber switches were left out of the instrumentation
+	// they crashed in the sanitizer's shadow call stack, which the
+	// programs above happened not to.
+	cmd := exec.Command(driver(t), "test", filepath.Join(std, "sync"))
+	cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=thread -g")
+	out, err = cmd.CombinedOutput()
+	if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "ok: ") {
+		t.Errorf("std/sync under ThreadSanitizer: %v\n%s", err, out)
 	}
 }
 
