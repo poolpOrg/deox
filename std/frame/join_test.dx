@@ -1,0 +1,146 @@
+import "math/decimal"
+
+struct L {
+    pub k: Option[i64]
+    pub s: string
+    pub v: i64
+}
+
+struct R {
+    pub k: Option[i64]
+    pub s: string
+    pub w: Option[f64]
+}
+
+fn lefts() -> List[L] {
+    let mut out = List[L]()
+    let mut g = Lcg{ s: 9 }
+    for i in 0..40 as size {
+        out.push(L{ k: if i % 9 == 4 { None } else { Some((g.next() % 8) as i64) }, s: if g.next() % 2 == 0 { "a" } else { "b" }, v: i as i64 })
+    }
+    return out
+}
+
+fn rights() -> List[R] {
+    let mut out = List[R]()
+    let mut g = Lcg{ s: 10 }
+    for i in 0..25 as size {
+        out.push(R{ k: if i % 7 == 2 { None } else { Some((g.next() % 10) as i64) }, s: if g.next() % 3 == 0 { "a" } else { "b" }, w: if i % 5 == 0 { None } else { Some(i as f64) } })
+    }
+    return out
+}
+
+fn same_key(a: Option[i64], b: Option[i64]) -> bool {
+    return match (a, b) {
+        (Some(x), Some(y)) => x == y
+        _                  => false
+    }
+}
+
+struct Joined {
+    pub k: Option[i64]
+    pub s: string
+    pub v: i64
+    pub s_right: Option[string]
+    pub w: Option[f64]
+}
+
+@test fn each_how_against_nested_loops() -> Result[(), Error] {
+    let ls = lefts()
+    let rs = rights()
+    let f = from_rows[L](ls)?
+    let g = from_rows[R](rs)?
+    let inner = f.join(g, ["k"])?.rows[Joined]()?
+    let left = f.join(g, ["k"], how: How.Left)?.rows[Joined]()?
+    let semi = f.join(g, ["k"], how: How.Semi)?.rows[L]()?
+    let anti = f.join(g, ["k"], how: How.Anti)?.rows[L]()?
+    let mut ni: size = 0
+    let mut nl: size = 0
+    let mut ns: size = 0
+    let mut na: size = 0
+    for l in ls {
+        let mut any = false
+        for r in rs {
+            if same_key(l.k, r.k) {
+                any = true
+                let x = inner[ni]
+                assert(x.v == l.v && (x.s_right or "?") == r.s && x.w == r.w && x.s == l.s, f"inner row {ni}")
+                let y = left[nl]
+                assert(y.v == l.v && (y.s_right or "?") == r.s && y.w == r.w, f"left row {nl}")
+                ni += 1
+                nl += 1
+            }
+        }
+        if any {
+            assert(semi[ns].v == l.v, f"semi row {ns}")
+            ns += 1
+        } else {
+            let y = left[nl]
+            assert(y.v == l.v && y.w.is_none() && y.s_right.is_none(), f"left row {nl}, unmatched")
+            nl += 1
+            assert(anti[na].v == l.v, f"anti row {na}")
+            na += 1
+        }
+    }
+    assert(ni == inner.len() && nl == left.len() && ns == semi.len() && na == anti.len(), f"{inner.len()} {left.len()} {semi.len()} {anti.len()} rows where the loops give {ni} {nl} {ns} {na}")
+    assert(ni > ls.len() / 2 && na > 0, "keys repeated on both sides, and rows that match nothing")
+    // A null key matches nothing, a null on the other side included.
+    let nulls = f.filter(col("k").is_null())?
+    assert(nulls.join(g, ["k"])?.height() == 0 && nulls.join(g, ["k"], how: How.Anti)?.height() == nulls.height(), "null keys")
+    let left_frame = f.join(g, ["k"], how: How.Left)?
+    assert(left_frame.columns()[3] == "s_right" && left_frame.width() == 5, "the _right suffix, and one k")
+    let w = left_frame.column("w")?
+    assert(w.null_count() > 0, "nulls for the unmatched")
+    return Ok(())
+}
+
+struct Both {
+    pub k: Option[i64]
+    pub s: string
+    pub v: i64
+    pub w: Option[f64]
+}
+
+@test fn two_keys() -> Result[(), Error] {
+    let ls = lefts()
+    let rs = rights()
+    let j = from_rows[L](ls)?.join(from_rows[R](rs)?, ["k", "s"])?.rows[Both]()?
+    let mut n: size = 0
+    for l in ls {
+        for r in rs {
+            if same_key(l.k, r.k) && l.s == r.s {
+                assert(j[n].v == l.v && j[n].w == r.w && j[n].s == l.s, f"row {n}")
+                n += 1
+            }
+        }
+    }
+    assert(n == j.len() && n > 0, f"{j.len()} rows where the loop gives {n}")
+    return Ok(())
+}
+
+@test fn join_errors() -> Result[(), Error] {
+    let f = from_rows[L](lefts())?
+    let g = from_rows[R](rights())?
+    let cases = [
+        (g.with_column("k", col("k").cast_f64())?, ["k"], "frame: join key \"k\" is i64 here and f64 in the other frame; give them one type, as with_column(\"k\", col(\"k\").cast_f64()) on this one"),
+        (g.copy(), ["v"], "frame: no column \"v\"; the columns are k, s, w"),
+        (g.copy(), ["w"], "frame: no column \"w\"; the columns are k, s, v"),
+        (g.with_column("s_right", lit_i64(1))?, ["k"], "frame: two columns named \"s_right\"; rename one first"),
+    ]
+    for (other, on, want) in cases {
+        match f.join(other, on) {
+            Ok(_)  => panic(want)
+            Err(e) => assert(e.message() == want, e.message())
+        }
+    }
+    match f.join(g, []) {
+        Ok(_)  => panic("a join on nothing")
+        Err(e) => assert(e.message() == "frame: a join on no columns; name the key columns in on", e.message())
+    }
+    let d = f.with_column("k", col("k").cast_dec(2, decimal.Rounding.HalfEven))?
+    match d.join(g.with_column("k", col("k").cast_dec(1, decimal.Rounding.HalfEven))?, ["k"]) {
+        Ok(_)  => panic("decimals of two scales")
+        Err(e) => assert(e.message() == "frame: join key \"k\" is decimal[38,2] here and decimal[38,1] in the other frame; give them one type, as with_column(\"k\", col(\"k\").cast_dec(1, decimal.Rounding.HalfEven)) on this one", e.message())
+    }
+    return Ok(())
+}
