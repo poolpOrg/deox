@@ -11,6 +11,7 @@ package cgen
 // rounds once in the runtime (round to odd at 24 bits first).
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -206,6 +207,20 @@ func (l *llGen) halfBinary(op token.Kind, x, y llVal, bt *types.Basic, t types.T
 // halfNeg is -v: the sign bit flipped, as for any float.
 func (l *llGen) halfNeg(v llVal, t types.Type) llVal {
 	r := l.tmp()
-	l.emit("%s = xor i16 %s, -32768", r, v.v)
+	l.emit("%s = xor i16 %s, %s", r, v.v, l.halfMask(0x8000))
 	return llVal{t: t, v: r}
+}
+
+// halfMask is k, a mask of the sign bits of an i16. On arm64 it is
+// hidden from the optimiser, which would make the mask of bits that
+// are also a half into fneg or fabs, and arm64 without fullfp16
+// computes those in f32, quieting a signaling NaN.
+func (l *llGen) halfMask(k int) string {
+	if !l.halfNative() {
+		return fmt.Sprint(int16(k))
+	}
+	c, r := l.tmp(), l.tmp()
+	l.emit("%s = call i32 asm \"\", \"=r,0\"(i32 %d)", c, k)
+	l.emit("%s = trunc i32 %s to i16", r, c)
+	return r
 }
