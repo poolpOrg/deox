@@ -301,6 +301,10 @@ var stdRoots = map[string]map[Cap]string{
 		CapClock: `local_offset unix_nanos`,
 		0:        `now sleep_ns sleep_or_ns`,
 	},
+	"units": {
+		// name is a constant string the checker computes.
+		0: `name`,
+	},
 	"volatile": {
 		0: `read write`,
 	},
