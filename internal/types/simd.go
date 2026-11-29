@@ -41,7 +41,7 @@ func SimdShape(t Type) (lane *Basic, n int64, ok bool) {
 // of 128 bits.
 func IsLaneType(b *Basic) bool {
 	switch b.Kind {
-	case I8, I16, I32, I64, U8, U16, U32, U64, F32, F64:
+	case I8, I16, I32, I64, U8, U16, U32, U64, F16, BF16, F32, F64:
 		return len(b.Unit) == 0
 	}
 	return false
@@ -52,7 +52,7 @@ func LaneBits(b *Basic) int64 {
 	switch b.Kind {
 	case I8, U8:
 		return 8
-	case I16, U16:
+	case I16, U16, F16, BF16:
 		return 16
 	case I32, U32, F32:
 		return 32

@@ -171,6 +171,21 @@ func testComputedData(t *testing.T) {
 	if init := staticInit(c, "root2"); init != "1.4142135623730951" {
 		t.Errorf("root2 is %q, not the double nearest the square root of 2", init)
 	}
+	// The heap (step 5): strings, lists and a box, each read-only
+	// data, the items of a list in an array of their own.
+	c = generateFile(t, "../checker/testdata/ok/evalheap.dx", "", nil)
+	body = initBody(t, c, "dxg_init")
+	for _, name := range []string{"ws", "entries", "sq", "greeting"} {
+		if staticInit(c, name) == "" || strings.Contains(body, "dxg_"+name+" = ") {
+			t.Errorf("%s is not computed by the compiler", name)
+		}
+	}
+	if init := staticInit(c, "ws"); !regexp.MustCompile(`^\{ \(dx_string \*\)dxi_\d+, 6, 6 \}$`).MatchString(init) {
+		t.Errorf("ws is not a list over static items: %s", init)
+	}
+	if !regexp.MustCompile(`(?m)^static \S+ dxb_\d+ = \{ \{ 1, DX_IMMORTAL, 0, 0 \}, `).MatchString(c) || strings.Contains(body, "dxg_pair = ") {
+		t.Errorf("pair is not an immortal box in static data")
+	}
 	c = generateFile(t, "../checker/testdata/ok/powers.dx", "", nil)
 	body = initBody(t, c, "dxg_init")
 	for _, name := range []string{"built", "built_u", "built_none"} {

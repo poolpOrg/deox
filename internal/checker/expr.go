@@ -934,6 +934,9 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			// What made it invalid was reported where it was declared.
 			return c.invalidOp(e.At)
 		}
+		if len(c.scopes.holds) > 0 {
+			c.scopeUse(o, e.At, false)
+		}
 		if _, ok := o.Type.(*types.FieldHandle); ok {
 			c.errorf(e.At, "%s is a field handle, not a value: use %s.name, %s.index, %s.get(v) or %s.tag(key)", e.Name, e.Name, e.Name, e.Name, e.Name)
 			return c.invalidOp(e.At)
@@ -2935,6 +2938,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 		if isGPU(callee.fn, "Device", "run") && callee.recv != nil {
 			return c.kernelRun(callee, e, want)
 		}
+		if f := callee.fn; f != nil && f.Builtin && f.Pkg != nil && f.Pkg.Path == "units" && f.Name() == "name" {
+			return c.unitName(e)
+		}
 		op := c.callSig(callee, e, want)
 		c.scopeCall(callee, e, op)
 		return op
@@ -3952,8 +3958,10 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				// one does (spawn.go).
 				spawning := c.spawning
 				c.spawning, c.startingTask = true, true
+				c.startScope, c.startInLoop = c.startedOn(callee)
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
 				c.spawning, c.startingTask = spawning, false
+				c.startScope, c.startInLoop = nil, false
 			} else {
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
 			}
@@ -4182,6 +4190,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	c.checkMmioAt(callee.fn, binds, e.At)
 	if gpuAtomic(callee.fn) {
 		c.checkGPUAtomic(callee.fn, binds, e.At)
+	}
+	if gpuFast(callee.fn) {
+		c.checkGPUFast(callee.fn, binds, e.At)
 	}
 	c.checkCallConflicts(callee, asig, ops, bound)
 	c.holdCall(e, callee, asig, ops, bound, recvChg, opChg)
@@ -5178,9 +5189,11 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	escaping := c.escaping
 	spawning := c.spawning
 	startingTask := c.startingTask
+	startScope, startInLoop := c.startScope, c.startInLoop
 	c.escaping = true
 	c.spawning = false
 	c.startingTask = false
+	c.startScope, c.startInLoop = nil, false
 	var wsig *types.Signature
 	if want != nil {
 		wsig, _ = types.Underlying(want).(*types.Signature)
@@ -5281,6 +5294,9 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		}
 		if !escaping {
 			c.checkNotMoved(v, pos)
+			continue
+		}
+		if startingTask && startScope != nil && c.scopeBorrow(ci, startScope, v, pos, fs.mutated[v], startInLoop, outer.depth) {
 			continue
 		}
 		if v.Borrowed || (v.IsParam && v.Mode != ast.Own && !types.IsTrivial(v.Type)) {

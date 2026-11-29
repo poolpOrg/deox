@@ -112,6 +112,13 @@ dx_string dx_rt_local_addr(int fd);
 /* runtime/sim: the bounds of the simulated network's latencies, in
  * nanoseconds; nothing outside the simulator. */
 void dx_rt_sim_latency(int64_t lo, int64_t hi);
+void dx_rt_sim_net_faults(double reset, double partial_read);
+void dx_rt_sim_partition(dx_string a, dx_string b);
+void dx_rt_sim_heal(void);
+void dx_rt_sim_disk(double error, double short_write, double fsync);
+bool dx_rt_sim_buggify(void); /* false outside the simulator */
+dx_int dx_rt_sim_host_enter(dx_string name); /* returns the host to give back to _leave */
+void dx_rt_sim_host_leave(dx_int old);
 
 /* os: positioned I/O, metadata, locks, directories (deox.c keeps them in
  * one block). Each returns 0, else errno. */

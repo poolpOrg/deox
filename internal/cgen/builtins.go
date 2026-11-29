@@ -679,6 +679,20 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_dump_tasks();"
 	case "sim..set_latency":
 		body = "dx_rt_sim_latency(p_min, p_max);"
+	case "sim..set_net_faults":
+		body = "dx_rt_sim_net_faults(p_reset, p_partial_read);"
+	case "sim..set_partition":
+		body = "dx_rt_sim_partition(p_a, p_b);"
+	case "sim..heal_all":
+		body = "dx_rt_sim_heal();"
+	case "sim..set_disk":
+		body = "dx_rt_sim_disk(p_error, p_short_write, p_fsync);"
+	case "sim..buggify":
+		body = "return dx_rt_sim_buggify();"
+	case "sim..host_enter":
+		body = "return dx_rt_sim_host_enter(p_name);"
+	case "sim..host_leave":
+		body = "dx_rt_sim_host_leave(p_old);"
 	case "ffi..as_ptr":
 		body = fmt.Sprintf("return (%s)p_p;", g.cType(sig.Result))
 	case "ffi..as_void":
@@ -689,6 +703,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return (dx_size)(uintptr_t)p_p;"
 	case "gpu..size_of":
 		body = "(void)p_p; return (dx_size)sizeof(*p_p);"
+	case "gpu..fast_div":
+		body = "return p_a / p_b;"
+	case "gpu..fast_sqrt":
+		if b, ok := sig.Result.(*types.Basic); ok && b.Kind == types.F32 {
+			body = "return __builtin_sqrtf(p_x);"
+		} else {
+			body = "return __builtin_sqrt(p_x);"
+		}
 	case "gpu.Device.run":
 		// Each call is a dispatch emitted where it is written
 		// (kernel.go); the function itself is never called.

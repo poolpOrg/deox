@@ -103,6 +103,11 @@ struct Core {
     // Whether the device computes on 64-bit integers, which a
     // kernel's index is (shaderInt64, enabled when it does).
     int64: bool
+    // Whether it computes on f64s (shaderFloat64, enabled when it
+    // does), and whether the program accepted that its floats may
+    // flush a subnormal to zero (open_flushing).
+    float64: bool
+    flushing: bool
 }
 
 fn (c: own Core) drop() {
@@ -128,7 +133,7 @@ struct Candidate {
 // A Core of an instance and nothing else yet.
 fn core_of(inst: *mut VkInstance_T) -> Core {
     unsafe {
-        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false }
+        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false, float64: false, flushing: false }
     }
 }
 
@@ -240,6 +245,18 @@ pub fn open() -> Result[Device, Error] {
     return open_device(None)
 }
 
+/// The device open takes, for kernels that compute on floats, which
+/// accepts that it may flush a subnormal float to zero, in an operand
+/// or a result, as many GPUs do, Mesa's lavapipe among them: SPEC §4.3
+/// gives a float one result on every target, and a subnormal is where
+/// such a device's differs. Without it a Vulkan device runs no float
+/// kernel (docs/gpu.md).
+pub fn open_flushing() -> Result[Device, Error] {
+    let d = open_device(None)?
+    d.core.flushing = true
+    return Ok(d)
+}
+
 /// The device of that name, as devices() lists it.
 pub fn open_named(name: string) -> Result[Device, Error] {
     return open_device(Some(name.copy()))
@@ -267,6 +284,8 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
         let mut want = VkPhysicalDeviceFeatures()
         want.shaderInt64 = have.shaderInt64
         core.int64 = have.shaderInt64 != 0
+        want.shaderFloat64 = have.shaderFloat64
+        core.float64 = have.shaderFloat64 != 0
         let mut dci = VkDeviceCreateInfo{
             sType: VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
             pNext: nil,
@@ -311,7 +330,13 @@ fn (d: Device) is_cpu() -> bool {
 // binding 0 and the arguments binding 1; when a check failed, its site
 // and the invocation are in the status, and the program panics with
 // them, as the check would have on the processor.
-fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, n: size, buffers: []Binding, sites: []string) -> Result[(), Error] {
+fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, n: size, buffers: []Binding, sites: []string, floats: bool, float64: bool) -> Result[(), Error] {
+    if floats && !d.core.flushing {
+        return Err(Error.Unsupported(why: "a kernel on floats runs on a device opened with gpu.open_flushing(), which accepts that the device may flush a subnormal float to zero; gpu.cpu() runs it as the processor does"))
+    }
+    if float64 && !d.core.float64 {
+        return Err(Error.Unsupported(why: f"{d.core.name} has no f64s (shaderFloat64): compute in f32, or run the kernel on gpu.cpu()"))
+    }
     if !d.core.int64 {
         return Err(Error.Unsupported(why: f"{d.core.name} has no 64-bit integers (shaderInt64), and a kernel's index is a size: run it on gpu.cpu()"))
     }
@@ -727,6 +752,18 @@ pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32
 // u32 or i32, which every device has atomics of; arithmetic wraps, as
 // the instruction does. On gpu.cpu() the invocations run one after
 // another, and these are the plain operations.
+
+// ---------------------------------------------------------------------
+// The device's own float operations
+
+/// a / b as the device divides: on a Vulkan device within the 2.5 ULP
+/// Vulkan allows, faster than a kernel's /, which is correctly rounded
+/// there; on the processor, a / b. T is f32 or f64.
+@noalloc @nopanic @noblock @builtin pub fn fast_div[T: float](a: T, b: T) -> T
+/// The square root of x as the device takes it: on a Vulkan device
+/// what its driver makes it, faster than math.sqrt, which is correctly
+/// rounded there; on the processor, math.sqrt(x). T is f32 or f64.
+@noalloc @nopanic @noblock @builtin pub fn fast_sqrt[T: float](x: T) -> T
 
 /// Adds v to xs[k]; what xs[k] was.
 @noalloc @noblock @builtin pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -> T

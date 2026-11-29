@@ -26,6 +26,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// staticN numbers the objects frozen values are laid out in:
+	// the items of a list, a box.
+	staticN int
 	// effects builds for the sanitizer of `deox test -effects`
 	// (effects.go): every function declared with an effect is entered
 	// through a C entry that tells the runtime so.

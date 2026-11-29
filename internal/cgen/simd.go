@@ -37,6 +37,9 @@ func (g *Gen) simdDef(n *types.Named, name string) string {
 		lane = types.MaskLane(lane)
 	}
 	lt := g.cType(lane)
+	if lane.IsHalf() {
+		return halfSimdDef(lt, name, count)
+	}
 	ls := types.LaneBits(lane) / 8
 	return fmt.Sprintf("\n#if DX_SIMD_VECTORS\ntypedef %s %s_v __attribute__((vector_size(%d), aligned(%d)));\nstruct %s { %s_v a; };\n#else\nstruct %s { %s a[%d]; };\n#endif\n",
 		lt, name, ls*count, ls, name, name, name, lt, count)
@@ -136,7 +139,12 @@ func (g *Gen) simdBuiltin(inst *fnInst, recv, name string) string {
 			return loop(fmt.Sprintf("if (self.a[i]) return %s;", g.optSome(rt, "i"))) + fmt.Sprintf("\n\treturn %s;", g.optNone(rt))
 		case "choose":
 			rst := g.cType(g.subst(sig.Result))
-			vec := fmt.Sprintf("%s sv_ m_ = (sv_)self.a; r.a = (__typeof__(r.a))(((sv_)p_a.a & m_) | ((sv_)p_b.a & ~m_));", vtypes)
+			// A Simd of 16-bit floats is its vector of bits as v.
+			f := "a"
+			if lane.IsHalf() {
+				f = "v"
+			}
+			vec := fmt.Sprintf("%s sv_ m_ = (sv_)self.a; r.%s = (__typeof__(r.%s))(((sv_)p_a.%s & m_) | ((sv_)p_b.%s & ~m_));", vtypes, f, f, f, f)
 			return rst + " r;\n\t" + vecLoop(vec, loop("r.a[i] = self.a[i] ? p_a.a[i] : p_b.a[i];")) + "\n\treturn r;"
 		case "format":
 			return "dx_sb sb = dx_sb_new();\n\tdx_sb_push_byte(&sb, '[');\n\t" +
@@ -145,6 +153,11 @@ func (g *Gen) simdBuiltin(inst *fnInst, recv, name string) string {
 		}
 		g.unsupported("the builtin Mask." + name)
 		return "abort();"
+	}
+	if lane.IsHalf() {
+		if body, ok := g.simdHalfBuiltin(lane, n, st, name, func() string { return g.cType(g.subst(sig.Result)) }); ok {
+			return body
+		}
 	}
 	arith := func(op, helper string) string {
 		if isFloat {

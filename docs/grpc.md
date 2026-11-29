@@ -435,6 +435,43 @@ Each step is one pull request with its own tests.
    a body larger than the connection window passed through in both
    directions, a slow reader stalling only its own stream, a reset
    mid-body.
+
+   *Done.* The issue settled its open question: a handler reads a
+   request body through a handler of its own, not through `Request`.
+   `http2.StreamHandler`'s `open(req, body)` takes the request at its
+   head, its `body` "", and the body as an `http2.Body`, the reader
+   that `ClientConn.open` returns, now fed on either side. Servers are
+   `serve_streams`, `serve_streams_ctx` and `serve_stream_conn`, which
+   speak HTTP/2 only and close a connection that does not start with
+   the preface. A streamed request is not held to `max_body` or to the
+   body timeout. Its window comes back as the handler reads, and a
+   handler that drops the body lets the rest go unread, with the
+   window given back as it arrives. A handler may answer before the
+   body has ended. A streaming response whose producer owns the body
+   answers each message with one. On the client,
+   `http.streaming_request(method, target, content_type, p)` is a
+   `Request` with a `Producer`, a private field beside `Response`'s.
+   `http.request_to` builds a request from a `url.Url` where code
+   wrote the struct out before. Over HTTP/2 the producer is pulled in
+   a task of its own, a piece each time the one before is within the
+   window, as a server's streaming response is: the core's feeding
+   streams are now either side's. A failing producer resets the
+   stream with INTERNAL_ERROR, and a stream that ends first, by a
+   reset, an early answer or a caller's stop, stops it. HTTP/1.1 does
+   not send one: `write_request` refuses it, and `check_request`
+   refuses one with a body or a Content-Length of its own.
+   `ClientConn.open` returns the head as soon as it arrives, even
+   while the request is still going out. Tested by
+   `std/net/http2/request_stream_test.dx` over cleartext h2. A
+   mebibyte goes up in sixteen windows to a handler that reads it,
+   and so do an empty body and a whole body past `max_body`. Three
+   pings are each made only once the pong of the one before is read.
+   A handler that reads nothing holds its client's producer under a
+   hundred KiB while a mebibyte passes on another stream. A failing
+   producer is read by the handler as a reset, and so is a caller's
+   stop mid-body, after which the producer is asked no more. An early
+   answer stops the producer. The HTTP/1.1 refusals are tested too.
+   The tests of http, http2, https, websocket, wss and sse pass.
 5. **Streaming calls.** `Send[T]`, `Recv[T]`, server, client and
    bidirectional streams, a bidirectional handler on a task scope,
    cancellation as RST_STREAM CANCEL both ways. Test: the interop

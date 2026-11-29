@@ -380,6 +380,12 @@ type ClosureInfo struct {
 	// passed to a task scope's spawn. What it captures crosses to the
 	// task, so the closure's builder marks it shared.
 	Task bool
+	// ByRef are the captures a task of a scope borrows from the frame
+	// of the with (docs/scopes.md, step 5): the environment holds a
+	// pointer to each. The value says whether the task changes it, so
+	// that what the task stored there is marked shared when the task
+	// ends, before its scope's wait returns.
+	ByRef map[*types.Var]bool
 	// mutated are the captures the body assigns, mutates or moves.
 	mutated map[*types.Var]bool
 }

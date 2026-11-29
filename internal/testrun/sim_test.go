@@ -107,3 +107,33 @@ func fmtSeeds(s []uint64) string {
 	}
 	return "[" + strings.Join(parts, " ") + "]"
 }
+
+// TestSimDiskFaults is docs/simulation.md's test of step 5: a
+// write-ahead log that syncs what it acknowledges and recovers after
+// every error keeps every acknowledged record under the disk's faults,
+// under the seeds 1 to 100, and reports each injected error as the
+// io.Error a failing disk gives; a test that trusts the disk fails, and
+// its run lists the fault that failed it.
+func TestSimDiskFaults(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	var out strings.Builder
+	res, err := Run(Options{StdRoot: "../../std", Timeout: 60 * time.Second}, "testdata/wal", &out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if res.Passed != 1 || res.Failed != 1 {
+		t.Errorf("want 1 passed, 1 failed; got %d, %d:\n%s", res.Passed, res.Failed, out.String())
+	}
+	for _, want := range []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^ok   every_acknowledged_record_survives \(100 seeds, `),
+		regexp.MustCompile(`(?m)^FAIL trusts_the_disk \(seed 1 of 3, `),
+		regexp.MustCompile(`(?m)^     simulation: DEOX_SCHED=1, [0-9]+ switch(es)?, 1 fault, 0\.000 s virtual$`),
+		regexp.MustCompile(`(?m)^       fault at 0\.000000 s: an open failed with EIO$`),
+	} {
+		if !want.MatchString(out.String()) {
+			t.Errorf("output lacks %s:\n%s", want, out.String())
+		}
+	}
+}
