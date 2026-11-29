@@ -21,6 +21,10 @@ uint64_t dx_cpu_word(void) {
 	return w & ~DX_CPU_READ;
 }
 
+void dx_cpu_need(uint64_t mask, const char *msg) {
+	if ((dx_cpu_word() & mask) != mask) dx_panic_cstr(msg);
+}
+
 #if defined(__x86_64__)
 static void dx_cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
 	__asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(sub));

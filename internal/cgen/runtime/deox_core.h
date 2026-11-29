@@ -23,19 +23,44 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a litt
 #endif
 
 /* Portable vectors (docs/simd.md): a Simd's lanes are a GNU C vector
- * where the compiler has them, and an array where it has none (tcc) or
- * where the build asks for the portable form with -DDX_SIMD_PORTABLE.
- * Both are laid out alike, N lanes aligned as one lane, and give the
- * same bits. A vector wider than the target's registers is passed in
- * memory, which gcc warns of; every unit is built with the same flags,
- * so the warning says nothing here. */
-#if !defined(DX_SIMD_PORTABLE) && !defined(__TINYC__) && defined(__GNUC__)
+ * where the compiler has them, and an array where it has none (tcc),
+ * where the target's vector registers are off (-mgeneral-regs-only,
+ * which a kernel adds through $DEOX_CFLAGS, and under which gcc
+ * refuses to return a vector), or where the build asks for the
+ * portable form with -DDX_SIMD_PORTABLE. Both are laid out alike, N
+ * lanes aligned as one lane, and give the same bits. A vector wider
+ * than the target's registers is passed in memory, which gcc warns of;
+ * every unit is built with the same flags, so the warning says nothing
+ * here. */
+#if (defined(__x86_64__) && !defined(__SSE2__)) || (defined(__aarch64__) && !defined(__ARM_FP))
+/* No register holds a float or a vector (-mgeneral-regs-only): the
+ * runtime leaves out what computes with floats, which the compiler
+ * refuses, and a program that does is refused as it is compiled. */
+#define DX_GENERAL_REGS_ONLY 1
+#endif
+#if !defined(DX_SIMD_PORTABLE) && !defined(DX_GENERAL_REGS_ONLY) && !defined(__TINYC__) && defined(__GNUC__)
 #define DX_SIMD_VECTORS 1
 #else
 #define DX_SIMD_VECTORS 0
 #endif
 #if DX_SIMD_VECTORS && !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wpsabi"
+#endif
+/* @cpu functions (docs/hwcrypto.md) are compiled for their features
+ * where the compiler has vectors and the target attribute, on amd64
+ * and arm64; elsewhere, under tcc and in the portable form, each is
+ * its panic, and std/internal/cpu answers none. */
+#if DX_SIMD_VECTORS && (defined(__x86_64__) || defined(__aarch64__))
+#define DX_CPU_KERNELS 1
+#define DX_CPU_TARGET(t) __attribute__((target(t)))
+#else
+#define DX_CPU_KERNELS 0
+#define DX_CPU_TARGET(t)
+#endif
+#if DX_CPU_KERNELS && defined(__x86_64__)
+/* The operand types of the compilers' __builtin_ia32 intrinsics. */
+typedef long long dx_v2di __attribute__((vector_size(16)));
+typedef int dx_v4si __attribute__((vector_size(16)));
 #endif
 
 typedef int64_t dx_int;
@@ -112,6 +137,10 @@ uint64_t dx_cpu_probe(void);
 uint64_t dx_cpu_word(void);
 uint64_t dx_cpu_x86(void);
 uint64_t dx_cpu_arm64_isar0(uint64_t isar0);
+/* The test before a call of a @cpu function from a caller that lacks
+ * some of its features: the mask of those, and what to say. */
+void dx_cpu_need(uint64_t mask, const char *msg);
+#define DX_CPU_NEED(mask, msg) do { if (__builtin_expect(!DX_CPU_KERNELS || (dx_cpu_word() & (mask)) != (mask), 0)) dx_panic_cstr(msg); } while (0)
 
 /* ------------------------------------------------------------------ */
 /* Counted object header                                               */

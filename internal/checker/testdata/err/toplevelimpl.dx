@@ -1,0 +1,8 @@
+// A declaration of another language at the top level is not read as a
+// statement: the error says what a declaration expects.
+struct P { x: int }
+
+impl P { // ERROR "expected declaration, found identifier"
+}
+
+fn main() { }

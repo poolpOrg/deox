@@ -31,8 +31,11 @@ type funcState struct {
 	loops        []*loopFrame       // the loops around the current statement, innermost last
 	loopDepth    int
 	labels       map[string]bool
-	unsafe       int
-	terminated   bool // control cannot continue past this point
+	// cpuProven are the CPU's features the code being checked is
+	// under an if cpu.X() for, closures within included (cpu.go).
+	cpuProven  uint64
+	unsafe     int
+	terminated bool // control cannot continue past this point
 	// inferResult lets the first return with a value fix the result type
 	// of a closure whose signature did not state one.
 	inferResult bool
@@ -76,6 +79,7 @@ func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn
 	if outer != nil {
 		fs.depth = outer.depth + 1
 		fs.unsafe = outer.unsafe
+		fs.cpuProven = outer.cpuProven
 	}
 	return fs
 }
@@ -595,6 +599,7 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 		c.errorf(op.pos, "%s takes what one arena made in two or more parameters, which each call is checked to give it; it cannot be a function value. Wrap the call in a closure", op.fn.Name())
 	case len(op.fn.Sig.TypeParams) > 0:
 		c.errorf(op.pos, "%s is generic; wrap it in a closure to pass it", op.fn.Name())
+	case c.cpuValue(op.fn, op.pos):
 	case MemOp(op.fn) != "":
 		c.errorf(op.pos, "%s is compiled at each call, with the order written there, and is not a value: call it where it is needed", MemOp(op.fn))
 	case op.fn.Extern != "":
@@ -2855,6 +2860,7 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 	defer c.closeXl()
 	op := c.call0(e, want)
 	c.checkSimdCall(e)
+	c.checkCpuCall(e)
 	return op
 }
 
@@ -5288,7 +5294,12 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 	defer c.leaveBorrowScope()
 	c.ifHeader(s)
 	saved := c.snapshot()
+	proven := c.fn.cpuProven
+	if s.Let == nil {
+		c.fn.cpuProven |= c.cpuProves(s.Cond)
+	}
 	thenOp := c.blockValue(s.Then, want)
+	c.fn.cpuProven = proven
 	if thenOp.mode == novalue && thenOp.noval == nil {
 		thenOp.noval = noValueOf(s.Then.At, "branch", &ast.BlockExpr{Block: s.Then})
 	}

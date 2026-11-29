@@ -133,6 +133,30 @@ times the portable AES-GCM. Neither backend is ahead of the other
 outside the noise. A quiet run, and amd64's, belong to step 4, which
 is the first step to move a number.
 
+## 2026-11-29, ML-DSA-65 against OpenSSL
+
+std/crypto/mldsa (docs/postquantum.md, step 3) is portable deoxlang
+over `Secret[u32]` with no SIMD. Each figure is one run of `deox test
+-bench std/crypto/mldsa` and of `openssl speed -seconds 2 ML-DSA-65`
+(OpenSSL 4.1, with its NEON code), one after the other on the M4 Pro
+above at a load average of 80 to 115, so read the ratios and not the
+figures. Go's ML-DSA is in its FIPS module, `crypto/internal/fips140/mldsa`,
+which nothing outside the standard library can import, and has no
+benchmark of the three operations to run.
+
+| ML-DSA-65, µs per operation | deoxlang | OpenSSL |
+|---|---:|---:|
+| key generation | 263 | 184 |
+| signing | 2301 | 1054 |
+| verification | 234 | 199 |
+
+Signing is hedged and tries some five candidates on average; each
+attempt finds the challenge's coefficients by reading every place
+under a mask, and expands the matrix again from ρ rather than keeping
+its 30 KiB, which OpenSSL does not do. Those are the costs of the
+constant-time challenge and of the stack, and where to look first if
+signing is to be faster.
+
 ## 2026-11-28, ML-KEM-768 against OpenSSL and Go
 
 std/crypto/mlkem (docs/postquantum.md, step 2) is portable deoxlang

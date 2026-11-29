@@ -36,3 +36,20 @@ func TestHardenFlags(t *testing.T) {
 		}
 	}
 }
+
+// TestSimdFlags checks that a wasm build is given WebAssembly's 128-bit
+// vectors, which a Simd is there (docs/simd.md), and that -cpu takes
+// the x86-64 levels and nothing else.
+func TestSimdFlags(t *testing.T) {
+	if !slices.Contains(Target{OS: "wasi", Arch: "wasm32"}.CFlags(), "-msimd128") {
+		t.Errorf("wasi/wasm32 is compiled without -msimd128")
+	}
+	if slices.Contains(Target{OS: "linux", Arch: "amd64"}.CFlags(), "-msimd128") {
+		t.Errorf("linux/amd64 is compiled with -msimd128")
+	}
+	for level, ok := range map[string]bool{"x86-64-v2": true, "x86-64-v3": true, "x86-64-v4": true, "x86-64": false, "v3": false, "haswell": false} {
+		if CPULevel(level) != ok {
+			t.Errorf("CPULevel(%q) = %v", level, !ok)
+		}
+	}
+}
