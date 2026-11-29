@@ -77,3 +77,24 @@ fn laws[T: numeric](name: string) {
     assert(f"{of(1.0, -0.0)}" == "1-0i" && f"{of(0.0 / 0.0, 1.0)}" == "nan+1i" && f"{of(inf, -inf)}" == "inf-infi", "signed zero, NaN, infinities")
     assert(f"{of(2.0 as f32, 0.5 as f32)}" == "2+0.5i", "f32")
 }
+
+// A literal is complex.of the same constant and zero, over each part
+// type, and beside a value in arithmetic and comparisons.
+@test fn literals() {
+    let a: Complex[f64] = 2.5
+    let b: Complex[f64] = -0.1
+    let c: Complex[f64] = 1e-300
+    let d: Complex[f64] = 123456789012345678901234567890
+    assert(a == of(2.5, 0.0) && b == of(-0.1, 0.0) && c == of(1e-300, 0.0) && d == of(123456789012345678901234567890.0, 0.0), "over f64, the nearest double")
+    let e: Complex[f32] = 0.1
+    let f: Complex[f32] = -3
+    assert(e == of(0.1 as f32, 0.0 as f32) && f == of(-3.0 as f32, 0.0 as f32), "over f32")
+    let g: Complex[int] = -7
+    let h: Complex[int] = 2.000
+    let i: Complex[i64] = 9223372036854775807
+    let j: Complex[u8] = 255
+    assert(g == of(-7, 0) && h == of(2, 0) && i == of(9223372036854775807 as i64, 0 as i64) && j == of(255 as u8, 0 as u8), "over the integers, exactly")
+    let z = of(1.0, 2.0)
+    assert(z + 1 == of(2.0, 2.0) && 1 - z == of(0.0, -2.0) && z * 2 == of(2.0, 4.0) && z / 2 == of(0.5, 1.0), "a literal on either side")
+    assert(z != 0 && z - z == 0 && of(3, 4) * of(3, -4) == 25, "comparisons")
+}

@@ -1,0 +1,70 @@
+// A grammar compiled while the program is built (docs/parsers.md,
+// step 3): sums is std/peg's machine in static data, checked against
+// the types decode makes. main parses each input with it and with the
+// same grammar compiled at run time; the trees and the errors agree.
+import "peg"
+
+let text = r"
+Sum    <- _ first:Num (rest:Term)* (sign:'!')?
+Term   <- op:('+' / '-') _ num:Num
+Num    <- digits:[0-9]+ _
+_      <- [ \t\n]*
+"
+
+const sums = peg.must(text)
+
+struct Sum {
+    pub first: Num
+    pub rest: List[Term]
+    pub sign: bool
+}
+
+struct Term {
+    pub op: string
+    pub num: Num
+}
+
+struct Num {
+    pub digits: string
+}
+
+fn Term.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+
+const _ = peg.check[Sum](sums, "Sum")
+const _ = peg.check[Term](sums, "Term")
+const _ = peg.check[Num](sums, "Num")
+
+fn number(n: Num) -> int {
+    let mut v = 0
+    for i in 0..n.digits.len() { v = v * 10 + (n.digits[i] - '0') as int }
+    return v
+}
+
+fn total(s: Sum) -> int {
+    let mut v = number(s.first)
+    for t in s.rest {
+        v = if t.op == "+" { v + number(t.num) } else { v - number(t.num) }
+    }
+    return v
+}
+
+fn show(g: peg.Grammar, input: string) -> string {
+    return match g.parse(input) {
+        Ok(t)  => match peg.decode[Sum](t, input) {
+            Ok(s)  => f"{t.len()} nodes, {total(s)}{if s.sign { "!" } else { "" }}"
+            Err(e) => e.message()
+        }
+        Err(e) => e.message()
+    }
+}
+
+fn main() {
+    let run = peg.compile(text) or panic("the grammar")
+    for input in ["1 + 22 - 3", "7!", "4 +", "", "10 - 2 - 2 + 1 !"] {
+        let a = show(sums, input)
+        let b = show(run, input)
+        print(if a == b { a } else { f"differ: {a} / {b}" })
+    }
+    print(f"{sums.rule_names().len()} rules")
+}
