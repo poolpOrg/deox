@@ -179,7 +179,7 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   OpenSSL 3), WebSocket, and QUIC; gRPC is a module of its own,
   [deox-grpc](https://github.com/poolpOrg/deox-grpc).
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,
-  CSV, protocol buffers, hex, base64 and binary encodings; `peg`,
+  CSV, TOML, YAML, protocol buffers, hex, base64 and binary encodings; `peg`,
   parsers from parsing expression grammars, decoded into typed trees; `frame`,
   dataframes of typed columns.
 - **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).

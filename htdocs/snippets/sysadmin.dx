@@ -1,8 +1,11 @@
 // Snippets for the "Sysadmins and DevOps" section of personas.html.
 // htdocs/check.py runs `deox check` on this file.
 import "archive/tar"
+import "encoding/toml"
+import "encoding/yaml"
 import "os"
 import "os/process"
+import "strings"
 
 fn head() -> Result[string, Error] {
     let mut args = List[string]()
@@ -54,4 +57,23 @@ fn main() -> Result[(), Error] {
     unpack("backup.tar")?
     errors_today()?
     return Ok
+}
+
+struct Service {
+    pub name: string
+    pub port: int
+    pub hosts: List[string]
+    @tag("toml", "log-level")
+    @tag("yaml", "log-level")
+    pub log_level: Option[string]
+}
+
+// One struct, read from TOML or from YAML. A key of the wrong type is
+// an error that names its path and its line.
+fn service(path: string) -> Result[Service, Error] {
+    let text = os.read_file(path)?
+    if strings.ends_with(path, ".toml") {
+        return Ok(toml.decode[Service](text)?)
+    }
+    return Ok(yaml.decode[Service](text)?)
 }
