@@ -45,6 +45,9 @@ func TestTriples(t *testing.T) {
 		"linux-musl/arm64":   {"aarch64-linux-musl", "aarch64-linux-musl"},
 		"linux/riscv64":      {"riscv64-linux-gnu", "riscv64-linux-gnu"},
 		"linux-musl/riscv64": {"riscv64-linux-musl", "riscv64-linux-musl"},
+		"linux/arm":          {"arm-linux-gnueabihf", "arm-linux-gnueabihf"},
+		"linux-musl/arm":     {"arm-linux-musleabihf", "arm-linux-musleabihf"},
+		"linux/386":          {"i686-linux-gnu", "x86-linux-gnu"},
 		"darwin/arm64":       {"arm64-apple-macos", "aarch64-macos"},
 		"darwin/amd64":       {"x86_64-apple-macos", "x86_64-macos"},
 		"openbsd/amd64":      {"x86_64-unknown-openbsd", ""},
@@ -81,17 +84,17 @@ func TestTriples(t *testing.T) {
 		if tg.Triple() != w[0] || tg.ZigTriple() != w[1] {
 			t.Errorf("%s: triples %q and %q, want %q and %q", s, tg.Triple(), tg.ZigTriple(), w[0], w[1])
 		}
-		if want := map[bool]int{true: 32, false: 64}[tg.Arch == "wasm32" || tg.Arch == "arm" || tg.Arch == "riscv32"]; tg.PointerBits() != want || tg.SizeBits() != 64 {
+		if want := map[bool]int{true: 32, false: 64}[tg.Arch == "wasm32" || tg.Arch == "arm" || tg.Arch == "riscv32" || tg.Arch == "386"]; tg.PointerBits() != want || tg.SizeBits() != 64 {
 			t.Errorf("%s: %d-bit pointers and a %d-bit size", s, tg.PointerBits(), tg.SizeBits())
 		}
 	}
-	if len(want) != len(target.All())+3 {
-		t.Errorf("the table has %d targets, the compiler knows %d and three musl variants", len(want), len(target.All()))
+	if len(want) != len(target.All())+4 {
+		t.Errorf("the table has %d targets, the compiler knows %d and four musl variants", len(want), len(target.All()))
 	}
 	if tg, err := target.Parse("linux-gnu/arm64"); err != nil || tg.String() != "linux/arm64" {
 		t.Errorf("linux-gnu/arm64: %v %v", tg, err)
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32", "android/riscv64", "android/wasm32", "android-musl/arm64", "ios/amd64", "iossimulator/amd64", "ios-musl/arm64"} {
+	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "windows/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32", "android/riscv64", "android/wasm32", "android-musl/arm64", "ios/amd64", "iossimulator/amd64", "ios-musl/arm64"} {
 		if tg, err := target.Parse(bad); err == nil {
 			t.Errorf("%q was accepted as %s", bad, tg)
 		}
@@ -718,7 +721,11 @@ func TestCrossBuildRuns(t *testing.T) {
 	riscv := target.Target{OS: "linux", Arch: "riscv64"}
 	riscvMusl := riscv
 	riscvMusl.Libc = "musl"
-	for _, tg := range []target.Target{glibc, musl, riscv, riscvMusl} {
+	// armv7, 32-bit, under the C backend alone (docs/targets.md, step 8).
+	arm := target.Target{OS: "linux", Arch: "arm"}
+	// i386, natively on an x86-64 host (step 9).
+	i386 := target.Target{OS: "linux", Arch: "386"}
+	for _, tg := range []target.Target{glibc, musl, riscv, riscvMusl, arm, i386} {
 		t.Run(tg.String(), func(t *testing.T) { crossBuildRuns(t, tg) })
 	}
 }
@@ -735,18 +742,33 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Fatalf("build for %s: %v\n%s", tg, err, out)
 	}
 	// The executable is the target's, whatever runs it.
-	want := map[string]string{"amd64": "x86-64", "arm64": "aarch64", "riscv64": "risc-v"}[tg.Arch]
+	want := map[string]string{"amd64": "x86-64", "arm64": "aarch64", "riscv64": "risc-v", "arm": "arm", "386": "80386"}[tg.Arch]
 	if fileOut, err := exec.Command("file", "-b", hello).Output(); err == nil && !strings.Contains(strings.ToLower(string(fileOut)), want) {
 		t.Errorf("the executable built for %s is: %s", tg, fileOut)
 	}
-	runner := crossRunner(tg)
-	if runner == "" {
-		t.Skipf("built for %s, but no qemu user-mode emulator is installed to run it", tg)
-	}
 	// Debian's cross packages keep the target's libraries under usr/TRIPLE.
 	sysrootDir := filepath.Join("/", os.Getenv("DEOX_SYSROOT"), "usr", tg.Triple())
+	runner := crossRunner(tg)
+	runArgs := func(bin string) []string { return []string{"-L", sysrootDir, bin} }
+	if tg.Arch == "386" {
+		runner = qemuUser("i386")
+		if target.Host().Arch == "amd64" {
+			// x86-64 runs it itself, through the cross C library's
+			// dynamic linker.
+			runner = filepath.Join(sysrootDir, "lib", "ld-linux.so.2")
+			if _, err := os.Stat(runner); err != nil {
+				runner = ""
+			}
+			runArgs = func(bin string) []string {
+				return []string{"--library-path", filepath.Join(sysrootDir, "lib"), bin}
+			}
+		}
+	}
+	if runner == "" {
+		t.Skipf("built for %s, but nothing is installed to run it (qemu's user-mode emulator, or the target's C library)", tg)
+	}
 	run := func(bin string, args ...string) (string, error) {
-		cmd := exec.Command(runner, append([]string{"-L", sysrootDir, bin}, args...)...)
+		cmd := exec.Command(runner, append(runArgs(bin), args...)...)
 		cmd.Dir = dir
 		o, err := cmd.CombinedOutput()
 		return string(o), err
@@ -756,7 +778,26 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Errorf("sum selftest for %s under %s: %v\n%s", tg, filepath.Base(runner), err, got)
 	}
 	// The same programs, built for this machine, say what the output must be.
+	// The backends that build for tg: the LLVM backend lays memory out
+	// for 64-bit pointers, and refuses a 32-bit target.
+	backends := []string{"c", "llvm"}
+	if tg.PointerBits() == 32 {
+		backends = []string{"c"}
+		if out, err := deox(t, cache, nil, "build", "-backend=llvm", "-target", tg.String(), "-o", filepath.Join(dir, "refused"), "../../examples/sum.dx"); err == nil || !strings.Contains(out, "the LLVM backend does not build for "+tg.String()) {
+			t.Errorf("-backend=llvm for %s: %v\n%s", tg, err, out)
+		}
+	}
 	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm", "floatstructs", "tensorkernels", "simd"} {
+		if ex == "inlineasm" && (tg.Arch == "arm" || tg.Arch == "386") {
+			continue // no asm architecture yet (docs/asm.md)
+		}
+		if tg.Arch == "386" && (ex == "floatstructs" || ex == "tensorkernels") {
+			// i386 returns C's float complex in edx:eax and a struct of two
+			// floats through memory, so the one is not the other there;
+			// and its libm's exp, which softmax calls, is its own, within
+			// an ulp of the others, not their bits.
+			continue
+		}
 		src := "../../examples/" + ex + ".dx"
 		switch ex {
 		case "debug":
@@ -781,7 +822,7 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		if out, err := deox(t, cache, nil, "build", "-o", native, src); err != nil {
 			t.Fatalf("%s: %v\n%s", ex, err, out)
 		}
-		for _, backend := range []string{"c", "llvm"} {
+		for _, backend := range backends {
 			if out, err := deox(t, cache, nil, "build", "-backend="+backend, "-target", tg.String(), "-o", cross, src); err != nil {
 				t.Errorf("%s for %s (%s backend): %v\n%s", ex, tg, backend, err, out)
 				continue
@@ -818,7 +859,7 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		if werr != nil {
 			t.Fatalf("%s, built for this machine: %v\n%s", name, werr, wantOut)
 		}
-		for _, backend := range []string{"c", "llvm"} {
+		for _, backend := range backends {
 			if backend == "llvm" && tg.Arch == "riscv64" {
 				continue
 			}

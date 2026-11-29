@@ -2308,6 +2308,9 @@ func (g *Gen) inOrder(exprs []ast.Expr, gen func(i int) string) []string {
 }
 
 func (g *Gen) genExpr(e ast.Expr, consume bool) string {
+	if lit := g.info.Literals[e]; lit != nil {
+		return g.genLiteral(lit, consume)
+	}
 	if g.fn.reading > 0 {
 		// An operand inside a place that is read is its own
 		// expression: what it changes is checked.

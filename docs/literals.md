@@ -1,7 +1,6 @@
 # Literals for user types: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, steps 3 to 6 are not built and not decided;
+Status: built. Steps 1 to 6 of "How it would be built" are done;
 the *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
@@ -411,22 +410,130 @@ Each step stands alone, with its own test:
    `sameType`, `literalTakes`, `retypeLiteral`). Test: a Decimal of 38 digits
    accepted and of 39 refused with the library's message; the
    evaluator's step budget reached by a hostile `from_literal`.
+
+   *Done.* Where a constant stands and a type with `from_literal` is
+   wanted, a `let`, an argument, a field or a result, the checker puts
+   the constant in its shape (`literalOf`, internal/checker/evallit.go)
+   and records it in `Info.Literals`: a lone decimal literal with its
+   digits as written, `1.50` as `150` at scale 2 and `1.5e3` as `1500`
+   at scale 0, and an expression with the smallest exact scale, so
+   `19.99 * 3` is `5997` at scale 2; a decimal with no ending expansion
+   is refused there, with step 2's message. After a check with no
+   error, before the `const`s, each is converted: the evaluator calls
+   `from_literal` on the shape, on a budget of its own of 10^6 steps
+   (`evalLiteralSteps`), and the value in the `Ok` is the literal's
+   (`Literal.Value`). An `Err` is the error of "Errors" above, at the
+   literal, with the error's `message()`, which the evaluator computes
+   too. A `from_literal` that reaches what only the running program
+   can do, or what the evaluator does not do, is refused once, at its
+   declaration, with the chain of calls; one that traps or spends its
+   budget is refused at the literal. The sketch asked for the first to
+   be found where the function is written, before any literal; the
+   evaluator infers no purity ahead, so it is found by the first
+   literal that runs it, and reported at the declaration. A `const`
+   whose computation reaches a converted literal reads its value. The
+   evaluator gained `?` on a `Result` or an `Option`, with the error's
+   lift into the function's own (`try`), which a `from_literal` that
+   parses needs. A literal beside a value in an operator still does
+   not adapt (step 5), and says so. The backends do not emit the value
+   yet: a literal of `Info.Literals` is refused by both, pointing at
+   step 4, so a program that holds one checks and does not build.
+
+   Tests: `TestLiteralConversion` checks the shape each constant is
+   handed in, an integer of 200 bits, negative decimals, a computed
+   scale, a rational in lowest terms, a string; a `Decimal` of 38 digits
+   accepted through `std/math/decimal`'s `parse`, with its coefficient,
+   and one of 39 refused with `decimal`'s message; and a `const` that
+   reads a literal inside the function it calls.
+   `testdata/err/literaleval.dx` has a refusal by `Err`, one of a
+   computed constant, a trap, a spent budget, and a `from_literal` that
+   prints, refused once for two literals; `testdata/err/literal.dx`
+   keeps step 2's errors.
 4. **Values as data.** `constVal` holds 128-bit integers, which it
    refuses today (`constBinary` stops at 64 bits); plain values are
    static data, strings immortal, lists built from a static copy.
    Touches internal/cgen (static.go, llvm.go). Test: the generated C
    for a `Decimal` literal is an initialiser and calls nothing; a
    `bigint.Int` literal under the leak checker, in a loop.
+
+   *Done.* Each literal of `Info.Literals` is a read-only object of
+   the unit (`literalGlobal`, internal/cgen/static.go), laid out from
+   its value by `constValue`, which now holds 128-bit integers, spelled
+   in two words with `DX_U128_LIT` and `DX_I128_LIT` as a 128-bit
+   literal is. A use reads the object in place where the type is
+   trivial, which a `decimal.Decimal` is, and is a copy of it where the
+   type owns something (`genLiteral`), so that a `bigint.Int`'s limbs
+   are a list of the program's own, made from read-only items, and its
+   strings are immortal. The LLVM backend reads the same object, which
+   the C unit defines with external linkage, and copies it through the
+   type's copy bridge. A package-level `let` of such a type is static
+   data, as a `const` is. The sketch's step 4 waited for consteval's
+   frozen lists; what it built is a copy per evaluation all the same,
+   since a literal's list may be grown by its owner. For
+   `bigint.parse` to run in the compiler, the evaluator gained slices:
+   `x[lo..hi]` of an array, a list or a slice is a view of the same
+   elements, and `len` reads one, so a list passed where a `[]u64` is
+   wanted is read in place.
+
+   Tests: `testLiteralData` in `TestStaticData` checks that a
+   `Decimal`, a `bigint.Int`, a string-shaped literal and two
+   package-level ones are initialisers of read-only data, the 128-bit
+   coefficients in two words and the limbs over arrays of their own,
+   and that `main` calls neither `from_literal` nor `parse`.
+   `ok/literalvalues.dx` prints each, a bigint literal summed a hundred
+   times in a loop and one passed to a function, under both backends
+   (`TestPrograms`, `TestLLVMBackend`); `TestConstHeap` runs it under
+   AddressSanitizer's leak checker.
 5. **Literals beside values.** `big * 3`, `n == 0`: the literal takes
    the other operand's type before `userOperator` is tried. Touches
    internal/checker/expr.go. Test: `TestLiteralOperands`, over
    `bigint.Int`, and `price * 3` on a `Decimal` still refused with the
    message §3.1 gives.
+
+   *Done.* `binary` gives a constant beside a value of a type with
+   `from_literal` that type before anything else looks at the
+   operator (`literalBeside`, internal/checker/literals.go): the
+   constant is converted as in a `let`, of the wrong kind it is refused
+   with step 2's message, and the operator is then one of two values
+   of the type, the call of its method for arithmetic and its `equals`
+   or `compare` for a comparison. A literal on the left, `2 * big`, is
+   the receiver of the call; the checker reads a converted literal as
+   its type when the call is checked again. A join of a literal with
+   such a value, the branches of an `if`, takes the type the same way
+   (`sameType`). A `mul` that returns a `Result` is refused as before,
+   with §3.1's message, and a type with no `mul` as any type with no
+   `*` is. `bigint.Int` has no `from_literal` until step 6, so the
+   tests use a type over it.
+
+   Tests: `TestLiteralOperands` checks that each literal operand of
+   `ok/literaloperands.dx` is converted to its `Big`, and that each
+   arithmetic operator is the call of `Big`'s method; the program
+   prints `big * 3 + 1`, `2 * big`, comparisons with literals on either
+   side and a sum in a loop, under both backends (`TestPrograms`,
+   `TestLLVMBackend`). `err/literal.dx` refuses a fallible `mul` with a
+   literal on either side, a `*` on a type that has none, and a
+   constant of the wrong kind beside a value.
 6. **The library.** `Decimal.from_literal` and `Int.from_literal` in
    std/math/decimal and std/math/bigint, their doc examples written
    with literals, and the tests' constants that are text today only
    because there was no literal. Test: the packages' tests, and the
    same value from a literal as from `parse` over their vectors.
+
+   *Done.* `Decimal.from_literal` takes a `literal.Decimal` and reads
+   it with `parse`, its digits and scale as written, so `1.50` keeps
+   scale 2 and a literal of 39 digits is `Overflow`, a compile error at
+   the literal; `Int.from_literal` takes a `literal.Integer` and reads
+   its digits. Both packages' introductions write their examples with
+   literals: `let price: decimal.Decimal = 19.99` and `price.mul(3)?`,
+   whose argument is a literal too, and `let p: bigint.Int = (1 << 255)
+   - 19` and `a * b + 1`. The tests' constants that are text are kept:
+   they test `parse`.
+
+   Tests: each package's `literals` test compares a table of literals
+   with `parse` of the same text, value, scale and print, an integer of
+   512 bits, the ends of 64 and 128 bits, a 38-digit decimal and the
+   smallest step among them, and uses literals beside values in
+   arithmetic and comparisons.
 
 ## Open questions
 

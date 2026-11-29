@@ -77,7 +77,7 @@ func failLine(output string) string {
 func counts(ds []decision) (switches, faults int) {
 	for _, d := range ds {
 		switch {
-		case d.kind == 's' && d.idx != 0:
+		case d.kind == 's' && d.idx != 0, d.kind == 'y' && d.idx == 1:
 			switches++
 		case d.kind == 'f' && d.idx == 1:
 			faults++
@@ -149,7 +149,7 @@ func shrink(bin, dir, name string, seed uint64, strict bool, env []string, timeo
 	for changed := true; changed; {
 		changed = false
 		for i := 0; i < len(cur); i++ {
-			if cur[i].kind == 's' && cur[i].idx != 0 {
+			if cur[i].kind == 's' && cur[i].idx != 0 || cur[i].kind == 'y' && cur[i].idx == 1 {
 				c := append([]decision{}, cur...)
 				c[i].idx = 0
 				if same(c) {
