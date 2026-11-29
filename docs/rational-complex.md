@@ -1,7 +1,7 @@
 # Rational and complex numbers: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, the rest is not; each *Done* paragraph says
+Status: a sketch, being built step by step. Steps 1, 2, 3 and 5 of
+"How it would be built" are done, step 4 is not; each *Done* paragraph says
 what was built and how it is tested. It is written to find out what a mathematician
 needs from deoxlang's numbers beyond the built-in ones and the two
 exact types std already has, `bigint.Int` and `decimal.Decimal`, and
@@ -328,6 +328,23 @@ Each step stands alone, with its own test:
    over `f64` and `Complex[f64]`, with the systems and their exact
    solutions drawn by `fractions_vectors.py`. Waits for those steps.
 
+   *Done.* The elimination is std/math/rational/gauss_test.dx, built
+   with docs/operators.md's step 7: one `solve[T: field + equatable +
+   copyable]` over the systems `scripts/gauss_vectors.py` draws with
+   their solutions from `fractions`, exactly over `Rational`, to a
+   relative 1e-9 over `f64` and `Complex[f64]`; `r ** 3` there is
+   `Rational.pow`. `Complex[T]` is a ring by its `add`, `sub`, `mul`,
+   `neg`, `Complex[T].zero()` and `Complex[T].one()`, and a field by its
+   `div`, Gaussian integers included, whose `div` truncates, as
+   `bigint.Int`'s does (docs/operators.md, step 6). It gains `pow(n:
+   u64)`, by squaring, so `z ** n` is exact over the integers.
+   std/math/complex/rings_test.dx runs a ring-bounded Horner over
+   `Complex[int]` and `Complex[f64]`, Cramer's rule bounded by `field`
+   over `Complex[f64]` and `Complex[f32]`, and `z ** n` against the
+   repeated product. `Complex[Rational]` is not built: `Rational` is a
+   field but not `numeric`, the bound of `Complex`; see the open
+   questions.
+
 ## Open questions
 
 - **The imaginary unit in a literal.** With no suffix, `3 + 4i` is
@@ -339,3 +356,8 @@ Each step stands alone, with its own test:
 - **A rational over a fixed-width integer**, generic `Ratio[T: ring]`
   once `ring` exists, for the cases that want neither floats nor
   allocation.
+- **`Complex[Rational]`.** The settled bound is `numeric`, which the
+  built-in numbers meet and `Rational` does not, so exact complex
+  numbers are out despite what that bound was taken for. Bounding the
+  struct by `ring` would let them in, at the cost of what `numeric`
+  gives the body and a ring does not, the default `T()` among them.
