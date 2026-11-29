@@ -96,7 +96,10 @@ pub fn reset_code(e: io.Error) -> Option[u64] {
         Data(w) => w.copy()
         _       => return None
     }
-    for prefix in ["quic: stream reset by the peer with code ", "quic: the peer stopped the stream with code "] {
+    for prefix in [
+        "quic: stream reset by the peer with code ",
+        "quic: the peer stopped the stream with code ",
+    ] {
         if strings.starts_with(why, prefix) {
             let digits = why[prefix.len()..]
             if digits.len() == 0 || digits.len() > 19 { return None }
