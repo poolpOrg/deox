@@ -319,11 +319,15 @@ const (
 	// the @bits struct, or v.bits(), Conv "bits" with ConvType the
 	// struct's integer; Args holds raw or v (docs/layout.md).
 	CallBitsOp
+	// CallMmio is regs.f.read() or regs.f.write(v) of a register of an
+	// @mmio struct, in Mmio; Args holds v (mmio.go).
+	CallMmio
 )
 
 // CallInfo is a resolved call.
 type CallInfo struct {
 	Kind     CallKind
+	Mmio     *MmioAccess
 	Fn       *types.Func
 	Sig      *types.Signature // after inference
 	Binds    map[*types.TypeParam]types.Type

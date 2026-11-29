@@ -88,6 +88,13 @@ type Options struct {
 	// command that reruns it.
 	Sched []uint64
 
+	// Effects builds for the sanitizer of the declared effects
+	// (docs/effects.md, step 5): the program with an entry for every
+	// function declared with one, which tells the runtime what it
+	// declares, and the runtime with -DDX_EFFECTS, which aborts naming
+	// the function when it breaks what it declared.
+	Effects bool
+
 	Fuzz       string
 	FuzzTime   time.Duration
 	FuzzCache  string
@@ -142,6 +149,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return nil, fmt.Errorf("%d error(s)", len(errs))
 	}
+	if opts.Effects && (opts.Cover || opts.Fuzz != "" || opts.Target.IsWasm() || opts.Sched != nil) {
+		return nil, fmt.Errorf("-effects builds the tests for this machine on their own: it does not combine with -cover, -fuzz, -sched or another target")
+	}
 	if opts.Fuzz != "" {
 		return fuzz(opts, dir, info, out)
 	}
@@ -166,6 +176,10 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	switch {
 	case opts.Cover:
 		c, ll, err = generateCover(opts, dir, info, out)
+	case opts.Effects && opts.Backend == "llvm":
+		c, ll, err = cgen.GenerateLLVMTestsEffects(info)
+	case opts.Effects:
+		c, err = cgen.GenerateTestsEffects(info)
 	case opts.Backend == "llvm":
 		c, ll, err = cgen.GenerateLLVMTests(info)
 	default:
@@ -270,7 +284,11 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return bin, nil
 	}
-	bin, err := link("test")
+	var fx []string
+	if opts.Effects {
+		fx = []string{"-DDX_EFFECTS"}
+	}
+	bin, err := link("test", fx...)
 	if err != nil {
 		return nil, err
 	}

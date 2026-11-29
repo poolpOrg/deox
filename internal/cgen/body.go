@@ -1252,7 +1252,14 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 			g.w("DX_UNROLL_FULL")
 		}
 		sc.header = false
-		g.w("for (%s %s = %s; %s %s %s; %s++) {", g.cType(elem), idx, lo, idx, op, hiT, idx)
+		if k := wideKind(elem); k != "" {
+			if r.Lo == nil {
+				lo = wideZero(k)
+			}
+			g.w("for (%s %s = %s; dx_%s_cmp(%s, %s) %s 0; %s = dx_%s_wadd(%s, %s)) {", g.cType(elem), idx, lo, k, idx, hiT, op, idx, k, idx, wideLit(k, big.NewInt(1)))
+		} else {
+			g.w("for (%s %s = %s; %s %s %s; %s++) {", g.cType(elem), idx, lo, idx, op, hiT, idx)
+		}
 		g.fn.indent++
 		g.pushScope(false, "")
 		g.bindPattern(s.Pattern, elem, idx, false)
@@ -2630,6 +2637,9 @@ func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 		// A constant parameter used as a value: the constant this
 		// instance was made for.
 		if n, t, ok := constParam(o, g.currentBinds()); ok {
+			if k := wideKind(t); k != "" {
+				return wideLit(k, big.NewInt(int64(n)))
+			}
 			return fmt.Sprintf("((%s)%dLL)", g.cType(t), n)
 		}
 	}
@@ -2699,6 +2709,15 @@ func (g *Gen) genLitTyped(x *ast.BasicLit, hint types.Type) string {
 	}
 	switch x.Kind {
 	case token.INT:
+		lt := hint
+		if lt == nil {
+			lt = g.typeOf(x)
+		}
+		if k := wideKind(lt); k != "" {
+			if n, ok := new(big.Int).SetString(x.Lit, 0); ok {
+				return wideLit(k, n)
+			}
+		}
 		lit := strings.ReplaceAll(x.Lit, "_", "")
 		if strings.HasPrefix(lit, "0o") {
 			lit = "0" + lit[2:]
@@ -2758,7 +2777,13 @@ func (g *Gen) foldedConst(f *checker.Folded, t types.Type) string {
 		return halfLit(b, f.Float)
 	}
 	if f.IsFloat {
+		if k := wideKind(t); k != "" {
+			return wideConv(types.Typ[types.F64], types.Underlying(t).(*types.Basic), cFloat(f.Float))
+		}
 		return fmt.Sprintf("((%s)%s)", ct, cFloat(f.Float))
+	}
+	if k := wideKind(t); k != "" {
+		return wideLit(k, f.Int)
 	}
 	return fmt.Sprintf("((%s)%s)", ct, cInt(f.Int))
 }
@@ -3008,6 +3033,11 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 			// A negative constant is spelled as one: the smallest
 			// value of a type has no positive literal to negate.
 			n := new(big.Int)
+			if k := wideKind(t); k != "" {
+				if _, ok := n.SetString(lit.Lit, 0); ok {
+					return wideLit(k, n.Neg(n))
+				}
+			}
 			if _, ok := n.SetString(strings.ReplaceAll(lit.Lit, "_", ""), 0); ok && n.Neg(n).IsInt64() {
 				if n.Int64() == math.MinInt64 {
 					return fmt.Sprintf("((%s)(-9223372036854775807LL - 1))", g.cType(t))
@@ -3028,7 +3058,11 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 		if b != nil && b.IsInteger() {
 			// Negation overflows on the smallest value, as any
 			// subtraction from zero does.
-			return g.arith(token.SUB, t, fmt.Sprintf("((%s)0)", g.cType(t)), v)
+			zero := fmt.Sprintf("((%s)0)", g.cType(t))
+			if k := wideKind(t); k != "" {
+				zero = wideZero(k)
+			}
+			return g.arith(token.SUB, t, zero, v)
 		}
 		if b != nil && b.IsHalf() {
 			return fmt.Sprintf("dx_%s_neg(%s)", b.Name, v)
@@ -3037,6 +3071,9 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 	case token.NOT:
 		return fmt.Sprintf("(!(%s))", v)
 	case token.TILDE:
+		if k := wideKind(t); k != "" {
+			return fmt.Sprintf("dx_%s_not(%s)", k, v)
+		}
 		// C promotes a narrow operand to int before ~: the cast brings
 		// the result back to the operand's width.
 		return fmt.Sprintf("((%s)~(%s))", g.cType(t), v)
@@ -3057,6 +3094,16 @@ func (g *Gen) arith(op token.Kind, t types.Type, a, b string) string {
 	}
 	if bt, ok := types.Underlying(t).(*types.Basic); ok && bt.IsInteger() {
 		kind := bt.Name
+		if wideKind(t) != "" {
+			switch op {
+			case token.AND:
+				return fmt.Sprintf("dx_%s_and(%s, %s)", kind, a, b)
+			case token.OR:
+				return fmt.Sprintf("dx_%s_or(%s, %s)", kind, a, b)
+			case token.XOR:
+				return fmt.Sprintf("dx_%s_xor(%s, %s)", kind, a, b)
+			}
+		}
 		switch op {
 		case token.ADD:
 			return fmt.Sprintf("dx_add_%s(%s, %s)", kind, a, b)
@@ -3069,9 +3116,9 @@ func (g *Gen) arith(op token.Kind, t types.Type, a, b string) string {
 		case token.REM:
 			return fmt.Sprintf("dx_rem_%s(%s, %s)", kind, a, b)
 		case token.SHL:
-			return fmt.Sprintf("dx_shl_%s(%s, (dx_uint)%s)", kind, a, b)
+			return fmt.Sprintf("dx_shl_%s(%s, DX_COUNT(%s))", kind, a, b)
 		case token.SHR:
-			return fmt.Sprintf("dx_shr_%s(%s, (dx_uint)%s)", kind, a, b)
+			return fmt.Sprintf("dx_shr_%s(%s, DX_COUNT(%s))", kind, a, b)
 		}
 	}
 	if bt, ok := types.Underlying(t).(*types.Basic); ok && (bt.Kind == types.String || bt.Kind == types.Bytes) && op == token.ADD {
@@ -3132,13 +3179,14 @@ func (g *Gen) mixedCompare(x *ast.BinaryExpr) string {
 		}
 		return fmt.Sprintf("((dx_i64)(%s) %s (dx_i64)(%s))", a, x.Op, b)
 	}
+	u, i := types.Typ[types.U128], types.Typ[types.I128]
 	switch {
 	case xt.Kind == types.U128 && !yt.IsUnsigned(), yt.Kind == types.U128 && !xt.IsUnsigned():
 		return g.signTestCompare(x, xt, yt, a, b, "dx_u128")
 	case xt.Kind == types.U128 || yt.Kind == types.U128:
-		return fmt.Sprintf("((dx_u128)(%s) %s (dx_u128)(%s))", a, x.Op, b)
+		return fmt.Sprintf("(dx_u128_cmp(%s, %s) %s 0)", wideConv(xt, u, a), wideConv(yt, u, b), x.Op)
 	}
-	return fmt.Sprintf("((dx_i128)(%s) %s (dx_i128)(%s))", a, x.Op, b)
+	return fmt.Sprintf("(dx_i128_cmp(%s, %s) %s 0)", wideConv(xt, i, a), wideConv(yt, i, b), x.Op)
 }
 
 // signTestCompare compares a signed integer with an unsigned one that
@@ -3158,6 +3206,18 @@ func (g *Gen) signTestCompare(x *ast.BinaryExpr, xt, yt *types.Basic, a, b, wide
 	k := above
 	if signedLeft {
 		k = below
+	}
+	if wide == "dx_u128" {
+		st := yt
+		if signedLeft {
+			st = xt
+		}
+		isNeg := neg + " < 0"
+		if st.Kind == types.I128 {
+			isNeg = fmt.Sprintf("dx_i128_neg(%s)", neg)
+		}
+		u := types.Typ[types.U128]
+		return fmt.Sprintf("(%s ? %t : (dx_u128_cmp(%s, %s) %s 0))", isNeg, k, wideConv(xt, u, ta), wideConv(yt, u, tb), x.Op)
 	}
 	return fmt.Sprintf("(%s < 0 ? %t : ((%s)%s %s (%s)%s))", neg, k, wide, ta, x.Op, wide, tb)
 }
@@ -3245,8 +3305,14 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		if bt, ok := types.Underlying(ot).(*types.Basic); ok && bt.IsHalf() {
 			return fmt.Sprintf("(dx_%s_to_f32(%s) %s dx_%s_to_f32(%s))", bt.Name, a, x.Op, bt.Name, b)
 		}
+		if k := wideKind(ot); k != "" {
+			return fmt.Sprintf("(dx_%s_cmp(%s, %s) %s 0)", k, a, b, x.Op)
+		}
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
 	case token.AND, token.OR, token.XOR:
+		if wideKind(t) != "" {
+			return g.arith(x.Op, t, a, b)
+		}
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
 	}
 	expr := g.arith(x.Op, t, a, b)
@@ -3716,6 +3782,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.genEnumOp(x, ci)
 	case checker.CallBitsOp:
 		return g.genBitsOp(x, ci)
+	case checker.CallMmio:
+		return g.genMmio(x, ci)
 	case checker.CallDefault:
 		t := g.subst(ci.ConvType)
 		return g.ownedTemp(t, g.zeroValue(t), consume)
@@ -4378,10 +4446,16 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 			if b, ok := types.Underlying(t).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
 				return fmt.Sprintf("dx_str_eq(%s, %s)", path, val)
 			}
+			if k := wideKind(t); k != "" {
+				return fmt.Sprintf("dx_%s_cmp(%s, %s) == 0", k, path, val)
+			}
 			return fmt.Sprintf("%s == %s", path, val)
 		}
 		return "1"
 	case *ast.LitPat:
+		if k := wideKind(t); k != "" {
+			return fmt.Sprintf("dx_%s_cmp(%s, %s) == 0", k, path, g.widePatLit(p, t))
+		}
 		lit := g.genLitTyped(p.Lit, t)
 		if p.Neg {
 			lit = "(-" + lit + ")"
@@ -4391,6 +4465,13 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 		}
 		return fmt.Sprintf("%s == %s", path, lit)
 	case *ast.RangePat:
+		if k := wideKind(t); k != "" {
+			op := "<"
+			if p.Inclusive {
+				op = "<="
+			}
+			return fmt.Sprintf("(dx_%s_cmp(%s, %s) >= 0 && dx_%s_cmp(%s, %s) %s 0)", k, path, g.widePatLit(p.Lo, t), k, path, g.widePatLit(p.Hi, t), op)
+		}
 		lo := g.genLitTyped(p.Lo.Lit, t)
 		hi := g.genLitTyped(p.Hi.Lit, t)
 		if p.Lo.Neg {
@@ -5033,22 +5114,15 @@ func intLit(n int64) string {
 	return fmt.Sprintf("((dx_int)%dLL)", n)
 }
 
-// intBounds spells the minimum and maximum of an integer kind as C
-// expressions: in 64-bit arithmetic up to 64 bits, which every C
-// compiler has, and in 128-bit arithmetic for the 128-bit kinds.
+// intBounds spells the minimum and maximum of an integer kind of 64
+// bits or fewer as C expressions, in 64-bit arithmetic (a 128-bit
+// kind's are typedBounds').
 func intBounds(bits int, signed bool) (lo, hi string) {
-	if bits <= 64 {
-		if signed {
-			hi = fmt.Sprintf("((int64_t)(~(uint64_t)0 >> %d))", 65-bits)
-			return "(-" + hi + " - 1)", hi
-		}
-		return "0", fmt.Sprintf("(~(uint64_t)0 >> %d)", 64-bits)
-	}
 	if signed {
-		hi = fmt.Sprintf("((__int128)(~(unsigned __int128)0 >> %d))", 129-bits)
+		hi = fmt.Sprintf("((int64_t)(~(uint64_t)0 >> %d))", 65-bits)
 		return "(-" + hi + " - 1)", hi
 	}
-	return "0", fmt.Sprintf("(~(unsigned __int128)0 >> %d)", 128-bits)
+	return "0", fmt.Sprintf("(~(uint64_t)0 >> %d)", 64-bits)
 }
 
 // genIntOp is the arithmetic that does not trap: T.wrapping_add(a, b)
@@ -5065,42 +5139,50 @@ func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 	if op == "pow" {
 		return g.genPow(x, ci, bt, mode, a, b)
 	}
+	wk := wideKind(t)
+	if mode == "wrapping" && wk != "" {
+		return fmt.Sprintf("dx_%s_w%s(%s, %s)", wk, op, a, b)
+	}
 	if mode == "wrapping" {
 		// Unsigned arithmetic wraps in C, and its low bits are those
 		// of the signed result; wide enough that nothing is promoted
 		// to a signed int on the way.
 		wide := "dx_u64"
-		if bits == 128 {
-			wide = "dx_u128"
-		}
 		sym := map[string]string{"add": "+", "sub": "-", "mul": "*"}[op]
 		return fmt.Sprintf("((%s)((%s)(%s) %s (%s)(%s)))", ct, wide, a, sym, wide, b)
 	}
 	va, vb, vr := g.tmp("a"), g.tmp("b"), g.tmp("r")
 	over := fmt.Sprintf("__builtin_%s_overflow(%s, %s, &%s)", op, va, vb, vr)
-	if bits == 128 && signed && op == "mul" {
-		// The builtin would call a function some C libraries lack.
-		over = fmt.Sprintf("dx_mul_overflow_i128(%s, %s, &%s)", va, vb, vr)
+	if wk != "" {
+		// The runtime's, which are the builtins with __int128, and
+		// which for a signed product call nothing some C libraries
+		// lack.
+		over = fmt.Sprintf("dx_%s_overflow_%s(%s, %s, &%s)", op, wk, va, vb, vr)
 	}
 	head := fmt.Sprintf("({ %s %s = %s; %s %s = %s; %s %s; ", ct, va, a, ct, vb, b, ct, vr)
 	if mode == "checked" {
 		ot := g.typeOf(x)
 		return fmt.Sprintf("%s%s ? %s : %s; })", head, over, g.optNone(ot), g.optSome(ot, vr))
 	}
-	lo, hi := intBounds(bits, signed)
-	lo, hi = fmt.Sprintf("((%s)%s)", ct, lo), fmt.Sprintf("((%s)%s)", ct, hi)
+	lo, hi := g.typedBounds(t, ct, bits, signed)
 	// Which bound an overflow passed: the sign of what was added, or
-	// of the product.
+	// of the product. What was added is not zero, since it overflowed.
+	pos := func(v string) string { return fmt.Sprintf("%s > 0", v) }
+	neg := func(v string) string { return fmt.Sprintf("(%s < 0)", v) }
+	if wk != "" {
+		pos = func(v string) string { return fmt.Sprintf("!dx_i128_neg(%s)", v) }
+		neg = func(v string) string { return fmt.Sprintf("dx_i128_neg(%s)", v) }
+	}
 	bound := hi
 	switch {
 	case !signed && op == "sub":
 		bound = lo
 	case signed && op == "add":
-		bound = fmt.Sprintf("(%s > 0 ? %s : %s)", vb, hi, lo)
+		bound = fmt.Sprintf("(%s ? %s : %s)", pos(vb), hi, lo)
 	case signed && op == "sub":
-		bound = fmt.Sprintf("(%s > 0 ? %s : %s)", vb, lo, hi)
+		bound = fmt.Sprintf("(%s ? %s : %s)", pos(vb), lo, hi)
 	case signed && op == "mul":
-		bound = fmt.Sprintf("((%s < 0) != (%s < 0) ? %s : %s)", va, vb, lo, hi)
+		bound = fmt.Sprintf("(%s != %s ? %s : %s)", neg(va), neg(vb), lo, hi)
 	}
 	return fmt.Sprintf("%s%s ? %s : %s; })", head, over, bound, vr)
 }
@@ -5123,12 +5205,15 @@ func (g *Gen) genPow(x *ast.CallExpr, ci *checker.CallInfo, bt *types.Basic, mod
 		return fmt.Sprintf("%sover_%s ? %s : %s; })", head, vr, g.optNone(ot), g.optSome(ot, vr))
 	}
 	bits, signed, _ := intLimits(bt)
-	lo, hi := intBounds(bits, signed)
-	lo, hi = fmt.Sprintf("((%s)%s)", ct, lo), fmt.Sprintf("((%s)%s)", ct, hi)
+	lo, hi := g.typedBounds(t, ct, bits, signed)
 	// A negative base to an odd power passed the low bound.
 	bound := hi
 	if signed {
-		bound = fmt.Sprintf("(%s < 0 && (%s & 1) ? %s : %s)", va, vn, lo, hi)
+		negBase := fmt.Sprintf("%s < 0", va)
+		if wideKind(t) != "" {
+			negBase = fmt.Sprintf("dx_i128_neg(%s)", va)
+		}
+		bound = fmt.Sprintf("(%s && (%s & 1) ? %s : %s)", negBase, vn, lo, hi)
 	}
 	return fmt.Sprintf("%sover_%s ? %s : %s; })", head, vr, bound, vr)
 }
@@ -5140,24 +5225,31 @@ func (g *Gen) genEnumOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 	t := g.subst(ci.ConvType)
 	switch ci.Conv {
 	case "ordinal":
+		if k := wideKind(t); k != "" {
+			return fmt.Sprintf("dx_%s_of_u64((%s).tag)", k, g.genExpr(ci.Args[0], false))
+		}
 		return fmt.Sprintf("((%s)(%s).tag)", g.cType(t), g.genExpr(ci.Args[0], false))
 	case "count":
 		return intLit(int64(len(types.Underlying(t).(*types.Enum).Variants)))
 	}
 	n := len(types.Underlying(t).(*types.Enum).Variants)
 	at := g.typeOf(ci.Args[0])
-	bits, signed, _ := intLimits(types.Underlying(at).(*types.Basic))
+	_, signed, _ := intLimits(types.Underlying(at).(*types.Basic))
 	v := g.tmp("n")
-	wide := "dx_u64"
-	if bits == 128 {
-		wide = "dx_u128"
-	}
-	cond := fmt.Sprintf("(%s)%s < %d", wide, v, n)
+	cond := fmt.Sprintf("(dx_u64)%s < %d", v, n)
 	if signed {
 		cond = fmt.Sprintf("%s >= 0 && %s", v, cond)
 	}
+	tag := v
+	if k := wideKind(at); k != "" {
+		cond = fmt.Sprintf("dx_%s_cmp(%s, %s) < 0", k, v, wideLit(k, big.NewInt(int64(n))))
+		if signed {
+			cond = fmt.Sprintf("!dx_i128_neg(%s) && %s", v, cond)
+		}
+		tag = fmt.Sprintf("dx_%s_lo(%s)", k, v)
+	}
 	ot := g.typeOf(x)
-	some := g.optSome(ot, fmt.Sprintf("(%s){ .tag = (uint32_t)%s }", g.cType(t), v))
+	some := g.optSome(ot, fmt.Sprintf("(%s){ .tag = (uint32_t)%s }", g.cType(t), tag))
 	return fmt.Sprintf("({ %s %s = %s; (%s) ? %s : %s; })", g.cType(at), v, g.genExpr(ci.Args[0], false), cond, some, g.optNone(ot))
 }
 
@@ -5179,6 +5271,16 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 		fb = types.Typ[types.F64]
 	}
 	tbits, tsigned, tInt := intLimits(tb)
+	if wideKind(fb) != "" || wideKind(tb) != "" {
+		if !tInt {
+			return wideConv(fb, tb, v)
+		}
+		msg := ""
+		if mode == "" {
+			msg = g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to))
+		}
+		return g.wideConvMode(fb, tb, ct, v, mode, msg)
+	}
 	if !tInt {
 		return fmt.Sprintf("((%s)(%s))", ct, v) // to a float
 	}
@@ -5217,33 +5319,16 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 	if fsigned && !tsigned {
 		conds = append(conds, "v_ < 0")
 	}
-	if fbits <= 64 {
-		// Both fit 64 bits: the target's range in 64-bit arithmetic,
-		// after the sign test above. A 64-bit target of the other
-		// signedness only needs that test.
-		switch {
-		case tsigned && fsigned:
-			conds = append(conds, fmt.Sprintf("(dx_i64)v_ < -((dx_i64)1 << %d)", tbits-1), fmt.Sprintf("(dx_i64)v_ > ((dx_i64)1 << %d) - 1", tbits-1))
-		case tsigned:
-			conds = append(conds, fmt.Sprintf("(dx_u64)v_ > (((dx_u64)1 << %d) - 1)", tbits-1))
-		case tbits < 64:
-			conds = append(conds, fmt.Sprintf("(dx_u64)v_ > (((dx_u64)1 << %d) - 1)", tbits))
-		}
-	} else if tbits < 128 {
-		// The target's range in 128-bit arithmetic; a 128-bit source of
-		// the other signedness only needs the sign test above.
-		if tsigned {
-			conds = append(conds, fmt.Sprintf("(__int128)v_ < -((__int128)1 << %d)", tbits-1), fmt.Sprintf("(__int128)v_ > ((__int128)1 << %d) - 1", tbits-1))
-			if !fsigned {
-				conds = conds[1:] // an unsigned source is never below the minimum
-				conds = []string{fmt.Sprintf("(unsigned __int128)v_ > (unsigned __int128)(((__int128)1 << %d) - 1)", tbits-1)}
-			}
-		} else {
-			conds = append(conds, fmt.Sprintf("(unsigned __int128)v_ > (((unsigned __int128)1 << %d) - 1)", tbits))
-		}
-	} else if tsigned && !fsigned {
-		// u128 to i128: the top bit is the one value too many.
-		conds = append(conds, "(__int128)v_ < 0")
+	// Both fit 64 bits (a 128-bit side is wideConvMode's): the target's
+	// range in 64-bit arithmetic, after the sign test above. A 64-bit
+	// target of the other signedness only needs that test.
+	switch {
+	case tsigned && fsigned:
+		conds = append(conds, fmt.Sprintf("(dx_i64)v_ < -((dx_i64)1 << %d)", tbits-1), fmt.Sprintf("(dx_i64)v_ > ((dx_i64)1 << %d) - 1", tbits-1))
+	case tsigned:
+		conds = append(conds, fmt.Sprintf("(dx_u64)v_ > (((dx_u64)1 << %d) - 1)", tbits-1))
+	case tbits < 64:
+		conds = append(conds, fmt.Sprintf("(dx_u64)v_ > (((dx_u64)1 << %d) - 1)", tbits))
 	}
 	return fmt.Sprintf("({ %s v_ = (%s); if (%s) dx_panic(%s); (%s)v_; })", g.cType(from), v, strings.Join(conds, " || "), msg, ct)
 }
@@ -5266,9 +5351,9 @@ func halfConv(fb, tb *types.Basic, v string) (string, bool) {
 	case fb.IsFloat():
 		return fmt.Sprintf("dx_%s_from_f64(%s)", tb.Name, v), true
 	case fb.IsUnsigned():
-		return fmt.Sprintf("dx_%s_from_u128((dx_u128)(%s))", tb.Name, v), true
+		return fmt.Sprintf("dx_%s_from_u128(%s)", tb.Name, wideConv(fb, types.Typ[types.U128], v)), true
 	case fb.IsInteger():
-		return fmt.Sprintf("dx_%s_from_i128((dx_i128)(%s))", tb.Name, v), true
+		return fmt.Sprintf("dx_%s_from_i128(%s)", tb.Name, wideConv(fb, types.Typ[types.I128], v)), true
 	}
 	return "", false
 }
@@ -5292,12 +5377,9 @@ func (g *Gen) saturate(fb, tb *types.Basic, ct, v string) string {
 	if fits {
 		return fmt.Sprintf("((%s)(%s))", ct, v)
 	}
-	// Compared in 64-bit arithmetic when the source fits it, which
-	// then holds the target's bounds too; else in 128-bit arithmetic.
-	st, ut := "__int128", "unsigned __int128"
-	if fbits <= 64 {
-		st, ut = "dx_i64", "dx_u64"
-	}
+	// Compared in 64-bit arithmetic, which holds both sides (a 128-bit
+	// side is wideConvMode's).
+	st, ut := "dx_i64", "dx_u64"
 	var low, high string
 	if fsigned {
 		low = fmt.Sprintf("(%s)v_ < %s", st, lo)

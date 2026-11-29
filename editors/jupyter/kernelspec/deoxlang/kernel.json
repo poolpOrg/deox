@@ -1,0 +1,6 @@
+{
+  "argv": ["python3", "-m", "deox_kernel", "-f", "{connection_file}"],
+  "display_name": "deoxlang",
+  "language": "deoxlang",
+  "interrupt_mode": "signal"
+}

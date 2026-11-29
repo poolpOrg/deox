@@ -149,6 +149,9 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 	if fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		return false
 	}
+	if g.effects && checker.DeclaredEffects(fn.Decl.Attrs) != 0 {
+		return false // entered through its C entry (effects.go)
+	}
 	if fn.Recv != nil {
 		switch fn.Name() {
 		case "drop", "equals", "format", "message", "hash":
@@ -4004,6 +4007,8 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		return l.enumOp(x, ci)
 	case checker.CallBitsOp:
 		return l.bitsOp(x, ci)
+	case checker.CallMmio:
+		return l.mmio(x, ci)
 	case checker.CallDefault:
 		t := l.g.subst(ci.ConvType)
 		if l.isScalar(t) {

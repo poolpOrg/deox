@@ -53,13 +53,13 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Operators with a scalar](operators.md): `v * k`, indexing and `**`, with no overloading | [#12](https://github.com/poolpOrg/deox/issues/12) | 1, 2 | 3–7, `index_mut` first |
 | [Portable SIMD](simd.md): vector types with lane-wise operators | [#13](https://github.com/poolpOrg/deox/issues/13) | 1–3 | 4–9, reductions and lane functions first |
 | [Declarative binary layout](layout.md): bit-field structs, wire formats, register blocks | [#14](https://github.com/poolpOrg/deox/issues/14) | 1–3 | 4–6, `@wire` structs first |
-| [Checked effects](effects.md): `@noalloc`, `@nopanic`, `@noblock`, `@realtime` | [#15](https://github.com/poolpOrg/deox/issues/15) | 1–4, `@noblock`, `@noalloc`, `@nopanic`, `@realtime` | 5–9, the sanitizer first |
+| [Checked effects](effects.md): `@noalloc`, `@nopanic`, `@noblock`, `@realtime` | [#15](https://github.com/poolpOrg/deox/issues/15) | 1–5: the four effects and the sanitizer | 6–9, generics and interfaces first |
 | [Secret types](secrets.md): constant-time code held to its promise, secrets wiped | [#16](https://github.com/poolpOrg/deox/issues/16) | 1–4 | 5–8, `@ct_test` first |
 | [Structured concurrency](scopes.md): task scopes that join, cancel and borrow | [#17](https://github.com/poolpOrg/deox/issues/17) | 1, `std/task` | 2–7, the static checks first |
 | [Deterministic simulation](simulation.md): a seeded schedule and a virtual clock | [#18](https://github.com/poolpOrg/deox/issues/18) | 1, 2, under `-DDX_SIM` | 3–8, `deox test -sched` first |
 | [Capabilities per package](capabilities.md): what each dependency may reach | [#19](https://github.com/poolpOrg/deox/issues/19) | 1, 2: what each function uses | 3–7, `deox audit` first; nothing enforced |
 | [Commands as literals](commands.md): `cmd"..."` split at compile time, and scripts | [#20](https://github.com/poolpOrg/deox/issues/20) | 1, streams and pipelines in `process` | 2–6, the literal first |
-| [Hardened builds](hardening.md): OpenBSD's mitigations, by default where they fit | [#146](https://github.com/poolpOrg/deox/issues/146) | 1, 2: the default flags, landing pads | 3–8, the OpenBSD guards first |
+| [Hardened builds](hardening.md): OpenBSD's mitigations, by default where they fit | [#146](https://github.com/poolpOrg/deox/issues/146) | 1–3: the default flags, landing pads, OpenBSD guards | 4–8, pledge first |
 
 Every program, compiler error and output shown in the tutorial and in
 the language pages is checked by `go test ./internal/tutorial`.

@@ -2,6 +2,7 @@ package target
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -50,6 +51,29 @@ func TestSimdFlags(t *testing.T) {
 	for level, ok := range map[string]bool{"x86-64-v2": true, "x86-64-v3": true, "x86-64-v4": true, "x86-64": false, "v3": false, "haswell": false} {
 		if CPULevel(level) != ok {
 			t.Errorf("CPULevel(%q) = %v", level, !ok)
+		}
+	}
+}
+
+// TestOpenBSDFlags checks that nothing deox gives the compiler or the
+// linker for OpenBSD turns off what OpenBSD enforces: -z nobtcfi lifts
+// the landing pads' enforcement, -z wxneeded W^X, -z execstack the
+// stack's (docs/hardening.md, step 3).
+func TestOpenBSDFlags(t *testing.T) {
+	for _, a := range []string{"amd64", "arm64"} {
+		tg := Target{OS: "openbsd", Arch: a}
+		var all []string
+		for _, f := range [][]string{tg.CFlags(), tg.ThreadFlags(), tg.LDFlags(), tg.SectionFlags(), tg.GCFlags(), tg.HardenFlags(true), tg.HardenLDFlags()} {
+			all = append(all, f...)
+		}
+		for _, f := range all {
+			// -Wl,-z,nobtcfi is three words of the linker's.
+			for _, w := range strings.Split(f, ",") {
+				switch w {
+				case "nobtcfi", "wxneeded", "execstack", "-fcf-protection=none", "-mbranch-protection=none":
+					t.Errorf("openbsd/%s is built with %s", a, f)
+				}
+			}
 		}
 	}
 }

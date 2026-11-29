@@ -21,8 +21,28 @@
 // Both functions take a raw pointer and are called in unsafe. The
 // pointee is a number of at most 64 bits: what one access can move.
 
+import "ffi"
+
 /// Reads the number at p, once, as one access the compiler keeps.
 @builtin pub fn read[T: numeric](p: *T) -> T
 
 /// Writes v to p, once, as one access the compiler keeps.
 @builtin pub fn write[T: numeric](p: *mut T, v: T)
+
+/// The registers of a device whose register map is the @mmio struct
+/// T, at the address volatile.at was given: `regs.f.read()` is one
+/// volatile load of the register f, `regs.f.write(v)` one volatile
+/// store, each at the register's width, and `regs.f` alone is not a
+/// value. It is an address, and so is copied freely and never shared
+/// between tasks: two of them changing one register race in a way no
+/// type can see.
+pub struct Regs[T] {
+    base: *mut u8
+}
+
+/// The registers of the device T at addr: the claim that a device of
+/// that shape is mapped there, made once and inside unsafe, after
+/// which every access through them is safe.
+pub fn at[T](addr: size) -> Regs[T] {
+    return Regs[T]{ base: ffi.ptr_at[u8](addr) }
+}

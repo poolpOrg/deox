@@ -1584,6 +1584,45 @@ generator writes beside the derived equality: an unaligned load or
 store of the runtime for each word, swapped where the order is not the
 target's.
 
+### 3.7 Register blocks
+
+`@mmio struct T { ... }` is the register map of a device
+(docs/layout.md): its registers placed one after the other from offset
+0, in the order written, gaps being fields named `_` of any size. It
+is never a value: it cannot be made, copied or borrowed, and is reached
+only through `volatile.Regs[T]`, which `volatile.at[T](addr)` makes
+from the device's address. That call is the one claim the program
+makes, that a device of this shape is mapped there, so it is refused
+outside `unsafe`, and on a `T` that is not `@mmio`; every access after
+it is safe, since a register holds bits and nothing a device puts there
+invalidates a value of the program.
+
+Each register says its mode, `@ro`, `@wo` or `@rw`, and one that says
+none is refused. A register is an unsigned integer of 8 to 64 bits, a
+`@bits` struct of at most 64 bits (§3.5), or an array of these, whose
+elements are registers; its offset is a multiple of its width, which
+the checker holds it to with the offset in the refusal. `@size(n)`
+states the map's size and `@offset(n)` a register's offset. An `@mmio`
+struct takes neither `@c`, `@packed`, `@align`, `@arena`, `@bits`,
+`@wire` nor type parameters.
+
+`regs.f.read()` is one volatile load of the register `f` at its width,
+and `regs.f.write(v)` one volatile store; a register of an array is
+indexed first, `regs.f[i].read()`, with a bounds check. `read` on a
+`@wo` register and `write` on an `@ro` one are refused with the mode
+and where it is written, and `regs.f` used any other way is refused:
+it is not a value, so a read that pops a FIFO is seen where it
+happens. A change of one field of a `@bits` register is written out, a
+`read`, an assignment and a `write`. The backends emit exactly one
+access a call, never merged, split or reordered against another
+volatile access. `volatile.Regs[T]` is an address: trivially copyable,
+and not shareable (§6.3), since two tasks changing one register race
+in a way no type can see.
+
+Implementation status: in. A register's access is a load or a store
+through a volatile pointer of its width in C, `load volatile` and
+`store volatile` in the IR; a `@bits` register is its word.
+
 ## 4. Numerics
 
 The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
@@ -2313,7 +2352,8 @@ bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
 `@nopanic` caller does not repeat. The builtins that cannot panic are
-declared `@nopanic`.
+declared `@nopanic`. What the checker trusts, a builtin's or another
+package's declaration, `deox test -effects` checks at run time (§10).
 
 **`@realtime` is a checked promise for code with a deadline.** It
 implies the three others, and refuses, beyond them, what makes the
@@ -4150,6 +4190,21 @@ command gives the same failure. A test's timeout is real time, a
 seed's run each. Benchmarks are not simulated, and neither are the
 tests of `-target wasi/wasm32` yet, where `-sched` is refused.
 
+`deox test -effects DIR` runs the tests under the sanitizer of the
+checked effects (§6.1), which checks at run time what the checker
+trusts: the declarations of builtins and of other packages. Every
+function and builtin declared with an effect is entered through a C
+entry that pushes what it declares, with its name, on the running
+task's stack of effects, and the runtime, compiled with `-DDX_EFFECTS`,
+aborts the test with `effects: NAME is @EFFECT, but it ...` naming the
+innermost function that declared the effect, when it allocates or frees
+under `@noalloc`, parks under `@noblock`, panics under `@nopanic`, or
+moves a shared count, calls C or writes to a file under `@realtime`.
+Under the LLVM backend a function declared with an effect is compiled
+by the C one, so that its entry is seen. A pass shows that no
+declaration lied on the paths the tests took. It does not combine with
+`-cover`, `-fuzz`, `-sched` or another target.
+
 A package may carry data files: `@embed("PATH")` before a package-level
 `let NAME: string` makes the contents of the file at PATH its value
 (SYNTAX §16). PATH is below the directory of the declaring file, so a
@@ -4597,12 +4652,15 @@ later steps.
   immutable `let`s of those without runes or units, whose values the
   next compiled input receives as literals. It reads only constants
   and the values the evaluator computed; anything else is compiled.
+  `deox repl -json` is the same session for a program, a notebook's
+  kernel (editors/jupyter): JSON requests and replies, one a line,
+  the program's output among the replies (docs/repl.md, step 6).
   Implementation status:
   `^C` while an input runs ends the host, which is an open question of
   docs/repl.md; a generic function is reached that way only by the
   inputs that use it, and a `@nopanic` one not at all; an imported
   package's `let mut` values are each input's own; on Windows inputs
-  are checked and not run (docs/repl.md, steps 6 and 7).
+  are checked and not run (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,

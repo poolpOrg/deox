@@ -29,7 +29,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	key := pkg + "." + recv + "." + fn.Name()
 	if r, op, ok := isSimdKey(key); ok {
 		// The prelude's vectors (simd.go).
-		fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", g.signatureC(inst), g.simdBuiltin(inst, r, op))
+		g.writeBuiltin(inst, g.simdBuiltin(inst, r, op))
 		return
 	}
 	var body string
@@ -877,7 +877,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		g.unsupported("the builtin " + strings.TrimPrefix(key, "."))
 		body = "abort();"
 	}
-	fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", g.signatureC(inst), body)
+	g.writeBuiltin(inst, body)
 }
 
 // dropLocal returns the statement dropping an own parameter at the end of
