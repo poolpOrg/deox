@@ -2715,7 +2715,8 @@ it: the process is ending (§7.6). `gpu.cpu()` is a device that runs the
 invocations one after another on the processor, the reference a GPU's
 results are compared with. The compiler writes a kernel's SPIR-V
 (internal/gpugen) for what docs/gpu.md's steps have reached: integers
-of 32 and 64 bits, bools, `f32` and `f64`, and control flow so far. On
+of 32 and 64 bits, bools, `f32` and `f64`, `Simd` and `Mask` of 2 and
+4 lanes of those, the atomics, and control flow so far. On
 a Vulkan device a kernel beyond them is an `Error` of `run` that says
 what it uses and which step brings it, and it runs on `gpu.cpu()`.
 
