@@ -24,8 +24,9 @@
 // system only: its certificates and signatures are the system's
 // libcrypto, so under none and wasi this package is the wire format
 // and the protection alone. The connection, conn.dx, is a machine
-// without I/O, the package's own until docs/quic.md's step 6 puts
-// dial and listen over it.
+// without I/O and the package's own; endpoint.dx puts dial, listen,
+// Conn and Stream over it, with a task for each socket and each
+// connection.
 
 import "encoding/binary"
 

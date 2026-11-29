@@ -458,8 +458,70 @@ Each step stands alone, with its own test:
 8. **`linux/arm`,** hosted: armv7 hard float, the switch over `r4` to
    `r11`, `sp`, `lr` and `d8` to `d15`, 64-bit atomics where the
    program asks for them. Test: `TestCrossBuildRuns` under `qemu-arm`.
+
+   *Done.* `linux/arm` is a target, armv7 with VFPv3 and the hard-float
+   convention, as Thumb-2 (`-march=armv7-a -mfpu=vfpv3-d16
+   -mfloat-abi=hard -mthumb`), with the triple `arm-linux-gnueabihf`,
+   Debian's armhf; `none/arm` stays the Cortex-M4 of step 7, the system
+   telling the two apart. A 32-bit glibc is asked for 64-bit files and
+   times (`_FILE_OFFSET_BITS=64`, `_TIME_BITS=64`), since a file's size
+   and position are a `size` and an `offset`. The runtime: `dx_ctx`
+   keeps `r4` to `r11`, `sp`, `lr` and `d8` to `d15`, which
+   `dx_ctx_switch` saves and loads in Thumb-2 (deox_os_posix.c);
+   `dx_call_on_stack` makes the frame record clang makes, `r7` at the
+   saved `r7` and the return address above it; `dx_stack_strip` is a
+   plain call, as on RISC-V; `DX_UC` reads `arm_pc`, `arm_sp`, `arm_r7`
+   and `arm_lr`; `dx_cpu_relax` is `yield`. A release build keeps frame
+   pointers (`needsFramePointers`), which a trace walks, since glibc's
+   unwinder found no frames there; the trace's symbols and lines come
+   from the executable read as ELF32 as well as ELF64 now (`ElfW`).
+   64-bit atomics are armv7's `ldrexd` and `strexd`, which the C
+   compiler emits by itself. The LLVM backend refuses a 32-bit target,
+   saying to build with the C backend: its IR lays memory out for
+   64-bit pointers. Tested by `TestCrossBuildRuns/linux/arm`, under
+   qemu-arm in CI's driver job, which installs the armhf cross
+   packages: sum's, pipe's, sim's, floatstructs', tensorkernels' and
+   simd's selftests and half's and simdhalf's output against the
+   native build's, debug's panic trace, and the LLVM backend's refusal;
+   inlineasm.dx is left out, arm having no asm architecture yet
+   (docs/asm.md). By hand, under qemu: a `-g` build's trace with its
+   files and lines. A build with the cross gcc as `$CC` has not been
+   tried: its Thumb frames may not chain as clang's do.
 9. **`linux/386`,** if asked for. Test: the same, natively on an
    x86-64 runner.
+
+   *Done.* `linux/386` is a target, i686 with SSE2's floats rather than
+   the x87's wider ones, so that a double rounds as on every other
+   target (`-march=i686 -msse2 -mfpmath=sse`, and 64-bit files and
+   times), with the triple `i686-linux-gnu`. The layout is the i386
+   System V ABI's: the 8-byte numbers are aligned to 4 in a struct
+   (`target.MaxScalarAlign`, `types.LayoutForABI`), which the checker
+   holds `@size` and `@offset` to; `i128` keeps the 16 of its
+   two-word struct. The runtime: `dx_ctx` keeps `ebx`, `esi`, `edi`,
+   `ebp` and `esp`, which `dx_ctx_switch` saves and loads; a fresh
+   context's stack holds the entry under a return address of 0, 16-byte
+   aligned as after a call; `dx_call_on_stack` makes an `ebp` record and
+   aligns the new stack for cdecl; `dx_stack_strip` is a plain call,
+   the caller's stack pointer its argument; `DX_UC` reads `REG_EIP`,
+   `REG_ESP` and `REG_EBP`; `dx_cpu_relax` is `pause`. A release build
+   keeps frame pointers, the `ebp` chain the trace walks. An 8-byte
+   atomic on a number a struct aligns to 4 is libatomic's call there,
+   so linux/386 links `-latomic`, and the runtime's own two 8-byte
+   atomics are on words it declares 8-aligned (`dx_u64_aligned`), which
+   the compiler then makes `cmpxchg8b`. Tested by
+   `TestCrossBuildRuns/linux/386`, natively on CI's x86-64 runner
+   through the cross C library's dynamic linker (`ld-linux.so.2
+   --library-path`), and under `qemu-i386` elsewhere: sum's, pipe's,
+   sim's and simd's selftests, half's and simdhalf's output, debug's
+   panic trace and the LLVM backend's refusal. floatstructs.dx is left
+   out, since i386 returns C's `float _Complex` in `edx:eax` and a
+   struct of two floats through memory, so the one does not stand for
+   the other there; tensorkernels.dx too, since i386's libm has an
+   `exp` of its own, within an ulp of the others' and not their bits.
+   And by `TestLayout386`: the checker takes i386's figures for
+   linux/386 and refuses them for linux/amd64, and clang for i686 lays
+   the C struct out so. CI's driver job installs the i686 cross
+   packages.
 
 ## Open questions
 
