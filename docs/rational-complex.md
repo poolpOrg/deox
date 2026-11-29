@@ -1,7 +1,7 @@
 # Rational and complex numbers: a design sketch
 
-Status: a sketch, being built step by step. Steps 1, 2, 3 and 5 of
-"How it would be built" are done, step 4 is not; each *Done* paragraph says
+Status: a sketch, being built step by step. Steps 1 to 5 of "How it
+would be built" are done, step 6 is not; each *Done* paragraph says
 what was built and how it is tested. It is written to find out what a mathematician
 needs from deoxlang's numbers beyond the built-in ones and the two
 exact types std already has, `bigint.Int` and `decimal.Decimal`, and
@@ -319,10 +319,31 @@ Each step stands alone, with its own test:
    ulp of Python's value rounded to f32. Division and `pow` are within
    4ε of the result's size. f16 and bf16 have spot checks.
 4. **Literals.** With docs/literals.md's steps 3 to 5: `let x: Rational
-   = 1/3`, `r * 2`, `r == 0`, and `Complex.from_literal` taking a real
-   constant. Test: the literals of std/math/rational's doc examples, and
-   the value of a literal equal to `parse` of its text over the vectors.
-   Waits for those steps.
+   = 1/3`, `r * 2`, `r == 0`. Test: the literals of std/math/rational's
+   doc examples, and the value of a literal equal to `parse` of its text
+   over the vectors. Waits for those steps. `Complex.from_literal` moved
+   to step 6 (decided on issue #81).
+
+   *Done.* `Rational.from_literal` was declared since step 1, but the
+   compile-time evaluator could not run it: it had no `x or fallback`,
+   and bigint's `gcd`, which `reduce` calls, reaches `math.leading_zeros`.
+   The evaluator now computes `or` (internal/checker/evallit.go,
+   `orExpr`: the payload of an `Ok` or a `Some`, else the fallback, a
+   value or a `return`, `break` or `continue`) and math's `popcount`,
+   `leading_zeros` and `trailing_zeros` (evalfloat.go). So `let x:
+   Rational = 1/3` is a third and `0.1` a tenth, exactly, and through
+   docs/literals.md's step 5 `r * 2`, `1 - r` and `r == 0` convert the
+   literal when the program is built. The package's doc example is
+   written with literals.
+
+   Tests: std/math/rational/rational_test.dx's `literals_are_parse`
+   holds each edge value of the vectors that a constant holds (512
+   bits), and the decimal forms `parse` reads, written as a literal,
+   to `parse` of its text; `literals_beside_values` has a literal on
+   either side of each operator and in comparisons, and a sum of tenths
+   that is exact; `doc_examples` runs the package comment's example.
+   `TestEvalOr` and `TestEvalBits` (internal/checker/eval_test.go)
+   evaluate `or` with each fallback and the three bit counts.
 5. **Generic code.** With docs/operators.md's steps 5 and 6: `r ** 3`,
    `Rational` a `field`, `Complex[T]` a `ring`. Test, the one
    docs/operators.md's step 7 named: a generic Gaussian elimination
@@ -346,6 +367,17 @@ Each step stands alone, with its own test:
    repeated product. `Complex[Rational]` is not built: `Rational` is a
    field but not `numeric`, the bound of `Complex`; see the open
    questions.
+6. **Generic `from_literal`.** `Complex.from_literal` taking a real
+   constant, so `let z: Complex[f64] = 2.5`, `z + 1` and `z == 0` read
+   as written. The checker already accepts a `from_literal` on
+   `Complex[T]`; the evaluator does not run a body generic over `T`
+   yet (`T()`, a constant of type `T`, `as T`). This step teaches it
+   the type arguments of the instance it converts to, and declares
+   `fn Complex[T].from_literal(lit: literal.Decimal)`: exact for an
+   integer `T`, where a fraction is refused, and correctly rounded for
+   `f64`. Test: a literal of each `Complex` instance equal to
+   `complex.of` of the same constant, the refusals for `Complex[int]`,
+   and the evaluator's generic arithmetic.
 
 ## Open questions
 

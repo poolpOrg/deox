@@ -1,5 +1,6 @@
 // Snippets for the "Mathematicians" section of personas.html.
 // htdocs/check.py runs `deox check` on this file.
+import "literal"
 import "math/bigint"
 import "math/rational"
 
@@ -20,4 +21,28 @@ fn total[T: numeric](xs: []T) -> T {
     let mut s = T()
     for x in xs { s += x }
     return s
+}
+
+// A literal takes the type beside it, converted when the program is
+// built: big * 3 is big.mul(3), and big == 0 is big.equals(0).
+fn huge() -> bool {
+    let big: Big = 1 << 200
+    return big * 3 == 0
+}
+
+struct Big {
+    x: bigint.Int
+}
+
+pub fn Big.from_literal(lit: literal.Integer) -> Result[Big, bigint.Error] {
+    let x = bigint.parse(lit.digits)?
+    return Ok(Big{ x: if lit.neg { x.neg() } else { x } })
+}
+
+fn (a: Big) mul(b: Big) -> Big {
+    return Big{ x: a.x.mul(b.x) }
+}
+
+fn (a: Big) equals(b: Big) -> bool {
+    return a.x.equals(b.x)
 }

@@ -92,6 +92,42 @@ static uint64_t dx_wasi_splitmix(uint64_t *state) {
 	return z ^ (z >> 31);
 }
 
+#ifdef DX_SIM
+/* The simulator under WebAssembly (docs/simulation.md, step 8): the
+ * scheduler of deox_tasks.c with the next task and select's first case
+ * drawn from DEOX_SCHED, a virtual clock that moves to the first
+ * sleeper when nothing can run, the hash keys and every random byte
+ * from the seed, and the yield points. The streams are split from the
+ * seed in the order of a native simulated build's. */
+static struct {
+	uint64_t seed, sched, choice, entropy, yields;
+	double yield;
+	int64_t now;
+} dx_wsim;
+
+static void dx_wsim_seed(void) {
+	const char *seed = getenv("DEOX_SCHED");
+	dx_wsim.seed = seed != NULL ? (uint64_t)strtoull(seed, NULL, 0) : 0;
+	uint64_t state = dx_wsim.seed;
+	dx_wsim.sched = dx_wasi_splitmix(&state);
+	dx_wsim.choice = dx_wasi_splitmix(&state);
+	uint64_t hash = dx_wasi_splitmix(&state);
+	dx_wsim.entropy = dx_wasi_splitmix(&state);
+	(void)dx_wasi_splitmix(&state); /* the network's, which WASI has none of */
+	(void)dx_wasi_splitmix(&state); /* the faults', which are not injected here */
+	dx_wsim.yields = dx_wasi_splitmix(&state);
+	static const double yrates[4] = { 0, 0.02, 0.1, 0.3 };
+	dx_wsim.yield = yrates[dx_wasi_splitmix(&dx_wsim.yields) % 4];
+	uint64_t *keys[6] = { &dx_hash_k0, &dx_hash_k1, &dx_hash_a0, &dx_hash_a1, &dx_hash_b0, &dx_hash_b1 };
+	for (int i = 0; i < 6; i++) *keys[i] = dx_wasi_splitmix(&hash);
+	dx_wsim.now = 1735689600LL * 1000000000LL; /* 2025-01-01T00:00:00Z */
+}
+#if defined(DX_WASM_NO_TASKS)
+/* With no tasks there is nobody to yield to. */
+void dx_sim_yield_point(void) {}
+#endif
+#endif
+
 /* ------------------------------------------------------------------ */
 /* The system as std/os, std/time and std/rand see it, over wasi-libc.
  * What WASI has is the hosted runtime's own code (deox.c), copied by
@@ -515,12 +551,18 @@ bool dx_rt_errno_temporary(int e) {
 }
 
 int64_t dx_now_ns(void) {
+#ifdef DX_SIM
+	return dx_wsim.now;
+#endif
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 
 int64_t dx_unix_ns(void) {
+#ifdef DX_SIM
+	return dx_wsim.now;
+#endif
 	struct timespec ts;
 	clock_gettime(CLOCK_REALTIME, &ts);
 	return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
@@ -776,8 +818,19 @@ void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag) {
 const char *dx_rt_strerror(int code) { return strerror(code); }
 
 
+
 /* Randomness: WASI's random_get, through getentropy, 256 bytes a call. */
 static void dx_wasi_random(unsigned char *p, dx_size n) {
+#ifdef DX_SIM
+	while (n > 0) {
+		uint64_t w = dx_wasi_splitmix(&dx_wsim.entropy);
+		size_t k = n < 8 ? (size_t)n : 8;
+		memcpy(p, &w, k);
+		p += k;
+		n -= k;
+	}
+	return;
+#endif
 	while (n > 0) {
 		size_t k = n < 256 ? (size_t)n : 256;
 		if (getentropy(p, k) != 0) dx_panic_cstr("the WASI runtime gives no randomness");
@@ -920,6 +973,12 @@ static int dx_wasi_init(int argc, char **argv) {
 	dx_stack_limit = (uintptr_t)&__stack_low;
 	/* The tables' hash keys, as a hosted build has them: from the
 	 * system's entropy, or fixed by DEOX_HASH_SEED. */
+#ifdef DX_SIM
+	dx_wsim_seed();
+	dx_wasm_argc = argc;
+	dx_wasm_argv = argv;
+	return 0;
+#endif
 	uint64_t *keys[6] = { &dx_hash_k0, &dx_hash_k1, &dx_hash_a0, &dx_hash_a1, &dx_hash_b0, &dx_hash_b1 };
 	const char *env = getenv("DEOX_HASH_SEED");
 	if (env != NULL && *env != '\0') {

@@ -313,3 +313,92 @@ fn main() { changing += call }
 		t.Errorf("lit or changing is recorded: %v %v", got["lit"], got["changing"])
 	}
 }
+
+// TestEvalOr: x or fallback at build time, with a value as its
+// fallback and with a return, a break and a continue.
+func TestEvalOr(t *testing.T) {
+	vals, why, _ := evalAll(t, `fn half(n: int) -> Option[int] {
+    if n % 2 == 0 { return Some(n / 2) }
+    return None
+}
+
+fn checked(n: int) -> Result[int, string] {
+    if n < 0 { return Err("negative") }
+    return Ok(n)
+}
+
+fn or_value(n: int) -> int { return half(n) or -1 }
+
+fn or_return(n: int) -> int {
+    let h = checked(n) or return 100
+    return h + 1
+}
+
+// The halves of the even numbers below 8: 0 + 1 + 2 + 3.
+fn or_continue() -> int {
+    let mut sum = 0
+    for i in 0..8 {
+        sum += half(i) or continue
+    }
+    return sum
+}
+
+// 16 halved until it is odd: 8 + 4 + 2 + 1.
+fn or_break() -> int {
+    let mut sum = 0
+    let mut i = 16
+    loop {
+        let h = half(i) or break
+        sum += h
+        i = h
+    }
+    return sum
+}
+
+let a: int = or_value(8)
+let b: int = or_value(7)
+let c: int = or_return(-3)
+let d: int = or_return(4)
+let e: int = or_continue()
+let f: int = or_break()
+
+fn main() {}
+`)
+	want := map[string]uint64{"a": 4, "b": ^uint64(0), "c": 100, "d": 5, "e": 6, "f": 15}
+	for name, w := range want {
+		v := vals[name]
+		if v == nil {
+			t.Errorf("%s is not computed: %v", name, why[name])
+			continue
+		}
+		if v.Bits != w {
+			t.Errorf("%s = %#x, want %#x", name, v.Bits, w)
+		}
+	}
+}
+
+// TestEvalBits: math's popcount, leading_zeros and trailing_zeros at
+// build time, which bigint's division calls.
+func TestEvalBits(t *testing.T) {
+	vals, why, _ := evalAll(t, `import "math"
+
+let a: int = math.popcount(0xF0F0)
+let b: int = math.leading_zeros(1)
+let c: int = math.leading_zeros(0)
+let d: int = math.trailing_zeros(8)
+let e: int = math.trailing_zeros(0)
+
+fn main() {}
+`)
+	want := map[string]uint64{"a": 8, "b": 63, "c": 64, "d": 3, "e": 64}
+	for name, w := range want {
+		v := vals[name]
+		if v == nil {
+			t.Errorf("%s is not computed: %v", name, why[name])
+			continue
+		}
+		if v.Bits != w {
+			t.Errorf("%s = %d, want %d", name, v.Bits, w)
+		}
+	}
+}

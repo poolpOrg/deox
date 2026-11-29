@@ -707,42 +707,52 @@ fn main() {
 
 // TestConstHeap runs evalheap.dx, whose strings, lists and box the
 // compiler computed and froze into static data (docs/consteval.md,
-// step 5), under AddressSanitizer's leak checker: reading, copying and
-// iterating over them leaks nothing and frees nothing static.
+// step 5), and literalvalues.dx, whose literals of library types the
+// compiler converted (docs/literals.md, step 4), a bigint's list among
+// them copied from static data in a loop, under AddressSanitizer's
+// leak checker: reading, copying and iterating over them leaks nothing
+// and frees nothing static.
 func TestConstHeap(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the runtime under a sanitizer")
 	}
-	dir := t.TempDir()
-	src, err := os.ReadFile("../../internal/checker/testdata/ok/evalheap.dx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "main.dx"), src, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	bin := filepath.Join(dir, "prog")
-	std, err := filepath.Abs("../../std")
-	if err != nil {
-		t.Fatal(err)
-	}
-	build := exec.Command(driver(t), "build", "-o", bin, "main.dx")
-	build.Dir = dir
-	build.Env = append(os.Environ(), "DEOX_CACHE="+t.TempDir(), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address")
-	if bout, err := build.CombinedOutput(); err != nil {
-		if strings.Contains(string(bout), "asan") || strings.Contains(string(bout), "sanitize") {
-			t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", bout)
-		}
-		t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
-	}
-	run := exec.Command(bin)
-	run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
-	rout, err := run.CombinedOutput()
-	if strings.Contains(string(rout), "detect_leaks is not supported") {
-		t.Skip("this platform has no leak checker")
-	}
-	if err != nil || !strings.HasSuffix(string(rout), "7 seven seven\n") {
-		t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
+	for _, c := range []struct{ file, last string }{
+		{"evalheap.dx", "7 seven seven\n"},
+		{"literalvalues.dx", "deox\n"},
+	} {
+		t.Run(c.file, func(t *testing.T) {
+			dir := t.TempDir()
+			src, err := os.ReadFile("../../internal/checker/testdata/ok/" + c.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "main.dx"), src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(dir, "prog")
+			std, err := filepath.Abs("../../std")
+			if err != nil {
+				t.Fatal(err)
+			}
+			build := exec.Command(driver(t), "build", "-o", bin, "main.dx")
+			build.Dir = dir
+			build.Env = append(os.Environ(), "DEOX_CACHE="+t.TempDir(), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address")
+			if bout, err := build.CombinedOutput(); err != nil {
+				if strings.Contains(string(bout), "asan") || strings.Contains(string(bout), "sanitize") {
+					t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", bout)
+				}
+				t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
+			}
+			run := exec.Command(bin)
+			run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+			rout, err := run.CombinedOutput()
+			if strings.Contains(string(rout), "detect_leaks is not supported") {
+				t.Skip("this platform has no leak checker")
+			}
+			if err != nil || !strings.HasSuffix(string(rout), c.last) {
+				t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
+			}
+		})
 	}
 }
 
