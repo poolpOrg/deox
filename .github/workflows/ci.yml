@@ -2,16 +2,17 @@ name: ci
 
 # What each job runs is in scripts/test.sh (`scripts/test.sh ci-job
 # NAME`, on a runner and on a desk alike); a job here installs what its
-# tests use and calls it. The repository is private: a Linux minute is
-# billed as one, a Windows minute as two and a macOS minute as ten, each
-# job rounded up, so a job that can share a runner with another does.
+# tests use and calls it. The repository is public, so its Actions
+# minutes are free; a job that can share a runner with another still
+# does, to keep pull requests quick.
 on:
   push:
-    # Actions is not run on every push for now: the Linux jobs run for a
-    # push to the branch `ci`, the macOS and Windows jobs for a push to
-    # `platforms`. Both are pushed to on purpose (git push origin main:ci).
+    # The Linux jobs run for every pull request and for every push to
+    # main, so that a merge that breaks main is seen at that merge; also
+    # for a push to the branch `ci`. The macOS and Windows jobs run for a
+    # push to `platforms` (git push origin main:platforms).
     # scripts/test.sh runs the same jobs on a developer's machine.
-    branches: [ci, platforms]
+    branches: [main, ci, platforms]
     # A push that changes nothing a test of these jobs reads runs
     # prose.yml instead: the same list, kept in scripts/ci-changes.sh
     # (`scripts/test.sh ci-job lint` holds the three to one another).
@@ -69,7 +70,7 @@ jobs:
 
   fast:
     name: test (all but the driver and the backends)
-    if: ${{ github.ref_name == 'ci' }}
+    if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -109,7 +110,7 @@ jobs:
 
   driver:
     name: test ./cmd/deox
-    if: ${{ github.ref_name == 'ci' }}
+    if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
     # The tests take five minutes here. The job once took 38: not the
     # tests but `apt-get`, silent on a stalled mirror for half an hour,
@@ -241,7 +242,7 @@ jobs:
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
-    if: ${{ github.ref_name == 'ci' }}
+    if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -800,14 +801,13 @@ jobs:
 
   linux-arm64:
     name: Linux arm64 (all but the driver and the backends)
-    # GitHub hosts arm64 Linux runners for public repositories. While
-    # this one is private the job is skipped; linux/arm64 is then
-    # covered by the driver job, which cross-builds for it and runs the
-    # result under qemu.
+    # GitHub hosts arm64 Linux runners for public repositories. Were
+    # this one private the job would be skipped, and linux/arm64 covered
+    # by the driver job, which cross-builds for it and runs the result
+    # under qemu. A failure here fails "all checks".
     if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
