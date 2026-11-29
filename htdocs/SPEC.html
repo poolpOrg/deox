@@ -18,7 +18,11 @@
   <nav aria-label="Main">
     <a href="index.html#features">Features</a>
     <a href="personas.html">Who for</a>
+    <a href="for-you.html">Your job</a>
     <a href="security.html">Security</a>
+    <a href="performance.html">Performance</a>
+    <a href="targets.html">Targets</a>
+    <a href="compare.html">Compare</a>
     <a href="docs/README.html" aria-current="page">Docs</a>
     <a href="std/index.html">Std</a>
     <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
@@ -2327,6 +2331,43 @@ scheduler (§6.2) <code>DEOX_SCHED</code> seeds <code>select</code>'s draws, the
 hash keys and the random bytes together, and the whole run repeats.</p>
 <p>Closing is done by the sending side. Receiving from a closed channel yields
 an absence rather than a value. Sending on a closed channel panics.</p>
+<h3 id="65-kernels"><a href="#65-kernels">6.5 Kernels</a></h3>
+<p><strong>A kernel is a function a device runs once an invocation, all at once</strong>
+(docs/gpu.md). It is a top-level function marked <code>@kernel</code>, not generic
+and returning nothing, whose first parameter is the invocation's index,
+a <code>size</code>; the others are numbers, <code>bool</code>s, <code>Simd</code> values and <code>@c</code>
+structs of those, and slices <code>[]T</code> and <code>mut []T</code> of them, the dispatch's
+buffers. <code>gpu.Device.run(kernel, n, args...)</code> calls it for each index
+from 0 to <code>n</code>, and waits for the last: a <code>[]T</code> parameter takes a
+<code>gpu.Buffer[T]</code>, a <code>mut []T</code> one <code>&amp;b</code> of one, and any other its own
+type. The checker types the call against the kernel's parameters, and
+the borrows of the call are those of any call, so a buffer written by
+one dispatch is not also read by it. A kernel is also an ordinary
+function, which a program may call.</p>
+<p>What a kernel reaches is what a device runs. Its values are the ones
+its parameters may be, payload-free enums, arrays of those and the
+unit; its statements are <code>let</code>, assignments, <code>if</code>, <code>while</code>, <code>loop</code>,
+<code>for</code> over a range, <code>match</code>, <code>break</code>, <code>continue</code> and <code>return</code>. It calls
+functions that keep the same rules, which a device inlines, so no
+function on a cycle of calls; builtins of those values, such as
+<code>std/math</code>'s, and <code>std/gpu</code>'s atomics. It has no heap value (a string, a
+<code>List</code>, a handle, an f-string), no interface or function value or
+closure, no foreign call, no <code>panic</code> or <code>assert</code>, no task, channel,
+<code>defer</code>, <code>with</code>, unsafe code or package-level <code>let mut</code>. What it
+cannot have is an error at the operation, with the function that
+reaches it named.</p>
+<p><strong>The invocations of a dispatch do not race (§1).</strong> A <code>[]T</code> parameter
+is read at any index, since nothing writes it during the dispatch. A
+<code>mut []T</code> parameter is indexed only at the invocation's own index,
+<code>ys[i]</code> with <code>i</code> the first parameter itself, and passed to no other
+function; or else it is used only through <code>gpu.atomic_add(&amp;ys, k, v)</code>
+and its kin, at any index, which a device has for <code>u32</code> and <code>i32</code>
+alone. One parameter is one or the other; <code>ys.len()</code> is either.</p>
+<p>A bounds check and an overflow trap are kept in a kernel as anywhere
+else (§2.6). <code>gpu.cpu()</code> is a device that runs the invocations one
+after another on the processor, the reference a GPU's results are
+compared with; a Vulkan device runs no kernel yet, and <code>run</code> returns an
+<code>Error</code> that says so (docs/gpu.md, step 4).</p>
 <h2 id="7-errors-and-failure"><a href="#7-errors-and-failure">7. Errors and failure</a></h2>
 <p>Recoverable errors are values; bugs are panics. This section is about the
 first; panics are §7.6.</p>
@@ -3130,8 +3171,12 @@ checks what the module does with the buffers. A loader with no driver,
 no device that computes, no device of the name asked for, a buffer of
 no elements and a write of the wrong length are each an <code>Error</code> that
 says so; a machine with no loader does not link the program.
-<code>@kernel</code> functions, written in deoxlang and checked, are the
-sketch's later steps.
+<code>cpu</code> is the processor as a device, whose buffers are host memory and
+which runs kernels (§6.5) but no SPIR-V module; <code>run(kernel, n, ...)</code>
+dispatches a kernel, and <code>atomic_add</code> and its kin (<code>sub</code>, <code>min</code>, <code>max</code>,
+<code>and</code>, <code>or</code>, <code>xor</code>, <code>exchange</code>, <code>load</code>, <code>store</code>) are what a kernel's
+invocations share a <code>mut []u32</code> or <code>mut []i32</code> through, each returning
+what the element held, the arithmetic wrapping.
 <code>term</code> is the terminal a program runs in: <code>is_terminal</code>, <code>size</code> and
 <code>set_size</code>, <code>window_changes</code> (a channel fed by SIGWINCH), <code>make_raw</code>,
 which returns a guard that owns the file, reads keys through it and

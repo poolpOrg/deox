@@ -18,7 +18,11 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
     <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
     <a href="../docs/README.html" aria-current="page">Docs</a>
     <a href="../std/index.html">Std</a>
     <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
@@ -342,12 +346,46 @@ question has to be settled before step 5. The sketch's <code>[...] as [4]f32</co
 conversion the language has: an array literal takes its type from
 a declaration, <code>let xs: [4]f32 = [...]</code>.</p>
 </li>
-<li>**<code>@kernel</code> in the checker, and <code>gpu.cpu()</code>.** The attribute in
+<li>
+<p>**<code>@kernel</code> in the checker, and <code>gpu.cpu()</code>.** The attribute in
 SYNTAX.md §16, the subset, the race rules and <code>run</code>'s typing; no
 SPIR-V yet: <code>run</code> on a GPU device refuses a kernel, <code>gpu.cpu()</code>
 runs it. Test: every error above in
 internal/checker/testdata/err/kernel.dx; saxpy and a histogram on
-<code>gpu.cpu()</code> in <code>TestPrograms</code>.</li>
+<code>gpu.cpu()</code> in <code>TestPrograms</code>.</p>
+<p><em>Done.</em> internal/checker/kernel.go checks each <code>@kernel</code> once the
+package's bodies are: the declaration (top-level, not generic, no
+result, <code>i: size</code> first, plain values and buffers after it), the
+race rules on its <code>mut []T</code> parameters, and, walking what it calls,
+the subset, with every refusal at the operation and the kernel that
+reaches it named; a function of another package is walked as well
+and refused at the call, with its first reason. A call is allowed
+to a function with a body that keeps the rules, to a builtin whose
+signature holds only a kernel's values (<code>std/math</code>'s), and to the
+atomics. A cycle is found by the walk's stack. <code>dev.run</code> is a
+builtin method of <code>Device</code> that the checker types against a
+signature made from the kernel's (<code>Info.KernelRuns</code>), so the borrow
+rules are the ordinary ones: a buffer passed <code>&amp;ys</code> and <code>ys</code> in one
+dispatch is refused as any call refuses it. The C backend emits the
+dispatch where it is written: <code>Device.kernel_start</code>, which a Vulkan
+device answers with <code>Error.Unsupported</code> until step 4, and on
+<code>gpu.cpu()</code> a loop calling the kernel with each buffer as a slice of
+the host memory it is in; the LLVM backend leaves the function that
+holds a dispatch to C, as it does an arena's <code>make</code>. <code>gpu.cpu()</code>'s
+buffers are <code>calloc</code>ed, counted by <code>allocated</code> as a device's are,
+and <code>run_spirv</code> on it is an <code>Error</code>. The atomics are ten generic
+builtins, <code>atomic_add</code> to <code>atomic_store</code>, refused at the call on
+anything but <code>u32</code> and <code>i32</code>; on the processor they are the plain
+operations, wrapping. Tested by kernel.dx, which has every error
+above and the ones the rules add, by kernels.dx in <code>TestPrograms</code>
+(saxpy, called through <code>run</code> and directly, and a histogram of a
+thousand values), skipped where there is no Vulkan loader to link,
+which the C half of CI's backends job now installs, and by std/gpu's
+tests of the atomics, of <code>cpu()</code>'s buffers and of both refusals.
+Found on the way: the language spells a mutable borrow <code>&amp;ys</code>, not
+<code>&amp;mut ys</code>, so the sketch's dispatches are written <code>dev.run(saxpy, 4,
+2.0, xs, &amp;ys)</code>, and a <code>[]T</code> parameter takes the buffer itself, <code>xs</code>.</p>
+</li>
 <li><strong>internal/gpugen: integers and control flow.</strong> Integer kernels,
 their checks and the status buffer, and the panic on the host.
 Test: each program of step 3 under lavapipe against <code>gpu.cpu()</code>,

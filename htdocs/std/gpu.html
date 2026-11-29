@@ -18,7 +18,11 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
     <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
     <a href="../docs/README.html">Docs</a>
     <a href="../std/index.html" aria-current="page">Std</a>
     <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
@@ -39,6 +43,18 @@ let xs = dev.upload(numbers[..])?               // a Buffer[u32]
 let ys = dev.zeroed[u32](4)?
 unsafe { dev.run_spirv(&amp;code[0], code.len(), &#34;main&#34;, 4, xs.binding(), ys.binding())? }
 print(f&#34;{ys.read()?.len()}&#34;)</code></pre>
+<p>A kernel is a function marked @kernel, which run calls once an
+invocation, with the invocation&#39;s index first (SPEC §6.5):</p>
+<pre><code>@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
+    if i &gt;= xs.len() || i &gt;= ys.len() { return }
+    ys[i] = a * xs[i] + ys[i]
+}
+
+let dev = gpu.cpu()                             // or gpu.open()
+dev.run(saxpy, 4, 2.0, xs, &amp;ys)?</code></pre>
+<p>gpu.cpu() is a device that runs a kernel as a loop over its indices,
+the reference a GPU&#39;s results are compared with. A Vulkan device
+does not run kernels yet (docs/gpu.md, step 4): run says so.</p>
 <p>A Device is the Vulkan instance, the physical device, the logical
 device and one compute queue; open takes the first discrete GPU,
 then the first integrated one, then any device with a compute queue.
@@ -59,6 +75,17 @@ device that computes, gets an Error that says which.</p>
 <li><a href="#devices"><code>pub fn devices() -&gt; Result[List[string], Error]</code></a></li>
 <li><a href="#open"><code>pub fn open() -&gt; Result[Device, Error]</code></a></li>
 <li><a href="#open_named"><code>pub fn open_named(name: string) -&gt; Result[Device, Error]</code></a></li>
+<li><a href="#cpu"><code>pub fn cpu() -&gt; Device</code></a></li>
+<li><a href="#atomic_add"><code>pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_sub"><code>pub fn atomic_sub[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_min"><code>pub fn atomic_min[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_max"><code>pub fn atomic_max[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_and"><code>pub fn atomic_and[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_or"><code>pub fn atomic_or[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_xor"><code>pub fn atomic_xor[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_exchange"><code>pub fn atomic_exchange[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_load"><code>pub fn atomic_load[T: numeric](xs: mut []T, k: size) -&gt; T</code></a></li>
+<li><a href="#atomic_store"><code>pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -66,6 +93,7 @@ device that computes, gets an Error that says which.</p>
 </li>
 <li><a href="#Device"><code>pub struct Device { ... }</code></a>
 <ul>
+<li><a href="#Device.run"><code>pub fn (d: Device) run(kernel: fn(size), n: size) -&gt; Result[(), Error]</code></a></li>
 <li><a href="#Device.name"><code>pub fn (d: Device) name() -&gt; string</code></a></li>
 <li><a href="#Device.allocated"><code>pub fn (d: Device) allocated() -&gt; u64</code></a></li>
 <li><a href="#Device.upload"><code>pub fn (d: Device) upload[T: trivial](xs: []T) -&gt; Result[Buffer[T], Error]</code></a></li>
@@ -94,6 +122,52 @@ device with a compute queue.</p>
 <h3 id="open_named"><a href="#open_named">fn open_named</a></h3>
 <pre>pub fn open_named(name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Device">Device</a>, <a href="#Error">Error</a>]</pre>
 <p>The device of that name, as devices() lists it.</p>
+<h3 id="cpu"><a href="#cpu">fn cpu</a></h3>
+<pre>pub fn cpu() -&gt; <a href="#Device">Device</a></pre>
+<p>The processor as a device: a kernel runs as a loop over its
+indices, one invocation after another, and its buffers are host
+memory. It is what a GPU&#39;s results are compared with, and what a
+program falls back to without one. It runs no SPIR-V module.</p>
+<h3 id="atomic_add"><a href="#atomic_add">fn atomic_add</a></h3>
+<pre>@noalloc @noblock
+pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+<p>Adds v to xs[k]; what xs[k] was.</p>
+<h3 id="atomic_sub"><a href="#atomic_sub">fn atomic_sub</a></h3>
+<pre>@noalloc @noblock
+pub fn atomic_sub[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+<p>Subtracts v from xs[k]; what xs[k] was.</p>
+<h3 id="atomic_min"><a href="#atomic_min">fn atomic_min</a></h3>
+<pre>@noalloc @noblock
+pub fn atomic_min[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+<p>The smaller of xs[k] and v into xs[k]; what xs[k] was.</p>
+<h3 id="atomic_max"><a href="#atomic_max">fn atomic_max</a></h3>
+<pre>@noalloc @noblock
+pub fn atomic_max[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+<p>The larger of xs[k] and v into xs[k]; what xs[k] was.</p>
+<h3 id="atomic_and"><a href="#atomic_and">fn atomic_and</a></h3>
+<pre>@noalloc @noblock
+pub fn atomic_and[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+<p>xs[k] &amp; v into xs[k]; what xs[k] was.</p>
+<h3 id="atomic_or"><a href="#atomic_or">fn atomic_or</a></h3>
+<pre>@noalloc @noblock
+pub fn atomic_or[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+<p>xs[k] | v into xs[k]; what xs[k] was.</p>
+<h3 id="atomic_xor"><a href="#atomic_xor">fn atomic_xor</a></h3>
+<pre>@noalloc @noblock
+pub fn atomic_xor[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+<p>xs[k] ^ v into xs[k]; what xs[k] was.</p>
+<h3 id="atomic_exchange"><a href="#atomic_exchange">fn atomic_exchange</a></h3>
+<pre>@noalloc @noblock
+pub fn atomic_exchange[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+<p>v into xs[k]; what xs[k] was.</p>
+<h3 id="atomic_load"><a href="#atomic_load">fn atomic_load</a></h3>
+<pre>@noalloc @noblock
+pub fn atomic_load[T: numeric](xs: mut []T, k: size) -&gt; T</pre>
+<p>What xs[k] holds.</p>
+<h3 id="atomic_store"><a href="#atomic_store">fn atomic_store</a></h3>
+<pre>@noalloc @noblock
+pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)</pre>
+<p>v into xs[k].</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
@@ -110,6 +184,8 @@ device with a compute queue.</p>
     Length(want: size, got: size)
     /// A Vulkan call failed.
     Vulkan(call: string, result: int)
+    /// The device cannot do what was asked: why, and what does.
+    Unsupported(why: string)
 }</pre>
 <p>What went wrong.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -121,7 +197,17 @@ device with a compute queue.</p>
 <pre>pub struct Device {
     // private fields omitted
 }</pre>
-<p>A Vulkan device and one of its compute queues.</p>
+<p>A Vulkan device and one of its compute queues, or gpu.cpu().</p>
+<h4 id="Device.run"><a href="#Device.run">fn (Device) run</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Device">Device</a>) run(kernel: fn(size), n: size) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Runs kernel, a function marked @kernel, n times, each invocation
+with its index first, and waits for the last. The arguments after n
+are the kernel&#39;s after the index: a number, a bool or a @c struct
+as itself, a []T parameter a Buffer[T], a mut []T one &amp;b of a
+Buffer[T]. The checker types the call against the kernel&#39;s
+parameters, which this declaration cannot say (SPEC §6.5).</p>
+</div>
 <h4 id="Device.name"><a href="#Device.name">fn (Device) name</a></h4>
 <div class="method">
 <pre>pub fn (d: <a href="#Device">Device</a>) name() -&gt; string</pre>

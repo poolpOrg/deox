@@ -18,7 +18,11 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
     <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
     <a href="../docs/README.html" aria-current="page">Docs</a>
     <a href="../std/index.html">Std</a>
     <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
@@ -29,10 +33,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>commands.md</b></nav>
 <main>
 <h1 id="commands-as-literals-a-design-sketch"><a href="#commands-as-literals-a-design-sketch">Commands as literals: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1, 2 and 4 of "How it would
-be built", streams and pipelines in the library, the literal and the
-script cache, are done; steps 3, 5 and 6, script mode, reaping
-without polling and the lint, are not. It is written to find out whether deoxlang can
+<p>Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
+built", streams and pipelines in the library, the literal, script
+mode, the script cache and reaping without polling, are done; step 6,
+the lint, is not. It is written to find out whether deoxlang can
 replace a shell script for the work shell scripts are used for,
 running other programs and wiring them together, with shell injection
 impossible by construction and a failed command an error that <code>?</code> can
@@ -481,7 +485,23 @@ what the key holds.</p>
 backoff up to 10 ms, which a script of many short commands pays at
 each one. A pidfd on Linux and <code>EVFILT_PROC</code> on the BSDs and macOS,
 in the poller, wake the waiting task instead. Test: a thousand runs
-of <code>true</code>, timed before and after.</li>
+of <code>true</code>, timed before and after.
+<em>Done.</em> <code>dx_rt_wait</code> (deox_os_posix.c) tries <code>waitpid</code> without
+waiting first; for a child still running it takes a descriptor
+that turns readable when the child exits, a pidfd from
+<code>pidfd_open</code> on Linux and, on macOS and the BSDs, a kqueue of its
+own with <code>EVFILT_PROC</code> and <code>NOTE_EXIT</code> registered, whose
+descriptor is readable once it holds the event. <code>dx_wait_fd</code> parks
+the task on it as on any descriptor, and the <code>waitpid</code> that
+follows reaps the child. Where there is no such descriptor, a
+kernel before 5.3, a seccomp filter that refuses the call, or a
+child gone before the kqueue could watch it, and under simulation,
+the wait polls as before. Windows waits as it did. Tests:
+<code>children_waited_for_at_once_each_get_their_status</code> (posix_test.dx)
+waits for sixteen children at once, each in a task of its own, that
+end in another order than they started, one by <code>SIGKILL</code>, and each
+wait gets its child's status. <code>bench/reap/reap.dx</code> runs <code>true</code> a
+thousand times; bench/RESULTS.md has the figures before and after.</li>
 <li><strong>The lint for shells within.</strong> The warning of the section above,
 and <code>process.quote</code>. Test: the warning for <code>sh -c {x}</code> and <code>ssh {h}
 {x}</code>, none for <code>sh -c 'echo hi'</code>.</li>

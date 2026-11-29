@@ -18,7 +18,11 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
     <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
     <a href="../docs/README.html" aria-current="page">Docs</a>
     <a href="../std/index.html">Std</a>
     <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
@@ -39,6 +43,28 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-29-a-child-is-reaped-through-the-poller"><a href="#2026-11-29-a-child-is-reaped-through-the-poller">2026-11-29, a child is reaped through the poller</a></h2>
+<p><code>dx_rt_wait</code> used to poll <code>waitpid</code> with a backoff that tops out at
+10 ms; it now parks the task on a descriptor that turns readable when
+the child exits, a pidfd on Linux and a kqueue watching <code>EVFILT_PROC</code>
+elsewhere (docs/commands.md, step 5). Measured on the M4 Pro with
+<code>bench/reap/reap.dx</code>, a script that runs <code>true</code> 1000 times one after
+the other, built with <code>-O</code> by the driver before and after, the two run
+alternately three times under a load average of 160 to 220 from other
+builds, which is why each run costs milliseconds: a shell loop of
+<code>/usr/bin/true</code> took 6.99 s then. <code>/usr/bin/time -l</code> gives the rest.</p>
+<table>
+<thead>
+<tr><th>1000 runs of <code>true</code></th><th style="text-align:right">before</th><th style="text-align:right">after</th></tr>
+</thead>
+<tbody>
+<tr><td>best wall time</td><td style="text-align:right">6.76 s</td><td style="text-align:right">5.63 s</td></tr>
+<tr><td>user + system, best</td><td style="text-align:right">3.34 s</td><td style="text-align:right">2.99 s</td></tr>
+<tr><td>involuntary context switches, fewest</td><td style="text-align:right">138,483</td><td style="text-align:right">86,903</td></tr>
+</tbody>
+</table>
+<p>Waiting for one <code>sleep 1</code>, the program before switched 6155 times and
+the one after 557.</p>
 <h2 id="2026-11-29-poly1305-over-secrets"><a href="#2026-11-29-poly1305-over-secrets">2026-11-29, poly1305 over secrets</a></h2>
 <p><code>std/crypto/poly1305</code> now holds its limbs, key halves and block as
 <code>Secret[T]</code> and picks its last reduction through <code>subtle.choose_secret</code>
