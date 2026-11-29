@@ -635,7 +635,9 @@ made.
 `variants[B]` is the bound for an enum: each field of each variant's
 payload satisfies `B`. `for v in variants[T]` walks the variants, in
 declaration order. `v.name` is the variant's name, `v.index` its
-position, `v.is(x)` whether `x` is that variant. `for p in fields[v]`
+position, `v.is(x)` whether `x` is that variant, `v.tag("proto")` its
+tag of that key, an `Option[string]` the build fixes, as a field's
+is (§16). `for p in fields[v]`
 walks its payload, the fields named as declared or `_0`, `_1` by
 position. `p.get(x)` borrows that field of `x`, and panics when `x` is
 another variant. `v{ for p in fields[v] { p: value } }` makes the

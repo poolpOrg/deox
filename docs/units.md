@@ -1,8 +1,7 @@
 # Units of measure: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, steps 4 to 6 are not built and not decided;
-the *Done* paragraphs say what was built and how it is tested. It is
+Status: built. Steps 1 to 6 of "How it would be built" are done; the
+*Done* paragraphs say what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
 on deoxlang's numbers, metres apart from seconds and euros apart from
 dollars, at no cost at run time and at a bounded cost to the checker.

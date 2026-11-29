@@ -113,7 +113,7 @@ func (ev *evaluator) fieldOp(e ast.Expr, op *FieldOp) *Value {
 	return ev.fail(e, "f.%s is not evaluated at build time yet", op.Op)
 }
 
-// variantOp is v.name or v.index.
+// variantOp is v.name, v.index or v.tag(KEY).
 func (ev *evaluator) variantOp(e ast.Expr, op *VariantOp) *Value {
 	r := ev.round(e, op.Handle)
 	if r == nil {
@@ -124,6 +124,11 @@ func (ev *evaluator) variantOp(e ast.Expr, op *VariantOp) *Value {
 		return &Value{S: r.variant.Name}
 	case "index":
 		return &Value{Bits: uint64(r.index)}
+	case "tag":
+		if t, ok := r.variant.Tag(op.Key); ok {
+			return &Value{Tag: 0, Elems: []*Value{{S: t}}}
+		}
+		return &Value{Tag: 1}
 	}
 	return ev.fail(e, "v.%s is not evaluated at build time yet", op.Op)
 }

@@ -1,7 +1,6 @@
 # Declarative binary layout: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 6 of "How it
-would be built" are done;
+Status: built. Steps 1 to 6 of "How it would be built" are done;
 the *Done* paragraphs say what was built and how it is tested. What it
 builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
 `volatile` and `atomic` are docs/freestanding.md's step 4, and SYNTAX
