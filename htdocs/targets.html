@@ -38,7 +38,7 @@
   <h1 class="h1">Where it runs, and how we know</h1>
   <p class="lede">Every system and architecture <code>deox build -target</code> accepts, and for each one how it is tested: in CI, under qemu, by hand, or not yet. A target nobody has run is listed as such.</p>
   <p class="status"><b>Status:</b> Linux on amd64, arm64, riscv64, 386 and 32-bit arm, macOS on Apple silicon, Windows on x86-64, bare metal on five architectures and WebAssembly are built and run. Android and iOS are built and their tests run in an emulator and a simulator, in jobs not yet seen to pass. The BSDs, Intel Macs and Windows on arm64 type-check and no more, or have not passed yet.</p>
-  <p class="legend"><span class="tag strong">CI</span> runs in the continuous integration on Linux. <span class="tag road">By hand</span> is run, but not on every change: by the author, by a weekly job, or by a job for the <code>platforms</code> branch. A dash means built or checked, never run. A job that reports without failing the workflow has not yet been seen to pass; its line says what it is meant to show.</p>
+  <p class="legend"><span class="tag strong">CI</span> runs in the continuous integration on Linux, for every pull request and every merge to <code>main</code>. <span class="tag road">By hand</span> is run, but not on every change: by the author, by a weekly job, or by a job for the <code>platforms</code> branch. A dash means built or checked, never run. A job that reports without failing the workflow has not yet been seen to pass; its line says what it is meant to show.</p>
   <ul class="road">
     <li><a href="#hosted">Hosted targets</a></li>
     <li><a href="#free">Bare metal</a></li>
@@ -56,7 +56,7 @@
 <thead><tr><th>target</th><th>tested</th><th>how</th></tr></thead>
 <tbody>
 <tr><td><code>linux/amd64</code></td><td><span class="tag strong">CI</span></td><td>Natively: the whole suite, both backends.</td></tr>
-<tr><td><code>linux/arm64</code></td><td><span class="tag strong">CI</span> qemu</td><td>Cross-built from Linux amd64 with clang and lld; every example's selftest runs under qemu's user mode as it does natively, both backends.</td></tr>
+<tr><td><code>linux/arm64</code></td><td><span class="tag strong">CI</span> native, qemu</td><td>Natively on GitHub's arm64 runner: the tests of everything but the driver and the backends, and a failure there fails the workflow. Cross-built from Linux amd64 with clang and lld too; every example's selftest runs under qemu's user mode as it does natively, both backends.</td></tr>
 <tr><td><code>linux/riscv64</code></td><td><span class="tag strong">CI</span> qemu</td><td>Cross-built with clang and lld, or <code>riscv64-linux-gnu-gcc</code>; sum's, pipe's and sim's selftests and a panic's trace under qemu, both backends.</td></tr>
 <tr><td><code>linux/386</code></td><td><span class="tag strong">CI</span></td><td>Cross-built with clang, Debian's i686 C library and libatomic, and run natively through that library's dynamic linker: the examples' selftests and a panic's trace. C backend only, the one that builds for a 32-bit target.</td></tr>
 <tr><td><code>linux/arm</code></td><td><span class="tag strong">CI</span> qemu</td><td>armv7 with hard floats, cross-built with clang, lld and Debian's armhf C library; the examples' selftests and a panic's trace under qemu. C backend only.</td></tr>
