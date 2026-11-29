@@ -1,0 +1,247 @@
+import "strings"
+
+// A value on one line, in flow style.
+fn show(v: Value) -> string {
+    let mut sb = strbuf()
+    write_flow(v, &sb)
+    return sb.into_string()
+}
+
+// The text parses, and shows as want.
+fn reads(text: string, want: string) {
+    match parse(text) {
+        Ok(v)  => {
+            let got = show(v)
+            assert(got == want, f"{text:?}\n  reads as {got}\n  not as   {want}")
+        }
+        Err(e) => panic(f"{text:?}: {e.message()}")
+    }
+}
+
+// The text is refused, with a message that contains want.
+fn refuses(text: string, want: string) {
+    match parse_all(text) {
+        Ok(docs) => panic(f"{text:?} was read, as {encode_all(docs):?}; it should be refused with {want:?}")
+        Err(e)   => assert(strings.contains(e.message(), want), f"{text:?}: the message is {e.message():?}, without {want:?}")
+    }
+}
+
+// The value at a dotted path of keys and indexes, which must be there.
+fn dig(v: Value, path: string) -> Value {
+    let mut cur = v.copy()
+    for k in strings.split(path, ".") {
+        let next = match strings.parse_int(k) {
+            Some(i) => match cur.at(i as size) {
+                Some(x) => x.copy()
+                None    => panic(f"no {k} in {path}")
+            }
+            None    => match cur.get(k) {
+                Some(x) => x.copy()
+                None    => panic(f"no {k} in {path}")
+            }
+        }
+        cur = next
+    }
+    return cur
+}
+
+let deployment = r"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels: {app: web, tier: frontend}
+spec:
+  replicas: 3
+  template:
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27
+          ports:
+            - containerPort: 80
+          args: [--port, '80']
+        - name: sidecar
+          image: 'busybox'
+          command:
+          - sh
+          - -c
+          - |
+            while true; do
+              date
+            done
+"
+
+@test fn a_kubernetes_manifest() -> Result[(), Error] {
+    let v = parse(deployment)?
+    assert((dig(v, "kind").as_string() or "") == "Deployment", "kind")
+    assert((dig(v, "spec.replicas").as_int() or 0 as i64) == 3 as i64, "replicas")
+    assert(show(dig(v, "metadata.labels")) == "{\"app\": \"web\", \"tier\": \"frontend\"}", "a flow mapping")
+    assert((dig(v, "spec.template.spec.containers.0.image").as_string() or "") == "nginx:1.27", "a colon inside a plain scalar")
+    assert((dig(v, "spec.template.spec.containers.0.ports.0.containerPort").as_int() or 0 as i64) == 80 as i64, "a mapping in a sequence in a mapping")
+    assert(show(dig(v, "spec.template.spec.containers.0.args")) == "[\"--port\", \"80\"]", "a flow sequence")
+    assert(show(dig(v, "spec.template.spec.containers.1.command")) == "[\"sh\", \"-c\", \"while true; do\\n  date\\ndone\\n\"]", "an indentless sequence and a literal block")
+    match v {
+        Map(m) => assert(strings.join(m.keys(), ",") == "apiVersion,kind,metadata,spec" && m.line("spec") == 7, f"keys in order, spec on line {m.line("spec")}")
+        _      => panic("not a mapping")
+    }
+    return Ok
+}
+
+@test fn plain_scalars_by_the_core_schema() {
+    reads("[null, Null, NULL, ~, true, True, FALSE]", "[null, null, null, null, true, true, false]")
+    reads("a:\nb: ~", "{\"a\": null, \"b\": null}")
+    reads("[0, -17, +5, 0o17, 0x1F, 0755, 1_000]", "[0, -17, 5, 15, 31, 755, \"1_000\"]")
+    reads("[1.5, -.5, 1e3, 6.02E+23, .inf, -.Inf, .NAN, 1.]", "[1.5, -0.5, 1000.0, 6.02e+23, .inf, -.inf, .nan, 1.0]")
+    // What 1.1 read otherwise stays a string.
+    reads("[yes, no, on, off, NO, y, n, 2026-11-29, 12:30, 0b101, 1.2.3]", "[\"yes\", \"no\", \"on\", \"off\", \"NO\", \"y\", \"n\", \"2026-11-29\", \"12:30\", \"0b101\", \"1.2.3\"]")
+    reads("[!!str 0755, !!int '12', !!float 1, !!bool 'true', !!null '']", "[\"0755\", 12, 1.0, true, null]")
+    reads("['true', \"1\", <<, =]", "[\"true\", \"1\", \"<<\", \"=\"]")
+    reads("a: 99999999999999999999", "{\"a\": 1.0e+20}")
+}
+
+@test fn quoted_and_block_scalars() {
+    reads("a: 'it''s'\nb: \"tab\\there \\u00e9 \\x41 \\N\"", "{\"a\": \"it's\", \"b\": \"tab\\there é A \\N\"}")
+    reads("a: \"one\n  two\n\n  three\"", "{\"a\": \"one two\\nthree\"}")
+    reads("a: \"x \\\n  y\"", "{\"a\": \"x y\"}")
+    reads("a: plain\n  continued\n  # not a comment? it is one\nb: 1", "{\"a\": \"plain continued\", \"b\": 1}")
+    reads("a: |\n  one\n  two\n\nb: >\n  folded\n  lines\n\n  kept\n", "{\"a\": \"one\\ntwo\\n\", \"b\": \"folded lines\\nkept\\n\"}")
+    reads("a: |-\n  x\n\n\nb: |+\n  y\n\n", "{\"a\": \"x\", \"b\": \"y\\n\\n\"}")
+    reads("a: |2\n    indented\n  less\n", "{\"a\": \"  indented\\nless\\n\"}")
+    reads("--- |\nat the top\n...", "\"at the top\\n\"")
+    refuses("a: 'open", "a quoted scalar is not closed")
+    refuses("a: \"\\q\"", "\\q is not an escape YAML has")
+    refuses("a: \"\\uD800\"", "names no Unicode scalar value")
+    refuses("a: |0\n  x", "indentation indicator is 1 to 9")
+}
+
+@test fn anchors_and_aliases() {
+    reads("base: &b {cpu: 1, mem: 2}\nweb: *b\nlist: [&x 1, *x, *x]", "{\"base\": {\"cpu\": 1, \"mem\": 2}, \"web\": {\"cpu\": 1, \"mem\": 2}, \"list\": [1, 1, 1]}")
+    reads("a: &k key\n*k : again", "{\"a\": \"key\", \"key\": \"again\"}")
+    // << is an ordinary key: merge keys are YAML 1.1's.
+    reads("a: &a {x: 1}\nb:\n  <<: *a\n  y: 2", "{\"a\": {\"x\": 1}, \"b\": {\"<<\": {\"x\": 1}, \"y\": 2}}")
+    refuses("a: *nowhere", "*nowhere is an alias to no anchor before it")
+    refuses("a: &self [*self]", "*self is an alias to no anchor before it")
+}
+
+@test fn aliases_of_aliases_are_bounded() {
+    // The billion laughs: each level holds nine of the one before.
+    let mut sb = strbuf()
+    sb.push("a: &a [x, x, x, x, x, x, x, x, x]\n")
+    let names = ["b", "c", "d", "e", "f", "g", "h", "i"]
+    let mut prev = "a".copy()
+    for n in names {
+        sb.push(f"{n}: &{n} [*{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}]\n")
+        prev = n.copy()
+    }
+    refuses(sb.into_string(), "the aliases expand to more than")
+}
+
+@test fn documents_of_a_stream() -> Result[(), Error] {
+    let docs = parse_all("a: 1\n---\nb: 2\n...\n%YAML 1.2\n---\n- c\n--- # empty\n")?
+    assert(docs.len() == 4 && show(docs.get(2) or Value.Null) == "[\"c\"]" && (docs.get(3) or Value.Int(1 as i64)).is_null(), encode_all(docs))
+    assert(parse_all("")?.len() == 0 && parse_all("# only a comment\n")?.len() == 0, "no documents")
+    assert(parse("")?.is_null(), "parse of nothing is null")
+    match parse("a: 1\n---\nb: 2") {
+        Err(e) => assert(strings.contains(e.message(), "the text has 2 documents: read them with parse_all"), e.message())
+        Ok(_)  => panic("two documents read as one")
+    }
+    refuses("a: 1\n%YAML 1.2\n---\nb: 2", "a directive after a document needs ...")
+    refuses("%YAML 1.2\na: 1", "a directive needs --- after it")
+    refuses("a: 1\n... junk", "nothing but a comment may follow ...")
+    return Ok
+}
+
+@test fn what_the_subset_leaves_out_is_refused_by_name() {
+    refuses("a: !Ref b", "the tag !Ref is not supported")
+    refuses("a: !!binary aGk=", "the tag !!binary is not supported")
+    refuses("%TAG ! tag:example.com,2000:\n---\na: 1", "a %TAG directive is not supported")
+    refuses("%FOO bar\n---\na: 1", "the directive %FOO is not supported")
+    refuses("? a\n: b", "an explicit key, ? , is not supported")
+    refuses("[a, b]: c", "a key is a scalar: a sequence or a mapping cannot be one")
+    refuses("{a: 1}: c", "a key is a scalar")
+    refuses(": b", "a key is empty")
+    refuses("a: 1\na: 2", "the key \"a\" is given twice in a mapping, first on line 1")
+    refuses("{a: 1, a: 2}", "the key \"a\" is given twice")
+}
+
+@test fn errors_point_at_their_line_and_column() {
+    refuses("a:\n\tb: 1", "a tab before a key that starts its line")
+    refuses("- a\n-\t- b", "a tab before a block indicator")
+    refuses("a: [1, 2", "expected , or ] in the sequence opened at line 1")
+    refuses("a: {b: 1", "expected , or } in the mapping opened at line 1")
+    refuses("a: b: c", "a mapping value is not allowed here")
+    refuses("- a\nb: c", "expected - for the next entry of the sequence")
+    refuses("a: 1\n- b", "expected a key")
+    refuses("a: @x", "@ is reserved")
+    refuses("a: \"x\"#c", "a comment needs white space before its #")
+    refuses("a: \u{1}", "a control character")
+    refuses("a: \"\xff\"", "the text is not UTF-8")
+    match parse("a: 1\nb: é\nc: [x, @]") {
+        Err(Syntax(line, column, at, msg)) => assert(line == 3 && column == 8 && at == 18 && strings.contains(msg, "@ is reserved"), f"{line}:{column} at {at}: {msg}")
+        _ => panic("not refused")
+    }
+}
+
+@test fn nesting_is_limited() {
+    let mut flow = strbuf()
+    for _ in 0..200 { flow.push("[") }
+    for _ in 0..200 { flow.push("]") }
+    match parse(flow.into_string()) {
+        Err(TooDeep(_, _, _, limit)) => assert(limit == max_depth, "the limit")
+        _ => panic("deep flow nesting was not refused")
+    }
+    let mut block = strbuf()
+    for i in 0..200 {
+        for _ in 0..i { block.push(" ") }
+        block.push("- \n")
+    }
+    match parse(block.into_string()) {
+        Err(_) => { }
+        Ok(_)  => panic("deep block nesting was not refused")
+    }
+    reads("[[[[1]]]]", "[[[[1]]]]")
+}
+
+// Parsing what encode writes gives the same Value.
+fn round_trips(text: string) {
+    let v = parse(text) or panic(f"{text:?} is not read")
+    let out = v.encode()
+    match parse(out) {
+        Ok(w)  => assert(show(w) == show(v), f"{text:?}\n  encodes as\n{out}\n  which reads as {show(w)}, not {show(v)}")
+        Err(e) => panic(f"{text:?} encodes as\n{out}\n  which is refused: {e.message()}")
+    }
+}
+
+@test fn encode_writes_what_parse_reads_back() {
+    round_trips(deployment)
+    let docs = [
+        "[yes, no, on, 'off', NO, '0755', '1.10', '', ' lead', 'trail ', 'a: b', 'a #b', '-x', '?x', ':x', '@x', '%x', '<<', '=', '~', 'null', 'True', '12:30', '2026-11-29', '.inf']",
+        "[1, -2, 1.5, 1e300, -0.0, .inf, -.inf, .nan, 5e-324, true, null]",
+        "a: \"line\\nline\"\nb: \"one\\n\"\nc: \"two\\n\\n\"\nd: \" lead\\nx\"\ne: \"tab\\tx\\n\"\nf: \"\\r\\n\"\ng: \"\\u0085 \\u2028 \\x01\"",
+        "nested: [[1, [2]], {a: [], b: {}}, [{c: d}]]\nempty: []\nnone: {}",
+        "- - a\n  - b\n- k: v\n  l:\n    - m\n- []",
+        "\"key: with colon\": 1\n'#hash': 2\n\"\": 3\n\"1\": 4",
+        "- '... 2.  naname'\n- '--- x'\n- {'...': 1}",
+    ]
+    for d in docs { round_trips(d) }
+}
+
+@test fn encode_lays_a_document_out() -> Result[(), Error] {
+    let v = parse("name: web\nports: [80, 443]\nenv: {DEBUG: 'no'}\nscript: \"a\\nb\\n\"\ncontainers:\n  - name: x\n    args: []")?
+    let want = "name: web\nports:\n  - 80\n  - 443\nenv:\n  DEBUG: \"no\"\nscript: |\n  a\n  b\ncontainers:\n  - name: x\n    args: []\n"
+    let got = v.encode()
+    assert(got == want, f"encodes as\n{got}\nnot\n{want}")
+    return Ok
+}
+
+@test fn a_mapping_is_built_and_encoded() {
+    let mut m = mapping()
+    m.insert("on", String("push"))
+    m.insert("version", String("1.10"))
+    m.insert("count", Int(2 as i64))
+    m.insert("count", Int(3 as i64))
+    assert(strings.join(m.keys(), ",") == "on,version,count", "insert replaces in place")
+    let out = Value.Map(m).encode()
+    assert(out == "\"on\": push\nversion: \"1.10\"\ncount: 3\n", out)
+}

@@ -1,0 +1,72 @@
+// The advance widths of Liberation Sans Regular 2.1.5, the font the
+// SVG names first, in units of 1/2048 of the font size: the printable
+// ASCII, Latin-1, the Greek capitals and small letters, and U+2212.
+// Liberation Sans is metric-compatible with Arial and Helvetica, so a
+// viewer that falls back to either lays the text out as plot measured
+// it. Liberation is under the SIL Open Font License 1.1; the widths
+// were read from its hmtx table. A character outside these takes the
+// width of the font's missing glyph, 1536.
+
+import "strings"
+
+let ascii_widths: [95]u16 = [
+    569,  569,  727,  1139, 1139, 1821, 1366, 391,  682,  682,  797,  1196,
+    569,  682,  569,  569,  1139, 1139, 1139, 1139, 1139, 1139, 1139, 1139,
+    1139, 1139, 569,  569,  1196, 1196, 1196, 1139, 2079, 1366, 1366, 1479,
+    1479, 1366, 1251, 1593, 1479, 569,  1024, 1366, 1139, 1706, 1479, 1593,
+    1366, 1593, 1479, 1366, 1251, 1479, 1366, 1933, 1366, 1366, 1251, 569,
+    569,  569,  961,  1139, 682,  1139, 1139, 1024, 1139, 1139, 569,  1139,
+    1139, 455,  455,  1024, 455,  1706, 1139, 1139, 1139, 1139, 682,  1024,
+    569,  1139, 1024, 1479, 1024, 1024, 1024, 684,  532,  684,  1196,
+]
+
+let latin1_widths: [96]u16 = [
+    569,  682,  1139, 1139, 1139, 1139, 532,  1139, 682,  1509, 758,  1139,
+    1196, 682,  1509, 1131, 819,  1124, 682,  682,  682,  1180, 1100, 682,
+    682,  682,  748,  1139, 1708, 1708, 1708, 1251, 1366, 1366, 1366, 1366,
+    1366, 1366, 2048, 1479, 1366, 1366, 1366, 1366, 569,  569,  569,  569,
+    1479, 1479, 1593, 1593, 1593, 1593, 1593, 1196, 1593, 1479, 1479, 1479,
+    1479, 1366, 1366, 1251, 1139, 1139, 1139, 1139, 1139, 1139, 1821, 1024,
+    1139, 1139, 1139, 1139, 569,  569,  569,  569,  1139, 1139, 1139, 1139,
+    1139, 1139, 1139, 1124, 1251, 1139, 1139, 1139, 1139, 1024, 1139, 1024,
+]
+
+let greek_upper_widths: [25]u16 = [
+    1366, 1366, 1128, 1368, 1366, 1251, 1479, 1593, 569,  1366, 1368, 1706,
+    1479, 1331, 1593, 1479, 1366, 1536, 1266, 1251, 1366, 1634, 1366, 1711,
+    1531,
+]
+
+let greek_lower_widths: [25]u16 = [
+    1184, 1178, 1024, 1140, 913,  903, 1139, 1139, 455,  1024, 1024, 1180,
+    1024, 917,  1139, 1413, 1165, 987, 1264, 809,  1120, 1328, 1075, 1460,
+    1599,
+]
+
+let minus_width: u16 = 1196
+
+let missing_width: u16 = 1536
+
+// The width of r, in 1/2048 of the font size.
+fn advance(r: rune) -> u16 {
+    let c = r as u32
+    if c >= 0x20 && c <= 0x7e { return ascii_widths[(c - 0x20) as size] }
+    if c >= 0xa0 && c <= 0xff { return latin1_widths[(c - 0xa0) as size] }
+    if c >= 0x391 && c <= 0x3a9 { return greek_upper_widths[(c - 0x391) as size] }
+    if c >= 0x3b1 && c <= 0x3c9 { return greek_lower_widths[(c - 0x3b1) as size] }
+    if c == 0x2212 { return minus_width }
+    return missing_width
+}
+
+/// The width of s in pixels, set in plot's font at px pixels.
+pub fn text_width(s: string, px: f64) -> f64 {
+    let mut units: u64 = 0
+    let mut it = strings.runes(s)
+    while true {
+        match it.next() {
+            Some(r) => units += advance(r) as u64
+            None    => break
+        }
+    }
+    return units as f64 * px / 2048.0
+}
