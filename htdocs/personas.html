@@ -468,15 +468,6 @@ fn errors_today() -&gt; Result[(), Error] {
     process.pipeline(stages).run()?
     return Ok
 }</pre><p class="src">Source: <a href="std/os.process.html">std/os/process</a> · <a href="docs/commands.html">docs/commands.md, step 1</a></p></li>
-<li class="claim"><h4>TOML and YAML, into structs.</h4><p><code>encoding/toml</code> reads and writes all of TOML 1.0.0, and passes the 679 cases of toml-test. <code>encoding/yaml</code> reads and writes the part of YAML 1.2 that configuration files use, by the core schema, so <code>yes</code> and <code>NO</code> stay strings, and passes yaml-test-suite's 402 cases, the ones it leaves out refused with a reason. Both decode into structs, and an error names the key's path and line.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">// One struct, read from TOML or from YAML. A key of the wrong type is
-// an error that names its path and its line.
-fn service(path: string) -&gt; Result[Service, Error] {
-    let text = os.read_file(path)?
-    if strings.ends_with(path, &quot;.toml&quot;) {
-        return Ok(toml.decode[Service](text)?)
-    }
-    return Ok(yaml.decode[Service](text)?)
-}</pre><p class="out-label">for <code>port: eighty</code>:</p><pre class="out">yaml: line 2: port is a string where an integer was wanted</pre><p class="src">Source: <a href="docs/config-formats.html#how-it-would-be-built">docs/config-formats.md, steps 2 and 3</a> · <a href="std/encoding.toml.html">std/encoding/toml</a> · <a href="std/encoding.yaml.html">std/encoding/yaml</a></p></li>
 <li class="claim"><h4>Archives and compression.</h4><p>tar, zip, gzip, zstd and lz4 are read and written; xz and bzip2 are read. Extraction refuses entries that would land outside the target directory.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">fn unpack(path: string) -&gt; Result[(), Error] {
     let f = os.open(path)?
     let mut r = tar.reader(f)
@@ -484,7 +475,7 @@ fn service(path: string) -&gt; Result[Service, Error] {
     return Ok
 }</pre><p class="src">Source: <a href="docs/implementation.html#the-repository">implementation notes, compression and archives</a> · <a href="std/archive.html">std/archive</a></p></li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> a script is edited on a machine with no C compiler: an unchanged one runs from the cache, and a build without <code>cc</code> takes <code>zig cc</code> where it is installed (<a href="docs/startup.html">docs/startup.md</a>). An unchanged script starts in 15 ms on an M4 Pro, against 56 for <code>python3 -c pass</code> and 11 for <code>sh -c true</code> (<a href="bench/RESULTS.html#2026-11-28-deox-run-finds-a-script-by-its-own-key">bench/RESULTS.md</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> a script is edited on a machine with no C compiler: an unchanged one runs from the cache, and a build without <code>cc</code> takes <code>zig cc</code> where it is installed (<a href="docs/startup.html">docs/startup.md</a>). Or you need YAML or TOML: there is no package for them yet. An unchanged script starts in 15 ms on an M4 Pro, against 56 for <code>python3 -c pass</code> and 11 for <code>sh -c true</code> (<a href="bench/RESULTS.html#2026-11-28-deox-run-finds-a-script-by-its-own-key">bench/RESULTS.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/tutorial/12-modules-and-tools.html">Tutorial, chapter 12: modules and tools</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>

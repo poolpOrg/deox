@@ -365,7 +365,6 @@ spawn fn() { hits.n += 1 }</pre>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
 <li>Command literals: <code>cmd"..."</code> is split into words when compiled and runs with no shell, so a value is never an option or a second command; <code>sh -c {x}</code> and <code>ssh {host} {x}</code> are warned about (<a href="docs/commands.html">docs/commands.md</a>).</li>
-<li>YAML and TOML in <code>std/encoding</code>: its tests read a GitHub Actions workflow and a Cargo.toml into structs and parse a Kubernetes Deployment (<a href="docs/config-formats.html">docs/config-formats.md</a>).</li>
 <li>One static binary to ship, <code>linux-musl</code> targets, and <code>deox run</code> that starts a cached script in milliseconds (<a href="docs/startup.html">docs/startup.md</a>).</li>
 <li><code>deox audit</code> and <code>allow</code> lines on what your dependencies reach; CPU and memory profiles; gdb and lldb on the source.</li>
   </ul>
@@ -383,7 +382,6 @@ spawn fn() { hits.n += 1 }</pre>
 <li>Scripts that do not break on a space in a file name: an interpolation in a command literal is one argument, whatever it holds.</li>
 <li>Pipelines and redirections with no shell, and a failing stage that is an error with its status (<a href="std/os.process.html">os/process</a>).</li>
 <li>Script mode: a file that starts with <code>#!/usr/bin/env deox</code> runs its statements with no <code>main</code>, and an unchanged one starts from the cache in 15 ms (<a href="docs/commands.html#script-mode">docs/commands.md</a>).</li>
-<li>TOML and YAML read into structs, with errors that name the key's line (<a href="std/encoding.toml.html">encoding/toml</a>, <a href="std/encoding.yaml.html">encoding/yaml</a>).</li>
 <li>Tar extraction that refuses <code>../</code> and absolute names, terminals and pseudo-terminals, files, time zones (<a href="std/index.html">std</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/ops.dx">// A command literal: split into words when compiled, run with no shell.
