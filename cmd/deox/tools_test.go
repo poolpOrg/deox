@@ -855,6 +855,72 @@ fn main() { print(f"{sum(Shape.Circle(r: 2))}") }
 	}
 }
 
+// TestVariantTagLoops builds and runs a function that reads each
+// variant's tag (#442 step 2): v.tag(KEY) as an Option, v.tag(KEY) or a
+// fallback, and the same at build time in a const, under both backends;
+// and deox expand of it, which writes the tags in.
+func TestVariantTagLoops(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `enum Body {
+    @tag("proto", "4") Text(string)
+    @tag("proto", "5") @tag("json", "blob")
+    Blob(bytes)
+    Empty
+}
+
+fn numbers[T: variants[string | bytes]]() -> string {
+    let mut out = ""
+    for v in variants[T] {
+        match v.tag("proto") {
+            Some(n) => out = f"{out}{v.name}={n} "
+            None    => out = f"{out}{v.name}=- "
+        }
+        out = f"{out}[{v.tag("json") or v.name}] "
+    }
+    return out
+}
+
+fn number_of[T: variants[string | bytes]](x: T) -> string {
+    for v in variants[T] {
+        if v.is(x) { return v.tag("proto") or "none" }
+    }
+    return "?"
+}
+
+const table: string = numbers[Body]()
+
+fn main() {
+    print(numbers[Body]())
+    print(table)
+    print(number_of(Body.Text("x")))
+    print(number_of(Body.Empty))
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const line = "Text=4 [Text] Blob=5 [blob] Empty=- [Empty] "
+	const want = line + "\n" + line + "\n4\nnone\n"
+	runs := [][]string{{"run", "main.dx"}, {"run", "-O", "main.dx"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "main.dx"})
+	}
+	for _, args := range runs {
+		if out, errs, code := cli(t, cache, dir, "", args...); code != 0 || out != want {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	for call, line := range map[string]string{
+		"numbers[Body]":   `match Some("5") {`,
+		"number_of[Body]": `{ return "none" }`,
+	} {
+		out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", call)
+		if code != 0 || !strings.Contains(out, line) || strings.Contains(out, ".tag(") {
+			t.Errorf("deox expand %s: exit %d, no %q\n%s%s", call, code, line, out, errs)
+		}
+	}
+}
+
 // TestTypedJSON builds and runs a program that encodes a struct with
 // json.encode and decodes it back with json.decode (docs/reflection.md,
 // step 7), from a package of its own, whose pub fields json walks: tags,
