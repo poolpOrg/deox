@@ -56,14 +56,15 @@ func TestBlockingCallGivesUpItsWorker(t *testing.T) {
 	}
 
 	// The limit on threads holds, and at it the calls queue as before:
-	// 8 threads, 50 calls of 100 ms, seven rounds. The poller and the
-	// timer are the two threads more.
+	// 8 threads, 50 calls of 100 ms, seven rounds. The process's first
+	// thread, which is not a worker, the poller and the timer are the
+	// three threads more.
 	out = runBlocking(t, bin, []string{"DEOX_WORKERS=2", "DEOX_MAX_THREADS=8"}, "many", "50")
 	if _, err := fmt.Sscanf(out, "%d calls took %d ms on %d threads", &n, &took, &threads); err != nil {
 		t.Fatalf("many: output %q: %v", out, err)
 	}
-	if runtime.GOOS == "linux" && (threads < 3 || threads > 10) {
-		t.Errorf("%d threads with DEOX_MAX_THREADS=8, want 10 at most", threads)
+	if runtime.GOOS == "linux" && (threads < 4 || threads > 11) {
+		t.Errorf("%d threads with DEOX_MAX_THREADS=8, want 11 at most", threads)
 	}
 	if took < 650 || took > 5000 {
 		t.Errorf("50 calls of 100 ms on 8 threads took %d ms, want about 700", took)
