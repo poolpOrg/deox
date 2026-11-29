@@ -2525,9 +2525,10 @@ synchronised types: a mutex-wrapped value, an atomic, a channel. Nothing else
 crosses. What a <code>sync.Mutex</code> holds is reached by every task that has the
 lock, so it counts as crossed: the value it is made with, what <code>swap</code> puts
 in, what is left in it when <code>lock</code> or <code>get</code> returns, and what <code>get</code> returns
-are marked shared. The walk stops at a <code>ref</code> already marked, whose contents
-were marked with it. The cost of atomic counting is paid only by objects that actually
-cross, which the type system identifies statically; everything else keeps
+are marked shared. An interface value is marked with what its box holds,
+whatever the type behind it. The walk stops at a <code>ref</code> or an interface's box
+already marked, whose contents were marked with it. The cost of atomic
+counting is paid only by objects that actually cross, which the type system identifies statically; everything else keeps
 plain integer counts.</p>
 <p>A <code>sync.Mutex</code> is not fair in the short run and is in the long run, as
 Go's is. A release frees the lock and wakes one waiter, and a task that
