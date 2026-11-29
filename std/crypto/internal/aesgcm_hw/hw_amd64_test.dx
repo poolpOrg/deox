@@ -1,0 +1,73 @@
+// The key expansion on AESKEYGENASSIST against FIPS 197, appendix A: the
+// last round key of each example, in every lane. std/crypto/aes's and
+// std/crypto/aesgcm's paths tests hold the kernels to the portable code.
+import "encoding/hex"
+
+fn unhex(s: string) -> string {
+    return hex.decode(s) or panic("hex")
+}
+
+fn last_key(key: string, want: string) {
+    if let Some(k) = keys(unhex(key)) {
+        let w = unhex(want)
+        for lane in 0..4 as size {
+            for i in 0..16 as size {
+                assert(k.rk512[k.rounds][16 * lane + i] == w[i], f"the last round key of {key}, lane {lane}")
+            }
+        }
+        for i in 0..16 as size { assert(k.rk256[k.rounds][16 + i] == w[i], f"the 256-bit form of {key}") }
+    }
+}
+
+@test fn the_key_expansion_is_fips_197_s() {
+    last_key("2b7e151628aed2a6abf7158809cf4f3c", "d014f9a8c9ee2589e13f0cc8b6630ca6")
+    last_key("8e73b0f7da0e6452c810f32b809079e562f8ead2522c6b7b", "e98ba06f448c773c8ecc720401002202")
+    last_key("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4", "fe4890d1e6188d0b046df344706c631e")
+}
+
+@test fn keys_of_other_lengths_are_none() {
+    for n in [0, 15, 17, 33] {
+        let mut s = strbuf()
+        for _ in 0..n { s.push_byte(1) }
+        assert(keys(s.into_string()).is_none(), f"a key of {n} bytes")
+    }
+}
+
+fn noise(seed: u64, n: size) -> string {
+    let mut sb = strbuf()
+    let mut x = seed
+    for _ in 0..n {
+        x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+        sb.push_byte(u8.truncate(x >> 56))
+    }
+    return sb.into_string()
+}
+
+// The stitched seal against its two halves: the same ciphertext as ctr
+// and the same GHASH state as ghash over it, at every whole number of
+// groups to eight and a remainder, under each key size.
+@test fn seal_is_ctr_then_ghash() {
+    let sizes: [3]size = [16, 24, 32]
+    for kl in sizes {
+        let key = noise(kl as u64, kl)
+        let k = keys(key) or return
+        let p = powers(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e) or return
+        for groups in 0..9 as size {
+            let data = noise(groups as u64 + 50, 256 * groups + 37)
+            let hi = 0x0102_0304_0506_0708 as u64
+            let lo = 0x0000_0000_0000_0002 as u64
+            let mut y: [2]u64 = [0x1234, 0x5678]
+            let mut sealed = strbuf()
+            let done = seal(k, p, hi, lo, &y, data, &sealed)
+            if done == 0 && groups > 0 { return }
+            assert(done == 256 * groups, f"{done} bytes sealed of {256 * groups}")
+            let mut plain = strbuf()
+            assert(ctr(k, hi, lo, data, &plain) == done, "ctr does the same groups")
+            let ct = plain.into_string()
+            assert(sealed.into_string() == ct, f"the ciphertext of {groups} groups under a key of {kl}")
+            let mut y2: [2]u64 = [0x1234, 0x5678]
+            assert(ghash(p, &y2, ct, 0, done / 16) == done / 16, "ghash does the same blocks")
+            assert(y[0] == y2[0] && y[1] == y2[1], f"the GHASH state of {groups} groups")
+        }
+    }
+}

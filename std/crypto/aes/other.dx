@@ -8,10 +8,6 @@ fn hw() -> bool {
 
 fn hw_keys(k: mut Keys, rounds: size) { }
 
-fn ctr_wide(c: Cipher, hi: u64, lo: u64, data: string, out: mut strbuf) -> size {
-    return 0
-}
-
 fn hw_enc(c: Cipher, b: mut [8]Simd[u8, 16], n: size) { }
 
 fn hw_dec(c: Cipher, b: mut [8]Simd[u8, 16], n: size) { }

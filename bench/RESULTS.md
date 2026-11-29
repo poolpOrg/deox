@@ -13,6 +13,36 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-30, crypto: AES-GCM stitched
+
+#456 step 2 (docs/hwcrypto.md, step 9): CTR and GHASH in one loop on
+512-bit registers for sealing, and `seal` writing its ciphertext into
+its result where it copied the message twice. `bench/crypto/run.py
+--runs 5 --ms 300`, AMD Ryzen AI Max+ 395, Linux, gcc 16.2, load
+average about 6:
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C |
+|---|---:|---:|---:|---:|---:|
+| AES-128-GCM seal | 64 B | 852.5 | 147.1 | 117.8 | 5.8× |
+| AES-128-GCM seal | 1 KiB | 8,189.0 | 1,609.6 | 1,734.7 | 5.1× |
+| AES-128-GCM seal | 16 KiB | 26,521.5 | 7,999.6 | 9,528.0 | 3.3× |
+| AES-128-GCM seal | 1 MiB | 30,023.6 | 5,120.3 | 5,701.9 | 5.9× |
+| AES-256-GCM seal | 64 B | 835.2 | 142.6 | 117.5 | 5.9× |
+| AES-256-GCM seal | 1 KiB | 7,610.8 | 1,583.6 | 1,706.2 | 4.8× |
+| AES-256-GCM seal | 16 KiB | 23,361.5 | 7,474.1 | 9,355.9 | 3.1× |
+| AES-256-GCM seal | 1 MiB | 26,283.8 | 4,948.6 | 5,649.0 | 5.3× |
+
+Against the section below, step 1's: 16 KiB from 7.6 to 8.0 GB/s under
+gcc and from 7.5 to 9.5 under the LLVM backend, and 1 MiB from 4.0 to
+5.1 and from 2.1 to 5.7, the copies of the message gone. A first
+stitched kernel lost at 16 KiB under gcc, which called the reduction
+and the append once a group, each with a `vzeroupper`; both are written
+in the loop now, the appends four groups at a time. What is left of
+OpenSSL's lead is its kernel, which keeps the whole state in registers
+and loads and stores with no buffer between: a factor of three where
+the data stays in the caches, more at 1 MiB, where this one writes the
+ciphertext through a stack buffer and then the result.
+
 ## 2026-11-29, crypto: AES-GCM on 512-bit registers
 
 #456 step 1 (docs/hwcrypto.md, step 8): AES-CTR on VAES and GHASH on
