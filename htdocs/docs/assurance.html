@@ -563,9 +563,28 @@ not exist or does not call the function each fail it. The page is
 one of internal/tutorial's like every page under docs/. No audit is
 done or commissioned.</p>
 </li>
-<li><strong>Scheduled fuzzing</strong>, if the author wants the job: a workflow on
+<li>
+<p><strong>Scheduled fuzzing</strong>, if the author wants the job: a workflow on
 a schedule that fuzzes each function for a few minutes and keeps
-the corpus between runs. Test: one run, by hand.</li>
+the corpus between runs. Test: one run, by hand.</p>
+<p><em>Done.</em> .github/workflows/fuzz.yml runs <code>scripts/test.sh ci-job
+fuzz</code> on one <code>ubuntu-24.04</code> runner, Mondays at 04:17 UTC, and not
+on a fork's schedule. The job fuzzes each of the 30 <code>@fuzz</code>
+functions of std/crypto, in thirteen packages, for <code>FUZZTIME</code> (two
+minutes) one after another, goes on past a failure and fails at the
+end naming each; <code>FUZZ_PACKAGES</code> gives it other directories. The
+inputs that reach new code, under <code>$DEOX_CACHE/fuzz</code>, are restored
+from the Actions cache before a run and saved after it, failed or
+not, so a run starts where the last stopped. An input that fails is
+written to its package's <code>testdata/fuzz</code> and uploaded as the
+<code>fuzz-failures</code> artifact, to be committed so that the tests run it
+from then on. At two minutes a function the run is some seventy
+minutes a week of a public repository's free Linux minutes.
+<code>workflow_dispatch</code> takes the time per function, and a pull request
+that changes the workflow runs it at ten seconds a function: that
+was the run by hand, on the pull request of this step, in eleven
+minutes, each function 1,024 to 308,224 runs and none failing.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
