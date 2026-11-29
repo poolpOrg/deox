@@ -46,6 +46,7 @@ import "io"
 import "log"
 import "net"
 import "sync"
+import "task"
 import "time"
 import "crypto/tls"
 
@@ -240,9 +241,11 @@ fn (c: Client) follow(req: own http.Request, stop: chan ()) -> Result[http.Respo
 /// schemes as well: a redirect to another scheme, host or port goes
 /// without the request's Authorization, Proxy-Authorization, Cookie
 /// and Host. The whole call ends with http's Timeout once the client's
-/// timeout has passed.
+/// timeout has passed. Inside a task scope it ends with Cancelled when
+/// the scope is cancelled, by its deadline or a sibling's error
+/// (task.done()).
 pub fn (c: Client) send(req: own http.Request) -> Result[http.Response, Error] {
-    return c.send_until(req, chan ()(1))
+    return c.send_until(req, task.done())
 }
 
 /// send, given up once ctx is done.
@@ -527,9 +530,11 @@ fn (c: Client) follow_head(req: own http.Request, stop: chan ()) -> Result[(http
 /// send would speak it. Redirects are followed as send follows them.
 /// The client's timeout covers the connections, the redirects and the
 /// head, and not the body, which ends with the server or when it is
-/// dropped.
+/// dropped. Inside a task scope the call and a read of the body that
+/// waits end with Cancelled when the scope is cancelled, by its
+/// deadline or a sibling's error (task.done()).
 pub fn (c: Client) open(req: own http.Request) -> Result[Incoming, Error] {
-    return c.open_until(req, chan ()(1))
+    return c.open_until(req, task.done())
 }
 
 /// open, given up with Cancelled once ctx is done: a read of the body
