@@ -511,7 +511,10 @@ Marker bounds use the inferred property names: `T: copyable`,
 `T: numeric`, `T: float` (the float types, which are numeric), `T: ring` and
 `T: field` (+ - * and unary -, and / for a field, with `T.zero()` and
 `T.one()`, over numbers and types with those methods; SPEC §11.1), and `T: formattable`, what an f-string can interpolate: the
-built-in types and any type with `format()`. Several bounds join with `+`: `[T: HasArea + copyable]`. A
+built-in types and any type with `format()`. The checked effects are markers too,
+`T: noblock`, `T: noalloc`, `T: nopanic` and `T: realtime` (docs/effects.md): dropping,
+copying and comparing a `T` keep the effect, and `F: fn(f32) -> f32 + realtime` is a
+function value whose call keeps it. Several bounds join with `+`: `[T: HasArea + copyable]`. A
 bare `T` can only be moved (SPEC §3.1), so a generic function that copies,
 compares, hashes or shares a `T` says so in the bound. A key of a `Map`
 or a `Set` is `hashable + equatable`:

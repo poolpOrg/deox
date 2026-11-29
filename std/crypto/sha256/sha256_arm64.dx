@@ -1,0 +1,75 @@
+// SHA-256 on ARMv8's SHA2 instructions (docs/hwcrypto.md). The state
+// is held in two registers across the blocks: abcd, a in lane 0, and
+// efgh.
+import "internal/cpu"
+
+// blocks_fast folds the n blocks from data[at] into st with the CPU's
+// instructions, if it has them, and says whether it did.
+fn blocks_fast(st: mut [8]u32, data: string, at: size, n: size) -> bool {
+    if cpu.sha2() {
+        blocks_ni(&st, data, at, n)
+        return true
+    }
+    return false
+}
+
+// compress1 folds one block of words into st, with the instructions if
+// the CPU has them.
+fn compress1(st: mut [8]u32, m: [16]u32) {
+    if cpu.sha2() {
+        compress_ni(&st, m)
+    } else {
+        compress(&st, m)
+    }
+}
+
+@cpu("sha2") fn blocks_ni(st: mut [8]u32, data: string, at: size, n: size) {
+    let mut abcd: Simd[u32, 4] = [st[0], st[1], st[2], st[3]]
+    let mut efgh: Simd[u32, 4] = [st[4], st[5], st[6], st[7]]
+    for b in 0..n {
+        let p = at + 64 * b
+        let (x, y) = rounds(abcd, efgh, load4(data, p), load4(data, p + 16), load4(data, p + 32), load4(data, p + 48))
+        abcd = x
+        efgh = y
+    }
+    store(&st, abcd, efgh)
+}
+
+@cpu("sha2") fn compress_ni(st: mut [8]u32, m: [16]u32) {
+    let abcd: Simd[u32, 4] = [st[0], st[1], st[2], st[3]]
+    let efgh: Simd[u32, 4] = [st[4], st[5], st[6], st[7]]
+    let (x, y) = rounds(abcd, efgh, quad(m, 0), quad(m, 1), quad(m, 2), quad(m, 3))
+    store(&st, x, y)
+}
+
+fn store(st: mut [8]u32, abcd: Simd[u32, 4], efgh: Simd[u32, 4]) {
+    for i in 0..4 as size {
+        st[i] = abcd[i]
+        st[i + 4] = efgh[i]
+    }
+}
+
+// The 64 rounds of one block of message words w0 to w15, four in each
+// of m0 to m3, and the state added back: sha256h and sha256h2 are four
+// rounds, the new abcd and the new efgh, each from the old pair.
+@cpu("sha2") fn rounds(abcd0: Simd[u32, 4], efgh0: Simd[u32, 4], w0: Simd[u32, 4], w4: Simd[u32, 4], w8: Simd[u32, 4], w12: Simd[u32, 4]) -> (Simd[u32, 4], Simd[u32, 4]) {
+    let mut abcd = abcd0
+    let mut efgh = efgh0
+    let mut m0 = w0
+    let mut m1 = w4
+    let mut m2 = w8
+    let mut m3 = w12
+    for r in 0..16 as size {
+        let wk = Simd[u32, 4].wrapping_add(m0, k4[r])
+        let x = cpu.sha256h(abcd, efgh, wk)
+        efgh = cpu.sha256h2(efgh, abcd, wk)
+        abcd = x
+        // The schedule's next four words.
+        let next = cpu.sha256su1(cpu.sha256su0(m0, m1), m2, m3)
+        m0 = m1
+        m1 = m2
+        m2 = m3
+        m3 = next
+    }
+    return (Simd[u32, 4].wrapping_add(abcd, abcd0), Simd[u32, 4].wrapping_add(efgh, efgh0))
+}

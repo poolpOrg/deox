@@ -2018,9 +2018,21 @@ the rules constant-time code is written by (docs/secrets.md):
   `T.truncate(s)`; a narrowing `T(s)`, `T.saturate(s)` and `U(s)` of
   the secret's own `U` are errors.
 - A public `T` is taken as a `Secret[T]` where one is wanted, as an
-  operand beside a secret, an argument, a field or a `let`. A secret
-  is never given where a public value is wanted, and is never
-  formatted.
+  operand beside a secret, an argument, a field or a `let`, and so is
+  an array `[N]T` where a `[N]Secret[T]` is wanted, which is copied. A
+  slice is not, nor an array passed `mut`: what they view stays
+  public. A secret is never given where a public value is wanted, and
+  is never formatted.
+- At build time (a `const`, docs/consteval.md) a secret is evaluated
+  as the integer it holds, its comparisons as masks, and `declassify`
+  and `subtle.barrier` give their argument: a constant computed by
+  arithmetic over secrets is a constant.
+- A foreign declaration (§9) may take and return pointers to secrets,
+  `*Secret[u8]`, and the C behind it is trusted to keep the rules as
+  its signature is trusted. A pointer to secrets is not given where a
+  pointer to public data is wanted, and `ffi.as_void` of one is an
+  error: C would read the secrets as plain bytes. A raw read through
+  a `*Secret[T]` gives a secret.
 - `Secret[T]` is `trivial`, `copyable` and `shareable`, and not
   `equatable`, `ordered`, `hashable`, `numeric` or `formattable`: a
   `List`, a `chan` or an `Option` holds one, a `Map` key cannot be one,
@@ -2045,9 +2057,11 @@ secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, `@ct_test` (§8.5). `poly1305` is written over secrets, with
-two `declassify` calls; the library's other constant-time packages
-are not yet (docs/secrets.md, steps 7 and 8).
+time, `@ct_test` (§8.5). `poly1305`, the bitsliced `aes`,
+`curve25519`, `x25519` and `ed25519`'s signing are written over
+secrets, and each package's doc counts its `declassify` calls, and
+secrets cross into foreign code by pointers to them; `chacha20` is
+not yet (docs/secrets.md, step 7).
 
 ## 5. Strings
 
@@ -2327,8 +2341,11 @@ converts. `task.context()` is a `context.Context` that is done when the
 current task's scope is cancelled or ends, with the scope's deadline,
 and `context.background()` outside a scope. `s.within_context(ctx)`
 cancels the scope when `ctx` is done, with `ctx`'s reason, and takes
-`ctx`'s deadline. Not built yet: the joins of a panic, and the users
-of std moved onto scopes (docs/scopes.md, steps 6 and 7).
+`ctx`'s deadline. A panic in the block unwinds the scope like any
+`with` (§7.6): its destructor cancels the children and waits for them
+before the frames above, which own what they borrowed, are unwound. A
+panic in a child ends the process, as any task's does. Not built yet:
+the users of std moved onto scopes (docs/scopes.md, step 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
@@ -2344,9 +2361,22 @@ function of another package, a builtin or a C function keeps the
 effect only when its declaration says `@noblock`, whatever its body
 does, so that a change to a dependency breaks its own package and not
 its users. A closure written in the body is part of the function's
-reach, called or not; what a `spawn` starts is not. A call through a
-function value, an interface or a bound keeps nothing yet, and the
-drop of a value the function owns is a call of its type's `drop`. The
+reach, called or not; what a `spawn` starts is not. The drop of a
+value the function owns is a call of its type's `drop`. A generic
+function is checked once, where it is written, so what it does with a
+`T` keeps an effect only when `T`'s bounds say so: the effects are
+markers, `T: copyable + noalloc`, under which dropping, copying and
+comparing a `T` keep the effect, and `F: fn(f32) -> f32 + realtime`
+is a function value whose call keeps it. Each instance is checked
+where it is made: a type argument whose `drop`, `equals`, `compare` or
+`hash` breaks the effect is refused, as is a function or a closure
+passed for such an `F` that does not keep it. A method of an interface
+keeps what the interface declares on it, `@realtime fn run(...)`, and a
+type used as the interface must keep it in its method. A borrowed
+parameter of a plain `fn` type is transparent: a call of it keeps every
+effect, and each call of the function is checked with what it passes,
+since a borrowed function value cannot be stored (§2.2). Any other
+call of a function value keeps nothing. The
 error names the chain of calls from the annotated function to the
 operation that parks, and what to write instead. An effect is a
 property, not a colour: a function without one calls one with one
@@ -2547,14 +2577,19 @@ under it, true at a rate drawn once per run (never, 1%, 10% or 25%).
 A simulated run that panics or exits with a code other than 0 ends its
 output with its seed, its switches, the faults it injected and its
 virtual time, and the first fifty faults with the time of each.
+Foreign code is outside the guarantee: a simulated run counts each C
+function it calls, by name, and each child process it starts, and one
+that called any ends with a line that names the first ten and says
+that the schedule repeats and what the C code did need not.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
-never more than `DEOX_MAX_THREADS` (256) besides the poller's and the
-timer's. At the limit a call keeps its worker, as every call did before
-this existed, until a thread is free. A call that computes in C for a
-long time is given up like one that sleeps, so a program can run more
-threads than it has workers for a while; the limit is what bounds it.
+never more than `DEOX_MAX_THREADS` (256) besides the first thread's,
+the poller's and the timer's. At the limit a call keeps its worker, as
+every call did before this existed, until a thread is free. A call that
+computes in C for a long time is given up like one that sleeps, so a
+program can run more threads than it has workers for a while; the limit
+is what bounds it.
 
 What a task may assume about threads: nothing between two foreign
 calls, and one thread for the length of a call. A task runs on
@@ -2708,7 +2743,8 @@ it: the process is ending (§7.6). `gpu.cpu()` is a device that runs the
 invocations one after another on the processor, the reference a GPU's
 results are compared with. The compiler writes a kernel's SPIR-V
 (internal/gpugen) for what docs/gpu.md's steps have reached: integers
-of 32 and 64 bits, bools, `f32` and `f64`, and control flow so far. On
+of 32 and 64 bits, bools, `f32` and `f64`, `Simd` and `Mask` of 2 and
+4 lanes of those, the atomics, and control flow so far. On
 a Vulkan device a kernel beyond them is an `Error` of `run` that says
 what it uses and which step brings it, and it runs on `gpu.cpu()`.
 
@@ -3258,7 +3294,9 @@ ends them and a read of the body; `streaming` is a Response whose body a `Produc
 makes after the head, a piece at a time, each piece one chunk asked
 for only once the one before is written, under its own write timeout,
 unframed to HTTP/1.0 and cut short when the producer fails or the
-server stops, and answered with 500 over HTTP/2; a
+server stops, and answered with 500 over HTTP/2;
+`streaming_trailed` takes a `Trailing`, a producer that gives the
+trailers to send after the body once it has ended; a
 Response's trailers are read after a chunked body, a `Body`'s by its
 `trailers`, and sent after one when a handler sets them, except to
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
@@ -3339,7 +3377,9 @@ nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
 nothing; `read_csv` with a schema, `read_csv_infer`, which reads a
 number with a point as a decimal and never a float, and `to_csv` and
 `write_csv`, floats written to read back to the last bit;
-`read_parquet`); `parquet` (flat Parquet files read from an
+`read_parquet`, `to_parquet` and `write_parquet`); `parquet` (flat
+Parquet files written, PLAIN and a dictionary for strings, under no
+codec, SNAPPY or ZSTD, and read from an
 io.ReaderAt a column at a time, every type and logical type, PLAIN and
 dictionary values in data pages v1 and v2, under no codec, SNAPPY,
 GZIP, ZSTD or LZ4, the footer read by a bounded Thrift reader and
@@ -3776,7 +3816,14 @@ the machine has (`aes`, `clmul`, `sha1`, `sha2`, `sha512`, `sha3`),
 as the runtime reads them once; `DEOX_CPU`, a comma-separated list of
 `-aes` and its kin or `none`, takes features away, never adds one, for
 a run on the portable code on a machine that has them. No package
-uses it yet (docs/hwcrypto.md). The password hashes do index memory
+uses it yet (docs/hwcrypto.md). `internal/ct`, which only the
+library imports and only its tests use, marks bytes and values
+undefined and defined to Valgrind's Memcheck (`poison`, `unpoison`,
+`undefined`, `defined`), so that a test run under it reports every
+branch and address that depends on a secret (docs/assurance.md). The
+marks are compiled in only with `-DDX_CT_VALGRIND`, and in that build
+`declassify` and `subtle.equal` mark their answers defined; elsewhere
+they are nothing. The password hashes do index memory
 by the password, by design: Argon2d and Argon2id, scrypt, and bcrypt
 through Blowfish's S-boxes. `subtle.wipe` overwrites an array, a
 struct of numbers, a List's elements, a strbuf or, with `wipe_bytes`,
@@ -4156,8 +4203,9 @@ and what stands before `_test` selects it like any other file:
 
 The systems are `darwin`, `linux`, `android`, `openbsd`, `freebsd`,
 `netbsd`, `windows`, `none` and `wasi`, the architectures `amd64`,
-`arm64`, `riscv64`, which pairs with `linux`, the BSDs and `none`, and
-`wasm32`, which pairs with `wasi` alone; `android` pairs with `amd64`
+`arm64`, `riscv64`, which pairs with `linux`, the BSDs and `none`,
+`arm` (a Cortex-M4) and `riscv32` (rv32imac), which pair with `none`
+alone, and `wasm32`, which pairs with `wasi` alone; `android` pairs with `amd64`
 and `arm64`. Any other word after an underscore is part of the file's
 name. `android` is Linux with Bionic for its C library, and is `linux`
 as well, as in Go: a `_linux` file builds for it, `@build(os ==
@@ -4293,7 +4341,11 @@ ended first, with that run's output and the command that reruns it,
 run. The same seed, test binary and inputs give the same run, so the
 command gives the same failure. A test's timeout is real time, a
 seed's run each. Benchmarks are not simulated, and neither are the
-tests of `-target wasi/wasm32` yet, where `-sched` is refused.
+tests of `-target wasi/wasm32` yet, where `-sched` is refused. A test
+whose runs called foreign code passes with the line that names it
+beneath. `-sched=strict`, alone (each test under its own seeds or the
+seed 1) or after a comma (`-sched=seeds:K,strict`), makes the first
+foreign call or child process of a run a panic that names it.
 
 `deox test -effects DIR` runs the tests under the sanitizer of the
 checked effects (§6.1), which checks at run time what the checker
@@ -4304,7 +4356,9 @@ task's stack of effects, and the runtime, compiled with `-DDX_EFFECTS`,
 aborts the test with `effects: NAME is @EFFECT, but it ...` naming the
 innermost function that declared the effect, when it allocates or frees
 under `@noalloc`, parks under `@noblock`, panics under `@nopanic`, or
-moves a shared count, calls C or writes to a file under `@realtime`.
+moves a shared count or writes to a file under `@realtime`. A C
+function is trusted as declared, and the switch to the system stack
+around its call keeps every effect.
 Under the LLVM backend a function declared with an effect is compiled
 by the C one, so that its entry is seen. A pass shows that no
 declaration lied on the paths the tests took. It does not combine with
@@ -4432,6 +4486,18 @@ SDL's video functions and AppKit must, is called inside
 that thread. examples/grid is a game on SDL3 so written, whose rules
 are deoxlang tested without SDL and whose frames CI checks by their
 pixels, headless and in a Cocoa window (docs/games.md).
+A callback that needs a context gets it as C's `user_data`, an
+`ffi.Handle[T]` (docs/gui.md): `Handle[T].new(v)` keeps a `ref mut T`
+in a process-wide table and `h.ptr()` is the handle's number as a void
+pointer, never an address. `Handle[T].get(p)` returns another count
+of the value, and panics when the handle was released, when it was made
+for another type (`ffi.type_key[T]()`, a hash of the type's full name),
+or when the task asking is not the one that made it, since a `ref mut`
+never crosses tasks (§6.3). `h.release()` lets the value go, and
+`Handle[T].from_ptr(p)` finds the handle for a destroy notify. The table
+holds numbers alone: `ffi.into_raw[T]` moves a handle's count into a
+record that notes its task, and `ffi.from_raw[T]`, which is unsafe,
+takes it back.
 
 `deox bind HEADER` writes the declarations of a C header from what clang
 reads of it (`-ast-dump=json`, and `-E -dD` for the macros). It binds
@@ -4491,7 +4557,12 @@ long as the process runs, by the header's path, size and time, so a
 language server reads each header once. Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
 struct that should be opaque), `deox bind` writes them to a file to
-edit instead. V's `#include`, by contrast, reaches the C compiler only,
+edit instead. A C function keeps no checked effect (§6.1) unless its
+declaration says so, `@noalloc @nopanic @noblock extern "c" fn
+memchr(...)`, which is trusted as the signature is; a header imported
+as a package gives none, and `deox bind -effects` writes the four
+effects, commented, above each function, for the author to keep those
+the library's documentation promises. V's `#include`, by contrast, reaches the C compiler only,
 and V asks for each C function and struct to be declared again by hand.
 
 **A page's JavaScript.** Built for `wasi/wasm32` and run in a page
@@ -4723,8 +4794,8 @@ later steps.
   not move it. An input with an error leaves the session as it was; a
   declaration replaces the earlier one of its name when the session
   still checks with it. Errors are at the input's line and column,
-  `[n]:L:C`. On Linux, macOS and the BSDs the inputs are run, in a
-  host process that holds the session's values: each input of
+  `[n]:L:C`. On Linux, macOS, the BSDs and Windows the inputs are
+  run, in a host process that holds the session's values: each input of
   statements is a function whose parameters are the values of earlier
   inputs that it sees, `let mut` ones as `mut` and the others
   borrowed, compiled at `-O0` into a shared object the host loads; it
@@ -4761,10 +4832,12 @@ later steps.
   kernel (editors/jupyter): JSON requests and replies, one a line,
   the program's output among the replies (docs/repl.md, step 6).
   `^C` while an input runs ends the host: the session restarts, as
-  after a panic. Implementation status: a generic function is reached that way only by the
-  inputs that use it, and a `@nopanic` one not at all; an imported
-  package's `let mut` values are each input's own; on Windows inputs
-  are checked and not run (docs/repl.md, step 7).
+  after a panic. Implementation status: a redefined generic function
+  is reached by earlier values only when the latest input uses it, and
+  a redefined `@nopanic` one not at all; an imported package's
+  `let mut` values are each input's own; on Windows, where each input
+  is a DLL linked against the host's import library, sessions have
+  not been run yet (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -5266,6 +5339,7 @@ later steps.
   | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
   | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
+  | `none/arm`, `none/riscv32` | from `linux/amd64` (clang, lld, and the bare-metal gcc's libgcc for the host to link) | objects linked with a host of system calls and libgcc and run under qemu's user-mode emulation in CI by `TestFreestanding` (docs/targets.md, step 7) |
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |

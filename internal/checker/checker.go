@@ -556,7 +556,7 @@ func (c *Checker) declareUniverse() {
 		_ = k
 		c.universe.Insert(b.Name, tn)
 	}
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "ring", "field", "formattable"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
 		n.SetUnderlying(&types.Interface{Marker: marker})
@@ -1441,7 +1441,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			} else {
 				sig.Recv = &types.Param{Mode: ast.Borrow}
 			}
-			it.Methods = append(it.Methods, &types.Method{Name: m.Name, Sig: sig})
+			it.Methods = append(it.Methods, &types.Method{Name: m.Name, Sig: sig, Effects: uint8(DeclaredEffects(m.Attrs))})
 		}
 		if p.Name == "prelude" {
 			switch d.Name {
@@ -2351,6 +2351,14 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			sat = true
 		case "formattable":
 			sat = c.formattable(t)
+		case "noblock", "noalloc", "nopanic", "realtime":
+			// What the type's own operations do is checked where the
+			// instance is made (effects.go, instantiation); here only
+			// what its type says.
+			if why := effectMarkerType(t, it.Marker); why != "" {
+				return why, false
+			}
+			sat = true
 		}
 		if !sat {
 			return "it is not " + it.Marker, false

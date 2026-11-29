@@ -231,11 +231,11 @@ fn main() {}
 	}
 }
 
-// TestEvalSecrets: a secret that is only made, a zero or a constant,
-// is evaluated, so that a struct holding secret state (sha3's Hasher)
-// stays static data; an operator on a secret is left to startup,
-// since a comparison of secrets is a mask and not what the evaluator
-// computes.
+// TestEvalSecrets: a secret is evaluated as the integer it holds, so
+// that a struct holding secret state (sha3's Hasher) stays static data
+// and curve25519's constants are computed by its arithmetic over
+// secrets; a comparison of secrets is a mask, all ones or zero, and a
+// value barrier and declassify give their argument.
 func TestEvalSecrets(t *testing.T) {
 	vals, why, _ := evalAll(t, `struct State {
     a: [3]Secret[u64]
@@ -255,11 +255,21 @@ fn compared() -> Secret[u64] {
     let x: Secret[u64] = 7
     return x == 7
 }
+fn unequal() -> Secret[u8] {
+    let x: Secret[u8] = 7
+    return x < 3
+}
+fn let_out() -> u64 {
+    let x: Secret[u64] = 7
+    return declassify(x ^ 1)
+}
 
 let zero = fresh(4)
 let constant = seeded()
 let op = xored()
 let mask = compared()
+let zero_mask = unequal()
+let out = let_out()
 
 fn main() {}
 `)
@@ -269,11 +279,9 @@ fn main() {}
 	if v := vals["constant"]; v == nil || v.Elems[0].Elems[0].Bits != 7 || v.Elems[0].Elems[1].Bits != 0 || v.Elems[0].Elems[2].Bits != 7 {
 		t.Errorf("constant is %v (%v)", v, why["constant"])
 	}
-	for _, name := range []string{"op", "mask"} {
-		if vals[name] != nil {
-			t.Errorf("%s was computed", name)
-		} else if e := why[name]; e == nil || !strings.Contains(e.Msg, "Secret[u64]") {
-			t.Errorf("%s: %v, want a refusal that names Secret[u64]", name, e)
+	for name, want := range map[string]uint64{"op": 6, "mask": ^uint64(0), "zero_mask": 0, "out": 6} {
+		if v := vals[name]; v == nil || v.Bits != want {
+			t.Errorf("%s is %v (%v), want %#x", name, v, why[name], want)
 		}
 	}
 }

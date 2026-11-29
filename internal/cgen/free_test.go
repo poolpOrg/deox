@@ -307,7 +307,9 @@ func TestFreestandingMath(t *testing.T) {
 	// The same without __int128, which a 32-bit target's compiler does
 	// not have (docs/targets.md, step 5): fma and the float parser
 	// compute in two words either way, and must give the same bits.
-	noArgs := append([]string{"-DDX_NO_INT128", "-D__int128=dx_no_int128"}, args...)
+	// With them, sqrt is the one of a target without a double-precision
+	// unit (docs/targets.md, step 7).
+	noArgs := append([]string{"-DDX_NO_INT128", "-D__int128=dx_no_int128", "-DDX_SOFT_SQRT"}, args...)
 	for i, a := range noArgs {
 		if a == filepath.Join(dir, "rt.o") {
 			noArgs[i] = filepath.Join(dir, "rt-no128.o")

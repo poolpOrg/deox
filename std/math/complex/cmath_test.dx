@@ -177,7 +177,14 @@ fn exact32(x: f64) -> bool {
         if c.name == "div" || c.name == "pow" {
             ok = near(c.want, got, 4.0 * f64.epsilon)
         } else {
-            ok = close64(c.want.re, got.re, 2, c.ignore_re) && close64(c.want.im, got.im, 2, c.ignore_im)
+            // tan and tanh combine libm's tanh, tan and cosh, each off
+            // by a last bit that differs between C libraries, Python's
+            // included: glibc's and Apple's answers differ by 3 ulps.
+            let mut ulps: u64 = 2
+            if c.name == "tan" || c.name == "tanh" {
+                ulps = 3
+            }
+            ok = close64(c.want.re, got.re, ulps, c.ignore_re) && close64(c.want.im, got.im, ulps, c.ignore_im)
         }
         if !ok {
             failed += 1

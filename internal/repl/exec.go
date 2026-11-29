@@ -54,6 +54,7 @@ type running struct {
 	capture bool                 // the program's output is read, an input at a time (deox repl -json)
 	output  []Output             // what it wrote, until TakeOutput
 	current atomic.Pointer[host] // the host, for Interrupt
+	phase   atomic.Int32         // where the input in progress is
 }
 
 // Start makes the session run its inputs as well as check them: each
@@ -84,15 +85,29 @@ func (s *Session) TakeOutput() []Output {
 	return out
 }
 
-// Interrupt interrupts the input that runs, which ends the host: the
-// session restarts, as after a panic. It may be called while Eval runs.
+// Interrupt interrupts the input in progress, and may be called while
+// Eval runs. An input that runs ends the host: the session restarts, as
+// after a panic. One still being checked or compiled is dropped before
+// it runs, and the session stays as it was. Between inputs it does
+// nothing.
 func (s *Session) Interrupt() {
-	if s.run != nil {
+	if s.run == nil || s.run.phase.CompareAndSwap(phaseBuilding, phaseInterrupted) {
+		return
+	}
+	if s.run.phase.Load() == phaseRunning {
 		if h := s.run.current.Load(); h != nil {
 			h.interrupt()
 		}
 	}
 }
+
+// Where a running session is in an input, for Interrupt.
+const (
+	phaseIdle        int32 = iota
+	phaseBuilding          // checked, generated, compiled; nothing has run
+	phaseRunning           // the host runs it
+	phaseInterrupted       // interrupted while building: it is not run
+)
 
 // Running reports whether the session runs its inputs.
 func (s *Session) Running() bool { return s.run != nil }
@@ -315,6 +330,8 @@ func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 // the session: it does not when it failed or the host ended.
 func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, kept bool) {
 	r := s.run
+	r.phase.Store(phaseBuilding)
+	defer r.phase.Store(phaseIdle)
 	p := &program{params: append([]value{}, r.live...)}
 	var shown []types.Type
 	// What the input declares hides what earlier inputs did.
@@ -371,6 +388,9 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 			return nil, []string{err.Error()}, false
 		}
 		r.current.Store(r.host)
+	}
+	if !r.phase.CompareAndSwap(phaseBuilding, phaseRunning) {
+		return nil, []string{fmt.Sprintf("[%d]: interrupted before it ran; the session is as it was", st.input)}, false
 	}
 	texts, out, err := r.host.run(so)
 	if err != nil {

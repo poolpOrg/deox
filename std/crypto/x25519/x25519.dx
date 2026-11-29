@@ -29,8 +29,11 @@
 //
 // What is promised about time: `public_key` and `shared` take the same
 // time whatever the secret and the peer's key hold; the arithmetic is
-// that of `curve25519`, which says how. Secrets are not wiped from
-// memory, and side channels other than time are out of scope.
+// that of `curve25519`, which says how, over secrets the checker
+// holds to it (`Secret[u8]`). There are two `declassify` calls: where
+// a key leaves as a string, and the outcome of the check for a point
+// of low order. The keys, strings, are not wiped from memory, and side
+// channels other than time are out of scope.
 //
 // Keys travel as raw bytes in most protocols. For files and for other
 // tools, `private_der` and `public_der` (with `_pem` forms) write a
@@ -72,16 +75,18 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn array(s: string) -> Result[[32]u8, Error] {
+fn array(s: string) -> Result[[32]Secret[u8], Error] {
     if s.len() != key_size { return Err(KeyLength(got: s.len())) }
-    let mut out = [32]u8{}
+    let mut out = [32]Secret[u8]{}
     for i in 0..32 as size { out[i] = s[i] }
     return Ok(out)
 }
 
-fn text(b: [32]u8) -> string {
+// The bytes as a string, which is how a key leaves: the shared secret
+// is the caller's to keep.
+fn text(b: [32]Secret[u8]) -> string {
     let mut sb = strbuf()
-    for i in 0..32 as size { sb.push_byte(b[i]) }
+    for i in 0..32 as size { sb.push_byte(declassify(b[i])) }
     return sb.into_string()
 }
 
@@ -98,8 +103,10 @@ pub fn shared(secret: string, peer_public: string) -> Result[string, Error] {
     let k = array(secret)?
     let u = array(peer_public)?
     let out = curve25519.x25519(k, u)
-    let zeros = [32]u8{}
-    if subtle.equal_bytes(out, zeros) { return Err(LowOrder) }
+    let zeros = [32]Secret[u8]{}
+    // Whether the result is refused is public; which bytes it holds is
+    // not, and the comparison reads them all.
+    if declassify(subtle.equal_secrets(out[..], zeros[..])) != 0 { return Err(LowOrder) }
     return Ok(text(out))
 }
 
