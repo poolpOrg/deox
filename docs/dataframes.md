@@ -1,6 +1,6 @@
 # Dataframes: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 7 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 8 of "How it would be
 built" are done; their *Done* paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -628,6 +628,28 @@ Each step stands alone, with its own test:
 8. **`compress/snappy`.** Test: the format's own test vectors, a
    round trip under fuzzing, and against Python's `snappy` where
    present.
+
+   *Done.* std/compress/snappy: `encode`, `decode`, `decode_max`,
+   `decoded_len` and `max_encoded_len`, over the block format, which
+   is what Parquet stores; the framing format of .sz files is left out,
+   since nothing reads it yet. The decoder reads the stated length
+   first and refuses one past its cap, 1 GiB by default, before it
+   allocates, and every element after it: literals of every length
+   form, copies with 1-, 2- and 4-byte offsets, overlapping ones as
+   repeats, and an error that names its byte for a copy at offset zero
+   or before the start, more or less data than stated, and an input
+   that ends inside an element. The encoder is the reference's method:
+   blocks of 64 KiB, a table of 16 384 hashes of four bytes, the steps
+   growing while nothing matches, matches cut into copies of at most
+   64 bytes. Tested by snappy_test.dx: blocks written by hand from the
+   format's description, each element and length form, a 1-byte
+   offset with its high bits in the tag, every error, round trips of
+   runs, noise, words across blocks and short repeats within
+   `max_encoded_len`, and two fuzz targets, `decode_never_panics` and
+   `encode_round_trips`, under both backends. Python's `snappy` is not
+   on the machines the tests run on, so there is no comparison with
+   it; step 9's files written by pyarrow are the check against another
+   encoder.
 9. **`encoding/parquet`, reading,** and `frame.read_parquet`. Test:
    files written by pyarrow for every type, encoding and codec above,
    kept in testdata with the script that made them; a nested schema
