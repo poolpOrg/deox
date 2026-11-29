@@ -590,7 +590,7 @@ void dx_weak_drop(dx_hdr *h) {
 }
 
 bool dx_weak_upgrade(dx_hdr *h) {
-	int64_t c = __atomic_load_n(&h->count, __ATOMIC_ACQUIRE);
+	dx_count c = __atomic_load_n(&h->count, __ATOMIC_ACQUIRE);
 	for (;;) {
 		if (c <= 0) return false;
 		if (__atomic_compare_exchange_n(&h->count, &c, c + 1, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return true;

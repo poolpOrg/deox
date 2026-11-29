@@ -1,6 +1,13 @@
 extern "c" fn strlen(s: *c_char) -> c_size_t
 extern "c" fn abs(x: c_int) -> c_int
-extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
+extern "c" fn memcpy(dst: *c_void, src: *c_void, n: c_size_t) -> *c_void
+extern "c" fn qsort(base: *c_void, n: c_size_t, width: c_size_t, cmp: extern "c" fn(*c_void, *c_void) -> c_int)
+
+fn by_value(a: *c_void, b: *c_void) -> c_int {
+    unsafe {
+        return *as_ptr[c_int](a) - *as_ptr[c_int](b)
+    }
+}
 
 @test fn cstring_round_trip() {
     let c = to_cstring("hello, C")
@@ -25,7 +32,7 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
     let mut src = [4]c_int{ 1, 2, 3, 4 }
     let mut dst = [4]c_int{}
     unsafe {
-        discard memcpy(as_void[c_int](&dst[0]), as_void[c_int](&src[0]), 16)
+        discard memcpy(as_void[c_int](&dst[0]), as_void[c_int](&src[0]), 16 as c_size_t)
         let p = as_ptr[c_int](as_void[c_int](&dst[0]))
         assert(*p == 1 as c_int, "a pointer survives the trip through void")
     }
@@ -36,7 +43,7 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
     let s = "ab\x00cd"
     let mut dst = [8]c_uchar{}
     unsafe {
-        discard memcpy(as_void[c_uchar](&dst[0]), string_data(s), s.len())
+        discard memcpy(as_void[c_uchar](&dst[0]), string_data(s), s.len() as c_size_t)
         assert(string_from(as_void[c_uchar](&dst[0]), 5) == s, "five bytes back, the NUL among them")
         assert(string_from(string_data(s[3..]), 2) == "cd", "a slice's data starts at the slice")
         assert(string_from(as_void[c_uchar](&dst[0]), 0) == "", "no bytes is the empty string")
@@ -56,4 +63,12 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
         *p = 9
     }
     assert(xs[2] == 9, "written through the pointer made of the address")
+}
+
+@test fn callbacks_cross() {
+    let mut xs = [5]c_int{ 3, 1, 4, 1, 5 }
+    unsafe {
+        qsort(as_void[c_int](&xs[0]), 5 as c_size_t, 4 as c_size_t, by_value)
+    }
+    assert(xs[0] == 1 as c_int && xs[2] == 3 as c_int && xs[4] == 5 as c_int, "C called back into the comparison")
 }

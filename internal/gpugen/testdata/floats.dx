@@ -1,0 +1,91 @@
+// Floats on a Vulkan device (docs/gpu.md, step 5): mathsame.dx's
+// operations as a kernel, the same bits on the device as on gpu.cpu().
+// The device is opened with open_flushing, and the operands keep away
+// from subnormals, where a device that flushes them differs. A NaN is
+// any NaN.
+import "gpu"
+import "math"
+
+fn op64(op: u32, a: f64, b: f64) -> f64 {
+    let fa = a as f32
+    let fb = b as f32
+    return match op {
+        0  => a + b
+        1  => a - b
+        2  => a * b
+        3  => a / b
+        4  => -a
+        5  => a * b + a
+        6  => math.sqrt(a)
+        7  => (fa + fb) as f64
+        8  => (fa * fb) as f64
+        9  => (fa / fb) as f64
+        10 => (fa - fb) as f64
+        11 => math.sqrt(fa as f64) as f32 as f64
+        12 => if a < b { 1.0 } else if a == b { 0.0 } else if a > b { -1.0 } else { 2.0 }
+        13 => if fa <= fb { 1.0 } else { 0.0 }
+        14 => if a > -1000.0 && a < 1000.0 { (a * 1000.0) as i32 as f64 } else { 0.0 }
+        15 => if b > -1000.0 && b < 1000.0 { (b as i64 * 1_000_003) as f32 as f64 } else { 0.0 }
+        16 => a / 3.0
+        _  => ((fa as f64) * (fb as f64)) as f32 as f64
+    }
+}
+
+const OPS: u32 = 18
+
+@kernel fn calc(i: size, op: u32, xs: []f64, ys: []f64, out: mut []f64) {
+    if i >= xs.len() || i >= ys.len() || i >= out.len() { return }
+    out[i] = op64(op, xs[i], ys[i])
+}
+
+fn same(a: f64, b: f64) -> bool {
+    return f64.to_bits(a) == f64.to_bits(b) || (a != a && b != b)
+}
+
+fn main() -> Result[(), gpu.Error] {
+    let dev = gpu.open_flushing()?
+    let host = gpu.cpu()
+    let mut xs = List[f64]()
+    let mut ys = List[f64]()
+    let pairs: [12][2]f64 = [
+        [0.1, 3.0], [-2.5, 0.7], [1.0e300, 10.0], [-0.0, 0.0], [2.5, -0.0],
+        [1.0 + 1.0 / 134217728.0, 1.0 + 1.0 / 134217728.0], [-7.5, -2.0],
+        [math.inf(), 2.0], [math.nan(), -math.inf()], [1.0e-30, 7.0], [123456.789, -0.001], [
+            2.0,
+            2.0,
+        ],
+    ]
+    for p in pairs {
+        xs.push(p[0])
+        ys.push(p[1])
+    }
+    let mut s: u64 = 9
+    for _ in 0..500 {
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        xs.push(((s >> 11) as f64 / 9007199254740992.0 - 0.5) * 2000.0)
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        ys.push(((s >> 11) as f64 / 9007199254740992.0) * 3.0 + 0.001)
+    }
+    let n = xs.len()
+    let dx = dev.upload(xs[..])?
+    let dy = dev.upload(ys[..])?
+    let hx = host.upload(xs[..])?
+    let hy = host.upload(ys[..])?
+    let mut bad = 0
+    for op in 0..OPS {
+        let mut dout = dev.zeroed[f64](n)?
+        let mut hout = host.zeroed[f64](n)?
+        dev.run(calc, n, op, dx, dy, &dout)?
+        host.run(calc, n, op, hx, hy, &hout)?
+        let d = dout.read()?
+        let h = hout.read()?
+        for i in 0..n {
+            if !same(d[i], h[i]) {
+                if bad < 10 { print(f"op {op} on {xs[i]:.17g}, {ys[i]:.17g}: {d[i]:.17g} on the device, {h[i]:.17g} on the processor") }
+                bad += 1
+            }
+        }
+    }
+    print(f"{OPS} operations, {n} pairs: {bad} differ")
+    return Ok(())
+}

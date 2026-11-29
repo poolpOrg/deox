@@ -584,6 +584,50 @@ In order, each step shipping on its own:
    `const` list read, copied and iterated at run time under the leak
    checker; a `Map` in a result refused; a map iterated during an
    evaluation refused.
+
+   *Done.* The evaluator holds strings, `strbuf`, `List[T]`, `Map[K, V]`
+   and `ref T` (`internal/checker/evalheap.go`). A string or a builder
+   is its bytes; a list its items, as an array is; a map its entries,
+   keyed by an encoding of the key's value; a `ref x` a box that the
+   copies of the handle share. They are made by literals, f-strings
+   (strings, integers, bools and runes, without a spec), `+`, the
+   defaults, `List.with_capacity` and `List.filled`, and read and
+   changed by indexing (a string's byte or its slice, a list's item,
+   `m[k]` as a place, `m[k] = v`), the comparisons of strings, `len`
+   and `copy`, a loop over a list, fields and methods through a `ref`,
+   and the builtin methods of the three: `push`, `pop`, `get`,
+   `remove`, `swap`, `extend`, `clear`, `contains` and `index_of` on a
+   list of plain values; `insert`, `get`, `contains`, `remove`, `len`
+   and `clear` on a map keyed by one; `push`, `push_byte`,
+   `push_rune`, `push_repeat`, `get`, `truncate`, `substring`,
+   `copy_within`, `remove_front` and `into_string` on a builder. A
+   loop over a `Map` or a `Set`, and `keys()` and `values()`, are
+   refused, as their order is the table's, and so is a result that
+   holds a `Map`, with the sorted array as the fix. What takes a
+   closure (`sort`, `map`, `update`), a `ref mut` and a format spec are
+   left for later and say so.
+
+   A result is frozen into static data by `Gen.constValue`: a string
+   as a literal's immortal buffer, a list as an array of its items in
+   read-only data with the list `{ items, len, len }` over it, which
+   nothing frees since a package-level value is never dropped and a
+   copy of one copies, and a `ref T` as an immortal box, writable so
+   that a weak handle can count itself in its header. A box whose type
+   may be part of a cycle is left to the initialiser, since the
+   collector would visit it. `staticGlobal` takes a string, a `List`
+   and a `ref` as it takes an aggregate, so a `let` of a string
+   literal is static data too.
+
+   Tests: `evalheap.dx` computes a list of strings with a builder, a
+   list of structs from a map it builds, changes in place and reads,
+   a list of numbers made with `with_capacity`, `filled`, `extend` and
+   `swap`, an f-string, and a box of a struct, and prints each next to
+   the same computation at run time, under both backends; it copies a
+   frozen list and grows the copy. `TestConstHeap` runs it under
+   AddressSanitizer's leak checker. `TestStaticData` checks that each
+   is read-only static data, the list over an array of its own and the
+   box immortal. `testdata/err/consteval.dx` refuses a `Map` in a
+   result, a loop over a map, `keys()`, and a key that is not there.
 6. **Constants where they are required.** An array length may name a
    `const` of an integer type, `[block_size]u8`, which means
    evaluating while declarations are typed and refusing a cycle with a

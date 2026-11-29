@@ -1,0 +1,360 @@
+// Parquet, the columnar file format of Spark, pyarrow, DuckDB and
+// Polars: reading flat files, a column at a time.
+//
+//   let mut f = parquet.open(os.open("trades.parquet")?, size)?
+//   for c in f.columns() { print(f"{c.name} {c.kind}") }
+//   let qty = f.read_column("qty")?
+//
+// A file is read from an io.ReaderAt: the footer first, then only the
+// column chunks asked for. A schema is flat: each column REQUIRED or
+// OPTIONAL. A nested column, a list or a group, is listed and refused
+// by name when it is read. The types are BOOLEAN, INT32, INT64, FLOAT,
+// DOUBLE, BYTE_ARRAY, FIXED_LEN_BYTE_ARRAY and the old INT96
+// timestamps, with the logical types STRING, DECIMAL (on INT32, INT64,
+// BYTE_ARRAY and FIXED_LEN_BYTE_ARRAY), DATE and TIMESTAMP. Values are
+// PLAIN or in a dictionary (PLAIN_DICTIONARY, RLE_DICTIONARY), levels
+// in the RLE and bit-packed hybrid, in data pages v1 and v2, under no
+// codec, SNAPPY, GZIP, ZSTD or LZ4_RAW.
+//
+// Nothing here trusts the file: the footer is read by a bounded reader,
+// every offset and length is checked against the file and the chunk it
+// is in, a page decompresses to the size it states or is an error, and
+// an error names the byte at fault.
+
+import "compress/gzip"
+import "compress/lz4"
+import "compress/snappy"
+import "compress/zstd"
+import "io"
+import "strings"
+
+/// Why a file could not be read.
+pub enum Error {
+    /// The file breaks the format at about byte at: why says how.
+    Corrupt(at: size, why: string)
+    /// The file uses what is not read here: why names it.
+    Unsupported(why: string)
+    /// The file has no column name; columns lists those it has.
+    NoColumn(name: string, columns: string)
+    /// The source failed.
+    Io(err: io.Error)
+}
+
+/// The error as one line starting with "parquet: ".
+pub fn (e: Error) message() -> string {
+    return match e {
+        Corrupt(at, why)        => f"parquet: {why} (at byte {at})"
+        Unsupported(why)        => f"parquet: {why}"
+        NoColumn(name, columns) => f"parquet: no column \"{name}\"; the columns are {columns}"
+        Io(err)                 => f"parquet: {err.message()}"
+    }
+}
+
+fn corrupt[T](at: size, why: string) -> Result[T, Error] {
+    return Err(Corrupt(at: at, why: why.copy()))
+}
+
+/// What a column's values are.
+pub enum Kind {
+    /// BOOLEAN.
+    Bool
+    /// INT32, or a narrower INTEGER on it; unsigned when not signed.
+    Int32(signed: bool)
+    /// INT64; unsigned when not signed.
+    Int64(signed: bool)
+    /// FLOAT.
+    Float
+    /// DOUBLE.
+    Double
+    /// BYTE_ARRAY as STRING.
+    Text
+    /// BYTE_ARRAY, or FIXED_LEN_BYTE_ARRAY of width bytes.
+    Bytes
+    /// DECIMAL: an integer of precision digits, scale of them after
+    /// the point.
+    Decimal(precision: u32, scale: u32)
+    /// DATE: days since 1970.
+    Date
+    /// TIMESTAMP: units since 1970, unit nanoseconds each; utc when
+    /// the file says the instants are adjusted to UTC.
+    Timestamp(unit: i64, utc: bool)
+    /// INT96: an instant as old Spark and Impala wrote it.
+    Int96
+}
+
+/// A column of the file's schema.
+pub struct Column {
+    /// Its name.
+    pub name: string
+    /// What its values are.
+    pub kind: Kind
+    /// Whether a value may be null.
+    pub optional: bool
+    /// Whether it is a list or a group, which is not read.
+    pub nested: bool
+    physical: i64
+    width: size
+    leaf: size
+}
+
+/// The values of a column, a slot for each row, a null's slot zero.
+pub enum Values {
+    /// Of a Bool column.
+    Bools(xs: List[bool])
+    /// Of Int32, Int64, Date, Timestamp and Int96 columns, the last as
+    /// nanoseconds since 1970; of a Decimal on INT32 or INT64, its
+    /// coefficients.
+    Ints(xs: List[i64])
+    /// Of Float and Double columns.
+    Floats(xs: List[f64])
+    /// Of Text and Bytes columns: value i is text[offsets[i]..offsets[i + 1]].
+    Text(text: string, offsets: List[u32])
+    /// Of a Decimal on bytes: its coefficients.
+    Wide(xs: List[i128])
+}
+
+/// A column read whole.
+pub struct Chunk {
+    /// The column.
+    pub column: Column
+    /// For each row, whether it holds a value; empty when every row
+    /// does.
+    pub valid: List[bool]
+    /// The number of nulls.
+    pub nulls: size
+    /// The values.
+    pub values: Values
+}
+
+struct Chunkmeta {
+    codec: i64
+    values: i64
+    start: u64
+    length: u64
+}
+
+/// An open file: its schema and where its column chunks are.
+pub struct File[R: io.ReaderAt] {
+    src: R
+    size: u64
+    rows: i64
+    cols: List[Column]
+    // For each row group, the chunk of each leaf column.
+    groups: List[List[Chunkmeta]]
+    group_rows: List[i64]
+}
+
+/// The bytes of src from offset, exactly n of them.
+fn read_exactly[R: io.ReaderAt](src: R, offset: u64, n: size) -> Result[string, Error] {
+    let mut out = strbuf.with_capacity(n)
+    while out.len() < n {
+        let s = match src.read_at(n - out.len(), offset + out.len() as u64) {
+            Ok(s)  => s
+            Err(e) => return Err(Io(err: e))
+        }
+        if s.len() == 0 { return corrupt(offset as size + out.len(), "the file ends early") }
+        out.push(s)
+    }
+    return Ok(out.into_string())
+}
+
+fn u32_at(s: string, at: size) -> u32 {
+    return (s[at] as u32) | ((s[at + 1] as u32) << 8) | ((s[at + 2] as u32) << 16) | ((s[at + 3] as u32) << 24)
+}
+
+/// The file of size bytes that src reads: its footer is read and
+/// checked, and nothing else yet.
+pub fn open[R: io.ReaderAt](src: own R, size: u64) -> Result[File[R], Error] {
+    if size < 12 { return corrupt(0, "a file shorter than 12 bytes is not Parquet") }
+    let head = read_exactly(src, 0, 4)?
+    if head != "PAR1" { return corrupt(0, "the file does not start with PAR1") }
+    let tail = read_exactly(src, size - 8, 8)?
+    if tail[4..8] != "PAR1" { return corrupt(size as size - 4, "the file does not end with PAR1; an encrypted footer (PARE) is not read") }
+    let n = u32_at(tail, 0) as u64
+    if n > size - 12 { return corrupt(size as size - 8, f"a footer of {n} bytes in a file of {size}") }
+    let at = size - 8 - n
+    let footer = read_exactly(src, at, n as size)?
+    let (meta, _) = read_struct(footer, at as size)?
+    let (cols, leaves) = schema_of(meta.seq(2), at as size)?
+    let rows = meta.int(3) or return corrupt(at as size, "the footer has no row count")
+    let mut groups = List[List[Chunkmeta]]()
+    let mut group_rows = List[i64]()
+    let mut total: i64 = 0
+    for g in meta.seq(4) {
+        let rg = match g {
+            Rec(r) => r
+            _      => return corrupt(at as size, "a row group that is not a struct")
+        }
+        let gr = rg.int(3) or return corrupt(at as size, "a row group without a row count")
+        if gr < 0 || gr > 2147483648 { return corrupt(at as size, f"a row group of {gr} rows; a row group holds 0 to 2^31") }
+        let mut chunks = List[Chunkmeta]()
+        for c in rg.seq(1) {
+            let cc = match c {
+                Rec(r) => r
+                _      => return corrupt(at as size, "a column chunk that is not a struct")
+            }
+            if (cc.bin(1) or "") != "" { return Err(Unsupported(why: "a column chunk in another file is not read")) }
+            let md = cc.rec(3) or return corrupt(at as size, "a column chunk without its metadata")
+            let codec = md.int(4) or 0
+            let values = md.int(5) or 0
+            let data = md.int(9) or return corrupt(at as size, "a column chunk without a data page offset")
+            let dict = md.int(11) or 0
+            let length = md.int(7) or return corrupt(at as size, "a column chunk without its size")
+            let start = if dict > 0 && dict < data { dict } else { data }
+            if start < 4 || length < 0 || start as u64 + length as u64 > at { return corrupt(at as size, f"a column chunk at {start}, of {length} bytes, outside the data") }
+            chunks.push(Chunkmeta{ codec: codec, values: values, start: start as u64, length: length as u64 })
+        }
+        if chunks.len() != leaves { return corrupt(at as size, f"a row group of {chunks.len()} column chunks where the schema has {leaves} columns") }
+        groups.push(chunks)
+        group_rows.push(gr)
+        total += gr
+    }
+    if total != rows { return corrupt(at as size, f"row groups of {total} rows where the file says {rows}") }
+    return Ok(File[R]{ src: src, size: size, rows: rows, cols: cols, groups: groups, group_rows: group_rows })
+}
+
+// The columns of a schema: the root, then its children in order. A
+// group under the root is one nested column, its leaves skipped.
+fn schema_of(elems: []Tv, at: size) -> Result[(List[Column], size), Error] {
+    let mut recs = List[Rec]()
+    for e in elems {
+        match e {
+            Rec(r) => recs.push(r.copy())
+            _      => return corrupt(at, "a schema element that is not a struct")
+        }
+    }
+    if recs.len() == 0 { return corrupt(at, "the schema is empty") }
+    let top = recs[0].int(5) or 0
+    let mut out = List[Column]()
+    let mut i: size = 1
+    let mut leaf: size = 0
+    for _ in 0..top {
+        if i >= recs.len() { return corrupt(at, "the schema has fewer elements than the root says") }
+        let r = recs[i]
+        let name = r.bin(4) or return corrupt(at, "a schema element without a name")
+        let kids = r.int(5) or 0
+        let rep = r.int(3) or 0
+        if kids > 0 || rep == 2 {
+            // Skip the group and every element under it.
+            let first = leaf
+            let mut pending: i64 = 1
+            while pending > 0 {
+                if i >= recs.len() { return corrupt(at, "the schema has fewer elements than its groups say") }
+                let k = recs[i].int(5) or 0
+                if k == 0 { leaf += 1 }
+                pending += k - 1
+                i += 1
+                if pending > recs.len() as i64 { return corrupt(at, "a group with more children than the schema has elements") }
+            }
+            out.push(Column{ name: name, kind: Kind.Bytes, optional: true, nested: true, physical: -1, width: 0, leaf: first })
+        } else {
+            let physical = r.int(1) or return corrupt(at, f"column \"{name}\" has no type")
+            let kind = kind_of(r, physical, name)?
+            if !fits(kind, physical) { return corrupt(at, f"column \"{name}\" has a logical type its physical type {physical} cannot hold") }
+            let width = (r.int(2) or 0) as size
+            if physical == 7 && width == 0 { return corrupt(at, f"column \"{name}\" is fixed-length bytes of no length") }
+            out.push(Column{ name: name, kind: kind, optional: rep == 1, nested: false, physical: physical, width: width, leaf: leaf })
+            leaf += 1
+            i += 1
+        }
+    }
+    return Ok((out, leaf))
+}
+
+// Whether a kind may be stored as the physical type.
+fn fits(k: Kind, physical: i64) -> bool {
+    return match k {
+        Bool            => physical == 0
+        Int32(_)        => physical == 1
+        Int64(_)        => physical == 2
+        Int96           => physical == 3
+        Float           => physical == 4
+        Double          => physical == 5
+        Text | Bytes    => physical == 6 || physical == 7
+        Decimal(_, _)   => physical == 1 || physical == 2 || physical == 6 || physical == 7
+        Date            => physical == 1
+        Timestamp(_, _) => physical == 2
+    }
+}
+
+fn kind_of(r: Rec, physical: i64, name: string) -> Result[Kind, Error] {
+    let converted = r.int(6) or -1
+    let scale = (r.int(7) or 0) as u32
+    let precision = (r.int(8) or 0) as u32
+    match r.rec(10) {
+        Some(l) => {
+            if l.rec(1).is_some() { return Ok(Text) }
+            if let Some(d) = l.rec(5) { return Ok(Decimal(precision: (d.int(2) or 0) as u32, scale: (d.int(1) or 0) as u32)) }
+            if l.rec(6).is_some() { return Ok(Date) }
+            if let Some(t) = l.rec(8) {
+                let utc = t.flag(1) or false
+                let u = t.rec(2) or return Err(Unsupported(why: f"column \"{name}\" is a timestamp of no unit"))
+                let unit: i64 = if u.rec(1).is_some() { 1000000 } else if u.rec(2).is_some() { 1000 } else { 1 }
+                return Ok(Timestamp(unit: unit, utc: utc))
+            }
+            if let Some(n) = l.rec(10) {
+                let signed = n.flag(2) or true
+                return Ok(if physical == 2 { Int64(signed: signed) } else { Int32(signed: signed) })
+            }
+            if l.rec(7).is_some() { return Err(Unsupported(why: f"column \"{name}\" is a time of day, which is not read")) }
+        }
+        None    => { }
+    }
+    match converted {
+        0                 => return Ok(Text)
+        5                 => return Ok(Decimal(precision: precision, scale: scale))
+        6                 => return Ok(Date)
+        9                 => return Ok(Timestamp(unit: 1000000, utc: true))
+        10                => return Ok(Timestamp(unit: 1000, utc: true))
+        11 | 12 | 13 | 14 => return Ok(if physical == 2 { Int64(signed: false) } else { Int32(signed: false) })
+        15 | 16 | 17 | 18 => return Ok(if physical == 2 { Int64(signed: true) } else { Int32(signed: true) })
+        _                 => { }
+    }
+    return match physical {
+        0 => Ok(Bool)
+        1 => Ok(Int32(signed: true))
+        2 => Ok(Int64(signed: true))
+        3 => Ok(Int96)
+        4 => Ok(Float)
+        5 => Ok(Double)
+        6 => Ok(Bytes)
+        7 => Ok(Bytes)
+        _ => Err(Unsupported(why: f"column \"{name}\" has physical type {physical}, which is not one of Parquet's"))
+    }
+}
+
+/// The number of rows.
+pub fn (f: File[R]) num_rows() -> i64 {
+    return f.rows
+}
+
+/// The columns, in the schema's order.
+pub fn (f: File[R]) columns() -> borrow List[Column] {
+    return f.cols
+}
+
+fn (f: File[R]) names() -> string {
+    let mut ns = List[string]()
+    for c in f.cols { ns.push(c.name.copy()) }
+    return strings.join(ns, ", ")
+}
+
+/// The column named name, every row group of it.
+pub fn (f: File[R]) read_column(name: string) -> Result[Chunk, Error] {
+    let mut found: Option[Column] = None
+    for c in f.cols {
+        if c.name == name && found.is_none() { found = Some(c.copy()) }
+    }
+    let col = found or return Err(NoColumn(name: name.copy(), columns: f.names()))
+    if col.nested { return Err(Unsupported(why: f"column \"{name}\" is nested (a list or a group); only flat columns are read")) }
+    let mut out = sink(col)
+    for g in 0..f.groups.len() {
+        let m = f.groups[g][col.leaf]
+        if m.values != f.group_rows[g] { return corrupt(m.start as size, f"column \"{name}\" has {m.values} values in a row group of {f.group_rows[g]} rows") }
+        let data = read_exactly(f.src, m.start, m.length as size)?
+        let before = out.n
+        out.read_chunk(data, m.start as size, m.codec, m.values)?
+        if (out.n - before) as i64 != f.group_rows[g] { return corrupt(m.start as size, f"column \"{name}\" has {out.n - before} values in a row group of {f.group_rows[g]} rows") }
+    }
+    return Ok(out.finish())
+}

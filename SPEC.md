@@ -1406,7 +1406,17 @@ and a call infers `U` from a `Vec3[m]` as from an `f64[m]`. A receiver
 and may return `f64[U**2]` or `Vec3[U / s]`. Units are erased, so
 every `Vec3[...]` has the layout of a `Vec3` without units and a
 method of a type generic only in units has one instance.
-`std/units/si` is the sketch's last step.
+The package `units/si` declares the SI's base units, its derived
+units with names (`si.N = kg * m / s**2`, `si.J`, `si.W`, `si.V`),
+scales (`si.km`, `si.g`, `si.ms`, `si.h`, `si.deg`) and constants
+with their units (`si.g0`, `si.c`, `si.G`). `units.name(x)` is the unit
+of `x` as a constant string, resolved at the call, which does not
+evaluate `x`: the units of the numerator and then those of the
+denominator, each in the order of their names, `kg*m/s**2`. An alias
+is its definition and a scaled unit keeps its name. It is refused on a
+number without a unit and on one whose unit has a unit parameter in
+it, since the one instance of a function generic in units has no
+unit to name. `deox doc` lists a package's units as declared.
 
 ### 3.4 Default arguments and variadic parameters
 
@@ -1645,14 +1655,20 @@ operators, conversions and constants in full.
   aligned at two. It is not yet a `Simd` lane, nor passed to or from C
   by value: `f16.to_bits(x)` is.
 - **`int`** and **`uint`**: the default arithmetic integers, always 64 bits.
-  All supported targets are 64-bit, so there is no platform-sized ambiguity
-  to model. `int` is a distinct type, not an alias of `i64`, so that it means
+  `int` is a distinct type, not an alias of `i64`, so that it means
   "an ordinary number" and never "exactly this C type".
 - **`size`**: unsigned 64-bit, distinct. The type of every length, capacity,
   index, and allocation size. Equivalent of `size_t`.
 - **`offset`**: signed 64-bit, distinct. File offsets, seek positions,
   pointer differences, anything relative that may be negative. Equivalent of
-  `off_t` and `ptrdiff_t`, both 64-bit on all targets. It is the signed
+  `off_t` and `ptrdiff_t`.
+- **The three are 64 bits on every target**, a 32-bit one included
+  (wasm32 now, the 32-bit machines of docs/targets.md after it), so that a
+  program means the same everywhere: an overflow that traps on one target
+  traps on all, a constant that fits fits everywhere. A pointer, a handle
+  and a C function pointer are the target's pointer width in memory; a
+  length of anything in memory fits a `size` whatever the width, and a
+  `size` above the address space is an allocation that fails. It is the signed
   partner of `size`: it compares with one, indexes and slices as one
   does (a negative offset is out of range), and moves one,
   `pos + delta` being a `size` (§4.3).
@@ -1668,7 +1684,11 @@ operators, conversions and constants in full.
   (`Port.max`).
 - C's own integer types (`c_int`, `c_long`, `c_char`, `c_ssize_t`, ...) exist
   only under C names in the FFI package, so a foreign signature reads like
-  its header. There is no signed-size type in safe code: a call that returns
+  its header. `c_size_t`, `c_ssize_t`, `c_ptrdiff_t`, `c_intptr_t` and
+  `c_uintptr_t` are the pointer's width: `size` and `offset` on a 64-bit
+  target, `u32` and `i32` on wasm32, as `c_long` is 32 bits on Windows
+  and wasm32. A binding is written against them, and a `size` passed to
+  C is converted with `as`, which traps where it does not fit. There is no signed-size type in safe code: a call that returns
   a count or fails returns a `Result`, not minus one.
 
 ### 4.2 Literals
@@ -2660,9 +2680,19 @@ it: the process is ending (§7.6). `gpu.cpu()` is a device that runs the
 invocations one after another on the processor, the reference a GPU's
 results are compared with. The compiler writes a kernel's SPIR-V
 (internal/gpugen) for what docs/gpu.md's steps have reached: integers
-of 32 and 64 bits, bools and control flow so far. On a Vulkan device a
-kernel beyond them is an `Error` of `run` that says what it uses and
-which step brings it, and it runs on `gpu.cpu()`.
+of 32 and 64 bits, bools, `f32` and `f64`, and control flow so far. On
+a Vulkan device a kernel beyond them is an `Error` of `run` that says
+what it uses and which step brings it, and it runs on `gpu.cpu()`.
+
+**A kernel's floats keep §4.3 on a device**, but for subnormals. `+ - *`
+round once and are never fused; `/` and `math.sqrt` are correctly
+rounded in software, since Vulkan lets a device's own be inexact, and
+`gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)` are the device's own, for a
+program that asks for them by name; the rest of `math` does not run in
+a kernel on a GPU. A device may flush a subnormal operand or result to
+zero, as most do: a float kernel runs only on a device opened with
+`gpu.open_flushing()`, which accepts that, and `run` on another is an
+`Error` that says so.
 
 ## 7. Errors and failure
 
@@ -2866,9 +2896,14 @@ visibility, and import.
   A `let` whose initialiser calls functions is computed by the compiler
   when what it reaches is pure and it is given constants
   (docs/consteval.md): integer arithmetic of every width, the 128-bit
-  types included, with the traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
-  and arrays, tuples, structs and enums of them, through loops,
-  matches, methods and generic functions. A float is computed with the
+  types included, with the traps of §4.3 and its named forms,
+  `bool`, `rune`, `f32` and `f64`, strings, `strbuf`, `List[T]`,
+  `Map[K, V]` and `ref T`, and arrays, tuples, structs and enums of
+  them, through loops, matches, methods and generic functions. A
+  string, a list or a `ref` in the result is frozen as an immortal
+  object, never counted nor freed; a `Map` may be used while the value
+  is computed, but not iterated over and not kept in the result, since
+  its layout and its order are those of the process's hash key (§8.2). A float is computed with the
   operations §4.3 calls exact, each rounded to its type as the target
   rounds it and none fused, so the value is the bits the program would
   compute at start-up; the inexact functions of `math` are never
@@ -2879,8 +2914,8 @@ visibility, and import.
   public ones (§4.6). Its value is static data as above, the same on every
   target. Anything else the evaluation reaches (a builtin, a foreign
   function, a package-level `mut`, a value that is not itself a
-  constant, an inexact function of `math`, a 16-bit float, a string,
-  an operator on a secret), a trap, or more than ten million steps
+  constant, an inexact function of `math`, a 16-bit float, a `Map` in
+  the result or iterated over, an operator on a secret), a trap, or more than ten million steps
   of evaluation leaves the value to its initialiser, which computes it
   at start-up, and traps there if it traps: the compiler changes when
   the value is computed, never what it is.
@@ -2894,8 +2929,9 @@ visibility, and import.
   a `panic`, with its message when it is a literal), something only the
   running program can do (a builtin that reaches the system or the
   process, a foreign function, a package-level `let mut`, an inexact
-  function of `math`), or what the evaluator does not compute yet
-  (16-bit floats, strings, most builtins). Its
+  function of `math`, a `Map` in the result or iterated over), or what
+  the evaluator does not compute yet (16-bit floats, closures, most
+  builtins). Its
   budget is a hundred million steps, which `@steps(n)` before it
   replaces (SYNTAX.md §16), so that what a package means depends on its
   sources and on no flag; a `let` it reads is evaluated on a `let`'s
@@ -3188,7 +3224,9 @@ a whole body is, in constant memory and without `max_body`;
 returns an `Incoming` at the end of the last head, its timeout
 covering the connections, the redirects and the head and not the
 body, whose waits end with the caller's stop or context, and whose
-drop ends the call; `streaming` is a Response whose body a `Producer`
+drop ends the call; given no stop, `open` and `send` take the task
+scope's, `task.done()`, so a scope's deadline or a sibling's error
+ends them and a read of the body; `streaming` is a Response whose body a `Producer`
 makes after the head, a piece at a time, each piece one chunk asked
 for only once the one before is written, under its own write timeout,
 unframed to HTTP/1.0 and cut short when the producer fails or the
@@ -3272,7 +3310,12 @@ nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
 `Anti`, the rows in this frame's order and a null key matching
 nothing; `read_csv` with a schema, `read_csv_infer`, which reads a
 number with a point as a decimal and never a float, and `to_csv` and
-`write_csv`, floats written to read back to the last bit); `protobuf` (protocol buffers: a wire Writer and Reader a
+`write_csv`, floats written to read back to the last bit;
+`read_parquet`); `parquet` (flat Parquet files read from an
+io.ReaderAt a column at a time, every type and logical type, PLAIN and
+dictionary values in data pages v1 and v2, under no codec, SNAPPY,
+GZIP, ZSTD or LZ4, the footer read by a bounded Thrift reader and
+every offset checked against the file); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
@@ -3349,9 +3392,14 @@ last header block after its body; `ClientConn.open` gives a
 response's body as a `Body` read as it arrives, its stream's window
 given back as it is read and not held to `max_body`, and a
 streaming response goes out a piece at a time, each made once the
-one before is within the window); `quic` (RFC 9000's wire
-format, RFC 9001's packet protection and its TLS 1.3 handshake so
-far, docs/quic.md:
+one before is within the window; a request made by
+`http.streaming_request` goes out the same way, and the response's
+head may come back before it has ended; `serve_streams` hands each
+request to a `StreamHandler` at its head, with its body as a `Body`
+read as it arrives under the stream's window, so that a message can
+be answered while the next is on its way); `quic` (RFC 9000's wire
+format, RFC 9001's packet protection and its TLS 1.3 handshake, and
+the connection so far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,
 every frame and the transport parameters, each encoded and parsed, a
 malformed one refused with the code a connection closes with; the
@@ -3362,7 +3410,12 @@ packet that does not open dropped; a TLS 1.3 handshake in deoxlang
 without records, fed and polled by encryption level, on x25519 or
 P-256 and a server's RSA, ECDSA or Ed25519 certificate verified by
 `x509`, carrying ALPN and the transport parameters, a peer's mistake
-refused with CRYPTO_ERROR and its alert); `websocket` (RFC 6455 over a
+refused with CRYPTO_ERROR and its alert; and the connection as a
+machine without I/O, internal until step 6's dial and listen: the
+handshake over CRYPTO frames, the packet number spaces and their ACKs,
+streams with their states and flow control, connection IDs, closing,
+draining, the idle timeout, stateless reset and key update, and limits
+on what a peer may make it hold, each refused with its code); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -3540,7 +3593,11 @@ which runs kernels (§6.5) but no SPIR-V module; `run(kernel, n, ...)`
 dispatches a kernel, and `atomic_add` and its kin (`sub`, `min`, `max`,
 `and`, `or`, `xor`, `exchange`, `load`, `store`) are what a kernel's
 invocations share a `mut []u32` or `mut []i32` through, each returning
-what the element held, the arithmetic wrapping.
+what the element held, the arithmetic wrapping. `open_flushing` is the
+device `open` takes, for float kernels, accepting that it may flush
+subnormals; `fast_div` and `fast_sqrt` are the hardware's division and
+square root, and `div_f32`, `div_f64`, `sqrt_f32` and `sqrt_f64` the
+correctly rounded ones a kernel's `/` and `math.sqrt` are on a device.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
 which returns a guard that owns the file, reads keys through it and

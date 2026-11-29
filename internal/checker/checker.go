@@ -965,13 +965,6 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			fo.Pkg = p.Package
 			fo.Pub = d.Pub
 			fo.Extern = d.Extern
-			if d.Extern == "c" && c.cfg.Target.IsWasm() {
-				// ffi's C types are the 64-bit systems' (c_size_t is size),
-				// and wasm32's C is 32-bit: a call would pass the wrong
-				// widths.
-				c.file = f.Name
-				c.errorf(d.At, "%s is a C function, and calling C from %s is not supported yet", d.Name, c.cfg.Target)
-			}
 			fo.Builtin = hasAttr(d.Attrs, "builtin")
 			if d.Receiver == nil && d.Owner == nil {
 				c.declare(p.Scope, d.Name, fo, d.At)
