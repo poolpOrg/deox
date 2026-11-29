@@ -82,7 +82,7 @@ fn ed25519_pki() -> Pki {
     return pki(x509.ed25519_key(seed) or panic("an Ed25519 key"), "www.example.test", 30)
 }
 
-fn net(seed: u64, f: Faults, p: Pki) -> Net {
+fn lossy_net(seed: u64, f: Faults, p: Pki) -> Net {
     let mut roots = x509.pool()
     roots.add(p.root)
     let mut config = client_config("www.example.test", h3(), params())
@@ -237,7 +237,7 @@ fn why(m: Machine) -> string {
 
 // One run of the lossy link: Err says what failed.
 fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
-    let mut n = net(seed, faults(loss), p)
+    let mut n = lossy_net(seed, faults(loss), p)
     match n.transfer(3, 12000, 300 * 1000000000) {
         Ok(_)  => return Ok(n)
         Err(e) => return Err(e)
@@ -263,7 +263,7 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
 }
 
 @test fn a_clean_link_loses_nothing_and_grows_the_window() {
-    let mut n = net(1, clean(), ed25519_pki())
+    let mut n = lossy_net(1, clean(), ed25519_pki())
     match n.transfer(4, 200000, 60 * 1000000000) {
         Ok(_)  => { }
         Err(e) => assert(false, e)
@@ -330,7 +330,7 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     // so, the probe timeout sends again.
     let mut f = clean()
     f.tail_from = 30
-    let mut n = net(1, f, ed25519_pki())
+    let mut n = lossy_net(1, f, ed25519_pki())
     match n.transfer(1, 60000, 60 * 1000000000) {
         Ok(_)  => { }
         Err(e) => assert(false, e)
@@ -343,7 +343,7 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     let mut f = clean()
     f.hole_from = 60000000
     f.hole_until = 4000000000
-    let mut n = net(1, f, ed25519_pki())
+    let mut n = lossy_net(1, f, ed25519_pki())
     match n.transfer(2, 300000, 120 * 1000000000) {
         Ok(_)  => { }
         Err(e) => assert(false, e)
