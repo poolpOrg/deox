@@ -560,6 +560,7 @@ pub fn scalar_reduce(wide: [64]Secret[u8]) -> Scalar {
 /// encoding, a number below L, and None when they are L or more: the
 /// check RFC 8032 makes on the S of a signature. For public values;
 /// not constant time.
+@noalloc @noblock
 pub fn scalar_canonical(b: [32]u8) -> Option[Scalar] {
     let mask: u64 = 0xF_FFFF_FFFF_FFFF
     let w0 = load8_public(b, 0)
@@ -581,6 +582,7 @@ pub fn scalar_canonical(b: [32]u8) -> Option[Scalar] {
 
 /// The scalar as 32 little-endian bytes, secrets: the S of a signature
 /// is let out by the caller. Constant time.
+@noalloc @noblock
 pub fn (s: Scalar) bytes() -> [32]Secret[u8] {
     let mut out = [32]Secret[u8]{}
     store8(&out, 0, s.v[0] | (s.v[1] << 52))
@@ -639,6 +641,7 @@ struct Affine {
 }
 
 /// The neutral element: (0, 1).
+@realtime
 pub fn identity() -> Point {
     return Point{ x: fe_zero(), y: fe_one(), z: fe_one(), t: fe_zero() }
 }
@@ -712,11 +715,13 @@ fn sub_affine(p: Point, q: Affine) -> Completed {
 }
 
 /// -p.
+@realtime
 pub fn (p: Point) negate() -> Point {
     return Point{ x: fe_neg(p.x), y: p.y, z: p.z, t: fe_neg(p.t) }
 }
 
 /// p + q. Constant time.
+@realtime
 pub fn (p: Point) plus(q: Point) -> Point {
     return to_point(add(p, to_cached(q)))
 }

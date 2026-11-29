@@ -1,7 +1,11 @@
 package cgen
 
 import (
+	"sort"
+	"strconv"
+
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -232,4 +236,37 @@ func (l *llGen) noPanicCall(fn *types.Func) string {
 		return " noinline"
 	}
 	return ""
+}
+
+// StackBound is the stack an exported @nopanic function and every call
+// under it may use: what its caller, C as an interrupt calls it, must
+// leave below its frame, since nothing on the way checks.
+type StackBound struct {
+	Symbol string // the C symbol, @export's
+	Bytes  int
+}
+
+// StackBounds lists the bounds of the program's exported @nopanic
+// functions (docs/effects.md, "Stacks"), by symbol.
+func StackBounds(info *checker.Info) []StackBound {
+	g := newGen(info)
+	var out []StackBound
+	for _, fn := range info.Funcs {
+		if !g.noPanicFn(fn) || len(fn.Sig.TypeParams) > 0 || (fn.Recv != nil && len(fn.Recv.TypeParams) > 0) {
+			continue
+		}
+		for _, a := range fn.Decl.Attrs {
+			if a.Name == "export" && len(a.Args) == 1 {
+				if lit, ok := a.Args[0].(*ast.BasicLit); ok {
+					sym := lit.Lit // the string's contents
+					if u, err := strconv.Unquote(sym); err == nil {
+						sym = u
+					}
+					out = append(out, StackBound{sym, g.noPanicNeed(fn, nil)})
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Symbol < out[j].Symbol })
+	return out
 }

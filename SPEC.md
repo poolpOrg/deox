@@ -4668,7 +4668,11 @@ Going the other way, a deoxlang package can be built as a C-ABI library so
 that other languages can call it. Exported functions get C-compatible
 signatures and C-layout types at the boundary. `@export("name")` gives a
 function or a value a C symbol of its own, which a freestanding build's
-host calls and reads (docs/freestanding.md), and `deox build
+host calls and reads (docs/freestanding.md). An exported `@nopanic`
+function checks no stack on the way down (§6.1), so a freestanding
+`deox build` reports on standard error the stack it and its calls use
+at most below its caller, for the host to give it: an interrupt's
+handler runs on the stack it interrupts. `deox build
 -buildmode=c-archive -o libNAME.a` writes a static library of the
 program's objects and the runtime's, with `libNAME.h` beside it, which
 declares each export with C's standard types (`int32_t`, `double`, the
