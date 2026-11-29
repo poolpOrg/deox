@@ -34,12 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>simulation.md</b></nav>
 <main>
 <h1 id="deterministic-simulation-testing-a-design-sketch"><a href="#deterministic-simulation-testing-a-design-sketch">Deterministic simulation testing: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 7 of "How it
-would be built", the scheduler, the virtual clock, <code>deox test -sched</code>,
-the network, the faults, the report of foreign code and shrinking, are
-done, and their <em>Done</em> paragraphs say what was built and how it is
-tested; of step 8 the yield points are built and <code>-target
-wasi/wasm32</code> is not simulated yet. It is
+<p>Status: built. The eight steps of "How it would be built" are done,
+and their <em>Done</em> paragraphs say what was built and how it is tested;
+the open questions at the end remain open. It is
 written to find out whether <code>deox test</code> can run a concurrent
 program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
@@ -754,8 +751,33 @@ Tested by <code>TestSimAtomicRace</code> in internal/testrun, over
 <code>testdata/atomicrace</code>: two tasks of fifty increments of an
 <code>AtomicInt</code> by a load and a store pass on one worker of the hosted
 scheduler, lose some under one of the seeds 1 to 200, and lose them
-again under that seed alone. The simulator under <code>-target
-wasi/wasm32</code> is the rest of this step.</p>
+again under that seed alone.</p>
+<p><em>Done, under WebAssembly.</em> <code>deox test -target wasi/wasm32 -sched=…</code>,
+and a test written <code>@test(seeds:)</code>, run under the scheduler of
+<code>deox_tasks.c</code> compiled with <code>-DDX_SIM</code>, in a second module of the
+same tests, each seed a run of wasmtime with <code>DEOX_SCHED</code> set
+(<code>--env</code>). Its streams are split from the seed in a native
+simulated build's order: the next task is drawn from the ready ones
+in the order they were readied, select's first case from its own
+stream, the hash keys and every random byte (<code>random_get</code> no more)
+from theirs, and the yield points, with the same rates, at a lock,
+an unlock, a spawn and an atomic operation, though not where
+JavaScript is below, which no unwind saves; the same seed gives the
+same numbers natively and under WebAssembly, so <code>testdata/atomicrace</code>
+loses the same increments under seed 1 in both. The clock is virtual
+from 2025-01-01T00:00:00Z and moves to the first sleeper when nothing
+can run, where the hosted WebAssembly scheduler slept the thread; a
+deadlock says the seed. What the native simulator has beyond that
+is not here: WASI has no sockets, so no network; no faults are
+injected; nothing is traced, so a failure is not shrunk, and the
+runner reports the smallest seed that fails and the rerun, which
+names the target; the reads of the clock are not bounded; and
+<code>-sched=strict</code>, which watches a native run's foreign calls, is
+refused. The freestanding test main gained <code>--list-seeds</code>. Tested by
+<code>TestWasmSim</code> in cmd/deox (<code>free_test.go</code>): <code>testdata/atomicrace</code>
+passes under wasmtime without <code>-sched</code> and fails under one of the
+seeds 1 to 200, with the rerun that names the target; std/time's
+tests pass under three seeds; and strict is refused.</p>
 </li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
