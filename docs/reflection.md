@@ -1,6 +1,6 @@
 # Compile-time reflection: a design sketch
 
-Status: a sketch, not a decision, whose steps are all in (below, "How
+Status: built, whose steps are all in (below, "How
 it would be built"); what remains of constant evaluation is tracked by
 docs/consteval.md. It is written to
 find out how much of what macros are used for in other languages

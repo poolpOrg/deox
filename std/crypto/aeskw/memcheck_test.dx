@@ -1,0 +1,30 @@
+// Under Memcheck (TestCtValgrind, docs/assurance.md): the keys and what
+// is wrapped poisoned, what is public made defined before it is
+// compared.
+import "internal/ct"
+
+@test fn memcheck_wrap_and_unwrap() {
+    for k in [16, 24, 32] {
+        for n in [1, 7, 8, 16, 20, 32] {
+            let kek = ct.bytes(1, k as size)
+            let secret = ct.bytes(2, n as size)
+            ct.poison(kek)
+            ct.poison(secret)
+            let p = wrap_pad(kek, secret) or panic("wrap_pad")
+            ct.unpoison(p)
+            let back = unwrap_pad(kek, p) or panic("unwrap_pad")
+            ct.unpoison(back)
+            ct.unpoison(secret)
+            assert(back == secret, f"{n} bytes padded under a key of {k}")
+            if n >= 16 && n % 8 == 0 {
+                ct.poison(secret)
+                let w = wrap(kek, secret) or panic("wrap")
+                ct.unpoison(w)
+                let b = unwrap(kek, w) or panic("unwrap")
+                ct.unpoison(b)
+                ct.unpoison(secret)
+                assert(b == secret, f"{n} bytes under a key of {k}")
+            }
+        }
+    }
+}

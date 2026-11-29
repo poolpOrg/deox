@@ -1,8 +1,10 @@
 # gRPC and protobuf: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and how
-it is tested. It is written to find out what deoxlang needs for gRPC
+Status: built, but for `oneof` as an enum. Steps 1 to 7 of "How it
+would be built" are done, steps 3 to 7 in the deox-grpc module, and
+their *Done* paragraphs say what was built and how it is tested; step
+7's `oneof` as an enum waits for tags on enum variants, which is #442.
+It is written to find out what deoxlang needs for gRPC
 clients and servers that work with grpc-go, and where each piece
 belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is
@@ -581,10 +583,10 @@ Each step is one pull request with its own tests.
      is cancelled when the client goes away. A sleeping handler,
      `task.check()`, and what the handler calls with `task.context()`
      then end with the call. For that, http2 now stops a streaming
-     response's producer when its stream is reset (#448). A cancel
-     that comes before the server's first message still reaches the
-     handler only at its next send or receive: http2 does not tell a
-     `StreamHandler` of a reset while there is no response yet.
+     response's producer when its stream is reset (#448), and tells a
+     `StreamHandler` by its body's `ended()` when its stream is over,
+     before it has any response too (#457). So a client's cancel ends
+     a handler that has not sent anything yet.
    - **gzip.** A client always takes compressed replies, and
      `compression = "gzip"` compresses its messages. A server takes
      gzip, refuses any other encoding with UNIMPLEMENTED and what it

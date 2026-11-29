@@ -1,6 +1,6 @@
 # Secret types: a design sketch
 
-Status: a sketch, not a decision. All eight steps of "How it would
+Status: built. All eight steps of "How it would
 be built" are done (the type and its rules, value barriers,
 `subtle`'s secret forms, the wipe, `@ct_test`, the constant-time
 packages over secrets, secrets in foreign declarations), and their

@@ -1,8 +1,7 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; the rest is not. It is
+Status: built. Steps 1 to 8 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested. It is
 written to find out what deoxlang needs to give a machine-learning
 programmer a first answer: an n-dimensional array that runs at the
 speed of its instructions, gradients of a program over such arrays,

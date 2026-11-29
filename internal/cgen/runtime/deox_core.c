@@ -44,7 +44,11 @@ static void dx_cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
 /* SHA-NI's kernels also shuffle with SSSE3 and SSE4.1, which every CPU
  * with SHA has; one that says otherwise gets neither. SHA512's are VEX
  * instructions on ymm registers, which need AVX and the system's saving
- * of their state (OSXSAVE, then XCR0's bits 1 and 2). */
+ * of their state (OSXSAVE, then XCR0's bits 1 and 2). VAES and
+ * VPCLMULQDQ on ymm registers are AVX2's (vaes, vclmul), and on zmm
+ * registers AVX-512's: avx512 is its foundation with the byte and word
+ * forms and the 128- and 256-bit encodings (F, BW, VL), and the system's
+ * saving of the zmm state as well (XCR0's bits 5 to 7). */
 uint64_t dx_cpu_x86(void) {
 	uint64_t w = 0;
 #if defined(__x86_64__)
@@ -56,17 +60,23 @@ uint64_t dx_cpu_x86(void) {
 	if (ecx & (1u << 25)) w |= DX_CPU_AES;
 	if (ecx & (1u << 1)) w |= DX_CPU_CLMUL;
 	bool shuffles = (ecx & (1u << 9)) && (ecx & (1u << 19));
-	bool ymm = false;
+	bool ymm = false, zmm = false;
 	if ((ecx & (1u << 27)) && (ecx & (1u << 28))) {
 		uint32_t lo, hi;
 		__asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
 		(void)hi;
 		ymm = (lo & 6) == 6;
+		zmm = (lo & 0xE6) == 0xE6;
 	}
 	if (max >= 7) {
 		dx_cpuid(7, 0, r);
 		uint32_t subs = r[0];
 		if ((r[1] & (1u << 29)) && shuffles) w |= DX_CPU_SHA1 | DX_CPU_SHA2;
+		bool avx2 = ymm && (r[1] & (1u << 5));
+		if (avx2 && (r[2] & (1u << 9))) w |= DX_CPU_VAES;
+		if (avx2 && (r[2] & (1u << 10))) w |= DX_CPU_VCLMUL;
+		uint32_t fbwvl = (1u << 16) | (1u << 30) | (1u << 31);
+		if (avx2 && zmm && (r[1] & fbwvl) == fbwvl) w |= DX_CPU_AVX512;
 		if (subs >= 1) {
 			dx_cpuid(7, 1, r);
 			if ((r[0] & 1u) && ymm) w |= DX_CPU_SHA512;

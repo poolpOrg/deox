@@ -1,0 +1,308 @@
+// Encoding: a Value as a YAML document in block style that parses back
+// to it: mappings as key: value in their order, sequences as - entry,
+// two spaces of indentation. A string is written plain only when both
+// the 1.2 core schema and a 1.1 reader (PyYAML's) read it back as that
+// string, so yes, on and 0755 are quoted although 1.2 reads the first
+// two as strings; a string of several lines is a literal block, |.
+import "strings"
+
+let hex_digits = "0123456789ABCDEF"
+
+fn lower(s: string) -> string {
+    let mut sb = strbuf()
+    for i in 0..s.len() {
+        let b = s[i]
+        sb.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
+    }
+    return sb.into_string()
+}
+
+// A word that YAML 1.1 reads as a boolean or a null.
+fn is_word_1_1(s: string) -> bool {
+    let l = lower(s)
+    return l == "y" || l == "yes" || l == "n" || l == "no" || l == "on" || l == "off" || l == "true" || l == "false" || l == "null" || l == "~"
+}
+
+// Whether s can be written as a plain scalar and read back as the same
+// string, by 1.2 and by 1.1.
+fn plain_ok(s: string) -> bool {
+    if s.len() == 0 { return false }
+    let c = s[0]
+    if c == '-' || c == '?' || c == ':' || c == ',' || c == '[' || c == ']' || c == '{' || c == '}' || c == '#' || c == '&' || c == '*' || c == '!' || c == '|' || c == '>' || c == '\'' || c == '"' || c == '%' || c == '@' || c == '`' || c == ' ' { return false }
+    let last = s[s.len() - 1]
+    if last == ' ' || last == ':' { return false }
+    // At the start of a line, --- and ... are document markers.
+    if strings.starts_with(s, "---") || strings.starts_with(s, "...") { return false }
+    // A number, a date or a time by 1.1's patterns starts with a digit,
+    // or with a sign or a point and a digit.
+    if c >= '0' && c <= '9' { return false }
+    if (c == '+' || c == '.') && s.len() > 1 && s[1] >= '0' && s[1] <= '9' { return false }
+    if is_word_1_1(s) || s == "<<" || s == "=" { return false }
+    match resolve(s) {
+        String(_) => { }
+        _         => return false
+    }
+    for i in 0..s.len() {
+        let b = s[i]
+        if b < 0x20 || b == 0x7F { return false }
+        if b == ':' && i + 1 < s.len() && s[i + 1] == ' ' { return false }
+        if b == '#' && i > 0 && s[i - 1] == ' ' { return false }
+        // YAML 1.1's line breaks, U+0085, U+2028 and U+2029, and a byte
+        // order mark.
+        if b == 0xC2 && i + 1 < s.len() && s[i + 1] == 0x85 { return false }
+        if b == 0xE2 && i + 2 < s.len() && s[i + 1] == 0x80 && (s[i + 2] == 0xA8 || s[i + 2] == 0xA9) { return false }
+        if b == 0xEF && i + 2 < s.len() && s[i + 1] == 0xBB && s[i + 2] == 0xBF { return false }
+    }
+    return bad_utf8(s).is_none()
+}
+
+// A string in double quotes, with escapes. Whole UTF-8 sequences go
+// out as they are, and a byte that is part of none as U+FFFD.
+fn write_quoted(s: string, sb: mut strbuf) {
+    sb.push_byte('"')
+    let mut i: size = 0
+    while i < s.len() {
+        let b = s[i]
+        if b >= 0x80 {
+            let (r, n) = strings.decode_rune(s, i)
+            if n == 1 { sb.push("\\uFFFD") }
+            else if r as int == 0x85 { sb.push("\\N") }
+            else if r as int == 0x2028 { sb.push("\\L") }
+            else if r as int == 0x2029 { sb.push("\\P") }
+            else if r as int == 0xFEFF { sb.push("\\uFEFF") }
+            else { sb.push(s[i..i + n]) }
+            i += n
+            continue
+        }
+        if b == '"' { sb.push("\\\"") }
+        else if b == '\\' { sb.push("\\\\") }
+        else if b == '\n' { sb.push("\\n") }
+        else if b == '\t' { sb.push("\\t") }
+        else if b == '\r' { sb.push("\\r") }
+        else if b == 0 { sb.push("\\0") }
+        else if b < 0x20 || b == 0x7F {
+            sb.push("\\x")
+            sb.push_byte(hex_digits[(b >> 4) as size])
+            sb.push_byte(hex_digits[(b & 15) as size])
+        }
+        else { sb.push_byte(b) }
+        i += 1
+    }
+    sb.push_byte('"')
+}
+
+fn write_text(s: string, sb: mut strbuf) {
+    if plain_ok(s) { sb.push(s) } else { write_quoted(s, &sb) }
+}
+
+// The shortest text of x that reads back as x, and as a float: with a
+// point, which 1.1 wants too.
+fn float_text(x: f64) -> string {
+    if x != x { return ".nan" }
+    if x == 1.0 / 0.0 { return ".inf" }
+    if x == -1.0 / 0.0 { return "-.inf" }
+    let mut t = f"{x:.15g}"
+    if (strings.parse_float(t) or 0.0) != x { t = f"{x:.16g}" }
+    if (strings.parse_float(t) or 0.0) != x { t = f"{x:.17g}" }
+    let mut e = t.len()
+    for i in 0..t.len() {
+        if t[i] == '.' { return t }
+        if t[i] == 'e' && e == t.len() { e = i }
+    }
+    return t[0..e] + ".0" + t[e..]
+}
+
+// A scalar, or an empty collection, on one line.
+fn write_scalar(v: Value, sb: mut strbuf) {
+    match v {
+        Null      => sb.push("null")
+        Bool(b)   => sb.push(if b { "true" } else { "false" })
+        Int(n)    => sb.push(f"{n}")
+        Float(x)  => sb.push(float_text(x))
+        String(s) => write_text(s, &sb)
+        Seq(_)    => sb.push("[]")
+        Map(_)    => sb.push("{}")
+    }
+}
+
+/// A value on one line, in flow style: [a, b] and {k: v}.
+fn write_flow(v: Value, sb: mut strbuf) {
+    match v {
+        Seq(xs)   => {
+            sb.push("[")
+            for i in 0..xs.len() {
+                if i > 0 { sb.push(", ") }
+                match xs.get(i) {
+                    Some(x) => write_flow(x, &sb)
+                    None    => { }
+                }
+            }
+            sb.push("]")
+        }
+        Map(m)    => {
+            sb.push("{")
+            for i in 0..m.len() {
+                if i > 0 { sb.push(", ") }
+                write_quoted(m.names.get(i) or "", &sb)
+                sb.push(": ")
+                match m.vals.get(i) {
+                    Some(x) => write_flow(x, &sb)
+                    None    => { }
+                }
+            }
+            sb.push("}")
+        }
+        String(s) => write_quoted(s, &sb)
+        _         => write_scalar(v, &sb)
+    }
+}
+
+fn pad(n: size, sb: mut strbuf) {
+    for _ in 0..n { sb.push_byte(' ') }
+}
+
+// Whether s is written as a literal block: it has a line break, and
+// nothing a literal block cannot hold.
+fn literal_ok(s: string) -> bool {
+    let mut lines = false
+    let mut text = false
+    for i in 0..s.len() {
+        let b = s[i]
+        if b == '\n' { lines = true } else { text = true }
+        if b == '\r' || (b < 0x20 && b != '\n' && b != '\t') || b == 0x7F { return false }
+    }
+    if !lines || !text || s[0] == '\n' || s[0] == '\t' { return false }
+    if s[0] == ' ' { return true }
+    return bad_utf8(s).is_none() && plain_safe_lines(s)
+}
+
+// No line of s is one a literal block would read otherwise: a line
+// break other than \n, as 1.1 reads them.
+fn plain_safe_lines(s: string) -> bool {
+    for i in 0..s.len() {
+        let b = s[i]
+        if b == 0xC2 && i + 1 < s.len() && s[i + 1] == 0x85 { return false }
+        if b == 0xE2 && i + 2 < s.len() && s[i + 1] == 0x80 && (s[i + 2] == 0xA8 || s[i + 2] == 0xA9) { return false }
+    }
+    return true
+}
+
+// A literal block of s, its lines at indent.
+fn write_literal(s: string, indent: size, sb: mut strbuf) {
+    let mut end = s.len()
+    while end > 0 && s[end - 1] == '\n' { end -= 1 }
+    let trailing = s.len() - end
+    sb.push("|")
+    if s[0] == ' ' { sb.push("2") }
+    sb.push(if trailing == 0 { "-" } else if trailing == 1 { "" } else { "+" })
+    sb.push("\n")
+    for line in strings.split(s[0..end], "\n") {
+        if line.len() > 0 { pad(indent, &sb) }
+        sb.push(line)
+        sb.push("\n")
+    }
+    for _ in 1..trailing { sb.push("\n") }
+}
+
+// What follows a key's colon or a sequence's dash: a value on the same
+// line, or a collection on the lines after it at indent. After a dash a
+// collection starts on the dash's line.
+fn write_item(v: Value, indent: size, dash: bool, sb: mut strbuf) {
+    match v {
+        Seq(xs)   => {
+            if xs.len() > 0 {
+                if dash {
+                    sb.push(" ")
+                    write_seq(xs, indent, true, &sb)
+                } else {
+                    sb.push("\n")
+                    write_seq(xs, indent, false, &sb)
+                }
+                return
+            }
+        }
+        Map(m)    => {
+            if m.len() > 0 {
+                if dash {
+                    sb.push(" ")
+                    write_map(m, indent, true, &sb)
+                } else {
+                    sb.push("\n")
+                    write_map(m, indent, false, &sb)
+                }
+                return
+            }
+        }
+        String(s) => {
+            if literal_ok(s) {
+                sb.push(" ")
+                write_literal(s, indent, &sb)
+                return
+            }
+        }
+        _         => { }
+    }
+    sb.push(" ")
+    write_scalar(v, &sb)
+    sb.push("\n")
+}
+
+fn write_seq(xs: List[Value], indent: size, inline_first: bool, sb: mut strbuf) {
+    for i in 0..xs.len() {
+        if i > 0 || !inline_first { pad(indent, &sb) }
+        sb.push("-")
+        match xs.get(i) {
+            Some(x) => write_item(x, indent + 2, true, &sb)
+            None    => sb.push("\n")
+        }
+    }
+}
+
+fn write_map(m: Mapping, indent: size, inline_first: bool, sb: mut strbuf) {
+    for i in 0..m.len() {
+        if i > 0 || !inline_first { pad(indent, &sb) }
+        write_text(m.names.get(i) or "", &sb)
+        sb.push(":")
+        match m.vals.get(i) {
+            Some(x) => write_item(x, indent + 2, false, &sb)
+            None    => sb.push("\n")
+        }
+    }
+}
+
+/// The YAML document for v, in block style. Parsing it gives v back:
+/// keys in the same order, values of the same types.
+pub fn (v: Value) encode() -> string {
+    let mut sb = strbuf()
+    match v {
+        Seq(xs)   => {
+            if xs.len() == 0 { sb.push("[]\n") } else { write_seq(xs, 0, false, &sb) }
+        }
+        Map(m)    => {
+            if m.len() == 0 { sb.push("{}\n") } else { write_map(m, 0, false, &sb) }
+        }
+        String(s) => {
+            if literal_ok(s) {
+                write_literal(s, 2, &sb)
+            } else {
+                write_scalar(v, &sb)
+                sb.push("\n")
+            }
+        }
+        _         => {
+            write_scalar(v, &sb)
+            sb.push("\n")
+        }
+    }
+    return sb.into_string()
+}
+
+/// The YAML stream for docs: each document after ---.
+pub fn encode_all(docs: List[Value]) -> string {
+    let mut sb = strbuf()
+    for d in docs {
+        sb.push("---\n")
+        sb.push(d.encode())
+    }
+    return sb.into_string()
+}

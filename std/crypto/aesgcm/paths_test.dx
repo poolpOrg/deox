@@ -27,7 +27,9 @@ fn portable(c: Cipher, start: [2]u64, data: string, at: size) -> [2]u64 {
 
 fn hw_path(c: Cipher, start: [2]u64, data: string, at: size) -> [2]u64 {
     let mut y = start
-    ghash_hw(c.hp, &y, data, at, (data.len() - at) / 16)
+    let n = (data.len() - at) / 16
+    let wide = ghash_wide(c.wide, &y, data, at, n)
+    ghash_hw(c.hp, &y, data, at + 16 * wide, n - wide)
     return y
 }
 
@@ -50,7 +52,7 @@ fn agree(key: string, data: string, at: size) {
     for kl in sizes {
         let key = noise_bytes(u32.truncate(kl), kl)
         for at in 0..4 as size {
-            for len in 0..20 as size {
+            for len in 0..40 as size {
                 agree(key, noise_bytes(u32.truncate(len + 100 * at), at + 16 * len + 7), at)
             }
         }

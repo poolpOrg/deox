@@ -175,8 +175,9 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   and `atomic` and `volatile` for unsafe code; `js` for a page's
   JavaScript, called from a program built for WebAssembly, and `dom`
   for its document.
-- **Network:** TCP and UDP, HTTP/1.1, HTTP/2, TLS (through OpenSSL 3),
-  WebSocket, and QUIC's wire format.
+- **Network:** TCP and UDP, HTTP/1.1, HTTP/2, HTTP/3, TLS (through
+  OpenSSL 3), WebSocket, and QUIC; gRPC is a module of its own,
+  [deox-grpc](https://github.com/poolpOrg/deox-grpc).
 - **Data:** `strings`, `unicode`, `regex`, `bytes`, `slices`, and JSON,
   CSV, protocol buffers, hex, base64 and binary encodings; `peg`,
   parsers from parsing expression grammars, decoded into typed trees; `frame`,
