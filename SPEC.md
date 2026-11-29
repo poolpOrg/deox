@@ -2015,6 +2015,12 @@ the rules constant-time code is written by (docs/secrets.md):
   operand beside a secret, an argument, a field or a `let`. A secret
   is never given where a public value is wanted, and is never
   formatted.
+- A foreign declaration (§9) may take and return pointers to secrets,
+  `*Secret[u8]`, and the C behind it is trusted to keep the rules as
+  its signature is trusted. A pointer to secrets is not given where a
+  pointer to public data is wanted, and `ffi.as_void` of one is an
+  error: C would read the secrets as plain bytes. A raw read through
+  a `*Secret[T]` gives a secret.
 - `Secret[T]` is `trivial`, `copyable` and `shareable`, and not
   `equatable`, `ordered`, `hashable`, `numeric` or `formattable`: a
   `List`, a `chan` or an `Option` holds one, a `Map` key cannot be one,
@@ -2040,8 +2046,9 @@ of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
 time, `@ct_test` (§8.5). `poly1305` is written over secrets, with
-two `declassify` calls; the library's other constant-time packages
-are not yet (docs/secrets.md, steps 7 and 8).
+two `declassify` calls, and secrets cross into foreign code by
+pointers to them; the library's other constant-time packages are not
+yet (docs/secrets.md, step 7).
 
 ## 5. Strings
 

@@ -12,7 +12,11 @@ import (
 // and what is refused gives exactly the one error, whose message says
 // why and what to write instead.
 func TestSecrets(t *testing.T) {
-	const head = `struct Fe { v: [5]Secret[u64] }
+	const head = `import "ffi"
+struct Fe { v: [5]Secret[u64] }
+extern "c" fn c_fill(p: *mut Secret[u8], n: size)
+extern "c" fn c_use(p: *Secret[u8], n: size) -> Secret[u64]
+extern "c" fn c_bytes(p: *u8, n: size)
 let mask44: u64 = 0xfffffffffff
 let ks: Secret[u64] = 5
 fn widen[T: numeric](a: T) -> bool { return true }
@@ -40,6 +44,22 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
     let t = take(p)
     let u = p as Secret[u64]`, ""},
 		{"declassify", `let r: u64 = declassify(a) + p`, ""},
+		// Foreign code is trusted with secrets its signature takes.
+		{"foreign pointer to secrets", `let mut key = k
+    unsafe {
+        c_fill(&key[0], 2)
+        let r: Secret[u64] = c_use(&key[0], 2)
+        let at: *Secret[u8] = &key[0]
+        let first: Secret[u8] = *at
+    }`, ""},
+		{"as_void of secrets", `let mut key = k
+    unsafe { let v = ffi.as_void(&key[0]) }`, "ffi.as_void(&key[0]) makes the Secret[u8] it points at readable as plain bytes; declare the C function with a *Secret[u8] parameter, which C is trusted with as its signature is, or declassify the values first, where they are meant to be seen"},
+		{"as_void of a struct of secrets", `let mut g = fe
+    unsafe { let v = ffi.as_void(&g) }`, "ffi.as_void(&g) makes the Fe it points at readable as plain bytes; declare the C function with a *Fe parameter, which C is trusted with as its signature is, or declassify the values first, where they are meant to be seen"},
+		{"as_void of public bytes", `let mut t = tab
+    unsafe { let v = ffi.as_void(&t[0]) }`, ""},
+		{"secrets as public bytes to C", `let mut key = k
+    unsafe { c_bytes(&key[0], 2) }`, "&key[0] points at a Secret[u8], and C reads parameter p of c_bytes, a *u8, as public data; declare it *Secret[u8], which C is trusted with as its signature is, or declassify the values into a public buffer first, where they are meant to be seen"},
 		{"index by public", `let r: Secret[u8] = k[n] ^ k[0]`, ""},
 		{"compound assignment", `let mut m = a
     m ^= p
