@@ -1,0 +1,64 @@
+// The errors of @cpu (docs/hwcrypto.md), checked as a file of
+// std/internal/cpu for linux/arm64 by TestCpuErrors, so that the
+// intrinsics are in scope.
+
+@cpu("aes") fn round(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16] {
+    return aesmc(aese(s, k))
+}
+
+fn no_attr(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16] {
+    return aese(s, k)  // ERROR "cpu.aese needs the aes feature, and no_attr is not compiled with it: add @cpu("
+}
+
+@cpu("sha2") fn other_feature(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16] {
+    return aese(s, k)  // ERROR "cpu.aese needs the aes feature, and other_feature is not compiled with it: add "
+}
+
+@cpu("aes") fn in_closure(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16] {
+    let f = fn(x: Simd[u8, 16]) -> Simd[u8, 16] => aese(x, k)  // ERROR "cpu.aese needs the aes feature, and a closure is compiled without its function's: call cpu.aese in a @cpu function, and call that"
+    return f(s)
+}
+
+@cpu("clmul") fn products(a: Simd[u64, 2], b: Simd[u64, 2], w: u8) -> Simd[u64, 2] {
+    discard clmul64(a, b, 0x10)
+    discard clmul64(a, b, w)    // ERROR "the third argument of cpu.clmul64 is a literal, 0x00, 0x01, 0x10 or 0x11: it is encoded in the instruction"
+    return clmul64(a, b, 0x02)  // ERROR "the third argument of cpu.clmul64 is a literal, 0x00, 0x01, 0x10 or 0x11"
+}
+
+@cpu("sha3") fn rotates(a: Simd[u64, 2], b: Simd[u64, 2]) -> Simd[u64, 2] {
+    return xar(a, b, 64)  // ERROR "the third argument of cpu.xar is a literal, from 0 to 63"
+}
+
+@cpu("sse4") fn unknown() { }  // ERROR " is not a feature @cpu knows; the features on arm64 are aes, clmul, sha1, sha2, sha512, sha3"
+
+@cpu("aes", "aes") fn twice() { }  // ERROR "aes is named twice; remove one"
+
+@cpu fn empty() { }  // ERROR "@cpu names the features empty is compiled with, as strings: @cpu("
+
+@cpu(aes) fn bare() { }  // ERROR "@cpu names features as string literals"
+
+@cpu("aes") @inline fn inlined() { }  // ERROR "@inline and @cpu: a @cpu function is compiled with features its callers may lack, and cannot be inlined into them; remove @inline"
+
+@cpu("aes") @test fn tested() { }  // ERROR "@test and @cpu: a @test function is called through a pointer, which would not test the CPU; call a @cpu function from it"
+
+struct Block { s: Simd[u8, 16] }
+
+@cpu("aes") fn (b: Block) enc() { }  // ERROR "@cpu is for a function, and enc is a method, which an interface may call without testing the CPU; make it a function that takes the receiver"
+
+fn as_value() {
+    let f = round  // ERROR ") and cannot be a value: a call by name tests the CPU, a pointer would not; wrap it in a function that calls it"
+    discard f
+}
+
+@nopanic
+fn unproven(s: Simd[u8, 16]) -> Simd[u8, 16] {
+    return round(s, s)  // ERROR "unproven is @nopanic, but it calls round, which tests the CPU first and panics if it lacks aes; call it under if cpu.aes() { }"
+}
+
+@nopanic
+fn proven(s: Simd[u8, 16]) -> Simd[u8, 16] {
+    if aes() {
+        return round(s, s)
+    }
+    return s
+}

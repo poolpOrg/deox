@@ -129,7 +129,13 @@ Conversions between lane types follow §4.4 per lane: `v as Simd[f64, 4]`
 widens a `Simd[f32, 4]`, `f as Simd[i32, 4]` traps if any lane does not
 fit, and `Simd[i32, 4].truncate(x)` and `Simd[u8, 16].saturate(x)` are
 the named forms. `v.to_bits()` and `Simd[f32, 4].from_bits(u)` cross
-between a float's lanes and their bits.
+between a float's lanes and their bits, and `Simd[T, N].from_bits(v)`
+takes any `Simd` of the same width: the same bits under other lanes,
+in the order a little-endian target's memory holds them, which is every
+target's, so `Simd[u32, 4].from_bits(bytes)` reads a `Simd[u8, 16]` as
+four little-endian words and costs no instruction. That is what
+docs/hwcrypto.md's kernels need between a byte shuffle and the rounds;
+it was settled there, in its step 3, over a method of its own.
 
 ## Integer lanes and overflow
 
@@ -469,7 +475,9 @@ Each step stands alone, with its own test:
    product that only `fma` keeps, and the encodings against
    `f32.to_bits`, in `TestPrograms`, `TestLLVMBackend` and every
    lowering of `TestSimdLowerings`; by `TestSimdTraps` for an `abs` of
-   the minimum and sums that do not fit; and by err/simd.dx.
+   the minimum and sums that do not fit; and by err/simd.dx. Since
+   docs/hwcrypto.md's step 3, `from_bits` takes any `Simd` of the
+   same width, which ok/simd.dx's line of words from bytes holds.
 5. **The LLVM backend,** in internal/cgen/llvm*.go. Test: the programs
    of steps 2 to 4 in `TestLLVMBackend`, the same bits as the C backend.
 
@@ -545,9 +553,56 @@ Each step stands alone, with its own test:
    its vectors and `chacha20poly1305`'s unchanged; a benchmark against
    the scalar path, and the same rounds with trapping `+`, to put a
    number on the overflow section. `blake3`'s four chunks follow.
+
+   *Done.* `Cipher.xor` takes whole blocks four at a time while four
+   are left (`blocks4` in std/crypto/chacha20/chacha20.dx): sixteen
+   `Simd[u32, 4]`, word i of the four states in one, their counters
+   `next` to `next + 3`, and `quarter4`, the scalar quarter-round's
+   text over a vector with `Simd[u32, 4].wrapping_add`, on the columns
+   and the diagonals; word i of block k is lane k of the result. The
+   rest goes one block at a time, as before. The fourth block's counter
+   is never past the last, which `left()` checks, so no lane's counter
+   wraps. Writing it found two costs in step 5's lowering, fixed
+   here: a vector result, and a local vector or array of vectors, was
+   a slot of the frame that the panic handler reaches, which LLVM
+   could not keep in a register. A value of lanes alone has nothing to
+   drop, and is a plain alloca now (`lanesOnly` in
+   internal/cgen/llvmsimd.go), unless a `defer` mentions it; under the
+   LLVM backend the four-block path had been ten times slower than C.
+   Tested by the vectors of chacha20 and chacha20poly1305, unchanged,
+   under both backends, and by `four_blocks_at_once_are_four_blocks`,
+   which holds the four-block path to the one-block one at every
+   length around the step and from counters that put the fourth block
+   on the last. Measured by the benchmarks of chacha20_test.dx, on an
+   arm64 laptop with NEON, best of ten under load: 1 MiB XORed at 309
+   MB/s one block at a time and 594 MB/s four at a time with the C
+   backend, 324 and 511 MB/s with the LLVM backend. The overflow
+   section's number, `rounds4_trapping_add` against
+   `rounds4_wrapping_add`, the rounds (the first half of each
+   quarter-round) with every add trapping or wrapping over the same
+   operands masked to 31 bits: 338 against 275 ns with C
+   (23% more), 342 against 248 ns with LLVM (38%), and in the C
+   compiler's code five instructions an add, the branch among them,
+   on both NEON and SSE2. `blake3` is not done.
 8. **mandelbrot and nbody** as above, nbody's pairs in `Simd[f64, 2]`
    or `4`. Test: `bench/suite.py`, which checks their output, and a
    section of bench/RESULTS.md against C, Rust and Zig.
+
+   *Done.* bench/mandelbrot/simd is `escape4` above, four pixels of a
+   row a vector and the row's last pixels one at a time;
+   bench/nbody/simd holds each body's position and velocity in a
+   `Simd[f64, 4]`, x, y, z and a zero, whose `reduce_sum` adds x and
+   y, then z and the zero, then the two, which is the scalar's
+   `(x + y) + z`. bench/suite.py builds a `bench/<name>/simd`
+   directory with each backend (`simd`, `simd-llvm`) and holds its
+   output to the others'. bench/RESULTS.md's section, on an Apple M5
+   with NEON: mandelbrot 2000 in 246 ms with the C backend and 277
+   ms with the LLVM one, against 879 and 1375 ms for the scalar
+   program and 1116 for C; nbody no faster than the scalar program,
+   0.22 against 0.19 s, since three coordinates fill three of four
+   lanes, which are two registers on NEON, and a distance is a sum
+   across them. There is no Rust or Zig in the section: neither was
+   on the machine.
 9. **Choosing at run time.** `@clones("x86-64-v3")` on a function, an
    attribute added to SYNTAX.md §16, compiles it for the baseline and
    for each level named; a call goes through a pointer the runtime sets

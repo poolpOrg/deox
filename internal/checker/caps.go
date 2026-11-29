@@ -174,7 +174,12 @@ func (c *Checker) checkCaps(p *pkg) {
 		case fd.decl.Body != nil:
 			cp.collect(fc, fd.file, fd.decl)
 		case fd.decl.Extern != "" && !cp.std:
-			fc.Own = append(fc.Own, CapSite{File: fd.file, Pos: fd.decl.At, Cap: CapFFI, What: "extern \"" + fd.decl.Extern + "\" fn " + fd.decl.Name})
+			what := "extern \"" + fd.decl.Extern + "\" fn " + fd.decl.Name
+			if imp, ok := c.info.JS[fd.obj]; ok {
+				// A page's JavaScript: the file the page loads it from.
+				what += ", from " + imp.Module
+			}
+			fc.Own = append(fc.Own, CapSite{File: fd.file, Pos: fd.decl.At, Cap: CapFFI, What: what})
 		}
 		for _, s := range fc.Own {
 			fc.Set |= s.Cap

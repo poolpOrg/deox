@@ -1,0 +1,3 @@
+@build(os != "wasi")
+
+fn main() { }
