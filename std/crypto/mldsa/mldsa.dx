@@ -36,16 +36,22 @@
 // this package. Signing tries candidates until one is small enough,
 // and how many it took is public, as it is in every implementation:
 // each attempt computes its four checks by masks and makes one bit
-// public, whether the candidate is kept. Sampling the secret vectors
-// and the challenge rejects bytes, and which bytes were rejected is
-// public too: a rejected byte is thrown away, and the values kept are
-// independent of where the rejections fell. Decompose divides by 2γ2,
+// public, whether the candidate is kept; an attempt takes the same time
+// whatever the key holds, which `an_attempt_takes_the_same_time`, a
+// `@ct_test`, measures. The challenge of an attempt is sampled by
+// masks over two blocks of SHAKE256, which hold it but with a
+// probability below 2^-200, and only whether they did is made public.
+// Key generation samples s1 and s2 by rejecting bytes, and which were
+// rejected is public: a rejected byte is thrown away, and the values
+// kept are independent of where the rejections fell. Decompose divides by 2γ2,
 // and is a multiplication and a shift. The matrix Â and the public key
 // are public, and sampling Â from its seed branches on public bytes.
-// Verification works on public values, through the same arithmetic.
+// Verification works on public values, through the same arithmetic,
+// and samples the challenge of the c̃ it is given with branches.
 // A secret is made public in eight functions, the package's only
-// `declassify` calls: in `rejected`, whether a sampled byte is thrown
-// away; in `accepted`, whether a candidate signature is kept; in
+// `declassify` calls: in `rejected`, whether a byte sampled for s1 or
+// s2 is thrown away, or whether a challenge needed a third block; in
+// `accepted`, whether a candidate signature is kept; in
 // `keygen` of ρ, and in `public_t1` of t1, the two halves of the
 // public key; in `consistent`, whether an expanded key is one; in
 // `pack_hint`, the hint of a signature that was kept, as it is packed;
@@ -333,39 +339,80 @@ fn bounded(b: Secret[u32], eta: u32) -> Secret[u32] {
 
 // Algorithm 29, SampleInBall: the challenge c, with tau coefficients of
 // ±1 and the rest zero, from SHAKE256 of c̃. c̃ is secret until the
-// signature is kept, so the coefficient that moves is found by reading
-// every place below i, by masks; which bytes were rejected is public.
+// signature is kept, and so is which bytes of the stream are rejected,
+// so every byte of two blocks is read the same way: whether it is
+// taken is a mask, and the places it moves and writes are found by
+// reading all 256 under masks. Two blocks hold far more than any
+// challenge needs (some 70 bytes for τ = 60, and 264 would be short
+// with a probability below 2^-200); whether they did is the one bit
+// made public, in `rejected`, and another block is read when not.
 fn sample_in_ball(ct: []Secret[u8], tau: size) -> Poly {
     let mut x = sha3.new_shake256()
     x.update_secret(ct)
     let mut o = x.xof()
-    let mut buf = [136]Secret[u8]{}
+    let mut buf = [272]Secret[u8]{}
     o.read_secret(&buf[..])
     let mut signs: Secret[u64] = 0
-    for i in 0..8 as size { signs = signs | (buf[i] as u64 << (8 * i) as u64) }
-    let mut k: size = 8
+    for k in 0..8 as size { signs = signs | (buf[k] as u64 << (8 * k) as u64) }
     let mut c = zero()
-    for i in (256 - tau)..256 {
-        let mut j: Secret[u32] = 0
-        loop {
-            if k == 136 {
-                o.read_secret(&buf[..])
-                k = 0
+    // i is the next place to fill, from 256 - τ; it is 256 when done.
+    let mut i: Secret[u32] = 256 - tau as u32
+    let mut from: size = 8
+    let mut end: size = 272
+    loop {
+        for k in from..end {
+            let j = buf[k] as u32
+            // Taken while places remain and j is at most i.
+            let take = (i < 256) & (j <= i)
+            // c_i = c_j; c_j = (-1)^(the next sign bit).
+            let mut cj: Secret[u32] = 0
+            for p in 0..256 as size { cj = cj | (c.c[p] & (j == p as u32)) }
+            let bit = u32.truncate(signs & 1)
+            let one = u32.wrapping_add(1, u32.wrapping_mul(bit, q - 2))
+            for p in 0..256 as size {
+                let at = p as u32
+                let moved = subtle.choose_secret(take & (at == i), cj, c.c[p])
+                c.c[p] = subtle.choose_secret(take & (at == j), one, moved)
             }
-            j = buf[k] as u32
-            k += 1
-            if !rejected(j > i as u32) { break }
+            signs = subtle.choose_secret(u64.wrapping_sub(0, (take & 1) as u64), signs >> 1, signs)
+            i = u32.wrapping_add(i, take & 1)
         }
-        // c_i = c_j; c_j = (-1)^(the next sign bit), for j at most i.
-        let mut cj: Secret[u32] = 0
-        for p in 0..i + 1 { cj = cj | (c.c[p] & (j == p as u32)) }
-        c.c[i] = cj
-        let bit = u32.truncate(signs & 1)
-        signs = signs >> 1
-        let one = u32.wrapping_add(1, u32.wrapping_mul(bit, q - 2))
-        for p in 0..i + 1 { c.c[p] = subtle.choose_secret(j == p as u32, one, c.c[p]) }
+        if !rejected(i < 256) { break }
+        o.read_secret(&buf[0..136])
+        from = 0
+        end = 136
     }
     return c
+}
+
+// SampleInBall of a public c̃, the one a signature carries, for
+// verification: the algorithm as FIPS 204 writes it, with a branch on
+// each byte. challenges_agree holds it to sample_in_ball.
+fn sample_in_ball_public(ct: string, tau: size) -> Poly {
+    let mut x = sha3.new_shake256()
+    x.update(ct)
+    let mut o = x.xof()
+    let mut buf = o.take(136)
+    let mut signs: u64 = 0
+    for k in 0..8 as size { signs = signs | (buf[k] as u64 << (8 * k) as u64) }
+    let mut k: size = 8
+    let mut c = [256]u32{}
+    for i in (256 - tau)..256 {
+        let mut j: size = 0
+        loop {
+            if k == 136 {
+                buf = o.take(136)
+                k = 0
+            }
+            j = buf[k] as size
+            k += 1
+            if j <= i { break }
+        }
+        c[i] = c[j]
+        c[j] = if signs & 1 == 0 { 1 } else { q - 1 }
+        signs = signs >> 1
+    }
+    return poly_of(c)
 }
 
 // Algorithm 34, ExpandMask: the vector y with coefficients in
@@ -830,6 +877,34 @@ fn (sk: Sk[K, L]) sign_internal(mp: string, rnd: [32]Secret[u8]) -> string {
 // Algorithm 7 from its step 6, the message hash μ given: what the
 // external μ form computes, which the tests reach.
 fn (sk: Sk[K, L]) sign_mu(mu: [64]u8, rnd: [32]Secret[u8]) -> string {
+    let rhopp = sk.private_seed(mu, rnd)
+    let mut cand = Candidate[L]{ ct: [64]Secret[u8]{}, z: [L]Poly{}, h: [2048]Secret[u32]{} }
+    let mut kappa: size = 0
+    loop {
+        let bad = sk.attempt(mu, rhopp, kappa, &cand)
+        kappa += L
+        if accepted(bad == 0) {
+            let mut sig = List[Secret[u8]]()
+            for i in 0..ct_size(K) { sig.push(cand.ct[i]) }
+            for j in 0..L { encode(centred(cand.z[j], gamma1(K)), z_bits(K), &sig) }
+            let mut sb = strbuf()
+            sb.reserve(sig_size(K, L))
+            sb.push(reveal(sig[..]))
+            pack_hint(cand.h[0..256 * K], K, omega(K), &sb)
+            return sb.into_string()
+        }
+    }
+}
+
+// What an attempt at a signature computes: c̃, z and the hint.
+struct Candidate[L: size] {
+    ct: [64]Secret[u8]
+    z: [L]Poly
+    h: [2048]Secret[u32]
+}
+
+// ρ'' of Algorithm 7, step 7: H(K || rnd || μ, 64).
+fn (sk: Sk[K, L]) private_seed(mu: [64]u8, rnd: [32]Secret[u8]) -> [64]Secret[u8] {
     let mut x = sha3.new_shake256()
     x.update_secret(sk.enc[32..64])
     x.update_secret(rnd[..])
@@ -837,72 +912,64 @@ fn (sk: Sk[K, L]) sign_mu(mu: [64]u8, rnd: [32]Secret[u8]) -> string {
     let mut o = x.xof()
     let mut rhopp = [64]Secret[u8]{}
     o.read_secret(&rhopp[..])
+    return rhopp
+}
+
+// One round of Algorithm 7's loop, steps 11 to 28, the candidate left
+// in out: a mask that is zero when the candidate is kept. Nothing in it
+// depends on a secret but by masks, which @ct_test holds it to; that
+// it may be rejected, and the loop go round again, is public.
+fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: size, out: mut Candidate[L]) -> Secret[u32] {
     let g1 = gamma1(K)
     let g2 = gamma2(K)
     let b = beta(K)
-    let mut kappa: size = 0
-    loop {
-        let y = expand_mask[L](rhopp, kappa, z_bits(K))
-        kappa += L
-        let mut yh = [L]Poly{}
-        for j in 0..L { yh[j] = ntt_montgomery(y[j]) }
-        let mut w = [K]Poly{}
-        let mut w1 = List[Secret[u8]]()
-        for i in 0..K {
-            let mut acc = zero()
-            for j in 0..L { mul_acc_public(&acc, sample_ntt(sk.pk.rho, j, i), yh[j]) }
-            inverse_ntt(&acc)
-            let mut hi = zero()
-            for c in 0..256 as size { hi.c[c] = high_bits(acc.c[c], g2) }
-            encode(hi, w1_bits(K), &w1)
-            w[i] = acc
-        }
-        let mut hc = sha3.new_shake256()
-        hc.update_bytes(mu[..])
-        hc.update_secret(w1[..])
-        let mut ho = hc.xof()
-        let mut ct = [64]Secret[u8]{}
-        ho.read_secret(&ct[0..ct_size(K)])
-        let mut ch = sample_in_ball(ct[0..ct_size(K)], tau(K))
-        ntt(&ch)
-        // Each check is a mask; the four of them are made public once.
-        let mut bad: Secret[u32] = 0
-        let mut z = [L]Poly{}
-        for j in 0..L {
-            let cs1 = product(ch, sk.s1[j])
-            for c in 0..256 as size {
-                z[j].c[c] = field_add(y[j].c[c], cs1.c[c])
-                bad = bad | at_least(z[j].c[c], g1 - b)
-            }
-        }
-        let mut h = [2048]Secret[u32]{}
-        let mut count: Secret[u32] = 0
-        for i in 0..K {
-            let cs2 = product(ch, sk.s2[i])
-            let ct0 = product(ch, sk.t0[i])
-            for c in 0..256 as size {
-                let r = field_sub(w[i].c[c], cs2.c[c])
-                let r1 = high_bits(r, g2)
-                bad = bad | at_least(low_bits(r, r1, g2), g2 - b)
-                bad = bad | at_least(ct0.c[c], g2)
-                // MakeHint(-ct0, r + ct0), Algorithm 39.
-                let moved = ~(high_bits(field_add(r, ct0.c[c]), g2) == r1) & 1
-                h[256 * i + c] = moved
-                count = u32.wrapping_add(count, moved)
-            }
-        }
-        bad = bad | (count > omega(K) as u32)
-        if accepted(bad == 0) {
-            let mut sig = List[Secret[u8]]()
-            for i in 0..ct_size(K) { sig.push(ct[i]) }
-            for j in 0..L { encode(centred(z[j], g1), z_bits(K), &sig) }
-            let mut sb = strbuf()
-            sb.reserve(sig_size(K, L))
-            sb.push(reveal(sig[..]))
-            pack_hint(h[0..256 * K], K, omega(K), &sb)
-            return sb.into_string()
+    let y = expand_mask[L](rhopp, kappa, z_bits(K))
+    let mut yh = [L]Poly{}
+    for j in 0..L { yh[j] = ntt_montgomery(y[j]) }
+    let mut w = [K]Poly{}
+    let mut w1 = List[Secret[u8]]()
+    for i in 0..K {
+        let mut acc = zero()
+        for j in 0..L { mul_acc_public(&acc, sample_ntt(sk.pk.rho, j, i), yh[j]) }
+        inverse_ntt(&acc)
+        let mut hi = zero()
+        for c in 0..256 as size { hi.c[c] = high_bits(acc.c[c], g2) }
+        encode(hi, w1_bits(K), &w1)
+        w[i] = acc
+    }
+    let mut hc = sha3.new_shake256()
+    hc.update_bytes(mu[..])
+    hc.update_secret(w1[..])
+    let mut ho = hc.xof()
+    ho.read_secret(&out.ct[0..ct_size(K)])
+    let mut ch = sample_in_ball(out.ct[0..ct_size(K)], tau(K))
+    ntt(&ch)
+    // Each check is a mask; the four of them are made public once.
+    let mut bad: Secret[u32] = 0
+    for j in 0..L {
+        let cs1 = product(ch, sk.s1[j])
+        for c in 0..256 as size {
+            out.z[j].c[c] = field_add(y[j].c[c], cs1.c[c])
+            bad = bad | at_least(out.z[j].c[c], g1 - b)
         }
     }
+    let mut count: Secret[u32] = 0
+    for i in 0..K {
+        let cs2 = product(ch, sk.s2[i])
+        let ct0 = product(ch, sk.t0[i])
+        for c in 0..256 as size {
+            let r = field_sub(w[i].c[c], cs2.c[c])
+            let r1 = high_bits(r, g2)
+            bad = bad | at_least(low_bits(r, r1, g2), g2 - b)
+            bad = bad | at_least(ct0.c[c], g2)
+            // MakeHint(-ct0, r + ct0), Algorithm 39.
+            let moved = ~(high_bits(field_add(r, ct0.c[c]), g2) == r1) & 1
+            out.h[256 * i + c] = moved
+            count = u32.wrapping_add(count, moved)
+        }
+    }
+    bad = bad | (count > omega(K) as u32)
+    return bad
 }
 
 // HintBitUnpack (Algorithm 21) of the public bytes of b from at: the
@@ -954,7 +1021,7 @@ fn (pk: Pk[K, L]) verify_mu(mu: [64]u8, sig: string) -> bool {
         zh[j] = ntt_montgomery(z)
     }
     let ct = secret_bytes(sig, 0, cs)
-    let mut ch = sample_in_ball(ct[..], tau(K))
+    let mut ch = sample_in_ball_public(sig[0..cs], tau(K))
     ntt(&ch)
     let mut w1 = List[Secret[u8]]()
     for i in 0..K {

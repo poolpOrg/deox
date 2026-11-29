@@ -174,6 +174,27 @@ times the portable AES-GCM. Neither backend is ahead of the other
 outside the noise. A quiet run, and amd64's, belong to step 4, which
 is the first step to move a number.
 
+## 2026-11-29, ML-DSA-65 signing with a masked SampleInBall
+
+docs/postquantum.md's step 5 made SampleInBall constant time, so that
+one signing attempt is (`an_attempt_takes_the_same_time`, a
+`@ct_test`). Main's std/crypto/mldsa and the new one, each `deox test
+-bench`, interleaved three times on the M4 Pro above at load averages
+of 36 to 110:
+
+| ML-DSA-65, µs per operation, median of three | before | after |
+|---|---:|---:|
+| key generation | 667 | 596 |
+| signing | 1735 | 3629 |
+| verification | 315 | 418 |
+
+Signing costs about twice what it did: each attempt now reads 264 bytes
+of SHAKE256 over all 256 places twice, where it read some 70 over the
+places below i. Verification was measured with the masked sampler too;
+it has since taken back the one with branches, since its c̃ is public,
+and later runs at a load of 140 were too noisy to say more than that it
+is where it was.
+
 ## 2026-11-29, ML-DSA-65 against OpenSSL
 
 std/crypto/mldsa (docs/postquantum.md, step 3) is portable deoxlang

@@ -1,6 +1,6 @@
 # Post-quantum cryptography: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
 built" are done, and their *Done* paragraphs say what was built. It is
 written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
 can be written in deoxlang under `Secret[T]` (docs/secrets.md), so that
@@ -496,9 +496,50 @@ Each step is one pull request, and stands alone with its own tests.
    3.5, as Ubuntu 24.04's 3.0 does in CI; they run on macOS against
    Homebrew's.
 5. **Timing tests.** Once `@ct_test` exists (docs/secrets.md, step 5):
-   decapsulation of valid against tampered ciphertexts, and signing
-   with two different keys, each a `@ct_test` that passes under both
-   backends at the release level.
+   decapsulation of valid against tampered ciphertexts, and one
+   attempt at a signature, with ρ and μ fixed and K, s1 and s2 from
+   the input, each a `@ct_test` that passes under both backends at the
+   release level. Signing as a whole is not timed: how many attempts
+   it makes depends on the key and the message, as FIPS 204 lets it,
+   and a test of two keys would measure that. For an attempt to be
+   constant time, SampleInBall first reads a fixed two blocks of
+   SHAKE256 under masks, and makes public only whether they held the
+   challenge, in place of a public bit for each rejected byte; its
+   cost is measured. (Settled on #71.)
+
+   *Done.* `sample_in_ball` reads two blocks, 272 bytes, and treats
+   every byte after the signs alike: whether it is taken is the mask
+   `i < 256 & j <= i`, with i the next place to fill now a secret, and
+   the two places it reads and writes are found by reading all 256
+   under masks. Only whether the two blocks held the challenge is made
+   public, through `rejected`, and a third is read when not, which
+   needs 197 or more of 264 bytes rejected (a probability below
+   2^-200). Verification's c̃ is public, so it samples with
+   `sample_in_ball_public`, the algorithm as FIPS 204 writes it, which
+   `challenges_agree` holds to the masked one over 600 c̃ of the three
+   lengths. Signing's loop is split: `attempt` computes a candidate
+   into a `Candidate` and returns the mask of its four checks, and
+   `sign_mu` declassifies it, as before, and encodes. Tests:
+   `decapsulation_takes_the_same_time` in mlkem_test.dx, `@ct_test(1088)`,
+   decapsulates under a fixed ML-KEM-768 key its own ciphertext xored
+   with the input, so zeros leave it valid and random bytes tamper with
+   it; `an_attempt_takes_the_same_time` in mldsa_test.dx,
+   `@ct_test(2848)`, makes an ML-DSA-65 key of a fixed ρ and of K, s1
+   and s2 from the input (the low three bits of a byte for each
+   coefficient), and runs one attempt for a fixed μ. Under `deox test
+   -ct -cttime=10s` both pass in both backends: |t| of 1.2 and 0.6
+   with the C backend, 0.3 and 0.1 with LLVM's, against the runner's
+   10. They catch only what is large on a machine as loaded as this
+   one was (load averages of 80 to 140): the attempt with the old
+   sampler, a public bit for each rejected byte, also passed (|t| 0.9),
+   and one with an early return once z failed its bound reached 3.0 in
+   ten seconds and 5.0 in sixty, short of 10. The cost, from `deox test
+   -bench` of main's package and this one interleaved three times:
+   signing ML-DSA-65 took a median of 1735 µs before and 3629 after,
+   roughly twice, the masked sampler reading 264 bytes over 256 places
+   twice for each in place of some 70 bytes over i; verification,
+   which keeps the sampler with branches, is unchanged by construction,
+   and its runs were too noisy at that load to show more.
 6. **SLH-DSA (optional).** FIPS 205 over `sha3` and `sha256`, the
    twelve parameter sets or the few a protocol names. It is hashes
    alone and needs little of `Secret[T]` beyond step 1; it waits for
