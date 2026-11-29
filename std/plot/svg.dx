@@ -1,0 +1,480 @@
+// The layout of a chart and its SVG. Every number written is a
+// coordinate with at most two decimals, written by num, and every
+// element is written in drawing order, so that the text depends on
+// the chart alone.
+
+import "math"
+import "strings"
+
+let pad = 12.0
+let tick_px = 11.0
+let label_px = 12.0
+let title_px = 14.0
+let tick_len = 5.0
+let fonts = "Liberation Sans, Arial, Helvetica, sans-serif"
+let ink = "#333333"
+let grid = "#e6e6e6"
+
+// An axis as drawn: its range, its scale, its ticks and their labels.
+struct Axis {
+    lo: f64
+    hi: f64
+    log: bool
+    ticks: List[f64]
+    labels: List[string]
+}
+
+// Where v falls on the axis, 0 at lo and 1 at hi.
+fn (a: Axis) frac(v: f64) -> f64 {
+    if a.log { return (math.log10(v) - math.log10(a.lo)) / (math.log10(a.hi) - math.log10(a.lo)) }
+    return (v - a.lo) / (a.hi - a.lo)
+}
+
+// x with at most two decimals, digit by digit.
+fn num(x: f64) -> string {
+    let t = trimmed(fixed(x, 2))
+    // fixed writes U+2212 for a label; a coordinate takes ASCII.
+    if strings.starts_with(t, "\u{2212}") { return f"-{t[3..t.len()]}" }
+    return t.copy()
+}
+
+// s as the text of an XML element or attribute.
+fn esc(s: string) -> string {
+    let mut sb = strbuf()
+    for i in 0..s.len() {
+        let b = s[i]
+        if b == '&' { sb.push("&amp;") }
+        else if b == '<' { sb.push("&lt;") }
+        else if b == '>' { sb.push("&gt;") }
+        else if b == '"' { sb.push("&quot;") }
+        else { sb.push_byte(b) }
+    }
+    return sb.into_string()
+}
+
+// The least and greatest of what the series put on an axis, and
+// whether there was any.
+struct Span {
+    lo: f64
+    hi: f64
+    any: bool
+}
+
+fn (s: mut Span) add(v: f64) {
+    if !finite(v) { return }
+    if !s.any {
+        s.lo = v
+        s.hi = v
+        s.any = true
+        return
+    }
+    s.lo = math.fmin(s.lo, v)
+    s.hi = math.fmax(s.hi, v)
+}
+
+fn series_name(c: Chart, i: size) -> string {
+    let s = c.series[i]
+    if s.label != "" { return s.label.copy() }
+    return f"{s.kind.name()} {i}"
+}
+
+// The first value at or below zero of xs, as an index.
+fn first_nonpositive(xs: List[f64]) -> Option[size] {
+    for i in 0..xs.len() {
+        let v = xs[i]
+        if !math.is_nan(v) && v <= 0.0 { return Some(i) }
+    }
+    return None
+}
+
+fn padded(s: Span) -> Span {
+    let d = (s.hi - s.lo) * 0.04
+    return Span{ lo: s.lo - d, hi: s.hi + d, any: s.any }
+}
+
+// The axis over span: ticks from the data, extended to them, or from
+// the range given.
+fn make_axis(span: Span, log: bool, limits: Option[(f64, f64)]) -> Axis {
+    match limits {
+        Some((lo, hi)) => {
+            if log {
+                let t = log_ticks(lo, hi)
+                let mut kept = List[f64]()
+                for v in t.values { if v >= lo * (1.0 - 1e-9) && v <= hi * (1.0 + 1e-9) { kept.push(v) } }
+                let labels = log_labels(Ticks{ values: kept.copy(), step: 0.0 })
+                return Axis{ lo: lo, hi: hi, log: true, ticks: kept, labels: labels }
+            }
+            let t = linear_ticks(lo, hi, 6, true)
+            let labels = linear_labels(t)
+            let Ticks{ values, step: _ } = t
+            return Axis{ lo: lo, hi: hi, log: false, ticks: values, labels: labels }
+        }
+        None           => { }
+    }
+    if log {
+        let t = log_ticks(span.lo, span.hi)
+        let labels = log_labels(t)
+        let Ticks{ values, step: _ } = t
+        let lo = values[0]
+        let hi = values[values.len() - 1]
+        return Axis{ lo: lo, hi: hi, log: true, ticks: values, labels: labels }
+    }
+    let t = linear_ticks(span.lo, span.hi, 6, false)
+    let labels = linear_labels(t)
+    let Ticks{ values, step: _ } = t
+    let lo = math.fmin(span.lo, values[0])
+    let hi = math.fmax(span.hi, values[values.len() - 1])
+    return Axis{ lo: lo, hi: hi, log: false, ticks: values, labels: labels }
+}
+
+// The chart's SVG, or why it cannot be drawn.
+fn render(c: Chart) -> Result[string, Error] {
+    match c.err {
+        Some(e) => return Err(e.copy())
+        None    => { }
+    }
+    let n = c.series.len()
+    if n == 0 { return Err(Empty("plot: the chart has no series: make it with plot.line, plot.scatter, plot.bar or plot.histogram")) }
+
+    // A category axis, when the series are bars.
+    let mut bars = 0
+    for s in c.series { if s.kind == Kind.Bar { bars += 1 } }
+    if bars > 0 && bars != n {
+        return Err(Invalid("plot: a bar chart's x axis is its labels, which a line, scatter or histogram cannot share; draw them in charts of their own"))
+    }
+    let categories = bars > 0
+    if categories {
+        let first = c.series[0].names
+        for s in c.series {
+            if s.names != first { return Err(Invalid("plot.Chart.bar: the bar series have different labels; give each the same labels, in the same order")) }
+        }
+        if c.xlog { return Err(Invalid("plot.Chart.x_log: a bar chart's x axis is its labels, which have no scale")) }
+    }
+    if c.ylog && (categories || c.series[0].kind == Kind.Histogram) {
+        for s in c.series {
+            if s.kind == Kind.Bar || s.kind == Kind.Histogram { return Err(Invalid("plot.Chart.y_log: a bar starts at zero, which a log axis cannot show; keep the axis linear")) }
+        }
+    }
+
+    // What each axis spans, and the values a log axis cannot show.
+    let mut xs = Span{ lo: 0.0, hi: 0.0, any: false }
+    let mut ys = Span{ lo: 0.0, hi: 0.0, any: false }
+    for i in 0..n {
+        let s = c.series[i]
+        if c.xlog && !categories {
+            match first_nonpositive(s.xs) {
+                Some(k) => return Err(LogAxis(axis: "x", series: series_name(c, i), index: k))
+                None    => { }
+            }
+        }
+        if c.ylog {
+            match first_nonpositive(s.ys) {
+                Some(k) => return Err(LogAxis(axis: "y", series: series_name(c, i), index: k))
+                None    => { }
+            }
+        }
+        if s.kind == Kind.Line || s.kind == Kind.Scatter {
+            for k in 0..s.xs.len() {
+                if finite(s.xs[k]) && finite(s.ys[k]) {
+                    xs.add(s.xs[k])
+                    ys.add(s.ys[k])
+                }
+            }
+        } else if s.kind == Kind.Histogram {
+            for v in s.xs { xs.add(v) }
+            ys.add(0.0)
+            for v in s.ys { ys.add(v) }
+        }
+    }
+    if categories {
+        ys.add(0.0)
+        let m = c.series[0].names.len()
+        if m == 0 { return Err(Empty("plot.bar: there are no labels: a bar chart needs one bar at least")) }
+        for k in 0..m {
+            if c.piled {
+                let mut up = 0.0
+                let mut down = 0.0
+                for s in c.series {
+                    let v = s.ys[k]
+                    if finite(v) { if v >= 0.0 { up += v } else { down += v } }
+                }
+                ys.add(up)
+                ys.add(down)
+            } else {
+                for s in c.series { ys.add(s.ys[k]) }
+            }
+        }
+    }
+    if !ys.any || (!categories && !xs.any) {
+        if c.series[0].kind == Kind.Histogram { return Err(Empty("plot.histogram: there is nothing to count")) }
+        return Err(Empty("plot: every point has a NaN or an infinity: there is nothing to draw"))
+    }
+
+    // A marker at the edge would be cut in half: a scatter's data is
+    // given 4% of room on each side before the ticks are chosen.
+    let mut markers = false
+    for s in c.series { if s.kind == Kind.Scatter { markers = true } }
+    if markers {
+        if !c.xlog { xs = padded(xs) }
+        if !c.ylog { ys = padded(ys) }
+    }
+    let ya = make_axis(ys, c.ylog, c.ylimits)
+    let mut xa = Axis{ lo: 0.0, hi: 1.0, log: false, ticks: List[f64](), labels: List[string]() }
+    if !categories { xa = make_axis(xs, c.xlog, c.xlimits) }
+    let xlabels = if categories { c.series[0].names.copy() } else { xa.labels.copy() }
+
+    // The margins: the title, the labels of the axes and of the ticks.
+    let wf = c.w as f64
+    let hf = c.h as f64
+    let top = if c.heading != "" { pad + title_px + 10.0 } else { pad + 6.0 }
+    let mut ywidest = 0.0
+    for l in ya.labels { ywidest = math.fmax(ywidest, text_width(l, tick_px)) }
+    let left = pad + (if c.yname != "" { label_px + 8.0 } else { 0.0 }) + ywidest + 4.0 + tick_len
+    let last_half = if xlabels.len() > 0 && !categories { text_width(xlabels[xlabels.len() - 1], tick_px) / 2.0 } else { 0.0 }
+    let right = pad + last_half
+    let x0 = left
+    let x1 = wf - right
+    let pw = x1 - x0
+
+    // Where each x label goes, and whether they must turn to fit.
+    let mut xpos = List[f64]()
+    if categories {
+        let band = pw / xlabels.len() as f64
+        for k in 0..xlabels.len() { xpos.push(x0 + band * (k as f64 + 0.5)) }
+    } else {
+        for v in xa.ticks { xpos.push(x0 + xa.frac(v) * pw) }
+    }
+    let mut turned = false
+    let mut xwidest = 0.0
+    for k in 0..xlabels.len() {
+        let wk = text_width(xlabels[k], tick_px)
+        xwidest = math.fmax(xwidest, wk)
+        if k > 0 {
+            let room = xpos[k] - xpos[k - 1]
+            if (wk + text_width(xlabels[k - 1], tick_px)) / 2.0 + 6.0 > room { turned = true }
+        }
+    }
+    let label_height = if turned { (xwidest + tick_px * 0.5) * 0.7071 + 4.0 } else { tick_px + 3.0 }
+    let bottom = pad + (if c.xname != "" { label_px + 8.0 } else { 0.0 }) + label_height + tick_len
+    let y0 = top
+    let y1 = hf - bottom
+    let ph = y1 - y0
+    if pw < 20.0 || ph < 20.0 { return Err(Invalid(f"plot: the labels leave {num(pw)}x{num(ph)} pixels to draw in; make the chart larger with resize, or the labels shorter")) }
+
+    let mut sb = strbuf()
+    sb.push(f"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{c.w}\" height=\"{c.h}\" viewBox=\"0 0 {c.w} {c.h}\" font-family=\"{fonts}\">\n")
+    sb.push(f"<rect width=\"{c.w}\" height=\"{c.h}\" fill=\"#ffffff\"/>\n")
+    // The clip's name is its rectangle, so that two charts in one page
+    // never share one unless they are drawn in the same place.
+    let clip = f"plot-{num(x0)}-{num(y0)}-{num(pw)}-{num(ph)}"
+    sb.push(f"<clipPath id=\"{clip}\"><rect x=\"{num(x0)}\" y=\"{num(y0)}\" width=\"{num(pw)}\" height=\"{num(ph)}\"/></clipPath>\n")
+
+    // The grid.
+    sb.push(f"<g stroke=\"{grid}\" stroke-width=\"1\">\n")
+    for v in ya.ticks {
+        let y = y1 - ya.frac(v) * ph
+        sb.push(f"<line x1=\"{num(x0)}\" y1=\"{num(y)}\" x2=\"{num(x1)}\" y2=\"{num(y)}\"/>\n")
+    }
+    if !categories {
+        for x in xpos { sb.push(f"<line x1=\"{num(x)}\" y1=\"{num(y0)}\" x2=\"{num(x)}\" y2=\"{num(y1)}\"/>\n") }
+    }
+    sb.push("</g>\n")
+
+    // The series.
+    sb.push(f"<g clip-path=\"url(#{clip})\">\n")
+    let mut hists = 0
+    for s in c.series { if s.kind == Kind.Histogram { hists += 1 } }
+    let mut bar_index: size = 0
+    let m = if categories { c.series[0].names.len() } else { 0 }
+    let mut ups = List[f64]()
+    let mut downs = List[f64]()
+    for _ in 0..m {
+        ups.push(0.0)
+        downs.push(0.0)
+    }
+    for i in 0..n {
+        let s = c.series[i]
+        let color = s.color_at(i)
+        match s.kind {
+            Line      => draw_line(&sb, s, color, xa, ya, x0, y1, pw, ph)
+            Scatter   => draw_scatter(&sb, s, color, xa, ya, x0, y1, pw, ph)
+            Histogram => {
+                let opacity = if hists > 1 { " fill-opacity=\"0.6\"" } else { "" }
+                sb.push(f"<g fill=\"{color}\"{opacity} stroke=\"#ffffff\" stroke-width=\"0.5\">\n")
+                let base = y1 - ya.frac(0.0) * ph
+                for k in 0..s.ys.len() {
+                    let a = x0 + xa.frac(s.xs[k]) * pw
+                    let b = x0 + xa.frac(s.xs[k + 1]) * pw
+                    let top_y = y1 - ya.frac(s.ys[k]) * ph
+                    sb.push(f"<rect x=\"{num(a)}\" y=\"{num(top_y)}\" width=\"{num(b - a)}\" height=\"{num(base - top_y)}\"/>\n")
+                }
+                sb.push("</g>\n")
+            }
+            Bar       => {
+                let band = pw / m as f64
+                let inner = band * 0.8
+                let bw = if c.piled { inner } else { inner / bars as f64 }
+                sb.push(f"<g fill=\"{color}\">\n")
+                for k in 0..m {
+                    let v = s.ys[k]
+                    if !finite(v) { continue }
+                    let mut from = 0.0
+                    if c.piled {
+                        if v >= 0.0 {
+                            from = ups[k]
+                            ups[k] = from + v
+                        } else {
+                            from = downs[k]
+                            downs[k] = from + v
+                        }
+                    }
+                    let x = x0 + band * k as f64 + band * 0.1 + (if c.piled { 0.0 } else { bw * bar_index as f64 })
+                    let ya_from = y1 - ya.frac(from) * ph
+                    let ya_to = y1 - ya.frac(from + v) * ph
+                    let ytop = math.fmin(ya_from, ya_to)
+                    sb.push(f"<rect x=\"{num(x)}\" y=\"{num(ytop)}\" width=\"{num(bw)}\" height=\"{num(math.abs(ya_to - ya_from))}\"/>\n")
+                }
+                sb.push("</g>\n")
+                bar_index += 1
+            }
+        }
+    }
+    sb.push("</g>\n")
+
+    // The axes and their ticks.
+    sb.push(f"<g stroke=\"{ink}\" stroke-width=\"1\">\n")
+    sb.push(f"<line x1=\"{num(x0)}\" y1=\"{num(y0)}\" x2=\"{num(x0)}\" y2=\"{num(y1)}\"/>\n")
+    sb.push(f"<line x1=\"{num(x0)}\" y1=\"{num(y1)}\" x2=\"{num(x1)}\" y2=\"{num(y1)}\"/>\n")
+    for v in ya.ticks {
+        let y = y1 - ya.frac(v) * ph
+        sb.push(f"<line x1=\"{num(x0 - tick_len)}\" y1=\"{num(y)}\" x2=\"{num(x0)}\" y2=\"{num(y)}\"/>\n")
+    }
+    for x in xpos { sb.push(f"<line x1=\"{num(x)}\" y1=\"{num(y1)}\" x2=\"{num(x)}\" y2=\"{num(y1 + tick_len)}\"/>\n") }
+    sb.push("</g>\n")
+
+    // The labels of the ticks.
+    sb.push(f"<g font-size=\"{num(tick_px)}\" fill=\"{ink}\">\n")
+    for k in 0..ya.ticks.len() {
+        let y = y1 - ya.frac(ya.ticks[k]) * ph + tick_px * 0.35
+        sb.push(f"<text x=\"{num(x0 - tick_len - 4.0)}\" y=\"{num(y)}\" text-anchor=\"end\">{esc(ya.labels[k])}</text>\n")
+    }
+    for k in 0..xlabels.len() {
+        if turned {
+            let x = xpos[k]
+            let y = y1 + tick_len + 4.0 + tick_px * 0.35
+            sb.push(f"<text x=\"{num(x)}\" y=\"{num(y)}\" text-anchor=\"end\" transform=\"rotate(-45 {num(x)} {num(y)})\">{esc(xlabels[k])}</text>\n")
+        } else {
+            let y = y1 + tick_len + 3.0 + tick_px * 0.8
+            sb.push(f"<text x=\"{num(xpos[k])}\" y=\"{num(y)}\" text-anchor=\"middle\">{esc(xlabels[k])}</text>\n")
+        }
+    }
+    sb.push("</g>\n")
+
+    // The labels of the axes, and the title.
+    if c.xname != "" {
+        sb.push(f"<text x=\"{num(x0 + pw / 2.0)}\" y=\"{num(hf - pad)}\" font-size=\"{num(label_px)}\" fill=\"{ink}\" text-anchor=\"middle\">{esc(c.xname)}</text>\n")
+    }
+    if c.yname != "" {
+        let x = pad + label_px * 0.9
+        let y = y0 + ph / 2.0
+        sb.push(f"<text x=\"{num(x)}\" y=\"{num(y)}\" font-size=\"{num(label_px)}\" fill=\"{ink}\" text-anchor=\"middle\" transform=\"rotate(-90 {num(x)} {num(y)})\">{esc(c.yname)}</text>\n")
+    }
+    if c.heading != "" {
+        sb.push(f"<text x=\"{num(wf / 2.0)}\" y=\"{num(pad + title_px * 0.9)}\" font-size=\"{num(title_px)}\" fill=\"{ink}\" text-anchor=\"middle\">{esc(c.heading)}</text>\n")
+    }
+    draw_legend(&sb, c, x1, y0)
+    sb.push("</svg>\n")
+    return Ok(sb.into_string())
+}
+
+fn draw_line(sb: mut strbuf, s: Series, color: string, xa: Axis, ya: Axis, x0: f64, y1: f64, pw: f64, ph: f64) {
+    let mut d = strbuf()
+    let mut pen = false
+    for k in 0..s.xs.len() {
+        let x = s.xs[k]
+        let y = s.ys[k]
+        if !finite(x) || !finite(y) {
+            pen = false
+            continue
+        }
+        let px = x0 + xa.frac(x) * pw
+        let py = y1 - ya.frac(y) * ph
+        if d.len() > 0 { d.push(" ") }
+        d.push(if pen { "L" } else { "M" })
+        d.push(f"{num(px)} {num(py)}")
+        pen = true
+    }
+    if d.len() == 0 { return }
+    sb.push(f"<path d=\"{d.into_string()}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n")
+}
+
+fn draw_scatter(sb: mut strbuf, s: Series, color: string, xa: Axis, ya: Axis, x0: f64, y1: f64, pw: f64, ph: f64) {
+    if s.shape == Marker.Cross {
+        sb.push(f"<g stroke=\"{color}\" stroke-width=\"1.5\" fill=\"none\">\n")
+    } else {
+        sb.push(f"<g fill=\"{color}\">\n")
+    }
+    let r = s.radius
+    for k in 0..s.xs.len() {
+        let x = s.xs[k]
+        let y = s.ys[k]
+        if !finite(x) || !finite(y) { continue }
+        let px = x0 + xa.frac(x) * pw
+        let py = y1 - ya.frac(y) * ph
+        sb.push(marker_svg(s.shape, px, py, r))
+    }
+    sb.push("</g>\n")
+}
+
+fn marker_svg(m: Marker, x: f64, y: f64, r: f64) -> string {
+    return match m {
+        Circle   => f"<circle cx=\"{num(x)}\" cy=\"{num(y)}\" r=\"{num(r)}\"/>\n"
+        Square   => f"<rect x=\"{num(x - r)}\" y=\"{num(y - r)}\" width=\"{num(2.0 * r)}\" height=\"{num(2.0 * r)}\"/>\n"
+        Triangle => f"<path d=\"M{num(x)} {num(y - r)} L{num(x + 0.866 * r)} {num(y + 0.5 * r)} L{num(x - 0.866 * r)} {num(y + 0.5 * r)} Z\"/>\n"
+        Cross    => f"<path d=\"M{num(x - r)} {num(y - r)} L{num(x + r)} {num(y + r)} M{num(x - r)} {num(y + r)} L{num(x + r)} {num(y - r)}\"/>\n"
+    }
+}
+
+// The legend, at the top right of the plot area: drawn when there are
+// two series or more and one of them at least has a name.
+fn draw_legend(sb: mut strbuf, c: Chart, x1: f64, y0: f64) {
+    if c.series.len() < 2 { return }
+    let mut rows = List[size]()
+    let mut widest = 0.0
+    for i in 0..c.series.len() {
+        if c.series[i].label != "" {
+            rows.push(i)
+            widest = math.fmax(widest, text_width(c.series[i].label, tick_px))
+        }
+    }
+    if rows.len() == 0 { return }
+    let w = 8.0 + 18.0 + 6.0 + widest + 8.0
+    let h = 6.0 + 16.0 * rows.len() as f64 + 2.0
+    let lx = x1 - 8.0 - w
+    let ly = y0 + 8.0
+    sb.push(f"<g font-size=\"{num(tick_px)}\">\n")
+    sb.push(f"<rect x=\"{num(lx)}\" y=\"{num(ly)}\" width=\"{num(w)}\" height=\"{num(h)}\" fill=\"#ffffff\" fill-opacity=\"0.85\" stroke=\"#cccccc\"/>\n")
+    for r in 0..rows.len() {
+        let i = rows[r]
+        let s = c.series[i]
+        let color = s.color_at(i)
+        let cy = ly + 6.0 + 16.0 * r as f64 + 8.0
+        let sx = lx + 8.0
+        match s.kind {
+            Line      => sb.push(f"<line x1=\"{num(sx)}\" y1=\"{num(cy)}\" x2=\"{num(sx + 18.0)}\" y2=\"{num(cy)}\" stroke=\"{color}\" stroke-width=\"1.5\"/>\n")
+            Scatter   => {
+                if s.shape == Marker.Cross {
+                    sb.push(f"<g stroke=\"{color}\" stroke-width=\"1.5\" fill=\"none\">\n")
+                } else {
+                    sb.push(f"<g fill=\"{color}\">\n")
+                }
+                sb.push(marker_svg(s.shape, sx + 9.0, cy, s.radius))
+                sb.push("</g>\n")
+            }
+            Bar       => sb.push(f"<rect x=\"{num(sx + 3.0)}\" y=\"{num(cy - 5.0)}\" width=\"12\" height=\"10\" fill=\"{color}\"/>\n")
+            Histogram => sb.push(f"<rect x=\"{num(sx + 3.0)}\" y=\"{num(cy - 5.0)}\" width=\"12\" height=\"10\" fill=\"{color}\"/>\n")
+        }
+        sb.push(f"<text x=\"{num(sx + 24.0)}\" y=\"{num(cy + tick_px * 0.35)}\" fill=\"{ink}\">{esc(s.label)}</text>\n")
+    }
+    sb.push("</g>\n")
+}
