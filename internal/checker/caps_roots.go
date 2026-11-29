@@ -70,7 +70,7 @@ var stdRoots = map[string]map[Cap]string{
 			SSL_CTX_ctrl SSL_CTX_free SSL_CTX_get_cert_store SSL_CTX_new
 			SSL_CTX_set_alpn_protos SSL_CTX_set_alpn_select_cb
 			SSL_CTX_set_default_verify_paths SSL_CTX_set_options
-			SSL_CTX_set_session_id_context SSL_CTX_set_verify SSL_ctrl
+			SSL_CTX_set_session_id_context SSL_CTX_set_verify SSL_ctrl SSL_group_to_name
 			SSL_do_handshake SSL_free SSL_get0_alpn_selected SSL_get0_param
 			SSL_get1_peer_certificate SSL_get_current_cipher SSL_get_error
 			SSL_get_verify_result SSL_get_version SSL_key_update SSL_new
