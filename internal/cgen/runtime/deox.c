@@ -1154,12 +1154,23 @@ void *__tsan_create_fiber(unsigned flags);
 void __tsan_destroy_fiber(void *fiber);
 void __tsan_switch_to_fiber(void *fiber, unsigned flags);
 
-static void dx_san_to_task(dx_worker *w, dx_task *t) {
+/* The two switches are not instrumented, not even their entry and exit:
+ * each starts on one fiber and returns on the other, and the sanitizer
+ * keeps a shadow call stack per fiber. An exit on the fiber that never
+ * saw the entry pops it below its bottom, which on a task's first run
+ * is a write before the start of the new fiber's stack. */
+#ifdef __clang__
+#define DX_TSAN_SWITCH __attribute__((noinline, disable_sanitizer_instrumentation))
+#else
+#define DX_TSAN_SWITCH __attribute__((noinline, no_sanitize("thread")))
+#endif
+
+static DX_TSAN_SWITCH void dx_san_to_task(dx_worker *w, dx_task *t) {
 	if (w->tsan_fiber == NULL) w->tsan_fiber = __tsan_get_current_fiber();
 	if (t->tsan_fiber == NULL) t->tsan_fiber = __tsan_create_fiber(0);
 	__tsan_switch_to_fiber(t->tsan_fiber, 0);
 }
-static void dx_san_to_worker(dx_task *t, bool ended) {
+static DX_TSAN_SWITCH void dx_san_to_worker(dx_task *t, bool ended) {
 	DX_UNUSED(t);
 	DX_UNUSED(ended);
 	__tsan_switch_to_fiber(dx_worker_now()->tsan_fiber, 0);
