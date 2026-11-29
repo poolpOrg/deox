@@ -472,9 +472,9 @@ Each step stands alone, with its own test:
    reserved bits set closes with PROTOCOL_VIOLATION. `Limits` bounds the
    streams of each kind, the windows, the ranges of an ACK, the CRYPTO
    data held ahead, the connection IDs, and PATH_CHALLENGE and empty
-   frames a second. Loss recovery is the stub: what an ack-eliciting
-   packet carried goes again after `retransmit_after`, 300 ms, or a PING
-   if nothing is left. Not yet: Retry and Version Negotiation sent
+   frames a second. Loss recovery was a stub here, which step 5
+   replaced: what an ack-eliciting packet carried went again after a
+   fixed 300 ms, or a PING if nothing was left. Not yet: Retry and Version Negotiation sent
    (a server's listener's, step 6), migration and path validation, and
    0-RTT. Tested by `std/net/quic/conn_test.dx`, over an in-memory link
    with the test's clock: a handshake that completes and is confirmed
@@ -502,6 +502,45 @@ Each step stands alone, with its own test:
    for two hundred seeds, every transfer complete and equal; RFC 9002's
    cases as named tests; a failing seed printed so the test can be
    rerun with it.
+
+   *Done.* `std/net/quic/recovery.dx` and the stub of step 4 replaced
+   in `conn.dx`. The round trip is RFC 9002 §5's: latest_rtt,
+   min_rtt, smoothed_rtt and rttvar, 333 ms before the first sample,
+   the peer's ack delay taken off in 1-RTT and bounded by its
+   max_ack_delay once the handshake is confirmed. A packet is lost three
+   packets after one acknowledged, or 9/8 of a round trip before it,
+   the loss time armed for those not yet; the probe timeout is
+   smoothed_rtt + max(4 rttvar, 1 ms), with max_ack_delay in 1-RTT and
+   doubled at each probe, the 1-RTT space waiting for the handshake to
+   be confirmed, and a client that has not proved its address keeps a
+   timer of its own so that the handshake does not stall on the
+   server's amplification limit. A probe sends two ack-eliciting
+   packets past the window, carrying what the oldest unacknowledged one
+   did, or a PING. NewReno starts at ten datagrams of 1200 bytes, grows
+   by what is acknowledged in slow start and by a datagram a window in
+   congestion avoidance, halves once per round of losses, and falls to
+   two datagrams on persistent congestion: lost packets spanning three
+   probe timeouts after the first sample. Bytes in flight are those of
+   ack-eliciting packets, given back when a level's keys are discarded;
+   acknowledgements alone are neither counted nor held back. The pacer
+   gives the window at 5/4 of its rate over smoothed_rtt, with a burst
+   of ten datagrams, and next_timeout wakes the connection when it
+   allows what waits. Only an ack-eliciting packet is acknowledged by
+   itself (§13.2.1 of RFC 9000). `Stats` counts losses by each
+   threshold, probes, persistent congestion and datagrams. Not yet:
+   ECN, CUBIC, and the ack frequency extension. Tested by
+   `std/net/quic/recovery_test.dx`, over a link that drops by a seeded
+   xorshift64*, duplicates 2 %, delays 10 ms and up to 8 ms more so
+   that datagrams overtake one another, with a clock of the test's own:
+   two hundred seeds at 0 to 30 % lost, each a transfer of three
+   streams each way, complete and equal, and a failure that names its
+   seed and loss for `lossy(seed, loss, p)`; a clean link with nothing
+   lost, slow start growing the window and the round trip measured at
+   20 ms; a packet lost by the packet threshold before any timer, and
+   one by the time threshold, each stream whole after; a tail loss
+   recovered by the probe timeout; a four-second black hole that
+   collapses the window as persistent congestion; and the RTT estimate
+   and NewReno against RFC 9002's arithmetic.
 6. **Over UDP, with tasks.** `quic.dial`, `quic.listen`, `Conn`,
    `Stream` as `io.Reader` and `io.Writer`, the stop channel, Retry
    under load, and the demultiplexing of a listener's socket. Test: an

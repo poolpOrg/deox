@@ -174,6 +174,7 @@ typedef struct dx_task_closure {
 } dx_task_closure;
 typedef struct dx_scope dx_scope;
 dx_scope *dx_scope_new(dx_size stop_elem);
+dx_scope *dx_scope_child(dx_scope *parent, dx_size stop_elem);
 bool dx_scope_cancel(dx_scope *s, int reason);
 int dx_scope_reason(dx_scope *s);
 int64_t dx_scope_deadline(dx_scope *s);

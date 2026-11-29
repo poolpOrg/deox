@@ -152,7 +152,7 @@ func (t Target) LDFlags() []string {
 	switch t.Resolve().OS {
 	case "windows":
 		return []string{"-Wl,-Bstatic", "-lwinpthread", "-Wl,-Bdynamic", "-lws2_32", "-lbcrypt", "-static-libgcc", "-Wl,--stack,8388608"}
-	case "darwin":
+	case "darwin", "ios", "iossimulator":
 		return []string{"-Wl,-no_deduplicate"}
 	case "android":
 		// A panic's message goes to logcat too (deox.c, dx_panic_log).
@@ -175,7 +175,7 @@ func (t Target) HardenFlags(optimised bool) []string {
 	if t.FreeRuntime() || r.OS == "windows" {
 		return nil
 	}
-	if r.OS == "darwin" {
+	if t.IsOS("darwin") {
 		// PIE is the platform's.
 		return []string{"-fstack-protector-strong"}
 	}
@@ -211,7 +211,7 @@ func (t Target) HardenFlags(optimised bool) []string {
 func (t Target) HardenLDFlags() []string {
 	r := t.Resolve()
 	switch {
-	case t.FreeRuntime(), r.OS == "darwin":
+	case t.FreeRuntime(), t.IsOS("darwin"):
 		return nil
 	case r.OS == "windows":
 		return []string{"-Wl,--dynamicbase,--high-entropy-va,--nxcompat"}
@@ -225,7 +225,7 @@ func (t Target) HardenLDFlags() []string {
 // function of the runtime it never calls. Mach-O needs none: its
 // linker strips by symbol. Windows gets none either, see GCFlags.
 func (t Target) SectionFlags() []string {
-	switch t.Resolve().OS {
+	switch t.Family() {
 	case "darwin", "windows":
 		return nil
 	}
@@ -244,7 +244,7 @@ func (t Target) SectionFlags() []string {
 // the file. Measured with binutils 2.41, a hello that imports unicode
 // lost 1% of its code and its stripped file grew by 8%.
 func (t Target) GCFlags() []string {
-	switch t.Resolve().OS {
+	switch t.Family() {
 	case "darwin":
 		return []string{"-Wl,-dead_strip"}
 	case "windows":

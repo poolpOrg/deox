@@ -357,8 +357,9 @@ static void dx_sim_seed(void) {
  * macros, -march=x86-64-v3 or $DEOX_CFLAGS's own, and this asks the
  * CPU before main, rather than let the program die of an illegal
  * instruction. It and dx_cpu_x86_level are built for the baseline:
- * nothing they run may need the level. A constructor of the first
- * priority, it runs before the others. */
+ * nothing they run may need the level, nor call what the C library
+ * inlines, as _FORTIFY_SOURCE's fprintf, which is built for the level.
+ * A constructor of the first priority, it runs before the others. */
 #if defined(__x86_64__) && defined(__SSE4_2__)
 #if defined(__AVX512F__)
 #define DX_CPU_LEVEL 4
@@ -370,7 +371,11 @@ static void dx_sim_seed(void) {
 __attribute__((constructor(101), target("arch=x86-64"))) static void dx_cpu_level(void) {
 	const char *lacks = NULL;
 	if (dx_cpu_x86_level(&lacks) < DX_CPU_LEVEL) {
-		fprintf(stderr, "panic: this program is built for x86-64-v%d (deox build -cpu), and this CPU has no %s\n", DX_CPU_LEVEL, lacks);
+		fputs("panic: this program is built for x86-64-v", stderr);
+		fputc('0' + DX_CPU_LEVEL, stderr);
+		fputs(" (deox build -cpu), and this CPU has no ", stderr);
+		fputs(lacks, stderr);
+		fputc('\n', stderr);
 		fflush(stderr);
 		abort();
 	}
@@ -1731,12 +1736,13 @@ static bool dx_scope_cancel_locked(dx_scope *s, int reason) {
 	return true;
 }
 
-dx_scope *dx_scope_new(dx_size stop_elem) {
+dx_scope *dx_scope_new(dx_size stop_elem) { return dx_scope_child(dx_task_scope(), stop_elem); }
+
+dx_scope *dx_scope_child(dx_scope *p, dx_size stop_elem) {
 	dx_scope *s = calloc(1, sizeof *s);
 	if (s == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(&s->hdr);
 	s->stop = dx_chan_new(stop_elem, 0, NULL);
-	dx_scope *p = dx_task_scope();
 	if (p == NULL) return s;
 	pthread_mutex_lock(&dx_scope_mu);
 	s->parent = p;
@@ -1779,23 +1785,25 @@ void dx_scope_shorten(dx_scope *s, int64_t at_ns) {
 	pthread_mutex_unlock(&dx_scope_mu);
 }
 
-void dx_scope_end(dx_scope *s) {
+/* Takes s out of its parent's children; with close, also closes its
+ * stop unless a cancel did. A drop only unlinks: a channel from done()
+ * that outlives a context is not closed by its going. */
+static void dx_scope_leave(dx_scope *s, bool close) {
 	pthread_mutex_lock(&dx_scope_mu);
 	dx_scope *p = s->parent;
-	if (s->ended) p = NULL;
-	if (!s->ended) {
-		s->ended = true;
-		if (s->reason == 0) dx_chan_close(s->stop);
-		if (p != NULL) {
-			if (s->prev != NULL) s->prev->next = s->next;
-			else p->kids = s->next;
-			if (s->next != NULL) s->next->prev = s->prev;
-			s->parent = s->next = s->prev = NULL;
-		}
+	if (close && !s->ended && s->reason == 0) dx_chan_close(s->stop);
+	if (close) s->ended = true;
+	if (p != NULL) {
+		if (s->prev != NULL) s->prev->next = s->next;
+		else p->kids = s->next;
+		if (s->next != NULL) s->next->prev = s->prev;
+		s->parent = s->next = s->prev = NULL;
 	}
 	pthread_mutex_unlock(&dx_scope_mu);
 	if (p != NULL) dx_scope_drop(p);
 }
+
+void dx_scope_end(dx_scope *s) { dx_scope_leave(s, true); }
 
 dx_chan *dx_scope_stop(dx_scope *s) { return s->stop; }
 
@@ -1811,7 +1819,7 @@ void dx_scope_share(dx_scope *s) {
 
 void dx_scope_drop(dx_scope *s) {
 	if (!dx_dec(&s->hdr)) return;
-	dx_scope_end(s);
+	dx_scope_leave(s, false);
 	dx_chan_drop(s->stop);
 	free(s);
 }
@@ -8003,6 +8011,11 @@ bool dx_rt_parse_float(dx_string s, dx_f64 *out) {
 	if (buf != small) free(buf);
 	return ok;
 }
+
+/* The narrow floats' parse (docs/f16.md, step 5): a float read exactly
+ * and rounded to odd, with each thread's big numbers. */
+#define DX_PARSE_STATE static __thread
+#include "deox_parse.c"
 
 
 /* The system's half of the runtime: what deox_os.h declares. */

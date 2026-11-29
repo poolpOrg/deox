@@ -141,6 +141,28 @@ func TestBindUmbrella(t *testing.T) {
 	}
 }
 
+// TestBindParts binds testdata/parts/split.h, which declares in the
+// pieces it includes as glibc's math.h (bits/mathcalls.h) and Apple's
+// stdlib.h (_stdlib.h) do: those are bound with it, and neither another
+// header it includes nor what a piece includes is.
+func TestBindParts(t *testing.T) {
+	var out bytes.Buffer
+	if err := bind.Bind(bind.Options{Header: "testdata/parts/split.h", Clang: clang(t)}, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{"fn split_own()", "fn split_glibc(", "fn split_apple("} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	for _, not := range []string{"split_other"} {
+		if strings.Contains(text, not) {
+			t.Errorf("%q is bound:\n%s", not, text)
+		}
+	}
+}
+
 // TestBindPacked binds testdata/packed.h: a struct whose layout C was
 // asked to change, packed or under #pragma pack, is @c @packed when C
 // places every field at the next byte and each field may lie at any
