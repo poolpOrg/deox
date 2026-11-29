@@ -1,0 +1,36 @@
+name: main-ci
+
+# A merge that auto-merge makes with github.token starts no workflow
+# (GitHub's rule for that token), so ci.yml may never run for a commit
+# of main. Every hour this looks at main's last commit and, when no run
+# of ci.yml has tested it, dispatches one there. automerge.yml merges
+# with the secret AUTOMERGE_TOKEN where it is set, and then the push
+# starts ci.yml itself and this finds the run there already.
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch:
+    name: run ci.yml for main's last commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch ci.yml where no run has tested main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          sha=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=1" --jq .total_count)
+          if [ "$runs" -gt 0 ]; then
+            echo "ci.yml has a run for $sha"
+            exit 0
+          fi
+          echo "no run of ci.yml for $sha: dispatching one on main"
+          gh workflow run ci.yml --repo "$REPO" --ref main
