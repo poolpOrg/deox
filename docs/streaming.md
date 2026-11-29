@@ -1,6 +1,6 @@
 # Streaming HTTP bodies and server-sent events: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
 how it is tested; the rest is not implemented. It is
 written to find out what `std/net/http` needs so that a program reads a
@@ -422,6 +422,23 @@ Each step stands alone, with its own test:
    step 5's body. Touches `std/net/https/https.dx`. Test: the
    end-to-end tests of steps 2 and 4 over TLS, with ALPN h2 and
    without.
+
+   *Done.* `https.Incoming` is http's, but not generic: its `Body`
+   holds http's `Body` over a `tls.Conn` or over a `net.Conn` (an
+   http:// URL, which the client fetches too), or http2's, and is an
+   `io.Reader` whichever it is. `open` follows redirects as `send`
+   does, across schemes, each exchange up to its head made from what
+   http and http2 export: `write_request`, `read_response_head`,
+   `ClientConn.open`, and the client's `Deadline`, released at the
+   last head and finished when the body is dropped. `text()` reads
+   the rest under `max_body`, refusing a Content-Length past it before
+   a byte is read. Tested by `std/net/https/open_test.dx`, each test
+   with ALPN h2 and with HTTP/1.1 alone: three lines read as they
+   are made after pauses longer than the client's timeout, and their
+   trailers; server-sent events through a redirect, read by
+   `sse.reader` to "[DONE]" with the last id; `text` whole and past
+   `max_body`; and a context's deadline ending a read that waits. The
+   tests of https pass.
 7. **Scopes.** Once docs/scopes.md step 3 lands: a body read inside a
    scope ended by its deadline and by a sibling's error. Test only, if
    step 2 kept to passing no stop of its own.
@@ -439,9 +456,8 @@ and the package list for `sse`) says what it now does.
   Step 2 can ship without it.
 - **The producer's spelling.** Decided at step 3: an interface
   `Producer`, as `Handler` is, pulled with `next`.
-- **One `Incoming` for https over h2.** `Incoming[S]` is generic over
-  the stream of HTTP/1.1; an h2 body is not a `Body[S]`. `https` may
-  need an `Incoming` of its own whose body is either. Decided at step 6.
+- **One `Incoming` for https over h2.** Decided at step 6: `https` has
+  an `Incoming` of its own, whose `Body` is either.
 - **Reconnection.** A browser's `EventSource` reconnects after `retry`
   with `Last-Event-ID`. `sse` gives `last_id()` and `retry` and leaves
   reconnecting to the caller; a `sse.follow(client, req)` that does it
