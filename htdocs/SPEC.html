@@ -1637,8 +1637,10 @@ error at its declaration; one that traps or does not end within its
 step budget is an error at the literal. A literal stands where its
 type is wanted: in a <code>let</code>, an argument, a field, a result. Beside a
 value in an operator it does not take the other operand's type yet.
-The backends do not emit the value yet (docs/literals.md, step 4): a
-program that holds such a literal checks, and its build is refused.</p>
+The value is read-only data, as a <code>const</code>'s is: no code of the type
+runs for it when the program does, its strings are immortal, and a
+list in it is copied from read-only items at each evaluation of the
+literal, so that the copy is the program's own.</p>
 <p><strong>A constant expression is exact.</strong> An expression of untyped constants
 is evaluated by the compiler, without rounding or overflow, in the
 arithmetic of the type it takes: an integer type divides as integers

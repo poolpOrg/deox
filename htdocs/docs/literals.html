@@ -34,8 +34,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>literals.md</b></nav>
 <main>
 <h1 id="literals-for-user-types-a-design-sketch"><a href="#literals-for-user-types-a-design-sketch">Literals for user types: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, steps 4 to 6 are not built and not decided;
+<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+would be built" are done, steps 5 and 6 are not built and not decided;
 the <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
@@ -424,12 +424,41 @@ computed constant, a trap, a spent budget, and a <code>from_literal</code> that
 prints, refused once for two literals; <code>testdata/err/literal.dx</code>
 keeps step 2's errors.</p>
 </li>
-<li><strong>Values as data.</strong> <code>constVal</code> holds 128-bit integers, which it
+<li>
+<p><strong>Values as data.</strong> <code>constVal</code> holds 128-bit integers, which it
 refuses today (<code>constBinary</code> stops at 64 bits); plain values are
 static data, strings immortal, lists built from a static copy.
 Touches internal/cgen (static.go, llvm.go). Test: the generated C
 for a <code>Decimal</code> literal is an initialiser and calls nothing; a
-<code>bigint.Int</code> literal under the leak checker, in a loop.</li>
+<code>bigint.Int</code> literal under the leak checker, in a loop.</p>
+<p><em>Done.</em> Each literal of <code>Info.Literals</code> is a read-only object of
+the unit (<code>literalGlobal</code>, internal/cgen/static.go), laid out from
+its value by <code>constValue</code>, which now holds 128-bit integers, spelled
+in two words with <code>DX_U128_LIT</code> and <code>DX_I128_LIT</code> as a 128-bit
+literal is. A use reads the object in place where the type is
+trivial, which a <code>decimal.Decimal</code> is, and is a copy of it where the
+type owns something (<code>genLiteral</code>), so that a <code>bigint.Int</code>'s limbs
+are a list of the program's own, made from read-only items, and its
+strings are immortal. The LLVM backend reads the same object, which
+the C unit defines with external linkage, and copies it through the
+type's copy bridge. A package-level <code>let</code> of such a type is static
+data, as a <code>const</code> is. The sketch's step 4 waited for consteval's
+frozen lists; what it built is a copy per evaluation all the same,
+since a literal's list may be grown by its owner. For
+<code>bigint.parse</code> to run in the compiler, the evaluator gained slices:
+<code>x[lo..hi]</code> of an array, a list or a slice is a view of the same
+elements, and <code>len</code> reads one, so a list passed where a <code>[]u64</code> is
+wanted is read in place.</p>
+<p>Tests: <code>testLiteralData</code> in <code>TestStaticData</code> checks that a
+<code>Decimal</code>, a <code>bigint.Int</code>, a string-shaped literal and two
+package-level ones are initialisers of read-only data, the 128-bit
+coefficients in two words and the limbs over arrays of their own,
+and that <code>main</code> calls neither <code>from_literal</code> nor <code>parse</code>.
+<code>ok/literalvalues.dx</code> prints each, a bigint literal summed a hundred
+times in a loop and one passed to a function, under both backends
+(<code>TestPrograms</code>, <code>TestLLVMBackend</code>); <code>TestConstHeap</code> runs it under
+AddressSanitizer's leak checker.</p>
+</li>
 <li><strong>Literals beside values.</strong> <code>big * 3</code>, <code>n == 0</code>: the literal takes
 the other operand's type before <code>userOperator</code> is tried. Touches
 internal/checker/expr.go. Test: <code>TestLiteralOperands</code>, over
