@@ -1404,7 +1404,17 @@ and a call infers `U` from a `Vec3[m]` as from an `f64[m]`. A receiver
 and may return `f64[U**2]` or `Vec3[U / s]`. Units are erased, so
 every `Vec3[...]` has the layout of a `Vec3` without units and a
 method of a type generic only in units has one instance.
-`std/units/si` is the sketch's last step.
+The package `units/si` declares the SI's base units, its derived
+units with names (`si.N = kg * m / s**2`, `si.J`, `si.W`, `si.V`),
+scales (`si.km`, `si.g`, `si.ms`, `si.h`, `si.deg`) and constants
+with their units (`si.g0`, `si.c`, `si.G`). `units.name(x)` is the unit
+of `x` as a constant string, resolved at the call, which does not
+evaluate `x`: the units of the numerator and then those of the
+denominator, each in the order of their names, `kg*m/s**2`. An alias
+is its definition and a scaled unit keeps its name. It is refused on a
+number without a unit and on one whose unit has a unit parameter in
+it, since the one instance of a function generic in units has no
+unit to name. `deox doc` lists a package's units as declared.
 
 ### 3.4 Default arguments and variadic parameters
 
