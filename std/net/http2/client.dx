@@ -653,7 +653,6 @@ pub fn (b: Body) finished() -> bool {
     return b.over
 }
 
-/// The trailers that followed the body, once it is finished.
 /// A request's Body, as a StreamHandler has it: a channel closed once
 /// the request's stream is over, whichever way, answered in full, reset
 /// by the client, or its connection gone. A handler that waits on
@@ -664,6 +663,7 @@ pub fn (b: Body) ended() -> chan () {
     return b.ended_ch.copy()
 }
 
+/// The trailers that followed the body, once it is finished.
 pub fn (b: Body) trailers() -> http.Headers {
     return b.trailers.copy()
 }
