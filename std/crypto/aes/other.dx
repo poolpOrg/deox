@@ -1,0 +1,15 @@
+// Where the CPU has no AES instructions deoxlang compiles for, the
+// bitsliced cipher is the only one, and these are never called.
+@build(arch != "amd64" && arch != "arm64")
+
+fn hw() -> bool {
+    return false
+}
+
+fn hw_keys(rk: [15]Simd[u8, 16], rounds: size) -> [15]Simd[u8, 16] {
+    return rk
+}
+
+fn hw_enc(c: Cipher, b: mut [8]Simd[u8, 16], n: size) { }
+
+fn hw_dec(c: Cipher, b: mut [8]Simd[u8, 16], n: size) { }

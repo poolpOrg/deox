@@ -1,0 +1,58 @@
+// AES on ARMv8's AES instructions (docs/hwcrypto.md): the round keys of
+// the portable key schedule, the decryption's through aesimc, and up to
+// eight blocks at a time, each round applied to all of them before the
+// next, so that the instructions of different blocks overlap. aese
+// adds its key first, so a round is aese with the round's key and then
+// aesmc, and the last key is added alone.
+import "internal/cpu"
+
+// Whether the CPU has AES's instructions.
+fn hw() -> bool {
+    return cpu.aes()
+}
+
+// The keys of the equivalent inverse cipher (FIPS 197 §5.3.5): the
+// middle ones through InvMixColumns.
+fn hw_keys(rk: [15]Simd[u8, 16], rounds: size) -> [15]Simd[u8, 16] {
+    if cpu.aes() { return dec_keys(rk, rounds) }
+    return rk
+}
+
+// The first n blocks of b, encrypted.
+fn hw_enc(c: Cipher, b: mut [8]Simd[u8, 16], n: size) {
+    if cpu.aes() { enc_ni(c.rk, c.rounds, &b, n) }
+}
+
+// The first n blocks of b, decrypted.
+fn hw_dec(c: Cipher, b: mut [8]Simd[u8, 16], n: size) {
+    if cpu.aes() { dec_ni(c.rk, c.dk, c.rounds, &b, n) }
+}
+
+@cpu("aes") fn dec_keys(rk: [15]Simd[u8, 16], rounds: size) -> [15]Simd[u8, 16] {
+    let mut dk = rk
+    for r in 1..rounds { dk[r] = cpu.aesimc(rk[r]) }
+    return dk
+}
+
+@cpu("aes") fn enc_ni(rk: [15]Simd[u8, 16], rounds: size, b: mut [8]Simd[u8, 16], n: size) {
+    for r in 0..rounds - 1 {
+        let k = rk[r]
+        for i in 0..n { b[i] = cpu.aesmc(cpu.aese(b[i], k)) }
+    }
+    let k = rk[rounds - 1]
+    let last = rk[rounds]
+    for i in 0..n { b[i] = cpu.aese(b[i], k) ^ last }
+}
+
+@cpu("aes") fn dec_ni(rk: [15]Simd[u8, 16], dk: [15]Simd[u8, 16], rounds: size, b: mut [8]Simd[u8, 16], n: size) {
+    let first = rk[rounds]
+    for i in 0..n { b[i] = cpu.aesd(b[i], first) }
+    let mut r = rounds - 1
+    while r > 0 {
+        let k = dk[r]
+        for i in 0..n { b[i] = cpu.aesd(cpu.aesimc(b[i]), k) }
+        r -= 1
+    }
+    let last = rk[0]
+    for i in 0..n { b[i] = b[i] ^ last }
+}
