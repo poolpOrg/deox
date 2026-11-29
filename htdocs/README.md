@@ -8,6 +8,8 @@ Hand-written, and committed:
 
 - `index.html`: the home page.
 - `personas.html`: who deox is for, persona by persona.
+- `security.html`: what safe code cannot do, and how each promise is
+  kept.
 - `style.css`: the look (frames with a hard shadow, dithering, the pixel
   face for headings), in light and dark.
 - `main.js`: the highlighter for the samples, the tabs, the copy buttons.
@@ -76,7 +78,7 @@ Pages is off for the repository; `CNAME` names deox.cc. `build.py`,
 
 ## Keeping the code honest
 
-Every code sample on `personas.html` is an excerpt of a file under
+Every code sample on the hand-written pages is an excerpt of a file under
 `snippets/` or `examples/`. Before changing a page that shows code, run
 this from the repository's root:
 

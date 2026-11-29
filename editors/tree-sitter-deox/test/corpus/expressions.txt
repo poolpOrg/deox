@@ -465,3 +465,34 @@ fn f() {
                 (expression_statement
                   (string_literal
                     (string_content)))))))))))
+
+====================
+powers bind tighter than * and looser than as
+====================
+
+fn f() {
+    let a = 2 * x ** n as u64
+    let b = **pp
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (binary_expression
+          (integer_literal)
+          (binary_expression
+            (identifier)
+            (as_expression
+              (identifier)
+              (type_identifier)))))
+      (let_declaration
+        (binding_pattern)
+        (unary_expression
+          (unary_expression
+            (identifier)))))))
