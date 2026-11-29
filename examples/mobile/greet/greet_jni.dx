@@ -1,0 +1,28 @@
+@build(os == "linux")
+
+// The exports Kotlin's Greet object calls, named as JNI looks a native
+// method up: Java_, the class's name with its dots as underscores, and
+// the method's. Each takes the JNIEnv * and the class first. Built on
+// every Linux, Android being one, so that cmd/deox's TestMobileLibrary
+// can call them from C with an environment of its own.
+import "ffi"
+import "example.com/greet/jni"
+
+@export("Java_org_deox_greet_Greet_add")
+fn jni_add(env: *ffi.c_void, class: *ffi.c_void, a: i32, b: i32) -> i32 {
+    return a + b
+}
+
+@export("Java_org_deox_greet_Greet_sum")
+fn jni_sum(env: *ffi.c_void, class: *ffi.c_void, n: i64) -> i64 {
+    return total(n as int) as i64
+}
+
+// @noblock, so that it runs on the thread Java called it on, the one
+// whose environment it was given.
+@export("Java_org_deox_greet_Greet_hello")
+@noblock
+fn jni_hello(env: *ffi.c_void, class: *ffi.c_void, name: *ffi.c_void) -> *ffi.c_void {
+    let e = jni.env(env)
+    return e.new_string(greeting(e.string(name)))
+}
