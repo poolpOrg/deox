@@ -1,0 +1,324 @@
+# Plotting: a design sketch
+
+Status: a sketch (#460, step 1). Nothing in it is built yet. It is
+written to find out what deoxlang needs so that someone who has just
+computed something, a column of a frame, a tensor or a list of
+numbers, can look at it without leaving the language: a line, scatter,
+bar or histogram chart, written as SVG or PNG, and shown inline in a
+notebook.
+
+## Why
+
+The website names plotting as what is missing for data science,
+physics and mathematics (htdocs/for-you.html: "Not yet: plotting", and
+"Not yet a fit if you need plots"). Today a deox program that wants a
+chart writes a CSV and opens it in another language. `std/frame` reads
+and groups the data, and `std/tensor` computes over it. Then the
+answer is a column of numbers that no one can see.
+
+What that person wants is small and repeated: the loss of a training
+run by step, a measurement against a model, the distribution of a
+column, a total per group. Four kinds of chart cover most of it. What
+they need from each is axes whose ticks are round numbers, a legend
+when there is more than one series, and an output that is the same
+bytes every time, so that a chart can be a test's golden file and a
+report's figure.
+
+## How others do it
+
+- **matplotlib** (Python): a figure holds axes, and axes hold artists.
+  There are two faces, a state machine (`plt.plot`) and objects
+  (`fig, ax = plt.subplots()`). It renders through backends: Agg, its
+  own antialiased rasterizer in C++, for PNG, and a writer for SVG and
+  PDF. It is enormous and configurable without end. Its defaults took a
+  decade to become good.
+- **Vega-Lite and Altair**: a chart is a description (data, a mark, an
+  encoding of fields to channels: x, y, color) that a renderer turns
+  into a picture. The grammar of graphics, after Wilkinson, and
+  ggplot2 in R. It is declarative, and the scales and legends follow
+  from the encoding.
+- **Plotters** (Rust): a drawing area over a backend (bitmap, SVG,
+  canvas), and charts built on it with a builder: `ChartBuilder::on(&area)
+  .build_cartesian_2d(0..10, 0..100)`. The PNG backend rasterizes in
+  Rust and draws text through a font library.
+- **gonum/plot** (Go): `plot.New()`, then `plotter.NewLine(points)` and
+  `p.Add(...)`, then `p.Save(4*vg.Inch, 4*vg.Inch, "out.png")`. Its
+  `vg` package draws to SVG, PDF and images, with fonts embedded in
+  the module.
+- **Julia's Plots.jl and Makie**: one call for the common case
+  (`plot(x, y)`), and attributes as keyword arguments.
+
+What deox takes from them: from Vega-Lite, a chart that is a value
+which describes what to draw and has no drawing state; from
+gonum/plot and Plotters, a library with no dependency, which renders
+in the language; and from Julia, one call for the common case.
+matplotlib's state machine is left out. A global current figure is
+shared mutable state, which SPEC §6.2 does not allow anyway.
+
+## Where it lives
+
+In std, as `plot`. It is one package, with no C and no dependency
+beyond std:
+
+- `plot`: charts, scales, ticks, layout and the SVG writer.
+- `plot`'s PNG writer. It rasterizes the same drawing that the SVG
+  writer writes, encodes it with `compress/zlib`, and computes the
+  CRC-32 of each chunk. The CRC is `archive/zip`'s today, which a
+  `hash/crc32` would share.
+
+It is not under `frame` or `tensor`, since a list of numbers is the
+first thing to plot. It reads frames and tensors through small
+adapters, so it depends on them. They don't depend on it.
+
+## The idea
+
+A chart is a value: its series, its axes and its labels. Drawing is
+a function of that value alone, with no global state and no clock.
+The same chart gives the same SVG text and the same PNG bytes on
+every machine, under both backends. This is what makes a chart a
+golden file.
+
+```dx fragment
+import "plot"
+
+let xs = List[f64]()
+let ys = List[f64]()
+for i in 0..100 {
+    xs.push(i as f64 / 10.0)
+    ys.push(math.sin(i as f64 / 10.0))
+}
+let c = plot.line(xs, ys)
+    .title("sin x")
+    .x_label("x")
+    .y_label("sin x")
+c.write("sin.svg")?            // or sin.png: chosen by the extension
+```
+
+`plot.line`, `plot.scatter`, `plot.bar` and `plot.histogram` each make
+a `Chart` with one series. `chart.line(xs, ys)` and the others add a
+series to a chart that has one already: two lines on one pair of
+axes, or points over a fitted line. Every option is a method that
+returns the chart changed. A chart is an ordinary value, so a function
+can take one, add to it and return it.
+
+## Chart kinds
+
+- **Line**: `line(xs: []f64, ys: []f64)`. Points joined in the order
+  given. A NaN in `ys` breaks the line, as in matplotlib, so a gap in a
+  measurement stays a gap.
+- **Scatter**: `scatter(xs: []f64, ys: []f64)`. One marker per point:
+  a circle by default, or `.marker(Marker.Square)` and the others, and
+  `.size(r)`.
+- **Bar**: `bar(labels: []string, values: []f64)`. A category axis,
+  one bar per label, in the order given. Several bar series stand side
+  by side in each category. `.stacked()` piles them up instead.
+- **Histogram**: `histogram(values: []f64, bins: Bins)`. `Bins` is
+  `Bins.count(n)`, `Bins.width(w)` or `Bins.edges(e)`, and `Bins.auto()`
+  by default, which is the Freedman–Diaconis rule, falling back to
+  Sturges' when the interquartile range is zero. A bin is closed on the
+  left and open on the right, as NumPy's are, and the last bin is
+  closed on both sides. NaNs are left out and counted, and
+  `chart.dropped()` says how many.
+
+Each series takes `.name(s)`, which is its entry in the legend, and
+`.color(c)`. Colors come from a fixed palette of eight that is
+readable by the common forms of color blindness, the Okabe–Ito
+palette. A series without a color takes the next one.
+
+## Axes and scales
+
+An axis is a scale and a range:
+
+- **Linear**, the default.
+- **Log**: `.x_log()` or `.y_log()`, base 10. A value at or below
+  zero is refused on a log axis, with an error that names the series
+  and the index of the first such value.
+- **Category**, the x axis of a bar chart, which is not chosen.
+
+The range is the data's, extended to round ticks, unless it is given
+with `.x_range(lo, hi)`. The ticks use the extended Wilkinson
+algorithm (Talbot, Lin and Hanrahan, 2010), which is what Vega and
+matplotlib's `MaxNLocator` approximate. It picks a step of 1, 2, 2.5
+or 5 times a power of ten that covers the range with five to ten
+ticks, scored for simplicity, coverage and density. On a log axis the
+ticks are the powers of ten, and their multiples 2 and 5 when there
+are fewer than four powers.
+
+A tick's label is the shortest decimal that tells it apart from its
+neighbors at the step's precision: 0.5, 1, 1.5, and not 0.50000001. It
+switches to `1e6` above six digits. The text is written by `plot`
+itself, digit by digit from the step, and not through `format`, so
+that it never depends on how the C library prints a float.
+
+A date axis, from a `time.Date` column, is an open question.
+
+## Over frames and tensors
+
+The slices are the core API. The adapters are thin:
+
+```dx fragment
+let f = frame.read_csv_infer(os.open("runs.csv")?)?
+let c = plot.line_of(f, "step", "loss")?        // Result: the columns are checked at run time
+    .line_of(f, "step", "val_loss")?
+    .y_log()
+
+let t: Tensor[f64] = ...                          // shape [n] or [n, 2]
+let h = plot.histogram(t.data(), plot.Bins.auto())
+```
+
+- `line_of(f: Frame, x: string, y: string)`, `scatter_of` and
+  `bar_of` read two columns. `histogram_of` reads one. A column of
+  `i64`, `f64` or `Decimal` is converted to `f64`; a string column is
+  the labels of a bar chart; a null is a NaN. A missing column, or one
+  of a type that is not a number, is `frame.Error`'s `NoColumn` or
+  `Mistyped`, the first with the message that `f.column` gives. The series is named
+  after the y column.
+- A `Tensor[T]` is read through `data()` and `to[f64]()`: shape `[n]`
+  is ys over 0..n, and shape `[n, 2]` is the points. Any other rank is
+  an error that names the shape (`shape_text()`).
+
+This keeps `plot` from needing a generic data source: three shapes of
+input (two slices, two columns, a tensor) cover what the users above
+hold.
+
+## Layout and text
+
+A chart has a size in pixels, 640 by 480 by default, set with
+`.size(w, h)`. In SVG the pixel is the user unit, and in PNG `.scale(k)`
+multiplies it, 2 for a screen with dense pixels. The plot area is what
+is left after the title, the axis labels, the tick labels and the
+legend are placed. Their sizes come from the text's width.
+
+Text is the hard part of a chart library, and this sketch keeps it
+small:
+
+- **One font**, a sans serif embedded in `plot`: its advance widths for
+  layout, and its outlines for PNG. It is the DejaVu Sans subset for
+  Latin-1 and the Greek letters (μ, σ, Δ and the rest), about 40 KB.
+  DejaVu's license, the Bitstream Vera license, allows embedding and
+  redistribution. Fetching it is a download, which step 3 asks for.
+  The SVG names it in its `font-family`, falling back to `sans-serif`.
+  Its widths are what layout measured, so that a viewer without the
+  font still fits the text.
+- **No shaping.** Characters outside the subset are drawn as a box, and
+  the SVG keeps them, so a viewer with the font shows them. Right to
+  left text is out of scope.
+- Tick labels are 11 px, axis labels 12 px and the title 14 px. A
+  label of the x axis that would overlap its neighbor is rotated 45°.
+
+## Output
+
+- **SVG**: `chart.svg() -> string`. It is SVG 1.1 text that is the
+  same for the same chart: coordinates printed with two decimals by
+  `plot`'s own writer, elements in drawing order, no identifiers drawn
+  from a counter or the clock, and no metadata. A line is one `<path>`
+  per run between NaNs, and a scatter is one `<circle>` per point or
+  one `<use>` of a marker. A chart of a million points is still
+  written, but slowly. Thinning a series is an open question.
+- **PNG**: `chart.png() -> bytes`. An 8-bit RGBA image, drawn by a
+  scanline rasterizer with exact area coverage per pixel, in the
+  manner of font-rs and stb_truetype's second version, with even-odd
+  and nonzero fill. Strokes are expanded to polygons with round joins.
+  The image is filtered with Paeth for each row and compressed by
+  `compress/zlib` at a fixed level, so the bytes depend only on the
+  chart. No color profile is written. The pixels are sRGB.
+- `chart.write(path)` chooses by the extension, `.svg` or `.png`, and
+  refuses anything else, naming the two it knows.
+
+PDF is left out. An SVG becomes a PDF through any tool that reads SVG,
+and a second vector writer is a second set of golden files.
+
+## In a notebook
+
+The deox kernel (docs/repl.md, "Notebooks") shows a cell's result as
+`text/plain` today. A chart should show as an image. The protocol
+grows one rule: a shown value whose type has the method
+
+```dx fragment
+fn mime_bundle() -> Map[string, string]
+```
+
+is sent by `deox repl -json` with that map beside its text, as
+`"data": {"image/svg+xml": "<svg ...", "text/plain": "..."}`. The
+kernel puts it into its `execute_result` as it is. This is the shape
+of Jupyter's own display data, with binary types such as `image/png`
+in base64, as Jupyter wants. `Chart` has the method, which returns
+SVG, and its `format()` is a line that says what it is:
+`Chart(line, 2 series, 640x480)`. Nothing in the protocol is about
+charts, so a frame could show as an HTML table the same way, later.
+
+## Errors
+
+New errors, each with the fix:
+
+```text
+plot.line: xs has 100 values and ys has 99: a line needs one y for each x
+plot.Chart.y_log: series "loss" has 0 at index 12, which a log axis cannot show; drop the values at or below zero, or keep the axis linear
+plot.line_of: no column "steps" in the frame (it has step, loss, val_loss)
+plot.Chart.write: out.jpg: plot writes .svg and .png
+plot.histogram: all 0 values are NaN: there is nothing to count
+```
+
+The first four are errors in the `Result` of `write`, `svg` and `png`,
+or of the adapters, and not panics. A chart is often built from data
+that just arrived.
+
+## Alternatives not taken
+
+- **Bind a C library** (cairo, or plotutils). cairo draws well and has
+  text through FreeType and Pango, but it is a large dependency on
+  every target, and its output changes with its version. Golden files
+  would follow the system's cairo. Rasterizing in deox keeps the bytes
+  ours.
+- **SVG only, and leave PNG to the viewer.** A notebook shows SVG, but
+  a report, a README or a terminal that shows images wants PNG, and a
+  PNG golden file tests the rasterizer that step 3 needs anyway.
+- **matplotlib's state machine.** It is shared mutable state, and
+  SPEC §6.2 does not allow it in any case.
+- **A grammar of graphics** (encodings of fields to channels). It is
+  powerful, but it is a second language. Four kinds of chart with
+  methods are what the first users need. The chart value leaves room
+  for a description under it later.
+
+## How it would be built
+
+Each step stands alone, with its own test, and is one pull request:
+
+1. **This sketch.** `docs/plotting.md`.
+2. **SVG output for the four kinds.** `std/plot`: `Chart`, the
+   series, the scales, the extended Wilkinson ticks, the layout with
+   the font's advance widths, and `svg()`. Tests: golden SVG files in
+   `std/plot/testdata` for each kind, one with two series and a
+   legend, one with a log axis and one with a NaN gap, compared byte
+   for byte under both backends; the ticks against a table of ranges
+   and the steps that the algorithm picks; the adapters over a frame
+   read from CSV and a tensor of each shape; and each error above.
+   The golden files are checked to parse as XML by `TestPlotSvg` in
+   internal/cgen, with Go's encoding/xml, and viewed by hand once.
+   The advance widths go in as a table, before the outlines do.
+3. **PNG output.** The embedded font's outlines (TrueType `glyf`,
+   quadratic curves flattened to lines), the rasterizer, strokes, and
+   the PNG writer. Ask before fetching the font. Tests: golden PNG
+   files for the same charts as step 2; the PNG decoded by Go's
+   image/png in internal/cgen, to check that it reads and that its
+   pixels match a few probes (the background, a bar's fill, the axis
+   line); and the rasterizer against shapes whose coverage is known
+   exactly (a square on half pixels, a triangle).
+4. **In Jupyter.** `mime_bundle` in `deox repl -json` and the kernel.
+   Tests: `TestJSON` in internal/repl with a value that has the method
+   and one that does not; `TestJupyter` with a cell whose result is a
+   chart, checking that the `execute_result` carries `image/svg+xml`.
+
+## Open questions
+
+- **Dates on an axis.** A `time.Date` column wants ticks at whole
+  days, months and years. This is a scale of its own, and one users
+  will ask for early.
+- **Large series.** A line of ten million points is a 100 MB SVG.
+  Thinning a series to what the pixels can show (min and max per
+  column, as Datashader does) would be another step.
+- **Subplots.** A grid of charts in one image, sharing axes. The chart
+  value would become a cell of a figure.
+- **Error bars and filled bands**, for the physicist's measurement
+  against a model. They are small additions to line and scatter, once
+  the four kinds are in.
