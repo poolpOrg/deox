@@ -1653,14 +1653,20 @@ operators, conversions and constants in full.
   aligned at two. It is not yet a `Simd` lane, nor passed to or from C
   by value: `f16.to_bits(x)` is.
 - **`int`** and **`uint`**: the default arithmetic integers, always 64 bits.
-  All supported targets are 64-bit, so there is no platform-sized ambiguity
-  to model. `int` is a distinct type, not an alias of `i64`, so that it means
+  `int` is a distinct type, not an alias of `i64`, so that it means
   "an ordinary number" and never "exactly this C type".
 - **`size`**: unsigned 64-bit, distinct. The type of every length, capacity,
   index, and allocation size. Equivalent of `size_t`.
 - **`offset`**: signed 64-bit, distinct. File offsets, seek positions,
   pointer differences, anything relative that may be negative. Equivalent of
-  `off_t` and `ptrdiff_t`, both 64-bit on all targets. It is the signed
+  `off_t` and `ptrdiff_t`.
+- **The three are 64 bits on every target**, a 32-bit one included
+  (wasm32 now, the 32-bit machines of docs/targets.md after it), so that a
+  program means the same everywhere: an overflow that traps on one target
+  traps on all, a constant that fits fits everywhere. A pointer, a handle
+  and a C function pointer are the target's pointer width in memory; a
+  length of anything in memory fits a `size` whatever the width, and a
+  `size` above the address space is an allocation that fails. It is the signed
   partner of `size`: it compares with one, indexes and slices as one
   does (a negative offset is out of range), and moves one,
   `pos + delta` being a `size` (§4.3).
@@ -1676,7 +1682,11 @@ operators, conversions and constants in full.
   (`Port.max`).
 - C's own integer types (`c_int`, `c_long`, `c_char`, `c_ssize_t`, ...) exist
   only under C names in the FFI package, so a foreign signature reads like
-  its header. There is no signed-size type in safe code: a call that returns
+  its header. `c_size_t`, `c_ssize_t`, `c_ptrdiff_t`, `c_intptr_t` and
+  `c_uintptr_t` are the pointer's width: `size` and `offset` on a 64-bit
+  target, `u32` and `i32` on wasm32, as `c_long` is 32 bits on Windows
+  and wasm32. A binding is written against them, and a `size` passed to
+  C is converted with `as`, which traps where it does not fit. There is no signed-size type in safe code: a call that returns
   a count or fails returns a `Result`, not minus one.
 
 ### 4.2 Literals
