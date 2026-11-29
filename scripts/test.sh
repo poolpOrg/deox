@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native sanitizer android android-emulator ios ios-simulator"
+other_jobs="prose native sanitizer android android-emulator android-app ios ios-simulator ios-app"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -332,6 +332,24 @@ job_ios_simulator() {
 	return $status
 }
 
+# The sample apps (docs/mobile.md, step 6): examples/mobile's library
+# built for both of a system's targets, the app built with its own
+# tools, and the app's tests run on the device or emulator adb reaches,
+# or in the booted simulator.
+job_android_app() {
+	local driver
+	driver=$(build_driver)
+	"$driver" test examples/mobile/greet
+	examples/mobile/android/build.sh "$driver" test
+}
+
+job_ios_app() {
+	local driver
+	driver=$(build_driver)
+	"$driver" test examples/mobile/greet
+	examples/mobile/ios/build.sh "$driver" test
+}
+
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
 }
@@ -404,8 +422,10 @@ run_job() {
 	native) job_native ;;
 	android) job_android ;;
 	android-emulator) job_android_emulator ;;
+	android-app) job_android_app ;;
 	ios) job_ios ;;
 	ios-simulator) job_ios_simulator ;;
+	ios-app) job_ios_app ;;
 	*)
 		echo "no job $1; the jobs are: $jobs $other_jobs" >&2
 		exit 2
