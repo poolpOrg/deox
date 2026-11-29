@@ -1,0 +1,525 @@
+// The connection machine: two ends over an in-memory link with a clock
+// of the test's own, a megabyte each way on many streams, streams reset
+// and stopped, closing, the idle timeout, a stateless reset, key
+// updates, what goes again after a loss, and each limit hit by a peer
+// that exceeds it, which closes the connection with its code.
+
+import "crypto/x509"
+import "strings"
+
+// Two ends and the time.
+struct Pair {
+    c: Machine
+    s: Machine
+    now: int
+    // Datagrams from the server dropped before they reach the client:
+    // the first drop_server of them.
+    drop_server: size
+}
+
+fn pair_with(cl: Limits, sl: Limits) -> Pair {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let mut roots = x509.pool()
+    roots.add(p.root)
+    let mut config = client_config("www.example.test", h3(), params())
+    config.roots = roots
+    let c = client_machine(config, cl, system_random, "server:443", 0) or panic("the client")
+    let mut chain = List[x509.Certificate]()
+    chain.push(p.leaf.copy())
+    let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
+    let s = server_machine(sc, sl, system_random, 0) or panic("the server")
+    return Pair{ c: c, s: s, now: 0, drop_server: 0 }
+}
+
+fn pair() -> Pair {
+    return pair_with(limits(), limits())
+}
+
+// Moves datagrams both ways until neither end has one; false when
+// nothing moved.
+fn (p: mut Pair) exchange() -> bool {
+    let mut moved = false
+    loop {
+        let mut any = false
+        while let Some((d, to)) = p.c.poll_send(p.now) {
+            assert(to == "server:443", f"sent to {to}")
+            p.s.feed(d, "client:5000", p.now)
+            any = true
+        }
+        while let Some((d, _)) = p.s.poll_send(p.now) {
+            if p.drop_server > 0 {
+                p.drop_server -= 1
+            } else {
+                p.c.feed(d, "server:443", p.now)
+            }
+            any = true
+        }
+        if !any { return moved }
+        moved = true
+    }
+}
+
+// Exchanges, and when nothing moves advances the clock to the next
+// timeout, until done says so or steps run out.
+fn (p: mut Pair) run_until(done: fn(Pair) -> bool, steps: int) {
+    let mut n = 0
+    while !done(p) && n < steps {
+        if !p.exchange() {
+            if p.c.next_timeout() == None && p.s.next_timeout() == None { return }
+            p.tick()
+        }
+        n += 1
+    }
+}
+
+fn both_established(p: Pair) -> bool {
+    return p.c.is_established() && p.s.is_established() && p.c.confirmed
+}
+
+fn connected() -> Pair {
+    return connected_with(limits(), limits())
+}
+
+fn connected_with(cl: Limits, sl: Limits) -> Pair {
+    let mut p = pair_with(cl, sl)
+    p.run_until(both_established, 1000)
+    assert(both_established(p), "the handshake completes")
+    return p
+}
+
+fn events(m: mut Machine) -> List[ConnEvent] {
+    let mut out = List[ConnEvent]()
+    while let Some(e) = m.poll_event() { out.push(e) }
+    return out
+}
+
+@test fn a_handshake_over_crypto_frames_completes() {
+    let mut p = pair()
+    p.run_until(both_established, 1000)
+    assert(p.c.is_established() && p.s.is_established(), "both established")
+    assert(p.c.confirmed && p.s.confirmed, "both confirmed, the client by HANDSHAKE_DONE")
+    assert(p.c.spaces[0].discarded && p.c.spaces[1].discarded && p.s.spaces[0].discarded && p.s.spaces[1].discarded, "the Initial and Handshake keys discarded")
+    assert(p.s.validated, "the client's address validated")
+    assert(p.c.hs.alpn() == "h3", "ALPN")
+    let ce = events(&p.c)
+    let se = events(&p.s)
+    assert(ce.len() == 1 && ce[0] == ConnEvent.Connected && se.len() == 1 && se[0] == ConnEvent.Connected, "Connected, each once")
+    // Each side issued IDs to the other, up to the limit of 4.
+    p.exchange()
+    assert(p.c.peer_cids.len() == 4 && p.s.peer_cids.len() == 4, f"connection IDs: {p.c.peer_cids.len()} and {p.s.peer_cids.len()}")
+    assert(p.c.local_cids.len() == 4 && p.s.local_cids.len() == 4, "issued")
+}
+
+// A pattern for stream id, n bytes of it.
+fn pattern(id: u64, n: size, from_server: bool) -> string {
+    let mut sb = strbuf()
+    let salt: u64 = if from_server { 0x5a } else { 0x33 }
+    for i in 0..n { sb.push_byte(u8.truncate((i as u64 * 7 + id * 13 + salt) % 251)) }
+    return sb.into_string()
+}
+
+// Everything readable on a stream, and whether it ended.
+fn read_all(m: mut Machine, id: u64, into: mut strbuf) -> bool {
+    loop {
+        match m.read(id, 4096) {
+            Ok(r)  => match r {
+                Some(d) => {
+                    if d.len() == 0 { return true }
+                    into.push(d)
+                }
+                None    => return false
+            }
+            Err(_) => return false
+        }
+    }
+}
+
+// Opens n streams from the client, writes size bytes on each and has
+// the server answer with size bytes of its own, then checks both.
+fn transfer(p: mut Pair, n: size, size: size) {
+    let mut ids = List[u64]()
+    for _ in 0..n {
+        let id = p.c.open_stream(true) or panic("a stream")
+        p.c.write(id, pattern(id, size, false)) or panic("written")
+        p.c.close_write(id) or panic("closed")
+        ids.push(id)
+    }
+    let mut at_server = Map[u64, strbuf]()
+    let mut at_client = Map[u64, strbuf]()
+    let mut server_done = Set[u64]()
+    let mut client_done = Set[u64]()
+    let mut answered = Set[u64]()
+    let mut steps = 0
+    while client_done.len() < n && steps < 100000 {
+        steps += 1
+        let moved = p.exchange()
+        for e in events(&p.s) {
+            match e {
+                Opened(id) => at_server.insert(id, strbuf())
+                _          => { }
+            }
+        }
+        for id in at_server.keys() {
+            if server_done.contains(id) { continue }
+            let mut sb = strbuf()
+            let ended = read_all(&p.s, id, &sb)
+            let mut acc = at_server.remove(id) or strbuf()
+            acc.push(sb.into_string())
+            at_server.insert(id, acc)
+            if ended { discard server_done.insert(id) }
+            if !answered.contains(id) {
+                p.s.write(id, pattern(id, size, true)) or panic("the server writes")
+                p.s.close_write(id) or panic("the server closes")
+                discard answered.insert(id)
+            }
+        }
+        discard events(&p.c)
+        for id in ids {
+            if client_done.contains(id) { continue }
+            let mut sb = strbuf()
+            let ended = read_all(&p.c, id, &sb)
+            let mut acc = at_client.remove(id) or strbuf()
+            acc.push(sb.into_string())
+            at_client.insert(id, acc)
+            if ended { discard client_done.insert(id) }
+        }
+        if !moved { p.tick() }
+    }
+    assert(client_done.len() == n && server_done.len() == n, f"every stream ended: {client_done.len()} and {server_done.len()} of {n}")
+    for id in ids {
+        let got_s = (at_server.remove(id) or strbuf()).into_string()
+        let got_c = (at_client.remove(id) or strbuf()).into_string()
+        assert(got_s == pattern(id, size, false), f"stream {id} at the server: {got_s.len()} bytes")
+        assert(got_c == pattern(id, size, true), f"stream {id} at the client: {got_c.len()} bytes")
+    }
+    p.settle()
+}
+
+// The clock to the earlier timeout of the two ends.
+fn (p: mut Pair) tick() {
+    let mut t: int = 0
+    if let Some(a) = p.c.next_timeout() { t = a }
+    if let Some(b) = p.s.next_timeout() {
+        if t == 0 || b < t { t = b }
+    }
+    if t > p.now { p.now = t }
+    p.c.on_timeout(p.now)
+    p.s.on_timeout(p.now)
+}
+
+// The last acknowledgements and what they free, past the ack delay.
+fn (p: mut Pair) settle() {
+    for _ in 0..(4 as size) {
+        p.exchange()
+        p.now += 2 * ack_delay
+        p.c.on_timeout(p.now)
+        p.s.on_timeout(p.now)
+    }
+    p.exchange()
+}
+
+@test fn a_megabyte_goes_each_way_on_many_streams() {
+    let mut p = connected()
+    transfer(&p, 16, 65536)
+    assert(p.c.is_established() && p.s.is_established(), "still established")
+    // The streams are over and forgotten, and the server gave the client
+    // room for as many again.
+    assert(p.c.streams.len() == 0 && p.s.streams.len() == 0, f"streams left: {p.c.streams.len()} and {p.s.streams.len()}")
+    assert(p.c.peer_max_bidi == 116, f"MAX_STREAMS: {p.c.peer_max_bidi}")
+    // More than the initial window went each way, so windows were given.
+    assert(p.c.sent_data == 1 << 20 && p.s.sent_data == 1 << 20, f"sent {p.c.sent_data} and {p.s.sent_data}")
+}
+
+@test fn streams_past_the_limit_wait_for_max_streams() {
+    let mut sl = limits()
+    sl.max_streams_bidi = 3
+    let mut p = connected_with(limits(), sl)
+    transfer(&p, 3, 1000)
+    // Three more, as the server's MAX_STREAMS allows.
+    transfer(&p, 3, 1000)
+    for _ in 0..(3 as size) { discard p.c.open_stream(true) or panic("one of three") }
+    match p.c.open_stream(true) {
+        Ok(_)  => assert(false, "a fourth stream")
+        Err(e) => assert(e == StreamError.Blocked, "Blocked")
+    }
+}
+
+@test fn small_windows_are_given_again_as_data_is_read() {
+    let mut sl = limits()
+    sl.stream_window = 4096
+    sl.conn_window = 8192
+    let mut cl = limits()
+    cl.stream_window = 4096
+    cl.conn_window = 8192
+    let mut p = connected_with(cl, sl)
+    transfer(&p, 4, 100000)
+}
+
+@test fn key_updates_keep_the_data_whole() {
+    let mut cl = limits()
+    cl.key_update_after = 40
+    let mut p = connected_with(cl, limits())
+    transfer(&p, 4, 100000)
+    assert(p.c.read_prev != None && p.s.read_prev != None, "keys were updated on both sides")
+}
+
+@test fn a_lost_flight_is_sent_again() {
+    let mut p = pair()
+    p.drop_server = 2
+    p.run_until(both_established, 1000)
+    assert(both_established(p), "the handshake completes after a loss")
+    assert(p.now >= limits().retransmit_after, f"after the timeout: {p.now}")
+}
+
+@test fn streams_reset_and_stopped() {
+    let mut p = connected()
+    let a = p.c.open_stream(true) or panic("a")
+    p.c.write(a, "some") or panic("written")
+    p.exchange()
+    p.c.reset(a, 5) or panic("reset")
+    p.exchange()
+    discard events(&p.s)
+    match p.s.read(a, 100) {
+        Ok(_)  => assert(false, "a reset stream read")
+        Err(e) => assert(e == StreamError.Reset(code: 5), "Reset(5)")
+    }
+    match p.c.write(a, "more") {
+        Ok(_)  => assert(false, "a reset stream written")
+        Err(e) => assert(e == StreamError.NoStream, "NoStream")
+    }
+    let b = p.c.open_stream(true) or panic("b")
+    p.c.write(b, "hello") or panic("written")
+    p.exchange()
+    p.s.stop_sending(b, 9) or panic("stopped")
+    p.exchange()
+    let ce = events(&p.c)
+    assert(ce.contains(ConnEvent.Stopped(id: b, code: 9)), "Stopped(9)")
+    match p.c.write(b, "more") {
+        Ok(_)  => assert(false, "a stopped stream written")
+        Err(e) => assert(e == StreamError.Stopped(code: 9), "Stopped(9) on write")
+    }
+    // A uni stream the server opens, the client reads to its end.
+    let u = p.s.open_stream(false) or panic("uni")
+    assert(u == 3, f"the server's first uni stream is 3, not {u}")
+    p.s.write(u, "one way") or panic("written")
+    p.s.close_write(u) or panic("closed")
+    p.exchange()
+    let mut sb = strbuf()
+    assert(read_all(&p.c, u, &sb) && sb.into_string() == "one way", "read to its end")
+    match p.c.write(u, "back") {
+        Ok(_)  => assert(false, "a peer's uni stream written")
+        Err(e) => assert(e == StreamError.NoStream, "NoStream")
+    }
+}
+
+@test fn closing_draining_and_the_idle_timeout() {
+    let mut p = connected()
+    p.c.close(7, "bye")
+    p.exchange()
+    match p.s.closure() or panic("the server closed") {
+        Peer(code, _, reason, app) => assert(code == 7 && reason == "bye" && app, "the application's close")
+        _ => assert(false, "closed by the peer")
+    }
+    assert(events(&p.s).contains(ConnEvent.Closed), "Closed")
+    assert(p.c.open_stream(true) == Err(StreamError.Closed), "no stream on a closing connection")
+    p.now += 10 * limits().retransmit_after
+    p.c.on_timeout(p.now)
+    p.s.on_timeout(p.now)
+    assert(p.c.is_closed() && p.s.is_closed(), "closed after the closing and draining periods")
+
+    let mut cl = limits()
+    cl.idle_timeout = 1000
+    let mut q = connected_with(cl, limits())
+    q.run_until(fn(p: Pair) -> bool { return p.c.is_closed() && p.s.is_closed() }, 1000)
+    assert(q.c.closure() == Some(Closure.Idle) && q.s.closure() == Some(Closure.Idle), "both ends idle")
+    assert(q.now >= 1000000000, f"after a second: {q.now}")
+}
+
+@test fn a_stateless_reset_ends_the_connection() {
+    let mut p = connected()
+    let token = p.s.reset_token()
+    assert(token.len() == 16, "the server's token")
+    p.c.feed(stateless_reset(token, 43, system_random), "server:443", p.now)
+    assert(p.c.closure() == Some(Closure.Reset) && p.c.is_closed(), "reset")
+    // Garbage without the token is dropped.
+    let mut q = connected()
+    q.c.feed(stateless_reset(system_random(16), 43, system_random), "server:443", q.now)
+    assert(q.c.closure() == None && q.c.is_established(), "not a reset")
+}
+
+// A 1-RTT packet of from's, under its keys: what a peer that means harm
+// would send.
+fn forged(from: mut Machine, frames: List[Frame]) -> string {
+    let mut padded = frames.copy()
+    padded.push(Frame.Padding(n: 4))
+    return from.seal(2, padded, true)
+}
+
+fn one(f: own Frame) -> List[Frame] {
+    let mut l = List[Frame]()
+    l.push(f)
+    return l
+}
+
+fn many(f: Frame, n: size) -> List[Frame] {
+    let mut l = List[Frame]()
+    for _ in 0..n { l.push(f.copy()) }
+    return l
+}
+
+// The server, fed frames as the client, closes with code, and the
+// client hears of it.
+fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
+    let mut p = connected_with(limits(), sl)
+    let d = forged(&p.c, frames)
+    p.s.feed(d, "client:5000", p.now)
+    match p.s.closure() {
+        Some(c) => match c {
+            Local(got, _, reason, app) => assert(got == code && !app, f"{what}: {code_name(got)}: {reason}")
+            _ => assert(false, f"{what}: closed otherwise")
+        }
+        None    => assert(false, f"{what}: not closed")
+    }
+    p.exchange()
+    match p.c.closure() {
+        Some(c) => match c {
+            Peer(got, _, _, _) => assert(got == code, f"{what}: the client heard {code_name(got)}")
+            _                  => assert(false, f"{what}: the client closed otherwise")
+        }
+        None    => assert(false, f"{what}: the client did not hear")
+    }
+}
+
+@test fn each_limit_closes_a_peer_that_exceeds_it() {
+    let mut sl = limits()
+    sl.max_streams_bidi = 4
+    closes(sl, one(Frame.Stream(id: 4 << 2, offset: 0, data: "x", fin: false)), stream_limit_error, "a fifth stream")
+    let mut sl2 = limits()
+    sl2.stream_window = 1000
+    closes(sl2, one(Frame.Stream(id: 0, offset: 1000, data: "x", fin: false)), flow_control_error, "past a stream's window")
+    let mut sl3 = limits()
+    sl3.conn_window = 1000
+    let mut two = List[Frame]()
+    two.push(Frame.Stream(id: 0, offset: 0, data: pattern(0, 600, false), fin: false))
+    two.push(Frame.Stream(id: 4, offset: 0, data: pattern(4, 600, false), fin: false))
+    closes(sl3, two, flow_control_error, "past the connection's window")
+    let mut sl4 = limits()
+    sl4.active_cid_limit = 2
+    let mut cids = List[Frame]()
+    for i in 1..(3 as u64) { cids.push(Frame.NewConnectionId(seq: 10 + i, retire_prior_to: 0, cid: system_random(8), reset_token: system_random(16))) }
+    closes(sl4, cids, connection_id_limit_error, "more connection IDs than active_connection_id_limit")
+    closes(limits(), many(Frame.PathChallenge(data: "12345678"), 17), protocol_violation, "a flood of PATH_CHALLENGE")
+    closes(limits(), many(Frame.Stream(id: 0, offset: 0, data: "", fin: false), 65), protocol_violation, "a flood of empty frames")
+}
+
+@test fn an_ack_of_too_many_ranges_is_refused() {
+    let mut sl = limits()
+    sl.max_ack_ranges = 2
+    let mut p = connected_with(limits(), sl)
+    transfer(&p, 2, 20000)
+    let largest = p.s.spaces[2].next_pn - 1
+    assert(largest >= 6, f"the server sent {largest + 1} packets")
+    let mut ranges = List[AckRange]()
+    for _ in 0..(3 as size) { ranges.push(AckRange{ gap: 0, len: 0 }) }
+    let d = forged(&p.c, one(Frame.Ack(largest: largest, delay: 0, first_range: 0, ranges: ranges, ecn: Option[Ecn].None)))
+    p.s.feed(d, "client:5000", p.now)
+    match p.s.closure() {
+        Some(c) => match c {
+            Local(code, _, reason, _) => assert(code == protocol_violation && strings.contains(reason, "ranges"), f"{code_name(code)}: {reason}")
+            _                         => assert(false, "closed otherwise")
+        }
+        None    => assert(false, "an ACK of four ranges taken")
+    }
+}
+
+@test fn what_breaks_the_protocol_closes_with_its_code() {
+    closes(limits(), one(Frame.Stream(id: 3, offset: 0, data: "x", fin: false)), stream_state_error, "data on the server's own uni stream")
+    closes(limits(), one(Frame.Stream(id: 1, offset: 0, data: "x", fin: false)), stream_state_error, "a server stream it never opened")
+    closes(limits(), one(Frame.HandshakeDone), protocol_violation, "HANDSHAKE_DONE from a client")
+    closes(limits(), one(Frame.NewToken(token: "t")), protocol_violation, "NEW_TOKEN from a client")
+    closes(limits(), one(Frame.Ack(largest: 100000, delay: 0, first_range: 0, ranges: List[AckRange](), ecn: Option[Ecn].None)), protocol_violation, "an ACK of a packet never sent")
+    let mut fin = List[Frame]()
+    fin.push(Frame.Stream(id: 0, offset: 0, data: "abc", fin: true))
+    fin.push(Frame.Stream(id: 0, offset: 3, data: "d", fin: false))
+    closes(limits(), fin, final_size_error, "data past the final size")
+    closes(limits(), one(Frame.RetireConnectionId(seq: 99)), protocol_violation, "a retirement of an ID never issued")
+}
+
+@test fn crypto_data_past_the_buffer_is_refused() {
+    let mut sl = limits()
+    sl.max_crypto_buffer = 100
+    let mut p = pair_with(limits(), sl)
+    p.exchange()
+    match p.s.closure() {
+        Some(c) => match c {
+            Local(code, _, _, _) => assert(code == crypto_buffer_exceeded, code_name(code))
+            _                    => assert(false, "closed otherwise")
+        }
+        None    => assert(false, "a ClientHello past 100 bytes taken")
+    }
+    match p.c.closure() {
+        Some(c) => match c {
+            Peer(code, _, _, _) => assert(code == crypto_buffer_exceeded, f"the client heard {code_name(code)}")
+            _                   => assert(false, "the client closed otherwise")
+        }
+        None    => assert(false, "the client did not hear, at the Initial level")
+    }
+}
+
+@test fn packets_that_fail_to_open_reach_the_integrity_limit() {
+    let mut sl = limits()
+    sl.integrity_limit = 3
+    let mut p = connected_with(limits(), sl)
+    let cid = p.s.local_cids[0].cid.copy()
+    for _ in 0..(3 as size) {
+        let mut sb = strbuf()
+        sb.push_byte(0x40)
+        sb.push(cid)
+        sb.push(system_random(40))
+        p.s.feed(sb.into_string(), "client:5000", p.now)
+    }
+    match p.s.closure() {
+        Some(c) => match c {
+            Local(code, _, _, _) => assert(code == aead_limit_reached, code_name(code))
+            _                    => assert(false, "closed otherwise")
+        }
+        None    => assert(false, "three packets failed to open")
+    }
+}
+
+@test fn a_packet_with_its_reserved_bits_set_closes() {
+    let mut p = connected()
+    let keys = p.c.spaces[2].write.copy() or panic("the client's keys")
+    let pn = p.c.spaces[2].next_pn
+    p.c.spaces[2].next_pn += 1
+    let header = short_header(p.c.dcid, false, p.c.phase, pn, 4)
+    let mut sb = strbuf()
+    sb.push_byte(header[0] | 0x08)
+    sb.push(header[1..])
+    p.s.feed(protect(keys, sb.into_string(), pn, encode_frames(many(Frame.Ping, 8))), "client:5000", p.now)
+    match p.s.closure() {
+        Some(c) => match c {
+            Local(code, _, _, _) => assert(code == protocol_violation, code_name(code))
+            _                    => assert(false, "closed otherwise")
+        }
+        None    => assert(false, "a packet with reserved bits taken")
+    }
+}
+
+@test fn a_server_sends_three_times_what_an_unproved_client_sent() {
+    let mut p = pair()
+    let (d, _) = p.c.poll_send(0) or panic("the client's Initial")
+    assert(d.len() == 1200, f"a client's Initial of {d.len()} bytes")
+    p.s.feed(d, "client:5000", 0)
+    // The client's later datagrams are lost: the server's retransmissions
+    // stay within three times the 1200 bytes it got.
+    for k in 0..(10 as int) {
+        while let Some((_, _)) = p.s.poll_send(k * limits().retransmit_after) { }
+        p.s.on_timeout((k + 1) * limits().retransmit_after)
+    }
+    assert(p.s.bytes_sent > 0 && p.s.bytes_sent <= 3600, f"the server sent {p.s.bytes_sent} bytes")
+    // A datagram under 1200 bytes does not start a connection.
+    let mut q = pair()
+    q.s.feed(system_random(1199), "client:5000", 0)
+    assert(!q.s.started, "a short first datagram dropped")
+}
