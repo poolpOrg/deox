@@ -241,3 +241,22 @@ fn upper(s: string) -> size {
 
 // @noblock and @noalloc are inferred apart: spawning keeps @noblock.
 fn spawner() { spawn quiet() }
+
+// A C function keeps an effect when its declaration says so, and none
+// otherwise (step 7); the switch to the system stack keeps every one.
+import "ffi"
+
+@noalloc @nopanic @noblock @realtime
+extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
+
+extern "c" fn memrchr(s: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
+
+@realtime
+fn finds(p: *ffi.c_void, n: size) -> *ffi.c_void {
+    unsafe { return memchr(p, 0, n) }
+}
+
+@noalloc
+fn rfinds(p: *ffi.c_void, n: size) -> *ffi.c_void {
+    unsafe { return memrchr(p, 0, n) }              // ERROR "rfinds is @noalloc, but it calls memrchr, a C function that is not declared @noalloc; declare it @noalloc if it keeps the promise, or remove @noalloc"
+}

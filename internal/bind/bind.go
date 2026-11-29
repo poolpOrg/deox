@@ -44,6 +44,12 @@ type Options struct {
 	// own as the header's are: SDL3/ for SDL3/SDL.h, which declares
 	// nothing itself and includes its siblings.
 	Dir string
+	// Effects leaves a place for the checked effects above each
+	// function (docs/effects.md): a comment naming the four, for the
+	// author to keep, uncommented, those the C function's
+	// documentation promises. A C function keeps no effect unless it
+	// is declared with it.
+	Effects bool
 }
 
 // node is a JSON object with its keys in the order clang wrote them,
@@ -943,6 +949,9 @@ func (b *binder) write(w io.Writer) error {
 			notes = append(notes, fmt.Sprintf("// %s is not bound: %v", f.name, err))
 			continue
 		}
+		if b.opts.Effects {
+			text = effectsPlace + "\n" + text
+		}
 		decls = append(decls, decl{f.order, text})
 	}
 	for _, e := range sortedEnums(b.enums) {
@@ -996,7 +1005,11 @@ func (b *binder) write(w io.Writer) error {
 		}
 		macros = append(macros, fmt.Sprintf("pub let %s%s = %s", safeName(m.name), macroType(m.value), m.value))
 	}
-	fmt.Fprintf(w, "// Bindings of %s, written by deox bind: the declarations of the\n// header as deoxlang reads them. Edit them as the library needs.\n\nimport \"ffi\"\n", filepath.Base(b.opts.Header))
+	fmt.Fprintf(w, "// Bindings of %s, written by deox bind: the declarations of the\n// header as deoxlang reads them. Edit them as the library needs.\n", filepath.Base(b.opts.Header))
+	if b.opts.Effects {
+		w.Write([]byte("//\n// Above each function are the effects it may be declared with\n// (docs/effects.md). It keeps none until it is: uncomment those the\n// library's documentation promises, and delete the rest.\n"))
+	}
+	fmt.Fprintf(w, "\nimport \"ffi\"\n")
 	if b.opts.Link != "" {
 		fmt.Fprintf(w, "\nlink %q\n", b.opts.Link)
 	}
@@ -1027,6 +1040,9 @@ func anyNamed(b *binder, e *enum) bool {
 	}
 	return false
 }
+
+// effectsPlace is the comment -effects writes above a function.
+const effectsPlace = "// @noalloc @nopanic @noblock @realtime"
 
 func (b *binder) function(f *function) (string, error) {
 	if isKeyword(f.name) {

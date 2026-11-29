@@ -1921,7 +1921,6 @@ static __attribute__((noinline)) ssize_t dx_block_write(int fd, const void *p, s
  * call lasts; a call that returns to find it taken continues on another
  * thread. A call made from a callback has no proc to leave. */
 void dx_foreign_call(void (*fn)(void *), void *arg) {
-	DX_FX_CHECK(8, "calls C");
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
 	if (t == NULL) {

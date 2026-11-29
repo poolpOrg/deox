@@ -223,3 +223,33 @@ func TestBindBits(t *testing.T) {
 		t.Errorf("the bindings do not check: %v\n%s", errs, text)
 	}
 }
+
+// TestBindEffects binds demo.h with -effects: each function has the four
+// checked effects above it, commented, for its author to keep those the
+// library promises; without the flag there are none, and the result
+// checks either way.
+func TestBindEffects(t *testing.T) {
+	bindWith := func(effects bool) string {
+		var out bytes.Buffer
+		if err := bind.Bind(bind.Options{Header: "testdata/demo.h", Clang: clang(t), Effects: effects}, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	text := bindWith(true)
+	for _, want := range []string{
+		"// Above each function are the effects it may be declared with",
+		"// @noalloc @nopanic @noblock @realtime\nextern \"c\" fn demo_open(",
+		"// @noalloc @nopanic @noblock @realtime\nextern \"c\" fn demo_center(",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	if n, fns := strings.Count(text, "// @noalloc @nopanic @noblock @realtime\n"), strings.Count(text, "extern \"c\" fn demo_"); n != fns {
+		t.Errorf("%d places for effects, for %d functions:\n%s", n, fns, text)
+	}
+	if strings.Contains(bindWith(false), "@noalloc") {
+		t.Error("the effects are written without -effects")
+	}
+}

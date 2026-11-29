@@ -1,10 +1,11 @@
 # Checked effects: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 6 of "How it
+Status: a sketch, being built step by step. Steps 1 to 7 of "How it
 would be built", the attributes with the inference of `@noblock`,
-`@noalloc`, `@nopanic` and `@realtime`, the sanitizer, and generics,
-function values and interfaces, are done, and their *Done* paragraphs
-say what was built and how it is tested; steps 7 to 9 are not built. It is
+`@noalloc`, `@nopanic` and `@realtime`, the sanitizer, generics,
+function values and interfaces, and foreign functions, are done, and
+their *Done* paragraphs say what was built and how it is tested;
+steps 8 and 9 are not built. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -532,10 +533,12 @@ Each step stands alone, with its own test:
    code outside a task; `dx_malloc`, `dx_calloc`, `dx_realloc`,
    `dx_free`, `dx_box_new` and `dx_box_free` check `@noalloc`,
    `dx_park` `@noblock`, `dx_panic` and `dx_panic_cstr` `@nopanic`, and
-   the atomic path of `dx_inc` and `dx_dec`, `dx_foreign_call`, `print`
-   and `eprint` `@realtime`. One that finds the effect in force writes
+   the atomic path of `dx_inc` and `dx_dec`, `print` and `eprint`
+   `@realtime` (`dx_foreign_call` did too, until step 7: the switch to
+   the system stack keeps every effect, and a C function is trusted as
+   declared). One that finds the effect in force writes
    `effects: NAME is @EFFECT, but it allocates` (or `frees`, `parks`,
-   `panics`, `moves a shared count`, `calls C`, `writes to a file`)
+   `panics`, `moves a shared count`, `writes to a file`)
    and aborts, so the test fails with it. A panic outside `@nopanic`
    empties the stack first: what its unwinding frees is the test's,
    so a failing `assert`, declared `@noalloc`, is reported as the
@@ -604,6 +607,25 @@ Each step stands alone, with its own test:
 7. **Foreign functions.** Attributes on `extern "c"` declarations, and
    `deox bind -effects` leaving a place for them. Test: `TestEffects`,
    a declared `memchr` accepted and an undeclared one refused.
+
+   *Done.* The attributes were read on `extern "c"` declarations since
+   step 1, and trusted as a builtin's are: a C function keeps an effect
+   only when its declaration says so, and the error for one that does
+   not now says to declare it, with no step to wait for. The sanitizer
+   no longer checks `dx_foreign_call` under `@realtime`: the switch to
+   the system stack makes no system call and keeps every effect, and
+   what the C function does is beyond what the runtime can see. `deox
+   bind -effects` (`bind.Options.Effects`) writes
+   `// @noalloc @nopanic @noblock @realtime` above each function it
+   binds, and says at the top of the file what the line is for: the
+   author uncomments those the library promises and deletes the rest.
+   Tested by `internal/checker/testdata/err/effects.dx`, a `@realtime`
+   function calling a `memchr` declared with all four and a `@noalloc`
+   one refused for an undeclared `memrchr`, whose effects `TestEffects`
+   reads; by `TestBindEffects` in internal/bind, the place above every
+   function of `demo.h` with the flag and none without; and by
+   `TestEffectsSanitizer`, a `@realtime` function calling C's `abs`
+   under `-effects`.
 8. **`deox check -why` and `deox fix -effects`.** In cmd/deox. Test:
    cmd/deox's CLI tests print the tree for a fixture and write the
    attributes a package's `pub` functions could carry.
