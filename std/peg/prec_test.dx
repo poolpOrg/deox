@@ -1,0 +1,223 @@
+import "strings"
+
+// %prec: binary operators by precedence (docs/parsers.md, step 4).
+// deoxlang's own table (SYNTAX.md §14), its binary levels, as a
+// grammar: each expression is evaluated from the tree and by the
+// program itself, as the compiler parsed it, and the two must agree.
+
+let deox_exprs = r"
+    Expr     <- %prec(_Operand; '||'; '&&'; '==' '!=' '<=' '<' '>=' '>'; '+' '-' '|' '^'; '*' '/' '%' '<<' '>>' '&'; right '**')
+    _Operand <- _ (Num:[0-9]+ / True:'true' / False:'false' / Neg:('-' _Operand) / Not:('!' _Operand) / Inv:('~' _Operand) / Group:('(' inner:Expr ')')) _
+    _        <- [ \t]*
+"
+
+const deox_at_build = must(deox_exprs)
+
+enum Val {
+    I(int)
+    B(bool)
+}
+
+fn int_of(v: Val) -> int {
+    return match v {
+        I(x) => x
+        B(_) => panic("an int was wanted")
+    }
+}
+
+fn bool_of(v: Val) -> bool {
+    return match v {
+        B(x) => x
+        I(_) => panic("a bool was wanted")
+    }
+}
+
+// The value of an Expr node: an operator's, or its operand's.
+fn eval(t: Tree, n: size, input: string) -> Val {
+    if let Some(op) = t.child(n, "op") {
+        let l = eval(t, t.child(n, "left") or panic("left"), input)
+        let r = eval(t, t.child(n, "right") or panic("right"), input)
+        let o = t.text(op, input)
+        if o == "||" { return B(bool_of(l) || bool_of(r)) }
+        if o == "&&" { return B(bool_of(l) && bool_of(r)) }
+        if o == "==" || o == "!=" {
+            let same = match l {
+                I(x) => x == int_of(r)
+                B(x) => x == bool_of(r)
+            }
+            return B(if o == "==" { same } else { !same })
+        }
+        if o == "<" { return B(int_of(l) < int_of(r)) }
+        if o == "<=" { return B(int_of(l) <= int_of(r)) }
+        if o == ">" { return B(int_of(l) > int_of(r)) }
+        if o == ">=" { return B(int_of(l) >= int_of(r)) }
+        let (a, b) = (int_of(l), int_of(r))
+        if o == "+" { return I(a + b) }
+        if o == "-" { return I(a - b) }
+        if o == "|" { return I(a | b) }
+        if o == "^" { return I(a ^ b) }
+        if o == "*" { return I(a * b) }
+        if o == "/" { return I(a / b) }
+        if o == "%" { return I(a % b) }
+        if o == "<<" { return I(a << b) }
+        if o == ">>" { return I(a >> b) }
+        if o == "&" { return I(a & b) }
+        if o == "**" { return I(a ** (b as u64)) }
+        panic(f"operator {o}")
+    }
+    return operand(t, (t.children(n)).get(0) or panic("operand"), input)
+}
+
+fn operand(t: Tree, c: size, input: string) -> Val {
+    let l = t.label(c)
+    if l == "Num" { return I(strings.parse_int(t.text(c, input)) or panic("int")) }
+    if l == "True" { return B(true) }
+    if l == "False" { return B(false) }
+    if l == "Group" { return eval(t, (t.children(c)).get(0) or panic("group"), input) }
+    let inner = operand(t, (t.children(c)).get(0) or panic("unary"), input)
+    if l == "Neg" { return I(-int_of(inner)) }
+    if l == "Not" { return B(!bool_of(inner)) }
+    return I(~int_of(inner))
+}
+
+fn value(text: string) -> Val {
+    let t = deox_at_build.parse(text) or panic(f"parse {text}")
+    return eval(t, t.root(), text)
+}
+
+fn agrees_int(text: string, want: int) {
+    let got = int_of(value(text))
+    assert(got == want, f"{text}: the grammar gives {got}, deoxlang {want}")
+}
+
+fn agrees_bool(text: string, want: bool) {
+    let got = bool_of(value(text))
+    assert(got == want, f"{text}: the grammar gives {got}, deoxlang {want}")
+}
+
+@test fn deoxlangs_table_agrees_with_the_compiler() {
+    agrees_int("1 + 2 * 3", 1 + 2 * 3)
+    agrees_int("7 - 3 - 2", 7 - 3 - 2)
+    agrees_int("100 / 10 / 5", 100 / 10 / 5)
+    agrees_int("17 % 5 * 3", 17 % 5 * 3)
+    agrees_int("2 * 3 ** 2", 2 * 3 ** 2)
+    agrees_int("1 << 2 + 1", 1 << 2 + 1)
+    agrees_int("40 >> 2 * 2", 40 >> 2 * 2)
+    agrees_int("6 & 3 + 1", 6 & 3 + 1)
+    agrees_int("5 | 2 ^ 7", 5 | 2 ^ 7)
+    agrees_int("12 - 4 | 1", 12 - 4 | 1)
+    agrees_int("-3 * 2 + ~1", -3 * 2 + ~1)
+    agrees_int("1 - -2", 1 - -2)
+    agrees_int("(1 + 2) * (3 - 4) / 2", (1 + 2) * (3 - 4) / 2)
+    agrees_int("2 ** (1 + 2)", 2 ** (1 + 2))
+    agrees_bool("1 + 2 == 3 && 4 > 3 || false", 1 + 2 == 3 && 4 > 3 || false)
+    agrees_bool("1 < 2 == true", 1 < 2 == true)
+    agrees_bool("!true || true && false", !true || true && false)
+    agrees_bool("2 * 3 >= 6 != false", 2 * 3 >= 6 != false)
+    agrees_bool("3 & 1 == 1", 3 & 1 == 1)
+    agrees_bool("1 | 2 < 4 && !(5 <= 4)", 1 | 2 < 4 && !(5 <= 4))
+    agrees_bool("false || false || 1 != 2", false || false || 1 != 2)
+}
+
+@test fn a_node_per_operator() {
+    let g = must(r"
+        E <- %prec(N; '+' '-'; right '^')
+        N <- [0-9]
+    ")
+    // Left: the first operator is the deepest.
+    let want_left = "E \"1-2+3\"\n  left:E \"1-2\"\n    left:E \"1\"\n      N \"1\"\n    op:_ \"-\"\n    right:E \"2\"\n      N \"2\"\n  op:_ \"+\"\n  right:E \"3\"\n    N \"3\"\n"
+    assert(parsed(g, "1-2+3") == want_left, parsed(g, "1-2+3"))
+    // Right: the last operator is the deepest.
+    let want_right = "E \"1^2^3\"\n  left:E \"1\"\n    N \"1\"\n  op:_ \"^\"\n  right:E \"2^3\"\n    left:E \"2\"\n      N \"2\"\n    op:_ \"^\"\n    right:E \"3\"\n      N \"3\"\n"
+    assert(parsed(g, "1^2^3") == want_right, parsed(g, "1^2^3"))
+    assert(parsed(g, "7") == "E \"7\"\n  N \"7\"\n", parsed(g, "7"))
+    // An operator with no right operand is where the input stops matching.
+    assert(parsed(g, "1+") == "peg: 1:3: expected [0-9], found the end of the input", parsed(g, "1+"))
+    assert(parsed(g, "1+2*") == "peg: 1:4: expected '^', '+', '-' or the end of the input, found \"*\"", parsed(g, "1+2*"))
+    // Inside a sequence, and nested through the operand.
+    let s = must(r"
+        S <- 'let ' x:E ';'
+        E <- %prec(N / '(' E ')'; '+'; '*')
+        N <- [0-9]
+    ")
+    let text = "let (1+2)*3;"
+    let t = s.parse(text) or panic("parse")
+    let x = t.child(t.root(), "x") or panic("x")
+    assert(t.text(x, text) == "(1+2)*3" && t.child(x, "op") != None, t.dump(text))
+}
+
+@test fn bad_precs_are_refused_with_the_fix() {
+    let cases = [
+        ("E <- %prec(N; '<' '<=')\nN <- [0-9]", "peg: the operator '<' at 1:15 comes before '<=', which starts with it, so '<=' would never match; write '<=' first"),
+        ("E <- %prec(N; '+'; '-' '+')\nN <- [0-9]", "peg: the operator '+' at 1:24 is given twice, first at 1:15; an operator has one place in %prec: remove one"),
+        ("E <- %prec(N?; '+')\nN <- [0-9]", "peg: the operand of the %prec at 1:6 can match nothing, so its operators could repeat forever; make it consume input"),
+        ("E <- %prec(N; ' '*)\nN <- [0-9]", "peg: the operator at 1:15 can match nothing; an operator of %prec must consume input"),
+        ("E <- %prec(N; '+';)\nN <- [0-9]", "peg: the level of %prec at 1:19 has no operator; write its operators, '+' '-', or remove the ;"),
+        ("E <- %prec(N)\nN <- [0-9]", "peg: %prec at 1:6 has an operand and no operators; add a level, %prec(Operand; '+' '-'), or write the operand alone"),
+        ("E <- %prec(N; '+'\nN <- [0-9]", "peg: the %prec at 1:6 is not closed; add a )"),
+        ("E <- %prex(N; '+')", "peg: %prex at 1:6 is not a form; the one there is is %prec(Operand; '+' '-'; '*' '/')"),
+        ("E <- %prec N", "peg: %prec at 1:6 takes its operand and operators in parentheses: %prec(Operand; '+' '-'; '*' '/')"),
+        ("E <- %prec(E; '+')", "peg: E at 1:1 is left-recursive: E calls E before it consumes anything, so it would never end; write the repetition with *, as Sum <- Num ('+' Num)* in place of Sum <- Sum '+' Num / Num"),
+        ("E <- %prec(N; '+')\nN <- [0-9]\nX <- 'a' ; 'b'", "peg: unexpected ; at 3:10; a rule's body ends where the next Name <- begins"),
+    ]
+    for (g, want) in cases {
+        assert(compiles(g) == want, f"{g}: {compiles(g)}")
+    }
+}
+
+// The same table decoded into an AST, through from_binary.
+
+enum Ast {
+    Binary(left: ref Ast, op: string, right: ref Ast)
+    Leaf(Operand)
+}
+
+enum Operand {
+    Num(string)
+    True
+    False
+    Neg(List[Ast])
+    Not(List[Ast])
+    Inv(List[Ast])
+    // A group's Expr is a child of its own: a named field reads it.
+    Group(inner: List[Ast])
+}
+
+fn Ast.decode_peg(t: Tree, n: size, input: string) -> Result[Ast, Error] {
+    if let Some((l, op, r)) = from_binary[Ast](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
+    return Ok(Leaf(from_choice[Operand](t, n, input)?))
+}
+
+const _ = check_choice[Operand](deox_at_build, "Expr")
+
+fn (a: Ast) show() -> string {
+    return match a {
+        Binary(l, op, r) => f"({l.show()} {op} {r.show()})"
+        Leaf(o)          => match o {
+            Num(d)    => d.copy()
+            True      => "true"
+            False     => "false"
+            Neg(xs)   => f"-{show_all(xs)}"
+            Not(xs)   => f"!{show_all(xs)}"
+            Inv(xs)   => f"~{show_all(xs)}"
+            Group(xs) => show_all(xs)
+        }
+    }
+}
+
+fn show_all(xs: List[Ast]) -> string {
+    let mut sb = strbuf()
+    for x in xs { sb.push(x.show()) }
+    return sb.into_string()
+}
+
+@test fn an_ast_from_the_operator_nodes() {
+    let text = "1 + 2 * -(3 ** 2) == 4 || !(1 < 2) && true"
+    let t = deox_at_build.parse(text) or panic("parse")
+    let a = match Ast.decode_peg(t, t.root(), text) {
+        Ok(x)  => x
+        Err(e) => panic(e.message())
+    }
+    let want = "(((1 + (2 * -(3 ** 2))) == 4) || (!(1 < 2) && true))"
+    assert(a.show() == want, a.show())
+}
