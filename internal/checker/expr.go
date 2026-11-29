@@ -715,6 +715,16 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 	if elem := types.SecretElem(want); elem != nil && types.Identical(op.typ, elem) {
 		return true
 	}
+	// So is an array of them, which is copied: [32]u8 where a
+	// [32]Secret[u8] is wanted. Not a slice, which views memory that
+	// stays public.
+	if wa, ok := want.(*types.Array); ok {
+		if oa, ok := op.typ.(*types.Array); ok && wa.LenParam == nil && oa.LenParam == nil && wa.Len == oa.Len {
+			if elem := types.SecretElem(wa.Elem); elem != nil && types.Identical(oa.Elem, elem) {
+				return true
+			}
+		}
+	}
 	// A mutable raw pointer may be used where an immutable one is wanted.
 	if wp, ok := want.(*types.Ptr); ok {
 		if op.rawPtr && types.Identical(wp.Elem, op.typ) && (!wp.Mut || op.mutable) {

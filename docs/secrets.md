@@ -4,8 +4,9 @@ Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
 built" are done (the type and its rules, value barriers, `subtle`'s
 secret forms, the wipe, `@ct_test`, `poly1305` over secrets), and
 their *Done* paragraphs say what was built and how it is tested;
-so is step 8 (secrets in foreign declarations); step 7 is not
-implemented. It is
+so is step 8 (secrets in foreign declarations); step 7 is done but
+for `chacha20`, which waits on an open question (secrets in
+vectors). It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
@@ -558,6 +559,61 @@ Each step stands alone, with its own test:
    signing. Test: their vectors, a `@ct_test` for each promise their
    docs make, and the count of `declassify` calls in each package
    written in its doc comment, where review starts.
+
+   *Done, but for `chacha20`.* `aes` holds its bitsliced state, key
+   schedule and round keys as `Secret[u64]` and `Secret[u32]`: the
+   circuit took the types unchanged; the CTR counter, public, is read
+   as two big-endian words rather than through the secret byte swap;
+   and the check of CBC padding is made over the padding's bytes as
+   secrets, since over the public string LLVM was free to branch, and
+   did: |t| reached 12 before. Five `declassify` calls. `curve25519`'s
+   field elements and scalars are limbs of `Secret[u64]`; the ladder,
+   `base_mul` and the scalar arithmetic took the types unchanged, and
+   the variable-time verification (`decode`, `slide`, `equal`,
+   `is_small_order`) declassifies where it decides, seven calls in
+   all, as "Generics" above has it. Its masks now pass barriers:
+   `eq_u64` is the language's comparison of secrets, and `fe_select`,
+   `fe_cswap`, `sc_sub` and `lookup` take their masks through
+   `subtle.barrier`. The reason was found by `@ct_test`: `lookup`'s
+   mask, made by arithmetic, let LLVM see through it, and `base_mul`
+   showed |t| up to 36. The build-time tables (docs/consteval.md)
+   declassify the constants they make, three calls in tables.dx.
+   `x25519` declassifies the key it returns and the outcome of the
+   check for a point of low order, now `subtle.equal_secrets`;
+   `ed25519` the S of a signature. Its seed and nonce prefix are
+   hashed by `sha512`, over strings, and stay plain bytes.
+
+   Two changes to the language came with it. A public array `[N]T` is
+   taken where a `[N]Secret[T]` is wanted, as a copy (`assignable`;
+   not a slice, not `mut`), and the C backend gives both the same C
+   type, so that keys and digests in arrays reach the packages without
+   a loop at each call. The build-time evaluator takes a secret as its
+   integer, its comparisons as masks, and `declassify` and
+   `subtle.barrier` as the identity, so that `curve25519`'s tables,
+   computed by its arithmetic, stay constants.
+
+   Tests: the vectors of each package and of `aesgcm`, `quic` and
+   `x509`'s users of them pass under both backends; the `@ct_test`s,
+   one for each promise (`aes`: the key schedule, a block by its key
+   and by its data, CTR, CBC decryption; `curve25519`: the ladder by
+   scalar and by point, `x25519_base`, `base_mul` with `encode` and
+   `bytes`, `scalar_mul_add`; `x25519`: `public_key`, `shared` by
+   secret and by peer; `ed25519`: the public key and `sign` by seed
+   and by message) pass under `-ct` in both. Three tests had to be
+   made to time what is promised and not an outcome the package says
+   is public: CBC decryption of a random ciphertext has right padding
+   once in 256, and is timed on valid ciphertexts; `shared` with a
+   peer key of zeros is refused, and the fixed class is u = 9; and
+   `base_mul`'s fixed class is a scalar of 0x5a bytes, since the zero
+   scalar, every digit zero, still showed |t| near 10 under LLVM on an
+   M4 after the barriers, with no branch on a secret in the code made.
+   `TestSecrets` holds the array rule, `TestSecretArrays` runs it
+   under both backends, and `TestEvalSecrets` the evaluation.
+
+   Not done: `chacha20` gained a path of four blocks at once in
+   `Simd[u32, 4]` (docs/simd.md) while this step was made, and a
+   secret is of an integer type: its state cannot reach the lanes as a
+   secret. See "Secrets in vectors" below.
 8. **Foreign declarations.** `*Secret[T]` in `extern "c"`
    signatures, `ffi.as_void` of one refused. Test: `TestSecrets`.
 
@@ -578,6 +634,14 @@ Each step stands alone, with its own test:
    `*mut Secret[u8]`, fill an array of secrets under both backends.
 
 ## Open questions
+
+- **Secrets in vectors.** `Secret[T]` is for an integer `T`, and
+  `chacha20` now runs four blocks at once in `Simd[u32, 4]`. Its
+  state is secret through the scalar rounds and has no type in the
+  lanes. `Simd[Secret[u32], 4]`, a `Secret` of a vector, or a vector
+  path that declassifies the state in and out, are the choices; the
+  first keeps the checker on the lanes, the last leaves them to
+  discipline.
 
 - **Scalars and the stack.** Wiping aggregates and not scalars leaves
   spilled registers in frames below. A stack scrub at the boundary of
