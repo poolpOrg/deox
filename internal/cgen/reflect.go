@@ -484,7 +484,8 @@ func (g *Gen) genVariantsFor(s *ast.ForStmt, ii *checker.IterInfo) {
 	g.popScope()
 }
 
-// genVariantOp emits v.name, v.index or v.is(x) for the round at hand.
+// genVariantOp emits v.name, v.index, v.is(x) or v.tag(KEY) for the
+// round at hand.
 func (g *Gen) genVariantOp(op *checker.VariantOp) string {
 	r := g.variantRounds[op.Handle]
 	if r == nil {
@@ -496,6 +497,11 @@ func (g *Gen) genVariantOp(op *checker.VariantOp) string {
 		return g.stringLit(r.variant.Name)
 	case "index":
 		return fmt.Sprintf("((dx_size)%d)", r.variant.Index)
+	case "tag":
+		if v, ok := r.variant.Tag(op.Key); ok {
+			return g.optSome(op.Type, g.stringLit(v))
+		}
+		return g.optNone(op.Type)
 	}
 	x := g.genExpr(op.Arg, false)
 	if !isLvaluePath(x) {
@@ -595,15 +601,20 @@ func (g *Gen) dropMadeFn(n *types.Named) string {
 // field: the tag, a constant, when the field has it, else the fallback
 // alone, so that no Option is made and tested for it.
 func (g *Gen) tagOr(x *ast.OrExpr, consume bool) (string, bool) {
-	op := g.info.FieldOps[x.X]
-	if op == nil || op.Op != "tag" {
+	var tag func() (string, bool)
+	if op := g.info.FieldOps[x.X]; op != nil && op.Op == "tag" {
+		if r := g.fieldRounds[op.Handle]; r != nil {
+			tag = func() (string, bool) { return r.field.Tag(op.Key) }
+		}
+	} else if op := g.info.VariantOps[x.X]; op != nil && op.Op == "tag" {
+		if r := g.variantRounds[op.Handle]; r != nil {
+			tag = func() (string, bool) { return r.variant.Tag(op.Key) }
+		}
+	}
+	if tag == nil {
 		return "", false
 	}
-	r := g.fieldRounds[op.Handle]
-	if r == nil {
-		return "", false
-	}
-	if v, ok := r.field.Tag(op.Key); ok {
+	if v, ok := tag(); ok {
 		return g.stringLit(v), true
 	}
 	if _, leaves := x.Fallback.(*ast.ControlExpr); leaves {

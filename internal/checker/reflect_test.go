@@ -291,6 +291,45 @@ fn main() { discard Body[bytes].Empty }
 	}
 }
 
+// TestVariantTagReads checks v.tag(KEY) (#442 step 2): an
+// Option[string], its key a string literal, called, and not from a
+// closure.
+func TestVariantTagReads(t *testing.T) {
+	dir := t.TempDir()
+	src := `enum Body { @tag("proto", "4") Text(string), Empty }
+fn read[T: variants[string]](key: string) {
+    for v in variants[T] {
+        let a: Option[string] = v.tag("proto")
+        discard v.tag(key)
+        discard v.tag
+        discard v.tag("a", "b")
+        let g = fn() -> bool { return v.tag("proto") == None }
+        let n: string = v.tag("proto") or v.name
+    }
+}
+fn main() { read[Body]("proto") }
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errs := Check(Config{StdRoot: stdRoot}, filepath.Join(dir, "main.dx"), []byte(src))
+	want := map[int]string{
+		5: `v.tag takes the key of the tag, a string literal: v.tag("proto")`,
+		6: "v.tag is called",
+		7: "v.tag takes the key of the tag, a string literal",
+		8: "v names a different variant in each round, and a closure is made once",
+	}
+	for _, e := range errs {
+		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {
+			t.Errorf("unexpected %v", e)
+		}
+		delete(want, e.Pos.Line)
+	}
+	for line, w := range want {
+		t.Errorf("line %d: no error %q", line, w)
+	}
+}
+
 // TestStatics checks functions an interface asks a type to declare on
 // itself, fn Self.name(...), and the literal a loop fills
 // (docs/reflection.md, step 4): what a type declares against what the
@@ -505,7 +544,7 @@ fn main() {
 	_, errs := Check(Config{StdRoot: stdRoot}, filepath.Join(dir, "main.dx"), []byte(src))
 	want := map[int]string{
 		16: "v is a variant handle, not a value",
-		17: "a variant handle has name, index and is(x), not colour",
+		17: "a variant handle has name, index, is(x) and tag(key), not colour",
 		18: "v.is is called",
 		19: "v is a variant of T, and this is int",
 		20: "p is a field of a T that is v, and this is int",
