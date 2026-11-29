@@ -1,7 +1,7 @@
 # Rational and complex numbers: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 5 of "How it
-would be built" are done, step 6 is not; each *Done* paragraph says
+Status: built. Steps 1 to 6 of "How it would be built" are done; each
+*Done* paragraph says
 what was built and how it is tested. It is written to find out what a mathematician
 needs from deoxlang's numbers beyond the built-in ones and the two
 exact types std already has, `bigint.Int` and `decimal.Decimal`, and
@@ -378,6 +378,35 @@ Each step stands alone, with its own test:
    `f64`. Test: a literal of each `Complex` instance equal to
    `complex.of` of the same constant, the refusals for `Complex[int]`,
    and the evaluator's generic arithmetic.
+
+   *Done.* The evaluator binds the parameters an associated function
+   declares for its type, `T` in `fn Complex[T].from_literal`, to the
+   arguments of the instance a literal converts to (`literal1`,
+   internal/checker/evallit.go), so `T()`, a constant of type `T` and
+   `as T` compute in that instance's arithmetic; it also computes
+   `strings.parse_float` of a decimal text, by Go's `strconv`, which
+   rounds once to nearest as the runtime's parser does (evalfloat.go),
+   and leaves hexadecimal floats, `inf` and `nan` to the running
+   program. `Complex[T].from_literal` takes a `literal.Decimal`: over a
+   float part type the nearest double of the constant, then `as T`, so
+   over f32 the double rounded to f32; over an integer type the digits
+   read exactly in `i128`, a fraction refused with `Fraction` and more
+   than 38 digits with `Range`. A constant beyond a narrower integer
+   type traps in the conversion to `T`, which the compiler reports at
+   the literal: a generic body has no `T.saturate` to test the fit
+   with. `Complex[f16]` and `Complex[bf16]` literals are refused, as
+   the evaluator does not compute 16-bit floats yet. The package's
+   example writes `z * z + 1`.
+
+   Tests: std/math/complex/complex_test.dx's `literals` compares the
+   literals of `Complex[f64]`, `Complex[f32]`, `Complex[int]`,
+   `Complex[i64]` and `Complex[u8]` with `complex.of` of the same
+   constant, and puts literals on either side of `+`, `-`, `*`, `/` and
+   in comparisons; `TestComplexLiterals` (internal/checker) refuses a
+   fraction over `int`, 42 digits over `i64`, 300 and -1 over `u8` and
+   `1 / 3` over f64; `TestEvalParseFloat` holds the evaluator's
+   `parse_float` to Go's bits, a None for a text that is no number and
+   a hexadecimal float refused.
 
 ## Open questions
 

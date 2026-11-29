@@ -782,6 +782,13 @@ func (c *Checker) checkPackage(p *pkg) {
 				di.Func = c.info.Funcs[d]
 			case *ast.ValueDecl:
 				di.Var, _ = p.Scope.LookupLocal(d.Name).(*types.Var)
+				if d.Name == "_" {
+					for _, v := range p.values {
+						if v.decl == d {
+							di.Blank = v.obj
+						}
+					}
+				}
 			case *ast.StructDecl:
 				di.Type = c.namedOf(p, d.Name)
 			case *ast.EnumDecl:

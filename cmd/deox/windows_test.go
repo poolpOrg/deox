@@ -204,6 +204,7 @@ func TestWindowsExamples(t *testing.T) {
 		}
 		t.Run(strings.TrimSuffix(name, ".dx"), func(t *testing.T) {
 			t.Parallel()
+			skipGTKExample(t, name, "windows/amd64")
 			src, err := filepath.Abs(filepath.Join("../../examples", name))
 			if err != nil {
 				t.Fatal(err)

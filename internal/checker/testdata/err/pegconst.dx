@@ -1,0 +1,50 @@
+// A grammar compiled by a const, and the types checked against it
+// (docs/parsers.md, step 3): a mistake in either is a build error that
+// says what to change.
+import "peg"
+
+const broken = peg.must("Sum <- first:Nmu\nNum <- [0-9]+\n")  // ERROR "broken is not a constant: its evaluation traps: it panics: peg: Sum at 1:14 calls Nmu, which is not defined; did you mean Num?"
+
+const sums = peg.must("Sum <- first:Num (rest:Num)* (sign:'-')?\nNum <- digits:[0-9]+\nStmt <- Let:Num / Skip:'skip'\n")
+
+struct Missing {
+    pub first: Num
+    pub last: Num
+}
+
+struct Single {
+    pub first: Num
+    pub rest: Num
+}
+
+struct Required {
+    pub first: Num
+    pub sign: string
+}
+
+struct Fine {
+    pub first: Num
+    pub rest: List[Num]
+    pub sign: bool
+}
+
+struct Num {
+    pub digits: string
+}
+
+fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+
+enum Stmt {
+    Let(Num)
+    Skip
+    Print
+}
+
+const _ = peg.check[Missing](sums, "Sum")  // ERROR "this check at build time fails: it panics: peg: Sum gives no child labelled last, which the field last reads; label one in the grammar, last:..."
+const _ = peg.check[Single](sums, "Sum")  // ERROR "this check at build time fails: it panics: peg: Sum may give more than one child labelled rest, and the field rest takes one; make the field a List"
+const _ = peg.check[Required](sums, "Sum")  // ERROR "this check at build time fails: it panics: peg: Sum may give no child labelled sign, and the field sign takes exactly one; make the field an Option"
+const _ = peg.check[Fine](sums, "Sum")
+const _ = peg.check[Fine](sums, "Summ")  // ERROR "this check at build time fails: it panics: peg: the grammar has no rule Summ; check names one of Sum, Num or Stmt"
+const _ = peg.check_choice[Stmt](sums, "Stmt")  // ERROR "this check at build time fails: it panics: peg: Stmt has no alternative labelled Print, which the variant Print is decoded from; label one, Print:..."
+
+fn main() { }

@@ -4,6 +4,8 @@ import (
 	"math"
 	"math/big"
 	"math/bits"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -322,4 +324,50 @@ func (ev *evaluator) floatConversion(x *ast.CallExpr, ci *CallInfo, t types.Type
 		return ev.failAs(EvalTrap, x, "a conversion to %s does not fit", t), true
 	}
 	return &Value{Bits: r}, true
+}
+
+// plainDecimal is the decimal syntax of a float, an optional sign,
+// digits with an optional point and an optional exponent: the texts
+// parse_float reads that Go's strconv reads the same way.
+var plainDecimal = regexp.MustCompile(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
+
+// parseFloat is strings.parse_float of a decimal text, rounded to the
+// nearest f64 once, as the runtime's parser rounds it: Some of the
+// value, or None for a text that is no number. Hexadecimal floats,
+// inf, nan, white space and a value beyond f64's range are left to the
+// running program.
+func (ev *evaluator) parseFloat(x *ast.CallExpr, ci *CallInfo) *Value {
+	sv := ev.expr(ci.Args[0], nil)
+	if sv == nil {
+		return nil
+	}
+	rt, _ := types.Underlying(ev.typeOf(x, nil)).(*types.Enum)
+	if rt == nil {
+		return ev.fail(x, "strings.parse_float returns no Option")
+	}
+	some, none := -1, -1
+	for i, v := range rt.Variants {
+		switch v.Name {
+		case "Some":
+			some = i
+		case "None":
+			none = i
+		}
+	}
+	if some < 0 || none < 0 {
+		return ev.fail(x, "strings.parse_float returns no Option")
+	}
+	if !plainDecimal.MatchString(sv.S) {
+		for _, r := range sv.S {
+			if (r < '0' || r > '9') && r != '.' && r != '+' && r != '-' && r != 'e' && r != 'E' {
+				return ev.fail(x, "strings.parse_float of %q is not evaluated at build time yet: only a decimal text is", sv.S)
+			}
+		}
+		return &Value{Tag: none}
+	}
+	f, err := strconv.ParseFloat(sv.S, 64)
+	if err != nil {
+		return ev.fail(x, "strings.parse_float of %q is beyond f64, which is not evaluated at build time yet", sv.S)
+	}
+	return &Value{Tag: some, Elems: []*Value{floatValue(f, 64)}}
 }
