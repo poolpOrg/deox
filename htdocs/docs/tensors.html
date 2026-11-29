@@ -461,12 +461,40 @@ the step 2 loop, which a tensor of a named <code>f32</code> still takes, 1.6 s,
 and C's i-k-j loop at <code>-O2</code> 106 ms; at 1024, 284 ms against C's
 3.5 s. SPEC §8.2 says which operations are in lanes.</p>
 </li>
-<li>**<code>std/tensor/grad</code>.** The tape, <code>param</code>, <code>input</code>, <code>mark</code>,
+<li>
+<p>**<code>std/tensor/grad</code>.** The tape, <code>param</code>, <code>input</code>, <code>mark</code>,
 <code>rewind</code>, the operations above with their backward rules, <code>custom</code>,
 <code>backward</code>, <code>grad</code> and <code>step_sgd</code>. Test: every operation's gradient
 against central differences in <code>f64</code>; a two-layer network that
 learns XOR from a fixed seed (<code>std/math/random</code>) in a set number of
-steps; a stale <code>Var</code> and one of another tape panic.</li>
+steps; a stale <code>Var</code> and one of another tape panic.</p>
+<p><em>Done.</em> std/tensor/grad is the package, with every name above and
+<code>scale</code>, <code>neg</code>, <code>sub</code> and <code>div</code>; std/tensor gains <code>randn(shape,
+&amp;rng)</code>, which the example above uses. What building it settled: a
+<code>Var</code> holds the tape's identity, its node's index and the epoch the
+node was made in, which <code>rewind</code> ends, so a <code>Var</code> of a dropped node
+is caught even when a new node has taken its index; the identities
+come from a package-level <code>sync.AtomicInt</code>, the one way std has to
+count across tapes, so the package is not built for <code>os = "none"</code>
+(internal/checker/none_test.go lists it); <code>cross_entropy(logits,
+labels)</code> takes the class of each row as a <code>[]size</code>, PyTorch's
+convention, its rule softmax less one-hot over the rows; <code>sum</code>,
+<code>mean</code>, <code>mse</code> and <code>cross_entropy</code> give a tensor of shape <code>[]</code>, and
+<code>backward</code> refuses a loss of more than one element, naming
+<code>g.sum(x)</code> or <code>g.mean(x)</code>; a parameter the loss does not reach gets
+a gradient of zeros, so <code>step_sgd</code> and <code>grad</code> need no case for it;
+and the panic of a misused <code>Var</code> is two messages, one for another
+tape and one for a dropped node, each naming the operation. Tested
+by std/tensor/grad/grad_test.dx: every operation's gradient against
+central differences in <code>f64</code>, through a weighted sum so that each
+element has a gradient of its own, a value used twice, a custom
+operation and a chain of them; a network of 8 tanh units that
+learns XOR from <code>random.seed(42)</code> in 2000 steps of SGD; a
+parameter the loss does not reach; a rewind that keeps the
+parameters; and the messages of the refusals, read from the
+function that makes them. ok/gradstale.dx, under <code>TestPrograms</code>, is
+a program that dies of a stale <code>Var</code>. SPEC §8.2 lists the package.</p>
+</li>
 <li>**<code>f16</code> and <code>bf16</code> elements**, after #79: <code>Tensor[f16]</code> and
 <code>Tensor[bf16]</code> as storage, <code>to[f32]()</code> and back, and the kernels
 converting a block of lanes at a time. Test: round trips over every

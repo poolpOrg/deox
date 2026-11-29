@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tensor/grad · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package grad</h1>
+<p><code>import &quot;tensor/grad&quot;</code></p>
+<p>Reverse-mode gradients over std/tensor, on a tape (docs/tensors.md,
+&#34;Gradients&#34;).</p>
+<pre><code>let mut rng = random.seed(1)
+let mut g = grad.Tape[f32].new()
+let w = g.param(tensor.randn[f32]([2, 8], &amp;rng))
+let b = g.param(tensor.zeros[f32]([8]))
+let start = g.mark()
+for _ in 0..1000 {
+    g.rewind(start)                      // drop the last step&#39;s nodes
+    let x = g.input(xs.copy())
+    let h = g.relu(g.add_rows(g.matmul(x, w), b))
+    let loss = g.mse(h, g.input(ys.copy()))
+    g.backward(loss)
+    g.step_sgd(0.1)                      // every param -= 0.1 * grad
+}</code></pre>
+<p>The tape owns every tensor. A node holds its value, the operation
+that made it and its inputs, and after backward its gradient; a Var
+is a node&#39;s index with the tape&#39;s identity, a trivial value passed
+and kept freely. Each operation is a method of the tape, g.matmul(x,
+w), which computes the value at once and records how to take its
+gradient back. A Var of another tape, or of a node rewind dropped,
+panics saying which.</p>
+<p>Parameters are made before mark(), and rewind(mark) drops the nodes
+after it and every gradient, so that a training step reuses the
+tape and the parameters stay where they are. backward(loss) takes
+the gradient of a loss of one element with respect to every node
+before it; a parameter the loss does not reach has a gradient of
+zeros. The set of operations is closed, each with its backward rule
+beside it; custom(inputs, forward, backward) adds one from two
+closures.</p>
+<p>The operations are meant for f32 and f64: their rules divide, and
+the element functions compute as std/tensor&#39;s do. A tape&#39;s identity
+comes from a counter in sync, so the package is not built for a
+target without a system (os = &#34;none&#34;).</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#Var"><code>pub struct Var { ... }</code></a></li>
+<li><a href="#Mark"><code>pub struct Mark { ... }</code></a></li>
+<li><a href="#Backward"><code>pub type Backward[T: numeric] = fn([]tensor.Tensor[T], tensor.Tensor[T], tensor.Tensor[T]) -&gt; List[tensor.Tensor[T]]</code></a></li>
+<li><a href="#Tape"><code>pub struct Tape[T: numeric] { ... }</code></a>
+<ul>
+<li><a href="#Tape.new"><code>pub fn Tape[T].new() -&gt; Tape[T]</code></a></li>
+<li><a href="#Tape.param"><code>pub fn (g: mut Tape[T]) param(value: own tensor.Tensor[T]) -&gt; Var</code></a></li>
+<li><a href="#Tape.input"><code>pub fn (g: mut Tape[T]) input(value: own tensor.Tensor[T]) -&gt; Var</code></a></li>
+<li><a href="#Tape.mark"><code>pub fn (g: Tape[T]) mark() -&gt; Mark</code></a></li>
+<li><a href="#Tape.rewind"><code>pub fn (g: mut Tape[T]) rewind(m: Mark)</code></a></li>
+<li><a href="#Tape.value"><code>pub fn (g: Tape[T]) value(v: Var) -&gt; borrow tensor.Tensor[T]</code></a></li>
+<li><a href="#Tape.grad"><code>pub fn (g: Tape[T]) grad(v: Var) -&gt; borrow tensor.Tensor[T]</code></a></li>
+<li><a href="#Tape.step_sgd"><code>pub fn (g: mut Tape[T]) step_sgd(lr: T)</code></a></li>
+<li><a href="#Tape.add"><code>pub fn (g: mut Tape[T]) add(a: Var, b: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.sub"><code>pub fn (g: mut Tape[T]) sub(a: Var, b: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.mul"><code>pub fn (g: mut Tape[T]) mul(a: Var, b: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.div"><code>pub fn (g: mut Tape[T]) div(a: Var, b: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.neg"><code>pub fn (g: mut Tape[T]) neg(a: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.scale"><code>pub fn (g: mut Tape[T]) scale(a: Var, k: T) -&gt; Var</code></a></li>
+<li><a href="#Tape.matmul"><code>pub fn (g: mut Tape[T]) matmul(a: Var, b: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.add_rows"><code>pub fn (g: mut Tape[T]) add_rows(a: Var, b: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.sum"><code>pub fn (g: mut Tape[T]) sum(a: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.mean"><code>pub fn (g: mut Tape[T]) mean(a: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.relu"><code>pub fn (g: mut Tape[T]) relu(a: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.tanh"><code>pub fn (g: mut Tape[T]) tanh(a: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.exp"><code>pub fn (g: mut Tape[T]) exp(a: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.log"><code>pub fn (g: mut Tape[T]) log(a: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.softmax"><code>pub fn (g: mut Tape[T]) softmax(a: Var, axis: size) -&gt; Var</code></a></li>
+<li><a href="#Tape.cross_entropy"><code>pub fn (g: mut Tape[T]) cross_entropy(logits: Var, labels: []size) -&gt; Var</code></a></li>
+<li><a href="#Tape.mse"><code>pub fn (g: mut Tape[T]) mse(pred: Var, target: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.reshape"><code>pub fn (g: mut Tape[T]) reshape(a: Var, shape: []size) -&gt; Var</code></a></li>
+<li><a href="#Tape.transpose"><code>pub fn (g: mut Tape[T]) transpose(a: Var) -&gt; Var</code></a></li>
+<li><a href="#Tape.concat"><code>pub fn (g: mut Tape[T]) concat(vs: []Var, axis: size) -&gt; Var</code></a></li>
+<li><a href="#Tape.custom"><code>pub fn (g: mut Tape[T]) custom(inputs: []Var, forward: fn([]tensor.Tensor[T]) -&gt; tensor.Tensor[T], backward: own Backward[T]) -&gt; Var</code></a></li>
+<li><a href="#Tape.backward"><code>pub fn (g: mut Tape[T]) backward(loss: Var)</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Types</h2>
+<h3 id="Var"><a href="#Var">struct Var</a></h3>
+<pre>pub struct Var {
+    // private fields omitted
+}</pre>
+<p>A node of a tape: its index, the tape&#39;s identity and the epoch of
+the node, which rewind ends. Trivial, so it is copied freely.</p>
+<h3 id="Mark"><a href="#Mark">struct Mark</a></h3>
+<pre>pub struct Mark {
+    // private fields omitted
+}</pre>
+<p>A place on a tape, from mark(), that rewind returns to.</p>
+<h3 id="Backward"><a href="#Backward">type Backward</a></h3>
+<pre>pub type Backward[T: numeric] = fn([]<a href="tensor.html#Tensor">tensor.Tensor</a>[T], <a href="tensor.html#Tensor">tensor.Tensor</a>[T], <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#List">List</a>[<a href="tensor.html#Tensor">tensor.Tensor</a>[T]]</pre>
+<p>The gradient of a custom operation&#39;s inputs, from the inputs, its
+value and the gradient of its value.</p>
+<h3 id="Tape"><a href="#Tape">struct Tape</a></h3>
+<pre>pub struct Tape[T: numeric] {
+    // private fields omitted
+}</pre>
+<p>A tape of nodes of element type T.</p>
+<h4 id="Tape.new"><a href="#Tape.new">fn Tape.new</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Tape">Tape</a>[T].new() -&gt; <a href="#Tape">Tape</a>[T]</pre>
+<p>A new, empty tape.</p>
+</div>
+<h4 id="Tape.param"><a href="#Tape.param">fn (Tape) param</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) param(value: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#Var">Var</a></pre>
+<p>A parameter: a node whose value step_sgd changes, made before
+mark() so that rewind keeps it.</p>
+</div>
+<h4 id="Tape.input"><a href="#Tape.input">fn (Tape) input</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) input(value: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#Var">Var</a></pre>
+<p>An input: a node with no gradient wanted, a batch or a target.</p>
+</div>
+<h4 id="Tape.mark"><a href="#Tape.mark">fn (Tape) mark</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Tape">Tape</a>[T]) mark() -&gt; <a href="#Mark">Mark</a></pre>
+<p>The place after the last node, for rewind.</p>
+</div>
+<h4 id="Tape.rewind"><a href="#Tape.rewind">fn (Tape) rewind</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) rewind(m: <a href="#Mark">Mark</a>)</pre>
+<p>Drops the nodes after the mark and every gradient. A Var of a
+dropped node panics if used again. Panics on a mark of another tape
+or past the nodes there are.</p>
+</div>
+<h4 id="Tape.value"><a href="#Tape.value">fn (Tape) value</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Tape">Tape</a>[T]) value(v: <a href="#Var">Var</a>) -&gt; borrow <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>The value of a node.</p>
+</div>
+<h4 id="Tape.grad"><a href="#Tape.grad">fn (Tape) grad</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Tape">Tape</a>[T]) grad(v: <a href="#Var">Var</a>) -&gt; borrow <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>The gradient of the last backward&#39;s loss with respect to a node.
+Panics before backward, or for a node after the loss.</p>
+</div>
+<h4 id="Tape.step_sgd"><a href="#Tape.step_sgd">fn (Tape) step_sgd</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) step_sgd(lr: T)</pre>
+<p>Subtracts lr times its gradient from each parameter&#39;s value.</p>
+</div>
+<h4 id="Tape.add"><a href="#Tape.add">fn (Tape) add</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) add(a: <a href="#Var">Var</a>, b: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>a + b, element by element.</p>
+</div>
+<h4 id="Tape.sub"><a href="#Tape.sub">fn (Tape) sub</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) sub(a: <a href="#Var">Var</a>, b: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>a - b, element by element.</p>
+</div>
+<h4 id="Tape.mul"><a href="#Tape.mul">fn (Tape) mul</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) mul(a: <a href="#Var">Var</a>, b: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>a * b, element by element.</p>
+</div>
+<h4 id="Tape.div"><a href="#Tape.div">fn (Tape) div</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) div(a: <a href="#Var">Var</a>, b: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>a / b, element by element.</p>
+</div>
+<h4 id="Tape.neg"><a href="#Tape.neg">fn (Tape) neg</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) neg(a: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>-a.</p>
+</div>
+<h4 id="Tape.scale"><a href="#Tape.scale">fn (Tape) scale</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) scale(a: <a href="#Var">Var</a>, k: T) -&gt; <a href="#Var">Var</a></pre>
+<p>a scaled by k.</p>
+</div>
+<h4 id="Tape.matmul"><a href="#Tape.matmul">fn (Tape) matmul</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) matmul(a: <a href="#Var">Var</a>, b: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>The product of matrices, or of a matrix by a vector, as
+tensor.matmul.</p>
+</div>
+<h4 id="Tape.add_rows"><a href="#Tape.add_rows">fn (Tape) add_rows</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) add_rows(a: <a href="#Var">Var</a>, b: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>b, a vector, added to every row of a, as tensor.add_rows.</p>
+</div>
+<h4 id="Tape.sum"><a href="#Tape.sum">fn (Tape) sum</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) sum(a: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>The sum of the elements, a tensor of shape [].</p>
+</div>
+<h4 id="Tape.mean"><a href="#Tape.mean">fn (Tape) mean</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) mean(a: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>The mean of the elements, a tensor of shape [].</p>
+</div>
+<h4 id="Tape.relu"><a href="#Tape.relu">fn (Tape) relu</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) relu(a: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>Each element, or zero where it is negative.</p>
+</div>
+<h4 id="Tape.tanh"><a href="#Tape.tanh">fn (Tape) tanh</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) tanh(a: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>The hyperbolic tangent of each element.</p>
+</div>
+<h4 id="Tape.exp"><a href="#Tape.exp">fn (Tape) exp</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) exp(a: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>e to the power of each element.</p>
+</div>
+<h4 id="Tape.log"><a href="#Tape.log">fn (Tape) log</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) log(a: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>The natural logarithm of each element.</p>
+</div>
+<h4 id="Tape.softmax"><a href="#Tape.softmax">fn (Tape) softmax</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) softmax(a: <a href="#Var">Var</a>, axis: size) -&gt; <a href="#Var">Var</a></pre>
+<p>The softmax along an axis, as tensor.softmax.</p>
+</div>
+<h4 id="Tape.cross_entropy"><a href="#Tape.cross_entropy">fn (Tape) cross_entropy</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) cross_entropy(logits: <a href="#Var">Var</a>, labels: []size) -&gt; <a href="#Var">Var</a></pre>
+<p>The mean over the rows of logits, [m, c], of the cross entropy of
+each row&#39;s softmax with its class in labels: -log of the softmax at
+the class. A tensor of shape []. Panics unless there is a class in
+0..c for every row.</p>
+</div>
+<h4 id="Tape.mse"><a href="#Tape.mse">fn (Tape) mse</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) mse(pred: <a href="#Var">Var</a>, target: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>The mean of the squares of pred - target, a tensor of shape [].</p>
+</div>
+<h4 id="Tape.reshape"><a href="#Tape.reshape">fn (Tape) reshape</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) reshape(a: <a href="#Var">Var</a>, shape: []size) -&gt; <a href="#Var">Var</a></pre>
+<p>a in another shape of as many elements, as tensor.reshape.</p>
+</div>
+<h4 id="Tape.transpose"><a href="#Tape.transpose">fn (Tape) transpose</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) transpose(a: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
+<p>a with its axes reversed, as tensor.transpose.</p>
+</div>
+<h4 id="Tape.concat"><a href="#Tape.concat">fn (Tape) concat</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) concat(vs: []<a href="#Var">Var</a>, axis: size) -&gt; <a href="#Var">Var</a></pre>
+<p>The values joined along an axis, as tensor.concat.</p>
+</div>
+<h4 id="Tape.custom"><a href="#Tape.custom">fn (Tape) custom</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) custom(inputs: []<a href="#Var">Var</a>, forward: fn([]<a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T], backward: own <a href="#Backward">Backward</a>[T]) -&gt; <a href="#Var">Var</a></pre>
+<p>An operation the tape does not have: forward computes the value
+from the inputs&#39; values, and backward the gradient of each input
+from the inputs&#39; values, the value and its gradient, one tensor per
+input, each of its input&#39;s shape.</p>
+</div>
+<h4 id="Tape.backward"><a href="#Tape.backward">fn (Tape) backward</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) backward(loss: <a href="#Var">Var</a>)</pre>
+<p>The gradient of loss, a node of one element, with respect to every
+node at or before it, replacing the last backward&#39;s. Panics on a
+loss of more than one element.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

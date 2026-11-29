@@ -2649,7 +2649,7 @@ manifest.</p>
 and protocol, those Go keeps in golang.org/x/crypto included),
 <code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>, <code>protobuf</code>), <code>compress/</code>,
 <code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>complex</code>, <code>decimal</code>,
-<code>random</code>, <code>rational</code>), <code>tensor</code>, <code>time/business</code>, <code>time/daycount</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2), <code>frame</code>
+<code>random</code>, <code>rational</code>), <code>tensor</code> and <code>tensor/grad</code>, <code>time/business</code>, <code>time/daycount</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2), <code>frame</code>
 (dataframes),
 <code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
 <code>os/</code> (<code>process</code>, <code>pty</code>, <code>term</code>), <code>path/winpath</code> and <code>database/</code>, the
@@ -3093,7 +3093,24 @@ whose <code>matmul</code>, <code>sum</code>, <code>max</code> and <code>softmax<
 package fixes, so their bits are the same on every target; a large
 <code>matmul</code> splits its rows across the tasks of a scope, which changes
 where an element is computed and never its bits. <code>max</code> of those types
-passes over a NaN, as <code>math.fmax</code> does.
+passes over a NaN, as <code>math.fmax</code> does. <code>tensor.randn(shape, &amp;rng)</code>
+draws a tensor from the standard normal distribution with a
+<code>random.Rng</code>.
+<code>tensor/grad</code> takes gradients in reverse mode on a tape,
+<code>grad.Tape[T]</code>, which owns every tensor: a <code>Var</code> is a node's index and
+the tape's identity, a trivial value, and each operation is a method of
+the tape, <code>g.matmul(x, w)</code>, that computes the value and records its
+backward rule. <code>param</code> and <code>input</code> make the leaves, <code>mark()</code> and
+<code>rewind(m)</code> drop the nodes after the mark and every gradient so that a
+training step reuses the tape, <code>backward(loss)</code> fills the gradients of
+a loss of one element, <code>grad(v)</code> and <code>value(v)</code> borrow them, and
+<code>step_sgd(lr)</code> moves every parameter. The operations are closed: the
+element-wise ones, <code>scale</code>, <code>matmul</code>, <code>add_rows</code>, <code>sum</code>, <code>mean</code>,
+<code>relu</code>, <code>tanh</code>, <code>exp</code>, <code>log</code>, <code>softmax</code>, <code>cross_entropy</code> over class
+labels, <code>mse</code>, <code>reshape</code>, <code>transpose</code> and <code>concat</code>; <code>custom(inputs,
+forward, backward)</code> adds one from two closures. A <code>Var</code> of another
+tape, or of a node a rewind dropped, panics saying which. Its tapes'
+identities come from <code>sync</code>, so it is not built for <code>os = "none"</code>.
 <code>sql</code> is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's <code>database/sql</code> without a pool: a <code>Conn</code>
 with <code>exec</code>, <code>query</code>, <code>query_row</code> and <code>prepare</code>, their <code>_named</code> forms
@@ -3397,6 +3414,29 @@ shared secret and the keys' bytes leave as strings, declassified, as
 for the three sets, Wycheproof's, CCTV's for the modulus check and
 for a comparison that stops at a zero byte, Go's <code>crypto/mlkem</code> over
 ten thousand rounds, and the openssl command both ways.</p>
+<p><code>mldsa</code> is ML-DSA (FIPS 204), the post-quantum signature, at
+ML-DSA-44, 65 and 87, in the same shape: a key type pair for each set
+over one implementation generic over the matrix's dimensions. It is
+pure ML-DSA, a message signed as it is in a context of up to 255
+bytes, <code>""</code> for none; HashML-DSA and the external μ form are not
+offered. A private key is its 32-byte seed ξ (<code>seed()</code>,
+<code>private_key65(seed)</code>), and reads and writes the expanded form of FIPS
+204 §7.2 too; reading it checks what the standard does not ask, that
+s1 and s2 are in range and that t0 and tr are what the rest of the key
+gives, and a key that fails is the error <code>PrivateKey</code>. <code>sign</code> is
+hedged with 32 bytes of <code>rand</code> and <code>sign_deterministic</code> uses none; a
+longer context is the error <code>ContextLength</code>. <code>verify65(public, msg,
+sig, ctx)</code> and the method on a public key answer a bool, false for
+anything malformed. The arithmetic is over <code>Secret[u32]</code>, with
+Montgomery multiplication, so the checker holds signing to constant
+time but for what FIPS 204 lets be known: how many candidates signing
+tried, one declassified bit each, and which sampled bytes were
+rejected. Decompose divides by 2γ2 with a multiplication and a shift.
+The matrix is expanded from its seed where it is used and the key's
+vectors live in lists, so signing with ML-DSA-87 fits a task's stack.
+It is tested against every case of NIST's ACVP files but HashML-DSA's,
+the external μ form's through private functions, Wycheproof's, and
+the openssl command both ways.</p>
 <p><code>rsa</code> (PSS and PKCS #1 v1.5 signatures, OAEP encryption), <code>ecdsa</code> and
 <code>ecdh</code> (P-256, P-384, P-521) and <code>x509</code> are for interoperability, and
 go through the system's libcrypto by way of <code>pkey</code>, the binding they

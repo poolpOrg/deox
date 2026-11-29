@@ -87,6 +87,7 @@ changes the order of an element&#39;s sum, only where it is computed.</p>
 <li><a href="#full"><code>pub fn full[T: numeric](shape: []size, x: T) -&gt; Tensor[T]</code></a></li>
 <li><a href="#zeros"><code>pub fn zeros[T: numeric](shape: []size) -&gt; Tensor[T]</code></a></li>
 <li><a href="#ones"><code>pub fn ones[T: numeric](shape: []size) -&gt; Tensor[T]</code></a></li>
+<li><a href="#randn"><code>pub fn randn[T: numeric](shape: []size, rng: mut random.Rng) -&gt; Tensor[T]</code></a></li>
 <li><a href="#concat"><code>pub fn concat[T: numeric](ts: []Tensor[T], axis: size) -&gt; Tensor[T]</code></a></li>
 <li><a href="#stack"><code>pub fn stack[T: numeric](ts: []Tensor[T], axis: size) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor"><code>pub struct Tensor[T: numeric] { ... }</code></a>
@@ -159,6 +160,15 @@ shape.</p>
 <h3 id="ones"><a href="#ones">fn ones</a></h3>
 <pre>pub fn ones[T: numeric](shape: []size) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
 <p>A tensor of the given shape whose every element is one.</p>
+<h3 id="randn"><a href="#randn">fn randn</a></h3>
+<pre>pub fn randn[T: numeric](shape: []size, rng: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<p>A tensor of the given shape whose elements are drawn by rng from the
+standard normal distribution, mean 0 and deviation 1, in f64 and
+rounded to T: the same elements for the same seed.</p>
+<p>Example:
+let mut rng = random.seed(7)
+let w = tensor.randn[f64]([2, 3], &amp;rng)
+assert(w.shape_text() == &#34;[2, 3]&#34;, &#34;the shape&#34;)</p>
 <h3 id="concat"><a href="#concat">fn concat</a></h3>
 <pre>pub fn concat[T: numeric](ts: []<a href="#Tensor">Tensor</a>[T], axis: size) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
 <p>The tensors joined along an axis. They have one rank, and equal
