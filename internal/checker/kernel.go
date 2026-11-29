@@ -44,6 +44,25 @@ func isGPU(fn *types.Func, recv, name string) bool {
 	return fn.Recv != nil && fn.Recv.Obj.Name() == recv
 }
 
+// gpuFast reports whether fn is std/gpu's fast_div or fast_sqrt.
+func gpuFast(fn *types.Func) bool {
+	return fn != nil && fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "gpu" && strings.HasPrefix(fn.Name(), "fast_")
+}
+
+// checkGPUFast refuses a fast form of what is not an f32 or an f64.
+func (c *Checker) checkGPUFast(fn *types.Func, binds map[*types.TypeParam]types.Type, at token.Pos) {
+	if len(fn.Sig.TypeParams) != 1 {
+		return
+	}
+	t := binds[fn.Sig.TypeParams[0]]
+	if b, ok := t.(*types.Basic); ok && (b.Kind == types.F32 || b.Kind == types.F64) {
+		return
+	}
+	if t != nil {
+		c.errorf(at, "gpu.%s works on an f32 or an f64, and %s is neither: convert it, x as f32", fn.Name(), t)
+	}
+}
+
 // gpuAtomic reports whether fn is one of std/gpu's atomics.
 func gpuAtomic(fn *types.Func) bool {
 	return fn != nil && fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "gpu" && strings.HasPrefix(fn.Name(), "atomic_")
