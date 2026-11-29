@@ -4133,7 +4133,10 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		case ast.Borrow, ast.Own:
 			if pt, isPtr := p.Type.(*types.Ptr); isPtr && op.rawPtr {
 				// &x to a raw pointer parameter of a C function.
-				if !types.Identical(pt.Elem, op.typ) {
+				if !types.Identical(pt.Elem, op.typ) && types.HoldsSecret(op.typ) && !types.HoldsSecret(pt.Elem) && i < len(e.Args) {
+					// C would read the secrets as what the parameter says.
+					c.errorf(op.pos, "%s points at a %s, and C reads parameter %s of %s, a %s, as public data; declare it *%s, which C is trusted with as its signature is, or declassify the values into a public buffer first, where they are meant to be seen", secretText(e.Args[i].Value), op.typ, p.Name, name, p.Type, op.typ)
+				} else if !types.Identical(pt.Elem, op.typ) {
 					c.errorf(op.pos, "cannot pass &%s of type %s as %s", exprString(bound[i]), op.typ, p.Type)
 				} else if pt.Mut && !op.mutable {
 					c.errorf(op.pos, "cannot pass &%s as %s: %s is immutable", exprString(bound[i]), p.Type, exprString(bound[i]))
@@ -4188,6 +4191,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		c.checkMemOp(op, callee.fn, binds, bound, e.At)
 	}
 	c.checkMmioAt(callee.fn, binds, e.At)
+	c.checkFromRaw(callee.fn, binds, e.At)
 	if gpuAtomic(callee.fn) {
 		c.checkGPUAtomic(callee.fn, binds, e.At)
 	}
@@ -4218,6 +4222,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		ci.Kind = CallValue
 	}
 	c.info.Calls[e] = ci
+	if c.secretVoid(callee.fn, sig, e) {
+		return c.invalidOp(e.At)
+	}
 	if arenaParams(sig) > 1 {
 		name := "this function"
 		if callee.fn != nil {

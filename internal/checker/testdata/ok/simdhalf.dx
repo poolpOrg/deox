@@ -1,0 +1,242 @@
+// Lanes of f16 and bf16 (docs/f16.md, step 3): every operation of a
+// Simd[f16, 8], a Simd[f16, 32] and a Simd[bf16, 16] against the scalar
+// code that defines it, bit for bit, over random bits that include NaNs,
+// infinities, zeros of both signs and subnormals. A NaN lane need only
+// be a NaN where the scalar's is: which NaN is the target's.
+import "math"
+
+let mut seed: u32 = 0x9e3779b9
+let mut bad: int = 0
+
+fn next() -> u32 {
+    seed ^= seed << 13
+    seed ^= seed >> 17
+    seed ^= seed << 5
+    return seed
+}
+
+/// Random bits, a quarter of them near one so that sums and products
+/// round within the range.
+fn bits() -> u16 {
+    let r = next()
+    let b = u16.truncate(r)
+    if r >> 30 == 0 {
+        return (b & 0x83ff) | 0x3c00
+    }
+    return b
+}
+
+fn fail(what: string, i: size) {
+    print(f"{what}: lane {i} differs from the scalar's")
+    bad += 1
+}
+
+fn same16(a: f16, b: f16) -> bool {
+    return (a != a && b != b) || f16.to_bits(a) == f16.to_bits(b)
+}
+
+fn sameb(a: bf16, b: bf16) -> bool {
+    return (a != a && b != b) || bf16.to_bits(a) == bf16.to_bits(b)
+}
+
+/// math.fmin and math.fmax with -0.0 below 0.0, what a lane's min and
+/// max are.
+fn min16(x: f16, y: f16) -> f16 {
+    if x != x { return y }
+    if y != y { return x }
+    if x < y { return x }
+    if y < x { return y }
+    if f16.to_bits(x) >> 15 == 1 { return x }
+    return y
+}
+
+fn max16(x: f16, y: f16) -> f16 {
+    if x != x { return y }
+    if y != y { return x }
+    if x > y { return x }
+    if y > x { return y }
+    if f16.to_bits(x) >> 15 == 1 { return y }
+    return x
+}
+
+fn minb(x: bf16, y: bf16) -> bf16 {
+    if x != x { return y }
+    if y != y { return x }
+    if x < y { return x }
+    if y < x { return y }
+    if bf16.to_bits(x) >> 15 == 1 { return x }
+    return y
+}
+
+fn maxb(x: bf16, y: bf16) -> bf16 {
+    if x != x { return y }
+    if y != y { return x }
+    if x > y { return x }
+    if y > x { return y }
+    if bf16.to_bits(x) >> 15 == 1 { return y }
+    return x
+}
+
+fn check16(xs: [8]f16, ys: [8]f16) {
+    let a = xs as Simd[f16, 8]
+    let b = Simd[f16, 8].load(ys[..], 0)
+    let sum = (a + b) as [8]f16
+    let dif = (a - b) as [8]f16
+    let pro = (a * b) as [8]f16
+    let quo = (a / b) as [8]f16
+    let neg = (-a) as [8]f16
+    let abs = a.abs() as [8]f16
+    let lo = a.min(b) as [8]f16
+    let hi = a.max(b) as [8]f16
+    let sq = a.sqrt() as [8]f16
+    let fl = a.floor() as [8]f16
+    let ce = a.ceil() as [8]f16
+    let tr = a.trunc() as [8]f16
+    let ro = a.round() as [8]f16
+    let wide = (a as Simd[f32, 8]) as [8]f32
+    let other = (a as Simd[bf16, 8]) as [8]bf16
+    let enc = a.to_bits() as [8]u16
+    let lt = a.lt(b).bits()
+    let le = a.le(b).bits()
+    let eq = a.eq(b).bits()
+    let ne = a.ne(b).bits()
+    let gt = a.gt(b).bits()
+    let ge = a.ge(b).bits()
+    let pick = (a.lt(b).choose(a, b)) as [8]f16
+    for i in 0 as size..8 {
+        let x = xs[i]
+        let y = ys[i]
+        if !same16(sum[i], x + y) { fail("f16 +", i) }
+        if !same16(dif[i], x - y) { fail("f16 -", i) }
+        if !same16(pro[i], x * y) { fail("f16 *", i) }
+        if !same16(quo[i], x / y) { fail("f16 /", i) }
+        if f16.to_bits(neg[i]) != f16.to_bits(-x) { fail("f16 neg", i) }
+        if f16.to_bits(abs[i]) != f16.to_bits(x) & 0x7fff { fail("f16 abs", i) }
+        if !same16(lo[i], min16(x, y)) { fail("f16 min", i) }
+        if !same16(hi[i], max16(x, y)) { fail("f16 max", i) }
+        if !same16(sq[i], math.sqrt(x as f64) as f16) { fail("f16 sqrt", i) }
+        if !same16(fl[i], math.floor(x as f64) as f16) { fail("f16 floor", i) }
+        if !same16(ce[i], math.ceil(x as f64) as f16) { fail("f16 ceil", i) }
+        if !same16(tr[i], math.trunc(x as f64) as f16) { fail("f16 trunc", i) }
+        if !same16(ro[i], math.round(x as f64) as f16) { fail("f16 round", i) }
+        if !(wide[i] == x as f32) && !(x != x && wide[i] != wide[i]) { fail("f16 as f32", i) }
+        if !sameb(other[i], x as bf16) { fail("f16 as bf16", i) }
+        if enc[i] != f16.to_bits(x) { fail("f16 to_bits", i) }
+        if ((lt >> i) & 1 == 1) != (x < y) { fail("f16 lt", i) }
+        if ((le >> i) & 1 == 1) != (x <= y) { fail("f16 le", i) }
+        if ((eq >> i) & 1 == 1) != (x == y) { fail("f16 eq", i) }
+        if ((ne >> i) & 1 == 1) != (x != y) { fail("f16 ne", i) }
+        if ((gt >> i) & 1 == 1) != (x > y) { fail("f16 gt", i) }
+        if ((ge >> i) & 1 == 1) != (x >= y) { fail("f16 ge", i) }
+        if f16.to_bits(pick[i]) != f16.to_bits(if x < y { x } else { y }) { fail("f16 choose", i) }
+        if f16.to_bits(a[i]) != f16.to_bits(x) { fail("f16 lane", i) }
+    }
+    // The tree of adjacent pairs, each sum rounded.
+    let s01 = xs[0] + xs[1]
+    let s23 = xs[2] + xs[3]
+    let s45 = xs[4] + xs[5]
+    let s67 = xs[6] + xs[7]
+    if !same16(a.reduce_sum(), (s01 + s23) + (s45 + s67)) { fail("f16 reduce_sum", 0) }
+    let mut m = xs[0]
+    let mut n = xs[0]
+    for i in 1 as size..8 {
+        m = min16(m, xs[i])
+        n = max16(n, xs[i])
+    }
+    if !same16(a.reduce_min(), m) { fail("f16 reduce_min", 0) }
+    if !same16(a.reduce_max(), n) { fail("f16 reduce_max", 0) }
+    if (a == b) != (a.eq(b).all()) { fail("f16 ==", 0) }
+}
+
+fn checkb(xs: [16]bf16, ys: [16]bf16) {
+    let a = xs as Simd[bf16, 16]
+    let b = ys as Simd[bf16, 16]
+    let sum = (a + b) as [16]bf16
+    let dif = (a - b) as [16]bf16
+    let pro = (a * b) as [16]bf16
+    let quo = (a / b) as [16]bf16
+    let neg = (-a) as [16]bf16
+    let lo = a.min(b) as [16]bf16
+    let hi = a.max(b) as [16]bf16
+    let sq = a.sqrt() as [16]bf16
+    let ro = a.round() as [16]bf16
+    let narrow = (a as Simd[f16, 16]) as [16]f16
+    let wide = (a as Simd[f32, 16]) as [16]f32
+    let le = a.le(b).bits()
+    let ne = a.ne(b).bits()
+    for i in 0 as size..16 {
+        let x = xs[i]
+        let y = ys[i]
+        if !sameb(sum[i], x + y) { fail("bf16 +", i) }
+        if !sameb(dif[i], x - y) { fail("bf16 -", i) }
+        if !sameb(pro[i], x * y) { fail("bf16 *", i) }
+        if !sameb(quo[i], x / y) { fail("bf16 /", i) }
+        if bf16.to_bits(neg[i]) != bf16.to_bits(-x) { fail("bf16 neg", i) }
+        if !sameb(lo[i], minb(x, y)) { fail("bf16 min", i) }
+        if !sameb(hi[i], maxb(x, y)) { fail("bf16 max", i) }
+        if !sameb(sq[i], math.sqrt(x as f64) as bf16) { fail("bf16 sqrt", i) }
+        if !sameb(ro[i], math.round(x as f64) as bf16) { fail("bf16 round", i) }
+        if !same16(narrow[i], x as f16) { fail("bf16 as f16", i) }
+        if !(wide[i] == x as f32) && !(x != x && wide[i] != wide[i]) { fail("bf16 as f32", i) }
+        if ((le >> i) & 1 == 1) != (x <= y) { fail("bf16 le", i) }
+        if ((ne >> i) & 1 == 1) != (x != y) { fail("bf16 ne", i) }
+    }
+    let mut t: [16]bf16 = xs
+    let mut w: size = 16
+    while w > 1 {
+        for i in 0 as size..w / 2 {
+            t[i] = t[2 * i] + t[2 * i + 1]
+        }
+        w /= 2
+    }
+    if !sameb(a.reduce_sum(), t[0]) { fail("bf16 reduce_sum", 0) }
+}
+
+/// The widest vector of f16, 512 bits: a sum and a product, then the
+/// lanes stored back through a slice.
+fn check32(xs: [32]f16, ys: [32]f16) {
+    let a = xs as Simd[f16, 32]
+    let b = ys as Simd[f16, 32]
+    let mut out: [32]f16 = [32]f16{}
+    (a * b + a).store(&out[..], 0)
+    for i in 0 as size..32 {
+        if !same16(out[i], xs[i] * ys[i] + xs[i]) { fail("f16x32 * +", i) }
+    }
+}
+
+fn main() {
+    for round in 0..200 {
+        let mut xs: [8]f16 = [8]f16{}
+        let mut ys: [8]f16 = [8]f16{}
+        for i in 0 as size..8 {
+            xs[i] = f16.from_bits(bits())
+            ys[i] = f16.from_bits(bits())
+        }
+        check16(xs, ys)
+        let mut bx: [16]bf16 = [16]bf16{}
+        let mut by: [16]bf16 = [16]bf16{}
+        for i in 0 as size..16 {
+            bx[i] = bf16.from_bits(bits())
+            by[i] = bf16.from_bits(bits())
+        }
+        checkb(bx, by)
+        let mut wx: [32]f16 = [32]f16{}
+        let mut wy: [32]f16 = [32]f16{}
+        for i in 0 as size..32 {
+            wx[i] = f16.from_bits(bits())
+            wy[i] = f16.from_bits(bits())
+        }
+        check32(wx, wy)
+    }
+
+    // Constants, a splat, a lane assigned, a shuffle and formatting.
+    let mut v: Simd[f16, 4] = [0.1, 1.5, -2.0, 65504.0]
+    v[3] = v[3] + Simd[f16, 4].splat(32.0)[0]
+    let tenth = Simd[bf16, 8].splat(0.1)
+    print(f"{v} {v.reverse()} {v.shuffle([1, 0])} {tenth.reduce_sum()} {v.to_bits()}")
+    let z = Simd[f16, 4].splat(0.0)
+    print(f"{z / z} {-z} {(z / z).min(v)} {Simd[f16, 4].from_bits(v.to_bits()) == v}")
+    if bad == 0 {
+        print("same")
+    }
+}

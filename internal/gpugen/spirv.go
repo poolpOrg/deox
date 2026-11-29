@@ -234,6 +234,18 @@ func (m *module) constBits(t uint32, bits int, v uint64) uint32 {
 	return m.constInt(t, bits, v)
 }
 
+// constNull is the zero of type t, any type.
+func (m *module) constNull(t uint32) uint32 {
+	key := fmt.Sprint("null.", t)
+	if id, ok := m.consts[key]; ok {
+		return id
+	}
+	id := m.id()
+	inst(&m.types, 46, t, id) // OpConstantNull
+	m.consts[key] = id
+	return id
+}
+
 func (m *module) constBool(v bool) uint32 {
 	key := fmt.Sprint("b.", v)
 	if id, ok := m.consts[key]; ok {

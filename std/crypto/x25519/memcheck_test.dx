@@ -1,0 +1,18 @@
+// Under Memcheck (TestCtValgrind, docs/assurance.md): the secrets
+// poisoned, what is public made defined before it is compared.
+import "internal/ct"
+
+@test fn memcheck_agreement() {
+    for seed in 1..4 as u64 {
+        let a = ct.bytes(seed, 32)
+        let b = ct.bytes(seed + 10, 32)
+        let pb = public_key(b) or panic("a secret")
+        ct.poison(a)
+        let pa = public_key(a) or panic("a secret")
+        let s = shared(a, pb) or panic("an agreement")
+        ct.unpoison(pa)
+        ct.unpoison(s)
+        assert(Ok(s) == shared(b, pa), "both ends agree")
+        ct.unpoison(a)
+    }
+}

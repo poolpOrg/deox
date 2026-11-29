@@ -207,3 +207,41 @@ fn start(cfg: own Server) -> Result[(string, Rig), Error] {
     }
     return Ok
 }
+
+// A body that says how it went once it has ended: its trailers count
+// its pieces.
+struct Counted : Trailing {
+    made: int
+}
+
+fn (c: mut Counted) next(stop: chan ()) -> Result[Option[string], Error] {
+    if c.made == 3 { return Ok(None) }
+    c.made = c.made + 1
+    return Ok(Some(f"piece {c.made}\n"))
+}
+
+fn (c: Counted) trailers() -> Headers {
+    let mut h = headers()
+    h.set("X-Count", f"{c.made}")
+    return h
+}
+
+struct Trailed : Handler { }
+
+fn (t: Trailed) handle(req: Request) -> Response {
+    let mut resp = streaming_trailed(200, "text/plain", Counted{ made: 0 })
+    resp.trailers.set("X-Own", "yes")
+    return resp
+}
+
+@test fn a_producer_gives_the_trailers_at_the_end() -> Result[(), Error] {
+    let l = net.listen("127.0.0.1:0")?
+    let addr = l.addr()
+    spawn serve(l, Trailed{})
+    let resp = client().get(f"http://{addr}/")?
+    assert(resp.body == "piece 1\npiece 2\npiece 3\n", resp.body)
+    assert((resp.trailers.get("x-own") or "?") == "yes" && (resp.trailers.get("x-count") or "?") == "3", "the response's trailers, then the producer's")
+    let plain = response(200, "")
+    assert(plain.produced_trailers().len() == 0, "none for a response that does not stream")
+    return Ok
+}

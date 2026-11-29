@@ -1,6 +1,6 @@
 # Cryptographic assurance: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done; the rest is not built. It is written to find out what the standard library's cryptography can show
 an auditor before one is hired: which published vectors run over
 which primitive, what is measured of time and what is checked of the
@@ -407,6 +407,61 @@ Each step is one pull request, with its tests:
    and one with a table indexed by one, both reported; the
    `DX_CT_NO_BARRIER` build of docs/secrets.md step 2 reported where
    the barriers kept a select.
+
+   *Done.* std/internal/ct has `poison(s)` and `unpoison(s)` for the
+   bytes of a string, and `undefined(x)` and `defined(x)` for a value
+   held in a register, over two functions of the runtime that issue
+   Memcheck's client requests as the runtime does for its stacks. They
+   are compiled in only when the C is compiled with
+   `-DDX_CT_VALGRIND`; everywhere else each is nothing, and a program
+   cannot import the package. In that build `declassify` marks what it
+   returns defined too, and `subtle.equal` and `equal_bytes` mark their
+   answer: the places where a secret's answer is public by the API are
+   the places Memcheck is told so.
+
+   The drivers did not move. Steps 1 and 2 run every case of the
+   Wycheproof and ACVP files through programs fed by Go over standard
+   input, and the full files stay there, unmarked; a `@test` cannot be
+   fed so, and internal/cgen's tests cannot build a package's test
+   binary without an import cycle between the two Go packages. What
+   moved is the marking: each of sixteen packages has a
+   `memcheck_test.dx` whose `memcheck_` test runs its operations with
+   the secrets poisoned and the answers unpoisoned before they are
+   compared, at the lengths around its blocks where the vector files
+   put their edge cases: AES (CTR, CBC, a block), AES-GCM,
+   ChaCha20 and XChaCha20, ChaCha20-Poly1305 and XChaCha20-Poly1305,
+   Poly1305, HMAC over SHA-256, SHA-512 and SHA3-256, HKDF, PBKDF2,
+   SHA-2, SHA-3 with SHAKE and KMAC, BLAKE2b and 2s keyed, BLAKE3
+   keyed and `derive_key`, X25519, Ed25519 signing, and subtle's
+   `equal`, `lookup` and `choose_secret`. Nonces and counters are not
+   poisoned: they are public.
+
+   `TestCtValgrind` (internal/testrun) runs each package's `memcheck_`
+   tests at -O2 with `-g` and `#line` directives (testrun's `Exec`,
+   `Run` and `Lines`, and `cgen.GenerateTestsLines`), each under
+   Memcheck, and fails on any report, naming the first frame of
+   deoxlang source: in a package it is a leak, in a test a missing
+   mark. It ran clean on the sixteen after two changes in std, the two
+   reports it made: AES-CBC's decryption branched on the padding's
+   verdict and sliced by the length, which the result makes public and
+   which it now marks defined; and Ed25519's `signer` compared the
+   public half of a 64-byte private key with `!=` against the one
+   computed from the seed, and now compares with `subtle.equal`. The
+   whole run takes under a minute; CI's fast job and the arm64 job
+   install valgrind for it. The fixtures are std/internal/ct's own
+   tests, a branch on a poisoned byte and a table indexed by one, each
+   reported in ct_test.dx, and two marked computations that are not;
+   with AES-CBC's mark taken out the aes test fails at the branch.
+   subtle built with `-DDX_CT_NO_BARRIER` is run as well and what it
+   reports logged rather than required: gcc 13 at -O2 keeps the masks'
+   arithmetic without the barriers, as `TestSecretNoBranch` found, and
+   a conditional move is no report. Under the LLVM backend the marks
+   are the bridging C's, untested here.
+
+   The checker's rule for internal imports compared a package's
+   absolute directory with a relative root and refused every internal
+   import of std under it, as testrun's tests name the library; it
+   compares absolute paths now (`TestStdInternal`).
 5. **Differential fuzzing against libcrypto.** The fuzz functions of
    piece 4's last kind, skipped as `TestPublicKeyOpenSSL` is where
    there is no libcrypto to link. Test: their corpora, which hold the
@@ -431,12 +486,11 @@ Each step is one pull request, with its tests:
   author's call, and neither blocks steps 1 to 5.
 - **cryptofuzz and OSS-Fuzz.** Whether to apply, after step 5, once
   a package can be built as a C library.
-- **Where the poison builtin lives.** `std/internal/ct` would keep it
-  out of programs' reach (SPEC §8.4), but the drivers of steps 1 and 2
-  are programs under internal/cgen/testdata, which may not import it.
-  Either `subtle` exports it, documented as doing nothing outside
-  Valgrind, or the drivers become `@test` files of the packages they
-  test. It blocks step 4 only, and is asked on the issue then.
+- **Where the poison builtin lives.** *Settled on the issue:* in
+  `std/internal/ct`, out of programs' reach (SPEC §8.4), and what marks
+  secrets is `@test` files of the packages they test, which
+  `TestCtValgrind` runs under Memcheck. Step 4 says how far the drivers
+  of steps 1 and 2 moved.
 - **The ACVP files' licence and size.** They are public domain, as
   NIST's works are; the job fetches a sparse checkout of the
   directories it reads.
