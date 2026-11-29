@@ -3238,10 +3238,11 @@ stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
 §10); `runtime/sim` (what a test sees of the simulator, §6.2:
 network, and the latency of its deliveries); `ffi`;
-`tls` (a binding to the system's OpenSSL: a Config, a Context made
-from it once, client, server, dial, dial_ctx and listen, and a Conn
-that is an io.Reader and an io.Writer with close, peer_certificate,
-version, cipher, alpn and key_update); `https` (http's client and
+`tls` (a binding to the system's OpenSSL: a Config, whose groups name
+the key exchanges to offer, X25519MLKEM768 among them from OpenSSL
+3.5, a Context made from it once, client, server, dial, dial_ctx and
+listen, and a Conn that is an io.Reader and an io.Writer with close,
+peer_certificate, version, cipher, group, alpn and key_update); `https` (http's client and
 server over tls, with the same limits, timeouts and strictness: get,
 post, a Client that follows redirects between the two schemes, a
 Server, serve and listen_and_serve; both ends speak HTTP/2 when ALPN
