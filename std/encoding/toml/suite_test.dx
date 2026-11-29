@@ -1,0 +1,147 @@
+// toml-test (github.com/toml-lang/toml-test), the cases of TOML 1.0.0,
+// vendored under testdata/toml-test with its licence. Every valid case
+// must parse to the value its .json gives, and parse back to it from
+// what encode writes; every invalid case must be refused.
+import "encoding/json"
+import "os"
+import "strings"
+
+let suite = "testdata/toml-test"
+
+// A tagged scalar of toml-test's JSON: {"type": T, "value": V}.
+fn tagged(j: json.Value) -> Option[(string, string)] {
+    if j.len() != 2 { return None }
+    let t = match j.get("type") {
+        Some(x) => x.as_string() or return None
+        None    => return None
+    }
+    let v = match j.get("value") {
+        Some(x) => x.as_string() or return None
+        None    => return None
+    }
+    return Some((t, v))
+}
+
+fn same_float(a: f64, text: string) -> bool {
+    if text == "nan" || text == "+nan" || text == "-nan" { return a != a }
+    if text == "inf" || text == "+inf" { return a == 1.0 / 0.0 }
+    if text == "-inf" { return a == -1.0 / 0.0 }
+    let b = strings.parse_float(text) or return false
+    return a == b
+}
+
+fn same_datetime(d: Datetime, typ: string, text: string) -> bool {
+    let want = match parse(f"x = {text}") {
+        Ok(v)  => match v.get("x") {
+            Some(x) => x.as_datetime() or return false
+            None    => return false
+        }
+        Err(_) => return false
+    }
+    let kind_ok = match d.kind {
+        Offset    => typ == "datetime"
+        Local     => typ == "datetime-local"
+        LocalDate => typ == "date-local"
+        LocalTime => typ == "time-local"
+    }
+    let a = d.date
+    let b = want.date
+    return kind_ok && a.year == b.year && a.month == b.month && a.day == b.day && a.hour == b.hour && a.minute == b.minute && a.second == b.second && a.nanos == b.nanos && a.offset == b.offset
+}
+
+// Why v is not the value j describes, at path, or None when it is.
+fn differ(v: Value, j: json.Value, path: string) -> Option[string] {
+    match v {
+        Table(t)  => {
+            match j {
+                json.Value.Object(_) => { }
+                _                    => return Some(f"{path}: a table where the JSON has {j.encode()}")
+            }
+            if t.len() != j.len() { return Some(f"{path}: {t.len()} keys where the JSON has {j.len()}") }
+            for k in t.keys() {
+                let x = t.get(k) or return Some(f"{path}.{k}: lost")
+                let y = j.get(k) or return Some(f"{path}.{k}: not in the JSON")
+                if let Some(why) = differ(x, y, f"{path}.{k}") { return Some(why) }
+            }
+            return None
+        }
+        Array(xs) => {
+            if j.len() != xs.len() { return Some(f"{path}: {xs.len()} elements where the JSON has {j.len()}") }
+            for i in 0..xs.len() {
+                let x = xs.get(i) or return Some(f"{path}[{i}]: lost")
+                let y = j.at(i) or return Some(f"{path}[{i}]: the JSON is not an array")
+                if let Some(why) = differ(x, y, f"{path}[{i}]") { return Some(why) }
+            }
+            return None
+        }
+        _         => { }
+    }
+    let (typ, text) = tagged(j) or return Some(f"{path}: a scalar where the JSON has {j.encode()}")
+    let ok = match v {
+        String(s)   => typ == "string" && s == text
+        Integer(n)  => typ == "integer" && (strings.parse_int(text) or -1) as i64 == n && strings.parse_int(text).is_some()
+        Float(x)    => typ == "float" && same_float(x, text)
+        Bool(b)     => typ == "bool" && text == (if b { "true" } else { "false" })
+        Datetime(d) => same_datetime(d, typ, text)
+        _           => false
+    }
+    if ok { return None }
+    let mut sb = strbuf()
+    write_inline(v, &sb)
+    return Some(f"{path}: {sb.into_string()} where the JSON has {typ} {text:?}")
+}
+
+// The cases toml-test lists for TOML 1.0.0.
+fn cases() -> List[string] {
+    let list = os.read_file(suite + "/files-toml-1.0.0") or panic(f"the toml-test cases are not in {suite}")
+    let mut out = List[string]()
+    for line in strings.split(list, "\n") {
+        let l = strings.trim_space(line)
+        if strings.ends_with(l, ".toml") { out.push(l.copy()) }
+    }
+    return out
+}
+
+@test fn every_case_of_toml_test() {
+    let mut failed = List[string]()
+    let mut valid: size = 0
+    let mut invalid: size = 0
+    for name in cases() {
+        let text = os.read_file(f"{suite}/{name}") or panic(f"{name} is listed and not there")
+        if strings.starts_with(name, "valid/") {
+            valid += 1
+            let want_text = os.read_file(f"{suite}/{name[0..name.len() - 5]}.json") or panic(f"{name} has no .json")
+            let want = json.parse(want_text) or panic(f"{name}'s .json is not JSON")
+            match parse(text) {
+                Err(e) => failed.push(f"{name}: refused: {e.message()}")
+                Ok(v)  => {
+                    if let Some(why) = differ(v, want, "") {
+                        failed.push(f"{name}: {why}")
+                    } else {
+                        match parse(v.encode()) {
+                            Err(e) => failed.push(f"{name}: what encode writes is refused: {e.message()}")
+                            Ok(w)  => {
+                                if let Some(why) = differ(w, want, "") { failed.push(f"{name}: encoded and read back: {why}") }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            invalid += 1
+            match parse(text) {
+                Ok(_)  => failed.push(f"{name}: read, and it is invalid")
+                Err(_) => { }
+            }
+        }
+    }
+    assert(valid > 100 && invalid > 100, f"{valid} valid and {invalid} invalid cases: the list was not read")
+    let mut msg = strbuf()
+    for i in 0..failed.len() {
+        if i < 40 {
+            msg.push(failed.get(i) or "")
+            msg.push("\n")
+        }
+    }
+    assert(failed.len() == 0, f"{failed.len()} of {valid + invalid} cases fail:\n{msg.into_string()}")
+}

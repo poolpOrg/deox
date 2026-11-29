@@ -101,6 +101,9 @@ fn every_acknowledged_record_survives() -> Result[(), Error] {
 fn trusts_the_disk() -> Result[(), Error] {
     let dir = os.mkdir_temp("", "wal-*")?
     sim.disk(sim.DiskFaults{ error: 1.0, short_write: 0.0, fsync: 0.0 })
-    os.write_file(dir + "/log", "x")?
+    let wrote = os.write_file(dir + "/log", "x")
+    sim.disk(sim.DiskFaults{ error: 0.0, short_write: 0.0, fsync: 0.0 })
+    os.remove_all(dir)?
+    wrote?
     return Ok
 }
