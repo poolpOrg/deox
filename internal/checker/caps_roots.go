@@ -218,7 +218,7 @@ var stdRoots = map[string]map[Cap]string{
 		CapNet: `listen dial dial_until bind_udp`,
 		0: `Conn.close Conn.close_write Conn.read Conn.set_stop Conn.write
 			Listener.accept Listener.addr Listener.set_stop Udp.addr
-			Udp.close Udp.recv_from Udp.send_to`,
+			Udp.close Udp.recv_from Udp.send_to Udp.set_stop`,
 	},
 	"os": {
 		CapFS: `open open_with create append read_file write_file remove stat

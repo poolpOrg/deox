@@ -537,7 +537,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_accept(self.fd, &fd, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd, self.stop ? dx_chan_copy(self.stop) : NULL } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
-	case "net.Conn.set_stop", "net.Listener.set_stop", "os.File.set_stop":
+	case "net.Conn.set_stop", "net.Listener.set_stop", "net.Udp.set_stop", "os.File.set_stop":
 		body = "if (self->stop) dx_chan_drop(self->stop);\n\tself->stop = dx_chan_copy(p_stop);"
 	case "net.Listener.addr", "net.Udp.addr":
 		body = "return dx_rt_local_addr(self.fd);"
@@ -550,7 +550,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int e = dx_rt_send_to(self.fd, p_data, p_addr);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Udp.recv_from":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("dx_string s, from; int e = dx_rt_recv_from(self.fd, p_max, &s, &from);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ ._0 = s, ._1 = from } } };",
+		body = fmt.Sprintf("dx_string s, from; int e = dx_rt_recv_from(self.fd, p_max, &s, &from, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ ._0 = s, ._1 = from } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "net.Udp.close":
 		body = "if (self.fd >= 0) dx_rt_close(self.fd);\n\tif (self.stop) dx_chan_drop(self.stop);"
