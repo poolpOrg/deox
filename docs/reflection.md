@@ -187,6 +187,19 @@ interpret tags: they are strings, read by the library they are for. A
 tag nothing reads is not an error, as in Go; a lint could list the
 keys that no imported package reads.
 
+An enum's variant carries tags too (#442), written the same way before
+it, so that a library can name each variant on its wire, as protobuf
+names each member of a oneof:
+
+```
+enum Body {
+    @tag("proto", "4") Text(string)
+    @tag("proto", "5") Blob(bytes)
+}
+```
+
+A variant takes `@tag` and `@deprecated`, and no other attribute.
+
 ## Building values
 
 A decoder must make a `T`. Inside a function that reflects, a struct

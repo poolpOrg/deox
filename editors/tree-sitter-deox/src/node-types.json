@@ -1359,6 +1359,10 @@
       "required": false,
       "types": [
         {
+          "type": "attribute",
+          "named": true
+        },
+        {
           "type": "variant_field",
           "named": true
         }

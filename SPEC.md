@@ -1007,8 +1007,8 @@ written once and costs what the hand-written version costs. A bound may list
 alternatives, `fields[int | string | Encode]`, and `match type f.type`
 picks the arm a field takes, checked to cover them and compiled only for
 it. The marker `formattable` is what an f-string interpolates. A field
-may carry tags, `@tag("json", "id")`, which the compiler does not
-interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
+may carry tags, `@tag("json", "id")`, and so may an enum's variant,
+which the compiler does not interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
 by the library the key is for. A literal `T{ for f in fields[T] { ...;
 f: value } }` builds a `T` field by field, each field given one value
 in every round, which is checked once, in the body. It builds only a

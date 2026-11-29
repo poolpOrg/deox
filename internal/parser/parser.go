@@ -911,7 +911,14 @@ func (p *Parser) parseEnum(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.Enum
 	p.expect(token.LBRACE)
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
-		v := &ast.Variant{At: p.tok.Pos}
+		var attrs []*ast.Attr
+		for p.is(token.AT) {
+			// A variant's attributes, before it on its line or on
+			// lines of their own, as a field's are.
+			attrs = append(attrs, p.parseAttrs()...)
+			p.skipNewlines()
+		}
+		v := &ast.Variant{At: p.tok.Pos, Attrs: attrs}
 		v.Name = p.expectIdent()
 		if p.got(token.LPAREN) {
 			for !p.is(token.RPAREN) {
