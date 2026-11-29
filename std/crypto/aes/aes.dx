@@ -58,6 +58,7 @@
 // S-box circuit is Boyar and Peralta's.
 
 import "encoding/binary"
+import marks "internal/ct"
 
 /// The size of a block in bytes, which is also the size of an IV.
 pub let block_size: size = 16
@@ -720,8 +721,10 @@ pub fn (c: Cipher) cbc_decrypt(iv: string, ciphertext: string) -> Result[string,
         let inside = u32.wrapping_sub(0, u32.wrapping_sub(i, p) >> 31)
         bad = bad | (inside & (padded[n - 1 - i as size] as u32 ^ p))
     }
-    if bad != 0 { return Err(Padding) }
-    return Ok(padded[..n - p as size].copy())
+    // The verdict is the answer, and with it the length: public from
+    // here, which TestCtValgrind is told (docs/assurance.md).
+    if marks.defined(bad) != 0 { return Err(Padding) }
+    return Ok(padded[..n - marks.defined(p) as size].copy())
 }
 
 /// `cbc_encrypt` under a key of 16, 24 or 32 bytes, for a single call.

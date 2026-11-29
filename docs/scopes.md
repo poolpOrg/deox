@@ -1,8 +1,8 @@
 # Structured concurrency: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
-how it is tested; steps 6 and 7 are not implemented. The scope's spawn, first
+how it is tested; step 7 is not. The scope's spawn, first
 sketched as `s.spawn(f)`, is built as `s.start(f)`, since `spawn` is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -621,6 +621,23 @@ Each step stands alone, with its own test:
    outer frames' destructors. Test: a parent that panics while children
    read a borrowed list, under AddressSanitizer, finding no use after
    free.
+
+   *Done.* Nothing had to be built. A panic runs each frame's cleanup
+   handler innermost first (`dx_unwind`) before it ends the process,
+   and the handler of the frame that holds the `with` drops the scope,
+   whose destructor cancels the children and waits for them, parking
+   the panicking task while they end. The frames above, which own what
+   the children borrowed, are unwound only after that. A child that
+   parks is woken by the cancel (step 3). One that computes without
+   parking is waited for until it ends, the cost the sketch names.
+   Tested by `TestScopePanicJoins` in `cmd/deox/scopes_test.go`, under
+   both backends with AddressSanitizer. Four children each read a list
+   borrowed from the frame above about a hundred thousand times,
+   without parking, and the parent panics a millisecond in. The test
+   checks that the process fails on the panic, that every child ends
+   before the outer frame's destructor runs, and that the sanitizer
+   reports nothing. With the destructor's wait taken out, it reports
+   the children's reads as a heap use after free.
 7. **Users.** argon2's lanes, `std/context`'s propagation and
    `http`'s per-connection tasks moved onto scopes, measured.
 

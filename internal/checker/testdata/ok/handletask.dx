@@ -1,0 +1,19 @@
+// A handle's value is one task's: getting it from another panics
+// (docs/gui.md).
+import "ffi"
+
+struct Counter {
+    n: int
+}
+
+fn main() {
+    let h = ffi.Handle[Counter].new(ref mut Counter{ n: 1 })
+    let done = chan bool(1)
+    print("made")
+    let tx = done.copy()
+    spawn fn() {
+        discard ffi.Handle[Counter].get(h.ptr())
+        tx <- true
+    }
+    discard <-done
+}
