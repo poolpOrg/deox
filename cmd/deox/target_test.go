@@ -98,6 +98,26 @@ func TestTriples(t *testing.T) {
 	}
 }
 
+// TestCCIncludeDirs reads the search list of musl-gcc -v, without
+// gcc's own directory.
+func TestCCIncludeDirs(t *testing.T) {
+	out := `ignoring nonexistent directory "/usr/lib/gcc/x86_64-linux-gnu/13/../../../../x86_64-linux-gnu/include"
+#include "..." search starts here:
+#include <...> search starts here:
+ /usr/include/x86_64-linux-musl
+ /usr/lib/gcc/x86_64-linux-gnu/13/include
+End of search list.
+`
+	own := map[string]bool{"/usr/lib/gcc/x86_64-linux-gnu/13/include": true}
+	got := strings.Join(ccIncludeDirs(out, own), " ")
+	if got != "/usr/include/x86_64-linux-musl" {
+		t.Errorf("got %q", got)
+	}
+	if got := ccIncludeDirs("no list\n", own); got != nil {
+		t.Errorf("without a list: got %q", got)
+	}
+}
+
 // TestSelectToolchain checks the command chosen for a target from what
 // the machine has. zig is not installed where these tests were written:
 // its path is tested here by the command it would run, and no further.
