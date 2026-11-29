@@ -1697,7 +1697,7 @@ replaces it. No other operator mixes the two.</li>
 <li>Floats never trap: NaN propagates, division by zero yields infinity.</li>
 <li><strong>Portable vectors</strong> (docs/simd.md). The prelude's <code>Simd[T, N]</code> is
 <code>N</code> lanes of the number <code>T</code>, operated on together: <code>T</code> is <code>i8</code> to
-<code>i64</code>, <code>u8</code> to <code>u64</code>, <code>f32</code> or <code>f64</code>, never <code>int</code>, <code>uint</code>, <code>size</code>
+<code>i64</code>, <code>u8</code> to <code>u64</code>, <code>f16</code>, <code>bf16</code>, <code>f32</code> or <code>f64</code>, never <code>int</code>, <code>uint</code>, <code>size</code>
 or <code>offset</code>, which mean an ordinary number and not a width a
 register is cut into, and <code>N</code> is a power of two with <code>N</code> lanes of at
 most 512 bits. A <code>Simd</code> is plain bits, copied as a number is and
@@ -1737,7 +1737,10 @@ target, and an integer one traps when the sum does not fit <code>T</code>.
 four and <code>sqrt</code> and <code>fma</code> on float lanes; a float <code>min</code> or <code>max</code>
 takes the other lane where one is NaN and orders <code>-0.0</code> below <code>0.0</code>,
 so that no result depends on the target, and an integer <code>abs</code> of the
-minimum traps. <code>v.to_bits()</code> is a float vector's encodings, a <code>Simd</code>
+minimum traps. A lane of <code>f16</code> or <code>bf16</code> rounds as its scalar does,
+each operation, each pair of a sum's tree among them, correctly
+rounded into the lane's type; such a vector has no <code>fma</code>, which would
+round twice. <code>v.to_bits()</code> is a float vector's encodings, a <code>Simd</code>
 of the unsigned integers of its lanes' width, and
 <code>Simd[f32, 4].from_bits(u)</code> the floats back. <code>Simd[T, N].from_bits(v)</code>
 takes any <code>Simd</code> of the same width in bits: the same bits under other

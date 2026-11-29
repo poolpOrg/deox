@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>f16.md</b></nav>
 <main>
 <h1 id="f16-and-bf16-a-design-sketch"><a href="#f16-and-bf16-a-design-sketch">f16 and bf16: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
 would be built" are done, and their <em>Done</em> paragraphs say what was
 built and how it is tested; the rest is not. One spelling differs from the text
 below: a float's bits are named on the type, <code>f16.to_bits(x)</code>, as
@@ -326,9 +326,38 @@ it for the other Linux architecture under both backends and runs it
 under qemu against this one's output. The amd64 path was also run
 under Rosetta on darwin/amd64.</p>
 </li>
-<li><strong>Lanes.</strong> <code>Simd[f16, N]</code> and <code>Simd[bf16, N]</code>, after docs/simd.md's
+<li>
+<p><strong>Lanes.</strong> <code>Simd[f16, N]</code> and <code>Simd[bf16, N]</code>, after docs/simd.md's
 steps 4 and 5. Test: <code>TestSimdLowerings</code> with 16-bit lanes against
-the scalar loop, in every lowering, NaN lanes included.</li>
+the scalar loop, in every lowering, NaN lanes included.</p>
+<p><em>Done.</em> <code>f16</code> and <code>bf16</code> are lane types (<code>types.IsLaneType</code>), 16
+bits a lane, so up to 32 of them. Each operation is the scalar's lane
+by lane: widened to <code>f32</code>, computed and rounded back, a comparison
+made on the widened lanes, and a float <code>reduce_sum</code>'s tree rounded at
+each pair. <code>to_bits</code> gives a <code>Simd[u16, N]</code>. In C a <code>Simd</code> of them is
+a union of a vector of <code>u16</code>, <code>v</code>, and the array <code>a</code> of <code>dx_f16</code> or
+<code>dx_bf16</code> that every lane path already reads (internal/cgen/simdhalf.go);
+the vector form widens into a vector of <code>f32</code> and rounds each lane
+back, and the portable form calls the scalar's helpers. In the IR it
+is <code>&lt;N x i16&gt;</code>: <code>fpext</code> and <code>fptrunc</code> through <code>&lt;N x half&gt;</code> on arm64,
+the runtime's conversions a lane at a time on other targets, and for
+<code>bf16</code> the shift and deox_core.h's rounding as vector integer
+instructions on every target. <code>format</code>, <code>reduce_min</code> and
+<code>reduce_max</code> go through the C builtin's bridge. Refused: <code>fma</code> on
+16-bit lanes, which would round twice (the open question below), with
+<code>a * b + c</code> or <code>f32</code> lanes as the fix. Tested by ok/simdhalf.dx,
+every operation of a <code>Simd[f16, 8]</code>, a <code>Simd[bf16, 16]</code> and a
+<code>Simd[f16, 32]</code> against its scalar code bit for bit over random bits,
+NaNs, infinities, signed zeros and subnormals included, in
+<code>TestPrograms</code>, <code>TestLLVMBackend</code> and every lowering of
+<code>TestSimdLowerings</code>, and under wasmtime (<code>TestSimdWasm</code>) and the
+other architecture's qemu (<code>TestCrossBuildRuns</code>); by
+<code>TestSimdHalfInIR</code>, which finds its functions in the IR, <code>&lt;N x half&gt;</code>
+on arm64 alone, the runtime's conversions on amd64, and no <code>bfloat</code>;
+and by err/half.dx. The amd64 path was also run under Rosetta on
+darwin/amd64, and the C unit's integer conversions under
+<code>-DDX_HALF_PORTABLE</code>.</p>
+</li>
 <li>**The FFI and <code>deox bind</code>.** A 16-bit float by value in a <code>@c</code>
 signature is <code>_Float16</code> or <code>__bf16</code> in the declaration the C backend
 writes, which the C ABIs of amd64 and arm64 pass in a vector
