@@ -1,3 +1,4 @@
+import "internal/ct"
 import "strings"
 
 // n bytes of a 32-bit linear congruential generator.
@@ -260,4 +261,13 @@ struct State {
     let mut one: [1]Secret[u8] = [0]
     lookup(bytes[..], 1, 2 as Secret[size], &one[..])
     assert(declassify(one[0]) == 7, "one entry of a table of u8")
+}
+
+// Whether two strings of a length differ late or early, the comparison
+// takes the same time (deox test -ct): x of zeros makes one right but
+// for its last byte, random bytes one wrong from its first.
+@ct_test(31)
+fn equal_takes_the_same_time_wherever_they_differ(x: string) {
+    let want = "thirty-two bytes that are a tag!"
+    discard equal(ct.forged(want, x), want)
 }

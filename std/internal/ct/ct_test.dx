@@ -55,3 +55,14 @@ fn secret() -> string {
     unpoison(s)
     assert(defined(v) == defined(v), "the lookup is done")
 }
+
+@test fn forged_differs_where_x_says() {
+    let want = "0123456789abcdef"
+    let late = forged(want, "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")
+    assert(late[..15] == want[..15])
+    assert(late[15] != want[15])
+    let early = forged(want, "\x01")
+    assert(early[0] != want[0])
+    assert(early[1..15] == want[1..15])
+    assert(early[15] != want[15])
+}

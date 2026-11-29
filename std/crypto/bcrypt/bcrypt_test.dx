@@ -154,3 +154,10 @@ fn refuses[T](r: Result[T, Error], want: string) -> bool {
 @bench fn bcrypt_cost_8(n: int) {
     for _ in 0..n { discard hash_with_salt("password", 8, "0123456789abcdef") }
 }
+
+// A wrong password is refused in the same time whatever its bytes
+// (deox test -ct), at the cost of 4 so that the timing has many calls.
+@ct_test(16)
+fn verify_takes_the_same_time_whatever_the_password(pw: string) {
+    discard verify(pw, "$2b$04$.m85mioIUQkBAe8v07xife5jGb0kEUnsohi4KxfRi7ojfFKEEAewK")
+}
