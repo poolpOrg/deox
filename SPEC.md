@@ -2594,7 +2594,8 @@ it in the order it was sent; a dial across a partition waits for the
 heal or its stop channel. The faults of `sim.Network.faults` and
 `sim.disk` are drawn from a sixth stream of the seed: a delivery that
 resets its connection (ECONNRESET at both ends, after what they hold),
-a read that returns part of what is there; and on the runtime's calls
+a read that returns part of what is there, a datagram lost on its way;
+and on the runtime's calls
 on regular files, an open, read, write or rename that fails with EIO (a
 write as often with ENOSPC), a write cut short with ENOSPC, a sync that
 fails with EIO. `sim.buggify()` is false outside the simulator and,
@@ -3534,7 +3535,8 @@ on what a peer may make it hold, each refused with its code; RFC 9002's
 loss detection, probe timeout and NewReno with pacing; `dial`,
 `listen`, `Conn` and `Stream` over UDP, a task for each socket and
 each connection, Retry under load, and streams as io.Reader and
-io.Writer that a drop resets); `websocket` (RFC 6455 over a
+io.Writer that a drop resets; and under the simulator, between two
+hosts with datagrams lost and a partition healed, for a hundred seeds); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,

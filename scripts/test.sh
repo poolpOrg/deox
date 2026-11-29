@@ -49,7 +49,7 @@ driver_android='^TestAndroidExamples$'
 driver_ios='^TestIOSExamples$'
 # SDL3 has no Android build on the runner, so the example that imports
 # its header is not built for android.
-skips_android='^TestAndroidExamples/android/(amd64|arm64)/grid: imports a C header there is none of here'
+skips_android='^TestAndroidExamples/android/(amd64|arm64)/grid: imports a C header there is none of here|^TestAndroidExamples/android/(amd64|arm64)/gtk: a GTK 4 window, which android/(amd64|arm64) has no GTK for'
 
 # The unicode tables are checked against Go's own only when both are
 # the same Unicode version.
@@ -72,14 +72,16 @@ skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic lef
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
 # Windows and not linked. examples/grid imports SDL3's headers, which
-# no Windows toolchain there has.
-skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/grid: imports a C header there is none of here|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
+# no Windows toolchain there has, and examples/gtk is a GTK 4 window.
+skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/grid: imports a C header there is none of here|^TestWindowsExamples/gtk: a GTK 4 window, which windows/amd64 has no GTK for|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
 # SDL3 is not packaged for the runner's Ubuntu; docs/games.md's step 4
 # builds it in a job of its own, which allows no skip. Ubuntu 24.04's
 # OpenSSL is 3.0, and ML-KEM and ML-DSA came with 3.5: the tests that
 # compare std/crypto/mlkem and std/crypto/mldsa with the openssl command
-# run on macOS, whose OpenSSL is Homebrew's.
-skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA'
+# run on macOS, whose OpenSSL is Homebrew's. No job installs llama.cpp,
+# which examples/llama's Q8_0 model is held to when it is there
+# (docs/tensors.md, step 7).
+skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestLlama/llama\.cpp: llama\.cpp is not installed'
 
 usage() {
 	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
@@ -294,7 +296,7 @@ job_android_emulator() {
 
 # The iOS targets (docs/mobile.md, step 5): every example built for the
 # device and the simulator with Xcode's clang.
-skips_ios='^TestIOSExamples/(ios|iossimulator)/arm64/grid: imports SDL3'
+skips_ios='^TestIOSExamples/(ios|iossimulator)/arm64/grid: imports SDL3|^TestIOSExamples/(ios|iossimulator)/arm64/gtk: a GTK 4 window, which (ios|iossimulator)/arm64 has no GTK for'
 job_ios() {
 	run_tests ios "$skips_ios" ./cmd/deox -timeout 20m -run "$driver_ios"
 }

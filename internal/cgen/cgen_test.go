@@ -1708,6 +1708,17 @@ func TestSeparateCompilation(t *testing.T) {
 	}
 }
 
+// llamaWant and llamaQ8Want are what examples/llama prints for
+// llamaPrompt over the tiny model of llamaGGUF, in F32 and in Q8_0
+// (TestLlama, docs/tensors.md step 7).
+const llamaWant = "prompt: 293 116 257 273 264 265 264 32 262 258 277 264 44 286 32 275 39 115 32 52 50\n" +
+	"tokens: 34 218 255 44 205 77 127 119 279 110 234 191 78 255 44 42\n" +
+	`text: "\xda\xff,\xcdM\x7fw in\xea\xbfN\xff,*` + "\n"
+
+const llamaQ8Want = "prompt: 293 116 257 273 264 265 264 32 262 258 277 264 44 286 32 275 39 115 32 52 50\n" +
+	"tokens: 34 218 255 44 205 149 278 284 35 226 279 39 10 77 174 70\n" +
+	`text: "\xda\xff,\xcd\x95ou h#\xe2 i'\nM\xaeF` + "\n"
+
 // clangPath is the clang that compiles IR: $DEOX_CLANG, else clang.
 func clangPath() string {
 	if c := os.Getenv("DEOX_CLANG"); c != "" {
@@ -1742,8 +1753,16 @@ func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 		// Where OpenSSL is when the system keeps none (macOS), as
 		// compileC and the driver look for it.
 		args = append(args, target.HostLibraryFlags(libs)...)
-		for _, l := range libs {
-			args = append(args, "-l"+l)
+		// pkg-config's and frameworks' lines as compileC passes them.
+		pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+		if err != nil {
+			return err.Error()
+		}
+		args = append(args, pkgCFlags...)
+		for _, a := range linkArgs {
+			if a != "-lm" {
+				args = append(args, a)
+			}
 		}
 		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
 			return fmt.Sprintf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
