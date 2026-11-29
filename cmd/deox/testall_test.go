@@ -156,3 +156,28 @@ func TestTestTree(t *testing.T) {
 		t.Errorf("deox test -p 0: exit %d: %s", code, errs)
 	}
 }
+
+// TestTestTreeTimes checks that -ct and -cttime reach each package's
+// run under DIR/...: a timing test that stops at the first difference
+// passes as a test and fails once timed.
+func TestTestTreeTimes(t *testing.T) {
+	t.Parallel()
+	cache, root := t.TempDir(), t.TempDir()
+	src := "@ct_test(256)\nfn stops_at_the_first_difference(input: string) {\n    let mut i: size = 0\n    while i < 256 && input[i] == 0 {\n        i += 1\n    }\n    assert(!(i == 255 && input[255] == 1), \"a difference in the last byte alone\")\n}\n"
+	for name, text := range map[string]string{"deox.mod": "module example.com/timed\n", "early/early_test.dx": src, "early/early.dx": "pub fn one() -> int {\n    return 1\n}\n"} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, errs, code := cli(t, cache, root, "", "test", "./..."); code != 0 {
+		t.Fatalf("deox test ./..., untimed: exit %d\n%s%s", code, out, errs)
+	}
+	out, errs, code := cli(t, cache, root, "", "test", "-ct", "-cttime=2s", "./...")
+	if code != 1 || !strings.Contains(out, "ct stops_at_the_first_difference") {
+		t.Fatalf("deox test -ct ./...: exit %d, and the timing test was not timed and failed\n%s%s", code, out, errs)
+	}
+}
