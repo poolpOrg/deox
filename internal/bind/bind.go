@@ -152,9 +152,11 @@ func decodeOrdered(dec *json.Decoder) (any, error) {
 }
 
 // files walks v in the order clang wrote it and gives each top-level
-// declaration of root the file its location is in.
-func files(root *node) map[*node]string {
+// declaration of root the file its location is in, and each file the
+// file that first included it.
+func files(root *node) (map[*node]string, map[string]string) {
 	out := map[*node]string{}
+	from := map[string]string{}
 	cur := ""
 	var walk func(v any)
 	walk = func(v any) {
@@ -168,6 +170,9 @@ func files(root *node) map[*node]string {
 				if k == "file" {
 					if s, ok := v.vals[i].(string); ok {
 						cur = s
+						if inc := v.obj("includedFrom"); inc != nil && from[s] == "" {
+							from[s] = inc.str("file")
+						}
 					}
 					continue
 				}
@@ -188,7 +193,7 @@ func files(root *node) map[*node]string {
 			}
 		}
 	}
-	return out
+	return out, from
 }
 
 type record struct {
@@ -270,6 +275,7 @@ type binder struct {
 	opts     Options
 	header   string
 	dir      string             // opts.Dir, absolute and ending in a separator
+	parts    map[string]bool    // the files of the header's own declarations (ours)
 	records  map[string]*record // by tag name: "struct x" and "union x"
 	enums    map[string]*enum   // by tag name, or the typedef's for an anonymous one
 	typedefs map[string]*typedef
@@ -337,7 +343,9 @@ func Bind(opts Options, w io.Writer) error {
 }
 
 // ours says whether a file is one whose declarations are bound: the
-// header, the headers under a directory named after it, foo/ for
+// header, the pieces it includes that declare what it does (glibc's
+// bits/mathcalls.h for math.h, Apple's _stdlib.h for stdlib.h), the
+// headers under a directory named after it, foo/ for
 // foo.h, where a library keeps the rest, and those under opts.Dir.
 func (b *binder) ours(file string) bool {
 	if b.opts.All {
@@ -346,7 +354,7 @@ func (b *binder) ours(file string) bool {
 	if file == "" {
 		return false
 	}
-	if file == b.header {
+	if file == b.header || b.parts[file] {
 		return true
 	}
 	sub := strings.TrimSuffix(b.header, filepath.Ext(b.header)) + string(filepath.Separator)
@@ -358,7 +366,14 @@ func (b *binder) named(name string) bool {
 }
 
 func (b *binder) collect(root *node) {
-	where := files(root)
+	where, from := files(root)
+	b.parts = map[string]bool{}
+	own := filepath.Join(filepath.Dir(b.header), "_"+filepath.Base(b.header))
+	for file, inc := range from {
+		if inc == b.header && (file == own || strings.Contains(filepath.ToSlash(file), "/bits/")) {
+			b.parts[file] = true
+		}
+	}
 	anon := map[string]string{} // id of an anonymous tag -> the typedef that names it
 	for _, d := range root.inner() {
 		if d.str("kind") != "TypedefDecl" {
