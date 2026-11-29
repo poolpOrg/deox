@@ -171,3 +171,26 @@ fn kind(e: Error) -> string {
     let (a, _) = generate()
     for _ in 0..n { discard public_key(a) }
 }
+
+// The time of a public key does not depend on the secret, nor that of
+// a shared secret on the secret or on the peer's key (deox test -ct).
+@ct_test(32)
+fn public_key_takes_the_same_time(secret: string) -> Result[(), Error] {
+    discard public_key(secret)?
+    return Ok
+}
+
+@ct_test(32)
+fn shared_takes_the_same_time_whatever_the_secret(secret: string) -> Result[(), Error] {
+    discard shared(secret, "\x09\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")?
+    return Ok
+}
+
+// The first byte is set, so that the fixed class is the point u = 9
+// and not zeros, a point of low order: whether a key is refused is
+// public, and the test is of the time of the ones that are not.
+@ct_test(32)
+fn shared_takes_the_same_time_whatever_the_peer(peer: string) -> Result[(), Error] {
+    discard shared("a secret of thirty-two bytes....", "\x09" + peer[1..])?
+    return Ok
+}

@@ -13,6 +13,26 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-29, aes, curve25519, x25519 and ed25519 over secrets
+
+docs/secrets.md, step 7. The machine was too loaded (load average 40
+to 150) for times, so this counts instructions retired, which load
+does not change (`/usr/bin/time -l` on the M4 Pro). The program makes
+2000 X25519 shared secrets and 2000 Ed25519 signatures and encrypts
+3.2 MiB with AES-256-CTR. The rows are main before the step, the step,
+and the step with the wipe of a local written as an inlined memset
+rather than a call of `dx_rt_wipe` (its own change).
+
+| backend | before | over secrets | and the inlined wipe |
+|---|---:|---:|---:|
+| C | 1,743,034,704 | 2,118,557,151 (+21.5%) | 1,866,797,553 (+7.1%) |
+| LLVM | 1,913,716,937 | 2,241,557,637 (+17.1%) | 2,019,365,131 (+5.5%) |
+
+Most of what the step adds is the wipe of the field elements that
+every function of curve25519 holds in locals, some three thousand per
+ladder. What is left with the inlined wipe is those stores, the value
+barriers, and comparisons made by arithmetic.
+
 ## 2026-11-29, mandelbrot and nbody over Simd
 
 `bench/mandelbrot/simd` and `bench/nbody/simd` are the two programs

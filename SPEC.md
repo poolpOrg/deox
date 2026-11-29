@@ -1997,9 +1997,15 @@ the rules constant-time code is written by (docs/secrets.md):
   `T.truncate(s)`; a narrowing `T(s)`, `T.saturate(s)` and `U(s)` of
   the secret's own `U` are errors.
 - A public `T` is taken as a `Secret[T]` where one is wanted, as an
-  operand beside a secret, an argument, a field or a `let`. A secret
-  is never given where a public value is wanted, and is never
-  formatted.
+  operand beside a secret, an argument, a field or a `let`, and so is
+  an array `[N]T` where a `[N]Secret[T]` is wanted, which is copied. A
+  slice is not, nor an array passed `mut`: what they view stays
+  public. A secret is never given where a public value is wanted, and
+  is never formatted.
+- At build time (a `const`, docs/consteval.md) a secret is evaluated
+  as the integer it holds, its comparisons as masks, and `declassify`
+  and `subtle.barrier` give their argument: a constant computed by
+  arithmetic over secrets is a constant.
 - `Secret[T]` is `trivial`, `copyable` and `shareable`, and not
   `equatable`, `ordered`, `hashable`, `numeric` or `formattable`: a
   `List`, a `chan` or an `Option` holds one, a `Map` key cannot be one,
@@ -2024,9 +2030,11 @@ secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, `@ct_test` (§8.5). `poly1305` is written over secrets, with
-two `declassify` calls; the library's other constant-time packages
-are not yet (docs/secrets.md, steps 7 and 8).
+time, `@ct_test` (§8.5). `poly1305`, the bitsliced `aes`,
+`curve25519`, `x25519` and `ed25519`'s signing are written over
+secrets, and each package's doc counts its `declassify` calls;
+`chacha20` is not yet, nor are secrets in foreign declarations
+(docs/secrets.md, steps 7 and 8).
 
 ## 5. Strings
 
