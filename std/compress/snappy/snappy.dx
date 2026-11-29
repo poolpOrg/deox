@@ -1,0 +1,243 @@
+// Snappy: Google's block format, the bare compressed data that Parquet,
+// LevelDB and Cassandra store, and what snappy::Compress makes. A block
+// is the length of what it holds, as a varint, then literals and copies
+// of what came before.
+//
+//   let packed = snappy.encode(data)
+//   let data = snappy.decode(packed)?
+//
+// The framing format of .sz files, with its chunks and checksums, is
+// not here: nothing in std writes or reads it yet.
+//
+// Nothing here trusts its input: a malformed block is an Error that
+// names the byte at fault, the output is never longer than the length
+// the block states, and decode stops at default_max_output, 1 GiB, or
+// at the cap decode_max is given, before it allocates. Compression is
+// the reference's: a hash table of four-byte sequences over blocks of
+// 64 KiB, matches never reaching across one.
+
+import "encoding/binary"
+import "strings"
+
+/// The most output decode produces before giving up with TooLarge:
+/// 1 GiB.
+pub let default_max_output: size = 1073741824
+
+/// Why data could not be decoded.
+pub enum Error {
+    /// The data breaks the format at byte at of the input.
+    Corrupt(at: size, why: string)
+    /// The block states a length past the limit.
+    TooLarge(length: u64, limit: size)
+}
+
+/// The error as one line starting with "snappy: ".
+pub fn (e: Error) message() -> string {
+    return match e {
+        Corrupt(at, why)      => f"snappy: {why} (at byte {at})"
+        TooLarge(length, max) => f"snappy: the block holds {length} bytes, past the limit of {max}; pass a larger one to decode_max"
+    }
+}
+
+fn corrupt[T](at: size, why: string) -> Result[T, Error] {
+    return Err(Corrupt(at: at, why: why.copy()))
+}
+
+// The varint at the start of data and the bytes it takes.
+fn preamble(data: string) -> Result[(u64, size), Error] {
+    let mut v: u64 = 0
+    let mut shift: u64 = 0
+    for i in 0..5 as size {
+        if i >= data.len() { return corrupt(i, "the data ends inside the length") }
+        let b = data[i] as u64
+        if i == 4 && b > 15 { return corrupt(i, "a length past 32 bits") }
+        v = v | ((b & 127) << shift)
+        if b < 128 { return Ok((v, i + 1)) }
+        shift += 7
+    }
+    return corrupt(4, "a length past 32 bits")
+}
+
+/// The length of what a block holds, as it states it, without decoding
+/// it.
+pub fn decoded_len(data: string) -> Result[size, Error] {
+    let (n, _) = preamble(data)?
+    return Ok(n as size)
+}
+
+/// The data a block holds, at most default_max_output bytes of it.
+pub fn decode(data: string) -> Result[string, Error] {
+    return decode_max(data, default_max_output)
+}
+
+/// The data a block holds; TooLarge, before anything is allocated,
+/// when the block states more than max bytes.
+pub fn decode_max(data: string, max: size) -> Result[string, Error] {
+    let (want, start) = preamble(data)?
+    if want > max as u64 { return Err(TooLarge(length: want, limit: max)) }
+    let total = want as size
+    let mut out = strbuf.with_capacity(total)
+    let n = data.len()
+    let mut p = start
+    while p < n {
+        let tag = data[p] as size
+        let at = p
+        p += 1
+        match tag & 3 {
+            0 => {
+                let mut len = (tag >> 2) + 1
+                if len > 60 {
+                    // 61 to 64: the length less one in 1 to 4 bytes.
+                    let k = len - 60
+                    if n - p < k { return corrupt(at, "the data ends inside a literal's length") }
+                    len = 0
+                    for j in 0..k { len = len | ((data[p + j] as size) << (8 * j)) }
+                    len += 1
+                    p += k
+                }
+                if len > n - p { return corrupt(at, "a literal runs past the end of the data") }
+                if len > total - out.len() { return corrupt(at, "more data than the block states") }
+                out.push(data[p..p + len])
+                p += len
+            }
+            _ => {
+                let (len, offset) = match tag & 3 {
+                    1 => {
+                        if n - p < 1 { return corrupt(at, "the data ends inside a copy") }
+                        let o = ((tag >> 5) << 8) | data[p] as size
+                        p += 1
+                        (((tag >> 2) & 7) + 4, o)
+                    }
+                    2 => {
+                        if n - p < 2 { return corrupt(at, "the data ends inside a copy") }
+                        let o = binary.u16_le(data, p) as size
+                        p += 2
+                        ((tag >> 2) + 1, o)
+                    }
+                    _ => {
+                        if n - p < 4 { return corrupt(at, "the data ends inside a copy") }
+                        let o = binary.u32_le(data, p) as size
+                        p += 4
+                        ((tag >> 2) + 1, o)
+                    }
+                }
+                if offset == 0 { return corrupt(at, "a copy at offset zero") }
+                if offset > out.len() { return corrupt(at, "a copy reaches before the start of the data") }
+                if len > total - out.len() { return corrupt(at, "more data than the block states") }
+                // A copy that reaches into what it writes repeats it.
+                out.copy_within(out.len() - offset, len)
+            }
+        }
+    }
+    if out.len() != total { return corrupt(n, f"the block holds {out.len()} bytes where it states {total}") }
+    return Ok(out.into_string())
+}
+
+// The block size of the reference: matches stay within one.
+let block_size: size = 65536
+
+fn push_literal(out: mut strbuf, s: string) {
+    let n = s.len() - 1
+    if n < 60 {
+        out.push_byte((n << 2) as u8)
+    } else if n < 256 {
+        out.push_byte(60 << 2)
+        out.push_byte(n as u8)
+    } else {
+        // Literals are no longer than a block, so two bytes hold one.
+        out.push_byte(61 << 2)
+        out.push_byte(u8.truncate(n))
+        out.push_byte(u8.truncate(n >> 8))
+    }
+    out.push(s)
+}
+
+// One copy of 4 to 64 bytes: a 1-byte offset where it fits.
+fn push_copy(out: mut strbuf, offset: size, len: size) {
+    if len < 12 && offset < 2048 {
+        out.push_byte(u8.truncate(((offset >> 8) << 5) | ((len - 4) << 2) | 1))
+        out.push_byte(u8.truncate(offset))
+    } else {
+        out.push_byte(u8.truncate(((len - 1) << 2) | 2))
+        out.push_byte(u8.truncate(offset))
+        out.push_byte(u8.truncate(offset >> 8))
+    }
+}
+
+// A match of any length, as copies of at most 64 bytes, the last never
+// shorter than 4.
+fn push_match(out: mut strbuf, offset: size, len: size) {
+    let mut rest = len
+    while rest >= 68 {
+        push_copy(&out, offset, 64)
+        rest -= 64
+    }
+    if rest > 64 {
+        push_copy(&out, offset, 60)
+        rest -= 60
+    }
+    push_copy(&out, offset, rest)
+}
+
+// Compresses buf[from..to), one block, onto out.
+fn pack(out: mut strbuf, buf: string, from: size, to: size, table: mut List[u32]) {
+    for i in 0..table.len() { table[i] = 0 }
+    let mut anchor = from
+    // The reference starts no match within 15 bytes of the end.
+    if to - from >= 17 {
+        let stop = to - 15
+        let mut i = from + 1
+        let mut skip: size = 32
+        while i < stop {
+            let v = binary.u32_le(buf, i)
+            let h = (u32.wrapping_mul(v, 0x1e35a7bd) >> 18) as size
+            let cand = table[h] as size
+            table[h] = (i - from) as u32
+            if cand == 0 || binary.u32_le(buf, from + cand) != v {
+                // The longer nothing matches, the faster the steps.
+                i += skip >> 5
+                skip += 1
+                continue
+            }
+            let c = from + cand
+            if i > anchor { push_literal(&out, buf[anchor..i]) }
+            let len = 4 + strings.common_prefix(buf[c + 4..to], buf[i + 4..to])
+            push_match(&out, i - c, len)
+            i += len
+            anchor = i
+            skip = 32
+            if i < stop {
+                let k = i - 1
+                let kv = binary.u32_le(buf, k)
+                table[(u32.wrapping_mul(kv, 0x1e35a7bd) >> 18) as size] = (k - from) as u32
+            }
+        }
+    }
+    if anchor < to { push_literal(&out, buf[anchor..to]) }
+}
+
+/// The block that holds data: its length, then literals and copies.
+/// data is shorter than 4 GiB.
+pub fn encode(data: string) -> string {
+    if data.len() > 0xFFFFFFFF { panic("snappy: a block holds less than 4 GiB") }
+    let mut out = strbuf.with_capacity(32 + data.len() + data.len() / 6)
+    let mut n = data.len()
+    while n >= 128 {
+        out.push_byte(u8.truncate(n | 128))
+        n = n >> 7
+    }
+    out.push_byte(n as u8)
+    let mut table = List.filled(16384, 0 as u32)
+    let mut from: size = 0
+    while from < data.len() {
+        let to = if data.len() - from > block_size { from + block_size } else { data.len() }
+        pack(&out, data, from, to, &table)
+        from = to
+    }
+    return out.into_string()
+}
+
+/// The most bytes encode makes of n: the reference's bound.
+pub fn max_encoded_len(n: size) -> size {
+    return 32 + n + n / 6
+}
