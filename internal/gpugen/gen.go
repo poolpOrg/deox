@@ -123,7 +123,7 @@ type gen struct {
 	funcs   map[*types.Func]uint32
 	pending []*types.Func
 	fn      *fnState
-	group   int // the kernel's @kernel(workgroup: N), 0 for none
+	group   int // the kernel's `@kernel(workgroup: N)`, 0 for none
 }
 
 // buffer is a slice parameter's storage buffer, or a shared
