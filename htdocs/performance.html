@@ -45,7 +45,7 @@
     <li><a href="#memory">No tracing collector</a></li>
     <li><a href="#arenas">Arenas</a></li>
     <li><a href="#tasks">Stackful tasks</a></li>
-    <li><a href="#simd">SIMD</a></li>
+    <li><a href="#simd">SIMD and the GPU</a></li>
     <li><a href="#compile-time">Work done when built</a></li>
     <li><a href="#backends">Two backends</a></li>
     <li><a href="#roadmap">On the roadmap</a></li>
@@ -147,7 +147,7 @@
 </section>
 
 <section class="persona" id="simd">
-  <h2 class="h2"><span>07</span> SIMD</h2>
+  <h2 class="h2"><span>07</span> SIMD and the GPU</h2>
   <span class="tag strong">Today</span>
   <ul class="claims">
 <li class="claim"><h4>Vectors that mean the same on every target.</h4><p><code>Simd[T, N]</code> and <code>Mask[T, N]</code> are plain values, with operators, loads and stores, shuffles and reductions. Their lanes still trap on overflow, and a load the loop proves in bounds costs no check. The C backend writes GNU C vectors, or a portable loop where the compiler has none; the LLVM backend writes LLVM vectors.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// Eight lanes at a time; each load is one bounds check, proven here.
@@ -159,6 +159,13 @@ fn dot(xs: []f32, ys: []f32) -&gt; f32 {
         i += 8
     }</pre><p><code>bench/mandelbrot/simd</code> counts four pixels at once: on an Apple M5 under load, 246 ms against the scalar program's 879 under the C backend, and 4.5 times C's speed. <code>bench/nbody/simd</code> gains nothing: three coordinates in four lanes waste one, and a strict IEEE <code>sqrt</code> rules out the approximation that would win.</p><p class="src">Source: <a href="docs/simd.html">docs/simd.md</a> · <a href="bench/RESULTS.html#2026-11-29-mandelbrot-and-nbody-over-simd">bench/RESULTS.md, mandelbrot and nbody over Simd</a></p></li>
 <li class="claim"><h4>Code chosen by the CPU it runs on.</h4><p><code>-cpu=x86-64-v3</code> builds for a level of x86-64, and <code>@clones("x86-64-v2", "x86-64-v3", "x86-64-v4")</code> compiles a function for each and picks one at run time. A <code>wasi/wasm32</code> build gets <code>simd128</code>. ChaCha20 runs four blocks at once on NEON and SSE2.</p><p class="src">Source: <a href="docs/simd.html#how-it-would-be-built">docs/simd.md, steps 6 to 9</a></p></li>
+<li class="claim"><h4>A matrix product on the GPU, written in deox.</h4><p>A <code>@kernel</code> function in workgroups of 256, each a 16 by 16 block of the product through two tiles of shared memory, is compiled to SPIR-V and run through Vulkan. <code>gpu.cpu()</code> runs the same kernel as the reference: at 256 by 256 the device's product equals it bit for bit.</p><div class="tbl"><table>
+<thead><tr><th>n by n, ms</th><th>Simd, processor</th><th>Radeon 8060S</th></tr></thead>
+<tbody>
+<tr><td>512</td><td>37</td><td>1</td></tr>
+<tr><td>1024</td><td>252</td><td>12</td></tr>
+<tr><td>2048</td><td>1751</td><td>94</td></tr>
+</tbody></table></div><p class="figure">2026-11-29, an AMD Ryzen AI Max and its Radeon 8060S under RADV, on Linux; the device's best of three dispatches, without the uploads, against std/tensor's <code>Simd</code> kernel.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-29-a-matrix-product-on-a-gpu-through-workgroups">bench/RESULTS.md, a matrix product on a GPU</a> · <a href="docs/gpu.html#how-it-would-be-built">docs/gpu.md, step 7</a></p></li>
   </ul>
 </section>
 

@@ -1,7 +1,7 @@
 // Snippets for the "Mathematicians" section of personas.html.
 // htdocs/check.py runs `deox check` on this file.
-import "literal"
 import "math/bigint"
+import "math/complex"
 import "math/rational"
 
 fn main() -> Result[(), Error] {
@@ -11,9 +11,11 @@ fn main() -> Result[(), Error] {
     return Ok
 }
 
-// Exact: + calls Rational's add, and 1/3 + 1/6 is 1/2.
-fn thirds() -> Result[rational.Rational, Error] {
-    return Ok(rational.parse("1/3")? + rational.parse("1/6")?)
+// Exact: 1/3 is a third, converted when the program is built, and
+// the 2 in r * 2 is a Rational too.
+fn thirds() -> bool {
+    let r: rational.Rational = 1 / 3
+    return r * 2 + r == 1
 }
 
 // A type parameter bounded by numeric is a number: T() is its zero.
@@ -23,26 +25,9 @@ fn total[T: numeric](xs: []T) -> T {
     return s
 }
 
-// A literal takes the type beside it, converted when the program is
-// built: big * 3 is big.mul(3), and big == 0 is big.equals(0).
-fn huge() -> bool {
-    let big: Big = 1 << 200
-    return big * 3 == 0
-}
-
-struct Big {
-    x: bigint.Int
-}
-
-pub fn Big.from_literal(lit: literal.Integer) -> Result[Big, bigint.Error] {
-    let x = bigint.parse(lit.digits)?
-    return Ok(Big{ x: if lit.neg { x.neg() } else { x } })
-}
-
-fn (a: Big) mul(b: Big) -> Big {
-    return Big{ x: a.x.mul(b.x) }
-}
-
-fn (a: Big) equals(b: Big) -> bool {
-    return a.x.equals(b.x)
+// Big integers and complex numbers are written as numbers too.
+fn literals() -> bool {
+    let p: bigint.Int = (1 << 255) - 19
+    let z: complex.Complex[f64] = 2.5
+    return p.is_prime() && z * z + 1 == 7.25
 }
