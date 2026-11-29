@@ -91,13 +91,20 @@ pub struct Limits {
     /// The most frames that carry nothing and end nothing taken in ten
     /// seconds.
     pub max_empty: int
+    /// A server's: the least time a client may leave between two PINGs
+    /// while the server has sent it nothing, as gRPC's keepalive
+    /// enforcement has it. A PING sooner is a strike, the server's
+    /// headers or data clear them, and past two strikes the connection
+    /// is closed with ENHANCE_YOUR_CALM, "too many pings". Zero for no
+    /// limit but max_control's.
+    pub min_ping_interval: time.Duration
 }
 
 /// The limits of server() and client(): 100 streams, header blocks of
 /// 64 KiB, a window of 1 MiB, and in any ten seconds 200 resets, 1000
-/// control frames and 100 empty frames.
+/// control frames and 100 empty frames; no least time between PINGs.
 pub fn limits() -> Limits {
-    return Limits{ max_streams: 100, max_header_list: 65536, window: 1048576, max_resets: 200, max_control: 1000, max_empty: 100 }
+    return Limits{ max_streams: 100, max_header_list: 65536, window: 1048576, max_resets: 200, max_control: 1000, max_empty: 100, min_ping_interval: 0 as time.Duration }
 }
 
 /// How a server reads and how long it waits.
