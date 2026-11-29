@@ -35,9 +35,8 @@
 <main>
 <h1 id="a-repl-a-design-sketch"><a href="#a-repl-a-design-sketch">A REPL: a design sketch</a></h1>
 <p>Status: a sketch, not a decision; steps 1 to 6 of "How it would be
-built" are done, but for <code>^C</code> while an input runs and Jupyter in CI,
-and their <em>Done</em>
-paragraphs say what was built and how it is tested. It is
+built" are done, and their <em>Done</em> paragraphs say what was built and
+how it is tested. It is
 written to find out whether a compiled language with ownership can
 offer <code>deox repl</code>: evaluate declarations, statements and expressions
 one input at a time, keep what they define, and show each value with
@@ -251,9 +250,10 @@ and which input defined it. Nothing is run again by itself: an input
 may have written a file or sent a request, and repeating it is the
 user's choice. <code>:replay</code> runs the dropped inputs again, in order, for
 a session where that is safe.</p>
-<p>An interrupt while an input runs (<code>^C</code>) goes to the host. What it does
-there is an open question (below); at the prompt it clears the input
-being typed, as a shell does.</p>
+<p>An interrupt while an input runs (<code>^C</code>) goes to the host, and ends
+it: the session restarts as after a panic, and <code>:replay</code> brings the
+values back. At the prompt it clears the input being typed, as a shell
+does.</p>
 <h2 id="the-fast-path"><a href="#the-fast-path">The fast path</a></h2>
 <p>The compile-time evaluator answers some inputs without a C compiler:
 <code>2 + 3 * 4</code>, <code>crc32_table()[7]</code>, <code>u64.max / 3</code>, any expression or <code>let</code>
@@ -466,8 +466,7 @@ declarations loaded again, the gone values named; <code>:replay</code>; <code>^C
 as the open question below settles it. Test: a panic in the middle
 of a session, the message for a gone value, <code>:replay</code> of a session
 that prints.</p>
-<p><em>Done</em>, but for what <code>^C</code> does while an input runs, which waits on
-the open question below (asked on #82). A host that ends, by a panic
+<p><em>Done.</em> A host that ends, by a panic
 or a signal, leaves the session with its declarations and none of
 its values: the driver says <code>the session restarted:</code>, names the
 values that were live, and keeps the inputs of statements it had
@@ -489,8 +488,12 @@ than shown. At a terminal the driver takes <code>SIGINT</code>: at the prompt
 it drops the input being typed and asks again; while an input runs
 it is the host's, which has the terminal's process group and ends
 by the signal's default action, so the session restarts as after a
-panic, and the driver drops its own copy. Which of the two answers
-of the open question that should be is left to it.</p>
+panic, and the driver drops its own copy. That is the answer the
+author chose on #82 for the open question below: ending the host
+stops any input, a loop that never checks a context included, and
+the restart says what is gone and <code>:replay</code> brings it back.
+Cancelling the input's task first, with a second <code>^C</code> ending the
+host, may come later.</p>
 <p>Tests: <code>TestRestart</code> in <code>internal/repl</code>, three sessions with a
 panic in the middle, the panic's trace left out of what is
 compared: the gone values named, a declaration kept and called, a
@@ -587,7 +590,10 @@ the values the host never received.</p>
 <p>**<code>deox repl -json</code> and the Jupyter kernel.** Test: the protocol in
 <code>internal/repl</code>; the kernel driven by <code>jupyter_client</code> when it is
 installed, a skip saying so otherwise, and CI installing it.</p>
-<p><em>Done</em>, but for CI installing Jupyter, which is asked on #82.
+<p><em>Done.</em> CI installs <code>jupyter_client</code> and <code>ipykernel</code> in the
+<code>driver</code> job, pinned in <code>scripts/ci-jupyter.txt</code> and cached as
+<code>scripts/ci-requirements.txt</code>'s modules are, as the author chose on
+#82.
 <code>deox repl -json</code> is <code>RunJSON</code> (<code>internal/repl/json.go</code>): one JSON
 object a line each way. A request is <code>{"input": TEXT}</code>, a cell,
 whose lines are read as typed ones are, so a cell may hold a
@@ -623,8 +629,8 @@ with the driver it built: the client on a cell, an error, a
 command, an interrupt of a loop followed by <code>:replay</code>, and the end
 of the session; and the kernel through <code>jupyter_client</code>, a cell's
 streams and result and a cell with an error, skipped, saying so,
-where <code>jupyter_client</code> and <code>ipykernel</code> are not installed, as they
-are not in CI yet.</p>
+where <code>jupyter_client</code> and <code>ipykernel</code> are not installed. That skip
+is <code>TestJupyter</code>'s own, which CI does not allow.</p>
 </li>
 <li><strong>Windows.</strong> A DLL cannot leave symbols undefined: the host exports
 an import library that each input links against. Test: the step 2
@@ -632,10 +638,11 @@ sessions under the Windows job.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li><strong>Interrupting an input.</strong> <code>^C</code> while an input loops forever: end
-the host (the session's values are lost, as after a panic), or
-cancel the input's task (docs/scopes.md), which only a task that
-checks its context notices. A second <code>^C</code> could end the host.</li>
+<li><strong>Interrupting an input.</strong> Settled on #82: <code>^C</code> while an input
+runs ends the host, and the session's values are lost, as after a
+panic. Cancelling the input's task first (docs/scopes.md), which
+only a task that checks its context notices, with a second <code>^C</code>
+ending the host, may come later.</li>
 <li><strong>Line editing.</strong> History and editing want a terminal in raw mode;
 the module has no dependency, and <code>rlwrap deox repl</code> works today.
 Whether the driver grows its own line editor, and completion from
