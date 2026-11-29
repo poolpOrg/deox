@@ -296,3 +296,63 @@ fn match_on_a_task(g: own Grammar, text: own string, out: own chan bool) {
     }
     assert(yes == 2, "two of four")
 }
+
+// The benchmark of docs/parsers.md, step 5: the JSON grammar against
+// std/encoding/json on one document, 20 000 objects in 1.6 MB, with
+// `deox test -bench std/peg`.
+fn bench_doc(n: size) -> string {
+    let mut sb = strbuf()
+    sb.push("[")
+    for i in 0..n {
+        if i > 0 { sb.push(",\n") }
+        sb.push(f"{{\"id\": {i}, \"name\": \"item {i}\", \"tags\": [\"a\", \"b\"], \"ok\": true, \"w\": {i}.5}}")
+    }
+    sb.push("]")
+    return sb.into_string()
+}
+
+// The fewest steps a parse of text takes: the budget it needs.
+fn least_steps(g: Grammar, text: string) -> size {
+    let mut lo: size = 1
+    let mut hi: size = 1000 * text.len() + 100000
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if let Ok(_) = g.parse(text, max_steps: mid) { hi = mid } else { lo = mid + 1 }
+    }
+    return lo
+}
+
+@test fn a_parse_takes_steps_in_proportion_to_its_input() {
+    // No memoization: the machine's steps per byte stay the same as the
+    // input grows, for JSON and for nested and flat expressions.
+    let g = must(json_grammar)
+    let small = bench_doc(10)
+    let big = bench_doc(2000)
+    let (s, b) = (least_steps(g, small) / small.len(), least_steps(g, big) / big.len())
+    assert(s <= 8 && b <= 8, f"json: {s} and {b} steps a byte")
+    let e = must("E <- %prec(_O; '+' '-'; '*' '/')\n_O <- _ ([0-9]+ / '(' E ')') _\n_ <- ' '*")
+    let mut flat = strbuf()
+    let mut deep = strbuf()
+    for i in 0..1000 {
+        if i > 0 { flat.push(" + ") }
+        flat.push(f"{i} * 3 - 1")
+        deep.push("(")
+    }
+    deep.push("1")
+    for _ in 0..1000 { deep.push(")") }
+    let (f, d) = (flat.into_string(), deep.into_string())
+    let fs = least_steps(e, f) / f.len()
+    let ds = least_steps(e, d) / d.len()
+    assert(fs <= 12 && ds <= 30, f"expressions: {fs} steps a byte flat, {ds} nested")
+}
+
+@bench fn encoding_json_parse(n: int) {
+    let d = bench_doc(20000)
+    for _ in 0..n { discard json.parse(d) }
+}
+
+@bench fn peg_json_parse(n: int) {
+    let g = must(json_grammar)
+    let d = bench_doc(20000)
+    for _ in 0..n { discard g.parse(d) }
+}

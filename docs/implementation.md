@@ -35,9 +35,10 @@ the [README](../README.md) and the [tutorial](tutorial/README.md).
   hashed by a pool of tasks and checked against a list), `md.dx` (a subset of
   Markdown to HTML, scanned by byte) and `maze.dx` (a maze carved from a
   seed and solved with A* over a heap, checked by a breadth-first
-  search); each has a `selftest`. Twelve more of the same kind:
-  `calc.dx`, `csv.dx`, `tpl.dx` (parsing: a Pratt calculator, a CSV
-  query tool, a template engine over JSON), `chat.dx`, `pipe.dx`,
+  search); each has a `selftest`. Thirteen more of the same kind:
+  `calc.dx`, `csv.dx`, `tpl.dx`, `mini.dx` (parsing: a Pratt
+  calculator, a CSV query tool, a template engine over JSON, a small
+  language from a std/peg grammar compiled at build time), `chat.dx`, `pipe.dx`,
   `fetch.dx` (tasks and sockets: a chat broker, a cancellable pipeline,
   an HTTP checker with retries), `lru.dx`, `sim.dx`, `big.dx` (generic
   containers on counted handles, a discrete-event simulation, big
