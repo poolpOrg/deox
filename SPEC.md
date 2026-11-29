@@ -2571,11 +2571,12 @@ that the schedule repeats and what the C code did need not.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
-never more than `DEOX_MAX_THREADS` (256) besides the poller's and the
-timer's. At the limit a call keeps its worker, as every call did before
-this existed, until a thread is free. A call that computes in C for a
-long time is given up like one that sleeps, so a program can run more
-threads than it has workers for a while; the limit is what bounds it.
+never more than `DEOX_MAX_THREADS` (256) besides the first thread's,
+the poller's and the timer's. At the limit a call keeps its worker, as
+every call did before this existed, until a thread is free. A call that
+computes in C for a long time is given up like one that sleeps, so a
+program can run more threads than it has workers for a while; the limit
+is what bounds it.
 
 What a task may assume about threads: nothing between two foreign
 calls, and one thread for the length of a call. A task runs on
@@ -4780,8 +4781,8 @@ later steps.
   not move it. An input with an error leaves the session as it was; a
   declaration replaces the earlier one of its name when the session
   still checks with it. Errors are at the input's line and column,
-  `[n]:L:C`. On Linux, macOS and the BSDs the inputs are run, in a
-  host process that holds the session's values: each input of
+  `[n]:L:C`. On Linux, macOS, the BSDs and Windows the inputs are
+  run, in a host process that holds the session's values: each input of
   statements is a function whose parameters are the values of earlier
   inputs that it sees, `let mut` ones as `mut` and the others
   borrowed, compiled at `-O0` into a shared object the host loads; it
@@ -4818,10 +4819,12 @@ later steps.
   kernel (editors/jupyter): JSON requests and replies, one a line,
   the program's output among the replies (docs/repl.md, step 6).
   `^C` while an input runs ends the host: the session restarts, as
-  after a panic. Implementation status: a generic function is reached that way only by the
-  inputs that use it, and a `@nopanic` one not at all; an imported
-  package's `let mut` values are each input's own; on Windows inputs
-  are checked and not run (docs/repl.md, step 7).
+  after a panic. Implementation status: a redefined generic function
+  is reached by earlier values only when the latest input uses it, and
+  a redefined `@nopanic` one not at all; an imported package's
+  `let mut` values are each input's own; on Windows, where each input
+  is a DLL linked against the host's import library, sessions have
+  not been run yet (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
