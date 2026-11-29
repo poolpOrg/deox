@@ -54,7 +54,16 @@ func compiler(t *testing.T) *Compiler {
 // session's.
 func runSession(t *testing.T, in string) (string, string) {
 	t.Helper()
+	out, errs, _ := runSessionFast(t, in, false)
+	return out, errs
+}
+
+// runSessionFast is runSession with the fast path on or off, and the
+// number of inputs it answered.
+func runSessionFast(t *testing.T, in string, fast bool) (string, string, int) {
+	t.Helper()
 	s := newSession(t)
+	s.noFast = !fast
 	dir := t.TempDir()
 	out, err := os.Create(filepath.Join(dir, "out"))
 	if err != nil {
@@ -70,7 +79,7 @@ func runSession(t *testing.T, in string) (string, string) {
 	errs.Close()
 	o, _ := os.ReadFile(out.Name())
 	e, _ := os.ReadFile(errs.Name())
-	return string(o), string(e)
+	return string(o), string(e), s.fastHits
 }
 
 const dropper = `struct D { n: int }
@@ -147,18 +156,133 @@ let p = P{x: 1.5}
 `, "struct P\np: P = P{x: 1}\nstruct P\nstruct P\np: P = P{x: 1.5}\n",
 			"[3]: P cannot be redefined while p holds one: its bytes are laid out for the old P; choose another name, or :reset\n"},
 	}
+	// Each runs compiled, and with the fast path, which answers some of
+	// its inputs and leaves the rest to the host.
+	for _, c := range cases {
+		for _, fast := range []bool{false, true} {
+			name := c.name
+			if fast {
+				name += ", fast"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				out, errs, _ := runSessionFast(t, c.in, fast)
+				if out != c.out {
+					t.Errorf("printed\n%s\nwant\n%s", out, c.out)
+				}
+				if errs != c.errs {
+					t.Errorf("errors\n%s\nwant\n%s", errs, c.errs)
+				}
+			})
+		}
+	}
+}
+
+// TestFastPath runs sessions with the fast path and without it, and
+// compares what they print: the evaluator's text is the compiled
+// path's. Each says how many of its inputs the evaluator answers.
+func TestFastPath(t *testing.T) {
+	saved := fastSteps
+	fastSteps = 100_000
+	defer func() { fastSteps = saved }()
+	// The evaluator does not compare untyped constants, 1 < 2, which is
+	// compiled.
+	cases := []struct {
+		name, in string
+		hits     int
+	}{
+		{"integers and bool", `2 + 3 * 4
+u64.max / 3
+-7 as i8
+i64.min
+255 as u8
+1 < 2
+`, 5},
+		{"floats as %g writes them", `0.1 + 0.2
+1e20
+1.5e-5
+0.0001
+123456.0
+1234567.0
+-2.5
+1.0 / 3.0
+0.1 as f32
+1.0 / 0.0
+`, 10},
+		{"a rune", `'é'
+`, 1},
+		{"aggregates", `struct P { x: int, y: f64 }
+(1, 2.5, true)
+[1, 2, 3]
+P{x: 1, y: 0.5}
+[[[[[[1]]]]]]
+`, 4},
+		{"a long array", `fn squares() -> [25]int {
+    let mut a = [25]int{}
+    for i in 0..25 { a[i as size] = i * i }
+    return a
+}
+squares()
+`, 1},
+		{"session functions and lets, read by compiled inputs", `fn area(r: f64) -> f64 { return 3.14159 * r * r }
+let a = area(2.0)
+let b = a / 4.0; let n = 3
+struct P { x: int, y: f64 }
+let p = P{x: n, y: b}
+print(f"{a} {b} {n} {p.x}")
+(a, p)
+let a = 1
+a
+`, 6},
+		{"a value the evaluator does not hold is compiled", `let s = "hi"
+s.len()
+let mut m = 5
+m + 1
+let k = 2
+let c = m + k
+c
+`, 1},
+		{"an input that runs out of the budget is compiled", `fn spin(n: int) -> int {
+    let mut t = 0
+    for i in 0..n { t += i % 7 }
+    return t
+}
+spin(10)
+spin(1000000)
+let big = spin(1000000)
+big + 1
+`, 1},
+		{"a trap is the compiled input's", `let z = 0
+10 / z
+`, 1},
+	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			out, errs := runSession(t, c.in)
-			if out != c.out {
-				t.Errorf("printed\n%s\nwant\n%s", out, c.out)
+			fo, fe, hits := runSessionFast(t, c.in, true)
+			co, ce, _ := runSessionFast(t, c.in, false)
+			if fo != co {
+				t.Errorf("printed with the fast path\n%s\nand without\n%s", fo, co)
 			}
-			if errs != c.errs {
-				t.Errorf("errors\n%s\nwant\n%s", errs, c.errs)
+			if stripTrace(fe) != stripTrace(ce) {
+				t.Errorf("errors with the fast path\n%s\nand without\n%s", fe, ce)
+			}
+			if hits != c.hits {
+				t.Errorf("the fast path answered %d inputs, want %d\n%s", hits, c.hits, fo)
 			}
 		})
 	}
+}
+
+// stripTrace leaves out the lines of a panic's trace.
+func stripTrace(errs string) string {
+	var kept []string
+	for _, l := range strings.SplitAfter(errs, "\n") {
+		if !strings.HasPrefix(l, "  at ") {
+			kept = append(kept, l)
+		}
+	}
+	return strings.Join(kept, "")
 }
 
 // TestRedefine runs sessions that redefine a function after a value of
@@ -258,13 +382,7 @@ n
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			out, errs := runSession(t, c.in)
-			var kept []string
-			for _, l := range strings.SplitAfter(errs, "\n") {
-				if !strings.HasPrefix(l, "  at ") {
-					kept = append(kept, l)
-				}
-			}
-			errs = strings.Join(kept, "")
+			errs = stripTrace(errs)
 			if out != c.out {
 				t.Errorf("printed\n%s\nwant\n%s", out, c.out)
 			}
