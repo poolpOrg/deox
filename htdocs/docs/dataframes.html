@@ -18,6 +18,7 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
+    <a href="../security.html">Security</a>
     <a href="../docs/README.html" aria-current="page">Docs</a>
     <a href="../std/index.html">Std</a>
     <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
@@ -28,7 +29,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>dataframes.md</b></nav>
 <main>
 <h1 id="dataframes-a-design-sketch"><a href="#dataframes-a-design-sketch">Dataframes: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
 built" are done; their <em>Done</em> paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -574,9 +575,27 @@ both directions and both null placements against the prelude's
 sort of the rows; under both backends, and the same under
 <code>DEOX_HASH_SEED</code> 1, 2 and 77.</p>
 </li>
-<li>**<code>join</code>.** Test: each <code>how</code> against nested loops over <code>rows</code>,
+<li>
+<p>**<code>join</code>.** Test: each <code>how</code> against nested loops over <code>rows</code>,
 duplicate keys on both sides, null keys (which match nothing, as in
-SQL), the <code>_right</code> suffix.</li>
+SQL), the <code>_right</code> suffix.</p>
+<p><em>Done.</em> std/frame/join.dx. <code>join(other, on, how: How.Inner)</code> asks
+for key columns of one type on both sides, a <code>Dec</code> of one scale,
+and refuses another with the <code>with_column</code> cast that fixes it. The
+keys of both frames are numbered together, as <code>group_by</code> numbers
+them (<code>ids_of</code> now takes several columns of one type), a key that
+is null in any column numbered 0 and matching nothing; the table
+is <code>other</code>'s rows by number, in order, and this frame's rows are
+walked in order, so the rows come in this frame's order and, for
+each, in <code>other</code>'s. <code>Inner</code> and <code>Left</code> keep this frame's columns
+and then <code>other</code>'s that are not keys, a name that is taken getting
+<code>_right</code> (and <code>Duplicate</code> when that is taken too), with nulls for an
+unmatched row of <code>Left</code>; <code>Semi</code> and <code>Anti</code> keep this frame's rows
+that match and those that do not, once each. Tested by
+join_test.dx: each <code>how</code> against nested loops over the rows of two
+frames with keys repeated on both sides and null keys on both, a
+join on two keys, and every error; under both backends.</p>
+</li>
 <li><strong>CSV and frames:</strong> <code>read_csv</code>, <code>read_csv_infer</code>, <code>write_csv</code>.
 Test: inference on each kind of column, a decimal column never read
 as <code>F64</code>, a file of a million rows read without a <code>string</code> per

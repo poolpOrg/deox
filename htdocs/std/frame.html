@@ -18,6 +18,7 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
+    <a href="../security.html">Security</a>
     <a href="../docs/README.html">Docs</a>
     <a href="../std/index.html" aria-current="page">Std</a>
     <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
@@ -85,6 +86,11 @@ numbers of a row&#39;s keys are numbered again as a tuple, so no two
 different keys share a group. Groups come out in the order of their
 first row, whatever the hash: a Map is walked in another order on
 each run, and a report must not change order between two runs.</p>
+<p>join: the rows of two frames whose key columns hold the same values.
+The keys of both are numbered together, as group_by numbers them, a
+table of the other frame&#39;s rows is built by those numbers, and this
+frame&#39;s rows are walked in order. A null key matches nothing, as in
+SQL.</p>
 <p>The kernels: functions from typed buffers to a typed buffer, over
 whole columns. The I64 and F64 ones load four lanes at a time as
 Simd[i64, 4] and Simd[f64, 4] (docs/simd.md) and do the tail one
@@ -155,6 +161,7 @@ overview says what a field may be.</p>
 <li><a href="#Frame.filter"><code>pub fn (f: Frame) filter(mask: Expr) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#Frame.group_by"><code>pub fn (f: Frame) group_by(keys: []string) -&gt; GroupBy</code></a></li>
 <li><a href="#Frame.sort"><code>pub fn (f: Frame) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#Frame.join"><code>pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#Frame.rows"><code>pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; Result[List[T], Error]</code></a></li>
 </ul>
 </li>
@@ -213,6 +220,7 @@ overview says what a field may be.</p>
 <li><a href="#GroupBy.agg"><code>pub fn (g: GroupBy) agg(exprs: []Expr) -&gt; Result[Frame, Error]</code></a></li>
 </ul>
 </li>
+<li><a href="#How"><code>pub enum How { ... }</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="empty"><a href="#empty">fn empty</a></h3>
@@ -487,6 +495,15 @@ next breaking ties, rows equal in all of them kept in their order.
 A float NaN comes after every number; nulls come last, or first
 when nulls_last is false, whichever way the rows are ordered.</p>
 </div>
+<h4 id="Frame.join"><a href="#Frame.join">fn (Frame) join</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) join(other: <a href="#Frame">Frame</a>, on: []string, how: <a href="#How">How</a> = Inner) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The rows of f joined with those of other where the columns named
+on hold the same values in both: of the same type in both, a Dec of
+the same scale. The rows come in f&#39;s order, and for each in other&#39;s.
+The result has f&#39;s columns, then other&#39;s that are not keys, a name f
+has as well taking &#34;_right&#34;; Semi and Anti keep f&#39;s alone.</p>
+</div>
 <h4 id="Frame.rows"><a href="#Frame.rows">fn (Frame) rows</a></h4>
 <div class="method">
 <pre>pub fn (fr: <a href="#Frame">Frame</a>) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[T], <a href="#Error">Error</a>]</pre>
@@ -729,6 +746,20 @@ output_name. Each expression is an aggregate, aliased or not, of an
 expression over the frame: col(&#34;qty&#34;).sum(), (col(&#34;qty&#34;) *
 col(&#34;price&#34;)).sum().alias(&#34;notional&#34;).</p>
 </div>
+<h3 id="How"><a href="#How">enum How</a></h3>
+<pre>pub enum How {
+    /// The pairs of rows whose keys are equal.
+    Inner
+    /// As Inner, and each row of this frame that matches none, with
+    /// nulls for the other frame&#39;s columns.
+    Left
+    /// The rows of this frame that match a row of the other, once each,
+    /// with this frame&#39;s columns only.
+    Semi
+    /// The rows of this frame that match none of the other.
+    Anti
+}</pre>
+<p>Which rows a join keeps.</p>
 </main>
 
 </div>
