@@ -20,89 +20,117 @@ fn float_key(x: f64) -> u64 {
 // A number for each row of c, the same for rows of the same value, in
 // the order the values are first seen; a null is 0.
 fn (c: Column) ids() -> List[u64] {
-    let mut out = List[u64].with_capacity(c.len)
-    match c.kind {
+    let mut out = ids_of([c.copy()])
+    return out.remove(0)
+}
+
+// The numbers of ids for each of cs, columns of one type, numbered
+// together: a value has the same number in each.
+fn ids_of(cs: []Column) -> List[List[u64]] {
+    let mut all = List[List[u64]]()
+    if cs.len() == 0 { return all }
+    match cs[0].kind {
         I64 | Time => {
             let mut seen = Map[i64, u64]()
-            for i in 0..c.len {
-                if c.null(i) {
-                    out.push(0)
-                } else {
-                    let x = c.ival(i)
-                    let id = match seen.get(x) {
-                        Some(k) => k
-                        None    => {
-                            let k = seen.len() as u64 + 1
-                            seen.insert(x, k)
-                            k
+            for c in cs {
+                let mut out = List[u64].with_capacity(c.len)
+                for i in 0..c.len {
+                    if c.null(i) {
+                        out.push(0)
+                    } else {
+                        let x = c.ival(i)
+                        let id = match seen.get(x) {
+                            Some(k) => k
+                            None    => {
+                                let k = seen.len() as u64 + 1
+                                seen.insert(x, k)
+                                k
+                            }
                         }
+                        out.push(id)
                     }
-                    out.push(id)
                 }
+                all.push(out)
             }
         }
         F64        => {
             let mut seen = Map[u64, u64]()
-            for i in 0..c.len {
-                if c.null(i) {
-                    out.push(0)
-                } else {
-                    let x = float_key(c.fval(i))
-                    let id = match seen.get(x) {
-                        Some(k) => k
-                        None    => {
-                            let k = seen.len() as u64 + 1
-                            seen.insert(x, k)
-                            k
+            for c in cs {
+                let mut out = List[u64].with_capacity(c.len)
+                for i in 0..c.len {
+                    if c.null(i) {
+                        out.push(0)
+                    } else {
+                        let x = float_key(c.fval(i))
+                        let id = match seen.get(x) {
+                            Some(k) => k
+                            None    => {
+                                let k = seen.len() as u64 + 1
+                                seen.insert(x, k)
+                                k
+                            }
                         }
+                        out.push(id)
                     }
-                    out.push(id)
                 }
+                all.push(out)
             }
         }
         Bool       => {
-            for i in 0..c.len { out.push(if c.null(i) { 0 } else if c.bval(i) { 2 } else { 1 }) }
+            for c in cs {
+                let mut out = List[u64].with_capacity(c.len)
+                for i in 0..c.len { out.push(if c.null(i) { 0 } else if c.bval(i) { 2 } else { 1 }) }
+                all.push(out)
+            }
         }
         Str        => {
             let mut seen = Map[string, u64]()
-            for i in 0..c.len {
-                if c.null(i) {
-                    out.push(0)
-                } else {
-                    let x = c.str_at(i)
-                    let id = match seen.get(x) {
-                        Some(k) => k
-                        None    => {
-                            let k = seen.len() as u64 + 1
-                            seen.insert(x.copy(), k)
-                            k
+            for c in cs {
+                let mut out = List[u64].with_capacity(c.len)
+                for i in 0..c.len {
+                    if c.null(i) {
+                        out.push(0)
+                    } else {
+                        let x = c.str_at(i)
+                        let id = match seen.get(x) {
+                            Some(k) => k
+                            None    => {
+                                let k = seen.len() as u64 + 1
+                                seen.insert(x.copy(), k)
+                                k
+                            }
                         }
+                        out.push(id)
                     }
-                    out.push(id)
                 }
+                all.push(out)
             }
         }
         Dec(_)     => {
             let mut seen = Map[i128, u64]()
-            for i in 0..c.len {
-                if c.null(i) {
-                    out.push(0)
-                } else {
-                    let x = c.buf.coeffs[c.start + i]
-                    let id = match seen.get(x) {
-                        Some(k) => k
-                        None    => {
-                            let k = seen.len() as u64 + 1
-                            seen.insert(x, k)
-                            k
+            for c in cs {
+                let mut out = List[u64].with_capacity(c.len)
+                for i in 0..c.len {
+                    if c.null(i) {
+                        out.push(0)
+                    } else {
+                        let x = c.buf.coeffs[c.start + i]
+                        let id = match seen.get(x) {
+                            Some(k) => k
+                            None    => {
+                                let k = seen.len() as u64 + 1
+                                seen.insert(x, k)
+                                k
+                            }
                         }
+                        out.push(id)
                     }
-                    out.push(id)
                 }
+                all.push(out)
             }
         }
     }
-    return out
+    return all
 }
 
 // The rows of each group, groups in the order of their first row.

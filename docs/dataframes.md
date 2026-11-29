@@ -1,6 +1,6 @@
 # Dataframes: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
 built" are done; their *Done* paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -573,6 +573,23 @@ Each step stands alone, with its own test:
 6. **`join`.** Test: each `how` against nested loops over `rows`,
    duplicate keys on both sides, null keys (which match nothing, as in
    SQL), the `_right` suffix.
+
+   *Done.* std/frame/join.dx. `join(other, on, how: How.Inner)` asks
+   for key columns of one type on both sides, a `Dec` of one scale,
+   and refuses another with the `with_column` cast that fixes it. The
+   keys of both frames are numbered together, as `group_by` numbers
+   them (`ids_of` now takes several columns of one type), a key that
+   is null in any column numbered 0 and matching nothing; the table
+   is `other`'s rows by number, in order, and this frame's rows are
+   walked in order, so the rows come in this frame's order and, for
+   each, in `other`'s. `Inner` and `Left` keep this frame's columns
+   and then `other`'s that are not keys, a name that is taken getting
+   `_right` (and `Duplicate` when that is taken too), with nulls for an
+   unmatched row of `Left`; `Semi` and `Anti` keep this frame's rows
+   that match and those that do not, once each. Tested by
+   join_test.dx: each `how` against nested loops over the rows of two
+   frames with keys repeated on both sides and null keys on both, a
+   join on two keys, and every error; under both backends.
 7. **CSV and frames:** `read_csv`, `read_csv_infer`, `write_csv`.
    Test: inference on each kind of column, a decimal column never read
    as `F64`, a file of a million rows read without a `string` per
