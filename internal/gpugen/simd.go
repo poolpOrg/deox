@@ -392,7 +392,7 @@ func (g *gen) load(ci *checker.CallInfo, rt types.Type, pos token.Pos) uint32 {
 	ls := make([]uint32, n)
 	for k := range ls {
 		at := g.value(opIAdd, g.u64, i, g.m.constInt(g.u64, 64, uint64(k)))
-		ls[k] = g.value(opLoad, g.elemType(b), g.value(opAccessChain, b.ptr, b.v, g.c32(0), at))
+		ls[k] = g.value(opLoad, g.elemType(b), g.at(b, at))
 	}
 	return g.build(rt, ls)
 }
@@ -456,7 +456,7 @@ func (g *gen) atomic(name string, ci *checker.CallInfo, pos token.Pos) uint32 {
 	_, _, signed := g.scalar(b.elem)
 	i := g.toU64(ci.Args[1])
 	g.check(g.value(opUGreaterThanEqual, g.boolT, i, g.length(b)), "index out of range", pos)
-	p := g.value(opAccessChain, b.ptr, b.v, g.c32(0), i)
+	p := g.at(b, i)
 	t := g.elemType(b)
 	scope, sem := g.c32(scopeDevice), g.c32(0)
 	switch name {

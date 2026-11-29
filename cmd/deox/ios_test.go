@@ -46,8 +46,10 @@ func TestIOSExamples(t *testing.T) {
 		cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "CC=")
 		msg, err := cmd.CombinedOutput()
 		if err != nil {
-			if strings.Contains(string(msg), "cannot import \"SDL3/") {
-				t.Skipf("imports SDL3, which the iOS SDK has not")
+			// examples/grid imports SDL3's headers and examples/llamacpp
+			// llama.cpp's, which the iOS SDK has not.
+			if strings.Contains(string(msg), ": no header ") {
+				t.Skipf("imports a C header the iOS SDK has not: %s", firstLines(string(msg), 1))
 			}
 			t.Fatalf("deox build %s: %v\n%s", strings.Join(args, " "), err, firstLines(string(msg), 30))
 		}

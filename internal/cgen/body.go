@@ -2349,6 +2349,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		if kr := g.info.KernelRuns[c]; kr != nil {
 			return g.genKernelRun(c, kr, consume)
 		}
+		if s, ok := g.groupIndex(c); ok {
+			return s
+		}
 	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:

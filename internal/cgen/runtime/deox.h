@@ -356,6 +356,12 @@ void dx_wg_add(dx_wg *w, dx_int n);
 void dx_wg_wait(dx_wg *w);
 void dx_wg_free(dx_wg *w);
 
+/* gpu.cpu()'s workgroups: runs fn(envs + k * env_size) for k from 0 to
+ * n as tasks and waits for them; dx_gpu_barrier holds each until the
+ * group is there (deox.c). */
+void dx_gpu_group_run(dx_size n, void (*fn)(void *), void *envs, dx_size env_size);
+void dx_gpu_barrier(void);
+
 /* A task scope's node in the runtime (std/task, docs/scopes.md): why it
  * was cancelled (0 while it is not, 1 cancelled, 2 its deadline), its
  * deadline as Unix nanoseconds (0 for none), and its stop channel,
