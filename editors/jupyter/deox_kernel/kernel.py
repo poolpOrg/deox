@@ -5,7 +5,7 @@ prompt, so it may hold declarations and the statements after them.
 
 from ipykernel.kernelbase import Kernel
 
-from .client import Session
+from .client import Session, outputs
 
 
 class DeoxKernel(Kernel):
@@ -35,7 +35,7 @@ class DeoxKernel(Kernel):
             elif "text" in r and not silent:
                 self.send_response(self.iopub_socket, "stream", {"name": "stdout", "text": r["text"]})
             elif "shown" in r:
-                shown.append(r["shown"])
+                shown.append(r)
             elif "error" in r:
                 errors.append(r["error"])
 
@@ -50,10 +50,15 @@ class DeoxKernel(Kernel):
                 on_reply(r)
                 if r.get("done"):
                     break
-        if shown and not silent:
+        displays, result = outputs(shown)
+        if result is not None and not silent:
+            # A value with display data of its own, a chart's image, is
+            # shown where it is; the last is the cell's result.
+            for d in displays:
+                self.send_response(self.iopub_socket, "display_data", {"data": d, "metadata": {}})
             self.send_response(self.iopub_socket, "execute_result", {
                 "execution_count": self.execution_count,
-                "data": {"text/plain": "\n".join(shown)},
+                "data": result,
                 "metadata": {},
             })
         if errors:
