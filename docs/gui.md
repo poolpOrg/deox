@@ -390,6 +390,26 @@ Each step stands alone, with its own test:
    Test: `internal/bind`'s tests on the reduced cases, and a program
    that opens a window and closes it, under Xvfb, in the cgen tables,
    skipped without GTK 4.
+
+   *Done.* Two things stood in the way, both in `internal/bind`, one
+   commit each. clang read the header as its main file, where
+   `#pragma once` does nothing: gtk.h, included again from one of its
+   parts, undefined `__GTK_H_INSIDE__` before the parts that check it.
+   bind now reads a unit that includes the header (`TestBindOnce`,
+   over `testdata/once`, an umbrella of the same shape). And graphene's
+   types, which gtk.h holds, have SIMD vector fields (`float32x4_t` on
+   arm64, `__m128` on x86-64), which bind took for one float. A vector
+   field is now its elements, the struct takes C's alignment, and a
+   function that passes a vector by value is left out
+   (`TestBindVectors`, `TestVectorType`). cgen's `TestPrograms` runs
+   `testdata/gtkwindow.dx`, which initialises GTK on the main thread
+   and opens, titles, shows and destroys a window. It is skipped
+   without pkg-config's gtk4 or a display, and passes under
+   `xvfb-run` on Ubuntu 24.04 arm64 with libgtk-4-dev. The cgen tests'
+   own link turns link lines into flags through `target.LinkFlags`,
+   as the driver does. Nothing else in gtk.h is refused: the import
+   checks whole. Not done here: a CI job with GTK 4 and Xvfb, which is
+   step 6's.
 6. **The module and the sample**, `deox-gtk` in a repository of its
    own and `examples/gtk/` here, with a CI job that installs GTK 4 and
    Xvfb and drives the sample (a click through `gtk_widget_activate`,
