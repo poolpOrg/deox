@@ -1,7 +1,6 @@
 # Literals for user types: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 5 of "How it
-would be built" are done, step 6 is not built and not decided;
+Status: built. Steps 1 to 6 of "How it would be built" are done;
 the *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
@@ -519,6 +518,22 @@ Each step stands alone, with its own test:
    with literals, and the tests' constants that are text today only
    because there was no literal. Test: the packages' tests, and the
    same value from a literal as from `parse` over their vectors.
+
+   *Done.* `Decimal.from_literal` takes a `literal.Decimal` and reads
+   it with `parse`, its digits and scale as written, so `1.50` keeps
+   scale 2 and a literal of 39 digits is `Overflow`, a compile error at
+   the literal; `Int.from_literal` takes a `literal.Integer` and reads
+   its digits. Both packages' introductions write their examples with
+   literals: `let price: decimal.Decimal = 19.99` and `price.mul(3)?`,
+   whose argument is a literal too, and `let p: bigint.Int = (1 << 255)
+   - 19` and `a * b + 1`. The tests' constants that are text are kept:
+   they test `parse`.
+
+   Tests: each package's `literals` test compares a table of literals
+   with `parse` of the same text, value, scale and print, an integer of
+   512 bits, the ends of 64 and 128 bits, a 38-digit decimal and the
+   smallest step among them, and uses literals beside values in
+   arithmetic and comparisons.
 
 ## Open questions
 
