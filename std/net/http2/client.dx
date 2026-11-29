@@ -256,7 +256,7 @@ pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> Result[(http.R
     let feed = new_feed()
     let gone = sync.atomic(0)
     let head = cc.call(req, stop, Some(feed.copy()), gone.copy())?
-    return Ok((head, new_body(Back{ nudge: cc.nudge.copy(), cancels: cc.cancels.copy() }, feed, gone, stop)))
+    return Ok((head, new_body(Back{ nudge: cc.nudge.copy(), cancels: cc.cancels.copy() }, feed, gone, stop, chan ()(1))))
 }
 
 fn (cc: ClientConn) call(req: http.Request, stop: chan (), feed: own Option[Feed], gone: own sync.AtomicInt) -> Result[http.Response, Error] {
@@ -549,6 +549,8 @@ pub struct Body {
     feed: Feed
     gone: sync.AtomicInt
     stop: chan ()
+    // A request's: closed when its stream is over.
+    ended_ch: chan ()
     // The piece being handed out, from pos on.
     held: string
     pos: size
@@ -558,8 +560,8 @@ pub struct Body {
     owed: int
 }
 
-fn new_body(back: own Back, feed: own Feed, gone: own sync.AtomicInt, stop: chan ()) -> Body {
-    return Body{ back: back, feed: feed, gone: gone, stop: stop.copy(), held: "", pos: 0, over: false, trailers: http.headers(), owed: 0 }
+fn new_body(back: own Back, feed: own Feed, gone: own sync.AtomicInt, stop: chan (), ended: chan ()) -> Body {
+    return Body{ back: back, feed: feed, gone: gone, stop: stop.copy(), ended_ch: ended.copy(), held: "", pos: 0, over: false, trailers: http.headers(), owed: 0 }
 }
 
 // What a read finds in a feed.
@@ -652,6 +654,16 @@ pub fn (b: Body) finished() -> bool {
 }
 
 /// The trailers that followed the body, once it is finished.
+/// A request's Body, as a StreamHandler has it: a channel closed once
+/// the request's stream is over, whichever way, answered in full, reset
+/// by the client, or its connection gone. A handler that waits on
+/// something else selects on it too, so that it hears of a client that
+/// has gone before it has sent a response, as gRPC's cancellation asks.
+/// A response's Body, from ClientConn.open, is never closed.
+pub fn (b: Body) ended() -> chan () {
+    return b.ended_ch.copy()
+}
+
 pub fn (b: Body) trailers() -> http.Headers {
     return b.trailers.copy()
 }

@@ -205,6 +205,9 @@ struct Core {
     ping_at: int
     ping_strikes: int
     ping_acks: Deque[string]
+    // A server's: the streams that are over, however they ended, for
+    // their handlers to hear of.
+    ended: Deque[u32]
 }
 
 fn new_core(server: bool, cfg: Server) -> Core {
@@ -260,6 +263,7 @@ fn new_core(server: bool, cfg: Server) -> Core {
         ping_at: 0,
         ping_strikes: 0,
         ping_acks: Deque[string](),
+        ended: Deque[u32](),
     }
 }
 
@@ -321,6 +325,7 @@ fn (c: mut Core) fail(code: int, why: string) {
         let open_body = c.streams[id].streamed && !c.streams[id].recv_closed
         if !c.server || open_body { c.done.push_back((id, Err(Closed(code: code, what: why.copy())))) }
         if c.streams[id].feeding { c.starved.push_back(id) }
+        if c.server { c.ended.push_back(id) }
     }
     c.streams.clear()
     c.sendq.clear()
@@ -370,6 +375,7 @@ fn (c: mut Core) retire(st: own Stream, by_us: bool) {
     // A streamed request's body ends short.
     if c.server && st.streamed && !st.recv_closed && !st.dropped { c.done.push_back((st.id, Err(Reset(code: cancel)))) }
     if st.feeding { c.starved.push_back(st.id) }
+    if c.server { c.ended.push_back(st.id) }
     c.remember(st.id, by_us)
     if c.streams.len() == 0 { c.idle_since = c.now }
 }
