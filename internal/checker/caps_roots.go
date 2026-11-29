@@ -276,7 +276,8 @@ var stdRoots = map[string]map[Cap]string{
 			with_stack with_stack_get`,
 	},
 	"runtime/sim": {
-		0: `set_latency`,
+		0: `buggify heal_all host_enter host_leave set_disk set_latency
+			set_net_faults set_partition`,
 	},
 	"slices": {
 		0: `copy fill`,
