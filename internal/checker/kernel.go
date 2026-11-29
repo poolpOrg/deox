@@ -9,7 +9,7 @@ import (
 	"github.com/poolpOrg/deox/internal/types"
 )
 
-// @kernel (docs/gpu.md): a top-level function that gpu.Device.run calls
+// `@kernel` (docs/gpu.md): a top-level function that gpu.Device.run calls
 // once an invocation, its first parameter the invocation's index. A
 // kernel and what it calls keep to what a GPU runs: numbers, bool,
 // Simd, @c structs and arrays of those, payload-free enums and the
@@ -31,7 +31,7 @@ type KernelRun struct {
 	Device *types.Named
 	// Binding is std/gpu's Binding, a buffer as a dispatch binds it.
 	Binding *types.Named
-	// Workgroup is the kernel's @kernel(workgroup: N), 0 for none, and
+	// Workgroup is the kernel's `@kernel(workgroup: N)`, 0 for none, and
 	// Barriers says it calls gpu.barrier().
 	Workgroup int
 	Barriers  bool
@@ -257,7 +257,7 @@ type kernelPass struct {
 	kernel  *types.Func // the kernel being walked
 }
 
-// checkKernels checks every @kernel function of the package, once their
+// checkKernels checks every `@kernel` function of the package, once their
 // bodies are checked.
 func (c *Checker) checkKernels(p *pkg) {
 	k := &kernelPass{c: c, p: p, state: map[*types.Func]int{}, outside: map[*types.Func]string{}, decls: map[*types.Func]*funcDecl{}}

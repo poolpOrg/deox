@@ -67,6 +67,25 @@ func effectMarkerType(t types.Type, marker string) string {
 	return ""
 }
 
+// typeEffects is what the attributes written on a C function pointer
+// type promise, `@noblock extern "c" fn(...)`: effects only, each
+// once, without arguments.
+func (c *Checker) typeEffects(attrs []*ast.Attr) Effect {
+	seen := map[string]bool{}
+	for _, a := range attrs {
+		if _, ok := effectAttrs[a.Name]; !ok {
+			c.errorf(a.At, "@%s is not an effect: a C function pointer type takes @noblock, @noalloc, @nopanic or @realtime", a.Name)
+			continue
+		}
+		if seen[a.Name] {
+			c.errorf(a.At, "@%s is written twice: remove one", a.Name)
+		}
+		seen[a.Name] = true
+	}
+	c.checkEffectAttrs(attrs)
+	return DeclaredEffects(attrs)
+}
+
 // methodEffects is what the interface or the bounds behind recv declare
 // of the method name; 0 when nothing does.
 func methodEffects(recv types.Type, name string, static bool) Effect {
@@ -128,6 +147,12 @@ func (e *effectsPass) valueCall(ef *effectFunc, x *ast.CallExpr) {
 	if _, ok := t.(*types.TypeParam); ok {
 		ef.keepOnly(x.At, markerEffects(t), fmt.Sprintf("calls a %s, whose bound does not promise it", t),
 			fmt.Sprintf("bound %s by the effect: fn(...) + realtime", t))
+		return
+	}
+	if s, ok := types.Underlying(t).(*types.Signature); ok && s.Extern != "" {
+		// A C function pointer keeps what its type declares.
+		ef.keepOnly(x.At, Effect(s.Effects), fmt.Sprintf("calls a value of %s, whose type does not declare it", t),
+			"write the effect on the C function pointer type, @noblock extern \"c\" fn(...), if every function it points at keeps it")
 		return
 	}
 	ef.add(x.At, allChecked, "calls a function value, whose effects are not known",
@@ -363,6 +388,31 @@ func (e *effectsPass) conversions() {
 			}
 		}
 	}
+}
+
+// fnPtrConv is a function converted to a C function pointer type that
+// declares effects: a call through the pointer is taken to keep them,
+// so the function must.
+type fnPtrConv struct {
+	file    string
+	at      token.Pos
+	fn      *types.Func
+	to      types.Type
+	effects Effect
+}
+
+// fnPtrConversions refuses each function converted to a C function
+// pointer type whose effects it does not keep, now that the package's
+// are known, and forgets them.
+func (e *effectsPass) fnPtrConversions() {
+	for _, cv := range e.c.fnPtrConvs {
+		if missing := cv.effects &^ e.keepsOf(cv.fn); missing != 0 {
+			e.c.file = cv.file
+			e.c.errorf(cv.at, "%s is converted to %s, which is @%s, and %s does not keep @%s; make it keep it, or take the effect off the type",
+				cv.fn.Name(), cv.to, markerNames[highest(cv.effects&missing)], cv.fn.Name(), markerNames[highest(missing)])
+		}
+	}
+	e.c.fnPtrConvs = nil
 }
 
 // derefNamed is the named type t is, or the one a ref t points to.

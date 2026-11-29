@@ -9,7 +9,7 @@
 //   unsafe { dev.run_spirv(&code[0], code.len(), "main", 4, xs.binding(), ys.binding())? }
 //   print(f"{ys.read()?.len()}")
 //
-// A kernel is a function marked @kernel, which run calls once an
+// A kernel is a function marked `@kernel`, which run calls once an
 // invocation, with the invocation's index first (SPEC §6.5):
 //
 //   @kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
@@ -368,7 +368,7 @@ fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, 
     return Ok(())
 }
 
-// What run does with a @kernel(workgroup: local) given n invocations
+// What run does with a `@kernel(workgroup: local)` given n invocations
 // that do not make whole groups.
 fn (d: Device) kernel_uneven(n: size, local: size) -> Result[(), Error] {
     return Err(Error.Unsupported(why: f"run's kernel runs in workgroups of {local}, and {n} invocations are not a whole number of them: round n up to a multiple of {local}, and have the invocations past the end do nothing but reach the barriers"))
@@ -380,7 +380,7 @@ fn (d: Device) kernel_unsupported(why: string) -> Result[(), Error] {
     return Err(Error.Unsupported(why: why.copy()))
 }
 
-/// Runs kernel, a function marked @kernel, n times, each invocation
+/// Runs kernel, a function marked `@kernel`, n times, each invocation
 /// with its index first, and waits for the last. The arguments after n
 /// are the kernel's after the index: a number, a bool or a @c struct
 /// as itself, a []T parameter a Buffer[T], a mut []T one &b of a
@@ -798,7 +798,7 @@ pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32
 // ---------------------------------------------------------------------
 // Workgroups
 
-// A @kernel(workgroup: N) runs its invocations in groups of N, which n
+// A `@kernel(workgroup: N)` runs its invocations in groups of N, which n
 // is a multiple of: invocation i is the (i % N)-th of the group i / N.
 // A parameter tile: shared [N]T is the group's memory, zero when the
 // group starts, which run takes no argument for. Between two barriers

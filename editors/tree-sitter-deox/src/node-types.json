@@ -1765,6 +1765,16 @@
           }
         ]
       },
+      "effect": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "attribute",
+            "named": true
+          }
+        ]
+      },
       "result": {
         "multiple": false,
         "required": false,

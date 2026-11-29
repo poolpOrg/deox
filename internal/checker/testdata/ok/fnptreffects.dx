@@ -1,0 +1,44 @@
+// Effects on a C function pointer type (docs/effects.md, "C function
+// pointers"): a function that keeps them converts to the type, and a
+// @noblock function calls through it, from a field, a local and a
+// parameter, as a JNIEnv's table is read (examples/mobile/greet/jni).
+import "ffi"
+
+type Unary = @noblock extern "c" fn(ffi.c_int) -> ffi.c_int
+
+@c struct Table {
+    neg: Unary
+    mask: @realtime extern "c" fn(ffi.c_int) -> ffi.c_int
+}
+
+fn flip(x: ffi.c_int) -> ffi.c_int {
+    return x ^ 1
+}
+
+fn mask(x: ffi.c_int) -> ffi.c_int {
+    return x & 6
+}
+
+@noblock
+fn apply(f: Unary, x: ffi.c_int) -> ffi.c_int {
+    unsafe { return f(x) }
+}
+
+@realtime
+fn through(t: Table, x: ffi.c_int) -> ffi.c_int {
+    unsafe { return t.mask(x) }
+}
+
+@noblock
+fn both(t: Table, x: ffi.c_int) -> ffi.c_int {
+    unsafe {
+        let f = t.neg
+        return f(through(t, x))
+    }
+}
+
+fn main() {
+    let t = Table{ neg: flip, mask: mask }
+    let f: Unary = flip
+    print(f"{apply(f, 3)} {apply(flip, 4)} {both(t, 7)}")
+}

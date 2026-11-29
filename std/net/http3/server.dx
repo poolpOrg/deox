@@ -1,0 +1,302 @@
+// The server's end: each request stream of a connection served by a
+// handler in a task of its own, as net/http2's server does.
+
+@build(os != "none" && os != "wasi")
+
+import "net/http"
+import "net/quic"
+import "net/url"
+import "strings"
+
+/// How a server reads its clients.
+pub struct Server {
+    /// What a request may hold.
+    pub limits: Limits
+}
+
+/// A server with limits().
+pub fn server() -> Server {
+    return Server{ limits: limits() }
+}
+
+/// Serves the connections of a listener whose ALPN is alpn(), each
+/// request with h, until the listener fails.
+pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> Result[(), Error] {
+    return server().serve(l, h)
+}
+
+/// serve with this server's limits.
+pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> Result[(), Error] {
+    loop {
+        match l.accept() {
+            Ok(c)  => { spawn conn_task(cfg.limits.copy(), c, h.copy()) }
+            Err(e) => return Err(Error.Quic(err: e))
+        }
+    }
+}
+
+fn conn_task[H: http.Handler + shareable + copyable](lim: own Limits, c: own quic.Conn, h: own H) {
+    serve_conn_with(lim, c, h)
+}
+
+/// Serves one connection, whose handshake agreed on h3, until it ends.
+pub fn serve_conn[H: http.Handler + shareable + copyable](c: own quic.Conn, h: H) {
+    serve_conn_with(limits(), c, h.copy())
+}
+
+fn serve_conn_with[H: http.Handler + shareable + copyable](lim: own Limits, c: own quic.Conn, h: own H) {
+    let p = peer(lim)
+    match start(c, lim, true, p.copy()) {
+        Ok(_)  => { }
+        Err(_) => return
+    }
+    loop {
+        match c.accept_stream() {
+            Ok(s)  => { spawn request_task(s, h.copy(), lim.copy(), c.copy(), p.copy()) }
+            Err(_) => return
+        }
+    }
+}
+
+// The response a malformed or refused request gets, if any.
+fn plain(status: int) -> http.Response {
+    return http.response(status, strings.to_lower(http.reason(status)) + "\n")
+}
+
+// One request stream: its message read, the handler called, its
+// response written.
+fn request_task[H: http.Handler](s: own quic.Stream, h: own H, lim: own Limits, c: own quic.Conn, p: own Peer) {
+    let mut f = frames(s)
+    let largest = if lim.max_field_section > lim.http.max_body { lim.max_field_section } else { lim.http.max_body }
+    // The HEADERS frame first; reserved and unknown frames are passed
+    // over (§4.1).
+    let mut head_block = ""
+    loop {
+        match f.next(largest + 16) {
+            Ok(n)            => match n {
+                Some((kind, payload)) => {
+                    if kind == frame_headers {
+                        head_block = payload.copy()
+                        break
+                    }
+                    if kind == frame_data || kind == frame_settings || kind == frame_goaway || kind == frame_max_push_id || kind == frame_cancel_push || kind == frame_push_promise || http2_only(kind) {
+                        c.close(h3_frame_unexpected, f"a frame of type 0x{kind:x} before a request's HEADERS")
+                        return
+                    }
+                }
+                None                  => {
+                    abandon(&f, h3_request_incomplete)
+                    return
+                }
+            }
+            Err((code, why)) => {
+                if code == h3_request_incomplete {
+                    abandon(&f, code)
+                } else {
+                    c.close(code, why)
+                }
+                return
+            }
+        }
+    }
+    let fields = match p.q.decode(c, f.s.id(), head_block, lim.max_field_section) {
+        Ok(fs)   => fs
+        Err(why) => {
+            c.close(qpack_decompression_failed, why)
+            return
+        }
+    }
+    let head = match read_head(fields, " :method :scheme :authority :path ", lim.http.max_headers) {
+        Ok(hd) => hd
+        Err(_) => {
+            abandon(&f, h3_message_error)
+            return
+        }
+    }
+    let method = head.get(":method") or ""
+    let scheme = head.get(":scheme") or ""
+    let path = head.get(":path") or ""
+    if method.len() == 0 || !valid_name(strings.to_lower(method)) {
+        abandon(&f, h3_message_error)
+        return
+    }
+    // CONNECT has another shape, and is not served.
+    if method == "CONNECT" {
+        discard respond(&f, plain(501), false, p)
+        return
+    }
+    if scheme.len() == 0 || path.len() == 0 || (!strings.starts_with(path, "/") && !(path == "*" && method == "OPTIONS")) {
+        abandon(&f, h3_message_error)
+        return
+    }
+    for i in 0..path.len() {
+        if path[i] <= 0x20 || path[i] == 0x7f {
+            abandon(&f, h3_message_error)
+            return
+        }
+    }
+    // Which host is asked for must not depend on which field is read.
+    let hosts = head.headers.get_all("host")
+    let mut authority = head.get(":authority") or ""
+    if hosts.len() > 1 {
+        abandon(&f, h3_message_error)
+        return
+    }
+    if let Some(host) = hosts.get(0) {
+        if authority.len() > 0 && strings.to_lower(authority) != strings.to_lower(host) {
+            abandon(&f, h3_message_error)
+            return
+        }
+        authority = host.copy()
+    }
+    if !is_host(authority) {
+        abandon(&f, h3_message_error)
+        return
+    }
+    let target = match url.parse(path) {
+        Ok(u)  => u
+        Err(_) => {
+            abandon(&f, h3_message_error)
+            return
+        }
+    }
+    let declared = match declared_length(head.headers) {
+        Ok(n)  => n
+        Err(_) => {
+            abandon(&f, h3_message_error)
+            return
+        }
+    }
+    if declared > lim.http.max_body as int {
+        f.s.stop_sending(h3_request_rejected)
+        discard respond(&f, plain(413), false, p)
+        return
+    }
+    // DATA, then the trailers' HEADERS and the end (§4.1).
+    let mut body = strbuf()
+    let mut trailed = false
+    loop {
+        match f.next(largest + 16) {
+            Ok(n)            => match n {
+                Some((kind, payload)) => {
+                    if trailed {
+                        c.close(h3_frame_unexpected, "a frame after a request's trailers")
+                        return
+                    }
+                    if kind == frame_data {
+                        body.push(payload)
+                        if body.len() > lim.http.max_body {
+                            f.s.stop_sending(h3_request_rejected)
+                            discard respond(&f, plain(413), false, p)
+                            return
+                        }
+                    } else if kind == frame_headers {
+                        match p.q.decode(c, f.s.id(), payload, lim.max_field_section) {
+                            Ok(ts)   => {
+                                for t in ts {
+                                    if strings.starts_with(t.name, ":") || !valid_name(t.name) {
+                                        abandon(&f, h3_message_error)
+                                        return
+                                    }
+                                }
+                            }
+                            Err(why) => {
+                                c.close(qpack_decompression_failed, why)
+                                return
+                            }
+                        }
+                        trailed = true
+                    } else if kind == frame_settings || kind == frame_goaway || kind == frame_max_push_id || kind == frame_cancel_push || kind == frame_push_promise || http2_only(kind) {
+                        c.close(h3_frame_unexpected, f"a frame of type 0x{kind:x} in a request")
+                        return
+                    }
+                }
+                None                  => break
+            }
+            Err((code, why)) => {
+                if code == h3_request_incomplete {
+                    abandon(&f, code)
+                } else {
+                    c.close(code, why)
+                }
+                return
+            }
+        }
+    }
+    if declared >= 0 && declared != body.len() as int {
+        abandon(&f, h3_message_error)
+        return
+    }
+    let mut req = http.request_to(method, target, body.into_string())
+    req.proto = "HTTP/3"
+    req.headers = head.headers.copy()
+    req.headers.set("Host", authority)
+    let resp = h.handle(req)
+    discard respond(&f, resp, method == "HEAD", p)
+}
+
+// Writes a response on a request's stream and ends it.
+fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: Peer) -> Result[(), Error] {
+    let mut fields = List[Field]()
+    fields.push(Field{ name: ":status", value: f"{resp.status}" })
+    regular_fields(&fields, resp.headers)
+    let bodiless = head_only || resp.status == 204 || resp.status == 304 || (resp.status >= 100 && resp.status < 200)
+    let mut has_length = false
+    for fl in fields { if fl.name == "content-length" { has_length = true } }
+    if !has_length && !resp.is_streaming() && !head_only && !bodiless { fields.push(Field{ name: "content-length", value: f"{resp.body.len()}" }) }
+    let mut out = strbuf()
+    put_frame(&out, frame_headers, p.q.encode(fields))
+    if !bodiless && resp.body.len() > 0 { put_data(&out, resp.body) }
+    match f.s.write(out.into_string()) {
+        Ok(_)  => { }
+        Err(e) => return Err(read_failure(e))
+    }
+    let mut trailers = resp.trailers.copy()
+    if resp.is_streaming() && !bodiless {
+        loop {
+            match resp.produce(never()) {
+                Ok(piece) => match piece {
+                    Some(d) => {
+                        let mut sb = strbuf()
+                        put_data(&sb, d)
+                        match f.s.write(sb.into_string()) {
+                            Ok(_)  => { }
+                            Err(e) => return Err(read_failure(e))
+                        }
+                    }
+                    None    => break
+                }
+                Err(_)    => {
+                    f.s.reset(h3_internal_error)
+                    return Ok(())
+                }
+            }
+        }
+        let more = resp.produced_trailers()
+        more.each(fn(n, v) { trailers.add(n, v) })
+    }
+    if trailers.len() > 0 && !bodiless {
+        let mut tf = List[Field]()
+        regular_fields(&tf, trailers)
+        match f.s.write(frame(frame_headers, p.q.encode(tf))) {
+            Ok(_)  => { }
+            Err(e) => return Err(read_failure(e))
+        }
+    }
+    f.s.close_write()
+    return Ok(())
+}
+
+// A body as DATA frames of at most 16 KB each.
+fn put_data(sb: mut strbuf, body: string) {
+    let mut at: size = 0
+    while at < body.len() {
+        let n = if body.len() - at > 16384 { 16384 } else { body.len() - at }
+        put_frame(&sb, frame_data, body[at..at + n])
+        at += n
+    }
+}
+
+fn never() -> chan () {
+    return chan ()(1)
+}

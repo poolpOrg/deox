@@ -2778,6 +2778,17 @@
                 "type": "SEQ",
                 "members": [
                   {
+                    "type": "REPEAT",
+                    "content": {
+                      "type": "FIELD",
+                      "name": "effect",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "attribute"
+                      }
+                    }
+                  },
+                  {
                     "type": "STRING",
                     "value": "extern"
                   },

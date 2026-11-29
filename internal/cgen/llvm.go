@@ -350,6 +350,9 @@ func (l *llGen) isScalar(t types.Type) bool {
 	case *types.Signature:
 		return x.Extern != ""
 	}
+	if isExternFn(t) {
+		return true
+	}
 	b := basicOf(t)
 	if b == nil {
 		return false
@@ -359,6 +362,16 @@ func (l *llGen) isScalar(t types.Type) bool {
 		return false
 	}
 	return true
+}
+
+// isExternFn reports whether t is a named type over a C function
+// pointer, `type T = extern "c" fn(...)`, which travels as the pointer.
+func isExternFn(t types.Type) bool {
+	if _, ok := t.(*types.Named); !ok {
+		return false
+	}
+	s, ok := types.Underlying(t).(*types.Signature)
+	return ok && s.Extern != ""
 }
 
 // scalar returns the register type of a scalar.
@@ -373,6 +386,9 @@ func (l *llGen) scalar(t types.Type) string {
 		if x.Extern != "" {
 			return "ptr"
 		}
+	}
+	if isExternFn(t) {
+		return "ptr"
 	}
 	b := basicOf(t)
 	if b == nil {

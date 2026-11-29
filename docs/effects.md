@@ -139,7 +139,7 @@ explicit atomics (`AtomicInt`, and the orders of docs/freestanding.md),
 which a lock-free queue between the audio thread and the rest is
 built on.
 
-## @nopanic and the checks that cannot be disabled
+## `@nopanic` and the checks that cannot be disabled
 
 SPEC §2.6 is not weakened. No check is turned off, and no build flag
 appears. `@nopanic` asks instead that every check in its reach be one
@@ -264,6 +264,23 @@ the declaration is trusted as its signature is (§9):
 @noalloc @nopanic @noblock
 extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
 ```
+
+A C function pointer type carries effects the same way, written before
+`extern`, so that a call through a pointer read from memory keeps them
+where a value of a plain `extern "c" fn` type keeps none:
+
+```
+type NewStringUTF = @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -> *ffi.c_void
+```
+
+A call of a value of the type is trusted to keep what the type says,
+as a declaration's is. A deoxlang function converted to the type by
+name is checked to keep it once its package's effects are inferred:
+`parks is converted to Unary, which is @noblock, and parks does not
+keep @noblock`. The effects are part of the type. This is what a JNI
+export needs (docs/mobile.md, step 6): it must run on the thread Java
+called it on, so it is `@noblock`, and the functions it calls are
+read from the `JNIEnv`'s table.
 
 A header imported as a package (`import "zlib.h"`) gives no effects;
 `deox bind` writes declarations to edit instead. The switch to the

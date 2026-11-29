@@ -2082,8 +2082,9 @@ time, `@ct_test` (§8.5). `poly1305`, `chacha20`, the bitsliced
 secrets, and each package's doc counts its `declassify` calls, and
 secrets cross into foreign code by pointers to them. `chacha20`'s
 rounds on four blocks in `Simd[u32, 4]` take its state through a
-`declassify`: a vector holds no secrets yet (docs/secrets.md, open
-questions).
+`declassify`, and so do `aes`'s round keys where they enter the
+lanes of the CPU's instructions (docs/hwcrypto.md): a vector holds
+no secrets yet (docs/secrets.md, open questions).
 
 ## 5. Strings
 
@@ -2400,8 +2401,14 @@ keeps what the interface declares on it, `@realtime fn run(...)`, and a
 type used as the interface must keep it in its method. A borrowed
 parameter of a plain `fn` type is transparent: a call of it keeps every
 effect, and each call of the function is checked with what it passes,
-since a borrowed function value cannot be stored (§2.2). Any other
-call of a function value keeps nothing. The
+since a borrowed function value cannot be stored (§2.2). A C function
+pointer type keeps what is written on it, `@noblock extern "c"
+fn(...)`: a call through a value of the type keeps those effects, a
+promise about C as a C function's declaration is, and a function
+converted to the type, by name, must keep them, checked once the
+effects of its package are known; the effects are part of the type,
+so `@noblock extern "c" fn(int)` and `extern "c" fn(int)` are two.
+Any other call of a function value keeps nothing. The
 error names the chain of calls from the annotated function to the
 operation that parks, and what to write instead. An effect is a
 property, not a colour: a function without one calls one with one
@@ -2677,7 +2684,11 @@ mutable state goes through the synchronised types.
 
 Shared mutable state between tasks is only possible through explicit
 synchronised types: a mutex-wrapped value, an atomic, a channel. Nothing else
-crosses. The cost of atomic counting is paid only by objects that actually
+crosses. What a `sync.Mutex` holds is reached by every task that has the
+lock, so it counts as crossed: the value it is made with, what `swap` puts
+in, what is left in it when `lock` or `get` returns, and what `get` returns
+are marked shared. The walk stops at a `ref` already marked, whose contents
+were marked with it. The cost of atomic counting is paid only by objects that actually
 cross, which the type system identifies statically; everything else keeps
 plain integer counts.
 
@@ -3140,7 +3151,7 @@ and protocol, those Go keeps in golang.org/x/crypto included),
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
 `random`, `rational`), `tensor` and `tensor/grad`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
 (dataframes),
-`net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
+`net/` (`http`, `https`, `http2`, `http3`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
 `import "crypto/sha256"` is used as `sha256`; where Go's name differs
@@ -3513,7 +3524,11 @@ agrees on it, the server with the same Handler and the client over
 one connection per origin, and HTTP/1.1 otherwise; `Client.open`, with
 `open_ctx` and `open_until`, returns an `https.Incoming` at the end of
 the last head, as http's does, whose `Body` is read as it arrives over
-either, and a handler's streaming response streams over either); `http2` (RFC 9113
+either, and a handler's streaming response streams over either;
+`serve_all` and `listen_and_serve_all` answer HTTP/3 too, over QUIC on
+the same port, and say so in Alt-Svc, and the client sends its
+requests to an origin that advertised HTTP/3 over it, back to TCP when
+the QUIC handshake does not finish within `http3_timeout`); `http2` (RFC 9113
 with HPACK: what https speaks, a cleartext server for clients that
 start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
@@ -3550,7 +3565,13 @@ loss detection, probe timeout and NewReno with pacing; `dial`,
 `listen`, `Conn` and `Stream` over UDP, a task for each socket and
 each connection, Retry under load, and streams as io.Reader and
 io.Writer that a drop resets; and under the simulator, between two
-hosts with datagrams lost and a partition healed, for a hundred seeds); `websocket` (RFC 6455 over a
+hosts with datagrams lost and a partition healed, for a hundred seeds);
+`http3` (RFC 9114 over `quic`, with QPACK, RFC 9204, and its dynamic
+table each way, whose encoder never makes the peer wait: `serve` with `net/http`'s handlers, a request a stream
+in a task of its own, and a client connection that many tasks send
+over; the control and QPACK streams held to their rules, a malformed
+request reset with H3_MESSAGE_ERROR, and what breaks the protocol
+closing the connection with its code); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
