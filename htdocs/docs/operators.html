@@ -509,12 +509,27 @@ rule. A type's <code>div</code> is taken as a field's division whatever it
 rounds to, so <code>bigint.Int</code>, whose <code>div</code> truncates, is a <code>field</code> by
 this rule; see the open questions.</p>
 </li>
-<li>**<code>std/math/rational</code> and <code>std/math/complex</code>**, a field over
+<li>
+<p>**<code>std/math/rational</code> and <code>std/math/complex</code>**, a field over
 <code>bigint.Int</code> and a field over <code>f64</code> with <code>scale</code> by <code>f64</code>. Test: a
 generic Gaussian elimination solving the same systems exactly over
 rationals and to a tolerance over <code>f64</code> and complex numbers, with
 vectors drawn by a Python script against <code>fractions</code>, as <code>bigint</code>'s
-are (<code>scripts/bigint_vectors.py</code>).</li>
+are (<code>scripts/bigint_vectors.py</code>).</p>
+<p><em>Done.</em> The two packages were built under docs/rational-complex.md
+(#81): std/math/rational, a <code>Rational</code> over <code>bigint.Int</code> with the
+operator methods and <code>Rational.zero()</code> and <code>Rational.one()</code>, and
+std/math/complex, a <code>Complex[T: numeric]</code> with them too, <code>scale</code> by
+<code>T</code> and <code>/</code>. Both are fields by step 6. std/math/rational/gauss_test.dx
+holds one <code>solve[T: field + equatable + copyable]</code>, elimination with
+the first pivot that is not zero and back substitution, and runs it
+over the 60 systems of gauss_vectors_test.dx, drawn by
+<code>scripts/gauss_vectors.py</code> with their exact solutions from Python's
+<code>fractions</code>, 13 of them singular: exactly over <code>Rational</code>, to a
+relative 1e-9 over <code>f64</code>, and over <code>Complex[f64]</code> for the same
+systems multiplied by 2 - 3i, plus a system whose solution is
+complex. <code>r ** 3</code> on a <code>Rational</code> is its <code>pow</code>.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
