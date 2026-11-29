@@ -2105,6 +2105,20 @@ unless the word holds a slash. A literal is lowered to calls of
 their results may, a package-level `let` included, and it is a use of
 the `process` capability where its pipeline is run.
 
+The program started may itself hand an argument to a shell: `sh -c`
+(and `bash`, `dash`, `zsh`, `ksh`, `mksh`, `ash`, with `-c` alone or in
+a cluster such as `-ec`) runs the word after it as a script, and `ssh`
+joins the words after its host into a command line the remote shell
+splits. An interpolation into that script, or into a word after the
+host of `ssh`, is a warning (§10) that names `process.quote(x)`, which
+quotes for a POSIX shell. A shell or `ssh` is found wherever it
+stands in a stage, after `sudo` or `docker exec` too; an option of
+`ssh` that takes a value is skipped with it. There is no warning when
+each value interpolated there is a call of `process.quote`, directly
+or as an interpolation of an f-string all of whose interpolations
+are, nor for the host itself, nor for the words after a script, which
+the shell gives it as `$0`, `$1`, and so on.
+
 ## 6. Concurrency
 
 ### 6.1 Tasks
@@ -4687,6 +4701,17 @@ later steps.
   lists the fixes and `-d` prints a diff, both exiting 1 when there is
   one. A fix that is a choice, the arms a match lacks, is only offered
   by the language server.
+- **Warnings.** The checker reports errors, which stop the build, and
+  warnings, which do not: what may be a mistake but is not one in
+  every program. They are in `Info.Warnings`, and `deox check`,
+  `deox build` and `deox run` print each as `FILE:LINE:COL: warning:
+  MESSAGE` on standard error, before any error, and exit as they would
+  without it; the language server sends each as a diagnostic of
+  severity Warning. A warning is silenced by writing what it asks
+  for, not by a flag or an attribute. `deox run` of a script it has
+  cached runs the executable without checking it again, so it prints
+  no warning. The only warning so far is a command literal's
+  interpolation into a shell within (§5.4).
 - **Documentation** (`internal/doc`, `deox doc`) is generated from
   source: the `///` comments and the package overview of SYNTAX §2, and
   every exported declaration printed as source. `deox doc PATH` prints

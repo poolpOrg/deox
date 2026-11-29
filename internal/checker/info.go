@@ -234,6 +234,10 @@ type Info struct {
 	// builds, or to x when the factor is one. It maps a command literal
 	// to the block that builds its Pipeline (cmdlit.go).
 	Erased map[ast.Expr]ast.Expr
+	// Warnings are what the checker saw that may be a mistake and is
+	// not an error: the build goes on (SPEC §10, Warnings). The first is the lint
+	// of a cmd literal's interpolation into a shell within (cmdlint.go).
+	Warnings []*Error
 }
 
 // XlOp is the value of Info.XlBorrow for a borrow counted while one
