@@ -2931,7 +2931,9 @@ the order of their first row whatever the hash, with <code>count</code>, <code>s
 <code>min</code>, <code>max</code>, <code>mean</code>, <code>mean_dec</code>, <code>first</code>, <code>last</code> and <code>n_unique</code>,
 nulls skipped; <code>join</code> on key columns, <code>Inner</code>, <code>Left</code>, <code>Semi</code> or
 <code>Anti</code>, the rows in this frame's order and a null key matching
-nothing); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
+nothing; <code>read_csv</code> with a schema, <code>read_csv_infer</code>, which reads a
+number with a point as a decimal and never a float, and <code>to_csv</code> and
+<code>write_csv</code>, floats written to read back to the last bit); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through <code>fields[T]</code>, each
 field numbered by its proto tag, <code>@tag("proto", "3,zigzag")</code>, with
 <code>zigzag</code>, <code>fixed</code> and <code>unpacked</code> saying what the type does not; a

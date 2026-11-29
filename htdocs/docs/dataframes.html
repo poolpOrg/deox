@@ -33,7 +33,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>dataframes.md</b></nav>
 <main>
 <h1 id="dataframes-a-design-sketch"><a href="#dataframes-a-design-sketch">Dataframes: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 7 of "How it would be
 built" are done; their <em>Done</em> paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -600,10 +600,42 @@ join_test.dx: each <code>how</code> against nested loops over the rows of two
 frames with keys repeated on both sides and null keys on both, a
 join on two keys, and every error; under both backends.</p>
 </li>
-<li><strong>CSV and frames:</strong> <code>read_csv</code>, <code>read_csv_infer</code>, <code>write_csv</code>.
+<li>
+<p><strong>CSV and frames:</strong> <code>read_csv</code>, <code>read_csv_infer</code>, <code>write_csv</code>.
 Test: inference on each kind of column, a decimal column never read
 as <code>F64</code>, a file of a million rows read without a <code>string</code> per
-value (counted by the allocator's statistics).</li>
+value (counted by the allocator's statistics).</p>
+<p><em>Done.</em> std/frame/csv.dx, and <code>csv.Record</code> with
+<code>Reader.read_record</code>, which reads a record into one string and the
+offsets of its fields, <code>field(i)</code> borrowing each, where <code>read</code>
+makes a string per field; <code>read</code> and <code>read_record</code> share the code
+that finds a record and counts its fields. <code>read_csv(src, schema,
+delimiter: ',')</code> takes the header and then a record at a time into
+it, each field parsed or pushed into its column's buffers, so a
+<code>Str</code> column is filled without a string per value; the columns are
+the schema's, by name and in its order, others left out. An empty
+field is a null. A <code>Dec</code> of scale 0, as <code>schema[T]</code> gives, takes the
+largest scale of its values, the values read before a longer one
+gaining zeros; one of another scale refuses a value with more
+digits, with the <code>round_dec</code> to write. <code>read_csv_infer(src, rows:
+1000)</code> guesses from the first rows as the CSV section says, a
+column of empty fields <code>Str</code> and a bool mixed with anything <code>Str</code>,
+and refuses a later row that does not fit with the rows it saw and
+the edit. <code>to_csv</code> and <code>write_csv(dst)</code> write a header and a record
+a row, a float in the shortest of 15, 16 and 17 digits that reads
+back as itself, an instant as <code>csv.encode</code> writes a Date, a null as
+an empty field; <code>write_csv</code> a thousand rows at a time. A field that
+does not fit is <code>Unreadable</code>, with its line and column. Tested by
+frame's csv_test.dx: a struct with commas, quotes, line ends,
+nulls, floats to the last bit and instants through <code>to_csv</code>,
+<code>write_csv</code> and <code>read_csv</code> and back, inference on each kind, money
+read as a <code>Dec</code> and never an <code>F64</code>, the rows inference did not see,
+every error, a delimiter, and 100 000 rows; and by csv_test.dx,
+whose every case also runs through <code>read_record</code>, whole and a byte
+at a time. std has no count of the allocations a program makes, so
+"without a string per value" is held by <code>read_record</code>'s
+construction, not by a test that counts them.</p>
+</li>
 <li>**<code>compress/snappy</code>.** Test: the format's own test vectors, a
 round trip under fuzzing, and against Python's <code>snappy</code> where
 present.</li>

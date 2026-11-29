@@ -71,6 +71,10 @@ zero; is_null says which those are.</p>
 <p>format prints a frame as Polars does: its shape, a box with the
 names and types above the rows, and the first five and the last five
 rows of a frame of more than ten.</p>
+<p>Frames from CSV and to it. The first record is the header; an empty
+field is a null. read_csv reads each record into one csv.Record and
+pushes its fields into the columns, so a Str column of a million
+values is filled without a string for each.</p>
 <p>Expressions: trees of column references, literals and operations,
 built by the program and evaluated by a frame a column at a time.</p>
 <pre><code>let notional = frame.col(&#34;qty&#34;) * frame.col(&#34;price&#34;)
@@ -110,6 +114,8 @@ overview says what a field may be.</p>
 <ul class="index">
 <li><a href="#empty"><code>pub fn empty() -&gt; Frame</code></a></li>
 <li><a href="#concat"><code>pub fn concat(frames: []Frame) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#read_csv"><code>pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = &#39;,&#39;) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#read_csv_infer"><code>pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8 = &#39;,&#39;) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#col"><code>pub fn col(name: string) -&gt; Expr</code></a></li>
 <li><a href="#lit_i64"><code>pub fn lit_i64(x: i64) -&gt; Expr</code></a></li>
 <li><a href="#lit_f64"><code>pub fn lit_f64(x: f64) -&gt; Expr</code></a></li>
@@ -160,6 +166,8 @@ overview says what a field may be.</p>
 <li><a href="#Frame.head"><code>pub fn (f: Frame) head(n: size) -&gt; Frame</code></a></li>
 <li><a href="#Frame.slice"><code>pub fn (f: Frame) slice(start: size, n: size) -&gt; Frame</code></a></li>
 <li><a href="#Frame.format"><code>pub fn (f: Frame) format() -&gt; string</code></a></li>
+<li><a href="#Frame.to_csv"><code>pub fn (f: Frame) to_csv() -&gt; string</code></a></li>
+<li><a href="#Frame.write_csv"><code>pub fn (f: Frame) write_csv[W: io.Writer](dst: mut W) -&gt; Result[(), Error]</code></a></li>
 <li><a href="#Frame.with_column"><code>pub fn (f: Frame) with_column(name: string, e: Expr) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#Frame.project"><code>pub fn (f: Frame) project(exprs: []Expr) -&gt; Result[Frame, Error]</code></a></li>
 <li><a href="#Frame.filter"><code>pub fn (f: Frame) filter(mask: Expr) -&gt; Result[Frame, Error]</code></a></li>
@@ -234,6 +242,24 @@ overview says what a field may be.</p>
 <pre>pub fn concat(frames: []<a href="#Frame">Frame</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
 <p>The rows of frames one after another. Every frame has the same
 column names and types, in the same order.</p>
+<h3 id="read_csv"><a href="#read_csv">fn read_csv</a></h3>
+<pre>pub fn read_csv[R: <a href="io.html#Reader">io.Reader</a>](src: own R, schema: []<a href="#Field">Field</a>, delimiter: u8 = &#39;,&#39;) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The frame of the CSV that src reads, its first record the header:
+a column for each field of schema, by name, of that field&#39;s type;
+columns the schema does not name are left out. An empty field is a
+null. A Dec of scale 0, as schema[T] gives, takes the largest scale
+of its values; one of another scale refuses a value with more
+digits. A Time is what time.parse reads. A field that does not fit
+is Unreadable, with its line and column.</p>
+<h3 id="read_csv_infer"><a href="#read_csv_infer">fn read_csv_infer</a></h3>
+<pre>pub fn read_csv_infer[R: <a href="io.html#Reader">io.Reader</a>](src: own R, rows: size = 1000, delimiter: u8 = &#39;,&#39;) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The frame of the CSV that src reads, with the types guessed from
+the first rows: an integer is I64; a number with a point and no
+exponent a Dec, of the largest scale seen, and never an F64, since
+19.99 in a money file is not a float; one with an exponent, inf or
+nan F64; true and false Bool; anything else Str; a column of empty
+fields Str. A later row that does not fit its column is Unreadable,
+with the edit: a schema, given to read_csv.</p>
 <h3 id="col"><a href="#col">fn col</a></h3>
 <pre>pub fn col(name: string) -&gt; <a href="#Expr">Expr</a></pre>
 <p>The column named name.</p>
@@ -325,6 +351,9 @@ decimal[38,2], datetime[ns, UTC].</p>
     Mistyped(why: string)
     /// An integer or decimal division by zero in column at row.
     Divide(column: string, row: size)
+    /// A text read as a frame is not one: why says where, and what to
+    /// change.
+    Unreadable(why: string)
 }</pre>
 <p>What an operation on frames refuses. message says what to change.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -467,6 +496,18 @@ buffers.</p>
 <p>The frame as text, as Polars prints it: the shape, then a box of
 the names and types over the rows, the first five and the last five
 when there are more than ten, a null as null.</p>
+</div>
+<h4 id="Frame.to_csv"><a href="#Frame.to_csv">fn (Frame) to_csv</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) to_csv() -&gt; string</pre>
+<p>The frame as CSV, a header and a record for each row, a null an
+empty field: what read_csv reads back, floats to the last bit.</p>
+</div>
+<h4 id="Frame.write_csv"><a href="#Frame.write_csv">fn (Frame) write_csv</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) write_csv[W: <a href="io.html#Writer">io.Writer</a>](dst: mut W) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes the frame to dst as to_csv makes it, a thousand rows at a
+time.</p>
 </div>
 <h4 id="Frame.with_column"><a href="#Frame.with_column">fn (Frame) with_column</a></h4>
 <div class="method">
