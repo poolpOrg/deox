@@ -50,7 +50,7 @@ struct Biquad {
 // Run on the audio thread: it cannot allocate or panic, which the checker
 // proves through every call. Floats never trap, and the loop proves the
 // index.
-@nopanic
+@realtime
 fn (f: mut Biquad) run(buf: mut []f32) {
     for i in 0..buf.len() {
         let x = buf[i]

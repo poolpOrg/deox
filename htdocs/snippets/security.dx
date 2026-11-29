@@ -37,6 +37,21 @@ fn checksum(xs: []u8) -> u32 {
     return h
 }
 
+// For an audio thread: nothing it reaches allocates, panics, parks,
+// moves a shared count, takes a lock or makes a system call.
+struct Biquad { b0: f32, b1: f32, b2: f32, a1: f32, a2: f32, z1: f32, z2: f32 }
+
+@realtime
+fn (f: mut Biquad) run(buf: mut []f32) {
+    for i in 0..buf.len() {
+        let x = buf[i]
+        let y = f.b0 * x + f.z1
+        f.z1 = f.b1 * x - f.a1 * y + f.z2
+        f.z2 = f.b2 * x - f.a2 * y
+        buf[i] = y
+    }
+}
+
 // The one place this file reaches C, and the one grep finds.
 fn zlib_version() -> string {
     unsafe { return ffi.from_cstring(zlib.zlibVersion()) }
