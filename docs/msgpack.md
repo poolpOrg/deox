@@ -1,7 +1,8 @@
 # MessagePack: a design sketch
 
-Status: a sketch, not a decision. None of "How it would be built" is
-done. It says what `std/encoding/msgpack` reads and writes, how its
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and step 2's *Done* paragraph says what was built and
+how it is tested; the rest is not implemented. It says what `std/encoding/msgpack` reads and writes, how its
 Value is shaped, how a struct's fields map to a map's keys as Go's
 libraries map them, and what bounds decoding untrusted bytes, before
 any of it is written.
@@ -213,6 +214,32 @@ panics, in time linear in their length:
 2. **The dynamic codec:** `std/encoding/msgpack` with the Value,
    `decode`, `decode_prefix` and `encode`, the limits above, and the
    specification's examples.
+
+   *Done.* `std/encoding/msgpack` has the Value, its `get`, `at`,
+   `len`, `is_nil` and `as_` methods (`as_uint` besides those above),
+   `decode`, `decode_prefix(data, from)` and `encode`. Where it
+   differs from the sketch above:
+
+   - A Map is `Map(keys, vals)`, two lists of one length, not a list
+     of pairs, so that `get` can lend the value it finds.
+   - `decode_prefix` returns the offset past the value, not the rest
+     of the bytes, so a stream is read with no copy.
+   - The Error has `Malformed(at, msg)`, `TooDeep(at, limit)` and, for
+     step 3, `Mismatch(path, msg)`.
+
+   `msgpack_test.dx` decodes and re-encodes every format family at its
+   boundaries: integers at each width's edges (127/128, 255/256,
+   65535/65536, 2^32, 2^63, and -32/-33 to -2^63), strs, bins and
+   arrays at 31/32, 15/16, 255/256 and 65535/65536 bytes, fixext and
+   ext, and the timestamp in its three sizes. It checks that a value
+   written wider than needed reads the same and is written back at the
+   smallest width. It checks the refusals: each truncation, 0xc1, a
+   timestamp with 10^9 nanoseconds or more, trailing bytes, and
+   headers that claim four billion elements or bytes, refused before
+   any allocation. It also checks the depth limit, a stream read with
+   `decode_prefix`, and a Value of every kind that encodes and decodes
+   back to the same bytes. A fuzz target checks that `decode` never
+   panics. The round-trip target is step 4's.
 3. **The typed codec:** `encode[T]`, `encode_to[T]`, `decode[T]` and
    `from_value[T]` over `fields[T]` and `@tag("msgpack", ...)`, with
    omitempty, absent keys as zero values, `time.Date` as the
