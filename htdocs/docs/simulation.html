@@ -34,11 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>simulation.md</b></nav>
 <main>
 <h1 id="deterministic-simulation-testing-a-design-sketch"><a href="#deterministic-simulation-testing-a-design-sketch">Deterministic simulation testing: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 5 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 6 of "How it
 would be built", the scheduler, the virtual clock, <code>deox test -sched</code>,
-the network and the faults, are done, and their <em>Done</em> paragraphs say
-what was built and how it is tested; steps 6 to 8 are not built, so
-foreign calls are not reported and a failure is not shrunk yet. It is
+the network, the faults and the report of foreign code, are done, and
+their <em>Done</em> paragraphs say what was built and how it is tested; steps
+7 and 8 are not built, so a failure is not shrunk yet. It is
 written to find out whether <code>deox test</code> can run a concurrent
 program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
@@ -643,7 +643,42 @@ wait now does, and the first write to a peer that closed is taken
 and lost, as on a host, and only the next fails with EPIPE, which
 std/net's <code>a_scope_stops_accept_and_read</code> relies on.</li>
 <li><strong>Foreign code reported</strong>, and <code>-sched=strict</code>. Test: std/database/sqlite's
-tests report their calls; under <code>strict</code> the first call fails.</li>
+tests report their calls; under <code>strict</code> the first call fails.
+<em>Done.</em> Every foreign call cgen makes goes through
+<code>dx_foreign_call</code> with a carrier whose first word is the C
+function's pointer (the LLVM backend's bridge of a variadic call
+gained the word to match), and under <code>DX_SIM</code> the runtime counts the
+call by that pointer and names it through the dynamic linker, which
+names a library's functions (<code>sqlite3_step</code>); one linked into the
+program itself, which exports none, is named by its offset there,
+the same in every run. A child process started by <code>std/os/process</code>
+is counted too, as "the child process CMD". A run that called any
+ends with "simulation: this run called foreign code (sqlite3_open_v2
+1 time, sqlite3_step 9 times, and 16 more): the schedule of its
+tasks repeats, what the C code did need not", the first ten in the
+order they were first called, after the rest of the failure report
+when it fails; the runner shows the line under a test that passed,
+from the run of its last seed. <code>-sched</code> takes <code>strict</code>, alone or
+joined to a seed's part by a comma (<code>-sched=seeds:100,strict</code>); alone
+each test runs under its own <code>@test(seeds:)</code> or the seed 1. The
+runner then sets <code>DEOX_SCHED_STRICT=1</code>, and the first foreign call
+or child process panics with its name and the instruction to run
+without strict or keep the call out of the test; the rerun command
+keeps <code>,strict</code>. The runtime's own calls of the system, files and
+<code>print</code>, are not foreign. Tested by <code>TestSimForeign</code> in
+internal/testrun, over <code>testdata/foreign</code>: a test that calls <code>abs</code>
+41 times is reported as "abs 41 times" and one that calls nothing
+is not, and under strict the first fails with the panic and a rerun
+that keeps strict; <code>TestParseSched</code> holds the flag's new forms and
+errors; in cmd/deox, <code>TestSimSqlite</code> runs std/database/sqlite's
+tests under <code>-sched=seed:1</code>, where they report <code>sqlite3_open_v2</code>
+and the rest, and under <code>-sched=strict</code>, where each fails at its
+first call; and <code>TestSimRefusesPipes</code> finds its child process
+reported. Two of sqlite's tests fail under the simulator, which is
+what the report is there to say: its busy timeout sleeps in C, on
+the real clock, so the test that measures it sees no virtual time
+pass, and a progress handler that reads the clock in a loop inside
+a statement never lets the virtual one move.</li>
 <li><strong>Traces and shrinking.</strong> <code>DEOX_SCHED_TRACE</code>, <code>DEOX_SCHED_REPLAY</code>,
 the three passes, <code>testdata/sched</code>. Test: step 3's test shrinks to
 the two switches that lose the update, and its file replays.</li>
