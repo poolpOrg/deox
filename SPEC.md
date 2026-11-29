@@ -1754,7 +1754,9 @@ and `string` a string literal. The name is reserved, as `drop` is: a
 `from_literal` of another shape is an error at its declaration, which
 names the four; it must be `pub` for literals outside its package, and
 `E` has a `message()`, which is what a literal the type refuses
-reports. A constant of the wrong kind, `1.5` where a `literal.Integer`
+reports. A generic type declares it once, `fn Complex[T].from_literal`,
+and each instance converts its literals with `T` bound to its argument.
+A constant of the wrong kind, `1.5` where a `literal.Integer`
 is taken or `1 / 3` where a `literal.Decimal` is, is refused at the
 literal. A type with no `from_literal` is refused with the hint to
 declare one.
@@ -2592,7 +2594,8 @@ it in the order it was sent; a dial across a partition waits for the
 heal or its stop channel. The faults of `sim.Network.faults` and
 `sim.disk` are drawn from a sixth stream of the seed: a delivery that
 resets its connection (ECONNRESET at both ends, after what they hold),
-a read that returns part of what is there; and on the runtime's calls
+a read that returns part of what is there, a datagram lost on its way;
+and on the runtime's calls
 on regular files, an open, read, write or rename that fails with EIO (a
 write as often with ENOSPC), a write cut short with ENOSPC, a sync that
 fails with EIO. `sim.buggify()` is false outside the simulator and,
@@ -2986,7 +2989,9 @@ visibility, and import.
   types included, with the traps of §4.3 and its named forms,
   `bool`, `rune`, `f32` and `f64`, strings, `strbuf`, `List[T]`,
   `Map[K, V]` and `ref T`, and arrays, tuples, structs and enums of
-  them, through loops, matches, methods and generic functions. A
+  them, through loops, matches (through a `ref` too), struct patterns,
+  `?` and `or`, methods, generic functions and the reflection of §3.1
+  (fields and variants loops, their names, tags and `match type`). A
   string, a list or a `ref` in the result is frozen as an immortal
   object, never counted nor freed; a `Map` may be used while the value
   is computed, but not iterated over and not kept in the result, since
@@ -3013,7 +3018,7 @@ visibility, and import.
   that says what stopped the evaluation and what to do about it, with
   the chain of calls that led there, innermost last: a spent budget, a
   trap (an overflow, an index out of bounds, an `assert` that fails or
-  a `panic`, with its message when it is a literal), something only the
+  a `panic`, with its message), something only the
   running program can do (a builtin that reaches the system or the
   process, a foreign function, a package-level `let mut`, an inexact
   function of `math`, a `Map` in the result or iterated over), or what
@@ -3022,8 +3027,11 @@ visibility, and import.
   budget is a hundred million steps, which `@steps(n)` before it
   replaces (SYNTAX.md §16), so that what a package means depends on its
   sources and on no flag; a `let` it reads is evaluated on a `let`'s
-  budget. The language server does not evaluate a `const`; `deox
-  check` and every build do.
+  budget. `const _ = check(...)` names nothing and is never emitted:
+  it is a check at build time, whose trap is an error that says
+  "this check at build time fails" and gives the message, as
+  `peg.check` uses it. The language server does not evaluate a
+  `const`; `deox check` and every build do.
 - **Package-level values** own their data and cannot be moved; copy them.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a
@@ -3177,8 +3185,14 @@ from_choice[T], an enum from a node, the variant named by the label of
 its first child that names one, a named payload field from that
 child's labelled children and an unnamed one from the child itself;
 an Error.Mismatch with the path from the node, "rest[1].op", when a
-child is missing or given more times than the field takes;
-docs/parsers.md);
+child is missing or given more times than the field takes; must, a
+grammar compiled or a panic with compile's message, so that
+`const g = peg.must(text)` is a grammar in static data whose mistake
+is a build error; check[T] and check_choice[T], which panic when a
+field of T reads a label the rule does not give, or takes it a number
+of times the rule does not, or a variant has no alternative labelled
+with its name, so that `const _ = peg.check[T](g, "Rule")` holds the
+types to the grammar at build time; docs/parsers.md);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
@@ -3513,7 +3527,8 @@ on what a peer may make it hold, each refused with its code; RFC 9002's
 loss detection, probe timeout and NewReno with pacing; `dial`,
 `listen`, `Conn` and `Stream` over UDP, a task for each socket and
 each connection, Retry under load, and streams as io.Reader and
-io.Writer that a drop resets); `websocket` (RFC 6455 over a
+io.Writer that a drop resets; and under the simulator, between two
+hosts with datagrams lost and a partition healed, for a hundred seeds); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -4570,7 +4585,9 @@ record that notes its task, and `ffi.from_raw[T]`, which is unsafe,
 takes it back.
 
 `deox bind HEADER` writes the declarations of a C header from what clang
-reads of it (`-ast-dump=json`, and `-E -dD` for the macros). It binds
+reads of it (`-ast-dump=json`, and `-E -dD` for the macros), through a
+unit that includes it, as a program would: a header is not a main file,
+and its `#pragma once` holds. It binds
 what the header declares, the headers under a directory named after it,
 those under `-dir DIR`, and what those declarations use from elsewhere.
 A C typedef is an alias
@@ -4587,6 +4604,11 @@ as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a `pub let`: an untyped constant, or a `u64` when
 the number is past `int`, as `SDL_MAX_UINT64` is.
+A SIMD vector (`__m128`, NEON's `float32x4_t`, GCC's `vector_size`) is
+its elements in a struct, `[4]ffi.c_float`, at the offset clang gives
+it, and the struct is written `@align` with C's alignment. A function
+that takes or returns one is left out, since C passes it in a vector
+register.
 A run of bit-fields is written as `@bits` structs (§3.5), one for each
 unit: the widest integer, no wider than the struct's alignment, that
 lies at a multiple of its own size inside the bytes the run has, and

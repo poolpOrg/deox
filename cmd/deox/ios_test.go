@@ -63,6 +63,7 @@ func TestIOSExamples(t *testing.T) {
 			}
 			t.Run(tg+"/"+strings.TrimSuffix(name, ".dx"), func(t *testing.T) {
 				t.Parallel()
+				skipGTKExample(t, name, tg)
 				src, _ := filepath.Abs(filepath.Join("../../examples", name))
 				out := filepath.Join(t.TempDir(), "prog")
 				build(t, "-target", tg, "-o", out, src)

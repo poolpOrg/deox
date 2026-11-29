@@ -49,7 +49,7 @@ driver_android='^TestAndroidExamples$'
 driver_ios='^TestIOSExamples$'
 # SDL3 and llama.cpp have no Android build on the runner, so the
 # examples that import their headers are not built for android.
-skips_android='^TestAndroidExamples/android/(amd64|arm64)/(grid|llamacpp): imports a C header there is none of here'
+skips_android='^TestAndroidExamples/android/(amd64|arm64)/(grid|llamacpp): imports a C header there is none of here|^TestAndroidExamples/android/(amd64|arm64)/gtk: a GTK 4 window, which android/(amd64|arm64) has no GTK for'
 
 # The unicode tables are checked against Go's own only when both are
 # the same Unicode version.
@@ -72,8 +72,9 @@ skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic lef
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
 # Windows and not linked. examples/grid imports SDL3's headers and
-# examples/llamacpp llama.cpp's, which no Windows toolchain there has.
-skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/(grid|llamacpp): imports a C header there is none of here|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
+# examples/llamacpp llama.cpp's, which no Windows toolchain there has,
+# and examples/gtk is a GTK 4 window.
+skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/(grid|llamacpp): imports a C header there is none of here|^TestWindowsExamples/gtk: a GTK 4 window, which windows/amd64 has no GTK for|^TestWindowsExamples/[A-Za-z0-9_/]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_/]+: compiled; not linked: '
 # SDL3 is not packaged for the runner's Ubuntu; docs/games.md's step 4
 # builds it in a job of its own, which allows no skip. Ubuntu 24.04's
 # OpenSSL is 3.0, and ML-KEM and ML-DSA came with 3.5: the tests that
@@ -296,7 +297,7 @@ job_android_emulator() {
 
 # The iOS targets (docs/mobile.md, step 5): every example built for the
 # device and the simulator with Xcode's clang.
-skips_ios='^TestIOSExamples/(ios|iossimulator)/arm64/(grid|llamacpp): imports a C header'
+skips_ios='^TestIOSExamples/(ios|iossimulator)/arm64/(grid|llamacpp): imports a C header|^TestIOSExamples/(ios|iossimulator)/arm64/gtk: a GTK 4 window, which (ios|iossimulator)/arm64 has no GTK for'
 job_ios() {
 	run_tests ios "$skips_ios" ./cmd/deox -timeout 20m -run "$driver_ios"
 }

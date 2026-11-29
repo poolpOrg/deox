@@ -671,6 +671,8 @@ pub struct Grammar {
     labels: List[string]
     sets: List[List[bool]]
     descs: List[string]
+    // The labels each rule gives its node's children, for check.
+    shapes: List[List[Shape]]
 }
 
 struct Compiler {
@@ -834,8 +836,158 @@ pub fn compile(grammar: string) -> Result[Grammar, Error] {
         c.compile(rules, r.body)
         discard c.emit(Ret)
     }
+    let mut shapes = List[List[Shape]]()
+    for i in 0..rules.len() {
+        let mut busy = List.filled(rules.len(), false)
+        let mut again = List.filled(rules.len(), false)
+        shapes.push(shape(rules, (rules.get(i) or panic("rule")).body, &busy, &again))
+    }
     let Compiler{ insts, labels, sets, descs } = c
-    return Ok(Grammar{ insts: insts, entry: entry, rules: names, labels: labels, sets: sets, descs: descs })
+    return Ok(Grammar{ insts: insts, entry: entry, rules: names, labels: labels, sets: sets, descs: descs, shapes: shapes })
+}
+
+/// The grammar compiled, or a panic with compile's message: for a
+/// grammar known when the program is written, const g = peg.must(text),
+/// where the panic is a build error.
+pub fn must(grammar: string) -> Grammar {
+    return match compile(grammar) {
+        Ok(g)  => g
+        Err(e) => panic(e.message())
+    }
+}
+
+// ---------------------------------------------------------------------
+// Shapes: the labels a rule gives the children of its node
+
+// A label that a rule's node has from min to max children with, where
+// a max of many_times is any number more than one.
+struct Shape {
+    label: string
+    min: size
+    max: size
+}
+
+let many_times: size = 2
+
+fn find_shape(xs: List[Shape], label: string) -> int {
+    for i in 0..xs.len() {
+        if (xs.get(i) or panic("shape")).label == label { return i as int }
+    }
+    return -1
+}
+
+fn cap(n: size) -> size {
+    return if n > many_times { many_times } else { n }
+}
+
+// What e gives the node of the rule it is in. A silent rule's labels
+// are its caller's; busy marks the silent rules being walked, and again
+// those that are reached from themselves, whose labels repeat.
+fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[bool]) -> List[Shape] {
+    return match e {
+        Ref(name, _)      => {
+            let i = rule_index(rules, name)
+            if i < 0 { return List[Shape]() }
+            let r = rules.get(i as size) or panic("rule")
+            if r.name[0] != '_' { return List[Shape]() }
+            if busy[i as size] {
+                again[i as size] = true
+                return List[Shape]()
+            }
+            busy[i as size] = true
+            let mut xs = shape(rules, r.body, &busy, &again)
+            busy[i as size] = false
+            if again[i as size] { xs = repeat(xs, false) }
+            xs
+        }
+        Seq(items)        => {
+            let mut xs = List[Shape]()
+            for x in items { xs = both(xs, shape(rules, x, &busy, &again)) }
+            xs
+        }
+        Choice(alts)      => {
+            let mut xs = List[Shape]()
+            let mut first = true
+            for x in alts {
+                let ys = shape(rules, x, &busy, &again)
+                xs = if first { ys } else { either(xs, ys) }
+                first = false
+            }
+            xs
+        }
+        Rep(inner, op, _) => {
+            let xs = shape(rules, inner, &busy, &again)
+            if op == '?' { optional_shape(xs) } else { repeat(xs, op == '+') }
+        }
+        Label(name, _, _) => {
+            let mut xs = List[Shape]()
+            xs.push(Shape{ label: name.copy(), min: 1, max: 1 })
+            xs
+        }
+        _                 => List[Shape]()
+    }
+}
+
+// xs then ys: the counts add up.
+fn both(xs: List[Shape], ys: List[Shape]) -> List[Shape] {
+    let mut out = xs.copy()
+    for y in ys {
+        let i = find_shape(out, y.label)
+        if i < 0 {
+            out.push(y.copy())
+        } else {
+            let (lo, hi) = match out.get(i as size) {
+                Some(x) => (x.min, x.max)
+                None    => (0, 0)
+            }
+            out[i as size] = Shape{ label: y.label.copy(), min: cap(lo + y.min), max: cap(hi + y.max) }
+        }
+    }
+    return out
+}
+
+// xs or ys: a label one of them lacks may be missing.
+fn either(xs: List[Shape], ys: List[Shape]) -> List[Shape] {
+    let mut out = List[Shape]()
+    for x in xs {
+        let j = find_shape(ys, x.label)
+        if j < 0 {
+            out.push(Shape{ label: x.label.copy(), min: 0, max: x.max })
+        } else {
+            let y = ys.get(j as size) or panic("shape")
+            let lo = if x.min < y.min { x.min } else { y.min }
+            let hi = if x.max > y.max { x.max } else { y.max }
+            out.push(Shape{ label: x.label.copy(), min: lo, max: hi })
+        }
+    }
+    for y in ys {
+        if find_shape(xs, y.label) < 0 { out.push(Shape{ label: y.label.copy(), min: 0, max: y.max }) }
+    }
+    return out
+}
+
+fn optional_shape(xs: List[Shape]) -> List[Shape] {
+    let mut out = List[Shape]()
+    for x in xs { out.push(Shape{ label: x.label.copy(), min: 0, max: x.max }) }
+    return out
+}
+
+// xs any number of times, or at least once.
+fn repeat(xs: List[Shape], once: bool) -> List[Shape] {
+    let mut out = List[Shape]()
+    for x in xs {
+        out.push(Shape{ label: x.label.copy(), min: if once { x.min } else { 0 }, max: if x.max > 0 { many_times } else { 0 } })
+    }
+    return out
+}
+
+// The labels the rule named rule gives the children of its node, or a
+// panic that lists the rules there are.
+fn (g: Grammar) shape_of(rule: string) -> List[Shape] {
+    for i in 0..g.rules.len() {
+        if (g.rules.get(i) or "") == rule { return (g.shapes.get(i) or panic("shape")).copy() }
+    }
+    panic(f"peg: the grammar has no rule {rule}; check names one of {one_of(g.rules)}")
 }
 
 /// The names of the grammar's rules, in the order they are written; the

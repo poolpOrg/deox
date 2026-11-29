@@ -1,0 +1,83 @@
+// QUIC under the simulator (docs/simulation.md): step 6's echo between
+// two hosts over a network whose latency and losses the seed draws,
+// with a partition healed in the middle of the transfer, for a hundred
+// seeds. cmd/deox's TestSimQuic runs the same under one seed twice and
+// holds the two runs equal.
+
+import "crypto/pkey"
+import "crypto/x509"
+import "io"
+import "runtime/sim"
+import "time"
+
+// The server's end, on host "server": its certificate and key as DER,
+// which cross tasks as strings do.
+fn sim_server(leaf: own string, key: own string, ready: own chan string) {
+    let mut chain = List[x509.Certificate]()
+    chain.push(x509.parse(leaf) or panic("the server's certificate"))
+    let k = pkey.private_from_der(key) or panic("the server's key")
+    let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: params() }
+    let l = listen("0.0.0.0:4433", cfg) or panic("listen")
+    ready <- l.addr()
+    accept_and_serve(l)
+}
+
+// The client's end, on host "client": eight streams through the server,
+// each echoed whole, and the bytes they came back with.
+fn sim_client(addr: own string, root: own string, out: own chan Result[int, string]) {
+    let mut roots = x509.pool()
+    roots.add(x509.parse(root) or panic("the root"))
+    let mut cfg = config(h3())
+    cfg.name = "www.example.test"
+    cfg.roots = roots
+    // The certificate was made at the virtual time, which libcrypto
+    // does not read: it is verified at that time too.
+    cfg.verify_at = time.unix()
+    let c = match dial(addr, cfg) {
+        Ok(c)  => c
+        Err(e) => {
+            out <- Err(e.message())
+            return
+        }
+    }
+    let mut total = 0
+    for k in 0..8 {
+        match round_trip(c, k) {
+            Ok(n)  => total += n
+            Err(e) => {
+                out <- Err(f"stream {k}: {e.message()}")
+                return
+            }
+        }
+    }
+    c.close(0, "done")
+    out <- Ok(total)
+}
+
+@test(seeds: 100)
+fn an_echo_under_loss_latency_and_a_partition() {
+    let nw = sim.network()
+    nw.latency(2 * time.millisecond, 20 * time.millisecond)
+    nw.faults(sim.NetFaults{ reset: 0.0, partial_read: 0.0, loss: 0.05 })
+    let p = ed25519_pki()
+    let leaf = p.leaf.der()
+    let key = p.key.private_der() or panic("the key's DER")
+    let root = p.root.der()
+    let ready = chan string(1)
+    sim.host("server", fn() { spawn sim_server(leaf.copy(), key.copy(), ready.copy()) })
+    let addr = (<-ready) or panic("the server's address")
+    assert(addr == "server:4433", f"listening on {addr}")
+    let out = chan Result[int, string](1)
+    let t0 = time.now()
+    sim.host("client", fn() { spawn sim_client(addr.copy(), root.copy(), out.copy()) })
+    // Cut the two apart for two seconds while the streams are going.
+    time.sleep(150 * time.millisecond)
+    nw.partition("client", "server")
+    time.sleep(2 * time.second)
+    nw.heal()
+    match (<-out) or Err("no outcome") {
+        Ok(n)  => assert(n == 8 * 20000 + 997 * 28, f"{n} bytes echoed")
+        Err(e) => assert(false, e)
+    }
+    assert(time.now() - t0 >= 2 * time.second.nanos(), "the transfer outlasted the partition")
+}

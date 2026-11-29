@@ -225,6 +225,19 @@ func (ev *evaluator) literal(lit *Literal) (*Value, *EvalError) {
 
 func (ev *evaluator) literal1(lit *Literal) *Value {
 	binds := typeBinds(lit.Type)
+	// A from_literal of a generic type, fn Complex[T].from_literal, is
+	// generic in parameters of its own, the type's under the names it
+	// writes: they are bound to the type's arguments too.
+	if lit.Fn.Sig != nil {
+		for i, tp := range lit.Fn.Sig.TypeParams {
+			if i < len(lit.Type.Args) {
+				if binds == nil {
+					binds = map[*types.TypeParam]types.Type{}
+				}
+				binds[tp] = lit.Type.Args[i]
+			}
+		}
+	}
 	r := ev.invoke(lit.pos, lit.Fn, binds, nil, lit.Arg)
 	if r == nil {
 		return nil
@@ -349,6 +362,29 @@ func (ev *evaluator) try(x *ast.TryExpr) *Value {
 	}
 	ev.ctl, ev.ret = ctlReturn, r
 	return nil
+}
+
+// orExpr is x or fallback: the payload of an Ok or a Some, or else
+// the fallback, a value of the payload's type or a return, break or
+// continue that leaves.
+func (ev *evaluator) orExpr(x *ast.OrExpr) *Value {
+	v := ev.expr(x.X, nil)
+	if v == nil {
+		return nil
+	}
+	xe, _ := types.Underlying(ev.typeOf(x.X, nil)).(*types.Enum)
+	if xe == nil || v.Tag < 0 || v.Tag >= len(xe.Variants) {
+		return ev.fail(x, "this or is not evaluated at build time yet")
+	}
+	switch xe.Variants[v.Tag].Name {
+	case "Ok", "Some":
+		return v.Elems[0]
+	}
+	var inner types.Type
+	if n, ok := ev.typeOf(x.X, nil).(*types.Named); ok && len(n.Args) > 0 {
+		inner = n.Args[0]
+	}
+	return ev.expr(x.Fallback, inner)
 }
 
 // evalSeq reports whether t holds its elements in Value.Elems, in

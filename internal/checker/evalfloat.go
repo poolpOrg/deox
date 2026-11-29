@@ -3,6 +3,9 @@ package checker
 import (
 	"math"
 	"math/big"
+	"math/bits"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -235,6 +238,24 @@ func EvalMath(name string, args ...float64) (float64, bool) {
 // inexact one is refused, as the program's one result on a target is
 // its C library's.
 func (ev *evaluator) mathCall(x *ast.CallExpr, ci *CallInfo, name string) *Value {
+	switch name {
+	case "popcount", "leading_zeros", "trailing_zeros":
+		// Of a u64, an int: exact, as the target's instruction is.
+		if len(ci.Args) != 1 {
+			break
+		}
+		v := ev.expr(ci.Args[0], types.Typ[types.U64])
+		if v == nil {
+			return nil
+		}
+		switch name {
+		case "popcount":
+			return &Value{Bits: uint64(bits.OnesCount64(v.Bits))}
+		case "leading_zeros":
+			return &Value{Bits: uint64(bits.LeadingZeros64(v.Bits))}
+		}
+		return &Value{Bits: uint64(bits.TrailingZeros64(v.Bits))}
+	}
 	if inexactMath[name] {
 		for _, a := range ci.Args {
 			if ev.callsAny(a) && ev.expr(a, nil) == nil {
@@ -303,4 +324,50 @@ func (ev *evaluator) floatConversion(x *ast.CallExpr, ci *CallInfo, t types.Type
 		return ev.failAs(EvalTrap, x, "a conversion to %s does not fit", t), true
 	}
 	return &Value{Bits: r}, true
+}
+
+// plainDecimal is the decimal syntax of a float, an optional sign,
+// digits with an optional point and an optional exponent: the texts
+// parse_float reads that Go's strconv reads the same way.
+var plainDecimal = regexp.MustCompile(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
+
+// parseFloat is strings.parse_float of a decimal text, rounded to the
+// nearest f64 once, as the runtime's parser rounds it: Some of the
+// value, or None for a text that is no number. Hexadecimal floats,
+// inf, nan, white space and a value beyond f64's range are left to the
+// running program.
+func (ev *evaluator) parseFloat(x *ast.CallExpr, ci *CallInfo) *Value {
+	sv := ev.expr(ci.Args[0], nil)
+	if sv == nil {
+		return nil
+	}
+	rt, _ := types.Underlying(ev.typeOf(x, nil)).(*types.Enum)
+	if rt == nil {
+		return ev.fail(x, "strings.parse_float returns no Option")
+	}
+	some, none := -1, -1
+	for i, v := range rt.Variants {
+		switch v.Name {
+		case "Some":
+			some = i
+		case "None":
+			none = i
+		}
+	}
+	if some < 0 || none < 0 {
+		return ev.fail(x, "strings.parse_float returns no Option")
+	}
+	if !plainDecimal.MatchString(sv.S) {
+		for _, r := range sv.S {
+			if (r < '0' || r > '9') && r != '.' && r != '+' && r != '-' && r != 'e' && r != 'E' {
+				return ev.fail(x, "strings.parse_float of %q is not evaluated at build time yet: only a decimal text is", sv.S)
+			}
+		}
+		return &Value{Tag: none}
+	}
+	f, err := strconv.ParseFloat(sv.S, 64)
+	if err != nil {
+		return ev.fail(x, "strings.parse_float of %q is beyond f64, which is not evaluated at build time yet", sv.S)
+	}
+	return &Value{Tag: some, Elems: []*Value{floatValue(f, 64)}}
 }

@@ -274,12 +274,12 @@ fn main() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     let c = net.dial(l.addr())?
     let srv = l.accept()?
-    nw.faults(sim.NetFaults{ reset: 0.0, partial_read: 1.0 })
+    nw.faults(sim.NetFaults{ reset: 0.0, partial_read: 1.0, loss: 0.0 })
     c.write("abcdef")?
     time.sleep(10 * time.millisecond)
     let part = srv.read(64)?
     print(f"a partial read: {part.len() < 6 && part.len() > 0}")
-    nw.faults(sim.NetFaults{ reset: 1.0, partial_read: 0.0 })
+    nw.faults(sim.NetFaults{ reset: 1.0, partial_read: 0.0, loss: 0.0 })
     c.write("lost")?
     time.sleep(10 * time.millisecond)
     discard srv.read(64)  // what the partial read left
@@ -707,5 +707,125 @@ fn main() {
 		if four[i] == three[i] {
 			t.Errorf("seeds 3 and 4 gave the same %s: %s", what, three[i])
 		}
+	}
+}
+
+// simQuicProgram is std/net/quic's echo between two hosts under the
+// simulator: a latency of 2 to 20 ms, 5 % of the datagrams lost, and a
+// partition of two seconds from 150 ms. The times it prints are the
+// virtual clock's.
+const simQuicProgram = `import "crypto/pkey"
+import "crypto/x509"
+import "io"
+import "net/quic"
+import "runtime/sim"
+import "time"
+
+fn alpn() -> List[string] {
+    let mut l = List[string]()
+    l.push("sim")
+    return l
+}
+
+fn echo(s: own quic.Stream) {
+    let mut st = s
+    let data = io.read_all(&st) or return
+    discard st.write(data)
+    st.close_write()
+}
+
+fn serve_conn(c: own quic.Conn) {
+    loop {
+        let s = c.accept_stream() or return
+        spawn echo(s)
+    }
+}
+
+fn server(leaf: own string, key: own string, ready: own chan string) {
+    let mut chain = List[x509.Certificate]()
+    chain.push(x509.parse(leaf) or panic("the certificate"))
+    let k = pkey.private_from_der(key) or panic("the key")
+    let cfg = quic.ServerConfig{ chain: chain, key: k, alpn: alpn(), params: quic.params() }
+    let l = quic.listen("0.0.0.0:4433", cfg) or panic("listen")
+    ready <- l.addr()
+    loop {
+        let c = l.accept() or return
+        spawn serve_conn(c)
+    }
+}
+
+fn client(addr: own string, root: own string, t0: int, done: own chan ()) {
+    let mut roots = x509.pool()
+    roots.add(x509.parse(root) or panic("the root"))
+    let mut cfg = quic.config(alpn())
+    cfg.name = "server.test"
+    cfg.roots = roots
+    cfg.verify_at = time.unix()
+    let c = quic.dial(addr, cfg) or panic("dial")
+    print(f"connected after {(time.now() - t0) / 1000} us")
+    for k in 0..6 {
+        let mut s = c.open_stream() or panic("a stream")
+        let mut sb = strbuf()
+        for i in 0..(10000 + 3000 * k) { sb.push_byte(u8.truncate(i * 7 + k)) }
+        let msg = sb.into_string()
+        s.write(msg) or panic("write")
+        s.close_write()
+        let back = io.read_all(&s) or panic("read")
+        assert(back == msg, "echoed whole")
+        print(f"stream {k}: {back.len()} bytes back after {(time.now() - t0) / 1000} us")
+    }
+    c.close(0, "done")
+    close(done)
+}
+
+fn main() {
+    let nw = sim.network()
+    nw.latency(2 * time.millisecond, 20 * time.millisecond)
+    nw.faults(sim.NetFaults{ reset: 0.0, partial_read: 0.0, loss: 0.05 })
+    let root_key = x509.ed25519_key("\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x20") or panic("a key")
+    let root = x509.self_signed(x509.ca_template("Sim Root", 30), root_key) or panic("the root")
+    let leaf_key = x509.ed25519_key("\x21\x22\x23\x24\x25\x26\x27\x28\x29\x2a\x2b\x2c\x2d\x2e\x2f\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x3a\x3b\x3c\x3d\x3e\x3f\x40") or panic("a key")
+    let leaf = x509.sign(x509.server_template("server.test", 30), leaf_key.public_key() or panic("public"), root, root_key) or panic("the leaf")
+    let key_der = leaf_key.private_der() or panic("der")
+    let leaf_der = leaf.der()
+    let root_der = root.der()
+    let ready = chan string(1)
+    sim.host("server", fn() { spawn server(leaf_der.copy(), key_der.copy(), ready.copy()) })
+    let addr = (<-ready) or panic("no address")
+    let done = chan ()(1)
+    let t0 = time.now()
+    sim.host("client", fn() { spawn client(addr.copy(), root_der.copy(), t0, done.copy()) })
+    time.sleep(150 * time.millisecond)
+    nw.partition("client", "server")
+    time.sleep(2 * time.second)
+    nw.heal()
+    discard <-done
+    print("done")
+}
+`
+
+// TestSimQuic runs std/net/quic under the simulator with loss, latency
+// and a partition healed (docs/quic.md, step 7): every stream comes
+// back whole, a seed run twice prints the same virtual times, and two
+// seeds print different ones.
+func TestSimQuic(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipped with -short: QUIC under the simulator")
+	}
+	bin := buildSim(t, simQuicProgram)
+	outs := map[string]string{}
+	for _, seed := range []string{"1", "2", "3"} {
+		out, err := simRun(bin, seed)
+		if err != nil || strings.Count(out, " bytes back after ") != 6 || !strings.Contains(out, "\ndone\n") {
+			t.Fatalf("DEOX_SCHED=%s: %v\n%s", seed, err, out)
+		}
+		again, err := simRun(bin, seed)
+		if err != nil || again != out {
+			t.Errorf("DEOX_SCHED=%s run twice gave two runs:\n%s\n--- and ---\n%s", seed, out, again)
+		}
+		outs[seed] = out
+	}
+	if outs["1"] == outs["2"] && outs["2"] == outs["3"] {
+		t.Errorf("three seeds gave the same run:\n%s", outs["1"])
 	}
 }
