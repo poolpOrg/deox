@@ -1253,8 +1253,17 @@ refused. A number
 with a unit has the arithmetic but is not <code>numeric</code>: a generic body
 checked once could not tell that a square metre is not a metre.
 Units are erased before code generation: <code>f64[m]</code> is a <code>double</code> to
-both backends, to C and to a debugger, so a program with units
-compiles to the code of the same program without them.</p>
+both backends, so a program with units compiles to the code of the
+same program without them. An <code>extern "c"</code> declaration may give its
+parameters and result units, <code>extern "c" fn hypot(x: f64[m], y:
+f64[m]) -&gt; f64[m]</code>, and an <code>@c</code> struct's fields, which keep C's
+layout; a value with a unit for a C parameter without one is refused
+with the edit, <code>x as f64</code>, as one without for a parameter with one is,
+<code>x as f64[m]</code>. A debug build (<code>-g</code>) declares a number with a unit
+under a typedef of the number, <code>dxu_f64_m_per_s</code>, which the
+debugger's description names <code>f64[m/s]</code>, and gdb and lldb show the
+value with its unit, <code>2.5 m/s</code>; a build without <code>-g</code> has no trace of
+it.</p>
 <p>A <strong>scaled unit</strong>, <code>unit km = 1000 * m</code>, <code>unit eur_cent = EUR / 100</code>
 or <code>unit deg = (math.pi / 180.0) * rad</code>, is a symbol of its own:
 <code>f64[km]</code> and <code>f64[m]</code> are two types, and <code>+</code>, a comparison, an
@@ -2564,8 +2573,8 @@ A <code>mut</code> is laid out this way only while no initialiser of its package
 has run, so a store made by one is never kept past the variable's own.
 A <code>let</code> whose initialiser calls functions is computed by the compiler
 when what it reaches is pure and it is given constants
-(docs/consteval.md): integer arithmetic of up to 64 bits with the
-traps of §4.3 and its named forms, <code>bool</code>, <code>rune</code>, <code>f32</code> and <code>f64</code>,
+(docs/consteval.md): integer arithmetic of every width, the 128-bit
+types included, with the traps of §4.3 and its named forms, <code>bool</code>, <code>rune</code>, <code>f32</code> and <code>f64</code>,
 and arrays, tuples, structs and enums of them, through loops,
 matches, methods and generic functions. A float is computed with the
 operations §4.3 calls exact, each rounded to its type as the target
@@ -2589,7 +2598,8 @@ among them, and its value is read-only static data. What would leave
 a <code>let</code> to start-up is an error for a <code>const</code>, at its initialiser,
 that says what stopped the evaluation and what to do about it, with
 the chain of calls that led there, innermost last: a spent budget, a
-trap (an overflow, an index out of bounds), something only the
+trap (an overflow, an index out of bounds, an <code>assert</code> that fails or
+a <code>panic</code>, with its message when it is a literal), something only the
 running program can do (a builtin that reaches the system or the
 process, a foreign function, a package-level <code>let mut</code>, an inexact
 function of <code>math</code>), or what the evaluator does not compute yet
@@ -3401,9 +3411,10 @@ signatures, with Ed25519ctx and Ed25519ph) are written in the
 language over <code>curve25519</code>, a low-level package that holds the field
 modulo 2^255 - 19 in five 51-bit limbs with 128-bit products, the
 Montgomery ladder, the Edwards curve and the scalars modulo the group
-order; its constants and its table of base multiples are generated
-(<code>scripts/curve25519_tables.py</code>), and its arithmetic is tested against
-Python's integers. They are the ones to use by default: any 32 bytes
+order; its constants and its table of base multiples are <code>const</code>s
+computed at build time by that same arithmetic (§8, docs/consteval.md),
+with checks that fail the build if one is wrong, and the arithmetic is
+tested against Python's integers. They are the ones to use by default: any 32 bytes
 are a key, there is no parameter to choose, and nothing links. Making
 a key, signing and agreeing on a secret take the same time whatever
 the secrets hold: no branch and no table index depends on one, the

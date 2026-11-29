@@ -85,6 +85,7 @@ f = fn main.double
 add = &lt;closure 1&gt;
 dur = 1m30.5s
 date = 1970-01-02T02:01:01+01:00
+speed = 2.5 m/s
 letter = 'x'</pre>
 <p>A string shows its text with the source's escapes; in a terminal that
 is not UTF-8 a character outside ASCII is written <code>\u{...}</code>, and a long
@@ -99,7 +100,9 @@ how full it is, whether it is closed, and how many tasks wait to send or
 to receive on it. A function value names the function, a closure is
 <code>&lt;closure N&gt;</code>. An interface value shows its dynamic type and value:
 <code>Named(Dog{age: 3})</code>. A <code>time.Duration</code> and a <code>time.Date</code> are written as
-they print.</p>
+they print. A number with a unit is followed by its unit, as <code>f64[m/s]</code>
+writes it: a debug build declares it under a typedef of the number,
+<code>dxu_f64_m_per_s</code>, which <code>whatis</code> names.</p>
 <p><code>deox-locals</code> lists the arguments and locals of the selected frame
 under their source names, without the compiler's temporaries; of two
 locals with one name it shows the innermost in scope, one that was moved

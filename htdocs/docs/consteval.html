@@ -498,7 +498,8 @@ the runtime dump <code>sqrt</code>, <code>floor</code>, <code>ceil</code>, <code
 table of <code>math.sin</code>, a conversion that does not fit, from a value
 and from a NaN, and an <code>f16</code> operation, each with its chain.</p>
 </li>
-<li><strong>The proof: curve25519's tables.</strong> <code>std/crypto/curve25519/tables.dx</code>
+<li>
+<p><strong>The proof: curve25519's tables.</strong> <code>std/crypto/curve25519/tables.dx</code>
 becomes a page of <code>const</code> declarations computed by the package's
 own field and group arithmetic, with compile-time checks of the
 kind shown above (sqrt(-1) squared is -1, L times the base point is the
@@ -508,7 +509,60 @@ model that <code>scripts/pubkey_vectors.py</code> imports from it (<code>P</code
 before the deletion, the new constants equal the old file's,
 compared value for value; after it, the package's vectors and the
 RFC 8032 tests of <code>ed25519</code> pass unchanged under both backends and
-wasmtime; the build time of the package, measured.</li>
+wasmtime; the build time of the package, measured.</p>
+<p><em>Done.</em> <code>std/crypto/curve25519/tables.dx</code> is a page of <code>const</code>s
+computed by the package's arithmetic: <code>d</code> from -121665 and the
+inverse of 121666, <code>sqrt(-1)</code> as <code>2^((p - 5)/8)</code> squared and doubled,
+<code>L</code> from its definition in a <code>u128</code>, <code>R</code> and <code>R^2</code> by doublings
+modulo <code>L</code> with <code>sc_add</code>, the Montgomery factor by Newton's
+iteration, and the 264 points of both tables by additions and
+doublings of the base point that <code>decode</code> makes of <code>y = 4/5</code>, put
+at <code>Z = 1</code> with one inversion for all of them (Montgomery's trick).
+Each checks itself as it is made with <code>assert</code>: <code>d * 121666</code> is
+-121665, <code>sqrt(-1)</code> squared is -1, <code>R^2 / R</code> is <code>R</code>, <code>L</code> times the
+factor is -1 modulo 2^52, and <code>L</code> times the base point is the
+identity, so a constant that is wrong fails the build with the
+assertion's message. <code>fe_to_bytes</code> gave its arithmetic to a new
+<code>fe_canonical</code>, the limbs of an element's value below <code>p</code>, which
+both the encoding and the tables use.</p>
+<p>The evaluator grew what this took. The 128-bit integers
+(<code>internal/checker/evalwide.go</code>) are two words, <code>Value.Hi</code> above
+<code>Bits</code>; an operation with a 128-bit operand is exact in <code>big.Int</code>
+and checked against the kind as the narrower ones are, with the
+wrapping arithmetic, the shifts, the masks and the conversions to
+and from a word, which are what a field multiplication is made of,
+on the two words directly. <code>assert</code> and <code>panic</code> are computed: one
+that fires is a trap, with its message when it is a literal.</p>
+<p>Before the old file was deleted, every constant was compared with
+it value for value, by a test of the package reading both: all 3999
+limbs are the same. <code>scripts/curve25519_tables.py</code> is gone, and the
+curve model <code>scripts/pubkey_vectors.py</code> read from it (<code>P</code>, <code>L</code>,
+<code>D</code>, <code>B</code>, <code>add</code>, <code>mul</code>, <code>recover_x</code>) is that script's own.</p>
+<p>The measurement the speed question waited on: the package's
+constants take 4.37 million steps, 3.98 million of them the tables
+and 1.1 million of those the check of <code>L * B</code>. The interpreter runs
+them at some 3.5 million steps a second, slower than step 1's ten
+million: a field multiplication is twenty-five 128-bit products,
+and most of the time is allocation and the lookups of the checker's
+side tables. So a program that imports <code>ed25519</code> or <code>x25519</code> takes
+about a second more to check, 1.25 s of processor time instead of
+0.17 s, on every build. That is the cost of a tree-walking
+interpreter, and the case for the compiled form the open question
+below asks about.</p>
+<p>Tests: the package's vectors and <code>ed25519</code>'s RFC 8032 and
+Wycheproof tests pass unchanged under both backends, and built for
+<code>wasi/wasm32</code> and run by wasmtime, a program signing RFC 8032's
+first vector gives its key and its signature (checked by hand: <code>deox
+test</code> builds for the host only). <code>TestStaticData</code>
+checks that the eight constants are read-only static data, the same
+bytes for <code>linux/amd64</code>, <code>none/arm64</code> and <code>wasi/wasm32</code>, and that
+<code>d</code>'s low limb is RFC 8032's. <code>evalsame.dx</code> computes twelve 128-bit
+results, products, shifts both ways, the saturating and checked
+forms, mixed comparisons and conversions, as a <code>const</code> and at run
+time, under both backends. <code>testdata/err/consteval.dx</code> has an
+<code>assert</code> that fails, with its message and its chain, a <code>panic</code> with
+its message, and a 128-bit addition that overflows.</p>
+</li>
 <li><strong>The compile-time heap, and frozen strings and lists.</strong> Strings,
 builders, lists, maps and boxes during an evaluation; strings,
 <code>List[T]</code> and <code>ref T</code> in a result, as immortal read-only objects.

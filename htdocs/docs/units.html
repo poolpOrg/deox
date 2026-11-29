@@ -486,10 +486,36 @@ or assigned together, <code>Vec3[f64]</code> in a type and in an expression,
 a unit given for a type, <code>U</code> plus a known unit in a method, and
 <code>U**2</code> returned as <code>U</code>.</p>
 </li>
-<li><strong>C and debuggers.</strong> Units on <code>extern "c"</code> parameters and <code>@c</code>
+<li>
+<p><strong>C and debuggers.</strong> Units on <code>extern "c"</code> parameters and <code>@c</code>
 fields; the type's name with its unit in the debug information
 (internal/cgen/debuginfo.go). Test: a C function called with a unit
-and refused without one; gdb printing <code>f64[m/s]</code> for a local.</li>
+and refused without one; gdb printing <code>f64[m/s]</code> for a local.</p>
+<p><em>Done.</em> Units on an <code>extern "c"</code> declaration's parameters and
+result and on an <code>@c</code> struct's fields are checked as anywhere else
+and erased as anywhere else, so the struct has C's layout and the
+call passes the number. A number with a unit used where the same
+number without one is wanted, or the reverse, is refused with the
+cast that fixes it (<code>unitOnlyHint</code> in internal/checker/units.go),
+<code>strip the unit with d as f64</code>. In a debug build <code>cType</code> spells a
+number with a unit as a typedef of the number, <code>typedef dx_f64
+dxu_f64_m_per_s;</code> (<code>unitTypedef</code> in internal/cgen/debuginfo.go),
+which the unit's description names <code>f64[m/s]</code> with the kind <code>unit</code>,
+and the LLVM backend's debug information is the same typedef over
+the number; the scripts of internal/debugger print the number and
+then its unit, <code>speed = 2.5 meter/second</code>. A build without <code>-g</code>
+spells the number <code>dx_f64</code>, so the code with and without units is
+still the same. Tested by ok/unitc.dx under both backends in
+<code>TestPrograms</code> and <code>TestLLVMBackend</code> (libm's <code>hypot</code> declared over
+<code>f64[m]</code>, <code>fabs</code> passed <code>b as f64</code>, <code>cabsf</code> taking an <code>@c</code> struct of
+<code>f32[m]</code> fields by value), by err/unitc.dx for the two refusals and
+their edits, by <code>TestUnitDebug</code> in internal/cgen (the typedef, the
+field of an <code>@c</code> struct declared with it, its description, the IR's
+typedef, and nothing of it without <code>-g</code>), and by a local <code>speed</code> in
+cmd/deox/testdata/dbgtypes.dx, which <code>TestGDBValues</code>,
+<code>TestGDBLLVMValues</code>, <code>TestLLDBValues</code> and <code>TestLLDBLLVM</code> see as
+<code>speed = 2.5 meter/second</code>.</p>
+</li>
 <li>**<code>std/units/si</code>, <code>units.name</code>, and a program.** The SI units, the
 constant string, <code>deox doc</code> printing units as written; a physics
 example in examples/ written with them. Test: the example's

@@ -62,10 +62,14 @@ common 64-bit ones do. <code>decode</code>, <code>scalar_canonical</code>,
 signature and a public key, and take time that depends on them.
 Nothing is wiped from memory, and side channels other than time are
 out of scope.</p>
-<p>The constants of curve25519, written by scripts/curve25519_tables.py
-from the definitions of RFC 7748 and RFC 8032: do not edit. A field
-element is five limbs of 51 bits, least significant first; a scalar
-is five limbs of 52 bits.</p>
+<p>The constants of curve25519, computed when the package is compiled
+(docs/consteval.md) by the package&#39;s own arithmetic, from the
+definitions of RFC 7748 and RFC 8032: p = 2^255 - 19,
+d = -121665/121666, the base point B with y = 4/5 and an even x,
+and its order L = 2^252 + 27742317777372353535851937790883648493.
+A field element is five limbs of 51 bits, least significant first;
+a scalar is five limbs of 52 bits. Each is checked as it is made,
+and a check that fails is an error of the build.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#x25519"><code>pub fn x25519(scalar: [32]u8, u: [32]u8) -&gt; [32]u8</code></a></li>
