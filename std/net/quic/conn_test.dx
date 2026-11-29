@@ -312,6 +312,61 @@ fn (p: mut Pair) settle() {
     }
 }
 
+// A stream read to its last byte, then over on this side when the ACK
+// of its FIN comes, is kept until a read finds its end: the read after
+// the last byte says the end, not NoStream.
+@test fn a_stream_read_to_its_last_byte_still_reads_its_end() {
+    let mut p = connected()
+    let a = p.c.open_stream(true) or panic("a")
+    p.c.write(a, "ping") or panic("written")
+    p.exchange()
+    let mut got = strbuf()
+    assert(!read_all(&p.s, a, &got) && got.into_string() == "ping", "the server reads ping")
+    p.s.write(a, "pong") or panic("answered")
+    p.s.close_write(a) or panic("closed")
+    p.exchange()
+    match p.c.read(a, 4) {
+        Ok(r)  => assert(r == Some("pong"), "pong")
+        Err(_) => panic("read")
+    }
+    // Every byte is read; the client's FIN goes and is acknowledged.
+    p.c.close_write(a) or panic("the client's end")
+    p.settle()
+    match p.c.read(a, 100) {
+        Ok(r)  => assert(r == Some(""), "the end")
+        Err(e) => assert(false, if e == StreamError.NoStream { "NoStream after the last byte" } else { "an error after the last byte" })
+    }
+    p.settle()
+    assert(!p.c.streams.contains(a), "the stream is forgotten once its end is read")
+}
+
+// A stream read to its last byte and let go of before its end is read
+// is forgotten, and no STOP_SENDING goes for it.
+@test fn a_stream_released_after_its_last_byte_is_forgotten() {
+    let mut p = connected()
+    let a = p.c.open_stream(true) or panic("a")
+    p.c.write(a, "ping") or panic("written")
+    p.c.close_write(a) or panic("the client's end")
+    p.exchange()
+    let mut got = strbuf()
+    assert(read_all(&p.s, a, &got), "the server reads to the end")
+    p.s.write(a, "pong") or panic("answered")
+    p.s.close_write(a) or panic("closed")
+    p.settle()
+    match p.c.read(a, 4) {
+        Ok(r)  => assert(r == Some("pong"), "pong")
+        Err(_) => panic("read")
+    }
+    p.c.release(a)
+    assert(!p.c.streams.contains(a), "released after its last byte, the stream is forgotten")
+    for f in p.c.control {
+        match f {
+            StopSending(_, _) => assert(false, "a STOP_SENDING for a stream read to its end")
+            _                 => { }
+        }
+    }
+}
+
 @test fn closing_draining_and_the_idle_timeout() {
     let mut p = connected()
     p.c.close(7, "bye")

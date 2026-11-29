@@ -301,6 +301,9 @@ struct StreamState {
     final_size: Option[u64]
     peer_reset: Option[u64]
     reset_seen: bool
+    // Whether read has said the stream ended: until then a stream read
+    // to its final size is kept, for the read that finds its end.
+    eof_read: bool
     stop_sent: bool
     max_pending: bool
     signaled: bool
@@ -312,7 +315,7 @@ fn stream(id: u64, can_send: bool, can_recv: bool, send_max: u64, recv_max: u64)
         out: List[string](), out_len: 0, sent: 0, send_max: send_max, fin_queued: false, fin_sent: false,
         unacked: 0, reset_sent: false, stopped: None,
         in_order: reasm(), ready: List[string](), ready_len: 0, read_off: 0, recv_max: recv_max, recv_highest: 0,
-        final_size: None, peer_reset: None, reset_seen: false, stop_sent: false, max_pending: false, signaled: false,
+        final_size: None, peer_reset: None, reset_seen: false, eof_read: false, stop_sent: false, max_pending: false, signaled: false,
     }
 }
 
@@ -321,11 +324,24 @@ fn (s: StreamState) send_done() -> bool {
     return s.fin_sent && s.unacked == 0 && s.out_len == 0
 }
 
-fn (s: StreamState) recv_done() -> bool {
+// Whether every byte of the stream was read, its end perhaps not yet.
+fn (s: StreamState) all_read() -> bool {
     if !s.can_recv { return true }
     if s.peer_reset != None { return s.reset_seen }
     return match s.final_size {
         Some(n) => s.read_off == n
+        None    => s.stop_sent
+    }
+}
+
+// Whether receiving is over: every byte read and the end said, or the
+// peer asked to stop. A stream read to its final size whose end was not
+// read yet is not, so that a read after it still finds the stream.
+fn (s: StreamState) recv_done() -> bool {
+    if !s.can_recv { return true }
+    if s.peer_reset != None { return s.reset_seen }
+    return match s.final_size {
+        Some(n) => s.read_off == n && (s.eof_read || s.stop_sent)
         None    => s.stop_sent
     }
 }
@@ -1596,7 +1612,7 @@ fn (m: mut Machine) reset(id: u64, code: u64) -> Result[(), StreamError] {
 fn (m: mut Machine) stop_sending(id: u64, code: u64) -> Result[(), StreamError] {
     if m.closing() { return Err(StreamError.Closed) }
     if !m.streams.contains(id) || !m.streams[id].can_recv { return Err(StreamError.NoStream) }
-    if m.streams[id].stop_sent || m.streams[id].recv_done() { return Ok(()) }
+    if m.streams[id].stop_sent || m.streams[id].all_read() { return Ok(()) }
     m.streams[id].stop_sent = true
     // What was held unread is given back to the window.
     let held = m.streams[id].recv_highest - m.streams[id].read_off
@@ -1619,7 +1635,13 @@ fn (m: mut Machine) release(id: u64) {
     if s.can_send && !s.fin_queued && !s.reset_sent { discard m.reset(id, 0) }
     if !m.streams.contains(id) { return }
     let r = m.streams[id].copy()
-    if r.can_recv && !r.recv_done() && !r.stop_sent && r.peer_reset == None { discard m.stop_sending(id, 0) }
+    if r.can_recv && r.final_size == Some(r.read_off) && r.peer_reset == None {
+        // Read to its end, which nothing will read now.
+        m.streams[id].eof_read = true
+        m.retire_if_done(id)
+        return
+    }
+    if r.can_recv && !r.all_read() && !r.stop_sent && r.peer_reset == None { discard m.stop_sending(id, 0) }
 }
 
 /// Up to max bytes of a stream, in order: Some("") at its end, None
@@ -1634,6 +1656,7 @@ fn (m: mut Machine) read(id: u64, max: size) -> Result[Option[string], StreamErr
     m.streams[id].signaled = false
     if m.streams[id].ready_len == 0 {
         if m.streams[id].final_size == Some(m.streams[id].read_off) {
+            m.streams[id].eof_read = true
             m.retire_if_done(id)
             return Ok(Some(""))
         }
