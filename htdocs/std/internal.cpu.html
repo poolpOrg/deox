@@ -51,6 +51,13 @@ path on a machine that has them: <code>DEOX_CPU=-aes,-clmul</code>, or
 <code>DEOX_CPU=none</code>. It cannot add one. A word it does not know is said
 on stderr when the program starts, and ignored.</p>
 <p>The package is internal: only the standard library imports it.</p>
+<p>amd64&#39;s instructions for cryptography, one function each, named after
+the instruction (docs/hwcrypto.md). Each is @cpu with the feature it
+needs, and is called from a @cpu function that has it:</p>
+<pre><code>@cpu(&#34;aes&#34;) fn rounds(s: Simd[u8, 16], keys: [11]Simd[u8, 16]) -&gt; Simd[u8, 16] { ... }</code></pre>
+<p>A vector&#39;s lanes are the instruction&#39;s in the order Intel numbers
+them, lane 0 the lowest bits of the register. An operand the
+instruction encodes is a literal.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#aes"><code>pub fn aes() -&gt; bool</code></a></li>
@@ -59,38 +66,123 @@ on stderr when the program starts, and ignored.</p>
 <li><a href="#sha2"><code>pub fn sha2() -&gt; bool</code></a></li>
 <li><a href="#sha512"><code>pub fn sha512() -&gt; bool</code></a></li>
 <li><a href="#sha3"><code>pub fn sha3() -&gt; bool</code></a></li>
+<li><a href="#aesenc"><code>pub fn aesenc(s: Simd[u8, 16], k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
+<li><a href="#aesenclast"><code>pub fn aesenclast(s: Simd[u8, 16], k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
+<li><a href="#aesdec"><code>pub fn aesdec(s: Simd[u8, 16], k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
+<li><a href="#aesdeclast"><code>pub fn aesdeclast(s: Simd[u8, 16], k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
+<li><a href="#aesimc"><code>pub fn aesimc(k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
+<li><a href="#aeskeygenassist"><code>pub fn aeskeygenassist(k: Simd[u8, 16], rcon: u8) -&gt; Simd[u8, 16]</code></a></li>
+<li><a href="#clmul64"><code>pub fn clmul64(a: Simd[u64, 2], b: Simd[u64, 2], which: u8) -&gt; Simd[u64, 2]</code></a></li>
+<li><a href="#sha256rnds2"><code>pub fn sha256rnds2(cdgh: Simd[u32, 4], abef: Simd[u32, 4], wk: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
+<li><a href="#sha256msg1"><code>pub fn sha256msg1(a: Simd[u32, 4], b: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
+<li><a href="#sha256msg2"><code>pub fn sha256msg2(a: Simd[u32, 4], b: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
+<li><a href="#sha1rnds4"><code>pub fn sha1rnds4(abcd: Simd[u32, 4], we: Simd[u32, 4], f: u8) -&gt; Simd[u32, 4]</code></a></li>
+<li><a href="#sha1nexte"><code>pub fn sha1nexte(a: Simd[u32, 4], b: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
+<li><a href="#sha1msg1"><code>pub fn sha1msg1(a: Simd[u32, 4], b: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
+<li><a href="#sha1msg2"><code>pub fn sha1msg2(a: Simd[u32, 4], b: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="aes"><a href="#aes">fn aes</a></h3>
-<pre>@noblock
+<pre>@nopanic @noblock
 pub fn aes() -&gt; bool</pre>
 <p>Whether the CPU has AES rounds as instructions: AES-NI on amd64,
 FEAT_AES on arm64.</p>
 <h3 id="clmul"><a href="#clmul">fn clmul</a></h3>
-<pre>@noblock
+<pre>@nopanic @noblock
 pub fn clmul() -&gt; bool</pre>
 <p>Whether the CPU multiplies 64-bit polynomials over GF(2), carry-less:
 PCLMULQDQ on amd64, FEAT_PMULL on arm64.</p>
 <h3 id="sha1"><a href="#sha1">fn sha1</a></h3>
-<pre>@noblock
+<pre>@nopanic @noblock
 pub fn sha1() -&gt; bool</pre>
 <p>Whether the CPU has SHA-1&#39;s rounds as instructions: SHA-NI with SSSE3
 and SSE4.1 on amd64, FEAT_SHA1 on arm64.</p>
 <h3 id="sha2"><a href="#sha2">fn sha2</a></h3>
-<pre>@noblock
+<pre>@nopanic @noblock
 pub fn sha2() -&gt; bool</pre>
 <p>Whether the CPU has SHA-256&#39;s rounds as instructions: SHA-NI with
 SSSE3 and SSE4.1 on amd64, FEAT_SHA256 on arm64.</p>
 <h3 id="sha512"><a href="#sha512">fn sha512</a></h3>
-<pre>@noblock
+<pre>@nopanic @noblock
 pub fn sha512() -&gt; bool</pre>
 <p>Whether the CPU has SHA-512&#39;s rounds as instructions: SHA512 with AVX
 state saved by the system on amd64, FEAT_SHA512 on arm64.</p>
 <h3 id="sha3"><a href="#sha3">fn sha3</a></h3>
-<pre>@noblock
+<pre>@nopanic @noblock
 pub fn sha3() -&gt; bool</pre>
 <p>Whether the CPU has SHA-3&#39;s three-way xor, rotate and bit-clear:
 FEAT_SHA3 on arm64. amd64 has none.</p>
+<h3 id="aesenc"><a href="#aesenc">fn aesenc</a></h3>
+<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+pub fn aesenc(s: <a href="prelude.html#Simd">Simd</a>[u8, 16], k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
+<p>One round of AES encryption of the state s with the round key k:
+ShiftRows, SubBytes and MixColumns, then k (AESENC).</p>
+<h3 id="aesenclast"><a href="#aesenclast">fn aesenclast</a></h3>
+<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+pub fn aesenclast(s: <a href="prelude.html#Simd">Simd</a>[u8, 16], k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
+<p>The last round of AES encryption, without MixColumns (AESENCLAST).</p>
+<h3 id="aesdec"><a href="#aesdec">fn aesdec</a></h3>
+<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+pub fn aesdec(s: <a href="prelude.html#Simd">Simd</a>[u8, 16], k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
+<p>One round of AES decryption, with a key that went through aesimc
+(AESDEC).</p>
+<h3 id="aesdeclast"><a href="#aesdeclast">fn aesdeclast</a></h3>
+<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+pub fn aesdeclast(s: <a href="prelude.html#Simd">Simd</a>[u8, 16], k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
+<p>The last round of AES decryption, without InvMixColumns (AESDECLAST).</p>
+<h3 id="aesimc"><a href="#aesimc">fn aesimc</a></h3>
+<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+pub fn aesimc(k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
+<p>InvMixColumns of a round key, for the decryption rounds (AESIMC).</p>
+<h3 id="aeskeygenassist"><a href="#aeskeygenassist">fn aeskeygenassist</a></h3>
+<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+pub fn aeskeygenassist(k: <a href="prelude.html#Simd">Simd</a>[u8, 16], rcon: u8) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
+<p>The key schedule&#39;s step: SubWord of words 1 and 3 of k, each also
+rotated and xored with rcon, a literal (AESKEYGENASSIST).</p>
+<h3 id="clmul64"><a href="#clmul64">fn clmul64</a></h3>
+<pre>@cpu(&#34;clmul&#34;) @noalloc @nopanic @noblock
+pub fn clmul64(a: <a href="prelude.html#Simd">Simd</a>[u64, 2], b: <a href="prelude.html#Simd">Simd</a>[u64, 2], which: u8) -&gt; <a href="prelude.html#Simd">Simd</a>[u64, 2]</pre>
+<p>The carry-less product of a word of a and a word of b, 128 bits:
+which is a literal, 0x00, 0x01, 0x10 or 0x11, whose bit 0 picks a&#39;s
+and bit 4 b&#39;s (PCLMULQDQ). The query clmul() says whether the
+CPU has it.</p>
+<h3 id="sha256rnds2"><a href="#sha256rnds2">fn sha256rnds2</a></h3>
+<pre>@cpu(&#34;sha2&#34;) @noalloc @nopanic @noblock
+pub fn sha256rnds2(cdgh: <a href="prelude.html#Simd">Simd</a>[u32, 4], abef: <a href="prelude.html#Simd">Simd</a>[u32, 4], wk: <a href="prelude.html#Simd">Simd</a>[u32, 4]) -&gt; <a href="prelude.html#Simd">Simd</a>[u32, 4]</pre>
+<p>Two rounds of SHA-256 on the state in abef and cdgh, with the
+message words and constants in lanes 0 and 1 of wk; the new abef
+(SHA256RNDS2).</p>
+<h3 id="sha256msg1"><a href="#sha256msg1">fn sha256msg1</a></h3>
+<pre>@cpu(&#34;sha2&#34;) @noalloc @nopanic @noblock
+pub fn sha256msg1(a: <a href="prelude.html#Simd">Simd</a>[u32, 4], b: <a href="prelude.html#Simd">Simd</a>[u32, 4]) -&gt; <a href="prelude.html#Simd">Simd</a>[u32, 4]</pre>
+<p>The first half of SHA-256&#39;s message schedule for four words
+(SHA256MSG1).</p>
+<h3 id="sha256msg2"><a href="#sha256msg2">fn sha256msg2</a></h3>
+<pre>@cpu(&#34;sha2&#34;) @noalloc @nopanic @noblock
+pub fn sha256msg2(a: <a href="prelude.html#Simd">Simd</a>[u32, 4], b: <a href="prelude.html#Simd">Simd</a>[u32, 4]) -&gt; <a href="prelude.html#Simd">Simd</a>[u32, 4]</pre>
+<p>The second half of SHA-256&#39;s message schedule for four words
+(SHA256MSG2).</p>
+<h3 id="sha1rnds4"><a href="#sha1rnds4">fn sha1rnds4</a></h3>
+<pre>@cpu(&#34;sha1&#34;) @noalloc @nopanic @noblock
+pub fn sha1rnds4(abcd: <a href="prelude.html#Simd">Simd</a>[u32, 4], we: <a href="prelude.html#Simd">Simd</a>[u32, 4], f: u8) -&gt; <a href="prelude.html#Simd">Simd</a>[u32, 4]</pre>
+<p>Four rounds of SHA-1 on abcd, with e added to the first word of the
+message: f, a literal from 0 to 3, picks the rounds&#39; function and
+constant (SHA1RNDS4).</p>
+<h3 id="sha1nexte"><a href="#sha1nexte">fn sha1nexte</a></h3>
+<pre>@cpu(&#34;sha1&#34;) @noalloc @nopanic @noblock
+pub fn sha1nexte(a: <a href="prelude.html#Simd">Simd</a>[u32, 4], b: <a href="prelude.html#Simd">Simd</a>[u32, 4]) -&gt; <a href="prelude.html#Simd">Simd</a>[u32, 4]</pre>
+<p>The next e, a&#39;s lane 3 rotated by 30, added to lane 3 of b
+(SHA1NEXTE).</p>
+<h3 id="sha1msg1"><a href="#sha1msg1">fn sha1msg1</a></h3>
+<pre>@cpu(&#34;sha1&#34;) @noalloc @nopanic @noblock
+pub fn sha1msg1(a: <a href="prelude.html#Simd">Simd</a>[u32, 4], b: <a href="prelude.html#Simd">Simd</a>[u32, 4]) -&gt; <a href="prelude.html#Simd">Simd</a>[u32, 4]</pre>
+<p>The first half of SHA-1&#39;s message schedule for four words
+(SHA1MSG1).</p>
+<h3 id="sha1msg2"><a href="#sha1msg2">fn sha1msg2</a></h3>
+<pre>@cpu(&#34;sha1&#34;) @noalloc @nopanic @noblock
+pub fn sha1msg2(a: <a href="prelude.html#Simd">Simd</a>[u32, 4], b: <a href="prelude.html#Simd">Simd</a>[u32, 4]) -&gt; <a href="prelude.html#Simd">Simd</a>[u32, 4]</pre>
+<p>The second half of SHA-1&#39;s message schedule for four words
+(SHA1MSG2).</p>
 </main>
 
 </div>

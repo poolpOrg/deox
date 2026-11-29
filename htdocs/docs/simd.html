@@ -146,7 +146,13 @@ Conversions between lane types follow §4.4 per lane: <code>v as Simd[f64, 4]</c
 widens a <code>Simd[f32, 4]</code>, <code>f as Simd[i32, 4]</code> traps if any lane does not
 fit, and <code>Simd[i32, 4].truncate(x)</code> and <code>Simd[u8, 16].saturate(x)</code> are
 the named forms. <code>v.to_bits()</code> and <code>Simd[f32, 4].from_bits(u)</code> cross
-between a float's lanes and their bits.</p>
+between a float's lanes and their bits, and <code>Simd[T, N].from_bits(v)</code>
+takes any <code>Simd</code> of the same width: the same bits under other lanes,
+in the order a little-endian target's memory holds them, which is every
+target's, so <code>Simd[u32, 4].from_bits(bytes)</code> reads a <code>Simd[u8, 16]</code> as
+four little-endian words and costs no instruction. That is what
+docs/hwcrypto.md's kernels need between a byte shuffle and the rounds;
+it was settled there, in its step 3, over a method of its own.</p>
 <h2 id="integer-lanes-and-overflow"><a href="#integer-lanes-and-overflow">Integer lanes and overflow</a></h2>
 <p>§2.6 says integer arithmetic traps on overflow in every build, and that
 no flag turns it off. A vector type is not a reason to make an
@@ -455,7 +461,9 @@ sum whose tree and sequential orders differ, NaN lanes in <code>min</code>,
 product that only <code>fma</code> keeps, and the encodings against
 <code>f32.to_bits</code>, in <code>TestPrograms</code>, <code>TestLLVMBackend</code> and every
 lowering of <code>TestSimdLowerings</code>; by <code>TestSimdTraps</code> for an <code>abs</code> of
-the minimum and sums that do not fit; and by err/simd.dx.</p>
+the minimum and sums that do not fit; and by err/simd.dx. Since
+docs/hwcrypto.md's step 3, <code>from_bits</code> takes any <code>Simd</code> of the
+same width, which ok/simd.dx's line of words from bytes holds.</p>
 </li>
 <li>
 <p><strong>The LLVM backend,</strong> in internal/cgen/llvm*.go. Test: the programs

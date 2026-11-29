@@ -187,10 +187,16 @@ Indexing a map by a key it does not hold traps the same way.</li>
 exist as explicit operations. A left shift is a bit operation and
 drops what it shifts out; its count is checked (§11.10).</li>
 <li>Forced unwrap of an empty <code>Option</code> traps.</li>
+<li>A call of a <code>@cpu</code> function (SYNTAX §16) from a function that lacks
+one of its features tests the CPU first, and traps when it lacks the
+instructions, saying which and what to test.</li>
 </ul>
 <p>A check is left out only where the source alone proves that it cannot
 fail, which changes nothing a program can observe. The proofs are:</p>
 <ul>
+<li>a call of a <code>@cpu</code> function from a function compiled with its
+features, or under <code>if cpu.X()</code> for each one the caller lacks, <code>&amp;&amp;</code>
+joining them, closures there included (docs/hwcrypto.md);</li>
 <li>a constant index below the length of a fixed array, or one masked or
 reduced by a constant that keeps it below, <code>a[i &amp; 15]</code> or <code>a[i % 16]</code>
 on a <code>[16]T</code>;</li>
@@ -1666,7 +1672,11 @@ takes the other lane where one is NaN and orders <code>-0.0</code> below <code>0
 so that no result depends on the target, and an integer <code>abs</code> of the
 minimum traps. <code>v.to_bits()</code> is a float vector's encodings, a <code>Simd</code>
 of the unsigned integers of its lanes' width, and
-<code>Simd[f32, 4].from_bits(u)</code> the floats back. The C backend lowers a
+<code>Simd[f32, 4].from_bits(u)</code> the floats back. <code>Simd[T, N].from_bits(v)</code>
+takes any <code>Simd</code> of the same width in bits: the same bits under other
+lanes, lane <code>i</code> the bytes a little-endian target's memory holds there,
+as every target has, so a <code>Simd[u8, 16]</code> is a <code>Simd[u32, 4]</code> of four
+little-endian words. The C backend lowers a
 <code>Simd</code> to the C compiler's vectors, or to a loop over the lanes where
 it has none, and the LLVM backend to LLVM's vectors, with the same
 bits.</li>
