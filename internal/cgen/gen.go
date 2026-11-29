@@ -42,13 +42,14 @@ type Gen struct {
 	statics     map[*types.Func]bool // the main package's functions that are static (staticFuncs)
 	bridge      bool                 // the LLVM backend: user functions are IR, this unit bridges to them
 	ll          *llGen
-	callbacks   map[*fnInst]string     // C-callable trampolines by target
-	packedFns   map[*ast.FuncDecl]bool // llKeepsInC's answers
-	plainThunks map[*fnInst]string     // closure code of named functions used as values
-	lastThunk   string                 // the C function of the closure genClosure built last
-	testErrs    map[*types.Func]string // per @test function: the C that formats the error it returned
-	sortN       int                    // sorts specialised at a call site
-	variadicN   int                    // wrappers emitted by genVariadicCall
+	callbacks   map[*fnInst]string         // C-callable trampolines by target
+	packedFns   map[*ast.FuncDecl]bool     // llKeepsInC's answers
+	gpuModules  map[*types.Func]*gpuModule // each kernel's SPIR-V, or why there is none (kernel.go)
+	plainThunks map[*fnInst]string         // closure code of named functions used as values
+	lastThunk   string                     // the C function of the closure genClosure built last
+	testErrs    map[*types.Func]string     // per @test function: the C that formats the error it returned
+	sortN       int                        // sorts specialised at a call site
+	variadicN   int                        // wrappers emitted by genVariadicCall
 	info        *checker.Info
 	main        *types.Package
 	repl        *REPL    // an input of deox repl: the functions whose bodies are the session's (repl.go)
@@ -2236,7 +2237,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	}
 	fs.prologue = g.replSlot(inst)
 	header := g.signatureC(inst)
-	g.funcs.WriteString(g.cpuBody(inst, header, g.assemble(header, fs, inst.name)))
+	g.funcs.WriteString(g.clonesBody(inst, header, g.cpuBody(inst, header, g.assemble(header, fs, inst.name))))
 }
 
 // endOfValueFn closes the body of a function that has a result and

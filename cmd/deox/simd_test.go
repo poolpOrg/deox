@@ -75,3 +75,38 @@ func TestCPULevel(t *testing.T) {
 		})
 	}
 }
+
+// TestClones runs internal/cgen/testdata/clones.dx, whose mix is
+// compiled for the baseline, x86-64-v3 and x86-64-v4 (docs/simd.md,
+// step 9), under qemu as CPUs of each level, under both backends: the
+// copy the constructor picks gives the same result on each.
+func TestClones(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the levels are run under qemu-x86_64 on linux/amd64")
+	}
+	emu := crossRunner(target.Target{OS: "linux", Arch: "amd64"})
+	if emu == "" {
+		t.Skip("no qemu-x86_64 to run the levels under")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	src, _ := filepath.Abs("../../internal/cgen/testdata/clones.dx")
+	const want = "1.64393 1117573250168466243 true 45\n"
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			if _, err := exec.LookPath("clang"); backend == "llvm" && err != nil {
+				t.Skip("no clang")
+			}
+			bin := filepath.Join(dir, "clones-"+backend)
+			if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-o", bin, src); code != 0 {
+				t.Fatalf("deox build: exit %d\n%s%s", code, out, errs)
+			}
+			// x86-64-v1, v2, v3 and whatever qemu has at most.
+			for _, cpu := range []string{"qemu64", "Nehalem", "Haswell", "max"} {
+				out, err := exec.Command(emu, "-cpu", cpu, bin).CombinedOutput()
+				if err != nil || string(out) != want {
+					t.Errorf("under -cpu %s (%v):\n%s\nwant:\n%s", cpu, err, out, want)
+				}
+			}
+		})
+	}
+}

@@ -664,6 +664,13 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "boom",
 		},
 		{
+			// @clones (docs/simd.md, step 9): the copy the CPU runs
+			// gives the plain function's result.
+			file:    "clones.dx",
+			dir:     "testdata",
+			wantOut: "1.64393 1117573250168466243 true 45\n",
+		},
+		{
 			// Inline assembly (docs/asm.md): amd64 and arm64 hosts.
 			file:    "inlineasm.dx",
 			dir:     "testdata",
@@ -1419,6 +1426,12 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "integers.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "1: true\n63: true\n64: true\n65: true\n1000: true\n",
+		},
+		{
 			file:    "kernels.dx",
 			vulkan:  true,
 			wantOut: "cpu\n 3 6 9 12 1\n1.5 1\n 100 100 100 100 100 100 100 100 100 100 = 1000\n4080 bytes\n",
@@ -1674,6 +1687,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/unitc.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "testdata/inlineasm.dx", must: true},
+		{file: "testdata/clones.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},

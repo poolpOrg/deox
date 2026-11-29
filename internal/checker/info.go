@@ -125,6 +125,9 @@ type Info struct {
 	// CpuFeatures are the features each @cpu function is compiled
 	// with, the runtime's DX_CPU_ bits (cpu.go, docs/hwcrypto.md).
 	CpuFeatures map[*types.Func]uint64
+	// Clones are the x86-64 levels a @clones function is compiled for
+	// beside the baseline, in the order written (docs/simd.md, step 9).
+	Clones map[*types.Func][]string
 	// CpuTests are the calls of a @cpu function that test the CPU
 	// first, with the features to test: those the caller is neither
 	// compiled with nor under an if cpu.X() for.
@@ -457,6 +460,7 @@ func newInfo() *Info {
 		InBounds:      map[*ast.IndexExpr]bool{},
 		LanesInBounds: map[*ast.CallExpr]bool{},
 		CpuFeatures:   map[*types.Func]uint64{},
+		Clones:        map[*types.Func][]string{},
 		CpuTests:      map[*ast.CallExpr]uint64{},
 		MatchDeref:    map[ast.Expr]bool{},
 		MatchArena:    map[ast.Expr]bool{},

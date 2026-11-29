@@ -824,6 +824,156 @@ fn s_client(dir: string, addr: string, options: string, line: string) -> (int, s
 }
 
 // ---------------------------------------------------------------------------
+// Key exchange groups
+
+fn groups(names: string) -> List[string] {
+    let mut out = List[string]()
+    for n in strings.split(names, " ") { out.push(n.copy()) }
+    return out
+}
+
+// Whether both the library this links and the openssl command know
+// the hybrid of X25519 and ML-KEM-768, which came with OpenSSL 3.5;
+// what is missing is said when they do not.
+fn hybrid(dir: string) -> bool {
+    let mut cfg = client_cfg(dir)
+    cfg.groups = groups("X25519MLKEM768")
+    match client_context(cfg) {
+        Ok(_)  => { }
+        Err(e) => {
+            print(f"skipped: the linked OpenSSL has no X25519MLKEM768, which came with 3.5: {kind(e)}")
+            return false
+        }
+    }
+    let listed = match process.run("openssl", strings.split("list -kem-algorithms", " ")) {
+        Ok(out) => out.status == 0 && strings.contains(out.stdout, "ML-KEM-768")
+        Err(_)  => false
+    }
+    if !listed { print("skipped: the openssl command has no ML-KEM, which came with 3.5") }
+    return listed
+}
+
+fn group_server(l: own Listener, out: own chan string) {
+    let mut c = match l.accept() {
+        Ok(c)  => c
+        Err(e) => { out <- "accept: " + kind(e); return }
+    }
+    match c.handshake() {
+        Ok(_)  => {
+            out <- c.group()
+            if let Ok(_) = recv_line(&c) {
+                if let Ok(_) = c.send("from deox\n") { c.close() }
+            }
+        }
+        Err(e) => out <- kind(e)
+    }
+}
+
+// Both sides here, on any OpenSSL 3: the group asked for is the one
+// used, and there is none before the handshake.
+@test fn the_group_asked_for_is_used() -> Result[(), Error] {
+    let dir = pki() or return Ok
+    let mut scfg = server_cfg(dir, "server")
+    scfg.groups = groups("secp384r1 X25519")
+    let l = listen("127.0.0.1:0", scfg)?
+    let addr = l.addr()
+    let seen = chan string(1)
+    spawn group_server(l, seen.copy())
+    let mut cfg = client_cfg(dir)
+    cfg.server_name = "localhost"
+    cfg.groups = groups("X25519 secp384r1")
+    let mut c = dial(addr, cfg)?
+    // The library names the group as it likes, in either case.
+    assert(strings.to_lower(c.group()) == "x25519", f"the client used {c.group()}")
+    assert(strings.to_lower(<-seen or "nothing") == "x25519", "the server's choice")
+    c.send("bye\n")?
+    assert(recv_line(&c)? == "from deox", "the session works")
+    c.close()
+
+    let ctx = server_context(server_cfg(dir, "server"))?
+    let raw = net.listen("127.0.0.1:0")?
+    let early = ctx.accepted(net.dial(raw.addr())?)?
+    assert(early.group() == "", f"a group before the handshake: {early.group()}")
+    discard os.remove_all(dir)
+    return Ok
+}
+
+@test fn negotiates_the_hybrid_with_openssl_s_server() -> Result[(), Error] {
+    let dir = pki() or return Ok
+    if !hybrid(dir) { return Ok }
+    let started = with_s_server(dir, "-rev -groups X25519MLKEM768", fn(addr) {
+        let mut cfg = client_cfg(dir)
+        cfg.groups = groups("X25519MLKEM768 X25519")
+        let mut c = client(net.dial(addr)?, cfg, "localhost")?
+        assert(c.group() == "X25519MLKEM768", f"the client used {c.group()}")
+        c.send("hybrid\n")?
+        assert(recv_line(&c)? == "dirbyh", "the line reversed")
+        c.close()
+        return Ok
+    })?
+    assert(started.len() > 0, "openssl s_server did not start")
+    discard os.remove_all(dir)
+    return Ok
+}
+
+@test fn negotiates_the_hybrid_with_openssl_s_client() -> Result[(), Error] {
+    let dir = pki() or return Ok
+    if !hybrid(dir) { return Ok }
+    let mut scfg = server_cfg(dir, "server")
+    scfg.groups = groups("X25519MLKEM768 X25519")
+    let l = listen("127.0.0.1:0", scfg)?
+    let addr = l.addr()
+    let seen = chan string(1)
+    spawn group_server(l, seen.copy())
+    let (status, stdout, stderr) = s_client(dir, addr, "-groups X25519MLKEM768 -verify_hostname localhost -servername localhost -quiet", "from openssl\n")
+    assert((<-seen or "nothing") == "X25519MLKEM768", "the server's choice")
+    assert(strings.contains(stdout, "from deox"), f"s_client read: {stdout} {stderr}")
+    assert(status == 0, f"s_client ended with {status}: {stderr}")
+    discard os.remove_all(dir)
+    return Ok
+}
+
+@test fn groups_that_share_nothing_fail() -> Result[(), Error] {
+    let dir = pki() or return Ok
+    if !hybrid(dir) { return Ok }
+    let started = with_s_server(dir, "-rev -groups X25519MLKEM768", fn(addr) {
+        let mut cfg = client_cfg(dir)
+        cfg.groups = groups("secp384r1")
+        match client(net.dial(addr)?, cfg, "localhost") {
+            Ok(c)  => panic("spoke over " + c.group())
+            Err(e) => assert(strings.starts_with(kind(e), "protocol: error:"), kind(e))
+        }
+        return Ok
+    })?
+    assert(started.len() > 0, "openssl s_server did not start")
+    discard os.remove_all(dir)
+    return Ok
+}
+
+// A name the library does not know is refused where the Config is
+// used, before anything is sent, with the library's reason when it
+// queues one (3.x does not); so is one that would split the list.
+@test fn unknown_groups_are_refused() {
+    let mut cfg = config()
+    cfg.groups = groups("X25519 NoSuchGroup")
+    match dial("127.0.0.1:1", cfg) {
+        Ok(_)  => panic("dialled with an unknown group")
+        Err(e) => assert(strings.starts_with(kind(e), "config: the groups X25519:NoSuchGroup"), kind(e))
+    }
+    let mut scfg = server_config("cert.pem", "key.pem")
+    scfg.groups = groups("NoSuchGroup")
+    match listen("127.0.0.1:0", scfg) {
+        Ok(_)  => panic("listened with an unknown group")
+        Err(e) => assert(strings.starts_with(kind(e), "config: the groups NoSuchGroup"), kind(e))
+    }
+    cfg.groups = groups("X25519:secp384r1")
+    match client_context(cfg) {
+        Ok(_)  => panic("a group name with a colon")
+        Err(e) => assert(kind(e) == "config: the group name X25519:secp384r1 holds a NUL or a colon", kind(e))
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Versions
 
 @test fn old_versions_are_refused() -> Result[(), Error] {

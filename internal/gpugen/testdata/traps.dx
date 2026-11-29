@@ -1,0 +1,37 @@
+// A failed check on a Vulkan device (docs/gpu.md, step 4): the
+// invocation writes its site to the status buffer, and the host panics
+// with it once the dispatch ends. The first argument picks the check.
+import "gpu"
+import "os"
+
+/// Each invocation reads its neighbour: the last one is out of range.
+@kernel fn peek(i: size, xs: []u32, ys: mut []u32) {
+    if i >= ys.len() { return }
+    ys[i] = xs[i + 1]
+}
+
+fn bump(x: u32) -> u32 {
+    return x + 0xFFFF_FF00
+}
+
+/// Overflows in a function it calls, from the invocation whose element
+/// is past 0xFF.
+@kernel fn grow(i: size, xs: []u32, ys: mut []u32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = bump(xs[i])
+}
+
+fn main() -> Result[(), gpu.Error] {
+    let dev = gpu.open()?
+    let mut v = List[u32]()
+    for k in 0..300 { v.push(k as u32) }
+    let xs = dev.upload(v[..])?
+    let mut ys = dev.zeroed[u32](300)?
+    if os.args().len() > 1 && os.args()[1] == "grow" {
+        dev.run(grow, 300, xs, &ys)?
+    } else {
+        dev.run(peek, 300, xs, &ys)?
+    }
+    print("not reached")
+    return Ok(())
+}

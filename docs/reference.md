@@ -234,6 +234,7 @@ match with `_`), `@embed("file")` (a `let` holding a file's bytes),
 `@wire(be)`, `@be`, `@le` (C, bit and byte layouts), `@section("name")`, `@export("name")`, `@arena`,
 `@noblock`, `@noalloc`, `@nopanic`, `@realtime` (checked effects),
 `@cpu("aes")` (compiled for CPU features, docs/hwcrypto.md),
+`@clones("x86-64-v3")` (also compiled for that level, chosen at start, docs/simd.md),
 `@kernel` (a function a device runs, docs/gpu.md),
 `@steps(n)` (a `const`'s budget of evaluation), and
 `@build(os == "linux")` at the top of a file. SYNTAX §16.
@@ -949,7 +950,7 @@ impl P {
 ```
 
 ```text error
-reference/code/mistakes/impl.dx:3:1: a statement stands in a function: put this one in fn main, or make the file a script, whose statements at the top level are its main, with a first line #!/usr/bin/env deox
+reference/code/mistakes/impl.dx:3:1: expected declaration, found identifier "impl"
 reference/code/mistakes/impl.dx:4:16: expected ':', found )
 reference/code/mistakes/impl.dx:5:1: expected declaration, found }
 3 error(s)
