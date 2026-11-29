@@ -110,7 +110,7 @@
 <section class="persona" id="speed">
   <h2 class="h2"><span>04</span> Performance</h2>
   <ul class="claims">
-<li class="claim"><h4>Measured against C, Rust, Go, Zig and V, and nothing else.</h4><p><code>bench/</code> runs nine programs in those five languages and in deox under both backends. C++, Nim, Python and Swift are not in it, so this page claims nothing about their speed.</p><p>In the latest full run, deox's C backend was the fastest of the seven in <code>wordcount</code> and <code>binarytrees</code>, level with C in <code>nbody</code> and <code>mandelbrot</code>, and within 10 to 16% of C in <code>sieve</code> and <code>hashmap</code>. Rust was about three times faster in <code>strings</code> and twice as fast in <code>dispatch</code>, and Go's scheduler was the fastest in <code>tasks</code>.</p><p class="figure">2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux; best of 5 runs. Every figure, its method and where deox is slower are on <a href="performance.html">the performance page</a>.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-a-cache-of-boxes-for-each-thread">bench/RESULTS.md</a></p></li>
+<li class="claim"><h4>Measured against C, Rust, Go, Zig and V, and nothing else.</h4><p><code>bench/</code> runs nine programs in those five languages and in deox under both backends. C++, Nim, Python and Swift are not in it, so this page claims nothing about their speed.</p><p>In the latest full run, deox's C backend was the fastest of the seven in <code>wordcount</code> and <code>binarytrees</code>, level with C in <code>nbody</code> and <code>mandelbrot</code>, and within 11 to 16% of C in <code>sieve</code> and <code>hashmap</code>. Rust was about three times faster in <code>strings</code> and twice as fast in <code>dispatch</code>, and Go's scheduler was the fastest in <code>tasks</code>.</p><p class="figure">2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux; best of 5 runs. Every figure, its method and where deox is slower are on <a href="performance.html">the performance page</a>.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-a-cache-of-boxes-for-each-thread">bench/RESULTS.md</a></p></li>
   </ul>
 </section>
 
@@ -140,7 +140,7 @@
 <li class="claim"><h4>C++</h4><p>A vast ecosystem, and templates, a compile-time language of their own, where deox only runs ordinary functions when it builds.</p></li>
 <li class="claim"><h4>Rust</h4><p>The borrow checker proves what deox pays a reference count for, so shared data costs nothing when it runs. crates.io, a mature async ecosystem, many targets, 32-bit and embedded among them, and years in production. It was faster in <code>strings</code> and <code>dispatch</code>.</p></li>
 <li class="claim"><h4>Go</h4><p>A collector means no ownership to think about. A scheduler that beat deox's in <code>tasks</code>, TLS and cryptography written in Go that use the CPU's instructions, a compiler that cross-compiles without a C toolchain, and a large, stable ecosystem.</p></li>
-<li class="claim"><h4>Zig</h4><p><code>comptime</code> is far more general than deox's compile-time evaluation. <code>zig cc</code> cross-compiles C with the C libraries it carries, which deox itself uses when it finds zig. It was faster in <code>nbody</code>, <code>hashmap</code> and <code>dispatch</code>, and used the least memory in <code>binarytrees</code>.</p></li>
+<li class="claim"><h4>Zig</h4><p><code>comptime</code> is far more general than deox's compile-time evaluation. <code>zig cc</code> cross-compiles C with the C libraries it carries, which deox itself uses when it finds zig. It was faster in <code>nbody</code>, <code>sieve</code>, <code>hashmap</code> and <code>dispatch</code>, and used the least memory in <code>binarytrees</code>.</p></li>
 <li class="claim"><h4>V</h4><p>An ORM built into the language, and a web framework, veb, in its distribution <a href="https://docs.vlang.io/orm.html">[doc]</a> <a href="https://github.com/vlang/v">[repo]</a>. Its channels beat C's, Rust's and Zig's in the suite's ping-pong.</p></li>
 <li class="claim"><h4>Nim</h4><p>Its memory model is close to deox's, counting with a cycle collector, and it has what deox does not: macros, and backends that emit C, C++ and JavaScript.</p></li>
 <li class="claim"><h4>Python</h4><p>No build step, integers that never overflow, decades of teaching material, and PyPI: NumPy, machine learning and almost anything else.</p></li>
@@ -153,9 +153,9 @@
   <h2 class="h2"><span>07</span> What deox does not have yet</h2>
   <span class="tag road">Planned</span>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> Sample apps for iOS and Android; the targets and the library build modes are in.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> AES, GHASH and the other hashes on the CPU's instructions; SHA-256 uses them today.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/66">#66</a> HTTP/3; <code>std/net/quic</code> dials and listens over UDP today.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM on 512-bit vectors, where OpenSSL is still twenty times ahead at 1 MiB; AES, GHASH and the SHA family run on the CPU's 128-bit instructions today.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/442">#442</a> A protobuf <code>oneof</code> as an enum, once enum variants take tags.</li>
+<li><a href="docs/threat-model.html#the-audit">docs/threat-model.md</a> An outside audit of std/crypto; the threat model and weekly fuzzing are in.</li>
 <li>No macros, by design, and no package ecosystem, a non-goal for now (<a href="SPEC.html#1-goals">SPEC §1</a>).</li>
   </ul>
   <p class="back"><a href="#top">↑ Top</a></p>

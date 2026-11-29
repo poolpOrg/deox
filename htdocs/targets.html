@@ -37,7 +37,7 @@
   <p class="kicker">Targets</p>
   <h1 class="h1">Where it runs, and how we know</h1>
   <p class="lede">Every system and architecture <code>deox build -target</code> accepts, and for each one how it is tested: in CI, under qemu, by hand, or not yet. A target nobody has run is listed as such.</p>
-  <p class="status"><b>Status:</b> Linux on amd64, arm64, riscv64, 386 and 32-bit arm, macOS on Apple silicon, Windows on x86-64, bare metal on five architectures and WebAssembly are built and run. Android and iOS are built and their tests run in an emulator and a simulator, in jobs not yet seen to pass. The BSDs, Intel Macs and Windows on arm64 type-check and no more, or have not passed yet.</p>
+  <p class="status"><b>Status:</b> Linux on amd64, arm64, riscv64, 386 and 32-bit arm, macOS on Apple silicon, Windows on x86-64, bare metal on five architectures and WebAssembly are built and run. Android and iOS are built and their tests run in an emulator and a simulator, with a sample app for each; both jobs have passed, and still report without failing the workflow. The BSDs, Intel Macs and Windows on arm64 type-check and no more, or have not passed yet.</p>
   <p class="legend"><span class="tag strong">CI</span> runs in the continuous integration on Linux, for every pull request and every merge to <code>main</code>. <span class="tag road">By hand</span> is run, but not on every change: by the author, by a weekly job, or by a job for the <code>platforms</code> branch. A dash means built or checked, never run. A job that reports without failing the workflow has not yet been seen to pass; its line says what it is meant to show.</p>
   <ul class="road">
     <li><a href="#hosted">Hosted targets</a></li>
@@ -63,15 +63,15 @@
 <tr><td><code>linux-musl/amd64</code></td><td><span class="tag strong">CI</span></td><td>Built natively with <code>musl-gcc</code>, and run.</td></tr>
 <tr><td><code>linux-musl/arm64</code><br><code>linux-musl/riscv64</code></td><td><span class="tag road">By hand</span> qemu</td><td>Cross-built with <code>zig cc</code> and run under qemu, both backends, where zig and qemu are installed; CI has no zig.</td></tr>
 <tr><td><code>darwin/arm64</code></td><td><span class="tag road">By hand</span></td><td>Natively on Apple silicon: build, check, every standard package's tests and every example's selftest. A CI job does this for a push to the <code>platforms</code> branch, last green at 533bdca; Actions starts no job for it now, so <code>scripts/test.sh full</code> on a Mac is the check, last passed on 2026-11-20.</td></tr>
-<tr><td><code>android/arm64</code><br><code>android/amd64</code></td><td><span class="tag strong">CI</span></td><td>Built with the NDK's clang, at API 29: every example and a shared library for both, and the tests of every standard package and the examples' selftests in an x86-64 emulator. The job reports without failing the workflow.</td></tr>
-<tr><td><code>ios/arm64</code><br><code>iossimulator/arm64</code></td><td><span class="tag strong">CI</span></td><td>Built on macOS with Xcode's clang: every example and a static and a shared library for both, and the tests of every standard package and the examples' selftests in an iPhone simulator. The job reports without failing the workflow.</td></tr>
+<tr><td><code>android/arm64</code><br><code>android/amd64</code></td><td><span class="tag strong">CI</span></td><td>Built with the NDK's clang, at API 29: every example and a shared library for both, and the tests of every standard package and the examples' selftests in an x86-64 emulator, then the Kotlin sample app's instrumented tests. The job has passed, and reports without failing the workflow.</td></tr>
+<tr><td><code>ios/arm64</code><br><code>iossimulator/arm64</code></td><td><span class="tag strong">CI</span></td><td>Built on macOS with Xcode's clang: every example and a static and a shared library for both, and the tests of every standard package and the examples' selftests in an iPhone simulator, then the SwiftUI sample app's XCTest. The job has passed, and reports without failing the workflow.</td></tr>
 <tr><td><code>darwin/amd64</code></td><td>—</td><td>Type-checks, and its units compile to objects on a Mac; nothing has been linked or run.</td></tr>
 <tr><td><code>windows/amd64</code></td><td><span class="tag road">By hand</span></td><td>Built with mingw-w64, natively or from Linux. A CI job for the <code>platforms</code> branch, last green at 533bdca, runs on Windows what it builds there and what Linux cross-built: a panic's trace, every standard package's tests, every example's selftest. C backend only.</td></tr>
 <tr><td><code>freebsd/amd64</code></td><td><span class="tag road">By hand</span></td><td>A weekly job in a FreeBSD 15 virtual machine: build, check, hello and a hundred tasks run repeatedly, the standard library's tests. It reports without failing the workflow, and has not passed yet.</td></tr>
 <tr><td><code>freebsd/arm64</code><br><code>freebsd/riscv64</code><br><code>openbsd/amd64</code><br><code>openbsd/arm64</code><br><code>openbsd/riscv64</code><br><code>netbsd/amd64</code><br><code>netbsd/arm64</code><br><code>netbsd/riscv64</code></td><td>—</td><td>Type-check only, with <code>deox check -target</code>. A build needs the system's headers and libraries as a sysroot; none has been tried.</td></tr>
 <tr><td><code>windows/arm64</code></td><td>—</td><td>Type-checks; <code>deox build</code> refuses it, since the runtime's context switch is written for x86-64 Windows only.</td></tr>
 </tbody></table></div>
-  <p class="src">Source: <a href="SPEC.html#10-compiler-and-toolchain">SPEC §10, what is supported and how it is known</a> · <a href="docs/macos.html#what-is-tested">docs/macos.md</a> · <a href="docs/windows.html#what-is-tested">docs/windows.md</a> · <a href="docs/freebsd.html#what-is-tested">docs/freebsd.md</a> · <a href="docs/targets.html#how-it-would-be-built">docs/targets.md, steps 1 to 9</a> · <a href="docs/mobile.html#how-it-would-be-built">docs/mobile.md, steps 4 and 5</a></p>
+  <p class="src">Source: <a href="SPEC.html#10-compiler-and-toolchain">SPEC §10, what is supported and how it is known</a> · <a href="docs/macos.html#what-is-tested">docs/macos.md</a> · <a href="docs/windows.html#what-is-tested">docs/windows.md</a> · <a href="docs/freebsd.html#what-is-tested">docs/freebsd.md</a> · <a href="docs/targets.html#how-it-would-be-built">docs/targets.md, steps 1 to 9</a> · <a href="docs/mobile.html#how-it-would-be-built">docs/mobile.md, steps 4 to 6</a></p>
 </section>
 
 <section class="persona" id="free">
@@ -112,7 +112,6 @@ greet.dx  libgreet.a  libgreet.h</pre><p class="figure"><code>TestCArchive</code
   <h2 class="h2"><span>06</span> On the roadmap</h2>
   <span class="tag road">Planned</span>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> Sample apps for iOS and Android, and the mobile jobs seen to pass.</li>
 <li>Windows: the LLVM backend, profiling, and <code>windows/arm64</code> (<a href="docs/windows.html#not-there-yet">docs/windows.md</a>).</li>
   </ul>
   <p class="back"><a href="#top">↑ Top</a></p>

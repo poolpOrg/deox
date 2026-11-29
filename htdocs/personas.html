@@ -51,7 +51,7 @@
     <a class="pcard" href="#sysadmin"><h3>Sysadmins and DevOps</h3><p class="pain"><span>Pain</span>Shell scripts that break on a space in a file name.</p><p class="answer"><span>deox</span>Command literals split when built, pipelines with no shell, and scripts that start in 15 ms.</p></a><a class="pcard" href="#kernel"><h3>Kernel and embedded developers</h3><p class="pain"><span>Pain</span>Bare metal in C, with no safety net.</p><p class="answer"><span>deox</span>Freestanding builds that boot, <code>volatile</code>, atomics and <code>@bits</code> registers, the checks still on.</p></a><a class="pcard" href="#games"><h3>Game, physics and HPC developers</h3><p class="pain"><span>Pain</span>Frame budgets that a collector pause can blow.</p><p class="answer"><span>deox</span>No collector, SIMD vectors, <code>f16</code>, <code>**</code>, units of measure and GPU kernels written in deox.</p></a><a class="pcard" href="#maths"><h3>Mathematicians</h3><p class="pain"><span>Pain</span>Exact arithmetic past 64 bits, in types that read like the maths.</p><p class="answer"><span>deox</span>Big integers, exact rationals, complex numbers, <code>**</code>, and a REPL that runs.</p></a><a class="pcard" href="#web"><h3>Frontend and WebAssembly</h3><p class="pain"><span>Pain</span>The same code on the server and in the page.</p><p class="answer"><span>deox</span>A WebAssembly build, its page, calls both ways with JavaScript, promises, and a typed DOM.</p></a>
   </div>
 
-  <p class="fine">Mobile, desktop GUIs and machine learning have no section yet. What is in: the <code>android</code>, <code>ios</code> and <code>iossimulator</code> targets, and a static or shared library with its C header for an app to call; sample apps are next (<a href="https://github.com/poolpOrg/deox/issues/84">#84</a>). For a GUI, <code>runtime.main_thread</code>, <code>deox build -gui</code>, frameworks and <code>pkg-config</code> packages named in <code>link</code>, <code>ffi.Handle[T]</code> for a C callback's user data, and GTK 4 through <code>import "gtk/gtk.h"</code> with a safe layer in the <a href="https://github.com/poolpOrg/deox-gtk">deox-gtk</a> module, whose sample CI drives under Xvfb (<a href="docs/gui.html">docs/gui.md</a>). For machine learning, <code>std/tensor</code> with <code>f16</code> and <code>bf16</code> elements, and gradients in <code>std/tensor/grad</code>, <code>examples/llama</code>, which runs a llama model from its GGUF file, F16 or Q8_0, to the same tokens as llama.cpp, and <code>examples/llamacpp</code>, which runs one through <code>import "llama.h"</code> (<a href="docs/tensors.html">docs/tensors.md, steps 7 and 8</a>).</p>
+  <p class="fine">Mobile, desktop GUIs and machine learning have no section yet. What is in: the <code>android</code>, <code>ios</code> and <code>iossimulator</code> targets, and a static or shared library with its C header for an app to call, and <code>examples/mobile</code>, a SwiftUI app and a Kotlin app over one deox library, whose XCTest and instrumented tests pass in CI (<a href="docs/mobile.html#how-it-would-be-built">docs/mobile.md</a>). For a GUI, <code>runtime.main_thread</code>, <code>deox build -gui</code>, frameworks and <code>pkg-config</code> packages named in <code>link</code>, <code>ffi.Handle[T]</code> for a C callback's user data, and GTK 4 through <code>import "gtk/gtk.h"</code> with a safe layer in the <a href="https://github.com/poolpOrg/deox-gtk">deox-gtk</a> module, whose sample CI drives under Xvfb (<a href="docs/gui.html">docs/gui.md</a>). For machine learning, <code>std/tensor</code> with <code>f16</code> and <code>bf16</code> elements, and gradients in <code>std/tensor/grad</code>, <code>examples/llama</code>, which runs a llama model from its GGUF file, F16 or Q8_0, to the same tokens as llama.cpp, and <code>examples/llamacpp</code>, which runs one through <code>import "llama.h"</code> (<a href="docs/tensors.html">docs/tensors.md, steps 7 and 8</a>).</p>
 </section>
 
 
@@ -158,14 +158,14 @@ spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre cl
     if p == &quot;/&quot; {
         return http.response(200, &quot;hello from deoxlang&quot;)</pre><p class="src">Source: <a href="docs/implementation.html#the-repository">implementation notes, tls and https</a> · <a href="docs/implementation.html#the-repository">websocket</a> · <a href="std/net.html">std/net</a> · <a href="examples/http.dx.html">examples/http.dx</a></p></li>
 <li class="claim"><h4>A real server to read.</h4><p><code>kv.dx</code> is a key-value server with a line protocol, one task that owns the map, a sweeper on a timer, and a load test in the same program. <code>chat.dx</code> is a chat broker.</p><pre class="code sh"><span class="p">$</span> deox run examples/kv.dx load 1000 10</pre><p class="out-label">its first line:</p><pre class="out">1000 workers x 10 rounds: 30000 of 30000 answers right, counter 10000, keys=10001 ops=30002</pre><p class="src">Source: <a href="examples/kv.dx.html">examples/kv.dx</a> · <a href="examples/chat.dx.html">examples/chat.dx</a></p></li>
+<li class="claim"><h4>HTTP/3 and gRPC.</h4><p><code>std/net/http3</code> serves and dials HTTP/3 over <code>std/net/quic</code>, with QPACK's dynamic table, and is tested against aioquic's in both directions. <code>net/https</code> serves HTTP/1.1, HTTP/2 and HTTP/3 with one handler and advertises h3 in <code>Alt-Svc</code>; its client moves to HTTP/3, and back to TCP where UDP is dropped. The <a href="https://github.com/poolpOrg/deox-grpc">deox-grpc</a> module has unary, streaming and bidirectional calls, <code>protoc-gen-deox</code> for proto3 services, deadlines, gzip, health checks and keepalive, and passes grpc-go's interop cases both ways.</p><p class="src">Source: <a href="docs/quic.html#how-it-would-be-built">docs/quic.md, steps 8 to 10</a> · <a href="docs/grpc.html#how-it-would-be-built">docs/grpc.md</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/66">#66</a> HTTP/3 and QPACK over <code>std/net/quic</code>.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/69">#69</a> gRPC calls that stream, and a generator for proto3 services; unary calls are in the <code>deox-grpc</code> module.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/442">#442</a> A protobuf <code>oneof</code> as an enum, once enum variants take tags; it is a set of <code>Option</code> fields today.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need HTTP/3: <code>std/net/quic</code> dials and listens over UDP, with its handshake, loss recovery and congestion control written in deox and tested under the simulator, a hundred seeds of lost datagrams and a partition healed, and nothing above it yet (<a href="https://github.com/poolpOrg/deox/issues/66">#66</a>). Or gRPC streaming calls (<a href="https://github.com/poolpOrg/deox/issues/69">#69</a>). Bodies that stream both ways, over HTTP/1.1, HTTP/2 and HTTPS, and <code>std/net/sse</code> are in (<a href="docs/streaming.html">docs/streaming.md</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need QUIC's 0-RTT, connection migration or datagrams: none is built yet, and HTTP/3 bodies are read whole, so <code>Client.open</code> stays on TCP (<a href="docs/quic.html#how-it-would-be-built">docs/quic.md</a>). Bodies that stream both ways, over HTTP/1.1, HTTP/2 and HTTPS, and <code>std/net/sse</code> are in (<a href="docs/streaming.html">docs/streaming.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/tutorial/11-tasks.html">Tutorial, chapter 11: tasks, channels, select and context</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -235,7 +235,7 @@ let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email f
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/69">#69</a> gRPC calls that stream, and services generated from proto3.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/442">#442</a> A protobuf <code>oneof</code> as an enum in the generated services of <code>deox-grpc</code>, which stream and are generated from proto3 today.</li>
   </ul>
   
   <p class="notfit"><b>Not a fit if</b> you want an ORM, and none is planned: deox has SQL written by hand, structs in and out, migrations, and queries checked against the database by a test, but no query builder, no lazy relations and no cache of loaded rows; <a href="docs/queries.html">docs/queries.md</a> says why. <b>Not yet a fit if</b> you want a large package ecosystem, a stated non-goal for now.</p>
@@ -274,12 +274,12 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/imple
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> AES, GHASH, SHA-1, SHA-512 and SHA-3 on the CPU's instructions; SHA-256 uses SHA-NI and ARMv8's SHA2 today, and <code>DEOX_CPU</code> turns them off.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/73">#73</a> A threat model, scheduled fuzzing, and a path to an audit.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM on VAES and VPCLMULQDQ, 512 bits at a time, and SHA-512 on Intel's instructions; AES, GHASH, SHA-1 and SHA-256 run on the CPU's instructions today, SHA-512 and SHA-3 on ARMv8.2's, and <code>DEOX_CPU</code> turns them off.</li>
+<li><a href="docs/threat-model.html#the-audit">docs/threat-model.md</a> An audit, which has not been done; the threat model it would start from is written.</li>
 <li><a href="docs/secrets.html#open-questions">docs/secrets.md</a> Secrets in <code>Simd</code> lanes, for ChaCha20's four-block path, which declassifies its state there today.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is (<a href="https://github.com/poolpOrg/deox/issues/73">#73</a>). Or AES-GCM at the CPU's speed: it is portable code, twenty times and more behind OpenSSL on the same machine (<a href="https://github.com/poolpOrg/deox/issues/72">#72</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, though <a href="docs/threat-model.html">the threat model</a> says what an auditor would check and std/crypto is fuzzed every week. Or AES-GCM at OpenSSL's speed: on AES-NI and PCLMULQDQ it is eight to ten times the portable code, and OpenSSL's wider path is still twenty times ahead at 1 MiB (<a href="https://github.com/poolpOrg/deox/issues/456">#456</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/sum.dx.html">examples/sum.dx: SHA-256 or BLAKE3 over a tree of files, hashed by a pool of tasks</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -400,12 +400,8 @@ struct Num {
 }
 
 const _ = peg.check[Num](adder, &quot;Num&quot;)</pre><p class="src">Source: <a href="docs/parsers.html">docs/parsers.md, steps 1 to 3</a> · <a href="std/peg.html">std/peg</a></p></li>
-<li class="claim"><h4>Worked examples to read.</h4><p>A Lisp with closures, a Pratt calculator, an assembler and its virtual machine, regular expressions on a Pike VM, and a CHIP-8 emulator.</p><pre class="code sh"><span class="p">$</span> deox run examples/lisp.dx</pre><p class="src">Source: <a href="examples/lisp.dx.html">lisp.dx</a> · <a href="examples/calc.dx.html">calc.dx</a> · <a href="examples/asm.dx.html">asm.dx</a> · <a href="examples/rx.dx.html">rx.dx</a> · <a href="examples/chip8.dx.html">chip8.dx</a></p></li>
+<li class="claim"><h4>Worked examples to read.</h4><p>A Lisp with closures, <code>mini</code>, a small language made from a grammar with deoxlang's operators by precedence, a Pratt calculator, an assembler and its virtual machine, regular expressions on a Pike VM, and a CHIP-8 emulator.</p><pre class="code sh"><span class="p">$</span> deox run examples/lisp.dx</pre><p class="src">Source: <a href="examples/lisp.dx.html">lisp.dx</a> · <a href="examples/mini.dx.html">mini.dx</a> · <a href="examples/calc.dx.html">calc.dx</a> · <a href="examples/asm.dx.html">asm.dx</a> · <a href="examples/rx.dx.html">rx.dx</a> · <a href="examples/chip8.dx.html">chip8.dx</a></p></li>
 <li class="claim"><h4>Material to teach from.</h4><p>A tutorial and four pages of equivalents, for readers of Go, Rust, Python and C.</p><p class="figure"><b>14</b> tutorial chapters, <b>4</b> from-X pages.</p><p class="src">Source: <a href="docs/tutorial/README.html">docs/tutorial</a> · <a href="docs/from-go.html">Go</a> · <a href="docs/from-rust.html">Rust</a> · <a href="docs/from-python.html">Python</a> · <a href="docs/from-c.html">C</a></p></li>
-  </ul>
-  <h3 class="ph">On the roadmap</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/76">#76</a> A form for operators by precedence, a small language built on a grammar as an example, and its JSON grammar timed against <code>std/encoding/json</code>.</li>
   </ul>
   
   <p class="notfit"><b>Not yet a fit if</b> you want macros: there are none, and reflection does not write new declarations; <a href="docs/parsers.html">docs/parsers.md</a> says what stands in their place.</p>
@@ -577,12 +573,8 @@ fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
     return d / t
 }</pre><p class="src">Source: <a href="docs/units.html">docs/units.md</a></p></li>
   </ul>
-  <h3 class="ph">On the roadmap</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/78">#78</a> GPU kernels on macOS through MoltenVK, and on CUDA.</li>
-  </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> your GPU kernels run on a Mac or need CUDA: a <code>@kernel</code> function runs on a Vulkan device (<a href="https://github.com/poolpOrg/deox/issues/78">#78</a>). <code>examples/grid</code>, a small game on SDL3, is played by CI without a screen (<a href="docs/games.html">docs/games.md</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> your GPU kernels need CUDA, or f64 on a Mac: a <code>@kernel</code> function runs on a Vulkan device, and on macOS through MoltenVK, where Metal has no f64; CUDA waits for a program that needs it (<a href="docs/gpu.html#how-it-would-be-built">docs/gpu.md, step 9</a>). <code>examples/grid</code>, a small game on SDL3, is played by CI without a screen (<a href="docs/games.html">docs/games.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/from-c.html">docs/from-c.md</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
