@@ -95,7 +95,8 @@ where its scope ends; the key, a string, is not.</p>
 <p>The size of a tag in bytes.</p>
 <h2>Functions</h2>
 <h3 id="new"><a href="#new">fn new</a></h3>
-<pre>pub fn new(key: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Mac">Mac</a>, <a href="#Error">Error</a>]</pre>
+<pre>@noalloc @noblock
+pub fn new(key: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Mac">Mac</a>, <a href="#Error">Error</a>]</pre>
 <p>A fresh authenticator under a 32-byte key. The key must be used for
 one message only.</p>
 <h3 id="sum"><a href="#sum">fn sum</a></h3>
@@ -116,7 +117,8 @@ not the tag.</p>
 <p>What can be wrong with a key.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
 <div class="method">
-<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<pre>@noblock
+pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
 <p>The error as one line.</p>
 </div>
 <h3 id="Mac"><a href="#Mac">struct Mac</a></h3>
@@ -127,12 +129,14 @@ not the tag.</p>
 an io.Writer.</p>
 <h4 id="Mac.update"><a href="#Mac.update">fn (Mac) update</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#Mac">Mac</a>) update(data: string)</pre>
+<pre>@noalloc @noblock
+pub fn (m: mut <a href="#Mac">Mac</a>) update(data: string)</pre>
 <p>Feeds data to the authenticator.</p>
 </div>
 <h4 id="Mac.write"><a href="#Mac.write">fn (Mac) write</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#Mac">Mac</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<pre>@noalloc @noblock
+pub fn (m: mut <a href="#Mac">Mac</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
 <p>update, as the io.Writer interface spells it.</p>
 </div>
 <h4 id="Mac.sum"><a href="#Mac.sum">fn (Mac) sum</a></h4>

@@ -112,19 +112,23 @@ copy and never change.</p>
 <p>SHA-224 as a value, for the functions that take any hash.</p>
 <h2>Functions</h2>
 <h3 id="new"><a href="#new">fn new</a></h3>
-<pre>pub fn new() -&gt; <a href="#Hasher">Hasher</a></pre>
+<pre>@realtime
+pub fn new() -&gt; <a href="#Hasher">Hasher</a></pre>
 <p>A fresh SHA-256 hasher.</p>
 <h3 id="new224"><a href="#new224">fn new224</a></h3>
-<pre>pub fn new224() -&gt; <a href="#Hasher">Hasher</a></pre>
+<pre>@realtime
+pub fn new224() -&gt; <a href="#Hasher">Hasher</a></pre>
 <p>A fresh SHA-224 hasher.</p>
 <h3 id="sum"><a href="#sum">fn sum</a></h3>
-<pre>pub fn sum(s: string) -&gt; string</pre>
+<pre>@noblock
+pub fn sum(s: string) -&gt; string</pre>
 <p>The SHA-256 digest of s, as 32 raw bytes.</p>
 <h3 id="hex_sum"><a href="#hex_sum">fn hex_sum</a></h3>
 <pre>pub fn hex_sum(s: string) -&gt; string</pre>
 <p>The SHA-256 digest of s in lowercase hex.</p>
 <h3 id="sum224"><a href="#sum224">fn sum224</a></h3>
-<pre>pub fn sum224(s: string) -&gt; string</pre>
+<pre>@noblock
+pub fn sum224(s: string) -&gt; string</pre>
 <p>The SHA-224 digest of s, as 28 raw bytes.</p>
 <h3 id="hex_sum224"><a href="#hex_sum224">fn hex_sum224</a></h3>
 <pre>pub fn hex_sum224(s: string) -&gt; string</pre>
@@ -138,29 +142,34 @@ copy and never change.</p>
 copy is an independent hash from the same point.</p>
 <h4 id="Hasher.update"><a href="#Hasher.update">fn (Hasher) update</a></h4>
 <div class="method">
-<pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) update(data: string)</pre>
+<pre>@noalloc @noblock
+pub fn (h: mut <a href="#Hasher">Hasher</a>) update(data: string)</pre>
 <p>Feeds data to the hash.</p>
 </div>
 <h4 id="Hasher.update_bytes"><a href="#Hasher.update_bytes">fn (Hasher) update_bytes</a></h4>
 <div class="method">
-<pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) update_bytes(data: []u8)</pre>
+<pre>@noalloc @noblock
+pub fn (h: mut <a href="#Hasher">Hasher</a>) update_bytes(data: []u8)</pre>
 <p>Feeds the bytes of an array or of a slice to the hash, as update
 feeds those of a string: for a digest or a key held in an array.</p>
 </div>
 <h4 id="Hasher.write"><a href="#Hasher.write">fn (Hasher) write</a></h4>
 <div class="method">
-<pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<pre>@noalloc @noblock
+pub fn (h: mut <a href="#Hasher">Hasher</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
 <p>update, as the io.Writer interface spells it.</p>
 </div>
 <h4 id="Hasher.sum"><a href="#Hasher.sum">fn (Hasher) sum</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum() -&gt; string</pre>
+<pre>@noblock
+pub fn (h: <a href="#Hasher">Hasher</a>) sum() -&gt; string</pre>
 <p>The digest of everything fed so far, as raw bytes: 32, or 28 from
 a SHA-224 hasher. The hasher is unchanged and can take more.</p>
 </div>
 <h4 id="Hasher.sum_into"><a href="#Hasher.sum_into">fn (Hasher) sum_into</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum_into(out: mut [64]u8)</pre>
+<pre>@noalloc @noblock
+pub fn (h: <a href="#Hasher">Hasher</a>) sum_into(out: mut [64]u8)</pre>
 <p>Writes the digest of everything fed so far to the front of out and
 leaves the rest of out as it was, allocating nothing: what a loop
 that hashes digests wants. The hasher is unchanged.</p>
@@ -172,12 +181,14 @@ that hashes digests wants. The hasher is unchanged.</p>
 </div>
 <h4 id="Hasher.block_size"><a href="#Hasher.block_size">fn (Hasher) block_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; size</pre>
+<pre>@realtime
+pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; size</pre>
 <p>The size in bytes of the blocks this hash works on: 64.</p>
 </div>
 <h4 id="Hasher.digest_size"><a href="#Hasher.digest_size">fn (Hasher) digest_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; size</pre>
+<pre>@realtime
+pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; size</pre>
 <p>The size in bytes of the digest <code>sum</code> returns: 32, or 28 from a
 SHA-224 hasher.</p>
 </div>

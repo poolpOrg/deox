@@ -125,7 +125,8 @@ public, a public key.</p>
 <p>The scalar of 64 little-endian bytes, reduced modulo L: what a
 SHA-512 digest becomes in Ed25519. Constant time, over secrets.</p>
 <h3 id="scalar_canonical"><a href="#scalar_canonical">fn scalar_canonical</a></h3>
-<pre>pub fn scalar_canonical(b: [32]u8) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Scalar">Scalar</a>]</pre>
+<pre>@noalloc @noblock
+pub fn scalar_canonical(b: [32]u8) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Scalar">Scalar</a>]</pre>
 <p>The scalar of 32 little-endian bytes when they are its one
 encoding, a number below L, and None when they are L or more: the
 check RFC 8032 makes on the S of a signature. For public values;
@@ -135,7 +136,8 @@ not constant time.</p>
 <p>a * b + c modulo L: the S of a signature from the nonce, the
 challenge and the secret scalar. Constant time.</p>
 <h3 id="identity"><a href="#identity">fn identity</a></h3>
-<pre>pub fn identity() -&gt; <a href="#Point">Point</a></pre>
+<pre>@realtime
+pub fn identity() -&gt; <a href="#Point">Point</a></pre>
 <p>The neutral element: (0, 1).</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
 <pre>pub fn decode(b: [32]u8) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Point">Point</a>]</pre>
@@ -164,7 +166,8 @@ both scalars.</p>
 <p>An integer modulo L, the order of the base point: always below L.</p>
 <h4 id="Scalar.bytes"><a href="#Scalar.bytes">fn (Scalar) bytes</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Scalar">Scalar</a>) bytes() -&gt; [32]<a href="prelude.html#Secret">Secret</a>[u8]</pre>
+<pre>@noalloc @noblock
+pub fn (s: <a href="#Scalar">Scalar</a>) bytes() -&gt; [32]<a href="prelude.html#Secret">Secret</a>[u8]</pre>
 <p>The scalar as 32 little-endian bytes, secrets: the S of a signature
 is let out by the caller. Constant time.</p>
 </div>
@@ -176,12 +179,14 @@ is let out by the caller. Constant time.</p>
 y = Y/Z, xy = T/Z.</p>
 <h4 id="Point.negate"><a href="#Point.negate">fn (Point) negate</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Point">Point</a>) negate() -&gt; <a href="#Point">Point</a></pre>
+<pre>@realtime
+pub fn (p: <a href="#Point">Point</a>) negate() -&gt; <a href="#Point">Point</a></pre>
 <p>-p.</p>
 </div>
 <h4 id="Point.plus"><a href="#Point.plus">fn (Point) plus</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Point">Point</a>) plus(q: <a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a></pre>
+<pre>@realtime
+pub fn (p: <a href="#Point">Point</a>) plus(q: <a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a></pre>
 <p>p + q. Constant time.</p>
 </div>
 <h4 id="Point.equal"><a href="#Point.equal">fn (Point) equal</a></h4>

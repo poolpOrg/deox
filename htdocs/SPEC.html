@@ -4388,7 +4388,11 @@ that reads C headers is a later tool, not a language feature.</p>
 that other languages can call it. Exported functions get C-compatible
 signatures and C-layout types at the boundary. <code>@export("name")</code> gives a
 function or a value a C symbol of its own, which a freestanding build's
-host calls and reads (docs/freestanding.md), and <code>deox build
+host calls and reads (docs/freestanding.md). An exported <code>@nopanic</code>
+function checks no stack on the way down (§6.1), so a freestanding
+<code>deox build</code> reports on standard error the stack it and its calls use
+at most below its caller, for the host to give it: an interrupt's
+handler runs on the stack it interrupts. <code>deox build
 -buildmode=c-archive -o libNAME.a</code> writes a static library of the
 program's objects and the runtime's, with <code>libNAME.h</code> beside it, which
 declares each export with C's standard types (<code>int32_t</code>, <code>double</code>, the

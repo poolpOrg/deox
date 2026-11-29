@@ -34,12 +34,13 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>effects.md</b></nav>
 <main>
 <h1 id="checked-effects-a-design-sketch"><a href="#checked-effects-a-design-sketch">Checked effects: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 8 of "How it
-would be built", the attributes with the inference of <code>@noblock</code>,
-<code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code>, the sanitizer, generics,
-function values and interfaces, foreign functions, and <code>deox check
--why</code> with <code>deox fix -effects</code>, are done, and their <em>Done</em> paragraphs
-say what was built and how it is tested; step 9 is not built. It is
+<p>Status: built. The nine steps of "How it would be built" are done,
+and their <em>Done</em> paragraphs say what was built and how it is tested:
+the attributes with the inference of <code>@noblock</code>, <code>@noalloc</code>,
+<code>@nopanic</code> and <code>@realtime</code>, the sanitizer, generics, function values
+and interfaces, foreign functions, <code>deox check -why</code> with <code>deox fix
+-effects</code>, and the standard library's computation packages annotated.
+The open questions below remain open. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -639,12 +640,34 @@ pushes through a helper and joins strings, a function that keeps
 written on three <code>pub</code> functions and none on the private one, what
 is written checking, and a second run with nothing to do.</p>
 </li>
-<li><strong>The standard library annotated.</strong> The computation packages
+<li>
+<p><strong>The standard library annotated.</strong> The computation packages
 (<code>sha256</code>, <code>chacha20</code>, <code>poly1305</code>, <code>curve25519</code>, <code>binary</code>,
 <code>zstd</code>'s decoder core) carry the effects they keep, and a
 freestanding interrupt handler uses them. Test: <code>TestFreestanding</code>
 (cmd/deox) gains a handler marked <code>@nopanic @noblock</code>, called from
-the host's C, with its reported stack bound.</li>
+the host's C, with its reported stack bound.</p>
+<p><em>Done.</em> <code>deox fix -effects</code> wrote what inference finds on the <code>pub</code>
+functions of std/crypto/sha256 (<code>new</code> and <code>new224</code> <code>@realtime</code>, the
+<code>Hasher</code>'s <code>update</code>, <code>write</code> and <code>sum_into</code> <code>@noalloc @noblock</code>),
+chacha20, poly1305, curve25519 (its point arithmetic <code>@realtime</code>,
+the scalar functions <code>@noalloc @noblock</code>) and compress/zstd; a second
+run finds nothing more. std/encoding/binary is builtins, declared
+since step 2, and zstd's decoder core is private, where inference
+needs no attribute: what is written is what its <code>pub</code> functions
+keep. Few are <code>@nopanic</code>, since most of this code indexes with what
+the bounds pass cannot prove and adds with <code>+</code>, which is the first
+open question below. An exported <code>@nopanic</code> function's stack bound
+is <code>cgen.StackBounds</code>, which a freestanding <code>deox build</code> prints on
+standard error: <code>deox: on_tick is @nopanic and checks no stack: it
+and its calls use at most N bytes below its caller</code>. Tested by
+<code>TestFreestanding</code>: <code>prog.dx</code> exports <code>on_tick</code>, <code>@nopanic
+@noblock</code>, which calls sha256's <code>@realtime</code> <code>new</code> and <code>block_size</code>;
+the host calls it through a weak symbol before <code>dx_start</code>, as an
+interrupt may come before the program starts, and prints
+<code>irq 78</code>; the test reads the bound the build reported. The
+annotated packages' tests pass, under <code>-effects</code> too.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

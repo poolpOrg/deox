@@ -128,10 +128,12 @@ Window: 128 MiB, the default limit of the reference decoder.</p>
 <p>The level compress uses for a level outside 1..9.</p>
 <h2>Functions</h2>
 <h3 id="no_dict"><a href="#no_dict">fn no_dict</a></h3>
-<pre>pub fn no_dict() -&gt; <a href="#Dict">Dict</a></pre>
+<pre>@realtime
+pub fn no_dict() -&gt; <a href="#Dict">Dict</a></pre>
 <p>No dictionary: what decompress_with takes when there is none.</p>
 <h3 id="dict"><a href="#dict">fn dict</a></h3>
-<pre>pub fn dict(data: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Dict">Dict</a>, <a href="#Error">Error</a>]</pre>
+<pre>@noblock
+pub fn dict(data: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Dict">Dict</a>, <a href="#Error">Error</a>]</pre>
 <p>Reads a dictionary. One that starts with the dictionary magic
 number (0xEC30A437) has an id, entropy tables and content, and
 Corrupt says what is wrong with them; anything else is content as
@@ -235,7 +237,8 @@ which failure() has as well.</p>
 </div>
 <h4 id="Reader.failure"><a href="#Reader.failure">fn (Reader) failure</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Reader">Reader</a>[R]) failure() -&gt; string</pre>
+<pre>@noblock
+pub fn (r: <a href="#Reader">Reader</a>[R]) failure() -&gt; string</pre>
 <p>Why the last read failed; empty when none has.</p>
 </div>
 <h3 id="Writer"><a href="#Writer">struct Writer</a></h3>
@@ -266,7 +269,8 @@ after it are ignored.</p>
 </div>
 <h4 id="Writer.sink"><a href="#Writer.sink">fn (Writer) sink</a></h4>
 <div class="method">
-<pre>pub fn (w: <a href="#Writer">Writer</a>[W]) sink() -&gt; borrow W</pre>
+<pre>@realtime
+pub fn (w: <a href="#Writer">Writer</a>[W]) sink() -&gt; borrow W</pre>
 <p>The writer the frame goes to.</p>
 </div>
 <h4 id="Writer.drop"><a href="#Writer.drop">fn (Writer) drop</a></h4>
