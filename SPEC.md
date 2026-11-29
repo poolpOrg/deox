@@ -3145,7 +3145,9 @@ the order of their first row whatever the hash, with `count`, `sum`,
 `min`, `max`, `mean`, `mean_dec`, `first`, `last` and `n_unique`,
 nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
 `Anti`, the rows in this frame's order and a null key matching
-nothing); `protobuf` (protocol buffers: a wire Writer and Reader a
+nothing; `read_csv` with a schema, `read_csv_infer`, which reads a
+number with a point as a decimal and never a float, and `to_csv` and
+`write_csv`, floats written to read back to the last bit); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
