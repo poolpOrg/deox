@@ -919,6 +919,7 @@ var attributes = [][2]string{
 	{"c", "a struct with C's layout"},
 	{"cold", "rarely called: kept out of line"},
 	{"copyable", "a marker the type claims"},
+	{"cpu", "@cpu(\"aes\"): compiled for those CPU features; a caller without them tests the CPU (docs/hwcrypto.md)"},
 	{"deprecated", "@deprecated(\"use other\")"},
 	{"export", "@export(\"name\"): a function or a package-level value under a C symbol"},
 	{"inline", "inline every call"},

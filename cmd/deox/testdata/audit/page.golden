@@ -1,0 +1,5 @@
+example.com/page (the root)
+  ffi     page_wasi.dx:3:1   extern "js" fn now_ms, from example.com/page/page_wasi.js (wasi)
+          page_wasi.dx:8:13  dom.body (wasi)
+  unsafe  page_wasi.dx:7:5   in page.main, 1 line (wasi)
+  calls   page_wasi.dx:7:24  page.now_ms (wasi)

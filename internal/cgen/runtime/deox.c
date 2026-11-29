@@ -674,8 +674,8 @@ struct dx_task {
 	void *wait_on;
 	uintptr_t task_fp;
 	volatile bool swapping;
-	dx_atomic *scope; /* the task scope's cancellation flag (dx_spawn_scoped), or NULL */
-	dx_chan *stop;    /* and its stop channel, closed when the flag is set */
+	dx_scope *scope; /* the task scope's node (dx_spawn_scoped), or NULL */
+	dx_chan *stop;    /* and its stop channel, read at every park */
 	/* runtime.main_thread: how deep the task is in calls of it, while it
 	 * holds the program's first thread or waits for it (dx_host);
 	 * host_next links the waiters. */
@@ -1463,6 +1463,114 @@ void dx_spawn(void (*fn)(void *), void *ctx) {
 	dx_ready(dx_task_new(fn, ctx, dx_sched.stack_size));
 }
 
+/* A task scope's node (deox.h). The links of the tree are under one
+ * lock: scopes are made and ended far less often than they are waited
+ * on, and a cancel walks a subtree under it, closing each stop. A child
+ * holds a count on its parent while it is linked. */
+struct dx_scope {
+	dx_hdr hdr;
+	int reason;          /* under dx_scope_mu */
+	int64_t deadline_ns; /* under dx_scope_mu */
+	dx_chan *stop;
+	struct dx_scope *parent, *kids, *next, *prev;
+	bool ended;
+};
+
+static pthread_mutex_t dx_scope_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static bool dx_scope_cancel_locked(dx_scope *s, int reason) {
+	if (s->reason != 0 || s->ended) return false;
+	s->reason = reason;
+	dx_chan_close(s->stop);
+	for (dx_scope *k = s->kids; k != NULL; k = k->next) dx_scope_cancel_locked(k, reason);
+	return true;
+}
+
+dx_scope *dx_scope_new(dx_size stop_elem) {
+	dx_scope *s = calloc(1, sizeof *s);
+	if (s == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(&s->hdr);
+	s->stop = dx_chan_new(stop_elem, 0, NULL);
+	dx_scope *p = dx_task_scope();
+	if (p == NULL) return s;
+	pthread_mutex_lock(&dx_scope_mu);
+	s->parent = p;
+	dx_inc(&p->hdr);
+	s->next = p->kids;
+	if (p->kids != NULL) p->kids->prev = s;
+	p->kids = s;
+	s->deadline_ns = p->deadline_ns;
+	if (p->reason != 0) dx_scope_cancel_locked(s, p->reason);
+	pthread_mutex_unlock(&dx_scope_mu);
+	return s;
+}
+
+bool dx_scope_cancel(dx_scope *s, int reason) {
+	pthread_mutex_lock(&dx_scope_mu);
+	bool won = dx_scope_cancel_locked(s, reason);
+	pthread_mutex_unlock(&dx_scope_mu);
+	return won;
+}
+
+int dx_scope_reason(dx_scope *s) {
+	if (s == NULL) return 0;
+	pthread_mutex_lock(&dx_scope_mu);
+	int r = s->reason;
+	pthread_mutex_unlock(&dx_scope_mu);
+	return r;
+}
+
+int64_t dx_scope_deadline(dx_scope *s) {
+	if (s == NULL) return 0;
+	pthread_mutex_lock(&dx_scope_mu);
+	int64_t d = s->deadline_ns;
+	pthread_mutex_unlock(&dx_scope_mu);
+	return d;
+}
+
+void dx_scope_shorten(dx_scope *s, int64_t at_ns) {
+	pthread_mutex_lock(&dx_scope_mu);
+	if (s->deadline_ns == 0 || at_ns < s->deadline_ns) s->deadline_ns = at_ns;
+	pthread_mutex_unlock(&dx_scope_mu);
+}
+
+void dx_scope_end(dx_scope *s) {
+	pthread_mutex_lock(&dx_scope_mu);
+	dx_scope *p = s->parent;
+	if (s->ended) p = NULL;
+	if (!s->ended) {
+		s->ended = true;
+		if (s->reason == 0) dx_chan_close(s->stop);
+		if (p != NULL) {
+			if (s->prev != NULL) s->prev->next = s->next;
+			else p->kids = s->next;
+			if (s->next != NULL) s->next->prev = s->prev;
+			s->parent = s->next = s->prev = NULL;
+		}
+	}
+	pthread_mutex_unlock(&dx_scope_mu);
+	if (p != NULL) dx_scope_drop(p);
+}
+
+dx_chan *dx_scope_stop(dx_scope *s) { return s->stop; }
+
+dx_scope *dx_scope_copy(dx_scope *s) {
+	dx_inc(&s->hdr);
+	return s;
+}
+
+void dx_scope_share(dx_scope *s) {
+	dx_share(&s->hdr);
+	dx_share(&s->stop->hdr);
+}
+
+void dx_scope_drop(dx_scope *s) {
+	if (!dx_dec(&s->hdr)) return;
+	dx_scope_end(s);
+	dx_chan_drop(s->stop);
+	free(s);
+}
+
 typedef struct {
 	dx_task_closure f;
 	dx_wg *running;
@@ -1474,35 +1582,30 @@ static void dx_task_closure_run(void *p) {
 	s.f.fn(s.f.env);
 	dx_task *t = dx_current();
 	if (t->gc.nroots > 0) dx_collect_cycles();
-	dx_atomic *flag = t->scope;
-	dx_chan *stop = t->stop;
+	dx_scope *scope = t->scope;
 	t->scope = NULL;
 	t->stop = NULL;
 	if (s.f.drop) s.f.drop(s.f.env);
-	dx_chan_drop(stop);
+	dx_scope_drop(scope);
 	dx_wg_add(s.running, -1);
 	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
-	if (dx_dec(&flag->hdr)) free(flag);
 }
 
-void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope, dx_chan *stop) {
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 	dx_scoped *p = malloc(sizeof *p);
 	if (p == NULL) dx_panic_cstr("out of memory");
 	p->f = f;
 	p->running = running;
 	dx_share(&running->hdr);
 	dx_inc(&running->hdr);
-	dx_share(&scope->hdr);
-	dx_inc(&scope->hdr);
-	dx_share(&stop->hdr);
-	dx_inc(&stop->hdr);
+	dx_scope_share(scope);
 	dx_task *t = dx_task_new(dx_task_closure_run, p, dx_sched.stack_size);
-	t->scope = scope;
-	t->stop = stop;
+	t->scope = dx_scope_copy(scope);
+	t->stop = scope->stop;
 	dx_ready(t);
 }
 
-dx_atomic *dx_task_scope(void) {
+dx_scope *dx_task_scope(void) {
 	dx_worker *w = dx_worker_now();
 	return w == NULL || w->current == NULL ? NULL : w->current->scope;
 }
@@ -1511,6 +1614,7 @@ dx_chan *dx_task_stop(void) {
 	dx_worker *w = dx_worker_now();
 	return w == NULL || w->current == NULL ? NULL : w->current->stop;
 }
+
 
 /* The task's stack and its size name the stack it is running on, which
  * is what the prologue check and the panic trace go by, so they are
@@ -2531,6 +2635,20 @@ static void dx_lib_enter(void) {
 #define DX_FP_RECORD(fp) ((uintptr_t)(fp))
 #endif
 
+/* A return address as a frame record holds it, without the signature
+ * that pointer authentication (-mbranch-protection, docs/hardening.md)
+ * puts in its top bits on arm64: xpaclri strips x30, and is a no-op on
+ * a core without the feature. */
+#if defined(__aarch64__)
+static inline uintptr_t dx_ret_addr(uintptr_t p) {
+	register uintptr_t lr __asm__("x30") = p;
+	__asm__("hint #7" : "+r"(lr));
+	return lr;
+}
+#else
+#define dx_ret_addr(p) (p)
+#endif
+
 /* Frames are found through the frame-pointer chain where the compiler
  * keeps one: a build with -g (which says so with DX_FRAME_POINTERS),
  * arm64 and macOS. A release build on x86-64 with glibc omits frame
@@ -2592,7 +2710,7 @@ static __attribute__((noinline)) int dx_bt_capture(void **pcs, int max) {
 	while (n < max) {
 		uintptr_t a = (uintptr_t)fp;
 		if (a < lo || a > hi - 2 * sizeof(uintptr_t) || (a & (sizeof(uintptr_t) - 1)) != 0) break;
-		uintptr_t next = fp[0], pc = fp[1];
+		uintptr_t next = fp[0], pc = dx_ret_addr(fp[1]);
 		if (pc == 0) break;
 		pcs[n++] = (void *)pc;
 		if (DX_FP_RECORD(next) <= a) break;
@@ -7616,7 +7734,7 @@ static int dx_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pc
 	fp = DX_FP_RECORD(fp);
 	while (n < max) {
 		if (fp < lo || fp > hi - 2 * sizeof(uintptr_t) || (fp & (sizeof(uintptr_t) - 1)) != 0) break;
-		uintptr_t next = ((const uintptr_t *)fp)[0], ret = ((const uintptr_t *)fp)[1];
+		uintptr_t next = ((const uintptr_t *)fp)[0], ret = dx_ret_addr(((const uintptr_t *)fp)[1]);
 		/* The outermost frame of a task has no caller: on arm64 what it
 		 * holds as one is the address the task was started at. */
 		if (ret < 4096 || ret == (uintptr_t)dx_task_entry) break;
@@ -7679,7 +7797,7 @@ static int dx_prof_walk(dx_prof_thread *pt, uintptr_t pc, uintptr_t sp, uintptr_
 			/* Unless the walk above already came through it (the task is
 			 * between entering the call and leaving its stack). */
 			bool seen = false;
-			uintptr_t ret = ((const uintptr_t *)tfp)[1];
+			uintptr_t ret = dx_ret_addr(((const uintptr_t *)tfp)[1]);
 			for (int i = 1; i < n; i++)
 				if (pcs[i] == ret - 1) seen = true;
 			if (!seen) {
@@ -7764,7 +7882,7 @@ static void dx_prof_handler(int sig, siginfo_t *si, void *ucv) {
 #if defined(DX_UC)
 	const ucontext_t *uc = ucv;
 	DX_UC(uc, pc, sp, fp);
-	lr = DX_UC_LR(uc);
+	lr = dx_ret_addr(DX_UC_LR(uc));
 #else
 	DX_UNUSED(ucv);
 #endif

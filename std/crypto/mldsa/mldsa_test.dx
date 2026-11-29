@@ -1,0 +1,516 @@
+import "crypto/sha3"
+import "encoding/base64"
+import "encoding/hex"
+import "strings"
+
+fn raw(h: string) -> string {
+    if h == "-" { return "" }
+    return hex.decode(h) or panic(f"not hex: {h}")
+}
+
+// A field of a table in base64.
+fn b64(s: string) -> string {
+    if s == "-" { return "" }
+    return base64.decode(s) or panic(f"not base64: {s}")
+}
+
+fn hashed(s: string) -> string {
+    return hex.encode(sha3.sum(s))
+}
+
+fn fields(line: string) -> List[string] {
+    return strings.split(line, " ")
+}
+
+fn num(s: string) -> size {
+    let n = strings.parse_int(s) or panic(f"not a number: {s}")
+    return n as size
+}
+
+fn zeros(n: size) -> string {
+    let mut sb = strbuf()
+    sb.push_repeat(0, n)
+    return sb.into_string()
+}
+
+fn ok[T](r: Result[T, Error]) -> bool {
+    return match r {
+        Ok(_)  => true
+        Err(_) => false
+    }
+}
+
+fn secret32(s: string) -> [32]Secret[u8] {
+    assert(s.len() == 32, "32 bytes")
+    let mut out = [32]Secret[u8]{}
+    for i in 0..32 as size { out[i] = s[i] }
+    return out
+}
+
+let no_rnd: [32]Secret[u8] = [32]Secret[u8]{}
+
+// b with the bytes that a table's I=XX,... names set.
+fn changed(b: string, edits: string) -> string {
+    let mut xs = List[u8]()
+    for k in 0..b.len() { xs.push(b[k]) }
+    for e in strings.split(edits, ",") {
+        let iv = strings.split(e, "=")
+        xs[num(iv[0])] = raw(iv[1])[0]
+    }
+    let mut sb = strbuf()
+    sb.push_bytes(xs[..])
+    return sb.into_string()
+}
+
+// The private key of an sk' field: ρ || K || s1 || s2, with tr and t0
+// computed.
+fn short_key[K: size, L: size](b: string) -> Sk[K, L] {
+    let mut rho = [32]u8{}
+    for i in 0..32 as size { rho[i] = b[i] }
+    let all = secret_bytes(b, 0, b.len())
+    let eb = eta_bits(K)
+    let mut at: size = 64
+    let mut s1 = [L]Poly{}
+    for j in 0..L {
+        s1[j] = centred(decode_secret(all[at..at + 32 * eb], eb), eta(K))
+        at += 32 * eb
+    }
+    let mut s2 = [K]Poly{}
+    for i in 0..K {
+        s2[i] = centred(decode_secret(all[at..at + 32 * eb], eb), eta(K))
+        at += 32 * eb
+    }
+    let (sk, _) = make_key[K, L](rho, all[32..64], s1, s2)
+    return sk
+}
+
+fn mu_of(b: string) -> [64]u8 {
+    assert(b.len() == 64, "μ is 64 bytes")
+    let mut mu = [64]u8{}
+    for i in 0..64 as size { mu[i] = b[i] }
+    return mu
+}
+
+// --- ACVP --------------------------------------------------------------
+
+fn acvp_keygen_case[K: size, L: size](f: List[string]) {
+    let sk = keygen[K, L](secret32(raw(f[2])))
+    assert(hashed(sk.pk.enc) == f[3], f"ACVP keyGen {f[1]}: pk")
+    assert(hashed(sk.expanded()) == f[4], f"ACVP keyGen {f[1]}: sk")
+    assert(sk.seed() == Some(raw(f[2])), f"ACVP keyGen {f[1]}: the seed")
+    let back = from_expanded[K, L](sk.expanded()) or panic(f"ACVP keyGen {f[1]}: the expanded key read back")
+    assert(back.expanded() == sk.expanded() && back.seed() == None, f"ACVP keyGen {f[1]}: the expanded key")
+}
+
+@test fn acvp_key_generation() {
+    for line in acvp_keygen {
+        let f = fields(line)
+        match f[0] {
+            "44" => acvp_keygen_case[4, 4](f)
+            "65" => acvp_keygen_case[6, 5](f)
+            _    => acvp_keygen_case[8, 7](f)
+        }
+    }
+}
+
+fn acvp_sign_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
+    let sk = short_key[K, L](b64(f[3]))
+    assert(hashed(sk.expanded()) == f[4], f"ACVP sigGen {f[1]}: the key")
+    let rnd = if f[5] == "-" { no_rnd } else { secret32(raw(f[5])) }
+    let mu = if f[2] == "mu" { mu_of(b64(f[7])) } else if f[2] == "ext" {
+        message_hash(sk.pk.tr, formatted(b64(f[7]), b64(f[6]))?)
+    } else {
+        message_hash(sk.pk.tr, b64(f[7]))
+    }
+    let sig = sk.sign_mu(mu, rnd)
+    assert(hashed(sig) == f[8], f"ACVP sigGen {f[1]}: the signature")
+    assert(sk.pk.verify_mu(mu, sig), f"ACVP sigGen {f[1]}: verifies")
+    if f[2] == "int" { assert(sk.sign_internal(b64(f[7]), rnd) == sig, f"ACVP sigGen {f[1]}: of M'") }
+    return Ok
+}
+
+@test fn acvp_signing() -> Result[(), Error] {
+    for line in acvp_sign {
+        let f = fields(line)
+        match f[0] {
+            "44" => acvp_sign_case[4, 4](f)?
+            "65" => acvp_sign_case[6, 5](f)?
+            _    => acvp_sign_case[8, 7](f)?
+        }
+    }
+    return Ok
+}
+
+fn acvp_verify_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
+    let sk = short_key[K, L](b64(f[4]))
+    assert(hashed(sk.expanded()) == f[5] && hashed(sk.pk.enc) == f[6], f"ACVP sigVer {f[1]}: the keys")
+    let ext = f[2] == "ext"
+    let mu = if f[2] == "mu" { mu_of(b64(f[8])) } else if ext {
+        message_hash(sk.pk.tr, formatted(b64(f[8]), b64(f[7]))?)
+    } else {
+        message_hash(sk.pk.tr, b64(f[8]))
+    }
+    let sig = if f[9] == "det" { sk.sign_mu(mu, no_rnd) } else { b64(f[9]) }
+    let want = f[3] == "1"
+    assert(sk.pk.verify_mu(mu, sig) == want, f"ACVP sigVer {f[1]}: verifies {!want}")
+    if f[2] == "int" {
+        assert(sk.pk.verify_internal(b64(f[8]), sig) == want, f"ACVP sigVer {f[1]}: of M'")
+    }
+    if ext {
+        assert(verify_bytes[K, L](sk.pk.enc, b64(f[8]), sig, b64(f[7])) == want, f"ACVP sigVer {f[1]}: from bytes")
+    }
+    return Ok
+}
+
+@test fn acvp_verification() -> Result[(), Error] {
+    for line in acvp_verify {
+        let f = fields(line)
+        match f[0] {
+            "44" => acvp_verify_case[4, 4](f)?
+            "65" => acvp_verify_case[6, 5](f)?
+            _    => acvp_verify_case[8, 7](f)?
+        }
+    }
+    return Ok
+}
+
+// --- Wycheproof --------------------------------------------------------
+
+// The signature a Wycheproof signing case asks for: of the context,
+// rnd and message fields, or from μ where the message is mu:μ.
+fn wy_sign[K: size, L: size](sk: Sk[K, L], ctx: string, rnd: string, msg: string) -> Result[string, Error] {
+    let r = if rnd == "-" { no_rnd } else { secret32(raw(rnd)) }
+    if strings.starts_with(msg, "mu:") { return Ok(sk.sign_mu(mu_of(raw(msg[3..])), r)) }
+    return sk.sign_with(b64(msg), b64(ctx), r)
+}
+
+fn wy_sign_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
+    if f[4] == "-" {
+        assert(f[2] == "invalid" && !ok(from_seed[K, L](raw(f[3]))), f"Wycheproof sign {f[1]}: a seed of the wrong length accepted")
+        return Ok
+    }
+    let sk = from_seed[K, L](raw(f[3]))?
+    assert(hashed(sk.pk.enc) == f[4], f"Wycheproof sign {f[1]}: pk")
+    let r = wy_sign[K, L](sk, f[5], f[6], f[7])
+    if f[2] == "invalid" {
+        assert(!ok(r), f"Wycheproof sign {f[1]}: an invalid case signed")
+        return Ok
+    }
+    assert(hashed(r?) == f[8], f"Wycheproof sign {f[1]}: the signature")
+    return Ok
+}
+
+@test fn wycheproof_signing() -> Result[(), Error] {
+    for line in wycheproof_sign {
+        let f = fields(line)
+        match f[0] {
+            "44" => wy_sign_case[4, 4](f)?
+            "65" => wy_sign_case[6, 5](f)?
+            _    => wy_sign_case[8, 7](f)?
+        }
+    }
+    return Ok
+}
+
+// The expanded private key a wycheproof_noseed line names.
+fn wy_expanded[K: size, L: size](form: string) -> Result[string, Error] {
+    if strings.starts_with(form, "seed:") {
+        let parts = strings.split(form, ":")
+        let b = from_seed[K, L](raw(parts[1]))?.expanded()
+        if parts.len() == 2 { return Ok(b) }
+        return Ok(changed(b, parts[2]))
+    }
+    if strings.starts_with(form, "len:") { return Ok(zeros(num(form[4..]))) }
+    return Ok(b64(form))
+}
+
+fn wy_noseed_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
+    let parsed = from_expanded[K, L](wy_expanded[K, L](f[3])?)
+    if f[2] == "invalid" {
+        match parsed {
+            Ok(sk) => assert(!ok(wy_sign[K, L](sk, f[4], f[5], f[6])), f"Wycheproof noseed {f[1]}: an invalid case signed")
+            Err(_) => { }
+        }
+        return Ok
+    }
+    let sk = parsed?
+    assert(hashed(wy_sign[K, L](sk, f[4], f[5], f[6])?) == f[7], f"Wycheproof noseed {f[1]}: the signature")
+    return Ok
+}
+
+@test fn wycheproof_signing_expanded() -> Result[(), Error] {
+    for line in wycheproof_noseed {
+        let f = fields(line)
+        match f[0] {
+            "44" => wy_noseed_case[4, 4](f)?
+            "65" => wy_noseed_case[6, 5](f)?
+            _    => wy_noseed_case[8, 7](f)?
+        }
+    }
+    return Ok
+}
+
+// Wycheproof's mldsa_*_verify_test.json are run from the directory, by
+// TestWycheproofMLDSA in internal/cgen.
+
+// --- The arithmetic ----------------------------------------------------
+
+fn s(x: u32) -> Secret[u32] {
+    return x
+}
+
+fn open(x: Secret[u32]) -> u32 {
+    return declassify(x)
+}
+
+// The field's operations against the integers, over a spread of values
+// and the edges.
+@test fn field_arithmetic() {
+    let edges: [6]u32 = [0, 1, 2, q / 2, q - 2, q - 1]
+    let mut a: u32 = 0
+    while a < q {
+        for b in edges {
+            let mb = open(field_mul(s(b), s(r2)))
+            assert(open(field_add(s(a), s(b))) as u64 == (a as u64 + b as u64) % q as u64, f"{a} + {b}")
+            assert(open(field_sub(s(a), s(b))) as u64 == (a as u64 + q as u64 - b as u64) % q as u64, f"{a} - {b}")
+            assert(open(field_mul(s(a), s(mb))) as u64 == a as u64 * b as u64 % q as u64, f"{a} * {b}")
+        }
+        a += 4093
+    }
+}
+
+fn bit_reverse8(i: size) -> size {
+    let mut r: size = 0
+    for b in 0..8 as size { r = r | (((i >> b) & 1) << (7 - b)) }
+    return r
+}
+
+// The table is what its comment says: 1753^BitRev8(i) 2^32 modulo q.
+@test fn twiddle_factors() {
+    for i in 0..256 as size {
+        let mut z: u64 = 1
+        for _ in 0..bit_reverse8(i) { z = z * 1753 % q as u64 }
+        assert(zetas[i] as u64 == (z << 32) % q as u64, f"zetas[{i}]")
+    }
+}
+
+// NTT^-1 undoes the NTT, and multiplication in the NTT form is that of
+// the ring, Z_q[X] / (X^256 + 1), computed by schoolbook.
+@test fn ntt_round_trip_and_product() {
+    let mut a = zero()
+    let mut b = zero()
+    let mut x: u32 = 0x1203
+    let mut pa = [256]u32{}
+    let mut pb = [256]u32{}
+    for i in 0..256 as size {
+        x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
+        pa[i] = (x >> 4) % q
+        x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
+        pb[i] = (x >> 4) % q
+        a.c[i] = pa[i]
+        b.c[i] = pb[i]
+    }
+    let mut t = a
+    ntt(&t)
+    inverse_ntt(&t)
+    for i in 0..256 as size { assert(open(t.c[i]) == pa[i], f"round trip at {i}") }
+    ntt(&a)
+    let p = product(a, ntt_montgomery(b))
+    let mut want = [256]u64{}
+    let qq = q as u64
+    for i in 0..256 as size {
+        for j in 0..256 as size {
+            let v = pa[i] as u64 * pb[j] as u64 % qq
+            if i + j < 256 {
+                want[i + j] = (want[i + j] + v) % qq
+            } else {
+                want[i + j - 256] = (want[i + j - 256] + qq - v) % qq
+            }
+        }
+    }
+    for i in 0..256 as size { assert(open(p.c[i]) as u64 == want[i], f"product at {i}") }
+}
+
+// Decompose and Power2Round (Algorithms 35 and 36) against their
+// definitions, over a spread of r and every place where r1 changes,
+// for both values of γ2.
+fn rounding_at(r: u32, g2: u32) {
+    let m = 2 * g2
+    // r0 = r mod± 2γ2, in (-γ2, γ2].
+    let mut r0 = (r % m) as i64
+    if r0 > g2 as i64 { r0 -= m as i64 }
+    let mut r1 = (r as i64 - r0) / m as i64
+    if r as i64 - r0 == q as i64 - 1 {
+        r1 = 0
+        r0 -= 1
+    }
+    let hi = open(high_bits(s(r), g2))
+    let lo = open(low_bits(s(r), s(hi), g2))
+    assert(hi as i64 == r1, f"HighBits({r}) for γ2 {g2} is {hi}, not {r1}")
+    let want = if r0 < 0 { (r0 + q as i64) as u32 } else { r0 as u32 }
+    assert(lo == want, f"LowBits({r}) for γ2 {g2}")
+    // Power2Round: r = t1 2^13 + t0, t0 in (-2^12, 2^12].
+    let (t1, t0) = power2round(s(r))
+    let mut p0 = (r % 8192) as i64
+    if p0 > 4096 { p0 -= 8192 }
+    assert(open(t1) as i64 == (r as i64 - p0) / 8192, f"Power2Round({r}): t1")
+    assert(open(t0) as i64 == (p0 + q as i64) % q as i64, f"Power2Round({r}): t0")
+}
+
+@test fn rounding() {
+    let gammas: [2]u32 = [(q - 1) / 88, (q - 1) / 32]
+    for g2 in gammas {
+        let mut r: u32 = 0
+        while r < q {
+            rounding_at(r, g2)
+            r += 613
+        }
+        let mut edge: u32 = 0
+        while edge < q {
+            for d in 0..5 as u32 {
+                if edge + d >= 2 && edge + d - 2 < q { rounding_at(edge + d - 2, g2) }
+            }
+            if edge + g2 < q { rounding_at(edge + g2, g2) }
+            edge += 2 * g2
+        }
+        for d in 1..8 as u32 { rounding_at(q - d, g2) }
+    }
+}
+
+// What a hint is for (FIPS 204 Lemma 1): UseHint(MakeHint(z, r), r) is
+// HighBits(r + z) for z no larger than γ2.
+@test fn hints_recover_high_bits() {
+    let gammas: [2]u32 = [(q - 1) / 88, (q - 1) / 32]
+    for g2 in gammas {
+        let zs: [7]u32 = [0, 1, g2 / 3, g2, q - 1, q - g2 / 2, q - g2]
+        let mut r: u32 = 0
+        while r < q {
+            for z in zs {
+                let moved = field_add(s(r), s(z))
+                let hint = open(high_bits(moved, g2)) != open(high_bits(s(r), g2))
+                assert(open(use_hint(s(r), hint, g2)) == open(high_bits(moved, g2)), f"UseHint at {r} + {z} for γ2 {g2}")
+            }
+            r += 2741
+        }
+    }
+}
+
+// A challenge has τ coefficients of ±1 and the rest zero.
+@test fn challenges_are_sparse() {
+    let taus: [3]size = [39, 49, 60]
+    for tau in taus {
+        for n in 0..20 as size {
+            let mut seed = [64]Secret[u8]{}
+            seed[0] = u8.truncate(n)
+            seed[1] = u8.truncate(tau)
+            let c = sample_in_ball(seed[0..32], tau)
+            let mut ones: size = 0
+            for i in 0..256 as size {
+                let v = open(c.c[i])
+                assert(v == 0 || v == 1 || v == q - 1, f"a coefficient of {v}")
+                if v != 0 { ones += 1 }
+            }
+            assert(ones == tau, f"{ones} coefficients set, not {tau}")
+        }
+    }
+}
+
+// --- The public API ------------------------------------------------------
+
+@test fn round_trips() -> Result[(), Error] {
+    let sk = generate65()
+    let pk = public_key65(sk.public_key().bytes())?
+    assert(pk.bytes().len() == public_key_size65 && sk.bytes().len() == private_key_size65, "the sizes of the keys")
+    let msg = "attack at dawn"
+    let sig = sk.sign(msg, "")?
+    assert(sig.len() == signature_size65, "a signature's size")
+    assert(pk.verify(msg, sig, "") && verify65(pk.bytes(), msg, sig, ""), "the signature verifies")
+    assert(!pk.verify(msg + ".", sig, ""), "not for another message")
+    assert(!pk.verify(msg, sig, "a context"), "nor in another context")
+    assert(!verify44(pk.bytes(), msg, sig, "") && !verify87(pk.bytes(), msg, sig, ""), "nor as another set's")
+    assert(sk.sign(msg, "")? != sig, "hedged signatures differ")
+    let det = sk.sign_deterministic(msg, "in context")?
+    assert(sk.sign_deterministic(msg, "in context")? == det, "deterministic signatures do not")
+    assert(pk.verify(msg, det, "in context"), "a deterministic signature verifies")
+    let again = private_key65(sk.seed() or panic("a seed"))?
+    assert(again.sign_deterministic(msg, "in context")? == det, "the key of the seed is the same key")
+    let expanded = private_key65_expanded(sk.bytes())?
+    assert(expanded.seed() == None && expanded.bytes() == sk.bytes(), "the expanded form")
+    assert(expanded.sign_deterministic(msg, "in context")? == det, "the key of its expanded form is the same key")
+    assert(expanded.public_key().bytes() == pk.bytes(), "and has the same public key")
+    let small = generate44()
+    let s1 = small.sign(msg, "")?
+    assert(s1.len() == signature_size44 && small.public_key().verify(msg, s1, ""), "ML-DSA-44")
+    let big = generate87()
+    let s2 = big.sign(msg, "")?
+    assert(s2.len() == signature_size87 && big.public_key().verify(msg, s2, ""), "ML-DSA-87")
+    let other = generate65()
+    assert(!other.public_key().verify(msg, sig, ""), "another key does not verify it")
+    return Ok
+}
+
+@test fn errors() {
+    let sk = generate65()
+    match private_key65("short") {
+        Err(e) => assert(e.message() == "mldsa: a key of this parameter set is 32 bytes, not 5", e.message())
+        Ok(_)  => panic("a short seed")
+    }
+    match private_key87_expanded(sk.bytes()) {
+        Err(e) => assert(e.message() == "mldsa: a key of this parameter set is 4896 bytes, not 4032", e.message())
+        Ok(_)  => panic("a key of another set")
+    }
+    match public_key44(sk.public_key().bytes()) {
+        Err(e) => assert(e.message() == "mldsa: a key of this parameter set is 1312 bytes, not 1952", e.message())
+        Ok(_)  => panic("a public key of another set")
+    }
+    let long = zeros(256)
+    match sk.sign_deterministic("msg", long) {
+        Err(e) => assert(e.message() == "mldsa: a context of 256 bytes is not one of 0 to 255", e.message())
+        Ok(_)  => panic("a context of 256 bytes")
+    }
+    assert(!sk.public_key().verify("msg", sk.sign_deterministic("msg", "") or panic("signs"), long), "a long context verifies nothing")
+    // A byte of tr changed, one of s1 out of range, and one of t0.
+    let b = sk.bytes()
+    let places: [3]size = [70, 200, b.len() - 1]
+    for i in places {
+        let mut sb = strbuf()
+        sb.push(b[..i])
+        sb.push_byte(b[i] ^ 0xff)
+        sb.push(b[i + 1..])
+        match private_key65_expanded(sb.into_string()) {
+            Err(e) => assert(e.message() == "mldsa: the expanded private key is not one key generation makes", e.message())
+            Ok(_)  => panic(f"a key with byte {i} changed")
+        }
+    }
+}
+
+fn sign_in_a_task(sk: own PrivateKey87, out: own chan string) {
+    out <- sk.sign("from a task", "") or "failed"
+}
+
+// A task has the default stack, and signing with the largest set fits
+// in it: the key's vectors are in lists, and Â is not stored.
+@test fn signing_in_a_task() {
+    let sk = generate87()
+    let pk = sk.public_key()
+    let done = chan string(1)
+    spawn sign_in_a_task(sk, done.copy())
+    let sig = (<-done) or panic("the task sends its signature")
+    assert(pk.verify("from a task", sig, ""), "the task's signature verifies")
+}
+
+@bench fn key_generation65(n: int) {
+    for _ in 0..n { discard generate65() }
+}
+
+@bench fn signing65(n: int) {
+    let sk = generate65()
+    for _ in 0..n { discard sk.sign("a message of some length, as a test signs", "") }
+}
+
+@bench fn verification65(n: int) {
+    let sk = generate65()
+    let sig = sk.sign("a message", "") or panic("signs")
+    let pk = sk.public_key()
+    for _ in 0..n { discard pk.verify("a message", sig, "") }
+}

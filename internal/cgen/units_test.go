@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -280,6 +281,59 @@ fn main() {
 	}
 	if llWith != llWithout {
 		t.Errorf("the IR differs with and without units:\n%s", firstDiff(llWith, llWithout))
+	}
+}
+
+// TestUnitDebug checks what a debug build says of a number with a unit
+// (docs/units.md): the C declares it under a typedef of the number,
+// dxu_f64_m_per_s, the description names that typedef f64[m/s], and the
+// IR's debug information is that typedef over the number; a build
+// without -g has none of it.
+func TestUnitDebug(t *testing.T) {
+	src := `unit m
+unit s
+
+@c struct Reading {
+    v: f64[m / s]
+    n: u32
+}
+
+fn main() {
+    let speed: f64[m / s] = 2.5
+    let r = Reading{ v: speed, n: 1 }
+    print(f"{speed} {r.v}")
+}
+`
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "unitdebug.dx", []byte(src))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	plain, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, plainLL, err := GenerateLLVM(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain, "dxu_") || strings.Contains(plainLL, "dxu_") {
+		t.Errorf("a build without -g names a unit")
+	}
+	u, c := debugOfSource(t, src)
+	for _, want := range []string{"typedef dx_f64 dxu_f64_m_per_s;", "dxu_f64_m_per_s m_v;"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("the debug unit lacks %q", want)
+		}
+	}
+	if d := u.Types["dxu_f64_m_per_s"]; d.Name != "f64[m/s]" || d.Kind != "unit" || d.Elem != "f64" {
+		t.Errorf("dxu_f64_m_per_s is described as %+v, want f64[m/s], a unit over f64", d)
+	}
+	_, ll, _, err := GenerateLLVMDebug(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`!DIDerivedType\(tag: DW_TAG_typedef, name: "dxu_f64_m_per_s", baseType: ![0-9]+\)`).MatchString(ll) {
+		t.Errorf("the IR's debug information has no typedef dxu_f64_m_per_s")
 	}
 }
 

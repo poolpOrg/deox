@@ -541,6 +541,27 @@ func scaleHint(x, y types.Type) string {
 	return fmt.Sprintf("1 %s is %s %s; rescale one side, %s.rescale(x)", uy, ratString(ratio), ux, types.WithUnit(types.Typ[b.Kind], ux))
 }
 
+// unitOnlyHint is the edit for a number used where the same number is
+// wanted with no unit, or with one where it has none: the cast that
+// strips or attaches it. A C function's parameter has no unit unless its
+// binding gives one (docs/units.md), and this is how a value with a unit
+// is passed to it.
+func unitOnlyHint(op *operand, want types.Type) string {
+	ob, ok1 := op.typ.(*types.Basic)
+	wb, ok2 := want.(*types.Basic)
+	if !ok1 || !ok2 || ob.IsUntyped() || ob.Kind != wb.Kind || (len(ob.Unit) == 0) == (len(wb.Unit) == 0) {
+		return ""
+	}
+	x := "x"
+	if op.expr != nil {
+		x = exprString(op.expr)
+	}
+	if len(wb.Unit) == 0 {
+		return fmt.Sprintf("strip the unit with %s as %s", x, wb)
+	}
+	return fmt.Sprintf("attach the unit with %s as %s", x, wb)
+}
+
 // rescale checks T.rescale(x), a change of scale (docs/units.md): x's
 // unit and T's are one dimension once every scaled unit is replaced by
 // its definition, and the value is multiplied by the ratio of their
