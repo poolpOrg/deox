@@ -114,6 +114,7 @@
 <tr><td><a href="net.html">net</a></td><td>TCP and UDP sockets.</td></tr>
 <tr><td><a href="net.http.html">net/http</a></td><td>HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.</td></tr>
 <tr><td><a href="net.http2.html">net/http2</a></td><td>HTTP/2 (RFC 9113) with HPACK (RFC 7541): the same requests, responses and handlers as <code>http</code>, many at a time over one connection.</td></tr>
+<tr><td><a href="net.http3.html">net/http3</a></td><td>HTTP/3 (RFC 9114) over std/net/quic, as docs/quic.md builds it: requests and responses are net/http&#39;s, a handler serves them as net/http2&#39;s does, and the fields go in QPACK (RFC 9204), with a dynamic table each way.</td></tr>
 <tr><td><a href="net.https.html">net/https</a></td><td>HTTP over TLS: the client and the server of <code>http</code> with <code>tls</code> underneath, in a package of their own so that a program that speaks plain HTTP imports <code>http</code> and links no TLS library.</td></tr>
 <tr><td><a href="net.quic.html">net/quic</a></td><td>QUIC version 1 (RFC 9000), as docs/quic.md builds it.</td></tr>
 <tr><td><a href="net.sse.html">net/sse</a></td><td>Server-sent events (text/event-stream), read from any io.Reader and written to any io.Writer: an http response&#39;s Body as it arrives, a streaming response&#39;s pieces, a string in a test.</td></tr>

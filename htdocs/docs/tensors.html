@@ -574,12 +574,34 @@ model is not held to Python: the reference's activations, in
 few places, which changes the logits by a few hundredths and soon
 the tokens.</p>
 </li>
-<li><strong>Binding llama.cpp.</strong> <code>examples/llamacpp</code>, <code>import "llama.h"</code>
+<li>
+<p><strong>Binding llama.cpp.</strong> <code>examples/llamacpp</code>, <code>import "llama.h"</code>
 (§9) with <code>link "llama"</code>, an owned model and context whose <code>drop</code>
 frees them, and generation of a few tokens. Test: skipped, saying
 so, when the header is not found; otherwise the greedy tokens of
 step 7's model equal the example's. What <code>deox bind</code> cannot bind in
-<code>llama.h</code> is listed here when it is done.</li>
+<code>llama.h</code> is listed here when it is done.</p>
+<p><em>Done.</em> examples/llamacpp is one file: <code>import "llama.h"</code> bound when
+it is checked, <code>link "llama"</code>, a <code>Model</code> and a <code>Context</code> that own
+llama.cpp's pointers and free them in <code>drop</code>, the context made after
+the model so that it is dropped first. It loads on the CPU, makes a
+context without flash attention and with an <code>f32</code> cache of keys and
+values, tokenizes with the special tokens, decodes the prompt as one
+batch and each token after it alone, takes the greatest logit, and
+prints examples/llama's three lines. Tested by <code>TestLlamaCpp</code>
+(internal/cgen/llamacpp_test.go) on step 7's two models under both
+backends: the prompt's tokens and the greedy tokens are <code>llamaWant</code>
+and <code>llamaQ8Want</code>, examples/llama's, against llama.cpp ad6c668; it
+is skipped, saying so, when clang does not find <code>llama.h</code>, looking
+in Homebrew's prefix on macOS as TestGrid does. <code>deox bind</code> binds
+239 of <code>llama.h</code>'s functions; what it cannot bind is left opaque or
+out: <code>llama_model_kv_override</code>, whose value is an anonymous union
+(used through pointers), <code>ggml_opt_optimizer_params</code>, whose <code>adamw</code>
+is an anonymous struct, and so <code>llama_opt_init</code>, which takes it by
+value. The <code>ggml_type</code> constants are not bound, since <code>llama.h</code>
+uses the type and not its values: the example writes
+<code>GGML_TYPE_F32</code> as <code>0</code>.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

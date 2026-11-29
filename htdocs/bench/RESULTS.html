@@ -44,6 +44,30 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-29-a-matrix-product-on-a-gpu-through-workgroups"><a href="#2026-11-29-a-matrix-product-on-a-gpu-through-workgroups">2026-11-29, a matrix product on a GPU, through workgroups</a></h2>
+<p>docs/gpu.md, step 7. <code>bench/matmul/gpu</code> is an n by n f32 product as a
+kernel of groups of 256, each a 16 by 16 block of the product, through
+two tiles of shared memory and two barriers a round. It is timed
+against std/tensor's <code>Simd</code> kernel on the processor (bench/matmul/deox).
+The device's times are the best of three dispatches, without the
+uploads. The machine has an AMD Ryzen AI Max (Strix Halo) and its
+Radeon 8060S, under RADV (Mesa), on Linux.</p>
+<p><code>deox run bench/matmul/gpu N</code>:</p>
+<table>
+<thead>
+<tr><th style="text-align:right">n</th><th style="text-align:right">Simd, processor (ms)</th><th style="text-align:right">Radeon 8060S (ms)</th><th style="text-align:right">farthest element</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align:right">512</td><td style="text-align:right">37</td><td style="text-align:right">1</td><td style="text-align:right">3.8e-05</td></tr>
+<tr><td style="text-align:right">1024</td><td style="text-align:right">252</td><td style="text-align:right">12</td><td style="text-align:right">7.6e-05</td></tr>
+<tr><td style="text-align:right">2048</td><td style="text-align:right">1751</td><td style="text-align:right">94</td><td style="text-align:right">1.6e-04</td></tr>
+</tbody>
+</table>
+<p>The device sums each element in another order than the processor
+does, hence the last column. At 256 the device's product is the same as
+<code>gpu.cpu()</code>'s, bit for bit. <code>gpu.cpu()</code> takes 2 seconds there, since it
+runs a kernel with barriers as a task an invocation: it is the
+reference, not a fallback.</p>
 <h2 id="2026-11-29-aes-curve25519-x25519-and-ed25519-over-secrets"><a href="#2026-11-29-aes-curve25519-x25519-and-ed25519-over-secrets">2026-11-29, aes, curve25519, x25519 and ed25519 over secrets</a></h2>
 <p>docs/secrets.md, step 7. The machine was too loaded (load average 40
 to 150) for times, so this counts instructions retired, which load

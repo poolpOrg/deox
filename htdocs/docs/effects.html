@@ -261,6 +261,18 @@ its end on its thread.</p>
 the declaration is trusted as its signature is (§9):</p>
 <pre class="code">@noalloc @nopanic @noblock
 extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: size) -&gt; *ffi.c_void</pre>
+<p>A C function pointer type carries effects the same way, written before
+<code>extern</code>, so that a call through a pointer read from memory keeps them
+where a value of a plain <code>extern "c" fn</code> type keeps none:</p>
+<pre class="code">type NewStringUTF = @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -&gt; *ffi.c_void</pre>
+<p>A call of a value of the type is trusted to keep what the type says,
+as a declaration's is. A deoxlang function converted to the type by
+name is checked to keep it once its package's effects are inferred:
+<code>parks is converted to Unary, which is @noblock, and parks does not
+keep @noblock</code>. The effects are part of the type. This is what a JNI
+export needs (docs/mobile.md, step 6): it must run on the thread Java
+called it on, so it is <code>@noblock</code>, and the functions it calls are
+read from the <code>JNIEnv</code>'s table.</p>
 <p>A header imported as a package (<code>import "zlib.h"</code>) gives no effects;
 <code>deox bind</code> writes declarations to edit instead. The switch to the
 system stack around a foreign call (§6.1) makes no system call and

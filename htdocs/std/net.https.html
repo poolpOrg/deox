@@ -62,6 +62,10 @@ a client refuse a server that does not speak HTTP/2.</p>
 <p>Client.open returns at the end of the head with the body to read as
 it arrives, over either protocol, as http&#39;s does; a handler&#39;s
 streaming response (http.streaming) streams over either.</p>
+<p>HTTP/3 (h3.dx): serve_all answers over QUIC too, on the same port,
+and says so in Alt-Svc; the client sends to an origin that said so
+over HTTP/3, and over TCP when the QUIC handshake does not finish in
+time.</p>
 <p>Everything http bounds is bounded here by the same code: the
 client&#39;s limits and timeout, the server&#39;s limits and its header,
 body and write timeouts, the refusal of a message that can be read
@@ -69,6 +73,12 @@ two ways. A server&#39;s header timeout starts when a connection is
 accepted, so it covers the handshake: a client that connects and
 says nothing, or half of a ClientHello, is closed like one that
 sends half a request line.</p>
+<p>HTTP/3 beside HTTP/1.1 and HTTP/2 (docs/quic.md, step 10): a server
+that answers over TCP and over QUIC on the same port with one
+handler, and says so in Alt-Svc (RFC 7838); and a client that takes
+an origin&#39;s word and sends its next requests over HTTP/3, or over
+TCP again when the QUIC handshake does not finish in time.</p>
+<pre><code>https.listen_and_serve_all(&#34;:8443&#34;, tls.server_config(&#34;cert.pem&#34;, &#34;key.pem&#34;), handler)?</code></pre>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#client"><code>pub fn client() -&gt; Result[Client, Error]</code></a></li>
@@ -83,6 +93,9 @@ sends half a request line.</p>
 <li><a href="#serve_ctx"><code>pub fn serve_ctx[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H, ctx: own context.Context) -&gt; Result[(), Error]</code></a></li>
 <li><a href="#serve_fn"><code>pub fn serve_fn[F: fn(http.Request) -&gt; http.Response + shareable + copyable](l: own tls.Listener, f: own F) -&gt; Result[(), Error]</code></a></li>
 <li><a href="#listen_and_serve_fn"><code>pub fn listen_and_serve_fn[F: fn(http.Request) -&gt; http.Response + shareable + copyable](addr: string, config: tls.Config, f: own F) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#listen_quic"><code>pub fn listen_quic(addr: string, config: tls.Config) -&gt; Result[quic.Listener, Error]</code></a></li>
+<li><a href="#serve_all"><code>pub fn serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#listen_and_serve_all"><code>pub fn listen_and_serve_all[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: own H) -&gt; Result[(), Error]</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -125,6 +138,7 @@ sends half a request line.</p>
 <ul>
 <li><a href="#Server.serve"><code>pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -&gt; Result[(), Error]</code></a></li>
 <li><a href="#Server.serve_ctx"><code>pub fn (s: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H, ctx: own context.Context) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Server.serve_all"><code>pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -&gt; Result[(), Error]</code></a></li>
 </ul>
 </li>
 </ul>
@@ -176,6 +190,18 @@ every connection&#39;s next wait ends. Returns Ok then.</p>
 <h3 id="listen_and_serve_fn"><a href="#listen_and_serve_fn">fn listen_and_serve_fn</a></h3>
 <pre>pub fn listen_and_serve_fn[F: fn(<a href="net.http.html#Request">http.Request</a>) -&gt; <a href="net.http.html#Response">http.Response</a> + shareable + copyable](addr: string, config: <a href="crypto.tls.html#Config">tls.Config</a>, f: own F) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
 <p>listen_and_serve with a function as the handler.</p>
+<h3 id="listen_quic"><a href="#listen_quic">fn listen_quic</a></h3>
+<pre>pub fn listen_quic(addr: string, config: <a href="crypto.tls.html#Config">tls.Config</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.quic.html#Listener">quic.Listener</a>, <a href="#Error">Error</a>]</pre>
+<p>Listens on UDP at &#34;host:port&#34; for HTTP/3, with the Config&#39;s
+certificate and key: the QUIC listener serve_all takes.</p>
+<h3 id="serve_all"><a href="#serve_all">fn serve_all</a></h3>
+<pre>pub fn serve_all[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="crypto.tls.html#Listener">tls.Listener</a>, q: own <a href="net.quic.html#Listener">quic.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>serve_all with the limits and timeouts of server().</p>
+<h3 id="listen_and_serve_all"><a href="#listen_and_serve_all">fn listen_and_serve_all</a></h3>
+<pre>pub fn listen_and_serve_all[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](addr: string, config: <a href="crypto.tls.html#Config">tls.Config</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Listens on TCP and UDP at &#34;host:port&#34; with the Config&#39;s certificate
+and serves HTTP/1.1, HTTP/2 and HTTP/3 with one handler. With a port
+of 0, UDP takes the port TCP was given.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
@@ -187,8 +213,11 @@ every connection&#39;s next wait ends. Returns Ok then.</p>
     /// What only HTTP/2 can report: the server reset the request&#39;s
     /// stream, or ended the connection under it.
     Http2(err: <a href="net.http2.html#Error">http2.Error</a>)
+    /// What only HTTP/3 can report: its connection or its stream.
+    Http3(err: <a href="net.http3.html#Error">http3.Error</a>)
 }</pre>
-<p>Why an exchange failed: http&#39;s reasons, TLS&#39;s own, and HTTP/2&#39;s.</p>
+<p>Why an exchange failed: http&#39;s reasons, TLS&#39;s own, HTTP/2&#39;s and
+HTTP/3&#39;s.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
 <div class="method">
 <pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
@@ -210,6 +239,16 @@ client&#39;s own timeout.</p>
     /// The redirect limit, the User-Agent, the timeout and the limits, as
     /// http&#39;s client has them and with its defaults.
     pub http: <a href="net.http.html#Client">http.Client</a>
+    /// Whether a request goes over HTTP/3 to an origin that advertised
+    /// it (Alt-Svc): true by default, for a Config whose roots QUIC can
+    /// read (roots_file, or the system&#39;s) and that has no certificate
+    /// of the client&#39;s.
+    pub http3: bool
+    /// How long the QUIC handshake to an advertised origin has before
+    /// the request goes over TCP, and HTTP/3 is not tried there again
+    /// for as long as the advertisement holds: UDP may be blocked on
+    /// the way.
+    pub http3_timeout: <a href="time.html#Duration">time.Duration</a>
     // private fields omitted
 }</pre>
 <p>A client for https:// and http:// URLs. It copies and crosses
@@ -387,6 +426,14 @@ fires, every connection&#39;s next wait ends too.</p>
 <pre>pub fn (s: <a href="#Server">Server</a>) serve_ctx[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="crypto.tls.html#Listener">tls.Listener</a>, h: own H, ctx: own <a href="context.html#Context">context.Context</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
 <p>serve until ctx is done: accept stops, the listener closes, and
 every connection&#39;s next wait ends. Returns Ok then.</p>
+</div>
+<h4 id="Server.serve_all"><a href="#Server.serve_all">fn (Server) serve_all</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Server">Server</a>) serve_all[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="crypto.tls.html#Listener">tls.Listener</a>, q: own <a href="net.quic.html#Listener">quic.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Serves HTTP/1.1 and HTTP/2 on l and HTTP/3 on q with one handler,
+each request in a task of its own; a response over TCP carries
+Alt-Svc: h3=&#34;:PORT&#34;, PORT being q&#39;s, unless the handler set one.
+Returns when l fails, as serve does.</p>
 </div>
 </main>
 

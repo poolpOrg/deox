@@ -808,6 +808,11 @@ between <code>*c_void</code> and a typed pointer.</p>
 extern "c" fn qsort(base: *ffi.c_void, n: size, width: size,
                     cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int)
 unsafe { qsort(ffi.as_void[ffi.c_int](&amp;xs[0]), 5, 4, compare) }</pre>
+<p>The type may carry effects, written before <code>extern</code>: a call through a
+value of <code>@noblock extern "c" fn(...)</code> keeps <code>@noblock</code>, and a function
+converted to the type must keep it (SPEC §6.1). A named type over one
+takes a function by name as the type itself does.</p>
+<pre class="code">type NewStringUTF = @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -&gt; *ffi.c_void</pre>
 <p>Device registers and memory shared with another processor are reached
 through <code>volatile</code> and <code>atomic</code>, in <code>unsafe</code> (SPEC §2.7). The order of an
 atomic is written at the call, as a variant of <code>atomic.Order</code>.
@@ -1102,6 +1107,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @clones("x86-64-v3") fn dot(xs: []f32, ys: []f32) -&gt; f32 { }  // also compiled for that level, the copy run chosen at start (docs/simd.md)
 @cpu("aes", "clmul") fn seal_blocks(...) { }  // compiled for those CPU features, in a file for one architecture (docs/hwcrypto.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
+type Hook = @noblock extern "c" fn(*ffi.c_void)  // promised on a C function pointer type, for every function converted to it (§12)
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration</pre>
 <p><code>@inline</code> asks that the function's body replace each call of it: both
@@ -1226,7 +1232,13 @@ the invocation's index, <code>i: size</code>: <code>gpu.Device.run(saxpy, n, a, 
 &amp;ys)</code> calls it for each index below <code>n</code>, a <code>[]T</code> parameter given a
 <code>gpu.Buffer[T]</code> and a <code>mut []T</code> one <code>&amp;b</code> of one (SPEC §6.5). The checker
 holds it, and what it calls, to what a device runs, and writes its
-<code>mut []T</code> parameters at <code>ys[i]</code> alone or through <code>std/gpu</code>'s atomics.</p>
+<code>mut []T</code> parameters at <code>ys[i]</code> alone or through <code>std/gpu</code>'s atomics.
+<code>@kernel(workgroup: 64)</code> runs its invocations in groups of 64, and a
+parameter written <code>tile: shared [64]f32</code> is the group's memory, which
+<code>run</code> takes no argument for. <code>shared</code> is a word only there, before an
+array type, after a parameter's colon; <code>gpu.barrier()</code> and
+<code>gpu.local_index()</code> go with it (SPEC §6.5).</p>
+<pre class="code">@kernel(workgroup: 64) fn sums(i: size, xs: []f32, out: mut []f32, tile: shared [64]f32) { }</pre>
 <p>The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a
 declaration it says nothing about, <code>@noinline struct</code>, is an error too.</p>

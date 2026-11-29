@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>net/http3 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package http3</h1>
+<p><code>import &quot;net/http3&quot;</code></p>
+<p>HTTP/3 (RFC 9114) over std/net/quic, as docs/quic.md builds it:
+requests and responses are net/http&#39;s, a handler serves them as
+net/http2&#39;s does, and the fields go in QPACK (RFC 9204), with a
+dynamic table each way.</p>
+<pre><code>http3.serve(quic.listen(&#34;:443&#34;, quic.load_server_config(&#34;cert.pem&#34;, &#34;key.pem&#34;, http3.alpn())?)?, handler)?
+
+let cc = http3.dial(&#34;example.com:443&#34;, quic.config(http3.alpn()))?
+let resp = cc.send(http.request(&#34;GET&#34;, &#34;https://example.com/&#34;, &#34;&#34;)?)?</code></pre>
+<p>A connection has a control stream each way, which carries SETTINGS
+first and GOAWAY when a side goes away; each request is a
+bidirectional stream of a HEADERS frame, DATA frames and the
+trailers&#39; HEADERS. A peer that breaks the protocol closes the
+connection with an H3 error code; a malformed request is reset with
+H3_MESSAGE_ERROR and gets no response.</p>
+<p>The client&#39;s end: a connection that any number of tasks send
+requests over, each on a stream of its own.</p>
+<p>What both sides of a connection do: this side&#39;s control stream,
+opened first and kept for the connection, and the peer&#39;s
+unidirectional streams, read and held to their rules.</p>
+<p>QPACK (RFC 9204): the static table, the Huffman code it shares with
+HPACK, the dynamic table each side keeps of the other&#39;s insertions,
+and field sections encoded and decoded against both.</p>
+<p>The server&#39;s end: each request stream of a connection served by a
+handler in a task of its own, as net/http2&#39;s server does.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#h3_no_error"><code>pub let h3_no_error: u64 = 0x100</code></a></li>
+<li><a href="#h3_general_protocol_error"><code>pub let h3_general_protocol_error: u64 = 0x101</code></a></li>
+<li><a href="#h3_internal_error"><code>pub let h3_internal_error: u64 = 0x102</code></a></li>
+<li><a href="#h3_stream_creation_error"><code>pub let h3_stream_creation_error: u64 = 0x103</code></a></li>
+<li><a href="#h3_closed_critical_stream"><code>pub let h3_closed_critical_stream: u64 = 0x104</code></a></li>
+<li><a href="#h3_frame_unexpected"><code>pub let h3_frame_unexpected: u64 = 0x105</code></a></li>
+<li><a href="#h3_frame_error"><code>pub let h3_frame_error: u64 = 0x106</code></a></li>
+<li><a href="#h3_excessive_load"><code>pub let h3_excessive_load: u64 = 0x107</code></a></li>
+<li><a href="#h3_id_error"><code>pub let h3_id_error: u64 = 0x108</code></a></li>
+<li><a href="#h3_settings_error"><code>pub let h3_settings_error: u64 = 0x109</code></a></li>
+<li><a href="#h3_missing_settings"><code>pub let h3_missing_settings: u64 = 0x10a</code></a></li>
+<li><a href="#h3_request_rejected"><code>pub let h3_request_rejected: u64 = 0x10b</code></a></li>
+<li><a href="#h3_request_cancelled"><code>pub let h3_request_cancelled: u64 = 0x10c</code></a></li>
+<li><a href="#h3_request_incomplete"><code>pub let h3_request_incomplete: u64 = 0x10d</code></a></li>
+<li><a href="#h3_message_error"><code>pub let h3_message_error: u64 = 0x10e</code></a></li>
+<li><a href="#qpack_decompression_failed"><code>pub let qpack_decompression_failed: u64 = 0x200</code></a></li>
+<li><a href="#qpack_encoder_stream_error"><code>pub let qpack_encoder_stream_error: u64 = 0x201</code></a></li>
+<li><a href="#qpack_decoder_stream_error"><code>pub let qpack_decoder_stream_error: u64 = 0x202</code></a></li>
+<li><a href="#alpn"><code>pub fn alpn() -&gt; List[string]</code></a></li>
+<li><a href="#code_name"><code>pub fn code_name(code: u64) -&gt; string</code></a></li>
+<li><a href="#limits"><code>pub fn limits() -&gt; Limits</code></a></li>
+<li><a href="#dial"><code>pub fn dial(addr: string, cfg: own quic.ClientConfig) -&gt; Result[ClientConn, Error]</code></a></li>
+<li><a href="#connect"><code>pub fn connect(conn: own quic.Conn) -&gt; Result[ClientConn, Error]</code></a></li>
+<li><a href="#server"><code>pub fn server() -&gt; Server</code></a></li>
+<li><a href="#serve"><code>pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#serve_conn"><code>pub fn serve_conn[H: http.Handler + shareable + copyable](c: own quic.Conn, h: H)</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Limits"><code>pub struct Limits { ... }</code></a></li>
+<li><a href="#ClientConn"><code>pub struct ClientConn { ... }</code></a>
+<ul>
+<li><a href="#ClientConn.close"><code>pub fn (cc: ClientConn) close()</code></a></li>
+<li><a href="#ClientConn.send"><code>pub fn (cc: ClientConn) send(req: http.Request) -&gt; Result[http.Response, Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Server"><code>pub struct Server { ... }</code></a>
+<ul>
+<li><a href="#Server.serve"><code>pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -&gt; Result[(), Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="h3_no_error"><a href="#h3_no_error">let h3_no_error</a></h3>
+<pre>pub let h3_no_error: u64 = 0x100</pre>
+<p>No error: a graceful close.</p>
+<h3 id="h3_general_protocol_error"><a href="#h3_general_protocol_error">let h3_general_protocol_error</a></h3>
+<pre>pub let h3_general_protocol_error: u64 = 0x101</pre>
+<p>A breach of the protocol that no more specific code covers.</p>
+<h3 id="h3_internal_error"><a href="#h3_internal_error">let h3_internal_error</a></h3>
+<pre>pub let h3_internal_error: u64 = 0x102</pre>
+<p>An error in this side itself.</p>
+<h3 id="h3_stream_creation_error"><a href="#h3_stream_creation_error">let h3_stream_creation_error</a></h3>
+<pre>pub let h3_stream_creation_error: u64 = 0x103</pre>
+<p>A stream the peer should not have opened, or a second of its kind.</p>
+<h3 id="h3_closed_critical_stream"><a href="#h3_closed_critical_stream">let h3_closed_critical_stream</a></h3>
+<pre>pub let h3_closed_critical_stream: u64 = 0x104</pre>
+<p>A control or QPACK stream closed.</p>
+<h3 id="h3_frame_unexpected"><a href="#h3_frame_unexpected">let h3_frame_unexpected</a></h3>
+<pre>pub let h3_frame_unexpected: u64 = 0x105</pre>
+<p>A frame where it does not belong.</p>
+<h3 id="h3_frame_error"><a href="#h3_frame_error">let h3_frame_error</a></h3>
+<pre>pub let h3_frame_error: u64 = 0x106</pre>
+<p>A frame that does not parse.</p>
+<h3 id="h3_excessive_load"><a href="#h3_excessive_load">let h3_excessive_load</a></h3>
+<pre>pub let h3_excessive_load: u64 = 0x107</pre>
+<p>More than this side takes.</p>
+<h3 id="h3_id_error"><a href="#h3_id_error">let h3_id_error</a></h3>
+<pre>pub let h3_id_error: u64 = 0x108</pre>
+<p>A stream or push ID that is wrong.</p>
+<h3 id="h3_settings_error"><a href="#h3_settings_error">let h3_settings_error</a></h3>
+<pre>pub let h3_settings_error: u64 = 0x109</pre>
+<p>SETTINGS that are wrong.</p>
+<h3 id="h3_missing_settings"><a href="#h3_missing_settings">let h3_missing_settings</a></h3>
+<pre>pub let h3_missing_settings: u64 = 0x10a</pre>
+<p>A control stream whose first frame is not SETTINGS.</p>
+<h3 id="h3_request_rejected"><a href="#h3_request_rejected">let h3_request_rejected</a></h3>
+<pre>pub let h3_request_rejected: u64 = 0x10b</pre>
+<p>A request the server did not process.</p>
+<h3 id="h3_request_cancelled"><a href="#h3_request_cancelled">let h3_request_cancelled</a></h3>
+<pre>pub let h3_request_cancelled: u64 = 0x10c</pre>
+<p>A request the client gave up on.</p>
+<h3 id="h3_request_incomplete"><a href="#h3_request_incomplete">let h3_request_incomplete</a></h3>
+<pre>pub let h3_request_incomplete: u64 = 0x10d</pre>
+<p>A stream that ended before its message did.</p>
+<h3 id="h3_message_error"><a href="#h3_message_error">let h3_message_error</a></h3>
+<pre>pub let h3_message_error: u64 = 0x10e</pre>
+<p>A malformed request or response.</p>
+<h3 id="qpack_decompression_failed"><a href="#qpack_decompression_failed">let qpack_decompression_failed</a></h3>
+<pre>pub let qpack_decompression_failed: u64 = 0x200</pre>
+<p>QPACK could not decode a field section.</p>
+<h3 id="qpack_encoder_stream_error"><a href="#qpack_encoder_stream_error">let qpack_encoder_stream_error</a></h3>
+<pre>pub let qpack_encoder_stream_error: u64 = 0x201</pre>
+<p>The peer&#39;s QPACK encoder stream is wrong.</p>
+<h3 id="qpack_decoder_stream_error"><a href="#qpack_decoder_stream_error">let qpack_decoder_stream_error</a></h3>
+<pre>pub let qpack_decoder_stream_error: u64 = 0x202</pre>
+<p>The peer&#39;s QPACK decoder stream is wrong.</p>
+<h2>Functions</h2>
+<h3 id="alpn"><a href="#alpn">fn alpn</a></h3>
+<pre>pub fn alpn() -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<p>The ALPN protocol of HTTP/3, for a QUIC configuration.</p>
+<h3 id="code_name"><a href="#code_name">fn code_name</a></h3>
+<pre>pub fn code_name(code: u64) -&gt; string</pre>
+<p>The name of an HTTP/3 or QPACK error code as RFC 9114 and 9204
+spell it, or the number in hex.</p>
+<h3 id="limits"><a href="#limits">fn limits</a></h3>
+<pre>pub fn limits() -&gt; <a href="#Limits">Limits</a></pre>
+<p>The limits of net/http, field sections of 64 KB, a dynamic table of
+4 KB and 16 streams blocked on it.</p>
+<h3 id="dial"><a href="#dial">fn dial</a></h3>
+<pre>pub fn dial(addr: string, cfg: own <a href="net.quic.html#ClientConfig">quic.ClientConfig</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ClientConn">ClientConn</a>, <a href="#Error">Error</a>]</pre>
+<p>Dials an HTTP/3 server at &#34;host:port&#34;: cfg&#39;s ALPN is alpn() when it
+names none.</p>
+<h3 id="connect"><a href="#connect">fn connect</a></h3>
+<pre>pub fn connect(conn: own <a href="net.quic.html#Conn">quic.Conn</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ClientConn">ClientConn</a>, <a href="#Error">Error</a>]</pre>
+<p>HTTP/3 over a connection whose handshake agreed on h3.</p>
+<h3 id="server"><a href="#server">fn server</a></h3>
+<pre>pub fn server() -&gt; <a href="#Server">Server</a></pre>
+<p>A server with limits().</p>
+<h3 id="serve"><a href="#serve">fn serve</a></h3>
+<pre>pub fn serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="net.quic.html#Listener">quic.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Serves the connections of a listener whose ALPN is alpn(), each
+request with h, until the listener fails.</p>
+<h3 id="serve_conn"><a href="#serve_conn">fn serve_conn</a></h3>
+<pre>pub fn serve_conn[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](c: own <a href="net.quic.html#Conn">quic.Conn</a>, h: H)</pre>
+<p>Serves one connection, whose handshake agreed on h3, until it ends.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The connection failed or was closed.
+    Quic(err: <a href="net.quic.html#ConnError">quic.ConnError</a>)
+    /// What http says of a request or a response.
+    Http(err: <a href="net.http.html#Error">http.Error</a>)
+    /// The peer broke the protocol, which closed the connection with
+    /// this code.
+    Protocol(code: u64, reason: string)
+    /// The peer reset the request&#39;s stream: its code and what it means.
+    Reset(code: u64, reason: string)
+}</pre>
+<p>Why an exchange failed.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;http3: &#34;.</p>
+</div>
+<h3 id="Limits"><a href="#Limits">struct Limits</a></h3>
+<pre>pub struct Limits {
+    /// The most header fields, and the largest body.
+    pub http: <a href="net.http.html#Limits">http.Limits</a>
+    /// SETTINGS_MAX_FIELD_SECTION_SIZE: the fields of a HEADERS frame,
+    /// each counted as its name, its value and 32 bytes.
+    pub max_field_section: size
+    /// SETTINGS_QPACK_MAX_TABLE_CAPACITY: the dynamic table the peer may
+    /// fill for this side&#39;s decoder, and the one this side fills for
+    /// the peer&#39;s at most, in bytes; 0 for none.
+    pub qpack_capacity: size
+    /// SETTINGS_QPACK_BLOCKED_STREAMS: the requests whose fields may wait
+    /// for insertions at once, past which QPACK_DECOMPRESSION_FAILED.
+    pub qpack_blocked: u64
+}</pre>
+<p>How much of a message a side reads from its peer: net/http&#39;s limits,
+and the largest field section, which SETTINGS announces.</p>
+<h3 id="ClientConn"><a href="#ClientConn">struct ClientConn</a></h3>
+<pre>pub struct ClientConn {
+    // private fields omitted
+}</pre>
+<p>A client&#39;s HTTP/3 connection. It copies and crosses tasks; every
+copy is the same connection.</p>
+<h4 id="ClientConn.close"><a href="#ClientConn.close">fn (ClientConn) close</a></h4>
+<div class="method">
+<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) close()</pre>
+<p>Closes the connection, with H3_NO_ERROR.</p>
+</div>
+<h4 id="ClientConn.send"><a href="#ClientConn.send">fn (ClientConn) send</a></h4>
+<div class="method">
+<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) send(req: <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<p>Sends a request and waits for its response, whole: its status,
+headers, body and trailers. Interim responses are passed over. A
+request on a connection the server is going away from fails with
+Reset(H3_REQUEST_REJECTED) without being sent.</p>
+</div>
+<h3 id="Server"><a href="#Server">struct Server</a></h3>
+<pre>pub struct Server {
+    /// What a request may hold.
+    pub limits: <a href="#Limits">Limits</a>
+}</pre>
+<p>How a server reads its clients.</p>
+<h4 id="Server.serve"><a href="#Server.serve">fn (Server) serve</a></h4>
+<div class="method">
+<pre>pub fn (cfg: <a href="#Server">Server</a>) serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="net.quic.html#Listener">quic.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>serve with this server&#39;s limits.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

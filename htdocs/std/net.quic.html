@@ -150,6 +150,7 @@ are nanoseconds, as there.</p>
 <li><a href="#varint_len"><code>pub fn varint_len(v: u64) -&gt; size</code></a></li>
 <li><a href="#put_varint"><code>pub fn put_varint(sb: mut strbuf, v: u64)</code></a></li>
 <li><a href="#read_varint"><code>pub fn read_varint(s: string, at: size) -&gt; Option[(u64, size)]</code></a></li>
+<li><a href="#reset_code"><code>pub fn reset_code(e: io.Error) -&gt; Option[u64]</code></a></li>
 <li><a href="#config"><code>pub fn config(alpn: List[string]) -&gt; ClientConfig</code></a></li>
 <li><a href="#load_server_config"><code>pub fn load_server_config(cert_file: string, key_file: string, alpn: List[string]) -&gt; Result[ServerConfig, ConnError]</code></a></li>
 <li><a href="#dial"><code>pub fn dial(addr: string, cfg: own ClientConfig) -&gt; Result[Conn, ConnError]</code></a></li>
@@ -367,6 +368,11 @@ bytes. Panics past max_varint.</p>
 <p>The variable-length integer at s[at] and where it ends, or None if
 s ends inside it. A value is taken in any of its lengths, as §16
 allows; a frame&#39;s type is the one place that must be shortest.</p>
+<h3 id="reset_code"><a href="#reset_code">fn reset_code</a></h3>
+<pre>pub fn reset_code(e: <a href="io.html#Error">io.Error</a>) -&gt; <a href="prelude.html#Option">Option</a>[u64]</pre>
+<p>The code a stream&#39;s read or write failed with when the peer reset
+the stream or asked this side to stop sending on it, as the error
+those return says; None for any other error.</p>
 <h3 id="config"><a href="#config">fn config</a></h3>
 <pre>pub fn config(alpn: <a href="prelude.html#List">List</a>[string]) -&gt; <a href="#ClientConfig">ClientConfig</a></pre>
 <p>A client&#39;s configuration for dial: the application protocols it

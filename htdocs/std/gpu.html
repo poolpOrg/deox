@@ -90,6 +90,9 @@ device that computes, gets an Error that says which.</p>
 <li><a href="#atomic_exchange"><code>pub fn atomic_exchange[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
 <li><a href="#atomic_load"><code>pub fn atomic_load[T: numeric](xs: mut []T, k: size) -&gt; T</code></a></li>
 <li><a href="#atomic_store"><code>pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)</code></a></li>
+<li><a href="#local_index"><code>pub fn local_index() -&gt; size</code></a></li>
+<li><a href="#group_index"><code>pub fn group_index() -&gt; size</code></a></li>
+<li><a href="#barrier"><code>pub fn barrier()</code></a></li>
 <li><a href="#div_f32"><code>pub fn div_f32(x: f32, y: f32) -&gt; f32</code></a></li>
 <li><a href="#div_f64"><code>pub fn div_f64(x: f64, y: f64) -&gt; f64</code></a></li>
 <li><a href="#sqrt_f32"><code>pub fn sqrt_f32(x: f32) -&gt; f32</code></a></li>
@@ -196,6 +199,23 @@ pub fn atomic_load[T: numeric](xs: mut []T, k: size) -&gt; T</pre>
 <pre>@noalloc @noblock
 pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)</pre>
 <p>v into xs[k].</p>
+<h3 id="local_index"><a href="#local_index">fn local_index</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn local_index() -&gt; size</pre>
+<p>The invocation&#39;s place in its group: from 0 to N - 1.</p>
+<h3 id="group_index"><a href="#group_index">fn group_index</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn group_index() -&gt; size</pre>
+<p>The group&#39;s number: from 0 to n / N - 1.</p>
+<h3 id="barrier"><a href="#barrier">fn barrier</a></h3>
+<pre>@noalloc @nopanic
+pub fn barrier()</pre>
+<p>Waits until every invocation of the group is here, and makes what
+each wrote to its shared parameters before it visible to all after
+it. Every invocation reaches each barrier: one is written at the
+top level of the kernel, or in for loops over ranges of the group&#39;s
+own bounds. On gpu.cpu() the group&#39;s invocations run as tasks, each
+to the barrier, then each on to the next.</p>
 <h3 id="div_f32"><a href="#div_f32">fn div_f32</a></h3>
 <pre>pub fn div_f32(x: f32, y: f32) -&gt; f32</pre>
 <p>x / y of f32s, rounded to nearest, ties to even.</p>

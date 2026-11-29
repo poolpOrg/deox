@@ -2249,8 +2249,14 @@ keeps what the interface declares on it, <code>@realtime fn run(...)</code>, and
 type used as the interface must keep it in its method. A borrowed
 parameter of a plain <code>fn</code> type is transparent: a call of it keeps every
 effect, and each call of the function is checked with what it passes,
-since a borrowed function value cannot be stored (§2.2). Any other
-call of a function value keeps nothing. The
+since a borrowed function value cannot be stored (§2.2). A C function
+pointer type keeps what is written on it, <code>@noblock extern "c"
+fn(...)</code>: a call through a value of the type keeps those effects, a
+promise about C as a C function's declaration is, and a function
+converted to the type, by name, must keep them, checked once the
+effects of its package are known; the effects are part of the type,
+so <code>@noblock extern "c" fn(int)</code> and <code>extern "c" fn(int)</code> are two.
+Any other call of a function value keeps nothing. The
 error names the chain of calls from the annotated function to the
 operation that parks, and what to write instead. An effect is a
 property, not a colour: a function without one calls one with one
@@ -2508,7 +2514,11 @@ strings never cross and never pay. <code>ref mut T</code> is never shareable; sh
 mutable state goes through the synchronised types.</p>
 <p>Shared mutable state between tasks is only possible through explicit
 synchronised types: a mutex-wrapped value, an atomic, a channel. Nothing else
-crosses. The cost of atomic counting is paid only by objects that actually
+crosses. What a <code>sync.Mutex</code> holds is reached by every task that has the
+lock, so it counts as crossed: the value it is made with, what <code>swap</code> puts
+in, what is left in it when <code>lock</code> or <code>get</code> returns, and what <code>get</code> returns
+are marked shared. The walk stops at a <code>ref</code> already marked, whose contents
+were marked with it. The cost of atomic counting is paid only by objects that actually
 cross, which the type system identifies statically; everything else keeps
 plain integer counts.</p>
 <p>A <code>sync.Mutex</code> is not fair in the short run and is in the long run, as
@@ -2571,6 +2581,27 @@ is read at any index, since nothing writes it during the dispatch. A
 function; or else it is used only through <code>gpu.atomic_add(&amp;ys, k, v)</code>
 and its kin, at any index, which a device has for <code>u32</code> and <code>i32</code>
 alone. One parameter is one or the other; <code>ys.len()</code> is either.</p>
+<p><strong>A kernel may run in workgroups</strong> that share memory. <code>@kernel(workgroup: N)</code>,
+with N a literal power of two from 1 to 1024, runs the invocations in
+groups of N, and <code>run</code>'s n is a multiple of N or <code>run</code> is an <code>Error</code>.
+Invocation <code>i</code> is the <code>gpu.local_index()</code>-th, <code>i % N</code>, of the group
+<code>gpu.group_index()</code>, <code>i / N</code>. A parameter <code>tile: shared [N]T</code>, an array
+of a kernel's plain values, is the group's memory: zero when the group
+starts, one for each group, and <code>run</code> takes no argument for it.
+<code>gpu.barrier()</code> waits until the whole group is there, and makes what
+each invocation wrote to the shared parameters before it visible to all
+after it. The checker requires every invocation of a group to reach
+each barrier: a barrier is a statement at the top level of the kernel's
+body, or of a <code>for</code> over a range whose bounds are constants, parameters
+other than the index, lengths of parameters, or variables of enclosing
+such loops, with no <code>break</code> or <code>continue</code>, nested as deep as wanted; a
+kernel with a barrier has no <code>return</code>. Between two barriers an
+invocation writes a shared parameter only at <code>tile[gpu.local_index()]</code>,
+or at a <code>let</code> bound to it, and reads it at any index. These three are
+called in a kernel's own body alone. On <code>gpu.cpu()</code> a group's
+invocations run as tasks, each to a barrier, then each on to the next,
+so each phase between two barriers runs for the whole group before the
+next begins; a kernel without a barrier runs them one after another.</p>
 <p>A bounds check and an overflow trap are kept in a kernel as anywhere
 else (§2.6). On a Vulkan device a check that fails writes what failed,
 where, and the invocation's index to a status buffer the dispatch
@@ -2587,7 +2618,7 @@ invocations one after another on the processor, the reference a GPU's
 results are compared with. The compiler writes a kernel's SPIR-V
 (internal/gpugen) for what docs/gpu.md's steps have reached: integers
 of 32 and 64 bits, bools, <code>f32</code> and <code>f64</code>, <code>Simd</code> and <code>Mask</code> of 2 and
-4 lanes of those, the atomics, and control flow so far. On
+4 lanes of those, the atomics, workgroups, and control flow so far. On
 a Vulkan device a kernel beyond them is an <code>Error</code> of <code>run</code> that says
 what it uses and which step brings it, and it runs on <code>gpu.cpu()</code>.</p>
 <p><strong>A kernel's floats keep §4.3 on a device</strong>, but for subnormals. <code>+ - *</code>
@@ -2894,7 +2925,7 @@ and protocol, those Go keeps in golang.org/x/crypto included),
 <code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>complex</code>, <code>decimal</code>,
 <code>random</code>, <code>rational</code>), <code>tensor</code> and <code>tensor/grad</code>, <code>time/business</code>, <code>time/daycount</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2), <code>frame</code>
 (dataframes),
-<code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
+<code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>http3</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
 <code>os/</code> (<code>process</code>, <code>pty</code>, <code>term</code>), <code>path/winpath</code> and <code>database/</code>, the
 rest at the top. A package is named by the last element of its path, so
 <code>import "crypto/sha256"</code> is used as <code>sha256</code>; where Go's name differs
@@ -3266,7 +3297,11 @@ agrees on it, the server with the same Handler and the client over
 one connection per origin, and HTTP/1.1 otherwise; <code>Client.open</code>, with
 <code>open_ctx</code> and <code>open_until</code>, returns an <code>https.Incoming</code> at the end of
 the last head, as http's does, whose <code>Body</code> is read as it arrives over
-either, and a handler's streaming response streams over either); <code>http2</code> (RFC 9113
+either, and a handler's streaming response streams over either;
+<code>serve_all</code> and <code>listen_and_serve_all</code> answer HTTP/3 too, over QUIC on
+the same port, and say so in Alt-Svc, and the client sends its
+requests to an origin that advertised HTTP/3 over it, back to TCP when
+the QUIC handshake does not finish within <code>http3_timeout</code>); <code>http2</code> (RFC 9113
 with HPACK: what https speaks, a cleartext server for clients that
 start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
@@ -3303,7 +3338,13 @@ loss detection, probe timeout and NewReno with pacing; <code>dial</code>,
 <code>listen</code>, <code>Conn</code> and <code>Stream</code> over UDP, a task for each socket and
 each connection, Retry under load, and streams as io.Reader and
 io.Writer that a drop resets; and under the simulator, between two
-hosts with datagrams lost and a partition healed, for a hundred seeds); <code>websocket</code> (RFC 6455 over a
+hosts with datagrams lost and a partition healed, for a hundred seeds);
+<code>http3</code> (RFC 9114 over <code>quic</code>, with QPACK, RFC 9204, and its dynamic
+table each way, whose encoder never makes the peer wait: <code>serve</code> with <code>net/http</code>'s handlers, a request a stream
+in a task of its own, and a client connection that many tasks send
+over; the control and QPACK streams held to their rules, a malformed
+request reset with H3_MESSAGE_ERROR, and what breaks the protocol
+closing the connection with its code); <code>websocket</code> (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
