@@ -357,8 +357,9 @@ static void dx_sim_seed(void) {
  * macros, -march=x86-64-v3 or $DEOX_CFLAGS's own, and this asks the
  * CPU before main, rather than let the program die of an illegal
  * instruction. It and dx_cpu_x86_level are built for the baseline:
- * nothing they run may need the level. A constructor of the first
- * priority, it runs before the others. */
+ * nothing they run may need the level, nor call what the C library
+ * inlines, as _FORTIFY_SOURCE's fprintf, which is built for the level.
+ * A constructor of the first priority, it runs before the others. */
 #if defined(__x86_64__) && defined(__SSE4_2__)
 #if defined(__AVX512F__)
 #define DX_CPU_LEVEL 4
@@ -370,7 +371,11 @@ static void dx_sim_seed(void) {
 __attribute__((constructor(101), target("arch=x86-64"))) static void dx_cpu_level(void) {
 	const char *lacks = NULL;
 	if (dx_cpu_x86_level(&lacks) < DX_CPU_LEVEL) {
-		fprintf(stderr, "panic: this program is built for x86-64-v%d (deox build -cpu), and this CPU has no %s\n", DX_CPU_LEVEL, lacks);
+		fputs("panic: this program is built for x86-64-v", stderr);
+		fputc('0' + DX_CPU_LEVEL, stderr);
+		fputs(" (deox build -cpu), and this CPU has no ", stderr);
+		fputs(lacks, stderr);
+		fputc('\n', stderr);
 		fflush(stderr);
 		abort();
 	}
