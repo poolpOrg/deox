@@ -3,7 +3,7 @@
 //
 //   let net = sim.network()
 //   net.latency(1 * time.millisecond, 50 * time.millisecond)
-//   net.faults(sim.NetFaults{ reset: 0.001, partial_read: 0.05 })
+//   net.faults(sim.NetFaults{ reset: 0.001, partial_read: 0.05, loss: 0.01 })
 //   sim.disk(sim.DiskFaults{ error: 0.001, short_write: 0.001, fsync: 0.0005 })
 //   sim.host("a", fn() { start_node("a:7000") })
 //   net.partition("a", "b")
@@ -54,13 +54,16 @@ pub struct NetFaults {
     /// Of a read returning fewer of the bytes that are there than it
     /// asked for, at least one.
     pub partial_read: f64
+    /// Of a datagram being lost on its way, which its sender is not
+    /// told of.
+    pub loss: f64
 }
 
 /// Injects the network's faults at these rates from here on; zeros
 /// stop them.
 pub fn (n: Network) faults(f: NetFaults) {
-    assert(f.reset >= 0.0 && f.reset <= 1.0 && f.partial_read >= 0.0 && f.partial_read <= 1.0, "sim.NetFaults: a rate is from 0 to 1")
-    set_net_faults(f.reset, f.partial_read)
+    assert(f.reset >= 0.0 && f.reset <= 1.0 && f.partial_read >= 0.0 && f.partial_read <= 1.0 && f.loss >= 0.0 && f.loss <= 1.0, "sim.NetFaults: a rate is from 0 to 1")
+    set_net_faults(f.reset, f.partial_read, f.loss)
 }
 
 /// Holds back everything delivered between hosts a and b, both ways,
@@ -115,7 +118,7 @@ pub fn disk(f: DiskFaults) {
 @builtin pub fn buggify() -> bool
 
 @builtin fn set_latency(min: int, max: int)
-@builtin fn set_net_faults(reset: f64, partial_read: f64)
+@builtin fn set_net_faults(reset: f64, partial_read: f64, loss: f64)
 @builtin fn set_partition(a: string, b: string)
 @builtin fn heal_all()
 @builtin fn set_disk(error: f64, short_write: f64, fsync: f64)

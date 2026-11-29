@@ -224,7 +224,7 @@ deterministic for the same files. What the simulator adds is failure.
 sim.disk(sim.DiskFaults{ error: 0.001, short_write: 0.001, fsync: 0.0005 })
 let net = sim.network()
 net.latency(1 * time.millisecond, 50 * time.millisecond)
-net.faults(sim.NetFaults{ reset: 0.001, partial_read: 0.05 })
+net.faults(sim.NetFaults{ reset: 0.001, partial_read: 0.05, loss: 0.01 })
 net.partition("a", "b")
 net.heal()
 if sim.buggify() { return Err(Timeout) }    // false outside the simulator
@@ -612,8 +612,10 @@ Each step stands alone, with its own test:
    reset it instead, at the rate `reset`: both ends read what they hold
    and then ECONNRESET, and their writes fail with it; and a read that
    could return n bytes, n of 2 or more, returns from 1 to n - 1 at the
-   rate `partial_read`. Datagrams have no faults of their own beyond
-   being lost when nobody is bound. `sim.disk(DiskFaults{ error,
+   rate `partial_read`. Datagrams had no faults of their own beyond
+   being lost when nobody is bound; docs/quic.md's step 7 added
+   `NetFaults.loss`, the rate at which a datagram is lost on its way,
+   drawn from the same stream and logged as the others are. `sim.disk(DiskFaults{ error,
    short_write, fsync })` falls on the runtime's calls on regular
    files: an open, `open_with` or `create`, a read, `read_all` or
    `pread`, a write, `write_all` or `pwrite`, and a rename fail at the

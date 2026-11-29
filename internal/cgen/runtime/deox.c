@@ -5125,7 +5125,7 @@ static struct {
 	int *cut; /* the partitions, as pairs of host ids */
 	int ncut;
 	dx_simev *held, *held_tail; /* what partitions hold back, in order */
-	double reset, partial_read; /* sim.Network.faults */
+	double reset, partial_read, loss; /* sim.Network.faults */
 } dx_simnet = { .next_port = DX_SIM_PORT0 };
 
 static void *dx_sim_alloc(dx_size n) {
@@ -5888,6 +5888,12 @@ static int dx_sim_send_to(int fd, dx_string data, dx_string addr) {
 		dst = hosts[i];
 	}
 	if (to == NULL) return 0;
+	/* A datagram the network loses on its way, at the rate of
+	 * sim.NetFaults.loss: sent, as far as the sender knows. */
+	if (dx_simnet.loss > 0 && dx_sim_fault(dx_simnet.loss)) {
+		dx_sim_log_fault("a datagram of %zu bytes to %s:%d lost", (size_t)data.len, dst, a.port);
+		return 0;
+	}
 	dx_simdgram *d = malloc(sizeof *d + data.len);
 	if (d == NULL) dx_panic_cstr("out of memory");
 	d->next = NULL;
@@ -5952,9 +5958,10 @@ void dx_rt_sim_latency(int64_t lo, int64_t hi) {
 	dx_sim.lat_max = hi;
 }
 
-void dx_rt_sim_net_faults(double reset, double partial_read) {
+void dx_rt_sim_net_faults(double reset, double partial_read, double loss) {
 	dx_simnet.reset = reset;
 	dx_simnet.partial_read = partial_read;
+	dx_simnet.loss = loss;
 }
 
 void dx_rt_sim_partition(dx_string a, dx_string b) {
@@ -5986,9 +5993,10 @@ void dx_rt_sim_latency(int64_t lo, int64_t hi) {
 	DX_UNUSED(lo);
 	DX_UNUSED(hi);
 }
-void dx_rt_sim_net_faults(double reset, double partial_read) {
+void dx_rt_sim_net_faults(double reset, double partial_read, double loss) {
 	DX_UNUSED(reset);
 	DX_UNUSED(partial_read);
+	DX_UNUSED(loss);
 }
 void dx_rt_sim_partition(dx_string a, dx_string b) {
 	DX_UNUSED(a);

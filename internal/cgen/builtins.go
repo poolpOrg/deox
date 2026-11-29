@@ -697,7 +697,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "sim..set_latency":
 		body = "dx_rt_sim_latency(p_min, p_max);"
 	case "sim..set_net_faults":
-		body = "dx_rt_sim_net_faults(p_reset, p_partial_read);"
+		body = "dx_rt_sim_net_faults(p_reset, p_partial_read, p_loss);"
 	case "sim..set_partition":
 		body = "dx_rt_sim_partition(p_a, p_b);"
 	case "sim..heal_all":
