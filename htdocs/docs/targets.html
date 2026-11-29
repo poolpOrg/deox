@@ -371,7 +371,19 @@ hash's product is <code>dx_mul_fold</code>, whose <code>DX_NO_INT128</code> form
 a program of those operations whose generated C names no 128-bit
 type and which prints what SPEC §4.3 and §4.4 say, and by
 <code>TestMulFold</code> against Go's <code>bits.Mul64</code>, with and without
-<code>__int128</code>. The two-word <code>i128</code> and <code>u128</code> are the second half.</p>
+<code>__int128</code>.</p>
+<p><em>The runtime.</em> Without <code>__int128</code> (a compiler that has none, or
+<code>-DDX_NO_INT128</code>) the runtime builds, and <code>DX_HAS_INT128</code> is what
+holds <code>dx_i128</code>, <code>dx_u128</code> and their helpers. Its own wide
+arithmetic, the float parser's rounding and the freestanding <code>fma</code>'s
+exact product, is <code>dx_w128</code>, two words, with or without the
+compiler's type. A program with no 128-bit integer builds and runs
+that way. Tested by <code>TestCoreIsFreestanding</code> and
+<code>TestFreestandingMath</code> built once more with <code>DX_NO_INT128</code> and
+<code>__int128</code> defined to a name nothing declares, and by
+<code>TestNarrowNeedsNo128</code>, whose program, the float parser included,
+prints the same built so. What is left is <code>i128</code> and <code>u128</code> as two
+words in the generated code.</p>
 </li>
 <li><strong>Layout by pointer width,</strong> once the open question is answered.
 <code>types.LayoutOf</code> takes the target's <code>PointerBits</code>; <code>newGen</code>'s
