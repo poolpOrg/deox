@@ -34,9 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>scopes.md</b></nav>
 <main>
 <h1 id="structured-concurrency-a-design-sketch"><a href="#structured-concurrency-a-design-sketch">Structured concurrency: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and
-how it is tested; steps 5 to 7 are not implemented. The scope's spawn, first
+how it is tested; steps 6 and 7 are not implemented. The scope's spawn, first
 sketched as <code>s.spawn(f)</code>, is built as <code>s.start(f)</code>, since <code>spawn</code> is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -551,12 +551,76 @@ cancelled context and one whose deadline passes.</li>
 of a million rows, read through <code>task.context()</code> in a child, stops
 at its scope's twenty-millisecond deadline, cancelled.</p>
 </li>
-<li><strong>Borrowing.</strong> The capture rule, the cross-child exclusivity, the
+<li>
+<p><strong>Borrowing.</strong> The capture rule, the cross-child exclusivity, the
 share walk at spawn and at join, pointers in the environment in both
 backends (<code>emitThunk</code>, <code>llvm2.go</code>'s <code>spawnStmt</code>). Test:
 <code>TestScopedBorrows</code> in <code>internal/checker</code> for every accepted and
 refused case above; <code>checksum</code> and a parallel map over a borrowed
-slice under <code>DEOX_CFLAGS=-fsanitize=thread</code> and under both backends.</li>
+slice under <code>DEOX_CFLAGS=-fsanitize=thread</code> and under both backends.</p>
+<p><em>Done.</em> The checker decides a task closure's captures in
+<code>scopeBorrow</code> (<code>internal/checker/scopes.go</code>), called from
+<code>funcLit</code> when the closure is passed to the <code>start</code> of a scope that a
+<code>with</code> of the same function binds. A variable declared before the
+<code>with</code> (by position, in the same frame) is borrowed. The closure
+records it in <code>ClosureInfo.ByRef</code>, with whether the task changes it,
+and both backends' closure builders (<code>genClosure</code>, <code>closureValue</code>)
+put a pointer in the environment for it, as they already did for
+a closure that does not escape. A borrow local declared in the body
+is copied as the view it is, when <code>borrowRoot</code> traces it to a
+variable declared before the <code>with</code>. A number the task only reads is
+still copied. The scope keeps what its tasks hold
+(<code>scopeState.holds</code>), checked at each new task (<code>scopeHold</code>) and
+at the block's uses (<code>scopeUse</code>, from <code>ident</code> and
+<code>checkMutablePlaces</code>). Whether the block has waited is step 2's
+marker, so a path that has not waited is caught as for <code>take</code>, and
+the holds go at the end of the <code>with</code>. The share walk at the start
+runs over what the pointer reaches. The one at the join runs in the
+environment's drop, which the runtime calls once the closure has
+returned and before the task leaves the scope's count, so every
+join is covered: <code>wait</code>, and the destructor's when the block is left
+early. In generic code a borrowed type that mentions a <code>T</code> not bound
+<code>shareable</code> is refused, as <code>IsShareable</code> leaves that to the
+instantiation.
+Three parts of the rules above are not built. Exclusivity is by
+variable, not by place: two children changing <code>stats.a</code> and
+<code>stats.b</code> are refused, with the message's fix of a variable each.
+The scope itself is not captured by borrow: <code>wait</code> takes it apart
+while children could still read it, so a child that starts
+siblings needs more than a pointer. And a child started from inside
+another child moves what it captures, by the rule above.
+The LLVM backend's <code>select</code> dropped the temporaries its cases made
+before the select ran: <code>case &lt;-task.done():</code> read a freed channel
+under AddressSanitizer. It now drops them once the select has
+chosen.
+Tested by <code>TestScopedBorrows</code> (<code>internal/checker/scopes_test.go</code>),
+each refusal whole and the code its message asks for beside it:</p>
+<ul>
+<li>accepted: each child changes its own half; the result read after
+the wait, inside the block; four children read one list; a loop
+variable over a parameter's list; the block reads what children
+read; a variable read by a child and changed after the <code>with</code>;
+parts through handles in a loop; an owned copy of a borrow made
+in the body; a <code>T: shareable</code> borrowed;</li>
+<li>refused: two children change one variable; one changes what
+another reads; the block reads what a child changes, on every
+path or on one that has not waited; the block changes what a child
+reads; a changing child started in a loop; a borrow of what the
+body made; a <code>T</code> without the bound.</li>
+</ul>
+<p><code>TestTaskScopes</code>' cases follow the new rule: a capture from the body
+moves, and a borrowed parameter is captured. std/task's
+<code>tasks_borrow_from_the_frame</code> (the sketch's <code>checksum</code> over 200,000
+bytes, twenty times) and <code>a_parallel_map_over_a_borrowed_list</code> (64
+tasks reading the elements where they are, and one more building a
+list stored in the frame and copied after the wait, ten times) run
+under both backends, five seeds of the simulated scheduler and
+AddressSanitizer with both backends. ThreadSanitizer cannot run them
+yet: the runtime is not TSan-clean, because a parked task's locks
+are released by its worker after the switch. The test under
+<code>-fsanitize=thread</code> is to be added once that is fixed, which is
+tracked as an issue of its own.</p>
+</li>
 <li><strong>Unwinding through a scope.</strong> The parent's panic joins before the
 outer frames' destructors. Test: a parent that panics while children
 read a borrowed list, under AddressSanitizer, finding no use after

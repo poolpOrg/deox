@@ -459,7 +459,9 @@ value, reading it copies it, and nothing borrows into it.</p>
 callee cannot keep it and so the borrow cannot escape. A closure passed to a
 move-mode parameter, stored anywhere, or handed to a spawned task must
 capture by move or explicit copy. The callee's parameter mode decides; there
-is no escaping annotation on the closure itself.</p>
+is no escaping annotation on the closure itself. The one exception is the
+closure a task scope's <code>start</code> is given: its task ends before the <code>with</code>
+does, so it borrows what is declared before the <code>with</code> (§6.1).</p>
 <p>A closure may be called more than once, so inside its body its captures
 are borrows and cannot be moved out; copy them. A capture by borrow is
 the variable itself: an assignment to it inside the closure is seen
@@ -2093,12 +2095,29 @@ docs/scopes.md). A <code>task.Scope[E]</code> is bound by <code>with</code>, and
 started through it are its children; <code>task.scope()</code> is a
 <code>Scope[Error]</code>. <code>s.start(f)</code>, the scope's spawn (<code>spawn</code> itself is a
 keyword), runs the closure <code>f</code>, a <code>fn() -&gt; Result[T, E]</code>, as a task and
-returns a <code>task.Handle[T]</code>. The closure captures as a spawned one does:
-by move, each capture shareable, and a function value with an
-environment is refused; the captured values are marked shared when
-the closure is made. Unlike a spawned closure's, its body cannot move
-a capture out, since its environment drops what it captured: it
-returns a copy. <code>s.wait()</code> takes the scope by own, parks until
+returns a <code>task.Handle[T]</code>. A child cannot outlive its scope, nor its
+scope the <code>with</code>, so the closure <strong>borrows</strong> what is declared before
+the <code>with</code>. A capture of a variable declared before it is a borrow,
+through a pointer in the environment, and so is a borrow local whose
+source was declared before it, such as a loop variable over a
+parameter's list. A variable declared in the <code>with</code> body is captured
+by move, as a spawned closure's are, and so is a number only read,
+which is copied. What a child borrows or captures must be shareable,
+or trivially copyable: in generic code a borrowed <code>T</code> needs
+<code>T: shareable</code>. Exclusivity (§2.9) extends across the children by
+variable. A variable a child changes is held by that child alone until
+<code>s.wait()</code>: no other child may capture it, and on any path that has
+not waited the block may not use it. A variable a child reads may be
+read by every child and by the block, and changed by none of them
+until <code>s.wait()</code>. A child that changes a variable may not be started in
+a loop inside the <code>with</code>, where several would change it at once; its
+parts come back through handles instead. A child started from inside
+another child captures by move. What a child stores into a variable
+it changes is marked shared when the child ends, before <code>wait</code> returns.
+A function value with an environment is refused, and the captured
+values are marked shared when the closure is made. Unlike a spawned
+closure's, its body cannot move a capture out, since its environment
+drops what it captured: it returns a copy. <code>s.wait()</code> takes the scope by own, parks until
 every child has ended, and returns <code>Ok</code> or the first error a child
 returned; the first child to fail cancels its siblings, and the errors
 after it are dropped. <code>h.take()</code> takes the handle by own and returns the
@@ -2150,8 +2169,8 @@ converts. <code>task.context()</code> is a <code>context.Context</code> that is 
 current task's scope is cancelled or ends, with the scope's deadline,
 and <code>context.background()</code> outside a scope. <code>s.within_context(ctx)</code>
 cancels the scope when <code>ctx</code> is done, with <code>ctx</code>'s reason, and takes
-<code>ctx</code>'s deadline. Not built yet: borrowing from the enclosing frame
-and the joins of a panic (docs/scopes.md, steps 5 to 7).</p>
+<code>ctx</code>'s deadline. Not built yet: the joins of a panic, and the users
+of std moved onto scopes (docs/scopes.md, steps 6 and 7).</p>
 <p>**<code>@noblock</code> is a checked promise that a function never parks.** A
 function declared <code>@noblock</code> (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a
