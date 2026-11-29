@@ -496,6 +496,36 @@ Each step is one pull request, with its tests:
    `@ct_test` for each promise of piece 3, and `TestCtCoverage`.
    Test: `deox test -ct` over std/crypto passing on a quiet machine,
    its figures in the pull request.
+
+   *Done.* `TestCtCoverage` (internal/doc/ct_coverage_test.go) reads
+   the doc comments of every exported function and method under
+   std/crypto through internal/doc. A promise is "constant time",
+   "takes the same time", "in time that does not depend on" or "in
+   time that depends on ... alone", and "not constant time" is not
+   one. Each promise must be called by a `@ct_test` of its package,
+   found by walking the test's body for the call. The fifteen
+   promises this piece names are kept in a list the test also checks,
+   so that rewording one of those doc comments fails rather than
+   dropping its test. The new timing tests are `subtle.equal`, `hmac`'s
+   `verify`, `Mac.verify` and `equal`, the `open` of `aesgcm` (both
+   forms) and `chacha20poly1305` on a forged tag, `bcrypt.verify`,
+   `password.verify` over an Argon2id, a scrypt, a bcrypt and a PBKDF2
+   string, `curve25519`'s `Point.plus` and `ed25519`'s `Signer.sign`.
+   Those of a comparison take their input through `ct.forged` in
+   std/internal/ct: from zero bytes a forgery right but for its last
+   byte, from random bytes one wrong from its first, so that a
+   comparison stopping at the first difference is slower on the first
+   class. The AEADs' `open` now says that a forged tag is refused in
+   time that does not depend on how many of its bytes are right.
+   `deox test -ct DIR/...` did not reach the packages' runs, so it
+   timed nothing: it now gives them `-ct` and `-cttime`, and times one
+   package at a time unless `-p` says otherwise (TestTestTreeTimes).
+   Run as `deox test -ct -cttime=10s std/crypto/...` on an AMD Ryzen
+   AI MAX+ 395 under Linux with GCC 16.2, a desktop with other work
+   on it, all 37 timing tests passed, |t| at most 5.3
+   (`scalar_mul_add`) and 3.6 (`poly1305.verify`), the rest at most 2.0.
+   That is one machine and one backend; a self-hosted quiet runner
+   (the first open question) is still where it should run.
 7. **The threat model page.** `docs/threat-model.md` as above,
    with the evidence of steps 1 to 6 by name, and the audit's scope.
    Test: internal/tutorial over it; `TestCtCoverage` reading its
