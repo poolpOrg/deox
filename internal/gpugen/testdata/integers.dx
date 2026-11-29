@@ -1,0 +1,83 @@
+// Integer kernels on a Vulkan device against gpu.cpu() (docs/gpu.md,
+// step 4): each runs on both, and the buffers are compared value for
+// value.
+import "gpu"
+
+@kernel fn scale(i: size, k: i32, xs: []i32, ys: mut []i32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = k * xs[i]
+}
+
+// A loop, a call, a match, the wrapping forms, shifts, conversions.
+fn collatz(n: u64) -> u32 {
+    let mut x = n
+    let mut steps: u32 = 0
+    while x != 1 && steps < 1000 {
+        x = if x % 2 == 0 { x / 2 } else { 3 * x + 1 }
+        steps += 1
+    }
+    return steps
+}
+
+fn class(v: u32) -> u32 {
+    return match v % 4 {
+        0 => 10
+        1 => 20
+        2 => { let t = v << 1
+               t ^ 0xFF }
+        _ => u32.wrapping_mul(v, 0x9E37_79B9)
+    }
+}
+
+@kernel fn mixed(i: size, base: u64, flip: bool, out: mut []u32, wide: mut []i64) {
+    if i >= out.len() || i >= wide.len() { return }
+    let mut acc: u32 = collatz(base + i as u64)
+    for k in 0..(i % 5) {
+        acc = acc + class(k as u32)
+    }
+    if flip { acc = ~acc }
+    out[i] = acc
+    let s = (i as i64) - 7
+    wide[i] = s * s * s - (s >> 1)
+}
+
+fn run_both(dev: gpu.Device, n: size) -> Result[bool, gpu.Error] {
+    let host = gpu.cpu()
+    let mut xs = List[i32]()
+    for i in 0..n { xs.push((i as i32) - 50) }
+    let gx = dev.upload(xs[..])?
+    let mut gy = dev.zeroed[i32](n)?
+    dev.run(scale, n, -3, gx, &gy)?
+    let hx = host.upload(xs[..])?
+    let mut hy = host.zeroed[i32](n)?
+    host.run(scale, n, -3, hx, &hy)?
+    let a = gy.read()?
+    let b = hy.read()?
+    for i in 0..n {
+        if a[i] != b[i] { return Ok(false) }
+    }
+
+    let mut go = dev.zeroed[u32](n)?
+    let mut gw = dev.zeroed[i64](n)?
+    dev.run(mixed, n, 27, true, &go, &gw)?
+    let mut ho = host.zeroed[u32](n)?
+    let mut hw = host.zeroed[i64](n)?
+    host.run(mixed, n, 27, true, &ho, &hw)?
+    let c = go.read()?
+    let d = ho.read()?
+    let e = gw.read()?
+    let f = hw.read()?
+    for i in 0..n {
+        if c[i] != d[i] || e[i] != f[i] { return Ok(false) }
+    }
+    return Ok(true)
+}
+
+fn main() -> Result[(), gpu.Error] {
+    let dev = gpu.open()?
+    let sizes: [5]size = [1, 63, 64, 65, 1000]
+    for n in sizes {
+        print(f"{n}: {run_both(dev, n)?}")
+    }
+    return Ok(())
+}
