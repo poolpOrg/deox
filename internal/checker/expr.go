@@ -2891,6 +2891,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	case builtinfn:
 		return c.builtinCall(callee, e)
 	case funcref:
+		if isGPU(callee.fn, "Device", "run") && callee.recv != nil {
+			return c.kernelRun(callee, e, want)
+		}
 		op := c.callSig(callee, e, want)
 		c.scopeCall(callee, e, op)
 		return op
@@ -4013,7 +4016,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.errorf(e.At, "cannot infer %s for %s; write %s[...](...)", tp.Name, name, name)
 				return c.invalidOp(e.At)
 			}
+			c.gpuBounds = callee.fn != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Path == "gpu"
 			c.checkTypeArg(tp, binds[tp], e.At)
+			c.gpuBounds = false
 		}
 		sig = types.Subst(sig, binds).(*types.Signature)
 		if packed {
@@ -4128,6 +4133,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	if op := MemOp(callee.fn); op != "" {
 		c.checkMemOp(op, callee.fn, binds, bound, e.At)
+	}
+	if gpuAtomic(callee.fn) {
+		c.checkGPUAtomic(callee.fn, binds, e.At)
 	}
 	c.checkCallConflicts(callee, asig, ops, bound)
 	c.holdCall(e, callee, asig, ops, bound, recvChg, opChg)

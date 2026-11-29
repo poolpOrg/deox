@@ -272,6 +272,7 @@ void dx_sb_push_int(dx_sb *sb, dx_int v) {
 	dx_sb_push_uint(sb, (dx_uint)v);
 }
 
+#if defined(DX_HAS_INT128)
 void dx_sb_push_u128(dx_sb *sb, dx_u128 v) {
 	char tmp[40];
 	int i = sizeof tmp;
@@ -290,6 +291,7 @@ void dx_sb_push_i128(dx_sb *sb, dx_i128 v) {
 	}
 	dx_sb_push_u128(sb, (dx_u128)v);
 }
+#endif
 
 void dx_sb_push_bool(dx_sb *sb, dx_bool v) {
 	dx_sb_push_cstr(sb, v ? "true" : "false");

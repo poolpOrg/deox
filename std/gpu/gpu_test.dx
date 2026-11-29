@@ -223,3 +223,88 @@ fn message[T](r: Result[T, Error]) -> string {
     assert(out.status == 0, f"exit {out.status}: {out.stdout}{out.stderr}")
     return Ok
 }
+
+// ---------------------------------------------------------------------
+// Kernels, on gpu.cpu()
+
+@kernel fn scale(i: size, k: i32, xs: []i32, ys: mut []i32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = k * xs[i]
+}
+
+@kernel fn atomics(i: size, xs: mut []u32, ys: mut []i32) {
+    if i != 0 { return }
+    discard atomic_add(&xs, 0, 5)
+    discard atomic_sub(&xs, 1, 1)
+    discard atomic_min(&xs, 2, 3)
+    discard atomic_max(&xs, 3, 30)
+    discard atomic_and(&xs, 4, 0b1100)
+    discard atomic_or(&xs, 5, 0b0011)
+    discard atomic_xor(&xs, 6, 0xFF)
+    discard atomic_exchange(&xs, 7, 99)
+    atomic_store(&xs, 8, atomic_load(&xs, 0))
+    discard atomic_add(&ys, 0, -20)
+    discard atomic_min(&ys, 1, -7)
+}
+
+@test fn an_atomic_returns_what_was_there() -> Result[(), Error] {
+    let mut xs: [2]u32 = [7, 1]
+    assert(atomic_add(&xs[..], 0, 3) == 7 && xs[0] == 10, "add")
+    assert(atomic_exchange(&xs[..], 1, 4) == 1 && xs[1] == 4, "exchange")
+    return Ok
+}
+
+@test fn a_kernel_runs_on_the_cpu() -> Result[(), Error] {
+    let dev = cpu()
+    assert(dev.name() == "cpu", dev.name())
+    let x: [4]i32 = [1, -2, 3, 40]
+    let xs = dev.upload(x[..])?
+    let mut ys = dev.zeroed[i32](4)?
+    dev.run(scale, 3, -3, xs, &ys)?
+    let got = ys.read()?
+    assert(got[0] == -3 && got[1] == 6 && got[2] == -9 && got[3] == 0, "three invocations")
+    return Ok
+}
+
+@test fn the_atomics_return_and_wrap() -> Result[(), Error] {
+    let dev = cpu()
+    let x: [9]u32 = [10, 0, 5, 7, 0b1010, 0b1000, 0x0F, 1, 0]
+    let mut xs = dev.upload(x[..])?
+    let y: [2]i32 = [i32.max, 3]
+    let mut ys = dev.upload(y[..])?
+    dev.run(atomics, 1, &xs, &ys)?
+    let a = xs.read()?
+    assert(a[0] == 15 && a[1] == 0xFFFF_FFFF && a[2] == 3 && a[3] == 30, "add, a wrapping sub, min, max")
+    assert(a[4] == 0b1000 && a[5] == 0b1011 && a[6] == 0xF0 && a[7] == 99 && a[8] == 15, "and, or, xor, exchange, load and store")
+    let b = ys.read()?
+    assert(b[0] == i32.max - 20 && b[1] == -7, "on an i32")
+    return Ok
+}
+
+@test fn a_cpu_buffer_frees_its_memory() -> Result[(), Error] {
+    let dev = cpu()
+    {
+        let a = dev.zeroed[u64](8)?
+        assert(dev.allocated() == 64, f"{dev.allocated()} bytes for 64")
+        for v in a.read()? { assert(v == 0, "zeroed") }
+    }
+    assert(dev.allocated() == 0, f"{dev.allocated()} bytes left")
+    return Ok
+}
+
+@test fn each_device_refuses_what_it_does_not_run() -> Result[(), Error] {
+    let host = cpu()
+    let xs = host.zeroed[u32](4)?
+    let mut code = ADD
+    unsafe {
+        let r = host.run_spirv(&code[0], code.len(), "main", 4, xs.binding())
+        assert(message(r) == "gpu: gpu.cpu() runs kernels, not SPIR-V modules: open a Vulkan device, gpu.open()", message(r))
+    }
+    let dev = open()?
+    let x: [1]i32 = [1]
+    let gx = dev.upload(x[..])?
+    let mut gy = dev.zeroed[i32](1)?
+    let r = dev.run(scale, 1, 2, gx, &gy)
+    assert(strings.starts_with(message(r), "gpu: a kernel does not run on a Vulkan device yet"), message(r))
+    return Ok
+}

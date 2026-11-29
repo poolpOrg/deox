@@ -142,6 +142,7 @@ func TestPrograms(t *testing.T) {
 		wantErr   string // exact stderr, when set
 		args      []string
 		libcrypto bool // the program links libcrypto, and is skipped without it
+		vulkan    bool // the program imports gpu, which links the Vulkan loader, and is skipped without it
 	}{
 		{
 			file:    "guards.dx",
@@ -1395,6 +1396,11 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "kernels.dx",
+			vulkan:  true,
+			wantOut: "cpu\n 3 6 9 12 1\n1.5 1\n 100 100 100 100 100 100 100 100 100 100 = 1000\n4080 bytes\n",
+		},
+		{
 			file:     "ownership.dx",
 			files:    map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"},
 			wantOut:  "5 5 5 5 x x\nline one\n\n",
@@ -1409,6 +1415,9 @@ func TestPrograms(t *testing.T) {
 			t.Parallel()
 			if tc.libcrypto && !haveLibcrypto(t) {
 				t.Skip("the program binds libcrypto and this machine has none to link")
+			}
+			if tc.vulkan && !haveLibrary(t, "vulkan") {
+				t.Skip("the program imports gpu, which links the Vulkan loader, and this machine has none")
 			}
 			srcDir := tc.dir
 			if srcDir == "" {
