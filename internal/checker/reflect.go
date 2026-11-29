@@ -712,9 +712,21 @@ func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
 // fieldTags reads a field's attributes, which can only be @tag(KEY,
 // VALUE): two string literals, the key not empty and given once.
 func (c *Checker) fieldTags(f *ast.Field) []types.Tag {
-	c.checkAttrs(f.Attrs, "a field")
+	return c.tags(f.Attrs, "field", f.Name)
+}
+
+// variantTags reads a variant's attributes, as fieldTags does a
+// field's: @tag(KEY, VALUE), and @deprecated, which goes anywhere.
+func (c *Checker) variantTags(v *ast.Variant) []types.Tag {
+	return c.tags(v.Attrs, "variant", v.Name)
+}
+
+// tags reads the @tag attributes before a field or a variant, what,
+// named name.
+func (c *Checker) tags(attrs []*ast.Attr, what, name string) []types.Tag {
+	c.checkAttrs(attrs, "a "+what)
 	var tags []types.Tag
-	for _, a := range f.Attrs {
+	for _, a := range attrs {
 		if a.Name != "tag" {
 			continue
 		}
@@ -725,7 +737,7 @@ func (c *Checker) fieldTags(f *ast.Field) []types.Tag {
 			}
 		}
 		if len(a.Args) != 2 || len(parts) != 2 {
-			c.errorf(a.At, "@tag takes a key and a value, two string literals: @tag(\"json\", \"%s\")", f.Name)
+			c.errorf(a.At, "@tag takes a key and a value, two string literals: @tag(\"json\", \"%s\")", name)
 			continue
 		}
 		if parts[0] == "" {
@@ -739,7 +751,7 @@ func (c *Checker) fieldTags(f *ast.Field) []types.Tag {
 			}
 		}
 		if dup {
-			c.errorf(a.At, "field %s has a %q tag already; keep one", f.Name, parts[0])
+			c.errorf(a.At, "%s %s has a %q tag already; keep one", what, name, parts[0])
 			continue
 		}
 		tags = append(tags, types.Tag{Key: parts[0], Value: parts[1]})
