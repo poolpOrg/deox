@@ -2683,6 +2683,7 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 			if !ok {
 				c.errorf(a.Pos(), "the constant %s is not a size", a.Lit)
 			}
+			c.info.Types[a] = types.Typ[types.Size] // for hover
 			return &types.ConstValue{Val: v}
 		}
 		c.errorf(a.Pos(), "a type argument must be a type or an integer constant")
