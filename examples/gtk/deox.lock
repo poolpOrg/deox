@@ -1,0 +1,2 @@
+// Written by deox get: every git dependency of the build, direct or not, pinned to a commit.
+github.com/poolpOrg/deox-gtk https://github.com/poolpOrg/deox-gtk.git v0.1.0 30623066f8278bf95243445c6b81c9be63e3c6b3
