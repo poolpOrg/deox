@@ -885,7 +885,7 @@ fn cap(n: size) -> size {
 // those that are reached from themselves, whose labels repeat.
 fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[bool]) -> List[Shape] {
     return match e {
-        Ref(name, _) => {
+        Ref(name, _)      => {
             let i = rule_index(rules, name)
             if i < 0 { return List[Shape]() }
             let r = rules.get(i as size) or panic("rule")
@@ -900,12 +900,12 @@ fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[b
             if again[i as size] { xs = repeat(xs, false) }
             xs
         }
-        Seq(items) => {
+        Seq(items)        => {
             let mut xs = List[Shape]()
             for x in items { xs = both(xs, shape(rules, x, &busy, &again)) }
             xs
         }
-        Choice(alts) => {
+        Choice(alts)      => {
             let mut xs = List[Shape]()
             let mut first = true
             for x in alts {
@@ -924,7 +924,7 @@ fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[b
             xs.push(Shape{ label: name.copy(), min: 1, max: 1 })
             xs
         }
-        _ => List[Shape]()
+        _                 => List[Shape]()
     }
 }
 

@@ -114,7 +114,7 @@ fn summary() -> string {
     b.push(names[Shape]())
     b.push(f"{result(quarter(8))} {result(quarter(6))} ")
     match wrapped(3) {
-        Ok(n)      => b.push(f"ok {n} ")
+        Ok(n)       => b.push(f"ok {n} ")
         Err(Odd(e)) => b.push(f"lifted {e} ")
     }
     let mut xs = List[int]()
@@ -123,8 +123,8 @@ fn summary() -> string {
     b.push(f"{first_plus(xs) or 0} ")
     for n in [1, -1] {
         match check(n) {
-            Ok(_)   => b.push("fine ")
-            Err(e)  => b.push(f"{e} ")
+            Ok(_)  => b.push("fine ")
+            Err(e) => b.push(f"{e} ")
         }
     }
     let t = ref Tree.Node(left: ref Tree.Leaf(3), right: ref Tree.Node(left: ref Tree.Leaf(4), right: ref Tree.Leaf(5)))
@@ -134,7 +134,7 @@ fn summary() -> string {
     let one = Pair{ a: 1, b: "one" }
     match one {
         Pair{ a: 1, b: word } => b.push(f" one={word}")
-        _               => b.push(" other")
+        _                     => b.push(" other")
     }
     return b.into_string()
 }
