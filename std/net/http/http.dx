@@ -320,12 +320,49 @@ pub struct Request {
     pub headers: Headers
     /// The body, whole and decoded from chunks; "" for none.
     pub body: string
+    // What makes the body as it is sent: streaming_request sets it.
+    producer: Option[Making]
 }
 
 /// A request to send: the target is an absolute URL.
 pub fn request(method: string, target: string, body: string) -> Result[Request, Error] {
     let u = url.parse(target)?
-    return Ok(Request{ method: strings.to_upper(method), url: u, proto: "HTTP/1.1", headers: headers(), body: body.copy() })
+    return Ok(request_to(strings.to_upper(method), u, body))
+}
+
+/// A request of method to u, as a server reads one or a client builds
+/// it from a URL it has: proto "HTTP/1.1", no headers.
+pub fn request_to(method: string, u: url.Url, body: string) -> Request {
+    return Request{ method: method.copy(), url: u.copy(), proto: "HTTP/1.1", headers: headers(), body: body.copy(), producer: None }
+}
+
+/// A request whose body p makes as it is sent, for as long as it
+/// likes: the messages of a call that streams them. Over HTTP/2
+/// (http2.ClientConn) each piece goes out in DATA frames once the one
+/// before is within the stream's window, an empty piece sends nothing,
+/// and None ends the body; a producer that fails resets the stream.
+/// The response may come before the body has ended, and ClientConn's
+/// open returns its head as soon as it arrives. HTTP/1.1 does not send
+/// one: write_request refuses it.
+pub fn streaming_request[P: Producer + shareable](method: string, target: string, content_type: string, p: own P) -> Result[Request, Error] {
+    let mut r = request(method, target, "")?
+    r.headers.set("Content-Type", content_type)
+    r.producer = Some(Making{ p: p })
+    return Ok(r)
+}
+
+/// Whether the body of the request is made as it is sent
+/// (streaming_request).
+pub fn (r: Request) is_streaming() -> bool {
+    return r.producer != None
+}
+
+/// The next piece of a streaming request's body, asked of its
+/// producer, or None at its end; None at once for a request that does
+/// not stream. Copies of the request share the producer.
+pub fn (r: Request) produce(stop: chan ()) -> Result[Option[string], Error] {
+    let mut p = (r.producer or return Ok(None)).p.copy()
+    return p.next(stop)
 }
 
 /// The decoded path of the target.
@@ -363,7 +400,7 @@ pub struct Response {
     producer: Option[Making]
 }
 
-// A Producer held in a Response, which crosses tasks. An interface
+// A Producer held in a Response or a Request, which cross tasks. An interface
 // value is not shareable whatever it holds; this one holds what
 // streaming bounded to be.
 @shareable
@@ -371,8 +408,8 @@ struct Making {
     p: Producer
 }
 
-/// What makes the body of a streaming response a piece at a time, as
-/// it is sent: see streaming.
+/// What makes the body of a streaming response or request a piece at
+/// a time, as it is sent: see streaming and streaming_request.
 pub interface Producer {
     /// The next piece of the body, or None at its end. The server asks
     /// for a piece only once the one before is written, so a producer
@@ -764,7 +801,10 @@ fn read_request_head[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Resul
     // Chunks came with 1.1: a 1.0 peer that names them is not one.
     if proto == "HTTP/1.0" && h.contains("Transfer-Encoding") { return Err(Malformed(what: "Transfer-Encoding in an HTTP/1.0 request")) }
     let f = framing(h, lim, false)?
-    return Ok(Some((Request{ method: method, url: u, proto: proto, headers: h, body: "" }, f)))
+    let mut req = request_to(method, u, "")
+    req.proto = proto
+    req.headers = h
+    return Ok(Some((req, f)))
 }
 
 /// Reads one request under limits(); None when the peer closed before
@@ -875,6 +915,9 @@ pub fn check_request(req: Request) -> Result[(), Error] {
     if !is_token(req.method) { return Err(Malformed(what: f"method {shown(req.method)}")) }
     check_headers(req.headers)?
     if req.headers.contains("Transfer-Encoding") { return Err(Unsupported(what: "Transfer-Encoding on a request to send")) }
+    if req.is_streaming() && (req.body.len() > 0 || req.headers.contains("Content-Length")) {
+        return Err(Malformed(what: "a streaming request with a body or a Content-Length of its own"))
+    }
     let lengths = req.headers.get_all("Content-Length")
     if lengths.len() > 1 || (lengths.len() == 1 && (parse_length(lengths.get(0) or "") or req.body.len() + 1) != req.body.len()) {
         return Err(Malformed(what: "Content-Length that is not the length of the body"))
@@ -892,6 +935,7 @@ pub fn check_request(req: Request) -> Result[(), Error] {
 /// Writes format_request(req), once check_request has passed it.
 pub fn write_request[W: io.Writer](w: mut W, req: Request) -> Result[(), Error] {
     check_request(req)?
+    if req.is_streaming() { return Err(Unsupported(what: "a streaming request over HTTP/1.1")) }
     w.write(format_request(req))?
     return Ok
 }
@@ -1059,7 +1103,7 @@ pub fn is_timeout(e: Error) -> bool {
 /// by check_request, so that a request that cannot be sent is an error
 /// before anybody is connected to.
 pub fn (c: Client) outgoing(req: Request) -> Result[Request, Error] {
-    let mut out = Request{ method: req.method.copy(), url: req.url.copy(), proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
+    let mut out = req.copy()
     if !out.headers.contains("User-Agent") && c.user_agent.len() > 0 { out.headers.add("User-Agent", c.user_agent) }
     if !out.headers.contains("Connection") { out.headers.add("Connection", "close") }
     check_request(out)?
@@ -1128,7 +1172,8 @@ pub fn redirected(req: Request, resp: Response) -> Result[Option[Request], Error
     let is_redirect = resp.status == 301 || resp.status == 302 || resp.status == 303 || resp.status == 307 || resp.status == 308
     if !is_redirect { return Ok(None) }
     let location = resp.headers.get("Location") or return Ok(None)
-    let mut next = Request{ method: req.method.copy(), url: req.url.resolve(location)?, proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
+    let mut next = req.copy()
+    next.url = req.url.resolve(location)?
     if resp.status == 303 || ((resp.status == 301 || resp.status == 302) && req.method == "POST") {
         next.method = "GET"
         next.body = ""

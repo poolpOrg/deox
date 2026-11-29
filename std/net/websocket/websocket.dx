@@ -1067,7 +1067,8 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
     for name in header_names(extra) {
         for value in extra.get_all(name) { headers.add(name, value) }
     }
-    let req = http.Request{ method: "GET", url: as_http, proto: "HTTP/1.1", headers: headers, body: "" }
+    let mut req = http.request_to("GET", as_http, "")
+    req.headers = headers
     let mut s = stream
     match http.write_request(&s, req) {
         Ok(_)  => { }
