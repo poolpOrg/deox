@@ -219,6 +219,8 @@ bool  rune  string  bytes  strbuf
 never            // no value: the type of return, break, continue, panic(...)
 
 [4]u8            // fixed array, length is part of the type
+[block_size]u8   // the length a const of an integer type, computed by the compiler,
+                 // of this package or another, [sizes.block]u8 (SPEC §4.2)
 []u8             // slice: a borrow of contiguous elements; a[..] borrows all of a,
                  // and an array or a List passed to a []T parameter is borrowed so.
                  // A parameter, a local or a `-> borrow []T` result may be a slice;

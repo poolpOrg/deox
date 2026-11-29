@@ -60,6 +60,8 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// lens are the consts computed as array lengths (evallen.go).
+	lens     *lenState
 	cfg      Config
 	pkgs     map[string]*pkg
 	universe *types.Scope
@@ -225,12 +227,17 @@ type funcDecl struct {
 	decl  *ast.FuncDecl
 	file  string
 	scope *types.Scope // scope with type parameters
+	// checked is set once the body is: in its pass, or before it for
+	// a const computed as an array length (evallen.go); checking while
+	// it is being checked.
+	checked, checking bool
 }
 
 type valueDecl struct {
-	obj  *types.Var
-	decl *ast.ValueDecl
-	file string
+	obj     *types.Var
+	decl    *ast.ValueDecl
+	file    string
+	checked bool // as funcDecl.checked
 }
 
 // Check parses and checks the named file as the entry package and returns
@@ -737,16 +744,24 @@ func (c *Checker) checkPackage(p *pkg) {
 	if c.cfg.Test && p.IsMain {
 		c.resolveDecls(p, true)
 	}
-	// Pass 4: package-level values.
+	// Pass 4: package-level values, but those a length's const has
+	// checked already (evallen.go).
 	for _, vd := range p.values {
 		c.file = vd.file
-		c.checkValueDecl(p, vd)
+		if !vd.checked {
+			vd.checked = true
+			c.checkValueDecl(p, vd)
+		}
 		c.checkValuePlacement(vd)
 	}
 	// Pass 5: bodies.
 	for _, fd := range p.funcs {
 		c.file = fd.file
-		c.checkBody(p, fd)
+		if !fd.checked {
+			fd.checked, fd.checking = true, true
+			c.checkBody(p, fd)
+			fd.checking = false
+		}
 	}
 	// Pass 6: kernels and what they reach (kernel.go), and effects,
 	// over the package's call graph (effects.go).
@@ -791,6 +806,10 @@ func (c *Checker) deferredFile(p *pkg, name string) bool {
 // of the package: its own files, or (late) the test files of a test
 // build.
 func (c *Checker) resolveDecls(p *pkg, late bool) {
+	ls := c.lenState()
+	savedResolving := ls.resolving
+	ls.resolving = p
+	defer func() { ls.resolving = savedResolving }()
 	c.deferBounds, c.pendingBounds = true, nil
 	// Units first: a type may carry one (units.go).
 	c.resolveUnits(p, late)
@@ -839,6 +858,10 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 			}
 		}
 	}
+	// Pass 3b': the consts named as array lengths, now that the types
+	// and signatures they reach exist, before anything lays an array
+	// out (evallen.go).
+	c.resolvePendingLengths(p)
 	// Pass 3c: layout and placement, now that every type has its fields
 	// and every function its signature (layout.go).
 	for _, f := range p.files {
@@ -1485,7 +1508,11 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 				}
 			}
 		}
-		c.errorf(t.Len.Pos(), "array length must be an integer literal or a constant parameter")
+		if v := c.lengthVar(t.Len, scope); v != nil {
+			c.noViewIn(elem, "an array", t.Elem.Pos())
+			return c.constLenArray(t.Len, v, elem)
+		}
+		c.errorf(t.Len.Pos(), "array length must be an integer literal, a const of an integer type, or a constant parameter")
 		return &types.Array{Len: 0, Elem: elem}
 	case *ast.SliceType:
 		elem := c.typeOf(t.Elem, scope)

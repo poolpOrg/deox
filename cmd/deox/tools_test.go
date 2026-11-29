@@ -641,6 +641,70 @@ fn main() {
 	}
 }
 
+// TestExpandConst prints the value the compiler computed for a const
+// (docs/consteval.md, step 6): a table of the standard library, and a
+// struct, an enum, a string and a tuple of a program's own, each as a
+// literal that deox check accepts back, with the same value.
+func TestExpandConst(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Point {
+    x: i32
+    name: string
+}
+
+enum Shape {
+    Dot
+    Square(side: u8)
+}
+
+fn make() -> (Point, Shape, [3]bool) {
+    return (Point{ x: -4, name: "a\"b\\c\n" }, Shape.Square(side: 9), [true, false, true])
+}
+
+const made: (Point, Shape, [3]bool) = make()
+let later: int = 3
+
+fn main() {
+    print(made.0.name)
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "const made: (Point, Shape, [3]bool) = (Point{ x: -4, name: \"a\\\"b\\\\c\\n\" }, Shape.Square(side: 9), [true, false, true])\n"
+	out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", "made")
+	if code != 0 || out != want {
+		t.Fatalf("deox expand main.dx made: exit %d\n%s\nwant:\n%s%s", code, out, want, errs)
+	}
+	// Written back in place of the call, the program is the same.
+	back := strings.Replace(src, "const made: (Point, Shape, [3]bool) = make()\n", out, 1)
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(back), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if again, errs, code := cli(t, cache, dir, "", "expand", "main.dx", "made"); code != 0 || again != want {
+		t.Errorf("the expansion written back: exit %d\n%s%s", code, again, errs)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "expand", "main.dx", "later"); code != 1 || !strings.Contains(errs, "later is a let") {
+		t.Errorf("deox expand of a let: exit %d\n%s", code, errs)
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// std/hash as the standard library's own, from this tree.
+	t.Setenv("DEOX_STD", std)
+	out, errs, code = cli(t, cache, dir, "", "expand", filepath.Join(std, "hash"), "crc32_of")
+	if code != 0 || !strings.HasPrefix(out, "const crc32_of: [256]u32 = [\n    0, 1996959894, 3993919788,") || !strings.Contains(out, " 755167117,\n]\n") {
+		t.Fatalf("deox expand std/hash crc32_of: exit %d\n%.300s%s", code, out, errs)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(out+"\nfn main() {\n    print(f\"{crc32_of[255]}\")\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || got != "755167117\n" {
+		t.Errorf("the table written out: exit %d\n%s%s", code, got, errs)
+	}
+}
+
 // TestConstHeap runs evalheap.dx, whose strings, lists and box the
 // compiler computed and froze into static data (docs/consteval.md,
 // step 5), under AddressSanitizer's leak checker: reading, copying and

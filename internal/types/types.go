@@ -123,6 +123,26 @@ type Array struct {
 	Len      int64
 	LenParam *TypeParam
 	Elem     Type
+	// Pending is set while the length is a const not yet computed
+	// (docs/consteval.md, step 6): Len is 0 until it is, and the
+	// checker then sets the Len of every array the record holds.
+	Pending *PendingLen
+}
+
+// PendingLen is an array length named by a const that the checker
+// computes once the declarations it reads are typed: the arrays of
+// that length made meanwhile, copies included.
+type PendingLen struct {
+	Name   string
+	Arrays []*Array
+}
+
+// Resolve gives every array of the record its length.
+func (p *PendingLen) Resolve(n int64) {
+	for _, a := range p.Arrays {
+		a.Len, a.Pending = n, nil
+	}
+	p.Arrays = nil
 }
 
 // Slice is `[]T`: a borrow of contiguous elements.
@@ -515,6 +535,9 @@ func (t *Array) String() string {
 	if t.LenParam != nil {
 		return fmt.Sprintf("[%s]%s", t.LenParam.Name, t.Elem)
 	}
+	if t.Pending != nil {
+		return fmt.Sprintf("[%s]%s", t.Pending.Name, t.Elem)
+	}
 	return fmt.Sprintf("[%d]%s", t.Len, t.Elem)
 }
 func (t *Slice) String() string { return "[]" + t.Elem.String() }
@@ -637,6 +660,9 @@ func keyString(t Type, units bool) string {
 		if x.LenParam != nil {
 			return "[" + keyString(x.LenParam, units) + "]" + keyString(x.Elem, units)
 		}
+		if x.Pending != nil {
+			return fmt.Sprintf("[%p]%s", x.Pending, keyString(x.Elem, units))
+		}
 		return fmt.Sprintf("[%d]%s", x.Len, keyString(x.Elem, units))
 	case *Slice:
 		return "[]" + keyString(x.Elem, units)
@@ -741,7 +767,7 @@ func Identical(a, b Type) bool {
 		return true
 	case *Array:
 		y, ok := b.(*Array)
-		return ok && x.Len == y.Len && x.LenParam == y.LenParam && Identical(x.Elem, y.Elem)
+		return ok && x.Len == y.Len && x.LenParam == y.LenParam && x.Pending == y.Pending && Identical(x.Elem, y.Elem)
 	case *Slice:
 		y, ok := b.(*Slice)
 		return ok && Identical(x.Elem, y.Elem)
@@ -873,7 +899,11 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 				}
 			}
 		}
-		return &Array{Len: x.Len, LenParam: x.LenParam, Elem: Subst(x.Elem, m)}
+		a := &Array{Len: x.Len, LenParam: x.LenParam, Elem: Subst(x.Elem, m), Pending: x.Pending}
+		if a.Pending != nil {
+			a.Pending.Arrays = append(a.Pending.Arrays, a)
+		}
+		return a
 	case *Slice:
 		return &Slice{Elem: Subst(x.Elem, m)}
 	case *Tuple:
