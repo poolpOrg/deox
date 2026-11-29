@@ -2608,6 +2608,20 @@ static void dx_lib_enter(void) {
 #define DX_FP_RECORD(fp) ((uintptr_t)(fp))
 #endif
 
+/* A return address as a frame record holds it, without the signature
+ * that pointer authentication (-mbranch-protection, docs/hardening.md)
+ * puts in its top bits on arm64: xpaclri strips x30, and is a no-op on
+ * a core without the feature. */
+#if defined(__aarch64__)
+static inline uintptr_t dx_ret_addr(uintptr_t p) {
+	register uintptr_t lr __asm__("x30") = p;
+	__asm__("hint #7" : "+r"(lr));
+	return lr;
+}
+#else
+#define dx_ret_addr(p) (p)
+#endif
+
 /* Frames are found through the frame-pointer chain where the compiler
  * keeps one: a build with -g (which says so with DX_FRAME_POINTERS),
  * arm64 and macOS. A release build on x86-64 with glibc omits frame
@@ -2669,7 +2683,7 @@ static __attribute__((noinline)) int dx_bt_capture(void **pcs, int max) {
 	while (n < max) {
 		uintptr_t a = (uintptr_t)fp;
 		if (a < lo || a > hi - 2 * sizeof(uintptr_t) || (a & (sizeof(uintptr_t) - 1)) != 0) break;
-		uintptr_t next = fp[0], pc = fp[1];
+		uintptr_t next = fp[0], pc = dx_ret_addr(fp[1]);
 		if (pc == 0) break;
 		pcs[n++] = (void *)pc;
 		if (DX_FP_RECORD(next) <= a) break;
@@ -7693,7 +7707,7 @@ static int dx_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pc
 	fp = DX_FP_RECORD(fp);
 	while (n < max) {
 		if (fp < lo || fp > hi - 2 * sizeof(uintptr_t) || (fp & (sizeof(uintptr_t) - 1)) != 0) break;
-		uintptr_t next = ((const uintptr_t *)fp)[0], ret = ((const uintptr_t *)fp)[1];
+		uintptr_t next = ((const uintptr_t *)fp)[0], ret = dx_ret_addr(((const uintptr_t *)fp)[1]);
 		/* The outermost frame of a task has no caller: on arm64 what it
 		 * holds as one is the address the task was started at. */
 		if (ret < 4096 || ret == (uintptr_t)dx_task_entry) break;
@@ -7756,7 +7770,7 @@ static int dx_prof_walk(dx_prof_thread *pt, uintptr_t pc, uintptr_t sp, uintptr_
 			/* Unless the walk above already came through it (the task is
 			 * between entering the call and leaving its stack). */
 			bool seen = false;
-			uintptr_t ret = ((const uintptr_t *)tfp)[1];
+			uintptr_t ret = dx_ret_addr(((const uintptr_t *)tfp)[1]);
 			for (int i = 1; i < n; i++)
 				if (pcs[i] == ret - 1) seen = true;
 			if (!seen) {
@@ -7841,7 +7855,7 @@ static void dx_prof_handler(int sig, siginfo_t *si, void *ucv) {
 #if defined(DX_UC)
 	const ucontext_t *uc = ucv;
 	DX_UC(uc, pc, sp, fp);
-	lr = DX_UC_LR(uc);
+	lr = dx_ret_addr(DX_UC_LR(uc));
 #else
 	DX_UNUSED(ucv);
 #endif

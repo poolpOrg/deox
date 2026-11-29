@@ -102,6 +102,7 @@ def page(title, body, depth, current=None, description=""):
 <link rel="stylesheet" href="{rel}style.css">
 </head>
 <body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
 
 <header class="topbar">
   <a class="brand" href="{rel}index.html"><img src="{rel}assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>

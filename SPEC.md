@@ -2569,10 +2569,27 @@ and its kin, at any index, which a device has for `u32` and `i32`
 alone. One parameter is one or the other; `ys.len()` is either.
 
 A bounds check and an overflow trap are kept in a kernel as anywhere
-else (§2.6). `gpu.cpu()` is a device that runs the invocations one
-after another on the processor, the reference a GPU's results are
-compared with; a Vulkan device runs no kernel yet, and `run` returns an
-`Error` that says so (docs/gpu.md, step 4).
+else (§2.6). On a Vulkan device a check that fails writes what failed,
+where, and the invocation's index to a status buffer the dispatch
+carries, the first invocation to fail by an atomic compare-and-swap,
+and the invocation returns; when the dispatch ends `run` panics on the
+host with that message, as the check would have on the processor:
+
+```
+panic: index out of range
+  in kernel main.peek (/src/app/main.dx:10), invocation 299
+  at gpu.Device.kernel_dispatch
+  at main.main
+```
+
+What the other invocations wrote is in the buffers, and nothing reads
+it: the process is ending (§7.6). `gpu.cpu()` is a device that runs the
+invocations one after another on the processor, the reference a GPU's
+results are compared with. The compiler writes a kernel's SPIR-V
+(internal/gpugen) for what docs/gpu.md's steps have reached: integers
+of 32 and 64 bits, bools and control flow so far. On a Vulkan device a
+kernel beyond them is an `Error` of `run` that says what it uses and
+which step brings it, and it runs on `gpu.cpu()`.
 
 ## 7. Errors and failure
 
@@ -4729,10 +4746,14 @@ later steps.
   the one for arrays, for the program's units, whose accesses are
   checked; on the ELF systems a position-independent
   executable with full RELRO (`-z relro -z now`) and a stack that is
-  not executable; on Linux amd64 and arm64 stack clash probes, and in
+  not executable; on the same systems landing pads for indirect
+  branches, `-fcf-protection=branch` (IBT) on amd64 and
+  `-mbranch-protection=standard` (BTI and signed return addresses) on
+  arm64; on Linux amd64 and arm64 stack clash probes, and in
   an optimised build `_FORTIFY_SOURCE=2`; on Windows ASLR with high
-  entropy and DEP. The LLVM backend's functions carry the attributes
-  that clang gives C compiled so (`ssp`, `probe-stack`). They
+  entropy and DEP. The LLVM backend's functions carry the attributes,
+  and its module the flags, that the IR's clang gives C compiled so,
+  read from what it writes for an empty function. They
   lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
   `deox build -hardening=off` leaves them all out. A library
   (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
