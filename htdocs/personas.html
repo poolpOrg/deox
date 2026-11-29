@@ -332,7 +332,7 @@ fn interest(owed: decimal.Decimal, start: time.Day, end: time.Day) -&gt; Result[
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Exact literals for decimals and big integers. The conversion at build time is in, and <code>Rational</code> takes <code>1/3</code> as written; <code>Decimal</code> and <code>bigint.Int</code> are next.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Exact literals for decimals and big integers. The conversion at build time is in, and a literal beside a value in an operator takes its type; <code>Decimal</code> and <code>bigint.Int</code> have no <code>from_literal</code> yet.</li>
   </ul>
   <div class="proposed"><p class="out-label">Proposed syntax, from <code>docs/literals.md</code> (<a href="https://github.com/poolpOrg/deox/issues/10">#10</a>). A sketch, not a decision; the conversion is built, and <code>Decimal</code> does not take it yet:</p><pre class="code" data-lang="dx">let price: decimal.Decimal = 19.99                // coefficient 1999, scale 2: exact
 let fee: decimal.Decimal = 2.50                   // scale 2, prints 2.50
@@ -577,6 +577,12 @@ print(f&quot;{p.is_prime()}&quot;)  // 2^255 - 19</pre><p class="src">Source: <a
 fn thirds() -&gt; Result[rational.Rational, Error] {
     return Ok(rational.parse(&quot;1/3&quot;)? + rational.parse(&quot;1/6&quot;)?)
 }</pre><p class="src">Source: <a href="std/math.rational.html">std/math/rational</a> · <a href="docs/rational-complex.html">docs/rational-complex.md, step 1</a></p></li>
+<li class="claim"><h4>Literals of your own number types.</h4><p>A type with a <code>from_literal</code> takes a literal as written, converted exactly when the program is built, and a literal beside one of its values in an operator takes the type too.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// A literal takes the type beside it, converted when the program is
+// built: big * 3 is big.mul(3), and big == 0 is big.equals(0).
+fn huge() -&gt; bool {
+    let big: Big = 1 &lt;&lt; 200
+    return big * 3 == 0
+}</pre><p class="src">Source: <a href="SPEC.html#42-literals">SPEC §4.2</a> · <a href="docs/literals.html#how-it-would-be-built">docs/literals.md, steps 1 to 5</a></p></li>
 <li class="claim"><h4>Code over any number.</h4><p>A function or a type can take any number type as a parameter, built once for each.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// A type parameter bounded by numeric is a number: T() is its zero.
 fn total[T: numeric](xs: []T) -&gt; T {
     let mut s = T()
@@ -593,11 +599,11 @@ a: f64 = 12.5664</pre><p class="src">Source: <a href="docs/repl.html">docs/repl.
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Literals for decimals and big integers, and arithmetic with a literal, <code>r * 2</code> or <code>r == 0</code>.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/81">#81</a> Complex literals, once the arithmetic with a literal is in.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Literals for the standard library's numbers: <code>Rational</code>'s <code>from_literal</code> is refused when the program is built, and <code>bigint.Int</code> has none yet.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/81">#81</a> Complex literals.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need a literal mixed into arithmetic: <code>let x: Rational = 1/3</code> is exact today, and <code>r * 2</code> is not written yet (<a href="https://github.com/poolpOrg/deox/issues/10">#10</a>). The REPL has not been run on Windows yet.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need the standard library's numbers written as literals: a type of your own takes <code>1 &lt;&lt; 200</code> and <code>big * 3</code>, but <code>let x: Rational = 1/3</code> is refused today (<a href="https://github.com/poolpOrg/deox/issues/10">#10</a>). The REPL has not been run on Windows yet.</p>
   <p class="starthere"><b>Start here:</b> <a href="std/math.bigint.html">std/math/bigint</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
