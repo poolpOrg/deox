@@ -1725,7 +1725,13 @@ variable stands: `[1, x]` is an array of what `x` is. The numbers of an
 array literal that nothing else types take one type together, as the two
 sides of an operator do: `[1, 2.5]` is a `[2]f64`. A tuple's elements
 are typed one by one, so `(1, 2.5)` stays an `(int, f64)`. An array length is
-an integer literal in any base, `[0x10]u8`.
+an integer literal in any base, `[0x10]u8`, a constant parameter, or the
+name of a `const` of an integer type, `[block_size]u8` or
+`[sizes.block]u8` (§8, docs/consteval.md). The compiler computes such a
+const while it types the declarations that name it, before any is laid
+out, and it may be declared anywhere in its package; its value must be
+between 0 and 2^40. A const whose value needs the array type it sizes,
+through the functions it calls, is refused with that chain.
 
 `[]` is the empty array literal. It has no element to take a type from,
 so its type is the one wanted of it: a `[0]T`, or the `[]T` of a

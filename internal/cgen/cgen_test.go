@@ -207,6 +207,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\nhalt other 128 128\n17134975606245761295 1311768467463790320 16304872122928831454 18282773015276577825 9223372036854775807 0 1 9879256270586670968 228635 18446744073709551615 8589934590 1885667171979196544 \n17134975606245761295 1311768467463790320 16304872122928831454 18282773015276577825 9223372036854775807 0 1 9879256270586670968 228635 18446744073709551615 8589934590 1885667171979196544 \n",
 		},
 		{
+			// Array lengths named by a const the compiler computes.
+			file:    "constlen.dx",
+			wantOut: "16 16 3 16 120\n",
+		},
+		{
 			// Strings, lists and a box computed by the compiler, each line
 			// next to the same computation at run time.
 			file:    "evalheap.dx",
@@ -1754,6 +1759,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
 		{file: "../checker/testdata/ok/evalsame.dx", must: true},
 		{file: "../checker/testdata/ok/evalheap.dx", must: true},
+		{file: "../checker/testdata/ok/constlen.dx", must: true},
 		{file: "../checker/testdata/ok/memops.dx", must: true},
 		{file: "../checker/testdata/ok/layout.dx", must: true},
 		{file: "../checker/testdata/ok/exittemps.dx", must: true},
