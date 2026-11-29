@@ -4434,7 +4434,7 @@ static void dx_sim_close_write(int fd);
 static dx_string dx_sim_local_addr(int fd);
 static int dx_sim_bind_udp(dx_string addr, int *fd_out);
 static int dx_sim_send_to(int fd, dx_string data, dx_string addr);
-static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from);
+static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop);
 #endif
 
 /* Closes fd. The tasks waiting on it are woken first, with EBADF: the
@@ -5099,9 +5099,9 @@ int dx_rt_send_to(int fd, dx_string data, dx_string addr) {
 	}
 }
 
-int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
+int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop) {
 #ifdef DX_SIM
-	return dx_sim_recv_from(fd, max, out, from);
+	return dx_sim_recv_from(fd, max, out, from, stop);
 #endif
 	if (max == 0) max = 1;
 	dx_strbuf *b = malloc(sizeof(dx_strbuf) + max + 1);
@@ -5124,7 +5124,7 @@ int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
 			free(b);
 			return e;
 		}
-		int e = dx_wait_fd_or(fd, DX_WAIT_READ, NULL);
+		int e = dx_wait_fd_or(fd, DX_WAIT_READ, stop);
 		if (e) {
 			free(b);
 			return e;
@@ -6018,7 +6018,7 @@ static int dx_sim_send_to(int fd, dx_string data, dx_string addr) {
 	return 0;
 }
 
-static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
+static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop) {
 	dx_simsock *s = dx_ss_get(fd);
 	if (s == NULL || s->kind != DX_SS_UDP) return EBADF;
 	if (max == 0) max = 1;
@@ -6040,7 +6040,7 @@ static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from
 			free(d);
 			break;
 		}
-		if ((e = dx_ss_wait(s, NULL)) != 0) break;
+		if ((e = dx_ss_wait(s, stop)) != 0) break;
 	}
 	dx_ss_unref(s);
 	return e;

@@ -3504,7 +3504,10 @@ handshake over CRYPTO frames, the packet number spaces and their ACKs,
 streams with their states and flow control, connection IDs, closing,
 draining, the idle timeout, stateless reset and key update, and limits
 on what a peer may make it hold, each refused with its code; RFC 9002's
-loss detection, probe timeout and NewReno with pacing); `websocket` (RFC 6455 over a
+loss detection, probe timeout and NewReno with pacing; `dial`,
+`listen`, `Conn` and `Stream` over UDP, a task for each socket and
+each connection, Retry under load, and streams as io.Reader and
+io.Writer that a drop resets); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -3757,9 +3760,9 @@ Date are defined in terms of each other; the database itself is the
 system's, searched for in `$ZONEINFO` and the usual directories, and
 is not embedded. A Date still carries only its offset: the
 abbreviation is a fact of the zone and the instant, so format_zone
-takes the zone. A blocking read, write, accept or dial in
-`net` and `os` watches a stop channel when one is set (`set_stop`,
-`dial_until`, `dial_ctx`): the task parks on the descriptor and on the
+takes the zone. A blocking read, write, accept, dial or wait for a
+datagram in `net` and `os` watches a stop channel when one is set
+(`set_stop`, `Udp.set_stop`, `dial_until`, `dial_ctx`): the task parks on the descriptor and on the
 channel at once, as a select does, and the call fails with
 `io.Error.Cancelled` when the channel receives or closes first. An
 accepted connection inherits its listener's channel, so `http.serve_ctx`
