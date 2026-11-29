@@ -62,3 +62,13 @@ fn sums(text: string) -> Result[size, Error] {
     let t = g.parse(text)?
     return Ok(t.len())
 }
+
+// At build time: a mistake in the grammar is a build error, and check
+// holds Num's fields to the labels its rule gives.
+const adder = peg.must("Sum <- Num ('+' Num)*\nNum <- digits:[0-9]+")
+
+struct Num {
+    pub digits: string
+}
+
+const _ = peg.check[Num](adder, "Num")
