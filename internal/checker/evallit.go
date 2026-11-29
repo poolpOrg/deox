@@ -225,6 +225,19 @@ func (ev *evaluator) literal(lit *Literal) (*Value, *EvalError) {
 
 func (ev *evaluator) literal1(lit *Literal) *Value {
 	binds := typeBinds(lit.Type)
+	// A from_literal of a generic type, fn Complex[T].from_literal, is
+	// generic in parameters of its own, the type's under the names it
+	// writes: they are bound to the type's arguments too.
+	if lit.Fn.Sig != nil {
+		for i, tp := range lit.Fn.Sig.TypeParams {
+			if i < len(lit.Type.Args) {
+				if binds == nil {
+					binds = map[*types.TypeParam]types.Type{}
+				}
+				binds[tp] = lit.Type.Args[i]
+			}
+		}
+	}
 	r := ev.invoke(lit.pos, lit.Fn, binds, nil, lit.Arg)
 	if r == nil {
 		return nil

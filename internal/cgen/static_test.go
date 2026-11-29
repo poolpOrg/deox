@@ -223,6 +223,16 @@ func testComputedData(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^static \S+ dxb_\d+ = \{ \{ 1, DX_IMMORTAL, 0, 0 \}, `).MatchString(c) || strings.Contains(body, "dxg_pair = ") {
 		t.Errorf("pair is not an immortal box in static data")
 	}
+	// What a parser asks of the evaluator, and a grammar of std/peg
+	// compiled by a const (docs/parsers.md, step 3).
+	c = generateFile(t, "../checker/testdata/ok/evalreflect.dx", "", nil)
+	if body = initBody(t, c, "dxg_init"); staticInit(c, "at_build") == "" || strings.Contains(body, "dxg_at_build = ") {
+		t.Errorf("at_build is not computed by the compiler")
+	}
+	c = generateFile(t, "../checker/testdata/ok/evalpeg.dx", "", nil)
+	if body = initBody(t, c, "dxg_init"); staticInit(c, "sums") == "" || strings.Contains(body, "dxg_sums = ") {
+		t.Errorf("the grammar sums is not computed by the compiler")
+	}
 	c = generateFile(t, "../checker/testdata/ok/powers.dx", "", nil)
 	body = initBody(t, c, "dxg_init")
 	for _, name := range []string{"built", "built_u", "built_none"} {
