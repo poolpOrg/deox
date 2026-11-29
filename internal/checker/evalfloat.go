@@ -3,6 +3,7 @@ package checker
 import (
 	"math"
 	"math/big"
+	"math/bits"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -235,6 +236,24 @@ func EvalMath(name string, args ...float64) (float64, bool) {
 // inexact one is refused, as the program's one result on a target is
 // its C library's.
 func (ev *evaluator) mathCall(x *ast.CallExpr, ci *CallInfo, name string) *Value {
+	switch name {
+	case "popcount", "leading_zeros", "trailing_zeros":
+		// Of a u64, an int: exact, as the target's instruction is.
+		if len(ci.Args) != 1 {
+			break
+		}
+		v := ev.expr(ci.Args[0], types.Typ[types.U64])
+		if v == nil {
+			return nil
+		}
+		switch name {
+		case "popcount":
+			return &Value{Bits: uint64(bits.OnesCount64(v.Bits))}
+		case "leading_zeros":
+			return &Value{Bits: uint64(bits.LeadingZeros64(v.Bits))}
+		}
+		return &Value{Bits: uint64(bits.TrailingZeros64(v.Bits))}
+	}
 	if inexactMath[name] {
 		for _, a := range ci.Args {
 			if ev.callsAny(a) && ev.expr(a, nil) == nil {

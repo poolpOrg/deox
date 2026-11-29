@@ -111,17 +111,16 @@ func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr, noblock b
 	sig := inst.sig
 	var fields, params, args, inits []string
 	for i, p := range sig.Params {
-		ct := g.cType(p.Type)
-		fields = append(fields, fmt.Sprintf("%s a%d; ", ct, i))
-		params = append(params, fmt.Sprintf("%s a%d", ct, i))
+		fields = append(fields, fmt.Sprintf("%s a%d; ", g.cType(p.Type), i))
+		params = append(params, fmt.Sprintf("%s a%d", g.cABIType(p.Type), i))
 		args = append(args, fmt.Sprintf("a->a%d", i))
-		inits = append(inits, fmt.Sprintf("a%d", i))
+		inits = append(inits, fromCABI(p.Type, fmt.Sprintf("a%d", i)))
 	}
-	rt := g.resultCType(sig)
+	rt := g.resultCABIType(sig)
 	assign, ret := "", ""
 	if sig.Result != nil && rt != "void" {
-		fields = append(fields, fmt.Sprintf("%s r; ", rt))
-		assign, ret = "a->r = ", " return a.r;"
+		fields = append(fields, fmt.Sprintf("%s r; ", g.cType(sig.Result)))
+		assign, ret = "a->r = ", " return "+toCABI(sig.Result, "a.r")+";"
 	}
 	if len(fields) == 0 {
 		fields = []string{"char _; "}

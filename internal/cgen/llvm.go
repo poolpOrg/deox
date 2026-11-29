@@ -2182,6 +2182,30 @@ func (l *llGen) coerce(v llVal, want types.Type) llVal {
 }
 
 func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
+	if lit := l.g.info.Literals[e]; lit != nil {
+		// The object the C unit defines: read in place where the type
+		// is trivial, copied into a temporary of its own where it owns
+		// something, as genLiteral does.
+		name, ok := l.g.literalGlobal(lit, true)
+		if !ok {
+			return llVal{t: types.Typ[types.Invalid], v: "undef"}
+		}
+		t := lit.Type
+		if l.isScalar(t) {
+			l.declare(name, fmt.Sprintf("@%s = external global %s", name, l.mem(t)))
+		} else {
+			l.declare(name, fmt.Sprintf("@%s = external global i8", name))
+		}
+		if isTrivial(t) {
+			return llVal{t: t, v: l.load(t, "@"+name), place: true}
+		}
+		out := l.allocaFor(t, "lit")
+		l.emit("call void @%s(ptr %s, ptr @%s)", l.copyBridge(t), out, name)
+		if l.isScalar(t) {
+			return llVal{t: t, v: l.load(t, out), tmp: l.newTemp(t, out)}
+		}
+		return llVal{t: t, v: out, tmp: l.newTemp(t, out)}
+	}
 	if l.g.info.XlTemps[e] {
 		if _, fs := e.(*ast.FString); !fs {
 			// An operand counts a borrow until e has been evaluated.
@@ -4260,18 +4284,18 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)
 	if l.g.llEligible(fn) {
 		// A direct call in IR.
-		l.noPanicCall(fn)
+		np := l.noPanicCall(fn)
 		if hasResult && !l.isScalar(rt) {
 			out := l.allocaFor(rt, "ret")
-			l.emit("call void @ll_%s(%s)", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "))
+			l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "), np)
 			return l.resultVal(rt, out, sig.ResultBorrow)
 		}
 		if hasResult {
 			r := l.tmp()
-			l.emit("%s = call %s @ll_%s(%s)", r, l.scalar(rt), inst.name, strings.Join(args, ", "))
+			l.emit("%s = call %s @ll_%s(%s)%s", r, l.scalar(rt), inst.name, strings.Join(args, ", "), np)
 			return l.scalarResult(rt, r, sig.ResultBorrow)
 		}
-		l.emit("call void @ll_%s(%s)", inst.name, strings.Join(args, ", "))
+		l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(args, ", "), np)
 		if rt != nil && isNeverT(rt) {
 			l.emit("unreachable")
 			l.deadBlock("after.never")

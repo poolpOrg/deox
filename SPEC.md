@@ -1652,8 +1652,8 @@ operators, conversions and constants in full.
   rounded in its own type, whatever the processor has: it is computed
   in `f32` and rounded back, which gives the same bits, and `a + b + c`
   is two roundings, as for any float. A 16-bit float is two bytes,
-  aligned at two. It is not yet a `Simd` lane, nor passed to or from C
-  by value: `f16.to_bits(x)` is.
+  aligned at two. By value in a C signature it is C's `_Float16` or
+  `__bf16` (§9).
 - **`int`** and **`uint`**: the default arithmetic integers, always 64 bits.
   `int` is a distinct type, not an alias of `i64`, so that it means
   "an ordinary number" and never "exactly this C type".
@@ -1725,7 +1725,13 @@ variable stands: `[1, x]` is an array of what `x` is. The numbers of an
 array literal that nothing else types take one type together, as the two
 sides of an operator do: `[1, 2.5]` is a `[2]f64`. A tuple's elements
 are typed one by one, so `(1, 2.5)` stays an `(int, f64)`. An array length is
-an integer literal in any base, `[0x10]u8`.
+an integer literal in any base, `[0x10]u8`, a constant parameter, or the
+name of a `const` of an integer type, `[block_size]u8` or
+`[sizes.block]u8` (§8, docs/consteval.md). The compiler computes such a
+const while it types the declarations that name it, before any is laid
+out, and it may be declared anywhere in its package; its value must be
+between 0 and 2^40. A const whose value needs the array type it sizes,
+through the functions it calls, is refused with that chain.
 
 `[]` is the empty array literal. It has no element to take a type from,
 so its type is the one wanted of it: a `[0]T`, or the `[]T` of a
@@ -1750,10 +1756,28 @@ names the four; it must be `pub` for literals outside its package, and
 `E` has a `message()`, which is what a literal the type refuses
 reports. A constant of the wrong kind, `1.5` where a `literal.Integer`
 is taken or `1 / 3` where a `literal.Decimal` is, is refused at the
-literal. The conversion itself runs when the program is built, by the
-evaluator of docs/consteval.md, which is not built yet: until it is, a
-constant of the right kind is refused too, saying so, and a type with
-no `from_literal` is refused with the hint to declare one.
+literal. A type with no `from_literal` is refused with the hint to
+declare one.
+
+The conversion runs when the program is built, by the evaluator of
+a `const` (§8, docs/consteval.md): the constant is
+handed to `from_literal` in its shape, a lone literal as written (`1.50`
+is the digits `150` at scale 2) and an expression with the smallest
+exact scale, and the `Ok` is the literal's value. An `Err` is a compile
+error at the literal with the error's `message()`. A `from_literal`
+that does what only the running program can, such as printing, is an
+error at its declaration; one that traps or does not end within its
+step budget is an error at the literal. A literal stands where its
+type is wanted: in a `let`, an argument, a field, a result, and beside
+a value of the type in an operator, where it takes that type before
+the operator is looked up, so `big * 3` is `big.mul(3)` and `n == 0`
+is `n.equals(0)` with the literal converted; a `mul` that returns a
+`Result` is still no operator, and `price * 3` is refused as any
+`price * other` is.
+The value is read-only data, as a `const`'s is: no code of the type
+runs for it when the program does, its strings are immortal, and a
+list in it is copied from read-only items at each evaluation of the
+literal, so that the copy is the program's own.
 
 **A constant expression is exact.** An expression of untyped constants
 is evaluated by the compiler, without rounding or overflow, in the
@@ -2012,9 +2036,15 @@ the rules constant-time code is written by (docs/secrets.md):
   `T.truncate(s)`; a narrowing `T(s)`, `T.saturate(s)` and `U(s)` of
   the secret's own `U` are errors.
 - A public `T` is taken as a `Secret[T]` where one is wanted, as an
-  operand beside a secret, an argument, a field or a `let`. A secret
-  is never given where a public value is wanted, and is never
-  formatted.
+  operand beside a secret, an argument, a field or a `let`, and so is
+  an array `[N]T` where a `[N]Secret[T]` is wanted, which is copied. A
+  slice is not, nor an array passed `mut`: what they view stays
+  public. A secret is never given where a public value is wanted, and
+  is never formatted.
+- At build time (a `const`, docs/consteval.md) a secret is evaluated
+  as the integer it holds, its comparisons as masks, and `declassify`
+  and `subtle.barrier` give their argument: a constant computed by
+  arithmetic over secrets is a constant.
 - A foreign declaration (§9) may take and return pointers to secrets,
   `*Secret[u8]`, and the C behind it is trusted to keep the rules as
   its signature is trusted. A pointer to secrets is not given where a
@@ -2045,10 +2075,13 @@ secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, `@ct_test` (§8.5). `poly1305` is written over secrets, with
-two `declassify` calls, and secrets cross into foreign code by
-pointers to them; the library's other constant-time packages are not
-yet (docs/secrets.md, step 7).
+time, `@ct_test` (§8.5). `poly1305`, `chacha20`, the bitsliced
+`aes`, `curve25519`, `x25519` and `ed25519`'s signing are written over
+secrets, and each package's doc counts its `declassify` calls, and
+secrets cross into foreign code by pointers to them. `chacha20`'s
+rounds on four blocks in `Simd[u32, 4]` take its state through a
+`declassify`: a vector holds no secrets yet (docs/secrets.md, open
+questions).
 
 ## 5. Strings
 
@@ -2331,8 +2364,11 @@ cancels the scope when `ctx` is done, with `ctx`'s reason, and takes
 `ctx`'s deadline. A panic in the block unwinds the scope like any
 `with` (§7.6): its destructor cancels the children and waits for them
 before the frames above, which own what they borrowed, are unwound. A
-panic in a child ends the process, as any task's does. Not built yet:
-the users of std moved onto scopes (docs/scopes.md, step 7).
+panic in a child ends the process, as any task's does. In std, the
+lanes of `crypto/argon2` are a scope's tasks, `http`'s `serve` runs
+each connection as a task of a scope and returns once they have
+ended, and `std/context`'s tree is the runtime's tree of scopes, so
+`with_cancel` starts no task.
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
@@ -3188,7 +3224,9 @@ system); `flag` (a flag set with
 bool, int, float, string and duration flags, long and short names,
 `--name=value`, `--` and the positional rest, parse_or_exit and a
 usage text); `strings` (search,
-split, join, trim, case, parse_int in any base, parse_float, runes:
+split, join, trim, case, parse_int in any base, parse_float, and
+parse_f16, parse_bf16 and parse_f32, each the text rounded once into
+its type, runes:
 decoding, counting, classes and case maps, lines, count, split_n,
 padding, reverse, and bytes to and from strings; case and classes
 answer for ASCII on the spot, sixteen bytes at a time for a string,
@@ -3482,7 +3520,11 @@ machine without I/O, internal until step 6's dial and listen: the
 handshake over CRYPTO frames, the packet number spaces and their ACKs,
 streams with their states and flow control, connection IDs, closing,
 draining, the idle timeout, stateless reset and key update, and limits
-on what a peer may make it hold, each refused with its code); `websocket` (RFC 6455 over a
+on what a peer may make it hold, each refused with its code; RFC 9002's
+loss detection, probe timeout and NewReno with pacing; `dial`,
+`listen`, `Conn` and `Stream` over UDP, a task for each socket and
+each connection, Retry under load, and streams as io.Reader and
+io.Writer that a drop resets); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -3557,7 +3599,12 @@ whose `matmul`, `sum`, `max` and `softmax` along the last axis are in
 package fixes, so their bits are the same on every target; a large
 `matmul` splits its rows across the tasks of a scope, which changes
 where an element is computed and never its bits. `max` of those types
-passes over a NaN, as `math.fmax` does. `tensor.randn(shape, &rng)`
+passes over a NaN, as `math.fmax` does. A tensor of `f16` or `bf16`
+is storage: its `matmul`, `sum`, `max` and `softmax` along the last
+axis are the `f32` kernels' of its elements widened, which is exact,
+each result rounded back once, and `to[f32]()` and `to[f16]()` or
+`to[bf16]()` from `f32` convert eight lanes at a time, bit for bit as
+`as` does. `tensor.randn(shape, &rng)`
 draws a tensor from the standard normal distribution with a
 `random.Rng`.
 `tensor/grad` takes gradients in reverse mode on a tape,
@@ -3730,9 +3777,9 @@ Date are defined in terms of each other; the database itself is the
 system's, searched for in `$ZONEINFO` and the usual directories, and
 is not embedded. A Date still carries only its offset: the
 abbreviation is a fact of the zone and the instant, so format_zone
-takes the zone. A blocking read, write, accept or dial in
-`net` and `os` watches a stop channel when one is set (`set_stop`,
-`dial_until`, `dial_ctx`): the task parks on the descriptor and on the
+takes the zone. A blocking read, write, accept, dial or wait for a
+datagram in `net` and `os` watches a stop channel when one is set
+(`set_stop`, `Udp.set_stop`, `dial_until`, `dial_ctx`): the task parks on the descriptor and on the
 channel at once, as a select does, and the call fails with
 `io.Error.Cancelled` when the channel receives or closes first. An
 accepted connection inherits its listener's channel, so `http.serve_ctx`
@@ -3911,8 +3958,9 @@ sig, ctx)` and the method on a public key answer a bool, false for
 anything malformed. The arithmetic is over `Secret[u32]`, with
 Montgomery multiplication, so the checker holds signing to constant
 time but for what FIPS 204 lets be known: how many candidates signing
-tried, one declassified bit each, and which sampled bytes were
-rejected. Decompose divides by 2γ2 with a multiplication and a shift.
+tried, one declassified bit each, and which bytes key generation
+rejected for s1 and s2; the challenge is sampled by masks, and a
+`@ct_test` times one attempt. Decompose divides by 2γ2 with a multiplication and a shift.
 The matrix is expanded from its seed where it is used and the key's
 vectors live in lists, so signing with ML-DSA-87 fits a task's stack.
 It is tested against every case of NIST's ACVP files but HashML-DSA's,
@@ -4199,16 +4247,22 @@ condition handles combinations the suffix cannot express. A file with a
 and what stands before `_test` selects it like any other file:
 `pipe_windows_test.dx` holds tests for Windows alone.
 
-The systems are `darwin`, `linux`, `android`, `openbsd`, `freebsd`,
-`netbsd`, `windows`, `none` and `wasi`, the architectures `amd64`,
-`arm64`, `riscv64`, which pairs with `linux`, the BSDs and `none`,
-`arm` (a Cortex-M4) and `riscv32` (rv32imac), which pair with `none`
-alone, and `wasm32`, which pairs with `wasi` alone; `android` pairs with `amd64`
-and `arm64`. Any other word after an underscore is part of the file's
-name. `android` is Linux with Bionic for its C library, and is `linux`
-as well, as in Go: a `_linux` file builds for it, `@build(os ==
-"linux")` holds there, and a `_android` file or `os == "android"`
-selects it alone. `wasi/wasm32` is WebAssembly under a WASI
+The systems are `darwin`, `ios`, `iossimulator`, `linux`, `android`,
+`openbsd`, `freebsd`, `netbsd`, `windows`, `none` and `wasi`, the
+architectures `amd64`, `arm64`, `riscv64`, which pairs with `linux`,
+the BSDs and `none`, `arm`, which is an armv7 with `linux` and a
+Cortex-M4 with `none`, `386` (i686 with SSE2), which pairs with
+`linux` alone, `riscv32` (rv32imac), which pairs with `none` alone,
+and `wasm32`, which pairs with `wasi` alone;
+`android` pairs with `amd64` and `arm64`, `ios` and `iossimulator` with
+`arm64`. Any other word after an underscore is part of the file's
+name. A system may be another as well, as in Go: `android` is Linux
+with Bionic for its C library, and is `linux`; `ios` is Darwin with
+another SDK, and is `darwin`; `iossimulator` is `ios`, and so
+`darwin`. A `_linux` file builds for android, `@build(os == "darwin")`
+holds on ios and on its simulator, and a `_android`, `_ios` or
+`_iossimulator` file, or a condition naming the system, selects that
+one alone (and what is that one). `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
 them, and tasks and channels on one thread, switched by binaryen's
 Asyncify; it builds a `.wasm` module whose tests `deox test -target
@@ -4338,12 +4392,30 @@ ended first, with that run's output and the command that reruns it,
 `deox test -sched=seed:N DIR`; a seed above one that failed is not
 run. The same seed, test binary and inputs give the same run, so the
 command gives the same failure. A test's timeout is real time, a
-seed's run each. Benchmarks are not simulated, and neither are the
-tests of `-target wasi/wasm32` yet, where `-sched` is refused. A test
+seed's run each. Benchmarks are not simulated. The tests of `-target
+wasi/wasm32` are simulated by the WebAssembly
+scheduler over the same streams of the seed (the schedule, select,
+the hash keys and the entropy, the yield points, the virtual clock),
+without a network, faults, traces or `strict`. A test
 whose runs called foreign code passes with the line that names it
 beneath. `-sched=strict`, alone (each test under its own seeds or the
 seed 1) or after a comma (`-sched=seeds:K,strict`), makes the first
 foreign call or child process of a run a panic that names it.
+A run's decisions, which task runs next, a select's first case, a
+latency, whether a fault falls and how, are written by
+`DEOX_SCHED_TRACE=FILE` and read back by `DEOX_SCHED_REPLAY=FILE`, which
+takes the first candidate (the task readied longest ago, no fault, the
+least latency) wherever the file says nothing or something out of
+range. A failure is shrunk: of its faults and of its switches to
+another task than the first candidate, each that the failure, the same
+first line of output, does not need is removed, and the result is
+written to `testdata/sched/NAME/SEED` (`DEOX_SCHED_SAVE=0` writes
+nothing). Every later run of the tests replays those files first, a
+test's in the order of their seeds, and one that fails fails the
+test. A `sync` lock, an unlock, a spawn and an atomic operation are
+yield points under the simulator: at a rate the seed draws for the run
+each may let another task run, so that two tasks can interleave between
+two atomic operations as on several threads.
 
 `deox test -effects DIR` runs the tests under the sanitizer of the
 checked effects (§6.1), which checks at run time what the checker
@@ -4478,6 +4550,17 @@ Variadic C functions are in: a trailing `...` in an `extern "c"`
 declaration or pointer type takes any further arguments, each a value
 with C's representation and its own type, passed with C's promotions;
 each call site gets its own carrier across the stack switch.
+A 16-bit float by value in a C signature, of a C function, a C
+function pointer type, a callback or an `@export` function, is C's
+`_Float16` for an `f16` and `__bf16` for a `bf16`, which the C ABIs of
+amd64 and arm64 pass in a vector register (docs/f16.md); on any other
+target, wasm32 among them, whose C has neither, it is refused, with
+`f16.to_bits(x)`, a `u16`, to pass instead. A `@c` struct that holds
+one is refused by value, since C passes it in vector registers as well:
+it is passed through a pointer. In the variadic part of a C call, which
+C promotes to a `double`, it is refused with the `as f64` to write.
+`deox bind` binds `_Float16` as an `f16`, `__bf16` as a `bf16`, and
+ARM's `__fp16`, a storage format, as an `f16` in memory.
 A C library that must be called on the process's first thread, as
 SDL's video functions and AppKit must, is called inside
 `runtime.main_thread` (§6.2), where every call of the task is made from
@@ -4625,7 +4708,11 @@ Going the other way, a deoxlang package can be built as a C-ABI library so
 that other languages can call it. Exported functions get C-compatible
 signatures and C-layout types at the boundary. `@export("name")` gives a
 function or a value a C symbol of its own, which a freestanding build's
-host calls and reads (docs/freestanding.md), and `deox build
+host calls and reads (docs/freestanding.md). An exported `@nopanic`
+function checks no stack on the way down (§6.1), so a freestanding
+`deox build` reports on standard error the stack it and its calls use
+at most below its caller, for the host to give it: an interrupt's
+handler runs on the stack it interrupts. `deox build
 -buildmode=c-archive -o libNAME.a` writes a static library of the
 program's objects and the runtime's, with `libNAME.h` beside it, which
 declares each export with C's standard types (`int32_t`, `double`, the
@@ -4875,7 +4962,16 @@ later steps.
   nothing, then writes the files of that package and no other; `-n`
   lists the fixes and `-d` prints a diff, both exiting 1 when there is
   one. A fix that is a choice, the arms a match lacks, is only offered
-  by the language server.
+  by the language server. `deox fix -effects PATH` writes instead,
+  before each `pub` function with a body, the checked effects (§6.1)
+  the checker infers for it and its declaration does not say: the
+  strongest that hold, `@realtime`, or `@nopanic` or `@noalloc` with
+  `@noblock`. Across packages only what is written counts, so this is
+  what makes them part of the package's API. `deox check -why EFFECT
+  PATH NAME` prints why the function `NAME` (`fn` or `Type.method`) of
+  the package at `PATH` does not keep `EFFECT`: every operation in its
+  reach that breaks it, each at its file and line, under the calls of
+  the package that reach it, from `Info.EffectSteps`.
 - **Warnings.** The checker reports errors, which stop the build, and
   warnings, which do not: what may be a mistake but is not one in
   every program. They are in `Info.Warnings`, and `deox check`,
@@ -5273,8 +5369,14 @@ later steps.
   links with lld when lld is installed and the target's own `ld` is not.
   The triples are `x86_64-linux-gnu`, `aarch64-linux-gnu`,
   `riscv64-linux-gnu` (rv64gc, lp64d), `arm64-apple-macos`, `x86_64-apple-macos`,
-  `ARCH-unknown-openbsd|freebsd|netbsd`, `ARCH-w64-mingw32` and
-  `ARCH-linux-android29`. Android is built with the NDK's clang, from
+  `ARCH-unknown-openbsd|freebsd|netbsd`, `ARCH-w64-mingw32`,
+  `ARCH-linux-android29`, `arm64-apple-ios15.0` and
+  `arm64-apple-ios15.0-simulator`. iOS is built on macOS with Xcode's
+  clang and the SDK of the device or of the simulator, through `xcrun
+  --sdk iphoneos|iphonesimulator`, for iOS 15, also fixed; `deox test
+  -target iossimulator/arm64` runs each test in the booted simulator
+  through `xcrun simctl spawn`, which sees this machine's files, with
+  the package's directory given as `$DEOX_TEST_DIR`. Android is built with the NDK's clang, from
   `$ANDROID_NDK_HOME`, for API 29 (Android 10), the first with ELF
   thread-local storage; the level is fixed (docs/mobile.md). Its
   executables and shared libraries link liblog, which a panic's
@@ -5335,6 +5437,8 @@ later steps.
   | `linux/amd64` | natively | run in CI: the whole suite |
   | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
   | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md) |
+  | `linux/386` | from `linux/amd64` (clang, Debian's i686 cross C library and libatomic) | cross-built, and run natively in CI by `TestCrossBuildRuns`, through the cross C library's dynamic linker: the examples' selftests and a panic's trace, under the C backend (docs/targets.md, step 9) |
+  | `linux/arm` | from `linux/amd64` (clang, lld, Debian's armhf cross C library) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: the examples' selftests and a panic's trace, under the C backend, which is the only one that builds for a 32-bit target (docs/targets.md, step 8) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
   | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
   | `none/arm`, `none/riscv32` | from `linux/amd64` (clang, lld, and the bare-metal gcc's libgcc for the host to link) | objects linked with a host of system calls and libgcc and run under qemu's user-mode emulation in CI by `TestFreestanding` (docs/targets.md, step 7) |
@@ -5342,6 +5446,7 @@ later steps.
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
   | `android/arm64`, `android/amd64` | from `linux/amd64` (the NDK's clang) | every example and a shared library built for both, and the tests of every standard package and the examples' selftests run in an x86-64 emulator, in CI; reports without failing the workflow (docs/mobile.md) |
+  | `ios/arm64`, `iossimulator/arm64` | on macOS (Xcode's clang, through `xcrun`) | every example and a static and a shared library built for both, and the tests of every standard package and the examples' selftests run in an iPhone simulator, in CI; reports without failing the workflow (docs/mobile.md) |
   | `darwin/amd64` | not yet | type-checks, and its units compile to objects on a Mac; nothing is linked or run |
   | `linux-musl/arm64`, `linux-musl/riscv64` | from `linux/amd64` (zig cc, with the musl it carries) | cross-built and run under qemu by `TestCrossBuildRuns` where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI |
   | `freebsd/arm64`, `freebsd/riscv64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`); `TestCrossObjects` compiles their objects where clang has the system's headers (`-sysroot`), which CI does not |

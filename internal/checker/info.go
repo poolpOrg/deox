@@ -31,6 +31,10 @@ type Info struct {
 	// (eval.go): the backends emit it as static data, where the
 	// initialiser would have computed it at start-up.
 	Values map[ast.Expr]*Value
+	// Literals holds each constant that took a type through the type's
+	// from_literal (docs/literals.md), with the value its conversion
+	// gave when the program was built.
+	Literals map[ast.Expr]*Literal
 	// Uses resolves identifiers to the object they name.
 	Uses map[*ast.Ident]types.Object
 	// Defs gives the variable declared by a binding pattern or parameter.
@@ -208,6 +212,14 @@ type Info struct {
 	// or a frame registration, behind an entry that checks the stack its
 	// calls may use (docs/effects.md, "Stacks").
 	NoPanicCalls map[*types.Func][]*types.Func
+	// EffectSteps holds, for each function with a body, what its body
+	// does that the effects pass judged, in the order written: the
+	// operations that break an effect and the calls of the package's
+	// functions, which deox check -why prints as a tree.
+	EffectSteps map[*types.Func][]EffectStep
+	// FuncFiles is the file each function of a checked package is
+	// declared in.
+	FuncFiles map[*types.Func]string
 	// IfaceBoxes marks each value used where an interface is wanted:
 	// boxed into an interface value, which allocates the box unless
 	// the value is lent to a borrowed parameter (effects.go). Unlike
@@ -234,6 +246,8 @@ type Info struct {
 	// builds, or to x when the factor is one. It maps a command literal
 	// to the block that builds its Pipeline (cmdlit.go).
 	Erased map[ast.Expr]ast.Expr
+	// Units maps each unit to where it is declared.
+	Units map[*types.UnitSym]*DeclInfo
 	// Warnings are what the checker saw that may be a mistake and is
 	// not an error: the build goes on (SPEC §10, Warnings). The first is the lint
 	// of a cmd literal's interpolation into a shell within (cmdlint.go).
@@ -444,6 +458,7 @@ func newInfo() *Info {
 		Types:         map[ast.Expr]types.Type{},
 		Consts:        map[ast.Expr]*Folded{},
 		Values:        map[ast.Expr]*Value{},
+		Literals:      map[ast.Expr]*Literal{},
 		Uses:          map[*ast.Ident]types.Object{},
 		Defs:          map[ast.Node]*types.Var{},
 		Selections:    map[*ast.SelectorExpr]*Selection{},
@@ -489,6 +504,8 @@ func newInfo() *Info {
 		MapStores:     map[*ast.IndexExpr]*types.Named{},
 		Effects:       map[*types.Func]Effect{},
 		NoPanicCalls:  map[*types.Func][]*types.Func{},
+		EffectSteps:   map[*types.Func][]EffectStep{},
+		FuncFiles:     map[*types.Func]string{},
 		SafeOps:       map[ast.Node]bool{},
 		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Boxes:         map[ast.Expr]*types.Named{},
@@ -496,6 +513,7 @@ func newInfo() *Info {
 		JSExports:     map[*types.Func]string{},
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
+		Units:         map[*types.UnitSym]*DeclInfo{},
 		RingCalls:     map[ast.Expr]*ast.CallExpr{},
 	}
 }

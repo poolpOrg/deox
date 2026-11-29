@@ -1,0 +1,186 @@
+// Loss detection and congestion control (RFC 9002): the round-trip
+// estimate, NewReno's window, and a pacer that spreads the window over
+// the round trip. conn.dx keeps what was sent and calls these; times
+// are nanoseconds, as there.
+
+@build(os != "none" && os != "wasi")
+
+// RFC 9002 §6.1.1 and §6.1.2: a packet is lost three packets or 9/8 of
+// a round trip after one acknowledged after it.
+let packet_threshold: u64 = 3
+let granularity: int = 1000000
+
+// §6.2.2: the round trip assumed before the first sample.
+let initial_rtt: int = 333000000
+
+// §7.6.1: persistent congestion is three probe timeouts of losses.
+let persistent_threshold: int = 3
+
+// The round-trip estimate (§5).
+struct Rtt {
+    latest: int
+    smoothed: int
+    variance: int
+    min: int
+    sampled: bool
+}
+
+fn rtt() -> Rtt {
+    return Rtt{ latest: 0, smoothed: initial_rtt, variance: initial_rtt / 2, min: 0, sampled: false }
+}
+
+// A sample: latest is the time from sending to acknowledgement, and
+// ack_delay what the peer said it waited, already bounded by its
+// max_ack_delay once the handshake is confirmed (§5.3).
+fn (r: mut Rtt) sample(latest: int, ack_delay: int) {
+    r.latest = latest
+    if !r.sampled {
+        r.sampled = true
+        r.min = latest
+        r.smoothed = latest
+        r.variance = latest / 2
+        return
+    }
+    if latest < r.min { r.min = latest }
+    let mut adjusted = latest
+    if latest >= r.min + ack_delay { adjusted = latest - ack_delay }
+    let diff = if r.smoothed > adjusted { r.smoothed - adjusted } else { adjusted - r.smoothed }
+    r.variance = (3 * r.variance + diff) / 4
+    r.smoothed = (7 * r.smoothed + adjusted) / 8
+}
+
+// The probe timeout without backoff or max_ack_delay (§6.2.1).
+fn (r: Rtt) pto() -> int {
+    let v = 4 * r.variance
+    return r.smoothed + (if v > granularity { v } else { granularity })
+}
+
+// How long after a later packet was acknowledged an earlier one is
+// lost (§6.1.2).
+fn (r: Rtt) loss_delay() -> int {
+    let base = if r.latest > r.smoothed { r.latest } else { r.smoothed }
+    let d = base * 9 / 8
+    return if d > granularity { d } else { granularity }
+}
+
+// NewReno (§7): slow start, recovery and congestion avoidance.
+struct NewReno {
+    window: u64
+    ssthresh: u64
+    // Packets sent before this were sent before the last loss: their
+    // loss does not shrink the window again, nor their ack grow it.
+    recovery_start: Option[int]
+    acked_in_ca: u64
+    max_datagram: u64
+}
+
+fn newreno(max_datagram: u64) -> NewReno {
+    return NewReno{ window: initial_window(max_datagram), ssthresh: 0xffffffffffffffff, recovery_start: None, acked_in_ca: 0, max_datagram: max_datagram }
+}
+
+// §7.2: ten datagrams, or 14720 bytes and two datagrams at least.
+fn initial_window(d: u64) -> u64 {
+    let ten = 10 * d
+    let floor = if 14720 > 2 * d { 14720 } else { 2 * d }
+    return if ten < floor { ten } else { floor }
+}
+
+fn (c: NewReno) minimum() -> u64 {
+    return 2 * c.max_datagram
+}
+
+fn (c: NewReno) in_recovery(sent_time: int) -> bool {
+    return match c.recovery_start {
+        Some(t) => sent_time <= t
+        None    => false
+    }
+}
+
+fn (c: mut NewReno) on_acked(bytes: u64, sent_time: int) {
+    if c.in_recovery(sent_time) { return }
+    if c.window < c.ssthresh {
+        c.window += bytes
+        return
+    }
+    // One datagram a window's worth acknowledged (§7.3.3).
+    c.acked_in_ca += bytes
+    if c.acked_in_ca >= c.window {
+        c.acked_in_ca -= c.window
+        c.window += c.max_datagram
+    }
+}
+
+// A loss of a packet sent at sent_time, seen at now.
+fn (c: mut NewReno) on_lost(sent_time: int, now: int) {
+    if c.in_recovery(sent_time) { return }
+    c.recovery_start = Some(now)
+    c.ssthresh = c.window / 2
+    if c.ssthresh < c.minimum() { c.ssthresh = c.minimum() }
+    c.window = c.ssthresh
+    c.acked_in_ca = 0
+}
+
+fn (c: mut NewReno) on_persistent_congestion() {
+    c.window = c.minimum()
+    c.recovery_start = None
+    c.acked_in_ca = 0
+}
+
+// The pacer (§7.7): the window spread over the round trip at 5/4 of
+// its rate, with a burst of ten datagrams allowed.
+struct Pacer {
+    tokens: u64
+    last: int
+}
+
+fn pacer() -> Pacer {
+    return Pacer{ tokens: 0, last: 0 }
+}
+
+fn (p: Pacer) burst(c: NewReno) -> u64 {
+    let b = 10 * c.max_datagram
+    return if b < c.window { b } else { c.window }
+}
+
+fn (p: mut Pacer) refill(c: NewReno, r: Rtt, now: int) {
+    if now <= p.last { return }
+    let srtt = if r.smoothed > 0 { r.smoothed } else { 1 }
+    let add = ((now - p.last) as u64) * c.window * 5 / 4 / srtt as u64
+    // Under a byte, the time is kept for the next refill.
+    if add == 0 { return }
+    p.tokens += add
+    if p.tokens > p.burst(c) { p.tokens = p.burst(c) }
+    p.last = now
+}
+
+// When a datagram of size bytes may go: now, or later.
+fn (p: Pacer) next(c: NewReno, r: Rtt, now: int, size: u64) -> int {
+    if p.tokens >= size { return now }
+    let srtt = if r.smoothed > 0 { r.smoothed } else { 1 }
+    let rate = c.window * 5 / 4
+    let wait = ((size - p.tokens) * srtt as u64 / (if rate > 0 { rate } else { 1 })) as int
+    return now + (if wait > 0 { wait } else { 1 })
+}
+
+fn (p: mut Pacer) spend(size: u64) {
+    p.tokens = if p.tokens > size { p.tokens - size } else { 0 }
+}
+
+/// What a connection's recovery did, for its tests and for a person
+/// who wants to know.
+struct Stats {
+    /// Packets declared lost by packet threshold and by time threshold.
+    lost_by_packets: u64
+    lost_by_time: u64
+    /// Probe timeouts that fired.
+    ptos: u64
+    /// Times persistent congestion collapsed the window.
+    persistent: u64
+    /// Datagrams sent and received.
+    sent: u64
+    received: u64
+}
+
+fn stats() -> Stats {
+    return Stats{ lost_by_packets: 0, lost_by_time: 0, ptos: 0, persistent: 0, sent: 0, received: 0 }
+}

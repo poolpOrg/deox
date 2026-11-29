@@ -105,10 +105,15 @@ func TestClones(t *testing.T) {
 				t.Fatalf("deox build: exit %d\n%s%s", code, out, errs)
 			}
 			// x86-64-v1, v2, v3 and whatever qemu has at most.
+			// The output is stdout's alone: qemu's TCG warns on stderr
+			// of the features of a model it lacks, Haswell's TSX.
 			for _, cpu := range []string{"qemu64", "Nehalem", "Haswell", "max"} {
-				out, err := exec.Command(emu, "-cpu", cpu, bin).CombinedOutput()
+				var stderr strings.Builder
+				cmd := exec.Command(emu, "-cpu", cpu, bin)
+				cmd.Stderr = &stderr
+				out, err := cmd.Output()
 				if err != nil || string(out) != want {
-					t.Errorf("under -cpu %s (%v):\n%s\nwant:\n%s", cpu, err, out, want)
+					t.Errorf("under -cpu %s (%v):\n%s%s\nwant:\n%s", cpu, err, out, stderr.String(), want)
 				}
 			}
 		})

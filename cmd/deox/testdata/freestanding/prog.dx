@@ -1,11 +1,22 @@
 // A program for a freestanding build (cmd/deox/free_test.go): strings,
 // a map, a list, JSON read and written, floats read and written, the
-// exact half of math, a destructor that a panic runs, and an overflow
-// that the host is told about.
+// exact half of math, a destructor that a panic runs, an overflow that
+// the host is told about, and an interrupt's handler, which the host
+// calls on its own stack before the program starts.
 
+import "crypto/sha256"
 import "encoding/json"
 import "math"
 import "strings"
+
+// What an interrupt runs can neither panic, which would be a crash, nor
+// park; it calls what std/crypto/sha256 declares @realtime, and the
+// build reports the stack it needs (docs/effects.md, step 9).
+@export("on_tick") @nopanic @noblock
+fn on_tick(n: u64) -> u64 {
+    let h = sha256.new()
+    return u64.wrapping_add(n, h.block_size() as u64)
+}
 
 struct Guard {
     name: string

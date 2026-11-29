@@ -1,6 +1,8 @@
 // Snippets for the "Kernel and embedded developers" section of
 // personas.html. htdocs/check.py runs `deox check` on this file.
 
+import "volatile"
+
 /// An x86-64 page-table entry: one u64, its fields bit ranges from bit 0.
 @bits(u64) @size(8) struct Pte {
     present: bool
@@ -33,4 +35,24 @@ fn checksum(xs: []u8) -> u32 {
 fn main() {
     let e = map(0x7654_3000)
     print(f"{e.bits()} {e.frame} {checksum([1, 2, 3])}")
+}
+
+/// The PL011 UART of qemu's arm64 virt machine: each register says how
+/// it may be used, and every access is a volatile one.
+@mmio @size(0x34) struct Pl011 {
+    @rw dr: u32
+    @rw rsr: u32
+    _: [16]u8
+    @ro @offset(0x18) fr: u32
+    _: [20]u8
+    @rw @offset(0x30) cr: u32
+}
+
+fn console() -> volatile.Regs[Pl011] {
+    unsafe { return volatile.at[Pl011](0x0900_0000) }  // the one claim: a PL011 is mapped here
+}
+
+fn put(uart: volatile.Regs[Pl011], b: u8) {
+    while uart.fr.read() & 0x20 != 0 { }  // transmit FIFO full
+    uart.dr.write(b as u32)
 }

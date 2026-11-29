@@ -641,44 +641,118 @@ fn main() {
 	}
 }
 
-// TestConstHeap runs evalheap.dx, whose strings, lists and box the
-// compiler computed and froze into static data (docs/consteval.md,
-// step 5), under AddressSanitizer's leak checker: reading, copying and
-// iterating over them leaks nothing and frees nothing static.
-func TestConstHeap(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the runtime under a sanitizer")
-	}
-	dir := t.TempDir()
-	src, err := os.ReadFile("../../internal/checker/testdata/ok/evalheap.dx")
-	if err != nil {
+// TestExpandConst prints the value the compiler computed for a const
+// (docs/consteval.md, step 6): a table of the standard library, and a
+// struct, an enum, a string and a tuple of a program's own, each as a
+// literal that deox check accepts back, with the same value.
+func TestExpandConst(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Point {
+    x: i32
+    name: string
+}
+
+enum Shape {
+    Dot
+    Square(side: u8)
+}
+
+fn make() -> (Point, Shape, [3]bool) {
+    return (Point{ x: -4, name: "a\"b\\c\n" }, Shape.Square(side: 9), [true, false, true])
+}
+
+const made: (Point, Shape, [3]bool) = make()
+let later: int = 3
+
+fn main() {
+    print(made.0.name)
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "main.dx"), src, 0o644); err != nil {
+	const want = "const made: (Point, Shape, [3]bool) = (Point{ x: -4, name: \"a\\\"b\\\\c\\n\" }, Shape.Square(side: 9), [true, false, true])\n"
+	out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", "made")
+	if code != 0 || out != want {
+		t.Fatalf("deox expand main.dx made: exit %d\n%s\nwant:\n%s%s", code, out, want, errs)
+	}
+	// Written back in place of the call, the program is the same.
+	back := strings.Replace(src, "const made: (Point, Shape, [3]bool) = make()\n", out, 1)
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(back), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(dir, "prog")
+	if again, errs, code := cli(t, cache, dir, "", "expand", "main.dx", "made"); code != 0 || again != want {
+		t.Errorf("the expansion written back: exit %d\n%s%s", code, again, errs)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "expand", "main.dx", "later"); code != 1 || !strings.Contains(errs, "later is a let") {
+		t.Errorf("deox expand of a let: exit %d\n%s", code, errs)
+	}
 	std, err := filepath.Abs("../../std")
 	if err != nil {
 		t.Fatal(err)
 	}
-	build := exec.Command(driver(t), "build", "-o", bin, "main.dx")
-	build.Dir = dir
-	build.Env = append(os.Environ(), "DEOX_CACHE="+t.TempDir(), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address")
-	if bout, err := build.CombinedOutput(); err != nil {
-		if strings.Contains(string(bout), "asan") || strings.Contains(string(bout), "sanitize") {
-			t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", bout)
-		}
-		t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
+	// std/hash as the standard library's own, from this tree.
+	t.Setenv("DEOX_STD", std)
+	out, errs, code = cli(t, cache, dir, "", "expand", filepath.Join(std, "hash"), "crc32_of")
+	if code != 0 || !strings.HasPrefix(out, "const crc32_of: [256]u32 = [\n    0, 1996959894, 3993919788,") || !strings.Contains(out, " 755167117,\n]\n") {
+		t.Fatalf("deox expand std/hash crc32_of: exit %d\n%.300s%s", code, out, errs)
 	}
-	run := exec.Command(bin)
-	run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
-	rout, err := run.CombinedOutput()
-	if strings.Contains(string(rout), "detect_leaks is not supported") {
-		t.Skip("this platform has no leak checker")
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(out+"\nfn main() {\n    print(f\"{crc32_of[255]}\")\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if err != nil || !strings.HasSuffix(string(rout), "7 seven seven\n") {
-		t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
+	if got, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || got != "755167117\n" {
+		t.Errorf("the table written out: exit %d\n%s%s", code, got, errs)
+	}
+}
+
+// TestConstHeap runs evalheap.dx, whose strings, lists and box the
+// compiler computed and froze into static data (docs/consteval.md,
+// step 5), and literalvalues.dx, whose literals of library types the
+// compiler converted (docs/literals.md, step 4), a bigint's list among
+// them copied from static data in a loop, under AddressSanitizer's
+// leak checker: reading, copying and iterating over them leaks nothing
+// and frees nothing static.
+func TestConstHeap(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	for _, c := range []struct{ file, last string }{
+		{"evalheap.dx", "7 seven seven\n"},
+		{"literalvalues.dx", "deox\n"},
+	} {
+		t.Run(c.file, func(t *testing.T) {
+			dir := t.TempDir()
+			src, err := os.ReadFile("../../internal/checker/testdata/ok/" + c.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "main.dx"), src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(dir, "prog")
+			std, err := filepath.Abs("../../std")
+			if err != nil {
+				t.Fatal(err)
+			}
+			build := exec.Command(driver(t), "build", "-o", bin, "main.dx")
+			build.Dir = dir
+			build.Env = append(os.Environ(), "DEOX_CACHE="+t.TempDir(), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address")
+			if bout, err := build.CombinedOutput(); err != nil {
+				if strings.Contains(string(bout), "asan") || strings.Contains(string(bout), "sanitize") {
+					t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", bout)
+				}
+				t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
+			}
+			run := exec.Command(bin)
+			run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+			rout, err := run.CombinedOutput()
+			if strings.Contains(string(rout), "detect_leaks is not supported") {
+				t.Skip("this platform has no leak checker")
+			}
+			if err != nil || !strings.HasSuffix(string(rout), c.last) {
+				t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
+			}
+		})
 	}
 }
 
@@ -995,5 +1069,84 @@ fn main() {
 	}
 	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "true\n" {
 		t.Errorf("deox run: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestEffectsCommands checks deox check -why, the tree of what breaks an
+// effect in a function's reach, under the calls that reach it, and a
+// function that keeps it; and deox fix -effects, the strongest effects
+// the checker infers written before each pub function, with -n listing
+// them, what is written checking clean, and a second run having nothing
+// to do (docs/effects.md, step 8).
+func TestEffectsCommands(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	const src = `// A mixer.
+import "strings"
+
+/// Renders.
+pub fn render(out: mut List[int], names: List[string]) -> size {
+    voice(&out)
+    return strings.join(names, ",").len()
+}
+
+fn voice(out: mut List[int]) {
+    out.push(1)
+}
+
+/// Scales.
+pub fn scale(x: f32) -> f32 { return x * 0.5 }
+
+/// Waits.
+pub fn wait(ch: chan int) -> int { return <-ch or 0 }
+`
+	if err := os.MkdirAll(filepath.Join(dir, "mix"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "mix", "mix.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const tree = `render  mix/mix.dx:5
+  voice  mix/mix.dx:6
+    mix/mix.dx:11  calls List.push, and a push may grow the list
+  mix/mix.dx:7  calls strings.join, a builtin that is not declared @noalloc
+  mix/mix.dx:7  drops the string the call returns, and releasing it may free it
+`
+	if out, errs, code := cli(t, cache, dir, "", "check", "-why", "noalloc", "mix", "render"); code != 0 || out != tree {
+		t.Errorf("deox check -why noalloc mix render: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "check", "-why", "noalloc", "mix", "scale"); code != 0 || out != "scale keeps @noalloc\n" {
+		t.Errorf("deox check -why noalloc mix scale: exit %d\n%s%s", code, out, errs)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "check", "-why", "fast", "mix", "scale"); code != 2 || !strings.Contains(errs, "fast is not an effect") {
+		t.Errorf("deox check -why fast: exit %d\n%s", code, errs)
+	}
+	const notes = `mix/mix.dx:5: render is @noblock
+mix/mix.dx:15: scale is @realtime
+mix/mix.dx:18: wait is @nopanic
+`
+	if out, errs, code := cli(t, cache, dir, "", "fix", "-n", "-effects", "mix"); code != 1 || out != notes {
+		t.Errorf("deox fix -n -effects: exit %d\n%s%s", code, out, errs)
+	}
+	if now, _ := os.ReadFile(path); string(now) != src {
+		t.Fatal("deox fix -n -effects wrote the file")
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "-effects", "mix"); code != 0 || out != notes {
+		t.Errorf("deox fix -effects: exit %d\n%s%s", code, out, errs)
+	}
+	now, _ := os.ReadFile(path)
+	for _, want := range []string{"/// Renders.\n@noblock\npub fn render(", "/// Scales.\n@realtime\npub fn scale(", "/// Waits.\n@nopanic\npub fn wait("} {
+		if !strings.Contains(string(now), want) {
+			t.Errorf("no %q in what deox fix -effects wrote:\n%s", want, now)
+		}
+	}
+	if strings.Contains(string(now), "fn voice") && strings.Contains(string(now), "@noblock\nfn voice") {
+		t.Errorf("deox fix -effects wrote on a function that is not pub:\n%s", now)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "check", "mix"); code != 0 {
+		t.Errorf("what deox fix -effects wrote does not check: exit %d\n%s%s", code, out, errs)
+	}
+	if out, _, code := cli(t, cache, dir, "", "fix", "-n", "-effects", "mix"); code != 0 || out != "" {
+		t.Errorf("a second deox fix -n -effects: exit %d\n%s", code, out)
 	}
 }

@@ -22,7 +22,10 @@ var two128 = new(big.Int).Lsh(big.NewInt(1), 128)
 
 // wideKindOf is the kind of i128 and u128.
 func wideKindOf(t types.Type) (intKind, bool) {
-	if t == nil || types.IsSecret(t) {
+	if e := types.SecretElem(t); e != nil {
+		t = e
+	}
+	if t == nil {
 		return intKind{}, false
 	}
 	b, ok := types.Underlying(t).(*types.Basic)

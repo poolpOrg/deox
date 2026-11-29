@@ -48,6 +48,7 @@ pub enum Error {
 }
 
 /// The error as one line.
+@noblock
 pub fn (e: Error) message() -> string {
     return match e {
         KeyLength(got) => f"a Poly1305 key is {key_size} bytes, not {got}"
@@ -81,6 +82,7 @@ pub struct Mac {
 
 /// A fresh authenticator under a 32-byte key. The key must be used for
 /// one message only.
+@noalloc @noblock
 pub fn new(key: string) -> Result[Mac, Error] {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     let t0 = word(key, 0)
@@ -152,6 +154,7 @@ fn absorb(h: mut [3]Secret[u64], r: [3]Secret[u64], t0: Secret[u64], t1: Secret[
 }
 
 /// Feeds data to the authenticator.
+@noalloc @noblock
 pub fn (m: mut Mac) update(data: string) {
     let n = data.len()
     let mut at: size = 0
@@ -184,6 +187,7 @@ fn buf_word(b: [16]Secret[u8], at: size) -> Secret[u64] {
 }
 
 /// update, as the io.Writer interface spells it.
+@noalloc @noblock
 pub fn (m: mut Mac) write(data: string) -> Result[(), io.Error] {
     m.update(data)
     return Ok

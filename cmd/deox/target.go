@@ -53,7 +53,8 @@ type toolchain struct {
 	cross bool
 	// kind says how the compiler was chosen: "native", "cc" ($CC taken
 	// as a cross compiler for the target), "mingw" (the mingw-w64 gcc
-	// for a Windows target), "ndk" (the Android NDK's clang), "clang"
+	// for a Windows target), "ndk" (the Android NDK's clang), "xcode"
+	// (Xcode's clang and an iOS SDK, through xcrun), "clang"
 	// or "zig" (for this machine too, when it has no C compiler).
 	kind string
 	// cc is the compiler and the arguments that make it build for the
@@ -114,7 +115,8 @@ func targetFromEnv(getenv func(string) string) (target.Target, error) {
 // installed, before zig and clang.
 //
 // Android is built with the NDK's clang, from $ANDROID_NDK_HOME, which
-// carries the target's sysroot; zig carries none.
+// carries the target's sysroot, and iOS with Xcode's, through xcrun and
+// the SDK it names; zig carries neither.
 func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 	t = t.Resolve()
 	clang := e.getenv("DEOX_CLANG")
@@ -170,6 +172,10 @@ func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 		} else if sysroot != "" {
 			tc.cc = append(tc.cc, "--sysroot="+sysroot)
 		}
+	case t.IsOS("ios"):
+		tc.kind = "xcode"
+		tc.cc = append([]string{"xcrun", "--sdk", iosSDK(t)}, clangFor("clang")...)
+		tc.ir = tc.cc
 	case t.OS == "android":
 		tc.kind = "ndk"
 		tc.cc = clangFor(ndkClang(e))
@@ -187,6 +193,15 @@ func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 		tc.link = lldFor(t, e)
 	}
 	return tc
+}
+
+// iosSDK is the SDK xcrun builds for t with: the device's or the
+// simulator's.
+func iosSDK(t target.Target) string {
+	if t.Resolve().OS == "iossimulator" {
+		return "iphonesimulator"
+	}
+	return "iphoneos"
 }
 
 // ndkClang is the clang of the NDK at $ANDROID_NDK_HOME, which links
@@ -235,9 +250,11 @@ func lldFor(t target.Target, e toolEnv) []string {
 // (bench/RESULTS.md).
 func (tc toolchain) needsFramePointers() bool {
 	t := tc.target
-	if t.Arch == "riscv64" {
+	if t.Arch == "riscv64" || t.Arch == "arm" || t.Arch == "386" {
 		// The C compiler omits them there at -O2, and the runtime walks
-		// RISC-V's frame records (docs/targets.md).
+		// the frame records: RISC-V's, clang's in Thumb code, r7 at the
+		// saved r7 and the return address, and i386's ebp chain
+		// (docs/targets.md).
 		return true
 	}
 	if t.Arch != "amd64" || t.OS == "darwin" {
@@ -269,6 +286,61 @@ func (tc toolchain) isGlibc() bool {
 	return err != nil || !strings.Contains(string(out), "dx_not_glibc")
 }
 
+// withCCHeaders gives the IR's clang the C library headers of a $CC
+// that is a gcc, which the LLVM backend's C unit is compiled against as
+// the C backend's is: clang for linux-musl reads the host's glibc
+// headers unless told otherwise, and with musl-gcc the unit then calls
+// glibc's __fprintf_chk. They are the directories the gcc searches but
+// its own, whose intrinsics clang does not read. Unchanged when $CC is
+// a clang, or when the gcc cannot be asked.
+func (tc toolchain) withCCHeaders() toolchain {
+	if tc.kind != "cc" {
+		return tc
+	}
+	own := map[string]bool{}
+	for _, d := range []string{"include", "include-fixed"} {
+		out, err := exec.Command(tc.cc[0], append(append([]string{}, tc.cc[1:]...), "-print-file-name="+d)...).Output()
+		if err == nil {
+			own[filepath.Clean(strings.TrimSpace(string(out)))] = true
+		}
+	}
+	cmd := exec.Command(tc.cc[0], append(append([]string{}, tc.cc[1:]...), "-E", "-v", "-x", "c", "-")...)
+	cmd.Stdin = strings.NewReader("")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return tc
+	}
+	dirs := ccIncludeDirs(string(out), own)
+	if len(dirs) == 0 {
+		return tc
+	}
+	// Unused, and said so, where it compiles the IR itself.
+	tc.ir = append(append([]string{}, tc.ir...), "-Wno-unused-command-line-argument", "-nostdlibinc")
+	for _, d := range dirs {
+		tc.ir = append(tc.ir, "-isystem", d)
+	}
+	return tc
+}
+
+// ccIncludeDirs reads the #include <...> search list that gcc -v
+// prints, without the directories in own.
+func ccIncludeDirs(out string, own map[string]bool) []string {
+	_, list, ok := strings.Cut(out, "#include <...> search starts here:\n")
+	if !ok {
+		return nil
+	}
+	list, _, _ = strings.Cut(list, "End of search list.")
+	var dirs []string
+	for _, line := range strings.Split(list, "\n") {
+		d := strings.TrimSpace(line)
+		if d == "" || own[filepath.Clean(d)] {
+			continue
+		}
+		dirs = append(dirs, filepath.Clean(d))
+	}
+	return dirs
+}
+
 // headerProbe is a C file that compiles only against the C library
 // headers of t: the ones the runtime needs must exist, and they must be
 // the target's own. A clang with no sysroot reads the host's
@@ -285,6 +357,12 @@ func headerProbe(t target.Target) string {
 		fmt.Fprintf(&b, "#if !(%s)\n#error \"deox-probe: these are not the C headers of %s\"\n#endif\n", cond, what)
 	}
 	switch t.OS {
+	case "ios":
+		b.WriteString("#include <TargetConditionals.h>\n")
+		want("TARGET_OS_IOS && !TARGET_OS_SIMULATOR", "iOS")
+	case "iossimulator":
+		b.WriteString("#include <TargetConditionals.h>\n")
+		want("TARGET_OS_IOS && TARGET_OS_SIMULATOR", "the iOS simulator")
 	case "android":
 		want(fmt.Sprintf("defined(__BIONIC__) && __ANDROID_API__ == %d", target.AndroidAPI), fmt.Sprintf("Android API %d", target.AndroidAPI))
 	case "linux":
@@ -321,6 +399,12 @@ func (tc toolchain) preflight(dir string) error {
 	}
 	if !tc.cross {
 		return nil
+	}
+	if tc.kind == "xcode" {
+		sdk := iosSDK(tc.target)
+		if err := exec.Command("xcrun", "--sdk", sdk, "--show-sdk-path").Run(); err != nil {
+			return fmt.Errorf("cannot build for %s: it is built with Xcode's clang and its %s SDK, which `xcrun --sdk %s --show-sdk-path` does not find (%v); install Xcode, since the Command Line Tools have no iOS SDK, and its iOS platform (`xcodebuild -downloadPlatform iOS`), and select it (`sudo xcode-select -s /Applications/Xcode.app`)", tc.target, sdk, sdk, err)
+		}
 	}
 	if tc.kind == "ndk" && tc.cc[0] == "" {
 		return fmt.Errorf("cannot build for %s: it is built with the Android NDK's clang, and $ANDROID_NDK_HOME is not set; set it to the NDK's directory (Android Studio's SDK Manager installs it as ndk/VERSION under the SDK, ~/Library/Android/sdk on macOS and ~/Android/Sdk on Linux; or `sdkmanager \"ndk;27.2.12479018\"`)", tc.target)
@@ -453,6 +537,10 @@ func (tc toolchain) explain(stage string, runErr error, out string) string {
 func (tc toolchain) howTo() string {
 	t := tc.target
 	var b strings.Builder
+	if t.IsOS("ios") {
+		fmt.Fprintf(&b, "%s is built on macOS with Xcode's clang and its %s SDK, through xcrun: install Xcode (the Command Line Tools have no iOS SDK) and its iOS platform (`xcodebuild -downloadPlatform iOS`).\n", t, iosSDK(t))
+		return b.String()
+	}
 	if t.OS == "android" {
 		fmt.Fprintf(&b, "Android is built with the NDK's clang, at $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/%s-x86_64/bin: set $ANDROID_NDK_HOME to an NDK of r23 or later (Android Studio's SDK Manager installs one as ndk/VERSION under the SDK), or $CC to a clang that carries the NDK's sysroot.\n", runtime.GOOS)
 		return b.String()
@@ -467,6 +555,9 @@ func (tc toolchain) howTo() string {
 		deb := "arm64"
 		if t.Arch == "amd64" || t.Arch == "riscv64" {
 			deb = t.Arch
+		}
+		if t.Arch == "arm" {
+			deb = "armhf"
 		}
 		fmt.Fprintf(&b, "  - on Debian or Ubuntu, install the cross packages clang looks for by itself: gcc-%s, or only its libc6-dev-%s-cross and libgcc-13-dev-%s-cross, and lld to link;\n", strings.ReplaceAll(t.Triple(), "_", "-"), deb, deb)
 		fmt.Fprintf(&b, "  - set $CC to a cross compiler for the target, such as %s-gcc.\n", t.Triple())
