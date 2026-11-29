@@ -1,11 +1,11 @@
 # Checked effects: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 7 of "How it
+Status: a sketch, being built step by step. Steps 1 to 8 of "How it
 would be built", the attributes with the inference of `@noblock`,
 `@noalloc`, `@nopanic` and `@realtime`, the sanitizer, generics,
-function values and interfaces, and foreign functions, are done, and
-their *Done* paragraphs say what was built and how it is tested;
-steps 8 and 9 are not built. It is
+function values and interfaces, foreign functions, and `deox check
+-why` with `deox fix -effects`, are done, and their *Done* paragraphs
+say what was built and how it is tested; step 9 is not built. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -629,6 +629,29 @@ Each step stands alone, with its own test:
 8. **`deox check -why` and `deox fix -effects`.** In cmd/deox. Test:
    cmd/deox's CLI tests print the tree for a fixture and write the
    attributes a package's `pub` functions could carry.
+
+   *Done.* The effects pass keeps what it judged of each function in
+   `Info.EffectSteps`, the operations that break an effect and the
+   calls of the package's functions in the order written, and the file
+   of each in `Info.FuncFiles`. `deox check -why EFFECT PATH NAME`
+   (`cmd/deox/effectscmd.go`) checks the package, finds `NAME`, a
+   function or `Type.method`, and prints the tree: the function at its
+   declaration, under it each call of a function of the package that
+   does not keep the effect, at the call, and each operation that
+   breaks it, at its line, with what it does. A function that keeps
+   the effect says so, and one that is not there is named with those
+   that are. A call of another package's function is a leaf, the
+   undeclared callee named, as the error names it. `deox fix -effects`
+   writes, on its own line before each `pub` function with a body
+   outside the test files, the strongest effects inference finds and
+   the declaration does not say, `@realtime`, or `@nopanic` or
+   `@noalloc` and `@noblock`, at the declaration's indentation; `-n`
+   and `-d` list and diff as for `deox fix`. Tested by
+   `TestEffectsCommands` in cmd/deox: the tree of a renderer that
+   pushes through a helper and joins strings, a function that keeps
+   `@noalloc`, an effect that is not one refused; the three attributes
+   written on three `pub` functions and none on the private one, what
+   is written checking, and a second run with nothing to do.
 9. **The standard library annotated.** The computation packages
    (`sha256`, `chacha20`, `poly1305`, `curve25519`, `binary`,
    `zstd`'s decoder core) carry the effects they keep, and a

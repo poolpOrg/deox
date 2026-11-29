@@ -34,7 +34,7 @@ var commands = []command{
 	{name: "tokens", args: "FILE", lines: []string{"print the token stream"}},
 	{name: "parse", args: "FILE", lines: []string{"print the syntax tree"}},
 	{name: "check", args: "PATH", lines: []string{"type-check the package at PATH (a file or a directory)"},
-		flags: []string{"-target", "-sysroot"}, long: targetHelp},
+		flags: []string{"-target", "-sysroot"}, long: "usage: deox check [-target OS/ARCH] [-sysroot DIR] PATH\n       deox check -why noblock|noalloc|nopanic|realtime PATH NAME\n\n-why prints why the function NAME of the package at PATH (fn, or Type.method) does not keep the\neffect (docs/effects.md): every operation in its reach that breaks it, under the calls that\nreach it, each at its file and line.\n\n" + targetHelp},
 	{name: "emit", args: "PATH", lines: []string{"print the generated C"},
 		flags: []string{"-backend=c", "-backend=llvm", "-target", "-sysroot"}, long: targetHelp},
 	{name: "build", args: "PATH", lines: []string{
@@ -64,8 +64,8 @@ var commands = []command{
 		flags: []string{"-l", "-check", "-d"},
 		long:  "usage: deox fmt [-l|-check|-d] PATH...\n       deox fmt -\n\n-l (or -check) lists the files that are not in the canonical style and changes nothing; -d prints\nthe change to each as a unified diff. Both exit with status 1 when any file would change, so\neither is the check of a commit hook or of CI. `deox fmt -` reads a file from standard input and\nwrites it formatted to standard output; a syntax error goes to standard error with status 1 and\nnothing is written."},
 	{name: "fix", args: "PATH...", lines: []string{"make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR"},
-		flags: []string{"-n", "-d"},
-		long:  "usage: deox fix [-n|-d] PATH...\n       deox fix [-n|-d] DIR/...\n\nChecks each package and makes the changes its errors call for when there is one change to make:\nlet mut for var and for a bare mut, mut on a let that is changed, & on an argument to a mut\nparameter, .copy() on a borrow that must be owned, the import of the one package a name can\nmean, the removal of an import nothing uses, and others the messages spell out. Then it checks\nagain, until a round fixes nothing, and writes the files. A line is printed for each fix.\nA choice, such as the arms a match lacks, is left to an editor, which offers it as a quick fix.\n\n-n lists the fixes and -d prints them as a unified diff; neither writes, and both exit with\nstatus 1 when there is anything to fix. Only the files of the packages named are changed."},
+		flags: []string{"-n", "-d", "-effects"},
+		long:  "usage: deox fix [-n|-d] [-effects] PATH...\n       deox fix [-n|-d] [-effects] DIR/...\n\n-effects writes instead, before each pub function, the checked effects the checker infers for it\n(docs/effects.md): @realtime, or @nopanic or @noalloc and @noblock, the strongest that hold. A\nfunction of another package keeps only what it declares, so this is what makes them its API.\n\nChecks each package and makes the changes its errors call for when there is one change to make:\nlet mut for var and for a bare mut, mut on a let that is changed, & on an argument to a mut\nparameter, .copy() on a borrow that must be owned, the import of the one package a name can\nmean, the removal of an import nothing uses, and others the messages spell out. Then it checks\nagain, until a round fixes nothing, and writes the files. A line is printed for each fix.\nA choice, such as the arms a match lacks, is left to an editor, which offers it as a quick fix.\n\n-n lists the fixes and -d prints them as a unified diff; neither writes, and both exit with\nstatus 1 when there is anything to fix. Only the files of the packages named are changed."},
 	{name: "bind", args: "HEADER", lines: []string{"print the deoxlang declarations of a C header, read by clang: functions, structs, types, constants"},
 		flags: []string{"-l", "-prefix", "-all", "-effects", "-I", "-D", "-o"},
 		long:  "usage: deox bind [-l LIB] [-prefix NAME] [-all] [-effects] [-dir DIR] [-I DIR] [-D NAME[=VALUE]] [-o FILE] HEADER\n\nclang reads the header ($DEOX_CLANG, else clang on PATH) and what it declares, with the headers\nunder a directory named after it (foo/ for foo.h), is written as deoxlang: extern \"c\" functions, @c structs, named types over the ffi\npackage's, enums as a type and constants, unions as their bytes, bit-fields as @bits structs, and\nthe macros whose value, as written or as expanded, is a number, a string or a constant expression\nof the others. What they use from other headers is written too. What deoxlang cannot say, a long\ndouble, an inline function, is left out with a comment that says why.\n\n-l LIB adds link \"LIB\"; -prefix NAME binds only the names that start with NAME; -dir DIR binds\nthe headers under DIR as well, for an umbrella header such as SDL3/SDL.h; -all binds\nwhat every header declares, the system's too. -effects writes, commented above each function,\nthe checked effects it may be declared with (docs/effects.md), for its author to keep those the\nlibrary promises: a C function keeps none until it is declared with it. -I and -D go to clang. -o FILE writes the file\ninstead of printing it. The result is formatted and meant to be edited: a pointer that is a\nbuffer, an int that is a bool or a flag set, a struct that should be opaque are for its author\nto say."},
@@ -269,6 +269,10 @@ func dispatch(args []string) (int, bool) {
 		return formatCommand(rest, os.Stdin, os.Stdout, os.Stderr), true
 	case "fix":
 		return fixCommand(rest, os.Stdout, os.Stderr), true
+	case "check":
+		if len(rest) > 0 && rest[0] == "-why" {
+			return whyCommand(rest[1:], os.Stdout, os.Stderr), true
+		}
 	case "bind":
 		return bindCommand(rest, os.Stdout, os.Stderr), true
 	case "web":
