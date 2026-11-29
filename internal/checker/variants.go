@@ -14,11 +14,14 @@ import (
 // x is another variant; and v{ for p in fields[v] { p: value } } makes
 // the variant, as a literal a loop fills makes a struct.
 
-// VariantOp is a use of a variant handle: v.name, v.index or v.is(x).
+// VariantOp is a use of a variant handle: v.name, v.index, v.is(x) or
+// v.tag(KEY).
 type VariantOp struct {
-	Op     string     // "name", "index" or "is"
+	Op     string     // "name", "index", "is" or "tag"
 	Handle *types.Var // v
 	Arg    ast.Expr   // x, for is
+	Key    string     // KEY, for tag
+	Type   types.Type // Option[string], for tag
 }
 
 // checkVariantsArg checks a type argument against a variants[...] bound:
@@ -137,16 +140,19 @@ func (c *Checker) variantSelector(e *ast.SelectorExpr) (*operand, bool) {
 		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}, true
 	case "is":
 		c.errorf(e.At, "%s.is is called: %s.is(x) is whether x is that variant", v.Name(), v.Name())
+	case "tag":
+		c.errorf(e.At, "%s.tag is called: %s.tag(\"proto\") is the variant's proto tag, if it has one", v.Name(), v.Name())
 	default:
-		c.errorf(e.At, "a variant handle has name, index and is(x), not %s; its fields are walked with for p in fields[%s]", e.Sel, v.Name())
+		c.errorf(e.At, "a variant handle has name, index, is(x) and tag(key), not %s; its fields are walked with for p in fields[%s]", e.Sel, v.Name())
 	}
 	return c.invalidOp(e.At), true
 }
 
-// variantIs checks v.is(x): whether x, a T, is the round's variant.
+// variantIs checks v.is(x): whether x, a T, is the round's variant;
+// and v.tag(KEY).
 func (c *Checker) variantIs(e *ast.CallExpr) (*operand, bool) {
 	sel, ok := e.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel != "is" {
+	if !ok || sel.Sel != "is" && sel.Sel != "tag" {
 		return nil, false
 	}
 	v, h := c.variantHandle(sel.X)
@@ -155,6 +161,9 @@ func (c *Checker) variantIs(e *ast.CallExpr) (*operand, bool) {
 	}
 	if !c.handleHere(v, e.At) {
 		return c.invalidOp(e.At), true
+	}
+	if sel.Sel == "tag" {
+		return c.variantTag(e, v), true
 	}
 	if len(e.Args) != 1 || e.Args[0].Name != "" {
 		c.errorf(e.At, "%s.is takes the value it tests: %s.is(x)", v.Name(), v.Name())
@@ -170,6 +179,22 @@ func (c *Checker) variantIs(e *ast.CallExpr) (*operand, bool) {
 	}
 	c.info.VariantOps[e] = &VariantOp{Op: "is", Handle: v, Arg: e.Args[0].Value}
 	return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}, true
+}
+
+// variantTag checks v.tag(KEY): the value of the round's variant's KEY
+// tag, an Option[string] the build fixes, as f.tag(KEY) is a field's.
+func (c *Checker) variantTag(e *ast.CallExpr, v *types.Var) *operand {
+	key, ok := "", len(e.Args) == 1 && e.Args[0].Name == ""
+	if ok {
+		key, ok = stringLit(e.Args[0].Value)
+	}
+	if !ok {
+		c.errorf(e.At, "%s.tag takes the key of the tag, a string literal: %s.tag(\"proto\")", v.Name(), v.Name())
+		return c.invalidOp(e.At)
+	}
+	t := c.optionType.Instantiate([]types.Type{types.Typ[types.String]})
+	c.info.VariantOps[e] = &VariantOp{Op: "tag", Handle: v, Key: key, Type: t}
+	return &operand{mode: value, typ: t, pos: e.At}
 }
 
 // variantFillLit checks v{ for p in fields[v] { p: value } }: the round's

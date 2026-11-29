@@ -198,7 +198,9 @@ enum Body {
 }
 ```
 
-A variant takes `@tag` and `@deprecated`, and no other attribute.
+A variant takes `@tag` and `@deprecated`, and no other attribute, and
+`v.tag("proto")` reads its tag in a variants loop, as `f.tag` does a
+field's.
 
 ## Building values
 
@@ -480,7 +482,11 @@ Each step stands alone, with its own test:
    variant without a payload is made by a loop of no rounds. `deox
    expand` writes `v.is(x)` and `p.get(x)` as matches, and the literal
    as the variant's constructor. `TestVariants` in the checker and
-   `TestVariantsLoops` in cmd/deox hold it.
+   `TestVariantsLoops` in cmd/deox hold it. Later, for #442,
+   `v.tag(KEY)` reads the tags of a variant, which carries them as a
+   field does: an `Option[string]` the build fixes, and `v.tag(KEY) or
+   FALLBACK` folded to one of the two, at run time, at build time and
+   in `deox expand` alike (`TestVariantTagReads`, `TestVariantTagLoops`).
 7. **Typed `json.encode`/`json.decode` and `sql` row mapping** on top of
    it, measured for compile time against hand-written equivalents.
 
