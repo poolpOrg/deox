@@ -66,6 +66,11 @@ dx_string dx_rt_random_bytes(dx_size n);
 
 /* Zeros n bytes at p; the store is never optimised away. */
 void dx_rt_wipe(void *p, dx_size n);
+/* Marks n bytes at p undefined for Valgrind's Memcheck, which then
+ * reports a branch or an address that depends on them, and defined
+ * again (std/internal/ct, docs/assurance.md). Nothing outside Valgrind. */
+void dx_rt_ct_poison(const void *p, dx_size n);
+void dx_rt_ct_unpoison(const void *p, dx_size n);
 bool dx_rt_parse_int_base(dx_string s, dx_int base, dx_int *out);
 bool dx_rt_parse_float(dx_string s, dx_f64 *out);
 int dx_rt_stat(dx_string path, bool follow, dx_size *size, bool *is_dir, bool *is_file, bool *is_link, dx_int *mtime, dx_int *mode);

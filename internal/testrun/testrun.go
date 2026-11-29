@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -87,6 +88,17 @@ type Options struct {
 	// The first seed that fails, the smallest, is reported with the
 	// command that reruns it.
 	Sched []uint64
+
+	// Exec, when not empty, is a command each test runs under: the
+	// test binary and its arguments follow Exec's, as for valgrind
+	// (TestCtValgrind). Only the tests: not the fuzz functions' corpora,
+	// the simulated runs, the benchmarks or the @ct_test timings.
+	Exec []string
+	// Run, when not empty, runs only the tests whose name it matches.
+	Run *regexp.Regexp
+	// Lines generates the C with #line directives, so that what names
+	// a place in the binary names the .dx file and line (TestCtValgrind).
+	Lines bool
 
 	// Effects builds for the sanitizer of the declared effects
 	// (docs/effects.md, step 5): the program with an entry for every
@@ -183,7 +195,11 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	case opts.Backend == "llvm":
 		c, ll, err = cgen.GenerateLLVMTests(info)
 	default:
-		c, err = cgen.GenerateTests(info)
+		if opts.Lines {
+			c, err = cgen.GenerateTestsLines(info)
+		} else {
+			c, err = cgen.GenerateTests(info)
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -320,6 +336,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	simBin := ""
 	for _, name := range strings.Fields(string(list)) {
+		if opts.Run != nil && !opts.Run.MatchString(name) {
+			continue
+		}
 		res.Names = append(res.Names, name)
 		if len(seeds[name]) > 0 {
 			if simBin == "" {
@@ -332,7 +351,8 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		cmd := exec.CommandContext(ctx, bin, "--run", name)
+		argv := append(append(append([]string{}, opts.Exec...), bin), "--run", name)
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 		cmd.Dir = dir
 		cmd.Env = env
 		var output bytes.Buffer

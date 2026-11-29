@@ -77,6 +77,7 @@
 import "crypto/curve25519"
 import "encoding/pem"
 import "crypto/sha512"
+import "crypto/subtle"
 
 /// The size in bytes of a seed, the private key.
 pub let seed_size: size = 32
@@ -166,7 +167,10 @@ pub fn signer(private: string) -> Result[Signer, Error] {
         return Err(KeyLength(got: private.len()))
     }
     let s = expand(private[0..seed_size])
-    if private.len() == private_key_size && private[seed_size..] != text32(s.public) { return Err(Mismatch) }
+    // Both halves are public, but the second is computed from the seed:
+    // subtle's comparison says its answer is public, where != would
+    // branch on the bytes.
+    if private.len() == private_key_size && !subtle.equal(private[seed_size..], text32(s.public)) { return Err(Mismatch) }
     return Ok(s)
 }
 

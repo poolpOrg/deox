@@ -307,8 +307,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "subtle..mask_of":
 		body = "return " + g.ctMaskOfC(sig.Result, "p_m") + ";"
 	case "prelude..declassify":
-		// A secret has the representation of what it holds.
-		body = "return p_s;"
+		// A secret has the representation of what it holds. What is
+		// declassified is public: defined to Memcheck in TestCtValgrind's
+		// build (docs/assurance.md), and nothing more anywhere else.
+		body = fmt.Sprintf("%s v = p_s;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_unpoison(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result))
 	case "prelude..replace":
 		body = fmt.Sprintf("%s old = *p_place; *p_place = p_v; return old;", g.cType(sig.Params[0].Type))
 	case "prelude.List.swap":
@@ -346,6 +348,16 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_entropy();"
 	case "rand..bytes":
 		body = "return dx_rt_random_bytes(p_n);"
+	case "ct..poison", "ct..unpoison":
+		// Memcheck's marks (docs/assurance.md), compiled in only for
+		// TestCtValgrind's build: elsewhere each is nothing.
+		body = "\n#if defined(DX_CT_VALGRIND)\n\tif (p_s.len > 0) dx_rt_ct_" + fn.Name() + "(dx_str_data(p_s), p_s.len);\n#endif\n"
+	case "ct..undefined", "ct..defined":
+		mark := "poison"
+		if fn.Name() == "defined" {
+			mark = "unpoison"
+		}
+		body = fmt.Sprintf("%s v = p_x;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_%s(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result), mark)
 	case "subtle..wipe":
 		// T is trivial: it holds no pointer, and all zeros is a value.
 		body = "dx_rt_wipe(p_x, sizeof *p_x);"
