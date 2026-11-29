@@ -52,13 +52,20 @@ the packages that work over any hash: hmac, hkdf, pbkdf2.</p>
 password needs pbkdf2 or better. It is not a MAC by itself either:
 <code>sum(key + msg)</code> can be extended by anyone who sees the digest, which
 is what hmac is for.</p>
-<p>This is portable scalar code with the 64 rounds written out and the
-state held in locals. It uses neither the SHA extensions of the
-processor nor SIMD, so the libraries that do are several times
-faster. Its control flow and memory access depend on the length of
-the input and never on its bytes: the function is additions,
-rotations and bitwise logic on 32-bit words, with no table indexed by
-data and no branch on data. The state is not wiped from memory.</p>
+<p>On amd64 and arm64, where the CPU has SHA-256&#39;s instructions (SHA-NI,
+ARMv8&#39;s SHA2), the blocks are compressed with them; elsewhere, and
+under DEOX_CPU=-sha2, by portable scalar code with the 64 rounds
+written out and the state held in locals. Both give the same digest.
+Their control flow and memory access depend on the length of the
+input and never on its bytes: additions, rotations and bitwise logic
+on 32-bit words, or the instructions, with no table indexed by data
+and no branch on data. The state is not wiped from memory.</p>
+<p>What the kernels on the CPU&#39;s SHA-256 instructions share
+(sha256_amd64.dx, sha256_arm64.dx; docs/hwcrypto.md): the round
+constants four at a time, and the message words of a block.</p>
+<p>SHA-256 on SHA-NI (docs/hwcrypto.md). The state is held in two
+registers across the blocks, as the instructions want it: abef holds
+a, b, e and f in lanes 3 to 0, cdgh holds c, d, g and h.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#digest_size"><code>pub let digest_size: size = 32</code></a></li>

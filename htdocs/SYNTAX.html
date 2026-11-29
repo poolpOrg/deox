@@ -454,7 +454,10 @@ fn read[T: Parse](s: string) -&gt; Option[T] { return T.parse(s) }</pre>
 <code>T: numeric</code>, <code>T: float</code> (the float types, which are numeric), <code>T: ring</code> and
 <code>T: field</code> (+ - * and unary -, and / for a field, with <code>T.zero()</code> and
 <code>T.one()</code>, over numbers and types with those methods; SPEC §11.1), and <code>T: formattable</code>, what an f-string can interpolate: the
-built-in types and any type with <code>format()</code>. Several bounds join with <code>+</code>: <code>[T: HasArea + copyable]</code>. A
+built-in types and any type with <code>format()</code>. The checked effects are markers too,
+<code>T: noblock</code>, <code>T: noalloc</code>, <code>T: nopanic</code> and <code>T: realtime</code> (docs/effects.md): dropping,
+copying and comparing a <code>T</code> keep the effect, and <code>F: fn(f32) -&gt; f32 + realtime</code> is a
+function value whose call keeps it. Several bounds join with <code>+</code>: <code>[T: HasArea + copyable]</code>. A
 bare <code>T</code> can only be moved (SPEC §3.1), so a generic function that copies,
 compares, hashes or shares a <code>T</code> says so in the bound. A key of a <code>Map</code>
 or a <code>Set</code> is <code>hashable + equatable</code>:</p>

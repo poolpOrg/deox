@@ -504,11 +504,39 @@ a feature off in CI and <code>TestFreestanding</code>'s reading, which come
 with step 4's first kernel, and the intrinsics' LLVM form, which
 waits for docs/simd.md step 5.</p>
 </li>
-<li><strong>SHA-256.</strong> <code>blocks_ni</code> on SHA-NI and on ARMv8's SHA2, the state
+<li>
+<p><strong>SHA-256.</strong> <code>blocks_ni</code> on SHA-NI and on ARMv8's SHA2, the state
 held in two registers across blocks, SHA-224 through the same
 function. Test: the package's vectors under both masks, the
 differential <code>@fuzz</code>, the arm64 qemu run without <code>sha2</code>, and
-bench/crypto's number.</li>
+bench/crypto's number.</p>
+<p><em>Done.</em> std/crypto/sha256 has <code>blocks_ni</code> in sha256_amd64.dx, on
+<code>sha256rnds2</code>, <code>sha256msg1</code> and <code>sha256msg2</code>, the state as abef and
+cdgh, and in sha256_arm64.dx, on <code>sha256h</code>, <code>sha256h2</code>, <code>sha256su0</code>
+and <code>sha256su1</code>, the state as abcd and efgh; each keeps the state in
+two registers across the blocks, and <code>compress_ni</code> is the same
+rounds over one block of words, for the buffered block and the
+padding. The message words come from <code>binary.u32_be</code>, one load and
+one byte swap each, so no kernel needs a byte shuffle; on amd64 the
+word before the shuffle of the schedule is a portable
+<code>shuffle_with</code>, which the C compiler makes <code>palignr</code>. <code>update</code>
+gives every whole block to <code>blocks_fast</code>, and the buffered blocks
+go through <code>compress1</code>; both ask <code>cpu.sha2()</code> and fall back to the
+portable code, which other.dx is alone on other architectures.
+SHA-224 is the same function from its own state. Tested by the
+package's vectors, run by <code>TestCpuKernels</code> (internal/testrun) as
+the machine has them, with <code>DEOX_CPU=-sha2</code> and with <code>none</code>; by
+paths_test.dx, whose <code>@fuzz</code> and <code>@test</code> hold the instructions to
+the portable code at every length up to 1100 bytes and every offset
+up to 3, and <code>compress1</code> to <code>compress</code>; on an Apple M5 under clang,
+linux/arm64 under gcc and linux/amd64 under gcc and qemu. The
+figures are bench/RESULTS.md's section of 2026-11-29: three to four
+times the portable code under the C backend, within twice OpenSSL's
+from 1 KiB up, measured on a machine under heavy load. Not in this
+step: the qemu run on arm64 without <code>sha2</code>, since CI's arm64 job runs
+on arm64 itself and <code>DEOX_CPU</code> takes the feature away there, and a
+quiet amd64 measurement.</p>
+</li>
 <li><strong>AES.</strong> Block encryption and decryption on AES-NI and on ARMv8's
 AES, the round keys from the portable key schedule, the decryption
 keys through <code>aesimc</code>; CTR and CBC decryption eight blocks

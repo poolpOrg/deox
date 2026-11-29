@@ -173,6 +173,34 @@ M4 Pro above while some thirty other builds shared it (load average
 <p>Before, an unchanged run was the front end, some 50 ms idle; after, it
 is <code>deox</code> starting, a hash of the file and a stat, and the program.
 An edited script, a directory or a module builds as before.</p>
+<h2 id="2026-11-29-crypto-sha-256-on-the-cpus-instructions"><a href="#2026-11-29-crypto-sha-256-on-the-cpus-instructions">2026-11-29, crypto: SHA-256 on the CPU's instructions</a></h2>
+<p>docs/hwcrypto.md step 4: std/crypto/sha256 compresses its blocks with
+ARMv8's SHA2 instructions here, and with SHA-NI on amd64, keeping the
+state in two registers across the blocks. <code>bench/crypto/run.py --runs 5
+--ms 300</code>, Apple M5, macOS (Darwin 25.6), Apple clang 21.0, with the
+machine shared by dozens of builds (load average 55 to 65), then the
+same with <code>DEOX_CPU=-sha2</code>, the portable path, as the load rose to 90:</p>
+<table>
+<thead>
+<tr><th style="text-align:right">SHA-256</th><th style="text-align:right">OpenSSL (MB/s)</th><th style="text-align:right">C backend (MB/s)</th><th style="text-align:right">LLVM backend (MB/s)</th><th style="text-align:right">OpenSSL / C</th><th style="text-align:right">portable C backend (MB/s)</th><th style="text-align:right">portable LLVM backend (MB/s)</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align:right">64 B</td><td style="text-align:right">116.9</td><td style="text-align:right">140.2</td><td style="text-align:right">139.7</td><td style="text-align:right">0.8×</td><td style="text-align:right">40.8</td><td style="text-align:right">36.0</td></tr>
+<tr><td style="text-align:right">1 KiB</td><td style="text-align:right">733.5</td><td style="text-align:right">547.6</td><td style="text-align:right">434.0</td><td style="text-align:right">1.3×</td><td style="text-align:right">137.9</td><td style="text-align:right">102.6</td></tr>
+<tr><td style="text-align:right">16 KiB</td><td style="text-align:right">943.5</td><td style="text-align:right">505.9</td><td style="text-align:right">794.3</td><td style="text-align:right">1.9×</td><td style="text-align:right">146.1</td><td style="text-align:right">100.0</td></tr>
+<tr><td style="text-align:right">1 MiB</td><td style="text-align:right">1,006.1</td><td style="text-align:right">452.7</td><td style="text-align:right">864.9</td><td style="text-align:right">2.2×</td><td style="text-align:right">154.2</td><td style="text-align:right">40.0</td></tr>
+</tbody>
+</table>
+<p>Under that load OpenSSL ran at a third of the step 2 run's figures, so
+the absolute numbers say little; the ratios held across runs. The
+instructions are three to four times the portable code under the C
+backend at every size, and up to twenty times under the LLVM backend,
+whose portable path suffers more from the load. OpenSSL stays within
+about twice of them from 1 KiB up, and is behind at 64 bytes, where the
+padding block is compressed by the instructions too. amd64 was checked
+under qemu, whose figures mean nothing; its numbers are for a quiet
+amd64 machine to take. The AES-GCM rows are unchanged code, and belong
+to steps 5 and 6.</p>
 <h2 id="2026-11-28-crypto-the-portable-code-against-openssl"><a href="#2026-11-28-crypto-the-portable-code-against-openssl">2026-11-28, crypto: the portable code against OpenSSL</a></h2>
 <p>The baseline of docs/hwcrypto.md (#72, step 2): SHA-256, AES-128-GCM
 and AES-256-GCM seal over std/crypto's portable code, against OpenSSL

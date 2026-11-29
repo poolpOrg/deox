@@ -34,11 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>effects.md</b></nav>
 <main>
 <h1 id="checked-effects-a-design-sketch"><a href="#checked-effects-a-design-sketch">Checked effects: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 5 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 6 of "How it
 would be built", the attributes with the inference of <code>@noblock</code>,
-<code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code>, and the sanitizer, are done,
-and their <em>Done</em> paragraphs say what was built and how it is tested;
-steps 6 to 9 are not built. It is
+<code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code>, the sanitizer, and generics,
+function values and interfaces, are done, and their <em>Done</em> paragraphs
+say what was built and how it is tested; steps 7 to 9 are not built. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -535,11 +535,57 @@ package's tests under the C backend, and under the LLVM backend the
 packages that declare effects (prelude, math, strings,
 encoding/binary, sync, atomic).</p>
 </li>
-<li><strong>Generics, function values and interfaces.</strong> Effects as marker
+<li>
+<p><strong>Generics, function values and interfaces.</strong> Effects as marker
 bounds, <code>fn(...) + realtime</code> bounds, interface methods with
 effects checked at conversion, transparent borrowed <code>fn</code>
 parameters. Test: <code>TestEffects</code> for <code>gain</code> above; <code>sort</code> refused
-under <code>@noalloc</code> because of <code>dx_sort</code>'s buffer.</li>
+under <code>@noalloc</code> because of <code>dx_sort</code>'s buffer.</p>
+<p><em>Done.</em> The four effects are marker bounds of the universe, which
+<code>T: copyable + noalloc</code> and <code>F: fn(f32) -&gt; f32 + realtime</code> name,
+<code>realtime</code> implying the three others and <code>nopanic</code> <code>noalloc</code> as the
+attributes do (<code>types.MarkerImplies</code>). <code>internal/checker/fneffects.go</code>
+reads them in the effects pass: a call of a value of a type parameter
+keeps what its bounds name, a comparison of two <code>T</code> too, a <code>T</code> with
+<code>noalloc</code> is no longer a value whose drop may free (<code>mayFree</code>), and
+<code>T.name()</code> keeps what the bound interface declares on <code>name</code>. A type
+argument is checked twice: where the bound is satisfied, a type
+whose drop may free satisfies no effect but <code>noblock</code>; once the
+package's effects are known, its <code>drop</code> and its <code>equals</code>, <code>compare</code>
+and <code>hash</code> methods must keep the marker, and a function passed for
+an <code>F</code> must keep it, a named function by what it keeps (declared,
+across packages) and a closure by its own reach, which the pass now
+infers for every closure as for a function. An interface method
+carries the effects written before it (<code>types.Method.Effects</code>): a
+call through the interface or a bound keeps them, and each value
+used as the interface (<code>Info.IfaceBoxes</code>, lent or boxed) is refused
+when its type's method does not keep them; a claim,
+<code>struct Biquad : Filter</code>, is not checked yet. A borrowed parameter of
+a plain <code>fn</code> type is transparent: calling it adds nothing, and each
+call of the function adds what the argument reaches, a named
+function as a call of it, a closure written there already in the
+reach, a value of a bounded type parameter what its bound says, any
+other function value nothing kept. A call of a function value kept
+anywhere else keeps nothing, as before. A generic function is no
+longer refused under <code>@nopanic</code>: both backends emit each instance a
+<code>@nopanic</code> function reaches without a stack check, its bound
+computed from its source with the instance's type arguments in
+place. A call through an <code>F</code>, an interface or a closure enters the
+callee through its checking entry, which is safe and is the one
+place a <code>@nopanic</code> chain still checks the stack. <code>List.sort</code> stays
+refused under <code>@noalloc</code>: it is not declared so, since it asks
+<code>malloc</code> for its buffer. Tested by
+<code>internal/checker/testdata/err/fneffects.dx</code>: <code>gain</code> accepted with a
+<code>@realtime</code> function and a closure and refused with one that prints,
+<code>sort</code> refused, a <code>T: noalloc</code> dropped and a bare <code>T</code> refused,
+<code>T: equatable + noalloc</code> compared and a bare <code>equatable</code> refused, a
+<code>string</code> and a type with a printing <code>drop</code> refused for <code>T: noalloc</code>,
+an interface method declared <code>@realtime</code> called and a type that
+prints refused as the interface, an undeclared one refused under
+<code>@noalloc</code>, and a transparent <code>fn</code> parameter given a closure and a
+function that prints; <code>TestNopanicStack</code> emits a generic <code>@nopanic</code>
+instance without its check.</p>
+</li>
 <li><strong>Foreign functions.</strong> Attributes on <code>extern "c"</code> declarations, and
 <code>deox bind -effects</code> leaving a place for them. Test: <code>TestEffects</code>,
 a declared <code>memchr</code> accepted and an undeclared one refused.</li>
