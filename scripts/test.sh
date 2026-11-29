@@ -46,6 +46,9 @@ cgen_cross='^TestWindowsRuntimeWarnings$'
 # The tests that build for android with the NDK run in the android job,
 # as the Windows ones do in theirs.
 driver_android='^TestAndroidExamples$'
+# SDL3 has no Android build on the runner, so the example that imports
+# its header is not built for android.
+skips_android='^TestAndroidExamples/android/(amd64|arm64)/grid: imports a C header there is none of here'
 
 # The unicode tables are checked against Go's own only when both are
 # the same Unicode version.
@@ -252,7 +255,7 @@ job_windows_cross() {
 # The android targets (docs/mobile.md, step 4): every example built for
 # both with the NDK at $ANDROID_NDK_HOME.
 job_android() {
-	run_tests android '' ./cmd/deox -timeout 20m -run "$driver_android"
+	run_tests android "$skips_android" ./cmd/deox -timeout 20m -run "$driver_android"
 }
 
 # std's tests and the examples' selftests for android/amd64, run on the
