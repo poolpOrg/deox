@@ -365,6 +365,18 @@ func TestPrograms(t *testing.T) {
 			wantOut: "5 4 10 293.5 7\n",
 		},
 		{
+			file:    "orbit.dx",
+			dir:     "../../examples",
+			args:    []string{"selftest"},
+			wantOut: orbitWant,
+		},
+		{
+			file:    "orbit_plain.dx",
+			dir:     "testdata",
+			args:    []string{"selftest"},
+			wantOut: orbitWant,
+		},
+		{
 			file:      "rescale.dx",
 			args:      []string{"overflow"},
 			wantExit:  -1,
@@ -1436,6 +1448,12 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "floats.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "18 operations, 512 pairs: 0 differ\n",
+		},
+		{
 			file:    "integers.dx",
 			dir:     "../gpugen/testdata",
 			vulkan:  true,
@@ -1826,6 +1844,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/fetch.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/lru.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/sim.dx", args: []string{"selftest"}, must: true},
+		{file: "../../examples/orbit.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/big.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/tar.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/asm.dx", args: []string{"selftest"}, must: true},

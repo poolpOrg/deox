@@ -300,5 +300,16 @@ func (sn *snapshot) diagnostics(anchor string) map[string][]Diagnostic {
 		}
 		out[path] = append(out[path], Diagnostic{Range: r, Severity: 1, Source: "deox", Message: e.Msg})
 	}
+	// A warning fails nothing and is shown as one (SPEC §10, Warnings).
+	if sn.info != nil {
+		for _, w := range sn.info.Warnings {
+			t := sn.text(w.File)
+			if t == nil || !filepath.IsAbs(w.File) {
+				continue
+			}
+			lo := t.offsetOf(w.Pos)
+			out[w.File] = append(out[w.File], Diagnostic{Range: t.span(lo, t.wordEnd(lo)), Severity: 2, Source: "deox", Message: w.Msg})
+		}
+	}
 	return out
 }
