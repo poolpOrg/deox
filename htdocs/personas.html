@@ -224,6 +224,20 @@ fn save(db: sql.Conn, it: Item) -&gt; Result[(), Error] {
     discard db.exec_struct(&quot;update item set name = :name where id = :id&quot;, it)?
     return Ok
 }</pre><p class="src">Source: <a href="docs/queries.html">docs/queries.md, step 1</a> · <a href="std/database.sql.html">std/database/sql</a></p></li>
+<li class="claim"><h4>Migrations, and queries checked against them.</h4><p><code>sql.migrate</code> applies each migration once, in order, in its own transaction, and refuses one whose text has changed since it was applied. <code>sql.query[P, R]</code> binds SQL written by hand to the struct of its parameters and the struct of its rows, and <code>check_all</code>, in a test, prepares every query on the migrated database: a parameter no field gives, or a field no column fills, fails the test, not production.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/backend.dx">// SQL written by hand, bound to the struct of its parameters and of its rows.
+let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email from users where email = :email&quot;)
+
+// The migrations production runs, and every query checked against them.
+@test fn queries_fit_the_schema() -&gt; Result[(), sql.Error] {
+    let db = sqlite.open_memory()?
+    sql.migrate(db, [
+        sql.migration(1, &quot;users&quot;, &quot;create table users (user_id integer primary key, name text not null, email text)&quot;),
+    ])?
+    sql.check_all(db, [user_by_email.checker()])?
+    let ada = user_by_email.optional(db, ByEmail{ email: &quot;ada@example.com&quot; })?
+    assert(ada.is_none(), &quot;an empty table&quot;)
+    return Ok
+}</pre><p class="src">Source: <a href="docs/queries.html">docs/queries.md, steps 3 and 4</a> · <a href="std/database.sql.html">std/database/sql</a></p></li>
 <li class="claim"><h4>Errors are values.</h4><p><code>?</code> passes an error up, <code>or</code> supplies a default or a return, <code>wrap</code> adds context, and an ignored <code>Result</code> is a compile error.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/backend_refused.dx">save(&quot;draft&quot;)</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/backend_refused.dx">this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it</pre><p class="src">Source: <a href="SPEC.html#75-ignoring-an-error-is-a-compile-error">SPEC §7.5</a> · <a href="examples/errors.dx.html">examples/errors.dx</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
@@ -232,7 +246,7 @@ fn save(db: sql.Conn, it: Item) -&gt; Result[(), Error] {
 <li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> Capabilities per package, granted in <code>deox.mod</code>; <code>deox audit</code> lists what each module uses today.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you want an ORM: structs bind statements and read rows, and <a href="docs/queries.html">docs/queries.md</a> (<a href="https://github.com/poolpOrg/deox/issues/70">#70</a>) sketches what comes next and what is left out on purpose. Or a large package ecosystem, a stated non-goal for now.</p>
+  <p class="notfit"><b>Not a fit if</b> you want an ORM, and none is planned: deox has SQL written by hand, structs in and out, migrations, and queries checked against the database by a test, but no query builder, no lazy relations and no cache of loaded rows; <a href="docs/queries.html">docs/queries.md</a> says why. <b>Not yet a fit if</b> you want a large package ecosystem, a stated non-goal for now.</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/http.dx.html">examples/http.dx: a server and its client in one program</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
