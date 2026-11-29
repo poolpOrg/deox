@@ -1,10 +1,15 @@
 // Exact decimal arithmetic, for money and measurements: numbers that
 // are what their digits say, where a float is only near.
 //
-//   let price = decimal.parse("19.99")?
-//   let total = price.mul(decimal.from_int(3))?            // 59.97
-//   let each = total.div(decimal.from_int(7), 2, decimal.Rounding.HalfEven)?   // 8.57
+//   let price: decimal.Decimal = 19.99
+//   let total = price.mul(3)?                                // 59.97
+//   let each = total.div(7, 2, decimal.Rounding.HalfEven)?   // 8.57
 //   print(f"{total.quantize(4, decimal.Rounding.HalfUp)?}")  // 59.9700
+//
+// A literal is a Decimal where one is wanted, exactly as written and
+// checked when the program is built: 19.99 is 1999 at scale 2, with
+// no float between, and a literal of 39 digits is a compile error.
+// Text read at run time goes through parse, whose error is a value.
 //
 // Arithmetic is by method, not by operator: a result that does not
 // fit in 38 digits is an error, so add, sub and mul return a Result,
@@ -33,6 +38,7 @@
 
 import "math/bigint"
 import "hash"
+import "literal"
 import "math"
 import "strings"
 
@@ -611,6 +617,16 @@ pub fn from_f64(x: f64) -> Result[Decimal, Error] {
 /// no comma for the point, no "inf" or "nan".
 pub fn parse(s: string) -> Result[Decimal, Error] {
     return parse_rounding(s, false)
+}
+
+/// A literal of a Decimal, where one is wanted: `let p: Decimal =
+/// 19.99` is 1999 at scale 2, its digits and scale as written, so 1.50
+/// keeps its scale. The compiler calls this when the program is built
+/// (docs/literals.md), and its Overflow, for a literal of more than 38
+/// digits or 38 after the point, is a compile error at the literal.
+pub fn Decimal.from_literal(lit: literal.Decimal) -> Result[Decimal, Error] {
+    let d = parse(f"{lit.digits}e-{lit.scale}")?
+    return Ok(if lit.neg { d.neg() } else { d })
 }
 
 // No number fits whose exponent, or whose count of digits, reaches

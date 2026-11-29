@@ -1756,10 +1756,28 @@ names the four; it must be `pub` for literals outside its package, and
 `E` has a `message()`, which is what a literal the type refuses
 reports. A constant of the wrong kind, `1.5` where a `literal.Integer`
 is taken or `1 / 3` where a `literal.Decimal` is, is refused at the
-literal. The conversion itself runs when the program is built, by the
-evaluator of docs/consteval.md, which is not built yet: until it is, a
-constant of the right kind is refused too, saying so, and a type with
-no `from_literal` is refused with the hint to declare one.
+literal. A type with no `from_literal` is refused with the hint to
+declare one.
+
+The conversion runs when the program is built, by the evaluator of
+a `const` (§8, docs/consteval.md): the constant is
+handed to `from_literal` in its shape, a lone literal as written (`1.50`
+is the digits `150` at scale 2) and an expression with the smallest
+exact scale, and the `Ok` is the literal's value. An `Err` is a compile
+error at the literal with the error's `message()`. A `from_literal`
+that does what only the running program can, such as printing, is an
+error at its declaration; one that traps or does not end within its
+step budget is an error at the literal. A literal stands where its
+type is wanted: in a `let`, an argument, a field, a result, and beside
+a value of the type in an operator, where it takes that type before
+the operator is looked up, so `big * 3` is `big.mul(3)` and `n == 0`
+is `n.equals(0)` with the literal converted; a `mul` that returns a
+`Result` is still no operator, and `price * 3` is refused as any
+`price * other` is.
+The value is read-only data, as a `const`'s is: no code of the type
+runs for it when the program does, its strings are immortal, and a
+list in it is copied from read-only items at each evaluation of the
+literal, so that the copy is the program's own.
 
 **A constant expression is exact.** An expression of untyped constants
 is evaluated by the compiler, without rounding or overflow, in the
@@ -4223,8 +4241,10 @@ and what stands before `_test` selects it like any other file:
 The systems are `darwin`, `ios`, `iossimulator`, `linux`, `android`,
 `openbsd`, `freebsd`, `netbsd`, `windows`, `none` and `wasi`, the
 architectures `amd64`, `arm64`, `riscv64`, which pairs with `linux`,
-the BSDs and `none`, `arm` (a Cortex-M4) and `riscv32` (rv32imac), which
-pair with `none` alone, and `wasm32`, which pairs with `wasi` alone;
+the BSDs and `none`, `arm`, which is an armv7 with `linux` and a
+Cortex-M4 with `none`, `386` (i686 with SSE2), which pairs with
+`linux` alone, `riscv32` (rv32imac), which pairs with `none` alone,
+and `wasm32`, which pairs with `wasi` alone;
 `android` pairs with `amd64` and `arm64`, `ios` and `iossimulator` with
 `arm64`. Any other word after an underscore is part of the file's
 name. A system may be another as well, as in Go: `android` is Linux
@@ -4363,8 +4383,11 @@ ended first, with that run's output and the command that reruns it,
 `deox test -sched=seed:N DIR`; a seed above one that failed is not
 run. The same seed, test binary and inputs give the same run, so the
 command gives the same failure. A test's timeout is real time, a
-seed's run each. Benchmarks are not simulated, and neither are the
-tests of `-target wasi/wasm32` yet, where `-sched` is refused. A test
+seed's run each. Benchmarks are not simulated. The tests of `-target
+wasi/wasm32` are simulated by the WebAssembly
+scheduler over the same streams of the seed (the schedule, select,
+the hash keys and the entropy, the yield points, the virtual clock),
+without a network, faults, traces or `strict`. A test
 whose runs called foreign code passes with the line that names it
 beneath. `-sched=strict`, alone (each test under its own seeds or the
 seed 1) or after a comma (`-sched=seeds:K,strict`), makes the first
@@ -4380,7 +4403,10 @@ first line of output, does not need is removed, and the result is
 written to `testdata/sched/NAME/SEED` (`DEOX_SCHED_SAVE=0` writes
 nothing). Every later run of the tests replays those files first, a
 test's in the order of their seeds, and one that fails fails the
-test.
+test. A `sync` lock, an unlock, a spawn and an atomic operation are
+yield points under the simulator: at a rate the seed draws for the run
+each may let another task run, so that two tasks can interleave between
+two atomic operations as on several threads.
 
 `deox test -effects DIR` runs the tests under the sanitizer of the
 checked effects (§6.1), which checks at run time what the checker
@@ -5402,6 +5428,8 @@ later steps.
   | `linux/amd64` | natively | run in CI: the whole suite |
   | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
   | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md) |
+  | `linux/386` | from `linux/amd64` (clang, Debian's i686 cross C library and libatomic) | cross-built, and run natively in CI by `TestCrossBuildRuns`, through the cross C library's dynamic linker: the examples' selftests and a panic's trace, under the C backend (docs/targets.md, step 9) |
+  | `linux/arm` | from `linux/amd64` (clang, lld, Debian's armhf cross C library) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: the examples' selftests and a panic's trace, under the C backend, which is the only one that builds for a 32-bit target (docs/targets.md, step 8) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
   | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
   | `none/arm`, `none/riscv32` | from `linux/amd64` (clang, lld, and the bare-metal gcc's libgcc for the host to link) | objects linked with a host of system calls and libgcc and run under qemu's user-mode emulation in CI by `TestFreestanding` (docs/targets.md, step 7) |

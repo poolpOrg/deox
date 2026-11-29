@@ -91,6 +91,9 @@ typedef uint8_t dx_u8;
 typedef uint16_t dx_u16;
 typedef uint32_t dx_u32;
 typedef uint64_t dx_u64;
+/* A 64-bit word known to be 8-aligned, which i386 does not assume of a
+ * uint64_t: an atomic on one is lock-free there too. */
+typedef uint64_t dx_u64_aligned __attribute__((aligned(8)));
 /* i128 and u128 are the C compiler's __int128, which no 32-bit target's
  * GCC has: there, or with DX_NO_INT128, the runtime is built without
  * them (docs/targets.md, step 5). */
@@ -564,23 +567,33 @@ static inline dx_w128 dx_w128_mul(uint64_t a, uint64_t b) {
 	return r;
 }
 
+/* With __int128 each function below is an operator or two, and it is
+ * always inlined: a test binary is built at -O0 (target.FastLevel),
+ * where a call per 128-bit operation made std/math/bigint's tests twice
+ * as slow as the operators the generated code spelled before. */
+#if defined(DX_HAS_INT128) && defined(__GNUC__)
+#define DX_W128_FN static inline __attribute__((always_inline))
+#else
+#define DX_W128_FN static inline
+#endif
+
 /* The 128-bit integers as the generated code computes with them: the
  * same functions with __int128 and without it, where i128 and u128 are
  * two words and every operation is spelled out. */
 #if defined(DX_HAS_INT128)
-static inline dx_u128 dx_u128_make(uint64_t hi, uint64_t lo) { return ((dx_u128)hi << 64) | lo; }
-static inline dx_i128 dx_i128_make(uint64_t hi, uint64_t lo) { return (dx_i128)dx_u128_make(hi, lo); }
-static inline uint64_t dx_u128_lo(dx_u128 x) { return (uint64_t)x; }
-static inline uint64_t dx_u128_hi(dx_u128 x) { return (uint64_t)(x >> 64); }
-static inline uint64_t dx_i128_lo(dx_i128 x) { return (uint64_t)x; }
-static inline uint64_t dx_i128_hi(dx_i128 x) { return (uint64_t)((dx_u128)x >> 64); }
+DX_W128_FN dx_u128 dx_u128_make(uint64_t hi, uint64_t lo) { return ((dx_u128)hi << 64) | lo; }
+DX_W128_FN dx_i128 dx_i128_make(uint64_t hi, uint64_t lo) { return (dx_i128)dx_u128_make(hi, lo); }
+DX_W128_FN uint64_t dx_u128_lo(dx_u128 x) { return (uint64_t)x; }
+DX_W128_FN uint64_t dx_u128_hi(dx_u128 x) { return (uint64_t)(x >> 64); }
+DX_W128_FN uint64_t dx_i128_lo(dx_i128 x) { return (uint64_t)x; }
+DX_W128_FN uint64_t dx_i128_hi(dx_i128 x) { return (uint64_t)((dx_u128)x >> 64); }
 #else
-static inline dx_u128 dx_u128_make(uint64_t hi, uint64_t lo) { dx_u128 r; r.lo = lo; r.hi = hi; return r; }
-static inline dx_i128 dx_i128_make(uint64_t hi, uint64_t lo) { dx_i128 r; r.lo = lo; r.hi = hi; return r; }
-static inline uint64_t dx_u128_lo(dx_u128 x) { return x.lo; }
-static inline uint64_t dx_u128_hi(dx_u128 x) { return x.hi; }
-static inline uint64_t dx_i128_lo(dx_i128 x) { return x.lo; }
-static inline uint64_t dx_i128_hi(dx_i128 x) { return x.hi; }
+DX_W128_FN dx_u128 dx_u128_make(uint64_t hi, uint64_t lo) { dx_u128 r; r.lo = lo; r.hi = hi; return r; }
+DX_W128_FN dx_i128 dx_i128_make(uint64_t hi, uint64_t lo) { dx_i128 r; r.lo = lo; r.hi = hi; return r; }
+DX_W128_FN uint64_t dx_u128_lo(dx_u128 x) { return x.lo; }
+DX_W128_FN uint64_t dx_u128_hi(dx_u128 x) { return x.hi; }
+DX_W128_FN uint64_t dx_i128_lo(dx_i128 x) { return x.lo; }
+DX_W128_FN uint64_t dx_i128_hi(dx_i128 x) { return x.hi; }
 #endif
 
 /* A constant of two halves, which a static initializer may hold. */
@@ -598,36 +611,36 @@ static inline uint64_t dx_i128_hi(dx_i128 x) { return x.hi; }
 #if defined(DX_HAS_INT128)
 #define DX_COUNT(n) ((dx_uint)(n))
 #else
-static inline dx_uint dx_u128_count_(dx_u128 n) { return n.lo; }
-static inline dx_uint dx_i128_count_(dx_i128 n) { return n.lo; }
-static inline dx_uint dx_uint_count_(dx_uint n) { return n; }
+DX_W128_FN dx_uint dx_u128_count_(dx_u128 n) { return n.lo; }
+DX_W128_FN dx_uint dx_i128_count_(dx_i128 n) { return n.lo; }
+DX_W128_FN dx_uint dx_uint_count_(dx_uint n) { return n; }
 #define DX_COUNT(n) _Generic((n), dx_u128: dx_u128_count_, dx_i128: dx_i128_count_, default: dx_uint_count_)(n)
 #endif
 
 /* Conversions: from a 64-bit integer as C converts, sign-extended from
  * a signed one; between i128 and u128 the same bits. */
-static inline dx_u128 dx_u128_of_u64(uint64_t v) { return dx_u128_make(0, v); }
-static inline dx_u128 dx_u128_of_i64(int64_t v) { return dx_u128_make(v < 0 ? ~(uint64_t)0 : 0, (uint64_t)v); }
-static inline dx_i128 dx_i128_of_u64(uint64_t v) { return dx_i128_make(0, v); }
-static inline dx_i128 dx_i128_of_i64(int64_t v) { return dx_i128_make(v < 0 ? ~(uint64_t)0 : 0, (uint64_t)v); }
-static inline dx_i128 dx_i128_of_u128(dx_u128 v) { return dx_i128_make(dx_u128_hi(v), dx_u128_lo(v)); }
-static inline dx_u128 dx_u128_of_i128(dx_i128 v) { return dx_u128_make(dx_i128_hi(v), dx_i128_lo(v)); }
-static inline bool dx_i128_neg(dx_i128 x) { return (int64_t)dx_i128_hi(x) < 0; }
+DX_W128_FN dx_u128 dx_u128_of_u64(uint64_t v) { return dx_u128_make(0, v); }
+DX_W128_FN dx_u128 dx_u128_of_i64(int64_t v) { return dx_u128_make(v < 0 ? ~(uint64_t)0 : 0, (uint64_t)v); }
+DX_W128_FN dx_i128 dx_i128_of_u64(uint64_t v) { return dx_i128_make(0, v); }
+DX_W128_FN dx_i128 dx_i128_of_i64(int64_t v) { return dx_i128_make(v < 0 ? ~(uint64_t)0 : 0, (uint64_t)v); }
+DX_W128_FN dx_i128 dx_i128_of_u128(dx_u128 v) { return dx_i128_make(dx_u128_hi(v), dx_u128_lo(v)); }
+DX_W128_FN dx_u128 dx_u128_of_i128(dx_i128 v) { return dx_u128_make(dx_i128_hi(v), dx_i128_lo(v)); }
+DX_W128_FN bool dx_i128_neg(dx_i128 x) { return (int64_t)dx_i128_hi(x) < 0; }
 
 #if defined(DX_HAS_INT128)
-static inline int dx_u128_cmp(dx_u128 a, dx_u128 b) { return a < b ? -1 : a > b; }
-static inline int dx_i128_cmp(dx_i128 a, dx_i128 b) { return a < b ? -1 : a > b; }
-#define DX_W128_BIN(T, NAME, OP) static inline T NAME(T a, T b) { return (T)((dx_u128)a OP (dx_u128)b); }
+DX_W128_FN int dx_u128_cmp(dx_u128 a, dx_u128 b) { return a < b ? -1 : a > b; }
+DX_W128_FN int dx_i128_cmp(dx_i128 a, dx_i128 b) { return a < b ? -1 : a > b; }
+#define DX_W128_BIN(T, NAME, OP) DX_W128_FN T NAME(T a, T b) { return (T)((dx_u128)a OP (dx_u128)b); }
 #else
-static inline int dx_u128_cmp(dx_u128 a, dx_u128 b) {
+DX_W128_FN int dx_u128_cmp(dx_u128 a, dx_u128 b) {
 	if (a.hi != b.hi) return a.hi < b.hi ? -1 : 1;
 	return a.lo < b.lo ? -1 : a.lo > b.lo;
 }
-static inline int dx_i128_cmp(dx_i128 a, dx_i128 b) {
+DX_W128_FN int dx_i128_cmp(dx_i128 a, dx_i128 b) {
 	if (a.hi != b.hi) return (int64_t)a.hi < (int64_t)b.hi ? -1 : 1;
 	return a.lo < b.lo ? -1 : a.lo > b.lo;
 }
-#define DX_W128_BIN(T, NAME, OP) static inline T NAME(T a, T b) { T r; r.lo = a.lo OP b.lo; r.hi = a.hi OP b.hi; return r; }
+#define DX_W128_BIN(T, NAME, OP) DX_W128_FN T NAME(T a, T b) { T r; r.lo = a.lo OP b.lo; r.hi = a.hi OP b.hi; return r; }
 #endif
 DX_W128_BIN(dx_u128, dx_u128_and, &)
 DX_W128_BIN(dx_u128, dx_u128_or, |)
@@ -635,56 +648,56 @@ DX_W128_BIN(dx_u128, dx_u128_xor, ^)
 DX_W128_BIN(dx_i128, dx_i128_and, &)
 DX_W128_BIN(dx_i128, dx_i128_or, |)
 DX_W128_BIN(dx_i128, dx_i128_xor, ^)
-static inline dx_u128 dx_u128_not(dx_u128 a) { return dx_u128_make(~dx_u128_hi(a), ~dx_u128_lo(a)); }
-static inline dx_i128 dx_i128_not(dx_i128 a) { return dx_i128_make(~dx_i128_hi(a), ~dx_i128_lo(a)); }
+DX_W128_FN dx_u128 dx_u128_not(dx_u128 a) { return dx_u128_make(~dx_u128_hi(a), ~dx_u128_lo(a)); }
+DX_W128_FN dx_i128 dx_i128_not(dx_i128 a) { return dx_i128_make(~dx_i128_hi(a), ~dx_i128_lo(a)); }
 
 /* Arithmetic modulo 2^128, which is i128's two's complement too. */
 #if defined(DX_HAS_INT128)
-static inline dx_u128 dx_u128_wadd(dx_u128 a, dx_u128 b) { return a + b; }
-static inline dx_u128 dx_u128_wsub(dx_u128 a, dx_u128 b) { return a - b; }
-static inline dx_u128 dx_u128_wmul(dx_u128 a, dx_u128 b) { return a * b; }
+DX_W128_FN dx_u128 dx_u128_wadd(dx_u128 a, dx_u128 b) { return a + b; }
+DX_W128_FN dx_u128 dx_u128_wsub(dx_u128 a, dx_u128 b) { return a - b; }
+DX_W128_FN dx_u128 dx_u128_wmul(dx_u128 a, dx_u128 b) { return a * b; }
 /* Shifts by n below 128. */
-static inline dx_u128 dx_u128_lsl(dx_u128 a, unsigned n) { return a << n; }
-static inline dx_u128 dx_u128_lsr(dx_u128 a, unsigned n) { return a >> n; }
-static inline dx_i128 dx_i128_asr(dx_i128 a, unsigned n) { return a >> n; }
+DX_W128_FN dx_u128 dx_u128_lsl(dx_u128 a, unsigned n) { return a << n; }
+DX_W128_FN dx_u128 dx_u128_lsr(dx_u128 a, unsigned n) { return a >> n; }
+DX_W128_FN dx_i128 dx_i128_asr(dx_i128 a, unsigned n) { return a >> n; }
 #else
-static inline dx_u128 dx_u128_wadd(dx_u128 a, dx_u128 b) {
+DX_W128_FN dx_u128 dx_u128_wadd(dx_u128 a, dx_u128 b) {
 	dx_u128 r;
 	r.lo = a.lo + b.lo;
 	r.hi = a.hi + b.hi + (r.lo < a.lo);
 	return r;
 }
-static inline dx_u128 dx_u128_wsub(dx_u128 a, dx_u128 b) {
+DX_W128_FN dx_u128 dx_u128_wsub(dx_u128 a, dx_u128 b) {
 	dx_u128 r;
 	r.lo = a.lo - b.lo;
 	r.hi = a.hi - b.hi - (a.lo < b.lo);
 	return r;
 }
-static inline dx_u128 dx_u128_wmul(dx_u128 a, dx_u128 b) {
+DX_W128_FN dx_u128 dx_u128_wmul(dx_u128 a, dx_u128 b) {
 	dx_w128 p = dx_w128_mul(a.lo, b.lo);
 	return dx_u128_make(p.hi + a.lo * b.hi + a.hi * b.lo, p.lo);
 }
-static inline dx_u128 dx_u128_lsl(dx_u128 a, unsigned n) {
+DX_W128_FN dx_u128 dx_u128_lsl(dx_u128 a, unsigned n) {
 	dx_w128 w = { a.hi, a.lo };
 	w = dx_w128_shl(w, (int)n);
 	return dx_u128_make(w.hi, w.lo);
 }
-static inline dx_u128 dx_u128_lsr(dx_u128 a, unsigned n) {
+DX_W128_FN dx_u128 dx_u128_lsr(dx_u128 a, unsigned n) {
 	dx_w128 w = { a.hi, a.lo };
 	w = dx_w128_shr(w, (int)n);
 	return dx_u128_make(w.hi, w.lo);
 }
-static inline dx_i128 dx_i128_asr(dx_i128 a, unsigned n) {
+DX_W128_FN dx_i128 dx_i128_asr(dx_i128 a, unsigned n) {
 	dx_u128 r = dx_u128_lsr(dx_u128_of_i128(a), n);
 	if (n > 0 && dx_i128_neg(a)) r = dx_u128_or(r, dx_u128_not(dx_u128_lsr(dx_u128_make(~(uint64_t)0, ~(uint64_t)0), n)));
 	return dx_i128_of_u128(r);
 }
 #endif
-static inline dx_i128 dx_i128_wadd(dx_i128 a, dx_i128 b) { return dx_i128_of_u128(dx_u128_wadd(dx_u128_of_i128(a), dx_u128_of_i128(b))); }
-static inline dx_i128 dx_i128_wsub(dx_i128 a, dx_i128 b) { return dx_i128_of_u128(dx_u128_wsub(dx_u128_of_i128(a), dx_u128_of_i128(b))); }
-static inline dx_i128 dx_i128_wmul(dx_i128 a, dx_i128 b) { return dx_i128_of_u128(dx_u128_wmul(dx_u128_of_i128(a), dx_u128_of_i128(b))); }
-static inline dx_u128 dx_u128_wneg(dx_u128 a) { return dx_u128_wsub(dx_u128_of_u64(0), a); }
-static inline dx_i128 dx_i128_lsl(dx_i128 a, unsigned n) { return dx_i128_of_u128(dx_u128_lsl(dx_u128_of_i128(a), n)); }
+DX_W128_FN dx_i128 dx_i128_wadd(dx_i128 a, dx_i128 b) { return dx_i128_of_u128(dx_u128_wadd(dx_u128_of_i128(a), dx_u128_of_i128(b))); }
+DX_W128_FN dx_i128 dx_i128_wsub(dx_i128 a, dx_i128 b) { return dx_i128_of_u128(dx_u128_wsub(dx_u128_of_i128(a), dx_u128_of_i128(b))); }
+DX_W128_FN dx_i128 dx_i128_wmul(dx_i128 a, dx_i128 b) { return dx_i128_of_u128(dx_u128_wmul(dx_u128_of_i128(a), dx_u128_of_i128(b))); }
+DX_W128_FN dx_u128 dx_u128_wneg(dx_u128 a) { return dx_u128_wsub(dx_u128_of_u64(0), a); }
+DX_W128_FN dx_i128 dx_i128_lsl(dx_i128 a, unsigned n) { return dx_i128_of_u128(dx_u128_lsl(dx_u128_of_i128(a), n)); }
 
 #if !defined(DX_HAS_INT128)
 /* What __builtin_*_overflow and the operators give with __int128. */
@@ -1908,6 +1921,16 @@ extern int dx_js_depth;
 char *dx_js_ret(dx_string s);
 uintptr_t dx_js_enter(void);
 void dx_js_leave(uintptr_t old);
+#endif
+
+/* Before each atomic operation of the program: under the simulator a
+ * point where another task may run (docs/simulation.md, step 8), and
+ * nothing in any other build. */
+#ifdef DX_SIM
+void dx_sim_yield_point(void);
+#define DX_SIM_YIELD_POINT() dx_sim_yield_point()
+#else
+#define DX_SIM_YIELD_POINT() ((void)0)
 #endif
 
 #endif /* DX_CORE_H */

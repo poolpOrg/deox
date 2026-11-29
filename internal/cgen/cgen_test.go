@@ -218,6 +218,17 @@ func TestPrograms(t *testing.T) {
 			wantOut: "hello 6 w2 x true\nhello 6 w2 x true\nw0w1w2w3w4end!\nw0=40 w1=41 w2=40 w3=353 w4=1 end!=60 \nw0=40 w1=41 w2=40 w3=353 w4=1 end!=60 \n1 0 4 9 16 25 7 8 7 \n1 0 4 9 16 25 7 8 7 \n7 6 more\n7 seven seven\n",
 		},
 		{
+			// Literals of library types, converted when the program
+			// was built and read from static data (docs/literals.md).
+			file:    "literalvalues.dx",
+			wantOut: "19.99 -2.50 12345678901234567890123456789012345678\n57896044618658097711785492504343953926634992332820282019728792003956564819949\n-2722258935367507707706996859454145691648\n34028236692093846346337460743176821145700\ndeox\n",
+		},
+		{
+			// Literals beside values take their type (docs/literals.md).
+			file:    "literaloperands.dx",
+			wantOut: "4820814132776970826625886277023487807566608981348378505904129\n3213876088517980551083924184682325205044405987565585670602752\ntrue false true true\n3402823669209384634633746074317682114560\n",
+		},
+		{
 			// What the compiler cannot compute runs at start-up, and
 			// traps there.
 			file:      "evaltrap.dx",
@@ -1720,6 +1731,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../bench/mandelbrot/deox/mandelbrot.dx", args: []string{"120"}, must: true},
 		{file: "../../bench/nbody/deox/nbody.dx", args: []string{"2000"}, must: true},
 		{file: "../../bench/crypto/deox/crypto.dx", args: []string{"check"}, must: true},
+		{file: "../../bench/dot/deox/dot.dx", args: []string{"50"}, must: true},
+		{file: "../../bench/dot/simd/dot.dx", args: []string{"50"}, must: true},
 		{file: "../../examples/wordcount.dx", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
 		{file: "../checker/testdata/ok/basics.dx", must: true},
 		{file: "../checker/testdata/ok/opborrows.dx", must: true},
@@ -1765,6 +1778,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/evalsame.dx", must: true},
 		{file: "../checker/testdata/ok/evalheap.dx", must: true},
 		{file: "../checker/testdata/ok/constlen.dx", must: true},
+		{file: "../checker/testdata/ok/literalvalues.dx", must: true},
+		{file: "../checker/testdata/ok/literaloperands.dx", must: true},
 		{file: "../checker/testdata/ok/memops.dx", must: true},
 		{file: "../checker/testdata/ok/layout.dx", must: true},
 		{file: "../checker/testdata/ok/exittemps.dx", must: true},

@@ -115,6 +115,63 @@ fn b(n: int) -> bigint.Int {
     assert(q("1/3").limit_denominator(b(1)) == zero() && q("2/3").limit_denominator(b(1)) == one(), "to an integer")
 }
 
+// A literal is the Rational parse reads from its text, over the edge
+// values of the vectors a constant holds (512 bits) and the decimal
+// forms parse takes.
+fn lit_is(r: Rational, text: string) {
+    let p = parse(text) or panic(f"{text} parses")
+    assert(r == p, f"the literal {text} is {p}, not {r}")
+}
+
+@test fn literals_are_parse() {
+    lit_is(0, "0")
+    lit_is(1, "1")
+    lit_is(-1, "-1")
+    lit_is(1 / 2, "1/2")
+    lit_is(-1 / 2, "-1/2")
+    lit_is(1 / 3, "1/3")
+    lit_is(2 / 3, "2/3")
+    lit_is(5 / 2, "5/2")
+    lit_is(-5 / 2, "-5/2")
+    lit_is(7 / 2, "7/2")
+    lit_is(22 / 7, "22/7")
+    lit_is(355 / 113, "355/113")
+    lit_is(18446744073709551616 / 3, "18446744073709551616/3")
+    lit_is(1 / 18446744073709551616, "1/18446744073709551616")
+    lit_is(9007199254740993, "9007199254740993")
+    lit_is(10000000000000000000000000000000000000000 / 7, "10000000000000000000000000000000000000000/7")
+    lit_is(-1000000000000000000000000000001 / 1000000000000000000000000000000, "-1000000000000000000000000000001/1000000000000000000000000000000")
+    lit_is(0.1, "0.1")
+    lit_is(1.25, "1.25")
+    lit_is(-2.5e10, "-2.5E10")
+    lit_is(1e-3, "1e-3")
+    lit_is(6 / 4, "3/2")
+    lit_is((1 << 64) / 3, "18446744073709551616/3")
+}
+
+@test fn literals_beside_values() {
+    let third: Rational = 1 / 3
+    assert(third * 3 == 1 && 3 * third == one(), "a literal on either side")
+    assert(third + 1 / 6 == 1 / 2 && 1 - third == 2 / 3, "a fraction beside a value")
+    assert(third / 2 == 1 / 6 && -third == -1 / 3, "division and negation")
+    assert(third != 0 && third > 0 && 1 / 4 < third && third <= 0.34, "comparisons")
+    let mut sum: Rational = 0
+    for i in 1..11 {
+        sum = sum + from_int(i) * 1 / 10
+    }
+    assert(sum == 5.5, "a tenth is exact: no float in between")
+}
+
+// The examples of the package's comment, as written there.
+@test fn doc_examples() {
+    let third: Rational = 1 / 3
+    let sixth = third / 2
+    assert(third + sixth == 1 / 2, "exactly a half")
+    assert(f"{third * third}" == "1/9", "a ninth")
+    let tenth: Rational = 0.1
+    assert(tenth.to_f64() == 0.1, "the double nearest a tenth")
+}
+
 @test fn literals() {
     let third = Rational.from_literal(literal.Rational{ neg: true, num: "2", den: "6" }) or panic("a literal")
     assert(third == q("-1/3"), "a literal is reduced")

@@ -1,9 +1,9 @@
 // Literals of a type of the program's own (docs/literals.md, step 2):
 // from_literal is reserved, has one shape, and its parameter says
 // which constants the type takes; a constant of another kind is
-// refused at the literal, before anything runs. The conversion itself
-// waits for the evaluator of docs/consteval.md, and a constant of the
-// right kind says so.
+// refused at the literal, before anything runs. A constant of the
+// right kind is converted when the program is built, which a file with
+// errors never is: testdata/err/literaleval.dx has those errors.
 import "literal"
 
 struct Fault {
@@ -20,6 +20,11 @@ struct Money {
 
 pub fn Money.from_literal(lit: literal.Decimal) -> Result[Money, Fault] {
     return Err(Fault{ text: lit.format() })
+}
+
+// A product of money can fail, so no operator calls it.
+fn (a: Money) mul(b: Money) -> Result[Money, Fault] {
+    return Ok(Money{ cents: a.cents * b.cents })
 }
 
 struct Count {
@@ -87,16 +92,21 @@ fn Bad4.from_literal(lit: literal.Integer) -> Result[Bad4, int] {           // E
 fn main() {
     let a: Count = 1.5                              // ERROR "1.5 is not an integer, and Count takes integer literals (its from_literal takes a literal.Integer); write an integer, or divide at run time"
     let b: Money = 1 / 3                            // ERROR "1 / 3 has no exact decimal, and Money takes decimal literals (its from_literal takes a literal.Decimal); write the digits you mean, or divide at run time"
-    let c: Money = 19.99                            // ERROR "Money takes this literal through Money.from_literal, which converts it when the program is built, and that conversion is not built yet (docs/literals.md, step 3); call a function of the type's package instead"
-    let d: Ratio = 1 / 3                            // ERROR "Ratio takes this literal through Ratio.from_literal"
-    let e: Pattern = "a+"                           // ERROR "Pattern takes this literal through Pattern.from_literal"
+    let c: Money = 19.99
+    let d: Ratio = 1 / 3
+    let e: Pattern = "a+"
     let f: Pattern = 12                             // ERROR "12 is a number, and Pattern takes string literals (its from_literal takes a string); write a string, or convert at run time"
     let g: Count = "12"                             // ERROR "is a string, and Count takes integer literals (its from_literal takes a literal.Integer); write a number, or parse the text at run time"
     let h: Plain = 2.5                              // ERROR "cannot use untyped float constant as Plain in let; give Plain a from_literal function (docs/literals.md), or convert with a function of its package"
     let i: Count = 'a'                              // ERROR "'a' is a rune, and Count takes integer literals (its from_literal takes a literal.Integer); write a number"
-    let j: Money = 1_000_000                        // ERROR "Money takes this literal through Money.from_literal"
-    let k: Money = 0.1 + 0.2                        // ERROR "Money takes this literal through Money.from_literal"
+    let j: Money = 1_000_000
+    let k: Money = 0.1 + 0.2
     let m = Count{ n: 1 }
     discard m == 2.5                                // ERROR "2.5 is not an integer"
+    let p = Money{ cents: 1 }
+    discard p * 3                                   // ERROR "Money.mul returns Result[Money, Fault], and the method behind an operator returns the type itself"
+    discard 2.5 * p                                 // ERROR "Money.mul returns Result[Money, Fault]"
+    discard m * 2                                   // ERROR "cannot apply * to values of type Count"
+    discard p == 1 / 3                              // ERROR "1 / 3 has no exact decimal, and Money takes decimal literals"
     discard Plain{ n: 1 } == 2.5                    // ERROR "untyped float constant cannot be used as Plain; give Plain a from_literal function (docs/literals.md)"
 }

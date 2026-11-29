@@ -327,3 +327,26 @@ fn mix(x: u64, s: string) -> u64 {
     let b = d("98765432109876543210.987654321")
     for _ in 0..n { discard a.mul_round(b, 6, HalfEven) }
 }
+
+// A literal is the Decimal parse reads from the same text, scale and
+// all, converted when the program is built (docs/literals.md).
+@test fn literals() {
+    let cases: [9](Decimal, string) = [
+        (19.99, "19.99"),
+        (-0.50, "-0.50"),
+        (1.50, "1.50"),
+        (1500, "1500"),
+        (1.5e3, "1500"),
+        (25e-4, "0.0025"),
+        (0.00, "0.00"),
+        (99999999999999999999999999999999999999, "99999999999999999999999999999999999999"),
+        (0.00000000000000000000000000000000000001, "0.00000000000000000000000000000000000001"),
+    ]
+    for c in cases {
+        let want = d(c.1)
+        assert(c.0 == want && c.0.scale() == want.scale() && f"{c.0}" == c.1, f"the literal {c.1}")
+    }
+    let price: Decimal = 19.99
+    assert(f"{price.mul(3) or zero()}" == "59.97", "a literal as an argument")
+    assert(price == 19.990 && price != 20, "and beside a Decimal")
+}
