@@ -136,12 +136,16 @@ symbol.</p>
 <li><a href="#client"><code>pub fn client() -&gt; Client</code></a></li>
 <li><a href="#connect"><code>pub fn connect[S: http.Stream + shareable](stream: own S, cfg: Client) -&gt; ClientConn</code></a></li>
 <li><a href="#code_name"><code>pub fn code_name(code: int) -&gt; string</code></a></li>
+<li><a href="#serve_streams"><code>pub fn serve_streams[H: StreamHandler + shareable + copyable](l: own net.Listener, h: own H) -&gt; Result[(), http.Error]</code></a></li>
 <li><a href="#serve"><code>pub fn serve[H: http.Handler + shareable + copyable](l: own net.Listener, h: own H) -&gt; Result[(), http.Error]</code></a></li>
 <li><a href="#Limits"><code>pub struct Limits { ... }</code></a></li>
 <li><a href="#Server"><code>pub struct Server { ... }</code></a>
 <ul>
 <li><a href="#Server.serve_conn"><code>pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + copyable](stream: own S, h: H, w: own http.Watch, first: string)</code></a></li>
+<li><a href="#Server.serve_stream_conn"><code>pub fn (cfg: Server) serve_stream_conn[S: http.Stream, H: StreamHandler + shareable + copyable](stream: own S, h: H, w: own http.Watch, first: string)</code></a></li>
 <li><a href="#Server.serve"><code>pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own net.Listener, h: own H) -&gt; Result[(), http.Error]</code></a></li>
+<li><a href="#Server.serve_streams"><code>pub fn (cfg: Server) serve_streams[H: StreamHandler + shareable + copyable](l: own net.Listener, h: own H) -&gt; Result[(), http.Error]</code></a></li>
+<li><a href="#Server.serve_streams_ctx"><code>pub fn (cfg: Server) serve_streams_ctx[H: StreamHandler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -&gt; Result[(), http.Error]</code></a></li>
 <li><a href="#Server.serve_ctx"><code>pub fn (cfg: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -&gt; Result[(), http.Error]</code></a></li>
 </ul>
 </li>
@@ -167,6 +171,7 @@ symbol.</p>
 <li><a href="#Body.trailers"><code>pub fn (b: Body) trailers() -&gt; http.Headers</code></a></li>
 </ul>
 </li>
+<li><a href="#StreamHandler"><code>pub interface StreamHandler { ... }</code></a></li>
 </ul>
 <h2>Constants</h2>
 <h3 id="default_table_size"><a href="#default_table_size">let default_table_size</a></h3>
@@ -229,6 +234,9 @@ the server goes away, or after cfg.idle_timeout without a request.</p>
 <pre>pub fn code_name(code: int) -&gt; string</pre>
 <p>The name of an error code as RFC 9113 §7 spells it, or the number
 for one it does not define.</p>
+<h3 id="serve_streams"><a href="#serve_streams">fn serve_streams</a></h3>
+<pre>pub fn serve_streams[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
+<p>serve_streams with the settings of server().</p>
 <h3 id="serve"><a href="#serve">fn serve</a></h3>
 <pre>pub fn serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
 <p>serve with the settings of server().</p>
@@ -283,6 +291,12 @@ client&#39;s preface or the start of it. https calls this for a
 connection that agreed on &#34;h2&#34;; serve does for one that opens with
 the preface.</p>
 </div>
+<h4 id="Server.serve_stream_conn"><a href="#Server.serve_stream_conn">fn (Server) serve_stream_conn</a></h4>
+<div class="method">
+<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_stream_conn[S: <a href="net.http.html#Stream">http.Stream</a>, H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](stream: own S, h: H, w: own <a href="net.http.html#Watch">http.Watch</a>, first: string)</pre>
+<p>serve_conn for a StreamHandler: each request goes to a copy of h
+at its head, with its body to read as it arrives.</p>
+</div>
 <h4 id="Server.serve"><a href="#Server.serve">fn (Server) serve</a></h4>
 <div class="method">
 <pre>pub fn (cfg: <a href="#Server">Server</a>) serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
@@ -291,6 +305,19 @@ serves each with a copy of the handler: as HTTP/2 when the client
 starts with the HTTP/2 preface (&#34;prior knowledge&#34;: there is no
 upgrade from HTTP/1.1), as http serves it otherwise. A temporary
 failure of accept is logged and waited out, as http&#39;s serve does.</p>
+</div>
+<h4 id="Server.serve_streams"><a href="#Server.serve_streams">fn (Server) serve_streams</a></h4>
+<div class="method">
+<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_streams[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
+<p>serve for a StreamHandler: cleartext HTTP/2 only, each request
+handed to a copy of h at its head with its body to read as it
+arrives. A connection that does not open with the preface is
+closed.</p>
+</div>
+<h4 id="Server.serve_streams_ctx"><a href="#Server.serve_streams_ctx">fn (Server) serve_streams_ctx</a></h4>
+<div class="method">
+<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_streams_ctx[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H, ctx: own <a href="context.html#Context">context.Context</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
+<p>serve_streams until ctx is done, as serve_ctx.</p>
 </div>
 <h4 id="Server.serve_ctx"><a href="#Server.serve_ctx">fn (Server) serve_ctx</a></h4>
 <div class="method">
@@ -390,17 +417,19 @@ Dropping the Body before its end resets the stream.</p>
 <pre>pub struct Body {
     // private fields omitted
 }</pre>
-<p>The body of a response that open returned, read as it arrives over
-its stream. It is an io.Reader. Dropping it before its end resets
-the stream.</p>
+<p>A body read as it arrives over its stream: a response&#39;s that
+ClientConn.open returned, or a request&#39;s that a StreamHandler is
+given. It is an io.Reader. Dropping a response&#39;s before its end
+resets the stream; dropping a request&#39;s lets the rest of it go
+unread.</p>
 <h4 id="Body.next"><a href="#Body.next">fn (Body) next</a></h4>
 <div class="method">
 <pre>pub fn (b: mut <a href="#Body">Body</a>) next(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
 <p>Up to max bytes of the body, waiting for at least one; &#34;&#34; at its
 end. A stream that ends short, by a reset or the end of the
 connection, fails with the error that ended it; stop, receiving or
-closing while a read waits, with http&#39;s Cancelled, and the stream
-is reset.</p>
+closing while a read waits, with http&#39;s Cancelled, and the body is
+given up as a drop gives it up. A request&#39;s stop is the server&#39;s.</p>
 </div>
 <h4 id="Body.read"><a href="#Body.read">fn (Body) read</a></h4>
 <div class="method">
@@ -418,6 +447,22 @@ is io.Error.Data with the message.</p>
 <pre>pub fn (b: <a href="#Body">Body</a>) trailers() -&gt; <a href="net.http.html#Headers">http.Headers</a></pre>
 <p>The trailers that followed the body, once it is finished.</p>
 </div>
+<h3 id="StreamHandler"><a href="#StreamHandler">interface StreamHandler</a></h3>
+<pre>pub interface StreamHandler {
+    /// The response to req, whose body arrives in body. The server
+    /// calls it from a task per request, on its own copy of the
+    /// handler, so several calls may run at once.
+    fn open(req: <a href="net.http.html#Request">http.Request</a>, body: own <a href="#Body">Body</a>) -&gt; <a href="net.http.html#Response">http.Response</a>
+}</pre>
+<p>What serve_streams calls with each request, as soon as its head
+has arrived: the request, whose body is &#34;&#34;, and its body to read as
+it arrives. The stream&#39;s window is given back as the handler reads,
+so a client sends no more than a window ahead of it, and the body
+is not held to max_body nor to the body timeout. The response may
+go before the body has ended: a streaming response whose producer
+owns the body answers a message with a message, and a handler that
+reads and writes at once reads in a task of its own. Dropping the
+body before its end lets the rest go unread.</p>
 </main>
 
 </div>

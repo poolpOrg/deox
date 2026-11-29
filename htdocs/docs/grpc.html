@@ -437,13 +437,51 @@ directions. grpc-go's client runs the second half of
 <code>status_code_and_message</code> and <code>custom_metadata</code> as a stream, so
 those two run against grpc-go's server only, until step 5.</p>
 </li>
-<li>**Streaming bodies in <code>http2</code>.** A stream's DATA read as it
+<li>
+<p>**Streaming bodies in <code>http2</code>.** A stream's DATA read as it
 arrives and written as it is produced, with the window given back
 as the reader takes it rather than as it arrives. Its shape is
 #65's reader and writer, so this step waits for that sketch. Test:
 a body larger than the connection window passed through in both
 directions, a slow reader stalling only its own stream, a reset
-mid-body.</li>
+mid-body.</p>
+<p><em>Done.</em> The issue settled its open question: a handler reads a
+request body through a handler of its own, not through <code>Request</code>.
+<code>http2.StreamHandler</code>'s <code>open(req, body)</code> takes the request at its
+head, its <code>body</code> "", and the body as an <code>http2.Body</code>, the reader
+that <code>ClientConn.open</code> returns, now fed on either side. Servers are
+<code>serve_streams</code>, <code>serve_streams_ctx</code> and <code>serve_stream_conn</code>, which
+speak HTTP/2 only and close a connection that does not start with
+the preface. A streamed request is not held to <code>max_body</code> or to the
+body timeout. Its window comes back as the handler reads, and a
+handler that drops the body lets the rest go unread, with the
+window given back as it arrives. A handler may answer before the
+body has ended. A streaming response whose producer owns the body
+answers each message with one. On the client,
+<code>http.streaming_request(method, target, content_type, p)</code> is a
+<code>Request</code> with a <code>Producer</code>, a private field beside <code>Response</code>'s.
+<code>http.request_to</code> builds a request from a <code>url.Url</code> where code
+wrote the struct out before. Over HTTP/2 the producer is pulled in
+a task of its own, a piece each time the one before is within the
+window, as a server's streaming response is: the core's feeding
+streams are now either side's. A failing producer resets the
+stream with INTERNAL_ERROR, and a stream that ends first, by a
+reset, an early answer or a caller's stop, stops it. HTTP/1.1 does
+not send one: <code>write_request</code> refuses it, and <code>check_request</code>
+refuses one with a body or a Content-Length of its own.
+<code>ClientConn.open</code> returns the head as soon as it arrives, even
+while the request is still going out. Tested by
+<code>std/net/http2/request_stream_test.dx</code> over cleartext h2. A
+mebibyte goes up in sixteen windows to a handler that reads it,
+and so do an empty body and a whole body past <code>max_body</code>. Three
+pings are each made only once the pong of the one before is read.
+A handler that reads nothing holds its client's producer under a
+hundred KiB while a mebibyte passes on another stream. A failing
+producer is read by the handler as a reset, and so is a caller's
+stop mid-body, after which the producer is asked no more. An early
+answer stops the producer. The HTTP/1.1 refusals are tested too.
+The tests of http, http2, https, websocket, wss and sse pass.</p>
+</li>
 <li><strong>Streaming calls.</strong> <code>Send[T]</code>, <code>Recv[T]</code>, server, client and
 bidirectional streams, a bidirectional handler on a task scope,
 cancellation as RST_STREAM CANCEL both ways. Test: the interop

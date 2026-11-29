@@ -3149,7 +3149,12 @@ last header block after its body; <code>ClientConn.open</code> gives a
 response's body as a <code>Body</code> read as it arrives, its stream's window
 given back as it is read and not held to <code>max_body</code>, and a
 streaming response goes out a piece at a time, each made once the
-one before is within the window); <code>quic</code> (RFC 9000's wire
+one before is within the window; a request made by
+<code>http.streaming_request</code> goes out the same way, and the response's
+head may come back before it has ended; <code>serve_streams</code> hands each
+request to a <code>StreamHandler</code> at its head, with its body as a <code>Body</code>
+read as it arrives under the stream's window, so that a message can
+be answered while the next is on its way); <code>quic</code> (RFC 9000's wire
 format, RFC 9001's packet protection and its TLS 1.3 handshake, and
 the connection so far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,

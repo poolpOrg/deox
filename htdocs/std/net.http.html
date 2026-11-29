@@ -86,6 +86,8 @@ the same of a connection a client dialed.</p>
 <li><a href="#limits"><code>pub fn limits() -&gt; Limits</code></a></li>
 <li><a href="#headers"><code>pub fn headers() -&gt; Headers</code></a></li>
 <li><a href="#request"><code>pub fn request(method: string, target: string, body: string) -&gt; Result[Request, Error]</code></a></li>
+<li><a href="#request_to"><code>pub fn request_to(method: string, u: url.Url, body: string) -&gt; Request</code></a></li>
+<li><a href="#streaming_request"><code>pub fn streaming_request[P: Producer + shareable](method: string, target: string, content_type: string, p: own P) -&gt; Result[Request, Error]</code></a></li>
 <li><a href="#streaming"><code>pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -&gt; Response</code></a></li>
 <li><a href="#response"><code>pub fn response(status: int, body: string) -&gt; Response</code></a></li>
 <li><a href="#typed"><code>pub fn typed(status: int, content_type: string, body: string) -&gt; Response</code></a></li>
@@ -138,6 +140,8 @@ the same of a connection a client dialed.</p>
 </li>
 <li><a href="#Request"><code>pub struct Request { ... }</code></a>
 <ul>
+<li><a href="#Request.is_streaming"><code>pub fn (r: Request) is_streaming() -&gt; bool</code></a></li>
+<li><a href="#Request.produce"><code>pub fn (r: Request) produce(stop: chan ()) -&gt; Result[Option[string], Error]</code></a></li>
 <li><a href="#Request.path"><code>pub fn (r: Request) path() -&gt; string</code></a></li>
 <li><a href="#Request.query"><code>pub fn (r: Request) query(key: string) -&gt; Option[string]</code></a></li>
 </ul>
@@ -256,6 +260,20 @@ a body of 1 MiB. A message at its limits is under 2 MiB held.</p>
 <h3 id="request"><a href="#request">fn request</a></h3>
 <pre>pub fn request(method: string, target: string, body: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Request">Request</a>, <a href="#Error">Error</a>]</pre>
 <p>A request to send: the target is an absolute URL.</p>
+<h3 id="request_to"><a href="#request_to">fn request_to</a></h3>
+<pre>pub fn request_to(method: string, u: <a href="net.url.html#Url">url.Url</a>, body: string) -&gt; <a href="#Request">Request</a></pre>
+<p>A request of method to u, as a server reads one or a client builds
+it from a URL it has: proto &#34;HTTP/1.1&#34;, no headers.</p>
+<h3 id="streaming_request"><a href="#streaming_request">fn streaming_request</a></h3>
+<pre>pub fn streaming_request[P: <a href="#Producer">Producer</a> + shareable](method: string, target: string, content_type: string, p: own P) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Request">Request</a>, <a href="#Error">Error</a>]</pre>
+<p>A request whose body p makes as it is sent, for as long as it
+likes: the messages of a call that streams them. Over HTTP/2
+(http2.ClientConn) each piece goes out in DATA frames once the one
+before is within the stream&#39;s window, an empty piece sends nothing,
+and None ends the body; a producer that fails resets the stream.
+The response may come before the body has ended, and ClientConn&#39;s
+open returns its head as soon as it arrives. HTTP/1.1 does not send
+one: write_request refuses it.</p>
 <h3 id="streaming"><a href="#streaming">fn streaming</a></h3>
 <pre>pub fn streaming[P: <a href="#Producer">Producer</a> + shareable](status: int, content_type: string, p: own P) -&gt; <a href="#Response">Response</a></pre>
 <p>A response whose body p makes after the head is written, for as
@@ -534,10 +552,24 @@ error when the message is written.</p>
     pub headers: <a href="#Headers">Headers</a>
     /// The body, whole and decoded from chunks; &#34;&#34; for none.
     pub body: string
+    // private fields omitted
 }</pre>
 <p>A request: the method, the target as a URL (the path and query
 alone on the server side, unless the client sent an absolute one),
 the protocol the peer spoke, headers and the body.</p>
+<h4 id="Request.is_streaming"><a href="#Request.is_streaming">fn (Request) is_streaming</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) is_streaming() -&gt; bool</pre>
+<p>Whether the body of the request is made as it is sent
+(streaming_request).</p>
+</div>
+<h4 id="Request.produce"><a href="#Request.produce">fn (Request) produce</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) produce(stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[string], <a href="#Error">Error</a>]</pre>
+<p>The next piece of a streaming request&#39;s body, asked of its
+producer, or None at its end; None at once for a request that does
+not stream. Copies of the request share the producer.</p>
+</div>
 <h4 id="Request.path"><a href="#Request.path">fn (Request) path</a></h4>
 <div class="method">
 <pre>pub fn (r: <a href="#Request">Request</a>) path() -&gt; string</pre>
@@ -622,8 +654,8 @@ with something else.</p>
     /// stops: a producer that waits for what to send waits on it too.
     fn next(mut, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[string], <a href="#Error">Error</a>]
 }</pre>
-<p>What makes the body of a streaming response a piece at a time, as
-it is sent: see streaming.</p>
+<p>What makes the body of a streaming response or request a piece at
+a time, as it is sent: see streaming and streaming_request.</p>
 <h3 id="Body"><a href="#Body">struct Body</a></h3>
 <pre>pub struct Body[R: <a href="io.html#Reader">io.Reader</a>] {
     // private fields omitted
