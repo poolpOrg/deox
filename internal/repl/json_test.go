@@ -76,3 +76,23 @@ func TestJSON(t *testing.T) {
 		t.Errorf("replies\n%s", b.String())
 	}
 }
+
+// TestInterruptPhases checks what Interrupt does where an input is: an
+// input still being built is marked, and is then not run; between
+// inputs nothing happens.
+func TestInterruptPhases(t *testing.T) {
+	s := newSession(t)
+	s.Start(&Compiler{}, os.Stdout, os.Stderr)
+	s.Interrupt()
+	if p := s.run.phase.Load(); p != phaseIdle {
+		t.Errorf("between inputs, an interrupt left the phase %d", p)
+	}
+	s.run.phase.Store(phaseBuilding)
+	s.Interrupt()
+	if p := s.run.phase.Load(); p != phaseInterrupted {
+		t.Errorf("while an input is built, an interrupt left the phase %d, want it marked", p)
+	}
+	if s.run.phase.CompareAndSwap(phaseBuilding, phaseRunning) {
+		t.Errorf("an interrupted input would run")
+	}
+}
