@@ -1,0 +1,91 @@
+// arm64's instructions for cryptography, one function each, named after
+// the instruction (docs/hwcrypto.md). Each is @cpu with the feature it
+// needs, and is called from a @cpu function that has it:
+//
+//   @cpu("aes") fn rounds(s: Simd[u8, 16], keys: [11]Simd[u8, 16]) -> Simd[u8, 16] { ... }
+//
+// A vector's lanes are the instruction's elements in Arm's order,
+// lane 0 the lowest bits of the register. An operand the instruction
+// encodes is a literal.
+
+/// AddRoundKey with k, then ShiftRows and SubBytes, of the state s: the
+/// start of a round of AES encryption (AESE).
+@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aese(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+
+/// AddRoundKey with k, then InvShiftRows and InvSubBytes: the start of
+/// a round of AES decryption (AESD).
+@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesd(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+
+/// MixColumns of the state (AESMC).
+@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesmc(s: Simd[u8, 16]) -> Simd[u8, 16]
+
+/// InvMixColumns of the state (AESIMC).
+@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesimc(s: Simd[u8, 16]) -> Simd[u8, 16]
+
+/// The carry-less product of a word of a and a word of b, 128 bits:
+/// which is a literal, 0x00, 0x01, 0x10 or 0x11, whose bit 0 picks a's
+/// and bit 4 b's, as amd64's PCLMULQDQ does (PMULL). The query clmul()
+/// says whether the CPU has it.
+@cpu("clmul") @noalloc @nopanic @noblock @builtin pub fn clmul64(a: Simd[u64, 2], b: Simd[u64, 2], which: u8) -> Simd[u64, 2]
+
+/// Four rounds of SHA-256: the new abcd from abcd, efgh and the message
+/// words with their constants, wk (SHA256H).
+@cpu("sha2") @noalloc @nopanic @noblock @builtin pub fn sha256h(abcd: Simd[u32, 4], efgh: Simd[u32, 4], wk: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// The new efgh of the same four rounds, from the old efgh and abcd
+/// (SHA256H2).
+@cpu("sha2") @noalloc @nopanic @noblock @builtin pub fn sha256h2(efgh: Simd[u32, 4], abcd: Simd[u32, 4], wk: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// The first half of SHA-256's message schedule for four words
+/// (SHA256SU0).
+@cpu("sha2") @noalloc @nopanic @noblock @builtin pub fn sha256su0(w0: Simd[u32, 4], w4: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// The second half of SHA-256's message schedule for four words
+/// (SHA256SU1).
+@cpu("sha2") @noalloc @nopanic @noblock @builtin pub fn sha256su1(t: Simd[u32, 4], w8: Simd[u32, 4], w12: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// Four rounds of SHA-1 with the choose function (SHA1C).
+@cpu("sha1") @noalloc @nopanic @noblock @builtin pub fn sha1c(abcd: Simd[u32, 4], e: u32, wk: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// Four rounds of SHA-1 with the parity function (SHA1P).
+@cpu("sha1") @noalloc @nopanic @noblock @builtin pub fn sha1p(abcd: Simd[u32, 4], e: u32, wk: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// Four rounds of SHA-1 with the majority function (SHA1M).
+@cpu("sha1") @noalloc @nopanic @noblock @builtin pub fn sha1m(abcd: Simd[u32, 4], e: u32, wk: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// e rotated by 30, the next rounds' e (SHA1H).
+@cpu("sha1") @noalloc @nopanic @noblock @builtin pub fn sha1h(e: u32) -> u32
+
+/// The first half of SHA-1's message schedule for four words
+/// (SHA1SU0).
+@cpu("sha1") @noalloc @nopanic @noblock @builtin pub fn sha1su0(w0: Simd[u32, 4], w4: Simd[u32, 4], w8: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// The second half of SHA-1's message schedule for four words
+/// (SHA1SU1).
+@cpu("sha1") @noalloc @nopanic @noblock @builtin pub fn sha1su1(t: Simd[u32, 4], w12: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// Two rounds of SHA-512, the first half (SHA512H).
+@cpu("sha512") @noalloc @nopanic @noblock @builtin pub fn sha512h(a: Simd[u64, 2], b: Simd[u64, 2], c: Simd[u64, 2]) -> Simd[u64, 2]
+
+/// Two rounds of SHA-512, the second half (SHA512H2).
+@cpu("sha512") @noalloc @nopanic @noblock @builtin pub fn sha512h2(a: Simd[u64, 2], b: Simd[u64, 2], c: Simd[u64, 2]) -> Simd[u64, 2]
+
+/// The first half of SHA-512's message schedule for two words
+/// (SHA512SU0).
+@cpu("sha512") @noalloc @nopanic @noblock @builtin pub fn sha512su0(w0: Simd[u64, 2], w2: Simd[u64, 2]) -> Simd[u64, 2]
+
+/// The second half of SHA-512's message schedule for two words
+/// (SHA512SU1).
+@cpu("sha512") @noalloc @nopanic @noblock @builtin pub fn sha512su1(s: Simd[u64, 2], w14: Simd[u64, 2], w9: Simd[u64, 2]) -> Simd[u64, 2]
+
+/// a ^ b ^ c, in one instruction (EOR3).
+@cpu("sha3") @noalloc @nopanic @noblock @builtin pub fn eor3(a: Simd[u64, 2], b: Simd[u64, 2], c: Simd[u64, 2]) -> Simd[u64, 2]
+
+/// a ^ (b rotated left by 1), Keccak's theta (RAX1).
+@cpu("sha3") @noalloc @nopanic @noblock @builtin pub fn rax1(a: Simd[u64, 2], b: Simd[u64, 2]) -> Simd[u64, 2]
+
+/// (a ^ b) rotated right by n, a literal from 0 to 63 (XAR).
+@cpu("sha3") @noalloc @nopanic @noblock @builtin pub fn xar(a: Simd[u64, 2], b: Simd[u64, 2], n: u8) -> Simd[u64, 2]
+
+/// a ^ (b & ~c), Keccak's chi (BCAX).
+@cpu("sha3") @noalloc @nopanic @noblock @builtin pub fn bcax(a: Simd[u64, 2], b: Simd[u64, 2], c: Simd[u64, 2]) -> Simd[u64, 2]

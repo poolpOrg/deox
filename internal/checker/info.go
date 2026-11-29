@@ -116,6 +116,13 @@ type Info struct {
 	// LanesInBounds marks the loads and stores of a Simd whose N
 	// elements the source proves within the slice (bounds.go).
 	LanesInBounds map[*ast.CallExpr]bool
+	// CpuFeatures are the features each @cpu function is compiled
+	// with, the runtime's DX_CPU_ bits (cpu.go, docs/hwcrypto.md).
+	CpuFeatures map[*types.Func]uint64
+	// CpuTests are the calls of a @cpu function that test the CPU
+	// first, with the features to test: those the caller is neither
+	// compiled with nor under an if cpu.X() for.
+	CpuTests map[*ast.CallExpr]uint64
 	// SafeOps marks the divisions, remainders and shifts, a
 	// *ast.BinaryExpr or the *ast.AssignStmt of /=, %=, <<= or >>=,
 	// that the source proves cannot trap: by a constant, or by a
@@ -443,6 +450,8 @@ func newInfo() *Info {
 		Borrowed:      map[ast.Expr]bool{},
 		InBounds:      map[*ast.IndexExpr]bool{},
 		LanesInBounds: map[*ast.CallExpr]bool{},
+		CpuFeatures:   map[*types.Func]uint64{},
+		CpuTests:      map[*ast.CallExpr]uint64{},
 		MatchDeref:    map[ast.Expr]bool{},
 		MatchArena:    map[ast.Expr]bool{},
 		MatchMut:      map[ast.Expr]bool{},

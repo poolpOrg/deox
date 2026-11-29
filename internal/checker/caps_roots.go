@@ -177,7 +177,14 @@ var stdRoots = map[string]map[Cap]string{
 		0: `fnv64 of`,
 	},
 	"internal/cpu": {
-		0: `aes clmul sha1 sha2 sha3 sha512`,
+		// The queries, and the intrinsics of both architectures
+		// (docs/hwcrypto.md).
+		0: `aes clmul sha1 sha2 sha3 sha512
+			aesd aesdec aesdeclast aese aesenc aesenclast aesimc
+			aeskeygenassist aesmc bcax clmul64 eor3 rax1 sha1c sha1h sha1m
+			sha1msg1 sha1msg2 sha1nexte sha1p sha1rnds4 sha1su0 sha1su1
+			sha256h sha256h2 sha256msg1 sha256msg2 sha256rnds2 sha256su0
+			sha256su1 sha512h sha512h2 sha512su0 sha512su1 xar`,
 	},
 	"io": {
 		0: `describe temporary`,

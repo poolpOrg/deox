@@ -4071,6 +4071,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		l.errorf("%s: the llvm backend does not support calls through values yet", x.At)
 		return llVal{t: types.Typ[types.Invalid], v: "undef"}
 	}
+	if m := l.g.info.CpuTests[x]; m != 0 {
+		// A @cpu function, which is in the C unit (cpu.go).
+		l.declare("dx_cpu_need", "declare void @dx_cpu_need(i64, ptr)")
+		l.emit("call void @dx_cpu_need(i64 %d, ptr %s)", m, l.cstr(cpuNeedMsg(fn.Name(), m)))
+	}
 	// The handle a mut method on a field goes through: the object
 	// behind it is held for the call, as the C backend holds it, so
 	// the open-coded list operations step aside.

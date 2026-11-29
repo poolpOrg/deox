@@ -129,7 +129,13 @@ Conversions between lane types follow §4.4 per lane: `v as Simd[f64, 4]`
 widens a `Simd[f32, 4]`, `f as Simd[i32, 4]` traps if any lane does not
 fit, and `Simd[i32, 4].truncate(x)` and `Simd[u8, 16].saturate(x)` are
 the named forms. `v.to_bits()` and `Simd[f32, 4].from_bits(u)` cross
-between a float's lanes and their bits.
+between a float's lanes and their bits, and `Simd[T, N].from_bits(v)`
+takes any `Simd` of the same width: the same bits under other lanes,
+in the order a little-endian target's memory holds them, which is every
+target's, so `Simd[u32, 4].from_bits(bytes)` reads a `Simd[u8, 16]` as
+four little-endian words and costs no instruction. That is what
+docs/hwcrypto.md's kernels need between a byte shuffle and the rounds;
+it was settled there, in its step 3, over a method of its own.
 
 ## Integer lanes and overflow
 
@@ -469,7 +475,9 @@ Each step stands alone, with its own test:
    product that only `fma` keeps, and the encodings against
    `f32.to_bits`, in `TestPrograms`, `TestLLVMBackend` and every
    lowering of `TestSimdLowerings`; by `TestSimdTraps` for an `abs` of
-   the minimum and sums that do not fit; and by err/simd.dx.
+   the minimum and sums that do not fit; and by err/simd.dx. Since
+   docs/hwcrypto.md's step 3, `from_bits` takes any `Simd` of the
+   same width, which ok/simd.dx's line of words from bytes holds.
 5. **The LLVM backend,** in internal/cgen/llvm*.go. Test: the programs
    of steps 2 to 4 in `TestLLVMBackend`, the same bits as the C backend.
 

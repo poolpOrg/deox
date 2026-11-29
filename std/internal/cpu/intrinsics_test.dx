@@ -1,0 +1,111 @@
+// What the intrinsics' tests (intrinsics_amd64_test.dx and
+// intrinsics_arm64_test.dx) hold them to: FIPS 197's vectors, and the
+// instructions' definitions in the manuals, written lane by lane. Each
+// test asks the CPU first, so that DEOX_CPU=none runs none of them.
+
+// Inputs: SplitMix64 of i.
+fn mix(i: u64) -> u64 {
+    let mut z = u64.wrapping_add(u64.wrapping_mul(i, 0x9e3779b97f4a7c15), 0x9e3779b97f4a7c15)
+    z = u64.wrapping_mul(z ^ (z >> 30), 0xbf58476d1ce4e5b9)
+    z = u64.wrapping_mul(z ^ (z >> 27), 0x94d049bb133111eb)
+    return z ^ (z >> 31)
+}
+
+fn words(i: u64) -> Simd[u32, 4] {
+    let a = mix(2 * i)
+    let b = mix(2 * i + 1)
+    return [u32.truncate(a), u32.truncate(a >> 32), u32.truncate(b), u32.truncate(b >> 32)]
+}
+
+fn dwords(i: u64) -> Simd[u64, 2] {
+    return [mix(2 * i), mix(2 * i + 1)]
+}
+
+fn w4(a: u32, b: u32, c: u32, d: u32) -> Simd[u32, 4] { return [a, b, c, d] }
+fn q2(a: u64, b: u64) -> Simd[u64, 2] { return [a, b] }
+
+fn rotr(x: u32, n: u32) -> u32 { return (x >> n) | (x << (32 - n)) }
+fn rotl(x: u32, n: u32) -> u32 { return (x << n) | (x >> (32 - n)) }
+fn rotr64(x: u64, n: u64) -> u64 { return (x >> n) | (x << (64 - n)) }
+
+fn add(a: u32, b: u32) -> u32 { return u32.wrapping_add(a, b) }
+fn add64(a: u64, b: u64) -> u64 { return u64.wrapping_add(a, b) }
+
+// SHA-256's functions (FIPS 180-4, 4.1.2).
+fn big0(x: u32) -> u32 { return rotr(x, 2) ^ rotr(x, 13) ^ rotr(x, 22) }
+fn big1(x: u32) -> u32 { return rotr(x, 6) ^ rotr(x, 11) ^ rotr(x, 25) }
+fn small0(x: u32) -> u32 { return rotr(x, 7) ^ rotr(x, 18) ^ (x >> 3) }
+fn small1(x: u32) -> u32 { return rotr(x, 17) ^ rotr(x, 19) ^ (x >> 10) }
+fn ch(x: u32, y: u32, z: u32) -> u32 { return (x & y) ^ (~x & z) }
+fn maj(x: u32, y: u32, z: u32) -> u32 { return (x & y) ^ (x & z) ^ (y & z) }
+fn parity(x: u32, y: u32, z: u32) -> u32 { return x ^ y ^ z }
+
+// SHA-1's function and constant of a group of rounds, 0 to 3.
+fn sha1f(group: u8, b: u32, c: u32, d: u32) -> u32 {
+    return match group {
+        0 => ch(b, c, d)
+        2 => maj(b, c, d)
+        _ => parity(b, c, d)
+    }
+}
+
+fn sha1k(group: u8) -> u32 {
+    return match group {
+        0 => 0x5a827999
+        1 => 0x6ed9eba1
+        2 => 0x8f1bbcdc
+        _ => 0xca62c1d6
+    }
+}
+
+// The carry-less product of a and b, the low word and the high one.
+fn clmul_model(a: u64, b: u64) -> Simd[u64, 2] {
+    let mut lo: u64 = 0
+    let mut hi: u64 = 0
+    for i in 0 as u64..64 {
+        if (b >> i) & 1 == 1 {
+            lo = lo ^ (a << i)
+            if i > 0 {
+                hi = hi ^ (a >> (64 - i))
+            }
+        }
+    }
+    return [lo, hi]
+}
+
+@test fn models_hold_known_values() {
+    // GHASH's multiplication by x^127 + ... has (x + 1)^2 = x^2 + 1.
+    assert(clmul_model(3, 3) == q2(5, 0), "(x + 1)^2 is x^2 + 1")
+    assert(clmul_model(1 << 63, 2) == q2(0, 1), "x^63 * x is x^64")
+    assert(rotr(1, 1) == 0x80000000 && rotl(0x80000000, 1) == 1, "rotations")
+    assert(big0(0x6a09e667) == 0xce20b47e, "Σ0 of SHA-256's first word")
+}
+
+// A block of 16 bytes written in hex, as FIPS 197 writes them.
+fn block(h: string) -> Simd[u8, 16] {
+    let mut b = [16]u8{}
+    for i in 0 as size..16 {
+        b[i] = (nibble(h[2 * i]) << 4) | nibble(h[2 * i + 1])
+    }
+    return b as Simd[u8, 16]
+}
+
+fn nibble(c: u8) -> u8 {
+    if c >= 97 { return c - 87 }
+    return c - 48
+}
+
+// FIPS 197, appendix C.1: AES-128 with the key 00 01 ... 0f.
+let plain = block("00112233445566778899aabbccddeeff")
+let key0 = block("000102030405060708090a0b0c0d0e0f")
+// round[1].start, and its round key, round[1].k_sch.
+let start1 = block("00102030405060708090a0b0c0d0e0f0")
+let key1 = block("d6aa74fdd2af72fadaa678f1d6ab76fe")
+let start2 = block("89d810e8855ace682d1843d8cb128fe4")
+// round[10].start, round[10].k_sch, and the output.
+let start10 = block("bd6e7c3df2b5779e0b61216e8b10b689")
+let key10 = block("13111d7fe3944a17f307a78b4d2b30c5")
+let cipher = block("69c4e0d86a7b0430d8cdb78070b4c55a")
+// MixColumns of db 13 53 45 is 8e 4d a1 bc, in each column.
+let unmixed = block("db135345db135345db135345db135345")
+let mixed = block("8e4da1bc8e4da1bc8e4da1bc8e4da1bc")
