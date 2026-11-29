@@ -641,7 +641,17 @@ func (c *Checker) inStd(path string) bool {
 	if p == nil || c.cfg.StdRoot == "" {
 		return false
 	}
-	rel, err := filepath.Rel(c.cfg.StdRoot, p.Dir)
+	// Both absolute: Rel cannot relate an absolute directory to a
+	// relative root, which is how a test names the library.
+	root, err := filepath.Abs(c.cfg.StdRoot)
+	if err != nil {
+		return false
+	}
+	dir, err := filepath.Abs(p.Dir)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, dir)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 

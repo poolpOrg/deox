@@ -1,0 +1,46 @@
+// Marks for Valgrind's Memcheck, for the test that runs the standard
+// library's cryptography with its secrets marked (docs/assurance.md,
+// the Valgrind run). `poison` makes bytes undefined to Memcheck, which
+// then reports every branch taken and every address formed on them, or
+// on anything computed from them; `unpoison` makes them defined again.
+//
+//   ct.poison(key)
+//   let sealed = chacha20poly1305.seal(key, nonce, msg, aad)
+//   ct.unpoison(sealed)            // public from here: it is compared
+//
+// The marks are compiled in only when the C is compiled with
+// -DDX_CT_VALGRIND, as TestCtValgrind compiles it; everywhere else each
+// is nothing. `declassify` marks what it returns defined in that build
+// too, and so does `subtle.equal`: a secret's answer that the API makes
+// public.
+//
+// The package is internal: only the standard library imports it, and
+// only its tests mark anything.
+
+/// Makes the bytes of s undefined to Memcheck.
+@nopanic @noblock @builtin pub fn poison(s: string)
+
+/// Makes the bytes of s defined again: what is computed from a secret
+/// and is public from here on, as a ciphertext or a tag.
+@nopanic @noblock @builtin pub fn unpoison(s: string)
+
+/// x, undefined to Memcheck: a value held in a register rather than in
+/// bytes, as a number or a `Secret` of one.
+@nopanic @noblock @builtin pub fn undefined[T](x: T) -> T
+
+/// x, defined to Memcheck: an answer held in a register, as a verify's
+/// bool.
+@nopanic @noblock @builtin pub fn defined[T](x: T) -> T
+
+/// n bytes that depend on seed alone, the same on every run: inputs for
+/// the tests that mark them.
+pub fn bytes(seed: u64, n: size) -> string {
+    let mut x = seed * 2 + 1
+    let mut sb = strbuf()
+    for _ in 0..n {
+        x = u64.wrapping_mul(x, 6364136223846793005)
+        x = u64.wrapping_add(x, 1442695040888963407)
+        sb.push_byte(u8.truncate(x >> 56))
+    }
+    return sb.into_string()
+}

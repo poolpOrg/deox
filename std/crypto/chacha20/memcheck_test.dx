@@ -1,0 +1,25 @@
+// Under Memcheck (TestCtValgrind, docs/assurance.md): the secrets
+// poisoned, what is public made defined before it is compared.
+import "internal/ct"
+
+@test fn memcheck_streams() {
+    for n in [0, 1, 63, 64, 65, 300] {
+        let key = ct.bytes(1, 32)
+        let msg = ct.bytes(3, n as size)
+        ct.poison(key)
+        ct.poison(msg)
+        let a = xor(key, ct.bytes(2, 12), 1, msg) or panic("xor")
+        let b = xor_x(key, ct.bytes(2, 24), 1, msg) or panic("xor_x")
+        let s = block(key, ct.bytes(2, 12), 7) or panic("block")
+        let h = hchacha20(key, ct.bytes(2, 16)) or panic("hchacha20")
+        ct.unpoison(a)
+        ct.unpoison(b)
+        ct.unpoison(s)
+        ct.unpoison(h)
+        ct.unpoison(msg)
+        let back = xor(key, ct.bytes(2, 12), 1, a) or panic("xor back")
+        ct.unpoison(back)
+        assert(back == msg, f"{n} bytes and back")
+        ct.unpoison(key)
+    }
+}
