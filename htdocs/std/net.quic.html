@@ -57,8 +57,20 @@ number past max_varint, a connection ID longer than 20 bytes.</p>
 <p>The TLS 1.3 handshake that makes the keys is handshake.dx&#39;s, on a
 system only: its certificates and signatures are the system&#39;s
 libcrypto, so under none and wasi this package is the wire format
-and the protection alone. The connection is a later step of
-docs/quic.md.</p>
+and the protection alone. The connection, conn.dx, is a machine
+without I/O, the package&#39;s own until docs/quic.md&#39;s step 6 puts
+dial and listen over it.</p>
+<p>One end of a QUIC connection as a machine without I/O (RFC 9000):
+datagrams go in through feed, datagrams for the peer come out
+through poll_send, time is given and never read, and the streams are
+worked on through open_stream, write, read and their kin. The
+handshake is handshake.dx&#39;s, carried in CRYPTO frames; the packets
+are protected as protect.dx has it. Loss recovery is a stub that
+sends again what a fixed time left unacknowledged: RFC 9002 is a
+later step of docs/quic.md, as are the tasks that own a socket.</p>
+<p>The machine is the package&#39;s own until its interface has settled:
+quic.dial, quic.listen, Conn and Stream are what a program will use.
+Times are nanoseconds of a monotonic clock.</p>
 <p>Frames (RFC 9000 §19): what a packet&#39;s payload is made of, once
 its protection is removed.</p>
 <p>The TLS 1.3 handshake as QUIC carries it (RFC 9001 §4, RFC 8446):
