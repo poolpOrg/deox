@@ -1,0 +1,185 @@
+// A GGUF file (docs/tensors.md, "Inference"): a header, a table of
+// typed keys and values, a table of tensors and their data, aligned,
+// all little endian.
+
+import "encoding/binary"
+
+enum Value {
+    // Every integer type, and a bool as 0 or 1.
+    Int(i64)
+    Float(f64)
+    Text(string)
+    Array(List[Value])
+}
+
+struct TensorInfo {
+    // ne, the fastest-varying first, as GGUF lists them.
+    dims: List[size]
+    kind: u32
+    // From the start of the data.
+    offset: size
+}
+
+struct Gguf {
+    file: string
+    kv: Map[string, Value]
+    tensors: Map[string, TensorInfo]
+    data: size
+}
+
+struct Cursor {
+    s: string
+    at: size
+}
+
+fn (c: mut Cursor) take(n: size) -> Result[size, string] {
+    if n > c.s.len() || c.at > c.s.len() - n {
+        return Err(f"the file ends at byte {c.s.len()}, inside a field at {c.at}")
+    }
+    let at = c.at
+    c.at += n
+    return Ok(at)
+}
+
+fn (c: mut Cursor) u32() -> Result[u32, string] {
+    let at = c.take(4)?
+    return Ok(binary.u32_le(c.s, at))
+}
+
+fn (c: mut Cursor) u64() -> Result[u64, string] {
+    let at = c.take(8)?
+    return Ok(binary.u64_le(c.s, at))
+}
+
+fn (c: mut Cursor) count() -> Result[size, string] {
+    let n = c.u64()?
+    if n > c.s.len() as u64 { return Err(f"a count of {n} at byte {c.at - 8}, past the end of the file") }
+    return Ok(n as size)
+}
+
+fn (c: mut Cursor) text() -> Result[string, string] {
+    let n = c.count()?
+    let at = c.take(n)?
+    return Ok(c.s[at..at + n].copy())
+}
+
+// The two's complement of the low bits of v, of a field of that many.
+fn signed(v: u64, bits: u64) -> i64 {
+    if bits < 64 && v >= (1 as u64) << (bits - 1) {
+        return (v as i64) - ((1 as i64) << bits)
+    }
+    if bits == 64 && v >= (1 as u64) << 63 {
+        return -(((~v) as i64)) - 1
+    }
+    return v as i64
+}
+
+fn (c: mut Cursor) value(kind: u32) -> Result[Value, string] {
+    return match kind {
+        0  => { let at = c.take(1)?; Ok(Int(c.s[at] as i64)) }
+        1  => { let at = c.take(1)?; Ok(Int(signed(c.s[at] as u64, 8))) }
+        2  => { let at = c.take(2)?; Ok(Int(binary.u16_le(c.s, at) as i64)) }
+        3  => { let at = c.take(2)?; Ok(Int(signed(binary.u16_le(c.s, at) as u64, 16))) }
+        4  => Ok(Int(c.u32()? as i64))
+        5  => Ok(Int(signed(c.u32()? as u64, 32)))
+        6  => Ok(Float(f32.from_bits(c.u32()?) as f64))
+        7  => { let at = c.take(1)?; Ok(Int(c.s[at] as i64)) }
+        8  => Ok(Text(c.text()?))
+        9  => {
+            let inner = c.u32()?
+            let n = c.count()?
+            let mut xs = List[Value]()
+            for _ in 0..n { xs.push(c.value(inner)?) }
+            Ok(Array(xs))
+        }
+        10 => Ok(Int(signed(c.u64()?, 64)))
+        11 => Ok(Int(signed(c.u64()?, 64)))
+        12 => Ok(Float(f64.from_bits(c.u64()?)))
+        _  => Err(f"a value of type {kind} at byte {c.at - 4}, which GGUF does not define")
+    }
+}
+
+fn read_gguf(file: own string) -> Result[Gguf, string] {
+    let mut c = Cursor{ s: file, at: 0 }
+    let magic = c.u32()?
+    if magic != 0x46554747 { return Err("not a GGUF file: it does not start with GGUF") }
+    let version = c.u32()?
+    if version != 2 && version != 3 { return Err(f"GGUF version {version}; this reads 2 and 3") }
+    let ntensors = c.count()?
+    let nkv = c.count()?
+    let mut kv = Map[string, Value]()
+    for _ in 0..nkv {
+        let key = c.text()?
+        let kind = c.u32()?
+        let v = c.value(kind)?
+        kv.insert(key, v)
+    }
+    let mut align: size = 32
+    match kv.get("general.alignment") {
+        Some(Int(a)) => { if a > 0 { align = a as size } }
+        _            => { }
+    }
+    let mut tensors = Map[string, TensorInfo]()
+    for _ in 0..ntensors {
+        let name = c.text()?
+        let rank = c.u32()?
+        let mut dims = List[size]()
+        for _ in 0..rank { dims.push(c.count()?) }
+        let kind = c.u32()?
+        let offset = c.count()?
+        tensors.insert(name, TensorInfo{ dims: dims, kind: kind, offset: offset })
+    }
+    let Cursor{ s, at } = c
+    let data = (at + align - 1) / align * align
+    return Ok(Gguf{ file: s, kv: kv, tensors: tensors, data: data })
+}
+
+fn (g: Gguf) int(key: string) -> Result[size, string] {
+    return match g.kv.get(key) {
+        Some(Int(v)) => if v >= 0 { Ok(v as size) } else { Err(f"{key} is {v}, below zero") }
+        Some(_)      => Err(f"{key} is not an integer")
+        None         => Err(f"the file has no {key}")
+    }
+}
+
+fn (g: Gguf) float(key: string, otherwise: f64) -> Result[f64, string] {
+    return match g.kv.get(key) {
+        Some(Float(v)) => Ok(v)
+        Some(Int(v))   => Ok(v as f64)
+        Some(_)        => Err(f"{key} is not a number")
+        None           => Ok(otherwise)
+    }
+}
+
+fn (g: Gguf) texts(key: string) -> Result[List[string], string] {
+    let mut out = List[string]()
+    match g.kv.get(key) {
+        Some(Array(xs)) => {
+            for x in xs {
+                match x {
+                    Text(s) => out.push(s.copy())
+                    _       => return Err(f"{key} holds something other than strings")
+                }
+            }
+        }
+        Some(_)         => return Err(f"{key} is not an array")
+        None            => return Err(f"the file has no {key}")
+    }
+    return Ok(out)
+}
+
+fn (g: Gguf) ints(key: string) -> List[i64] {
+    let mut out = List[i64]()
+    match g.kv.get(key) {
+        Some(Array(xs)) => {
+            for x in xs {
+                match x {
+                    Int(v) => out.push(v)
+                    _      => { }
+                }
+            }
+        }
+        _               => { }
+    }
+    return out
+}

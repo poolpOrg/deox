@@ -512,6 +512,39 @@ Each step stands alone, with its own test:
    tokens equal; the same model with Q8_0 weights, its tokens equal to
    llama.cpp's when `llama-cli` is installed and skipped, saying so,
    when it is not.
+
+   *Done.* examples/llama is five files: gguf.dx reads the header, the
+   keys and values and the tensor table, every count checked against
+   the file's length; weights.dx reads F32 and F16 tensors into a
+   `Tensor[f32]`, F16 through `f16.from_bits` now that #79 gives the
+   type, and keeps Q8_0 ones quantized, whose matrix-vector product
+   quantizes its input to Q8_0 too and sums each block's products as
+   integers, as llama.cpp's CPU does; model.dx is RMSNorm, rotary
+   positions on adjacent pairs (llama.cpp's for this architecture),
+   attention over grouped key heads with a cache, and SwiGLU, each
+   matrix by a vector through `Tensor.matmul`; bpe.dx is GPT-2's
+   byte-level BPE, its split into words written out by hand for ASCII,
+   a byte past ASCII taken for a letter; main.dx samples greedily, or
+   from the softmax over `-temp` with `-seed`, and stops at the end of
+   text or of the context. It prints the prompt's tokens, the tokens
+   it made and their text with the bytes that are not printable
+   escaped, and with `-logits` every step's logits. Tested by
+   `TestLlama` (internal/cgen/llama_test.go), over a model of two
+   layers, an embedding of 64, four heads over two key heads and a
+   vocabulary of 295, written by llamaGGUF from a fixed seed, its
+   embeddings in F16: the greedy output under both backends is
+   `llamaWant` in cgen_test.go, and the Q8_0 model's `llamaQ8Want`;
+   the logits within 1e-4 of testdata/llama_ref.py's, Python in `f64`
+   with nothing past its standard library (7e-6 apart on arm64), and
+   the tokens equal; breaking the sign of the rotation fails it. The
+   Q8_0 model is held to llama.cpp's `llama-completion` or
+   `llama-cli`, with an `f32` cache of keys and values, and skipped,
+   saying so, when neither is installed, which was the case where it
+   was written, so that comparison has not been run yet. The Q8_0
+   model is not held to Python: the reference's activations, in
+   `f64`, round to other integers than the example's `f32` ones at a
+   few places, which changes the logits by a few hundredths and soon
+   the tokens.
 8. **Binding llama.cpp.** `examples/llamacpp`, `import "llama.h"`
    (§9) with `link "llama"`, an owned model and context whose `drop`
    frees them, and generation of a few tokens. Test: skipped, saying
