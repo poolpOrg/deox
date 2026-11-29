@@ -301,6 +301,7 @@ struct StreamState {
     final_size: Option[u64]
     peer_reset: Option[u64]
     reset_seen: bool
+    fin_seen: bool
     stop_sent: bool
     max_pending: bool
     signaled: bool
@@ -312,7 +313,7 @@ fn stream(id: u64, can_send: bool, can_recv: bool, send_max: u64, recv_max: u64)
         out: List[string](), out_len: 0, sent: 0, send_max: send_max, fin_queued: false, fin_sent: false,
         unacked: 0, reset_sent: false, stopped: None,
         in_order: reasm(), ready: List[string](), ready_len: 0, read_off: 0, recv_max: recv_max, recv_highest: 0,
-        final_size: None, peer_reset: None, reset_seen: false, stop_sent: false, max_pending: false, signaled: false,
+        final_size: None, peer_reset: None, reset_seen: false, fin_seen: false, stop_sent: false, max_pending: false, signaled: false,
     }
 }
 
@@ -328,6 +329,14 @@ fn (s: StreamState) recv_done() -> bool {
         Some(n) => s.read_off == n
         None    => s.stop_sent
     }
+}
+
+// Whether the reader was told how the stream ended, or there is no
+// one to tell. A reader that took the last bytes reads once more for
+// the end; a stream forgotten in between would say NoStream to it.
+fn (s: StreamState) end_told() -> bool {
+    if !s.can_recv || s.stop_sent || s.peer_reset != None { return true }
+    return s.fin_seen
 }
 
 // A connection ID of this side's or of the peer's, with its sequence
@@ -1507,7 +1516,7 @@ fn (m: mut Machine) on_max_stream_data(id: u64, max: u64) -> Result[(), Error] {
 // that is gives the peer room for another (§4.6).
 fn (m: mut Machine) retire_if_done(id: u64) {
     if !m.streams.contains(id) { return }
-    if !m.streams[id].send_done() || !m.streams[id].recv_done() { return }
+    if !m.streams[id].send_done() || !m.streams[id].recv_done() || !m.streams[id].end_told() { return }
     discard m.streams.remove(id)
     if !m.is_local(id) {
         if is_bidi(id) { m.allow_bidi += 1 } else { m.allow_uni += 1 }
@@ -1620,6 +1629,11 @@ fn (m: mut Machine) release(id: u64) {
     if !m.streams.contains(id) { return }
     let r = m.streams[id].copy()
     if r.can_recv && !r.recv_done() && !r.stop_sent && r.peer_reset == None { discard m.stop_sending(id, 0) }
+    if !m.streams.contains(id) { return }
+    // No reader is left to tell how the stream ended.
+    m.streams[id].fin_seen = true
+    m.streams[id].reset_seen = true
+    m.retire_if_done(id)
 }
 
 /// Up to max bytes of a stream, in order: Some("") at its end, None
@@ -1634,6 +1648,7 @@ fn (m: mut Machine) read(id: u64, max: size) -> Result[Option[string], StreamErr
     m.streams[id].signaled = false
     if m.streams[id].ready_len == 0 {
         if m.streams[id].final_size == Some(m.streams[id].read_off) {
+            m.streams[id].fin_seen = true
             m.retire_if_done(id)
             return Ok(Some(""))
         }

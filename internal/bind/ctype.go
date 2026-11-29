@@ -2,6 +2,7 @@ package bind
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -16,6 +17,7 @@ type cType struct {
 	isConst bool   // of what a pointer points at, or of the type itself
 	elem    *cType // a pointer's pointee, an array's element, a function's result
 	n       int    // an array's length; -1 when it has none
+	vector  bool   // an array that is C's SIMD vector of n elements
 	params  []*cType
 	dots    bool // a function's trailing ...
 }
@@ -70,6 +72,13 @@ type typeParser struct {
 // parseType reads a type as clang spells it: "const char *",
 // "int (*)(void *, const char *)", "unsigned char[4]".
 func parseType(s string) (*cType, error) {
+	if n, elem, ok := vectorType(s); ok {
+		e, err := parseType(elem)
+		if err != nil {
+			return nil, err
+		}
+		return &cType{kind: cArray, elem: e, n: n, vector: true}, nil
+	}
 	p := &typeParser{toks: tokenizeType(stripAttributes(s))}
 	t := p.typeName()
 	if p.err == nil && p.i < len(p.toks) {
@@ -327,6 +336,31 @@ func (p *typeParser) declarator() func(*cType) *cType {
 		}
 		return inner(t)
 	}
+}
+
+// A SIMD vector as clang spells one, of n elements: GCC's vector_size
+// (__m128 on x86-64), NEON's (float32x4_t), and clang's own.
+var (
+	vectorPrefix = regexp.MustCompile(`^__attribute__\(\((?:__vector_size__\((\d+) \* sizeof\([^()]*\)\)|(?:neon_vector_type|neon_polyvector_type|ext_vector_type)\((\d+)\))\)\)\s*([^()*\[\]]+)$`)
+	vectorSuffix = regexp.MustCompile(`^([^()*\[\]]+?)\s*__attribute__\(\(ext_vector_type\((\d+)\)\)\)$`)
+)
+
+// vectorType reports whether s is a vector type alone, not a pointer to
+// one or a function that takes one, and of how many of which element.
+func vectorType(s string) (n int, elem string, ok bool) {
+	if m := vectorPrefix.FindStringSubmatch(strings.TrimSpace(s)); m != nil {
+		c := m[1]
+		if c == "" {
+			c = m[2]
+		}
+		n, _ = strconv.Atoi(c)
+		return n, m[3], n > 0
+	}
+	if m := vectorSuffix.FindStringSubmatch(strings.TrimSpace(s)); m != nil {
+		n, _ = strconv.Atoi(m[2])
+		return n, m[1], n > 0
+	}
+	return 0, "", false
 }
 
 // stripAttributes removes the __attribute__((...)) clang spells into

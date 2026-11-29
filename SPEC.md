@@ -1754,7 +1754,9 @@ and `string` a string literal. The name is reserved, as `drop` is: a
 `from_literal` of another shape is an error at its declaration, which
 names the four; it must be `pub` for literals outside its package, and
 `E` has a `message()`, which is what a literal the type refuses
-reports. A constant of the wrong kind, `1.5` where a `literal.Integer`
+reports. A generic type declares it once, `fn Complex[T].from_literal`,
+and each instance converts its literals with `T` bound to its argument.
+A constant of the wrong kind, `1.5` where a `literal.Integer`
 is taken or `1 / 3` where a `literal.Decimal` is, is refused at the
 literal. A type with no `from_literal` is refused with the hint to
 declare one.
@@ -2675,7 +2677,11 @@ mutable state goes through the synchronised types.
 
 Shared mutable state between tasks is only possible through explicit
 synchronised types: a mutex-wrapped value, an atomic, a channel. Nothing else
-crosses. The cost of atomic counting is paid only by objects that actually
+crosses. What a `sync.Mutex` holds is reached by every task that has the
+lock, so it counts as crossed: the value it is made with, what `swap` puts
+in, what is left in it when `lock` or `get` returns, and what `get` returns
+are marked shared. The walk stops at a `ref` already marked, whose contents
+were marked with it. The cost of atomic counting is paid only by objects that actually
 cross, which the type system identifies statically; everything else keeps
 plain integer counts.
 
@@ -2748,6 +2754,28 @@ function; or else it is used only through `gpu.atomic_add(&ys, k, v)`
 and its kin, at any index, which a device has for `u32` and `i32`
 alone. One parameter is one or the other; `ys.len()` is either.
 
+**A kernel may run in workgroups** that share memory. `@kernel(workgroup: N)`,
+with N a literal power of two from 1 to 1024, runs the invocations in
+groups of N, and `run`'s n is a multiple of N or `run` is an `Error`.
+Invocation `i` is the `gpu.local_index()`-th, `i % N`, of the group
+`gpu.group_index()`, `i / N`. A parameter `tile: shared [N]T`, an array
+of a kernel's plain values, is the group's memory: zero when the group
+starts, one for each group, and `run` takes no argument for it.
+`gpu.barrier()` waits until the whole group is there, and makes what
+each invocation wrote to the shared parameters before it visible to all
+after it. The checker requires every invocation of a group to reach
+each barrier: a barrier is a statement at the top level of the kernel's
+body, or of a `for` over a range whose bounds are constants, parameters
+other than the index, lengths of parameters, or variables of enclosing
+such loops, with no `break` or `continue`, nested as deep as wanted; a
+kernel with a barrier has no `return`. Between two barriers an
+invocation writes a shared parameter only at `tile[gpu.local_index()]`,
+or at a `let` bound to it, and reads it at any index. These three are
+called in a kernel's own body alone. On `gpu.cpu()` a group's
+invocations run as tasks, each to a barrier, then each on to the next,
+so each phase between two barriers runs for the whole group before the
+next begins; a kernel without a barrier runs them one after another.
+
 A bounds check and an overflow trap are kept in a kernel as anywhere
 else (§2.6). On a Vulkan device a check that fails writes what failed,
 where, and the invocation's index to a status buffer the dispatch
@@ -2768,7 +2796,7 @@ invocations one after another on the processor, the reference a GPU's
 results are compared with. The compiler writes a kernel's SPIR-V
 (internal/gpugen) for what docs/gpu.md's steps have reached: integers
 of 32 and 64 bits, bools, `f32` and `f64`, `Simd` and `Mask` of 2 and
-4 lanes of those, the atomics, and control flow so far. On
+4 lanes of those, the atomics, workgroups, and control flow so far. On
 a Vulkan device a kernel beyond them is an `Error` of `run` that says
 what it uses and which step brings it, and it runs on `gpu.cpu()`.
 
@@ -2987,7 +3015,9 @@ visibility, and import.
   types included, with the traps of §4.3 and its named forms,
   `bool`, `rune`, `f32` and `f64`, strings, `strbuf`, `List[T]`,
   `Map[K, V]` and `ref T`, and arrays, tuples, structs and enums of
-  them, through loops, matches, methods and generic functions. A
+  them, through loops, matches (through a `ref` too), struct patterns,
+  `?` and `or`, methods, generic functions and the reflection of §3.1
+  (fields and variants loops, their names, tags and `match type`). A
   string, a list or a `ref` in the result is frozen as an immortal
   object, never counted nor freed; a `Map` may be used while the value
   is computed, but not iterated over and not kept in the result, since
@@ -3014,7 +3044,7 @@ visibility, and import.
   that says what stopped the evaluation and what to do about it, with
   the chain of calls that led there, innermost last: a spent budget, a
   trap (an overflow, an index out of bounds, an `assert` that fails or
-  a `panic`, with its message when it is a literal), something only the
+  a `panic`, with its message), something only the
   running program can do (a builtin that reaches the system or the
   process, a foreign function, a package-level `let mut`, an inexact
   function of `math`, a `Map` in the result or iterated over), or what
@@ -3023,8 +3053,11 @@ visibility, and import.
   budget is a hundred million steps, which `@steps(n)` before it
   replaces (SYNTAX.md §16), so that what a package means depends on its
   sources and on no flag; a `let` it reads is evaluated on a `let`'s
-  budget. The language server does not evaluate a `const`; `deox
-  check` and every build do.
+  budget. `const _ = check(...)` names nothing and is never emitted:
+  it is a check at build time, whose trap is an error that says
+  "this check at build time fails" and gives the message, as
+  `peg.check` uses it. The language server does not evaluate a
+  `const`; `deox check` and every build do.
 - **Package-level values** own their data and cannot be moved; copy them.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a
@@ -3178,8 +3211,14 @@ from_choice[T], an enum from a node, the variant named by the label of
 its first child that names one, a named payload field from that
 child's labelled children and an unnamed one from the child itself;
 an Error.Mismatch with the path from the node, "rest[1].op", when a
-child is missing or given more times than the field takes;
-docs/parsers.md);
+child is missing or given more times than the field takes; must, a
+grammar compiled or a panic with compile's message, so that
+`const g = peg.must(text)` is a grammar in static data whose mistake
+is a build error; check[T] and check_choice[T], which panic when a
+field of T reads a label the rule does not give, or takes it a number
+of times the rule does not, or a variant has no alternative labelled
+with its name, so that `const _ = peg.check[T](g, "Rule")` holds the
+types to the grammar at build time; docs/parsers.md);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
@@ -4582,7 +4621,9 @@ record that notes its task, and `ffi.from_raw[T]`, which is unsafe,
 takes it back.
 
 `deox bind HEADER` writes the declarations of a C header from what clang
-reads of it (`-ast-dump=json`, and `-E -dD` for the macros). It binds
+reads of it (`-ast-dump=json`, and `-E -dD` for the macros), through a
+unit that includes it, as a program would: a header is not a main file,
+and its `#pragma once` holds. It binds
 what the header declares, the headers under a directory named after it,
 those under `-dir DIR`, and what those declarations use from elsewhere.
 A C typedef is an alias
@@ -4599,6 +4640,11 @@ as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a `pub let`: an untyped constant, or a `u64` when
 the number is past `int`, as `SDL_MAX_UINT64` is.
+A SIMD vector (`__m128`, NEON's `float32x4_t`, GCC's `vector_size`) is
+its elements in a struct, `[4]ffi.c_float`, at the offset clang gives
+it, and the struct is written `@align` with C's alignment. A function
+that takes or returns one is left out, since C passes it in a vector
+register.
 A run of bit-fields is written as `@bits` structs (§3.5), one for each
 unit: the widest integer, no wider than the struct's alignment, that
 lies at a multiple of its own size inside the bytes the run has, and

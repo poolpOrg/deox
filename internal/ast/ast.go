@@ -107,6 +107,10 @@ type Param struct {
 	// is T as written, the callee sees a []T, and a call packs what it
 	// passes there.
 	Variadic bool
+	// Shared marks `tile: shared [N]T`, a kernel's workgroup memory
+	// (docs/gpu.md): Mode is Mut, and gpu.Device.run takes no argument
+	// for it.
+	Shared bool
 	// Default is the expression of `p: T = expr`, evaluated for each
 	// call that leaves the argument out.
 	Default Expr

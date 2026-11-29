@@ -183,7 +183,9 @@ whose value the compiler must compute when the program is built, by
 running the functions it calls (docs/consteval.md): it is read-only
 static data, and what keeps the compiler from computing it is an error
 that says why (SPEC §8). It has a value written; `const mut` is
-refused with the `let mut` that replaces it. Every task can reach them: a `let` must be shareable, so not a
+refused with the `let mut` that replaces it. `const _ = check(...)`
+is a check made when the program is built, whose panic is a build
+error. Every task can reach them: a `let` must be shareable, so not a
 `ref mut` nor anything that holds one, and a `mut` trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so `fn u64() -> u64` is allowed and hides
@@ -1437,6 +1439,15 @@ the invocation's index, `i: size`: `gpu.Device.run(saxpy, n, a, xs,
 `gpu.Buffer[T]` and a `mut []T` one `&b` of one (SPEC §6.5). The checker
 holds it, and what it calls, to what a device runs, and writes its
 `mut []T` parameters at `ys[i]` alone or through `std/gpu`'s atomics.
+`@kernel(workgroup: 64)` runs its invocations in groups of 64, and a
+parameter written `tile: shared [64]f32` is the group's memory, which
+`run` takes no argument for. `shared` is a word only there, before an
+array type, after a parameter's colon; `gpu.barrier()` and
+`gpu.local_index()` go with it (SPEC §6.5).
+
+```
+@kernel(workgroup: 64) fn sums(i: size, xs: []f32, out: mut []f32, tile: shared [64]f32) { }
+```
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

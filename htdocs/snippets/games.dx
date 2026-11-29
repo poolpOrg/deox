@@ -1,5 +1,7 @@
 // Snippets for the "Game, physics and HPC developers" section of
 // personas.html. htdocs/check.py runs `deox check` on this file.
+import "gpu"
+
 struct Vec {
     x: f64
     y: f64
@@ -72,4 +74,20 @@ fn identity(m: mut Matrix) {
 // f16 and bf16: two bytes, each operation rounded once, on every target.
 fn halve(x: f16) -> f16 {
     return x * 0.5
+}
+
+// A kernel in groups of 64 that share a tile: each sums[i] is the
+// total of its group. The checker makes every invocation reach each
+// barrier, and each write the tile at its own index.
+@kernel(workgroup: 64)
+fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+    let l = gpu.local_index()
+    tile[l] = if i < xs.len() { xs[i] } else { 0.0 }
+    gpu.barrier()
+    for step in 0..6 {
+        let half: size = 32 >> step
+        if l < half { tile[l] = tile[l] + tile[l + half] }
+        gpu.barrier()
+    }
+    if i < sums.len() { sums[i] = tile[0] }
 }

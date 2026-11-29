@@ -894,6 +894,14 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 	if l.g.debug {
 		body = dbgPrologueInEntry(body)
 	}
+	if ret == "i1" {
+		// The C ABI returns a bool as a byte that is 0 or 1, and a C
+		// caller (gcc tests the whole of al) relies on it. Without
+		// zeroext LLVM leaves bits 1 to 7 as they happen to be, which
+		// clang 18 zeroed and clang 23 does not: every function here
+		// may be called from the C unit.
+		ret = "zeroext i1"
+	}
 	fmt.Fprintf(&l.funcs, "define %s%s @%s(%s)%s {\nentry:\n\t%%frame = alloca [%d x i8], align 16\n%s%s}\n\n", linkage, ret, name, strings.Join(params, ", "), fn.attrs+l.dbgDefine(name), size, fn.entry.String(), body)
 	if hasPad {
 		l.emitHandler(fn, name)
