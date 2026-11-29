@@ -1722,6 +1722,20 @@ language pleasant to write.
   base's, and a `Secret[T]` (§4.6) has none either, as the power is a
   loop over the exponent's bits. `math.ipow(b, e)` is `int.pow(b, e as
   u64)`.
+- **`x ** n` is the power** where it has one meaning. On an integer it
+  is `T.pow(x, n)`, with `n` a `u64` and a signed one converted, `x **
+  n as u64`; on a float, `x ** y` with both of one float type is the
+  library's `pow` (`powf` for an `f32`), a call at run time and inexact
+  as below, and `x ** 2` is that call too, not `x * x`; on a type of
+  the program's own it calls the method `fn (x: T) pow(n: u64) -> T`,
+  the receiver borrowed and a new value returned, as `bigint.Int`
+  declares. A constant base takes the type wanted of it, `let b: u8 =
+  3 ** 5`. A number with a unit, a `Secret[T]`, an `f16` or a `bf16`
+  has no `**`, and `x ** p` with a raw pointer `p` says to write `x *
+  *p`, which is what `x**p` meant before `**` was an operator. `**`
+  binds tighter than `*` and looser than `as`; `-x ** 2` and `a ** b **
+  c` are refused with the parentheses to write (SYNTAX.md §14), and
+  there is no `**=`.
 - Negating the smallest value of a signed type traps, as subtracting it
   from zero does; `-128` written as an `i8` is a constant, not a negation.
 - **Integers of different types compare by value.** `==`, `!=`, `<`,
@@ -3030,7 +3044,10 @@ slices: `js.Error`, what one threw, by `String(e)`; and, built for
 `wasi`, `js.Value`, any JavaScript value held in a slot of the host's,
 released by its drop, with `global()`, `get`, `set`, `index`, `call`,
 `new`, `kind` and the `as_` conversions, and `js.Promise[T]`, whose
-`wait` parks the calling task alone until the promise settles);
+`wait` parks the calling task alone until the promise settles;
+`js.promise(f)`, a promise that f, run as a task, settles; `js.func(f)`,
+a JavaScript function of a closure; and `js.events`, the events of an
+`EventTarget` a for loop receives);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -3079,7 +3096,14 @@ against the frame's types before any row is computed, the operands of
 one type but for an integer in a decimal's place, integer overflow and
 division by zero errors and not traps, decimals exact unless a scale
 and a rounding are named, a null in an operand a null in the result;
-`filter`, `with_column` and `project`); `protobuf` (protocol buffers: a wire Writer and Reader a
+`filter`, `with_column` and `project`, the arithmetic and comparisons
+of I64 and F64 four lanes at a time; a stable `sort` by several
+columns, nulls last unless told; `group_by` and `agg`, the groups in
+the order of their first row whatever the hash, with `count`, `sum`,
+`min`, `max`, `mean`, `mean_dec`, `first`, `last` and `n_unique`,
+nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
+`Anti`, the rows in this frame's order and a null key matching
+nothing); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
@@ -3146,7 +3170,11 @@ with HPACK: what https speaks, a cleartext server for clients that
 start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
 bounded, server push is refused, and a response's trailers go in a
-last header block after its body); `quic` (RFC 9000's wire
+last header block after its body; `ClientConn.open` gives a
+response's body as a `Body` read as it arrives, its stream's window
+given back as it is read and not held to `max_body`, and a
+streaming response goes out a piece at a time, each made once the
+one before is within the window); `quic` (RFC 9000's wire
 format, RFC 9001's packet protection and its TLS 1.3 handshake so
 far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,
@@ -4053,6 +4081,12 @@ Variadic C functions are in: a trailing `...` in an `extern "c"`
 declaration or pointer type takes any further arguments, each a value
 with C's representation and its own type, passed with C's promotions;
 each call site gets its own carrier across the stack switch.
+A C library that must be called on the process's first thread, as
+SDL's video functions and AppKit must, is called inside
+`runtime.main_thread` (§6.2), where every call of the task is made from
+that thread. examples/grid is a game on SDL3 so written, whose rules
+are deoxlang tested without SDL and whose frames CI checks by their
+pixels, headless and in a Cocoa window (docs/games.md).
 
 `deox bind HEADER` writes the declarations of a C header from what clang
 reads of it (`-ast-dump=json`, and `-E -dD` for the macros). It binds
@@ -4060,7 +4094,9 @@ what the header declares, the headers under a directory named after it,
 those under `-dir DIR`, and what those declarations use from elsewhere.
 A C typedef is an alias
 of its type, so it is written out as that type, and only a struct keeps
-a name. A C enum is an int: its constants become `ffi.c_int` constants.
+a name. A C enum is an int: its constants become `ffi.c_int` constants, at
+the values clang gives them, those of an enum it makes unsigned since
+none is negative included.
 A union is its bytes: an `@c @align(a) @size(n)` struct holding
 `bytes: [n]u8`, at the size and alignment clang gives it, which can be
 made, passed and held by value, and whose members are read through a
@@ -4126,7 +4162,13 @@ refuses to start a program whose file lacks one. A parameter is a
 `js.Promise[T]` of one of them or of `()`, nothing, or a
 `Result[T, js.Error]` of one (std/js). A promise's `wait()` is the
 value it resolves with, held to `T` as a result is, or what it rejects
-with as the error. A `bool` crosses as a `boolean`, a 64-bit integer as a
+with as the error. In such a build, an `@export("name")` whose
+parameters and result are all of these is an export to JavaScript,
+which deox_host.js's `start` gives the page: its parameters are
+borrowed for the call, its result crosses as an `extern "js"`
+function's parameter does, and since JavaScript is below it on the
+stack it is held to `@noblock`, as if written; an export that waits
+returns a `js.Promise[T]` of `js.promise(f)`. A `bool` crosses as a `boolean`, a 64-bit integer as a
 `bigint`, any other number as a `number`, unsigned ones raised as
 unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's
@@ -5519,7 +5561,12 @@ types (as the C types of the same width), `bool` (as C's `_Bool`),
 function pointers, `@c` structs, `@bits` structs (as a struct of their
 integer, §3.5), and fixed arrays of these, which C receives as a
 pointer. An `@c` struct is laid out as C lays out the
-struct with the same members in the same order. Everything else,
+struct with the same members in the same order. A C union has no type
+of its own: it is an `@c @align(a) @size(n)` struct holding one field,
+`bytes: [n]u8`, at the union's size and alignment, which C passes,
+returns and places in a struct as it does the union, and a member is
+read or written through a pointer to it converted with `ffi.as_ptr`
+(§9). Everything else,
 strings, collections, handles, enums, tuples, plain structs, has a
 layout of the implementation's choosing, which a program cannot
 observe in safe code and may not depend on in unsafe code.

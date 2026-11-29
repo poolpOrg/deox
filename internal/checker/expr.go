@@ -1184,6 +1184,8 @@ func isBool(t types.Type) bool {
 
 func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	switch e.Op {
+	case token.POW:
+		return c.power(e, want)
 	case token.LAND, token.LOR:
 		x := c.valueExpr(e.X, nil, "operand")
 		y := c.valueExpr(e.Y, nil, "operand")
