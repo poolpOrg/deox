@@ -30,7 +30,8 @@ func (s *Server) lookup(doc *document, pos Position) (*snapshot, *occurrence, *t
 }
 
 // hover answers textDocument/hover: the declaration or the type of the
-// name under the cursor, and its doc comment.
+// name under the cursor, its doc comment, and for a function what it
+// uses of the world outside the program (docs/capabilities.md).
 func (s *Server) hover(doc *document, pos Position) any {
 	sn, occ, tg := s.lookup(doc, pos)
 	if tg == nil || tg.code == "" {
@@ -39,6 +40,11 @@ func (s *Server) hover(doc *document, pos Position) any {
 	value := "```deox\n" + tg.code + "\n```"
 	if tg.doc != "" {
 		value += "\n\n" + renderDoc(tg.doc)
+	}
+	if tg.fn != nil && sn.info != nil && sn.info.Caps != nil {
+		if fc := sn.info.Caps.Funcs[tg.fn]; fc != nil && fc.Set != 0 {
+			value += "\n\nUses `" + fc.Set.String() + "`."
+		}
 	}
 	r := sn.index(doc.path).text.span(occ.lo, occ.hi)
 	return &Hover{Contents: MarkupContent{Kind: "markdown", Value: value}, Range: &r}

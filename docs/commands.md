@@ -1,9 +1,9 @@
 # Commands as literals: a design sketch
 
-Status: a sketch, not a decision. Steps 1, 2 and 4 of "How it would
-be built", streams and pipelines in the library, the literal and the
-script cache, are done; steps 3, 5 and 6, script mode, reaping
-without polling and the lint, are not. It is written to find out whether deoxlang can
+Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
+built", streams and pipelines in the library, the literal, script
+mode, the script cache and reaping without polling, are done; step 6,
+the lint, is not. It is written to find out whether deoxlang can
 replace a shell script for the work shell scripts are used for,
 running other programs and wiring them together, with shell injection
 impossible by construction and a failed command an error that `?` can
@@ -495,6 +495,22 @@ Each step stands alone, with its own test:
    each one. A pidfd on Linux and `EVFILT_PROC` on the BSDs and macOS,
    in the poller, wake the waiting task instead. Test: a thousand runs
    of `true`, timed before and after.
+   *Done.* `dx_rt_wait` (deox_os_posix.c) tries `waitpid` without
+   waiting first; for a child still running it takes a descriptor
+   that turns readable when the child exits, a pidfd from
+   `pidfd_open` on Linux and, on macOS and the BSDs, a kqueue of its
+   own with `EVFILT_PROC` and `NOTE_EXIT` registered, whose
+   descriptor is readable once it holds the event. `dx_wait_fd` parks
+   the task on it as on any descriptor, and the `waitpid` that
+   follows reaps the child. Where there is no such descriptor, a
+   kernel before 5.3, a seccomp filter that refuses the call, or a
+   child gone before the kqueue could watch it, and under simulation,
+   the wait polls as before. Windows waits as it did. Tests:
+   `children_waited_for_at_once_each_get_their_status` (posix_test.dx)
+   waits for sixteen children at once, each in a task of its own, that
+   end in another order than they started, one by `SIGKILL`, and each
+   wait gets its child's status. `bench/reap/reap.dx` runs `true` a
+   thousand times; bench/RESULTS.md has the figures before and after.
 6. **The lint for shells within.** The warning of the section above,
    and `process.quote`. Test: the warning for `sh -c {x}` and `ssh {h}
    {x}`, none for `sh -c 'echo hi'`.

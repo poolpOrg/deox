@@ -1,11 +1,12 @@
 # Database access past rows: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and how it is
-tested; the rest is not implemented. The sketch was written to answer the backend
-persona's "not yet a fit if you want an ORM" (htdocs/personas.html):
-what deoxlang offers past the typed rows of docs/reflection.md step 7,
-and what it leaves out on purpose.
+Status: built. Every step of "How it would be built" is done, and
+its *Done* paragraph says what was built and how it is tested; the
+PostgreSQL halves of steps 2 to 4 are deox-postgres's pull requests
+1 to 3. The sketch was
+written to answer the backend persona's "not yet a fit if you want an
+ORM" (htdocs/personas.html): what deoxlang offers past the typed rows
+of docs/reflection.md step 7, and what it leaves out on purpose.
 
 ## Why
 
@@ -380,6 +381,15 @@ Each step is one pull request, with its own tests:
    what this is and is not, and SPEC's `sql` paragraph gains steps 1,
    3 and 4. Each earlier step moves its own semantics into SPEC.md as
    it lands; this one is htdocs/.
+
+   *Done.* The backend persona in htdocs/personas.html says "not a fit
+   if you want an ORM, and none is planned", names what there is and
+   what is left out, and links here; a claim shows `sql.migrate` and
+   `sql.query[P, R]` with `check_all` in a test, from
+   htdocs/snippets/backend.dx, which htdocs/check.py checks with the
+   compiler. SPEC's `sql` paragraph gained steps 1, 3 and 4 as each
+   landed. What this sketch leaves open, the open questions below, is
+   for issues of its own if a program needs it.
 
 ## Open questions
 

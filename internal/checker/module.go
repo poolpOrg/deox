@@ -677,12 +677,12 @@ func FileSelectedFor(t target.Target, name string) bool {
 			return false
 		}
 		if len(parts) >= 3 && target.KnownOS(parts[len(parts)-2]) {
-			return parts[len(parts)-2] == t.OS
+			return t.IsOS(parts[len(parts)-2])
 		}
 		return true
 	}
 	if target.KnownOS(last) {
-		return last == t.OS
+		return t.IsOS(last)
 	}
 	return true
 }
@@ -771,7 +771,8 @@ func EvalBuild(t target.Target, e ast.Expr) (bool, *Error) {
 				if !target.KnownOS(val) {
 					return false, &Error{Pos: lit.At, Msg: fmt.Sprintf("@build: unknown operating system %q; the known ones are %s", val, strings.Join(target.OSNames(), ", "))}
 				}
-				have = t.OS
+				// android is linux too (target.Implies).
+				return t.IsOS(val) == (e.Op == token.EQL), nil
 			case "arch":
 				if !target.KnownArch(val) {
 					return false, &Error{Pos: lit.At, Msg: fmt.Sprintf("@build: unknown architecture %q; the known ones are %s", val, strings.Join(target.ArchNames(), ", "))}
