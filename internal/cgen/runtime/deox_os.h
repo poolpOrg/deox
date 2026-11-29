@@ -71,12 +71,19 @@ typedef struct dx_ctx {
 #if defined(__riscv_float_abi_double)
 	uint64_t fs0_fs11[12]; /* 112 */
 #endif
+#elif defined(__arm__) && defined(__thumb2__) && defined(__ARM_PCS_VFP)
+	/* armv7 with the hard-float convention, as Thumb-2 (docs/targets.md,
+	 * step 8): r7 is the frame pointer, r4_r11[3]. */
+	uint32_t r4_r11[8]; /* 0  */
+	uint32_t sp;        /* 32 */
+	uint32_t lr;        /* 36 */
+	uint64_t d8_d15[8]; /* 40 */
 #else
 #error "deoxlang runtime: unsupported architecture"
 #endif
 } dx_ctx;
 
-#if defined(__aarch64__) || defined(__riscv)
+#if defined(__aarch64__) || defined(__riscv) || defined(__arm__)
 #define DX_CTX_SP(c) ((uintptr_t)(c)->sp)
 #else
 #define DX_CTX_SP(c) ((uintptr_t)(c)->rsp)
@@ -94,6 +101,9 @@ static inline void dx_ctx_init(dx_ctx *c, void *stack, size_t size, uintptr_t to
 #elif defined(__riscv)
 	c->sp = top;
 	c->ra = (uint64_t)(uintptr_t)entry;
+#elif defined(__arm__)
+	c->sp = (uint32_t)top;
+	c->lr = (uint32_t)(uintptr_t)entry; /* a Thumb address: bx enters it as Thumb */
 #elif defined(__x86_64__)
 	uint64_t *sp = (uint64_t *)(top - 16);
 	sp[0] = (uint64_t)(uintptr_t)entry; /* popped by ret */

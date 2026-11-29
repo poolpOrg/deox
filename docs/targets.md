@@ -458,6 +458,35 @@ Each step stands alone, with its own test:
 8. **`linux/arm`,** hosted: armv7 hard float, the switch over `r4` to
    `r11`, `sp`, `lr` and `d8` to `d15`, 64-bit atomics where the
    program asks for them. Test: `TestCrossBuildRuns` under `qemu-arm`.
+
+   *Done.* `linux/arm` is a target, armv7 with VFPv3 and the hard-float
+   convention, as Thumb-2 (`-march=armv7-a -mfpu=vfpv3-d16
+   -mfloat-abi=hard -mthumb`), with the triple `arm-linux-gnueabihf`,
+   Debian's armhf; `none/arm` stays the Cortex-M4 of step 7, the system
+   telling the two apart. A 32-bit glibc is asked for 64-bit files and
+   times (`_FILE_OFFSET_BITS=64`, `_TIME_BITS=64`), since a file's size
+   and position are a `size` and an `offset`. The runtime: `dx_ctx`
+   keeps `r4` to `r11`, `sp`, `lr` and `d8` to `d15`, which
+   `dx_ctx_switch` saves and loads in Thumb-2 (deox_os_posix.c);
+   `dx_call_on_stack` makes the frame record clang makes, `r7` at the
+   saved `r7` and the return address above it; `dx_stack_strip` is a
+   plain call, as on RISC-V; `DX_UC` reads `arm_pc`, `arm_sp`, `arm_r7`
+   and `arm_lr`; `dx_cpu_relax` is `yield`. A release build keeps frame
+   pointers (`needsFramePointers`), which a trace walks, since glibc's
+   unwinder found no frames there; the trace's symbols and lines come
+   from the executable read as ELF32 as well as ELF64 now (`ElfW`).
+   64-bit atomics are armv7's `ldrexd` and `strexd`, which the C
+   compiler emits by itself. The LLVM backend refuses a 32-bit target,
+   saying to build with the C backend: its IR lays memory out for
+   64-bit pointers. Tested by `TestCrossBuildRuns/linux/arm`, under
+   qemu-arm in CI's driver job, which installs the armhf cross
+   packages: sum's, pipe's, sim's, floatstructs', tensorkernels' and
+   simd's selftests and half's and simdhalf's output against the
+   native build's, debug's panic trace, and the LLVM backend's refusal;
+   inlineasm.dx is left out, arm having no asm architecture yet
+   (docs/asm.md). By hand, under qemu: a `-g` build's trace with its
+   files and lines. A build with the cross gcc as `$CC` has not been
+   tried: its Thumb frames may not chain as clang's do.
 9. **`linux/386`,** if asked for. Test: the same, natively on an
    x86-64 runner.
 
