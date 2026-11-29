@@ -171,6 +171,11 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 		// A dispatch is built by the C generator (kernel.go).
 		return false
 	}
+	if checker.KernelWorkgroup(fn) > 0 {
+		// gpu.local_index() and group_index() are the C generator's
+		// (kernel.go).
+		return false
+	}
 	return !g.llKeepsInC(fn)
 }
 

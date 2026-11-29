@@ -53,6 +53,7 @@ type Gen struct {
 	halfABI     bool                       // a 16-bit float crosses into C by value (halfabi.go)
 	packedFns   map[*ast.FuncDecl]bool     // llKeepsInC's answers
 	gpuModules  map[*types.Func]*gpuModule // each kernel's SPIR-V, or why there is none (kernel.go)
+	groupThunks map[string]bool            // the gpu.cpu() group thunks written (kernel.go)
 	plainThunks map[*fnInst]string         // closure code of named functions used as values
 	lastThunk   string                     // the C function of the closure genClosure built last
 	testErrs    map[*types.Func]string     // per @test function: the C that formats the error it returned
