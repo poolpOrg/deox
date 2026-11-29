@@ -2418,6 +2418,9 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 		if x.IsHalf() {
 			return fmt.Sprintf("(dx_%s_to_f32(%s) == dx_%s_to_f32(%s))", x.Name, a, x.Name, b)
 		}
+		if k := wideKind(x); k != "" {
+			return fmt.Sprintf("(dx_%s_cmp(%s, %s) == 0)", k, a, b)
+		}
 		return fmt.Sprintf("(%s == %s)", a, b)
 	case *types.Ptr:
 		return fmt.Sprintf("(%s == %s)", a, b)
@@ -2566,8 +2569,9 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 		case x.Kind == types.I128 || x.Kind == types.U128:
 			// Both halves: one word would make every pair of keys that
 			// differ above bit 63 collide.
-			mix(path)
-			mix(fmt.Sprintf("(unsigned __int128)%s >> 64", path))
+			k := wideKind(x)
+			mix(fmt.Sprintf("dx_%s_lo(%s)", k, path))
+			mix(fmt.Sprintf("dx_%s_hi(%s)", k, path))
 		default:
 			mix(path)
 		}
