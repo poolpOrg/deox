@@ -217,6 +217,77 @@ fn (r: mut Reader[R]) skip_bom() -> Result[(), Error] {
 
 /// The next record, or None after the last.
 pub fn (r: mut Reader[R]) read() -> Result[Option[List[string]], Error] {
+    if !r.begin()? { return Ok(None) }
+    let mut rec = List[string]()
+    let mut field = strbuf()
+    loop {
+        let ended = r.read_field(&field)?
+        rec.push(field.into_string())
+        field = strbuf()
+        if ended { break }
+    }
+    r.count(rec.len())?
+    return Ok(Some(rec))
+}
+
+/// The fields of a record, read by read_record into one text and its
+/// offsets: a string for the record, not one for each field.
+pub struct Record {
+    text: string
+    ends: List[size]
+}
+
+/// An empty record, for read_record to fill.
+pub fn record() -> Record {
+    return Record{ text: "", ends: List[size]() }
+}
+
+/// The number of fields.
+pub fn (rec: Record) len() -> size {
+    return rec.ends.len()
+}
+
+/// Field i, borrowed from the record. Panics when i is not below len.
+pub fn (rec: Record) field(i: size) -> borrow string {
+    let from = if i == 0 { 0 } else { rec.ends[i - 1] }
+    return rec.text[from..rec.ends[i]]
+}
+
+/// Reads the next record into rec, replacing what it held; false after
+/// the last. What read reads, without a string for each field.
+pub fn (r: mut Reader[R]) read_record(rec: mut Record) -> Result[bool, Error] {
+    rec.ends.clear()
+    if !r.begin()? {
+        rec.text = ""
+        return Ok(false)
+    }
+    let mut text = strbuf()
+    loop {
+        let ended = r.read_field(&text)?
+        rec.ends.push(text.len())
+        if ended { break }
+    }
+    rec.text = text.into_string()
+    r.count(rec.ends.len())?
+    return Ok(true)
+}
+
+// Checks the number of fields of the record just read.
+fn (r: mut Reader[R]) count(n: size) -> Result[(), Error] {
+    match r.fields {
+        First      => match r.want {
+            Some(want) => { if n != want { return Err(FieldCount(line: r.start, want: want, got: n)) } }
+            None       => r.want = Some(n)
+        }
+        Any        => { }
+        Exactly(k) => { if n != k { return Err(FieldCount(line: r.start, want: k, got: n)) } }
+    }
+    return Ok(())
+}
+
+// Skips to the start of the next record and marks its line; false at
+// the end of the input.
+fn (r: mut Reader[R]) begin() -> Result[bool, Error] {
     if !r.begun {
         r.check_options()?
         r.skip_bom()?
@@ -224,7 +295,7 @@ pub fn (r: mut Reader[R]) read() -> Result[Option[List[string]], Error] {
     }
     // Skip empty lines and comments.
     loop {
-        if !r.more()? { return Ok(None) }
+        if !r.more()? { return Ok(false) }
         let b = r.buf[r.pos]
         if b == '\n' {
             r.newline()
@@ -247,23 +318,7 @@ pub fn (r: mut Reader[R]) read() -> Result[Option[List[string]], Error] {
         }
     }
     r.start = r.line
-    let mut rec = List[string]()
-    let mut field = strbuf()
-    loop {
-        let ended = r.read_field(&field)?
-        rec.push(field.into_string())
-        field = strbuf()
-        if ended { break }
-    }
-    match r.fields {
-        First      => match r.want {
-            Some(n) => { if rec.len() != n { return Err(FieldCount(line: r.start, want: n, got: rec.len())) } }
-            None    => r.want = Some(rec.len())
-        }
-        Any        => { }
-        Exactly(n) => { if rec.len() != n { return Err(FieldCount(line: r.start, want: n, got: rec.len())) } }
-    }
-    return Ok(Some(rec))
+    return Ok(true)
 }
 
 fn (r: Reader[R]) is_comment(b: u8) -> bool {

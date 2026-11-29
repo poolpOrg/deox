@@ -26,9 +26,11 @@ import (
 type KernelRun struct {
 	Kernel *types.Func
 	Fn     *ast.FuncDecl // the function it is in, which the LLVM backend leaves to C
-	// Start is gpu's Device.kernel_start, which says whether the device
-	// runs the kernel.
-	Start *types.Func
+	// Device is std/gpu's Device, whose is_cpu, kernel_dispatch and
+	// kernel_unsupported the backends call.
+	Device *types.Named
+	// Binding is std/gpu's Binding, a buffer as a dispatch binds it.
+	Binding *types.Named
 }
 
 // isGPU reports whether fn is std/gpu's function or method name.
@@ -108,9 +110,9 @@ func (c *Checker) kernelRun(callee *operand, e *ast.CallExpr, want types.Type) *
 		return bail(0) // the declaration is refused
 	}
 	buffer := gpuType(run, "Buffer")
-	start := gpuMethod(run, "kernel_start")
-	if buffer == nil || start == nil {
-		c.errorf(e.At, "internal: std/gpu declares no Buffer or kernel_start")
+	binding := gpuType(run, "Binding")
+	if buffer == nil || binding == nil || gpuMethod(run, "kernel_dispatch") == nil {
+		c.errorf(e.At, "internal: std/gpu declares no Buffer, Binding or kernel_dispatch")
 		return bail(0)
 	}
 	params := []*types.Param{
@@ -138,7 +140,7 @@ func (c *Checker) kernelRun(callee *operand, e *ast.CallExpr, want types.Type) *
 			fd = fs.fn.Decl
 		}
 	}
-	c.info.KernelRuns[e] = &KernelRun{Kernel: kernel, Fn: fd, Start: start}
+	c.info.KernelRuns[e] = &KernelRun{Kernel: kernel, Fn: fd, Device: run.Recv, Binding: binding}
 	return op
 }
 

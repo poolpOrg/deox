@@ -182,10 +182,16 @@ In safe code, always, in every build mode:
   exist as explicit operations. A left shift is a bit operation and
   drops what it shifts out; its count is checked (§11.10).
 - Forced unwrap of an empty `Option` traps.
+- A call of a `@cpu` function (SYNTAX §16) from a function that lacks
+  one of its features tests the CPU first, and traps when it lacks the
+  instructions, saying which and what to test.
 
 A check is left out only where the source alone proves that it cannot
 fail, which changes nothing a program can observe. The proofs are:
 
+- a call of a `@cpu` function from a function compiled with its
+  features, or under `if cpu.X()` for each one the caller lacks, `&&`
+  joining them, closures there included (docs/hwcrypto.md);
 - a constant index below the length of a fixed array, or one masked or
   reduced by a constant that keeps it below, `a[i & 15]` or `a[i % 16]`
   on a `[16]T`;
@@ -1104,7 +1110,8 @@ a `?` after every `+` is the method call with less to read it by. The
 marker `numeric` stays what it was, the built-in numbers: generic code
 bounded by it uses literals and conversions that no method gives. A
 type parameter has no operators of a user type's, as it has no methods
-but those of its bounds. **Indexing a user type** reads through a
+but those of its bounds, except through the markers `ring` and
+`field` (§11.1), which give it the arithmetic and no literal. **Indexing a user type** reads through a
 method of one fixed shape too: `fn (m: T) index(i: I, j: J) -> borrow
 E`, the receiver and the indices borrowed, no type parameter, at least
 one index and a returned borrow (§2.9), makes `m[i, j]` the call
@@ -1341,8 +1348,17 @@ refused. A number
 with a unit has the arithmetic but is not `numeric`: a generic body
 checked once could not tell that a square metre is not a metre.
 Units are erased before code generation: `f64[m]` is a `double` to
-both backends, to C and to a debugger, so a program with units
-compiles to the code of the same program without them.
+both backends, so a program with units compiles to the code of the
+same program without them. An `extern "c"` declaration may give its
+parameters and result units, `extern "c" fn hypot(x: f64[m], y:
+f64[m]) -> f64[m]`, and an `@c` struct's fields, which keep C's
+layout; a value with a unit for a C parameter without one is refused
+with the edit, `x as f64`, as one without for a parameter with one is,
+`x as f64[m]`. A debug build (`-g`) declares a number with a unit
+under a typedef of the number, `dxu_f64_m_per_s`, which the
+debugger's description names `f64[m/s]`, and gdb and lldb show the
+value with its unit, `2.5 m/s`; a build without `-g` has no trace of
+it.
 
 A **scaled unit**, `unit km = 1000 * m`, `unit eur_cent = EUR / 100`
 or `unit deg = (math.pi / 180.0) * rad`, is a symbol of its own:
@@ -1797,7 +1813,11 @@ language pleasant to write.
   so that no result depends on the target, and an integer `abs` of the
   minimum traps. `v.to_bits()` is a float vector's encodings, a `Simd`
   of the unsigned integers of its lanes' width, and
-  `Simd[f32, 4].from_bits(u)` the floats back. The C backend lowers a
+  `Simd[f32, 4].from_bits(u)` the floats back. `Simd[T, N].from_bits(v)`
+  takes any `Simd` of the same width in bits: the same bits under other
+  lanes, lane `i` the bytes a little-endian target's memory holds there,
+  as every target has, so a `Simd[u8, 16]` is a `Simd[u32, 4]` of four
+  little-endian words. The C backend lowers a
   `Simd` to the C compiler's vectors, or to a loop over the lanes where
   it has none, and the LLVM backend to LLVM's vectors, with the same
   bits.
@@ -2193,9 +2213,21 @@ outside a scope. A task started by plain `spawn`, the main task
 included, is never cancelled, and its parks are unchanged. A child's result and error need not
 be shareable: a child is taken off its scope's count only once it has
 returned, collected its cycles and dropped its closure, so when `wait`
-returns nothing of the child refers to what it handed over. Not built
-yet: deadlines and nesting, and borrowing from the enclosing frame
-(docs/scopes.md, steps 4 to 7).
+returns nothing of the child refers to what it handed over. A scope
+made in a task of another scope is its child. Cancelling a scope
+cancels every scope below it, and a scope made in a cancelled one is
+cancelled at once. `s.within(d)` gives a scope a deadline `d` from
+now, which the scopes made in its tasks inherit and may shorten. When
+it passes, the scope is cancelled with `task.Error.DeadlineExceeded`,
+which `check()` returns. `wait` returns the first error a child
+returned. Failing that, a scope its deadline or its parent cancelled
+returns `DeadlineExceeded` or `Cancelled`, converted into `E` as `?`
+converts. `task.context()` is a `context.Context` that is done when the
+current task's scope is cancelled or ends, with the scope's deadline,
+and `context.background()` outside a scope. `s.within_context(ctx)`
+cancels the scope when `ctx` is done, with `ctx`'s reason, and takes
+`ctx`'s deadline. Not built yet: borrowing from the enclosing frame
+and the joins of a panic (docs/scopes.md, steps 5 to 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
@@ -2537,10 +2569,27 @@ and its kin, at any index, which a device has for `u32` and `i32`
 alone. One parameter is one or the other; `ys.len()` is either.
 
 A bounds check and an overflow trap are kept in a kernel as anywhere
-else (§2.6). `gpu.cpu()` is a device that runs the invocations one
-after another on the processor, the reference a GPU's results are
-compared with; a Vulkan device runs no kernel yet, and `run` returns an
-`Error` that says so (docs/gpu.md, step 4).
+else (§2.6). On a Vulkan device a check that fails writes what failed,
+where, and the invocation's index to a status buffer the dispatch
+carries, the first invocation to fail by an atomic compare-and-swap,
+and the invocation returns; when the dispatch ends `run` panics on the
+host with that message, as the check would have on the processor:
+
+```
+panic: index out of range
+  in kernel main.peek (/src/app/main.dx:10), invocation 299
+  at gpu.Device.kernel_dispatch
+  at main.main
+```
+
+What the other invocations wrote is in the buffers, and nothing reads
+it: the process is ending (§7.6). `gpu.cpu()` is a device that runs the
+invocations one after another on the processor, the reference a GPU's
+results are compared with. The compiler writes a kernel's SPIR-V
+(internal/gpugen) for what docs/gpu.md's steps have reached: integers
+of 32 and 64 bits, bools and control flow so far. On a Vulkan device a
+kernel beyond them is an `Error` of `run` that says what it uses and
+which step brings it, and it runs on `gpu.cpu()`.
 
 ## 7. Errors and failure
 
@@ -2743,8 +2792,8 @@ visibility, and import.
   has run, so a store made by one is never kept past the variable's own.
   A `let` whose initialiser calls functions is computed by the compiler
   when what it reaches is pure and it is given constants
-  (docs/consteval.md): integer arithmetic of up to 64 bits with the
-  traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
+  (docs/consteval.md): integer arithmetic of every width, the 128-bit
+  types included, with the traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
   and arrays, tuples, structs and enums of them, through loops,
   matches, methods and generic functions. A float is computed with the
   operations §4.3 calls exact, each rounded to its type as the target
@@ -2768,7 +2817,8 @@ visibility, and import.
   a `let` to start-up is an error for a `const`, at its initialiser,
   that says what stopped the evaluation and what to do about it, with
   the chain of calls that led there, innermost last: a spent budget, a
-  trap (an overflow, an index out of bounds), something only the
+  trap (an overflow, an index out of bounds, an `assert` that fails or
+  a `panic`, with its message when it is a literal), something only the
   running program can do (a builtin that reaches the system or the
   process, a foreign function, a package-level `let mut`, an inexact
   function of `math`), or what the evaluator does not compute yet
@@ -2862,7 +2912,7 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
-`random`, `rational`), `tensor`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
+`random`, `rational`), `tensor` and `tensor/grad`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
 (dataframes),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
@@ -3075,7 +3125,7 @@ Response's trailers are read after a chunked body, a `Body`'s by its
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
 `task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
-Handle's take, and check, cancelled and done for the task that asks);
+Handle's take, within and within_context, and check, cancelled, done and context for the task that asks);
 `atomic` (load, store, swap, compare_swap and fetch_add on an integer
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and `volatile` (read and write of a number through a
@@ -3089,7 +3139,9 @@ released by its drop, with `global()`, `get`, `set`, `index`, `call`,
 `wait` parks the calling task alone until the promise settles;
 `js.promise(f)`, a promise that f, run as a task, settles; `js.func(f)`,
 a JavaScript function of a closure; and `js.events`, the events of an
-`EventTarget` a for loop receives);
+`EventTarget` a for loop receives); `dom` (a page's document over
+`js`: elements found, made, changed and listened to, the page's
+address, its localStorage and its animation frames);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -3145,7 +3197,9 @@ the order of their first row whatever the hash, with `count`, `sum`,
 `min`, `max`, `mean`, `mean_dec`, `first`, `last` and `n_unique`,
 nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
 `Anti`, the rows in this frame's order and a null key matching
-nothing); `protobuf` (protocol buffers: a wire Writer and Reader a
+nothing; `read_csv` with a schema, `read_csv_infer`, which reads a
+number with a point as a decimal and never a float, and `to_csv` and
+`write_csv`, floats written to read back to the last bit); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
@@ -3176,7 +3230,9 @@ produce or hold: `zstd` (Zstandard: every valid frame decoded,
 dictionaries included, under a window cap of 128 MiB; compression at
 levels 1 to 9, about the reference's 1 to 3; a Reader and a Writer),
 `lz4` (the block format and the frame format with all its options,
-both ways, a Reader and a Writer), `xz` (decompression of .xz with its
+both ways, a Reader and a Writer), `snappy` (the block format Parquet
+stores, both ways, the stated length capped before anything is
+allocated), `xz` (decompression of .xz with its
 checks, index and filters, and of .lzma, under a dictionary cap; a
 Reader), `bzip2` (decompression, several streams, a Reader) and
 `xxhash` (XXH32 and XXH64, the checksums of the first two; CRC-64 is
@@ -3199,10 +3255,11 @@ stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
 §10); `runtime/sim` (what a test sees of the simulator, §6.2:
 network, and the latency of its deliveries); `ffi`;
-`tls` (a binding to the system's OpenSSL: a Config, a Context made
-from it once, client, server, dial, dial_ctx and listen, and a Conn
-that is an io.Reader and an io.Writer with close, peer_certificate,
-version, cipher, alpn and key_update); `https` (http's client and
+`tls` (a binding to the system's OpenSSL: a Config, whose groups name
+the key exchanges to offer, X25519MLKEM768 among them from OpenSSL
+3.5, a Context made from it once, client, server, dial, dial_ctx and
+listen, and a Conn that is an io.Reader and an io.Writer with close,
+peer_certificate, version, cipher, group, alpn and key_update); `https` (http's client and
 server over tls, with the same limits, timeouts and strictness: get,
 post, a Client that follows redirects between the two schemes, a
 Server, serve and listen_and_serve; both ends speak HTTP/2 when ALPN
@@ -3307,7 +3364,24 @@ whose `matmul`, `sum`, `max` and `softmax` along the last axis are in
 package fixes, so their bits are the same on every target; a large
 `matmul` splits its rows across the tasks of a scope, which changes
 where an element is computed and never its bits. `max` of those types
-passes over a NaN, as `math.fmax` does.
+passes over a NaN, as `math.fmax` does. `tensor.randn(shape, &rng)`
+draws a tensor from the standard normal distribution with a
+`random.Rng`.
+`tensor/grad` takes gradients in reverse mode on a tape,
+`grad.Tape[T]`, which owns every tensor: a `Var` is a node's index and
+the tape's identity, a trivial value, and each operation is a method of
+the tape, `g.matmul(x, w)`, that computes the value and records its
+backward rule. `param` and `input` make the leaves, `mark()` and
+`rewind(m)` drop the nodes after the mark and every gradient so that a
+training step reuses the tape, `backward(loss)` fills the gradients of
+a loss of one element, `grad(v)` and `value(v)` borrow them, and
+`step_sgd(lr)` moves every parameter. The operations are closed: the
+element-wise ones, `scale`, `matmul`, `add_rows`, `sum`, `mean`,
+`relu`, `tanh`, `exp`, `log`, `softmax`, `cross_entropy` over class
+labels, `mse`, `reshape`, `transpose` and `concat`; `custom(inputs,
+forward, backward)` adds one from two closures. A `Var` of another
+tape, or of a node a rewind dropped, panics saying which. Its tapes'
+identities come from `sync`, so it is not built for `os = "none"`.
 `sql` is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
 with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
@@ -3572,9 +3646,10 @@ signatures, with Ed25519ctx and Ed25519ph) are written in the
 language over `curve25519`, a low-level package that holds the field
 modulo 2^255 - 19 in five 51-bit limbs with 128-bit products, the
 Montgomery ladder, the Edwards curve and the scalars modulo the group
-order; its constants and its table of base multiples are generated
-(`scripts/curve25519_tables.py`), and its arithmetic is tested against
-Python's integers. They are the ones to use by default: any 32 bytes
+order; its constants and its table of base multiples are `const`s
+computed at build time by that same arithmetic (§8, docs/consteval.md),
+with checks that fail the build if one is wrong, and the arithmetic is
+tested against Python's integers. They are the ones to use by default: any 32 bytes
 are a key, there is no parameter to choose, and nothing links. Making
 a key, signing and agreeing on a secret take the same time whatever
 the secrets hold: no branch and no table index depends on one, the
@@ -4672,10 +4747,14 @@ later steps.
   the one for arrays, for the program's units, whose accesses are
   checked; on the ELF systems a position-independent
   executable with full RELRO (`-z relro -z now`) and a stack that is
-  not executable; on Linux amd64 and arm64 stack clash probes, and in
+  not executable; on the same systems landing pads for indirect
+  branches, `-fcf-protection=branch` (IBT) on amd64 and
+  `-mbranch-protection=standard` (BTI and signed return addresses) on
+  arm64; on Linux amd64 and arm64 stack clash probes, and in
   an optimised build `_FORTIFY_SOURCE=2`; on Windows ASLR with high
-  entropy and DEP. The LLVM backend's functions carry the attributes
-  that clang gives C compiled so (`ssp`, `probe-stack`). They
+  entropy and DEP. The LLVM backend's functions carry the attributes,
+  and its module the flags, that the IR's clang gives C compiled so,
+  read from what it writes for an empty function. They
   lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
   `deox build -hardening=off` leaves them all out. A library
   (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
@@ -4691,7 +4770,16 @@ later steps.
   first feature missing. Another target is refused. A wasi/wasm32
   build has WebAssembly's 128-bit vectors (`-msimd128`), and a build
   whose target has no vector registers (`-mgeneral-regs-only`) the
-  lanes of the portable form.
+  lanes of the portable form. `@clones("x86-64-v3")` on a function
+  (SYNTAX §16) compiles it for the baseline and for each level named,
+  and a call runs the copy for the highest of them the CPU has, chosen
+  before `main`; every copy gives the same result.
+- **A program without a console** (docs/gui.md). `deox build -gui`
+  links a Windows program for the GUI subsystem (`-mwindows`): no
+  console opens when it starts, and what it prints goes nowhere. The
+  flag is in the executable's cache key, and changes nothing for
+  another system. A library (`-buildmode=c-archive`, `c-shared`) is
+  refused it: the host's link decides.
 - **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain
@@ -5165,6 +5253,19 @@ declared (§3.1, §6.3):
   without a unit. It implies `numeric`, so a `float` parameter has all
   that a `numeric` one has; generic code over it is code for the float
   types only, such as std/math/complex's elementary functions.
+- `ring`: `+`, `-`, `*`, unary `-` and their compound assignments on
+  `T`, and the functions `T.zero()` and `T.one()`; `field` adds `/`. The
+  built-in numbers without a unit are rings and the floats fields
+  (`int.zero()`, `f64.one()` are the constants); an integer is no
+  field, as its `/` truncates. A type of the program's own is a ring
+  when it has `add`, `sub`, `mul` and `neg` in the operator's shape
+  (§3.1) and `fn T.zero() -> T` and `fn T.one() -> T`, and a field when
+  it also has `div`: `bigint.Int` and `rational.Rational` are.
+  `decimal.Decimal` is not, as its `add` can fail. `numeric` implies
+  `ring` and `float` implies `field`. A body bounded by `ring` alone
+  has no literals, `T.zero()` is written for `0`, and each instance
+  compiles the built-in operator where `T` is a number and the method
+  call where it is a type of the program's own.
 - `formattable`: what an f-string interpolates (SYNTAX §19).
 
 ### 11.2 Default values

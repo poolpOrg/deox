@@ -1,0 +1,136 @@
+import "strings"
+
+// Blocks written by hand from the format's description
+// (format_description.txt in google/snappy): each element kind, each
+// way of writing a length, and the copies that overlap what they
+// write.
+@test fn decodes_each_element() -> Result[(), Error] {
+    let cases: [10](string, string) = [
+        ("\x00", ""),
+        ("\x01\x00a", "a"),
+        // A literal of four and a copy of eight, 1-byte offset 4.
+        ("\x0c\x0cabcd\x11\x04", "abcdabcdabcd"),
+        // A copy of nine at offset 1 repeats the one byte.
+        ("\x0a\x00a\x15\x01", "aaaaaaaaaa"),
+        // A copy with a 2-byte offset, and one with a 4-byte offset.
+        ("\x08\x0cabcd\x0e\x04\x00", "abcdabcd"),
+        ("\x08\x0cabcd\x0f\x04\x00\x00\x00", "abcdabcd"),
+        // Literal lengths of one to four bytes after the tag.
+        ("\x03\xf0\x02xyz", "xyz"),
+        ("\x03\xf4\x02\x00xyz", "xyz"),
+        ("\x03\xf8\x02\x00\x00xyz", "xyz"),
+        ("\x03\xfc\x02\x00\x00\x00xyz", "xyz"),
+    ]
+    for (block, want) in cases {
+        let got = decode(block)?
+        assert(got == want, f"{got} where {want}")
+    }
+    // 261 bytes of text, then a copy of 5 from 261 back.
+    let text = strings.repeat("0123456789", 26) + "!"
+    let mut sb = strbuf()
+    sb.push("\x8a\x02")
+    sb.push("\xf4\x04\x01")
+    sb.push(text)
+    sb.push_byte(((1 << 5) | (1 << 2) | 1) as u8)
+    sb.push_byte(5)
+    let got = decode(sb.into_string())?
+    assert(got == text + "01234", f"{got.len()} bytes")
+    // A copy of 64, the longest a 2-byte copy holds.
+    let long = decode("\x41\x00z\xfe\x01\x00")?
+    assert(long == strings.repeat("z", 65), long)
+    assert(decoded_len("\x8a\x02xyz")? == 266, "the stated length")
+    return Ok(())
+}
+
+@test fn refuses_what_is_not_a_block() {
+    let cases: [11](string, string) = [
+        ("", "snappy: the data ends inside the length (at byte 0)"),
+        ("\x80\x80", "snappy: the data ends inside the length (at byte 2)"),
+        ("\xff\xff\xff\xff\x7f", "snappy: a length past 32 bits (at byte 4)"),
+        ("\x02\x00a", "snappy: the block holds 1 bytes where it states 2 (at byte 3)"),
+        ("\x05\x08ab", "snappy: a literal runs past the end of the data (at byte 1)"),
+        ("\x01\x00a\x00b", "snappy: more data than the block states (at byte 3)"),
+        ("\x05\x00a\x01\x00", "snappy: a copy at offset zero (at byte 3)"),
+        ("\x05\x00a\x01\x02", "snappy: a copy reaches before the start of the data (at byte 3)"),
+        ("\x05\x00a\x01", "snappy: the data ends inside a copy (at byte 3)"),
+        ("\x03\x00a\x01\x01", "snappy: more data than the block states (at byte 3)"),
+        ("\x03\xf4\x02", "snappy: the data ends inside a literal's length (at byte 1)"),
+    ]
+    for (block, want) in cases {
+        match decode(block) {
+            Ok(got) => assert(false, f"{got} decoded; want {want}")
+            Err(e)  => assert(e.message() == want, e.message())
+        }
+    }
+    match decode_max("\x80\x08", 1000) {
+        Ok(_)  => assert(false, "1024 bytes under a cap of 1000")
+        Err(e) => assert(e.message() == "snappy: the block holds 1024 bytes, past the limit of 1000; pass a larger one to decode_max", e.message())
+    }
+}
+
+// A generator that is the same on every run.
+struct Lcg {
+    s: u64
+}
+
+fn (g: mut Lcg) next() -> u64 {
+    g.s = u64.wrapping_add(u64.wrapping_mul(g.s, 6364136223846793005), 1442695040888963407)
+    return g.s >> 33
+}
+
+fn inputs() -> List[string] {
+    let mut out = List[string]()
+    out.push("")
+    out.push("a")
+    out.push(strings.repeat("a", 100000))
+    out.push(strings.repeat("abcdefghijklmnopq", 5000))
+    let mut g = Lcg{ s: 8 }
+    let mut noise = strbuf()
+    for _ in 0..70000 as size { noise.push_byte(u8.truncate(g.next())) }
+    out.push(noise.into_string())
+    // Words from a small alphabet: matches of every length and offset,
+    // across the 64 KiB blocks.
+    let words: [6]string = ["the ", "frame ", "column ", "decimal ", "of ", "parquet\n"]
+    let mut text = strbuf()
+    for _ in 0..40000 as size { text.push(words[(g.next() % 6) as size]) }
+    out.push(text.into_string())
+    for n in 1..40 as size { out.push(strings.repeat("xy", n) + strings.repeat("z", n)) }
+    return out
+}
+
+@test fn round_trips() -> Result[(), Error] {
+    for data in inputs() {
+        let packed = encode(data)
+        assert(packed.len() <= max_encoded_len(data.len()), f"{packed.len()} bytes for {data.len()}")
+        let back = decode(packed)?
+        assert(back == data, f"{data.len()} bytes back as {back.len()}")
+        assert(decoded_len(packed)? == data.len(), "the stated length")
+    }
+    let ins = inputs()
+    let runs = encode(ins[2])
+    assert(runs.len() < 6000, f"100000 a's in {runs.len()} bytes")
+    let words = encode(ins[5])
+    assert(words.len() < ins[5].len() / 2, f"{ins[5].len()} bytes of words in {words.len()}")
+    return Ok(())
+}
+
+@fuzz fn decode_never_panics(data: string) {
+    discard decode_max(data, 1 << 20)
+}
+
+@fuzz fn encode_round_trips(data: string) {
+    match decode(encode(data)) {
+        Ok(back) => assert(back == data, f"{data.len()} bytes back as {back.len()}")
+        Err(e)   => panic(e.message())
+    }
+}
+
+@bench fn encode_words(n: int) {
+    let data = inputs()[5].copy()
+    for _ in 0..n { discard encode(data) }
+}
+
+@bench fn decode_words(n: int) {
+    let packed = encode(inputs()[5])
+    for _ in 0..n { discard decode(packed) }
+}

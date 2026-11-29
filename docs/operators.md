@@ -480,12 +480,57 @@ Each step stands alone, with its own test:
    `bigint.Int` gains `Int.zero()` and `Int.one()`. Test: `horner` over
    `int`, `f64` and `bigint.Int`; `Decimal` refused with its message; a
    `numeric` parameter passed to a `ring` one.
+
+   *Done.* `ring` and `field` are markers of the universe
+   (internal/checker/checker.go), `MarkerImplies` makes `numeric` a
+   `ring` and `float` a `field`, and `notRing` in
+   internal/checker/ring.go is what `implements` asks of a type
+   argument: a number without a unit or a secret (a field only if it
+   is a float), or a type with `add`, `sub`, `mul`, `neg` (and `div`)
+   in the operator's shape and `fn T.zero() -> T` and `fn T.one() ->
+   T`, each missing piece named, and a fallible `add` with the message
+   above. In a body bounded by `ring` and not `numeric`, `ringBinary`
+   checks `a + b`, `a - b`, `a * b` and `a / b` (for a field) on two
+   `T`, the unary `-` and the compound assignments, which stmt.go
+   writes out, and records the call `a.add(b)` in `RingCalls`, with no
+   method yet; a literal, `/` on a ring and `%` are refused. `T.zero()`
+   and `T.one()` are a `StaticRef` (static.go), and on a number type
+   `int.zero()` is the constant (`numberUnit`, through `Erased`). The C
+   generator compiles each instance: the built-in operator and the
+   constant where `T` is a number, and where it is a type of the
+   program's own the call, whose method `methodInstance` finds on the
+   type (`ringCall` and `numberStatic` in internal/cgen/reflect.go).
+   `bigint.Int` gains `Int.zero()` and `Int.one()`; `rational.Rational`
+   had them. Tested by ok/rings.dx under both backends, `horner` over
+   `int`, `f64` and `bigint.Int`, `solve2` over `f64` and exactly over
+   rationals, a `numeric` parameter passed on to a `ring` one, and a
+   trap of `i64`'s `*` inside the ring body; and by err/rings.dx
+   (`Decimal`, `int` as a field, a type without `add` or without
+   `zero`, a string, a unit, a literal, `/` on a ring, `%`, an unbounded
+   parameter passed on). SPEC §3.1 and §11.1 and SYNTAX.md say the
+   rule. A type's `div` is taken as a field's division whatever it
+   rounds to, so `bigint.Int`, whose `div` truncates, is a `field` by
+   this rule; see the open questions.
 7. **`std/math/rational` and `std/math/complex`**, a field over
    `bigint.Int` and a field over `f64` with `scale` by `f64`. Test: a
    generic Gaussian elimination solving the same systems exactly over
    rationals and to a tolerance over `f64` and complex numbers, with
    vectors drawn by a Python script against `fractions`, as `bigint`'s
    are (`scripts/bigint_vectors.py`).
+
+   *Done.* The two packages were built under docs/rational-complex.md
+   (#81): std/math/rational, a `Rational` over `bigint.Int` with the
+   operator methods and `Rational.zero()` and `Rational.one()`, and
+   std/math/complex, a `Complex[T: numeric]` with them too, `scale` by
+   `T` and `/`. Both are fields by step 6. std/math/rational/gauss_test.dx
+   holds one `solve[T: field + equatable + copyable]`, elimination with
+   the first pivot that is not zero and back substitution, and runs it
+   over the 60 systems of gauss_vectors_test.dx, drawn by
+   `scripts/gauss_vectors.py` with their exact solutions from Python's
+   `fractions`, 13 of them singular: exactly over `Rational`, to a
+   relative 1e-9 over `f64`, and over `Complex[f64]` for the same
+   systems multiplied by 2 - 3i, plus a system whose solution is
+   complex. `r ** 3` on a `Rational` is its `pow`.
 
 ## Open questions
 
@@ -502,6 +547,11 @@ Each step stands alone, with its own test:
   reading its target twice.
 - **Returned mutable borrows beyond `index_mut`.** The rule is general;
   a `get_mut` that returns `borrow mut Option[V]` is the next candidate.
+- **A user type's `div` as a field's.** By the rule of step 6 a type
+  with `div` is a field, and `bigint.Int` has one, which truncates: an
+  algorithm correct over a field gives wrong answers over it, as over
+  `int`, which the markers refuse. A field could ask for a method only
+  a field has (`inv`, or `recip`), or a type could say so.
 - **Small integers in ring code.** `T.one() + T.one()` is how `2` is
   written; a `T.from_int(n)` would be shorter and is one more function
   every ring must have.

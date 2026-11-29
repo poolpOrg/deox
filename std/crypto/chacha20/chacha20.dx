@@ -216,6 +216,46 @@ fn rounds(s: mut [16]u32) {
     s[15] = x15
 }
 
+// The quarter-round on the words a, b, c and d of four states at
+// once, a state a lane.
+@inline fn quarter4(x: mut [16]Simd[u32, 4], a: size, b: size, c: size, d: size) {
+    x[a] = Simd[u32, 4].wrapping_add(x[a], x[b])
+    x[d] = x[d] ^ x[a]
+    x[d] = (x[d] << 16) | (x[d] >> 16)
+    x[c] = Simd[u32, 4].wrapping_add(x[c], x[d])
+    x[b] = x[b] ^ x[c]
+    x[b] = (x[b] << 12) | (x[b] >> 20)
+    x[a] = Simd[u32, 4].wrapping_add(x[a], x[b])
+    x[d] = x[d] ^ x[a]
+    x[d] = (x[d] << 8) | (x[d] >> 24)
+    x[c] = Simd[u32, 4].wrapping_add(x[c], x[d])
+    x[b] = x[b] ^ x[c]
+    x[b] = (x[b] << 7) | (x[b] >> 25)
+}
+
+// The keystream of four consecutive blocks from the state s, whose
+// counter word is the first block's: block k's word i is lane k of
+// out[i]. The twenty rounds run on the four states at once, the same
+// word of each in one vector, so that the text is the scalar rounds'
+// with a wider type (docs/simd.md, step 7).
+fn blocks4(s: [16]u32, out: mut [16]Simd[u32, 4]) {
+    let mut x = [16]Simd[u32, 4]{}
+    for i in 0..16 as size { x[i] = Simd[u32, 4].splat(s[i]) }
+    x[12] = Simd[u32, 4].wrapping_add(x[12], [0, 1, 2, 3] as Simd[u32, 4])
+    let start = x
+    for _ in 0..10 {
+        quarter4(&x, 0, 4, 8, 12)
+        quarter4(&x, 1, 5, 9, 13)
+        quarter4(&x, 2, 6, 10, 14)
+        quarter4(&x, 3, 7, 11, 15)
+        quarter4(&x, 0, 5, 10, 15)
+        quarter4(&x, 1, 6, 11, 12)
+        quarter4(&x, 2, 7, 8, 13)
+        quarter4(&x, 3, 4, 9, 14)
+    }
+    for i in 0..16 as size { out[i] = Simd[u32, 4].wrapping_add(x[i], start[i]) }
+}
+
 // The block function: the keystream block of a state, as sixteen
 // little-endian words. The state after the rounds is added to the
 // state before them, which is what makes the function one-way.
@@ -336,6 +376,12 @@ fn (c: mut Cipher) refill() {
 /// up. When data would pass the last block the result is
 /// `CounterOverflow` and the cipher is unchanged.
 pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
+    return c.xor_lanes(data, true)
+}
+
+// xor, with whole blocks four at a time when lanes holds, one at a
+// time when not: the tests hold the two to each other.
+fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error] {
     let n = data.len()
     if n as u64 > c.left() { return Err(CounterOverflow) }
     let mut out = strbuf()
@@ -346,13 +392,27 @@ pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
         c.used += 1
         at += 1
     }
-    // Whole blocks, straight from data.
+    // Whole blocks, straight from data: four at a time while there
+    // are four, then one at a time. The counter of the fourth is at
+    // most the last block's, which left() has checked.
     let mut s = c.st
     let mut ks = [16]u32{}
+    let mut ks4 = [16]Simd[u32, 4]{}
     // A block of output is put together as sixteen word stores and
     // appended in one piece.
     let mut blk = [64]u8{}
     out.reserve(n - at)
+    while lanes && n - at >= 4 * block_size {
+        s[12] = u32.truncate(c.next)
+        blocks4(s, &ks4)
+        c.next += 4
+        for k in 0..4 as size {
+            let b = data[at..at + block_size]
+            for i in 0..16 as size { binary.put_u32_le(&blk[..], 4 * i, ks4[i][k] ^ binary.u32_le(b, 4 * i)) }
+            out.push_bytes(blk)
+            at += block_size
+        }
+    }
     while n - at >= block_size {
         s[12] = u32.truncate(c.next)
         block_words(s, &ks)

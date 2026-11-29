@@ -1,0 +1,327 @@
+// Frames from CSV and to it. The first record is the header; an empty
+// field is a null. read_csv reads each record into one csv.Record and
+// pushes its fields into the columns, so a Str column of a million
+// values is filled without a string for each.
+
+import "encoding/csv"
+import "io"
+import "math/decimal"
+import "strings"
+import "time"
+
+// The text of a field that does not fit its column, and the fix.
+fn bad_field(line: size, column: string, text: string, want: string) -> Error {
+    return Unreadable(why: f"line {line}, column \"{column}\": \"{text}\" is not {want}; read the column as str, with read_csv and a schema, and cast it")
+}
+
+// The next record into rec, false after the last.
+fn next[R: io.Reader](r: mut csv.Reader[R], rec: mut csv.Record) -> Result[bool, Error] {
+    return match r.read_record(&rec) {
+        Ok(more) => Ok(more)
+        Err(e)   => Err(Unreadable(why: e.message()))
+    }
+}
+
+fn put[W: io.Writer](dst: mut W, text: string) -> Result[(), Error] {
+    return match dst.write(text) {
+        Ok(_)  => Ok(())
+        Err(e) => Err(Unreadable(why: e.message()))
+    }
+}
+
+fn kind_text(t: Type) -> string {
+    return match t {
+        I64    => "an integer"
+        F64    => "a number"
+        Bool   => "true or false"
+        Str    => "text"
+        Dec(_) => "a decimal"
+        Time   => "an instant"
+    }
+}
+
+// The values of one column as it is read.
+struct Filler {
+    name: string
+    kind: Type
+    // The scale asked for, or none for the largest of the values.
+    fixed: bool
+    scale: u32
+    b: Builder
+}
+
+fn filler(name: string, kind: Type) -> Filler {
+    let fixed = match kind {
+        Dec(s) => s > 0
+        _      => false
+    }
+    return Filler{ name: name.copy(), kind: kind, fixed: fixed, scale: dec_scale(kind), b: builder() }
+}
+
+fn (f: mut Filler) push(t: string, line: size) -> Result[(), Error] {
+    if t.len() == 0 {
+        match f.kind {
+            I64 | Time => f.b.int(0, false)
+            F64        => f.b.float(0.0, false)
+            Bool       => f.b.boolean(false, false)
+            Str        => f.b.str("", false)
+            Dec(_)     => f.b.coeff(0, false)
+        }
+        return Ok(())
+    }
+    match f.kind {
+        I64    => {
+            let x = strings.parse_int(t) or return Err(bad_field(line, f.name, t, "an integer"))
+            f.b.int(x as i64, true)
+        }
+        F64    => f.b.float(strings.parse_float(t) or return Err(bad_field(line, f.name, t, "a number")), true)
+        Bool   => {
+            let l = strings.to_lower(t)
+            if l == "true" {
+                f.b.boolean(true, true)
+            } else if l == "false" {
+                f.b.boolean(false, true)
+            } else {
+                return Err(bad_field(line, f.name, t, "true or false"))
+            }
+        }
+        Str    => f.b.str(t, true)
+        Dec(_) => {
+            let d = decimal.parse(t) or return Err(bad_field(line, f.name, t, "a decimal"))
+            if d.scale() > f.scale {
+                if f.fixed { return Err(Unreadable(why: f"line {line}, column \"{f.name}\": {t} has {d.scale()} digits after the point where the schema says {f.scale}; read it at scale 0, the values', and round_dec it")) }
+                // A larger scale: the values read so far gain zeros.
+                let k = pow10(d.scale() - f.scale)
+                for i in 0..f.b.buf.coeffs.len() {
+                    f.b.buf.coeffs[i] = i128.checked_mul(f.b.buf.coeffs[i], k) or return Err(Overflow(column: f.name.copy(), row: i))
+                    if f.b.buf.coeffs[i] > dec_limit || f.b.buf.coeffs[i] < -dec_limit { return Err(Overflow(column: f.name.copy(), row: i)) }
+                }
+                f.scale = d.scale()
+            }
+            let q = d.quantize(f.scale, decimal.Rounding.HalfEven) or return Err(Overflow(column: f.name.copy(), row: f.b.n))
+            f.b.coeff(q.coefficient(), true)
+        }
+        Time   => {
+            let d = time.parse(t) or return Err(bad_field(line, f.name, t, "an instant time.parse reads"))
+            f.b.int(nanos_of(d, f.name, f.b.n)?, true)
+        }
+    }
+    return Ok(())
+}
+
+fn (f: own Filler) finish() -> Column {
+    let Filler{ name, kind, fixed: _, scale, b } = f
+    let k = match kind {
+        Dec(_) => Type.Dec(scale: scale)
+        _      => kind
+    }
+    return b.finish(name, k)
+}
+
+// Where each field of the schema is in the header.
+fn places(header: csv.Record, schema: []Field) -> Result[List[size], Error] {
+    let mut names = List[string]()
+    for i in 0..header.len() { names.push(header.field(i).copy()) }
+    let mut at = List[size]()
+    for s in schema {
+        let mut found: Option[size] = None
+        for i in 0..names.len() {
+            if names[i] == s.name && found.is_none() { found = Some(i) }
+        }
+        let i = found or return Err(NoColumn(name: s.name.copy(), columns: strings.join(names, ", ")))
+        for c in at {
+            if c == i { return Err(Duplicate(name: s.name.copy())) }
+        }
+        at.push(i)
+    }
+    return Ok(at)
+}
+
+/// The frame of the CSV that src reads, its first record the header:
+/// a column for each field of schema, by name, of that field's type;
+/// columns the schema does not name are left out. An empty field is a
+/// null. A Dec of scale 0, as schema[T] gives, takes the largest scale
+/// of its values; one of another scale refuses a value with more
+/// digits. A Time is what time.parse reads. A field that does not fit
+/// is Unreadable, with its line and column.
+pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = ',') -> Result[Frame, Error] {
+    let mut r = csv.reader(src)
+    r.delimiter = delimiter
+    let mut header = csv.record()
+    if !next(&r, &header)? { return Err(Unreadable(why: "the text has no header; its first record names the columns")) }
+    let at = places(header, schema)?
+    let mut fill = List[Filler]()
+    for s in schema { fill.push(filler(s.name, s.kind)) }
+    let mut rec = csv.record()
+    let mut n: size = 0
+    while next(&r, &rec)? {
+        for k in 0..fill.len() { fill[k].push(rec.field(at[k]), r.line())? }
+        n += 1
+    }
+    let mut cols = List[Column]()
+    for f in fill.into_iter() { cols.push(f.finish()) }
+    return Ok(Frame{ cols: cols, height: n })
+}
+
+// What a field's text says of its column's type.
+enum Guess {
+    Empty
+    Int
+    Decimal(scale: u32)
+    Float
+    Boolean
+    Text
+}
+
+fn guess(t: string) -> Guess {
+    if t.len() == 0 { return Empty }
+    if strings.parse_int(t).is_some() { return Int }
+    let l = strings.to_lower(t)
+    if l == "true" || l == "false" { return Boolean }
+    if strings.parse_float(t).is_some() {
+        let exp = strings.contains(l, "e") || strings.contains(l, "n") || strings.contains(l, "i")
+        if !exp && strings.contains(t, ".") {
+            match decimal.parse(t) {
+                Ok(d)  => return Decimal(scale: d.scale())
+                Err(_) => { }
+            }
+        }
+        return Float
+    }
+    return Text
+}
+
+// The type that holds both a column guessed so far and a field.
+fn widen(a: Guess, b: Guess) -> Guess {
+    return match (a, b) {
+        (Empty, x)               => x
+        (x, Empty)               => x
+        (Text, _) | (_, Text)    => Text
+        (Boolean, Boolean)       => Boolean
+        (Boolean, _) | (_, Boolean) => Text
+        (Float, _) | (_, Float)  => Float
+        (Decimal(x), Decimal(y)) => Decimal(scale: if x > y { x } else { y })
+        (Decimal(x), Int)        => Decimal(scale: x)
+        (Int, Decimal(y))        => Decimal(scale: y)
+        _                        => Int
+    }
+}
+
+/// The frame of the CSV that src reads, with the types guessed from
+/// the first rows: an integer is I64; a number with a point and no
+/// exponent a Dec, of the largest scale seen, and never an F64, since
+/// 19.99 in a money file is not a float; one with an exponent, inf or
+/// nan F64; true and false Bool; anything else Str; a column of empty
+/// fields Str. A later row that does not fit its column is Unreadable,
+/// with the edit: a schema, given to read_csv.
+pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8 = ',') -> Result[Frame, Error] {
+    let mut r = csv.reader(src)
+    r.delimiter = delimiter
+    let mut header = csv.record()
+    if !next(&r, &header)? { return Err(Unreadable(why: "the text has no header; its first record names the columns")) }
+    let mut first = List[csv.Record]()
+    let mut lines = List[size]()
+    let mut guesses = List[Guess]()
+    for _ in 0..header.len() { guesses.push(Empty) }
+    while first.len() < rows {
+        let mut rec = csv.record()
+        if !next(&r, &rec)? { break }
+        for k in 0..header.len() { guesses[k] = widen(guesses[k], guess(rec.field(k))) }
+        first.push(rec)
+        lines.push(r.line())
+    }
+    let mut fill = List[Filler]()
+    for k in 0..header.len() {
+        let kind = match guesses[k] {
+            Int        => Type.I64
+            Decimal(s) => Type.Dec(scale: s)
+            Float      => Type.F64
+            Boolean    => Type.Bool
+            _          => Type.Str
+        }
+        // The scale seen; a later value with more digits is refused.
+        let mut f = filler(header.field(k), kind)
+        f.fixed = true
+        fill.push(f)
+    }
+    for i in 0..first.len() {
+        for k in 0..fill.len() { fill[k].push(first[i].field(k), lines[i])? }
+    }
+    let mut n = first.len()
+    let mut rec = csv.record()
+    while next(&r, &rec)? {
+        for k in 0..fill.len() {
+            match fill[k].push(rec.field(k), r.line()) {
+                Ok(_)  => { }
+                Err(e) => return Err(Unreadable(why: f"{e.message()[7..]}, in a column read_csv_infer guessed from the first {rows} rows; pass rows, or a schema to read_csv"))
+            }
+        }
+        n += 1
+    }
+    let mut cols = List[Column]()
+    for f in fill.into_iter() { cols.push(f.finish()) }
+    let mut names = List[string]()
+    for c in cols {
+        for m in names {
+            if m == c.name { return Err(Duplicate(name: c.name.copy())) }
+        }
+        names.push(c.name.copy())
+    }
+    return Ok(Frame{ cols: cols, height: n })
+}
+
+// The shortest text of x that reads back as x.
+fn float_field(x: f64) -> string {
+    if x != x { return "NaN" }
+    if x == 1.0 / 0.0 { return "inf" }
+    if x == -1.0 / 0.0 { return "-inf" }
+    let a = f"{x:.15g}"
+    if (strings.parse_float(a) or 0.0) == x { return a }
+    let b = f"{x:.16g}"
+    if (strings.parse_float(b) or 0.0) == x { return b }
+    return f"{x:.17g}"
+}
+
+// The value at row i as a CSV field: empty for a null.
+fn (c: Column) field_text(i: size) -> string {
+    if c.null(i) { return "" }
+    return match c.kind {
+        F64  => float_field(c.fval(i))
+        Time => {
+            let d = c.tval(i)
+            if d.hour == 0 && d.minute == 0 && d.second == 0 && d.nanos == 0 { d.format_date() } else { d.format() }
+        }
+        _    => c.text_at(i)
+    }
+}
+
+/// The frame as CSV, a header and a record for each row, a null an
+/// empty field: what read_csv reads back, floats to the last bit.
+pub fn (f: Frame) to_csv() -> string {
+    let mut recs = List[List[string]]()
+    recs.push(f.columns())
+    for i in 0..f.height {
+        let mut rec = List[string]()
+        for c in f.cols { rec.push(c.field_text(i)) }
+        recs.push(rec)
+    }
+    return csv.format(recs)
+}
+
+/// Writes the frame to dst as to_csv makes it, a thousand rows at a
+/// time.
+pub fn (f: Frame) write_csv[W: io.Writer](dst: mut W) -> Result[(), Error] {
+    let mut recs = List[List[string]]()
+    recs.push(f.columns())
+    for i in 0..f.height {
+        let mut rec = List[string]()
+        for c in f.cols { rec.push(c.field_text(i)) }
+        recs.push(rec)
+        if recs.len() == 1000 || i + 1 == f.height {
+            put(&dst, csv.format(recs))?
+            recs.clear()
+        }
+    }
+    if f.height == 0 { put(&dst, csv.format(recs))? }
+    return Ok(())
+}

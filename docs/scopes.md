@@ -1,8 +1,8 @@
 # Structured concurrency: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
-how it is tested; steps 4 to 7 are not implemented. The scope's spawn, first
+how it is tested; steps 5 to 7 are not implemented. The scope's spawn, first
 sketched as `s.spawn(f)`, is built as `s.start(f)`, since `spawn` is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -497,6 +497,58 @@ Each step stands alone, with its own test:
    through `task.context()`, no task left behind
    (`TestTimeoutsLeaveNothing` in `cmd/deox/sched_test.go` is the
    model).
+
+   *Done.* The runtime has its `dx_scope` now, in `deox.c` and
+   `deox_tasks.c`: a node with the reason it was cancelled (1 for
+   `Cancelled`, 2 for `DeadlineExceeded`), its deadline in Unix
+   nanoseconds, its stop channel and its links in the tree, all under
+   one lock. It takes the place of step 1's flag and step 3's channel
+   in `dx_task`, which keeps `stop` as a cached field so that a park
+   still makes one load. `Scope[E].new()` makes the node under the
+   current task's own node, inheriting its deadline, and cancelled at
+   once if that one is. A cancel walks the subtree from the node down
+   under the lock, closing each stop, with no task to propagate it, and
+   the first cancel of a node is the one that wins, which is how the
+   first error is elected. `wait` and the destructor end the node once
+   the children have: it leaves the tree and its stop is closed, which
+   releases whatever was waiting on it. std/task sees the node as an
+   opaque `Node`, like `sync.WaitGroup`. A deadline is kept by a task
+   rather than an entry of the runtime's own: `s.within(d)` shortens
+   the node's deadline and spawns one task, which sleeps on the timer
+   heap with `time.sleep_or(d, stop)` and cancels with
+   `DeadlineExceeded` unless the scope ends first. That keeps the timer
+   thread, the simulator's timers and the WebAssembly sleepers as they
+   are. The scope counts those tasks, and `wait` returns only once they
+   have ended, so a deadline that is called off leaves nothing asleep.
+   `wait` returns the first child's error, or else, for a scope that
+   its deadline or its parent cancelled, `DeadlineExceeded` or
+   `Cancelled` converted into `E` by `lift`, a builtin that makes the
+   conversion `?` would. Step 2's check that `task.Error` lifts into
+   `E` is what makes it total. `check()` now tells the two reasons
+   apart. `s.within_context(ctx)` takes `ctx`'s deadline and spawns
+   one counted task that cancels the scope when `ctx` is done, with
+   `ctx`'s reason. `task.context()` is `context.background()` outside a
+   scope. Inside one it is a context with the scope's deadline, plus a
+   task that cancels it when the scope is cancelled, or ends, so
+   nothing of it outlives the scope. A deadline is left to the
+   context's own timer, so that it reports `DeadlineExceeded`.
+   Tested by std/task's tests, under both backends, three seeds of
+   the simulated scheduler and AddressSanitizer:
+   - two children each wait on an inner scope of three parked tasks,
+     and a third child's error at the root wakes all six, each inner
+     `wait` returning `Cancelled`;
+   - a scope made in an already cancelled scope is cancelled;
+   - a deadline wakes three parked tasks and `wait` returns
+     `DeadlineExceeded`, not before;
+   - an inner scope shortens an hour's deadline to ten milliseconds,
+     and another inherits its outer scope's;
+   - two thousand scopes with an hour's deadline end at once;
+   - `task.context()` and `within_context` bridge both ways, with a
+     cancelled context and one whose deadline passes.
+
+   And by std/database/sql's `a_scope_deadline_ends_a_query`: a query
+   of a million rows, read through `task.context()` in a child, stops
+   at its scope's twenty-millisecond deadline, cancelled.
 5. **Borrowing.** The capture rule, the cross-child exclusivity, the
    share walk at spawn and at join, pointers in the environment in both
    backends (`emitThunk`, `llvm2.go`'s `spawnStmt`). Test:

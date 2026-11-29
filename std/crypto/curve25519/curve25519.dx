@@ -272,8 +272,8 @@ fn fe_from_bytes(b: [32]u8) -> Fe {
     ] }
 }
 
-// The one encoding of f: its value below p, as 32 little-endian bytes.
-fn fe_to_bytes(f: Fe) -> [32]u8 {
+// The limbs of f's value below p: the one form of each element.
+fn fe_canonical(f: Fe) -> Fe {
     let mask: u64 = 0x7_FFFF_FFFF_FFFF
     let r = fe_reduce(f.v[0], f.v[1], f.v[2], f.v[3], f.v[4])
     // r is below 2p. q is 1 when it is p or more: adding 19 then
@@ -294,11 +294,17 @@ fn fe_to_bytes(f: Fe) -> [32]u8 {
     let mut l4 = u64.wrapping_add(r.v[4], l3 >> 51)
     l3 = l3 & mask
     l4 = l4 & mask
+    return Fe{ v: [l0, l1, l2, l3, l4] }
+}
+
+// The one encoding of f: its value below p, as 32 little-endian bytes.
+fn fe_to_bytes(f: Fe) -> [32]u8 {
+    let c = fe_canonical(f)
     let mut out = [32]u8{}
-    store8(&out, 0, l0 | (l1 << 51))
-    store8(&out, 8, (l1 >> 13) | (l2 << 38))
-    store8(&out, 16, (l2 >> 26) | (l3 << 25))
-    store8(&out, 24, (l3 >> 39) | (l4 << 12))
+    store8(&out, 0, c.v[0] | (c.v[1] << 51))
+    store8(&out, 8, (c.v[1] >> 13) | (c.v[2] << 38))
+    store8(&out, 16, (c.v[2] >> 26) | (c.v[3] << 25))
+    store8(&out, 24, (c.v[3] >> 39) | (c.v[4] << 12))
     return out
 }
 

@@ -1,0 +1,61 @@
+// A page program (docs/js.md): a counter that fetches its greeting
+// from the server beside the page and counts the clicks on its button,
+// with no JavaScript of its own. Built with
+//
+//   deox web -o site examples/web
+//   python3 -m http.server -d site
+//
+// and opened at http://localhost:8000/. Opened with ?arg=selftest, it
+// clicks its own button three times and stops, which is how
+// cmd/deox's TestWebBrowser drives it in a headless browser.
+
+import "dom"
+import "js"
+import "os"
+import "strings"
+import "web"
+
+fn main() {
+    let app = dom.create("div")
+    app.set_attr("id", "app")
+    let title = dom.create("h1")
+    title.set_text("A counter")
+    let greeting = dom.create("p")
+    greeting.set_attr("id", "greeting")
+    greeting.set_text("…")
+    let count = dom.create("p")
+    count.set_attr("id", "count")
+    count.set_text("0")
+    let button = dom.create("button")
+    button.set_attr("id", "more")
+    button.set_text("more")
+    app.append(title)
+    app.append(greeting)
+    app.append(count)
+    app.append(button)
+    dom.body().append(app)
+
+    // The clicks are listened to before the fetch, which parks this
+    // task while the page goes on: none is lost.
+    let mut clicks = button.events("click", 16)
+    let args = os.args()
+    let selftest = (args.get(1) or "") == "selftest"
+    match web.get("greeting.txt") {
+        Ok(r)  => greeting.set_text(strings.trim_space(r.body))
+        Err(e) => greeting.set_text(f"no greeting: {e.message()}")
+    }
+    if selftest {
+        let none = List[js.Value]()
+        for _ in 0..3 {
+            let _ = button.value().call("click", none[..])
+        }
+    }
+    let mut n = 0
+    for _ in clicks {
+        n += 1
+        count.set_text(f"{n}")
+        if selftest && n == 3 {
+            break
+        }
+    }
+}

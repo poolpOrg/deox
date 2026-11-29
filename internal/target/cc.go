@@ -144,7 +144,8 @@ func (t Target) LDFlags() []string {
 
 // HardenFlags are the exploit mitigations every build of a hosted
 // target is compiled with (docs/hardening.md): position-independent
-// code, stack canaries, and on Linux amd64 and arm64 probes that keep a
+// code, stack canaries, landing pads for indirect branches (IBT on
+// amd64, BTI and signed return addresses on arm64), and on Linux amd64 and arm64 probes that keep a
 // large frame from stepping over the guard page. Optimised says whether
 // the build is optimised, which _FORTIFY_SOURCE needs: glibc's checked
 // copies of memcpy and its kin, by the sizes the compiler knows. Not
@@ -160,6 +161,16 @@ func (t Target) HardenFlags(optimised bool) []string {
 		return []string{"-fstack-protector-strong"}
 	}
 	flags := []string{"-fPIE", "-fstack-protector-strong"}
+	// Landing pads for indirect branches, enforced by OpenBSD and, for
+	// a binary whose every object has them, by Linux on arm64; on arm64
+	// return addresses signed as well. Hints that older processors run
+	// as no-ops.
+	switch r.Arch {
+	case "amd64":
+		flags = append(flags, "-fcf-protection=branch")
+	case "arm64":
+		flags = append(flags, "-mbranch-protection=standard")
+	}
 	if t.IsOS("linux") {
 		if r.Arch == "amd64" || r.Arch == "arm64" {
 			flags = append(flags, "-fstack-clash-protection")

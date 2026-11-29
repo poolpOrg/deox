@@ -1,0 +1,159 @@
+// One Gaussian elimination, written once over a field (docs/operators.md,
+// step 7), solving the systems of gauss_vectors_test.dx exactly over
+// Rational, to a tolerance over f64, and over Complex[f64] for the same
+// systems scaled by a complex number, whose solution is unchanged.
+// Python's fractions drew the systems and their solutions
+// (scripts/gauss_vectors.py).
+
+import "math"
+import "math/complex"
+import "strings"
+
+/// The x with a x = b, or None for a singular a: elimination with the
+/// first pivot that is not zero, then back substitution.
+fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Option[List[T]] {
+    let n = b.len()
+    // The augmented matrix, each row [a_i | b_i].
+    let mut m = List[List[T]]()
+    for i in 0..n {
+        let mut row = a[i].copy()
+        row.push(b[i].copy())
+        m.push(row)
+    }
+    for k in 0..n {
+        let mut p = k
+        while p < n && m[p][k] == T.zero() { p += 1 }
+        if p == n { return None }
+        if p != k {
+            let top = m[k].copy()
+            m[k] = m[p].copy()
+            m[p] = top
+        }
+        for i in k + 1..n {
+            let f = m[i][k] / m[k][k]
+            for j in k..n + 1 {
+                let v = m[i][j] - f * m[k][j]
+                m[i][j] = v
+            }
+        }
+    }
+    let mut x = List[T]()
+    for _ in 0..n { x.push(T.zero()) }
+    for step in 0..n {
+        let i = n - 1 - step
+        let mut s = m[i][n].copy()
+        for j in i + 1..n { s = s - m[i][j] * x[j] }
+        x[i] = s / m[i][i]
+    }
+    return Some(x)
+}
+
+fn pair[T](a: own T, b: own T) -> List[T] {
+    let mut out = List[T]()
+    out.push(a)
+    out.push(b)
+    return out
+}
+
+struct System {
+    a: List[List[Rational]]
+    b: List[Rational]
+    // None for a singular matrix.
+    x: Option[List[Rational]]
+}
+
+fn rationals(s: string) -> List[Rational] {
+    let mut out = List[Rational]()
+    for w in strings.split(s, " ") { out.push(q(w)) }
+    return out
+}
+
+fn systems() -> List[System] {
+    let mut out = List[System]()
+    for line in gauss_systems {
+        let parts = strings.split(line, ";")
+        let n = (strings.parse_int(parts[0]) or panic(f"not a size: {parts[0]}")) as size
+        let flat = rationals(parts[1])
+        let mut a = List[List[Rational]]()
+        for i in 0..n {
+            let mut row = List[Rational]()
+            for j in 0..n { row.push(flat[i * n + j].copy()) }
+            a.push(row)
+        }
+        let mut x: Option[List[Rational]] = None
+        if parts[3] != "singular" { x = Some(rationals(parts[3])) }
+        out.push(System{ a: a, b: rationals(parts[2]), x: x })
+    }
+    return out
+}
+
+fn as_floats(xs: List[Rational]) -> List[f64] {
+    let mut out = List[f64]()
+    for x in xs { out.push(x.to_f64()) }
+    return out
+}
+
+fn close(got: f64, want: f64) -> bool {
+    return math.abs(got - want) <= 1e-9 * (1.0 + math.abs(want))
+}
+
+@test fn exact_over_rationals() {
+    let mut singular = 0
+    for s in systems() {
+        let got = solve(s.a, s.b)
+        match s.x {
+            Some(want) => assert(got == Some(want.copy()), f"the solution of {s.a.len()} equations")
+            None       => {
+                assert(got == None, "a singular system has no solution")
+                singular += 1
+            }
+        }
+    }
+    assert(singular > 0, "the vectors hold singular systems")
+    assert(q("2/3") ** 3 == q("8/27") && q("-1/2") ** 0 == one(), "r ** n is r.pow(n)")
+}
+
+@test fn to_a_tolerance_over_f64() {
+    for s in systems() {
+        let mut a = List[List[f64]]()
+        for row in s.a { a.push(as_floats(row)) }
+        let got = solve(a, as_floats(s.b))
+        match s.x {
+            Some(want) => {
+                let x = got or panic("a regular system over f64")
+                for i in 0..x.len() { assert(close(x[i], want[i].to_f64()), f"x{i} over f64") }
+            }
+            None       => { }
+        }
+    }
+}
+
+@test fn over_complex_numbers() {
+    // (2 - 3i) a x = (2 - 3i) b: the same x, its imaginary parts zero.
+    let w = complex.of(2.0, -3.0)
+    for s in systems() {
+        let mut a = List[List[complex.Complex[f64]]]()
+        for row in s.a {
+            let mut r = List[complex.Complex[f64]]()
+            for v in row { r.push(w * complex.of(v.to_f64(), 0.0)) }
+            a.push(r)
+        }
+        let mut b = List[complex.Complex[f64]]()
+        for v in s.b { b.push(w * complex.of(v.to_f64(), 0.0)) }
+        match s.x {
+            Some(want) => {
+                let x = solve(a, b) or panic("a regular system over Complex[f64]")
+                for i in 0..x.len() {
+                    assert(close(x[i].re, want[i].to_f64()) && close(x[i].im, 0.0), f"x{i} over Complex[f64]")
+                }
+            }
+            None       => { }
+        }
+    }
+    // A system whose solution is complex: (1+i) x + y = 3+i, x - i y = 1-2i,
+    // so x = 1 and y = 2.
+    let one = complex.of(1.0, 0.0)
+    let a = pair(pair(complex.of(1.0, 1.0), one), pair(one, complex.of(0.0, -1.0)))
+    let x = solve(a, pair(complex.of(3.0, 1.0), complex.of(1.0, -2.0))) or panic("regular")
+    assert(close(x[0].re, 1.0) && close(x[0].im, 0.0) && close(x[1].re, 2.0) && close(x[1].im, 0.0), "a complex solution")
+}
