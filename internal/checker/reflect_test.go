@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // TestFieldsLoops checks `for f in fields[T]` and the fields[B] bound
@@ -204,8 +206,8 @@ fn main() { read(User{ id: 1, twice: 2, one: 3, nokey: 4, inlined: 5, number: 6 
 		8:  "a tag's key names the library that reads it, and is not empty",
 		10: "@inline belongs before a function, not before a field",
 		12: `@tag takes a key and a value, two string literals: @tag("json", "number")`,
-		15: "@tag belongs before a field, not before a struct",
-		17: "@tag belongs before a field, not before a function",
+		15: "@tag belongs before a field or a variant, not before a struct",
+		17: "@tag belongs before a field or a variant, not before a function",
 		22: `f.tag takes the key of the tag, a string literal: f.tag("json")`,
 		23: "f.tag is called",
 		24: "f.tag takes the key of the tag, a string literal",
@@ -219,6 +221,73 @@ fn main() { read(User{ id: 1, twice: 2, one: 3, nokey: 4, inlined: 5, number: 6 
 	}
 	for line, w := range want {
 		t.Errorf("line %d: no error %q", line, w)
+	}
+}
+
+// TestVariantTags checks @tag before an enum variant (#442): the same
+// two string literals as on a field, given once per key, @deprecated
+// beside them, and no other attribute. The tags are kept on the
+// variant, through instantiation.
+func TestVariantTags(t *testing.T) {
+	dir := t.TempDir()
+	src := `enum Body[T] {
+    @tag("proto", "4") Text(string)
+    @tag("proto", "5")
+    @deprecated
+    Blob(T)
+    @tag("proto", "6") @tag("proto", "7") Twice
+    @tag("proto") One
+    @inline Inlined
+    @be Big
+    Empty
+}
+fn main() { discard Body[bytes].Empty }
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, errs := Check(Config{StdRoot: stdRoot}, filepath.Join(dir, "main.dx"), []byte(src))
+	want := map[int]string{
+		6: `variant Twice has a "proto" tag already; keep one`,
+		7: `@tag takes a key and a value, two string literals: @tag("json", "One")`,
+		8: "@inline belongs before a function, not before a variant",
+		9: "@be belongs before a field, not before a variant",
+	}
+	for _, e := range errs {
+		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {
+			t.Errorf("unexpected %v", e)
+		}
+		delete(want, e.Pos.Line)
+	}
+	for line, w := range want {
+		t.Errorf("line %d: no error %q", line, w)
+	}
+	if info == nil {
+		return
+	}
+	var en *types.Enum
+	var tp *types.TypeParam
+	for _, p := range info.Packages {
+		if tn, ok := p.Scope.LookupLocal("Body").(*types.TypeName); ok {
+			n := tn.Type.(*types.Named)
+			en, _ = n.Underlying().(*types.Enum)
+			tp = n.TypeParams[0]
+		}
+	}
+	if en == nil {
+		t.Fatal("no enum Body")
+	}
+	for name, num := range map[string]string{"Text": "4", "Blob": "5", "Twice": "6"} {
+		if got, ok := en.Lookup(name).Tag("proto"); !ok || got != num {
+			t.Errorf("%s: tag proto is %q, %v; want %q", name, got, ok, num)
+		}
+	}
+	if _, ok := en.Lookup("Empty").Tag("proto"); ok {
+		t.Error("Empty has a proto tag")
+	}
+	inst := types.Subst(en, map[*types.TypeParam]types.Type{tp: types.Typ[types.Int]}).(*types.Enum)
+	if got, _ := inst.Lookup("Blob").Tag("proto"); got != "5" {
+		t.Errorf("instantiated Blob: tag proto is %q; want 5", got)
 	}
 }
 

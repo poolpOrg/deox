@@ -1296,6 +1296,7 @@ A file-level attribute is the first non-comment line of the file.
 @section(".text.boot") fn early() { }        // in that section of the object
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
+enum Body { @tag("proto", "4") Text(string) }  // and on a variant
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @wire(be) @size(8) struct Udp { src: u16, dst: u16, len: u16, @le sum: u16 }  // a byte form: Udp.get(xs, at), u.put(&xs, at)
@@ -1369,10 +1370,19 @@ source, so that no flag changes what a package means. Before a `let`,
 which is evaluated as an optimization with a budget of its own, it is
 an error.
 
-`@tag(KEY, VALUE)` goes before a struct's field, on its line or on one
-of its own, and nowhere else: two string literals, the key not empty, a
-key once per field. The compiler does not read tags; a fields loop does,
-with `f.tag(KEY)` (§7). A tag no code reads is not an error.
+`@tag(KEY, VALUE)` goes before a struct's field or an enum's variant,
+on its line or on one of its own, and nowhere else: two string
+literals, the key not empty, a key once per field or variant. The
+compiler does not read tags; a fields loop does, with `f.tag(KEY)`
+(§7). A tag no code reads is not an error. A variant carries `@tag` and
+`@deprecated`, and no other attribute:
+
+```deox
+enum Body {
+    @tag("proto", "4") Text(string)
+    @tag("proto", "5") Blob(bytes)
+}
+```
 
 `@packed` and `@align(n)` lay out a `@c` struct (docs/freestanding.md):
 `@packed` puts every field at the next byte and the struct at any

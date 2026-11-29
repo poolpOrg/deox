@@ -183,6 +183,7 @@ type StructDecl struct {
 // Variant is one enum variant.
 type Variant struct {
 	At     token.Pos
+	Attrs  []*Attr // `@tag(...)`, before the variant (docs/reflection.md)
 	Name   string
 	Fields []*Field
 	End    token.Pos // the closing parenthesis, when there are fields

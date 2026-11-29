@@ -302,6 +302,17 @@ type Variant struct {
 	Name   string
 	Index  int
 	Fields []*Field
+	Tags   []Tag // @tag(KEY, VALUE) before the variant, in the order written
+}
+
+// Tag returns the value of the variant's tag key, if it has one.
+func (v *Variant) Tag(key string) (string, bool) {
+	for _, t := range v.Tags {
+		if t.Key == key {
+			return t.Value, true
+		}
+	}
+	return "", false
 }
 
 // Enum is the underlying type of an enum declaration.
@@ -985,7 +996,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Enum:
 		en := &Enum{}
 		for _, v := range x.Variants {
-			nv := &Variant{Name: v.Name, Index: v.Index}
+			nv := &Variant{Name: v.Name, Index: v.Index, Tags: v.Tags}
 			for _, f := range v.Fields {
 				nv.Fields = append(nv.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags})
 			}

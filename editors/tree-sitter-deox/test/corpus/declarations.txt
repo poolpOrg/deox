@@ -1155,3 +1155,48 @@ pub const big = make()
     (call_expression
       (identifier)
       (arguments))))
+
+====================
+attributes on variants
+====================
+
+enum Body {
+    @tag("proto", "4") Text(string)
+    @tag("proto", "5")
+    @deprecated
+    Blob(bytes)
+    Empty
+}
+
+---
+
+(source_file
+  (enum_declaration
+    (type_identifier)
+    (enum_variant_list
+      (enum_variant
+        (attribute
+          (identifier)
+          (attribute_arguments
+            (string_literal
+              (string_content))
+            (string_literal
+              (string_content))))
+        (identifier)
+        (variant_field
+          (type_identifier)))
+      (enum_variant
+        (attribute
+          (identifier)
+          (attribute_arguments
+            (string_literal
+              (string_content))
+            (string_literal
+              (string_content))))
+        (attribute
+          (identifier))
+        (identifier)
+        (variant_field
+          (type_identifier)))
+      (enum_variant
+        (identifier)))))

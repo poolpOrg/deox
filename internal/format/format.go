@@ -474,7 +474,7 @@ func (p *printer) decl(d ast.Decl) {
 			return
 		}
 		variant := func(v *ast.Variant) string {
-			t := v.Name
+			t := p.attrs(v.Attrs, v.At.Line) + v.Name
 			if len(v.Fields) > 0 {
 				var fs []string
 				for _, f := range v.Fields {

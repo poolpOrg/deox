@@ -354,7 +354,9 @@ module.exports = grammar({
 
     enum_variant_list: $ => members($, $.enum_variant),
 
+    // A variant's attributes, @tag(...), as a field's.
     enum_variant: $ => seq(
+      repeat(seq($.attribute, optional('\n'))),
       field('name', $.identifier),
       optional(seq('(', commaSep($.variant_field), ')')),
     ),

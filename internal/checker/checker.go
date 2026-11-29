@@ -1050,7 +1050,7 @@ var attrKinds = map[string]string{
 	"align":         "a struct or a package-level value",
 	"section":       "a function or a package-level value",
 	"export":        "a function or a package-level value",
-	"tag":           "a field",
+	"tag":           "a field or a variant",
 	"size":          "a struct",
 	"bits":          "a struct",
 	"wire":          "a struct",
@@ -1390,7 +1390,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 				c.errorf(v.At, "variant %s is declared twice in %s", v.Name, d.Name)
 			}
 			seen[v.Name] = true
-			tv := &types.Variant{Name: v.Name, Index: i}
+			tv := &types.Variant{Name: v.Name, Index: i, Tags: c.variantTags(v)}
 			for fi, f := range v.Fields {
 				ft := c.typeOf(f.Type, scope)
 				switch {
