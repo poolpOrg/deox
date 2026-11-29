@@ -307,16 +307,16 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
             select {
                 case m := <-made:
                     match own (m or break) {
-                        Piece(id, data) => {
+                        Piece(id, data)    => {
                             if pulls.contains(id) { discard c.give(id, data) }
                         }
-                        End(id, failed) => {
+                        End(id, failed, _) => {
                             if let Some(p) = pulls.remove(id) {
                                 p.stop()
-                                c.finish_feed(id, failed)
+                                c.finish_feed(id, failed, http.headers())
                             }
                         }
-                        _               => { }
+                        _                  => { }
                     }
                 default:
                     break
@@ -457,9 +457,9 @@ fn pull_request(req: own http.Request, id: u32, made: own chan Out, more: own ch
         let out = match req.produce(quit) {
             Ok(got) => match got {
                 Some(data) => Out.Piece(id: id, data: data.copy())
-                None       => Out.End(id: id, failed: false)
+                None       => Out.End(id: id, failed: false, trailers: http.headers())
             }
-            Err(_)  => Out.End(id: id, failed: true)
+            Err(_)  => Out.End(id: id, failed: true, trailers: http.headers())
         }
         let last = match out {
             Piece(_, _) => false

@@ -1393,11 +1393,13 @@ fn (c: mut Core) give(id: u32, piece: string) -> bool {
     return true
 }
 
-// The end of a fed stream's body, with its trailers (a server's); or,
-// when failed, a reset, which the peer reads as a body cut short.
-fn (c: mut Core) finish_feed(id: u32, failed: bool) {
+// The end of a fed stream's body, with its trailers (a server's) and
+// those its producer gave at the end; or, when failed, a reset, which
+// the peer reads as a body cut short.
+fn (c: mut Core) finish_feed(id: u32, failed: bool, late: http.Headers) {
     let mut st = c.streams.remove(id) or return
     st.feeding = false
+    push_headers(&st.out_trailers, late)
     if failed {
         c.streams.insert(id, st)
         c.stream_error(id, internal_error)

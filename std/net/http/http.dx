@@ -347,7 +347,7 @@ pub fn request_to(method: string, u: url.Url, body: string) -> Request {
 pub fn streaming_request[P: Producer + shareable](method: string, target: string, content_type: string, p: own P) -> Result[Request, Error] {
     let mut r = request(method, target, "")?
     r.headers.set("Content-Type", content_type)
-    r.producer = Some(Making{ p: p })
+    r.producer = Some(Making{ p: Some(p), t: None })
     return Ok(r)
 }
 
@@ -361,8 +361,7 @@ pub fn (r: Request) is_streaming() -> bool {
 /// producer, or None at its end; None at once for a request that does
 /// not stream. Copies of the request share the producer.
 pub fn (r: Request) produce(stop: chan ()) -> Result[Option[string], Error] {
-    let mut p = (r.producer or return Ok(None)).p.copy()
-    return p.next(stop)
+    return (r.producer or return Ok(None)).next(stop)
 }
 
 /// The decoded path of the target.
@@ -400,12 +399,25 @@ pub struct Response {
     producer: Option[Making]
 }
 
-// A Producer held in a Response or a Request, which cross tasks. An interface
-// value is not shareable whatever it holds; this one holds what
-// streaming bounded to be.
+// A Producer, or a Trailing, held in a Response or a Request, which
+// cross tasks. An interface value is not shareable whatever it holds;
+// this one holds what streaming bounded to be. One of the two is set.
 @shareable
 struct Making {
-    p: Producer
+    p: Option[Producer]
+    t: Option[Trailing]
+}
+
+fn (m: Making) next(stop: chan ()) -> Result[Option[string], Error] {
+    if let Some(p) = m.p {
+        let mut q = p.copy()
+        return q.next(stop)
+    }
+    if let Some(t) = m.t {
+        let mut q = t.copy()
+        return q.next(stop)
+    }
+    return Ok(None)
 }
 
 /// What makes the body of a streaming response or request a piece at
@@ -416,6 +428,37 @@ pub interface Producer {
     /// goes at the speed its client reads. stop closes when the server
     /// stops: a producer that waits for what to send waits on it too.
     fn next(mut, stop: chan ()) -> Result[Option[string], Error]
+}
+
+/// A Producer that says, once its body has ended, the trailers that
+/// follow it: for a body whose outcome is known only at its end, as a
+/// gRPC call's status is. See streaming_trailed.
+pub interface Trailing {
+    /// The next piece of the body, or None at its end, as Producer's.
+    fn next(mut, stop: chan ()) -> Result[Option[string], Error]
+    /// The trailers that follow the body, after the response's own,
+    /// asked for once next has returned None.
+    fn trailers() -> Headers
+}
+
+/// streaming, with trailers that p gives once its body has ended,
+/// after the response's own. Over HTTP/1.1 they follow the last chunk,
+/// over HTTP/2 they are the last header block; an HTTP/1.0 client, a
+/// HEAD, a 204 and a 304 get none.
+pub fn streaming_trailed[P: Trailing + shareable](status: int, content_type: string, p: own P) -> Response {
+    let mut r = typed(status, content_type, "")
+    r.producer = Some(Making{ p: None, t: Some(p) })
+    return r
+}
+
+/// The trailers a streaming_trailed response's producer gives, to send
+/// after the body and the response's own trailers; none for any other
+/// response. Asked for once produce has returned None.
+pub fn (r: Response) produced_trailers() -> Headers {
+    if let Some(m) = r.producer {
+        if let Some(t) = m.t { return t.trailers() }
+    }
+    return headers()
 }
 
 /// A response whose body p makes after the head is written, for as
@@ -430,7 +473,7 @@ pub interface Producer {
 /// the response follow the last chunk.
 pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -> Response {
     let mut r = typed(status, content_type, "")
-    r.producer = Some(Making{ p: p })
+    r.producer = Some(Making{ p: Some(p), t: None })
     return r
 }
 
@@ -445,8 +488,7 @@ pub fn (r: Response) is_streaming() -> bool {
 /// for each piece once the one before is sent; copies of the response
 /// share the producer.
 pub fn (r: Response) produce(stop: chan ()) -> Result[Option[string], Error] {
-    let mut p = (r.producer or return Ok(None)).p.copy()
-    return p.next(stop)
+    return (r.producer or return Ok(None)).next(stop)
 }
 
 /// A response with the standard reason phrase for the status.
@@ -1800,6 +1842,7 @@ fn stream_body[S: io.Reader + io.Writer](r: mut io.BufReader[S], resp: Response,
     let mut sb = strbuf()
     sb.push("0\r\n")
     resp.trailers.write_to(&sb)
+    resp.produced_trailers().write_to(&sb)
     sb.push("\r\n")
     if !w.arm(cfg.write_timeout) { return false }
     let sent = io.write_source(&r, sb.into_string())
