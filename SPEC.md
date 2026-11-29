@@ -4729,10 +4729,14 @@ later steps.
   the one for arrays, for the program's units, whose accesses are
   checked; on the ELF systems a position-independent
   executable with full RELRO (`-z relro -z now`) and a stack that is
-  not executable; on Linux amd64 and arm64 stack clash probes, and in
+  not executable; on the same systems landing pads for indirect
+  branches, `-fcf-protection=branch` (IBT) on amd64 and
+  `-mbranch-protection=standard` (BTI and signed return addresses) on
+  arm64; on Linux amd64 and arm64 stack clash probes, and in
   an optimised build `_FORTIFY_SOURCE=2`; on Windows ASLR with high
-  entropy and DEP. The LLVM backend's functions carry the attributes
-  that clang gives C compiled so (`ssp`, `probe-stack`). They
+  entropy and DEP. The LLVM backend's functions carry the attributes,
+  and its module the flags, that the IR's clang gives C compiled so,
+  read from what it writes for an empty function. They
   lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
   `deox build -hardening=off` leaves them all out. A library
   (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`

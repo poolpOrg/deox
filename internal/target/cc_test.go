@@ -13,11 +13,11 @@ func TestHardenFlags(t *testing.T) {
 		cflags  []string
 		ldflags []string
 	}{
-		{"linux/amd64", true, []string{"-fPIE", "-fstack-protector-strong", "-fstack-clash-protection", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
-		{"linux/arm64", false, []string{"-fPIE", "-fstack-protector-strong", "-fstack-clash-protection"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
+		{"linux/amd64", true, []string{"-fPIE", "-fstack-protector-strong", "-fcf-protection=branch", "-fstack-clash-protection", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
+		{"linux/arm64", false, []string{"-fPIE", "-fstack-protector-strong", "-mbranch-protection=standard", "-fstack-clash-protection"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
 		{"linux/riscv64", true, []string{"-fPIE", "-fstack-protector-strong", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
-		{"openbsd/amd64", true, []string{"-fPIE", "-fstack-protector-strong"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
-		{"freebsd/arm64", true, []string{"-fPIE", "-fstack-protector-strong"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
+		{"openbsd/amd64", true, []string{"-fPIE", "-fstack-protector-strong", "-fcf-protection=branch"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
+		{"freebsd/arm64", true, []string{"-fPIE", "-fstack-protector-strong", "-mbranch-protection=standard"}, []string{"-pie", "-Wl,-z,relro,-z,now", "-Wl,-z,noexecstack"}},
 		{"darwin/arm64", true, []string{"-fstack-protector-strong"}, nil},
 		{"windows/amd64", true, nil, []string{"-Wl,--dynamicbase,--high-entropy-va,--nxcompat"}},
 		{"wasi/wasm32", true, nil, nil},
