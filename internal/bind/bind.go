@@ -337,6 +337,25 @@ func Bind(opts Options, w io.Writer) error {
 	return b.write(w)
 }
 
+// holdsVector says whether a field of r is a SIMD vector, named
+// through typedefs or not.
+func (b *binder) holdsVector(r *record) bool {
+	for _, f := range r.fields {
+		t := f.typ
+		for i := 0; t != nil && t.kind == cTypedef && i < 64; i++ {
+			td := b.typedefs[t.name]
+			if td == nil {
+				break
+			}
+			t = td.typ
+		}
+		if t != nil && t.vector {
+			return true
+		}
+	}
+	return false
+}
+
 // including is a translation unit that includes the header, which
 // clang reads in its place: a header is not a main file, where
 // #pragma once does nothing, and GTK's gtk.h, included again from
@@ -898,6 +917,11 @@ func (b *binder) typ(t *cType, param bool) (string, error) {
 		}
 		return "*mut " + inner, nil
 	case cArray:
+		if t.vector && param {
+			// C passes one in a vector register, which no deoxlang
+			// type is: in a struct it is its elements, at C's offsets.
+			return "", fmt.Errorf("a SIMD vector of %d elements is passed in a vector register, which deoxlang has no type for", t.n)
+		}
 		if param || t.n < 0 {
 			return b.typ(&cType{kind: cPointer, elem: t.elem}, param)
 		}
@@ -1260,7 +1284,8 @@ func (b *binder) definition(key string) (string, int, error) {
 			// C places every field at the next byte, as @packed does.
 			attrs = "@c @packed "
 		}
-		if r.raise {
+		if r.raise || r.align > 1 && b.holdsVector(r) {
+			// A vector is its elements here, less aligned than C's.
 			attrs += fmt.Sprintf("@align(%d) ", r.align)
 		}
 		if r.known {

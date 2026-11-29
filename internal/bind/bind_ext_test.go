@@ -289,3 +289,26 @@ func TestBindOnce(t *testing.T) {
 	}
 	checkBound(t, text)
 }
+
+// TestBindVectors binds testdata/vectors.h: a SIMD vector field is its
+// elements at C's offset, in a struct as aligned as C's, and a function
+// that passes one by value is left out, since C passes it in a vector
+// register (graphene's types, which GTK's header holds).
+func TestBindVectors(t *testing.T) {
+	var out bytes.Buffer
+	if err := bind.Bind(bind.Options{Header: "testdata/vectors.h", Clang: clang(t)}, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"@c @align(16) @size(32) struct with_vec {\n    @offset(0) a: [4]ffi.c_float\n    @offset(16) b: ffi.c_float\n}",
+		"@c @align(16) @size(16) struct with_ivec {\n    @offset(0) lanes: [4]ffi.c_int\n}",
+		"extern \"c\" fn vec_first(p: *with_vec) -> ffi.c_float",
+		"// vec_add is not bound: a SIMD vector of 4 elements is passed in a vector register, which deoxlang has no type for",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	checkBound(t, text)
+}
