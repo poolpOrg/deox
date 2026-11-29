@@ -167,6 +167,7 @@ var stdRoots = map[string]map[Cap]string{
 			vkDestroyDescriptorPool vkDestroyDescriptorSetLayout
 			vkDestroyDevice vkDestroyFence vkDestroyInstance vkDestroyPipeline
 			vkDestroyPipelineLayout vkDestroyShaderModule vkEndCommandBuffer
+			vkEnumerateDeviceExtensionProperties vkEnumerateInstanceExtensionProperties
 			vkEnumeratePhysicalDevices vkFreeMemory
 			vkGetBufferMemoryRequirements vkGetDeviceQueue
 			vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceProperties
