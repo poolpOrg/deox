@@ -74,11 +74,12 @@ functions that the host supplies, nothing implicit.</li>
 </ol>
 <p>Non-goals, for the first version: tasks and channels in a freestanding
 build, a kernel written entirely in deoxlang (boot code and interrupt
-entry stay in assembly), and any target other than x86-64, arm64 and riscv64 (docs/targets.md).</p>
+entry stay in assembly), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).</p>
 <h2 id="the-target"><a href="#the-target">The target</a></h2>
 <p>A freestanding build is a target, as <code>windows/amd64</code> is: <code>-target
-none/amd64</code>, <code>-target none/arm64</code> and <code>-target none/riscv64</code>
-(docs/targets.md, step 3). <code>none</code> joins the systems of §8.5,
+none/amd64</code>, <code>-target none/arm64</code>, <code>-target none/riscv64</code>
+(docs/targets.md, step 3), and the 32-bit microcontrollers
+<code>-target none/arm</code> and <code>-target none/riscv32</code> (step 7). <code>none</code> joins the systems of §8.5,
 so that a file can be selected by its name (<code>page_none_amd64.dx</code>) or by
 <code>@build(os == "none")</code>, and every tool reads a package the same way for
 it.</p>

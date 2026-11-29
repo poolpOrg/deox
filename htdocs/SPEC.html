@@ -3937,8 +3937,9 @@ and what stands before <code>_test</code> selects it like any other file:
 <code>pipe_windows_test.dx</code> holds tests for Windows alone.</p>
 <p>The systems are <code>darwin</code>, <code>linux</code>, <code>android</code>, <code>openbsd</code>, <code>freebsd</code>,
 <code>netbsd</code>, <code>windows</code>, <code>none</code> and <code>wasi</code>, the architectures <code>amd64</code>,
-<code>arm64</code>, <code>riscv64</code>, which pairs with <code>linux</code>, the BSDs and <code>none</code>, and
-<code>wasm32</code>, which pairs with <code>wasi</code> alone; <code>android</code> pairs with <code>amd64</code>
+<code>arm64</code>, <code>riscv64</code>, which pairs with <code>linux</code>, the BSDs and <code>none</code>,
+<code>arm</code> (a Cortex-M4) and <code>riscv32</code> (rv32imac), which pair with <code>none</code>
+alone, and <code>wasm32</code>, which pairs with <code>wasi</code> alone; <code>android</code> pairs with <code>amd64</code>
 and <code>arm64</code>. Any other word after an underscore is part of the file's
 name. <code>android</code> is Linux with Bionic for its C library, and is <code>linux</code>
 as well, as in Go: a <code>_linux</code> file builds for it, <code>@build(os ==
@@ -5037,6 +5038,7 @@ the continuous integration runs on Windows what Linux built.</p>
 <tr><td><code>linux/riscv64</code></td><td>from <code>linux/amd64</code> (clang, lld, or <code>riscv64-linux-gnu-gcc</code> as <code>$CC</code>)</td><td>cross-built, and run under qemu in CI by <code>TestCrossBuildRuns</code>: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md)</td></tr>
 <tr><td><code>linux-musl/amd64</code></td><td>natively (<code>musl-gcc</code>)</td><td>built and run in CI</td></tr>
 <tr><td><code>none/amd64</code>, <code>none/arm64</code>, <code>none/riscv64</code></td><td>from <code>linux/amd64</code> (clang, lld)</td><td>objects linked with a host of system calls and run under qemu in CI by <code>TestFreestanding</code>, and booted as kernels under qemu's system emulators by <code>TestBoot</code>, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md)</td></tr>
+<tr><td><code>none/arm</code>, <code>none/riscv32</code></td><td>from <code>linux/amd64</code> (clang, lld, and the bare-metal gcc's libgcc for the host to link)</td><td>objects linked with a host of system calls and libgcc and run under qemu's user-mode emulation in CI by <code>TestFreestanding</code> (docs/targets.md, step 7)</td></tr>
 <tr><td><code>darwin/arm64</code></td><td>natively</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md)</td></tr>
 <tr><td><code>freebsd/amd64</code></td><td>natively, in a virtual machine</td><td>run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md)</td></tr>
 <tr><td><code>windows/amd64</code></td><td>natively (mingw-w64 gcc or clang), and from Linux (mingw-w64)</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md)</td></tr>

@@ -432,13 +432,53 @@ them for linux/amd64 with the 64-bit figures, and clang, compiling
 for wasm32 the C the backend writes, agrees with each through a
 <code>_Static_assert</code>.</p>
 </li>
-<li>**<code>none/arm</code> and <code>none/riscv32</code>,** freestanding: Cortex-M4
+<li>
+<p>**<code>none/arm</code> and <code>none/riscv32</code>,** freestanding: Cortex-M4
 (<code>thumbv7em</code>, hard float) and <code>rv32imac</code>, no tasks, the 64-bit
 division helpers where the C compiler's library does not carry them.
 Test: <code>TestFreestanding</code>'s program under <code>qemu-system-arm -M
 mps2-an386</code> and <code>qemu-system-riscv32 -M virt</code>; a benchmark of a loop
 over a slice under the size model of step 6, against the same loop
-written over <code>u32</code>, to put a number on the choice.</li>
+written over <code>u32</code>, to put a number on the choice.</p>
+<p><em>Done.</em> <code>none/arm</code> and <code>none/riscv32</code> are targets, 32-bit pointers
+and 64-bit <code>size</code> (step 6), with the triples
+<code>thumbv7em-unknown-none-eabihf</code> and <code>riscv32-unknown-none</code>: a
+Cortex-M4 with its single-precision FPU and the hard-float
+convention (<code>-mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard</code>),
+and <code>rv32imac</code> with <code>ilp32</code>, soft floats (<code>target.FreeArchFlags</code>,
+which a host's code is compiled with too). The runtime needed: a
+<code>sqrt</code> without a double-precision unit, integer and correctly
+rounded (<code>dx_sqrt_bits</code>; <code>DX_SOFT_SQRT</code> forces it, for its test);
+the EABI's <code>__aeabi_memcpy</code> and the rest over the runtime's own,
+weak, since clang calls them on arm and libgcc does not have them;
+the box counter <code>dx_live_boxes</code> of a pointer's width, and the CPU's
+feature word read and written plainly where 64-bit atomics are a
+library's, so that the object calls no <code>__atomic_*_8</code>. Its 64-bit
+floats and divisions are the compiler's calls (<code>__aeabi_dadd</code>,
+<code>__udivdi3</code>, ...), which the host links from libgcc, as a bare-metal
+program does; a 128-bit integer is two words there (step 5), the
+C compiler having no <code>__int128</code> for 32 bits. Tested by
+<code>TestFreestanding/arm</code> and <code>/riscv32</code>: the program, linked with a
+host of Linux system calls and the bare-metal gcc's libgcc of the
+same convention, under qemu's user-mode emulation (<code>qemu-arm</code>,
+whose CPU runs a Cortex-M4's Thumb-2 and VFPv4, and
+<code>qemu-riscv32</code>), prints what a hosted build prints, its panic
+included, and leaves undefined nothing but the hooks and libgcc's
+calls; the system emulators of the step's text would test the
+same code under a boot stub of their own, which <code>TestBoot</code> is for
+riscv64. By <code>TestFreestandingMath</code> with <code>DX_SOFT_SQRT</code>, the soft
+<code>sqrt</code> bit for bit against the C library's on 4096 values. And by
+<code>TestLoop32</code>, which builds cmd/deox/testdata/freestanding/loop32.dx
+for both and logs the size of its two functions. The number, read
+from clang 23's code at -O2: the loop over a slice indexed by a
+<code>size</code> is 15 instructions for four elements on the Cortex-M4 (its
+index and its bound two words, compared by <code>eor</code> and <code>orrs</code>)
+against 11 for the loop counted in <code>u32</code>, and 13 instructions an
+element on rv32imac (a carry out of the low word, two branches)
+against 4. That is the cost of A where an index is a <code>size</code>; how
+much of it a narrower representation of lengths would take back is
+still to measure.</p>
+</li>
 <li>**<code>linux/arm</code>,** hosted: armv7 hard float, the switch over <code>r4</code> to
 <code>r11</code>, <code>sp</code>, <code>lr</code> and <code>d8</code> to <code>d15</code>, 64-bit atomics where the
 program asks for them. Test: <code>TestCrossBuildRuns</code> under <code>qemu-arm</code>.</li>
@@ -451,13 +491,14 @@ x86-64 runner.</li>
 <code>int</code>, <code>uint</code>, <code>size</code> and <code>offset</code> stay 64 bits on every target, and
 <code>c_size_t</code> and its kin are types of their own, 32 bits where C's are.
 SPEC §4.1 says so.</li>
-<li><strong>Which 32-bit targets, and in which order.</strong> Embedded and kernel
-readers point at Cortex-M and rv32 freestanding first, a 32-bit
-Linux second, i386 last. Is a hosted 32-bit target wanted at all?</li>
-<li><strong>Names.</strong> Go's <code>arm</code> and <code>386</code>, and <code>riscv32</code>, which Go lacks. A
-Cortex-M and an armv7 Linux are both <code>arm</code> to Go, which tells them
-apart by <code>GOARM</code>; here that would be a <code>-cpu</code> level (docs/simd.md,
-step 6), or <code>thumb</code> for the microcontrollers.</li>
+<li><strong>Which 32-bit targets, and in which order</strong>: taken as proposed
+(#63): Cortex-M and rv32 freestanding first (step 7), a 32-bit Linux
+second (step 8), i386 last and if asked for (step 9).</li>
+<li><strong>Names</strong>: taken as proposed (#63): <code>arm</code>, Go's, and <code>riscv32</code>.
+<code>none/arm</code> is a Cortex-M4 (<code>thumbv7em</code>, hard float) and
+<code>linux/arm</code> will be an armv7 Linux: the system tells them apart,
+and a <code>-cpu</code> level (docs/simd.md, step 6) may name another Cortex-M
+later.</li>
 <li><strong>riscv64's baseline.</strong> <code>rv64gc</code> is what distributions build for;
 <code>rv64imac</code> boards without floats would need the <code>lp64</code> convention
 and a soft-float library, a second target.</li>
