@@ -1816,6 +1816,20 @@ static inline unsigned __int128 dx_ct_barrier_u128(unsigned __int128 x) {
 }
 #endif
 
+/* The wipe of a local that holds secrets (docs/secrets.md): a memset
+ * the compiler inlines, kept by an assembly statement it must assume
+ * reads the zeros, so that it cannot drop them as dead stores. It is
+ * dx_rt_wipe without the call, which a field element of curve25519,
+ * wiped thousands of times a ladder, cannot afford. */
+static inline void dx_ct_wipe(void *p, dx_size n) {
+#if defined(__wasm__)
+	dx_rt_wipe(p, n);
+#else
+	__builtin_memset(p, 0, n);
+	__asm__ __volatile__("" : : "r"(p) : "memory");
+#endif
+}
+
 /* Comparisons of secrets (docs/secrets.md). Each gives 1 when the
  * comparison holds and 0 when it does not, by arithmetic alone: the
  * backends never spell a comparison of secrets as C's == or <, which a
