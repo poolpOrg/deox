@@ -53,7 +53,8 @@ type toolchain struct {
 	cross bool
 	// kind says how the compiler was chosen: "native", "cc" ($CC taken
 	// as a cross compiler for the target), "mingw" (the mingw-w64 gcc
-	// for a Windows target), "ndk" (the Android NDK's clang), "clang"
+	// for a Windows target), "ndk" (the Android NDK's clang), "xcode"
+	// (Xcode's clang and an iOS SDK, through xcrun), "clang"
 	// or "zig" (for this machine too, when it has no C compiler).
 	kind string
 	// cc is the compiler and the arguments that make it build for the
@@ -114,7 +115,8 @@ func targetFromEnv(getenv func(string) string) (target.Target, error) {
 // installed, before zig and clang.
 //
 // Android is built with the NDK's clang, from $ANDROID_NDK_HOME, which
-// carries the target's sysroot; zig carries none.
+// carries the target's sysroot, and iOS with Xcode's, through xcrun and
+// the SDK it names; zig carries neither.
 func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 	t = t.Resolve()
 	clang := e.getenv("DEOX_CLANG")
@@ -170,6 +172,10 @@ func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 		} else if sysroot != "" {
 			tc.cc = append(tc.cc, "--sysroot="+sysroot)
 		}
+	case t.IsOS("ios"):
+		tc.kind = "xcode"
+		tc.cc = append([]string{"xcrun", "--sdk", iosSDK(t)}, clangFor("clang")...)
+		tc.ir = tc.cc
 	case t.OS == "android":
 		tc.kind = "ndk"
 		tc.cc = clangFor(ndkClang(e))
@@ -187,6 +193,15 @@ func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 		tc.link = lldFor(t, e)
 	}
 	return tc
+}
+
+// iosSDK is the SDK xcrun builds for t with: the device's or the
+// simulator's.
+func iosSDK(t target.Target) string {
+	if t.Resolve().OS == "iossimulator" {
+		return "iphonesimulator"
+	}
+	return "iphoneos"
 }
 
 // ndkClang is the clang of the NDK at $ANDROID_NDK_HOME, which links
@@ -285,6 +300,12 @@ func headerProbe(t target.Target) string {
 		fmt.Fprintf(&b, "#if !(%s)\n#error \"deox-probe: these are not the C headers of %s\"\n#endif\n", cond, what)
 	}
 	switch t.OS {
+	case "ios":
+		b.WriteString("#include <TargetConditionals.h>\n")
+		want("TARGET_OS_IOS && !TARGET_OS_SIMULATOR", "iOS")
+	case "iossimulator":
+		b.WriteString("#include <TargetConditionals.h>\n")
+		want("TARGET_OS_IOS && TARGET_OS_SIMULATOR", "the iOS simulator")
 	case "android":
 		want(fmt.Sprintf("defined(__BIONIC__) && __ANDROID_API__ == %d", target.AndroidAPI), fmt.Sprintf("Android API %d", target.AndroidAPI))
 	case "linux":
@@ -321,6 +342,12 @@ func (tc toolchain) preflight(dir string) error {
 	}
 	if !tc.cross {
 		return nil
+	}
+	if tc.kind == "xcode" {
+		sdk := iosSDK(tc.target)
+		if err := exec.Command("xcrun", "--sdk", sdk, "--show-sdk-path").Run(); err != nil {
+			return fmt.Errorf("cannot build for %s: it is built with Xcode's clang and its %s SDK, which `xcrun --sdk %s --show-sdk-path` does not find (%v); install Xcode, since the Command Line Tools have no iOS SDK, and its iOS platform (`xcodebuild -downloadPlatform iOS`), and select it (`sudo xcode-select -s /Applications/Xcode.app`)", tc.target, sdk, sdk, err)
+		}
 	}
 	if tc.kind == "ndk" && tc.cc[0] == "" {
 		return fmt.Errorf("cannot build for %s: it is built with the Android NDK's clang, and $ANDROID_NDK_HOME is not set; set it to the NDK's directory (Android Studio's SDK Manager installs it as ndk/VERSION under the SDK, ~/Library/Android/sdk on macOS and ~/Android/Sdk on Linux; or `sdkmanager \"ndk;27.2.12479018\"`)", tc.target)
@@ -453,6 +480,10 @@ func (tc toolchain) explain(stage string, runErr error, out string) string {
 func (tc toolchain) howTo() string {
 	t := tc.target
 	var b strings.Builder
+	if t.IsOS("ios") {
+		fmt.Fprintf(&b, "%s is built on macOS with Xcode's clang and its %s SDK, through xcrun: install Xcode (the Command Line Tools have no iOS SDK) and its iOS platform (`xcodebuild -downloadPlatform iOS`).\n", t, iosSDK(t))
+		return b.String()
+	}
 	if t.OS == "android" {
 		fmt.Fprintf(&b, "Android is built with the NDK's clang, at $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/%s-x86_64/bin: set $ANDROID_NDK_HOME to an NDK of r23 or later (Android Studio's SDK Manager installs one as ndk/VERSION under the SDK), or $CC to a clang that carries the NDK's sysroot.\n", runtime.GOOS)
 		return b.String()

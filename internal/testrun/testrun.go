@@ -75,8 +75,8 @@ type Options struct {
 	// Target is the platform the tests are built for: the host when
 	// zero, wasi/wasm32, whose module wasmtime runs ($DEOX_WASMTIME,
 	// else wasmtime on PATH), against the wasi-libc of Sysroot, or an
-	// android target, built with CC and CFlags and run through adb
-	// (android.go).
+	// android or iossimulator target, built with CC and CFlags and run
+	// through adb or simctl (device.go).
 	Target  target.Target
 	Sysroot string
 
@@ -155,8 +155,8 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	if opts.Fuzz != "" {
 		return fuzz(opts, dir, info, out)
 	}
-	if opts.Target.Resolve().OS == "android" {
-		return runAndroid(opts, dir, info, out)
+	if t := opts.Target.Resolve(); t.OS == "android" || t.IsOS("ios") {
+		return runOnDevice(opts, dir, info, out)
 	}
 	if opts.Target.IsWasm() {
 		if opts.Sched != nil {

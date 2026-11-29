@@ -4080,15 +4080,19 @@ condition handles combinations the suffix cannot express. A file with a
 and what stands before `_test` selects it like any other file:
 `pipe_windows_test.dx` holds tests for Windows alone.
 
-The systems are `darwin`, `linux`, `android`, `openbsd`, `freebsd`,
-`netbsd`, `windows`, `none` and `wasi`, the architectures `amd64`,
-`arm64`, `riscv64`, which pairs with `linux`, the BSDs and `none`, and
-`wasm32`, which pairs with `wasi` alone; `android` pairs with `amd64`
-and `arm64`. Any other word after an underscore is part of the file's
-name. `android` is Linux with Bionic for its C library, and is `linux`
-as well, as in Go: a `_linux` file builds for it, `@build(os ==
-"linux")` holds there, and a `_android` file or `os == "android"`
-selects it alone. `wasi/wasm32` is WebAssembly under a WASI
+The systems are `darwin`, `ios`, `iossimulator`, `linux`, `android`,
+`openbsd`, `freebsd`, `netbsd`, `windows`, `none` and `wasi`, the
+architectures `amd64`, `arm64`, `riscv64`, which pairs with `linux`,
+the BSDs and `none`, and `wasm32`, which pairs with `wasi` alone;
+`android` pairs with `amd64` and `arm64`, `ios` and `iossimulator` with
+`arm64`. Any other word after an underscore is part of the file's
+name. A system may be another as well, as in Go: `android` is Linux
+with Bionic for its C library, and is `linux`; `ios` is Darwin with
+another SDK, and is `darwin`; `iossimulator` is `ios`, and so
+`darwin`. A `_linux` file builds for android, `@build(os == "darwin")`
+holds on ios and on its simulator, and a `_android`, `_ios` or
+`_iossimulator` file, or a condition naming the system, selects that
+one alone (and what is that one). `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
 them, and tasks and channels on one thread, switched by binaryen's
 Asyncify; it builds a `.wasm` module whose tests `deox test -target
@@ -5129,8 +5133,14 @@ later steps.
   links with lld when lld is installed and the target's own `ld` is not.
   The triples are `x86_64-linux-gnu`, `aarch64-linux-gnu`,
   `riscv64-linux-gnu` (rv64gc, lp64d), `arm64-apple-macos`, `x86_64-apple-macos`,
-  `ARCH-unknown-openbsd|freebsd|netbsd`, `ARCH-w64-mingw32` and
-  `ARCH-linux-android29`. Android is built with the NDK's clang, from
+  `ARCH-unknown-openbsd|freebsd|netbsd`, `ARCH-w64-mingw32`,
+  `ARCH-linux-android29`, `arm64-apple-ios15.0` and
+  `arm64-apple-ios15.0-simulator`. iOS is built on macOS with Xcode's
+  clang and the SDK of the device or of the simulator, through `xcrun
+  --sdk iphoneos|iphonesimulator`, for iOS 15, also fixed; `deox test
+  -target iossimulator/arm64` runs each test in the booted simulator
+  through `xcrun simctl spawn`, which sees this machine's files, with
+  the package's directory given as `$DEOX_TEST_DIR`. Android is built with the NDK's clang, from
   `$ANDROID_NDK_HOME`, for API 29 (Android 10), the first with ELF
   thread-local storage; the level is fixed (docs/mobile.md). Its
   executables and shared libraries link liblog, which a panic's
@@ -5197,6 +5207,7 @@ later steps.
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
   | `android/arm64`, `android/amd64` | from `linux/amd64` (the NDK's clang) | every example and a shared library built for both, and the tests of every standard package and the examples' selftests run in an x86-64 emulator, in CI; reports without failing the workflow (docs/mobile.md) |
+  | `ios/arm64`, `iossimulator/arm64` | on macOS (Xcode's clang, through `xcrun`) | every example and a static and a shared library built for both, and the tests of every standard package and the examples' selftests run in an iPhone simulator, in CI; reports without failing the workflow (docs/mobile.md) |
   | `darwin/amd64` | not yet | type-checks, and its units compile to objects on a Mac; nothing is linked or run |
   | `linux-musl/arm64`, `linux-musl/riscv64` | from `linux/amd64` (zig cc, with the musl it carries) | cross-built and run under qemu by `TestCrossBuildRuns` where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI |
   | `freebsd/arm64`, `freebsd/riscv64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`); `TestCrossObjects` compiles their objects where clang has the system's headers (`-sysroot`), which CI does not |

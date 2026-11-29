@@ -560,6 +560,9 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	g.emitFuzz(out)
 	g.emitInits(out)
 	out.WriteString("\nstatic void dx_main_task(void *arg) {\n\t(void)arg;\n")
+	// The package's directory, for a runner that cannot start the test
+	// in it: the iOS simulator's (internal/testrun/ios.go).
+	out.WriteString("\t{\n\t\tconst char *dir = getenv(\"DEOX_TEST_DIR\");\n\t\tif (dir != NULL && *dir != 0 && chdir(dir) != 0) {\n\t\t\tfprintf(stderr, \"cannot enter %s: %s\\n\", dir, strerror(errno));\n\t\t\tdx_exit_code = 2;\n\t\t\treturn;\n\t\t}\n\t}\n")
 	g.callInits(out)
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s\\n\", dx_test_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-seeds\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s %d\\n\", dx_test_names[i], dx_test_seeds[i]);\n\t\treturn;\n\t}\n")

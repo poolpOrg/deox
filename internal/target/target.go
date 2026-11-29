@@ -14,7 +14,7 @@ import (
 // Target is an operating system, an architecture and, on Linux, an
 // optional C library. An empty OS or Arch stands for the host's.
 type Target struct {
-	OS   string // darwin, linux, android, openbsd, freebsd, netbsd, windows, wasi, or none
+	OS   string // darwin, ios, iossimulator, linux, android, openbsd, freebsd, netbsd, windows, wasi, or none
 	Arch string // amd64, arm64, riscv64 (with linux, the BSDs and none), or wasm32 (with wasi alone)
 	// Libc is "" for the system's usual C library (glibc on Linux) or
 	// "musl". It chooses the C toolchain's triple and separates the
@@ -24,7 +24,7 @@ type Target struct {
 	Libc string
 }
 
-var knownOS = map[string]bool{"darwin": true, "linux": true, "android": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true, "wasi": true}
+var knownOS = map[string]bool{"darwin": true, "linux": true, "android": true, "ios": true, "iossimulator": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true, "wasi": true}
 var knownArch = map[string]bool{"amd64": true, "arm64": true, "riscv64": true, "wasm32": true}
 
 // Pairs says whether an OS and an architecture make a target: WASI is
@@ -35,6 +35,11 @@ func Pairs(os, arch string) bool {
 	if os == "android" {
 		// The NDK's ABIs that deox has a context switch for.
 		return arch == "amd64" || arch == "arm64"
+	}
+	if os == "ios" || os == "iossimulator" {
+		// Every device Apple still updates, and the simulator of an
+		// Apple silicon Mac.
+		return arch == "arm64"
 	}
 	if arch == "riscv64" {
 		return os == "linux" || os == "freebsd" || os == "openbsd" || os == "netbsd" || os == "none"
@@ -48,21 +53,51 @@ func Pairs(os, arch string) bool {
 // library. Fixed, as the iOS minimum is.
 const AndroidAPI = 29
 
+// IOSVersion is the iOS release every ios and iossimulator target is
+// built for (docs/mobile.md): 15, which covers every device Apple
+// still updates. Fixed, as the Android level is.
+const IOSVersion = "15.0"
+
 // Implies is what an operating system also is, for file selection and
 // @build, as in Go: Android is Linux with another C library, so a
-// _linux file builds for it and os == "linux" holds there.
+// _linux file builds for it and os == "linux" holds there; iOS is
+// Darwin with another SDK, and its simulator is iOS.
 func Implies(os string) string {
-	if os == "android" {
+	switch os {
+	case "android":
 		return "linux"
+	case "ios":
+		return "darwin"
+	case "iossimulator":
+		return "ios"
 	}
 	return ""
 }
 
 // IsOS reports whether t is the operating system name, itself or by
-// what it implies: an android target is linux too.
+// what it implies: an android target is linux too, an iossimulator one
+// ios and darwin.
 func (t Target) IsOS(name string) bool {
+	if name == "" {
+		return false
+	}
+	for o := t.Resolve().OS; o != ""; o = Implies(o) {
+		if o == name {
+			return true
+		}
+	}
+	return false
+}
+
+// Family is the system t is at the end of what it implies: linux for
+// android, darwin for ios and iossimulator, the system itself for the
+// others. What the toolchain and the object format follow.
+func (t Target) Family() string {
 	o := t.Resolve().OS
-	return o == name || (name != "" && Implies(o) == name)
+	for Implies(o) != "" {
+		o = Implies(o)
+	}
+	return o
 }
 
 // KnownOS reports whether name is an operating system a file suffix or
@@ -247,6 +282,10 @@ func (t Target) Triple() string {
 			return "arm64-apple-macos"
 		}
 		return "x86_64-apple-macos"
+	case "ios":
+		return "arm64-apple-ios" + IOSVersion
+	case "iossimulator":
+		return "arm64-apple-ios" + IOSVersion + "-simulator"
 	case "windows":
 		// The mingw-w64 toolchain: the generated C is GNU C, which
 		// Microsoft's compiler does not read.
