@@ -44,22 +44,22 @@ pub enum Order {
 }
 
 /// The integer at p.
-@builtin pub fn load[T: numeric](p: *T, order: Order) -> T
+@realtime @builtin pub fn load[T: numeric](p: *T, order: Order) -> T
 
 /// Writes v to p.
-@builtin pub fn store[T: numeric](p: *mut T, v: T, order: Order)
+@realtime @builtin pub fn store[T: numeric](p: *mut T, v: T, order: Order)
 
 /// Writes v to p and returns what it replaced.
-@builtin pub fn swap[T: numeric](p: *mut T, v: T, order: Order) -> T
+@realtime @builtin pub fn swap[T: numeric](p: *mut T, v: T, order: Order) -> T
 
 /// Writes desired to p if p holds expected, in one step; whether it
 /// did.
-@builtin pub fn compare_swap[T: numeric](p: *mut T, expected: T, desired: T, order: Order) -> bool
+@realtime @builtin pub fn compare_swap[T: numeric](p: *mut T, expected: T, desired: T, order: Order) -> bool
 
 /// Adds d to the integer at p, wrapping, and returns what it was
 /// before.
-@builtin pub fn fetch_add[T: numeric](p: *mut T, d: T, order: Order) -> T
+@realtime @builtin pub fn fetch_add[T: numeric](p: *mut T, d: T, order: Order) -> T
 
 /// Orders the memory operations before it against those after it, as
 /// the order says, with no memory operation of its own.
-@builtin pub fn fence(order: Order)
+@realtime @builtin pub fn fence(order: Order)

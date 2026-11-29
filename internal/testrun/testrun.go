@@ -73,8 +73,10 @@ type Options struct {
 	// written to the package's testdata/fuzz/NAME, the function's
 	// corpus, which every run of the tests then goes through.
 	// Target is the platform the tests are built for: the host when
-	// zero, or wasi/wasm32, whose module wasmtime runs ($DEOX_WASMTIME,
-	// else wasmtime on PATH), against the wasi-libc of Sysroot.
+	// zero, wasi/wasm32, whose module wasmtime runs ($DEOX_WASMTIME,
+	// else wasmtime on PATH), against the wasi-libc of Sysroot, or an
+	// android target, built with CC and CFlags and run through adb
+	// (android.go).
 	Target  target.Target
 	Sysroot string
 
@@ -142,6 +144,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	if opts.Fuzz != "" {
 		return fuzz(opts, dir, info, out)
+	}
+	if opts.Target.Resolve().OS == "android" {
+		return runAndroid(opts, dir, info, out)
 	}
 	if opts.Target.IsWasm() {
 		if opts.Sched != nil {

@@ -1,0 +1,1023 @@
+// Expressions: trees of column references, literals and operations,
+// built by the program and evaluated by a frame a column at a time.
+//
+//   let notional = frame.col("qty") * frame.col("price")
+//   let big = f.with_column("notional", notional)?
+//       .filter(frame.col("notional").gt(frame.lit_dec("10000.00")?))?
+//
+// An expression is checked against the frame's schema before any row
+// is computed: every column it names exists and every operand's type
+// fits. The operands of an operation have one type; I64 and Dec are
+// the one exception, an integer being a decimal of scale 0. A null in
+// an operand is a null in the result, and filter keeps a row whose
+// mask is true, not one whose mask is null.
+
+import "math"
+import "math/decimal"
+
+enum Op {
+    Add
+    Sub
+    Mul
+    Div
+    Eq
+    Ne
+    Lt
+    Le
+    Gt
+    Ge
+    And
+    Or
+}
+
+enum Agg {
+    Count
+    Sum
+    Min
+    Max
+    Mean
+    First
+    Last
+    NUnique
+}
+
+fn (a: Agg) name() -> string {
+    return match a {
+        Count   => "count"
+        Sum     => "sum"
+        Min     => "min"
+        Max     => "max"
+        Mean    => "mean"
+        First   => "first"
+        Last    => "last"
+        NUnique => "n_unique"
+    }
+}
+
+enum Lit {
+    I(x: i64)
+    F(x: f64)
+    S(x: string)
+    B(x: bool)
+    D(coeff: i128, scale: u32)
+}
+
+enum Node {
+    Col(name: string)
+    Const(value: Lit)
+    Bin(op: Op, a: Expr, b: Expr)
+    Neg(a: Expr)
+    Not(a: Expr)
+    Abs(a: Expr)
+    IsNull(a: Expr)
+    FillNull(a: Expr, b: Expr)
+    CastI64(a: Expr)
+    CastF64(a: Expr)
+    CastDec(a: Expr, scale: u32, mode: decimal.Rounding)
+    CastStr(a: Expr)
+    RoundDec(a: Expr, scale: u32, mode: decimal.Rounding)
+    DivDec(a: Expr, b: Expr, scale: u32, mode: decimal.Rounding)
+    Cond(mask: Expr, a: Expr, b: Expr)
+    Alias(a: Expr, name: string)
+    Aggregate(op: Agg, a: Expr)
+    MeanDec(a: Expr, scale: u32, mode: decimal.Rounding)
+}
+
+/// An expression over the columns of a frame. + - * / and unary - are
+/// its operators; the comparisons, which give a bool mask, are the
+/// methods eq, ne, lt, le, gt and ge.
+pub struct Expr {
+    n: ref Node
+}
+
+fn mk(n: own Node) -> Expr {
+    return Expr{ n: ref n }
+}
+
+/// The column named name.
+pub fn col(name: string) -> Expr {
+    return mk(Col(name: name.copy()))
+}
+
+/// An I64 literal.
+pub fn lit_i64(x: i64) -> Expr {
+    return mk(Const(value: I(x: x)))
+}
+
+/// An F64 literal.
+pub fn lit_f64(x: f64) -> Expr {
+    return mk(Const(value: F(x: x)))
+}
+
+/// A Str literal.
+pub fn lit_str(x: string) -> Expr {
+    return mk(Const(value: S(x: x.copy())))
+}
+
+/// A Bool literal.
+pub fn lit_bool(x: bool) -> Expr {
+    return mk(Const(value: B(x: x)))
+}
+
+/// A Dec literal at the scale it is written with: "10000.00" is a
+/// decimal[38,2].
+pub fn lit_dec(text: string) -> Result[Expr, decimal.Error] {
+    let d = decimal.parse(text)?
+    return Ok(mk(Const(value: D(coeff: d.coefficient(), scale: d.scale()))))
+}
+
+/// a + b: exact on I64 and Dec, an error when an integer overflows or
+/// a decimal needs more than 38 digits.
+pub fn (a: Expr) add(b: Expr) -> Expr {
+    return mk(Bin(op: Add, a: a.copy(), b: b.copy()))
+}
+
+/// a - b.
+pub fn (a: Expr) sub(b: Expr) -> Expr {
+    return mk(Bin(op: Sub, a: a.copy(), b: b.copy()))
+}
+
+/// a * b. A Dec product's scale is the sum of the two.
+pub fn (a: Expr) mul(b: Expr) -> Expr {
+    return mk(Bin(op: Mul, a: a.copy(), b: b.copy()))
+}
+
+/// a / b on I64, cut towards zero, and on F64. A Dec quotient is
+/// div_dec's, since it has to be rounded.
+pub fn (a: Expr) div(b: Expr) -> Expr {
+    return mk(Bin(op: Div, a: a.copy(), b: b.copy()))
+}
+
+/// -a.
+pub fn (a: Expr) neg() -> Expr {
+    return mk(Neg(a: a.copy()))
+}
+
+/// Whether a equals b, row by row.
+pub fn (a: Expr) eq(b: Expr) -> Expr {
+    return mk(Bin(op: Eq, a: a.copy(), b: b.copy()))
+}
+
+/// Whether a differs from b.
+pub fn (a: Expr) ne(b: Expr) -> Expr {
+    return mk(Bin(op: Ne, a: a.copy(), b: b.copy()))
+}
+
+/// Whether a is below b. Text compares bytewise, floats as IEEE 754.
+pub fn (a: Expr) lt(b: Expr) -> Expr {
+    return mk(Bin(op: Lt, a: a.copy(), b: b.copy()))
+}
+
+/// Whether a is at most b.
+pub fn (a: Expr) le(b: Expr) -> Expr {
+    return mk(Bin(op: Le, a: a.copy(), b: b.copy()))
+}
+
+/// Whether a is above b.
+pub fn (a: Expr) gt(b: Expr) -> Expr {
+    return mk(Bin(op: Gt, a: a.copy(), b: b.copy()))
+}
+
+/// Whether a is at least b.
+pub fn (a: Expr) ge(b: Expr) -> Expr {
+    return mk(Bin(op: Ge, a: a.copy(), b: b.copy()))
+}
+
+/// Both masks true.
+pub fn (a: Expr) and(b: Expr) -> Expr {
+    return mk(Bin(op: And, a: a.copy(), b: b.copy()))
+}
+
+/// Either mask true; or is a keyword.
+pub fn (a: Expr) either(b: Expr) -> Expr {
+    return mk(Bin(op: Or, a: a.copy(), b: b.copy()))
+}
+
+/// The mask negated.
+pub fn (a: Expr) not() -> Expr {
+    return mk(Not(a: a.copy()))
+}
+
+/// The absolute value.
+pub fn (a: Expr) abs() -> Expr {
+    return mk(Abs(a: a.copy()))
+}
+
+/// Whether the value is null: a mask with no nulls.
+pub fn (a: Expr) is_null() -> Expr {
+    return mk(IsNull(a: a.copy()))
+}
+
+/// a where it is not null, b where it is.
+pub fn (a: Expr) fill_null(b: Expr) -> Expr {
+    return mk(FillNull(a: a.copy(), b: b.copy()))
+}
+
+/// To I64: a float or a decimal cut towards zero, a bool as 0 or 1,
+/// an instant as its nanoseconds.
+pub fn (a: Expr) cast_i64() -> Expr {
+    return mk(CastI64(a: a.copy()))
+}
+
+/// To F64, rounded to the nearest float.
+pub fn (a: Expr) cast_f64() -> Expr {
+    return mk(CastF64(a: a.copy()))
+}
+
+/// To Dec of the given scale, rounded as mode says.
+pub fn (a: Expr) cast_dec(scale: u32, mode: decimal.Rounding) -> Expr {
+    return mk(CastDec(a: a.copy(), scale: scale, mode: mode))
+}
+
+/// To Str, each value as format prints it.
+pub fn (a: Expr) cast_str() -> Expr {
+    return mk(CastStr(a: a.copy()))
+}
+
+/// A Dec rounded to the given scale, as mode says.
+pub fn (a: Expr) round_dec(scale: u32, mode: decimal.Rounding) -> Expr {
+    return mk(RoundDec(a: a.copy(), scale: scale, mode: mode))
+}
+
+/// a / b on Dec or I64, rounded to the given scale as mode says.
+pub fn (a: Expr) div_dec(b: Expr, scale: u32, mode: decimal.Rounding) -> Expr {
+    return mk(DivDec(a: a.copy(), b: b.copy(), scale: scale, mode: mode))
+}
+
+/// The same values under another name.
+pub fn (a: Expr) alias(name: string) -> Expr {
+    return mk(Alias(a: a.copy(), name: name.copy()))
+}
+
+/// The number of values that are not null, in a group.
+pub fn (a: Expr) count() -> Expr {
+    return mk(Aggregate(op: Count, a: a.copy()))
+}
+
+/// The sum of the values that are not null, in a group; null when
+/// there are none. An I64 sum that does not fit is Overflow, an F64
+/// one adds in the order the kernels fix.
+pub fn (a: Expr) sum() -> Expr {
+    return mk(Aggregate(op: Sum, a: a.copy()))
+}
+
+/// The smallest value that is not null, in a group. A float NaN is
+/// skipped unless there is nothing else.
+pub fn (a: Expr) min() -> Expr {
+    return mk(Aggregate(op: Min, a: a.copy()))
+}
+
+/// The largest value that is not null, in a group.
+pub fn (a: Expr) max() -> Expr {
+    return mk(Aggregate(op: Max, a: a.copy()))
+}
+
+/// The mean of an I64 or F64 in a group, an F64. A decimal's is
+/// mean_dec, since it has to be rounded.
+pub fn (a: Expr) mean() -> Expr {
+    return mk(Aggregate(op: Mean, a: a.copy()))
+}
+
+/// The mean of a Dec or I64 in a group, exact and then rounded to the
+/// given scale as mode says.
+pub fn (a: Expr) mean_dec(scale: u32, mode: decimal.Rounding) -> Expr {
+    return mk(MeanDec(a: a.copy(), scale: scale, mode: mode))
+}
+
+/// The value of the group's first row, null or not.
+pub fn (a: Expr) first() -> Expr {
+    return mk(Aggregate(op: First, a: a.copy()))
+}
+
+/// The value of the group's last row, null or not.
+pub fn (a: Expr) last() -> Expr {
+    return mk(Aggregate(op: Last, a: a.copy()))
+}
+
+/// The number of distinct values in a group, null one of them.
+pub fn (a: Expr) n_unique() -> Expr {
+    return mk(Aggregate(op: NUnique, a: a.copy()))
+}
+
+/// The first part of when(mask).then(a).otherwise(b).
+pub struct When {
+    mask: Expr
+}
+
+/// The second part of when(mask).then(a).otherwise(b).
+pub struct Then {
+    mask: Expr
+    a: Expr
+}
+
+/// a where mask is true and b where it is false or null.
+pub fn when(mask: Expr) -> When {
+    return When{ mask: mask.copy() }
+}
+
+/// The value where the mask is true.
+pub fn (w: When) then(a: Expr) -> Then {
+    return Then{ mask: w.mask.copy(), a: a.copy() }
+}
+
+/// The value elsewhere.
+pub fn (t: Then) otherwise(b: Expr) -> Expr {
+    return mk(Cond(mask: t.mask.copy(), a: t.a.copy(), b: b.copy()))
+}
+
+/// Whether the two trees are the same; a float literal is the same
+/// as another that is ==.
+pub fn (a: Expr) equals(b: Expr) -> bool {
+    return match a.n {
+        Col(x)             => match b.n { Col(y) => x == y, _ => false }
+        Const(x)           => match b.n { Const(y) => x == y, _ => false }
+        Bin(o, x, y)       => match b.n { Bin(p, u, v) => o == p && x.equals(u) && y.equals(v), _ => false }
+        Neg(x)             => match b.n { Neg(u) => x.equals(u), _ => false }
+        Not(x)             => match b.n { Not(u) => x.equals(u), _ => false }
+        Abs(x)             => match b.n { Abs(u) => x.equals(u), _ => false }
+        IsNull(x)          => match b.n { IsNull(u) => x.equals(u), _ => false }
+        FillNull(x, y)     => match b.n { FillNull(u, v) => x.equals(u) && y.equals(v), _ => false }
+        CastI64(x)         => match b.n { CastI64(u) => x.equals(u), _ => false }
+        CastF64(x)         => match b.n { CastF64(u) => x.equals(u), _ => false }
+        CastDec(x, s, m)   => match b.n { CastDec(u, t, k) => x.equals(u) && s == t && m == k, _ => false }
+        CastStr(x)         => match b.n { CastStr(u) => x.equals(u), _ => false }
+        RoundDec(x, s, m)  => match b.n { RoundDec(u, t, k) => x.equals(u) && s == t && m == k, _ => false }
+        DivDec(x, y, s, m) => match b.n { DivDec(u, v, t, k) => x.equals(u) && y.equals(v) && s == t && m == k, _ => false }
+        Cond(c, x, y)      => match b.n { Cond(d, u, v) => c.equals(d) && x.equals(u) && y.equals(v), _ => false }
+        Alias(x, s)        => match b.n { Alias(u, t) => x.equals(u) && s == t, _ => false }
+        Aggregate(o, x)    => match b.n { Aggregate(p, u) => o == p && x.equals(u), _ => false }
+        MeanDec(x, s, m)   => match b.n { MeanDec(u, t, k) => x.equals(u) && s == t && m == k, _ => false }
+    }
+}
+
+fn (op: Op) symbol() -> string {
+    return match op {
+        Add => "+"
+        Sub => "-"
+        Mul => "*"
+        Div => "/"
+        Eq  => "eq"
+        Ne  => "ne"
+        Lt  => "lt"
+        Le  => "le"
+        Gt  => "gt"
+        Ge  => "ge"
+        And => "and"
+        Or  => "either"
+    }
+}
+
+fn (op: Op) arith() -> bool {
+    return match op {
+        Add | Sub | Mul | Div => true
+        _                     => false
+    }
+}
+
+fn (op: Op) order() -> bool {
+    return match op {
+        Eq | Ne | Lt | Le | Gt | Ge => true
+        _ => false
+    }
+}
+
+fn rounding_name(m: decimal.Rounding) -> string {
+    return match m {
+        HalfEven => "HalfEven"
+        HalfUp   => "HalfUp"
+        Down     => "Down"
+        Up       => "Up"
+        Ceiling  => "Ceiling"
+        Floor    => "Floor"
+    }
+}
+
+fn dec_text(coeff: i128, scale: u32) -> string {
+    return match decimal.from_parts(coeff, scale) {
+        Ok(d)  => d.format()
+        Err(_) => "?"
+    }
+}
+
+/// The expression as it is written, as the errors quote it:
+/// (col("a") + lit_i64(1)).gt(col("b")).
+pub fn (e: Expr) format() -> string {
+    return match e.n {
+        Col(name)          => f"col(\"{name}\")"
+        Const(v)           => match v {
+            I(x)    => f"lit_i64({x})"
+            F(x)    => f"lit_f64({float_text(x)})"
+            S(x)    => f"lit_str(\"{x}\")"
+            B(x)    => if x { "lit_bool(true)" } else { "lit_bool(false)" }
+            D(c, s) => f"lit_dec(\"{dec_text(c, s)}\")?"
+        }
+        Bin(op, a, b)      => if op.arith() { f"{a.operand()} {op.symbol()} {b.operand()}" } else { f"{a.receiver()}.{op.symbol()}({b})" }
+        Neg(a)             => f"-{a.receiver()}"
+        Not(a)             => f"{a.receiver()}.not()"
+        Abs(a)             => f"{a.receiver()}.abs()"
+        IsNull(a)          => f"{a.receiver()}.is_null()"
+        FillNull(a, b)     => f"{a.receiver()}.fill_null({b})"
+        CastI64(a)         => f"{a.receiver()}.cast_i64()"
+        CastF64(a)         => f"{a.receiver()}.cast_f64()"
+        CastDec(a, s, m)   => f"{a.receiver()}.cast_dec({s}, decimal.Rounding.{rounding_name(m)})"
+        CastStr(a)         => f"{a.receiver()}.cast_str()"
+        RoundDec(a, s, m)  => f"{a.receiver()}.round_dec({s}, decimal.Rounding.{rounding_name(m)})"
+        DivDec(a, b, s, m) => f"{a.receiver()}.div_dec({b}, {s}, decimal.Rounding.{rounding_name(m)})"
+        Cond(mask, a, b)   => f"when({mask}).then({a}).otherwise({b})"
+        Alias(a, name)     => f"{a.receiver()}.alias(\"{name}\")"
+        Aggregate(op, a)   => f"{a.receiver()}.{op.name()}()"
+        MeanDec(a, s, m)   => f"{a.receiver()}.mean_dec({s}, decimal.Rounding.{rounding_name(m)})"
+    }
+}
+
+// The expression as an operand of + - * /, in parentheses when it is
+// one of those itself.
+fn (e: Expr) operand() -> string {
+    return match e.n {
+        Bin(op, _, _) => if op.arith() { f"({e})" } else { e.format() }
+        Neg(_)        => f"({e})"
+        _             => e.format()
+    }
+}
+
+// The expression before a method's dot.
+fn (e: Expr) receiver() -> string {
+    return match e.n {
+        Bin(op, _, _) => if op.arith() { f"({e})" } else { e.format() }
+        Neg(_)        => f"({e})"
+        _             => e.format()
+    }
+}
+
+/// The name of the column the expression makes: the first column it
+/// names, its alias, or "literal".
+pub fn (e: Expr) output_name() -> string {
+    return match e.n {
+        Col(name)          => name.copy()
+        Const(_)           => "literal"
+        Bin(_, a, _)       => a.output_name()
+        Neg(a)             => a.output_name()
+        Not(a)             => a.output_name()
+        Abs(a)             => a.output_name()
+        IsNull(a)          => a.output_name()
+        FillNull(a, _)     => a.output_name()
+        CastI64(a)         => a.output_name()
+        CastF64(a)         => a.output_name()
+        CastDec(a, _, _)   => a.output_name()
+        CastStr(a)         => a.output_name()
+        RoundDec(a, _, _)  => a.output_name()
+        DivDec(a, _, _, _) => a.output_name()
+        Cond(_, a, _)      => a.output_name()
+        Alias(_, name)     => name.copy()
+        Aggregate(_, a)    => a.output_name()
+        MeanDec(a, _, _)   => a.output_name()
+    }
+}
+
+fn mistyped(why: string) -> Error {
+    return Mistyped(why: why.copy())
+}
+
+// The type of a result that may be either of a and b: the same type,
+// or a Dec of the larger scale when one is an I64.
+fn unify(a: Type, b: Type) -> Option[Type] {
+    return match (a, b) {
+        (Dec(x), Dec(y)) => Some(Type.Dec(scale: if x > y { x } else { y }))
+        (Dec(x), I64)    => Some(Type.Dec(scale: x))
+        (I64, Dec(y))    => Some(Type.Dec(scale: y))
+        _                => if same_type(a, b) { Some(a) } else { None }
+    }
+}
+
+fn numeric(t: Type) -> bool {
+    return match t {
+        I64 | F64 | Dec(_) => true
+        _                  => false
+    }
+}
+
+fn dec_scale(t: Type) -> u32 {
+    return match t {
+        Dec(s) => s
+        _      => 0
+    }
+}
+
+// What to write so that a and b have one type.
+fn cast_hint(a: Expr, ta: Type, b: Expr, tb: Type) -> string {
+    if same_kind(tb, F64) && (same_kind(ta, I64) || same_kind(ta, Dec(scale: 0))) { return f"cast the left side: {a.receiver()}.cast_f64()" }
+    if same_kind(ta, F64) && (same_kind(tb, I64) || same_kind(tb, Dec(scale: 0))) { return f"cast the right side: {b.receiver()}.cast_f64()" }
+    return "cast one side with cast_i64, cast_f64, cast_dec or cast_str so that both have one type"
+}
+
+fn (e: Expr) kind_in(f: Frame) -> Result[Type, Error] {
+    return match e.n {
+        Col(name)          => {
+            let i = f.index_of(name) or return Err(f.no_column(name))
+            Ok(f.cols[i].kind)
+        }
+        Const(v)           => Ok(match v {
+            I(_)    => Type.I64
+            F(_)    => Type.F64
+            S(_)    => Type.Str
+            B(_)    => Type.Bool
+            D(_, s) => Type.Dec(scale: s)
+        })
+        Bin(op, a, b)      => bin_kind(e, op, a, b, a.kind_in(f)?, b.kind_in(f)?)
+        Neg(a)             => {
+            let t = a.kind_in(f)?
+            if !numeric(t) { return Err(mistyped(f"- of {t.name()} in {e}; negate a number")) }
+            Ok(t)
+        }
+        Abs(a)             => {
+            let t = a.kind_in(f)?
+            if !numeric(t) { return Err(mistyped(f"abs of {t.name()} in {e}; abs takes a number")) }
+            Ok(t)
+        }
+        Not(a)             => {
+            let t = a.kind_in(f)?
+            if !same_kind(t, Bool) { return Err(mistyped(f"not of {t.name()} in {e}; not takes a bool mask, as a comparison gives")) }
+            Ok(Type.Bool)
+        }
+        IsNull(a)          => {
+            discard a.kind_in(f)?
+            Ok(Type.Bool)
+        }
+        FillNull(a, b)     => {
+            let ta = a.kind_in(f)?
+            let tb = b.kind_in(f)?
+            let t = unify(ta, tb) or return Err(mistyped(f"fill_null of {ta.name()} with {tb.name()} in {e}; {cast_hint(a, ta, b, tb)}"))
+            Ok(t)
+        }
+        CastI64(a)         => {
+            let t = a.kind_in(f)?
+            if same_kind(t, Str) { return Err(mistyped(f"cast_i64 of str in {e}; a cast does not parse text, a schema does when the text is read")) }
+            Ok(Type.I64)
+        }
+        CastF64(a)         => {
+            let t = a.kind_in(f)?
+            if same_kind(t, Str) || same_kind(t, Time) { return Err(mistyped(f"cast_f64 of {t.name()} in {e}; cast_f64 takes a number or a bool")) }
+            Ok(Type.F64)
+        }
+        CastDec(a, s, _)   => {
+            let t = a.kind_in(f)?
+            if !numeric(t) { return Err(mistyped(f"cast_dec of {t.name()} in {e}; cast_dec takes a number")) }
+            if s > 38 { return Err(mistyped(f"scale {s} in {e}; a decimal's scale is at most 38")) }
+            Ok(Type.Dec(scale: s))
+        }
+        CastStr(a)         => {
+            discard a.kind_in(f)?
+            Ok(Type.Str)
+        }
+        RoundDec(a, s, _)  => {
+            let t = a.kind_in(f)?
+            if !same_kind(t, Dec(scale: 0)) { return Err(mistyped(f"round_dec of {t.name()} in {e}; round_dec takes a decimal, and cast_dec makes one")) }
+            if s > 38 { return Err(mistyped(f"scale {s} in {e}; a decimal's scale is at most 38")) }
+            Ok(Type.Dec(scale: s))
+        }
+        DivDec(a, b, s, _) => {
+            let ta = a.kind_in(f)?
+            let tb = b.kind_in(f)?
+            let ok = (same_kind(ta, I64) || same_kind(ta, Dec(scale: 0))) && (same_kind(tb, I64) || same_kind(tb, Dec(scale: 0)))
+            if !ok { return Err(mistyped(f"div_dec of {ta.name()} by {tb.name()} in {e}; div_dec takes decimals or integers, and cast_dec makes them")) }
+            if s > 38 { return Err(mistyped(f"scale {s} in {e}; a decimal's scale is at most 38")) }
+            Ok(Type.Dec(scale: s))
+        }
+        Cond(mask, a, b)   => {
+            let tm = mask.kind_in(f)?
+            if !same_kind(tm, Bool) { return Err(mistyped(f"when of {tm.name()} in {e}; when takes a bool mask, as a comparison gives")) }
+            let ta = a.kind_in(f)?
+            let tb = b.kind_in(f)?
+            let t = unify(ta, tb) or return Err(mistyped(f"then is {ta.name()} and otherwise is {tb.name()} in {e}; {cast_hint(a, ta, b, tb)}"))
+            Ok(t)
+        }
+        Alias(a, _)        => a.kind_in(f)
+        Aggregate(_, _)    => Err(mistyped(f"{e} is an aggregate, which needs groups; write it in group_by(...).agg([...])"))
+        MeanDec(_, _, _)   => Err(mistyped(f"{e} is an aggregate, which needs groups; write it in group_by(...).agg([...])"))
+    }
+}
+
+fn bin_kind(e: Expr, op: Op, a: Expr, b: Expr, ta: Type, tb: Type) -> Result[Type, Error] {
+    let sym = op.symbol()
+    match op {
+        And | Or => {
+            if !same_kind(ta, Bool) || !same_kind(tb, Bool) { return Err(mistyped(f"{sym} of {ta.name()} and {tb.name()} in {e}; {sym} takes two bool masks, as comparisons give")) }
+            return Ok(Type.Bool)
+        }
+        _        => { }
+    }
+    if op.order() {
+        let ok = unify(ta, tb) or return Err(mistyped(f"{ta.name()} {sym} {tb.name()} in {e}; {cast_hint(a, ta, b, tb)}"))
+        let ordered = match op {
+            Eq | Ne => true
+            _       => !same_kind(ok, Bool)
+        }
+        if !ordered { return Err(mistyped(f"bool {sym} bool in {e}; a bool has no order, compare it with eq or ne")) }
+        return Ok(Type.Bool)
+    }
+    if !numeric(ta) || !numeric(tb) {
+        let t = if numeric(ta) { tb } else { ta }
+        return Err(mistyped(f"{ta.name()} {sym} {tb.name()} in {e}; {sym} takes numbers, and {t.name()} is not one"))
+    }
+    let t = unify(ta, tb) or return Err(mistyped(f"{ta.name()} {sym} {tb.name()} in {e}; {cast_hint(a, ta, b, tb)}"))
+    return match t {
+        Dec(s) => match op {
+            Div => Err(mistyped(f"/ of decimals in {e}; a quotient has to be rounded: {a.receiver()}.div_dec({b}, {s}, decimal.Rounding.HalfEven)"))
+            Mul => {
+                let p = dec_scale(ta) + dec_scale(tb)
+                if p > 38 { return Err(mistyped(f"{ta.name()} * {tb.name()} in {e} has scale {p}, past 38; round_dec one side first")) }
+                Ok(Type.Dec(scale: p))
+            }
+            _   => Ok(t)
+        }
+        _      => Ok(t)
+    }
+}
+
+// The values of the expression over the frame's rows, as a column named
+// by output_name. kind_in has accepted the expression.
+fn (e: Expr) eval(f: Frame) -> Result[Column, Error] {
+    let name = e.output_name()
+    let kind = e.kind_in(f)?
+    let n = f.height
+    return match e.n {
+        Col(c)             => {
+            let i = f.index_of(c) or return Err(f.no_column(c))
+            Ok(f.cols[i].copy())
+        }
+        Const(v)           => {
+            let mut b = builder()
+            for _ in 0..n {
+                match v {
+                    I(x)    => b.int(x, true)
+                    F(x)    => b.float(x, true)
+                    S(x)    => b.str(x, true)
+                    B(x)    => b.boolean(x, true)
+                    D(c, _) => b.coeff(c, true)
+                }
+            }
+            Ok(b.finish(name, kind))
+        }
+        Bin(op, a, b)      => binary(op, a.eval(f)?, b.eval(f)?, kind, name, n)
+        Neg(a)             => negate(a.eval(f)?, kind, name, n)
+        Abs(a)             => absolute(a.eval(f)?, kind, name, n)
+        Not(a)             => {
+            let c = a.eval(f)?
+            let mut b = builder()
+            for i in 0..n { b.boolean(!c.null(i) && !c.bval(i), !c.null(i)) }
+            Ok(b.finish(name, kind))
+        }
+        IsNull(a)          => {
+            let c = a.eval(f)?
+            let mut b = builder()
+            for i in 0..n { b.boolean(c.null(i), true) }
+            Ok(b.finish(name, kind))
+        }
+        FillNull(a, x)     => {
+            let ca = a.eval(f)?
+            let cx = x.eval(f)?
+            let mut b = builder()
+            for i in 0..n {
+                if ca.null(i) { b.push_as(cx, i, kind, name)? } else { b.push_as(ca, i, kind, name)? }
+            }
+            Ok(b.finish(name, kind))
+        }
+        CastI64(a)         => cast_i64(a.eval(f)?, name, n)
+        CastF64(a)         => {
+            let c = a.eval(f)?
+            let mut b = builder()
+            for i in 0..n {
+                let ok = !c.null(i)
+                let x = if !ok { 0.0 } else {
+                    match c.kind {
+                        I64    => c.ival(i) as f64
+                        F64    => c.fval(i)
+                        Bool   => if c.bval(i) { 1.0 } else { 0.0 }
+                        Dec(_) => c.dec_at(i, name)?.to_f64()
+                        _      => 0.0
+                    }
+                }
+                b.float(x, ok)
+            }
+            Ok(b.finish(name, kind))
+        }
+        CastDec(a, s, m)   => to_dec(a.eval(f)?, s, m, name, n)
+        RoundDec(a, s, m)  => to_dec(a.eval(f)?, s, m, name, n)
+        CastStr(a)         => {
+            let c = a.eval(f)?
+            let mut b = builder()
+            for i in 0..n {
+                let ok = !c.null(i)
+                b.str(if ok { c.text_at(i) } else { "" }, ok)
+            }
+            Ok(b.finish(name, kind))
+        }
+        DivDec(a, x, s, m) => {
+            let ca = a.eval(f)?
+            let cx = x.eval(f)?
+            let mut b = builder()
+            for i in 0..n {
+                let ok = !ca.null(i) && !cx.null(i)
+                if !ok {
+                    b.coeff(0, false)
+                } else {
+                    let q = match ca.dec_at(i, name)?.div(cx.dec_at(i, name)?, s, m) {
+                        Ok(q)    => q
+                        Err(err) => return Err(if err == decimal.Error.DivisionByZero { Divide(column: name.copy(), row: i) } else { Overflow(column: name.copy(), row: i) })
+                    }
+                    b.coeff(q.coefficient(), true)
+                }
+            }
+            Ok(b.finish(name, kind))
+        }
+        Cond(mask, a, x)   => {
+            let cm = mask.eval(f)?
+            let ca = a.eval(f)?
+            let cx = x.eval(f)?
+            let mut b = builder()
+            for i in 0..n {
+                if !cm.null(i) && cm.bval(i) { b.push_as(ca, i, kind, name)? } else { b.push_as(cx, i, kind, name)? }
+            }
+            Ok(b.finish(name, kind))
+        }
+        Alias(a, _)        => Ok(a.eval(f)?.named(name))
+        _                  => Err(mistyped(f"{e} is an aggregate, which needs groups; write it in group_by(...).agg([...])"))
+    }
+}
+
+// The value of a Dec or I64 column at row i as a Decimal.
+fn (c: Column) dec_at(i: size, name: string) -> Result[decimal.Decimal, Error] {
+    return match c.kind {
+        Dec(_) => c.dval(i)
+        _      => Ok(decimal.from_i64(c.ival(i)))
+    }
+}
+
+// Pushes the value of c at row i, null or not, as a value of type t:
+// c's own type, or an I64 into a Dec.
+fn (b: mut Builder) push_as(c: Column, i: size, t: Type, name: string) -> Result[(), Error] {
+    let ok = !c.null(i)
+    match t {
+        Dec(s) => {
+            if !ok {
+                b.coeff(0, false)
+            } else {
+                let q = c.dec_at(i, name)?.quantize(s, decimal.Rounding.HalfEven) or return Err(Overflow(column: name.copy(), row: i))
+                b.coeff(q.coefficient(), true)
+            }
+        }
+        _      => b.push_row(c, i)
+    }
+    return Ok(())
+}
+
+fn ordered(op: Op, c: int) -> bool {
+    return match op {
+        Eq => c == 0
+        Ne => c != 0
+        Lt => c < 0
+        Le => c <= 0
+        Gt => c > 0
+        Ge => c >= 0
+        _  => false
+    }
+}
+
+fn floats(op: Op, x: f64, y: f64) -> bool {
+    return match op {
+        Eq => x == y
+        Ne => x != y
+        Lt => x < y
+        Le => x <= y
+        Gt => x > y
+        Ge => x >= y
+        _  => false
+    }
+}
+
+fn three_way(less: bool, equal: bool) -> int {
+    return if less { -1 } else if equal { 0 } else { 1 }
+}
+
+fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: size) -> Result[Column, Error] {
+    let mut out = builder()
+    match op {
+        And | Or => {
+            for i in 0..n {
+                let ok = !a.null(i) && !b.null(i)
+                let x = ok && match op {
+                    And => a.bval(i) && b.bval(i)
+                    _   => a.bval(i) || b.bval(i)
+                }
+                out.boolean(x, ok)
+            }
+            return Ok(out.finish(name, kind))
+        }
+        _        => { }
+    }
+    if op.order() {
+        let common = unify(a.kind, b.kind) or return Err(mistyped("operands of no common type"))
+        let (valid, nulls) = both_valid(a, b, n)
+        let fast = match common {
+            I64 | Time | F64 => true
+            _                => false
+        }
+        if fast {
+            let mut buf = empty_buf()
+            buf.bits = match common {
+                F64 => floats_compare(op, a.floats_view(), b.floats_view(), n)
+                _   => ints_compare(op, a.ints_view(), b.ints_view(), n)
+            }
+            zero_nulls_bits(&buf.bits, valid)
+            return Ok(column_of(name, kind, buf, valid, n, nulls))
+        }
+        for i in 0..n {
+            let ok = !a.null(i) && !b.null(i)
+            let x = ok && match common {
+                Bool   => ordered(op, if a.bval(i) == b.bval(i) { 0 } else { 1 })
+                Str    => {
+                    let x = a.str_at(i)
+                    let y = b.str_at(i)
+                    ordered(op, three_way(x < y, x == y))
+                }
+                Dec(_) => ordered(op, a.dec_at(i, name)?.compare(b.dec_at(i, name)?))
+                _      => false
+            }
+            out.boolean(x, ok)
+        }
+        return Ok(out.finish(name, kind))
+    }
+    let (valid, nulls) = both_valid(a, b, n)
+    let mut buf = empty_buf()
+    match kind {
+        I64    => {
+            match op {
+                Div => {
+                    for i in 0..n {
+                        let ok = valid_at(valid, i)
+                        buf.ints.push(if !ok { 0 as i64 } else { int_op(op, a.ival(i), b.ival(i), name, i)? })
+                    }
+                }
+                _   => {
+                    buf.ints = List.filled(n, 0 as i64)
+                    if let Some(row) = ints_kernel(op, a.ints_view(), b.ints_view(), valid, &buf.ints[..]) { return Err(Overflow(column: name.copy(), row: row)) }
+                    zero_nulls_i64(&buf.ints, valid)
+                }
+            }
+        }
+        F64    => {
+            buf.floats = List.filled(n, 0.0)
+            floats_kernel(op, a.floats_view(), b.floats_view(), &buf.floats[..])
+            zero_nulls_f64(&buf.floats, valid)
+        }
+        Dec(s) => {
+            buf.coeffs = List[i128].with_capacity(n)
+            if let Some(row) = decs_kernel(op, a, b, s, valid, &buf.coeffs) { return Err(Overflow(column: name.copy(), row: row)) }
+        }
+        _      => { }
+    }
+    return Ok(column_of(name, kind, buf, valid, n, nulls))
+}
+
+fn int_op(op: Op, x: i64, y: i64, name: string, row: size) -> Result[i64, Error] {
+    let r = match op {
+        Add => i64.checked_add(x, y)
+        Sub => i64.checked_sub(x, y)
+        Mul => i64.checked_mul(x, y)
+        _   => {
+            if y == 0 { return Err(Divide(column: name.copy(), row: row)) }
+            if x == i64.min && y == -1 { None } else { Some(x / y) }
+        }
+    }
+    return match r {
+        Some(v) => Ok(v)
+        None    => Err(Overflow(column: name.copy(), row: row))
+    }
+}
+
+fn negate(c: Column, kind: Type, name: string, n: size) -> Result[Column, Error] {
+    let mut out = builder()
+    for i in 0..n {
+        let ok = !c.null(i)
+        match kind {
+            I64 => {
+                let x = c.ival(i)
+                if ok && x == i64.min { return Err(Overflow(column: name.copy(), row: i)) }
+                out.int(if ok { -x } else { 0 }, ok)
+            }
+            F64 => out.float(-c.fval(i), ok)
+            _   => out.coeff(-c.buf.coeffs[c.start + i], ok)
+        }
+    }
+    return Ok(out.finish(name, kind))
+}
+
+fn absolute(c: Column, kind: Type, name: string, n: size) -> Result[Column, Error] {
+    let mut out = builder()
+    for i in 0..n {
+        let ok = !c.null(i)
+        match kind {
+            I64 => {
+                let x = c.ival(i)
+                if ok && x == i64.min { return Err(Overflow(column: name.copy(), row: i)) }
+                out.int(if x < 0 { -x } else { x }, ok)
+            }
+            F64 => out.float(math.abs(c.fval(i)), ok)
+            _   => {
+                let x = c.buf.coeffs[c.start + i]
+                out.coeff(if x < 0 { -x } else { x }, ok)
+            }
+        }
+    }
+    return Ok(out.finish(name, kind))
+}
+
+fn cast_i64(c: Column, name: string, n: size) -> Result[Column, Error] {
+    let mut out = builder()
+    for i in 0..n {
+        let ok = !c.null(i)
+        let x: i64 = if !ok { 0 } else {
+            match c.kind {
+                I64 | Time => c.ival(i)
+                Bool       => if c.bval(i) { 1 } else { 0 }
+                F64        => {
+                    let v = c.fval(i)
+                    // 2^63 is the first float past i64.max.
+                    if math.is_nan(v) || v >= 9223372036854775808.0 || v < -9223372036854775808.0 { return Err(Overflow(column: name.copy(), row: i)) }
+                    v as i64
+                }
+                Dec(_)     => c.dec_at(i, name)?.trunc().to_i64() or return Err(Overflow(column: name.copy(), row: i))
+                Str        => 0
+            }
+        }
+        out.int(x, ok)
+    }
+    return Ok(out.finish(name, Type.I64))
+}
+
+fn to_dec(c: Column, scale: u32, mode: decimal.Rounding, name: string, n: size) -> Result[Column, Error] {
+    let mut out = builder()
+    for i in 0..n {
+        if c.null(i) {
+            out.coeff(0, false)
+        } else {
+            let d = match c.kind {
+                F64 => decimal.from_f64(c.fval(i)) or return Err(Overflow(column: name.copy(), row: i))
+                _   => c.dec_at(i, name)?
+            }
+            let q = d.quantize(scale, mode) or return Err(Overflow(column: name.copy(), row: i))
+            out.coeff(q.coefficient(), true)
+        }
+    }
+    return Ok(out.finish(name, Type.Dec(scale: scale)))
+}
+
+/// The frame with the values of e as the column name: in the place of
+/// the column of that name if there is one, after the others if not.
+pub fn (f: Frame) with_column(name: string, e: Expr) -> Result[Frame, Error] {
+    let c = e.eval(f)?.named(name)
+    let mut cols = List[Column]()
+    let mut put = false
+    for k in f.cols {
+        if k.name == name {
+            cols.push(c.copy())
+            put = true
+        } else {
+            cols.push(k.copy())
+        }
+    }
+    if !put { cols.push(c) }
+    return Ok(Frame{ cols: cols, height: f.height })
+}
+
+/// A frame of one column for each expression, named by its
+/// output_name; select is a keyword, and pick takes names.
+pub fn (f: Frame) project(exprs: []Expr) -> Result[Frame, Error] {
+    let mut names = List[string]()
+    for e in exprs {
+        discard e.kind_in(f)?
+        let name = e.output_name()
+        for k in names {
+            if k == name { return Err(Duplicate(name: name)) }
+        }
+        names.push(name)
+    }
+    let mut cols = List[Column]()
+    for e in exprs { cols.push(e.eval(f)?) }
+    return Ok(Frame{ cols: cols, height: f.height })
+}
+
+/// The rows where mask is true; a null is not true.
+pub fn (f: Frame) filter(mask: Expr) -> Result[Frame, Error] {
+    let t = mask.kind_in(f)?
+    if !same_kind(t, Bool) { return Err(mistyped(f"filter of {t.name()} {mask}; filter takes a bool mask, as {mask.receiver()}.gt(...) gives")) }
+    let m = mask.eval(f)?
+    let mut keep = List[size]()
+    for i in 0..f.height {
+        if !m.null(i) && m.bval(i) { keep.push(i) }
+    }
+    if keep.len() == f.height { return Ok(f.copy()) }
+    let mut cols = List[Column]()
+    for c in f.cols { cols.push(c.gather(keep)) }
+    return Ok(Frame{ cols: cols, height: keep.len() })
+}

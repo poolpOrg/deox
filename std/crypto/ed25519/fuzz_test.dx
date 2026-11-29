@@ -1,0 +1,44 @@
+// The input is cut into a seed of 32 bytes and a message. A signature
+// verifies, under its context where there is one, and does not once a
+// bit of it, of the message or of the context is changed.
+
+fn flip_bit(s: string, bit: size) -> string {
+    let mut sb = strbuf()
+    for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (1 as u8 << (bit % 8) as u8) } else { s[j] }) }
+    return sb.into_string()
+}
+
+@fuzz fn sign_then_verify(data: string) {
+    if data.len() < 32 { return }
+    let private = private_key(data[..32]) or panic("a seed of 32 bytes")
+    let public = public_key(private) or panic("a private key")
+    let msg = data[32..]
+    let sig = sign(private, msg) or panic("a private key signs")
+    assert(sig.len() == 64, f"a signature of {sig.len()} bytes")
+    assert(verify(public, msg, sig), "a signature verifies")
+    let bit = (data[0] as size * 257 + msg.len()) % 512
+    assert(!verify(public, msg, flip_bit(sig, bit)), f"bit {bit} of the signature flipped is refused")
+    if msg.len() > 0 {
+        assert(!verify(public, flip_bit(msg, bit % (msg.len() * 8)), sig), "a bit of the message flipped is refused")
+    }
+    let ctx = data[..data[1] as size % 32 + 1]
+    let sc = sign_ctx(private, msg, ctx) or panic("a context of 1 to 32 bytes signs")
+    assert(verify_ctx(public, msg, sc, ctx), "a signature under a context verifies")
+    assert(!verify_ctx(public, msg, sc, ctx + "x"), "under another context it does not")
+    let sp = sign_ph(private, msg, ctx) or panic("Ed25519ph signs")
+    assert(verify_ph(public, msg, sp, ctx), "an Ed25519ph signature verifies")
+    assert(!verify(public, msg, sp), "an Ed25519ph signature is not an Ed25519 one")
+}
+
+// Verifying what a peer sent never panics: a public key, a message and
+// a signature of any bytes.
+@fuzz fn verify_never_panics(data: string) {
+    let pk = if data.len() >= 32 { data[..32] } else { data }
+    let sig = if data.len() >= 96 { data[32..96] } else { data }
+    discard verify(pk, data, sig)
+    discard verify_ctx(pk, data, sig, "")
+    discard public_from_der(data)
+    discard private_from_der(data)
+    discard public_from_pem(data)
+    discard private_from_pem(data)
+}

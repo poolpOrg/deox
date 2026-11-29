@@ -51,14 +51,24 @@ func CPULevel(level string) bool {
 // guard the host may not have (docs/freestanding.md). Floats use the
 // vector registers, as the ABI says: a kernel that does not save them
 // on entry adds -mgeneral-regs-only through $DEOX_CFLAGS, and then a
-// program that computes with floats does not compile.
+// program that computes with floats does not compile. On riscv64, the
+// hosted target's rv64gc and lp64d rather than a bare-metal compiler's
+// rv64imac and soft floats, and the medany code model, since a kernel
+// is linked above the 2 GiB that the default model reaches.
 func FreestandingFlags(t Target) []string {
 	flags := []string{"-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-stack-protector", "-fno-omit-frame-pointer", "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1"}
-	if t.Resolve().Arch == "amd64" {
+	switch t.Resolve().Arch {
+	case "amd64":
 		flags = append(flags, "-mno-red-zone")
+	case "riscv64":
+		flags = append(flags, RiscvFreeFlags...)
 	}
 	return flags
 }
+
+// RiscvFreeFlags are what code linked with a none/riscv64 object is
+// compiled with, the object's own included.
+var RiscvFreeFlags = []string{"-march=rv64gc", "-mabi=lp64d", "-mcmodel=medany"}
 
 // libmCalls are the functions of the C library that std/math calls and
 // that IEEE 754 does not require to be correctly rounded: the target's
@@ -68,13 +78,13 @@ func FreestandingFlags(t Target) []string {
 // being 3 folded and 3.0000000000000004 computed on glibc, and a
 // program's result would depend on whether an argument is a constant,
 // on the optimisation level and on the backend. sqrt, the rounding
-// functions, fabs, fmin, fmax and fmod are exact or correctly rounded
+// functions, fabs, copysign, fmin, fmax and fmod are exact or correctly rounded
 // either way and stay the compiler's to fold.
 var libmCalls = []string{
 	"sin", "cos", "tan", "asin", "acos", "atan", "atan2",
-	"sinh", "cosh", "tanh",
-	"exp", "exp2", "log", "log2", "log10",
-	"pow", "cbrt", "hypot",
+	"sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
+	"exp", "exp2", "expm1", "log", "log2", "log10", "log1p",
+	"pow", "powf", "cbrt", "hypot",
 }
 
 // MathFlags make every call of those functions a call of the target's
@@ -117,13 +127,17 @@ func (t Target) ThreadFlags() []string {
 // function keeps one of its names, and a panic's trace, a profile and
 // a task dump name functions by address: the pieces the compiler moves
 // out of line for a stack overflow are all alike, so every overflow
-// was reported in whichever function came first.
+// was reported in whichever function came first. On Android: liblog,
+// to which a panic's message is written as well.
 func (t Target) LDFlags() []string {
 	switch t.Resolve().OS {
 	case "windows":
 		return []string{"-Wl,-Bstatic", "-lwinpthread", "-Wl,-Bdynamic", "-lws2_32", "-lbcrypt", "-static-libgcc", "-Wl,--stack,8388608"}
 	case "darwin":
 		return []string{"-Wl,-no_deduplicate"}
+	case "android":
+		// A panic's message goes to logcat too (deox.c, dx_panic_log).
+		return []string{"-llog"}
 	}
 	return nil
 }
@@ -146,7 +160,7 @@ func (t Target) HardenFlags(optimised bool) []string {
 		return []string{"-fstack-protector-strong"}
 	}
 	flags := []string{"-fPIE", "-fstack-protector-strong"}
-	if r.OS == "linux" {
+	if t.IsOS("linux") {
 		if r.Arch == "amd64" || r.Arch == "arm64" {
 			flags = append(flags, "-fstack-clash-protection")
 		}

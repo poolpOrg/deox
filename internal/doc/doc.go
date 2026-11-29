@@ -2,7 +2,9 @@
 // and renders it as plain text (`deox doc PATH`) or as a static HTML
 // site (`deox doc -html`). It reads the parser's tree and the comments
 // beside it; nothing is type-checked, so a package documents even when
-// its imports are not at hand.
+// its imports are not at hand. Only what each function uses of the
+// world outside the program (docs/capabilities.md) needs a check, and
+// is left out when the package does not check.
 //
 // A doc comment is a run of `///` lines directly above a declaration, a
 // struct field, an enum variant or an interface method, above its
@@ -40,6 +42,10 @@ type Options struct {
 	// the files its name suffixes select, less those a @build
 	// condition leaves out. The zero value is the host.
 	Target platform.Target
+	// StdRoot, when set, has the package checked against the standard
+	// library there, for the capabilities each function uses (Func.Uses).
+	// A package that does not check is documented without them.
+	StdRoot string
 }
 
 // Package is the documented API of one package.
@@ -94,6 +100,10 @@ type Func struct {
 	Exported bool
 	Decl     Decl
 	Doc      string
+	// Uses are the capabilities the function's code reaches, as deox.mod
+	// writes them (fs net); empty for none, or when the package was not
+	// checked.
+	Uses string
 }
 
 // Type is a struct, an enum, an interface or a named type, with the
@@ -203,7 +213,58 @@ func Build(path string, opts Options) (*Package, error) {
 	}
 	pkg.Doc = strings.Join(overview, "\n\n")
 	b.attachMethods()
+	if opts.StdRoot != "" && st.IsDir() {
+		b.uses(path)
+	}
 	return pkg, nil
+}
+
+// uses checks the package in dir and sets what each function uses.
+func (b *builder) uses(dir string) {
+	info, errs := checker.CheckDir(checker.Config{StdRoot: b.opts.StdRoot, Target: b.opts.Target}, dir)
+	if len(errs) > 0 || info.Caps == nil {
+		return
+	}
+	abs := func(d string) string {
+		if a, err := filepath.Abs(d); err == nil {
+			d = a
+		}
+		if r, err := filepath.EvalSymlinks(d); err == nil {
+			d = r
+		}
+		return d
+	}
+	want := abs(dir)
+	sets := map[string]checker.Cap{}
+	for fn, fc := range info.Caps.Funcs {
+		if fn.Pkg == nil || fn.Decl == nil || abs(fn.Pkg.Dir) != want {
+			continue
+		}
+		key := fn.Name()
+		if fn.Recv != nil {
+			key = fn.Recv.Obj.Name() + "." + key
+		} else if fn.Decl.Owner != nil && len(fn.Decl.Owner.Path) > 0 {
+			key = fn.Decl.Owner.Path[len(fn.Decl.Owner.Path)-1] + "." + key
+		}
+		sets[key] = fc.Set
+	}
+	set := func(f *Func) {
+		key := f.Name
+		if f.Recv != "" {
+			key = f.Recv + "." + key
+		}
+		if c := sets[key]; c != 0 {
+			f.Uses = c.String()
+		}
+	}
+	for _, f := range b.pkg.Funcs {
+		set(f)
+	}
+	for _, t := range b.pkg.Types {
+		for _, m := range t.Methods {
+			set(m)
+		}
+	}
 }
 
 // buildSelected reports whether a file's @build conditions hold for t.

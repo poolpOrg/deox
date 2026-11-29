@@ -189,6 +189,10 @@ pub struct ExecResult {
 pub interface DriverConn {
     /// Compiles a statement.
     fn prepare(mut, query: string) -> Result[DriverStmt, Error]
+    /// The statements of a text of one or more, in order, each
+    /// without what separates it from the next, by the database's own
+    /// rules for strings, comments and bodies; what `migrate` runs.
+    fn split(text: string) -> Result[List[string], Error]
 }
 
 /// One prepared statement, as a driver implements it. Dropping it

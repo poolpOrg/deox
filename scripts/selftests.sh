@@ -12,6 +12,8 @@
 #   scripts/selftests.sh [./deox] [build flags...]
 #   SELFTEST_SKIP='fetch|chat'   examples not to run, a regular expression
 #   SELFTEST_TIMEOUT=120         seconds an example may take
+#   SELFTEST_RUN=scripts/adb-run.sh  what runs each example, for a target
+#                                that is not this machine
 #
 # An example whose build fails because a C library it links is missing
 # is a failure like any other: skip it by name where that is expected.
@@ -61,7 +63,8 @@ for src in examples/*.dx; do
 		continue
 	fi
 	start=$(date +%s)
-	run_limited "$bin" selftest
+	# shellcheck disable=SC2086 # a command and its words
+	run_limited ${SELFTEST_RUN:-} "$bin" selftest
 	status=$?
 	took=$(($(date +%s) - start))
 	if [ "$status" -eq 0 ]; then

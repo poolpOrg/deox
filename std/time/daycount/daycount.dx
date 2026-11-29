@@ -1,0 +1,235 @@
+// Day count conventions: the fraction of a year between two days that
+// interest accrues for, as ISDA's 2006 definitions (§4.16) fix it.
+//
+//   let yf = daycount.Convention.Act360.fraction(start, end)?   // 91/360
+//   let interest = yf.of(notional.mul(rate)?, 2, decimal.Rounding.HalfEven)?
+//
+// A year fraction is not a float: a Fraction is a numerator and a
+// denominator, and of multiplies a Decimal by it and rounds once, at
+// the end, so interest on a notional is exact up to the one rounding
+// the program names.
+
+import "math/decimal"
+import "time"
+
+/// Why a convention has no fraction for the days it was given.
+pub enum DayCountError {
+    /// The convention needs to know the maturity, which fraction does
+    /// not take: call fraction_to.
+    NeedsMaturity(convention: string)
+    /// The days or the period given make no fraction: why says why.
+    Invalid(why: string)
+}
+
+/// The message for an error, which says what to do about it.
+pub fn (e: DayCountError) message() -> string {
+    return match e {
+        NeedsMaturity(convention) => f"daycount: {convention} needs the maturity for its February rule; call fraction_to(start, end, maturity)"
+        Invalid(why)              => f"daycount: {why}"
+    }
+}
+
+/// A day count convention of ISDA 2006 §4.16.
+pub enum Convention {
+    /// ACT/360: the days over 360 (§4.16(e)).
+    Act360
+    /// ACT/365 (Fixed): the days over 365 (§4.16(d)).
+    Act365Fixed
+    /// ACT/ACT (ISDA): the days in a leap year over 366 plus the days
+    /// in other years over 365 (§4.16(b)).
+    ActActISDA
+    /// 30/360, the bond basis (§4.16(f)): a 31st that starts the
+    /// period is the 30th, and a 31st that ends it is the 30th when
+    /// the period starts on the 30th or 31st.
+    Thirty360
+    /// 30E/360, the Eurobond basis (§4.16(g)): every 31st is the 30th.
+    ThirtyE360
+    /// 30E/360 (ISDA) (§4.16(h)): every 31st is the 30th, and so is
+    /// the last day of February, unless it ends the period on the
+    /// maturity. It needs the maturity: call fraction_to.
+    ThirtyE360ISDA
+}
+
+/// The convention's name as ISDA writes it: ACT/360, 30E/360 (ISDA).
+pub fn (c: Convention) name() -> string {
+    return match c {
+        Act360         => "ACT/360"
+        Act365Fixed    => "ACT/365 (Fixed)"
+        ActActISDA     => "ACT/ACT (ISDA)"
+        Thirty360      => "30/360"
+        ThirtyE360     => "30E/360"
+        ThirtyE360ISDA => "30E/360 (ISDA)"
+    }
+}
+
+/// The fraction of a year from start to end, start counted and end
+/// not; minus the fraction from end to start when end is before start.
+/// NeedsMaturity for ThirtyE360ISDA, whose February rule depends on
+/// whether end is the maturity: call fraction_to.
+pub fn (c: Convention) fraction(start: time.Day, end: time.Day) -> Result[Fraction, DayCountError] {
+    return match c {
+        ThirtyE360ISDA => Err(NeedsMaturity(convention: c.name()))
+        _              => Ok(c.year_fraction(start, end, end))
+    }
+}
+
+/// The fraction of a year from start to end, as fraction, for a period
+/// of a deal that matures on maturity. Only ThirtyE360ISDA looks at
+/// maturity: a last day of February that ends the period is the 30th
+/// unless it is the maturity.
+pub fn (c: Convention) fraction_to(start: time.Day, end: time.Day, maturity: time.Day) -> Fraction {
+    return c.year_fraction(start, end, maturity)
+}
+
+fn (c: Convention) year_fraction(start: time.Day, end: time.Day, maturity: time.Day) -> Fraction {
+    if end < start { return c.year_fraction(end, start, maturity).neg() }
+    let days = end.days_since(start)
+    return match c {
+        Act360         => ratio(days, 360)
+        Act365Fixed    => ratio(days, 365)
+        ActActISDA     => act_act_isda(start, end)
+        Thirty360      => thirty(start, end, thirty_360(start, end))
+        ThirtyE360     => thirty(start, end, thirty_e_360(start, end))
+        ThirtyE360ISDA => thirty(start, end, thirty_e_360_isda(start, end, maturity))
+    }
+}
+
+fn is_leap(y: int) -> bool {
+    return time.day(y, 2, 29) != None
+}
+
+// The days of start..end in leap years over 366, plus the others over
+// 365: (366 a + 365 b) / (365 * 366), a the days of common years and b
+// of leap years.
+fn act_act_isda(start: time.Day, end: time.Day) -> Fraction {
+    let mut common = 0
+    let mut leap = 0
+    let mut d = start
+    while d < end {
+        let next_year = time.day(d.year() + 1, 1, 1) or panic("daycount: a year with no 1st of January")
+        let to = if next_year < end { next_year } else { end }
+        if is_leap(d.year()) { leap += to.days_since(d) } else { common += to.days_since(d) }
+        d = to
+    }
+    return ratio(366 * common + 365 * leap, 365 * 366)
+}
+
+// The day of the month each 30/360 convention counts for start and
+// end, as (D1, D2).
+fn thirty_360(start: time.Day, end: time.Day) -> (int, int) {
+    let d1 = if start.day() == 31 { 30 } else { start.day() }
+    let d2 = if end.day() == 31 && d1 >= 30 { 30 } else { end.day() }
+    return (d1, d2)
+}
+
+fn thirty_e_360(start: time.Day, end: time.Day) -> (int, int) {
+    let d1 = if start.day() == 31 { 30 } else { start.day() }
+    let d2 = if end.day() == 31 { 30 } else { end.day() }
+    return (d1, d2)
+}
+
+fn is_february_end(d: time.Day) -> bool {
+    return d.month() == 2 && d.is_month_end()
+}
+
+fn thirty_e_360_isda(start: time.Day, end: time.Day, maturity: time.Day) -> (int, int) {
+    let d1 = if start.day() == 31 || is_february_end(start) { 30 } else { start.day() }
+    let d2 = if end.day() == 31 || (is_february_end(end) && end != maturity) { 30 } else { end.day() }
+    return (d1, d2)
+}
+
+fn thirty(start: time.Day, end: time.Day, ds: (int, int)) -> Fraction {
+    let (d1, d2) = ds
+    let n = 360 * (end.year() - start.year()) + 30 * (end.month() - start.month()) + (d2 - d1)
+    return ratio(n, 360)
+}
+
+/// ACT/ACT (ICMA), ICMA Rule 251: the days from start to end over the
+/// days of the coupon period period_start..period_end that holds
+/// them, times per_year, the periods in a year. A period of six
+/// months, per_year 2, accrues 0.5 over the whole of it whatever its
+/// length. A stub that spans more than one period is the sum of a
+/// call for each. Invalid unless period_start is before period_end,
+/// start and end lie within it, start is not after end, and per_year
+/// is at least 1.
+pub fn act_act_icma(start: time.Day, end: time.Day, period_start: time.Day, period_end: time.Day, per_year: int) -> Result[Fraction, DayCountError] {
+    if per_year < 1 {
+        return Err(Invalid(why: f"ACT/ACT (ICMA) needs at least one period a year: got {per_year}"))
+    }
+    if period_end <= period_start {
+        return Err(Invalid(why: f"the coupon period {period_start} to {period_end} ends before it starts"))
+    }
+    if end < start {
+        return Err(Invalid(why: f"the period {start} to {end} ends before it starts; give the earlier day first"))
+    }
+    if start < period_start || end > period_end {
+        return Err(Invalid(why: f"{start} to {end} is not within the coupon period {period_start} to {period_end}; call act_act_icma for each period it spans and add them"))
+    }
+    return Ok(ratio(end.days_since(start), per_year * period_end.days_since(period_start)))
+}
+
+/// A year fraction, exactly: a numerator and a denominator, in lowest
+/// terms with the denominator positive.
+pub struct Fraction {
+    num: int
+    den: int
+}
+
+fn gcd(a: int, b: int) -> int {
+    let mut x = if a < 0 { -a } else { a }
+    let mut y = if b < 0 { -b } else { b }
+    while y != 0 {
+        let t = x % y
+        x = y
+        y = t
+    }
+    return x
+}
+
+/// The fraction num/den in lowest terms. Panics when den is 0.
+pub fn ratio(num: int, den: int) -> Fraction {
+    if den == 0 { panic("daycount: a fraction over 0") }
+    let g = gcd(num, den)
+    let s = if den < 0 { -1 } else { 1 }
+    return Fraction{ num: s * num / g, den: s * den / g }
+}
+
+/// The numerator, negative when the fraction is.
+pub fn (f: Fraction) numerator() -> int {
+    return f.num
+}
+
+/// The denominator, positive.
+pub fn (f: Fraction) denominator() -> int {
+    return f.den
+}
+
+fn (f: Fraction) neg() -> Fraction {
+    return Fraction{ num: -f.num, den: f.den }
+}
+
+/// The sum of two fractions: the ACT/ACT (ICMA) fraction of a stub
+/// over two periods.
+pub fn (f: Fraction) add(g: Fraction) -> Fraction {
+    let d = gcd(f.den, g.den)
+    return ratio(f.num * (g.den / d) + g.num * (f.den / d), f.den / d * g.den)
+}
+
+/// The fraction as a float, for a rate quoted as one; of keeps money
+/// exact.
+pub fn (f: Fraction) to_f64() -> f64 {
+    return f.num as f64 / f.den as f64
+}
+
+/// amount times the fraction, rounded once to scale by mode: the
+/// interest on amount for the period. The product is exact before the
+/// one rounding, as Decimal.div's quotient is. Overflow when the
+/// result, or amount times the numerator, needs more than 38 digits.
+pub fn (f: Fraction) of(amount: decimal.Decimal, scale: u32, mode: decimal.Rounding) -> Result[decimal.Decimal, decimal.Error] {
+    return amount.mul(decimal.from_int(f.num))?.div(decimal.from_int(f.den), scale, mode)
+}
+
+/// The fraction as num/den: 91/360.
+pub fn (f: Fraction) format() -> string {
+    return f"{f.num}/{f.den}"
+}

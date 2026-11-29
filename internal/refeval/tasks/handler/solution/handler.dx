@@ -1,0 +1,17 @@
+import "net/http"
+
+pub fn handle(r: http.Request) -> http.Response {
+    let p = r.path()
+    if p == "/hello" {
+        if r.method != "GET" { return http.response(405, "method not allowed") }
+        let name = r.query("name") or "world"
+        return http.response(200, f"hello, {name}")
+    }
+    if p == "/echo" {
+        if r.method != "POST" { return http.response(405, "method not allowed") }
+        let mut resp = http.response(200, r.body)
+        resp.headers.set("Content-Type", "text/plain")
+        return resp
+    }
+    return http.response(404, "not found")
+}

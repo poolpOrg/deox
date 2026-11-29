@@ -1,0 +1,32 @@
+// A stored bcrypt string is read before any work is done on it. The
+// cost it names is read first, and the work is done only for a cost
+// small enough that one input stays cheap.
+
+@fuzz fn verify_never_panics(data: string) {
+    match cost_of(data) {
+        Ok(cost) => {
+            assert(cost >= 4 && cost <= 31, f"a cost of {cost} is read")
+            if cost == 4 {
+                discard verify("password", data)
+                discard verify_truncated("password", data)
+            }
+        }
+        Err(_)   => {
+            match verify("password", data) {
+                Ok(_)  => panic("a string whose cost cannot be read verifies")
+                Err(_) => { }
+            }
+        }
+    }
+}
+
+// A hash of any password up to 72 bytes verifies, and another does not.
+@fuzz fn hash_then_verify(data: string) {
+    if data.len() > 72 { return }
+    let stored = match hash_with_salt(data, 4, "0123456789abcdef") {
+        Ok(s)  => s
+        Err(_) => return
+    }
+    assert(verify(data, stored) == Ok(true), "a password verifies against its own hash")
+    if data.len() < 72 { assert(verify(data + "x", stored) == Ok(false), "another password does not") }
+}

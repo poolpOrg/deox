@@ -243,7 +243,18 @@ fn walked(weekend: []int) -> Walked {
     let last = day("2029-12-31")
     let mut hs = List[time.Day]()
     for y in 2024..2030 {
-        for (m, d) in [(1, 1), (5, 1), (5, 8), (7, 14), (12, 24), (12, 25), (12, 26), (12, 27), (12, 28), (12, 31)] {
+        for (m, d) in [
+            (1, 1),
+            (5, 1),
+            (5, 8),
+            (7, 14),
+            (12, 24),
+            (12, 25),
+            (12, 26),
+            (12, 27),
+            (12, 28),
+            (12, 31),
+        ] {
             hs.push(time.day(y, m, d) or panic("a day"))
         }
     }
@@ -261,7 +272,7 @@ fn walked(weekend: []int) -> Walked {
 }
 
 @test fn arithmetic_against_a_walk() {
-        // Saturday and Sunday, and all but Monday and Friday, as bits of
+    // Saturday and Sunday, and all but Monday and Friday, as bits of
     // the weekdays.
     for mask in [65, 93] {
         let mut weekend = List[int]()
@@ -314,4 +325,62 @@ fn walked(weekend: []int) -> Walked {
         cases += 1
     }
     assert(cases == 2400, f"{cases} cases")
+}
+
+@test fn easter_against_the_census_table() {
+    let mut n = 0
+    for s in strings.fields(census_easter) {
+        let want = day(s)
+        let got = easter(want.year())
+        if got != want { assert(false, f"{want.year()}: {got}, not {want}") }
+        assert(got.weekday() == 0, f"{got} is a Sunday")
+        n += 1
+    }
+    assert(n == 500, f"{n} years")
+}
+
+@test fn weekdays_of_a_month() {
+    let some = fn(o: Option[time.Day]) -> string => match o { Some(d) => f"{d}", None => "none" }
+    assert(some(nth_weekday(2026, 5, 1, 1)) == "2026-05-04", "the first Monday of May")
+    assert(some(nth_weekday(2026, 11, 4, 4)) == "2026-11-26", "the fourth Thursday of November")
+    assert(some(nth_weekday(2026, 1, 4, 1)) == "2026-01-01", "a month that starts on the day")
+    assert(some(nth_weekday(2026, 1, 4, 5)) == "2026-01-29", "a fifth Thursday")
+    assert(some(nth_weekday(2026, 2, 1, 5)) == "none", "February 2026 has four Mondays")
+    assert(some(nth_weekday(2026, 5, 1, 0)) == "none" && some(nth_weekday(2026, 5, 1, 6)) == "none", "n is 1 to 5")
+    assert(some(nth_weekday(2026, 13, 1, 1)) == "none" && some(nth_weekday(2026, 5, 7, 1)) == "none", "month and weekday")
+    assert(some(last_weekday(2026, 5, 1)) == "2026-05-25", "the last Monday of May")
+    assert(some(last_weekday(2026, 1, 6)) == "2026-01-31", "a month that ends on the day")
+    assert(some(last_weekday(2024, 2, 4)) == "2024-02-29", "a leap day")
+    assert(some(last_weekday(2026, 0, 1)) == "none" && some(last_weekday(2026, 5, -1)) == "none", "out of range")
+    for y in 2024..2028 {
+        for m in 1..13 {
+            for w in 0..7 {
+                let last = last_weekday(y, m, w) or panic("a last day")
+                let fourth = nth_weekday(y, m, w, 4) or panic("a fourth day")
+                let fifth = nth_weekday(y, m, w, 5)
+                assert(last.weekday() == w && last.month() == m && last.add_days(7).month() != m, f"{last}")
+                assert(match fifth { Some(d) => d == last, None => fourth == last }, f"{y}-{m} {w}")
+            }
+        }
+    }
+}
+
+@test fn observances() {
+    let sat = day("2027-12-25")
+    let sun = day("2022-12-25")
+    let mon = day("2028-12-25")
+    let cases: [3]Observance = [NextMonday, NearestWeekday, SundayToMonday]
+    let wants = [
+        ["2027-12-27", "2022-12-26", "2028-12-25"],
+        ["2027-12-24", "2022-12-26", "2028-12-25"],
+        ["2027-12-25", "2022-12-26", "2028-12-25"],
+    ]
+    for i in 0..cases.len() {
+        let got = [observed(sat, cases[i]), observed(sun, cases[i]), observed(mon, cases[i])]
+        for j in 0..got.len() {
+            assert(got[j] == day(wants[i][j]), f"rule {i}, day {j}: {got[j]}")
+        }
+    }
+    let boxing = observed(sat, NextMonday).add_days(1)
+    assert(boxing == day("2027-12-28"), "Boxing Day after a Christmas moved to Monday")
 }

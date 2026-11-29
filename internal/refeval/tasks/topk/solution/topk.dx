@@ -1,0 +1,17 @@
+fn before(a: (string, int), b: (string, int)) -> bool {
+    if a.1 != b.1 { return a.1 > b.1 }
+    return a.0 < b.0
+}
+
+pub fn top(words: List[string], k: size) -> List[(string, int)] {
+    let mut counts = Map[string, int]()
+    for w in words { counts.upsert(w.copy(), 0, fn(n) { n += 1 }) }
+    let mut h = heap[(string, int)](fn(a, b) => before(a, b))
+    for (w, n) in counts { h.push((w.copy(), n)) }
+    let mut out = List[(string, int)]()
+    while out.len() < k {
+        let e = h.pop() or break
+        out.push(e)
+    }
+    return out
+}

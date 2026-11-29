@@ -46,6 +46,13 @@ func TestOperators(t *testing.T) {
 	expect(t, "a.b", token.IDENT, token.PERIOD, token.IDENT, token.NEWLINE)
 	expect(t, "1.5", token.FLOAT, token.NEWLINE)
 	expect(t, "~x", token.TILDE, token.IDENT, token.NEWLINE)
+	// ** is one token, the power; the parser splits it where it is two
+	// pointers or two dereferences.
+	expect(t, "a ** b", token.IDENT, token.POW, token.IDENT, token.NEWLINE)
+	expect(t, "a**b", token.IDENT, token.POW, token.IDENT, token.NEWLINE)
+	expect(t, "a * *p", token.IDENT, token.MUL, token.MUL, token.IDENT, token.NEWLINE)
+	expect(t, "a ***p", token.IDENT, token.POW, token.MUL, token.IDENT, token.NEWLINE)
+	expect(t, "a *= b", token.IDENT, token.MUL_ASSIGN, token.IDENT, token.NEWLINE)
 }
 
 func TestKeywords(t *testing.T) {

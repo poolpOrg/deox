@@ -397,6 +397,31 @@ Each step stands alone, with its own test:
    generator, which compiles one arm per instance. Test: an ok program
    whose arms print, run for `f32`, `i64` and a named number; both
    errors above in internal/checker/testdata/err.
+
+   *Done.* `match type T` parses beside `match type f.type`, told
+   apart by the `.type` that follows the handle (`Param` on
+   ast.MatchExpr; the formatter and the tree-sitter grammar know it).
+   The checker (internal/checker/typematch.go) takes a type parameter
+   of the function or its receiver, not a constant or a unit one;
+   every arm names types, joined by `|`, that the bounds allow, never
+   an interface, a type with a type parameter in it, or a type an
+   earlier arm named, and a last `_` is required, since no bound of a
+   type parameter is a union. An arm that names one type is checked
+   with `T` narrowed to it (`TypeParam.Narrow`, which `types.Identical`
+   follows only while that arm is checked), so `List[T]` passes for
+   `List[f32]` and the arm's `f32` comes back as the `T` the match
+   gives; an arm of several types leaves `T` as it is. The C generator
+   compiles, per instance, the first arm that names the bound type, or
+   `_`, under a comment that says which; a named number such as `type
+   Meters = f64` takes `_`. The LLVM backend needs nothing, since a
+   generic instance stays C. Tested by ok/matchtypeparam.dx under
+   `TestPrograms` and `TestLLVMBackend`, which prints from arms for
+   `f32`, `i64`, `i32`, `u8` and a named `f64`, hands a `[]T` to a
+   function of `[]f32`, gives an `f64` literal from an arm as a `T`,
+   and matches the parameter of a generic struct's receiver; by
+   err/matchtypeparam.dx, both errors above and the others; and by a
+   case of the tree-sitter corpus. SPEC §3.1 says the rule, SYNTAX.md
+   shows it.
 4. **The `f32` and `f64` kernels.** Dot products, `matmul` and its
    matrix-vector case in `Simd[f32, 8]` and `Simd[f64, 4]` with `fma`,
    blocked for the cache, rows across a task scope above a size; sum,
@@ -405,6 +430,41 @@ Each step stands alone, with its own test:
    multiples of the width, under both backends, under arm64's qemu and
    in the portable form of `TestSimdLowerings`; a benchmark in bench/
    against the step 2 loop and against C at `-O2`.
+
+   *Done.* std/tensor/kernels.dx holds them, and `matmul`, `sum`,
+   `max` and `softmax` take them through `match type T`. A dot product
+   keeps one vector of lanes, lane `l` summing with `fma` the products
+   at `l`, `l + N` and so on, reduces it as `reduce_sum`'s tree of
+   adjacent pairs, and adds the tail's products in order with `fma`
+   (a one-lane `Simd[f32, 1]` for `f32`, since `math.fma` is `f64`'s).
+   `matmul` transposes `b` once, so that a column is a row; computes
+   four columns of a row at a time, each in its own vector, which reads
+   the row once for four and leaves each element's order as `dot`'s;
+   takes 64 columns to a block; and above `m * k * n` of 2^21 splits the
+   rows into at most 16 parts across a task scope, which shares the
+   operands through one `ref` and copies nothing per task
+   (kernels_tasks.dx; on `os = "none"`, which has no tasks,
+   kernels_flat.dx computes the rows in one pass). `sum` is
+   the same with `+`; `max` takes the lanes' max and then one lane's
+   with each element of the tail, so a NaN is passed over and `-0.0`
+   is below `0.0` on every target, where the scalar `max` keeps the
+   first of equals and a NaN at the front; `softmax` along the last
+   axis takes `max` and `sum` of each line and divides in lanes, the
+   exponentials alone in `f64` until there is a vector `exp`. Along
+   another axis, and for every other `T`, the step 2 loops remain;
+   `exp`, `log`, `tanh` and `sqrt` compute in `f64` as before. Tested
+   by std/tensor/kernels_test.dx, each kernel bit for bit against a
+   scalar loop written in that order, for sizes on either side of the
+   lanes, for products past a block, of rows not a multiple of four,
+   by a vector, of no rows or columns, and one split across tasks, a
+   NaN and signed zeros in `max`; by ok/tensorkernels.dx, checksums of
+   the bits of each kernel, under `TestPrograms`, `TestLLVMBackend`,
+   both forms of `TestSimdLowerings` and, in `TestCrossBuildRuns`, the
+   other architecture's qemu against this one's. bench/matmul times a
+   512 by 512 product: on a ten-core arm64 Mac the kernel takes 12 ms,
+   the step 2 loop, which a tensor of a named `f32` still takes, 1.6 s,
+   and C's i-k-j loop at `-O2` 106 ms; at 1024, 284 ms against C's
+   3.5 s. SPEC §8.2 says which operations are in lanes.
 5. **`std/tensor/grad`.** The tape, `param`, `input`, `mark`,
    `rewind`, the operations above with their backward rules, `custom`,
    `backward`, `grad` and `step_sgd`. Test: every operation's gradient

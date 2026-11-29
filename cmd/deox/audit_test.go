@@ -52,7 +52,7 @@ func TestAudit(t *testing.T) {
 		"example.com/app (the root)",
 		"fs      main.dx:8:34   os.read_file",
 		"example.com/fast ../fast",
-		"in fast.sum, 4 lines (linux)",
+		"in fast.sum, 4 lines (android, linux)",
 		"extern \"c\" fn strlen",
 		"calls   fast.dx:10:22",
 		"net     fetch.dx:6:26  net.dial",
@@ -69,5 +69,48 @@ func TestAudit(t *testing.T) {
 	}
 	if code := auditCommand([]string{"-x", "."}, &out, &errs); code != 2 || !strings.Contains(errs.String(), "unknown flag -x") {
 		t.Errorf("deox audit -x: exit %d, %s", code, errs.String())
+	}
+}
+
+// TestAuditGrants runs deox audit over a copy of testdata/audit whose
+// manifest grants fast what it uses and fetch nothing: each module is
+// shown with its grant, the root as not checked and not charged what
+// fast is trusted with, and fetch's dial is refused on standard error
+// with an exit status of 1.
+func TestAuditGrants(t *testing.T) {
+	t.Parallel()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(filepath.Join("testdata", "audit"))); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(root, "app", "deox.mod")
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifest, append(data, "allow example.com/fast ffi unsafe\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	if code := audit(std, filepath.Join(root, "app"), false, &out, &errs); code != 1 {
+		t.Fatalf("deox audit: exit %d, want 1\n%s", code, errs.String())
+	}
+	for _, want := range []string{"example.com/app (the root, not checked)", "example.com/fast ../fast (allowed: ffi unsafe)", "example.com/fetch ../fetch (allowed: none)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the report has no %q:\n%s", want, out.String())
+		}
+	}
+	// fast is trusted with C and unsafe, so the root is not charged them.
+	if strings.Contains(out.String(), "fast.sum (") || strings.Contains(out.String(), "ffi     main.dx") {
+		t.Errorf("the root is charged what fast is trusted with:\n%s", out.String())
+	}
+	for _, want := range []string{"example.com/fetch reaches the network, and deox.mod allows it nothing: no allow line names it", "1 grant(s) of deox.mod exceeded"} {
+		if !strings.Contains(errs.String(), want) {
+			t.Errorf("standard error has no %q:\n%s", want, errs.String())
+		}
 	}
 }

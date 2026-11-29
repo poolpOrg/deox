@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -21,6 +22,11 @@ type REPL struct {
 	Input *types.Func // fn(values...) -> Result[(), Error]
 	Next  *types.Func // fn(values...) -> bool: false when the session ends
 	Show  *types.Func // fn[T](v: T): sends the text of v to the host
+
+	// Types names the session's types that were redefined, and how
+	// often: a function is reached through its slot only by a unit
+	// whose types are laid out as its own (replSlot).
+	Types string
 }
 
 // GenerateInput returns the C unit of one input: the whole program,
@@ -33,6 +39,23 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	g.repl = &r
 	g.pre.WriteString("typedef struct dx_unit_ { char _; } dx_unit_;\n")
 	inst := g.instance(r.Input, nil)
+	// Every function of the session is in every unit, so that loading
+	// the unit after a redefinition sets the function's slot, which
+	// earlier units' values reach (replSlot). A generic one is in the
+	// units that use it.
+	var fns []*types.Func
+	for _, fn := range info.Funcs {
+		if fn == nil || fn.Pkg != g.main || fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil ||
+			fn == r.Input || fn == r.Next || fn == r.Show || g.isProgramMain(fn) || len(fn.Sig.TypeParams) > 0 ||
+			fn.Recv != nil && len(fn.Recv.Origin().TypeParams) > 0 {
+			continue
+		}
+		fns = append(fns, fn)
+	}
+	sort.Slice(fns, func(i, j int) bool { return fns[i].Pos().Offset < fns[j].Pos().Offset })
+	for _, fn := range fns {
+		g.instance(fn, nil)
+	}
 	g.emitGlobals()
 	// What the entry writes is generated first, with the rest.
 	rt := g.cType(inst.sig.Result)
@@ -45,6 +68,11 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	g.writeUnit(&out)
 	out.WriteString("\nint dx_repl_enter(void **slots) {\n\t(void)slots;\n\tstatic int ready;\n\tif (!ready) {\n\t\tready = 1;\n")
 	var inits strings.Builder
+	// The unit's functions are the session's newest: an earlier unit's
+	// copy calls them, through the slot, from here on.
+	for _, sl := range g.replSlots {
+		fmt.Fprintf(&out, "\t\t%s__slot = dx_repl_slot(%q);\n\t\t*%s__slot = (void *)%s;\n", sl.name, sl.key, sl.name, sl.name)
+	}
 	g.callInits(&inits)
 	out.WriteString(strings.ReplaceAll(inits.String(), "\t", "\t\t"))
 	out.WriteString("\t}\n")
@@ -61,6 +89,49 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	out.WriteString("\t\tdx_string m = r.u.v_Err._0.vt->m_message(r.u.v_Err._0.box);\n\t\tfflush(stdout);\n\t\tfprintf(stderr, \"error: %.*s\\n\", (int)m.len, dx_str_data(m));\n\t\tdx_str_drop(m);\n")
 	fmt.Fprintf(&out, "\t\t%s\n\t\treturn 1;\n\t}\n\treturn 0;\n}\n", drop)
 	return out.String(), nil
+}
+
+// replFn is a function of the session's package in an input's unit,
+// and the key of its slot.
+type replFn struct{ name, key string }
+
+// replSlot returns the prologue of a function of the session's package
+// in an input's unit, or nothing for any other. Every input's unit is
+// the whole program, so a closure or a method table that an earlier
+// input's value holds points at that unit's copy of the function: the
+// prologue makes the copy call the newest unit's instead, so that a
+// redefinition reaches the values made before it (docs/repl.md, step
+// 4). The host keeps the slots, by the function's C name and signature
+// and the redefined types: a definition whose parameters, or the types
+// they hold, are laid out otherwise is another slot, and an earlier
+// copy keeps its own body. A @nopanic body has no prologue.
+func (g *Gen) replSlot(inst *fnInst) string {
+	if g.repl == nil || inst.fn == nil || inst.fn.Pkg != g.main || inst.fn == g.repl.Input || g.isProgramMain(inst.fn) {
+		return ""
+	}
+	if g.replSlots == nil {
+		fmt.Fprintf(&g.pre, "void **dx_repl_slot(const char *key);\n")
+	}
+	sig := g.signatureC(inst)
+	g.replSlots = append(g.replSlots, replFn{inst.name, sig + "|" + g.repl.Types})
+	fmt.Fprintf(&g.protos, "static void **%s__slot;\n", inst.name)
+	var args []string
+	if inst.sig.Recv != nil {
+		args = append(args, "self")
+	}
+	for _, p := range inst.sig.Params {
+		args = append(args, "p_"+sanitize(p.Name))
+	}
+	call := fmt.Sprintf("((__typeof__(&%s))*%s__slot)(%s)", inst.name, inst.name, strings.Join(args, ", "))
+	switch {
+	case isNever(inst.sig.Result):
+		call += "; __builtin_unreachable();"
+	case g.resultCType(inst.sig) == "void":
+		call += "; return;"
+	default:
+		call = "return " + call + ";"
+	}
+	return fmt.Sprintf("\tif (%s__slot != NULL && *%s__slot != (void *)%s) { %s }\n", inst.name, inst.name, inst.name, call)
 }
 
 // emitREPLFunc writes the body of Next or Show, and reports whether
