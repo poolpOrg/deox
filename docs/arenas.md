@@ -1,6 +1,6 @@
 # Arenas: a design sketch
 
-Status: a sketch, not a decision, whose four steps are in (below, "How
+Status: built, whose four steps are in (below, "How
 it would be built"), with `@arena enum` and a rule for functions that
 the building called for. It is written to find out whether a region
 allocator can be added to deoxlang safely, with nothing for its users

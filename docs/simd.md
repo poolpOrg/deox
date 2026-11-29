@@ -1,8 +1,7 @@
 # Portable SIMD: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built" are done, steps 5 to 9 are not built and not decided;
-the *Done* paragraphs say what was built and how it is tested. It is
+Status: built. Steps 1 to 9 of "How it would be built" are done; the
+*Done* paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can offer fixed-width vectors that
 mean the same on every target and in both backends, keep every check of
 SPEC §2.6, and still run at the speed of the instructions they stand
