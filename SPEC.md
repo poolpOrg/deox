@@ -4713,6 +4713,12 @@ later steps.
   build has WebAssembly's 128-bit vectors (`-msimd128`), and a build
   whose target has no vector registers (`-mgeneral-regs-only`) the
   lanes of the portable form.
+- **A program without a console** (docs/gui.md). `deox build -gui`
+  links a Windows program for the GUI subsystem (`-mwindows`): no
+  console opens when it starts, and what it prints goes nowhere. The
+  flag is in the executable's cache key, and changes nothing for
+  another system. A library (`-buildmode=c-archive`, `c-shared`) is
+  refused it: the host's link decides.
 - **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain
