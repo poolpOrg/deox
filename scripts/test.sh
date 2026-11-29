@@ -389,12 +389,14 @@ job_fuzz() {
 	for dir in $packages; do
 		# A `@fuzz` function is declared on the line after its attribute,
 		# or on the same line.
-		for name in $(awk '/^@fuzz/ { if ($0 ~ /fn /) { sub(/.*fn /, ""); sub(/\(.*/, ""); print } else { f = 1 } ; next } f && /^fn / { sub(/^fn /, ""); sub(/\(.*/, ""); print; f = 0 }' "$dir"/*_test.dx); do
+		# The names are read on descriptor 3, so that what the loop runs
+		# cannot read them from its standard input.
+		while read -r name <&3; do
 			echo "+ $driver test -fuzz=$name -fuzztime=${FUZZTIME:-2m} $dir" >&2
 			if ! "$driver" test -fuzz="$name" -fuzztime="${FUZZTIME:-2m}" "$dir"; then
 				failed="$failed $dir:$name"
 			fi
-		done
+		done 3< <(awk '/^@fuzz/ { if ($0 ~ /fn /) { sub(/.*fn /, ""); sub(/\(.*/, ""); print } else { f = 1 } ; next } f && /^fn / { sub(/^fn /, ""); sub(/\(.*/, ""); print; f = 0 }' "$dir"/*_test.dx)
 	done
 	if [ -n "$failed" ]; then
 		echo "fuzzing failed:$failed" >&2
