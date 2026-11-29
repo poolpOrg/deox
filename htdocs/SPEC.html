@@ -1624,10 +1624,21 @@ names the four; it must be <code>pub</code> for literals outside its package, an
 <code>E</code> has a <code>message()</code>, which is what a literal the type refuses
 reports. A constant of the wrong kind, <code>1.5</code> where a <code>literal.Integer</code>
 is taken or <code>1 / 3</code> where a <code>literal.Decimal</code> is, is refused at the
-literal. The conversion itself runs when the program is built, by the
-evaluator of docs/consteval.md, which is not built yet: until it is, a
-constant of the right kind is refused too, saying so, and a type with
-no <code>from_literal</code> is refused with the hint to declare one.</p>
+literal. A type with no <code>from_literal</code> is refused with the hint to
+declare one.</p>
+<p>The conversion runs when the program is built, by the evaluator of
+a <code>const</code> (§8, docs/consteval.md): the constant is
+handed to <code>from_literal</code> in its shape, a lone literal as written (<code>1.50</code>
+is the digits <code>150</code> at scale 2) and an expression with the smallest
+exact scale, and the <code>Ok</code> is the literal's value. An <code>Err</code> is a compile
+error at the literal with the error's <code>message()</code>. A <code>from_literal</code>
+that does what only the running program can, such as printing, is an
+error at its declaration; one that traps or does not end within its
+step budget is an error at the literal. A literal stands where its
+type is wanted: in a <code>let</code>, an argument, a field, a result. Beside a
+value in an operator it does not take the other operand's type yet.
+The backends do not emit the value yet (docs/literals.md, step 4): a
+program that holds such a literal checks, and its build is refused.</p>
 <p><strong>A constant expression is exact.</strong> An expression of untyped constants
 is evaluated by the compiler, without rounding or overflow, in the
 arithmetic of the type it takes: an integer type divides as integers

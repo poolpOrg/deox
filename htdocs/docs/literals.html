@@ -34,8 +34,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>literals.md</b></nav>
 <main>
 <h1 id="literals-for-user-types-a-design-sketch"><a href="#literals-for-user-types-a-design-sketch">Literals for user types: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, steps 3 to 6 are not built and not decided;
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done, steps 4 to 6 are not built and not decided;
 the <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
@@ -369,7 +369,8 @@ no <code>from_literal</code> keeps its message, with the hint to add one. Tested
 <code>TestLiteralPub</code> over testdata/modules/litpub, and std/literal's
 tests.</p>
 </li>
-<li><strong>Conversion at build time.</strong> A literal where a type with
+<li>
+<p><strong>Conversion at build time.</strong> A literal where a type with
 <code>from_literal</code> is wanted is evaluated by docs/consteval.md's
 evaluator; an <code>Err</code> is the compile error above; the value is
 recorded for the backends. A <code>from_literal</code> the evaluator cannot
@@ -384,7 +385,45 @@ a <code>decimal.Decimal</code>'s coefficient, where the evaluator stops at 64
 bits. Touches internal/checker (the places a literal adapts:
 <code>sameType</code>, <code>literalTakes</code>, <code>retypeLiteral</code>). Test: a Decimal of 38 digits
 accepted and of 39 refused with the library's message; the
-evaluator's step budget reached by a hostile <code>from_literal</code>.</li>
+evaluator's step budget reached by a hostile <code>from_literal</code>.</p>
+<p><em>Done.</em> Where a constant stands and a type with <code>from_literal</code> is
+wanted, a <code>let</code>, an argument, a field or a result, the checker puts
+the constant in its shape (<code>literalOf</code>, internal/checker/evallit.go)
+and records it in <code>Info.Literals</code>: a lone decimal literal with its
+digits as written, <code>1.50</code> as <code>150</code> at scale 2 and <code>1.5e3</code> as <code>1500</code>
+at scale 0, and an expression with the smallest exact scale, so
+<code>19.99 * 3</code> is <code>5997</code> at scale 2; a decimal with no ending expansion
+is refused there, with step 2's message. After a check with no
+error, before the <code>const</code>s, each is converted: the evaluator calls
+<code>from_literal</code> on the shape, on a budget of its own of 10^6 steps
+(<code>evalLiteralSteps</code>), and the value in the <code>Ok</code> is the literal's
+(<code>Literal.Value</code>). An <code>Err</code> is the error of "Errors" above, at the
+literal, with the error's <code>message()</code>, which the evaluator computes
+too. A <code>from_literal</code> that reaches what only the running program
+can do, or what the evaluator does not do, is refused once, at its
+declaration, with the chain of calls; one that traps or spends its
+budget is refused at the literal. The sketch asked for the first to
+be found where the function is written, before any literal; the
+evaluator infers no purity ahead, so it is found by the first
+literal that runs it, and reported at the declaration. A <code>const</code>
+whose computation reaches a converted literal reads its value. The
+evaluator gained <code>?</code> on a <code>Result</code> or an <code>Option</code>, with the error's
+lift into the function's own (<code>try</code>), which a <code>from_literal</code> that
+parses needs. A literal beside a value in an operator still does
+not adapt (step 5), and says so. The backends do not emit the value
+yet: a literal of <code>Info.Literals</code> is refused by both, pointing at
+step 4, so a program that holds one checks and does not build.</p>
+<p>Tests: <code>TestLiteralConversion</code> checks the shape each constant is
+handed in, an integer of 200 bits, negative decimals, a computed
+scale, a rational in lowest terms, a string; a <code>Decimal</code> of 38 digits
+accepted through <code>std/math/decimal</code>'s <code>parse</code>, with its coefficient,
+and one of 39 refused with <code>decimal</code>'s message; and a <code>const</code> that
+reads a literal inside the function it calls.
+<code>testdata/err/literaleval.dx</code> has a refusal by <code>Err</code>, one of a
+computed constant, a trap, a spent budget, and a <code>from_literal</code> that
+prints, refused once for two literals; <code>testdata/err/literal.dx</code>
+keeps step 2's errors.</p>
+</li>
 <li><strong>Values as data.</strong> <code>constVal</code> holds 128-bit integers, which it
 refuses today (<code>constBinary</code> stops at 64 bits); plain values are
 static data, strings immortal, lists built from a static copy.
