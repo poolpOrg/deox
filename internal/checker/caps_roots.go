@@ -293,6 +293,10 @@ var stdRoots = map[string]map[Cap]string{
 			parse_float parse_int parse_int_base repeat replace split
 			starts_with to_bytes trim_space`,
 	},
+	"context": {
+		// A context's node in the runtime's tree, as a task scope's.
+		0: `Node.cancel Node.reason Node.stop child root`,
+	},
 	"sync": {
 		0: `AtomicInt.cell Mutex.get Mutex.lock Mutex.swap WaitGroup.add
 			WaitGroup.done WaitGroup.wait atomic mutex wait_group`,
