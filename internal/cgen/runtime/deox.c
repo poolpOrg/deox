@@ -7335,12 +7335,24 @@ static void dx_ct_add(dx_ct_class *k, double x) {
 	k->m2 += d * (x - k->mean);
 }
 
+/* The square root of x > 0 by Newton's method from above, which
+ * decreases to it: sqrt is libm's, which the runtime does not link. */
+static double dx_ct_sqrt(double x) {
+	if (!(x < INFINITY)) return x;
+	double y = x < 1 ? 1 : x;
+	for (;;) {
+		double z = (y + x / y) / 2;
+		if (!(z < y)) return y;
+		y = z;
+	}
+}
+
 /* Welch's t of the two classes. */
 static double dx_ct_t(const dx_ct_class *a, const dx_ct_class *b) {
 	if (a->n < 2 || b->n < 2) return 0;
 	double se = a->m2 / (a->n - 1) / a->n + b->m2 / (b->n - 1) / b->n;
 	if (se == 0) return a->mean == b->mean ? 0 : INFINITY;
-	return (a->mean - b->mean) / sqrt(se);
+	return (a->mean - b->mean) / dx_ct_sqrt(se);
 }
 
 static int dx_ct_cmp(const void *a, const void *b) {
