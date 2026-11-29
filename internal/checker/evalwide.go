@@ -467,6 +467,11 @@ func (ev *evaluator) assertCall(x *ast.CallExpr, ci *CallInfo, name string) *Val
 			case token.RAWSTRING:
 				msg = lit.Lit
 			}
+		} else if s := ev.expr(args[0], types.Typ[types.String]); s != nil {
+			// A message the program computes, f"..." or e.message().
+			msg = s.S
+		} else {
+			return nil
 		}
 	}
 	if name == "panic" {

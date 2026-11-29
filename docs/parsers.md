@@ -1,6 +1,6 @@
 # Parser generators, and the macros question: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
 how it is tested; the rest is not implemented. It is written to find out how a deoxlang program turns a grammar
 into a parser without a second language in the build and without
@@ -86,7 +86,7 @@ Case by case:
 | a table computed before the program runs | `lazy_static!`, C's X-macros, `build.rs` writing a `.rs` file | a package-level `let` computed by pure functions is static data; `const` makes it an error when it is not | step 1 done, `const` next (#9) |
 | a file in the binary | `include_bytes!`, `include_str!` | `@embed("PATH")` | done |
 | a literal of a library's type | `dec!(19.99)`, C++'s `19.99_d` | the literal itself, `let p: Decimal = 19.99` | in progress (#10) |
-| a little language in a string, checked at build time | `regex!`, `sqlx::query!`, `html!` | a `const` that calls the language's own parser: an error in the text is a build error that names it (below, "Grammars at build time") | after #9 step 5 |
+| a little language in a string, checked at build time | `regex!`, `sqlx::query!`, `html!` | a `const` that calls the language's own parser: an error in the text is a build error that names it (below, "Grammars at build time") | done for `std/peg` (#76) |
 | a command line | `cmd!` (xshell, duct) | `cmd"..."`, split at compile time | sketched (#20) |
 | code for one platform | `#ifdef`, `cfg!` | `@build(...)` and platform file names (SPEC §8.5) | done |
 | a generic function over numbers | `MAX(a, b)`, `impl Trait for` each integer type by `macro_rules!` | a generic function with a bound (SPEC §3.1) | done |
@@ -341,7 +341,7 @@ const sum = peg.must(sum_grammar)       // must panics with compile's message; a
 ```
 
 ```
-app/sum.dx:2:13: sum is not a constant: evaluating peg.must(sum_grammar) panicked: peg: Sum at 2:23 calls Nmu, which is not defined; did you mean Num?
+app/sum.dx:2:13: sum is not a constant: its evaluation traps: it panics: peg: Sum at 2:23 calls Nmu, which is not defined; did you mean Num?; ...
 ```
 
 - The compiled `Grammar` is static data: in ROM on firmware, and no
@@ -495,6 +495,59 @@ Each step is one pull request.
    compiled by a `const` is static data and gives the trees the
    run-time one gives; a grammar error and a type mismatch, each a
    build error with its message, held in `internal/checker/testdata`.
+
+   *Done.* `compile` runs in the evaluator unchanged. What it asked of
+   the evaluator was `?` (an `Err` converted as the checker said, lifted
+   into a variant or kept; boxing into `Error` is refused), `or`, a
+   variant whose payload is `()` written without it (`return Ok`), a
+   `match`, `if let` and `while let` through a `ref` to an enum, and
+   struct patterns, in a `let` and in a match. `check[T]` asked for
+   compile-time reflection: fields and variants loops run once per
+   field or variant of the type bound in the frame, binding the
+   field's type parameter as cgen does, with `f.name`, `f.index`,
+   `f.tag(KEY)`, `f.get(v)`, `v.name`, `v.index` and `match type
+   f.type` (`internal/checker/evalreflect.go`; a loop over a variant's
+   fields and a literal a loop fills are left for later and say so).
+   A `panic` in a `const` now gives its message whatever computes it,
+   `e.message()` here, where it gave it only for a literal. And
+   `const _ = expr` is evaluated, where it was skipped: it names
+   nothing and is never emitted, and its trap reads "this check at
+   build time fails: it panics: MSG".
+
+   `peg.must` is `compile` or a panic with its message. A `Grammar`
+   keeps, for each rule, the labels its node's children can have and
+   how many times, from none to more than one, computed from the rule
+   at `compile` (a silent rule's labels are its caller's; one reached
+   from itself repeats them). `check[T](g, rule)` panics on a field of
+   T whose label the rule never gives ("label one in the grammar"),
+   gives more than once when the field takes one ("make the field a
+   List"), or may leave out when it takes exactly one ("make the field
+   an Option"), and on a rule the grammar does not have;
+   `check_choice[T]` on a variant whose name labels no alternative.
+   Each returns `true`, so that `const _ = peg.check[T](g, "Rule")` has
+   a value. A field that only the grammar can say the shape of, a
+   nested type from the rule its label calls, is checked by a `check`
+   of its own against that rule; `check` cannot follow it, since
+   `Decode` is not a fields bound. As for `decode`, only the fields
+   `peg` can see are checked, so the AST's fields are `pub` outside the
+   package.
+
+   Compiling the JSON grammar of step 1 takes between 100 000 and
+   300 000 steps of the evaluator's budget of a hundred million.
+
+   Tests: `internal/checker/testdata/ok/evalreflect.dx` computes a
+   summary through each new form of the evaluator and prints it next
+   to the same computation at run time; `evalpeg.dx` declares
+   `const sums = peg.must(...)` and `const _ = peg.check[...]` for its
+   three types, and parses five inputs with it and with the grammar
+   compiled at run time, trees and errors alike. Both run under both
+   backends (`TestPrograms`, `TestLLVMBackend`), and `TestStaticData`
+   checks that `at_build` and `sums` are static data, not computed at
+   start-up. `testdata/err/pegconst.dx` holds a grammar error in a
+   `const`, each of `check`'s refusals and `check_choice`'s, word for
+   word. In `std/peg`, the JSON grammar compiled by a `const` parses
+   as the run-time one, and `typed_test.dx` checks each of its types
+   against its rule with a `const _`.
 4. **Expressions.** A form for binary operators by precedence, the
    place left recursion is wanted:
    `Expr <- %prec(Atom; '||'; '&&'; '==' '!='; '+' '-'; '*' '/' '%'; right '**')`,

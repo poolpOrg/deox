@@ -212,3 +212,65 @@ fn within(path: string, e: own Error) -> Error {
         other                => other
     }
 }
+
+// ---------------------------------------------------------------------
+// Checking the types against the grammar
+
+/// True when each field of the struct T reads a label that the rule
+/// named rule gives the children of its node, as many times as the
+/// field takes; otherwise a panic that says which field and what to
+/// change. Meant for a const, const _ = peg.check[Sum](sum, "Sum"),
+/// where the panic is a build error: decode then cannot fail for a
+/// label the grammar lacks. A nested type is checked by a check of its
+/// own, against its own rule.
+pub fn check[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](g: Grammar, rule: string) -> bool {
+    let shapes = g.shape_of(rule)
+    for f in fields[T] {
+        // 1: exactly one child, 2: at most one, 0: any number.
+        let takes: int = match type f.type {
+            string            => 1
+            Decode            => 1
+            Option[string]    => 2
+            Option[E: Decode] => 2
+            _                 => 0
+        }
+        check_field(shapes, rule, f.name, f.tag("peg") or f.name, takes)
+    }
+    return true
+}
+
+/// True when the rule named rule labels a child with the name of each
+/// variant of the enum T, as from_choice reads them; otherwise a panic
+/// that names the variant. Meant for a const, as check is.
+pub fn check_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](g: Grammar, rule: string) -> bool {
+    let shapes = g.shape_of(rule)
+    for v in variants[T] {
+        if find_shape(shapes, v.name) < 0 {
+            panic(f"peg: {rule} has no alternative labelled {v.name}, which the variant {v.name} is decoded from; label one, {v.name}:...")
+        }
+    }
+    return true
+}
+
+// The field named field, reading the children labelled key and taking
+// takes of them (as in check), against the shapes of rule.
+fn check_field(shapes: List[Shape], rule: string, field: string, key: string, takes: int) {
+    if key == "-" {
+        if takes == 1 { panic(f"peg: the field {field} is left out by its peg tag, and only an Option, a List or a bool can be decoded without a node; make it one, or give it a label") }
+        return
+    }
+    let i = find_shape(shapes, key)
+    if i < 0 {
+        panic(f"peg: {rule} gives no child labelled {key}, which the field {field} reads; label one in the grammar, {key}:..., or tag the field @tag(\"peg\", \"-\")")
+    }
+    let (lo, hi) = match shapes.get(i as size) {
+        Some(s) => (s.min, s.max)
+        None    => (0, 0)
+    }
+    if takes != 0 && hi > 1 {
+        panic(f"peg: {rule} may give more than one child labelled {key}, and the field {field} takes one; make the field a List")
+    }
+    if takes == 1 && lo == 0 {
+        panic(f"peg: {rule} may give no child labelled {key}, and the field {field} takes exactly one; make the field an Option")
+    }
+}
