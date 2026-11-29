@@ -1053,6 +1053,13 @@ func (g *Gen) typeKey(t types.Type) string { return types.KeyString(t) }
 
 // ensureType emits a definition for a composite type and returns its name.
 func (g *Gen) ensureType(t types.Type) string {
+	// An array of secrets is the C type of the array of what they wrap,
+	// so that a public array converts to it (docs/secrets.md).
+	if a, ok := t.(*types.Array); ok {
+		if e := types.SecretElem(a.Elem); e != nil {
+			t = &types.Array{Len: a.Len, LenParam: a.LenParam, Elem: e}
+		}
+	}
 	key := g.typeKey(t)
 	if name, ok := g.typeNames[key]; ok {
 		if !g.typeDone[key] && !g.typeActive[key] {
