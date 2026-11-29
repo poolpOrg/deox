@@ -311,6 +311,11 @@ it; shuffles are `__builtin_shufflevector`, lane casts
 `__builtin_convertvector`, loads `__builtin_memcpy`. gcc warns
 (`-Wpsabi`) that a vector wider than the registers is passed in memory;
 every unit is built with the same flags, so the warning is turned off.
+A vector wider than 16 bytes shares its struct with an array of its
+lanes, in a union: a struct of one such vector is passed in a register
+where the function's target has them (AVX, AVX-512), and a `@clones`
+copy calling a helper built for the baseline would disagree with it,
+while the union is passed in memory under every target.
 
 **The LLVM backend** uses `<8 x float>`, masks as `<8 x i1>`, `fadd`
 with no flags, `select`, `shufflevector`, `llvm.fma`, `llvm.minnum`, and
