@@ -798,6 +798,53 @@ var builtins = map[string]string{
 	"short": "ffi.c_short", "unsigned short": "ffi.c_ushort", "int": "ffi.c_int", "unsigned int": "ffi.c_uint",
 	"long": "ffi.c_long", "unsigned long": "ffi.c_ulong", "long long": "ffi.c_longlong",
 	"unsigned long long": "ffi.c_ulonglong", "float": "ffi.c_float", "double": "ffi.c_double",
+	// The 16-bit floats (docs/f16.md, step 4). ARM's __fp16 is a
+	// storage format, an f16 in memory, which C never passes by value.
+	"_Float16": "f16", "__fp16": "f16", "__bf16": "bf16",
+}
+
+// holdsHalf reports whether t, by value, is a struct with a 16-bit
+// float in it: C passes one in vector registers, and the checker
+// refuses it by value in a C signature.
+func (b *binder) holdsHalf(t *cType, depth int) bool {
+	if t == nil || depth > 16 {
+		return false
+	}
+	switch t.kind {
+	case cBuiltin:
+		return builtins[t.name] == "f16" || builtins[t.name] == "bf16"
+	case cArray:
+		return b.holdsHalf(t.elem, depth+1)
+	case cTypedef:
+		if _, ok := ffiTypedefs[t.name]; ok {
+			return false
+		}
+		if td := b.typedefs[t.name]; td != nil {
+			if s := b.structOf(t); s != nil {
+				return b.holdsHalf(s, depth+1)
+			}
+			return b.holdsHalf(td.typ, depth+1)
+		}
+	case cTag:
+		r := b.records[t.tag+" "+t.name]
+		if r == nil || t.tag != "struct" {
+			return false
+		}
+		for _, f := range r.fields {
+			if b.holdsHalf(f.typ, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// halfStruct is the error for a struct holding a 16-bit float by value.
+func (b *binder) halfStruct(t *cType, what string) error {
+	if t == nil || b.structOf(t) == nil || !b.holdsHalf(t, 0) {
+		return nil
+	}
+	return fmt.Errorf("%s is %s, a struct with a 16-bit float in it, by value, which C passes in vector registers and deoxlang does not", what, t)
 }
 
 // typ is t in deoxlang, and queues what it names for writing. param
@@ -1042,6 +1089,9 @@ func (b *binder) function(f *function) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if err := b.halfStruct(p.typ, fmt.Sprintf("parameter %d", i+1)); err != nil {
+			return "", err
+		}
 		name := safeName(p.name)
 		if p.name == "" || p.name == "_" || used[name] {
 			name = fmt.Sprintf("a%d", i)
@@ -1055,6 +1105,9 @@ func (b *binder) function(f *function) (string, error) {
 	s := fmt.Sprintf("%sextern \"c\" fn %s(%s)", b.pub(), f.name, strings.Join(ps, ", "))
 	r, err := b.typ(f.result, false)
 	if err != nil {
+		return "", err
+	}
+	if err := b.halfStruct(f.result, "its result"); err != nil {
 		return "", err
 	}
 	if r != "" {

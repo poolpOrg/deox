@@ -1522,11 +1522,21 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		if t.Variadic && len(t.Params) == 0 {
 			c.errorf(t.At, "a variadic C function needs at least one fixed parameter")
 		}
-		for _, prm := range t.Params {
+		for i, prm := range t.Params {
 			sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: c.typeOf(prm.Type, scope)})
+			if t.Extern == "c" {
+				what := "parameter " + prm.Name
+				if prm.Name == "" {
+					what = fmt.Sprintf("parameter %d", i+1)
+				}
+				c.refuseHalfInC(prm.Type.Pos(), sig.Params[i].Type, what)
+			}
 		}
 		if t.Result != nil {
 			sig.Result = c.typeOf(t.Result, scope)
+			if t.Extern == "c" {
+				c.refuseHalfInC(t.Result.Pos(), sig.Result, "the result")
+			}
 		}
 		return sig
 	}
@@ -2571,12 +2581,46 @@ func (c *Checker) hosted(pos token.Pos, what string) {
 	}
 }
 
-// refuseHalfInC refuses a 16-bit float passed to or from C by value:
-// C's ABIs pass a _Float16 in a vector register, and the declaration
-// that says so comes with step 4 of docs/f16.md. Through a pointer, or
-// as a field, one is its two bytes on both sides.
-func (c *Checker) refuseHalfInC(pos token.Pos, t types.Type, what string) {
-	if b, ok := types.Underlying(t).(*types.Basic); ok && b.IsHalf() {
-		c.errorf(pos, "%s of a C function is %s by value, which crosses into C from step 4 of docs/f16.md: pass %s.to_bits(x), a u16, and take a uint16_t in C", what, map[types.BasicKind]string{types.F16: "an f16", types.BF16: "a bf16"}[b.Kind], b)
+// halfInside reports whether a struct or an array holds a 16-bit float.
+func halfInside(t types.Type, depth int) bool {
+	if depth > 16 {
+		return false
 	}
+	switch u := types.Underlying(t).(type) {
+	case *types.Basic:
+		return u.IsHalf()
+	case *types.Array:
+		return halfInside(u.Elem, depth+1)
+	case *types.Struct:
+		for _, f := range u.Fields {
+			if halfInside(f.Type, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// refuseHalfInC refuses a 16-bit float passed to or from C by value
+// where C cannot spell one: it is a _Float16 or a __bf16 there, which
+// the C ABIs of amd64 and arm64 pass in a vector register (docs/f16.md,
+// step 4), and wasm32's C, as any other target's, has neither. Through
+// a pointer, or as a field, one is its two bytes on every target.
+func (c *Checker) refuseHalfInC(pos token.Pos, t types.Type, what string) {
+	if _, isStruct := types.Underlying(t).(*types.Struct); isStruct && halfInside(t, 0) {
+		// C passes a struct of _Float16 or __bf16 in vector registers
+		// (an HFA on arm64, SSE on amd64), and the program's struct of
+		// two-byte fields would go in integer ones.
+		c.errorf(pos, "%s of a C function is %s, which holds a 16-bit float, by value: C passes such a struct in vector registers; pass a pointer to it, *%s, or its fields", what, t, t)
+		return
+	}
+	b, ok := types.Underlying(t).(*types.Basic)
+	if !ok || !b.IsHalf() {
+		return
+	}
+	switch c.cfg.Target.Resolve().Arch {
+	case "amd64", "arm64":
+		return
+	}
+	c.errorf(pos, "%s of a C function is %s by value, which C on %s cannot pass, having no _Float16 or __bf16 there: pass %s.to_bits(x), a u16, and take a uint16_t in C", what, map[types.BasicKind]string{types.F16: "an f16", types.BF16: "a bf16"}[b.Kind], c.cfg.Target.Resolve(), b)
 }

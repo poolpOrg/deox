@@ -436,7 +436,7 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 	for i, p := range sig.Params {
 		ct := l.g.cType(p.Type)
 		fields = append(fields, fmt.Sprintf(" %s a%d;", ct, i))
-		pass = append(pass, fmt.Sprintf("a->a%d", i))
+		pass = append(pass, toCABI(p.Type, fmt.Sprintf("a->a%d", i)))
 		cT, irT := l.bridgeScalar(p.Type)
 		cParams = append(cParams, fmt.Sprintf("%s a%d", cT, i))
 		irParams = append(irParams, irT)
@@ -471,7 +471,11 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 		assign, result = "a->r = ", fmt.Sprintf(" return (%s)a.r;", cRet)
 	}
 	fmt.Fprintf(&l.g.funcs, "struct %s_args {%s };\n", name, strings.Join(fields, ""))
-	fmt.Fprintf(&l.g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, name, assign, inst.name, joinComma(pass))
+	call := fmt.Sprintf("%s(%s)", inst.name, joinComma(pass))
+	if hasResult {
+		call = fromCABI(rt, call)
+	}
+	fmt.Fprintf(&l.g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s; }\n", name, name, assign, call)
 	fmt.Fprintf(&l.g.funcs, "%s %s(%s) { struct %s_args a = { %s }; dx_foreign_call(%s_thunk, &a);%s }\n", cRet, name, joinComma(cParams), name, joinComma(cInits), name, result)
 	l.declare(name, fmt.Sprintf("declare %s @%s(%s)", irRet, name, joinComma(irParams)))
 	var args []string

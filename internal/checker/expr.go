@@ -4179,6 +4179,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 		if !types.IsTrivial(op.typ) {
 			c.errorf(op.pos, "cannot pass a value of type %s in the variadic part of %s: C takes only values with C's representation", op.typ, name)
+		} else if b, ok := types.Underlying(op.typ).(*types.Basic); ok && b.IsHalf() {
+			c.errorf(op.pos, "cannot pass %s, %s, in the variadic part of %s, where C promotes a 16-bit float to a double: write %s as f64", exprString(x), b, name, exprString(x))
 		}
 	}
 	if callee.fn != nil && callee.recv != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Name == "prelude" {

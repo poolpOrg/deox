@@ -104,8 +104,10 @@ fn values() -> int {
     let (ratio, speed) = (2.5, 2.5 * meter / second)
     let letter = 'x'
     let small: u8 = 200
+    let half: f16 = 0.1
+    let brain: bf16 = 0.1
     let sum = f(1) + add(1) + xs.len() as int + sl.len() as int  // stop: values
-    return sum + names.len() as int + shared2.x + node.value + p.x + pair.0 + (s.len() + empty.len() + sb.len()) as int
+    return sum + (half as f32 + brain as f32) as int + names.len() as int + shared2.x + node.value + p.x + pair.0 + (s.len() + empty.len() + sb.len()) as int
 }
 
 fn sender(c: own chan int) {

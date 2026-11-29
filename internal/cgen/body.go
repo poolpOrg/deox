@@ -2500,7 +2500,7 @@ func (g *Gen) genVariadicCall(sig *types.Signature, args []string, extra []ast.E
 	var pass []string
 	for i, p := range sig.Params {
 		fields = append(fields, fmt.Sprintf(" %s a%d;", g.cType(p.Type), i))
-		pass = append(pass, fmt.Sprintf("a->a%d", i))
+		pass = append(pass, toCABI(p.Type, fmt.Sprintf("a->a%d", i)))
 	}
 	vals := append([]string{}, args...)
 	for i, e := range extra {
@@ -2514,7 +2514,11 @@ func (g *Gen) genVariadicCall(sig *types.Signature, args []string, extra []ast.E
 		assign, result = "a->r = ", " a_.r;"
 	}
 	fmt.Fprintf(&g.protos, "struct %s_args { %s };\n", name, strings.Join(fields, ""))
-	fmt.Fprintf(&g.protos, "static void %s_thunk(void *p) { struct %s_args *a = p; %sa->fp(%s); }\n", name, name, assign, strings.Join(pass, ", "))
+	call := fmt.Sprintf("a->fp(%s)", strings.Join(pass, ", "))
+	if sig.Result != nil {
+		call = fromCABI(sig.Result, call)
+	}
+	fmt.Fprintf(&g.protos, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s; }\n", name, name, assign, call)
 	return fmt.Sprintf("({ struct %s_args a_ = { %s }; dx_foreign_call(%s_thunk, &a_);%s })", name, strings.Join(vals, ", "), name, result)
 }
 
@@ -2546,17 +2550,17 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	st := g.ensureType(sig)
 	var params, args, inits []string
 	for i, p := range sig.Params {
-		params = append(params, fmt.Sprintf("%s a%d", g.cType(p.Type), i))
+		params = append(params, fmt.Sprintf("%s a%d", g.cABIType(p.Type), i))
 		args = append(args, fmt.Sprintf("a->a%d", i))
-		inits = append(inits, fmt.Sprintf(", a%d", i))
+		inits = append(inits, ", "+fromCABI(p.Type, fmt.Sprintf("a%d", i)))
 	}
 	if len(params) == 0 {
 		params = []string{"void"}
 	}
-	rt := g.resultCType(sig)
+	rt := g.resultCABIType(sig)
 	assign, ret := "", ""
 	if sig.Result != nil {
-		assign, ret = "a->r = ", " return a.r;"
+		assign, ret = "a->r = ", " return "+toCABI(sig.Result, "a.r")+";"
 	}
 	fmt.Fprintf(&g.protos, "static %s %s(%s);\n", rt, name, strings.Join(params, ", "))
 	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, st, assign, g.entryV(inst), strings.Join(args, ", "))
