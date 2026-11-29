@@ -70,7 +70,7 @@ func ctPromises(t *testing.T, dir, path string) []string {
 	return out
 }
 
-// ctCalls are the names each @ct_test function of the package's test
+// ctCalls are the names each `@ct_test` function of the package's test
 // files calls: f for f(...), and .m for x.m(...). A test calls its own
 // package's functions unqualified, so x.f(...) is always a method.
 func ctCalls(t *testing.T, dir string) map[string][]string {
@@ -189,7 +189,7 @@ func ctTable(t *testing.T) map[string][]string {
 // of docs/threat-model.md (docs/assurance.md, steps 6 and 7): every
 // exported function or method whose doc comment promises constant time
 // has a row, every row is such a promise, and every timing test a row
-// names is a @ct_test of its package that calls the function, which
+// names is a `@ct_test` of its package that calls the function, which
 // `deox test -ct` times; and the promises the sketch names are still
 // promises.
 func TestCtCoverage(t *testing.T) {
@@ -212,7 +212,7 @@ func TestCtCoverage(t *testing.T) {
 			found[p] = true
 			tests, ok := table[p]
 			if !ok {
-				t.Errorf("%s promises constant time in its doc comment, and docs/threat-model.md's table does not list it: add its row, with the @ct_test of %s that calls it", p, path)
+				t.Errorf("%s promises constant time in its doc comment, and docs/threat-model.md's table does not list it: add its row, with the `@ct_test` of %s that calls it", p, path)
 				continue
 			}
 			parts := strings.Split(strings.TrimPrefix(p, path+"."), ".")
@@ -223,7 +223,7 @@ func TestCtCoverage(t *testing.T) {
 			for _, test := range tests {
 				names, ok := calls[test]
 				if !ok {
-					t.Errorf("docs/threat-model.md names %s as a timing test of %s, and %s has no @ct_test of that name", test, p, dir)
+					t.Errorf("docs/threat-model.md names %s as a timing test of %s, and %s has no `@ct_test` of that name", test, p, dir)
 					continue
 				}
 				if !slices.Contains(names, want) {
