@@ -199,6 +199,12 @@ struct Core {
     // and those that ended before their body did.
     hungry: Deque[u32]
     starved: Deque[u32]
+    // When the peer's last PING came, 0 for none yet, how many came
+    // sooner than min_ping_interval since this side last sent headers
+    // or data, and the payloads of this side's PINGs acknowledged.
+    ping_at: int
+    ping_strikes: int
+    ping_acks: Deque[string]
 }
 
 fn new_core(server: bool, cfg: Server) -> Core {
@@ -251,6 +257,9 @@ fn new_core(server: bool, cfg: Server) -> Core {
         pieces: Deque[(u32, string)](),
         hungry: Deque[u32](),
         starved: Deque[u32](),
+        ping_at: 0,
+        ping_strikes: 0,
+        ping_acks: Deque[string](),
     }
 }
 
@@ -258,6 +267,8 @@ fn new_core(server: bool, cfg: Server) -> Core {
 // Output
 
 fn (c: mut Core) put(data: own string) {
+    // Headers or data from this side clear the peer's PING strikes.
+    if data.len() > 3 && (data[3] == frame_data || data[3] == frame_headers) { c.ping_strikes = 0 }
     c.out_bytes += data.len()
     c.outq.push(data)
 }
@@ -919,6 +930,10 @@ fn (c: mut Core) on_settings(flags: u8, id: u32, payload: string) {
     c.pump()
 }
 
+// How many PINGs sooner than min_ping_interval a server lets pass
+// before it closes the connection, as grpc-go does.
+let max_ping_strikes = 2
+
 fn (c: mut Core) on_ping(flags: u8, id: u32, payload: string) {
     if id != 0 {
         c.die(protocol_error, "PING on a stream")
@@ -928,9 +943,23 @@ fn (c: mut Core) on_ping(flags: u8, id: u32, payload: string) {
         c.die(frame_size_error, "PING that is not 8 bytes")
         return
     }
-    if flags & flag_ack != 0 { return }
+    if flags & flag_ack != 0 {
+        c.ping_acks.push_back(payload.copy())
+        return
+    }
     c.count(1)
     if c.dead { return }
+    let least = c.lim.min_ping_interval.nanos()
+    if c.server && least > 0 {
+        if c.ping_at != 0 && c.now - c.ping_at < least {
+            c.ping_strikes += 1
+            if c.ping_strikes > max_ping_strikes {
+                c.die(enhance_your_calm, "too many pings")
+                return
+            }
+        }
+        c.ping_at = c.now
+    }
     c.put(frame(frame_ping, flag_ack, 0, payload))
 }
 

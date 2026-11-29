@@ -117,6 +117,15 @@ pub struct ClientConn {
     closing: sync.AtomicInt
     // When the write in progress began, 0 for none.
     writing: sync.AtomicInt
+    // PINGs for the task to send, and the number of the last one.
+    pings: chan Ping
+    ping_seq: sync.AtomicInt
+}
+
+// A PING a caller waits on: its payload, and where its answer goes.
+struct Ping {
+    data: string
+    reply: chan ()
 }
 
 /// Starts HTTP/2 on a stream that is connected to a server which
@@ -134,6 +143,8 @@ pub fn connect[S: http.Stream + shareable](stream: own S, cfg: Client) -> Client
         cancels: sync.atomic(0),
         closing: sync.atomic(0),
         writing: sync.atomic(0),
+        pings: chan Ping(16),
+        ping_seq: sync.atomic(0),
     }
     if cfg.write_timeout > 0 as time.Duration || cfg.idle_timeout > 0 as time.Duration { spawn guard(cc.copy(), cfg.write_timeout, cfg.idle_timeout) }
     spawn client_task(stream, cc.copy(), cfg.copy())
@@ -183,6 +194,37 @@ pub fn (cc: ClientConn) close() {
     discard cc.spent.compare_swap(0, 1)
     cc.closing.store(1)
     cc.wake()
+}
+
+/// Sends the server a PING and waits for its answer: the round trip,
+/// which says the connection is alive and how far away the server is,
+/// as gRPC's keepalive asks. When stop receives or closes first, http's
+/// Cancelled; on a connection that is over, Closed, or Unprocessed
+/// when the PING never went.
+pub fn (cc: ClientConn) ping(stop: chan ()) -> Result[time.Duration, Error] {
+    if cc.spent.load() == 2 { return Err(Unprocessed) }
+    let n = cc.ping_seq.add(1)
+    let mut sb = strbuf()
+    for i in 0..8 { sb.push_byte(u8.truncate(n >> (56 - 8 * i))) }
+    let p = Ping{ data: sb.into_string(), reply: chan ()(1) }
+    let reply = p.reply.copy()
+    let began = time.now()
+    select {
+        case cc.pings <- p:
+            cc.wake()
+        case <-cc.gone:
+            return Err(Unprocessed)
+        case <-stop:
+            return Err(cancelled())
+    }
+    select {
+        case <-reply:
+            return Ok(time.nanoseconds(time.now() - began))
+        case <-stop:
+            return Err(cancelled())
+        case <-cc.gone:
+            return Err(Closed(code: 0, what: "the connection ended before the PING was answered"))
+    }
 }
 
 fn cancelled() -> Error {
@@ -264,6 +306,8 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
     let made = chan Out(16)
     let mut seen_cancels = 0
     let mut busy_at = time.now()
+    // The PINGs sent and not answered yet, by payload.
+    let mut pinged = Map[string, chan ()]()
     c.start()
     loop {
         c.now = time.now()
@@ -273,6 +317,26 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
                     queued.push_back(call or break)
                 default:
                     break
+            }
+        }
+        loop {
+            select {
+                case p := <-cc.pings:
+                    let ping = p or break
+                    if !c.dead {
+                        c.put(frame(frame_ping, 0, 0, ping.data))
+                        pinged.insert(ping.data.copy(), ping.reply.copy())
+                    }
+                default:
+                    break
+            }
+        }
+        while let Some(data) = c.ping_acks.pop_front() {
+            if let Some(reply) = pinged.remove(data) {
+                select {
+                    case reply <- (): { }
+                    default:          { }
+                }
             }
         }
         // Callers that have given up: their streams are reset.
