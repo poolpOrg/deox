@@ -3,9 +3,10 @@
 // target has, and to a loop over the lanes where it has none.
 
 /// N lanes of the number type T, operated on together: T is i8 to i64,
-/// u8 to u64, f32 or f64, and N a power of two with N lanes of at most
-/// 512 bits. Arithmetic is lane by lane through the operators, and an
-/// integer lane that overflows traps, as a scalar does. A Simd is
+/// u8 to u64, f16, bf16, f32 or f64, and N a power of two with N lanes
+/// of at most 512 bits. Arithmetic is lane by lane through the
+/// operators, and an integer lane that overflows traps, as a scalar
+/// does; a lane of f16 or bf16 rounds as its scalar does. A Simd is
 /// copied as a number is, and aligned as its lane is.
 ///
 ///   let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]

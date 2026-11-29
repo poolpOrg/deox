@@ -1810,7 +1810,7 @@ language pleasant to write.
 - Floats never trap: NaN propagates, division by zero yields infinity.
 - **Portable vectors** (docs/simd.md). The prelude's `Simd[T, N]` is
   `N` lanes of the number `T`, operated on together: `T` is `i8` to
-  `i64`, `u8` to `u64`, `f32` or `f64`, never `int`, `uint`, `size`
+  `i64`, `u8` to `u64`, `f16`, `bf16`, `f32` or `f64`, never `int`, `uint`, `size`
   or `offset`, which mean an ordinary number and not a width a
   register is cut into, and `N` is a power of two with `N` lanes of at
   most 512 bits. A `Simd` is plain bits, copied as a number is and
@@ -1850,7 +1850,10 @@ language pleasant to write.
   four and `sqrt` and `fma` on float lanes; a float `min` or `max`
   takes the other lane where one is NaN and orders `-0.0` below `0.0`,
   so that no result depends on the target, and an integer `abs` of the
-  minimum traps. `v.to_bits()` is a float vector's encodings, a `Simd`
+  minimum traps. A lane of `f16` or `bf16` rounds as its scalar does,
+  each operation, each pair of a sum's tree among them, correctly
+  rounded into the lane's type; such a vector has no `fma`, which would
+  round twice. `v.to_bits()` is a float vector's encodings, a `Simd`
   of the unsigned integers of its lanes' width, and
   `Simd[f32, 4].from_bits(u)` the floats back. `Simd[T, N].from_bits(v)`
   takes any `Simd` of the same width in bits: the same bits under other

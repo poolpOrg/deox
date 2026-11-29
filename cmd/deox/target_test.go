@@ -778,26 +778,29 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 	// The 16-bit floats (docs/f16.md): the other architecture's
 	// conversions, its instructions or the runtime's, give this one's
 	// bits under both backends.
-	half := "../../internal/checker/testdata/ok/half.dx"
-	native := filepath.Join(dir, "half-native")
-	if out, err := deox(t, cache, nil, "build", "-o", native, half); err != nil {
-		t.Fatalf("half: %v\n%s", err, out)
-	}
-	wantOut, werr := exec.Command(native).CombinedOutput()
-	if werr != nil {
-		t.Fatalf("half, built for this machine: %v\n%s", werr, wantOut)
-	}
-	for _, backend := range []string{"c", "llvm"} {
-		if backend == "llvm" && tg.Arch == "riscv64" {
-			continue
+	// ok/simdhalf.dx is their lanes (step 3).
+	for _, name := range []string{"half", "simdhalf"} {
+		half := "../../internal/checker/testdata/ok/" + name + ".dx"
+		native := filepath.Join(dir, name+"-native")
+		if out, err := deox(t, cache, nil, "build", "-o", native, half); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
 		}
-		cross := filepath.Join(dir, "half-"+backend)
-		if out, err := deox(t, cache, nil, "build", "-backend="+backend, "-target", tg.String(), "-o", cross, half); err != nil {
-			t.Errorf("half for %s (%s backend): %v\n%s", tg, backend, err, out)
-			continue
+		wantOut, werr := exec.Command(native).CombinedOutput()
+		if werr != nil {
+			t.Fatalf("%s, built for this machine: %v\n%s", name, werr, wantOut)
 		}
-		if got, err := run(cross); err != nil || got != string(wantOut) {
-			t.Errorf("half for %s (%s backend) under %s: %v\n%s\nnative:\n%s", tg, backend, filepath.Base(runner), err, got, wantOut)
+		for _, backend := range []string{"c", "llvm"} {
+			if backend == "llvm" && tg.Arch == "riscv64" {
+				continue
+			}
+			cross := filepath.Join(dir, name+"-"+backend)
+			if out, err := deox(t, cache, nil, "build", "-backend="+backend, "-target", tg.String(), "-o", cross, half); err != nil {
+				t.Errorf("%s for %s (%s backend): %v\n%s", name, tg, backend, err, out)
+				continue
+			}
+			if got, err := run(cross); err != nil || got != string(wantOut) {
+				t.Errorf("%s for %s (%s backend) under %s: %v\n%s\nnative:\n%s", name, tg, backend, filepath.Base(runner), err, got, wantOut)
+			}
 		}
 	}
 }
