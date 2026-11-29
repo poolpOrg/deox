@@ -1,7 +1,6 @@
 # Dataframes: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 9 of "How it would be
-built" are done; their *Done* paragraphs say what was built and how it
+Status: built. Steps 1 to 10 of "How it would be built" are done; their *Done* paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
 typed, whose Decimal arithmetic is as exact as `math/decimal`'s, whose
@@ -695,6 +694,37 @@ Each step stands alone, with its own test:
    columns by name, and the errors; under both backends.
 10. **Parquet writing** and `frame.write_parquet`. Test: a round trip,
     and pyarrow reading what was written, skipped under `-short`.
+
+    *Done.* std/encoding/parquet's writer.dx: `column(name, kind,
+    optional)` and `chunk(column, values, valid)` make what `encode`
+    and `write` take, the same `Chunk` that `read_column` returns, so
+    a file read can be written again. Each column of each row group,
+    a million rows to a group by default, is one data page v1: the
+    definition levels bit-packed, then the values PLAIN, but for
+    BYTE_ARRAY, whose distinct values go into a dictionary page in
+    order of first use and whose rows are bit-packed indices. The
+    codec is `Plain`, `Snappy` (step 8) or `Zstd` at level 3. The
+    footer is written by a Thrift compact writer of its own, with the
+    logical and converted types of STRING, DECIMAL, DATE, TIMESTAMP and
+    unsigned INTEGER; a decimal on bytes takes its column's width, 16
+    for a new column. INT96 is refused, and so are columns of other
+    lengths, nulls in a required column, values of another
+    representation than the kind's and a value its physical type does
+    not hold. `frame.to_parquet(codec: Snappy)` and `write_parquet(dst,
+    codec)` write every column OPTIONAL: `I64` as INT64, `F64` as
+    DOUBLE, `Bool` as BOOLEAN, `Str` as a STRING, `Dec` as
+    DECIMAL(38, scale) in 16 bytes, `Time` as a TIMESTAMP of
+    nanoseconds in UTC. Tested by writer_test.dx: every column of the
+    twelve files pyarrow wrote, written again under each codec, with
+    row groups of 7 rows and of a million, and read back value for
+    value; every kind with nulls, a timestamp not in UTC, an empty file,
+    and every error; by frame's parquet_test.dx, a frame of every type
+    through `to_parquet` and `read_parquet` under each codec, and
+    pyarrow's file written again; and by internal/cgen's
+    `TestParquetPyarrow`, which has pyarrow read 2 500 rows of every
+    frame type, with nulls, under each codec, as the program wrote them,
+    skipped under `-short`; CI's interop job installs pyarrow for it
+    (scripts/ci-requirements.txt).
 
 ## Open questions
 
