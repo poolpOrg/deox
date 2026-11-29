@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -290,6 +291,34 @@ func TestWasmTests(t *testing.T) {
 	if code != 1 || !strings.Contains(out, "ok   doubles") || !strings.Contains(out, "FAIL fails") ||
 		!strings.Contains(out, "twice one is not three") || !strings.Contains(out, "FAIL: 1 passed, 1 failed") {
 		t.Errorf("deox test -target wasi/wasm32: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestWasmSim runs the simulator under wasmtime (docs/simulation.md,
+// step 8): the lost update between two atomic operations of
+// internal/testrun/testdata/atomicrace passes without -sched and is
+// found under one of the seeds 1 to 200, whose rerun names the target;
+// std/time's tests pass under three seeds on the virtual clock; and
+// strict, which watches foreign calls, is refused.
+func TestWasmSim(t *testing.T) {
+	wasmReady(t)
+	cache, dir := t.TempDir(), t.TempDir()
+	race, _ := filepath.Abs("../../internal/testrun/testdata/atomicrace")
+	std, _ := filepath.Abs("../../std")
+	if out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", race); code != 0 || !strings.Contains(out, "ok   keeps_every_increment") {
+		t.Errorf("without -sched: exit %d\n%s%s", code, out, errs)
+	}
+	out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "-sched=seeds:200", race)
+	m := regexp.MustCompile(`(?m)^FAIL keeps_every_increment \(seed ([0-9]+) of 200, `).FindStringSubmatch(out)
+	if code != 1 || m == nil || !strings.Contains(out, "panic: two tasks of fifty increments left ") ||
+		!strings.Contains(out, "rerun: deox test -sched=seed:"+m[1]+" -target wasi/wasm32 "+race+"\n") {
+		t.Errorf("-sched=seeds:200: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "-sched=seeds:3", filepath.Join(std, "time")); code != 0 || !strings.Contains(out, "ok: ") {
+		t.Errorf("std/time under -sched=seeds:3: exit %d\n%s%s", code, out, errs)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "-sched=strict", race); code == 0 || !strings.Contains(errs, "-sched=strict watches a native run's foreign calls") {
+		t.Errorf("-sched=strict under wasi/wasm32: exit %d\n%s", code, errs)
 	}
 }
 
