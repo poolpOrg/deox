@@ -363,28 +363,41 @@ two words with the runtime's helpers where the C compiler has no
 halves. Test: mixedints.dx, offsettrap.dx and the 128-bit programs
 of <code>TestPrograms</code> built on the host with <code>-DDX_NO_INT128</code>, the same
 output and the same traps.</p>
-<p><em>First half.</em> Mixed comparisons, checked conversions, saturation and
-the bounds the non-trapping operations clamp to are computed in
-64-bit arithmetic when neither side is a 128-bit type, with the sign
-test for a signed side against <code>u64</code>, <code>uint</code> or <code>size</code>; and the
-hash's product is <code>dx_mul_fold</code>, whose <code>DX_NO_INT128</code> form multiplies
-32-bit halves into the same bits. Tested by <code>TestNarrowNeedsNo128</code>,
-a program of those operations whose generated C names no 128-bit
-type and which prints what SPEC §4.3 and §4.4 say, and by
-<code>TestMulFold</code> against Go's <code>bits.Mul64</code>, with and without
-<code>__int128</code>.</p>
-<p><em>The runtime.</em> Without <code>__int128</code> (a compiler that has none, or
-<code>-DDX_NO_INT128</code>) the runtime builds, and <code>DX_HAS_INT128</code> is what
-holds <code>dx_i128</code>, <code>dx_u128</code> and their helpers. Its own wide
-arithmetic, the float parser's rounding and the freestanding <code>fma</code>'s
-exact product, is <code>dx_w128</code>, two words, with or without the
-compiler's type. A program with no 128-bit integer builds and runs
-that way. Tested by <code>TestCoreIsFreestanding</code> and
-<code>TestFreestandingMath</code> built once more with <code>DX_NO_INT128</code> and
-<code>__int128</code> defined to a name nothing declares, and by
-<code>TestNarrowNeedsNo128</code>, whose program, the float parser included,
-prints the same built so. What is left is <code>i128</code> and <code>u128</code> as two
-words in the generated code.</p>
+<p><em>Done.</em> Without <code>__int128</code>, a compiler that has none or
+<code>-DDX_NO_INT128</code>, the runtime and the generated code build, and
+<code>i128</code> and <code>u128</code> are two words laid out and aligned as <code>__int128</code>
+is on a 64-bit target. The generated code never applies a C
+operator or cast to a 128-bit value: constants are <code>DX_I128_LIT</code>
+and <code>DX_U128_LIT</code>, which a static initializer holds, and the
+comparisons, bit operations, wrapping and checked arithmetic,
+division, shifts, conversions, hashing, <code>@bits</code> words, patterns,
+range loops and formatting are <code>dx_i128_</code> and <code>dx_u128_</code> functions
+(deox_core.h), which with <code>__int128</code> are its operators. A shift's
+count of any type goes through <code>DX_COUNT</code>. Mixed comparisons,
+checked conversions, saturation and the bounds the non-trapping
+operations clamp to are 64-bit arithmetic when neither side is a
+128-bit type, with a sign test for a signed side against <code>u64</code>,
+<code>uint</code> or <code>size</code>. The hash's product is <code>dx_mul_fold</code>, and the
+runtime's own wide arithmetic, the float parser's rounding and the
+freestanding <code>fma</code>'s exact product, is <code>dx_w128</code>, two words with or
+without the compiler's type. A conversion to a float rounds the top
+64 bits with the rest as a sticky bit, then scales exactly. Two
+things still need <code>__int128</code>: secrets of 128 bits (the barrier and
+the constant-time comparisons) and the LLVM backend's C side, which
+no 32-bit target uses before step 6.
+Tested by <code>TestProgramsWithoutInt128</code>: wide128.dx, mixedints.dx,
+offsettrap.dx, powers.dx, convert.dx, limits.dx, intops.dx,
+corners.dx, exactconst.dx, bits.dx, boolint.dx, ordinals.dx,
+backendsagree.dx, clayout.dx, bignum.dx and ciphers.dx, built with
+<code>DX_NO_INT128</code> and <code>__int128</code> defined to a name nothing declares,
+print what the build with <code>__int128</code> prints, with the same exits and
+traps, for each argument TestPrograms runs them with. Also by
+<code>TestWideOpsWithoutInt128</code>, a program of the operations those do
+not reach, a sticky bit's rounding to the floats among them; by
+<code>TestNarrowNeedsNo128</code>, whose program of mixed integers and float
+parsing names no 128-bit type; by <code>TestMulFold</code> against Go's
+<code>bits.Mul64</code>; and by <code>TestCoreIsFreestanding</code> and
+<code>TestFreestandingMath</code> built once more without <code>__int128</code>.</p>
 </li>
 <li><strong>Layout by pointer width,</strong> once the open question is answered.
 <code>types.LayoutOf</code> takes the target's <code>PointerBits</code>; <code>newGen</code>'s
