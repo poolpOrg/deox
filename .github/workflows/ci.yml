@@ -296,7 +296,7 @@ jobs:
             command -v "$tool"
           done
           venv="$RUNNER_TEMP/venv"
-          modules='import cryptography, cryptography_vectors, nacl, blake3, argon2, bcrypt, passlib, websockets, h2, hpack, httpx, zlib, pyarrow'
+          modules='import cryptography, cryptography_vectors, nacl, blake3, argon2, bcrypt, passlib, websockets, h2, hpack, httpx, zlib, pyarrow, aioquic'
           if ! "$venv/bin/python3" -I -c "$modules" 2> /dev/null; then
             rm -rf "$venv"
             python3 -m venv "$venv"
