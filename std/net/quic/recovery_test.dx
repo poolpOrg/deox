@@ -1,0 +1,384 @@
+// Loss recovery and congestion control: two machines over a link that
+// drops, duplicates, delays and reorders datagrams by a seed, with the
+// test's own clock, for two hundred seeds; and RFC 9002's cases as
+// named tests. A failing run says its seed: rerun it with
+// `lossy(seed, loss)` in a test of its own.
+
+import "crypto/x509"
+
+// xorshift64*: the link's randomness, from a seed.
+struct Prng {
+    s: u64
+}
+
+fn prng(seed: u64) -> Prng {
+    return Prng{ s: u64.wrapping_add(u64.wrapping_mul(seed, 0x9e3779b97f4a7c15), 1) }
+}
+
+fn (r: mut Prng) next() -> u64 {
+    r.s ^= r.s >> 12
+    r.s ^= r.s << 25
+    r.s ^= r.s >> 27
+    return u64.wrapping_mul(r.s, 0x2545f4914f6cdd1d)
+}
+
+// A number below n.
+fn (r: mut Prng) below(n: u64) -> u64 {
+    return r.next() % n
+}
+
+// A datagram on its way, and when it arrives.
+struct Hop {
+    at: int
+    to_server: bool
+    data: string
+}
+
+// What the link does to datagrams, in hundredths of a percent.
+struct Faults {
+    loss: u64
+    dup: u64
+    // A delay of latency, plus up to jitter more: datagrams overtake one
+    // another when it is wider than their spacing.
+    latency: int
+    jitter: int
+    // From and until when every datagram is lost: a black hole.
+    hole_from: int
+    hole_until: int
+    // Which datagram from the server to drop, counted from 1, and the
+    // client's: 0 for none.
+    drop_server_nth: u64
+    drop_client_nth: u64
+    // Drop every datagram from the server from this one on, until the
+    // first probe: a tail loss.
+    tail_from: u64
+}
+
+fn faults(loss: u64) -> Faults {
+    return Faults{ loss: loss, dup: 200, latency: 10000000, jitter: 8000000, hole_from: 0, hole_until: 0, drop_server_nth: 0, drop_client_nth: 0, tail_from: 0 }
+}
+
+fn clean() -> Faults {
+    let mut f = faults(0)
+    f.dup = 0
+    f.jitter = 0
+    return f
+}
+
+// Two ends over a lossy link.
+struct Net {
+    c: Machine
+    s: Machine
+    now: int
+    rng: Prng
+    f: Faults
+    wire: List[Hop]
+    from_server: u64
+    from_client: u64
+}
+
+fn ed25519_pki() -> Pki {
+    let seed = "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x20"
+    return pki(x509.ed25519_key(seed) or panic("an Ed25519 key"), "www.example.test", 30)
+}
+
+fn lossy_net(seed: u64, f: Faults, p: Pki) -> Net {
+    let mut roots = x509.pool()
+    roots.add(p.root)
+    let mut config = client_config("www.example.test", h3(), params())
+    config.roots = roots
+    let c = client_machine(config, limits(), system_random, "server:443", 0) or panic("the client")
+    let mut chain = List[x509.Certificate]()
+    chain.push(p.leaf.copy())
+    let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
+    let s = server_machine(sc, limits(), system_random, 0) or panic("the server")
+    return Net{ c: c, s: s, now: 0, rng: prng(seed), f: f, wire: List[Hop](), from_server: 0, from_client: 0 }
+}
+
+// A datagram onto the wire, as the faults have it.
+fn (n: mut Net) put(to_server: bool, data: string) {
+    if to_server { n.from_client += 1 } else { n.from_server += 1 }
+    let nth = if to_server { n.from_client } else { n.from_server }
+    if to_server && n.f.drop_client_nth == nth { return }
+    if !to_server && n.f.drop_server_nth == nth { return }
+    if !to_server && n.f.tail_from > 0 && nth >= n.f.tail_from && n.s.stats.ptos == 0 { return }
+    if n.now >= n.f.hole_from && n.now < n.f.hole_until { return }
+    if n.rng.below(10000) < n.f.loss { return }
+    let copies = if n.rng.below(10000) < n.f.dup { 2 } else { 1 }
+    for _ in 0..(copies as size) {
+        let jitter = if n.f.jitter > 0 { n.rng.below(n.f.jitter as u64) as int } else { 0 }
+        n.wire.push(Hop{ at: n.now + n.f.latency + jitter, to_server: to_server, data: data.copy() })
+    }
+}
+
+// One round: what is due arrives, what is ready goes. False when
+// nothing happened and the clock must move.
+fn (n: mut Net) step() -> bool {
+    let mut moved = false
+    let mut kept = List[Hop]()
+    let mut due = List[Hop]()
+    for h in n.wire {
+        if h.at <= n.now { due.push(h.copy()) } else { kept.push(h.copy()) }
+    }
+    n.wire = kept
+    for h in due {
+        moved = true
+        if h.to_server { n.s.feed(h.data, "client:5000", n.now) } else { n.c.feed(h.data, "server:443", n.now) }
+    }
+    while let Some((d, _)) = n.c.poll_send(n.now) {
+        n.put(true, d)
+        moved = true
+    }
+    while let Some((d, _)) = n.s.poll_send(n.now) {
+        n.put(false, d)
+        moved = true
+    }
+    return moved
+}
+
+// The clock to the next arrival or timeout of either end.
+fn (n: mut Net) advance() -> bool {
+    let mut t: int = 0
+    for h in n.wire {
+        if t == 0 || h.at < t { t = h.at }
+    }
+    if let Some(a) = n.c.next_timeout() {
+        if t == 0 || a < t { t = a }
+    }
+    if let Some(b) = n.s.next_timeout() {
+        if t == 0 || b < t { t = b }
+    }
+    if t == 0 { return false }
+    if t > n.now { n.now = t }
+    n.c.on_timeout(n.now)
+    n.s.on_timeout(n.now)
+    return true
+}
+
+// The transfer of the tests: the client sends size bytes on each of
+// streams streams, the server answers each with as many of its own.
+// Ok with the time it took; Err with what went wrong.
+fn (n: mut Net) transfer(streams: size, size: size, limit: int) -> Result[int, string] {
+    let mut ids = List[u64]()
+    let mut at_server = Map[u64, strbuf]()
+    let mut at_client = Map[u64, strbuf]()
+    let mut server_done = Set[u64]()
+    let mut client_done = Set[u64]()
+    let mut answered = Set[u64]()
+    while client_done.len() < streams || server_done.len() < streams {
+        if n.now > limit { return Err(f"not done after {limit / 1000000} ms: {client_done.len()} of {streams} streams back, {server_done.len()} at the server") }
+        if n.c.closing() || n.s.closing() { return Err(f"closed: the client {why(n.c)}, the server {why(n.s)}") }
+        if n.c.is_established() && ids.len() < streams {
+            while ids.len() < streams {
+                match n.c.open_stream(true) {
+                    Ok(id) => {
+                        n.c.write(id, pattern(id, size, false)) or panic("written")
+                        n.c.close_write(id) or panic("closed")
+                        ids.push(id)
+                    }
+                    Err(_) => break
+                }
+            }
+        }
+        let moved = n.step()
+        while let Some(e) = n.s.poll_event() {
+            match e {
+                Opened(id) => at_server.insert(id, strbuf())
+                _          => { }
+            }
+        }
+        for id in at_server.keys() {
+            if server_done.contains(id) { continue }
+            let mut sb = strbuf()
+            let ended = read_all(&n.s, id, &sb)
+            let mut acc = at_server.remove(id) or strbuf()
+            acc.push(sb.into_string())
+            at_server.insert(id, acc)
+            if ended { discard server_done.insert(id) }
+            if !answered.contains(id) {
+                n.s.write(id, pattern(id, size, true)) or panic("the server writes")
+                n.s.close_write(id) or panic("the server closes")
+                discard answered.insert(id)
+            }
+        }
+        while let Some(_) = n.c.poll_event() { }
+        for id in ids {
+            if client_done.contains(id) { continue }
+            let mut sb = strbuf()
+            let ended = read_all(&n.c, id, &sb)
+            let mut acc = at_client.remove(id) or strbuf()
+            acc.push(sb.into_string())
+            at_client.insert(id, acc)
+            if ended { discard client_done.insert(id) }
+        }
+        if !moved && !n.advance() { return Err("nothing more will happen") }
+    }
+    for id in ids {
+        let got_s = (at_server.remove(id) or strbuf()).into_string()
+        let got_c = (at_client.remove(id) or strbuf()).into_string()
+        if got_s != pattern(id, size, false) { return Err(f"stream {id} at the server: {got_s.len()} bytes, not what was sent") }
+        if got_c != pattern(id, size, true) { return Err(f"stream {id} at the client: {got_c.len()} bytes, not what was sent") }
+    }
+    return Ok(n.now)
+}
+
+// Why an end closed, for a person.
+fn why(m: Machine) -> string {
+    return match m.closure() {
+        Some(c) => match c {
+            Local(code, _, reason, _) => f"closed with {code_name(code)}: {reason}"
+            Peer(code, _, reason, _)  => f"was closed with {code_name(code)}: {reason}"
+            Idle                      => "timed out"
+            Reset                     => "was reset"
+        }
+        None    => "is open"
+    }
+}
+
+// One run of the lossy link: Err says what failed.
+fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
+    let mut n = lossy_net(seed, faults(loss), p)
+    match n.transfer(3, 12000, 300 * 1000000000) {
+        Ok(_)  => return Ok(n)
+        Err(e) => return Err(e)
+    }
+}
+
+@test fn transfers_complete_under_loss_duplication_and_reordering() {
+    let p = ed25519_pki()
+    let mut lost: u64 = 0
+    let mut ptos: u64 = 0
+    for seed in 1..(201 as u64) {
+        // 0 to 30 % lost, a seed for each.
+        let loss = (seed % 7) * 500
+        match lossy(seed, loss, p) {
+            Ok(n)  => {
+                lost += n.c.stats.lost_by_packets + n.c.stats.lost_by_time + n.s.stats.lost_by_packets + n.s.stats.lost_by_time
+                ptos += n.c.stats.ptos + n.s.stats.ptos
+            }
+            Err(e) => assert(false, f"seed {seed}, {loss / 100} % lost: {e}")
+        }
+    }
+    assert(lost > 0 && ptos > 0, f"losses were seen ({lost}) and probes sent ({ptos})")
+}
+
+@test fn a_clean_link_loses_nothing_and_grows_the_window() {
+    let mut n = lossy_net(1, clean(), ed25519_pki())
+    match n.transfer(4, 200000, 60 * 1000000000) {
+        Ok(_)  => { }
+        Err(e) => assert(false, e)
+    }
+    let st = n.s.stats
+    assert(st.lost_by_packets == 0 && st.lost_by_time == 0 && st.ptos == 0, f"nothing lost: {st.lost_by_packets} {st.lost_by_time} {st.ptos}")
+    assert(n.s.cc.window > initial_window(1200), f"slow start grew the window: {n.s.cc.window}")
+    // 20 ms of round trip, measured.
+    assert(n.s.rtt.min >= 20000000 && n.s.rtt.min < 30000000, f"min_rtt {n.s.rtt.min}")
+    assert(n.s.rtt.smoothed >= 20000000 && n.s.rtt.smoothed < 60000000, f"smoothed_rtt {n.s.rtt.smoothed}")
+}
+
+@test fn a_single_lost_packet_is_recovered_by_the_packet_threshold() {
+    // RFC 9002 §6.1.1: three later packets acknowledged declare it lost,
+    // before any timer.
+    let mut p = connected()
+    p.settle()
+    let id = p.c.open_stream(true) or panic("a stream")
+    let mut first = ""
+    let mut later = List[string]()
+    for k in 0..(5 as size) {
+        p.c.write(id, f"part {k};") or panic("written")
+        let (d, _) = p.c.poll_send(p.now) or panic("a packet")
+        if k == 0 { first = d } else { later.push(d) }
+    }
+    discard first
+    p.c.close_write(id) or panic("closed")
+    p.now += 1000000
+    for d in later { p.s.feed(d, "client:5000", p.now) }
+    p.exchange()
+    assert(p.c.stats.lost_by_packets == 1 && p.c.stats.lost_by_time == 0 && p.c.stats.ptos == 0, f"lost by packets: {p.c.stats.lost_by_packets}, by time {p.c.stats.lost_by_time}, probes {p.c.stats.ptos}")
+    assert(p.c.cc.ssthresh < 0xffffffffffffffff, "the loss ended slow start")
+    p.settle()
+    discard events(&p.s)
+    let mut sb = strbuf()
+    assert(read_all(&p.s, id, &sb), "the stream ended")
+    assert(sb.into_string() == "part 0;part 1;part 2;part 3;part 4;", "and is whole")
+}
+
+@test fn a_single_lost_packet_is_recovered_by_the_time_threshold() {
+    // RFC 9002 §6.1.2: with fewer than three after it acknowledged, a
+    // packet is lost 9/8 of a round trip after the next one.
+    let mut p = connected()
+    p.settle()
+    let id = p.c.open_stream(true) or panic("a stream")
+    p.c.write(id, "first ") or panic("written")
+    let (_, _) = p.c.poll_send(p.now) or panic("the first packet")
+    p.c.write(id, "second") or panic("written")
+    p.c.close_write(id) or panic("closed")
+    let (b, _) = p.c.poll_send(p.now) or panic("the second packet")
+    p.now += 5000000
+    p.s.feed(b, "client:5000", p.now)
+    p.run_until(fn(p: Pair) -> bool { return p.c.stats.lost_by_time > 0 }, 100)
+    assert(p.c.stats.lost_by_time == 1 && p.c.stats.lost_by_packets == 0, f"lost by time: {p.c.stats.lost_by_time}, by packets {p.c.stats.lost_by_packets}, probes {p.c.stats.ptos}")
+    p.settle()
+    discard events(&p.s)
+    let mut sb = strbuf()
+    assert(read_all(&p.s, id, &sb), "the stream ended")
+    assert(sb.into_string() == "first second", "and is whole")
+}
+
+@test fn a_tail_loss_is_recovered_by_the_probe_timeout() {
+    // RFC 9002 §6.2: the last packets lost, nothing after them to say
+    // so, the probe timeout sends again.
+    let mut f = clean()
+    f.tail_from = 30
+    let mut n = lossy_net(1, f, ed25519_pki())
+    match n.transfer(1, 60000, 60 * 1000000000) {
+        Ok(_)  => { }
+        Err(e) => assert(false, e)
+    }
+    assert(n.s.stats.ptos > 0, "a probe timeout fired")
+}
+
+@test fn persistent_congestion_collapses_the_window() {
+    // RFC 9002 §7.6: a black hole of four seconds mid-transfer.
+    let mut f = clean()
+    f.hole_from = 60000000
+    f.hole_until = 4000000000
+    let mut n = lossy_net(1, f, ed25519_pki())
+    match n.transfer(2, 300000, 120 * 1000000000) {
+        Ok(_)  => { }
+        Err(e) => assert(false, e)
+    }
+    assert(n.s.stats.persistent > 0, f"persistent congestion: {n.s.stats.persistent}, {n.s.stats.ptos} probes")
+}
+
+@test fn the_rtt_estimate_is_rfc_9002s() {
+    let mut r = rtt()
+    assert(r.smoothed == 333000000 && r.variance == 166500000 && r.pto() == 999000000, "before a sample")
+    r.sample(100000000, 0)
+    assert(r.min == 100000000 && r.smoothed == 100000000 && r.variance == 50000000, "the first sample")
+    // The ack delay comes off, unless it would go below min_rtt.
+    r.sample(140000000, 20000000)
+    assert(r.smoothed == (7 * 100000000 + 120000000) / 8, f"smoothed {r.smoothed}")
+    assert(r.variance == (3 * 50000000 + 20000000) / 4, f"rttvar {r.variance}")
+    r.sample(105000000, 20000000)
+    assert(r.latest == 105000000 && r.min == 100000000, "min_rtt kept")
+    let base = if r.latest > r.smoothed { r.latest } else { r.smoothed }
+    assert(r.loss_delay() == base * 9 / 8, "9/8 of the larger of latest_rtt and smoothed_rtt")
+}
+
+@test fn newreno_is_rfc_9002s() {
+    let mut c = newreno(1200)
+    assert(c.window == 12000 && initial_window(1500) == 14720 && initial_window(9000) == 18000, "the initial window")
+    c.on_acked(1200, 10)
+    assert(c.window == 13200, "slow start")
+    c.on_lost(20, 100)
+    assert(c.window == 6600 && c.ssthresh == 6600, "halved")
+    c.on_lost(50, 120)
+    assert(c.window == 6600, "once per round of losses")
+    c.on_acked(1200, 90)
+    assert(c.window == 6600, "no growth for what was sent before the loss")
+    for _ in 0..(6 as size) { c.on_acked(1100, 200) }
+    assert(c.window == 7800, f"congestion avoidance: a datagram a window: {c.window}")
+    c.on_persistent_congestion()
+    assert(c.window == 2400, "the minimum window")
+}

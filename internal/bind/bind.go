@@ -152,9 +152,11 @@ func decodeOrdered(dec *json.Decoder) (any, error) {
 }
 
 // files walks v in the order clang wrote it and gives each top-level
-// declaration of root the file its location is in.
-func files(root *node) map[*node]string {
+// declaration of root the file its location is in, and each file the
+// file that first included it.
+func files(root *node) (map[*node]string, map[string]string) {
 	out := map[*node]string{}
+	from := map[string]string{}
 	cur := ""
 	var walk func(v any)
 	walk = func(v any) {
@@ -168,6 +170,9 @@ func files(root *node) map[*node]string {
 				if k == "file" {
 					if s, ok := v.vals[i].(string); ok {
 						cur = s
+						if inc := v.obj("includedFrom"); inc != nil && from[s] == "" {
+							from[s] = inc.str("file")
+						}
 					}
 					continue
 				}
@@ -188,7 +193,7 @@ func files(root *node) map[*node]string {
 			}
 		}
 	}
-	return out
+	return out, from
 }
 
 type record struct {
@@ -270,6 +275,7 @@ type binder struct {
 	opts     Options
 	header   string
 	dir      string             // opts.Dir, absolute and ending in a separator
+	parts    map[string]bool    // the files of the header's own declarations (ours)
 	records  map[string]*record // by tag name: "struct x" and "union x"
 	enums    map[string]*enum   // by tag name, or the typedef's for an anonymous one
 	typedefs map[string]*typedef
@@ -300,8 +306,9 @@ func Bind(opts Options, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	args := append(append([]string{}, opts.Flags...), "-x", "c", "-fsyntax-only", "-Xclang", "-ast-dump=json", header)
+	args := append(append([]string{}, opts.Flags...), "-x", "c", "-fsyntax-only", "-Xclang", "-ast-dump=json", "-")
 	cmd := exec.Command(clang, args...)
+	cmd.Stdin = including(header)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -336,8 +343,37 @@ func Bind(opts Options, w io.Writer) error {
 	return b.write(w)
 }
 
+// holdsVector says whether a field of r is a SIMD vector, named
+// through typedefs or not.
+func (b *binder) holdsVector(r *record) bool {
+	for _, f := range r.fields {
+		t := f.typ
+		for i := 0; t != nil && t.kind == cTypedef && i < 64; i++ {
+			td := b.typedefs[t.name]
+			if td == nil {
+				break
+			}
+			t = td.typ
+		}
+		if t != nil && t.vector {
+			return true
+		}
+	}
+	return false
+}
+
+// including is a translation unit that includes the header, which
+// clang reads in its place: a header is not a main file, where
+// #pragma once does nothing, and GTK's gtk.h, included again from
+// within, would then undefine what its own headers check for.
+func including(header string) io.Reader {
+	return strings.NewReader("#include \"" + filepath.ToSlash(header) + "\"\n")
+}
+
 // ours says whether a file is one whose declarations are bound: the
-// header, the headers under a directory named after it, foo/ for
+// header, the pieces it includes that declare what it does (glibc's
+// bits/mathcalls.h for math.h, Apple's _stdlib.h for stdlib.h), the
+// headers under a directory named after it, foo/ for
 // foo.h, where a library keeps the rest, and those under opts.Dir.
 func (b *binder) ours(file string) bool {
 	if b.opts.All {
@@ -346,7 +382,7 @@ func (b *binder) ours(file string) bool {
 	if file == "" {
 		return false
 	}
-	if file == b.header {
+	if file == b.header || b.parts[file] {
 		return true
 	}
 	sub := strings.TrimSuffix(b.header, filepath.Ext(b.header)) + string(filepath.Separator)
@@ -358,7 +394,14 @@ func (b *binder) named(name string) bool {
 }
 
 func (b *binder) collect(root *node) {
-	where := files(root)
+	where, from := files(root)
+	b.parts = map[string]bool{}
+	own := filepath.Join(filepath.Dir(b.header), "_"+filepath.Base(b.header))
+	for file, inc := range from {
+		if inc == b.header && (file == own || strings.Contains(filepath.ToSlash(file), "/bits/")) {
+			b.parts[file] = true
+		}
+	}
 	anon := map[string]string{} // id of an anonymous tag -> the typedef that names it
 	for _, d := range root.inner() {
 		if d.str("kind") != "TypedefDecl" {
@@ -558,8 +601,10 @@ func (b *binder) record(d *node, anon map[string]string, file string, order int)
 // preprocessor expands it (expandMacros), or as a constant expression
 // over the others.
 func (b *binder) readMacros(clang, header string) error {
-	args := append(append([]string{}, b.opts.Flags...), "-x", "c", "-E", "-dD", header)
-	out, err := exec.Command(clang, args...).Output()
+	args := append(append([]string{}, b.opts.Flags...), "-x", "c", "-E", "-dD", "-")
+	cmd := exec.Command(clang, args...)
+	cmd.Stdin = including(header)
+	out, err := cmd.Output()
 	if err != nil {
 		return nil // the declarations are what matters
 	}
@@ -804,6 +849,53 @@ var builtins = map[string]string{
 	"short": "ffi.c_short", "unsigned short": "ffi.c_ushort", "int": "ffi.c_int", "unsigned int": "ffi.c_uint",
 	"long": "ffi.c_long", "unsigned long": "ffi.c_ulong", "long long": "ffi.c_longlong",
 	"unsigned long long": "ffi.c_ulonglong", "float": "ffi.c_float", "double": "ffi.c_double",
+	// The 16-bit floats (docs/f16.md, step 4). ARM's __fp16 is a
+	// storage format, an f16 in memory, which C never passes by value.
+	"_Float16": "f16", "__fp16": "f16", "__bf16": "bf16",
+}
+
+// holdsHalf reports whether t, by value, is a struct with a 16-bit
+// float in it: C passes one in vector registers, and the checker
+// refuses it by value in a C signature.
+func (b *binder) holdsHalf(t *cType, depth int) bool {
+	if t == nil || depth > 16 {
+		return false
+	}
+	switch t.kind {
+	case cBuiltin:
+		return builtins[t.name] == "f16" || builtins[t.name] == "bf16"
+	case cArray:
+		return b.holdsHalf(t.elem, depth+1)
+	case cTypedef:
+		if _, ok := ffiTypedefs[t.name]; ok {
+			return false
+		}
+		if td := b.typedefs[t.name]; td != nil {
+			if s := b.structOf(t); s != nil {
+				return b.holdsHalf(s, depth+1)
+			}
+			return b.holdsHalf(td.typ, depth+1)
+		}
+	case cTag:
+		r := b.records[t.tag+" "+t.name]
+		if r == nil || t.tag != "struct" {
+			return false
+		}
+		for _, f := range r.fields {
+			if b.holdsHalf(f.typ, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// halfStruct is the error for a struct holding a 16-bit float by value.
+func (b *binder) halfStruct(t *cType, what string) error {
+	if t == nil || b.structOf(t) == nil || !b.holdsHalf(t, 0) {
+		return nil
+	}
+	return fmt.Errorf("%s is %s, a struct with a 16-bit float in it, by value, which C passes in vector registers and deoxlang does not", what, t)
 }
 
 // typ is t in deoxlang, and queues what it names for writing. param
@@ -887,6 +979,11 @@ func (b *binder) typ(t *cType, param bool) (string, error) {
 		}
 		return "*mut " + inner, nil
 	case cArray:
+		if t.vector && param {
+			// C passes one in a vector register, which no deoxlang
+			// type is: in a struct it is its elements, at C's offsets.
+			return "", fmt.Errorf("a SIMD vector of %d elements is passed in a vector register, which deoxlang has no type for", t.n)
+		}
 		if param || t.n < 0 {
 			return b.typ(&cType{kind: cPointer, elem: t.elem}, param)
 		}
@@ -1058,6 +1155,9 @@ func (b *binder) function(f *function) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if err := b.halfStruct(p.typ, fmt.Sprintf("parameter %d", i+1)); err != nil {
+			return "", err
+		}
 		name := safeName(p.name)
 		if p.name == "" || p.name == "_" || used[name] {
 			name = fmt.Sprintf("a%d", i)
@@ -1071,6 +1171,9 @@ func (b *binder) function(f *function) (string, error) {
 	s := fmt.Sprintf("%sextern \"c\" fn %s(%s)", b.pub(), f.name, strings.Join(ps, ", "))
 	r, err := b.typ(f.result, false)
 	if err != nil {
+		return "", err
+	}
+	if err := b.halfStruct(f.result, "its result"); err != nil {
 		return "", err
 	}
 	if r != "" {
@@ -1249,7 +1352,8 @@ func (b *binder) definition(key string) (string, int, error) {
 			// C places every field at the next byte, as @packed does.
 			attrs = "@c @packed "
 		}
-		if r.raise {
+		if r.raise || r.align > 1 && b.holdsVector(r) {
+			// A vector is its elements here, less aligned than C's.
 			attrs += fmt.Sprintf("@align(%d) ", r.align)
 		}
 		if r.known {

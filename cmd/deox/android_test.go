@@ -54,6 +54,7 @@ func TestAndroidExamples(t *testing.T) {
 			}
 			t.Run(tg+"/"+strings.TrimSuffix(name, ".dx"), func(t *testing.T) {
 				t.Parallel()
+				skipGTKExample(t, name, tg)
 				src, _ := filepath.Abs(filepath.Join("../../examples", name))
 				for _, l := range exampleLibs(t, std, src) {
 					if l != "m" && l != "z" && l != "dl" {

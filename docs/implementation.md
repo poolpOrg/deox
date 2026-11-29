@@ -231,7 +231,9 @@ changes the errors spell out when there is one change to make (`let
 mut` for `var` and for a bare `mut`, `let mut` for a `let` that is
 assigned, `&` on a mut argument, an unused import removed), checking
 again until nothing is left to fix;
-`-n` lists and `-d` diffs. `deox completion bash|zsh|fish` prints a
+`-n` lists and `-d` diffs; `deox fix -effects` writes on `pub` functions
+the checked effects the checker infers, and `deox check -why noalloc
+PATH NAME` prints the tree of what breaks one. `deox completion bash|zsh|fish` prints a
 completion script.
 
 ## Debugging and profiling

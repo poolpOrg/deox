@@ -1,0 +1,83 @@
+// bench/dot over portable vectors (docs/simd.md): eight lanes at a
+// time, each 16-bit lane widened to f32, which is exact. As the scalar
+// program, the dot product of two vectors of 4096 numbers, stored as
+// f16, bf16 and f32 and computed in f32 (docs/f16.md, step 6). Each element is
+// k/64 for an integer k in -63..63, so it is exact in all three types,
+// every product is exact in f32, and so is every partial sum, whatever
+// the order: each language's total is the same. Each repetition
+// negates one element of a, so no compiler hoists the products out of
+// the loop.
+import "os"
+import "strings"
+
+const N: size = 4096
+
+fn noise(seed: u64) -> List[f32] {
+    let mut s = seed
+    let mut out = List[f32].with_capacity(N)
+    for _ in 0..N {
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        out.push((((s >> 33) % 127) as f32 - 63.0) / 64.0)
+    }
+    return out
+}
+
+fn dot_f16(a: []f16, b: []f16) -> f32 {
+    let mut acc = Simd[f32, 8].splat(0.0)
+    let mut i: size = 0
+    while i < a.len() {
+        acc += (Simd[f16, 8].load(a, i) as Simd[f32, 8]) * (Simd[f16, 8].load(b, i) as Simd[f32, 8])
+        i += 8
+    }
+    return acc.reduce_sum()
+}
+
+fn dot_bf16(a: []bf16, b: []bf16) -> f32 {
+    let mut acc = Simd[f32, 8].splat(0.0)
+    let mut i: size = 0
+    while i < a.len() {
+        acc += (Simd[bf16, 8].load(a, i) as Simd[f32, 8]) * (Simd[bf16, 8].load(b, i) as Simd[f32, 8])
+        i += 8
+    }
+    return acc.reduce_sum()
+}
+
+fn dot_f32(a: []f32, b: []f32) -> f32 {
+    let mut acc = Simd[f32, 8].splat(0.0)
+    let mut i: size = 0
+    while i < a.len() {
+        acc += Simd[f32, 8].load(a, i) * Simd[f32, 8].load(b, i)
+        i += 8
+    }
+    return acc.reduce_sum()
+}
+
+fn main() {
+    let args = os.args()
+    let reps = (strings.parse_int(args.get(1) or "100000") or 100000) as size
+    let mut a32 = noise(1)
+    let b32 = noise(2)
+    let mut a16 = List[f16].with_capacity(N)
+    let mut b16 = List[f16].with_capacity(N)
+    let mut abf = List[bf16].with_capacity(N)
+    let mut bbf = List[bf16].with_capacity(N)
+    for i in 0..N {
+        a16.push(a32[i] as f16)
+        b16.push(b32[i] as f16)
+        abf.push(a32[i] as bf16)
+        bbf.push(b32[i] as bf16)
+    }
+    let mut t16: i64 = 0
+    let mut tbf: i64 = 0
+    let mut t32: i64 = 0
+    for r in 0..reps {
+        let j = r % N
+        a16[j] = -a16[j]
+        abf[j] = -abf[j]
+        a32[j] = -a32[j]
+        t16 += (dot_f16(a16[..], b16[..]) * 4096.0) as i64
+        tbf += (dot_bf16(abf[..], bbf[..]) * 4096.0) as i64
+        t32 += (dot_f32(a32[..], b32[..]) * 4096.0) as i64
+    }
+    print(f"dot {N} x {reps}: f16 {t16} bf16 {tbf} f32 {t32}")
+}

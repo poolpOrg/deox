@@ -362,10 +362,13 @@ void dx_wg_free(dx_wg *w);
  * closed when it is cancelled or ends. A node made by a task of another
  * scope is that scope's child: cancelling a node cancels its children,
  * from the root down, through the links the runtime keeps, and a child
- * made in a cancelled scope is cancelled at once. dx_scope_end takes a
- * node out of its parent's children and closes its stop. */
+ * made in a cancelled scope is cancelled at once. dx_scope_child makes
+ * a node under a given parent, or a root for NULL: std/context's tree
+ * is one of such nodes. dx_scope_end takes a node out of its parent's
+ * children and closes its stop. */
 typedef struct dx_scope dx_scope;
 dx_scope *dx_scope_new(dx_size stop_elem);
+dx_scope *dx_scope_child(dx_scope *parent, dx_size stop_elem);
 bool dx_scope_cancel(dx_scope *s, int reason);
 int dx_scope_reason(dx_scope *s);
 int64_t dx_scope_deadline(dx_scope *s);

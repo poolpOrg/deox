@@ -50,6 +50,7 @@ type Gen struct {
 	bridge      bool                 // the LLVM backend: user functions are IR, this unit bridges to them
 	ll          *llGen
 	callbacks   map[*fnInst]string         // C-callable trampolines by target
+	halfABI     bool                       // a 16-bit float crosses into C by value (halfabi.go)
 	packedFns   map[*ast.FuncDecl]bool     // llKeepsInC's answers
 	gpuModules  map[*types.Func]*gpuModule // each kernel's SPIR-V, or why there is none (kernel.go)
 	plainThunks map[*fnInst]string         // closure code of named functions used as values
@@ -105,9 +106,12 @@ type Gen struct {
 	// their initialisers evaluate to, nil for one that is not constant.
 	valueDecls   map[*types.Var]*ast.ValueDecl
 	constGlobals map[*types.Var]*constVal
-	seeded       bool   // bridge mode: the entry package's functions are queued; later instances come from bodies
-	initFn       string // the globals initialiser, "" when there are none
-	shallow      bool   // emitting a shallow drop: skip candidate children
+	// litGlobals are the read-only objects holding the values of
+	// literals converted by from_literal, "" for one that has none.
+	litGlobals map[*checker.Literal]string
+	seeded     bool   // bridge mode: the entry package's functions are queued; later instances come from bodies
+	initFn     string // the globals initialiser, "" when there are none
+	shallow    bool   // emitting a shallow drop: skip candidate children
 	// structuralTop makes the next Named drop skip the type's own drop
 	// method, for the receiver inside that method.
 	structuralTop bool
@@ -581,6 +585,9 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	g.emitFuzz(out)
 	g.emitInits(out)
 	out.WriteString("\nstatic void dx_main_task(void *arg) {\n\t(void)arg;\n")
+	// The package's directory, for a runner that cannot start the test
+	// in it: the iOS simulator's (internal/testrun/ios.go).
+	out.WriteString("\t{\n\t\tconst char *dir = getenv(\"DEOX_TEST_DIR\");\n\t\tif (dir != NULL && *dir != 0 && chdir(dir) != 0) {\n\t\t\tfprintf(stderr, \"cannot enter %s: %s\\n\", dir, strerror(errno));\n\t\t\tdx_exit_code = 2;\n\t\t\treturn;\n\t\t}\n\t}\n")
 	g.callInits(out)
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s\\n\", dx_test_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-seeds\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s %d\\n\", dx_test_names[i], dx_test_seeds[i]);\n\t\treturn;\n\t}\n")
@@ -696,6 +703,13 @@ func (g *Gen) emitTestMainNoTasks(out *strings.Builder, tests []*types.Func) {
 		fmt.Fprintf(out, " \"%s\",", t.Name())
 	}
 	out.WriteString(" NULL };\n")
+	// What @test(seeds: N) asks, as text, for --list-seeds
+	// (docs/simulation.md): this main has no printf.
+	out.WriteString("static const char *dx_test_seeds[] = {")
+	for _, t := range tests {
+		fmt.Fprintf(out, " \" %d\",", g.info.TestSeeds[t])
+	}
+	out.WriteString(" NULL };\n")
 	out.WriteString(`static bool dx_test_eq(const char *a, const char *b) {
 	while (*a != 0 && *a == *b) {
 		a++;
@@ -740,10 +754,21 @@ static int dx_run_test(const char *name) {
 		for (int i = 0; dx_test_names[i]; i++) dx_test_say(0, dx_test_names[i], "");
 		return 0;
 	}
+	if (argc == 2 && dx_test_eq(argv[1], "--list-seeds")) {
+		for (int i = 0; dx_test_names[i]; i++) {
+			dx_sb sb = dx_sb_new();
+			dx_sb_push_bytes(&sb, dx_test_names[i], dx_test_len(dx_test_names[i]));
+			dx_sb_push_bytes(&sb, dx_test_seeds[i], dx_test_len(dx_test_seeds[i]));
+			dx_string s = dx_sb_into_string(&sb);
+			dx_print(s);
+			dx_str_drop(s);
+		}
+		return 0;
+	}
 	if (argc == 3 && dx_test_eq(argv[1], "--run")) return dx_run_test(argv[2]);
 	/* No benches and no fuzzing here: they need the hosted runtime. */
 	if (argc == 2 && (dx_test_eq(argv[1], "--list-benches") || dx_test_eq(argv[1], "--list-fuzz"))) return 0;
-	dx_test_say(1, "usage: --list | --run NAME", "");
+	dx_test_say(1, "usage: --list | --list-seeds | --run NAME", "");
 	return 2;
 }
 `)
@@ -1102,6 +1127,13 @@ func (g *Gen) typeKey(t types.Type) string { return types.KeyString(t) }
 
 // ensureType emits a definition for a composite type and returns its name.
 func (g *Gen) ensureType(t types.Type) string {
+	// An array of secrets is the C type of the array of what they wrap,
+	// so that a public array converts to it (docs/secrets.md).
+	if a, ok := t.(*types.Array); ok {
+		if e := types.SecretElem(a.Elem); e != nil {
+			t = &types.Array{Len: a.Len, LenParam: a.LenParam, Elem: e}
+		}
+	}
 	key := g.typeKey(t)
 	if name, ok := g.typeNames[key]; ok {
 		if !g.typeDone[key] && !g.typeActive[key] {
@@ -1203,12 +1235,12 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 		if x.Extern != "" {
 			// A C function pointer. The typedef replaces the forward
 			// struct declaration the name already received.
-			fmt.Fprintf(&sb, "typedef %s (*%s_fp)(", g.resultCType(x), name)
+			fmt.Fprintf(&sb, "typedef %s (*%s_fp)(", g.resultCABIType(x), name)
 			for i, p := range x.Params {
 				if i > 0 {
 					sb.WriteString(", ")
 				}
-				sb.WriteString(g.cType(p.Type))
+				sb.WriteString(g.cABIType(p.Type))
 			}
 			if len(x.Params) == 0 {
 				sb.WriteString("void")
@@ -1230,16 +1262,18 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 				ct := g.cType(p.Type)
 				fields = append(fields, fmt.Sprintf(" %s a%d;", ct, i))
 				params = append(params, fmt.Sprintf(", %s a%d", ct, i))
-				args = append(args, fmt.Sprintf("a->a%d", i))
+				args = append(args, toCABI(p.Type, fmt.Sprintf("a->a%d", i)))
 			}
 			rt := g.resultCType(x)
 			assign, ret := "", ""
+			call := fmt.Sprintf("a->fp(%s)", strings.Join(args, ", "))
 			if x.Result != nil {
 				fields = append(fields, fmt.Sprintf(" %s r;", rt))
 				assign, ret = "a->r = ", " return a.r;"
+				call = fromCABI(x.Result, call)
 			}
 			fmt.Fprintf(&sb, "struct %s_args { %s_fp fp;%s };\n", name, name, strings.Join(fields, ""))
-			fmt.Fprintf(&sb, "static void %s_thunk(void *p) { struct %s_args *a = p; %sa->fp(%s); }\n", name, name, assign, strings.Join(args, ", "))
+			fmt.Fprintf(&sb, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s; }\n", name, name, assign, call)
 			var inits []string
 			for i := range x.Params {
 				inits = append(inits, fmt.Sprintf(", a%d", i))
@@ -2065,7 +2099,7 @@ func (g *Gen) externSignature(inst *fnInst) string {
 	sig := inst.sig
 	var params []string
 	for _, p := range sig.Params {
-		params = append(params, g.cType(p.Type))
+		params = append(params, g.cABIType(p.Type))
 	}
 	if len(params) == 0 {
 		params = []string{"void"}
@@ -2073,7 +2107,7 @@ func (g *Gen) externSignature(inst *fnInst) string {
 	if sig.Variadic {
 		params = append(params, "...")
 	}
-	return fmt.Sprintf("%s %s(%s)", g.resultCType(sig), inst.name, strings.Join(params, ", "))
+	return fmt.Sprintf("%s %s(%s)", g.resultCABIType(sig), inst.name, strings.Join(params, ", "))
 }
 
 // Links returns the libraries every package asked to link against.
@@ -2818,6 +2852,12 @@ func (g *Gen) emitGlobals() {
 		// Not among the forward declarations: a variable of a struct
 		// type that is not complete yet is an error in ISO C when its
 		// linkage is internal, and clang says so.
+		if vd.Value != nil && !strings.Contains(attrs, "used") {
+			// The value lives until the process exits. A static that
+			// nothing reads would lose its store to the C compiler,
+			// and what the initialiser allocated would leak.
+			attrs += " __attribute__((used))"
+		}
 		fmt.Fprintf(&g.vars, "%s%s %s%s;\n", link, g.cType(v.Type), name, attrs)
 		if vd.Value == nil {
 			continue

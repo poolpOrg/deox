@@ -64,19 +64,19 @@ fn sbox_by_definition(b: u32) -> u32 {
     for b in 0..256 as u32 {
         let want = sbox_by_definition(b)
         let word = b | ((b ^ 0xFF) << 8) | (((b + 1) & 0xFF) << 16) | (((b * 7) & 0xFF) << 24)
-        let got = sub_word(word)
+        let got = declassify(sub_word(word))
         assert(got & 0xFF == want, f"S-box of {b}: {got & 0xFF}, not {want}")
         assert((got >> 8) & 0xFF == sbox_by_definition(b ^ 0xFF), f"S-box of {b ^ 0xFF} in the second byte")
         assert((got >> 16) & 0xFF == sbox_by_definition((b + 1) & 0xFF), f"S-box of {(b + 1) & 0xFF} in the third byte")
         assert(got >> 24 == sbox_by_definition((b * 7) & 0xFF), f"S-box of {(b * 7) & 0xFF} in the fourth byte")
         // The inverse circuit undoes it.
-        let mut q = [8]u64{}
+        let mut q = [8]Secret[u64]{}
         q[0] = word as u64 | (word as u64 << 32)
         ortho(&q)
         sbox(&q)
         inv_sbox(&q)
         ortho(&q)
-        assert(q[0] == word as u64 | (word as u64 << 32), f"the inverse S-box on {b}")
+        assert(declassify(q[0]) == word as u64 | (word as u64 << 32), f"the inverse S-box on {b}")
     }
 }
 
@@ -396,4 +396,51 @@ fn check_cbc(name: string, lines: []string) {
 @bench fn key_schedule_256(n: int) {
     let key = noise(1, 32)
     for _ in 0..n { discard new(key) }
+}
+
+// The time of a block does not depend on the key, of any length, nor
+// on the block (deox test -ct).
+@ct_test(32)
+fn encrypt_takes_the_same_time_whatever_the_key(key: string) -> Result[(), Error] {
+    let c = new(key)?
+    discard c.encrypt_block("sixteen bytes!!!")?
+    return Ok
+}
+
+@ct_test(16)
+fn new_takes_the_same_time_whatever_the_key_128(key: string) -> Result[(), Error] {
+    discard new(key)?
+    return Ok
+}
+
+@ct_test(16)
+fn encrypt_takes_the_same_time_whatever_the_block(block: string) -> Result[(), Error] {
+    let c = new("a key of thirty-two bytes, fixed")?
+    discard c.encrypt_block(block)?
+    return Ok
+}
+
+@ct_test(16)
+fn decrypt_takes_the_same_time_whatever_the_block(block: string) -> Result[(), Error] {
+    let c = new("a key of thirty-two bytes, fixed")?
+    discard c.decrypt_block(block)?
+    return Ok
+}
+
+@ct_test(100)
+fn ctr_takes_the_same_time_whatever_the_data(data: string) -> Result[(), Error] {
+    discard ctr("a key of thirty-two bytes, fixed", "sixteen bytes!!!", data)?
+    return Ok
+}
+
+// Nor CBC decryption and the removal of the padding on the plaintext.
+// The ciphertext is a valid one: a random one has right padding one
+// time in 256, an outcome that is visible and not promised to be
+// hidden, and the test would measure that.
+@ct_test(63)
+fn cbc_decrypt_takes_the_same_time_whatever_the_plaintext(plaintext: string) -> Result[(), Error] {
+    let c = new("a key of thirty-two bytes, fixed")?
+    let ct = c.cbc_encrypt("sixteen bytes!!!", plaintext)?
+    discard c.cbc_decrypt("sixteen bytes!!!", ct)?
+    return Ok
 }

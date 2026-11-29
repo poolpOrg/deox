@@ -1,11 +1,12 @@
 # Checked effects: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 7 of "How it
-would be built", the attributes with the inference of `@noblock`,
-`@noalloc`, `@nopanic` and `@realtime`, the sanitizer, generics,
-function values and interfaces, and foreign functions, are done, and
-their *Done* paragraphs say what was built and how it is tested;
-steps 8 and 9 are not built. It is
+Status: built. The nine steps of "How it would be built" are done,
+and their *Done* paragraphs say what was built and how it is tested:
+the attributes with the inference of `@noblock`, `@noalloc`,
+`@nopanic` and `@realtime`, the sanitizer, generics, function values
+and interfaces, foreign functions, `deox check -why` with `deox fix
+-effects`, and the standard library's computation packages annotated.
+The open questions below remain open. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -629,12 +630,56 @@ Each step stands alone, with its own test:
 8. **`deox check -why` and `deox fix -effects`.** In cmd/deox. Test:
    cmd/deox's CLI tests print the tree for a fixture and write the
    attributes a package's `pub` functions could carry.
+
+   *Done.* The effects pass keeps what it judged of each function in
+   `Info.EffectSteps`, the operations that break an effect and the
+   calls of the package's functions in the order written, and the file
+   of each in `Info.FuncFiles`. `deox check -why EFFECT PATH NAME`
+   (`cmd/deox/effectscmd.go`) checks the package, finds `NAME`, a
+   function or `Type.method`, and prints the tree: the function at its
+   declaration, under it each call of a function of the package that
+   does not keep the effect, at the call, and each operation that
+   breaks it, at its line, with what it does. A function that keeps
+   the effect says so, and one that is not there is named with those
+   that are. A call of another package's function is a leaf, the
+   undeclared callee named, as the error names it. `deox fix -effects`
+   writes, on its own line before each `pub` function with a body
+   outside the test files, the strongest effects inference finds and
+   the declaration does not say, `@realtime`, or `@nopanic` or
+   `@noalloc` and `@noblock`, at the declaration's indentation; `-n`
+   and `-d` list and diff as for `deox fix`. Tested by
+   `TestEffectsCommands` in cmd/deox: the tree of a renderer that
+   pushes through a helper and joins strings, a function that keeps
+   `@noalloc`, an effect that is not one refused; the three attributes
+   written on three `pub` functions and none on the private one, what
+   is written checking, and a second run with nothing to do.
 9. **The standard library annotated.** The computation packages
    (`sha256`, `chacha20`, `poly1305`, `curve25519`, `binary`,
    `zstd`'s decoder core) carry the effects they keep, and a
    freestanding interrupt handler uses them. Test: `TestFreestanding`
    (cmd/deox) gains a handler marked `@nopanic @noblock`, called from
    the host's C, with its reported stack bound.
+
+   *Done.* `deox fix -effects` wrote what inference finds on the `pub`
+   functions of std/crypto/sha256 (`new` and `new224` `@realtime`, the
+   `Hasher`'s `update`, `write` and `sum_into` `@noalloc @noblock`),
+   chacha20, poly1305, curve25519 (its point arithmetic `@realtime`,
+   the scalar functions `@noalloc @noblock`) and compress/zstd; a second
+   run finds nothing more. std/encoding/binary is builtins, declared
+   since step 2, and zstd's decoder core is private, where inference
+   needs no attribute: what is written is what its `pub` functions
+   keep. Few are `@nopanic`, since most of this code indexes with what
+   the bounds pass cannot prove and adds with `+`, which is the first
+   open question below. An exported `@nopanic` function's stack bound
+   is `cgen.StackBounds`, which a freestanding `deox build` prints on
+   standard error: `deox: on_tick is @nopanic and checks no stack: it
+   and its calls use at most N bytes below its caller`. Tested by
+   `TestFreestanding`: `prog.dx` exports `on_tick`, `@nopanic
+   @noblock`, which calls sha256's `@realtime` `new` and `block_size`;
+   the host calls it through a weak symbol before `dx_start`, as an
+   interrupt may come before the program starts, and prints
+   `irq 78`; the test reads the bound the build reported. The
+   annotated packages' tests pass, under `-effects` too.
 
 ## Open questions
 

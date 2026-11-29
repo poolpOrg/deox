@@ -183,7 +183,9 @@ whose value the compiler must compute when the program is built, by
 running the functions it calls (docs/consteval.md): it is read-only
 static data, and what keeps the compiler from computing it is an error
 that says why (SPEC §8). It has a value written; `const mut` is
-refused with the `let mut` that replaces it. Every task can reach them: a `let` must be shareable, so not a
+refused with the `let mut` that replaces it. `const _ = check(...)`
+is a check made when the program is built, whose panic is a build
+error. Every task can reach them: a `let` must be shareable, so not a
 `ref mut` nor anything that holds one, and a `mut` trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so `fn u64() -> u64` is allowed and hides
@@ -219,6 +221,8 @@ bool  rune  string  bytes  strbuf
 never            // no value: the type of return, break, continue, panic(...)
 
 [4]u8            // fixed array, length is part of the type
+[block_size]u8   // the length a const of an integer type, computed by the compiler,
+                 // of this package or another, [sizes.block]u8 (SPEC §4.2)
 []u8             // slice: a borrow of contiguous elements; a[..] borrows all of a,
                  // and an array or a List passed to a []T parameter is borrowed so.
                  // A parameter, a local or a `-> borrow []T` result may be a slice;
@@ -1494,8 +1498,9 @@ print it, in plain notation when its exponent is between -4 and 20 and
 with `e` otherwise; `NaN`, `+Inf` and `-Inf` are spelled so. With
 `.prec`, rounding is to nearest, ties to even. (Implementation status:
 not yet. A float prints as C's `%g`, six significant digits, so
-`{1.0 / 3.0}` is `0.333333` and does not read back; NaN and the
-infinities are spelled as the C library spells them.)
+`{1.0 / 3.0}` is `0.333333` and does not read back; the infinities are
+`inf` and `-inf`, and every NaN is `nan`, whatever its sign, which is
+the target's and not the program's.)
 
 ## 19b. Command literals
 

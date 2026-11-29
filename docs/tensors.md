@@ -503,6 +503,31 @@ Each step stands alone, with its own test:
    converting a block of lanes at a time. Test: round trips over every
    bit pattern of `f16`; `matmul` of f16 inputs equal to the `f32`
    product of their conversions.
+
+   *Done.* `Tensor[f16]` and `Tensor[bf16]` needed nothing of their
+   own, since `numeric` holds both and every generic method computes
+   on them as the scalar does, widened and rounded per operation. What
+   is new is in kernels.dx: `widen_f16` and `widen_bf16` load eight
+   lanes and convert them with `as Simd[f32, 8]`, `narrow_f16` and
+   `narrow_bf16` the other way, the tail as the scalar `as`. `to[U]()`
+   takes them between `f32` and either format, through a `match type
+   U` inside the `match type T`. `matmul`, `sum`, `max` and `softmax`
+   along the last axis widen their operands once, call the `f32`
+   kernel, and round each result once, so a `matmul` is the `f32`
+   product of its operands' conversions, by construction, and a `sum`
+   is rounded once rather than at each addition as the scalar loop
+   would; the cost is an `f32` copy of the operands, small beside the
+   `m * k * n` of a product. Tested by std/tensor/half_test.dx: every
+   bit pattern of `f16` and of `bf16` to `f32` and back, each lane bit
+   for bit the scalar's, a NaN as a NaN; every point halfway between
+   neighbouring `f16`s and the `f32`s beside it, a sample of `bf16`'s,
+   narrowed as the scalar narrows; `matmul` of both formats, by a
+   matrix and by a vector, for the step 4 shapes, `sum`, `max` and
+   `softmax` against the `f32` kernels of the conversions; and a
+   `max` past NaNs. ok/tensorkernels.dx gains checksums of an `f16`
+   and a `bf16` product and of the conversions, which `TestPrograms`,
+   `TestLLVMBackend`, both forms of `TestSimdLowerings` and
+   `TestCrossBuildRuns` compare. SPEC §8.2 says so.
 7. **`examples/llama`.** The GGUF reader, the model, the tokenizer and
    the sampler, with an expected output in internal/cgen/cgen_test.go.
    Test: a GGUF of a tiny model with weights from a fixed seed, written
@@ -512,12 +537,70 @@ Each step stands alone, with its own test:
    tokens equal; the same model with Q8_0 weights, its tokens equal to
    llama.cpp's when `llama-cli` is installed and skipped, saying so,
    when it is not.
+
+   *Done.* examples/llama is five files: gguf.dx reads the header, the
+   keys and values and the tensor table, every count checked against
+   the file's length; weights.dx reads F32 and F16 tensors into a
+   `Tensor[f32]`, F16 through `f16.from_bits` now that #79 gives the
+   type, and keeps Q8_0 ones quantized, whose matrix-vector product
+   quantizes its input to Q8_0 too and sums each block's products as
+   integers, as llama.cpp's CPU does; model.dx is RMSNorm, rotary
+   positions on adjacent pairs (llama.cpp's for this architecture),
+   attention over grouped key heads with a cache, and SwiGLU, each
+   matrix by a vector through `Tensor.matmul`; bpe.dx is GPT-2's
+   byte-level BPE, its split into words written out by hand for ASCII,
+   a byte past ASCII taken for a letter; main.dx samples greedily, or
+   from the softmax over `-temp` with `-seed`, and stops at the end of
+   text or of the context. It prints the prompt's tokens, the tokens
+   it made and their text with the bytes that are not printable
+   escaped, and with `-logits` every step's logits. Tested by
+   `TestLlama` (internal/cgen/llama_test.go), over a model of two
+   layers, an embedding of 64, four heads over two key heads and a
+   vocabulary of 295, written by llamaGGUF from a fixed seed, its
+   embeddings in F16: the greedy output under both backends is
+   `llamaWant` in cgen_test.go, and the Q8_0 model's `llamaQ8Want`;
+   the logits within 1e-4 of testdata/llama_ref.py's, Python in `f64`
+   with nothing past its standard library (7e-6 apart on arm64), and
+   the tokens equal; breaking the sign of the rotation fails it. The
+   Q8_0 model is held to llama.cpp's `llama-completion` or
+   `llama-cli`, with an `f32` cache of keys and values, on the CPU and
+   without flash attention, and skipped, saying so, when neither is
+   installed or the `llama-cli` is one that only chats. Against
+   llama.cpp at ad6c668 its sixteen tokens are equal, and so are the
+   F32 model's; with flash attention on, llama.cpp's default on the
+   CPU, the Q8_0 model's sixth token differs, its softmax summed in
+   another order picking the other side of a near tie. The Q8_0
+   model is not held to Python: the reference's activations, in
+   `f64`, round to other integers than the example's `f32` ones at a
+   few places, which changes the logits by a few hundredths and soon
+   the tokens.
 8. **Binding llama.cpp.** `examples/llamacpp`, `import "llama.h"`
    (§9) with `link "llama"`, an owned model and context whose `drop`
    frees them, and generation of a few tokens. Test: skipped, saying
    so, when the header is not found; otherwise the greedy tokens of
    step 7's model equal the example's. What `deox bind` cannot bind in
    `llama.h` is listed here when it is done.
+
+   *Done.* examples/llamacpp is one file: `import "llama.h"` bound when
+   it is checked, `link "llama"`, a `Model` and a `Context` that own
+   llama.cpp's pointers and free them in `drop`, the context made after
+   the model so that it is dropped first. It loads on the CPU, makes a
+   context without flash attention and with an `f32` cache of keys and
+   values, tokenizes with the special tokens, decodes the prompt as one
+   batch and each token after it alone, takes the greatest logit, and
+   prints examples/llama's three lines. Tested by `TestLlamaCpp`
+   (internal/cgen/llamacpp_test.go) on step 7's two models under both
+   backends: the prompt's tokens and the greedy tokens are `llamaWant`
+   and `llamaQ8Want`, examples/llama's, against llama.cpp ad6c668; it
+   is skipped, saying so, when clang does not find `llama.h`, looking
+   in Homebrew's prefix on macOS as TestGrid does. `deox bind` binds
+   239 of `llama.h`'s functions; what it cannot bind is left opaque or
+   out: `llama_model_kv_override`, whose value is an anonymous union
+   (used through pointers), `ggml_opt_optimizer_params`, whose `adamw`
+   is an anonymous struct, and so `llama_opt_init`, which takes it by
+   value. The `ggml_type` constants are not bound, since `llama.h`
+   uses the type and not its values: the example writes
+   `GGML_TYPE_F32` as `0`.
 
 ## Open questions
 

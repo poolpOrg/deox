@@ -29,7 +29,7 @@ static inline dx_int dx_rt_local_offset(dx_int secs) {
 int dx_rt_append(dx_string path, int *fd_out);
 int dx_rt_bind_udp(dx_string addr, int *fd_out);
 int dx_rt_send_to(int fd, dx_string data, dx_string addr);
-int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from);
+int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop);
 dx_u64 dx_rt_fnv64(dx_string s);
 /* What dx_rt_spawn makes of a child's standard stream, besides a
  * descriptor of this process (>= 0), which the child is given a copy
@@ -117,7 +117,7 @@ dx_string dx_rt_local_addr(int fd);
 /* runtime/sim: the bounds of the simulated network's latencies, in
  * nanoseconds; nothing outside the simulator. */
 void dx_rt_sim_latency(int64_t lo, int64_t hi);
-void dx_rt_sim_net_faults(double reset, double partial_read);
+void dx_rt_sim_net_faults(double reset, double partial_read, double loss);
 void dx_rt_sim_partition(dx_string a, dx_string b);
 void dx_rt_sim_heal(void);
 void dx_rt_sim_disk(double error, double short_write, double fsync);

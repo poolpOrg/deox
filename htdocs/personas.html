@@ -48,10 +48,10 @@
   <h2 class="group">On the roadmap</h2>
   <p class="lede">deox is weaker here today. Each section says what works now and which issue tracks the rest.</p>
   <div class="pcards">
-    <a class="pcard" href="#sysadmin"><h3>Sysadmins and DevOps</h3><p class="pain"><span>Pain</span>Shell scripts that break on a space in a file name.</p><p class="answer"><span>deox</span>Arguments as lists and pipelines with no shell today; command literals are planned.</p></a><a class="pcard" href="#kernel"><h3>Kernel and embedded developers</h3><p class="pain"><span>Pain</span>Bare metal in C, with no safety net.</p><p class="answer"><span>deox</span>Freestanding builds that boot, <code>volatile</code>, atomics and <code>@bits</code> registers, the checks still on.</p></a><a class="pcard" href="#games"><h3>Game, physics and HPC developers</h3><p class="pain"><span>Pain</span>Frame budgets that a collector pause can blow.</p><p class="answer"><span>deox</span>No collector, SIMD vectors, <code>f16</code>, <code>m[i, j] = x</code> and units of measure today; <code>**</code> is planned.</p></a><a class="pcard" href="#maths"><h3>Mathematicians</h3><p class="pain"><span>Pain</span>Exact arithmetic past 64 bits, in types that read like the maths.</p><p class="answer"><span>deox</span>Big integers and exact rationals today; complex numbers, exact literals and a REPL that runs are planned.</p></a><a class="pcard" href="#web"><h3>Frontend and WebAssembly</h3><p class="pain"><span>Pain</span>The same code on the server and in the page.</p><p class="answer"><span>deox</span>A WebAssembly build, its page, and calls into JavaScript with numbers; no DOM access yet.</p></a>
+    <a class="pcard" href="#sysadmin"><h3>Sysadmins and DevOps</h3><p class="pain"><span>Pain</span>Shell scripts that break on a space in a file name.</p><p class="answer"><span>deox</span>Command literals split when built, pipelines with no shell, and scripts that start in 15 ms.</p></a><a class="pcard" href="#kernel"><h3>Kernel and embedded developers</h3><p class="pain"><span>Pain</span>Bare metal in C, with no safety net.</p><p class="answer"><span>deox</span>Freestanding builds that boot, <code>volatile</code>, atomics and <code>@bits</code> registers, the checks still on.</p></a><a class="pcard" href="#games"><h3>Game, physics and HPC developers</h3><p class="pain"><span>Pain</span>Frame budgets that a collector pause can blow.</p><p class="answer"><span>deox</span>No collector, SIMD vectors, <code>f16</code>, <code>**</code>, units of measure and GPU kernels written in deox.</p></a><a class="pcard" href="#maths"><h3>Mathematicians</h3><p class="pain"><span>Pain</span>Exact arithmetic past 64 bits, in types that read like the maths.</p><p class="answer"><span>deox</span>Big integers, exact rationals, complex numbers, <code>**</code>, and a REPL that runs.</p></a><a class="pcard" href="#web"><h3>Frontend and WebAssembly</h3><p class="pain"><span>Pain</span>The same code on the server and in the page.</p><p class="answer"><span>deox</span>A WebAssembly build, its page, calls both ways with JavaScript, promises, and a typed DOM.</p></a>
   </div>
 
-  <p class="fine">Mobile, desktop GUIs and machine learning have no section yet. Their first steps are in: <code>-buildmode=c-archive</code>, a static library and its C header for an iOS or Android app to call (<a href="https://github.com/poolpOrg/deox/issues/84">#84</a>); <code>runtime.main_thread</code>, the process's first thread that GUI toolkits ask for (<a href="https://github.com/poolpOrg/deox/issues/85">#85</a>); and type parameters bounded by <code>numeric</code>, the base of a tensor type (<a href="https://github.com/poolpOrg/deox/issues/86">#86</a>).</p>
+  <p class="fine">Mobile, desktop GUIs and machine learning have no section yet. What is in: the <code>android</code>, <code>ios</code> and <code>iossimulator</code> targets, and a static or shared library with its C header for an app to call; sample apps are next (<a href="https://github.com/poolpOrg/deox/issues/84">#84</a>). For a GUI, <code>runtime.main_thread</code>, <code>deox build -gui</code>, frameworks and <code>pkg-config</code> packages named in <code>link</code>, <code>ffi.Handle[T]</code> for a C callback's user data, and GTK 4 through <code>import "gtk/gtk.h"</code> with a safe layer in the <a href="https://github.com/poolpOrg/deox-gtk">deox-gtk</a> module, whose sample CI drives under Xvfb (<a href="docs/gui.html">docs/gui.md</a>). For machine learning, <code>std/tensor</code> with <code>f16</code> and <code>bf16</code> elements, and gradients in <code>std/tensor/grad</code>; running a llama model is next (<a href="https://github.com/poolpOrg/deox/issues/86">#86</a>).</p>
 </section>
 
 
@@ -100,14 +100,10 @@ let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/20">#20</a> Commands as literals and a script mode, over the pipelines <code>os/process</code> has today.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/15">#15</a> Checked effects: <code>@noblock</code> and <code>@noalloc</code> are checked today; <code>@nopanic</code> and <code>@realtime</code> are next.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/63">#63</a> riscv64 under the LLVM backend, with musl and freestanding; then 32-bit targets.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/64">#64</a> Inline assembly: the <code>asm</code> statement is parsed, formatted and checked today, every register named and typed for amd64, arm64 and riscv64; both backends refuse it until step 2 compiles it.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/9">#9</a> <code>const</code>, floats and strings computed at build time.</li>
+<li><a href="docs/consteval.html#how-it-would-be-built">docs/consteval.md, step 7</a> The Unicode tables computed at build time from the UCD files; integers, floats, strings, lists and maps are computed by the compiler today.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you target a 32-bit CPU, or riscv64 with the LLVM backend or without Linux (<a href="https://github.com/poolpOrg/deox/issues/63">#63</a>); or you need inline assembly compiled: it is checked, not built (<a href="https://github.com/poolpOrg/deox/issues/64">#64</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you target a 32-bit CPU with the LLVM backend: <code>linux/386</code>, <code>linux/arm</code>, <code>none/arm</code> and <code>none/riscv32</code> build with the C backend alone (<a href="targets.html">the targets</a>). Inline assembly is compiled by both backends, for amd64, arm64 and riscv64 (<a href="docs/asm.html">docs/asm.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/tutorial/14-a-complete-tool.html">Tutorial, chapter 14: a complete tool</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -136,7 +132,7 @@ let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">
 }</pre><p class="src">Source: <a href="docs/implementation.html#status">implementation notes, the runtime</a> · <a href="SPEC.html#6-concurrency">SPEC §6</a> · <a href="docs/tutorial/11-tasks.html">tutorial, chapter 11</a></p></li>
 <li class="claim"><h4>A data race is a compile error.</h4><p>A value crosses to another task only if the compiler proves it shareable, so safe code cannot race on shared data.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/race_refused.dx">let hits = ref mut Counter{ n: 0 }
 spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/race_refused.dx">spawned task captures hits of type ref mut Counter, which is not shareable (SPEC §6.3)</pre><p class="src">Source: <a href="SPEC.html#63-sharing-across-tasks">SPEC §6.3</a></p></li>
-<li class="claim"><h4>Task scopes that join.</h4><p><code>std/task</code> gives a block its tasks: each one started in it ends before the block does, its result comes back through a handle, and the first to fail cancels its siblings and is the error <code>wait()</code> returns. No channel, no wait group.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/network.dx">fn fetch_all(urls: List[string]) -&gt; Result[List[size], Error] {
+<li class="claim"><h4>Task scopes that join.</h4><p><code>std/task</code> gives a block its tasks: each one started in it ends before the block does, its result comes back through a handle, and the first to fail cancels its siblings and is the error <code>wait()</code> returns. No channel, no wait group. <code>s.within(d)</code> gives a scope a deadline its nested scopes inherit, a task may borrow from the frame of the block that started it, and the checker makes sure <code>wait</code> is reached on every path.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/network.dx">fn fetch_all(urls: List[string]) -&gt; Result[List[size], Error] {
     let mut sizes = List[task.Handle[size]]()
     with s = task.scope() {
         for u in urls {
@@ -150,9 +146,9 @@ spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre cl
         out.push(h.take())
     }
     return Ok(out)
-}</pre><p class="src">Source: <a href="std/task.html">std/task</a> · <a href="docs/scopes.html">docs/scopes.md, step 1</a> · <a href="examples/wordcount.dx.html">examples/wordcount.dx</a></p></li>
-<li class="claim"><h4>A schedule you can replay.</h4><p>Built with <code>-DDX_SIM</code>, the runtime runs every task on one thread in an order drawn from a seed, on a virtual clock that starts at the same instant every run and jumps to the next sleeper's deadline. One seed prints the same run twice; a deadlock panics with the seed and every task's stack.</p><pre class="code sh"><span class="p">$</span> DEOX_CFLAGS=-DDX_SIM deox build -o prog main.dx
-<span class="p">$</span> DEOX_SCHED=7 ./prog</pre><p class="figure"><code>TestSimClock</code>: an hour of <code>time.tick</code>, 3600 ticks, in well under a second.</p><p class="src">Source: <a href="docs/simulation.html">docs/simulation.md, steps 1 and 2</a></p></li>
+}</pre><p class="src">Source: <a href="std/task.html">std/task</a> · <a href="docs/scopes.html">docs/scopes.md</a> · <a href="examples/wordcount.dx.html">examples/wordcount.dx</a></p></li>
+<li class="claim"><h4>A schedule you can replay.</h4><p><code>deox test -sched=seed:N</code> runs each test with every task on one thread, in an order drawn from the seed, on a virtual clock that jumps to the next sleeper's deadline. <code>std/runtime/sim</code> gives a test hosts, an in-memory network with latency, faults and partitions, a disk that fails, and <code>sim.buggify()</code>. A failing seed is rerun as it was, and its run shrunk to the fewest switches and faults that still fail; <code>-sched=strict</code> refuses a test that calls C, which the seed cannot replay.</p><pre class="code sh"><span class="p">$</span> deox test -sched=seeds:500 ./raft
+<span class="p">$</span> deox test -sched=seed:4127 ./raft</pre><p class="figure"><code>TestSimClock</code>: an hour of <code>time.tick</code>, 3600 ticks, in well under a second. It runs under <code>-target wasi/wasm32</code> too.</p><p class="src">Source: <a href="docs/simulation.html">docs/simulation.md</a></p></li>
 <li class="claim"><h4>The protocols are in the standard library.</h4><p>TCP and UDP, HTTP/1.1, HTTP/2 with HPACK (RFC 9113, chosen by ALPN), TLS through the system's OpenSSL 3, WebSocket (RFC 6455 with permessage-deflate), and <code>context</code> for cancellation and deadlines.</p><pre class="code" data-lang="dx" data-from="examples/http.dx">fn (s: Site) handle(req: http.Request) -&gt; http.Response {
     s.inbox &lt;- Hit
     let p = req.path()
@@ -165,15 +161,11 @@ spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre cl
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/17">#17</a> Task scopes that carry deadlines, nest, and let their tasks borrow; parking that sees a cancellation.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/18">#18</a> <code>deox test -sched=seed:N</code>, a simulated network, fault injection, and a failing schedule made small.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/14">#14</a> Wire formats declared as structs, <code>@wire</code>.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/65">#65</a> A server that streams what it writes, <code>net/sse</code> for server-sent events, and <code>https.Client.open</code>; <code>http.Client.open</code> reads a response as it arrives today.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/66">#66</a> QUIC and HTTP/3 over the wire format <code>std/net/quic</code> has today.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/69">#69</a> gRPC and protobuf, over the trailers HTTP/1.1 and HTTP/2 send and keep today.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/66">#66</a> HTTP/3 and QPACK over <code>std/net/quic</code>, and QUIC under the simulator.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/69">#69</a> gRPC calls that stream, and a generator for proto3 services; unary calls are in the <code>deox-grpc</code> module.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need QUIC or HTTP/3: <code>std/net/quic</code> is version 1's wire format, its integers, headers and frames, and nothing that sends it (<a href="https://github.com/poolpOrg/deox/issues/66">#66</a>). Or gRPC: a response has its trailers, and the rest is <a href="https://github.com/poolpOrg/deox/issues/69">#69</a>. A large body is read as it arrives by <code>http.Client.open</code>, over plain HTTP; over HTTPS, and a server that streams, are next (<a href="https://github.com/poolpOrg/deox/issues/65">#65</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need HTTP/3: <code>std/net/quic</code> dials and listens over UDP, with its handshake, loss recovery and congestion control written in deox, and nothing above it yet (<a href="https://github.com/poolpOrg/deox/issues/66">#66</a>). Or gRPC streaming calls (<a href="https://github.com/poolpOrg/deox/issues/69">#69</a>). Bodies that stream both ways, over HTTP/1.1, HTTP/2 and HTTPS, and <code>std/net/sse</code> are in (<a href="docs/streaming.html">docs/streaming.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/tutorial/11-tasks.html">Tutorial, chapter 11: tasks, channels, select and context</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -243,8 +235,7 @@ let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email f
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/17">#17</a> Task scopes with deadlines, for request-scoped tasks; <code>std/task</code> joins and cancels today.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> Capabilities per package, granted in <code>deox.mod</code>; <code>deox audit</code> lists what each module uses today.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/69">#69</a> gRPC calls that stream, and services generated from proto3.</li>
   </ul>
   
   <p class="notfit"><b>Not a fit if</b> you want an ORM, and none is planned: deox has SQL written by hand, structs in and out, migrations, and queries checked against the database by a test, but no query builder, no lazy relations and no cache of loaded rows; <a href="docs/queries.html">docs/queries.md</a> says why. <b>Not yet a fit if</b> you want a large package ecosystem, a stated non-goal for now.</p>
@@ -276,21 +267,19 @@ fn mix(a: u32, b: u32) -&gt; u32 {
 import &quot;crypto/hmac&quot;
 import &quot;crypto/sha256&quot;
 import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/implementation.html#the-repository">implementation notes, what links what</a></p></li>
+<li class="claim"><h4>Measured, fuzzed and followed.</h4><p>Each constant-time package has a <code>@ct_test</code> for every promise its documentation makes, which <code>deox test -ct</code> runs as a timing test. Valgrind's Memcheck, told which bytes are keys, reports any branch or access that depends on them, in CI. The parsers are fuzzed, and digests, MACs, KDFs, AEADs, X25519 and Ed25519 are fuzzed against libcrypto, byte for byte.</p><p class="src">Source: <a href="docs/secrets.html">docs/secrets.md, steps 5 to 7</a> · <a href="docs/assurance.html">docs/assurance.md, steps 3 to 5</a> · <a href="security.html#vectors">the security page</a></p></li>
 <li class="claim"><h4>Built to be audited.</h4><p>Every <code>unsafe</code> region and foreign call is marked in the source, only the standard library may declare <code>@builtin</code>, dependencies are pinned by commit in <code>deox.lock</code> and by hash in <code>deox.sum</code>, and <code>deox audit</code> lists what each module uses: files, network, processes, C and <code>unsafe</code>.</p><pre class="code sh"><span class="p">$</span> grep -rn unsafe --include=&#x27;*.dx&#x27; .
 <span class="p">$</span> deox mod verify .
 <span class="p">$</span> deox audit .</pre><p class="src">Source: <a href="SPEC.html#27-unsafe">SPEC §2.7</a> · <a href="SPEC.html#82-standard-library">§8.2</a> · <a href="docs/implementation.html#modules">implementation notes, deox.lock and deox.sum</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/16">#16</a> <code>@ct_test</code>, and the standard library's constant-time packages moved onto <code>Secret[T]</code>, starting with <code>poly1305</code>. Until then their promise is the code's discipline.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/13">#13</a> SIMD shuffles and reductions, and ChaCha20 over four blocks at once; <code>Simd[T, N]</code> is in.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> What each dependency may reach, granted in <code>deox.mod</code>. <code>deox audit</code> lists today, per module, where its code reaches the file system, the network, other processes, C or <code>unsafe</code>, with its unsafe blocks and C declarations; nothing refuses a build on it yet.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/71">#71</a> Timing tests of ML-KEM and ML-DSA under <code>@ct_test</code>. The rest is in: <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, under <code>Secret[T]</code>, over SHA-3 that keeps its state as secrets, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> SHA, AES and carry-less multiply on the CPU's instructions. The runtime reads the CPU's crypto features today, and <code>DEOX_CPU</code> turns them off; nothing uses them yet.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/73">#73</a> Published vectors over every primitive, and a path to an audit. A ledger of Wycheproof's files says which run and why each other does not, and the 2,370 cases of HMAC, HKDF, PBKDF2 and KMAC run today.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> AES, GHASH, SHA-1, SHA-512 and SHA-3 on the CPU's instructions; SHA-256 uses SHA-NI and ARMv8's SHA2 today, and <code>DEOX_CPU</code> turns them off.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/73">#73</a> A threat model, scheduled fuzzing, and a path to an audit.</li>
+<li><a href="docs/secrets.html#open-questions">docs/secrets.md</a> Secrets in <code>Simd</code> lanes, for ChaCha20's four-block path, which declassifies its state there today.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, though the Wycheproof vectors have started (<a href="https://github.com/poolpOrg/deox/issues/73">#73</a>). Or post-quantum code whose constant time is measured rather than checked: <code>mlkem</code> and <code>mldsa</code> are held to it by the checker, and their timing tests wait for <code>@ct_test</code> (<a href="https://github.com/poolpOrg/deox/issues/71">#71</a>). Or the CPU's speed: SHA-256, for one, is portable scalar code, several times slower than libraries that use the SHA instructions, which the runtime detects but nothing uses yet (<a href="https://github.com/poolpOrg/deox/issues/72">#72</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is (<a href="https://github.com/poolpOrg/deox/issues/73">#73</a>). Or AES-GCM at the CPU's speed: it is portable code, twenty times and more behind OpenSSL on the same machine (<a href="https://github.com/poolpOrg/deox/issues/72">#72</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/sum.dx.html">examples/sum.dx: SHA-256 or BLAKE3 over a tree of files, hashed by a pool of tasks</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -343,15 +332,13 @@ fn interest(owed: decimal.Decimal, start: time.Day, end: time.Day) -&gt; Result[
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Exact literals for decimals and big integers: constants are folded exactly and <code>std/literal</code> gives the shape today; the conversion at build time is next.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/11">#11</a> Units in generic types and C declarations, and <code>std/units/si</code>.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/75">#75</a> Dataframes: typed columns, exact decimal kernels, and a program's structs at the edges.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Exact literals for decimals and big integers. The conversion at build time is in, and a literal beside a value in an operator takes its type; <code>Decimal</code> and <code>bigint.Int</code> have no <code>from_literal</code> yet.</li>
   </ul>
-  <div class="proposed"><p class="out-label">Proposed syntax, from <code>docs/literals.md</code> (<a href="https://github.com/poolpOrg/deox/issues/10">#10</a>). A sketch, not a decision; the conversion is not implemented yet:</p><pre class="code" data-lang="dx">let price: decimal.Decimal = 19.99                // coefficient 1999, scale 2: exact
+  <div class="proposed"><p class="out-label">Proposed syntax, from <code>docs/literals.md</code> (<a href="https://github.com/poolpOrg/deox/issues/10">#10</a>). A sketch, not a decision; the conversion is built, and <code>Decimal</code> does not take it yet:</p><pre class="code" data-lang="dx">let price: decimal.Decimal = 19.99                // coefficient 1999, scale 2: exact
 let fee: decimal.Decimal = 2.50                   // scale 2, prints 2.50
 let limit: decimal.Decimal = 1_000_000            // an integer is a decimal too
 let total = price.mul(fee)?                       // no operator: add and mul return a Result</pre></div>
-  <p class="notfit"><b>Not yet a fit if</b> you need dataframes: there is CSV, not yet the frame (<a href="https://github.com/poolpOrg/deox/issues/75">#75</a>).</p>
+  <p class="fine">Dataframes are in: <code>std/frame</code> has typed columns, exact <code>Decimal</code> kernels, <code>sort</code>, <code>group_by</code> and <code>join</code>, and reads and writes CSV and Parquet (<a href="docs/dataframes.html">docs/dataframes.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="std/math.decimal.html">std/math/decimal, or <code>deox doc math/decimal</code></a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -411,8 +398,6 @@ fn sums(text: string) -&gt; Result[size, Error] {
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/8">#8</a> Reflection's last step: folding tags and names at build time, to shorten what each round compiles to.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/9">#9</a> Constants computed at build time from strings and lists, so a parser's tables are data.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/76">#76</a> Grammars compiled at build time, an error in one a build error, and a form for operators by precedence.</li>
   </ul>
   
@@ -440,13 +425,10 @@ fn sums(text: string) -&gt; Result[size, Error] {
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> Capabilities per package enforced, to bound what the code an agent pulls in can reach.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/18">#18</a> <code>deox test -sched=seed:N</code>, so that a flaky concurrent test comes back with a seed to replay.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/68">#68</a> An eval in CI that measures what the reference is worth to a model.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/65">#65</a> <code>https.Client.open</code> and <code>net/sse</code>, for an LLM API's stream.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/68">#68</a> An eval in CI that measures what the reference is worth to a model; its thirty tasks and <code>deox doc -brief</code> are in, and no baseline has been run.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> your agent needs server-sent events from an LLM API: <code>http.Client.open</code> reads a body as it arrives over plain HTTP, but not yet over HTTPS, which those APIs use, and events are not parsed yet (<a href="https://github.com/poolpOrg/deox/issues/65">#65</a>).</p>
+  <p class="fine">Also in, for the people who run agents: <code>allow</code> lines in <code>deox.mod</code> bound what the code an agent pulls in can reach (<a href="security.html#audit">the security page</a>); <code>deox test -sched=seed:N</code> gives a flaky concurrent test back with a seed to replay (<a href="docs/simulation.html">docs/simulation.md</a>); and <code>https.Client.open</code> with <code>std/net/sse</code> reads an LLM API's stream of events as it arrives (<a href="docs/streaming.html">docs/streaming.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/reference.html">docs/reference.md</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -457,7 +439,12 @@ fn sums(text: string) -&gt; Result[size, Error] {
   <p class="problem">Scripts glue other programs together, and in sh a variable holding a space or a leading dash quietly changes the command. Python is safer, but every machine needs the right interpreter.</p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
-<li class="claim"><h4>Scripts, cached.</h4><p><code>deox run</code> builds into a cache keyed by its inputs, so an unchanged script is not built again, and runs the cached executable where it is, so that macOS checks a new executable once and not on every run. A file that starts with <code>#!/usr/bin/env deox</code> runs as a script.</p><pre class="code sh"><span class="p">$</span> deox run deploy.dx --dry-run</pre><p class="src">Source: <a href="README.html#commands">README, deox run</a> · <a href="docs/implementation.html#the-cache-and-the-environment">implementation notes, the cache</a> · <a href="docs/startup.html">docs/startup.md, step 1</a></p></li>
+<li class="claim"><h4>Scripts, cached.</h4><p><code>deox run</code> builds into a cache keyed by its inputs, so an unchanged script is not built again, and runs the cached executable where it is, so that macOS checks a new executable once and not on every run. An unchanged script that imports only the standard library is found by its own bytes, without parsing anything. A file that starts with <code>#!/usr/bin/env deox</code> runs as a script, its statements at the top level.</p><pre class="code sh"><span class="p">$</span> deox run deploy.dx --dry-run</pre><p class="src">Source: <a href="README.html#commands">README, deox run</a> · <a href="docs/implementation.html#the-cache-and-the-environment">implementation notes, the cache</a> · <a href="docs/startup.html">docs/startup.md, steps 1 to 3</a></p></li>
+<li class="claim"><h4>Commands as literals.</h4><p><code>cmd"..."</code> is split into words when the program is built. Each <code>{x}</code> is exactly one argument whatever it holds, and <code>{..xs}</code> one per element, so no value can become an option, a second command or a redirection. Pipes and redirections are written in the literal, and a stage that fails is an error <code>?</code> carries. <code>sh -c {x}</code> and <code>ssh {host} {x}</code>, where a shell would read the value again, are warned about, naming <code>process.quote</code>.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">fn backup(out: string, dir: string, files: List[string]) -&gt; Result[string, Error] {
+    cmd&quot;tar -czf {out} -C {dir} {..files}&quot;.run()?
+    let head = cmd&quot;git rev-parse --short HEAD&quot;.output()?
+    return Ok(head)
+}</pre><p class="src">Source: <a href="docs/commands.html">docs/commands.md</a></p></li>
 <li class="claim"><h4>No shell in the middle.</h4><p><code>os/process</code> takes the arguments as a list: each is one argument, whatever it holds.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">fn head() -&gt; Result[string, Error] {
     let mut args = List[string]()
     args.push(&quot;rev-parse&quot;)
@@ -485,17 +472,7 @@ fn errors_today() -&gt; Result[(), Error] {
     return Ok
 }</pre><p class="src">Source: <a href="docs/implementation.html#the-repository">implementation notes, compression and archives</a> · <a href="std/archive.html">std/archive</a></p></li>
   </ul>
-  <h3 class="ph">On the roadmap</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/20">#20</a> Command literals, split into arguments at compile time so injection is impossible, over the pipelines above, and a script mode.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> Capabilities per package.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/77">#77</a> A script's own cache key, so an unchanged one skips the front end, and zig or tcc where there is no <code>cc</code>.</li>
-  </ul>
-  <div class="proposed"><p class="out-label">Proposed syntax, from <code>docs/commands.md</code> (<a href="https://github.com/poolpOrg/deox/issues/20">#20</a>). A sketch, not a decision; the literal is not implemented:</p><pre class="code" data-lang="dx">cmd&quot;tar -czf {out} -C {dir} {..files}&quot;.run()?
-let head = cmd&quot;git rev-parse --short HEAD&quot;.output()?
-let n = cmd&quot;journalctl -u app --since today | grep -c ERROR&quot;.output()?
-cmd&quot;pg_dump {db} &gt; {path} 2&gt;&gt; {log}&quot;.run()?</pre></div>
-  <p class="notfit"><b>Not yet a fit if</b> every machine that builds a script needs a C compiler (<a href="https://github.com/poolpOrg/deox/issues/77">#77</a>); start-up is slower than sh or Python (0.10 s for an unchanged script on Linux, against 0.016 s for python3, as measured in <a href="https://github.com/poolpOrg/deox/issues/20">#20</a>; on macOS running in place took some 105 ms off, and the front end is next, <a href="https://github.com/poolpOrg/deox/issues/77">#77</a>); and there is no YAML or TOML package yet.</p>
+  <p class="notfit"><b>Not yet a fit if</b> a script is edited on a machine with no C compiler: an unchanged one runs from the cache, and a build without <code>cc</code> takes <code>zig cc</code> where it is installed (<a href="docs/startup.html">docs/startup.md</a>). Or you need YAML or TOML: there is no package for them yet. An unchanged script starts in 15 ms on an M4 Pro, against 56 for <code>python3 -c pass</code> and 11 for <code>sh -c true</code> (<a href="bench/RESULTS.html#2026-11-28-deox-run-finds-a-script-by-its-own-key">bench/RESULTS.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/tutorial/12-modules-and-tools.html">Tutorial, chapter 12: modules and tools</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -506,9 +483,9 @@ cmd&quot;pg_dump {db} &gt; {path} 2&gt;&gt; {log}&quot;.run()?</pre></div>
   <p class="problem">Kernels and firmware run with no OS and no C library underneath. Most safe languages need a lot of help to get there, so what is left is usually C.</p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
-<li class="claim"><h4>Freestanding objects.</h4><p><code>-target none/amd64</code> and <code>none/arm64</code> build one relocatable object with no OS and no libc, which asks its host for five functions.</p><pre class="code sh"><span class="p">$</span> deox build -target none/amd64 -o part.o main.dx</pre><p class="out-label">what the object leaves undefined:</p><pre class="out">dx_host_alloc  dx_host_free  dx_host_realloc  dx_host_write  dx_host_panic</pre><p class="src">Source: <a href="docs/freestanding.html">docs/freestanding.md, step 3</a></p></li>
+<li class="claim"><h4>Freestanding objects.</h4><p><code>-target none/amd64</code>, <code>none/arm64</code> and <code>none/riscv64</code>, and for microcontrollers <code>none/arm</code> (a Cortex-M4) and <code>none/riscv32</code>, build one relocatable object with no OS and no libc, which asks its host for five functions.</p><pre class="code sh"><span class="p">$</span> deox build -target none/amd64 -o part.o main.dx</pre><p class="out-label">what the object leaves undefined:</p><pre class="out">dx_host_alloc  dx_host_free  dx_host_realloc  dx_host_write  dx_host_panic</pre><p class="src">Source: <a href="docs/freestanding.html">docs/freestanding.md, step 3</a></p></li>
 <li class="claim"><h4>The checks stay on.</h4><p>Bounds and overflow checks work as in a hosted build, and a panic runs every frame's cleanup before it reaches <code>dx_host_panic</code>.</p><p class="figure">Tested by <code>TestFreestanding</code>: an object linked with a host that has no C library, run natively and on arm64 under qemu.</p><p class="src">Source: <a href="docs/freestanding.html">docs/freestanding.md</a></p></li>
-<li class="claim"><h4>It boots.</h4><p><code>volatile</code> and <code>atomic</code> with memory orders, <code>@c @packed</code>, <code>@align</code>, <code>@section</code> and <code>@export</code> are in. A multiboot2 kernel for x86-64 and an arm64 one, deox over a few hundred lines of assembly and C, unpack a zstd initrd and print its listing over a serial port.</p><p class="figure">Tested by <code>TestBoot</code>, under <code>qemu-system-x86_64</code> and an arm64 <code>virt</code> machine; a panic reaches the serial port with its message.</p><p class="src">Source: <a href="docs/freestanding.html">docs/freestanding.md, steps 4 and 5</a></p></li>
+<li class="claim"><h4>It boots.</h4><p><code>volatile</code> and <code>atomic</code> with memory orders, <code>@c @packed</code>, <code>@align</code>, <code>@section</code> and <code>@export</code> are in. A multiboot2 kernel for x86-64 and an arm64 one, deox over a few hundred lines of assembly and C, unpack a zstd initrd and print its listing over a serial port; a riscv64 one boots through OpenSBI and turns paging on over a table deox exports.</p><p class="figure">Tested by <code>TestBoot</code>, under <code>qemu-system-x86_64</code> and the arm64 and riscv64 <code>virt</code> machines; a panic reaches the serial port with its message.</p><p class="src">Source: <a href="docs/freestanding.html">docs/freestanding.md, steps 4 and 5</a></p></li>
 <li class="claim"><h4>Registers declared as structs.</h4><p>A <code>@bits(uN)</code> struct is one integer whose fields are bit ranges; a read is a shift and a mask, a write past a field's width traps, and bits nobody named are kept. <code>@size</code> and <code>@offset</code> hold a <code>@c</code> struct to the layout C gives it, and <code>deox bind</code> writes a C header's bit-fields as <code>@bits</code> structs.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/kernel.dx">/// An x86-64 page-table entry: one u64, its fields bit ranges from bit 0.
 @bits(u64) @size(8) struct Pte {
     present: bool
@@ -519,17 +496,16 @@ cmd&quot;pg_dump {db} &gt; {path} 2&gt;&gt; {log}&quot;.run()?</pre></div>
     _: u11
     no_execute: bool
 }</pre><p class="src">Source: <a href="SPEC.html#35-bit-field-structs">SPEC §3.5</a> · <a href="docs/layout.html">docs/layout.md, steps 1 to 3</a></p></li>
-<li class="claim"><h4>Code that may not block or allocate.</h4><p><code>@noblock</code> and <code>@noalloc</code> on a function are checked through every call it makes: a send, a receive or a lock anywhere below a <code>@noblock</code> one is refused, and so is an allocation below a <code>@noalloc</code> one, the compiler's own included, each with the chain of calls that leads there.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/kernel_refused.dx">return &lt;-ch or 0</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/kernel_refused.dx">next is @noblock, but it receives from a channel, and a receive may park the task; receive in a select with a default arm, or remove @noblock</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/kernel_refused.dx">log.push(n)</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/kernel_refused.dx">record is @noalloc, but it calls List.push, and a push may grow the list; use push_within, which never grows it, or remove @noalloc</pre><p class="src">Source: <a href="docs/effects.html">docs/effects.md, steps 1 and 2</a></p></li>
+<li class="claim"><h4>Device registers, reached safely.</h4><p>An <code>@mmio</code> struct is a block of registers, each <code>@ro</code>, <code>@wo</code> or <code>@rw</code>, at offsets the compiler checks. It is never a value: <code>volatile.at</code> makes its handle from an address inside <code>unsafe</code>, the one claim the program makes, and every access after it is safe.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/kernel.dx">fn put(uart: volatile.Regs[Pl011], b: u8) {
+    while uart.fr.read() &amp; 0x20 != 0 { }  // transmit FIFO full
+    uart.dr.write(b as u32)
+}</pre><p class="src">Source: <a href="docs/layout.html">docs/layout.md</a> · <a href="std/volatile.html">std/volatile</a></p></li>
+<li class="claim"><h4>Inline assembly, typed.</h4><p>An <code>asm</code> block names every register it reads, writes and clobbers, typed, with a branch per architecture, and both backends compile it for amd64, arm64 and riscv64. The boot test's port I/O is written in it.</p><p class="src">Source: <a href="docs/asm.html">docs/asm.md</a></p></li>
+<li class="claim"><h4>Code that may not block or allocate.</h4><p><code>@noblock</code> and <code>@noalloc</code> on a function are checked through every call it makes: a send, a receive or a lock anywhere below a <code>@noblock</code> one is refused, and so is an allocation below a <code>@noalloc</code> one, the compiler's own included, each with the chain of calls that leads there. <code>@nopanic</code> and <code>@realtime</code> are checked the same way, and a freestanding build prints the stack each exported <code>@nopanic</code> function needs, for an interrupt handler.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/kernel_refused.dx">return &lt;-ch or 0</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/kernel_refused.dx">next is @noblock, but it receives from a channel, and a receive may park the task; receive in a select with a default arm, or remove @noblock</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/kernel_refused.dx">log.push(n)</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/kernel_refused.dx">record is @noalloc, but it calls List.push, and a push may grow the list; use push_within, which never grows it, or remove @noalloc</pre><p class="src">Source: <a href="docs/effects.html">docs/effects.md, steps 1 and 2</a></p></li>
   </ul>
-  <h3 class="ph">On the roadmap</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/14">#14</a> <code>@mmio</code> register blocks, and <code>@wire</code> structs for packet and file headers.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/15">#15</a> <code>@nopanic</code> and <code>@realtime</code>, checked through every call as <code>@noblock</code> and <code>@noalloc</code> are.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/64">#64</a> Inline assembly compiled by both backends; it is parsed and checked today, each register named and typed.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/63">#63</a> <code>none/riscv64</code>, then 32-bit targets; <code>linux/riscv64</code> builds today.</li>
-  </ul>
+
   
-  <p class="notfit"><b>Not yet a fit if</b> you need inline assembly compiled, which is checked and not yet built (<a href="https://github.com/poolpOrg/deox/issues/64">#64</a>), or a 32-bit or a freestanding riscv64 target, which rules out most microcontrollers (<a href="https://github.com/poolpOrg/deox/issues/63">#63</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> your microcontroller is not a Cortex-M4 or an rv32imac, or you want the LLVM backend on a 32-bit one: the C backend alone builds for them, and they run under qemu, not on a board (<a href="targets.html#free">the targets</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/freestanding.html">docs/freestanding.md</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -541,7 +517,7 @@ cmd&quot;pg_dump {db} &gt; {path} 2&gt;&gt; {log}&quot;.run()?</pre></div>
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim"><h4>No pauses, native speed.</h4><p>Memory is freed when its owner goes, never by a collector, and the numeric benchmarks run with C.</p><p class="figure"><b>nbody</b>: 196.0 ms with the C backend, 197.2 ms for C. <b>mandelbrot</b>: 163.1 ms and 164.5 ms. 2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux. <a href="bench/RESULTS.html">bench/RESULTS.md</a></p><p class="src">Source: <a href="bench/RESULTS.html">bench/RESULTS.md</a></p></li>
-<li class="claim"><h4>Floats you can predict.</h4><p>No multiply-add is fused behind the program's back, and a math call gives the same bits on a target whatever the build. The LLVM backend has an open bug against this, <a href="https://github.com/poolpOrg/deox/issues/2">#2</a>.</p><p class="figure"><code>mathsame.dx</code> holds both backends to the same results.</p><p class="src">Source: <a href="SPEC.html#43-arithmetic">SPEC §4.3</a></p></li>
+<li class="claim"><h4>Floats you can predict.</h4><p>No multiply-add is fused behind the program's back, and a math call gives the same bits on a target whatever the build. Both backends keep it: the LLVM one no longer marks float operations as contractible (<a href="https://github.com/poolpOrg/deox/issues/2">#2</a>, fixed).</p><p class="figure"><code>mathsame.dx</code> holds both backends to the same results.</p><p class="src">Source: <a href="SPEC.html#43-arithmetic">SPEC §4.3</a></p></li>
 <li class="claim"><h4>Operators on your own types.</h4><p><code>+</code>, <code>-</code>, <code>*</code> and the rest call methods with well-known names, <code>v * k</code> a vector's <code>scale</code>, <code>m[i, j]</code> its <code>index</code>, and <code>m[i, j] = x</code> its <code>index_mut</code>.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">fn (a: Vec) add(b: Vec) -&gt; Vec { return Vec{ x: a.x + b.x, y: a.y + b.y } }
 fn (a: Vec) neg() -&gt; Vec { return Vec{ x: -a.x, y: -a.y } }
 fn (a: Vec) scale(k: f64) -&gt; Vec { return Vec{ x: a.x * k, y: a.y * k } }
@@ -570,7 +546,7 @@ fn dot(xs: []f32, ys: []f32) -&gt; f32 {
     }
     return total
 }</pre><p class="src">Source: <a href="docs/simd.html">docs/simd.md, steps 1 to 3</a></p></li>
-<li class="claim"><h4>Half floats.</h4><p><code>f16</code> and <code>bf16</code> are numbers like the others: two bytes, every operation correctly rounded, the same bits whether or not the processor has 16-bit arithmetic. Both backends build them, the LLVM one through its C unit for now.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// f16 and bf16: two bytes, each operation rounded once, on every target.
+<li class="claim"><h4>Half floats.</h4><p><code>f16</code> and <code>bf16</code> are numbers like the others: two bytes, every operation correctly rounded, the same bits whether or not the processor has 16-bit arithmetic. Both backends lower them, as scalars, as <code>Simd</code> lanes and by value across C, and <code>Tensor[f16]</code> and <code>Tensor[bf16]</code> are tensors like the others.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// f16 and bf16: two bytes, each operation rounded once, on every target.
 fn halve(x: f16) -&gt; f16 {
     return x * 0.5
 }</pre><p class="src">Source: <a href="docs/f16.html">docs/f16.md, step 1</a></p></li>
@@ -581,15 +557,10 @@ fn halve(x: f16) -&gt; f16 {
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/13">#13</a> SIMD shuffles and reductions, the LLVM backend's own lowering, and nbody and mandelbrot moved onto it.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/12">#12</a> <code>**</code>; <code>m[i, j] = x</code> is in.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/11">#11</a> Units in generic types, <code>Vec3[m/s]</code>, and <code>math.sqrt</code> over them.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/78">#78</a> GPU kernels written in deoxlang, with its checks; Vulkan is driven through the FFI today.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/79">#79</a> <code>f16</code> and <code>bf16</code> lowered by the LLVM backend itself, as <code>Simd</code> lanes, and across the FFI.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/80">#80</a> A small game on SDL3 that CI plays without a screen.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/78">#78</a> Workgroups and shared memory in GPU kernels, MoltenVK on macOS, and CUDA.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you want to write GPU kernels in deoxlang: Vulkan is reached through the FFI, and its shaders are written in another language (<a href="https://github.com/poolpOrg/deox/issues/78">#78</a>). Or bindings to a game engine: a C framework's headers bind, and no game on one is tested yet (<a href="https://github.com/poolpOrg/deox/issues/80">#80</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> your GPU kernels need workgroups or shared memory, or run on a Mac: a <code>@kernel</code> function is compiled to SPIR-V and run on a Vulkan device, one invocation per element (<a href="https://github.com/poolpOrg/deox/issues/78">#78</a>). <code>examples/grid</code>, a small game on SDL3, is played by CI without a screen (<a href="docs/games.html">docs/games.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/from-c.html">docs/from-c.md</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -606,27 +577,33 @@ print(f&quot;{p.is_prime()}&quot;)  // 2^255 - 19</pre><p class="src">Source: <a
 fn thirds() -&gt; Result[rational.Rational, Error] {
     return Ok(rational.parse(&quot;1/3&quot;)? + rational.parse(&quot;1/6&quot;)?)
 }</pre><p class="src">Source: <a href="std/math.rational.html">std/math/rational</a> · <a href="docs/rational-complex.html">docs/rational-complex.md, step 1</a></p></li>
+<li class="claim"><h4>Literals of your own number types.</h4><p>A type with a <code>from_literal</code> takes a literal as written, converted exactly when the program is built, and a literal beside one of its values in an operator takes the type too.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// A literal takes the type beside it, converted when the program is
+// built: big * 3 is big.mul(3), and big == 0 is big.equals(0).
+fn huge() -&gt; bool {
+    let big: Big = 1 &lt;&lt; 200
+    return big * 3 == 0
+}</pre><p class="src">Source: <a href="SPEC.html#42-literals">SPEC §4.2</a> · <a href="docs/literals.html#how-it-would-be-built">docs/literals.md, steps 1 to 5</a></p></li>
 <li class="claim"><h4>Code over any number.</h4><p>A function or a type can take any number type as a parameter, built once for each.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// A type parameter bounded by numeric is a number: T() is its zero.
 fn total[T: numeric](xs: []T) -&gt; T {
     let mut s = T()
     for x in xs { s += x }
     return s
 }</pre><p class="src">Source: <a href="docs/tensors.html">docs/tensors.md, step 1</a></p></li>
-<li class="claim"><h4>A REPL that checks.</h4><p><code>deox repl</code> reads declarations, statements and expressions one at a time and shows each one's type, with the compiler's own checker. It does not run them yet.</p><pre class="code sh"><span class="p">$</span> deox repl
-deox&gt; fn sq(x: int) -&gt; int { return x * x }
-fn sq(x: int) -&gt; int
-deox&gt; sq(4)
-int</pre><p class="src">Source: <a href="docs/repl.html">docs/repl.md, step 1</a></p></li>
+<li class="claim"><h4>A REPL that runs.</h4><p><code>deox repl</code> compiles and runs declarations, statements and expressions one at a time, keeps what they define, and shows each value with its type, with the semantics of a compiled program. A panic restarts the session and keeps its declarations. <code>deox repl -json</code> drives a Jupyter kernel, tested in CI.</p><pre class="code sh"><span class="p">$</span> deox repl
+deox&gt; import &quot;math&quot;
+deox&gt; fn area(r: f64) -&gt; f64 { return math.pi * r * r }
+fn area(r: f64) -&gt; f64
+deox&gt; let a = area(2.0)
+a: f64 = 12.5664</pre><p class="src">Source: <a href="docs/repl.html">docs/repl.md</a> · <a href="editors/jupyter/README.html">the Jupyter kernel</a></p></li>
+<li class="claim"><h4>Complex numbers, and algebra over a field.</h4><p><code>math/complex</code> is <code>Complex[T]</code> over any number type, with <code>/</code>, <code>abs</code>, <code>arg</code> and <code>polar</code> on floats, its <code>tan</code> and <code>tanh</code> within 3 ulps of Python's. <code>**</code> raises to a power, and the <code>ring</code> and <code>field</code> bounds let one Gaussian elimination solve over rationals and floats alike.</p><p class="src">Source: <a href="docs/rational-complex.html">docs/rational-complex.md</a> · <a href="docs/operators.html">docs/operators.md</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Exact literals for library types.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/12">#12</a> <code>**</code>, and ring and field bounds; <code>v * k</code>, <code>m[i, j]</code> and <code>m[i, j] = x</code> are in.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/81">#81</a> Complex numbers; rationals are in.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/82">#82</a> A REPL that runs what it is given, keeping its values between inputs.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Literals for the standard library's numbers: <code>Rational</code>'s <code>from_literal</code> is refused when the program is built, and <code>bigint.Int</code> has none yet.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/81">#81</a> Complex literals.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need complex numbers (<a href="https://github.com/poolpOrg/deox/issues/81">#81</a>), exact literals such as <code>1/3</code> written for a rational: <code>rational.parse</code> reads them today (<a href="https://github.com/poolpOrg/deox/issues/10">#10</a>), or a REPL that runs what you type, not only checks it (<a href="https://github.com/poolpOrg/deox/issues/82">#82</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need the standard library's numbers written as literals: a type of your own takes <code>1 &lt;&lt; 200</code> and <code>big * 3</code>, but <code>let x: Rational = 1/3</code> is refused today (<a href="https://github.com/poolpOrg/deox/issues/10">#10</a>). The REPL has not been run on Windows yet.</p>
   <p class="starthere"><b>Start here:</b> <a href="std/math.bigint.html">std/math/bigint</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -639,17 +616,15 @@ int</pre><p class="src">Source: <a href="docs/repl.html">docs/repl.md, step 1</a
   <ul class="claims">
 <li class="claim"><h4>A page that runs your program.</h4><p><code>deox web</code> builds a <code>wasi/wasm32</code> module and writes the page that runs it.</p><pre class="code sh"><span class="p">$</span> deox web -o site examples/maze.dx</pre><p class="src">Source: <a href="README.html#commands">README, deox web</a> · <a href="docs/freestanding.html">docs/freestanding.md</a></p></li>
 <li class="claim"><h4>The page's fetch.</h4><p><code>web</code> gives the module the page's <code>fetch</code>. A fetch parks only its task; the others run, and the page goes on, in any browser.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/web.dx">let r = web.get(&quot;/data.json&quot;)?  // the page&#x27;s fetch; the module waits for it</pre><p class="src">Source: <a href="std/web.html">std/web</a></p></li>
-<li class="claim"><h4>Calls into the page's JavaScript.</h4><p>An <code>extern "js"</code> function is implemented in the JavaScript module beside its file, which <code>deox web</code> copies into the site; a missing export stops the module before it starts, naming it. Numbers and booleans cross today, in <code>unsafe</code> as a C call is.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/page_wasi.dx">// now_ms is in page_wasi.js, beside this file: deox web copies it, and
+<li class="claim"><h4>Calls into the page's JavaScript.</h4><p>An <code>extern "js"</code> function is implemented in the JavaScript module beside its file, which <code>deox web</code> copies into the site; a missing export stops the module before it starts, naming it. Numbers, booleans, strings and byte slices cross, a JavaScript exception comes back as a <code>js.Error</code>, a <code>js.Promise[T]</code> parks only the task that waits on it, and <code>@export</code> makes a function JavaScript can call.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/page_wasi.dx">// now_ms is in page_wasi.js, beside this file: deox web copies it, and
 // the host fills the import from its export. Numbers cross today.
-extern &quot;js&quot; fn now_ms() -&gt; f64</pre><p class="src">Source: <a href="docs/js.html">docs/js.md, step 1</a></p></li>
+extern &quot;js&quot; fn now_ms() -&gt; f64</pre><p class="src">Source: <a href="docs/js.html">docs/js.md</a></p></li>
+<li class="claim"><h4>The DOM, typed.</h4><p><code>std/dom</code> gives a page program what it needs without JavaScript of its own: <code>dom.by_id</code>, <code>dom.query</code>, an element's text and attributes, <code>create</code>, <code>append</code> and <code>remove</code>, events as a stream, <code>localStorage</code>, and <code>dom.frame()</code> for the next animation frame. A browser runs it in CI.</p><p class="src">Source: <a href="docs/js.html#stdjs-and-stddom">docs/js.md, std/js and std/dom</a> · <a href="std/dom.html">std/dom</a></p></li>
 <li class="claim"><h4>No JSPI needed.</h4><p>In a page, the scheduler's idle is the browser's event loop: a sleep or a fetch returns to the page, which calls back when its timer is due or the response is in, so a browser without JavaScript Promise Integration runs it as one with it does.</p><p class="src">Source: <a href="docs/web-event-loop.html">docs/web-event-loop.md</a></p></li>
   </ul>
-  <h3 class="ph">On the roadmap</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/67">#67</a> Strings, byte slices and throws across the boundary, then <code>js.Value</code> and promises.</li>
-  </ul>
+
   
-  <p class="notfit"><b>Not yet a fit if</b> you need the DOM, or calls into JavaScript with strings, objects or promises: numbers cross today (<a href="https://github.com/poolpOrg/deox/issues/67">#67</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> your page must be tested in Safari on every change: a browser in CI is Chromium, and Safari is checked by hand (<a href="docs/web-event-loop.html">docs/web-event-loop.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/implementation.html#status">implementation notes: deox web</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>

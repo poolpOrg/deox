@@ -527,6 +527,40 @@ unit until then.
    interleaved, CBC encryption one at a time, as it must be. Test: the
    FIPS 197 and SP 800-38A vectors under both masks, the `@fuzz`, and
    the object code of the kernels with no branch on data.
+
+   *Done.* std/crypto/aes has `enc_ni` and `dec_ni` in aes_amd64.dx,
+   on `aesenc`, `aesenclast`, `aesdec` and `aesdeclast`, and in
+   aes_arm64.dx, on `aese`, `aesmc`, `aesd` and `aesimc`, where a
+   round is `aese` with its key and then `aesmc` and the last key is
+   added alone. Each takes up to eight blocks and applies a round to
+   all of them before the next, so that the instructions of different
+   blocks overlap. The round keys are the portable key schedule's
+   words as blocks, and the decryption's are those of the equivalent
+   inverse cipher (FIPS 197 §5.3.5), the middle ones through
+   `aesimc`, both made at `new` and only where `cpu.aes()` holds.
+   Since std/crypto/aes is written over secrets (docs/secrets.md,
+   step 7) and a vector holds no secrets yet, the words go through a
+   `declassify` where they enter the lanes, as chacha20's state does,
+   and those copies are not wiped with the Cipher: the package counts
+   six declassify calls now. Block encryption and decryption, CTR on
+   eight counter blocks at a time, CBC decryption on eight and CBC
+   encryption one at a time ask `hw()` and fall back to the bitsliced
+   cipher, which other.dx is alone on other architectures. Tested by
+   the package's FIPS 197, SP 800-38A, NIST and Wycheproof vectors,
+   run by `TestCpuKernels` (internal/testrun) as the machine has
+   them, with `DEOX_CPU=-aes` and with `none`, and aesgcm's with and
+   without `-aes`; by paths_test.dx, whose `@fuzz` and `@test` hold
+   the instructions to the bitsliced cipher on four blocks and in CTR
+   and CBC decryption, for every key size, at lengths up to 1000
+   bytes and where the counter carries across its halves; and by
+   `TestAesKernelsNoSelect` (internal/cgen), which compiles the
+   kernels with clang at -O2 for amd64 and arm64 and finds their
+   instructions and no conditional move or select. On an AMD Ryzen AI
+   Max+ 395 under gcc, AES-128 CTR over 16 MiB runs at 2.6 GB/s
+   against 0.26 GB/s for the bitsliced cipher, and CBC decryption at
+   2.5 GB/s against 0.19. Not in this step: AES-GCM's numbers, whose
+   GHASH is still portable (step 6), and the qemu run on arm64
+   without `aes`, for the reason step 4 gives.
 6. **GHASH and AES-GCM.** GHASH over `clmul`, four blocks with one
    reduction, the powers of H computed at `new`; AES-GCM as CTR then
    GHASH, not yet stitched into one loop. Test: the GCM vectors under

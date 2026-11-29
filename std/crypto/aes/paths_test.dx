@@ -15,7 +15,7 @@ fn bytes_of(seed: u32, n: size) -> string {
 
 // The bitsliced cipher on the four blocks at the start of data.
 fn portable_blocks(c: Cipher, data: string, decrypt: bool) -> string {
-    let mut w = [16]u32{}
+    let mut w = [16]Secret[u32]{}
     for i in 0..16 as size { w[i] = word(data, 4 * i) }
     if decrypt { c.decrypt_words(&w) } else { c.encrypt_words(&w) }
     let mut out = strbuf()

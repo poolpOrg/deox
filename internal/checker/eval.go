@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/big"
 	"math/bits"
+	"slices"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -107,6 +108,9 @@ const (
 	EvalSteps
 	// EvalLimit is the memory or the depth of calls spent.
 	EvalLimit
+	// EvalRefused is a literal its type's from_literal refused, with
+	// the library's message (evallit.go).
+	EvalRefused
 )
 
 // EvalCall is one call on the chain of an EvalError: the function
@@ -161,11 +165,16 @@ type evalGlobal struct {
 }
 
 type evaluator struct {
-	info    *Info
-	decls   map[*types.Var]*ast.ValueDecl
-	files   map[*ast.FuncDecl]string // where each function is, for the chain
-	globals map[*types.Var]*evalGlobal
-	lits    map[*ast.BasicLit]*big.Int // integer literals, parsed once
+	// ensureFunc and ensureVar, when set, check on demand a body the
+	// evaluation calls and a value it reads (evallen.go).
+	ensureFunc func(*types.Func) bool
+	ensureVar  func(*types.Var) *ast.ValueDecl
+	info       *Info
+	decls      map[*types.Var]*ast.ValueDecl
+	files      map[*ast.FuncDecl]string // where each function is, for the chain
+	globals    map[*types.Var]*evalGlobal
+	conv       map[*Literal]*evalGlobal   // literals of types with from_literal (evallit.go)
+	lits       map[*ast.BasicLit]*big.Int // integer literals, parsed once
 
 	steps, mem int64
 	maxSteps   int64
@@ -174,14 +183,17 @@ type evaluator struct {
 	label      string
 	ret        *Value
 	frames     []*evalFrame
+	rounds     map[*types.Var]*evalRound // the round of each fields or variants loop running
 }
 
 func newEvaluator(info *Info) *evaluator {
-	ev := &evaluator{info: info, decls: map[*types.Var]*ast.ValueDecl{}, files: map[*ast.FuncDecl]string{}, globals: map[*types.Var]*evalGlobal{}, lits: map[*ast.BasicLit]*big.Int{}, maxSteps: evalMaxSteps}
+	ev := &evaluator{info: info, decls: map[*types.Var]*ast.ValueDecl{}, files: map[*ast.FuncDecl]string{}, globals: map[*types.Var]*evalGlobal{}, conv: map[*Literal]*evalGlobal{}, lits: map[*ast.BasicLit]*big.Int{}, rounds: map[*types.Var]*evalRound{}, maxSteps: evalMaxSteps}
 	for _, p := range info.Packages {
 		for _, d := range info.Decls[p] {
 			if vd, ok := d.Decl.(*ast.ValueDecl); ok && d.Var != nil {
 				ev.decls[d.Var] = vd
+			} else if ok && d.Blank != nil {
+				ev.decls[d.Blank] = vd
 			}
 			if fd, ok := d.Decl.(*ast.FuncDecl); ok {
 				ev.files[fd] = d.File
@@ -196,13 +208,18 @@ func newEvaluator(info *Info) *evaluator {
 // compute. A const it could not compute is an error.
 func (c *Checker) evalGlobals() {
 	ev := newEvaluator(c.info)
+	c.convertLiterals(ev)
 	for _, p := range c.info.Packages {
 		for _, d := range c.info.Decls[p] {
 			vd, ok := d.Decl.(*ast.ValueDecl)
-			if !ok || d.Var == nil || vd.Value == nil || vd.Mutable || d.Var.Mutable || !vd.Const && !callsFunc(c.info, vd.Value) {
+			dv := d.Var
+			if ok && dv == nil && vd.Const {
+				dv = d.Blank
+			}
+			if !ok || dv == nil || vd.Value == nil || vd.Mutable || dv.Mutable || !vd.Const && !callsFunc(c.info, vd.Value) {
 				continue
 			}
-			v, err := ev.global(d.Var)
+			v, err := ev.global(dv)
 			if v != nil {
 				c.info.Values[vd.Value] = v
 			} else if vd.Const && err != nil {
@@ -227,6 +244,11 @@ func (c *Checker) constError(vd *ast.ValueDecl, err *EvalError) {
 	case EvalTrap:
 		toLet = nil
 		msg = fmt.Sprintf("its evaluation traps: %s; a const that traps would stop the program at every start, so correct the computation", err.Msg)
+		if name == "_" {
+			// const _ = check(...): a check at build time, which fails.
+			c.errorf(vd.Value.Pos(), "this check at build time fails: %s%s", err.Msg, err.chain())
+			return
+		}
 	case EvalLimit:
 		msg = fmt.Sprintf("%s; compute less at build time, or declare %s with let to compute it at start-up", err.Msg, name)
 	default:
@@ -506,7 +528,13 @@ type intKind struct {
 }
 
 func intKindOf(t types.Type) (intKind, bool) {
-	if t == nil || types.IsSecret(t) {
+	// A secret is evaluated as the integer it holds: at build time there
+	// is no time to keep it out of. Only its comparisons differ, which
+	// give masks (compare).
+	if e := types.SecretElem(t); e != nil {
+		t = e
+	}
+	if t == nil {
 		return intKind{}, false
 	}
 	b, ok := types.Underlying(t).(*types.Basic)
@@ -534,14 +562,9 @@ func intKindOf(t types.Type) (intKind, bool) {
 	return intKind{}, false
 }
 
-// constKindOf is intKindOf for a value that is only made, never
-// operated on: a constant or a default, which a Secret[T] of an
-// integer may be too. The operators on secrets have their own
-// semantics (comparisons give masks), so intKindOf refuses them.
+// constKindOf is intKindOf for a value that is only made: a constant
+// or a default, which a Secret[T] of an integer may be too.
 func constKindOf(t types.Type) (intKind, bool) {
-	if e := types.SecretElem(t); e != nil {
-		return intKindOf(e)
-	}
 	return intKindOf(t)
 }
 
@@ -808,6 +831,13 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 	if !ev.step(e) {
 		return nil
 	}
+	if lit := ev.info.Literals[e]; lit != nil {
+		v, err := ev.literal(lit)
+		if err != nil {
+			return ev.fail(e, "%s is not a %s: %s", lit.Text, lit.Type, err.Msg)
+		}
+		return ev.copyOf(e, v)
+	}
 	if f := ev.info.Consts[e]; f != nil {
 		t := ev.typeOf(e, want)
 		if f.IsFloat {
@@ -818,6 +848,12 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 			return floatValue(f.Float, bits)
 		}
 		return ev.intConst(e, f.Int, t)
+	}
+	if op := ev.info.FieldOps[e]; op != nil {
+		return ev.fieldOp(e, op)
+	}
+	if op := ev.info.VariantOps[e]; op != nil {
+		return ev.variantOp(e, op)
 	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -900,6 +936,10 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 			ev.ctl, ev.label = ctlContinue, x.Label
 		}
 		return nil
+	case *ast.TryExpr:
+		return ev.try(x)
+	case *ast.OrExpr:
+		return ev.orExpr(x)
 	}
 	return ev.fail(e, "this expression is not evaluated at build time yet")
 }
@@ -988,6 +1028,11 @@ func (ev *evaluator) varValue(n ast.Node, v *types.Var) *Value {
 		}
 		return x
 	}
+	if _, ok := ev.decls[v]; !ok && ev.ensureVar != nil {
+		if d := ev.ensureVar(v); d != nil {
+			ev.decls[v] = d
+		}
+	}
 	if _, ok := ev.decls[v]; !ok {
 		return ev.fail(n, "%s is not a value the evaluator holds", v.Name())
 	}
@@ -1057,12 +1102,15 @@ func (ev *evaluator) place(e ast.Expr) *Value {
 			return v
 		}
 		xt := ev.typeOf(x.X, nil)
-		if _, ok := types.Underlying(xt).(*types.Array); !ok && opaqueName(xt) != "List" {
-			return ev.fail(x, "only arrays, lists, strings and maps are indexed at build time yet")
+		if !evalSeq(xt) {
+			return ev.fail(x, "only arrays, lists, slices, strings and maps are indexed at build time yet")
 		}
 		base := ev.place(x.X)
 		if base == nil {
 			return nil
+		}
+		if r, ok := x.Index[0].(*ast.RangeExpr); ok {
+			return ev.sliceOf(x, base, r)
 		}
 		it := ev.typeOf(x.Index[0], types.Typ[types.Size])
 		k, ok := intKindOf(it)
@@ -1304,7 +1352,14 @@ func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
 	if ev.info.MixedCompares[x] {
 		at, bt = ev.typeOf(x.X, nil), ev.typeOf(x.Y, nil)
 	}
+	// A comparison of secrets is a mask of the secret's type: all ones
+	// when it holds, zero when it does not.
+	mask := types.SecretElem(at)
+	if mask == nil {
+		mask = types.SecretElem(bt)
+	}
 	_, named := ot.(*types.Named)
+	named = named && mask == nil
 	if evalString(ot) && !named {
 		a := ev.expr(x.X, ot)
 		if a == nil {
@@ -1341,7 +1396,7 @@ func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
 		return nil
 	}
 	if ak.bits == 128 || bk.bits == 128 {
-		return boolValue(wideCompare(x.Op, ak.toBig(a), bk.toBig(b)))
+		return maskValue(mask, wideCompare(x.Op, ak.toBig(a), bk.toBig(b)))
 	}
 	c := cmpInt(a.Bits, ak.signed, b.Bits, bk.signed)
 	var r bool
@@ -1359,7 +1414,23 @@ func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
 	case token.GEQ:
 		r = c >= 0
 	}
-	return boolValue(r)
+	return maskValue(mask, r)
+}
+
+// maskValue is r as a bool, or as a mask of type mask when that is not
+// nil: the value of a comparison of secrets.
+func maskValue(mask types.Type, r bool) *Value {
+	if mask == nil {
+		return boolValue(r)
+	}
+	if !r {
+		return &Value{}
+	}
+	k, _ := anyIntKindOf(mask)
+	if k.bits == 128 {
+		return &Value{Bits: ^uint64(0), Hi: ^uint64(0)}
+	}
+	return &Value{Bits: k.norm(^uint64(0))}
 }
 
 func (ev *evaluator) variant(n ast.Node, vi *VariantInfo, args []ast.Expr) *Value {
@@ -1372,10 +1443,17 @@ func (ev *evaluator) variant(n ast.Node, vi *VariantInfo, args []ast.Expr) *Valu
 		return ev.fail(n, "a variant of an unknown enum")
 	}
 	fields := u.Variants[vi.Variant.Index].Fields
+	v := &Value{Tag: vi.Variant.Index}
+	if len(args) == 0 && len(fields) == 1 {
+		// Ok alone, for Ok(()): the payload is the empty tuple.
+		if t, ok := types.Underlying(fields[0].Type).(*types.Tuple); ok && len(t.Elems) == 0 {
+			v.Elems = []*Value{{}}
+			return v
+		}
+	}
 	if len(fields) != len(args) {
 		return ev.fail(n, "a variant with the wrong payload")
 	}
-	v := &Value{Tag: vi.Variant.Index}
 	if len(args) > 0 {
 		if v.Elems = ev.alloc(n, len(args)); v.Elems == nil {
 			return nil
@@ -1645,12 +1723,25 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 	if ci.Dynamic || ci.Static != nil || fn == nil {
 		return ev.fail(x, "a call dispatched by type is not evaluated at build time yet")
 	}
+	if ev.ensureFunc != nil && fn.Decl != nil && fn.Decl.Body != nil && !ev.ensureFunc(fn) {
+		return ev.fail(x, "%s is being checked", fn.Name())
+	}
 	if fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "math" {
 			return ev.mathCall(x, ci, fn.Name())
 		}
 		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" && (fn.Name() == "assert" || fn.Name() == "panic") {
 			return ev.assertCall(x, ci, fn.Name())
+		}
+		// A value barrier is the value itself: it keeps a compiler from
+		// seeing through a mask, and the build has no compiler to keep;
+		// declassify gives its argument, a secret being its value here.
+		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && len(ci.Args) == 1 &&
+			(fn.Pkg.Path == "crypto/subtle" && fn.Name() == "barrier" || fn.Pkg.Path == "prelude" && fn.Name() == "declassify") {
+			return ev.expr(ci.Args[0], nil)
+		}
+		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "strings" && fn.Name() == "parse_float" && len(ci.Args) == 1 {
+			return ev.parseFloat(x, ci)
 		}
 		if fn.Builtin && fn.Recv != nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" {
 			switch opaqueName(fn.Recv) {
@@ -1903,14 +1994,14 @@ func (ev *evaluator) let(s *ast.LetStmt) {
 	if v == nil {
 		return
 	}
-	if !ev.bind(s.Pattern, v, true) {
+	if !ev.bind(s.Pattern, v, ev.typeOf(s.Value, t), true) {
 		ev.fail(s, "a pattern that does not match")
 	}
 }
 
-// bind binds the names of an irrefutable pattern to the parts of v, a
-// copy of each when own.
-func (ev *evaluator) bind(p ast.Pattern, v *Value, own bool) bool {
+// bind binds the names of an irrefutable pattern to the parts of v, of
+// type t when it is known, a copy of each when own.
+func (ev *evaluator) bind(p ast.Pattern, v *Value, t types.Type, own bool) bool {
 	switch p := p.(type) {
 	case *ast.WildcardPat:
 		return true
@@ -1932,8 +2023,35 @@ func (ev *evaluator) bind(p ast.Pattern, v *Value, own bool) bool {
 			ev.fail(p, "a tuple pattern of the wrong length")
 			return false
 		}
+		tt, _ := types.Underlying(ev.subst(t)).(*types.Tuple)
 		for i, el := range p.Elems {
-			if !ev.bind(el, v.Elems[i], own) {
+			var et types.Type
+			if tt != nil && i < len(tt.Elems) {
+				et = tt.Elems[i]
+			}
+			if !ev.bind(el, v.Elems[i], et, own) {
+				return false
+			}
+		}
+		return true
+	case *ast.StructPat:
+		// Let Name{ a, b: x } = v: each field named, by its index in
+		// the struct.
+		var st *types.Struct
+		if t != nil {
+			st, _ = types.Underlying(ev.subst(t)).(*types.Struct)
+		}
+		if st == nil || len(v.Elems) != len(st.Fields) {
+			ev.fail(p, "a struct pattern of a type the evaluator does not know")
+			return false
+		}
+		for _, fp := range p.Fields {
+			i := slices.IndexFunc(st.Fields, func(f *types.Field) bool { return f.Name == fp.Name })
+			if i < 0 {
+				ev.fail(p, "a struct pattern of the wrong shape")
+				return false
+			}
+			if !ev.bind(fp.Pat, v.Elems[i], st.Fields[i].Type, own) {
 				return false
 			}
 		}
@@ -2052,14 +2170,14 @@ func (ev *evaluator) assign(s *ast.AssignStmt) {
 func (ev *evaluator) ifStmt(s *ast.IfStmt, value bool) *Value {
 	var taken bool
 	if s.Let != nil {
-		if s.Mut || ev.info.MatchDeref[s.Cond] || ev.info.MatchArena[s.Cond] || ev.info.MatchMut[s.Cond] {
+		if s.Mut || ev.info.MatchArena[s.Cond] || ev.info.MatchMut[s.Cond] {
 			return ev.fail(s, "this if let is not evaluated at build time yet")
 		}
-		v := ev.expr(s.Cond, nil)
+		v, t := ev.subject(s.Cond)
 		if v == nil {
 			return nil
 		}
-		taken = ev.match1(s.Let, v, ev.typeOf(s.Cond, nil))
+		taken = ev.match1(s.Let, v, t)
 	} else {
 		c := ev.expr(s.Cond, types.Typ[types.Bool])
 		if c == nil {
@@ -2096,7 +2214,7 @@ func (ev *evaluator) ifStmt(s *ast.IfStmt, value bool) *Value {
 }
 
 func (ev *evaluator) while(s *ast.WhileStmt) {
-	if s.Let != nil && (s.Mut || ev.info.MatchDeref[s.Cond] || ev.info.MatchArena[s.Cond] || ev.info.MatchMut[s.Cond]) {
+	if s.Let != nil && (s.Mut || ev.info.MatchArena[s.Cond] || ev.info.MatchMut[s.Cond]) {
 		ev.fail(s, "this while let is not evaluated at build time yet")
 		return
 	}
@@ -2106,11 +2224,11 @@ func (ev *evaluator) while(s *ast.WhileStmt) {
 		}
 		var c *Value
 		if s.Let != nil {
-			v := ev.expr(s.Cond, nil)
+			v, t := ev.subject(s.Cond)
 			if v == nil {
 				return
 			}
-			c = boolValue(ev.match1(s.Let, v, ev.typeOf(s.Cond, nil)))
+			c = boolValue(ev.match1(s.Let, v, t))
 		} else {
 			c = ev.expr(s.Cond, types.Typ[types.Bool])
 		}
@@ -2148,7 +2266,7 @@ func (ev *evaluator) forStmt(s *ast.ForStmt) {
 			if c > 0 || (c == 0 && !r.Inclusive) {
 				return
 			}
-			if !ev.step(s) || !ev.bind(s.Pattern, &Value{Bits: i}, false) {
+			if !ev.step(s) || !ev.bind(s.Pattern, &Value{Bits: i}, nil, false) {
 				return
 			}
 			ev.block(s.Body)
@@ -2166,7 +2284,7 @@ func (ev *evaluator) forStmt(s *ast.ForStmt) {
 			return
 		}
 		for _, el := range a.Elems {
-			if !ev.step(s) || !ev.bind(s.Pattern, el, !it.Borrowed) {
+			if !ev.step(s) || !ev.bind(s.Pattern, el, nil, !it.Borrowed) {
 				return
 			}
 			ev.block(s.Body)
@@ -2181,7 +2299,7 @@ func (ev *evaluator) forStmt(s *ast.ForStmt) {
 		}
 		items := append([]*Value(nil), l.Elems...)
 		for _, el := range items {
-			if !ev.step(s) || !ev.bind(s.Pattern, el, !it.Borrowed) {
+			if !ev.step(s) || !ev.bind(s.Pattern, el, nil, !it.Borrowed) {
 				return
 			}
 			ev.block(s.Body)
@@ -2189,6 +2307,10 @@ func (ev *evaluator) forStmt(s *ast.ForStmt) {
 				return
 			}
 		}
+	case IterFields:
+		ev.fieldsFor(s, it)
+	case IterVariants:
+		ev.variantsFor(s, it)
 	case IterMap, IterSet:
 		ev.fail(s, "iterating over a Map or a Set gives its entries in the order of the table, which depends on the hash key of the process (SPEC §8.2), so it is not evaluated at build time; keep the keys in a List, or a sorted array")
 	default:
@@ -2197,14 +2319,16 @@ func (ev *evaluator) forStmt(s *ast.ForStmt) {
 }
 
 func (ev *evaluator) match(x *ast.MatchExpr) *Value {
-	if x.Type || x.Mut || ev.info.MatchDeref[x.Subject] || ev.info.MatchArena[x.Subject] || ev.info.MatchMut[x.Subject] {
+	if x.Type && !x.Param && !x.Mut {
+		return ev.matchType(x)
+	}
+	if x.Type || x.Param || x.Mut || ev.info.MatchArena[x.Subject] || ev.info.MatchMut[x.Subject] {
 		return ev.fail(x, "this match is not evaluated at build time yet")
 	}
-	v := ev.expr(x.Subject, nil)
+	v, t := ev.subject(x.Subject)
 	if v == nil {
 		return nil
 	}
-	t := ev.typeOf(x.Subject, nil)
 	for _, arm := range x.Arms {
 		if !ev.match1(arm.Pattern, v, t) {
 			if ev.err != nil {
@@ -2227,6 +2351,21 @@ func (ev *evaluator) match(x *ast.MatchExpr) *Value {
 		return ev.expr(arm.Body, ev.typeOf(x, nil))
 	}
 	return ev.fail(x, "no arm matches")
+}
+
+// subject evaluates what a match, an if let or a while let matches,
+// and its type: through a handle to an enum, the enum behind it.
+func (ev *evaluator) subject(e ast.Expr) (*Value, types.Type) {
+	v := ev.expr(e, nil)
+	t := ev.typeOf(e, nil)
+	if v == nil || !ev.info.MatchDeref[e] {
+		return v, t
+	}
+	r, ok := t.(*types.Ref)
+	if !ok || v.Ref == nil {
+		return ev.fail(e, "a match through a handle the evaluator does not hold"), nil
+	}
+	return v.Ref, r.Elem
 }
 
 // match1 matches v, of type t, against p, binding its names.
@@ -2322,6 +2461,23 @@ func (ev *evaluator) match1(p ast.Pattern, v *Value, t types.Type) bool {
 		}
 		for i, a := range p.Args {
 			if !ev.match1(a, v.Elems[i], ev.subst(fields[i].Type)) {
+				return false
+			}
+		}
+		return true
+	case *ast.StructPat:
+		st, ok := types.Underlying(ev.subst(t)).(*types.Struct)
+		if !ok || len(v.Elems) != len(st.Fields) {
+			ev.fail(p, "a struct pattern of the wrong shape")
+			return false
+		}
+		for _, fp := range p.Fields {
+			i := slices.IndexFunc(st.Fields, func(f *types.Field) bool { return f.Name == fp.Name })
+			if i < 0 {
+				ev.fail(p, "a struct pattern of the wrong shape")
+				return false
+			}
+			if !ev.match1(fp.Pat, v.Elems[i], ev.subst(st.Fields[i].Type)) {
 				return false
 			}
 		}

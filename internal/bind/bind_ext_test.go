@@ -141,6 +141,28 @@ func TestBindUmbrella(t *testing.T) {
 	}
 }
 
+// TestBindParts binds testdata/parts/split.h, which declares in the
+// pieces it includes as glibc's math.h (bits/mathcalls.h) and Apple's
+// stdlib.h (_stdlib.h) do: those are bound with it, and neither another
+// header it includes nor what a piece includes is.
+func TestBindParts(t *testing.T) {
+	var out bytes.Buffer
+	if err := bind.Bind(bind.Options{Header: "testdata/parts/split.h", Clang: clang(t)}, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{"fn split_own()", "fn split_glibc(", "fn split_apple("} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	for _, not := range []string{"split_other"} {
+		if strings.Contains(text, not) {
+			t.Errorf("%q is bound:\n%s", not, text)
+		}
+	}
+}
+
 // TestBindPacked binds testdata/packed.h: a struct whose layout C was
 // asked to change, packed or under #pragma pack, is @c @packed when C
 // places every field at the next byte and each field may lie at any
@@ -252,4 +274,95 @@ func TestBindEffects(t *testing.T) {
 	if strings.Contains(bindWith(false), "@noalloc") {
 		t.Error("the effects are written without -effects")
 	}
+}
+
+// TestBindHalf binds testdata/half.h: _Float16 and __bf16 by value and
+// in memory, ARM's __fp16 as an f16 in memory, and a struct of them by
+// value left out with the reason, since C passes it in vector
+// registers (docs/f16.md, step 4); and the whole checks.
+func TestBindHalf(t *testing.T) {
+	var out bytes.Buffer
+	if err := bind.Bind(bind.Options{Header: "testdata/half.h", Clang: clang(t)}, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"extern \"c\" fn half_scale(x: f16, k: ffi.c_float) -> f16",
+		"extern \"c\" fn half_mix(a: bf16, b: f16) -> bf16",
+		"extern \"c\" fn half_fill(p: *mut half_pixel, out: *mut f16, n: ffi.c_int)",
+		"@offset(0) r: f16\n    @offset(2) g: f16\n    @offset(4) w: bf16\n    @offset(6) store: [2]f16\n}",
+		"// half_make is not bound: its result is struct half_pixel, a struct with a 16-bit float in it, by value",
+		"// half_sum is not bound: parameter 1 is struct half_pixel, a struct with a 16-bit float in it, by value",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "half.dx"), out.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	std, _ := filepath.Abs("../../std")
+	if _, errs := checker.CheckDir(checker.Config{StdRoot: std}, dir); len(errs) > 0 {
+		t.Errorf("the bindings do not check: %v\n%s", errs, text)
+	}
+}
+
+// checkBound writes text as a package beside a main and checks it.
+func checkBound(t *testing.T, text string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bound.dx"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte("fn main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	std, _ := filepath.Abs("../../std")
+	if _, errs := checker.CheckDir(checker.Config{StdRoot: std}, dir); len(errs) > 0 {
+		t.Errorf("the bindings do not check: %v\n%s", errs, text)
+	}
+}
+
+// TestBindOnce binds testdata/once/once/once.h, an umbrella as GTK's
+// gtk.h is: #pragma once, a macro its parts check for, and a part that
+// includes it again. Read as clang's main file, where #pragma once does
+// nothing, the second copy would undefine the macro before the part
+// that checks it (docs/gui.md, step 5).
+func TestBindOnce(t *testing.T) {
+	var out bytes.Buffer
+	opts := bind.Options{Header: "testdata/once/once/once.h", Dir: "testdata/once/once", Clang: clang(t)}
+	if err := bind.Bind(opts, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{"extern \"c\" fn once_a() -> ffi.c_int", "extern \"c\" fn once_b() -> ffi.c_int"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	checkBound(t, text)
+}
+
+// TestBindVectors binds testdata/vectors.h: a SIMD vector field is its
+// elements at C's offset, in a struct as aligned as C's, and a function
+// that passes one by value is left out, since C passes it in a vector
+// register (graphene's types, which GTK's header holds).
+func TestBindVectors(t *testing.T) {
+	var out bytes.Buffer
+	if err := bind.Bind(bind.Options{Header: "testdata/vectors.h", Clang: clang(t)}, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"@c @align(16) @size(32) struct with_vec {\n    @offset(0) a: [4]ffi.c_float\n    @offset(16) b: ffi.c_float\n}",
+		"@c @align(16) @size(16) struct with_ivec {\n    @offset(0) lanes: [4]ffi.c_int\n}",
+		"extern \"c\" fn vec_first(p: *with_vec) -> ffi.c_float",
+		"// vec_add is not bound: a SIMD vector of 4 elements is passed in a vector register, which deoxlang has no type for",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	checkBound(t, text)
 }

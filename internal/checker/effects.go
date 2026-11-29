@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -159,6 +160,7 @@ func (c *Checker) checkEffects(p *pkg) {
 			continue
 		}
 		c.file = fd.file
+		c.info.FuncFiles[fd.obj] = fd.file
 		c.checkEffectAttrs(fd.decl.Attrs)
 		if fd.decl.Body == nil {
 			// A builtin, a C function: its declaration is trusted.
@@ -213,6 +215,9 @@ func (c *Checker) checkEffects(p *pkg) {
 	e.instances()
 	e.conversions()
 	e.noPanicReach(order)
+	for _, ef := range order {
+		c.info.EffectSteps[ef.fd.obj] = ef.steps()
+	}
 }
 
 // checkEffectAttrs checks the effect attributes written on a function
@@ -760,3 +765,35 @@ func (e *effectsPass) report(ef *effectFunc, eff Effect, attr string) {
 	e.c.file = ef.fd.file
 	e.c.errorf(ef.fd.decl.At, "%s is @%s, but something it reaches breaks it", e.name(ef.fd.obj), attr)
 }
+
+// EffectStep is one thing a function's body does that an effect is
+// judged by: an operation that breaks the effects in Breaks, saying
+// what it does and what to write instead, or a call of Callee, a
+// function of the same package whose own steps say what it reaches.
+type EffectStep struct {
+	File   string
+	Pos    token.Pos
+	Breaks Effect
+	What   string
+	Fix    string
+	Callee *types.Func
+	Verb   string // for a call: how it comes about, with %s for the callee
+}
+
+// steps lists what the function does, operations and calls, in the
+// order of the source.
+func (ef *effectFunc) steps() []EffectStep {
+	var out []EffectStep
+	for _, s := range ef.sources {
+		out = append(out, EffectStep{File: ef.fd.file, Pos: s.pos, Breaks: s.breaks, What: s.what, Fix: s.fix})
+	}
+	for _, e := range ef.edges {
+		out = append(out, EffectStep{File: ef.fd.file, Pos: e.pos, Callee: e.fn, Verb: e.verb})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Pos.Offset < out[j].Pos.Offset })
+	return out
+}
+
+// EffectNames are the attribute names of the checked effects, strongest
+// last, as deox check -why reads them.
+var EffectNames = map[string]Effect{"noblock": NoBlock, "noalloc": NoAlloc, "nopanic": NoPanic, "realtime": Realtime}

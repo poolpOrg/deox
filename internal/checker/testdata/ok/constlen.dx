@@ -1,0 +1,39 @@
+// Array lengths named by a const (docs/consteval.md, step 6): the
+// compiler computes the const while it types the declarations that
+// use it, a struct's field among them, before anything is laid out.
+
+fn round_up(n: size, to: size) -> size {
+    return (n + to - 1) / to * to
+}
+
+// A value the length's function reads, declared after it.
+fn padding() -> size {
+    return round_up(header, 8) - header
+}
+
+const block_size: size = round_up(13, 8)
+const pad: u8 = padding() as u8
+let header: size = 5
+
+struct Block {
+    data: [block_size]u8
+    tail: [pad]u8
+}
+
+fn fill() -> Block {
+    let mut b = Block{ data: [block_size]u8{}, tail: [pad]u8{} }
+    for i in 0..block_size { b.data[i] = i as u8 }
+    return b
+}
+
+fn sum(xs: [block_size]u8) -> int {
+    let mut n = 0
+    for x in xs { n += x as int }
+    return n
+}
+
+fn main() {
+    let b = fill()
+    let local: [block_size]u32 = [block_size]u32{}
+    print(f"{block_size} {b.data.len()} {b.tail.len()} {local.len()} {sum(b.data)}")
+}

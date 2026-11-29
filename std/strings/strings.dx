@@ -79,6 +79,15 @@ pub struct Fields { }
 /// A float in the usual syntax, including exponents, inf and nan; the
 /// whole string must be the number.
 @noblock @builtin pub fn parse_float(s: string) -> Option[f64]
+/// A float in parse_float's syntax rounded once into an f16, to
+/// nearest even: `parse_float(s)? as f16` rounds twice, to an f64 and
+/// then to 11 bits, and is one unit off for a decimal just past a
+/// halfway point of f16 (docs/f16.md).
+@noalloc @noblock @builtin pub fn parse_f16(s: string) -> Option[f16]
+/// A float in parse_float's syntax rounded once into a bf16.
+@noalloc @noblock @builtin pub fn parse_bf16(s: string) -> Option[bf16]
+/// A float in parse_float's syntax rounded once into an f32.
+@noalloc @noblock @builtin pub fn parse_f32(s: string) -> Option[f32]
 
 /// The bytes of s as bytes: the same representation, so the result
 /// shares the buffer of s and nothing is copied (SPEC §5.2).
