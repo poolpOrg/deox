@@ -39,9 +39,11 @@
 data under an AES key of 128, 192 or 256 bits and a 96-bit nonce.</p>
 <p>Use this package when a format or a protocol says AES-GCM, or a
 policy asks for AES. When the choice is free, <code>chacha20poly1305</code> is
-the better default here: it is about twice as fast in this library,
-which has no access to the processor&#39;s AES instructions, and its
-XChaCha20 variant takes nonces that can be drawn at random.</p>
+often the better default: its XChaCha20 variant takes nonces that
+can be drawn at random, and on a processor without AES and
+carry-less multiplication instructions it is about twice as fast.
+Where the processor has them (AES-NI and PCLMULQDQ, or ARMv8&#39;s AES
+and PMULL), this package uses them, and AES-GCM is the faster.</p>
 <pre><code>let sealed = aesgcm.seal(key, nonce, plaintext, header)?      // 12-byte nonce
 let plaintext = aesgcm.open(key, nonce, sealed, header)?
 
@@ -74,8 +76,10 @@ truncated tags, which weaken the authentication, are not offered.
 One message is at most 2^36 - 32 bytes, the limit of SP 800-38D, and
 a longer one is the error <code>TooLong</code>. AES-GCM-SIV (RFC 8452), which
 tolerates a repeated nonce, is not implemented.</p>
-<p>Timing: AES is the bitsliced, constant-time implementation of the
-<code>aes</code> package, and the authenticator, GHASH, multiplies in the field
+<p>Timing: AES is the <code>aes</code> package&#39;s, the processor&#39;s instructions or
+its bitsliced, constant-time code, and GHASH is the processor&#39;s
+carry-less multiplication where it has one, which takes the same
+time whatever its operands. Otherwise the authenticator multiplies in the field
 of 2^128 elements without a table that depends on the key: the
 carry-less products are built from ordinary integer multiplications
 of words whose bits are spread out, so that the carries fall into
@@ -84,6 +88,12 @@ time as far as the processor&#39;s 64-bit multiplication is, which holds
 on the common 64-bit processors. The tag is compared in time that
 does not depend on where it differs. The key and the plaintext are
 not wiped from memory.</p>
+<p>GHASH on the CPU&#39;s carry-less multiplication (PCLMULQDQ), docs/
+hwcrypto.md, step 6. The 256-bit product of two blocks is four
+64-bit carry-less products, and the shift and the reduction after it
+are mix&#39;s own (aesgcm.dx), so the state is the portable code&#39;s to
+the bit. Four blocks are multiplied by H^4, H^3, H^2 and H, their
+products added, and reduced once.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>

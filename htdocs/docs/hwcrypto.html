@@ -583,11 +583,39 @@ against 0.26 GB/s for the bitsliced cipher, and CBC decryption at
 GHASH is still portable (step 6), and the qemu run on arm64
 without <code>aes</code>, for the reason step 4 gives.</p>
 </li>
-<li><strong>GHASH and AES-GCM.</strong> GHASH over <code>clmul</code>, four blocks with one
+<li>
+<p><strong>GHASH and AES-GCM.</strong> GHASH over <code>clmul</code>, four blocks with one
 reduction, the powers of H computed at <code>new</code>; AES-GCM as CTR then
 GHASH, not yet stitched into one loop. Test: the GCM vectors under
 each of <code>-aes</code>, <code>-clmul</code> and both, since the two are chosen apart;
-the <code>@fuzz</code>; bench/crypto's AES-GCM numbers.</li>
+the <code>@fuzz</code>; bench/crypto's AES-GCM numbers.</p>
+<p><em>Done.</em> std/crypto/aesgcm has <code>ghash_clmul</code> in ghash_amd64.dx, on
+PCLMULQDQ, and in ghash_arm64.dx, on PMULL and PMULL2, both
+<code>cpu.clmul64</code>. The 256-bit product of two blocks is four carry-less
+products of their words, and the shift and the reduction modulo
+x^128 + x^7 + x^2 + x + 1 after it are <code>reduce</code>, which the portable
+<code>mix</code> now ends with too, so the two paths agree on the state to the
+bit. Four blocks are multiplied by H^4, H^3, H^2 and H, the
+products added and reduced once; the powers are computed at <code>new</code>
+on the instructions, where <code>cpu.clmul()</code> holds, and held in the
+Cipher, 64 bytes. <code>absorb</code> gives its whole blocks to <code>ghash_hw</code> and
+the last, partial one to <code>mix</code>; the length block goes through
+<code>mix</code>. AES-GCM is still CTR then GHASH, aes's eight-block CTR of
+step 5 under the tag's, not stitched. Each asks for its own
+instructions, so <code>-aes</code> and <code>-clmul</code> choose apart. Tested by the
+GCM vectors run by <code>TestCpuKernels</code> as the machine has them and with
+<code>DEOX_CPU=-aes</code>, <code>-clmul</code> and <code>-aes,-clmul</code>; by paths_test.dx, whose
+<code>@fuzz</code> and <code>@test</code> hold <code>ghash_hw</code> to <code>mix</code> from a state that is
+not zero at every length up to twenty blocks and seven bytes over,
+at every offset up to 3, for every key size, and check that the
+powers are H's; on linux/amd64 under gcc and under both backends.
+The figures are bench/RESULTS.md's section of 2026-11-29 "AES-GCM on
+the CPU's instructions": eight to ten times the portable code from 16
+KiB up, 1.7 GB/s for AES-128-GCM at 16 KiB, with OpenSSL twenty times
+ahead at 1 MiB on a core where it has VAES (the first open
+question). Not in this step: a run on arm64, which CI's arm64 job
+makes, and the qemu run without <code>pmull</code>, as for steps 4 and 5.</p>
+</li>
 <li><strong>SHA-1, SHA-512 and SHA-3.</strong> SHA-1 on both architectures, SHA-512
 on ARMv8.2's SHA512 (Apple cores and Neoverse have it) and on
 Intel's SHA512 where the CPU reports it, Keccak's <code>eor3</code>, <code>rax1</code>

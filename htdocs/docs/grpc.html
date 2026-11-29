@@ -528,12 +528,53 @@ thirty, was the <code>sync.Mutex</code> sharing bug that #422 fixed: the heap
 was corrupted. On a deox with the fix it passes 60 runs out of 60,
 and 15 out of 15 under ASan and UBSan.</p>
 </li>
-<li><strong>The generator.</strong> proto3 to <code>.dx</code>: messages, enums, nested types,
+<li>
+<p><strong>The generator.</strong> proto3 to <code>.dx</code>: messages, enums, nested types,
 <code>oneof</code> as optional fields, services with their client and
 registration, well-known types (<code>Timestamp</code>, <code>Duration</code>, <code>Empty</code>)
 as structs. Test: grpc's interop <code>test.proto</code> and <code>messages.proto</code>
 generated and compared with a committed golden file, then used by
-steps 3 and 5's tests in place of the hand-written structs.</li>
+steps 3 and 5's tests in place of the hand-written structs.</p>
+<p><em>Done,</em> in deox-grpc (the <code>generator</code> branch), as a protoc plugin,
+which settles the open choice above. <code>cmd/protoc-gen-deox</code> decodes
+protoc's <code>CodeGeneratorRequest</code> with <code>encoding/protobuf</code>, through
+hand-written structs for the part of <code>descriptor.proto</code> it reads
+(<code>protogen</code>), and answers with a <code>.pb.dx</code> file per <code>.proto</code>. The
+directory protoc writes into is one deox package, so a run writes
+one proto package, and a type of another package is refused, except
+<code>google.protobuf</code>'s <code>Timestamp</code>, <code>Duration</code> and <code>Empty</code>. Those are
+structs in a new <code>wkt</code> package, with conversions to and from <code>time</code>.
+A message is a struct tagged for the codec, with <code>Name.new()</code> for
+its zero value, since a struct literal names every field. A nested
+type is <code>Outer_Inner</code>. An enum is a named <code>i32</code> with a constant per
+value, in lower case, after the snake-case names of the messages it
+is declared in. A message field, a proto3 <code>optional</code> and each member
+of a <code>oneof</code> are <code>Option</code>s, and <code>repeated</code> is a <code>List</code>. A map is a
+<code>Map</code> where the codec has one for its key and value. Otherwise, for
+instance with a <code>sint32</code> key, it is a <code>List</code> of its entry struct,
+which is the same wire format. A field named like a deox keyword
+gets an underscore after it (<code>type_</code>). A service <code>Greeter</code> gives an
+interface <code>GreeterServer</code>, a method per call taking the
+<code>grpc.Call</code>. <code>greeter(impl)</code> is the <code>grpc.Service</code> that calls each
+method of <code>impl</code> by its name, and <code>greeter_client(conn)</code> is a client
+with a method per call. Leading comments become doc comments, and
+the output is as <code>deox fmt</code> writes it, match arms aligned as it
+aligns them. proto2 files, groups, and a message that holds itself
+through an <code>Option</code>, which would make a struct of infinite size, are
+refused with the reason. Through a <code>List</code> or a <code>Map</code> it is not.
+grpc's <code>test.proto</code>, <code>messages.proto</code> and <code>empty.proto</code> are committed
+in <code>protogen/testdata</code>, from grpc-proto at 50ff5a33, the revision
+grpc-go v1.67.1's interop code was generated from. protoc's
+descriptors for them equal the ones grpc-go embeds, byte for byte.
+The interop package's messages and <code>TestService</code> are now generated
+from them. <code>protogen</code>'s tests check that the generator writes the
+committed files from the committed descriptor set, and, where
+protoc is installed, that protoc makes that set from the <code>.proto</code>
+files. They also cover each rule of the mapping and each refusal.
+With the generated code, <code>scripts/interop.sh</code> passes all fourteen
+cases both ways against grpc-go v1.67.1. <code>oneof</code> stays a set of
+<code>Option</code> fields until variants take tags (step 7).</p>
+</li>
 <li><strong>The rest that servers expect.</strong> Deadlines from the task's
 context once scopes carry them, gzip compression,
 <code>grpc.health.v1</code>, keepalive pings, and <code>oneof</code> as an enum once
