@@ -128,8 +128,9 @@ jobs:
       # qemu-user-static to build for linux/arm64 and linux/riscv64 and
       # run them; qemu-system-x86, qemu-system-arm and
       # qemu-system-misc with opensbi, riscv64's, to boot TestBoot's
-      # kernels; file(1) to look at
-      # what was built; the Vulkan loader, Mesa's lavapipe and
+      # kernels; the bare-metal gcc of arm and of riscv, for the libgcc
+      # TestFreestanding links none/arm and none/riscv32 with; file(1)
+      # to look at what was built; the Vulkan loader, Mesa's lavapipe and
       # SPIRV-Tools for TestVulkan; python3-venv for TestJupyter's
       # modules. What is built for Windows is the windows-cross job's.
       - uses: ./.github/actions/apt
@@ -140,6 +141,7 @@ jobs:
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
             gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
             qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
+            gcc-arm-none-eabi gcc-riscv64-unknown-elf
             clang-20 lld-20 libclang-rt-20-dev-wasm32
             libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
       # The wasi/wasm32 tests: wasmtime runs the modules; the wasi-sdk
@@ -187,7 +189,7 @@ jobs:
           ls -l "$want"
       - name: What is installed
         run: |
-          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
+          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
             command -v "$tool"
           done
           clang --version

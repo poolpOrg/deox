@@ -15,7 +15,7 @@ import (
 // optional C library. An empty OS or Arch stands for the host's.
 type Target struct {
 	OS   string // darwin, linux, android, openbsd, freebsd, netbsd, windows, wasi, or none
-	Arch string // amd64, arm64, riscv64 (with linux, the BSDs and none), or wasm32 (with wasi alone)
+	Arch string // amd64, arm64, riscv64 (with linux, the BSDs and none), arm and riscv32 (with none alone), or wasm32 (with wasi alone)
 	// Libc is "" for the system's usual C library (glibc on Linux) or
 	// "musl". It chooses the C toolchain's triple and separates the
 	// object cache; file selection and @build do not see it, because no
@@ -25,7 +25,7 @@ type Target struct {
 }
 
 var knownOS = map[string]bool{"darwin": true, "linux": true, "android": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true, "wasi": true}
-var knownArch = map[string]bool{"amd64": true, "arm64": true, "riscv64": true, "wasm32": true}
+var knownArch = map[string]bool{"amd64": true, "arm64": true, "riscv64": true, "wasm32": true, "arm": true, "riscv32": true}
 
 // Pairs says whether an OS and an architecture make a target: WASI is
 // WebAssembly's, and WebAssembly has no other system here; riscv64 is
@@ -38,6 +38,10 @@ func Pairs(os, arch string) bool {
 	}
 	if arch == "riscv64" {
 		return os == "linux" || os == "freebsd" || os == "openbsd" || os == "netbsd" || os == "none"
+	}
+	if arch == "arm" || arch == "riscv32" {
+		// The microcontrollers, freestanding: a Cortex-M4 and rv32imac.
+		return os == "none"
 	}
 	return (os == "wasi") == (arch == "wasm32")
 }
@@ -171,6 +175,9 @@ func Parse(s string) (Target, error) {
 		if arch == "riscv64" {
 			return Target{}, fmt.Errorf("target %q: riscv64 is built for linux, freebsd, openbsd, netbsd and none only (as in linux/riscv64)", s)
 		}
+		if arch == "arm" || arch == "riscv32" {
+			return Target{}, fmt.Errorf("target %q: %s is built freestanding only, for a microcontroller: none/%s", s, arch, arch)
+		}
 		return Target{}, fmt.Errorf("target %q: %s does not run on %s (WebAssembly is wasi/wasm32)", s, osName, arch)
 	}
 	switch {
@@ -198,7 +205,7 @@ func (t Target) PointerBits() int {
 	switch t.Resolve().Arch {
 	case "amd64", "arm64", "riscv64":
 		return 64
-	case "wasm32":
+	case "wasm32", "arm", "riscv32":
 		return 32
 	}
 	return 0
@@ -224,8 +231,12 @@ func (t Target) cArch() string {
 	if t.Arch == "arm64" {
 		return "aarch64"
 	}
-	if t.Arch == "wasm32" || t.Arch == "riscv64" {
+	if t.Arch == "wasm32" || t.Arch == "riscv64" || t.Arch == "riscv32" {
 		return t.Arch
+	}
+	if t.Arch == "arm" {
+		// A Cortex-M runs Thumb alone.
+		return "thumbv7em"
 	}
 	return "x86_64"
 }
@@ -252,6 +263,9 @@ func (t Target) Triple() string {
 		// Microsoft's compiler does not read.
 		return t.cArch() + "-w64-mingw32"
 	case "none":
+		if t.Arch == "arm" {
+			return "thumbv7em-unknown-none-eabihf"
+		}
 		return t.cArch() + "-unknown-none"
 	case "wasi":
 		return "wasm32-wasip1"
@@ -286,6 +300,9 @@ func (t Target) ZigTriple() string {
 	case "windows":
 		return t.cArch() + "-windows-gnu"
 	case "none":
+		if t.Arch == "arm" {
+			return "thumb-freestanding-eabihf"
+		}
 		return t.cArch() + "-freestanding-none"
 	case "wasi":
 		return "wasm32-wasi"
