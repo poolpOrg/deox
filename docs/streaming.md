@@ -1,8 +1,7 @@
 # Streaming HTTP bodies and server-sent events: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested; the rest is not implemented. It is
+Status: done. Every step of "How it would be built" is done, and
+its *Done* paragraph says what was built and how it is tested. It was
 written to find out what `std/net/http` needs so that a program reads a
 response as it arrives, and writes one as it is made, with memory that
 does not grow with the body and with cancellation that reaches a read
@@ -131,12 +130,9 @@ while let Some(line) = lines.read_line()? { print(line) }
 - **Cancellation.** A read of the body that waits ends with
   `io.Error.Cancelled` when the caller's stop closes, as a read of the
   connection does today (`dx_rt_read` with the stop of `set_stop`).
-  When scopes reach the I/O calls (docs/scopes.md, step 3), a
-  connection that watches no stop of its caller's watches the task's
-  scope, and a body read inside `with s = task.scope() { s.within(d)
-  ... }` ends with the scope's deadline without anything here
-  changing. That is the only link to scopes: `open` passes no stop of
-  its own when it is given none.
+  A body read inside `with s = task.scope() { s.within(d) ... }`
+  ends with the scope's deadline, or a sibling's error: `open` given
+  no stop takes the scope's, `task.done()` (step 7).
 - **https.** `https.Client.open` is the same over a `tls.Conn` when the
   server speaks HTTP/1.1, built from what http exports:
   `read_response_head` and `Deadline.release`. Over h2 the body is a
@@ -442,6 +438,24 @@ Each step stands alone, with its own test:
 7. **Scopes.** Once docs/scopes.md step 3 lands: a body read inside a
    scope ended by its deadline and by a sibling's error. Test only, if
    step 2 kept to passing no stop of its own.
+
+   *Done.* Not test only: step 2 did not keep to that. `open` dials
+   with the stop of its `Deadline` always, and a stop given by
+   `set_stop` or `dial_until` replaces the scope's rather than joining
+   it (docs/scopes.md, step 3), so neither the deadline of
+   docs/scopes.md step 4 nor a sibling's error reached a read. `open`
+   and `send`, in http and in https, now take `task.done()` as the
+   caller's stop when they are given none: inside a scope the
+   deadline's relay closes the connection's stop, or the HTTP/2
+   body's, when the scope is cancelled, and outside one `task.done()`
+   is a channel never closed, as before. Tested by
+   `std/net/http/scope_test.dx`: two bodies that wait, ended by a
+   scope's `within` of 300 ms, the scope's `wait` saying
+   DeadlineExceeded, and one ended by a sibling's error, within
+   seconds of a server that is quiet for ten; both fail with the old
+   default. `std/net/https/open_test.dx` does the same over TLS, with
+   ALPN h2 and with HTTP/1.1 alone. The tests of http, http2, https,
+   websocket, wss and sse pass.
 
 When a step is done, SPEC §8.2's paragraph on `http` (and on `https`,
 and the package list for `sse`) says what it now does.

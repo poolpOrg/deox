@@ -3169,7 +3169,9 @@ a whole body is, in constant memory and without `max_body`;
 returns an `Incoming` at the end of the last head, its timeout
 covering the connections, the redirects and the head and not the
 body, whose waits end with the caller's stop or context, and whose
-drop ends the call; `streaming` is a Response whose body a `Producer`
+drop ends the call; given no stop, `open` and `send` take the task
+scope's, `task.done()`, so a scope's deadline or a sibling's error
+ends them and a read of the body; `streaming` is a Response whose body a `Producer`
 makes after the head, a piece at a time, each piece one chunk asked
 for only once the one before is written, under its own write timeout,
 unframed to HTTP/1.0 and cut short when the producer fails or the
