@@ -9,7 +9,7 @@
 //	deox build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
 //	                                 check, emit and build take -target OS/ARCH to work for another platform
 //	deox run PATH [ARG...]           build the package at PATH into the cache and run it with the arguments
-//	deox repl                        read declarations, statements and expressions one input at a time, check each and show its type
+//	deox repl [-json]                read declarations, statements and expressions one input at a time, run each and show its value and type
 //	deox test DIR                    build the test binary of the package at DIR and run its @test functions; DIR/... for every package below DIR
 //	                                 -cover reports the share of the package's statements the tests ran,
 //	                                 -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages
