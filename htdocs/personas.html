@@ -474,8 +474,27 @@ fn errors_today() -&gt; Result[(), Error] {
     discard tar.extract(&amp;r, &quot;dest&quot;, tar.options())?  // refuses ../ and absolute names
     return Ok
 }</pre><p class="src">Source: <a href="docs/implementation.html#the-repository">implementation notes, compression and archives</a> · <a href="std/archive.html">std/archive</a></p></li>
+<li class="claim"><h4>YAML and TOML.</h4><p><code>encoding/toml</code> reads and writes all of TOML 1.0, and <code>encoding/yaml</code> the part of YAML 1.2 that configuration files are written in. Each reads a document into a struct by its fields, a key named by <code>@tag("toml", ...)</code> or <code>@tag("yaml", ...)</code>, or into a value of any shape, and writes it back with its keys in order. YAML is read by the core schema only: <code>yes</code>, <code>on</code> and <code>NO</code> are strings, and anything outside the subset, a tag that builds an object or a complex key, is refused by name. An error names the line and the column, and a decode error the key's path.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">struct Server {
+    pub host: string
+    pub port: int
+    @tag(&quot;toml&quot;, &quot;max-conns&quot;)
+    pub max_conns: Option[int]
+}
+
+fn server(path: string) -&gt; Result[Server, Error] {
+    return Ok(toml.decode[Server](os.read_file(path)?)?)
+}</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">fn kinds(text: string) -&gt; Result[List[string], Error] {
+    let mut out = List[string]()
+    for doc in yaml.parse_all(text)? {
+        match doc.get(&quot;kind&quot;) {
+            Some(k) =&gt; out.push(k.as_string() or &quot;?&quot;)
+            None    =&gt; out.push(&quot;?&quot;)
+        }
+    }
+    return Ok(out)
+}</pre><p class="src">Source: <a href="docs/config-formats.html">docs/config-formats.md, steps 2 and 3</a> · <a href="std/encoding.toml.html">std/encoding/toml</a> · <a href="std/encoding.yaml.html">std/encoding/yaml</a></p></li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> a script is edited on a machine with no C compiler: an unchanged one runs from the cache, and a build without <code>cc</code> takes <code>zig cc</code> where it is installed (<a href="docs/startup.html">docs/startup.md</a>). Or you need YAML or TOML: there is no package for them yet. An unchanged script starts in 15 ms on an M4 Pro, against 56 for <code>python3 -c pass</code> and 11 for <code>sh -c true</code> (<a href="bench/RESULTS.html#2026-11-28-deox-run-finds-a-script-by-its-own-key">bench/RESULTS.md</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> a script is edited on a machine with no C compiler: an unchanged one runs from the cache, and a build without <code>cc</code> takes <code>zig cc</code> where it is installed (<a href="docs/startup.html">docs/startup.md</a>). An unchanged script starts in 15 ms on an M4 Pro, against 56 for <code>python3 -c pass</code> and 11 for <code>sh -c true</code> (<a href="bench/RESULTS.html#2026-11-28-deox-run-finds-a-script-by-its-own-key">bench/RESULTS.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/tutorial/12-modules-and-tools.html">Tutorial, chapter 12: modules and tools</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
