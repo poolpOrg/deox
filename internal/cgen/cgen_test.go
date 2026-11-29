@@ -1731,6 +1731,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../bench/mandelbrot/deox/mandelbrot.dx", args: []string{"120"}, must: true},
 		{file: "../../bench/nbody/deox/nbody.dx", args: []string{"2000"}, must: true},
 		{file: "../../bench/crypto/deox/crypto.dx", args: []string{"check"}, must: true},
+		{file: "../../bench/dot/deox/dot.dx", args: []string{"50"}, must: true},
+		{file: "../../bench/dot/simd/dot.dx", args: []string{"50"}, must: true},
 		{file: "../../examples/wordcount.dx", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
 		{file: "../checker/testdata/ok/basics.dx", must: true},
 		{file: "../checker/testdata/ok/opborrows.dx", must: true},

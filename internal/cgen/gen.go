@@ -703,6 +703,13 @@ func (g *Gen) emitTestMainNoTasks(out *strings.Builder, tests []*types.Func) {
 		fmt.Fprintf(out, " \"%s\",", t.Name())
 	}
 	out.WriteString(" NULL };\n")
+	// What @test(seeds: N) asks, as text, for --list-seeds
+	// (docs/simulation.md): this main has no printf.
+	out.WriteString("static const char *dx_test_seeds[] = {")
+	for _, t := range tests {
+		fmt.Fprintf(out, " \" %d\",", g.info.TestSeeds[t])
+	}
+	out.WriteString(" NULL };\n")
 	out.WriteString(`static bool dx_test_eq(const char *a, const char *b) {
 	while (*a != 0 && *a == *b) {
 		a++;
@@ -747,10 +754,21 @@ static int dx_run_test(const char *name) {
 		for (int i = 0; dx_test_names[i]; i++) dx_test_say(0, dx_test_names[i], "");
 		return 0;
 	}
+	if (argc == 2 && dx_test_eq(argv[1], "--list-seeds")) {
+		for (int i = 0; dx_test_names[i]; i++) {
+			dx_sb sb = dx_sb_new();
+			dx_sb_push_bytes(&sb, dx_test_names[i], dx_test_len(dx_test_names[i]));
+			dx_sb_push_bytes(&sb, dx_test_seeds[i], dx_test_len(dx_test_seeds[i]));
+			dx_string s = dx_sb_into_string(&sb);
+			dx_print(s);
+			dx_str_drop(s);
+		}
+		return 0;
+	}
 	if (argc == 3 && dx_test_eq(argv[1], "--run")) return dx_run_test(argv[2]);
 	/* No benches and no fuzzing here: they need the hosted runtime. */
 	if (argc == 2 && (dx_test_eq(argv[1], "--list-benches") || dx_test_eq(argv[1], "--list-fuzz"))) return 0;
-	dx_test_say(1, "usage: --list | --run NAME", "");
+	dx_test_say(1, "usage: --list | --list-seeds | --run NAME", "");
 	return 2;
 }
 `)
@@ -2834,6 +2852,12 @@ func (g *Gen) emitGlobals() {
 		// Not among the forward declarations: a variable of a struct
 		// type that is not complete yet is an error in ISO C when its
 		// linkage is internal, and clang says so.
+		if vd.Value != nil && !strings.Contains(attrs, "used") {
+			// The value lives until the process exits. A static that
+			// nothing reads would lose its store to the C compiler,
+			// and what the initialiser allocated would leak.
+			attrs += " __attribute__((used))"
+		}
 		fmt.Fprintf(&g.vars, "%s%s %s%s;\n", link, g.cType(v.Type), name, attrs)
 		if vd.Value == nil {
 			continue

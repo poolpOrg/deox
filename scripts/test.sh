@@ -194,12 +194,14 @@ check_htdocs() {
 	fi
 }
 
-# Everything but the driver and the backends.
+# Everything but the driver and the backends. internal/testrun builds
+# and runs every std package's tests, which takes more than go test's
+# default 10 minutes on a runner.
 job_fast() {
 	local pkgs
 	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$')
 	# shellcheck disable=SC2086 # one word per package
-	run_tests fast "$skips_fast" $pkgs
+	run_tests fast "$skips_fast" $pkgs -timeout 25m
 }
 
 job_driver() {
@@ -295,8 +297,10 @@ job_ios() {
 }
 
 # The std packages whose tests do not run in the simulator, and why:
-# iOS has no OpenSSL to link.
-ios_simulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|net/(https|quic|wss)'
+# iOS has no OpenSSL to link; the simulator's processes find no sh,
+# echo or sleep to start (os/process, os/pty) and get no SIGWINCH
+# (os/term); and iOS has no Vulkan to link (gpu).
+ios_simulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|net/(https|quic|wss)|os/(process|pty|term)|gpu'
 
 # std's tests and the examples' selftests for iossimulator/arm64, run in
 # the booted simulator.
