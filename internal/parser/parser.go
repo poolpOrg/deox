@@ -429,7 +429,11 @@ func (p *Parser) parseFile() *ast.File {
 					p.endStmt()
 					return
 				}
-				if p.is(token.IDENT) || p.tok.Kind.IsKeyword() {
+				// A word followed by a name, `impl P` or `class C`, is a
+				// declaration of another language, not a statement:
+				// parseDecl says what it expected.
+				misdeclared := p.is(token.IDENT) && p.peek(1).Kind == token.IDENT
+				if (p.is(token.IDENT) || p.tok.Kind.IsKeyword()) && !misdeclared {
 					p.fixf(p.tok.Pos, "Make the file a script", 0, 0, "#!/usr/bin/env deox\n", "a statement stands in a function: put this one in fn main, or make the file a script, whose statements at the top level are its main, with a first line #!/usr/bin/env deox")
 					panic(bailout{})
 				}
