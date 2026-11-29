@@ -3831,6 +3831,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		callee += "_np" // its bound is in this function's (nopanic.go)
 	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
+	if g.cpuIntrinsic(inst.fn) {
+		call = g.cpuIntrinsicCall(inst, args)
+		g.neon = g.neon || g.info.Target.Resolve().Arch == "arm64"
+	}
+	g.cpuNeedC(x, inst.fn)
 	if g.info.LanesInBounds[x] {
 		// A load or a store the source proves within its slice: the
 		// copy alone, with no check (simd.go).

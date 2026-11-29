@@ -199,7 +199,7 @@ func (g *Gen) unalignedC(t types.Type) string {
 // the same in both units, which the C unit asserts. A function with
 // inline assembly stays in C until docs/asm.md's step 3.
 func (g *Gen) llKeepsInC(fn *types.Func) bool {
-	if fnAttr(fn, "section") || fnAttr(fn, "export") {
+	if fnAttr(fn, "section") || fnAttr(fn, "export") || g.cpuFeatures(fn) != 0 {
 		return true
 	}
 	if g.packedFns == nil {

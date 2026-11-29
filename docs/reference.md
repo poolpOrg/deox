@@ -233,6 +233,7 @@ match with `_`), `@embed("file")` (a `let` holding a file's bytes),
 `@packed`, `@align(n)`, `@size(n)`, `@offset(n)`, `@bits(u64)` (C and
 bit layouts), `@section("name")`, `@export("name")`, `@arena`,
 `@noblock`, `@noalloc`, `@nopanic`, `@realtime` (checked effects),
+`@cpu("aes")` (compiled for CPU features, docs/hwcrypto.md),
 `@steps(n)` (a `const`'s budget of evaluation), and
 `@build(os == "linux")` at the top of a file. SYNTAX §16.
 

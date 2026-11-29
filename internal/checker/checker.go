@@ -923,6 +923,7 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			p.funcs = append(p.funcs, &funcDecl{obj: fo, decl: d, file: f.Name})
 			c.file = f.Name
 			c.checkABI(p, d, f.Name)
+			c.checkCpuAttr(f, d, fo)
 		case *ast.StructDecl:
 			c.checkAttrs(d.Attrs, "a struct")
 			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
@@ -966,6 +967,7 @@ var attrKinds = map[string]string{
 	"bits":          "a struct",
 	"offset":        "a field",
 	"noalloc":       "a function",
+	"cpu":           "a function",
 	"nopanic":       "a function",
 	"noblock":       "a function",
 	"realtime":      "a function",
@@ -992,7 +994,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @noalloc, @nopanic, @noblock, @realtime, @steps and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @noalloc, @nopanic, @noblock, @realtime, @cpu, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":

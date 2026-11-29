@@ -182,10 +182,16 @@ In safe code, always, in every build mode:
   exist as explicit operations. A left shift is a bit operation and
   drops what it shifts out; its count is checked (§11.10).
 - Forced unwrap of an empty `Option` traps.
+- A call of a `@cpu` function (SYNTAX §16) from a function that lacks
+  one of its features tests the CPU first, and traps when it lacks the
+  instructions, saying which and what to test.
 
 A check is left out only where the source alone proves that it cannot
 fail, which changes nothing a program can observe. The proofs are:
 
+- a call of a `@cpu` function from a function compiled with its
+  features, or under `if cpu.X()` for each one the caller lacks, `&&`
+  joining them, closures there included (docs/hwcrypto.md);
 - a constant index below the length of a fixed array, or one masked or
   reduced by a constant that keeps it below, `a[i & 15]` or `a[i % 16]`
   on a `[16]T`;

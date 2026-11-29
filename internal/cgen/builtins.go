@@ -336,7 +336,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = sb.String()
 	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3":
 		// The runtime's word of features (docs/hwcrypto.md).
-		body = fmt.Sprintf("return (dx_cpu_word() & DX_CPU_%s) != 0;", strings.ToUpper(fn.Name()))
+		// A unit without kernels answers none (cpu.go).
+		body = fmt.Sprintf("return DX_CPU_KERNELS && (dx_cpu_word() & DX_CPU_%s) != 0;", strings.ToUpper(fn.Name()))
 	case "random..entropy":
 		body = "return dx_rt_entropy();"
 	case "rand..bytes":
@@ -777,6 +778,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		fmt.Fprintf(&g.protos, "static bool %s_skip(%s *self);\n", inst.name, g.cType(sig.Recv.Type))
 		fmt.Fprintf(&g.funcs, "static bool %s_skip(%s *self) { dx_string out; return dx_rt_next_field(self->s, &self->pos, &out); }\n\n", inst.name, g.cType(sig.Recv.Type))
 	default:
+		if g.cpuIntrinsic(fn) {
+			// Open-coded at every call (cpu.go), which is the only way
+			// one is reached: an intrinsic is no value.
+			body = "dx_panic_cstr(\"internal: an intrinsic is open-coded at its calls\");"
+			break
+		}
 		g.unsupported("the builtin " + strings.TrimPrefix(key, "."))
 		body = "abort();"
 	}

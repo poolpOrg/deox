@@ -1224,6 +1224,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
 @realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call; not checked yet
+@cpu("aes", "clmul") fn seal_blocks(...) { }  // compiled for those CPU features, in a file for one architecture (docs/hwcrypto.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
@@ -1239,6 +1240,22 @@ in a profile and a panic trace, and a benchmark measures the call it
 is about. `@cold` says the function is rarely called: it is kept out
 of line and its callers are laid out for the path that does not call
 it. `@inline` beside `@noinline` or `@cold` is an error.
+
+`@cpu("name", ...)` compiles a function for instructions the CPU may
+lack: `aes`, `clmul`, `sha1`, `sha2` and `sha512` on amd64, and those and
+`sha3` on arm64, the features std/internal/cpu asks about
+(docs/hwcrypto.md). The function is declared in a file that builds for
+one architecture, by its name (`_amd64.dx`) or by `@build`, and is a
+function by name: not a method, a value, `@inline`, `@test`, `@bench`,
+`@fuzz`, `@ct_test` or `@export`, nor `main`. Inside, it calls the
+intrinsics of std/internal/cpu that need its features, and other `@cpu`
+functions whose features it has, with no test; a closure in it is
+compiled without them. A call from a function that lacks one of the
+callee's features tests the CPU first and panics if the CPU lacks it
+(SPEC §2.6), unless it is under `if cpu.X()` for each one. A build
+whose C compiler cannot compile them, tcc's or the portable form,
+compiles each as its panic, and std/internal/cpu answers that the CPU
+has none.
 
 `@test` takes one optional argument, by name as a call's is (§5b):
 `@test(seeds: N)`, N an integer literal of 1 or more, runs the test
