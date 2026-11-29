@@ -77,7 +77,6 @@ var wyNotRun = []struct {
 	{[]string{"aes_ccm_", "aes_eax_", "aes_xts_"}, "AES in CCM, EAX and XTS: aes has ECB, CBC and CTR, aesgcm GCM and aesgcmsiv GCM-SIV"},
 	{[]string{"aes_gmac_"}, "GMAC: aesgcm has no function for it; the cases would be GCM over an empty plaintext, not yet run"},
 	{[]string{"aes_ff1_"}, "FF1 format-preserving encryption: no package"},
-	{[]string{"aes_kwp_", "aes_wrap_"}, "AES key wrap (RFC 3394, RFC 5649): no package"},
 	{[]string{"aria_", "camellia_", "seed_", "sm4_", "hmac_sm3_"}, "ARIA, Camellia, SEED, SM4 and SM3: no package"},
 	{[]string{"ascon"}, "Ascon: no package"},
 	{[]string{"bls_"}, "BLS signatures: no package"},

@@ -14,6 +14,7 @@
 //   aescbc                                           encrypt | decrypt
 //   chacha20 | xchacha20                             xor     AAD is the first block's number
 //   poly1305                                         sum
+//   aeskw | aeskwp                                   wrap | unwrap   RFC 3394, RFC 5649
 //
 // Each line of output answers one: `ok` and the result in hex, or
 // `err` and the kind of error. The AEADs are run twice, through their
@@ -22,6 +23,7 @@
 // it agrees.
 import "crypto/aead"
 import "crypto/aes"
+import "crypto/aeskw"
 import "crypto/aesgcm"
 import "crypto/aesgcmsiv"
 import "crypto/chacha20"
@@ -161,6 +163,17 @@ fn run_poly1305(key: string, data: string) -> Result[string, string] {
     return Ok(f"ok {hex.encode(whole)}")
 }
 
+fn kw_answer(r: Result[string, aeskw.Error]) -> string {
+    return match r {
+        Ok(out) => f"ok {hex.encode(out)}"
+        Err(e)  => match e {
+            KeyLength(_)   => "err key-length"
+            InputLength(_) => "err too-short"
+            Integrity      => "err authentication"
+        }
+    }
+}
+
 fn run(line: string) -> Result[string, string] {
     let f = strings.split(line, " ")
     if f.len() != 6 { return Err("a line has six fields") }
@@ -179,6 +192,10 @@ fn run(line: string) -> Result[string, string] {
     if alg == "chacha20" && op == "xor" { return run_chacha20(false, key, nonce, aad, data) }
     if alg == "xchacha20" && op == "xor" { return run_chacha20(true, key, nonce, aad, data) }
     if alg == "poly1305" && op == "sum" { return run_poly1305(key, data) }
+    if alg == "aeskw" && op == "wrap" { return Ok(kw_answer(aeskw.wrap(key, data))) }
+    if alg == "aeskw" && op == "unwrap" { return Ok(kw_answer(aeskw.unwrap(key, data))) }
+    if alg == "aeskwp" && op == "wrap" { return Ok(kw_answer(aeskw.wrap_pad(key, data))) }
+    if alg == "aeskwp" && op == "unwrap" { return Ok(kw_answer(aeskw.unwrap_pad(key, data))) }
     return Err(f"unknown operation {alg} {op}")
 }
 
