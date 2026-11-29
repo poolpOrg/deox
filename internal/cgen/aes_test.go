@@ -116,3 +116,70 @@ func asmOf(asm, name string) string {
 	}
 	return sb.String()
 }
+
+// TestWideKernelsRegisters looks at the object code of the 256- and
+// 512-bit kernels of std/crypto/aes and std/crypto/aesgcm (#456), built
+// by clang at -O2 for amd64 from a freestanding build's C: each has its
+// instruction on the registers of its width, ymm or zmm, which is what
+// says a Simd[u8, 32] or a Simd[u8, 64] is one register in a @cpu
+// function compiled for vaes, vclmul and avx512.
+func TestWideKernelsRegisters(t *testing.T) {
+	clang, err := exec.LookPath(clangPath())
+	if err != nil {
+		t.Skip("no clang")
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg, err := target.Parse("none/amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kernels := map[string][][3]string{
+		"crypto/aes":    {{"ctr512", "vaesenc", "%zmm"}, {"ctr256", "vaesenc", "%ymm"}},
+		"crypto/aesgcm": {{"ghash512", "vpclmulqdq", "%zmm"}, {"ghash256", "vpclmulqdq", "%ymm"}},
+	}
+	for pkg, ks := range kernels {
+		info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true}, filepath.Join(std, pkg))
+		if len(errs) > 0 {
+			t.Fatalf("check %s: %v", pkg, errs[0])
+		}
+		c, err := GenerateTests(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		header, _ := FreestandingRuntime()
+		if err := os.WriteFile(filepath.Join(dir, "deox.h"), []byte(header), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		in := filepath.Join(dir, "k.c")
+		if err := os.WriteFile(in, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args := append([]string{"--target=x86_64-linux-gnu", "-std=gnu11", "-O2", "-S", "-o", "-", "-I" + dir}, target.FreestandingFlags(tg)...)
+		out, err := exec.Command(clang, append(args, in)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("clang %s: %v\n%s", pkg, err, out)
+		}
+		for _, k := range ks {
+			body := asmOf(string(out), k[0])
+			if body == "" {
+				t.Errorf("no %s in the code made for %s", k[0], pkg)
+				continue
+			}
+			found := false
+			for _, line := range strings.Split(body, "\n") {
+				f := strings.Fields(line)
+				if len(f) > 1 && strings.HasPrefix(f[0], k[1]) && strings.Contains(line, k[2]) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("%s has no %s on %s registers", k[0], k[1], k[2])
+			}
+		}
+	}
+}

@@ -460,6 +460,7 @@ fn push16(out: mut strbuf, b: Simd[u8, 16]) {
 
 // A word with its eight bytes in the opposite order: a counter's, which
 // is public.
+@inline
 fn swap64(x: u64) -> u64 {
     let mut y: u64 = 0
     for i in 0..8 as u64 {
@@ -518,6 +519,10 @@ pub struct Cipher {
 struct Keys {
     rk: [15]Simd[u8, 16]
     dk: [15]Simd[u8, 16]
+    // rk, each key repeated in every 128-bit lane, for the 256- and
+    // 512-bit instructions where the CPU has them (aes_amd64.dx, #456).
+    rk256: [15]Simd[u8, 32]
+    rk512: [15]Simd[u8, 64]
 }
 
 /// The cipher under a key of 16, 24 or 32 bytes, for AES-128, AES-192
@@ -736,7 +741,13 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
     let n = data.len()
     let mut out = strbuf()
     out.reserve(n)
-    let mut at: size = 0
+    // Groups of sixteen blocks on the wide instructions, where the CPU
+    // has them; the counter moves on past them.
+    let mut at = ctr_wide(c, hi, lo, data, &out)
+    let blocks = (at / 16) as u64
+    let next = u64.wrapping_add(lo, blocks)
+    if next < lo { hi = u64.wrapping_add(hi, 1) }
+    lo = next
     let mut b = [8]Simd[u8, 16]{}
     while at < n {
         for i in 0..8 as size {
