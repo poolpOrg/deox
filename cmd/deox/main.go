@@ -146,6 +146,10 @@ var jobs int
 // exploit mitigations of target.HardenFlags (docs/hardening.md).
 var hardening = true
 
+// gui is build -gui: a Windows program is linked for the GUI subsystem,
+// and opens no console (docs/gui.md). Elsewhere it changes nothing.
+var gui bool
+
 // cpuLevel is build -cpu, an x86-64 level the program may assume: the
 // C compiler's -march, the IR's target-cpu, and in every cache key;
 // the runtime checks the CPU for it before main (docs/simd.md).
@@ -724,7 +728,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// tcc's objects are not position-independent.
 		hardLD = slices.DeleteFunc(slices.Clone(hardLD), func(f string) bool { return f == "-pie" })
 	}
-	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append([]string{}, cflags...), tc.link...), hardLD...), strings.Join(objects, " "), strings.Join(append(append(append([]string{}, libFlags...), pkgCFlags...), linkArgs...), " "))+tc.target.ExeSuffix())
+	var guiLD []string
+	if gui && tc.target.Resolve().OS == "windows" {
+		guiLD = []string{"-mwindows"}
+	}
+	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append(append([]string{}, cflags...), tc.link...), hardLD...), guiLD...), strings.Join(objects, " "), strings.Join(append(append(append([]string{}, libFlags...), pkgCFlags...), linkArgs...), " "))+tc.target.ExeSuffix())
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
 	if inPlace {
 		if _, err := os.Stat(cached); err == nil {
@@ -755,6 +763,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	args = append(args, "-lm")
 	args = append(args, linkerFlags(tc, tc.target.LDFlags())...)
 	args = append(args, hardLD...)
+	args = append(args, guiLD...)
 	args = append(args, gcFlags...)
 	args = append(args, lk.flags...)
 	linkErr := tc.run("link", lk.dir, args)
@@ -1372,6 +1381,7 @@ func main() {
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
 	hardening = !flags.noHarden
+	gui = flags.gui
 	if cpuLevel = flags.cpu; cpuLevel != "" {
 		if r := tgt.Resolve(); r.Arch != "amd64" || tgt.IsFreestanding() || tgt.IsWasm() {
 			fmt.Fprintf(os.Stderr, "-cpu=%s names an x86-64 level, and the target is %s; build for linux/amd64, darwin/amd64 or windows/amd64, or leave -cpu out\n", cpuLevel, tgt)
@@ -1380,6 +1390,10 @@ func main() {
 	}
 	if flags.buildmode == "c-archive" || flags.buildmode == "c-shared" {
 		libMode, library, shared = flags.buildmode, true, flags.buildmode == "c-shared"
+		if gui {
+			fmt.Fprintf(os.Stderr, "-gui links a program, and -buildmode=%s builds a library, whose host's link says whether it has a console; drop -gui\n", libMode)
+			os.Exit(2)
+		}
 	}
 	out, debug, profile, cov := flags.out, flags.debug, flags.profile, flags.cov
 	verbose, bench, pkgJobs, targetSet := flags.verbose, flags.bench, flags.jobs, flags.targetSet

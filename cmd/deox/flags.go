@@ -23,6 +23,7 @@ type buildFlags struct {
 	trimPath bool   // build -trimpath
 	profile  bool   // build -profile
 	noHarden bool   // build -hardening=off
+	gui      bool   // build -gui
 	cpu      string // build -cpu: an x86-64 level, or "" for the baseline
 	// buildmode is build -buildmode: "exe", or "c-archive" or
 	// "c-shared" for a static or shared library C calls
@@ -86,6 +87,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			rest = rest[1:]
 		} else if build && rest[0] == "-trimpath" {
 			f.trimPath = true
+			rest = rest[1:]
+		} else if build && rest[0] == "-gui" {
+			f.gui = true
 			rest = rest[1:]
 		} else if build && (rest[0] == "-profile" || rest[0] == "-pg") {
 			f.profile = true
