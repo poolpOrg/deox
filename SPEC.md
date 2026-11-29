@@ -3333,8 +3333,8 @@ response's body as a `Body` read as it arrives, its stream's window
 given back as it is read and not held to `max_body`, and a
 streaming response goes out a piece at a time, each made once the
 one before is within the window); `quic` (RFC 9000's wire
-format, RFC 9001's packet protection and its TLS 1.3 handshake so
-far, docs/quic.md:
+format, RFC 9001's packet protection and its TLS 1.3 handshake, and
+the connection so far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,
 every frame and the transport parameters, each encoded and parsed, a
 malformed one refused with the code a connection closes with; the
@@ -3345,7 +3345,12 @@ packet that does not open dropped; a TLS 1.3 handshake in deoxlang
 without records, fed and polled by encryption level, on x25519 or
 P-256 and a server's RSA, ECDSA or Ed25519 certificate verified by
 `x509`, carrying ALPN and the transport parameters, a peer's mistake
-refused with CRYPTO_ERROR and its alert); `websocket` (RFC 6455 over a
+refused with CRYPTO_ERROR and its alert; and the connection as a
+machine without I/O, internal until step 6's dial and listen: the
+handshake over CRYPTO frames, the packet number spaces and their ACKs,
+streams with their states and flow control, connection IDs, closing,
+draining, the idle timeout, stateless reset and key update, and limits
+on what a peer may make it hold, each refused with its code); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
