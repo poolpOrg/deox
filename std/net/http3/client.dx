@@ -31,7 +31,7 @@ pub fn dial(addr: string, cfg: own quic.ClientConfig) -> Result[ClientConn, Erro
 /// HTTP/3 over a connection whose handshake agreed on h3.
 pub fn connect(conn: own quic.Conn) -> Result[ClientConn, Error] {
     let lim = limits()
-    let p = peer()
+    let p = peer(lim)
     match start(conn, lim, false, p.copy()) {
         Ok(_)  => { }
         Err(e) => return Err(Error.Quic(err: e))
@@ -63,16 +63,16 @@ pub fn (cc: ClientConn) send(req: http.Request) -> Result[http.Response, Error] 
     regular_fields(&fields, req.headers)
     if req.body.len() > 0 && !req.headers.contains("Content-Length") { fields.push(Field{ name: "content-length", value: f"{req.body.len()}" }) }
     let mut out = strbuf()
-    put_frame(&out, frame_headers, encode_section(fields))
+    put_frame(&out, frame_headers, cc.p.q.encode(fields))
     put_data(&out, req.body)
     match s.write(out.into_string()) {
         Ok(_)  => { }
         Err(e) => return Err(read_failure(e))
     }
     s.close_write()
+    let id = s.id()
     let mut f = frames(s)
     let largest = if cc.lim.max_field_section > cc.lim.http.max_body { cc.lim.max_field_section } else { cc.lim.http.max_body }
-    let huff = huffman()
     // The final response's HEADERS, after any interim one.
     let mut status = 0
     let mut final_head: Option[Head] = None
@@ -85,7 +85,7 @@ pub fn (cc: ClientConn) send(req: http.Request) -> Result[http.Response, Error] 
             Err((code, why)) => return Err(cc.failed(&f, code, why))
         }
         if kind == frame_headers {
-            let fields = match decode_section(huff, payload, cc.lim.max_field_section) {
+            let fields = match cc.p.q.decode(cc.conn, id, payload, cc.lim.max_field_section) {
                 Ok(fs)   => fs
                 Err(why) => {
                     cc.conn.close(qpack_decompression_failed, why)
@@ -140,7 +140,7 @@ pub fn (cc: ClientConn) send(req: http.Request) -> Result[http.Response, Error] 
                 return Err(Error.Http(err: http.Error.BodyTooLarge(limit: cc.lim.http.max_body)))
             }
         } else if kind == frame_headers {
-            let ts = match decode_section(huff, payload, cc.lim.max_field_section) {
+            let ts = match cc.p.q.decode(cc.conn, id, payload, cc.lim.max_field_section) {
                 Ok(ts)   => ts
                 Err(why) => {
                     cc.conn.close(qpack_decompression_failed, why)

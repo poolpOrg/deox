@@ -1,7 +1,6 @@
-// QPACK (RFC 9204) without a dynamic table: the static table, the
-// Huffman code it shares with HPACK, and field sections encoded and
-// decoded with a Required Insert Count of 0. The dynamic table is
-// docs/quic.md's step 9.
+// QPACK (RFC 9204): the static table, the Huffman code it shares with
+// HPACK, the dynamic table each side keeps of the other's insertions,
+// and field sections encoded and decoded against both.
 
 @build(os != "none" && os != "wasi")
 
@@ -559,4 +558,449 @@ fn decode_section(h: Huffman, block: string, max: size) -> Result[List[Field], s
         out.push(Field{ name: name, value: value })
     }
     return Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// The dynamic table (RFC 9204 §3.2)
+
+// One side's copy of a dynamic table: its entries oldest first, of
+// which the first has absolute index dropped, and inserted in all.
+struct DynTable {
+    entries: List[Field]
+    dropped: u64
+    inserted: u64
+    size: size
+    capacity: size
+    max_capacity: size
+}
+
+fn dyn_table(max_capacity: size) -> DynTable {
+    return DynTable{ entries: List[Field](), dropped: 0, inserted: 0, size: 0, capacity: 0, max_capacity: max_capacity }
+}
+
+fn (t: mut DynTable) evict_to(room: size) {
+    while t.size > room && t.entries.len() > 0 {
+        let e = t.entries.remove(0)
+        t.size -= field_size(e.name, e.value)
+        t.dropped += 1
+    }
+}
+
+// Set Dynamic Table Capacity (§4.3.1): past the maximum is an error.
+fn (t: mut DynTable) set_capacity(cap: u64) -> Result[(), string] {
+    if cap > t.max_capacity as u64 { return Err(f"a dynamic table capacity of {cap}, past the {t.max_capacity} allowed") }
+    t.capacity = cap as size
+    t.evict_to(t.capacity)
+    return Ok(())
+}
+
+// An insertion (§3.2.2): the oldest entries go to make room, and an
+// entry larger than the table is an error.
+fn (t: mut DynTable) insert(name: string, value: string) -> Result[(), string] {
+    let n = field_size(name, value)
+    if n > t.capacity { return Err(f"an entry of {n} bytes, past the table's capacity of {t.capacity}") }
+    t.evict_to(t.capacity - n)
+    t.entries.push(Field{ name: name.copy(), value: value.copy() })
+    t.size += n
+    t.inserted += 1
+    return Ok(())
+}
+
+// The entry at an absolute index, if it is still in the table.
+fn (t: DynTable) at(abs: u64) -> Option[Field] {
+    if abs < t.dropped || abs >= t.inserted { return None }
+    return Some(t.entries[(abs - t.dropped) as size].copy())
+}
+
+// The entry an encoder instruction's relative index names (§3.2.5):
+// the most recent insertion is 0.
+fn (t: DynTable) relative(rel: u64) -> Option[Field] {
+    if rel >= t.inserted { return None }
+    return t.at(t.inserted - 1 - rel)
+}
+
+// The entries a table of this capacity can hold at most (§4.5.1.1).
+fn max_entries(capacity: size) -> u64 {
+    return (capacity / 32) as u64
+}
+
+// The Required Insert Count an encoded one stands for (§4.5.1.1), given
+// the decoder's maximum capacity and the insertions it has seen.
+fn decode_ric(encoded: u64, max_capacity: size, inserted: u64) -> Result[u64, string] {
+    if encoded == 0 { return Ok(0) }
+    let me = max_entries(max_capacity)
+    let full = 2 * me
+    if encoded > full { return Err(f"an encoded Required Insert Count of {encoded}, past {full}") }
+    let max_value = inserted + me
+    let max_wrapped = (max_value / full) * full
+    let mut ric = max_wrapped + encoded - 1
+    if ric > max_value {
+        if ric <= full { return Err("a Required Insert Count that wraps below 0") }
+        ric -= full
+    }
+    if ric == 0 { return Err("a Required Insert Count of 0 encoded as another") }
+    return Ok(ric)
+}
+
+// The encoded form of a Required Insert Count (§4.5.1.1).
+fn encode_ric(ric: u64, max_capacity: size) -> u64 {
+    if ric == 0 { return 0 }
+    return ric % (2 * max_entries(max_capacity)) + 1
+}
+
+// The decoding side of a connection's QPACK: the table the peer's
+// encoder stream fills, the streams blocked on it, and what is to be
+// said on this side's decoder stream.
+struct QDecoder {
+    table: DynTable
+    max_blocked: u64
+    blocked: Set[u64]
+    // What the peer's encoder knows of the insertions: what this side
+    // acknowledged with sections and increments (§4.4.3).
+    known: u64
+    // Bytes of the peer's encoder stream not yet a whole instruction.
+    pending: string
+    huff: Huffman
+    // The sections that wait for insertions: how many each needs, and
+    // what wakes it.
+    waiting: List[Waiter]
+}
+
+struct Waiter {
+    ric: u64
+    wake: chan ()
+}
+
+fn qdecoder(max_capacity: size, max_blocked: u64) -> QDecoder {
+    return QDecoder{ table: dyn_table(max_capacity), max_blocked: max_blocked, blocked: Set[u64](), known: 0, pending: "", huff: huffman(), waiting: List[Waiter]() }
+}
+
+// The waiters the insertions so far let go, taken off the list.
+fn (d: mut QDecoder) ready() -> List[chan ()] {
+    let mut out = List[chan ()]()
+    let mut kept = List[Waiter]()
+    for w in d.waiting {
+        if w.ric <= d.table.inserted { out.push(w.wake.copy()) } else { kept.push(w.copy()) }
+    }
+    d.waiting = kept
+    return out
+}
+
+// The peer's encoder stream (§4.3): the instructions that are whole
+// in what came, applied; the rest kept for more. An Err closes the
+// connection with QPACK_ENCODER_STREAM_ERROR.
+fn (d: mut QDecoder) on_encoder(data: string) -> Result[(), string] {
+    d.pending = d.pending + data
+    loop {
+        if d.pending.len() == 0 { return Ok(()) }
+        match d.instruction() {
+            Ok(Some(used)) => d.pending = d.pending[used..].copy()
+            Ok(None)       => return Ok(())
+            Err(why)       => return Err(why)
+        }
+    }
+}
+
+// One instruction at the start of pending: how many bytes it took, or
+// None if it is not whole yet.
+fn (d: mut QDecoder) instruction() -> Result[Option[size], string] {
+    let b = d.pending[0]
+    let p = d.pending.copy()
+    if b & 0x80 != 0 {
+        // Insert with Name Reference.
+        let (idx, a) = match read_int(p, 0, 6) {
+            Ok(x)  => x
+            Err(_) => return Ok(None)
+        }
+        let (value, end) = match read_string(d.huff, p, a, 7) {
+            Ok(x)    => x
+            Err(why) => {
+                if a >= p.len() || incomplete(p, a, 7) { return Ok(None) }
+                return Err(why)
+            }
+        }
+        let name = if b & 0x40 != 0 {
+            if idx >= 99 { return Err(f"static table index {idx}, past 98") }
+            static_names[idx as size].copy()
+        } else {
+            match d.table.relative(idx) {
+                Some(e) => e.name.copy()
+                None    => return Err(f"relative index {idx} past the dynamic table")
+            }
+        }
+        d.table.insert(name, value)?
+        return Ok(Some(end))
+    }
+    if b & 0x40 != 0 {
+        // Insert with Literal Name.
+        let (name, a) = match read_string(d.huff, p, 0, 5) {
+            Ok(x)    => x
+            Err(why) => {
+                if incomplete(p, 0, 5) { return Ok(None) }
+                return Err(why)
+            }
+        }
+        let (value, end) = match read_string(d.huff, p, a, 7) {
+            Ok(x)    => x
+            Err(why) => {
+                if a >= p.len() || incomplete(p, a, 7) { return Ok(None) }
+                return Err(why)
+            }
+        }
+        d.table.insert(name, value)?
+        return Ok(Some(end))
+    }
+    if b & 0x20 != 0 {
+        // Set Dynamic Table Capacity.
+        let (cap, end) = match read_int(p, 0, 5) {
+            Ok(x)  => x
+            Err(_) => return Ok(None)
+        }
+        d.table.set_capacity(cap)?
+        return Ok(Some(end))
+    }
+    // Duplicate.
+    let (idx, end) = match read_int(p, 0, 5) {
+        Ok(x)  => x
+        Err(_) => return Ok(None)
+    }
+    let e = d.table.relative(idx) or return Err(f"a duplicate of relative index {idx}, past the dynamic table")
+    d.table.insert(e.name, e.value)?
+    return Ok(Some(end))
+}
+
+// Whether a string literal at at is cut short by the end of s, rather
+// than wrong.
+fn incomplete(s: string, at: size, n: u8) -> bool {
+    match read_int(s, at, n) {
+        Ok((len, start)) => return len > (s.len() - start) as u64
+        Err(_)           => return true
+    }
+}
+
+// What decoding a section found: its fields, or that it waits for
+// insertions up to its Required Insert Count.
+enum Decoded {
+    Fields(fields: List[Field], ric: u64)
+    Blocked(ric: u64)
+}
+
+// A field section, with the dynamic table: Blocked if it needs
+// insertions that have not come. An Err closes the connection with
+// QPACK_DECOMPRESSION_FAILED.
+fn (d: QDecoder) decode(block: string, max: size) -> Result[Decoded, string] {
+    let (enc, after) = read_int(block, 0, 8)?
+    let ric = decode_ric(enc, d.table.max_capacity, d.table.inserted)?
+    if ric > d.table.inserted { return Ok(Decoded.Blocked(ric: ric)) }
+    if after >= block.len() { return Err("a field section that ends inside its prefix") }
+    let sign = block[after] & 0x80 != 0
+    let (delta, start) = read_int(block, after, 7)?
+    let base = if sign {
+        if delta + 1 > ric { return Err("a Base below 0") }
+        ric - delta - 1
+    } else {
+        ric + delta
+    }
+    let mut at = start
+    let mut out = List[Field]()
+    let mut total: size = 0
+    while at < block.len() {
+        let b = block[at]
+        let mut name = ""
+        let mut value = ""
+        if b & 0x80 != 0 {
+            let (i, next) = read_int(block, at, 6)?
+            if b & 0x40 != 0 {
+                if i >= 99 { return Err(f"static table index {i}, past 98") }
+                name = static_names[i as size].copy()
+                value = static_values[i as size].copy()
+            } else {
+                if i + 1 > base { return Err("a relative index below 0") }
+                let e = d.dynamic(base - 1 - i, ric)?
+                name = e.name.copy()
+                value = e.value.copy()
+            }
+            at = next
+        } else if b & 0xc0 == 0x40 {
+            let (i, next) = read_int(block, at, 4)?
+            if b & 0x10 != 0 {
+                if i >= 99 { return Err(f"static table index {i}, past 98") }
+                name = static_names[i as size].copy()
+            } else {
+                if i + 1 > base { return Err("a relative index below 0") }
+                name = d.dynamic(base - 1 - i, ric)?.name
+            }
+            let (v, end) = read_string(d.huff, block, next, 7)?
+            value = v
+            at = end
+        } else if b & 0xe0 == 0x20 {
+            let (n, next) = read_string(d.huff, block, at, 3)?
+            let (v, end) = read_string(d.huff, block, next, 7)?
+            name = n
+            value = v
+            at = end
+        } else if b & 0xf0 == 0x10 {
+            // Indexed Field Line with Post-Base Index.
+            let (i, next) = read_int(block, at, 4)?
+            let e = d.dynamic(base + i, ric)?
+            name = e.name.copy()
+            value = e.value.copy()
+            at = next
+        } else {
+            // Literal Field Line with Post-Base Name Reference.
+            let (i, next) = read_int(block, at, 3)?
+            name = d.dynamic(base + i, ric)?.name
+            let (v, end) = read_string(d.huff, block, next, 7)?
+            value = v
+            at = end
+        }
+        total += field_size(name, value)
+        if total > max { return Err(f"a field section past {max} bytes") }
+        out.push(Field{ name: name, value: value })
+    }
+    return Ok(Decoded.Fields(fields: out, ric: ric))
+}
+
+// A dynamic entry a section refers to: below its Required Insert Count,
+// and still in the table.
+fn (d: QDecoder) dynamic(abs: u64, ric: u64) -> Result[Field, string] {
+    if abs >= ric { return Err(f"absolute index {abs}, at or past the Required Insert Count {ric}") }
+    match d.table.at(abs) {
+        Some(e) => return Ok(e)
+        None    => return Err(f"absolute index {abs}, evicted")
+    }
+}
+
+// What this side says on its decoder stream once a section with a
+// Required Insert Count is decoded (§4.4.1).
+fn (d: mut QDecoder) section_ack(stream_id: u64, ric: u64) -> string {
+    if ric == 0 { return "" }
+    if ric > d.known { d.known = ric }
+    let mut sb = strbuf()
+    write_int(&sb, 0x80, 7, stream_id)
+    return sb.into_string()
+}
+
+// An Insert Count Increment for what came since the encoder last heard
+// (§4.4.3), or "" for nothing new.
+fn (d: mut QDecoder) increment() -> string {
+    if d.table.inserted <= d.known { return "" }
+    let n = d.table.inserted - d.known
+    d.known = d.table.inserted
+    let mut sb = strbuf()
+    write_int(&sb, 0x00, 6, n)
+    return sb.into_string()
+}
+
+// A Stream Cancellation (§4.4.2), for a request stream reset before its
+// section was decoded.
+fn stream_cancellation(stream_id: u64) -> string {
+    let mut sb = strbuf()
+    write_int(&sb, 0x40, 6, stream_id)
+    return sb.into_string()
+}
+
+// The encoding side of a connection's QPACK: the peer's table as this
+// side fills it. It refers to an entry only once the peer has
+// acknowledged it, so that no section of its blocks; it inserts what
+// it sends while there is room, and never evicts.
+struct QEncoder {
+    table: DynTable
+    known: u64
+    started: bool
+}
+
+fn qencoder() -> QEncoder {
+    return QEncoder{ table: dyn_table(0), known: 0, started: false }
+}
+
+// The peer's SETTINGS: the capacity this side uses, the lower of the
+// peer's maximum and its own choice.
+fn (e: mut QEncoder) allow(peer_max: u64, mine: size) {
+    let cap = if peer_max < mine as u64 { peer_max as size } else { mine }
+    e.table.max_capacity = cap
+}
+
+// A section of fields, and the instructions for the peer's table that
+// go on the encoder stream first.
+fn (e: mut QEncoder) encode(fields: List[Field]) -> (string, string) {
+    let mut ins = strbuf()
+    if !e.started && e.table.max_capacity > 0 {
+        e.started = true
+        write_int(&ins, 0x20, 5, e.table.max_capacity as u64)
+        e.table.capacity = e.table.max_capacity
+    }
+    let mut lines = strbuf()
+    // Every reference is below what the peer acknowledged: the Base and
+    // the Required Insert Count are known.
+    let base = e.known
+    let mut ric: u64 = 0
+    for f in fields {
+        let (exact, named) = static_find(f.name, f.value)
+        if let Some(i) = exact {
+            write_int(&lines, 0xc0, 6, i as u64)
+            continue
+        }
+        let mut found: Option[u64] = None
+        let mut abs = e.table.dropped
+        for d in e.table.entries {
+            if abs < e.known && d.name == f.name && d.value == f.value { found = Some(abs) }
+            abs += 1
+        }
+        if let Some(a) = found {
+            write_int(&lines, 0x80, 6, base - 1 - a)
+            if a + 1 > ric { ric = a + 1 }
+            continue
+        }
+        // Insert it for the next time, where it fits without evicting.
+        let n = field_size(f.name, f.value)
+        if e.table.capacity > 0 && e.table.size + n <= e.table.capacity && n <= 1024 {
+            if let Some(i) = named {
+                write_int(&ins, 0xc0, 6, i as u64)
+            } else {
+                write_string(&ins, 0x40, 5, f.name)
+            }
+            write_string(&ins, 0, 7, f.value)
+            discard e.table.insert(f.name, f.value)
+        }
+        if let Some(i) = named {
+            write_int(&lines, 0x50, 4, i as u64)
+        } else {
+            write_string(&lines, 0x20, 3, f.name)
+        }
+        write_string(&lines, 0, 7, f.value)
+    }
+    let mut sb = strbuf()
+    write_int(&sb, 0, 8, encode_ric(ric, e.table.max_capacity))
+    if ric == 0 {
+        sb.push_byte(0)
+    } else {
+        write_int(&sb, 0, 7, base - ric)
+    }
+    sb.push(lines.into_string())
+    return (ins.into_string(), sb.into_string())
+}
+
+// The peer's decoder stream (§4.4): what it acknowledged. An Err closes
+// with QPACK_DECODER_STREAM_ERROR.
+fn (e: mut QEncoder) on_decoder(buf: string) -> Result[size, string] {
+    let mut at: size = 0
+    while at < buf.len() {
+        let b = buf[at]
+        let prefix: u8 = if b & 0x80 != 0 { 7 } else { 6 }
+        let (v, next) = match read_int(buf, at, prefix) {
+            Ok(x)  => x
+            Err(_) => return Ok(at)
+        }
+        if b & 0x80 != 0 {
+            // A Section Acknowledgment: this side's sections refer only to
+            // what was known, so it moves nothing.
+            discard v
+        } else if b & 0x40 == 0 {
+            if v == 0 || e.known + v > e.table.inserted { return Err(f"an Insert Count Increment of {v}, past the {e.table.inserted - e.known} insertions not yet known") }
+            e.known += v
+        }
+        at = next
+    }
+    return Ok(at)
 }

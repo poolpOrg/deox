@@ -89,11 +89,12 @@ fn refused(block: string, max: size, what: string) {
 }
 
 @test fn settings_are_read_and_refused() {
-    let f = settings_frame(4096)
+    let f = settings_frame(limits())
     let (kind, a) = quic.read_varint(f, 0) or panic("type")
     let (len, b) = quic.read_varint(f, a) or panic("length")
     assert(kind == frame_settings && len as size == f.len() - b, "a SETTINGS frame")
-    assert(read_settings(f[b..]) == Ok(Some(4096)), "the field section limit")
+    let ps = read_settings(f[b..]) or panic("this side's SETTINGS")
+    assert(ps.max_field_section == Some(65536) && ps.qpack_capacity == 4096 && ps.qpack_blocked == 16, "the field section limit and the dynamic table")
     let mut twice = strbuf()
     quic.put_varint(&twice, 6)
     quic.put_varint(&twice, 1)
@@ -114,7 +115,8 @@ fn refused(block: string, max: size, what: string) {
     let mut other = strbuf()
     quic.put_varint(&other, 0x21)
     quic.put_varint(&other, 7)
-    assert(read_settings(other.into_string()) == Ok(None), "an unknown setting")
+    let o = read_settings(other.into_string()) or panic("an unknown setting")
+    assert(o.max_field_section == None && o.qpack_capacity == 0, "an unknown setting passed over")
     assert(reserved(0x21) && reserved(0x21 + 0x1f * 3) && !reserved(0x22), "reserved frame types")
 }
 
@@ -225,7 +227,10 @@ fn url_of(l: quic.Listener, path: string) -> string {
                 return Ok(0)
             })
         }
-        sc.wait() or panic("a request failed")
+        match sc.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(f"a request failed: {e.message()}")
+        }
     }
     assert(ok.load() == 10, f"{ok.load()} of 10 answered")
     assert(h.seen.load() == 16, f"the handler saw {h.seen.load()} requests")
@@ -267,8 +272,8 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     let (l, _) = start_server(t)
     // Two control streams.
     let c1 = raw(t, l)
-    let a = control_with(c1, settings_frame(1000))
-    let b = control_with(c1, settings_frame(1000))
+    let a = control_with(c1, settings_frame(limits()))
+    let b = control_with(c1, settings_frame(limits()))
     closed_with(c1, h3_stream_creation_error, "a second control stream")
     discard a
     discard b
@@ -279,14 +284,15 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     discard s2
     // DATA on the control stream.
     let c3 = raw(t, l)
-    let s3 = control_with(c3, settings_frame(1000) + frame(frame_data, "x"))
+    let s3 = control_with(c3, settings_frame(limits()) + frame(frame_data, "x"))
     closed_with(c3, h3_frame_unexpected, "DATA on the control stream")
     discard s3
     // An insertion on the QPACK encoder stream.
     let c4 = raw(t, l)
     let mut e4 = c4.open_uni() or panic("a uni stream")
-    e4.write("\x02\x3f\xe1\x1f") or panic("written")
-    closed_with(c4, qpack_encoder_stream_error, "a dynamic table capacity")
+    // A capacity of 8192, past the 4096 this side allows.
+    e4.write("\x02\x3f\xe1\x3f") or panic("written")
+    closed_with(c4, qpack_encoder_stream_error, "a dynamic table capacity past the limit")
     discard e4
     // DATA before a request's HEADERS.
     let c5 = raw(t, l)
@@ -319,4 +325,71 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     discard r7
     c6.close(0, "")
     l.close()
+}
+
+@test fn both_sides_fill_and_use_their_dynamic_tables() {
+    let t = tls()
+    let (l, _) = start_server(t)
+    let cc = dial(l.addr(), client_cfg(t)) or panic("dial")
+    for k in 0..8 {
+        let mut req = http.request("GET", url_of(l, "/hello"), "") or panic("a request")
+        req.headers.add("X-Test", "the same value every time")
+        let r = cc.send(req) or panic(f"request {k}")
+        assert(r.status == 200 && r.body == f"GET /hello HTTP/3 host={l.addr()} x=the same value every time body=", r.body)
+    }
+    // The server acknowledged the client's insertions, which the client's
+    // sections then refer to; the client decoded the server's.
+    let known = cc.p.q.enc.get(fn(e) -> u64 { return e.known })
+    let inserted = cc.p.q.dec.get(fn(d) -> u64 { return d.table.inserted })
+    assert(known > 0, "the client's insertions acknowledged")
+    assert(inserted > 0, "the server's insertions decoded")
+    cc.close()
+    l.close()
+}
+
+@test fn a_request_waits_for_its_insertion_and_the_blocked_limit_holds() {
+    let t = tls()
+    let mut lim = limits()
+    lim.qpack_blocked = 1
+    let l = quic.listen("127.0.0.1:0", server_cfg(t)) or panic("listen")
+    let h = Echo{ seen: sync.atomic(0) }
+    spawn serve_limited(l.copy(), h.copy(), lim)
+    // :method GET, :scheme https and :path / from the static table, and
+    // :authority from entry 0 of the dynamic table, which is not there yet.
+    let section = hx("0200d1d7c180")
+    let c = raw(t, l)
+    let ctl = control_with(c, settings_frame(limits()))
+    let mut r = c.open_stream() or panic("a stream")
+    r.write(frame(frame_headers, section)) or panic("written")
+    r.close_write()
+    time.sleep(50 * time.millisecond)
+    assert(h.seen.load() == 0, "a blocked request is not handled")
+    let mut enc = c.open_uni() or panic("the encoder stream")
+    let mut ins = strbuf()
+    ins.push_byte(0x02)
+    ins.push(hx("3fbd01c010"))
+    ins.push("www.example.test")
+    enc.write(ins.into_string()) or panic("written")
+    let got = r.read(65536) or panic("the response")
+    assert(got.len() > 0, "a response once the insertion came")
+    assert(h.seen.load() == 1, "handled")
+    discard ctl
+    discard enc
+    c.close(0, "")
+    // Two streams blocked where one is allowed.
+    let c2 = raw(t, l)
+    let ctl2 = control_with(c2, settings_frame(limits()))
+    let mut r1 = c2.open_stream() or panic("a stream")
+    r1.write(frame(frame_headers, section)) or panic("written")
+    let mut r2 = c2.open_stream() or panic("a stream")
+    r2.write(frame(frame_headers, section)) or panic("written")
+    closed_with(c2, qpack_decompression_failed, "two streams blocked, one allowed")
+    discard ctl2
+    discard r1
+    discard r2
+    l.close()
+}
+
+fn serve_limited(l: own quic.Listener, h: own Echo, lim: own Limits) {
+    discard Server{ limits: lim }.serve(l, h)
 }
