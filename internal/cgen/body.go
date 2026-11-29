@@ -216,7 +216,7 @@ func (g *Gen) emitScopeCleanups(s *scope) {
 
 func (g *Gen) emitCleanup(c cleanup) {
 	if c.wipe != "" {
-		g.w("dx_rt_wipe(&%s, sizeof %s);", c.wipe, c.wipe)
+		g.w("dx_ct_wipe(&%s, sizeof %s);", c.wipe, c.wipe)
 		return
 	}
 	if c.defer_ != nil {
