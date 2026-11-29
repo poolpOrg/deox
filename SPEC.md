@@ -482,7 +482,9 @@ A closure passed to a borrow-mode parameter captures by borrow, because the
 callee cannot keep it and so the borrow cannot escape. A closure passed to a
 move-mode parameter, stored anywhere, or handed to a spawned task must
 capture by move or explicit copy. The callee's parameter mode decides; there
-is no escaping annotation on the closure itself.
+is no escaping annotation on the closure itself. The one exception is the
+closure a task scope's `start` is given: its task ends before the `with`
+does, so it borrows what is declared before the `with` (§6.1).
 
 A closure may be called more than once, so inside its body its captures
 are borrows and cannot be moved out; copy them. A capture by borrow is
@@ -1404,7 +1406,17 @@ and a call infers `U` from a `Vec3[m]` as from an `f64[m]`. A receiver
 and may return `f64[U**2]` or `Vec3[U / s]`. Units are erased, so
 every `Vec3[...]` has the layout of a `Vec3` without units and a
 method of a type generic only in units has one instance.
-`std/units/si` is the sketch's last step.
+The package `units/si` declares the SI's base units, its derived
+units with names (`si.N = kg * m / s**2`, `si.J`, `si.W`, `si.V`),
+scales (`si.km`, `si.g`, `si.ms`, `si.h`, `si.deg`) and constants
+with their units (`si.g0`, `si.c`, `si.G`). `units.name(x)` is the unit
+of `x` as a constant string, resolved at the call, which does not
+evaluate `x`: the units of the numerator and then those of the
+denominator, each in the order of their names, `kg*m/s**2`. An alias
+is its definition and a scaled unit keeps its name. It is refused on a
+number without a unit and on one whose unit has a unit parameter in
+it, since the one instance of a function generic in units has no
+unit to name. `deox doc` lists a package's units as declared.
 
 ### 3.4 Default arguments and variadic parameters
 
@@ -1643,14 +1655,20 @@ operators, conversions and constants in full.
   aligned at two. It is not yet a `Simd` lane, nor passed to or from C
   by value: `f16.to_bits(x)` is.
 - **`int`** and **`uint`**: the default arithmetic integers, always 64 bits.
-  All supported targets are 64-bit, so there is no platform-sized ambiguity
-  to model. `int` is a distinct type, not an alias of `i64`, so that it means
+  `int` is a distinct type, not an alias of `i64`, so that it means
   "an ordinary number" and never "exactly this C type".
 - **`size`**: unsigned 64-bit, distinct. The type of every length, capacity,
   index, and allocation size. Equivalent of `size_t`.
 - **`offset`**: signed 64-bit, distinct. File offsets, seek positions,
   pointer differences, anything relative that may be negative. Equivalent of
-  `off_t` and `ptrdiff_t`, both 64-bit on all targets. It is the signed
+  `off_t` and `ptrdiff_t`.
+- **The three are 64 bits on every target**, a 32-bit one included
+  (wasm32 now, the 32-bit machines of docs/targets.md after it), so that a
+  program means the same everywhere: an overflow that traps on one target
+  traps on all, a constant that fits fits everywhere. A pointer, a handle
+  and a C function pointer are the target's pointer width in memory; a
+  length of anything in memory fits a `size` whatever the width, and a
+  `size` above the address space is an allocation that fails. It is the signed
   partner of `size`: it compares with one, indexes and slices as one
   does (a negative offset is out of range), and moves one,
   `pos + delta` being a `size` (§4.3).
@@ -1666,7 +1684,11 @@ operators, conversions and constants in full.
   (`Port.max`).
 - C's own integer types (`c_int`, `c_long`, `c_char`, `c_ssize_t`, ...) exist
   only under C names in the FFI package, so a foreign signature reads like
-  its header. There is no signed-size type in safe code: a call that returns
+  its header. `c_size_t`, `c_ssize_t`, `c_ptrdiff_t`, `c_intptr_t` and
+  `c_uintptr_t` are the pointer's width: `size` and `offset` on a 64-bit
+  target, `u32` and `i32` on wasm32, as `c_long` is 32 bits on Windows
+  and wasm32. A binding is written against them, and a `size` passed to
+  C is converted with `as`, which traps where it does not fit. There is no signed-size type in safe code: a call that returns
   a count or fails returns a `Result`, not minus one.
 
 ### 4.2 Literals
@@ -2108,6 +2130,20 @@ unless the word holds a slash. A literal is lowered to calls of
 their results may, a package-level `let` included, and it is a use of
 the `process` capability where its pipeline is run.
 
+The program started may itself hand an argument to a shell: `sh -c`
+(and `bash`, `dash`, `zsh`, `ksh`, `mksh`, `ash`, with `-c` alone or in
+a cluster such as `-ec`) runs the word after it as a script, and `ssh`
+joins the words after its host into a command line the remote shell
+splits. An interpolation into that script, or into a word after the
+host of `ssh`, is a warning (§10) that names `process.quote(x)`, which
+quotes for a POSIX shell. A shell or `ssh` is found wherever it
+stands in a stage, after `sudo` or `docker exec` too; an option of
+`ssh` that takes a value is skipped with it. There is no warning when
+each value interpolated there is a call of `process.quote`, directly
+or as an interpolation of an f-string all of whose interpolations
+are, nor for the host itself, nor for the words after a script, which
+the shell gives it as `$0`, `$1`, and so on.
+
 ## 6. Concurrency
 
 ### 6.1 Tasks
@@ -2211,12 +2247,29 @@ docs/scopes.md). A `task.Scope[E]` is bound by `with`, and the tasks
 started through it are its children; `task.scope()` is a
 `Scope[Error]`. `s.start(f)`, the scope's spawn (`spawn` itself is a
 keyword), runs the closure `f`, a `fn() -> Result[T, E]`, as a task and
-returns a `task.Handle[T]`. The closure captures as a spawned one does:
-by move, each capture shareable, and a function value with an
-environment is refused; the captured values are marked shared when
-the closure is made. Unlike a spawned closure's, its body cannot move
-a capture out, since its environment drops what it captured: it
-returns a copy. `s.wait()` takes the scope by own, parks until
+returns a `task.Handle[T]`. A child cannot outlive its scope, nor its
+scope the `with`, so the closure **borrows** what is declared before
+the `with`. A capture of a variable declared before it is a borrow,
+through a pointer in the environment, and so is a borrow local whose
+source was declared before it, such as a loop variable over a
+parameter's list. A variable declared in the `with` body is captured
+by move, as a spawned closure's are, and so is a number only read,
+which is copied. What a child borrows or captures must be shareable,
+or trivially copyable: in generic code a borrowed `T` needs
+`T: shareable`. Exclusivity (§2.9) extends across the children by
+variable. A variable a child changes is held by that child alone until
+`s.wait()`: no other child may capture it, and on any path that has
+not waited the block may not use it. A variable a child reads may be
+read by every child and by the block, and changed by none of them
+until `s.wait()`. A child that changes a variable may not be started in
+a loop inside the `with`, where several would change it at once; its
+parts come back through handles instead. A child started from inside
+another child captures by move. What a child stores into a variable
+it changes is marked shared when the child ends, before `wait` returns.
+A function value with an environment is refused, and the captured
+values are marked shared when the closure is made. Unlike a spawned
+closure's, its body cannot move a capture out, since its environment
+drops what it captured: it returns a copy. `s.wait()` takes the scope by own, parks until
 every child has ended, and returns `Ok` or the first error a child
 returned; the first child to fail cancels its siblings, and the errors
 after it are dropped. `h.take()` takes the handle by own and returns the
@@ -2268,8 +2321,8 @@ converts. `task.context()` is a `context.Context` that is done when the
 current task's scope is cancelled or ends, with the scope's deadline,
 and `context.background()` outside a scope. `s.within_context(ctx)`
 cancels the scope when `ctx` is done, with `ctx`'s reason, and takes
-`ctx`'s deadline. Not built yet: borrowing from the enclosing frame
-and the joins of a panic (docs/scopes.md, steps 5 to 7).
+`ctx`'s deadline. Not built yet: the joins of a panic, and the users
+of std moved onto scopes (docs/scopes.md, steps 6 and 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
@@ -2630,9 +2683,19 @@ it: the process is ending (§7.6). `gpu.cpu()` is a device that runs the
 invocations one after another on the processor, the reference a GPU's
 results are compared with. The compiler writes a kernel's SPIR-V
 (internal/gpugen) for what docs/gpu.md's steps have reached: integers
-of 32 and 64 bits, bools and control flow so far. On a Vulkan device a
-kernel beyond them is an `Error` of `run` that says what it uses and
-which step brings it, and it runs on `gpu.cpu()`.
+of 32 and 64 bits, bools, `f32` and `f64`, and control flow so far. On
+a Vulkan device a kernel beyond them is an `Error` of `run` that says
+what it uses and which step brings it, and it runs on `gpu.cpu()`.
+
+**A kernel's floats keep §4.3 on a device**, but for subnormals. `+ - *`
+round once and are never fused; `/` and `math.sqrt` are correctly
+rounded in software, since Vulkan lets a device's own be inexact, and
+`gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)` are the device's own, for a
+program that asks for them by name; the rest of `math` does not run in
+a kernel on a GPU. A device may flush a subnormal operand or result to
+zero, as most do: a float kernel runs only on a device opened with
+`gpu.open_flushing()`, which accepts that, and `run` on another is an
+`Error` that says so.
 
 ## 7. Errors and failure
 
@@ -2836,9 +2899,14 @@ visibility, and import.
   A `let` whose initialiser calls functions is computed by the compiler
   when what it reaches is pure and it is given constants
   (docs/consteval.md): integer arithmetic of every width, the 128-bit
-  types included, with the traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
-  and arrays, tuples, structs and enums of them, through loops,
-  matches, methods and generic functions. A float is computed with the
+  types included, with the traps of §4.3 and its named forms,
+  `bool`, `rune`, `f32` and `f64`, strings, `strbuf`, `List[T]`,
+  `Map[K, V]` and `ref T`, and arrays, tuples, structs and enums of
+  them, through loops, matches, methods and generic functions. A
+  string, a list or a `ref` in the result is frozen as an immortal
+  object, never counted nor freed; a `Map` may be used while the value
+  is computed, but not iterated over and not kept in the result, since
+  its layout and its order are those of the process's hash key (§8.2). A float is computed with the
   operations §4.3 calls exact, each rounded to its type as the target
   rounds it and none fused, so the value is the bits the program would
   compute at start-up; the inexact functions of `math` are never
@@ -2849,8 +2917,8 @@ visibility, and import.
   public ones (§4.6). Its value is static data as above, the same on every
   target. Anything else the evaluation reaches (a builtin, a foreign
   function, a package-level `mut`, a value that is not itself a
-  constant, an inexact function of `math`, a 16-bit float, a string,
-  an operator on a secret), a trap, or more than ten million steps
+  constant, an inexact function of `math`, a 16-bit float, a `Map` in
+  the result or iterated over, an operator on a secret), a trap, or more than ten million steps
   of evaluation leaves the value to its initialiser, which computes it
   at start-up, and traps there if it traps: the compiler changes when
   the value is computed, never what it is.
@@ -2864,8 +2932,9 @@ visibility, and import.
   a `panic`, with its message when it is a literal), something only the
   running program can do (a builtin that reaches the system or the
   process, a foreign function, a package-level `let mut`, an inexact
-  function of `math`), or what the evaluator does not compute yet
-  (16-bit floats, strings, most builtins). Its
+  function of `math`, a `Map` in the result or iterated over), or what
+  the evaluator does not compute yet (16-bit floats, closures, most
+  builtins). Its
   budget is a hundred million steps, which `@steps(n)` before it
   replaces (SYNTAX.md §16), so that what a package means depends on its
   sources and on no flag; a `let` it reads is evaluated on a `let`'s
@@ -3158,7 +3227,9 @@ a whole body is, in constant memory and without `max_body`;
 returns an `Incoming` at the end of the last head, its timeout
 covering the connections, the redirects and the head and not the
 body, whose waits end with the caller's stop or context, and whose
-drop ends the call; `streaming` is a Response whose body a `Producer`
+drop ends the call; given no stop, `open` and `send` take the task
+scope's, `task.done()`, so a scope's deadline or a sibling's error
+ends them and a read of the body; `streaming` is a Response whose body a `Producer`
 makes after the head, a piece at a time, each piece one chunk asked
 for only once the one before is written, under its own write timeout,
 unframed to HTTP/1.0 and cut short when the producer fails or the
@@ -3242,7 +3313,12 @@ nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
 `Anti`, the rows in this frame's order and a null key matching
 nothing; `read_csv` with a schema, `read_csv_infer`, which reads a
 number with a point as a decimal and never a float, and `to_csv` and
-`write_csv`, floats written to read back to the last bit); `protobuf` (protocol buffers: a wire Writer and Reader a
+`write_csv`, floats written to read back to the last bit;
+`read_parquet`); `parquet` (flat Parquet files read from an
+io.ReaderAt a column at a time, every type and logical type, PLAIN and
+dictionary values in data pages v1 and v2, under no codec, SNAPPY,
+GZIP, ZSTD or LZ4, the footer read by a bounded Thrift reader and
+every offset checked against the file); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
@@ -3319,9 +3395,14 @@ last header block after its body; `ClientConn.open` gives a
 response's body as a `Body` read as it arrives, its stream's window
 given back as it is read and not held to `max_body`, and a
 streaming response goes out a piece at a time, each made once the
-one before is within the window); `quic` (RFC 9000's wire
-format, RFC 9001's packet protection and its TLS 1.3 handshake so
-far, docs/quic.md:
+one before is within the window; a request made by
+`http.streaming_request` goes out the same way, and the response's
+head may come back before it has ended; `serve_streams` hands each
+request to a `StreamHandler` at its head, with its body as a `Body`
+read as it arrives under the stream's window, so that a message can
+be answered while the next is on its way); `quic` (RFC 9000's wire
+format, RFC 9001's packet protection and its TLS 1.3 handshake, and
+the connection so far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,
 every frame and the transport parameters, each encoded and parsed, a
 malformed one refused with the code a connection closes with; the
@@ -3332,7 +3413,12 @@ packet that does not open dropped; a TLS 1.3 handshake in deoxlang
 without records, fed and polled by encryption level, on x25519 or
 P-256 and a server's RSA, ECDSA or Ed25519 certificate verified by
 `x509`, carrying ALPN and the transport parameters, a peer's mistake
-refused with CRYPTO_ERROR and its alert); `websocket` (RFC 6455 over a
+refused with CRYPTO_ERROR and its alert; and the connection as a
+machine without I/O, internal until step 6's dial and listen: the
+handshake over CRYPTO frames, the packet number spaces and their ACKs,
+streams with their states and flow control, connection IDs, closing,
+draining, the idle timeout, stateless reset and key update, and limits
+on what a peer may make it hold, each refused with its code); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -3510,7 +3596,11 @@ which runs kernels (§6.5) but no SPIR-V module; `run(kernel, n, ...)`
 dispatches a kernel, and `atomic_add` and its kin (`sub`, `min`, `max`,
 `and`, `or`, `xor`, `exchange`, `load`, `store`) are what a kernel's
 invocations share a `mut []u32` or `mut []i32` through, each returning
-what the element held, the arithmetic wrapping.
+what the element held, the arithmetic wrapping. `open_flushing` is the
+device `open` takes, for float kernels, accepting that it may flush
+subnormals; `fast_div` and `fast_sqrt` are the hardware's division and
+square root, and `div_f32`, `div_f64`, `sqrt_f32` and `sqrt_f64` the
+correctly rounded ones a kernel's `/` and `math.sqrt` are on a device.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
 which returns a guard that owns the file, reads keys through it and
@@ -4690,6 +4780,17 @@ later steps.
   lists the fixes and `-d` prints a diff, both exiting 1 when there is
   one. A fix that is a choice, the arms a match lacks, is only offered
   by the language server.
+- **Warnings.** The checker reports errors, which stop the build, and
+  warnings, which do not: what may be a mistake but is not one in
+  every program. They are in `Info.Warnings`, and `deox check`,
+  `deox build` and `deox run` print each as `FILE:LINE:COL: warning:
+  MESSAGE` on standard error, before any error, and exit as they would
+  without it; the language server sends each as a diagnostic of
+  severity Warning. A warning is silenced by writing what it asks
+  for, not by a flag or an attribute. `deox run` of a script it has
+  cached runs the executable without checking it again, so it prints
+  no warning. The only warning so far is a command literal's
+  interpolation into a shell within (§5.4).
 - **Documentation** (`internal/doc`, `deox doc`) is generated from
   source: the `///` comments and the package overview of SYNTAX §2, and
   every exported declaration printed as source. `deox doc PATH` prints

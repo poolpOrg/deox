@@ -234,6 +234,10 @@ type Info struct {
 	// builds, or to x when the factor is one. It maps a command literal
 	// to the block that builds its Pipeline (cmdlit.go).
 	Erased map[ast.Expr]ast.Expr
+	// Warnings are what the checker saw that may be a mistake and is
+	// not an error: the build goes on (SPEC §10, Warnings). The first is the lint
+	// of a cmd literal's interpolation into a shell within (cmdlint.go).
+	Warnings []*Error
 }
 
 // XlOp is the value of Info.XlBorrow for a borrow counted while one
@@ -376,6 +380,12 @@ type ClosureInfo struct {
 	// passed to a task scope's spawn. What it captures crosses to the
 	// task, so the closure's builder marks it shared.
 	Task bool
+	// ByRef are the captures a task of a scope borrows from the frame
+	// of the with (docs/scopes.md, step 5): the environment holds a
+	// pointer to each. The value says whether the task changes it, so
+	// that what the task stored there is marked shared when the task
+	// ends, before its scope's wait returns.
+	ByRef map[*types.Var]bool
 	// mutated are the captures the body assigns, mutates or moves.
 	mutated map[*types.Var]bool
 }

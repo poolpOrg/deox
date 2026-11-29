@@ -244,3 +244,30 @@ fn scratch(name: string) -> string {
     }
     return Ok
 }
+
+@test fn quote_is_read_back_by_a_shell_as_it_is() -> Result[(), prelude.Error] {
+    let hostile = [
+        "",
+        "plain",
+        "a b",
+        "it's",
+        "''",
+        "$HOME",
+        "`id`",
+        "$(id)",
+        "a;b && c | d > e",
+        "*",
+        "-n",
+        "\\n",
+        "\"q\"",
+        "tab\there",
+        "line\nbreak",
+    ]
+    for s in hostile {
+        let mut stages = List[Command]()
+        stages.push(sh(f"printf %s {quote(s)}"))
+        let out = pipeline(stages).capture()?.stdout
+        assert(out == s, f"quote({s}) came back as {out}")
+    }
+    return Ok
+}

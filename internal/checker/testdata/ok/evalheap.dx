@@ -1,0 +1,101 @@
+// The compile-time heap (docs/consteval.md, step 5): strings, string
+// builders, lists, maps and boxes used while a value is computed, and
+// strings, lists and boxes frozen into static data. main reads each,
+// copies it and iterates over it, next to the same computation made at
+// run time; the two must agree.
+
+struct Entry {
+    name: string
+    code: u32
+}
+
+struct Pair {
+    a: u16
+    b: string
+}
+
+fn words() -> List[string] {
+    let mut out = List[string]()
+    let mut b = strbuf()
+    for i in 0..5 {
+        b.push(f"w{i}")
+        b.push_byte('-')
+        b.truncate(b.len() - 1)
+        out.push(b.into_string())
+        b = strbuf()
+    }
+    out.push("end" + "!")
+    return out
+}
+
+// A map built and read while the table is computed; only the list
+// that comes out of it is kept.
+fn table() -> List[Entry] {
+    let mut m = Map[string, u32]()
+    let ws = words()
+    for w in ws { m.insert(w.copy(), w.len() as u32 * 10) }
+    m["w3"] = 333
+    m["w1"] += 1
+    let gone = match m.remove("w4") {
+        Some(v) => v
+        None    => 0
+    }
+    let mut out = List[Entry]()
+    for w in ws {
+        let code = match m.get(w) {
+            Some(v) => v + gone
+            None    => 1
+        }
+        out.push(Entry{ name: w.copy(), code: code })
+    }
+    return out
+}
+
+fn squares(n: size) -> List[u64] {
+    let mut out = List[u64].with_capacity(n)
+    for i in 0..n { out.push(i as u64 * i as u64) }
+    let mut xs = List.filled(3, 7 as u64)
+    xs[1] = 8
+    out.extend(xs)
+    out.swap(0, 1)
+    return out
+}
+
+fn boxed() -> ref Pair {
+    return ref Pair{ a: 7, b: "seven"[0..4] + "n" }
+}
+
+const ws: List[string] = words()
+const entries: List[Entry] = table()
+const sq: List[u64] = squares(6)
+const greeting: string = f"hello {ws.len()} {ws[2]} {'x'} {true}"
+const pair: ref Pair = boxed()
+
+fn show_entries(es: List[Entry]) -> string {
+    let mut out = ""
+    for e in es { out = out + f"{e.name}={e.code} " }
+    return out
+}
+
+fn show_squares(xs: List[u64]) -> string {
+    let mut out = ""
+    for x in xs { out = out + f"{x} " }
+    return out
+}
+
+fn main() {
+    print(greeting)
+    print(f"hello {words().len()} {words()[2]} {'x'} {true}")
+    let mut all = ""
+    for w in ws { all = all + w }
+    print(all)
+    print(show_entries(entries))
+    print(show_entries(table()))
+    print(show_squares(sq))
+    print(show_squares(squares(6)))
+    // A copy of a frozen list is a list of its own, which grows.
+    let mut mine = ws.copy()
+    mine.push("more")
+    print(f"{mine.len()} {ws.len()} {mine[6]}")
+    print(f"{pair.a} {pair.b} {boxed().b}")
+}

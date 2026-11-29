@@ -194,8 +194,8 @@ in-memory length is worth a second meaning of `size`.
 A. It is what SPEC §1 asks first, a program that means the same
 everywhere, it is what wasm32 already does, and its cost falls on
 arithmetic that can be measured and shrunk by the representation,
-not on programs that change meaning. The question is the author's
-(Open questions), and steps 6 on depend on its answer.
+not on programs that change meaning. The author chose A (Open
+questions).
 
 Whatever the answer, a 32-bit target needs 128-bit integers without
 `__int128`, a layout that knows a pointer is four bytes, and counts
@@ -386,6 +386,29 @@ Each step stands alone, with its own test:
    tests under wasmtime, `strlen` and a callback included;
    `TestLayoutCode` for a 32-bit target, held against clang's
    `_Static_assert`s.
+
+   *Done.* Under A (Open questions) nothing of `size`, `offset` or
+   `int` changes, and `newGen`'s refusal of a `SizeBits` other than 64
+   stays as the guard it is. `types.LayoutFor(t, bits)` lays a type out
+   for a target's pointer width: a pointer, a handle, a channel, a
+   closure's words and a C function pointer are four bytes on wasm32,
+   and the checker holds `@size`, `@offset` and `@align` to the
+   target's figures (`LayoutOf` stays the 64-bit targets'). A box's
+   count is `dx_count`, `int64_t` where a pointer is 64 bits and
+   `int32_t` where it is 32. ffi's `c_size_t`, `c_ssize_t`, and the new
+   `c_ptrdiff_t`, `c_intptr_t` and `c_uintptr_t` are `size` and
+   `offset` on the 64-bit targets (ffi/size64.dx) and `u32` and `i32`
+   on wasm32 (ffi_wasi.dx), and a C function may be declared and
+   called from wasi/wasm32: its arguments are the C types, and the
+   call goes through a function pointer of the declared signature, as
+   on every target. Tested by ffi's tests under wasmtime, strlen,
+   memcpy and a callback from qsort among them, with `c_long` 32 bits
+   there; and by `TestLayout32`, three `@c` structs of pointers, a
+   `c_size_t` and a C function pointer whose `@size` and `@offset`
+   are wasm32's: the checker takes them for wasi/wasm32 and refuses
+   them for linux/amd64 with the 64-bit figures, and clang, compiling
+   for wasm32 the C the backend writes, agrees with each through a
+   `_Static_assert`.
 7. **`none/arm` and `none/riscv32`,** freestanding: Cortex-M4
    (`thumbv7em`, hard float) and `rv32imac`, no tasks, the 64-bit
    division helpers where the C compiler's library does not carry them.
@@ -401,9 +424,10 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
-- **The size model of 32-bit targets**: A, B, or another (above).
-  This blocks steps 6 to 9 and the change to SPEC §4.1; steps 1 to 5
-  do not depend on it.
+- **The size model of 32-bit targets**: settled, A (#63, 2026-11-29):
+  `int`, `uint`, `size` and `offset` stay 64 bits on every target, and
+  `c_size_t` and its kin are types of their own, 32 bits where C's are.
+  SPEC §4.1 says so.
 - **Which 32-bit targets, and in which order.** Embedded and kernel
   readers point at Cortex-M and rv32 freestanding first, a 32-bit
   Linux second, i386 last. Is a hosted 32-bit target wanted at all?

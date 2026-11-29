@@ -102,7 +102,7 @@ func (g *Gen) genKernelRun(x *ast.CallExpr, kr *checker.KernelRun, consume bool)
 	g.w("%s = %s;", r, g.devCall(kr, "kernel_dispatch", dev,
 		fmt.Sprintf("(%s)%s", g.cType(ps[0].Type), code), fmt.Sprint(len(mod.Words)),
 		fmt.Sprintf("(%s)%s", g.cType(ps[2].Type), ka), fmt.Sprint(mod.ArgsSize), n,
-		g.byValue(dinst, ps[5], bslice), g.byValue(dinst, ps[6], sslice)))
+		g.byValue(dinst, ps[5], bslice), g.byValue(dinst, ps[6], sslice), fmt.Sprint(mod.Floats), fmt.Sprint(mod.Float64)))
 	g.w("}")
 	return g.ownedTemp(rt, r, consume)
 }

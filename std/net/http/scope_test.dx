@@ -1,0 +1,115 @@
+// Calls inside a task scope end with it: open and send take the
+// scope's stop, task.done(), when they are given none.
+import "net"
+import "io"
+import "sync"
+import "task"
+import "time"
+
+enum Fail {
+    Broke
+    Stopped(task.Error)
+    Http(Error)
+}
+
+fn (f: Fail) message() -> string {
+    return match f {
+        Broke      => "a sibling broke"
+        Stopped(e) => e.message()
+        Http(e)    => e.message()
+    }
+}
+
+// A server of one chunked response that sends a line and then nothing
+// for ten seconds, to every connection it accepts.
+fn quiet(l: own net.Listener) {
+    loop {
+        let conn = l.accept() or return
+        spawn quiet_one(conn)
+    }
+}
+
+fn quiet_one(conn: own net.Conn) {
+    let mut r = io.buffered(conn)
+    loop {
+        let (line, found) = r.read_until('\n', 4096) or return
+        if !found || line == "\r" { break }
+    }
+    discard io.write_source(&r, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nfirst\n\r\n")
+    time.sleep(10 * time.second)
+}
+
+// Opens target, reads its first line and then waits for the next:
+// counts in ended a wait that ends with Cancelled, which is the
+// scope's doing.
+fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
+    let resp = match client().open(request("GET", target, "") or return Err(Broke)) {
+        Ok(r)  => r
+        Err(e) => return Err(Http(e))
+    }
+    let mut body = io.buffered(resp.into_body())
+    let first = body.read_line() or return Err(Broke)
+    if (first or "") != "first" { return Err(Broke) }
+    match body.read_line() {
+        Ok(_)  => return Err(Broke)
+        Err(e) => match e {
+            Cancelled => { discard ended.add(1) }
+            _         => return Err(Broke)
+        }
+    }
+    return Ok(0)
+}
+
+@test fn a_scopes_deadline_ends_a_body_that_waits() -> Result[(), Error] {
+    let l = net.listen("127.0.0.1:0")?
+    let target = f"http://{l.addr()}/"
+    spawn quiet(l)
+    let ended = sync.atomic(0)
+    let t0 = time.now()
+    with s = task.Scope[Fail].new() {
+        s.within(300 * time.millisecond)
+        for _ in 0..2 {
+            let t = target.copy()
+            let n = ended.copy()
+            s.start(fn() { return read_on(t, n) })
+        }
+        match s.wait() {
+            Err(Stopped(task.Error.DeadlineExceeded)) => { }
+            Err(e) => panic(e.message())
+            Ok(_)  => panic("a scope past its deadline waited Ok")
+        }
+    }
+    assert(ended.load() == 2, f"{ended.load()} of 2 reads ended by the deadline")
+    assert(time.since(t0) < 5 * time.second, "by the deadline, not the server")
+    return Ok
+}
+
+@test fn a_siblings_error_ends_a_body_that_waits() -> Result[(), Error] {
+    let l = net.listen("127.0.0.1:0")?
+    let target = f"http://{l.addr()}/"
+    spawn quiet(l)
+    let ended = sync.atomic(0)
+    let t0 = time.now()
+    with s = task.Scope[Fail].new() {
+        let t = target.copy()
+        let n = ended.copy()
+        s.start(fn() { return read_on(t, n) })
+        s.start(fn() -> Result[int, Fail] {
+            time.sleep(300 * time.millisecond)
+            return Err(Broke)
+        })
+        match s.wait() {
+            Err(Broke) => { }
+            Err(e)     => panic(e.message())
+            Ok(_)      => panic("a scope with a failed task waited Ok")
+        }
+    }
+    assert(ended.load() == 1, "the read ended with the sibling's error")
+    assert(time.since(t0) < 5 * time.second, "by the sibling, not the server")
+    // Outside a scope a call has no stop but its own: send is whole.
+    let l2 = net.listen("127.0.0.1:0")?
+    let outside = f"http://{l2.addr()}/"
+    spawn serve_fn(l2, fn(req) => response(200, "outside"))
+    assert(get(outside)?.body == "outside", "outside a scope")
+    return Ok
+}

@@ -193,3 +193,46 @@ fn main() -> Result[(), Error] {
 		t.Fatal(errs)
 	}
 }
+
+// TestCmdShellLint: an interpolation that a shell within splits, the
+// script of sh -c and what ssh runs on the host, is a warning that names
+// process.quote, and the build goes on; one quoted with process.quote,
+// alone or in an f-string, the host of ssh, the arguments after the
+// script, and a script that is the literal's own text are not.
+func TestCmdShellLint(t *testing.T) {
+	for _, c := range []struct {
+		lit  string
+		want string // the warning, "" for none
+	}{
+		{`cmd"sh -c {x}"`, "7:15: {x}: sh -c runs this argument as a script, where a shell splits and expands; quote it for a POSIX shell, {process.quote(x)}"},
+		{`cmd"/bin/bash -ec {f"ls {x}"}"`, `{f"ls {x}"}: bash -c runs this argument`},
+		{`cmd"sudo -u app sh -c {x}"`, "{x}: sh -c runs"},
+		{`cmd"ssh {h} {x}"`, "{x}: ssh joins the arguments after the host"},
+		{`cmd"ssh -p 2222 -o BatchMode=yes {h} ls {..xs}"`, "{..xs}: ssh joins the arguments after the host into a command line that the remote shell splits and expands; quote each element for a POSIX shell with process.quote"},
+		{`cmd"sh -c 'echo hi'"`, ""},
+		{`cmd"sh -c 'echo $1' sh {x}"`, ""},
+		{`cmd"sh -c {process.quote(x)}"`, ""},
+		{`cmd"sh -c {f"ls {process.quote(x)} {process.quote(h)}"}"`, ""},
+		{`cmd"ssh {h} ls {process.quote(x)}"`, ""},
+		{`cmd"ssh {h}"`, ""},
+		{`cmd"echo sh {x}"`, ""},
+		{`cmd"grep -c {x} f"`, ""},
+	} {
+		src := "import \"os/process\"\n\nfn main() -> Result[(), Error] {\n    let x = \"a\"\n    let h = \"b\"\n    let xs = [\"c\"]\n    " + c.lit + ".run()?\n    return Ok\n}\n"
+		info, errs := Check(Config{StdRoot: stdRoot}, "lint.dx", []byte(src))
+		if len(errs) != 0 {
+			t.Errorf("%s: %v", c.lit, errs)
+			continue
+		}
+		var got []string
+		for _, w := range info.Warnings {
+			got = append(got, fmt.Sprintf("%s: %s", w.Pos, w.Msg))
+		}
+		switch {
+		case c.want == "" && len(got) != 0:
+			t.Errorf("%s: warned %v", c.lit, got)
+		case c.want != "" && (len(got) != 1 || !strings.Contains(got[0], c.want)):
+			t.Errorf("%s: warnings %v, want one with %q", c.lit, got, c.want)
+		}
+	}
+}

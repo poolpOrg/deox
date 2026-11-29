@@ -258,6 +258,13 @@ job_android() {
 	run_tests android "$skips_android" ./cmd/deox -timeout 20m -run "$driver_android"
 }
 
+# The std packages whose tests do not run in the emulator, and why:
+# OpenSSL and SQLite have no Android build to link; a shell's process
+# may not make hard links under /data/local/tmp (os, archive/tar); the
+# emulator's Vulkan, SwiftShader, has no 64-bit integers (gpu); and its
+# console gets no SIGWINCH (os/term).
+android_emulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|database/(sql|sqlite)|net/(https|quic|wss)|os|archive/tar|gpu|os/term'
+
 # std's tests and the examples' selftests for android/amd64, run on the
 # device or emulator adb reaches.
 job_android_emulator() {
@@ -268,6 +275,10 @@ job_android_emulator() {
 	fi
 	driver=$(build_driver)
 	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
+		if printf '%s\n' "${dir#std/}" | grep -Eq "^($android_emulator_skip)\$"; then
+			echo "=== $dir: skipped (scripts/test.sh, android_emulator_skip)"
+			continue
+		fi
 		echo "=== $dir"
 		"$driver" test -target android/amd64 "$dir" || status=1
 	done

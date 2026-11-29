@@ -1,0 +1,62 @@
+// Complex[T] in generic code (docs/rational-complex.md, step 5): a ring
+// for ring-bounded functions, a field for field-bounded ones, and
+// `z ** n`. The Gaussian elimination over Complex[f64] is
+// std/math/rational/gauss_test.dx's.
+
+fn horner[T: ring](coeffs: List[T], x: T) -> T {
+    let mut acc = T.zero()
+    for c in coeffs {
+        acc = acc * x + c
+    }
+    return acc
+}
+
+/// a x + b y = e and c x + d y = f, by Cramer's rule.
+fn solve2[T: field](a: T, b: T, c: T, d: T, e: T, f: T) -> (T, T) {
+    let det = a * d - b * c
+    return ((e * d - b * f) / det, (a * f - e * c) / det)
+}
+
+fn gaussian(re: int, im: int) -> Complex[int] {
+    return of(re, im)
+}
+
+@test fn a_ring() {
+    // x² + 1 vanishes at ±i, and 2x² - 3x + 1 at 1 + i is -1 + i.
+    let mut p = List[Complex[int]]()
+    p.push(gaussian(1, 0))
+    p.push(gaussian(0, 0))
+    p.push(gaussian(1, 0))
+    assert(horner(p, gaussian(0, 1)) == Complex[int].zero() && horner(p, gaussian(0, -1)) == Complex[int].zero(), "x² + 1 at ±i")
+    let mut q = List[Complex[int]]()
+    q.push(gaussian(2, 0))
+    q.push(gaussian(-3, 0))
+    q.push(gaussian(1, 0))
+    assert(horner(q, gaussian(1, 1)) == gaussian(-2, 1), "2x² - 3x + 1 at 1 + i")
+    let mut r = List[Complex[f64]]()
+    r.push(of(1.0, 0.0))
+    r.push(of(0.0, 0.0))
+    r.push(of(1.0, 0.0))
+    assert(horner(r, of(0.0, 1.0)) == Complex[f64].zero(), "over Complex[f64]")
+}
+
+@test fn a_field() {
+    // (1+i) x + y = 3+i and x - i y = 1-2i: x = 1, y = 2.
+    let (x, y) = solve2(of(1.0, 1.0), of(1.0, 0.0), of(1.0, 0.0), of(0.0, -1.0), of(3.0, 1.0), of(1.0, -2.0))
+    assert(x == of(1.0, 0.0) && y == of(2.0, 0.0), f"{x} {y}")
+    let (u, v) = solve2(of(1.0 as f32, 1.0 as f32), of(1.0 as f32, 0.0 as f32), of(1.0 as f32, 0.0 as f32), of(0.0 as f32, -1.0 as f32), of(3.0 as f32, 1.0 as f32), of(1.0 as f32, -2.0 as f32))
+    assert(u == of(1.0 as f32, 0.0 as f32) && v == of(2.0 as f32, 0.0 as f32), "over Complex[f32]")
+}
+
+@test fn powers() {
+    let z = gaussian(1, 1)
+    assert(z ** 0 == Complex[int].one() && z ** 1 == z && z ** 2 == gaussian(0, 2) && z ** 3 == gaussian(-2, 2), "(1+i)^n")
+    assert(z ** 8 == gaussian(16, 0) && gaussian(0, 1) ** 4 == Complex[int].one(), "(1+i)^8 = 16, i^4 = 1")
+    let mut w = Complex[int].one()
+    let g = gaussian(2, -3)
+    for n in 0..12 {
+        assert(g ** n as u64 == w, f"(2-3i)^{n} is the product")
+        w = w * g
+    }
+    assert(of(0.0, 1.0) ** 2 == of(-1.0, 0.0) && of(0.5, 0.0) ** 3 == of(0.125, 0.0), "over Complex[f64]")
+}

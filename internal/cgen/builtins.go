@@ -689,6 +689,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return (dx_size)(uintptr_t)p_p;"
 	case "gpu..size_of":
 		body = "(void)p_p; return (dx_size)sizeof(*p_p);"
+	case "gpu..fast_div":
+		body = "return p_a / p_b;"
+	case "gpu..fast_sqrt":
+		if b, ok := sig.Result.(*types.Basic); ok && b.Kind == types.F32 {
+			body = "return __builtin_sqrtf(p_x);"
+		} else {
+			body = "return __builtin_sqrt(p_x);"
+		}
 	case "gpu.Device.run":
 		// Each call is a dispatch emitted where it is written
 		// (kernel.go); the function itself is never called.

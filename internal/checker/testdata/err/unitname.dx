@@ -1,0 +1,20 @@
+// What units.name refuses (docs/units.md): a number with no unit,
+// something that is not a number, and the unit of a function generic in
+// units, which its one instance does not know.
+import "units"
+
+unit m
+
+fn name_of[U: unit](x: f64[U]) -> string {
+    return units.name(x)                // ERROR "units.name of f64[U] is resolved at the call, and a function generic in units has one instance for every unit; take the name as a parameter, or ask for it where the unit is known"
+}
+
+fn main() {
+    let d: f64[m] = 1.0
+    let plain = 2.0
+    print(units.name(d))
+    print(units.name(plain))            // ERROR "units.name of a value of type f64: it has no unit; units.name takes a number with one, an f64[m]"
+    print(units.name("m"))              // ERROR "it is not a number; units.name takes a number with a unit, an f64[m]"
+    print(units.name(d, d))             // ERROR "units.name takes one number with a unit, units.name(x)"
+    print(name_of(d))
+}

@@ -479,7 +479,9 @@ Each step is one pull request, and stands alone with its own tests.
    134 of `SSL_ctrl`), both OpenSSL 3.0: the library's name, which is
    "X25519MLKEM768" for the hybrid but "x25519" and "secp384r1" for
    the classic groups, in lower case where `groups` takes either, as
-   the doc comment says; "" before the handshake. Tests in
+   the doc comment says; "" before the handshake, without asking the
+   library, since OpenSSL 3.0 reads a session that is not there yet
+   (CI's arm64 runner found it). Tests in
    std/crypto/tls/tls_test.dx: `the_group_asked_for_is_used`, both
    ends this package on any OpenSSL 3, each preferring a different
    group of the two they share, and none before a handshake;

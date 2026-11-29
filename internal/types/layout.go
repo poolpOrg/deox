@@ -7,8 +7,9 @@ import (
 
 // The memory layout of a type as the C compiler lays out the C
 // definition the backends write for it (SPEC §9): sizes, alignments and
-// field offsets, on the 64-bit targets the compiler builds for. The
-// checker reads it to hold @size(n) and @offset(n) to the truth
+// field offsets, for a target's pointer width: 64 bits, or wasm32's 32
+// (docs/targets.md, step 6). size and offset are 64 bits on every
+// target. The checker reads it to hold @size(n) and @offset(n) to the truth
 // (docs/layout.md), and the LLVM backend to lay out its IR, which the
 // C unit beside it checks with _Static_assert.
 
@@ -75,18 +76,20 @@ func IsScalar(t Type) bool {
 	return true
 }
 
-// scalarSize is the size, which is also the alignment, of a scalar.
-func scalarSize(t Type) int64 {
+// scalarSize is the size, which is also the alignment, of a scalar: a
+// pointer, a handle, a channel and a C function pointer are the
+// target's pointer width.
+func (l *layouter) scalarSize(t Type) int64 {
 	if IsNiche(t) {
-		return 8
+		return l.ptr
 	}
 	switch t.(type) {
 	case *Ptr, *Chan, *Ref, *Weak, *Signature:
-		return 8
+		return l.ptr
 	}
 	b := Underlying(t).(*Basic)
 	if b.IsUntyped() {
-		return scalarSize(Default(b))
+		return l.scalarSize(Default(b))
 	}
 	switch b.Kind {
 	case Bool, I8, U8:
@@ -103,18 +106,27 @@ func scalarSize(t Type) int64 {
 
 // LayoutOf computes the layout of t. It fails for a type the backends
 // do not lay out, and for one that holds itself by value.
-func LayoutOf(t Type) (*Layout, error) {
-	l := &layouter{done: map[Type]*Layout{}}
+// It is the 64-bit targets' layout.
+func LayoutOf(t Type) (*Layout, error) { return LayoutFor(t, 64) }
+
+// LayoutFor is LayoutOf for a target whose pointers are ptrBits wide,
+// as target.PointerBits says.
+func LayoutFor(t Type, ptrBits int) (*Layout, error) {
+	if ptrBits == 0 {
+		ptrBits = 64
+	}
+	l := &layouter{done: map[Type]*Layout{}, ptr: int64(ptrBits / 8)}
 	return l.of(t)
 }
 
 type layouter struct {
 	done map[Type]*Layout // by type; a nil value marks one being laid out
+	ptr  int64            // a pointer's size in bytes
 }
 
 func (l *layouter) of(t Type) (*Layout, error) {
 	if IsScalar(t) {
-		s := scalarSize(t)
+		s := l.scalarSize(t)
 		return &Layout{Size: s, Align: s}, nil
 	}
 	if n, ok := t.(*Named); ok {

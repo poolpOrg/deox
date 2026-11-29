@@ -475,6 +475,7 @@ func (c *Checker) cmdLit(e *ast.CmdLit, want types.Type) *operand {
 		c.errorf(at(errs[0].off), "%s", errs[0].msg)
 		return c.invalidOp(e.At)
 	}
+	c.lintCmd(e, pkg, stages, at)
 	block, ok := c.info.Erased[e].(*ast.BlockExpr)
 	if !ok {
 		block = c.lowerCmd(e, pkg, stages)
