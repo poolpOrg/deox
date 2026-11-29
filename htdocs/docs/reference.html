@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
 
 <header class="topbar">
   <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
@@ -833,7 +834,7 @@ reference/code/mistakes/angle.dx:2:19: int is a type, not a value
 impl P {
     fn get(self) -&gt; int { return self.x }
 }</pre>
-<pre class="code">reference/code/mistakes/impl.dx:3:1: a statement stands in a function: put this one in fn main, or make the file a script, whose statements at the top level are its main, with a first line #!/usr/bin/env deox
+<pre class="code">reference/code/mistakes/impl.dx:3:1: expected declaration, found identifier "impl"
 reference/code/mistakes/impl.dx:4:16: expected ':', found )
 reference/code/mistakes/impl.dx:5:1: expected declaration, found }
 3 error(s)</pre>
