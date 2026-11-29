@@ -919,6 +919,8 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		return nil
 	case *ast.TryExpr:
 		return ev.try(x)
+	case *ast.OrExpr:
+		return ev.orExpr(x)
 	}
 	return ev.fail(e, "this expression is not evaluated at build time yet")
 }
