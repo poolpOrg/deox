@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/web/page_wasi.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../for-you.html">Your job</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › examples › web › <b>page_wasi.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="page_wasi.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// A page program (docs/js.md): a counter that fetches its greeting
+// from the server beside the page and counts the clicks on its button,
+// with no JavaScript of its own. Built with
+//
+//   deox web -o site examples/web
+//   python3 -m http.server -d site
+//
+// and opened at http://localhost:8000/. Opened with ?arg=selftest, it
+// clicks its own button three times and stops, which is how
+// cmd/deox's TestWebBrowser drives it in a headless browser.
+
+import "dom"
+import "js"
+import "os"
+import "strings"
+import "web"
+
+fn main() {
+    let app = dom.create("div")
+    app.set_attr("id", "app")
+    let title = dom.create("h1")
+    title.set_text("A counter")
+    let greeting = dom.create("p")
+    greeting.set_attr("id", "greeting")
+    greeting.set_text("…")
+    let count = dom.create("p")
+    count.set_attr("id", "count")
+    count.set_text("0")
+    let button = dom.create("button")
+    button.set_attr("id", "more")
+    button.set_text("more")
+    app.append(title)
+    app.append(greeting)
+    app.append(count)
+    app.append(button)
+    dom.body().append(app)
+
+    // The clicks are listened to before the fetch, which parks this
+    // task while the page goes on: none is lost.
+    let mut clicks = button.events("click", 16)
+    let args = os.args()
+    let selftest = (args.get(1) or "") == "selftest"
+    match web.get("greeting.txt") {
+        Ok(r)  =&gt; greeting.set_text(strings.trim_space(r.body))
+        Err(e) =&gt; greeting.set_text(f"no greeting: {e.message()}")
+    }
+    if selftest {
+        let none = List[js.Value]()
+        for _ in 0..3 {
+            let _ = button.value().call("click", none[..])
+        }
+    }
+    let mut n = 0
+    for _ in clicks {
+        n += 1
+        count.set_text(f"{n}")
+        if selftest &amp;&amp; n == 3 {
+            break
+        }
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

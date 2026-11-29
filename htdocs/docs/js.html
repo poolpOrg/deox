@@ -33,10 +33,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>js.md</b></nav>
 <main>
 <h1 id="a-javascript-ffi-for-the-browser-a-design-sketch"><a href="#a-javascript-ffi-for-the-browser-a-design-sketch">A JavaScript FFI for the browser: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 5 of "How it
-would be built" are done, and their <em>Done</em> paragraphs say what was built
-and how it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
-WebAssembly can call the page's JavaScript and be called by it, what
+<p>Status: built. Every step of "How it would be built" is done, and its
+<em>Done</em> paragraph says what was built and how it is tested; the open
+questions at the end are still open. It was written to find out how a
+deoxlang program built for WebAssembly can call the page's JavaScript and be called by it, what
 each crossing of the boundary costs, how a JavaScript <code>Promise</code> meets
 the runtime's tasks, and how the boundary shows in capabilities
 (docs/capabilities.md).</p>
@@ -447,12 +447,37 @@ events, an async export awaited and another rejected, a <code>js.Func</code>
 called, five events dispatched at once into a queue of two, and an
 export called after the program has ended.</p>
 </li>
-<li>**<code>std/dom</code>, an example page and a browser in CI.** <code>std/dom</code>, an
+<li>
+<p>**<code>std/dom</code>, an example page and a browser in CI.** <code>std/dom</code>, an
 example under <code>examples/web/</code> (a counter that fetches), and a test
 that serves it and drives a headless Chromium
 (<code>--headless --dump-dom --virtual-time-budget</code>), with a CI job that
 installs it; <code>deox audit</code> lists JS imports. Tests: the page's final
-DOM against the expected one; audit's golden output.</li>
+DOM against the expected one; audit's golden output.</p>
+<p><em>Done.</em> std/dom (std/dom/dom_wasi.dx) is written over std/js, with a
+file of JavaScript, dom_wasi.js, for <code>frame</code> alone: <code>by_id</code>, <code>query</code>,
+<code>create</code>, <code>body</code>, <code>Element</code>'s <code>text</code>, <code>set_text</code>, <code>attr</code>, <code>set_attr</code>,
+<code>append</code>, <code>remove</code>, <code>events</code> and <code>value</code>, <code>location</code>, <code>storage</code> and
+its <code>get</code>, <code>set</code> and <code>remove</code>, and <code>frame</code>, a <code>js.Promise[f64]</code> of the
+next animation frame. It is charged <code>ffi</code> through <code>js.global</code>, as
+the sketch says; whether it can be charged less is still the open
+question below. Built for anything else the package is empty, and its
+one native test only compiles it so. examples/web is a counter that
+builds its page, fetches its greeting with std/web and counts the
+clicks on its button; built for anything else, page.dx says how to
+run it. <code>TestWebBrowser</code> (cmd/deox/browser_test.go) builds it with
+deox web, serves it with a greeting beside it, and loads it with
+<code>?arg=selftest</code>, under which it clicks its own button three times,
+in a headless Chromium (<code>--headless --dump-dom
+--virtual-time-budget</code>), whose final DOM it compares with the one
+expected. The test takes the browser from <code>DEOX_BROWSER</code> or finds
+one by its usual names, and skips without one; ci.yml's driver job
+sets <code>DEOX_BROWSER</code> to the runner image's Google Chrome, which it
+has preinstalled, so the job requires it. <code>deox audit</code> lists an
+<code>extern "js"</code> declaration with the file the page loads it from
+(caps.go), for the targets that build it; <code>TestAuditJS</code> checks a
+page program's audit against testdata/audit/page.golden.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
