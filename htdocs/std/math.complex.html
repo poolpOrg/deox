@@ -45,8 +45,9 @@ let g = complex.of(3, 4) * complex.of(3, -4)    // 25+0i, a Gaussian integer</co
 invariant to keep. <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> and unary <code>-</code> are its
 operations, through add, sub, mul, div and neg; <code>z * k</code>, <code>k * z</code> and
 <code>z / k</code>, with k of the part type, scale both parts, through scale
-and unscale. <code>==</code> compares the parts, so over floats a number that
-holds a NaN is not equal to itself, as in IEEE 754.</p>
+and unscale; <code>z ** n</code>, with n a u64, is pow. <code>==</code> compares the
+parts, so over floats a number that holds a NaN is not equal to
+itself, as in IEEE 754.</p>
 <p>The parts are of any numeric type: Complex[f64] and Complex[f32] for
 computing, Complex[int] for the Gaussian integers. Each operation is
 the part type&#39;s arithmetic, so over an integer type it traps where
@@ -111,6 +112,7 @@ digits near the branch cuts, near 1 and at the ends of the range.</p>
 <li><a href="#Complex.div"><code>pub fn (a: Complex[T]) div(b: Complex[T]) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.scale"><code>pub fn (a: Complex[T]) scale(k: T) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.unscale"><code>pub fn (a: Complex[T]) unscale(k: T) -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.pow"><code>pub fn (a: Complex[T]) pow(n: u64) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.format"><code>pub fn (a: Complex[T]) format() -&gt; string</code></a></li>
 </ul>
 </li>
@@ -276,6 +278,13 @@ algorithm.</p>
 <pre>pub fn (a: <a href="#Complex">Complex</a>[T]) unscale(k: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>Both parts divided by k, which is <code>a / k</code>. Over an integer type the
 parts truncate, and a zero k traps.</p>
+</div>
+<h4 id="Complex.pow"><a href="#Complex.pow">fn (Complex) pow</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) pow(n: u64) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>a to the n, which is <code>a ** n</code>: products by squaring, so exact over
+the integers, where it traps as <code>*</code> does, and a ** 0 is one. For a
+complex exponent, complex.pow over the floats.</p>
 </div>
 <h4 id="Complex.format"><a href="#Complex.format">fn (Complex) format</a></h4>
 <div class="method">

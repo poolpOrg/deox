@@ -229,7 +229,9 @@ them until they have been idle for a minute and a half.</p>
 schemes as well: a redirect to another scheme, host or port goes
 without the request&#39;s Authorization, Proxy-Authorization, Cookie
 and Host. The whole call ends with http&#39;s Timeout once the client&#39;s
-timeout has passed.</p>
+timeout has passed. Inside a task scope it ends with Cancelled when
+the scope is cancelled, by its deadline or a sibling&#39;s error
+(task.done()).</p>
 </div>
 <h4 id="Client.send_ctx"><a href="#Client.send_ctx">fn (Client) send_ctx</a></h4>
 <div class="method">
@@ -276,7 +278,9 @@ the body to read as it arrives (Body), over HTTP/1.1 or HTTP/2 as
 send would speak it. Redirects are followed as send follows them.
 The client&#39;s timeout covers the connections, the redirects and the
 head, and not the body, which ends with the server or when it is
-dropped.</p>
+dropped. Inside a task scope the call and a read of the body that
+waits end with Cancelled when the scope is cancelled, by its
+deadline or a sibling&#39;s error (task.done()).</p>
 </div>
 <h4 id="Client.open_ctx"><a href="#Client.open_ctx">fn (Client) open_ctx</a></h4>
 <div class="method">

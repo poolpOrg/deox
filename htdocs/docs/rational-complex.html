@@ -34,8 +34,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>rational-complex.md</b></nav>
 <main>
 <h1 id="rational-and-complex-numbers-a-design-sketch"><a href="#rational-and-complex-numbers-a-design-sketch">Rational and complex numbers: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, the rest is not; each <em>Done</em> paragraph says
+<p>Status: a sketch, being built step by step. Steps 1, 2, 3 and 5 of
+"How it would be built" are done, step 4 is not; each <em>Done</em> paragraph says
 what was built and how it is tested. It is written to find out what a mathematician
 needs from deoxlang's numbers beyond the built-in ones and the two
 exact types std already has, <code>bigint.Int</code> and <code>decimal.Decimal</code>, and
@@ -331,12 +331,30 @@ ulp of Python's value rounded to f32. Division and <code>pow</code> are within
 constant. Test: the literals of std/math/rational's doc examples, and
 the value of a literal equal to <code>parse</code> of its text over the vectors.
 Waits for those steps.</li>
-<li><strong>Generic code.</strong> With docs/operators.md's steps 5 and 6: <code>r ** 3</code>,
+<li>
+<p><strong>Generic code.</strong> With docs/operators.md's steps 5 and 6: <code>r ** 3</code>,
 <code>Rational</code> a <code>field</code>, <code>Complex[T]</code> a <code>ring</code>. Test, the one
 docs/operators.md's step 7 named: a generic Gaussian elimination
 solving the same systems exactly over <code>Rational</code>, to a tolerance
 over <code>f64</code> and <code>Complex[f64]</code>, with the systems and their exact
-solutions drawn by <code>fractions_vectors.py</code>. Waits for those steps.</li>
+solutions drawn by <code>fractions_vectors.py</code>. Waits for those steps.</p>
+<p><em>Done.</em> The elimination is std/math/rational/gauss_test.dx, built
+with docs/operators.md's step 7: one <code>solve[T: field + equatable +
+copyable]</code> over the systems <code>scripts/gauss_vectors.py</code> draws with
+their solutions from <code>fractions</code>, exactly over <code>Rational</code>, to a
+relative 1e-9 over <code>f64</code> and <code>Complex[f64]</code>; <code>r ** 3</code> there is
+<code>Rational.pow</code>. <code>Complex[T]</code> is a ring by its <code>add</code>, <code>sub</code>, <code>mul</code>,
+<code>neg</code>, <code>Complex[T].zero()</code> and <code>Complex[T].one()</code>, and a field by its
+<code>div</code>, Gaussian integers included, whose <code>div</code> truncates, as
+<code>bigint.Int</code>'s does (docs/operators.md, step 6). It gains <code>pow(n:
+u64)</code>, by squaring, so <code>z ** n</code> is exact over the integers.
+std/math/complex/rings_test.dx runs a ring-bounded Horner over
+<code>Complex[int]</code> and <code>Complex[f64]</code>, Cramer's rule bounded by <code>field</code>
+over <code>Complex[f64]</code> and <code>Complex[f32]</code>, and <code>z ** n</code> against the
+repeated product. <code>Complex[Rational]</code> is not built: <code>Rational</code> is a
+field but not <code>numeric</code>, the bound of <code>Complex</code>; see the open
+questions.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
@@ -349,6 +367,11 @@ format spec reaches user types is a question for SYNTAX §19.</li>
 <li><strong>A rational over a fixed-width integer</strong>, generic <code>Ratio[T: ring]</code>
 once <code>ring</code> exists, for the cases that want neither floats nor
 allocation.</li>
+<li>**<code>Complex[Rational]</code>.** The settled bound is <code>numeric</code>, which the
+built-in numbers meet and <code>Rational</code> does not, so exact complex
+numbers are out despite what that bound was taken for. Bounding the
+struct by <code>ring</code> would let them in, at the cost of what <code>numeric</code>
+gives the body and a ring does not, the default <code>T()</code> among them.</li>
 </ul>
 </main>
 </div>

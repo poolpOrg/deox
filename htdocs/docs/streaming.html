@@ -34,9 +34,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>streaming.md</b></nav>
 <main>
 <h1 id="streaming-http-bodies-and-server-sent-events-a-design-sketch"><a href="#streaming-http-bodies-and-server-sent-events-a-design-sketch">Streaming HTTP bodies and server-sent events: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
-built" are done, and their <em>Done</em> paragraphs say what was built and
-how it is tested; the rest is not implemented. It is
+<p>Status: done. Every step of "How it would be built" is done, and
+its <em>Done</em> paragraph says what was built and how it is tested. It was
 written to find out what <code>std/net/http</code> needs so that a program reads a
 response as it arrives, and writes one as it is made, with memory that
 does not grow with the body and with cancellation that reaches a read
@@ -150,12 +149,9 @@ body and nothing is left behind.</li>
 <li><strong>Cancellation.</strong> A read of the body that waits ends with
 <code>io.Error.Cancelled</code> when the caller's stop closes, as a read of the
 connection does today (<code>dx_rt_read</code> with the stop of <code>set_stop</code>).
-When scopes reach the I/O calls (docs/scopes.md, step 3), a
-connection that watches no stop of its caller's watches the task's
-scope, and a body read inside <code>with s = task.scope() { s.within(d)
-... }</code> ends with the scope's deadline without anything here
-changing. That is the only link to scopes: <code>open</code> passes no stop of
-its own when it is given none.</li>
+A body read inside <code>with s = task.scope() { s.within(d) ... }</code>
+ends with the scope's deadline, or a sibling's error: <code>open</code> given
+no stop takes the scope's, <code>task.done()</code> (step 7).</li>
 <li><strong>https.</strong> <code>https.Client.open</code> is the same over a <code>tls.Conn</code> when the
 server speaks HTTP/1.1, built from what http exports:
 <code>read_response_head</code> and <code>Deadline.release</code>. Over h2 the body is a
@@ -448,9 +444,28 @@ trailers; server-sent events through a redirect, read by
 <code>max_body</code>; and a context's deadline ending a read that waits. The
 tests of https pass.</p>
 </li>
-<li><strong>Scopes.</strong> Once docs/scopes.md step 3 lands: a body read inside a
+<li>
+<p><strong>Scopes.</strong> Once docs/scopes.md step 3 lands: a body read inside a
 scope ended by its deadline and by a sibling's error. Test only, if
-step 2 kept to passing no stop of its own.</li>
+step 2 kept to passing no stop of its own.</p>
+<p><em>Done.</em> Not test only: step 2 did not keep to that. <code>open</code> dials
+with the stop of its <code>Deadline</code> always, and a stop given by
+<code>set_stop</code> or <code>dial_until</code> replaces the scope's rather than joining
+it (docs/scopes.md, step 3), so neither the deadline of
+docs/scopes.md step 4 nor a sibling's error reached a read. <code>open</code>
+and <code>send</code>, in http and in https, now take <code>task.done()</code> as the
+caller's stop when they are given none: inside a scope the
+deadline's relay closes the connection's stop, or the HTTP/2
+body's, when the scope is cancelled, and outside one <code>task.done()</code>
+is a channel never closed, as before. Tested by
+<code>std/net/http/scope_test.dx</code>: two bodies that wait, ended by a
+scope's <code>within</code> of 300 ms, the scope's <code>wait</code> saying
+DeadlineExceeded, and one ended by a sibling's error, within
+seconds of a server that is quiet for ten; both fail with the old
+default. <code>std/net/https/open_test.dx</code> does the same over TLS, with
+ALPN h2 and with HTTP/1.1 alone. The tests of http, http2, https,
+websocket, wss and sse pass.</p>
+</li>
 </ol>
 <p>When a step is done, SPEC §8.2's paragraph on <code>http</code> (and on <code>https</code>,
 and the package list for <code>sse</code>) says what it now does.</p>
