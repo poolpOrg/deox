@@ -23,7 +23,8 @@
 //	deox web PATH                    build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html
 //	deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 //	deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
-//	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
+//	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it,
+//	                                 mod allow writes an allow line for each dependency with what it uses
 //	deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
 //	deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //	deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
@@ -145,9 +146,14 @@ var jobs int
 // exploit mitigations of target.HardenFlags (docs/hardening.md).
 var hardening = true
 
-// library is -buildmode=c-archive: build writes a static library and
-// its header instead of a program (docs/mobile.md).
-var library bool
+// libMode is -buildmode when it is c-archive or c-shared: build writes
+// a static or shared library and its header instead of a program
+// (docs/mobile.md). library is whether it is either, shared whether
+// it is c-shared.
+var (
+	libMode         string
+	library, shared bool
+)
 
 // debugFlags are what a debug build (-g) compiles with. -O0 rather than
 // -Og: at -Og the compiler still keeps locals in registers it reuses and
@@ -204,7 +210,7 @@ func buildMode(cmd, flag string) (string, error) {
 // itself, so that a program that did not change is the same file from
 // one run to the next. Otherwise build writes out and returns it.
 func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) string {
-	if library && (tgt.FreeRuntime() || cov != nil || profile) {
+	if library {
 		libraryRefusal(cov != nil || profile)
 	}
 	if tgt.IsWasm() {
@@ -328,7 +334,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	}
 	if out == "" && library {
 		abs, _ := filepath.Abs(name)
-		out = "lib" + strings.TrimSuffix(filepath.Base(abs), ".dx") + ".a"
+		out = "lib" + strings.TrimSuffix(filepath.Base(abs), ".dx") + libSuffix()
 	} else if out == "" {
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + tgt.ExeSuffix()
@@ -418,6 +424,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		}
 		cflags = append(hf, cflags...)
 		hardLD = tc.target.HardenLDFlags()
+	}
+	if shared && tc.target.Resolve().OS != "darwin" && !slices.Contains(cflags, "-fPIC") {
+		// Every object of a shared library is position-independent,
+		// the runtime's too, hardened or not; on Darwin all code is.
+		cflags = append([]string{"-fPIC"}, cflags...)
 	}
 	// What makes the compiler build for the target leads its arguments;
 	// for this machine there is nothing to add.
@@ -674,6 +685,12 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// Where this machine keeps a library the default path does not
 		// have (OpenSSL on macOS), or where the user says it is.
 		libFlags = target.HostLibraryFlags(libs)
+	}
+	if shared {
+		if err := writeShared(tc, info, out, append(append([]string{cc}, cflags...), tc.link...), objects, libFlags, libs, append(hardLD, gcFlags...)); err != nil {
+			fatal(err)
+		}
+		return out
 	}
 	if library {
 		if err := writeLibrary(tc, info, out, objects, libs); err != nil {
@@ -1250,6 +1267,8 @@ func modCommand(args []string) int {
 		err = modget.Download(dir, os.Stdout)
 	case "vendor":
 		err = modget.Vendor(dir, os.Stdout)
+	case "allow":
+		err = modget.Allow(dir, stdRoot(), os.Stdout)
 	default:
 		usage()
 	}
@@ -1334,7 +1353,9 @@ func main() {
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
 	hardening = !flags.noHarden
-	library = flags.buildmode == "c-archive"
+	if flags.buildmode == "c-archive" || flags.buildmode == "c-shared" {
+		libMode, library, shared = flags.buildmode, true, flags.buildmode == "c-shared"
+	}
 	out, debug, profile, cov := flags.out, flags.debug, flags.profile, flags.cov
 	verbose, bench, pkgJobs, targetSet := flags.verbose, flags.bench, flags.jobs, flags.targetSet
 	mode, err := buildMode(cmd, flags.mode)
@@ -1410,7 +1431,7 @@ func main() {
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode,
-			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds}
+			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds}
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot
 		}

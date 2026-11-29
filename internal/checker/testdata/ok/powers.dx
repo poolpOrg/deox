@@ -10,11 +10,23 @@ import "os"
 // as no power tested here is 0.
 
 fn signed_powers(big: u64) -> [6]i64 {
-    return [i64.pow(-2, 63), i64.wrapping_pow(3, 41), i64.saturating_pow(-3, 41), i64.saturating_pow(-3, 40), int.pow(10, 18) as i64, int.wrapping_pow(-1, big) as i64]
+    return [
+        i64.pow(-2, 63),
+        i64.wrapping_pow(3, 41),
+        i64.saturating_pow(-3, 41),
+        i64.saturating_pow(-3, 40),
+        int.pow(10, 18) as i64,
+        int.wrapping_pow(-1, big) as i64,
+    ]
 }
 
 fn unsigned_powers(big: u64) -> [4]u64 {
-    return [u64.pow(10, 19), u64.wrapping_pow(3, big), u64.saturating_pow(10, 20), u64.wrapping_pow(0, 0)]
+    return [
+        u64.pow(10, 19),
+        u64.wrapping_pow(3, big),
+        u64.saturating_pow(10, 20),
+        u64.wrapping_pow(0, 0),
+    ]
 }
 
 fn checked_powers() -> bool {
@@ -64,19 +76,19 @@ fn trap(what: string) {
     let two: u64 = 2
     print(what)
     match what {
-        "i8"     => print(f"{i8.pow(two as i8, 7)}")
-        "i16"    => print(f"{i16.pow(two as i16, 15)}")
-        "i32"    => print(f"{i32.pow(two as i32, 31)}")
-        "i64"    => print(f"{i64.pow(two as i64, 63)}")
-        "int"    => print(f"{int.pow(-3, 40 + two)}")
-        "i128"   => print(f"{i128.pow(two as i128, 127)}")
-        "u8"     => print(f"{u8.pow(two as u8, 8)}")
-        "u16"    => print(f"{u16.pow(two as u16, 16)}")
-        "u32"    => print(f"{u32.pow(two as u32, 32)}")
-        "u64"    => print(f"{u64.pow(two, 64)}")
-        "size"   => print(f"{size.pow(10, 18 + two)}")
-        "u128"   => print(f"{u128.pow(two as u128, 128)}")
-        _        => print("unknown")
+        "i8"   => print(f"{i8.pow(two as i8, 7)}")
+        "i16"  => print(f"{i16.pow(two as i16, 15)}")
+        "i32"  => print(f"{i32.pow(two as i32, 31)}")
+        "i64"  => print(f"{i64.pow(two as i64, 63)}")
+        "int"  => print(f"{int.pow(-3, 40 + two)}")
+        "i128" => print(f"{i128.pow(two as i128, 127)}")
+        "u8"   => print(f"{u8.pow(two as u8, 8)}")
+        "u16"  => print(f"{u16.pow(two as u16, 16)}")
+        "u32"  => print(f"{u32.pow(two as u32, 32)}")
+        "u64"  => print(f"{u64.pow(two, 64)}")
+        "size" => print(f"{size.pow(10, 18 + two)}")
+        "u128" => print(f"{u128.pow(two as u128, 128)}")
+        _      => print("unknown")
     }
     print("returned")
 }

@@ -1,0 +1,6 @@
+@test fn counts() {
+    assert(count(1, 10) == 10, "one task")
+    assert(count(8, 1000) == 8000, f"eight tasks: {count(8, 1000)}")
+    assert(count(0, 5) == 0, "no tasks")
+    assert(count(50, 0) == 0, "nothing to add")
+}

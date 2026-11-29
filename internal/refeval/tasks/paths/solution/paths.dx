@@ -1,0 +1,24 @@
+import "path"
+import "strings"
+
+pub fn by_extension(paths: List[string]) -> List[string] {
+    let mut seen = Set[string]()
+    let mut groups = Map[string, List[string]]()
+    for p in paths {
+        let c = path.clean(p)
+        if !seen.insert(c.copy()) { continue }
+        let e = path.ext(c)
+        let key = if e.len() == 0 { "none" } else { e }
+        let name = path.base(c)
+        groups.upsert(key.copy(), List[string](), fn(l) { l.push(name.copy()) })
+    }
+    let mut exts = groups.keys()
+    exts.sort(fn(a, b) { return a < b })
+    let mut out = List[string]()
+    for ext in exts {
+        let mut names = groups[ext].copy()
+        names.sort(fn(a, b) { return a < b })
+        out.push(f"{ext}: {strings.join(names, " ")}")
+    }
+    return out
+}

@@ -1,6 +1,6 @@
 # Streaming HTTP bodies and server-sent events: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
 how it is tested; the rest is not implemented. It is
 written to find out what `std/net/http` needs so that a program reads a
@@ -140,41 +140,40 @@ while let Some(line) = lines.read_line()? { print(line) }
 - **https.** `https.Client.open` is the same over a `tls.Conn` when the
   server speaks HTTP/1.1, built from what http exports:
   `read_response_head` and `Deadline.release`. Over h2 the body is a
-  stream's DATA frames, a different reader (step 5).
+  stream's DATA frames, a different reader (steps 5 and 6).
 
 ## The server
 
-A handler that streams returns a response whose body is written by a
-`Producer` after the head:
+A handler that streams returns a response whose body a `Producer`
+makes after the head, a piece at a time, as the server asks for it:
 
 ```
 pub interface Producer {
-    /// Writes the body; each write goes out as one chunk, at once.
-    fn produce(mut, w: mut Chunks) -> Result[(), Error]
+    /// The next piece of the body, or None at its end.
+    fn next(mut, stop: chan ()) -> Result[Option[string], Error]
 }
 
 pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -> Response
-pub fn (w: mut Chunks) write(data: string) -> Result[(), io.Error]   // an io.Writer
 ```
 
 - `serve_one` writes the head with `Transfer-Encoding: chunked` and no
-  Content-Length, then calls `produce` on the connection's task, so a
-  write waits for the peer and the producer goes at the speed the
-  client reads: back-pressure with no queue. Each `write` is one chunk
-  and is written to the connection before it returns; an empty write
-  writes nothing (a zero chunk would end the body). When `produce`
-  returns, the zero chunk ends the body; when it fails, the connection
-  is closed without it, which a client reads as a body that ended
+  Content-Length, then asks the producer for pieces on the
+  connection's task, each once the one before is written, so the
+  producer goes at the speed the client reads: back-pressure with no
+  queue. Each piece is one chunk; an empty one writes nothing (a zero
+  chunk would end the body). At `None` the zero chunk and the
+  response's trailers end the body; when `next` fails, the connection
+  is closed without them, which a client reads as a body that ended
   early, and the error is logged.
-- A HEAD request gets the head and `produce` is not called. An
-  HTTP/1.0 client, which does not read chunks, gets the body
-  close-delimited and the connection closed after it.
+- A HEAD request, a 204, a 304 and a 1xx get the head and the producer
+  is not asked. An HTTP/1.0 client, which does not read chunks, gets
+  the body close-delimited and the connection closed after it.
 - The server's `write_timeout` is per chunk: armed before each write,
   disarmed after, so a stream may last an hour while a peer that stops
   reading is still let go. Between writes the server waits for the
   producer, which may sleep; a server's stop (`serve_ctx`, `Keeper.stop`)
-  closes the connection's stop channel, and the next write fails with
-  `Cancelled`, which ends `produce`.
+  closes the connection's stop channel, which `next` is given to wait
+  on, and the next write is not made.
 - `check_response` keeps refusing a Transfer-Encoding that a handler
   sets: the server sets it, the handler does not.
 
@@ -195,8 +194,10 @@ pub struct Event {
 pub fn reader[R: io.Reader](r: own R) -> Reader[R]
 pub fn (r: mut Reader[R]) next() -> Result[Option[Event], Error]
 pub fn (r: Reader[R]) last_id() -> string
-pub fn write[W: io.Writer](w: mut W, e: Event) -> Result[(), io.Error]
-pub fn comment[W: io.Writer](w: mut W, text: string) -> Result[(), io.Error]
+pub fn format(e: Event) -> Result[string, Error]
+pub fn write[W: io.Writer](w: mut W, e: Event) -> Result[(), Error]
+pub fn format_comment(text: string) -> string
+pub fn comment[W: io.Writer](w: mut W, text: string) -> Result[(), Error]
 ```
 
 The parser is the one of the WHATWG HTML standard, §9.2.6: lines end
@@ -325,6 +326,31 @@ Each step stands alone, with its own test:
    client that stops reading holding the producer in its write, and the
    write timeout letting it go; a failing producer leaving a body that
    ended early; `serve_ctx` ending a stream that sleeps.
+
+   *Done.* The producer is pulled, not given a writer: `next(mut,
+   stop)` returns each piece and the server writes it. A `Chunks` that
+   writes to the connection would hold a borrow of the server's
+   `BufReader[S]` (no struct holds one, SPEC §2.9) or be generic over
+   `S`, which a method of an interface cannot be; the pull keeps the
+   connection's task, back-pressure and no queue, and `stop` gives a
+   producer that waits what ends it. An interface value is not
+   shareable, and a `Response` crosses tasks (http2 sends it on
+   channels), so the producer is held in a private `@shareable` struct,
+   sound because `streaming` bounds `P: shareable`. `check_response`
+   refuses a streaming response with a Content-Length, a body of its
+   own or a `take_over`. Over HTTP/2 a streaming response is answered
+   with 500 until step 5. Tested by
+   `std/net/http/stream_test.dx`: three lines through `Client.open`,
+   each made only once the test has read the one before, the server
+   never more than one piece ahead; an empty piece, the trailers and a
+   second request on the connection, a HEAD that asks the producer for
+   nothing, and HTTP/1.0 unframed and closed; a client that stops
+   reading a stream of mebibytes let go by a write timeout of 200 ms,
+   with fewer than 64 made and none after; a failing producer read as
+   "chunked body ended early"; a producer waiting on its stop ended by
+   `serve_ctx`'s cancel, the body cut short; and the three refusals.
+   `std/net/http2/core_test.dx` got its 500, which step 5 replaced. The tests of http,
+   http2, https, websocket and wss pass.
 4. **`net/sse`.** The reader, the writer, `Limits`. Touches
    `std/net/sse/` (new) and the package list of SPEC §8.2. Test: the
    examples of the WHATWG standard, line endings mixed, a BOM, a field
@@ -332,13 +358,71 @@ Each step stands alone, with its own test:
    digits, a line past the limit, and a round trip through `write`;
    end to end, a server of step 3 streaming events to a client of step
    2.
-5. **https.** `https.Client.open` over HTTP/1.1, and over h2 a body
-   that reads one stream's DATA frames, its window updated as the
-   caller reads, so that h2's flow control is the back-pressure.
-   Touches `std/net/https/https.dx`, `std/net/http2/client.dx`. Test:
-   the end-to-end tests of steps 2 and 4 over TLS, with ALPN h2 and
+
+   *Done.* The reader reads its source a chunk at a time and finds the
+   line ends itself, since `read_until` knows one delimiter and a line
+   may end in CR alone: a CR ends its line at once, without waiting to
+   see whether an LF follows, and an LF at the start of the next read
+   is then dropped. `Event.id` is the id the event set, and `last_id()`
+   the one the standard keeps across events; `retry()` keeps the last
+   retry likewise, since one sent in a block without data would
+   otherwise be lost. The writer's errors are the package's own
+   (`Invalid` for a line break in `event` or `id`, or NUL in `id`), and
+   `format` and `format_comment` give the text, so that a `Producer`
+   returns an event as one piece. Tested by `std/net/sse/sse_test.dx`:
+   the standard's examples, each read whole and a byte at a time; CR,
+   LF and CRLF mixed; a BOM at the start and not later; an event
+   without data, an `id` with NUL, `retry` of digits and not; a line
+   and an event past their limits; a round trip through `write` and
+   `comment` of every field, data with each line break, empty data and
+   a leading space; and the three refusals. `std/net/sse/http_test.dx`
+   streams events from `http.streaming` to `Client.open`, each made
+   once the one before is read.
+5. **HTTP/2 streams.** Over h2, a body that reads one stream's DATA
+   frames, its window updated as the caller reads, so that h2's flow
+   control is the back-pressure; and the streaming server of step 3,
+   which step 3 answered with 500 over h2, each piece asked for once
+   the one before is within the window. Split from https (step 6),
+   since its end-to-end tests need both ends. Touches
+   `std/net/http2/`. Test: over cleartext h2, a producer streaming to
+   `ClientConn.open` with each piece read before the next is made; a
+   body of many windows read to its end; a reader that stops holding
+   the producer at a window, and its dropped body stopping it; a
+   failing producer, a HEAD and a stop.
+
+   *Done.* `ClientConn.open(req, stop)` returns the head and an
+   `http2.Body`, an `io.Reader`, as `send` returns a response: the
+   head goes on the call's reply, and the connection's task then puts
+   the stream's pieces into a feed the body reads, a list behind a
+   lock and a channel that says something came. The core holds back
+   a streamed stream's window, padding apart, until the body says it
+   has read half a window (`consumed`), so what the feed holds is one
+   window at most; the connection's window still comes back as
+   frames arrive. The body is not held to `max_body`, and dropping it
+   before its end resets the stream, as a caller that gives up on
+   `send` does. On a server, a streaming response's head goes out,
+   and its handler's task, which has returned, asks the producer for
+   each piece only when the connection's task says the one before is
+   out (`hungry`), and stops when the stream ends first (`starved`);
+   a piece has the write timeout of a response, and a failing
+   producer resets the stream with INTERNAL_ERROR. `http` gains
+   `Response.produce(stop)`, which asks a streaming response's
+   producer for its next piece, for a server over a transport of its
+   own. Tested by `std/net/http2/stream_test.dx` over cleartext h2,
+   with a client whose `max_body` is 1024: three lines, each made once
+   the one before is read, and the trailers after; a mebibyte in 16
+   KiB pieces, sixteen windows, read to its end, and the same body
+   refused whole by `send`; a reader that takes one byte holding the
+   producer to fewer than 100 KiB, and its dropped body stopping it;
+   a failing producer read as a reset; a HEAD that asks nothing; and
+   a stop that ends a read with Cancelled. `core_test.dx` checks the
+   frames of a fed stream. The tests of http, http2, https, websocket,
+   wss and sse pass.
+6. **https.** `https.Client.open` over HTTP/1.1, and over h2 with
+   step 5's body. Touches `std/net/https/https.dx`. Test: the
+   end-to-end tests of steps 2 and 4 over TLS, with ALPN h2 and
    without.
-6. **Scopes.** Once docs/scopes.md step 3 lands: a body read inside a
+7. **Scopes.** Once docs/scopes.md step 3 lands: a body read inside a
    scope ended by its deadline and by a sibling's error. Test only, if
    step 2 kept to passing no stop of its own.
 
@@ -353,13 +437,11 @@ and the package list for `sse`) says what it now does.
   around each read of the body, is what the server's `Watch` does for a
   connection; whether it is on by default, and at what, is undecided.
   Step 2 can ship without it.
-- **The producer's spelling.** An interface `Producer`, as `Handler`
-  is, or a function value as `serve_fn` takes one. A function value
-  stored in a `Response` would make `Response` generic or boxed; the
-  interface does not. Decided at step 3.
+- **The producer's spelling.** Decided at step 3: an interface
+  `Producer`, as `Handler` is, pulled with `next`.
 - **One `Incoming` for https over h2.** `Incoming[S]` is generic over
   the stream of HTTP/1.1; an h2 body is not a `Body[S]`. `https` may
-  need an `Incoming` of its own whose body is either. Decided at step 5.
+  need an `Incoming` of its own whose body is either. Decided at step 6.
 - **Reconnection.** A browser's `EventSource` reconnects after `retry`
   with `Last-Event-ID`. `sse` gives `last_id()` and `retry` and leaves
   reconnecting to the caller; a `sse.follow(client, req)` that does it

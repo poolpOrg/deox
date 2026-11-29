@@ -121,6 +121,83 @@ fn leave_early(ended: sync.AtomicInt) -> Result[(), Fail] {
         Ok(_)  => { }
         Err(e) => panic(e.message())
     }
+    select {
+        case <-done(): panic("task.done() closed outside a scope")
+        default:       { }
+    }
+    let t0 = time.now()
+    time.sleep(2 * time.millisecond)
+    assert(time.since(t0) >= 2 * time.millisecond, "a sleep outside a scope was cut short")
+}
+
+// woke counts a parked task that came back, as it should have: what
+// says which park it was.
+fn woke(n: sync.AtomicInt, ok: bool, what: string) -> Result[int, Fail] {
+    assert(ok, what + ": came back the wrong way")
+    n.add(1)
+    return Ok(0)
+}
+
+@test fn a_failing_task_wakes_its_parked_siblings() {
+    let woken = sync.atomic(0)
+    let t0 = time.now()
+    with s = Scope[Fail].new() {
+        let never = chan int()
+        let full = chan string()
+        let stop = chan ()()
+        let (n1, c1) = (woken.copy(), never.copy())
+        s.start(fn() {
+            let got = <-c1
+            return woke(n1, got == None, "receive")
+        })
+        let (n2, c2) = (woken.copy(), full.copy())
+        s.start(fn() {
+            // The value is dropped, not left in the channel.
+            c2 <- f"sent by {2}"
+            return woke(n2, true, "send")
+        })
+        let (n3, c3, f3) = (woken.copy(), never.copy(), full.copy())
+        s.start(fn() {
+            select {
+                case f3 <- "never taken": panic("a send nobody receives went through")
+                case v := <-c3:           return woke(n3, v == None, "select's first receive")
+            }
+        })
+        let (n4, c4) = (woken.copy(), never.copy())
+        s.start(fn() {
+            select {
+                case <-c4:     panic("a receive nobody sends to went through")
+                case <-done(): return woke(n4, cancelled(), "select's task.done() arm")
+            }
+        })
+        let (n5, f5) = (woken.copy(), full.copy())
+        s.start(fn() {
+            // Its one send is taken, and its value dropped.
+            select {
+                case f5 <- f"offered by {5}": return woke(n5, cancelled(), "a select of sends only")
+            }
+        })
+        let n6 = woken.copy()
+        s.start(fn() {
+            time.sleep(time.minute)
+            return woke(n6, true, "sleep")
+        })
+        let (n7, st7) = (woken.copy(), stop.copy())
+        s.start(fn() {
+            return woke(n7, !time.sleep_or(time.minute, st7), "sleep_or")
+        })
+        s.start(fn() -> Result[int, Fail] {
+            time.sleep(5 * time.millisecond)
+            return Err(Broke(1))
+        })
+        match s.wait() {
+            Ok(_)           => panic("wait returned Ok after a task failed")
+            Err(Broke(n))   => assert(n == 1, f"the error of task {n}")
+            Err(Stopped(e)) => panic(e.message())
+        }
+    }
+    assert(woken.load() == 7, f"{woken.load()} of 7 parked tasks came back")
+    assert(time.since(t0) < 10 * time.second, "the parked tasks were woken, not timed out")
 }
 
 @test fn a_scope_with_no_tasks_waits_at_once() {

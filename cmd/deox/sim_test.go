@@ -132,22 +132,113 @@ func TestSimRepeats(t *testing.T) {
 	}
 }
 
-// TestSimRefusesNetwork holds the simulated runtime to refusing the
-// network, which it does not simulate yet (docs/simulation.md, step 4),
-// with the reason.
-func TestSimRefusesNetwork(t *testing.T) {
-	bin := buildSim(t, `import "net"
+// simNetProgram is a server on a name and a client of it, over the
+// simulated network with a latency of exactly 5 ms: the dial is a round
+// trip, 10 ms, and a request and its answer another, so the times it
+// prints are the virtual clock's and the same in every run. Then a dial
+// out of the process, to an address and to a name.
+const simNetProgram = `import "net"
+import "runtime/sim"
+import "time"
+
+fn serve(l: own net.Listener) {
+    let c = l.accept() or panic("accept")
+    let msg = c.read(64) or panic("read")
+    discard c.write("echo " + msg)
+}
 
 fn main() -> Result[(), Error] {
-    let l = net.listen("127.0.0.1:0")?
+    sim.network().latency(5 * time.millisecond, 5 * time.millisecond)
+    let l = net.listen("a:7000")?
     print(f"listening on {l.addr()}")
+    spawn serve(l)
+    let t0 = time.now()
+    let c = net.dial("a:7000")?
+    print(f"dialed after {time.since(t0).millis()} ms")
+    c.write("hello")?
+    let got = c.read(64)?
+    print(f"{got} after {time.since(t0).millis()} ms")
+    match net.dial("93.184.216.34:80") {
+        Ok(_)  => panic("dialed out of the process")
+        Err(e) => print(f"93.184.216.34:80: {e.message()}")
+    }
+    match net.dial("example.com:80") {
+        Ok(_)  => panic("dialed a name nobody bound")
+        Err(e) => print(f"example.com:80: {e.message()}")
+    }
+    return Ok
+}
+`
+
+// TestSimNetwork holds the simulated network (docs/simulation.md,
+// step 4) to its times and refusals: a listener on a name is found by
+// it, a connection and a request each cost a round trip of the latency
+// sim.Network.latency set, and nothing leaves the process, an address
+// nobody listens on being refused and a name nobody bound not found.
+func TestSimNetwork(t *testing.T) {
+	bin := buildSim(t, simNetProgram)
+	want := `listening on a:7000
+dialed after 10 ms
+echo hello after 20 ms
+93.184.216.34:80: Connection refused
+example.com:80: not found
+`
+	for _, seed := range []string{"1", "2"} {
+		out, err := simRun(bin, seed)
+		if err != nil || out != want {
+			t.Errorf("DEOX_SCHED=%s: %v\n%s\nwant:\n%s", seed, err, out, want)
+		}
+	}
+}
+
+// TestSimRefusesPipes holds the one wait that is still refused under
+// simulation to its message: a descriptor that is not a socket, here
+// the pipe of a child's output, has no poller to wait on.
+func TestSimRefusesPipes(t *testing.T) {
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("no sleep(1) to start")
+	}
+	bin := buildSim(t, `import "os/process"
+
+fn main() -> Result[(), Error] {
+    let mut args = List[string]()
+    args.push("5")
+    let mut child = process.start("sleep", args)?
+    let out = child.stdout()
+    print(f"read {out.read(16)?}")
     return Ok
 }
 `)
-	want := "panic: cannot listen under simulation: the network is not simulated yet (docs/simulation.md, step 4); run this test without -DDX_SIM\n"
+	want := "panic: cannot wait on a descriptor under simulation: only sockets are simulated, and a pipe or a terminal is not one; run this test without -sched\n"
 	out, err := simRun(bin, "12")
 	if err == nil || !strings.HasPrefix(out, want) {
 		t.Errorf("under simulation: %v\n%s\nwant it to begin:\n%s", err, out, want)
+	}
+}
+
+// TestSimStdNet runs std/net's and std/net/http's tests under the
+// seeds 1 to 100 (docs/simulation.md, step 4): their listeners,
+// connections, datagrams, stop channels and timeouts keep their meaning
+// over sockets in memory, on the virtual clock.
+func TestSimStdNet(t *testing.T) {
+	if testing.Short() {
+		t.Skip("a hundred seeds of two packages")
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Parallel()
+	for _, pkg := range []string{"net", "net/http"} {
+		t.Run(pkg, func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.Command(driver(t), "test", "-sched=seeds:100", filepath.Join(std, pkg))
+			cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
+			out, err := cmd.CombinedOutput()
+			if err != nil || !strings.Contains(string(out), "ok: ") {
+				t.Errorf("std/%s under -sched=seeds:100: %v\n%s", pkg, err, out)
+			}
+		})
 	}
 }
 

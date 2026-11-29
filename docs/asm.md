@@ -1,12 +1,12 @@
 # Inline assembly: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, and their *Done* paragraphs say what was
-built and how it is tested; the rest is not implemented. It is
-written to find out whether deoxlang can let unsafe code write a few
-instructions in place, with every register it reads and writes named
-and typed, so that the checker knows what the block touches, both
-backends lower it, and `unsafe` still says where to look.
+Status: built. The five steps of "How it would be built" are done,
+and their *Done* paragraphs say what was built and how it is tested;
+the open questions at the end are not. It was written to find out
+whether deoxlang can let unsafe code write a few instructions in
+place, with every register it reads and writes named and typed, so
+that the checker knows what the block touches, both backends lower
+it, and `unsafe` still says where to look.
 
 ## Why
 
@@ -261,8 +261,7 @@ no arm64 inline assembly, and a unit with an `asm` goes to `cc`.
 inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&{rax},~{rdx},~{dirflag},~{fpsr},~{flags}"()`,
 `${0:k}` for a modified placeholder, a `$` in the template as `$$`,
 `memory(none)` or `memory(read)` on the call for `nomem` and
-`readonly`, and `unreachable` after a `noreturn` one. A function with
-an `asm` is compiled in the C unit until step 3 (`llKeepsInC`).
+`readonly`, and `unreachable` after a `noreturn` one.
 
 ## Errors
 
@@ -435,14 +434,75 @@ Each step stands alone, with its own test:
    constraints and the result struct; `llKeepsInC` no longer keeps
    a function for its `asm`. Test: step 2's program in
    `TestLLVMBackend`, with the same output.
+
+   *Done.* internal/cgen/llvmasm.go lowers the block of the target's
+   architecture to a call of an `asm sideeffect` value, `inteldialect`
+   on amd64, from the same taking apart of the block as the C
+   (`asmPlan`, internal/cgen/asm.go), so the two backends agree on the
+   operands, the clobbers and the red zone by construction. The
+   constraints are the outputs, `=&` for `out` and `=` for `lateout`
+   and `inout`, then the inputs, then an input tied to each `inout` by
+   its output's number; a class is `r`, `x` or `w`, an explicit
+   register `{rax}`, and the type says how much of it is meant. A
+   placeholder is `${N:k}` and its kin, by the operand's number, and a
+   `$` in the text is `$$`. A block that may change the flags clobbers
+   `~{dirflag},~{fpsr},~{flags}` on amd64, as clang does, and `~{cc}`
+   on arm64; one that may write memory, `~{memory}`; `nomem` and
+   `readonly` are the call's `memory(none)` and `memory(read)`, which C
+   has no way to say. The outputs come back as one value or a struct,
+   are taken out of it first and stored in their places in the order
+   written, a `@bits` struct as its word and a field of one into its
+   bits. `llKeepsInC` no longer keeps a function for its `asm`. Tested
+   by internal/cgen/testdata/inlineasm.dx in `TestLLVMBackend`, the
+   same output as the C backend's; by `TestAsmInIR`, the program's
+   functions defined in the IR and no `asm` left in the C unit, for
+   both architectures; by `TestAsmLLVMLowering`, the IR of each rule
+   above for both; by `TestAsmTrap`, now built with each backend; and by `TestCrossBuildRuns`, which builds the
+   program with `-backend=llvm` for the other Linux architecture and
+   runs it under qemu.
 4. **The boot test in deoxlang.** `port_in8` and `port_out8` leave
    boot_amd64.S for an `asm` with `in al, dx` and `out dx, al` in the
    kernel's deoxlang half, and the arm64 kernel's `isb` and `dsb sy`
    follow. Test: `TestBoot` boots both kernels as today, and the
    linked x86-64 kernel has no `port_out8` symbol.
+
+   *Done.* The two functions were C in the host (host.c), not
+   boot_amd64.S; they are now `port_out8` and `port_in8` in the
+   kernel's boot_amd64.dx, each an `asm` with `out dx, al` or
+   `in al, dx` over explicit registers, and the host's `quit` writes
+   its exit port with an `outb` of its own. On arm64, the MMU's
+   sequence, the table's two entries, `mair_el1`, `tcr_el1`,
+   `ttbr0_el1`, `dsb sy`, `isb`, `tlbi vmalle1` and `sctlr_el1`,
+   left boot_arm64.S for `mmu_on` in boot_arm64.dx, which the boot
+   code calls before `host_main`. The `isb` after `cpacr_el1` stays
+   in the boot code: deoxlang may use the vector registers that it
+   turns on, as `mmu_on` does to fill the table. The step found that
+   a freestanding build did not pass `-masm=intel` to the unit with an
+   `asm` (cmd/deox/freecmd.go), which it now does. Tested by
+   `TestBoot`, which boots both kernels as before and reads the linked
+   kernels in `checkAsm`: no `port_out8` or `port_in8` in the x86-64
+   one, and `mmu_on` in the arm64 one.
 5. **riscv64**, once issue #63 makes it a target: its blocks compiled
    by both backends. Test: step 2's program with a riscv64 block,
    under qemu.
+
+   *Done.* The lowering of steps 2 and 3 takes the riscv64 block as it
+   takes the others: a float class is `f` in both C and the IR, an
+   explicit register is its ABI name (`"a0"`, `"f10"`), a placeholder
+   has no width to print, and nothing steps over a red zone, which the
+   RISC-V psABI does not have. RISC-V has no flags, so the IR clobbers
+   none whatever `preserves_flags` says; the C keeps `"cc"`, which gcc
+   and clang take on every target. The step's program found that
+   RV64GC, the targets' baseline (docs/targets.md), has no byte
+   reversal, leading zeros or population count, which are Zbb's: its
+   riscv64 blocks loop instead, through numeric labels, and `machine`
+   reads `rdtime`. Tested by internal/cgen/testdata/inlineasm.dx, now
+   with a riscv64 block in every function, in `TestCrossBuildRuns`,
+   which builds it for linux/riscv64 with each backend and runs it
+   under qemu, the same output as on the host; by `TestAsmLowering`,
+   `TestAsmLLVMLowering` and `TestAsmInIR`, the C and the IR for
+   riscv64; and by testdata/asmtrap.dx's `ebreak`, which `TestAsmTrap`
+   runs where the host is riscv64.
 
 ## Open questions
 

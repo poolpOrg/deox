@@ -1,0 +1,41 @@
+@test fn ints() {
+    let mut s = Stack[int].new()
+    assert(s.is_empty(), "new is empty")
+    s.push(1)
+    s.push(2)
+    s.push(3)
+    assert(s.len() == 3, "three")
+    assert((s.peek() or 0) == 3, "peek is the top")
+    assert(s.len() == 3, "peek leaves it")
+    assert((s.pop() or 0) == 3, "pop 3")
+    assert((s.pop() or 0) == 2, "pop 2")
+    assert((s.pop() or 0) == 1, "pop 1")
+    assert(s.pop().is_none(), "empty pops None")
+    assert(s.peek().is_none(), "empty peeks None")
+    assert(s.is_empty(), "empty again")
+}
+
+struct Owned { name: string }
+
+@test fn moves_only() {
+    let mut s = Stack[Owned].new()
+    s.push(Owned{ name: "a" })
+    s.push(Owned{ name: "b" })
+    match s.peek() {
+        Some(o) => assert(o.name == "b", "top is b")
+        None    => panic("peek")
+    }
+    match s.pop() {
+        Some(o) => assert(o.name == "b", "pop b")
+        None    => panic("pop")
+    }
+    assert(s.len() == 1, "one left")
+}
+
+@test fn strings() {
+    let mut s = Stack[string].new()
+    for w in ["x", "y", "z"] { s.push(w.copy()) }
+    let mut out = strbuf()
+    while let Some(w) = s.pop() { out.push(w) }
+    assert(out.into_string() == "zyx", "last in, first out")
+}

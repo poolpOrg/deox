@@ -1,0 +1,50 @@
+// Kernels on gpu.cpu() (docs/gpu.md, step 3): saxpy, which writes each
+// element at its own invocation's index, and a histogram, whose
+// invocations share the bins through the atomics. A Vulkan device
+// refuses a kernel until step 4.
+import "gpu"
+
+/// ys[i] = a * xs[i] + ys[i], one element an invocation.
+@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = a * xs[i] + ys[i]
+}
+
+/// Counts the values of xs into the bins of hist, by remainder.
+@kernel fn histogram(i: size, xs: []u32, hist: mut []u32) {
+    if i >= xs.len() { return }
+    discard gpu.atomic_add(&hist, (xs[i] as size) % hist.len(), 1)
+}
+
+fn main() -> Result[(), gpu.Error] {
+    let dev = gpu.cpu()
+    print(dev.name())
+    let x: [5]f32 = [1.0, 2.0, 3.0, 4.0, 0.5]
+    let xs = dev.upload(x[..])?
+    let mut ys = dev.zeroed[f32](5)?
+    dev.run(saxpy, 5, 2.0, xs, &ys)?
+    dev.run(saxpy, 4, 1.0, xs, &ys)?
+    let mut line = ""
+    for y in ys.read()? { line = f"{line} {y}" }
+    print(line)
+
+    // The kernel is a function too: the same loop on the host.
+    let mut zs: [5]f32 = [0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..zs.len() { saxpy(i, 3.0, x[..], &zs[..]) }
+    print(f"{zs[4]} {(ys.read()?)[4]}")
+
+    let mut v = List[u32]()
+    for i in 0..1000 { v.push((i * 7) as u32) }
+    let vs = dev.upload(v[..])?
+    let mut hist = dev.zeroed[u32](10)?
+    dev.run(histogram, vs.len(), vs, &hist)?
+    let mut counts = ""
+    let mut total: u32 = 0
+    for h in hist.read()? {
+        counts = f"{counts} {h}"
+        total = total + h
+    }
+    print(f"{counts} = {total}")
+    print(f"{dev.allocated()} bytes")
+    return Ok(())
+}

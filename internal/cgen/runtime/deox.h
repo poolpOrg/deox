@@ -237,6 +237,13 @@ void dx_sleep_ns(int64_t ns);
 int64_t dx_now_ns(void);  /* monotonic */
 int64_t dx_unix_ns(void); /* wall clock */
 
+/* Timing tests (@ct_test, docs/secrets.md): dx_ct_plain calls f once on
+ * zeros and once on random bytes, n of each, and dx_ct_time compares
+ * the cycles f takes on the two by Welch's t-test for up to seconds,
+ * printing "NAME T KEPT". Each returns 1 when f fails or leaks. */
+int dx_ct_plain(int (*f)(dx_string), dx_size n);
+int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds);
+
 /* ------------------------------------------------------------------ */
 /* Channels (SPEC §6.4)                                                */
 
@@ -321,10 +328,13 @@ void dx_wg_wait(dx_wg *w);
 void dx_wg_free(dx_wg *w);
 
 /* A task of a task scope (std/task, docs/scopes.md) runs a closure and
- * carries the scope's cancellation flag, which task.cancelled() reads.
- * It holds a count on the flag and on the scope's wait group, and when
- * the closure has returned it collects its cycles, forgets the flag,
- * drops the closure and only then takes itself off the wait group: by
+ * carries the scope's cancellation flag, which task.cancelled() reads,
+ * and its stop channel, closed when the flag is set: a receive, a send,
+ * a select, a sleep or an I/O wait of the task that would park waits on
+ * it too, and completes when it is closed (dx_select). It holds a count
+ * on the flag, the channel and the scope's wait group, and when the
+ * closure has returned it collects its cycles, forgets the flag and the
+ * channel, drops the closure and only then takes itself off the wait group: by
  * the time the scope's wait returns, nothing of the task refers to what
  * it handed over, which may then be of any type. */
 typedef struct dx_task_closure {
@@ -332,8 +342,9 @@ typedef struct dx_task_closure {
 	void (*fn)(void *);
 	void (*drop)(void *);
 } dx_task_closure;
-void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope);
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope, dx_chan *stop);
 dx_atomic *dx_task_scope(void);
+dx_chan *dx_task_stop(void);
 
 /* ------------------------------------------------------------------ */
 /* Program                                                             */

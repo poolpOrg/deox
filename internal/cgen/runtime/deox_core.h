@@ -905,6 +905,23 @@ void dx_sort(void *items, dx_size n, dx_size elem_size,
 extern uint64_t dx_hash_k0, dx_hash_k1;
 extern uint64_t dx_hash_a0, dx_hash_a1, dx_hash_b0, dx_hash_b1;
 
+/* The full 128-bit product of two words, its halves XORed together.
+ * Without __int128 (DX_NO_INT128, or a 32-bit target's compiler), from
+ * the four 32-bit partial products: the same bits either way. */
+static inline uint64_t dx_mul_fold(uint64_t a, uint64_t b) {
+#if defined(__SIZEOF_INT128__) && !defined(DX_NO_INT128)
+	unsigned __int128 m = (unsigned __int128)a * b;
+	return (uint64_t)m ^ (uint64_t)(m >> 64);
+#else
+	uint64_t al = (uint32_t)a, ah = a >> 32, bl = (uint32_t)b, bh = b >> 32;
+	uint64_t ll = al * bl, lh = al * bh, hl = ah * bl, hh = ah * bh;
+	uint64_t mid = (ll >> 32) + (uint32_t)lh + (uint32_t)hl;
+	uint64_t lo = (mid << 32) | (uint32_t)ll;
+	uint64_t hi = hh + (lh >> 32) + (hl >> 32) + (mid >> 32);
+	return lo ^ hi;
+#endif
+}
+
 static inline uint64_t dx_hash_u64(uint64_t x) {
 	/* Two folded multiplications: each is the full 128-bit product of
 	 * the word, offset by a secret, and an odd secret, its halves XORed
@@ -913,10 +930,8 @@ static inline uint64_t dx_hash_u64(uint64_t x) {
 	 * step lands the keys in runs of slots: measured, 20 to 70 times
 	 * the cost of an insertion. The fold breaks the line, and the
 	 * second round leaves no word that a single product maps to zero. */
-	unsigned __int128 m = (unsigned __int128)(x ^ dx_hash_b0) * (dx_hash_a0 | 1);
-	uint64_t y = (uint64_t)m ^ (uint64_t)(m >> 64);
-	m = (unsigned __int128)(y ^ dx_hash_b1) * (dx_hash_a1 | 1);
-	return (uint64_t)m ^ (uint64_t)(m >> 64);
+	uint64_t y = dx_mul_fold(x ^ dx_hash_b0, dx_hash_a0 | 1);
+	return dx_mul_fold(y ^ dx_hash_b1, dx_hash_a1 | 1);
 }
 
 /* The bits a float is hashed by. Keys that compare equal must hash
@@ -1350,5 +1365,32 @@ static inline unsigned __int128 dx_ct_eq_u128(unsigned __int128 a, unsigned __in
 static inline unsigned __int128 dx_ct_lt_u128(unsigned __int128 a, unsigned __int128 b) {
 	return ((~a & b) | ((~a | b) & (a - b))) >> 127;
 }
+
+#if defined(__wasm__)
+/* std/js's table of the page's values (docs/js.md): a js.Value is a
+ * slot of the host's, released when it is dropped, taken a second time
+ * when it is copied; live is how many are held. */
+__attribute__((import_module("deox_js"), import_name("release"))) void dx_js_release(int32_t slot);
+__attribute__((import_module("deox_js"), import_name("dup"))) int32_t dx_js_dup(int32_t slot);
+__attribute__((import_module("deox_js"), import_name("live"))) int32_t dx_js_live(void);
+/* A js.Promise is a number the host settles as a fetch's: forget lets
+ * one go, and dx_rt_js_wait parks the task until it has settled, or is
+ * ENOTSUP outside a page; only the runtime with tasks defines it. */
+__attribute__((import_module("deox_js"), import_name("forget"))) void dx_js_forget(int32_t id);
+int dx_rt_js_wait(int32_t id);
+/* js.promise's promise, which the program resolves or rejects, and
+ * js.func's function of a closure, which JavaScript calls through the
+ * export dx_js_invoke until func_drop. */
+__attribute__((import_module("deox_js"), import_name("promise_new"))) int32_t dx_js_promise_new(void);
+__attribute__((import_module("deox_js"), import_name("func_new"))) int32_t dx_js_func_new(void *closure);
+__attribute__((import_module("deox_js"), import_name("func_drop"))) void dx_js_func_drop(void *closure);
+/* How deep JavaScript has called into the module, through exports and
+ * js.Funcs, in which nothing parks; and the string result of an export,
+ * held until the host has read it. */
+extern int dx_js_depth;
+char *dx_js_ret(dx_string s);
+uintptr_t dx_js_enter(void);
+void dx_js_leave(uintptr_t old);
+#endif
 
 #endif /* DX_CORE_H */

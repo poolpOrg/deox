@@ -1,0 +1,171 @@
+import "math/decimal"
+import "time"
+
+fn day(s: string) -> time.Day {
+    return time.parse_day(s) or panic(f"no day {s}")
+}
+
+fn show(r: Result[Fraction, DayCountError]) -> string {
+    return match r { Ok(f) => f.format(), Err(e) => e.message() }
+}
+
+fn of(c: Convention, a: string, b: string) -> string {
+    return show(c.fraction(day(a), day(b)))
+}
+
+fn near(x: f64, y: f64) -> bool {
+    let d = x - y
+    return d < 1e-11 && d > -1e-11
+}
+
+// The examples of ISDA's "EMU and market conventions" note (1998),
+// to its eleven decimals.
+@test fn act_act_of_the_emu_note() {
+    let cases = [
+        ("2003-11-01", "2004-05-01", "66491/133590", 0.49772438056),
+        ("1999-02-01", "1999-07-01", "30/73", 0.41095890411),
+        ("2002-08-15", "2003-07-15", "334/365", 0.91506849315),
+        ("1999-07-30", "2000-01-30", "13463/26718", 0.50389250693),
+        ("2000-01-30", "2000-06-30", "76/183", 0.41530054645),
+    ]
+    for (a, b, want, x) in cases {
+        let f = Convention.ActActISDA.fraction(day(a), day(b)) or panic("a fraction")
+        assert(f.format() == want, f"{a} to {b}: {f}")
+        assert(near(f.to_f64(), x), f"{a} to {b}: {f.to_f64()}")
+    }
+    let icma = [
+        ("2003-11-01", "2004-05-01", "2003-11-01", "2004-05-01", 2, "1/2"),
+        ("1999-02-01", "1999-07-01", "1998-07-01", "1999-07-01", 1, "30/73"),
+        ("1999-07-30", "2000-01-30", "1999-07-30", "2000-01-30", 2, "1/2"),
+        ("2000-01-30", "2000-06-30", "2000-01-30", "2000-07-30", 2, "38/91"),
+    ]
+    for (a, b, ps, pe, n, want) in icma {
+        let got = show(act_act_icma(day(a), day(b), day(ps), day(pe), n))
+        assert(got == want, f"ICMA {a} to {b}: {got}")
+    }
+    // The note's long first period, 2002-08-15 to 2003-07-15 paying
+    // twice a year: the part of each notional period, added.
+    let first = act_act_icma(day("2002-08-15"), day("2003-01-15"), day("2002-07-15"), day("2003-01-15"), 2) or panic("first")
+    let second = act_act_icma(day("2003-01-15"), day("2003-07-15"), day("2003-01-15"), day("2003-07-15"), 2) or panic("second")
+    let long = first.add(second)
+    assert(long.format() == "337/368" && near(long.to_f64(), 0.91576086957), f"{long}")
+}
+
+@test fn act_act_isda_across_year_ends() {
+    assert(of(ActActISDA, "2026-03-01", "2026-03-01") == "0/1", "no days")
+    assert(of(ActActISDA, "2024-01-01", "2025-01-01") == "1/1", "a leap year")
+    assert(of(ActActISDA, "2023-01-01", "2027-01-01") == "4/1", "four years, one of them leap")
+    // 2023-12-01 to 2028-03-01: 31 days of 2023, 2024 (leap), 2025,
+    // 2026, 2027 and 60 days of 2028 (leap).
+    let want = ratio(366 * (31 + 365 * 3) + 365 * (366 + 60), 365 * 366).format()
+    assert(of(ActActISDA, "2023-12-01", "2028-03-01") == want, of(ActActISDA, "2023-12-01", "2028-03-01"))
+    assert(of(ActActISDA, "2028-03-01", "2023-12-01") == "-" + want, "backwards is minus")
+}
+
+@test fn actual_days() {
+    assert(of(Act360, "2026-01-15", "2026-04-16") == "91/360", "91 days")
+    assert(of(Act365Fixed, "2024-01-01", "2025-01-01") == "366/365", "a leap year is more than one")
+    assert(of(Act360, "2026-04-16", "2026-01-15") == "-91/360", "backwards")
+}
+
+@test fn thirty_360_month_ends() {
+    let cases = [
+        // start, end, 30/360, 30E/360, 30E/360 (ISDA) not at maturity
+        ("2006-01-31", "2006-02-28", "7/90", "7/90", "1/12"),
+        ("2006-01-30", "2006-03-31", "1/6", "1/6", "1/6"),
+        ("2006-01-15", "2006-03-31", "19/90", "5/24", "5/24"),
+        ("2006-02-28", "2006-03-31", "11/120", "4/45", "1/12"),
+        ("2006-02-28", "2006-08-31", "61/120", "91/180", "1/2"),
+        ("2007-08-31", "2008-02-29", "179/360", "179/360", "1/2"),
+        ("2007-02-28", "2008-02-29", "361/360", "361/360", "1/1"),
+        ("2008-02-29", "2008-03-31", "4/45", "31/360", "1/12"),
+        ("2006-12-31", "2007-12-31", "1/1", "1/1", "1/1"),
+    ]
+    let far = day("2030-01-01")
+    for (a, b, bond, euro, isda) in cases {
+        assert(of(Thirty360, a, b) == bond, f"30/360 {a} to {b}: {of(Thirty360, a, b)}")
+        assert(of(ThirtyE360, a, b) == euro, f"30E/360 {a} to {b}: {of(ThirtyE360, a, b)}")
+        let got = Convention.ThirtyE360ISDA.fraction_to(day(a), day(b), far).format()
+        assert(got == isda, f"30E/360 (ISDA) {a} to {b}: {got}")
+    }
+    // At the maturity the last day of February is its own day.
+    assert(Convention.ThirtyE360ISDA.fraction_to(day("2007-08-31"), day("2008-02-29"), day("2008-02-29")).format() == "179/360", "maturity")
+    assert(Convention.ThirtyE360ISDA.fraction_to(day("2008-02-29"), day("2008-08-31"), day("2008-02-29")).format() == "1/2", "the start is not the maturity")
+    assert(Convention.Thirty360.fraction_to(day("2006-01-31"), day("2006-02-28"), day("2006-02-28")).format() == "7/90", "the others ignore it")
+}
+
+@test fn errors() {
+    assert(of(ThirtyE360ISDA, "2026-01-01", "2026-07-01") == "daycount: 30E/360 (ISDA) needs the maturity for its February rule; call fraction_to(start, end, maturity)", "maturity")
+    let jan = day("2026-01-01")
+    let jul = day("2026-07-01")
+    let cases = [
+        (act_act_icma(jan, jul, jan, jul, 0), "daycount: ACT/ACT (ICMA) needs at least one period a year: got 0"),
+        (act_act_icma(jan, jul, jul, jan, 2), "daycount: the coupon period 2026-07-01 to 2026-01-01 ends before it starts"),
+        (act_act_icma(jul, jan, jan, jul, 2), "daycount: the period 2026-07-01 to 2026-01-01 ends before it starts; give the earlier day first"),
+        (act_act_icma(day("2025-12-01"), jul, jan, jul, 2), "daycount: 2025-12-01 to 2026-07-01 is not within the coupon period 2026-01-01 to 2026-07-01; call act_act_icma for each period it spans and add them"),
+    ]
+    for (r, want) in cases {
+        assert(show(r) == want, show(r))
+    }
+}
+
+@test fn names() {
+    let all: [6]Convention = [
+        Act360,
+        Act365Fixed,
+        ActActISDA,
+        Thirty360,
+        ThirtyE360,
+        ThirtyE360ISDA,
+    ]
+    let want = [
+        "ACT/360",
+        "ACT/365 (Fixed)",
+        "ACT/ACT (ISDA)",
+        "30/360",
+        "30E/360",
+        "30E/360 (ISDA)",
+    ]
+    for i in 0..all.len() {
+        assert(all[i].name() == want[i], all[i].name())
+    }
+}
+
+@test fn of_rounds_once() {
+    let notional = decimal.parse("1000000.00") or panic("notional")
+    let rate = decimal.parse("0.05") or panic("rate")
+    let yf = Convention.Act360.fraction(day("2026-01-15"), day("2026-04-16")) or panic("91/360")
+    let interest = yf.of(notional.mul(rate) or panic("mul"), 2, decimal.Rounding.HalfEven) or panic("of")
+    assert(interest.format() == "12638.89", interest.format())
+    // Rounding the fraction to eight places first is two dollars off.
+    let big = decimal.parse("987654321.37") or panic("big")
+    let f = ratio(181, 360)
+    let once = f.of(big, 2, decimal.Rounding.HalfEven) or panic("once")
+    let twice = big.mul(decimal.parse("0.50277778") or panic("8 places")) or panic("mul")
+    assert(once.format() == "496570644.91" && twice.round(2, decimal.Rounding.HalfEven).format() != once.format(), f"{once} {twice}")
+    // Against Decimal.div at the same scale and rounding.
+    let modes: [3]decimal.Rounding = [
+        decimal.Rounding.HalfEven,
+        decimal.Rounding.Down,
+        decimal.Rounding.Ceiling,
+    ]
+    for k in 1..200 {
+        let amount = decimal.from_int(k * 7919 - 500000)
+        let g = ratio(k, 360 + k)
+        for m in modes {
+            let got = g.of(amount, 4, m) or panic("of")
+            let want = (amount.mul(decimal.from_int(k)) or panic("mul")).div(decimal.from_int(360 + k), 4, m) or panic("div")
+            assert(got.equals(want), f"{amount} * {g}")
+        }
+    }
+    let huge = decimal.parse("99999999999999999999999999999999999999") or panic("huge")
+    assert(match ratio(1, 3).of(huge, 0, decimal.Rounding.HalfEven) { Ok(_) => true, Err(_) => false }, "a third of the largest decimal")
+    assert(match ratio(7, 3).of(huge, 0, decimal.Rounding.HalfEven) { Ok(_) => false, Err(e) => e.message() == "decimal: the result needs more than 38 digits" }, "overflow")
+}
+
+@test fn fractions() {
+    let f = ratio(6, -8)
+    assert(f.numerator() == -3 && f.denominator() == 4, f.format())
+    assert(ratio(1, 6).add(ratio(1, 4)).format() == "5/12", "added")
+    assert(near(ratio(91, 360).to_f64(), 0.25277777777777777), "float")
+}

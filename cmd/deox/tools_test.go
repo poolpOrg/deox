@@ -127,6 +127,60 @@ func TestScript(t *testing.T) {
 	if out, _, code := cli(t, cache, dir, "", "doc", "greet.dx"); code != 0 || strings.Contains(out, "#!") || !strings.Contains(out, "greet says hello") {
 		t.Errorf("deox doc: exit %d\n%s", code, out)
 	}
+	t.Run("statements", func(t *testing.T) { testScriptStatements(t, cache) })
+}
+
+// testScriptStatements runs a script whose statements stand at the top
+// level, the body of an implicit main (SPEC §11.15): installed without the
+// .dx suffix and run through its #! line, under both backends; a ? at the top
+// level that fails prints the error and exits 1; a function that uses a
+// top-level let is refused with what to do instead.
+func testScriptStatements(t *testing.T, cache string) {
+	dir, bin := t.TempDir(), t.TempDir()
+	src := "#!/usr/bin/env deox\nimport \"os\"\nimport \"os/process\"\n\nfn shout(s: string) -> string {\n    return f\"{s}!\"\n}\n\nlet argv = os.args()\nfor a in argv[1..] {\n    print(shout(a))\n}\ncmd\"true\".run()?\nif argv.len() > 2 {\n    return Ok\n}\nlet text = os.read_file(\"/nonexistent/x\")?\nprint(text)\n"
+	if err := os.WriteFile(filepath.Join(bin, "shout"), []byte(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Dir(driver(t)) + string(os.PathListSeparator) + os.Getenv("PATH")
+	for _, tc := range []struct {
+		args       []string
+		out, errs  string
+		wantStatus int
+	}{
+		{args: []string{"ada"}, out: "ada!\n", errs: "error: not found\n", wantStatus: 1},
+		{args: []string{"ada", "bob"}, out: "ada!\nbob!\n"},
+	} {
+		cmd := exec.Command(filepath.Join(bin, "shout"), tc.args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "PATH="+path)
+		var out, errs strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &errs
+		err := cmd.Run()
+		code := 0
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if code != tc.wantStatus || out.String() != tc.out || errs.String() != tc.errs {
+			t.Errorf("shout %v: exit %d, want %d\n%q, want %q\n%q, want %q", tc.args, code, tc.wantStatus, out.String(), tc.out, errs.String(), tc.errs)
+		}
+	}
+	if _, err := exec.LookPath("clang"); err == nil {
+		if out, errs, code := cli(t, cache, dir, "", "run", "-backend=llvm", filepath.Join(bin, "shout"), "ada", "bob"); code != 0 || out != "ada!\nbob!\n" {
+			t.Errorf("deox run -backend=llvm shout: exit %d\n%s%s", code, out, errs)
+		}
+	}
+	if out, _, code := cli(t, cache, dir, "", "fmt", "-l", filepath.Join(bin, "shout")); code != 0 || out != "" {
+		t.Errorf("deox fmt -l shout: exit %d %s", code, out)
+	}
+	bad := "#!/usr/bin/env deox\nlet name = \"ada\"\n\nfn greet() {\n    print(name)\n}\n\ngreet()\n"
+	if err := os.WriteFile(filepath.Join(dir, "bad"), []byte(bad), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "./bad"); code != 1 || !strings.Contains(errs, "bad:5:11: name is a let of the script's top level") || !strings.Contains(errs, "pass it to the function as a parameter") {
+		t.Errorf("deox ./bad: exit %d\n%s", code, errs)
+	}
 }
 
 // TestEmbed checks that an @embed value holds the file's bytes as they
