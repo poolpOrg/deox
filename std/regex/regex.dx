@@ -329,7 +329,7 @@ fn (prog: mut Program) compile_leaf(n: Node) {
         Class(rs, neg) => { discard prog.emit(Class(ranges: rs.copy(), negate: neg)) }
         Start          => { discard prog.emit(Start) }
         End            => { discard prog.emit(End) }
-        _              => {}
+        _              => { }
     }
 }
 
@@ -340,7 +340,7 @@ fn (prog: mut Program) compile_leaf_ref(n: ref Node) {
         Class(rs, neg) => { discard prog.emit(Class(ranges: rs.copy(), negate: neg)) }
         Start          => { discard prog.emit(Start) }
         End            => { discard prog.emit(End) }
-        _              => {}
+        _              => { }
     }
 }
 
