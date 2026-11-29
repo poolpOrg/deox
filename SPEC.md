@@ -2571,11 +2571,12 @@ that the schedule repeats and what the C code did need not.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
-never more than `DEOX_MAX_THREADS` (256) besides the poller's and the
-timer's. At the limit a call keeps its worker, as every call did before
-this existed, until a thread is free. A call that computes in C for a
-long time is given up like one that sleeps, so a program can run more
-threads than it has workers for a while; the limit is what bounds it.
+never more than `DEOX_MAX_THREADS` (256) besides the first thread's,
+the poller's and the timer's. At the limit a call keeps its worker, as
+every call did before this existed, until a thread is free. A call that
+computes in C for a long time is given up like one that sleeps, so a
+program can run more threads than it has workers for a while; the limit
+is what bounds it.
 
 What a task may assume about threads: nothing between two foreign
 calls, and one thread for the length of a call. A task runs on
@@ -4354,7 +4355,9 @@ task's stack of effects, and the runtime, compiled with `-DDX_EFFECTS`,
 aborts the test with `effects: NAME is @EFFECT, but it ...` naming the
 innermost function that declared the effect, when it allocates or frees
 under `@noalloc`, parks under `@noblock`, panics under `@nopanic`, or
-moves a shared count, calls C or writes to a file under `@realtime`.
+moves a shared count or writes to a file under `@realtime`. A C
+function is trusted as declared, and the switch to the system stack
+around its call keeps every effect.
 Under the LLVM backend a function declared with an effect is compiled
 by the C one, so that its entry is seen. A pass shows that no
 declaration lied on the paths the tests took. It does not combine with
@@ -4553,7 +4556,12 @@ long as the process runs, by the header's path, size and time, so a
 language server reads each header once. Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
 struct that should be opaque), `deox bind` writes them to a file to
-edit instead. V's `#include`, by contrast, reaches the C compiler only,
+edit instead. A C function keeps no checked effect (§6.1) unless its
+declaration says so, `@noalloc @nopanic @noblock extern "c" fn
+memchr(...)`, which is trusted as the signature is; a header imported
+as a package gives none, and `deox bind -effects` writes the four
+effects, commented, above each function, for the author to keep those
+the library's documentation promises. V's `#include`, by contrast, reaches the C compiler only,
 and V asks for each C function and struct to be declared again by hand.
 
 **A page's JavaScript.** Built for `wasi/wasm32` and run in a page

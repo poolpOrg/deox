@@ -8,6 +8,8 @@
 //       let c = ffi.Handle[Counter].get(data)
 //       c.n += 1
 //   }
+@build(os != "none")
+
 import "sync"
 
 /// A number for the type T, the same in every package of a program
