@@ -197,10 +197,15 @@ func (g *Gen) noPanicDirect(inst *fnInst) bool {
 
 // noPanicCall checks, in IR, the bound of a @nopanic body before a
 // function that is not one of them calls it directly: DX_STACK_NEED,
-// with the mask and the margin of the prologue's check.
-func (l *llGen) noPanicCall(fn *types.Func) {
+// with the mask and the margin of the prologue's check. It returns what
+// the call is written with: noinline when the bound is more than a
+// leaf's, since the body inlined into its caller would take its frame
+// in the caller's prologue, before either check, and step over the
+// stack's end before it could panic. A smaller one runs in the margin,
+// as a leaf does, inlined or not.
+func (l *llGen) noPanicCall(fn *types.Func) string {
 	if l.fn.noPanic || !l.g.noPanicFn(fn) {
-		return
+		return ""
 	}
 	need := l.g.noPanicNeed(fn, nil)
 	l.declare("dx_stack_mask", "@dx_stack_mask = external global i64")
@@ -223,4 +228,8 @@ func (l *llGen) noPanicCall(fn *types.Func) {
 	l.emit("call void @dx_stack_overflow()")
 	l.emit("unreachable")
 	l.block(ok)
+	if need > leafBudget {
+		return " noinline"
+	}
+	return ""
 }

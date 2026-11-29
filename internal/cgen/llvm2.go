@@ -1700,7 +1700,7 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 	rt := sig.Result
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)
 	if fn != nil && l.g.llEligible(fn) {
-		l.noPanicCall(fn)
+		np := l.noPanicCall(fn)
 		var args []string
 		for i, p := range all {
 			pt := l.g.subst(p.Type)
@@ -1714,15 +1714,15 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 		}
 		if hasResult && !l.isScalar(rt) {
 			out := l.allocaFor(rt, "ret")
-			l.emit("call void @ll_%s(%s)", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "))
+			l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "), np)
 			return l.resultVal(rt, out, sig.ResultBorrow)
 		}
 		if hasResult {
 			r := l.tmp()
-			l.emit("%s = call %s @ll_%s(%s)", r, l.scalar(rt), inst.name, strings.Join(args, ", "))
+			l.emit("%s = call %s @ll_%s(%s)%s", r, l.scalar(rt), inst.name, strings.Join(args, ", "), np)
 			return l.scalarResult(rt, r, sig.ResultBorrow)
 		}
-		l.emit("call void @ll_%s(%s)", inst.name, strings.Join(args, ", "))
+		l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(args, ", "), np)
 		if rt != nil && isNeverT(rt) {
 			l.emit("unreachable")
 			l.deadBlock("after.never")
