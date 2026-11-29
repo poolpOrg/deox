@@ -25,7 +25,7 @@ import (
 // over page tables the deoxlang half exports, with @align(4096) and
 // @export; the host is C with no library, which finds the initrd
 // where the boot loader put it and calls dx_start. The deoxlang half
-// drives the serial port, through volatile on arm64's PL011 and
+// drives the serial port, through an @mmio register map on arm64's PL011, volatile on
 // riscv64's 16550 and through the host's port I/O on x86-64's 16550, counts what it sends
 // with an atomic, decompresses the initrd, a tar archive under zstd,
 // prints its listing and then overflows a u8: the panic's message

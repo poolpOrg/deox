@@ -272,8 +272,19 @@ func (c *Checker) checkWireSizeOffset(d *ast.StructDecl, wl *types.WireLayout, s
 }
 
 // checkByteOrderAttrs refuses @be and @le on a field of a struct that
-// is not @wire, which has no byte form for them to order.
+// is not @wire, which has no byte form for them to order, and @ro, @wo
+// and @rw on one of a struct that is not @mmio.
 func (c *Checker) checkByteOrderAttrs(d *ast.StructDecl) {
+	for _, f := range d.Fields {
+		if hasAttr(d.Attrs, "mmio") {
+			break
+		}
+		for _, name := range []string{"ro", "wo", "rw"} {
+			if a := attrOf(f.Attrs, name); a != nil {
+				c.errorf(a.At, "@%s says how a register of an @mmio struct is reached, and %s is not one: write @mmio struct %s, or remove it", name, d.Name, d.Name)
+			}
+		}
+	}
 	for _, f := range d.Fields {
 		for _, name := range []string{"be", "le"} {
 			if a := attrOf(f.Attrs, name); a != nil {

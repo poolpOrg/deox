@@ -387,7 +387,10 @@ type Named struct {
 	Bits *BitsLayout
 	// Wire is the byte form of a @wire struct, nil for any other type
 	// (wire.go).
-	Wire      *WireLayout
+	Wire *WireLayout
+	// Mmio is the register map of an @mmio struct, nil for any other
+	// type (mmio.go).
+	Mmio      *MmioLayout
 	instances map[string]*Named
 	assoc     map[string]Type
 	assocFns  map[string]*Func // functions declared on the type: T.name(...)

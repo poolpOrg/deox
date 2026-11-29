@@ -3782,6 +3782,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.genEnumOp(x, ci)
 	case checker.CallBitsOp:
 		return g.genBitsOp(x, ci)
+	case checker.CallMmio:
+		return g.genMmio(x, ci)
 	case checker.CallDefault:
 		t := g.subst(ci.ConvType)
 		return g.ownedTemp(t, g.zeroValue(t), consume)

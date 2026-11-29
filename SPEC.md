@@ -1584,6 +1584,45 @@ generator writes beside the derived equality: an unaligned load or
 store of the runtime for each word, swapped where the order is not the
 target's.
 
+### 3.7 Register blocks
+
+`@mmio struct T { ... }` is the register map of a device
+(docs/layout.md): its registers placed one after the other from offset
+0, in the order written, gaps being fields named `_` of any size. It
+is never a value: it cannot be made, copied or borrowed, and is reached
+only through `volatile.Regs[T]`, which `volatile.at[T](addr)` makes
+from the device's address. That call is the one claim the program
+makes, that a device of this shape is mapped there, so it is refused
+outside `unsafe`, and on a `T` that is not `@mmio`; every access after
+it is safe, since a register holds bits and nothing a device puts there
+invalidates a value of the program.
+
+Each register says its mode, `@ro`, `@wo` or `@rw`, and one that says
+none is refused. A register is an unsigned integer of 8 to 64 bits, a
+`@bits` struct of at most 64 bits (§3.5), or an array of these, whose
+elements are registers; its offset is a multiple of its width, which
+the checker holds it to with the offset in the refusal. `@size(n)`
+states the map's size and `@offset(n)` a register's offset. An `@mmio`
+struct takes neither `@c`, `@packed`, `@align`, `@arena`, `@bits`,
+`@wire` nor type parameters.
+
+`regs.f.read()` is one volatile load of the register `f` at its width,
+and `regs.f.write(v)` one volatile store; a register of an array is
+indexed first, `regs.f[i].read()`, with a bounds check. `read` on a
+`@wo` register and `write` on an `@ro` one are refused with the mode
+and where it is written, and `regs.f` used any other way is refused:
+it is not a value, so a read that pops a FIFO is seen where it
+happens. A change of one field of a `@bits` register is written out, a
+`read`, an assignment and a `write`. The backends emit exactly one
+access a call, never merged, split or reordered against another
+volatile access. `volatile.Regs[T]` is an address: trivially copyable,
+and not shareable (§6.3), since two tasks changing one register race
+in a way no type can see.
+
+Implementation status: in. A register's access is a load or a store
+through a volatile pointer of its width in C, `load volatile` and
+`store volatile` in the IR; a `@bits` register is its word.
+
 ## 4. Numerics
 
 The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
