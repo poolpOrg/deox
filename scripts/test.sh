@@ -194,12 +194,14 @@ check_htdocs() {
 	fi
 }
 
-# Everything but the driver and the backends.
+# Everything but the driver and the backends. internal/testrun builds
+# and runs every std package's tests, which takes more than go test's
+# default 10 minutes on a runner.
 job_fast() {
 	local pkgs
 	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$')
 	# shellcheck disable=SC2086 # one word per package
-	run_tests fast "$skips_fast" $pkgs
+	run_tests fast "$skips_fast" $pkgs -timeout 25m
 }
 
 job_driver() {
