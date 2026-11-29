@@ -37,7 +37,7 @@
   <p class="kicker">Security</p>
   <h1 class="h1">What safe code cannot do</h1>
   <p class="lede">Safe deox code cannot read freed memory, overrun a buffer, dereference null, or race on shared data. Here is how each promise is kept, and where it stops, with the source of every claim.</p>
-  <p class="status"><b>Status:</b> deox is young, and nothing in it has been audited. The checks below are in the compiler and the runtime now. Stack canaries, PIE and full RELRO are on by default; the rest of the hardening is a design, not yet built.</p>
+  <p class="status"><b>Status:</b> deox is young, and nothing in it has been audited. The checks below are in the compiler and the runtime now. Stack canaries, landing pads for indirect branches, PIE and full RELRO are on by default; the sandboxes are a design, not yet built.</p>
   <p class="legend"><span class="tag strong">Today</span> is in the compiler, the standard library or the tools now. <span class="tag road">On the roadmap</span> is a design sketch or an open issue, not a promise.</p>
   <ul class="road">
     <li><a href="#memory">Memory safety without lifetimes</a></li>
@@ -111,6 +111,7 @@ spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre cl
     return subtle.choose_secret(a &lt; b, a, b)
 }</pre><p class="figure"><code>TestSecretNoBranch</code> reads the assembly gcc and clang make, for amd64 and arm64 through both backends, and fails on any conditional branch or move.</p><p class="src">Source: <a href="SPEC.html#46-secrets">SPEC §4.6</a> · <a href="docs/secrets.html">docs/secrets.md, steps 1 to 3</a> · <a href="std/crypto.subtle.html">std/crypto/subtle</a></p></li>
 <li class="claim"><h4>Secrets wiped where they end.</h4><p>A local array, struct or tuple that holds secrets is overwritten with zeros on every way out of its scope, by a wipe no optimiser may drop. So is the buffer a <code>List</code> of secrets outgrows and the one it frees, and each slot of a channel of secrets once it is read. A scalar secret, a parameter and what a panic leaves behind are not wiped.</p><p class="src">Source: <a href="SPEC.html#46-secrets">SPEC §4.6</a> · <a href="docs/secrets.html">docs/secrets.md, step 4</a></p></li>
+<li class="claim"><h4>Secrets do not leak into C.</h4><p>A foreign declaration may take a pointer to secrets, <code>*mut Secret[u8]</code>, for C that fills or reads a key. Passing a pointer to secrets where C wants plain bytes, or through <code>ffi.as_void</code>, is refused, with a message that says to declare the parameter as secret or to declassify into a public buffer.</p><p class="src">Source: <a href="docs/secrets.html">docs/secrets.md, step 8</a></p></li>
 <li class="claim"><h4>Time, measured.</h4><p>A <code>@ct_test(N)</code> function is a timing test in the manner of dudect. <code>deox test -ct</code> calls it on N zero bytes and on N random ones, chosen at random call by call, reads the cycle counter around each call, and fails when Welch's t-test between the two classes passes 10. A pass is evidence about one machine, not a proof, so it runs only when asked for.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/security.dx">@ct_test(32)
 fn verify_time(tag: string) {
     discard verify(&quot;a key&quot;, &quot;a message&quot;, tag)
@@ -118,42 +119,45 @@ fn verify_time(tag: string) {
 ok   verify_time (114ms)
 ok   ct verify_time (|t| = 0.6 over 32498 calls, 3.267s)</pre><p class="src">Source: <a href="SPEC.html#85-platform-and-test-files">SPEC §8.5</a> · <a href="docs/secrets.html">docs/secrets.md, step 5</a></p></li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> the standard library's constant-time packages moved onto <code>Secret[T]</code>; until then, outside <code>subtle</code> and <code>mlkem</code>, their promise is the code's own discipline (<a href="https://github.com/poolpOrg/deox/issues/16">#16</a>).</p>
+  <p class="figure">The standard library's constant-time packages hold their keys and state as secrets: <code>poly1305</code>, <code>chacha20</code>, the bitsliced <code>aes</code>, <code>curve25519</code> under <code>x25519</code> and <code>ed25519</code>, <code>mlkem</code> and <code>mldsa</code>, each with a <code>@ct_test</code> for every promise its documentation makes, and the count of its <code>declassify</code> calls in its doc comment, where a review starts. Two of those tests found leaks that the types alone had let through, a mask LLVM saw through and a padding check it branched on, and both are fixed.</p>
+  <p class="notfit"><b>Not yet:</b> secrets in vectors. <code>chacha20</code>'s four-block path declassifies its state where it enters <code>Simd</code> lanes, so there the promise is the code's own discipline (<a href="docs/secrets.html#open-questions">docs/secrets.md, open questions</a>).</p>
 </section>
 
 <section class="persona" id="vectors">
   <h2 class="h2"><span>06</span> The cryptography and its test vectors</h2>
   <span class="tag strong">Today</span>
   <ul class="claims">
-<li class="claim"><h4>Written in deox, not wrapped.</h4><p>The hashes, MACs, KDFs, password hashes, AEADs, X25519, Ed25519 and ML-KEM are written in the language, with no C. RSA, ECDSA, ECDH and X.509 go through the system's libcrypto, and TLS through OpenSSL 3.</p><p class="src">Source: <a href="SPEC.html#82-standard-library">SPEC §8.2</a> · <a href="std/index.html">std/crypto</a></p></li>
+<li class="claim"><h4>Written in deox, not wrapped.</h4><p>The hashes, MACs, KDFs, password hashes, AEADs, X25519, Ed25519, ML-KEM and ML-DSA are written in the language, with no C; SHA-256 uses SHA-NI or ARMv8's SHA2 instructions where the CPU has them, through deox's own intrinsics. RSA, ECDSA, ECDH and X.509 go through the system's libcrypto, and TLS through OpenSSL 3.</p><p class="src">Source: <a href="SPEC.html#82-standard-library">SPEC §8.2</a> · <a href="std/index.html">std/crypto</a></p></li>
 <li class="claim"><h4>Published vectors, run in CI.</h4><p>CI fetches Wycheproof and NIST's ACVP at pinned commits and runs them. A ledger sorts every Wycheproof file into those a test runs and those it does not, each with its reason, and fails on a new file in neither list. NIST CAVP files and RFC appendices are tables in the packages' own tests, and every cipher, hash, MAC, KDF and password hash is compared with OpenSSL, Python and libsodium on inputs of awkward sizes.</p><p class="figure"><b>Wycheproof</b>: 150 files run and 209 not, each with its reason; the 2,370 cases of HMAC, HKDF, PBKDF2 and KMAC among them. <b>ACVP</b>: 24,181 of 35,043 cases run, every one with the file's answer; most of the rest are lengths in bits that are not whole bytes.</p><p class="src">Source: <a href="docs/assurance.html">docs/assurance.md, steps 1 and 2</a> · <a href="https://github.com/C2SP/wycheproof">Wycheproof</a> · <a href="https://github.com/usnistgov/ACVP-Server">ACVP-Server</a></p></li>
+<li class="claim"><h4>Fuzzed, and compared with libcrypto.</h4><p>22 fuzz functions over thirteen packages read certificates, keys, points and signatures from any bytes, and check that what is written reads back the same. Seven more give the same inputs to std and to the system's libcrypto, digests, HMAC, HKDF, PBKDF2, the AEADs, X25519 and Ed25519, and fail on the first byte that differs.</p><p class="figure">Each was run for a minute on a desk, 10,000 to 60,000 runs: nothing in std failed, and nothing differed from OpenSSL 4.1. CI runs the seeds of every corpus as tests.</p><p class="src">Source: <a href="docs/assurance.html">docs/assurance.md, steps 3 and 5</a></p></li>
+<li class="claim"><h4>Secrets followed through the machine code.</h4><p>Under Valgrind's Memcheck, the keys of sixteen packages are marked as undefined and their answers as defined, so any branch or memory access that depends on a key is reported where the machine code makes it. <code>TestCtValgrind</code> runs them in CI; it found two leaks, both fixed.</p><p class="src">Source: <a href="docs/assurance.html">docs/assurance.md, step 4</a></p></li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, and no crypto package is fuzzed yet (<a href="https://github.com/poolpOrg/deox/issues/73">#73</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, and there is no threat model page yet (<a href="https://github.com/poolpOrg/deox/issues/73">#73</a>).</p>
 </section>
 
 <section class="persona" id="audit">
   <h2 class="h2"><span>07</span> What each dependency reaches</h2>
   <span class="tag strong">Today</span>
   <ul class="claims">
-<li class="claim"><h4>deox audit.</h4><p>The checker records what every function uses: the file system, the network, other processes, C, <code>unsafe</code>. <code>deox audit</code> prints it per module, for every target the package builds for, with each <code>unsafe</code> block, its function and its length, and each C declaration. <code>-json</code> gives one object per use, for CI to compare with the last release.</p><pre class="code sh" data-from="cmd/deox/testdata/audit/audit.golden">example.com/fast ../fast
+<li class="claim"><h4>deox audit.</h4><p>The checker records what every function uses: the file system, the network, other processes, the environment, the clock, randomness, C, <code>unsafe</code>. <code>deox audit</code> prints it per module, for every target the package builds for, with each <code>unsafe</code> block, its function and its length, and each C declaration. <code>-json</code> gives one object per use, for CI to compare with the last release.</p><pre class="code sh" data-from="cmd/deox/testdata/audit/audit.golden">example.com/fast ../fast
   ffi     fast.dx:4:1        extern "c" fn strlen
   unsafe  fast.dx:8:5        in fast.clen, 4 lines
-          sum_linux.dx:3:5   in fast.sum, 4 lines (linux)
+          sum_linux.dx:3:5   in fast.sum, 4 lines (android, linux)
   calls   fast.dx:10:22      fast.strlen
-          sum_linux.dx:5:22  fast.strlen (linux)
+          sum_linux.dx:5:22  fast.strlen (android, linux)
 
 example.com/fetch ../fetch
   net     fetch.dx:6:26  net.dial</pre><p class="src">Source: <a href="docs/capabilities.html">docs/capabilities.md, steps 1 to 3</a> · <a href="README.html#commands">README, the commands</a></p></li>
 <li class="claim"><h4>Grants in deox.mod.</h4><p><code>allow PREFIX CAP...</code> in the root module's <code>deox.mod</code> grants the packages under a prefix what they may use, <code>none</code> for nothing. Once a manifest has one, every package of a dependency is checked, and one that reaches beyond its grant is a compile error, with the chain of calls from its code to the standard library and the line that would grant it. <code>deox mod allow</code> writes a line for each dependency with what it uses today, so a later version that reaches for more is refused.</p><p class="src">Source: <a href="SPEC.html#83-dependencies">SPEC §8.3</a> · <a href="docs/capabilities.html">docs/capabilities.md, step 4</a></p></li>
+<li class="claim"><h4>A grant of C is a trust boundary.</h4><p>A package granted <code>ffi</code> or <code>unsafe</code> is the one held to them: its callers are charged what it does with them, the file or the network, and not the C itself, so a binding does not make every program that uses it an <code>unsafe</code> one. The environment, the wall clock and the system's entropy are capabilities too, <code>env</code>, <code>clock</code> and <code>random</code>, and <code>deox doc</code> and the language server show each public function's set.</p><p class="src">Source: <a href="docs/capabilities.html">docs/capabilities.md, steps 5 to 7</a></p></li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> calling into a package granted <code>ffi</code> or <code>unsafe</code> still charges its callers both, and the clock and randomness are not capabilities yet (<a href="https://github.com/poolpOrg/deox/issues/19">#19</a>).</p>
 </section>
 
 <section class="persona" id="effects">
   <h2 class="h2"><span>08</span> Promises a function can make</h2>
   <span class="tag strong">Today</span>
   <ul class="claims">
-<li class="claim"><h4>@noalloc, @nopanic and @noblock, checked through every call.</h4><p>A function marked <code>@noalloc</code> may not allocate, nor call anything that does, including the allocations the compiler makes on its behalf: a boxed closure, an f-string, a <code>?</code> that boxes its error. <code>@noblock</code> refuses anything that parks: a send, a receive, a lock, a sleep, a read of a file.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/noalloc_refused.dx">@noalloc
+<li class="claim"><h4>@noalloc, @nopanic, @noblock and @realtime, checked through every call.</h4><p>A function marked <code>@noalloc</code> may not allocate, nor call anything that does, including the allocations the compiler makes on its behalf: a boxed closure, an f-string, a <code>?</code> that boxes its error. <code>@noblock</code> refuses anything that parks: a send, a receive, a lock, a sleep, a read of a file.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/noalloc_refused.dx">@noalloc
 fn record(log: mut List[int], n: int) {
     log.push(n)
 }</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/noalloc_refused.dx">record is @noalloc, but it calls List.push, and a push may grow the list; use push_within, which never grows it, or remove @noalloc</pre><p class="src">Source: <a href="docs/effects.html">docs/effects.md, steps 1 and 2</a></p></li>
@@ -168,7 +172,22 @@ fn checksum(xs: []u8) -&gt; u32 {
 fn add(a: u32, b: u32) -&gt; u32 {
     return a + b
 }</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/nopanic_refused.dx">add is @nopanic, but it computes a + b, which may overflow; write u32.wrapping_add(a, b), or u32.checked_add(a, b) and say what happens on None, or remove @nopanic</pre><p class="src">Source: <a href="docs/effects.html">docs/effects.md, step 3</a></p></li>
-<li class="claim"><span class="tag road">On the roadmap</span><h4>@realtime.</h4><p>Beyond the three: no count of a shared value, no lock, no system call, for the code an audio thread runs. The compiler refuses it today with the step that will check it.</p><p class="src">Source: <a href="docs/effects.html">docs/effects.md</a> · <a href="https://github.com/poolpOrg/deox/issues/15">#15</a></p></li>
+<li class="claim"><h4>@realtime, for an audio thread.</h4><p>All three, and nothing it reaches moves a count of a shared value, takes a lock or makes a system call: <code>print</code>, a <code>Mutex</code> and <code>time.sleep</code> are refused, an atomic is how it talks to the rest. Loops are not refused; bounded time is still an open question.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/security.dx">@realtime
+fn (f: mut Biquad) run(buf: mut []f32) {
+    for i in 0..buf.len() {
+        let x = buf[i]
+        let y = f.b0 * x + f.z1
+        f.z1 = f.b1 * x - f.a1 * y + f.z2
+        f.z2 = f.b2 * x - f.a2 * y
+        buf[i] = y
+    }
+}</pre><p class="src">Source: <a href="docs/effects.html">docs/effects.md, step 4</a></p></li>
+<li class="claim"><h4>Through generics, function values, interfaces and C.</h4><p>A bound names an effect, <code>F: fn(f32) -&gt; f32 + realtime</code>, and so may an interface method; a C declaration carries the effects it is trusted with, and <code>deox bind -effects</code> writes them. <code>deox check -why noalloc PATH NAME</code> prints every operation in a function's reach that breaks the effect, under the calls that reach it, and <code>deox fix -effects</code> writes on each <code>pub</code> function the strongest effects it keeps. The standard library's computation packages carry theirs.</p><pre class="code sh"><span class="p">$</span> deox check -why noalloc app render
+mix.render  app/mix.dx:12
+  mix.voice  app/mix.dx:14
+    List.push  app/mix.dx:31      may grow out
+  strings.join  app/mix.dx:18     not declared @noalloc (package strings)</pre><p class="src">Source: <a href="docs/effects.html#errors-and-asking-why">docs/effects.md, asking why</a> · <a href="docs/effects.html">steps 6 to 9</a></p></li>
+<li class="claim"><h4>And checked when it runs.</h4><p><code>deox test -effects</code> builds the tests so that every function declared with an effect checks it at run time: an allocation, a park, a panic or a shared count under a promise that forbids it aborts the test with the function's name. It is how a C function or a builtin declared wrongly is caught. A freestanding build prints the stack each exported <code>@nopanic</code> function needs, for an interrupt handler.</p><p class="src">Source: <a href="docs/effects.html">docs/effects.md, steps 5 and 9</a></p></li>
   </ul>
 </section>
 
@@ -177,20 +196,19 @@ fn add(a: u32, b: u32) -&gt; u32 {
   <h3 class="ph">Hardened builds</h3>
   <p class="problem">The C under a deox program, its runtime, the C libraries it links and its <code>unsafe</code> blocks, is where an attack would start. <a href="docs/hardening.html">docs/hardening.md</a> goes through the mitigations OpenBSD built into its compiler, linker and loader, and decides for each.</p>
   <ul class="road">
-<li><span class="tag strong">Today</span> <b>On by default</b>, whatever the C compiler's own defaults: stack canaries (the runtime's strong ones, the program's for arrays) but on Windows; on Linux and the BSDs, PIE with <code>-z relro -z now</code> and a stack that is not executable; on Linux, <code>_FORTIFY_SOURCE=2</code>, and stack clash probes on amd64 and arm64; on Windows, ASLR and DEP. <code>-hardening=off</code> builds without them.</li>
-<li><b>Measured:</b> every program of <code>bench/</code> within 2% of <code>-hardening=off</code>, on Linux arm64 in Docker on the M4 Pro, under load, best of ten runs each.</li>
-<li><span class="tag road">On the roadmap</span> Branch protection, <code>-fcf-protection=branch</code> and <code>-mbranch-protection=standard</code>, once the runtime's assembly has its landing pads; <code>pledge</code> derived from what <code>deox audit</code> computes, on OpenBSD, and Landlock on Linux, behind a flag; <code>unveil</code> as a library call.</li>
+<li><span class="tag strong">Today</span> <b>On by default</b>, whatever the C compiler's own defaults: stack canaries (the runtime's strong ones, the program's for arrays) but on Windows; on Linux and the BSDs, landing pads for indirect branches (<code>-fcf-protection=branch</code> on amd64, <code>-mbranch-protection=standard</code> on arm64), under both backends, PIE with <code>-z relro -z now</code> and a stack that is not executable; on Linux, <code>_FORTIFY_SOURCE=2</code>, and stack clash probes on amd64 and arm64; on Windows, ASLR and DEP. <code>-hardening=off</code> builds without them.</li>
+<li><span class="tag strong">Today</span> <b>Held to what OpenBSD enforces:</b> a test fails if deox gives OpenBSD's compiler or linker anything that turns its protections off, or if the runtime makes a raw system call or maps memory executable.</li>
+<li><b>Measured:</b> every program of <code>bench/</code> within 2% of <code>-hardening=off</code>, on Linux arm64 in Docker on the M4 Pro, under load, best of ten runs each. The landing pads and pointer signing, added since, cost less than the noise of a loaded machine.</li>
+<li><span class="tag road">On the roadmap</span> <code>-sandbox</code>: <code>pledge</code> derived from what <code>deox audit</code> computes, on OpenBSD, and Landlock on Linux; <code>unveil</code> as a library call; the runtime's read-only mappings sealed.</li>
 <li><b>Not taken:</b> seccomp, random relinking, and shadow stacks for now, which the runtime's stack switch would have to switch.</li>
   </ul>
-  <p class="notfit"><b>A bug until then:</b> on OpenBSD with IBT or BTI hardware, a program built with <code>-backend=llvm</code> that calls a function value or an interface method dies with <code>SIGILL</code>; its link needs <code>-z nobtcfi</code> (<a href="docs/hardening.html#what-the-deox-toolchain-does-with-flags">docs/hardening.md</a>, <a href="https://github.com/poolpOrg/deox/issues/146">#146</a>).</p>
+  <p class="notfit"><b>Not checked:</b> hardware that enforces IBT or BTI, and OpenBSD itself, which no CI runner has (<a href="docs/hardening.html#open-questions">docs/hardening.md, open questions</a>).</p>
   <p class="src">Source: <a href="docs/hardening.html#the-default-flags">docs/hardening.md, the default flags</a> · <a href="bench/RESULTS.html#2026-11-28-hardened-builds-by-default">bench/RESULTS.md, hardened builds by default</a></p>
   <h3 class="ph">And the rest</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/146">#146</a> Hardened builds: landing pads, <code>pledge</code> and <code>unveil</code>, Landlock.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> The rest of capabilities: <code>ffi</code> and <code>unsafe</code> kept to the package that declares them, the clock and randomness.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/15">#15</a> <code>@realtime</code>, and the stack each <code>@nopanic</code> function needs, reported by the build.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/16">#16</a> The constant-time packages moved onto <code>Secret[T]</code>, with a <code>@ct_test</code> each.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/73">#73</a> Fuzzing the crypto parsers, a threat model, and a path to an audit.</li>
+<li><a href="docs/hardening.html#how-it-would-be-built">docs/hardening.md, steps 4 to 8</a> <code>-sandbox</code> with <code>pledge</code> and Landlock, <code>os.unveil</code>, sealed runtime tables, and warnings for C's unsafe functions in <code>deox bind</code>.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/73">#73</a> A threat model, fuzzing on a schedule, and a path to an audit.</li>
+<li><a href="docs/secrets.html#open-questions">docs/secrets.md</a> Secrets in <code>Simd</code> lanes, and the stack scrubbed of scalar secrets.</li>
   </ul>
   <p class="back"><a href="#top">↑ Top</a></p>
 </section>
