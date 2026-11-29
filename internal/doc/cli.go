@@ -25,6 +25,8 @@ NAME is a declaration, or Type.method; PATH.NAME is the same in one word.
 sentence of its doc, a type with its methods below it.
 -all includes what is not exported. -target documents the files another
 platform builds (default: this machine, or $DEOX_OS/$DEOX_ARCH).
+A function is followed by the capabilities it uses (fs, net, ...;
+docs/capabilities.md) when the package checks; -html does not check.
 `
 
 // Main runs `deox doc` with the arguments after the subcommand and
@@ -246,7 +248,9 @@ func (c *cli) text(args []string, stdout io.Writer) error {
 		}
 		return WriteList(stdout, pkgs)
 	}
-	p, err := c.build(targets[0], c.opts)
+	opts := c.opts
+	opts.StdRoot = c.stdRoot()
+	p, err := c.build(targets[0], opts)
 	if err != nil {
 		return err
 	}
@@ -273,7 +277,9 @@ func (c *cli) brief(arg string, names []string, stdout io.Writer) error {
 	if len(targets) != 1 {
 		return fmt.Errorf("doc: std is every package; name one to look up %s in it", names[0])
 	}
-	p, err := c.build(targets[0], c.opts)
+	opts := c.opts
+	opts.StdRoot = c.stdRoot()
+	p, err := c.build(targets[0], opts)
 	if err != nil {
 		return err
 	}
