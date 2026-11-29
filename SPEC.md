@@ -1110,7 +1110,8 @@ a `?` after every `+` is the method call with less to read it by. The
 marker `numeric` stays what it was, the built-in numbers: generic code
 bounded by it uses literals and conversions that no method gives. A
 type parameter has no operators of a user type's, as it has no methods
-but those of its bounds. **Indexing a user type** reads through a
+but those of its bounds, except through the markers `ring` and
+`field` (§11.1), which give it the arithmetic and no literal. **Indexing a user type** reads through a
 method of one fixed shape too: `fn (m: T) index(i: I, j: J) -> borrow
 E`, the receiver and the indices borrowed, no type parameter, at least
 one index and a returned borrow (§2.9), makes `m[i, j]` the call
@@ -1347,8 +1348,17 @@ refused. A number
 with a unit has the arithmetic but is not `numeric`: a generic body
 checked once could not tell that a square metre is not a metre.
 Units are erased before code generation: `f64[m]` is a `double` to
-both backends, to C and to a debugger, so a program with units
-compiles to the code of the same program without them.
+both backends, so a program with units compiles to the code of the
+same program without them. An `extern "c"` declaration may give its
+parameters and result units, `extern "c" fn hypot(x: f64[m], y:
+f64[m]) -> f64[m]`, and an `@c` struct's fields, which keep C's
+layout; a value with a unit for a C parameter without one is refused
+with the edit, `x as f64`, as one without for a parameter with one is,
+`x as f64[m]`. A debug build (`-g`) declares a number with a unit
+under a typedef of the number, `dxu_f64_m_per_s`, which the
+debugger's description names `f64[m/s]`, and gdb and lldb show the
+value with its unit, `2.5 m/s`; a build without `-g` has no trace of
+it.
 
 A **scaled unit**, `unit km = 1000 * m`, `unit eur_cent = EUR / 100`
 or `unit deg = (math.pi / 180.0) * rad`, is a symbol of its own:
@@ -2598,10 +2608,27 @@ and its kin, at any index, which a device has for `u32` and `i32`
 alone. One parameter is one or the other; `ys.len()` is either.
 
 A bounds check and an overflow trap are kept in a kernel as anywhere
-else (§2.6). `gpu.cpu()` is a device that runs the invocations one
-after another on the processor, the reference a GPU's results are
-compared with; a Vulkan device runs no kernel yet, and `run` returns an
-`Error` that says so (docs/gpu.md, step 4).
+else (§2.6). On a Vulkan device a check that fails writes what failed,
+where, and the invocation's index to a status buffer the dispatch
+carries, the first invocation to fail by an atomic compare-and-swap,
+and the invocation returns; when the dispatch ends `run` panics on the
+host with that message, as the check would have on the processor:
+
+```
+panic: index out of range
+  in kernel main.peek (/src/app/main.dx:10), invocation 299
+  at gpu.Device.kernel_dispatch
+  at main.main
+```
+
+What the other invocations wrote is in the buffers, and nothing reads
+it: the process is ending (§7.6). `gpu.cpu()` is a device that runs the
+invocations one after another on the processor, the reference a GPU's
+results are compared with. The compiler writes a kernel's SPIR-V
+(internal/gpugen) for what docs/gpu.md's steps have reached: integers
+of 32 and 64 bits, bools and control flow so far. On a Vulkan device a
+kernel beyond them is an `Error` of `run` that says what it uses and
+which step brings it, and it runs on `gpu.cpu()`.
 
 ## 7. Errors and failure
 
@@ -2804,8 +2831,8 @@ visibility, and import.
   has run, so a store made by one is never kept past the variable's own.
   A `let` whose initialiser calls functions is computed by the compiler
   when what it reaches is pure and it is given constants
-  (docs/consteval.md): integer arithmetic of up to 64 bits with the
-  traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
+  (docs/consteval.md): integer arithmetic of every width, the 128-bit
+  types included, with the traps of §4.3 and its named forms, `bool`, `rune`, `f32` and `f64`,
   and arrays, tuples, structs and enums of them, through loops,
   matches, methods and generic functions. A float is computed with the
   operations §4.3 calls exact, each rounded to its type as the target
@@ -2829,7 +2856,8 @@ visibility, and import.
   a `let` to start-up is an error for a `const`, at its initialiser,
   that says what stopped the evaluation and what to do about it, with
   the chain of calls that led there, innermost last: a spent budget, a
-  trap (an overflow, an index out of bounds), something only the
+  trap (an overflow, an index out of bounds, an `assert` that fails or
+  a `panic`, with its message when it is a literal), something only the
   running program can do (a builtin that reaches the system or the
   process, a foreign function, a package-level `let mut`, an inexact
   function of `math`), or what the evaluator does not compute yet
@@ -3266,10 +3294,11 @@ stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
 §10); `runtime/sim` (what a test sees of the simulator, §6.2:
 network, and the latency of its deliveries); `ffi`;
-`tls` (a binding to the system's OpenSSL: a Config, a Context made
-from it once, client, server, dial, dial_ctx and listen, and a Conn
-that is an io.Reader and an io.Writer with close, peer_certificate,
-version, cipher, alpn and key_update); `https` (http's client and
+`tls` (a binding to the system's OpenSSL: a Config, whose groups name
+the key exchanges to offer, X25519MLKEM768 among them from OpenSSL
+3.5, a Context made from it once, client, server, dial, dial_ctx and
+listen, and a Conn that is an io.Reader and an io.Writer with close,
+peer_certificate, version, cipher, group, alpn and key_update); `https` (http's client and
 server over tls, with the same limits, timeouts and strictness: get,
 post, a Client that follows redirects between the two schemes, a
 Server, serve and listen_and_serve; both ends speak HTTP/2 when ALPN
@@ -3656,9 +3685,10 @@ signatures, with Ed25519ctx and Ed25519ph) are written in the
 language over `curve25519`, a low-level package that holds the field
 modulo 2^255 - 19 in five 51-bit limbs with 128-bit products, the
 Montgomery ladder, the Edwards curve and the scalars modulo the group
-order; its constants and its table of base multiples are generated
-(`scripts/curve25519_tables.py`), and its arithmetic is tested against
-Python's integers. They are the ones to use by default: any 32 bytes
+order; its constants and its table of base multiples are `const`s
+computed at build time by that same arithmetic (§8, docs/consteval.md),
+with checks that fail the build if one is wrong, and the arithmetic is
+tested against Python's integers. They are the ones to use by default: any 32 bytes
 are a key, there is no parameter to choose, and nothing links. Making
 a key, signing and agreeing on a secret take the same time whatever
 the secrets hold: no branch and no table index depends on one, the
@@ -4592,12 +4622,15 @@ later steps.
   immutable `let`s of those without runes or units, whose values the
   next compiled input receives as literals. It reads only constants
   and the values the evaluator computed; anything else is compiled.
+  `deox repl -json` is the same session for a program, a notebook's
+  kernel (editors/jupyter): JSON requests and replies, one a line,
+  the program's output among the replies (docs/repl.md, step 6).
   Implementation status:
   `^C` while an input runs ends the host, which is an open question of
   docs/repl.md; a generic function is reached that way only by the
   inputs that use it, and a `@nopanic` one not at all; an imported
   package's `let mut` values are each input's own; on Windows inputs
-  are checked and not run (docs/repl.md, steps 6 and 7).
+  are checked and not run (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -4756,10 +4789,14 @@ later steps.
   the one for arrays, for the program's units, whose accesses are
   checked; on the ELF systems a position-independent
   executable with full RELRO (`-z relro -z now`) and a stack that is
-  not executable; on Linux amd64 and arm64 stack clash probes, and in
+  not executable; on the same systems landing pads for indirect
+  branches, `-fcf-protection=branch` (IBT) on amd64 and
+  `-mbranch-protection=standard` (BTI and signed return addresses) on
+  arm64; on Linux amd64 and arm64 stack clash probes, and in
   an optimised build `_FORTIFY_SOURCE=2`; on Windows ASLR with high
-  entropy and DEP. The LLVM backend's functions carry the attributes
-  that clang gives C compiled so (`ssp`, `probe-stack`). They
+  entropy and DEP. The LLVM backend's functions carry the attributes,
+  and its module the flags, that the IR's clang gives C compiled so,
+  read from what it writes for an empty function. They
   lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
   `deox build -hardening=off` leaves them all out. A library
   (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
@@ -4775,7 +4812,10 @@ later steps.
   first feature missing. Another target is refused. A wasi/wasm32
   build has WebAssembly's 128-bit vectors (`-msimd128`), and a build
   whose target has no vector registers (`-mgeneral-regs-only`) the
-  lanes of the portable form.
+  lanes of the portable form. `@clones("x86-64-v3")` on a function
+  (SYNTAX §16) compiles it for the baseline and for each level named,
+  and a call runs the copy for the highest of them the CPU has, chosen
+  before `main`; every copy gives the same result.
 - **A program without a console** (docs/gui.md). `deox build -gui`
   links a Windows program for the GUI subsystem (`-mwindows`): no
   console opens when it starts, and what it prints goes nowhere. The
@@ -5255,6 +5295,19 @@ declared (§3.1, §6.3):
   without a unit. It implies `numeric`, so a `float` parameter has all
   that a `numeric` one has; generic code over it is code for the float
   types only, such as std/math/complex's elementary functions.
+- `ring`: `+`, `-`, `*`, unary `-` and their compound assignments on
+  `T`, and the functions `T.zero()` and `T.one()`; `field` adds `/`. The
+  built-in numbers without a unit are rings and the floats fields
+  (`int.zero()`, `f64.one()` are the constants); an integer is no
+  field, as its `/` truncates. A type of the program's own is a ring
+  when it has `add`, `sub`, `mul` and `neg` in the operator's shape
+  (§3.1) and `fn T.zero() -> T` and `fn T.one() -> T`, and a field when
+  it also has `div`: `bigint.Int` and `rational.Rational` are.
+  `decimal.Decimal` is not, as its `add` can fail. `numeric` implies
+  `ring` and `float` implies `field`. A body bounded by `ring` alone
+  has no literals, `T.zero()` is written for `0`, and each instance
+  compiles the built-in operator where `T` is a number and the method
+  call where it is a type of the program's own.
 - `formattable`: what an f-string interpolates (SYNTAX §19).
 
 ### 11.2 Default values

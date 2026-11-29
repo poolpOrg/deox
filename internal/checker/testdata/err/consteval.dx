@@ -1,6 +1,6 @@
 // A const whose value the compiler cannot compute: each error says why,
 // what to do, and the chain of calls that led there, innermost last
-// (docs/consteval.md, steps 2 and 3).
+// (docs/consteval.md, steps 2 to 4).
 import "math"
 import "os"
 
@@ -73,6 +73,21 @@ const too_big: u8 = to_byte(255.5 + 1.0)  // ERROR "too_big is not a constant: i
 const nan_byte: u8 = to_byte(math.nan())  // ERROR "nan_byte is not a constant: its evaluation traps: a conversion to u8 does not fit"
 
 const half: f16 = 1.5 as f16 + to_byte(1.0) as f16  // ERROR "half is not a constant: the operator + on f16 is not evaluated at build time yet; declare half with let"
+
+fn bit(x: u8) -> u8 {
+    assert(x < 2, "x is not a bit")
+    return x
+}
+
+fn refuse() -> u8 {
+    panic("no value")
+}
+
+const not_a_bit: u8 = bit(3)  // ERROR "not_a_bit is not a constant: its evaluation traps: an assertion fails: x is not a bit; a const that traps would stop the program at every start" // ERROR "in bit at testdata/err/consteval.dx:"
+
+const refused: u8 = refuse()  // ERROR "refused is not a constant: its evaluation traps: it panics: no value"
+
+const wide_trap: u128 = u128.max as u128 + bit(1) as u128  // ERROR "wide_trap is not a constant: its evaluation traps: an addition overflows"
 
 // A let is evaluated too, but one that cannot be is computed at
 // start-up and is no error.

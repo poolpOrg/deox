@@ -70,6 +70,46 @@ func FrameRecords(ll string) string {
 	return strings.Join(lines, "\n")
 }
 
+// ModuleFlags returns the IR unit with flags added to its
+// !llvm.module.flags, each written as inside a flag's node
+// (`i32 8, !"cf-protection-branch", i32 1`), in nodes numbered after
+// the unit's own.
+func ModuleFlags(ll string, flags []string) string {
+	if len(flags) == 0 {
+		return ll
+	}
+	next := 0
+	for _, line := range strings.Split(ll, "\n") {
+		if rest, ok := strings.CutPrefix(line, "!"); ok {
+			if n, err := strconv.Atoi(rest[:max(strings.IndexByte(rest, ' '), 0)]); err == nil && n >= next {
+				next = n + 1
+			}
+		}
+	}
+	var refs, nodes []string
+	for i, f := range flags {
+		refs = append(refs, fmt.Sprintf("!%d", next+i))
+		nodes = append(nodes, fmt.Sprintf("!%d = !{%s}", next+i, f))
+	}
+	const list = "!llvm.module.flags = !{"
+	lines := strings.Split(strings.TrimRight(ll, "\n"), "\n")
+	found := false
+	for i, line := range lines {
+		if strings.HasPrefix(line, list) && strings.HasSuffix(line, "}") {
+			sep := ", "
+			if line == list+"}" {
+				sep = ""
+			}
+			lines[i] = strings.TrimSuffix(line, "}") + sep + strings.Join(refs, ", ") + "}"
+			found = true
+		}
+	}
+	if !found {
+		lines = append(lines, list+strings.Join(refs, ", ")+"}")
+	}
+	return strings.Join(append(lines, nodes...), "\n") + "\n"
+}
+
 // FunctionAttrs returns the IR unit with attrs, LLVM function
 // attributes written as in a define ("no-builtin-sin"), added to every
 // function it defines. clang inlines one function into another only

@@ -301,10 +301,30 @@ fn message[T](r: Result[T, Error]) -> string {
         assert(message(r) == "gpu: gpu.cpu() runs kernels, not SPIR-V modules: open a Vulkan device, gpu.open()", message(r))
     }
     let dev = open()?
-    let x: [1]i32 = [1]
+    let x: [1]f32 = [1.0]
     let gx = dev.upload(x[..])?
-    let mut gy = dev.zeroed[i32](1)?
-    let r = dev.run(scale, 1, 2, gx, &gy)
-    assert(strings.starts_with(message(r), "gpu: a kernel does not run on a Vulkan device yet"), message(r))
+    let mut gy = dev.zeroed[f32](1)?
+    let r = dev.run(halve, 1, gx, &gy)
+    assert(message(r) == "gpu: a kernel of f32 does not run on a GPU yet (docs/gpu.md, step 5): run it on gpu.cpu()", message(r))
+    return Ok
+}
+
+@kernel fn halve(i: size, xs: []f32, ys: mut []f32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = xs[i] / 2.0
+}
+
+@test fn a_kernel_runs_on_the_device_as_on_the_cpu() -> Result[(), Error] {
+    let dev = open()?
+    let mut x = List[i32]()
+    for k in 0..130 { x.push(k as i32 * 1000 - 65000) }
+    let gx = dev.upload(x[..])?
+    let mut gy = dev.zeroed[i32](130)?
+    dev.run(scale, 129, 7, gx, &gy)?
+    let got = gy.read()?
+    for k in 0..got.len() {
+        let want = if k < 129 { x[k] * 7 } else { 0 }
+        assert(got[k] == want, f"element {k}: {got[k]}, not {want}")
+    }
     return Ok
 }

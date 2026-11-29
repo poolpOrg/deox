@@ -207,7 +207,8 @@ func (g *Gen) simdBuiltin(inst *fnInst, recv, name string) string {
 	case "bitnot":
 		return ret(vecLoop("r.a = ~self.a;", loop("r.a[i] = ~self.a[i];")))
 	case "shl", "shr":
-		check := fmt.Sprintf("__int128 n_ = (__int128)p_n;\n\tif (n_ < 0 || n_ >= %d) dx_panic_cstr(\"shift count out of range\");\n\t", types.LaneBits(lane))
+		// Negative or past the lane, whatever the count's type.
+		check := fmt.Sprintf("if (p_n > 0 ? (dx_u64)p_n >= %d : p_n != 0) dx_panic_cstr(\"shift count out of range\");\n\tdx_uint n_ = (dx_uint)p_n;\n\t", types.LaneBits(lane))
 		if name == "shl" {
 			// In unsigned lanes, where no bit shifted out is undefined.
 			vec := fmt.Sprintf("%s r.a = (__typeof__(r.a))((uv_)self.a << (%s)n_);", vtypes, u)
@@ -269,12 +270,20 @@ func (g *Gen) simdBuiltin(inst *fnInst, recv, name string) string {
 			return fmt.Sprintf("%s t_[%d];\n\t", lt, n) + loop("t_[i] = self.a[i];") +
 				"\n\tfor (dx_size w = " + nn + "; w > 1; w /= 2) for (dx_size i = 0; i < w / 2; i++) t_[i] = t_[2 * i] + t_[2 * i + 1];\n\treturn t_[0];"
 		}
-		// The sum of at most 64 lanes of 64 bits fits 128: it traps when
-		// the sum does not fit T, whatever the order.
+		// The sum of at most 64 lanes of 32 bits fits 64, of 64 bits
+		// 128: it traps when the sum does not fit T, whatever the order.
 		lo, hi := laneLimits(lane)
-		acc := "__int128"
+		if types.LaneBits(lane) == 64 {
+			k, w := "i128", "i64"
+			if lane.IsUnsigned() {
+				k, w = "u128", "u64"
+			}
+			return fmt.Sprintf("dx_%s s_ = %s;\n\t", k, wideZero(k)) + loop(fmt.Sprintf("s_ = dx_%s_wadd(s_, dx_%s_of_%s(self.a[i]));", k, k, w)) +
+				fmt.Sprintf("\n\tif (dx_%s_cmp(s_, dx_%s_of_%s(%s)) < 0 || dx_%s_cmp(s_, dx_%s_of_%s(%s)) > 0) dx_panic_cstr(\"integer overflow in reduce_sum\");\n\treturn (%s)dx_%s_lo(s_);", k, k, w, lo, k, k, w, hi, lt, k)
+		}
+		acc := "int64_t"
 		if lane.IsUnsigned() {
-			acc = "unsigned __int128"
+			acc = "uint64_t"
 		}
 		return acc + " s_ = 0;\n\t" + loop("s_ += self.a[i];") +
 			fmt.Sprintf("\n\tif (s_ < (%s)%s || s_ > (%s)%s) dx_panic_cstr(\"integer overflow in reduce_sum\");\n\treturn (%s)s_;", acc, lo, acc, hi, lt)

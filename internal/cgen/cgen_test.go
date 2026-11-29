@@ -204,7 +204,7 @@ func TestPrograms(t *testing.T) {
 		{
 			// Each line twice: computed by the compiler, then at run time.
 			file:    "evalsame.dx",
-			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\nhalt other 128 128\n",
+			wantOut: "2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n2 -3 -1 1 4 255 127 -1 -16 52 -128 15 \n461924429 16 55\n461924429 16 55\n0 75 -4200 3 \n0 75 -4200 3 \n1,-1 11,-2 21,-3 \n1,-1 11,-2 21,-3 \ntrue true true true \ntrue true true true \n907060870 907060870 755167117 755167117\n9 9\nhalt other 128 128\n17134975606245761295 1311768467463790320 16304872122928831454 18282773015276577825 9223372036854775807 0 1 9879256270586670968 228635 18446744073709551615 8589934590 1885667171979196544 \n17134975606245761295 1311768467463790320 16304872122928831454 18282773015276577825 9223372036854775807 0 1 9879256270586670968 228635 18446744073709551615 8589934590 1885667171979196544 \n",
 		},
 		{
 			// What the compiler cannot compute runs at start-up, and
@@ -353,6 +353,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "unittypes.dx",
 			wantOut: "3.5 1 4 5 26.5\n1.75 8 0\ndt 1\n",
+		},
+		{
+			file:    "unitc.dx",
+			wantOut: "5 4 10 293.5 7\n",
 		},
 		{
 			file:      "rescale.dx",
@@ -664,6 +668,13 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "boom",
 		},
 		{
+			// @clones (docs/simd.md, step 9): the copy the CPU runs
+			// gives the plain function's result.
+			file:    "clones.dx",
+			dir:     "testdata",
+			wantOut: "1.64393 1117573250168466243 true 45\n",
+		},
+		{
 			// Inline assembly (docs/asm.md): amd64 and arm64 hosts.
 			file:    "inlineasm.dx",
 			dir:     "testdata",
@@ -726,6 +737,19 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "bytelit.dx",
 			wantOut: "lower space lower space zero other backslash \n2 120 120 true true true 66 1\ntrue false 233 97 122\n",
+		},
+		{
+			// One body generic over a ring or a field, over the
+			// built-in numbers, bigint.Int and a rational.
+			file:    "rings.dx",
+			wantOut: "123 5.25 99999999999999999999\n4 -0.25 -2 15\n0 1 1 2\n1 3\n-4 9/2\n",
+		},
+		{
+			file:      "rings.dx",
+			args:      []string{"trap"},
+			wantOut:   "123 5.25 99999999999999999999\n4 -0.25 -2 15\n0 1 1 2\n1 3\n-4 9/2\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in *",
 		},
 		{
 			// x ** y on integers, floats and a type with pow.
@@ -1406,6 +1430,12 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "integers.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "1: true\n63: true\n64: true\n65: true\n1000: true\n",
+		},
+		{
 			file:    "kernels.dx",
 			vulkan:  true,
 			wantOut: "cpu\n 3 6 9 12 1\n1.5 1\n 100 100 100 100 100 100 100 100 100 100 = 1000\n4080 bytes\n",
@@ -1659,8 +1689,10 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
 		{file: "../checker/testdata/ok/unitparams.dx", must: true},
 		{file: "../checker/testdata/ok/unittypes.dx", must: true},
+		{file: "../checker/testdata/ok/unitc.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "testdata/inlineasm.dx", must: true},
+		{file: "testdata/clones.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
@@ -1804,6 +1836,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/panicflags.dx", must: true},
 		{file: "../checker/testdata/ok/tuplematch.dx", must: true},
 		{file: "../checker/testdata/ok/intops.dx", must: true},
+		{file: "../checker/testdata/ok/rings.dx", must: true},
+		{file: "../checker/testdata/ok/rings.dx", args: []string{"trap"}, must: true},
 		{file: "../checker/testdata/ok/powop.dx", must: true},
 		{file: "../checker/testdata/ok/powop.dx", args: []string{"trap"}, must: true},
 		{file: "../checker/testdata/ok/powers.dx", must: true},

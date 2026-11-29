@@ -100,6 +100,9 @@ struct Core {
     name: string
     memory: VkPhysicalDeviceMemoryProperties
     allocated: u64
+    // Whether the device computes on 64-bit integers, which a
+    // kernel's index is (shaderInt64, enabled when it does).
+    int64: bool
 }
 
 fn (c: own Core) drop() {
@@ -125,7 +128,7 @@ struct Candidate {
 // A Core of an instance and nothing else yet.
 fn core_of(inst: *mut VkInstance_T) -> Core {
     unsafe {
-        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0 }
+        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false }
     }
 }
 
@@ -259,6 +262,11 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
             queueCount: 1,
             pQueuePriorities: &priority,
         }
+        let mut have = VkPhysicalDeviceFeatures()
+        vkGetPhysicalDeviceFeatures(core.phys, &have)
+        let mut want = VkPhysicalDeviceFeatures()
+        want.shaderInt64 = have.shaderInt64
+        core.int64 = have.shaderInt64 != 0
         let mut dci = VkDeviceCreateInfo{
             sType: VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
             pNext: nil,
@@ -269,7 +277,7 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
             ppEnabledLayerNames: nil,
             enabledExtensionCount: 0,
             ppEnabledExtensionNames: nil,
-            pEnabledFeatures: nil,
+            pEnabledFeatures: &want,
         }
         let r = vkCreateDevice(core.phys, &dci, nil, &core.device)
         if r != VK_SUCCESS { return Err(failed("vkCreateDevice", r)) }
@@ -296,11 +304,46 @@ fn (d: Device) is_cpu() -> bool {
     unsafe { return d.core.device == nil }
 }
 
-// What run checks before a kernel's first invocation, which the
-// compiler calls: gpu.cpu() runs it, a Vulkan device does not yet.
-fn (d: Device) kernel_start() -> Result[(), Error] {
-    if d.is_cpu() { return Ok(()) }
-    return Err(Error.Unsupported(why: "a kernel does not run on a Vulkan device yet (docs/gpu.md, step 4): run it on gpu.cpu()"))
+// What run does on a Vulkan device with a kernel the compiler wrote
+// SPIR-V for (internal/gpugen): the module's words, the bytes of the
+// argument buffer, n invocations of 64 a workgroup, the kernel's
+// buffers, and the message of each of its checks. The status buffer is
+// binding 0 and the arguments binding 1; when a check failed, its site
+// and the invocation are in the status, and the program panics with
+// them, as the check would have on the processor.
+fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, n: size, buffers: []Binding, sites: []string) -> Result[(), Error] {
+    if !d.core.int64 {
+        return Err(Error.Unsupported(why: f"{d.core.name} has no 64-bit integers (shaderInt64), and a kernel's index is a size: run it on gpu.cpu()"))
+    }
+    if n == 0 { return Ok(()) }
+    let groups = (n + 63) / 64
+    if groups > 65535 {
+        return Err(Error.Unsupported(why: f"{n} invocations are more than the 65535 workgroups of 64 a device is sure to run: split the dispatch"))
+    }
+    let status = d.zeroed[u32](4)?
+    let argbuf = d.zeroed[u8](nargs)?
+    unsafe {
+        discard memcpy(ffi.ptr_at[ffi.c_void](argbuf.data), ffi.as_void[u8](args), nargs as ffi.c_size_t)
+    }
+    let mut all = List[Binding]()
+    all.push(status.binding())
+    all.push(argbuf.binding())
+    for b in buffers { all.push(Binding{ raw: b.raw, bytes: b.bytes }) }
+    unsafe {
+        d.run_spirv(code, words, "main", groups as u32, ..all)?
+    }
+    let st = status.read()?
+    if st[0] != 0 {
+        let inv = ((st[3] as u64) << 32) | (st[2] as u64)
+        panic(f"{sites[st[1] as size - 1]}{inv}")
+    }
+    return Ok(())
+}
+
+// What run does on a Vulkan device with a kernel the compiler cannot
+// write SPIR-V for yet: why not.
+fn (d: Device) kernel_unsupported(why: string) -> Result[(), Error] {
+    return Err(Error.Unsupported(why: why.copy()))
 }
 
 /// Runs kernel, a function marked @kernel, n times, each invocation

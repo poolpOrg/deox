@@ -475,8 +475,9 @@ Each step stands alone, with its own test:
    library, and checks each file's machine and loader. The `android`
    job of `ci.yml` runs that test with the runner's NDK, starts an
    x86-64 emulator of API 29 from its SDK, and runs std's tests and the
-   examples' selftests there (`scripts/test.sh ci-job android`); it
-   reports without failing the workflow until it has been seen to pass.
+   examples' selftests there (`scripts/test.sh ci-job android`, then
+   `ci-job android-emulator`); it reports without failing the workflow
+   until it has been seen to pass.
 5. **`ios/arm64` and `iossimulator/arm64`.** The targets, the
    `xcrun` toolchain and its preflight, the runtime's iOS corners,
    `deox test` through `simctl`. Test: the tables of step 4; on the

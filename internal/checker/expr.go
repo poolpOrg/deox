@@ -474,6 +474,9 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		if sh := scaleHint(want, op.typ); sh != "" {
 			// f64[km] where f64[m] is wanted (docs/units.md).
 			hint = ": " + sh
+		} else if uh := unitOnlyHint(op, want); uh != "" {
+			// f64[m] for a C parameter that has none, or the reverse.
+			hint = "; " + uh
 		} else {
 			hint = floatHint(op, want)
 		}
@@ -1167,6 +1170,9 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if op := c.userOperator(e, e.X, nil, x.typ, "neg", before, want); op != nil {
 			return op
 		}
+		if types.IsRingParam(x.typ, false) && !types.IsNumeric(x.typ) {
+			return c.ringCall(e, e.X, nil, x.typ, "neg")
+		}
 		if !types.IsNumeric(x.typ) {
 			c.errorf(e.At, "cannot negate %s%s", x.typ, c.operatorHint(x.typ, "neg", "-"))
 		}
@@ -1256,6 +1262,9 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		if op := c.userOperator(e, e.X, []ast.Expr{e.Y}, x.typ, name, before, want); op != nil {
 			return op
 		}
+	}
+	if op, done := c.ringBinary(e, x, y); done {
+		return op
 	}
 	if e.Op == token.MUL || e.Op == token.QUO || e.Op == token.REM {
 		// v * k, k * v and v / k on a type with a scalar: a call of its
@@ -1899,6 +1908,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		}
 		if lim := c.typeLimit(x.typ, e); lim != nil {
 			return lim
+		}
+		if (e.Sel == "zero" || e.Sel == "one") && types.IsNumericMarker(x.typ) {
+			// A number's T.zero() and T.one(), which a ring asks of
+			// every type it takes (docs/operators.md).
+			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
 		}
 		if ok {
 			if m := n.Method(e.Sel); m != nil {
@@ -3059,6 +3073,8 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	switch callee.conv {
 	case "mmio_read", "mmio_write":
 		return c.mmioCall(callee, e)
+	case "zero", "one":
+		return c.numberUnit(callee, e)
 	case "from_bits":
 		return c.fromBits(callee, e)
 	case "bits()":

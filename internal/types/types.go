@@ -1626,7 +1626,29 @@ func hasMarker(tp *TypeParam, marker string) bool {
 // marker want: itself, and numeric for float, since every float type
 // is a number type.
 func MarkerImplies(has, want string) bool {
-	return has == want || has == "float" && want == "numeric"
+	switch has {
+	case "float":
+		return want == "float" || want == "numeric" || want == "ring" || want == "field"
+	case "numeric":
+		return want == "numeric" || want == "ring"
+	case "field":
+		return want == "field" || want == "ring"
+	}
+	return has == want
+}
+
+// IsRingParam reports whether t is a type parameter whose bounds give it
+// the ring operators, + - * and unary -, and T.zero() and T.one();
+// field says / as well (docs/operators.md).
+func IsRingParam(t Type, field bool) bool {
+	tp, ok := t.(*TypeParam)
+	if !ok {
+		return false
+	}
+	if field {
+		return hasMarker(tp, "field")
+	}
+	return hasMarker(tp, "ring")
 }
 
 // IsInterface reports whether t is an interface type and returns it.

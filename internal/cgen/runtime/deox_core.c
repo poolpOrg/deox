@@ -66,6 +66,48 @@ uint64_t dx_cpu_x86(void) {
 	return w;
 }
 
+/* The x86-64 level this CPU has, 1 to 4 (x86-64, -v2, -v3, -v4), and
+ * in *lacks the first feature of the next one it lacks. What a build
+ * for a level (deox build -cpu) checks before main, and what picks a
+ * @clones function's copy (docs/simd.md, steps 6 and 9). Built for the
+ * baseline, with its own cpuid: it runs before anything else knows
+ * what the CPU has. */
+#if defined(__x86_64__) && !defined(__TINYC__)
+__attribute__((target("arch=x86-64"))) int dx_cpu_x86_level(const char **lacks) {
+	uint32_t a, b, c, d, max, c1, b7 = 0, c81 = 0, xcr0 = 0;
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0), "c"(0));
+	max = a;
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c1), "=d"(d) : "a"(1), "c"(0));
+	if (max >= 7) __asm__ volatile("cpuid" : "=a"(a), "=b"(b7), "=c"(c), "=d"(d) : "a"(7), "c"(0));
+	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x80000000), "c"(0));
+	if (a >= 0x80000001) __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c81), "=d"(d) : "a"(0x80000001), "c"(0));
+	if (c1 & (1u << 27)) {
+		uint32_t hi;
+		__asm__ volatile("xgetbv" : "=a"(xcr0), "=d"(hi) : "c"(0));
+	}
+	/* Each level's features, after the last's; AVX's and AVX-512's
+	 * need the system to save their registers too (XCR0). */
+	struct { int level; const char *name; bool has; } need[] = {
+		{2, "cx16", c1 & (1u << 13)}, {2, "popcnt", c1 & (1u << 23)}, {2, "sse3", c1 & 1u},
+		{2, "ssse3", c1 & (1u << 9)}, {2, "sse4.1", c1 & (1u << 19)}, {2, "sse4.2", c1 & (1u << 20)},
+		{2, "lahf", c81 & 1u},
+		{3, "avx", (c1 & (1u << 28)) && (xcr0 & 6) == 6}, {3, "avx2", b7 & (1u << 5)},
+		{3, "bmi1", b7 & (1u << 3)}, {3, "bmi2", b7 & (1u << 8)}, {3, "f16c", c1 & (1u << 29)},
+		{3, "fma", c1 & (1u << 12)}, {3, "lzcnt", c81 & (1u << 5)}, {3, "movbe", c1 & (1u << 22)},
+		{4, "avx512f", (b7 & (1u << 16)) && (xcr0 & 0xe6) == 0xe6}, {4, "avx512bw", b7 & (1u << 30)},
+		{4, "avx512cd", b7 & (1u << 28)}, {4, "avx512dq", b7 & (1u << 17)}, {4, "avx512vl", b7 & (1u << 31)},
+	};
+	for (size_t i = 0; i < sizeof need / sizeof need[0]; i++) {
+		if (!need[i].has) {
+			if (lacks != NULL) *lacks = need[i].name;
+			return need[i].level - 1;
+		}
+	}
+	if (lacks != NULL) *lacks = NULL;
+	return 4;
+}
+#endif
+
 /* The fields of ID_AA64ISAR0_EL1: AES in bits 4 to 7 (2 with PMULL),
  * SHA1 in 8 to 11, SHA2 in 12 to 15 (2 with SHA512), SHA3 in 32 to 35. */
 uint64_t dx_cpu_arm64_isar0(uint64_t isar0) {
@@ -276,26 +318,46 @@ void dx_sb_push_int(dx_sb *sb, dx_int v) {
 	dx_sb_push_uint(sb, (dx_uint)v);
 }
 
-#if defined(DX_HAS_INT128)
+/* Nineteen digits at a time, the most a word holds. */
 void dx_sb_push_u128(dx_sb *sb, dx_u128 v) {
 	char tmp[40];
 	int i = sizeof tmp;
-	do {
-		tmp[--i] = (char)('0' + (int)(v % 10));
-		v /= 10;
-	} while (v != 0);
+	dx_u128 big = dx_u128_of_u64(UINT64_C(10000000000000000000));
+	for (;;) {
+		uint64_t chunk;
+		bool last = dx_u128_hi(v) == 0;
+		if (last) {
+			chunk = dx_u128_lo(v);
+		} else {
+			dx_u128 r = dx_u128_of_u64(0);
+#if defined(DX_HAS_INT128)
+			r = v % big;
+			v /= big;
+#else
+			v = dx_u128_divmod(v, big, &r);
+#endif
+			chunk = dx_u128_lo(r);
+		}
+		int n = 0;
+		do {
+			tmp[--i] = (char)('0' + (int)(chunk % 10));
+			chunk /= 10;
+			n++;
+		} while (chunk != 0);
+		if (last) break;
+		while (n++ < 19) tmp[--i] = '0';
+	}
 	dx_sb_push_bytes(sb, tmp + i, (dx_size)(sizeof tmp - (dx_size)i));
 }
 
 void dx_sb_push_i128(dx_sb *sb, dx_i128 v) {
-	if (v < 0) {
+	if (dx_i128_neg(v)) {
 		dx_sb_push_bytes(sb, "-", 1);
-		dx_sb_push_u128(sb, (dx_u128)0 - (dx_u128)v);
+		dx_sb_push_u128(sb, dx_u128_wneg(dx_u128_of_i128(v)));
 		return;
 	}
-	dx_sb_push_u128(sb, (dx_u128)v);
+	dx_sb_push_u128(sb, dx_u128_of_i128(v));
 }
-#endif
 
 void dx_sb_push_bool(dx_sb *sb, dx_bool v) {
 	dx_sb_push_cstr(sb, v ? "true" : "false");

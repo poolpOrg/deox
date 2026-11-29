@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native sanitizer android"
+other_jobs="prose native sanitizer android android-emulator"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -250,19 +250,18 @@ job_windows_cross() {
 }
 
 # The android targets (docs/mobile.md, step 4): every example built for
-# both with the NDK at $ANDROID_NDK_HOME, and, where adb reaches a device
-# or an emulator, std's tests and the examples' selftests run there for
-# android/amd64.
+# both with the NDK at $ANDROID_NDK_HOME.
 job_android() {
+	run_tests android '' ./cmd/deox -timeout 20m -run "$driver_android"
+}
+
+# std's tests and the examples' selftests for android/amd64, run on the
+# device or emulator adb reaches.
+job_android_emulator() {
 	local driver status=0 dir
-	run_tests android '' ./cmd/deox -timeout 20m -run "$driver_android" || status=1
 	if ! command -v adb > /dev/null 2>&1 || [ "$(adb get-state 2> /dev/null)" != device ]; then
-		if [ "$strict" -eq 1 ]; then
-			echo "adb reaches no device or emulator" >&2
-			return 1
-		fi
-		echo "adb reaches no device or emulator: the tests are built, not run"
-		return $status
+		echo "adb reaches no device or emulator" >&2
+		return 1
 	fi
 	driver=$(build_driver)
 	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
@@ -344,6 +343,7 @@ run_job() {
 	sanitizer) job_sanitizer ;;
 	native) job_native ;;
 	android) job_android ;;
+	android-emulator) job_android_emulator ;;
 	*)
 		echo "no job $1; the jobs are: $jobs $other_jobs" >&2
 		exit 2
