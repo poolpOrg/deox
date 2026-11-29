@@ -43,13 +43,14 @@ a scheduler.
 
 Non-goals, for the first version: tasks and channels in a freestanding
 build, a kernel written entirely in deoxlang (boot code and interrupt
-entry stay in assembly), and any target other than x86-64, arm64 and riscv64 (docs/targets.md).
+entry stay in assembly), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).
 
 ## The target
 
 A freestanding build is a target, as `windows/amd64` is: `-target
-none/amd64`, `-target none/arm64` and `-target none/riscv64`
-(docs/targets.md, step 3). `none` joins the systems of §8.5,
+none/amd64`, `-target none/arm64`, `-target none/riscv64`
+(docs/targets.md, step 3), and the 32-bit microcontrollers
+`-target none/arm` and `-target none/riscv32` (step 7). `none` joins the systems of §8.5,
 so that a file can be selected by its name (`page_none_amd64.dx`) or by
 `@build(os == "none")`, and every tool reads a package the same way for
 it.

@@ -4150,8 +4150,9 @@ and what stands before `_test` selects it like any other file:
 
 The systems are `darwin`, `linux`, `android`, `openbsd`, `freebsd`,
 `netbsd`, `windows`, `none` and `wasi`, the architectures `amd64`,
-`arm64`, `riscv64`, which pairs with `linux`, the BSDs and `none`, and
-`wasm32`, which pairs with `wasi` alone; `android` pairs with `amd64`
+`arm64`, `riscv64`, which pairs with `linux`, the BSDs and `none`,
+`arm` (a Cortex-M4) and `riscv32` (rv32imac), which pair with `none`
+alone, and `wasm32`, which pairs with `wasi` alone; `android` pairs with `amd64`
 and `arm64`. Any other word after an underscore is part of the file's
 name. `android` is Linux with Bionic for its C library, and is `linux`
 as well, as in Go: a `_linux` file builds for it, `@build(os ==
@@ -5260,6 +5261,7 @@ later steps.
   | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
   | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
+  | `none/arm`, `none/riscv32` | from `linux/amd64` (clang, lld, and the bare-metal gcc's libgcc for the host to link) | objects linked with a host of system calls and libgcc and run under qemu's user-mode emulation in CI by `TestFreestanding` (docs/targets.md, step 7) |
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
