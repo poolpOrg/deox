@@ -1,0 +1,34 @@
+// A task stays on its thread across a foreign call that lasted, even
+// when the monitor gave the call's proc to waiting work: what C keeps
+// per thread (OpenSSL's error queue, read by the call after the one
+// that failed) is still there at the next call (SPEC §6). gettid and
+// usleep are main_thread_linux_test.dx's.
+
+import "ffi"
+
+// Computes without parking for a while, so that runnable tasks wait in
+// the queues while the test's task is in C.
+fn busy(n: u64, done: own chan u64) {
+    let mut x: u64 = n
+    for i in 0..20000000 as u64 { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), i) }
+    done <- x
+}
+
+@test fn a_task_keeps_its_thread_after_a_long_foreign_call() {
+    let tasks = 64
+    let done = chan u64(tasks as size)
+    for i in 0..tasks { spawn busy(i as u64, done.copy()) }
+    let mut moved = 0
+    for _ in 0..10 {
+        let mut before = 0 as ffi.c_int
+        let mut after = 0 as ffi.c_int
+        unsafe {
+            before = gettid()
+            discard usleep(5000 as ffi.c_uint)
+            after = gettid()
+        }
+        if before != after { moved += 1 }
+    }
+    for _ in 0..tasks { discard <-done }
+    assert(moved == 0, f"the task changed threads after {moved} of 10 calls")
+}

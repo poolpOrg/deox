@@ -1,0 +1,31 @@
+// The CPU's instructions against the portable permutation (docs/
+// hwcrypto.md, step 7): the same state from the same state, again and
+// again. Where the CPU has none, or under DEOX_CPU=-sha3, keccak is the
+// portable permutation, and the comparison holds trivially.
+
+fn agree(seed: u64) {
+    let mut a = [25]Secret[u64]{}
+    let mut x = seed
+    for i in 0..25 as size {
+        x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+        a[i] = x
+    }
+    let mut b = a
+    for _ in 0..3 {
+        keccak(&a)
+        keccak_portable(&b)
+        for i in 0..25 as size {
+            assert(declassify(a[i]) == declassify(b[i]), f"lane {i} agrees")
+        }
+    }
+}
+
+@fuzz fn permutations_agree(data: string) {
+    let mut seed: u64 = 0
+    for i in 0..data.len() { seed = u64.wrapping_add(seed << 8 | seed >> 56, data[i] as u64) }
+    agree(seed)
+}
+
+@test fn permutations_agree_from_many_states() {
+    for s in 0..50 as u64 { agree(s) }
+}
