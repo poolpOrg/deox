@@ -2321,8 +2321,11 @@ converts. `task.context()` is a `context.Context` that is done when the
 current task's scope is cancelled or ends, with the scope's deadline,
 and `context.background()` outside a scope. `s.within_context(ctx)`
 cancels the scope when `ctx` is done, with `ctx`'s reason, and takes
-`ctx`'s deadline. Not built yet: the joins of a panic, and the users
-of std moved onto scopes (docs/scopes.md, steps 6 and 7).
+`ctx`'s deadline. A panic in the block unwinds the scope like any
+`with` (§7.6): its destructor cancels the children and waits for them
+before the frames above, which own what they borrowed, are unwound. A
+panic in a child ends the process, as any task's does. Not built yet:
+the users of std moved onto scopes (docs/scopes.md, step 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
