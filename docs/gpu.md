@@ -349,6 +349,39 @@ Each step stands alone, with its own test:
    runs it. Test: every error above in
    internal/checker/testdata/err/kernel.dx; saxpy and a histogram on
    `gpu.cpu()` in `TestPrograms`.
+
+   *Done.* internal/checker/kernel.go checks each `@kernel` once the
+   package's bodies are: the declaration (top-level, not generic, no
+   result, `i: size` first, plain values and buffers after it), the
+   race rules on its `mut []T` parameters, and, walking what it calls,
+   the subset, with every refusal at the operation and the kernel that
+   reaches it named; a function of another package is walked as well
+   and refused at the call, with its first reason. A call is allowed
+   to a function with a body that keeps the rules, to a builtin whose
+   signature holds only a kernel's values (`std/math`'s), and to the
+   atomics. A cycle is found by the walk's stack. `dev.run` is a
+   builtin method of `Device` that the checker types against a
+   signature made from the kernel's (`Info.KernelRuns`), so the borrow
+   rules are the ordinary ones: a buffer passed `&ys` and `ys` in one
+   dispatch is refused as any call refuses it. The C backend emits the
+   dispatch where it is written: `Device.kernel_start`, which a Vulkan
+   device answers with `Error.Unsupported` until step 4, and on
+   `gpu.cpu()` a loop calling the kernel with each buffer as a slice of
+   the host memory it is in; the LLVM backend leaves the function that
+   holds a dispatch to C, as it does an arena's `make`. `gpu.cpu()`'s
+   buffers are `calloc`ed, counted by `allocated` as a device's are,
+   and `run_spirv` on it is an `Error`. The atomics are ten generic
+   builtins, `atomic_add` to `atomic_store`, refused at the call on
+   anything but `u32` and `i32`; on the processor they are the plain
+   operations, wrapping. Tested by kernel.dx, which has every error
+   above and the ones the rules add, by kernels.dx in `TestPrograms`
+   (saxpy, called through `run` and directly, and a histogram of a
+   thousand values), skipped where there is no Vulkan loader to link,
+   which the C half of CI's backends job now installs, and by std/gpu's
+   tests of the atomics, of `cpu()`'s buffers and of both refusals.
+   Found on the way: the language spells a mutable borrow `&ys`, not
+   `&mut ys`, so the sketch's dispatches are written `dev.run(saxpy, 4,
+   2.0, xs, &ys)`, and a `[]T` parameter takes the buffer itself, `xs`.
 4. **internal/gpugen: integers and control flow.** Integer kernels,
    their checks and the status buffer, and the panic on the host.
    Test: each program of step 3 under lavapipe against `gpu.cpu()`,
