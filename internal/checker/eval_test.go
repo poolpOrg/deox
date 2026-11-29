@@ -3,6 +3,7 @@ package checker
 import (
 	"hash/crc32"
 	"hash/crc64"
+	"math"
 	"strings"
 	"testing"
 
@@ -400,5 +401,48 @@ fn main() {}
 		if v.Bits != w {
 			t.Errorf("%s = %d, want %d", name, v.Bits, w)
 		}
+	}
+}
+
+// TestEvalParseFloat: strings.parse_float of a decimal text at build
+// time, the double nearest it as the runtime's parser rounds, and None
+// for a text that is no number; other syntaxes are the running
+// program's.
+func TestEvalParseFloat(t *testing.T) {
+	vals, why, _ := evalAll(t, `import "strings"
+
+fn bits(s: string) -> f64 {
+    return strings.parse_float(s) or return 99.0
+}
+
+let a: f64 = bits("0.1")
+let b: f64 = bits("-2.5e10")
+let c: f64 = bits(".5")
+let d: f64 = bits("5.")
+let e: f64 = bits("2.2250738585072011e-308")
+let f: f64 = bits("1e")
+let g: f64 = bits("1..2")
+let h: f64 = bits("0x1p3")
+
+fn main() {}
+`)
+	want := map[string]float64{"a": 0.1, "b": -2.5e10, "c": 0.5, "d": 5, "e": 2.2250738585072011e-308}
+	for name, w := range want {
+		v := vals[name]
+		if v == nil {
+			t.Errorf("%s is not computed: %v", name, why[name])
+			continue
+		}
+		if v.Bits != math.Float64bits(w) {
+			t.Errorf("%s = %#x, want %#x", name, v.Bits, math.Float64bits(w))
+		}
+	}
+	for _, name := range []string{"f", "g"} {
+		if v := vals[name]; v == nil || v.Bits != math.Float64bits(99) {
+			t.Errorf("%s: want None, got %v (%v)", name, v, why[name])
+		}
+	}
+	if vals["h"] != nil || why["h"] == nil || !strings.Contains(why["h"].Msg, "only a decimal text is") {
+		t.Errorf("h: want refused as not decimal, got %v (%v)", vals["h"], why["h"])
 	}
 }

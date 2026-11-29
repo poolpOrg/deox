@@ -1754,7 +1754,9 @@ and `string` a string literal. The name is reserved, as `drop` is: a
 `from_literal` of another shape is an error at its declaration, which
 names the four; it must be `pub` for literals outside its package, and
 `E` has a `message()`, which is what a literal the type refuses
-reports. A constant of the wrong kind, `1.5` where a `literal.Integer`
+reports. A generic type declares it once, `fn Complex[T].from_literal`,
+and each instance converts its literals with `T` bound to its argument.
+A constant of the wrong kind, `1.5` where a `literal.Integer`
 is taken or `1 / 3` where a `literal.Decimal` is, is refused at the
 literal. A type with no `from_literal` is refused with the hint to
 declare one.
