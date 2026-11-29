@@ -27,7 +27,9 @@ var coreUndefined = map[string]bool{
 // freestanding build can be made of it (docs/freestanding.md). Every C
 // compiler this machine has is tried, and clang for arm64 as well, and
 // what the object leaves undefined must be the core's hooks and what
-// the compiler itself calls.
+// the compiler itself calls. Each compiler builds it once more with
+// DX_NO_INT128 and __int128 made a name nothing declares, as a 32-bit
+// target's compiler would (docs/targets.md, step 5).
 func TestCoreIsFreestanding(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"deox_core.h", "deox_core.c"} {
@@ -39,15 +41,18 @@ func TestCoreIsFreestanding(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	type build struct{ cc, target string }
+	type build struct {
+		cc, target string
+		no128      bool
+	}
 	var builds []build
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err == nil {
-			builds = append(builds, build{cc, ""})
+			builds = append(builds, build{cc, "", false}, build{cc, "", true})
 		}
 	}
 	if _, err := exec.LookPath("clang"); err == nil {
-		builds = append(builds, build{"clang", "aarch64-unknown-none"}, build{"clang", "x86_64-unknown-none"})
+		builds = append(builds, build{"clang", "aarch64-unknown-none", false}, build{"clang", "x86_64-unknown-none", false})
 	}
 	if len(builds) == 0 {
 		t.Skip("no C compiler")
@@ -57,8 +62,14 @@ func TestCoreIsFreestanding(t *testing.T) {
 		if b.target != "" {
 			name += "/" + b.target
 		}
+		if b.no128 {
+			name += "/no-int128"
+		}
 		t.Run(name, func(t *testing.T) {
 			var args []string
+			if b.no128 {
+				args = append(args, "-DDX_NO_INT128", "-D__int128=dx_no_int128")
+			}
 			if b.target != "" {
 				args = append(args, "--target="+b.target)
 				// A clang built without that backend cannot be asked.
