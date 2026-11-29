@@ -1,0 +1,162 @@
+// RFC 3394's and RFC 5649's examples, round trips at every length, and
+// what an unwrap refuses.
+import "encoding/hex"
+import "strings"
+
+fn unhex(s: string) -> string {
+    return hex.decode(s) or panic("hex")
+}
+
+// KEK, key data, wrapped: RFC 3394, 4.1 to 4.6.
+let rfc3394: [6]string = [
+    "000102030405060708090A0B0C0D0E0F 00112233445566778899AABBCCDDEEFF 1FA68B0A8112B447AEF34BD8FB5A7B829D3E862371D2CFE5",
+    "000102030405060708090A0B0C0D0E0F1011121314151617 00112233445566778899AABBCCDDEEFF 96778B25AE6CA435F92B5B97C050AED2468AB8A17AD84E5D",
+    "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F 00112233445566778899AABBCCDDEEFF 64E8C3F9CE0F5BA263E9777905818A2A93C8191E7D6E8AE7",
+    "000102030405060708090A0B0C0D0E0F1011121314151617 00112233445566778899AABBCCDDEEFF0001020304050607 031D33264E15D33268F24EC260743EDCE1C6C7DDEE725A936BA814915C6762D2",
+    "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F 00112233445566778899AABBCCDDEEFF0001020304050607 A8F9BC1612C68B3FF6E6F4FBE30E71E4769C8B80A32CB8958CD5D17D6B254DA1",
+    "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F 00112233445566778899AABBCCDDEEFF000102030405060708090A0B0C0D0E0F 28C9F404C4B810F4CBCCB35CFB87F8263F5786E2D80ED326CBC7F0E71A99F43BFB988B9B7A02DD21",
+]
+
+// The same for RFC 5649, 6.
+let rfc5649: [2]string = [
+    "5840df6e29b02af1ab493b705bf16ea1ae8338f4dcc176a8 c37b7e6492584340bed12207808941155068f738 138bdeaa9b8fa7fc61f97742e72248ee5ae6ae5360d1ae6a5f54f373fa543b6a",
+    "5840df6e29b02af1ab493b705bf16ea1ae8338f4dcc176a8 466f7250617369 afbeb0f07dfbf5419200f2ccb50bb24f",
+]
+
+@test fn rfc_3394_examples() {
+    for line in rfc3394 {
+        let f = strings.split(line, " ")
+        let kek = unhex(f[0])
+        let key = unhex(f[1])
+        let want = unhex(f[2])
+        assert((wrap(kek, key) or "") == want, f"wrap of {f[1]}")
+        assert((unwrap(kek, want) or "") == key, f"unwrap of {f[2]}")
+    }
+}
+
+@test fn rfc_5649_examples() {
+    for line in rfc5649 {
+        let f = strings.split(line, " ")
+        let kek = unhex(f[0])
+        let key = unhex(f[1])
+        let want = unhex(f[2])
+        assert((wrap_pad(kek, key) or "") == want, f"wrap_pad of {f[1]}")
+        assert((unwrap_pad(kek, want) or "") == key, f"unwrap_pad of {f[2]}")
+    }
+}
+
+fn noise(seed: u64, n: size) -> string {
+    let mut sb = strbuf()
+    let mut x = seed
+    for _ in 0..n {
+        x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+        sb.push_byte(u8.truncate(x >> 56))
+    }
+    return sb.into_string()
+}
+
+fn integrity(r: Result[string, Error]) -> bool {
+    return match r {
+        Err(Integrity) => true
+        _              => false
+    }
+}
+
+fn flip(s: string, bit: size) -> string {
+    let mut b = strbuf()
+    for i in 0..s.len() {
+        let x = if i == bit / 8 { s[i] ^ u8.truncate(1 << (bit % 8)) } else { s[i] }
+        b.push_byte(x)
+    }
+    return b.into_string()
+}
+
+@test fn round_trips_and_refusals() {
+    let sizes: [3]size = [16, 24, 32]
+    for kl in sizes {
+        let kek = noise(kl as u64, kl)
+        let other = noise(kl as u64 + 100, kl)
+        for len in 1..70 as size {
+            let secret = noise(len as u64, len)
+            let p = wrap_pad(kek, secret) or panic("wrap_pad")
+            assert(p.len() == (len + 7) / 8 * 8 + 8, f"wrap_pad of {len} bytes is {p.len()}")
+            assert((unwrap_pad(kek, p) or "") == secret, f"unwrap_pad of {len} bytes")
+            assert(integrity(unwrap_pad(other, p)), "another key refuses it")
+            for bit in [0, 63, 64, 8 * p.len() - 1] {
+                assert(integrity(unwrap_pad(kek, flip(p, bit as size))), f"a bit flipped at {bit} is refused")
+            }
+            if len >= 16 && len % 8 == 0 {
+                let w = wrap(kek, secret) or panic("wrap")
+                assert(w.len() == len + 8, "wrap adds 8 bytes")
+                assert((unwrap(kek, w) or "") == secret, f"unwrap of {len} bytes")
+                assert(integrity(unwrap(other, w)), "another key refuses it")
+                assert(integrity(unwrap(kek, flip(w, 8 * w.len() - 1))), "a bit flipped is refused")
+                // Each form refuses the other's.
+                assert(integrity(unwrap_pad(kek, w)), "unwrap_pad refuses what wrap made")
+                assert(integrity(unwrap(kek, p)), "unwrap refuses what wrap_pad made")
+            }
+        }
+    }
+}
+
+fn input_length(r: Result[string, Error]) -> bool {
+    return match r {
+        Err(InputLength(_)) => true
+        _                   => false
+    }
+}
+
+@test fn lengths_that_are_refused() {
+    let kek = noise(1, 16)
+    assert(input_length(wrap(kek, noise(2, 8))), "wrap of one block")
+    assert(input_length(wrap(kek, noise(2, 17))), "wrap of 17 bytes")
+    assert(input_length(wrap_pad(kek, "")), "wrap_pad of nothing")
+    assert(input_length(unwrap(kek, noise(3, 16))), "unwrap of two blocks")
+    assert(input_length(unwrap(kek, noise(3, 25))), "unwrap of 25 bytes")
+    assert(input_length(unwrap_pad(kek, noise(3, 8))), "unwrap_pad of one block")
+    let bad_key = match wrap(noise(4, 15), noise(2, 16)) {
+        Err(KeyLength(got)) => got == 15
+        _                   => false
+    }
+    assert(bad_key, "a key-encryption key of 15 bytes")
+    // A padded value whose length is out of range, made by hand: the
+    // alternative initial value with a length of 9 over one block.
+    let c = cipher(kek) or panic("key")
+    let (hi, lo) = block(c, (aiv << 32) | 9, 0, false)
+    let mut forged = strbuf()
+    for i in 0..8 as u64 { forged.push_byte(u8.truncate(hi >> (56 - 8 * i))) }
+    for i in 0..8 as u64 { forged.push_byte(u8.truncate(lo >> (56 - 8 * i))) }
+    assert(integrity(unwrap_pad(kek, forged.into_string())), "a length past the block is refused")
+    let (hi2, lo2) = block(c, (aiv << 32) | 3, 0x6162_6300_0000_0001, false)
+    let mut padded = strbuf()
+    for i in 0..8 as u64 { padded.push_byte(u8.truncate(hi2 >> (56 - 8 * i))) }
+    for i in 0..8 as u64 { padded.push_byte(u8.truncate(lo2 >> (56 - 8 * i))) }
+    assert(integrity(unwrap_pad(kek, padded.into_string())), "padding that is not zeros is refused")
+}
+
+// The time of an unwrap does not depend on the wrapped value, which is
+// refused almost always and accepted, by chance, never (deox test -ct);
+// nor that of a wrap on the key.
+@ct_test(24)
+fn unwrap_takes_the_same_time_whatever_the_input(wrapped: string) -> Result[(), Error] {
+    discard unwrap("a key of sixteen", wrapped)
+    return Ok
+}
+
+@ct_test(24)
+fn unwrap_pad_takes_the_same_time_whatever_the_input(wrapped: string) -> Result[(), Error] {
+    discard unwrap_pad("a key of sixteen", wrapped)
+    return Ok
+}
+
+@ct_test(32)
+fn wrap_takes_the_same_time_whatever_the_key(key: string) -> Result[(), Error] {
+    discard wrap("a key of sixteen", key)?
+    return Ok
+}
+
+@ct_test(20)
+fn wrap_pad_takes_the_same_time_whatever_the_secret(secret: string) -> Result[(), Error] {
+    discard wrap_pad("a key of sixteen", secret)?
+    return Ok
+}
