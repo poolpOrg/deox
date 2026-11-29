@@ -1,6 +1,6 @@
 # Dataframes: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 8 of "How it would be
 built" are done; their *Done* paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -505,19 +505,151 @@ Each step stands alone, with its own test:
 4. **The kernels over `Simd`.** Test: the same results as step 3's,
    bit for bit for float sums, under both backends and the portable
    form; a benchmark against the loop by hand.
+
+   *Done.* std/frame/kernels.dx. `+ - *` on `I64`, `+ - * /` on
+   `F64`, and the comparisons on `I64`, `F64` and `Time` load four
+   lanes at a time as `Simd[i64, 4]` and `Simd[f64, 4]`, with the tail
+   one value at a time; a comparison's mask goes into the result's
+   bitmap four bits at a time through `bits()`. Integer lanes use
+   `checked_add` and its kin, and a chunk that overflows is done again
+   a value at a time, so that a null's slot, whose zero can overflow
+   (`0 - i64.min`), is skipped and the first row that does is the one
+   reported. Validity is the two bitmaps `&`ed a word at a time, a
+   view's words shifted into place, and a column with no nulls carries
+   none; the slots of the nulls are zeroed after. `Dec` has no lanes,
+   `i128` being wider than any, so its kernel is a loop over the
+   coefficients scaled to the result's scale, with no `Decimal` per
+   row. `I64 / I64` stays scalar, as no target divides integer lanes.
+   `filter` gathers each column a type at a time. `sum_f64` adds in
+   the order the Expressions section fixes, from `-0.0` so that a sum
+   of negative zeros keeps its sign, and `sum_i64` falls back to 128
+   bits when the lanes overflow and the sum does not; step 5's
+   aggregates call them. Tested by kernels_test.dx: every kernel over
+   203 rows with nulls, and over views that start off a word and off
+   a lane, against the loop over the rows (floats bit for bit); a
+   null that would overflow; a sum whose sequential and fixed orders
+   differ, against the fixed order written by hand; under both
+   backends. `deox test` builds std with the vector form, so the
+   portable form is the one docs/simd.md's `TestSimdLowerings` holds
+   to the same bits. The benchmarks there, `add_i64_frame` against
+   `add_i64_by_hand` and `sum_f64_kernel` against `sum_f64_by_hand`,
+   put the kernels at or below the loop by hand.
 5. **`sort`, `group_by` and the aggregates.** Test: against a `Map`
    and a sort over `rows`; the order of groups the same under every
    `DEOX_HASH_SEED`; `mean_dec` rounding.
+
+   *Done.* std/frame/group.dx. The aggregates are expressions,
+   `count`, `sum`, `min`, `max`, `mean`, `mean_dec`, `first`, `last`
+   and `n_unique` on any `Expr`, and `agg` takes each one alone or
+   aliased, of any expression over the frame; outside `agg`, and
+   inside another aggregate, one is `Mistyped` with where to write it.
+   A group is found without comparing keys: each key column's values
+   are numbered by a `Map` of the column's type, which hashes with
+   std's keyed hash (an `F64` by its bits, `-0.0` as `0.0` and one
+   NaN), a null numbered 0, and the numbers of the keys of a row by a
+   `Map` of pairs, one key after another. The groups are then numbered
+   by their first row, which is the order they come out in, the key
+   columns first and the aggregates after. With no keys, the frame is
+   one group. `count` counts the values that are not null, `sum` and
+   `mean` skip the nulls and are null for none, an `I64` or `Dec` sum
+   that does not fit is `Overflow` at the group's row, and the float
+   sums are step 4's `sum_f64`. `mean` of a `Dec` is refused with the
+   `mean_dec` call to write, which sums exactly and rounds once. `min`
+   and `max` skip the nulls, and a NaN unless there is nothing else,
+   and refuse a `Bool`; `first` and `last` are the group's first and
+   last rows, null or not; `n_unique` counts a null and a NaN as one
+   value each. `sort(keys, descending: false, nulls_last: true)` is
+   the prelude's stable sort of the row numbers, then a gather; a
+   float NaN comes after every number, `-0.0` and `0.0` tie, `false`
+   before `true`, text bytewise, and the nulls go where `nulls_last`
+   says whichever the direction. Tested by group_test.dx: every
+   aggregate over 120 trades against the same sums in a `Map` and the
+   group order against the first rows, two keys with null and NaN
+   keys, `mean_dec` half even and half up on a tie, sums of nothing
+   and an overflow, every error message, and `sort` on several keys,
+   both directions and both null placements against the prelude's
+   sort of the rows; under both backends, and the same under
+   `DEOX_HASH_SEED` 1, 2 and 77.
 6. **`join`.** Test: each `how` against nested loops over `rows`,
    duplicate keys on both sides, null keys (which match nothing, as in
    SQL), the `_right` suffix.
+
+   *Done.* std/frame/join.dx. `join(other, on, how: How.Inner)` asks
+   for key columns of one type on both sides, a `Dec` of one scale,
+   and refuses another with the `with_column` cast that fixes it. The
+   keys of both frames are numbered together, as `group_by` numbers
+   them (`ids_of` now takes several columns of one type), a key that
+   is null in any column numbered 0 and matching nothing; the table
+   is `other`'s rows by number, in order, and this frame's rows are
+   walked in order, so the rows come in this frame's order and, for
+   each, in `other`'s. `Inner` and `Left` keep this frame's columns
+   and then `other`'s that are not keys, a name that is taken getting
+   `_right` (and `Duplicate` when that is taken too), with nulls for an
+   unmatched row of `Left`; `Semi` and `Anti` keep this frame's rows
+   that match and those that do not, once each. Tested by
+   join_test.dx: each `how` against nested loops over the rows of two
+   frames with keys repeated on both sides and null keys on both, a
+   join on two keys, and every error; under both backends.
 7. **CSV and frames:** `read_csv`, `read_csv_infer`, `write_csv`.
    Test: inference on each kind of column, a decimal column never read
    as `F64`, a file of a million rows read without a `string` per
    value (counted by the allocator's statistics).
+
+   *Done.* std/frame/csv.dx, and `csv.Record` with
+   `Reader.read_record`, which reads a record into one string and the
+   offsets of its fields, `field(i)` borrowing each, where `read`
+   makes a string per field; `read` and `read_record` share the code
+   that finds a record and counts its fields. `read_csv(src, schema,
+   delimiter: ',')` takes the header and then a record at a time into
+   it, each field parsed or pushed into its column's buffers, so a
+   `Str` column is filled without a string per value; the columns are
+   the schema's, by name and in its order, others left out. An empty
+   field is a null. A `Dec` of scale 0, as `schema[T]` gives, takes the
+   largest scale of its values, the values read before a longer one
+   gaining zeros; one of another scale refuses a value with more
+   digits, with the `round_dec` to write. `read_csv_infer(src, rows:
+   1000)` guesses from the first rows as the CSV section says, a
+   column of empty fields `Str` and a bool mixed with anything `Str`,
+   and refuses a later row that does not fit with the rows it saw and
+   the edit. `to_csv` and `write_csv(dst)` write a header and a record
+   a row, a float in the shortest of 15, 16 and 17 digits that reads
+   back as itself, an instant as `csv.encode` writes a Date, a null as
+   an empty field; `write_csv` a thousand rows at a time. A field that
+   does not fit is `Unreadable`, with its line and column. Tested by
+   frame's csv_test.dx: a struct with commas, quotes, line ends,
+   nulls, floats to the last bit and instants through `to_csv`,
+   `write_csv` and `read_csv` and back, inference on each kind, money
+   read as a `Dec` and never an `F64`, the rows inference did not see,
+   every error, a delimiter, and 100 000 rows; and by csv_test.dx,
+   whose every case also runs through `read_record`, whole and a byte
+   at a time. std has no count of the allocations a program makes, so
+   "without a string per value" is held by `read_record`'s
+   construction, not by a test that counts them.
 8. **`compress/snappy`.** Test: the format's own test vectors, a
    round trip under fuzzing, and against Python's `snappy` where
    present.
+
+   *Done.* std/compress/snappy: `encode`, `decode`, `decode_max`,
+   `decoded_len` and `max_encoded_len`, over the block format, which
+   is what Parquet stores; the framing format of .sz files is left out,
+   since nothing reads it yet. The decoder reads the stated length
+   first and refuses one past its cap, 1 GiB by default, before it
+   allocates, and every element after it: literals of every length
+   form, copies with 1-, 2- and 4-byte offsets, overlapping ones as
+   repeats, and an error that names its byte for a copy at offset zero
+   or before the start, more or less data than stated, and an input
+   that ends inside an element. The encoder is the reference's method:
+   blocks of 64 KiB, a table of 16 384 hashes of four bytes, the steps
+   growing while nothing matches, matches cut into copies of at most
+   64 bytes. Tested by snappy_test.dx: blocks written by hand from the
+   format's description, each element and length form, a 1-byte
+   offset with its high bits in the tag, every error, round trips of
+   runs, noise, words across blocks and short repeats within
+   `max_encoded_len`, and two fuzz targets, `decode_never_panics` and
+   `encode_round_trips`, under both backends. Python's `snappy` is not
+   on the machines the tests run on, so there is no comparison with
+   it; step 9's files written by pyarrow are the check against another
+   encoder.
 9. **`encoding/parquet`, reading,** and `frame.read_parquet`. Test:
    files written by pyarrow for every type, encoding and codec above,
    kept in testdata with the script that made them; a nested schema

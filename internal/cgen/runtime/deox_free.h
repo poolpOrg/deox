@@ -169,8 +169,20 @@ typedef struct dx_task_closure {
 	void (*fn)(void *);
 	void (*drop)(void *);
 } dx_task_closure;
-void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope);
-dx_atomic *dx_task_scope(void);
+typedef struct dx_scope dx_scope;
+dx_scope *dx_scope_new(dx_size stop_elem);
+bool dx_scope_cancel(dx_scope *s, int reason);
+int dx_scope_reason(dx_scope *s);
+int64_t dx_scope_deadline(dx_scope *s);
+void dx_scope_shorten(dx_scope *s, int64_t at_ns);
+void dx_scope_end(dx_scope *s);
+dx_chan *dx_scope_stop(dx_scope *s);
+dx_scope *dx_scope_copy(dx_scope *s);
+void dx_scope_share(dx_scope *s);
+void dx_scope_drop(dx_scope *s);
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope);
+dx_scope *dx_task_scope(void);
+dx_chan *dx_task_stop(void);
 #else
 /* A channel, in a signature only: a target with no tasks makes none, so
  * one is never there to copy or drop, and making one panics. */

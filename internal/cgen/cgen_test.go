@@ -142,6 +142,7 @@ func TestPrograms(t *testing.T) {
 		wantErr   string // exact stderr, when set
 		args      []string
 		libcrypto bool // the program links libcrypto, and is skipped without it
+		vulkan    bool // the program imports gpu, which links the Vulkan loader, and is skipped without it
 	}{
 		{
 			file:    "guards.dx",
@@ -696,6 +697,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "  good: done\ngood: example.org:8080, 5 retries\n  defaults: done\ndefaults: localhost:80, 3 retries\n  bad port: giving up\n  bad port: done\nbad port: error: loading bad port: 80a is not a number\n  big port: giving up\n  big port: done\nbig port: error: loading big port: 99999 is above 65535\n  no port: giving up\n  no port: done\nno port: error: loading no port: port is required\n  typo: giving up\n  typo: done\ntypo: error: loading typo: unknown key prot\n  junk: giving up\n  junk: done\njunk: error: loading junk: line 2: expected key=value\nport= => a number: no digits\nhost=h / port=1 => ok, port 1\n= => unknown key \"\"\nhost => syntax on line 1\nanswer 42\nsum before the bad cell: 10\n  last: done\nlast: ::1:22, 3 retries\n",
 		},
 		{
+			file:    "target.dx",
+			dir:     "../../examples",
+			args:    []string{"2026", "2027"},
+			wantOut: "# TARGET, the euro's settlement calendar, written by examples/target.dx\ncalendar TARGET\nweekend sat sun\ncovers 2026-01-01 2027-12-31\n2026-01-01 New Year's Day\n2026-04-03 Good Friday\n2026-04-06 Easter Monday\n2026-05-01 Labour Day\n2026-12-25 Christmas Day\n2026-12-26 Christmas Holiday\n2027-01-01 New Year's Day\n2027-03-26 Good Friday\n2027-03-29 Easter Monday\n2027-05-01 Labour Day\n2027-12-25 Christmas Day\n2027-12-26 Christmas Holiday\n# 12 holidays from 2026-01-01 to 2027-12-31\n",
+		},
+		{
 			file:    "shapes.dx",
 			dir:     "../../examples",
 			wantOut: "norm 5.0\nscaled norm 10.0\nas a tuple (6.0, 8.0)\nsquares: total 11.25\nlargest: square of area 6.25\ncircle of area 3.14\nrect of area 6.00\nsquare rect of area 4.00\nnothing of area 0.00\nfigures: total 13.14\nthe largest figure is angular\ntriangle of area 6.00\nsquare: 9.00\ncircle: 12.57\ntriangle: 6.00\nall: total 27.57\nof no squares: total 0.00, no largest\n",
@@ -715,6 +722,30 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "bytelit.dx",
 			wantOut: "lower space lower space zero other backslash \n2 120 120 true true true 66 1\ntrue false 233 97 122\n",
+		},
+		{
+			// One body generic over a ring or a field, over the
+			// built-in numbers, bigint.Int and a rational.
+			file:    "rings.dx",
+			wantOut: "123 5.25 99999999999999999999\n4 -0.25 -2 15\n0 1 1 2\n1 3\n-4 9/2\n",
+		},
+		{
+			file:      "rings.dx",
+			args:      []string{"trap"},
+			wantOut:   "123 5.25 99999999999999999999\n4 -0.25 -2 15\n0 1 1 2\n1 3\n-4 9/2\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in *",
+		},
+		{
+			// x ** y on integers, floats and a type with pow.
+			file:    "powop.dx",
+			wantOut: "1024 -27 -27 18 36 -8 -8\n243 true 1 true\ntrue true true 3\n2.25 1024\n1 4 true\nbase\nexponent\n32\n",
+		},
+		{
+			file:      "powop.dx",
+			args:      []string{"trap"},
+			wantExit:  -1,
+			wantPanic: "integer overflow in pow",
 		},
 		{
 			// The named integer powers at every width's boundary, the
@@ -1218,6 +1249,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
 		},
 		{
+			file:      "gradstale.dx",
+			wantOut:   "[3 3]\n",
+			wantExit:  -1,
+			wantPanic: "mul of a Var of a node rewind(mark) dropped: make it again after the rewind",
+		},
+		{
+			file:    "tensorkernels.dx",
+			wantOut: tensorKernelsWant,
+		},
+		{
 			file:    "matchtypeparam.dx",
 			wantOut: "f32 1.5\na signed integer, 7\na signed integer, -2\nanother number, 3.25\nanother number, 9\n1.5 2.5 20 14\n8 0 0\ni64 pair summing to 42\nsome pair\n",
 		},
@@ -1374,6 +1415,11 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "kernels.dx",
+			vulkan:  true,
+			wantOut: "cpu\n 3 6 9 12 1\n1.5 1\n 100 100 100 100 100 100 100 100 100 100 = 1000\n4080 bytes\n",
+		},
+		{
 			file:     "ownership.dx",
 			files:    map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"},
 			wantOut:  "5 5 5 5 x x\nline one\n\n",
@@ -1388,6 +1434,9 @@ func TestPrograms(t *testing.T) {
 			t.Parallel()
 			if tc.libcrypto && !haveLibcrypto(t) {
 				t.Skip("the program binds libcrypto and this machine has none to link")
+			}
+			if tc.vulkan && !haveLibrary(t, "vulkan") {
+				t.Skip("the program imports gpu, which links the Vulkan loader, and this machine has none")
 			}
 			srcDir := tc.dir
 			if srcDir == "" {
@@ -1763,6 +1812,10 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/panicflags.dx", must: true},
 		{file: "../checker/testdata/ok/tuplematch.dx", must: true},
 		{file: "../checker/testdata/ok/intops.dx", must: true},
+		{file: "../checker/testdata/ok/rings.dx", must: true},
+		{file: "../checker/testdata/ok/rings.dx", args: []string{"trap"}, must: true},
+		{file: "../checker/testdata/ok/powop.dx", must: true},
+		{file: "../checker/testdata/ok/powop.dx", args: []string{"trap"}, must: true},
 		{file: "../checker/testdata/ok/powers.dx", must: true},
 		{file: "../checker/testdata/ok/powers.dx", args: []string{"i8"}, must: true},
 		{file: "../checker/testdata/ok/powers.dx", args: []string{"i16"}, must: true},
@@ -1781,6 +1834,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/constparam.dx", must: true},
 		{file: "../checker/testdata/ok/numericparam.dx", must: true},
 		{file: "../checker/testdata/ok/matchtypeparam.dx", must: true},
+		{file: "../checker/testdata/ok/tensorkernels.dx", must: true},
 		{file: "../checker/testdata/ok/boolint.dx", must: true},
 		{file: "../checker/testdata/ok/typename.dx", must: true},
 		{file: "../checker/testdata/ok/wide128.dx", must: true},

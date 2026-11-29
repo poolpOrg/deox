@@ -430,12 +430,74 @@ Each step stands alone, with its own test:
    multiples of the width, under both backends, under arm64's qemu and
    in the portable form of `TestSimdLowerings`; a benchmark in bench/
    against the step 2 loop and against C at `-O2`.
+
+   *Done.* std/tensor/kernels.dx holds them, and `matmul`, `sum`,
+   `max` and `softmax` take them through `match type T`. A dot product
+   keeps one vector of lanes, lane `l` summing with `fma` the products
+   at `l`, `l + N` and so on, reduces it as `reduce_sum`'s tree of
+   adjacent pairs, and adds the tail's products in order with `fma`
+   (a one-lane `Simd[f32, 1]` for `f32`, since `math.fma` is `f64`'s).
+   `matmul` transposes `b` once, so that a column is a row; computes
+   four columns of a row at a time, each in its own vector, which reads
+   the row once for four and leaves each element's order as `dot`'s;
+   takes 64 columns to a block; and above `m * k * n` of 2^21 splits the
+   rows into at most 16 parts across a task scope, which shares the
+   operands through one `ref` and copies nothing per task
+   (kernels_tasks.dx; on `os = "none"`, which has no tasks,
+   kernels_flat.dx computes the rows in one pass). `sum` is
+   the same with `+`; `max` takes the lanes' max and then one lane's
+   with each element of the tail, so a NaN is passed over and `-0.0`
+   is below `0.0` on every target, where the scalar `max` keeps the
+   first of equals and a NaN at the front; `softmax` along the last
+   axis takes `max` and `sum` of each line and divides in lanes, the
+   exponentials alone in `f64` until there is a vector `exp`. Along
+   another axis, and for every other `T`, the step 2 loops remain;
+   `exp`, `log`, `tanh` and `sqrt` compute in `f64` as before. Tested
+   by std/tensor/kernels_test.dx, each kernel bit for bit against a
+   scalar loop written in that order, for sizes on either side of the
+   lanes, for products past a block, of rows not a multiple of four,
+   by a vector, of no rows or columns, and one split across tasks, a
+   NaN and signed zeros in `max`; by ok/tensorkernels.dx, checksums of
+   the bits of each kernel, under `TestPrograms`, `TestLLVMBackend`,
+   both forms of `TestSimdLowerings` and, in `TestCrossBuildRuns`, the
+   other architecture's qemu against this one's. bench/matmul times a
+   512 by 512 product: on a ten-core arm64 Mac the kernel takes 12 ms,
+   the step 2 loop, which a tensor of a named `f32` still takes, 1.6 s,
+   and C's i-k-j loop at `-O2` 106 ms; at 1024, 284 ms against C's
+   3.5 s. SPEC §8.2 says which operations are in lanes.
 5. **`std/tensor/grad`.** The tape, `param`, `input`, `mark`,
    `rewind`, the operations above with their backward rules, `custom`,
    `backward`, `grad` and `step_sgd`. Test: every operation's gradient
    against central differences in `f64`; a two-layer network that
    learns XOR from a fixed seed (`std/math/random`) in a set number of
    steps; a stale `Var` and one of another tape panic.
+
+   *Done.* std/tensor/grad is the package, with every name above and
+   `scale`, `neg`, `sub` and `div`; std/tensor gains `randn(shape,
+   &rng)`, which the example above uses. What building it settled: a
+   `Var` holds the tape's identity, its node's index and the epoch the
+   node was made in, which `rewind` ends, so a `Var` of a dropped node
+   is caught even when a new node has taken its index; the identities
+   come from a package-level `sync.AtomicInt`, the one way std has to
+   count across tapes, so the package is not built for `os = "none"`
+   (internal/checker/none_test.go lists it); `cross_entropy(logits,
+   labels)` takes the class of each row as a `[]size`, PyTorch's
+   convention, its rule softmax less one-hot over the rows; `sum`,
+   `mean`, `mse` and `cross_entropy` give a tensor of shape `[]`, and
+   `backward` refuses a loss of more than one element, naming
+   `g.sum(x)` or `g.mean(x)`; a parameter the loss does not reach gets
+   a gradient of zeros, so `step_sgd` and `grad` need no case for it;
+   and the panic of a misused `Var` is two messages, one for another
+   tape and one for a dropped node, each naming the operation. Tested
+   by std/tensor/grad/grad_test.dx: every operation's gradient against
+   central differences in `f64`, through a weighted sum so that each
+   element has a gradient of its own, a value used twice, a custom
+   operation and a chain of them; a network of 8 tanh units that
+   learns XOR from `random.seed(42)` in 2000 steps of SGD; a
+   parameter the loss does not reach; a rewind that keeps the
+   parameters; and the messages of the refusals, read from the
+   function that makes them. ok/gradstale.dx, under `TestPrograms`, is
+   a program that dies of a stale `Var`. SPEC §8.2 lists the package.
 6. **`f16` and `bf16` elements**, after #79: `Tensor[f16]` and
    `Tensor[bf16]` as storage, `to[f32]()` and back, and the kernels
    converting a block of lanes at a time. Test: round trips over every

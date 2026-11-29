@@ -1,0 +1,99 @@
+// amd64's intrinsics against FIPS 197 and against Intel's definitions
+// of the instructions, written lane by lane (the SDM's pseudocode, lane
+// 0 the register's low bits).
+
+@cpu("aes") fn aes_holds() {
+    let zero = Simd[u8, 16].splat(0)
+    assert(aesenc(start1, key1) == start2, "the first round of FIPS 197's AES-128")
+    assert(aesenclast(start10, key10) == cipher, "the last round, without MixColumns")
+    assert(aesdeclast(aesenclast(plain, zero), zero) == plain, "aesdeclast undoes aesenclast")
+    assert(aesimc(aesenc(plain, zero)) == aesenclast(plain, zero), "aesimc undoes MixColumns")
+    assert(aesdec(start2, zero) == aesimc(aesdeclast(start2, zero)), "aesdec is aesdeclast and then InvMixColumns")
+    assert(aesimc(mixed) == unmixed, "InvMixColumns of a column")
+    // The key schedule's first step for 00 01 ... 0f: SubWord of words 1
+    // and 3, and each rotated and xored with the round constant.
+    let assist = block("f26b6fc56a6fc5f2fed7ab76d6ab76fe")
+    assert(aeskeygenassist(key0, 0x01) == assist, "aeskeygenassist of FIPS 197's key")
+}
+
+@test fn aes_rounds() {
+    if aes() { aes_holds() }
+}
+
+@cpu("clmul") fn clmul_holds() {
+    for i in 0 as u64..16 {
+        let a = dwords(2 * i)
+        let b = dwords(2 * i + 1)
+        assert(clmul64(a, b, 0x00) == clmul_model(a[0], b[0]), "clmul64 0x00 is a[0] * b[0]")
+        assert(clmul64(a, b, 0x01) == clmul_model(a[1], b[0]), "clmul64 0x01 is a[1] * b[0]")
+        assert(clmul64(a, b, 0x10) == clmul_model(a[0], b[1]), "clmul64 0x10 is a[0] * b[1]")
+        assert(clmul64(a, b, 0x11) == clmul_model(a[1], b[1]), "clmul64 0x11 is a[1] * b[1]")
+    }
+}
+
+@test fn carry_less_products() {
+    if clmul() { clmul_holds() }
+}
+
+// SHA256RNDS2: two rounds on a, b, e and f in abef's lanes 3, 2, 1 and
+// 0, c, d, g and h in cdgh's, with wk's lanes 0 and 1.
+fn sha256_two(cdgh: Simd[u32, 4], abef: Simd[u32, 4], wk: Simd[u32, 4]) -> Simd[u32, 4] {
+    let mut s: [8]u32 = [abef[3], abef[2], cdgh[3], cdgh[2], abef[1], abef[0], cdgh[1], cdgh[0]]
+    for i in 0 as size..2 {
+        let t = add(add(add(s[7], big1(s[4])), ch(s[4], s[5], s[6])), wk[i])
+        let a = add(add(t, big0(s[0])), maj(s[0], s[1], s[2]))
+        s = [a, s[0], s[1], s[2], add(s[3], t), s[4], s[5], s[6]]
+    }
+    return w4(s[5], s[4], s[1], s[0])
+}
+
+@cpu("sha2") fn sha2_holds() {
+    for i in 0 as u64..16 {
+        let a = words(3 * i)
+        let b = words(3 * i + 1)
+        let wk = words(3 * i + 2)
+        assert(sha256rnds2(a, b, wk) == sha256_two(a, b, wk), "sha256rnds2 is two rounds")
+        assert(sha256msg1(a, b) == w4(add(a[0], small0(a[1])), add(a[1], small0(a[2])), add(a[2], small0(a[3])), add(a[3], small0(b[0]))), "sha256msg1 is w[i] + σ0(w[i + 1])")
+        let w16 = add(a[0], small1(b[2]))
+        let w17 = add(a[1], small1(b[3]))
+        assert(sha256msg2(a, b) == w4(w16, w17, add(a[2], small1(w16)), add(a[3], small1(w17))), "sha256msg2 adds σ1(w[i - 2])")
+    }
+}
+
+@test fn sha256_rounds_and_schedule() {
+    if sha2() { sha2_holds() }
+}
+
+// SHA1RNDS4: four rounds of one group on a, b, c and d in abcd's lanes
+// 3 to 0, with the message words in we's lanes 3 to 0, e already added
+// to the first.
+fn sha1_four(group: u8, abcd: Simd[u32, 4], we: Simd[u32, 4]) -> Simd[u32, 4] {
+    let mut s: [5]u32 = [abcd[3], abcd[2], abcd[1], abcd[0], 0]
+    for i in 0 as size..4 {
+        let a = add(add(add(add(sha1f(group, s[1], s[2], s[3]), rotl(s[0], 5)), we[3 - i]), s[4]), sha1k(group))
+        s = [a, s[0], rotl(s[1], 30), s[2], s[3]]
+    }
+    return w4(s[3], s[2], s[1], s[0])
+}
+
+@cpu("sha1") fn sha1_holds() {
+    for i in 0 as u64..16 {
+        let a = words(2 * i)
+        let b = words(2 * i + 1)
+        assert(sha1rnds4(a, b, 0) == sha1_four(0, a, b), "sha1rnds4 0 is four rounds of choose")
+        assert(sha1rnds4(a, b, 1) == sha1_four(1, a, b), "sha1rnds4 1 is four rounds of parity")
+        assert(sha1rnds4(a, b, 2) == sha1_four(2, a, b), "sha1rnds4 2 is four rounds of majority")
+        assert(sha1rnds4(a, b, 3) == sha1_four(3, a, b), "sha1rnds4 3 is four rounds of parity")
+        assert(sha1nexte(a, b) == w4(b[0], b[1], b[2], add(b[3], rotl(a[3], 30))), "sha1nexte adds a's lane 3, rotated")
+        assert(sha1msg1(a, b) == w4(b[2] ^ a[0], b[3] ^ a[1], a[0] ^ a[2], a[1] ^ a[3]), "sha1msg1 xors w[i] and w[i + 2]")
+        let w16 = rotl(a[3] ^ b[2], 1)
+        let w17 = rotl(a[2] ^ b[1], 1)
+        let w18 = rotl(a[1] ^ b[0], 1)
+        let w19 = rotl(a[0] ^ w16, 1)
+        assert(sha1msg2(a, b) == w4(w19, w18, w17, w16), "sha1msg2 xors w[i - 3] and rotates by 1")
+    }
+}
+
+@test fn sha1_rounds_and_schedule() {
+    if sha1() { sha1_holds() }
+}

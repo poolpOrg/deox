@@ -21,6 +21,10 @@ uint64_t dx_cpu_word(void) {
 	return w & ~DX_CPU_READ;
 }
 
+void dx_cpu_need(uint64_t mask, const char *msg) {
+	if ((dx_cpu_word() & mask) != mask) dx_panic_cstr(msg);
+}
+
 #if defined(__x86_64__)
 static void dx_cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
 	__asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(sub));
@@ -102,6 +106,24 @@ dx_string dx_str_from(const char *data, dx_size len) {
  * not catch it, its message written so. */
 char *dx_js_alloc(int32_t n) __attribute__((export_name("dx_js_alloc")));
 char *dx_js_alloc(int32_t n) { return dx_strbuf_alloc((dx_size)n)->data; }
+
+int dx_js_depth;
+
+static dx_string dx_js_held;
+
+char *dx_js_ret(dx_string s) {
+	dx_js_held = s;
+	return (char *)dx_str_data(s);
+}
+
+int32_t dx_js_ret_len(void) __attribute__((export_name("dx_js_ret_len")));
+int32_t dx_js_ret_len(void) { return (int32_t)dx_js_held.len; }
+
+void dx_js_ret_free(void) __attribute__((export_name("dx_js_ret_free")));
+void dx_js_ret_free(void) {
+	if (dx_js_held.buf != NULL) dx_str_drop(dx_js_held);
+	dx_js_held = (dx_string){ 0 };
+}
 
 __attribute__((noreturn)) void dx_js_panic(char *msg) __attribute__((export_name("dx_js_panic")));
 __attribute__((noreturn)) void dx_js_panic(char *msg) {
@@ -254,6 +276,7 @@ void dx_sb_push_int(dx_sb *sb, dx_int v) {
 	dx_sb_push_uint(sb, (dx_uint)v);
 }
 
+#if defined(DX_HAS_INT128)
 void dx_sb_push_u128(dx_sb *sb, dx_u128 v) {
 	char tmp[40];
 	int i = sizeof tmp;
@@ -272,6 +295,7 @@ void dx_sb_push_i128(dx_sb *sb, dx_i128 v) {
 	}
 	dx_sb_push_u128(sb, (dx_u128)v);
 }
+#endif
 
 void dx_sb_push_bool(dx_sb *sb, dx_bool v) {
 	dx_sb_push_cstr(sb, v ? "true" : "false");

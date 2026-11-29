@@ -90,7 +90,9 @@ func (g *Gen) seedExports() {
 			if !ok || d.Func == nil || d.Func.Sig == nil {
 				continue
 			}
-			if name := exportName(fd.Attrs); name != "" {
+			if name, ok := g.info.JSExports[d.Func]; ok {
+				g.jsExport(g.instance(d.Func, nil), name)
+			} else if name := exportName(fd.Attrs); name != "" {
 				g.exportFunc(g.instance(d.Func, nil), name, fd.Attrs, g.info.Effects[d.Func]&checker.NoBlock != 0)
 			}
 		}
@@ -198,7 +200,7 @@ func (g *Gen) unalignedC(t types.Type) string {
 // alignment, and the C compiler knows better. The struct's layout is
 // the same in both units, which the C unit asserts.
 func (g *Gen) llKeepsInC(fn *types.Func) bool {
-	if fnAttr(fn, "section") || fnAttr(fn, "export") {
+	if fnAttr(fn, "section") || fnAttr(fn, "export") || g.cpuFeatures(fn) != 0 {
 		return true
 	}
 	if g.packedFns == nil {

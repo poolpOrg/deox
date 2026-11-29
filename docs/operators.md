@@ -449,12 +449,68 @@ Each step stands alone, with its own test:
    idempotent on it, `a**p` refused with its fix, `math.pow` called
    for floats under `mathsame.dx`, `x ** 100` on `bigint.Int` equal to
    `x.pow(100)`.
+
+   *Done.* The lexer reads `**` as one token, `token.POW`, and the
+   parser makes it the two stars it was where a type or an operand
+   begins (`splitPow` in internal/parser), so `**T`, `**mut T` and
+   `**pp` read as before; a unit's `s**2` takes the token. In an
+   expression `**` binds tighter than `*` and looser than `as` and the
+   prefix operators, and `parsePow` refuses `-x ** 2` (and `~x ** 2`)
+   and `a ** b ** c` with the parentheses to write, quoting the source.
+   `power` in internal/checker/power.go checks `x ** y` as a call
+   recorded in `OpCalls`: on an integer `T.pow(x, y)`, checked by
+   `intOp`, so it traps and is computed as step 4 built it; on two
+   floats of one type a `CallBuiltin` "pow", which both backends
+   compile as a call of the library's `pow` or `powf` (`powf` joins
+   `libmCalls`); on a type with `fn (x: T) pow(n: u64) -> T` the call
+   `x.pow(n)`. A constant base takes the type wanted of it. A signed
+   exponent, floats of two types, an `f16`, a unit, a secret, a `pow`
+   of another shape or none, and `x ** p` with a pointer `p` (which
+   asks for `x * *p`) are each refused. Tested by `TestOperators` in
+   internal/lexer, `TestPower` and `TestMessages` in internal/parser,
+   `TestTreeIsFormatted` over the new files, ok/powop.dx under both
+   backends (integers, floats, a `Mod7` with `pow`, the order of the
+   operands, a trap), `mathsame.dx` with `**` beside `math.pow`,
+   `powers_and_roots` in std/math/bigint (`x ** 100 == x.pow(100)`),
+   err/powop.dx, and the tree-sitter corpus. SPEC §4.3 and SYNTAX.md
+   §14 say the rule.
 6. **`ring` and `field`.** The markers in internal/types/types.go and
    `implements` in internal/checker/checker.go, `zero` and `one` on the
    built-in numbers, and the C generator's choice per instance.
    `bigint.Int` gains `Int.zero()` and `Int.one()`. Test: `horner` over
    `int`, `f64` and `bigint.Int`; `Decimal` refused with its message; a
    `numeric` parameter passed to a `ring` one.
+
+   *Done.* `ring` and `field` are markers of the universe
+   (internal/checker/checker.go), `MarkerImplies` makes `numeric` a
+   `ring` and `float` a `field`, and `notRing` in
+   internal/checker/ring.go is what `implements` asks of a type
+   argument: a number without a unit or a secret (a field only if it
+   is a float), or a type with `add`, `sub`, `mul`, `neg` (and `div`)
+   in the operator's shape and `fn T.zero() -> T` and `fn T.one() ->
+   T`, each missing piece named, and a fallible `add` with the message
+   above. In a body bounded by `ring` and not `numeric`, `ringBinary`
+   checks `a + b`, `a - b`, `a * b` and `a / b` (for a field) on two
+   `T`, the unary `-` and the compound assignments, which stmt.go
+   writes out, and records the call `a.add(b)` in `RingCalls`, with no
+   method yet; a literal, `/` on a ring and `%` are refused. `T.zero()`
+   and `T.one()` are a `StaticRef` (static.go), and on a number type
+   `int.zero()` is the constant (`numberUnit`, through `Erased`). The C
+   generator compiles each instance: the built-in operator and the
+   constant where `T` is a number, and where it is a type of the
+   program's own the call, whose method `methodInstance` finds on the
+   type (`ringCall` and `numberStatic` in internal/cgen/reflect.go).
+   `bigint.Int` gains `Int.zero()` and `Int.one()`; `rational.Rational`
+   had them. Tested by ok/rings.dx under both backends, `horner` over
+   `int`, `f64` and `bigint.Int`, `solve2` over `f64` and exactly over
+   rationals, a `numeric` parameter passed on to a `ring` one, and a
+   trap of `i64`'s `*` inside the ring body; and by err/rings.dx
+   (`Decimal`, `int` as a field, a type without `add` or without
+   `zero`, a string, a unit, a literal, `/` on a ring, `%`, an unbounded
+   parameter passed on). SPEC §3.1 and §11.1 and SYNTAX.md say the
+   rule. A type's `div` is taken as a field's division whatever it
+   rounds to, so `bigint.Int`, whose `div` truncates, is a `field` by
+   this rule; see the open questions.
 7. **`std/math/rational` and `std/math/complex`**, a field over
    `bigint.Int` and a field over `f64` with `scale` by `f64`. Test: a
    generic Gaussian elimination solving the same systems exactly over
@@ -477,6 +533,11 @@ Each step stands alone, with its own test:
   reading its target twice.
 - **Returned mutable borrows beyond `index_mut`.** The rule is general;
   a `get_mut` that returns `borrow mut Option[V]` is the next candidate.
+- **A user type's `div` as a field's.** By the rule of step 6 a type
+  with `div` is a field, and `bigint.Int` has one, which truncates: an
+  algorithm correct over a field gives wrong answers over it, as over
+  `int`, which the markers refuse. A field could ask for a method only
+  a field has (`inv`, or `recip`), or a type could say so.
 - **Small integers in ring code.** `T.one() + T.one()` is how `2` is
   written; a `T.from_int(n)` would be shorter and is one more function
   every ring must have.

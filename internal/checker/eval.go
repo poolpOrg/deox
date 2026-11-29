@@ -322,6 +322,29 @@ func (ev *evaluator) global(v *types.Var) (*Value, *EvalError) {
 	return g.val, g.err
 }
 
+// EvalExpr evaluates e, an expression of the program info is the check
+// of, within steps, where locals holds the values of the local
+// variables it may read: the fast path of `deox repl` (docs/repl.md).
+// What the evaluator cannot compute is an error, as for a package-level
+// value.
+func EvalExpr(info *Info, e ast.Expr, locals map[*types.Var]*Value, steps int64) (*Value, *EvalError) {
+	ev := newEvaluator(info)
+	ev.maxSteps = steps
+	vars := map[*types.Var]*Value{}
+	for v, x := range locals {
+		vars[v] = x
+	}
+	ev.frames = []*evalFrame{{vars: vars, at: e.Pos()}}
+	val := ev.expr(e, info.Types[e])
+	if ev.err == nil && ev.ctl != ctlNone {
+		ev.fail(e, "the expression leaves")
+	}
+	if ev.err != nil {
+		return nil, ev.err
+	}
+	return val, nil
+}
+
 // callsAny reports whether e is a call of a function or a method, with
 // a body or not.
 func (ev *evaluator) callsAny(e ast.Expr) bool {

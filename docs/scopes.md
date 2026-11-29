@@ -1,8 +1,8 @@
 # Structured concurrency: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
-how it is tested; steps 3 to 7 are not implemented. The scope's spawn, first
+how it is tested; steps 5 to 7 are not implemented. The scope's spawn, first
 sketched as `s.spawn(f)`, is built as `s.start(f)`, since `spawn` is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -443,12 +443,112 @@ Each step stands alone, with its own test:
    Test: a child parked in each of receive, send, select, sleep,
    accept and read is woken by a sibling's error; `pipe`'s benchmark
    outside any scope is unchanged, and inside one is measured.
+
+   *Done.* A scope's shared part holds a stop channel beside its flag,
+   and the task that sets the flag, a failing child or the destructor,
+   closes it. `launch` hands it to `dx_spawn_scoped`, and the task
+   carries it (`dx_task.stop`, in `deox.c` and `deox_tasks.c`) and
+   drops it when its closure has returned. No `dx_scope` struct and no
+   list of parked children were needed: a closed channel already
+   readies every task waiting on it, so each park site that finds its
+   task's `stop` set waits on it too, as `time.sleep_or` waits on its
+   channel beside the timer. `dx_select_in` is the select with one more
+   receive, judged after every case so that what is ready still wins;
+   a receive or a send that would park goes through it with its one
+   case, a stop yielding `None` or dropping the sent value with the
+   channel's own drop; `dx_select` adds the stop unless a case receives
+   from it (`task.done()`, a new builtin returning the task's stop, or
+   outside a scope a channel never closed), and when the stop fires
+   takes the first receive, or with only sends the first send, whose
+   value it drops: the checker holds that a `select` without `default`
+   takes an arm, so one always does. A `select` with no case still
+   waits for ever. `dx_sleep_ns` in a scope and `dx_sleep_or` wait on
+   the timer and up to two channels (`dx_sleep_on`); on WebAssembly
+   they poll both every millisecond, as `sleep_or` did. The I/O waits
+   (`dx_wait_fd_or`, `dx_stop_fired`, the name lookup, and UDP's
+   `send_to` and `recv_from`, which had no stop at all) take the task's
+   stop when the call has none of its own, so they return `ECANCELED`,
+   which is `io.Error.Cancelled`; a stop set by `set_stop` or
+   `dial_until` replaces the scope's rather than joining it. The name
+   lookup and the select helper the runtime itself uses go through
+   `dx_select_in`, so the runtime's own waits are not cut short by a
+   scope they did not ask for. Outside a scope the cost is the load of
+   `stop` at a receive, a send, a select or a sleep that parks, and at
+   an I/O wait without a stop. Tested by std/task's
+   `a_failing_task_wakes_its_parked_siblings` (seven children parked in
+   a receive, a send of a string, a select's first receive, a select's
+   `task.done()` arm, a select of one send, `time.sleep` and
+   `time.sleep_or` for a minute each, all back within milliseconds of a
+   sibling's error, the dropped strings clean under AddressSanitizer),
+   under both backends and the simulated scheduler; `outside_a_scope_nothing_is_cancelled`
+   now also holds that `task.done()` is open and a sleep runs its time;
+   and std/net's `a_scope_stops_accept_and_read` (an accept and a read
+   on a connection, neither with a stop channel, cancelled by a
+   sibling). There is no `pipe` benchmark in the tree; the channel
+   ping-pong of `bench/tasks` (200,000 round trips, one worker) is the
+   measure. On a machine under a load average near two hundred, its
+   CPU time outside a scope was the same before and after within the
+   noise, and the same ping-pong between two children of a scope took
+   0.05 s of CPU against 0.03 s: every park there locks the stop
+   channel too and waits on two queues.
 4. **Deadlines and nesting.** `within`, the inherited deadline, the
    scope tree, `task.context()` and `within_context`. Test: nested
    scopes cancelled from the root, a deadline ending an `sql` query
    through `task.context()`, no task left behind
    (`TestTimeoutsLeaveNothing` in `cmd/deox/sched_test.go` is the
    model).
+
+   *Done.* The runtime has its `dx_scope` now, in `deox.c` and
+   `deox_tasks.c`: a node with the reason it was cancelled (1 for
+   `Cancelled`, 2 for `DeadlineExceeded`), its deadline in Unix
+   nanoseconds, its stop channel and its links in the tree, all under
+   one lock. It takes the place of step 1's flag and step 3's channel
+   in `dx_task`, which keeps `stop` as a cached field so that a park
+   still makes one load. `Scope[E].new()` makes the node under the
+   current task's own node, inheriting its deadline, and cancelled at
+   once if that one is. A cancel walks the subtree from the node down
+   under the lock, closing each stop, with no task to propagate it, and
+   the first cancel of a node is the one that wins, which is how the
+   first error is elected. `wait` and the destructor end the node once
+   the children have: it leaves the tree and its stop is closed, which
+   releases whatever was waiting on it. std/task sees the node as an
+   opaque `Node`, like `sync.WaitGroup`. A deadline is kept by a task
+   rather than an entry of the runtime's own: `s.within(d)` shortens
+   the node's deadline and spawns one task, which sleeps on the timer
+   heap with `time.sleep_or(d, stop)` and cancels with
+   `DeadlineExceeded` unless the scope ends first. That keeps the timer
+   thread, the simulator's timers and the WebAssembly sleepers as they
+   are. The scope counts those tasks, and `wait` returns only once they
+   have ended, so a deadline that is called off leaves nothing asleep.
+   `wait` returns the first child's error, or else, for a scope that
+   its deadline or its parent cancelled, `DeadlineExceeded` or
+   `Cancelled` converted into `E` by `lift`, a builtin that makes the
+   conversion `?` would. Step 2's check that `task.Error` lifts into
+   `E` is what makes it total. `check()` now tells the two reasons
+   apart. `s.within_context(ctx)` takes `ctx`'s deadline and spawns
+   one counted task that cancels the scope when `ctx` is done, with
+   `ctx`'s reason. `task.context()` is `context.background()` outside a
+   scope. Inside one it is a context with the scope's deadline, plus a
+   task that cancels it when the scope is cancelled, or ends, so
+   nothing of it outlives the scope. A deadline is left to the
+   context's own timer, so that it reports `DeadlineExceeded`.
+   Tested by std/task's tests, under both backends, three seeds of
+   the simulated scheduler and AddressSanitizer:
+   - two children each wait on an inner scope of three parked tasks,
+     and a third child's error at the root wakes all six, each inner
+     `wait` returning `Cancelled`;
+   - a scope made in an already cancelled scope is cancelled;
+   - a deadline wakes three parked tasks and `wait` returns
+     `DeadlineExceeded`, not before;
+   - an inner scope shortens an hour's deadline to ten milliseconds,
+     and another inherits its outer scope's;
+   - two thousand scopes with an hour's deadline end at once;
+   - `task.context()` and `within_context` bridge both ways, with a
+     cancelled context and one whose deadline passes.
+
+   And by std/database/sql's `a_scope_deadline_ends_a_query`: a query
+   of a million rows, read through `task.context()` in a child, stops
+   at its scope's twenty-millisecond deadline, cancelled.
 5. **Borrowing.** The capture rule, the cross-child exclusivity, the
    share walk at spawn and at join, pointers in the environment in both
    backends (`emitThunk`, `llvm2.go`'s `spawnStmt`). Test:

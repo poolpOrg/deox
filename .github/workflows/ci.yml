@@ -194,6 +194,14 @@ jobs:
           node --version
           clang-20 --version
           ls "$WASI_SYSROOT/lib"
+      # TestWebBrowser drives examples/web in a headless Chromium: the
+      # runner image's Google Chrome, which the test then requires
+      # rather than skips without.
+      - name: A headless browser
+        run: |
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          "$chrome" --version
+          echo "DEOX_BROWSER=$chrome" >> "$GITHUB_ENV"
       - run: scripts/test.sh ci-job driver
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -215,12 +223,13 @@ jobs:
           # tests. gcc and clang; OpenSSL's headers and its command,
           # gzip, b3sum and the zone database as references; the other
           # compressors, curl, nghttp2, protoc and SQLite for the
-          # interop tests; valgrind; python3.
+          # interop tests; valgrind; python3; the Vulkan loader, which
+          # a program that imports gpu links.
           - half: c
             packages: >-
               gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
               zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
-              libsqlite3-dev valgrind protobuf-compiler
+              libsqlite3-dev valgrind protobuf-compiler libvulkan-dev
           # The LLVM half is the same programs under the LLVM backend,
           # compared with the C backend's, then the standard library's
           # tests and every example and tutorial program built by it.
@@ -308,6 +317,45 @@ jobs:
           path: test-*.log
           retention-days: 7
 
+  sdl:
+    name: SDL3 (the main thread, the game)
+    if: ${{ github.ref_name == 'ci' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: sdl
+      - uses: ./.github/actions/apt
+        with:
+          name: sdl
+          packages: gcc clang cmake
+      # Ubuntu 24.04 has no SDL3: a pinned release is built, and kept
+      # until the script that builds it changes.
+      - name: Restore SDL3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sdl3
+          key: sdl3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-sdl3.sh') }}
+      - name: Build SDL3
+        run: |
+          scripts/ci-sdl3.sh "$RUNNER_TEMP/sdl3"
+          {
+            echo "CPATH=$RUNNER_TEMP/sdl3/include"
+            echo "LIBRARY_PATH=$RUNNER_TEMP/sdl3/lib"
+            echo "LD_LIBRARY_PATH=$RUNNER_TEMP/sdl3/lib"
+          } >> "$GITHUB_ENV"
+      - run: scripts/test.sh ci-job sdl
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-sdl-log
+          path: test-*.log
+          retention-days: 7
+
   macos:
     name: macOS (build, check, std tests, selftests)
     # Billed at a multiple of a Linux minute: runs for a push to the
@@ -370,12 +418,21 @@ jobs:
       - name: The examples' selftests
         if: ${{ !cancelled() }}
         run: scripts/selftests.sh ./deox 2>&1 | tee selftests-macos.log
+      - name: SDL3's main thread and the game, in Cocoa windows
+        # Homebrew's SDL3, which the tests find under its prefix. Here
+        # the window is a real Cocoa one, which AppKit takes on the
+        # first thread only (docs/games.md).
+        if: ${{ !cancelled() }}
+        run: |
+          brew install sdl3
+          scripts/test.sh ci-job sdl
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-macos-log
           path: |
             test-macos.log
+            test-sdl.log
             selftests-macos.log
           retention-days: 7
 
@@ -604,6 +661,67 @@ jobs:
             selftests-windows.log
           retention-days: 7
 
+  android:
+    name: Android (builds, and the tests in an emulator)
+    # docs/mobile.md, step 4: every example built for android/arm64 and
+    # android/amd64 with the NDK the runner's image carries
+    # ($ANDROID_NDK_HOME), then std's tests and the examples' selftests
+    # run in an x86-64 emulator of API 29 from the image's SDK
+    # ($ANDROID_HOME). It reports without failing the workflow until it
+    # has been seen to pass, as the macOS and FreeBSD jobs once did.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: android
+      - name: What is installed
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          ls "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+      - run: scripts/test.sh ci-job android
+      - name: Start an x86-64 emulator
+        env:
+          # avdmanager and the emulator look for the AVD in different
+          # places unless told the one.
+          ANDROID_AVD_HOME: /home/runner/.android/avd
+        run: |
+          set -eu
+          # The emulator wants /dev/kvm, which the runner's user may not open.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-29;default;x86_64"
+          yes | "$sdk/sdkmanager" --licenses > /dev/null || true
+          "$sdk/sdkmanager" platform-tools emulator "$image" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd -n deox -k "$image" --force
+          nohup "$ANDROID_HOME/emulator/emulator" -avd deox -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          ls "$ANDROID_AVD_HOME"
+          timeout 600 "$adb" wait-for-device
+          for _ in $(seq 120); do
+            [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break
+            sleep 5
+          done
+          "$adb" shell getprop sys.boot_completed
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - run: scripts/test.sh ci-job android-emulator
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-android-log
+          path: |
+            test-*.log
+            selftests-android.log
+            emulator.log
+          retention-days: 7
+
   linux-arm64:
     name: Linux arm64 (all but the driver and the backends)
     # GitHub hosts arm64 Linux runners for public repositories. While
@@ -642,7 +760,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [lint, fast, driver, backends, macos, windows-cross, windows, linux-arm64]
+    needs: [lint, fast, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
