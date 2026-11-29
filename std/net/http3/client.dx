@@ -1,0 +1,201 @@
+// The client's end: a connection that any number of tasks send
+// requests over, each on a stream of its own.
+
+@build(os != "none" && os != "wasi")
+
+import "io"
+import "net/http"
+import "net/quic"
+import "strings"
+
+/// A client's HTTP/3 connection. It copies and crosses tasks; every
+/// copy is the same connection.
+pub struct ClientConn {
+    conn: quic.Conn
+    lim: Limits
+    p: Peer
+}
+
+/// Dials an HTTP/3 server at "host:port": cfg's ALPN is alpn() when it
+/// names none.
+pub fn dial(addr: string, cfg: own quic.ClientConfig) -> Result[ClientConn, Error] {
+    let mut c = cfg
+    if c.alpn.len() == 0 { c.alpn = alpn() }
+    let conn = match quic.dial(addr, c) {
+        Ok(conn) => conn
+        Err(e)   => return Err(Error.Quic(err: e))
+    }
+    return connect(conn)
+}
+
+/// HTTP/3 over a connection whose handshake agreed on h3.
+pub fn connect(conn: own quic.Conn) -> Result[ClientConn, Error] {
+    let lim = limits()
+    let p = peer(lim)
+    match start(conn, lim, false, p.copy()) {
+        Ok(_)  => { }
+        Err(e) => return Err(Error.Quic(err: e))
+    }
+    return Ok(ClientConn{ conn: conn, lim: lim, p: p })
+}
+
+/// Closes the connection, with H3_NO_ERROR.
+pub fn (cc: ClientConn) close() {
+    cc.conn.close(h3_no_error, "")
+}
+
+/// Sends a request and waits for its response, whole: its status,
+/// headers, body and trailers. Interim responses are passed over. A
+/// request on a connection the server is going away from fails with
+/// Reset(H3_REQUEST_REJECTED) without being sent.
+pub fn (cc: ClientConn) send(req: http.Request) -> Result[http.Response, Error] {
+    if cc.p.goaway.load() >= 0 { return Err(Error.Reset(code: h3_request_rejected, reason: "the server is going away")) }
+    let mut s = match cc.conn.open_stream() {
+        Ok(s)  => s
+        Err(e) => return Err(Error.Quic(err: e))
+    }
+    let mut fields = List[Field]()
+    fields.push(Field{ name: ":method", value: req.method.copy() })
+    fields.push(Field{ name: ":scheme", value: if req.url.scheme.len() > 0 { req.url.scheme.copy() } else { "https" } })
+    let authority = req.headers.get("Host") or req.url.host_port()
+    fields.push(Field{ name: ":authority", value: authority })
+    fields.push(Field{ name: ":path", value: req.url.request_uri() })
+    regular_fields(&fields, req.headers)
+    if req.body.len() > 0 && !req.headers.contains("Content-Length") { fields.push(Field{ name: "content-length", value: f"{req.body.len()}" }) }
+    let mut out = strbuf()
+    put_frame(&out, frame_headers, cc.p.q.encode(fields))
+    put_data(&out, req.body)
+    match s.write(out.into_string()) {
+        Ok(_)  => { }
+        Err(e) => return Err(read_failure(e))
+    }
+    s.close_write()
+    let id = s.id()
+    let mut f = frames(s)
+    let largest = if cc.lim.max_field_section > cc.lim.http.max_body { cc.lim.max_field_section } else { cc.lim.http.max_body }
+    // The final response's HEADERS, after any interim one.
+    let mut status = 0
+    let mut final_head: Option[Head] = None
+    loop {
+        let (kind, payload) = match f.next(largest + 16) {
+            Ok(n)            => match own n {
+                Some(x) => x
+                None    => return Err(Error.Protocol(code: h3_request_incomplete, reason: "a stream that ends before its response"))
+            }
+            Err((code, why)) => return Err(cc.failed(&f, code, why))
+        }
+        if kind == frame_headers {
+            let fields = match cc.p.q.decode(cc.conn, id, payload, cc.lim.max_field_section) {
+                Ok(fs)   => fs
+                Err(why) => {
+                    cc.conn.close(qpack_decompression_failed, why)
+                    return Err(Error.Protocol(code: qpack_decompression_failed, reason: why))
+                }
+            }
+            let hd = match read_head(fields, " :status ", cc.lim.http.max_headers) {
+                Ok(h)    => h
+                Err(why) => {
+                    abandon(&f, h3_message_error)
+                    return Err(Error.Protocol(code: h3_message_error, reason: why))
+                }
+            }
+            let code_seen = status_of(hd.get(":status") or "")
+            if code_seen < 100 || code_seen == 101 {
+                abandon(&f, h3_message_error)
+                return Err(Error.Protocol(code: h3_message_error, reason: "a response without a valid status"))
+            }
+            let st = status_of(hd.get(":status") or "")
+            if st >= 200 {
+                status = st
+                final_head = Some(hd)
+                break
+            }
+            continue
+        }
+        if kind == frame_data || kind == frame_settings || kind == frame_goaway || kind == frame_max_push_id || kind == frame_cancel_push || kind == frame_push_promise || http2_only(kind) {
+            cc.conn.close(h3_frame_unexpected, f"a frame of type 0x{kind:x} before a response's HEADERS")
+            return Err(Error.Protocol(code: h3_frame_unexpected, reason: "a frame before the response's HEADERS"))
+        }
+    }
+    let hd = final_head or return Err(Error.Protocol(code: h3_message_error, reason: "no response"))
+    let mut body = strbuf()
+    let mut trailers = http.headers()
+    let mut trailed = false
+    loop {
+        let (kind, payload) = match f.next(largest + 16) {
+            Ok(n)            => match own n {
+                Some(x) => x
+                None    => break
+            }
+            Err((code, why)) => return Err(cc.failed(&f, code, why))
+        }
+        if trailed {
+            cc.conn.close(h3_frame_unexpected, "a frame after a response's trailers")
+            return Err(Error.Protocol(code: h3_frame_unexpected, reason: "a frame after the trailers"))
+        }
+        if kind == frame_data {
+            body.push(payload)
+            if body.len() > cc.lim.http.max_body {
+                abandon(&f, h3_request_cancelled)
+                return Err(Error.Http(err: http.Error.BodyTooLarge(limit: cc.lim.http.max_body)))
+            }
+        } else if kind == frame_headers {
+            let ts = match cc.p.q.decode(cc.conn, id, payload, cc.lim.max_field_section) {
+                Ok(ts)   => ts
+                Err(why) => {
+                    cc.conn.close(qpack_decompression_failed, why)
+                    return Err(Error.Protocol(code: qpack_decompression_failed, reason: why))
+                }
+            }
+            for t in ts {
+                if strings.starts_with(t.name, ":") || !valid_name(t.name) {
+                    abandon(&f, h3_message_error)
+                    return Err(Error.Protocol(code: h3_message_error, reason: f"a trailer {t.name}"))
+                }
+                trailers.add(t.name, t.value)
+            }
+            trailed = true
+        } else if kind == frame_settings || kind == frame_goaway || kind == frame_max_push_id || kind == frame_cancel_push || kind == frame_push_promise || http2_only(kind) {
+            cc.conn.close(h3_frame_unexpected, f"a frame of type 0x{kind:x} in a response")
+            return Err(Error.Protocol(code: h3_frame_unexpected, reason: "an unexpected frame in a response"))
+        }
+    }
+    let declared = match declared_length(hd.headers) {
+        Ok(n)    => n
+        Err(why) => return Err(Error.Protocol(code: h3_message_error, reason: why))
+    }
+    if declared >= 0 && req.method != "HEAD" && status != 204 && status != 304 && declared != body.len() as int {
+        return Err(Error.Protocol(code: h3_message_error, reason: f"a body of {body.len()} bytes, not the {declared} of its content-length"))
+    }
+    let mut resp = http.response(status, body.into_string())
+    resp.headers = hd.headers.copy()
+    resp.trailers = trailers
+    return Ok(resp)
+}
+
+// What a failed read of a response means: a reset stream, or the
+// connection closed with a protocol error this side found.
+fn (cc: ClientConn) failed(f: mut Frames[quic.Stream], code: u64, why: string) -> Error {
+    if code == h3_request_incomplete {
+        abandon(&f, h3_request_cancelled)
+        if let Some(c) = quic_reset(why) { return Error.Reset(code: c, reason: "") }
+        if let Some(e) = cc.conn.closure() { return Error.Quic(err: e) }
+        return Error.Protocol(code: code, reason: why.copy())
+    }
+    cc.conn.close(code, why)
+    return Error.Protocol(code: code, reason: why.copy())
+}
+
+fn quic_reset(why: string) -> Option[u64] {
+    return quic.reset_code(io.Error.data(why))
+}
+
+fn status_of(s: string) -> int {
+    if s.len() != 3 { return -1 }
+    let mut n = 0
+    for i in 0..(3 as size) {
+        if s[i] < '0' || s[i] > '9' { return -1 }
+        n = n * 10 + (s[i] - '0') as int
+    }
+    return n
+}

@@ -2683,7 +2683,11 @@ mutable state goes through the synchronised types.
 
 Shared mutable state between tasks is only possible through explicit
 synchronised types: a mutex-wrapped value, an atomic, a channel. Nothing else
-crosses. The cost of atomic counting is paid only by objects that actually
+crosses. What a `sync.Mutex` holds is reached by every task that has the
+lock, so it counts as crossed: the value it is made with, what `swap` puts
+in, what is left in it when `lock` or `get` returns, and what `get` returns
+are marked shared. The walk stops at a `ref` already marked, whose contents
+were marked with it. The cost of atomic counting is paid only by objects that actually
 cross, which the type system identifies statically; everything else keeps
 plain integer counts.
 
@@ -3146,7 +3150,7 @@ and protocol, those Go keeps in golang.org/x/crypto included),
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
 `random`, `rational`), `tensor` and `tensor/grad`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
 (dataframes),
-`net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
+`net/` (`http`, `https`, `http2`, `http3`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
 `import "crypto/sha256"` is used as `sha256`; where Go's name differs
@@ -3556,7 +3560,13 @@ loss detection, probe timeout and NewReno with pacing; `dial`,
 `listen`, `Conn` and `Stream` over UDP, a task for each socket and
 each connection, Retry under load, and streams as io.Reader and
 io.Writer that a drop resets; and under the simulator, between two
-hosts with datagrams lost and a partition healed, for a hundred seeds); `websocket` (RFC 6455 over a
+hosts with datagrams lost and a partition healed, for a hundred seeds);
+`http3` (RFC 9114 over `quic`, with QPACK, RFC 9204, and its dynamic
+table each way, whose encoder never makes the peer wait: `serve` with `net/http`'s handlers, a request a stream
+in a task of its own, and a client connection that many tasks send
+over; the control and QPACK streams held to their rules, a malformed
+request reset with H3_MESSAGE_ERROR, and what breaks the protocol
+closing the connection with its code); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,

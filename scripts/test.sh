@@ -82,7 +82,9 @@ skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library head
 # run on macOS, whose OpenSSL is Homebrew's. No job installs llama.cpp,
 # which examples/llama's Q8_0 model is held to when it is there
 # (docs/tensors.md, step 7) and examples/llamacpp runs on (step 8).
-skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestLlama/llama\.cpp: llama\.cpp is not installed|^TestLlamaCpp: no llama\.cpp'
+# Ubuntu's curl has no HTTP/3, so TestHTTP3Interop's curl half has none
+# to talk to.
+skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestLlama/llama\.cpp: llama\.cpp is not installed|^TestLlamaCpp: no llama\.cpp|^TestHTTP3Interop/curl: curl with HTTP/3 is not installed'
 
 usage() {
 	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
@@ -268,11 +270,12 @@ job_android() {
 }
 
 # The std packages whose tests do not run in the emulator, and why:
-# OpenSSL and SQLite have no Android build to link; a shell's process
+# OpenSSL and SQLite have no Android build to link (net/http3 links it
+# through net/quic); a shell's process
 # may not make hard links under /data/local/tmp (os, archive/tar); the
 # emulator's Vulkan, SwiftShader, has no 64-bit integers (gpu); and its
 # console gets no SIGWINCH (os/term).
-android_emulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|database/(sql|sqlite)|net/(https|quic|wss)|os|archive/tar|gpu|os/term'
+android_emulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|database/(sql|sqlite)|net/(http3|https|quic|wss)|os|archive/tar|gpu|os/term'
 
 # std's tests and the examples' selftests for android/amd64, run on the
 # device or emulator adb reaches.
@@ -306,7 +309,7 @@ job_ios() {
 # iOS has no OpenSSL to link; the simulator's processes find no sh,
 # echo or sleep to start (os/process, os/pty) and get no SIGWINCH
 # (os/term); and iOS has no Vulkan to link (gpu).
-ios_simulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|net/(https|quic|wss)|os/(process|pty|term)|gpu'
+ios_simulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|net/(http3|https|quic|wss)|os/(process|pty|term)|gpu'
 
 # std's tests and the examples' selftests for iossimulator/arm64, run in
 # the booted simulator.

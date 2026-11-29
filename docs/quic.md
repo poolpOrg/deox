@@ -635,10 +635,96 @@ Each step stands alone, with its own test:
    requests and responses between this library's two ends; RFC 9204's
    examples that use no dynamic table; interop with aioquic's HTTP/3
    and with curl where it has HTTP/3.
+
+   *Done.* `std/net/http3`. `serve(l, h)` serves a QUIC listener whose
+   ALPN is `alpn()` ("h3") with `net/http`'s handlers, as
+   `http2.serve` does: each request stream in a task of its own, the
+   request whole (its body held to `http.Limits.max_body`, past which
+   413), the response written as HEADERS, DATA of 16 KB at most, and
+   the trailers' HEADERS, a streaming response's pieces as they come.
+   `dial(addr, cfg)` and `connect(conn)` make a `ClientConn` that any
+   number of tasks `send` over, each request on a stream of its own,
+   interim responses passed over. Each side opens its control stream
+   with SETTINGS, its largest field section and no dynamic table, and
+   keeps it for the connection; the peer's control stream must start
+   with SETTINGS (else H3_MISSING_SETTINGS), carries no DATA, HEADERS
+   or second SETTINGS (H3_FRAME_UNEXPECTED), and a server's GOAWAY
+   stops new requests; a second control or QPACK stream is
+   H3_STREAM_CREATION_ERROR, a push stream H3_STREAM_CREATION_ERROR or
+   H3_ID_ERROR, and the end of either H3_CLOSED_CRITICAL_STREAM.
+   Reserved and unknown frame types and settings are passed over, and
+   HTTP/2's are errors. QPACK has the static table of Appendix A and
+   HPACK's Huffman code: a field is an index, a literal with a static
+   name, or a literal with its name, Huffman-coded when shorter; a
+   section that refers to a dynamic table is QPACK_DECOMPRESSION_FAILED,
+   and the peer's encoder and decoder streams may only set a capacity
+   of 0 and cancel streams. A request is checked as `net/http2`'s is:
+   pseudo-fields first and once, lower-case names, no field of a
+   connection, the authority and Host that agree, a Content-Length that
+   matches its DATA; one that does not is reset with H3_MESSAGE_ERROR
+   and gets no response. `quic.reset_code` tells a reset's code from
+   the error of a read. Tested by `std/net/http3/http3_test.dx`: RFC
+   9204's B.1, the one example without a dynamic table, decoded; field
+   sections, every entry of the static table and every byte through
+   Huffman round-tripped; ten sections that need a dynamic table or do
+   not parse refused; SETTINGS read, and one given twice and one of
+   HTTP/2's refused; GET, POST, HEAD, a 404, trailers, a body of 500 KB
+   and ten requests at once from as many tasks between the two ends
+   over the loopback; and, from a raw QUIC client, two control
+   streams, a control stream without SETTINGS first, DATA on it, an
+   insertion on the encoder stream, DATA before a request's HEADERS
+   and a reference to a dynamic table, each closing the connection
+   with its code, and a field name in capitals reset with
+   H3_MESSAGE_ERROR. `TestHTTP3Interop` in internal/cgen, over
+   testdata/http3.dx: aioquic's HTTP/3 client against this server, this
+   client against aioquic's server, a GET and a POST of 30 KB each way,
+   and curl's `--http3-only` where curl has HTTP/3, which Ubuntu's does
+   not.
 9. **QPACK's dynamic table**, its encoder and decoder streams and the
    blocked streams limit. Test: RFC 9204 Appendix B; a peer that
    exceeds the blocked streams or the table's capacity closed with its
    code.
+
+   *Done.* `std/net/http3/qpack.dx` gained the dynamic table and
+   `conn.dx` the streams that fill it. Each side announces
+   `Limits.qpack_capacity`, 4 KB, and `qpack_blocked`, 16, in its
+   SETTINGS, and opens its encoder and decoder streams, each written by
+   a task of its own from a channel. The decoder applies the peer's
+   encoder stream (Set Dynamic Table Capacity, Insert With Name
+   Reference, static or dynamic, Insert With Literal Name, Duplicate)
+   as its instructions become whole, evicting the oldest entries, and
+   refuses a capacity past its own, an entry larger than the table and
+   an index past it with QPACK_ENCODER_STREAM_ERROR. A section decodes
+   its Required Insert Count as §4.5.1.1 has it, its Base, and its
+   references before and after the Base; one that needs insertions
+   that have not come waits for them, woken when they do, and more
+   streams waiting than `qpack_blocked` is QPACK_DECOMPRESSION_FAILED.
+   A decoded section with dynamic references is acknowledged, and new
+   insertions with an Insert Count Increment. The encoder takes the
+   lower of the peer's capacity and its own, sets it, and inserts what
+   it sends while the table has room, never evicting; it refers to an
+   entry only once the peer acknowledged it, so no section of its ever
+   blocks the peer, and the instructions are queued under the lock
+   that fills the table, so the peer applies them in that order. An
+   Insert Count Increment past what was inserted is
+   QPACK_DECODER_STREAM_ERROR. Not yet: Stream Cancellation sent when a
+   blocked request is reset, which RFC 9204 says a decoder SHOULD do,
+   and eviction by the encoder. Tested by
+   `std/net/http3/qpack_test.dx`: RFC 9204's B.2 to B.5 through the
+   decoder, every table size, its eviction, the Section
+   Acknowledgment, the Insert Count Increment and the Stream
+   Cancellation they show byte for byte; a section that waits for its
+   insertions, and an instruction cut in two; the Required Insert Count
+   round-tripped for counts that wrap; this side's encoder decoded by
+   its decoder, its sections referring to the table once acknowledged;
+   and a capacity past the maximum, an entry larger than the table, a
+   duplicate of nothing, a reference past the Required Insert Count and
+   an increment of nothing refused. `http3_test.dx` adds eight requests
+   whose fields both sides insert and then refer to, a request that
+   waits for its insertion and is answered once it comes, two streams
+   blocked where one is allowed closing the connection with
+   QPACK_DECOMPRESSION_FAILED, and a capacity of 8 KB past the 4 KB
+   allowed with QPACK_ENCODER_STREAM_ERROR.
 10. **`net/https` serves HTTP/3**, with Alt-Svc, and its client uses
     an advertised one. Test: one server answering HTTP/1.1, HTTP/2 and
     HTTP/3 with one handler; a client that falls back when UDP is
