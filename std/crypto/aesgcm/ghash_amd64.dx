@@ -5,7 +5,7 @@
 // the bit. Four blocks are multiplied by H^4, H^3, H^2 and H, their
 // products added, and reduced once.
 import "encoding/binary"
-import "ffi"
+import "crypto/internal/aesgcm_hw"
 import "internal/cpu"
 
 // Whether the CPU has the carry-less multiplication.
@@ -35,7 +35,7 @@ fn ghash_hw(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: size, n: size) 
         let mut hi: Simd[u64, 2] = [0, 0]
         product(p[i - 1], h, &lo, &mid, &hi)
         let mut r: [2]u64 = [0, 0]
-        reduce(&r, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
+        aesgcm_hw.reduce(&r, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
         p[i] = [r[0], r[1]]
     }
 }
@@ -64,7 +64,7 @@ fn ghash_hw(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: size, n: size) 
             }
             product(x, p[3 - k], &lo, &mid, &hi)
         }
-        reduce(&y, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
+        aesgcm_hw.reduce(&y, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
         i += 4
         off += 64
     }
@@ -74,153 +74,8 @@ fn ghash_hw(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: size, n: size) 
         let mut hi: Simd[u64, 2] = [0, 0]
         let x: Simd[u64, 2] = [binary.u64_be(data, off + 8) ^ y[0], binary.u64_be(data, off) ^ y[1]]
         product(x, p[0], &lo, &mid, &hi)
-        reduce(&y, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
+        aesgcm_hw.reduce(&y, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
         i += 1
         off += 16
     }
-}
-
-// The 512- and 256-bit kernels (#456): sixteen blocks multiplied by H^16
-// down to H, their products added lane by lane, the lanes folded and
-// reduced once by reduce, as the four-block kernel does. A block is read
-// as two big-endian words, high then low, by turning each word's bytes
-// around in place, and the powers are stored in that order, so the
-// word selectors of the products are the other way round: 0x11 the low
-// words, 0x00 the high ones.
-
-// H^1 to H^16 in Wide's order, where the CPU has the wide instructions.
-fn powers_wide(h1: u64, h0: u64) -> Option[ref Wide] {
-    if !(cpu.clmul() && cpu.vclmul()) { return None }
-    let mut p = [16]Simd[u64, 2]{}
-    powers16(h1, h0, &p)
-    let mut w = Wide()
-    for v in 0..4 as size {
-        let mut q = Simd[u64, 8].splat(0)
-        for j in 0..4 as size {
-            let h = p[15 - 4 * v - j]
-            q[2 * j] = h[1]
-            q[2 * j + 1] = h[0]
-        }
-        w.p512[v] = q
-    }
-    for v in 0..8 as size {
-        let a = p[15 - 2 * v]
-        let b = p[14 - 2 * v]
-        w.p256[v] = [a[1], a[0], b[1], b[0]]
-    }
-    return Some(ref w)
-}
-
-// H^(i + 1) in p[i], low word first, for i from 0 to 15.
-@cpu("clmul") fn powers16(h1: u64, h0: u64, p: mut [16]Simd[u64, 2]) {
-    let h: Simd[u64, 2] = [h0, h1]
-    p[0] = h
-    for i in 1..16 as size {
-        let mut lo: Simd[u64, 2] = [0, 0]
-        let mut mid: Simd[u64, 2] = [0, 0]
-        let mut hi: Simd[u64, 2] = [0, 0]
-        product(p[i - 1], h, &lo, &mid, &hi)
-        let mut r: [2]u64 = [0, 0]
-        reduce(&r, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
-        p[i] = [r[0], r[1]]
-    }
-}
-
-// The whole groups of sixteen blocks of the n blocks of data from at, folded into
-// y on the wide instructions where the CPU has them: how many blocks it
-// did, which the four-block kernel goes on from.
-fn ghash_wide(w: Option[ref Wide], y: mut [2]u64, data: string, at: size, n: size) -> size {
-    if let Some(p) = w {
-        if cpu.clmul() && cpu.vclmul() && cpu.avx512() { return ghash512(p.p512, &y, data, at, n) }
-        if cpu.clmul() && cpu.vclmul() { return ghash256(p.p256, &y, data, at, n) }
-    }
-    return 0
-}
-
-type Bytes64 = [64]u8
-type Bytes32 = [32]u8
-
-// The kernels read their blocks as one load each, through a pointer:
-// they stop a whole group short of the end, so the bytes are there, and
-// an array of bytes may be read at any address. The two words of each
-// block become big-endian, high then low, with each word's bytes turned
-// around in place. This is written in the kernels, which gcc would not
-// inline into them.
-
-@cpu("clmul", "vclmul", "avx512") fn ghash512(p: [4]Simd[u64, 8], y: mut [2]u64, data: string, at: size, n: size) -> size {
-    let groups = n / 16
-    let m8 = Simd[u64, 8].splat(0x00FF_00FF_00FF_00FF)
-    let m16 = Simd[u64, 8].splat(0x0000_FFFF_0000_FFFF)
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
-    for g in 0..groups {
-        let off = at + 256 * g
-        let mut lo = Simd[u64, 8].splat(0)
-        let mut mid = Simd[u64, 8].splat(0)
-        let mut hi = Simd[u64, 8].splat(0)
-        for v in 0..4 as size {
-            let mut x = Simd[u64, 8].splat(0)
-            unsafe {
-                let p = ffi.ptr_at[Bytes64](base + off + 64 * v)
-                x = Simd[u64, 8].from_bits((*p as [64]u8) as Simd[u8, 64])
-            }
-            x = ((x >> 8) & m8) | ((x & m8) << 8)
-            x = ((x >> 16) & m16) | ((x & m16) << 16)
-            x = (x >> 32) | (x << 32)
-            if v == 0 {
-                let s: Simd[u64, 8] = [y[1], y[0], 0, 0, 0, 0, 0, 0]
-                x = x ^ s
-            }
-            lo = lo ^ cpu.clmul512(x, p[v], 0x11)
-            mid = mid ^ cpu.clmul512(x, p[v], 0x01) ^ cpu.clmul512(x, p[v], 0x10)
-            hi = hi ^ cpu.clmul512(x, p[v], 0x00)
-        }
-        let l0 = lo[0] ^ lo[2] ^ lo[4] ^ lo[6]
-        let l1 = lo[1] ^ lo[3] ^ lo[5] ^ lo[7]
-        let m0 = mid[0] ^ mid[2] ^ mid[4] ^ mid[6]
-        let m1 = mid[1] ^ mid[3] ^ mid[5] ^ mid[7]
-        let h0 = hi[0] ^ hi[2] ^ hi[4] ^ hi[6]
-        let h1 = hi[1] ^ hi[3] ^ hi[5] ^ hi[7]
-        reduce(&y, l0, l1 ^ m0, h0 ^ m1, h1)
-    }
-    return 16 * groups
-}
-
-@cpu("clmul", "vclmul") fn ghash256(p: [8]Simd[u64, 4], y: mut [2]u64, data: string, at: size, n: size) -> size {
-    let groups = n / 16
-    let m8 = Simd[u64, 4].splat(0x00FF_00FF_00FF_00FF)
-    let m16 = Simd[u64, 4].splat(0x0000_FFFF_0000_FFFF)
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
-    for g in 0..groups {
-        let off = at + 256 * g
-        let mut lo = Simd[u64, 4].splat(0)
-        let mut mid = Simd[u64, 4].splat(0)
-        let mut hi = Simd[u64, 4].splat(0)
-        for v in 0..4 as size {
-            let mut a = Simd[u64, 4].splat(0)
-            let mut b = Simd[u64, 4].splat(0)
-            unsafe {
-                let pa = ffi.ptr_at[Bytes32](base + off + 64 * v)
-                let pb = ffi.ptr_at[Bytes32](base + off + 64 * v + 32)
-                a = Simd[u64, 4].from_bits((*pa as [32]u8) as Simd[u8, 32])
-                b = Simd[u64, 4].from_bits((*pb as [32]u8) as Simd[u8, 32])
-            }
-            a = ((a >> 8) & m8) | ((a & m8) << 8)
-            a = ((a >> 16) & m16) | ((a & m16) << 16)
-            a = (a >> 32) | (a << 32)
-            b = ((b >> 8) & m8) | ((b & m8) << 8)
-            b = ((b >> 16) & m16) | ((b & m16) << 16)
-            b = (b >> 32) | (b << 32)
-            if v == 0 {
-                let s: Simd[u64, 4] = [y[1], y[0], 0, 0]
-                a = a ^ s
-            }
-            let pa = p[2 * v]
-            let pb = p[2 * v + 1]
-            lo = lo ^ cpu.clmul256(a, pa, 0x11) ^ cpu.clmul256(b, pb, 0x11)
-            mid = mid ^ cpu.clmul256(a, pa, 0x01) ^ cpu.clmul256(a, pa, 0x10) ^ cpu.clmul256(b, pb, 0x01) ^ cpu.clmul256(b, pb, 0x10)
-            hi = hi ^ cpu.clmul256(a, pa, 0x00) ^ cpu.clmul256(b, pb, 0x00)
-        }
-        reduce(&y, lo[0] ^ lo[2], lo[1] ^ lo[3] ^ mid[0] ^ mid[2], hi[0] ^ hi[2] ^ mid[1] ^ mid[3], hi[1] ^ hi[3])
-    }
-    return 16 * groups
 }

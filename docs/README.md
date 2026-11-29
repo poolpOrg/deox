@@ -60,8 +60,9 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Capabilities per package](capabilities.md): what each dependency may reach | [#19](https://github.com/poolpOrg/deox/issues/19) | 1, 2: what each function uses | 3–7, `deox audit` first; nothing enforced |
 | [Commands as literals](commands.md): `cmd"..."` split at compile time, and scripts | [#20](https://github.com/poolpOrg/deox/issues/20) | 1, streams and pipelines in `process` | 2–6, the literal first |
 | [Hardened builds](hardening.md): OpenBSD's mitigations, by default where they fit | [#146](https://github.com/poolpOrg/deox/issues/146) | 1–3: the default flags, landing pads, OpenBSD guards | 4–8, pledge first |
-| [YAML and TOML](config-formats.md): all of TOML, the configuration subset of YAML, typed by `@tag` | [#458](https://github.com/poolpOrg/deox/issues/458) | 1, the sketch; 2, `std/encoding/toml` | 3, 4, `std/encoding/yaml` first |
+| [YAML and TOML](config-formats.md): all of TOML, the configuration subset of YAML, typed by `@tag` | [#458](https://github.com/poolpOrg/deox/issues/458) | 1, the sketch; 2, `std/encoding/toml`; 3, `std/encoding/yaml` | 4, the site |
 | [The front end in deox](front-end-in-deox.md): a lexer, parser and formatter in deox, checked against the Go ones | [#474](https://github.com/poolpOrg/deox/issues/474) | 1–3: the lexer, the parser and the formatter match the Go ones | 4, the CI job |
+| [Plotting](plotting.md): line, scatter, bar and histogram charts, written as SVG and PNG and shown in a notebook | [#460](https://github.com/poolpOrg/deox/issues/460) | 1, 2: the sketch, and SVG in `std/plot` | 3, 4: PNG, then the notebook |
 | [MessagePack](msgpack.md): kloset's on-disk format, a Value and structs by `@tag`, as Go's libraries map them | [#482](https://github.com/poolpOrg/deox/issues/482) | 1, the sketch | 2–4, the dynamic codec first |
 
 Every program, compiler error and output shown in the tutorial and in

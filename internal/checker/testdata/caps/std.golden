@@ -229,6 +229,7 @@ os/process.start fs process
 os/pty.start process
 os/term.colors env
 os/term.window_changes process
+plot.Chart.write fs
 runtime.start_cpu_profile fs
 runtime.write_heap_profile fs
 task.Scope.within clock
