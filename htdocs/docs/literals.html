@@ -34,8 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>literals.md</b></nav>
 <main>
 <h1 id="literals-for-user-types-a-design-sketch"><a href="#literals-for-user-types-a-design-sketch">Literals for user types: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 5 of "How it
-would be built" are done, step 6 is not built and not decided;
+<p>Status: built. Steps 1 to 6 of "How it would be built" are done;
 the <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
@@ -488,11 +487,29 @@ side and a sum in a loop, under both backends (<code>TestPrograms</code>,
 literal on either side, a <code>*</code> on a type that has none, and a
 constant of the wrong kind beside a value.</p>
 </li>
-<li><strong>The library.</strong> <code>Decimal.from_literal</code> and <code>Int.from_literal</code> in
+<li>
+<p><strong>The library.</strong> <code>Decimal.from_literal</code> and <code>Int.from_literal</code> in
 std/math/decimal and std/math/bigint, their doc examples written
 with literals, and the tests' constants that are text today only
 because there was no literal. Test: the packages' tests, and the
-same value from a literal as from <code>parse</code> over their vectors.</li>
+same value from a literal as from <code>parse</code> over their vectors.</p>
+<p><em>Done.</em> <code>Decimal.from_literal</code> takes a <code>literal.Decimal</code> and reads
+it with <code>parse</code>, its digits and scale as written, so <code>1.50</code> keeps
+scale 2 and a literal of 39 digits is <code>Overflow</code>, a compile error at
+the literal; <code>Int.from_literal</code> takes a <code>literal.Integer</code> and reads
+its digits. Both packages' introductions write their examples with
+literals: <code>let price: decimal.Decimal = 19.99</code> and <code>price.mul(3)?</code>,
+whose argument is a literal too, and `let p: bigint.Int = (1 &lt;&lt; 255)</p>
+<ul>
+<li>19<code>and</code>a * b + 1<code>. The tests' constants that are text are kept:
+they test </code>parse`.</li>
+</ul>
+<p>Tests: each package's <code>literals</code> test compares a table of literals
+with <code>parse</code> of the same text, value, scale and print, an integer of
+512 bits, the ends of 64 and 128 bits, a 38-digit decimal and the
+smallest step among them, and uses literals beside values in
+arithmetic and comparisons.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

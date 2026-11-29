@@ -4294,7 +4294,9 @@ holds numbers alone: <code>ffi.into_raw[T]</code> moves a handle's count into a
 record that notes its task, and <code>ffi.from_raw[T]</code>, which is unsafe,
 takes it back.</p>
 <p><code>deox bind HEADER</code> writes the declarations of a C header from what clang
-reads of it (<code>-ast-dump=json</code>, and <code>-E -dD</code> for the macros). It binds
+reads of it (<code>-ast-dump=json</code>, and <code>-E -dD</code> for the macros), through a
+unit that includes it, as a program would: a header is not a main file,
+and its <code>#pragma once</code> holds. It binds
 what the header declares, the headers under a directory named after it,
 those under <code>-dir DIR</code>, and what those declarations use from elsewhere.
 A C typedef is an alias
@@ -4311,6 +4313,11 @@ as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a <code>pub let</code>: an untyped constant, or a <code>u64</code> when
 the number is past <code>int</code>, as <code>SDL_MAX_UINT64</code> is.
+A SIMD vector (<code>__m128</code>, NEON's <code>float32x4_t</code>, GCC's <code>vector_size</code>) is
+its elements in a struct, <code>[4]ffi.c_float</code>, at the offset clang gives
+it, and the struct is written <code>@align</code> with C's alignment. A function
+that takes or returns one is left out, since C passes it in a vector
+register.
 A run of bit-fields is written as <code>@bits</code> structs (§3.5), one for each
 unit: the widest integer, no wider than the struct's alignment, that
 lies at a multiple of its own size inside the bytes the run has, and

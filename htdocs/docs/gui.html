@@ -396,11 +396,32 @@ release, type keys); cgen's <code>TestPrograms</code> on <code>handlereleased.dx
 checker's <code>fromraw.dx</code>; and <code>examples/callbacks.dx</code>, whose click
 callback reads its counter through a handle.</p>
 </li>
-<li>**GTK 4 through <code>import "gtk/gtk.h"</code>.** Whatever the header shows
+<li>
+<p>**GTK 4 through <code>import "gtk/gtk.h"</code>.** Whatever the header shows
 <code>deox bind</code> gets wrong, fixed in <code>internal/bind</code>, one commit each.
 Test: <code>internal/bind</code>'s tests on the reduced cases, and a program
 that opens a window and closes it, under Xvfb, in the cgen tables,
-skipped without GTK 4.</li>
+skipped without GTK 4.</p>
+<p><em>Done.</em> Two things stood in the way, both in <code>internal/bind</code>, one
+commit each. clang read the header as its main file, where
+<code>#pragma once</code> does nothing: gtk.h, included again from one of its
+parts, undefined <code>__GTK_H_INSIDE__</code> before the parts that check it.
+bind now reads a unit that includes the header (<code>TestBindOnce</code>,
+over <code>testdata/once</code>, an umbrella of the same shape). And graphene's
+types, which gtk.h holds, have SIMD vector fields (<code>float32x4_t</code> on
+arm64, <code>__m128</code> on x86-64), which bind took for one float. A vector
+field is now its elements, the struct takes C's alignment, and a
+function that passes a vector by value is left out
+(<code>TestBindVectors</code>, <code>TestVectorType</code>). cgen's <code>TestPrograms</code> runs
+<code>testdata/gtkwindow.dx</code>, which initialises GTK on the main thread
+and opens, titles, shows and destroys a window. It is skipped
+without pkg-config's gtk4 or a display, and passes under
+<code>xvfb-run</code> on Ubuntu 24.04 arm64 with libgtk-4-dev. The cgen tests'
+own link turns link lines into flags through <code>target.LinkFlags</code>,
+as the driver does. Nothing else in gtk.h is refused: the import
+checks whole. Not done here: a CI job with GTK 4 and Xvfb, which is
+step 6's.</p>
+</li>
 <li><strong>The module and the sample</strong>, <code>deox-gtk</code> in a repository of its
 own and <code>examples/gtk/</code> here, with a CI job that installs GTK 4 and
 Xvfb and drives the sample (a click through <code>gtk_widget_activate</code>,

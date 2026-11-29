@@ -37,11 +37,16 @@
 <p><code>import &quot;math/rational&quot;</code></p>
 <p>Exact rational numbers: Rational, a fraction of two bigint.Int in
 lowest terms.</p>
-<pre><code>let third = rational.from_ratio(bigint.from_int(1), bigint.from_int(3)) or panic(&#34;3 is not 0&#34;)
-let sixth = third / rational.from_int(2)
-assert(third + sixth == rational.parse(&#34;1/2&#34;)?, &#34;exactly a half&#34;)
+<pre><code>let third: rational.Rational = 1/3
+let sixth = third / 2
+assert(third + sixth == 1/2, &#34;exactly a half&#34;)
 print(f&#34;{third * third}&#34;)                          // 1/9
-rational.parse(&#34;0.1&#34;)?.to_f64()                    // the double nearest a tenth</code></pre>
+let tenth: rational.Rational = 0.1                 // a tenth, exactly
+tenth.to_f64()                                     // the double nearest it</code></pre>
+<p>A numeric literal is a Rational where one is wanted, and beside one
+in an operator: the compiler converts it when the program is built,
+so 1/3 is a third and 0.1 a tenth, with no float in between. Text
+read at run time goes through parse, whose error is a value.</p>
 <p>A Rational is a value: every operation returns a new one and none
 changes its operands. It is always in lowest terms with a positive
 denominator, zero being 0/1, so each number has one representation:

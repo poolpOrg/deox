@@ -37,10 +37,14 @@
 <p><code>import &quot;math/decimal&quot;</code></p>
 <p>Exact decimal arithmetic, for money and measurements: numbers that
 are what their digits say, where a float is only near.</p>
-<pre><code>let price = decimal.parse(&#34;19.99&#34;)?
-let total = price.mul(decimal.from_int(3))?            // 59.97
-let each = total.div(decimal.from_int(7), 2, decimal.Rounding.HalfEven)?   // 8.57
+<pre><code>let price: decimal.Decimal = 19.99
+let total = price.mul(3)?                                // 59.97
+let each = total.div(7, 2, decimal.Rounding.HalfEven)?   // 8.57
 print(f&#34;{total.quantize(4, decimal.Rounding.HalfUp)?}&#34;)  // 59.9700</code></pre>
+<p>A literal is a Decimal where one is wanted, exactly as written and
+checked when the program is built: 19.99 is 1999 at scale 2, with
+no float between, and a literal of 39 digits is a compile error.
+Text read at run time goes through parse, whose error is a value.</p>
 <p>Arithmetic is by method, not by operator: a result that does not
 fit in 38 digits is an error, so add, sub and mul return a Result,
 and <code>a + b</code> is refused with a message that says so.</p>
@@ -111,6 +115,7 @@ point, never a comma, whatever the locale.</p>
 <li><a href="#Decimal.to_i64"><code>pub fn (d: Decimal) to_i64() -&gt; Result[i64, Error]</code></a></li>
 <li><a href="#Decimal.to_int"><code>pub fn (d: Decimal) to_int() -&gt; Result[int, Error]</code></a></li>
 <li><a href="#Decimal.to_f64"><code>pub fn (d: Decimal) to_f64() -&gt; f64</code></a></li>
+<li><a href="#Decimal.from_literal"><code>pub fn Decimal.from_literal(lit: literal.Decimal) -&gt; Result[Decimal, Error]</code></a></li>
 <li><a href="#Decimal.format"><code>pub fn (d: Decimal) format() -&gt; string</code></a></li>
 <li><a href="#Decimal.to_scientific"><code>pub fn (d: Decimal) to_scientific() -&gt; string</code></a></li>
 </ul>
@@ -376,6 +381,15 @@ not fit.</p>
 <pre>pub fn (d: <a href="#Decimal">Decimal</a>) to_f64() -&gt; f64</pre>
 <p>The float nearest to d. Lossy: most decimal fractions have no
 exact float.</p>
+</div>
+<h4 id="Decimal.from_literal"><a href="#Decimal.from_literal">fn Decimal.from_literal</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Decimal">Decimal</a>.from_literal(lit: <a href="literal.html#Decimal">literal.Decimal</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+<p>A literal of a Decimal, where one is wanted: <code>let p: Decimal =
+19.99</code> is 1999 at scale 2, its digits and scale as written, so 1.50
+keeps its scale. The compiler calls this when the program is built
+(docs/literals.md), and its Overflow, for a literal of more than 38
+digits or 38 after the point, is a compile error at the literal.</p>
 </div>
 <h4 id="Decimal.format"><a href="#Decimal.format">fn (Decimal) format</a></h4>
 <div class="method">
