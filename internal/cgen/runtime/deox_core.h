@@ -374,8 +374,10 @@ __attribute__((noreturn)) void dx_panic(struct dx_string msg);
 
 /* The checks of the generated code: always in line, as unoptimized
  * builds would otherwise call a function for every index and every
- * + of the program. */
-#if defined(__GNUC__)
+ * + of the program. Not in a debug build (-g): unoptimized code keeps
+ * every inlined local in a slot of its own, and frames that grow so
+ * take recursion the main stack holds otherwise past its end. */
+#if defined(__GNUC__) && !defined(DX_DEBUG)
 #define DX_CHECK_FN static inline __attribute__((always_inline))
 #else
 #define DX_CHECK_FN static inline
