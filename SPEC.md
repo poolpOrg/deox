@@ -3562,7 +3562,12 @@ whose `matmul`, `sum`, `max` and `softmax` along the last axis are in
 package fixes, so their bits are the same on every target; a large
 `matmul` splits its rows across the tasks of a scope, which changes
 where an element is computed and never its bits. `max` of those types
-passes over a NaN, as `math.fmax` does. `tensor.randn(shape, &rng)`
+passes over a NaN, as `math.fmax` does. A tensor of `f16` or `bf16`
+is storage: its `matmul`, `sum`, `max` and `softmax` along the last
+axis are the `f32` kernels' of its elements widened, which is exact,
+each result rounded back once, and `to[f32]()` and `to[f16]()` or
+`to[bf16]()` from `f32` convert eight lanes at a time, bit for bit as
+`as` does. `tensor.randn(shape, &rng)`
 draws a tensor from the standard normal distribution with a
 `random.Rng`.
 `tensor/grad` takes gradients in reverse mode on a tape,
