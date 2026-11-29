@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
@@ -62,6 +63,10 @@ func (g *Gen) genMemOp(op string, ci *checker.CallInfo) string {
 	var ct string
 	if el := memElem(sig); el != nil {
 		ct = g.cType(el)
+	}
+	if strings.HasPrefix(op, "atomic.") && op != "atomic.fence" {
+		// Another task may run here under the simulator (deox.h).
+		g.w("DX_SIM_YIELD_POINT();")
 	}
 	switch op {
 	case "volatile.read":

@@ -284,6 +284,61 @@ func (tc toolchain) isGlibc() bool {
 	return err != nil || !strings.Contains(string(out), "dx_not_glibc")
 }
 
+// withCCHeaders gives the IR's clang the C library headers of a $CC
+// that is a gcc, which the LLVM backend's C unit is compiled against as
+// the C backend's is: clang for linux-musl reads the host's glibc
+// headers unless told otherwise, and with musl-gcc the unit then calls
+// glibc's __fprintf_chk. They are the directories the gcc searches but
+// its own, whose intrinsics clang does not read. Unchanged when $CC is
+// a clang, or when the gcc cannot be asked.
+func (tc toolchain) withCCHeaders() toolchain {
+	if tc.kind != "cc" {
+		return tc
+	}
+	own := map[string]bool{}
+	for _, d := range []string{"include", "include-fixed"} {
+		out, err := exec.Command(tc.cc[0], append(append([]string{}, tc.cc[1:]...), "-print-file-name="+d)...).Output()
+		if err == nil {
+			own[filepath.Clean(strings.TrimSpace(string(out)))] = true
+		}
+	}
+	cmd := exec.Command(tc.cc[0], append(append([]string{}, tc.cc[1:]...), "-E", "-v", "-x", "c", "-")...)
+	cmd.Stdin = strings.NewReader("")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return tc
+	}
+	dirs := ccIncludeDirs(string(out), own)
+	if len(dirs) == 0 {
+		return tc
+	}
+	// Unused, and said so, where it compiles the IR itself.
+	tc.ir = append(append([]string{}, tc.ir...), "-Wno-unused-command-line-argument", "-nostdlibinc")
+	for _, d := range dirs {
+		tc.ir = append(tc.ir, "-isystem", d)
+	}
+	return tc
+}
+
+// ccIncludeDirs reads the #include <...> search list that gcc -v
+// prints, without the directories in own.
+func ccIncludeDirs(out string, own map[string]bool) []string {
+	_, list, ok := strings.Cut(out, "#include <...> search starts here:\n")
+	if !ok {
+		return nil
+	}
+	list, _, _ = strings.Cut(list, "End of search list.")
+	var dirs []string
+	for _, line := range strings.Split(list, "\n") {
+		d := strings.TrimSpace(line)
+		if d == "" || own[filepath.Clean(d)] {
+			continue
+		}
+		dirs = append(dirs, filepath.Clean(d))
+	}
+	return dirs
+}
+
 // headerProbe is a C file that compiles only against the C library
 // headers of t: the ones the runtime needs must exist, and they must be
 // the target's own. A clang with no sysroot reads the host's

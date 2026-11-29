@@ -467,7 +467,13 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 	}
 	hint, handled := c.literalHint(op, want)
 	if handled {
-		c.errorf(pos, "%s", hint)
+		if hint == "" {
+			n := want.(*types.Named)
+			fn := n.Origin().AssocFunc("from_literal")
+			c.literalOf(op, n, fn, c.literalShape(fn.Sig.Params[0].Type))
+		} else {
+			c.errorf(pos, "%s", hint)
+		}
 		return want
 	}
 	if hint == "" && !op.isUntyped() {
@@ -1717,7 +1723,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 	case xu:
 		if !types.Representable(xb, y.typ) {
 			if hint, handled := c.literalHint(x, y.typ); handled {
-				c.errorf(x.pos, "%s", hint)
+				c.errorf(x.pos, "%s", besideHint(hint, x, y.typ))
 			} else if len(xb.Unit) > 0 && types.IsNumeric(y.typ) {
 				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
@@ -1730,7 +1736,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 	case yu:
 		if !types.Representable(yb, x.typ) {
 			if hint, handled := c.literalHint(y, x.typ); handled {
-				c.errorf(y.pos, "%s", hint)
+				c.errorf(y.pos, "%s", besideHint(hint, y, x.typ))
 			} else if len(yb.Unit) > 0 && types.IsNumeric(x.typ) {
 				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
