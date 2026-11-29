@@ -113,13 +113,17 @@ func (t Target) ThreadFlags() []string {
 // function keeps one of its names, and a panic's trace, a profile and
 // a task dump name functions by address: the pieces the compiler moves
 // out of line for a stack overflow are all alike, so every overflow
-// was reported in whichever function came first.
+// was reported in whichever function came first. On Android: liblog,
+// to which a panic's message is written as well.
 func (t Target) LDFlags() []string {
 	switch t.Resolve().OS {
 	case "windows":
 		return []string{"-Wl,-Bstatic", "-lwinpthread", "-Wl,-Bdynamic", "-lws2_32", "-lbcrypt", "-static-libgcc", "-Wl,--stack,8388608"}
 	case "darwin":
 		return []string{"-Wl,-no_deduplicate"}
+	case "android":
+		// A panic's message goes to logcat too (deox.c, dx_panic_log).
+		return []string{"-llog"}
 	}
 	return nil
 }
@@ -142,7 +146,7 @@ func (t Target) HardenFlags(optimised bool) []string {
 		return []string{"-fstack-protector-strong"}
 	}
 	flags := []string{"-fPIE", "-fstack-protector-strong"}
-	if r.OS == "linux" {
+	if t.IsOS("linux") {
 		if r.Arch == "amd64" || r.Arch == "arm64" {
 			flags = append(flags, "-fstack-clash-protection")
 		}

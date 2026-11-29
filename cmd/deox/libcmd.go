@@ -179,14 +179,18 @@ func writeShared(tc toolchain, info *checker.Info, out string, link, objects, li
 }
 
 // archiver is the program that writes the target's archives: $AR, else
-// zig's for a zig build, llvm-ar for another target when it is
-// installed (it writes every format), else the system's ar.
+// zig's for a zig build, the NDK's llvm-ar for an NDK one, llvm-ar for
+// another target when it is installed (it writes every format), else
+// the system's ar.
 func archiver(tc toolchain) []string {
 	if ar := os.Getenv("AR"); ar != "" {
 		return []string{ar}
 	}
 	if tc.kind == "zig" {
 		return []string{"zig", "ar"}
+	}
+	if tc.kind == "ndk" {
+		return []string{filepath.Join(filepath.Dir(tc.cc[0]), "llvm-ar")}
 	}
 	if tc.cross && hostEnv().has("llvm-ar") {
 		return []string{"llvm-ar"}

@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver windows-cross cgen-c cgen-llvm"
-other_jobs="prose native sanitizer"
+other_jobs="prose native sanitizer android"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -43,6 +43,9 @@ other_jobs="prose native sanitizer"
 # runs in exactly one of the two.
 driver_cross='^TestWindows|^TestCrossObjects$/^windows_'
 cgen_cross='^TestWindowsRuntimeWarnings$'
+# The tests that build for android with the NDK run in the android job,
+# as the Windows ones do in theirs.
+driver_android='^TestAndroidExamples$'
 
 # The unicode tables are checked against Go's own only when both are
 # the same Unicode version.
@@ -192,7 +195,7 @@ job_fast() {
 }
 
 job_driver() {
-	run_tests driver "$skips_driver" ./cmd/deox -timeout 20m -skip "$driver_cross"
+	run_tests driver "$skips_driver" ./cmd/deox -timeout 20m -skip "$driver_cross|$driver_android"
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
@@ -239,6 +242,30 @@ job_windows_cross() {
 	if command -v file > /dev/null 2>&1; then
 		file cross/*.exe
 	fi
+	return $status
+}
+
+# The android targets (docs/mobile.md, step 4): every example built for
+# both with the NDK at $ANDROID_NDK_HOME, and, where adb reaches a device
+# or an emulator, std's tests and the examples' selftests run there for
+# android/amd64.
+job_android() {
+	local driver status=0 dir
+	run_tests android '' ./cmd/deox -timeout 20m -run "$driver_android" || status=1
+	if ! command -v adb > /dev/null 2>&1 || [ "$(adb get-state 2> /dev/null)" != device ]; then
+		if [ "$strict" -eq 1 ]; then
+			echo "adb reaches no device or emulator" >&2
+			return 1
+		fi
+		echo "adb reaches no device or emulator: the tests are built, not run"
+		return $status
+	fi
+	driver=$(build_driver)
+	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
+		echo "=== $dir"
+		"$driver" test -target android/amd64 "$dir" || status=1
+	done
+	SELFTEST_RUN=scripts/adb-run.sh scripts/selftests.sh "$driver" -target android/amd64 2>&1 | tee selftests-android.log || status=1
 	return $status
 }
 
@@ -304,6 +331,7 @@ run_job() {
 	cgen-llvm) job_cgen_llvm ;;
 	sanitizer) job_sanitizer ;;
 	native) job_native ;;
+	android) job_android ;;
 	*)
 		echo "no job $1; the jobs are: $jobs $other_jobs" >&2
 		exit 2

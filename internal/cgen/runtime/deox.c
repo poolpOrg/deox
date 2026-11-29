@@ -366,9 +366,22 @@ __attribute__((noreturn)) void dx_xl_panic(void) {
 	dx_panic_cstr("exclusivity violation: the object is modified through a ref mut handle while a borrow through another handle is live");
 }
 
+/* On Android a panic's message goes to logcat as well: an app's
+ * standard error goes nowhere. The trace stays on standard error, which
+ * a test run through adb shows. */
+#if defined(__ANDROID__)
+#include <android/log.h>
+static void dx_panic_log(const char *msg, int len) {
+	__android_log_print(ANDROID_LOG_FATAL, "deox", "panic: %.*s", len, msg);
+}
+#else
+#define dx_panic_log(msg, len) ((void)0)
+#endif
+
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	fflush(stdout);
 	fprintf(stderr, "panic: %s\n", msg);
+	dx_panic_log(msg, (int)strlen(msg));
 	fflush(stderr);
 	dx_backtrace();
 	dx_unwind();
@@ -381,6 +394,7 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
 	fflush(stdout);
 	fprintf(stderr, "panic: %.*s\n", (int)msg.len, dx_str_data(msg));
+	dx_panic_log(dx_str_data(msg), (int)msg.len);
 	fflush(stderr);
 	dx_backtrace();
 	dx_unwind();

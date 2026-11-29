@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/target"
@@ -38,7 +39,8 @@ type toolchain struct {
 	cross bool
 	// kind says how the compiler was chosen: "native", "cc" ($CC taken
 	// as a cross compiler for the target), "mingw" (the mingw-w64 gcc
-	// for a Windows target), "clang" or "zig".
+	// for a Windows target), "ndk" (the Android NDK's clang), "clang"
+	// or "zig".
 	kind string
 	// cc is the compiler and the arguments that make it build for the
 	// target; they lead every compile and the link.
@@ -86,6 +88,9 @@ func targetFromEnv(getenv func(string) string) (target.Target, error) {
 // LLVM-MinGW all provide one), since there is no cc there; for Windows
 // from another system the cross gcc (x86_64-w64-mingw32-gcc) when it is
 // installed, before zig and clang.
+//
+// Android is built with the NDK's clang, from $ANDROID_NDK_HOME, which
+// carries the target's sysroot; zig carries none.
 func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 	t = t.Resolve()
 	clang := e.getenv("DEOX_CLANG")
@@ -128,6 +133,10 @@ func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 		} else if sysroot != "" {
 			tc.cc = append(tc.cc, "--sysroot="+sysroot)
 		}
+	case t.OS == "android":
+		tc.kind = "ndk"
+		tc.cc = clangFor(ndkClang(e))
+		tc.ir = tc.cc
 	case t.OS == "windows" && sysroot == "" && e.has(t.Triple()+"-gcc"):
 		tc.kind = "mingw"
 		tc.cc = []string{t.Triple() + "-gcc"}
@@ -141,6 +150,23 @@ func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 		tc.link = lldFor(t, e)
 	}
 	return tc
+}
+
+// ndkClang is the clang of the NDK at $ANDROID_NDK_HOME, which links
+// with lld by itself; "" when the variable is not set, which the
+// preflight reports.
+func ndkClang(e toolEnv) string {
+	ndk := e.getenv("ANDROID_NDK_HOME")
+	if ndk == "" {
+		return ""
+	}
+	// The NDK has one prebuilt host, x86-64, which Apple silicon runs
+	// under Rosetta; on Windows clang.exe.
+	host, exe := runtime.GOOS+"-x86_64", ""
+	if runtime.GOOS == "windows" {
+		exe = ".exe"
+	}
+	return filepath.Join(ndk, "toolchains", "llvm", "prebuilt", host, "bin", "clang"+exe)
 }
 
 // lldFor returns the flag that makes clang link with lld, when lld is
@@ -222,6 +248,8 @@ func headerProbe(t target.Target) string {
 		fmt.Fprintf(&b, "#if !(%s)\n#error \"deox-probe: these are not the C headers of %s\"\n#endif\n", cond, what)
 	}
 	switch t.OS {
+	case "android":
+		want(fmt.Sprintf("defined(__BIONIC__) && __ANDROID_API__ == %d", target.AndroidAPI), fmt.Sprintf("Android API %d", target.AndroidAPI))
 	case "linux":
 		if t.Libc == "musl" {
 			want("!defined(__GLIBC__) && defined(__linux__)", "musl")
@@ -253,6 +281,9 @@ func (tc toolchain) preflight(dir string) error {
 	}
 	if !tc.cross {
 		return nil
+	}
+	if tc.kind == "ndk" && tc.cc[0] == "" {
+		return fmt.Errorf("cannot build for %s: it is built with the Android NDK's clang, and $ANDROID_NDK_HOME is not set; set it to the NDK's directory (Android Studio's SDK Manager installs it as ndk/VERSION under the SDK, ~/Library/Android/sdk on macOS and ~/Android/Sdk on Linux; or `sdkmanager \"ndk;27.2.12479018\"`)", tc.target)
 	}
 	src := filepath.Join(dir, "probe.c")
 	if err := os.WriteFile(src, []byte(headerProbe(tc.target)), 0o644); err != nil {
@@ -382,6 +413,10 @@ func (tc toolchain) explain(stage string, runErr error, out string) string {
 func (tc toolchain) howTo() string {
 	t := tc.target
 	var b strings.Builder
+	if t.OS == "android" {
+		fmt.Fprintf(&b, "Android is built with the NDK's clang, at $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/%s-x86_64/bin: set $ANDROID_NDK_HOME to an NDK of r23 or later (Android Studio's SDK Manager installs one as ndk/VERSION under the SDK), or $CC to a clang that carries the NDK's sysroot.\n", runtime.GOOS)
+		return b.String()
+	}
 	b.WriteString("One of these provides what is missing:\n")
 	if t.ZigTriple() != "" {
 		fmt.Fprintf(&b, "  - install zig: with zig on PATH the build uses `zig cc -target %s`, which carries the target's C library;\n", t.ZigTriple())
