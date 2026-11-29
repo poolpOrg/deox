@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -139,16 +140,65 @@ func walkCalls(v reflect.Value, visit func(*ast.CallExpr)) {
 	}
 }
 
-// TestCtCoverage holds std/crypto to its doc comments (docs/assurance.md,
-// step 6): every exported function or method whose doc comment promises
-// constant time is called by a @ct_test of its package, which `deox
-// test -ct` times; and the promises the sketch names are still promises.
+// ctTable reads the table of docs/threat-model.md's "The promises of
+// constant time": for each row, pkg.name or pkg.Type.name and the
+// timing tests it names.
+func ctTable(t *testing.T) map[string][]string {
+	t.Helper()
+	text, err := os.ReadFile(filepath.Join("..", "..", "docs", "threat-model.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(text), "\n## The promises of constant time\n")
+	if !ok {
+		t.Fatal("docs/threat-model.md has no section \"The promises of constant time\"")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	cell := regexp.MustCompile("`([^`]+)`")
+	rows := map[string][]string{}
+	for _, line := range strings.Split(section, "\n") {
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		if !strings.HasPrefix(line, "| `crypto/") || len(cells) != 3 {
+			continue
+		}
+		pkg := cell.FindStringSubmatch(cells[0])
+		fn := cell.FindStringSubmatch(cells[1])
+		if pkg == nil || fn == nil {
+			t.Fatalf("docs/threat-model.md: a row that is not | `pkg` | `function` | `tests` |: %s", line)
+		}
+		key := pkg[1] + "." + fn[1]
+		if _, dup := rows[key]; dup {
+			t.Errorf("docs/threat-model.md lists %s twice", key)
+		}
+		var tests []string
+		for _, m := range cell.FindAllStringSubmatch(cells[2], -1) {
+			tests = append(tests, m[1])
+		}
+		if len(tests) == 0 {
+			t.Errorf("docs/threat-model.md lists %s with no timing test", key)
+		}
+		rows[key] = tests
+	}
+	if len(rows) == 0 {
+		t.Fatal("docs/threat-model.md's table of promises has no row")
+	}
+	return rows
+}
+
+// TestCtCoverage holds std/crypto to its doc comments and to the table
+// of docs/threat-model.md (docs/assurance.md, steps 6 and 7): every
+// exported function or method whose doc comment promises constant time
+// has a row, every row is such a promise, and every timing test a row
+// names is a @ct_test of its package that calls the function, which
+// `deox test -ct` times; and the promises the sketch names are still
+// promises.
 func TestCtCoverage(t *testing.T) {
 	root := filepath.Join(stdDir, "crypto")
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	table := ctTable(t)
 	found := map[string]bool{}
 	for _, e := range entries {
 		if !e.IsDir() {
@@ -157,29 +207,34 @@ func TestCtCoverage(t *testing.T) {
 		dir := filepath.Join(root, e.Name())
 		path := "crypto/" + e.Name()
 		promises := ctPromises(t, dir, path)
-		if len(promises) == 0 {
-			continue
-		}
 		calls := ctCalls(t, dir)
 		for _, p := range promises {
 			found[p] = true
+			tests, ok := table[p]
+			if !ok {
+				t.Errorf("%s promises constant time in its doc comment, and docs/threat-model.md's table does not list it: add its row, with the @ct_test of %s that calls it", p, path)
+				continue
+			}
 			parts := strings.Split(strings.TrimPrefix(p, path+"."), ".")
 			want := parts[len(parts)-1]
 			if len(parts) == 2 {
 				want = "." + want
 			}
-			var by []string
-			for test, names := range calls {
-				for _, n := range names {
-					if n == want {
-						by = append(by, test)
-						break
-					}
+			for _, test := range tests {
+				names, ok := calls[test]
+				if !ok {
+					t.Errorf("docs/threat-model.md names %s as a timing test of %s, and %s has no @ct_test of that name", test, p, dir)
+					continue
+				}
+				if !slices.Contains(names, want) {
+					t.Errorf("docs/threat-model.md names %s as a timing test of %s, and it does not call it", test, p)
 				}
 			}
-			if len(by) == 0 {
-				t.Errorf("%s promises constant time in its doc comment, and no @ct_test of %s calls it: add one to %s's tests", p, path, dir)
-			}
+		}
+	}
+	for p := range table {
+		if !found[p] {
+			t.Errorf("docs/threat-model.md lists %s, whose doc comment does not promise constant time: take the row out, or say so again in the doc comment", p)
 		}
 	}
 	missing := []string{}

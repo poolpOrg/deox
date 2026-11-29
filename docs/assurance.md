@@ -530,6 +530,23 @@ Each step is one pull request, with its tests:
    with the evidence of steps 1 to 6 by name, and the audit's scope.
    Test: internal/tutorial over it; `TestCtCoverage` reading its
    table.
+
+   *Done.* docs/threat-model.md has the adversary, what is secret,
+   the packages in the language and over libcrypto with what the glue
+   answers for, the targets the promises hold on, and a table of the
+   23 functions whose doc comments promise constant time with the
+   timing tests that call each. It then gives the evidence by kind:
+   the Wycheproof and ACVP commits and their tests, `TestSecretNoBranch`,
+   `TestCtValgrind` and its sixteen packages, the fuzz and differential
+   fuzz functions, and the `declassify` calls by package. It ends with
+   the trust base, the known gaps (the scalars on the stack first) and
+   the scope it proposes for an audit: the packages in the language,
+   `pkey`'s glue, `subtle`, and the barriers and wipe, not libcrypto.
+   `TestCtCoverage` now reads that table: a promise without a row, a
+   row whose function no longer promises, and a test named that does
+   not exist or does not call the function each fail it. The page is
+   one of internal/tutorial's like every page under docs/. No audit is
+   done or commissioned.
 8. **Scheduled fuzzing**, if the author wants the job: a workflow on
    a schedule that fuzzes each function for a few minutes and keeps
    the corpus between runs. Test: one run, by hand.
