@@ -269,6 +269,11 @@ func (e *Enum) Lookup(name string) *Variant {
 type Method struct {
 	Name string
 	Sig  *Signature
+	// Effects are the checked effects the interface declares on the
+	// method (docs/effects.md), as the checker's bits: a call through
+	// the interface keeps them, and every type that satisfies the
+	// interface must keep them in its method.
+	Effects uint8
 }
 
 // Interface is the underlying type of an interface declaration. Marker
@@ -1633,9 +1638,18 @@ func MarkerImplies(has, want string) bool {
 		return want == "numeric" || want == "ring"
 	case "field":
 		return want == "field" || want == "ring"
+	case "realtime":
+		// The checked effects (docs/effects.md): @realtime keeps the
+		// three others, @nopanic keeps @noalloc.
+		return want == "realtime" || want == "nopanic" || want == "noalloc" || want == "noblock"
+	case "nopanic":
+		return want == "nopanic" || want == "noalloc"
 	}
 	return has == want
 }
+
+// HasMarker reports whether the bounds of tp give it the marker.
+func HasMarker(tp *TypeParam, marker string) bool { return hasMarker(tp, marker) }
 
 // IsRingParam reports whether t is a type parameter whose bounds give it
 // the ring operators, + - * and unary -, and T.zero() and T.one();
