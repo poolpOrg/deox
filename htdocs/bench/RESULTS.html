@@ -44,6 +44,37 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-30-crypto-aes-gcm-stitched"><a href="#2026-11-30-crypto-aes-gcm-stitched">2026-11-30, crypto: AES-GCM stitched</a></h2>
+<p>#456 step 2 (docs/hwcrypto.md, step 9): CTR and GHASH in one loop on
+512-bit registers for sealing, and <code>seal</code> writing its ciphertext into
+its result where it copied the message twice. <code>bench/crypto/run.py
+--runs 5 --ms 300</code>, AMD Ryzen AI Max+ 395, Linux, gcc 16.2, load
+average about 6:</p>
+<table>
+<thead>
+<tr><th>algorithm</th><th style="text-align:right">size</th><th style="text-align:right">OpenSSL (MB/s)</th><th style="text-align:right">C backend (MB/s)</th><th style="text-align:right">LLVM backend (MB/s)</th><th style="text-align:right">OpenSSL / C</th></tr>
+</thead>
+<tbody>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">64 B</td><td style="text-align:right">852.5</td><td style="text-align:right">147.1</td><td style="text-align:right">117.8</td><td style="text-align:right">5.8×</td></tr>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">1 KiB</td><td style="text-align:right">8,189.0</td><td style="text-align:right">1,609.6</td><td style="text-align:right">1,734.7</td><td style="text-align:right">5.1×</td></tr>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">16 KiB</td><td style="text-align:right">26,521.5</td><td style="text-align:right">7,999.6</td><td style="text-align:right">9,528.0</td><td style="text-align:right">3.3×</td></tr>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">1 MiB</td><td style="text-align:right">30,023.6</td><td style="text-align:right">5,120.3</td><td style="text-align:right">5,701.9</td><td style="text-align:right">5.9×</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">64 B</td><td style="text-align:right">835.2</td><td style="text-align:right">142.6</td><td style="text-align:right">117.5</td><td style="text-align:right">5.9×</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">1 KiB</td><td style="text-align:right">7,610.8</td><td style="text-align:right">1,583.6</td><td style="text-align:right">1,706.2</td><td style="text-align:right">4.8×</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">16 KiB</td><td style="text-align:right">23,361.5</td><td style="text-align:right">7,474.1</td><td style="text-align:right">9,355.9</td><td style="text-align:right">3.1×</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">1 MiB</td><td style="text-align:right">26,283.8</td><td style="text-align:right">4,948.6</td><td style="text-align:right">5,649.0</td><td style="text-align:right">5.3×</td></tr>
+</tbody>
+</table>
+<p>Against the section below, step 1's: 16 KiB from 7.6 to 8.0 GB/s under
+gcc and from 7.5 to 9.5 under the LLVM backend, and 1 MiB from 4.0 to
+5.1 and from 2.1 to 5.7, the copies of the message gone. A first
+stitched kernel lost at 16 KiB under gcc, which called the reduction
+and the append once a group, each with a <code>vzeroupper</code>; both are written
+in the loop now, the appends four groups at a time. What is left of
+OpenSSL's lead is its kernel, which keeps the whole state in registers
+and loads and stores with no buffer between: a factor of three where
+the data stays in the caches, more at 1 MiB, where this one writes the
+ciphertext through a stack buffer and then the result.</p>
 <h2 id="2026-11-29-crypto-aes-gcm-on-512-bit-registers"><a href="#2026-11-29-crypto-aes-gcm-on-512-bit-registers">2026-11-29, crypto: AES-GCM on 512-bit registers</a></h2>
 <p>#456 step 1 (docs/hwcrypto.md, step 8): AES-CTR on VAES and GHASH on
 VPCLMULQDQ, sixteen blocks a turn on four zmm registers, or eight ymm

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/internal/aesgcm_hw · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package aesgcm_hw</h1>
+<p><code>import &quot;crypto/internal/aesgcm_hw&quot;</code></p>
+<p>AES-GCM&#39;s wide kernels (#456; docs/hwcrypto.md, steps 8 and 9): AES-CTR
+on VAES, GHASH on VPCLMULQDQ, on 256- and 512-bit registers, and the
+two stitched in one loop for sealing, where CTR&#39;s rounds for sixteen
+blocks and GHASH&#39;s products of the sixteen before them run together.
+std/crypto/aes&#39;s CTR and std/crypto/aesgcm&#39;s seal, open and GHASH
+call it, and nothing outside std/crypto can: it is internal, so that
+what the two packages share needs no public API.</p>
+<p>The round keys are expanded here, from the key, with the CPU&#39;s own
+S-box, so that neither package reads the other&#39;s: what a caller
+holds is an opaque Keys and Powers, made by keys and powers, None
+where the CPU has not the instructions. Each kernel asks for the
+features it uses, the widest first, and does what whole groups of
+sixteen blocks the data holds; the callers finish the rest.</p>
+<p>The 256- and 512-bit kernels of AES-GCM on amd64 (#456): AES-CTR on
+VAES, GHASH on VPCLMULQDQ, and the two in one loop for sealing. See
+hw.dx for what the package is and holds.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#reduce"><code>pub fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64)</code></a></li>
+<li><a href="#keys"><code>pub fn keys(key: string) -&gt; Option[ref Keys]</code></a></li>
+<li><a href="#ctr"><code>pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut strbuf) -&gt; size</code></a></li>
+<li><a href="#powers"><code>pub fn powers(h1: u64, h0: u64) -&gt; Option[ref Powers]</code></a></li>
+<li><a href="#ghash"><code>pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: size, n: size) -&gt; size</code></a></li>
+<li><a href="#seal"><code>pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut strbuf) -&gt; size</code></a></li>
+<li><a href="#Keys"><code>pub struct Keys { ... }</code></a></li>
+<li><a href="#Powers"><code>pub struct Powers { ... }</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="reduce"><a href="#reduce">fn reduce</a></h3>
+<pre>pub fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64)</pre>
+<p>y set to the 255-bit carry-less product z3:z2:z1:z0, z0 its low
+word, as an element of GF(2^128) in GCM&#39;s reflected representation:
+how every GHASH of std ends, the portable mix of std/crypto/aesgcm,
+its 128-bit kernels and this package&#39;s, so that they agree to the
+bit.</p>
+<h3 id="keys"><a href="#keys">fn keys</a></h3>
+<pre>pub fn keys(key: string) -&gt; <a href="prelude.html#Option">Option</a>[ref <a href="#Keys">Keys</a>]</pre>
+<p>The round keys of key on the wide instructions, where the CPU has
+them: the FIPS 197 key expansion, its S-box AESKEYGENASSIST&#39;s, which
+takes the same time whatever the key, each round key then repeated
+in every lane. None for a key of another length.</p>
+<h3 id="ctr"><a href="#ctr">fn ctr</a></h3>
+<pre>pub fn ctr(k: ref <a href="#Keys">Keys</a>, hi: u64, lo: u64, data: string, out: mut <a href="prelude.html#strbuf">strbuf</a>) -&gt; size</pre>
+<p>CTR from the counter hi:lo, sixteen blocks at a time on the widest
+instructions the CPU has, as many groups as data holds: the bytes it
+did, which the caller goes on from.</p>
+<h3 id="powers"><a href="#powers">fn powers</a></h3>
+<pre>pub fn powers(h1: u64, h0: u64) -&gt; <a href="prelude.html#Option">Option</a>[ref <a href="#Powers">Powers</a>]</pre>
+<p>H^1 to H^16 in Powers&#39; order, where the CPU has the wide instructions.</p>
+<h3 id="ghash"><a href="#ghash">fn ghash</a></h3>
+<pre>pub fn ghash(p: ref <a href="#Powers">Powers</a>, y: mut [2]u64, data: string, at: size, n: size) -&gt; size</pre>
+<p>The whole groups of sixteen blocks of the n blocks of data from at, folded into
+y on the wide instructions where the CPU has them: how many blocks it
+did, which the four-block kernel goes on from.</p>
+<h3 id="seal"><a href="#seal">fn seal</a></h3>
+<pre>pub fn seal(k: ref <a href="#Keys">Keys</a>, p: ref <a href="#Powers">Powers</a>, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut <a href="prelude.html#strbuf">strbuf</a>) -&gt; size</pre>
+<p>GCM&#39;s seal of the whole groups of sixteen blocks of data on the
+512-bit instructions, CTR and GHASH stitched: the counter blocks from
+hi:lo, of which only the low 32 bits move, as GCM counts, each
+ciphertext appended to out and folded into the GHASH state y. It does
+no more groups than the low 32 bits of the counter take without
+wrapping, and the bytes it did come back, which the caller goes on
+from. Elsewhere it does nothing, and the caller&#39;s two passes, CTR and
+then GHASH, do it all.</p>
+<h2>Types</h2>
+<h3 id="Keys"><a href="#Keys">struct Keys</a></h3>
+<pre>pub struct Keys {
+    // private fields omitted
+}</pre>
+<p>The round keys of an AES key as the wide kernels take them, each
+repeated in every 128-bit lane: made by keys.</p>
+<h3 id="Powers"><a href="#Powers">struct Powers</a></h3>
+<pre>pub struct Powers {
+    // private fields omitted
+}</pre>
+<p>The powers of GCM&#39;s hash key H as the wide kernels take them: vector
+v of p512 holds H^(16 - 4v) to H^(13 - 4v), and of p256 H^(16 - 2v)
+and H^(15 - 2v), each as its high word and then its low one, the
+order a block&#39;s bytes read as two big-endian words without moving
+them. Made by powers.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
