@@ -3,9 +3,11 @@
 //
 // Use this package when a format or a protocol says AES-GCM, or a
 // policy asks for AES. When the choice is free, `chacha20poly1305` is
-// the better default here: it is about twice as fast in this library,
-// which has no access to the processor's AES instructions, and its
-// XChaCha20 variant takes nonces that can be drawn at random.
+// often the better default: its XChaCha20 variant takes nonces that
+// can be drawn at random, and on a processor without AES and
+// carry-less multiplication instructions it is about twice as fast.
+// Where the processor has them (AES-NI and PCLMULQDQ, or ARMv8's AES
+// and PMULL), this package uses them, and AES-GCM is the faster.
 //
 //   let sealed = aesgcm.seal(key, nonce, plaintext, header)?      // 12-byte nonce
 //   let plaintext = aesgcm.open(key, nonce, sealed, header)?
@@ -43,8 +45,10 @@
 // a longer one is the error `TooLong`. AES-GCM-SIV (RFC 8452), which
 // tolerates a repeated nonce, is not implemented.
 //
-// Timing: AES is the bitsliced, constant-time implementation of the
-// `aes` package, and the authenticator, GHASH, multiplies in the field
+// Timing: AES is the `aes` package's, the processor's instructions or
+// its bitsliced, constant-time code, and GHASH is the processor's
+// carry-less multiplication where it has one, which takes the same
+// time whatever its operands. Otherwise the authenticator multiplies in the field
 // of 2^128 elements without a table that depends on the key: the
 // carry-less products are built from ordinary integer multiplications
 // of words whose bits are spread out, so that the carries fall into
@@ -87,6 +91,10 @@ pub struct Cipher {
     h1r: u64
     h2: u64
     h2r: u64
+    // H, H^2, H^3 and H^4 as vectors of their low and high words, for
+    // the CPU's carry-less multiplication where it has one
+    // (ghash_amd64.dx, ghash_arm64.dx), and zeros where it has not.
+    hp: [4]Simd[u64, 2]
 }
 
 fn convert[T](r: own Result[T, aes.Error]) -> Result[T, aead.Error] {
@@ -161,7 +169,7 @@ pub fn new(key: string) -> Result[Cipher, aead.Error] {
     let h0 = word(h, 8)
     let h0r = rev(h0)
     let h1r = rev(h1)
-    return Ok(Cipher{ block: block, h0: h0, h1: h1, h0r: h0r, h1r: h1r, h2: h0 ^ h1, h2r: h0r ^ h1r })
+    return Ok(Cipher{ block: block, h0: h0, h1: h1, h0r: h0r, h1r: h1r, h2: h0 ^ h1, h2r: h0r ^ h1r, hp: powers(h1, h0) })
 }
 
 // mix folds one block, given as two big-endian words, into the GHASH
@@ -187,10 +195,18 @@ fn (c: Cipher) mix(y: mut [2]u64, b1: u64, b0: u64) {
     z0h = rev(z0h) >> 1
     z1h = rev(z1h) >> 1
     z2h = rev(z2h) >> 1
+    reduce(&y, z0, z0h ^ z2, z1 ^ z2h, z1h)
+}
+
+// reduce sets y to the 255-bit carry-less product z3:z2:z1:z0, z0 its
+// low word, as an element of GF(2^128) in GCM's reflected
+// representation. ghash_amd64.dx and ghash_arm64.dx end the same way,
+// so the two paths agree to the bit.
+fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64) {
     let mut v0 = z0
-    let mut v1 = z0h ^ z2
-    let mut v2 = z1 ^ z2h
-    let mut v3 = z1h
+    let mut v1 = z1
+    let mut v2 = z2
+    let mut v3 = z3
     // The product is 255 bits; GCM numbers bits from the other end,
     // which moves it up one.
     v3 = (v3 << 1) | (v2 >> 63)
@@ -210,6 +226,10 @@ fn (c: Cipher) mix(y: mut [2]u64, b1: u64, b0: u64) {
 fn (c: Cipher) absorb(y: mut [2]u64, data: string) {
     let n = data.len()
     let mut at: size = 0
+    if clmul_hw() {
+        ghash_hw(c.hp, &y, data, 0, n / 16)
+        at = n - n % 16
+    }
     while n - at >= 16 {
         let b = data[at..at + 16]
         c.mix(&y, word(b, 0), word(b, 8))

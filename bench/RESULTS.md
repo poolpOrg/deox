@@ -13,6 +13,42 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-29, crypto: AES-GCM on the CPU's instructions
+
+docs/hwcrypto.md steps 5 and 6: std/crypto/aes encrypts on AES-NI and
+std/crypto/aesgcm hashes on PCLMULQDQ, four blocks to a reduction. Also
+the first quiet amd64 figures for step 4's SHA-NI. `bench/crypto/run.py
+--runs 5 --ms 300`, AMD Ryzen AI Max+ 395, Linux, gcc 16.2, load
+average about 1, then the same with `DEOX_CPU=none`, the portable path:
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C | portable C backend (MB/s) | portable LLVM backend (MB/s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| SHA-256 | 64 B | 569.3 | 323.2 | 307.5 | 1.8× | 158.7 | 164.5 |
+| SHA-256 | 1 KiB | 2,082.2 | 1,605.1 | 1,138.5 | 1.3× | 532.7 | 511.4 |
+| SHA-256 | 16 KiB | 2,482.9 | 2,143.1 | 1,372.5 | 1.2× | 626.3 | 594.7 |
+| SHA-256 | 1 MiB | 2,514.0 | 2,178.7 | 1,391.0 | 1.2× | 633.4 | 596.8 |
+| AES-128-GCM seal | 64 B | 880.4 | 152.8 | 128.5 | 5.8× | 69.1 | 65.7 |
+| AES-128-GCM seal | 1 KiB | 8,288.6 | 1,041.2 | 788.1 | 8.0× | 161.5 | 174.5 |
+| AES-128-GCM seal | 16 KiB | 26,657.0 | 1,702.4 | 1,151.4 | 15.7× | 178.0 | 193.4 |
+| AES-128-GCM seal | 1 MiB | 30,307.9 | 1,453.6 | 853.6 | 20.9× | 174.9 | 182.8 |
+| AES-256-GCM seal | 64 B | 842.3 | 150.7 | 127.0 | 5.6× | 59.7 | 57.5 |
+| AES-256-GCM seal | 1 KiB | 7,731.1 | 953.4 | 737.1 | 8.1× | 135.1 | 142.6 |
+| AES-256-GCM seal | 16 KiB | 23,482.0 | 1,494.4 | 1,054.0 | 15.7× | 147.5 | 155.3 |
+| AES-256-GCM seal | 1 MiB | 26,404.2 | 1,299.2 | 799.0 | 20.3× | 145.5 | 149.6 |
+
+SHA-NI is within a fifth of OpenSSL from 1 KiB up, three and a half
+times the portable code. AES-GCM is eight to ten times the portable code
+from 16 KiB up, and OpenSSL is twenty times ahead at 1 MiB: on this
+core it runs its VAES and VPCLMULQDQ path, 512 bits at a time and
+stitched, which is the sketch's first open question and not the
+128-bit path the goal was set against. Under AES alone (`DEOX_CPU=-clmul`)
+a 1 MiB seal is 390 MB/s and under GHASH alone (`-aes`) 240 MB/s; the
+two together are bounded by the CTR pass, 2.6 GB/s by itself, and by
+the copies `seal` makes of the message, which the drop from 16 KiB to
+1 MiB shows. GHASH's words are read with `binary.u64_be`, one load and
+a byte swap each; with the byte-at-a-time `word` the 16 KiB seal was
+1,170 MB/s.
+
 ## 2026-11-29, aes, curve25519, x25519 and ed25519 over secrets
 
 docs/secrets.md, step 7. The machine was too loaded (load average 40

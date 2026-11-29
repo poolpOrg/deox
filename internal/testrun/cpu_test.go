@@ -150,7 +150,7 @@ var cpuKernels = []struct {
 }{
 	{"crypto/sha256", []string{"", "-sha2", "none"}},
 	{"crypto/aes", []string{"", "-aes", "none"}},
-	{"crypto/aesgcm", []string{"", "-aes"}},
+	{"crypto/aesgcm", []string{"", "-aes", "-clmul", "-aes,-clmul"}},
 }
 
 // TestCpuKernels runs each package of cpuKernels under each of its
