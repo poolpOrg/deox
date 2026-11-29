@@ -25,7 +25,8 @@ import (
 // and no intrinsic of the package needs more. On arm64 the words are
 // extensions, joined with no separator, which gcc and clang both read.
 var cpuTargets = map[string]map[string]string{
-	"amd64": {"aes": "aes", "clmul": "pclmul", "sha1": "sha,ssse3,sse4.1", "sha2": "sha,ssse3,sse4.1", "sha512": "avx"},
+	"amd64": {"aes": "aes", "clmul": "pclmul", "sha1": "sha,ssse3,sse4.1", "sha2": "sha,ssse3,sse4.1", "sha512": "avx",
+		"vaes": "vaes,avx2", "vclmul": "vpclmulqdq,avx2", "avx512": "avx512f,avx512bw,avx512vl"},
 	"arm64": {"aes": "+aes", "clmul": "+aes", "sha1": "+sha2", "sha2": "+sha2", "sha512": "+sha3", "sha3": "+sha3"},
 }
 
@@ -136,7 +137,7 @@ func (g *Gen) cpuIntrinsicCall(inst *fnInst, args []string) string {
 // encoded in the instruction.
 func cpuImmediate(name string, i int) (int, bool) {
 	switch name {
-	case "clmul64", "sha1rnds4", "xar":
+	case "clmul64", "clmul256", "clmul512", "sha1rnds4", "xar":
 		return 2, i == 2
 	case "aeskeygenassist":
 		return 1, i == 1
@@ -167,6 +168,10 @@ func (g *Gen) cpuInstrC(name string, a []string) string {
 			return fmt.Sprintf("__builtin_ia32_%s(%s, %s)", name, d(0), d(1))
 		case "sha1rnds4":
 			return fmt.Sprintf("__builtin_ia32_sha1rnds4(%s, %s, %s)", d(0), d(1), a[2])
+		case "aesenc256", "aesenclast256", "aesenc512", "aesenclast512":
+			return fmt.Sprintf("DX_V%s(%s.a, %s.a)", strings.ToUpper(name), a[0], a[1])
+		case "clmul256", "clmul512":
+			return fmt.Sprintf("DX_V%s(%s.a, %s.a, %s)", strings.ToUpper(name), a[0], a[1], a[2])
 		}
 	} else {
 		b := func(i int) string { return v(i, "uint8x16_t") }
