@@ -2641,9 +2641,19 @@ it: the process is ending (§7.6). `gpu.cpu()` is a device that runs the
 invocations one after another on the processor, the reference a GPU's
 results are compared with. The compiler writes a kernel's SPIR-V
 (internal/gpugen) for what docs/gpu.md's steps have reached: integers
-of 32 and 64 bits, bools and control flow so far. On a Vulkan device a
-kernel beyond them is an `Error` of `run` that says what it uses and
-which step brings it, and it runs on `gpu.cpu()`.
+of 32 and 64 bits, bools, `f32` and `f64`, and control flow so far. On
+a Vulkan device a kernel beyond them is an `Error` of `run` that says
+what it uses and which step brings it, and it runs on `gpu.cpu()`.
+
+**A kernel's floats keep §4.3 on a device**, but for subnormals. `+ - *`
+round once and are never fused; `/` and `math.sqrt` are correctly
+rounded in software, since Vulkan lets a device's own be inexact, and
+`gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)` are the device's own, for a
+program that asks for them by name; the rest of `math` does not run in
+a kernel on a GPU. A device may flush a subnormal operand or result to
+zero, as most do: a float kernel runs only on a device opened with
+`gpu.open_flushing()`, which accepts that, and `run` on another is an
+`Error` that says so.
 
 ## 7. Errors and failure
 
@@ -3521,7 +3531,11 @@ which runs kernels (§6.5) but no SPIR-V module; `run(kernel, n, ...)`
 dispatches a kernel, and `atomic_add` and its kin (`sub`, `min`, `max`,
 `and`, `or`, `xor`, `exchange`, `load`, `store`) are what a kernel's
 invocations share a `mut []u32` or `mut []i32` through, each returning
-what the element held, the arithmetic wrapping.
+what the element held, the arithmetic wrapping. `open_flushing` is the
+device `open` takes, for float kernels, accepting that it may flush
+subnormals; `fast_div` and `fast_sqrt` are the hardware's division and
+square root, and `div_f32`, `div_f64`, `sqrt_f32` and `sqrt_f64` the
+correctly rounded ones a kernel's `/` and `math.sqrt` are on a device.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
 which returns a guard that owns the file, reads keys through it and

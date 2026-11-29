@@ -1430,6 +1430,12 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "floats.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "18 operations, 512 pairs: 0 differ\n",
+		},
+		{
 			file:    "integers.dx",
 			dir:     "../gpugen/testdata",
 			vulkan:  true,
