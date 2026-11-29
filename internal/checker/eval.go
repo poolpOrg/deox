@@ -1740,6 +1740,9 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 			(fn.Pkg.Path == "crypto/subtle" && fn.Name() == "barrier" || fn.Pkg.Path == "prelude" && fn.Name() == "declassify") {
 			return ev.expr(ci.Args[0], nil)
 		}
+		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "strings" && fn.Name() == "parse_float" && len(ci.Args) == 1 {
+			return ev.parseFloat(x, ci)
+		}
 		if fn.Builtin && fn.Recv != nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" {
 			switch opaqueName(fn.Recv) {
 			case "List", "Map", "strbuf":

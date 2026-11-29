@@ -1754,7 +1754,9 @@ and `string` a string literal. The name is reserved, as `drop` is: a
 `from_literal` of another shape is an error at its declaration, which
 names the four; it must be `pub` for literals outside its package, and
 `E` has a `message()`, which is what a literal the type refuses
-reports. A constant of the wrong kind, `1.5` where a `literal.Integer`
+reports. A generic type declares it once, `fn Complex[T].from_literal`,
+and each instance converts its literals with `T` bound to its argument.
+A constant of the wrong kind, `1.5` where a `literal.Integer`
 is taken or `1 / 3` where a `literal.Decimal` is, is refused at the
 literal. A type with no `from_literal` is refused with the hint to
 declare one.
@@ -4589,7 +4591,9 @@ record that notes its task, and `ffi.from_raw[T]`, which is unsafe,
 takes it back.
 
 `deox bind HEADER` writes the declarations of a C header from what clang
-reads of it (`-ast-dump=json`, and `-E -dD` for the macros). It binds
+reads of it (`-ast-dump=json`, and `-E -dD` for the macros), through a
+unit that includes it, as a program would: a header is not a main file,
+and its `#pragma once` holds. It binds
 what the header declares, the headers under a directory named after it,
 those under `-dir DIR`, and what those declarations use from elsewhere.
 A C typedef is an alias
@@ -4606,6 +4610,11 @@ as written or as the preprocessor expands it, is a number or a string,
 under parentheses or a cast, or a constant expression of numbers and
 the macros bound, as a `pub let`: an untyped constant, or a `u64` when
 the number is past `int`, as `SDL_MAX_UINT64` is.
+A SIMD vector (`__m128`, NEON's `float32x4_t`, GCC's `vector_size`) is
+its elements in a struct, `[4]ffi.c_float`, at the offset clang gives
+it, and the struct is written `@align` with C's alignment. A function
+that takes or returns one is left out, since C passes it in a vector
+register.
 A run of bit-fields is written as `@bits` structs (§3.5), one for each
 unit: the widest integer, no wider than the struct's alignment, that
 lies at a multiple of its own size inside the bytes the run has, and
