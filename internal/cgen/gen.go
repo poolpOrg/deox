@@ -1891,10 +1891,13 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Chan:
 		fmt.Fprintf(sb, "\tdx_chan_share(%s);\n", path)
 	case *types.Ref:
-		fmt.Fprintf(sb, "\tdx_share(&%s->hdr);\n", path)
+		// A box already shared had what it holds shared with it, and
+		// what a ref holds does not change: the walk stops there.
+		fmt.Fprintf(sb, "\tif (!(%s->hdr.flags & DX_SHARED)) {\n\tdx_share(&%s->hdr);\n", path, path)
 		if fn := g.shareFn(x.Elem); fn != "" {
 			fmt.Fprintf(sb, "\t%s(&%s->val);\n", fn, path)
 		}
+		sb.WriteString("\t}\n")
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
 			if fn := g.shareFn(pt); fn != "" {

@@ -2677,7 +2677,11 @@ mutable state goes through the synchronised types.
 
 Shared mutable state between tasks is only possible through explicit
 synchronised types: a mutex-wrapped value, an atomic, a channel. Nothing else
-crosses. The cost of atomic counting is paid only by objects that actually
+crosses. What a `sync.Mutex` holds is reached by every task that has the
+lock, so it counts as crossed: the value it is made with, what `swap` puts
+in, what is left in it when `lock` or `get` returns, and what `get` returns
+are marked shared. The walk stops at a `ref` already marked, whose contents
+were marked with it. The cost of atomic counting is paid only by objects that actually
 cross, which the type system identifies statically; everything else keeps
 plain integer counts.
 
