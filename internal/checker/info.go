@@ -242,6 +242,8 @@ type Info struct {
 	// builds, or to x when the factor is one. It maps a command literal
 	// to the block that builds its Pipeline (cmdlit.go).
 	Erased map[ast.Expr]ast.Expr
+	// Units maps each unit to where it is declared.
+	Units map[*types.UnitSym]*DeclInfo
 	// Warnings are what the checker saw that may be a mistake and is
 	// not an error: the build goes on (SPEC §10, Warnings). The first is the lint
 	// of a cmd literal's interpolation into a shell within (cmdlint.go).
@@ -503,6 +505,7 @@ func newInfo() *Info {
 		JSExports:     map[*types.Func]string{},
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
+		Units:         map[*types.UnitSym]*DeclInfo{},
 		RingCalls:     map[ast.Expr]*ast.CallExpr{},
 	}
 }
