@@ -8,6 +8,10 @@
 //       let c = ffi.Handle[Counter].get(data)
 //       c.n += 1
 //   }
+
+// The table is a sync.Mutex, and std/sync is not built for none.
+@build(os != "none")
+
 import "sync"
 
 /// A number for the type T, the same in every package of a program
