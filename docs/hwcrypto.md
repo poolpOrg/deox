@@ -10,6 +10,8 @@ chosen when the program runs, while staying deoxlang, constant time,
 and tested against the same vectors as the portable code they fall
 back to.
 
+Issue: [#72](https://github.com/poolpOrg/deox/issues/72).
+
 ## Why
 
 The hashes and ciphers of std/crypto are portable scalar code (SPEC

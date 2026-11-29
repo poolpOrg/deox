@@ -3153,17 +3153,132 @@ the standard library, resolved from the toolchain installation. `io`, `net`,
 `os` are standard; anything from a domain is not. It needs no entry in any
 manifest.
 
-The library is laid out as Go's is: `crypto/` (every hash, cipher, key
-and protocol, those Go keeps in golang.org/x/crypto included),
-`encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`, `toml`, `yaml`), `compress/`,
-`archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
-`random`, `rational`), `tensor` and `tensor/grad`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
-(dataframes),
-`net/` (`http`, `https`, `http2`, `http3`, `quic`, `url`, `websocket`, `wss`),
-`os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
-rest at the top. A package is named by the last element of its path, so
-`import "crypto/sha256"` is used as `sha256`; where Go's name differs
-(`math/big`, `regexp`, `os/exec`, `math/rand`) the deoxlang one is kept.
+The library is laid out as Go's is: `crypto/` holds every hash,
+cipher, key and protocol, those Go keeps in golang.org/x/crypto
+included, and the rest is grouped under `archive/`, `compress/`,
+`database/`, `encoding/`, `hash/`, `math/`, `net/`, `os/`, `path/`,
+`tensor/`, `time/` and `units/`, or stands at the top. A package is
+named by the last element of its path, so `import "crypto/sha256"` is
+used as `sha256`; where Go's name differs (`math/big`, `regexp`,
+`os/exec`, `math/rand`) the deoxlang one is kept. The packages, each
+with the first sentence of its documentation:
+
+<!-- generated: packages, by go run ./internal/lists; do not edit -->
+- `archive`: What the archive and compression packages share: telling a format from the first bytes of a file, and the rules under which a name from an archive may become a path on disk.
+- `archive/tar`: tar archives, read and written as streams: a Reader over any io.Reader yields each member's Header and then its bytes, a Writer over any io.Writer takes them, and extract and create move a whole tree between an archive and a directory.
+- `archive/zip`: zip archives: read from a file or from a string that holds one, written as a stream through any io.Writer, and extracted under the same rules as tar.
+- `arena`: Values made together and released together, with no count and no collector between them (docs/arenas.md).
+- `atomic`: Atomic operations on an integer through a raw pointer, with C11's memory orders: what lock-free structures, a kernel's per-CPU data and memory shared with another process are built of.
+- `bytes`: Slices of bytes: to and from strings, comparison and search.
+- `compress/bzip2`: Decompression of bzip2 files: whole strings, and a Reader over an io.Reader that decodes a block at a time.
+- `compress/flate`: DEFLATE (RFC 1951): the compressed format inside gzip, zlib, zip and PNG.
+- `compress/gzip`: The gzip file format (RFC 1952): a header, a DEFLATE stream, and the CRC-32 and length of the original.
+- `compress/lz4`: LZ4: the block format, which is the bare compressed data, and the frame format around it, which is what the lz4 command writes.
+- `compress/snappy`: Snappy: Google's block format, the bare compressed data that Parquet, LevelDB and Cassandra store, and what snappy::Compress makes.
+- `compress/xz`: Decompression of .xz files and of the older .lzma files: whole strings, and a Reader over an io.Reader that decodes a piece at a time.
+- `compress/zlib`: The zlib format (RFC 1950): two bytes of header, a DEFLATE stream, and the Adler-32 of the original.
+- `compress/zstd`: Zstandard (RFC 8878): compress and decompress on whole strings, a Reader and a Writer that do the same over an io.Reader and an io.Writer a piece at a time, and dictionaries for decompression.
+- `context`: Cancellation and deadlines for a tree of tasks.
+- `crypto/aead`: The common shape of authenticated encryption with associated data: the errors every AEAD in the library reports, and a value that holds one algorithm, so that a program can pick one at run time.
+- `crypto/aes`: AES (FIPS 197) with keys of 128, 192 and 256 bits, in constant time, and the two unauthenticated modes that existing formats still ask for: CTR and CBC.
+- `crypto/aesgcm`: AES-GCM (NIST SP 800-38D): authenticated encryption with associated data under an AES key of 128, 192 or 256 bits and a 96-bit nonce.
+- `crypto/aeskw`: AES key wrap (RFC 3394) and AES key wrap with padding (RFC 5649): a key, or any short secret, encrypted and authenticated under a key-encryption key, deterministically, with no nonce.
+- `crypto/argon2`: Argon2 (RFC 9106), version 1.3: the memory-hard function for hashing passwords and deriving keys from them, in its three kinds: Argon2id, Argon2i and Argon2d.
+- `crypto/bcrypt`: bcrypt: the password hash of OpenBSD, in its `$2b$` form, for the user tables that already hold it.
+- `crypto/blake2`: BLAKE2 (RFC 7693): the hashes BLAKE2b, with a digest of up to 64 bytes, and BLAKE2s, of up to 32, each with a keyed mode, a salt and a personalisation.
+- `crypto/blake3`: BLAKE3: a cryptographic hash with a 32-byte digest by default, an output of any length, a keyed mode and a key derivation mode.
+- `crypto/chacha20`: ChaCha20 (RFC 8439): a stream cipher under a 256-bit key and a 96-bit nonce, and HChaCha20 with the 192-bit nonce of XChaCha20.
+- `crypto/chacha20poly1305`: ChaCha20-Poly1305 (RFC 8439) and XChaCha20-Poly1305: authenticated encryption with associated data under a 256-bit key.
+- `crypto/curve25519`: The arithmetic of curve25519: the field of integers modulo 2^255 - 19, the Montgomery ladder of RFC 7748, the points of the twisted Edwards curve of RFC 8032, and the scalars modulo the order of its base point.
+- `crypto/ecdh`: Elliptic-curve Diffie-Hellman on the NIST curves P-256, P-384 and P-521, through the system's libcrypto: two parties each make a key, exchange public keys and compute the same secret.
+- `crypto/ecdsa`: ECDSA signatures on the NIST curves P-256, P-384 and P-521, through the system's libcrypto.
+- `crypto/ed25519`: Ed25519 (RFC 8032): signatures on curve25519.
+- `crypto/hkdf`: HKDF (RFC 5869): keys derived from a secret that is already strong, over any hash.
+- `crypto/hmac`: HMAC (RFC 2104, FIPS 198-1): a message authentication code from any hash and a secret key.
+- `crypto/md5`: MD5 (RFC 1321), for the formats and protocols that still carry it: a one-shot sum and a streaming Hasher that is also an io.Writer.
+- `crypto/mldsa`: ML-DSA (FIPS 204): the signature over module lattices that NIST standardised from Dilithium, at its three parameter sets, ML-DSA-44, ML-DSA-65 and ML-DSA-87.
+- `crypto/mlkem`: ML-KEM (FIPS 203): the key encapsulation mechanism over module lattices that NIST standardised from Kyber, at its three parameter sets, ML-KEM-512, ML-KEM-768 and ML-KEM-1024.
+- `crypto/password`: Storing and checking the passwords of users: the one package an application should call for it.
+- `crypto/pbkdf2`: PBKDF2 (RFC 8018, PKCS #5): a key derived from a password by running HMAC many times, over any hash.
+- `crypto/pkey`: The key handle of the system's libcrypto (OpenSSL's EVP_PKEY) and the operations on it, as `rsa`, `ecdsa`, `ecdh` and `x509` share them: the binding those packages are written over.
+- `crypto/poly1305`: Poly1305 (RFC 8439 §2.5): a message authentication code with a 16-byte tag under a 32-byte key that is used for one message only.
+- `crypto/rand`: Cryptographic randomness: bytes and numbers from the operating system's generator, for keys, nonces, salts, tokens and anything else an attacker must not guess.
+- `crypto/rsa`: RSA signatures and encryption, through the system's libcrypto: PSS and PKCS #1 v1.5 signatures, OAEP encryption (RFC 8017).
+- `crypto/scrypt`: scrypt (RFC 7914): a memory-hard function for deriving a key from a password.
+- `crypto/sha1`: SHA-1 (FIPS 180-4), for the protocols that still need it: a one-shot sum and a streaming Hasher that is also an io.Writer.
+- `crypto/sha256`: SHA-256 and SHA-224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer, so a Reader can be copied into it.
+- `crypto/sha3`: SHA-3 (FIPS 202): the four fixed-length hashes SHA3-224, SHA3-256, SHA3-384 and SHA3-512, the two extendable-output functions SHAKE128 and SHAKE256, and from SP 800-185 their customisable form cSHAKE and the MAC built on it, KMAC.
+- `crypto/sha512`: SHA-512 and the three hashes cut from it, SHA-384, SHA-512/256 and SHA-512/224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer.
+- `crypto/subtle`: Operations on secrets that take the same time whatever the secrets are: comparison, selection and xor of byte strings; and the erasing of a secret from memory.
+- `crypto/tls`: TLS over a net.Conn, as a binding to the system's OpenSSL: the protocol is the library's, this package is the ownership, the scheduling and the errors around it.
+- `crypto/x25519`: X25519 (RFC 7748): Diffie-Hellman key agreement on curve25519.
+- `crypto/x509`: X.509 certificates, through the system's libcrypto: reading one, verifying a chain, and making certificates and signing requests, enough for a private certificate authority.
+- `database/sql`: A small interface to SQL databases, the same over every driver: queries with parameters, rows with typed columns, prepared statements, transactions that cannot be left open, errors as values.
+- `database/sqlite`: SQLite, as a driver for `sql`: a binding to the system's libsqlite3 through the FFI.
+- `dom`: The page's document, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md): elements found, made, changed and listened to, the page's address, its localStorage and its animation frames, so that a page program needs no JavaScript of its own.
+- `encoding/base64`: Base64 text for bytes, the standard alphabet with padding (RFC 4648).
+- `encoding/binary`: Fixed-width integers as bytes, little- and big-endian: appended to a strbuf, read from a string at an offset, read from and written to a slice of bytes.
+- `encoding/csv`: CSV, comma-separated values as RFC 4180 writes them: records of fields, one record a line, read from an io.Reader and written to an io.Writer, and records as structs through the fields of a type.
+- `encoding/hex`: Hexadecimal text for bytes.
+- `encoding/json`: JSON: a Value tree, a parser that accepts exactly RFC 8259, and an encoder that writes object keys in sorted order so output is stable.
+- `encoding/parquet`: Parquet, the columnar file format of Spark, pyarrow, DuckDB and Polars: reading flat files, a column at a time.
+- `encoding/pem`: PEM, the textual encoding of keys and certificates (RFC 7468): bytes in base64 between a `-----BEGIN label-----` and an `-----END label-----` line.
+- `encoding/protobuf`: Protocol buffers: the wire format, and a struct written as a message and read back from one, field by field, by code the compiler unrolls for each struct (docs/reflection.md), as json's typed codec is.
+- `encoding/toml`: TOML 1.0.0: a Value tree, a parser that accepts exactly the specification, and an encoder whose output parses back to the same Value (docs/config-formats.md).
+- `encoding/yaml`: YAML 1.2, the part configuration files are written in, read by the core schema only (docs/config-formats.md): a Value tree, a parser for text from anywhere, and an encoder whose output parses back to the same Value.
+- `ffi`: C's own types under C's names, and C strings, for declarations of `extern "c"` functions (SPEC §4.1, §9).
+- `flag`: Command-line flags: declare them with a default and a help line, parse the arguments, read them by type, and print a usage text.
+- `frame`: Dataframes: columnar tables of named, typed columns, in the spirit of Polars.
+- `gpu`: GPU compute through Vulkan (docs/gpu.md): a device, buffers of device memory, and a dispatch of a SPIR-V module over them.
+- `hash`: Hashing: FNV-1a over bytes, the runtime's own hash of any value a Map can key on, and the checksums of the compression formats, CRC-32, CRC-64 and Adler-32.
+- `hash/xxhash`: xxHash: the fast 32-bit and 64-bit checksums of LZ4 and Zstandard frames.
+- `io`: Reader and Writer, the two interfaces bytes move through, the error of the operating system's I/O calls, and buffering over either.
+- `js`: The page's JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).
+- `literal`: The shapes a type takes a literal in.
+- `log`: Logging: lines with a level, a time and a prefix, to stderr through the package's functions or to any io.Writer through a Logger.
+- `math`: Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.
+- `math/bigint`: Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.
+- `math/complex`: Complex numbers over any number type: Complex[T], a real and an imaginary part.
+- `math/decimal`: Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.
+- `math/random`: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.
+- `math/rational`: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.
+- `net`: TCP and UDP sockets.
+- `net/http`: HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.
+- `net/http2`: HTTP/2 (RFC 9113) with HPACK (RFC 7541): the same requests, responses and handlers as `http`, many at a time over one connection.
+- `net/http3`: HTTP/3 (RFC 9114) over std/net/quic, as docs/quic.md builds it: requests and responses are net/http's, a handler serves them as net/http2's does, and the fields go in QPACK (RFC 9204), with a dynamic table each way.
+- `net/https`: HTTP over TLS: the client and the server of `http` with `tls` underneath, in a package of their own so that a program that speaks plain HTTP imports `http` and links no TLS library.
+- `net/quic`: QUIC version 1 (RFC 9000), as docs/quic.md builds it.
+- `net/sse`: Server-sent events (text/event-stream), read from any io.Reader and written to any io.Writer: an http response's Body as it arrives, a streaming response's pieces, a string in a test.
+- `net/url`: URLs: parsing into parts, assembling, percent-encoding and query strings, after RFC 3986.
+- `net/websocket`: WebSocket (RFC 6455): messages in both directions over one connection that starts as an HTTP request.
+- `net/wss`: WebSocket over TLS: a client for wss:// URLs, which is `websocket` with `tls` underneath, in a package of its own so that a program that serves WebSocket or dials ws:// imports `websocket` and links no TLS library.
+- `os`: The operating system: files and directories, the arguments and the environment, the standard streams, signals, and ending the process.
+- `os/process`: Child processes: run one to completion with its output captured, spawn one and talk to it through its standard streams, or run a pipeline of them, wired as a shell wires `a | b > f`, where a failure in any stage is an Error.
+- `os/pty`: Pseudo-terminals: a pair of ends, a master a program holds and a slave that is a terminal to whatever runs on it.
+- `os/term`: The terminal a program runs in: whether there is one, its size, raw mode, a password read without echo, and the few escape sequences that colour text and move the cursor.
+- `path`: Slash-separated paths, as strings; nothing here touches the file system.
+- `path/winpath`: Windows paths, as strings; nothing here touches the file system, so it works the same on every system and a program on Linux can take a Windows path apart.
+- `peg`: Parsing expression grammars: a grammar in a string is parsed, checked, compiled to a small instruction set in the style of LPeg's parsing machine, and run over an input with an explicit stack, so neither a deep grammar nor a deep input can overflow the task's stack (docs/parsers.md).
+- `plot`: Package plot draws line, scatter, bar and histogram charts and writes them as SVG (docs/plotting.md).
+- `prelude`: The prelude is imported into every package without a name.
+- `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
+- `runtime`: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).
+- `runtime/sim`: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.
+- `slices`: Whole-slice operations on elements that are plain bytes (`trivial`: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.
+- `strings`: Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.
+- `sync`: Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.
+- `task`: Task scopes: tasks that end before the block that started them (docs/scopes.md).
+- `tensor`: Dense n-dimensional arrays of numbers: Tensor[T], with the element type in the type and the shape a value.
+- `tensor/grad`: Reverse-mode gradients over std/tensor, on a tape (docs/tensors.md, "Gradients").
+- `time`: Clocks, durations, sleeping, timers that deliver on channels, calendar dates with their RFC 3339 text, and days with no time of day (day.dx).
+- `time/business`: Business-day calendars: which days of the week are not business days, which holidays a market or a country closes on, and the range of days those holidays are known for; and the arithmetic of business days over them.
+- `time/daycount`: Day count conventions: the fraction of a year between two days that interest accrues for, as ISDA's 2006 definitions (§4.16) fix it.
+- `unicode`: Unicode character classes and case mappings, for every code point.
+- `units`: What a program says of its units (docs/units.md).
+- `units/si`: The International System of Units (docs/units.md): the seven base units, the derived units with names of their own, and the scales and units outside the system that programs use most.
+- `volatile`: Volatile access through a raw pointer: the reads and writes of a device register, of memory another agent changes behind the program's back (a DMA buffer, a page shared with another process, /dev/mem), which the compiler must neither merge, remove nor reorder against each other (docs/freestanding.md).
+- `web`: What a WebAssembly program has of the web page that runs it (`deox web`, runtime/deox_host.js): the page's fetch.
+<!-- end generated: packages -->
 
 Implementation status: the library is small and written in deoxlang
 where it can be, with `@builtin` bodies in the C runtime where it must

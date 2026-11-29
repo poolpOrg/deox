@@ -8,6 +8,8 @@ each crossing of the boundary costs, how a JavaScript `Promise` meets
 the runtime's tasks, and how the boundary shows in capabilities
 (docs/capabilities.md).
 
+Issue: [#67](https://github.com/poolpOrg/deox/issues/67).
+
 ## Why
 
 `deox web` (cmd/deox/webcmd.go) builds a program for `wasi/wasm32` and
