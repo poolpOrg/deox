@@ -786,6 +786,10 @@ static void dx_wasi_random(unsigned char *p, dx_size n) {
 	}
 }
 
+/* Valgrind does not run WebAssembly: std/internal/ct's marks are none. */
+void dx_rt_ct_poison(const void *p, dx_size n) { (void)p; (void)n; }
+void dx_rt_ct_unpoison(const void *p, dx_size n) { (void)p; (void)n; }
+
 dx_u64 dx_rt_entropy(void) {
 	dx_u64 v = 0;
 	dx_wasi_random((unsigned char *)&v, sizeof v);

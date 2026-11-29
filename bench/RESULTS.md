@@ -158,6 +158,33 @@ Before, an unchanged run was the front end, some 50 ms idle; after, it
 is `deox` starting, a hash of the file and a stat, and the program.
 An edited script, a directory or a module builds as before.
 
+## 2026-11-29, crypto: SHA-256 on the CPU's instructions
+
+docs/hwcrypto.md step 4: std/crypto/sha256 compresses its blocks with
+ARMv8's SHA2 instructions here, and with SHA-NI on amd64, keeping the
+state in two registers across the blocks. `bench/crypto/run.py --runs 5
+--ms 300`, Apple M5, macOS (Darwin 25.6), Apple clang 21.0, with the
+machine shared by dozens of builds (load average 55 to 65), then the
+same with `DEOX_CPU=-sha2`, the portable path, as the load rose to 90:
+
+| SHA-256 | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C | portable C backend (MB/s) | portable LLVM backend (MB/s) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 64 B | 116.9 | 140.2 | 139.7 | 0.8× | 40.8 | 36.0 |
+| 1 KiB | 733.5 | 547.6 | 434.0 | 1.3× | 137.9 | 102.6 |
+| 16 KiB | 943.5 | 505.9 | 794.3 | 1.9× | 146.1 | 100.0 |
+| 1 MiB | 1,006.1 | 452.7 | 864.9 | 2.2× | 154.2 | 40.0 |
+
+Under that load OpenSSL ran at a third of the step 2 run's figures, so
+the absolute numbers say little; the ratios held across runs. The
+instructions are three to four times the portable code under the C
+backend at every size, and up to twenty times under the LLVM backend,
+whose portable path suffers more from the load. OpenSSL stays within
+about twice of them from 1 KiB up, and is behind at 64 bytes, where the
+padding block is compressed by the instructions too. amd64 was checked
+under qemu, whose figures mean nothing; its numbers are for a quiet
+amd64 machine to take. The AES-GCM rows are unchanged code, and belong
+to steps 5 and 6.
+
 ## 2026-11-28, crypto: the portable code against OpenSSL
 
 The baseline of docs/hwcrypto.md (#72, step 2): SHA-256, AES-128-GCM

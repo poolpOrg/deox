@@ -388,7 +388,8 @@ std/...`.
 
 `deox build -target linux/arm64` cross-compiles when a C compiler for
 the target is installed. `deox build -backend=llvm` emits LLVM IR for
-your functions and needs clang 15 or later; tests and coverage work
+your functions and needs clang 15 or later (17 or later inlines across
+the C it still links); tests and coverage work
 under either backend, and the two give the same profile. `deox mod
 vendor` copies a module's dependencies under `vendor/`, from which it
 is then built without the network. `deox lsp` is the language

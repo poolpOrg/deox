@@ -1,0 +1,4 @@
+fn main() {
+    let m = Map[string, int]()
+    if m.get("a") or 0 == 3 { print("three") }
+}

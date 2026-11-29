@@ -186,7 +186,7 @@ fn feed_and_serve(r: mut Rig, wire: string) -> string {
     assert(said(&r) == "DATA(15,4)", "a piece is a DATA frame")
     assert((r.c.hungry.pop_front() or 0) == 15, "and the next may be made")
     assert(r.c.give(15, "") && (r.c.hungry.pop_front() or 0) == 15, "an empty piece sends nothing")
-    r.c.finish_feed(15, false)
+    r.c.finish_feed(15, false, http.headers())
     assert(said(&r) == "HEADERS(15)[x-done=yes]+END", "the trailers end it")
     assert(!r.c.give(15, "late"), "the stream is over")
 }

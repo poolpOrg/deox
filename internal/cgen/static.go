@@ -36,6 +36,11 @@ const (
 	constArray
 	constStruct
 	constEnum
+	// constList is a List frozen by the checker: its items an immortal
+	// array in read-only data (docs/consteval.md, step 5).
+	constList
+	// constBox is a ref T frozen by the checker: an immortal box.
+	constBox
 )
 
 // constVal is a value known at compile time.
@@ -48,6 +53,8 @@ type constVal struct {
 	elems   []*constVal // elements, fields in declaration order, or a variant's payload
 	names   []string    // the C names of a struct's or a payload's fields
 	variant *types.Variant
+	// elem is the type of a list's items or of a box's value.
+	elem types.Type
 	// agg is set when the value holds an aggregate somewhere, which
 	// decides how an array of it is laid out on the page.
 	agg bool
@@ -64,7 +71,21 @@ func (g *Gen) staticGlobal(v *types.Var) *constVal {
 			return nil
 		}
 	case *types.Named:
-		if _, ok := t.Underlying().(*types.Struct); !ok {
+		switch u := t.Underlying().(type) {
+		case *types.Struct:
+		case *types.Opaque:
+			if u.Name != "List" {
+				return nil
+			}
+		default:
+			return nil
+		}
+	case *types.Basic:
+		if t.Kind != types.String {
+			return nil
+		}
+	case *types.Ref:
+		if t.Mut {
 			return nil
 		}
 	default:
@@ -144,6 +165,9 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		if u.Kind == types.Bool {
 			return &constVal{kind: constBool, b: val.Bits != 0}
 		}
+		if u.Kind == types.String {
+			return &constVal{kind: constString, s: val.S}
+		}
 		if u.Kind == types.F32 || u.Kind == types.F64 {
 			return &constVal{kind: constFloat, f: cFloatValue(math.Float64frombits(val.Bits))}
 		}
@@ -191,6 +215,29 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 				return nil
 			}
 			c.names = append(c.names, fieldC(f.Name))
+		}
+		return c
+	case *types.Opaque:
+		n, ok := t.(*types.Named)
+		if !ok || u.Name != "List" || len(n.Args) != 1 {
+			return nil
+		}
+		c := &constVal{kind: constList, elem: n.Args[0], agg: true}
+		for _, el := range val.Elems {
+			if !c.add(g.constValue(el, n.Args[0])) {
+				return nil
+			}
+		}
+		return c
+	case *types.Ref:
+		// A box that may be part of a cycle is one the collector
+		// visits, and an immortal one must never be.
+		if u.Mut || val.Ref == nil || types.CanCycle(u.Elem) {
+			return nil
+		}
+		c := &constVal{kind: constBox, elem: u.Elem}
+		if !c.add(g.constValue(val.Ref, u.Elem)) {
+			return nil
 		}
 		return c
 	case *types.Enum:
@@ -700,6 +747,29 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 			return
 		}
 		g.writeConstList(sb, c, depth, false)
+	case constList:
+		if len(c.elems) == 0 {
+			sb.WriteString("{ 0, 0, 0 }")
+			return
+		}
+		// The items, an array of their own that nothing frees: a
+		// package-level value is never dropped, and a copy of it copies.
+		var items strings.Builder
+		g.writeConstList(&items, c, 1, true)
+		g.staticN++
+		name := fmt.Sprintf("dxi_%d", g.staticN)
+		fmt.Fprintf(&g.lits, "static const %s %s[%d] = %s;\n", g.cType(c.elem), name, len(c.elems), items.String())
+		fmt.Fprintf(sb, "{ (%s *)%s, %d, %d }", g.cTypeRef(c.elem), name, len(c.elems), len(c.elems))
+	case constBox:
+		// Immortal, so never counted or freed; writable, since a weak
+		// handle on it counts itself in the header.
+		var val strings.Builder
+		g.writeConst(&val, c.elems[0], depth+1)
+		g.staticN++
+		name := fmt.Sprintf("dxb_%d", g.staticN)
+		box := g.boxName(c.elem)
+		fmt.Fprintf(&g.lits, "static %s %s = { { 1, DX_IMMORTAL, 0, 0 }, %s };\n", box, name, val.String())
+		fmt.Fprintf(sb, "&%s", name)
 	case constEnum:
 		fmt.Fprintf(sb, "{ .tag = %d", c.variant.Index)
 		if len(c.elems) > 0 {

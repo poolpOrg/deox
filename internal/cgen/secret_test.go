@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -527,7 +528,7 @@ func funcText(unit, name string) string {
 
 // TestSecretWipe holds both backends to the wipe of docs/secrets.md
 // (step 4): a local array or struct that holds secrets is overwritten
-// with zeros through dx_rt_wipe on every path out of its scope, the end
+// with zeros (dx_ct_wipe in C, a volatile memset in the IR) on every path out of its scope, the end
 // of a block, a return, a ? and a break and a continue included, and
 // nothing else is: not a scalar secret, not a parameter, not a public
 // array. The C and the IR are read for the calls, a wipe for each exit
@@ -587,7 +588,7 @@ func TestSecretWipe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		count(t, c, "dxe_main_f_", "dx_rt_wipe(&")
+		count(t, c, "dxe_main_f_", "dx_ct_wipe(&")
 		containers(t, c, "dx_list_grow_wipe((dx_list_raw *)")
 		run(t, compileC(t, c, Links(info)...))
 	})
@@ -600,7 +601,7 @@ func TestSecretWipe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		count(t, ll, "@ll_dxe_main_f_", "call void @dx_rt_wipe(")
+		count(t, ll, "@ll_dxe_main_f_", "i1 true)")
 		containers(t, bc)
 		if !strings.Contains(ll, "call void @dx_list_grow_wipe(") {
 			t.Errorf("the IR's push does not grow by dx_list_grow_wipe")
@@ -631,6 +632,63 @@ fn main() {
     print(f"{digest("abc")} {squeezed("")} {d.digest_size()}")
 }
 `
+
+// secretForeignSource has the system's random bytes written straight
+// into an array of secrets, through a foreign function that takes a
+// *mut Secret[u8] (docs/secrets.md, step 8).
+const secretForeignSource = `import "ffi"
+import "crypto/subtle"
+extern "c" fn getentropy(buf: *mut Secret[u8], n: ffi.c_size_t) -> ffi.c_int
+fn main() {
+    let mut key = [32]Secret[u8]{}
+    let mut rc: ffi.c_int = 0
+    unsafe { rc = getentropy(&key[0], 32 as ffi.c_size_t) }
+    let zeros = [32]Secret[u8]{}
+    print(f"{rc} {declassify(subtle.equal_secrets(key[..], zeros[..]))}")
+}
+`
+
+// TestSecretForeign runs secretForeignSource under both backends: the
+// C function fills the secrets, which are then not all zero.
+func TestSecretForeign(t *testing.T) {
+	needCC(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("getentropy is not Windows'")
+	}
+	t.Parallel()
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "foreign.dx", []byte(secretForeignSource))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	run := func(t *testing.T, bin string) {
+		got, err := exec.Command(bin).CombinedOutput()
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, got)
+		}
+		if string(got) != "0 0\n" {
+			t.Errorf("got %q, want the call to succeed and the key not to be zeros", got)
+		}
+	}
+	t.Run("c", func(t *testing.T) {
+		t.Parallel()
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, compileC(t, c, Links(info)...))
+	})
+	t.Run("llvm", func(t *testing.T) {
+		t.Parallel()
+		if _, err := exec.LookPath(clangPath()); err != nil {
+			t.Skip("no clang")
+		}
+		bc, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, compileLLVM(t, bc, ll))
+	})
+}
 
 // TestSecretHasher holds sha3 to what its secret state promises: a
 // local Hasher or Shake is wiped where its scope ends, under both
@@ -669,7 +727,7 @@ func TestSecretHasher(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wiped(t, c, "dxe_main_f_", "dx_rt_wipe(&")
+		wiped(t, c, "dxe_main_f_", "dx_ct_wipe(&")
 		if !strings.Contains(c, "static const dxt_crypto_sha3_Hasher dxg_hash = {") {
 			t.Errorf("sha3.hash is not static data")
 		}
@@ -684,7 +742,7 @@ func TestSecretHasher(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wiped(t, ll, "@ll_dxe_main_f_", "call void @dx_rt_wipe(")
+		wiped(t, ll, "@ll_dxe_main_f_", "i1 true)")
 		run(t, compileLLVM(t, bc, ll))
 	})
 }

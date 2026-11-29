@@ -415,8 +415,11 @@ fn parked(n: sync.AtomicInt) -> Result[int, Fail] {
         s.start(fn() -> Result[int, Fail] {
             let ctx = context()
             assert(ctx.deadline() != None, "the scope's deadline")
-            let _ = <-ctx.done()
-            if ctx.is_done() { n.add(1) }
+            // A receive of the task's own is cut short when the scope
+            // is cancelled, which may be before the context hears of it:
+            // wait for the context itself.
+            while !ctx.is_done() { time.sleep(time.millisecond) }
+            n.add(1)
             return Ok(0)
         })
         discard s.wait()
@@ -444,4 +447,67 @@ fn parked(n: sync.AtomicInt) -> Result[int, Fail] {
             _ => panic("a scope within a context whose deadline passed")
         }
     }
+}
+
+fn fold(xs: []u8) -> u64 {
+    let mut h: u64 = 7
+    for b in xs { h = (h * 31 + b as u64) % 1000000007 }
+    return h
+}
+
+// checksum folds the two halves of data in two tasks, each into a
+// variable of its own, borrowing data from the frame (docs/scopes.md).
+fn checksum(data: []u8) -> Result[u64, prelude.Error] {
+    let mid = data.len() / 2
+    let mut left: u64 = 0
+    let mut right: u64 = 0
+    with s = scope() {
+        s.start(fn() { left = fold(data[..mid]); return Ok })
+        s.start(fn() { right = fold(data[mid..]); return Ok })
+        s.wait()?
+    }
+    return Ok(left * 1000000007 + right)
+}
+
+@test fn tasks_borrow_from_the_frame() -> Result[(), prelude.Error] {
+    let mut data = List[u8]()
+    for i in 0..200000 { data.push((i % 251) as u8) }
+    let mid = data.len() / 2
+    let want = fold(data[..mid]) * 1000000007 + fold(data[mid..])
+    for _ in 0..20 {
+        let got = checksum(data)?
+        assert(got == want, f"checksum {got}, want {want}")
+    }
+    return Ok
+}
+
+// A parallel map over a borrowed list: each task reads one element
+// where it is and returns its part through its handle; one more task
+// builds a list of its own and stores it in the frame.
+@test fn a_parallel_map_over_a_borrowed_list() -> Result[(), prelude.Error] {
+    let mut words = List[string]()
+    for i in 0..64 { words.push(f"word{i}") }
+    for _ in 0..10 {
+        let mut hs = List[Handle[size]]()
+        let mut shouted = List[string]()
+        with s = scope() {
+            for w in words {
+                hs.push(s.start(fn() { return Ok(w.len()) }))
+            }
+            s.start(fn() {
+                let mut out = List[string]()
+                for w in words { out.push(w.copy() + "!") }
+                shouted = out
+                return Ok
+            })
+            s.wait()?
+        }
+        let mut total: size = 0
+        while let Some(h) = hs.pop() { total += h.take() }
+        assert(total == 374, f"{total} letters")
+        // Made by the task, now the frame's: copied and dropped here.
+        let again = shouted.copy()
+        assert(again.len() == 64 && again[63] == "word63!", "the task's list")
+    }
+    return Ok
 }

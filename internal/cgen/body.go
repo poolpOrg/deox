@@ -216,7 +216,7 @@ func (g *Gen) emitScopeCleanups(s *scope) {
 
 func (g *Gen) emitCleanup(c cleanup) {
 	if c.wipe != "" {
-		g.w("dx_rt_wipe(&%s, sizeof %s);", c.wipe, c.wipe)
+		g.w("dx_ct_wipe(&%s, sizeof %s);", c.wipe, c.wipe)
 		return
 	}
 	if c.defer_ != nil {
@@ -4064,9 +4064,8 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 		if types.Underlying(g.subst(ci.ConvType)).(*types.Basic).Kind == types.F32 {
 			fn = "powf"
 		}
-		a := g.genExpr(ci.Args[0], false)
-		b := g.genExpr(ci.Args[1], false)
-		return fmt.Sprintf("%s(%s, %s)", fn, a, b)
+		v := g.inOrder(ci.Args, func(i int) string { return g.genExpr(ci.Args[i], false) })
+		return fmt.Sprintf("%s(%s, %s)", fn, v[0], v[1])
 	}
 	recvT := g.typeOf(ci.Recv)
 	switch ci.Builtin {
@@ -4729,6 +4728,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		src  *cvar
 		t    types.Type
 		name string
+		ref  bool // the environment points at the variable
 	}
 	var caps []cap
 	var def strings.Builder
@@ -4740,9 +4740,10 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			continue
 		}
 		t := g.subst(v.Type)
-		c := cap{v: v, src: src, t: t, name: fmt.Sprintf("c%d", i)}
+		_, ref := ci.ByRef[v]
+		c := cap{v: v, src: src, t: t, name: fmt.Sprintf("c%d", i), ref: ref || !ci.Escapes}
 		caps = append(caps, c)
-		if ci.Escapes {
+		if !c.ref {
 			fmt.Fprintf(&def, " %s %s;", g.cType(t), c.name)
 		} else {
 			// A closure the callee cannot keep captures by borrow: the
@@ -4771,11 +4772,16 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	}
 	for _, c := range caps {
 		src := c.src.name
-		if !ci.Escapes {
+		if c.ref {
 			if !c.src.ptr {
 				src = "&" + src
 			}
 			g.w("%s->%s = %s;", e, c.name, src)
+			if fn := g.shareFn(c.t); fn != "" && ci.Task {
+				// A task of a scope borrows it from the with's frame:
+				// what it reads there crosses (docs/scopes.md, step 5).
+				g.w("%s(%s->%s);", fn, e, c.name)
+			}
 			continue
 		}
 		if c.src.ptr {
@@ -4785,8 +4791,9 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		if c.src.owned && !c.v.Borrowed {
 			g.w("%s = 0;", c.src.live)
 		}
-		if fn := g.shareFn(c.t); fn != "" && ci.Task && !c.v.Borrowed {
-			// The body of a task of a scope: what it captures crosses.
+		if fn := g.shareFn(c.t); fn != "" && ci.Task {
+			// The body of a task of a scope: what it captures, and a
+			// borrow it copies from the with's frame, crosses.
 			g.w("%s(&%s->%s);", fn, e, c.name)
 		}
 	}
@@ -4796,6 +4803,14 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		var d strings.Builder
 		fmt.Fprintf(&d, "static void %s(void *p) { struct %s *env = p;", dropName, env)
 		for _, c := range caps {
+			if c.ref {
+				// What a task changed in the with's frame was made by
+				// it: marked shared before its scope's wait returns.
+				if fn := g.shareFn(c.t); fn != "" && ci.ByRef[c.v] {
+					fmt.Fprintf(&d, " %s(env->%s);", fn, c.name)
+				}
+				continue
+			}
 			if !c.v.Borrowed {
 				if ds := g.dropStmt(c.t, "env->"+c.name); ds != "" {
 					d.WriteString(" " + ds)
@@ -4819,7 +4834,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	g.pushScope(false, "")
 	g.w("struct %s *env = p;", env)
 	for _, c := range caps {
-		if !ci.Escapes {
+		if c.ref {
 			// Through the pointer, like a mut parameter: declared as
 			// one, typed as the variable so a write drops the old value.
 			cv := g.newLocal(c.v, &types.Ptr{Elem: c.t})
@@ -5134,8 +5149,8 @@ func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 	mode, op, _ := checker.IntOp(ci.Conv)
 	bt := types.Underlying(t).(*types.Basic)
 	bits, signed, _ := intLimits(bt)
-	a := g.genExpr(ci.Args[0], false)
-	b := g.genExpr(ci.Args[1], false)
+	v := g.inOrder(ci.Args, func(i int) string { return g.genExpr(ci.Args[i], false) })
+	a, b := v[0], v[1]
 	if op == "pow" {
 		return g.genPow(x, ci, bt, mode, a, b)
 	}

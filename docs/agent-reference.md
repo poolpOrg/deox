@@ -1,7 +1,8 @@
 # A reference for agents: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 are done, and
-step 4 but for its first baseline;
+Status: a sketch, being built step by step. Steps 1 to 3 are done,
+step 4 but for its first baseline, and step 6 is begun; the paid runs
+are postponed;
 their *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can keep one of the promises of
 SPEC §1, goal 5, "a single reference document that fits in a context
@@ -336,6 +337,15 @@ Each step stands alone, with its own test:
    first runs, folded into the page: the mistakes table from the errors
    met, sections cut that no task needs. This step repeats as long as
    the page is kept.
+
+   *Begun, with no run yet.* The findings of step 3 are on the page:
+   six mistakes more, each a program and its error (`or` binding
+   loosest, `is_err` on a `Result`, a generic type's function, an array
+   literal as a `List`, a borrowed map key, a `Duration` from a
+   number), and a sentence on walking an `OrderedMap` with `each`. The
+   page is some 50 KB of its 52. The rest waits for the CDC eval to
+   land and for the first runs, which the open question below
+   postpones: the author chose not to run them for now.
 
 ## Open questions
 

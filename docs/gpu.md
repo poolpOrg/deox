@@ -214,13 +214,23 @@ it: the process is ending (§7.6).
 **Floats.** §4.3 makes a float result the same on every target. Vulkan
 gives `OpFAdd`, `OpFSub` and `OpFMul` correctly rounded, and the
 `NoContraction` decoration forbids fusing them, so `+ - *` keep the
-rule exactly, on a device that also keeps denormals
-(`shaderDenormPreserveFloat32`, Vulkan 1.2); `gpu.open` reports that,
-and a kernel that uses floats on a device that flushes is an error at
-`run` that says so. `/` and `sqrt` are not: Vulkan allows 2.5 ULP for
-a division and less for a square root, and the transcendental functions
-are what each driver makes them. What deoxlang does with them is the
-first open question.
+rule exactly. `/` and `sqrt` would not: Vulkan allows 2.5 ULP for a
+division and less for a square root, and the transcendental functions
+are what each driver makes them. So a kernel's `/` and `math.sqrt` are
+correctly rounded in software on a device, written with integers,
+which every device computes exactly (std/gpu/soft.dx), and the fast
+forms are named, `gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)`, so that
+a program that wants the hardware's says so. The rest of `math` is
+refused in a kernel on a GPU until it is written the same way, and
+runs on `gpu.cpu()`.
+
+A device may flush a subnormal float to zero, in an operand or a
+result, which is where its answer differs from the processor's; most
+GPUs do, Mesa's lavapipe among them (`shaderDenormPreserveFloat32` is
+false). A program accepts that by name: `gpu.open_flushing()` is the
+device `open` takes, and a float kernel runs only on a device opened
+so; on another, `run` is an `Error` that says to. CI tests floats
+through it, on lavapipe.
 
 **Lowering.** A new generator, internal/gpugen, writes one SPIR-V module
 for the kernels a program passes to `run`, from the checked tree as
@@ -434,10 +444,73 @@ Each step stands alone, with its own test:
    `/`, `sqrt` and `math` as the first open question settles. Test:
    mathsame.dx's operations as a kernel, the same bits as the CPU on
    lavapipe.
+
+   *Done.* The two open questions were settled on the issue (#78): `/`
+   and `sqrt` correctly rounded in software with the fast forms named,
+   the rest of `math` refused on a GPU; flushing accepted by name. The
+   design's "Floats" says so. internal/gpugen writes f32s and f64s
+   (`Float64` and the device's `shaderFloat64`, enabled when it has
+   it): `+ - *` and the conversions decorated `NoContraction`, the
+   comparisons ordered but `!=`, which is unordered, a float to an
+   integer checked to fit, truncated toward zero, a NaN fitting
+   nothing, `to_bits` and `from_bits` as `OpBitcast`. `/` is a call of
+   std/gpu's `div_f32` or `div_f64` and `math.sqrt` of `sqrt_f64`
+   (std/gpu/soft.dx), which compute on the bits with integers alone: the
+   significands divided one bit a round, the root two bits a round,
+   then rounded to nearest, ties to even, to a subnormal, a normal
+   number or infinity, NaNs, infinities and zeros as IEEE 754 has them.
+   `fast_div` is `OpFDiv` and `fast_sqrt` GLSL.std.450's `Sqrt`; both
+   are the hardware's on the processor too. A module that uses floats
+   says so, and `kernel_dispatch` refuses it on a device not opened by
+   `open_flushing`, and an f64 one on a device without `shaderFloat64`.
+   Tested by floats.dx in `TestPrograms`, eighteen of mathsame.dx's
+   operations, the f32 ones and the conversions among them, over 512
+   pairs on lavapipe and on `gpu.cpu()`, the same bits; by soft_test.dx,
+   300,000 random divisions and square roots of each width against the
+   processor's, whose are correctly rounded, and every pair of the
+   edges; and by std/gpu's tests of the refusal, of `open_flushing` and
+   of the fast forms. Found on the way: lavapipe turns a float made an
+   integer and back into a truncation, which keeps the sign of a zero,
+   unless the conversions are decorated `NoContraction`, which a driver
+   takes as exact; so every float instruction is. A device that keeps
+   subnormals (`shaderDenormPreserveFloat32`) still needs
+   `open_flushing` for floats: asking it to keep them takes the
+   `DenormPreserve` execution mode and `VK_KHR_shader_float_controls`
+   enabled at the device, which no device of CI has to test it on.
 6. **Atomics and vectors.** `gpu.atomic_*` on `u32` and `i32`, and
    `Simd` parameters and values as SPIR-V vectors. Test: a histogram
    of a million values against the CPU's; ok/simd.dx's operations in
    a kernel.
+
+   *Done.* An atomic is the device's own, `OpAtomicIAdd` to
+   `OpAtomicXor`, `OpAtomicExchange`, `OpAtomicLoad` and `OpAtomicStore`,
+   signed or unsigned for `min` and `max` as the buffer's element is, at
+   device scope with no order: an invocation's other writes are its own
+   elements, which no other reads in the dispatch. Its index is checked.
+   A `Simd[T, N]` is a SPIR-V vector and a `Mask[T, N]` one of bools,
+   for N of 2 and 4 and lanes of 32 and 64 bits, in a buffer at the
+   stride C lays them out at and as a parameter at their size. An
+   operation is written lane by lane through the scalar code and put
+   back together, so that each lane keeps its check and its rounding
+   (a vector's `/` is the software division of each lane); the
+   operators, `splat`, `load` from a buffer, the comparisons into a
+   `Mask`, `choose`, `any`, `all`, `count`, the masks' and the
+   integers' bitwise operations, `reverse`, `shuffle`, a lane by index,
+   `min` and `max` and the reductions with the C backend's order for a
+   NaN and a zero's sign, `reduce_sum` of floats in its tree of
+   adjacent pairs, `abs`, `sqrt`, `to_bits`, `from_bits`, the wrapping
+   forms and the conversions of each lane. Not yet: three lanes, lanes
+   of 8 and 16 bits, `fma` (Vulkan does not promise a fused one),
+   `floor`, `ceil`, `trunc` and `round`, the saturating and checked
+   forms, the shifts, `store`, `first`, `bits`, `reduce_sum` of 64-bit
+   lanes and a `Mask` as a parameter, each refused on a device by what
+   it is. Tested by vectors.dx in `TestPrograms`: a histogram of a
+   million values into 97 bins, with an atomic minimum and maximum
+   beside it, and nineteen of simd.dx's operations on `Simd[f32, 4]`
+   over 300 pairs and a kernel of `Simd[f64, 2]` and `Simd[i64, 2]`,
+   each on lavapipe and on `gpu.cpu()`, the same lane for lane. Found on
+   the way: an early return after a failed check, out of a function
+   that returns a vector, takes `OpConstantNull`, which any type has.
 7. **Workgroups.** Shared memory and barriers, as the second open
    question settles. Test: a reduction and a tiled matrix product
    against `gpu.cpu()`, and a benchmark of the product against the CPU
@@ -452,14 +525,6 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
-- **Division, square root and the rest of `math`** on the device.
-  Correctly rounded in software (an `f32` division refined with a
-  correction step, or computed in `f64` where the device has it; Apple's
-  GPUs do not) keeps §4.3 and costs several instructions; the
-  hardware's approximations are fast and differ by vendor. A
-  recommendation: `/` and `sqrt` correctly rounded, and the fast forms
-  named, `gpu.fast_div(a, b)`, so that a program that wants them says
-  so. Blocks step 5.
 - **Workgroup memory and barriers.** A `@kernel(workgroup = 64)` with
   a `shared` parameter, and a `gpu.barrier()` the checker requires
   every invocation to reach (no barrier under a branch on the index)?
@@ -471,7 +536,10 @@ Each step stands alone, with its own test:
 - **Two and three dimensions.** `i: size` is one dimension; an image
   filter wants `(x, y)`. A `gpu.Index2` first parameter would be the
   same rule with two components.
+- **Devices that keep subnormals.** One whose
+  `shaderDenormPreserveFloat32` is true could run floats without
+  `open_flushing`, its module asking for `DenormPreserve` with
+  `VK_KHR_shader_float_controls` enabled at the device; that waits for
+  a device to test it on.
 - **`f16`** (#79) in buffers and kernels, which machine learning (#86)
   wants first, behind Vulkan's `shaderFloat16`.
-- **Devices that flush denormals**: refuse floats on them, as the
-  design says, or let a program accept the difference by name.

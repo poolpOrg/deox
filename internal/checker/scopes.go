@@ -22,8 +22,16 @@ import (
 // scopeState is what the checker knows of the scopes and handles of
 // the function being checked.
 type scopeState struct {
-	waitMark map[*types.Var]*types.Var // scope -> the marker of "not waited"
-	handleOf map[*types.Var]*types.Var // handle -> the scope that started it
+	waitMark map[*types.Var]*types.Var  // scope -> the marker of "not waited"
+	handleOf map[*types.Var]*types.Var  // handle -> the scope that started it
+	holds    map[*types.Var][]scopeHold // scope -> what its tasks borrow
+}
+
+// scopeHold is a variable a task of a scope borrows from the frame of
+// the with, and whether the task changes it.
+type scopeHold struct {
+	v       *types.Var
+	changes bool
 }
 
 func isTaskType(t types.Type, name string) (*types.Named, bool) {
@@ -94,6 +102,7 @@ func (c *Checker) scopeEnd(v *types.Var, end token.Pos) {
 		c.errorf(end, "the scope %s is not waited for when the block ends here; end the block with %s.wait()?, which returns the first error of its tasks", v.Name(), v.Name())
 	}
 	delete(c.fn.moved, m)
+	delete(c.scopes.holds, v)
 }
 
 // scopeHandle records that the let binding v holds the handle a scope's
@@ -187,4 +196,198 @@ func (c *Checker) callText(e ast.Expr, alt string) string {
 		return alt
 	}
 	return strings.TrimSpace(string(src[start.Offset : call.End.Offset+1]))
+}
+
+// startedOn gives the scope a call of Scope.start is made on, when a
+// with of the function being checked binds it, and whether the call is
+// in a loop inside that with.
+func (c *Checker) startedOn(callee *operand) (*types.Var, bool) {
+	if callee.recv == nil || callee.recv.v == nil {
+		return nil, false
+	}
+	sv := callee.recv.v
+	m := c.scopes.waitMark[sv]
+	if m == nil || sv.Depth != c.fn.depth {
+		return nil, false
+	}
+	return sv, c.fn.loopDepth > c.fn.varLoop[m]
+}
+
+// scopeBorrow decides how a task of the scope sv captures v (docs/scopes.md,
+// step 5), and reports whether it did: a variable declared before the
+// with is borrowed, through a pointer in the environment, and held by
+// the task until the scope waits; a borrow local is borrowed when it
+// derives from such a variable. Anything else, and a trivial value the
+// task only reads, is captured as before: false.
+func (c *Checker) scopeBorrow(ci *ClosureInfo, sv, v *types.Var, pos token.Pos, changes, inLoop bool, depth int) bool {
+	if depth != sv.Depth {
+		return false
+	}
+	before := func(x *types.Var) bool {
+		return x != nil && x.Pkg == nil && x.Depth == sv.Depth && x.Pos().Offset < sv.Pos().Offset
+	}
+	s := sv.Name()
+	if v.Borrowed && !v.IsParam && !before(v) {
+		// A borrow made in the body, a loop variable say: it may be
+		// copied into the task when what it borrows outlives the with.
+		root := borrowRoot(v)
+		switch {
+		case root == nil || root == v || (root.Borrowed && !root.IsParam):
+			c.errorf(pos, "the task borrows %s, which the checker cannot trace to a variable declared before the with; capture an owned copy: let %s = %s.copy() before %s.start", v.Name(), v.Name(), v.Name(), s)
+			return true
+		case !before(root):
+			c.errorf(pos, "the task borrows %s, which derives from %s, declared inside this with block and dropped before the scope waits; declare %s before the with, or capture an owned copy: let %s = %s.copy()", v.Name(), root.Name(), root.Name(), v.Name(), v.Name())
+			return true
+		}
+		c.checkNotMoved(v, pos)
+		if !c.scopeShareable(v, pos) {
+			return true
+		}
+		c.scopeHold(sv, root, false, pos)
+		return true
+	}
+	if !before(v) {
+		return false
+	}
+	if types.IsTrivial(v.Type) && !changes {
+		if v.Borrowed || (v.IsParam && v.Mode != ast.Own) {
+			// A view, a slice say: its bits are copied, and what it
+			// shows is held as read.
+			c.checkNotMoved(v, pos)
+			c.scopeHold(sv, borrowRoot(v), false, pos)
+			return true
+		}
+		// Copied into the task where it starts: a read by the frame
+		// then, of what another task may be changing.
+		c.scopeConflict(sv, v, pos)
+		return false
+	}
+	c.checkNotMoved(v, pos)
+	if !c.scopeShareable(v, pos) {
+		return true
+	}
+	if changes && inLoop {
+		c.errorf(pos, "this task changes %s and is started in a loop, so several would change it at once; collect the parts through handles instead", v.Name())
+		return true
+	}
+	if ci.ByRef == nil {
+		ci.ByRef = map[*types.Var]bool{}
+	}
+	ci.ByRef[v] = changes
+	c.scopeHold(sv, borrowRoot(v), changes, pos)
+	return true
+}
+
+// scopeShareable refuses a borrow by a task of what other tasks, or
+// the parent, may read at the same time without being shareable.
+func (c *Checker) scopeShareable(v *types.Var, pos token.Pos) bool {
+	if types.IsTrivial(v.Type) || (types.IsShareable(v.Type) && !unsharedParam(v.Type)) {
+		return true
+	}
+	c.errorf(pos, "the task borrows %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once. Put it in a sync.mutex, or move it into one task", v.Name(), v.Type)
+	return false
+}
+
+// scopeHold records that a task of sv borrows v, refusing a borrow that
+// conflicts with another task's: two that change v, or one that changes
+// it while another reads it.
+func (c *Checker) scopeHold(sv, v *types.Var, changes bool, pos token.Pos) {
+	if v == nil || c.scopeConflictOf(sv, v, changes, pos) {
+		return
+	}
+	if c.scopes.holds == nil {
+		c.scopes.holds = map[*types.Var][]scopeHold{}
+	}
+	for i, h := range c.scopes.holds[sv] {
+		if h.v == v {
+			c.scopes.holds[sv][i].changes = h.changes || changes
+			return
+		}
+	}
+	c.scopes.holds[sv] = append(c.scopes.holds[sv], scopeHold{v: v, changes: changes})
+}
+
+// scopeUse refuses a use by the frame of the with of what a task of a
+// scope that has not waited on every path borrows: any use of what a
+// task changes, and a change of what a task reads.
+func (c *Checker) scopeUse(v *types.Var, pos token.Pos, change bool) {
+	for sv, hs := range c.scopes.holds {
+		if c.fn.depth != sv.Depth {
+			continue
+		}
+		if _, open := c.fn.moved[c.scopes.waitMark[sv]]; !open {
+			continue
+		}
+		for _, h := range hs {
+			if h.v != v {
+				continue
+			}
+			s := sv.Name()
+			switch {
+			case h.changes && change:
+				c.errorf(pos, "%s is changed by a task of the scope %s, so it cannot be changed here; change it after %s.wait()?", v.Name(), s, s)
+			case h.changes:
+				c.errorf(pos, "%s is changed by a task of the scope %s, so it cannot be read here; read it after %s.wait()?", v.Name(), s, s)
+			case change:
+				c.errorf(pos, "%s is read by a task of the scope %s, so it cannot be changed here; change it after %s.wait()?", v.Name(), s, s)
+			}
+			return
+		}
+	}
+}
+
+// unsharedParam reports whether t mentions a type parameter that is not
+// bounded shareable: generic code is checked once, at its declaration
+// (SPEC §3.1), so a T a task borrows must be known to cross.
+func unsharedParam(t types.Type) bool {
+	switch x := t.(type) {
+	case *types.TypeParam:
+		return !types.IsShareable(x)
+	case *types.Named:
+		for _, a := range x.Args {
+			if unsharedParam(a) {
+				return true
+			}
+		}
+	case *types.Slice:
+		return unsharedParam(x.Elem)
+	case *types.Array:
+		return unsharedParam(x.Elem)
+	case *types.Ref:
+		return unsharedParam(x.Elem)
+	case *types.Chan:
+		return unsharedParam(x.Elem)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if unsharedParam(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// scopeConflict refuses a task's read of v, copied where it starts,
+// while another task of sv changes it.
+func (c *Checker) scopeConflict(sv, v *types.Var, pos token.Pos) {
+	c.scopeConflictOf(sv, v, false, pos)
+}
+
+// scopeConflictOf reports, and refuses, a task's use of v that another
+// task of sv already holds against: two that change it, or one that
+// changes it and one that reads it.
+func (c *Checker) scopeConflictOf(sv, v *types.Var, changes bool, pos token.Pos) bool {
+	s := sv.Name()
+	for _, h := range c.scopes.holds[sv] {
+		if h.v != v || (!h.changes && !changes) {
+			continue
+		}
+		if h.changes && changes {
+			c.errorf(pos, "two tasks of the scope %s change %s; give each task a variable of its own, or return each part through its handle and add them after %s.wait()?", s, v.Name(), s)
+		} else {
+			c.errorf(pos, "a task of the scope %s changes %s and another reads it; give each task a variable of its own, or return the part through its handle and read it after %s.wait()?", s, v.Name(), s)
+		}
+		return true
+	}
+	return false
 }

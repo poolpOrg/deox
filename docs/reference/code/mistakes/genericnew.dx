@@ -1,0 +1,8 @@
+struct Stack[T] { items: List[T] }
+
+fn Stack.new[T]() -> Stack[T] { return Stack[T] { items: List[T]() } }
+
+fn main() {
+    let s = Stack.new[int]()
+    print(f"{s.items.len()}")
+}

@@ -1,0 +1,15 @@
+@build(arch != "wasm32")
+
+// C's types of a pointer's width on the 64-bit targets: size and
+// offset themselves.
+
+/// C's `size_t`.
+pub type c_size_t = size
+/// C's `ssize_t`.
+pub type c_ssize_t = offset
+/// C's `ptrdiff_t`.
+pub type c_ptrdiff_t = offset
+/// C's `intptr_t`.
+pub type c_intptr_t = offset
+/// C's `uintptr_t`.
+pub type c_uintptr_t = size

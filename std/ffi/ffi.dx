@@ -1,7 +1,9 @@
 // C's own types under C's names, and C strings, for declarations of
 // `extern "c"` functions (SPEC §4.1, §9). Each type is distinct: an int
 // does not silently become a c_int; convert with c_int(x). c_long and
-// c_ulong are 64 bits everywhere but on Windows, where C's long is 32.
+// c_ulong are 64 bits everywhere but on Windows and wasm32, where C's
+// long is 32; c_size_t and its kin are the pointer's width, 32 bits on
+// wasm32, where size stays 64 (docs/targets.md).
 //
 //   extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 //   let c = ffi.to_cstring("hello")
@@ -27,10 +29,6 @@ pub type c_ulonglong = u64
 pub type c_float = f32
 /// C's `double`.
 pub type c_double = f64
-/// C's `size_t`.
-pub type c_size_t = size
-/// C's `ssize_t`.
-pub type c_ssize_t = offset
 
 /// The pointee of a C void pointer: *c_void is void * in C.
 @builtin pub struct c_void { }

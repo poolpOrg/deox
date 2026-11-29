@@ -4,8 +4,9 @@ Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
 built" are done (the type and its rules, value barriers, `subtle`'s
 secret forms, the wipe, `@ct_test`, `poly1305` over secrets), and
 their *Done* paragraphs say what was built and how it is tested;
-step 7 is done but for `chacha20`, which waits on an open question
-(secrets in vectors), and step 8 is not implemented. It is
+so is step 8 (secrets in foreign declarations); step 7 is done but
+for `chacha20`, which waits on an open question (secrets in
+vectors). It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
@@ -615,6 +616,22 @@ Each step stands alone, with its own test:
    secret. See "Secrets in vectors" below.
 8. **Foreign declarations.** `*Secret[T]` in `extern "c"`
    signatures, `ffi.as_void` of one refused. Test: `TestSecrets`.
+
+   *Done.* A pointer to secrets in a foreign signature was already
+   taken: the types of §9 are checked as any, and a raw read through
+   `*Secret[T]` already gave a secret. What was missing is the one way
+   out without a `declassify`: `ffi.as_void(p)` of a pointer to what
+   holds secrets is now refused (`secretVoid`, called where a call is
+   recorded), whose message says to declare the C parameter as a
+   pointer to secrets or to declassify into a public buffer; a cast
+   `p as *u8` and a `*u8` parameter were refused already, the latter
+   now with a message about secrets rather than "cannot pass". Tests:
+   `TestSecrets` holds a foreign function that fills, takes and returns
+   secrets through pointers, a raw read through one, `as_void` of a
+   pointer to secrets, to a struct of them and to public bytes, and a
+   pointer to secrets where C wants a `*u8`; `TestSecretForeign`
+   (internal/cgen/secret_test.go) has `getentropy`, declared to take a
+   `*mut Secret[u8]`, fill an array of secrets under both backends.
 
 ## Open questions
 

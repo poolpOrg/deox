@@ -52,6 +52,12 @@ type Value struct {
 	Elems []*Value
 	// Tag is the index of an enum value's variant.
 	Tag int
+	// S is a string's bytes, or a strbuf's (evalheap.go).
+	S string
+	// Map is a Map's entries; nil is the empty map.
+	Map *evalMap
+	// Ref is the box a ref handle points to, which its copies share.
+	Ref *Value
 }
 
 // Limits of one evaluation. The memory counted is what aggregates
@@ -311,6 +317,9 @@ func (ev *evaluator) global(v *types.Var) (*Value, *EvalError) {
 	if ev.err == nil && ev.ctl != ctlNone {
 		ev.fail(vd.Value, "the initialiser leaves")
 	}
+	if why := heapFree(v.Type); ev.err == nil && why != "" {
+		ev.failAs(EvalImpure, vd.Value, "%s", why)
+	}
 	g.err, g.steps = ev.err, ev.steps
 	if g.err == nil {
 		g.val = val
@@ -445,7 +454,12 @@ func (ev *evaluator) alloc(n ast.Node, elems int) []*Value {
 // copyOf is a value of its own, equal to v: what a binding or a store
 // holds, so that changing it in place changes nothing else.
 func (ev *evaluator) copyOf(n ast.Node, v *Value) *Value {
-	c := &Value{Bits: v.Bits, Hi: v.Hi, Tag: v.Tag}
+	c := &Value{Bits: v.Bits, Hi: v.Hi, Tag: v.Tag, S: v.S, Ref: v.Ref}
+	if v.Map != nil {
+		if c.Map = v.Map.copyWith(ev, n); c.Map == nil {
+			return nil
+		}
+	}
 	if v.Elems != nil {
 		c.Elems = ev.alloc(n, len(v.Elems))
 		if c.Elems == nil {
@@ -867,6 +881,10 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		return v
 	case *ast.StructLit:
 		return ev.structLit(x)
+	case *ast.FString:
+		return ev.fstring(x)
+	case *ast.RefExpr:
+		return ev.refExpr(x)
 	case *ast.IfExpr:
 		return ev.ifStmt(x.If, true)
 	case *ast.BlockExpr:
@@ -919,6 +937,12 @@ func (ev *evaluator) intConst(e ast.Expr, n *big.Int, t types.Type) *Value {
 func (ev *evaluator) lit(x *ast.BasicLit, t types.Type) *Value {
 	if bits, ok := floatKindOf(t); ok && (x.Kind == token.INT || x.Kind == token.FLOAT) {
 		return ev.floatLit(x, bits)
+	}
+	if x.Kind == token.STRING || x.Kind == token.RAWSTRING {
+		if !evalString(t) {
+			return ev.fail(x, "a string literal of type %s is not evaluated at build time yet", t)
+		}
+		return stringLitValue(x)
 	}
 	switch x.Kind {
 	case token.INT:
@@ -1015,10 +1039,10 @@ func (ev *evaluator) place(e ast.Expr) *Value {
 		if sel == nil || sel.Kind != SelField {
 			return ev.expr(x, nil)
 		}
-		if sel.Derefs > 0 || sel.Raw {
-			return ev.fail(x, "a field reached through a handle is not evaluated at build time yet")
+		if sel.Raw {
+			return ev.fail(x, "a field reached through a raw pointer is not evaluated at build time")
 		}
-		base := ev.place(x.X)
+		base := ev.deref(x, ev.place(x.X), sel.Derefs)
 		if base == nil {
 			return nil
 		}
@@ -1030,8 +1054,12 @@ func (ev *evaluator) place(e ast.Expr) *Value {
 		if len(x.Index) != 1 {
 			return ev.fail(x, "an index of more than one value")
 		}
-		if _, ok := types.Underlying(ev.typeOf(x.X, nil)).(*types.Array); !ok {
-			return ev.fail(x, "only arrays are indexed at build time yet")
+		if v, ok := ev.indexValue(x); ok {
+			return v
+		}
+		xt := ev.typeOf(x.X, nil)
+		if _, ok := types.Underlying(xt).(*types.Array); !ok && opaqueName(xt) != "List" {
+			return ev.fail(x, "only arrays, lists, strings and maps are indexed at build time yet")
 		}
 		base := ev.place(x.X)
 		if base == nil {
@@ -1168,6 +1196,20 @@ func (ev *evaluator) binary(x *ast.BinaryExpr, want types.Type) *Value {
 		r, _ := intKind{8, false}.arith(x.Op, a.Bits, b.Bits)
 		return &Value{Bits: r}
 	}
+	if evalString(t) && x.Op == token.ADD {
+		a := ev.expr(x.X, t)
+		if a == nil {
+			return nil
+		}
+		b := ev.expr(x.Y, t)
+		if b == nil {
+			return nil
+		}
+		if ev.alloc(x, (len(a.S)+len(b.S))/32+1) == nil {
+			return nil
+		}
+		return &Value{S: a.S + b.S}
+	}
 	if bits, ok := floatKindOf(t); ok {
 		a := ev.expr(x.X, t)
 		if a == nil {
@@ -1271,6 +1313,17 @@ func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
 	}
 	_, named := ot.(*types.Named)
 	named = named && mask == nil
+	if evalString(ot) && !named {
+		a := ev.expr(x.X, ot)
+		if a == nil {
+			return nil
+		}
+		b := ev.expr(x.Y, ot)
+		if b == nil {
+			return nil
+		}
+		return boolValue(stringCompare(x.Op, a.S, b.S))
+	}
 	if _, ok := floatKindOf(ot); ok && !named && !ev.info.MixedCompares[x] {
 		a := ev.expr(x.X, ot)
 		if a == nil {
@@ -1404,7 +1457,7 @@ func (ev *evaluator) zero(n ast.Node, t types.Type) *Value {
 		if _, ok := floatKindOf(t); ok {
 			return &Value{} // +0.0
 		}
-		if _, ok := wideKindOf(t); ok {
+		if _, ok := wideKindOf(t); ok || evalString(t) {
 			return &Value{}
 		}
 	case *types.Array:
@@ -1418,6 +1471,11 @@ func (ev *evaluator) zero(n ast.Node, t types.Type) *Value {
 			}
 		}
 		return v
+	case *types.Opaque:
+		switch u.Name {
+		case "List", "Map", "strbuf":
+			return &Value{}
+		}
 	case *types.Tuple:
 		v := &Value{Elems: ev.alloc(n, len(u.Elems))}
 		for i, et := range u.Elems {
@@ -1468,10 +1526,7 @@ func (ev *evaluator) call(x *ast.CallExpr, want types.Type) *Value {
 	case CallBuiltin:
 		// The receiver first, as the program evaluates it: os.args().len()
 		// is impure before it is a builtin.
-		if ci.Recv != nil && ev.expr(ci.Recv, nil) == nil {
-			return nil
-		}
-		return ev.fail(x, "%s is a builtin, which is not evaluated at build time yet", ci.Builtin)
+		return ev.builtinCall(x, ci)
 	}
 	return ev.fail(x, "this call is not evaluated at build time")
 }
@@ -1628,6 +1683,12 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 			(fn.Pkg.Path == "crypto/subtle" && fn.Name() == "barrier" || fn.Pkg.Path == "prelude" && fn.Name() == "declassify") {
 			return ev.expr(ci.Args[0], nil)
 		}
+		if fn.Builtin && fn.Recv != nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" {
+			switch opaqueName(fn.Recv) {
+			case "List", "Map", "strbuf":
+				return ev.preludeMethod(x, ci, fn)
+			}
+		}
 		// What the arguments call runs first, as in the program, so
 		// that os.args().len() is refused for os.args.
 		if ci.Recv != nil && ev.callsAny(ci.Recv) && ev.expr(ci.Recv, nil) == nil {
@@ -1664,7 +1725,7 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 	d := fn.Decl
 	f := &evalFrame{fn: fn, binds: binds, vars: make(map[*types.Var]*Value, len(d.Params)+8), at: d.Pos()}
 	if ci.Kind == CallMethod {
-		if ci.Derefs > 0 || d.Receiver == nil {
+		if d.Receiver == nil || (ci.Derefs > 0 && d.Receiver.Mode == ast.Mut) {
 			return ev.fail(x, "a method called through a handle is not evaluated at build time yet")
 		}
 		rt := ev.typeOf(ci.Recv, nil)
@@ -1680,6 +1741,9 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 			}
 		}
 		rv := ev.arg(ci.Recv, d.Receiver.Mode)
+		if ci.Derefs > 0 {
+			rv = ev.deref(x, rv, ci.Derefs)
+		}
 		if rv == nil {
 			return nil
 		}
@@ -1915,6 +1979,12 @@ func (ev *evaluator) assign(s *ast.AssignStmt) {
 		ev.assign(plain)
 		return
 	}
+	if ix, ok := s.LHS.(*ast.IndexExpr); ok && s.Op == token.ASSIGN && len(ix.Index) == 1 {
+		if mt := ev.typeOf(ix.X, nil); opaqueName(mt) == "Map" {
+			ev.mapAssign(s, ix, mt)
+			return
+		}
+	}
 	dst := ev.place(s.LHS)
 	if dst == nil {
 		return
@@ -2135,6 +2205,23 @@ func (ev *evaluator) forStmt(s *ast.ForStmt) {
 				return
 			}
 		}
+	case IterList:
+		l := ev.expr(s.Iter, nil)
+		if l == nil {
+			return
+		}
+		items := append([]*Value(nil), l.Elems...)
+		for _, el := range items {
+			if !ev.step(s) || !ev.bind(s.Pattern, el, !it.Borrowed) {
+				return
+			}
+			ev.block(s.Body)
+			if ev.loopDone(s.Label) {
+				return
+			}
+		}
+	case IterMap, IterSet:
+		ev.fail(s, "iterating over a Map or a Set gives its entries in the order of the table, which depends on the hash key of the process (SPEC §8.2), so it is not evaluated at build time; keep the keys in a List, or a sorted array")
 	default:
 		ev.fail(s, "this loop is not evaluated at build time yet")
 	}

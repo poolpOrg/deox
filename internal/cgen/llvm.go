@@ -1139,7 +1139,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	}
 	if l.g.noPanicFn(inst.fn) {
 		// The entry of a @nopanic body checks its bound (nopanic.go).
-		body = fmt.Sprintf("DX_STACK_NEED(%d); %s", l.g.noPanicNeed(inst.fn), body)
+		body = fmt.Sprintf("DX_STACK_NEED(%d); %s", l.g.noPanicNeed(inst.fn, inst.binds), body)
 	}
 	proto := fmt.Sprintf("%s ll_%s(%s);\n", irRet, inst.name, ps)
 	// The entry stays a frame of its own: the build may link the C unit

@@ -112,7 +112,9 @@ It installs on Linux and macOS, amd64 and arm64.
 
 deox compiles through C, so the machine that builds programs needs a C
 compiler (`cc`, `gcc` or `clang`). `-backend=llvm` needs clang 15 or
-later.
+later, and clang 17 or later to link the C unit into the IR's module
+and inline across the two; with clang 15 or 16 the unit is compiled on
+its own.
 
 To build from source instead, you need Go 1.26.10:
 

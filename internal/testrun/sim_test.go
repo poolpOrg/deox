@@ -81,20 +81,30 @@ func TestSimSeedsAttr(t *testing.T) {
 
 // TestParseSched holds -sched's values and its errors to their words.
 func TestParseSched(t *testing.T) {
-	for v, want := range map[string]string{"seed:0": "[0]", "seed:4127": "[4127]", "seeds:3": "[1 2 3]"} {
-		got, err := ParseSched(v)
-		if err != nil || fmtSeeds(got) != want {
-			t.Errorf("ParseSched(%q) = %v, %v; want %s", v, got, err, want)
+	for v, want := range map[string]string{
+		"seed:0": "[0]", "seed:4127": "[4127]", "seeds:3": "[1 2 3]",
+		"strict": "[] strict", "seeds:2,strict": "[1 2] strict", "strict,seed:5": "[5] strict",
+	} {
+		got, strict, err := ParseSched(v)
+		s := fmtSeeds(got)
+		if strict {
+			s += " strict"
+		}
+		if err != nil || s != want {
+			t.Errorf("ParseSched(%q) = %v, %v, %v; want %s", v, got, strict, err, want)
 		}
 	}
 	for v, want := range map[string]string{
-		"":         "-sched takes seed:N, to run each test under the seed N, or seeds:K, to run it under the seeds 1 to K",
-		"seed:x":   "-sched takes seed:N",
-		"7":        "-sched takes seed:N",
-		"seeds:0":  "-sched=seeds:K runs each test under the seeds 1 to K, K from 1 to 1048576",
-		"seeds:-1": "-sched=seeds:K runs each test under the seeds 1 to K",
+		"":               "-sched takes seed:N, to run each test under the seed N, or seeds:K, to run it under the seeds 1 to K",
+		"seed:x":         "-sched takes seed:N",
+		"7":              "-sched takes seed:N",
+		"seeds:0":        "-sched=seeds:K runs each test under the seeds 1 to K, K from 1 to 1048576",
+		"seeds:-1":       "-sched=seeds:K runs each test under the seeds 1 to K",
+		"seeds:2,seed:3": "-sched takes seed:N or seeds:K, strict, or one of each joined by a comma",
+		"strict,strict":  "-sched takes seed:N",
+		"strict,seeds:0": "-sched=seeds:K runs each test under the seeds 1 to K",
 	} {
-		if _, err := ParseSched(v); err == nil || !strings.Contains(err.Error(), want) {
+		if _, _, err := ParseSched(v); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("ParseSched(%q): error %v, want one containing %q", v, err, want)
 		}
 	}
@@ -106,4 +116,75 @@ func fmtSeeds(s []uint64) string {
 		parts[i] = strconv.FormatUint(n, 10)
 	}
 	return "[" + strings.Join(parts, " ") + "]"
+}
+
+// TestSimDiskFaults is docs/simulation.md's test of step 5: a
+// write-ahead log that syncs what it acknowledges and recovers after
+// every error keeps every acknowledged record under the disk's faults,
+// under the seeds 1 to 100, and reports each injected error as the
+// io.Error a failing disk gives; a test that trusts the disk fails, and
+// its run lists the fault that failed it.
+func TestSimDiskFaults(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	var out strings.Builder
+	res, err := Run(Options{StdRoot: "../../std", Timeout: 60 * time.Second}, "testdata/wal", &out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if res.Passed != 1 || res.Failed != 1 {
+		t.Errorf("want 1 passed, 1 failed; got %d, %d:\n%s", res.Passed, res.Failed, out.String())
+	}
+	for _, want := range []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^ok   every_acknowledged_record_survives \(100 seeds, `),
+		regexp.MustCompile(`(?m)^FAIL trusts_the_disk \(seed 1 of 3, `),
+		regexp.MustCompile(`(?m)^     simulation: DEOX_SCHED=1, [0-9]+ switch(es)?, 1 fault, 0\.000 s virtual$`),
+		regexp.MustCompile(`(?m)^       fault at 0\.000000 s: an open failed with EIO$`),
+	} {
+		if !want.MatchString(out.String()) {
+			t.Errorf("output lacks %s:\n%s", want, out.String())
+		}
+	}
+}
+
+// TestSimForeign is docs/simulation.md's test of step 6 on C code that
+// needs nothing installed: a simulated test that calls abs reports it,
+// with how many times, and one that calls nothing does not; under
+// strict the first call fails the test, whose rerun keeps strict.
+func TestSimForeign(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	run := func(opts Options) (*Result, string) {
+		t.Helper()
+		var out strings.Builder
+		opts.StdRoot, opts.Timeout = "../../std", 30*time.Second
+		res, err := Run(opts, "testdata/foreign", &out)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+		return res, out.String()
+	}
+	res, out := run(Options{Sched: seedRange(2)})
+	want := "ok   calls_c (2 seeds, "
+	i := strings.Index(out, want)
+	reported := "\n     simulation: this run called foreign code (abs 41 times): the schedule of its tasks repeats, what the C code did need not\nok   calls_none (2 seeds, "
+	if res.Passed != 2 || i < 0 || !strings.Contains(out[i:], reported) || strings.Count(out, "foreign code") != 1 {
+		t.Errorf("under the seeds 1 and 2: want both passed, and calls_c alone reported:\n%s", out)
+	}
+	res, out = run(Options{SchedStrict: true})
+	for _, w := range []string{
+		"FAIL calls_c (seed 1, ",
+		"     panic: this test called foreign code, abs, under -sched=strict: what C code does is outside the simulation, so a seed need not repeat it; run the test without strict, or keep the call out of it (DEOX_SCHED=1)\n",
+		"     rerun: deox test -sched=seed:1,strict testdata/foreign\n",
+		"ok   calls_none (seed 1, ",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("under strict: the output lacks %q:\n%s", w, out)
+		}
+	}
+	if res.Passed != 1 || res.Failed != 1 {
+		t.Errorf("under strict: want 1 passed, 1 failed; got %d, %d", res.Passed, res.Failed)
+	}
 }

@@ -31,5 +31,8 @@ fn bits(h: f16) {
 }
 
 fn lanes() {
-    let v = Simd[bf16, 8].splat(1.0)  // ERROR "bf16 is not a lane type yet (docs/f16.md, step 3): write Simd[f32, 8] and convert each lane, x as f32"
+    let v = Simd[bf16, 8].splat(1.0)
+    discard v.fma(v, v)              // ERROR "Simd[bf16, 8] has no fma, which would round twice in bf16 (docs/f16.md, open questions); write a * b + c, which rounds each step, or compute in Simd[f32, 8]"
+    discard v.to_bits() as Simd[u16, 8]
+    let w: Simd[f16, 64] = Simd[f16, 64].splat(0.0)  // ERROR "Simd[f16, 64] is 1024 bits, and a Simd is at most 512: write Simd[f16, 32], or two of them"
 }
