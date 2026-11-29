@@ -513,7 +513,7 @@ Each step is one pull request, and stands alone with its own tests.
    the two places it reads and writes are found by reading all 256
    under masks. Only whether the two blocks held the challenge is made
    public, through `rejected`, and a third is read when not, which
-   needs 197 or more of 264 bytes rejected (a probability below
+   needs more than 200 of 264 bytes rejected (a probability below
    2^-200). Verification's c̃ is public, so it samples with
    `sample_in_ball_public`, the algorithm as FIPS 204 writes it, which
    `challenges_agree` holds to the masked one over 600 c̃ of the three
