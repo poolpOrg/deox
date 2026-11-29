@@ -6,14 +6,6 @@
 // loses an increment.
 import "sync"
 
-fn bump(n: own sync.AtomicInt, wg: own sync.WaitGroup) {
-    for _ in 0..50 {
-        let v = n.load()
-        n.store(v + 1)
-    }
-    wg.done()
-}
-
 @test fn keeps_every_increment() {
     let n = sync.atomic(0)
     let wg = sync.wait_group()

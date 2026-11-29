@@ -4381,8 +4381,11 @@ ended first, with that run's output and the command that reruns it,
 `deox test -sched=seed:N DIR`; a seed above one that failed is not
 run. The same seed, test binary and inputs give the same run, so the
 command gives the same failure. A test's timeout is real time, a
-seed's run each. Benchmarks are not simulated, and neither are the
-tests of `-target wasi/wasm32` yet, where `-sched` is refused. A test
+seed's run each. Benchmarks are not simulated. The tests of `-target
+wasi/wasm32` are simulated by the WebAssembly
+scheduler over the same streams of the seed (the schedule, select,
+the hash keys and the entropy, the yield points, the virtual clock),
+without a network, faults, traces or `strict`. A test
 whose runs called foreign code passes with the line that names it
 beneath. `-sched=strict`, alone (each test under its own seeds or the
 seed 1) or after a comma (`-sched=seeds:K,strict`), makes the first
