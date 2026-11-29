@@ -3255,9 +3255,32 @@ static int dx_bt_base(struct dl_phdr_info *info, size_t size, void *data) {
 	return 1; /* the first object is the executable */
 }
 
+/* Opens the file whose mapping holds this code, as /proc/self/maps
+ * names it: the executable, even when the dynamic linker was run as a
+ * command (ld-linux.so.2 PROGRAM) and /proc/self/exe is the linker. */
+static int dx_bt_open_self(void) {
+	FILE *f = fopen("/proc/self/maps", "re");
+	if (f == NULL) return -1;
+	uintptr_t here = (uintptr_t)dx_bt_base;
+	char line[1024];
+	int fd = -1;
+	while (fgets(line, sizeof line, f) != NULL) {
+		unsigned long lo, hi;
+		int off = 0;
+		if (sscanf(line, "%lx-%lx %*s %*s %*s %*s %n", &lo, &hi, &off) != 2 || off == 0) continue;
+		if (here < lo || here >= hi || line[off] != '/') continue;
+		line[off + strcspn(line + off, "\n")] = '\0';
+		fd = open(line + off, O_RDONLY | O_CLOEXEC);
+		break;
+	}
+	fclose(f);
+	return fd;
+}
+
 static bool dx_bt_open(dx_bt_image *im) {
 	memset(im, 0, sizeof *im);
-	int fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+	int fd = dx_bt_open_self();
+	if (fd < 0) fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
 	if (fd < 0) return false;
 	struct stat st;
 	if (fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(ElfW(Ehdr))) {
