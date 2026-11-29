@@ -1,0 +1,252 @@
+// The ticks of an axis, and their labels.
+//
+// A linear axis takes its ticks from the extended Wilkinson algorithm
+// (Talbot, Lin and Hanrahan, "An Extension of Wilkinson's Algorithm
+// for Positioning Tick Labels on Axes", 2010): a step of q times a
+// power of ten, q one of 1, 5, 2, 2.5, 4 and 3, scored for simplicity,
+// coverage of the data, density against the number of ticks wanted,
+// and legibility (here always 1). A log axis takes the powers of ten.
+
+import "math"
+import "strings"
+
+// U+2212, the minus sign of a label.
+let minus = "\u{2212}"
+
+let nice: [6]f64 = [1.0, 5.0, 2.0, 2.5, 4.0, 3.0]
+
+/// Ticks from lo to hi: their values, first and last included, and
+/// the step between them.
+pub struct Ticks {
+    /// The values, increasing.
+    pub values: List[f64]
+    /// The step between two values, 0 on a log axis.
+    pub step: f64
+}
+
+// x mod step, in [0, step).
+fn fmod(x: f64, step: f64) -> f64 {
+    return x - math.floor(x / step) * step
+}
+
+fn simplicity(i: int, j: f64, lmin: f64, lmax: f64, lstep: f64) -> f64 {
+    let eps = 1e-10
+    let m = fmod(lmin, lstep)
+    let v = if (m < eps || lstep - m < eps) && lmin <= 0.0 && lmax >= 0.0 { 1.0 } else { 0.0 }
+    return 1.0 - i as f64 / 5.0 - j + v
+}
+
+fn simplicity_max(i: int, j: f64) -> f64 {
+    return 2.0 - i as f64 / 5.0 - j
+}
+
+fn coverage(dmin: f64, dmax: f64, lmin: f64, lmax: f64) -> f64 {
+    let r = 0.1 * (dmax - dmin)
+    return 1.0 - 0.5 * ((dmax - lmax) * (dmax - lmax) + (dmin - lmin) * (dmin - lmin)) / (r * r)
+}
+
+fn coverage_max(dmin: f64, dmax: f64, span: f64) -> f64 {
+    let range = dmax - dmin
+    if span <= range { return 1.0 }
+    let half = (span - range) / 2.0
+    let r = 0.1 * range
+    return 1.0 - half * half / (r * r)
+}
+
+fn density(k: f64, m: f64, dmin: f64, dmax: f64, lmin: f64, lmax: f64) -> f64 {
+    let r = (k - 1.0) / (lmax - lmin)
+    let rt = (m - 1.0) / (math.fmax(lmax, dmax) - math.fmin(dmin, lmin))
+    return 2.0 - math.fmax(r / rt, rt / r)
+}
+
+fn density_max(k: f64, m: f64) -> f64 {
+    if k >= m { return 2.0 - (k - 1.0) / (m - 1.0) }
+    return 1.0
+}
+
+/// The ticks of a linear axis over the data from dmin to dmax, about
+/// m of them. With inside, every tick is within [dmin, dmax], for an
+/// axis whose range was given; without, the ticks may reach past the
+/// data to round numbers, and the axis is extended to them.
+pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -> Ticks {
+    let mut lo = dmin
+    let mut hi = dmax
+    if !(hi > lo) {
+        // One value: an axis around it, a power of ten to each side.
+        let d = if lo == 0.0 { 1.0 } else { pow10(math.floor(math.log10(math.abs(lo))) as int) }
+        lo -= d
+        hi += d
+    }
+    let w = [0.25, 0.2, 0.5, 0.05]
+    let mf = m as f64
+    let mut best = -2.0
+    let mut bmin = lo
+    let mut bstep = hi - lo
+    let mut bk = 2
+    let mut j = 1.0
+    let mut searching = true
+    while searching && j < 20.0 {
+        for qi in 0..6 as size {
+            let q = nice[qi]
+            let sm = simplicity_max(qi as int, j)
+            if w[0] * sm + w[1] + w[2] + w[3] < best {
+                searching = false
+                break
+            }
+            let mut k = 2
+            while k < 40 {
+                let kf = k as f64
+                let dm = density_max(kf, mf)
+                if w[0] * sm + w[1] + w[2] * dm + w[3] < best { break }
+                let delta = (hi - lo) / (kf + 1.0) / j / q
+                let mut z = math.ceil(math.log10(delta))
+                while z < 400.0 {
+                    let step = j * q * math.pow(10.0, z)
+                    let cm = coverage_max(lo, hi, step * (kf - 1.0))
+                    if w[0] * sm + w[1] * cm + w[2] * dm + w[3] < best { break }
+                    let min_start = math.floor(hi / step) * j - (kf - 1.0) * j
+                    let max_start = math.ceil(lo / step) * j
+                    let mut start = min_start
+                    while start <= max_start {
+                        let lmin = start * (step / j)
+                        let lmax = lmin + step * (kf - 1.0)
+                        let s = simplicity(qi as int, j, lmin, lmax, step)
+                        let cv = coverage(lo, hi, lmin, lmax)
+                        let g = density(kf, mf, lo, hi, lmin, lmax)
+                        let score = w[0] * s + w[1] * cv + w[2] * g + w[3]
+                        let fits = !inside || (lmin >= lo - step * 1e-9 && lmax <= hi + step * 1e-9)
+                        if score > best && fits {
+                            best = score
+                            bmin = lmin
+                            bstep = step
+                            bk = k
+                        }
+                        start += 1.0
+                    }
+                    z += 1.0
+                }
+                k += 1
+            }
+        }
+        j += 1.0
+    }
+    let mut values = List[f64]()
+    for i in 0..bk {
+        // Each tick from its index, so that no error piles up, and a
+        // zero that rounding left a hair away from zero is zero.
+        let v = bmin + i as f64 * bstep
+        values.push(if math.abs(v) < bstep * 1e-9 { 0.0 } else { v })
+    }
+    return Ticks{ values: values, step: bstep }
+}
+
+/// The ticks of a log axis over the data from dmin to dmax, both above
+/// zero: the powers of ten from the one at or below dmin to the one at
+/// or above dmax, with their multiples 2 and 5 when there are fewer
+/// than four powers.
+pub fn log_ticks(dmin: f64, dmax: f64) -> Ticks {
+    let mut a = math.floor(math.log10(dmin) + 1e-9)
+    let mut b = math.ceil(math.log10(dmax) - 1e-9)
+    if b <= a { b = a + 1.0 }
+    let mut values = List[f64]()
+    let few = b - a < 3.0
+    let mut e = a
+    while e <= b {
+        let p = pow10(e as int)
+        values.push(p)
+        if few && e < b {
+            values.push(2.0 * p)
+            values.push(5.0 * p)
+        }
+        e += 1.0
+    }
+    return Ticks{ values: values, step: 0.0 }
+}
+
+// 10 to the n, exact for the powers a double holds exactly.
+fn pow10(n: int) -> f64 {
+    let mut p = 1.0
+    if n >= 0 {
+        for _ in 0..n { p *= 10.0 }
+    } else {
+        for _ in 0..-n { p /= 10.0 }
+    }
+    return p
+}
+
+// How many decimals step needs: the least d for which step times 10
+// to the d is a whole number.
+fn decimals(step: f64) -> int {
+    let mut d = 0
+    while d < 12 {
+        let s = step * pow10(d)
+        if math.abs(s - math.round(s)) < 1e-6 * math.fmax(1.0, s) { return d }
+        d += 1
+    }
+    return d
+}
+
+/// x written with d decimals, digit by digit and not through the C
+/// library, and with U+2212 for its minus sign.
+pub fn fixed(x: f64, d: int) -> string {
+    let scaled = math.round(math.abs(x) * pow10(d))
+    let n = scaled as i64
+    let neg = x < 0.0 && n != 0
+    let mut digits = f"{n}"
+    if d > 0 {
+        while digits.len() <= d as size { digits = f"0{digits}" }
+        let cut = digits.len() - d as size
+        digits = f"{digits[0..cut]}.{digits[cut..digits.len()]}"
+    }
+    return if neg { f"{minus}{digits}" } else { digits }
+}
+
+// s without the zeros that end its decimals, nor a point left last.
+fn trimmed(s: string) -> string {
+    if !strings.contains(s, ".") { return s.copy() }
+    let mut n = s.len()
+    while s[n - 1] == '0' { n -= 1 }
+    if s[n - 1] == '.' { n -= 1 }
+    return s[0..n].copy()
+}
+
+/// The labels of linear ticks: each the shortest decimal that tells
+/// it from its neighbours at the step's precision, and in the form
+/// 2.5e6 when the ticks reach past six digits.
+pub fn linear_labels(t: Ticks) -> List[string] {
+    let mut big = 0.0
+    for v in t.values { big = math.fmax(big, math.abs(v)) }
+    let mut out = List[string]()
+    if big >= 1e6 || (big > 0.0 && big < 1e-4) {
+        // Each value with its own power: 5e6, 1e7, 1.5e7.
+        for v in t.values {
+            if v == 0.0 {
+                out.push("0")
+                continue
+            }
+            let e = math.floor(math.log10(math.abs(v)) + 1e-9)
+            let d = decimals(t.step / pow10(e as int))
+            out.push(f"{trimmed(fixed(v / pow10(e as int), d))}e{e as int}")
+        }
+        return out
+    }
+    let d = decimals(t.step)
+    for v in t.values { out.push(trimmed(fixed(v, d))) }
+    return out
+}
+
+/// The labels of log ticks: 0.001 to 100000 as decimals, beyond them
+/// in the form 1e6.
+pub fn log_labels(t: Ticks) -> List[string] {
+    let mut out = List[string]()
+    for v in t.values {
+        let e = math.floor(math.log10(v) + 1e-9)
+        let m = math.round(v / pow10(e as int))
+        if e >= -3.0 && e <= 5.0 {
+            out.push(fixed(v, if e < 0.0 { -(e as int) } else { 0 }))
+        } else {
+            out.push(f"{m as int}e{e as int}")
+        }
+    }
+    return out
+}
