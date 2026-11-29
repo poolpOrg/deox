@@ -1320,6 +1320,9 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 		return fmt.Sprintf("struct %s { dx_atomic *p; };\n", name)
 	case "WaitGroup":
 		return fmt.Sprintf("struct %s { dx_wg *p; };\n", name)
+	case "Node":
+		// A task scope's node in the runtime, or NULL outside a scope.
+		return fmt.Sprintf("struct %s { dx_scope *p; };\n", name)
 	case "File", "Listener", "Conn", "Udp":
 		// The descriptor, and the stop channel its blocking calls watch
 		// (set_stop), NULL for none.
@@ -1613,6 +1616,8 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) free(%s.p);\n", path, path)
 			case "WaitGroup":
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) dx_wg_free(%s.p);\n", path, path)
+			case "Node":
+				fmt.Fprintf(sb, "\tif (%s.p) dx_scope_drop(%s.p);\n", path, path)
 			case "File", "Listener", "Conn", "Udp":
 				fmt.Fprintf(sb, "\tif (%s.fd >= 0) dx_rt_close(%s.fd);\n\tif (%s.stop) dx_chan_drop(%s.stop);\n", path, path, path, path)
 			case "Child":
@@ -1764,6 +1769,8 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 				fmt.Fprintf(sb, "\t%s.sb = dx_sb_copy(&%s.sb);\n", dst, src)
 			case "Mutex", "AtomicInt", "WaitGroup":
 				fmt.Fprintf(sb, "\t%s.p = %s.p; dx_inc(&%s.p->hdr);\n", dst, src, src)
+			case "Node":
+				fmt.Fprintf(sb, "\t%s.p = %s.p ? dx_scope_copy(%s.p) : NULL;\n", dst, src, src)
 			case "Fields":
 				fmt.Fprintf(sb, "\t%s.s = dx_str_copy(%s.s);\n", dst, src)
 			case "cstring":
@@ -1870,6 +1877,8 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 				fmt.Fprintf(sb, "\tdx_str_share(%s.s);\n", path)
 			case "Mutex", "AtomicInt", "WaitGroup":
 				fmt.Fprintf(sb, "\tdx_share(&%s.p->hdr);\n", path)
+			case "Node":
+				fmt.Fprintf(sb, "\tif (%s.p) dx_scope_share(%s.p);\n", path, path)
 			}
 		}
 	}

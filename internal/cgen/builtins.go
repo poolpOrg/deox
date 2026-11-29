@@ -561,13 +561,54 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return &self.p->v;"
 	case "task..launch":
 		// The closure moves into the task, which drops it when it ends.
-		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_cancel.p, p_stop);"
-	case "task..done":
+		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_node.p);"
+	case "task..node":
+		body = fmt.Sprintf("return (%s){ dx_scope_new(sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
+	case "task..current":
+		body = fmt.Sprintf("dx_scope *s = dx_task_scope();\n\treturn (%s){ s != NULL ? dx_scope_copy(s) : NULL };", g.cType(sig.Result))
+	case "task.Node.cancel":
+		body = "return self.p != NULL && dx_scope_cancel(self.p, (int)p_reason);"
+	case "task.Node.reason":
+		body = "return self.p != NULL ? dx_scope_reason(self.p) : 0;"
+	case "task.Node.deadline":
+		body = "return self.p != NULL ? (dx_int)dx_scope_deadline(self.p) : 0;"
+	case "task.Node.shorten":
+		body = "if (self.p != NULL) dx_scope_shorten(self.p, (int64_t)p_at_ns);"
+	case "task.Node.end":
+		body = "if (self.p != NULL) dx_scope_end(self.p);"
+	case "task.Node.stop":
 		// Outside a scope, a channel nobody closes.
-		elem := types.Underlying(sig.Result).(*types.Chan).Elem
-		body = fmt.Sprintf("dx_chan *c = dx_task_stop();\n\treturn c != NULL ? dx_chan_copy(c) : dx_chan_new(sizeof(%s), 0, NULL);", g.cType(elem))
+		body = fmt.Sprintf("return self.p != NULL ? dx_chan_copy(dx_scope_stop(self.p)) : dx_chan_new(sizeof(%s), 0, NULL);", g.cType(types.Unit))
+	case "task..lift":
+		// The conversion ? makes (§7.2), into the scope's error type,
+		// which Scope[E].new() checked can take it.
+		et := sig.Result
+		from := sig.Params[0].Type
+		switch u := types.Underlying(et).(type) {
+		case *types.Interface:
+			iface := et.(*types.Named)
+			body = fmt.Sprintf("%s *b = malloc(sizeof *b); dx_hdr_init(&b->hdr); b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", g.boxName(from), g.cType(iface), g.vtable(iface, from))
+		case *types.Enum:
+			if types.Identical(et, from) {
+				body = "return p_e;"
+				break
+			}
+			for _, v := range u.Variants {
+				if len(v.Fields) == 1 && types.Identical(v.Fields[0].Type, from) {
+					body = fmt.Sprintf("return (%s){ .tag = %d, .u.%s = { .%s = p_e } };", g.cType(et), v.Index, variantC(v.Name), fieldName(v.Fields[0], 0))
+					break
+				}
+			}
+		}
+		if body == "" {
+			body = fmt.Sprintf("dx_panic_cstr(\"a task.Error does not lift into %s\");", et)
+		}
 	case "task..cancelled":
-		body = "dx_atomic *a = dx_task_scope();\n\treturn a != NULL && __atomic_load_n(&a->v, __ATOMIC_SEQ_CST) != 0;"
+		body = "return dx_scope_reason(dx_task_scope()) != 0;"
+	case "task..in_scope":
+		body = "return dx_task_scope() != NULL;"
+	case "task..done":
+		body = fmt.Sprintf("dx_chan *c = dx_task_stop();\n\treturn c != NULL ? dx_chan_copy(c) : dx_chan_new(sizeof(%s), 0, NULL);", g.cType(types.Unit))
 	case "sync..wait_group":
 		body = fmt.Sprintf("return (%s){ dx_wg_new() };", g.cType(sig.Result))
 	case "sync.WaitGroup.add":

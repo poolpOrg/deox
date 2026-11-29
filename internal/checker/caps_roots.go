@@ -280,7 +280,8 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"task": {
 		// Starting a task in a scope is free, as spawn is.
-		0: `cancelled cell done launch`,
+		0: `Node.cancel Node.deadline Node.end Node.reason Node.shorten
+			Node.stop cancelled cell current done in_scope launch lift node`,
 	},
 	"time": {
 		// now is the monotonic clock, a timer: none.
