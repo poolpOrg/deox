@@ -565,8 +565,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// C backend's unit. Should clang not take the C so (flags of
 	// another compiler in $DEOX_CFLAGS), or should it be older than
 	// clang 17, which ignores the bitcode given an IR file, the unit is
-	// an object of its own, as before.
-	whole := ll != "" && !debug && len(units) == 1 && linksBitcode(tc)
+	// an object of its own, as before. So it is under a sanitizer that
+	// is a pass (thread, address, memory): the bitcode comes
+	// instrumented, and the pass over the module it is linked into
+	// would instrument the unit's functions a second time.
+	whole := ll != "" && !debug && len(units) == 1 && linksBitcode(tc) && !passSanitizer(ownFlags)
 	wholeBC := ""
 	compileUnit := func(i int) {
 		u := units[i]
@@ -640,7 +643,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				irFlags = append(irFlags, "-march="+cpuLevel)
 			}
 			for _, f := range ownFlags {
-				if f == "-fPIE" || f == "-fPIC" {
+				// A sanitizer's flag runs its pass over the IR too, which
+				// instruments the functions irHardening marked for it.
+				if f == "-fPIE" || f == "-fPIC" || strings.HasPrefix(f, "-fsanitize=") || strings.HasPrefix(f, "-fno-sanitize=") {
 					irFlags = append(irFlags, f)
 				}
 			}

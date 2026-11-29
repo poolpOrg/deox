@@ -18,10 +18,18 @@ import (
 // function, and puts the same on its own IR. The answer depends on the
 // clang (the keys changed between versions) and on its target (clang
 // for OpenBSD turns on IBT, BTI and pac-ret by itself).
+//
+// The sanitizers are asked the same way (#501): a sanitizer's pass
+// instruments only the functions whose attributes ask for it, which
+// clang writes on C under -fsanitize= and on IR it is handed never, so
+// the IR's own functions were left out. The undefined-behaviour checks
+// are no pass and no attribute: clang writes them into the code it
+// makes from C, and IR has none.
 var (
 	probeAttrKeys = []string{"ssp", "sspstrong", "sspreq", `"probe-stack"`, `"stack-probe-size"`,
 		`"branch-target-enforcement"`, `"sign-return-address"`, `"sign-return-address-key"`,
-		`"guarded-control-stack"`, `"branch-protection-pauth-lr"`, `"no-jump-tables"`}
+		`"guarded-control-stack"`, `"branch-protection-pauth-lr"`, `"no-jump-tables"`,
+		"sanitize_thread", "sanitize_address", "sanitize_memory", "sanitize_hwaddress"}
 	probeFlagKeys = []string{"cf-protection-branch", "cf-protection-return", "branch-target-enforcement",
 		"sign-return-address", "sign-return-address-all", "sign-return-address-with-bkey",
 		"guarded-control-stack", "branch-protection-pauth-lr",
@@ -38,7 +46,7 @@ var (
 func irHardening(tc toolchain, flags []string, cache string) (attrs, modFlags []string) {
 	args := append([]string{}, tc.ir[1:]...)
 	for _, f := range flags {
-		for _, p := range []string{"-fstack-protector", "-fno-stack-protector", "-fstack-clash-protection", "-fno-stack-clash-protection", "-fcf-protection", "-mbranch-protection", "-fPIE", "-fPIC"} {
+		for _, p := range []string{"-fstack-protector", "-fno-stack-protector", "-fstack-clash-protection", "-fno-stack-clash-protection", "-fcf-protection", "-mbranch-protection", "-fPIE", "-fPIC", "-fsanitize=", "-fno-sanitize="} {
 			if strings.HasPrefix(f, p) {
 				args = append(args, f)
 			}
@@ -102,4 +110,25 @@ func parseProbe(ll string) (attrs, modFlags []string) {
 		}
 	}
 	return attrs, modFlags
+}
+
+// passSanitizer reports whether flags turn on a sanitizer that is an
+// LLVM pass over a module, which instruments what is already
+// instrumented again: thread, address, hwaddress, memory. Not
+// undefined, whose checks clang writes as it makes the code.
+func passSanitizer(flags []string) bool {
+	on := false
+	for _, f := range flags {
+		v, ok := strings.CutPrefix(f, "-fsanitize=")
+		if !ok {
+			continue
+		}
+		for _, s := range strings.Split(v, ",") {
+			switch s {
+			case "thread", "address", "kernel-address", "hwaddress", "memory":
+				on = true
+			}
+		}
+	}
+	return on
 }
