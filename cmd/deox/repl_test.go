@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -38,9 +37,6 @@ func TestRepl(t *testing.T) {
 // is not installed the kernel's test is skipped, and so is this one,
 // saying so.
 func TestJupyter(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("inputs are not run on Windows yet (docs/repl.md, step 7)")
-	}
 	py, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("no python3")

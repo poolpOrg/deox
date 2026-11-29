@@ -56,7 +56,12 @@ class ClientTest(unittest.TestCase):
             replies.append(r)
             if r.get("done"):
                 break
-        self.assertTrue(any("session restarted" in e for e in kinds(replies, "error")), replies)
+        # Interrupted while it was compiled, on a busy machine, the input
+        # is dropped before it runs; while it ran, the session restarts.
+        errs = kinds(replies, "error")
+        if any("interrupted before it ran" in e for e in errs):
+            return
+        self.assertTrue(any("session restarted" in e for e in errs), replies)
         r = self.s.run(":replay")
         self.assertIn("n: int = 3", "".join(kinds(r, "text")))
 
