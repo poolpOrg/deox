@@ -18,6 +18,7 @@ let ks: Secret[u64] = 5
 fn widen[T: numeric](a: T) -> bool { return true }
 fn same[T: equatable](a: T, b: T) -> bool { return a == b }
 fn take(s: Secret[u64]) -> Secret[u64] { return s }
+fn fill(b: mut [4]Secret[u8]) { b[0] = 1 }
 fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k: [2]Secret[u8], j: [2]Secret[u8], tab: [4]u8, fe: Fe, ge: Fe) {
 `
 	cases := []struct {
@@ -40,6 +41,12 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
     let t = take(p)
     let u = p as Secret[u64]`, ""},
 		{"declassify", `let r: u64 = declassify(a) + p`, ""},
+		{"public array becomes secret", `let s: [4]Secret[u8] = tab
+    let g = Fe{ v: [p, p, p, p, p] }`, ""},
+		{"public array, mut", `let mut t = tab
+    fill(&t)`, "cannot pass &t of type [4]u8 as mut [4]Secret[u8]"},
+		{"public slice", `let s: []Secret[u8] = tab[..]`, "cannot use a value of type []u8 as []Secret[u8] in let"},
+		{"array of another length", `let s: [2]Secret[u8] = tab`, "cannot use a value of type [4]u8 as [2]Secret[u8] in let"},
 		{"index by public", `let r: Secret[u8] = k[n] ^ k[0]`, ""},
 		{"compound assignment", `let mut m = a
     m ^= p
