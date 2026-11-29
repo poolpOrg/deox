@@ -3195,7 +3195,9 @@ system); `flag` (a flag set with
 bool, int, float, string and duration flags, long and short names,
 `--name=value`, `--` and the positional rest, parse_or_exit and a
 usage text); `strings` (search,
-split, join, trim, case, parse_int in any base, parse_float, runes:
+split, join, trim, case, parse_int in any base, parse_float, and
+parse_f16, parse_bf16 and parse_f32, each the text rounded once into
+its type, runes:
 decoding, counting, classes and case maps, lines, count, split_n,
 padding, reverse, and bytes to and from strings; case and classes
 answer for ASCII on the spot, sixteen bytes at a time for a string,

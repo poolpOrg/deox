@@ -8003,6 +8003,11 @@ bool dx_rt_parse_float(dx_string s, dx_f64 *out) {
 	return ok;
 }
 
+/* The narrow floats' parse (docs/f16.md, step 5): a float read exactly
+ * and rounded to odd, with each thread's big numbers. */
+#define DX_PARSE_STATE static __thread
+#include "deox_parse.c"
+
 
 /* The system's half of the runtime: what deox_os.h declares. */
 #if defined(_WIN32)
