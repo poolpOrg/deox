@@ -54,6 +54,12 @@ type Info struct {
 	// and the assignments += and -= of an offset to a size: a size
 	// moved by a signed amount, which traps outside size's range.
 	SizeOffsets map[ast.Node]bool
+	// RingCalls are the operators of a body generic over a ring or a
+	// field T (docs/operators.md): the call of the method an instance
+	// with a type of the program's own compiles, x.add(y) for x + y,
+	// whose method is found on that type. An instance with a number
+	// compiles the built-in operator.
+	RingCalls map[ast.Expr]*ast.CallExpr
 	// Patterns resolves variant patterns and bare-name variant patterns.
 	Patterns map[ast.Pattern]*VariantInfo
 	// PatConsts maps a bare name in a pattern that is a package-level
@@ -82,6 +88,9 @@ type Info struct {
 	ParamMatches map[*ast.MatchExpr]*ParamMatch
 	// ArenaMakes describes each a.make(T{...}) (arena.go).
 	ArenaMakes map[*ast.CallExpr]*ArenaMake
+	// KernelRuns describes each gpu.Device.run(kernel, n, ...)
+	// (kernel.go).
+	KernelRuns map[*ast.CallExpr]*KernelRun
 	// Funcs maps declarations to their objects.
 	Funcs map[*ast.FuncDecl]*types.Func
 	// Packages in dependency order, main last.
@@ -113,6 +122,13 @@ type Info struct {
 	// LanesInBounds marks the loads and stores of a Simd whose N
 	// elements the source proves within the slice (bounds.go).
 	LanesInBounds map[*ast.CallExpr]bool
+	// CpuFeatures are the features each @cpu function is compiled
+	// with, the runtime's DX_CPU_ bits (cpu.go, docs/hwcrypto.md).
+	CpuFeatures map[*types.Func]uint64
+	// CpuTests are the calls of a @cpu function that test the CPU
+	// first, with the features to test: those the caller is neither
+	// compiled with nor under an if cpu.X() for.
+	CpuTests map[*ast.CallExpr]uint64
 	// SafeOps marks the divisions, remainders and shifts, a
 	// *ast.BinaryExpr or the *ast.AssignStmt of /=, %=, <<= or >>=,
 	// that the source proves cannot trap: by a constant, or by a
@@ -432,6 +448,7 @@ func newInfo() *Info {
 		MatchTypes:    map[*ast.MatchExpr]*MatchTypeInfo{},
 		ParamMatches:  map[*ast.MatchExpr]*ParamMatch{},
 		ArenaMakes:    map[*ast.CallExpr]*ArenaMake{},
+		KernelRuns:    map[*ast.CallExpr]*KernelRun{},
 		Funcs:         map[*ast.FuncDecl]*types.Func{},
 		Decls:         map[*types.Package][]*DeclInfo{},
 		StructLits:    map[*ast.StructLit]*types.Named{},
@@ -439,6 +456,8 @@ func newInfo() *Info {
 		Borrowed:      map[ast.Expr]bool{},
 		InBounds:      map[*ast.IndexExpr]bool{},
 		LanesInBounds: map[*ast.CallExpr]bool{},
+		CpuFeatures:   map[*types.Func]uint64{},
+		CpuTests:      map[*ast.CallExpr]uint64{},
 		MatchDeref:    map[ast.Expr]bool{},
 		MatchArena:    map[ast.Expr]bool{},
 		MatchMut:      map[ast.Expr]bool{},
@@ -456,6 +475,7 @@ func newInfo() *Info {
 		JSExports:     map[*types.Func]string{},
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
+		RingCalls:     map[ast.Expr]*ast.CallExpr{},
 	}
 }
 

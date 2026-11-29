@@ -9,9 +9,9 @@ example.com/app (the root)
 example.com/fast ../fast
   ffi     fast.dx:4:1        extern "c" fn strlen
   unsafe  fast.dx:8:5        in fast.clen, 4 lines
-          sum_linux.dx:3:5   in fast.sum, 4 lines (linux)
+          sum_linux.dx:3:5   in fast.sum, 4 lines (android, linux)
   calls   fast.dx:10:22      fast.strlen
-          sum_linux.dx:5:22  fast.strlen (linux)
+          sum_linux.dx:5:22  fast.strlen (android, linux)
 
 example.com/fetch ../fetch
   net     fetch.dx:6:26  net.dial

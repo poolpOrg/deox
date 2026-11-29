@@ -1,3 +1,4 @@
+import ctxs "context"
 import "sync"
 import "time"
 
@@ -255,4 +256,192 @@ fn parse(text: string) -> Result[int, Error] {
         total += l.len()
     }
     assert(total == 12, f"{total} names")
+}
+
+// parked waits on a channel nobody sends to, until its scope stops it,
+// and counts itself in n; it returns why it was stopped.
+fn parked(n: sync.AtomicInt) -> Result[int, Fail] {
+    let never = chan int()
+    let got = <-never
+    assert(got == None, "a value from a channel nobody sends to")
+    n.add(1)
+    match check() {
+        Err(e) => return Err(Stopped(e))
+        Ok(_)  => return Ok(0)
+    }
+}
+
+@test fn nested_scopes_are_cancelled_from_the_root() {
+    let woken = sync.atomic(0)
+    let inner_saw = sync.atomic(0)
+    with s = Scope[Fail].new() {
+        for _ in 0..2 {
+            let (n, saw) = (woken.copy(), inner_saw.copy())
+            s.start(fn() -> Result[int, Fail] {
+                with inner = Scope[Fail].new() {
+                    for _ in 0..3 {
+                        let m = n.copy()
+                        inner.start(fn() { return parked(m) })
+                    }
+                    match inner.wait() {
+                        Ok(_)                   => panic("an inner scope waited Ok after its root was cancelled")
+                        Err(Stopped(Cancelled)) => saw.add(1)
+                        Err(Stopped(e))         => panic(e.message())
+                        Err(Broke(k))           => panic(f"an inner task broke: {k}")
+                    }
+                }
+                return Ok(0)
+            })
+        }
+        s.start(fn() -> Result[int, Fail] {
+            time.sleep(5 * time.millisecond)
+            return Err(Broke(9))
+        })
+        match s.wait() {
+            Err(Broke(9)) => { }
+            _             => panic("the root's error is the task's that broke")
+        }
+    }
+    assert(woken.load() == 6, f"{woken.load()} of 6 grandchildren woken")
+    assert(inner_saw.load() == 2, f"{inner_saw.load()} of 2 inner scopes saw the cancellation")
+}
+
+@test fn a_child_scope_made_in_a_cancelled_scope_is_cancelled() {
+    with s = Scope[Fail].new() {
+        s.start(fn() -> Result[int, Fail] { return Err(Broke(1)) })
+        s.start(fn() -> Result[int, Fail] {
+            while !cancelled() { time.sleep(time.millisecond) }
+            with inner = Scope[Fail].new() {
+                assert(inner.is_cancelled(), "a scope made after its root was cancelled")
+                match inner.wait() {
+                    Err(Stopped(Cancelled)) => { }
+                    _                       => panic("its wait says Cancelled")
+                }
+            }
+            return Ok(0)
+        })
+        discard s.wait()
+    }
+}
+
+@test fn a_deadline_cancels_the_scope() {
+    let woken = sync.atomic(0)
+    let t0 = time.now()
+    with s = Scope[Fail].new() {
+        s.within(20 * time.millisecond)
+        for _ in 0..3 {
+            let n = woken.copy()
+            s.start(fn() { return parked(n) })
+        }
+        match s.wait() {
+            Err(Stopped(DeadlineExceeded)) => { }
+            Err(e) => panic(e.message())
+            Ok(_)  => panic("a scope past its deadline waited Ok")
+        }
+    }
+    assert(woken.load() == 3, f"{woken.load()} of 3 woken by the deadline")
+    let took = time.since(t0)
+    assert(took >= 20 * time.millisecond && took < 10 * time.second, "the deadline, not before")
+}
+
+@test fn a_nested_scope_inherits_the_deadline_and_may_shorten_it() {
+    let t0 = time.now()
+    with s = Scope[Fail].new() {
+        s.within(time.hours(1))
+        s.start(fn() -> Result[int, Fail] {
+            with inner = Scope[Fail].new() {
+                inner.within(10 * time.millisecond)
+                let n = sync.atomic(0)
+                inner.start(fn() { return parked(n) })
+                match inner.wait() {
+                    Err(Stopped(DeadlineExceeded)) => { }
+                    _ => panic("the inner, shorter deadline")
+                }
+            }
+            return Ok(0)
+        })
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(e.message())
+        }
+    }
+    assert(time.since(t0) < 10 * time.second, "the hour's deadline was called off when the scope ended")
+    with outer = Scope[Fail].new() {
+        outer.within(10 * time.millisecond)
+        outer.start(fn() -> Result[int, Fail] {
+            with inner = Scope[Fail].new() {
+                let n = sync.atomic(0)
+                inner.start(fn() { return parked(n) })
+                match inner.wait() {
+                    Err(Stopped(DeadlineExceeded)) => { }
+                    _ => panic("the deadline inherited from the outer scope")
+                }
+            }
+            return Ok(0)
+        })
+        match outer.wait() {
+            Err(Stopped(DeadlineExceeded)) => { }
+            _ => panic("the outer scope's own deadline")
+        }
+    }
+}
+
+// Scopes with an hour's deadline that end at once leave nothing asleep:
+// each wait returns when its tasks have, and the task that kept the
+// deadline ends with the scope.
+@test fn deadlines_called_off_leave_nothing() {
+    let t0 = time.now()
+    for i in 0..2000 {
+        with s = scope() {
+            s.within(time.hours(1))
+            s.start(fn() { return Ok(i) })
+            match s.wait() {
+                Ok(_)  => { }
+                Err(e) => panic(e.message())
+            }
+        }
+    }
+    assert(time.since(t0) < 20 * time.second, "two thousand scopes with an hour's deadline")
+}
+
+@test fn a_context_bridges_both_ways() {
+    // Outside a scope, task.context() is never done.
+    let bg = context()
+    assert(!bg.is_done() && bg.deadline() == None, "outside a scope")
+    let saw = sync.atomic(0)
+    with s = Scope[Fail].new() {
+        s.within(20 * time.millisecond)
+        let n = saw.copy()
+        s.start(fn() -> Result[int, Fail] {
+            let ctx = context()
+            assert(ctx.deadline() != None, "the scope's deadline")
+            let _ = <-ctx.done()
+            if ctx.is_done() { n.add(1) }
+            return Ok(0)
+        })
+        discard s.wait()
+    }
+    assert(saw.load() == 1, "the scope's context was done at its deadline")
+
+    let ctx = ctxs.with_cancel(ctxs.background())
+    with s = Scope[Fail].new() {
+        s.within_context(ctx)
+        let n = sync.atomic(0)
+        s.start(fn() { return parked(n) })
+        ctx.cancel()
+        match s.wait() {
+            Err(Stopped(Cancelled)) => { }
+            _                       => panic("a scope within a cancelled context")
+        }
+    }
+    let soon = ctxs.with_timeout(ctxs.background(), 10 * time.millisecond)
+    with s = Scope[Fail].new() {
+        s.within_context(soon)
+        let n = sync.atomic(0)
+        s.start(fn() { return parked(n) })
+        match s.wait() {
+            Err(Stopped(DeadlineExceeded)) => { }
+            _ => panic("a scope within a context whose deadline passed")
+        }
+    }
 }

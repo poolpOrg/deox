@@ -142,6 +142,7 @@ func TestPrograms(t *testing.T) {
 		wantErr   string // exact stderr, when set
 		args      []string
 		libcrypto bool // the program links libcrypto, and is skipped without it
+		vulkan    bool // the program imports gpu, which links the Vulkan loader, and is skipped without it
 	}{
 		{
 			file:    "guards.dx",
@@ -723,6 +724,19 @@ func TestPrograms(t *testing.T) {
 			wantOut: "lower space lower space zero other backslash \n2 120 120 true true true 66 1\ntrue false 233 97 122\n",
 		},
 		{
+			// One body generic over a ring or a field, over the
+			// built-in numbers, bigint.Int and a rational.
+			file:    "rings.dx",
+			wantOut: "123 5.25 99999999999999999999\n4 -0.25 -2 15\n0 1 1 2\n1 3\n-4 9/2\n",
+		},
+		{
+			file:      "rings.dx",
+			args:      []string{"trap"},
+			wantOut:   "123 5.25 99999999999999999999\n4 -0.25 -2 15\n0 1 1 2\n1 3\n-4 9/2\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in *",
+		},
+		{
 			// x ** y on integers, floats and a type with pow.
 			file:    "powop.dx",
 			wantOut: "1024 -27 -27 18 36 -8 -8\n243 true 1 true\ntrue true true 3\n2.25 1024\n1 4 true\nbase\nexponent\n32\n",
@@ -1235,6 +1249,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
 		},
 		{
+			file:      "gradstale.dx",
+			wantOut:   "[3 3]\n",
+			wantExit:  -1,
+			wantPanic: "mul of a Var of a node rewind(mark) dropped: make it again after the rewind",
+		},
+		{
 			file:    "tensorkernels.dx",
 			wantOut: tensorKernelsWant,
 		},
@@ -1395,6 +1415,11 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "kernels.dx",
+			vulkan:  true,
+			wantOut: "cpu\n 3 6 9 12 1\n1.5 1\n 100 100 100 100 100 100 100 100 100 100 = 1000\n4080 bytes\n",
+		},
+		{
 			file:     "ownership.dx",
 			files:    map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"},
 			wantOut:  "5 5 5 5 x x\nline one\n\n",
@@ -1409,6 +1434,9 @@ func TestPrograms(t *testing.T) {
 			t.Parallel()
 			if tc.libcrypto && !haveLibcrypto(t) {
 				t.Skip("the program binds libcrypto and this machine has none to link")
+			}
+			if tc.vulkan && !haveLibrary(t, "vulkan") {
+				t.Skip("the program imports gpu, which links the Vulkan loader, and this machine has none")
 			}
 			srcDir := tc.dir
 			if srcDir == "" {
@@ -1784,6 +1812,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/panicflags.dx", must: true},
 		{file: "../checker/testdata/ok/tuplematch.dx", must: true},
 		{file: "../checker/testdata/ok/intops.dx", must: true},
+		{file: "../checker/testdata/ok/rings.dx", must: true},
+		{file: "../checker/testdata/ok/rings.dx", args: []string{"trap"}, must: true},
 		{file: "../checker/testdata/ok/powop.dx", must: true},
 		{file: "../checker/testdata/ok/powop.dx", args: []string{"trap"}, must: true},
 		{file: "../checker/testdata/ok/powers.dx", must: true},

@@ -1,0 +1,15 @@
+// The errors of @cpu on amd64 (docs/hwcrypto.md), checked as a file of
+// std/internal/cpu for linux/amd64 by TestCpuErrors.
+
+@cpu("aes", "clmul") fn schedule(k: Simd[u8, 16], r: u8) -> Simd[u8, 16] {
+    discard aeskeygenassist(k, 0x36)
+    return aeskeygenassist(k, r)  // ERROR "the second argument of cpu.aeskeygenassist is a literal, from 0 to 255: it is encoded in the instruction"
+}
+
+@cpu("sha1") fn rounds(a: Simd[u32, 4], b: Simd[u32, 4]) -> Simd[u32, 4] {
+    discard sha1rnds4(a, b, 3)
+    discard sha256msg1(a, b)   // ERROR "cpu.sha256msg1 needs the sha2 feature, and rounds is not compiled with it: add "
+    return sha1rnds4(a, b, 4)  // ERROR "the third argument of cpu.sha1rnds4 is a literal, 0, 1, 2 or 3"
+}
+
+@cpu("sha3") fn keccak() { }  // ERROR "sha3 is not a feature of amd64; on amd64 the features are aes, clmul, sha1, sha2, sha512"

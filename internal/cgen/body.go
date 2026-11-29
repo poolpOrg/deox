@@ -2336,6 +2336,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		if am := g.info.ArenaMakes[c]; am != nil {
 			return g.genArenaMake(c, am)
 		}
+		if kr := g.info.KernelRuns[c]; kr != nil {
+			return g.genKernelRun(c, kr, consume)
+		}
 	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -2958,6 +2961,9 @@ func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
 }
 
 func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
+	if call := g.ringCall(x); call != nil {
+		return g.genExpr(call, consume) // a ring's -a on a type with neg()
+	}
 	if call := g.info.OpCalls[x]; call != nil {
 		return g.genExpr(call, consume) // -a on a type with its own neg()
 	}
@@ -3161,6 +3167,9 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	switch x.Op {
 	case token.LAND, token.LOR:
 		return g.genLogical(x)
+	}
+	if call := g.ringCall(x); call != nil {
+		return g.genExpr(call, consume) // a ring's + on a type with add()
 	}
 	if call := g.info.OpCalls[x]; call != nil {
 		return g.genExpr(call, consume) // a + b on a type with its own add()
@@ -3836,6 +3845,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		args = append(args, recv)
 		args = append(args, pre...)
 	} else if ci.Static != nil {
+		if v, ok := g.numberStatic(ci.Static); ok {
+			return v
+		}
 		fn, binds := g.staticFunc(ci.Static)
 		if fn == nil {
 			return "0"
@@ -3861,6 +3873,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		callee += "_np" // its bound is in this function's (nopanic.go)
 	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
+	if g.cpuIntrinsic(inst.fn) {
+		call = g.cpuIntrinsicCall(inst, args)
+		g.neon = g.neon || g.info.Target.Resolve().Arch == "arm64"
+	}
+	g.cpuNeedC(x, inst.fn)
 	if g.info.LanesInBounds[x] {
 		// A load or a store the source proves within its slice: the
 		// copy alone, with no check (simd.go).

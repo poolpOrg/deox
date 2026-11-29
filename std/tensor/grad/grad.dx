@@ -1,0 +1,579 @@
+// Reverse-mode gradients over std/tensor, on a tape (docs/tensors.md,
+// "Gradients").
+//
+//   let mut rng = random.seed(1)
+//   let mut g = grad.Tape[f32].new()
+//   let w = g.param(tensor.randn[f32]([2, 8], &rng))
+//   let b = g.param(tensor.zeros[f32]([8]))
+//   let start = g.mark()
+//   for _ in 0..1000 {
+//       g.rewind(start)                      // drop the last step's nodes
+//       let x = g.input(xs.copy())
+//       let h = g.relu(g.add_rows(g.matmul(x, w), b))
+//       let loss = g.mse(h, g.input(ys.copy()))
+//       g.backward(loss)
+//       g.step_sgd(0.1)                      // every param -= 0.1 * grad
+//   }
+//
+// The tape owns every tensor. A node holds its value, the operation
+// that made it and its inputs, and after backward its gradient; a Var
+// is a node's index with the tape's identity, a trivial value passed
+// and kept freely. Each operation is a method of the tape, g.matmul(x,
+// w), which computes the value at once and records how to take its
+// gradient back. A Var of another tape, or of a node rewind dropped,
+// panics saying which.
+//
+// Parameters are made before mark(), and rewind(mark) drops the nodes
+// after it and every gradient, so that a training step reuses the
+// tape and the parameters stay where they are. backward(loss) takes
+// the gradient of a loss of one element with respect to every node
+// before it; a parameter the loss does not reach has a gradient of
+// zeros. The set of operations is closed, each with its backward rule
+// beside it; custom(inputs, forward, backward) adds one from two
+// closures.
+//
+// The operations are meant for f32 and f64: their rules divide, and
+// the element functions compute as std/tensor's do. A tape's identity
+// comes from a counter in sync, so the package is not built for a
+// target without a system (os = "none").
+
+@build(os != "none")
+
+import "math"
+import "sync"
+import "tensor"
+
+// The identity of each tape, so that a Var of another one is caught.
+let tapes = sync.atomic(0)
+
+/// A node of a tape: its index, the tape's identity and the epoch of
+/// the node, which rewind ends. Trivial, so it is copied freely.
+pub struct Var {
+    tape: u64
+    index: size
+    epoch: u64
+}
+
+/// A place on a tape, from mark(), that rewind returns to.
+pub struct Mark {
+    tape: u64
+    len: size
+    epoch: u64
+}
+
+/// The gradient of a custom operation's inputs, from the inputs, its
+/// value and the gradient of its value.
+pub type Backward[T: numeric] = fn([]tensor.Tensor[T], tensor.Tensor[T], tensor.Tensor[T]) -> List[tensor.Tensor[T]]
+
+// What made a node.
+enum Op {
+    Param
+    Input
+    Add
+    Sub
+    Mul
+    Div
+    Neg
+    Scale
+    Matmul
+    AddRows
+    Sum
+    Mean
+    Relu
+    Tanh
+    Exp
+    Log
+    Softmax
+    CrossEntropy
+    Mse
+    Reshape
+    Transpose
+    Concat
+    Custom
+}
+
+struct Node[T: numeric] {
+    value: tensor.Tensor[T]
+    grad: Option[tensor.Tensor[T]]
+    op: Op
+    inputs: List[size]
+    // Scale's factor.
+    k: T
+    // Softmax's and Concat's axis.
+    axis: size
+    // CrossEntropy's labels, the class of each row.
+    labels: List[size]
+    // Custom's rule.
+    rule: Option[Backward[T]]
+    epoch: u64
+}
+
+/// A tape of nodes of element type T.
+pub struct Tape[T: numeric] {
+    id: u64
+    epoch: u64
+    nodes: List[Node[T]]
+}
+
+/// A new, empty tape.
+pub fn Tape[T].new() -> Tape[T] {
+    return Tape[T]{ id: tapes.add(1) as u64, epoch: 0, nodes: List[Node[T]]() }
+}
+
+// --- Nodes and places -----------------------------------------------
+
+/// A parameter: a node whose value step_sgd changes, made before
+/// mark() so that rewind keeps it.
+pub fn (g: mut Tape[T]) param(value: own tensor.Tensor[T]) -> Var {
+    return g.push(value, Op.Param, List[size]())
+}
+
+/// An input: a node with no gradient wanted, a batch or a target.
+pub fn (g: mut Tape[T]) input(value: own tensor.Tensor[T]) -> Var {
+    return g.push(value, Op.Input, List[size]())
+}
+
+/// The place after the last node, for rewind.
+pub fn (g: Tape[T]) mark() -> Mark {
+    return Mark{ tape: g.id, len: g.nodes.len(), epoch: g.epoch }
+}
+
+/// Drops the nodes after the mark and every gradient. A Var of a
+/// dropped node panics if used again. Panics on a mark of another tape
+/// or past the nodes there are.
+pub fn (g: mut Tape[T]) rewind(m: Mark) {
+    if m.tape != g.id {
+        panic("rewind to a mark of another tape: rewind each tape to its own mark()")
+    }
+    if m.len > g.nodes.len() {
+        panic(f"rewind to a mark at node {m.len} of a tape of {g.nodes.len()}: a rewind before it dropped the place")
+    }
+    while g.nodes.len() > m.len { let _ = g.nodes.pop() }
+    for i in 0..g.nodes.len() { g.nodes[i].grad = None }
+    g.epoch += 1
+}
+
+/// The value of a node.
+pub fn (g: Tape[T]) value(v: Var) -> borrow tensor.Tensor[T] {
+    return g.nodes[g.check(v, "value")].value
+}
+
+/// The gradient of the last backward's loss with respect to a node.
+/// Panics before backward, or for a node after the loss.
+pub fn (g: Tape[T]) grad(v: Var) -> borrow tensor.Tensor[T] {
+    let i = g.check(v, "grad")
+    match g.nodes[i].grad {
+        Some(t) => return t
+        None    => panic(f"grad of node {i}, which has no gradient: call backward(loss) first, with a loss made after it")
+    }
+}
+
+/// Subtracts lr times its gradient from each parameter's value.
+pub fn (g: mut Tape[T]) step_sgd(lr: T) {
+    for i in 0..g.nodes.len() {
+        if g.nodes[i].op != Op.Param { continue }
+        let step = match g.nodes[i].grad {
+            Some(d) => d * lr
+            None    => continue
+        }
+        g.nodes[i].value.sub_from(step)
+    }
+}
+
+// --- Operations -----------------------------------------------------
+
+/// a + b, element by element.
+pub fn (g: mut Tape[T]) add(a: Var, b: Var) -> Var {
+    let v = g.val(a, "add") + g.val(b, "add")
+    return g.push2(v, Op.Add, a, b)
+}
+
+/// a - b, element by element.
+pub fn (g: mut Tape[T]) sub(a: Var, b: Var) -> Var {
+    let v = g.val(a, "sub") - g.val(b, "sub")
+    return g.push2(v, Op.Sub, a, b)
+}
+
+/// a * b, element by element.
+pub fn (g: mut Tape[T]) mul(a: Var, b: Var) -> Var {
+    let v = g.val(a, "mul") * g.val(b, "mul")
+    return g.push2(v, Op.Mul, a, b)
+}
+
+/// a / b, element by element.
+pub fn (g: mut Tape[T]) div(a: Var, b: Var) -> Var {
+    let v = g.val(a, "div") / g.val(b, "div")
+    return g.push2(v, Op.Div, a, b)
+}
+
+/// -a.
+pub fn (g: mut Tape[T]) neg(a: Var) -> Var {
+    let v = -g.val(a, "neg")
+    return g.push1(v, Op.Neg, a)
+}
+
+/// a scaled by k.
+pub fn (g: mut Tape[T]) scale(a: Var, k: T) -> Var {
+    let v = g.val(a, "scale") * k
+    let r = g.push1(v, Op.Scale, a)
+    g.nodes[r.index].k = k
+    return r
+}
+
+/// The product of matrices, or of a matrix by a vector, as
+/// tensor.matmul.
+pub fn (g: mut Tape[T]) matmul(a: Var, b: Var) -> Var {
+    let v = g.val(a, "matmul").matmul(g.val(b, "matmul"))
+    return g.push2(v, Op.Matmul, a, b)
+}
+
+/// b, a vector, added to every row of a, as tensor.add_rows.
+pub fn (g: mut Tape[T]) add_rows(a: Var, b: Var) -> Var {
+    let v = g.val(a, "add_rows").add_rows(g.val(b, "add_rows"))
+    return g.push2(v, Op.AddRows, a, b)
+}
+
+/// The sum of the elements, a tensor of shape [].
+pub fn (g: mut Tape[T]) sum(a: Var) -> Var {
+    let v = tensor.from([g.val(a, "sum").sum()], [])
+    return g.push1(v, Op.Sum, a)
+}
+
+/// The mean of the elements, a tensor of shape [].
+pub fn (g: mut Tape[T]) mean(a: Var) -> Var {
+    let v = tensor.from([g.val(a, "mean").mean()], [])
+    return g.push1(v, Op.Mean, a)
+}
+
+/// Each element, or zero where it is negative.
+pub fn (g: mut Tape[T]) relu(a: Var) -> Var {
+    let v = g.val(a, "relu").relu()
+    return g.push1(v, Op.Relu, a)
+}
+
+/// The hyperbolic tangent of each element.
+pub fn (g: mut Tape[T]) tanh(a: Var) -> Var {
+    let v = g.val(a, "tanh").tanh()
+    return g.push1(v, Op.Tanh, a)
+}
+
+/// e to the power of each element.
+pub fn (g: mut Tape[T]) exp(a: Var) -> Var {
+    let v = g.val(a, "exp").exp()
+    return g.push1(v, Op.Exp, a)
+}
+
+/// The natural logarithm of each element.
+pub fn (g: mut Tape[T]) log(a: Var) -> Var {
+    let v = g.val(a, "log").log()
+    return g.push1(v, Op.Log, a)
+}
+
+/// The softmax along an axis, as tensor.softmax.
+pub fn (g: mut Tape[T]) softmax(a: Var, axis: size) -> Var {
+    let v = g.val(a, "softmax").softmax(axis)
+    let r = g.push1(v, Op.Softmax, a)
+    g.nodes[r.index].axis = axis
+    return r
+}
+
+/// The mean over the rows of logits, [m, c], of the cross entropy of
+/// each row's softmax with its class in labels: -log of the softmax at
+/// the class. A tensor of shape []. Panics unless there is a class in
+/// 0..c for every row.
+pub fn (g: mut Tape[T]) cross_entropy(logits: Var, labels: []size) -> Var {
+    let loss = cross_entropy_of(g.val(logits, "cross_entropy"), labels)
+    let r = g.push1(tensor.from([loss], []), Op.CrossEntropy, logits)
+    let mut kept = List[size].with_capacity(labels.len())
+    for l in labels { kept.push(l) }
+    g.nodes[r.index].labels = kept
+    return r
+}
+
+fn cross_entropy_of[T: numeric](z: tensor.Tensor[T], labels: []size) -> T {
+    let shape = z.shape()
+    if shape.len() != 2 || shape[0] != labels.len() {
+        panic(f"cross_entropy of logits of shape {z.shape_text()} with {labels.len()} labels: it wants logits [m, c] and a class for each of the m rows")
+    }
+    let (m, c) = (shape[0], shape[1])
+    let p = z.softmax(1)
+    let mut total = 0.0
+    for i in 0..m {
+        if labels[i] >= c {
+            panic(f"cross_entropy: the label of row {i} is {labels[i]}, and the logits have {c} classes, 0 to {c as int - 1}")
+        }
+        total -= math.log(p.data()[i * c + labels[i]] as f64)
+    }
+    return (total / (m as f64)) as T
+}
+
+/// The mean of the squares of pred - target, a tensor of shape [].
+pub fn (g: mut Tape[T]) mse(pred: Var, target: Var) -> Var {
+    let d = g.val(pred, "mse") - g.val(target, "mse")
+    let v = tensor.from([(d * d).mean()], [])
+    return g.push2(v, Op.Mse, pred, target)
+}
+
+/// a in another shape of as many elements, as tensor.reshape.
+pub fn (g: mut Tape[T]) reshape(a: Var, shape: []size) -> Var {
+    let v = g.val(a, "reshape").copy().reshape(shape)
+    return g.push1(v, Op.Reshape, a)
+}
+
+/// a with its axes reversed, as tensor.transpose.
+pub fn (g: mut Tape[T]) transpose(a: Var) -> Var {
+    let v = g.val(a, "transpose").transpose()
+    return g.push1(v, Op.Transpose, a)
+}
+
+/// The values joined along an axis, as tensor.concat.
+pub fn (g: mut Tape[T]) concat(vs: []Var, axis: size) -> Var {
+    let mut ts = List[tensor.Tensor[T]]()
+    let mut inputs = List[size]()
+    for v in vs {
+        ts.push(g.val(v, "concat").copy())
+        inputs.push(v.index)
+    }
+    let r = g.push(tensor.concat(ts[..], axis), Op.Concat, inputs)
+    g.nodes[r.index].axis = axis
+    return r
+}
+
+/// An operation the tape does not have: forward computes the value
+/// from the inputs' values, and backward the gradient of each input
+/// from the inputs' values, the value and its gradient, one tensor per
+/// input, each of its input's shape.
+pub fn (g: mut Tape[T]) custom(inputs: []Var, forward: fn([]tensor.Tensor[T]) -> tensor.Tensor[T], backward: own Backward[T]) -> Var {
+    let mut ts = List[tensor.Tensor[T]]()
+    let mut idx = List[size]()
+    for v in inputs {
+        ts.push(g.val(v, "custom").copy())
+        idx.push(v.index)
+    }
+    let r = g.push(forward(ts[..]), Op.Custom, idx)
+    g.nodes[r.index].rule = Some(backward)
+    return r
+}
+
+// --- Backward -------------------------------------------------------
+
+/// The gradient of loss, a node of one element, with respect to every
+/// node at or before it, replacing the last backward's. Panics on a
+/// loss of more than one element.
+pub fn (g: mut Tape[T]) backward(loss: Var) {
+    let last = g.check(loss, "backward")
+    if g.nodes[last].value.len() != 1 {
+        panic(loss_message(g.nodes[last].value.shape_text()))
+    }
+    for i in 0..g.nodes.len() { g.nodes[i].grad = None }
+    g.nodes[last].grad = Some(tensor.ones[T](g.nodes[last].value.shape()))
+    let mut i = last + 1
+    while i > 0 {
+        i -= 1
+        let parts = match g.nodes[i].grad {
+            Some(d) => g.rule(i, d)
+            None    => continue
+        }
+        for (j, t) in parts.into_iter() { g.accumulate(j, t) }
+    }
+    for j in 0..g.nodes.len() {
+        if g.nodes[j].op == Op.Param && g.nodes[j].grad == None {
+            g.nodes[j].grad = Some(tensor.zeros[T](g.nodes[j].value.shape()))
+        }
+    }
+}
+
+// The gradients node i passes to its inputs, from its own gradient d.
+fn (g: Tape[T]) rule(i: size, d: tensor.Tensor[T]) -> List[(size, tensor.Tensor[T])] {
+    let n = g.nodes[i]
+    let mut out = List[(size, tensor.Tensor[T])]()
+    let y = n.value
+    match n.op {
+        Op.Param | Op.Input => { }
+        Op.Add              => {
+            out.push((n.inputs[0], d.copy()))
+            out.push((n.inputs[1], d.copy()))
+        }
+        Op.Sub              => {
+            out.push((n.inputs[0], d.copy()))
+            out.push((n.inputs[1], -d))
+        }
+        Op.Mul              => {
+            let a = g.nodes[n.inputs[0]].value
+            let b = g.nodes[n.inputs[1]].value
+            out.push((n.inputs[0], d * b))
+            out.push((n.inputs[1], d * a))
+        }
+        Op.Div              => {
+            let a = g.nodes[n.inputs[0]].value
+            let b = g.nodes[n.inputs[1]].value
+            out.push((n.inputs[0], d / b))
+            out.push((n.inputs[1], -(d * a / (b * b))))
+        }
+        Op.Neg              => out.push((n.inputs[0], -d))
+        Op.Scale            => out.push((n.inputs[0], d * n.k))
+        Op.Matmul           => {
+            let a = g.nodes[n.inputs[0]].value
+            let b = g.nodes[n.inputs[1]].value
+            if b.rank() == 1 {
+                // [m] = [m, k] by [k]: da is the outer product of d and b.
+                let m = d.len()
+                let k = b.len()
+                out.push((n.inputs[0], d.copy().reshape([m, 1]).matmul(b.copy().reshape([1, k]))))
+                out.push((n.inputs[1], a.transpose().matmul(d)))
+            } else {
+                out.push((n.inputs[0], d.matmul(b.transpose())))
+                out.push((n.inputs[1], a.transpose().matmul(d)))
+            }
+        }
+        Op.AddRows          => {
+            let b = g.nodes[n.inputs[1]].value
+            let cols = b.len()
+            out.push((n.inputs[0], d.copy()))
+            out.push((n.inputs[1], d.copy().reshape([d.len() / cols, cols]).sum_along(0)))
+        }
+        Op.Sum              => {
+            let a = g.nodes[n.inputs[0]].value
+            out.push((n.inputs[0], tensor.full(a.shape(), d.data()[0])))
+        }
+        Op.Mean             => {
+            let a = g.nodes[n.inputs[0]].value
+            out.push((n.inputs[0], tensor.full(a.shape(), d.data()[0] / (a.len() as T))))
+        }
+        Op.Relu             => {
+            let a = g.nodes[n.inputs[0]].value
+            let mut m = List[T].with_capacity(a.len())
+            for x in a.data() { m.push(if x > T() { 1 as u8 as T } else { T() }) }
+            out.push((n.inputs[0], d * tensor.from_list(m, a.shape())))
+        }
+        Op.Tanh             => out.push((n.inputs[0], d * (tensor.ones[T](y.shape()) - y * y)))
+        Op.Exp              => out.push((n.inputs[0], d * y))
+        Op.Log              => out.push((n.inputs[0], d / g.nodes[n.inputs[0]].value))
+        Op.Softmax          => {
+            // dx = y * (d - the sum along the axis of d * y).
+            let s = along(d * y, n.axis)
+            out.push((n.inputs[0], y * (d - s)))
+        }
+        Op.CrossEntropy     => {
+            let z = g.nodes[n.inputs[0]].value
+            let shape = z.shape()
+            let (m, c) = (shape[0], shape[1])
+            let mut p = z.softmax(1).into_list()
+            let one = 1 as u8 as T
+            for r in 0..m { p[r * c + n.labels[r]] = p[r * c + n.labels[r]] - one }
+            let k = d.data()[0] / (m as T)
+            out.push((n.inputs[0], tensor.from_list(p, [m, c]) * k))
+        }
+        Op.Mse              => {
+            let a = g.nodes[n.inputs[0]].value
+            let b = g.nodes[n.inputs[1]].value
+            let two = (2 as u8) as T
+            let dp = (a - b) * (two * d.data()[0] / (a.len() as T))
+            out.push((n.inputs[1], -dp))
+            out.push((n.inputs[0], dp))
+        }
+        Op.Reshape          => out.push((n.inputs[0], d.copy().reshape(g.nodes[n.inputs[0]].value.shape())))
+        Op.Transpose        => out.push((n.inputs[0], d.transpose()))
+        Op.Concat           => {
+            let mut at: size = 0
+            for j in n.inputs {
+                let w = g.nodes[j].value.shape()[n.axis]
+                out.push((j, d.slice(n.axis, at, at + w)))
+                at += w
+            }
+        }
+        Op.Custom           => {
+            let mut ts = List[tensor.Tensor[T]]()
+            for j in n.inputs { ts.push(g.nodes[j].value.copy()) }
+            let rule = match n.rule {
+                Some(f) => f
+                None    => return out
+            }
+            let parts = rule(ts[..], y.copy(), d.copy())
+            if parts.len() != n.inputs.len() {
+                panic(f"the backward of a custom operation of {n.inputs.len()} inputs gave {parts.len()} gradients: give one for each input, in order")
+            }
+            let mut k: size = 0
+            for t in parts.into_iter() {
+                let j = n.inputs[k]
+                if t.shape_text() != g.nodes[j].value.shape_text() {
+                    panic(f"the backward of a custom operation gave input {k} a gradient of shape {t.shape_text()}, and the input is {g.nodes[j].value.shape_text()}")
+                }
+                out.push((j, t))
+                k += 1
+            }
+        }
+    }
+    return out
+}
+
+// The sums of t along an axis, kept as an axis of size 1 and repeated
+// back to t's shape.
+fn along[T: numeric](t: tensor.Tensor[T], axis: size) -> tensor.Tensor[T] {
+    let shape = t.shape()
+    let mut kept = List[size]()
+    for a in 0..shape.len() { kept.push(if a == axis { 1 } else { shape[a] }) }
+    return t.sum_along(axis).reshape(kept[..]).expand(shape)
+}
+
+fn loss_message(shape: string) -> string {
+    return f"backward of a node of shape {shape}: a loss has one element; reduce it first, g.sum(x) or g.mean(x)"
+}
+
+// --- The tape's own -------------------------------------------------
+
+fn (g: mut Tape[T]) push(value: own tensor.Tensor[T], op: Op, inputs: own List[size]) -> Var {
+    let i = g.nodes.len()
+    g.nodes.push(Node[T]{ value: value, grad: None, op: op, inputs: inputs, k: T(), axis: 0, labels: List[size](), rule: None, epoch: g.epoch })
+    return Var{ tape: g.id, index: i, epoch: g.epoch }
+}
+
+fn (g: mut Tape[T]) push1(value: own tensor.Tensor[T], op: Op, a: Var) -> Var {
+    let mut inputs = List[size]()
+    inputs.push(a.index)
+    return g.push(value, op, inputs)
+}
+
+fn (g: mut Tape[T]) push2(value: own tensor.Tensor[T], op: Op, a: Var, b: Var) -> Var {
+    let mut inputs = List[size]()
+    inputs.push(a.index)
+    inputs.push(b.index)
+    return g.push(value, op, inputs)
+}
+
+// The value of a Var, checked.
+fn (g: Tape[T]) val(v: Var, op: string) -> borrow tensor.Tensor[T] {
+    return g.nodes[g.check(v, op)].value
+}
+
+// The index of a Var's node, or the panic that says why it has none.
+fn (g: Tape[T]) check(v: Var, op: string) -> size {
+    if let Some(msg) = g.refusal(v, op) {
+        panic(msg)
+    }
+    return v.index
+}
+
+// Why op cannot take v, if it cannot: a Var of another tape, or of a
+// node a rewind dropped.
+fn (g: Tape[T]) refusal(v: Var, op: string) -> Option[string] {
+    if v.tape != g.id {
+        return Some(f"{op} of a Var of another tape: each tape's operations take the Vars it made")
+    }
+    if v.index >= g.nodes.len() || g.nodes[v.index].epoch != v.epoch {
+        return Some(f"{op} of a Var of a node rewind(mark) dropped: make it again after the rewind")
+    }
+    return None
+}
+
+// Adds t to the gradient of node j.
+fn (g: mut Tape[T]) accumulate(j: size, t: own tensor.Tensor[T]) {
+    match mut g.nodes[j].grad {
+        Some(acc) => {
+            acc.add_from(t)
+            return
+        }
+        None      => { }
+    }
+    g.nodes[j].grad = Some(t)
+}
