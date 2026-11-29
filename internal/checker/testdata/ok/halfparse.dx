@@ -1,0 +1,38 @@
+// strings.parse_f16, parse_bf16 and parse_f32 (docs/f16.md, step 5):
+// every f16 and every bf16 printed and read back to its bits, a decimal
+// just past a halfway point that parse_float would round twice, and
+// what is no float.
+import "strings"
+
+fn main() {
+    let mut bad = 0
+    for u in 0..65536 {
+        let bits = u16.truncate(u)
+        let h = f16.from_bits(bits)
+        let b = bf16.from_bits(bits)
+        let back = strings.parse_f16(f"{h}") or 0.0
+        if h == h && f16.to_bits(back) != bits {
+            print(f"f16 {bits:x} prints {h} and reads back as {f16.to_bits(back):x}")
+            bad += 1
+        }
+        let bb = strings.parse_bf16(f"{b}") or 0.0
+        if b == b && bf16.to_bits(bb) != bits {
+            print(f"bf16 {bits:x} prints {b} and reads back as {bf16.to_bits(bb):x}")
+            bad += 1
+        }
+    }
+    // 1 + 2^-11 is halfway between 1 and the next f16, and an f64 has
+    // no room for what follows: through parse_float it is 1.
+    let past = "1.00048828125000000000001"
+    let once = strings.parse_f16(past) or 0.0
+    let twice = (strings.parse_float(past) or 0.0) as f16
+    print(f"{f16.to_bits(once):x} {f16.to_bits(twice):x}")
+    // The same for bf16 above 1, 1 + 2^-8, and for f32, 1 + 2^-24.
+    let b1 = strings.parse_bf16("1.00390625000000000000001") or 0.0
+    let f1 = strings.parse_f32("1.0000000596046447753906250000000001") or 0.0
+    print(f"{bf16.to_bits(b1):x} {f32.to_bits(f1):x}")
+    print(f"{strings.parse_f16("x") == None} {strings.parse_bf16("") == None} {strings.parse_f32(" 1") == None} {strings.parse_f16("70000") or 0.0} {strings.parse_f32("-0") or 1.0}")
+    if bad == 0 {
+        print("same")
+    }
+}

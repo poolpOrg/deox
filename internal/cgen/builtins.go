@@ -834,6 +834,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "strings..parse_float":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_float(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+	case "strings..parse_f16", "strings..parse_bf16", "strings..parse_f32":
+		// Read exactly and rounded to odd at 53 bits, from which the
+		// narrow format rounds once (deox_parse.c).
+		rt := g.cType(sig.Result)
+		round := map[string]string{"parse_f16": "dx_f16_from_f64(v)", "parse_bf16": "dx_bf16_from_f64(v)", "parse_f32": "(dx_f32)v"}[fn.Name()]
+		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_odd(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = %s } };\n\treturn (%s){ .tag = 1 };", rt, round, rt)
 	case "strings..parse_int":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)

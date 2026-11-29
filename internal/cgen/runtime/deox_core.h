@@ -1756,6 +1756,7 @@ bool dx_rt_parse_int(dx_string s, dx_int *out);
 bool dx_rt_parse_int_base(dx_string s, dx_int base, dx_int *out);
 /* A float read from text: the C library's strtod in a hosted build. */
 bool dx_rt_parse_float(dx_string s, dx_f64 *out);
+bool dx_rt_parse_odd(dx_string s, dx_f64 *out);
 
 /* FNV-1a of a string's bytes (hash.fnv64), and splitmix64, which
  * seeds a generator from one word. */
