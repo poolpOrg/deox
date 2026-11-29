@@ -44,7 +44,7 @@ let xs = dev.upload(numbers[..])?               // a Buffer[u32]
 let ys = dev.zeroed[u32](4)?
 unsafe { dev.run_spirv(&amp;code[0], code.len(), &#34;main&#34;, 4, xs.binding(), ys.binding())? }
 print(f&#34;{ys.read()?.len()}&#34;)</code></pre>
-<p>A kernel is a function marked @kernel, which run calls once an
+<p>A kernel is a function marked <code>@kernel</code>, which run calls once an
 invocation, with the invocation&#39;s index first (SPEC §6.5):</p>
 <pre><code>@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
     if i &gt;= xs.len() || i &gt;= ys.len() { return }
@@ -261,7 +261,7 @@ to the barrier, then each on to the next.</p>
 <h4 id="Device.run"><a href="#Device.run">fn (Device) run</a></h4>
 <div class="method">
 <pre>pub fn (d: <a href="#Device">Device</a>) run(kernel: fn(size), n: size) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
-<p>Runs kernel, a function marked @kernel, n times, each invocation
+<p>Runs kernel, a function marked <code>@kernel</code>, n times, each invocation
 with its index first, and waits for the last. The arguments after n
 are the kernel&#39;s after the index: a number, a bool or a @c struct
 as itself, a []T parameter a Buffer[T], a mut []T one &amp;b of a

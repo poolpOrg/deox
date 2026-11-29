@@ -156,7 +156,7 @@ included; every system call, even one that does not wait. It allows
 explicit atomics (<code>AtomicInt</code>, and the orders of docs/freestanding.md),
 which a lock-free queue between the audio thread and the rest is
 built on.</p>
-<h2 id="nopanic-and-the-checks-that-cannot-be-disabled"><a href="#nopanic-and-the-checks-that-cannot-be-disabled">@nopanic and the checks that cannot be disabled</a></h2>
+<h2 id="nopanic-and-the-checks-that-cannot-be-disabled"><a href="#nopanic-and-the-checks-that-cannot-be-disabled"><code>@nopanic</code> and the checks that cannot be disabled</a></h2>
 <p>SPEC §2.6 is not weakened. No check is turned off, and no build flag
 appears. <code>@nopanic</code> asks instead that every check in its reach be one
 the source proves, which §2.6 already leaves out, or be written in a

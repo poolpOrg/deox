@@ -74,6 +74,7 @@ fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
 <li><a href="#c_uint"><code>pub type c_uint = u32</code></a></li>
 <li><a href="#c_longlong"><code>pub type c_longlong = i64</code></a></li>
 <li><a href="#c_ulonglong"><code>pub type c_ulonglong = u64</code></a></li>
+<li><a href="#c_time_t"><code>pub type c_time_t = i64</code></a></li>
 <li><a href="#c_float"><code>pub type c_float = f32</code></a></li>
 <li><a href="#c_double"><code>pub type c_double = f64</code></a></li>
 <li><a href="#c_void"><code>pub struct c_void { }</code></a></li>
@@ -182,6 +183,10 @@ of a ref mut is not atomic (SPEC §6.3).</p>
 <h3 id="c_ulonglong"><a href="#c_ulonglong">type c_ulonglong</a></h3>
 <pre>pub type c_ulonglong = u64</pre>
 <p>C&#39;s <code>unsigned long long</code>: 64 bits.</p>
+<h3 id="c_time_t"><a href="#c_time_t">type c_time_t</a></h3>
+<pre>pub type c_time_t = i64</pre>
+<p>C&#39;s <code>time_t</code>: 64 bits on every target, Windows and wasm32 included
+(32-bit Linux is built with _TIME_BITS=64), where a c_long is not.</p>
 <h3 id="c_float"><a href="#c_float">type c_float</a></h3>
 <pre>pub type c_float = f32</pre>
 <p>C&#39;s <code>float</code>.</p>
