@@ -1652,8 +1652,8 @@ operators, conversions and constants in full.
   rounded in its own type, whatever the processor has: it is computed
   in `f32` and rounded back, which gives the same bits, and `a + b + c`
   is two roundings, as for any float. A 16-bit float is two bytes,
-  aligned at two. It is not yet a `Simd` lane, nor passed to or from C
-  by value: `f16.to_bits(x)` is.
+  aligned at two. By value in a C signature it is C's `_Float16` or
+  `__bf16` (§9).
 - **`int`** and **`uint`**: the default arithmetic integers, always 64 bits.
   `int` is a distinct type, not an alias of `i64`, so that it means
   "an ordinary number" and never "exactly this C type".
@@ -1725,7 +1725,13 @@ variable stands: `[1, x]` is an array of what `x` is. The numbers of an
 array literal that nothing else types take one type together, as the two
 sides of an operator do: `[1, 2.5]` is a `[2]f64`. A tuple's elements
 are typed one by one, so `(1, 2.5)` stays an `(int, f64)`. An array length is
-an integer literal in any base, `[0x10]u8`.
+an integer literal in any base, `[0x10]u8`, a constant parameter, or the
+name of a `const` of an integer type, `[block_size]u8` or
+`[sizes.block]u8` (§8, docs/consteval.md). The compiler computes such a
+const while it types the declarations that name it, before any is laid
+out, and it may be declared anywhere in its package; its value must be
+between 0 and 2^40. A const whose value needs the array type it sizes,
+through the functions it calls, is refused with that chain.
 
 `[]` is the empty array literal. It has no element to take a type from,
 so its type is the one wanted of it: a `[0]T`, or the `[]T` of a
@@ -3907,8 +3913,9 @@ sig, ctx)` and the method on a public key answer a bool, false for
 anything malformed. The arithmetic is over `Secret[u32]`, with
 Montgomery multiplication, so the checker holds signing to constant
 time but for what FIPS 204 lets be known: how many candidates signing
-tried, one declassified bit each, and which sampled bytes were
-rejected. Decompose divides by 2γ2 with a multiplication and a shift.
+tried, one declassified bit each, and which bytes key generation
+rejected for s1 and s2; the challenge is sampled by masks, and a
+`@ct_test` times one attempt. Decompose divides by 2γ2 with a multiplication and a shift.
 The matrix is expanded from its seed where it is used and the key's
 vectors live in lists, so signing with ML-DSA-87 fits a task's stack.
 It is tested against every case of NIST's ACVP files but HashML-DSA's,
@@ -4340,6 +4347,18 @@ whose runs called foreign code passes with the line that names it
 beneath. `-sched=strict`, alone (each test under its own seeds or the
 seed 1) or after a comma (`-sched=seeds:K,strict`), makes the first
 foreign call or child process of a run a panic that names it.
+A run's decisions, which task runs next, a select's first case, a
+latency, whether a fault falls and how, are written by
+`DEOX_SCHED_TRACE=FILE` and read back by `DEOX_SCHED_REPLAY=FILE`, which
+takes the first candidate (the task readied longest ago, no fault, the
+least latency) wherever the file says nothing or something out of
+range. A failure is shrunk: of its faults and of its switches to
+another task than the first candidate, each that the failure, the same
+first line of output, does not need is removed, and the result is
+written to `testdata/sched/NAME/SEED` (`DEOX_SCHED_SAVE=0` writes
+nothing). Every later run of the tests replays those files first, a
+test's in the order of their seeds, and one that fails fails the
+test.
 
 `deox test -effects DIR` runs the tests under the sanitizer of the
 checked effects (§6.1), which checks at run time what the checker
@@ -4474,6 +4493,17 @@ Variadic C functions are in: a trailing `...` in an `extern "c"`
 declaration or pointer type takes any further arguments, each a value
 with C's representation and its own type, passed with C's promotions;
 each call site gets its own carrier across the stack switch.
+A 16-bit float by value in a C signature, of a C function, a C
+function pointer type, a callback or an `@export` function, is C's
+`_Float16` for an `f16` and `__bf16` for a `bf16`, which the C ABIs of
+amd64 and arm64 pass in a vector register (docs/f16.md); on any other
+target, wasm32 among them, whose C has neither, it is refused, with
+`f16.to_bits(x)`, a `u16`, to pass instead. A `@c` struct that holds
+one is refused by value, since C passes it in vector registers as well:
+it is passed through a pointer. In the variadic part of a C call, which
+C promotes to a `double`, it is refused with the `as f64` to write.
+`deox bind` binds `_Float16` as an `f16`, `__bf16` as a `bf16`, and
+ARM's `__fp16`, a storage format, as an `f16` in memory.
 A C library that must be called on the process's first thread, as
 SDL's video functions and AppKit must, is called inside
 `runtime.main_thread` (§6.2), where every call of the task is made from
@@ -4871,7 +4901,16 @@ later steps.
   nothing, then writes the files of that package and no other; `-n`
   lists the fixes and `-d` prints a diff, both exiting 1 when there is
   one. A fix that is a choice, the arms a match lacks, is only offered
-  by the language server.
+  by the language server. `deox fix -effects PATH` writes instead,
+  before each `pub` function with a body, the checked effects (§6.1)
+  the checker infers for it and its declaration does not say: the
+  strongest that hold, `@realtime`, or `@nopanic` or `@noalloc` with
+  `@noblock`. Across packages only what is written counts, so this is
+  what makes them part of the package's API. `deox check -why EFFECT
+  PATH NAME` prints why the function `NAME` (`fn` or `Type.method`) of
+  the package at `PATH` does not keep `EFFECT`: every operation in its
+  reach that breaks it, each at its file and line, under the calls of
+  the package that reach it, from `Info.EffectSteps`.
 - **Warnings.** The checker reports errors, which stop the build, and
   warnings, which do not: what may be a mistake but is not one in
   every program. They are in `Info.Warnings`, and `deox check`,

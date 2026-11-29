@@ -161,11 +161,15 @@ type evalGlobal struct {
 }
 
 type evaluator struct {
-	info    *Info
-	decls   map[*types.Var]*ast.ValueDecl
-	files   map[*ast.FuncDecl]string // where each function is, for the chain
-	globals map[*types.Var]*evalGlobal
-	lits    map[*ast.BasicLit]*big.Int // integer literals, parsed once
+	// ensureFunc and ensureVar, when set, check on demand a body the
+	// evaluation calls and a value it reads (evallen.go).
+	ensureFunc func(*types.Func) bool
+	ensureVar  func(*types.Var) *ast.ValueDecl
+	info       *Info
+	decls      map[*types.Var]*ast.ValueDecl
+	files      map[*ast.FuncDecl]string // where each function is, for the chain
+	globals    map[*types.Var]*evalGlobal
+	lits       map[*ast.BasicLit]*big.Int // integer literals, parsed once
 
 	steps, mem int64
 	maxSteps   int64
@@ -989,6 +993,11 @@ func (ev *evaluator) varValue(n ast.Node, v *types.Var) *Value {
 		}
 		return x
 	}
+	if _, ok := ev.decls[v]; !ok && ev.ensureVar != nil {
+		if d := ev.ensureVar(v); d != nil {
+			ev.decls[v] = d
+		}
+	}
 	if _, ok := ev.decls[v]; !ok {
 		return ev.fail(n, "%s is not a value the evaluator holds", v.Name())
 	}
@@ -1668,6 +1677,9 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 	fn := ci.Fn
 	if ci.Dynamic || ci.Static != nil || fn == nil {
 		return ev.fail(x, "a call dispatched by type is not evaluated at build time yet")
+	}
+	if ev.ensureFunc != nil && fn.Decl != nil && fn.Decl.Body != nil && !ev.ensureFunc(fn) {
+		return ev.fail(x, "%s is being checked", fn.Name())
 	}
 	if fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "math" {

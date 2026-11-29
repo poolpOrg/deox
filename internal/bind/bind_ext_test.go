@@ -253,3 +253,35 @@ func TestBindEffects(t *testing.T) {
 		t.Error("the effects are written without -effects")
 	}
 }
+
+// TestBindHalf binds testdata/half.h: _Float16 and __bf16 by value and
+// in memory, ARM's __fp16 as an f16 in memory, and a struct of them by
+// value left out with the reason, since C passes it in vector
+// registers (docs/f16.md, step 4); and the whole checks.
+func TestBindHalf(t *testing.T) {
+	var out bytes.Buffer
+	if err := bind.Bind(bind.Options{Header: "testdata/half.h", Clang: clang(t)}, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"extern \"c\" fn half_scale(x: f16, k: ffi.c_float) -> f16",
+		"extern \"c\" fn half_mix(a: bf16, b: f16) -> bf16",
+		"extern \"c\" fn half_fill(p: *mut half_pixel, out: *mut f16, n: ffi.c_int)",
+		"@offset(0) r: f16\n    @offset(2) g: f16\n    @offset(4) w: bf16\n    @offset(6) store: [2]f16\n}",
+		"// half_make is not bound: its result is struct half_pixel, a struct with a 16-bit float in it, by value",
+		"// half_sum is not bound: parameter 1 is struct half_pixel, a struct with a 16-bit float in it, by value",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "half.dx"), out.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	std, _ := filepath.Abs("../../std")
+	if _, errs := checker.CheckDir(checker.Config{StdRoot: std}, dir); len(errs) > 0 {
+		t.Errorf("the bindings do not check: %v\n%s", errs, text)
+	}
+}
