@@ -44,6 +44,15 @@ wasm32, where size stays 64 (docs/targets.md).</p>
 <pre><code>extern &#34;c&#34; fn strlen(s: *ffi.c_char) -&gt; ffi.c_size_t
 let c = ffi.to_cstring(&#34;hello&#34;)
 unsafe { print(f&#34;{strlen(c.ptr())}&#34;) }</code></pre>
+<p>Handles for C&#39;s user_data (docs/gui.md): an opaque pointer that names
+a deoxlang value, never its address, as Go&#39;s cgo.Handle.</p>
+<pre><code>let h = ffi.Handle[Counter].new(ref mut Counter{ n: 0 })
+g_signal_connect_data(button, &#34;clicked&#34;, on_click, h.ptr(), ...)
+
+fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
+    let c = ffi.Handle[Counter].get(data)
+    c.n += 1
+}</code></pre>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#to_cstring"><code>pub fn to_cstring(s: string) -&gt; cstring</code></a></li>
@@ -54,6 +63,9 @@ unsafe { print(f&#34;{strlen(c.ptr())}&#34;) }</code></pre>
 <li><a href="#as_void"><code>pub fn as_void[T](p: *T) -&gt; *c_void</code></a></li>
 <li><a href="#ptr_at"><code>pub fn ptr_at[T](addr: size) -&gt; *mut T</code></a></li>
 <li><a href="#address"><code>pub fn address[T](p: *T) -&gt; size</code></a></li>
+<li><a href="#type_key"><code>pub fn type_key[T]() -&gt; u64</code></a></li>
+<li><a href="#into_raw"><code>pub fn into_raw[T](h: own ref mut T) -&gt; size</code></a></li>
+<li><a href="#from_raw"><code>pub fn from_raw[T](addr: size) -&gt; ref mut T</code></a></li>
 <li><a href="#c_char"><code>pub type c_char = i8</code></a></li>
 <li><a href="#c_uchar"><code>pub type c_uchar = u8</code></a></li>
 <li><a href="#c_short"><code>pub type c_short = i16</code></a></li>
@@ -73,6 +85,15 @@ unsafe { print(f&#34;{strlen(c.ptr())}&#34;) }</code></pre>
 <li><a href="#c_long"><code>pub type c_long = i64</code></a></li>
 <li><a href="#c_ulong"><code>pub type c_ulong = u64</code></a></li>
 <li><a href="#c_suseconds_t"><code>pub type c_suseconds_t = i64</code></a></li>
+<li><a href="#Handle"><code>pub struct Handle[T] { ... }</code></a>
+<ul>
+<li><a href="#Handle.new"><code>pub fn Handle[T].new(v: own ref mut T) -&gt; Handle[T]</code></a></li>
+<li><a href="#Handle.ptr"><code>pub fn (h: Handle[T]) ptr() -&gt; *c_void</code></a></li>
+<li><a href="#Handle.get"><code>pub fn Handle[T].get(p: *c_void) -&gt; ref mut T</code></a></li>
+<li><a href="#Handle.from_ptr"><code>pub fn Handle[T].from_ptr(p: *c_void) -&gt; Handle[T]</code></a></li>
+<li><a href="#Handle.release"><code>pub fn (h: Handle[T]) release()</code></a></li>
+</ul>
+</li>
 <li><a href="#c_size_t"><code>pub type c_size_t = size</code></a></li>
 <li><a href="#c_ssize_t"><code>pub type c_ssize_t = offset</code></a></li>
 <li><a href="#c_ptrdiff_t"><code>pub type c_ptrdiff_t = offset</code></a></li>
@@ -113,6 +134,21 @@ number. Unsafe as as_ptr is: the caller vouches that a T is there.</p>
 <h3 id="address"><a href="#address">fn address</a></h3>
 <pre>pub fn address[T](p: *T) -&gt; size</pre>
 <p>The address p points at, as a number.</p>
+<h3 id="type_key"><a href="#type_key">fn type_key</a></h3>
+<pre>pub fn type_key[T]() -&gt; u64</pre>
+<p>A number for the type T, the same in every package of a program
+and from one build to the next: a hash of the type&#39;s full name.</p>
+<h3 id="into_raw"><a href="#into_raw">fn into_raw</a></h3>
+<pre>pub fn into_raw[T](h: own ref mut T) -&gt; size</pre>
+<p>The address of a record that holds the handle&#39;s count, and the task
+that made it: h is not dropped, so what it points at lives until
+from_raw takes the count back.</p>
+<h3 id="from_raw"><a href="#from_raw">fn from_raw</a></h3>
+<pre>pub fn from_raw[T](addr: size) -&gt; ref mut T</pre>
+<p>Takes back the count into_raw kept at addr, and frees the record.
+Unsafe: addr must come from into_raw of a ref mut T, once. It panics
+in a task other than the one that called into_raw, since the count
+of a ref mut is not atomic (SPEC §6.3).</p>
 <h2>Types</h2>
 <h3 id="c_char"><a href="#c_char">type c_char</a></h3>
 <pre>pub type c_char = i8</pre>
@@ -165,6 +201,46 @@ pub struct cstring { }</pre>
 <h3 id="c_suseconds_t"><a href="#c_suseconds_t">type c_suseconds_t</a></h3>
 <pre>pub type c_suseconds_t = i64</pre>
 <p>C&#39;s <code>suseconds_t</code>, whose width differs between systems: 64 bits here.</p>
+<h3 id="Handle"><a href="#Handle">struct Handle</a></h3>
+<pre>pub struct Handle[T] {
+    // private fields omitted
+}</pre>
+<p>A ref mut T kept for C, which holds the number of h.ptr() as a void
+pointer and gives it back to a callback. Handle[T].get finds the
+value again; release lets it go, and a get after that panics. A
+handle is a number: nothing is released when one goes out of scope,
+since C may still hold it.</p>
+<h4 id="Handle.new"><a href="#Handle.new">fn Handle.new</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Handle">Handle</a>[T].new(v: own ref mut T) -&gt; <a href="#Handle">Handle</a>[T]</pre>
+<p>Keeps v for C and returns the handle that names it.</p>
+</div>
+<h4 id="Handle.ptr"><a href="#Handle.ptr">fn (Handle) ptr</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Handle">Handle</a>[T]) ptr() -&gt; *<a href="#c_void">c_void</a></pre>
+<p>The pointer to give C: the handle&#39;s number, which is never an
+address.</p>
+</div>
+<h4 id="Handle.get"><a href="#Handle.get">fn Handle.get</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Handle">Handle</a>[T].get(p: *<a href="#c_void">c_void</a>) -&gt; ref mut T</pre>
+<p>The value a pointer from ptr() names, as another count of it. It
+panics on a pointer whose handle was released or that no handle gave,
+on one made for a type other than T, and in a task other than the
+one that made the handle.</p>
+</div>
+<h4 id="Handle.from_ptr"><a href="#Handle.from_ptr">fn Handle.from_ptr</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Handle">Handle</a>[T].from_ptr(p: *<a href="#c_void">c_void</a>) -&gt; <a href="#Handle">Handle</a>[T]</pre>
+<p>The handle a pointer from ptr() is the number of, for the toolkit&#39;s
+destroy notify, which is given the pointer alone.</p>
+</div>
+<h4 id="Handle.release"><a href="#Handle.release">fn (Handle) release</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Handle">Handle</a>[T]) release()</pre>
+<p>Lets the value go: C must not call back with the pointer after
+this. A binding releases it in the toolkit&#39;s destroy notify.</p>
+</div>
 <h3 id="c_size_t"><a href="#c_size_t">type c_size_t</a></h3>
 <pre>pub type c_size_t = size</pre>
 <p>C&#39;s <code>size_t</code>.</p>

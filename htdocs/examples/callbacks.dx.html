@@ -37,7 +37,9 @@
 <pre class="code source" data-lang="dx">// C calling back into deoxlang: qsort with a comparator written here.
 // A top-level function whose types all have C's representation converts
 // to an extern "c" fn pointer; C's untyped pointers are cast with
-// ffi.as_ptr and ffi.as_void inside unsafe.
+// ffi.as_ptr and ffi.as_void inside unsafe. A callback that needs a
+// context gets it as C's user_data: an ffi.Handle's pointer, which names
+// a deoxlang value without being its address.
 import "ffi"
 
 let mut comparisons = 0
@@ -58,6 +60,20 @@ fn by_value(a: *ffi.c_void, b: *ffi.c_void) -&gt; ffi.c_int {
 extern "c" fn abs(x: ffi.c_int) -&gt; ffi.c_int
 extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int)
 
+// A toolkit's click: C passes back the user_data it was given.
+struct Clicks {
+    n: int
+}
+
+fn on_click(widget: *ffi.c_void, data: *ffi.c_void) {
+    let clicks = ffi.Handle[Clicks].get(data)
+    clicks.n += 1
+}
+
+fn emit(cb: extern "c" fn(*ffi.c_void, *ffi.c_void), data: *ffi.c_void) {
+    unsafe { cb(nil, data) }
+}
+
 fn apply(cb: extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int, a: *ffi.c_void, b: *ffi.c_void) -&gt; ffi.c_int {
     unsafe { return cb(a, b) }
 }
@@ -71,6 +87,13 @@ fn main() {
         let order = apply(by_value, first, second)
         print(f"{xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]} {comparisons &gt; 0} {order}")
     }
+    let h = ffi.Handle[Clicks].new(ref mut Clicks{ n: 0 })
+    for _ in 0..3 {
+        emit(on_click, h.ptr())
+    }
+    print(f"clicks {ffi.Handle[Clicks].get(h.ptr()).n}")
+    // What the toolkit's destroy notify does.
+    h.release()
 }
 </pre>
 </main>

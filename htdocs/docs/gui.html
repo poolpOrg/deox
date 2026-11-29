@@ -232,6 +232,15 @@ memory. <code>get</code> checks the number against a table and the type against
 <code>T</code>, and panics on a handle that was dropped or made for another type.
 It is deoxlang over a <code>Map</code> and a lock, in <code>std/ffi</code>; the toolkit's
 destroy notify (<code>GClosureNotify</code>) is where a binding drops it.</p>
+<p>Settled on #85 when step 4 was built: a <code>ref mut T</code> cannot sit in a
+table that every task reaches (SPEC §6.3), and neither can a closure or
+an interface value over one, so the table holds numbers alone, the type
+key and the address of a record. <code>get</code> returns another count of the
+value, a <code>ref mut T</code>, rather than a borrow, which would have no source.
+Three builtins make this possible: <code>ffi.type_key[T]()</code>,
+<code>ffi.into_raw[T](h)</code>, which moves a handle's count into a record that
+notes the task it belongs to, and <code>ffi.from_raw[T](addr)</code>, unsafe, which
+takes it back and panics in any other task.</p>
 <h2 id="the-binding-and-the-sample"><a href="#the-binding-and-the-sample">The binding and the sample</a></h2>
 <p>A module, <code>github.com/poolpOrg/deox-gtk</code>, fetched with <code>deox get</code>
 (§8.3): <code>import "gtk/gtk.h"</code> with <code>link "pkg-config:gtk4"</code>, and over it
@@ -366,9 +375,27 @@ windows-cross job, reads the PE header
 with <code>debug/pe</code>: the console subsystem without the flag, the GUI
 one with it. <code>TestGUILibraryRefused</code> covers the refusal.</p>
 </li>
-<li>**<code>ffi.Handle[T]</code>.** In <code>std/ffi</code>. Test: std/ffi's tests (a round
+<li>
+<p>**<code>ffi.Handle[T]</code>.** In <code>std/ffi</code>. Test: std/ffi's tests (a round
 trip through a C callback, a dropped handle and a wrong type each
-panic), and <code>examples/callbacks.dx</code> given a context.</li>
+panic), and <code>examples/callbacks.dx</code> given a context.</p>
+<p><em>Done.</em> <code>std/ffi/handle.dx</code> is the handle and its table,
+<code>sync.Mutex[Map[u64, (u64, size)]]</code>, as the amendment above says.
+<code>ffi.type_key</code>, <code>into_raw</code> and <code>from_raw</code> are cgen builtins:
+<code>type_key</code> is FNV-1a of <code>types.KeyString</code> at compile time;
+<code>into_raw</code> writes a <code>dx_raw_ref</code> (the box, and the task's roots as
+its identity, which every runtime has), and <code>from_raw</code> checks the
+task and frees the record. The checker refuses <code>from_raw</code> outside
+unsafe, with the edit. The handle is a number with no destructor:
+C may hold it past any scope, so it is released by <code>release()</code>, and
+<code>Handle[T].from_ptr</code> rebuilds one from a destroy notify's pointer.
+Tests: std/ffi's <code>handle_test.dx</code> (a round trip through an
+<code>extern "c"</code> callback, two handles, the table's count dropped by
+release, type keys); cgen's <code>TestPrograms</code> on <code>handlereleased.dx</code>,
+<code>handletype.dx</code> and <code>handletask.dx</code>, each with its panic; the
+checker's <code>fromraw.dx</code>; and <code>examples/callbacks.dx</code>, whose click
+callback reads its counter through a handle.</p>
+</li>
 <li>**GTK 4 through <code>import "gtk/gtk.h"</code>.** Whatever the header shows
 <code>deox bind</code> gets wrong, fixed in <code>internal/bind</code>, one commit each.
 Test: <code>internal/bind</code>'s tests on the reduced cases, and a program
