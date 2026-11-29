@@ -1439,6 +1439,15 @@ the invocation's index, `i: size`: `gpu.Device.run(saxpy, n, a, xs,
 `gpu.Buffer[T]` and a `mut []T` one `&b` of one (SPEC §6.5). The checker
 holds it, and what it calls, to what a device runs, and writes its
 `mut []T` parameters at `ys[i]` alone or through `std/gpu`'s atomics.
+`@kernel(workgroup: 64)` runs its invocations in groups of 64, and a
+parameter written `tile: shared [64]f32` is the group's memory, which
+`run` takes no argument for. `shared` is a word only there, before an
+array type, after a parameter's colon; `gpu.barrier()` and
+`gpu.local_index()` go with it (SPEC §6.5).
+
+```
+@kernel(workgroup: 64) fn sums(i: size, xs: []f32, out: mut []f32, tile: shared [64]f32) { }
+```
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

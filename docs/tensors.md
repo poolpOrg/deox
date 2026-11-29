@@ -581,6 +581,27 @@ Each step stands alone, with its own test:
    step 7's model equal the example's. What `deox bind` cannot bind in
    `llama.h` is listed here when it is done.
 
+   *Done.* examples/llamacpp is one file: `import "llama.h"` bound when
+   it is checked, `link "llama"`, a `Model` and a `Context` that own
+   llama.cpp's pointers and free them in `drop`, the context made after
+   the model so that it is dropped first. It loads on the CPU, makes a
+   context without flash attention and with an `f32` cache of keys and
+   values, tokenizes with the special tokens, decodes the prompt as one
+   batch and each token after it alone, takes the greatest logit, and
+   prints examples/llama's three lines. Tested by `TestLlamaCpp`
+   (internal/cgen/llamacpp_test.go) on step 7's two models under both
+   backends: the prompt's tokens and the greedy tokens are `llamaWant`
+   and `llamaQ8Want`, examples/llama's, against llama.cpp ad6c668; it
+   is skipped, saying so, when clang does not find `llama.h`, looking
+   in Homebrew's prefix on macOS as TestGrid does. `deox bind` binds
+   239 of `llama.h`'s functions; what it cannot bind is left opaque or
+   out: `llama_model_kv_override`, whose value is an anonymous union
+   (used through pointers), `ggml_opt_optimizer_params`, whose `adamw`
+   is an anonymous struct, and so `llama_opt_init`, which takes it by
+   value. The `ggml_type` constants are not bound, since `llama.h`
+   uses the type and not its values: the example writes
+   `GGML_TYPE_F32` as `0`.
+
 ## Open questions
 
 - **`+=` that reuses the buffer.** `a += b` is written out as

@@ -1094,6 +1094,8 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 			c.errorf(a.At, "@%s is written twice; remove one", a.Name)
 		case a.Name == "test":
 			c.checkTestAttr(a)
+		case a.Name == "kernel":
+			c.checkKernelAttr(a)
 		default:
 			for i, n := range a.ArgNames {
 				if n != "" {
@@ -1879,7 +1881,10 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 			}
 			pt = &types.Slice{Elem: pt}
 		}
-		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt, Variadic: prm.Variadic})
+		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt, Variadic: prm.Variadic, Shared: prm.Shared})
+		if prm.Shared && !hasAttr(d.Attrs, "kernel") {
+			c.errorf(prm.At, "%s: shared is a kernel's workgroup memory, which only a @kernel(workgroup: N) function has: write %s: mut %s, or make %s a kernel", prm.Name, prm.Name, pt, d.Name)
+		}
 		if isView(pt) && prm.Mode == ast.Own && !prm.Variadic {
 			c.errorf(prm.At, "parameter %s is a slice, which is a borrow; it cannot be passed by own", prm.Name)
 		}

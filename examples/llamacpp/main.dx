@@ -1,0 +1,211 @@
+// llamacpp: generates a few tokens through llama.cpp's own library
+// (docs/tensors.md, step 8), `import "llama.h"` bound when the program
+// is checked, with an owned model and context whose drop frees them.
+//
+//   deox run examples/llamacpp MODEL.gguf "Once upon a time" [-n 16]
+//
+// Greedy, on the CPU, without flash attention, with an f32 cache of
+// keys and values, so that its tokens are examples/llama's on the same
+// file. It prints the prompt's tokens, the tokens it made and their
+// text in the lines examples/llama prints.
+import "ffi"
+import "os"
+import "strings"
+import "llama.h"
+
+link "llama"
+
+/// A model llama.cpp loaded, freed when dropped.
+struct Model {
+    raw: *mut llama.llama_model
+}
+
+fn (m: own Model) drop() {
+    unsafe {
+        if m.raw != nil { llama.llama_model_free(m.raw) }
+    }
+}
+
+/// A context over a model, freed when dropped. It borrows the model's
+/// weights, so it is dropped first: it is made after the model and in
+/// the same scope.
+struct Context {
+    raw: *mut llama.llama_context
+}
+
+fn (c: own Context) drop() {
+    unsafe {
+        if c.raw != nil { llama.llama_free(c.raw) }
+    }
+}
+
+// llama.cpp's log, which writes to stderr by default, written nowhere.
+fn quiet(level: ffi.c_int, text: *ffi.c_char, data: *mut ffi.c_void) { }
+
+fn load(path: string) -> Result[Model, string] {
+    unsafe {
+        let mut p = llama.llama_model_default_params()
+        p.n_gpu_layers = 0
+        let cpath = ffi.to_cstring(path)
+        let raw = llama.llama_model_load_from_file(cpath.ptr(), p)
+        if raw == nil { return Err(f"{path}: llama.cpp could not load the model") }
+        return Ok(Model{ raw: raw })
+    }
+}
+
+fn context(m: Model, n: u32) -> Result[Context, string] {
+    unsafe {
+        let mut p = llama.llama_context_default_params()
+        p.n_ctx = n
+        p.n_batch = n
+        p.n_threads = 1
+        p.n_threads_batch = 1
+        p.flash_attn_type = llama.LLAMA_FLASH_ATTN_TYPE_DISABLED
+        // GGML_TYPE_F32, of ggml.h, which llama.h uses as an int.
+        p.type_k = 0 as ffi.c_int
+        p.type_v = 0 as ffi.c_int
+        p.no_perf = true
+        let raw = llama.llama_init_from_model(m.raw, p)
+        if raw == nil { return Err("llama.cpp could not make a context") }
+        return Ok(Context{ raw: raw })
+    }
+}
+
+fn tokenize(m: Model, text: string) -> Result[List[i32], string] {
+    unsafe {
+        let vocab = llama.llama_model_get_vocab(m.raw)
+        let ctext = ffi.to_cstring(text)
+        // A first call with no room says how many tokens, negated.
+        let n = -llama.llama_tokenize(vocab, ctext.ptr(), text.len() as i32, nil, 0, true, false)
+        if n <= 0 { return Err(f"llama.cpp could not tokenize {text}") }
+        let mut toks = List[i32]()
+        for _ in 0..n as size { toks.push(0) }
+        if llama.llama_tokenize(vocab, ctext.ptr(), text.len() as i32, &toks[0], n, true, false) != n {
+            return Err(f"llama.cpp could not tokenize {text}")
+        }
+        return Ok(toks)
+    }
+}
+
+fn piece(m: Model, token: i32) -> string {
+    unsafe {
+        let vocab = llama.llama_model_get_vocab(m.raw)
+        let mut buf = [64]ffi.c_char{}
+        let n = llama.llama_token_to_piece(vocab, token, &buf[0], 64, 0, false)
+        if n <= 0 { return "" }
+        return ffi.string_from(ffi.as_void[ffi.c_char](&buf[0]), n as size)
+    }
+}
+
+// Decodes tokens at the context's next positions, and is the logits
+// after the last of them.
+fn decode(c: Context, m: Model, toks: mut List[i32]) -> Result[List[f32], string] {
+    unsafe {
+        let batch = llama.llama_batch_get_one(&toks[0], toks.len() as i32)
+        if llama.llama_decode(c.raw, batch) != 0 { return Err("llama.cpp could not decode") }
+        let n = llama.llama_vocab_n_tokens(llama.llama_model_get_vocab(m.raw)) as size
+        let p = llama.llama_get_logits_ith(c.raw, -1)
+        let mut out = List[f32].with_capacity(n)
+        for i in 0..n { out.push(*ffi.ptr_at[f32](ffi.address[ffi.c_float](p) + i * 4) as f32) }
+        return Ok(out)
+    }
+}
+
+fn argmax(xs: []f32) -> size {
+    let mut best: size = 0
+    for i in 1..xs.len() {
+        if xs[i] > xs[best] { best = i }
+    }
+    return best
+}
+
+// Text with the bytes that are not printable ASCII escaped, as
+// examples/llama writes it.
+fn escaped(s: string) -> string {
+    let mut sb = strbuf()
+    for i in 0..s.len() {
+        let c = s[i]
+        if c == '\\' {
+            sb.push("\\\\")
+        } else if c >= 32 && c < 127 {
+            sb.push_byte(c)
+        } else if c == '\n' {
+            sb.push("\\n")
+        } else {
+            let digits = "0123456789abcdef"
+            sb.push("\\x")
+            sb.push_byte(digits[(c >> 4) as size])
+            sb.push_byte(digits[(c & 15) as size])
+        }
+    }
+    return sb.into_string()
+}
+
+fn ids(xs: []i32) -> string {
+    let mut sb = strbuf()
+    for i in 0..xs.len() {
+        if i > 0 { sb.push(" ") }
+        sb.push(f"{xs[i]}")
+    }
+    return sb.into_string()
+}
+
+fn generate(path: string, prompt: string, count: size) -> Result[(), string] {
+    unsafe {
+        llama.llama_log_set(quiet, nil)
+        llama.llama_backend_init()
+    }
+    let model = load(path)?
+    let mut toks = tokenize(model, prompt)?
+    let ctx = context(model, 256)?
+    print(f"prompt: {ids(toks[..])}")
+    let mut logits = decode(ctx, model, &toks)?
+    let mut made = List[i32]()
+    let mut text = strbuf()
+    for _ in 0..count {
+        let next = argmax(logits[..]) as i32
+        made.push(next)
+        text.push(piece(model, next))
+        let mut end = false
+        unsafe { end = llama.llama_vocab_is_eog(llama.llama_model_get_vocab(model.raw), next) }
+        if end { break }
+        let mut one = List[i32]()
+        one.push(next)
+        logits = decode(ctx, model, &one)?
+    }
+    print(f"tokens: {ids(made[..])}")
+    print(f"text: {escaped(text.into_string())}")
+    return Ok(())
+}
+
+fn main() {
+    let args = os.args()
+    let mut count: size = 16
+    let mut plain = List[string]()
+    let mut i: size = 1
+    while i < args.len() {
+        if args[i] == "-n" && i + 1 < args.len() {
+            match strings.parse_int(args[i + 1]) {
+                Some(n) => {
+                    if n > 0 { count = n as size }
+                }
+                None    => { }
+            }
+            i += 1
+        } else {
+            plain.push(args[i].copy())
+        }
+        i += 1
+    }
+    if plain.len() != 2 {
+        eprint("usage: llamacpp MODEL.gguf PROMPT [-n COUNT]")
+        os.exit(2)
+    }
+    match generate(plain[0], plain[1], count) {
+        Ok(_)  => { }
+        Err(e) => {
+            eprint(f"llamacpp: {e}")
+            os.exit(1)
+        }
+    }
+}

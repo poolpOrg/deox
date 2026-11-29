@@ -2517,6 +2517,10 @@
           "named": true
         },
         {
+          "type": "shared_mode",
+          "named": true
+        },
+        {
           "type": "variadic_modifier",
           "named": true
         }
@@ -4282,6 +4286,10 @@
   {
     "type": "select",
     "named": false
+  },
+  {
+    "type": "shared_mode",
+    "named": true
   },
   {
     "type": "shebang",

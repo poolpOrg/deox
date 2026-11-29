@@ -2677,7 +2677,11 @@ mutable state goes through the synchronised types.
 
 Shared mutable state between tasks is only possible through explicit
 synchronised types: a mutex-wrapped value, an atomic, a channel. Nothing else
-crosses. The cost of atomic counting is paid only by objects that actually
+crosses. What a `sync.Mutex` holds is reached by every task that has the
+lock, so it counts as crossed: the value it is made with, what `swap` puts
+in, what is left in it when `lock` or `get` returns, and what `get` returns
+are marked shared. The walk stops at a `ref` already marked, whose contents
+were marked with it. The cost of atomic counting is paid only by objects that actually
 cross, which the type system identifies statically; everything else keeps
 plain integer counts.
 
@@ -2750,6 +2754,28 @@ function; or else it is used only through `gpu.atomic_add(&ys, k, v)`
 and its kin, at any index, which a device has for `u32` and `i32`
 alone. One parameter is one or the other; `ys.len()` is either.
 
+**A kernel may run in workgroups** that share memory. `@kernel(workgroup: N)`,
+with N a literal power of two from 1 to 1024, runs the invocations in
+groups of N, and `run`'s n is a multiple of N or `run` is an `Error`.
+Invocation `i` is the `gpu.local_index()`-th, `i % N`, of the group
+`gpu.group_index()`, `i / N`. A parameter `tile: shared [N]T`, an array
+of a kernel's plain values, is the group's memory: zero when the group
+starts, one for each group, and `run` takes no argument for it.
+`gpu.barrier()` waits until the whole group is there, and makes what
+each invocation wrote to the shared parameters before it visible to all
+after it. The checker requires every invocation of a group to reach
+each barrier: a barrier is a statement at the top level of the kernel's
+body, or of a `for` over a range whose bounds are constants, parameters
+other than the index, lengths of parameters, or variables of enclosing
+such loops, with no `break` or `continue`, nested as deep as wanted; a
+kernel with a barrier has no `return`. Between two barriers an
+invocation writes a shared parameter only at `tile[gpu.local_index()]`,
+or at a `let` bound to it, and reads it at any index. These three are
+called in a kernel's own body alone. On `gpu.cpu()` a group's
+invocations run as tasks, each to a barrier, then each on to the next,
+so each phase between two barriers runs for the whole group before the
+next begins; a kernel without a barrier runs them one after another.
+
 A bounds check and an overflow trap are kept in a kernel as anywhere
 else (§2.6). On a Vulkan device a check that fails writes what failed,
 where, and the invocation's index to a status buffer the dispatch
@@ -2770,7 +2796,7 @@ invocations one after another on the processor, the reference a GPU's
 results are compared with. The compiler writes a kernel's SPIR-V
 (internal/gpugen) for what docs/gpu.md's steps have reached: integers
 of 32 and 64 bits, bools, `f32` and `f64`, `Simd` and `Mask` of 2 and
-4 lanes of those, the atomics, and control flow so far. On
+4 lanes of those, the atomics, workgroups, and control flow so far. On
 a Vulkan device a kernel beyond them is an `Error` of `run` that says
 what it uses and which step brings it, and it runs on `gpu.cpu()`.
 
