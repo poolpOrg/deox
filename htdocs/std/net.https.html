@@ -58,6 +58,9 @@ tasks; an HTTP/1.1 exchange has a connection to itself, as in http.
 A Config that names its protocols decides instead: alpn of
 &#34;http/1.1&#34; alone keeps either end to HTTP/1.1, and &#34;h2&#34; alone makes
 a client refuse a server that does not speak HTTP/2.</p>
+<p>Client.open returns at the end of the head with the body to read as
+it arrives, over either protocol, as http&#39;s does; a handler&#39;s
+streaming response (http.streaming) streams over either.</p>
 <p>Everything http bounds is bounded here by the same code: the
 client&#39;s limits and timeout, the server&#39;s limits and its header,
 body and write timeouts, the refusal of a message that can be read
@@ -97,6 +100,24 @@ sends half a request line.</p>
 <li><a href="#Client.head"><code>pub fn (c: Client) head(target: string) -&gt; Result[http.Response, Error]</code></a></li>
 <li><a href="#Client.post"><code>pub fn (c: Client) post(target: string, content_type: string, body: string) -&gt; Result[http.Response, Error]</code></a></li>
 <li><a href="#Client.post_ctx"><code>pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: string, body: string) -&gt; Result[http.Response, Error]</code></a></li>
+<li><a href="#Client.open"><code>pub fn (c: Client) open(req: own http.Request) -&gt; Result[Incoming, Error]</code></a></li>
+<li><a href="#Client.open_ctx"><code>pub fn (c: Client) open_ctx(ctx: context.Context, req: own http.Request) -&gt; Result[Incoming, Error]</code></a></li>
+<li><a href="#Client.open_until"><code>pub fn (c: Client) open_until(req: own http.Request, stop: own chan ()) -&gt; Result[Incoming, Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#Body"><code>pub struct Body { ... }</code></a>
+<ul>
+<li><a href="#Body.next"><code>pub fn (b: mut Body) next(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Body.read"><code>pub fn (b: mut Body) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Body.finished"><code>pub fn (b: Body) finished() -&gt; bool</code></a></li>
+<li><a href="#Body.trailers"><code>pub fn (b: Body) trailers() -&gt; http.Headers</code></a></li>
+</ul>
+</li>
+<li><a href="#Incoming"><code>pub struct Incoming { ... }</code></a>
+<ul>
+<li><a href="#Incoming.ok"><code>pub fn (r: Incoming) ok() -&gt; bool</code></a></li>
+<li><a href="#Incoming.into_body"><code>pub fn (r: own Incoming) into_body() -&gt; Body</code></a></li>
+<li><a href="#Incoming.text"><code>pub fn (r: own Incoming) text() -&gt; Result[string, Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Server"><code>pub struct Server { ... }</code></a>
@@ -245,6 +266,93 @@ redirects.</p>
 <div class="method">
 <pre>pub fn (c: <a href="#Client">Client</a>) post_ctx(ctx: <a href="context.html#Context">context.Context</a>, target: string, content_type: string, body: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
 <p>POST, given up once ctx is done.</p>
+</div>
+<h4 id="Client.open"><a href="#Client.open">fn (Client) open</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open(req: own <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Incoming">Incoming</a>, <a href="#Error">Error</a>]</pre>
+<p>send that returns once the head of the last response is in, with
+the body to read as it arrives (Body), over HTTP/1.1 or HTTP/2 as
+send would speak it. Redirects are followed as send follows them.
+The client&#39;s timeout covers the connections, the redirects and the
+head, and not the body, which ends with the server or when it is
+dropped.</p>
+</div>
+<h4 id="Client.open_ctx"><a href="#Client.open_ctx">fn (Client) open_ctx</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: own <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Incoming">Incoming</a>, <a href="#Error">Error</a>]</pre>
+<p>open, given up with Cancelled once ctx is done: a read of the body
+that waits then ends with io.Error.Cancelled.</p>
+</div>
+<h4 id="Client.open_until"><a href="#Client.open_until">fn (Client) open_until</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open_until(req: own <a href="net.http.html#Request">http.Request</a>, stop: own chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Incoming">Incoming</a>, <a href="#Error">Error</a>]</pre>
+<p>open, given up with Cancelled once stop receives or closes, during
+the head or the body.</p>
+</div>
+<h3 id="Body"><a href="#Body">struct Body</a></h3>
+<pre>pub struct Body {
+    // private fields omitted
+}</pre>
+<p>The body of a response that open returned, read as it arrives:
+over HTTP/1.1, framed as http frames it, or over HTTP/2, one
+stream&#39;s DATA, whose window comes back as it is read. It is an
+io.Reader. Dropping it closes its connection, or resets its HTTP/2
+stream.</p>
+<h4 id="Body.next"><a href="#Body.next">fn (Body) next</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#Body">Body</a>) next(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Up to max bytes of the body, waiting for at least one; &#34;&#34; at its
+end. The errors are those of its protocol: http&#39;s for a body cut
+short or framed wrong, http2&#39;s for a stream reset.</p>
+</div>
+<h4 id="Body.read"><a href="#Body.read">fn (Body) read</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#Body">Body</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>next as an io.Reader: an Io error is the stream&#39;s, any other is
+io.Error.Data with the message.</p>
+</div>
+<h4 id="Body.finished"><a href="#Body.finished">fn (Body) finished</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Body">Body</a>) finished() -&gt; bool</pre>
+<p>Whether the body has been read to its end.</p>
+</div>
+<h4 id="Body.trailers"><a href="#Body.trailers">fn (Body) trailers</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Body">Body</a>) trailers() -&gt; <a href="net.http.html#Headers">http.Headers</a></pre>
+<p>The trailers that followed the body, once it is finished.</p>
+</div>
+<h3 id="Incoming"><a href="#Incoming">struct Incoming</a></h3>
+<pre>pub struct Incoming {
+    /// The status code: 200, 404.
+    pub status: int
+    /// The phrase that goes with the status; &#34;&#34; over HTTP/2, which has
+    /// none.
+    pub reason: string
+    /// The header fields.
+    pub headers: <a href="net.http.html#Headers">http.Headers</a>
+    /// The body, unread; its trailers() once it is finished.
+    pub body: <a href="#Body">Body</a>
+    // private fields omitted
+}</pre>
+<p>A response whose body is read as it arrives: what open returns once
+the head is in, over HTTP/1.1 or HTTP/2, which http&#39;s Incoming
+cannot both be.</p>
+<h4 id="Incoming.ok"><a href="#Incoming.ok">fn (Incoming) ok</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Incoming">Incoming</a>) ok() -&gt; bool</pre>
+<p>Whether the status is 2xx.</p>
+</div>
+<h4 id="Incoming.into_body"><a href="#Incoming.into_body">fn (Incoming) into_body</a></h4>
+<div class="method">
+<pre>pub fn (r: own <a href="#Incoming">Incoming</a>) into_body() -&gt; <a href="#Body">Body</a></pre>
+<p>The body, to read on its own: <code>io.buffered(resp.into_body())</code>.</p>
+</div>
+<h4 id="Incoming.text"><a href="#Incoming.text">fn (Incoming) text</a></h4>
+<div class="method">
+<pre>pub fn (r: own <a href="#Incoming">Incoming</a>) text() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>What is left of the body, read whole under the client&#39;s
+Limits.max_body as send reads it: http&#39;s BodyTooLarge past it,
+before a byte is read when the Content-Length says so.</p>
 </div>
 <h3 id="Server"><a href="#Server">struct Server</a></h3>
 <pre>pub struct Server {

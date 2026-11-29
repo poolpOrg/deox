@@ -549,10 +549,32 @@ draws entropy each time and not once.</p>
 rewritten; <code>TestCapsTravelWithCode</code>'s environment cases are <code>env</code>;
 <code>TestAllowLines</code> reads the new words. SPEC §8.3 has it.</p>
 </li>
-<li>**The sets in <code>deox doc</code> and the language server.** Each public
+<li>
+<p>**The sets in <code>deox doc</code> and the language server.** Each public
 function's documentation says what it uses, so that an agent
 choosing a function sees it. Test: a golden <code>deox doc</code> page of
-<code>os</code>.</li>
+<code>os</code>.</p>
+<p><em>Done.</em> <code>doc.Options.StdRoot</code> has <code>doc.Build</code> check the package
+for its target, once, and set <code>Func.Uses</code> on each function and
+method that uses something, matched by name and receiver or owner;
+a package that does not check is documented as before, since the
+documentation must not need its imports. <code>deox doc PATH</code> follows
+each such function with <code>// uses fs</code>, <code>deox doc PATH NAME</code> ends its
+doc with <code>Uses fs (docs/capabilities.md).</code>, and <code>-brief</code> adds <code>Uses
+fs.</code> to the first sentence, which puts the sets on the reference
+page the agents read (docs/reference.md, rewritten by
+<code>TestReferenceLibrary</code>, which now checks for linux/amd64). The
+language server's hover on a function ends with <code>Uses `fs`.</code>,
+from the check it already has. <code>deox doc -html</code>, which documents the
+whole library at once, does not check, as a check per package would
+make the site slow to build; the pages say nothing of the sets.
+Tests: <code>TestDocUses</code>, the golden internal/doc/testdata/golden/
+os_uses.txt of <code>os</code> for linux/amd64, with <code>open</code>, <code>env</code>, <code>temp_dir</code>
+and <code>args</code> by name, the full and brief forms, and <code>os</code> built without
+a check saying nothing; <code>TestHoverUses</code> in internal/lsp, a function
+of the standard library, one of the program's own, and one that uses
+nothing. SPEC §10 has it.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <p>Decided under step 6: the environment is <code>env</code>, a capability apart,

@@ -33,7 +33,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>streaming.md</b></nav>
 <main>
 <h1 id="streaming-http-bodies-and-server-sent-events-a-design-sketch"><a href="#streaming-http-bodies-and-server-sent-events-a-design-sketch">Streaming HTTP bodies and server-sent events: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built and
 how it is tested; the rest is not implemented. It is
 written to find out what <code>std/net/http</code> needs so that a program reads a
@@ -425,10 +425,28 @@ a stop that ends a read with Cancelled. <code>core_test.dx</code> checks the
 frames of a fed stream. The tests of http, http2, https, websocket,
 wss and sse pass.</p>
 </li>
-<li><strong>https.</strong> <code>https.Client.open</code> over HTTP/1.1, and over h2 with
+<li>
+<p><strong>https.</strong> <code>https.Client.open</code> over HTTP/1.1, and over h2 with
 step 5's body. Touches <code>std/net/https/https.dx</code>. Test: the
 end-to-end tests of steps 2 and 4 over TLS, with ALPN h2 and
-without.</li>
+without.</p>
+<p><em>Done.</em> <code>https.Incoming</code> is http's, but not generic: its <code>Body</code>
+holds http's <code>Body</code> over a <code>tls.Conn</code> or over a <code>net.Conn</code> (an
+http:// URL, which the client fetches too), or http2's, and is an
+<code>io.Reader</code> whichever it is. <code>open</code> follows redirects as <code>send</code>
+does, across schemes, each exchange up to its head made from what
+http and http2 export: <code>write_request</code>, <code>read_response_head</code>,
+<code>ClientConn.open</code>, and the client's <code>Deadline</code>, released at the
+last head and finished when the body is dropped. <code>text()</code> reads
+the rest under <code>max_body</code>, refusing a Content-Length past it before
+a byte is read. Tested by <code>std/net/https/open_test.dx</code>, each test
+with ALPN h2 and with HTTP/1.1 alone: three lines read as they
+are made after pauses longer than the client's timeout, and their
+trailers; server-sent events through a redirect, read by
+<code>sse.reader</code> to "[DONE]" with the last id; <code>text</code> whole and past
+<code>max_body</code>; and a context's deadline ending a read that waits. The
+tests of https pass.</p>
+</li>
 <li><strong>Scopes.</strong> Once docs/scopes.md step 3 lands: a body read inside a
 scope ended by its deadline and by a sibling's error. Test only, if
 step 2 kept to passing no stop of its own.</li>
@@ -445,9 +463,8 @@ connection; whether it is on by default, and at what, is undecided.
 Step 2 can ship without it.</li>
 <li><strong>The producer's spelling.</strong> Decided at step 3: an interface
 <code>Producer</code>, as <code>Handler</code> is, pulled with <code>next</code>.</li>
-<li>**One <code>Incoming</code> for https over h2.** <code>Incoming[S]</code> is generic over
-the stream of HTTP/1.1; an h2 body is not a <code>Body[S]</code>. <code>https</code> may
-need an <code>Incoming</code> of its own whose body is either. Decided at step 6.</li>
+<li>**One <code>Incoming</code> for https over h2.** Decided at step 6: <code>https</code> has
+an <code>Incoming</code> of its own, whose <code>Body</code> is either.</li>
 <li><strong>Reconnection.</strong> A browser's <code>EventSource</code> reconnects after <code>retry</code>
 with <code>Last-Event-ID</code>. <code>sse</code> gives <code>last_id()</code> and <code>retry</code> and leaves
 reconnecting to the caller; a <code>sse.follow(client, req)</code> that does it
