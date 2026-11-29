@@ -68,16 +68,21 @@ customisation string; compare its tags with <code>subtle.equal</code>. A SHAKE
 output of n bytes is at best as strong as n bytes can be, and no
 stronger than the function&#39;s level: 128 bits for SHAKE128, 256 for
 SHAKE256.</p>
-<p>This is portable code over 64-bit lanes with the round of
-Keccak-f[1600] written out and the 25 lanes held in locals; it uses
-no SIMD. Its control flow and memory access depend on the lengths of
+<p>Where the processor has ARMv8.2&#39;s SHA3 instructions, the permutation
+runs on them (docs/hwcrypto.md). Otherwise this is portable code over
+64-bit lanes with the round of Keccak-f[1600] written out and the 25
+lanes held in locals; it uses no SIMD. Its control flow and memory access depend on the lengths of
 its inputs and never on their bytes: the permutation is xors,
 rotations and bitwise logic, with no table indexed by data and no
 branch on data. The state is held as secrets (<code>Secret[u64]</code> lanes),
 so the checker holds the permutation to that, and is wiped where a
 hasher, a Shake or an Output ends; the <code>_secret</code> forms feed it and
 read it without the secret ever being public. The public outputs
-leave through one <code>declassify</code>, in <code>public_lane</code>.</p>
+leave through one <code>declassify</code>, in <code>public_lane</code>, and on the
+instructions the state through one more, in <code>lane</code>, where it enters
+vectors, which hold no secrets yet.</p>
+<p>Where the CPU has no SHA3 instructions deoxlang compiles for, the
+portable permutation is the only one.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#digest_size"><code>pub let digest_size: size = 32</code></a></li>

@@ -57,12 +57,21 @@ pbkdf2.</p>
 <p>It is not a password hash: it is fast on purpose, so a stored
 password needs pbkdf2 or better. <code>sum(key + msg)</code> with the full
 64-byte digest is not a MAC either; hmac is.</p>
-<p>This is portable scalar code with the 80 rounds written out and the
+<p>Where the processor has ARMv8.2&#39;s SHA512 instructions, the blocks
+are compressed by them (docs/hwcrypto.md); otherwise, and on amd64
+for now, this is portable scalar code with the 80 rounds written out and the
 state held in locals; it uses no SIMD. Its control flow and memory
 access depend on the length of the input and never on its bytes: the
 function is additions, rotations and bitwise logic on 64-bit words,
 with no table indexed by data and no branch on data. The state is
 not wiped from memory.</p>
+<p>What the kernel on ARMv8.2&#39;s SHA512 instructions uses (sha512_arm64.dx;
+docs/hwcrypto.md, step 7): the round constants two at a time, the
+message words of a block, and the portable compression of whole
+blocks it is held to.</p>
+<p>Where the CPU has no SHA-512 instructions deoxlang compiles for, the
+portable compression is the only one. amd64 is among them for now:
+Intel&#39;s SHA512 instructions (VSHA512RNDS2) have no intrinsic yet.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#digest_size"><code>pub let digest_size: size = 64</code></a></li>

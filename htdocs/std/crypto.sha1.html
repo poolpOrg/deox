@@ -50,12 +50,21 @@ WebSocket handshake, HOTP and TOTP, old TLS and SSH peers. HMAC-SHA1
 is not affected by the collisions and remains in those protocols;
 new designs use sha256. <code>hash</code> describes it to the packages that
 work over any hash (hmac, hkdf, pbkdf2).</p>
-<p>This is portable scalar code with the 80 rounds written out and the
+<p>Where the processor has SHA-1 instructions (SHA-NI, or ARMv8&#39;s SHA1),
+the blocks are compressed by them (docs/hwcrypto.md); otherwise this
+is portable scalar code with the 80 rounds written out and the
 state held in locals. Its control flow and memory access depend on
 the length of the input and never on its bytes: the function is
 additions, rotations and bitwise logic on 32-bit words, with no
 table indexed by data and no branch on data. The state is not wiped
 from memory.</p>
+<p>What the kernels on the CPU&#39;s SHA-1 instructions share (sha1_amd64.dx,
+sha1_arm64.dx; docs/hwcrypto.md, step 7): the message words of a
+block, and the portable compression of whole blocks they are held to.</p>
+<p>SHA-1 on SHA-NI (docs/hwcrypto.md, step 7). abcd holds a, b, c and d
+in lanes 3 to 0, and the message words of four rounds go in lanes 3
+to 0 too, the first in lane 3; e rides in lane 3 of the vector that
+sha1nexte makes from the a of four rounds before.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#digest_size"><code>pub let digest_size: size = 20</code></a></li>
