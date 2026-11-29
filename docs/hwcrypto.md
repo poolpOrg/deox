@@ -527,11 +527,77 @@ unit until then.
    interleaved, CBC encryption one at a time, as it must be. Test: the
    FIPS 197 and SP 800-38A vectors under both masks, the `@fuzz`, and
    the object code of the kernels with no branch on data.
+
+   *Done.* std/crypto/aes has `enc_ni` and `dec_ni` in aes_amd64.dx,
+   on `aesenc`, `aesenclast`, `aesdec` and `aesdeclast`, and in
+   aes_arm64.dx, on `aese`, `aesmc`, `aesd` and `aesimc`, where a
+   round is `aese` with its key and then `aesmc` and the last key is
+   added alone. Each takes up to eight blocks and applies a round to
+   all of them before the next, so that the instructions of different
+   blocks overlap. The round keys are the portable key schedule's
+   words as blocks, and the decryption's are those of the equivalent
+   inverse cipher (FIPS 197 §5.3.5), the middle ones through
+   `aesimc`, both made at `new` and only where `cpu.aes()` holds, and
+   kept on the heap behind an `Option[ref Keys]`: a Cipher is held in
+   a task's frame and in those of what holds it (aesgcm's, QUIC's
+   keys), and 480 bytes more in each overflowed QUIC's connection
+   task, which `TestQuicInterop` found; `new`'s frame is smaller than
+   before the step.
+   Since std/crypto/aes is written over secrets (docs/secrets.md,
+   step 7) and a vector holds no secrets yet, the words go through a
+   `declassify` where they enter the lanes, as chacha20's state does,
+   and those copies are not wiped with the Cipher: the package counts
+   six declassify calls now. Block encryption and decryption, CTR on
+   eight counter blocks at a time, CBC decryption on eight and CBC
+   encryption one at a time ask `hw()` and fall back to the bitsliced
+   cipher, which other.dx is alone on other architectures. Tested by
+   the package's FIPS 197, SP 800-38A, NIST and Wycheproof vectors,
+   run by `TestCpuKernels` (internal/testrun) as the machine has
+   them, with `DEOX_CPU=-aes` and with `none`, and aesgcm's with and
+   without `-aes`; by paths_test.dx, whose `@fuzz` and `@test` hold
+   the instructions to the bitsliced cipher on four blocks and in CTR
+   and CBC decryption, for every key size, at lengths up to 1000
+   bytes and where the counter carries across its halves; and by
+   `TestAesKernelsNoSelect` (internal/cgen), which compiles the
+   kernels with clang at -O2 for amd64 and arm64 and finds their
+   instructions and no conditional move or select. On an AMD Ryzen AI
+   Max+ 395 under gcc, AES-128 CTR over 16 MiB runs at 2.6 GB/s
+   against 0.26 GB/s for the bitsliced cipher, and CBC decryption at
+   2.5 GB/s against 0.19. Not in this step: AES-GCM's numbers, whose
+   GHASH is still portable (step 6), and the qemu run on arm64
+   without `aes`, for the reason step 4 gives.
 6. **GHASH and AES-GCM.** GHASH over `clmul`, four blocks with one
    reduction, the powers of H computed at `new`; AES-GCM as CTR then
    GHASH, not yet stitched into one loop. Test: the GCM vectors under
    each of `-aes`, `-clmul` and both, since the two are chosen apart;
    the `@fuzz`; bench/crypto's AES-GCM numbers.
+
+   *Done.* std/crypto/aesgcm has `ghash_clmul` in ghash_amd64.dx, on
+   PCLMULQDQ, and in ghash_arm64.dx, on PMULL and PMULL2, both
+   `cpu.clmul64`. The 256-bit product of two blocks is four carry-less
+   products of their words, and the shift and the reduction modulo
+   x^128 + x^7 + x^2 + x + 1 after it are `reduce`, which the portable
+   `mix` now ends with too, so the two paths agree on the state to the
+   bit. Four blocks are multiplied by H^4, H^3, H^2 and H, the
+   products added and reduced once; the powers are computed at `new`
+   on the instructions, where `cpu.clmul()` holds, and held in the
+   Cipher, 64 bytes. `absorb` gives its whole blocks to `ghash_hw` and
+   the last, partial one to `mix`; the length block goes through
+   `mix`. AES-GCM is still CTR then GHASH, aes's eight-block CTR of
+   step 5 under the tag's, not stitched. Each asks for its own
+   instructions, so `-aes` and `-clmul` choose apart. Tested by the
+   GCM vectors run by `TestCpuKernels` as the machine has them and with
+   `DEOX_CPU=-aes`, `-clmul` and `-aes,-clmul`; by paths_test.dx, whose
+   `@fuzz` and `@test` hold `ghash_hw` to `mix` from a state that is
+   not zero at every length up to twenty blocks and seven bytes over,
+   at every offset up to 3, for every key size, and check that the
+   powers are H's; on linux/amd64 under gcc and under both backends.
+   The figures are bench/RESULTS.md's section of 2026-11-29 "AES-GCM on
+   the CPU's instructions": eight to ten times the portable code from 16
+   KiB up, 1.7 GB/s for AES-128-GCM at 16 KiB, with OpenSSL twenty times
+   ahead at 1 MiB on a core where it has VAES (the first open
+   question). Not in this step: a run on arm64, which CI's arm64 job
+   makes, and the qemu run without `pmull`, as for steps 4 and 5.
 7. **SHA-1, SHA-512 and SHA-3.** SHA-1 on both architectures, SHA-512
    on ARMv8.2's SHA512 (Apple cores and Neoverse have it) and on
    Intel's SHA512 where the CPU reports it, Keccak's `eor3`, `rax1`

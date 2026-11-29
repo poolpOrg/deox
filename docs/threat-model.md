@@ -1,0 +1,219 @@
+# The threat model of std/crypto
+
+This is the page an auditor of the standard library's cryptography
+starts from (docs/assurance.md, piece 5). It says what the packages
+defend against, what they hold secret, what each promises, what the
+evidence for each promise is, what they trust, and what the evidence
+does not cover. It describes the tree as it is: a change to a promise,
+a test or a gap changes this page in the same pull request.
+
+No audit has been done. Nothing here is a claim that the code is
+correct; it is what the tests show and where they stop.
+
+## The adversary
+
+In scope:
+
+- **A remote adversary** who sends inputs and measures how long the
+  answers take, over a network, as many times as they like: forged
+  tags, wrong passwords, chosen points and ciphertexts.
+- **A local, unprivileged adversary** on the same machine, sharing
+  caches and branch predictors with the process: the attacks that
+  follow a secret through a branch or through an address in memory.
+
+Out of scope:
+
+- Physical access: power and electromagnetic analysis, fault
+  injection, cold boot.
+- Speculative execution beyond what branch-free code gives for free.
+  No package has speculation barriers.
+- A process that can read this one's memory, a debugger or a core
+  file. The wipe of docs/secrets.md narrows what such a reader finds,
+  and does not keep it out.
+
+## What is secret
+
+Secret: keys, the nonces that must be (ECDSA's are libcrypto's),
+plaintexts, passwords, and the state derived from them, such as round
+keys, hash states over a key and the limbs of a scalar.
+
+Not secret: lengths (docs/secrets.md, "Secret lengths": a comparison of
+two strings of different lengths answers at once), public keys,
+ciphertexts, tags once computed, signatures, the parameters of a
+password hash, and which of two values a protocol made public.
+
+## The packages
+
+Each package is written in the language or binds the system's
+libcrypto (OpenSSL 3, or a library with its API). For the second kind
+the promises are libcrypto's; the package is the glue, and the glue is
+responsible for what crosses it: freeing each handle once, never
+reading past a buffer libcrypto filled, clearing libcrypto's error
+queue, and refusing what libcrypto would read leniently.
+
+In the language: `aes`, `aesgcm`, `argon2`, `bcrypt`, `blake2`,
+`blake3`, `chacha20`, `chacha20poly1305`, `curve25519`, `ed25519`,
+`hkdf`, `hmac`, `md5`, `mldsa`, `mlkem`, `password`, `pbkdf2`,
+`poly1305`, `scrypt`, `sha1`, `sha256`, `sha3`, `sha512`, `subtle` and
+`x25519`. `aead` is the interface the AEADs share. `rand` reads the
+operating system's generator.
+
+Over libcrypto: `pkey`, the keys and signatures of every algorithm
+libcrypto has, and over it `ecdh`, `ecdsa` and `rsa`; `x509`, whose
+certificates libcrypto parses and verifies; `tls`, which is libssl.
+`md5` and `sha1` are for the formats that still need them, not for new
+designs, and promise nothing about time.
+
+The promises of constant time are made for amd64 and arm64, under both
+backends, at the release level. On wasi a 128-bit multiply is a call
+of a compiler helper and the engine promises nothing about time, so the
+wasi target keeps the checker's rules (docs/secrets.md) and makes no
+promise about the machine.
+
+## The promises of constant time
+
+Each function below says in its doc comment that its time does not
+depend on its secrets. Each is called by the timing tests named, which
+`deox test -ct` times (docs/secrets.md, step 5): Welch's t of the
+times of two classes of input, which fails at |t| above 10.
+`TestCtCoverage` (internal/doc) reads this table: a promise in a doc
+comment that is not here, a row whose function no longer promises,
+and a test that does not exist or does not call the function each
+fail it.
+
+| Package | Function | Timing tests |
+|---|---|---|
+| `crypto/aesgcm` | `open` | `open_refuses_a_forgery_in_the_same_time` |
+| `crypto/aesgcm` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` |
+| `crypto/bcrypt` | `verify` | `verify_takes_the_same_time_whatever_the_password` |
+| `crypto/chacha20poly1305` | `open` | `open_refuses_a_forgery_in_the_same_time` |
+| `crypto/curve25519` | `x25519` | `x25519_takes_the_same_time_whatever_the_scalar`, `x25519_takes_the_same_time_whatever_the_point` |
+| `crypto/curve25519` | `x25519_base` | `x25519_base_takes_the_same_time` |
+| `crypto/curve25519` | `scalar_reduce` | `base_mul_takes_the_same_time`, `scalar_mul_add_takes_the_same_time` |
+| `crypto/curve25519` | `scalar_mul_add` | `scalar_mul_add_takes_the_same_time` |
+| `crypto/curve25519` | `base_mul` | `base_mul_takes_the_same_time` |
+| `crypto/curve25519` | `Scalar.bytes` | `base_mul_takes_the_same_time` |
+| `crypto/curve25519` | `Point.plus` | `plus_takes_the_same_time` |
+| `crypto/curve25519` | `Point.encode` | `base_mul_takes_the_same_time` |
+| `crypto/ed25519` | `public_key` | `public_key_takes_the_same_time` |
+| `crypto/ed25519` | `sign` | `sign_takes_the_same_time_whatever_the_seed`, `sign_takes_the_same_time_whatever_the_message` |
+| `crypto/ed25519` | `Signer.sign` | `a_signer_signs_in_the_same_time_whatever_the_message` |
+| `crypto/hmac` | `verify` | `verify_takes_the_same_time_wherever_the_tag_differs` |
+| `crypto/hmac` | `Mac.verify` | `a_mac_verifies_in_the_same_time_wherever_the_tag_differs` |
+| `crypto/hmac` | `equal` | `equal_takes_the_same_time_wherever_the_tags_differ` |
+| `crypto/password` | `verify` | `argon2id_verifies_in_the_same_time_whatever_the_password`, `scrypt_verifies_in_the_same_time_whatever_the_password`, `bcrypt_verifies_in_the_same_time_whatever_the_password`, `pbkdf2_verifies_in_the_same_time_whatever_the_password` |
+| `crypto/poly1305` | `verify` | `verify_takes_the_same_time` |
+| `crypto/subtle` | `equal` | `equal_takes_the_same_time_wherever_they_differ` |
+| `crypto/x25519` | `public_key` | `public_key_takes_the_same_time` |
+| `crypto/x25519` | `shared` | `shared_takes_the_same_time_whatever_the_secret`, `shared_takes_the_same_time_whatever_the_peer` |
+
+The tests of a comparison take their input through `ct.forged`
+(std/internal/ct): zero bytes give a forgery that is right except in
+its last byte, random bytes one that is wrong from its first, so a
+comparison that stops at the first difference shows. The ciphers whose
+time is a property of the whole package rather than of one function
+have timing tests too: `aes` (the key schedule, a block either way,
+CTR and CBC), `chacha20` (by key and by data), `poly1305.sum`,
+`mlkem`'s decapsulation and `mldsa`'s signing attempt.
+
+What is verified and what is refused is each function's doc comment.
+The AEADs and `hmac` refuse a tag of the wrong length at once, since
+the length is public. `ed25519.verify` follows RFC 8032 without the
+cofactor, with canonical S and encodings and no point of small order.
+`x25519.shared` refuses an all-zero result. `password.verify_within`
+refuses a stored hash that asks for more work than its limits, before
+doing any.
+
+## The evidence
+
+By promise, the timing tests in the table. Beyond them, by kind:
+
+- **Vectors.** Project Wycheproof at commit 65ca4947
+  (`TestWycheproof`, `TestWycheproofPublicKey`, `TestWycheproofMacs`,
+  `TestWycheproofChaCha20Counter`), with `TestWycheproofLedger`
+  listing every file run and every file not run with its reason, 150
+  and 209 at that commit. NIST's ACVP-Server at commit 975de31e
+  (`TestACVP`): 24,181 of 35,043 cases, Monte Carlo tests included,
+  and the reasons for the rest logged per file. All of these are in
+  internal/cgen and run in CI's job that fetches the files.
+- **The machine code.** `TestSecretNoBranch` (internal/cgen) looks for
+  a branch on a secret in the compiled code of the functions it is
+  given (docs/secrets.md). `TestCtValgrind` (internal/testrun) runs the
+  `memcheck_` tests of sixteen packages under Valgrind's Memcheck with
+  the secrets marked undefined, and fails on any branch or address
+  that depends on one: `aes`, `aesgcm`, `blake2`, `blake3`, `chacha20`,
+  `chacha20poly1305`, `ed25519`, `hkdf`, `hmac`, `pbkdf2`, `poly1305`,
+  `sha256`, `sha3`, `sha512`, `subtle` and `x25519`.
+- **Fuzzing.** The `@fuzz` functions in the `fuzz_test.dx` of
+  thirteen packages, with their corpora under `testdata/fuzz`: the
+  parsers of `x509`, `pkey`, `password` and `bcrypt` never panic and
+  refuse what they cannot read; seal then open, and a flipped bit
+  refused, for the AEADs; hashes fed in pieces equal to the hash in
+  one; signatures and key agreement that verify and agree. Seven
+  differential fuzz functions in std/crypto/pkey/differential_test.dx
+  hold the digests, HMAC, HKDF, PBKDF2, the AEADs, X25519 and Ed25519
+  to libcrypto's answers byte for byte.
+- **Where review starts.** The `declassify` calls, where a secret
+  becomes public by design: ten in `curve25519`, eight in `mldsa`,
+  five in `aes` and in `chacha20`, three in `mlkem`, two in
+  `poly1305` and in `x25519`, and one in `ed25519` and in `sha3`. Each
+  is a claim that what it releases is public by the protocol, and is
+  the first thing to read in its package.
+
+## The trust base
+
+- **The C compiler and its flags.** Release builds are `-O2` in both
+  backends. The value barriers of docs/secrets.md (`dx_ct_barrier_*`
+  in `deox_core.h`, and their inline assembly in LLVM IR) keep a
+  compiler from turning a mask back into a branch; no flag does, and
+  a compiler that saw through an empty assembly statement would break
+  them.
+- **The runtime.** `dx_rt_wipe`, which clears the secret aggregates of
+  a scope when it ends, and the barriers. Both are in the runtime's C.
+- **The operating system's generator,** behind `crypto/rand`:
+  `getrandom(2)` on Linux (`/dev/urandom` on a kernel without it),
+  `arc4random_buf` on macOS and the BSDs.
+- **libcrypto and libssl** for `pkey`, `ecdh`, `ecdsa`, `rsa`, `x509`
+  and `tls`: their constant-time code, their parsers and their
+  defaults.
+- **The processor,** for multiplications that take the same time
+  whatever their operands, true of the amd64 and arm64 processors in
+  common use and not of every one.
+
+## The known gaps
+
+- **Scalars on the stack.** The wipe clears aggregates, not scalars:
+  a spilled register can stay in a frame below the caller after a
+  function returns (docs/secrets.md, "Scalars and the stack").
+- **Secrets in vectors.** `chacha20`'s four-block path holds its state
+  in `Simd[u32, 4]`, which has no secret type, so the checker does not
+  follow it there; a `declassify` marks the crossing.
+- **One machine.** The timing figures of docs/assurance.md, step 6,
+  are from one desktop with one backend. GitHub's shared runners are
+  too noisy for `-ct`, and no quiet runner runs it.
+- **What the vectors do not reach.** A length in bits that is not a
+  whole number of bytes (most of ACVP's SHA-3, SHAKE and KMAC cases),
+  Ed448, a GCM tag of 4 bytes, and the large-data tests past the first
+  are not run; `TestWycheproofLedger` lists the Wycheproof files left
+  out and why.
+- **Packages without a timing test** because they promise nothing
+  about time: `argon2`, `scrypt` and `pbkdf2` themselves (their
+  verification is `password.verify`'s), the hashes, `hkdf`, `md5`,
+  `sha1`, and everything over libcrypto.
+- **Fuzzing is weekly and short.** Every pull request runs each
+  corpus with the tests, not a fuzzer. `.github/workflows/fuzz.yml`
+  fuzzes each of std/crypto's fuzz functions for two minutes once a
+  week on one Linux runner, keeping the inputs it finds between runs:
+  far less than OSS-Fuzz would give, and nothing on arm64 or macOS.
+
+## The audit
+
+Commissioning an audit is a scope, a budget and a firm, or one of the
+programmes that pay for audits of open-source code, such as OSTIF and
+the Sovereign Tech Agency. The scope this page proposes:
+
+- the packages written in the language, listed above;
+- the glue of `pkey`, where the language meets libcrypto;
+- `subtle`, and the backends' barriers and `dx_rt_wipe`.
+
+libcrypto and libssl are not in it: they have audits of their own.

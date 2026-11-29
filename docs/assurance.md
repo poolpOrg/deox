@@ -496,13 +496,78 @@ Each step is one pull request, with its tests:
    `@ct_test` for each promise of piece 3, and `TestCtCoverage`.
    Test: `deox test -ct` over std/crypto passing on a quiet machine,
    its figures in the pull request.
+
+   *Done.* `TestCtCoverage` (internal/doc/ct_coverage_test.go) reads
+   the doc comments of every exported function and method under
+   std/crypto through internal/doc. A promise is "constant time",
+   "takes the same time", "in time that does not depend on" or "in
+   time that depends on ... alone", and "not constant time" is not
+   one. Each promise must be called by a `@ct_test` of its package,
+   found by walking the test's body for the call. The fifteen
+   promises this piece names are kept in a list the test also checks,
+   so that rewording one of those doc comments fails rather than
+   dropping its test. The new timing tests are `subtle.equal`, `hmac`'s
+   `verify`, `Mac.verify` and `equal`, the `open` of `aesgcm` (both
+   forms) and `chacha20poly1305` on a forged tag, `bcrypt.verify`,
+   `password.verify` over an Argon2id, a scrypt, a bcrypt and a PBKDF2
+   string, `curve25519`'s `Point.plus` and `ed25519`'s `Signer.sign`.
+   Those of a comparison take their input through `ct.forged` in
+   std/internal/ct: from zero bytes a forgery right but for its last
+   byte, from random bytes one wrong from its first, so that a
+   comparison stopping at the first difference is slower on the first
+   class. The AEADs' `open` now says that a forged tag is refused in
+   time that does not depend on how many of its bytes are right.
+   `deox test -ct DIR/...` did not reach the packages' runs, so it
+   timed nothing: it now gives them `-ct` and `-cttime`, and times one
+   package at a time unless `-p` says otherwise (TestTestTreeTimes).
+   Run as `deox test -ct -cttime=10s std/crypto/...` on an AMD Ryzen
+   AI MAX+ 395 under Linux with GCC 16.2, a desktop with other work
+   on it, all 37 timing tests passed, |t| at most 5.3
+   (`scalar_mul_add`) and 3.6 (`poly1305.verify`), the rest at most 2.0.
+   That is one machine and one backend; a self-hosted quiet runner
+   (the first open question) is still where it should run.
 7. **The threat model page.** `docs/threat-model.md` as above,
    with the evidence of steps 1 to 6 by name, and the audit's scope.
    Test: internal/tutorial over it; `TestCtCoverage` reading its
    table.
+
+   *Done.* docs/threat-model.md has the adversary, what is secret,
+   the packages in the language and over libcrypto with what the glue
+   answers for, the targets the promises hold on, and a table of the
+   23 functions whose doc comments promise constant time with the
+   timing tests that call each. It then gives the evidence by kind:
+   the Wycheproof and ACVP commits and their tests, `TestSecretNoBranch`,
+   `TestCtValgrind` and its sixteen packages, the fuzz and differential
+   fuzz functions, and the `declassify` calls by package. It ends with
+   the trust base, the known gaps (the scalars on the stack first) and
+   the scope it proposes for an audit: the packages in the language,
+   `pkey`'s glue, `subtle`, and the barriers and wipe, not libcrypto.
+   `TestCtCoverage` now reads that table: a promise without a row, a
+   row whose function no longer promises, and a test named that does
+   not exist or does not call the function each fail it. The page is
+   one of internal/tutorial's like every page under docs/. No audit is
+   done or commissioned.
 8. **Scheduled fuzzing**, if the author wants the job: a workflow on
    a schedule that fuzzes each function for a few minutes and keeps
    the corpus between runs. Test: one run, by hand.
+
+   *Done.* .github/workflows/fuzz.yml runs `scripts/test.sh ci-job
+   fuzz` on one `ubuntu-24.04` runner, Mondays at 04:17 UTC, and not
+   on a fork's schedule. The job fuzzes each of the 30 `@fuzz`
+   functions of std/crypto, in thirteen packages, for `FUZZTIME` (two
+   minutes) one after another, goes on past a failure and fails at the
+   end naming each; `FUZZ_PACKAGES` gives it other directories. The
+   inputs that reach new code, under `$DEOX_CACHE/fuzz`, are restored
+   from the Actions cache before a run and saved after it, failed or
+   not, so a run starts where the last stopped. An input that fails is
+   written to its package's `testdata/fuzz` and uploaded as the
+   `fuzz-failures` artifact, to be committed so that the tests run it
+   from then on. At two minutes a function the run is some seventy
+   minutes a week of a public repository's free Linux minutes.
+   `workflow_dispatch` takes the time per function, and a pull request
+   that changes the workflow runs it at ten seconds a function: that
+   was the run by hand, on the pull request of this step, in eleven
+   minutes, each function 1,024 to 308,224 runs and none failing.
 
 ## Open questions
 
