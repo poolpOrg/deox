@@ -2236,7 +2236,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	}
 	fs.prologue = g.replSlot(inst)
 	header := g.signatureC(inst)
-	g.funcs.WriteString(g.cpuBody(inst, header, g.assemble(header, fs, inst.name)))
+	g.funcs.WriteString(g.clonesBody(inst, header, g.cpuBody(inst, header, g.assemble(header, fs, inst.name))))
 }
 
 // endOfValueFn closes the body of a function that has a result and

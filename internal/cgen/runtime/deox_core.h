@@ -135,6 +135,9 @@ enum {
 };
 uint64_t dx_cpu_probe(void);
 uint64_t dx_cpu_word(void);
+#if defined(__x86_64__) && !defined(__TINYC__)
+int dx_cpu_x86_level(const char **lacks);
+#endif
 uint64_t dx_cpu_x86(void);
 uint64_t dx_cpu_arm64_isar0(uint64_t isar0);
 /* The test before a call of a @cpu function from a caller that lacks
