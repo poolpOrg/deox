@@ -51,7 +51,7 @@
     <a class="pcard" href="#sysadmin"><h3>Sysadmins and DevOps</h3><p class="pain"><span>Pain</span>Shell scripts that break on a space in a file name.</p><p class="answer"><span>deox</span>Command literals split when built, pipelines with no shell, and scripts that start in 15 ms.</p></a><a class="pcard" href="#kernel"><h3>Kernel and embedded developers</h3><p class="pain"><span>Pain</span>Bare metal in C, with no safety net.</p><p class="answer"><span>deox</span>Freestanding builds that boot, <code>volatile</code>, atomics and <code>@bits</code> registers, the checks still on.</p></a><a class="pcard" href="#games"><h3>Game, physics and HPC developers</h3><p class="pain"><span>Pain</span>Frame budgets that a collector pause can blow.</p><p class="answer"><span>deox</span>No collector, SIMD vectors, <code>f16</code>, <code>**</code>, units of measure and GPU kernels written in deox.</p></a><a class="pcard" href="#maths"><h3>Mathematicians</h3><p class="pain"><span>Pain</span>Exact arithmetic past 64 bits, in types that read like the maths.</p><p class="answer"><span>deox</span>Big integers, exact rationals, complex numbers, <code>**</code>, and a REPL that runs.</p></a><a class="pcard" href="#web"><h3>Frontend and WebAssembly</h3><p class="pain"><span>Pain</span>The same code on the server and in the page.</p><p class="answer"><span>deox</span>A WebAssembly build, its page, calls both ways with JavaScript, promises, and a typed DOM.</p></a>
   </div>
 
-  <p class="fine">Mobile, desktop GUIs and machine learning have no section yet. What is in: the <code>android</code>, <code>ios</code> and <code>iossimulator</code> targets, and a static or shared library with its C header for an app to call; sample apps are next (<a href="https://github.com/poolpOrg/deox/issues/84">#84</a>). For a GUI, <code>runtime.main_thread</code>, <code>deox build -gui</code>, frameworks and <code>pkg-config</code> packages named in <code>link</code>, <code>ffi.Handle[T]</code> for a C callback's user data, and GTK 4 through <code>import "gtk/gtk.h"</code> with a safe layer in the <a href="https://github.com/poolpOrg/deox-gtk">deox-gtk</a> module, whose sample CI drives under Xvfb (<a href="docs/gui.html">docs/gui.md</a>). For machine learning, <code>std/tensor</code> with <code>f16</code> and <code>bf16</code> elements, and gradients in <code>std/tensor/grad</code>; running a llama model is next (<a href="https://github.com/poolpOrg/deox/issues/86">#86</a>).</p>
+  <p class="fine">Mobile, desktop GUIs and machine learning have no section yet. What is in: the <code>android</code>, <code>ios</code> and <code>iossimulator</code> targets, and a static or shared library with its C header for an app to call; sample apps are next (<a href="https://github.com/poolpOrg/deox/issues/84">#84</a>). For a GUI, <code>runtime.main_thread</code>, <code>deox build -gui</code>, frameworks and <code>pkg-config</code> packages named in <code>link</code>, <code>ffi.Handle[T]</code> for a C callback's user data, and GTK 4 through <code>import "gtk/gtk.h"</code> with a safe layer in the <a href="https://github.com/poolpOrg/deox-gtk">deox-gtk</a> module, whose sample CI drives under Xvfb (<a href="docs/gui.html">docs/gui.md</a>). For machine learning, <code>std/tensor</code> with <code>f16</code> and <code>bf16</code> elements, and gradients in <code>std/tensor/grad</code>, <code>examples/llama</code>, which runs a llama model from its GGUF file, F16 or Q8_0, to the same tokens as llama.cpp, and <code>examples/llamacpp</code>, which runs one through <code>import "llama.h"</code> (<a href="docs/tensors.html">docs/tensors.md, steps 7 and 8</a>).</p>
 </section>
 
 
@@ -161,11 +161,11 @@ spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre cl
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/66">#66</a> HTTP/3 and QPACK over <code>std/net/quic</code>, and QUIC under the simulator.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/66">#66</a> HTTP/3 and QPACK over <code>std/net/quic</code>.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/69">#69</a> gRPC calls that stream, and a generator for proto3 services; unary calls are in the <code>deox-grpc</code> module.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need HTTP/3: <code>std/net/quic</code> dials and listens over UDP, with its handshake, loss recovery and congestion control written in deox, and nothing above it yet (<a href="https://github.com/poolpOrg/deox/issues/66">#66</a>). Or gRPC streaming calls (<a href="https://github.com/poolpOrg/deox/issues/69">#69</a>). Bodies that stream both ways, over HTTP/1.1, HTTP/2 and HTTPS, and <code>std/net/sse</code> are in (<a href="docs/streaming.html">docs/streaming.md</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need HTTP/3: <code>std/net/quic</code> dials and listens over UDP, with its handshake, loss recovery and congestion control written in deox and tested under the simulator, a hundred seeds of lost datagrams and a partition healed, and nothing above it yet (<a href="https://github.com/poolpOrg/deox/issues/66">#66</a>). Or gRPC streaming calls (<a href="https://github.com/poolpOrg/deox/issues/69">#69</a>). Bodies that stream both ways, over HTTP/1.1, HTTP/2 and HTTPS, and <code>std/net/sse</code> are in (<a href="docs/streaming.html">docs/streaming.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/tutorial/11-tasks.html">Tutorial, chapter 11: tasks, channels, select and context</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -328,16 +328,15 @@ fn interest(owed: decimal.Decimal, start: time.Day, end: time.Day) -&gt; Result[
     let yf = daycount.Convention.Act360.fraction(start, end)?
     return Ok(yf.of(owed, 2, decimal.Rounding.HalfEven)?)
 }</pre><p class="src">Source: <a href="docs/business-days.html">docs/business-days.md</a> · <a href="docs/dataframes.html">docs/dataframes.md, step 1</a> · <a href="std/encoding.csv.html">std/encoding/csv</a></p></li>
+<li class="claim"><h4>Money written as it reads.</h4><p>A literal of a <code>Decimal</code> is exact, its digits and scale as written, and converted when the program is built: <code>19.99</code> is 1999 at scale 2, and one of 39 digits is a build error at the literal.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">// A literal is exact: 19.99 is 1999 at scale 2, and the 3 of mul(3)
+// is a Decimal too. No operator: add and mul return a Result.
+fn order() -&gt; Result[decimal.Decimal, Error] {
+    let price: decimal.Decimal = 19.99
+    let fee: decimal.Decimal = 2.50
+    return Ok(price.mul(3)?.add(fee)?)
+}</pre><p class="src">Source: <a href="docs/literals.html#how-it-would-be-built">docs/literals.md, step 6</a> · <a href="std/math.decimal.html">std/math/decimal</a></p></li>
 <li class="claim"><h4>Integers of any size.</h4><p><code>math/bigint</code>, checked against Python's integers.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">let big = bigint.parse(&quot;123456789012345678901234567890&quot;)?.pow(3)</pre><p class="src">Source: <a href="std/math.bigint.html">std/math/bigint</a> · <a href="docs/implementation.html#the-repository">implementation notes, bigint</a></p></li>
   </ul>
-  <h3 class="ph">On the roadmap</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Exact literals for decimals and big integers. The conversion at build time is in, and a literal beside a value in an operator takes its type; <code>Decimal</code> and <code>bigint.Int</code> have no <code>from_literal</code> yet.</li>
-  </ul>
-  <div class="proposed"><p class="out-label">Proposed syntax, from <code>docs/literals.md</code> (<a href="https://github.com/poolpOrg/deox/issues/10">#10</a>). A sketch, not a decision; the conversion is built, and <code>Decimal</code> does not take it yet:</p><pre class="code" data-lang="dx">let price: decimal.Decimal = 19.99                // coefficient 1999, scale 2: exact
-let fee: decimal.Decimal = 2.50                   // scale 2, prints 2.50
-let limit: decimal.Decimal = 1_000_000            // an integer is a decimal too
-let total = price.mul(fee)?                       // no operator: add and mul return a Result</pre></div>
   <p class="fine">Dataframes are in: <code>std/frame</code> has typed columns, exact <code>Decimal</code> kernels, <code>sort</code>, <code>group_by</code> and <code>join</code>, and reads and writes CSV and Parquet (<a href="docs/dataframes.html">docs/dataframes.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="std/math.decimal.html">std/math/decimal, or <code>deox doc math/decimal</code></a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
@@ -386,22 +385,30 @@ fn describe_Token(v: Token) -&gt; string {
     }
     return out
 }</pre><p class="src">Source: <a href="docs/reflection.html">docs/reflection.md</a> · <a href="README.html#commands">README, deox expand</a></p></li>
-<li class="claim"><h4>Parsers from a grammar.</h4><p><code>std/peg</code> compiles a parsing expression grammar when the program runs and gives a tree. A rule used and not defined, a repetition of what can match nothing, and left recursion are refused, each with a message that says the fix, and <code>peg.decode[T]</code> reads a tree into structs and enums.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/tools.dx">// A grammar is a string, compiled when the program runs; left
+<li class="claim"><h4>Parsers from a grammar.</h4><p><code>std/peg</code> compiles a parsing expression grammar and gives a tree. A rule used and not defined, a repetition of what can match nothing, and left recursion are refused, each with a message that says the fix, and <code>peg.decode[T]</code> reads a tree into structs and enums. Compiled in a <code>const</code>, the grammar is static data, its mistakes are build errors, and <code>peg.check[T]</code> holds a type to its rule.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/tools.dx">// A grammar is a string, compiled when the program runs; left
 // recursion is refused with the path of calls that makes it.
 fn sums(text: string) -&gt; Result[size, Error] {
     let g = peg.compile(&quot;Sum &lt;- Num (&#x27;+&#x27; Num)*\nNum &lt;- [0-9]+&quot;)?
     let t = g.parse(text)?
     return Ok(t.len())
-}</pre><p class="src">Source: <a href="docs/parsers.html">docs/parsers.md, steps 1 and 2</a> · <a href="std/peg.html">std/peg</a></p></li>
+}</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/tools.dx">// At build time: a mistake in the grammar is a build error, and check
+// holds Num&#x27;s fields to the labels its rule gives.
+const adder = peg.must(&quot;Sum &lt;- Num (&#x27;+&#x27; Num)*\nNum &lt;- digits:[0-9]+&quot;)
+
+struct Num {
+    pub digits: string
+}
+
+const _ = peg.check[Num](adder, &quot;Num&quot;)</pre><p class="src">Source: <a href="docs/parsers.html">docs/parsers.md, steps 1 to 3</a> · <a href="std/peg.html">std/peg</a></p></li>
 <li class="claim"><h4>Worked examples to read.</h4><p>A Lisp with closures, a Pratt calculator, an assembler and its virtual machine, regular expressions on a Pike VM, and a CHIP-8 emulator.</p><pre class="code sh"><span class="p">$</span> deox run examples/lisp.dx</pre><p class="src">Source: <a href="examples/lisp.dx.html">lisp.dx</a> · <a href="examples/calc.dx.html">calc.dx</a> · <a href="examples/asm.dx.html">asm.dx</a> · <a href="examples/rx.dx.html">rx.dx</a> · <a href="examples/chip8.dx.html">chip8.dx</a></p></li>
 <li class="claim"><h4>Material to teach from.</h4><p>A tutorial and four pages of equivalents, for readers of Go, Rust, Python and C.</p><p class="figure"><b>14</b> tutorial chapters, <b>4</b> from-X pages.</p><p class="src">Source: <a href="docs/tutorial/README.html">docs/tutorial</a> · <a href="docs/from-go.html">Go</a> · <a href="docs/from-rust.html">Rust</a> · <a href="docs/from-python.html">Python</a> · <a href="docs/from-c.html">C</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/76">#76</a> Grammars compiled at build time, an error in one a build error, and a form for operators by precedence.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/76">#76</a> A form for operators by precedence, a small language built on a grammar as an example, and its JSON grammar timed against <code>std/encoding/json</code>.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you want macros: there are none, and reflection does not write new declarations; <a href="docs/parsers.html">docs/parsers.md</a> says what stands in their place. Or a grammar checked at build time: <code>std/peg</code> compiles it when the program runs (<a href="https://github.com/poolpOrg/deox/issues/76">#76</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you want macros: there are none, and reflection does not write new declarations; <a href="docs/parsers.html">docs/parsers.md</a> says what stands in their place.</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/lisp.dx.html">examples/lisp.dx: a small Lisp, with the cycles its closures make</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -551,16 +558,31 @@ fn halve(x: f16) -&gt; f16 {
     return x * 0.5
 }</pre><p class="src">Source: <a href="docs/f16.html">docs/f16.md, step 1</a></p></li>
 <li class="claim"><h4>The GPU and C frameworks, through the FFI.</h4><p><code>import "vulkan/vulkan.h"</code> is a package as any header is: a test runs a compute shader that adds two buffers, on Mesa's software Vulkan in CI. Umbrella headers such as <code>SDL3/SDL.h</code> bind their directory, a C union is its bytes, and a macro is read as the preprocessor expands it. <code>runtime.main_thread</code> runs code on the process's first thread, which windowing libraries ask for.</p><p class="src">Source: <a href="docs/gpu.html">docs/gpu.md, step 1</a> · <a href="docs/games.html">docs/games.md, step 1</a> · <a href="docs/gui.html">docs/gui.md, step 1</a></p></li>
+<li class="claim"><h4>GPU kernels written in deox.</h4><p>A <code>@kernel</code> function is compiled to SPIR-V and run on a Vulkan device, or on <code>gpu.cpu()</code> as the reference. Workgroups share memory and wait at barriers, and the checker refuses a barrier that some invocation could miss and a write to the tile at another invocation's place.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// A kernel in groups of 64 that share a tile: each sums[i] is the
+// total of its group. The checker makes every invocation reach each
+// barrier, and each write the tile at its own index.
+@kernel(workgroup: 64)
+fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+    let l = gpu.local_index()
+    tile[l] = if i &lt; xs.len() { xs[i] } else { 0.0 }
+    gpu.barrier()
+    for step in 0..6 {
+        let half: size = 32 &gt;&gt; step
+        if l &lt; half { tile[l] = tile[l] + tile[l + half] }
+        gpu.barrier()
+    }
+    if i &lt; sums.len() { sums[i] = tile[0] }
+}</pre><p class="figure">A 1024 by 1024 <code>f32</code> product in tiles of 16 by 16: 12 ms on a Radeon 8060S, 252 ms for std/tensor's <code>Simd</code> kernel on the processor beside it.</p><p class="src">Source: <a href="docs/gpu.html#how-it-would-be-built">docs/gpu.md, steps 2 to 7</a> · <a href="bench/RESULTS.html#2026-11-29-a-matrix-product-on-a-gpu-through-workgroups">bench/RESULTS.md, a matrix product on a GPU</a></p></li>
 <li class="claim"><h4>Units of measure.</h4><p>Metres and seconds are part of the type, checked when built and gone at run time; dividing one by the other gives <code>m / s</code>.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">fn speed(d: f64[m], t: f64[s]) -&gt; f64[m / s] {
     return d / t
 }</pre><p class="src">Source: <a href="docs/units.html">docs/units.md</a></p></li>
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/78">#78</a> Workgroups and shared memory in GPU kernels, MoltenVK on macOS, and CUDA.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/78">#78</a> GPU kernels on macOS through MoltenVK, and on CUDA.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> your GPU kernels need workgroups or shared memory, or run on a Mac: a <code>@kernel</code> function is compiled to SPIR-V and run on a Vulkan device, one invocation per element (<a href="https://github.com/poolpOrg/deox/issues/78">#78</a>). <code>examples/grid</code>, a small game on SDL3, is played by CI without a screen (<a href="docs/games.html">docs/games.md</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> your GPU kernels run on a Mac or need CUDA: a <code>@kernel</code> function runs on a Vulkan device (<a href="https://github.com/poolpOrg/deox/issues/78">#78</a>). <code>examples/grid</code>, a small game on SDL3, is played by CI without a screen (<a href="docs/games.html">docs/games.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/from-c.html">docs/from-c.md</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -573,16 +595,18 @@ fn halve(x: f16) -&gt; f16 {
   <ul class="claims">
 <li class="claim"><h4>Integers of any size.</h4><p><code>math/bigint</code> has the arithmetic, modular powers and a primality test.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">let p = bigint.parse(&quot;57896044618658097711785492504343953926634992332820282019728792003956564819949&quot;)?
 print(f&quot;{p.is_prime()}&quot;)  // 2^255 - 19</pre><p class="src">Source: <a href="std/math.bigint.html">std/math/bigint</a></p></li>
-<li class="claim"><h4>Exact rationals.</h4><p><code>math/rational</code> is a fraction over big integers, always in lowest terms, with the operators of a number, and checked against Python's <code>fractions</code>.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// Exact: + calls Rational&#x27;s add, and 1/3 + 1/6 is 1/2.
-fn thirds() -&gt; Result[rational.Rational, Error] {
-    return Ok(rational.parse(&quot;1/3&quot;)? + rational.parse(&quot;1/6&quot;)?)
-}</pre><p class="src">Source: <a href="std/math.rational.html">std/math/rational</a> · <a href="docs/rational-complex.html">docs/rational-complex.md, step 1</a></p></li>
-<li class="claim"><h4>Literals of your own number types.</h4><p>A type with a <code>from_literal</code> takes a literal as written, converted exactly when the program is built, and a literal beside one of its values in an operator takes the type too.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// A literal takes the type beside it, converted when the program is
-// built: big * 3 is big.mul(3), and big == 0 is big.equals(0).
-fn huge() -&gt; bool {
-    let big: Big = 1 &lt;&lt; 200
-    return big * 3 == 0
-}</pre><p class="src">Source: <a href="SPEC.html#42-literals">SPEC §4.2</a> · <a href="docs/literals.html#how-it-would-be-built">docs/literals.md, steps 1 to 5</a></p></li>
+<li class="claim"><h4>Exact rationals.</h4><p><code>math/rational</code> is a fraction over big integers, always in lowest terms, with the operators of a number, and checked against Python's <code>fractions</code>.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// Exact: 1/3 is a third, converted when the program is built, and
+// the 2 in r * 2 is a Rational too.
+fn thirds() -&gt; bool {
+    let r: rational.Rational = 1 / 3
+    return r * 2 + r == 1
+}</pre><p class="src">Source: <a href="std/math.rational.html">std/math/rational</a> · <a href="docs/rational-complex.html">docs/rational-complex.md, steps 1 and 4</a></p></li>
+<li class="claim"><h4>Numbers written as numbers.</h4><p>A big integer, a rational, a decimal or a complex number takes a literal as written, converted exactly when the program is built, and a literal beside one of its values in an operator takes its type. A type of your own does the same with a <code>from_literal</code>.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// Big integers and complex numbers are written as numbers too.
+fn literals() -&gt; bool {
+    let p: bigint.Int = (1 &lt;&lt; 255) - 19
+    let z: complex.Complex[f64] = 2.5
+    return p.is_prime() &amp;&amp; z * z + 1 == 7.25
+}</pre><p class="src">Source: <a href="SPEC.html#42-literals">SPEC §4.2</a> · <a href="docs/literals.html">docs/literals.md</a> · <a href="docs/rational-complex.html#how-it-would-be-built">docs/rational-complex.md, step 6</a></p></li>
 <li class="claim"><h4>Code over any number.</h4><p>A function or a type can take any number type as a parameter, built once for each.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// A type parameter bounded by numeric is a number: T() is its zero.
 fn total[T: numeric](xs: []T) -&gt; T {
     let mut s = T()
@@ -597,13 +621,8 @@ deox&gt; let a = area(2.0)
 a: f64 = 12.5664</pre><p class="src">Source: <a href="docs/repl.html">docs/repl.md</a> · <a href="editors/jupyter/README.html">the Jupyter kernel</a></p></li>
 <li class="claim"><h4>Complex numbers, and algebra over a field.</h4><p><code>math/complex</code> is <code>Complex[T]</code> over any number type, with <code>/</code>, <code>abs</code>, <code>arg</code> and <code>polar</code> on floats, its <code>tan</code> and <code>tanh</code> within 3 ulps of Python's. <code>**</code> raises to a power, and the <code>ring</code> and <code>field</code> bounds let one Gaussian elimination solve over rationals and floats alike.</p><p class="src">Source: <a href="docs/rational-complex.html">docs/rational-complex.md</a> · <a href="docs/operators.html">docs/operators.md</a></p></li>
   </ul>
-  <h3 class="ph">On the roadmap</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/10">#10</a> Literals for the standard library's numbers: <code>Rational</code>'s <code>from_literal</code> is refused when the program is built, and <code>bigint.Int</code> has none yet.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/81">#81</a> Complex literals.</li>
-  </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need the standard library's numbers written as literals: a type of your own takes <code>1 &lt;&lt; 200</code> and <code>big * 3</code>, but <code>let x: Rational = 1/3</code> is refused today (<a href="https://github.com/poolpOrg/deox/issues/10">#10</a>). The REPL has not been run on Windows yet.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need symbolic maths: there is no computer algebra system. The REPL has not been run on Windows yet.</p>
   <p class="starthere"><b>Start here:</b> <a href="std/math.bigint.html">std/math/bigint</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>

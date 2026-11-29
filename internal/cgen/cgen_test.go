@@ -1531,6 +1531,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "18 operations, 512 pairs: 0 differ\n",
 		},
 		{
+			file:    "workgroups.dx",
+			dir:     "../gpugen/testdata",
+			vulkan:  true,
+			wantOut: "reduce: 64 groups of 64, 0 differ\nmatmul: 64 by 64 in tiles of 16, 0 differ\ngpu: run's kernel runs in workgroups of 64, and 100 invocations are not a whole number of them: round n up to a multiple of 64, and have the invocations past the end do nothing but reach the barriers\n",
+		},
+		{
 			file:    "integers.dx",
 			dir:     "../gpugen/testdata",
 			vulkan:  true,
