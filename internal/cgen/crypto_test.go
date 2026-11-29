@@ -404,6 +404,7 @@ var wyCipherFiles = []struct {
 	{"xchacha20_poly1305_test.json", "xchacha20poly1305", "seal", "open"},
 	{"aes_gcm_test.json", "aesgcm", "seal", "open"},
 	{"aes_cbc_pkcs5_test.json", "aescbc", "encrypt", "decrypt"},
+	{"aes_gcm_siv_test.json", "aesgcmsiv", "seal", "open"},
 }
 
 // TestWycheproof runs the whole of Project Wycheproof's files for the

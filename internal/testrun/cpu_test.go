@@ -154,6 +154,7 @@ var cpuKernels = []struct {
 	{"crypto/sha3", []string{"", "-sha3", "none"}},
 	{"crypto/aes", []string{"", "-aes", "none"}},
 	{"crypto/internal/polyval", []string{"", "-clmul", "none"}},
+	{"crypto/aesgcmsiv", []string{"", "-clmul", "-aes", "none"}},
 	{"crypto/aesgcm", []string{"", "-aes", "-clmul", "-aes,-clmul"}},
 }
 

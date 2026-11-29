@@ -9,6 +9,7 @@
 //   ALGORITHM OPERATION KEY NONCE AAD DATA
 //
 //   chacha20poly1305 | xchacha20poly1305 | aesgcm    seal | open
+//   aesgcmsiv                                        seal | open
 //   aesctr                                           xor     NONCE is the counter block
 //   aescbc                                           encrypt | decrypt
 //   chacha20 | xchacha20                             xor     AAD is the first block's number
@@ -22,6 +23,7 @@
 import "crypto/aead"
 import "crypto/aes"
 import "crypto/aesgcm"
+import "crypto/aesgcmsiv"
 import "crypto/chacha20"
 import "crypto/chacha20poly1305"
 import "encoding/hex"
@@ -72,6 +74,8 @@ fn aes_answer(r: Result[string, aes.Error]) -> string {
 // package's functions take more.
 fn through_value(alg: string, key: string, nonce: string) -> Option[aead.Aead] {
     if alg == "chacha20poly1305" { return Some(chacha20poly1305.algorithm()) }
+    if alg == "aesgcmsiv" && key.len() == 32 && nonce.len() == aesgcmsiv.nonce_size { return Some(aesgcmsiv.algorithm()) }
+    if alg == "aesgcmsiv" && key.len() == 16 && nonce.len() == aesgcmsiv.nonce_size { return Some(aesgcmsiv.algorithm128()) }
     if alg == "xchacha20poly1305" { return Some(chacha20poly1305.algorithm_x()) }
     if alg != "aesgcm" || nonce.len() != aesgcm.nonce_size { return None }
     if key.len() == 32 { return Some(aesgcm.algorithm()) }
@@ -86,6 +90,8 @@ fn run_aead(alg: string, op: string, key: string, nonce: string, aad: string, da
         if sealing { chacha20poly1305.seal(key, nonce, data, aad) } else { chacha20poly1305.open(key, nonce, data, aad) }
     } else if alg == "xchacha20poly1305" {
         if sealing { chacha20poly1305.seal_x(key, nonce, data, aad) } else { chacha20poly1305.open_x(key, nonce, data, aad) }
+    } else if alg == "aesgcmsiv" {
+        if sealing { aesgcmsiv.seal(key, nonce, data, aad) } else { aesgcmsiv.open(key, nonce, data, aad) }
     } else {
         if sealing { aesgcm.seal(key, nonce, data, aad) } else { aesgcm.open(key, nonce, data, aad) }
     }
@@ -164,7 +170,7 @@ fn run(line: string) -> Result[string, string] {
     let nonce = field(f.get(3) or "")?
     let aad = field(f.get(4) or "")?
     let data = field(f.get(5) or "")?
-    if alg == "chacha20poly1305" || alg == "xchacha20poly1305" || alg == "aesgcm" {
+    if alg == "chacha20poly1305" || alg == "xchacha20poly1305" || alg == "aesgcm" || alg == "aesgcmsiv" {
         return run_aead(alg, op, key, nonce, aad, data)
     }
     if alg == "aesctr" && op == "xor" { return Ok(aes_answer(aes.ctr(key, nonce, data))) }
