@@ -740,6 +740,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		} else {
 			body = "return __builtin_sqrt(p_x);"
 		}
+	case "gpu..local_index", "gpu..group_index":
+		// Written where they are called, from the kernel's index
+		// (kernel.go); the functions themselves are never called.
+		body = "abort();"
+	case "gpu..barrier":
+		body = "dx_gpu_barrier();"
 	case "gpu.Device.run":
 		// Each call is a dispatch emitted where it is written
 		// (kernel.go); the function itself is never called.

@@ -687,6 +687,13 @@ func (p *Parser) parseParam() *ast.Param {
 	prm.Name = p.expectIdent()
 	p.expect(token.COLON)
 	prm.Mode = p.parseMode()
+	if prm.Mode == ast.Borrow && p.is(token.IDENT) && p.tok.Lit == "shared" && p.peek(1).Kind == token.LBRACK {
+		// tile: shared [N]T, a kernel's workgroup memory: shared is a
+		// word only here, before an array type.
+		p.next()
+		prm.Mode = ast.Mut
+		prm.Shared = true
+	}
 	if p.is(token.DOTDOT) {
 		// xs: ..T, the variadic part of a function of this language.
 		p.next()

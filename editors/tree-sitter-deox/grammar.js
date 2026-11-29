@@ -282,11 +282,15 @@ module.exports = grammar({
     parameter: $ => seq(
       field('name', $.identifier),
       ':',
-      optional($.mode),
+      optional(choice($.mode, $.shared_mode)),
       optional($.variadic_modifier),
       field('type', $._type),
       optional(seq('=', field('default', $._expression))),
     ),
+
+    // tile: shared [N]T, a kernel's workgroup memory; shared is a word
+    // only there.
+    shared_mode: _ => 'shared',
 
     variadic_modifier: _ => '..',
 
