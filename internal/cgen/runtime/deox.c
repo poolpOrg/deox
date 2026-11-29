@@ -497,6 +497,79 @@ __attribute__((format(printf, 1, 2))) static void dx_sim_log_fault(const char *f
  * every run. A child process is foreign code too, by its command. Under
  * DEOX_SCHED_STRICT the first of either ends the run. */
 #define DX_SIM_FFI_SHOWN 10
+#if defined(_WIN32)
+/* Windows has no dladdr: the tables of the module do its work. mingw
+ * links a C function declared without dllimport, as cgen declares
+ * them, to a stub in the program, jmp *slot, where slot is an entry of
+ * the program's import address table and the import table names it.
+ * A function reached any other way is named by the export table of
+ * the module it is in, else by its offset there. */
+static const IMAGE_DATA_DIRECTORY *dx_sim_pe_dir(const unsigned char *base, int which) {
+	const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)base;
+	if (dos->e_magic != IMAGE_DOS_SIGNATURE) return NULL;
+	const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+	if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.NumberOfRvaAndSizes <= (DWORD)which) return NULL;
+	const IMAGE_DATA_DIRECTORY *d = &nt->OptionalHeader.DataDirectory[which];
+	return d->VirtualAddress == 0 ? NULL : d;
+}
+
+static const char *dx_sim_pe_import(const unsigned char *base, const void *slot) {
+	const IMAGE_DATA_DIRECTORY *d = dx_sim_pe_dir(base, IMAGE_DIRECTORY_ENTRY_IMPORT);
+	if (d == NULL) return NULL;
+	for (const IMAGE_IMPORT_DESCRIPTOR *imp = (const IMAGE_IMPORT_DESCRIPTOR *)(base + d->VirtualAddress); imp->Name != 0; imp++) {
+		if (imp->FirstThunk == 0 || imp->OriginalFirstThunk == 0) continue;
+		const IMAGE_THUNK_DATA *iat = (const IMAGE_THUNK_DATA *)(base + imp->FirstThunk);
+		const IMAGE_THUNK_DATA *names = (const IMAGE_THUNK_DATA *)(base + imp->OriginalFirstThunk);
+		for (; names->u1.AddressOfData != 0; iat++, names++) {
+			if ((const void *)iat != slot) continue;
+			if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) return NULL;
+			return (const char *)((const IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData))->Name;
+		}
+	}
+	return NULL;
+}
+
+static const char *dx_sim_pe_export(const unsigned char *base, const void *fp) {
+	const IMAGE_DATA_DIRECTORY *d = dx_sim_pe_dir(base, IMAGE_DIRECTORY_ENTRY_EXPORT);
+	if (d == NULL) return NULL;
+	const IMAGE_EXPORT_DIRECTORY *ex = (const IMAGE_EXPORT_DIRECTORY *)(base + d->VirtualAddress);
+	const DWORD *funcs = (const DWORD *)(base + ex->AddressOfFunctions);
+	const DWORD *names = (const DWORD *)(base + ex->AddressOfNames);
+	const WORD *ords = (const WORD *)(base + ex->AddressOfNameOrdinals);
+	for (DWORD i = 0; i < ex->NumberOfNames; i++)
+		if (ords[i] < ex->NumberOfFunctions && (const void *)(base + funcs[ords[i]]) == fp) return (const char *)(base + names[i]);
+	return NULL;
+}
+
+static const unsigned char *dx_sim_pe_module(const void *p) {
+	HMODULE m;
+	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)(uintptr_t)p, &m)) return NULL;
+	return (const unsigned char *)m;
+}
+
+static void dx_sim_pe_name(const void *fp, char *name, size_t n) {
+	const unsigned char *base;
+#if defined(__x86_64__)
+	const unsigned char *code = fp;
+	if (code[0] == 0xff && code[1] == 0x25 && (base = dx_sim_pe_module(fp)) != NULL) {
+		int32_t rel;
+		memcpy(&rel, code + 2, sizeof rel);
+		const void *slot = code + 6 + rel;
+		const char *s = dx_sim_pe_import(base, slot);
+		if (s != NULL) {
+			snprintf(name, n, "%s", s);
+			return;
+		}
+		fp = *(void *const *)slot;
+	}
+#endif
+	if ((base = dx_sim_pe_module(fp)) == NULL) return;
+	const char *s = dx_sim_pe_export(base, fp);
+	if (s != NULL) snprintf(name, n, "%s", s);
+	else snprintf(name, n, "the C function at +0x%llx", (unsigned long long)((uintptr_t)fp - (uintptr_t)base));
+}
+#endif
+
 static void dx_sim_foreign_at(const void *fp, const char *what) {
 	for (int i = 0; i < dx_sim.nffi; i++) {
 		if (fp != NULL ? dx_sim.ffi[i].fp == fp : dx_sim.ffi[i].fp == NULL && strcmp(dx_sim.ffi[i].name, what) == 0) {
@@ -515,6 +588,8 @@ static void dx_sim_foreign_at(const void *fp, const char *what) {
 			if (info.dli_sname != NULL) snprintf(name, sizeof name, "%s", info.dli_sname);
 			else if (info.dli_fbase != NULL) snprintf(name, sizeof name, "the C function at +0x%llx", (unsigned long long)((uintptr_t)fp - (uintptr_t)info.dli_fbase));
 		}
+#else
+		dx_sim_pe_name(fp, name, sizeof name);
 #endif
 	}
 	if (dx_sim.strict) {
