@@ -1,0 +1,80 @@
+// GHASH on the CPU's carry-less multiplication (PCLMULQDQ), docs/
+// hwcrypto.md, step 6. The 256-bit product of two blocks is four
+// 64-bit carry-less products, and the shift and the reduction after it
+// are mix's own (aesgcm.dx), so the state is the portable code's to
+// the bit. Four blocks are multiplied by H^4, H^3, H^2 and H, their
+// products added, and reduced once.
+import "encoding/binary"
+import "internal/cpu"
+
+// Whether the CPU has the carry-less multiplication.
+fn clmul_hw() -> bool {
+    return cpu.clmul()
+}
+
+// The powers H, H^2, H^3 and H^4, each as a vector of its low and high
+// words, for ghash_hw.
+fn powers(h1: u64, h0: u64) -> [4]Simd[u64, 2] {
+    let mut p = [4]Simd[u64, 2]{}
+    if cpu.clmul() { powers_clmul(h1, h0, &p) }
+    return p
+}
+
+// The whole blocks of data from at on, n of them, folded into y.
+fn ghash_hw(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: size, n: size) {
+    if cpu.clmul() { ghash_clmul(p, &y, data, at, n) }
+}
+
+@cpu("clmul") fn powers_clmul(h1: u64, h0: u64, p: mut [4]Simd[u64, 2]) {
+    let h: Simd[u64, 2] = [h0, h1]
+    p[0] = h
+    for i in 1..4 as size {
+        let mut lo: Simd[u64, 2] = [0, 0]
+        let mut mid: Simd[u64, 2] = [0, 0]
+        let mut hi: Simd[u64, 2] = [0, 0]
+        product(p[i - 1], h, &lo, &mid, &hi)
+        let mut r: [2]u64 = [0, 0]
+        reduce(&r, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
+        p[i] = [r[0], r[1]]
+    }
+}
+
+// a times b, added into lo, mid and hi: the products of the low words,
+// of the low and high words both ways, and of the high words.
+@cpu("clmul") fn product(a: Simd[u64, 2], b: Simd[u64, 2], lo: mut Simd[u64, 2], mid: mut Simd[u64, 2], hi: mut Simd[u64, 2]) {
+    lo = lo ^ cpu.clmul64(a, b, 0x00)
+    mid = mid ^ cpu.clmul64(a, b, 0x01) ^ cpu.clmul64(a, b, 0x10)
+    hi = hi ^ cpu.clmul64(a, b, 0x11)
+}
+
+@cpu("clmul") fn ghash_clmul(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: size, n: size) {
+    let mut i: size = 0
+    let mut off = at
+    while n - i >= 4 {
+        let mut lo: Simd[u64, 2] = [0, 0]
+        let mut mid: Simd[u64, 2] = [0, 0]
+        let mut hi: Simd[u64, 2] = [0, 0]
+        for k in 0..4 as size {
+            let b = off + 16 * k
+            let mut x: Simd[u64, 2] = [binary.u64_be(data, b + 8), binary.u64_be(data, b)]
+            if k == 0 {
+                let s: Simd[u64, 2] = [y[0], y[1]]
+                x = x ^ s
+            }
+            product(x, p[3 - k], &lo, &mid, &hi)
+        }
+        reduce(&y, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
+        i += 4
+        off += 64
+    }
+    while i < n {
+        let mut lo: Simd[u64, 2] = [0, 0]
+        let mut mid: Simd[u64, 2] = [0, 0]
+        let mut hi: Simd[u64, 2] = [0, 0]
+        let x: Simd[u64, 2] = [binary.u64_be(data, off + 8) ^ y[0], binary.u64_be(data, off) ^ y[1]]
+        product(x, p[0], &lo, &mid, &hi)
+        reduce(&y, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
+        i += 1
+        off += 16
+    }
+}
