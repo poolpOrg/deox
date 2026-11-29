@@ -1,0 +1,159 @@
+import "io"
+import "math/decimal"
+import "time"
+
+struct Sink {
+    sb: strbuf
+}
+
+fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
+    s.sb.push(data)
+    return Ok(())
+}
+
+struct Ledger {
+    pub account: string
+    pub qty: Option[i64]
+    pub price: decimal.Decimal
+    pub rate: Option[f64]
+    pub ok: Option[bool]
+    pub at: Option[time.Date]
+}
+
+fn ledger() -> List[Ledger] {
+    let mut out = List[Ledger]()
+    out.push(Ledger{ account: "Smith, J.", qty: Some(3), price: dec("19.99"), rate: Some(0.1 + 0.2), ok: Some(true), at: Some(time.datetime(2026, 11, 28, 12, 34, 56)) })
+    out.push(Ledger{ account: "say \"hi\"\nthere", qty: None, price: dec("-0.5"), rate: Some(1e300), ok: None, at: Some(time.date(1999, 12, 31)) })
+    out.push(Ledger{ account: "été", qty: Some(-9000000000), price: dec("1000000"), rate: None, ok: Some(false), at: None })
+    out.push(Ledger{ account: " x", qty: Some(0), price: dec("0.001"), rate: Some(-1.0 / 3.0), ok: Some(true), at: Some(time.from_unix_nanos(1)) })
+    return out
+}
+
+@test fn round_trips_through_csv() -> Result[(), Error] {
+    let rows = ledger()
+    let f = from_rows[Ledger](rows)?
+    let text = f.to_csv()
+    let mut sink = Sink{ sb: strbuf() }
+    f.write_csv(&sink)?
+    assert(sink.sb.copy().into_string() == text, "write_csv writes to_csv")
+    let g = read_csv(io.string_reader(text), schema[Ledger]())?
+    let back = g.rows[Ledger]()?
+    assert(back.len() == rows.len(), f"{back.len()} rows")
+    for i in 0..rows.len() {
+        let a = rows[i]
+        let b = back[i]
+        assert(a.account == b.account && a.qty == b.qty && a.ok == b.ok, f"row {i}: {b.account}")
+        assert(a.price.equals(b.price), f"row {i}: {b.price}")
+        let same_rate = match (a.rate, b.rate) {
+            (Some(x), Some(y)) => f64.to_bits(x) == f64.to_bits(y)
+            (None, None)       => true
+            _                  => false
+        }
+        assert(same_rate, f"row {i}: the rate to the last bit")
+        let same_at = match (a.at, b.at) {
+            (Some(x), Some(y)) => x.equals(y)
+            (None, None)       => true
+            _                  => false
+        }
+        assert(same_at, f"row {i}: the instant")
+    }
+    // The scale of the column is the largest of its values.
+    assert(dec_scale(g.column("price")?.kind()) == 3, "price at scale 3")
+    // Columns the schema does not name are left out, in its order.
+    let mut fields = List[Field]()
+    fields.push(Field{ name: "qty", kind: Type.I64 })
+    fields.push(Field{ name: "account", kind: Type.Str })
+    let h = read_csv(io.string_reader(text), fields)?
+    assert(h.width() == 2 && h.columns()[0] == "qty" && h.column("qty")?.null(1), "a schema of two columns")
+    return Ok(())
+}
+
+@test fn inference_on_each_kind() -> Result[(), Error] {
+    let text = "i,d,m,f,e,b,s,n,bi,z\n1,19.99,1,1e3,inf,true,EUR,,true,0.10\n-2,0.5,2.250,2.5,nan,FALSE,,,1,1.5\n3,,7,,-1E-2,,x,,,\n"
+    let f = read_csv_infer(io.string_reader(text))?
+    let want: [10]string = [
+        "i64",
+        "decimal[38,2]",
+        "decimal[38,3]",
+        "f64",
+        "f64",
+        "bool",
+        "str",
+        "str",
+        "str",
+        "decimal[38,2]",
+    ]
+    for k in 0..10 as size {
+        assert(f.cols[k].kind().name() == want[k], f"column {f.cols[k].name()} is {f.cols[k].kind().name()} where {want[k]}")
+    }
+    assert(f.height() == 3, "three rows")
+    assert(f.column("d")?.dval(0)?.format() == "19.99" && f.column("d")?.dval(1)?.format() == "0.50" && f.column("d")?.null(2), "a decimal column")
+    assert(f.column("m")?.dval(0)?.format() == "1.000", "integers in a decimal column")
+    assert(f.column("f")?.fval(0) == 1000.0 && f.column("e")?.fval(2) == -0.01, "floats")
+    assert(f.column("b")?.bval(0) && !f.column("b")?.bval(1), "bools")
+    assert(f.column("s")?.null(1) && f.column("n")?.null_count() == 3, "empty fields are nulls")
+    // Money is never read as a float.
+    let money = read_csv_infer(io.string_reader("amount\n0.10\n0.20\n"))?
+    let sum = money.project([col("amount") + col("amount")])?
+    assert(sum.cols[0].dval(0)?.format() == "0.20" && sum.cols[0].dval(1)?.format() == "0.40", "0.1 + 0.1 is 0.20")
+    return Ok(())
+}
+
+@test fn what_the_first_rows_did_not_see() {
+    match read_csv_infer(io.string_reader("a,b\n1,x\n2,y\n3.5,z\n"), rows: 2) {
+        Ok(_)  => panic("3.5 read as an integer")
+        Err(e) => assert(e.message() == "frame: line 4, column \"a\": \"3.5\" is not an integer; read the column as str, with read_csv and a schema, and cast it, in a column read_csv_infer guessed from the first 2 rows; pass rows, or a schema to read_csv", e.message())
+    }
+    match read_csv_infer(io.string_reader("a\n1.5\n2.25\n"), rows: 1) {
+        Ok(_)  => panic("2.25 at scale 1")
+        Err(e) => assert(e.message() == "frame: line 3, column \"a\": 2.25 has 2 digits after the point where the schema says 1; read it at scale 0, the values', and round_dec it, in a column read_csv_infer guessed from the first 1 rows; pass rows, or a schema to read_csv", e.message())
+    }
+    match read_csv_infer(io.string_reader("a\n1\n2\n3.5\n"), rows: 3) {
+        Ok(f)  => assert(f.cols[0].kind().name() == "decimal[38,1]", "every row seen")
+        Err(e) => panic(e.message())
+    }
+}
+
+@test fn read_errors() {
+    let mut fields = List[Field]()
+    fields.push(Field{ name: "qty", kind: Type.I64 })
+    let cases: [4](string, string) = [
+        ("qty\n1\nx\n", "frame: line 3, column \"qty\": \"x\" is not an integer; read the column as str, with read_csv and a schema, and cast it"),
+        ("amount\n1\n", "frame: no column \"qty\"; the columns are amount"),
+        ("", "frame: the text has no header; its first record names the columns"),
+        ("qty\n1\n\"2\n", "frame: csv: line 3, column 1: the quoted field that opens here never closes"),
+    ]
+    for k in 0..4 as size {
+        let (text, want) = cases[k]
+        match read_csv(io.string_reader(text), fields) {
+            Ok(_)  => panic(f"{text} read")
+            Err(e) => assert(e.message() == want, e.message())
+        }
+    }
+    let mut cents = List[Field]()
+    cents.push(Field{ name: "p", kind: Type.Dec(scale: 2) })
+    match read_csv(io.string_reader("p\n1.5\n1.255\n"), cents) {
+        Ok(_)  => panic("1.255 at scale 2")
+        Err(e) => assert(e.message() == "frame: line 3, column \"p\": 1.255 has 3 digits after the point where the schema says 2; read it at scale 0, the values', and round_dec it", e.message())
+    }
+    let semi = read_csv(io.string_reader("qty;x\n7;y\n"), fields, delimiter: ';')
+    assert(match semi {
+        Ok(f)  => f.height() == 1 && f.cols[0].ival(0) == 7
+        Err(_) => false
+    }, "a delimiter")
+}
+
+// A file of many rows, read in chunks; every value lands in its column.
+@test fn many_rows() -> Result[(), Error] {
+    let mut sb = strbuf()
+    sb.push("id,name,amount\n")
+    let n: size = 100000
+    for i in 0..n { sb.push(f"{i},n{i % 97},{i % 1000}.{i % 100:02}\n") }
+    let f = read_csv_infer(io.string_reader(sb.into_string()))?
+    assert(f.height() == n, f"{f.height()} rows")
+    let name = f.column("name")?
+    assert(name.str_at(n - 1) == f"n{(n - 1) % 97}" && name.kind().name() == "str", "the last name")
+    let amount = f.column("amount")?
+    assert(amount.kind().name() == "decimal[38,2]" && amount.dval(12345)?.format() == "345.45", "an amount")
+    return Ok(())
+}
