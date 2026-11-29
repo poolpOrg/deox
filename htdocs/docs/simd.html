@@ -574,9 +574,26 @@ operands masked to 31 bits: 338 against 275 ns with C
 compiler's code five instructions an add, the branch among them,
 on both NEON and SSE2. <code>blake3</code> is not done.</p>
 </li>
-<li><strong>mandelbrot and nbody</strong> as above, nbody's pairs in <code>Simd[f64, 2]</code>
+<li>
+<p><strong>mandelbrot and nbody</strong> as above, nbody's pairs in <code>Simd[f64, 2]</code>
 or <code>4</code>. Test: <code>bench/suite.py</code>, which checks their output, and a
-section of bench/RESULTS.md against C, Rust and Zig.</li>
+section of bench/RESULTS.md against C, Rust and Zig.</p>
+<p><em>Done.</em> bench/mandelbrot/simd is <code>escape4</code> above, four pixels of a
+row a vector and the row's last pixels one at a time;
+bench/nbody/simd holds each body's position and velocity in a
+<code>Simd[f64, 4]</code>, x, y, z and a zero, whose <code>reduce_sum</code> adds x and
+y, then z and the zero, then the two, which is the scalar's
+<code>(x + y) + z</code>. bench/suite.py builds a <code>bench/&lt;name&gt;/simd</code>
+directory with each backend (<code>simd</code>, <code>simd-llvm</code>) and holds its
+output to the others'. bench/RESULTS.md's section, on an Apple M5
+with NEON: mandelbrot 2000 in 246 ms with the C backend and 277
+ms with the LLVM one, against 879 and 1375 ms for the scalar
+program and 1116 for C; nbody no faster than the scalar program,
+0.22 against 0.19 s, since three coordinates fill three of four
+lanes, which are two registers on NEON, and a distance is a sum
+across them. There is no Rust or Zig in the section: neither was
+on the machine.</p>
+</li>
 <li><strong>Choosing at run time.</strong> <code>@clones("x86-64-v3")</code> on a function, an
 attribute added to SYNTAX.md §16, compiles it for the baseline and
 for each level named; a call goes through a pointer the runtime sets

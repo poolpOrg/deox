@@ -43,6 +43,46 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-29-mandelbrot-and-nbody-over-simd"><a href="#2026-11-29-mandelbrot-and-nbody-over-simd">2026-11-29, mandelbrot and nbody over Simd</a></h2>
+<p><code>bench/mandelbrot/simd</code> and <code>bench/nbody/simd</code> are the two programs
+over portable vectors (docs/simd.md, step 8), built by each backend
+(<code>simd</code> and <code>simd-llvm</code> in bench/suite.py). mandelbrot counts four
+pixels of a row at once, a lane each, as the sketch's <code>escape4</code>; nbody
+holds a body's position and velocity in a <code>Simd[f64, 4]</code>, x, y, z and
+a zero. Each lane does the scalar program's operations in its order,
+so both print what every language prints, which the suite checks.
+There is no Rust or Zig here: neither is on this machine.</p>
+<p><code>python3 bench/suite.py --only mandelbrot,nbody --runs 7</code>, on an Apple
+M5 (10 cores, NEON) while the machine ran other builds, its load
+between 20 and 60:</p>
+<table>
+<thead>
+<tr><th>mandelbrot 2000</th><th style="text-align:right">run (ms, best of 7)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">1116.0</td></tr>
+<tr><td>Go</td><td style="text-align:right">810.0</td></tr>
+<tr><td>deoxlang (C backend)</td><td style="text-align:right">878.9</td></tr>
+<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">1374.5</td></tr>
+<tr><td>deoxlang, Simd (C backend)</td><td style="text-align:right">246.4</td></tr>
+<tr><td>deoxlang, Simd (LLVM backend)</td><td style="text-align:right">276.7</td></tr>
+</tbody>
+</table>
+<p>Four lanes of <code>f64</code> in two NEON registers, and the loop left when no
+lane is live: 3.6 times the scalar program's speed with the C backend
+and 5 times with the LLVM one, and 4.5 times C's.</p>
+<p>nbody gains nothing. The best of ten runs of each, for 5,000,000 steps
+(the suite's own runs were too noisy to read): the scalar program 0.19
+s with the C backend and 0.21 s with the LLVM one, the one over <code>Simd</code>
+0.22 s and 0.26 s. Three coordinates in four lanes waste one, a
+<code>Simd[f64, 4]</code> is two registers on NEON, and the squared distance is
+a sum across the lanes, a shuffle where the scalar program adds
+registers it already has. The pairs' magnitudes two at a time in
+<code>Simd[f64, 2]</code>, with the velocities changed one pair at a time, did no
+better: 0.39 s against 0.44 s with the C backend and 0.51 s against
+0.41 s with the LLVM one, at a busier hour. An nbody that wins over
+vectors lays the bodies out by coordinate and approximates the
+reciprocal square root, which a strict IEEE <code>sqrt</code> does not allow.</p>
 <h2 id="2026-11-29-a-child-is-reaped-through-the-poller"><a href="#2026-11-29-a-child-is-reaped-through-the-poller">2026-11-29, a child is reaped through the poller</a></h2>
 <p><code>dx_rt_wait</code> used to poll <code>waitpid</code> with a backoff that tops out at
 10 ms; it now parks the task on a descriptor that turns readable when
