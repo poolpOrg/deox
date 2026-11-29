@@ -305,7 +305,9 @@ In order, each step shipping on its own:
    sin, exp, log, pow and the rest, are the host's: the object leaves
    them undefined, for a C math library or the host's own. Vector
    registers are used for floats as the ABI says; a kernel that does
-   not save them adds `-mgeneral-regs-only` through `$DEOX_CFLAGS`.
+   not save them adds `-mgeneral-regs-only` through `$DEOX_CFLAGS`,
+   and the runtime then leaves out its floats' text and math
+   (`DX_GENERAL_REGS_ONLY`, docs/simd.md step 6).
 4. **Volatile, atomics with orders, `@packed`/`@align`, `@section`,
    `@export`.** Each with a checker test and a backend test that reads
    the generated C or IR.

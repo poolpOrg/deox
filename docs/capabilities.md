@@ -561,6 +561,27 @@ Each step stands alone, with its own test:
    choosing a function sees it. Test: a golden `deox doc` page of
    `os`.
 
+   *Done.* `doc.Options.StdRoot` has `doc.Build` check the package
+   for its target, once, and set `Func.Uses` on each function and
+   method that uses something, matched by name and receiver or owner;
+   a package that does not check is documented as before, since the
+   documentation must not need its imports. `deox doc PATH` follows
+   each such function with `// uses fs`, `deox doc PATH NAME` ends its
+   doc with `Uses fs (docs/capabilities.md).`, and `-brief` adds `Uses
+   fs.` to the first sentence, which puts the sets on the reference
+   page the agents read (docs/reference.md, rewritten by
+   `TestReferenceLibrary`, which now checks for linux/amd64). The
+   language server's hover on a function ends with ``Uses `fs`.``,
+   from the check it already has. `deox doc -html`, which documents the
+   whole library at once, does not check, as a check per package would
+   make the site slow to build; the pages say nothing of the sets.
+   Tests: `TestDocUses`, the golden internal/doc/testdata/golden/
+   os_uses.txt of `os` for linux/amd64, with `open`, `env`, `temp_dir`
+   and `args` by name, the full and brief forms, and `os` built without
+   a check saying nothing; `TestHoverUses` in internal/lsp, a function
+   of the standard library, one of the program's own, and one that uses
+   nothing. SPEC §10 has it.
+
 ## Open questions
 
 Decided under step 6: the environment is `env`, a capability apart,

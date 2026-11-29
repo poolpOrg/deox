@@ -82,6 +82,9 @@ type Info struct {
 	ParamMatches map[*ast.MatchExpr]*ParamMatch
 	// ArenaMakes describes each a.make(T{...}) (arena.go).
 	ArenaMakes map[*ast.CallExpr]*ArenaMake
+	// KernelRuns describes each gpu.Device.run(kernel, n, ...)
+	// (kernel.go).
+	KernelRuns map[*ast.CallExpr]*KernelRun
 	// Funcs maps declarations to their objects.
 	Funcs map[*ast.FuncDecl]*types.Func
 	// Packages in dependency order, main last.
@@ -432,6 +435,7 @@ func newInfo() *Info {
 		MatchTypes:    map[*ast.MatchExpr]*MatchTypeInfo{},
 		ParamMatches:  map[*ast.MatchExpr]*ParamMatch{},
 		ArenaMakes:    map[*ast.CallExpr]*ArenaMake{},
+		KernelRuns:    map[*ast.CallExpr]*KernelRun{},
 		Funcs:         map[*ast.FuncDecl]*types.Func{},
 		Decls:         map[*types.Package][]*DeclInfo{},
 		StructLits:    map[*ast.StructLit]*types.Named{},

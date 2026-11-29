@@ -79,6 +79,40 @@ func TestPrecedence(t *testing.T) {
 	}
 }
 
+// ** binds tighter than * and looser than as and the prefix operators;
+// where a type or an operand begins, it is two stars.
+func TestPower(t *testing.T) {
+	f := parseOK(t, "let x = 2 * y ** n as u64")
+	mul := f.Decls[0].(*ast.ValueDecl).Value.(*ast.BinaryExpr)
+	pow, ok := mul.Y.(*ast.BinaryExpr)
+	if mul.Op != token.MUL || !ok || pow.Op != token.POW {
+		t.Fatalf("2 * y ** n should be 2 * (y ** n): %s", ast.Sprint(mul))
+	}
+	if c, ok := pow.Y.(*ast.CallExpr); !ok || !c.As {
+		t.Fatalf("the exponent should be n as u64: %s", ast.Sprint(pow))
+	}
+	f = parseOK(t, "let x = (-y) ** 2 + -(y ** 2)")
+	add := f.Decls[0].(*ast.ValueDecl).Value.(*ast.BinaryExpr)
+	if l, ok := add.X.(*ast.BinaryExpr); !ok || l.Op != token.POW {
+		t.Fatalf("(-y) ** 2 is a power: %s", ast.Sprint(add))
+	}
+	f = parseOK(t, "fn f(pp: **mut int) -> int { return **pp * 2 }")
+	fd := f.Decls[0].(*ast.FuncDecl)
+	pt, ok := fd.Params[0].Type.(*ast.PtrType)
+	if !ok || pt.Mut {
+		t.Fatalf("**mut int should be *(*mut int): %s", ast.Sprint(fd.Params[0].Type))
+	}
+	if inner, ok := pt.Elem.(*ast.PtrType); !ok || !inner.Mut {
+		t.Fatalf("**mut int should be *(*mut int): %s", ast.Sprint(pt))
+	}
+	s := dump(t, "fn f(pp: **int) -> int { return **pp * 2 }")
+	if strings.Count(s, "Op=*") != 3 || strings.Contains(s, "Op=**") {
+		t.Fatalf("**pp should be two dereferences: %s", s)
+	}
+	parseOK(t, "unit N = kg * m / s**2")
+	parseOK(t, "fn f(a: f64[m**-2]) { }")
+}
+
 func TestStructLitInHeader(t *testing.T) {
 	// A struct literal may not start in an if header; the brace is the block.
 	f := parseOK(t, "fn f() { if x == y { g() } }")
@@ -202,6 +236,10 @@ func TestMessages(t *testing.T) {
 		{"fn run(f: fn(xs: ..int) -> int) { }", "t.dx:1:18: a function type has no variadic part: only a declared function takes 'xs: ..T'; write the slice, []T"},
 		{"fn main() {\n    let f = fn(n: int = 3) => n\n}", "t.dx:2:23: a closure's parameter takes no default"},
 		{"fn main() {\n    let f = fn(xs: ..int) => 1\n}", "t.dx:2:20: a closure has no variadic part"},
+		{"let y = -x ** 2", "t.dx:1:9: -x ** 2 could be read two ways; write -(x ** 2) or (-x) ** 2"},
+		{"let y = ~m ** k", "t.dx:1:9: ~m ** k could be read two ways; write ~(m ** k) or (~m) ** k"},
+		{"let y = a ** b ** c", "t.dx:1:16: a ** b ** c could be read two ways; write (a ** b) ** c or a ** (b ** c)"},
+		{"fn main() {\n    print(f\"{2 ** n ** 2}\")\n}", "in f-string: 2 ** n ** 2 could be read two ways; write (2 ** n) ** 2 or 2 ** (n ** 2)"},
 	}
 	for _, tc := range cases {
 		_, err := ParseFile("t.dx", []byte(tc.src))

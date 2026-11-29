@@ -32,7 +32,7 @@ func WriteText(w io.Writer, p *Package) error {
 	}
 	group(len(p.Funcs))
 	for _, f := range p.Funcs {
-		sb.WriteString(lastLine(f.Decl.String()) + "\n")
+		sb.WriteString(lastLine(f.Decl.String()) + usesNote(f) + "\n")
 	}
 	for _, t := range p.Types {
 		sb.WriteString("\n")
@@ -42,7 +42,7 @@ func WriteText(w io.Writer, p *Package) error {
 			sb.WriteString(t.Summary.String() + "\n")
 		}
 		for _, m := range t.Methods {
-			sb.WriteString(textIndent + lastLine(m.Decl.String()) + "\n")
+			sb.WriteString(textIndent + lastLine(m.Decl.String()) + usesNote(m) + "\n")
 		}
 	}
 	_, err := io.WriteString(w, sb.String())
@@ -61,7 +61,7 @@ func WriteItems(w io.Writer, p *Package, items []Item) error {
 		case *Value:
 			full(&sb, it.Decl, it.Doc)
 		case *Func:
-			full(&sb, it.Decl, it.Doc)
+			full(&sb, it.Decl, withUses(it))
 		case *Type:
 			if it.Kind == "" {
 				sb.WriteString("// methods on " + it.Name + "\n")
@@ -70,7 +70,7 @@ func WriteItems(w io.Writer, p *Package, items []Item) error {
 			}
 			for _, m := range it.Methods {
 				sb.WriteString("\n")
-				full(&sb, m.Decl, m.Doc)
+				full(&sb, m.Decl, withUses(m))
 			}
 		default:
 			return fmt.Errorf("doc: cannot print an item of type %T", it)
@@ -143,17 +143,17 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 		for _, it := range items {
 			switch it := it.(type) {
 			case *Value:
-				brief(&sb, "", it.Decl, it.Doc)
+				brief(&sb, "", it.Decl, it.Doc, "")
 			case *Func:
-				brief(&sb, "", it.Decl, it.Doc)
+				brief(&sb, "", it.Decl, it.Doc, it.Uses)
 			case *Type:
 				if it.Kind == "" {
 					sb.WriteString("// methods on " + it.Name + "\n")
 				} else {
-					brief(&sb, "", it.Summary, it.Doc)
+					brief(&sb, "", it.Summary, it.Doc, "")
 				}
 				for _, m := range it.Methods {
-					brief(&sb, textIndent, m.Decl, m.Doc)
+					brief(&sb, textIndent, m.Decl, m.Doc, m.Uses)
 				}
 			default:
 				return fmt.Errorf("doc: cannot print an item of type %T", it)
@@ -168,13 +168,39 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 }
 
 // brief writes a declaration on one line, without its attributes and
-// its pub, and the first sentence of its doc as a comment after it.
-func brief(sb *strings.Builder, indent string, d Decl, doc string) {
+// its pub, and the first sentence of its doc as a comment after it,
+// with what it uses.
+func brief(sb *strings.Builder, indent string, d Decl, doc, uses string) {
 	sb.WriteString(indent + strings.TrimPrefix(lastLine(d.String()), "pub "))
-	if s := FirstSentence(doc); s != "" {
+	s := FirstSentence(doc)
+	if uses != "" {
+		s = strings.TrimSpace(s + " Uses " + uses + ".")
+	}
+	if s != "" {
 		sb.WriteString("  // " + s)
 	}
 	sb.WriteString("\n")
+}
+
+// usesNote is what a listing writes after a function that uses
+// something.
+func usesNote(f *Func) string {
+	if f.Uses == "" {
+		return ""
+	}
+	return "  // uses " + f.Uses
+}
+
+// withUses is a function's doc with what it uses as its last paragraph.
+func withUses(f *Func) string {
+	if f.Uses == "" {
+		return f.Doc
+	}
+	line := "Uses " + f.Uses + " (docs/capabilities.md)."
+	if f.Doc == "" {
+		return line
+	}
+	return strings.TrimRight(f.Doc, "\n") + "\n\n" + line
 }
 
 // FirstSentence is the doc text up to the first period that ends a

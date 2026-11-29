@@ -30,9 +30,10 @@ const PREC = {
   compare: 5,
   add: 6,
   mul: 7,
-  as: 8,
-  unary: 9,
-  postfix: 10,
+  pow: 8,
+  as: 9,
+  unary: 10,
+  postfix: 11,
 };
 
 // A comma-separated list with an optional trailing comma, possibly empty.
@@ -809,6 +810,7 @@ module.exports = grammar({
 
     binary_expression: $ => {
       const table = [
+        [PREC.pow, '**'],
         [PREC.mul, choice('*', '/', '%', '<<', '>>', '&')],
         [PREC.add, choice('+', '-', '|', '^')],
         [PREC.compare, choice('==', '!=', '<', '<=', '>', '>=')],
