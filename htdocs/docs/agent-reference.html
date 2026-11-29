@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>agent-reference.md</b></nav>
 <main>
 <h1 id="a-reference-for-agents-a-design-sketch"><a href="#a-reference-for-agents-a-design-sketch">A reference for agents: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 are done, and
-step 4 but for its first baseline;
+<p>Status: a sketch, being built step by step. Steps 1 to 3 are done,
+step 4 but for its first baseline, and step 6 is begun; the paid runs
+are postponed;
 their <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can keep one of the promises of
 SPEC §1, goal 5, "a single reference document that fits in a context
@@ -351,10 +352,20 @@ author, and the runner has never talked to the real API.</p>
 <li><strong>The run in CI.</strong> A job in a weekly workflow, as platforms.yml is,
 and on request, with the key as a secret; it uploads the report and
 fails on a drop. scripts/test.sh names the job.</li>
-<li><strong>What the evals find.</strong> The findings of the CDC eval and of the
+<li>
+<p><strong>What the evals find.</strong> The findings of the CDC eval and of the
 first runs, folded into the page: the mistakes table from the errors
 met, sections cut that no task needs. This step repeats as long as
-the page is kept.</li>
+the page is kept.</p>
+<p><em>Begun, with no run yet.</em> The findings of step 3 are on the page:
+six mistakes more, each a program and its error (<code>or</code> binding
+loosest, <code>is_err</code> on a <code>Result</code>, a generic type's function, an array
+literal as a <code>List</code>, a borrowed map key, a <code>Duration</code> from a
+number), and a sentence on walking an <code>OrderedMap</code> with <code>each</code>. The
+page is some 50 KB of its 52. The rest waits for the CDC eval to
+land and for the first runs, which the open question below
+postpones: the author chose not to run them for now.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

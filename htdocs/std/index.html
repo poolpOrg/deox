@@ -129,7 +129,7 @@
 <tr><td><a href="prelude.html">prelude</a></td><td>The prelude is imported into every package without a name.</td></tr>
 <tr><td><a href="regex.html">regex</a></td><td>Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).</td></tr>
 <tr><td><a href="runtime.html">runtime</a></td><td>A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).</td></tr>
-<tr><td><a href="runtime.sim.html">runtime/sim</a></td><td>What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against.</td></tr>
+<tr><td><a href="runtime.sim.html">runtime/sim</a></td><td>What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.</td></tr>
 <tr><td><a href="slices.html">slices</a></td><td>Whole-slice operations on elements that are plain bytes (<code>trivial</code>: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.</td></tr>
 <tr><td><a href="strings.html">strings</a></td><td>Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.</td></tr>
 <tr><td><a href="sync.html">sync</a></td><td>Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.</td></tr>
