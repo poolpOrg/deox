@@ -68,9 +68,10 @@ subsequence table), <code>sum.dx</code> (SHA-256, or BLAKE3 with <code>-a blake3
 hashed by a pool of tasks and checked against a list), <code>md.dx</code> (a subset of
 Markdown to HTML, scanned by byte) and <code>maze.dx</code> (a maze carved from a
 seed and solved with A* over a heap, checked by a breadth-first
-search); each has a <code>selftest</code>. Twelve more of the same kind:
-<code>calc.dx</code>, <code>csv.dx</code>, <code>tpl.dx</code> (parsing: a Pratt calculator, a CSV
-query tool, a template engine over JSON), <code>chat.dx</code>, <code>pipe.dx</code>,
+search); each has a <code>selftest</code>. Thirteen more of the same kind:
+<code>calc.dx</code>, <code>csv.dx</code>, <code>tpl.dx</code>, <code>mini.dx</code> (parsing: a Pratt
+calculator, a CSV query tool, a template engine over JSON, a small
+language from a std/peg grammar compiled at build time), <code>chat.dx</code>, <code>pipe.dx</code>,
 <code>fetch.dx</code> (tasks and sockets: a chat broker, a cancellable pipeline,
 an HTTP checker with retries), <code>lru.dx</code>, <code>sim.dx</code>, <code>big.dx</code> (generic
 containers on counted handles, a discrete-event simulation, big

@@ -592,22 +592,68 @@ no right operand; an AST decoded through <code>from_binary</code>, with
 <code>check_choice</code> on its operands at build time; and each refusal, word
 for word. They pass under <code>deox test</code> and <code>deox test -backend=llvm</code>.</p>
 </li>
-<li><strong>The proof, and the measurement.</strong> An example under <code>examples/</code>:
+<li>
+<p><strong>The proof, and the measurement.</strong> An example under <code>examples/</code>:
 a small language with its grammar, typed AST and evaluator, run by
 <code>TestPrograms</code>; and a benchmark of <code>std/peg</code>'s JSON grammar against
 <code>std/encoding/json</code> on the same documents, recorded here. Whether
-memoization is needed, and for which rules, is decided from it.</li>
+memoization is needed, and for which rules, is decided from it.</p>
+<p><em>Done.</em> <code>examples/mini.dx</code> is a language of <code>let</code>, assignment,
+<code>print</code>, <code>if</code>/<code>else</code> and <code>while</code> over integers, booleans and
+strings, with deoxlang's operators from <code>||</code> to <code>*</code> through
+<code>%prec</code> and unary <code>-</code> and <code>!</code>. Its grammar is a <code>const</code>, compiled
+while the example is built, and a <code>const _ = peg.check...</code> holds
+each AST type to its rule. <code>decode</code> makes the AST, with
+<code>from_binary</code> for the operators, and an evaluator walks it under a
+budget of statements. It runs a program (the primes below 30, a few
+expressions, strings joined) and six broken ones: a syntax error
+reported with its expected set, a name defined twice, a name not
+defined, an operand of the wrong type, a loop that does not end, and
+a division by zero. <code>TestPrograms</code> and <code>TestLLVMBackend</code> run it, and
+<code>docs/implementation.md</code> lists it with the other parsers.</p>
+<p>The benchmark is two <code>@bench</code> functions in <code>std/peg/peg_test.dx</code>
+(<code>deox test -bench std/peg</code>). Each parses one document of 20 000
+objects, 1.6 MB, best of three runs, on an AMD Ryzen AI Max+ 395
+with clang 23:</p>
+<table>
+<thead>
+<tr><th>backend</th><th style="text-align:right"><code>json.parse</code></th><th style="text-align:right">the JSON grammar</th><th style="text-align:right">ratio</th></tr>
+</thead>
+<tbody>
+<tr><td>C</td><td style="text-align:right">25.8 ms</td><td style="text-align:right">116.2 ms</td><td style="text-align:right">4.5</td></tr>
+<tr><td>LLVM</td><td style="text-align:right">21.3 ms</td><td style="text-align:right">73.6 ms</td><td style="text-align:right">3.5</td></tr>
+</tbody>
+</table>
+<p>That is the factor step 1 found (4.5 on another machine and
+document) and the one the sketch expected of a parsing machine. The
+parse takes 7 instructions of the machine per byte, and the
+instructions per byte stay the same from 800 bytes to 1.6 MB. They
+stay the same for <code>%prec</code> expressions too, about 11 a byte in a flat
+sum of products and about 50 per level of nested parentheses through
+six levels, from 2 to 1 000 levels deep. Nothing backtracks over
+more than a token. So memoization is not added: none of these
+grammars has a rule a choice retries at the same position over more
+than a few bytes, and the budget of steps already turns the grammars
+that would (exponential backtracking, step 1's test) into an error.
+<code>a_parse_takes_steps_in_proportion_to_its_input</code> holds the steps
+per byte to those bounds, so that a change that makes the machine
+backtrack more fails a test. Spacing was no trouble in the example:
+<code>_</code> after each token, and <code>__</code> where a keyword needs a space, read
+as plainly as an implicit rule would, so that question stays closed.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>Memoization.</strong> Full packrat makes time linear and memory rules
 times input. Memoizing only rules that a choice can retry at the same
 position, found by the grammar compiler, may give most of it for
-little. Step 5 measures before anything is added.</li>
+little. Step 5 measured and added nothing: the grammars here take a
+constant number of steps a byte. A grammar that shows the need
+reopens it.</li>
 <li><strong>Spacing.</strong> Every token rule ends with <code>_</code> in the examples. pest
 inserts an implicit <code>WHITESPACE</code> between items of rules it marks;
 that saves typing and costs a rule that acts at a distance. Left
-out until the examples of step 5 say it hurts.</li>
+out: step 5's example did not need it.</li>
 <li><strong>Error recovery.</strong> A compiler wants more than the first error, and
 an editor wants a tree for broken input. Labelled failures with
 recovery expressions (Medeiros and Mascarenhas) fit PEG; tree-sitter

@@ -78,6 +78,7 @@ cancels a scope when ctx is done.</p>
 <li><a href="#cancelled"><code>pub fn cancelled() -&gt; bool</code></a></li>
 <li><a href="#done"><code>pub fn done() -&gt; chan ()</code></a></li>
 <li><a href="#check"><code>pub fn check() -&gt; Result[(), Error]</code></a></li>
+<li><a href="#deadline"><code>pub fn deadline() -&gt; Option[int]</code></a></li>
 <li><a href="#context"><code>pub fn context() -&gt; ctxs.Context</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -118,6 +119,12 @@ select takes. Outside a scope, a channel that is never closed.</p>
 <p>Err(Cancelled), or Err(DeadlineExceeded), when the scope the current
 task belongs to has been cancelled, for a loop that computes without
 parking: task.check()? ends the task there.</p>
+<h3 id="deadline"><a href="#deadline">fn deadline</a></h3>
+<pre>pub fn deadline() -&gt; <a href="prelude.html#Option">Option</a>[int]</pre>
+<p>The deadline of the scope the current task belongs to, inherited
+or its own, as Unix nanoseconds: None outside a scope, or in a
+scope without one. A library reads it to say how long the caller
+will wait, as a gRPC client sends it as grpc-timeout.</p>
 <h3 id="context"><a href="#context">fn context</a></h3>
 <pre>pub fn context() -&gt; <a href="context.html#Context">ctxs.Context</a></pre>
 <p>A context.Context that is done when the current task&#39;s scope is,

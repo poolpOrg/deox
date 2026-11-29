@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/mini.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>mini.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="mini.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// mini: a small language made from a grammar. std/peg parses it,
+// decode makes its AST from the tree, and an evaluator walks the AST.
+//
+//   mini FILE   run the program in FILE
+//   mini        run the programs built in, broken ones too
+//
+// A program is statements: let x = e; x = e; print e, e; if e { }
+// else { } and while e { }. Expressions are integers, true and false,
+// strings in single quotes, variables, unary - and !, and the binary operators of
+// deoxlang from || to *, by precedence (docs/parsers.md). The grammar
+// is compiled while mini is built, and the AST types are checked
+// against it there: a label the grammar lacks is a build error.
+import "os"
+import "peg"
+import "strings"
+
+let grammar = r"
+    Program   &lt;- _ (body:Stmt)*
+    Stmt      &lt;- Let:LetStmt / Print:PrintStmt / If:IfStmt / While:WhileStmt / Set:SetStmt
+    LetStmt   &lt;- 'let' __ name:Name _ '=' _ value:Expr ';' _
+    SetStmt   &lt;- name:Name _ '=' _ value:Expr ';' _
+    PrintStmt &lt;- 'print' __ args:Expr (',' _ args:Expr)* ';' _
+    IfStmt    &lt;- 'if' __ cond:Expr '{' _ (then:Stmt)* '}' _ ('else' _ '{' _ (otherwise:Stmt)* '}' _)?
+    WhileStmt &lt;- 'while' __ cond:Expr '{' _ (body:Stmt)* '}' _
+    Expr      &lt;- %prec(_Operand; '||'; '&amp;&amp;'; '==' '!=' '&lt;=' '&lt;' '&gt;=' '&gt;'; '+' '-'; '*' '/' '%')
+    _Operand  &lt;- _ (Num:[0-9]+ / True:('true' !_Word) / False:('false' !_Word) / Str:('\'' text:[^']* '\'') / Var:Name / Neg:('-' _ _Operand) / Not:('!' _ _Operand) / Group:('(' _ inner:Expr ')')) _
+    Name      &lt;- !(('let' / 'print' / 'if' / 'else' / 'while' / 'true' / 'false') !_Word) [a-z_] _Word*
+    _Word     &lt;- [a-z_0-9]
+    __        &lt;- [ \t\n]+
+    _         &lt;- ([ \t\n] / '#' [^\n]*)*
+"
+
+struct Program {
+    pub body: List[Stmt]
+}
+
+enum Stmt {
+    Let(LetStmt)
+    Set(LetStmt)
+    Print(PrintStmt)
+    If(IfStmt)
+    While(WhileStmt)
+}
+
+struct LetStmt {
+    pub name: string
+    pub value: Expr
+}
+
+struct PrintStmt {
+    pub args: List[Expr]
+}
+
+struct IfStmt {
+    pub cond: Expr
+    pub then: List[Stmt]
+    pub otherwise: List[Stmt]
+}
+
+struct WhileStmt {
+    pub cond: Expr
+    pub body: List[Stmt]
+}
+
+enum Expr {
+    Binary(left: ref Expr, op: string, right: ref Expr)
+    Leaf(Operand)
+}
+
+// A unary operator's operand is a node with the labelled children an
+// Expr's operand has, so a List of one Expr holds it.
+enum Operand {
+    Num(string)
+    True
+    False
+    Str(text: string)
+    Var(string)
+    Neg(List[Expr])
+    Not(List[Expr])
+    Group(inner: List[Expr])
+}
+
+fn Stmt.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Stmt, peg.Error] { return peg.from_choice(t, n, input) }
+fn LetStmt.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[LetStmt, peg.Error] { return peg.from_node(t, n, input) }
+fn PrintStmt.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[PrintStmt, peg.Error] { return peg.from_node(t, n, input) }
+fn IfStmt.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[IfStmt, peg.Error] { return peg.from_node(t, n, input) }
+fn WhileStmt.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[WhileStmt, peg.Error] { return peg.from_node(t, n, input) }
+
+// An operator's node, or an operand.
+fn Expr.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Expr, peg.Error] {
+    if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
+    return Ok(Leaf(peg.from_choice[Operand](t, n, input)?))
+}
+
+// The grammar, compiled while mini is built, and each type held to the
+// rule it is decoded from.
+const lang = peg.must(grammar)
+const _ = peg.check[Program](lang, "Program")
+const _ = peg.check_choice[Stmt](lang, "Stmt")
+const _ = peg.check[LetStmt](lang, "LetStmt")
+const _ = peg.check[LetStmt](lang, "SetStmt")
+const _ = peg.check[PrintStmt](lang, "PrintStmt")
+const _ = peg.check[IfStmt](lang, "IfStmt")
+const _ = peg.check[WhileStmt](lang, "WhileStmt")
+const _ = peg.check_choice[Operand](lang, "Expr")
+
+// ---------------------------------------------------------------------
+// The evaluator
+
+enum Val {
+    Int(int)
+    Bool(bool)
+    Text(string)
+}
+
+fn (v: Val) show() -&gt; string {
+    return match v {
+        Int(n)  =&gt; f"{n}"
+        Bool(b) =&gt; if b { "true" } else { "false" }
+        Text(s) =&gt; s.copy()
+    }
+}
+
+fn (v: Val) kind() -&gt; string {
+    return match v {
+        Int(_)  =&gt; "an int"
+        Bool(_) =&gt; "a bool"
+        Text(_) =&gt; "a string"
+    }
+}
+
+struct Env {
+    vars: Map[string, Val]
+    out: strbuf
+    // A budget of statements, so that a program that loops forever ends.
+    steps: size
+}
+
+fn int_of(v: Val, what: string) -&gt; Result[int, string] {
+    return match v {
+        Int(n) =&gt; Ok(n)
+        _      =&gt; Err(f"{what} wants an int, not {v.kind()}")
+    }
+}
+
+fn bool_of(v: Val, what: string) -&gt; Result[bool, string] {
+    return match v {
+        Bool(b) =&gt; Ok(b)
+        _       =&gt; Err(f"{what} wants a bool, not {v.kind()}")
+    }
+}
+
+fn (env: Env) eval(e: Expr) -&gt; Result[Val, string] {
+    match e {
+        Leaf(o)          =&gt; return env.operand(o)
+        Binary(l, op, r) =&gt; return env.binary(l, op, r)
+    }
+}
+
+// An operand is reached through a ref, and a method is found through
+// one: e.value(env) is env.eval(e).
+fn (e: Expr) value(env: Env) -&gt; Result[Val, string] {
+    return env.eval(e)
+}
+
+fn (env: Env) binary(l: ref Expr, op: string, r: ref Expr) -&gt; Result[Val, string] {
+    let a = l.value(env)?
+    // &amp;&amp; and || do not evaluate their right operand when the left one
+    // decides.
+    if op == "&amp;&amp;" || op == "||" {
+        let x = bool_of(a, op)?
+        if x == (op == "||") { return Ok(Bool(x)) }
+        return Ok(Bool(bool_of(r.value(env)?, op)?))
+    }
+    let b = r.value(env)?
+    if op == "==" || op == "!=" {
+        let same = match a {
+            Int(x)  =&gt; match b {
+                Int(y) =&gt; x == y
+                _      =&gt; return Err(f"{op} compares {a.kind()} with {b.kind()}")
+            }
+            Bool(x) =&gt; match b {
+                Bool(y) =&gt; x == y
+                _       =&gt; return Err(f"{op} compares {a.kind()} with {b.kind()}")
+            }
+            Text(x) =&gt; match b {
+                Text(y) =&gt; x == y
+                _       =&gt; return Err(f"{op} compares {a.kind()} with {b.kind()}")
+            }
+        }
+        return Ok(Bool(same == (op == "==")))
+    }
+    if op == "+" {
+        if let Text(x) = a {
+            if let Text(y) = b { return Ok(Text(x + y)) }
+        }
+    }
+    let x = int_of(a, op)?
+    let y = int_of(b, op)?
+    if op == "&lt;" { return Ok(Bool(x &lt; y)) }
+    if op == "&lt;=" { return Ok(Bool(x &lt;= y)) }
+    if op == "&gt;" { return Ok(Bool(x &gt; y)) }
+    if op == "&gt;=" { return Ok(Bool(x &gt;= y)) }
+    if op == "+" { return Ok(Int(x + y)) }
+    if op == "-" { return Ok(Int(x - y)) }
+    if op == "*" { return Ok(Int(x * y)) }
+    if y == 0 { return Err(f"{op} by zero") }
+    if op == "/" { return Ok(Int(x / y)) }
+    return Ok(Int(x % y))
+}
+
+fn (env: Env) operand(o: Operand) -&gt; Result[Val, string] {
+    return match o {
+        Num(d)    =&gt; Ok(Int(strings.parse_int(d) or return Err(f"{d} is too large")))
+        True      =&gt; Ok(Bool(true))
+        False     =&gt; Ok(Bool(false))
+        Str(text) =&gt; Ok(Text(text.copy()))
+        Var(name) =&gt; match env.vars.get(name) {
+            Some(v) =&gt; Ok(v.copy())
+            None    =&gt; Err(f"{name} is not defined; define it with let {name} = ...;")
+        }
+        Neg(xs)   =&gt; Ok(Int(-int_of(env.first(xs)?, "-")?))
+        Not(xs)   =&gt; Ok(Bool(!bool_of(env.first(xs)?, "!")?))
+        Group(xs) =&gt; env.first(xs)
+    }
+}
+
+fn (env: Env) first(xs: List[Expr]) -&gt; Result[Val, string] {
+    let x = xs.get(0) or return Err("an empty operand")
+    return env.eval(x)
+}
+
+fn (env: mut Env) run(body: List[Stmt]) -&gt; Result[(), string] {
+    for s in body {
+        if env.steps == 0 { return Err("the program ran out of steps") }
+        env.steps -= 1
+        match s {
+            Let(l)   =&gt; {
+                if env.vars.contains(l.name) { return Err(f"{l.name} is defined twice; assign it with {l.name} = ...;") }
+                let v = env.eval(l.value)?
+                env.vars.insert(l.name.copy(), v)
+            }
+            Set(l)   =&gt; {
+                if !env.vars.contains(l.name) { return Err(f"{l.name} is not defined; define it with let {l.name} = ...;") }
+                let v = env.eval(l.value)?
+                env.vars.insert(l.name.copy(), v)
+            }
+            Print(p) =&gt; {
+                let mut i: size = 0
+                for a in p.args {
+                    if i &gt; 0 { env.out.push(" ") }
+                    let v = env.eval(a)?
+                    env.out.push(v.show())
+                    i += 1
+                }
+                env.out.push("\n")
+            }
+            If(i)    =&gt; {
+                if bool_of(env.eval(i.cond)?, "if")? { env.run(i.then)? } else { env.run(i.otherwise)? }
+            }
+            While(w) =&gt; {
+                while bool_of(env.eval(w.cond)?, "while")? {
+                    env.run(w.body)?
+                    if env.steps == 0 { return Err("the program ran out of steps") }
+                    env.steps -= 1
+                }
+            }
+        }
+    }
+    return Ok
+}
+
+// What the program prints, or where it stops.
+fn run(text: string) -&gt; string {
+    let tree = match lang.parse(text) {
+        Ok(t)  =&gt; t
+        Err(e) =&gt; return e.message() + "\n"
+    }
+    let prog = match peg.decode[Program](tree, text) {
+        Ok(p)  =&gt; p
+        Err(e) =&gt; return e.message() + "\n"
+    }
+    let mut env = Env{ vars: Map[string, Val](), out: strbuf(), steps: 100000 }
+    let r = env.run(prog.body)
+    let Env{ vars: _, out, steps: _ } = env
+    let mut s = out.into_string()
+    if let Err(msg) = r { s = s + f"mini: {msg}\n" }
+    return s
+}
+
+let demo = r"
+    # The primes below 30.
+    let n = 2;
+    let found = 0;
+    let d = 0;
+    let prime = true;
+    while n &lt; 30 {
+        d = 2;
+        prime = true;
+        while d * d &lt;= n &amp;&amp; prime {
+            if n % d == 0 { prime = false; }
+            d = d + 1;
+        }
+        if prime { print n; found = found + 1; }
+        n = n + 1;
+    }
+    print 'primes:', found;
+    print 1 + 2 * 3 - 4 / 2, (1 + 2) * 3, -2 * -(3 - 5), 7 - 3 - 2;
+    print 1 &lt; 2 == true, !(1 == 1) || 2 &gt;= 2 &amp;&amp; false;
+    if found &gt; 100 { print 'many'; } else { print 'few' + ' ' + 'enough'; }
+"
+
+fn main() {
+    let args = os.args()
+    if args.len() &gt; 1 {
+        let path = args.get(1) or ""
+        match os.read_file(path) {
+            Ok(text) =&gt; { discard os.stdout().write(run(text)) }
+            Err(e)   =&gt; {
+                eprint(f"mini: {path}: {e.message()}")
+                os.exit(1)
+            }
+        }
+        return
+    }
+    discard os.stdout().write(run(demo))
+    for broken in [
+        "print 1 +;",
+        "let x = 1; let x = 2;",
+        "print y;",
+        "print 1 + true;",
+        "let i = 0; while true { i = i + 1; }",
+        "print 1 / (2 - 2);",
+    ] {
+        print(f"$ {broken}")
+        discard os.stdout().write(run(broken))
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
