@@ -455,9 +455,12 @@ an NDK is installed, and checks that the headers are Bionic's at API</p>
 <ol>
 <li>What Bionic does not have at 29 is the runtime's, under
 <code>__ANDROID__</code>: the chdir action of <code>posix_spawn</code> is API 34, so a
-child given a directory fails to spawn with <code>ENOTSUP</code> rather than
-run in this process's (the error was dropped before, on every
-system); a panic's message is written to liblog too
+child given a directory is forked, and changes directory and execs
+itself, its error before the exec coming back through a pipe
+(<code>dx_android_spawn</code>); Bionic's <code>posix_spawnp</code> reports a command it
+cannot run as a child that exits with 127, so the command is looked
+for on <code>$PATH</code> first and one that is nowhere is <code>ENOENT</code>
+(<code>dx_android_find</code>); a panic's message is written to liblog too
 (<code>dx_panic_log</code>, and <code>-llog</code> in <code>LDFlags</code>). <code>system_temp_dir</code> is
 <code>/data/local/tmp</code> there (<code>std/os/tempdir_android.dx</code>) rather than a
 question to the runtime. <code>getrandom</code>, <code>getauxval</code> and <code>dladdr</code> are
@@ -478,7 +481,15 @@ job of <code>ci.yml</code> runs that test with the runner's NDK, starts an
 x86-64 emulator of API 29 from its SDK, and runs std's tests and the
 examples' selftests there (<code>scripts/test.sh ci-job android</code>, then
 <code>ci-job android-emulator</code>); it reports without failing the workflow
-until it has been seen to pass.</li>
+until it has been seen to pass. Its first runs had every example
+built for both targets, every example's selftest and 91 of std's
+107 packages pass in the emulator; of the others, those that link
+OpenSSL or SQLite (no Android build of either), make hard links
+(which a shell's process may not under <code>/data/local/tmp</code>), need
+64-bit integers of the emulator's Vulkan or a <code>SIGWINCH</code> of its
+console are skipped there, by name, in <code>scripts/test.sh</code>, and
+<code>std/os/process</code> failed until the two fixes above, checked on Linux
+with the Android path forced on.</li>
 </ol>
 </li>
 <li>**<code>ios/arm64</code> and <code>iossimulator/arm64</code>.** The targets, the
