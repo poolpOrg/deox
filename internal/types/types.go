@@ -214,11 +214,39 @@ type Signature struct {
 	// its mut receiver, which the backends return as its address.
 	ResultMut bool
 	From      string
+	// Effects, on a C function pointer type, are the checked effects
+	// its declaration promises a call of it keeps (`@noblock extern
+	// "c" fn(...)`), as the checker's Effect bits; part of identity.
+	Effects uint8
 	// Plain marks the type of a value with no environment: a named
 	// function, or a closure without captures. Such a value is
 	// shareable and copyable; the flag never appears in written types
 	// and does not take part in identity.
 	Plain bool
+}
+
+// EffectsString spells the effects of a C function pointer type as
+// they are written before it, each followed by a space, leaving out
+// those another implies: @realtime implies @nopanic and @noblock, and
+// @nopanic implies @noalloc. The bits are the checker's Effect.
+func EffectsString(e uint8) string {
+	const noBlock, noAlloc, noPanic, realtime = 1, 2, 4, 8
+	var sb strings.Builder
+	if e&realtime != 0 {
+		sb.WriteString("@realtime ")
+		e &^= noBlock | noPanic | noAlloc
+	}
+	if e&noPanic != 0 {
+		sb.WriteString("@nopanic ")
+		e &^= noAlloc
+	}
+	if e&noAlloc != 0 {
+		sb.WriteString("@noalloc ")
+	}
+	if e&noBlock != 0 {
+		sb.WriteString("@noblock ")
+	}
+	return sb.String()
 }
 
 // AsPlain is the signature marked Plain.
@@ -571,6 +599,7 @@ func (t *Ptr) String() string {
 }
 func (t *Signature) String() string {
 	var sb strings.Builder
+	sb.WriteString(EffectsString(t.Effects))
 	if t.Extern != "" {
 		fmt.Fprintf(&sb, "extern %q ", t.Extern)
 	}
@@ -692,6 +721,9 @@ func keyString(t Type, units bool) string {
 		return "*" + keyString(x.Elem, units)
 	case *Signature:
 		var sb strings.Builder
+		if x.Effects != 0 {
+			fmt.Fprintf(&sb, "eff%d.", x.Effects)
+		}
 		if x.Extern != "" {
 			sb.WriteString("extern." + x.Extern + ".")
 		}
@@ -801,7 +833,7 @@ func Identical(a, b Type) bool {
 		return ok && x.Mut == y.Mut && x.Arena == y.Arena && Identical(x.Elem, y.Elem)
 	case *Signature:
 		y, ok := b.(*Signature)
-		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.ResultMut != y.ResultMut || x.Extern != y.Extern || x.Variadic != y.Variadic {
+		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.ResultMut != y.ResultMut || x.Extern != y.Extern || x.Variadic != y.Variadic || x.Effects != y.Effects {
 			return false
 		}
 		for i := range x.Params {
@@ -929,7 +961,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Ptr:
 		return &Ptr{Mut: x.Mut, Arena: x.Arena, Elem: Subst(x.Elem, m)}
 	case *Signature:
-		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, ResultMut: x.ResultMut, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
+		s := &Signature{Extern: x.Extern, Effects: x.Effects, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, ResultMut: x.ResultMut, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
 		if x.Recv != nil {
 			s.Recv = &Param{Name: x.Recv.Name, Mode: x.Recv.Mode, Type: Subst(x.Recv.Type, m)}
 		}

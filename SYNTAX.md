@@ -962,6 +962,15 @@ extern "c" fn qsort(base: *ffi.c_void, n: size, width: size,
 unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 5, 4, compare) }
 ```
 
+The type may carry effects, written before `extern`: a call through a
+value of `@noblock extern "c" fn(...)` keeps `@noblock`, and a function
+converted to the type must keep it (SPEC §6.1). A named type over one
+takes a function by name as the type itself does.
+
+```
+type NewStringUTF = @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -> *ffi.c_void
+```
+
 Device registers and memory shared with another processor are reached
 through `volatile` and `atomic`, in `unsafe` (SPEC §2.7). The order of an
 atomic is written at the call, as a variant of `atomic.Order`.
@@ -1299,6 +1308,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @clones("x86-64-v3") fn dot(xs: []f32, ys: []f32) -> f32 { }  // also compiled for that level, the copy run chosen at start (docs/simd.md)
 @cpu("aes", "clmul") fn seal_blocks(...) { }  // compiled for those CPU features, in a file for one architecture (docs/hwcrypto.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
+type Hook = @noblock extern "c" fn(*ffi.c_void)  // promised on a C function pointer type, for every function converted to it (§12)
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
 ```

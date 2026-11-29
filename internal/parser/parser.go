@@ -1035,6 +1035,18 @@ func (p *Parser) parseType() ast.Type {
 		p.next()
 		mut := p.got(token.MUT)
 		return &ast.PtrType{At: pos, Mut: mut, Elem: p.parseType()}
+	case token.AT:
+		// The effects of a C function pointer type, `@noblock extern
+		// "c" fn(...)`, which a call through it keeps.
+		attrs := p.parseAttrs()
+		if !p.is(token.EXTERN) {
+			p.errorf(pos, "an attribute in a type is an effect of a C function pointer type: write it before extern \"c\" fn(...)")
+			panic(bailout{})
+		}
+		ft := p.parseType().(*ast.FuncType)
+		ft.Attrs = attrs
+		ft.At = pos
+		return ft
 	case token.EXTERN:
 		p.next()
 		abi := p.expectString()
@@ -1088,7 +1100,7 @@ func (p *Parser) parseType() ast.Type {
 // startsType reports whether a token of kind k can begin a type.
 func startsType(k token.Kind) bool {
 	switch k {
-	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.POW, token.FN, token.EXTERN:
+	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.POW, token.FN, token.EXTERN, token.AT:
 		return true
 	}
 	return false

@@ -1213,6 +1213,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 2 3 4 -1 1 -5\n",
 		},
 		{
+			file:    "fnptreffects.dx",
+			wantOut: "2 5 7\n",
+		},
+		{
 			file:    "xlok.dx",
 			wantOut: "hits 2\nfirst 10\nsecond 11\n",
 		},
@@ -1918,6 +1922,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/lisp.dx", must: true},
 		{file: "../../examples/callbacks.dx", must: true},
 		{file: "../checker/testdata/ok/fnalias.dx", must: true},
+		{file: "../checker/testdata/ok/fnptreffects.dx", must: true},
 		{file: "../../examples/ffi.dx", must: true},
 		{file: "../../examples/kv.dx", lines: 2, must: true},
 		{file: "../../examples/mk.dx", args: []string{"selftest"}, must: true},

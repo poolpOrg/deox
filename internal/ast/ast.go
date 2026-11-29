@@ -384,9 +384,11 @@ type ChanType struct {
 }
 
 // FuncType is `fn(A, B) -> R`, or `extern "c" fn(A, B) -> R` for a C
-// function pointer.
+// function pointer, which may carry the effects a call of it keeps:
+// `@noblock extern "c" fn(A) -> R`.
 type FuncType struct {
 	At        token.Pos
+	Attrs     []*Attr // the effects written before extern
 	Extern    string
 	Params    []*Param
 	Variadic  bool      // extern only: a trailing `...`
