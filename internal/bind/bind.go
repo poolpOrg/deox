@@ -44,6 +44,12 @@ type Options struct {
 	// own as the header's are: SDL3/ for SDL3/SDL.h, which declares
 	// nothing itself and includes its siblings.
 	Dir string
+	// Effects leaves a place for the checked effects above each
+	// function (docs/effects.md): a comment naming the four, for the
+	// author to keep, uncommented, those the C function's
+	// documentation promises. A C function keeps no effect unless it
+	// is declared with it.
+	Effects bool
 }
 
 // node is a JSON object with its keys in the order clang wrote them,
@@ -798,6 +804,53 @@ var builtins = map[string]string{
 	"short": "ffi.c_short", "unsigned short": "ffi.c_ushort", "int": "ffi.c_int", "unsigned int": "ffi.c_uint",
 	"long": "ffi.c_long", "unsigned long": "ffi.c_ulong", "long long": "ffi.c_longlong",
 	"unsigned long long": "ffi.c_ulonglong", "float": "ffi.c_float", "double": "ffi.c_double",
+	// The 16-bit floats (docs/f16.md, step 4). ARM's __fp16 is a
+	// storage format, an f16 in memory, which C never passes by value.
+	"_Float16": "f16", "__fp16": "f16", "__bf16": "bf16",
+}
+
+// holdsHalf reports whether t, by value, is a struct with a 16-bit
+// float in it: C passes one in vector registers, and the checker
+// refuses it by value in a C signature.
+func (b *binder) holdsHalf(t *cType, depth int) bool {
+	if t == nil || depth > 16 {
+		return false
+	}
+	switch t.kind {
+	case cBuiltin:
+		return builtins[t.name] == "f16" || builtins[t.name] == "bf16"
+	case cArray:
+		return b.holdsHalf(t.elem, depth+1)
+	case cTypedef:
+		if _, ok := ffiTypedefs[t.name]; ok {
+			return false
+		}
+		if td := b.typedefs[t.name]; td != nil {
+			if s := b.structOf(t); s != nil {
+				return b.holdsHalf(s, depth+1)
+			}
+			return b.holdsHalf(td.typ, depth+1)
+		}
+	case cTag:
+		r := b.records[t.tag+" "+t.name]
+		if r == nil || t.tag != "struct" {
+			return false
+		}
+		for _, f := range r.fields {
+			if b.holdsHalf(f.typ, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// halfStruct is the error for a struct holding a 16-bit float by value.
+func (b *binder) halfStruct(t *cType, what string) error {
+	if t == nil || b.structOf(t) == nil || !b.holdsHalf(t, 0) {
+		return nil
+	}
+	return fmt.Errorf("%s is %s, a struct with a 16-bit float in it, by value, which C passes in vector registers and deoxlang does not", what, t)
 }
 
 // typ is t in deoxlang, and queues what it names for writing. param
@@ -943,6 +996,9 @@ func (b *binder) write(w io.Writer) error {
 			notes = append(notes, fmt.Sprintf("// %s is not bound: %v", f.name, err))
 			continue
 		}
+		if b.opts.Effects {
+			text = effectsPlace + "\n" + text
+		}
 		decls = append(decls, decl{f.order, text})
 	}
 	for _, e := range sortedEnums(b.enums) {
@@ -996,7 +1052,11 @@ func (b *binder) write(w io.Writer) error {
 		}
 		macros = append(macros, fmt.Sprintf("pub let %s%s = %s", safeName(m.name), macroType(m.value), m.value))
 	}
-	fmt.Fprintf(w, "// Bindings of %s, written by deox bind: the declarations of the\n// header as deoxlang reads them. Edit them as the library needs.\n\nimport \"ffi\"\n", filepath.Base(b.opts.Header))
+	fmt.Fprintf(w, "// Bindings of %s, written by deox bind: the declarations of the\n// header as deoxlang reads them. Edit them as the library needs.\n", filepath.Base(b.opts.Header))
+	if b.opts.Effects {
+		w.Write([]byte("//\n// Above each function are the effects it may be declared with\n// (docs/effects.md). It keeps none until it is: uncomment those the\n// library's documentation promises, and delete the rest.\n"))
+	}
+	fmt.Fprintf(w, "\nimport \"ffi\"\n")
 	if b.opts.Link != "" {
 		fmt.Fprintf(w, "\nlink %q\n", b.opts.Link)
 	}
@@ -1028,6 +1088,9 @@ func anyNamed(b *binder, e *enum) bool {
 	return false
 }
 
+// effectsPlace is the comment -effects writes above a function.
+const effectsPlace = "// @noalloc @nopanic @noblock @realtime"
+
 func (b *binder) function(f *function) (string, error) {
 	if isKeyword(f.name) {
 		return "", fmt.Errorf("its name is a deoxlang keyword")
@@ -1040,6 +1103,9 @@ func (b *binder) function(f *function) (string, error) {
 		}
 		t, err := b.typ(p.typ, true)
 		if err != nil {
+			return "", err
+		}
+		if err := b.halfStruct(p.typ, fmt.Sprintf("parameter %d", i+1)); err != nil {
 			return "", err
 		}
 		name := safeName(p.name)
@@ -1055,6 +1121,9 @@ func (b *binder) function(f *function) (string, error) {
 	s := fmt.Sprintf("%sextern \"c\" fn %s(%s)", b.pub(), f.name, strings.Join(ps, ", "))
 	r, err := b.typ(f.result, false)
 	if err != nil {
+		return "", err
+	}
+	if err := b.halfStruct(f.result, "its result"); err != nil {
 		return "", err
 	}
 	if r != "" {

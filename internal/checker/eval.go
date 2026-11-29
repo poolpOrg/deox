@@ -161,11 +161,15 @@ type evalGlobal struct {
 }
 
 type evaluator struct {
-	info    *Info
-	decls   map[*types.Var]*ast.ValueDecl
-	files   map[*ast.FuncDecl]string // where each function is, for the chain
-	globals map[*types.Var]*evalGlobal
-	lits    map[*ast.BasicLit]*big.Int // integer literals, parsed once
+	// ensureFunc and ensureVar, when set, check on demand a body the
+	// evaluation calls and a value it reads (evallen.go).
+	ensureFunc func(*types.Func) bool
+	ensureVar  func(*types.Var) *ast.ValueDecl
+	info       *Info
+	decls      map[*types.Var]*ast.ValueDecl
+	files      map[*ast.FuncDecl]string // where each function is, for the chain
+	globals    map[*types.Var]*evalGlobal
+	lits       map[*ast.BasicLit]*big.Int // integer literals, parsed once
 
 	steps, mem int64
 	maxSteps   int64
@@ -506,7 +510,13 @@ type intKind struct {
 }
 
 func intKindOf(t types.Type) (intKind, bool) {
-	if t == nil || types.IsSecret(t) {
+	// A secret is evaluated as the integer it holds: at build time there
+	// is no time to keep it out of. Only its comparisons differ, which
+	// give masks (compare).
+	if e := types.SecretElem(t); e != nil {
+		t = e
+	}
+	if t == nil {
 		return intKind{}, false
 	}
 	b, ok := types.Underlying(t).(*types.Basic)
@@ -534,14 +544,9 @@ func intKindOf(t types.Type) (intKind, bool) {
 	return intKind{}, false
 }
 
-// constKindOf is intKindOf for a value that is only made, never
-// operated on: a constant or a default, which a Secret[T] of an
-// integer may be too. The operators on secrets have their own
-// semantics (comparisons give masks), so intKindOf refuses them.
+// constKindOf is intKindOf for a value that is only made: a constant
+// or a default, which a Secret[T] of an integer may be too.
 func constKindOf(t types.Type) (intKind, bool) {
-	if e := types.SecretElem(t); e != nil {
-		return intKindOf(e)
-	}
 	return intKindOf(t)
 }
 
@@ -988,6 +993,11 @@ func (ev *evaluator) varValue(n ast.Node, v *types.Var) *Value {
 		}
 		return x
 	}
+	if _, ok := ev.decls[v]; !ok && ev.ensureVar != nil {
+		if d := ev.ensureVar(v); d != nil {
+			ev.decls[v] = d
+		}
+	}
 	if _, ok := ev.decls[v]; !ok {
 		return ev.fail(n, "%s is not a value the evaluator holds", v.Name())
 	}
@@ -1304,7 +1314,14 @@ func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
 	if ev.info.MixedCompares[x] {
 		at, bt = ev.typeOf(x.X, nil), ev.typeOf(x.Y, nil)
 	}
+	// A comparison of secrets is a mask of the secret's type: all ones
+	// when it holds, zero when it does not.
+	mask := types.SecretElem(at)
+	if mask == nil {
+		mask = types.SecretElem(bt)
+	}
 	_, named := ot.(*types.Named)
+	named = named && mask == nil
 	if evalString(ot) && !named {
 		a := ev.expr(x.X, ot)
 		if a == nil {
@@ -1341,7 +1358,7 @@ func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
 		return nil
 	}
 	if ak.bits == 128 || bk.bits == 128 {
-		return boolValue(wideCompare(x.Op, ak.toBig(a), bk.toBig(b)))
+		return maskValue(mask, wideCompare(x.Op, ak.toBig(a), bk.toBig(b)))
 	}
 	c := cmpInt(a.Bits, ak.signed, b.Bits, bk.signed)
 	var r bool
@@ -1359,7 +1376,23 @@ func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
 	case token.GEQ:
 		r = c >= 0
 	}
-	return boolValue(r)
+	return maskValue(mask, r)
+}
+
+// maskValue is r as a bool, or as a mask of type mask when that is not
+// nil: the value of a comparison of secrets.
+func maskValue(mask types.Type, r bool) *Value {
+	if mask == nil {
+		return boolValue(r)
+	}
+	if !r {
+		return &Value{}
+	}
+	k, _ := anyIntKindOf(mask)
+	if k.bits == 128 {
+		return &Value{Bits: ^uint64(0), Hi: ^uint64(0)}
+	}
+	return &Value{Bits: k.norm(^uint64(0))}
 }
 
 func (ev *evaluator) variant(n ast.Node, vi *VariantInfo, args []ast.Expr) *Value {
@@ -1645,12 +1678,22 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 	if ci.Dynamic || ci.Static != nil || fn == nil {
 		return ev.fail(x, "a call dispatched by type is not evaluated at build time yet")
 	}
+	if ev.ensureFunc != nil && fn.Decl != nil && fn.Decl.Body != nil && !ev.ensureFunc(fn) {
+		return ev.fail(x, "%s is being checked", fn.Name())
+	}
 	if fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "math" {
 			return ev.mathCall(x, ci, fn.Name())
 		}
 		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" && (fn.Name() == "assert" || fn.Name() == "panic") {
 			return ev.assertCall(x, ci, fn.Name())
+		}
+		// A value barrier is the value itself: it keeps a compiler from
+		// seeing through a mask, and the build has no compiler to keep;
+		// declassify gives its argument, a secret being its value here.
+		if fn.Builtin && fn.Recv == nil && fn.Pkg != nil && len(ci.Args) == 1 &&
+			(fn.Pkg.Path == "crypto/subtle" && fn.Name() == "barrier" || fn.Pkg.Path == "prelude" && fn.Name() == "declassify") {
+			return ev.expr(ci.Args[0], nil)
 		}
 		if fn.Builtin && fn.Recv != nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" {
 			switch opaqueName(fn.Recv) {

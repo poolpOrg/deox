@@ -16,15 +16,21 @@ import (
 // expandCommand is `deox expand PATH NAME[TYPE, ...]`: a function that
 // walks the fields of a type, as it is for those types, printed as
 // source and checked beside the package it came from (docs/reflection.md).
+// `deox expand PATH NAME` of a const prints the value the compiler
+// computed for it, as the literal of a declaration that deox check
+// accepts (docs/consteval.md).
 func expandCommand(args []string, stdout, stderr io.Writer) int {
-	const use = "usage: deox expand PATH NAME[TYPE, ...]"
+	const use = "usage: deox expand PATH NAME[TYPE, ...], or deox expand PATH CONST"
 	if len(args) != 2 {
 		fmt.Fprintln(stderr, use)
 		return 2
 	}
 	path, call := args[0], args[1]
 	open := strings.IndexByte(call, '[')
-	if open <= 0 || !strings.HasSuffix(call, "]") {
+	if open < 0 {
+		return expandConst(path, call, stdout, stderr)
+	}
+	if open == 0 || !strings.HasSuffix(call, "]") {
 		fmt.Fprintf(stderr, "deox expand: %s names no type arguments; write NAME[TYPE], describe[Point]\n", call)
 		return 2
 	}
@@ -185,4 +191,64 @@ func resolveType(info *checker.Info, pkg *types.Package, s string) (types.Type, 
 		targs = append(targs, t)
 	}
 	return n.Instantiate(targs), nil
+}
+
+// expandConst prints `const NAME: T = LITERAL`, the value the compiler
+// computed for the const NAME of the package at path.
+func expandConst(path, name string, stdout, stderr io.Writer) int {
+	st, err := os.Stat(path)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	cfg := checker.Config{StdRoot: stdRoot(), Target: tgt}
+	var info *checker.Info
+	var errs []*checker.Error
+	if st.IsDir() {
+		info, errs = checker.CheckDir(cfg, path)
+	} else {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		info, errs = checker.Check(cfg, path, src)
+	}
+	if len(errs) > 0 {
+		for _, e := range errs {
+			fmt.Fprintln(stderr, e)
+		}
+		return 1
+	}
+	pkg := info.Packages[len(info.Packages)-1]
+	for _, d := range info.Decls[pkg] {
+		vd, ok := d.Decl.(*ast.ValueDecl)
+		if !ok || d.Var == nil || vd.Name != name {
+			continue
+		}
+		if !vd.Const {
+			fmt.Fprintf(stderr, "deox expand: %s is a let; only a const has a value the compiler must compute: declare it const %s\n", name, name)
+			return 1
+		}
+		val := info.Values[vd.Value]
+		if val == nil {
+			fmt.Fprintf(stderr, "deox expand: %s is a constant the checker folds, written as it is: %s\n", name, name)
+			return 1
+		}
+		lit, err := expand.ConstLiteral(d.Var.Type, val)
+		if err != nil {
+			fmt.Fprintf(stderr, "deox expand: %s cannot be written out: %v\n", name, err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "const %s: %s = %s\n", name, d.Var.Type, lit)
+		return 0
+	}
+	for _, d := range info.Decls[pkg] {
+		if d.Func != nil && d.Func.Recv == nil && d.Func.Name() == name {
+			fmt.Fprintf(stderr, "deox expand: %s names no type arguments; write NAME[TYPE], describe[Point]\n", name)
+			return 2
+		}
+	}
+	fmt.Fprintf(stderr, "deox expand: package %s has no const %s\n", pkg.Name, name)
+	return 1
 }

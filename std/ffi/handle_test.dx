@@ -1,3 +1,5 @@
+@build(os != "none")
+
 import "runtime"
 
 struct Counter {

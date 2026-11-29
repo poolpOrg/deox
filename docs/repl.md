@@ -1,8 +1,8 @@
 # A REPL: a design sketch
 
 Status: a sketch, not a decision; steps 1 to 6 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested. It is
+built" are done, and step 7 is built and waits on a run on Windows.
+Their *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether a compiled language with ownership can
 offer `deox repl`: evaluate declarations, statements and expressions
 one input at a time, keep what they define, and show each value with
@@ -630,6 +630,38 @@ In order, each step shipping on its own:
 7. **Windows.** A DLL cannot leave symbols undefined: the host exports
    an import library that each input links against. Test: the step 2
    sessions under the Windows job.
+
+   *Done*, but not yet run on Windows: no Windows machine was at hand,
+   and the Windows job runs on the `platforms` workflow, not on pull
+   requests, so the sessions wait on a `platforms` run. With MinGW,
+   the host is linked with `-Wl,--export-all-symbols` and
+   `-Wl,--out-implib`, and each input is a DLL linked with `-shared`
+   against that import library, which names the executable as the
+   module it imports from. So both are linked under their final names
+   in a directory of their own and renamed into place, the library
+   first. The host loads the DLL with `LoadLibraryA` and finds
+   `dx_repl_enter` with `GetProcAddress`. A Windows process inherits
+   no descriptor beyond its standard three, so the two command pipes
+   are inherited handles (`AdditionalInheritedHandles`), named in
+   `DEOX_REPL_IN` and `DEOX_REPL_OUT`, which the host turns into
+   descriptors with `_open_osfhandle` (`internal/repl/pipes_windows.go`,
+   `runtime/deox_repl.c`). An interrupt ends the host with
+   `TerminateProcess`, since Windows sends no signal to another
+   process. At the console, `^C` reaches every process attached to it:
+   the runtime's default handler ends the host, and the driver's own
+   handler keeps it alive. Nothing else differs from the other systems.
+   An interrupt that comes while an input is still checked or compiled,
+   which on a busy machine is seconds, used to find no input running
+   and be lost, leaving a loop to run forever: it now marks the input,
+   which is dropped before it runs (`[n]: interrupted before it ran`),
+   and an interrupt between inputs does nothing.
+
+   Tests: the `platforms` workflow's Windows suite now runs
+   `./internal/repl`, every session of steps 2 to 6, and its
+   `./cmd/deox` entry runs `TestRepl` and `TestJupyter` with their
+   inputs run. Until a run of it passes, this step is not ticked on
+   #82. `TestInterruptPhases` in `internal/repl` checks the interrupt of
+   an input being built.
 
 ## Open questions
 

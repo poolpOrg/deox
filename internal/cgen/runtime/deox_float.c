@@ -209,14 +209,15 @@ static void dx_fmt_f(dx_sb *sb, const char *d, int n, int point, int prec, bool 
 	}
 }
 
-/* What snprintf(buf, n, "%.<prec><type>", v) writes, type e, f or g. */
+/* What snprintf(buf, n, "%.<prec><type>", v) writes, type e, f or g,
+ * but for a NaN, which is "nan" whatever its sign, as in deox.c. */
 static void dx_fmt_double(dx_sb *sb, double v, char type, int prec) {
-	union { double f; uint64_t u; } b = { v };
-	bool neg = (b.u >> 63) != 0;
 	if (v != v) {
-		dx_sb_push_bytes(sb, neg ? "-nan" : "nan", neg ? 4 : 3);
+		dx_sb_push_bytes(sb, "nan", 3);
 		return;
 	}
+	union { double f; uint64_t u; } b = { v };
+	bool neg = (b.u >> 63) != 0;
 	if (neg) dx_fmt_put(sb, '-');
 	if (v == __builtin_inf() || v == -__builtin_inf()) {
 		dx_sb_push_bytes(sb, "inf", 3);
