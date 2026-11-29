@@ -285,8 +285,9 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 }
 
 // The cost of trapping on vector lanes (docs/simd.md, "Integer lanes
-// and overflow"): blocks4's rounds with every add trapping, and the
-// same with every add wrapping. The operands are masked to 31 bits
+// and overflow"): blocks4's rounds, the first half of each
+// quarter-round, with every add trapping, and the same with every add
+// wrapping. The operands are masked to 31 bits
 // first, in both, so that no trapping add overflows, and the two
 // differ only in the check. The mask comes from n, so that the
 // compiler cannot see that the sums fit and drop the check.

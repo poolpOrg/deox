@@ -570,8 +570,9 @@ Each step stands alone, with its own test:
    MB/s one block at a time and 594 MB/s four at a time with the C
    backend, 324 and 511 MB/s with the LLVM backend. The overflow
    section's number, `rounds4_trapping_add` against
-   `rounds4_wrapping_add`, the rounds with every add trapping or
-   wrapping over the same masked operands: 338 against 275 ns with C
+   `rounds4_wrapping_add`, the rounds (the first half of each
+   quarter-round) with every add trapping or wrapping over the same
+   operands masked to 31 bits: 338 against 275 ns with C
    (23% more), 342 against 248 ns with LLVM (38%), and in the C
    compiler's code five instructions an add, the branch among them,
    on both NEON and SSE2. `blake3` is not done.
