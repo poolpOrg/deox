@@ -66,6 +66,8 @@ func (c *Checker) checkJSSignature(fd *funcDecl) {
 			at = d.Params[i].At
 		}
 		switch k := JSKind(p.Type); {
+		case k == "promise":
+			c.errorf(at, "parameter %s of %s is %s, and a promise crosses only from JavaScript: pass the promise as a js.Value", p.Name, d.Name, p.Type)
 		case k == "":
 			c.errorf(at, "parameter %s of %s is %s, which does not cross to JavaScript: an extern \"js\" function takes %s", p.Name, d.Name, p.Type, jsParamTypes)
 		case p.Mode == ast.Mut && k == "value":
@@ -98,14 +100,15 @@ func (c *Checker) checkJSSignature(fd *funcDecl) {
 const (
 	jsNumbers     = "bool, i8 to i64, u8 to u64, int, uint, f32, f64"
 	jsParamTypes  = jsNumbers + ", string, js.Value, []u8 or mut []u8"
-	jsResultTypes = jsNumbers + ", string or js.Value"
+	jsResultTypes = jsNumbers + ", string, js.Value or js.Promise[T] of one of them or of ()"
 )
 
 // JSKind is how a value of type t crosses to JavaScript, as the deox.js
 // section of a module names it (internal/cgen/js.go): a number's type
 // ("i32", "u8"), int and uint as "i64" and "u64", "bool", "string", or
 // "bytes" for a []u8, "value" for a js.Value, a slot of the host's
-// table. It is "" for a type that does not
+// table, and "promise" for a js.Promise[T] whose T crosses back, as a
+// result does, or is (). It is "" for a type that does not
 // cross. size and offset are wasm32's pointer width and say nothing
 // JavaScript would know.
 func JSKind(t types.Type) string {
@@ -117,6 +120,12 @@ func JSKind(t types.Type) string {
 	}
 	if isJSNamed(t, "Value") {
 		return "value"
+	}
+	if isJSNamed(t, "Promise") {
+		if n := t.(*types.Named); len(n.Args) == 1 && JSPromised(n.Args[0]) != "" {
+			return "promise"
+		}
+		return ""
 	}
 	b, ok := t.(*types.Basic)
 	if !ok || b.Unit != nil {
@@ -134,6 +143,21 @@ func JSKind(t types.Type) string {
 	return ""
 }
 
+// JSPromised is how the value of a js.Promise[t] crosses back once the
+// promise settles: t's kind, or "-" for (). It is "" for a t that does
+// not cross from JavaScript.
+func JSPromised(t types.Type) string {
+	if types.Identical(t, types.Unit) {
+		return "-"
+	}
+	switch k := JSKind(t); k {
+	case "", "bytes", "promise":
+		return ""
+	default:
+		return k
+	}
+}
+
 // isJSError reports whether t is std/js's Error, what a JavaScript
 // function throws.
 func isJSError(t types.Type) bool { return isJSNamed(t, "Error") }
@@ -149,4 +173,40 @@ func isJSNamed(t types.Type, name string) bool {
 func IsJSResult(t *types.Named) bool {
 	o := t.Origin()
 	return o != nil && o.Obj.Name() == "Result" && o.Obj.Pkg != nil && o.Obj.Pkg.Path == "prelude" && len(t.Args) == 2 && isJSError(t.Args[1])
+}
+
+// jsCrosses reports whether every parameter and the result of sig have
+// a JavaScript kind, which makes an @export of a WebAssembly build an
+// export to JavaScript rather than to C (docs/js.md).
+func jsCrosses(sig *types.Signature) bool {
+	for _, p := range sig.Params {
+		if JSKind(p.Type) == "" {
+			return false
+		}
+	}
+	return sig.Result == nil || JSKind(sig.Result) != ""
+}
+
+// checkJSExport holds a function exported to JavaScript to what
+// crosses the other way (docs/js.md): parameters it borrows, and a
+// result it gives; and records it, for cgen, which wraps it, and for
+// the effects pass, which holds it to @noblock.
+func (c *Checker) checkJSExport(fd *funcDecl, a *ast.Attr, name string) {
+	d, sig := fd.decl, fd.obj.Sig
+	for _, p := range sig.Params {
+		switch k := JSKind(p.Type); {
+		case k == "promise":
+			c.errorf(a.At, "@export: parameter %s of %s is %s, and a promise crosses only to JavaScript: take a js.Value", p.Name, d.Name, p.Type)
+			return
+		case p.Mode != ast.Borrow:
+			c.errorf(a.At, "@export: parameter %s of %s is %s, and JavaScript lends what it passes for the call: drop the %s, and copy what is kept", p.Name, d.Name, p.Mode, p.Mode)
+			return
+		}
+	}
+	if sig.Result != nil && (JSKind(sig.Result) == "bytes" || sig.ResultBorrow) {
+		c.errorf(a.At, "@export: %s returns %s, which does not cross to JavaScript: return %s", d.Name, sig.Result, jsResultTypes)
+		return
+	}
+	c.checkExportName(a, name)
+	c.info.JSExports[fd.obj] = name
 }

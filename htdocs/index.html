@@ -15,12 +15,18 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
 
 <header class="topbar">
   <a class="brand" href="#top"><img src="assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
   <nav aria-label="Main">
     <a href="#features">Features</a>
     <a href="personas.html">Who for</a>
+    <a href="for-you.html">Your job</a>
+    <a href="security.html">Security</a>
+    <a href="performance.html">Performance</a>
+    <a href="targets.html">Targets</a>
+    <a href="compare.html">Compare</a>
     <a href="#code">Code</a>
     <a href="docs/README.html">Docs</a>
     <a href="std/index.html">Std</a>
@@ -79,12 +85,12 @@ hello, world
 <!-- ============ FEATURES ============ -->
 <section id="features" class="section">
   <h2 class="h2"><span>01</span> Why deox</h2>
-  <p class="lede">Every language it borrows from is missing something. deoxlang picks up the pieces. <a href="personas.html">Who is it for, and who should wait?</a></p>
+  <p class="lede">Every language it borrows from is missing something. deoxlang picks up the pieces. <a href="personas.html">Who is it for, and who should wait?</a> <a href="compare.html">How does it compare?</a></p>
   <div class="cards">
     <article class="card c-pink">
       <div class="sprite" aria-hidden="true">♥</div>
       <h3>SAFE</h3>
-      <p>Safe code cannot read freed memory, overrun a buffer, dereference null, or race on shared data. Undefined behaviour lives only in <code>unsafe</code>.</p>
+      <p>Safe code cannot read freed memory, overrun a buffer, dereference null, or race on shared data. Undefined behaviour lives only in <code>unsafe</code>. <a href="security.html">How →</a></p>
     </article>
     <article class="card c-cyan">
       <div class="sprite" aria-hidden="true">»</div>
@@ -263,7 +269,7 @@ fn (f: Figure) area() -> f64 {
     <div class="row other" role="row" style="--v:1094.1"><span role="cell">7</span><span role="cell">V -prod</span><span role="cell" class="bar"><i></i></span><span role="cell">1094.1</span><span role="cell">183M</span></div>
     <div class="row other" role="row" style="--v:1102.4"><span role="cell">8</span><span role="cell">RUST -O</span><span role="cell" class="bar"><i></i></span><span role="cell">1102.4</span><span role="cell">33M</span></div>
   </div>
-  <p class="fine">One benchmark on one machine; the full method and the other programs (wordcount, nbody, mandelbrot, hashmap…) are in <a href="bench/RESULTS.html">bench/RESULTS.md</a>.</p>
+  <p class="fine">One benchmark on one machine; the full method and the other programs (wordcount, nbody, mandelbrot, hashmap…) are in <a href="bench/RESULTS.html">bench/RESULTS.md</a>. <a href="performance.html">All nine against C, Rust, Go, Zig and V, and where deox is slower →</a></p>
 </section>
 
 <!-- ============ STANDARD LIBRARY ============ -->
@@ -315,7 +321,7 @@ fn (f: Figure) area() -> f64 {
         <code id="build-cmd">deox build hello.dx &amp;&amp; ./hello</code>
         <button type="button" data-copy="build-cmd" class="btn btn-small">Copy</button>
       </div>
-      <p class="fine">Linux and macOS, amd64 and arm64. deox compiles through C, so the machine needs <code>cc</code>; <code>-backend=llvm</code> wants clang 15 or later. <a href="install.sh"><code>install.sh</code></a> is here, and at the root of <a href="https://github.com/poolpOrg/deox">the repository</a>.</p>
+      <p class="fine">Linux and macOS, amd64 and arm64; <a href="targets.html">every target, and how each is tested</a>. deox compiles through C, so the machine needs <code>cc</code>; <code>-backend=llvm</code> wants clang 15 or later. <a href="install.sh"><code>install.sh</code></a> is here, and at the root of <a href="https://github.com/poolpOrg/deox">the repository</a>.</p>
     </div>
     <div class="guides">
       <h3>Coming from…</h3>

@@ -1,0 +1,61 @@
+// Snippets for security.html. htdocs/check.py runs `deox check` on this
+// file.
+import "crypto/hmac"
+import "crypto/sha256"
+import "crypto/subtle"
+import "ffi"
+import "zlib.h"
+link "z"
+
+struct Config {
+    port: Option[u16]
+}
+
+// There is no null: a port that may be missing is an Option, and the
+// code says what happens when it is.
+fn port_of(c: Config) -> u16 {
+    return c.port or 8080
+}
+
+// Every index is checked, and a check the loop proves is left out.
+fn sum(xs: []u64) -> Option[u64] {
+    let mut t: u64 = 0
+    for i in 0..xs.len() {
+        t = u64.checked_add(t, xs[i])?  // None, not a wrapped total
+    }
+    return Some(t)
+}
+
+// Checked through every call it makes: nothing it reaches allocates or
+// panics, so it has no trap to take.
+@nopanic
+fn checksum(xs: []u8) -> u32 {
+    let mut h: u32 = 2166136261
+    for x in xs {
+        h = u32.wrapping_mul(h ^ x as u32, 16777619)
+    }
+    return h
+}
+
+// The one place this file reaches C, and the one grep finds.
+fn zlib_version() -> string {
+    unsafe { return ffi.from_cstring(zlib.zlibVersion()) }
+}
+
+fn verify(key: string, msg: string, tag: string) -> bool {
+    let expected = hmac.sum(sha256.hash, key, msg)
+    return subtle.equal(tag, expected)
+}
+
+// Timed by deox test -ct: tags of zeros against random ones, compared by
+// Welch's t-test.
+@ct_test(32)
+fn verify_time(tag: string) {
+    discard verify("a key", "a message", tag)
+}
+
+fn main() {
+    let c = Config{ port: None }
+    print(f"{port_of(c)} {sum([1, 2, 3]) or 0} {checksum([1, 2, 3])}")
+    print(zlib_version())
+}

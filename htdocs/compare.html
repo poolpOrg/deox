@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deox compared</title>
+<meta name="description" content="deoxlang next to C, C++, Rust, Go, Zig, V, Nim, Python and Swift: features, measured performance, what the standard library ships, and where each of the others is stronger.">
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="index.html#features">Features</a>
+    <a href="personas.html">Who for</a>
+    <a href="for-you.html">Your job</a>
+    <a href="security.html">Security</a>
+    <a href="performance.html">Performance</a>
+    <a href="targets.html">Targets</a>
+    <a href="compare.html" aria-current="page">Compare</a>
+    <a href="docs/README.html">Docs</a>
+    <a href="std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+
+<section class="section who-intro" id="compare">
+  <p class="kicker">Compared</p>
+  <h1 class="h1">deox next to the others</h1>
+  <p class="lede">deox borrows from C, Go, Rust, Python and Swift, and sits beside Zig, V and Nim. Here is how it compares, feature by feature, where the benchmarks measured it, and in what ships in the box; and, language by language, where the other one is stronger.</p>
+  <p class="status"><b>Status:</b> deox is young: one author, no package ecosystem (a stated non-goal for now), and no production users that we know of. Every other language here has years of use behind it. Facts about deox link to its source; facts about the others link to their own documentation where a reader might dispute them.</p>
+  <p class="legend"><span class="tag strong">Today</span> is in deox now. <span class="tag road">Planned</span> is a design sketch or an open issue, not a promise.</p>
+  <ul class="road">
+    <li><a href="#memory">Memory and safety</a></li>
+    <li><a href="#concurrency">Concurrency and errors</a></li>
+    <li><a href="#generics">Generics, compile time and C</a></li>
+    <li><a href="#speed">Performance</a></li>
+    <li><a href="#stdlib">What ships in the box</a></li>
+    <li><a href="#stronger">Where each of the others is stronger</a></li>
+    <li><a href="#planned">What deox does not have yet</a></li>
+  </ul>
+</section>
+
+<section class="persona" id="memory">
+  <h2 class="h2"><span>01</span> Memory and safety</h2>
+  <div class="tbl text"><table>
+<thead><tr><th>language</th><th>memory</th><th>checks in a release build</th><th>null</th><th>data races</th></tr></thead>
+<tbody>
+<tr><td><b>deox</b></td><td>Ownership and moves, borrows that end at the brace, reference counting for what outlives a scope, a backup cycle collector over the types that can form cycles; arenas</td><td>Bounds, integer overflow and empty <code>Option</code> trap; no flag turns them off</td><td>None: <code>Option[T]</code></td><td>Refused when built: only shareable values cross</td></tr>
+<tr><td>C</td><td>Manual</td><td>None</td><td>Null pointers</td><td>Not prevented</td></tr>
+<tr><td>C++</td><td>Manual, with destructors (RAII) and smart pointers</td><td>None by default: <code>v[i]</code> is unchecked, <code>v.at(i)</code> checks</td><td>Null pointers; <code>std::optional</code></td><td>Not prevented</td></tr>
+<tr><td>Rust</td><td>Ownership and borrows with lifetimes; <code>Rc</code> and <code>Arc</code> when asked for</td><td>Bounds checked; integer overflow wraps unless overflow checks are turned on <a href="https://doc.rust-lang.org/reference/expressions/operator-expr.html#overflow">[ref]</a></td><td>None: <code>Option</code></td><td>Refused when built: <code>Send</code> and <code>Sync</code></td></tr>
+<tr><td>Go</td><td>A tracing garbage collector</td><td>Bounds checked; integer overflow wraps <a href="https://go.dev/ref/spec#Integer_overflow">[spec]</a></td><td><code>nil</code></td><td>Not prevented; a race detector at run time <a href="https://go.dev/doc/articles/race_detector">[doc]</a></td></tr>
+<tr><td>Zig</td><td>Manual, through allocators passed explicitly; <code>defer</code></td><td>Checked in Debug and ReleaseSafe; ReleaseFast and ReleaseSmall remove the checks <a href="https://ziglang.org/documentation/0.15.2/#Build-Mode">[doc]</a></td><td>Optional types, <code>?T</code></td><td>Not prevented</td></tr>
+<tr><td>V</td><td>A garbage collector by default; <code>-autofree</code> and manual are options <a href="https://docs.vlang.io/memory-management.html">[doc]</a></td><td>Bounds checked</td><td>Option types</td><td>Not prevented</td></tr>
+<tr><td>Nim</td><td>Reference counting with a cycle collector (ORC), the default since Nim 2.0 <a href="https://nim-lang.org/blog/2023/08/01/nim-v20-released.html">[news]</a></td><td>Checked, unless built with <code>-d:danger</code> <a href="https://nim-lang.org/docs/nimc.html">[doc]</a></td><td><code>nil</code> refs</td><td>Not prevented</td></tr>
+<tr><td>Python</td><td>Reference counting with a cycle collector, in CPython <a href="https://docs.python.org/3/library/gc.html">[doc]</a></td><td>Bounds checked; integers never overflow</td><td><code>None</code></td><td>The GIL serialises bytecode in the default build; a free-threaded build is optional <a href="https://docs.python.org/3/howto/free-threading-python.html">[doc]</a></td></tr>
+<tr><td>Swift</td><td>Automatic reference counting; no cycle collector, <code>weak</code> and <code>unowned</code> break cycles <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/automaticreferencecounting/">[doc]</a></td><td>Bounds and integer overflow trap <a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/advancedoperators/#Overflow-Operators">[doc]</a></td><td>None: optionals</td><td>Refused when built, in the Swift 6 language mode <a href="https://www.swift.org/migration/documentation/swift-6-concurrency-migration-guide/dataracesafety">[doc]</a></td></tr>
+</tbody></table></div>
+  <p class="src">deox: <a href="SPEC.html#2-memory-model">SPEC §2</a> · <a href="SPEC.html#63-sharing-across-tasks">§6.3</a> · <a href="security.html">the security page</a></p>
+</section>
+
+<section class="persona" id="concurrency">
+  <h2 class="h2"><span>02</span> Concurrency and errors</h2>
+  <div class="tbl text"><table>
+<thead><tr><th>language</th><th>concurrency</th><th>errors</th></tr></thead>
+<tbody>
+<tr><td><b>deox</b></td><td>Stackful tasks on a pool of threads, channels, <code>select</code>, task scopes that join and cancel; a task waiting on I/O holds no thread</td><td><code>Result</code> and <code>Option</code>, <code>?</code>, <code>or</code>, <code>wrap</code>, <code>defer</code> and <code>errdefer</code>; an ignored <code>Result</code> is a compile error; a panic ends the process</td></tr>
+<tr><td>C</td><td>Threads</td><td>Return codes and <code>errno</code></td></tr>
+<tr><td>C++</td><td>Threads; stackless coroutines since C++20</td><td>Exceptions; <code>std::expected</code> since C++23</td></tr>
+<tr><td>Rust</td><td>Threads; <code>async</code>/<code>await</code>, with the runtime from a crate</td><td><code>Result</code> and <code>?</code>; an unused <code>Result</code> is a warning; panics</td></tr>
+<tr><td>Go</td><td>Goroutines, channels, <code>select</code></td><td>Error values returned beside the result; a call whose error is not used compiles</td></tr>
+<tr><td>Zig</td><td>Threads; <code>std.Io</code>'s tasks in recent releases</td><td>Error unions, <code>try</code>, <code>errdefer</code>; an error cannot be ignored silently <a href="https://ziglang.org/documentation/0.15.2/#Errors">[doc]</a></td></tr>
+<tr><td>V</td><td><code>spawn</code> starts an OS thread; channels</td><td>Result and option types, with an <code>or</code> block</td></tr>
+<tr><td>Nim</td><td>Threads; <code>async</code> through its macros</td><td>Exceptions</td></tr>
+<tr><td>Python</td><td>Threads; <code>asyncio</code>; processes</td><td>Exceptions; <code>with</code> for cleanup</td></tr>
+<tr><td>Swift</td><td><code>async</code>/<code>await</code>, actors, structured task groups</td><td><code>throws</code> and <code>try</code>; <code>Result</code>; <code>defer</code></td></tr>
+</tbody></table></div>
+  <p class="src">deox: <a href="SPEC.html#6-concurrency">SPEC §6</a> · <a href="SPEC.html#7-errors-and-failure">§7</a> · <a href="std/task.html">std/task</a></p>
+</section>
+
+<section class="persona" id="generics">
+  <h2 class="h2"><span>03</span> Generics, compile time and C</h2>
+  <div class="tbl text"><table>
+<thead><tr><th>language</th><th>generics</th><th>at compile time</th><th>calling C</th></tr></thead>
+<tbody>
+<tr><td><b>deox</b></td><td>Type parameters bounded by structural interfaces, monomorphised</td><td>Ordinary functions on integers and floats run by the compiler, <code>const</code>, loops over a struct's fields; no macros. Strings and lists <span class="tag road">Planned</span> (<a href="https://github.com/poolpOrg/deox/issues/9">#9</a>)</td><td><code>import "zlib.h"</code> reads the header at build time; calls in <code>unsafe</code>; callbacks; <code>deox bind</code></td></tr>
+<tr><td>C</td><td><code>_Generic</code> and macros</td><td>The preprocessor; constant expressions</td><td>Native</td></tr>
+<tr><td>C++</td><td>Templates; concepts since C++20</td><td><code>constexpr</code> and <code>consteval</code> functions, templates</td><td>Includes C headers</td></tr>
+<tr><td>Rust</td><td>Traits, monomorphised</td><td><code>const fn</code>; declarative and procedural macros</td><td><code>extern</code> blocks; bindgen, a crate, reads headers</td></tr>
+<tr><td>Go</td><td>Type parameters since Go 1.18</td><td>Constants; <code>go generate</code></td><td>cgo</td></tr>
+<tr><td>Zig</td><td>Types as <code>comptime</code> parameters</td><td><code>comptime</code>: most of the language runs at compile time <a href="https://ziglang.org/documentation/0.15.2/#comptime">[doc]</a></td><td><code>@cImport</code> reads headers <a href="https://ziglang.org/documentation/0.15.2/#Import-from-C-Header-File">[doc]</a></td></tr>
+<tr><td>V</td><td>Generics</td><td><code>$if</code> and compile-time loops over fields</td><td>Compiles to C, calls it directly</td></tr>
+<tr><td>Nim</td><td>Generics</td><td>Templates and macros run by a compile-time VM</td><td>Compiles to C; <code>importc</code></td></tr>
+<tr><td>Python</td><td>Duck typing; type hints checked by other tools</td><td>None: it is interpreted</td><td><code>ctypes</code>, the C API</td></tr>
+<tr><td>Swift</td><td>Generics with protocols</td><td>Macros since Swift 5.9</td><td>Imports C modules through clang</td></tr>
+</tbody></table></div>
+  <p class="src">deox: <a href="SPEC.html#31-generics">SPEC §3.1</a> · <a href="docs/consteval.html">docs/consteval.md</a> · <a href="docs/reflection.html">docs/reflection.md</a> · <a href="SPEC.html#9-foreign-function-interface">SPEC §9</a></p>
+</section>
+
+<section class="persona" id="speed">
+  <h2 class="h2"><span>04</span> Performance</h2>
+  <ul class="claims">
+<li class="claim"><h4>Measured against C, Rust, Go, Zig and V, and nothing else.</h4><p><code>bench/</code> runs nine programs in those five languages and in deox under both backends. C++, Nim, Python and Swift are not in it, so this page claims nothing about their speed.</p><p>In the latest full run, deox's C backend was the fastest of the seven in <code>wordcount</code> and <code>binarytrees</code>, level with C in <code>nbody</code> and <code>mandelbrot</code>, and within 10 to 16% of C in <code>sieve</code> and <code>hashmap</code>. Rust was about three times faster in <code>strings</code> and twice as fast in <code>dispatch</code>, and Go's scheduler was the fastest in <code>tasks</code>.</p><p class="figure">2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux; best of 5 runs. Every figure, its method and where deox is slower are on <a href="performance.html">the performance page</a>.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-a-cache-of-boxes-for-each-thread">bench/RESULTS.md</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="stdlib">
+  <h2 class="h2"><span>05</span> What ships in the box</h2>
+  <p class="problem">What each standard library does without a package. Swift is counted with Foundation, which ships with its toolchain. V's and Nim's libraries change between releases, and are left out rather than guessed.</p>
+  <div class="tbl"><table>
+<thead><tr><th></th><th>deox</th><th>C</th><th>C++</th><th>Rust</th><th>Go</th><th>Zig</th><th>Python</th><th>Swift</th></tr></thead>
+<tbody>
+<tr><td>HTTP client</td><td class="dx">1.1, 2</td><td>—</td><td>—</td><td>—</td><td>1.1, 2</td><td>yes</td><td>yes</td><td>URLSession</td></tr>
+<tr><td>HTTP server</td><td class="dx">1.1, 2</td><td>—</td><td>—</td><td>—</td><td>1.1, 2</td><td>plain HTTP</td><td>for development</td><td>—</td></tr>
+<tr><td>TLS</td><td class="dx">OpenSSL 3</td><td>—</td><td>—</td><td>—</td><td>yes</td><td>client</td><td>OpenSSL</td><td>HTTPS only</td></tr>
+<tr><td>SQL</td><td class="dx">interface, SQLite</td><td>—</td><td>—</td><td>—</td><td>interface</td><td>—</td><td>SQLite</td><td>—</td></tr>
+<tr><td>JSON</td><td class="dx">yes</td><td>—</td><td>—</td><td>—</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+<tr><td>Crypto</td><td class="dx">yes</td><td>—</td><td>—</td><td>—</td><td>yes</td><td>yes</td><td>hashes, HMAC</td><td>Apple only</td></tr>
+<tr><td>Compression</td><td class="dx">gzip, zstd, xz, …</td><td>—</td><td>—</td><td>—</td><td>gzip, zlib, …</td><td>yes</td><td>gzip, xz, zstd, …</td><td>Apple only</td></tr>
+<tr><td>Archives</td><td class="dx">tar, zip</td><td>—</td><td>—</td><td>—</td><td>tar, zip</td><td>tar, zip</td><td>tar, zip</td><td>—</td></tr>
+</tbody></table></div>
+  <p>A dash means a package or a system library is needed. deox's TLS is a binding to the system's OpenSSL 3, and its SQLite driver binds the system's libsqlite3; its cryptography, compression and HTTP/2 are written in deox. Python's HTTP server is meant for development, as its documentation says <a href="https://docs.python.org/3/library/http.server.html">[doc]</a>, and its zstd arrived in 3.14 <a href="https://docs.python.org/3/library/compression.zstd.html">[doc]</a>. Go's <code>database/sql</code> needs a driver from a package.</p>
+  <p class="src">deox: <a href="std/index.html">the standard library</a> · <a href="std/crypto.tls.html">std/crypto/tls</a> · <a href="std/database.sqlite.html">std/database/sqlite</a>. Others: <a href="https://pkg.go.dev/std">Go</a> · <a href="https://ziglang.org/documentation/master/std/">Zig</a> · <a href="https://docs.python.org/3/library/">Python</a> · <a href="https://doc.rust-lang.org/std/">Rust</a> · <a href="https://en.cppreference.com/w/cpp/header">C++</a> · <a href="https://developer.apple.com/documentation/foundation">Foundation</a></p>
+</section>
+
+<section class="persona" id="stronger">
+  <h2 class="h2"><span>06</span> Where each of the others is stronger</h2>
+  <ul class="claims">
+<li class="claim"><h4>C</h4><p>It runs everywhere, from 8-bit microcontrollers up, with decades of compilers, tools and standards. Its binaries are smaller: 14 KiB stripped in the suite, where deox's are some 90.</p></li>
+<li class="claim"><h4>C++</h4><p>A vast ecosystem, and more compile-time power than deox has: templates and <code>constexpr</code> reach floats, strings and containers.</p></li>
+<li class="claim"><h4>Rust</h4><p>The borrow checker proves what deox pays a reference count for, so shared data costs nothing when it runs. crates.io, a mature async ecosystem, many targets, 32-bit and embedded among them, and years in production. It was faster in <code>strings</code> and <code>dispatch</code>.</p></li>
+<li class="claim"><h4>Go</h4><p>A collector means no ownership to think about. A scheduler that beat deox's in <code>tasks</code>, TLS and cryptography written in Go that use the CPU's instructions, a compiler that cross-compiles without a C toolchain, and a large, stable ecosystem.</p></li>
+<li class="claim"><h4>Zig</h4><p><code>comptime</code> is far more general than deox's compile-time evaluation. <code>zig cc</code> cross-compiles C with the C libraries it carries, which deox itself uses when it finds zig. It was faster in <code>nbody</code>, <code>hashmap</code> and <code>dispatch</code>, and used the least memory in <code>binarytrees</code>.</p></li>
+<li class="claim"><h4>V</h4><p>An ORM built into the language, and a web framework, veb, in its distribution <a href="https://docs.vlang.io/orm.html">[doc]</a> <a href="https://github.com/vlang/v">[repo]</a>. Its channels beat C's, Rust's and Zig's in the suite's ping-pong.</p></li>
+<li class="claim"><h4>Nim</h4><p>Its memory model is close to deox's, counting with a cycle collector, and it has what deox does not: macros, and backends that emit C, C++ and JavaScript.</p></li>
+<li class="claim"><h4>Python</h4><p>No build step, integers that never overflow, decades of teaching material, and PyPI: NumPy, machine learning and almost anything else.</p></li>
+<li class="claim"><h4>Swift</h4><p>Apple's platforms and their frameworks, actors that make shared mutable state safe rather than forbidden, interoperation with C++ and Objective-C, and a stable ABI.</p></li>
+  </ul>
+  <p class="src">deox: <a href="performance.html">the performance page</a> · <a href="docs/implementation.html#cross-compiling">cross-compiling</a></p>
+</section>
+
+<section class="persona" id="planned">
+  <h2 class="h2"><span>07</span> What deox does not have yet</h2>
+  <span class="tag road">Planned</span>
+  <ul class="road">
+<li><a href="https://github.com/poolpOrg/deox/issues/63">#63</a> 32-bit targets, and riscv64 beyond Linux.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> iOS and Android targets.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/9">#9</a> Strings and lists computed at build time.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> The rest of capabilities: a dependency's grant in <code>deox.mod</code> is checked today; the clock and randomness are next.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> Cryptography on the CPU's instructions.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/67">#67</a> Promises across the boundary with JavaScript, exports, and <code>std/dom</code>; <code>js.Value</code> and its dynamic API are in.</li>
+<li>No macros, by design, and no package ecosystem, a non-goal for now (<a href="SPEC.html#1-goals">SPEC §1</a>).</li>
+  </ul>
+  <p class="back"><a href="#top">↑ Top</a></p>
+</section>
+
+</main>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p class="badges">
+    <span class="badge">BEST VIEWED AT ANY RESOLUTION</span>
+    <span class="badge">NO GC INSIDE</span>
+    <span class="badge">NO COOKIES</span>
+    <span class="badge">MADE WITH &lt;/&gt;</span>
+  </p>
+</footer>
+
+<script src="main.js" defer></script>
+</body>
+</html>

@@ -111,6 +111,9 @@ the [README](../README.md) and the [tutorial](tutorial/README.md).
   The driver for PostgreSQL is a module of its own,
   [deox-postgres](https://github.com/poolpOrg/deox-postgres): the wire protocol written in
   the language, with SCRAM-SHA-256 and TLS.
+  gRPC is one too, [deox-grpc](https://github.com/poolpOrg/deox-grpc):
+  unary calls over `http2` and `https`, with `encoding/protobuf`
+  messages, tested against grpc-go.
   `websocket` is RFC 6455 with permessage-deflate, a server inside an
   `http` handler (`websocket.upgrade(req, opts, f)`) and a client
   (`websocket.dial("ws://...")`); `wss` dials it over `tls`.
@@ -197,6 +200,7 @@ go build -o deox ./cmd/deox
 ./deox test -fuzz=NAME -fuzztime=1m DIR                            # feed a @fuzz function inputs; a failing one is kept
 ./deox test -ct -cttime=30s DIR                                    # time each @ct_test function on two classes of input
 ./deox test -sched=seeds:200 DIR                                   # each test under the simulator, seeds 1 to 200; a failure names its seed
+./deox test -effects DIR                                           # the declared effects checked at run time; a lie aborts naming its function
 ./deox test -cover -coverprofile=cover.out std/encoding/json                # and the share of its statements they ran
 ./deox test -cover std/...                                         # every package below a directory, a line each
 ./deox cover -func=cover.out                                       # per function; -html=cover.out -o cover.html for a page

@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -202,6 +203,137 @@ fn main() {
 	}
 	if llWith != llWithout {
 		t.Errorf("the IR differs with and without units:\n%s", firstDiff(llWith, llWithout))
+	}
+}
+
+// TestUnitTypes checks that a type generic only in units is one type to
+// both backends (docs/units.md): Vec3[m] and Vec3[s], and the methods
+// of Vec3[U], generate the same C and the same IR as a Vec3 without
+// units, with one definition of the struct and of each method.
+func TestUnitTypes(t *testing.T) {
+	withUnits := `unit m
+unit s
+
+struct Vec3[U: unit] {
+    x: f64[U]
+    y: f64[U]
+}
+
+fn (a: Vec3[U]) add(b: Vec3[U]) -> Vec3[U] {
+    return Vec3[U]{x: a.x + b.x, y: a.y + b.y}
+}
+
+fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] {
+    return a.x * b.x + a.y * b.y
+}
+
+fn main() {
+    let p = Vec3[m]{x: 1.0, y: 2.0}
+    let v = Vec3[s]{x: 3.0, y: 4.0}
+    let q = p.add(p)
+    let w: Vec3[s] = v.add(v)
+    print(f"{q.dot(p)} {w.dot(v)}")
+}
+`
+	withoutUnits := `struct Vec3 {
+    x: f64
+    y: f64
+}
+
+fn (a: Vec3) add(b: Vec3) -> Vec3 {
+    return Vec3{x: a.x + b.x, y: a.y + b.y}
+}
+
+fn (a: Vec3) dot(b: Vec3) -> f64 {
+    return a.x * b.x + a.y * b.y
+}
+
+fn main() {
+    let p = Vec3{x: 1.0, y: 2.0}
+    let v = Vec3{x: 3.0, y: 4.0}
+    let q = p.add(p)
+    let w: Vec3 = v.add(v)
+    print(f"{q.dot(p)} {w.dot(v)}")
+}
+`
+	gen := func(src string) (string, string) {
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "unittypes.dx", []byte(src))
+		if len(errs) > 0 {
+			t.Fatalf("check: %v", errs[0])
+		}
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c, ll
+	}
+	cWith, llWith := gen(withUnits)
+	cWithout, llWithout := gen(withoutUnits)
+	if n := strings.Count(cWith, "struct dxt_Vec3 {"); n != 1 {
+		t.Errorf("Vec3 is defined %d times in the C, want once", n)
+	}
+	if cWith != cWithout {
+		t.Errorf("the C differs with and without units:\n%s", firstDiff(cWith, cWithout))
+	}
+	if llWith != llWithout {
+		t.Errorf("the IR differs with and without units:\n%s", firstDiff(llWith, llWithout))
+	}
+}
+
+// TestUnitDebug checks what a debug build says of a number with a unit
+// (docs/units.md): the C declares it under a typedef of the number,
+// dxu_f64_m_per_s, the description names that typedef f64[m/s], and the
+// IR's debug information is that typedef over the number; a build
+// without -g has none of it.
+func TestUnitDebug(t *testing.T) {
+	src := `unit m
+unit s
+
+@c struct Reading {
+    v: f64[m / s]
+    n: u32
+}
+
+fn main() {
+    let speed: f64[m / s] = 2.5
+    let r = Reading{ v: speed, n: 1 }
+    print(f"{speed} {r.v}")
+}
+`
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "unitdebug.dx", []byte(src))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	plain, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, plainLL, err := GenerateLLVM(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain, "dxu_") || strings.Contains(plainLL, "dxu_") {
+		t.Errorf("a build without -g names a unit")
+	}
+	u, c := debugOfSource(t, src)
+	for _, want := range []string{"typedef dx_f64 dxu_f64_m_per_s;", "dxu_f64_m_per_s m_v;"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("the debug unit lacks %q", want)
+		}
+	}
+	if d := u.Types["dxu_f64_m_per_s"]; d.Name != "f64[m/s]" || d.Kind != "unit" || d.Elem != "f64" {
+		t.Errorf("dxu_f64_m_per_s is described as %+v, want f64[m/s], a unit over f64", d)
+	}
+	_, ll, _, err := GenerateLLVMDebug(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`!DIDerivedType\(tag: DW_TAG_typedef, name: "dxu_f64_m_per_s", baseType: ![0-9]+\)`).MatchString(ll) {
+		t.Errorf("the IR's debug information has no typedef dxu_f64_m_per_s")
 	}
 }
 

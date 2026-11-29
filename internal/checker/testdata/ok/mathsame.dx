@@ -28,7 +28,7 @@ fn exact(a: f64, b: f64) -> [28]f64 {
     let small = i32.saturate(a)
     return [
         a + b, a - b, a * b, a / b, -a,
-        a * b + a, // two roundings, never fused
+        a * b + a,  // two roundings, never fused
         math.sqrt(a), math.floor(a), math.ceil(a), math.trunc(a), math.round(a), math.abs(a),
         math.fmin(a, b), math.fmax(a, b), math.fmod(a, b), math.fma(a, b, -a),
         (fa + fb) as f64, (fa * fb) as f64, (fa / fb) as f64, (fa - fb) as f64,
@@ -117,6 +117,10 @@ fn main() {
     same("pow half", math.pow(3.0, 0.5), math.pow(hidden(3.0), hidden(0.5)))
     same("pow two", math.pow(3.1, 2.0), math.pow(hidden(3.1), hidden(2.0)))
     same("pow", math.pow(1.7, 9.3), math.pow(hidden(1.7), hidden(9.3)))
+    same("** third", 27.0 ** (1.0 / 3.0), hidden(27.0) ** hidden(1.0 / 3.0))
+    same("** two", 3.1 ** 2, hidden(3.1) ** 2.0)
+    same("** pow", 1.7 ** 9.3, math.pow(hidden(1.7), hidden(9.3)))
+    same("** f32", ((1.7 as f32) ** 9.3) as f64, (hidden(1.7) as f32 ** hidden(9.3) as f32) as f64)
     same("hypot", math.hypot(1e10, 3.0), math.hypot(hidden(1e10), hidden(3.0)))
     same("hypot 3 4", math.hypot(3.0, 4.0), math.hypot(hidden(3.0), hidden(4.0)))
     same("sqrt", math.sqrt(123456.789), math.sqrt(hidden(123456.789)))

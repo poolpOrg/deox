@@ -541,6 +541,27 @@ func scaleHint(x, y types.Type) string {
 	return fmt.Sprintf("1 %s is %s %s; rescale one side, %s.rescale(x)", uy, ratString(ratio), ux, types.WithUnit(types.Typ[b.Kind], ux))
 }
 
+// unitOnlyHint is the edit for a number used where the same number is
+// wanted with no unit, or with one where it has none: the cast that
+// strips or attaches it. A C function's parameter has no unit unless its
+// binding gives one (docs/units.md), and this is how a value with a unit
+// is passed to it.
+func unitOnlyHint(op *operand, want types.Type) string {
+	ob, ok1 := op.typ.(*types.Basic)
+	wb, ok2 := want.(*types.Basic)
+	if !ok1 || !ok2 || ob.IsUntyped() || ob.Kind != wb.Kind || (len(ob.Unit) == 0) == (len(wb.Unit) == 0) {
+		return ""
+	}
+	x := "x"
+	if op.expr != nil {
+		x = exprString(op.expr)
+	}
+	if len(wb.Unit) == 0 {
+		return fmt.Sprintf("strip the unit with %s as %s", x, wb)
+	}
+	return fmt.Sprintf("attach the unit with %s as %s", x, wb)
+}
+
 // rescale checks T.rescale(x), a change of scale (docs/units.md): x's
 // unit and T's are one dimension once every scaled unit is replaced by
 // its definition, and the value is multiplied by the ratio of their
@@ -655,6 +676,38 @@ func isUnitArg(t types.Type) bool {
 	return false
 }
 
+// unitTypeArg reads the argument of the unit parameter tp of a type
+// written as a type, Vec3[m] or Vec3[m/s]. It is nil when the argument
+// is refused.
+func (c *Checker) unitTypeArg(owner string, tp *types.TypeParam, a ast.Type, scope *types.Scope) types.Type {
+	var ue ast.UnitExpr
+	switch x := a.(type) {
+	case *ast.UnitArgType:
+		ue = x.Unit
+	case *ast.ConstType:
+		if x.Lit == "1" {
+			ue = &ast.UnitOne{At: x.At}
+		}
+	case *ast.NamedType:
+		if len(x.Args) == 0 && x.Unit == nil {
+			if obj, _ := typeNamed(scope, x.Path[0]); len(x.Path) == 1 && obj != nil && scope.Lookup(x.Path[0]) == obj {
+				c.errorf(x.At, "%s is a unit parameter, and %s is a type; pass a unit, %s[m] or %s[m/s]", tp.Name, x.Path[0], owner, owner)
+				return nil
+			}
+			ue = &ast.UnitName{At: x.At, Path: x.Path}
+		}
+	}
+	if ue == nil {
+		c.errorf(a.Pos(), "%s is a unit parameter, and this is not a unit; pass one, %s[m] or %s[m/s]", tp.Name, owner, owner)
+		return nil
+	}
+	v, ok := c.unitVecOf(ue, scope)
+	if !ok {
+		return nil
+	}
+	return &types.UnitArg{Vec: v}
+}
+
 // unitArg reads the explicit argument of the unit parameter tp,
 // mean[m](xs) or mean[si.m / si.s](xs), which the parser hands over as
 // an expression: names of units, * and /, parentheses and 1. It is nil
@@ -726,6 +779,12 @@ func mentionsUnitParam(t types.Type, tp *types.TypeParam) bool {
 		switch x := t.(type) {
 		case *types.Basic:
 			for _, term := range x.Unit {
+				if term.Base.Param == tp {
+					found = true
+				}
+			}
+		case *types.UnitArg:
+			for _, term := range x.Vec {
 				if term.Base.Param == tp {
 					found = true
 				}

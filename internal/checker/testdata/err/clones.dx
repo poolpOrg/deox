@@ -1,0 +1,17 @@
+// @clones takes the x86-64 levels, as string literals, once each, on a
+// function with a body that is not inlined (docs/simd.md, step 9).
+@clones fn a() -> int { return 1 }                     // ERROR "@clones names the x86-64 levels a is compiled for beside the baseline"
+
+@clones("x86-64-v5") fn b() -> int { return 2 }        // ERROR "is not an x86-64 level; @clones takes x86-64-v2, x86-64-v3, x86-64-v4"
+
+@clones(3) fn c() -> int { return 3 }                  // ERROR "@clones names levels as string literals"
+
+@clones("x86-64-v3", "x86-64-v3") fn d() -> int { return 4 }  // ERROR "x86-64-v3 is named twice; remove one"
+
+@inline @clones("x86-64-v3") fn e() -> int { return 5 }  // ERROR "@inline and @clones: a clone is compiled for a CPU its callers may not assume"
+
+@clones("x86-64-v3", "x86-64-v4") fn f() -> int { return 6 }
+
+fn main() {
+    print(f"{a() + b() + c() + d() + e() + f()}")
+}

@@ -9,6 +9,21 @@
 //   unsafe { dev.run_spirv(&code[0], code.len(), "main", 4, xs.binding(), ys.binding())? }
 //   print(f"{ys.read()?.len()}")
 //
+// A kernel is a function marked @kernel, which run calls once an
+// invocation, with the invocation's index first (SPEC §6.5):
+//
+//   @kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
+//       if i >= xs.len() || i >= ys.len() { return }
+//       ys[i] = a * xs[i] + ys[i]
+//   }
+//
+//   let dev = gpu.cpu()                             // or gpu.open()
+//   dev.run(saxpy, 4, 2.0, xs, &ys)?
+//
+// gpu.cpu() is a device that runs a kernel as a loop over its indices,
+// the reference a GPU's results are compared with. A Vulkan device
+// does not run kernels yet (docs/gpu.md, step 4): run says so.
+//
 // A Device is the Vulkan instance, the physical device, the logical
 // device and one compute queue; open takes the first discrete GPU,
 // then the first integrated one, then any device with a compute queue.
@@ -46,6 +61,8 @@ pub enum Error {
     Length(want: size, got: size)
     /// A Vulkan call failed.
     Vulkan(call: string, result: int)
+    /// The device cannot do what was asked: why, and what does.
+    Unsupported(why: string)
 }
 
 /// The error as text: what was missing, and what to do about it.
@@ -57,6 +74,7 @@ pub fn (e: Error) message() -> string {
         Empty                => "gpu: a buffer holds at least one element"
         Length(want, got)    => f"gpu: the buffer holds {want} elements, not {got}"
         Vulkan(call, result) => f"gpu: {call}: VkResult {result}"
+        Unsupported(why)     => f"gpu: {why}"
     }
 }
 
@@ -71,7 +89,8 @@ fn failed(call: string, r: ffi.c_int) -> Error {
 // The device
 
 // What a Device and its buffers share: destroyed after the last of
-// them, the device before the instance.
+// them, the device before the instance. gpu.cpu()'s has no instance
+// and no device.
 struct Core {
     instance: *mut VkInstance_T
     phys: *mut VkPhysicalDevice_T
@@ -81,6 +100,9 @@ struct Core {
     name: string
     memory: VkPhysicalDeviceMemoryProperties
     allocated: u64
+    // Whether the device computes on 64-bit integers, which a
+    // kernel's index is (shaderInt64, enabled when it does).
+    int64: bool
 }
 
 fn (c: own Core) drop() {
@@ -90,7 +112,7 @@ fn (c: own Core) drop() {
     }
 }
 
-/// A Vulkan device and one of its compute queues.
+/// A Vulkan device and one of its compute queues, or gpu.cpu().
 pub struct Device {
     core: ref mut Core
 }
@@ -106,7 +128,7 @@ struct Candidate {
 // A Core of an instance and nothing else yet.
 fn core_of(inst: *mut VkInstance_T) -> Core {
     unsafe {
-        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0 }
+        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false }
     }
 }
 
@@ -240,6 +262,11 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
             queueCount: 1,
             pQueuePriorities: &priority,
         }
+        let mut have = VkPhysicalDeviceFeatures()
+        vkGetPhysicalDeviceFeatures(core.phys, &have)
+        let mut want = VkPhysicalDeviceFeatures()
+        want.shaderInt64 = have.shaderInt64
+        core.int64 = have.shaderInt64 != 0
         let mut dci = VkDeviceCreateInfo{
             sType: VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
             pNext: nil,
@@ -250,7 +277,7 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
             ppEnabledLayerNames: nil,
             enabledExtensionCount: 0,
             ppEnabledExtensionNames: nil,
-            pEnabledFeatures: nil,
+            pEnabledFeatures: &want,
         }
         let r = vkCreateDevice(core.phys, &dci, nil, &core.device)
         if r != VK_SUCCESS { return Err(failed("vkCreateDevice", r)) }
@@ -259,6 +286,73 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
     }
     return Ok(Device{ core: ref mut core })
 }
+
+/// The processor as a device: a kernel runs as a loop over its
+/// indices, one invocation after another, and its buffers are host
+/// memory. It is what a GPU's results are compared with, and what a
+/// program falls back to without one. It runs no SPIR-V module.
+pub fn cpu() -> Device {
+    unsafe {
+        let mut core = core_of(nil)
+        core.name = "cpu"
+        return Device{ core: ref mut core }
+    }
+}
+
+// Whether d is gpu.cpu().
+fn (d: Device) is_cpu() -> bool {
+    unsafe { return d.core.device == nil }
+}
+
+// What run does on a Vulkan device with a kernel the compiler wrote
+// SPIR-V for (internal/gpugen): the module's words, the bytes of the
+// argument buffer, n invocations of 64 a workgroup, the kernel's
+// buffers, and the message of each of its checks. The status buffer is
+// binding 0 and the arguments binding 1; when a check failed, its site
+// and the invocation are in the status, and the program panics with
+// them, as the check would have on the processor.
+fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, n: size, buffers: []Binding, sites: []string) -> Result[(), Error] {
+    if !d.core.int64 {
+        return Err(Error.Unsupported(why: f"{d.core.name} has no 64-bit integers (shaderInt64), and a kernel's index is a size: run it on gpu.cpu()"))
+    }
+    if n == 0 { return Ok(()) }
+    let groups = (n + 63) / 64
+    if groups > 65535 {
+        return Err(Error.Unsupported(why: f"{n} invocations are more than the 65535 workgroups of 64 a device is sure to run: split the dispatch"))
+    }
+    let status = d.zeroed[u32](4)?
+    let argbuf = d.zeroed[u8](nargs)?
+    unsafe {
+        discard memcpy(ffi.ptr_at[ffi.c_void](argbuf.data), ffi.as_void[u8](args), nargs as ffi.c_size_t)
+    }
+    let mut all = List[Binding]()
+    all.push(status.binding())
+    all.push(argbuf.binding())
+    for b in buffers { all.push(Binding{ raw: b.raw, bytes: b.bytes }) }
+    unsafe {
+        d.run_spirv(code, words, "main", groups as u32, ..all)?
+    }
+    let st = status.read()?
+    if st[0] != 0 {
+        let inv = ((st[3] as u64) << 32) | (st[2] as u64)
+        panic(f"{sites[st[1] as size - 1]}{inv}")
+    }
+    return Ok(())
+}
+
+// What run does on a Vulkan device with a kernel the compiler cannot
+// write SPIR-V for yet: why not.
+fn (d: Device) kernel_unsupported(why: string) -> Result[(), Error] {
+    return Err(Error.Unsupported(why: why.copy()))
+}
+
+/// Runs kernel, a function marked @kernel, n times, each invocation
+/// with its index first, and waits for the last. The arguments after n
+/// are the kernel's after the index: a number, a bool or a @c struct
+/// as itself, a []T parameter a Buffer[T], a mut []T one &b of a
+/// Buffer[T]. The checker types the call against the kernel's
+/// parameters, which this declaration cannot say (SPEC §6.5).
+@builtin pub fn (d: Device) run(kernel: fn(size), n: size) -> Result[(), Error]
 
 /// The device's name, as the driver gives it.
 pub fn (d: Device) name() -> string {
@@ -275,6 +369,8 @@ pub fn (d: Device) allocated() -> u64 {
 
 extern "c" fn memcpy(dst: *mut ffi.c_void, src: *ffi.c_void, n: ffi.c_size_t) -> *mut ffi.c_void
 extern "c" fn memset(dst: *mut ffi.c_void, c: ffi.c_int, n: ffi.c_size_t) -> *mut ffi.c_void
+extern "c" fn calloc(n: ffi.c_size_t, size: ffi.c_size_t) -> *mut ffi.c_void
+extern "c" fn free(p: *mut ffi.c_void)
 
 // The size of a T; p is never read.
 @builtin fn size_of[T](p: *T) -> size
@@ -295,6 +391,12 @@ pub struct Buffer[T: trivial] {
 
 fn (b: own Buffer[T]) drop() {
     unsafe {
+        if b.raw == nil && b.data != 0 {
+            // gpu.cpu()'s, in host memory.
+            free(ffi.ptr_at[ffi.c_void](b.data))
+            b.core.allocated = b.core.allocated - b.bytes
+            return
+        }
         if b.data != 0 { vkUnmapMemory(b.core.device, b.mem) }
         if b.mem != nil {
             vkFreeMemory(b.core.device, b.mem, nil)
@@ -317,6 +419,14 @@ fn (d: Device) alloc[T: trivial](n: size) -> Result[Buffer[T], Error] {
     unsafe {
         let used = (n * size_of[T](ffi.ptr_at[T](0))) as u64
         let mut b = Buffer[T]{ core: d.core.copy(), raw: nil, mem: nil, data: 0, n: n, used: used, bytes: 0 }
+        if d.is_cpu() {
+            let p = calloc(used as ffi.c_size_t, 1)
+            if p == nil { return Err(Error.OutOfMemory(bytes: used)) }
+            b.data = ffi.address(p)
+            b.bytes = used
+            b.core.allocated = b.core.allocated + used
+            return Ok(b)
+        }
         let mut bci = VkBufferCreateInfo{
             sType: VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
             pNext: nil,
@@ -451,6 +561,7 @@ fn check(call: string, r: ffi.c_int) -> Result[(), Error] {
 /// checks what the module does with them; code is a raw pointer, so
 /// the call is made in unsafe code, whose author vouches for it.
 pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32, buffers: ..Binding) -> Result[(), Error] {
+    if d.is_cpu() { return Err(Error.Unsupported(why: "gpu.cpu() runs kernels, not SPIR-V modules: open a Vulkan device, gpu.open()")) }
     let device = d.core.device
     let name = ffi.to_cstring(entry)
     let count = buffers.len() as u32
@@ -604,3 +715,36 @@ pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32
     }
     return Ok(())
 }
+
+// ---------------------------------------------------------------------
+// Atomics
+
+// A mut []T parameter of a kernel is written at its own invocation's
+// index only, or else only through these, at any index: the
+// invocations of a dispatch run at once, and these are what they may
+// share an element through. Each takes the buffer as &xs, an element's
+// index and a value, and returns what the element held before. T is
+// u32 or i32, which every device has atomics of; arithmetic wraps, as
+// the instruction does. On gpu.cpu() the invocations run one after
+// another, and these are the plain operations.
+
+/// Adds v to xs[k]; what xs[k] was.
+@noalloc @noblock @builtin pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -> T
+/// Subtracts v from xs[k]; what xs[k] was.
+@noalloc @noblock @builtin pub fn atomic_sub[T: numeric](xs: mut []T, k: size, v: T) -> T
+/// The smaller of xs[k] and v into xs[k]; what xs[k] was.
+@noalloc @noblock @builtin pub fn atomic_min[T: numeric](xs: mut []T, k: size, v: T) -> T
+/// The larger of xs[k] and v into xs[k]; what xs[k] was.
+@noalloc @noblock @builtin pub fn atomic_max[T: numeric](xs: mut []T, k: size, v: T) -> T
+/// xs[k] & v into xs[k]; what xs[k] was.
+@noalloc @noblock @builtin pub fn atomic_and[T: numeric](xs: mut []T, k: size, v: T) -> T
+/// xs[k] | v into xs[k]; what xs[k] was.
+@noalloc @noblock @builtin pub fn atomic_or[T: numeric](xs: mut []T, k: size, v: T) -> T
+/// xs[k] ^ v into xs[k]; what xs[k] was.
+@noalloc @noblock @builtin pub fn atomic_xor[T: numeric](xs: mut []T, k: size, v: T) -> T
+/// v into xs[k]; what xs[k] was.
+@noalloc @noblock @builtin pub fn atomic_exchange[T: numeric](xs: mut []T, k: size, v: T) -> T
+/// What xs[k] holds.
+@noalloc @noblock @builtin pub fn atomic_load[T: numeric](xs: mut []T, k: size) -> T
+/// v into xs[k].
+@noalloc @noblock @builtin pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)

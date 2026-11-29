@@ -14,7 +14,7 @@ import (
 // Target is an operating system, an architecture and, on Linux, an
 // optional C library. An empty OS or Arch stands for the host's.
 type Target struct {
-	OS   string // darwin, linux, openbsd, freebsd, netbsd, windows, wasi, or none
+	OS   string // darwin, linux, android, openbsd, freebsd, netbsd, windows, wasi, or none
 	Arch string // amd64, arm64, riscv64 (with linux, the BSDs and none), or wasm32 (with wasi alone)
 	// Libc is "" for the system's usual C library (glibc on Linux) or
 	// "musl". It chooses the C toolchain's triple and separates the
@@ -24,7 +24,7 @@ type Target struct {
 	Libc string
 }
 
-var knownOS = map[string]bool{"darwin": true, "linux": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true, "wasi": true}
+var knownOS = map[string]bool{"darwin": true, "linux": true, "android": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true, "wasi": true}
 var knownArch = map[string]bool{"amd64": true, "arm64": true, "riscv64": true, "wasm32": true}
 
 // Pairs says whether an OS and an architecture make a target: WASI is
@@ -32,10 +32,37 @@ var knownArch = map[string]bool{"amd64": true, "arm64": true, "riscv64": true, "
 // Linux's, the BSDs' and freestanding's, not macOS's or Windows', which
 // have no port to it (docs/targets.md).
 func Pairs(os, arch string) bool {
+	if os == "android" {
+		// The NDK's ABIs that deox has a context switch for.
+		return arch == "amd64" || arch == "arm64"
+	}
 	if arch == "riscv64" {
 		return os == "linux" || os == "freebsd" || os == "openbsd" || os == "netbsd" || os == "none"
 	}
 	return (os == "wasi") == (arch == "wasm32")
+}
+
+// AndroidAPI is the Android API level every android target is built
+// for (docs/mobile.md): 29, Android 10, the first with ELF thread-local
+// storage, which the runtime's __thread variables want in a shared
+// library. Fixed, as the iOS minimum is.
+const AndroidAPI = 29
+
+// Implies is what an operating system also is, for file selection and
+// @build, as in Go: Android is Linux with another C library, so a
+// _linux file builds for it and os == "linux" holds there.
+func Implies(os string) string {
+	if os == "android" {
+		return "linux"
+	}
+	return ""
+}
+
+// IsOS reports whether t is the operating system name, itself or by
+// what it implies: an android target is linux too.
+func (t Target) IsOS(name string) bool {
+	o := t.Resolve().OS
+	return o == name || (name != "" && Implies(o) == name)
 }
 
 // KnownOS reports whether name is an operating system a file suffix or
@@ -212,6 +239,8 @@ func (t Target) Triple() string {
 			return t.cArch() + "-linux-musl"
 		}
 		return t.cArch() + "-linux-gnu"
+	case "android":
+		return fmt.Sprintf("%s-linux-android%d", t.cArch(), AndroidAPI)
 	case "darwin":
 		// Apple spells the architecture arm64, and clang follows.
 		if t.Arch == "arm64" {

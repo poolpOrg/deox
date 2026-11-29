@@ -384,7 +384,10 @@ type Named struct {
 	Align int64
 	// Bits is the layout of a @bits struct, nil for any other type
 	// (bits.go).
-	Bits      *BitsLayout
+	Bits *BitsLayout
+	// Wire is the byte form of a @wire struct, nil for any other type
+	// (wire.go).
+	Wire      *WireLayout
 	instances map[string]*Named
 	assoc     map[string]Type
 	assocFns  map[string]*Func // functions declared on the type: T.name(...)
@@ -467,7 +470,7 @@ func (n *Named) Instantiate(args []Type) *Named {
 	if len(args) == 0 {
 		return o
 	}
-	key := keyList(args)
+	key := keyList(args, true)
 	if o.instances == nil {
 		o.instances = map[string]*Named{}
 	}
@@ -587,61 +590,72 @@ func (t *Named) String() string {
 // distinguishing type parameters by identity. Two types with the same
 // key are identical but for their units, which are erased
 // (docs/units.md): []f64[m] and []f64 are one type to a backend.
-func KeyString(t Type) string { return keyString(t) }
+func KeyString(t Type) string { return keyString(t, false) }
 
 // keyList is like typeListString but distinguishes type parameters by
 // identity, so Option[T] for two different Ts are different instances.
-func keyList(ts []Type) string {
+func keyList(ts []Type, units bool) string {
 	parts := make([]string, len(ts))
 	for i, t := range ts {
-		parts[i] = keyString(t)
+		parts[i] = keyString(t, units)
 	}
 	return strings.Join(parts, ",")
 }
 
-func keyString(t Type) string {
+// keyString is KeyString, and with units set it tells types apart by
+// their units as well: what the checker's instances are keyed by, since
+// List[f64[m]] and List[f64[s]] are two types to it.
+func keyString(t Type, units bool) string {
 	switch x := t.(type) {
 	case *Basic:
+		if units && len(x.Unit) > 0 {
+			return x.Name + "[" + unitKey(x.Unit) + "]"
+		}
 		return x.Name
+	case *UnitArg:
+		if units {
+			return "[" + unitKey(x.Vec) + "]"
+		}
+		return "1"
 	case *TypeParam:
 		return fmt.Sprintf("%s@%p", x.Name, x)
 	case *AssocRef:
-		return keyString(x.Param) + "." + x.Name
+		return keyString(x.Param, units) + "." + x.Name
 	case *Named:
 		s := x.Obj.Name()
 		if x.Obj.Pkg != nil {
 			s = x.Obj.Pkg.Path + "." + s
 		}
 		if len(x.Args) > 0 {
-			s += "[" + keyList(x.Args) + "]"
+			s += "[" + keyList(x.Args, units) + "]"
 		}
 		return s
 	case *Array:
 		if x.LenParam != nil {
-			return "[" + keyString(x.LenParam) + "]" + keyString(x.Elem)
+			return "[" + keyString(x.LenParam, units) + "]" + keyString(x.Elem, units)
 		}
-		return fmt.Sprintf("[%d]%s", x.Len, keyString(x.Elem))
+		return fmt.Sprintf("[%d]%s", x.Len, keyString(x.Elem, units))
 	case *Slice:
-		return "[]" + keyString(x.Elem)
+		return "[]" + keyString(x.Elem, units)
 	case *Tuple:
-		return "(" + keyList(x.Elems) + ")"
+		return "(" + keyList(x.Elems, units) + ")"
 	case *Ref:
 		if x.Mut {
-			return "ref mut " + keyString(x.Elem)
+			return "ref mut " + keyString(x.Elem, units)
 		}
-		return "ref " + keyString(x.Elem)
+		return "ref " + keyString(x.Elem, units)
 	case *Weak:
-		return "weak " + keyString(x.Elem)
+		return "weak " + keyString(x.Elem, units)
 	case *Chan:
-		return "chan " + keyString(x.Elem)
+		return "chan " + keyString(x.Elem, units)
 	case *Ptr:
 		if x.Arena {
-			return "borrow " + keyString(x.Elem)
+			return "borrow " + keyString(x.Elem, units)
 		}
 		if x.Mut {
-			return "*mut " + keyString(x.Elem)
+			return "*mut " + keyString(x.Elem, units)
 		}
-		return "*" + keyString(x.Elem)
+		return "*" + keyString(x.Elem, units)
 	case *Signature:
 		var sb strings.Builder
 		if x.Extern != "" {
@@ -652,20 +666,30 @@ func keyString(t Type) string {
 			if i > 0 {
 				sb.WriteString(",")
 			}
-			sb.WriteString(p.Mode.String() + " " + keyString(p.Type))
+			sb.WriteString(p.Mode.String() + " " + keyString(p.Type, units))
 		}
 		if x.Variadic {
 			sb.WriteString(",...")
 		}
 		sb.WriteString(")")
 		if x.Result != nil {
-			sb.WriteString("->" + keyString(x.Result))
+			sb.WriteString("->" + keyString(x.Result, units))
 		}
 		return sb.String()
 	case nil:
 		return "?"
 	}
 	return t.String()
+}
+
+// unitKey spells a unit telling unit parameters apart by identity, as
+// keyString does type parameters: the U of two functions are two units.
+func unitKey(v UnitVec) string {
+	var sb strings.Builder
+	for _, t := range v {
+		fmt.Fprintf(&sb, "%s@%p^%d,", t.Base.Name(), t.Base, t.Exp)
+	}
+	return sb.String()
 }
 
 func typeListString(ts []Type) string {
@@ -788,6 +812,11 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Basic:
 		if v, ok := SubstUnit(x.Unit, m); ok {
 			return WithUnit(x, v)
+		}
+		return t
+	case *UnitArg:
+		if v, ok := SubstUnit(x.Vec, m); ok {
+			return &UnitArg{Vec: v}
 		}
 		return t
 	case *Opaque:
@@ -989,7 +1018,15 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 		return a.Kind == p.Kind && a.Unit.Equal(p.Unit)
 	case *UnitArg:
 		a, ok := actual.(*UnitArg)
-		return ok && a.Vec.Equal(p.Vec)
+		if !ok {
+			return false
+		}
+		if p.Vec.HasParam() {
+			// Vec3[U] against Vec3[m]: matched as f64[U] against f64[m].
+			_, _, ok := MatchUnit(p.Vec, a.Vec, binds)
+			return ok
+		}
+		return a.Vec.Equal(p.Vec)
 	case *ConstValue:
 		a, ok := actual.(*ConstValue)
 		return ok && a.Val == p.Val
@@ -1538,6 +1575,26 @@ func IsNumericMarker(t Type) bool {
 	return IsNumeric(t) && !HasUnit(t)
 }
 
+// IsFloatMarker reports whether t satisfies the float marker: a
+// built-in float type, f16, bf16, f32 or f64, or a type declared over
+// one, with no unit.
+func IsFloatMarker(t Type) bool {
+	if HasUnit(t) {
+		return false
+	}
+	switch x := t.(type) {
+	case *Basic:
+		return x.IsFloat() && !x.IsUntyped()
+	case *TypeParam:
+		return hasMarker(x, "float")
+	case *Named:
+		if b, ok := x.Underlying().(*Basic); ok {
+			return b.IsFloat()
+		}
+	}
+	return false
+}
+
 // IsInteger reports whether t is an integer type.
 func IsInteger(t Type) bool {
 	switch x := t.(type) {
@@ -1555,11 +1612,40 @@ func IsInteger(t Type) bool {
 // marker interface.
 func hasMarker(tp *TypeParam, marker string) bool {
 	for _, b := range tp.InterfaceBounds() {
-		if it, ok := b.Underlying().(*Interface); ok && it.Marker == marker {
+		if it, ok := b.Underlying().(*Interface); ok && MarkerImplies(it.Marker, marker) {
 			return true
 		}
 	}
 	return false
+}
+
+// MarkerImplies reports whether a bound by the marker has gives the
+// marker want: itself, and numeric for float, since every float type
+// is a number type.
+func MarkerImplies(has, want string) bool {
+	switch has {
+	case "float":
+		return want == "float" || want == "numeric" || want == "ring" || want == "field"
+	case "numeric":
+		return want == "numeric" || want == "ring"
+	case "field":
+		return want == "field" || want == "ring"
+	}
+	return has == want
+}
+
+// IsRingParam reports whether t is a type parameter whose bounds give it
+// the ring operators, + - * and unary -, and T.zero() and T.one();
+// field says / as well (docs/operators.md).
+func IsRingParam(t Type, field bool) bool {
+	tp, ok := t.(*TypeParam)
+	if !ok {
+		return false
+	}
+	if field {
+		return hasMarker(tp, "field")
+	}
+	return hasMarker(tp, "ring")
 }
 
 // IsInterface reports whether t is an interface type and returns it.

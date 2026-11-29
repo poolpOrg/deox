@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deox targets</title>
+<meta name="description" content="Every system and architecture deoxlang builds for, and how each one is tested: in CI, under qemu, by hand, or not yet.">
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="index.html#features">Features</a>
+    <a href="personas.html">Who for</a>
+    <a href="for-you.html">Your job</a>
+    <a href="security.html">Security</a>
+    <a href="performance.html">Performance</a>
+    <a href="targets.html" aria-current="page">Targets</a>
+    <a href="compare.html">Compare</a>
+    <a href="docs/README.html">Docs</a>
+    <a href="std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+
+<section class="section who-intro" id="targets">
+  <p class="kicker">Targets</p>
+  <h1 class="h1">Where it runs, and how we know</h1>
+  <p class="lede">Every system and architecture <code>deox build -target</code> accepts, and for each one how it is tested: in CI, under qemu, by hand, or not yet. A target nobody has run is listed as such.</p>
+  <p class="status"><b>Status:</b> Linux on amd64, arm64 and riscv64, macOS on Apple silicon, Windows on x86-64, bare metal and WebAssembly are built and run. The BSDs, Intel Macs and Windows on arm64 type-check and no more, or have not passed yet.</p>
+  <p class="legend"><span class="tag strong">CI</span> runs in the continuous integration on Linux. <span class="tag road">By hand</span> is run, but not on every change: by the author, by a weekly job, or by a job for the <code>platforms</code> branch. A dash means built or checked, never run.</p>
+  <ul class="road">
+    <li><a href="#hosted">Hosted targets</a></li>
+    <li><a href="#free">Bare metal</a></li>
+    <li><a href="#wasm">WebAssembly and the browser</a></li>
+    <li><a href="#library">A library for another program</a></li>
+    <li><a href="#how">Building for another target</a></li>
+    <li><a href="#roadmap">On the roadmap</a></li>
+  </ul>
+</section>
+
+<section class="persona" id="hosted">
+  <h2 class="h2"><span>01</span> Hosted targets</h2>
+  <p class="problem">An operating system, its C library, tasks on threads, files and sockets. A target is <code>OS/ARCH</code>; on Linux, <code>linux-musl/ARCH</code> picks musl over glibc.</p>
+  <div class="tbl text"><table>
+<thead><tr><th>target</th><th>tested</th><th>how</th></tr></thead>
+<tbody>
+<tr><td><code>linux/amd64</code></td><td><span class="tag strong">CI</span></td><td>Natively: the whole suite, both backends.</td></tr>
+<tr><td><code>linux/arm64</code></td><td><span class="tag strong">CI</span> qemu</td><td>Cross-built from Linux amd64 with clang and lld; every example's selftest runs under qemu's user mode as it does natively, both backends.</td></tr>
+<tr><td><code>linux/riscv64</code></td><td><span class="tag strong">CI</span> qemu</td><td>Cross-built with clang and lld, or <code>riscv64-linux-gnu-gcc</code>; sum's, pipe's and sim's selftests and a panic's trace under qemu, both backends.</td></tr>
+<tr><td><code>linux-musl/amd64</code></td><td><span class="tag strong">CI</span></td><td>Built natively with <code>musl-gcc</code>, and run.</td></tr>
+<tr><td><code>linux-musl/arm64</code><br><code>linux-musl/riscv64</code></td><td><span class="tag road">By hand</span> qemu</td><td>Cross-built with <code>zig cc</code> and run under qemu, both backends, where zig and qemu are installed; CI has no zig.</td></tr>
+<tr><td><code>darwin/arm64</code></td><td><span class="tag road">By hand</span></td><td>Natively on Apple silicon: build, check, every standard package's tests and every example's selftest. A CI job does this for a push to the <code>platforms</code> branch, last green at 533bdca; Actions starts no job for it now, so <code>scripts/test.sh full</code> on a Mac is the check, last passed on 2026-11-20.</td></tr>
+<tr><td><code>darwin/amd64</code></td><td>—</td><td>Type-checks, and its units compile to objects on a Mac; nothing has been linked or run.</td></tr>
+<tr><td><code>windows/amd64</code></td><td><span class="tag road">By hand</span></td><td>Built with mingw-w64, natively or from Linux. A CI job for the <code>platforms</code> branch, last green at 533bdca, runs on Windows what it builds there and what Linux cross-built: a panic's trace, every standard package's tests, every example's selftest. C backend only.</td></tr>
+<tr><td><code>freebsd/amd64</code></td><td><span class="tag road">By hand</span></td><td>A weekly job in a FreeBSD 15 virtual machine: build, check, hello and a hundred tasks run repeatedly, the standard library's tests. It reports without failing the workflow, and has not passed yet.</td></tr>
+<tr><td><code>freebsd/arm64</code><br><code>openbsd/amd64</code><br><code>openbsd/arm64</code><br><code>netbsd/amd64</code><br><code>netbsd/arm64</code></td><td>—</td><td>Type-check only, with <code>deox check -target</code>. A build needs the system's headers and libraries as a sysroot; none has been tried.</td></tr>
+<tr><td><code>windows/arm64</code></td><td>—</td><td>Type-checks; <code>deox build</code> refuses it, since the runtime's context switch is written for x86-64 Windows only.</td></tr>
+</tbody></table></div>
+  <p class="src">Source: <a href="SPEC.html#10-compiler-and-toolchain">SPEC §10, what is supported and how it is known</a> · <a href="docs/macos.html#what-is-tested">docs/macos.md</a> · <a href="docs/windows.html#what-is-tested">docs/windows.md</a> · <a href="docs/freebsd.html#what-is-tested">docs/freebsd.md</a> · <a href="docs/targets.html">docs/targets.md, steps 1 and 2</a></p>
+</section>
+
+<section class="persona" id="free">
+  <h2 class="h2"><span>02</span> Bare metal</h2>
+  <ul class="claims">
+<li class="claim"><span class="tag strong">CI</span> <span class="tag road">qemu</span><h4><code>none/amd64</code> and <code>none/arm64</code>.</h4><p>No operating system and no C library: the program is an object a host links in, through five hooks it provides. There are no tasks; the checks stay on, and a panic reaches the host's handler with its message.</p><p class="figure"><code>TestBoot</code> builds two kernels whose work is deox code and boots them, under <code>qemu-system-x86_64</code> and on arm64's virt machine under <code>qemu-system-aarch64</code>: each drives the serial port, decompresses its initrd, prints its listing and panics on purpose. <code>TestFreestanding</code> links a program with a host that has no C library, and runs it natively and under qemu.</p><p class="src">Source: <a href="docs/freestanding.html">docs/freestanding.md</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="wasm">
+  <h2 class="h2"><span>03</span> WebAssembly and the browser</h2>
+  <ul class="claims">
+<li class="claim"><span class="tag strong">CI</span><h4><code>wasi/wasm32</code>.</h4><p>Built with clang for wasm32 and a WASI sysroot; tasks need binaryen. <code>size</code> stays 64 bits there, so a program means the same as everywhere else; calling C is refused.</p><p class="figure">Run under wasmtime in CI: a freestanding program and its panic, a package's tests, arguments, environment, clock and files, and programs with tasks and channels.</p><p class="src">Source: <a href="docs/freestanding.html">docs/freestanding.md</a> · <a href="docs/targets.html#what-is-64-bit-today">docs/targets.md, what is 64-bit today</a></p></li>
+<li class="claim"><span class="tag strong">CI</span> <span class="tag road">By hand</span><h4>The browser: <code>deox web</code>.</h4><p><code>deox web PATH</code> writes <code>app.wasm</code>, its JavaScript host and an <code>index.html</code> that runs it. In a page, a sleeping task hands back to the event loop, so a browser without JSPI keeps painting.</p><p class="figure">In CI, <code>TestWeb</code> runs the module under node with the host it writes: a selftest, tasks that sleep, files, a fetch. Chrome and Safari are checked by hand; no browser runs in CI.</p><p class="src">Source: <a href="README.html#commands">README, deox web</a> · <a href="docs/web-event-loop.html">docs/web-event-loop.md</a> · <a href="docs/js.html">docs/js.md</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="library">
+  <h2 class="h2"><span>04</span> A library for another program</h2>
+  <ul class="claims">
+<li class="claim"><span class="tag strong">CI</span><h4><code>-buildmode=c-archive</code> and <code>c-shared</code>.</h4><p>A static library, or a shared one (<code>.so</code>, or <code>.dylib</code> on macOS), and its C header, for a C host to call, or Swift and Kotlin through the C ABI. No Windows DLL yet: <code>c-archive</code> is the way there. An export that cannot park runs on the caller's thread; one that may runs on a thread of the library's.</p><pre class="code sh"><span class="p">$</span> deox build -buildmode=c-archive -o libgreet.a ./greet
+<span class="p">$</span> ls
+greet.dx  libgreet.a  libgreet.h</pre><p class="figure"><code>TestCArchive</code> links a library into a C host under both backends and calls it from five threads at once; <code>TestCShared</code> does the same with the shared library, and loads two of them with <code>dlopen</code>.</p><p class="src">Source: <a href="docs/mobile.html">docs/mobile.md, steps 1 to 3</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="how">
+  <h2 class="h2"><span>05</span> Building for another target</h2>
+  <ul class="claims">
+<li class="claim"><h4>A flag, and a C compiler that can build for it.</h4><p><code>-target</code> picks the platform files and the C toolchain: <code>$CC</code> if set, else <code>zig cc</code> if zig is installed, since it carries the C library of its targets, else <code>clang --target</code> with the system's cross packages or a <code>-sysroot</code>. When something is missing, the error says what and how to get it. <code>deox check -target</code> needs none of it, and works for every target above.</p><pre class="code sh"><span class="p">$</span> deox build -target linux/arm64 -o sum examples/sum.dx
+<span class="p">$</span> deox build -target linux-musl/amd64 -o tool main.dx
+<span class="p">$</span> deox check -target openbsd/amd64 .</pre><p class="src">Source: <a href="docs/implementation.html#cross-compiling">implementation notes, cross-compiling</a> · <a href="SPEC.html#10-compiler-and-toolchain">SPEC §10</a></p></li>
+  </ul>
+</section>
+
+<section class="persona" id="roadmap">
+  <h2 class="h2"><span>06</span> On the roadmap</h2>
+  <span class="tag road">Planned</span>
+  <ul class="road">
+<li><a href="https://github.com/poolpOrg/deox/issues/63">#63</a> <code>none/riscv64</code>, booted under qemu; FreeBSD on riscv64 if asked for; then 32-bit machines, once the size of <code>int</code> and <code>size</code> there is decided: <code>none/arm</code> (Cortex-M4) and <code>none/riscv32</code>, <code>linux/arm</code> (armv7), and <code>linux/386</code> if asked for.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> <code>linux-android/arm64</code> and <code>/amd64</code>, <code>darwin-ios/arm64</code> and the iOS simulator, and sample apps.</li>
+<li>Windows: the LLVM backend, profiling, and <code>windows/arm64</code> (<a href="docs/windows.html#not-there-yet">docs/windows.md</a>).</li>
+  </ul>
+  <p class="back"><a href="#top">↑ Top</a></p>
+</section>
+
+</main>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p class="badges">
+    <span class="badge">BEST VIEWED AT ANY RESOLUTION</span>
+    <span class="badge">NO GC INSIDE</span>
+    <span class="badge">NO COOKIES</span>
+    <span class="badge">MADE WITH &lt;/&gt;</span>
+  </p>
+</footer>
+
+<script src="main.js" defer></script>
+</body>
+</html>

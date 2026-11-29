@@ -43,8 +43,20 @@ const simdWant = "[1.5, 3, 4.5, 6] true 4.5\n" +
 	"[2.5, 2.5, 0, 1] [nan, 1.58114, -0, nan] [-3, 2, -0, -1] [-2, 3, -0, -1] [-2, 2, -0, -1] [-3, 3, -0, -1]\n" +
 	"true true true true true true\n" +
 	"[1.41421, 1.73205, 0.316228, 1e+15] true [1073741824, 1077936128, 1036831949, 1900671690] true true\n" +
+	"[1, 2, 256, 305419896] true [8589934593, 1311768464867721472] [1, 1, 1, 1]\n" +
 	"[5, 7, 32767, 3, 0, 1, 1, 100] [-5, -1, -32767, 0, 0, -32767, -1, -5] [100, 7, 1, 3, 3, 1, 7, 100] true -32662 true -32767 100\n" +
 	"240 3 -120\n"
+
+// tensorKernelsWant is what ok/tensorkernels.dx prints: checksums of
+// the bits of std/tensor's f32 and f64 kernels, which fix the order of
+// their sums (docs/tensors.md, step 4) and so are the same everywhere.
+const tensorKernelsWant = "matmul 3x5x7: 15801413559033353050 11124528859260021459\n" +
+	"matmul 5x17x9: 5433758561079570114 5735586077352583029\n" +
+	"matmul 2x9x130: 11706094075840299965 16334182942152989472\n" +
+	"matmul 64x256x128: 10656567071985681950 11941369280436084494\n" +
+	"sum 9354104958390137991 5956443836349751799\n" +
+	"max 270.162 270.162\n" +
+	"softmax 13309197716993528234 15022700282594027528\n"
 
 // TestSimdLowerings builds ok/simd.dx with every C compiler there is,
 // gcc and clang where they are both installed, once as GNU C vector
@@ -53,52 +65,58 @@ const simdWant = "[1.5, 3, 4.5, 6] true 4.5\n" +
 // prints what the scalar loops say it must, so the two forms agree bit
 // for bit with each other and with the scalars. The C of the vector
 // form is checked to use vectors, and each build to be the form asked
-// for.
+// for. ok/tensorkernels.dx, std/tensor's vector kernels, is built the
+// same ways and prints the same bits in each.
 func TestSimdLowerings(t *testing.T) {
 	needCC(t)
-	src, err := os.ReadFile("../checker/testdata/ok/simd.dx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "simd.dx", src)
-	if len(errs) > 0 {
-		t.Fatalf("check: %v", errs[0])
-	}
-	c, err := Generate(info)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(c, "vector_size(16), aligned(4)") {
-		t.Errorf("the C declares no Simd[f32, 4] as a vector aligned as its lane")
-	}
 	compilers := []string{target.HostCC(target.OnPath)}
 	for _, cc := range []string{"gcc", "clang"} {
 		if p, err := exec.LookPath(cc); err == nil && !strings.Contains(strings.Join(compilers, " "), p) {
 			compilers = append(compilers, cc)
 		}
 	}
-	for _, cc := range compilers {
-		for _, form := range []struct {
-			name    string
-			flags   []string
-			vectors int
-		}{
-			{"vectors", nil, 1},
-			{"portable", []string{"-DDX_SIMD_PORTABLE"}, 0},
-		} {
-			t.Run(filepath.Base(cc)+"/"+form.name, func(t *testing.T) {
-				t.Parallel()
-				// The build is the form asked for, or it does not build.
-				unit := c + fmt.Sprintf("\n#if DX_SIMD_VECTORS != %d\n#error \"not the %s form\"\n#endif\n", form.vectors, form.name)
-				bin := compileCWith(t, cc, form.flags, unit)
-				out, err := exec.Command(bin).CombinedOutput()
-				if err != nil {
-					t.Fatalf("run: %v\n%s", err, out)
-				}
-				if string(out) != simdWant {
-					t.Errorf("got:\n%s\nwant:\n%s", out, simdWant)
-				}
-			})
+	for _, prog := range []struct{ file, want string }{
+		{"simd.dx", simdWant},
+		{"tensorkernels.dx", tensorKernelsWant},
+	} {
+		src, err := os.ReadFile("../checker/testdata/ok/" + prog.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, prog.file, src)
+		if len(errs) > 0 {
+			t.Fatalf("check %s: %v", prog.file, errs[0])
+		}
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if prog.file == "simd.dx" && !strings.Contains(c, "vector_size(16), aligned(4)") {
+			t.Errorf("the C declares no Simd[f32, 4] as a vector aligned as its lane")
+		}
+		for _, cc := range compilers {
+			for _, form := range []struct {
+				name    string
+				flags   []string
+				vectors int
+			}{
+				{"vectors", nil, 1},
+				{"portable", []string{"-DDX_SIMD_PORTABLE"}, 0},
+			} {
+				t.Run(strings.TrimSuffix(prog.file, ".dx")+"/"+filepath.Base(cc)+"/"+form.name, func(t *testing.T) {
+					t.Parallel()
+					// The build is the form asked for, or it does not build.
+					unit := c + fmt.Sprintf("\n#if DX_SIMD_VECTORS != %d\n#error \"not the %s form\"\n#endif\n", form.vectors, form.name)
+					bin := compileCWith(t, cc, form.flags, unit)
+					out, err := exec.Command(bin).CombinedOutput()
+					if err != nil {
+						t.Fatalf("run: %v\n%s", err, out)
+					}
+					if string(out) != prog.want {
+						t.Errorf("got:\n%s\nwant:\n%s", out, prog.want)
+					}
+				})
+			}
 		}
 	}
 }
@@ -229,4 +247,47 @@ func compileCWith(t *testing.T, cc string, extra []string, c string) string {
 		}
 		return ""
 	})
+}
+
+// TestClonesC checks the C of testdata/clones.dx for linux/amd64: a
+// copy of mix for the baseline and one for each level, under the
+// target attribute, a pointer the constructor sets from the CPU's level
+// (the highest first), and mix forwarding through it; and that a
+// target with no x86-64 levels compiles mix once. TestPrograms and
+// TestLLVMBackend run it.
+func TestClonesC(t *testing.T) {
+	src, err := os.ReadFile("testdata/clones.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen := func(tg target.Target) string {
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: tg}, "clones.dx", src)
+		if len(errs) > 0 {
+			t.Fatalf("check: %v", errs[0])
+		}
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := gen(target.Target{OS: "linux", Arch: "amd64"})
+	for _, want := range []string{
+		"static dxt_tup_f64_u64 dxe_main_f_mix__base(",
+		`DX_CPU_TARGET("arch=x86-64-v3") static dxt_tup_f64_u64 dxe_main_f_mix__v3(`,
+		`DX_CPU_TARGET("arch=x86-64-v4") static dxt_tup_f64_u64 dxe_main_f_mix__v4(`,
+		"*dxe_main_f_mix__ptr = dxe_main_f_mix__base;",
+		"if (level >= 4) { dxe_main_f_mix__ptr = dxe_main_f_mix__v4; return; }\n\tif (level >= 3) { dxe_main_f_mix__ptr = dxe_main_f_mix__v3; return; }",
+		"return dxe_main_f_mix__ptr(p_xs, p_k);",
+		"dxe_main_Counter_m_bump__ptr(self, p_by);",
+	} {
+		if !strings.Contains(c, want) {
+			t.Errorf("the C for linux/amd64 has no %q", want)
+		}
+	}
+	// The C unit decides by its macros: an arm64 build of the same C
+	// takes the #else, the function as written.
+	if !strings.Contains(c, "#if DX_CPU_KERNELS && defined(__x86_64__)") {
+		t.Errorf("the copies are not kept to x86-64")
+	}
 }

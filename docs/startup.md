@@ -1,7 +1,8 @@
 # Start-up, and builds without a system C compiler: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done; their *Done* paragraphs say what was built.
+Status: built. Steps 1 to 3 of "How it would be built" are done, and
+their *Done* paragraphs say what was built. Step 4 was dropped: an
+edited script stays bound by cc ("An edited script stays with cc").
 It is written for issue #77, from the website's "Not yet a fit" line for
 sysadmins: every machine that builds a script needs a C compiler, and
 start-up is slower than sh or Python. It asks where the time of a
@@ -164,7 +165,35 @@ keeps the front end, since what it reads is not one file; the full
 front-end cache bench/RESULTS.md weighs ("What a front-end cache would
 take") would serve those, and is not proposed here.
 
-### An edited script: tcc, where it can run
+### An edited script stays with cc
+
+*Dropped.* What follows was the proposal. It assumed `__int128` was
+all that kept tcc from the runtime and the generated code. Tried with
+the tcc that distributions ship, 0.9.27 (the last release; Debian
+bookworm's, on arm64), it is only the first error. The runtime also
+uses these, and that tcc has none of them:
+
+- `<stdatomic.h>`, `_Atomic` (19 uses) and the `__atomic_*` builtins
+  (some 35);
+- `__thread` (11);
+- `__builtin_mul_overflow`, `__builtin_add_overflow` and
+  `__builtin_sub_overflow` (20 in the runtime's headers, 3 in the
+  generator);
+- `__auto_type` (3 in the generator);
+- `__builtin_ctzll`, `__builtin_clzll` and `__builtin_bswap*`.
+
+tcc's unreleased mob branch has some of these, not all. Making the
+runtime compile under that tcc would mean a second implementation of
+its atomics and thread-local storage, which tcc on arm64 cannot
+express without inline assembly or library calls. That is a larger
+and riskier change than the 100 ms it would save, on the case that
+matters least: steps 1 and 2 already make the unchanged run, the one
+a script is run with, a few milliseconds. So an edited script
+compiles its unit with cc, and the fast path's tcc stays what it is
+today: tried, and replaced by cc for what it cannot compile.
+
+The proposal was:
+
 
 The fast path exists and needs the runtime and the generated code to
 compile with tcc. `__int128` is on nine lines of the runtime's
@@ -194,8 +223,8 @@ format. A release could carry the runtime's object for its own target,
 built by its own CI's compiler, but an object's cache key names the
 compiler that built it, and one built by another compiler on another
 system is a promise about ABI and C library versions that the cache
-today never has to make. With tcc working, the runtime compiles in
-about 50 ms, which ends the question for the systems tcc builds for.
+today never has to make. (With tcc working, the runtime would have
+compiled in about 50 ms; tcc was dropped, above.)
 
 ### A build without the system's C compiler
 
@@ -244,8 +273,8 @@ On the machine above, for the script above:
 | | macOS today | macOS after | Linux today | Linux after |
 |---|---:|---:|---:|---:|
 | unchanged | 160 ms | about 5 | 62 | about 5 |
-| edited | 380 | 380 | 176 | about 80, with tcc |
-| first run | 600 | 600 | 654 | under 200, with tcc |
+| edited | 380 | 380 | 176 | 176 (step 4, tcc, dropped) |
+| first run | 600 | 600 | 654 | 654 (step 4, tcc, dropped) |
 | no cc, no zig | an error | an error with the fix | an error | an error with the fix |
 | no cc, zig | an error | builds | an error | builds |
 
@@ -337,7 +366,27 @@ Each step is one pull request, with its own test.
    and with neither the build fails with that message; where zig is
    installed, a program built so runs (not in CI, as the other zig
    tests).
-4. **128-bit integers under tcc.** The runtime's `dx_i128` and
+
+   *Done.* For this machine, `selectToolchain` (cmd/deox/target.go)
+   takes `$CC`, else `target.HostCC`'s compiler when it is on PATH,
+   else, with no sysroot, `zig cc -target` this machine's zig triple,
+   for the IR unit as well; on Linux the triple is musl's when musl's
+   loader is in `/lib`, since there is no compiler to ask which C
+   library the system has. With none of them the preflight fails with
+   the message above, which starts `cannot build:` as the Windows
+   one does rather than naming `deox build`, since `deox run` and
+   `deox test` print it too. Windows keeps its own message
+   (`windowsCompiler`), which comes first. `TestHostWithoutCC`
+   (cmd/deox/target_test.go) checks the choice and the preflight for
+   cc, zig, zig on musl, `$CC`, a sysroot and nothing;
+   `TestBuildWithoutCC` builds with an empty PATH and finds the
+   message, then, where zig is installed, builds hello with zig alone
+   on PATH and runs it. zig was not installed where this was written,
+   so that half has not been run. A program that links a system
+   library (OpenSSL) is not given the system's library directories
+   under zig, which links against the C library it carries.
+4. *Dropped* (see "An edited script stays with cc"). **128-bit
+   integers under tcc.** The runtime's `dx_i128` and
    `dx_u128` for `__TINYC__`, and the generator's calls for a tcc unit.
    Test: the tests of 128-bit arithmetic, overflow and hashing run
    under tcc where it is installed, objects of tcc and cc link

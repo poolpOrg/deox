@@ -304,6 +304,25 @@ func TestFreestandingMath(t *testing.T) {
 	if err != nil || !strings.HasSuffix(strings.TrimSpace(string(out)), "0 disagreements") {
 		t.Errorf("the freestanding math differs from the C library's: %v\n%s", err, out)
 	}
+	// The same without __int128, which a 32-bit target's compiler does
+	// not have (docs/targets.md, step 5): fma and the float parser
+	// compute in two words either way, and must give the same bits.
+	noArgs := append([]string{"-DDX_NO_INT128", "-D__int128=dx_no_int128"}, args...)
+	for i, a := range noArgs {
+		if a == filepath.Join(dir, "rt.o") {
+			noArgs[i] = filepath.Join(dir, "rt-no128.o")
+		}
+	}
+	noBin := filepath.Join(dir, "check-no128")
+	if out, err := exec.Command(cc, noArgs...).CombinedOutput(); err != nil {
+		t.Fatalf("compiling the freestanding runtime without __int128: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(cc, "-O0", "-fno-builtin", "-o", noBin, filepath.Join(dir, "check.c"), filepath.Join(dir, "rt-no128.o"), "-lm").CombinedOutput(); err != nil {
+		t.Fatalf("linking the check without __int128: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(noBin).CombinedOutput(); err != nil || !strings.HasSuffix(strings.TrimSpace(string(out)), "0 disagreements") {
+		t.Errorf("without __int128, the freestanding math differs from the C library's: %v\n%s", err, out)
+	}
 	// The compiler's evaluator computes the same functions at build
 	// time (docs/consteval.md, step 3), and must give the runtime's
 	// bits: NaNs aside, whose bits it does not keep.

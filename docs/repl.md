@@ -1,8 +1,9 @@
 # A REPL: a design sketch
 
-Status: a sketch, not a decision; steps 1 to 3 of "How it would be
-built" are done, but for `^C` while an input runs, and their *Done* paragraphs say what was built and
-how it is tested. It is
+Status: a sketch, not a decision; steps 1 to 6 of "How it would be
+built" are done, but for `^C` while an input runs and Jupyter in CI,
+and their *Done*
+paragraphs say what was built and how it is tested. It is
 written to find out whether a compiled language with ownership can
 offer `deox repl`: evaluate declarations, statements and expressions
 one input at a time, keep what they define, and show each value with
@@ -499,14 +500,127 @@ In order, each step shipping on its own:
    function fixed after an earlier function that calls it was defined,
    the caller reaching the new body; `Point` refused while `p` lives,
    and accepted after `:reset`.
+
+   *Done.* Step 2 left two ways for an old body to be reached: each
+   input's unit is its own copy of the program, so a later input calls
+   the new definition, but a closure, a function value or an
+   interface's method table that an earlier input's value holds points
+   at that input's copy. Now every function of the session's package
+   starts, in an input's unit, with a prologue that calls the
+   function's slot when the slot holds another body (`replSlot`,
+   `internal/cgen/repl.go`). The host keeps the slots by key
+   (`dx_repl_slot`, `runtime/deox_repl.c`), and each unit, when it is
+   loaded and before its initialisers, sets the slot of each of its
+   functions to its own. So the newest loaded definition is the one
+   every copy reaches. Every unit has every non-generic function of
+   the session, used or not, so that the input after a redefinition
+   sets the slot whatever it names. A slot's key is the function's C
+   name and signature and the session's redefined types with the
+   number of times each was redefined (`cgen.REPL.Types`). A
+   definition whose parameters are laid out otherwise, the same `P`
+   with other fields, has another slot, and a value made before the
+   type changed keeps calling its own copy with its own layout. No
+   sketch slot per declaring object is needed, since the copies are
+   the slots' callers. What is left: a generic function's instance is
+   in the units that use it, so an earlier value reaches a redefined
+   generic body only when the latest input instantiated it too, and a
+   `@nopanic` body, whose bound is checked at its entry, has no
+   prologue. A type is not redefined while a value of the session has
+   it, as step 2 did.
+
+   Tests: `TestRedefine` in `internal/repl`: a closure that calls a
+   function redefined after it was made; a function value of a caller
+   whose callee is redefined; an interface value whose method is
+   redefined; a closure made before the type of the function's
+   parameter was redefined, which keeps the old body while a later
+   call reaches the new one. `TestRunning` keeps the type refused
+   while a value has it and accepted after `:reset`.
 5. **The fast path.** The evaluator on inputs it can compute, its
    values handed to the host, the Go formatter of its values. Test:
    every fast-path case of the table compared with its compiled text;
    an input that runs out of the budget compiled and shown the same; a
    `let mut` never read from the evaluator.
+
+   *Done.* `checker.EvalExpr` runs the evaluator on one expression of
+   the session's check, with the values of locals given, and
+   `internal/repl/fast.go` calls it on an input of a running session
+   before compiling it, with 10^6 steps (`fastSteps`). An expression is
+   answered when its type is one the fast path holds: integers of up to
+   64 bits, bool, rune, f32 and f64, and tuples, arrays and the
+   session's own structs of them, with no `format` or `message`. A
+   NaN is compiled, since its text is the C library's. An input of
+   `let`s is answered when each is immutable, binds one name and has
+   such a type, without runes or numbers with units. Its values are
+   kept by the driver as literals, and the next compiled input declares
+   them before its own statements and passes them on to the host, so
+   the host's value is the evaluator's. A float's literal is the
+   shortest text that reads back as the same number, and a negative
+   zero or an infinity has none, so it is compiled. The evaluator reads
+   the session's values it computed itself, by the variables of the
+   current check, and nothing else: a compiled value, a `let mut`, a
+   string or a list makes the input compiled, as does any error,
+   budget or trap. The text is `shownText`, the Go twin of cgen's
+   `pushShown`, with floats as C's `%g` writes them (`cFloat`), and
+   `cgen.ShowDepth` and `cgen.ShowItems` shared by both. What the
+   evaluator holds grows with docs/consteval.md: strings and lists at
+   its step 5. The evaluator does not compare untyped constants yet,
+   so `1 < 2` is compiled.
+
+   Tests: `TestFastPath` in `internal/repl` runs nine sessions with the
+   fast path and without, compares their output and errors, and counts
+   the inputs the evaluator answered: integers and bool, floats in
+   both of `%g`'s forms, a rune, tuples, arrays, structs and nesting
+   past the depth, an array longer than the items shown, session
+   functions and lets read by a compiled `print` and by a later
+   expression, a string, a `let mut` and a value computed from one,
+   all compiled, an input that runs out of the budget, compiled and
+   shown the same, and a trap left to the compiled input. `TestRunning`
+   runs each of its sessions both ways, with the same output wanted:
+   a struct with a drop of its own is compiled, and `:reset` forgets
+   the values the host never received.
 6. **`deox repl -json` and the Jupyter kernel.** Test: the protocol in
    `internal/repl`; the kernel driven by `jupyter_client` when it is
    installed, a skip saying so otherwise, and CI installing it.
+
+   *Done*, but for CI installing Jupyter, which is asked on #82.
+   `deox repl -json` is `RunJSON` (`internal/repl/json.go`): one JSON
+   object a line each way. A request is `{"input": TEXT}`, a cell,
+   whose lines are read as typed ones are, so a cell may hold a
+   declaration and the statements after it; `{"command": TEXT}`; or
+   `{"interrupt": true}`, read while an input runs. A reply is the
+   banner first, then for each request `{"shown": LINE}` per line the
+   session shows, `{"stream": "stdout"|"stderr", "text": ...}` for what
+   the program wrote, `{"text": ...}` for a command's output,
+   `{"error": ...}` with `input`, `line` and `col` when it has a
+   position, and `{"done": true, "input": N}`. The end of the requests
+   ends the session: the drops' output, and `{"done": true, "quit":
+   true}`. The program's output is captured with no input of its own
+   (the driver's is the protocol): the host gets pipes for its
+   standard output and error and `DEOX_REPL_MARK` in its environment,
+   and before each answer it flushes them and writes a mark on each,
+   so the driver takes what came before the marks as the input's
+   (`host.output`), or what came before their end when the host ended.
+   An input's output is sent when it ends, not as it is written. An
+   interrupt sends the host `SIGINT`, which ends it, as `^C` does at a
+   terminal. In `-json` mode the driver takes `SIGINT` too, since a
+   notebook interrupts its kernel's process group: it interrupts the
+   input and lives on. The kernel is `editors/jupyter/deox_kernel`, a
+   wrapper kernel of `ipykernel` around `client.py`, a client of the
+   protocol in plain Python. Its result is the cell's shown lines as
+   `text/plain`, its errors make the cell's status `error`, and a
+   `KeyboardInterrupt` becomes an interrupt request. What a notebook
+   shows is text; the open question of more than text stays open.
+
+   Tests: `TestJSON` in `internal/repl`, a cell of three inputs with
+   the program's output among them, an error with its position, a
+   command, a request that is not one, and the drops' output at the
+   end. `TestJupyter` in `cmd/deox` runs `editors/jupyter/test_client.py`
+   with the driver it built: the client on a cell, an error, a
+   command, an interrupt of a loop followed by `:replay`, and the end
+   of the session; and the kernel through `jupyter_client`, a cell's
+   streams and result and a cell with an error, skipped, saying so,
+   where `jupyter_client` and `ipykernel` are not installed, as they
+   are not in CI yet.
 7. **Windows.** A DLL cannot leave symbols undefined: the host exports
    an import library that each input links against. Test: the step 2
    sessions under the Windows job.

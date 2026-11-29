@@ -18,121 +18,121 @@ pub struct Value {
     slot: i32
 }
 
-@builtin fn release(slot: i32)
-@builtin fn dup(slot: i32) -> i32
+@noblock @builtin fn release(slot: i32)
+@noblock @builtin fn dup(slot: i32) -> i32
 
 /// How many Values the program holds, every one not yet dropped: what a
 /// test of a loop checks returns to where it was.
-@builtin pub fn live_values() -> int
+@noblock @builtin pub fn live_values() -> int
 
 /// Releases the value's slot.
-pub fn (v: own Value) drop() {
+@noblock pub fn (v: own Value) drop() {
     release(v.slot)
 }
 
 /// The same JavaScript value, held a second time: an object is not
 /// cloned.
-pub fn (v: Value) copy() -> Value {
+@noblock pub fn (v: Value) copy() -> Value {
     return Value{ slot: dup(v.slot) }
 }
 
-extern "js" fn js_global() -> Value
-extern "js" fn js_null() -> Value
-extern "js" fn js_undefined() -> Value
-extern "js" fn js_number(x: f64) -> Value
-extern "js" fn js_string(s: string) -> Value
-extern "js" fn js_bool(b: bool) -> Value
-extern "js" fn js_bytes(b: []u8) -> Value
-extern "js" fn js_array() -> Value
-extern "js" fn js_push(a: Value, x: Value)
-extern "js" fn js_get(v: Value, name: string) -> Value
-extern "js" fn js_set(v: Value, name: string, x: Value)
-extern "js" fn js_index(v: Value, i: f64) -> Value
-extern "js" fn js_call(v: Value, name: string, args: Value) -> Result[Value, Error]
-extern "js" fn js_new(v: Value, args: Value) -> Result[Value, Error]
-extern "js" fn js_kind(v: Value) -> string
-extern "js" fn js_f64(v: Value) -> f64
-extern "js" fn js_text(v: Value) -> string
-extern "js" fn js_truth(v: Value) -> bool
-extern "js" fn js_byte_len(v: Value) -> i32
-extern "js" fn js_copy_bytes(v: Value, dst: mut []u8)
+@noblock extern "js" fn js_global() -> Value
+@noblock extern "js" fn js_null() -> Value
+@noblock extern "js" fn js_undefined() -> Value
+@noblock extern "js" fn js_number(x: f64) -> Value
+@noblock extern "js" fn js_string(s: string) -> Value
+@noblock extern "js" fn js_bool(b: bool) -> Value
+@noblock extern "js" fn js_bytes(b: []u8) -> Value
+@noblock extern "js" fn js_array() -> Value
+@noblock extern "js" fn js_push(a: Value, x: Value)
+@noblock extern "js" fn js_get(v: Value, name: string) -> Value
+@noblock extern "js" fn js_set(v: Value, name: string, x: Value)
+@noblock extern "js" fn js_index(v: Value, i: f64) -> Value
+@noblock extern "js" fn js_call(v: Value, name: string, args: Value) -> Result[Value, Error]
+@noblock extern "js" fn js_new(v: Value, args: Value) -> Result[Value, Error]
+@noblock extern "js" fn js_kind(v: Value) -> string
+@noblock extern "js" fn js_f64(v: Value) -> f64
+@noblock extern "js" fn js_text(v: Value) -> string
+@noblock extern "js" fn js_truth(v: Value) -> bool
+@noblock extern "js" fn js_byte_len(v: Value) -> i32
+@noblock extern "js" fn js_copy_bytes(v: Value, dst: mut []u8)
 
 /// globalThis: the window, in a page.
-pub fn global() -> Value {
+@noblock pub fn global() -> Value {
     unsafe { return js_global() }
 }
 
 /// JavaScript's null.
-pub fn null() -> Value {
+@noblock pub fn null() -> Value {
     unsafe { return js_null() }
 }
 
 /// JavaScript's undefined.
-pub fn undefined() -> Value {
+@noblock pub fn undefined() -> Value {
     unsafe { return js_undefined() }
 }
 
 /// A new, empty array.
-pub fn array() -> Value {
+@noblock pub fn array() -> Value {
     unsafe { return js_array() }
 }
 
 /// A number.
-pub fn Value.from_f64(x: f64) -> Value {
+@noblock pub fn Value.from_f64(x: f64) -> Value {
     unsafe { return js_number(x) }
 }
 
 /// A string, decoded from the UTF-8.
-pub fn Value.from_string(s: string) -> Value {
+@noblock pub fn Value.from_string(s: string) -> Value {
     unsafe { return js_string(s) }
 }
 
 /// A boolean.
-pub fn Value.from_bool(b: bool) -> Value {
+@noblock pub fn Value.from_bool(b: bool) -> Value {
     unsafe { return js_bool(b) }
 }
 
 /// A Uint8Array of a copy of the bytes.
-pub fn Value.from_bytes(b: []u8) -> Value {
+@noblock pub fn Value.from_bytes(b: []u8) -> Value {
     unsafe { return js_bytes(b) }
 }
 
 /// The property name of the value: v[name]. A property of null or
 /// undefined panics, as in JavaScript it throws.
-pub fn (v: Value) get(name: string) -> Value {
+@noblock pub fn (v: Value) get(name: string) -> Value {
     unsafe { return js_get(v, name) }
 }
 
 /// Sets the property name of the value to x: v[name] = x.
-pub fn (v: Value) set(name: string, x: Value) {
+@noblock pub fn (v: Value) set(name: string, x: Value) {
     unsafe { js_set(v, name, x) }
 }
 
 /// The element i of the value: v[i].
-pub fn (v: Value) index(i: int) -> Value {
+@noblock pub fn (v: Value) index(i: int) -> Value {
     unsafe { return js_index(v, i as f64) }
 }
 
 /// Appends x to the value, an array: v.push(x).
-pub fn (v: Value) push(x: Value) {
+@noblock pub fn (v: Value) push(x: Value) {
     unsafe { js_push(v, x) }
 }
 
 /// Calls the value's method name with args: v[name](...args). What it
 /// throws is the error.
-pub fn (v: Value) call(name: string, args: []Value) -> Result[Value, Error] {
+@noblock pub fn (v: Value) call(name: string, args: []Value) -> Result[Value, Error] {
     let a = arguments(args)
     unsafe { return js_call(v, name, a) }
 }
 
 /// Constructs a new object of the value, a constructor, with args: new
 /// v(...args). What it throws is the error.
-pub fn (v: Value) new(args: []Value) -> Result[Value, Error] {
+@noblock pub fn (v: Value) new(args: []Value) -> Result[Value, Error] {
     let a = arguments(args)
     unsafe { return js_new(v, a) }
 }
 
-fn arguments(args: []Value) -> Value {
+@noblock fn arguments(args: []Value) -> Value {
     let a = array()
     for x in args {
         a.push(x)
@@ -143,12 +143,12 @@ fn arguments(args: []Value) -> Value {
 /// JavaScript's typeof, but that null is "null" and an array "array":
 /// "undefined", "null", "boolean", "number", "bigint", "string",
 /// "symbol", "function", "array" or "object".
-pub fn (v: Value) kind() -> string {
+@noblock pub fn (v: Value) kind() -> string {
     unsafe { return js_kind(v) }
 }
 
 /// The number, or None when the value is not one.
-pub fn (v: Value) as_f64() -> Option[f64] {
+@noblock pub fn (v: Value) as_f64() -> Option[f64] {
     if v.kind() != "number" {
         return None
     }
@@ -156,7 +156,7 @@ pub fn (v: Value) as_f64() -> Option[f64] {
 }
 
 /// The string, encoded as UTF-8, or None when the value is not one.
-pub fn (v: Value) as_string() -> Option[string] {
+@noblock pub fn (v: Value) as_string() -> Option[string] {
     if v.kind() != "string" {
         return None
     }
@@ -164,7 +164,7 @@ pub fn (v: Value) as_string() -> Option[string] {
 }
 
 /// The boolean, or None when the value is not one.
-pub fn (v: Value) as_bool() -> Option[bool] {
+@noblock pub fn (v: Value) as_bool() -> Option[bool] {
     if v.kind() != "boolean" {
         return None
     }
@@ -173,7 +173,7 @@ pub fn (v: Value) as_bool() -> Option[bool] {
 
 /// A copy of the bytes of a Uint8Array, an ArrayBuffer or another typed
 /// array or view, or None when the value is none of them.
-pub fn (v: Value) bytes() -> Option[List[u8]] {
+@noblock pub fn (v: Value) bytes() -> Option[List[u8]] {
     let mut n: i32 = 0
     unsafe { n = js_byte_len(v) }
     if n < 0 {
@@ -182,4 +182,126 @@ pub fn (v: Value) bytes() -> Option[List[u8]] {
     let mut b = List[u8].filled(n as size, 0)
     unsafe { js_copy_bytes(v, &b[..]) }
     return Some(b)
+}
+
+/// A JavaScript promise of a T, the result of an extern "js" function
+/// whose JavaScript returns one (or any value, which is resolved with):
+///
+///   extern "js" fn fetch_text(url: string) -> js.Promise[string]
+///
+///   fn load(url: string) -> Result[string, js.Error] {
+///       unsafe { return fetch_text(url).wait() }
+///   }
+///
+/// T is what crosses back from JavaScript, or (). A promise starts
+/// when the function returns, and dropping it lets it go unheard.
+pub struct Promise[T] {
+    id: i32
+}
+
+@builtin fn take[T](id: i32) -> Result[T, Error]
+@noblock @builtin fn forget(id: i32)
+
+/// Lets the promise go: what it settles with is not kept.
+@noblock pub fn (p: own Promise[T]) drop() {
+    forget(p.id)
+}
+
+/// Waits for the promise to settle, parking the calling task alone: the
+/// program's other tasks run, and the page goes on, meanwhile. The
+/// value it resolves with, held to T as an extern "js" function's result
+/// is, or the error it rejects with, by String(e). Outside a page,
+/// where there is no event loop to settle it, it is an error.
+pub fn (p: own Promise[T]) wait() -> Result[T, Error] {
+    return take(p.id)
+}
+
+@noblock @builtin fn promise_new() -> i32
+@noblock @builtin fn resolve[T](id: i32, v: T)
+@noblock @builtin fn reject(id: i32, msg: string)
+@noblock @builtin fn run(f: own fn())
+
+/// A promise that settles with f's result, f running as a task of its
+/// own, which may park, wait and sleep: the async export.
+///
+///   @export("load") fn load(url: string) -> js.Promise[string] {
+///       return js.promise(fn() -> Result[string, Error] { ... })
+///   }
+///
+/// The promise rejects with an Error of f's error's message. The
+/// program's tasks may wait on it too.
+@noblock pub fn promise[T](f: own fn() -> Result[T, prelude.Error]) -> Promise[T] {
+    let id = promise_new()
+    run(fn() {
+        match f() {
+            Ok(v)  => resolve(id, v)
+            Err(e) => reject(id, e.message())
+        }
+    })
+    return Promise[T]{ id: id }
+}
+
+/// A JavaScript function that calls a closure, for an API that takes a
+/// callback: requestAnimationFrame, addEventListener. f is given the
+/// arguments as an array, and its result is the function's. It runs on
+/// JavaScript's stack, as an export does, and cannot park: a callback
+/// that waits starts a task, with promise. The function lives until the
+/// Func is dropped, and throws when called after.
+pub struct Func {
+    value: Value
+    closure: uint
+}
+
+@noblock @builtin fn func_new(f: own fn(Value) -> Value) -> uint
+@noblock @builtin fn func_value(closure: uint) -> i32
+@noblock @builtin fn func_free(closure: uint)
+
+/// A function of f.
+@noblock pub fn func(f: own fn(Value) -> Value) -> Func {
+    let c = func_new(f)
+    return Func{ value: Value{ slot: func_value(c) }, closure: c }
+}
+
+/// The JavaScript function, held a second time, to pass.
+@noblock pub fn (f: Func) value() -> Value {
+    return f.value.copy()
+}
+
+/// Ends the function: a call from JavaScript after throws.
+@noblock pub fn (f: own Func) drop() {
+    func_free(f.closure)
+}
+
+@noblock extern "js" fn js_events(target: Value, name: string, cap: f64) -> Value
+@noblock extern "js" fn js_next(q: Value) -> Promise[Value]
+@noblock extern "js" fn js_unlisten(q: Value)
+
+/// The events named name of an EventTarget, which a for loop receives
+/// one after the other, each waited for by its task alone. Up to cap
+/// events wait to be received, and when more come the oldest is
+/// dropped. The listener is removed when Events is dropped.
+///
+///   for ev in js.events(button, "click", 16) { ... }
+pub struct Events {
+    q: Value
+}
+
+/// Listens to target's events named name.
+@noblock pub fn events(target: Value, name: string, cap: int) -> Events {
+    unsafe { return Events{ q: js_events(target, name, cap as f64) } }
+}
+
+/// The next event, waited for; None only if the listener is gone.
+pub fn (e: mut Events) next() -> Option[Value] {
+    let mut p = Promise[Value]{ id: 0 }
+    unsafe { p = js_next(e.q) }
+    match p.wait() {
+        Ok(v)  => return Some(v)
+        Err(_) => return None
+    }
+}
+
+/// Removes the listener.
+@noblock pub fn (e: own Events) drop() {
+    unsafe { js_unlisten(e.q) }
 }

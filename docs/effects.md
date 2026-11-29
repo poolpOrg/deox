@@ -1,10 +1,10 @@
 # Checked effects: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+Status: a sketch, being built step by step. Steps 1 to 5 of "How it
 would be built", the attributes with the inference of `@noblock`,
-`@noalloc` and `@nopanic`, are done, and their *Done* paragraphs say
-what was built and how it is tested; steps 4 to 9 are not built, and
-`@realtime` is refused with the step that will check it. It is
+`@noalloc`, `@nopanic` and `@realtime`, and the sanitizer, are done,
+and their *Done* paragraphs say what was built and how it is tested;
+steps 6 to 9 are not built. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -487,10 +487,70 @@ Each step stands alone, with its own test:
 4. **`@realtime`.** Count traffic on shareable types, locks, system
    calls. Test: `TestEffects`; `Biquad` above accepted, and refused
    once it copies a string.
+
+   *Done.* `@realtime` is the fourth effect of `effects.go`, and
+   implies the three others: every source that breaks one breaks it,
+   and a declaration that says `@realtime` keeps all four, so what it
+   reaches is in `Info.NoPanicCalls` and goes without a stack check.
+   What it adds is little, because the others already refuse most of
+   it. Count traffic is the `copy()` of a value that holds a count,
+   named as moving one ahead of the allocation `@noalloc` names; every
+   release is already refused, and the counts of borrows are elided
+   (§2.9). Locks are a `select` with a `default` arm, which keeps
+   `@noblock` and takes each channel's lock, and every builtin not
+   declared `@realtime`, `Mutex`'s among them. System calls are
+   builtins too, and none that makes one is declared `@realtime`, so
+   `print` and `time.sleep` are refused as undeclared. Declared
+   `@realtime`: the prelude builtins and std/math's that are
+   `@nopanic`, std/atomic's operations, and `sync.AtomicInt`'s `load`,
+   `store`, `add` and `compare_swap`, so an atomic is how a callback
+   talks to the rest. Loops are not refused: bounded time is still an
+   open question. Tested by `internal/checker/testdata/err/realtime.dx`,
+   whose errors `TestErrors` checks: the Biquad accepted, the same
+   filter refused once it copies a string, an atomic accepted, a
+   select, a `Mutex`, `print`, `time.sleep` and an overflow refused;
+   `TestEffectsRealtime` reads the inferred effects and the reach.
 5. **The sanitizer mode.** `deox test -effects`, in internal/testrun,
    the runtime and both backends. Test: the standard library's tests
    pass under it in both; a builtin wrongly declared `@noalloc` in a
    fixture aborts with its name.
+
+   *Done.* `deox test -effects` (`testrun.Options.Effects`) generates
+   the tests with `cgen.GenerateTestsEffects`, or its LLVM twin, and
+   compiles the program and the runtime with `-DDX_EFFECTS`. Every
+   function and builtin whose declaration carries an effect is emitted
+   as a body, `NAME_fx` (`NAME_np` for a `@nopanic` one), behind an
+   entry under its name that calls `DX_FX_ENTER(mask, "NAME")`, the
+   body and `DX_FX_LEAVE()` (`internal/cgen/effects.go`); the mask is
+   what the declaration promises, implications included
+   (`checker.DeclaredEffects`). Calls between `@nopanic` bodies go
+   through the entries too, and under the LLVM backend a function
+   declared with an effect is left to the C one, which the IR calls
+   through its bridge, so that both backends see every entry. The
+   runtime keeps the stack of effects per task, since a task may park
+   under `@noalloc` and another run on its thread, and per thread for
+   code outside a task; `dx_malloc`, `dx_calloc`, `dx_realloc`,
+   `dx_free`, `dx_box_new` and `dx_box_free` check `@noalloc`,
+   `dx_park` `@noblock`, `dx_panic` and `dx_panic_cstr` `@nopanic`, and
+   the atomic path of `dx_inc` and `dx_dec`, `dx_foreign_call`, `print`
+   and `eprint` `@realtime`. One that finds the effect in force writes
+   `effects: NAME is @EFFECT, but it allocates` (or `frees`, `parks`,
+   `panics`, `moves a shared count`, `calls C`, `writes to a file`)
+   and aborts, so the test fails with it. A panic outside `@nopanic`
+   empties the stack first: what its unwinding frees is the test's,
+   so a failing `assert`, declared `@noalloc`, is reported as the
+   panic it is. A builtin inlined at its call
+   site has no entry, and is seen only through the annotated function
+   that calls it; a system call other than these is not seen. Without
+   the flag nothing is emitted for it. Tested by `TestEffectsSanitizer` in internal/testrun,
+   which runs `internal/testrun/testdata/effects` over a copy of std
+   whose prelude declares `List.push` `@noalloc`: under both backends
+   the test whose `@noalloc` function pushes aborts with
+   `List.push is @noalloc, but it allocates`, and the one that uses
+   `push_within` passes, and a failing `assert` is a plain panic; and by `TestStdPackagesEffects`, every std
+   package's tests under the C backend, and under the LLVM backend the
+   packages that declare effects (prelude, math, strings,
+   encoding/binary, sync, atomic).
 6. **Generics, function values and interfaces.** Effects as marker
    bounds, `fn(...) + realtime` bounds, interface methods with
    effects checked at conversion, transparent borrowed `fn`

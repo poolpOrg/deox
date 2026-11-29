@@ -73,8 +73,10 @@ type Options struct {
 	// written to the package's testdata/fuzz/NAME, the function's
 	// corpus, which every run of the tests then goes through.
 	// Target is the platform the tests are built for: the host when
-	// zero, or wasi/wasm32, whose module wasmtime runs ($DEOX_WASMTIME,
-	// else wasmtime on PATH), against the wasi-libc of Sysroot.
+	// zero, wasi/wasm32, whose module wasmtime runs ($DEOX_WASMTIME,
+	// else wasmtime on PATH), against the wasi-libc of Sysroot, or an
+	// android target, built with CC and CFlags and run through adb
+	// (android.go).
 	Target  target.Target
 	Sysroot string
 
@@ -85,6 +87,13 @@ type Options struct {
 	// The first seed that fails, the smallest, is reported with the
 	// command that reruns it.
 	Sched []uint64
+
+	// Effects builds for the sanitizer of the declared effects
+	// (docs/effects.md, step 5): the program with an entry for every
+	// function declared with one, which tells the runtime what it
+	// declares, and the runtime with -DDX_EFFECTS, which aborts naming
+	// the function when it breaks what it declared.
+	Effects bool
 
 	Fuzz       string
 	FuzzTime   time.Duration
@@ -140,8 +149,14 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return nil, fmt.Errorf("%d error(s)", len(errs))
 	}
+	if opts.Effects && (opts.Cover || opts.Fuzz != "" || opts.Target.IsWasm() || opts.Sched != nil) {
+		return nil, fmt.Errorf("-effects builds the tests for this machine on their own: it does not combine with -cover, -fuzz, -sched or another target")
+	}
 	if opts.Fuzz != "" {
 		return fuzz(opts, dir, info, out)
+	}
+	if opts.Target.Resolve().OS == "android" {
+		return runAndroid(opts, dir, info, out)
 	}
 	if opts.Target.IsWasm() {
 		if opts.Sched != nil {
@@ -161,6 +176,10 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	switch {
 	case opts.Cover:
 		c, ll, err = generateCover(opts, dir, info, out)
+	case opts.Effects && opts.Backend == "llvm":
+		c, ll, err = cgen.GenerateLLVMTestsEffects(info)
+	case opts.Effects:
+		c, err = cgen.GenerateTestsEffects(info)
 	case opts.Backend == "llvm":
 		c, ll, err = cgen.GenerateLLVMTests(info)
 	default:
@@ -248,10 +267,15 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		args = append(args, "-I", tmp, "-lm")
 		libs := cgen.Links(info)
 		args = append(args, target.HostLibraryFlags(libs)...)
-		for _, l := range libs {
+		pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, pkgCFlags...)
+		for _, a := range linkArgs {
 			// Named already, for the runtime.
-			if l != "m" {
-				args = append(args, "-l"+l)
+			if a != "-lm" {
+				args = append(args, a)
 			}
 		}
 		args = append(args, host.LDFlags()...)
@@ -260,7 +284,11 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return bin, nil
 	}
-	bin, err := link("test")
+	var fx []string
+	if opts.Effects {
+		fx = []string{"-DDX_EFFECTS"}
+	}
+	bin, err := link("test", fx...)
 	if err != nil {
 		return nil, err
 	}
@@ -745,9 +773,13 @@ func fuzz(opts Options, dir string, info *checker.Info, out io.Writer) (*Result,
 	args = append(append(args, objs...), "-lm")
 	libs := cgen.Links(info)
 	args = append(args, target.HostLibraryFlags(libs)...)
-	for _, l := range libs {
-		if l != "m" {
-			args = append(args, "-l"+l)
+	_, linkArgs, err := target.LinkFlags(libs)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range linkArgs {
+		if a != "-lm" {
+			args = append(args, a)
 		}
 	}
 	args = append(args, host.LDFlags()...)

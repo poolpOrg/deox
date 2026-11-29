@@ -22,12 +22,26 @@ func (t Target) CFlags() []string {
 	}
 	if t.IsWasm() {
 		// getpid is wasi-libc's emulation: WASI has no processes.
-		return append(flags, "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1", "-DDX_WASI=1", "-D_WASI_EMULATED_GETPID")
+		// -msimd128: a Simd is WebAssembly's 128-bit vectors, which
+		// wasmtime and the browsers have run since 2023, not lanes
+		// clang scalarises (docs/simd.md).
+		return append(flags, "-msimd128", "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1", "-DDX_WASI=1", "-D_WASI_EMULATED_GETPID")
 	}
 	if t.Resolve().OS == "windows" {
 		flags = append(flags, "-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00")
 	}
 	return flags
+}
+
+// CPULevel reports whether level is an x86-64 level that deox build
+// -cpu takes: the C compiler's -march and the IR's target-cpu, which
+// the runtime checks the CPU for before main (docs/simd.md, Targets).
+func CPULevel(level string) bool {
+	switch level {
+	case "x86-64-v2", "x86-64-v3", "x86-64-v4":
+		return true
+	}
+	return false
 }
 
 // FreestandingFlags are what a none target's code is compiled with: no
@@ -64,13 +78,13 @@ var RiscvFreeFlags = []string{"-march=rv64gc", "-mabi=lp64d", "-mcmodel=medany"}
 // being 3 folded and 3.0000000000000004 computed on glibc, and a
 // program's result would depend on whether an argument is a constant,
 // on the optimisation level and on the backend. sqrt, the rounding
-// functions, fabs, fmin, fmax and fmod are exact or correctly rounded
+// functions, fabs, copysign, fmin, fmax and fmod are exact or correctly rounded
 // either way and stay the compiler's to fold.
 var libmCalls = []string{
 	"sin", "cos", "tan", "asin", "acos", "atan", "atan2",
-	"sinh", "cosh", "tanh",
-	"exp", "exp2", "log", "log2", "log10",
-	"pow", "cbrt", "hypot",
+	"sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
+	"exp", "exp2", "expm1", "log", "log2", "log10", "log1p",
+	"pow", "powf", "cbrt", "hypot",
 }
 
 // MathFlags make every call of those functions a call of the target's
@@ -113,20 +127,25 @@ func (t Target) ThreadFlags() []string {
 // function keeps one of its names, and a panic's trace, a profile and
 // a task dump name functions by address: the pieces the compiler moves
 // out of line for a stack overflow are all alike, so every overflow
-// was reported in whichever function came first.
+// was reported in whichever function came first. On Android: liblog,
+// to which a panic's message is written as well.
 func (t Target) LDFlags() []string {
 	switch t.Resolve().OS {
 	case "windows":
 		return []string{"-Wl,-Bstatic", "-lwinpthread", "-Wl,-Bdynamic", "-lws2_32", "-lbcrypt", "-static-libgcc", "-Wl,--stack,8388608"}
 	case "darwin":
 		return []string{"-Wl,-no_deduplicate"}
+	case "android":
+		// A panic's message goes to logcat too (deox.c, dx_panic_log).
+		return []string{"-llog"}
 	}
 	return nil
 }
 
 // HardenFlags are the exploit mitigations every build of a hosted
 // target is compiled with (docs/hardening.md): position-independent
-// code, stack canaries, and on Linux amd64 and arm64 probes that keep a
+// code, stack canaries, landing pads for indirect branches (IBT on
+// amd64, BTI and signed return addresses on arm64), and on Linux amd64 and arm64 probes that keep a
 // large frame from stepping over the guard page. Optimised says whether
 // the build is optimised, which _FORTIFY_SOURCE needs: glibc's checked
 // copies of memcpy and its kin, by the sizes the compiler knows. Not
@@ -142,7 +161,17 @@ func (t Target) HardenFlags(optimised bool) []string {
 		return []string{"-fstack-protector-strong"}
 	}
 	flags := []string{"-fPIE", "-fstack-protector-strong"}
-	if r.OS == "linux" {
+	// Landing pads for indirect branches, enforced by OpenBSD and, for
+	// a binary whose every object has them, by Linux on arm64; on arm64
+	// return addresses signed as well. Hints that older processors run
+	// as no-ops.
+	switch r.Arch {
+	case "amd64":
+		flags = append(flags, "-fcf-protection=branch")
+	case "arm64":
+		flags = append(flags, "-mbranch-protection=standard")
+	}
+	if t.IsOS("linux") {
 		if r.Arch == "amd64" || r.Arch == "arm64" {
 			flags = append(flags, "-fstack-clash-protection")
 		}

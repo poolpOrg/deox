@@ -11,10 +11,11 @@ import (
 
 // Checked effects (docs/effects.md): a promise, written as an attribute
 // on a function, that holds for the function and for everything it
-// reaches. Three are checked so far: @noblock, nothing reached parks
-// the task; @noalloc, nothing reached allocates or releases heap
-// memory, the compiler's own allocations included; and @nopanic,
-// nothing reached can panic (nopanic.go). Within a package
+// reaches. Four are checked: @noblock, nothing reached parks the task;
+// @noalloc, nothing reached allocates or releases heap memory, the
+// compiler's own allocations included; @nopanic, nothing reached can
+// panic (nopanic.go); and @realtime, all three, with no count moved,
+// no lock taken and no system call made, atomics allowed. Within a package
 // each effect is inferred over the call graph, so that only the
 // functions that promise it are held to it; across packages only what
 // is written counts, and a builtin or a C function keeps an effect only
@@ -33,6 +34,12 @@ const (
 	// check in its reach is proven, it recurses nowhere, and it keeps
 	// NoAlloc, since running out of memory is a panic.
 	NoPanic
+	// Realtime says that the function keeps the three others, and that
+	// nothing it reaches moves a count (a copy() of a counted value; a
+	// release is refused by NoAlloc), takes a lock (a select with a
+	// default arm; Mutex's builtins are not declared @realtime) or makes
+	// a system call (no builtin is declared @realtime that makes one).
+	Realtime
 )
 
 // checked are the effects the pass checks, with their attributes, in
@@ -44,10 +51,11 @@ var checked = []struct {
 	{NoBlock, "noblock"},
 	{NoAlloc, "noalloc"},
 	{NoPanic, "nopanic"},
+	{Realtime, "realtime"},
 }
 
 // allChecked is every effect of checked.
-const allChecked = NoBlock | NoAlloc | NoPanic
+const allChecked = NoBlock | NoAlloc | NoPanic | Realtime
 
 // effectAttrs are the attributes of docs/effects.md, with the step of
 // the sketch that checks each; 0 for one checked now.
@@ -55,17 +63,21 @@ var effectAttrs = map[string]int{
 	"noblock":  0,
 	"noalloc":  0,
 	"nopanic":  0,
-	"realtime": 4,
+	"realtime": 0,
 }
 
-// declaredEffects is what a declaration's attributes promise:
-// @nopanic promises @noalloc too.
-func declaredEffects(attrs []*ast.Attr) Effect {
+// DeclaredEffects is what a declaration's attributes promise, which
+// the sanitizer of `deox test -effects` holds the function to at run
+// time: @nopanic promises @noalloc too, and @realtime all three.
+func DeclaredEffects(attrs []*ast.Attr) Effect {
 	var e Effect
 	for _, ce := range checked {
 		if hasAttr(attrs, ce.attr) {
 			e |= ce.eff
 		}
+	}
+	if e&Realtime != 0 {
+		e |= NoBlock | NoPanic
 	}
 	if e&NoPanic != 0 {
 		e |= NoAlloc
@@ -126,7 +138,7 @@ func (c *Checker) checkEffects(p *pkg) {
 		c.checkEffectAttrs(fd.decl.Attrs)
 		if fd.decl.Body == nil {
 			// A builtin, a C function: its declaration is trusted.
-			c.info.Effects[fd.obj] |= declaredEffects(fd.decl.Attrs)
+			c.info.Effects[fd.obj] |= DeclaredEffects(fd.decl.Attrs)
 			continue
 		}
 		ef := &effectFunc{fd: fd, keeps: allChecked}
@@ -162,6 +174,11 @@ func (c *Checker) checkEffects(p *pkg) {
 		for _, ce := range checked {
 			if hasAttr(ef.fd.decl.Attrs, ce.attr) && ef.keeps&ce.eff == 0 {
 				e.report(ef, ce.eff, ce.attr)
+			} else if _, js := c.info.JSExports[ef.fd.obj]; js && ce.eff == NoBlock && ef.keeps&NoBlock == 0 {
+				// JavaScript calls an export on its own stack, which no
+				// task's park can save: it is held to @noblock as if
+				// it were written (docs/js.md).
+				e.report(ef, ce.eff, ce.attr)
 			}
 		}
 	}
@@ -187,18 +204,22 @@ func (c *Checker) checkEffectAttrs(attrs []*ast.Attr) {
 }
 
 // add records an operation that breaks the effects in breaks; what
-// breaks @noalloc breaks @nopanic too.
+// breaks @noalloc breaks @nopanic too, and what breaks any breaks
+// @realtime.
 func (ef *effectFunc) add(pos token.Pos, breaks Effect, what, fix string) {
 	if breaks&NoAlloc != 0 {
 		breaks |= NoPanic
+	}
+	if breaks != 0 {
+		breaks |= Realtime
 	}
 	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: breaks, what: what, fix: fix})
 }
 
 // release records the release of a value that may free heap memory,
-// which breaks @noalloc and @nopanic.
+// which breaks @noalloc, @nopanic and @realtime.
 func (ef *effectFunc) release(pos token.Pos, what, fix string) {
-	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoAlloc | NoPanic, what: what, fix: fix, release: true})
+	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoAlloc | NoPanic | Realtime, what: what, fix: fix, release: true})
 }
 
 // collect walks a function's body for the calls it makes, the
@@ -269,12 +290,25 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 		}
 	}
+	// What js.promise and std/js's run are given runs as a task of its
+	// own, as what a spawn starts does: it is not this function's reach.
+	detached := map[*ast.FuncLit]bool{}
 	walkChildren(ef.fd.decl.Body, func(n any) bool {
+		if fl, ok := n.(*ast.FuncLit); ok && detached[fl] {
+			return false
+		}
 		switch x := n.(type) {
 		case *ast.SpawnStmt:
 			spawned[unparenExpr(x.Call)] = true
 			ef.add(x.At, NoAlloc, "spawns a task, which allocates the task and its stack", "spawn it from a function that is not @noalloc")
 		case *ast.CallExpr:
+			if ci := c.info.Calls[x]; ci != nil && ci.Fn != nil && ci.Fn.Pkg != nil && ci.Fn.Pkg.Path == "js" && ci.Fn.Recv == nil && (ci.Fn.Name() == "promise" || ci.Fn.Name() == "run") {
+				for _, a := range ci.Args {
+					if fl, ok := unparenExpr(a).(*ast.FuncLit); ok {
+						detached[fl] = true
+					}
+				}
+			}
 			if !spawned[x] {
 				e.call(ef, x)
 			}
@@ -317,6 +351,9 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 			if !hasDefault {
 				ef.add(x.At, NoBlock, "selects with no default arm, which parks the task until a case is ready", "add a default arm")
+			} else {
+				ef.sources = append(ef.sources, effectSource{pos: x.At, breaks: Realtime,
+					what: "selects on channels, which takes each one's lock", fix: "share the data through an atomic"})
 			}
 		case *ast.ForStmt:
 			if it := c.info.Iters[x]; it != nil {
@@ -460,6 +497,8 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 	case CallBuiltin:
 		if ci.Builtin == "copy" && ci.Recv != nil {
 			if t := e.c.info.Types[ci.Recv]; t != nil && mayFree(t) {
+				ef.sources = append(ef.sources, effectSource{pos: x.At, breaks: Realtime,
+					what: fmt.Sprintf("copies a %s, which moves a count", t), fix: "borrow it instead"})
 				ef.add(x.At, NoAlloc, fmt.Sprintf("copies a %s, which may allocate", t), "borrow it instead")
 			}
 		}
@@ -505,7 +544,7 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 	if fn.Decl.Body != nil {
 		ef.outside = append(ef.outside, fn)
 	}
-	declared := declaredEffects(fn.Decl.Attrs)
+	declared := DeclaredEffects(fn.Decl.Attrs)
 	called := fmt.Sprintf(verb, name)
 	for _, ce := range checked {
 		if declared&ce.eff != 0 {
@@ -522,6 +561,9 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 		case fn.Builtin:
 			what = fmt.Sprintf("%s, a builtin that is not declared @%s", called, ce.attr)
 			fix = fmt.Sprintf("use what the runtime declares @%s", ce.attr)
+		case fn.Extern == "js":
+			what = fmt.Sprintf("%s, a JavaScript function that is not declared @%s", called, ce.attr)
+			fix = fmt.Sprintf("declare it @%s if it returns at once", ce.attr)
 		case fn.Extern != "":
 			what = fmt.Sprintf("%s, a C function that is not declared @%s", called, ce.attr)
 			fix = fmt.Sprintf("declare it @%s if it keeps the promise (docs/effects.md step 7)", ce.attr)
@@ -632,11 +674,21 @@ func (e *effectsPass) report(ef *effectFunc, eff Effect, attr string) {
 					chain = append([]string{fmt.Sprintf(t.verb, e.name(t.ef.fd.obj)) + fmt.Sprintf(" (line %d)", t.pos.Line)}, chain...)
 				}
 				var sb strings.Builder
-				fmt.Fprintf(&sb, "%s is @%s, but it ", e.name(ef.fd.obj), attr)
+				_, js := e.c.info.JSExports[ef.fd.obj]
+				js = js && !hasAttr(ef.fd.decl.Attrs, attr)
+				if js {
+					fmt.Fprintf(&sb, "%s is exported to JavaScript, which calls it on a stack of its own where nothing may park, but it ", e.name(ef.fd.obj))
+				} else {
+					fmt.Fprintf(&sb, "%s is @%s, but it ", e.name(ef.fd.obj), attr)
+				}
 				for _, link := range chain {
 					sb.WriteString(link + ", which ")
 				}
-				fmt.Fprintf(&sb, "%s; %s, or remove @%s", src.what, src.fix, attr)
+				if js {
+					fmt.Fprintf(&sb, "%s; %s, or return a js.Promise[T] of js.promise(f), whose task may park", src.what, src.fix)
+				} else {
+					fmt.Fprintf(&sb, "%s; %s, or remove @%s", src.what, src.fix, attr)
+				}
 				e.c.file = s.ef.fd.file
 				e.c.errorf(src.pos, "%s", sb.String())
 				return

@@ -341,6 +341,42 @@ Each step stands alone, with its own test:
    halves. Test: mixedints.dx, offsettrap.dx and the 128-bit programs
    of `TestPrograms` built on the host with `-DDX_NO_INT128`, the same
    output and the same traps.
+
+   *Done.* Without `__int128`, a compiler that has none or
+   `-DDX_NO_INT128`, the runtime and the generated code build, and
+   `i128` and `u128` are two words laid out and aligned as `__int128`
+   is on a 64-bit target. The generated code never applies a C
+   operator or cast to a 128-bit value: constants are `DX_I128_LIT`
+   and `DX_U128_LIT`, which a static initializer holds, and the
+   comparisons, bit operations, wrapping and checked arithmetic,
+   division, shifts, conversions, hashing, `@bits` words, patterns,
+   range loops and formatting are `dx_i128_` and `dx_u128_` functions
+   (deox_core.h), which with `__int128` are its operators. A shift's
+   count of any type goes through `DX_COUNT`. Mixed comparisons,
+   checked conversions, saturation and the bounds the non-trapping
+   operations clamp to are 64-bit arithmetic when neither side is a
+   128-bit type, with a sign test for a signed side against `u64`,
+   `uint` or `size`. The hash's product is `dx_mul_fold`, and the
+   runtime's own wide arithmetic, the float parser's rounding and the
+   freestanding `fma`'s exact product, is `dx_w128`, two words with or
+   without the compiler's type. A conversion to a float rounds the top
+   64 bits with the rest as a sticky bit, then scales exactly. Two
+   things still need `__int128`: secrets of 128 bits (the barrier and
+   the constant-time comparisons) and the LLVM backend's C side, which
+   no 32-bit target uses before step 6.
+   Tested by `TestProgramsWithoutInt128`: wide128.dx, mixedints.dx,
+   offsettrap.dx, powers.dx, convert.dx, limits.dx, intops.dx,
+   corners.dx, exactconst.dx, bits.dx, boolint.dx, ordinals.dx,
+   backendsagree.dx, clayout.dx, bignum.dx and ciphers.dx, built with
+   `DX_NO_INT128` and `__int128` defined to a name nothing declares,
+   print what the build with `__int128` prints, with the same exits and
+   traps, for each argument TestPrograms runs them with. Also by
+   `TestWideOpsWithoutInt128`, a program of the operations those do
+   not reach, a sticky bit's rounding to the floats among them; by
+   `TestNarrowNeedsNo128`, whose program of mixed integers and float
+   parsing names no 128-bit type; by `TestMulFold` against Go's
+   `bits.Mul64`; and by `TestCoreIsFreestanding` and
+   `TestFreestandingMath` built once more without `__int128`.
 6. **Layout by pointer width,** once the open question is answered.
    `types.LayoutOf` takes the target's `PointerBits`; `newGen`'s
    refusal becomes the LLVM backend's alone until it learns 32-bit

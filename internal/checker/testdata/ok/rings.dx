@@ -1,0 +1,47 @@
+// The ring and field markers (docs/operators.md): one generic body over
+// the built-in numbers, where the operators are built in, and over a
+// type of the program's own, where they are its methods.
+import "math/bigint"
+import "math/rational"
+import "os"
+
+fn horner[T: ring](coeffs: []T, x: T) -> T {
+    let mut acc = T.zero()
+    for c in coeffs { acc = acc * x + c }
+    return acc
+}
+
+/// a x + b y = e and c x + d y = f, by Cramer's rule.
+fn solve2[T: field](a: T, b: T, c: T, d: T, e: T, f: T) -> (T, T) {
+    let det = a * d - b * c
+    return ((e * d - b * f) / det, (a * f - e * c) / det)
+}
+
+fn sum_neg[T: ring](xs: []T) -> T {
+    let mut s = T.zero()
+    for x in xs { s -= x }
+    s += T.one() + T.one()
+    return -s
+}
+
+// A numeric parameter passed on to a ring one.
+fn twice[T: numeric](xs: []T) -> T { return sum_neg(xs) + horner(xs, 2) }
+
+fn main() {
+    let ints = [1, 2, 3]
+    let floats = [1.0, 0.5, 0.25]
+    let big = [bigint.from_int(1), bigint.from_int(0), bigint.from_int(-1)]
+    print(f"{horner(ints[..], 10)} {horner(floats[..], 2.0)} {horner(big[..], bigint.from_int(10).pow(10))}")
+    print(f"{sum_neg(ints[..])} {sum_neg(floats[..])} {sum_neg(big[..])} {twice(ints[..])}")
+    print(f"{int.zero()} {int.one()} {f64.one()} {u8.one() + u8.one()}")
+    let (x, y) = solve2(2.0, 1.0, 1.0, 3.0, 5.0, 10.0)
+    print(f"{x} {y}")
+    let r = rational.from_int
+    let (p, q) = solve2(r(1), r(2), r(3), r(4), r(5), r(6))
+    print(f"{p} {q}")
+    if os.args().len() > 1 {
+        // An integer's * traps on overflow in a ring as anywhere.
+        let n: i64 = 9223372036854775807
+        print(f"{horner([n, 1][..], n)}")
+    }
+}

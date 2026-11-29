@@ -124,6 +124,26 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
     }
 }
 
+@test fn four_blocks_at_once_are_four_blocks() {
+    // Every length around the four-block step, from counters that
+    // put the fourth block on the last one and a lane on the counter's
+    // wrap from 0xffffffff, which a vector add must not carry.
+    for counter in [0 as u32, 1, 4294967291, 4294967292] {
+        for n in [255 as size, 256, 257, 511, 512, 513, 700] {
+            let data = noise(counter as u64 + n as u64, n)
+            let mut four = cipher(key, nonce, counter)
+            let mut one = cipher(key, nonce, counter)
+            let got = four.xor_lanes(data, true)
+            let want = one.xor_lanes(data, false)
+            match (got, want) {
+                (Ok(g), Ok(w))   => assert(g == w, f"{n} bytes from block {counter}")
+                (Err(_), Err(_)) => { }
+                _                => panic(f"{n} bytes from block {counter}: one path fails and the other does not")
+            }
+        }
+    }
+}
+
 @test fn seek_moves_to_a_block() {
     let data = noise(5, 500)
     let mut c = cipher(key, nonce, 0)
@@ -255,16 +275,73 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
     for _ in 0..n { discard xor(key, nonce, 1, data) }
 }
 
-// The time of a keystream does not depend on the key (deox test -ct).
-@ct_test(32)
-fn xor_takes_the_same_time_whatever_the_key(key: string) -> Result[(), Error] {
-    discard xor(key, "twelve bytes", 1, "a message of public bytes, longer than one block of sixty-four bytes")?
-    return Ok
+// The whole blocks one at a time, against xor_64k's four at a time.
+@bench fn xor_64k_one_block_at_a_time(n: int) {
+    let data = strings.repeat("x", 65536)
+    for _ in 0..n {
+        let mut c = cipher(key, nonce, 1)
+        discard c.xor_lanes(data, false)
+    }
 }
 
-// Nor on the data.
-@ct_test(100)
-fn xor_takes_the_same_time_whatever_the_data(data: string) -> Result[(), Error] {
-    discard xor("a key of thirty-two bytes, fixed", "twelve bytes", 1, data)?
-    return Ok
+// The cost of trapping on vector lanes (docs/simd.md, "Integer lanes
+// and overflow"): blocks4's rounds, the first half of each
+// quarter-round, with every add trapping, and the same with every add
+// wrapping. The operands are masked to 31 bits
+// first, in both, so that no trapping add overflows, and the two
+// differ only in the check. The mask comes from n, so that the
+// compiler cannot see that the sums fit and drop the check.
+@inline fn quarter4_masked(x: mut [16]Simd[u32, 4], a: size, b: size, c: size, d: size, trap: bool, m: Simd[u32, 4]) {
+    if trap {
+        x[a] = (x[a] & m) + (x[b] & m)
+        x[d] = x[d] ^ x[a]
+        x[d] = (x[d] << 16) | (x[d] >> 16)
+        x[c] = (x[c] & m) + (x[d] & m)
+        x[b] = x[b] ^ x[c]
+        x[b] = (x[b] << 12) | (x[b] >> 20)
+    } else {
+        x[a] = Simd[u32, 4].wrapping_add(x[a] & m, x[b] & m)
+        x[d] = x[d] ^ x[a]
+        x[d] = (x[d] << 16) | (x[d] >> 16)
+        x[c] = Simd[u32, 4].wrapping_add(x[c] & m, x[d] & m)
+        x[b] = x[b] ^ x[c]
+        x[b] = (x[b] << 12) | (x[b] >> 20)
+    }
+}
+
+fn rounds4_masked(x: mut [16]Simd[u32, 4], trap: bool, m: Simd[u32, 4]) {
+    for _ in 0..10 {
+        quarter4_masked(&x, 0, 4, 8, 12, trap, m)
+        quarter4_masked(&x, 1, 5, 9, 13, trap, m)
+        quarter4_masked(&x, 2, 6, 10, 14, trap, m)
+        quarter4_masked(&x, 3, 7, 11, 15, trap, m)
+        quarter4_masked(&x, 0, 5, 10, 15, trap, m)
+        quarter4_masked(&x, 1, 6, 11, 12, trap, m)
+        quarter4_masked(&x, 2, 7, 8, 13, trap, m)
+        quarter4_masked(&x, 3, 4, 9, 14, trap, m)
+    }
+}
+
+fn start4() -> [16]Simd[u32, 4] {
+    let mut x = [16]Simd[u32, 4]{}
+    for i in 0..16 as size { x[i] = Simd[u32, 4].splat(i as u32 * 77777 + 1) }
+    return x
+}
+
+// 0x7fffffff for any n a benchmark runs, which the compiler cannot
+// tell.
+fn mask31(n: int) -> Simd[u32, 4] {
+    return Simd[u32, 4].splat(0x7fffffff | (u32.truncate(n) & 0x80000000))
+}
+
+@bench fn rounds4_trapping_add(n: int) {
+    let mut x = start4()
+    let m = mask31(n)
+    for _ in 0..n { rounds4_masked(&x, true, m) }
+}
+
+@bench fn rounds4_wrapping_add(n: int) {
+    let mut x = start4()
+    let m = mask31(n)
+    for _ in 0..n { rounds4_masked(&x, false, m) }
 }

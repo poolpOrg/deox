@@ -401,6 +401,16 @@ pub fn (r: Response) is_streaming() -> bool {
     return r.producer != None
 }
 
+/// The next piece of a streaming response's body, asked of its
+/// producer, or None at its end; None at once for a response that does
+/// not stream. For a server over a transport of its own, which asks
+/// for each piece once the one before is sent; copies of the response
+/// share the producer.
+pub fn (r: Response) produce(stop: chan ()) -> Result[Option[string], Error] {
+    let mut p = (r.producer or return Ok(None)).p.copy()
+    return p.next(stop)
+}
+
 /// A response with the standard reason phrase for the status.
 pub fn response(status: int, body: string) -> Response {
     return Response{ status: status, reason: reason(status), headers: headers(), body: body.copy(), trailers: headers(), taker: None, producer: None }
@@ -1717,9 +1727,8 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: mut io.BufReader[S], h: H,
 // short: the producer failed, the peer did not take a piece in time,
 // or the server stopped.
 fn stream_body[S: io.Reader + io.Writer](r: mut io.BufReader[S], resp: Response, cfg: Server, w: Watch, chunks: bool) -> bool {
-    let mut p = (resp.producer or return true).p.copy()
     loop {
-        let piece = match p.next(w.stop()) {
+        let piece = match resp.produce(w.stop()) {
             Ok(got) => got
             Err(e)  => {
                 log.warn(f"http: a streaming response failed: {e.message()}")

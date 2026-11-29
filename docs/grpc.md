@@ -389,6 +389,45 @@ Each step is one pull request with its own tests.
    `special_status_message`, `custom_metadata`, `unimplemented_method`)
    both ways against grpc-go's interop client and server when they are
    on the PATH.
+
+   *Done,* in deox-grpc
+   ([poolpOrg/deox-grpc#1](https://github.com/poolpOrg/deox-grpc/pull/1)),
+   after the open question below settled on a module. Registration
+   differs from the sketch above. A closure that captures the
+   implementation is not shareable, and a handler must be, so a
+   service is a type with two methods: `serves(service)` and
+   `call(c, service, method, msg)`. `call` matches the method's name,
+   and each arm hands the encoded message to `grpc.unary_call`, which
+   decodes it into the request type, calls the method and encodes the
+   reply. `grpc.both(a, b)` serves two services as one. Messages are
+   bound by `protobuf.Message` rather than by the codec's `fields[...]`
+   bound, so the generator's structs and hand-written ones both work.
+   `grpc.Server[S]` is the `http.Handler`. `grpc.serve` runs it on
+   `http2` (h2c) and `grpc.serve_tls` on `https`. Their configurations,
+   `grpc.h2c` and `grpc.h2`, raise the body limit past the largest
+   message, so that a message past it gets RESOURCE_EXHAUSTED rather
+   than HTTP's 413. They also raise the line limit to the header
+   block's size, so that a long `grpc-message` is taken, as grpc-go
+   takes it. A client is `grpc.dial(addr, grpc.insecure())` or
+   `grpc.secure(tls_config)`, then `grpc.unary` or `grpc.invoke` with
+   `grpc.Options`. An option's timeout goes out as `grpc-timeout` and
+   ends the client's wait. The server shows the deadline as
+   `c.deadline()` and replaces a response that comes too late with
+   DEADLINE_EXCEEDED. Transport errors map as grpc-go maps them. A
+   response that is not gRPC maps by its HTTP status. A failed call
+   sends its metadata in a trailers-only response, which `http2`
+   writes as one HEADERS frame with END_STREAM. No compression is
+   offered: a compressed message or a `grpc-encoding` other than
+   identity gets UNIMPLEMENTED. Tested by `grpc_test.dx` (framing,
+   percent-encoding, timeouts, metadata, every status with a long
+   message, limits each way on both sides, unknown methods and
+   services, deadlines on both sides, requests that are not gRPC, TLS
+   with ALPN) and by `interop_test.dx`, which runs the unary interop
+   cases between the module's client and server.
+   `scripts/interop.sh` runs them against grpc-go v1.67.1 in both
+   directions. grpc-go's client runs the second half of
+   `status_code_and_message` and `custom_metadata` as a stream, so
+   those two run against grpc-go's server only, until step 5.
 4. **Streaming bodies in `http2`.** A stream's DATA read as it
    arrives and written as it is produced, with the window given back
    as the reader takes it rather than as it arrives. Its shape is
@@ -416,17 +455,14 @@ Each step is one pull request with its own tests.
 
 ## Open questions
 
-- **Where it lives.** No language keeps gRPC in its standard library,
-  Go keeps protobuf outside its own (`google.golang.org/protobuf`),
-  and std just moved PostgreSQL out to a module. The proposal here: the
-  trailers and streaming bodies in std, since they are HTTP; the
-  protobuf codec in std as `encoding/protobuf`, since it is an
-  encoding beside `json`, small, and built on reflection the way
-  `json`'s typed codec is; and gRPC and the generator in a module,
-  `github.com/poolpOrg/deox-grpc`, as `deox-postgres` is, whose tests
-  can depend on grpc-go in a Go module of their own. Steps 1 and 2 are
-  the same either way, except for where step 2's package goes; steps 3
-  on wait for the answer.
+- **Where it lives.** *Settled:* a module,
+  [deox-grpc](https://github.com/poolpOrg/deox-grpc), as
+  `deox-postgres` is. No language keeps gRPC in its standard library,
+  and Go keeps protobuf outside its own (`google.golang.org/protobuf`).
+  The trailers and the streaming bodies are HTTP and stay in std. The
+  protobuf codec is in std as `encoding/protobuf`, an encoding beside
+  `json`. gRPC and the generator are in the module, whose interop tests
+  build grpc-go with a Go toolchain of their own.
 - **Unknown fields.** Proto3 since 3.5 keeps them so a proxy passes
   them on. A hidden field the codec fills would need reflection to see
   a field that is not the user's; leaving them out is grpc-go's

@@ -44,6 +44,9 @@ __attribute__((noreturn)) void dx_stack_overflow(void);
 /* The check before entering what a @nopanic function reaches, which
  * has none of its own (docs/effects.md): need bytes, with the margin
  * under them. */
+/* The sanitizer of deox test -effects is a hosted one. */
+#define DX_FX_ENTER(mask, name) ((void)0)
+#define DX_FX_LEAVE() ((void)0)
 #define DX_STACK_NEED(need) do { if (__builtin_expect((uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN + (need), 0)) dx_stack_overflow(); } while (0)
 
 #if defined(__clang__)
@@ -169,8 +172,20 @@ typedef struct dx_task_closure {
 	void (*fn)(void *);
 	void (*drop)(void *);
 } dx_task_closure;
-void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope);
-dx_atomic *dx_task_scope(void);
+typedef struct dx_scope dx_scope;
+dx_scope *dx_scope_new(dx_size stop_elem);
+bool dx_scope_cancel(dx_scope *s, int reason);
+int dx_scope_reason(dx_scope *s);
+int64_t dx_scope_deadline(dx_scope *s);
+void dx_scope_shorten(dx_scope *s, int64_t at_ns);
+void dx_scope_end(dx_scope *s);
+dx_chan *dx_scope_stop(dx_scope *s);
+dx_scope *dx_scope_copy(dx_scope *s);
+void dx_scope_share(dx_scope *s);
+void dx_scope_drop(dx_scope *s);
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope);
+dx_scope *dx_task_scope(void);
+dx_chan *dx_task_stop(void);
 #else
 /* A channel, in a signature only: a target with no tasks makes none, so
  * one is never there to copy or drop, and making one panics. */
@@ -191,7 +206,7 @@ __attribute__((noreturn)) void dx_exit(int code);
 #endif
 
 /* std/math. What IEEE 754 defines exactly, the runtime has (weakly):
- * sqrt, the roundings, fabs, fmin, fmax, fmod and fma. The rest, sin, exp,
+ * sqrt, the roundings, fabs, copysign, fmin, fmax, fmod and fma. The rest, sin, exp,
  * log, pow and the others, is the host's, which links a C math
  * library or defines them: they are left undefined in the object, as
  * the hooks are, so that a program's results are those of the library
@@ -202,6 +217,7 @@ double ceil(double x);
 double trunc(double x);
 double round(double x);
 double fabs(double x);
+double copysign(double x, double y);
 double fmin(double a, double b);
 double fmax(double a, double b);
 double fmod(double a, double b);
@@ -224,5 +240,10 @@ double log10(double x);
 double pow(double x, double y);
 double cbrt(double x);
 double hypot(double x, double y);
+double log1p(double x);
+double expm1(double x);
+double asinh(double x);
+double acosh(double x);
+double atanh(double x);
 
 #endif /* DX_H */

@@ -1,6 +1,6 @@
 # Post-quantum cryptography: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their *Done* paragraphs say what was built. It is
 written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
 can be written in deoxlang under `Secret[T]` (docs/secrets.md), so that
@@ -391,6 +391,73 @@ Each step is one pull request, and stands alone with its own tests.
    the pure interface; Wycheproof's; the OpenSSL interop test both
    ways; a test that signing in a spawned task with the default stack
    succeeds for ML-DSA-87; the benchmarks.
+
+   *Done.* `std/crypto/mldsa` holds the three sets as `PrivateKey44`,
+   `65` and `87` and their `PublicKey`s (sets.dx), over `Sk[K, L]` and
+   `Pk[K, L]`, generic over the matrix's dimensions, in mldsa.dx; what
+   takes randomness, key generation from `rand` and hedged signing, is
+   in mldsa_rand.dx. Coefficients are `Secret[u32]` in [0, q),
+   multiplied by Montgomery reduction with one operand in Montgomery
+   form: the zetas, the key's vectors and the mask y, so that a product
+   with the plain matrix or challenge comes out plain. The public key
+   keeps its bytes and reads t1 from them where it verifies; the
+   private key keeps ŝ1, ŝ2 and t̂0 in `List`s and its expanded bytes,
+   and neither keeps Â, which is sampled an entry at a time where it is
+   used. Signing computes its four checks on every candidate as masks
+   and declassifies one bit, `accepted`; the challenge is secret until
+   then, so SampleInBall finds the coefficient it moves by reading
+   every place below i under a mask, and like the sampler of s1 and s2
+   it declassifies only whether a byte is rejected (`rejected`), which
+   FIPS 204 lets be known. Decompose is the reference's multiplication
+   and shift for each γ2. Reading an expanded key recomputes t from s1
+   and s2 and refuses it, `PrivateKey`, when s1 or s2 is out of range
+   or t0 or tr is not what they give, which the standard does not ask
+   and Wycheproof's malformed keys need. Verification runs on the same
+   arithmetic and declassifies its answer, so the package's
+   `declassify` calls are in eight functions, which its doc comment
+   names. `scripts/crypto_vectors.py mldsa` (scripts/mldsa_vectors.py)
+   writes the tables. They are 2.9 MB, though ACVP's files are 25: an
+   output is kept as its SHA3-256; an ACVP private key as ρ, K, s1 and
+   s2, from which the test computes t0, tr and the public key, checked
+   against their hashes; a valid signature of sigVer as the
+   deterministic signature it is; a Wycheproof expanded key as its seed,
+   with the bytes that differ; and messages, which nothing computes, in
+   base64, which is most of the size. Wycheproof's verification files
+   would have been 2.3 MB more, of signatures made by hand, and need
+   only the public `verify`: `TestWycheproofMLDSA` (internal/cgen) runs
+   them from the directory CI fetches, and the ledger counts them by
+   name.
+   Signing and verifying from μ, the external μ form, are private
+   functions (`sign_mu`, `verify_mu`) that the internal forms call, so
+   that the vectors of that form run although the package does not
+   offer it. Every case of ACVP's keyGen, sigGen and sigVer files but
+   HashML-DSA's passes, external, internal and from μ, deterministic and
+   hedged, for the three sets; the 135 cases of HashML-DSA are counted
+   as not run in the tables' comment. Every case of Wycheproof's
+   `mldsa_*` files, at the commit CI fetches, passes: signing from seeds
+   and from expanded keys, NIST's vectors for each path of rejection
+   given by μ, seeds, keys and contexts of the wrong length or out of
+   range, and the 631 cases of verification, with modified signatures,
+   z at the edge of its norm, hints out of order or past ω, and keys of
+   the wrong length. Tests besides: the field against the
+   integers; the zetas; the NTT's round trip and its product against
+   schoolbook multiplication in the ring; Decompose and Power2Round
+   against their definitions at every place r1 changes; UseHint of
+   MakeHint recovering the high bits (Lemma 1); challenges with τ
+   coefficients of ±1; the public API and its messages; and
+   `signing_in_a_task`, ML-DSA-87 signing in a spawned task on the
+   default stack. `TestMLDSAOpenSSL` (internal/cgen) checks the keys of
+   openssl's seed, verifies openssl's signature, matches its
+   deterministic one byte for byte, and hands openssl our seed as
+   PKCS #8 and has it verify our signature, at each set, all in a
+   context; like ML-KEM's it needs OpenSSL 3.5 and runs on macOS.
+   `TestSecretsMLDSA` (internal/checker) checks the package clean, and
+   a copy with Decompose as a division and a copy that keeps a
+   candidate by an `if` on its mask each refused with the one error.
+   The benchmarks are in bench/RESULTS.md: at a load of 80 to 115,
+   ML-DSA-65 took 263, 2301 and 234 µs to make a key, sign and verify,
+   against OpenSSL's 184, 1054 and 199. Go's ML-DSA is internal to its
+   FIPS module and was not measured.
 4. **TLS groups.** `Config.groups` and `Conn.group()` in
    std/crypto/tls. Test: a handshake between `tls.dial` and
    `openssl s_server -groups X25519MLKEM768`, and between `tls.listen`
@@ -398,6 +465,34 @@ Each step is one pull request, and stands alone with its own tests.
    one where the lists share nothing and the handshake fails with the
    library's reason; an unknown name refused at `dial`. Skipped below
    OpenSSL 3.5, saying why.
+
+   *Done.* `Config.groups` is a `List[string]` of OpenSSL's names,
+   joined by colons for `SSL_CTX_set1_groups_list` (the control 92 of
+   `SSL_CTX_ctrl`) when the Config is made into a Context, so `dial`,
+   `client_context` and `listen` refuse a name the library does not
+   know with a `Config` error naming the list, before anything is
+   sent; a name with a colon or a NUL in it, which would split the
+   list, is refused before the library sees it. OpenSSL 3 queues no
+   reason for an unknown group, so the error carries one only where a
+   library does. Empty is the library's default. `Conn.group()` is
+   `SSL_group_to_name` of `SSL_get_negotiated_group` (the control
+   134 of `SSL_ctrl`), both OpenSSL 3.0: the library's name, which is
+   "X25519MLKEM768" for the hybrid but "x25519" and "secp384r1" for
+   the classic groups, in lower case where `groups` takes either, as
+   the doc comment says; "" before the handshake. Tests in
+   std/crypto/tls/tls_test.dx: `the_group_asked_for_is_used`, both
+   ends this package on any OpenSSL 3, each preferring a different
+   group of the two they share, and none before a handshake;
+   `negotiates_the_hybrid_with_openssl_s_server` and
+   `negotiates_the_hybrid_with_openssl_s_client`, which see
+   X25519MLKEM768 from the client's side and from the server's;
+   `groups_that_share_nothing_fail`, a client that offers only
+   secp384r1 to an `s_server -groups X25519MLKEM768`, refused with the
+   library's error queue; and `unknown_groups_are_refused` at `dial`,
+   at `listen` and for a colon. The three that need the hybrid skip,
+   saying which of the library and the command lacks it, below OpenSSL
+   3.5, as Ubuntu 24.04's 3.0 does in CI; they run on macOS against
+   Homebrew's.
 5. **Timing tests.** Once `@ct_test` exists (docs/secrets.md, step 5):
    decapsulation of valid against tampered ciphertexts, and signing
    with two different keys, each a `@ct_test` that passes under both

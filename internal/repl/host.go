@@ -132,15 +132,18 @@ func (c *Compiler) Input(unit string, libs []string) (string, error) {
 		return "", err
 	}
 	defer os.Remove(src)
-	args := []string{"-I", inc, src}
+	pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+	if err != nil {
+		return "", err
+	}
+	args := append([]string{"-I", inc}, pkgCFlags...)
+	args = append(args, src)
 	if c.os == "darwin" {
 		args = append(args, "-bundle", "-undefined", "dynamic_lookup")
 	} else {
 		args = append(args, "-shared")
 	}
-	for _, l := range libs {
-		args = append(args, "-l"+l)
-	}
+	args = append(args, linkArgs...)
 	if err := c.build(so, args); err != nil {
 		return "", fmt.Errorf("building the input: %w", err)
 	}
@@ -171,11 +174,116 @@ type host struct {
 	w   *os.File
 	r   *bufio.Reader
 	rf  *os.File
+
+	// streams are the program's standard output and error when the
+	// session captures them (deox repl -json), nil otherwise.
+	streams []*stream
+}
+
+// Output is what the program wrote on one of its streams, "stdout" or
+// "stderr", during an input.
+type Output struct {
+	Stream string
+	Text   string
+}
+
+// outputMark is what a capturing host writes on its standard output and
+// error after each input, once it has flushed them, and before its
+// reply: what came before it is the input's.
+const outputMark = "\x1edeox-repl\x1e"
+
+// stream is one of the program's streams, read as it is written, and
+// handed over an input at a time.
+type stream struct {
+	name string
+	ch   chan chunk
+	done bool
+}
+
+type chunk struct {
+	text string
+	eof  bool
+}
+
+func readStream(f *os.File, ch chan<- chunk) {
+	var buf []byte
+	tmp := make([]byte, 32<<10)
+	for {
+		n, err := f.Read(tmp)
+		buf = append(buf, tmp[:n]...)
+		for {
+			i := strings.Index(string(buf), outputMark)
+			if i < 0 {
+				break
+			}
+			ch <- chunk{text: string(buf[:i])}
+			buf = buf[i+len(outputMark):]
+		}
+		if err != nil {
+			ch <- chunk{text: string(buf), eof: true}
+			f.Close()
+			return
+		}
+	}
+}
+
+// output is what the program wrote since the last input: up to the
+// mark on each stream, or to its end when the host ended.
+func (h *host) output() []Output {
+	var out []Output
+	for _, st := range h.streams {
+		if st.done {
+			continue
+		}
+		c := <-st.ch
+		st.done = c.eof
+		if c.text != "" {
+			out = append(out, Output{Stream: st.name, Text: c.text})
+		}
+	}
+	return out
+}
+
+// rest is what the program wrote until its streams ended.
+func (h *host) rest() []Output {
+	var out []Output
+	for _, st := range h.streams {
+		for !st.done {
+			c := <-st.ch
+			st.done = c.eof
+			if c.text != "" {
+				out = append(out, Output{Stream: st.name, Text: c.text})
+			}
+		}
+	}
+	return out
 }
 
 // startHost starts the host at exe, its standard output and error those
-// given.
-func startHost(exe string, stdout, stderr *os.File) (*host, error) {
+// given, or, when capture, pipes the session reads (host.output), with
+// no standard input: the driver's is the protocol's.
+func startHost(exe string, stdout, stderr *os.File, capture bool) (*host, error) {
+	var streams []*stream
+	stdin := os.Stdin
+	if capture {
+		var err error
+		if stdin, err = os.Open(os.DevNull); err != nil {
+			return nil, err
+		}
+		defer stdin.Close()
+		ends := []**os.File{&stdout, &stderr}
+		for i, name := range []string{"stdout", "stderr"} {
+			r, w, err := os.Pipe()
+			if err != nil {
+				return nil, err
+			}
+			defer w.Close()
+			*ends[i] = w
+			st := &stream{name: name, ch: make(chan chunk, 16)}
+			streams = append(streams, st)
+			go readStream(r, st.ch)
+		}
+	}
 	cr, cw, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -187,7 +295,10 @@ func startHost(exe string, stdout, stderr *os.File) (*host, error) {
 		return nil, err
 	}
 	cmd := exec.Command(exe)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	if capture {
+		cmd.Env = append(os.Environ(), "DEOX_REPL_MARK=1")
+	}
 	cmd.ExtraFiles = []*os.File{cr, rw}
 	err = cmd.Start()
 	cr.Close()
@@ -197,7 +308,7 @@ func startHost(exe string, stdout, stderr *os.File) (*host, error) {
 		rr.Close()
 		return nil, fmt.Errorf("starting the session's host: %w", err)
 	}
-	return &host{cmd: cmd, w: cw, r: bufio.NewReader(rr), rf: rr}, nil
+	return &host{cmd: cmd, w: cw, r: bufio.NewReader(rr), rf: rr, streams: streams}, nil
 }
 
 // outcome is what running an input came to.
@@ -247,10 +358,18 @@ func (h *host) run(so string) ([]string, outcome, error) {
 
 // quit ends the session: every input returns, the last first, dropping
 // its values, and the host exits.
-func (h *host) quit() error {
+func (h *host) quit() ([]Output, error) {
 	fmt.Fprintln(h.w, "quit")
 	h.w.Close()
+	out := h.rest()
 	err := h.cmd.Wait()
 	h.rf.Close()
-	return err
+	return out, err
+}
+
+// interrupt sends the host an interrupt, which ends it.
+func (h *host) interrupt() {
+	if h.cmd.Process != nil {
+		h.cmd.Process.Signal(os.Interrupt)
+	}
 }

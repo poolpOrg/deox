@@ -7,7 +7,9 @@
  * answers on descriptor 4: "show N" and N bytes for each value an input
  * shows, then "ok" when the input ran, "err" when it failed through an
  * error, which it has printed, or "load TEXT" when it could not be
- * loaded.
+ * loaded. Before each answer, with DEOX_REPL_MARK in its environment,
+ * it writes a mark on its standard output and error, which the driver
+ * then reads through pipes: what came before the mark is the input's.
  *
  * An input that runs calls dx_repl_wait at its end, with the addresses
  * of the values the next input sees, so the next input runs inside it
@@ -19,6 +21,7 @@
 
 #include <dlfcn.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -38,9 +41,30 @@ static void dx_repl_write(const char *p, size_t n) {
 	}
 }
 
+/* Set when the driver reads the program's output (deox repl -json): a
+ * mark on each stream ends what an input wrote. */
+static int dx_repl_mark = -1;
+
+static void dx_repl_marks(void) {
+	static const char mark[] = "\x1e" "deox-repl\x1e";
+	if (dx_repl_mark < 0) dx_repl_mark = getenv("DEOX_REPL_MARK") != NULL;
+	if (!dx_repl_mark) return;
+	for (int fd = 1; fd <= 2; fd++) {
+		const char *p = mark;
+		size_t n = sizeof mark - 1;
+		while (n > 0) {
+			ssize_t w = write(fd, p, n);
+			if (w <= 0) break;
+			p += w;
+			n -= (size_t)w;
+		}
+	}
+}
+
 static void dx_repl_reply(const char *s) {
 	fflush(stdout);
 	fflush(stderr);
+	dx_repl_marks();
 	dx_repl_write(s, strlen(s));
 }
 
@@ -76,6 +100,30 @@ void dx_sb_push_quoted(dx_sb *sb, dx_string s) {
 		}
 	}
 	dx_sb_push_byte(sb, '"');
+}
+
+/* The slots of the session's functions, by key: each holds the newest
+ * loaded definition, which the copies of earlier inputs call (step 4 of
+ * docs/repl.md). A slot is never freed: the units stay loaded. */
+struct dx_repl_slot {
+	struct dx_repl_slot *next;
+	void *fn;
+	char key[];
+};
+
+static struct dx_repl_slot *dx_repl_slots;
+
+void **dx_repl_slot(const char *key) {
+	for (struct dx_repl_slot *s = dx_repl_slots; s != NULL; s = s->next)
+		if (strcmp(s->key, key) == 0) return &s->fn;
+	size_t n = strlen(key) + 1;
+	struct dx_repl_slot *s = malloc(sizeof *s + n);
+	if (s == NULL) abort();
+	memcpy(s->key, key, n);
+	s->fn = NULL;
+	s->next = dx_repl_slots;
+	dx_repl_slots = s;
+	return &s->fn;
 }
 
 /* A command, read on the thread's system stack: the read blocks. */

@@ -1,11 +1,12 @@
 # Database access past rows: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and how it is
-tested; the rest is not implemented. The sketch was written to answer the backend
-persona's "not yet a fit if you want an ORM" (htdocs/personas.html):
-what deoxlang offers past the typed rows of docs/reflection.md step 7,
-and what it leaves out on purpose.
+Status: built. Every step of "How it would be built" is done, and
+its *Done* paragraph says what was built and how it is tested; the
+PostgreSQL halves of steps 2 to 4 are deox-postgres's pull requests
+1 to 3. The sketch was
+written to answer the backend persona's "not yet a fit if you want an
+ORM" (htdocs/personas.html): what deoxlang offers past the typed rows
+of docs/reflection.md step 7, and what it leaves out on purpose.
 
 ## Why
 
@@ -353,11 +354,42 @@ Each step is one pull request, with its own tests:
    parameter no field gives and a duplicated column name, each
    message tested; `check_all` reporting all of them; the same in
    deox-postgres's server test.
+
+   *Done* in deox, std/database/sql/query.dx. `Query[P, R]` holds its
+   text, and `one`, `optional`, `all`, `rows` and `exec` take a `Db`,
+   an interface whose one method, `statement(text)`, gives the
+   connection's kept statement for a text, and which `Conn` and `Tx`
+   implement: generic bounds have no union of types outside
+   `fields[...]`, so an interface is what takes either. `checker()`
+   reads the names out of `P` and `R` where the types are known and
+   returns a `Checker` that is not generic, which is what lets
+   `check_all` take a slice of them. A duplicated column is reported
+   only when a field of `R` reads its name: a join may return two `id`s
+   that the row does not read. A query that does not prepare, a missing
+   table, is a failure too, its text the database's. The messages
+   cannot name the struct (`T.name` is not built) nor the parameter
+   (`DriverStmt` cannot ask a parameter's name), as in step 1. Tested in
+   std/database/sqlite by `queries_run_bound_to_their_types` (each form,
+   `NoParams`, `NoRow`, through a `Conn` and a `Tx`) and
+   `a_check_finds_what_does_not_fit` (a missing column, a parameter no
+   field gives, a duplicated column, a missing table, each message, and
+   `check_all` reporting all four), under both backends. The server
+   test half is
+   [poolpOrg/deox-postgres#3](https://github.com/poolpOrg/deox-postgres/pull/3).
 5. **The website and the docs.** The backend persona's "not yet a
    fit" line, which still names JSON into structs (done by #8), says
    what this is and is not, and SPEC's `sql` paragraph gains steps 1,
    3 and 4. Each earlier step moves its own semantics into SPEC.md as
    it lands; this one is htdocs/.
+
+   *Done.* The backend persona in htdocs/personas.html says "not a fit
+   if you want an ORM, and none is planned", names what there is and
+   what is left out, and links here; a claim shows `sql.migrate` and
+   `sql.query[P, R]` with `check_all` in a test, from
+   htdocs/snippets/backend.dx, which htdocs/check.py checks with the
+   compiler. SPEC's `sql` paragraph gained steps 1, 3 and 4 as each
+   landed. What this sketch leaves open, the open questions below, is
+   for issues of its own if a program needs it.
 
 ## Open questions
 

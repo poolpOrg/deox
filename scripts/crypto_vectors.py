@@ -36,6 +36,11 @@ scripts/pq_vectors.py:
 
     python3 -I scripts/crypto_vectors.py pq ACVP COMMIT WYCHEPROOF COMMIT CCTV COMMIT
 
+and those of std/crypto/mldsa, from ACVP and Wycheproof, by
+scripts/mldsa_vectors.py:
+
+    python3 -I scripts/crypto_vectors.py mldsa ACVP COMMIT WYCHEPROOF COMMIT
+
 The NIST CAVP response files and the RFC 7539 appendix vectors are read
 from the cryptography_vectors module (pip install cryptography-vectors), which
 packages them unchanged.
@@ -410,10 +415,10 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] in ("pubkey", "pq"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("pubkey", "pq", "mldsa"):
         import importlib.util
 
-        half = {"pubkey": "pubkey_vectors", "pq": "pq_vectors"}[sys.argv[1]]
+        half = {"pubkey": "pubkey_vectors", "pq": "pq_vectors", "mldsa": "mldsa_vectors"}[sys.argv[1]]
         spec = importlib.util.spec_from_file_location(
             half, os.path.join(os.path.dirname(os.path.abspath(__file__)), half + ".py"))
         mod = importlib.util.module_from_spec(spec)
