@@ -2057,11 +2057,13 @@ secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, `@ct_test` (§8.5). `poly1305`, the bitsliced `aes`,
-`curve25519`, `x25519` and `ed25519`'s signing are written over
+time, `@ct_test` (§8.5). `poly1305`, `chacha20`, the bitsliced
+`aes`, `curve25519`, `x25519` and `ed25519`'s signing are written over
 secrets, and each package's doc counts its `declassify` calls, and
-secrets cross into foreign code by pointers to them; `chacha20` is
-not yet (docs/secrets.md, step 7).
+secrets cross into foreign code by pointers to them. `chacha20`'s
+rounds on four blocks in `Simd[u32, 4]` take its state through a
+`declassify`: a vector holds no secrets yet (docs/secrets.md, open
+questions).
 
 ## 5. Strings
 
