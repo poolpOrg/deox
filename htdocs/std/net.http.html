@@ -88,6 +88,7 @@ the same of a connection a client dialed.</p>
 <li><a href="#request"><code>pub fn request(method: string, target: string, body: string) -&gt; Result[Request, Error]</code></a></li>
 <li><a href="#request_to"><code>pub fn request_to(method: string, u: url.Url, body: string) -&gt; Request</code></a></li>
 <li><a href="#streaming_request"><code>pub fn streaming_request[P: Producer + shareable](method: string, target: string, content_type: string, p: own P) -&gt; Result[Request, Error]</code></a></li>
+<li><a href="#streaming_trailed"><code>pub fn streaming_trailed[P: Trailing + shareable](status: int, content_type: string, p: own P) -&gt; Response</code></a></li>
 <li><a href="#streaming"><code>pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -&gt; Response</code></a></li>
 <li><a href="#response"><code>pub fn response(status: int, body: string) -&gt; Response</code></a></li>
 <li><a href="#typed"><code>pub fn typed(status: int, content_type: string, body: string) -&gt; Response</code></a></li>
@@ -148,6 +149,7 @@ the same of a connection a client dialed.</p>
 </li>
 <li><a href="#Response"><code>pub struct Response { ... }</code></a>
 <ul>
+<li><a href="#Response.produced_trailers"><code>pub fn (r: Response) produced_trailers() -&gt; Headers</code></a></li>
 <li><a href="#Response.is_streaming"><code>pub fn (r: Response) is_streaming() -&gt; bool</code></a></li>
 <li><a href="#Response.produce"><code>pub fn (r: Response) produce(stop: chan ()) -&gt; Result[Option[string], Error]</code></a></li>
 <li><a href="#Response.ok"><code>pub fn (r: Response) ok() -&gt; bool</code></a></li>
@@ -157,6 +159,7 @@ the same of a connection a client dialed.</p>
 </ul>
 </li>
 <li><a href="#Producer"><code>pub interface Producer { ... }</code></a></li>
+<li><a href="#Trailing"><code>pub interface Trailing { ... }</code></a></li>
 <li><a href="#Body"><code>pub struct Body[R: io.Reader] { ... }</code></a>
 <ul>
 <li><a href="#Body.next"><code>pub fn (b: mut Body[R]) next(max: size) -&gt; Result[string, Error]</code></a></li>
@@ -274,6 +277,12 @@ and None ends the body; a producer that fails resets the stream.
 The response may come before the body has ended, and ClientConn&#39;s
 open returns its head as soon as it arrives. HTTP/1.1 does not send
 one: write_request refuses it.</p>
+<h3 id="streaming_trailed"><a href="#streaming_trailed">fn streaming_trailed</a></h3>
+<pre>pub fn streaming_trailed[P: <a href="#Trailing">Trailing</a> + shareable](status: int, content_type: string, p: own P) -&gt; <a href="#Response">Response</a></pre>
+<p>streaming, with trailers that p gives once its body has ended,
+after the response&#39;s own. Over HTTP/1.1 they follow the last chunk,
+over HTTP/2 they are the last header block; an HTTP/1.0 client, a
+HEAD, a 204 and a 304 get none.</p>
 <h3 id="streaming"><a href="#streaming">fn streaming</a></h3>
 <pre>pub fn streaming[P: <a href="#Producer">Producer</a> + shareable](status: int, content_type: string, p: own P) -&gt; <a href="#Response">Response</a></pre>
 <p>A response whose body p makes after the head is written, for as
@@ -600,6 +609,13 @@ not stream. Copies of the request share the producer.</p>
 }</pre>
 <p>A response: the status, its reason phrase, headers, the body and
 its trailers.</p>
+<h4 id="Response.produced_trailers"><a href="#Response.produced_trailers">fn (Response) produced_trailers</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Response">Response</a>) produced_trailers() -&gt; <a href="#Headers">Headers</a></pre>
+<p>The trailers a streaming_trailed response&#39;s producer gives, to send
+after the body and the response&#39;s own trailers; none for any other
+response. Asked for once produce has returned None.</p>
+</div>
 <h4 id="Response.is_streaming"><a href="#Response.is_streaming">fn (Response) is_streaming</a></h4>
 <div class="method">
 <pre>pub fn (r: <a href="#Response">Response</a>) is_streaming() -&gt; bool</pre>
@@ -656,6 +672,17 @@ with something else.</p>
 }</pre>
 <p>What makes the body of a streaming response or request a piece at
 a time, as it is sent: see streaming and streaming_request.</p>
+<h3 id="Trailing"><a href="#Trailing">interface Trailing</a></h3>
+<pre>pub interface Trailing {
+    /// The next piece of the body, or None at its end, as Producer&#39;s.
+    fn next(mut, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[string], <a href="#Error">Error</a>]
+    /// The trailers that follow the body, after the response&#39;s own,
+    /// asked for once next has returned None.
+    fn trailers() -&gt; <a href="#Headers">Headers</a>
+}</pre>
+<p>A Producer that says, once its body has ended, the trailers that
+follow it: for a body whose outcome is known only at its end, as a
+gRPC call&#39;s status is. See streaming_trailed.</p>
 <h3 id="Body"><a href="#Body">struct Body</a></h3>
 <pre>pub struct Body[R: <a href="io.html#Reader">io.Reader</a>] {
     // private fields omitted
