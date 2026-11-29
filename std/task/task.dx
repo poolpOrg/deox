@@ -14,10 +14,13 @@
 // A block left without wait(), by a ?, a return or a break, cancels the
 // children and waits for them in the scope's destructor, dropping what
 // they returned. s.start is the scope's spawn, which is a keyword. A
-// child's closure captures what it uses by move, as a spawned closure
-// does, so what it captures must be shareable (SPEC §6.3). What it
-// returns need not be: a task hands its result and its error over once
-// it has ended and dropped everything else it held.
+// child's closure borrows what was declared before the with, which
+// outlives every child, and moves what was declared in the block; what
+// it borrows or captures must be shareable (SPEC §6.3). A variable a
+// child changes is that child's alone, and the block uses it again
+// after s.wait(). What a child returns need not be shareable: a task
+// hands its result and its error over once it has ended and dropped
+// everything else it held.
 //
 // A cancelled child does not wait: a receive that would park yields
 // None, as from a closed channel; a send that would park drops its

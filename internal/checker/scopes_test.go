@@ -55,27 +55,29 @@ fn named() -> Result[int, Fail] { return Ok(1) }
         s.wait()?
         print(f"{h.take()}")
     }`, ""},
-		{"a capture moves", `with s = task.scope() {
-        s.start(fn() { return Ok(owned.len()) })
+		{"a capture from the body moves", `with s = task.scope() {
+        let name = owned.copy()
+        s.start(fn() { return Ok(name.len()) })
+        print(name)
         s.wait()?
-    }
-    print(owned)`, "owned was moved at line 12 and cannot be used again; call owned.copy() at line 12 if both uses are needed"},
+    }`, "name was moved at line 13 and cannot be used again; call name.copy() at line 13 if both uses are needed"},
 		{"a capture is not consumed", `with s = task.scope() {
         let name = owned.copy()
         let h = s.start(fn() { return Ok(name) })
         s.wait()?
         print(h.take())
     }`, "cannot move name out of a closure that may be called again; call name.copy() here if both uses are needed"},
-		{"a borrow is not captured", `with s = task.scope() {
+		{"a borrow from before the with is captured", `with s = task.scope() {
         s.start(fn() { return Ok(borrowed.len()) })
         s.wait()?
-    }`, "closure captures borrowed, which is a borrow, but the closure outlives this scope; capture an owned copy: let borrowed = borrowed.copy() before the closure"},
+    }
+    print(borrowed)`, ""},
 		{"what is captured is shareable", `let counter = ref mut List[int]()
     with s = task.scope() {
         s.start(fn() -> Result[int, Error] { return Ok(1) })
         s.start(fn() -> Result[int, Error] { return Ok(counter.len() as int) })
         s.wait()?
-    }`, "spawned task captures counter of type ref mut List[int], which is not shareable (SPEC §6.3)"},
+    }`, "the task borrows counter, of type ref mut List[int], which is not shareable (SPEC §6.3): tasks run on other threads at once. Put it in a sync.mutex, or move it into one task"},
 		{"a closure value is refused", `let name = owned.copy()
     let work = fn() -> Result[size, Error] { return Ok(name.len()) }
     with s = task.scope() {
@@ -215,4 +217,122 @@ fn one() -> Result[int, Error] { return Ok(1) }
 	for _, tc := range cases {
 		checkScopeCase(t, tc.name, head+tc.decls+fn+"    "+tc.body+"\n    return Ok\n}\nfn main() {}\n", tc.want)
 	}
+}
+
+// TestScopedBorrows holds the borrowing of a task scope's tasks from the
+// frame of the with (docs/scopes.md, step 5): what is declared before
+// the with is borrowed and held until the scope waits, a task that
+// changes a variable has it alone, and the frame does not use what a
+// task changes, nor change what a task reads, before s.wait(). Each
+// refusal is checked whole, and the code its message asks for beside it.
+func TestScopedBorrows(t *testing.T) {
+	const head = `import "task"
+fn fold(xs: []u8) -> u64 { return xs.len() as u64 }
+`
+	const fn = "fn f(data: []u8, words: List[string], owned: own string) -> Result[(), Error] {\n"
+	const halves = `let mid = data.len() / 2
+    let mut left: u64 = 0
+    let mut right: u64 = 0
+    `
+	cases := []struct {
+		name, body, want string
+	}{
+		{"each task changes its own variable", halves + `with s = task.scope() {
+        s.start(fn() { left = fold(data[..mid]); return Ok })
+        s.start(fn() { right = fold(data[mid..]); return Ok })
+        s.wait()?
+    }
+    print(f"{left ^ right}")`, ""},
+		{"what tasks changed is read after the wait, in the block", halves + `with s = task.scope() {
+        s.start(fn() { left = fold(data); return Ok })
+        s.wait()?
+        print(f"{left}")
+    }`, ""},
+		{"many tasks read one list", `with s = task.scope() {
+        for _ in 0..4 { s.start(fn() { return Ok(words.len()) }) }
+        s.wait()?
+    }`, ""},
+		{"a loop variable over a parameter's list", `with s = task.scope() {
+        for w in words { s.start(fn() { return Ok(w.len()) }) }
+        s.wait()?
+    }`, ""},
+		{"the frame reads what tasks read", `with s = task.scope() {
+        s.start(fn() { return Ok(words.len()) })
+        print(f"{words.len()}")
+        s.wait()?
+    }`, ""},
+		{"a variable made before the with is changed after it", `let mut names = List[string]()
+    with s = task.scope() {
+        s.start(fn() { return Ok(names.len()) })
+        s.wait()?
+    }
+    names.push(owned)`, ""},
+		{"two tasks change one variable", halves + `with s = task.scope() {
+        s.start(fn() { left = fold(data[..mid]); return Ok })
+        s.start(fn() { left = fold(data[mid..]); return Ok })
+        s.wait()?
+    }`, "two tasks of the scope s change left; give each task a variable of its own, or return each part through its handle and add them after s.wait()?"},
+		{"one task changes what another reads", halves + `with s = task.scope() {
+        s.start(fn() { left = fold(data); return Ok })
+        s.start(fn() { return Ok(left) })
+        s.wait()?
+    }`, "a task of the scope s changes left and another reads it; give each task a variable of its own, or return the part through its handle and read it after s.wait()?"},
+		{"the frame reads what a task changes", halves + `with s = task.scope() {
+        s.start(fn() { left = fold(data); return Ok })
+        print(f"{left}")
+        s.wait()?
+    }`, "left is changed by a task of the scope s, so it cannot be read here; read it after s.wait()?"},
+		{"a path that has not waited", halves + `with s = task.scope() {
+        s.start(fn() { left = fold(data); return Ok })
+        if mid > 3 {
+            s.wait()?
+            return Ok
+        }
+        print(f"{left}")
+        s.wait()?
+    }`, "left is changed by a task of the scope s, so it cannot be read here; read it after s.wait()?"},
+		{"the frame changes what a task reads", `let mut names = List[string]()
+    with s = task.scope() {
+        s.start(fn() { return Ok(names.len()) })
+        names.push(owned)
+        s.wait()?
+    }`, "names is read by a task of the scope s, so it cannot be changed here; change it after s.wait()?"},
+		{"a task that changes is started in a loop", halves + `with s = task.scope() {
+        for i in 0..4 { s.start(fn() { left = i as u64; return Ok }) }
+        s.wait()?
+    }`, "this task changes left and is started in a loop, so several would change it at once; collect the parts through handles instead"},
+		{"parts through handles instead", `let mut hs = List[task.Handle[u64]]()
+    with s = task.scope() {
+        for i in 0..4 { hs.push(s.start(fn() { return Ok(i as u64) })) }
+        s.wait()?
+    }`, ""},
+		{"a borrow of what the body made", `with s = task.scope() {
+        let mine = List[string]()
+        for w in mine { s.start(fn() { return Ok(w.len()) }) }
+        s.wait()?
+    }`, "the task borrows w, which derives from mine, declared inside this with block and dropped before the scope waits; declare mine before the with, or capture an owned copy: let w = w.copy()"},
+		{"an owned copy of it", `with s = task.scope() {
+        let mine = List[string]()
+        for w in mine {
+            let word = w.copy()
+            s.start(fn() { return Ok(word.len()) })
+        }
+        s.wait()?
+    }`, ""},
+	}
+	for _, tc := range cases {
+		checkScopeCase(t, tc.name, head+fn+"    "+tc.body+"\n    return Ok\n}\nfn main() {}\n", tc.want)
+	}
+	const generic = `import "task"
+fn count[T](xs: List[T]) -> Result[size, Error] {
+    with s = task.scope() {
+        let h = s.start(fn() { return Ok(xs.len()) })
+        s.wait()?
+        return Ok(h.take())
+    }
+}
+fn main() {}
+`
+	checkScopeCase(t, "a borrowed T needs a shareable bound", generic, "the task borrows xs, of type List[T], which is not shareable (SPEC §6.3): tasks run on other threads at once. Put it in a sync.mutex, or move it into one task")
+	checkScopeCase(t, "with the bound", strings.Replace(generic, "count[T]", "count[T: shareable]", 1), "")
 }

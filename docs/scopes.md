@@ -1,8 +1,8 @@
 # Structured concurrency: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
-how it is tested; steps 5 to 7 are not implemented. The scope's spawn, first
+how it is tested; steps 6 and 7 are not implemented. The scope's spawn, first
 sketched as `s.spawn(f)`, is built as `s.start(f)`, since `spawn` is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -555,6 +555,68 @@ Each step stands alone, with its own test:
    `TestScopedBorrows` in `internal/checker` for every accepted and
    refused case above; `checksum` and a parallel map over a borrowed
    slice under `DEOX_CFLAGS=-fsanitize=thread` and under both backends.
+
+   *Done.* The checker decides a task closure's captures in
+   `scopeBorrow` (`internal/checker/scopes.go`), called from
+   `funcLit` when the closure is passed to the `start` of a scope that a
+   `with` of the same function binds. A variable declared before the
+   `with` (by position, in the same frame) is borrowed. The closure
+   records it in `ClosureInfo.ByRef`, with whether the task changes it,
+   and both backends' closure builders (`genClosure`, `closureValue`)
+   put a pointer in the environment for it, as they already did for
+   a closure that does not escape. A borrow local declared in the body
+   is copied as the view it is, when `borrowRoot` traces it to a
+   variable declared before the `with`. A number the task only reads is
+   still copied. The scope keeps what its tasks hold
+   (`scopeState.holds`), checked at each new task (`scopeHold`) and
+   at the block's uses (`scopeUse`, from `ident` and
+   `checkMutablePlaces`). Whether the block has waited is step 2's
+   marker, so a path that has not waited is caught as for `take`, and
+   the holds go at the end of the `with`. The share walk at the start
+   runs over what the pointer reaches. The one at the join runs in the
+   environment's drop, which the runtime calls once the closure has
+   returned and before the task leaves the scope's count, so every
+   join is covered: `wait`, and the destructor's when the block is left
+   early. In generic code a borrowed type that mentions a `T` not bound
+   `shareable` is refused, as `IsShareable` leaves that to the
+   instantiation.
+   Three parts of the rules above are not built. Exclusivity is by
+   variable, not by place: two children changing `stats.a` and
+   `stats.b` are refused, with the message's fix of a variable each.
+   The scope itself is not captured by borrow: `wait` takes it apart
+   while children could still read it, so a child that starts
+   siblings needs more than a pointer. And a child started from inside
+   another child moves what it captures, by the rule above.
+   The LLVM backend's `select` dropped the temporaries its cases made
+   before the select ran: `case <-task.done():` read a freed channel
+   under AddressSanitizer. It now drops them once the select has
+   chosen.
+   Tested by `TestScopedBorrows` (`internal/checker/scopes_test.go`),
+   each refusal whole and the code its message asks for beside it:
+   - accepted: each child changes its own half; the result read after
+     the wait, inside the block; four children read one list; a loop
+     variable over a parameter's list; the block reads what children
+     read; a variable read by a child and changed after the `with`;
+     parts through handles in a loop; an owned copy of a borrow made
+     in the body; a `T: shareable` borrowed;
+   - refused: two children change one variable; one changes what
+     another reads; the block reads what a child changes, on every
+     path or on one that has not waited; the block changes what a child
+     reads; a changing child started in a loop; a borrow of what the
+     body made; a `T` without the bound.
+
+   `TestTaskScopes`' cases follow the new rule: a capture from the body
+   moves, and a borrowed parameter is captured. std/task's
+   `tasks_borrow_from_the_frame` (the sketch's `checksum` over 200,000
+   bytes, twenty times) and `a_parallel_map_over_a_borrowed_list` (64
+   tasks reading the elements where they are, and one more building a
+   list stored in the frame and copied after the wait, ten times) run
+   under both backends, five seeds of the simulated scheduler and
+   AddressSanitizer with both backends. ThreadSanitizer cannot run them
+   yet: the runtime is not TSan-clean, because a parked task's locks
+   are released by its worker after the switch. The test under
+   `-fsanitize=thread` is to be added once that is fixed, which is
+   tracked as an issue of its own.
 6. **Unwinding through a scope.** The parent's panic joins before the
    outer frames' destructors. Test: a parent that panics while children
    read a borrowed list, under AddressSanitizer, finding no use after
