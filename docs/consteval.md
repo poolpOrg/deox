@@ -1,9 +1,10 @@
 # Compile-time evaluation: a design sketch
 
-Status: a sketch, not a decision; steps 1 and 2 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested. Steps 3 to 7 are not built: the evaluator has no
-floats, strings or lists. What it builds on was in
+Status: built but for step 7. Steps 1 to 6 of "How it would be built"
+are done, and their *Done* paragraphs say what was built and how it is
+tested. Step 7, the Unicode tables computed at build time, is deferred
+(#9): the evaluator is too slow to inflate and parse the UCD files on
+every build, and `internal/unicodegen` still writes them. What it builds on was in
 before: a package-level value whose initialiser is a constant
 expression is emitted as static data (below, "What exists today"). It
 is written to find out whether the generated tables

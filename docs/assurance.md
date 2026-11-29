@@ -1,7 +1,8 @@
 # Cryptographic assurance: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
-built" are done; the rest is not built. It is written to find out what the standard library's cryptography can show
+Status: built. Steps 1 to 8 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested; the
+audit itself is not, and docs/threat-model.md says what it would take. It is written to find out what the standard library's cryptography can show
 an auditor before one is hired: which published vectors run over
 which primitive, what is measured of time and what is checked of the
 machine code, what is fuzzed and against what, and what the code

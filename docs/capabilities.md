@@ -1,9 +1,10 @@
 # Capabilities per package: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 are done: `@builtin`
-is the standard library's alone, the checker records what each
-function uses, and `deox audit` reports it. Steps 4 to 7 are not
-built: there is no `allow` line, and nothing is enforced yet. It is
+Status: built. Steps 1 to 7 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested:
+`@builtin` is the standard library's alone, the checker records what
+each function uses, `deox audit` reports it, and a manifest's `allow`
+lines are enforced. It is
 written to find out whether the checker can tell, from the source
 alone, what each dependency of a program can do to the world outside
 it, and refuse a build where a dependency can do more than its
