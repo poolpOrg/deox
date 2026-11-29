@@ -1,8 +1,8 @@
 # The front end in deox: a design sketch
 
-Status: steps 1 and 2 of "How it would be built" are done (#474): the
-lexer and the parser in deox match the Go ones over the whole
-repository. Steps 3 and 4 are not started.
+Status: steps 1 to 3 of "How it would be built" are done (#474): the
+lexer, the parser and the formatter in deox match the Go ones over the
+whole repository. Step 4, the CI job, is not started.
 
 The sketch is for a lexer, a parser and a formatter written in deox.
 They are checked against the Go front end over every `.dx` file in the
@@ -220,6 +220,29 @@ Each one that blocks a step becomes its own issue, as the guidance of
      deox, 4,700 of them generated.
 3. **Formatter.** `dxfront fmt`. Test: byte-identical to `deox fmt` on
    the 12 golden inputs and over the repository.
+
+   *Done.* `format.dx` follows `internal/format` function for function.
+   Three things the Go printer does with Go itself are done another way.
+   - **Captures and closures.** Where the Go printer swaps its buffer to
+     capture what a body prints, the deox one keeps its output as a list
+     of pieces, marks the list's length, and takes what came after the
+     mark. The closures that render a list's elements, a field, a
+     variant or a match arm become an enum, `Render`, saying what the
+     element is, and a method that renders it when its turn comes.
+   - **Node identity.** The list literals a too-long line forces onto a
+     line each are kept by node in Go. A handle cannot be a map key
+     (SPEC §11.6), so they are kept by the offset they start at.
+   - **Reflection.** `lines()`, the source lines a node spans, walks the
+     Go node by reflection. `astgen` now writes it: a `walk_lines` per
+     node and enum, and the `Span` it fills.
+
+   The comparison is `TestFormatMatchesTheGoFormatter` in
+   `compare_test.go`: `dxfront fmt` against `format.Source` over every
+   `.dx` file and the 12 golden inputs, 1,253 of them. All are
+   byte-identical, and a file the Go formatter refuses, `dxfront`
+   refuses. Changing `align_span` from 24 to 23 fails 10 of them. The
+   front end is now about 11,100 lines of deox, 6,100 of them generated;
+   the formatter is 1,400 of them.
 4. **In CI.** A job of its own in `scripts/test.sh`, `frontend`, run by
    ci.yml on Linux. It runs both comparisons, and records `dxfront`'s
    time and peak memory on the whole tree beside the Go parser's, as

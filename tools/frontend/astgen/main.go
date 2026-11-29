@@ -178,7 +178,18 @@ pub fn (m: Mode) name() -> string {
 
 `
 
-const dumpHelpers = `fn line(sb: mut strbuf, depth: int) {
+const dumpHelpers = `/// The first and last source lines of a node, 0 for none.
+pub struct Span {
+    pub first: int
+    pub last: int
+}
+
+fn (s: mut Span) see(line: int) {
+    if line > s.last { s.last = line }
+    if line > 0 && (s.first == 0 || line < s.first) { s.first = line }
+}
+
+fn line(sb: mut strbuf, depth: int) {
     sb.push("\n")
     sb.push(strings.repeat("  ", depth as size))
 }
@@ -232,6 +243,12 @@ func (g *gen) writeEnum(b *bytes.Buffer, i *iface) {
 		fmt.Fprintf(b, "        %-*s => n.dump(depth, &sb)\n", w, v+"(n)")
 	}
 	b.WriteString("    }\n}\n\n")
+	fmt.Fprintf(b, "fn (e: %s) walk_lines(s: mut Span) {\n    match e {\n", i.name)
+	for _, v := range i.variants {
+		fmt.Fprintf(b, "        %-*s => n.walk_lines(&s)\n", w, v+"(n)")
+	}
+	b.WriteString("    }\n}\n\n")
+	fmt.Fprintf(b, "/// The first and last source lines the node spans.\npub fn (e: %s) lines() -> Span {\n    let mut s = Span{ first: 0, last: 0 }\n    e.walk_lines(&s)\n    return s\n}\n\n", i.name)
 	fmt.Fprintf(b, "/// Where the node begins, as its Pos() says.\npub fn (e: %s) pos() -> Pos {\n", i.name)
 	b.WriteString("    return match e {\n")
 	for _, v := range i.variants {
@@ -329,12 +346,36 @@ func (g *gen) writeStruct(b *bytes.Buffer, n *node) {
 		b.WriteString("    }\n}\n\n")
 	}
 	g.writePos(b, n)
+	g.writeLines(b, n)
 	fmt.Fprintf(b, "fn (n: %s) dump(depth: int, sb: mut strbuf) {\n", n.name)
 	fmt.Fprintf(b, "    sb.push(\"(%s\")\n", n.name)
 	for _, f := range n.fields {
 		g.writeDumpField(b, f)
 	}
 	b.WriteString("    sb.push(\")\")\n}\n\n")
+}
+
+// The node's walk_lines and lines(): every position in its subtree, as
+// format's lines() finds them by reflection.
+func (g *gen) writeLines(b *bytes.Buffer, n *node) {
+	fmt.Fprintf(b, "fn (n: %s) walk_lines(s: mut Span) {\n", n.name)
+	for _, f := range n.fields {
+		ty := g.typ(f.typ)
+		v := "n." + f.name
+		switch {
+		case ty == "Pos":
+			fmt.Fprintf(b, "    s.see(%s.line)\n", v)
+		case strings.HasPrefix(ty, "Option["):
+			fmt.Fprintf(b, "    if let Some(c) = %s { c.walk_lines(&s) }\n", v)
+		case ty == "List[string]":
+		case strings.HasPrefix(ty, "List[List["):
+			fmt.Fprintf(b, "    for l in %s {\n        for c in l { c.walk_lines(&s) }\n    }\n", v)
+		case strings.HasPrefix(ty, "List["):
+			fmt.Fprintf(b, "    for c in %s { c.walk_lines(&s) }\n", v)
+		}
+	}
+	b.WriteString("}\n\n")
+	fmt.Fprintf(b, "/// The first and last source lines the %s spans.\npub fn (n: %s) lines() -> Span {\n    let mut s = Span{ first: 0, last: 0 }\n    n.walk_lines(&s)\n    return s\n}\n\n", n.name, n.name)
 }
 
 // The node's pos(), from its Go Pos(): a field of it, or a child's.

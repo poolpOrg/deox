@@ -5,13 +5,14 @@
 //   dxfront tokens FILE    as `deox tokens FILE` prints them
 //   dxfront dump FILE      the tree and the errors, as `deox parse FILE`
 //   dxfront errors FILE    each error, and the edits of its fix
+//   dxfront fmt FILE       the file formatted, as `deox fmt` writes it
 import "github.com/poolpOrg/deox/tools/frontend"
 import "os"
 
 fn main() {
     let args = os.args()
     if args.len() != 3 {
-        discard os.stderr().write("usage: dxfront tokens|dump|errors FILE\n")
+        discard os.stderr().write("usage: dxfront tokens|dump|errors|fmt FILE\n")
         os.exit(2)
     }
     let name = args[2].copy()
@@ -54,6 +55,16 @@ fn main() {
             }
         }
         discard os.stdout().write(out.into_string())
+        return
+    }
+    if args[1] == "fmt" {
+        match frontend.format_source(name, src) {
+            Ok(out) => { discard os.stdout().write(out) }
+            Err(e)  => {
+                discard os.stderr().write(e + "\n")
+                os.exit(1)
+            }
+        }
         return
     }
     discard os.stderr().write(f"dxfront: no command {args[1]}\n")
