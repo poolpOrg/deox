@@ -305,7 +305,8 @@ before its path, in any order: <code>deox test -p 2 -cover -backend=llvm
 std/...</code>.</p>
 <p><code>deox build -target linux/arm64</code> cross-compiles when a C compiler for
 the target is installed. <code>deox build -backend=llvm</code> emits LLVM IR for
-your functions and needs clang 15 or later; tests and coverage work
+your functions and needs clang 15 or later (17 or later inlines across
+the C it still links); tests and coverage work
 under either backend, and the two give the same profile. <code>deox mod
 vendor</code> copies a module's dependencies under <code>vendor/</code>, from which it
 is then built without the network. <code>deox lsp</code> is the language

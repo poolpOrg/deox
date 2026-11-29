@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>units · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package units</h1>
+<p><code>import &quot;units&quot;</code></p>
+<p>What a program says of its units (docs/units.md). A unit is checked
+at compile time and erased before code generation, so a number with a
+unit is the number at run time and prints as the number: <code>{d}</code> of an
+f64[m] is the 3.5 an f64 prints. This package names the unit.</p>
+<pre><code>import &#34;units&#34;
+import &#34;units/si&#34;
+
+let g = 9.81 * si.m / (si.s * si.s)
+print(f&#34;{g} {units.name(g)}&#34;)          // 9.81 m/s**2</code></pre>
+<p>The SI units themselves are the package units/si.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#name"><code>pub fn name[T](x: T) -&gt; string</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="name"><a href="#name">fn name</a></h3>
+<pre>pub fn name[T](x: T) -&gt; string</pre>
+<p>The unit of x as a constant string, in one form whatever the source
+wrote: the units with positive exponents first, then a / and the
+others, each with its exponent after ** and in the order of their
+names, <code>kg*m/s**2</code>, with parentheses around two or more below the
+line, <code>kg*m**2/(A*s**3)</code>. An alias is
+its definition, so the name of an f64[si.N] is kg*m/s**2; a scaled
+unit keeps its name, km. It is resolved at the call, where the unit
+is known: x is not evaluated, and a function generic in U cannot ask
+for the name of an f64[U], since its one instance has no U.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

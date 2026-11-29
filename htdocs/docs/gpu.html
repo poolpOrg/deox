@@ -224,13 +224,22 @@ it: the process is ending (§7.6).</p>
 <p><strong>Floats.</strong> §4.3 makes a float result the same on every target. Vulkan
 gives <code>OpFAdd</code>, <code>OpFSub</code> and <code>OpFMul</code> correctly rounded, and the
 <code>NoContraction</code> decoration forbids fusing them, so <code>+ - *</code> keep the
-rule exactly, on a device that also keeps denormals
-(<code>shaderDenormPreserveFloat32</code>, Vulkan 1.2); <code>gpu.open</code> reports that,
-and a kernel that uses floats on a device that flushes is an error at
-<code>run</code> that says so. <code>/</code> and <code>sqrt</code> are not: Vulkan allows 2.5 ULP for
-a division and less for a square root, and the transcendental functions
-are what each driver makes them. What deoxlang does with them is the
-first open question.</p>
+rule exactly. <code>/</code> and <code>sqrt</code> would not: Vulkan allows 2.5 ULP for a
+division and less for a square root, and the transcendental functions
+are what each driver makes them. So a kernel's <code>/</code> and <code>math.sqrt</code> are
+correctly rounded in software on a device, written with integers,
+which every device computes exactly (std/gpu/soft.dx), and the fast
+forms are named, <code>gpu.fast_div(a, b)</code> and <code>gpu.fast_sqrt(x)</code>, so that
+a program that wants the hardware's says so. The rest of <code>math</code> is
+refused in a kernel on a GPU until it is written the same way, and
+runs on <code>gpu.cpu()</code>.</p>
+<p>A device may flush a subnormal float to zero, in an operand or a
+result, which is where its answer differs from the processor's; most
+GPUs do, Mesa's lavapipe among them (<code>shaderDenormPreserveFloat32</code> is
+false). A program accepts that by name: <code>gpu.open_flushing()</code> is the
+device <code>open</code> takes, and a float kernel runs only on a device opened
+so; on another, <code>run</code> is an <code>Error</code> that says to. CI tests floats
+through it, on lavapipe.</p>
 <p><strong>Lowering.</strong> A new generator, internal/gpugen, writes one SPIR-V module
 for the kernels a program passes to <code>run</code>, from the checked tree as
 internal/cgen does: <code>Shader</code> capability, the <code>GLCompute</code> execution
@@ -436,10 +445,44 @@ which invocation is first; and a shader module a dispatch, rather
 than one a device, costs a millisecond on lavapipe, so it waits for
 a benchmark (step 7).</p>
 </li>
-<li><strong>Floats.</strong> <code>+ - *</code> with <code>NoContraction</code>, the denormal check, and
+<li>
+<p><strong>Floats.</strong> <code>+ - *</code> with <code>NoContraction</code>, the denormal check, and
 <code>/</code>, <code>sqrt</code> and <code>math</code> as the first open question settles. Test:
 mathsame.dx's operations as a kernel, the same bits as the CPU on
-lavapipe.</li>
+lavapipe.</p>
+<p><em>Done.</em> The two open questions were settled on the issue (#78): <code>/</code>
+and <code>sqrt</code> correctly rounded in software with the fast forms named,
+the rest of <code>math</code> refused on a GPU; flushing accepted by name. The
+design's "Floats" says so. internal/gpugen writes f32s and f64s
+(<code>Float64</code> and the device's <code>shaderFloat64</code>, enabled when it has
+it): <code>+ - *</code> and the conversions decorated <code>NoContraction</code>, the
+comparisons ordered but <code>!=</code>, which is unordered, a float to an
+integer checked to fit, truncated toward zero, a NaN fitting
+nothing, <code>to_bits</code> and <code>from_bits</code> as <code>OpBitcast</code>. <code>/</code> is a call of
+std/gpu's <code>div_f32</code> or <code>div_f64</code> and <code>math.sqrt</code> of <code>sqrt_f64</code>
+(std/gpu/soft.dx), which compute on the bits with integers alone: the
+significands divided one bit a round, the root two bits a round,
+then rounded to nearest, ties to even, to a subnormal, a normal
+number or infinity, NaNs, infinities and zeros as IEEE 754 has them.
+<code>fast_div</code> is <code>OpFDiv</code> and <code>fast_sqrt</code> GLSL.std.450's <code>Sqrt</code>; both
+are the hardware's on the processor too. A module that uses floats
+says so, and <code>kernel_dispatch</code> refuses it on a device not opened by
+<code>open_flushing</code>, and an f64 one on a device without <code>shaderFloat64</code>.
+Tested by floats.dx in <code>TestPrograms</code>, eighteen of mathsame.dx's
+operations, the f32 ones and the conversions among them, over 512
+pairs on lavapipe and on <code>gpu.cpu()</code>, the same bits; by soft_test.dx,
+300,000 random divisions and square roots of each width against the
+processor's, whose are correctly rounded, and every pair of the
+edges; and by std/gpu's tests of the refusal, of <code>open_flushing</code> and
+of the fast forms. Found on the way: lavapipe turns a float made an
+integer and back into a truncation, which keeps the sign of a zero,
+unless the conversions are decorated <code>NoContraction</code>, which a driver
+takes as exact; so every float instruction is. A device that keeps
+subnormals (<code>shaderDenormPreserveFloat32</code>) still needs
+<code>open_flushing</code> for floats: asking it to keep them takes the
+<code>DenormPreserve</code> execution mode and <code>VK_KHR_shader_float_controls</code>
+enabled at the device, which no device of CI has to test it on.</p>
+</li>
 <li><strong>Atomics and vectors.</strong> <code>gpu.atomic_*</code> on <code>u32</code> and <code>i32</code>, and
 <code>Simd</code> parameters and values as SPIR-V vectors. Test: a histogram
 of a million values against the CPU's; ok/simd.dx's operations in
@@ -458,14 +501,6 @@ slower. Only when a user needs it; nothing in CI can run it.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li>**Division, square root and the rest of <code>math</code>** on the device.
-Correctly rounded in software (an <code>f32</code> division refined with a
-correction step, or computed in <code>f64</code> where the device has it; Apple's
-GPUs do not) keeps §4.3 and costs several instructions; the
-hardware's approximations are fast and differ by vendor. A
-recommendation: <code>/</code> and <code>sqrt</code> correctly rounded, and the fast forms
-named, <code>gpu.fast_div(a, b)</code>, so that a program that wants them says
-so. Blocks step 5.</li>
 <li><strong>Workgroup memory and barriers.</strong> A <code>@kernel(workgroup = 64)</code> with
 a <code>shared</code> parameter, and a <code>gpu.barrier()</code> the checker requires
 every invocation to reach (no barrier under a branch on the index)?
@@ -477,10 +512,13 @@ program waits on, which may be tasks of a scope (docs/scopes.md).</li>
 <li><strong>Two and three dimensions.</strong> <code>i: size</code> is one dimension; an image
 filter wants <code>(x, y)</code>. A <code>gpu.Index2</code> first parameter would be the
 same rule with two components.</li>
+<li><strong>Devices that keep subnormals.</strong> One whose
+<code>shaderDenormPreserveFloat32</code> is true could run floats without
+<code>open_flushing</code>, its module asking for <code>DenormPreserve</code> with
+<code>VK_KHR_shader_float_controls</code> enabled at the device; that waits for
+a device to test it on.</li>
 <li>**<code>f16</code>** (#79) in buffers and kernels, which machine learning (#86)
 wants first, behind Vulkan's <code>shaderFloat16</code>.</li>
-<li><strong>Devices that flush denormals</strong>: refuse floats on them, as the
-design says, or let a program accept the difference by name.</li>
 </ul>
 </main>
 </div>

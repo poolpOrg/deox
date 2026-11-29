@@ -132,7 +132,9 @@ binary.</li>
 It installs on Linux and macOS, amd64 and arm64.</p>
 <p>deox compiles through C, so the machine that builds programs needs a C
 compiler (<code>cc</code>, <code>gcc</code> or <code>clang</code>). <code>-backend=llvm</code> needs clang 15 or
-later.</p>
+later, and clang 17 or later to link the C unit into the IR's module
+and inline across the two; with clang 15 or 16 the unit is compiled on
+its own.</p>
 <p>To build from source instead, you need Go 1.26.10:</p>
 <pre class="code">go build -o deox ./cmd/deox</pre>
 <h2 id="getting-started"><a href="#getting-started">Getting started</a></h2>
@@ -171,6 +173,7 @@ builds and runs. A few to start with:</p>
 <tr><td>[<code>mk.dx</code>](examples/mk.dx)</td><td>a parallel task runner that skips what has not changed</td></tr>
 <tr><td>[<code>sum.dx</code>](examples/sum.dx)</td><td>SHA-256 or BLAKE3 over a tree of files, by a pool of tasks</td></tr>
 <tr><td>[<code>errors.dx</code>](examples/errors.dx)</td><td>a tour of <code>?</code>, <code>or</code>, <code>wrap</code>, <code>defer</code> and <code>errdefer</code></td></tr>
+<tr><td>[<code>orbit.dx</code>](examples/orbit.dx)</td><td>a satellite's orbit and a throw, every quantity with its SI unit checked at compile time</td></tr>
 </tbody>
 </table>
 <h2 id="standard-library"><a href="#standard-library">Standard library</a></h2>
@@ -198,8 +201,9 @@ ECDSA, ECDH and X.509 use the system's libcrypto.</li>
 <li><strong>Compression and archives:</strong> gzip, zlib, zstd and lz4 both ways; xz
 and bzip2 to decompress; tar and zip.</li>
 <li><strong>Numbers:</strong> <code>math</code>, <code>math/bigint</code>, <code>math/decimal</code> for money,
-<code>math/rational</code>, <code>math/complex</code>, <code>math/random</code>, <code>tensor</code>, n-dimensional arrays of numbers, and
-<code>literal</code>, the shapes a type takes a literal in.</li>
+<code>math/rational</code>, <code>math/complex</code>, <code>math/random</code>, <code>tensor</code>, n-dimensional arrays of numbers,
+<code>units/si</code>, the SI units that numbers carry and the compiler checks
+(<code>units.name</code> says one), and <code>literal</code>, the shapes a type takes a literal in.</li>
 <li><strong>GPU:</strong> <code>gpu</code>, a Vulkan device, buffers of device memory, and a
 SPIR-V module run over them (docs/gpu.md).</li>
 </ul>

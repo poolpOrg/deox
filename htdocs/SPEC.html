@@ -1309,7 +1309,17 @@ and a call infers <code>U</code> from a <code>Vec3[m]</code> as from an <code>f6
 and may return <code>f64[U**2]</code> or <code>Vec3[U / s]</code>. Units are erased, so
 every <code>Vec3[...]</code> has the layout of a <code>Vec3</code> without units and a
 method of a type generic only in units has one instance.
-<code>std/units/si</code> is the sketch's last step.</p>
+The package <code>units/si</code> declares the SI's base units, its derived
+units with names (<code>si.N = kg * m / s**2</code>, <code>si.J</code>, <code>si.W</code>, <code>si.V</code>),
+scales (<code>si.km</code>, <code>si.g</code>, <code>si.ms</code>, <code>si.h</code>, <code>si.deg</code>) and constants
+with their units (<code>si.g0</code>, <code>si.c</code>, <code>si.G</code>). <code>units.name(x)</code> is the unit
+of <code>x</code> as a constant string, resolved at the call, which does not
+evaluate <code>x</code>: the units of the numerator and then those of the
+denominator, each in the order of their names, <code>kg*m/s**2</code>. An alias
+is its definition and a scaled unit keeps its name. It is refused on a
+number without a unit and on one whose unit has a unit parameter in
+it, since the one instance of a function generic in units has no
+unit to name. <code>deox doc</code> lists a package's units as declared.</p>
 <h3 id="34-default-arguments-and-variadic-parameters"><a href="#34-default-arguments-and-variadic-parameters">3.4 Default arguments and variadic parameters</a></h3>
 <p>Two conveniences at the call, both resolved by the compiler from the
 declaration and neither part of a function's type.</p>
@@ -2459,9 +2469,18 @@ it: the process is ending (§7.6). <code>gpu.cpu()</code> is a device that runs 
 invocations one after another on the processor, the reference a GPU's
 results are compared with. The compiler writes a kernel's SPIR-V
 (internal/gpugen) for what docs/gpu.md's steps have reached: integers
-of 32 and 64 bits, bools and control flow so far. On a Vulkan device a
-kernel beyond them is an <code>Error</code> of <code>run</code> that says what it uses and
-which step brings it, and it runs on <code>gpu.cpu()</code>.</p>
+of 32 and 64 bits, bools, <code>f32</code> and <code>f64</code>, and control flow so far. On
+a Vulkan device a kernel beyond them is an <code>Error</code> of <code>run</code> that says
+what it uses and which step brings it, and it runs on <code>gpu.cpu()</code>.</p>
+<p><strong>A kernel's floats keep §4.3 on a device</strong>, but for subnormals. <code>+ - *</code>
+round once and are never fused; <code>/</code> and <code>math.sqrt</code> are correctly
+rounded in software, since Vulkan lets a device's own be inexact, and
+<code>gpu.fast_div(a, b)</code> and <code>gpu.fast_sqrt(x)</code> are the device's own, for a
+program that asks for them by name; the rest of <code>math</code> does not run in
+a kernel on a GPU. A device may flush a subnormal operand or result to
+zero, as most do: a float kernel runs only on a device opened with
+<code>gpu.open_flushing()</code>, which accepts that, and <code>run</code> on another is an
+<code>Error</code> that says so.</p>
 <h2 id="7-errors-and-failure"><a href="#7-errors-and-failure">7. Errors and failure</a></h2>
 <p>Recoverable errors are values; bugs are panics. This section is about the
 first; panics are §7.6.</p>
@@ -3305,7 +3324,11 @@ which runs kernels (§6.5) but no SPIR-V module; <code>run(kernel, n, ...)</code
 dispatches a kernel, and <code>atomic_add</code> and its kin (<code>sub</code>, <code>min</code>, <code>max</code>,
 <code>and</code>, <code>or</code>, <code>xor</code>, <code>exchange</code>, <code>load</code>, <code>store</code>) are what a kernel's
 invocations share a <code>mut []u32</code> or <code>mut []i32</code> through, each returning
-what the element held, the arithmetic wrapping.
+what the element held, the arithmetic wrapping. <code>open_flushing</code> is the
+device <code>open</code> takes, for float kernels, accepting that it may flush
+subnormals; <code>fast_div</code> and <code>fast_sqrt</code> are the hardware's division and
+square root, and <code>div_f32</code>, <code>div_f64</code>, <code>sqrt_f32</code> and <code>sqrt_f64</code> the
+correctly rounded ones a kernel's <code>/</code> and <code>math.sqrt</code> are on a device.
 <code>term</code> is the terminal a program runs in: <code>is_terminal</code>, <code>size</code> and
 <code>set_size</code>, <code>window_changes</code> (a channel fed by SIGWINCH), <code>make_raw</code>,
 which returns a guard that owns the file, reads keys through it and

@@ -517,11 +517,36 @@ cmd/deox/testdata/dbgtypes.dx, which <code>TestGDBValues</code>,
 <code>TestGDBLLVMValues</code>, <code>TestLLDBValues</code> and <code>TestLLDBLLVM</code> see as
 <code>speed = 2.5 meter/second</code>.</p>
 </li>
-<li>**<code>std/units/si</code>, <code>units.name</code>, and a program.** The SI units, the
+<li>
+<p>**<code>std/units/si</code>, <code>units.name</code>, and a program.** The SI units, the
 constant string, <code>deox doc</code> printing units as written; a physics
 example in examples/ written with them. Test: the example's
 selftest under both backends, and its compile time against the same
-program without units.</li>
+program without units.</p>
+<p><em>Done.</em> std/units/si declares the seven base units, a radian, the
+derived units with names, scales from <code>g</code> to <code>h</code> and <code>deg</code>, and
+<code>g0</code>, <code>c</code> and <code>G</code> with their units, all <code>pub unit</code>; its tests check
+that derived units are their definitions, that scales are rescaled,
+and the constants. std/units has <code>units.name</code>, a <code>@builtin</code> the
+checker folds where it is called (<code>unitName</code> in
+internal/checker/units.go) to the unit's text as <code>UnitVec.String</code>
+writes it, compiled as that string (<code>Info.Erased</code>) without
+evaluating its argument; it refuses a number with no unit, a value
+that is not a number, and an <code>f64[U]</code>, whose function has one
+instance for every unit. <code>deox doc</code> lists a package's units,
+<code>pub unit N = kg * m / s**2</code>, in its text and HTML (<code>Package.Units</code>
+in internal/doc). examples/orbit.dx integrates the ISS's orbit for
+one period and a throw at 45 degrees with a <code>Vec2[U: unit]</code>, a
+method generic in a second unit, <code>mul[V: unit](k: f64[V]) -&gt;
+Vec2[U * V]</code>, rescales and <code>units.name</code>. Tested by its selftest under
+both backends in <code>TestPrograms</code> and <code>TestLLVMBackend</code>; by
+internal/cgen/testdata/orbit_plain.dx, the same program without
+units, which prints the same; by <code>TestUnitsCompileTime</code>, which holds
+the example's compile time to that of its twin, about 110 ms against
+106 ms here; and by err/unitname.dx for the refusals. In a value,
+<code>**</code> is a power of the number, so an exponent is written
+<code>s * s</code> there and <code>s**2</code> in a type.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

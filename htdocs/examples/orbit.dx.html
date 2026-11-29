@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/orbit.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>orbit.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="orbit.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// orbit: a satellite around the Earth and a stone thrown on it, with
+// the unit of every quantity checked by the compiler (docs/units.md).
+//
+//   orbit               the ISS's orbit, then a throw at 45 degrees
+//   orbit selftest      the same, which the tests compare
+//
+// Positions are in metres, velocities in metres per second and
+// accelerations in metres per second squared, and the compiler holds
+// each to its unit: adding a velocity to a position, or forgetting the
+// time step that turns one into the other, is a compile error, and the
+// error says by how much the units differ. Units are erased before code
+// generation, so the program runs as fast as the same one without them.
+//
+// The orbit is integrated with velocity Verlet, one second a step, for
+// one period, and the satellite comes back to where it started; the
+// throw is integrated a millisecond a step and agrees with the formula.
+import "math"
+import "os"
+import "units"
+import "units/si"
+
+// The Earth's standard gravitational parameter, G times its mass.
+let gm: f64[si.m**3 / si.s**2] = 3.986004418e14
+// The Earth's mean radius.
+let radius: f64[si.km] = 6371.0
+
+// A vector in the plane, of one unit in both coordinates.
+struct Vec2[U: unit] {
+    x: f64[U]
+    y: f64[U]
+}
+
+fn (a: Vec2[U]) add(b: Vec2[U]) -&gt; Vec2[U] {
+    return Vec2[U]{ x: a.x + b.x, y: a.y + b.y }
+}
+
+fn (a: Vec2[U]) sub(b: Vec2[U]) -&gt; Vec2[U] {
+    return Vec2[U]{ x: a.x - b.x, y: a.y - b.y }
+}
+
+// The vector times a quantity: a velocity times a time is a distance.
+fn (a: Vec2[U]) mul[V: unit](k: f64[V]) -&gt; Vec2[U * V] {
+    return Vec2[U * V]{ x: a.x * k, y: a.y * k }
+}
+
+fn (a: Vec2[U]) dot(b: Vec2[U]) -&gt; f64[U**2] {
+    return a.x * b.x + a.y * b.y
+}
+
+fn (a: Vec2[U]) norm() -&gt; f64[U] {
+    return math.sqrt(a.dot(a))
+}
+
+// The acceleration of gravity at r, from the Earth's centre.
+fn gravity(r: Vec2[si.m]) -&gt; Vec2[si.m / (si.s * si.s)] {
+    let d = r.norm()
+    return r.mul(-gm / (d * d * d))
+}
+
+// The energy of a kilogram at r moving at v: kinetic and potential.
+fn energy(r: Vec2[si.m], v: Vec2[si.m / si.s]) -&gt; f64[si.J / si.kg] {
+    return 0.5 * v.dot(v) - gm / r.norm()
+}
+
+// One step of velocity Verlet: where a body at r moving at v is after
+// dt, and how fast it moves then.
+fn step(r: Vec2[si.m], v: Vec2[si.m / si.s], dt: f64[si.s]) -&gt; (Vec2[si.m], Vec2[si.m / si.s]) {
+    let a = gravity(r)
+    let next = r.add(v.mul(dt)).add(a.mul(0.5 * dt * dt))
+    return (next, v.add(a.add(gravity(next)).mul(0.5 * dt)))
+}
+
+fn orbit(altitude: f64[si.km]) {
+    let r0: f64[si.m] = f64[si.m].rescale(radius + altitude)
+    // A circular orbit: the speed whose centripetal acceleration is gravity.
+    let speed: f64[si.m / si.s] = math.sqrt(gm / r0)
+    let period: f64[si.s] = 2.0 * math.pi * math.sqrt(r0 * r0 * r0 / gm)
+    let dt: f64[si.s] = 1.0
+    let mut r = Vec2[si.m]{ x: r0, y: 0.0 }
+    let mut v = Vec2[si.m / si.s]{ x: 0.0, y: speed }
+    let start = r
+    let e0 = energy(r, v)
+    let steps = (period / dt) as int
+    let mut wobble: f64[si.m] = 0.0
+    for i in 0..steps + 1 {
+        // The last step is what is left of the period.
+        let h = if i &lt; steps { dt } else { period - (steps as f64) * dt }
+        let (nr, nv) = step(r, v, h)
+        r = nr
+        v = nv
+        let off = r.norm() - r0
+        if off &gt; wobble || -off &gt; wobble {
+            wobble = if off &lt; 0.0 { -off } else { off }
+        }
+    }
+    let back: f64[si.m] = r.sub(start).norm()
+    let drift = (energy(r, v) - e0) / e0
+    let minutes: f64[si.min] = f64[si.min].rescale(period)
+    print(f"orbit at {altitude:.0f} {units.name(altitude)}: {speed:.1f} {units.name(speed)}, once every {minutes:.2f} {units.name(minutes)}")
+    print(f"  after {steps + 1} steps: back within {back:.1f} {units.name(back)} of the start, never more than {wobble:.1f} {units.name(wobble)} off the circle")
+    let kept = if math.abs(drift) &lt; 1e-9 { "kept to a part in a billion" } else { f"drifted by {drift:.1e}" }
+    print(f"  energy {e0:.4e} {units.name(e0)}, {kept}")
+}
+
+fn throw(speed: f64[si.m / si.s], angle: f64[si.deg]) {
+    let theta: f64[si.rad] = f64[si.rad].rescale(angle)
+    let v0 = Vec2[si.m / si.s]{ x: speed * math.cos(theta as f64), y: speed * math.sin(theta as f64) }
+    let down = Vec2[si.m / (si.s * si.s)]{ x: 0.0, y: -si.g0 }
+    let dt: f64[si.ms] = 1.0
+    let step: f64[si.s] = f64[si.s].rescale(dt)
+    let mut r = Vec2[si.m]{ x: 0.0, y: 0.0 }
+    let mut v = v0
+    let mut top: f64[si.m] = 0.0
+    let mut flight: f64[si.s] = 0.0
+    while r.y &gt;= 0.0 {
+        r = r.add(v.mul(step)).add(down.mul(0.5 * step * step))
+        v = v.add(down.mul(step))
+        flight += step
+        if r.y &gt; top {
+            top = r.y
+        }
+    }
+    // Drag left out, the range is v**2 sin(2 theta) / g.
+    let formula: f64[si.m] = speed * speed * math.sin(2.0 * (theta as f64)) / si.g0
+    print(f"throw at {speed:.0f} {units.name(speed)}, {angle:.0f} {units.name(angle)}: lands {r.x:.2f} {units.name(r.x)} away after {flight:.3f} {units.name(flight)}, {top:.2f} {units.name(top)} at the top")
+    print(f"  the formula says {formula:.2f} {units.name(formula)}")
+}
+
+fn main() {
+    let args = os.args()
+    if args.len() &gt; 2 || (args.len() == 2 &amp;&amp; (args.get(1) or "") != "selftest") {
+        eprint("usage: orbit [selftest]")
+        os.exit(2)
+    }
+    orbit(408.0 * si.km)
+    throw(20.0 * si.m / si.s, 45.0 * si.deg)
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

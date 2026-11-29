@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>units/si · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package si</h1>
+<p><code>import &quot;units/si&quot;</code></p>
+<p>The International System of Units (docs/units.md): the seven base
+units, the derived units with names of their own, and the scales and
+units outside the system that programs use most.</p>
+<pre><code>import &#34;units/si&#34;
+
+fn kinetic(mass: f64[si.kg], v: f64[si.m / si.s]) -&gt; f64[si.J] {
+    return 0.5 * mass * v * v
+}</code></pre>
+<p>A unit is a compile-time symbol: f64[si.m] is a double at run time,
+and the names cost nothing in the program that uses them. A scaled
+unit, km or h, is a unit of its own, and changing scale is written,
+f64[si.m].rescale(d), never done behind the program&#39;s back.</p>
+<p>The names are short, as the SI writes them: m, s, g. A local of the
+same name hides one, so a program written with these names writes
+them si.m, as the examples here do.</p>
+<p>Temperatures are in kelvin only: a degree Celsius is a kelvin moved
+by 273.15, and a unit here is a scale, never an offset.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#m"><code>pub unit m</code></a></li>
+<li><a href="#kg"><code>pub unit kg</code></a></li>
+<li><a href="#s"><code>pub unit s</code></a></li>
+<li><a href="#A"><code>pub unit A</code></a></li>
+<li><a href="#K"><code>pub unit K</code></a></li>
+<li><a href="#mol"><code>pub unit mol</code></a></li>
+<li><a href="#cd"><code>pub unit cd</code></a></li>
+<li><a href="#rad"><code>pub unit rad</code></a></li>
+<li><a href="#Hz"><code>pub unit Hz = 1 / s</code></a></li>
+<li><a href="#N"><code>pub unit N = kg * m / s**2</code></a></li>
+<li><a href="#Pa"><code>pub unit Pa = N / m**2</code></a></li>
+<li><a href="#J"><code>pub unit J = N * m</code></a></li>
+<li><a href="#W"><code>pub unit W = J / s</code></a></li>
+<li><a href="#C"><code>pub unit C = A * s</code></a></li>
+<li><a href="#V"><code>pub unit V = W / A</code></a></li>
+<li><a href="#ohm"><code>pub unit ohm = V / A</code></a></li>
+<li><a href="#F"><code>pub unit F = C / V</code></a></li>
+<li><a href="#T"><code>pub unit T = V * s / m**2</code></a></li>
+<li><a href="#g"><code>pub unit g = kg / 1000</code></a></li>
+<li><a href="#km"><code>pub unit km = 1000 * m</code></a></li>
+<li><a href="#cm"><code>pub unit cm = m / 100</code></a></li>
+<li><a href="#mm"><code>pub unit mm = m / 1000</code></a></li>
+<li><a href="#ms"><code>pub unit ms = s / 1000</code></a></li>
+<li><a href="#us"><code>pub unit us = s / 1000000</code></a></li>
+<li><a href="#ns"><code>pub unit ns = s / 1000000000</code></a></li>
+<li><a href="#min"><code>pub unit min = 60 * s</code></a></li>
+<li><a href="#h"><code>pub unit h = 3600 * s</code></a></li>
+<li><a href="#kJ"><code>pub unit kJ = 1000 * J</code></a></li>
+<li><a href="#kW"><code>pub unit kW = 1000 * W</code></a></li>
+<li><a href="#deg"><code>pub unit deg = (math.pi / 180.0) * rad</code></a></li>
+<li><a href="#g0"><code>pub let g0: f64[m / s**2] = 9.80665</code></a></li>
+<li><a href="#c"><code>pub let c: f64[m / s] = 299792458.0</code></a></li>
+<li><a href="#G"><code>pub let G: f64[m**3 / (kg * s**2)] = 6.6743e-11</code></a></li>
+</ul>
+<h2>Units</h2>
+<h3 id="m"><a href="#m">unit m</a></h3>
+<pre>pub unit m</pre>
+<p>The metre, of length.</p>
+<h3 id="kg"><a href="#kg">unit kg</a></h3>
+<pre>pub unit kg</pre>
+<p>The kilogram, of mass.</p>
+<h3 id="s"><a href="#s">unit s</a></h3>
+<pre>pub unit s</pre>
+<p>The second, of time.</p>
+<h3 id="A"><a href="#A">unit A</a></h3>
+<pre>pub unit A</pre>
+<p>The ampere, of electric current.</p>
+<h3 id="K"><a href="#K">unit K</a></h3>
+<pre>pub unit K</pre>
+<p>The kelvin, of thermodynamic temperature.</p>
+<h3 id="mol"><a href="#mol">unit mol</a></h3>
+<pre>pub unit mol</pre>
+<p>The mole, of amount of substance.</p>
+<h3 id="cd"><a href="#cd">unit cd</a></h3>
+<pre>pub unit cd</pre>
+<p>The candela, of luminous intensity.</p>
+<h3 id="rad"><a href="#rad">unit rad</a></h3>
+<pre>pub unit rad</pre>
+<p>The radian, of plane angle: a metre per metre, which is no unit, so
+it is a base unit here, for an angle to be told from a ratio.</p>
+<h3 id="Hz"><a href="#Hz">unit Hz</a></h3>
+<pre>pub unit Hz = 1 / s</pre>
+<p>The hertz, of frequency: one per second.</p>
+<h3 id="N"><a href="#N">unit N</a></h3>
+<pre>pub unit N = kg * m / s**2</pre>
+<p>The newton, of force.</p>
+<h3 id="Pa"><a href="#Pa">unit Pa</a></h3>
+<pre>pub unit Pa = N / m**2</pre>
+<p>The pascal, of pressure.</p>
+<h3 id="J"><a href="#J">unit J</a></h3>
+<pre>pub unit J = N * m</pre>
+<p>The joule, of energy.</p>
+<h3 id="W"><a href="#W">unit W</a></h3>
+<pre>pub unit W = J / s</pre>
+<p>The watt, of power.</p>
+<h3 id="C"><a href="#C">unit C</a></h3>
+<pre>pub unit C = A * s</pre>
+<p>The coulomb, of electric charge.</p>
+<h3 id="V"><a href="#V">unit V</a></h3>
+<pre>pub unit V = W / A</pre>
+<p>The volt, of electric potential.</p>
+<h3 id="ohm"><a href="#ohm">unit ohm</a></h3>
+<pre>pub unit ohm = V / A</pre>
+<p>The ohm, of electric resistance.</p>
+<h3 id="F"><a href="#F">unit F</a></h3>
+<pre>pub unit F = C / V</pre>
+<p>The farad, of capacitance.</p>
+<h3 id="T"><a href="#T">unit T</a></h3>
+<pre>pub unit T = V * s / m**2</pre>
+<p>The tesla, of magnetic flux density.</p>
+<h3 id="g"><a href="#g">unit g</a></h3>
+<pre>pub unit g = kg / 1000</pre>
+<p>The gram, a thousandth of a kilogram.</p>
+<h3 id="km"><a href="#km">unit km</a></h3>
+<pre>pub unit km = 1000 * m</pre>
+<p>The kilometre.</p>
+<h3 id="cm"><a href="#cm">unit cm</a></h3>
+<pre>pub unit cm = m / 100</pre>
+<p>The centimetre.</p>
+<h3 id="mm"><a href="#mm">unit mm</a></h3>
+<pre>pub unit mm = m / 1000</pre>
+<p>The millimetre.</p>
+<h3 id="ms"><a href="#ms">unit ms</a></h3>
+<pre>pub unit ms = s / 1000</pre>
+<p>The millisecond.</p>
+<h3 id="us"><a href="#us">unit us</a></h3>
+<pre>pub unit us = s / 1000000</pre>
+<p>The microsecond.</p>
+<h3 id="ns"><a href="#ns">unit ns</a></h3>
+<pre>pub unit ns = s / 1000000000</pre>
+<p>The nanosecond.</p>
+<h3 id="min"><a href="#min">unit min</a></h3>
+<pre>pub unit min = 60 * s</pre>
+<p>The minute.</p>
+<h3 id="h"><a href="#h">unit h</a></h3>
+<pre>pub unit h = 3600 * s</pre>
+<p>The hour.</p>
+<h3 id="kJ"><a href="#kJ">unit kJ</a></h3>
+<pre>pub unit kJ = 1000 * J</pre>
+<p>The kilojoule.</p>
+<h3 id="kW"><a href="#kW">unit kW</a></h3>
+<pre>pub unit kW = 1000 * W</pre>
+<p>The kilowatt.</p>
+<h3 id="deg"><a href="#deg">unit deg</a></h3>
+<pre>pub unit deg = (math.pi / 180.0) * rad</pre>
+<p>The degree of arc, π/180 of a radian.</p>
+<h2>Constants</h2>
+<h3 id="g0"><a href="#g0">let g0</a></h3>
+<pre>pub let g0: f64[m / s**2] = 9.80665</pre>
+<p>The standard gravity at the Earth&#39;s surface.</p>
+<h3 id="c"><a href="#c">let c</a></h3>
+<pre>pub let c: f64[m / s] = 299792458.0</pre>
+<p>The speed of light in vacuum.</p>
+<h3 id="G"><a href="#G">let G</a></h3>
+<pre>pub let G: f64[m**3 / (kg * s**2)] = 6.6743e-11</pre>
+<p>The Newtonian constant of gravitation.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

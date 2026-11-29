@@ -75,8 +75,11 @@ device that computes, gets an Error that says which.</p>
 <ul class="index">
 <li><a href="#devices"><code>pub fn devices() -&gt; Result[List[string], Error]</code></a></li>
 <li><a href="#open"><code>pub fn open() -&gt; Result[Device, Error]</code></a></li>
+<li><a href="#open_flushing"><code>pub fn open_flushing() -&gt; Result[Device, Error]</code></a></li>
 <li><a href="#open_named"><code>pub fn open_named(name: string) -&gt; Result[Device, Error]</code></a></li>
 <li><a href="#cpu"><code>pub fn cpu() -&gt; Device</code></a></li>
+<li><a href="#fast_div"><code>pub fn fast_div[T: float](a: T, b: T) -&gt; T</code></a></li>
+<li><a href="#fast_sqrt"><code>pub fn fast_sqrt[T: float](x: T) -&gt; T</code></a></li>
 <li><a href="#atomic_add"><code>pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
 <li><a href="#atomic_sub"><code>pub fn atomic_sub[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
 <li><a href="#atomic_min"><code>pub fn atomic_min[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
@@ -87,6 +90,10 @@ device that computes, gets an Error that says which.</p>
 <li><a href="#atomic_exchange"><code>pub fn atomic_exchange[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
 <li><a href="#atomic_load"><code>pub fn atomic_load[T: numeric](xs: mut []T, k: size) -&gt; T</code></a></li>
 <li><a href="#atomic_store"><code>pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)</code></a></li>
+<li><a href="#div_f32"><code>pub fn div_f32(x: f32, y: f32) -&gt; f32</code></a></li>
+<li><a href="#div_f64"><code>pub fn div_f64(x: f64, y: f64) -&gt; f64</code></a></li>
+<li><a href="#sqrt_f32"><code>pub fn sqrt_f32(x: f32) -&gt; f32</code></a></li>
+<li><a href="#sqrt_f64"><code>pub fn sqrt_f64(x: f64) -&gt; f64</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -120,6 +127,14 @@ device that computes, gets an Error that says which.</p>
 <pre>pub fn open() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Device">Device</a>, <a href="#Error">Error</a>]</pre>
 <p>The first discrete GPU, then the first integrated one, then any
 device with a compute queue.</p>
+<h3 id="open_flushing"><a href="#open_flushing">fn open_flushing</a></h3>
+<pre>pub fn open_flushing() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Device">Device</a>, <a href="#Error">Error</a>]</pre>
+<p>The device open takes, for kernels that compute on floats, which
+accepts that it may flush a subnormal float to zero, in an operand
+or a result, as many GPUs do, Mesa&#39;s lavapipe among them: SPEC §4.3
+gives a float one result on every target, and a subnormal is where
+such a device&#39;s differs. Without it a Vulkan device runs no float
+kernel (docs/gpu.md).</p>
 <h3 id="open_named"><a href="#open_named">fn open_named</a></h3>
 <pre>pub fn open_named(name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Device">Device</a>, <a href="#Error">Error</a>]</pre>
 <p>The device of that name, as devices() lists it.</p>
@@ -129,6 +144,18 @@ device with a compute queue.</p>
 indices, one invocation after another, and its buffers are host
 memory. It is what a GPU&#39;s results are compared with, and what a
 program falls back to without one. It runs no SPIR-V module.</p>
+<h3 id="fast_div"><a href="#fast_div">fn fast_div</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn fast_div[T: float](a: T, b: T) -&gt; T</pre>
+<p>a / b as the device divides: on a Vulkan device within the 2.5 ULP
+Vulkan allows, faster than a kernel&#39;s /, which is correctly rounded
+there; on the processor, a / b. T is f32 or f64.</p>
+<h3 id="fast_sqrt"><a href="#fast_sqrt">fn fast_sqrt</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn fast_sqrt[T: float](x: T) -&gt; T</pre>
+<p>The square root of x as the device takes it: on a Vulkan device
+what its driver makes it, faster than math.sqrt, which is correctly
+rounded there; on the processor, math.sqrt(x). T is f32 or f64.</p>
 <h3 id="atomic_add"><a href="#atomic_add">fn atomic_add</a></h3>
 <pre>@noalloc @noblock
 pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
@@ -169,6 +196,18 @@ pub fn atomic_load[T: numeric](xs: mut []T, k: size) -&gt; T</pre>
 <pre>@noalloc @noblock
 pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)</pre>
 <p>v into xs[k].</p>
+<h3 id="div_f32"><a href="#div_f32">fn div_f32</a></h3>
+<pre>pub fn div_f32(x: f32, y: f32) -&gt; f32</pre>
+<p>x / y of f32s, rounded to nearest, ties to even.</p>
+<h3 id="div_f64"><a href="#div_f64">fn div_f64</a></h3>
+<pre>pub fn div_f64(x: f64, y: f64) -&gt; f64</pre>
+<p>x / y of f64s, rounded to nearest, ties to even.</p>
+<h3 id="sqrt_f32"><a href="#sqrt_f32">fn sqrt_f32</a></h3>
+<pre>pub fn sqrt_f32(x: f32) -&gt; f32</pre>
+<p>The square root of an f32, rounded to nearest, ties to even.</p>
+<h3 id="sqrt_f64"><a href="#sqrt_f64">fn sqrt_f64</a></h3>
+<pre>pub fn sqrt_f64(x: f64) -&gt; f64</pre>
+<p>The square root of an f64, rounded to nearest, ties to even.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
