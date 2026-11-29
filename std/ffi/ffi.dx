@@ -25,6 +25,9 @@ pub type c_uint = u32
 pub type c_longlong = i64
 /// C's `unsigned long long`: 64 bits.
 pub type c_ulonglong = u64
+/// C's `time_t`: 64 bits on every target, Windows and wasm32 included
+/// (32-bit Linux is built with _TIME_BITS=64), where a c_long is not.
+pub type c_time_t = i64
 /// C's `float`.
 pub type c_float = f32
 /// C's `double`.
