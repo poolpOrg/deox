@@ -1961,6 +1961,19 @@ unless the word holds a slash. A literal is lowered to calls of
 <code>process.command</code> and <code>process.pipeline</code>, so it may stand wherever
 their results may, a package-level <code>let</code> included, and it is a use of
 the <code>process</code> capability where its pipeline is run.</p>
+<p>The program started may itself hand an argument to a shell: <code>sh -c</code>
+(and <code>bash</code>, <code>dash</code>, <code>zsh</code>, <code>ksh</code>, <code>mksh</code>, <code>ash</code>, with <code>-c</code> alone or in
+a cluster such as <code>-ec</code>) runs the word after it as a script, and <code>ssh</code>
+joins the words after its host into a command line the remote shell
+splits. An interpolation into that script, or into a word after the
+host of <code>ssh</code>, is a warning (§10) that names <code>process.quote(x)</code>, which
+quotes for a POSIX shell. A shell or <code>ssh</code> is found wherever it
+stands in a stage, after <code>sudo</code> or <code>docker exec</code> too; an option of
+<code>ssh</code> that takes a value is skipped with it. There is no warning when
+each value interpolated there is a call of <code>process.quote</code>, directly
+or as an interpolation of an f-string all of whose interpolations
+are, nor for the host itself, nor for the words after a script, which
+the shell gives it as <code>$0</code>, <code>$1</code>, and so on.</p>
 <h2 id="6-concurrency"><a href="#6-concurrency">6. Concurrency</a></h2>
 <h3 id="61-tasks"><a href="#61-tasks">6.1 Tasks</a></h3>
 <p>Lightweight tasks in the goroutine sense: cheap to spawn, multiplexed over OS
@@ -4408,6 +4421,17 @@ nothing, then writes the files of that package and no other; <code>-n</code>
 lists the fixes and <code>-d</code> prints a diff, both exiting 1 when there is
 one. A fix that is a choice, the arms a match lacks, is only offered
 by the language server.</li>
+<li><strong>Warnings.</strong> The checker reports errors, which stop the build, and
+warnings, which do not: what may be a mistake but is not one in
+every program. They are in <code>Info.Warnings</code>, and <code>deox check</code>,
+<code>deox build</code> and <code>deox run</code> print each as <code>FILE:LINE:COL: warning:
+MESSAGE</code> on standard error, before any error, and exit as they would
+without it; the language server sends each as a diagnostic of
+severity Warning. A warning is silenced by writing what it asks
+for, not by a flag or an attribute. <code>deox run</code> of a script it has
+cached runs the executable without checking it again, so it prints
+no warning. The only warning so far is a command literal's
+interpolation into a shell within (§5.4).</li>
 <li><strong>Documentation</strong> (<code>internal/doc</code>, <code>deox doc</code>) is generated from
 source: the <code>///</code> comments and the package overview of SYNTAX §2, and
 every exported declaration printed as source. <code>deox doc PATH</code> prints

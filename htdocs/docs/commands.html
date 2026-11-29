@@ -34,10 +34,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>commands.md</b></nav>
 <main>
 <h1 id="commands-as-literals-a-design-sketch"><a href="#commands-as-literals-a-design-sketch">Commands as literals: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
-built", streams and pipelines in the library, the literal, script
-mode, the script cache and reaping without polling, are done; step 6,
-the lint, is not. It is written to find out whether deoxlang can
+<p>Status: built. The six steps of "How it would be built", streams
+and pipelines in the library, the literal, script mode, the script
+cache, reaping without polling and the lint for shells within, are
+done; what is left is under "Open questions". It is written to find out whether deoxlang can
 replace a shell script for the work shell scripts are used for,
 running other programs and wiring them together, with shell injection
 impossible by construction and a failed command an error that <code>?</code> can
@@ -505,7 +505,32 @@ wait gets its child's status. <code>bench/reap/reap.dx</code> runs <code>true</c
 thousand times; bench/RESULTS.md has the figures before and after.</li>
 <li><strong>The lint for shells within.</strong> The warning of the section above,
 and <code>process.quote</code>. Test: the warning for <code>sh -c {x}</code> and <code>ssh {h}
-{x}</code>, none for <code>sh -c 'echo hi'</code>.</li>
+{x}</code>, none for <code>sh -c 'echo hi'</code>.
+<em>Done.</em> This is the compiler's first warning, and with it the
+class: <code>Info.Warnings</code>, printed by <code>deox check</code>, <code>build</code> and <code>run</code>
+as <code>FILE:LINE:COL: warning: ...</code> without failing them, and a
+diagnostic of severity Warning in the language server (SPEC §10).
+internal/checker/cmdlint.go looks through each stage for a shell,
+<code>sh</code>, <code>bash</code>, <code>dash</code>, <code>zsh</code>, <code>ksh</code>, <code>mksh</code> or <code>ash</code> by the last
+element of its path, and takes the word after <code>-c</code> or a cluster
+holding <code>c</code> as the script; for <code>ssh</code> it skips the options, with the
+value of those that take one, then the host, and takes every word
+after it. An interpolation in such a word is the warning, which
+names <code>process.quote</code> with the interpolation as written, unless
+it is a call of <code>process.quote</code> or an f-string whose
+interpolations all are. <code>process.quote</code> is deoxlang in process.dx:
+the value in single quotes, each <code>'</code> in it written <code>'\''</code>. Tests:
+<code>TestCmdShellLint</code> (internal/checker) has the warning and its
+position for <code>sh -c {x}</code>, <code>bash -ec</code>, <code>sudo -u app sh -c</code>, <code>ssh {h}
+{x}</code> and a spread after <code>ssh -p 2222 -o ...</code>, and none for <code>sh -c
+'echo hi'</code>, the arguments after a script, a quoted value alone or
+in an f-string, the host, <code>echo sh {x}</code> and <code>grep -c {x}</code>;
+<code>TestCmdShellWarning</code> (cmd/deox) runs <code>deox check</code> and <code>deox run</code>
+on one, which print it and succeed; <code>TestDiagnostics</code>
+(internal/lsp) has it as a warning at the interpolation;
+<code>quote_is_read_back_by_a_shell_as_it_is</code> (posix_test.dx) passes
+fifteen values, quotes, <code>$</code>, backquotes, newlines and an empty one
+among them, through <code>sh -c "printf %s ..."</code> and gets each back.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
