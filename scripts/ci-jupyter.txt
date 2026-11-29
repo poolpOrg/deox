@@ -1,0 +1,5 @@
+# The Python modules TestJupyter (cmd/deox) drives the deoxlang kernel
+# with (editors/jupyter). CI installs them into a virtual environment
+# that it keeps until this file changes.
+jupyter_client==8.6.3
+ipykernel==6.29.5

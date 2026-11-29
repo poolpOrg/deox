@@ -153,6 +153,11 @@ type Checker struct {
 	// is held to spawn's rules but is a closure value, whose environment
 	// drops its captures, so its body may not consume them.
 	startingTask bool
+	// startScope is the scope, bound by a with of the function being
+	// checked, whose start the closure being checked is passed to, and
+	// startInLoop whether that start is in a loop inside the with.
+	startScope  *types.Var
+	startInLoop bool
 	// calleeSel is the selector being checked as the callee of a call:
 	// there a method is looked for before a field of the same name.
 	calleeSel *ast.SelectorExpr
@@ -544,7 +549,7 @@ func (c *Checker) declareUniverse() {
 		_ = k
 		c.universe.Insert(b.Name, tn)
 	}
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "ring", "field", "formattable"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
 		n.SetUnderlying(&types.Interface{Marker: marker})
@@ -960,13 +965,6 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			fo.Pkg = p.Package
 			fo.Pub = d.Pub
 			fo.Extern = d.Extern
-			if d.Extern == "c" && c.cfg.Target.IsWasm() {
-				// ffi's C types are the 64-bit systems' (c_size_t is size),
-				// and wasm32's C is 32-bit: a call would pass the wrong
-				// widths.
-				c.file = f.Name
-				c.errorf(d.At, "%s is a C function, and calling C from %s is not supported yet", d.Name, c.cfg.Target)
-			}
 			fo.Builtin = hasAttr(d.Attrs, "builtin")
 			if d.Receiver == nil && d.Owner == nil {
 				c.declare(p.Scope, d.Name, fo, d.At)
@@ -1420,7 +1418,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			} else {
 				sig.Recv = &types.Param{Mode: ast.Borrow}
 			}
-			it.Methods = append(it.Methods, &types.Method{Name: m.Name, Sig: sig})
+			it.Methods = append(it.Methods, &types.Method{Name: m.Name, Sig: sig, Effects: uint8(DeclaredEffects(m.Attrs))})
 		}
 		if p.Name == "prelude" {
 			switch d.Name {
@@ -2326,6 +2324,14 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			sat = true
 		case "formattable":
 			sat = c.formattable(t)
+		case "noblock", "noalloc", "nopanic", "realtime":
+			// What the type's own operations do is checked where the
+			// instance is made (effects.go, instantiation); here only
+			// what its type says.
+			if why := effectMarkerType(t, it.Marker); why != "" {
+				return why, false
+			}
+			sat = true
 		}
 		if !sat {
 			return "it is not " + it.Marker, false

@@ -44,15 +44,12 @@ func (c *Checker) checkSimdShape(t types.Type, pos token.Pos) bool {
 		return true
 	}
 	name := n.Obj.Name()
-	if lt, ok := n.Args[0].(*types.Basic); ok && lt.IsHalf() {
-		c.errorf(pos, "%s is not a lane type yet (docs/f16.md, step 3): write %s[f32, %s] and convert each lane, x as f32", lt, name, n.Args[1])
-		return false
-	} else if ok && !types.IsLaneType(lt) {
-		c.errorf(pos, "%s is not a lane type: a lane is i8 to i64, u8 to u64, f32 or f64; write %s[%s, %s]", lt, name, laneInstead(lt), n.Args[1])
+	if lt, ok := n.Args[0].(*types.Basic); ok && !types.IsLaneType(lt) {
+		c.errorf(pos, "%s is not a lane type: a lane is i8 to i64, u8 to u64, f16, bf16, f32 or f64; write %s[%s, %s]", lt, name, laneInstead(lt), n.Args[1])
 		return false
 	} else if !ok {
 		if _, isParam := n.Args[0].(*types.TypeParam); !isParam {
-			c.errorf(pos, "%s is not a lane type: a lane is i8 to i64, u8 to u64, f32 or f64", n.Args[0])
+			c.errorf(pos, "%s is not a lane type: a lane is i8 to i64, u8 to u64, f16, bf16, f32 or f64", n.Args[0])
 			return false
 		}
 	}
@@ -340,6 +337,11 @@ func (c *Checker) checkSimdCall(e *ast.CallExpr) {
 				to = "f32"
 			}
 			c.errorf(e.At, "%s is for float lanes, and %s's are integers; convert first, x as Simd[%s, %d]", name, vt, to, n)
+		} else if name == "fma" && lane.IsHalf() {
+			// x * y + z rounded to f32 and then to 16 bits rounds twice
+			// (docs/f16.md, open questions).
+			_, n, _ := types.SimdShape(vt)
+			c.errorf(e.At, "%s has no fma, which would round twice in %s (docs/f16.md, open questions); write a * b + c, which rounds each step, or compute in Simd[f32, %d]", vt, lane, n)
 		}
 		return
 	case "abs":
@@ -410,11 +412,14 @@ func simdLaneOp(name string) bool {
 // they are floats.
 func simdBits(t types.Type) (types.Type, bool) {
 	lane, n, ok := types.SimdShape(t)
-	if !ok || !lane.IsFloat() || lane.IsHalf() {
+	if !ok || !lane.IsFloat() {
 		return nil, false
 	}
 	word := types.Typ[types.U64]
-	if lane.Kind == types.F32 {
+	switch {
+	case lane.IsHalf():
+		word = types.Typ[types.U16]
+	case lane.Kind == types.F32:
 		word = types.Typ[types.U32]
 	}
 	return t.(*types.Named).Origin().Instantiate([]types.Type{word, &types.ConstValue{Val: n}}), true
@@ -434,7 +439,7 @@ func (c *Checker) simdLaneCall(callee *operand, e *ast.CallExpr) *operand {
 	if name == "to_bits" {
 		bits, ok := simdBits(t)
 		if !ok && simdLane(t) == nil {
-			c.errorf(e.At, "to_bits gives the encodings of float lanes, and %s's are a type parameter's; call it where the lanes are f32 or f64", t)
+			c.errorf(e.At, "to_bits gives the encodings of float lanes, and %s's are a type parameter's; call it where the lanes are floats", t)
 			c.checkArgs(e)
 			return c.invalidOp(e.At)
 		}

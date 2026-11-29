@@ -436,3 +436,19 @@ func CtOp(fn *types.Func) string {
 	}
 	return ""
 }
+
+// secretVoid refuses ffi.as_void of a pointer to what holds secrets: C
+// reads a *c_void as plain bytes, and the pointer would let them out
+// with no declassify to find. A foreign function that takes secrets
+// says so in its signature.
+func (c *Checker) secretVoid(fn *types.Func, sig *types.Signature, e *ast.CallExpr) bool {
+	if fn == nil || !fn.Builtin || fn.Pkg == nil || fn.Pkg.Path != "ffi" || fn.Name() != "as_void" || sig == nil || len(sig.Params) != 1 || len(e.Args) != 1 {
+		return false
+	}
+	p, ok := sig.Params[0].Type.(*types.Ptr)
+	if !ok || !types.HoldsSecret(p.Elem) {
+		return false
+	}
+	c.errorf(e.At, "ffi.as_void(%s) makes the %s it points at readable as plain bytes; declare the C function with a %s parameter, which C is trusted with as its signature is, or declassify the values first, where they are meant to be seen", secretText(e.Args[0].Value), p.Elem, p)
+	return true
+}

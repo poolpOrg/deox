@@ -1,0 +1,53 @@
+// What the kernels on the CPU's SHA-256 instructions share
+// (sha256_amd64.dx, sha256_arm64.dx; docs/hwcrypto.md): the round
+// constants four at a time, and the message words of a block.
+import "encoding/binary"
+
+// The 64 round constants (FIPS 180-4, 4.2.2).
+let k: [64]u32 = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]
+
+fn quads() -> [16]Simd[u32, 4] {
+    let mut q = [16]Simd[u32, 4]{}
+    for i in 0..16 as size {
+        q[i] = [k[4 * i], k[4 * i + 1], k[4 * i + 2], k[4 * i + 3]]
+    }
+    return q
+}
+
+// The constants of rounds 4i to 4i + 3, lane j round 4i + j.
+let k4: [16]Simd[u32, 4] = quads()
+
+// Message words at to at + 3 of the bytes from p, big-endian.
+fn load4(data: string, p: size) -> Simd[u32, 4] {
+    return [
+        binary.u32_be(data, p),
+        binary.u32_be(data, p + 4),
+        binary.u32_be(data, p + 8),
+        binary.u32_be(data, p + 12),
+    ]
+}
+
+// The same of a block's sixteen words.
+fn quad(m: [16]u32, i: size) -> Simd[u32, 4] {
+    return [m[4 * i], m[4 * i + 1], m[4 * i + 2], m[4 * i + 3]]
+}
+
+// blocks folds the n blocks from data[at] into st with the portable
+// compression: what the kernels are held to.
+fn blocks(st: mut [8]u32, data: string, at: size, n: size) {
+    for b in 0..n {
+        let p = at + 64 * b
+        let mut m = [16]u32{}
+        for i in 0..16 as size { m[i] = binary.u32_be(data, p + 4 * i) }
+        compress(&st, m)
+    }
+}

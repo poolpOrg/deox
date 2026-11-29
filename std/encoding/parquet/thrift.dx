@@ -1,0 +1,195 @@
+// Thrift's compact protocol, read into a tree, for the footer and the
+// page headers. The reader is bounded: it nests at most max_depth
+// structs and lists deep, no list claims more elements than bytes are
+// left, and every read checks the end, so that no input makes it
+// recurse or allocate past its size.
+
+let max_depth: size = 32
+
+enum Tv {
+    Int(x: i64)
+    Bin(x: string)
+    Flag(x: bool)
+    Dbl(x: f64)
+    Seq(xs: List[Tv])
+    Rec(r: Rec)
+}
+
+struct Field {
+    id: i64
+    v: Tv
+}
+
+// A struct's fields, in the order they were read.
+struct Rec {
+    fields: List[Field]
+}
+
+fn (r: Rec) find(id: i64) -> Option[Tv] {
+    for f in r.fields {
+        if f.id == id { return Some(f.v.copy()) }
+    }
+    return None
+}
+
+fn (r: Rec) int(id: i64) -> Option[i64] {
+    return match r.find(id) {
+        Some(Int(x)) => Some(x)
+        _            => None
+    }
+}
+
+fn (r: Rec) bin(id: i64) -> Option[string] {
+    return match r.find(id) {
+        Some(Bin(x)) => Some(x)
+        _            => None
+    }
+}
+
+fn (r: Rec) flag(id: i64) -> Option[bool] {
+    return match r.find(id) {
+        Some(Flag(x)) => Some(x)
+        _             => None
+    }
+}
+
+fn (r: Rec) rec(id: i64) -> Option[Rec] {
+    return match r.find(id) {
+        Some(Rec(x)) => Some(x)
+        _            => None
+    }
+}
+
+fn (r: Rec) seq(id: i64) -> List[Tv] {
+    return match r.find(id) {
+        Some(Seq(xs)) => xs
+        _             => List[Tv]()
+    }
+}
+
+struct Thrift {
+    data: string
+    pos: size
+    base: size
+    depth: size
+}
+
+fn (t: Thrift) bad[T](why: string) -> Result[T, Error] {
+    return Err(Corrupt(at: t.base + t.pos, why: f"the metadata {why}"))
+}
+
+fn (t: mut Thrift) byte() -> Result[u8, Error] {
+    if t.pos >= t.data.len() { return t.bad("ends early") }
+    t.pos += 1
+    return Ok(t.data[t.pos - 1])
+}
+
+fn (t: mut Thrift) varint() -> Result[u64, Error] {
+    let mut v: u64 = 0
+    for k in 0..10 as u64 {
+        let b = t.byte()? as u64
+        if k == 9 && b > 1 { return t.bad("has a varint past 64 bits") }
+        v = v | ((b & 127) << (7 * k))
+        if b < 128 { return Ok(v) }
+    }
+    return t.bad("has a varint past 64 bits")
+}
+
+fn (t: mut Thrift) zigzag() -> Result[i64, Error] {
+    let u = t.varint()?
+    return Ok(((u >> 1) as i64) ^ -((u & 1) as i64))
+}
+
+// A value of compact type kind.
+fn (t: mut Thrift) value(kind: u8) -> Result[Tv, Error] {
+    return match kind {
+        1         => Ok(Flag(x: true))
+        2         => Ok(Flag(x: false))
+        3         => Ok(Int(x: i8.truncate(t.byte()?) as i64))
+        4 | 5 | 6 => Ok(Int(x: t.zigzag()?))
+        7         => {
+            if t.data.len() - t.pos < 8 { return t.bad("ends early") }
+            let mut bits: u64 = 0
+            for k in 0..8 as size { bits = bits | ((t.data[t.pos + k] as u64) << (8 * k)) }
+            t.pos += 8
+            Ok(Dbl(x: f64.from_bits(bits)))
+        }
+        8         => {
+            let n = t.varint()?
+            if n > (t.data.len() - t.pos) as u64 { return t.bad("has a string longer than the bytes left") }
+            let s = t.data[t.pos..t.pos + n as size].copy()
+            t.pos += n as size
+            Ok(Bin(x: s))
+        }
+        9 | 10    => t.list()
+        11        => {
+            // A map is read and kept as a list of keys and values.
+            let n = t.varint()?
+            if n > (t.data.len() - t.pos) as u64 { return t.bad("has a map longer than the bytes left") }
+            let mut xs = List[Tv]()
+            if n > 0 {
+                let kv = t.byte()?
+                t.nest()?
+                for _ in 0..n {
+                    xs.push(t.value(kv >> 4)?)
+                    xs.push(t.value(kv & 15)?)
+                }
+                t.depth -= 1
+            }
+            Ok(Seq(xs: xs))
+        }
+        12        => Ok(Rec(r: t.record()?))
+        _         => t.bad(f"has a value of unknown type {kind}")
+    }
+}
+
+fn (t: mut Thrift) nest() -> Result[(), Error] {
+    t.depth += 1
+    if t.depth > max_depth { return t.bad(f"nests more than {max_depth} deep") }
+    return Ok(())
+}
+
+fn (t: mut Thrift) list() -> Result[Tv, Error] {
+    let h = t.byte()?
+    let kind = h & 15
+    let mut n = (h >> 4) as u64
+    if n == 15 { n = t.varint()? }
+    // Every element takes a byte at least, but a bool in a list.
+    if n > (t.data.len() - t.pos) as u64 { return t.bad("has a list longer than the bytes left") }
+    t.nest()?
+    let mut xs = List[Tv]()
+    for _ in 0..n {
+        if kind == 1 || kind == 2 {
+            xs.push(Flag(x: t.byte()? == 1))
+        } else {
+            xs.push(t.value(kind)?)
+        }
+    }
+    t.depth -= 1
+    return Ok(Seq(xs: xs))
+}
+
+fn (t: mut Thrift) record() -> Result[Rec, Error] {
+    t.nest()?
+    let mut fields = List[Field]()
+    let mut last: i64 = 0
+    loop {
+        let h = t.byte()?
+        if h == 0 { break }
+        let kind = h & 15
+        let delta = (h >> 4) as i64
+        let id = if delta == 0 { t.zigzag()? } else { last + delta }
+        last = id
+        fields.push(Field{ id: id, v: t.value(kind)? })
+    }
+    t.depth -= 1
+    return Ok(Rec{ fields: fields })
+}
+
+// The struct at the start of data, and the bytes it took; base is
+// where data is in the file, for the errors.
+fn read_struct(data: string, base: size) -> Result[(Rec, size), Error] {
+    let mut t = Thrift{ data: data.copy(), pos: 0, base: base, depth: 0 }
+    let r = t.record()?
+    return Ok((r, t.pos))
+}

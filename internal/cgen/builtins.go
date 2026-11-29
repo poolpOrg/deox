@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"hash/fnv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -307,8 +308,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "subtle..mask_of":
 		body = "return " + g.ctMaskOfC(sig.Result, "p_m") + ";"
 	case "prelude..declassify":
-		// A secret has the representation of what it holds.
-		body = "return p_s;"
+		// A secret has the representation of what it holds. What is
+		// declassified is public: defined to Memcheck in TestCtValgrind's
+		// build (docs/assurance.md), and nothing more anywhere else.
+		body = fmt.Sprintf("%s v = p_s;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_unpoison(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result))
 	case "prelude..replace":
 		body = fmt.Sprintf("%s old = *p_place; *p_place = p_v; return old;", g.cType(sig.Params[0].Type))
 	case "prelude.List.swap":
@@ -346,6 +349,16 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_entropy();"
 	case "rand..bytes":
 		body = "return dx_rt_random_bytes(p_n);"
+	case "ct..poison", "ct..unpoison":
+		// Memcheck's marks (docs/assurance.md), compiled in only for
+		// TestCtValgrind's build: elsewhere each is nothing.
+		body = "\n#if defined(DX_CT_VALGRIND)\n\tif (p_s.len > 0) dx_rt_ct_" + fn.Name() + "(dx_str_data(p_s), p_s.len);\n#endif\n"
+	case "ct..undefined", "ct..defined":
+		mark := "poison"
+		if fn.Name() == "defined" {
+			mark = "unpoison"
+		}
+		body = fmt.Sprintf("%s v = p_x;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_%s(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result), mark)
 	case "subtle..wipe":
 		// T is trivial: it holds no pointer, and all zeros is a value.
 		body = "dx_rt_wipe(p_x, sizeof *p_x);"
@@ -679,6 +692,20 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_dump_tasks();"
 	case "sim..set_latency":
 		body = "dx_rt_sim_latency(p_min, p_max);"
+	case "sim..set_net_faults":
+		body = "dx_rt_sim_net_faults(p_reset, p_partial_read);"
+	case "sim..set_partition":
+		body = "dx_rt_sim_partition(p_a, p_b);"
+	case "sim..heal_all":
+		body = "dx_rt_sim_heal();"
+	case "sim..set_disk":
+		body = "dx_rt_sim_disk(p_error, p_short_write, p_fsync);"
+	case "sim..buggify":
+		body = "return dx_rt_sim_buggify();"
+	case "sim..host_enter":
+		body = "return dx_rt_sim_host_enter(p_name);"
+	case "sim..host_leave":
+		body = "dx_rt_sim_host_leave(p_old);"
 	case "ffi..as_ptr":
 		body = fmt.Sprintf("return (%s)p_p;", g.cType(sig.Result))
 	case "ffi..as_void":
@@ -687,6 +714,18 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s)(uintptr_t)p_addr;", g.cType(sig.Result))
 	case "ffi..address":
 		body = "return (dx_size)(uintptr_t)p_p;"
+	case "ffi..type_key":
+		// The same number in every unit of a program and every build:
+		// FNV-1a of the type's full name.
+		h := fnv.New64a()
+		h.Write([]byte(g.typeKey(inst.binds[fn.Sig.TypeParams[0]])))
+		body = fmt.Sprintf("return UINT64_C(%d);", h.Sum64())
+	case "ffi..into_raw":
+		// The handle's count moves into the record, with the task whose
+		// count it is: a ref mut's count is not atomic (SPEC §6.3).
+		body = "dx_raw_ref *r = malloc(sizeof *r);\n\tif (r == NULL) dx_panic_cstr(\"out of memory\");\n\tr->box = (void *)p_h;\n\tr->task = dx_current_roots();\n\treturn (dx_size)(uintptr_t)r;"
+	case "ffi..from_raw":
+		body = fmt.Sprintf("dx_raw_ref *r = (dx_raw_ref *)(uintptr_t)p_addr;\n\tif (r->task != dx_current_roots()) dx_panic_cstr(\"ffi.from_raw: the value belongs to the task that made it, and a ref mut never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread\");\n\t%s h = (%s)r->box;\n\tfree(r);\n\treturn h;", g.cType(sig.Result), g.cType(sig.Result))
 	case "gpu..size_of":
 		body = "(void)p_p; return (dx_size)sizeof(*p_p);"
 	case "gpu..fast_div":

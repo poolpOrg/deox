@@ -73,7 +73,7 @@ var stdRoots = map[string]map[Cap]string{
 			SSL_CTX_set_session_id_context SSL_CTX_set_verify SSL_ctrl
 			SSL_do_handshake SSL_free SSL_get0_alpn_selected SSL_get0_param
 			SSL_get1_peer_certificate SSL_get_current_cipher SSL_get_error
-			SSL_get_verify_result SSL_get_version SSL_key_update SSL_new
+			SSL_get_verify_result SSL_get_version SSL_group_to_name SSL_key_update SSL_new
 			SSL_read SSL_select_next_proto SSL_set1_host
 			SSL_set_accept_state SSL_set_bio SSL_set_connect_state
 			SSL_set_hostflags SSL_shutdown SSL_write TLS_client_method
@@ -148,8 +148,8 @@ var stdRoots = map[string]map[Cap]string{
 			u64_be u64_le`,
 	},
 	"ffi": {
-		0: `address as_ptr as_void cstring.ptr from_cstring ptr_at
-			string_data string_from to_cstring`,
+		0: `address as_ptr as_void cstring.ptr from_cstring from_raw
+			into_raw ptr_at string_data string_from to_cstring type_key`,
 	},
 	"gpu": {
 		// Opening a device names no file and no address: the loader's
@@ -185,6 +185,11 @@ var stdRoots = map[string]map[Cap]string{
 			sha1msg1 sha1msg2 sha1nexte sha1p sha1rnds4 sha1su0 sha1su1
 			sha256h sha256h2 sha256msg1 sha256msg2 sha256rnds2 sha256su0
 			sha256su1 sha512h sha512h2 sha512su0 sha512su1 xar`,
+	},
+	"internal/ct": {
+		// Memcheck's marks, nothing outside TestCtValgrind's build
+		// (docs/assurance.md).
+		0: `defined poison undefined unpoison`,
 	},
 	"io": {
 		0: `describe temporary`,
@@ -276,7 +281,8 @@ var stdRoots = map[string]map[Cap]string{
 			with_stack with_stack_get`,
 	},
 	"runtime/sim": {
-		0: `set_latency`,
+		0: `buggify heal_all host_enter host_leave set_disk set_latency
+			set_net_faults set_partition`,
 	},
 	"slices": {
 		0: `copy fill`,
