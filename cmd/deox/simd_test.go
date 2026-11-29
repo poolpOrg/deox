@@ -12,25 +12,29 @@ import (
 
 // TestSimdWasm builds ok/simd.dx for wasi/wasm32, whose Simd is
 // WebAssembly's 128-bit vectors (-msimd128, docs/simd.md), and runs it
-// under wasmtime: it prints what the build for this machine prints.
+// under wasmtime: it prints what the build for this machine prints. So
+// does ok/simdhalf.dx, whose lanes of f16 and bf16 convert in integer
+// code there (docs/f16.md, step 3).
 func TestSimdWasm(t *testing.T) {
 	wasmReady(t)
 	cache, dir := t.TempDir(), t.TempDir()
-	src, _ := filepath.Abs("../../internal/checker/testdata/ok/simd.dx")
-	native, mod := filepath.Join(dir, "simd"), filepath.Join(dir, "simd.wasm")
-	if out, errs, code := cli(t, cache, dir, "", "build", "-o", native, src); code != 0 {
-		t.Fatalf("deox build: exit %d\n%s%s", code, out, errs)
-	}
-	if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
-		t.Fatalf("deox build -target wasi/wasm32: exit %d\n%s%s", code, out, errs)
-	}
-	want, err := exec.Command(native).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, want)
-	}
-	got, err := exec.Command("wasmtime", "run", mod).CombinedOutput()
-	if err != nil || string(got) != string(want) {
-		t.Errorf("under wasmtime (%v):\n%s\nwant:\n%s", err, got, want)
+	for _, name := range []string{"simd", "simdhalf"} {
+		src, _ := filepath.Abs("../../internal/checker/testdata/ok/" + name + ".dx")
+		native, mod := filepath.Join(dir, name), filepath.Join(dir, name+".wasm")
+		if out, errs, code := cli(t, cache, dir, "", "build", "-o", native, src); code != 0 {
+			t.Fatalf("deox build %s: exit %d\n%s%s", name, code, out, errs)
+		}
+		if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
+			t.Fatalf("deox build -target wasi/wasm32 %s: exit %d\n%s%s", name, code, out, errs)
+		}
+		want, err := exec.Command(native).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, want)
+		}
+		got, err := exec.Command("wasmtime", "run", mod).CombinedOutput()
+		if err != nil || string(got) != string(want) {
+			t.Errorf("%s under wasmtime (%v):\n%s\nwant:\n%s", name, err, got, want)
+		}
 	}
 }
 
