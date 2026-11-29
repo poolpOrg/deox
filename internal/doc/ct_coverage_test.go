@@ -69,7 +69,7 @@ func ctPromises(t *testing.T, dir, path string) []string {
 	return out
 }
 
-// ctCalls are the names each @ct_test function of the package's test
+// ctCalls are the names each `@ct_test` function of the package's test
 // files calls: f for f(...), and .m for x.m(...). A test calls its own
 // package's functions unqualified, so x.f(...) is always a method.
 func ctCalls(t *testing.T, dir string) map[string][]string {
@@ -141,7 +141,7 @@ func walkCalls(v reflect.Value, visit func(*ast.CallExpr)) {
 
 // TestCtCoverage holds std/crypto to its doc comments (docs/assurance.md,
 // step 6): every exported function or method whose doc comment promises
-// constant time is called by a @ct_test of its package, which `deox
+// constant time is called by a `@ct_test` of its package, which `deox
 // test -ct` times; and the promises the sketch names are still promises.
 func TestCtCoverage(t *testing.T) {
 	root := filepath.Join(stdDir, "crypto")
@@ -178,7 +178,7 @@ func TestCtCoverage(t *testing.T) {
 				}
 			}
 			if len(by) == 0 {
-				t.Errorf("%s promises constant time in its doc comment, and no @ct_test of %s calls it: add one to %s's tests", p, path, dir)
+				t.Errorf("%s promises constant time in its doc comment, and no `@ct_test` of %s calls it: add one to %s's tests", p, path, dir)
 			}
 		}
 	}
