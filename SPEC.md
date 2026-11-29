@@ -2626,13 +2626,18 @@ computes in C for a long time is given up like one that sleeps, so a
 program can run more threads than it has workers for a while; the limit
 is what bounds it.
 
-What a task may assume about threads: nothing between two foreign
-calls, and one thread for the length of a call. A task runs on
-whichever thread took it from a queue, and may be on another after any
-operation that parks or after any foreign call that lasted, so state C
-keeps per thread (`errno`, a library's last error, a locale, a GPU
-context) is the task's only inside one call; `errno` is read by the
-call's own wrapper for that reason. A callback from C runs on the
+What a task may assume about threads: one thread from one park to the
+next. A task runs on whichever thread took it from a queue, and may be
+on another after any operation that parks (a yield parks it too). A
+foreign call that lasted does not move it: when the call's proc was
+given to other work meanwhile, the task goes on without one, on the
+same thread, until it parks. So state C keeps per thread (`errno`, a
+library's last error such as OpenSSL's, a locale) is the task's from
+one call to the next as long as nothing in between parks. `errno` is
+still read by the call's own wrapper, since the runtime's own code
+between two calls may change it. A GPU context or anything else that
+must outlast a park belongs on `runtime.main_thread`.
+A callback from C runs on the
 thread C called it on, under C's frames. It runs without a worker's
 queues, since those may have been given away while C ran: a task it
 spawns or wakes goes to the global queue, and it cannot park, as before
