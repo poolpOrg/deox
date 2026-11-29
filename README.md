@@ -7,6 +7,13 @@ cleanup, and no tracing garbage collector.
 > **Status:** deox is young. The design is a draft that still moves
 > ([SPEC.md](SPEC.md)), and nothing about it is stable yet.
 
+DISCLAIMER:
+This is an experiment using AI to fully write the language compiler
+based on my ideas and see if it can reach completion and provide me
+with a working version. I have hand-written multiple interpreters
+and a couple compilers, I know what I'm doing but lack time to make
+my ideas a reality so let's see if Claude can help me there.
+
 ## A taste
 
 A word counter that reads each file in a task of its own, the tasks
