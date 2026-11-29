@@ -56,14 +56,17 @@ const simdHalfWant = "[0.0999756, 1.5, -2, inf] [inf, -2, 1.5, 0.0999756] [1.5, 
 
 // tensorKernelsWant is what ok/tensorkernels.dx prints: checksums of
 // the bits of std/tensor's f32 and f64 kernels, which fix the order of
-// their sums (docs/tensors.md, step 4) and so are the same everywhere.
+// their sums (docs/tensors.md, step 4) and so are the same everywhere,
+// and of the f16 and bf16 ones around them (step 6).
 const tensorKernelsWant = "matmul 3x5x7: 15801413559033353050 11124528859260021459\n" +
 	"matmul 5x17x9: 5433758561079570114 5735586077352583029\n" +
 	"matmul 2x9x130: 11706094075840299965 16334182942152989472\n" +
 	"matmul 64x256x128: 10656567071985681950 11941369280436084494\n" +
 	"sum 9354104958390137991 5956443836349751799\n" +
 	"max 270.162 270.162\n" +
-	"softmax 13309197716993528234 15022700282594027528\n"
+	"softmax 13309197716993528234 15022700282594027528\n" +
+	"f16 matmul 3043192038733179840 10448547605487165848\n" +
+	"f16 to f32 9041514931657505789 12231234424695069693\n"
 
 // TestSimdLowerings builds ok/simd.dx with every C compiler there is,
 // gcc and clang where they are both installed, once as GNU C vector
