@@ -70,7 +70,8 @@ func ctPromises(t *testing.T, dir, path string) []string {
 }
 
 // ctCalls are the names each @ct_test function of the package's test
-// files calls: f for f(...) and pkg.f(...), and .m for x.m(...).
+// files calls: f for f(...), and .m for x.m(...). A test calls its own
+// package's functions unqualified, so x.f(...) is always a method.
 func ctCalls(t *testing.T, dir string) map[string][]string {
 	t.Helper()
 	files, _ := filepath.Glob(filepath.Join(dir, "*_test.dx"))
@@ -95,7 +96,7 @@ func ctCalls(t *testing.T, dir string) map[string][]string {
 				case *ast.Ident:
 					names = append(names, fun.Name)
 				case *ast.SelectorExpr:
-					names = append(names, fun.Sel, "."+fun.Sel)
+					names = append(names, "."+fun.Sel)
 				}
 			})
 			calls[fd.Name] = names
