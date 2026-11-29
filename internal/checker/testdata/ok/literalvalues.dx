@@ -1,0 +1,71 @@
+// Literals of library types as data (docs/literals.md, step 4): each
+// was converted by its type's from_literal when the program was built,
+// and is read from read-only data at run time: a Decimal is a plain
+// value, a bigint owns a list, which each use copies from the static
+// one, and a string shape keeps its text immortal.
+import "literal"
+import "math/decimal"
+import "math/bigint"
+
+struct Price {
+    d: decimal.Decimal
+}
+
+pub fn Price.from_literal(lit: literal.Decimal) -> Result[Price, decimal.Error] {
+    let d = decimal.parse(f"{lit.digits}e-{lit.scale}")?
+    return Ok(Price{ d: if lit.neg { d.neg() } else { d } })
+}
+
+struct Big {
+    x: bigint.Int
+}
+
+pub fn Big.from_literal(lit: literal.Integer) -> Result[Big, bigint.Error] {
+    let x = bigint.parse(lit.digits)?
+    return Ok(Big{ x: if lit.neg { x.neg() } else { x } })
+}
+
+struct Name {
+    text: string
+}
+
+struct Empty {
+    why: string
+}
+
+fn (e: Empty) message() -> string {
+    return e.why.copy()
+}
+
+pub fn Name.from_literal(lit: string) -> Result[Name, Empty] {
+    if lit.len() == 0 {
+        return Err(Empty{ why: "a name has a letter" })
+    }
+    return Ok(Name{ text: lit.copy() })
+}
+
+let limit: Price = 12345678901234567890123456789012345678
+let prime: Big = (1 << 255) - 19
+
+fn twice(b: Big) -> bigint.Int {
+    return b.x.add(b.x)
+}
+
+fn main() {
+    let price: Price = 19.99
+    let fee: Price = -2.50
+    print(f"{price.d.format()} {fee.d.format()} {limit.d.format()}")
+    print(prime.x.format())
+    let mut sum = bigint.zero()
+    for i in 0..100 {
+        // A copy of the literal's list each time, dropped each time.
+        let big: Big = 340282366920938463463374607431768211457
+        sum = sum.add(big.x)
+        if i == 99 {
+            print(twice(-(1 << 130)).format())
+        }
+    }
+    print(sum.format())
+    let n: Name = "deox"
+    print(n.text)
+}

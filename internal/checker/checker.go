@@ -112,6 +112,9 @@ type Checker struct {
 	// joinLits gives, for the result of joining branches that were all
 	// literals, those literals (literals.go).
 	joinLits map[*operand][]ast.Expr
+	// literals are the constants that take a type through its
+	// from_literal, converted after the check (evallit.go).
+	literals []*Literal
 
 	fn *funcState // current function, nil at package level
 

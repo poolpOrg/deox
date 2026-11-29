@@ -29,6 +29,8 @@ func TestNeedsFramePointers(t *testing.T) {
 		{"linux/arm64", false}, // so does arm64
 		{"linux-musl/arm64", false},
 		{"openbsd/arm64", false},
+		{"linux/riscv64", true}, // the runtime walks the frame records
+		{"linux/arm", true},
 	}
 	for _, tc := range cases {
 		tg, err := target.Parse(tc.target)

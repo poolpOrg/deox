@@ -2,16 +2,17 @@ name: ci
 
 # What each job runs is in scripts/test.sh (`scripts/test.sh ci-job
 # NAME`, on a runner and on a desk alike); a job here installs what its
-# tests use and calls it. The repository is private: a Linux minute is
-# billed as one, a Windows minute as two and a macOS minute as ten, each
-# job rounded up, so a job that can share a runner with another does.
+# tests use and calls it. The repository is public, so its Actions
+# minutes are free; a job that can share a runner with another still
+# does, to keep pull requests quick.
 on:
   push:
-    # Actions is not run on every push for now: the Linux jobs run for a
-    # push to the branch `ci`, the macOS and Windows jobs for a push to
-    # `platforms`. Both are pushed to on purpose (git push origin main:ci).
+    # The Linux jobs run for every pull request and for every push to
+    # main, so that a merge that breaks main is seen at that merge; also
+    # for a push to the branch `ci`. The macOS and Windows jobs run for a
+    # push to `platforms` (git push origin main:platforms).
     # scripts/test.sh runs the same jobs on a developer's machine.
-    branches: [ci, platforms]
+    branches: [main, ci, platforms]
     # A push that changes nothing a test of these jobs reads runs
     # prose.yml instead: the same list, kept in scripts/ci-changes.sh
     # (`scripts/test.sh ci-job lint` holds the three to one another).
@@ -69,9 +70,9 @@ jobs:
 
   fast:
     name: test (all but the driver and the backends)
-    if: ${{ github.ref_name == 'ci' }}
+    if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,7 +110,7 @@ jobs:
 
   driver:
     name: test ./cmd/deox
-    if: ${{ github.ref_name == 'ci' }}
+    if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
     # The tests take five minutes here. The job once took 38: not the
     # tests but `apt-get`, silent on a stalled mirror for half an hour,
@@ -124,8 +125,9 @@ jobs:
           name: driver
       # gcc and clang (both backends, cross objects); gdb and lldb for
       # the debugger tests; valgrind; musl-tools for the linux-musl
-      # target; the arm64 and riscv64 cross C libraries, lld and
-      # qemu-user-static to build for linux/arm64 and linux/riscv64 and
+      # target; the arm64, riscv64, armhf and i686 cross C libraries,
+      # lld and qemu-user-static to build for linux/arm64, linux/riscv64,
+      # linux/arm and linux/386 and
       # run them; qemu-system-x86, qemu-system-arm and
       # qemu-system-misc with opensbi, riscv64's, to boot TestBoot's
       # kernels; the bare-metal gcc of arm and of riscv, for the libgcc
@@ -140,6 +142,8 @@ jobs:
             gcc clang lld gdb lldb valgrind musl-tools
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
             gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
+            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross libgcc-13-dev-armhf-cross
+            gcc-i686-linux-gnu libc6-dev-i386-cross libgcc-13-dev-i386-cross libatomic1-i386-cross
             qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
             gcc-arm-none-eabi gcc-riscv64-unknown-elf
             clang-20 lld-20 libclang-rt-20-dev-wasm32
@@ -189,7 +193,7 @@ jobs:
           ls -l "$want"
       - name: What is installed
         run: |
-          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
+          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-linux-gnueabihf-gcc i686-linux-gnu-gcc arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
             command -v "$tool"
           done
           clang --version
@@ -238,7 +242,7 @@ jobs:
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
-    if: ${{ github.ref_name == 'ci' }}
+    if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -388,9 +392,9 @@ jobs:
   macos:
     name: macOS (build, check, std tests, selftests)
     # Billed at a multiple of a Linux minute: runs for a push to the
-    # `platforms` branch, or on every push once the repository variable
+    # `platforms` branch or main, or on every push once the repository variable
     # CI_PLATFORMS is set to `on`.
-    if: ${{ github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on' }}
+    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -512,7 +516,7 @@ jobs:
     runs-on: windows-latest
     needs: windows-cross
     # Billed at a multiple of a Linux minute: runs for a push to the
-    # `platforms` branch, or on every push once the repository variable
+    # `platforms` branch or main, or on every push once the repository variable
     # CI_PLATFORMS is set to `on`.
     if: ${{ !cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on') }}
     timeout-minutes: 45
@@ -758,6 +762,11 @@ jobs:
     # iossimulator/arm64 with the runner's Xcode, then std's tests and
     # the examples' selftests run in an iPhone simulator. It reports
     # without failing the workflow until it has been seen to pass.
+    # Like the macOS job, it runs on a macOS runner, of which a public
+    # repository has only a few: on every pull request it held the
+    # required check for an hour in the queue. It runs for a push to main
+    # or `platforms`, or everywhere once CI_PLATFORMS is `on`.
+    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' }}
     runs-on: macos-15
     timeout-minutes: 90
     continue-on-error: true
@@ -792,14 +801,13 @@ jobs:
 
   linux-arm64:
     name: Linux arm64 (all but the driver and the backends)
-    # GitHub hosts arm64 Linux runners for public repositories. While
-    # this one is private the job is skipped; linux/arm64 is then
-    # covered by the driver job, which cross-builds for it and runs the
-    # result under qemu.
+    # GitHub hosts arm64 Linux runners for public repositories. Were
+    # this one private the job would be skipped, and linux/arm64 covered
+    # by the driver job, which cross-builds for it and runs the result
+    # under qemu. A failure here fails "all checks".
     if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
