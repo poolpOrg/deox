@@ -95,6 +95,7 @@ differ are marked where the C functions are declared.</p>
 <li><a href="#Conn.close"><code>pub fn (c: own Conn) close()</code></a></li>
 <li><a href="#Conn.version"><code>pub fn (c: Conn) version() -&gt; string</code></a></li>
 <li><a href="#Conn.cipher"><code>pub fn (c: Conn) cipher() -&gt; string</code></a></li>
+<li><a href="#Conn.group"><code>pub fn (c: Conn) group() -&gt; string</code></a></li>
 <li><a href="#Conn.alpn"><code>pub fn (c: Conn) alpn() -&gt; Option[string]</code></a></li>
 <li><a href="#Conn.peer_certificate"><code>pub fn (c: Conn) peer_certificate() -&gt; Option[Certificate]</code></a></li>
 </ul>
@@ -223,6 +224,17 @@ io.Error.is_temporary says: a loop that accepts pauses and goes on.</p>
     /// them, a server picks the first of its own that the client offers
     /// and refuses a client that offers none of them. Empty for no ALPN.
     pub alpn: <a href="prelude.html#List">List</a>[string]
+    /// The key exchange groups, most wanted first, by OpenSSL&#39;s names:
+    /// &#34;X25519MLKEM768&#34;, the hybrid of X25519 and ML-KEM-768 that
+    /// browsers offer first, &#34;X25519&#34;, &#34;secp256r1&#34;. A client offers
+    /// them and sends a key share for the first; a server picks the
+    /// first of its own that the client offers, and refuses a client
+    /// that offers none. Empty for the library&#39;s defaults, which from
+    /// OpenSSL 3.5 put the hybrid first. A name the library does not
+    /// know is a Config error where the Config is used, so a program
+    /// that asks for the hybrid from an older OpenSSL hears so rather
+    /// than speaking X25519.
+    pub groups: <a href="prelude.html#List">List</a>[string]
     /// The name a client verifies and sends, when the call names none:
     /// dial takes it from here before the address.
     pub server_name: string
@@ -364,6 +376,14 @@ reads last closes last.</p>
 <pre>pub fn (c: <a href="#Conn">Conn</a>) cipher() -&gt; string</pre>
 <p>The cipher suite in use, as the library names it:
 &#34;TLS_AES_256_GCM_SHA384&#34;; &#34;&#34; before the handshake.</p>
+</div>
+<h4 id="Conn.group"><a href="#Conn.group">fn (Conn) group</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) group() -&gt; string</pre>
+<p>The key exchange group the handshake used, as the library names it,
+which is not always as groups spells it: &#34;X25519MLKEM768&#34;, but
+&#34;x25519&#34; and &#34;secp384r1&#34; for the classic groups. &#34;&#34; before the
+handshake, or when the key exchange had no group.</p>
 </div>
 <h4 id="Conn.alpn"><a href="#Conn.alpn">fn (Conn) alpn</a></h4>
 <div class="method">

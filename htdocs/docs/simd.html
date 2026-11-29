@@ -595,12 +595,41 @@ lanes, which are two registers on NEON, and a distance is a sum
 across them. There is no Rust or Zig in the section: neither was
 on the machine.</p>
 </li>
-<li><strong>Choosing at run time.</strong> <code>@clones("x86-64-v3")</code> on a function, an
+<li>
+<p><strong>Choosing at run time.</strong> <code>@clones("x86-64-v3")</code> on a function, an
 attribute added to SYNTAX.md §16, compiles it for the baseline and
 for each level named; a call goes through a pointer the runtime sets
 from <code>cpuid</code> before <code>main</code>, so no version runs on a CPU that lacks
 it. It is not an ifunc, which only ELF has. Test: each version run
-under qemu's <code>-cpu</code>, with the same result.</li>
+under qemu's <code>-cpu</code>, with the same result.</p>
+<p><em>Done.</em> <code>@clones("x86-64-v2", "x86-64-v3", "x86-64-v4")</code>, any of
+them once each, is checked in internal/checker/clones.go (a level
+it does not know, one named twice, none, a non-literal, and
+<code>@inline</code>, <code>@cpu</code> or <code>@kernel</code> beside it, are errors) and recorded
+in <code>Info.Clones</code>. The C backend (internal/cgen/clones.go) writes
+the body once under <code>NAME__base</code> and once a level under
+<code>NAME__v3</code> and its kin, each with <code>target("arch=x86-64-v3")</code>, and
+<code>NAME</code> itself forwards its arguments through <code>NAME__ptr</code>, which a
+constructor sets before <code>main</code> to the copy of the highest level
+named that the CPU has; until then it holds the baseline's. The
+CPU's level is <code>dx_cpu_x86_level</code> (deox_core.c), its own <code>cpuid</code>
+and <code>xgetbv</code> built for the baseline, which step 6's start-up check
+now calls as well. All of it is under <code>DX_CPU_KERNELS</code> on x86-64:
+on arm64, under tcc and in the portable form the function is
+compiled once, as written, so the same source builds everywhere.
+A method is cloned as a function is, and so is every instance of a
+generic one. Under the LLVM backend a cloned function stays in the
+C unit (<code>llKeepsInC</code>), as a <code>@cpu</code> one does. A <code>@nopanic</code> function
+is compiled once: its entry is not the forwarder's. SYNTAX §16 has
+the attribute. Tested by err/clones.dx; by <code>TestClonesC</code>, which
+reads the copies, the pointer, the constructor's order and the
+forwarding in the C for linux/amd64; by testdata/clones.dx in
+<code>TestPrograms</code> and <code>TestLLVMBackend</code>, a cloned <code>mix</code> against the
+same function without the attribute, bit for bit, and a cloned
+method; and by <code>TestClones</code>, which runs it under qemu's <code>-cpu
+qemu64</code>, <code>Nehalem</code>, <code>Haswell</code> and <code>max</code>, with each backend, to the
+same output.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

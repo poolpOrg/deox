@@ -3038,10 +3038,11 @@ stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
 §10); <code>runtime/sim</code> (what a test sees of the simulator, §6.2:
 network, and the latency of its deliveries); <code>ffi</code>;
-<code>tls</code> (a binding to the system's OpenSSL: a Config, a Context made
-from it once, client, server, dial, dial_ctx and listen, and a Conn
-that is an io.Reader and an io.Writer with close, peer_certificate,
-version, cipher, alpn and key_update); <code>https</code> (http's client and
+<code>tls</code> (a binding to the system's OpenSSL: a Config, whose groups name
+the key exchanges to offer, X25519MLKEM768 among them from OpenSSL
+3.5, a Context made from it once, client, server, dial, dial_ctx and
+listen, and a Conn that is an io.Reader and an io.Writer with close,
+peer_certificate, version, cipher, group, alpn and key_update); <code>https</code> (http's client and
 server over tls, with the same limits, timeouts and strictness: get,
 post, a Client that follows redirects between the two schemes, a
 Server, serve and listen_and_serve; both ends speak HTTP/2 when ALPN
@@ -4497,7 +4498,10 @@ compiler was told it may use, and panics naming the level and the
 first feature missing. Another target is refused. A wasi/wasm32
 build has WebAssembly's 128-bit vectors (<code>-msimd128</code>), and a build
 whose target has no vector registers (<code>-mgeneral-regs-only</code>) the
-lanes of the portable form.</li>
+lanes of the portable form. <code>@clones("x86-64-v3")</code> on a function
+(SYNTAX §16) compiles it for the baseline and for each level named,
+and a call runs the copy for the highest of them the CPU has, chosen
+before <code>main</code>; every copy gives the same result.</li>
 <li><strong>A program without a console</strong> (docs/gui.md). <code>deox build -gui</code>
 links a Windows program for the GUI subsystem (<code>-mwindows</code>): no
 console opens when it starts, and what it prints goes nowhere. The

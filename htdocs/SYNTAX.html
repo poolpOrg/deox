@@ -1091,6 +1091,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @nopanic fn step(x: f32) -&gt; f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
 @realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call (docs/effects.md)
 @kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) { }  // run by a device, an invocation an index (docs/gpu.md)
+@clones("x86-64-v3") fn dot(xs: []f32, ys: []f32) -&gt; f32 { }  // also compiled for that level, the copy run chosen at start (docs/simd.md)
 @cpu("aes", "clmul") fn seal_blocks(...) { }  // compiled for those CPU features, in a file for one architecture (docs/hwcrypto.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
@@ -1120,6 +1121,13 @@ callee's features tests the CPU first and panics if the CPU lacks it
 whose C compiler cannot compile them, tcc's or the portable form,
 compiles each as its panic, and std/internal/cpu answers that the CPU
 has none.</p>
+<p><code>@clones("x86-64-v3")</code> compiles the function for the baseline and for
+each x86-64 level named, <code>"x86-64-v2"</code>, <code>"x86-64-v3"</code> or <code>"x86-64-v4"</code>,
+once each, and a call runs the copy for the highest of them the CPU
+has, chosen before <code>main</code> from what <code>cpuid</code> says, else the baseline's:
+every copy gives the same result, since no level changes what an
+operation means. On another architecture the function is compiled once.
+A clone cannot be <code>@inline</code>, <code>@cpu</code> or <code>@kernel</code>, and has a body.</p>
 <p><code>@test</code> takes one optional argument, by name as a call's is (§5b):
 <code>@test(seeds: N)</code>, N an integer literal of 1 or more, runs the test
 under the simulated scheduler with each of the seeds 1 to N (SPEC §6.2,

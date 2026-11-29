@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>postquantum.md</b></nav>
 <main>
 <h1 id="post-quantum-cryptography-a-design-sketch"><a href="#post-quantum-cryptography-a-design-sketch">Post-quantum cryptography: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+<p>Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
 built" are done, and their <em>Done</em> paragraphs say what was built. It is
 written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
 can be written in deoxlang under <code>Secret[T]</code> (docs/secrets.md), so that
@@ -461,13 +461,42 @@ ML-DSA-65 took 263, 2301 and 234 µs to make a key, sign and verify,
 against OpenSSL's 184, 1054 and 199. Go's ML-DSA is internal to its
 FIPS module and was not measured.</p>
 </li>
-<li><strong>TLS groups.</strong> <code>Config.groups</code> and <code>Conn.group()</code> in
+<li>
+<p><strong>TLS groups.</strong> <code>Config.groups</code> and <code>Conn.group()</code> in
 std/crypto/tls. Test: a handshake between <code>tls.dial</code> and
 <code>openssl s_server -groups X25519MLKEM768</code>, and between <code>tls.listen</code>
 and <code>openssl s_client</code>, that negotiates the hybrid and says so;
 one where the lists share nothing and the handshake fails with the
 library's reason; an unknown name refused at <code>dial</code>. Skipped below
-OpenSSL 3.5, saying why.</li>
+OpenSSL 3.5, saying why.</p>
+<p><em>Done.</em> <code>Config.groups</code> is a <code>List[string]</code> of OpenSSL's names,
+joined by colons for <code>SSL_CTX_set1_groups_list</code> (the control 92 of
+<code>SSL_CTX_ctrl</code>) when the Config is made into a Context, so <code>dial</code>,
+<code>client_context</code> and <code>listen</code> refuse a name the library does not
+know with a <code>Config</code> error naming the list, before anything is
+sent; a name with a colon or a NUL in it, which would split the
+list, is refused before the library sees it. OpenSSL 3 queues no
+reason for an unknown group, so the error carries one only where a
+library does. Empty is the library's default. <code>Conn.group()</code> is
+<code>SSL_group_to_name</code> of <code>SSL_get_negotiated_group</code> (the control
+134 of <code>SSL_ctrl</code>), both OpenSSL 3.0: the library's name, which is
+"X25519MLKEM768" for the hybrid but "x25519" and "secp384r1" for
+the classic groups, in lower case where <code>groups</code> takes either, as
+the doc comment says; "" before the handshake. Tests in
+std/crypto/tls/tls_test.dx: <code>the_group_asked_for_is_used</code>, both
+ends this package on any OpenSSL 3, each preferring a different
+group of the two they share, and none before a handshake;
+<code>negotiates_the_hybrid_with_openssl_s_server</code> and
+<code>negotiates_the_hybrid_with_openssl_s_client</code>, which see
+X25519MLKEM768 from the client's side and from the server's;
+<code>groups_that_share_nothing_fail</code>, a client that offers only
+secp384r1 to an <code>s_server -groups X25519MLKEM768</code>, refused with the
+library's error queue; and <code>unknown_groups_are_refused</code> at <code>dial</code>,
+at <code>listen</code> and for a colon. The three that need the hybrid skip,
+saying which of the library and the command lacks it, below OpenSSL
+3.5, as Ubuntu 24.04's 3.0 does in CI; they run on macOS against
+Homebrew's.</p>
+</li>
 <li><strong>Timing tests.</strong> Once <code>@ct_test</code> exists (docs/secrets.md, step 5):
 decapsulation of valid against tampered ciphertexts, and signing
 with two different keys, each a <code>@ct_test</code> that passes under both
