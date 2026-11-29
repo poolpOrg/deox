@@ -13,3 +13,5 @@
 /selftests.log
 __pycache__/
 /refeval-report.json
+# The core files qemu-user writes where a crashed guest ran.
+qemu_*.core

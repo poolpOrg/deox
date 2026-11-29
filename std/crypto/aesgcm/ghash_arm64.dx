@@ -78,3 +78,12 @@ fn ghash_hw(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: size, n: size) 
         off += 16
     }
 }
+
+// No wider carry-less multiplication here: the four-block kernel does it all.
+fn powers_wide(h1: u64, h0: u64) -> Option[ref Wide] {
+    return None
+}
+
+fn ghash_wide(w: Option[ref Wide], y: mut [2]u64, data: string, at: size, n: size) -> size {
+    return 0
+}
