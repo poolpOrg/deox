@@ -174,3 +174,39 @@ func IsJSResult(t *types.Named) bool {
 	o := t.Origin()
 	return o != nil && o.Obj.Name() == "Result" && o.Obj.Pkg != nil && o.Obj.Pkg.Path == "prelude" && len(t.Args) == 2 && isJSError(t.Args[1])
 }
+
+// jsCrosses reports whether every parameter and the result of sig have
+// a JavaScript kind, which makes an @export of a WebAssembly build an
+// export to JavaScript rather than to C (docs/js.md).
+func jsCrosses(sig *types.Signature) bool {
+	for _, p := range sig.Params {
+		if JSKind(p.Type) == "" {
+			return false
+		}
+	}
+	return sig.Result == nil || JSKind(sig.Result) != ""
+}
+
+// checkJSExport holds a function exported to JavaScript to what
+// crosses the other way (docs/js.md): parameters it borrows, and a
+// result it gives; and records it, for cgen, which wraps it, and for
+// the effects pass, which holds it to @noblock.
+func (c *Checker) checkJSExport(fd *funcDecl, a *ast.Attr, name string) {
+	d, sig := fd.decl, fd.obj.Sig
+	for _, p := range sig.Params {
+		switch k := JSKind(p.Type); {
+		case k == "promise":
+			c.errorf(a.At, "@export: parameter %s of %s is %s, and a promise crosses only to JavaScript: take a js.Value", p.Name, d.Name, p.Type)
+			return
+		case p.Mode != ast.Borrow:
+			c.errorf(a.At, "@export: parameter %s of %s is %s, and JavaScript lends what it passes for the call: drop the %s, and copy what is kept", p.Name, d.Name, p.Mode, p.Mode)
+			return
+		}
+	}
+	if sig.Result != nil && (JSKind(sig.Result) == "bytes" || sig.ResultBorrow) {
+		c.errorf(a.At, "@export: %s returns %s, which does not cross to JavaScript: return %s", d.Name, sig.Result, jsResultTypes)
+		return
+	}
+	c.checkExportName(a, name)
+	c.info.JSExports[fd.obj] = name
+}

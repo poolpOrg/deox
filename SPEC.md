@@ -1722,6 +1722,20 @@ language pleasant to write.
   base's, and a `Secret[T]` (§4.6) has none either, as the power is a
   loop over the exponent's bits. `math.ipow(b, e)` is `int.pow(b, e as
   u64)`.
+- **`x ** n` is the power** where it has one meaning. On an integer it
+  is `T.pow(x, n)`, with `n` a `u64` and a signed one converted, `x **
+  n as u64`; on a float, `x ** y` with both of one float type is the
+  library's `pow` (`powf` for an `f32`), a call at run time and inexact
+  as below, and `x ** 2` is that call too, not `x * x`; on a type of
+  the program's own it calls the method `fn (x: T) pow(n: u64) -> T`,
+  the receiver borrowed and a new value returned, as `bigint.Int`
+  declares. A constant base takes the type wanted of it, `let b: u8 =
+  3 ** 5`. A number with a unit, a `Secret[T]`, an `f16` or a `bf16`
+  has no `**`, and `x ** p` with a raw pointer `p` says to write `x *
+  *p`, which is what `x**p` meant before `**` was an operator. `**`
+  binds tighter than `*` and looser than `as`; `-x ** 2` and `a ** b **
+  c` are refused with the parentheses to write (SYNTAX.md §14), and
+  there is no `**=`.
 - Negating the smallest value of a signed type traps, as subtracting it
   from zero does; `-128` written as an `i8` is a constant, not a negation.
 - **Integers of different types compare by value.** `==`, `!=`, `<`,
@@ -2160,15 +2174,28 @@ run time when its child failed or has not ended. And
 `task.Scope[E].new()` needs `task.Error` to lift into `E` (§7.2): `E`
 is `Error`, or an enum with a variant whose one payload is
 `task.Error`, so that a cancellation has somewhere to go.
-Cancellation is seen by asking: `task.check()` returns
-`Err(task.Error.Cancelled)` in a task of a cancelled scope and
-`task.cancelled()` says so as a bool, both false outside a scope; no
-parking operation observes it yet. A child's result and error need not
+A task of a cancelled scope does not wait: each operation that would
+park completes at once, in a way its type already has. A receive
+yields `None`, as from a closed channel; a send drops its value and
+returns; a `select` takes its `case <-task.done():` arm, else its first
+receive with `None`, else, with only sends, its first send, whose value
+is dropped; `time.sleep` returns early and `time.sleep_or` returns
+false; and a read, a write, an accept, a dial or a name lookup that has
+no stop channel of its own (`set_stop`, `dial_until`) returns
+`io.Error.Cancelled`. A `select` with a `default` or no case at all,
+`sync.WaitGroup.wait` and `Mutex.lock` are unchanged. What is ready is
+still taken: only the wait is cut short. `task.done()` is a channel
+closed when the task's scope is cancelled, one that never closes
+outside a scope. For a loop that computes without parking,
+`task.check()` returns `Err(task.Error.Cancelled)` in a task of a
+cancelled scope and `task.cancelled()` says so as a bool, both false
+outside a scope. A task started by plain `spawn`, the main task
+included, is never cancelled, and its parks are unchanged. A child's result and error need not
 be shareable: a child is taken off its scope's count only once it has
 returned, collected its cycles and dropped its closure, so when `wait`
 returns nothing of the child refers to what it handed over. Not built
-yet: cancellation at park points, deadlines and nesting, and borrowing
-from the enclosing frame (docs/scopes.md, steps 3 to 7).
+yet: deadlines and nesting, and borrowing from the enclosing frame
+(docs/scopes.md, steps 4 to 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
@@ -2240,8 +2267,19 @@ bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
 `@nopanic` caller does not repeat. The builtins that cannot panic are
-declared `@nopanic`. `@realtime` is reserved for the same treatment
-(docs/effects.md) and is refused until checked.
+declared `@nopanic`.
+
+**`@realtime` is a checked promise for code with a deadline.** It
+implies the three others, and refuses, beyond them, what makes the
+time a call takes depend on another thread or the system: a `copy()`
+of a value that holds a count, which moves it atomically once the
+object has crossed a task (§6.3); a lock, a `select` with a `default`
+arm among them; and every builtin, C function or function of another
+package not declared `@realtime`, which is how a system call is
+refused. Explicit atomics are declared `@realtime`, `sync.AtomicInt`'s
+methods and std/atomic's operations, so that a callback shares data
+with the rest of the program through them. It says nothing yet of how
+long a loop runs (docs/effects.md, open questions).
 
 ### 6.2 Scheduler
 
@@ -2461,6 +2499,48 @@ hash keys and the random bytes together, and the whole run repeats.
 
 Closing is done by the sending side. Receiving from a closed channel yields
 an absence rather than a value. Sending on a closed channel panics.
+
+### 6.5 Kernels
+
+**A kernel is a function a device runs once an invocation, all at once**
+(docs/gpu.md). It is a top-level function marked `@kernel`, not generic
+and returning nothing, whose first parameter is the invocation's index,
+a `size`; the others are numbers, `bool`s, `Simd` values and `@c`
+structs of those, and slices `[]T` and `mut []T` of them, the dispatch's
+buffers. `gpu.Device.run(kernel, n, args...)` calls it for each index
+from 0 to `n`, and waits for the last: a `[]T` parameter takes a
+`gpu.Buffer[T]`, a `mut []T` one `&b` of one, and any other its own
+type. The checker types the call against the kernel's parameters, and
+the borrows of the call are those of any call, so a buffer written by
+one dispatch is not also read by it. A kernel is also an ordinary
+function, which a program may call.
+
+What a kernel reaches is what a device runs. Its values are the ones
+its parameters may be, payload-free enums, arrays of those and the
+unit; its statements are `let`, assignments, `if`, `while`, `loop`,
+`for` over a range, `match`, `break`, `continue` and `return`. It calls
+functions that keep the same rules, which a device inlines, so no
+function on a cycle of calls; builtins of those values, such as
+`std/math`'s, and `std/gpu`'s atomics. It has no heap value (a string, a
+`List`, a handle, an f-string), no interface or function value or
+closure, no foreign call, no `panic` or `assert`, no task, channel,
+`defer`, `with`, unsafe code or package-level `let mut`. What it
+cannot have is an error at the operation, with the function that
+reaches it named.
+
+**The invocations of a dispatch do not race (§1).** A `[]T` parameter
+is read at any index, since nothing writes it during the dispatch. A
+`mut []T` parameter is indexed only at the invocation's own index,
+`ys[i]` with `i` the first parameter itself, and passed to no other
+function; or else it is used only through `gpu.atomic_add(&ys, k, v)`
+and its kin, at any index, which a device has for `u32` and `i32`
+alone. One parameter is one or the other; `ys.len()` is either.
+
+A bounds check and an overflow trap are kept in a kernel as anywhere
+else (§2.6). `gpu.cpu()` is a device that runs the invocations one
+after another on the processor, the reference a GPU's results are
+compared with; a Vulkan device runs no kernel yet, and `run` returns an
+`Error` that says so (docs/gpu.md, step 4).
 
 ## 7. Errors and failure
 
@@ -2938,7 +3018,9 @@ days both cover; adjust moves a day by a Roll, Unadjusted, Following,
 ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
 is the nth business day after a day, the day itself not counted, and
 business_days_between counts as NumPy's busday_count, the first day
-counted and the last not); `time/daycount` (the day count conventions
+counted and the last not; easter, nth_weekday, last_weekday and
+observed, with an Observance, are the rules a program writes its
+calendar files from); `time/daycount` (the day count conventions
 of ISDA 2006 §4.16, a Convention, ACT/360, ACT/365 (Fixed), ACT/ACT
 (ISDA) and the three 30/360, and act_act_icma, whose year fraction is a
 Fraction, an exact numerator and denominator in lowest terms, with of
@@ -2993,7 +3075,7 @@ Response's trailers are read after a chunked body, a `Body`'s by its
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
 `task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
-Handle's take, and check and cancelled for the task that asks);
+Handle's take, and check, cancelled and done for the task that asks);
 `atomic` (load, store, swap, compare_swap and fetch_add on an integer
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and `volatile` (read and write of a number through a
@@ -3004,7 +3086,10 @@ slices: `js.Error`, what one threw, by `String(e)`; and, built for
 `wasi`, `js.Value`, any JavaScript value held in a slot of the host's,
 released by its drop, with `global()`, `get`, `set`, `index`, `call`,
 `new`, `kind` and the `as_` conversions, and `js.Promise[T]`, whose
-`wait` parks the calling task alone until the promise settles);
+`wait` parks the calling task alone until the promise settles;
+`js.promise(f)`, a promise that f, run as a task, settles; `js.func(f)`,
+a JavaScript function of a closure; and `js.events`, the events of an
+`EventTarget` a for loop receives);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -3053,7 +3138,14 @@ against the frame's types before any row is computed, the operands of
 one type but for an integer in a decimal's place, integer overflow and
 division by zero errors and not traps, decimals exact unless a scale
 and a rounding are named, a null in an operand a null in the result;
-`filter`, `with_column` and `project`); `protobuf` (protocol buffers: a wire Writer and Reader a
+`filter`, `with_column` and `project`, the arithmetic and comparisons
+of I64 and F64 four lanes at a time; a stable `sort` by several
+columns, nulls last unless told; `group_by` and `agg`, the groups in
+the order of their first row whatever the hash, with `count`, `sum`,
+`min`, `max`, `mean`, `mean_dec`, `first`, `last` and `n_unique`,
+nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
+`Anti`, the rows in this frame's order and a null key matching
+nothing); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
@@ -3209,7 +3301,13 @@ every array library has: `at` and `set` with an index per axis,
 `scale_by`, `sum`, `max`, `mean` and `argmax` over all elements and
 `_along` an axis, `map`, `exp`, `log`, `tanh`, `sqrt` and `softmax`
 computed in `f64`, `relu`, `to[U]()`, and formatting as NumPy prints.
-Its kernels are scalar, written once over `T`.
+Its kernels are scalar, written once over `T`, but for `f32` and `f64`,
+whose `matmul`, `sum`, `max` and `softmax` along the last axis are in
+`Simd[f32, 8]` and `Simd[f64, 4]` lanes, with `fma`, in an order the
+package fixes, so their bits are the same on every target; a large
+`matmul` splits its rows across the tasks of a scope, which changes
+where an element is computed and never its bits. `max` of those types
+passes over a NaN, as `math.fmax` does.
 `sql` is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
 with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
@@ -3290,8 +3388,12 @@ checks what the module does with the buffers. A loader with no driver,
 no device that computes, no device of the name asked for, a buffer of
 no elements and a write of the wrong length are each an `Error` that
 says so; a machine with no loader does not link the program.
-`@kernel` functions, written in deoxlang and checked, are the
-sketch's later steps.
+`cpu` is the processor as a device, whose buffers are host memory and
+which runs kernels (§6.5) but no SPIR-V module; `run(kernel, n, ...)`
+dispatches a kernel, and `atomic_add` and its kin (`sub`, `min`, `max`,
+`and`, `or`, `xor`, `exchange`, `load`, `store`) are what a kernel's
+invocations share a `mut []u32` or `mut []i32` through, each returning
+what the element held, the arithmetic wrapping.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
 which returns a guard that owns the file, reads keys through it and
@@ -3704,10 +3806,12 @@ later; strict first.
 **Capabilities.** The checker computes, for every function, what its
 code can do to the world outside the program (docs/capabilities.md):
 `fs`, naming a file or a directory; `net`, opening a connection or a
-listener by address; `process`, starting a process, sending a signal,
-installing a signal handler or reading the environment; `ffi`, a C
-declaration, a header import or a `link` line; `unsafe`, an `unsafe`
-block. A capability is acquired by name: the standard library's
+listener by address; `env`, reading the environment; `process`,
+starting a process, sending a signal or installing a signal handler;
+`clock`, reading the wall clock, and not the monotonic `time.now`;
+`random`, reading the system's entropy; `ffi`, a C declaration, a
+header import or a `link` line; `unsafe`, an `unsafe` block. Each is
+granted by name, `clock` and `random` as strictly as the others. A capability is acquired by name: the standard library's
 roots, listed in one table of the checker, are the functions that make
 a handle from a name (`os.open`, `net.dial`, `os.env`,
 `Command.start`), and using a handle once held (`File.read`,
@@ -4026,6 +4130,12 @@ Variadic C functions are in: a trailing `...` in an `extern "c"`
 declaration or pointer type takes any further arguments, each a value
 with C's representation and its own type, passed with C's promotions;
 each call site gets its own carrier across the stack switch.
+A C library that must be called on the process's first thread, as
+SDL's video functions and AppKit must, is called inside
+`runtime.main_thread` (§6.2), where every call of the task is made from
+that thread. examples/grid is a game on SDL3 so written, whose rules
+are deoxlang tested without SDL and whose frames CI checks by their
+pixels, headless and in a Cocoa window (docs/games.md).
 
 `deox bind HEADER` writes the declarations of a C header from what clang
 reads of it (`-ast-dump=json`, and `-E -dD` for the macros). It binds
@@ -4033,7 +4143,9 @@ what the header declares, the headers under a directory named after it,
 those under `-dir DIR`, and what those declarations use from elsewhere.
 A C typedef is an alias
 of its type, so it is written out as that type, and only a struct keeps
-a name. A C enum is an int: its constants become `ffi.c_int` constants.
+a name. A C enum is an int: its constants become `ffi.c_int` constants, at
+the values clang gives them, those of an enum it makes unsigned since
+none is negative included.
 A union is its bytes: an `@c @align(a) @size(n)` struct holding
 `bytes: [n]u8`, at the size and alignment clang gives it, which can be
 made, passed and held by value, and whose members are read through a
@@ -4099,7 +4211,13 @@ refuses to start a program whose file lacks one. A parameter is a
 `js.Promise[T]` of one of them or of `()`, nothing, or a
 `Result[T, js.Error]` of one (std/js). A promise's `wait()` is the
 value it resolves with, held to `T` as a result is, or what it rejects
-with as the error. A `bool` crosses as a `boolean`, a 64-bit integer as a
+with as the error. In such a build, an `@export("name")` whose
+parameters and result are all of these is an export to JavaScript,
+which deox_host.js's `start` gives the page: its parameters are
+borrowed for the call, its result crosses as an `extern "js"`
+function's parameter does, and since JavaScript is below it on the
+stack it is held to `@noblock`, as if written; an export that waits
+returns a `js.Promise[T]` of `js.promise(f)`. A `bool` crosses as a `boolean`, a 64-bit integer as a
 `bigint`, any other number as a `number`, unsigned ones raised as
 unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's
@@ -5339,6 +5457,33 @@ program that must wait for its tasks waits for them, in a task scope
 Implementation status: in, except that an `E` other than `Error` prints
 `error` alone, without its `message()`.
 
+A **script** is a file whose first line is `#!`, such as
+`#!/usr/bin/env deox`, built on its own. Statements may stand at its
+top level, among its declarations: they are the body of a `main` the
+compiler writes, `fn main() -> Result[(), Error]`, in the order they
+stand, ending in `return Ok` when the last of them falls through. So
+`?` works on any error at the top level, and an error that reaches it
+is printed and ends the script with status 1, as above.
+
+- A top-level `let` or `let mut` of a script is a local of that `main`:
+  it may hold any type and its value may use `?`. A function of the
+  script does not see it, and the error says to pass the value as a
+  parameter; a closure within the top level does.
+- Declarations stay declarations, visible everywhere, a `const` among
+  them. A script with statements has no `fn main` besides; a `#!` file
+  with no statement is an ordinary program.
+- A script is a package of its own: one with statements, checked with
+  other files of its directory or imported, is an error. A file that
+  is not a script and has a statement at the top level is told to put
+  it in `fn main` or to make the file a script, with the edit that
+  adds the `#!` line.
+- `deox FILE ARG...` is `deox run FILE ARG...` for a `.dx` file, and
+  for a file of any other name that starts with `#!` and is not named
+  as a command is, so that a script installed as
+  `/usr/local/bin/backup` runs through its `#!` line.
+
+Implementation status: in.
+
 ### 11.16 Runtime panics
 
 These are all the conditions that panic in safe code, with the message
@@ -5465,7 +5610,12 @@ types (as the C types of the same width), `bool` (as C's `_Bool`),
 function pointers, `@c` structs, `@bits` structs (as a struct of their
 integer, §3.5), and fixed arrays of these, which C receives as a
 pointer. An `@c` struct is laid out as C lays out the
-struct with the same members in the same order. Everything else,
+struct with the same members in the same order. A C union has no type
+of its own: it is an `@c @align(a) @size(n)` struct holding one field,
+`bytes: [n]u8`, at the union's size and alignment, which C passes,
+returns and places in a struct as it does the union, and a member is
+read or written through a pointer to it converted with `ffi.as_ptr`
+(§9). Everything else,
 strings, collections, handles, enums, tuples, plain structs, has a
 layout of the implementation's choosing, which a program cannot
 observe in safe code and may not depend on in unsafe code.

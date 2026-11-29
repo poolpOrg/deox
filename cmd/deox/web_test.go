@@ -57,6 +57,27 @@ if (ticks === 0) throw new Error("the page's timer never ran");
 process.exitCode = r.code;
 `
 
+// jsExportsRunner starts a module with deox_host.js under node and
+// calls its exports while it runs (TestWeb's js exports case).
+const jsExportsRunner = `import { readFileSync } from "node:fs";
+import { start } from "./deox_host.js";
+globalThis.bus = new EventTarget();
+const app = await start(readFileSync(process.argv[2]), { stdout: (t) => process.stdout.write(t), stderr: (t) => process.stderr.write(t) });
+const x = app.exports;
+console.log(x.greet("ada"), x.add(2, 3), x.pick({ a: "b" }, "a"), x.size(new Uint8Array(7)));
+console.log(await x.later("x"));
+try { await x.fails(); } catch (e) { console.log("rejected", e.message); }
+console.log("twice", globalThis.twice(21));
+for (let i = 1; i <= 5; i++) bus.dispatchEvent(new CustomEvent("ping", { detail: i }));
+await new Promise((r) => setTimeout(r, 20));
+bus.dispatchEvent(new CustomEvent("ping", { detail: 6 }));
+await new Promise((r) => setTimeout(r, 20));
+globalThis.openGate("gate open");
+const r = await app.done;
+try { x.greet("late"); } catch (e) { console.log(e.message); }
+process.exitCode = r.code;
+`
+
 // TestWeb builds with deox web and runs the module under node with the
 // host it writes: an example's selftest prints what it prints under
 // wasmtime, and a program with tasks sleeps, reads the files the page
@@ -657,6 +678,109 @@ err TypeError: the promise returned number, and the program declares i64, a bigi
 ok ()
 ok 3
 live 0
+`
+		if err != nil || got != want {
+			t.Fatalf("under node: %v\n%s\nwant:\n%s", err, got, want)
+		}
+	})
+	// Exports (docs/js.md, step 5): JavaScript calls the program's
+	// functions while its main task waits on events, with strings,
+	// numbers, values and bytes across; awaits an async export and sees
+	// another reject; calls a js.Func; dispatches events faster than
+	// they are read, the oldest dropped; and calls an export once the
+	// program has ended.
+	t.Run("js exports", func(t *testing.T) {
+		pkg := filepath.Join(dir, "jsexports")
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(pkg, "app_wasi.dx")
+		text := `import "js"
+import "io"
+import "time"
+
+extern "js" fn gate() -> js.Promise[string]
+@noblock extern "js" fn note(s: string)
+
+@export("greet") fn greet(name: string) -> string {
+    return f"hello, {name}"
+}
+
+@export("add") fn add(a: i32, b: i32) -> i32 {
+    return a + b
+}
+
+@export("pick") fn pick(v: js.Value, key: string) -> js.Value {
+    return v.get(key)
+}
+
+@export("size") fn size(b: []u8) -> int {
+    return b.len() as int
+}
+
+@export("later") fn later(s: string) -> js.Promise[string] {
+    let t = s.copy()
+    return js.promise(fn() -> Result[string, Error] {
+        time.sleep(time.milliseconds(5))
+        return Ok(f"later {t}")
+    })
+}
+
+@export("fails") fn fails() -> js.Promise[()] {
+    return js.promise(fn() -> Result[(), Error] {
+        return Err(io.Error.data("it failed"))
+    })
+}
+
+fn main() {
+    let f = js.func(fn(args: js.Value) -> js.Value {
+        let n = args.index(0).as_f64() or 0.0
+        return js.Value.from_f64(n * 2.0)
+    })
+    js.global().set("twice", f.value())
+    let bus = js.global().get("bus")
+    let mut seen = 0
+    for ev in js.events(bus, "ping", 2) {
+        let d = ev.get("detail").as_f64() or -1.0
+        print(f"event {d}")
+        seen += 1
+        if seen == 3 { break }
+    }
+    unsafe {
+        match gate().wait() {
+            Ok(s) => print(s)
+            Err(e) => print(e.message())
+        }
+    }
+    print(f"live {js.live_values()}")
+}
+`
+		js := `let open;
+const g = new Promise((r) => { open = r; });
+export function gate() { return g; }
+export function note(s) { globalThis.notes = (globalThis.notes ?? []).concat(s); }
+globalThis.openGate = (s) => open(s);
+`
+		for name, content := range map[string]string{src: text, filepath.Join(pkg, "app_wasi.js"): js} {
+			if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := site(t, src, "jsexports")
+		if err := os.WriteFile(filepath.Join(s, "exports.mjs"), []byte(jsExportsRunner), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := nodeWith("exports.mjs", s)
+		want := `hello, ada 5 b 7n
+later x
+rejected it failed
+twice 42
+event 1
+event 4
+event 5
+gate open
+live 2
+greet: the program has ended
 `
 		if err != nil || got != want {
 			t.Fatalf("under node: %v\n%s\nwant:\n%s", err, got, want)

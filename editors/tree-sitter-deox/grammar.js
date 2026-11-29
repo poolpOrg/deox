@@ -30,9 +30,10 @@ const PREC = {
   compare: 5,
   add: 6,
   mul: 7,
-  as: 8,
-  unary: 9,
-  postfix: 10,
+  pow: 8,
+  as: 9,
+  unary: 10,
+  postfix: 11,
 };
 
 // A comma-separated list with an optional trailing comma, possibly empty.
@@ -93,17 +94,40 @@ module.exports = grammar({
     // A line break after an if block ends the statement, or precedes
     // the else that begins the next line.
     [$.if_expression],
+    // At a script's top level `fn (` opens a method, or a closure that
+    // is a statement of its own.
+    [$.parameter, $.closure_parameter],
   ],
 
   rules: {
+    // A script, whose first line is #!, has statements at the top level
+    // too (SPEC §11.15); the compiler refuses them in any other file.
     source_file: $ => seq(
       optional($.shebang),
       repeat(choice(
         $.attribute,
-        seq($._declaration, $._terminator),
+        seq(choice($._declaration, $._top_statement), $._terminator),
         $._terminator,
       )),
-      optional($._declaration),
+      optional(choice($._declaration, $._top_statement)),
+    ),
+
+    // The statements but the let, a declaration there, and fill.
+    _top_statement: $ => choice(
+      $.expression_statement,
+      $.assignment_statement,
+      $.send_statement,
+      $.for_statement,
+      $.while_statement,
+      $.loop_statement,
+      $.labeled_statement,
+      $.defer_statement,
+      $.discard_statement,
+      $.spawn_statement,
+      $.unsafe_block,
+      $.asm_statement,
+      $.select_statement,
+      $.with_statement,
     ),
 
     _terminator: _ => choice('\n', ';'),
@@ -786,6 +810,7 @@ module.exports = grammar({
 
     binary_expression: $ => {
       const table = [
+        [PREC.pow, '**'],
         [PREC.mul, choice('*', '/', '%', '<<', '>>', '&')],
         [PREC.add, choice('+', '-', '|', '^')],
         [PREC.compare, choice('==', '!=', '<', '<=', '>', '>=')],

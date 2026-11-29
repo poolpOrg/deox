@@ -82,6 +82,9 @@ type Info struct {
 	ParamMatches map[*ast.MatchExpr]*ParamMatch
 	// ArenaMakes describes each a.make(T{...}) (arena.go).
 	ArenaMakes map[*ast.CallExpr]*ArenaMake
+	// KernelRuns describes each gpu.Device.run(kernel, n, ...)
+	// (kernel.go).
+	KernelRuns map[*ast.CallExpr]*KernelRun
 	// Funcs maps declarations to their objects.
 	Funcs map[*ast.FuncDecl]*types.Func
 	// Packages in dependency order, main last.
@@ -201,6 +204,9 @@ type Info struct {
 	// JS holds where each extern "js" function is implemented
 	// (docs/js.md, js.go).
 	JS map[*types.Func]JSImport
+	// JSExports names each function exported to JavaScript by @export
+	// in a WebAssembly build (docs/js.md): its export's name.
+	JSExports map[*types.Func]string
 	// Boxes are the values of a concrete type taken where an interface
 	// is wanted, with the interface: the conversion names the methods
 	// of the type that the interface has.
@@ -429,6 +435,7 @@ func newInfo() *Info {
 		MatchTypes:    map[*ast.MatchExpr]*MatchTypeInfo{},
 		ParamMatches:  map[*ast.MatchExpr]*ParamMatch{},
 		ArenaMakes:    map[*ast.CallExpr]*ArenaMake{},
+		KernelRuns:    map[*ast.CallExpr]*KernelRun{},
 		Funcs:         map[*ast.FuncDecl]*types.Func{},
 		Decls:         map[*types.Package][]*DeclInfo{},
 		StructLits:    map[*ast.StructLit]*types.Named{},
@@ -450,6 +457,7 @@ func newInfo() *Info {
 		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Boxes:         map[ast.Expr]*types.Named{},
 		JS:            map[*types.Func]JSImport{},
+		JSExports:     map[*types.Func]string{},
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
 	}
