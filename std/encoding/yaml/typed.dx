@@ -1,0 +1,312 @@
+// Typed YAML: a struct written as a mapping and read back from one,
+// field by field, by code the compiler unrolls for each struct
+// (docs/reflection.md), as encoding/json and encoding/toml do.
+//
+//   struct Container {
+//       name: string
+//       image: string
+//       @tag("yaml", "imagePullPolicy")
+//       pull: Option[string]
+//   }
+//
+//   let c = yaml.decode[Container](text)?
+//   let back = yaml.encode(c)
+//
+// A field is the key its yaml tag names, @tag("yaml", "name"), or the
+// field's own name; a tag of "-" leaves it out. Each format reads only
+// its own tag.
+//
+// A field's type is int, i64, f64, bool, string or Value, an Option or
+// a List of one of them, or a type that converts itself: a nested
+// struct says so with a line each,
+//
+//   fn (c: Container) to_yaml() -> yaml.Value { return yaml.to_value(c) }
+//   fn Container.decode_yaml(v: yaml.Value) -> Result[Container, yaml.Error] { return yaml.from_value(v) }
+//
+// and an Option or a List of such a type is taken as well. A struct is
+// encoded by building its Value and writing that, so to_yaml returns a
+// Value where encoding/toml's encode_toml writes text. An Option that is
+// None is left out. Decoding takes an Option field from a key that is
+// absent or null, as None, and a List from one that is absent or null
+// as empty; every other field's key must be there, of its type, and so
+// a struct with a field the tag leaves out, other than an Option or a
+// List, cannot be decoded. An int or an i64 takes an Int, and an f64 a
+// Float or an Int an f64 holds exactly. Keys the struct has no field
+// for are ignored. An error names the key's path and its line.
+import "strings"
+
+/// A type that converts itself to a Value, which encode then takes as a
+/// field: fn (c: Container) to_yaml() -> yaml.Value { return yaml.to_value(c) }.
+pub interface Encode {
+    /// The value as a YAML Value.
+    fn to_yaml() -> Value
+}
+
+/// A type that reads itself from a Value, which decode then takes as a
+/// field: fn Container.decode_yaml(v: yaml.Value) -> Result[Container, yaml.Error] { return yaml.from_value(v) }.
+pub interface Decode {
+    /// The value v describes, or a Mismatch whose path is from v.
+    fn Self.decode_yaml(v: Value) -> Result[Self, Error]
+}
+
+/// The YAML document for v: its fields as keys, in declaration order,
+/// each named by its yaml tag or its own name, a tag of "-" leaving it
+/// out.
+pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> string {
+    return to_value(v).encode()
+}
+
+/// v as a Map: its fields as keys, as encode writes them.
+pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> Value {
+    let mut m = mapping()
+    for f in fields[T] {
+        let key = f.tag("yaml") or f.name
+        if key != "-" {
+            match type f.type {
+                int               => m.insert(key, Int(f.get(v) as i64))
+                i64               => m.insert(key, Int(f.get(v)))
+                f64               => m.insert(key, Float(f.get(v)))
+                bool              => m.insert(key, Bool(f.get(v)))
+                string            => m.insert(key, String(f.get(v).copy()))
+                Value             => m.insert(key, f.get(v).copy())
+                Encode            => m.insert(key, f.get(v).to_yaml())
+                Option[E: Encode] => match f.get(v) {
+                    Some(x) => m.insert(key, x.to_yaml())
+                    None    => { }
+                }
+                List[E: Encode]   => {
+                    let mut xs = List[Value]()
+                    for x in f.get(v) { xs.push(x.to_yaml()) }
+                    m.insert(key, Seq(xs))
+                }
+                Option[int]       => match f.get(v) {
+                    Some(x) => m.insert(key, Int(x as i64))
+                    None    => { }
+                }
+                Option[i64]       => match f.get(v) {
+                    Some(x) => m.insert(key, Int(x))
+                    None    => { }
+                }
+                Option[f64]       => match f.get(v) {
+                    Some(x) => m.insert(key, Float(x))
+                    None    => { }
+                }
+                Option[bool]      => match f.get(v) {
+                    Some(x) => m.insert(key, Bool(x))
+                    None    => { }
+                }
+                Option[string]    => match f.get(v) {
+                    Some(x) => m.insert(key, String(x.copy()))
+                    None    => { }
+                }
+                List[int]         => {
+                    let mut xs = List[Value]()
+                    for x in f.get(v) { xs.push(Int(x as i64)) }
+                    m.insert(key, Seq(xs))
+                }
+                List[i64]         => {
+                    let mut xs = List[Value]()
+                    for x in f.get(v) { xs.push(Int(x)) }
+                    m.insert(key, Seq(xs))
+                }
+                List[f64]         => {
+                    let mut xs = List[Value]()
+                    for x in f.get(v) { xs.push(Float(x)) }
+                    m.insert(key, Seq(xs))
+                }
+                List[bool]        => {
+                    let mut xs = List[Value]()
+                    for x in f.get(v) { xs.push(Bool(x)) }
+                    m.insert(key, Seq(xs))
+                }
+                List[string]      => {
+                    let mut xs = List[Value]()
+                    for x in f.get(v) { xs.push(String(x.copy())) }
+                    m.insert(key, Seq(xs))
+                }
+            }
+        }
+    }
+    return Map(m)
+}
+
+/// The T that the YAML document text describes: parse, then from_value.
+pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -> Result[T, Error] {
+    let v = parse(text)?
+    return from_value(v)
+}
+
+/// The T that a Map describes, each field from the key its yaml tag or
+/// its own name names. A key that is missing or of another type is a
+/// Mismatch that names its path from v, "spec.replicas", and its line.
+pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -> Result[T, Error] {
+    let m = match v {
+        Map(m) => m.copy()
+        _      => return Err(Mismatch(path: "", line: 0, msg: f"is {kind(v)} where a mapping was wanted"))
+    }
+    return Ok(T{
+        for f in fields[T] {
+            let key = f.tag("yaml") or f.name
+            let raw = if key == "-" { None } else { member(m, key) }
+            let line = m.line(key)
+            f: match type f.type {
+                int               => want_int(raw, key, line)?
+                i64               => want_i64(raw, key, line)?
+                f64               => want_f64(raw, key, line)?
+                bool              => want_bool(raw, key, line)?
+                string            => want_string(raw, key, line)?
+                Value             => {
+                    if key == "-" { present(None, key, line)? } else {
+                        match raw {
+                            Some(x) => x.copy()
+                            None    => Value.Null
+                        }
+                    }
+                }
+                Decode            => match f.type.decode_yaml(present(raw, key, line)?) {
+                    Ok(x)  => x
+                    Err(e) => return Err(within(key, line, e))
+                }
+                Option[E: Decode] => match raw {
+                    None    => None
+                    Some(x) => match E.decode_yaml(x) {
+                        Ok(y)  => Some(y)
+                        Err(e) => return Err(within(key, line, e))
+                    }
+                }
+                List[E: Decode]   => {
+                    let mut out = List[E]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) {
+                        match E.decode_yaml(x) {
+                            Ok(y)  => out.push(y)
+                            Err(e) => return Err(within(f"{key}[{i}]", line, e))
+                        }
+                    }
+                    out
+                }
+                Option[int]       => if raw.is_none() { None } else { Some(want_int(raw, key, line)?) }
+                Option[i64]       => if raw.is_none() { None } else { Some(want_i64(raw, key, line)?) }
+                Option[f64]       => if raw.is_none() { None } else { Some(want_f64(raw, key, line)?) }
+                Option[bool]      => if raw.is_none() { None } else { Some(want_bool(raw, key, line)?) }
+                Option[string]    => if raw.is_none() { None } else { Some(want_string(raw, key, line)?) }
+                List[int]         => {
+                    let mut out = List[int]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_int(Some(x), f"{key}[{i}]", line)?) }
+                    out
+                }
+                List[i64]         => {
+                    let mut out = List[i64]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_i64(Some(x), f"{key}[{i}]", line)?) }
+                    out
+                }
+                List[f64]         => {
+                    let mut out = List[f64]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_f64(Some(x), f"{key}[{i}]", line)?) }
+                    out
+                }
+                List[bool]        => {
+                    let mut out = List[bool]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_bool(Some(x), f"{key}[{i}]", line)?) }
+                    out
+                }
+                List[string]      => {
+                    let mut out = List[string]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_string(Some(x), f"{key}[{i}]", line)?) }
+                    out
+                }
+            }
+        }
+    })
+}
+
+// The value of key in m, or None when it is absent or null.
+fn member(m: Mapping, key: string) -> Option[Value] {
+    return match m.get(key) {
+        Some(x) => if x.is_null() { None } else { Some(x.copy()) }
+        None    => None
+    }
+}
+
+// What kind of value v is, for a message.
+fn kind(v: Value) -> string {
+    return match v {
+        Null      => "null"
+        Bool(_)   => "a boolean"
+        Int(_)    => "an integer"
+        Float(_)  => "a float"
+        String(_) => "a string"
+        Seq(_)    => "a sequence"
+        Map(_)    => "a mapping"
+    }
+}
+
+fn wrong(path: string, line: size, v: Value, want: string) -> Error {
+    return Mismatch(path: path.copy(), line: line, msg: f"is {kind(v)} where {want} was wanted")
+}
+
+// The error e, met at path inside a key on line: the line the inner key
+// is on when known, else line.
+fn within(path: string, line: size, e: own Error) -> Error {
+    return match own e {
+        Mismatch(inner, at, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, line: if at > 0 { at } else { line }, msg: msg)
+        other                    => other
+    }
+}
+
+fn present(raw: Option[Value], path: string, line: size) -> Result[Value, Error] {
+    if path == "-" { return Err(Mismatch(path: "-", line: 0, msg: "is a field left out by its yaml tag, and only an Option or a List can be decoded without a key")) }
+    return match raw {
+        Some(x) => Ok(x.copy())
+        None    => Err(Mismatch(path: path.copy(), line: line, msg: "is missing"))
+    }
+}
+
+fn elements(raw: Option[Value], path: string, line: size) -> Result[List[Value], Error] {
+    return match raw {
+        None    => Ok(List[Value]())
+        Some(x) => match x {
+            Seq(xs) => Ok(xs.copy())
+            _       => Err(wrong(path, line, x, "a sequence"))
+        }
+    }
+}
+
+fn want_i64(raw: Option[Value], path: string, line: size) -> Result[i64, Error] {
+    let x = present(raw, path, line)?
+    return match x {
+        Int(n) => Ok(n)
+        _      => Err(wrong(path, line, x, "an integer"))
+    }
+}
+
+fn want_int(raw: Option[Value], path: string, line: size) -> Result[int, Error] {
+    let n = want_i64(raw, path, line)?
+    return Ok(n as int)
+}
+
+fn want_f64(raw: Option[Value], path: string, line: size) -> Result[f64, Error] {
+    let x = present(raw, path, line)?
+    return match x.as_float() {
+        Some(f) => Ok(f)
+        None    => match x {
+            Int(n) => Err(Mismatch(path: path.copy(), line: line, msg: f"is {n}, which an f64 does not hold exactly"))
+            _      => Err(wrong(path, line, x, "a number"))
+        }
+    }
+}
+
+fn want_bool(raw: Option[Value], path: string, line: size) -> Result[bool, Error] {
+    let x = present(raw, path, line)?
+    return match x {
+        Bool(b) => Ok(b)
+        _       => Err(wrong(path, line, x, "a boolean"))
+    }
+}
+
+fn want_string(raw: Option[Value], path: string, line: size) -> Result[string, Error] {
+    let x = present(raw, path, line)?
+    return match x {
+        String(s) => Ok(s.copy())
+        _         => Err(wrong(path, line, x, "a string"))
+    }
+}

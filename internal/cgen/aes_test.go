@@ -118,7 +118,7 @@ func asmOf(asm, name string) string {
 }
 
 // TestWideKernelsRegisters looks at the object code of the 256- and
-// 512-bit kernels of std/crypto/aes and std/crypto/aesgcm (#456), built
+// 512-bit kernels of std/crypto/internal/aesgcm_hw (#456), built
 // by clang at -O2 for amd64 from a freestanding build's C: each has its
 // instruction on the registers of its width, ymm or zmm, which is what
 // says a Simd[u8, 32] or a Simd[u8, 64] is one register in a @cpu
@@ -137,8 +137,11 @@ func TestWideKernelsRegisters(t *testing.T) {
 		t.Fatal(err)
 	}
 	kernels := map[string][][3]string{
-		"crypto/aes":    {{"ctr512", "vaesenc", "%zmm"}, {"ctr256", "vaesenc", "%ymm"}},
-		"crypto/aesgcm": {{"ghash512", "vpclmulqdq", "%zmm"}, {"ghash256", "vpclmulqdq", "%ymm"}},
+		"crypto/internal/aesgcm_hw": {
+			{"ctr512", "vaesenc", "%zmm"}, {"ctr256", "vaesenc", "%ymm"},
+			{"ghash512", "vpclmulqdq", "%zmm"}, {"ghash256", "vpclmulqdq", "%ymm"},
+			{"seal512", "vaesenc", "%zmm"}, {"seal512", "vpclmulqdq", "%zmm"},
+		},
 	}
 	for pkg, ks := range kernels {
 		info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true}, filepath.Join(std, pkg))
