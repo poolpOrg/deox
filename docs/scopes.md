@@ -612,11 +612,14 @@ Each step stands alone, with its own test:
    tasks reading the elements where they are, and one more building a
    list stored in the frame and copied after the wait, ten times) run
    under both backends, five seeds of the simulated scheduler and
-   AddressSanitizer with both backends. ThreadSanitizer cannot run them
-   yet: the runtime is not TSan-clean, because a parked task's locks
-   are released by its worker after the switch. The test under
-   `-fsanitize=thread` is to be added once that is fixed, which is
-   tracked as an issue of its own.
+   AddressSanitizer with both backends. Under ThreadSanitizer the
+   runtime's own part is clean since #455's first step: a task is a
+   fiber to the sanitizer, and the locks a parked task holds, which
+   its worker releases after the switch, are shown as the task's
+   unlocks (`TestThreadSanitizerSeesTasks` in cmd/deox). These tests
+   run under `-fsanitize=thread` once the scopes' own happens-before
+   edges (the join, the share walk) are shown to it too, #455's
+   second step.
 6. **Unwinding through a scope.** The parent's panic joins before the
    outer frames' destructors. Test: a parent that panics while children
    read a borrowed list, under AddressSanitizer, finding no use after

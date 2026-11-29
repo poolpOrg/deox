@@ -1,0 +1,126 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestThreadSanitizerSeesTasks builds two programs under
+// ThreadSanitizer (#455). The first has no race: tasks hand values
+// along a chain of channels, sleep, and park and resume on other
+// threads. Each task is a fiber to the sanitizer, and the runtime's
+// own locks and hints are shown to it as they are, so it reports
+// nothing. Before, every task switch read as one thread touching
+// another's stack, and every lock a parked task held as unlocked by
+// the wrong thread. The second has a race, two tasks bumping one word
+// of C memory, and it is reported, between the two tasks.
+func TestThreadSanitizerSeesTasks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	build := func(name, src string) string {
+		path := filepath.Join(dir, name+".dx")
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		bin := filepath.Join(dir, name)
+		cmd := exec.Command(driver(t), "build", "-o", bin, path)
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=thread -g")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			if strings.Contains(string(out), "tsan") || strings.Contains(string(out), "sanitize") {
+				t.Skipf("this C compiler has no ThreadSanitizer to link:\n%s", out)
+			}
+			t.Fatalf("build %s: %v\n%s", name, err, out)
+		}
+		return bin
+	}
+	quiet, racy := build("quiet", tsanQuietProgram), build("racy", tsanRacyProgram)
+	for i := 0; i < 3; i++ {
+		out, err := exec.Command(quiet).CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
+			t.Fatalf("a program without a race, run %d: %v\n%s", i+1, err, out)
+		}
+		if !strings.Contains(string(out), "23900 9940050000") {
+			t.Fatalf("a program without a race printed:\n%s", out)
+		}
+	}
+	out, err := exec.Command(racy).CombinedOutput()
+	text := string(out)
+	if err == nil || !strings.Contains(text, "WARNING: ThreadSanitizer: data race") || !strings.Contains(text, "bump") {
+		t.Fatalf("the race between two tasks was not reported: %v\n%s", err, text)
+	}
+}
+
+const tsanQuietProgram = `import "time"
+
+fn relay(from: own chan int, to: own chan int) {
+    for v in from { to <- v + 1 }
+    close(to)
+}
+
+fn worker(id: int, n: int, out: own chan int) {
+    let mut sum = 0
+    for i in 0..n { sum += i * id }
+    if id % 7 == 0 { time.sleep(time.millisecond) }
+    out <- sum
+}
+
+fn main() {
+    let first = chan int()
+    let mut last = first.copy()
+    for _ in 0..20 {
+        let next = chan int()
+        spawn relay(last, next.copy())
+        last = next
+    }
+    spawn fn() {
+        for i in 0..200 {
+            first <- i
+            if i % 50 == 0 { time.sleep(time.millisecond) }
+        }
+        close(first)
+    }
+    let mut relayed = 0
+    for v in last { relayed += v }
+    let tasks = 200
+    let out = chan int(4)
+    for i in 0..tasks { spawn worker(i, 1000, out.copy()) }
+    let mut total = 0
+    for _ in 0..tasks { total += <-out or 0 }
+    print(f"{relayed} {total}")
+}
+`
+
+const tsanRacyProgram = `import "ffi"
+
+extern "c" fn calloc(n: ffi.c_size_t, size: ffi.c_size_t) -> *mut i64
+
+fn bump(p: *mut i64, done: own chan ()) {
+    for _ in 0..1000 {
+        unsafe { *p = *p + 1 }
+    }
+    done <- ()
+}
+
+fn cell() -> *mut i64 {
+    unsafe { return calloc(1 as ffi.c_size_t, 8 as ffi.c_size_t) }
+}
+
+fn main() {
+    let p = cell()
+    let done = chan ()(2)
+    spawn bump(p, done.copy())
+    spawn bump(p, done.copy())
+    discard <-done
+    discard <-done
+    print("done")
+}
+`

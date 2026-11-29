@@ -1136,6 +1136,8 @@ void __lsan_register_root_region(const void *p, size_t size);
 void __lsan_unregister_root_region(const void *p, size_t size);
 #define dx_lsan_stacks(p, size) __lsan_register_root_region(p, size)
 #define dx_tsan_gone(t) ((void)0)
+#define dx_tsan_task_unlocks(m, n) ((void)0)
+#define DX_PLAIN_UNLOCK_AFTER 1
 #define dx_lsan_stacks_gone(p, size) __lsan_unregister_root_region(p, size)
 /* Where the stack pointer is, about: see DX_STACK_CHECK. */
 #define DX_SP_HERE() ((uintptr_t)__builtin_frame_address(0))
@@ -1165,6 +1167,36 @@ static void dx_san_to_worker(dx_task *t, bool ended) {
 #define dx_san_in_worker(w) ((void)0)
 #define dx_san_in_task(t) ((void)0)
 #define dx_tsan_gone(t) do { if ((t)->tsan_fiber != NULL) __tsan_destroy_fiber((t)->tsan_fiber); } while (0)
+/* A task that parks holds mutexes its worker releases once the task is
+ * off its stack (dx_park). To ThreadSanitizer a fiber is a thread, and
+ * the worker's fiber does not hold what the task's locked. The task's
+ * fiber is told it unlocked them as it leaves, the release its next
+ * waker acquires; the worker's fiber is told it locked each just
+ * before it unlocks it for real, so that the unlock is the owner's and
+ * its release covers what the worker did with the task meanwhile
+ * (unlock_after cleared, say). The worker holds one at a time, so the
+ * order of locks it is told of is no order at all. */
+int __tsan_mutex_pre_unlock(void *addr, unsigned flags);
+void __tsan_mutex_post_unlock(void *addr, unsigned flags);
+void __tsan_mutex_pre_lock(void *addr, unsigned flags);
+void __tsan_mutex_post_lock(void *addr, unsigned flags, int recursion);
+static void dx_tsan_task_unlocks(pthread_mutex_t **m, int n) {
+	for (int i = 0; i < n; i++) {
+		(void)__tsan_mutex_pre_unlock(m[i], 0);
+		__tsan_mutex_post_unlock(m[i], 0);
+	}
+}
+static void dx_unlock_after(pthread_mutex_t **m, int n) {
+	/* The list is on the task's stack: read once, before anything is
+	 * let go and the task can run again. */
+	pthread_mutex_t *mus[n > 0 ? n : 1];
+	for (int i = 0; i < n; i++) mus[i] = m[i];
+	for (int i = 0; i < n; i++) {
+		__tsan_mutex_pre_lock(mus[i], 0);
+		__tsan_mutex_post_lock(mus[i], 0, 0);
+		pthread_mutex_unlock(mus[i]);
+	}
+}
 #define DX_CALL_ON_STACK(sp, fn, arg, bottom, size) dx_call_on_stack(sp, fn, arg)
 #define dx_lsan_stacks(p, size) ((void)0)
 #define dx_lsan_stacks_gone(p, size) ((void)0)
@@ -1174,6 +1206,8 @@ static void dx_san_to_worker(dx_task *t, bool ended) {
 #define dx_san_to_worker(t, ended) ((void)0)
 #define dx_san_in_task(t) ((void)0)
 #define dx_tsan_gone(t) ((void)0)
+#define dx_tsan_task_unlocks(m, n) ((void)0)
+#define DX_PLAIN_UNLOCK_AFTER 1
 #define DX_CALL_ON_STACK(sp, fn, arg, bottom, size) dx_call_on_stack(sp, fn, arg)
 #define dx_lsan_stacks(p, size) ((void)0)
 #define dx_lsan_stacks_gone(p, size) ((void)0)
@@ -1202,6 +1236,26 @@ static struct {
 	} big[DX_BIG_POOL];
 	int nbig;
 } dx_sched = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+/* Looks without the lock, where a wrong answer costs a turn of a loop
+ * and a locked look confirms the right one (dx_global_take, dx_steal):
+ * whether the global queue or a proc's ring seems empty. They race by
+ * design, so ThreadSanitizer is not shown them. */
+#if defined(DX_TSAN) && defined(__clang__)
+#define DX_HINT __attribute__((noinline, no_sanitize("thread")))
+#elif defined(DX_TSAN)
+/* noipa, not noinline: GCC would otherwise pass the fields read rather
+ * than the proc, and read them in the caller (its ISRA). */
+#define DX_HINT __attribute__((noipa, no_sanitize("thread")))
+#else
+#define DX_HINT inline
+#endif
+static DX_HINT bool dx_global_seems_empty(void) {
+	return dx_sched.head == NULL;
+}
+static DX_HINT bool dx_ring_seems_empty(dx_proc *p) {
+	return p->tail == p->head;
+}
 
 int dx_exit_code;
 
@@ -1399,21 +1453,30 @@ static dx_task *dx_local_pop(dx_proc *p) {
 	return t;
 }
 
-/* Takes half of a victim's ring into w's; returns one to run. */
+/* Takes half of a victim's ring into w's; returns one to run. The
+ * victim's lock is let go before w's own is taken: two workers that
+ * steal from each other never hold both rings' locks, which could not
+ * deadlock anyway (a thief's ring is empty, and one that is empty is
+ * left at once) but is a cycle to a tool that sees only the order of
+ * the locks (ThreadSanitizer). Only w's thread fills w's ring, so the
+ * room it had stays. */
 static dx_task *dx_steal(dx_proc *p, dx_proc *victim) {
+	dx_task *took[(DX_LOCAL_CAP + 1) / 2];
 	pthread_mutex_lock(&victim->mu);
 	uint32_t n = (victim->tail - victim->head + 1) / 2;
-	if (n == 0) {
-		pthread_mutex_unlock(&victim->mu);
-		return NULL;
-	}
-	dx_task *first = victim->local[(victim->head++) % DX_LOCAL_CAP];
-	pthread_mutex_lock(&p->mu);
-	for (uint32_t i = 1; i < n && p->tail - p->head < DX_LOCAL_CAP; i++)
-		p->local[(p->tail++) % DX_LOCAL_CAP] = victim->local[(victim->head++) % DX_LOCAL_CAP];
-	pthread_mutex_unlock(&p->mu);
+	for (uint32_t i = 0; i < n; i++) took[i] = victim->local[(victim->head++) % DX_LOCAL_CAP];
 	pthread_mutex_unlock(&victim->mu);
-	return first;
+	if (n == 0) return NULL;
+	if (n > 1) {
+		pthread_mutex_lock(&p->mu);
+		uint32_t i = 1;
+		for (; i < n && p->tail - p->head < DX_LOCAL_CAP; i++) p->local[(p->tail++) % DX_LOCAL_CAP] = took[i];
+		pthread_mutex_unlock(&p->mu);
+		/* Room is short only if w's ring was not empty: the rest goes
+		 * where any worker finds it. */
+		for (; i < n; i++) dx_global_push(took[i]);
+	}
+	return took[0];
 }
 
 #ifdef DX_SIM
@@ -1548,7 +1611,7 @@ static dx_task *dx_steal_any(dx_proc *p) {
 	for (int i = 0; i < dx_sched.nworkers; i++) {
 		p->rng = p->rng * 1664525u + 1013904223u;
 		dx_proc *v = dx_sched.procs[(p->rng >> 16) % (uint32_t)dx_sched.nworkers];
-		if (v == p || v->tail == v->head) continue;
+		if (v == p || dx_ring_seems_empty(v)) continue;
 		dx_task *t = dx_steal(p, v);
 		if (t != NULL) return t;
 	}
@@ -1566,13 +1629,13 @@ static dx_task *dx_next_task(dx_proc *p) {
 	 * the global queue, where the timer and the poller put what they
 	 * wake, and the ring are served first. */
 	p->tick++;
-	if (p->tick % 61 == 0 && dx_sched.head != NULL) {
+	if (p->tick % 61 == 0 && !dx_global_seems_empty()) {
 		pthread_mutex_lock(&dx_sched.mu);
 		dx_task *g = dx_global_pop_locked();
 		pthread_mutex_unlock(&dx_sched.mu);
 		if (g != NULL) return g;
 	}
-	if (p->tick % 31 == 0 && p->tail != p->head) {
+	if (p->tick % 31 == 0 && !dx_ring_seems_empty(p)) {
 		dx_task *displaced = atomic_exchange(&p->runnext, NULL);
 		if (displaced != NULL) dx_local_push(p, displaced);
 	}
@@ -1584,7 +1647,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 			else if (!atomic_compare_exchange_strong(&p->runnext, &t, NULL)) t = NULL;
 		}
 		if (t == NULL) t = dx_local_pop(p);
-		if (t == NULL && dx_sched.head != NULL) t = dx_global_take(p); /* unlocked hint; the pop re-checks */
+		if (t == NULL && !dx_global_seems_empty()) t = dx_global_take(p); /* the pop re-checks */
 		if (t == NULL) t = dx_steal_any(p);
 		if (t == NULL) t = dx_steal_next(p);
 		if (t != NULL) {
@@ -1608,7 +1671,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 		dx_sched.idle++;
 		pthread_mutex_unlock(&dx_sched.mu);
 		if (!dx_stopping()) {
-			if (dx_sched.head != NULL) t = dx_global_take(p);
+			if (!dx_global_seems_empty()) t = dx_global_take(p);
 			if (t == NULL) t = dx_steal_any(p);
 			if (t == NULL) {
 				p->noted_at = 0;
@@ -2291,6 +2354,13 @@ void dx_callback_noblock(void (*fn)(void *), void *arg) {
 	dx_callback_enter(fn, arg, true);
 }
 
+#ifdef DX_PLAIN_UNLOCK_AFTER
+/* The worker releases what a task that parked held (dx_park). */
+static void dx_unlock_after(pthread_mutex_t **m, int n) {
+	for (int i = 0; i < n; i++) pthread_mutex_unlock(m[i]);
+}
+#endif
+
 /* dx_park switches to the worker; the worker releases the given mutexes
  * once the task is off its stack. Returns when another task readies it. */
 static void dx_park(int why, void *on, pthread_mutex_t **unlock, int n) {
@@ -2305,6 +2375,7 @@ static void dx_park(int why, void *on, pthread_mutex_t **unlock, int n) {
 	t->state = DX_PARKED;
 	t->unlock_after = unlock;
 	t->unlock_count = n;
+	dx_tsan_task_unlocks(unlock, n);
 	dx_san_to_worker(t, false);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
 	dx_san_in_task(t);
@@ -2583,11 +2654,11 @@ static bool dx_dump_active(void);
 static int64_t dx_mon_scan(void) {
 	if (dx_stopping() || dx_dump_active()) return DX_MON_SLOW_NS;
 	int n = dx_sched.nworkers, nforeign = 0;
-	bool demand = dx_sched.head != NULL;
+	bool demand = !dx_global_seems_empty();
 	dx_proc *take = NULL;
 	for (int i = 0; i < n; i++) {
 		dx_proc *p = dx_sched.procs[i];
-		if (p->tail != p->head || atomic_load_explicit(&p->runnext, memory_order_relaxed) != NULL) demand = true;
+		if (!dx_ring_seems_empty(p) || atomic_load_explicit(&p->runnext, memory_order_relaxed) != NULL) demand = true;
 		uint32_t f = atomic_load_explicit(&p->status, memory_order_acquire);
 		if (f == 0) {
 			dx_mon.seen[i] = 0;
@@ -2643,7 +2714,7 @@ static void dx_schedule(void) {
 			t->unlock_count = 0;
 			/* After the first unlock a waker may ready t on another worker;
 			 * t is not touched again below for the parked case. */
-			for (int i = 0; i < n; i++) pthread_mutex_unlock(m[i]);
+			dx_unlock_after(m, n);
 		}
 		switch (state) {
 		case DX_FINISHED:
@@ -2765,7 +2836,7 @@ static void dx_host_loop(void) {
 				int n = t->unlock_count;
 				t->unlock_after = NULL;
 				t->unlock_count = 0;
-				for (int i = 0; i < n; i++) pthread_mutex_unlock(m[i]);
+				dx_unlock_after(m, n);
 			}
 			if (released) {
 				/* Back to the workers, now that it is off this stack. */
@@ -6628,7 +6699,7 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 			int n = t->unlock_count;
 			t->unlock_after = NULL;
 			t->unlock_count = 0;
-			for (int j = 0; j < n; j++) pthread_mutex_unlock(m[j]);
+			dx_unlock_after(m, n);
 		}
 		switch (state) {
 		case DX_FINISHED:
