@@ -2362,7 +2362,9 @@ returned. Failing that, a scope its deadline or its parent cancelled
 returns `DeadlineExceeded` or `Cancelled`, converted into `E` as `?`
 converts. `task.context()` is a `context.Context` that is done when the
 current task's scope is cancelled or ends, with the scope's deadline,
-and `context.background()` outside a scope. `s.within_context(ctx)`
+and `context.background()` outside a scope. `task.deadline()` is that
+deadline alone, in Unix nanoseconds, or `None`, for a library that only
+says how long its caller will wait. `s.within_context(ctx)`
 cancels the scope when `ctx` is done, with `ctx`'s reason, and takes
 `ctx`'s deadline. A panic in the block unwinds the scope like any
 `with` (§7.6): its destructor cancels the children and waits for them
