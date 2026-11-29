@@ -4064,9 +4064,8 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 		if types.Underlying(g.subst(ci.ConvType)).(*types.Basic).Kind == types.F32 {
 			fn = "powf"
 		}
-		a := g.genExpr(ci.Args[0], false)
-		b := g.genExpr(ci.Args[1], false)
-		return fmt.Sprintf("%s(%s, %s)", fn, a, b)
+		v := g.inOrder(ci.Args, func(i int) string { return g.genExpr(ci.Args[i], false) })
+		return fmt.Sprintf("%s(%s, %s)", fn, v[0], v[1])
 	}
 	recvT := g.typeOf(ci.Recv)
 	switch ci.Builtin {
@@ -5150,8 +5149,8 @@ func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 	mode, op, _ := checker.IntOp(ci.Conv)
 	bt := types.Underlying(t).(*types.Basic)
 	bits, signed, _ := intLimits(bt)
-	a := g.genExpr(ci.Args[0], false)
-	b := g.genExpr(ci.Args[1], false)
+	v := g.inOrder(ci.Args, func(i int) string { return g.genExpr(ci.Args[i], false) })
+	a, b := v[0], v[1]
 	if op == "pow" {
 		return g.genPow(x, ci, bt, mode, a, b)
 	}
