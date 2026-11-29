@@ -752,4 +752,3 @@ func heapFreeSeen(t types.Type, seen map[types.Type]bool) string {
 	}
 	return ""
 }
-
