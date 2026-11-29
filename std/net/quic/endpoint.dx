@@ -1,0 +1,1006 @@
+// QUIC over UDP, with tasks: dial and listen, a connection's handle
+// and its streams, the readers and writers of std/io. One task owns
+// each connection's machine (conn.dx) and the others reach it through
+// a Conn, which copies and crosses tasks; one task reads each socket,
+// and a listener's hands each datagram to its connection by its
+// destination ID.
+//
+//   let conn = quic.dial("example.com:443", quic.config(["h3"]))?
+//   let mut s = conn.open_stream()?
+//   s.write("hello")?
+//   s.close_write()
+//   let reply = io.read_all(&s)?
+//
+//   let l = quic.listen(":4433", quic.load_server_config("cert.pem", "key.pem", ["myproto"])?)?
+//   let c = l.accept()?
+//   let mut s = c.accept_stream()?
+
+@build(os != "none" && os != "wasi")
+
+import "crypto/hmac"
+import "crypto/rand"
+import "crypto/sha256"
+import "crypto/x509"
+import "encoding/binary"
+import "io"
+import "net"
+import "os"
+import "strings"
+import "sync"
+import "time"
+
+/// Why a connection, or a wait on it, ended.
+pub enum ConnError {
+    /// The peer closed the connection: its code and reason, and whether
+    /// the code is its application's (CONNECTION_CLOSE of type 0x1d).
+    PeerClosed(code: u64, reason: string, app: bool)
+    /// This side closed it: with a transport error the protocol called
+    /// for, or with the application's code.
+    LocalClosed(code: u64, reason: string, app: bool)
+    /// Nothing came for the idle timeout.
+    IdleTimeout
+    /// The peer reset the connection statelessly: it has lost it.
+    StatelessReset
+    /// The stop channel received or closed.
+    Cancelled
+    /// The socket failed.
+    Io(err: io.Error)
+}
+
+/// The error as one line starting with "quic: ".
+pub fn (e: ConnError) message() -> string {
+    return match e {
+        PeerClosed(code, reason, app)  => f"quic: closed by the peer with {if app { f"application error {code}" } else { code_name(code) }}{if reason.len() > 0 { f": {reason}" } else { "" }}"
+        LocalClosed(code, reason, app) => f"quic: closed with {if app { f"application error {code}" } else { code_name(code) }}{if reason.len() > 0 { f": {reason}" } else { "" }}"
+        IdleTimeout                    => "quic: idle timeout"
+        StatelessReset                 => "quic: reset by the peer"
+        Cancelled                      => "quic: cancelled"
+        Io(err)                        => f"quic: {err.message()}"
+    }
+}
+
+/// The error as a Reader or a Writer returns it: Cancelled for a stop,
+/// Data with the message for the rest.
+pub fn (e: ConnError) as_io() -> io.Error {
+    return match e {
+        Cancelled => io.Error.Cancelled
+        Io(err)   => err.copy()
+        _         => io.Error.data(e.message())
+    }
+}
+
+fn conn_error(c: Closure) -> ConnError {
+    return match c {
+        Local(code, _, reason, app) => ConnError.LocalClosed(code: code, reason: reason.copy(), app: app)
+        Peer(code, _, reason, app)  => ConnError.PeerClosed(code: code, reason: reason.copy(), app: app)
+        Idle                        => ConnError.IdleTimeout
+        Reset                       => ConnError.StatelessReset
+    }
+}
+
+fn stream_io(e: StreamError) -> io.Error {
+    return match e {
+        Reset(code)   => io.Error.data(f"quic: stream reset by the peer with code {code}")
+        Stopped(code) => io.Error.data(f"quic: the peer stopped the stream with code {code}")
+        NoStream      => io.Error.data("quic: no such stream")
+        Closed        => io.Error.data("quic: the connection is closed")
+        Blocked       => io.Error.data("quic: the peer allows no more streams")
+    }
+}
+
+/// A client's configuration for dial: the application protocols it
+/// offers, and the system's roots. Its name, "" here, is the host of
+/// the address dialed unless set.
+pub fn config(alpn: List[string]) -> ClientConfig {
+    return client_config("", alpn, params())
+}
+
+/// A server's configuration from a PEM file of its chain and one of its
+/// key, and the application protocols it serves.
+pub fn load_server_config(cert_file: string, key_file: string, alpn: List[string]) -> Result[ServerConfig, ConnError] {
+    let chain = match os.read_file(cert_file) {
+        Ok(t)  => t
+        Err(e) => return Err(ConnError.Io(err: e))
+    }
+    let key = match os.read_file(key_file) {
+        Ok(t)  => t
+        Err(e) => return Err(ConnError.Io(err: e))
+    }
+    return match server_config(chain, key, alpn, params()) {
+        Ok(c)  => Ok(c)
+        Err(e) => Err(ConnError.LocalClosed(code: e.code, reason: e.reason.copy(), app: false))
+    }
+}
+
+// A datagram and the address it came from.
+struct Dgram {
+    data: string
+    from: string
+}
+
+// What a handle asks of a connection's task.
+enum Req {
+    Open(bidi: bool, reply: chan Result[u64, ConnError])
+    Accept(bidi: bool, reply: chan Result[u64, ConnError])
+    Read(id: u64, max: size, reply: chan Result[string, io.Error])
+    Write(id: u64, data: string, reply: chan Result[(), io.Error])
+    CloseWrite(id: u64)
+    Reset(id: u64, code: u64)
+    StopSending(id: u64, code: u64)
+    Release(id: u64)
+    Close(code: u64, reason: string)
+}
+
+// What the task says of the connection to its handles.
+struct Info {
+    alpn: string
+    remote: string
+    established: bool
+    retried: bool
+    closure: Option[ConnError]
+}
+
+/// A connection. It copies and crosses tasks, and every copy is the
+/// same connection; the task behind it owns the protocol, and ends when
+/// the connection does.
+pub struct Conn {
+    reqs: chan Req
+    gone: chan ()
+    ready: chan ()
+    info: sync.Mutex[Info]
+    stop: chan ()
+}
+
+fn never() -> chan () {
+    return chan ()(1)
+}
+
+/// Has every wait on this copy of the connection end with Cancelled
+/// when stop receives or closes, as net.Conn.set_stop does a read.
+pub fn (c: mut Conn) set_stop(stop: chan ()) {
+    c.stop = stop.copy()
+}
+
+/// The application protocol agreed by ALPN.
+pub fn (c: Conn) alpn() -> string {
+    return c.info.get(fn(i) -> string { return i.alpn.copy() })
+}
+
+/// The peer's address.
+pub fn (c: Conn) remote_addr() -> string {
+    return c.info.get(fn(i) -> string { return i.remote.copy() })
+}
+
+/// Why the connection ended, or None while it has not.
+pub fn (c: Conn) closure() -> Option[ConnError] {
+    return c.info.get(fn(i) -> Option[ConnError] { return i.closure.copy() })
+}
+
+fn (c: Conn) ended() -> ConnError {
+    return c.closure() or ConnError.LocalClosed(code: no_error, reason: "", app: true)
+}
+
+// The error a read or a write on the connection gets once it is over.
+fn (c: Conn) ended_io() -> io.Error {
+    let e = c.ended()
+    return e.as_io()
+}
+
+// Hands a request to the task: false if it is gone.
+fn (c: Conn) post(r: own Req) -> bool {
+    select {
+        case c.reqs <- r:
+            return true
+        case <-c.gone:
+            return false
+    }
+}
+
+fn (c: Conn) ask_u64(r: own Req, reply: chan Result[u64, ConnError]) -> Result[u64, ConnError] {
+    if !c.post(r) { return Err(c.ended()) }
+    select {
+        case got := <-reply:
+            return got or Err(c.ended())
+        case <-c.stop:
+            return Err(ConnError.Cancelled)
+        case <-c.gone:
+            select {
+                case got := <-reply:
+                    return got or Err(c.ended())
+                default:
+                    return Err(c.ended())
+            }
+    }
+}
+
+/// Opens a bidirectional stream, waiting while the peer allows no more.
+pub fn (c: Conn) open_stream() -> Result[Stream, ConnError] {
+    let reply = chan Result[u64, ConnError](1)
+    let id = c.ask_u64(Req.Open(bidi: true, reply: reply.copy()), reply)?
+    return Ok(Stream{ id: id, conn: c.copy(), read_done: false, write_done: false })
+}
+
+/// Opens a stream this side only sends on.
+pub fn (c: Conn) open_uni() -> Result[SendStream, ConnError] {
+    let reply = chan Result[u64, ConnError](1)
+    let id = c.ask_u64(Req.Open(bidi: false, reply: reply.copy()), reply)?
+    return Ok(SendStream{ s: Stream{ id: id, conn: c.copy(), read_done: true, write_done: false } })
+}
+
+/// Waits for a bidirectional stream the peer opened; an Error once the
+/// connection is over.
+pub fn (c: Conn) accept_stream() -> Result[Stream, ConnError] {
+    let reply = chan Result[u64, ConnError](1)
+    let id = c.ask_u64(Req.Accept(bidi: true, reply: reply.copy()), reply)?
+    return Ok(Stream{ id: id, conn: c.copy(), read_done: false, write_done: false })
+}
+
+/// Waits for a stream the peer opened and only it sends on.
+pub fn (c: Conn) accept_uni() -> Result[RecvStream, ConnError] {
+    let reply = chan Result[u64, ConnError](1)
+    let id = c.ask_u64(Req.Accept(bidi: false, reply: reply.copy()), reply)?
+    return Ok(RecvStream{ s: Stream{ id: id, conn: c.copy(), read_done: false, write_done: true } })
+}
+
+/// Closes the connection with the application's code and a reason
+/// (§10.2), and waits until the task is gone.
+pub fn (c: Conn) close(code: u64, reason: string) {
+    if c.post(Req.Close(code: code, reason: reason.copy())) {
+        select {
+            case <-c.gone: { }
+        }
+    }
+}
+
+/// A bidirectional stream, an io.Reader and an io.Writer. Dropped before
+/// both of its ends are finished, it is reset and the peer asked to stop
+/// sending, so that the peer does not wait for it.
+pub struct Stream {
+    id: u64
+    conn: Conn
+    read_done: bool
+    write_done: bool
+}
+
+/// The stream's ID (§2.1).
+pub fn (s: Stream) id() -> u64 {
+    return s.id
+}
+
+/// Up to max bytes, waiting until at least one is there; "" at the
+/// peer's FIN. A reset stream is an error.
+pub fn (s: mut Stream) read(max: size) -> Result[string, io.Error] {
+    if max == 0 { return Ok("") }
+    if s.read_done { return Ok("") }
+    let reply = chan Result[string, io.Error](1)
+    if !s.conn.post(Req.Read(id: s.id, max: max, reply: reply.copy())) { return Err(s.conn.ended_io()) }
+    let got = s.conn.wait_io(reply)
+    match got {
+        Ok(d)  => {
+            if d.len() == 0 { s.read_done = true }
+        }
+        Err(_) => s.read_done = true
+    }
+    return got
+}
+
+fn (c: Conn) wait_io[T](reply: chan Result[T, io.Error]) -> Result[T, io.Error] {
+    select {
+        case got := <-reply:
+            return got or Err(c.ended_io())
+        case <-c.stop:
+            return Err(io.Error.Cancelled)
+        case <-c.gone:
+            select {
+                case got := <-reply:
+                    return got or Err(c.ended_io())
+                default:
+                    return Err(c.ended_io())
+            }
+    }
+}
+
+/// Writes all of data, waiting while the peer's flow control window is
+/// shut. A stream the peer stopped is an error.
+pub fn (s: mut Stream) write(data: string) -> Result[(), io.Error] {
+    if s.write_done { return Err(io.Error.data("quic: the stream is closed for writing")) }
+    let reply = chan Result[(), io.Error](1)
+    if !s.conn.post(Req.Write(id: s.id, data: data.copy(), reply: reply.copy())) { return Err(s.conn.ended_io()) }
+    return s.conn.wait_io(reply)
+}
+
+/// Ends what this side sends: FIN after what was written.
+pub fn (s: mut Stream) close_write() {
+    if s.write_done { return }
+    s.write_done = true
+    discard s.conn.post(Req.CloseWrite(id: s.id))
+}
+
+/// Abandons what this side sends, with a code (RESET_STREAM).
+pub fn (s: mut Stream) reset(code: u64) {
+    if s.write_done { return }
+    s.write_done = true
+    discard s.conn.post(Req.Reset(id: s.id, code: code))
+}
+
+/// Asks the peer to stop sending, with a code (STOP_SENDING).
+pub fn (s: mut Stream) stop_sending(code: u64) {
+    if s.read_done { return }
+    s.read_done = true
+    discard s.conn.post(Req.StopSending(id: s.id, code: code))
+}
+
+fn (s: own Stream) drop() {
+    if s.read_done && s.write_done { return }
+    discard s.conn.post(Req.Release(id: s.id))
+}
+
+/// A stream this side only sends on: an io.Writer.
+pub struct SendStream {
+    s: Stream
+}
+
+/// The stream's ID.
+pub fn (s: SendStream) id() -> u64 {
+    return s.s.id
+}
+
+/// Writes all of data, as Stream.write.
+pub fn (s: mut SendStream) write(data: string) -> Result[(), io.Error] {
+    return s.s.write(data)
+}
+
+/// Ends the stream: FIN.
+pub fn (s: mut SendStream) close_write() {
+    s.s.close_write()
+}
+
+/// Abandons the stream, with a code.
+pub fn (s: mut SendStream) reset(code: u64) {
+    s.s.reset(code)
+}
+
+/// A stream only the peer sends on: an io.Reader.
+pub struct RecvStream {
+    s: Stream
+}
+
+/// The stream's ID.
+pub fn (s: RecvStream) id() -> u64 {
+    return s.s.id
+}
+
+/// Up to max bytes, as Stream.read.
+pub fn (s: mut RecvStream) read(max: size) -> Result[string, io.Error] {
+    return s.s.read(max)
+}
+
+/// Asks the peer to stop sending, with a code.
+pub fn (s: mut RecvStream) stop_sending(code: u64) {
+    s.s.stop_sending(code)
+}
+
+// ---------------------------------------------------------------------------
+// The tasks
+
+// The way to a socket's task: datagrams to send go on out, and a
+// unit on nudge ends its wait for one to come so that it sends them.
+struct Outlet {
+    out: chan Dgram
+    nudge: chan ()
+}
+
+fn outlet() -> Outlet {
+    return Outlet{ out: chan Dgram(1024), nudge: chan ()(1) }
+}
+
+fn (o: Outlet) send(data: own string, to: own string) {
+    select {
+        case o.out <- Dgram{ data: data, from: to }: { }
+        default: { }
+    }
+}
+
+fn (o: Outlet) poke() {
+    select {
+        case o.nudge <- (): { }
+        default:            { }
+    }
+}
+
+// The task that owns a socket: it sends what comes on the outlet and
+// hands each datagram that arrives to deliver, until quit closes.
+fn socket_task(sock: own net.Udp, deliver: own chan Dgram, o: own Outlet, quit: own chan ()) {
+    let mut s = sock
+    s.set_stop(o.nudge.copy())
+    loop {
+        loop {
+            select {
+                case d := <-o.out:
+                    let g = d or break
+                    discard s.send_to(g.data, g.from)
+                default:
+                    break
+            }
+        }
+        select {
+            case <-quit:
+                return
+            default:
+                { }
+        }
+        match s.recv_from(65536) {
+            Ok((data, from)) => {
+                select {
+                    case deliver <- Dgram{ data: data, from: from }: { }
+                    default: { }
+                }
+            }
+            Err(e)           => {
+                if e != io.Error.Cancelled { return }
+            }
+        }
+    }
+}
+
+// A connection's ID table, by which a listener's socket task finds the
+// connection a datagram is for.
+struct Table {
+    conns: Map[string, chan Dgram]
+}
+
+// What a connection's task tells the listener, if it has one: the IDs
+// that are its, kept current, and that its handshake is over.
+struct Registry {
+    table: sync.Mutex[Table]
+    handshaking: sync.AtomicInt
+}
+
+// A read waiting for data, a write for window, and an open or an
+// accept for a stream.
+struct ReadWait {
+    max: size
+    reply: chan Result[string, io.Error]
+}
+
+struct WriteWait {
+    data: string
+    reply: chan Result[(), io.Error]
+}
+
+struct StreamWait {
+    bidi: bool
+    reply: chan Result[u64, ConnError]
+}
+
+// The parked waits of a connection's task.
+struct Waits {
+    reads: Map[u64, ReadWait]
+    writes: Map[u64, WriteWait]
+    opens: List[StreamWait]
+    accepts: List[StreamWait]
+    opened_bidi: List[u64]
+    opened_uni: List[u64]
+}
+
+fn waits() -> Waits {
+    return Waits{
+        reads: Map[u64, ReadWait](),
+        writes: Map[u64, WriteWait](),
+        opens: List[StreamWait](),
+        accepts: List[StreamWait](),
+        opened_bidi: List[u64](),
+        opened_uni: List[u64](),
+    }
+}
+
+// The task of a connection: it owns the machine, feeds it what the
+// socket brings, sends what it makes, keeps its timers, and answers the
+// handles.
+// How a connection's task makes its machine: a client's from its
+// configuration and the address it dials, a server's from its own and
+// the client's proof of address, if a Retry asked for one.
+enum Setup {
+    Client(cfg: ClientConfig, addr: string, lim: Limits)
+    Server(cfg: ServerConfig, lim: Limits, retried: Option[(string, string)])
+}
+
+fn machine_of(setup: own Setup) -> Result[Machine, Error] {
+    match own setup {
+        Client(cfg, addr, lim)    => return client_machine(cfg, lim, system_random, addr, time.now())
+        Server(cfg, lim, retried) => {
+            let mut m = server_machine(cfg, lim, system_random, time.now())?
+            if let Some((odcid, rscid)) = retried { m.retried_from(odcid, rscid) }
+            return Ok(m)
+        }
+    }
+}
+
+fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own chan Req, gone: own chan (), ready: own chan (), info: own sync.Mutex[Info], reg: own Option[Registry], quit: own Option[chan ()]) {
+    let mut m = match machine_of(setup) {
+        Ok(m)  => m
+        Err(e) => {
+            info.lock(fn(i) { i.closure = Some(ConnError.LocalClosed(code: e.code, reason: e.reason.copy(), app: false)) })
+            if let Some(q) = quit {
+                close(q)
+                o.poke()
+            }
+            close(ready)
+            close(gone)
+            return
+        }
+    }
+    let mut w = waits()
+    let mut registered = List[string]()
+    let mut was_ready = false
+    let mut counted = reg != None
+    loop {
+        let now = time.now()
+        // What the handles asked.
+        loop {
+            select {
+                case r := <-reqs:
+                    take_req(&m, &w, r or break)
+                default:
+                    break
+            }
+        }
+        // What came from the peer.
+        loop {
+            select {
+                case d := <-inbox:
+                    let dg = d or break
+                    m.feed(dg.data, dg.from, time.now())
+                default:
+                    break
+            }
+        }
+        m.on_timeout(time.now())
+        while let Some(ev) = m.poll_event() {
+            match ev {
+                Connected     => { }
+                Opened(id)    => {
+                    if is_bidi(id) { w.opened_bidi.push(id) } else { w.opened_uni.push(id) }
+                }
+                Readable(_)   => { }
+                Stopped(_, _) => { }
+                Closed        => { }
+            }
+        }
+        serve(&m, &w)
+        // What the machine has to send.
+        let mut sent = false
+        while let Some((d, to)) = m.poll_send(time.now()) {
+            o.send(d, to)
+            sent = true
+        }
+        if sent { o.poke() }
+        if !was_ready && (m.complete || m.closing()) {
+            was_ready = true
+            let alpn = m.hs.alpn()
+            let remote = m.peer.copy()
+            let retried = m.retried
+            // A handshake that failed says why at once, to dial.
+            let why = match m.closure() {
+                Some(c) => Some(conn_error(c))
+                None    => Option[ConnError].None
+            }
+            info.lock(fn(i) {
+                i.alpn = alpn.copy()
+                i.remote = remote.copy()
+                i.established = true
+                i.retried = retried
+                if why != None { i.closure = why.copy() }
+            })
+            close(ready)
+        }
+        if counted && (m.complete || m.closing()) {
+            counted = false
+            if let Some(r) = reg { discard r.handshaking.add(-1) }
+        }
+        // The IDs the listener knows this connection by.
+        if let Some(r) = reg {
+            let cids = m.cids()
+            if cids != registered {
+                let mine = inbox.copy()
+                let old = registered.copy()
+                r.table.lock(fn(t) {
+                    for c in old { discard t.conns.remove(c) }
+                    for c in cids { t.conns.insert(c.copy(), mine.copy()) }
+                })
+                registered = cids
+            }
+        }
+        if m.is_closed() || (m.closing() && m.next_timeout() == None) {
+            let why = match m.closure() {
+                Some(c) => conn_error(c)
+                None    => ConnError.LocalClosed(code: no_error, reason: "", app: true)
+            }
+            fail_all(&w, why)
+            info.lock(fn(i) { i.closure = Some(why.copy()) })
+            if let Some(r) = reg {
+                let old = registered.copy()
+                r.table.lock(fn(t) {
+                    for c in old { discard t.conns.remove(c) }
+                })
+            }
+            if let Some(q) = quit {
+                close(q)
+                o.poke()
+            }
+            close(gone)
+            return
+        }
+        // Until something comes, or the next timer.
+        let wait = match m.next_timeout() {
+            Some(t) => if t > time.now() { t - time.now() } else { 0 }
+            None    => 60000000000
+        }
+        if wait == 0 { continue }
+        let timer = time.timer(time.nanoseconds(wait))
+        select {
+            case r := <-reqs:
+                take_req(&m, &w, r or break)
+            case d := <-inbox:
+                let dg = d or break
+                m.feed(dg.data, dg.from, time.now())
+            case <-timer.c:
+                { }
+        }
+        timer.stop()
+        discard now
+    }
+}
+
+fn take_req(m: mut Machine, w: mut Waits, r: own Req) {
+    match own r {
+        Open(bidi, reply)      => w.opens.push(StreamWait{ bidi: bidi, reply: reply })
+        Accept(bidi, reply)    => w.accepts.push(StreamWait{ bidi: bidi, reply: reply })
+        Read(id, max, reply)   => w.reads.insert(id, ReadWait{ max: max, reply: reply })
+        Write(id, data, reply) => w.writes.insert(id, WriteWait{ data: data, reply: reply })
+        CloseWrite(id)         => { discard m.close_write(id) }
+        Reset(id, code)        => { discard m.reset(id, code) }
+        StopSending(id, code)  => { discard m.stop_sending(id, code) }
+        Release(id)            => m.release(id)
+        Close(code, reason)    => m.close(code, reason)
+    }
+}
+
+// Answers what can be answered of the parked waits.
+fn serve(m: mut Machine, w: mut Waits) {
+    for id in w.reads.keys() {
+        let rw = w.reads[id].copy()
+        let reply = rw.reply.copy()
+        match m.read(id, rw.max) {
+            Ok(r)  => match r {
+                Some(d) => {
+                    discard w.reads.remove(id)
+                    reply <- Ok(d.copy())
+                }
+                None    => { }
+            }
+            Err(e) => {
+                discard w.reads.remove(id)
+                reply <- Err(stream_io(e))
+            }
+        }
+    }
+    for id in w.writes.keys() {
+        // A stream that cannot be written fails at once; one that can
+        // waits for window.
+        let ok = match m.check_send(id) {
+            Ok(_)  => true
+            Err(_) => false
+        }
+        if ok && m.send_capacity(id) == 0 { continue }
+        let ww = w.writes[id].copy()
+        let reply = ww.reply.copy()
+        discard w.writes.remove(id)
+        match m.write(id, ww.data) {
+            Ok(_)  => reply <- Ok(())
+            Err(e) => reply <- Err(stream_io(e))
+        }
+    }
+    let mut kept = List[StreamWait]()
+    for sw in w.opens {
+        let reply = sw.reply.copy()
+        if !m.complete && !m.closing() {
+            kept.push(sw.copy())
+            continue
+        }
+        match m.open_stream(sw.bidi) {
+            Ok(id) => reply <- Ok(id)
+            Err(e) => {
+                if e == StreamError.Blocked {
+                    kept.push(sw.copy())
+                } else {
+                    let why = match m.closure() {
+                        Some(c) => conn_error(c)
+                        None    => ConnError.LocalClosed(code: no_error, reason: "", app: true)
+                    }
+                    reply <- Err(why)
+                }
+            }
+        }
+    }
+    w.opens = kept
+    let mut waiting = List[StreamWait]()
+    for sw in w.accepts {
+        let queue = if sw.bidi { w.opened_bidi.len() } else { w.opened_uni.len() }
+        if queue > 0 {
+            let id = if sw.bidi { w.opened_bidi.remove(0) } else { w.opened_uni.remove(0) }
+            let reply = sw.reply.copy()
+            reply <- Ok(id)
+        } else {
+            waiting.push(sw.copy())
+        }
+    }
+    w.accepts = waiting
+}
+
+fn fail_all(w: mut Waits, why: ConnError) {
+    for id in w.reads.keys() {
+        let reply = w.reads[id].reply.copy()
+        reply <- Err(why.as_io())
+    }
+    for id in w.writes.keys() {
+        let reply = w.writes[id].reply.copy()
+        reply <- Err(why.as_io())
+    }
+    for sw in w.opens {
+        let reply = sw.reply.copy()
+        reply <- Err(why.copy())
+    }
+    for sw in w.accepts {
+        let reply = sw.reply.copy()
+        reply <- Err(why.copy())
+    }
+    w.reads.clear()
+    w.writes.clear()
+    w.opens.clear()
+    w.accepts.clear()
+}
+
+fn new_conn() -> (Conn, chan Req, chan (), chan (), sync.Mutex[Info]) {
+    let reqs = chan Req(64)
+    let gone = chan ()(1)
+    let ready = chan ()(1)
+    let info = sync.mutex(Info{ alpn: "", remote: "", established: false, retried: false, closure: None })
+    let c = Conn{ reqs: reqs.copy(), gone: gone.copy(), ready: ready.copy(), info: info.copy(), stop: never() }
+    return (c, reqs, gone, ready, info)
+}
+
+/// Dials a server at "host:port" and waits for the handshake: the
+/// connection, or why it failed. The name its certificate must be for
+/// is cfg.name, or the host of addr when it is "".
+pub fn dial(addr: string, cfg: own ClientConfig) -> Result[Conn, ConnError] {
+    return dial_with(addr, cfg, limits(), never())
+}
+
+/// dial that gives up with Cancelled when stop receives or closes.
+pub fn dial_until(addr: string, cfg: own ClientConfig, stop: chan ()) -> Result[Conn, ConnError] {
+    return dial_with(addr, cfg, limits(), stop)
+}
+
+fn dial_with(addr: string, cfg: own ClientConfig, lim: Limits, stop: chan ()) -> Result[Conn, ConnError] {
+    let (host, _) = net.split_host_port(addr) or return Err(ConnError.Io(err: io.Error.data(f"quic: {addr:?} is not host:port")))
+    let mut c = cfg
+    if c.name.len() == 0 { c.name = host.copy() }
+    let local = if strings.contains(host, ":") { "[::]:0" } else { "0.0.0.0:0" }
+    let sock = match net.bind_udp(local) {
+        Ok(s)  => s
+        Err(e) => return Err(ConnError.Io(err: e))
+    }
+    let (conn, reqs, gone, ready, info) = new_conn()
+    let inbox = chan Dgram(256)
+    let quit = chan ()(1)
+    let o = outlet()
+    spawn socket_task(sock, inbox.copy(), o.copy(), quit.copy())
+    spawn conn_task(Setup.Client(cfg: c, addr: addr.copy(), lim: lim.copy()), o, inbox, reqs, gone.copy(), ready.copy(), info.copy(), None, Some(quit))
+    select {
+        case <-ready:
+            { }
+        case <-stop:
+            conn.close(0, "")
+            return Err(ConnError.Cancelled)
+    }
+    if let Some(e) = conn.closure() { return Err(e) }
+    return Ok(conn)
+}
+
+/// A server's socket and the connections that come to it.
+pub struct Listener {
+    accepted: chan Conn
+    quit: chan ()
+    local: string
+    stop: chan ()
+}
+
+/// Listens on "host:port" (port 0 for any) with a server's
+/// configuration. A client's first Initial makes a connection, which
+/// accept hands over once its handshake is done.
+pub fn listen(addr: string, cfg: own ServerConfig) -> Result[Listener, ConnError] {
+    return listen_with(addr, cfg, limits(), 64)
+}
+
+// listen with limits, and the count of handshakes in progress past
+// which a client must prove its address with a Retry first (§8.1.2):
+// 0 for always.
+fn listen_with(addr: string, cfg: own ServerConfig, lim: Limits, retry_after: int) -> Result[Listener, ConnError] {
+    let sock = match net.bind_udp(addr) {
+        Ok(s)  => s
+        Err(e) => return Err(ConnError.Io(err: e))
+    }
+    let local = sock.addr()
+    let accepted = chan Conn(64)
+    let quit = chan ()(1)
+    let reg = Registry{ table: sync.mutex(Table{ conns: Map[string, chan Dgram]() }), handshaking: sync.atomic(0) }
+    spawn listen_task(sock, cfg, lim.copy(), retry_after, accepted.copy(), quit.copy(), reg)
+    return Ok(Listener{ accepted: accepted, quit: quit, local: local, stop: never() })
+}
+
+/// The address the listener is bound to.
+pub fn (l: Listener) addr() -> string {
+    return l.local.copy()
+}
+
+/// Has accept end with Cancelled when stop receives or closes.
+pub fn (l: mut Listener) set_stop(stop: chan ()) {
+    l.stop = stop.copy()
+}
+
+/// Waits for the next connection whose handshake is done.
+pub fn (l: Listener) accept() -> Result[Conn, ConnError] {
+    select {
+        case c := <-l.accepted:
+            match own c {
+                Some(conn) => return Ok(conn)
+                None       => return Err(ConnError.LocalClosed(code: no_error, reason: "the listener is closed", app: true))
+            }
+        case <-l.stop:
+            return Err(ConnError.Cancelled)
+    }
+}
+
+/// Stops listening: the socket is closed, and so are the connections
+/// that came to it.
+pub fn (l: Listener) close() {
+    select {
+        case <-l.quit: { }
+        default:       close(l.quit)
+    }
+}
+
+// The secret a listener's Retry tokens are made with.
+struct Minter {
+    key: string
+}
+
+// A Retry token (§8.1.2): when it was made, the client's first
+// destination ID and the ID of the Retry, under a MAC that also covers
+// the client's address.
+fn (t: Minter) mint(addr: string, odcid: string, rscid: string, now: int) -> string {
+    let mut sb = strbuf()
+    binary.push_u64_be(&sb, now as u64)
+    sb.push_byte(u8.truncate(odcid.len()))
+    sb.push(odcid)
+    sb.push_byte(u8.truncate(rscid.len()))
+    sb.push(rscid)
+    let body = sb.into_string()
+    let tag = hmac.sum(sha256.hash, t.key, addr + body)
+    return body + tag[..16]
+}
+
+// The client's first destination ID and the Retry's, from a token that
+// is this listener's, for this address, at most ten seconds old.
+fn (t: Minter) check(addr: string, token: string, now: int) -> Option[(string, string)] {
+    if token.len() < 8 + 1 + 1 + 16 { return None }
+    let body = token[..token.len() - 16]
+    let tag = hmac.sum(sha256.hash, t.key, addr + body)
+    if !hmac.equal(tag[..16], token[token.len() - 16..]) { return None }
+    let made = binary.u64_be(body, 0) as int
+    if now - made > 10000000000 || made > now { return None }
+    let n = body[8] as size
+    if 9 + n + 1 > body.len() { return None }
+    let odcid = body[9..9 + n].copy()
+    let m = body[9 + n] as size
+    if 10 + n + m != body.len() { return None }
+    return Some((odcid, body[10 + n..].copy()))
+}
+
+// The task of a listener's socket: datagrams to their connections, a
+// new connection for a client's first Initial, a Retry first under
+// load, and a Version Negotiation for a version this side does not
+// speak.
+fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_after: int, accepted: own chan Conn, quit: own chan (), reg: own Registry) {
+    let inbox = chan Dgram(1024)
+    let o = outlet()
+    spawn socket_task(sock, inbox.copy(), o.copy(), quit.copy())
+    let minter = Minter{ key: rand.bytes(32) }
+    loop {
+        let dg = match recv_or_quit(inbox, quit) {
+            Some(d) => d
+            None    => return
+        }
+        let h = match parse_header(dg.data, 0, local_cid_len) {
+            Ok(h)  => h
+            Err(_) => continue
+        }
+        let target = reg.table.get(fn(t) -> Option[chan Dgram] { return t.conns.get(h.dcid).copy() })
+        if let Some(ch) = target {
+            select {
+                case ch <- dg: { }
+                default:       { }
+            }
+            continue
+        }
+        if h.kind == PacketType.Unsupported && dg.data.len() >= datagram_size {
+            let mut vs = List[u32]()
+            vs.push(version1)
+            o.send(version_negotiation(h.scid, h.dcid, vs, rand.bytes(1)[0] & 0x7f), dg.from.copy())
+            o.poke()
+            continue
+        }
+        if h.kind != PacketType.Initial || dg.data.len() < datagram_size || h.dcid.len() < 8 { continue }
+        let now = time.now()
+        let mut retried: Option[(string, string)] = None
+        if h.token.len() > 0 {
+            retried = minter.check(dg.from, h.token, now)
+            if retried == None { continue }
+        } else if reg.handshaking.load() >= retry_after {
+            let rscid = rand.bytes(local_cid_len)
+            let token = minter.mint(dg.from, h.dcid, rscid, now)
+            // The packet without its tag, which is computed over it.
+            let whole = retry_packet(version1, h.scid, rscid, token, zeros_of(16), rand.bytes(1)[0] & 0x0f)
+            let bare = whole[..whole.len() - 16].copy()
+            o.send(bare + retry_tag(h.dcid, bare), dg.from.copy())
+            o.poke()
+            continue
+        }
+        let mut chain = List[x509.Certificate]()
+        for c in cfg.chain { chain.push(c.copy()) }
+        let sc = ServerConfig{ chain: chain, key: cfg.key.clone(), alpn: cfg.alpn.copy(), params: params() }
+        let (conn, reqs, gone, ready, info) = new_conn()
+        let cinbox = chan Dgram(256)
+        reg.table.lock(fn(t) { t.conns.insert(h.dcid.copy(), cinbox.copy()) })
+        discard reg.handshaking.add(1)
+        spawn conn_task(Setup.Server(cfg: sc, lim: lim.copy(), retried: retried), o.copy(), cinbox.copy(), reqs, gone.copy(), ready.copy(), info, Some(reg.copy()), None)
+        spawn hand_over(conn, ready, gone, accepted.copy(), quit.copy())
+        cinbox <- dg
+    }
+}
+
+fn recv_or_quit(inbox: chan Dgram, quit: chan ()) -> Option[Dgram] {
+    select {
+        case d := <-inbox:
+            return d
+        case <-quit:
+            return None
+    }
+}
+
+// Hands a connection to accept once its handshake is done; one that
+// fails first is dropped, and the listener's end closes it.
+fn hand_over(conn: own Conn, ready: own chan (), gone: own chan (), accepted: own chan Conn, quit: own chan ()) {
+    select {
+        case <-ready:
+            { }
+        case <-quit:
+            conn.close(0, "")
+            return
+    }
+    if conn.closure() != None { return }
+    select {
+        case accepted <- conn.copy():
+            { }
+        case <-quit:
+            conn.close(0, "")
+            return
+    }
+    select {
+        case <-quit:
+            conn.close(0, "")
+        case <-gone:
+            { }
+    }
+}

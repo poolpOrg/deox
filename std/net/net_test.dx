@@ -17,6 +17,19 @@ import "time"
     return Ok
 }
 
+@test fn a_udp_wait_is_cancelled() -> Result[(), Error] {
+    let mut a = bind_udp("127.0.0.1:0")?
+    let stop = chan ()(1)
+    a.set_stop(stop.copy())
+    spawn close_soon(stop.copy())
+    // Nobody sends: the wait ends by stop.
+    match a.recv_from(64) {
+        Ok(_)  => panic("a datagram nobody sent")
+        Err(e) => assert(e.message() == "cancelled", e.message())
+    }
+    return Ok
+}
+
 @test fn bad_address_is_an_error() {
     match bind_udp("no-port-here") {
         Ok(_)  => panic("bound without a port")
