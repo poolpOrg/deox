@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
@@ -58,9 +59,16 @@ func TestGTKSample(t *testing.T) {
 	const want = "count: 3 clicks\nanswer: 200 hello from /deox\ntitle: deox counter\n"
 	for backend, bin := range bins {
 		t.Run(backend, func(t *testing.T) {
-			out, err := exec.Command(bin, "selftest").CombinedOutput()
+			// Standard output alone: GTK and Mesa warn on standard error
+			// under Xvfb (no accessibility bus, no DRI3), which says
+			// nothing about the program.
+			cmd := exec.Command(bin, "selftest")
+			cmd.Env = append(os.Environ(), "GTK_A11Y=none", "LIBGL_ALWAYS_SOFTWARE=1")
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
 			if err != nil || string(out) != want {
-				t.Errorf("got %q, %v; want %q", out, err, want)
+				t.Errorf("got %q, %v; want %q\nstandard error:\n%s", out, err, want, stderr.String())
 			}
 		})
 	}
