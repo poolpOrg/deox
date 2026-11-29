@@ -3977,8 +3977,9 @@ and what stands before <code>_test</code> selects it like any other file:
 <p>The systems are <code>darwin</code>, <code>ios</code>, <code>iossimulator</code>, <code>linux</code>, <code>android</code>,
 <code>openbsd</code>, <code>freebsd</code>, <code>netbsd</code>, <code>windows</code>, <code>none</code> and <code>wasi</code>, the
 architectures <code>amd64</code>, <code>arm64</code>, <code>riscv64</code>, which pairs with <code>linux</code>,
-the BSDs and <code>none</code>, <code>arm</code> (a Cortex-M4) and <code>riscv32</code> (rv32imac), which
-pair with <code>none</code> alone, and <code>wasm32</code>, which pairs with <code>wasi</code> alone;
+the BSDs and <code>none</code>, <code>arm</code>, which is an armv7 with <code>linux</code> and a
+Cortex-M4 with <code>none</code>, <code>riscv32</code> (rv32imac), which pairs with <code>none</code>
+alone, and <code>wasm32</code>, which pairs with <code>wasi</code> alone;
 <code>android</code> pairs with <code>amd64</code> and <code>arm64</code>, <code>ios</code> and <code>iossimulator</code> with
 <code>arm64</code>. Any other word after an underscore is part of the file's
 name. A system may be another as well, as in Go: <code>android</code> is Linux
@@ -5133,6 +5134,7 @@ the continuous integration runs on Windows what Linux built.</p>
 <tr><td><code>linux/amd64</code></td><td>natively</td><td>run in CI: the whole suite</td></tr>
 <tr><td><code>linux/arm64</code></td><td>from <code>linux/amd64</code> (clang, lld)</td><td>cross-built, and run under qemu in CI; a native job runs when the repository is public</td></tr>
 <tr><td><code>linux/riscv64</code></td><td>from <code>linux/amd64</code> (clang, lld, or <code>riscv64-linux-gnu-gcc</code> as <code>$CC</code>)</td><td>cross-built, and run under qemu in CI by <code>TestCrossBuildRuns</code>: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md)</td></tr>
+<tr><td><code>linux/arm</code></td><td>from <code>linux/amd64</code> (clang, lld, Debian's armhf cross C library)</td><td>cross-built, and run under qemu in CI by <code>TestCrossBuildRuns</code>: the examples' selftests and a panic's trace, under the C backend, which is the only one that builds for a 32-bit target (docs/targets.md, step 8)</td></tr>
 <tr><td><code>linux-musl/amd64</code></td><td>natively (<code>musl-gcc</code>)</td><td>built and run in CI</td></tr>
 <tr><td><code>none/amd64</code>, <code>none/arm64</code>, <code>none/riscv64</code></td><td>from <code>linux/amd64</code> (clang, lld)</td><td>objects linked with a host of system calls and run under qemu in CI by <code>TestFreestanding</code>, and booted as kernels under qemu's system emulators by <code>TestBoot</code>, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md)</td></tr>
 <tr><td><code>none/arm</code>, <code>none/riscv32</code></td><td>from <code>linux/amd64</code> (clang, lld, and the bare-metal gcc's libgcc for the host to link)</td><td>objects linked with a host of system calls and libgcc and run under qemu's user-mode emulation in CI by <code>TestFreestanding</code> (docs/targets.md, step 7)</td></tr>

@@ -479,9 +479,39 @@ against 4. That is the cost of A where an index is a <code>size</code>; how
 much of it a narrower representation of lengths would take back is
 still to measure.</p>
 </li>
-<li>**<code>linux/arm</code>,** hosted: armv7 hard float, the switch over <code>r4</code> to
+<li>
+<p>**<code>linux/arm</code>,** hosted: armv7 hard float, the switch over <code>r4</code> to
 <code>r11</code>, <code>sp</code>, <code>lr</code> and <code>d8</code> to <code>d15</code>, 64-bit atomics where the
-program asks for them. Test: <code>TestCrossBuildRuns</code> under <code>qemu-arm</code>.</li>
+program asks for them. Test: <code>TestCrossBuildRuns</code> under <code>qemu-arm</code>.</p>
+<p><em>Done.</em> <code>linux/arm</code> is a target, armv7 with VFPv3 and the hard-float
+convention, as Thumb-2 (<code>-march=armv7-a -mfpu=vfpv3-d16
+-mfloat-abi=hard -mthumb</code>), with the triple <code>arm-linux-gnueabihf</code>,
+Debian's armhf; <code>none/arm</code> stays the Cortex-M4 of step 7, the system
+telling the two apart. A 32-bit glibc is asked for 64-bit files and
+times (<code>_FILE_OFFSET_BITS=64</code>, <code>_TIME_BITS=64</code>), since a file's size
+and position are a <code>size</code> and an <code>offset</code>. The runtime: <code>dx_ctx</code>
+keeps <code>r4</code> to <code>r11</code>, <code>sp</code>, <code>lr</code> and <code>d8</code> to <code>d15</code>, which
+<code>dx_ctx_switch</code> saves and loads in Thumb-2 (deox_os_posix.c);
+<code>dx_call_on_stack</code> makes the frame record clang makes, <code>r7</code> at the
+saved <code>r7</code> and the return address above it; <code>dx_stack_strip</code> is a
+plain call, as on RISC-V; <code>DX_UC</code> reads <code>arm_pc</code>, <code>arm_sp</code>, <code>arm_r7</code>
+and <code>arm_lr</code>; <code>dx_cpu_relax</code> is <code>yield</code>. A release build keeps frame
+pointers (<code>needsFramePointers</code>), which a trace walks, since glibc's
+unwinder found no frames there; the trace's symbols and lines come
+from the executable read as ELF32 as well as ELF64 now (<code>ElfW</code>).
+64-bit atomics are armv7's <code>ldrexd</code> and <code>strexd</code>, which the C
+compiler emits by itself. The LLVM backend refuses a 32-bit target,
+saying to build with the C backend: its IR lays memory out for
+64-bit pointers. Tested by <code>TestCrossBuildRuns/linux/arm</code>, under
+qemu-arm in CI's driver job, which installs the armhf cross
+packages: sum's, pipe's, sim's, floatstructs', tensorkernels' and
+simd's selftests and half's and simdhalf's output against the
+native build's, debug's panic trace, and the LLVM backend's refusal;
+inlineasm.dx is left out, arm having no asm architecture yet
+(docs/asm.md). By hand, under qemu: a <code>-g</code> build's trace with its
+files and lines. A build with the cross gcc as <code>$CC</code> has not been
+tried: its Thumb frames may not chain as clang's do.</p>
+</li>
 <li>**<code>linux/386</code>,** if asked for. Test: the same, natively on an
 x86-64 runner.</li>
 </ol>
