@@ -3,3 +3,13 @@ import "strings"
 @fuzz fn decode_never_panics(data: string) {
     discard decode(strings.to_bytes(data))
 }
+
+// A decoded Value encodes and decodes back to itself, and its bytes
+// are then stable: the second encoding is the first.
+@fuzz fn encode_reads_back(data: string) {
+    let v = decode(strings.to_bytes(data)) or return
+    let once = encode(v)
+    let w = decode(once) or panic(f"{show(v)} encodes as bytes that are refused")
+    assert(show(w) == show(v), f"{show(v)} reads back as {show(w)}")
+    assert(to_hex(encode(w)) == to_hex(once), f"{show(v)} encodes differently the second time")
+}

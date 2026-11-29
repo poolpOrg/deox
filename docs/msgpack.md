@@ -1,8 +1,8 @@
 # MessagePack: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
-built" are done, and the *Done* paragraphs of steps 2 and 3 say what
-was built and how it is tested; step 4 is not done. It says what `std/encoding/msgpack` reads and writes, how its
+Status: a sketch, not a decision. All four steps of "How it would be
+built" are done, and the *Done* paragraphs of steps 2 to 4 say what
+was built and how it is tested. It says what `std/encoding/msgpack` reads and writes, how its
 Value is shaped, how a struct's fields map to a map's keys as Go's
 libraries map them, and what bounds decoding untrusted bytes, before
 any of it is written.
@@ -287,6 +287,14 @@ panics, in time linear in their length:
    alone and in a List.
 4. **Fuzzing:** the two fuzz targets above, with a corpus of the
    reference bytes.
+
+   *Done.* `fuzz_test.dx` has `decode_never_panics` and
+   `encode_reads_back`. The second checks that a decoded Value encodes
+   and decodes back to itself, and that encoding it again gives the
+   same bytes. Both start from a corpus of the eight reference files
+   and a map with a bin and a timestamp, under testdata/fuzz, marked
+   binary in its own .gitattributes. A run of each,
+   1.3 and 2.7 million inputs, found nothing.
 
 ## Open questions
 
