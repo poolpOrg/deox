@@ -527,7 +527,7 @@ func funcText(unit, name string) string {
 
 // TestSecretWipe holds both backends to the wipe of docs/secrets.md
 // (step 4): a local array or struct that holds secrets is overwritten
-// with zeros through dx_rt_wipe on every path out of its scope, the end
+// with zeros (dx_ct_wipe in C, a volatile memset in the IR) on every path out of its scope, the end
 // of a block, a return, a ? and a break and a continue included, and
 // nothing else is: not a scalar secret, not a parameter, not a public
 // array. The C and the IR are read for the calls, a wipe for each exit
@@ -587,7 +587,7 @@ func TestSecretWipe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		count(t, c, "dxe_main_f_", "dx_rt_wipe(&")
+		count(t, c, "dxe_main_f_", "dx_ct_wipe(&")
 		containers(t, c, "dx_list_grow_wipe((dx_list_raw *)")
 		run(t, compileC(t, c, Links(info)...))
 	})
@@ -600,7 +600,7 @@ func TestSecretWipe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		count(t, ll, "@ll_dxe_main_f_", "call void @dx_rt_wipe(")
+		count(t, ll, "@ll_dxe_main_f_", "i1 true)")
 		containers(t, bc)
 		if !strings.Contains(ll, "call void @dx_list_grow_wipe(") {
 			t.Errorf("the IR's push does not grow by dx_list_grow_wipe")
@@ -669,7 +669,7 @@ func TestSecretHasher(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wiped(t, c, "dxe_main_f_", "dx_rt_wipe(&")
+		wiped(t, c, "dxe_main_f_", "dx_ct_wipe(&")
 		if !strings.Contains(c, "static const dxt_crypto_sha3_Hasher dxg_hash = {") {
 			t.Errorf("sha3.hash is not static data")
 		}
@@ -684,7 +684,7 @@ func TestSecretHasher(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wiped(t, ll, "@ll_dxe_main_f_", "call void @dx_rt_wipe(")
+		wiped(t, ll, "@ll_dxe_main_f_", "i1 true)")
 		run(t, compileLLVM(t, bc, ll))
 	})
 }
