@@ -724,6 +724,19 @@ func TestPrograms(t *testing.T) {
 			wantOut: "lower space lower space zero other backslash \n2 120 120 true true true 66 1\ntrue false 233 97 122\n",
 		},
 		{
+			// One body generic over a ring or a field, over the
+			// built-in numbers, bigint.Int and a rational.
+			file:    "rings.dx",
+			wantOut: "123 5.25 99999999999999999999\n4 -0.25 -2 15\n0 1 1 2\n1 3\n-4 9/2\n",
+		},
+		{
+			file:      "rings.dx",
+			args:      []string{"trap"},
+			wantOut:   "123 5.25 99999999999999999999\n4 -0.25 -2 15\n0 1 1 2\n1 3\n-4 9/2\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in *",
+		},
+		{
 			// x ** y on integers, floats and a type with pow.
 			file:    "powop.dx",
 			wantOut: "1024 -27 -27 18 36 -8 -8\n243 true 1 true\ntrue true true 3\n2.25 1024\n1 4 true\nbase\nexponent\n32\n",
@@ -1793,6 +1806,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/panicflags.dx", must: true},
 		{file: "../checker/testdata/ok/tuplematch.dx", must: true},
 		{file: "../checker/testdata/ok/intops.dx", must: true},
+		{file: "../checker/testdata/ok/rings.dx", must: true},
+		{file: "../checker/testdata/ok/rings.dx", args: []string{"trap"}, must: true},
 		{file: "../checker/testdata/ok/powop.dx", must: true},
 		{file: "../checker/testdata/ok/powop.dx", args: []string{"trap"}, must: true},
 		{file: "../checker/testdata/ok/powers.dx", must: true},

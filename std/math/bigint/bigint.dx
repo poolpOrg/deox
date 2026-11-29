@@ -80,6 +80,17 @@ pub fn one() -> Int {
     return from_u64(1)
 }
 
+/// Zero, as a function on the type: what a ring asks of it, so that
+/// generic code over [T: ring] runs over Int.
+pub fn Int.zero() -> Int {
+    return zero()
+}
+
+/// One, as a function on the type.
+pub fn Int.one() -> Int {
+    return one()
+}
+
 /// The Int of a u64.
 pub fn from_u64(x: u64) -> Int {
     let mut m = List[u64]()

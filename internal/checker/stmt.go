@@ -641,12 +641,13 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		if name := OperatorMethod(s.Op); name != "" {
 			fn, _ := c.operatorMethod(lhs.typ, name, 2)
+			ring := !types.IsNumeric(lhs.typ) && ringOp(lhs.typ, opOfAssign(s.Op))
 			if fn == nil && (s.Op == token.MUL_ASSIGN || s.Op == token.QUO_ASSIGN) && scaledType(lhs.typ) && numberOperand(rhs) {
 				// v *= k and v /= k on a type with a scalar: v = v * k,
 				// which scalarOperator reads as v.scale(k).
 				fn, _, _ = c.scalarMethod(lhs.typ, "scale")
 			}
-			if fn != nil {
+			if fn != nil || ring {
 				// a += b on a type with its own +: a = a + b, checked
 				// as that assignment from the start.
 				left := clonePlace(s.LHS)

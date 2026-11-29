@@ -506,7 +506,9 @@ fn read[T: Parse](s: string) -> Option[T] { return T.parse(s) }
 
 Marker bounds use the inferred property names: `T: copyable`,
 `T: shareable`, `T: trivial`, `T: equatable`, `T: hashable`, `T: ordered`,
-`T: numeric`, `T: float` (the float types, which are numeric), and `T: formattable`, what an f-string can interpolate: the
+`T: numeric`, `T: float` (the float types, which are numeric), `T: ring` and
+`T: field` (+ - * and unary -, and / for a field, with `T.zero()` and
+`T.one()`, over numbers and types with those methods; SPEC §11.1), and `T: formattable`, what an f-string can interpolate: the
 built-in types and any type with `format()`. Several bounds join with `+`: `[T: HasArea + copyable]`. A
 bare `T` can only be moved (SPEC §3.1), so a generic function that copies,
 compares, hashes or shares a `T` says so in the bound. A key of a `Map`

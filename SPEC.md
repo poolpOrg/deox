@@ -1104,7 +1104,8 @@ a `?` after every `+` is the method call with less to read it by. The
 marker `numeric` stays what it was, the built-in numbers: generic code
 bounded by it uses literals and conversions that no method gives. A
 type parameter has no operators of a user type's, as it has no methods
-but those of its bounds. **Indexing a user type** reads through a
+but those of its bounds, except through the markers `ring` and
+`field` (§11.1), which give it the arithmetic and no literal. **Indexing a user type** reads through a
 method of one fixed shape too: `fn (m: T) index(i: I, j: J) -> borrow
 E`, the receiver and the indices borrowed, no type parameter, at least
 one index and a returned borrow (§2.9), makes `m[i, j]` the call
@@ -5091,6 +5092,19 @@ declared (§3.1, §6.3):
   without a unit. It implies `numeric`, so a `float` parameter has all
   that a `numeric` one has; generic code over it is code for the float
   types only, such as std/math/complex's elementary functions.
+- `ring`: `+`, `-`, `*`, unary `-` and their compound assignments on
+  `T`, and the functions `T.zero()` and `T.one()`; `field` adds `/`. The
+  built-in numbers without a unit are rings and the floats fields
+  (`int.zero()`, `f64.one()` are the constants); an integer is no
+  field, as its `/` truncates. A type of the program's own is a ring
+  when it has `add`, `sub`, `mul` and `neg` in the operator's shape
+  (§3.1) and `fn T.zero() -> T` and `fn T.one() -> T`, and a field when
+  it also has `div`: `bigint.Int` and `rational.Rational` are.
+  `decimal.Decimal` is not, as its `add` can fail. `numeric` implies
+  `ring` and `float` implies `field`. A body bounded by `ring` alone
+  has no literals, `T.zero()` is written for `0`, and each instance
+  compiles the built-in operator where `T` is a number and the method
+  call where it is a type of the program's own.
 - `formattable`: what an f-string interpolates (SYNTAX §19).
 
 ### 11.2 Default values

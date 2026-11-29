@@ -54,6 +54,12 @@ type Info struct {
 	// and the assignments += and -= of an offset to a size: a size
 	// moved by a signed amount, which traps outside size's range.
 	SizeOffsets map[ast.Node]bool
+	// RingCalls are the operators of a body generic over a ring or a
+	// field T (docs/operators.md): the call of the method an instance
+	// with a type of the program's own compiles, x.add(y) for x + y,
+	// whose method is found on that type. An instance with a number
+	// compiles the built-in operator.
+	RingCalls map[ast.Expr]*ast.CallExpr
 	// Patterns resolves variant patterns and bare-name variant patterns.
 	Patterns map[ast.Pattern]*VariantInfo
 	// PatConsts maps a bare name in a pattern that is a package-level
@@ -460,6 +466,7 @@ func newInfo() *Info {
 		JSExports:     map[*types.Func]string{},
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
+		RingCalls:     map[ast.Expr]*ast.CallExpr{},
 	}
 }
 

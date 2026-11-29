@@ -528,7 +528,7 @@ func (c *Checker) declareUniverse() {
 		_ = k
 		c.universe.Insert(b.Name, tn)
 	}
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "formattable"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "ring", "field", "formattable"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
 		n.SetUnderlying(&types.Interface{Marker: marker})
@@ -2285,6 +2285,11 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			sat = types.IsNumericMarker(t) && !types.IsSecret(t)
 		case "float":
 			sat = types.IsFloatMarker(t)
+		case "ring", "field":
+			if why := c.notRing(t, it.Marker == "field"); why != "" {
+				return why, false
+			}
+			sat = true
 		case "formattable":
 			sat = c.formattable(t)
 		}
