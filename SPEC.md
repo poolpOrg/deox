@@ -1652,8 +1652,8 @@ operators, conversions and constants in full.
   rounded in its own type, whatever the processor has: it is computed
   in `f32` and rounded back, which gives the same bits, and `a + b + c`
   is two roundings, as for any float. A 16-bit float is two bytes,
-  aligned at two. It is not yet a `Simd` lane, nor passed to or from C
-  by value: `f16.to_bits(x)` is.
+  aligned at two. By value in a C signature it is C's `_Float16` or
+  `__bf16` (§9).
 - **`int`** and **`uint`**: the default arithmetic integers, always 64 bits.
   `int` is a distinct type, not an alias of `i64`, so that it means
   "an ordinary number" and never "exactly this C type".
@@ -1725,7 +1725,13 @@ variable stands: `[1, x]` is an array of what `x` is. The numbers of an
 array literal that nothing else types take one type together, as the two
 sides of an operator do: `[1, 2.5]` is a `[2]f64`. A tuple's elements
 are typed one by one, so `(1, 2.5)` stays an `(int, f64)`. An array length is
-an integer literal in any base, `[0x10]u8`.
+an integer literal in any base, `[0x10]u8`, a constant parameter, or the
+name of a `const` of an integer type, `[block_size]u8` or
+`[sizes.block]u8` (§8, docs/consteval.md). The compiler computes such a
+const while it types the declarations that name it, before any is laid
+out, and it may be declared anywhere in its package; its value must be
+between 0 and 2^40. A const whose value needs the array type it sizes,
+through the functions it calls, is refused with that chain.
 
 `[]` is the empty array literal. It has no element to take a type from,
 so its type is the one wanted of it: a `[0]T`, or the `[]T` of a
@@ -2012,9 +2018,15 @@ the rules constant-time code is written by (docs/secrets.md):
   `T.truncate(s)`; a narrowing `T(s)`, `T.saturate(s)` and `U(s)` of
   the secret's own `U` are errors.
 - A public `T` is taken as a `Secret[T]` where one is wanted, as an
-  operand beside a secret, an argument, a field or a `let`. A secret
-  is never given where a public value is wanted, and is never
-  formatted.
+  operand beside a secret, an argument, a field or a `let`, and so is
+  an array `[N]T` where a `[N]Secret[T]` is wanted, which is copied. A
+  slice is not, nor an array passed `mut`: what they view stays
+  public. A secret is never given where a public value is wanted, and
+  is never formatted.
+- At build time (a `const`, docs/consteval.md) a secret is evaluated
+  as the integer it holds, its comparisons as masks, and `declassify`
+  and `subtle.barrier` give their argument: a constant computed by
+  arithmetic over secrets is a constant.
 - A foreign declaration (§9) may take and return pointers to secrets,
   `*Secret[u8]`, and the C behind it is trusted to keep the rules as
   its signature is trusted. A pointer to secrets is not given where a
@@ -2045,10 +2057,11 @@ secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, `@ct_test` (§8.5). `poly1305` is written over secrets, with
-two `declassify` calls, and secrets cross into foreign code by
-pointers to them; the library's other constant-time packages are not
-yet (docs/secrets.md, step 7).
+time, `@ct_test` (§8.5). `poly1305`, the bitsliced `aes`,
+`curve25519`, `x25519` and `ed25519`'s signing are written over
+secrets, and each package's doc counts its `declassify` calls, and
+secrets cross into foreign code by pointers to them; `chacha20` is
+not yet (docs/secrets.md, step 7).
 
 ## 5. Strings
 
@@ -2574,11 +2587,12 @@ that the schedule repeats and what the C code did need not.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
-never more than `DEOX_MAX_THREADS` (256) besides the poller's and the
-timer's. At the limit a call keeps its worker, as every call did before
-this existed, until a thread is free. A call that computes in C for a
-long time is given up like one that sleeps, so a program can run more
-threads than it has workers for a while; the limit is what bounds it.
+never more than `DEOX_MAX_THREADS` (256) besides the first thread's,
+the poller's and the timer's. At the limit a call keeps its worker, as
+every call did before this existed, until a thread is free. A call that
+computes in C for a long time is given up like one that sleeps, so a
+program can run more threads than it has workers for a while; the limit
+is what bounds it.
 
 What a task may assume about threads: nothing between two foreign
 calls, and one thread for the length of a call. A task runs on
@@ -3902,8 +3916,9 @@ sig, ctx)` and the method on a public key answer a bool, false for
 anything malformed. The arithmetic is over `Secret[u32]`, with
 Montgomery multiplication, so the checker holds signing to constant
 time but for what FIPS 204 lets be known: how many candidates signing
-tried, one declassified bit each, and which sampled bytes were
-rejected. Decompose divides by 2γ2 with a multiplication and a shift.
+tried, one declassified bit each, and which bytes key generation
+rejected for s1 and s2; the challenge is sampled by masks, and a
+`@ct_test` times one attempt. Decompose divides by 2γ2 with a multiplication and a shift.
 The matrix is expanded from its seed where it is used and the key's
 vectors live in lists, so signing with ML-DSA-87 fits a task's stack.
 It is tested against every case of NIST's ACVP files but HashML-DSA's,
@@ -4335,6 +4350,18 @@ whose runs called foreign code passes with the line that names it
 beneath. `-sched=strict`, alone (each test under its own seeds or the
 seed 1) or after a comma (`-sched=seeds:K,strict`), makes the first
 foreign call or child process of a run a panic that names it.
+A run's decisions, which task runs next, a select's first case, a
+latency, whether a fault falls and how, are written by
+`DEOX_SCHED_TRACE=FILE` and read back by `DEOX_SCHED_REPLAY=FILE`, which
+takes the first candidate (the task readied longest ago, no fault, the
+least latency) wherever the file says nothing or something out of
+range. A failure is shrunk: of its faults and of its switches to
+another task than the first candidate, each that the failure, the same
+first line of output, does not need is removed, and the result is
+written to `testdata/sched/NAME/SEED` (`DEOX_SCHED_SAVE=0` writes
+nothing). Every later run of the tests replays those files first, a
+test's in the order of their seeds, and one that fails fails the
+test.
 
 `deox test -effects DIR` runs the tests under the sanitizer of the
 checked effects (§6.1), which checks at run time what the checker
@@ -4345,7 +4372,9 @@ task's stack of effects, and the runtime, compiled with `-DDX_EFFECTS`,
 aborts the test with `effects: NAME is @EFFECT, but it ...` naming the
 innermost function that declared the effect, when it allocates or frees
 under `@noalloc`, parks under `@noblock`, panics under `@nopanic`, or
-moves a shared count, calls C or writes to a file under `@realtime`.
+moves a shared count or writes to a file under `@realtime`. A C
+function is trusted as declared, and the switch to the system stack
+around its call keeps every effect.
 Under the LLVM backend a function declared with an effect is compiled
 by the C one, so that its entry is seen. A pass shows that no
 declaration lied on the paths the tests took. It does not combine with
@@ -4467,6 +4496,17 @@ Variadic C functions are in: a trailing `...` in an `extern "c"`
 declaration or pointer type takes any further arguments, each a value
 with C's representation and its own type, passed with C's promotions;
 each call site gets its own carrier across the stack switch.
+A 16-bit float by value in a C signature, of a C function, a C
+function pointer type, a callback or an `@export` function, is C's
+`_Float16` for an `f16` and `__bf16` for a `bf16`, which the C ABIs of
+amd64 and arm64 pass in a vector register (docs/f16.md); on any other
+target, wasm32 among them, whose C has neither, it is refused, with
+`f16.to_bits(x)`, a `u16`, to pass instead. A `@c` struct that holds
+one is refused by value, since C passes it in vector registers as well:
+it is passed through a pointer. In the variadic part of a C call, which
+C promotes to a `double`, it is refused with the `as f64` to write.
+`deox bind` binds `_Float16` as an `f16`, `__bf16` as a `bf16`, and
+ARM's `__fp16`, a storage format, as an `f16` in memory.
 A C library that must be called on the process's first thread, as
 SDL's video functions and AppKit must, is called inside
 `runtime.main_thread` (§6.2), where every call of the task is made from
@@ -4544,7 +4584,12 @@ long as the process runs, by the header's path, size and time, so a
 language server reads each header once. Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
 struct that should be opaque), `deox bind` writes them to a file to
-edit instead. V's `#include`, by contrast, reaches the C compiler only,
+edit instead. A C function keeps no checked effect (§6.1) unless its
+declaration says so, `@noalloc @nopanic @noblock extern "c" fn
+memchr(...)`, which is trusted as the signature is; a header imported
+as a package gives none, and `deox bind -effects` writes the four
+effects, commented, above each function, for the author to keep those
+the library's documentation promises. V's `#include`, by contrast, reaches the C compiler only,
 and V asks for each C function and struct to be declared again by hand.
 
 **A page's JavaScript.** Built for `wasi/wasm32` and run in a page
@@ -4776,8 +4821,8 @@ later steps.
   not move it. An input with an error leaves the session as it was; a
   declaration replaces the earlier one of its name when the session
   still checks with it. Errors are at the input's line and column,
-  `[n]:L:C`. On Linux, macOS and the BSDs the inputs are run, in a
-  host process that holds the session's values: each input of
+  `[n]:L:C`. On Linux, macOS, the BSDs and Windows the inputs are
+  run, in a host process that holds the session's values: each input of
   statements is a function whose parameters are the values of earlier
   inputs that it sees, `let mut` ones as `mut` and the others
   borrowed, compiled at `-O0` into a shared object the host loads; it
@@ -4814,10 +4859,12 @@ later steps.
   kernel (editors/jupyter): JSON requests and replies, one a line,
   the program's output among the replies (docs/repl.md, step 6).
   `^C` while an input runs ends the host: the session restarts, as
-  after a panic. Implementation status: a generic function is reached that way only by the
-  inputs that use it, and a `@nopanic` one not at all; an imported
-  package's `let mut` values are each input's own; on Windows inputs
-  are checked and not run (docs/repl.md, step 7).
+  after a panic. Implementation status: a redefined generic function
+  is reached by earlier values only when the latest input uses it, and
+  a redefined `@nopanic` one not at all; an imported package's
+  `let mut` values are each input's own; on Windows, where each input
+  is a DLL linked against the host's import library, sessions have
+  not been run yet (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -4857,7 +4904,16 @@ later steps.
   nothing, then writes the files of that package and no other; `-n`
   lists the fixes and `-d` prints a diff, both exiting 1 when there is
   one. A fix that is a choice, the arms a match lacks, is only offered
-  by the language server.
+  by the language server. `deox fix -effects PATH` writes instead,
+  before each `pub` function with a body, the checked effects (§6.1)
+  the checker infers for it and its declaration does not say: the
+  strongest that hold, `@realtime`, or `@nopanic` or `@noalloc` with
+  `@noblock`. Across packages only what is written counts, so this is
+  what makes them part of the package's API. `deox check -why EFFECT
+  PATH NAME` prints why the function `NAME` (`fn` or `Type.method`) of
+  the package at `PATH` does not keep `EFFECT`: every operation in its
+  reach that breaks it, each at its file and line, under the calls of
+  the package that reach it, from `Info.EffectSteps`.
 - **Warnings.** The checker reports errors, which stop the build, and
   warnings, which do not: what may be a mistake but is not one in
   every program. They are in `Info.Warnings`, and `deox check`,

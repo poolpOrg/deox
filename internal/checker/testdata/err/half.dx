@@ -1,14 +1,37 @@
 // What the 16-bit floats refuse (docs/f16.md), each error with the
 // conversion that fixes it: a float of another width, %, a lane of a
-// Simd, and a value crossing into C before the FFI knows how.
+// Simd, and what C cannot be given. A 16-bit float by value crosses
+// into C on amd64 and arm64 (TestHalfInC for the other targets).
 import "math"
+import "ffi"
 
-extern "c" fn halve(x: f16) -> i32   // ERROR "parameter x of a C function is an f16 by value, which crosses into C from step 4 of docs/f16.md: pass f16.to_bits(x), a u16, and take a uint16_t in C"
-extern "c" fn widen(x: u16) -> bf16  // ERROR "the result of a C function is a bf16 by value"
+@c struct Texel {
+    r: f16
+    g: f16
+}
 
-@export("half_cb")  // ERROR "parameter x of a C function is an f16 by value"
+extern "c" fn halve(x: f16) -> i32
+extern "c" fn widen(x: u16) -> bf16
+extern "c" fn shade(t: Texel) -> i32           // ERROR "parameter t of a C function is Texel, which holds a 16-bit float, by value: C passes such a struct in vector registers; pass a pointer to it, *Texel, or its fields"
+extern "c" fn texel(at: *Texel) -> i32
+extern "c" fn printf(f: *ffi.c_char, ...) -> ffi.c_int
+
+@export("half_cb")
 fn cb(x: f16) -> int {
     return 0
+}
+
+@export("texel_cb")  // ERROR "the result of a C function is Texel, which holds a 16-bit float, by value"
+fn tex() -> Texel {
+    return Texel{ r: 1.0, g: 2.0 }
+}
+
+fn varargs(h: f16) {
+    unsafe {
+        let f = ffi.to_cstring("%g")
+        discard printf(f.ptr(), h)         // ERROR "cannot pass h, f16, in the variadic part of printf, where C promotes a 16-bit float to a double: write h as f64"
+        discard printf(f.ptr(), h as f64)
+    }
 }
 
 fn mixed(h: f16, x: f32, b: bf16) {

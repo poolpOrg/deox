@@ -65,9 +65,15 @@
 // What is promised about time: making a key and signing take the same
 // time whatever the seed and the message hold; the scalar
 // multiplication reads all of its table for every digit, as
-// `curve25519` describes. Verifying works on public values and takes
-// time that depends on them. Seeds and expanded keys are not wiped
-// from memory, and side channels other than time are out of scope.
+// `curve25519` describes, and the scalars of signing, the secret one
+// and the nonce, are secrets the checker holds to it (`Secret[u64]`
+// limbs). There is one `declassify` call, where S leaves as the
+// second half of a signature. The seed and the prefix that makes the
+// nonces are hashed by `sha512`, which takes strings, so they are held
+// as plain bytes and kept from branches by that package's discipline.
+// Verifying works on public values and takes time that depends on
+// them. Seeds and expanded keys are not wiped from memory, and side
+// channels other than time are out of scope.
 //
 // For files and for other tools, `private_der` and `public_der` (with
 // `_pem` forms) write a seed as PKCS #8 and a public key as
@@ -227,7 +233,11 @@ fn (s: Signer) sign_variant(variant: int, context: string, msg: string) -> strin
     h.update(msg)
     h.sum_into(&digest)
     let k = curve25519.scalar_reduce(digest)
-    return big_r + text32(curve25519.scalar_mul_add(k, s.a, r).bytes())
+    // S = r + ka is public: it is half of the signature.
+    let sb = curve25519.scalar_mul_add(k, s.a, r).bytes()
+    let mut out = [32]u8{}
+    for i in 0..32 as size { out[i] = declassify(sb[i]) }
+    return big_r + text32(out)
 }
 
 /// The signature of msg: 64 bytes, the same for the same key and

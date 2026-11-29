@@ -312,7 +312,9 @@ Each step stands alone, with its own test:
    std/math/complex/testdata/cmath.txt, which scripts/cmath_vectors.py
    writes: 3267 cases, the inputs of CPython's cmath_testcases.txt and
    a grid, with Python's outputs, and the file's Annex G value where
-   Python raises. Each is within 2 ulps in f64, and exact at a zero,
+   Python raises. Each is within 2 ulps in f64, 3 for `tan` and
+   `tanh`, whose last bits follow the C library's `tanh`, `tan` and
+   `cosh` (glibc's and Apple's differ by 3), and exact at a zero,
    an infinity or a NaN. The 1718 cases exact in f32 are within one
    ulp of Python's value rounded to f32. Division and `pow` are within
    4ε of the result's size. f16 and bf16 have spot checks.

@@ -24,6 +24,8 @@ func flagSample(t *testing.T, name string) []string {
 		return []string{"-target", "linux/arm64"}
 	case "-sysroot":
 		return []string{"-sysroot", "/sys/root"}
+	case "-cpu":
+		return []string{"-cpu", "x86-64-v3"}
 	case "-coverpkg=":
 		return []string{"-coverpkg=./..."}
 	case "-coverprofile=":

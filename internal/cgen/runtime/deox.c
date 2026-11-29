@@ -767,8 +767,15 @@ dx_size dx_box_live(void) {
 
 #include "deox_core.c"
 
-/* Floats are formatted by the C library, which the core has none of. */
+/* Floats are formatted by the C library, which the core has none of,
+ * but for a NaN: its sign is the target's, not the program's, so every
+ * NaN is "nan" (SYNTAX §19), where glibc writes "-nan" for x86's
+ * default NaN. */
 void dx_sb_push_f64(dx_sb *sb, dx_f64 v) {
+	if (v != v) {
+		dx_sb_push_bytes(sb, "nan", 3);
+		return;
+	}
 	char tmp[64];
 	int n = snprintf(tmp, sizeof tmp, "%g", v);
 	dx_sb_push_bytes(sb, tmp, (dx_size)n);
@@ -6476,6 +6483,10 @@ void dx_sb_push_fmt_f64(dx_sb *sb, dx_f64 v, const char *spec, dx_size speclen) 
 	dx_spec sp = dx_parse_spec(spec, speclen);
 	char fmt[16], buf[128];
 	char type = sp.type == 'e' ? 'e' : sp.type == 'f' ? 'f' : 'g';
+	if (v != v) {
+		dx_pad_push_text(sb, "nan", 3, &sp, true);
+		return;
+	}
 	if (sp.prec >= 0) snprintf(fmt, sizeof fmt, "%%.%d%c", sp.prec, type);
 	else snprintf(fmt, sizeof fmt, "%%%c", type);
 	dx_size n = (dx_size)snprintf(buf, sizeof buf, fmt, v);

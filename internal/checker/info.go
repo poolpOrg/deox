@@ -208,6 +208,14 @@ type Info struct {
 	// or a frame registration, behind an entry that checks the stack its
 	// calls may use (docs/effects.md, "Stacks").
 	NoPanicCalls map[*types.Func][]*types.Func
+	// EffectSteps holds, for each function with a body, what its body
+	// does that the effects pass judged, in the order written: the
+	// operations that break an effect and the calls of the package's
+	// functions, which deox check -why prints as a tree.
+	EffectSteps map[*types.Func][]EffectStep
+	// FuncFiles is the file each function of a checked package is
+	// declared in.
+	FuncFiles map[*types.Func]string
 	// IfaceBoxes marks each value used where an interface is wanted:
 	// boxed into an interface value, which allocates the box unless
 	// the value is lent to a borrowed parameter (effects.go). Unlike
@@ -486,6 +494,8 @@ func newInfo() *Info {
 		MapStores:     map[*ast.IndexExpr]*types.Named{},
 		Effects:       map[*types.Func]Effect{},
 		NoPanicCalls:  map[*types.Func][]*types.Func{},
+		EffectSteps:   map[*types.Func][]EffectStep{},
+		FuncFiles:     map[*types.Func]string{},
 		SafeOps:       map[ast.Node]bool{},
 		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Boxes:         map[ast.Expr]*types.Named{},

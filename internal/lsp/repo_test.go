@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/parser"
 )
 
 // TestRepositorySources indexes real programs and library packages and
@@ -44,6 +46,9 @@ func TestRepositorySources(t *testing.T) {
 		if len(fi.occs) == 0 {
 			if strings.Contains(filepath.Base(rel), "_") {
 				continue
+			}
+			if f, err := parser.ParseFile(path, src); err == nil && len(f.Decls) == 0 && len(f.Stmts) == 0 {
+				continue // only the package's doc comment (std/dom/dom.dx)
 			}
 			t.Errorf("%s: no names indexed", rel)
 			continue

@@ -32,7 +32,7 @@
 // is_inf and is_finite. They follow C99 Annex G at the infinities, at
 // the NaNs and on the branch cuts, where the sign of a zero part says
 // which side of the cut is meant, and are within two units in the
-// last place of Python's.
+// last place of Python's, three for tan and tanh.
 
 import "strings"
 
