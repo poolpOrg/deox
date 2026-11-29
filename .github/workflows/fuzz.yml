@@ -1,6 +1,6 @@
 name: fuzz
 
-# std/crypto's @fuzz functions, each fuzzed for a few minutes once a
+# std/crypto's `@fuzz` functions, each fuzzed for a few minutes once a
 # week, the inputs that reach new code kept between runs
 # (docs/assurance.md, step 8). What runs is `scripts/test.sh ci-job
 # fuzz`, the same on a desk. Linux only, one runner: some seventy

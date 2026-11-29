@@ -364,7 +364,7 @@ job_sanitizer() {
 	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 2 std/...
 }
 
-# Every @fuzz function of std/crypto fuzzed for FUZZTIME
+# Every `@fuzz` function of std/crypto fuzzed for FUZZTIME
 # (default 2m) after another, as .github/workflows/fuzz.yml runs them on
 # a schedule (docs/assurance.md, step 8). The inputs that reach new code
 # are kept in $DEOX_CACHE/fuzz, which the workflow keeps between runs;
@@ -379,15 +379,15 @@ job_fuzz() {
 	if [ -z "$packages" ]; then
 		packages=std/crypto
 	fi
-	# The directories under them that hold a @fuzz function.
+	# The directories under them that hold a `@fuzz` function.
 	# shellcheck disable=SC2086 # one word per directory
 	packages=$(grep -rl --include='*_test.dx' '^@fuzz' $packages | xargs -n1 dirname | sort -u)
 	if [ -z "$packages" ]; then
-		echo "no @fuzz function under ${FUZZ_PACKAGES:-std/crypto}" >&2
+		echo "no fuzz function under ${FUZZ_PACKAGES:-std/crypto}" >&2
 		return 1
 	fi
 	for dir in $packages; do
-		# A @fuzz function is declared on the line after its attribute,
+		# A `@fuzz` function is declared on the line after its attribute,
 		# or on the same line.
 		for name in $(awk '/^@fuzz/ { if ($0 ~ /fn /) { sub(/.*fn /, ""); sub(/\(.*/, ""); print } else { f = 1 } ; next } f && /^fn / { sub(/^fn /, ""); sub(/\(.*/, ""); print; f = 0 }' "$dir"/*_test.dx); do
 			echo "+ $driver test -fuzz=$name -fuzztime=${FUZZTIME:-2m} $dir" >&2
