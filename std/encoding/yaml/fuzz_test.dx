@@ -1,0 +1,11 @@
+@fuzz fn parse_never_panics(data: string) {
+    discard parse_all(data)
+}
+
+// What encode writes for a document that parses is a document that
+// parses back to the same Value.
+@fuzz fn encode_reads_back(data: string) {
+    let v = parse(data) or return
+    let w = parse(v.encode()) or panic(f"{data} encodes as {v.encode()}, which is refused")
+    assert(show(w) == show(v), f"{data} encodes as {v.encode()}, which reads as {show(w)}, not {show(v)}")
+}
