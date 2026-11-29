@@ -394,7 +394,8 @@ func countCompiles(t *testing.T, log string) int {
 // with one compiler that takes any target and the same flags for both:
 // nothing but the target distinguishes the objects, and still the second
 // build compiles every unit again and neither build disturbs the other's
-// objects.
+// objects. Without the mitigations, whose flags are the target's own
+// (-mbranch-protection for arm64), which the system compiler refuses.
 func TestCacheIsPerTarget(t *testing.T) {
 	t.Parallel()
 	h := target.Host()
@@ -413,7 +414,7 @@ func TestCacheIsPerTarget(t *testing.T) {
 		os.Remove(log)
 		os.WriteFile(log, nil, 0o644)
 		bin := filepath.Join(t.TempDir(), name)
-		if out, err := deox(t, cache, env, "build", "-target", tg.String(), "-o", bin, "testdata/debug.dx"); err != nil {
+		if out, err := deox(t, cache, env, "build", "-hardening=off", "-target", tg.String(), "-o", bin, "testdata/debug.dx"); err != nil {
 			t.Fatalf("build for %s: %v\n%s", tg, err, out)
 		}
 		data, err := os.ReadFile(bin)
