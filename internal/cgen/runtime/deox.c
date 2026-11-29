@@ -5700,23 +5700,16 @@ static int dx_sim_hosts(dx_simaddr *a, const char *hosts[2]) {
 }
 
 /* Waits for s to change, or for stop to fire, or with none the task's
- * scope: ECANCELED then. The caller holds a reference to s across the
- * wait. */
+ * scope: ECANCELED then. Only that stop is watched, as dx_wait_fd_or
+ * does: a select would watch the scope's stop too and, once it fired,
+ * answer as if s had changed, and the caller would spin. The caller
+ * holds a reference to s across the wait. */
 static int dx_ss_wait(dx_simsock *s, dx_chan *stop) {
 	if (stop == NULL) stop = dx_task_stop();
 	if (dx_stop_fired(stop)) return ECANCELED;
 	char got;
-	if (stop == NULL) {
-		dx_chan_recv(s->kick, &got);
-		return 0;
-	}
-	char tmp[64];
-	void *sbuf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
-	dx_sel_case cases[2] = { { s->kick, 0, &got, false }, { stop, 0, sbuf, false } };
-	int i = dx_select(cases, 2, false);
-	if (i == 1 && cases[1].ok && stop->drop_elem) stop->drop_elem(sbuf);
-	if (sbuf != tmp) free(sbuf);
-	return i == 1 ? ECANCELED : 0;
+	dx_sel_case kick = { s->kick, 0, &got, false };
+	return dx_select_in(&kick, 1, false, stop) == 1 ? ECANCELED : 0;
 }
 
 static int dx_sim_listen(dx_string addr, int *fd_out) {
