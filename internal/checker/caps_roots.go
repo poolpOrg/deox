@@ -165,7 +165,7 @@ var stdRoots = map[string]map[Cap]string{
 			vkDestroyPipelineLayout vkDestroyShaderModule vkEndCommandBuffer
 			vkEnumeratePhysicalDevices vkFreeMemory
 			vkGetBufferMemoryRequirements vkGetDeviceQueue
-			vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceProperties
+			vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceProperties
 			vkGetPhysicalDeviceQueueFamilyProperties vkMapMemory vkQueueSubmit
 			vkUnmapMemory vkUpdateDescriptorSets vkWaitForFences`,
 	},
