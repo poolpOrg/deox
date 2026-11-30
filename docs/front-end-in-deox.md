@@ -1,9 +1,8 @@
 # The front end in deox: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done (#474): the lexer, the parser and the
-formatter in deox match the Go ones over the whole repository. Step 4,
-the CI job, is not started.
+Status: built. Every step of "How it would be built" is done (#474):
+the lexer, the parser and the formatter in deox match the Go ones over
+the whole repository, and the `frontend` CI job holds them to it.
 
 Issue: [#474](https://github.com/poolpOrg/deox/issues/474).
 
@@ -254,6 +253,36 @@ Each one that blocks a step becomes its own issue, as the guidance of
    the job's output: the first numbers for deox on a program this size.
    Test: the job passes on a pull request.
 
+   *Done.* `scripts/test.sh ci-job frontend` runs `go test
+   ./tools/frontend/...`, which `fast` no longer does. Then
+   `tools/frontend/measure`, a Go program, gives `dxfront all` every
+   `.dx` file of the tree to parse, and then to parse and format. It
+   does the same with the Go parser and formatter in a process of its
+   own, and prints the wall time and peak resident memory of each, the
+   fastest of three runs. The job puts the table in the run's summary.
+   The two halves must report the same files and lines. On a desk, over
+   1,240 files:
+
+   ```
+                   seconds     peak MiB
+   Go     parse      0.131         21.4
+   deox   parse      0.237          9.1
+   Go     fmt        0.581         27.4
+   deox   fmt        0.421         21.4
+   ```
+
+   The deox parser takes about twice the Go one's time in less than half
+   its memory. The deox formatter is the faster of the two: the Go one
+   walks the tree by reflection for `lines()`, where `astgen` writes
+   the walk out.
+
+   ci.yml runs the job on every push to main, where a change to the
+   compiler that breaks `dxfront` shows. Elsewhere it runs when
+   `scripts/ci-changes.sh --frontend` finds a change under `tools/`, the
+   Go lexer, parser, tree or formatter, SYNTAX.md, or the job's own
+   scripts and workflow, or cannot tell. For a pull request that range
+   runs from the base to the merge commit.
+
 ## Open questions
 
 - **How strict the dump is about positions.** Positions are left out
@@ -262,6 +291,6 @@ Each one that blocks a step becomes its own issue, as the guidance of
   `Pos()` where an error is reported. A dump with positions, as an
   option of `ast.Fprint`, would cover the rest, at the cost of a second
   mode of the Go printer.
-- **Where `tools/` sits in CI's change filter.** The `frontend` job only
-  needs to run when the front end, SYNTAX.md or `tools/` changes, or on
-  main. scripts/ci-changes.sh would learn that list.
+- **Where `tools/` sits in CI's change filter.** Settled in step 4:
+  `scripts/ci-changes.sh --frontend` has the list, and main runs the
+  job on every push.

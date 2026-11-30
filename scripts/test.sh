@@ -34,7 +34,7 @@ if [ -z "$strict" ]; then
 	if [ -n "${CI:-}" ]; then strict=1; else strict=0; fi
 fi
 
-jobs="lint fast driver windows-cross cgen-c cgen-llvm sdl"
+jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
 other_jobs="prose native sanitizer fuzz android android-emulator android-app ios ios-simulator ios-app"
 
 # The tests that need the mingw-w64 cross compiler run in the
@@ -239,17 +239,17 @@ check_htdocs() {
 	fi
 }
 
-# Everything but the driver and the backends. internal/testrun builds
-# and runs every std package's tests, which takes more than go test's
-# default 10 minutes on a runner. In three shards: the std packages'
-# tests (TestStdPackages), the same under the effects sanitizer
-# (TestStdPackagesEffects), which are two thirds of the job, and the
-# rest.
+# Everything but the driver, the backends and the front end in deox.
+# internal/testrun builds and runs every std package's tests, which
+# takes more than go test's default 10 minutes on a runner. In three
+# shards: the std packages' tests (TestStdPackages), the same under the
+# effects sanitizer (TestStdPackagesEffects), which are two thirds of
+# the job, and the rest.
 std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
 job_fast() {
 	local pkgs part
-	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$')
+	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$' -e '/tools/frontend')
 	part=$(shard_part)
 	case "$part" in
 	"")
@@ -267,6 +267,32 @@ job_fast() {
 		exit 2
 		;;
 	esac
+}
+
+# The front end in deox against the Go one (docs/front-end-in-deox.md):
+# the tree, the errors and the formatter's output compared over every
+# .dx file, then dxfront's time and peak memory beside the Go parser's
+# and formatter's, as the job's output and, in CI, its summary.
+job_frontend() {
+	run_tests frontend "" ./tools/frontend/... -timeout 15m
+	local dir
+	dir=$(mktemp -d)
+	# shellcheck disable=SC2064 # the directory is known now
+	trap "rm -rf '$dir'" RETURN
+	go build -o "$dir/deox" ./cmd/deox
+	"$dir/deox" build -o "$dir/dxfront" ./tools/frontend/cmd/dxfront
+	go build -o "$dir/measure" ./tools/frontend/measure
+	echo "+ measure -dxfront dxfront" >&2
+	"$dir/measure" -dxfront "$dir/dxfront" | tee "$dir/numbers"
+	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		{
+			echo '### The front end in deox beside the Go one'
+			echo
+			echo '```'
+			cat "$dir/numbers"
+			echo '```'
+		} >> "$GITHUB_STEP_SUMMARY"
+	fi
 }
 
 # The driver's longest tests, in seconds on the runner, which spread its
@@ -520,6 +546,7 @@ run_job() {
 	prose) job_prose ;;
 	fast) job_fast ;;
 	driver) job_driver ;;
+	frontend) job_frontend ;;
 	windows-cross) job_windows_cross ;;
 	cgen-c) job_cgen_c ;;
 	cgen-llvm) job_cgen_llvm ;;

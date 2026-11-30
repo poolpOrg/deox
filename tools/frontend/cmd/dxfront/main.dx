@@ -6,13 +6,20 @@
 //   dxfront dump FILE      the tree and the errors, as `deox parse FILE`
 //   dxfront errors FILE    each error, and the edits of its fix
 //   dxfront fmt FILE       the file formatted, as `deox fmt` writes it
+//   dxfront all parse|fmt FILE...
+//                          each file parsed, or parsed and formatted, and
+//                          how many: what the frontend job times
 import "github.com/poolpOrg/deox/tools/frontend"
 import "os"
 
 fn main() {
     let args = os.args()
+    if args.len() >= 3 && args[1] == "all" {
+        all(args)
+        return
+    }
     if args.len() != 3 {
-        discard os.stderr().write("usage: dxfront tokens|dump|errors|fmt FILE\n")
+        discard os.stderr().write("usage: dxfront tokens|dump|errors|fmt FILE, or all parse|fmt FILE...\n")
         os.exit(2)
     }
     let name = args[2].copy()
@@ -69,4 +76,36 @@ fn main() {
     }
     discard os.stderr().write(f"dxfront: no command {args[1]}\n")
     os.exit(2)
+}
+
+// Every file named after the mode, parsed or formatted, the output
+// thrown away: the line it prints says how many files and lines.
+fn all(args: List[string]) {
+    let format = args[2] == "fmt"
+    if !format && args[2] != "parse" {
+        discard os.stderr().write(f"dxfront all: no mode {args[2]}\n")
+        os.exit(2)
+    }
+    let mut files = 0
+    let mut lines = 0
+    for i in 3..args.len() {
+        let name = args[i].copy()
+        let src = match os.read_file(name) {
+            Ok(s)  => s
+            Err(e) => {
+                discard os.stderr().write(f"{name}: {e.message()}\n")
+                os.exit(1)
+            }
+        }
+        for j in 0..src.len() {
+            if src[j] == 0x0a { lines += 1 }
+        }
+        if format {
+            discard frontend.format_source(name, src)
+        } else {
+            discard frontend.parse_file(name, src)
+        }
+        files += 1
+    }
+    discard os.stdout().write(f"{files} files, {lines} lines\n")
 }

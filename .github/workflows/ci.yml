@@ -124,6 +124,53 @@ jobs:
           path: test-*.log
           retention-days: 7
 
+  # The front end in deox against the Go one (docs/front-end-in-deox.md):
+  # the comparisons, then dxfront's time and peak memory in the job's
+  # summary. It runs on every push to main, where a change to the
+  # compiler that breaks dxfront shows; elsewhere when
+  # scripts/ci-changes.sh --frontend says a path it compares changed.
+  frontend:
+    name: the front end in deox
+    if: ${{ github.ref_name != 'platforms' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: changes
+        name: Whether a path it compares changed
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          # For a pull request, github.sha is the merge commit checked
+          # out, whose difference from the base is the pull request's.
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = push ] && [ "$REF" = main ]; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            scripts/ci-changes.sh --frontend "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ steps.changes.outputs.frontend != 'false' }}
+        uses: ./.github/actions/go
+        with:
+          name: frontend
+      - if: ${{ steps.changes.outputs.frontend != 'false' }}
+        uses: ./.github/actions/apt
+        with:
+          name: frontend
+          packages: gcc
+      - if: ${{ steps.changes.outputs.frontend != 'false' }}
+        run: scripts/test.sh ci-job frontend
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-frontend-log
+          path: test-*.log
+          retention-days: 7
+
   driver:
     name: test ./cmd/deox (${{ matrix.shard }}/3)
     if: ${{ github.ref_name != 'platforms' }}
@@ -914,7 +961,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [lint, fast, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [lint, fast, frontend, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

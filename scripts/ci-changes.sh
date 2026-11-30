@@ -12,10 +12,18 @@
 #   scripts/ci-changes.sh BEFORE AFTER     two commits
 #   scripts/ci-changes.sh -                the changed paths on stdin
 #   scripts/ci-changes.sh --paths          the list, one pattern a line
+#   scripts/ci-changes.sh --frontend BEFORE AFTER | -
+#                                          whether the frontend job runs
 #
 # It prints `heavy=true` (a path outside the list changed), `heavy=false`
 # (none did) or `heavy=unknown`, and the reason on stderr.
 # In a workflow: ... | scripts/ci-changes.sh - >> "$GITHUB_OUTPUT".
+#
+# With --frontend it prints `frontend=true` when a path the front end in
+# deox is compared through changed (docs/front-end-in-deox.md), and
+# `frontend=false` or `frontend=unknown` as above; ci.yml also runs
+# that job on every push to main, where a change to the compiler that
+# breaks dxfront is seen.
 set -uo pipefail
 
 # What no test outside the short jobs reads, as the patterns of a
@@ -37,12 +45,32 @@ LICENSE
 .github/workflows/platforms.yml
 .github/workflows/release.yml'
 
+# What the frontend job compares and runs: the front end in deox, the
+# Go one it is held to, the grammar, and the job itself.
+frontend_patterns='tools/**
+internal/token/**
+internal/lexer/**
+internal/parser/**
+internal/ast/**
+internal/format/**
+SYNTAX.md
+scripts/test.sh
+scripts/ci-changes.sh
+.github/workflows/ci.yml'
+
+frontend=0
+if [ "${1:-}" = "--frontend" ]; then
+	frontend=1
+	shift
+fi
+
 if [ "${1:-}" = "--paths" ]; then
 	printf '%s\n' "$patterns"
 	exit 0
 fi
 
-light() {
+# matches PATH PATTERNS: whether PATH is one of the workflow patterns.
+matches() {
 	local pattern glob
 	while IFS= read -r pattern; do
 		# A workflow's ** is any run of directories; a shell pattern's
@@ -53,8 +81,12 @@ light() {
 		case "$1" in
 		$glob) return 0 ;;
 		esac
-	done <<< "$patterns"
+	done <<< "$2"
 	return 1
+}
+
+light() {
+	matches "$1" "$patterns"
 }
 
 heavy() {
@@ -65,7 +97,11 @@ heavy() {
 
 unknown() {
 	echo "what changed is not known: $1" >&2
-	echo "heavy=unknown"
+	if [ "$frontend" -eq 1 ]; then
+		echo "frontend=unknown"
+	else
+		echo "heavy=unknown"
+	fi
 	exit 0
 }
 
@@ -90,6 +126,18 @@ fi
 
 if [ -z "$paths" ]; then
 	unknown "no path was listed"
+fi
+if [ "$frontend" -eq 1 ]; then
+	while IFS= read -r path; do
+		if matches "$path" "$frontend_patterns"; then
+			echo "the frontend job runs: $path changed" >&2
+			echo "frontend=true"
+			exit 0
+		fi
+	done <<< "$paths"
+	echo "nothing the frontend job compares changed" >&2
+	echo "frontend=false"
+	exit 0
 fi
 while IFS= read -r path; do
 	if ! light "$path"; then
