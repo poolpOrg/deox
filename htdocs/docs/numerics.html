@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>numerics.md</b></nav>
 <main>
 <h1 id="numerics-a-design-sketch"><a href="#numerics-a-design-sketch">Numerics: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. None of "How it would be built" is
-done. It says which ODE solvers the standard library would have and
+<p>Status: a sketch, being built step by step. Step 2 of "How it would
+be built" is done, and its <em>Done</em> paragraph says what was built and
+how it is tested; steps 3 and 4 are not. It says which ODE solvers the standard library would have and
 how a program calls them over <code>f64</code> slices and over numbers with
 units, how BLAS and LAPACK would be reached through <code>bind</code> with
 deoxlang code in their place when the library is not there, and how
@@ -470,7 +471,8 @@ the transposes it hides are three cases here.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <ol>
 <li><strong>The sketch:</strong> this document.</li>
-<li><strong>ODE solvers:</strong> <code>std/ode</code> with <code>rk4</code>, <code>solve</code> and the stepper over
+<li>
+<p><strong>ODE solvers:</strong> <code>std/ode</code> with <code>rk4</code>, <code>solve</code> and the stepper over
 <code>[]f64</code>, Dormand–Prince and Radau IIA, dense output, the counts,
 the errors, and <code>solve_in</code> over units. Radau's LU is a private
 portable one, moved into std/linalg by step 3. Tests on problems
@@ -482,7 +484,68 @@ by a committed Python script into test data, as msgpack's reference
 bytes are written by a committed Go program, and compared within
 the tolerances with the step counts close to SciPy's. A unit
 mistake in a derivative is refused, in err/. The site's line loses
-"an ODE solver".</li>
+"an ODE solver".</p>
+<p><em>Done.</em> <code>std/ode</code> has <code>solve</code> and <code>solve_jac</code> (with the program's
+Jacobian), <code>rk4</code>, <code>stepper</code> and <code>stepper_jac</code>, <code>options()</code> with
+<code>radau</code>, <code>tol</code>, <code>dense_output</code>, <code>at_times</code> and <code>with_max_step</code>, and
+a <code>Solution</code> with <code>len</code>, <code>t</code>, <code>y</code>, <code>last</code>, <code>at</code> and <code>stats</code>.
+Dormand–Prince (std/ode/rk45.dx) and Radau IIA (std/ode/radau.dx)
+follow SciPy's <code>RK45</code> and <code>Radau</code> line for line: the coefficients,
+the first step, the RMS error norm, the controller, Radau's Newton
+iteration on Hairer's transformed system with its stopping rule,
+its predicted step and its rule for a new Jacobian, and the dense
+output of order 4 and 3. Where it differs from this page:</p>
+<ul>
+<li><strong>Options are built, not written as a literal.</strong> A struct literal
+names every field (SPEC §11.2), so a program starts from
+<code>ode.options()</code> and chains <code>.radau().tol(1e-6, 1e-9)</code>, or sets a
+public field.</li>
+<li><strong>The stepper takes f at each step</strong>, <code>s.step(f)</code>. A closure
+captures by borrow when it is passed and cannot be kept, so a
+stepper that held f would need f to own what it reads.</li>
+<li>**No <code>Singular</code> error.** A Newton matrix with a zero pivot gives a
+step that does not converge, which is halved, as in SciPy, and
+ends in <code>StepTooSmall</code> if it never does. <code>BadInput</code> is new: a
+negative tolerance, an <code>atol_each</code> of the wrong length, a
+<code>t_eval</code> outside the span.</li>
+<li><strong>A Jacobian by differences is forward differences</strong> with
+Hairer's increments, not SciPy's adaptive <code>num_jac</code>, so the
+comparison with SciPy gives both sides the Jacobian.</li>
+<li>**<code>solve_in</code> copies.** The solvers are written over <code>f64</code>, and
+<code>solve_in</code> calls <code>solve</code> with a closure that copies the state into
+a list of <code>f64[U]</code> and the derivative out of one of <code>f64[U / T]</code>
+at each call of f, n numbers each way: one instance whatever the
+units, as planned, but not free. <code>options_in[U, T](atol)</code> gives
+<code>OptionsIn</code> with <code>atol</code> in U and the times in T, and <code>SolutionIn</code>
+the states and times with their units.</li>
+<li><strong>Radau's LU</strong> is a private real one and a complex one, the
+complex one pivoting on <code>|re| + |im|</code> as LAPACK's <code>zgetrf</code> does.</li>
+</ul>
+<p>Tested by std/ode's <code>ode_test.dx</code>, under both backends: exponential
+decay forwards and backwards in time with both methods, the
+oscillator's energy after a thousand periods within 1e-6, a Kepler
+ellipse of eccentricity 0.5 back at its start after one period
+within 1e-8, RK4's error falling by about 16 when h is halved, a
+stiff problem whose solution is <code>cos t</code> on which Radau takes fewer
+than a tenth of Dormand–Prince's steps, with the Jacobian and by
+differences, the interpolants against <code>sin</code> and <code>cos</code>, <code>t_eval</code>, a
+stepper taking <code>solve</code>'s steps exactly, and each error with its
+message. <code>units_test.dx</code> solves a spring in metres and seconds, and
+err/odeunits.dx in internal/checker holds the refusals: a
+derivative in metres for a state in metres, and times in hours for
+a solve in seconds. <code>scipy_test.dx</code> reads <code>testdata/scipy/scipy.txt</code>,
+written by <code>testdata/scipy/make.py</code> with SciPy 1.16.3 and NumPy
+2.3.5, and solves its five cases: the Arenstorf orbit at <code>rtol</code>
+1e-6 and 1e-10, Lorenz to t = 5, and with Radau and their Jacobians
+Robertson to t = 1e5 and Van der Pol at μ = 1000 to t = 3000. Four
+take SciPy's steps and evaluations exactly, Van der Pol 1287 steps
+to SciPy's 1282, and the test allows 2%. The states at the end and
+at ten times from the interpolants agree within two tolerances
+taken at the state's largest component; at <code>rtol</code> 1e-10 the
+Arenstorf orbit's y, near 0 at the end, is 1.1 of those after 1095
+steps. Changing Dormand–Prince's safety factor from 0.9 to 0.85
+makes the test fail, at 186 steps to 179.</p>
+</li>
 <li><strong>BLAS and LAPACK bindings:</strong> <code>std/linalg</code> with <code>gemm</code>, <code>gemv</code>,
 <code>solve</code>, <code>lu</code>, <code>eigh</code> and <code>eig</code>, portable and on OpenBLAS and
 Accelerate; <code>with("name")</code> in build conditions and <code>-with</code> in the
