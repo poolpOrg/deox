@@ -1,0 +1,537 @@
+# Numerics: a design sketch
+
+Status: a sketch, not a decision. None of "How it would be built" is
+done. It says which ODE solvers the standard library would have and
+how a program calls them over `f64` slices and over numbers with
+units, how BLAS and LAPACK would be reached through `bind` with
+deoxlang code in their place when the library is not there, and how
+the results would be measured, before any of it is written.
+
+Issue: [#461](https://github.com/poolpOrg/deox/issues/461).
+
+## Why
+
+The site tells a physicist or a games programmer what is missing:
+"an ODE solver or a linear algebra library of the BLAS kind"
+(htdocs/for-you.html). The pieces under them are in. Units of measure
+are checked at compile time and erased (docs/units.md).
+`std/tensor` has a row-major `Tensor[T]` whose `matmul` runs on
+vector kernels that give the same bits on every target
+(docs/tensors.md). `deox bind` and `import "header.h"` reach any C
+library (SPEC §9). What a program cannot do today is integrate
+`dy/dt = f(t, y)` without writing its own Runge–Kutta loop, as
+examples/orbit.dx writes velocity Verlet, or solve `A x = b` without
+writing its own elimination.
+
+Two packages would close that:
+
+- **`std/ode`**: three solvers, a fixed-step RK4, an adaptive
+  Dormand–Prince 5(4), and an implicit Radau IIA for stiff systems.
+- **`std/linalg`**: `gemm`, `gemv`, `solve`, `eigh` and `eig` over
+  `Tensor[f32]` and `Tensor[f64]`, in deoxlang, or on BLAS and LAPACK
+  when the program is built with them.
+
+## How others do it
+
+- **SciPy** (`scipy.integrate.solve_ivp`) takes `fun(t, y)` returning
+  a new array, a time span, `y0`, a method name (`RK45`, `RK23`,
+  `DOP853`, `Radau`, `BDF`, `LSODA`), `rtol` and `atol`. It returns
+  the times, the states, the counts of evaluations, and with
+  `dense_output` an interpolant. Every call of `fun` goes through
+  Python, which is most of its time on a small system.
+- **Julia's DifferentialEquations.jl** has the most solvers of any
+  library, takes any array type as the state (with units, through
+  Unitful), and specialises the solver on the user's function. Its
+  size comes from that genericity.
+- **Hairer and Wanner's Fortran codes** (DOPRI5, DOP853, RADAU5) are
+  what SciPy's `RK45`, `DOP853` and `Radau` follow: the same step
+  size control, the same error norm, the same dense output.
+- **SUNDIALS' CVODE** is BDF and Adams for large systems, with sparse
+  and iterative linear solvers; LSODA switches between the two by
+  stiffness.
+- **NumPy and SciPy's linear algebra** call whatever BLAS and LAPACK
+  the wheel was built with, usually OpenBLAS, on Apple's machines
+  Accelerate. Their arrays are strided, so a row-major array goes to
+  a column-major LAPACK by a copy or by asking for the transpose.
+- **Rust's nalgebra and faer** are in Rust, with BLAS optional.
+  ndarray-linalg binds LAPACK, choosing the library by a Cargo
+  feature, which is chosen at build time.
+- **Go's gonum** has a pure Go BLAS and LAPACK, and a cgo
+  implementation that a program registers by hand
+  (`blas64.Use(netlib.Implementation{})`).
+
+What this sketch takes: SciPy's shape of call and its counts, because
+step 2 is tested against SciPy and step 4 benchmarked against it;
+Hairer's algorithms as SciPy uses them, so that the same tolerances
+take about the same steps; and gonum's two implementations behind one
+API, with the choice made at build time, as Cargo makes it, not by a
+global the program sets.
+
+## Where it lives
+
+- `std/ode` imports `std/math` and, for Radau's linear systems,
+  `std/linalg`. It knows nothing of BLAS.
+- `std/linalg` imports `std/tensor` and `std/math/complex`. Its
+  portable code is deoxlang, and for `gemm` it is std/tensor's
+  `matmul_f32` and `matmul_f64` kernels (std/tensor/kernels.dx),
+  not a second copy of them. Its BLAS and LAPACK code is in files of
+  its own with a build condition (below).
+- `std/tensor` uses `std/linalg` for nothing in step 2. In step 3,
+  `Tensor.matmul` on `f32` and `f64` calls BLAS's `gemm` in a build
+  with BLAS. That needs `std/tensor` to call down into the binding
+  without importing `std/linalg`, which imports it, so the binding
+  sits under both, in `std/linalg/blas`, a private package of
+  bindings and nothing else.
+
+A matrix is a `Tensor[T]` of rank 2. There is no `Matrix` type: a
+second type for the same row-major buffer would need conversions both
+ways, and std/tensor's `matmul`, `transpose`, `at` and `row` are what
+a matrix needs. `linalg` functions check the rank and panic on a wrong
+one, with the shape, as `matmul` does.
+
+## The ODE solvers
+
+### The problem and the call
+
+```
+import "ode"
+
+/// The Van der Pol oscillator, stiff for a large mu.
+fn vdp(mu: f64) -> fn(f64, []f64, mut []f64) {
+    return fn(t: f64, y: []f64, dy: mut []f64) {
+        dy[0] = y[1]
+        dy[1] = mu * (1.0 - y[0] * y[0]) * y[1] - y[0]
+    }
+}
+
+let sol = ode.solve(vdp(1000.0), 0.0, 3000.0, [2.0, 0.0],
+                    ode.Options{ method: ode.Method.Radau, rtol: 1e-6, atol: 1e-9 })?
+print(f"{sol.len()} steps, y(3000) = {sol.last()[0]}")
+print(f"{sol.stats.f_evals} evaluations, {sol.stats.lu} LU")
+```
+
+- **The right-hand side writes into a slice.** `f(t, y, dy)` fills
+  `dy`, as Hairer's codes and C's GSL do, rather than returning a new
+  list as SciPy's `fun` does. A solver evaluates `f` six to twelve
+  times a step, and a list per evaluation would be most of the time
+  of a small system. `dy` is `mut []f64`, so the borrow rules say
+  that `f` writes only there.
+- **A closure captures by borrow.** `solve` takes `f` as a
+  borrow-mode parameter and does not keep it (SPEC §2.9), so a
+  closure can read the program's parameters in place, `mu` above,
+  without a copy and without a struct of parameters threaded through.
+- **The state is `[]f64`.** `y0` is borrowed and copied once. The
+  solver keeps its stages in lists it allocates once at the start, so
+  a step allocates nothing, and the solver is `@noalloc` between its
+  first step and its last, the result list's growth aside.
+- **Options** have defaults, as SciPy's do: `Method.Dopri5`,
+  `rtol: 1e-3`, `atol: 1e-6`, no maximum step, `max_steps: 100000`,
+  a first step chosen by Hairer's rule. `atol` is one number or, by
+  `atol_each`, one per component.
+- **The result** is a `Solution`: `t` as a `List[f64]`, the states in
+  one `List[f64]` of `n` per step, read by `sol.y(i)` as a borrowed
+  `[]f64`, `sol.last()`, `sol.len()`, and `stats` with the counts
+  SciPy gives (`f_evals`, `jac_evals`, `lu`, `steps`, `rejected`).
+  `t_eval` asks for the states at given times instead of at each
+  step, from the dense output.
+- **Dense output.** `Options{ dense: true }` keeps each step's
+  interpolant: Dormand–Prince's of order 4 and Radau's collocation
+  polynomial of order 3. `sol.at(t, &out)` writes the state at any
+  time in the span into `out`.
+- **Errors** are a `Result`, never a panic, because a solver given a
+  stiff problem with an explicit method fails in normal use:
+  `StepTooSmall(t, h)`, `TooManySteps(t, n)`, `NotFinite(t)` (a NaN
+  or an infinity in `f`'s output), and for Radau `Singular(t)`, when
+  the Newton matrix cannot be factored. Each names the time reached,
+  and `TooManySteps` says to try `Method.Radau` when the step size
+  had collapsed.
+
+A **stepper** gives the solver one step at a time, for a loop that
+does something between steps, a game's frame or a simulation's
+collision test:
+
+```
+let mut s = ode.stepper(f, 0.0, y0, opts)?
+while s.t() < t_end {
+    s.step()?
+    draw(s.t(), s.y())
+}
+```
+
+`solve` is the stepper in a loop. `ode.rk4(f, t0, y0, h, n)` is the
+fixed-step method with no error control, for a game's physics or a
+textbook's exercise, and returns the states at `n` steps of `h`.
+
+### The three methods
+
+- **RK4**, the classical fourth-order method, fixed step. It is the
+  method people know and expect to find, and the one whose order a
+  test can check by halving `h`.
+- **Dormand–Prince 5(4)** (DOPRI5), adaptive, the default. Seven
+  stages with the first same as last, so six evaluations a step; a
+  fifth-order solution with a fourth-order error estimate; Hairer's step
+  size controller; dense output of
+  order 4. It is SciPy's `RK45`, MATLAB's `ode45` and Julia's
+  `DP5`: the method most problems should try first, and the one step
+  2 can compare with SciPy step for step.
+- **Radau IIA of order 5** (RADAU5), implicit, for stiff systems.
+  Three stages, solved by a simplified Newton iteration on the
+  Jacobian `J = df/dy`, which Hairer's transformation turns into one
+  real `n × n` system and one complex one, each factored once and
+  reused while Newton converges.
+
+Why Radau IIA and not BDF:
+
+- **It is L-stable at order 5.** BDF is A-stable only at orders 1 and
+  2; at 3 to 5 its stability region leaves out a wedge around the
+  imaginary axis, so a stiff problem with oscillating modes, a
+  mechanical system with stiff springs or a circuit, makes it drop
+  its order or its step. Radau IIA's stability region is the whole
+  left half-plane, and the stiff modes are damped to zero.
+- **It is one step.** Its state is the current point and nothing
+  else, as Dormand–Prince's is, so the stepper, dense output, a
+  changed step size and a restart after an event are the same code
+  as for the explicit method. A variable-order BDF carries a history
+  of past points and its order, rescaled at every change of step.
+- **It is accurate at tight tolerances.** At order 5 it takes fewer,
+  larger steps than BDF when `rtol` is `1e-8` or below, which is
+  where a physicist who wants an answer, rather than a plot, sets it.
+- **It is what SciPy's `Radau` is**, a port of RADAU5, so step 2's
+  comparison with SciPy holds the same algorithm to the same results.
+
+BDF is the better choice for a large system, thousands of components
+or more, where a Radau step's two factorizations of `n × n` and the
+complex arithmetic cost more than BDF's one real one. That needs
+sparse Jacobians and iterative solvers as CVODE has, which this
+sketch does not design (Open questions).
+
+**The Jacobian** is the program's, or a finite difference.
+`Options{ jac: some_fn }` gives `fn(t: f64, y: []f64, j: mut []f64)`,
+writing the `n × n` matrix row by row. Without one, Radau forms it by
+forward differences with Hairer's increments, `n` evaluations of `f`,
+and counts them in `stats.f_evals`. The Jacobian is recomputed only
+when Newton converges slowly, as RADAU5 does.
+
+### Determinism
+
+The solvers are deoxlang over `f64`, with no vector paths and no
+threads: a step is a few small loops, and the time is in `f`. Floating
+point in deoxlang is IEEE with no contraction unless `fma` is written
+(SPEC §4.3), so a solve gives the same bits on every target and under
+both backends, and the tests hold the C and LLVM backends to equal
+results, not a tolerance. Radau's linear systems use std/linalg's
+portable LU, never BLAS, for the same reason (below).
+
+## With units of measure
+
+A function generic only in units is compiled once, whatever its units
+(docs/units.md, step 3). So the solver over units is the same machine
+code as over `f64`, with a signature the checker reads:
+
+```
+pub fn solve_in[U: unit, T: unit](
+    f: fn(f64[T], []f64[U], mut []f64[U / T]),
+    t0: f64[T], t1: f64[T], y0: []f64[U],
+    opts: OptionsIn[U]) -> Result[SolutionIn[U, T], Error]
+```
+
+- **`dy` has the unit of `y` over the unit of `t`.** A derivative
+  written in metres per second for a state in metres and a time in
+  seconds checks; one in metres, or a time in hours where seconds
+  were meant, is a compile error, the slip examples/orbit.dx shows.
+- **`atol` has `y`'s unit and `rtol` none.** The error norm, each
+  component's error over `atol + rtol * |y|`, is then a plain number,
+  and the checker proves it rather than a comment saying so.
+- **`sol.at(t)` takes `f64[T]` and `sol.y(i)` is `[]f64[U]`.**
+- `solve_in` is a thin layer over `solve`: units are erased, so it
+  casts nothing at run time and is one instance with `solve`'s body.
+
+One unit for the whole state is the limit of a slice: `[]f64[U]` has
+one `U`. Most real states mix them, a position and a velocity, a
+temperature and a concentration. Step 2 offers two ways, and leaves a
+third to the open questions:
+
+- **Scale to plain numbers at the boundary.** The program divides by
+  its reference units, `x / (1.0 * si.m)`, which the checker accepts
+  as an `f64`, integrates over `[]f64`, and multiplies back. This is
+  nondimensionalisation, what a numerical analyst does anyway to keep
+  the components of a similar size for one `rtol`.
+- **A state of one unit per solve**, `solve_in`, for problems that
+  have one: heat in a rod, a chain of masses' positions with their
+  velocities integrated as a second solve.
+
+## BLAS and LAPACK
+
+### What `std/linalg` has
+
+```
+import "linalg"
+import "tensor"
+
+let a = tensor.from[f64]([4.0, 1.0, 1.0, 3.0], [2, 2])
+let b = tensor.from[f64]([1.0, 2.0], [2])
+let x = linalg.solve(a, b)?            // A x = b, by LU with partial pivoting
+let e = linalg.eigh(a)?                // symmetric: values ascending, vectors in columns
+let c = linalg.gemm(1.0, a, a, 0.0, tensor.full[f64]([2, 2], 0.0))  // alpha A B + beta C
+```
+
+- **`gemm(alpha, a, b, beta, c)`** and **`gemv(alpha, a, x, beta,
+  y)`**, BLAS's two most used routines, on `f32` and `f64`, with `a`
+  and `b` transposed by flags (`gemm_t`), since a copy to transpose
+  is what BLAS exists to avoid. `a.matmul(b)` is `gemm(1, a, b, 0)`.
+- **`solve(a, b)`** for a square `a` and a `b` of rank 1 or 2, and
+  **`lu(a)`**, a factorization that solves many right-hand sides.
+  `Singular(k)` names the pivot that was zero.
+- **`eigh(a)`** for a symmetric `a`: real values and orthonormal
+  vectors. **`eig(a)`** for any square `a`: values and vectors as
+  `Complex[f64]` (std/math/complex), since a real matrix has complex
+  pairs. `NotConverged` if the QR iteration did not converge in its
+  bound of sweeps.
+- Errors are a `Result`: a singular matrix is data, not a bug. A
+  wrong rank or mismatched shapes is a bug, and panics with both
+  shapes, as std/tensor does.
+
+That is issue #461's list. `cholesky`, `qr`, `svd`, `det` and `inv`
+follow the same pattern and are left until someone asks, except that
+`det` and `inv` will be asked for and should be refused in favour of
+`lu` and `solve` in their documentation, as NumPy's should.
+
+### The portable code
+
+Every function has a deoxlang implementation, which is the one a
+program gets unless it is built with BLAS, and the reference every
+BLAS test is compared with:
+
+- `gemm` is std/tensor's kernels, with `alpha`, `beta` and the
+  transposed forms added around them. `gemv` is a dot product per
+  row on the same `Simd` rules.
+- `lu` and `solve` are a blocked LU with partial pivoting, row-major,
+  which is the natural order for elimination by rows.
+- `eigh` is Householder tridiagonalisation and the implicit QL
+  algorithm, `eig` Hessenberg reduction and Francis's double-shift
+  QR, both as EISPACK's `tred2`/`tql2` and `orthes`/`hqr2` are
+  written and as the public-domain JAMA has them. They are well
+  understood, a few hundred lines each, and accurate, if not fast on
+  large matrices: that is LAPACK's job.
+
+The portable code keeps std/tensor's promise: the same bits on every
+target, under both backends, whatever the number of tasks.
+
+### Binding the libraries
+
+`std/linalg/blas` is written by `deox bind` from `cblas.h` for BLAS
+and from LAPACK's Fortran symbols for LAPACK, and kept, as std/gpu's
+vk.dx is, to what `std/linalg` calls, so that checking the package
+needs no headers:
+
+- **BLAS through CBLAS**, which takes `CblasRowMajor`, so row-major
+  tensors go to `cblas_dgemm` as they are.
+- **LAPACK through its Fortran symbols**, `dgetrf_`, `dgetrs_`,
+  `dsyevd_`, `dgeev_`, not LAPACKE: macOS's Accelerate has CBLAS and
+  the Fortran LAPACK and no LAPACKE, and every Linux LAPACK has the
+  Fortran symbols. Fortran is column-major, so a row-major `a` is
+  passed as its transpose and the routine asked to work on that:
+  `dgetrs_` with `trans = 'T'` solves `A x = b` from the LU of `Aᵀ`,
+  a symmetric matrix is its own transpose for `dsyevd_`, and
+  `dgeev_`'s left vectors of `Aᵀ`, conjugated, are the right vectors
+  of `A`.
+- **Linking**: `link "openblas"` on Linux and the BSDs, where
+  OpenBLAS carries CBLAS and LAPACK in one library, and Accelerate on
+  macOS. Calls run in `unsafe`, as foreign calls do, and the
+  scheduler gives a worker away for a long one (SPEC §6.2).
+
+### Choosing at build time
+
+A program is built with BLAS or without it, by a flag:
+
+```
+deox build -with blas prog.dx
+```
+
+`-with blas` sets a name that build conditions can test, and
+`std/linalg` has its two implementations in files that ask for it:
+`portable.dx` under `@build(!with("blas"))` and `lapack.dx` under
+`@build(with("blas"))`, which imports `std/linalg/blas`. Without the
+flag the bindings are not in the build, nothing is linked, and the
+program is what it is today. With it, a machine without OpenBLAS
+fails at the link with the package to install, as std/gpu fails
+without libvulkan.
+
+Why at build time:
+
+- **No global to set.** gonum's `blas64.Use` is a global, and a
+  package-level `let mut` in deoxlang may hold only a trivially
+  copyable value, unsynchronised (SPEC §8): an interface value with
+  the implementation cannot be one. A choice made once, before the
+  program exists, needs no synchronisation.
+- **No `dlopen`.** Loading the library when the program starts, and
+  falling back if it is not there, would give one binary for both
+  cases. It would also give a binary whose numbers depend on the
+  machine it is copied to, and it needs a `dlopen` in `ffi` and calls
+  through pointers that `deox bind` does not write today. A program
+  that wants it can build twice.
+- **`@build` is the mechanism the library has.** Platform files
+  choose code by `os` and `arch` today (SPEC §8.5); a named condition
+  is the same selection with one more input, and every tool that
+  reads a package for a target reads it with the same names.
+
+That is a language change: §8.5's build conditions gain `with("name")`,
+and §10's driver and `deox test`, `deox check` and the language server
+gain `-with`. An unknown name in `with(...)` is not an error, unlike
+an unknown `os`, since the names are the program's to choose; a
+misspelt one is caught by the build lacking what it wanted.
+
+### What a build with BLAS changes
+
+- **`Tensor.matmul`** on `f32` and `f64` calls `cblas_sgemm` and
+  `cblas_dgemm` above a size, `m * n * k` of 64³ or more, where the
+  call costs less than it saves. Below it, and for other element
+  types, the kernels run as before. std/tensor's gradients
+  (std/tensor/grad) use `matmul`, so they follow.
+- **The bits are BLAS's.** An OpenBLAS `gemm` sums in an order that
+  depends on its kernel for the processor and on its threads, so a
+  build with BLAS gives different last bits from one without, and
+  from another machine's. That is the trade a program makes by
+  passing `-with blas`, and the documentation of `matmul` and of
+  `linalg` says so. The tests compare BLAS's results with the
+  portable code's within the error bound of the operation,
+  `n · ε · |A| · |B|` for a product, and hold the portable code to
+  its bits.
+- **Radau keeps the portable LU** in both builds. An ODE solve is
+  then the same on every machine, BLAS or not, and its matrices are
+  small enough, `n` in the tens, that LAPACK would not be faster.
+
+## Benchmarks
+
+Step 4 writes `bench/numerics/run.py` beside bench/crypto's and adds a
+section to bench/RESULTS.md, in its form: the machine, the
+toolchains, the command, the best of five runs, and a table per kind.
+
+**Linear algebra**, `n` of 64, 256, 1024 and 2048, `f64` and `f32`:
+
+| case | portable deox | deox `-with blas` | NumPy | plain C | C with CBLAS |
+|---|---|---|---|---|---|
+| `gemm` | std/tensor's kernels | OpenBLAS | `a @ b` | the triple loop, `-O2` | `cblas_dgemm` |
+| `gemv` | | | | | |
+| `solve` | blocked LU | `dgetrf_`/`dgetrs_` | `numpy.linalg.solve` | an LU in C | LAPACK |
+| `eigh` | QL | `dsyevd_` | `numpy.linalg.eigh` | | LAPACK |
+
+NumPy and C with CBLAS call the same OpenBLAS as `-with blas`, so
+those three columns measure what each language costs around one
+library call, and the portable column against the plain C one
+measures deoxlang's own loops. GFLOP/s are given for `gemm` and
+`gemv`, time for the rest.
+
+**ODE solvers**, each to `rtol` `1e-6` and `1e-10`, with the error
+against a reference solution at the end point:
+
+- Non-stiff, Dormand–Prince: the Arenstorf orbit (a closed orbit that
+  a sloppy solver does not close) and the Lorenz system to `t = 20`.
+- Stiff, Radau: Robertson's chemical kinetics to `t = 10¹¹`, and Van
+  der Pol with `μ = 1000`.
+- Fixed step, RK4: an N-body system of the outer planets, a million
+  steps, beside bench/nbody's symplectic loop.
+
+Against `scipy.integrate.solve_ivp` (`RK45`, `Radau`) and a plain C
+transliteration of the deoxlang code in `bench/numerics/c`, written
+for this benchmark as bench/wordcount's versions are. The table gives
+time, steps and evaluations. The same method with the same controller
+takes about the same steps in SciPy and in deox, which checks the
+comparison is like for like; the time then mostly measures SciPy's
+call into Python per evaluation, which is the honest result and not a
+flattering one, so a second SciPy column times a right-hand side
+compiled with `numba` where it is installed.
+
+## Errors
+
+```
+ode: at t = 0.0123: the step size fell to 1.7e-17, below what f64 can
+step from t; the problem may be stiff: try Method.Radau
+linalg: solve: the matrix is singular: pivot 3 of 4 is zero
+linalg: gemm: a is [3, 4] and b is [5, 2]: a's columns are not b's rows
+```
+
+The first two are `Error`s with their payloads, the third a panic, as
+a shape mismatch is in std/tensor.
+
+## Alternatives not taken
+
+- **BDF as the stiff solver.** Above: not L-stable past order 2, and a
+  multistep history the stepper would have to manage. It is the right
+  method for large sparse systems, which this sketch does not reach.
+- **LSODA's automatic switching.** It needs both a stiff and a
+  non-stiff method of the same family and a stiffness detector; the
+  error message that says to try Radau is the switch, made by a
+  person, once.
+- **Returning a new list from `f`**, as SciPy's `fun` does. A list per
+  evaluation, and a solve is thousands of evaluations.
+- **A state of any type**, as DifferentialEquations.jl takes, through
+  an interface with addition and scaling. The stages then call
+  through the interface per component operation, or the solver is
+  compiled per state type; a slice is what a solver's loops want, and
+  both of the ways above to give it units work on one.
+- **BLAS always**, as NumPy does. It makes a C library a dependency of
+  every program that multiplies two tensors, and gives up std/tensor's
+  same bits everywhere for every program, not only those that ask.
+- **LAPACKE.** Row-major and friendlier, but not in Accelerate, and
+  the transposes it hides are three cases here.
+- **A `Matrix` type.** Above: a second type over the same buffer.
+
+## How it would be built
+
+1. **The sketch:** this document.
+2. **ODE solvers:** `std/ode` with `rk4`, `solve` and the stepper over
+   `[]f64`, Dormand–Prince and Radau IIA, dense output, the counts,
+   the errors, and `solve_in` over units. Radau's LU is a private
+   portable one, moved into std/linalg by step 3. Tests on problems
+   with known solutions: exponential decay, the harmonic oscillator
+   (its energy over a thousand periods), a Kepler orbit closing on
+   itself; RK4's order from halving `h`; and against SciPy's results
+   for the Arenstorf orbit, Lorenz, Robertson and Van der Pol, written
+   by a committed Python script into test data, as msgpack's reference
+   bytes are written by a committed Go program, and compared within
+   the tolerances with the step counts close to SciPy's. A unit
+   mistake in a derivative is refused, in err/. The site's line loses
+   "an ODE solver".
+3. **BLAS and LAPACK bindings:** `std/linalg` with `gemm`, `gemv`,
+   `solve`, `lu`, `eigh` and `eig`, portable and on OpenBLAS and
+   Accelerate; `with("name")` in build conditions and `-with` in the
+   driver and the tools; `Tensor.matmul` on BLAS in a build with it.
+   Tests: each function against known matrices (Hilbert, Wilkinson,
+   a rotation's complex eigenvalues), the portable code held to its
+   bits under both backends, BLAS held to it within the error bound
+   in a CI job that installs OpenBLAS, and std/tensor's own tests run
+   again under `-with blas`. The site's line loses the BLAS clause.
+4. **A benchmark** in bench/RESULTS.md against NumPy, SciPy and
+   plain C, as above.
+
+## Open questions
+
+- **States of mixed units.** A state struct, `struct Orbit { r:
+  Vec2[si.m], v: Vec2[si.m / si.s] }`, and its derivative struct,
+  checked by `fields[T]` (docs/reflection.md) to have each field's
+  unit over `T`, and packed to a slice by code the compiler unrolls.
+  That would give every component its unit, at the cost of a second
+  struct for the derivative. Is it worth a step of its own after 2?
+- **Events.** SciPy stops or records where a function of the state
+  crosses zero, by root finding on the dense output: a ball hitting
+  the ground. The stepper lets a program do this itself; is it
+  common enough for `Options`?
+- **Large and sparse systems.** BDF with a sparse or banded Jacobian,
+  for a discretised PDE. Not before a sparse matrix exists.
+- **Threads in OpenBLAS.** OpenBLAS starts its own threads, which
+  compete with deox's workers in a task scope that calls `matmul` from
+  several tasks. Should a build with BLAS set it to one thread per
+  call under a task scope, or leave `OPENBLAS_NUM_THREADS` to the
+  user?
+- **Linking Accelerate.** `link` gives `-l` flags; macOS's Accelerate
+  is a framework. Whether `link` takes a framework, or the darwin
+  file says it another way, is for step 3 to settle, as std/gpu's
+  step 8 settled Vulkan on macOS.
+- **The name of `-with`.** `-with blas` and `with("blas")` read well,
+  but `with` is a keyword in deoxlang's statements. `-feature` and
+  `feature("blas")` are the alternative, which Cargo's users know.
+- **Tensors with units.** `Tensor[T: numeric]` does not take
+  `f64[si.m]`, since a number with a unit is not `numeric`
+  (docs/units.md). A `Tensor[f64[U]]` whose `matmul` gives `U**2`
+  needs a tensor generic in a unit, which std/tensor is not.
