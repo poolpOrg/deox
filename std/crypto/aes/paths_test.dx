@@ -24,7 +24,7 @@ fn portable_blocks(c: Cipher, data: string, decrypt: bool) -> string {
 }
 
 fn hw_blocks(c: Cipher, data: string, decrypt: bool) -> string {
-    let mut b = [8]Simd[u8, 16]{}
+    let mut b = [8]Simd[Secret[u8], 16]{}
     for i in 0..4 as size { b[i] = load16(data, 16 * i) }
     if decrypt { hw_dec(c, &b, 4) } else { hw_enc(c, &b, 4) }
     let mut out = strbuf()

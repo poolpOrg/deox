@@ -677,6 +677,8 @@ extern "c" fn vkCreateDevice(physicalDevice: *mut VkPhysicalDevice_T, pCreateInf
 
 extern "c" fn vkDestroyDevice(device: *mut VkDevice_T, pAllocator: *VkAllocationCallbacks)
 
+extern "c" fn vkGetDeviceProcAddr(device: *mut VkDevice_T, pName: *ffi.c_char) -> *mut ffi.c_void
+
 extern "c" fn vkGetDeviceQueue(device: *mut VkDevice_T, queueFamilyIndex: u32, queueIndex: u32, pQueue: *mut *mut VkQueue_T)
 
 extern "c" fn vkQueueSubmit(queue: *mut VkQueue_T, submitCount: u32, pSubmits: *VkSubmitInfo, fence: *mut VkFence_T) -> ffi.c_int

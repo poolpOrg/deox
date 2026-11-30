@@ -136,10 +136,11 @@ lock for a moment (`dx_chan` holds a `pthread_mutex_t`).
 decrement on a value of a shareable type, because whether it is
 atomic is decided at run time by the object's shared bit (`dx_inc`,
 `dx_dec` in `deox_core.h`); every lock, a `select` with `default`
-included; every system call, even one that does not wait. It allows
-explicit atomics (`AtomicInt`, and the orders of docs/freestanding.md),
-which a lock-free queue between the audio thread and the rest is
-built on.
+included; every system call, even one that does not wait; and every
+loop or recursion that nothing bounds ("Bounded time" below). It
+allows explicit atomics (`AtomicInt`, and the orders of
+docs/freestanding.md), which a lock-free queue between the audio
+thread and the rest is built on.
 
 ## `@nopanic` and the checks that cannot be disabled
 
@@ -173,7 +174,9 @@ already emitted without its check (`Info.InBounds`).
 ## Stacks
 
 The prologue check of §6.1 panics, so a `@nopanic` function may not
-recurse, and may call only what the checker can see: no function
+recurse, but into itself under `@bound(n)`, which its bound counts as
+`n` frames ("Bounded time" below), and may call only what the checker
+can see: no function
 value without a bound, no interface method without a declared effect.
 Its calls form a tree whose frames have a bound, computed as `leaf.go`
 bounds an unchecked function's: twice every parameter and local, four
@@ -525,8 +528,8 @@ Each step stands alone, with its own test:
    `@realtime`: the prelude builtins and std/math's that are
    `@nopanic`, std/atomic's operations, and `sync.AtomicInt`'s `load`,
    `store`, `add` and `compare_swap`, so an atomic is how a callback
-   talks to the rest. Loops are not refused: bounded time is still an
-   open question. Tested by `internal/checker/testdata/err/realtime.dx`,
+   talks to the rest. Loops were not refused then; "Bounded time" below
+   says how they are now. Tested by `internal/checker/testdata/err/realtime.dx`,
    whose errors `TestErrors` checks: the Biquad accepted, the same
    filter refused once it copies a string, an atomic accepted, a
    select, a `Mutex`, `print`, `time.sleep` and an overflow refused;
@@ -700,14 +703,89 @@ Each step stands alone, with its own test:
    `irq 78`; the test reads the bound the build reported. The
    annotated packages' tests pass, under `-effects` too.
 
+## Bounded time
+
+Issue: [#464](https://github.com/poolpOrg/deox/issues/464), step 3.
+What the four effects refuse makes the time of each operation
+independent of other threads and of the system; nothing bounded how
+many there are. Now nothing a `@realtime` function reaches may loop
+without a bound or recurse:
+
+- A `for` over a range, an array, a slice, a list, a map or a set is
+  bounded by it, and accepted.
+- A `while`, a `while let`, a `loop` and a `for` over an iterator are
+  refused: `render is @realtime, but it loops while a condition holds,
+  which bounds nothing; bound its rounds with @bound(n), or loop over
+  a range, or remove @realtime`. The refusal breaks `@realtime` alone:
+  such a loop keeps the three others.
+- A function that calls itself is refused, as `@nopanic` refuses it,
+  and so are two that call each other.
+
+`@bound(n)` is the way out, `n` a constant `size` above 0: a literal,
+or a package-level `const` or `let` that holds one. Before a loop, on
+its line or the lines above it and before its label, it promises at
+most `n` rounds:
+
+```
+@realtime
+fn settle(state: mut Filter) -> f32 {
+    let mut err = state.error()
+    @bound(16) while err > eps {
+        err = state.refine()
+    }
+    return err
+}
+```
+
+Before a function, it promises at most `n` calls of itself under one
+another. The function may then call itself, under `@realtime` and
+under `@nopanic`, and the bound of its stack ("Stacks" above) counts
+`n` of its own frames and the deepest chain under the innermost one.
+Two functions that call each other are still refused: one function
+under `@bound` is the form to write them in. `@bound` is the only
+attribute a statement takes (SYNTAX §16), and `deox fmt` writes it on
+the loop's line.
+
+The promise is trusted, as a builtin's effects are: the checker does
+not prove that a loop ends within `n` rounds. The sanitizer checks it.
+Under `deox test -effects` a loop under `@bound(n)` counts its rounds
+and the runtime aborts on the round past `n`, `effects: a loop of
+dsp.settle, line 4, runs more than its @bound(16) rounds`; a function
+under it is entered through an entry that pushes its name on the
+task's stack of effects, which `dx_fx_depth` counts, `effects:
+dsp.walk calls itself deeper than its @bound(8)`. Under the LLVM
+backend such a function is compiled by the C one, as an annotated
+function is, so that the counts are seen. The stack of effects keeps
+1024 frames, so a depth past that is not counted.
+
+What `@bound` does not say is what a round costs: that is the effects'
+business, and how long the whole takes is left to measurement. A
+bound the source could prove, a counter below a constant, is the
+overflow proofs' open question again.
+
+*Done.* `internal/checker/bound.go` checks the attribute and records
+the unbounded loops as sources that break `@realtime`; the recursion
+check of `nopanic.go` lets a function under `@bound` call itself;
+`cgen/nopanic.go` counts its frames, and `cgen/effects.go` and
+`body.go` emit the counts, with `dx_fx_bound` and `dx_fx_depth` in the
+runtime. The parser, the formatter and the front end in deox
+(tools/frontend) read and write the attribute before a loop. Tested by
+`internal/checker/testdata/err/realtimebound.dx`, each loop form and
+both recursions refused, a loop in a callee refused with its chain,
+and every wrong argument; `testdata/ok/realtimebound.dx`, each form
+accepted under `@bound` and the bounded `for`s without it;
+`internal/parser/testdata/errors/message20.dx`, an attribute before a
+statement that is not a loop; and `TestBoundSanitizer`, a loop and a
+recursion past their bounds aborted under `-effects` in both backends.
+No `@realtime` function of the standard library loops without a
+bound, so none changed.
+
 ## Open questions
 
 - **Overflow proofs.** Wrapping forms everywhere in `@nopanic` code
   are honest and tiring. Range facts (a `u8` widened, a counter below
   a constant) would admit most arithmetic; how far the bounds pass
   should go before it is a prover is not clear.
-- **Bounded time.** `@realtime` says nothing of loops. Whether it
-  should refuse a `while`, or leave time to measurement, is open.
 - **Per-instance inference.** Inferring a generic function per
   instance, as the C generator instantiates it, accepts more, and
   bends the rule of §3.1.

@@ -49,6 +49,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Arenas](arenas.md) | [#7](https://github.com/poolpOrg/deox/issues/7) | built, whose four steps are in (below, "How it would be built"), with `@arena enum` and a rule for functions that the building called for. | 4 of 4 |
 | [Inline assembly](asm.md) | [#64](https://github.com/poolpOrg/deox/issues/64) | built. | 5 of 5 |
 | [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
+| [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | a sketch, being built step by step. | 3 of 4 |
 | [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Commands as literals](commands.md) | [#20](https://github.com/poolpOrg/deox/issues/20) | built. | 6 of 6 |
@@ -70,7 +71,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Literals for user types](literals.md) | [#10](https://github.com/poolpOrg/deox/issues/10) | built. | 6 of 6 |
 | [iOS and Android libraries](mobile.md) | [#84](https://github.com/poolpOrg/deox/issues/84) | built. | 6 of 6 |
 | [MessagePack](msgpack.md) | [#482](https://github.com/poolpOrg/deox/issues/482) | built. | 4 of 4 |
-| [Numerics](numerics.md) | [#461](https://github.com/poolpOrg/deox/issues/461) | a sketch, being built step by step. | 2 of 4 |
+| [Numerics](numerics.md) | [#461](https://github.com/poolpOrg/deox/issues/461) | built. | 4 of 4 |
 | [Operators with a scalar](operators.md) | [#12](https://github.com/poolpOrg/deox/issues/12) | built. | 7 of 7 |
 | [Parser generators, and the macros question](parsers.md) | [#76](https://github.com/poolpOrg/deox/issues/76) | built. | 5 of 5 |
 | [Plotting](plotting.md) | [#460](https://github.com/poolpOrg/deox/issues/460) | built. | 4 of 4 |
@@ -81,7 +82,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Compile-time reflection](reflection.md) | [#8](https://github.com/poolpOrg/deox/issues/8) | built, whose steps are all in (below, "How it would be built"); what remains of constant evaluation is tracked by docs/consteval.md. | 7 of 7 |
 | [A REPL](repl.md) | [#82](https://github.com/poolpOrg/deox/issues/82) | a sketch, not a decision; steps 1 to 6 of "How it would be built" are done, and step 7 is built and waits on a run on Windows. | 7 of 7 |
 | [Structured concurrency](scopes.md) | [#17](https://github.com/poolpOrg/deox/issues/17) | built. | 7 of 7 |
-| [Secret types](secrets.md) | [#16](https://github.com/poolpOrg/deox/issues/16) | built. | 8 of 8 |
+| [Secret types](secrets.md) | [#16](https://github.com/poolpOrg/deox/issues/16) | built. | 10 of 10 |
 | [Portable SIMD](simd.md) | [#13](https://github.com/poolpOrg/deox/issues/13) | built. | 9 of 9 |
 | [Deterministic simulation testing](simulation.md) | [#18](https://github.com/poolpOrg/deox/issues/18) | built. | 8 of 8 |
 | [Start-up, and builds without a system C compiler](startup.md) | [#77](https://github.com/poolpOrg/deox/issues/77) | built. | 3 of 4, 1 dropped |

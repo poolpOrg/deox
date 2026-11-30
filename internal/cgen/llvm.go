@@ -149,8 +149,8 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 	if fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		return false
 	}
-	if g.effects && checker.DeclaredEffects(fn.Decl.Attrs) != 0 {
-		return false // entered through its C entry (effects.go)
+	if g.effects && (checker.DeclaredEffects(fn.Decl.Attrs) != 0 || checker.HasBound(fn)) {
+		return false // entered through its C entry, its rounds counted in C (effects.go)
 	}
 	if fn.Recv != nil {
 		switch fn.Name() {

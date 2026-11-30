@@ -1135,6 +1135,9 @@ func (g *Gen) ensureType(t types.Type) string {
 			t = &types.Array{Len: a.Len, LenParam: a.LenParam, Elem: e}
 		}
 	}
+	// So is a vector of secret lanes, Simd[Secret[u32], 4], the C type
+	// of the Simd[u32, 4] it holds the bits of.
+	t = types.PublicLanes(t)
 	key := g.typeKey(t)
 	if name, ok := g.typeNames[key]; ok {
 		if !g.typeDone[key] && !g.typeActive[key] {
@@ -1636,7 +1639,13 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			}
 			return
 		}
-		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) { %s dx_box_dead(&%s->hdr); }\n", path, g.dropStmt(x.Elem, path+"->val"), path)
+		wipe := ""
+		if types.HoldsSecret(x.Elem) {
+			// A box of secrets is overwritten before it is freed, as
+			// a local is where its scope ends (docs/secrets.md).
+			wipe = fmt.Sprintf("dx_rt_wipe(&%s->val, sizeof %s->val);", path, path)
+		}
+		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) { %s %s dx_box_dead(&%s->hdr); }\n", path, g.dropStmt(x.Elem, path+"->val"), wipe, path)
 	case *types.Weak:
 		fmt.Fprintf(sb, "\tdx_weak_drop(&%s->hdr);\n", path)
 	case *types.Slice:
@@ -2304,7 +2313,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.endOfValueFn(sig)
 	}
 	g.fn = nil
-	if mask := g.fxMask(inst.fn); fs.noPanic || mask != 0 {
+	if mask := g.fxMask(inst.fn); fs.noPanic || mask != 0 || g.fxBounded(inst.fn) {
 		// A body behind an entry: for the check of a @nopanic chain's
 		// stack (nopanic.go), for the sanitizer's push of the effects
 		// (effects.go), or both.

@@ -1,0 +1,193 @@
+// CoreAudio's backend: the default output AudioUnit, whose render
+// callback CoreAudio calls on its own real-time I/O thread. That thread
+// runs the callback as a guest (SPEC §9). CoreAudio asks for a number
+// of frames of its own each time, so the callback hands out what is
+// left of the last block rendered and renders the next when it runs
+// out: render always fills a block of Config.frames.
+//
+// Input on macOS needs the HAL output unit with input enabled and a
+// pull of the input bus (AudioUnitRender), which is not written yet:
+// input returns Unsupported here.
+//
+// The declarations are those of AudioToolbox's AudioComponent.h,
+// AUComponent.h and AudioOutputUnit.h and of CoreAudioTypes.h, kept to
+// what the backend calls.
+
+import "atomic"
+import "ffi"
+
+link "framework:AudioToolbox"
+link "framework:CoreAudio"
+
+@c struct OpaqueAudioComponent { }
+@c struct ComponentInstanceRecord { }
+
+@c struct AudioComponentDescription {
+    componentType: u32
+    componentSubType: u32
+    componentManufacturer: u32
+    componentFlags: u32
+    componentFlagsMask: u32
+}
+
+@c struct AudioStreamBasicDescription {
+    mSampleRate: f64
+    mFormatID: u32
+    mFormatFlags: u32
+    mBytesPerPacket: u32
+    mFramesPerPacket: u32
+    mBytesPerFrame: u32
+    mChannelsPerFrame: u32
+    mBitsPerChannel: u32
+    mReserved: u32
+}
+
+// An AudioBufferList of one buffer, which an interleaved stream gets.
+@c struct AudioBuffer {
+    mNumberChannels: u32
+    mDataByteSize: u32
+    mData: *mut ffi.c_void
+}
+
+@c struct AudioBufferList {
+    mNumberBuffers: u32
+    mBuffers: AudioBuffer
+}
+
+type AURenderCallback = extern "c" fn(*mut ffi.c_void, *mut u32, *ffi.c_void, u32, u32, *mut AudioBufferList) -> i32
+
+@c struct AURenderCallbackStruct {
+    inputProc: AURenderCallback
+    inputProcRefCon: *mut ffi.c_void
+}
+
+const kAudioUnitType_Output: u32 = 0x61756f75            // 'auou'
+const kAudioUnitSubType_DefaultOutput: u32 = 0x64656620  // 'def '
+const kAudioUnitManufacturer_Apple: u32 = 0x6170706c     // 'appl'
+const kAudioFormatLinearPCM: u32 = 0x6c70636d            // 'lpcm'
+const kAudioFormatFlagIsFloat: u32 = 1
+const kAudioFormatFlagIsPacked: u32 = 8
+const kAudioUnitProperty_StreamFormat: u32 = 8
+const kAudioUnitProperty_SetRenderCallback: u32 = 23
+const kAudioUnitScope_Input: u32 = 1
+
+extern "c" fn AudioComponentFindNext(after: *mut OpaqueAudioComponent, desc: *AudioComponentDescription) -> *mut OpaqueAudioComponent
+extern "c" fn AudioComponentInstanceNew(comp: *mut OpaqueAudioComponent, out: *mut *mut ComponentInstanceRecord) -> i32
+extern "c" fn AudioComponentInstanceDispose(unit: *mut ComponentInstanceRecord) -> i32
+extern "c" fn AudioUnitSetProperty(unit: *mut ComponentInstanceRecord, id: u32, scope: u32, element: u32, data: *ffi.c_void, size: u32) -> i32
+extern "c" fn AudioUnitInitialize(unit: *mut ComponentInstanceRecord) -> i32
+extern "c" fn AudioUnitUninitialize(unit: *mut ComponentInstanceRecord) -> i32
+extern "c" fn AudioOutputUnitStart(unit: *mut ComponentInstanceRecord) -> i32
+extern "c" fn AudioOutputUnitStop(unit: *mut ComponentInstanceRecord) -> i32
+
+fn ca_error(call: string, status: i32) -> Error {
+    return Error.Device(call: call.copy(), why: f"OSStatus {status}")
+}
+
+// Opens the default output as cfg asks and starts it.
+fn start(d: *mut Driver, cfg: Config) -> Result[(), Error] {
+    unsafe {
+        if !d.output {
+            return Err(Error.Unsupported(why: "input on macOS is not written yet (docs/audio.md, step 2)"))
+        }
+        if cfg.device != "" {
+            return Err(Error.Unsupported(why: f"a device by name on macOS is not written yet; \"\" is the default output, not {cfg.device}"))
+        }
+        let mut desc = AudioComponentDescription{
+            componentType: kAudioUnitType_Output,
+            componentSubType: kAudioUnitSubType_DefaultOutput,
+            componentManufacturer: kAudioUnitManufacturer_Apple,
+            componentFlags: 0,
+            componentFlagsMask: 0,
+        }
+        let comp = AudioComponentFindNext(nil, &desc)
+        if comp == nil { return Err(Error.Device(call: "AudioComponentFindNext", why: "no default output unit")) }
+        let mut unit: *mut ComponentInstanceRecord = nil
+        let r = AudioComponentInstanceNew(comp, &unit)
+        if r != 0 { return Err(ca_error("AudioComponentInstanceNew", r)) }
+        let bytes = 4 * cfg.channels
+        let mut fmt = AudioStreamBasicDescription{
+            mSampleRate: cfg.rate as f64,
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: bytes,
+            mFramesPerPacket: 1,
+            mBytesPerFrame: bytes,
+            mChannelsPerFrame: cfg.channels,
+            mBitsPerChannel: 32,
+            mReserved: 0,
+        }
+        let r2 = AudioUnitSetProperty(
+            unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0,
+            ffi.as_void[AudioStreamBasicDescription](&fmt), 40,
+        )
+        if r2 != 0 {
+            discard AudioComponentInstanceDispose(unit)
+            return Err(ca_error("AudioUnitSetProperty StreamFormat", r2))
+        }
+        let mut cb = AURenderCallbackStruct{
+            inputProc: ca_render,
+            inputProcRefCon: ffi.as_ptr[ffi.c_void](ffi.as_void[Driver](d)),
+        }
+        let r3 = AudioUnitSetProperty(
+            unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0,
+            ffi.as_void[AURenderCallbackStruct](&cb), 16,
+        )
+        if r3 != 0 {
+            discard AudioComponentInstanceDispose(unit)
+            return Err(ca_error("AudioUnitSetProperty SetRenderCallback", r3))
+        }
+        let r4 = AudioUnitInitialize(unit)
+        if r4 != 0 {
+            discard AudioComponentInstanceDispose(unit)
+            return Err(ca_error("AudioUnitInitialize", r4))
+        }
+        d.dev = ffi.as_ptr[ffi.c_void](ffi.as_void[ComponentInstanceRecord](unit))
+        // CoreAudio's I/O thread is a real-time thread.
+        atomic.store(&d.realtime, 1, atomic.Order.Release)
+        atomic.store(&d.stopping, 0, atomic.Order.Release)
+        let r5 = AudioOutputUnitStart(unit)
+        if r5 != 0 {
+            atomic.store(&d.stopping, 1, atomic.Order.Release)
+            discard AudioUnitUninitialize(unit)
+            discard AudioComponentInstanceDispose(unit)
+            return Err(ca_error("AudioOutputUnitStart", r5))
+        }
+    }
+    return Ok(())
+}
+
+// Stops the unit, which returns once no render callback runs, and
+// disposes of it.
+fn finish(d: *mut Driver) {
+    unsafe {
+        let unit = ffi.as_ptr[ComponentInstanceRecord](d.dev)
+        discard AudioOutputUnitStop(unit)
+        discard AudioUnitUninitialize(unit)
+        discard AudioComponentInstanceDispose(unit)
+    }
+}
+
+// The render callback: copies frames out of the last block rendered,
+// rendering the next whenever it runs out.
+fn ca_render(refcon: *mut ffi.c_void, flags: *mut u32, stamp: *ffi.c_void, bus: u32, frames: u32, data: *mut AudioBufferList) -> i32 {
+    unsafe {
+        let d = ffi.as_ptr[Driver](refcon)
+        if data == nil || data.mNumberBuffers < 1 { return 0 }
+        let out = ffi.address[ffi.c_void](data.mBuffers.mData)
+        let want = frames as size * d.channels
+        let block = ffi.address[f32](d.block)
+        let mut i: size = 0
+        while i < want {
+            if d.pos == d.samples {
+                d.run(d.state)
+                d.pos = 0
+                discard atomic.fetch_add(&d.blocks, 1, atomic.Order.Release)
+            }
+            *ffi.ptr_at[f32](out + 4 * i) = *ffi.ptr_at[f32](block + 4 * d.pos)
+            d.pos += 1
+            i += 1
+        }
+    }
+    return 0
+}

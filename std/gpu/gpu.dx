@@ -359,6 +359,7 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
         if r != VK_SUCCESS { return Err(failed("vkCreateDevice", r)) }
         vkGetDeviceQueue(core.device, core.family, 0, &core.queue)
         vkGetPhysicalDeviceMemoryProperties(core.phys, &core.memory)
+        keep_driver(core.device)
     }
     return Ok(Device{ core: ref mut core })
 }

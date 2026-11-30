@@ -124,7 +124,7 @@ fn insists(b: bool) {
 @nopanic
 fn down(n: u64) -> u64 {
     if n == 0 { return 0 }
-    return down(n & 7)                              // ERROR "down is @nopanic, but it calls itself, and recursion needs a stack check, which can panic; write the recursion as a loop, or remove @nopanic"
+    return down(n & 7)                              // ERROR "down is @nopanic, but it calls itself, and recursion needs a stack check, which can panic; bound its depth with @bound(n), or write the recursion as a loop, or remove @nopanic"
 }
 
 @nopanic

@@ -165,6 +165,85 @@ Within 1.2× and left out: Ed25519 signing (1.0×) and verification,
 ML-KEM-768 encapsulation and decapsulation, and ML-DSA-65
 verification.
 
+## 2026-11-30, numerics: std/linalg and std/ode against NumPy, SciPy and C
+
+#461 step 4 (docs/numerics.md). `bench/numerics/run.py` builds
+`bench/numerics/deox/numerics.dx` twice, as it is and with `-with
+blas`, and `bench/numerics/c/numerics.c`, whose ODE solvers are std/ode's
+transliterated line for line. It runs `bench/numerics/py/numerics.py`
+under NumPy and SciPy, and checks first that every program computes the
+same results: within 1e-9 for the linear algebra and 1e-6 for SciPy's
+solves, and to the same bits, steps and evaluations for the C
+transliteration. Each time is the best of five processes, each timing
+its case for 300 ms. A linear algebra case's inputs are built before
+the clock starts. The operation copies what it overwrites, and std/linalg
+also copies what it passes to BLAS. The matrices are residues spread
+over [-0.5, 0.5), diagonally dominant for `solve` and symmetric for
+`eigh`.
+
+`python3 bench/numerics/run.py --runs 5 --ms 300 --python VENV/bin/python`,
+AMD Ryzen AI Max+ 395 (16 cores, 32 threads), Arch Linux, kernel 7.2.4,
+gcc 16.2.1, the C backend at `-O`, the C program at `-O2`, load average
+2 to 4 (other sessions building). **Which BLAS each column used:**
+
+- `deox -with blas` and `C, CBLAS and LAPACK` link `-lopenblas`, which
+  on this machine is a linker script naming Arch's reference netlib
+  BLAS, CBLAS and LAPACK 3.12.1: unoptimised Fortran, one thread.
+  OpenBLAS itself is what CI's `blas` job links, and is not timed here.
+- NumPy 2.3.5 and SciPy 1.16.3, on Python 3.14.7, call the OpenBLAS
+  0.3.30 bundled in NumPy's wheel (`scipy-openblas`), with its threads
+  on all 32.
+- `deox` and `C` use no BLAS: std/linalg's deoxlang code, and C's own
+  loops.
+
+| case | size | deox | deox -with blas | NumPy / SciPy | C | C, CBLAS and LAPACK | deox / C |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| gemm | 64 | 0.359 ms | 0.058 ms | 0.005 ms | 0.074 ms | 0.054 ms | 4.84× |
+| gemm | 256 | 2.465 ms | 4.048 ms | 0.073 ms | 3.757 ms | 3.777 ms | 0.66× |
+| gemm | 1024 | 123.292 ms | 231.703 ms | 2.322 ms | 225.888 ms | 227.390 ms | 0.55× |
+| gemv | 1024 | 0.412 ms | 0.603 ms | 0.009 ms | 0.390 ms | 0.392 ms | 1.05× |
+| gemv | 4096 | 7.917 ms | 15.733 ms | 0.803 ms | 7.404 ms | 7.403 ms | 1.07× |
+| solve | 256 | 2.443 ms | 1.421 ms | 0.290 ms | 1.570 ms | 1.643 ms | 1.56× |
+| solve | 1024 | 152.468 ms | 79.285 ms | 13.912 ms | 101.733 ms | 86.683 ms | 1.50× |
+| eigh | 128 | 6.949 ms | 1.769 ms | 0.818 ms | — | 1.751 ms | — |
+| eigh | 512 | 699.589 ms | 106.360 ms | 15.291 ms | — | 104.843 ms | — |
+
+| problem | method | deox | C | SciPy | steps (deox, SciPy) | evaluations (deox, SciPy) | SciPy / deox |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Arenstorf, rtol 1e-6 | Dormand–Prince | 0.070 ms | 0.039 ms | 5.664 ms | 179, 179 | 1,310, 1,310 | 81× |
+| Arenstorf, rtol 1e-10 | Dormand–Prince | 0.359 ms | 0.192 ms | 28.730 ms | 1,095, 1,095 | 6,602, 6,602 | 80× |
+| Lorenz to 20, rtol 1e-8 | Dormand–Prince | 0.336 ms | 0.165 ms | 40.263 ms | 1,878, 1,878 | 11,528, 11,528 | 120× |
+| Robertson to 1e11 | Radau | 0.156 ms | 0.114 ms | 29.571 ms | 371, 371 | 2,875, 2,875 | 189× |
+| Van der Pol, μ = 1000 | Radau | 0.413 ms | 0.283 ms | 99.251 ms | 1,287, 1,282 | 10,769, 10,746 | 240× |
+| Arenstorf, 200,000 steps | RK4 | 15.786 ms | 24.288 ms | — | 200,000, — | 800,000, — | — |
+
+What the tables show:
+
+- **The ODE solvers run SciPy's algorithms 80 to 240 times faster than
+  SciPy.** They take the same steps and evaluations of f, except Van
+  der Pol, which takes 5 more steps out of 1,282. So the difference is
+  SciPy's call into Python for each evaluation, and its NumPy arrays of
+  2 to 4 numbers. Against the same code in C, deox takes 1.4 to 2 times
+  as long with Dormand–Prince and Radau, and two thirds of the time
+  with RK4. The sketch planned a SciPy column with a right-hand side
+  compiled by numba. numba is not installed here, and nothing was
+  downloaded for it.
+- **std/linalg's gemm is std/tensor's vector kernels.** It is 1.8
+  times as fast as C's triple loop at 1024, and 5 times as slow at 64,
+  where a product's set-up outweighs its work. NumPy's gemm, on
+  OpenBLAS's kernels and 32 threads, is 50 times as fast again at 1024.
+  `deox -with blas` matches the netlib columns: the reference BLAS is
+  no faster than a loop.
+- **`-with blas` copies its inputs.** gemv on netlib takes twice C's
+  time on the same CBLAS at 4096, because std/linalg copies the 128 MiB
+  matrix before the call (docs/numerics.md, step 3), as long a pass
+  over memory as gemv's own. gemm's n³ work hides its copy.
+- **LU in deoxlang takes 1.5 times as long as the same loop in C.**
+  Neither uses vector instructions. LAPACK's eigh is 6.6 times as fast
+  as the deoxlang QL at 512. One likely cause, not measured: `tql2`
+  updates the eigenvectors a column at a time in a row-major matrix,
+  a stride of n between each element and the next.
+
 ## 2026-11-30, crypto: AES-GCM-SIV on the CPU's instructions
 
 #483 step 3 (docs/hwcrypto.md, open questions): POLYVAL sixteen blocks

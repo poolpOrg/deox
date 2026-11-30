@@ -848,18 +848,25 @@ func (p *printer) litPat(l *ast.LitPat) string {
 // Statements and blocks
 
 // block renders a block at the current indentation: on one line when it
-// was on one line in the source and holds at most one statement, else
-// one statement per line.
+// was on one line in the source and still prints on one, else one
+// statement per line. A one-line block whose statement a too-long line
+// had wrapped (see fit) opens, as it would on the next run, when the
+// source no longer has it on one line.
 func (p *printer) block(b *ast.Block) string {
 	if p.oneLine(b.At, b.End) {
 		if len(b.Stmts) == 0 {
 			return "{ }"
 		}
+		ci, last, nc := p.ci, p.lastLine, len(p.cands)
 		var parts []string
 		for _, s := range b.Stmts {
 			parts = append(parts, p.stmt(s))
 		}
-		return "{ " + strings.Join(parts, "; ") + " }"
+		text := "{ " + strings.Join(parts, "; ") + " }"
+		if !strings.Contains(text, "\n") {
+			return text
+		}
+		p.ci, p.lastLine, p.cands = ci, last, p.cands[:nc]
 	}
 	first := 0
 	if len(b.Stmts) > 0 {
@@ -886,6 +893,23 @@ func (p *printer) stmtItem(s ast.Stmt) {
 }
 
 // label is the line a loop's label takes above it.
+// loopHead is what a loop's keyword follows: its attributes, on its
+// line, then its label, on a line of its own.
+func (p *printer) loopHead(attrs []*ast.Attr, label string) string {
+	var parts []string
+	for _, a := range attrs {
+		parts = append(parts, p.attr(a))
+	}
+	out := strings.Join(parts, " ")
+	switch {
+	case out != "" && label != "":
+		return out + "\n" + p.pad() + p.label(label)
+	case out != "":
+		return out + " "
+	}
+	return p.label(label)
+}
+
 func (p *printer) label(name string) string {
 	if name == "" {
 		return ""
@@ -934,9 +958,9 @@ func (p *printer) stmt(s ast.Stmt) string {
 	case *ast.IfStmt:
 		return p.ifStmt(s)
 	case *ast.ForStmt:
-		return p.label(s.Label) + "for " + p.pattern(s.Pattern) + " in " + p.expr(s.Iter) + " " + p.block(s.Body)
+		return p.loopHead(s.Attrs, s.Label) + "for " + p.pattern(s.Pattern) + " in " + p.expr(s.Iter) + " " + p.block(s.Body)
 	case *ast.WhileStmt:
-		out := p.label(s.Label) + "while "
+		out := p.loopHead(s.Attrs, s.Label) + "while "
 		if s.Let != nil {
 			out += "let " + p.pattern(s.Let) + " = "
 			if s.Own {
@@ -947,7 +971,7 @@ func (p *printer) stmt(s ast.Stmt) string {
 		}
 		return out + p.expr(s.Cond) + " " + p.block(s.Body)
 	case *ast.LoopStmt:
-		return p.label(s.Label) + "loop " + p.block(s.Body)
+		return p.loopHead(s.Attrs, s.Label) + "loop " + p.block(s.Body)
 	case *ast.DeferStmt:
 		kw := "defer "
 		if s.OnErr {
@@ -1512,13 +1536,19 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 		}
 		return p.pattern(arm.Pattern)
 	}
-	// Like a block, a match written on one line stays on one.
+	// Like a block, a match written on one line stays on one, and opens
+	// when an arm a too-long line had wrapped no longer prints on one.
 	if len(e.Arms) > 0 && p.oneLine(e.At, e.End) {
+		ci, last, nc := p.ci, p.lastLine, len(p.cands)
 		var arms []string
 		for _, arm := range e.Arms {
 			arms = append(arms, armHead(arm)+" => "+armBody(arm))
 		}
-		return head + " " + strings.Join(arms, ", ") + " }"
+		text := strings.Join(arms, ", ")
+		if !strings.Contains(text, "\n") {
+			return head + " " + text + " }"
+		}
+		p.ci, p.lastLine, p.cands = ci, last, p.cands[:nc]
 	}
 	open := e.At.Line
 	if l := endLine(e.Subject); l > open {
