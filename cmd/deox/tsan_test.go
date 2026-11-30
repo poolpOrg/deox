@@ -19,11 +19,25 @@ import (
 // of C memory, and it is reported, between the two tasks. A third
 // takes two sync.Mutexes in both orders, which the sanitizer reports
 // as a deadlock in waiting. Last, the tests of std/sync run under it
-// and pass with nothing reported.
+// and pass with nothing reported. All of it under either backend: the
+// LLVM backend's own code is instrumented as the C backend's is (#501).
 func TestThreadSanitizerSeesTasks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the runtime under a sanitizer")
 	}
+	for _, b := range []string{"c", "llvm"} {
+		t.Run(b, func(t *testing.T) {
+			if b == "llvm" {
+				if _, err := exec.LookPath("clang"); err != nil {
+					t.Skip("no clang")
+				}
+			}
+			threadSanitizerSeesTasks(t, b)
+		})
+	}
+}
+
+func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	std, err := filepath.Abs("../../std")
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +49,7 @@ func TestThreadSanitizerSeesTasks(t *testing.T) {
 			t.Fatal(err)
 		}
 		bin := filepath.Join(dir, name)
-		cmd := exec.Command(driver(t), "build", "-o", bin, path)
+		cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, path)
 		cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=thread -g")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			if strings.Contains(string(out), "tsan") || strings.Contains(string(out), "sanitize") {
@@ -70,7 +84,7 @@ func TestThreadSanitizerSeesTasks(t *testing.T) {
 	// Before the fiber switches were left out of the instrumentation
 	// they crashed in the sanitizer's shadow call stack, which the
 	// programs above happened not to.
-	cmd := exec.Command(driver(t), "test", filepath.Join(std, "sync"))
+	cmd := exec.Command(driver(t), "test", "-backend="+backend, filepath.Join(std, "sync"))
 	cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=thread -g")
 	out, err = cmd.CombinedOutput()
 	if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "ok: ") {
