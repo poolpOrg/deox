@@ -109,6 +109,42 @@ run_tests() {
 	ALLOW_SKIPS=$allowed CI_TEST_LOG=$log scripts/ci-test.sh "$@"
 }
 
+# Sharding. CI runs the two longest jobs as parallel shards, SHARD=K/N
+# (K from 1), each a part of what the job runs without it; together
+# they run exactly that, every test in one shard. Without SHARD a job
+# runs whole, as on a desk.
+#
+# shard_part K N: K and N from $SHARD, or nothing when it is unset.
+shard_part() {
+	[ -n "${SHARD:-}" ] || return 0
+	case "$SHARD" in
+	[1-9]/[1-9]) ;;
+	*)
+		echo "SHARD is K/N, not $SHARD" >&2
+		exit 2
+		;;
+	esac
+	echo "${SHARD%/*} ${SHARD#*/}"
+}
+
+# shard_pattern PKG K N WEIGHTS: a -run pattern of the top-level tests
+# of PKG in the K-th of N shards. The tests go, heaviest first, to the
+# shard with the least so far (ties to the lowest), by the seconds in
+# WEIGHTS ("Name=s ..."), 3 for a test it does not name: a weight out
+# of date only evens the shards less well, and every test is in one.
+shard_pattern() {
+	local pkg=$1 k=$2 n=$3 weights=$4 names
+	names=$(go test -list '.*' "$pkg" | grep -E '^(Test|Example|Fuzz)[A-Za-z0-9_]*$')
+	printf '%s\n' "$names" | awk -v w="$weights" '
+		BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
+		{ print (($1 in weight) ? weight[$1] : 3), $1 }' |
+		sort -k1,1nr -k2,2 |
+		awk -v n="$n" -v k="$k" '
+			{ best = 1; for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
+			  load[best] += $1; if (best == k) out = out (out == "" ? "" : "|") $2 }
+			END { print "^(" out ")$" }'
+}
+
 build_driver() {
 	local exe=deox
 	case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=deox.exe ;; esac
@@ -204,16 +240,45 @@ check_htdocs() {
 
 # Everything but the driver and the backends. internal/testrun builds
 # and runs every std package's tests, which takes more than go test's
-# default 10 minutes on a runner.
+# default 10 minutes on a runner. In three shards: the std packages'
+# tests (TestStdPackages), the same under the effects sanitizer
+# (TestStdPackagesEffects), which are two thirds of the job, and the
+# rest.
+std_tests='^TestStdPackages$'
+std_effects='^TestStdPackagesEffects$'
 job_fast() {
-	local pkgs
+	local pkgs part
 	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$')
-	# shellcheck disable=SC2086 # one word per package
-	run_tests fast "$skips_fast" $pkgs -timeout 25m
+	part=$(shard_part)
+	case "$part" in
+	"")
+		# shellcheck disable=SC2086 # one word per package
+		run_tests fast "$skips_fast" $pkgs -timeout 25m
+		;;
+	"1 3") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
+	"2 3") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
+	"3 3")
+		# shellcheck disable=SC2086 # one word per package
+		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects"
+		;;
+	*)
+		echo "the fast job has three shards, not SHARD=$SHARD" >&2
+		exit 2
+		;;
+	esac
 }
 
+# The driver's longest tests, in seconds on the runner, which spread its
+# shards evenly (shard_pattern); the others count three.
+driver_weights='TestBackendsAgreeOnExamples=112 TestCrossBuildRuns=75 TestParallelUnits=40 TestHostTargetIsIdentical=40 TestWasmExamples=27 TestCWords=24 TestThreadSanitizerSeesTasks=24 TestSimQuic=21 TestSimSqlite=20 TestFreestanding=19 TestWeb=19 TestWasmSim=18 TestUnusedTablesAreDropped=17 TestCoverLLVMBuild=13 TestBuildCover=12 TestHandoffStress=12 TestLandingPads=12 TestCacheIsPerTarget=12 TestTypedJSON=10'
 job_driver() {
-	run_tests driver "$skips_driver" ./cmd/deox -timeout 20m -skip "$driver_cross|$driver_android|$driver_ios"
+	local part run=() k n
+	part=$(shard_part)
+	if [ -n "$part" ]; then
+		read -r k n <<< "$part"
+		run=(-run "$(shard_pattern ./cmd/deox "$k" "$n" "$driver_weights")")
+	fi
+	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 20m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios"
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
