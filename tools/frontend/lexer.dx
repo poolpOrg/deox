@@ -1,0 +1,526 @@
+// The lexer, as internal/lexer has it. A newline is a token at the end
+// of a line whose last token can end a statement (a name, a literal,
+// return, break, continue, nil, true, false, a closing bracket, or ?);
+// every other line break is white space. Comments are collected on the
+// side, for the formatter.
+
+import "strings"
+
+/// A lexical error, where it is and what it says.
+pub struct LexError {
+    pub pos: Pos
+    pub msg: string
+}
+
+/// A comment the lexer skipped: where it starts, its text with its
+/// delimiters, and whether it is a block comment.
+pub struct Comment {
+    pub pos: Pos
+    pub text: string
+    pub block: bool
+}
+
+/// The lexer's state over one source.
+pub struct Lexer {
+    src: string
+    off: size
+    line: int
+    col: int
+    // The last token's kind, for inserting newlines.
+    last: Kind
+    pub errors: List[LexError]
+    pub comments: List[Comment]
+    // The offset of src[0] in the file it is part of.
+    base: int
+}
+
+/// A lexer over src.
+pub fn lexer(src: string) -> Lexer {
+    return Lexer{ src: src.copy(), off: 0, line: 1, col: 1, last: Kind.Newline, errors: List[LexError](), comments: List[Comment](), base: 0 }
+}
+
+/// A lexer over src, part of a larger file, whose positions start at
+/// base: an f-string's interpolation.
+pub fn lexer_at(src: string, base: Pos) -> Lexer {
+    let mut l = lexer(src)
+    l.line = base.line
+    l.col = base.col
+    l.base = base.offset
+    return l
+}
+
+/// The source from offset from to to, without the blanks around it,
+/// for a message that quotes what was written.
+pub fn (l: Lexer) text(from: int, to: int) -> string {
+    let a = from - l.base
+    let b = to - l.base
+    if a < 0 || b > l.src.len() as int || a > b { return "" }
+    return strings.trim_space(l.src[a as size..b as size])
+}
+
+fn (l: mut Lexer) error(pos: Pos, msg: string) {
+    l.errors.push(LexError{ pos: pos, msg: msg.copy() })
+}
+
+fn (l: Lexer) pos() -> Pos {
+    return Pos{ line: l.line, col: l.col, offset: l.off as int + l.base }
+}
+
+fn (l: Lexer) peek(n: size) -> u8 {
+    if l.off + n < l.src.len() { return l.src[l.off + n] }
+    return 0
+}
+
+fn (l: mut Lexer) advance(n: size) {
+    let mut i: size = 0
+    while i < n && l.off < l.src.len() {
+        if l.src[l.off] == 0x0a {
+            l.line += 1
+            l.col = 1
+        } else {
+            l.col += 1
+        }
+        l.off += 1
+        i += 1
+    }
+}
+
+fn (l: mut Lexer) emit(kind: Kind, lit: string, pos: Pos) -> Token {
+    l.last = kind
+    return Token{ kind: kind, lit: lit.copy(), pos: pos }
+}
+
+// Whether a line break after the last token ends a statement.
+fn (l: Lexer) needs_newline() -> bool {
+    return match l.last {
+        Ident | Int | Float | String | Rawstring | Fstring | Cmdstring | Rune | Return | Break | Continue | Nil | True | False | Rparen | Rbrack | Rbrace | Question => true
+        _ => false
+    }
+}
+
+/// The next token. At the end of the input, EOF for ever, after a
+/// newline if one is pending.
+pub fn (l: mut Lexer) next() -> Token {
+    loop {
+        while l.off < l.src.len() {
+            let c = l.src[l.off]
+            if c == 0x20 || c == 0x09 || c == 0x0d {
+                l.advance(1)
+                continue
+            }
+            break
+        }
+        if l.off >= l.src.len() {
+            if l.needs_newline() { return l.emit(Kind.Newline, "", l.pos()) }
+            return l.emit(Kind.Eof, "", l.pos())
+        }
+        let pos = l.pos()
+        let c = l.src[l.off]
+        if c == 0x0a {
+            l.advance(1)
+            if l.needs_newline() { return l.emit(Kind.Newline, "", pos) }
+            continue
+        }
+        // Comments; the first line of a file may be a script's #! line.
+        if (c == 0x2f && l.peek(1) == 0x2f) || (c == 0x23 && l.off == 0 && l.base == 0 && l.peek(1) == 0x21) {
+            let start = l.off
+            while l.off < l.src.len() && l.src[l.off] != 0x0a { l.advance(1) }
+            l.comments.push(Comment{ pos: pos, text: strings.trim_right(l.src[start..l.off], " \t\r"), block: false })
+            continue
+        }
+        if c == 0x2f && l.peek(1) == 0x2a {
+            let start = l.off
+            l.advance(2)
+            let mut saw_newline = false
+            loop {
+                if l.off >= l.src.len() {
+                    l.error(pos, "unterminated block comment")
+                    break
+                }
+                if l.src[l.off] == 0x2a && l.peek(1) == 0x2f {
+                    l.advance(2)
+                    break
+                }
+                if l.src[l.off] == 0x0a { saw_newline = true }
+                l.advance(1)
+            }
+            l.comments.push(Comment{ pos: pos, text: l.src[start..l.off].copy(), block: true })
+            if saw_newline && l.needs_newline() { return l.emit(Kind.Newline, "", pos) }
+            continue
+        }
+        // f-strings and raw strings.
+        if (c == 0x66 || c == 0x72) && l.peek(1) == 0x22 {
+            l.advance(1)
+            if c == 0x66 { return l.scan_interpolated(pos, Kind.Fstring) }
+            return l.scan_raw_string(pos)
+        }
+        // A command literal: the prefix only right before the quote.
+        if c == 0x63 && l.peek(1) == 0x6d && l.peek(2) == 0x64 && l.peek(3) == 0x22 && (l.off == 0 || !is_ident_byte(l.src[l.off - 1])) {
+            l.advance(3)
+            return l.scan_interpolated(pos, Kind.Cmdstring)
+        }
+        if is_letter(c) {
+            // A byte above ASCII starts a name only when its character
+            // is a letter.
+            if c >= 0x80 {
+                let (r, _) = strings.decode_rune(l.src, l.off)
+                if !strings.is_alpha(r) { return l.scan_operator(pos) }
+            }
+            return l.scan_ident(pos)
+        }
+        if is_digit(c) { return l.scan_number(pos) }
+        if c == 0x22 { return l.scan_string(pos) }
+        if c == 0x27 { return l.scan_rune(pos) }
+        return l.scan_operator(pos)
+    }
+}
+
+fn is_letter(c: u8) -> bool {
+    return c == 0x5f || (c >= 0x61 && c <= 0x7a) || (c >= 0x41 && c <= 0x5a) || c >= 0x80
+}
+
+fn is_digit(c: u8) -> bool {
+    return c >= 0x30 && c <= 0x39
+}
+
+fn is_hex(c: u8) -> bool {
+    return is_digit(c) || (c >= 0x61 && c <= 0x66) || (c >= 0x41 && c <= 0x46)
+}
+
+// Whether c may be part of a name.
+fn is_ident_byte(c: u8) -> bool {
+    return c == 0x5f || is_digit(c) || (c >= 0x61 && c <= 0x7a) || (c >= 0x41 && c <= 0x5a) || c >= 0x80
+}
+
+fn (l: mut Lexer) scan_ident(pos: Pos) -> Token {
+    let start = l.off
+    while l.off < l.src.len() {
+        let c = l.src[l.off]
+        if is_letter(c) || is_digit(c) {
+            if c >= 0x80 {
+                let (r, n) = strings.decode_rune(l.src, l.off)
+                if !strings.is_alpha(r) && !strings.is_digit(r) { break }
+                l.advance(n)
+                continue
+            }
+            l.advance(1)
+            continue
+        }
+        break
+    }
+    let lit = l.src[start..l.off].copy()
+    let kind = lookup(lit)
+    if kind != Kind.Ident { return l.emit(kind, "", pos) }
+    return l.emit(Kind.Ident, lit, pos)
+}
+
+// Digits of a base, and underscores, from the current offset.
+fn (l: mut Lexer) digits(base: int) {
+    while l.off < l.src.len() {
+        let c = l.src[l.off]
+        let ok = c == 0x5f || match base {
+            16 => is_hex(c)
+            8  => c >= 0x30 && c <= 0x37
+            2  => c == 0x30 || c == 0x31
+            _  => is_digit(c)
+        }
+        if !ok { break }
+        l.advance(1)
+    }
+}
+
+fn (l: mut Lexer) scan_number(pos: Pos) -> Token {
+    let start = l.off
+    let mut is_float = false
+    if l.src[l.off] == 0x30 && l.off + 1 < l.src.len() {
+        let base = match l.src[l.off + 1] {
+            0x78 | 0x58 => 16
+            0x6f | 0x4f => 8
+            0x62 | 0x42 => 2
+            _           => 0
+        }
+        if base != 0 {
+            l.advance(2)
+            l.digits(base)
+            let lit = l.src[start..l.off].copy()
+            return l.emit(Kind.Int, lit, pos)
+        }
+    }
+    l.digits(10)
+    // A '.' and a digit is a fraction; ".." is a range.
+    if l.off < l.src.len() && l.src[l.off] == 0x2e && is_digit(l.peek(1)) {
+        is_float = true
+        l.advance(1)
+        l.digits(10)
+    }
+    if l.off < l.src.len() && (l.src[l.off] == 0x65 || l.src[l.off] == 0x45) {
+        let next = l.peek(1)
+        if is_digit(next) || ((next == 0x2b || next == 0x2d) && is_digit(l.peek(2))) {
+            is_float = true
+            l.advance(1)
+            if l.src[l.off] == 0x2b || l.src[l.off] == 0x2d { l.advance(1) }
+            l.digits(10)
+        }
+    }
+    let lit = l.src[start..l.off].copy()
+    return l.emit(if is_float { Kind.Float } else { Kind.Int }, lit, pos)
+}
+
+// An escape after a backslash, which is consumed; an error if it is
+// not one.
+fn (l: mut Lexer) scan_escape(pos: Pos, quote: u8) {
+    l.advance(1)
+    if l.off >= l.src.len() {
+        l.error(pos, "unterminated escape sequence")
+        return
+    }
+    let c = l.src[l.off]
+    if c == 0x6e || c == 0x74 || c == 0x72 || c == 0x5c || c == 0x30 || c == quote {
+        l.advance(1)
+        return
+    }
+    if c == 0x78 {
+        l.advance(1)
+        for _ in 0..(2 as size) {
+            if l.off < l.src.len() && is_hex(l.src[l.off]) {
+                l.advance(1)
+            } else {
+                l.error(pos, "invalid \\x escape")
+                return
+            }
+        }
+        return
+    }
+    if c == 0x75 {
+        l.advance(1)
+        if l.peek(0) != 0x7b {
+            l.error(pos, "invalid \\u escape: expected '{'")
+            return
+        }
+        l.advance(1)
+        let mut n = 0
+        while l.off < l.src.len() && is_hex(l.src[l.off]) {
+            l.advance(1)
+            n += 1
+        }
+        if n == 0 || n > 6 || l.peek(0) != 0x7d {
+            l.error(pos, "invalid \\u escape")
+            return
+        }
+        l.advance(1)
+        return
+    }
+    // Go's %c of the byte: the character of that code point.
+    l.error(pos, "unknown escape sequence \\" + rune_text((c as u32) as rune))
+    l.advance(1)
+}
+
+fn (l: mut Lexer) scan_string(pos: Pos) -> Token {
+    l.advance(1)
+    let start = l.off
+    loop {
+        if l.off >= l.src.len() || l.src[l.off] == 0x0a {
+            l.error(pos, "unterminated string literal")
+            let lit = l.src[start..l.off].copy()
+            return l.emit(Kind.String, lit, pos)
+        }
+        let c = l.src[l.off]
+        if c == 0x22 {
+            let lit = l.src[start..l.off].copy()
+            l.advance(1)
+            return l.emit(Kind.String, lit, pos)
+        }
+        if c == 0x5c {
+            l.scan_escape(pos, 0x22)
+            continue
+        }
+        l.advance(1)
+    }
+}
+
+fn (l: mut Lexer) scan_raw_string(pos: Pos) -> Token {
+    l.advance(1)
+    let start = l.off
+    loop {
+        if l.off >= l.src.len() {
+            l.error(pos, "unterminated raw string literal")
+            let lit = l.src[start..l.off].copy()
+            return l.emit(Kind.Rawstring, lit, pos)
+        }
+        if l.src[l.off] == 0x22 {
+            let lit = l.src[start..l.off].copy()
+            l.advance(1)
+            return l.emit(Kind.Rawstring, lit, pos)
+        }
+        l.advance(1)
+    }
+}
+
+// Drops the byte at the current offset from the source: the lexer's
+// recovery from a backslashed quote inside an f-string's braces.
+fn (l: mut Lexer) drop_byte() {
+    l.src = l.src[..l.off] + l.src[l.off + 1..]
+}
+
+// An f-string or a cmd literal: braces nest and may hold strings, and
+// the text between the quotes is kept as it is for the parser to split
+// (SYNTAX.md §19). In a cmd literal, a single-quoted part outside the
+// braces is text, braces included, in which \" is the quote.
+fn (l: mut Lexer) scan_interpolated(pos: Pos, kind: Kind) -> Token {
+    l.advance(1)
+    let start = l.off
+    let mut depth = 0
+    let mut quoted = false
+    let cmd = kind == Kind.Cmdstring
+    loop {
+        if l.off >= l.src.len() || (depth == 0 && l.src[l.off] == 0x0a) {
+            l.error(pos, if cmd { "unterminated cmd literal" } else { "unterminated f-string literal" })
+            let lit = l.src[start..l.off].copy()
+            return l.emit(kind, lit, pos)
+        }
+        let c = l.src[l.off]
+        if quoted && c == 0x5c && l.peek(1) == 0x22 {
+            l.advance(2)
+        } else if quoted && c == 0x27 {
+            quoted = false
+            l.advance(1)
+        } else if quoted && c != 0x22 {
+            l.advance(1)
+        } else if cmd && depth == 0 && c == 0x27 {
+            quoted = true
+            l.advance(1)
+        } else if cmd && depth == 0 && c == 0x5c && l.peek(1) == 0x27 {
+            l.advance(2)
+        } else if depth == 0 && c == 0x22 {
+            let lit = l.src[start..l.off].copy()
+            l.advance(1)
+            return l.emit(kind, lit, pos)
+        } else if depth == 0 && c == 0x5c {
+            l.scan_escape(pos, 0x22)
+        } else if c == 0x7b {
+            if depth == 0 && l.peek(1) == 0x7b {
+                l.advance(2)
+                continue
+            }
+            depth += 1
+            l.advance(1)
+        } else if c == 0x7d {
+            if depth == 0 {
+                if l.peek(1) == 0x7d {
+                    l.advance(2)
+                    continue
+                }
+                let what = if cmd { "cmd literal" } else { "f-string" }
+                l.error(pos, f"unmatched '}}' in {what}; write '}}}}' for a literal brace")
+                l.advance(1)
+                continue
+            }
+            depth -= 1
+            l.advance(1)
+        } else if depth > 0 && (c == 0x22 || c == 0x27) {
+            // A string or rune inside an interpolation, with its own
+            // escapes; a raw string has none.
+            let raw = c == 0x22 && l.off > start && l.src[l.off - 1] == 0x72 && (l.off - 1 == start || !is_ident_byte(l.src[l.off - 2]))
+            l.advance(1)
+            while l.off < l.src.len() && l.src[l.off] != c && l.src[l.off] != 0x0a {
+                if l.src[l.off] == 0x5c && !raw { l.advance(1) }
+                l.advance(1)
+            }
+            l.advance(1)
+        } else if depth > 0 && c == 0x5c && l.peek(1) == 0x22 {
+            // f"{f(\"a\")}": said once, and read as the quote.
+            l.error(l.pos(), "inside the braces of an f-string a string is written with plain quotes, without backslashes: write {f(\"a\")}, not {f(\\\"a\\\")}")
+            l.drop_byte()
+            l.advance(1)
+            while l.off < l.src.len() && l.src[l.off] != 0x0a && l.src[l.off] != 0x22 {
+                if l.src[l.off] == 0x5c && l.peek(1) == 0x22 {
+                    l.drop_byte()
+                    break
+                }
+                l.advance(1)
+            }
+            l.advance(1)
+        } else {
+            l.advance(1)
+        }
+    }
+}
+
+fn (l: mut Lexer) scan_rune(pos: Pos) -> Token {
+    l.advance(1)
+    let start = l.off
+    if l.off < l.src.len() && l.src[l.off] == 0x5c {
+        l.scan_escape(pos, 0x27)
+    } else if l.off < l.src.len() {
+        let (_, n) = strings.decode_rune(l.src, l.off)
+        l.advance(n)
+    }
+    let lit = l.src[start..l.off].copy()
+    if l.peek(0) != 0x27 {
+        l.error(pos, "unterminated rune literal")
+        return l.emit(Kind.Rune, lit, pos)
+    }
+    l.advance(1)
+    return l.emit(Kind.Rune, lit, pos)
+}
+
+fn (l: mut Lexer) op(n: size, k: Kind, pos: Pos) -> Token {
+    l.advance(n)
+    return l.emit(k, "", pos)
+}
+
+fn (l: mut Lexer) scan_operator(pos: Pos) -> Token {
+    let c = l.src[l.off]
+    let n1 = l.peek(1)
+    let n2 = l.peek(2)
+    return match c {
+        0x2b => if n1 == 0x3d { l.op(2, Kind.AddAssign, pos) } else { l.op(1, Kind.Add, pos) }
+        0x2d => if n1 == 0x3e { l.op(2, Kind.Arrow, pos) } else if n1 == 0x3d { l.op(2, Kind.SubAssign, pos) } else { l.op(1, Kind.Sub, pos) }
+        // ** is the power; the parser splits it where it is two stars.
+        0x2a => if n1 == 0x3d { l.op(2, Kind.MulAssign, pos) } else if n1 == 0x2a { l.op(2, Kind.Pow, pos) } else { l.op(1, Kind.Mul, pos) }
+        0x2f => if n1 == 0x3d { l.op(2, Kind.QuoAssign, pos) } else { l.op(1, Kind.Quo, pos) }
+        0x25 => if n1 == 0x3d { l.op(2, Kind.RemAssign, pos) } else { l.op(1, Kind.Rem, pos) }
+        0x3c => if n1 == 0x3c && n2 == 0x3d { l.op(3, Kind.ShlAssign, pos) } else if n1 == 0x3c { l.op(2, Kind.Shl, pos) } else if n1 == 0x3d { l.op(2, Kind.Leq, pos) } else if n1 == 0x2d { l.op(2, Kind.Larrow, pos) } else { l.op(1, Kind.Lss, pos) }
+        0x3e => if n1 == 0x3e && n2 == 0x3d { l.op(3, Kind.ShrAssign, pos) } else if n1 == 0x3e { l.op(2, Kind.Shr, pos) } else if n1 == 0x3d { l.op(2, Kind.Geq, pos) } else { l.op(1, Kind.Gtr, pos) }
+        0x26 => if n1 == 0x26 { l.op(2, Kind.Land, pos) } else if n1 == 0x3d { l.op(2, Kind.AndAssign, pos) } else { l.op(1, Kind.And, pos) }
+        0x7c => if n1 == 0x7c { l.op(2, Kind.Lor, pos) } else if n1 == 0x3d { l.op(2, Kind.OrAssign, pos) } else { l.op(1, Kind.Or, pos) }
+        0x5e => if n1 == 0x3d { l.op(2, Kind.XorAssign, pos) } else { l.op(1, Kind.Xor, pos) }
+        0x7e => l.op(1, Kind.Tilde, pos)
+        0x21 => if n1 == 0x3d { l.op(2, Kind.Neq, pos) } else { l.op(1, Kind.Not, pos) }
+        0x3d => if n1 == 0x3d { l.op(2, Kind.Eql, pos) } else if n1 == 0x3e { l.op(2, Kind.Fatarrow, pos) } else { l.op(1, Kind.Assign, pos) }
+        0x3a => if n1 == 0x3d { l.op(2, Kind.Define, pos) } else { l.op(1, Kind.Colon, pos) }
+        0x28 => l.op(1, Kind.Lparen, pos)
+        0x29 => l.op(1, Kind.Rparen, pos)
+        0x5b => l.op(1, Kind.Lbrack, pos)
+        0x5d => l.op(1, Kind.Rbrack, pos)
+        0x7b => l.op(1, Kind.Lbrace, pos)
+        0x7d => l.op(1, Kind.Rbrace, pos)
+        0x2c => l.op(1, Kind.Comma, pos)
+        0x2e => if n1 == 0x2e && n2 == 0x2e { l.op(3, Kind.Ellipsis, pos) } else if n1 == 0x2e && n2 == 0x3d { l.op(3, Kind.Dotdoteq, pos) } else if n1 == 0x2e { l.op(2, Kind.Dotdot, pos) } else { l.op(1, Kind.Period, pos) }
+        0x3b => l.op(1, Kind.Semi, pos)
+        0x3f => l.op(1, Kind.Question, pos)
+        0x40 => l.op(1, Kind.At, pos)
+        _    => l.illegal(pos)
+    }
+}
+
+fn (l: mut Lexer) illegal(pos: Pos) -> Token {
+    let (r, n) = strings.decode_rune(l.src, l.off)
+    l.error(pos, f"unexpected character {go_quote_rune(r)}")
+    let text = l.src[l.off..l.off + n].copy()
+    l.advance(n)
+    return l.emit(Kind.Illegal, text, pos)
+}
+
+/// Every token of src up to and including EOF, and the lexer's errors.
+pub fn tokens(src: string) -> (List[Token], List[LexError]) {
+    let mut l = lexer(src)
+    let mut toks = List[Token]()
+    loop {
+        let t = l.next()
+        let end = t.kind == Kind.Eof
+        toks.push(t)
+        if end { break }
+    }
+    return (toks, l.errors.copy())
+}

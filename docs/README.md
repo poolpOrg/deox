@@ -58,7 +58,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Checked effects](effects.md) | [#15](https://github.com/poolpOrg/deox/issues/15) | built. | 9 of 9 |
 | [f16 and bf16](f16.md) | [#79](https://github.com/poolpOrg/deox/issues/79) | built. | 6 of 6 |
 | [Freestanding and WebAssembly builds](freestanding.md) | [#6](https://github.com/poolpOrg/deox/issues/6) | built. | 5 of 5 |
-| [The front end in deox](front-end-in-deox.md) | [#474](https://github.com/poolpOrg/deox/issues/474) | a sketch (#474). | 0 of 4 |
+| [The front end in deox](front-end-in-deox.md) | [#474](https://github.com/poolpOrg/deox/issues/474) | a sketch, being built step by step. | 2 of 4 |
 | [A game framework through the FFI](games.md) | [#80](https://github.com/poolpOrg/deox/issues/80) | done. | 5 of 5 |
 | [GPU compute](gpu.md) | [#78](https://github.com/poolpOrg/deox/issues/78) | built but for step 9. | 8 of 9, 1 deferred |
 | [gRPC and protobuf](grpc.md) | [#69](https://github.com/poolpOrg/deox/issues/69) | built, but for `oneof` as an enum. | 7 of 7 |
