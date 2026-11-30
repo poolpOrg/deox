@@ -3285,6 +3285,7 @@ with the first sentence of its documentation:
 - `encoding/toml`: TOML 1.0.0: a Value tree, a parser that accepts exactly the specification, and an encoder whose output parses back to the same Value (docs/config-formats.md).
 - `encoding/yaml`: YAML 1.2, the part configuration files are written in, read by the core schema only (docs/config-formats.md): a Value tree, a parser for text from anywhere, and an encoder whose output parses back to the same Value.
 - `ffi`: C's own types under C's names, and C strings, for declarations of `extern "c"` functions (SPEC §4.1, §9).
+- `fft`: The discrete Fourier transform of any length, complex and real, by mixed radix Cooley-Tukey and Bluestein's algorithm (docs/fft.md).
 - `flag`: Command-line flags: declare them with a default and a help line, parse the arguments, read them by type, and print a usage text.
 - `frame`: Dataframes: columnar tables of named, typed columns, in the spirit of Polars.
 - `gpu`: GPU compute through Vulkan (docs/gpu.md): a device, buffers of device memory, and a dispatch of a SPIR-V module over them.
