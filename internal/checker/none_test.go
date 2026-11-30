@@ -17,6 +17,8 @@ var hostedStd = []string{
 	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag", "gpu",
 	"log", "net", "net/http", "net/http2", "net/http3", "net/https", "net/websocket", "net/wss", "os",
 	"os/process", "os/pty", "os/term", "runtime", "runtime/sim", "sync", "task",
+	// Its storage is std/gpu's.
+	"tensor/device",
 	// Its tapes take their identities from a sync.AtomicInt.
 	"tensor/grad",
 }

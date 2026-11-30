@@ -8,6 +8,9 @@
 
 #include "deox_core.h"
 
+/* The stack scrub's mark (deox_core.h): one context, a global. */
+extern uintptr_t dx_scrub_low;
+
 /* The hooks: what the host defines.
  *
  * dx_host_alloc returns size bytes aligned to align, or NULL when out

@@ -365,9 +365,10 @@ job_android() {
 # OpenSSL and SQLite have no Android build to link (net/http3 links it
 # through net/quic); a shell's process
 # may not make hard links under /data/local/tmp (os, archive/tar); the
-# emulator's Vulkan, SwiftShader, has no 64-bit integers (gpu); and its
+# emulator's Vulkan, SwiftShader, has no 64-bit integers (gpu, and
+# tensor/device over it); and its
 # console gets no SIGWINCH (os/term).
-android_emulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|database/(sql|sqlite)|net/(http3|https|quic|wss)|os|archive/tar|gpu|os/term'
+android_emulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|database/(sql|sqlite)|net/(http3|https|quic|wss)|os|archive/tar|gpu|tensor/device|os/term'
 
 # std's tests and the examples' selftests for android/amd64, run on the
 # device or emulator adb reaches.
@@ -400,8 +401,8 @@ job_ios() {
 # The std packages whose tests do not run in the simulator, and why:
 # iOS has no OpenSSL to link; the simulator's processes find no sh,
 # echo or sleep to start (os/process, os/pty) and get no SIGWINCH
-# (os/term); and iOS has no Vulkan to link (gpu).
-ios_simulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|net/(http3|https|quic|wss)|os/(process|pty|term)|gpu'
+# (os/term); and iOS has no Vulkan to link (gpu, tensor/device).
+ios_simulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|net/(http3|https|quic|wss)|os/(process|pty|term)|gpu|tensor/device'
 
 # std's tests and the examples' selftests for iossimulator/arm64, run in
 # the booted simulator.

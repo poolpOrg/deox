@@ -1,0 +1,195 @@
+// Broadcasting against NumPy: the shapes, + - * /, the in-place forms,
+// sum_to and the _keep reductions, on the cases whose results
+// grad/testdata/numpy/make.py wrote with NumPy 2.3.5 into numpy.txt.
+// The operands are small integers, so every result is NumPy's bit for
+// bit: the quotients are each one correctly rounded division, and the
+// sums are exact in any order.
+import "strings"
+
+@embed("grad/testdata/numpy/numpy.txt") let numpy_txt: string
+
+// A named array of a case: its shape and its elements.
+struct Named {
+    name: string
+    shape: List[size]
+    vals: List[f64]
+}
+
+// A case: two shapes, and NumPy's arrays when they broadcast.
+struct Case {
+    a: List[size]
+    b: List[size]
+    refused: bool
+    arrays: List[Named]
+}
+
+fn shape_of(s: string) -> List[size] {
+    let inner = s[1..s.len() - 1]
+    let mut out = List[size]()
+    if inner == "" { return out }
+    for p in strings.split(inner, ",") {
+        match strings.parse_int(p) {
+            Some(n) => out.push(n as size)
+            None    => panic(f"numpy.txt: a shape of {s}")
+        }
+    }
+    return out
+}
+
+fn cases() -> List[Case] {
+    let mut out = List[Case]()
+    for line in strings.lines(numpy_txt) {
+        if line == "" || strings.starts_with(line, "#") || line == "end" { continue }
+        let f = strings.split(line, " ")
+        if f[0] == "case" {
+            out.push(Case{ a: shape_of(f[1]), b: shape_of(f[2]), refused: false, arrays: List[Named]() })
+            continue
+        }
+        let last = out.len() - 1
+        if f[0] == "refused" {
+            out[last].refused = true
+            continue
+        }
+        let mut vals = List[f64]()
+        for i in 2..f.len() {
+            // An array of no elements has nothing after its shape.
+            if f[i] == "" { continue }
+            match strings.parse_float(f[i]) {
+                Some(x) => vals.push(x)
+                None    => panic(f"numpy.txt: a value of {f[i]}")
+            }
+        }
+        out[last].arrays.push(Named{ name: f[0].copy(), shape: shape_of(f[1]), vals: vals })
+    }
+    return out
+}
+
+fn (c: Case) get(name: string) -> Tensor[f64] {
+    for n in c.arrays {
+        if n.name == name { return from(n.vals[..], n.shape[..]) }
+    }
+    panic(f"numpy.txt: case {shape_string(c.a[..])} {shape_string(c.b[..])} has no {name}")
+}
+
+fn (c: Case) has(name: string) -> bool {
+    for n in c.arrays {
+        if n.name == name { return true }
+    }
+    return false
+}
+
+fn is_numpys(what: string, got: Tensor[f64], want: Tensor[f64]) {
+    if got.shape_text() != want.shape_text() {
+        panic(f"{what}: the shape is {got.shape_text()}, and NumPy's {want.shape_text()}")
+    }
+    for i in 0..want.len() {
+        if f64.to_bits(got.data()[i]) != f64.to_bits(want.data()[i]) {
+            panic(f"{what}: element {i} is {got.data()[i]}, and NumPy's {want.data()[i]}")
+        }
+    }
+}
+
+@test fn the_cases_are_there() {
+    let cs = cases()
+    assert(cs.len() == 15, f"{cs.len()} cases")
+    let mut refused = 0
+    for c in cs { if c.refused { refused += 1 } }
+    assert(refused == 3, f"{refused} refused")
+}
+
+@test fn shapes_broadcast_as_numpy() {
+    for c in cases() {
+        let what = f"{shape_string(c.a[..])} and {shape_string(c.b[..])}"
+        match broadcast_shape(c.a[..], c.b[..]) {
+            Some(s) => {
+                assert(!c.refused, f"{what} broadcast to {shape_string(s[..])}, and NumPy refuses them")
+                assert(same_shape(s[..], c.get("add").shape()), f"{what} broadcast to {shape_string(s[..])}")
+            }
+            None    => assert(c.refused, f"{what} do not broadcast, and NumPy's do")
+        }
+    }
+}
+
+@test fn operators_are_numpys() {
+    for c in cases() {
+        if c.refused { continue }
+        let what = f"{shape_string(c.a[..])} and {shape_string(c.b[..])}"
+        let a = c.get("a")
+        let b = c.get("b")
+        is_numpys(f"{what}: +", a + b, c.get("add"))
+        is_numpys(f"{what}: -", a - b, c.get("sub"))
+        is_numpys(f"{what}: *", a * b, c.get("mul"))
+        is_numpys(f"{what}: /", a / b, c.get("div"))
+        // The other way round, which NumPy's rule makes the same shape.
+        is_numpys(f"{what}: + reversed", b + a, c.get("add"))
+        is_numpys(f"{what}: * reversed", b * a, c.get("mul"))
+    }
+}
+
+@test fn in_place_forms_broadcast_into_the_left() {
+    for c in cases() {
+        if c.refused { continue }
+        let a = c.get("a")
+        let b = c.get("b")
+        if !same_shape(a.shape(), c.get("add").shape()) { continue }
+        let what = f"{shape_string(c.a[..])} and {shape_string(c.b[..])}"
+        let mut x = a.copy()
+        x.add_from(b)
+        is_numpys(f"{what}: add_from", x, c.get("add"))
+        let mut y = a.copy()
+        y.sub_from(b)
+        is_numpys(f"{what}: sub_from", y, c.get("sub"))
+        let mut z = a.copy()
+        z.mul_from(b)
+        is_numpys(f"{what}: mul_from", z, c.get("mul"))
+    }
+}
+
+@test fn sum_to_is_numpys_unbroadcast() {
+    for c in cases() {
+        if c.refused { continue }
+        let what = f"{shape_string(c.a[..])} and {shape_string(c.b[..])}"
+        let d = c.get("d")
+        let b = c.get("b")
+        is_numpys(f"{what}: d to a", d.sum_to(c.a[..]), c.get("add_da"))
+        is_numpys(f"{what}: d to b", d.sum_to(c.b[..]), c.get("add_db"))
+        is_numpys(f"{what}: d * b to a", (d * b).sum_to(c.a[..]), c.get("mul_da"))
+    }
+}
+
+@test fn keep_reductions_are_numpys() {
+    for c in cases() {
+        if c.refused { continue }
+        let a = c.get("a")
+        for axis in 0..a.rank() {
+            let what = f"{a.shape_text()} along {axis}"
+            is_numpys(f"{what}: sum", a.sum_along_keep(axis), c.get(f"sum_keep{axis}"))
+            if c.has(f"mean_keep{axis}") {
+                is_numpys(f"{what}: mean", a.mean_along_keep(axis), c.get(f"mean_keep{axis}"))
+                is_numpys(f"{what}: max", a.max_along_keep(axis), c.get(f"max_keep{axis}"))
+            }
+        }
+    }
+}
+
+@test fn a_row_broadcast_is_add_rows() {
+    let x = from[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+    let b = from[f32]([10.0, 20.0, 30.0], [3])
+    assert(x + b == x.add_rows(b), "+ of a row is add_rows")
+    assert(x + b == x + b.expand([2, 3]), "+ of a row is + of it expanded")
+    let centred = x - x.mean_along_keep(1)
+    assert(centred == from[f32]([-1.0, 0.0, 1.0, -1.0, 0.0, 1.0], [2, 3]), f"each row less its mean: {centred}")
+}
+
+@test fn integers_broadcast_too() {
+    let a = from[int]([1, 2, 3], [3, 1])
+    let b = from[int]([10, 20], [2])
+    assert(a * b == from[int]([10, 20, 20, 40, 30, 60], [3, 2]), "an outer product")
+    assert((a * b).sum_to([3, 1]) == from[int]([30, 60, 90], [3, 1]), "summed back to the column")
+}
+
+@test fn a_negated_zero_is_negative() {
+    let z = -from[f64]([0.0, -0.0], [2])
+    assert(f64.to_bits(z.data()[0]) == f64.to_bits(-0.0), "-0 is the negation of 0")
+    assert(f64.to_bits(z.data()[1]) == 0, "0 is the negation of -0")
+}

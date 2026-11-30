@@ -1,5 +1,6 @@
-// A tensor's shapes are checked at run time: + on two shapes panics
-// with both and the call that was likely meant (docs/tensors.md).
+// A tensor's shapes are checked at run time: + broadcasts them by
+// NumPy's rule, and on two shapes that do not broadcast it panics with
+// both and the axes that differ (docs/tensors.md, "Broadcasting").
 import "tensor"
 
 fn main() {
@@ -9,6 +10,8 @@ fn main() {
     print(f"{y.shape_text()} {y.at([1, 0])}")
     print(f"{y}")
     let b = tensor.ones[f32]([3])
-    let z = x + b
+    print(f"{x + b}")
+    let c = tensor.ones[f32]([2])
+    let z = x + c
     print(f"{z}")
 }
