@@ -560,3 +560,51 @@ fn an_attempt_takes_the_same_time(b: string) -> Result[(), Error] {
     discard sk.attempt(mu, rhopp, 0, &cand)
     return Ok
 }
+
+// The samplers four at a time give what one stream at a time gives:
+// the rows of Â entry by entry, the bounded secrets at both etas, and
+// ExpandMask's polynomials against SHAKE256 read directly.
+@test fn batched_samplers_are_the_references() {
+    for t in 0..4 as size {
+        let mut rho = [32]u8{}
+        for i in 0..32 as size { rho[i] = u8.truncate(i * 31 + t * 97 + 1) }
+        for i in 0..6 as size {
+            let r = row[5](rho, i)
+            for j in 0..5 as size {
+                let want = sample_ntt(rho, j, i)
+                for c in 0..256 as size { assert(r[j][c] == want[c], f"Â[{i}][{j}] of seed {t}") }
+            }
+        }
+        let r7 = row[7](rho, 7)
+        let want = sample_ntt(rho, 6, 7)
+        for c in 0..256 as size { assert(r7[6][c] == want[c], f"Â[7][6] of seed {t}") }
+        let mut seed = [64]Secret[u8]{}
+        for i in 0..64 as size { seed[i] = u8.truncate(i * 17 + t * 5) }
+        let etas: [2]u32 = [2, 4]
+        for eta in etas {
+            let got = sample_boundeds(seed, 11, eta)
+            for r in 0..11 as size {
+                let one = sample_bounded(seed, r, eta)
+                for c in 0..256 as size { assert(open(got[r].c[c]) == open(one.c[c]), f"secret {r} at eta {eta}, seed {t}") }
+            }
+        }
+        let bitss: [2]size = [18, 20]
+        for bits in bitss {
+            let kappa = 300 * t + 7
+            let y = expand_mask[7](seed, kappa, bits)
+            for r in 0..7 as size {
+                let mut x = sha3.new_shake256()
+                x.update_secret(seed[..])
+                let n = kappa + r
+                let idx: [2]u8 = [u8.truncate(n), u8.truncate(n >> 8)]
+                x.update_bytes(idx[..])
+                let mut o = x.xof()
+                let mut buf = [640]Secret[u8]{}
+                o.read_secret(&buf[0..32 * bits])
+                let v = decode_secret(buf[0..32 * bits], bits)
+                let g1: u32 = 1 << (bits - 1) as u32
+                for c in 0..256 as size { assert(open(y[r].c[c]) == open(field_sub(g1, v.c[c])), f"mask {r} of {bits} bits, seed {t}") }
+            }
+        }
+    }
+}
