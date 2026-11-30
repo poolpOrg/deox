@@ -28,8 +28,8 @@ pub enum Error {
 /// The error as a sentence.
 pub fn (e: Error) message() -> string {
     match e {
-        Error.Singular(p)      => return f"linalg: the matrix is singular: pivot {p} is zero"
-        Error.NotConverged(n)  => return f"linalg: the eigenvalues did not converge in {n} sweeps"
+        Error.Singular(p)     => return f"linalg: the matrix is singular: pivot {p} is zero"
+        Error.NotConverged(n) => return f"linalg: the eigenvalues did not converge in {n} sweeps"
     }
 }
 
@@ -67,8 +67,10 @@ pub fn gemm[T: numeric](alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta
 
 /// alpha op(a) op(b) + beta c, op(x) the transpose of x when its flag
 /// says so, as BLAS's gemm takes them.
-pub fn gemm_t[T: numeric](ta: bool, tb: bool, alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T,
-                          c: tensor.Tensor[T]) -> tensor.Tensor[T] {
+pub fn gemm_t[T: numeric](
+    ta: bool, tb: bool, alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T,
+    c: tensor.Tensor[T],
+) -> tensor.Tensor[T] {
     want_rank(a, two, "gemm's a")
     want_rank(b, two, "gemm's b")
     want_rank(c, two, "gemm's c")
@@ -95,7 +97,7 @@ pub fn gemm_t[T: numeric](ta: bool, tb: bool, alpha: T, a: tensor.Tensor[T], b: 
                 blas.sgemm(ta, tb, m, n, k, alpha, &ad[..], a.shape()[1], &bd[..], b.shape()[1], beta, &cd[..], n)
                 return tensor.from_list(cd, [m, n][..])
             }
-            _ => {}
+            _   => { }
         }
     }
     return portable_gemm(ta, tb, alpha, a, b, beta, c)
@@ -105,8 +107,10 @@ pub fn gemm_t[T: numeric](ta: bool, tb: bool, alpha: T, a: tensor.Tensor[T], b: 
 // ones of docs/tensors.md, between the transposes, then alpha and beta.
 // A build with -with blas comes here only for an element type BLAS does
 // not have.
-fn portable_gemm[T: numeric](ta: bool, tb: bool, alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T,
-                             c: tensor.Tensor[T]) -> tensor.Tensor[T] {
+fn portable_gemm[T: numeric](
+    ta: bool, tb: bool, alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T,
+    c: tensor.Tensor[T],
+) -> tensor.Tensor[T] {
     let p = if ta && tb {
         a.transpose().matmul(b.transpose())
     } else if ta {
@@ -149,7 +153,7 @@ pub fn gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta
                 blas.sgemv(false, m, n, alpha, &ad[..], &xd[..], beta, &yd[..])
                 return tensor.from_list(yd, [m][..])
             }
-            _ => {}
+            _   => { }
         }
     }
     return portable_gemv(alpha, a, x, beta, y)

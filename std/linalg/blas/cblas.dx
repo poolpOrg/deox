@@ -1,11 +1,5 @@
 @build(with("blas"))
 
-// Package blas binds the BLAS and LAPACK routines std/linalg and
-// std/tensor call in a build with -with blas (docs/numerics.md): CBLAS's
-// gemm and gemv, and LAPACK's getrf and getrs, syev and geev, on
-// OpenBLAS, or Accelerate on macOS. In a build without it, none.dx
-// stands in: linked is false and the routines are not there to call.
-//
 // Every slice is mut, the ones only read included: a pointer to a
 // slice's first element is taken from a slice that may be written
 // (SPEC §11.19), so a caller passes copies of what it only lends.
@@ -21,22 +15,36 @@ let row_major: ffi.c_int = 101
 let no_trans: ffi.c_int = 111
 let trans: ffi.c_int = 112
 
-extern "c" fn cblas_dgemm(order: ffi.c_int, ta: ffi.c_int, tb: ffi.c_int, m: ffi.c_int, n: ffi.c_int, k: ffi.c_int,
-                          alpha: f64, a: *f64, lda: ffi.c_int, b: *f64, ldb: ffi.c_int, beta: f64, c: *mut f64, ldc: ffi.c_int)
-extern "c" fn cblas_sgemm(order: ffi.c_int, ta: ffi.c_int, tb: ffi.c_int, m: ffi.c_int, n: ffi.c_int, k: ffi.c_int,
-                          alpha: f32, a: *f32, lda: ffi.c_int, b: *f32, ldb: ffi.c_int, beta: f32, c: *mut f32, ldc: ffi.c_int)
-extern "c" fn cblas_dgemv(order: ffi.c_int, ta: ffi.c_int, m: ffi.c_int, n: ffi.c_int, alpha: f64, a: *f64, lda: ffi.c_int,
-                          x: *f64, incx: ffi.c_int, beta: f64, y: *mut f64, incy: ffi.c_int)
-extern "c" fn cblas_sgemv(order: ffi.c_int, ta: ffi.c_int, m: ffi.c_int, n: ffi.c_int, alpha: f32, a: *f32, lda: ffi.c_int,
-                          x: *f32, incx: ffi.c_int, beta: f32, y: *mut f32, incy: ffi.c_int)
+extern "c" fn cblas_dgemm(
+    order: ffi.c_int, ta: ffi.c_int, tb: ffi.c_int, m: ffi.c_int, n: ffi.c_int, k: ffi.c_int,
+    alpha: f64, a: *f64, lda: ffi.c_int, b: *f64, ldb: ffi.c_int, beta: f64, c: *mut f64, ldc: ffi.c_int,
+)
+extern "c" fn cblas_sgemm(
+    order: ffi.c_int, ta: ffi.c_int, tb: ffi.c_int, m: ffi.c_int, n: ffi.c_int, k: ffi.c_int,
+    alpha: f32, a: *f32, lda: ffi.c_int, b: *f32, ldb: ffi.c_int, beta: f32, c: *mut f32, ldc: ffi.c_int,
+)
+extern "c" fn cblas_dgemv(
+    order: ffi.c_int, ta: ffi.c_int, m: ffi.c_int, n: ffi.c_int, alpha: f64, a: *f64, lda: ffi.c_int,
+    x: *f64, incx: ffi.c_int, beta: f64, y: *mut f64, incy: ffi.c_int,
+)
+extern "c" fn cblas_sgemv(
+    order: ffi.c_int, ta: ffi.c_int, m: ffi.c_int, n: ffi.c_int, alpha: f32, a: *f32, lda: ffi.c_int,
+    x: *f32, incx: ffi.c_int, beta: f32, y: *mut f32, incy: ffi.c_int,
+)
 extern "c" fn dgetrf_(m: *ffi.c_int, n: *ffi.c_int, a: *mut f64, lda: *ffi.c_int, ipiv: *mut ffi.c_int, info: *mut ffi.c_int)
-extern "c" fn dgetrs_(tr: *ffi.c_char, n: *ffi.c_int, nrhs: *ffi.c_int, a: *f64, lda: *ffi.c_int, ipiv: *ffi.c_int,
-                      b: *mut f64, ldb: *ffi.c_int, info: *mut ffi.c_int, tr_len: size)
-extern "c" fn dsyev_(jobz: *ffi.c_char, uplo: *ffi.c_char, n: *ffi.c_int, a: *mut f64, lda: *ffi.c_int, w: *mut f64,
-                     work: *mut f64, lwork: *ffi.c_int, info: *mut ffi.c_int, jobz_len: size, uplo_len: size)
-extern "c" fn dgeev_(jobvl: *ffi.c_char, jobvr: *ffi.c_char, n: *ffi.c_int, a: *mut f64, lda: *ffi.c_int, wr: *mut f64,
-                     wi: *mut f64, vl: *mut f64, ldvl: *ffi.c_int, vr: *mut f64, ldvr: *ffi.c_int, work: *mut f64,
-                     lwork: *ffi.c_int, info: *mut ffi.c_int, jobvl_len: size, jobvr_len: size)
+extern "c" fn dgetrs_(
+    tr: *ffi.c_char, n: *ffi.c_int, nrhs: *ffi.c_int, a: *f64, lda: *ffi.c_int, ipiv: *ffi.c_int,
+    b: *mut f64, ldb: *ffi.c_int, info: *mut ffi.c_int, tr_len: size,
+)
+extern "c" fn dsyev_(
+    jobz: *ffi.c_char, uplo: *ffi.c_char, n: *ffi.c_int, a: *mut f64, lda: *ffi.c_int, w: *mut f64,
+    work: *mut f64, lwork: *ffi.c_int, info: *mut ffi.c_int, jobz_len: size, uplo_len: size,
+)
+extern "c" fn dgeev_(
+    jobvl: *ffi.c_char, jobvr: *ffi.c_char,   n: *ffi.c_int,    a: *mut f64,     lda: *ffi.c_int,  wr: *mut f64,
+    wi: *mut f64,       vl: *mut f64,         ldvl: *ffi.c_int, vr: *mut f64,    ldvr: *ffi.c_int, work: *mut f64,
+    lwork: *ffi.c_int,  info: *mut ffi.c_int, jobvl_len: size,  jobvr_len: size,
+)
 
 /// Whether this build calls BLAS and LAPACK: true in a build with
 /// -with blas.
@@ -51,30 +59,38 @@ fn op(t: bool) -> ffi.c_int {
 /// c = alpha op(a) op(b) + beta c, row-major, op(x) x or its transpose:
 /// op(a) is m by k, op(b) k by n, c m by n, with the row strides lda,
 /// ldb and ldc.
-pub fn dgemm(ta: bool, tb: bool, m: size, n: size, k: size, alpha: f64, a: mut []f64, lda: size, b: mut []f64, ldb: size,
-             beta: f64, c: mut []f64, ldc: size) {
+pub fn dgemm(
+    ta: bool, tb: bool, m: size, n: size, k: size, alpha: f64, a: mut []f64, lda: size, b: mut []f64, ldb: size,
+    beta: f64, c: mut []f64, ldc: size,
+) {
     if m == 0 || n == 0 { return }
     if k == 0 {
         for i in 0..c.len() { c[i] = beta * c[i] }
         return
     }
     unsafe {
-        cblas_dgemm(row_major, op(ta), op(tb), m as ffi.c_int, n as ffi.c_int, k as ffi.c_int, alpha, &a[0],
-                    lda as ffi.c_int, &b[0], ldb as ffi.c_int, beta, &c[0], ldc as ffi.c_int)
+        cblas_dgemm(
+            row_major, op(ta), op(tb), m as ffi.c_int, n as ffi.c_int, k as ffi.c_int, alpha, &a[0],
+            lda as ffi.c_int, &b[0], ldb as ffi.c_int, beta, &c[0], ldc as ffi.c_int,
+        )
     }
 }
 
 /// dgemm over f32.
-pub fn sgemm(ta: bool, tb: bool, m: size, n: size, k: size, alpha: f32, a: mut []f32, lda: size, b: mut []f32, ldb: size,
-             beta: f32, c: mut []f32, ldc: size) {
+pub fn sgemm(
+    ta: bool, tb: bool, m: size, n: size, k: size, alpha: f32, a: mut []f32, lda: size, b: mut []f32, ldb: size,
+    beta: f32, c: mut []f32, ldc: size,
+) {
     if m == 0 || n == 0 { return }
     if k == 0 {
         for i in 0..c.len() { c[i] = beta * c[i] }
         return
     }
     unsafe {
-        cblas_sgemm(row_major, op(ta), op(tb), m as ffi.c_int, n as ffi.c_int, k as ffi.c_int, alpha, &a[0],
-                    lda as ffi.c_int, &b[0], ldb as ffi.c_int, beta, &c[0], ldc as ffi.c_int)
+        cblas_sgemm(
+            row_major, op(ta), op(tb), m as ffi.c_int, n as ffi.c_int, k as ffi.c_int, alpha, &a[0],
+            lda as ffi.c_int, &b[0], ldb as ffi.c_int, beta, &c[0], ldc as ffi.c_int,
+        )
     }
 }
 

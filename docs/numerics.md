@@ -1,8 +1,8 @@
 # Numerics: a design sketch
 
-Status: a sketch, being built step by step. Step 2 of "How it would
-be built" is done, and its *Done* paragraph says what was built and
-how it is tested; steps 3 and 4 are not. It says which ODE solvers the standard library would have and
+Status: a sketch, being built step by step. Steps 2 and 3 of "How it
+would be built" are done, and their *Done* paragraphs say what was
+built and how it is tested; step 4 is not. It says which ODE solvers the standard library would have and
 how a program calls them over `f64` slices and over numbers with
 units, how BLAS and LAPACK would be reached through `bind` with
 deoxlang code in their place when the library is not there, and how
@@ -563,6 +563,70 @@ a shape mismatch is in std/tensor.
    bits under both backends, BLAS held to it within the error bound
    in a CI job that installs OpenBLAS, and std/tensor's own tests run
    again under `-with blas`. The site's line loses the BLAS clause.
+
+   *Done,* in two parts. The first is `-with NAME` and
+   `@build(with("NAME"))`, in SPEC §8.5 and §10; the language server
+   and `deox doc` read a package as a default build does, with no name.
+   The second is `std/linalg` with `gemm`, `gemm_t`, `gemv`, `lu` and
+   `LU.solve`, `solve`, `eigh` and `eig`, an `Error` of `Singular` and
+   `NotConverged`, and `lu_in`, `lu_solve_in`, `clu_in` and
+   `clu_solve_in` over slices, which std/ode's Radau now calls in place
+   of its own. Where it differs from this page:
+   - **The bindings are one package for both builds.**
+     `std/linalg/blas` binds `cblas_dgemm`, `cblas_sgemm`,
+     `cblas_dgemv`, `cblas_sgemv`, `dgetrf_`, `dgetrs_`, `dsyev_` and
+     `dgeev_` in `cblas.dx`, under `with("blas")`, with `link
+     "openblas"` beside it and `link "framework:Accelerate"` on macOS.
+     `none.dx`, under `!with("blas")`, has the same functions, which
+     panic, and `linked()` false: a package with no file for a build
+     is an error, and std/tensor imports it in every build. So
+     std/linalg and std/tensor have no file per build of their own;
+     they ask `blas.linked()`, a constant in each build.
+   - **`dsyev_`, not `dsyevd_`**, for one workspace instead of two.
+   - **The inputs are copied.** A pointer to a slice's first element
+     is taken only from a slice that may be written (SPEC §11.19), so
+     what BLAS only reads is copied first: n² numbers against gemm's
+     n³ operations.
+   - **`gemv`'s deoxlang code is a dot product per row in order**, not
+     the `Simd` kernels; `gemm`'s is std/tensor's `matmul`.
+   - **An eigenvector of a complex eigenvalue** is defined up to a
+     complex factor, which differs between the builds. `Eig.vector(k)`
+     is of unit length in both, and the tests hold `A v = λ v`, not the
+     vectors' components.
+   - **Accelerate is not tested.** CI has no macOS step for `-with
+     blas`; the darwin file is what Apple documents, and the open
+     question below on linking it is settled by `framework:` in
+     `link`, which macOS builds already use.
+   - **OpenBLAS's threads** are left to `OPENBLAS_NUM_THREADS`, as the
+     open question below asks.
+
+   `Tensor.matmul` on `f32` and `f64` calls `cblas_sgemm` or
+   `cblas_dgemm`, or gemv for a vector, when `m k n` is 64³ or more in
+   a build with BLAS, and the kernels otherwise. Tested by std/linalg's
+   `linalg_test.dx`, in both builds and under both backends: `gemm_t`
+   in its four transposes against the sum written out, within
+   `4 k ε`, on `f32` and on `int`; `gemv`; a Hilbert system of 6, whose
+   condition number is about 1.5e7, solved to 1e-8, with one and two
+   right-hand sides; a singular matrix's pivot and message; `eigh` of
+   the second difference of 8, `2 - 2 cos(kπ/9)`, with its vectors
+   orthonormal and `A v = λ v` within 1e-13; and `eig` of a rotation,
+   `i` and `-i`, of the companion of `(x - 1)(x - 2)(x - 3)`, and of a
+   7 by 7 matrix of full rank with complex pairs, the residuals within
+   1e-12 and the sum of the eigenvalues the trace. `blas_test.dx`,
+   under `-with blas`, holds LAPACK's `solve`, `eigh` and `eig` to the
+   deoxlang code's answers in the same build, within 1e-10, 1e-13 and
+   1e-12. std/linalg/blas's tests call each binding on a small
+   matrix. std/tensor's `blas_test.dx` holds a 70 by 64 by 66 product
+   on BLAS within `k ε` of the kernels', and different in some last
+   bits, which shows it was BLAS's; below 64³ the kernels' bits are
+   kept; and its bit-for-bit tests of the kernels call them by name
+   in that build. The CI job `blas` installs Ubuntu's
+   `libopenblas-dev` and runs std/linalg, std/linalg/blas, std/tensor,
+   std/tensor/grad and std/ode with `-with blas` under both backends;
+   locally the same ran on Arch Linux's reference BLAS, CBLAS and
+   LAPACK, through a `libopenblas.so` that names them. The
+   second-difference matrix stands in for Wilkinson's, as its
+   eigenvalues have a closed form.
 4. **A benchmark** in bench/RESULTS.md against NumPy, SciPy and
    plain C, as above.
 

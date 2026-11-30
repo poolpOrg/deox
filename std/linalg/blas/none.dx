@@ -1,10 +1,7 @@
 @build(!with("blas"))
 
-// Package blas binds the BLAS and LAPACK routines std/linalg and
-// std/tensor call in a build with -with blas (docs/numerics.md): CBLAS's
-// gemm and gemv, and LAPACK's getrf and getrs, syev and geev, on
-// OpenBLAS, or Accelerate on macOS. In a build without it, this file:
-// linked is false and the routines are not there to call.
+// A build without -with blas: linked is false, and each routine panics
+// if called, which std/linalg and std/tensor never do in this build.
 
 /// Whether this build calls BLAS and LAPACK: false, a build without
 /// -with blas.
@@ -17,14 +14,18 @@ fn absent() {
 }
 
 /// c = alpha op(a) op(b) + beta c; absent from this build.
-pub fn dgemm(ta: bool, tb: bool, m: size, n: size, k: size, alpha: f64, a: mut []f64, lda: size, b: mut []f64, ldb: size,
-             beta: f64, c: mut []f64, ldc: size) {
+pub fn dgemm(
+    ta: bool, tb: bool, m: size, n: size, k: size, alpha: f64, a: mut []f64, lda: size, b: mut []f64, ldb: size,
+    beta: f64, c: mut []f64, ldc: size,
+) {
     absent()
 }
 
 /// dgemm over f32; absent from this build.
-pub fn sgemm(ta: bool, tb: bool, m: size, n: size, k: size, alpha: f32, a: mut []f32, lda: size, b: mut []f32, ldb: size,
-             beta: f32, c: mut []f32, ldc: size) {
+pub fn sgemm(
+    ta: bool, tb: bool, m: size, n: size, k: size, alpha: f32, a: mut []f32, lda: size, b: mut []f32, ldb: size,
+    beta: f32, c: mut []f32, ldc: size,
+) {
     absent()
 }
 

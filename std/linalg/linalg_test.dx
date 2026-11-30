@@ -58,8 +58,10 @@ fn naive(ta: bool, tb: bool, a: tensor.Tensor[f64], b: tensor.Tensor[f64], m: si
             for i in 0..m {
                 for j in 0..n {
                     // n eps |A| |B|, with entries at most 1.
-                    near(got.at([i, j][..]), 2.0 * want[i * n + j] + 0.5 * c.at([i, j][..]), 4.0 * k as f64 * eps,
-                         f"gemm_t({ta}, {tb})[{i}, {j}]")
+                    near(
+                        got.at([i, j][..]), 2.0 * want[i * n + j] + 0.5 * c.at([i, j][..]), 4.0 * k as f64 * eps,
+                        f"gemm_t({ta}, {tb})[{i}, {j}]",
+                    )
                 }
             }
         }
@@ -119,11 +121,11 @@ fn hilbert(i: size, j: size) -> f64 {
     let s = tensor.from[f64]([1.0, 2.0, 2.0, 4.0][..], [2, 2][..])
     match solve(s, tensor.from[f64]([1.0, 1.0][..], [2][..])) {
         Err(Error.Singular(p)) => assert(p == 1, f"pivot {p}")
-        _ => panic("want Singular")
+        _                      => panic("want Singular")
     }
     match lu(s) {
         Err(e) => assert(e.message() == "linalg: the matrix is singular: pivot 1 is zero", e.message())
-        _ => panic("want Singular")
+        _      => panic("want Singular")
     }
 }
 
