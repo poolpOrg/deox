@@ -40,10 +40,25 @@ func TestCryptoBenchAgrees(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenSSL: %v", err)
 	}
-	if string(got) != string(want) {
-		t.Errorf("deoxlang computes other bytes than OpenSSL:\n%s--- OpenSSL ---\n%s", got, want)
+	// An OpenSSL before 3.2 has no AES-GCM-SIV and prints no lines for
+	// it: deoxlang's are compared on the algorithms OpenSSL has.
+	has := map[string]bool{}
+	for _, l := range strings.Split(strings.TrimSpace(string(want)), "\n") {
+		has[strings.Fields(l)[0]] = true
 	}
-	if n := strings.Count(string(want), "\n"); n != 12 {
-		t.Errorf("%d lines, want 12:\n%s", n, want)
+	var mine strings.Builder
+	for _, l := range strings.Split(strings.TrimSpace(string(got)), "\n") {
+		if has[strings.Fields(l)[0]] {
+			mine.WriteString(l + "\n")
+		}
+	}
+	if mine.String() != string(want) {
+		t.Errorf("deoxlang computes other bytes than OpenSSL:\n%s--- OpenSSL ---\n%s", mine.String(), want)
+	}
+	if n := strings.Count(string(got), "\n"); n != 20 {
+		t.Errorf("deoxlang printed %d lines, want 20:\n%s", n, got)
+	}
+	if n := strings.Count(string(want), "\n"); n != 12 && n != 20 {
+		t.Errorf("OpenSSL printed %d lines, want 12, or 20 with GCM-SIV:\n%s", n, want)
 	}
 }

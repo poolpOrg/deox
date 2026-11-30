@@ -64,7 +64,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [gRPC and protobuf](grpc.md) | [#69](https://github.com/poolpOrg/deox/issues/69) | built, but for `oneof` as an enum. | 7 of 7 |
 | [Desktop GUIs](gui.md) | [#85](https://github.com/poolpOrg/deox/issues/85) | built. | 6 of 6 |
 | [Hardened builds](hardening.md) | [#146](https://github.com/poolpOrg/deox/issues/146) | a sketch, being built step by step. | 3 of 8 |
-| [Crypto at hardware speed](hwcrypto.md) | [#72](https://github.com/poolpOrg/deox/issues/72) | built. | 9 of 10 |
+| [Crypto at hardware speed](hwcrypto.md) | [#72](https://github.com/poolpOrg/deox/issues/72) | a sketch, being built step by step. | 9 of 10 |
 | [A JavaScript FFI for the browser](js.md) | [#67](https://github.com/poolpOrg/deox/issues/67) | built. | 6 of 6 |
 | [Declarative binary layout](layout.md) | [#14](https://github.com/poolpOrg/deox/issues/14) | built. | 6 of 6 |
 | [Literals for user types](literals.md) | [#10](https://github.com/poolpOrg/deox/issues/10) | built. | 6 of 6 |

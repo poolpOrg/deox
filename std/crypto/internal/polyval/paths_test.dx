@@ -20,7 +20,7 @@ fn agree(key: string, data: string, s0: u64, s1: u64) {
     let mut fast = new(key)
     fast.s0 = s0
     fast.s1 = s1
-    let mut slow = fast
+    let mut slow = fast.copy()
     let n = data.len() / 16
     let done = blocks_fast(&fast, data, n)
     for i in 0..done {

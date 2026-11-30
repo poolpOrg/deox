@@ -32,6 +32,18 @@ pub struct Polyval {
     // H, H^2, H^3 and H^4 as dot makes them, for the instructions, low
     // word first; zeros where the CPU has none.
     hp: [4]Simd[u64, 2]
+    // H^16 down to H for the 512- and 256-bit carry-less multiplication
+    // (polyval_amd64.dx), made the first time they are wanted; None until
+    // then and where the CPU has not it.
+    wide: Option[ref Wide]
+}
+
+// The powers of H for the wide kernels: vector v of p512 holds H^(16 - 4v)
+// to H^(13 - 4v) and of p256 H^(16 - 2v) and H^(15 - 2v), as dot makes
+// them, each low word first, as the blocks read.
+struct Wide {
+    p512: [4]Simd[u64, 8]
+    p256: [8]Simd[u64, 4]
 }
 
 /// A POLYVAL under the 16-byte key H. A key of another length is a
@@ -39,7 +51,7 @@ pub struct Polyval {
 pub fn new(key: string) -> Polyval {
     let h0 = binary.u64_le(key, 0)
     let h1 = binary.u64_le(key, 8)
-    return Polyval{ h0: h0, h1: h1, s0: 0, s1: 0, hp: powers(h0, h1) }
+    return Polyval{ h0: h0, h1: h1, s0: 0, s1: 0, hp: powers(h0, h1), wide: None }
 }
 
 // The carry-less product of x and y, its low 64 bits: each operand
@@ -123,6 +135,9 @@ pub fn (p: mut Polyval) absorb_block(x0: u64, x1: u64) {
 pub fn (p: mut Polyval) absorb(data: string) {
     let n = data.len()
     let whole = n / 16
+    // The wide kernels' sixteen powers, made the first time a field is
+    // long enough for them.
+    if whole >= 16 && p.wide.is_none() { p.wide = powers_wide(p.h0, p.h1) }
     let mut done = blocks_fast(&p, data, whole)
     while done < whole {
         p.absorb_block(binary.u64_le(data, 16 * done), binary.u64_le(data, 16 * done + 8))

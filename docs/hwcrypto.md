@@ -1,8 +1,8 @@
 # Crypto at hardware speed: a design sketch
 
-Status: built. Steps 1 to 9 of "How it would be built" are done, and
-their *Done* paragraphs say what was built and how it is tested; step
-10, #456's last, is not. It is
+Status: a sketch, being built step by step. Steps 1 to 9 of "How it
+would be built" are done, and their *Done* paragraphs say what was
+built and how it is tested; step 10, #456's last, is not. It is
 written to find out whether the standard library's hashes and ciphers
 can use the instructions processors have for them, SHA-NI, AES-NI and
 PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
@@ -770,5 +770,12 @@ After #72, #456 carries three more steps:
   multiplication with POLYVAL's Montgomery reduction, and on the
   carry-less multiplication of step 6 four blocks to a reduction, held
   to the portable code by its paths tests and RFC 8452's vectors.
-  AES-GCM-SIV over it is #483's next step. ChaCha20 and BLAKE3 are
+  *Steps 2 and 3:* std/crypto/aesgcmsiv over it, and the wide kernels:
+  POLYVAL sixteen blocks to a reduction on 512-bit carry-less
+  multiplication and eight on 256-bit, its sixteen powers made the
+  first time a field is long enough, and GCM-SIV's CTR, whose 32-bit
+  little-endian counter wraps without a carry, as `ctr32le` in
+  aesgcm_hw on 512, 256 and 128-bit registers and on arm64's AES
+  instructions, which also derive each message's keys in one call
+  (bench/RESULTS.md, 2026-11-30). ChaCha20 and BLAKE3 are
   SIMD, not instructions of their own: docs/simd.md step 7 has them.
