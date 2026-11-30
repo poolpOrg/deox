@@ -18,13 +18,14 @@ import (
 // and https and wss import it; pkey says `link "crypto"`, and rsa,
 // ecdsa, ecdh and x509 are written over it; sqlite says
 // `link "sqlite3"`; gpu says `link "vulkan"`, and its tests need a
-// driver as well, which CI installs (Mesa's lavapipe); audio says
+// driver as well, which CI installs (Mesa's lavapipe), and so do
+// tensor/device's, which imports it; audio says
 // `link "asound"` on Linux, and its tests open ALSA's null device. A
 // package that is not here needs nothing but libc.
 var needsLibrary = map[string][]string{
 	"tls": {"ssl", "crypto"}, "https": {"ssl", "crypto"}, "wss": {"ssl", "crypto"},
 	"pkey": {"ssl", "crypto"}, "rsa": {"ssl", "crypto"}, "ecdsa": {"ssl", "crypto"}, "ecdh": {"ssl", "crypto"}, "x509": {"ssl", "crypto"},
-	"sqlite": {"sqlite3"}, "gpu": {"vulkan"},
+	"sqlite": {"sqlite3"}, "gpu": {"vulkan"}, "tensor/device": {"vulkan"},
 }
 
 func init() {

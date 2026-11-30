@@ -4,8 +4,8 @@ Status: being extended. Steps 1 to 8 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested; steps 9 to 12 add broadcasting and tensors on the GPU
 ([#459](https://github.com/poolpOrg/deox/issues/459)),
-and steps 9 and 10, this page's "Broadcasting" and "On a device" and
-broadcasting in `std/tensor`, are done. It
+and steps 9 to 11, this page's "Broadcasting" and "On a device",
+broadcasting in `std/tensor`, and `std/tensor/device`, are done. It
 was written to find out what deoxlang needs to give a machine-learning
 programmer a first answer: an n-dimensional array that runs at the
 speed of its instructions, gradients of a program over such arrays,
@@ -366,9 +366,9 @@ import "tensor"
 import "tensor/device"
 
 let dev = gpu.open_flushing()?
-let x = device.upload(&dev, xs)?          // a device.Tensor[f32], a copy
-let w = device.upload(&dev, ws)?
-let y = x.matmul(&w)?.relu()?             // kernels of std/gpu, on dev
+let x = device.upload(dev, xs)?           // a device.Tensor[f32], a copy
+let w = device.upload(dev, ws)?
+let y = x.matmul(w)?.relu()?              // kernels of std/gpu, on dev
 let back = y.to_host()?                   // a tensor.Tensor[f32], a copy
 ```
 
@@ -824,6 +824,54 @@ Each step stands alone, with its own test:
     against the processor bit for bit where "On a device" says the
     floats allow, and against a scalar product in the device's order
     for `matmul`.
+
+    *Done.* `std/tensor/device` holds `device.Tensor[T]`, a `List[size]`
+    of dims, a `gpu.Buffer[T]` and the `gpu.Device` it is on, with
+    `upload(dev, t)`, `to_host()`, `shape`, `len` and `reshape`, which
+    moves the buffer. `add`, `sub`, `mul` and `div` broadcast as the
+    host's do; `neg`, `scale` and `relu`; `sum_to` and `sum_along`; and
+    `matmul` of a matrix or a vector. Each runs a `@kernel` of the
+    package: one for equal shapes, one that finds each operand's
+    element from the result's index and the strides in a small buffer
+    of `u32`s, one for the three unary operations, one that sums each
+    element of the target over the axes it lacks or has as 1, in the
+    tensor's order, and for `matmul` the tiled kernel of
+    bench/matmul/gpu, padded at the edges with zeros, which add nothing
+    to a sum that starts at `+0`, and a second kernel that puts its
+    blocks in row-major order. `T` is generic, and each operation's
+    `match type T` runs the `f32` kernels: `upload` refuses any other
+    type with `gpu.Error.Unsupported`, and a tensor of no elements with
+    `gpu.Error.Empty`, since a buffer holds at least one.
+
+    The tests found a bug of std/gpu's. Whether a kernel calls
+    `gpu.barrier()` was decided when its `run` was checked, and a
+    kernel declared after the function that runs it had not been
+    checked yet. So `gpu.cpu()` ran its group one invocation after
+    another, each passing the barrier alone, and `matmul` read tiles
+    the others had not written. The C generator now asks
+    (`checker.KernelBarriers`) once every body is checked, and
+    std/gpu's workgroup_test.dx has a kernel declared after its run.
+
+    Tested by `std/tensor/device/device_test.dx` on `gpu.cpu()` and on
+    a Vulkan device opened with `gpu.open_flushing()`, lavapipe in CI
+    and a Radeon here. Every operation is compared with
+    `tensor.Tensor`'s on the same inputs, pseudo-random `f32`s between
+    -10 and 10, far from the subnormals the device flushes:
+    - the element-wise operations over nine pairs of shapes, equal or
+      broadcast both ways, a scalar among them, bit for bit;
+    - `neg`, `scale` and `relu`, with `+0` and `-0` among the inputs,
+      bit for bit;
+    - `sum_to` five shapes and `sum_along` each axis, bit for bit;
+    - `matmul` of five pairs, square, ragged at every edge, a single
+      row or column, and a vector, bit for bit against a scalar
+      product in its order and to a relative `1e-4` against
+      `tensor.Tensor`'s `fma` kernel;
+    - `upload`'s two refusals.
+
+    All pass under both backends and under `-effects`. The package is
+    in the lists of what links Vulkan and what is hosted, and the
+    Android emulator and the iOS simulator skip it as they skip
+    std/gpu.
 12. **A training run.** The tape over the array interface; an example
     trains a small model, a multilayer perceptron on a dataset made in
     the program, on the processor and on the device, to the same loss
@@ -844,8 +892,8 @@ Each step stands alone, with its own test:
 - **Training at scale**: optimisers beyond SGD (Adam is a page),
   checkpoints, data loaders, and data-parallel training across tasks.
   None is needed to answer the persona; each is a library.
-- **`math` on the device.** `exp`, `log` and `tanh` run on the host in
-  step 11, a copy each way. Correctly rounded versions in software, as
+- **`math` on the device.** `exp`, `log` and `tanh` are not device
+  operations after step 11: a program copies to the host for them. Correctly rounded versions in software, as
   `div_f32` is, would keep the bits the processor's; the hardware's
   would be fast and differ by device.
 - **`fma` on the device.** The processor's `f32` product uses it and
