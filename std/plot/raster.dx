@@ -1,0 +1,256 @@
+// A rasterizer of filled outlines, in integers: each pixel is sampled
+// at 16 by 16 points, its coverage the number inside under the
+// nonzero rule, so that the same outline gives the same pixels on
+// every machine. Coordinates are rounded to a sixteenth of a pixel
+// once, and nothing after that is a float.
+
+import "math"
+
+// A point, in pixels.
+struct Pt {
+    x: f64
+    y: f64
+}
+
+// An image: w by h pixels, three bytes each, row after row.
+struct Image {
+    w: int
+    h: int
+    pix: List[u8]
+}
+
+fn new_image(w: int, h: int) -> Image {
+    let mut pix = List[u8]()
+    for _ in 0..(w * h * 3) as size { pix.push(255) }
+    return Image{ w: w, h: h, pix: pix }
+}
+
+// A rectangle in sixteenths of a pixel, x0 and y0 in, x1 and y1 out.
+struct Box {
+    x0: i64
+    y0: i64
+    x1: i64
+    y1: i64
+}
+
+struct Rgb {
+    r: int
+    g: int
+    b: int
+}
+
+// An edge of an outline in sixteenths, from top to bottom; dir is 1
+// if the outline went down along it and -1 if up.
+struct Edge {
+    x0: i64
+    y0: i64
+    x1: i64
+    y1: i64
+    dir: i64
+}
+
+struct Cross {
+    x: i64
+    dir: i64
+}
+
+fn sub(v: f64) -> i64 {
+    return math.round(v * 16.0) as i64
+}
+
+// a / b rounded down, b above zero.
+fn floor_div(a: i64, b: i64) -> i64 {
+    let q = a / b
+    if (a % b != 0) && (a < 0) { return q - 1 }
+    return q
+}
+
+fn imin(a: i64, b: i64) -> i64 {
+    return if a < b { a } else { b }
+}
+
+fn imax(a: i64, b: i64) -> i64 {
+    return if a > b { a } else { b }
+}
+
+// Fills the outlines, closed, in color at alpha (0 to 255) within
+// clip, the nonzero rule deciding what is inside.
+fn fill(img: mut Image, contours: List[List[Pt]], color: Rgb, alpha: int, clip: Box) {
+    let mut edges = List[Edge]()
+    let mut bx = Box{ x0: clip.x1, y0: clip.y1, x1: clip.x0, y1: clip.y0 }
+    for c in contours {
+        let n = c.len()
+        if n < 2 { continue }
+        for i in 0..n {
+            let a = c[i]
+            let b = c[(i + 1) % n]
+            let ax = sub(a.x)
+            let ay = sub(a.y)
+            let bxx = sub(b.x)
+            let by = sub(b.y)
+            if ay == by { continue }
+            if ay < by {
+                edges.push(Edge{ x0: ax, y0: ay, x1: bxx, y1: by, dir: 1 })
+            } else {
+                edges.push(Edge{ x0: bxx, y0: by, x1: ax, y1: ay, dir: -1 })
+            }
+            bx.x0 = imin(bx.x0, imin(ax, bxx))
+            bx.x1 = imax(bx.x1, imax(ax, bxx))
+            bx.y0 = imin(bx.y0, imin(ay, by))
+            bx.y1 = imax(bx.y1, imax(ay, by))
+        }
+    }
+    if edges.len() == 0 { return }
+    let lim = Box{ x0: imax(imax(bx.x0, clip.x0), 0), y0: imax(imax(bx.y0, clip.y0), 0), x1: imin(imin(bx.x1, clip.x1), img.w as i64 * 16), y1: imin(imin(bx.y1, clip.y1), img.h as i64 * 16) }
+    if lim.x0 >= lim.x1 || lim.y0 >= lim.y1 { return }
+    let px0 = lim.x0 / 16
+    let px1 = (lim.x1 + 15) / 16
+    let mut cov = List[i64]()
+    for _ in px0..px1 { cov.push(0) }
+    let mut crosses = List[Cross]()
+    let mut py = lim.y0 / 16
+    while py * 16 < lim.y1 {
+        for k in 0..cov.len() { cov[k] = 0 }
+        for j in 0..16 as i64 {
+            let s = py * 16 + j
+            if s < lim.y0 || s >= lim.y1 { continue }
+            let y2 = 2 * s + 1
+            crosses.clear()
+            for e in edges {
+                if 2 * e.y0 <= y2 && y2 < 2 * e.y1 {
+                    let x = e.x0 + floor_div((y2 - 2 * e.y0) * (e.x1 - e.x0), 2 * (e.y1 - e.y0))
+                    crosses.push(Cross{ x: x, dir: e.dir })
+                }
+            }
+            crosses.sort(fn(a, b) => a.x < b.x)
+            let mut wind: i64 = 0
+            for k in 0..crosses.len() {
+                wind += crosses[k].dir
+                if wind == 0 || k + 1 >= crosses.len() { continue }
+                let xa = imax(crosses[k].x, lim.x0)
+                let xb = imin(crosses[k + 1].x, lim.x1)
+                if xa >= xb { continue }
+                add_span(&cov, xa - px0 * 16, xb - px0 * 16)
+            }
+        }
+        let row = (py as size) * (img.w as size) * 3
+        for k in 0..cov.len() {
+            if cov[k] == 0 { continue }
+            // 256 samples at most: a is 0 to 255.
+            let c = if cov[k] > 255 { 255 } else { cov[k] }
+            let a = (c as int * alpha + 127) / 255
+            let at = row + ((px0 as size) + k) * 3
+            img.pix[at] = blend(img.pix[at], color.r, a)
+            img.pix[at + 1] = blend(img.pix[at + 1], color.g, a)
+            img.pix[at + 2] = blend(img.pix[at + 2], color.b, a)
+        }
+        py += 1
+    }
+}
+
+// Adds one sample to each pixel's count for each sixteenth from xa
+// to xb, relative to the first pixel of cov.
+fn add_span(cov: mut List[i64], xa: i64, xb: i64) {
+    let pa = xa / 16
+    let pb = (xb - 1) / 16
+    if pa == pb {
+        cov[pa as size] += xb - xa
+        return
+    }
+    cov[pa as size] += 16 - xa % 16
+    for p in pa + 1..pb { cov[p as size] += 16 }
+    cov[pb as size] += xb - pb * 16
+}
+
+fn blend(dst: u8, src: int, a: int) -> u8 {
+    return ((src * a + dst as int * (255 - a) + 127) / 255) as u8
+}
+
+// The cosines of the first quarter of a circle in 32 steps; the rest
+// follow by symmetry. Written out, so that no libm stands between a
+// marker and its pixels.
+let quarter: [9]f64 = [
+    1.0,
+    0.9807852804032304,
+    0.9238795325112867,
+    0.8314696123025452,
+    0.7071067811865476,
+    0.5555702330196023,
+    0.3826834323650898,
+    0.19509032201612825,
+    0.0,
+]
+
+fn cos32(i: size) -> f64 {
+    let k = i % 32
+    if k <= 8 { return quarter[k] }
+    if k <= 16 { return -quarter[16 - k] }
+    if k <= 24 { return -quarter[k - 16] }
+    return quarter[32 - k]
+}
+
+fn sin32(i: size) -> f64 {
+    return cos32(i + 24)
+}
+
+// A circle of radius r at (x, y), in n steps (a divisor of 32),
+// counterclockwise on the screen.
+fn circle(x: f64, y: f64, r: f64, n: size) -> List[Pt] {
+    let step = 32 / n
+    let mut c = List[Pt]()
+    for i in 0..n {
+        c.push(Pt{ x: x + r * cos32(i * step), y: y - r * sin32(i * step) })
+    }
+    return c
+}
+
+// Twice the signed area of a contour, positive counterclockwise on
+// the screen.
+fn area2(c: List[Pt]) -> f64 {
+    let mut a = 0.0
+    for i in 0..c.len() {
+        let p = c[i]
+        let q = c[(i + 1) % c.len()]
+        a += p.x * q.y - q.x * p.y
+    }
+    return -a
+}
+
+fn oriented(c: own List[Pt]) -> List[Pt] {
+    if area2(c) >= 0.0 { return c }
+    let mut r = List[Pt]()
+    let mut i = c.len()
+    while i > 0 {
+        i -= 1
+        r.push(c[i])
+    }
+    return r
+}
+
+// The outlines of a polyline of width w: a quadrilateral for each
+// segment, and with round a circle at each point, all turning the
+// same way so that the nonzero rule unites them.
+fn stroke(pts: List[Pt], w: f64, round: bool) -> List[List[Pt]] {
+    let h = w / 2.0
+    let mut out = List[List[Pt]]()
+    let steps: size = if h < 1.0 { 8 } else if h < 3.0 { 16 } else { 32 }
+    for i in 0..pts.len() {
+        if round { out.push(circle(pts[i].x, pts[i].y, h, steps)) }
+        if i + 1 == pts.len() { break }
+        let a = pts[i]
+        let b = pts[i + 1]
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let len = math.sqrt(dx * dx + dy * dy)
+        if len == 0.0 { continue }
+        let nx = -dy / len * h
+        let ny = dx / len * h
+        let mut q = List[Pt]()
+        q.push(Pt{ x: a.x + nx, y: a.y + ny })
+        q.push(Pt{ x: b.x + nx, y: b.y + ny })
+        q.push(Pt{ x: b.x - nx, y: b.y - ny })
+        q.push(Pt{ x: a.x - nx, y: a.y - ny })
+        out.push(oriented(q))
+    }
+    return out
+}

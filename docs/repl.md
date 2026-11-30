@@ -616,8 +616,11 @@ In order, each step shipping on its own:
    wrapper kernel of `ipykernel` around `client.py`, a client of the
    protocol in plain Python. Its result is the cell's shown lines as
    `text/plain`, its errors make the cell's status `error`, and a
-   `KeyboardInterrupt` becomes an interrupt request. What a notebook
-   shows is text; the open question of more than text stays open.
+   `KeyboardInterrupt` becomes an interrupt request. A value whose
+   type has `fn mime_bundle() -> Map[string, string]` is shown with
+   that map beside its text, `{"shown": LINE, "data": {...}}`, which
+   the kernel puts into the cell's `execute_result`: a chart of
+   `std/plot` shows as its SVG (docs/plotting.md, step 4).
 
    Tests: `TestJSON` in `internal/repl`, a cell of three inputs with
    the program's output among them, an error with its position, a
@@ -686,6 +689,6 @@ In order, each step shipping on its own:
   significant digits, which is less than a mathematician checking a
   formula wants; the shortest text that reads back as the same number
   is the other choice, for the session or for f-strings as well.
-- **Notebook output.** Whether a kernel shows more than text: a table
-  for a list of structs, an image for a type that says how to draw
-  itself.
+- **Notebook output.** A type that says how to draw itself shows as
+  an image through `mime_bundle` (docs/plotting.md, step 4). Whether a
+  list of structs shows as a table without one is still open.

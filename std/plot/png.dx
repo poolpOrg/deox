@@ -1,0 +1,93 @@
+// The PNG file of an image: 8-bit RGB, each row filtered with Paeth,
+// compressed by compress/zlib at a fixed level, so that the bytes
+// depend on the pixels alone (docs/plotting.md, "Output").
+
+import "compress/zlib"
+
+// The table of the CRC-32 of ISO 3309, which PNG's chunks end with.
+fn crc_table() -> List[u32] {
+    let mut t = List[u32]()
+    for n in 0..256 {
+        let mut c = n as u32
+        for _ in 0..8 {
+            if c & 1 == 1 { c = 0xedb88320 ^ (c >> 1) } else { c = c >> 1 }
+        }
+        t.push(c)
+    }
+    return t
+}
+
+fn crc(table: List[u32], data: string) -> u32 {
+    let mut c: u32 = 0xffffffff
+    for i in 0..data.len() {
+        c = table[((c ^ data[i] as u32) & 0xff) as size] ^ (c >> 8)
+    }
+    return c ^ 0xffffffff
+}
+
+fn push_u32(sb: mut strbuf, v: u32) {
+    sb.push_byte((v >> 24) as u8)
+    sb.push_byte(((v >> 16) & 0xff) as u8)
+    sb.push_byte(((v >> 8) & 0xff) as u8)
+    sb.push_byte((v & 0xff) as u8)
+}
+
+fn chunk(out: mut strbuf, table: List[u32], kind: string, data: string) {
+    push_u32(&out, data.len() as u32)
+    let mut body = strbuf()
+    body.push(kind)
+    body.push(data)
+    let b = body.into_string()
+    out.push(b)
+    push_u32(&out, crc(table, b))
+}
+
+fn abs_i(x: int) -> int {
+    return if x < 0 { -x } else { x }
+}
+
+// Paeth's predictor of a byte from the one to its left, above, and
+// above left.
+fn paeth(a: int, b: int, c: int) -> int {
+    let p = a + b - c
+    let pa = abs_i(p - a)
+    let pb = abs_i(p - b)
+    let pc = abs_i(p - c)
+    if pa <= pb && pa <= pc { return a }
+    if pb <= pc { return b }
+    return c
+}
+
+// The PNG of a w by h image whose pixels are rgb, three bytes each,
+// row after row from the top.
+fn encode_png(w: int, h: int, rgb: List[u8]) -> string {
+    let table = crc_table()
+    let stride = (w * 3) as size
+    let mut raw = strbuf()
+    for y in 0..h as size {
+        raw.push_byte(4)
+        for i in 0..stride {
+            let x = rgb[y * stride + i] as int
+            let a = if i >= 3 { rgb[y * stride + i - 3] as int } else { 0 }
+            let b = if y > 0 { rgb[(y - 1) * stride + i] as int } else { 0 }
+            let c = if y > 0 && i >= 3 { rgb[(y - 1) * stride + i - 3] as int } else { 0 }
+            raw.push_byte(((x - paeth(a, b, c)) & 0xff) as u8)
+        }
+    }
+    let mut out = strbuf()
+    out.push("\x89PNG\r\n\x1a\n")
+    let mut ihdr = strbuf()
+    push_u32(&ihdr, w as u32)
+    push_u32(&ihdr, h as u32)
+    // 8 bits per sample, RGB, deflate, no other filter method, no
+    // interlace.
+    ihdr.push_byte(8)
+    ihdr.push_byte(2)
+    ihdr.push_byte(0)
+    ihdr.push_byte(0)
+    ihdr.push_byte(0)
+    chunk(&out, table, "IHDR", ihdr.into_string())
+    chunk(&out, table, "IDAT", zlib.compress(raw.into_string(), 6))
+    chunk(&out, table, "IEND", "")
+    return out.into_string()
+}
