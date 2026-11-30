@@ -7915,6 +7915,13 @@ void dx_gpu_group_run(dx_size n, void (*fn)(void *), void *envs, dx_size env_siz
 		dx_spawn(dx_gpu_inv_main, &invs[k]);
 	}
 	dx_wg_wait(g.done);
+	/* The last invocation readies this task while it holds done's lock,
+	 * and lets go after: taking the lock once waits for that, so done is
+	 * not freed, and its memory handed to the next group's, under a
+	 * thread still unlocking it. The wait groups of the language are
+	 * counted references, which the waker holds; this one is not. */
+	pthread_mutex_lock(&g.done->mu);
+	pthread_mutex_unlock(&g.done->mu);
 	dx_wg_free(g.done);
 	free(invs);
 	pthread_mutex_destroy(&g.mu);
