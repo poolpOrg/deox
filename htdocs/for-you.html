@@ -171,7 +171,7 @@ fn layer(x: tensor.Tensor[f32], w: tensor.Tensor[f32]) -&gt; tensor.Tensor[f32] 
   <h2 class="h2">Quant or trader</h2>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
-<li>Exact decimals whose division names its scale and rounding (<a href="std/math.decimal.html">math/decimal</a>).</li>
+<li>Exact decimals whose division names its scale and rounding, and <code>price * 3 + fee</code> written as arithmetic, panicking past 38 digits as integers trap (<a href="std/math.decimal.html">math/decimal</a>).</li>
 <li>Decimal literals as written: <code>19.99</code> is 1999 at scale 2, converted when the program is built (<a href="docs/literals.html">docs/literals.md</a>).</li>
 <li>Business-day calendars you load or build from rules, rolls such as Modified Following, T+2 arithmetic, and day counts, ACT/360, 30/360 and ACT/ACT ICMA among them (<a href="std/time.business.html">time/business</a>, <a href="std/time.daycount.html">time/daycount</a>, <a href="docs/business-days.html">docs/business-days.md</a>).</li>
 <li>Frames grouped, aggregated and joined, over exact decimal columns (<a href="std/frame.html">frame</a>).</li>
@@ -181,7 +181,7 @@ fn layer(x: tensor.Tensor[f32], w: tensor.Tensor[f32]) -&gt; tensor.Tensor[f32] 
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">fn split(total: decimal.Decimal, count: int) -&gt; Result[decimal.Decimal, Error] {
     // Division cannot be exact, so the scale and the rounding are named.
     return Ok(total.div(decimal.from_int(count), 2, decimal.Rounding.HalfEven)?)</pre>
-  <p class="notfit"><b>Not yet:</b> no market-data connectors, no FIX, no pricing library; and <code>Decimal</code> has methods, not operators.</p>
+  <p class="notfit"><b>Not yet:</b> no market-data connectors, no FIX, no pricing library.</p>
   <p class="back"><a href="personas.html#fintech">The long version: fintech and money code →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 

@@ -232,7 +232,23 @@ fn case_text(a: Decimal, b: Decimal, mode: Rounding, scale: u32) -> string {
     assert(a.compare(b) == -b.compare(a) && (a == b) == (a.compare(b) == 0), "the order is one order")
     if a == b { assert(a.hash() == b.hash(), "equal values hash alike") }
     if let Ok(sum) = a.add(b) { assert(show(sum.sub(b)) == f"{sum.sub(b) or zero()}" && (sum.sub(b) or a) == a, "a + b - b is a") }
+    // The operators are the methods, where the methods have a result.
+    same(a.add(b), fn() -> Decimal { return a + b }, "+")
+    same(a.sub(b), fn() -> Decimal { return a - b }, "-")
+    same(a.mul(b), fn() -> Decimal { return a * b }, "*")
+    assert(-a == a.neg() && (-a).scale() == a.scale(), "-a is a.neg()")
+    assert((a < b) == (a.compare(b) < 0) && (a >= b) == (a.compare(b) >= 0), "the comparisons are compare")
     return sb.into_string()
+}
+
+// Where the method has a value, the operator has the same one, digit
+// for digit and at the same scale; where it fails the operator would
+// panic, which the overflow test of cmd/deox holds.
+fn same(r: Result[Decimal, Error], op: fn() -> Decimal, what: string) {
+    if let Ok(v) = r {
+        let w = op()
+        assert(w == v && w.scale() == v.scale() && f"{w}" == f"{v}", f"a {what} b is {w}, and the method says {v}")
+    }
 }
 
 fn mix(x: u64, s: string) -> u64 {
@@ -349,4 +365,19 @@ fn mix(x: u64, s: string) -> u64 {
     let price: Decimal = 19.99
     assert(f"{price.mul(3) or zero()}" == "59.97", "a literal as an argument")
     assert(price == 19.990 && price != 20, "and beside a Decimal")
+}
+
+@test fn operators() {
+    let price: Decimal = 19.99
+    let total = price * 3
+    assert(f"{total}" == "59.97" && total == 59.97, f"{total}")
+    let mut sum = total + price - 0.98
+    sum += 1
+    sum -= 0.01
+    sum *= 2
+    assert(f"{sum}" == "159.94", f"{sum}")
+    assert(f"{-price}" == "-19.99" && price < total && total > 3 && price != 20, "unary - and the comparisons, literals beside")
+    assert(f"{d("1.5") * d("0.25")}" == "0.375", "a product is at the sum of the scales")
+    let most: Decimal = 99999999999999999999999999999999999999
+    assert(bad(most.add(1)) && bad(most.mul(2)) && bad(most.neg().sub(1)), "the methods keep their Result")
 }
