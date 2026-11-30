@@ -317,7 +317,7 @@ func TestSecretNoBranch(t *testing.T) {
 		}
 		var cFuncs []string
 		for _, n := range cNames {
-			cFuncs = append(cFuncs, "ct_"+n)
+			cFuncs = append(cFuncs, "dxe_main_f_"+n+"_sb") // the body behind the scrub's entry (scrub.go), which the exported ct_ name reaches through
 		}
 		llSrc, llNames := secretSelectSource(false)
 		_, ll, err := GenerateLLVM(check(llSrc))
@@ -331,6 +331,9 @@ func TestSecretNoBranch(t *testing.T) {
 		// The functions are uncalled, and internal: made external, they
 		// stay in the code with arguments nothing is known of.
 		ll = strings.ReplaceAll(ll, "define internal ", "define ")
+		// The scrub's mark (scrub.go) takes the lower of two addresses,
+		// which are public, with a select: kept as it is.
+		ll = regexp.MustCompile(`call i64 @llvm\.umin\.i64\(i64 ([^,]+), i64 ([^)]+)\)`).ReplaceAllString(ll, "or i64 $2, 0")
 		if n := strings.Count(ll, `asm ""`); n == 0 {
 			t.Fatalf("%s: the IR has no value barrier", arch)
 		}
@@ -347,7 +350,9 @@ func TestSecretNoBranch(t *testing.T) {
 		}
 		var builds []build
 		header, _ := FreestandingRuntime()
-		cflags := append([]string{"-std=gnu11", "-O2", "-S", "-o", "-"}, target.FreestandingFlags(tg)...)
+		// Without the scrub's mark, a comparison of two addresses,
+		// which are public, that may compile to a branch (scrub.go).
+		cflags := append([]string{"-std=gnu11", "-O2", "-S", "-o", "-", "-DDX_SCRUB_MARK()=do {} while (0)"}, target.FreestandingFlags(tg)...)
 		if gccErr == nil && gccArch == arch {
 			builds = append(builds, build{"gcc", gcc, cflags, "select.c", c, cFuncs})
 		}
@@ -554,7 +559,7 @@ func TestSecretWipe(t *testing.T) {
 	const out = "5 6 1 4 -1 2 8 1 19 2\n"
 	count := func(t *testing.T, unit, prefix, call string) {
 		for _, w := range want {
-			text := funcText(unit, prefix+w.fn)
+			text := bodyText(unit, prefix+w.fn)
 			if text == "" {
 				t.Errorf("%s%s is not in the code made", prefix, w.fn)
 				continue
@@ -713,7 +718,7 @@ func TestSecretHasher(t *testing.T) {
 	}
 	wiped := func(t *testing.T, unit, prefix, call string) {
 		for _, fn := range []string{"digest", "squeezed"} {
-			text := funcText(unit, prefix+fn)
+			text := bodyText(unit, prefix+fn)
 			if text == "" {
 				t.Errorf("%s%s is not in the code made", prefix, fn)
 			} else if !strings.Contains(text, call) {

@@ -93,8 +93,12 @@ type Gen struct {
 	// (leaf.go).
 	leaves  map[*types.Func]*leafInfo
 	npNeeds map[string]int // the stack bounds of nopanic.go, by instance
-	fnQueue []*fnInst
-	fnDone  map[string]bool
+	// scrubSet says, by instance, which hold secrets (scrub.go).
+	scrubSet map[string]bool
+	// scrubLeans are scrubLean's estimates, by instance.
+	scrubLeans map[string]*scrubLeanInfo
+	fnQueue    []*fnInst
+	fnDone     map[string]bool
 
 	litIndex map[string]int
 	tmpN     int
@@ -2075,6 +2079,7 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 		if fn.Pkg != g.pkg {
 			// Defined in its own package's unit: a declaration is enough.
 			g.protos.WriteString(g.signatureC(inst) + ";\n")
+			g.scrubProto(inst)
 			return inst
 		}
 	} else if plainFunc(fn) && (g.pkg == nil || fn.Pkg.IsMain && !fnAttr(fn, "inline")) {
@@ -2260,6 +2265,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	fs.ptrParams = true
 	fs.noPanic = g.noPanicFn(inst.fn)
 	fs.noCheck = fs.noPanic || g.uncheckedLeaf(inst)
+	fs.scrub = g.scrubs(inst)
 	if fs.noCheck && !fs.noPanic && leafSink != nil {
 		need, _ := g.leafNeed(inst.fn)
 		leafSink(inst.name, need)
@@ -2304,19 +2310,32 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.endOfValueFn(sig)
 	}
 	g.fn = nil
-	if mask := g.fxMask(inst.fn); fs.noPanic || mask != 0 || g.fxBounded(inst.fn) {
+	if mask := g.fxMask(inst.fn); fs.noPanic || mask != 0 || g.fxBounded(inst.fn) || fs.scrub {
 		// A body behind an entry: for the check of a @nopanic chain's
 		// stack (nopanic.go), for the sanitizer's push of the effects
-		// (effects.go), or both.
+		// (effects.go), for the scrub of the stack a function that
+		// holds secrets used (scrub.go), or for more than one.
 		header := g.signatureC(inst)
 		suffix, need := "_fx", 0
-		if fs.noPanic {
+		switch {
+		case fs.noPanic:
 			suffix, need = "_np", g.noPanicNeed(inst.fn, inst.binds)
+		case mask == 0 && !g.fxBounded(inst.fn):
+			suffix = "_sb"
 		}
 		body := bodyHeader(header, inst, suffix)
 		fmt.Fprintf(&g.protos, "%s;\n", body)
 		g.funcs.WriteString(g.cpuBody(inst, body, g.assemble(body, fs, inst.name)))
-		g.funcs.WriteString(g.entryC(inst, header, suffix, need, mask))
+		if fs.scrub && suffix != "_sb" {
+			// Both: NAME_sb is the other entry, which a function that
+			// holds secrets calls, and the one under the name scrubs
+			// around it (scrub.go).
+			inner := bodyHeader(header, inst, "_sb")
+			fmt.Fprintf(&g.protos, "%s;\n", inner)
+			g.funcs.WriteString(g.entryC(inst, inner, suffix, need, mask, false))
+			suffix, need, mask = "_sb", 0, 0
+		}
+		g.funcs.WriteString(g.entryC(inst, header, suffix, need, mask, fs.scrub))
 		return
 	}
 	fs.prologue = g.replSlot(inst)

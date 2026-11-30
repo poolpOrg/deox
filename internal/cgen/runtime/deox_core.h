@@ -1908,6 +1908,83 @@ static inline void dx_ct_wipe(void *p, dx_size n) {
 #endif
 }
 
+/* The stack scrub (docs/secrets.md, step 11). A function that holds a
+ * secret, in a parameter, a local or a value it computes, is emitted as
+ * a body, NAME_sb, behind an entry under its name. A function that
+ * holds secrets calls the body of another directly; every other caller,
+ * a function value and an interface's table go through the entry.
+ *
+ * Each body's prologue lowers dx_scrub_low to its stack pointer
+ * (DX_SCRUB_MARK), but for a body whose stack, and that of every call
+ * under it, the compiler bounds within 768 bytes (cgen's scrubLeaf),
+ * which the slack covers. The entry sets it to its own, under the pad,
+ * on the way in (DX_SCRUB_ENTER), calls the body below a pad of DX_SCRUB_PAD bytes
+ * that is let go when the body returns (DX_SCRUB_BELOW), and
+ * dx_scrub_leave then zeroes the stack from its own frame, which the
+ * pad kept above the body's, down to DX_SCRUB_SLACK bytes under the
+ * deepest mark: every frame the body and the functions it called left
+ * there, and the red zone and the small frames of what they called
+ * that holds no secret (a memcpy, the runtime's wipe) under them. The
+ * outer entry, if there is one, is given the lower of the two marks.
+ *
+ * The body is called through a pointer the compiler cannot see the
+ * value of (DX_SCRUB_CALL), so that it is not inlined into its entry,
+ * whose frame the scrub cannot reach. Before the scrub, dx_scrub_regs
+ * zeroes the registers a call may clobber, which the body may have left
+ * secrets in: the first call through a lazily bound symbol (the C
+ * library's wipe) saves them all on the stack, below the scrub. dx_scrub_low is the thread's in
+ * the hosted runtime; a task that parks in a body and wakes on another
+ * thread leaves a mark that dx_scrub_leave finds outside the stack it
+ * runs on, and it then zeroes DX_SCRUB_FALLBACK bytes instead. In the
+ * freestanding runtime, which has one thread, it is a global. */
+/* dx_scrub_low is declared by deox.h and deox_free.h, since the core
+ * holds no thread-local: the core reaches it through dx_scrub_slot, a
+ * hook, which the hosted runtime and the freestanding one define. */
+uintptr_t *dx_scrub_slot(void);
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_stack_address)
+#define DX_SP() ((uintptr_t)__builtin_stack_address())
+#endif
+#endif
+#ifndef DX_SP
+/* Above the frame's locals by the frame's size, which the slack covers
+ * for a small one. */
+#define DX_SP() ((uintptr_t)__builtin_frame_address(0))
+#endif
+#define DX_SCRUB_PAD 512
+#define DX_SCRUB_SLACK 1024
+#define DX_SCRUB_FALLBACK (16 * 1024)
+void dx_scrub_leave(uintptr_t outer);
+#if defined(__has_attribute) && (defined(__x86_64__) || defined(__aarch64__))
+#if __has_attribute(zero_call_used_regs)
+#define DX_ZERO_REGS __attribute__((zero_call_used_regs("all")))
+#endif
+#endif
+#ifndef DX_ZERO_REGS
+#define DX_ZERO_REGS
+#endif
+void dx_scrub_regs(void);
+/* The lowest address of the stack sp is on that the scrub may write,
+ * or 0 when that is not known: a hook, which the hosted runtime and the
+ * freestanding one define. */
+uintptr_t dx_scrub_floor(uintptr_t sp);
+/* A comparison of two addresses, which are public: the branch it may
+ * compile to is no leak, and TestSecretNoBranch, which reads a function
+ * that holds secrets for none, compiles it without the mark. */
+#ifndef DX_SCRUB_MARK
+#define DX_SCRUB_MARK() do { uintptr_t sp_ = DX_SP(); if (sp_ < dx_scrub_low) dx_scrub_low = sp_; } while (0)
+#endif
+#define DX_SCRUB_ENTER() uintptr_t scrub_outer_ = dx_scrub_low; dx_scrub_low = DX_SP() - DX_SCRUB_PAD
+#if defined(__TINYC__)
+/* tcc inlines nothing, and has no assembly on arm64. */
+#define DX_SCRUB_BELOW() dx_size scrub_n_ = DX_SCRUB_PAD; volatile char scrub_pad_[scrub_n_]; scrub_pad_[0] = 0
+#define DX_SCRUB_CALL(f) (f)
+#else
+#define DX_SCRUB_BELOW() dx_size scrub_n_ = DX_SCRUB_PAD; __asm__("" : "+r"(scrub_n_)); volatile char scrub_pad_[scrub_n_]; scrub_pad_[0] = 0
+#define DX_SCRUB_CALL(f) ({ __typeof__(&(f)) scrub_f_ = (f); __asm__("" : "+r"(scrub_f_)); scrub_f_; })
+#endif
+#define DX_SCRUB_LEAVE() (dx_scrub_regs(), dx_scrub_leave(scrub_outer_))
+
 /* Comparisons of secrets (docs/secrets.md). Each gives 1 when the
  * comparison holds and 0 when it does not, by arithmetic alone: the
  * backends never spell a comparison of secrets as C's == or <, which a

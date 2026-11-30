@@ -69,6 +69,11 @@ type fnState struct {
 	// (nopanic.go): no stack check, no frame registration, and its
 	// calls of others of the kind go to their bodies.
 	noPanic bool
+	// scrub says the function holds secrets (scrub.go): its prologue
+	// marks the stack it reaches, it is the body behind an entry that
+	// scrubs, and its calls of others that hold secrets go to their
+	// bodies.
+	scrub bool
 	// mutSlice is set while a slice is taken to be written through,
 	// &xs[a..b]: what it views is located as a place.
 	mutSlice int
@@ -3967,6 +3972,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	callee := inst.name
 	if g.noPanicDirect(inst) {
 		callee += "_np" // its bound is in this function's (nopanic.go)
+	} else if g.scrubBody(inst) {
+		callee += "_sb" // scrubbed where this function is entered (scrub.go)
 	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
 	if g.cpuIntrinsic(inst.fn) {
@@ -4953,6 +4960,9 @@ func (g *Gen) assemble(header string, fs *fnState, name string) string {
 	sb.WriteString(header + " {\n" + fs.prologue)
 	if !fs.noPanic && !(fs.noCheck && !fs.hasFrame) {
 		sb.WriteString("\tDX_STACK_CHECK();\n")
+	}
+	if fs.scrub && g.scrubMarks(fs.inst) {
+		sb.WriteString("\tDX_SCRUB_MARK();\n")
 	}
 	if fs.hasFrame && fs.noPanic {
 		// Nothing below it unwinds: the frame holds what the body

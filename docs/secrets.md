@@ -174,7 +174,8 @@ a store the backends emit where storage that holds a secret ends:
 - **A local array or struct** that holds a secret is overwritten with
   zeros at the end of its scope, by every path out of it. A scalar
   local is not: it lives in a register, or in a slot that the next
-  frame reuses, and wiping it would force it into memory.
+  frame reuses, and wiping it would force it into memory. The stack
+  it leaves is scrubbed where the function returns (step 11).
 - **A `List[Secret[T]]`** is wiped when it is dropped, its whole
   capacity, and when it grows: `dx_list_grow` gets a variant that
   wipes the buffer it leaves, which is the gap `subtle.wipe_list`
@@ -645,6 +646,66 @@ Each step stands alone, with its own test:
    pointer to secrets where C wants a `*u8`; `TestSecretForeign`
    (internal/cgen/secret_test.go) has `getentropy`, declared to take a
    `*mut Secret[u8]`, fill an array of secrets under both backends.
+11. **The stack scrubbed.** A function that held a secret in a local
+   clears its frame on return, in both backends, tested by reading
+   the stack after a call in a test-only build.
+
+   *Done* (internal/cgen/scrub.go, `deox_core.h`). A function holds a
+   secret when its receiver, a parameter, its result, a local or any
+   value it computes has a type that holds one. Each such function is
+   a body, `NAME_sb` in C and `@ll_NAME` in IR, behind an entry under
+   its name. A function that holds secrets calls another's `NAME_sb`;
+   every other caller, a function value, an interface's table and a
+   drop call the entry. So a chain of them is scrubbed once, where a
+   caller that holds none enters it, and the bodies still inline into
+   each other. Where a function is also behind a `@nopanic` chain's
+   entry or the sanitizer's, `NAME_sb` is that entry; where the LLVM
+   backend made it IR, `NAME_sb` is a C thunk without the scrub, and
+   the IR of a caller that holds secrets reaches a C one's `NAME_sb`
+   through its bridge.
+
+   Each body's prologue lowers a thread-local mark, `dx_scrub_low`, to
+   its stack pointer. A body whose stack, with every call under it, is
+   bounded within 512 bytes by an estimate from the source (an
+   unchecked leaf or what a `@nopanic` function reaches; parameters,
+   result and locals once and 8 bytes an expression) has no mark: a
+   field multiplication inlines a dozen such helpers, and a mark in
+   each cost curve25519 a quarter of its time. The entry sets the mark
+   to its own stack pointer, calls the body below a pad of 512 bytes,
+   through a pointer the compiler cannot follow so that the body is
+   not inlined into it, lets the pad go, zeroes the registers a call
+   may clobber (an empty function under `zero_call_used_regs("all")`),
+   and zeroes the stack from below its own frame down to 1 KiB under
+   the deepest mark (`dx_scrub_leave`). The registers come first
+   because the dynamic linker, binding the C library's wipe on its
+   first call, saves them all below the area wiped: the test found the
+   one secret left there. A mark outside the stack the entry runs on,
+   left by a task that moved to another thread, is replaced by 16 KiB.
+   The mark compares two addresses, which are public, and may compile
+   to a branch or a select; `TestSecretNoBranch` compiles its
+   functions without it.
+
+   Tests: `TestStackScrub` (internal/cgen/scrub_test.go) builds a
+   function that keeps 48 secrets live at once, more than either
+   architecture has registers, each computed from the one before
+   through a second function, under both backends; the test's C puts
+   in a probe that scans the 16 KiB below its caller's frame for any
+   of them after the call. None is found; with the scrub taken out of
+   the entries, the control, 41 are under the C backend and 34 under
+   LLVM. It also holds that `derive` calls `chain`'s `NAME_sb` and
+   `main` derive's entry. `TestSecretWipe`, `TestSecretHasher` and
+   `TestSecretNoBranch` read the bodies. The constant-time packages'
+   `@ct_test`s pass under `-ct` in both backends.
+
+   The price, in instructions, against main, amd64: 600,000 calls of
+   `chacha20poly1305.seal`, `poly1305.sum` and `aes.ctr` on 64 bytes
+   and 2,000 of `x25519.shared` and `ed25519.sign`, from a `main` that
+   holds no secret, so that every call is scrubbed (about 5 KiB each):
+   4.3 per cent more under the C backend, 5.6 under LLVM. The same
+   calls from a `main` that holds a cipher, scrubbed once: 0.9 and 2.3.
+   2,000 `x25519.shared` and `ed25519` signatures by a `Signer`: 2.1
+   and 3.5, the marks. 50 times `chacha20.xor` and `aes` CTR over
+   1 MiB: 1.4 and 1.1 per cent fewer.
 
 ## Open questions
 
@@ -658,11 +719,12 @@ Each step stands alone, with its own test:
   one `declassify` where the state enters the lanes; vectors of
   secrets would take it out.
 
-- **Scalars and the stack.** Wiping aggregates and not scalars leaves
-  spilled registers in frames below. A stack scrub at the boundary of
-  a package (zero the stack below the caller after `x25519` returns,
-  as libsodium's `sodium_stackzero` does) would reach them; whether it
-  is a rule or a call is open.
+- **Scalars and the stack.** Settled by step 11, as a rule: the
+  stack is scrubbed where a function that holds secrets returns to
+  one that holds none. What is left is the scrub's reach (a function
+  that holds no secret, called from one that does, is reached only
+  within the slack) and its price per call, which a program that
+  calls `aes.ctr` on 64 bytes at a time pays every time.
 - **Division by a public constant.** `s % 16` on a secret is a mask
   and `s / 16` a shift; both compilers lower division by other
   constants to multiplications at `-O2`, and not at `-O0`. Allowing
