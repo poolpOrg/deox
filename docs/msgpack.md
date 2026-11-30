@@ -7,6 +7,8 @@ Value is shaped, how a struct's fields map to a map's keys as Go's
 libraries map them, and what bounds decoding untrusted bytes, before
 any of it is written.
 
+Issue: [#482](https://github.com/poolpOrg/deox/issues/482).
+
 ## Why
 
 MessagePack is JSON's data model in binary: the same nil, booleans,

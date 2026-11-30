@@ -10,6 +10,8 @@ chosen when the program runs, while staying deoxlang, constant time,
 and tested against the same vectors as the portable code they fall
 back to.
 
+Issue: [#72](https://github.com/poolpOrg/deox/issues/72).
+
 ## Why
 
 The hashes and ciphers of std/crypto are portable scalar code (SPEC
@@ -763,5 +765,10 @@ After #72, #456 carries three more steps:
 - **Public intrinsics.** Whether `internal/cpu` becomes `cpu` for
   programs outside std, with the same `@cpu` rules, once its names
   have stood for a while.
-- **Polyval and AES-GCM-SIV**, ChaCha20 and BLAKE3 are SIMD, not
-  instructions of their own: docs/simd.md step 7 has them.
+- **Polyval and AES-GCM-SIV.** *Settled by #483, step 1:* POLYVAL is
+  std/crypto/internal/polyval, its portable code GHASH's constant-time
+  multiplication with POLYVAL's Montgomery reduction, and on the
+  carry-less multiplication of step 6 four blocks to a reduction, held
+  to the portable code by its paths tests and RFC 8452's vectors.
+  AES-GCM-SIV over it is #483's next step. ChaCha20 and BLAKE3 are
+  SIMD, not instructions of their own: docs/simd.md step 7 has them.

@@ -8,6 +8,8 @@ and HTTP/3 (RFC 9114, with QPACK, RFC 9204): written in the language
 or bound from C, how its streams meet tasks and `io`, and how its loss
 recovery is tested so that a failure can be replayed.
 
+Issue: [#66](https://github.com/poolpOrg/deox/issues/66).
+
 ## Why
 
 A service that talks to browsers or to mobile clients is asked for

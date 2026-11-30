@@ -10,6 +10,8 @@ alone, what each dependency of a program can do to the world outside
 it, and refuse a build where a dependency can do more than its
 manifest allows.
 
+Issue: [#19](https://github.com/poolpOrg/deox/issues/19).
+
 ## Why
 
 A dependency runs with all the authority of the program that imports
