@@ -268,7 +268,7 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/imple
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> SHA-512 on Intel's instructions; AES and GHASH run on 512-bit registers today, in one loop, SHA-1 and SHA-256 on the CPU's instructions, SHA-512 and SHA-3 on ARMv8.2's, and <code>DEOX_CPU</code> turns them off.</li>
 <li><a href="docs/threat-model.html#the-audit">docs/threat-model.md</a> An audit, which has not been done; the threat model it would start from is written.</li>
-<li><a href="docs/secrets.html#open-questions">docs/secrets.md</a> Secrets in <code>Simd</code> lanes, for ChaCha20's four-block path, which declassifies its state there today.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/463">#463</a> The stack scrubbed of scalar secrets; ChaCha20's four-block path and AES's round keys are secret <code>Simd</code> lanes today, and the AES and carry-less multiply instructions take them.</li>
   </ul>
   
   <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, though <a href="docs/threat-model.html">the threat model</a> says what an auditor would check and std/crypto is fuzzed every week. Or AES-GCM at OpenSSL's speed: on VAES and VPCLMULQDQ, its two passes in one loop, a seal of 16 KiB is 8.0 GB/s, and OpenSSL, which keeps its whole state in registers, is still 3.3 times ahead, 6 times at 1 MiB (<a href="bench/RESULTS.html#2026-11-30-crypto-aes-gcm-stitched">bench/RESULTS.md</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
