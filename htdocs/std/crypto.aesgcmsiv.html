@@ -62,10 +62,13 @@ the data, since the tag, which is the counter of the encryption, is
 computed over the plaintext first.</p>
 <p>A message is at most 2^36 bytes, as is the associated data, and a
 longer one is <code>TooLong</code>; the nonce is 12 bytes and the tag 16.</p>
-<p>Timing: AES is the <code>aes</code> package&#39;s, the processor&#39;s instructions or
-its constant-time bitsliced code, and POLYVAL the processor&#39;s
-carry-less multiplication or constant-time portable code
-(std/crypto/internal/polyval). The tag is compared in time that does
+<p>Speed and timing: where the processor has AES instructions, the
+message keys, the tag&#39;s block and the encryption are computed on them
+(std/crypto/internal/aesgcm_hw), on registers of 512, 256 or 128
+bits; elsewhere AES is the <code>aes</code> package&#39;s constant-time bitsliced
+code. POLYVAL is the processor&#39;s carry-less multiplication, sixteen
+or eight blocks at a time on the wide registers, or constant-time
+portable code (std/crypto/internal/polyval). The tag is compared in time that does
 not depend on where it differs. The keys and the plaintext are not
 wiped from memory.</p>
 <h2>Index</h2>

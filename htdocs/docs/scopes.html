@@ -616,11 +616,14 @@ bytes, twenty times) and <code>a_parallel_map_over_a_borrowed_list</code> (64
 tasks reading the elements where they are, and one more building a
 list stored in the frame and copied after the wait, ten times) run
 under both backends, five seeds of the simulated scheduler and
-AddressSanitizer with both backends. ThreadSanitizer cannot run them
-yet: the runtime is not TSan-clean, because a parked task's locks
-are released by its worker after the switch. The test under
-<code>-fsanitize=thread</code> is to be added once that is fixed, which is
-tracked as an issue of its own.</p>
+AddressSanitizer with both backends. Under ThreadSanitizer the
+runtime's own part is clean since #455's first step: a task is a
+fiber to the sanitizer, and the locks a parked task holds, which
+its worker releases after the switch, are shown as the task's
+unlocks (<code>TestThreadSanitizerSeesTasks</code> in cmd/deox). These tests
+run under <code>-fsanitize=thread</code> once the scopes' own happens-before
+edges (the join, the share walk) are shown to it too, #455's
+second step.</p>
 </li>
 <li>
 <p><strong>Unwinding through a scope.</strong> The parent's panic joins before the

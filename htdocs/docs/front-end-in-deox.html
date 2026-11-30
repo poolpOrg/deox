@@ -34,10 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>front-end-in-deox.md</b></nav>
 <main>
 <h1 id="the-front-end-in-deox-a-design-sketch"><a href="#the-front-end-in-deox-a-design-sketch">The front end in deox: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done (#474): the lexer, the parser and the
-formatter in deox match the Go ones over the whole repository. Step 4,
-the CI job, is not started.</p>
+<p>Status: built. Every step of "How it would be built" is done (#474):
+the lexer, the parser and the formatter in deox match the Go ones over
+the whole repository, and the <code>frontend</code> CI job holds them to it.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/474">#474</a>.</p>
 <p>The sketch is for a lexer, a parser and a formatter written in deox.
 They are checked against the Go front end over every <code>.dx</code> file in the
@@ -262,11 +261,37 @@ refuses. Changing <code>align_span</code> from 24 to 23 fails 10 of them. The
 front end is now about 11,100 lines of deox, 6,100 of them generated;
 the formatter is 1,400 of them.</p>
 </li>
-<li><strong>In CI.</strong> A job of its own in <code>scripts/test.sh</code>, <code>frontend</code>, run by
+<li>
+<p><strong>In CI.</strong> A job of its own in <code>scripts/test.sh</code>, <code>frontend</code>, run by
 ci.yml on Linux. It runs both comparisons, and records <code>dxfront</code>'s
 time and peak memory on the whole tree beside the Go parser's, as
 the job's output: the first numbers for deox on a program this size.
-Test: the job passes on a pull request.</li>
+Test: the job passes on a pull request.</p>
+<p><em>Done.</em> <code>scripts/test.sh ci-job frontend</code> runs <code>go test
+./tools/frontend/...</code>, which <code>fast</code> no longer does. Then
+<code>tools/frontend/measure</code>, a Go program, gives <code>dxfront all</code> every
+<code>.dx</code> file of the tree to parse, and then to parse and format. It
+does the same with the Go parser and formatter in a process of its
+own, and prints the wall time and peak resident memory of each, the
+fastest of three runs. The job puts the table in the run's summary.
+The two halves must report the same files and lines. On a desk, over
+1,240 files:</p>
+<pre class="code">                seconds     peak MiB
+Go     parse      0.131         21.4
+deox   parse      0.237          9.1
+Go     fmt        0.581         27.4
+deox   fmt        0.421         21.4</pre>
+<p>The deox parser takes about twice the Go one's time in less than half
+its memory. The deox formatter is the faster of the two: the Go one
+walks the tree by reflection for <code>lines()</code>, where <code>astgen</code> writes
+the walk out.</p>
+<p>ci.yml runs the job on every push to main, where a change to the
+compiler that breaks <code>dxfront</code> shows. Elsewhere it runs when
+<code>scripts/ci-changes.sh --frontend</code> finds a change under <code>tools/</code>, the
+Go lexer, parser, tree or formatter, SYNTAX.md, or the job's own
+scripts and workflow, or cannot tell. For a pull request that range
+runs from the base to the merge commit.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
@@ -276,9 +301,9 @@ The errors' positions are compared, which covers the parser's
 <code>Pos()</code> where an error is reported. A dump with positions, as an
 option of <code>ast.Fprint</code>, would cover the rest, at the cost of a second
 mode of the Go printer.</li>
-<li>**Where <code>tools/</code> sits in CI's change filter.** The <code>frontend</code> job only
-needs to run when the front end, SYNTAX.md or <code>tools/</code> changes, or on
-main. scripts/ci-changes.sh would learn that list.</li>
+<li>**Where <code>tools/</code> sits in CI's change filter.** Settled in step 4:
+<code>scripts/ci-changes.sh --frontend</code> has the list, and main runs the
+job on every push.</li>
 </ul>
 </main>
 </div>

@@ -293,7 +293,8 @@ and nowhere else.</p>
 </thead>
 <tbody>
 <tr><td>gofmt, vet, shellcheck</td><td><code>lint</code></td><td>and that the workflows' path lists agree with <code>scripts/ci-changes.sh</code></td></tr>
-<tr><td>test (all but the driver and the backends, 1/3 to 3/3)</td><td><code>fast</code></td><td>every package but <code>cmd/deox</code> and <code>internal/cgen</code>, in three shards: <code>TestStdPackages</code>, <code>TestStdPackagesEffects</code>, the rest; the Linux arm64 job runs the same</td></tr>
+<tr><td>test (all but the driver and the backends, 1/3 to 3/3)</td><td><code>fast</code></td><td>every package but <code>cmd/deox</code>, <code>internal/cgen</code> and <code>tools/frontend</code>, in three shards: <code>TestStdPackages</code>, <code>TestStdPackagesEffects</code>, the rest; the Linux arm64 job runs the same</td></tr>
+<tr><td>the front end in deox</td><td><code>frontend</code></td><td><code>tools/frontend</code>'s comparisons with the Go lexer, parser and formatter, then <code>dxfront</code>'s time and peak memory beside theirs, in the job's summary; on main, and where <code>scripts/ci-changes.sh --frontend</code> finds a path it compares changed</td></tr>
 <tr><td>test ./cmd/deox (1/3 to 3/3)</td><td><code>driver</code></td><td>the driver's tests, less those that build for Windows, in three shards that <code>scripts/test.sh</code> evens out by the longest tests' times</td></tr>
 <tr><td>test ./internal/cgen (c), (llvm)</td><td><code>cgen-c</code>, <code>cgen-llvm</code></td><td>the backends' suite in two halves; the LLVM half then runs the library's tests built by the LLVM backend, and <code>scripts/backends.sh</code></td></tr>
 <tr><td>Windows, cross-built on Linux</td><td><code>windows-cross</code></td><td>the tests that build for Windows with mingw-w64 (<code>TestWindows*</code>, of both packages), then the examples, built for the Windows job to run</td></tr>

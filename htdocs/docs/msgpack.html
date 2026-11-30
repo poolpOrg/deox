@@ -34,9 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>msgpack.md</b></nav>
 <main>
 <h1 id="messagepack-a-design-sketch"><a href="#messagepack-a-design-sketch">MessagePack: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and step 2's <em>Done</em> paragraph says what was built and
-how it is tested; the rest is not implemented. It says what <code>std/encoding/msgpack</code> reads and writes, how its
+<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+built" are done, and the <em>Done</em> paragraphs of steps 2 and 3 say what
+was built and how it is tested; step 4 is not done. It says what <code>std/encoding/msgpack</code> reads and writes, how its
 Value is shaped, how a struct's fields map to a map's keys as Go's
 libraries map them, and what bounds decoding untrusted bytes, before
 any of it is written.</p>
@@ -260,23 +260,59 @@ any allocation. It also checks the depth limit, a stream read with
 back to the same bytes. A fuzz target checks that <code>decode</code> never
 panics. The round-trip target is step 4's.</p>
 </li>
-<li><strong>The typed codec:</strong> <code>encode[T]</code>, <code>encode_to[T]</code>, <code>decode[T]</code> and
+<li>
+<p><strong>The typed codec:</strong> <code>encode[T]</code>, <code>encode_to[T]</code>, <code>decode[T]</code> and
 <code>from_value[T]</code> over <code>fields[T]</code> and <code>@tag("msgpack", ...)</code>, with
 omitempty, absent keys as zero values, <code>time.Date</code> as the
 timestamp, the array form, and the reference bytes from
-vmihailenco/msgpack v5.</li>
+vmihailenco/msgpack v5.</p>
+<p><em>Done.</em> <code>encode_struct[T]</code>, <code>encode_to[T]</code>, <code>encode_array_to[T]</code>,
+<code>decode_struct[T]</code>, <code>from_value[T]</code> and <code>from_array[T]</code>, with the
+<code>Encode</code> and <code>Decode</code> interfaces and a <code>Writer</code>. A field's type is
+i8 to i64, int, u8 to u64, f32, f64, bool, string, bytes, Value or
+<code>time.Date</code>, an Option of int, i64, u32, u64, f64, bool, string,
+bytes or <code>time.Date</code>, a List of int, i64, u32, u64, f64, string or
+bytes, or a type that encodes and decodes itself, alone, in an
+Option or in a List. Where it differs from the sketch above:</p>
+<ul>
+<li>The names are <code>encode_struct</code> and <code>decode_struct</code>, because
+<code>encode</code> and <code>decode</code> are the Value's.</li>
+<li>A nested type that is absent decodes from Nil, which <code>from_value</code>
+and <code>from_array</code> take as a struct of zero values, as Go leaves an
+absent struct.</li>
+<li>A str or a bin goes into a string or a bytes field alike, as Go's
+library allows.</li>
+</ul>
+<p>The integer widths are settled. vmihailenco/msgpack v5's defaults
+write a sized Go integer at its type's width, so a <code>uint32</code> holding
+7 is <code>ce 00 00 00 07</code> and an <code>int8</code> -7 is <code>d0 f9</code>. A plain <code>int</code> or
+<code>uint</code> is written in the smallest form. So the typed encoder writes
+i8 to i64 and u8 to u64 at their width, and int in the smallest
+form. A deox struct whose fields have its Go twin's types is written
+to the same bytes, and the reference test checks exactly that.</p>
+<p><code>testdata/reference</code> holds <code>main.go</code>, a Go program that writes the
+reference bytes, with a go.mod and go.sum that pin
+github.com/vmihailenco/msgpack/v5 v5.4.1 and
+github.com/vmihailenco/tagparser/v2 v2.0.0. It also holds the eight
+files the program wrote, marked binary in a .gitattributes. They are shaped as kloset's types: a VFS
+entry with its omitempty fields left out and with all of them, a
+snapshot header, an object with its chunks, a B-tree node with a
+nil and a non-nil pointer, a struct of every integer type, and two
+timestamps. <code>typed_test.dx</code> decodes each into a deox twin of the Go
+struct, checks its fields, and encodes it back to the same bytes.
+Changing how one integer is written in a file makes that test fail.
+The test also checks integers that do not fit their field, a str for
+an int, an array for a map, and a struct written as an array, nested
+alone and in a List.</p>
+</li>
 <li><strong>Fuzzing:</strong> the two fuzz targets above, with a corpus of the
 reference bytes.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li><strong>Integer widths.</strong> Whether vmihailenco/msgpack v5's defaults write
-a <code>uint32</code> field holding 7 as a positive fixint or as a uint32 of 5
-bytes decides what the typed encoder must do to give kloset's bytes.
-Its <code>UseCompactInts</code> option suggests the default is the type's
-width. Step 3 settles it from the library's own bytes. If it is the
-type's width, the typed encoder writes each field at its declared
-width, and a <code>compact</code> option gives the smallest.</li>
+<li><strong>Integer widths.</strong> Settled in step 3: the type's width, as its
+<em>Done</em> paragraph says. A <code>compact</code> option, writing the smallest form
+as <code>UseCompactInts</code> does, is left for when a format wants it.</li>
 <li><strong>Map keys of other types.</strong> kloset's maps have str keys. Should
 <code>Map[K, V]</code> fields take integer keys too, as protobuf's do?</li>
 <li><strong>Strict str.</strong> A <code>decode</code> option that refuses a str that is not
