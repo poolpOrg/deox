@@ -1,0 +1,185 @@
+import "crypto/hmac"
+import "crypto/sha256"
+import "crypto/sha512"
+
+fn noise(seed: u64, n: size) -> string {
+    let mut sb = strbuf()
+    let mut x = seed
+    for _ in 0..n {
+        x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+        sb.push_byte(u8.truncate(x >> 56))
+    }
+    return sb.into_string()
+}
+
+fn public_of(b: []Secret[u8]) -> string {
+    let mut sb = strbuf()
+    for i in 0..b.len() { sb.push_byte(declassify(b[i])) }
+    return sb.into_string()
+}
+
+let all_sets: [12]Set = [
+    Set.Sha2_128s, Set.Sha2_128f, Set.Sha2_192s, Set.Sha2_192f, Set.Sha2_256s, Set.Sha2_256f,
+    Set.Shake128s, Set.Shake128f, Set.Shake192s, Set.Shake192f, Set.Shake256s, Set.Shake256f,
+]
+
+// The package's SHA-256 and SHA-512 over secrets against std's, at
+// lengths around their blocks and their padding, from a state after a
+// first block too.
+@test fn sha2_agrees_with_std() {
+    for n in [0, 1, 55, 56, 63, 64, 65, 111, 112, 127, 128, 129, 300] {
+        let m = noise(n as u64 + 1, n as size)
+        let mut a = s256()
+        a.update_str(m)
+        let d = a.finish()
+        assert(public_of(d[..]) == sha256.sum(m), f"SHA-256 of {n} bytes")
+        let mut b = s512()
+        b.update_str(m)
+        let e = b.finish()
+        assert(public_of(e[..]) == sha512.sum(m), f"SHA-512 of {n} bytes")
+        let first = noise(99, 64)
+        let mut st: [8]Secret[u32] = iv256
+        let mut blk = [64]Secret[u8]{}
+        for i in 0..64 as size { blk[i] = first[i] }
+        block256(&st, blk)
+        let mut c = s256_from(st, 1)
+        c.update_str(m)
+        let f = c.finish()
+        assert(public_of(f[..]) == sha256.sum(first + m), f"SHA-256 from a state, {n} bytes")
+        let first2 = noise(98, 128)
+        let mut st2: [8]Secret[u64] = iv512
+        let mut blk2 = [128]Secret[u8]{}
+        for i in 0..128 as size { blk2[i] = first2[i] }
+        block512(&st2, blk2)
+        let mut g = s512_from(st2, 1)
+        g.update_str(m)
+        let h = g.finish()
+        assert(public_of(h[..]) == sha512.sum(first2 + m), f"SHA-512 from a state, {n} bytes")
+    }
+}
+
+// PRF_msg of the SHA2 sets is HMAC: against std's.
+@test fn prf_msg_is_hmac() {
+    for set in [Set.Sha2_128f, Set.Sha2_192f] {
+        let p = params(set)
+        let key = noise(5, p.n)
+        let opt = noise(6, p.n)
+        let msg = noise(7, 200)
+        let c = ctx(p, node_of(key, 0, p.n), node_of(key, 0, p.n), seed_of(noise(8, p.n), 0, p.n))
+        let r = c.prf_msg(node_of(opt, 0, p.n), msg)
+        let want = if p.cat == 1 { hmac.sum(sha256.hash, key, opt + msg) } else { hmac.sum(sha512.hash, key, opt + msg) }
+        assert(public_of(r.v[0..p.n]) == want[0..p.n], f"{set.name()}: PRF_msg")
+    }
+}
+
+fn round_trip(set: Set) {
+    let n = set.seed_size()
+    let sk = keygen_internal(set, noise(1, n), noise(2, n), noise(3, n)) or panic("keygen")
+    let pk = sk.public_key()
+    assert(pk.bytes().len() == set.public_key_size(), f"{set.name()}: public key size")
+    let msg = "a message to sign"
+    let sig = sk.sign_deterministic(msg, "ctx") or panic("sign")
+    assert(sig.len() == set.signature_size(), f"{set.name()}: signature size")
+    assert(pk.verify(msg, sig, "ctx"), f"{set.name()}: verifies")
+    assert(!pk.verify(msg, sig, "other"), f"{set.name()}: another context")
+    assert(!pk.verify("another message", sig, "ctx"), f"{set.name()}: another message")
+    let mut b = List[u8]()
+    for i in 0..sig.len() { b.push(sig[i]) }
+    b[sig.len() / 2] = b[sig.len() / 2] ^ 1
+    assert(!pk.verify(msg, bytes_of(b), "ctx"), f"{set.name()}: a flipped bit")
+    let again = sk.sign_deterministic(msg, "ctx") or panic("sign")
+    assert(again == sig, f"{set.name()}: deterministic")
+    let hedged = sk.sign_internal(msg, Some(noise(4, n))) or panic("sign")
+    assert(hedged != sig && pk.verify_internal(msg, hedged), f"{set.name()}: hedged")
+    let back = private_key(set, sk.bytes()) or panic("read back")
+    assert(back.public_key().bytes() == pk.bytes(), f"{set.name()}: the key read back")
+}
+
+@test fn the_fast_sets_sign_and_verify() {
+    for set in [Set.Sha2_128f, Set.Shake128f] { round_trip(set) }
+}
+
+// A signature of a small set takes seconds in a test build: one each
+// of the 128s sets, that it verifies and that a changed one does not.
+// NIST's vectors hold the others (vectors_test.dx).
+@test fn the_small_sets_sign_and_verify() {
+    for set in [Set.Sha2_128s, Set.Shake128s] {
+        let n = set.seed_size()
+        let sk = keygen_internal(set, noise(1, n), noise(2, n), noise(3, n)) or panic("keygen")
+        let pk = sk.public_key()
+        let sig = sk.sign_deterministic("msg", "") or panic("sign")
+        assert(sig.len() == set.signature_size(), f"{set.name()}: signature size")
+        assert(pk.verify("msg", sig, ""), f"{set.name()}: verifies")
+        assert(!pk.verify("msh", sig, ""), f"{set.name()}: another message")
+    }
+}
+
+@test fn the_other_fast_sets_sign_and_verify() {
+    for set in [Set.Sha2_192f, Set.Sha2_256f, Set.Shake192f, Set.Shake256f] { round_trip(set) }
+}
+
+@test fn what_is_wrong_is_refused() {
+    let set = Set.Shake128f
+    match keygen_internal(set, "short", noise(2, 16), noise(3, 16)) {
+        Err(KeyLength(want, got)) => assert(want == 16 && got == 5, "the seed's length")
+        _ => panic("a short seed is refused")
+    }
+    let sk = keygen_internal(set, noise(1, 16), noise(2, 16), noise(3, 16)) or panic("keygen")
+    let mut long = strbuf()
+    long.push_repeat(0, 256)
+    match sk.sign_deterministic("msg", long.into_string()) {
+        Err(ContextLength(got)) => assert(got == 256, "the context's length")
+        _ => panic("a long context is refused")
+    }
+    let b = sk.bytes()
+    let mut bad = List[u8]()
+    for i in 0..b.len() { bad.push(b[i]) }
+    bad[63] = bad[63] ^ 1
+    match private_key(set, bytes_of(bad)) {
+        Err(Inconsistent) => {}
+        _ => panic("a key whose root is not its seeds' is refused")
+    }
+    match public_key(set, b[0..31]) {
+        Err(KeyLength(want, got)) => assert(want == 32 && got == 31, "the public key's length")
+        _ => panic("a short public key is refused")
+    }
+    let pk = sk.public_key()
+    let sig = sk.sign_deterministic("msg", "") or panic("sign")
+    assert(!pk.verify("msg", sig[0..sig.len() - 1], ""), "a short signature")
+    assert(!verify(Set.Sha2_128f, pk.bytes(), "msg", sig, ""), "another set")
+}
+
+// Key generation and FORS signing take the same time whatever SK.seed
+// holds (deox test -ct). A WOTS+ signature's time depends on the digits
+// it signs, which are public; FORS's does not, and is timed over a
+// fixed digest.
+@ct_test(16)
+fn keygen_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error] {
+    discard keygen_internal(Set.Shake128f, seed, "sixteen bytes...", "public seed.....")?
+    discard keygen_internal(Set.Sha2_128f, seed, "sixteen bytes...", "public seed.....")?
+    return Ok
+}
+
+@ct_test(16)
+fn fors_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error] {
+    let md = noise(11, 25)
+    for set in [Set.Shake128f, Set.Sha2_128f] {
+        let p = params(set)
+        let c = ctx(p, node_of(seed, 0, 16), node_of(seed, 0, 16), seed_of("public seed.....", 0, 16))
+        let mut adrs = Adrs{ b: [32]u8{} }
+        adrs.kind(fors_tree)
+        let mut sig = List[Node]()
+        let mut b = List[u8]()
+        for i in 0..md.len() { b.push(md[i]) }
+        c.fors_sign(b[..], &adrs, &sig)
+    }
+    return Ok
+}
+
+@test fn generate_and_sign_are_hedged() {
+    let sk = generate(Set.Shake128f)
+    let a = sk.sign("msg", "") or panic("sign")
+    let b = sk.sign("msg", "") or panic("sign")
+    assert(a != b, "two signatures of one message differ")
+    assert(verify(Set.Shake128f, sk.public_key().bytes(), "msg", a, "") && sk.public_key().verify("msg", b, ""), "both verify")
+}
