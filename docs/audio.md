@@ -1,13 +1,13 @@
 # Audio: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 are done:
-this page, `std/audio` on ALSA and CoreAudio, and bounded time under
-`@realtime` (#539), and their *Done* paragraphs say what was built and
-how it is tested; step 4 is not begun. It is written to find out whether a deoxlang
-program can make and take sound through the system's own API, with the
-audio callback checked by `@realtime` from its first line to the
-last, and whether a plug-in in deoxlang can run inside another
-program's audio thread.
+Status: built, in four steps: this page, `std/audio` on ALSA and
+CoreAudio, bounded time under `@realtime` (#539), and a CLAP plug-in
+in examples/clap. Each *Done* paragraph says what was built and how it
+is tested. It was written to find out whether a deoxlang program can
+make and take sound through the system's own API, with the audio
+callback checked by `@realtime` from its first line to the last, and
+whether a plug-in in deoxlang can run inside another program's audio
+thread: both can.
 
 Issue: [#464](https://github.com/poolpOrg/deox/issues/464).
 
@@ -377,6 +377,54 @@ thread is no task of the plug-in's.
    with `-buildmode=c-shared`, whose `process` is `@realtime`. Tested
    by a host in C that loads it and runs a block through it.
 
+   *Done.* examples/clap is a gain: one stereo input and output, and
+   one parameter, which the host sets with events inside a block, each
+   applied at its frame. clap.dx writes the part of CLAP 1.2's ABI it
+   uses in `deox bind`'s form, each struct under `@size` and its fields
+   under `@offset` with the figures of a 64-bit target. CLAP's own
+   headers, those of the tag 1.2.10 (MIT), are vendored in
+   examples/clap/include with their licence, for the test's host
+   alone: the plug-in does not include them. `process` is converted to a
+   `@realtime extern "c" fn` type, and the event list's `size` and
+   `get`, which it calls, are of `@realtime` types too: the checker
+   refuses an allocation in it, `plugin_process is converted to
+   PluginProcess, which is @realtime, and plugin_process does not keep
+   @realtime`. The instance is a `@c` struct calloc'd by
+   `create_plugin`, `clap_plugin_t` first, so that the pointer the host
+   passes back is the instance's; it is reached through raw pointers,
+   not `ffi.Handle[T]`, as the sketch says. The buffers are read
+   through addresses with wrapping arithmetic, which `@nopanic` asks
+   for. The descriptor holds pointers, which no constant does, so
+   `clap_entry`'s `init` writes it into C's memory.
+
+   The open question below, whether `@export` takes a constant table
+   of function pointers, was answered no: the code generator had no
+   constant for a function named where a C function pointer is
+   wanted, so the table had to be built by an initialiser, which runs
+   only on the first call into the library, after the host has read
+   it. Now such a name is a constant, the address of the function's
+   trampoline, declared ahead of the unit's static data (internal/cgen
+   static.go); a named C pointer type, `type InitFn = extern "c"
+   fn(...)`, gets its trampoline as an unnamed one did, and the header
+   of a library spells it. The tables of the example, the entry, the
+   factory and the two extensions, are static data.
+
+   Tested by `TestCLAPPlugin`, under both backends: testdata/clap/host.c
+   includes CLAP's headers and asserts the figures of clap.dx of their
+   types with `_Static_assert`, so that a struct written wrong fails
+   its build; it dlopens the library as `gain.clap`, reads
+   `clap_entry` before any of its code has run, and checks the factory,
+   the descriptor, the ports and the parameter. It then processes three
+   blocks, each on a thread of its own as a host's audio thread is,
+   which the plug-in runs as a guest: one at the default gain, one with
+   two events inside it, each applied at its frame, and one after a
+   flush outside processing, whose value is held to the range. And by
+   `TestStaticFunctionTable`, a table of two functions as static data,
+   which qsort calls through. The Android, iOS and Windows tests build
+   it as a library of their targets, as they build examples/mobile.
+   Not done: a macOS bundle (`gain.clap/Contents/MacOS`), a run under
+   clap-validator, which is not installed here, and a GUI.
+
 ## Open questions
 
 - **WASAPI.** When Windows is in scope, the FFI needs a way to call
@@ -405,7 +453,3 @@ thread is no task of the plug-in's.
   is refused, since neither the product nor the index is proven, so
   step 2 may give the callback a view by frame (`out.frames(channels)`,
   each frame a fixed array) or a slice per channel instead.
-- **Exporting `clap_entry`.** CLAP finds a plug-in by a data symbol, a
-  struct of function pointers, not a function. `@export` gives a
-  package-level value C's name (SPEC §9); whether a constant struct of
-  function pointers is such a value today is step 4's to find.

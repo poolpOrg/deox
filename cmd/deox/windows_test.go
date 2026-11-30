@@ -219,6 +219,17 @@ func TestWindowsExamples(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if name == clapExample {
+				// A plug-in is a DLL there, which is not built yet: the
+				// archive of the same package, compiled.
+				cmd := exec.Command(bin, "build", "-buildmode=c-archive", "-target", "windows/amd64", "-o", filepath.Join(t.TempDir(), "libgain.a"), clapLibrary(t))
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "CC=")
+				if msg, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("deox build -buildmode=c-archive -target windows/amd64 %s: %v\n%s", name, err, firstLines(string(msg), 30))
+				}
+				built.Add(1)
+				return
+			}
 			if name == mobileExample {
 				// A phone's library, which a Windows host links as an archive.
 				cmd := exec.Command(bin, "build", "-buildmode=c-archive", "-target", "windows/amd64", "-o", filepath.Join(t.TempDir(), "libgreet.a"), mobileLibrary(t))

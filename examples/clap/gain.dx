@@ -1,0 +1,388 @@
+// clap: a gain, as a CLAP plug-in (docs/audio.md, step 4).
+//
+//   deox build -buildmode=c-shared -o gain.clap ./examples/clap
+//
+// builds a shared library that exports clap_entry, the table a host
+// reads first: CLAP's hosts (Bitwig, REAPER, and others) load it from
+// their plug-in folder, ~/.clap on Linux. On macOS a host wants it in a
+// bundle, gain.clap/Contents/MacOS/gain, with an Info.plist beside it.
+//
+// It has one stereo input, one stereo output, and one parameter, the
+// gain, from 0 to 2, which the host sets with events inside the block,
+// each at its frame. process runs on the host's audio thread: it is
+// @realtime, so the checker refuses anything in it that allocates,
+// locks, makes a system call, may panic or loops without a bound. The
+// rest runs on the host's main thread and may do any of that.
+//
+// clap.dx holds the part of CLAP's ABI used here. cmd/deox's
+// TestCLAPPlugin loads the library from a host in C and runs blocks
+// through it.
+
+import "ffi"
+import "strings"
+
+extern "c" fn calloc(n: ffi.c_size_t, size: ffi.c_size_t) -> *mut ffi.c_void
+extern "c" fn free(p: *mut ffi.c_void)
+@noalloc @nopanic @noblock @realtime
+extern "c" fn memcpy(dst: *mut ffi.c_void, src: *ffi.c_void, n: ffi.c_size_t) -> *mut ffi.c_void
+
+// The strings C reads, each with its NUL: a string constant's bytes
+// stay where they are for as long as the library is loaded.
+let plugin_id = "org.deoxlang.example.gain\0"
+let factory_id = "clap.plugin-factory\0"
+let ports_id = "clap.audio-ports\0"
+let params_id = "clap.params\0"
+
+fn c_str(s: string) -> *ffi.c_char {
+    unsafe {
+        return ffi.as_ptr[ffi.c_char](ffi.string_data(s))
+    }
+}
+
+// A plug-in instance: CLAP's clap_plugin_t first, so that the pointer
+// the host passes back is the instance's, and plugin_data points at it
+// too. calloc'd by create_plugin, freed by destroy.
+@c @size(120) struct Gain {
+    plugin: Plugin
+    @offset(96) host: *Host
+    @offset(104) gain: f64
+    @offset(112) rate: f64
+}
+
+const gain_size: ffi.c_size_t = 120
+const gain_param: u32 = 0
+const max_gain: f64 = 2.0
+
+fn instance(p: *Plugin) -> *mut Gain {
+    unsafe {
+        return ffi.as_ptr[Gain](ffi.as_void[ffi.c_void](p.plugin_data))
+    }
+}
+
+// The entry: version 1.2.0 of CLAP, which a host of any 1.x takes.
+@export("clap_entry")
+let entry = Entry{
+    clap_version: Version{ major: 1, minor: 2, revision: 0 },
+    init: entry_init,
+    deinit: entry_deinit,
+    get_factory: entry_factory,
+}
+
+let mut factory = Factory{
+    get_plugin_count: plugin_count,
+    get_plugin_descriptor: plugin_descriptor,
+    create_plugin: create_plugin,
+}
+
+let mut ports = AudioPorts{
+    count: ports_count,
+    get: ports_get,
+}
+
+let mut params = Params{
+    count: params_count,
+    get_info: params_info,
+    get_value: params_value,
+    value_to_text: params_to_text,
+    text_to_value: params_from_text,
+    flush: params_flush,
+}
+
+// The descriptor holds pointers, which a constant does not: entry_init
+// writes it into memory of C's, which the library keeps until it is
+// unloaded, as CLAP asks. Its address is kept as a number.
+let mut descriptor: size = 0
+
+fn entry_init(path: *ffi.c_char) -> bool {
+    if descriptor != 0 {
+        return true
+    }
+    unsafe {
+        let features = ffi.as_ptr[*ffi.c_char](calloc(2, 8))
+        if features == nil {
+            return false
+        }
+        *features = c_str("audio-effect\0")
+        let d = ffi.as_ptr[Descriptor](calloc(1, 88))
+        if d == nil {
+            free(ffi.as_ptr[ffi.c_void](ffi.as_void[*ffi.c_char](features)))
+            return false
+        }
+        d.clap_version = Version{ major: 1, minor: 2, revision: 0 }
+        d.id = c_str(plugin_id)
+        d.name = c_str("deox gain\0")
+        d.vendor = c_str("deoxlang\0")
+        d.url = c_str("https://github.com/poolpOrg/deox\0")
+        d.manual_url = c_str("\0")
+        d.support_url = c_str("\0")
+        d.version = c_str("0.1.0\0")
+        d.description = c_str("A gain, the example of docs/audio.md\0")
+        d.features = features
+        descriptor = ffi.address[Descriptor](d)
+    }
+    return true
+}
+
+fn entry_deinit() { }
+
+fn entry_factory(id: *ffi.c_char) -> *ffi.c_void {
+    unsafe {
+        if id != nil && ffi.from_cstring(id) == "clap.plugin-factory" {
+            return ffi.as_void[Factory](&factory)
+        }
+        return nil
+    }
+}
+
+fn plugin_count(f: *Factory) -> u32 {
+    return 1
+}
+
+fn plugin_descriptor(f: *Factory, index: u32) -> *Descriptor {
+    unsafe {
+        if index != 0 || descriptor == 0 {
+            return nil
+        }
+        return ffi.ptr_at[Descriptor](descriptor)
+    }
+}
+
+fn create_plugin(f: *Factory, host: *Host, id: *ffi.c_char) -> *Plugin {
+    unsafe {
+        if id == nil || descriptor == 0 || ffi.from_cstring(id) != "org.deoxlang.example.gain" {
+            return nil
+        }
+        let g = ffi.as_ptr[Gain](calloc(1, gain_size))
+        if g == nil {
+            return nil
+        }
+        g.plugin = Plugin{
+            desc: ffi.ptr_at[Descriptor](descriptor),
+            plugin_data: ffi.as_ptr[ffi.c_void](ffi.as_void[Gain](g)),
+            init: plugin_init,
+            destroy: plugin_destroy,
+            activate: plugin_activate,
+            deactivate: plugin_nothing,
+            start_processing: plugin_init,
+            stop_processing: plugin_nothing,
+            reset: plugin_nothing,
+            process: plugin_process,
+            get_extension: plugin_extension,
+            on_main_thread: plugin_nothing,
+        }
+        g.host = host
+        g.gain = 1.0
+        g.rate = 48000.0
+        return &g.plugin
+    }
+}
+
+fn plugin_init(p: *Plugin) -> bool {
+    return true
+}
+
+fn plugin_nothing(p: *Plugin) { }
+
+fn plugin_destroy(p: *Plugin) {
+    unsafe {
+        free(ffi.as_ptr[ffi.c_void](ffi.as_void[Gain](instance(p))))
+    }
+}
+
+fn plugin_activate(p: *Plugin, rate: f64, min_frames: u32, max_frames: u32) -> bool {
+    unsafe {
+        instance(p).rate = rate
+    }
+    return true
+}
+
+fn plugin_extension(p: *Plugin, id: *ffi.c_char) -> *ffi.c_void {
+    unsafe {
+        if id == nil {
+            return nil
+        }
+        let name = ffi.from_cstring(id)
+        if name == "clap.audio-ports" {
+            return ffi.as_void[AudioPorts](&ports)
+        }
+        if name == "clap.params" {
+            return ffi.as_void[Params](&params)
+        }
+        return nil
+    }
+}
+
+// The block: each channel of the input times the gain into the
+// output's, the gain changed at the frame of each event that sets it.
+@realtime
+fn plugin_process(p: *Plugin, proc: *Process) -> i32 {
+    unsafe {
+        if proc.audio_inputs_count < 1 || proc.audio_outputs_count < 1 {
+            return process_error
+        }
+        let g = instance(p)
+        let input = proc.audio_inputs
+        let output = proc.audio_outputs
+        let mut channels = input.channel_count
+        if output.channel_count < channels {
+            channels = output.channel_count
+        }
+        let frames = proc.frames_count
+        let events = proc.in_events
+        let mut at: u32 = 0
+        if events != nil {
+            let count = events.size(events)
+            for k in 0..count {
+                let h = events.get(events, k)
+                if h == nil || h.space_id != core_space || h.kind != event_param_value {
+                    continue
+                }
+                let mut until = h.time
+                if until > frames {
+                    until = frames
+                }
+                if until > at {
+                    scale(input, output, channels, at, until, g.gain)
+                    at = until
+                }
+                let v = ffi.as_ptr[ParamValue](ffi.as_void[EventHeader](h))
+                if v.param_id == gain_param {
+                    g.gain = clamp(v.value)
+                }
+            }
+        }
+        scale(input, output, channels, at, frames, g.gain)
+    }
+    return process_continue
+}
+
+@realtime
+fn clamp(v: f64) -> f64 {
+    if v < 0.0 {
+        return 0.0
+    }
+    if v > max_gain {
+        return max_gain
+    }
+    return v
+}
+
+// Frames from to to of each channel, times gain. The buffers are the
+// host's arrays of channel pointers: what is read is read through
+// addresses, wrapping, which @nopanic asks for, since the host vouches
+// for them.
+@realtime
+fn scale(input: *AudioBuffer, output: *mut AudioBuffer, channels: u32, from: u32, to: u32, gain: f64) {
+    unsafe {
+        let ins = ffi.address[*mut f32](input.data32)
+        let outs = ffi.address[*mut f32](output.data32)
+        let k = gain as f32
+        for c in 0..channels as size {
+            let src = ffi.address[f32](*ffi.ptr_at[*mut f32](size.wrapping_add(ins, size.wrapping_mul(c, 8))))
+            let dst = ffi.address[f32](*ffi.ptr_at[*mut f32](size.wrapping_add(outs, size.wrapping_mul(c, 8))))
+            for i in from as size..to as size {
+                let at = size.wrapping_mul(i, 4)
+                *ffi.ptr_at[f32](size.wrapping_add(dst, at)) = *ffi.ptr_at[f32](size.wrapping_add(src, at)) * k
+            }
+        }
+    }
+}
+
+fn ports_count(p: *Plugin, is_input: bool) -> u32 {
+    return 1
+}
+
+fn ports_get(p: *Plugin, index: u32, is_input: bool, info: *mut AudioPortInfo) -> bool {
+    unsafe {
+        if index != 0 || info == nil {
+            return false
+        }
+        info.id = 0
+        let name = if is_input { "in\0" } else { "out\0" }
+        discard memcpy(ffi.ptr_at[ffi.c_void](ffi.address[AudioPortInfo](info) + 4), ffi.string_data(name), name.len() as ffi.c_size_t)
+        info.flags = port_is_main
+        info.channel_count = 2
+        info.port_type = c_str("stereo\0")
+        info.in_place_pair = u32.max
+    }
+    return true
+}
+
+fn params_count(p: *Plugin) -> u32 {
+    return 1
+}
+
+fn params_info(p: *Plugin, index: u32, info: *mut ParamInfo) -> bool {
+    unsafe {
+        if index != 0 || info == nil {
+            return false
+        }
+        info.id = gain_param
+        info.flags = param_is_automatable
+        info.cookie = nil
+        let base = ffi.address[ParamInfo](info)
+        discard memcpy(ffi.ptr_at[ffi.c_void](base + 16), ffi.string_data("Gain\0"), 5)
+        discard memcpy(ffi.ptr_at[ffi.c_void](base + 272), ffi.string_data("\0"), 1)
+        info.min_value = 0.0
+        info.max_value = max_gain
+        info.default_value = 1.0
+    }
+    return true
+}
+
+fn params_value(p: *Plugin, id: u32, out: *mut f64) -> bool {
+    unsafe {
+        if id != gain_param || out == nil {
+            return false
+        }
+        *out = instance(p).gain
+    }
+    return true
+}
+
+fn params_to_text(p: *Plugin, id: u32, value: f64, out: *mut ffi.c_char, capacity: u32) -> bool {
+    if id != gain_param {
+        return false
+    }
+    let text = f"{value}\0"
+    unsafe {
+        if out == nil || text.len() > capacity as size {
+            return false
+        }
+        discard memcpy(ffi.as_ptr[ffi.c_void](ffi.as_void[ffi.c_char](out)), ffi.string_data(text), text.len() as ffi.c_size_t)
+    }
+    return true
+}
+
+fn params_from_text(p: *Plugin, id: u32, text: *ffi.c_char, out: *mut f64) -> bool {
+    unsafe {
+        if id != gain_param || text == nil || out == nil {
+            return false
+        }
+        match strings.parse_float(strings.trim_space(ffi.from_cstring(text))) {
+            Some(v) => *out = v
+            None    => return false
+        }
+    }
+    return true
+}
+
+// Events outside process, while the plug-in is not processing: the
+// gain set by the last of them.
+fn params_flush(p: *Plugin, events: *InputEvents, out: *OutputEvents) {
+    unsafe {
+        if events == nil {
+            return
+        }
+        let g = instance(p)
+        for k in 0..events.size(events) {
+            let h = events.get(events, k)
+            if h != nil && h.space_id == core_space && h.kind == event_param_value {
+                let v = ffi.as_ptr[ParamValue](ffi.as_void[EventHeader](h))
+                if v.param_id == gain_param {
+                    g.gain = clamp(v.value)
+                }
+            }
+        }
+    }
+}

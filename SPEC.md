@@ -4816,7 +4816,12 @@ throughout converts to an `extern "c" fn` pointer to a trampoline that
 moves back onto the task's stack and runs the generated function there,
 in the task's context, so a panic inside a callback unwinds the frames
 above it and aborts as usual; a callback cannot park (§6.1), and a
-yield inside one, `time.sleep` of nothing, returns at once. A call
+yield inside one, `time.sleep` of nothing, returns at once. A
+function named where a C function pointer is wanted is a constant,
+the address of its trampoline, so a package-level `@c` struct of them
+is static data, and one under `@export` a table C reads before any
+code of the library has run, as CLAP's `clap_entry` is
+(docs/audio.md, step 4). A call
 from a thread of C's own, outside any task, runs on that thread as a
 guest: on a task-sized stack and in a task context the thread keeps
 for its next call, so that what the call owns is released and a panic

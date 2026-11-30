@@ -56,6 +56,13 @@ func TestAndroidExamples(t *testing.T) {
 				t.Parallel()
 				skipGTKExample(t, name, tg)
 				src, _ := filepath.Abs(filepath.Join("../../examples", name))
+				if name == clapExample {
+					so := filepath.Join(t.TempDir(), "gain.clap")
+					build(t, "-buildmode=c-shared", "-target", tg, "-o", so, clapLibrary(t))
+					checkAndroidELF(t, so, machine, elf.ET_DYN, false)
+					built.Add(1)
+					return
+				}
 				if name == mobileExample {
 					so := filepath.Join(t.TempDir(), "libgreet.so")
 					build(t, "-buildmode=c-shared", "-target", tg, "-o", so, mobileLibrary(t))
