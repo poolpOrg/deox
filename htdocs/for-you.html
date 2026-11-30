@@ -118,6 +118,7 @@ fn half() -&gt; Result[bool, Error] {
 <li>Line, scatter, bar and histogram charts, of slices, a tensor or a frame's columns, written as SVG or PNG and shown in a notebook (<a href="std/plot.html">plot</a>, <a href="docs/plotting.html">docs/plotting.md</a>).</li>
 <li>ODE solvers: RK4, adaptive Dormand–Prince and Radau IIA for stiff systems, the last two as SciPy's, taking its steps 80 to 240 times faster, and over units, a derivative in metres where metres per second are due refused when built (<a href="std/ode.html">ode</a>, <a href="docs/numerics.html">docs/numerics.md</a>).</li>
 <li>Linear algebra: <code>gemm</code>, <code>solve</code>, <code>eigh</code> and <code>eig</code> on tensors, in deox with the same bits everywhere, or on OpenBLAS or Accelerate with <code>deox build -with blas</code>, which <code>Tensor.matmul</code> uses too (<a href="std/linalg.html">linalg</a>, <a href="docs/numerics.html">docs/numerics.md</a>).</li>
+<li>FFTs of any length, complex and real, in <code>f32</code> and <code>f64</code>, over slices or the axes of a tensor, with NumPy's conventions and its three normalizations: as accurate as NumPy's own, the same bits under both backends, and 1.1 to 2.2 times NumPy's time in one dimension (<a href="std/fft.html">fft</a>, <a href="docs/fft.html">docs/fft.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">unit m
 unit s
@@ -125,7 +126,7 @@ unit s
 fn speed(d: f64[m], t: f64[s]) -&gt; f64[m / s] {
     return d / t
 }</pre>
-  <p class="notfit"><b>Not yet:</b> sparse matrices, and BDF for large stiff systems (<a href="docs/numerics.html#open-questions">docs/numerics.md</a>).</p>
+  <p class="notfit"><b>Not yet:</b> sparse solvers and BDF for large stiff systems, though sparse matrices in COO, CSR and CSC are in (<a href="docs/numerics.html#how-it-would-be-built">docs/numerics.md</a>); the discrete cosine and sine transforms, special functions (<a href="https://github.com/poolpOrg/deox/issues/559">#559</a>), and a cache of plans for the n-dimensional FFTs (<a href="docs/fft.html#open-questions">docs/fft.md</a>).</p>
   <p class="back"><a href="personas.html#games">The long version: game, physics and HPC →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -156,18 +157,19 @@ fn big_trades(trades: List[Trade]) -&gt; Result[frame.Frame, Error] {
   <h2 class="h2">Machine-learning engineer</h2>
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
-<li><code>Tensor[T]</code>: n-dimensional arrays with the element type in the type, <code>matmul</code>, element-wise operators, <code>softmax</code> (<a href="std/tensor.html">tensor</a>, <a href="docs/tensors.html">docs/tensors.md</a>).</li>
+<li><code>Tensor[T]</code>: n-dimensional arrays with the element type in the type, <code>matmul</code>, element-wise operators that broadcast as NumPy's do, <code>softmax</code> (<a href="std/tensor.html">tensor</a>, <a href="docs/tensors.html">docs/tensors.md</a>).</li>
 <li>Type parameters bounded by <code>numeric</code>, and <code>match type T</code> to pick a kernel per element type.</li>
 <li>Kernels for <code>f32</code> and <code>f64</code>, <code>Tensor[f16]</code> and <code>Tensor[bf16]</code>, and gradients from a tape in <code>std/tensor/grad</code>.</li>
 <li>A llama model run from its GGUF file, F16 or Q8_0, to the same tokens as llama.cpp, in <code>examples/llama</code>; <code>examples/llamacpp</code> runs one through <code>import "llama.h"</code> (<a href="docs/tensors.html">docs/tensors.md, steps 7 and 8</a>).</li>
 <li>No collector pausing an inference loop, and SIMD vectors.</li>
 <li>GPU kernels written in deox, <code>@kernel</code> functions compiled to SPIR-V and run on a Vulkan device from <code>std/gpu</code>, on macOS through MoltenVK (<a href="docs/gpu.html">docs/gpu.md</a>).</li>
+<li>Tensors on the GPU, and training on it: <code>std/tensor/device</code> runs the element-wise operations, the sums and <code>matmul</code> as kernels, and the gradient tape runs over the device or the processor, to the same loss (<a href="docs/tensors.html#how-it-would-be-built">docs/tensors.md, steps 10 to 12</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/jobs.dx">// The element type is in the type, the shape is a value.
 fn layer(x: tensor.Tensor[f32], w: tensor.Tensor[f32]) -&gt; tensor.Tensor[f32] {
     return x.matmul(w)
 }</pre>
-  <p class="notfit"><b>Not yet a fit</b> for training at scale: shapes do not broadcast, and the GPU is not wired to the tensors. PyTorch and JAX are a different league.</p>
+  <p class="notfit"><b>Not yet a fit</b> for training at scale: a tensor on the device holds <code>f32</code> alone, and no more elements than std/gpu dispatches; <code>exp</code>, <code>log</code> and the softmax go to the host and back (<a href="docs/tensors.html#open-questions">docs/tensors.md, open questions</a>). PyTorch and JAX are a different league.</p>
   <p class="back"><a href="personas.html#who">The long version: Who is deox for →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -220,7 +222,7 @@ fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> SHA-512 on Intel's instructions.</li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you need audited code: nothing is audited yet, though <a href="docs/threat-model.html">the threat model</a> is written for an auditor. Or AES-GCM at OpenSSL's speed: on 512-bit registers, its two passes in one loop, it is 8.0 GB/s at 16 KiB, and OpenSSL is still 3.3 times ahead (<a href="bench/RESULTS.html#2026-11-30-crypto-aes-gcm-stitched">bench/RESULTS.md</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited code: nothing is audited yet, though <a href="docs/threat-model.html">the threat model</a> is written for an auditor. Or AES-GCM at OpenSSL's speed: on 512-bit registers, its two passes in one loop, it is 16.7 GB/s at 16 KiB, and OpenSSL is still 1.3 to 1.6 times ahead (<a href="bench/RESULTS.html#2026-11-30-crypto-aes-gcm-in-registers">bench/RESULTS.md</a>).</p>
   <p class="back"><a href="personas.html#crypto">The long version: cryptographers and security engineers →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 

@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>fft.md</b></nav>
 <main>
 <h1 id="the-fft-a-design-sketch"><a href="#the-fft-a-design-sketch">The FFT: a design sketch</a></h1>
-<p>Status: being built. Steps 1 to 3 of "How it would be built" are
+<p>Status: built. Steps 1 to 4 of "How it would be built" are
 done: <code>std/fft</code> has the transforms of any length, in one dimension
 and over the axes of tensors, with <code>Simd</code> passes and a benchmark
 against NumPy. Each step's <em>Done</em> paragraph says how it is tested. It is written to find out what deoxlang needs so that a physicist or an
@@ -445,8 +445,15 @@ NumPy's time. In several dimensions, split across tasks, it takes
 1.8 times as fast as the scalar ones. FFTW is not installed here,
 and was not downloaded.</p>
 </li>
-<li><strong>The site.</strong> The physics sections of for-you.html and
-personas.html.</li>
+<li>
+<p><strong>The site.</strong> The physics sections of for-you.html and
+personas.html.</p>
+<p><em>Done.</em> for-you.html's physicist has a line on <code>std/fft</code>, and its
+"Not yet" names the DCT and DST, special functions (#559) and a
+cache of plans for the n-dimensional calls; personas.html's game,
+physics and HPC section has a claim with the accuracy and the
+times of step 3.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
