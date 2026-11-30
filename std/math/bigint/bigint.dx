@@ -576,7 +576,6 @@ pub fn (x: Int) div_rem(y: Int) -> (Int, Int) {
     return x.checked_div_rem(y) or panic("bigint: division by zero")
 }
 
-
 /// The remainder of the division that rounds towards zero, as `%` on
 /// the built-in integers: it has the sign of x, so -7 rem 2 is -1.
 /// Panics when y is zero.
