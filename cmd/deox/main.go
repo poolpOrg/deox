@@ -97,9 +97,9 @@ func check(name string, src []byte) *checker.Info {
 	if src == nil {
 		// A package of a standard library source tree is checked
 		// against that tree, whose @builtin declarations are its own.
-		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRootFor(name), Target: tgt}, name)
+		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRootFor(name), Target: tgt, With: withNames}, name)
 	} else {
-		info, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
+		info, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt, With: withNames}, name, src)
 	}
 	printWarnings(info)
 	for _, e := range errs {
@@ -141,6 +141,9 @@ func generate(name string, src []byte) (string, []string) {
 var (
 	tgt     = target.Host()
 	sysroot string
+	// withNames are the names of -with, sorted: the @build(with(...))
+	// conditions they make true choose the files of every package.
+	withNames []string
 	// inPlace is set by deox run: build returns the cached executable
 	// to run instead of writing a copy of it.
 	inPlace bool
@@ -1405,6 +1408,7 @@ func main() {
 		os.Exit(2)
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
+	withNames = flags.with
 	hardening = !flags.noHarden
 	gui = flags.gui
 	if cpuLevel = flags.cpu; cpuLevel != "" {
@@ -1494,7 +1498,7 @@ func main() {
 			os.Exit(2)
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
-			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode,
+			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode, With: withNames,
 			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, SchedStrict: flags.schedStrict, Effects: flags.effects}
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot

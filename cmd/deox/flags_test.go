@@ -24,6 +24,8 @@ func flagSample(t *testing.T, name string) []string {
 		return []string{"-target", "linux/arm64"}
 	case "-sysroot":
 		return []string{"-sysroot", "/sys/root"}
+	case "-with":
+		return []string{"-with", "blas"}
 	case "-cpu":
 		return []string{"-cpu", "x86-64-v3"}
 	case "-coverpkg=":
@@ -163,6 +165,26 @@ func TestFlagOrder(t *testing.T) {
 		f := buildFlags{backend: "c", target: target.Host()}
 		if _, err := parseBuildFlags(tc.cmd, tc.args, &f); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("deox %s %v: error %v, want one containing %q", tc.cmd, tc.args, err, tc.want)
+		}
+	}
+}
+
+// TestWithFlag: -with takes a name or names joined by commas, given
+// once or more, and keeps them sorted and each once; a name that is not
+// one is refused with the form it takes.
+func TestWithFlag(t *testing.T) {
+	f := buildFlags{backend: "c", target: target.Host()}
+	rest, err := parseBuildFlags("build", []string{"-with", "mkl,blas", "-with=blas", "-with", "cuda", "p.dx"}, &f)
+	if err != nil || len(rest) != 1 {
+		t.Fatalf("rest %v, error %v", rest, err)
+	}
+	if got := strings.Join(f.with, ","); got != "blas,cuda,mkl" {
+		t.Errorf("-with gave %q, want blas,cuda,mkl", got)
+	}
+	for _, bad := range []string{"BLAS", "", "a,,b", "1x", "a b"} {
+		f := buildFlags{backend: "c", target: target.Host()}
+		if _, err := parseBuildFlags("build", []string{"-with", bad, "p.dx"}, &f); err == nil || !strings.Contains(err.Error(), "-with takes a name") {
+			t.Errorf("-with %q: error %v", bad, err)
 		}
 	}
 }

@@ -54,6 +54,10 @@ type Options struct {
 	Backend string
 	Clang   string
 
+	// With are the names of -with, which @build(with("NAME")) asks for
+	// (SPEC §8.5).
+	With []string
+
 	// Cover instruments the package under test and reports the share of
 	// its statements the tests ran (SPEC §10). CoverCount counts how often
 	// each block ran instead of whether it did. CoverPkg, when not empty,
@@ -147,7 +151,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		// whose tests ask the system for what it does not have (a file,
 		// a task, a random key) is skipped, saying why, rather than
 		// failed: what it builds is checked, its tests are not run.
-		if _, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Target: opts.Target}, dir); len(errs) > 0 {
+		if _, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Target: opts.Target, With: opts.With}, dir); len(errs) > 0 {
 			if len(errs) == 1 && strings.Contains(errs[0].Msg, "no .dx files in") {
 				fmt.Fprintf(out, "no files for %s in %s\n", opts.Target, dir)
 				return &Result{}, nil
@@ -158,7 +162,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			return nil, fmt.Errorf("%d error(s)", len(errs))
 		}
 	}
-	info, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Test: true, Target: opts.Target}, dir)
+	info, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Test: true, Target: opts.Target, With: opts.With}, dir)
 	if len(errs) > 0 && opts.Target.FreeRuntime() {
 		fmt.Fprintf(out, "no tests run for %s in %s: they need what it does not have (%s)\n", opts.Target, dir, errs[0])
 		return &Result{}, nil

@@ -95,8 +95,14 @@ func TestFileSelectionMatrix(t *testing.T) {
 	}
 }
 
-// evalBuild parses one @build line and evaluates it.
+// evalBuild parses one @build line and evaluates it, with no -with.
 func evalBuild(t *testing.T, tg target.Target, cond string) (bool, *Error) {
+	return evalBuildWith(t, tg, nil, cond)
+}
+
+// evalBuildWith parses one @build line and evaluates it for the names
+// of a build's -with flags.
+func evalBuildWith(t *testing.T, tg target.Target, with []string, cond string) (bool, *Error) {
 	t.Helper()
 	f, err := parser.ParseFile("b.dx", []byte("@build("+cond+")\n\nfn f() {}\n"))
 	if err != nil {
@@ -105,7 +111,7 @@ func evalBuild(t *testing.T, tg target.Target, cond string) (bool, *Error) {
 	if len(f.Attrs) != 1 || f.Attrs[0].Name != "build" || len(f.Attrs[0].Args) != 1 {
 		t.Fatalf("%s: not parsed as a file-level @build", cond)
 	}
-	return EvalBuild(tg, f.Attrs[0].Args[0])
+	return EvalBuild(tg, with, f.Attrs[0].Args[0])
 }
 
 // TestBuildConditionMatrix evaluates build conditions for every known
@@ -178,6 +184,83 @@ func TestBuildConditionMatrix(t *testing.T) {
 			if got, err := evalBuild(t, tg, cond); err != nil || got != want[i] {
 				t.Errorf("%s: @build(%s) = %v (%v), want %v", tg, cond, got, err, want[i])
 			}
+		}
+	}
+}
+
+// TestBuildConditionWith: with("NAME") holds when a -with flag gave the
+// name, alone or with the target's conditions, and a name no flag gave
+// is false, not an error.
+func TestBuildConditionWith(t *testing.T) {
+	linux := target.Target{OS: "linux", Arch: "amd64"}
+	for _, c := range []struct {
+		with []string
+		cond string
+		want bool
+	}{
+		{nil, `with("blas")`, false},
+		{[]string{"blas"}, `with("blas")`, true},
+		{[]string{"blas"}, `!with("blas")`, false},
+		{[]string{"cuda", "blas"}, `with("blas")`, true},
+		{[]string{"cuda"}, `with("blas")`, false},
+		{[]string{"blas"}, `with(r"blas")`, true},
+		{[]string{"blas"}, `os == "linux" && with("blas")`, true},
+		{[]string{"blas"}, `os == "darwin" && with("blas")`, false},
+		{nil, `os == "linux" && !with("blas")`, true},
+		{[]string{"blas"}, `with("blas") || with("mkl")`, true},
+		{[]string{"x86-v4_ok"}, `with("x86-v4_ok")`, true},
+	} {
+		got, err := evalBuildWith(t, linux, c.with, c.cond)
+		if err != nil || got != c.want {
+			t.Errorf("-with %v: @build(%s) = %v (%v), want %v", c.with, c.cond, got, err, c.want)
+		}
+	}
+	for cond, want := range map[string]string{
+		`with()`:                       "with takes one name in a string",
+		`with("a", "b")`:               "with takes one name in a string",
+		`with(blas)`:                   "with takes one name in a string",
+		`with("BLAS")`:                 `"BLAS" is not a name -with can give`,
+		`with("")`:                     `"" is not a name -with can give`,
+		`with("1x")`:                   `"1x" is not a name -with can give`,
+		`with("a b")`:                  `"a b" is not a name -with can give`,
+		`with == "blas"`:               "unknown name with",
+		`with("blas") && os == "linx"`: `unknown operating system "linx"`,
+	} {
+		_, err := evalBuildWith(t, linux, []string{"blas"}, cond)
+		if err == nil {
+			t.Errorf("@build(%s) was accepted", cond)
+		} else if !strings.Contains(err.Msg, want) {
+			t.Errorf("@build(%s): got %q, want it to mention %q", cond, err.Msg, want)
+		}
+	}
+}
+
+// TestWithSelectsPackageFiles checks a package with a file for a build
+// with -with blas and one for a build without: each build sees one
+// definition, the right one.
+func TestWithSelectsPackageFiles(t *testing.T) {
+	dir := writePkg(t, map[string]string{
+		"main.dx":     "fn main() {\n\tprint(how())\n}\n",
+		"blas.dx":     "@build(with(\"blas\"))\n\nfn how() -> string { return \"blas\" }\n",
+		"portable.dx": "@build(!with(\"blas\"))\n\nfn how() -> string { return \"portable\" }\n",
+	})
+	for _, with := range [][]string{nil, {"blas"}, {"other"}} {
+		info, errs := CheckDir(Config{StdRoot: stdRoot, With: with}, dir)
+		if len(errs) > 0 {
+			t.Fatalf("-with %v: %v", with, errs)
+		}
+		want := "portable.dx"
+		if len(with) == 1 && with[0] == "blas" {
+			want = "blas.dx"
+		}
+		found := ""
+		for fn, file := range info.FuncFiles {
+			if fn.Name() == "how" {
+				found += filepath.Base(file)
+			}
+		}
+		if found != want {
+			t.Errorf("-with %v: built %q, want %q", with, found, want)
 		}
 	}
 }

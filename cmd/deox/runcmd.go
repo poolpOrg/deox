@@ -20,7 +20,7 @@ import (
 // the one `deox build` does, fast unless -O says otherwise, so its
 // objects and its executable come from the cache when nothing changed.
 func runCommand(args []string) int {
-	const usageLine = "usage: deox run [-fast|-O] [-j N] [-backend=c|llvm] PATH [ARG...]"
+	const usageLine = "usage: deox run [-fast|-O] [-j N] [-backend=c|llvm] [-with NAME] PATH [ARG...]"
 	flagMode := ""
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		m := ""
@@ -29,6 +29,16 @@ func runCommand(args []string) int {
 			m = "fast"
 		case "-O", "-release":
 			m = "release"
+		}
+		if v, n, ok := flagValue(args, "-with"); ok {
+			names, err := parseWith(v, withNames)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "deox run: %v\n", err)
+				return 2
+			}
+			withNames = names
+			args = args[n:]
+			continue
 		}
 		if v, n, ok := flagValue(args, "-j"); ok {
 			j, err := strconv.Atoi(v)
