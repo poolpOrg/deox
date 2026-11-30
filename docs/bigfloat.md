@@ -1,0 +1,356 @@
+# Arbitrary-precision floats: a design sketch
+
+Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is done, this page; its *Done* paragraph says so. It is written
+to find out what deoxlang needs so that a mathematician can compute
+with floats at any precision and know what each result means, as MPFR
+users do: which bits are right, and how the last one was rounded.
+
+Issue: [#555](https://github.com/poolpOrg/deox/issues/555).
+
+It adds no syntax and no checker rule. `std/math/bigfloat` is library
+code over `bigint.Int`, and it meets the operators through the shapes
+SPEC §3.1 already gives a user type, the `field` marker of
+docs/operators.md and the literals of docs/literals.md.
+
+## Why
+
+deoxlang has exact integers, rationals and decimals, which the site's
+pages for mathematicians list, and floats of 16 to 64 bits. That
+leaves out the computation in between: more digits than a double, of
+numbers that are not rational.
+
+- **Checking a double.** An algorithm in `f64` is tested by running it
+  again at 200 bits and comparing. Today that needs a second
+  implementation in Python with mpmath.
+- **Constants and series.** A thousand digits of π, ζ(3) or a
+  continued fraction's limit, a minimax polynomial for a new `f32`
+  function, an identity found by PSLQ: each wants hundreds of bits and
+  the guarantee that they are right.
+- **Rounding that is said.** Interval arithmetic and a proof that a
+  bound holds both need each operation rounded down or up on demand,
+  with the result's error known to be under one unit in the last place.
+- **The double's own functions.** A correctly rounded `f64` `exp`
+  is found by evaluating at about 120 bits and rounding once. That is
+  what CORE-MATH and CRlibm do.
+
+## How other languages do it
+
+- **MPFR** (C), the reference. Each `mpfr_t` has its own precision in
+  bits, set when it is initialised. Each operation names a destination,
+  whose precision the result is rounded to, and a rounding mode, one of
+  five. It returns a ternary value: the sign of the rounded result
+  minus the exact one. Every function is correctly rounded in every
+  mode, by Ziv's strategy. The exponent range is set per program,
+  ±(2⁶² − 1) at most. There are no subnormals unless asked for.
+- **Python.** mpmath keeps a precision in a global context,
+  `mp.prec = 200` or `mp.dps = 60`, and every `mpf` operation rounds to
+  it. Functions are accurate but not all correctly rounded. The
+  `decimal` module is the same design in base 10: a thread-local
+  context of precision and rounding. gmpy2 wraps MPFR behind a context
+  like `decimal`'s.
+- **Go.** `math/big.Float` has a precision and a rounding mode in each
+  value. `z.Add(x, y)` rounds to `z`'s precision, or to the larger of
+  `x`'s and `y`'s when `z` has none. Arithmetic and `Sqrt` are correctly
+  rounded. There is no `Exp` or `Log`.
+- **Julia.** `BigFloat` wraps MPFR, with the precision in a global
+  setting, `setprecision(256)`, and `setprecision(256) do ... end` for
+  a block. Values keep the precision they were made at.
+- **Rust.** `rug::Float` wraps MPFR with a precision per value, and
+  `astro-float` is pure Rust with a precision passed to each
+  operation.
+- **Mathematica and PARI/GP** track precision through each operation,
+  as significance arithmetic. That is a different promise: an estimate
+  of what is right, not a correct rounding.
+
+What carries over: MPFR's promise, since it is the one a reference can
+check bit for bit, and its rounding modes, its ternary result and its
+special values. What does not: a global or thread-local context. That
+is state no signature shows, so a function's result would depend on
+more than its arguments. Go's precision per value, with the larger of
+two taken, is left out as well: see "Precision" below.
+
+## The design
+
+One package, `std/math/bigfloat`, written in deoxlang over
+`bigint.Int`, with no compiler change.
+
+### Precision
+
+The precision is a type parameter, a number of bits:
+
+```
+pub struct Float[P: size] {
+    kind: Kind           // Zero, Finite, Inf or NaN
+    neg: bool            // the sign, of a zero and an infinity too
+    exp: i64             // the value is 0.m × 2^exp, for a Finite one
+    mant: bigint.Int     // exactly P bits, the top one set
+}
+```
+
+`Float[53]` has the significand of an `f64`, `Float[113]` that of a
+binary128, and `Float[256]` is what most mathematicians mean by "more
+digits". P counts the bits of the significand, as MPFR's precision
+does, from 1 to 2³¹ − 1. Its exponent range is MPFR's largest,
+±(2⁶² − 1), so that overflow is a matter of very large numbers and not
+of a format.
+
+Three designs were weighed: a precision per type, per value, or per
+context. A precision per type is the one that suits the operators:
+
+- **`a + b` has one precision.** Two operands of one type round to it,
+  and a `Float[256]` and a `Float[512]` added are mismatched types, as
+  an `f32` and an `f64` are. With a precision per value, Go's rule,
+  the result takes the larger. Then a value computed at 53 bits and
+  used beside one at 1000 gives a 1000-bit result of which 53 bits are
+  right, and nothing says so.
+- **A literal knows its precision.** `x * 0.1` converts `0.1` through
+  `Float[P].from_literal`, generic over `P` (docs/rational-complex.md,
+  step 6), so it is the nearest `Float[P]` to a tenth. With a
+  precision per value, a literal has no value to take its precision
+  from, and a fixed literal precision is wrong for any value past it.
+- **No hidden state.** A precision per context makes `f(x)` depend
+  on a setting made elsewhere, often in another module. It is also the
+  bug mpmath's users meet most: a function that raises `mp.dps` and
+  returns without lowering it.
+
+What a precision per type costs is a precision chosen at run time:
+"print π to the number of digits on the command line". The
+functions in step 3 need one too, since Ziv's strategy raises the
+precision until the rounding is decided. The package keeps a core whose
+precision is an argument, which `Float[P]` calls with `P`. Whether that
+core is public is an open question.
+
+A change of precision is a call:
+
+- `bigfloat.at[Q](x: Float[P]) -> Float[Q]` rounds to nearest, ties to
+  even. It is exact when Q ≥ P.
+- `bigfloat.at_round[Q](x, mode) -> (Float[Q], int)` rounds in a mode
+  and returns the ternary value.
+
+### Rounding
+
+```
+pub enum Rounding {
+    HalfEven    // to nearest, a tie to the even significand (MPFR_RNDN)
+    HalfUp      // to nearest, a tie away from zero (MPFR_RNDNA)
+    Down        // towards zero (MPFR_RNDZ)
+    Up          // away from zero (MPFR_RNDA)
+    Ceiling     // towards +∞ (MPFR_RNDU)
+    Floor       // towards −∞ (MPFR_RNDD)
+}
+```
+
+The names and meanings are those of `decimal.Rounding`, so code moves
+from one package to the other unchanged. The type is the package's own,
+so that bigfloat does not import decimal.
+
+The operators round to nearest, ties to even, the default of IEEE 754
+and of every float in deoxlang. Each operation also has a method that
+takes a mode and returns the ternary value, the sign of the rounded
+result minus the exact one:
+
+```
+let (lo, _) = a.div_round(b, Rounding.Floor)
+let (hi, _) = a.div_round(b, Rounding.Ceiling)   // a / b is in [lo, hi]
+let (q, t) = a.div_round(b, Rounding.HalfEven)   // t == 0: q is exact
+```
+
+### Values
+
+`Float[P]` has the values of MPFR: signed zeros, signed infinities,
+NaN, and the finite numbers. There are no subnormals: a value too
+small for the exponent range rounds to zero or to the smallest
+magnitude, as the mode says. Special values follow IEEE 754's rules
+as MPFR applies them, so that the vectors in step 2 can be compared
+bit for bit:
+
+- `1 / 0` is `+∞`, and `0 / 0`, `∞ − ∞` and `sqrt(−1)` are NaN;
+- `x − x` is `+0`, or `−0` when rounding to `Floor`;
+- `sqrt(−0)` is `−0`.
+
+NaN carries no sign or payload that a program can see. Nothing panics
+on any input but the conversions that say they do.
+
+### Operators and bounds
+
+In the shapes of SPEC §3.1, so the operators work as they do for
+`rational.Rational`:
+
+- `add`, `sub`, `mul`, `div` and `neg` give `+`, `-`, `*`, `/` and
+  unary `-`. Each is correctly rounded to nearest at P bits.
+- `fn Float[P].zero()` and `fn Float[P].one()`, so `Float[P]` is a
+  `field` (docs/operators.md, step 6). A Gaussian elimination written
+  once over `field` runs over it unchanged.
+- `pow(n: u64)` gives `**`, correctly rounded as one operation, not as
+  the rounded product of rounded products.
+- `equals()` gives `==` as IEEE's: NaN is not equal to itself, and
+  `−0 == +0`.
+- `compare()` gives `<` and its kin. A comparison involving NaN is an
+  open question.
+- `hash()`, equal for `−0` and `+0`.
+
+`Float[P]` is not `numeric` or `float`. Those markers are the
+built-in types and types declared over them (SPEC §11.1), and the
+generic functions of std/math, which are written for `f64`, would be
+wrong at any other precision. There is no `scale`: as for
+`Rational`, a literal beside a value is converted by `from_literal`,
+and `x * 2` is `mul`. A variable of another number type is refused,
+the implicit conversion SPEC §3 refuses. `x * bigfloat.from_int(n)`
+says what happens.
+
+### Literals and conversions
+
+- `fn Float[P].from_literal(lit: literal.Rational) -> Result[Float[P],
+  Error]`. A literal is any numeric constant, rounded once to nearest
+  at P bits when the program is built. So `let t: Float[256] = 1/3` is
+  the correctly rounded third, `0.1` the nearest `Float[256]` to a
+  tenth, and through docs/literals.md's step 5 `x * 0.1`, `1 - x` and
+  `x == 0` convert the literal at the precision of `x`. It cannot
+  fail: a constant is finite and within the exponent range.
+- `from_f64(x: f64) -> Float[P]`, exact when P ≥ 53, NaN, infinities
+  and `−0` included; `from_f64_round(x, mode)` for a smaller P.
+- `to_f64()`, correctly rounded, ties to even, a subnormal rounded once
+  at its own precision and not twice. `to_f64_round(mode)` returns the
+  ternary value.
+- `from_int`, `from_bigint(n: bigint.Int)` and
+  `from_rational(r: rational.Rational)`, each rounded once.
+- `to_bigint(mode) -> Option[bigint.Int]` and `to_rational() ->
+  Option[rational.Rational]`, the second exact. Both give `None` for a
+  NaN or an infinity.
+- `parse(s: string) -> Result[Float[P], Error]`, correctly rounded to
+  nearest, and `parse_round(s, mode)`. It reads decimal, `"1.25e-7"`,
+  hexadecimal, `"0x1.8p3"`, which is exact, and `"inf"`, `"-inf"` and
+  `"nan"`, as `strings.parse_float` does.
+- `format()` writes the shortest decimal text that `parse` reads back
+  to the same `Float[P]`, as `{x}` does for an `f64`. So `format` and
+  `parse` round-trip at every precision.
+- `format_sci(digits: u32, mode)` and `format_fixed(digits: u32,
+  mode)`, correctly rounded in the mode. `format_hex()` is exact.
+- `bits()` returns P, and `exponent()`, `is_nan()`, `is_inf()`,
+  `is_zero()`, `is_finite()`, `sign()` and `signbit()` the parts.
+
+### What "correctly rounded" promises
+
+For a function `f` and a `Float[P]` argument `x`, the result is the
+value of `f(x)` computed exactly, then rounded once to P bits in the
+mode asked for: the operators to nearest, ties to even, and the
+`_round` methods in the mode they take. The ternary value is exact.
+Precisely, function by function:
+
+| Function | Step | Promise |
+|---|---|---|
+| `+ - * /`, `fma`, `sqrt`, `pow(n: u64)` | 2 | correctly rounded in every mode; exact when the result fits |
+| `parse`, `from_*`, `at`, `to_f64` | 2 | correctly rounded in every mode |
+| `format` | 2 | the shortest text that `parse` reads back exactly |
+| `format_sci`, `format_fixed` | 2 | the decimal digits correctly rounded in the mode |
+| `exp`, `log`, `pow(x, y)` | 3 | correctly rounded in every mode, the exact cases detected first |
+| `sin`, `cos`, `tan`, `atan` | 3 | correctly rounded in every mode, at any argument, with the reduction done at the argument's size |
+| `pi`, `e`, `ln2` | 3 | correctly rounded in every mode |
+
+Ziv's strategy computes `f(x)` at P plus some guard bits with an error
+bound, checks that every value within the bound rounds to the same
+result, and if not, computes again at twice the guard bits. It ends for
+every argument. The exact cases end it first: `exp(0)`, `log(1)`,
+`sin(0)` and an exact `pow` such as `pow(4, 0.5)`. Every other value of
+these functions at a nonzero dyadic number is transcendental, by
+Lindemann–Weierstrass, so it is never a tie and never on a rounding
+boundary. What has no bound is the time, as in MPFR: an argument whose
+value lies very near a boundary needs many guard bits. That is rare,
+and the test vectors seek such arguments out.
+
+The constants are generic functions, `bigfloat.pi[256]()`, computed
+once per precision a program uses and kept.
+
+## Errors
+
+```
+bigfloat: not a number at byte 3; write 1.25, -7e-3, 0x1.8p3, inf or nan
+bigfloat: the precision is 0 bits; a Float[P] has P from 1 to 2147483647
+bigfloat: NaN has no integer value
+```
+
+`Error` has `Syntax(at)` and `NotFinite`, with `message()`.
+
+## Alternatives not taken
+
+- **A precision per value**, Go's and MPFR's. It is the most flexible,
+  but an operator has no destination to name a precision. Go takes the
+  larger of the two operands' precisions, which hides a value that is
+  less precise than its type looks. A literal has no precision to
+  take.
+- **A context**, mpmath's, Python `decimal`'s and Julia's. It is short
+  to write, but it is hidden state that every function reads, and the
+  library has no task-local storage to keep it in.
+- **Wrapping MPFR.** It would give step 3 for free and be fast. But it
+  would put GMP and MPFR, both LGPL, under every program that uses the
+  package, and they are not available on a freestanding or Wasm
+  target. A pure deoxlang package is also what tests the language: the
+  same bigint routines, generics over a size, and literals at compile
+  time. MPFR stays the reference the tests compare against.
+- **Base 10**, as Python's `decimal`. `decimal.Decimal` already covers
+  exact decimal arithmetic. A float in base 2 is the one that agrees
+  with `f64` and that the literature on correct rounding is about.
+
+## How it would be built
+
+Each step stands alone, with its own test, run under both backends.
+
+1. **The sketch:** this document.
+
+   *Done.* This page.
+
+2. **Arithmetic.** `std/math/bigfloat` with `Float[P]`, `Rounding`,
+   `Error`, the special values, `add`, `sub`, `mul`, `div`, `neg`,
+   `fma`, `sqrt`, `pow(n: u64)` and their `_round` forms, `zero` and
+   `one`, `at` and `at_round`, the conversions, `from_literal`,
+   `parse`, `format`, `format_sci`, `format_fixed` and `format_hex`.
+   Reference data comes from `scripts/mpfr_vectors.c`, a checked-in C
+   program built against the system's MPFR, which prints the MPFR and
+   GMP versions it ran with at the top of what it writes:
+   std/math/bigfloat/testdata/arith.txt. Each line holds an operation,
+   a precision, a mode, operands in hexadecimal and the result and
+   ternary value. Operands are drawn from xorshift64 with a fixed seed,
+   at precisions 1, 2, 24, 53, 64, 113, 128, 256, 1000 and 4096 and
+   some drawn between, in all six modes (`HalfUp` through MPFR's
+   `mpfr_round_nearest_away`). They include ties, cancellations, the
+   special values, and the exponent range's ends. The test compares
+   each result bit for bit, and the ternary value. `format` and
+   `parse` round-trip over the same operands. `from_literal` is tested
+   by literals written in a test against `parse` of their text, and a
+   Gaussian elimination over `field` runs over `Float[256]`.
+3. **Functions.** `exp`, `log`, `pow(x, y)`, `sin`, `cos`, `tan` and
+   `atan`, with their `_round` forms, by Ziv's strategy over the core
+   whose precision is an argument, and `pi`, `e` and `ln2`. The same
+   generator writes std/math/bigfloat/testdata/functions.txt: drawn
+   arguments, arguments of every size for the trigonometric reduction
+   (up to 2¹⁰⁰⁰), the exact cases of `pow`, and the hard cases of
+   CRlibm's and CORE-MATH's tables for `f64` evaluated at 53 bits. The
+   test compares bit for bit. The constants are compared with MPFR's
+   at each precision up to 10⁵ bits.
+4. **The site.** The maths sections of htdocs/for-you.html and
+   htdocs/personas.html say what the package gives, and what it
+   leaves out: special functions are #559.
+
+## Open questions
+
+- **A comparison with NaN.** `<` on an `f64` NaN is false. A user
+  type's `compare()` returns an `int`, with no room for "unordered".
+  Either `compare()` panics on a NaN, with a `total_compare()` for
+  sorting, or it orders NaN above `+∞`, as IEEE's `totalOrder` does,
+  and then `−0 < +0` disagrees with `==`. Step 2 decides; panicking is
+  the safer default.
+- **A public run-time precision.** The core under `Float[P]` takes the
+  precision as an argument. Exposing it as a second type, with methods
+  only and no operators, would serve a precision read at run time. It
+  is left private until a program asks.
+- **A precision out of range.** `Float[0]` should be refused when the
+  program is built. The checker has no assertion on a size parameter,
+  so until it has one, the first operation panics with the message
+  above.
+- **Speed.** Multiplication is `bigint.Int`'s. At thousands of bits,
+  MPFR is fast because GMP's multiplication is subquadratic.
+  Step 2 measures `mul` and `div` at 256, 4096 and 65536 bits against
+  MPFR, and says the ratio in its *Done* paragraph.
+- **Units.** `Float[P]` carries no unit. Whether a user type may take
+  one, as `f64[U]` does, is a question for docs/units.md.

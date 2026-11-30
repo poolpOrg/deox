@@ -116,7 +116,7 @@ fn half() -&gt; Result[bool, Error] {
 <li><code>Simd[f64, 4]</code> vectors, <code>f16</code>, and <code>m[i, j]</code> on your matrix type (<a href="docs/simd.html">docs/simd.md</a>, <a href="docs/f16.html">docs/f16.md</a>).</li>
 <li>Complex numbers and n-dimensional arrays (<a href="std/math.complex.html">math/complex</a>, <a href="std/tensor.html">tensor</a>).</li>
 <li>Line, scatter, bar and histogram charts, of slices, a tensor or a frame's columns, written as SVG or PNG and shown in a notebook (<a href="std/plot.html">plot</a>, <a href="docs/plotting.html">docs/plotting.md</a>).</li>
-<li>ODE solvers: RK4, adaptive Dormand–Prince and Radau IIA for stiff systems, the last two as SciPy's, and over units, a derivative in metres where metres per second are due refused when built (<a href="std/ode.html">ode</a>, <a href="docs/numerics.html">docs/numerics.md</a>).</li>
+<li>ODE solvers: RK4, adaptive Dormand–Prince and Radau IIA for stiff systems, the last two as SciPy's, taking its steps 80 to 240 times faster, and over units, a derivative in metres where metres per second are due refused when built (<a href="std/ode.html">ode</a>, <a href="docs/numerics.html">docs/numerics.md</a>).</li>
 <li>Linear algebra: <code>gemm</code>, <code>solve</code>, <code>eigh</code> and <code>eig</code> on tensors, in deox with the same bits everywhere, or on OpenBLAS or Accelerate with <code>deox build -with blas</code>, which <code>Tensor.matmul</code> uses too (<a href="std/linalg.html">linalg</a>, <a href="docs/numerics.html">docs/numerics.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">unit m
@@ -307,7 +307,10 @@ fn dot(xs: []f32, ys: []f32) -&gt; f32 {
   <ul class="road">
 <li><code>@realtime</code> on the audio callback: the checker proves, through every call, that it allocates nothing, cannot trap, never parks, takes no lock, moves no shared count and makes no system call (<a href="docs/effects.html">docs/effects.md</a>).</li>
 <li>Floats never trap, and are not fused behind your back (<a href="SPEC.html#43-arithmetic">SPEC §4.3</a>).</li>
-<li><code>Simd</code> vectors, <code>f16</code>, and a C callback from your audio API that runs deox code.</li>
+<li>Sound in and out through the system's own API, ALSA on Linux and CoreAudio on macOS: a stream takes a state whose <code>render</code> is <code>@realtime</code> in the interface, so the checker holds your callback to it, and a <code>Param</code> and a lock-free ring talk to the rest of the program (<a href="std/audio.html">audio</a>, <a href="docs/audio.html">docs/audio.md</a>).</li>
+<li>Bounded time: under <code>@realtime</code> a <code>for</code> over a range or a slice is accepted, and a <code>while</code> needs <code>@bound(n)</code>, its most rounds, or is refused, as is recursion (<a href="docs/effects.html#bounded-time">docs/effects.md</a>).</li>
+<li>A CLAP plug-in in deox: a gain built with <code>-buildmode=c-shared</code>, its <code>process</code> checked as <code>@realtime</code> and loaded by a test host in C (<a href="examples/clap/gain.dx.html">examples/clap</a>).</li>
+<li><code>Simd</code> vectors and <code>f16</code>.</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/jobs.dx">@realtime
 fn (f: mut Biquad) run(buf: mut []f32) {
@@ -319,7 +322,7 @@ fn (f: mut Biquad) run(buf: mut []f32) {
         buf[i] = y
     }
 }</pre>
-  <p class="notfit"><b>Not yet:</b> no audio I/O or plug-in format in the standard library; you bind PortAudio, CoreAudio or JACK through their C headers.</p>
+  <p class="notfit"><b>Not yet:</b> WASAPI on Windows, and Android, where a stream is <code>Unsupported</code> until AAudio is written; PipeWire's and JACK's own APIs are bound through their C headers (<a href="docs/audio.html#open-questions">docs/audio.md, open questions</a>).</p>
   <p class="back"><a href="personas.html#games">The long version: game, physics and HPC →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 

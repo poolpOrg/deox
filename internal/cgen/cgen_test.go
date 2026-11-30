@@ -1375,9 +1375,9 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:      "tensorshape.dx",
-			wantOut:   "[2, 2] 7.5\n[[  3   3]\n [7.5 7.5]]\n",
+			wantOut:   "[2, 2] 7.5\n[[  3   3]\n [7.5 7.5]]\n[[2 3 4]\n [5 6 7]]\n",
 			wantExit:  -1,
-			wantPanic: "tensor shapes [2, 3] and [3] differ, and + wants one shape; to add a row to every row, write x.add_rows(b) or x + b.expand([2, 3])",
+			wantPanic: "+ of [2, 3] and [2]: the last axes are 3 and 2, and neither is 1; to apply it along the first axis, reshape the second to [2, 1]",
 		},
 		{
 			file:    "unrollnest.dx",

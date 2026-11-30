@@ -188,15 +188,10 @@ fn same(a: Tensor[int], b: Tensor[int]) -> bool {
 }
 
 @test fn messages() {
-    eqs(same_message("+", [
-        2,
-        3,
-    ], [3]), "tensor shapes [2, 3] and [3] differ, and + wants one shape; to add a row to every row, write x.add_rows(b) or x + b.expand([2, 3])")
-    eqs(same_message("-", [
-        2,
-        3,
-    ], [3]), "tensor shapes [2, 3] and [3] differ, and - wants one shape; to apply a row to every row, write x - b.expand([2, 3])")
-    eqs(same_message("*", [2, 3], [3, 2]), "tensor shapes [2, 3] and [3, 2] differ, and * wants one shape")
+    eqs(broadcast_message("+", [2, 3], [2]), "+ of [2, 3] and [2]: the last axes are 3 and 2, and neither is 1; to apply it along the first axis, reshape the second to [2, 1]")
+    eqs(broadcast_message("*", [4, 2, 5], [3, 5]), "* of [4, 2, 5] and [3, 5]: the axes 2 from the end are 2 and 3, and neither is 1")
+    eqs(into_message("add_from", [3], [2, 3]), "add_from of [2, 3] into [3]: they broadcast to a larger shape than the tensor written, which in place cannot grow; write a = a + b")
+    eqs(into_message("mul_from", [2, 3], [4]), "mul_from of [2, 3] and [4]: the last axes are 3 and 4, and neither is 1")
     eqs(matmul_message([2, 3], [2, 3]) or "", "matmul of [2, 3] by [2, 3]: the inner sizes 3 and 2 differ; did you mean a.matmul(b.transpose())?")
     eqs(matmul_message([3, 2], [3, 4]) or "", "matmul of [3, 2] by [3, 4]: the inner sizes 2 and 3 differ; did you mean a.transpose().matmul(b)?")
     eqs(matmul_message([2, 3], [4]) or "", "matmul of [2, 3] by [4]: the inner sizes 3 and 4 differ")

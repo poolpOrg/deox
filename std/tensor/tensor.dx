@@ -361,44 +361,49 @@ pub fn (t: Tensor[T]) to[U: numeric]() -> Tensor[U] {
 
 // --- Arithmetic -----------------------------------------------------
 
-/// a + b, element by element. Panics when the shapes differ.
+/// a + b, element by element, the shapes broadcast by NumPy's rule
+/// (broadcast_shape): a [2, 3] and a [3] add the row to each row.
+/// Panics when the shapes do not broadcast.
 pub fn (a: Tensor[T]) add(b: Tensor[T]) -> Tensor[T] {
-    check_same("+", a.dims[..], b.dims[..])
+    if !same_shape(a.dims[..], b.dims[..]) { return a.zip("+", b, 0) }
     let mut elems = List[T].with_capacity(a.elems.len())
     for i in 0..a.elems.len() { elems.push(a.elems[i] + b.elems[i]) }
     return Tensor[T]{ dims: a.dims.copy(), elems: elems }
 }
 
-/// a - b, element by element. Panics when the shapes differ.
+/// a - b, element by element, the shapes broadcast as add's. Panics
+/// when the shapes do not broadcast.
 pub fn (a: Tensor[T]) sub(b: Tensor[T]) -> Tensor[T] {
-    check_same("-", a.dims[..], b.dims[..])
+    if !same_shape(a.dims[..], b.dims[..]) { return a.zip("-", b, 1) }
     let mut elems = List[T].with_capacity(a.elems.len())
     for i in 0..a.elems.len() { elems.push(a.elems[i] - b.elems[i]) }
     return Tensor[T]{ dims: a.dims.copy(), elems: elems }
 }
 
-/// a * b, element by element; the product of matrices is matmul.
-/// Panics when the shapes differ.
+/// a * b, element by element, the shapes broadcast as add's; the
+/// product of matrices is matmul. Panics when the shapes do not
+/// broadcast.
 pub fn (a: Tensor[T]) mul(b: Tensor[T]) -> Tensor[T] {
-    check_same("*", a.dims[..], b.dims[..])
+    if !same_shape(a.dims[..], b.dims[..]) { return a.zip("*", b, 2) }
     let mut elems = List[T].with_capacity(a.elems.len())
     for i in 0..a.elems.len() { elems.push(a.elems[i] * b.elems[i]) }
     return Tensor[T]{ dims: a.dims.copy(), elems: elems }
 }
 
-/// a / b, element by element. Panics when the shapes differ, and on an
-/// integer division by zero.
+/// a / b, element by element, the shapes broadcast as add's. Panics
+/// when the shapes do not broadcast, and on an integer division by zero.
 pub fn (a: Tensor[T]) div(b: Tensor[T]) -> Tensor[T] {
-    check_same("/", a.dims[..], b.dims[..])
+    if !same_shape(a.dims[..], b.dims[..]) { return a.zip("/", b, 3) }
     let mut elems = List[T].with_capacity(a.elems.len())
     for i in 0..a.elems.len() { elems.push(a.elems[i] / b.elems[i]) }
     return Tensor[T]{ dims: a.dims.copy(), elems: elems }
 }
 
-/// -a, each element negated.
+/// -a, each element negated: a float's sign flipped, so that -0 is
+/// the negation of 0, as IEEE 754 and NumPy have it.
 pub fn (a: Tensor[T]) neg() -> Tensor[T] {
     let mut elems = List[T].with_capacity(a.elems.len())
-    for x in a.elems { elems.push(T() - x) }
+    for x in a.elems { elems.push(-x) }
     return Tensor[T]{ dims: a.dims.copy(), elems: elems }
 }
 
@@ -416,25 +421,220 @@ pub fn (a: Tensor[T]) unscale(k: T) -> Tensor[T] {
     return Tensor[T]{ dims: a.dims.copy(), elems: elems }
 }
 
-/// Adds b to a in place, element by element, allocating nothing.
-/// Panics when the shapes differ.
+/// Adds b to a in place, element by element, allocating nothing. b is
+/// broadcast to a's shape, which does not grow: panics when the shapes
+/// do not broadcast, or when they broadcast to a larger shape than a's.
 pub fn (a: mut Tensor[T]) add_from(b: Tensor[T]) {
-    check_same("add_from", a.dims[..], b.dims[..])
-    for i in 0..a.elems.len() { a.elems[i] = a.elems[i] + b.elems[i] }
+    if same_shape(a.dims[..], b.dims[..]) {
+        for i in 0..a.elems.len() { a.elems[i] = a.elems[i] + b.elems[i] }
+        return
+    }
+    a.zip_into("add_from", b, 0)
 }
 
-/// Subtracts b from a in place, element by element. Panics when the
-/// shapes differ.
+/// Subtracts b from a in place, element by element, b broadcast to a's
+/// shape as add_from's.
 pub fn (a: mut Tensor[T]) sub_from(b: Tensor[T]) {
-    check_same("sub_from", a.dims[..], b.dims[..])
-    for i in 0..a.elems.len() { a.elems[i] = a.elems[i] - b.elems[i] }
+    if same_shape(a.dims[..], b.dims[..]) {
+        for i in 0..a.elems.len() { a.elems[i] = a.elems[i] - b.elems[i] }
+        return
+    }
+    a.zip_into("sub_from", b, 1)
 }
 
-/// Multiplies a by b in place, element by element. Panics when the
-/// shapes differ.
+/// Multiplies a by b in place, element by element, b broadcast to a's
+/// shape as add_from's.
 pub fn (a: mut Tensor[T]) mul_from(b: Tensor[T]) {
-    check_same("mul_from", a.dims[..], b.dims[..])
-    for i in 0..a.elems.len() { a.elems[i] = a.elems[i] * b.elems[i] }
+    if same_shape(a.dims[..], b.dims[..]) {
+        for i in 0..a.elems.len() { a.elems[i] = a.elems[i] * b.elems[i] }
+        return
+    }
+    a.zip_into("mul_from", b, 2)
+}
+
+// --- Broadcasting ---------------------------------------------------
+//
+// NumPy's rule (docs/tensors.md, "Broadcasting"): the shapes matched
+// from their last axes, a shorter one taken as having axes of 1 in
+// front, each pair equal or one of them 1. An operand is read with a
+// stride of 0 along each axis where it has 1 and the result more. The
+// result is walked a row at a time over its last axis, the offset of
+// each operand's row computed from the row's number, so that nothing
+// is allocated but the result.
+
+/// The shape a and b broadcast to by NumPy's rule, None when they do
+/// not: [2, 3] and [3] give [2, 3], [3] and [3, 1] give [3, 3], [0, 3]
+/// and [1, 3] give [0, 3], and [2, 3] and [2] give None.
+pub fn broadcast_shape(a: []size, b: []size) -> Option[List[size]] {
+    let r = if a.len() > b.len() { a.len() } else { b.len() }
+    let mut out = List[size].with_capacity(r)
+    for i in 0..r {
+        let x = axis_from_end(a, r - i)
+        let y = axis_from_end(b, r - i)
+        if x == y || y == 1 {
+            out.push(x)
+        } else if x == 1 {
+            out.push(y)
+        } else {
+            return None
+        }
+    }
+    return Some(out)
+}
+
+/// Whether two shapes are equal, axis by axis.
+pub fn same_shape(a: []size, b: []size) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    return true
+}
+
+/// The sums of t over the axes it has beyond shape, and over each axis
+/// where shape has 1 and t more, in a tensor of that shape: what
+/// undoes a broadcast of shape to t's, as the gradient of a broadcast
+/// operand is summed back (docs/tensors.md, "Gradients"). The elements
+/// are summed in t's order. Panics when shape does not broadcast to
+/// t's shape.
+///
+/// Example:
+///     let t = tensor.from[int]([1, 2, 3, 4, 5, 6], [2, 3])
+///     assert(t.sum_to([3]) == tensor.from[int]([5, 7, 9], [3]), "the columns")
+///     assert(t.sum_to([2, 1]) == tensor.from[int]([6, 15], [2, 1]), "the rows")
+pub fn (t: Tensor[T]) sum_to(shape: []size) -> Tensor[T] {
+    if same_shape(t.dims[..], shape) {
+        return t.copy()
+    }
+    if !fits(shape, t.dims[..]) {
+        panic(f"sum_to of {shape_string(t.dims[..])} to {shape_string(shape)}: the target must broadcast to the tensor's shape, matched from the last axis, each axis the tensor's or 1")
+    }
+    let n = count(shape)
+    let mut elems = List[T].with_capacity(n)
+    for _ in 0..n { elems.push(T()) }
+    let total = t.elems.len()
+    if total > 0 {
+        let r = t.dims.len()
+        let last = t.dims[r - 1]
+        let step = last_step(shape)
+        let mut i: size = 0
+        for row in 0..total / last {
+            let k = row_offset(t.dims[..], shape, row)
+            for j in 0..last {
+                elems[k + j * step] = elems[k + j * step] + t.elems[i]
+                i += 1
+            }
+        }
+    }
+    return Tensor[T]{ dims: to_list(shape), elems: elems }
+}
+
+// The element-wise operation code applies, 0 to 3 for + - * /.
+fn apply[T: numeric](code: u8, x: T, y: T) -> T {
+    match code {
+        0 => return x + y
+        1 => return x - y
+        2 => return x * y
+        _ => return x / y
+    }
+}
+
+// a op b over shapes that differ, broadcast.
+fn (a: Tensor[T]) zip(op: string, b: Tensor[T], code: u8) -> Tensor[T] {
+    let dims = match broadcast_shape(a.dims[..], b.dims[..]) {
+        Some(d) => d
+        None    => panic(broadcast_message(op, a.dims[..], b.dims[..]))
+    }
+    let n = count(dims[..])
+    let mut elems = List[T].with_capacity(n)
+    let r = dims.len()
+    if r == 0 {
+        elems.push(apply(code, a.elems[0], b.elems[0]))
+    } else if n > 0 {
+        let last = dims[r - 1]
+        let sa = last_step(a.dims[..])
+        let sb = last_step(b.dims[..])
+        for row in 0..n / last {
+            let ka = row_offset(dims[..], a.dims[..], row)
+            let kb = row_offset(dims[..], b.dims[..], row)
+            for j in 0..last {
+                elems.push(apply(code, a.elems[ka + j * sa], b.elems[kb + j * sb]))
+            }
+        }
+    }
+    return Tensor[T]{ dims: dims, elems: elems }
+}
+
+// a op= b, b broadcast to a's shape.
+fn (a: mut Tensor[T]) zip_into(op: string, b: Tensor[T], code: u8) {
+    if !fits(b.dims[..], a.dims[..]) {
+        panic(into_message(op, a.dims[..], b.dims[..]))
+    }
+    let n = a.elems.len()
+    if n == 0 {
+        return
+    }
+    let r = a.dims.len()
+    let last = a.dims[r - 1]
+    let sb = last_step(b.dims[..])
+    let mut i: size = 0
+    for row in 0..n / last {
+        let kb = row_offset(a.dims[..], b.dims[..], row)
+        for j in 0..last {
+            a.elems[i] = apply(code, a.elems[i], b.elems[kb + j * sb])
+            i += 1
+        }
+    }
+}
+
+// The size of the axis k places from the end of shape, the last at 1:
+// a shorter shape has axes of 1 in front.
+fn axis_from_end(shape: []size, k: size) -> size {
+    if k > shape.len() { return 1 }
+    return shape[shape.len() - k]
+}
+
+// Whether s broadcasts to out without growing it.
+fn fits(s: []size, out: []size) -> bool {
+    if s.len() > out.len() { return false }
+    for k in 1..s.len() + 1 {
+        let x = s[s.len() - k]
+        if x != 1 && x != out[out.len() - k] { return false }
+    }
+    return true
+}
+
+// The stride along the last axis of an operand of shape s, broadcast:
+// 0 where it has 1 or no axis at all.
+fn last_step(s: []size) -> size {
+    if s.len() == 0 || s[s.len() - 1] == 1 { return 0 }
+    return 1
+}
+
+// The offset in an operand of shape s, broadcast to out, of the first
+// element of row number row of out, its rows over its last axis. The
+// row's index on each axis is its number's digits in out's sizes; an
+// axis s lacks or has as 1 adds nothing.
+fn row_offset(out: []size, s: []size, row: size) -> size {
+    let r = out.len()
+    let rs = s.len()
+    let mut rem = row
+    let mut k: size = 0
+    // The stride in s of the axis being read: the product of s's axes
+    // after it.
+    let mut stride: size = if rs > 0 { s[rs - 1] } else { 1 }
+    let mut ax = r - 1
+    while ax > 0 {
+        ax -= 1
+        let idx = rem % out[ax]
+        rem = rem / out[ax]
+        if ax + rs >= r {
+            let j = ax + rs - r
+            if s[j] != 1 { k += idx * stride }
+            stride *= s[j]
+        }
+    }
+    return k
 }
 
 /// Multiplies each element of a by k in place.
@@ -650,6 +850,23 @@ pub fn (t: Tensor[T]) max_along(axis: size) -> Tensor[T] {
     return Tensor[T]{ dims: at.dims.copy(), elems: elems }
 }
 
+/// The sums along an axis, kept as an axis of 1: a [2, 3] summed along
+/// axis 1 is a [2, 1], which broadcasts back against the [2, 3].
+pub fn (t: Tensor[T]) sum_along_keep(axis: size) -> Tensor[T] {
+    return t.sum_along(axis).reshape(keep_axis(t.dims[..], axis))
+}
+
+/// The means along an axis, kept as an axis of 1, so that
+/// x - x.mean_along_keep(1) is each row less its mean.
+pub fn (t: Tensor[T]) mean_along_keep(axis: size) -> Tensor[T] {
+    return t.mean_along(axis).reshape(keep_axis(t.dims[..], axis))
+}
+
+/// The largest elements along an axis, kept as an axis of 1.
+pub fn (t: Tensor[T]) max_along_keep(axis: size) -> Tensor[T] {
+    return t.max_along(axis).reshape(keep_axis(t.dims[..], axis))
+}
+
 /// The index on an axis of the largest element along it, the first of
 /// equals; the result does not have the axis. Panics when the axis has
 /// no elements.
@@ -807,6 +1024,13 @@ fn to_list(shape: []size) -> List[size] {
     return l
 }
 
+// The shape with one axis made 1.
+fn keep_axis(shape: []size, axis: size) -> List[size] {
+    let mut l = to_list(shape)
+    l[axis] = 1
+    return l
+}
+
 // The shape without one axis.
 fn drop_axis(shape: []size, axis: size) -> List[size] {
     let mut l = List[size]()
@@ -837,14 +1061,6 @@ fn next_index(index: mut List[size], shape: []size) {
         if index[a] < shape[a] { return }
         index[a] = 0
     }
-}
-
-fn same_shape(a: []size, b: []size) -> bool {
-    if a.len() != b.len() { return false }
-    for i in 0..a.len() {
-        if a[i] != b[i] { return false }
-    }
-    return true
 }
 
 // Whether a and b have one rank and equal sizes but on axis.
@@ -884,12 +1100,6 @@ fn check_axis(op: string, shape: []size, axis: size) {
     }
 }
 
-fn check_same(op: string, a: []size, b: []size) {
-    if !same_shape(a, b) {
-        panic(same_message(op, a, b))
-    }
-}
-
 fn check_matmul(a: []size, b: []size) {
     if let Some(msg) = matmul_message(a, b) {
         panic(msg)
@@ -904,18 +1114,31 @@ fn from_message(n: size, shape: []size) -> string {
     return f"from of {n} elements to the shape {shape_string(shape)} ({count(shape)} elements)"
 }
 
-fn same_message(op: string, a: []size, b: []size) -> string {
-    let msg = f"tensor shapes {shape_string(a)} and {shape_string(b)} differ, and {op} wants one shape"
-    if b.len() != 1 || a.len() < 2 || a[a.len() - 1] != b[0] {
-        return msg
+fn broadcast_message(op: string, a: []size, b: []size) -> string {
+    let r = if a.len() > b.len() { a.len() } else { b.len() }
+    let mut k: size = 1
+    while k <= r {
+        let x = axis_from_end(a, k)
+        let y = axis_from_end(b, k)
+        if x != y && x != 1 && y != 1 { break }
+        k += 1
     }
-    if op == "+" {
-        return f"{msg}; to add a row to every row, write x.add_rows(b) or x + b.expand({shape_string(a)})"
+    let x = axis_from_end(a, k)
+    let y = axis_from_end(b, k)
+    let place = if k == 1 { "the last axes are" } else { f"the axes {k} from the end are" }
+    let msg = f"{op} of {shape_string(a)} and {shape_string(b)}: {place} {x} and {y}, and neither is 1"
+    if a.len() == 2 && b.len() == 1 && a[0] == b[0] {
+        return f"{msg}; to apply it along the first axis, reshape the second to [{b[0]}, 1]"
     }
-    if op == "-" || op == "*" || op == "/" {
-        return f"{msg}; to apply a row to every row, write x {op} b.expand({shape_string(a)})"
+    return msg
+}
+
+fn into_message(op: string, a: []size, b: []size) -> string {
+    if broadcast_shape(a, b) == None {
+        return broadcast_message(op, a, b)
     }
-    return f"{msg}; to apply a row to every row, write b.expand({shape_string(a)})"
+    let sym = if op == "add_from" { "+" } else if op == "sub_from" { "-" } else { "*" }
+    return f"{op} of {shape_string(b)} into {shape_string(a)}: they broadcast to a larger shape than the tensor written, which in place cannot grow; write a = a {sym} b"
 }
 
 fn matmul_message(a: []size, b: []size) -> Option[string] {

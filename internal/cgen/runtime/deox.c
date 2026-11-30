@@ -1654,11 +1654,16 @@ static dx_task *dx_global_take(dx_proc *p) {
 	return t;
 }
 
-/* One task from another worker's ring, with half of what else is there. */
+/* One task from another worker's ring, with half of what else is there.
+ * Every other ring is looked at, from a random one on: the last look of
+ * a worker about to sleep (dx_next_task) must miss none, since what was
+ * pushed while it spun woke nobody. */
 static dx_task *dx_steal_any(dx_proc *p) {
-	for (int i = 0; i < dx_sched.nworkers; i++) {
-		p->rng = p->rng * 1664525u + 1013904223u;
-		dx_proc *v = dx_sched.procs[(p->rng >> 16) % (uint32_t)dx_sched.nworkers];
+	uint32_t n = (uint32_t)dx_sched.nworkers;
+	p->rng = p->rng * 1664525u + 1013904223u;
+	uint32_t first = (p->rng >> 16) % n;
+	for (uint32_t i = 0; i < n; i++) {
+		dx_proc *v = dx_sched.procs[(first + i) % n];
 		if (v == p || dx_ring_seems_empty(v)) continue;
 		dx_task *t = dx_steal(p, v);
 		if (t != NULL) return t;
@@ -2179,6 +2184,22 @@ __attribute__((noinline)) dx_size dx_stack_remaining(void) {
 	low += DX_STACK_MARGIN;
 	return sp > low ? sp - low : 0;
 }
+
+/* The stack scrub's floor (deox_core.h): the bottom of the task's
+ * stack, or of the borrowed one, with a page above it for the frames
+ * of the scrub itself. */
+uintptr_t dx_scrub_floor(uintptr_t sp) {
+	dx_worker *w = dx_worker_now();
+	dx_task *t = w == NULL ? NULL : w->current;
+	uintptr_t low = sp & ~dx_stack_mask;
+	if (t != NULL && sp - (uintptr_t)t->stack < t->stack_size) low = (uintptr_t)t->stack;
+	return low + 4096;
+}
+
+/* The mark is the thread's, read afresh on every call: a task that
+ * moved is seen where it is. */
+__thread uintptr_t dx_scrub_low;
+__attribute__((noinline)) uintptr_t *dx_scrub_slot(void) { return &dx_scrub_low; }
 
 /* Room left below a stack pointer before switching: the frames of the
  * switching functions themselves plus the ABI's red zone. */
