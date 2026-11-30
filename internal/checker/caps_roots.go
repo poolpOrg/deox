@@ -34,6 +34,18 @@ var stdRoots = map[string]map[Cap]string{
 	"atomic": {
 		0: `compare_swap fence fetch_add load store swap`,
 	},
+	"audio": {
+		// A sound device is the system's, named by ALSA or CoreAudio,
+		// not a file of the program's, as gpu's devices are; no
+		// capability covers a microphone yet (docs/audio.md).
+		0: `AudioComponentFindNext AudioComponentInstanceDispose
+			AudioComponentInstanceNew AudioOutputUnitStart
+			AudioOutputUnitStop AudioUnitInitialize AudioUnitSetProperty
+			AudioUnitUninitialize calloc free pthread_create pthread_join
+			pthread_self pthread_setschedparam sched_get_priority_max
+			snd_pcm_close snd_pcm_drop snd_pcm_open snd_pcm_readi
+			snd_pcm_recover snd_pcm_set_params snd_pcm_writei snd_strerror`,
+	},
 	"bytes": {
 		0: `common_prefix equal from_string index_of to_string`,
 	},

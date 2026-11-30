@@ -1,9 +1,9 @@
 # Audio: a design sketch
 
-Status: a sketch, being built step by step. Step 1, this page, and
-step 3, bounded time under `@realtime` (#539), are done, and their
-*Done* paragraphs say what was built and how it is tested; steps 2
-and 4 are not begun. It is written to find out whether a deoxlang
+Status: a sketch, being built step by step. Steps 1 to 3 are done:
+this page, `std/audio` on ALSA and CoreAudio, and bounded time under
+`@realtime` (#539), and their *Done* paragraphs say what was built and
+how it is tested; step 4 is not begun. It is written to find out whether a deoxlang
 program can make and take sound through the system's own API, with the
 audio callback checked by `@realtime` from its first line to the
 last, and whether a plug-in in deoxlang can run inside another
@@ -291,6 +291,58 @@ thread is no task of the plug-in's.
    `deox test -effects`, and by hand on a machine with speakers.
    WASAPI is later (open questions).
 
+   *Done.* `std/audio` has `Render` and `Capture`, whose methods are
+   `@realtime` in the interface, `output` and `input`, `Stream` with
+   `stop`, `blocks` and `realtime`, `Param`, `ring` with its
+   `Producer` and `Consumer`, and `render_offline`. The ALSA backend
+   (`alsa_linux.dx`) opens the device with `snd_pcm_set_params` for
+   `f32` interleaved at twice a block of latency, makes the audio
+   thread with `pthread_create`, asks for `SCHED_FIFO` there, and
+   loops: render and `snd_pcm_writei`, or `snd_pcm_readi` and
+   capture, with `snd_pcm_recover` on an underrun. The CoreAudio
+   backend (`coreaudio_darwin.dx`) is the default output AudioUnit
+   with a render callback. Every other system gets `Unsupported`.
+   Where it differs from the sketch above:
+
+   - Every call of `render` gets the same number of frames,
+     `Config.frames`, which also sets the latency. CoreAudio's callback
+     asks for a number of its own, so it copies out of the last block
+     and renders the next when that runs out. That number also spares
+     `render` the slicing that `@nopanic` refuses.
+   - The callback C calls is std's, not the program's: a function of
+     C's types cannot be generic, so it reaches the stream's state
+     through a closure that calls `render_step[R]`, which is
+     `@realtime` and generic. That small trampoline is not
+     `@realtime`, since a function value read from a field keeps no
+     effect; everything from `render_step` down is checked.
+   - `ring[T: trivial](capacity)` returns the two ends, `Producer[T]`
+     and `Consumer[T]`, each `@shareable` and moved, not copied, so a
+     ring has one pusher and one popper by its types. Its memory is C's
+     (`calloc`), counted by the two ends and freed by the last one
+     dropped. `Param` is an `f32` in a `sync.AtomicInt`.
+   - `ffi.as_ptr`, `as_void`, `ptr_at` and `address` are now declared
+     `@nopanic` and `@realtime`, which they always kept: they convert a
+     pointer and touch no memory.
+   - Not done yet: `Duplex`, input on macOS, a device by name on macOS,
+     the example that plays a tone, and a guest made before the device
+     starts. On Linux the thread std makes calls into deoxlang first
+     with nothing due, so the guest is made before the first block.
+     CoreAudio's first render callback still makes it, an allocation
+     on the I/O thread once per stream (open questions).
+
+   It is tested by `std/audio/audio_test.dx` and
+   `stream_test_linux.dx`. They cover offline blocks and their order,
+   a configuration of nothing, a `Param` seen through a copy, a ring's
+   order, fullness and wrap-around, and a ring between two tasks. On
+   ALSA's `null` device they cover an output stream that renders until
+   stopped, an input stream that captures silence, a stream that stops
+   when dropped, and a device that is not there. All of them pass
+   under both backends and under `deox test -effects`.
+   `TestStdPackages` skips the package where `libasound` cannot be
+   linked. The CoreAudio backend is checked here with
+   `deox check -target darwin/arm64` and `darwin/amd64`, and has not
+   run on a Mac yet.
+
 3. **Bounded time:** the checker refuses an unbounded loop or
    recursion in what a `@realtime` function reaches, with `@bound(n)`
    as the way out.
@@ -331,9 +383,12 @@ thread is no task of the plug-in's.
 - **How the guest is made ahead of time.** CoreAudio calls from its
   own I/O thread, and may move to another after a device change, so a
   guest made at `output` must be adopted by whichever thread calls
-  first; whether the runtime keeps a small pool per stream, or the
-  trampoline takes it through the callback's context, is step 2's to
-  find.
+  first. Whether the runtime keeps a small pool per stream, or the
+  trampoline takes it through the callback's context, is not settled.
+  Step 2 left CoreAudio's first callback to make it.
+- **A capability for a microphone.** `input` records the room, and no
+  capability of docs/capabilities.md covers that: a sound device is
+  the system's, as a GPU is.
 - **Real-time priority without privileges.** PipeWire and PulseAudio
   ask rtkit over D-Bus when `SCHED_FIFO` is refused; std has no D-Bus.
 - **Measuring the callback.** Under `deox test -effects` the sanitizer

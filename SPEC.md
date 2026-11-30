@@ -3224,6 +3224,7 @@ with the first sentence of its documentation:
 - `archive/zip`: zip archives: read from a file or from a string that holds one, written as a stream through any io.Writer, and extracted under the same rules as tar.
 - `arena`: Values made together and released together, with no count and no collector between them (docs/arenas.md).
 - `atomic`: Atomic operations on an integer through a raw pointer, with C11's memory orders: what lock-free structures, a kernel's per-CPU data and memory shared with another process are built of.
+- `audio`: Audio output and input through the system's own API (docs/audio.md): ALSA on Linux, CoreAudio on macOS.
 - `bytes`: Slices of bytes: to and from strings, comparison and search.
 - `compress/bzip2`: Decompression of bzip2 files: whole strings, and a Reader over an io.Reader that decodes a block at a time.
 - `compress/flate`: DEFLATE (RFC 1951): the compressed format inside gzip, zlib, zip and PNG.
