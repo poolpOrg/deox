@@ -987,6 +987,40 @@ fn main() { print(f"{big.v}") }
 	}
 }
 
+// TestDecimalOperatorsPanic: a Decimal sum, difference or product past
+// 38 digits panics, naming the operation (#471), under both backends,
+// and a const that overflows is a compile error.
+func TestDecimalOperatorsPanic(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	progs := map[string]string{
+		"add.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    print(f\"{most + 1}\")\n}\n",
+		"sub.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    print(f\"{-most - 1}\")\n}\n",
+		"mul.dx":   "import \"math/decimal\"\nfn main() {\n    let x: decimal.Decimal = 0.0000000000000000000001\n    let mut y = x\n    y *= x\n    print(f\"{y}\")\n}\n",
+		"const.dx": "import \"math/decimal\"\nconst most: decimal.Decimal = 99999999999999999999999999999999999999\nconst over: decimal.Decimal = most * 2\nfn main() { print(f\"{over}\") }\n",
+	}
+	for name, text := range progs {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backends := [][]string{{"run"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, []string{"run", "-backend=llvm"})
+	}
+	for name, op := range map[string]string{"add.dx": "+", "sub.dx": "-", "mul.dx": "*"} {
+		for _, b := range backends {
+			args := append(append([]string{}, b...), name)
+			want := "panic: decimal.Decimal " + op + ": decimal: the result needs more than 38 digits"
+			if out, errs, code := cli(t, cache, dir, "", args...); code == 0 || out != "" || !strings.Contains(errs, want) {
+				t.Errorf("deox %s: exit %d, stdout %q, no %q\n%s", strings.Join(args, " "), code, out, want, errs)
+			}
+		}
+	}
+	if _, errs, code := cli(t, cache, dir, "", "run", "const.dx"); code == 0 || !strings.Contains(errs, "it panics: decimal.Decimal *: decimal: the result needs more than 38 digits") {
+		t.Errorf("deox run const.dx: exit %d\n%s", code, errs)
+	}
+}
+
 // TestTypedJSON builds and runs a program that encodes a struct with
 // json.encode and decodes it back with json.decode (docs/reflection.md,
 // step 7), from a package of its own, whose pub fields json walks: tags,

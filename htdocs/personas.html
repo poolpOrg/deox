@@ -328,12 +328,13 @@ fn interest(owed: decimal.Decimal, start: time.Day, end: time.Day) -&gt; Result[
     let yf = daycount.Convention.Act360.fraction(start, end)?
     return Ok(yf.of(owed, 2, decimal.Rounding.HalfEven)?)
 }</pre><p class="src">Source: <a href="docs/business-days.html">docs/business-days.md</a> · <a href="docs/dataframes.html">docs/dataframes.md, step 1</a> · <a href="std/encoding.csv.html">std/encoding/csv</a></p></li>
-<li class="claim"><h4>Money written as it reads.</h4><p>A literal of a <code>Decimal</code> is exact, its digits and scale as written, and converted when the program is built: <code>19.99</code> is 1999 at scale 2, and one of 39 digits is a build error at the literal.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">// A literal is exact: 19.99 is 1999 at scale 2, and the 3 of mul(3)
-// is a Decimal too. No operator: add and mul return a Result.
-fn order() -&gt; Result[decimal.Decimal, Error] {
+<li class="claim"><h4>Money written as it reads.</h4><p>A literal of a <code>Decimal</code> is exact, its digits and scale as written, and converted when the program is built: <code>19.99</code> is 1999 at scale 2, and one of 39 digits is a build error at the literal. <code>+</code>, <code>-</code> and <code>*</code> are arithmetic and panic past 38 digits, naming the operation; <code>add</code>, <code>sub</code> and <code>mul</code> return the overflow as a value.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">// A literal is exact: 19.99 is 1999 at scale 2, and the 3 is a
+// Decimal too. Past 38 digits the operators panic, as integers trap;
+// add and mul return the overflow as a Result instead.
+fn order() -&gt; decimal.Decimal {
     let price: decimal.Decimal = 19.99
     let fee: decimal.Decimal = 2.50
-    return Ok(price.mul(3)?.add(fee)?)
+    return price * 3 + fee
 }</pre><p class="src">Source: <a href="docs/literals.html#how-it-would-be-built">docs/literals.md, step 6</a> · <a href="std/math.decimal.html">std/math/decimal</a></p></li>
 <li class="claim"><h4>Integers of any size.</h4><p><code>math/bigint</code>, checked against Python's integers.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">let big = bigint.parse(&quot;123456789012345678901234567890&quot;)?.pow(3)</pre><p class="src">Source: <a href="std/math.bigint.html">std/math/bigint</a> · <a href="docs/implementation.html#the-repository">implementation notes, bigint</a></p></li>
   </ul>

@@ -257,11 +257,11 @@ over `bigint.Int`, which needs only `fn Int.zero()` and `fn Int.one()`
 beside the package's `zero()` and `one()`. `solve2` runs over `f64`
 with its roundings and over a rational exactly.
 
-`decimal.Decimal` stays out, as its operators do today. Its `add`
-returns a `Result` because a sum may need more than 38 digits, and an
-operator, in a generic body as anywhere, has nowhere to put that
-failure. The error says so, as `a + b` on it does now, and names the
-method to call.
+`decimal.Decimal` stays out. Its `add` returns a `Result` because a sum
+may need more than 38 digits; `a + b` on it is arithmetic that panics
+then (its `add` is `@trap`, see "Operators that trap"), but a ring's
+`add` returns the type itself, and generic code over a ring keeps that
+promise. The error says so and names the method to call.
 
 Generic functions are compiled by the C generator only (`llEligible`,
 internal/cgen/llvm.go). In each instance it emits the built-in
