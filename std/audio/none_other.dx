@@ -1,0 +1,14 @@
+@build((os != "linux" || os == "android") && os != "darwin" && os != "none" && os != "wasi")
+
+// No backend on this system yet: WASAPI on Windows is later
+// (docs/audio.md), and the BSDs' sndio and OSS and Android's AAudio
+// are not written.
+// render_offline, Params and Rings work here as anywhere.
+
+import "ffi"
+
+fn start(d: *mut Driver, cfg: Config) -> Result[(), Error] {
+    return Err(Error.Unsupported(why: "no audio backend on this system: ALSA on Linux and CoreAudio on macOS are the ones written"))
+}
+
+fn finish(d: *mut Driver) { }

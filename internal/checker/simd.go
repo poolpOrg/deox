@@ -44,7 +44,15 @@ func (c *Checker) checkSimdShape(t types.Type, pos token.Pos) bool {
 		return true
 	}
 	name := n.Obj.Name()
-	if lt, ok := n.Args[0].(*types.Basic); ok && !types.IsLaneType(lt) {
+	if el := types.SecretElem(n.Args[0]); el != nil {
+		// Secret lanes (docs/secrets.md, "Secrets in vectors"): a
+		// secret of an integer lane type. Secret[T] holds integers
+		// only, so the lane is one when it is 8 to 64 bits.
+		if lt, ok := el.(*types.Basic); ok && !types.IsLaneType(lt) {
+			c.errorf(pos, "%s is not a lane type: a secret lane is Secret of i8 to i64 or u8 to u64; write %s[Secret[%s], %s]", n.Args[0], name, laneInstead(lt), n.Args[1])
+			return false
+		}
+	} else if lt, ok := n.Args[0].(*types.Basic); ok && !types.IsLaneType(lt) {
 		c.errorf(pos, "%s is not a lane type: a lane is i8 to i64, u8 to u64, f16, bf16, f32 or f64; write %s[%s, %s]", lt, name, laneInstead(lt), n.Args[1])
 		return false
 	} else if !ok {
@@ -74,10 +82,15 @@ func (c *Checker) checkSimdShape(t types.Type, pos token.Pos) bool {
 	return true
 }
 
-// simdLane is the lane type of a Simd or a Mask with concrete lanes.
+// simdLane is the lane type of a Simd or a Mask with concrete lanes,
+// the number a secret lane wraps for Secret lanes.
 func simdLane(t types.Type) *types.Basic {
 	if n, ok := t.(*types.Named); ok && len(n.Args) == 2 {
-		if b, ok := n.Args[0].(*types.Basic); ok {
+		arg := n.Args[0]
+		if el := types.SecretElem(arg); el != nil {
+			arg = el
+		}
+		if b, ok := arg.(*types.Basic); ok {
 			return b
 		}
 	}
@@ -99,7 +112,30 @@ func (c *Checker) simdBinary(e *ast.BinaryExpr, x, y *operand, before moveState,
 	if !isVec(vt) {
 		vt = y.typ
 	}
-	if !types.Identical(x.typ, y.typ) {
+	// A public vector beside one of secret lanes is taken as secret, as
+	// a public number is beside a secret (docs/secrets.md); & | ^ are
+	// the operators secret lanes have, and they commute, so the call is
+	// made on the secret side with the public one evaluated first when
+	// it is written first.
+	mixed := false
+	switch {
+	case types.SecretLanes(x.typ) && types.Identical(y.typ, types.PublicLanes(x.typ)):
+		mixed = true
+	case types.SecretLanes(y.typ) && types.Identical(x.typ, types.PublicLanes(y.typ)):
+		mixed, vt = true, y.typ
+	}
+	if mixed && (e.Op == token.AND || e.Op == token.OR || e.Op == token.XOR) {
+		name := map[token.Kind]string{token.AND: "bitand", token.OR: "bitor", token.XOR: "bitxor"}[e.Op]
+		if types.SecretLanes(x.typ) {
+			return c.vecCall(e, e.X, []ast.Expr{e.Y}, name, before, want), true
+		}
+		op := c.vecCall(e, e.Y, []ast.Expr{e.X}, name, before, want)
+		if ci := c.info.Calls[c.info.OpCalls[e]]; ci != nil {
+			ci.ArgsFirst = true
+		}
+		return op, true
+	}
+	if !mixed && !types.Identical(x.typ, y.typ) {
 		other := y
 		if !isVec(x.typ) {
 			other = x
@@ -115,6 +151,10 @@ func (c *Checker) simdBinary(e *ast.BinaryExpr, x, y *operand, before moveState,
 	mask := types.IsMask(vt)
 	switch e.Op {
 	case token.EQL, token.NEQ:
+		if types.SecretLanes(vt) {
+			c.errorf(e.At, "%s compares secret lanes and gives a bool, which shows in the time taken; XOR them and declassify where the answer is meant to be known", secretText(e))
+			return c.invalidOp(e.At), true
+		}
 		// The equals method: every lane, giving one bool.
 		return nil, false
 	case token.LSS, token.LEQ, token.GTR, token.GEQ:
@@ -228,8 +268,8 @@ func (c *Checker) simdConversion(callee *operand, e *ast.CallExpr) (*operand, bo
 	t := callee.typ
 	if isVec(t) {
 		var argWant types.Type
-		if lane, n, ok := types.SimdShape(t); ok && types.IsSimd(t) {
-			argWant = &types.Array{Len: n, Elem: lane}
+		if _, n, ok := types.SimdShape(t); ok && types.IsSimd(t) {
+			argWant = &types.Array{Len: n, Elem: types.LaneType(t)}
 		}
 		x := c.valueExpr(e.Args[0].Value, argWant, "conversion")
 		if x.mode == invalid {
@@ -237,6 +277,14 @@ func (c *Checker) simdConversion(callee *operand, e *ast.CallExpr) (*operand, bo
 		}
 		c.consume(x, "convert")
 		conv := c.vecConversion(t, x.typ)
+		if conv == "" && types.HoldsSecret(x.typ) {
+			if types.HoldsSecret(t) {
+				c.errorf(x.pos, "cannot convert %s to %s: a lane converted as a number is checked, a branch on each secret; truncate with %s.truncate(%s), or widen lane by lane", x.typ, t, t, secretText(e.Args[0].Value))
+			} else {
+				c.errorf(x.pos, "cannot convert %s to %s: its lanes are secret; declassify(%s) gives them, where they are meant to be seen", x.typ, t, secretText(e.Args[0].Value))
+			}
+			return c.invalidOp(e.At), true
+		}
 		if conv == "" {
 			c.errorf(x.pos, "cannot convert %s to %s: a %s converts from an array of its lanes, %s, or from a %s of as many lanes of another type, with as", x.typ, t, t.(*types.Named).Obj.Name(), argWant, t.(*types.Named).Obj.Name())
 			return c.invalidOp(e.At), true
@@ -253,9 +301,10 @@ func (c *Checker) simdConversion(callee *operand, e *ast.CallExpr) (*operand, bo
 		c.restore(before)
 		return nil, false
 	}
-	lane, n, _ := types.SimdShape(x.typ)
+	_, n, ok := types.SimdShape(x.typ)
+	lane := types.LaneType(x.typ)
 	at := t.(*types.Array)
-	if lane == nil || at.Len != n || !types.Identical(at.Elem, lane) {
+	if !ok || at.Len != n || !types.Identical(at.Elem, lane) {
 		c.errorf(x.pos, "cannot convert %s to %s: a %s converts to [%d]%s", x.typ, t, x.typ, n, lane)
 		return c.invalidOp(e.At), true
 	}
@@ -271,20 +320,35 @@ func (c *Checker) vecConversion(to, from types.Type) string {
 	if !ok {
 		return ""
 	}
+	// Secrecy goes up with no conversion written and never comes down
+	// but through declassify (docs/secrets.md).
+	secretTo := types.SecretLanes(to)
 	if a, ok := types.Underlying(from).(*types.Array); ok && types.IsSimd(to) {
-		if a.Len == tn && types.Identical(a.Elem, tl) {
+		el := a.Elem
+		if e := types.SecretElem(el); e != nil {
+			if !secretTo {
+				return ""
+			}
+			el = e
+		}
+		if a.Len == tn && types.Identical(el, tl) {
 			return "bits"
 		}
 		return ""
 	}
 	fl, fn, ok := types.SimdShape(from)
-	if !ok || fn != tn {
+	if !ok || fn != tn || types.SecretLanes(from) && !secretTo {
 		return ""
 	}
 	switch {
 	case types.IsSimd(to) && types.IsSimd(from):
 		if types.Identical(fl, tl) {
 			return "bits"
+		}
+		if types.SecretLanes(from) {
+			// Each lane converted as a number is, under §4.4, traps
+			// when it does not fit: a branch on every lane.
+			return ""
 		}
 		return "lanes"
 	case types.IsMask(to) && types.IsMask(from):
@@ -302,17 +366,20 @@ func simdArrayWant(want types.Type) (*types.Array, bool) {
 	if !types.IsSimd(want) {
 		return nil, false
 	}
-	lane, n, ok := types.SimdShape(want)
+	_, n, ok := types.SimdShape(want)
 	if !ok {
 		return nil, false
 	}
-	return &types.Array{Len: n, Elem: lane}, true
+	return &types.Array{Len: n, Elem: types.LaneType(want)}, true
 }
 
 // checkSimdCall holds a call of a vector's named arithmetic to the lane
 // types it has meaning for: the wrapping, saturating and checked forms
 // and truncate on integer lanes, saturate to integer lanes.
 func (c *Checker) checkSimdCall(e *ast.CallExpr) {
+	if c.secretLanesCall(e) {
+		return
+	}
 	ci := c.info.Calls[e]
 	if ci == nil || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Recv == nil || ci.Fn.Pkg == nil || ci.Fn.Pkg.Name != "prelude" || ci.Fn.Recv.Obj.Name() != "Simd" || ci.Sig == nil {
 		return
@@ -364,13 +431,111 @@ func (c *Checker) checkSimdCall(e *ast.CallExpr) {
 	}
 }
 
+// secretLaneOps are the operations of a Simd or a Mask of secret lanes
+// (docs/secrets.md, "Secrets in vectors"): what is straight-line code
+// on every target, as the scalar rules allow on a Secret[T]. Each lane
+// is a secret, so the rest is refused for the reason it is on one.
+var secretLaneOps = map[string]bool{
+	"splat": true, "load": true, "store": true,
+	"bitand": true, "bitor": true, "bitxor": true, "bitnot": true,
+	"shl": true, "shr": true,
+	"wrapping_add": true, "wrapping_sub": true, "wrapping_mul": true,
+	"truncate": true, "reverse": true, "choose": true,
+}
+
+// secretLanesCall refuses a builtin method of a Simd or a Mask that is
+// not among secretLaneOps where a vector of secret lanes is its
+// receiver, an operand or its result, and a shift by a secret count.
+// It reports whether it found an error.
+func (c *Checker) secretLanesCall(e *ast.CallExpr) bool {
+	ci := c.info.Calls[e]
+	if ci == nil || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Recv == nil || ci.Fn.Pkg == nil || ci.Fn.Pkg.Name != "prelude" || ci.Sig == nil {
+		return false
+	}
+	if on := ci.Fn.Recv.Obj.Name(); on != "Simd" && on != "Mask" {
+		return false
+	}
+	var vt types.Type
+	for _, t := range append(sigTypes(ci.Sig), ci.Sig.Result) {
+		if n, ok := t.(*types.Named); ok && !isVec(n) && len(n.Args) == 1 {
+			t = n.Args[0] // Option[Simd[T, N]]
+		}
+		if types.SecretLanes(t) || mayBeSecretLanes(t) {
+			vt = t
+			break
+		}
+	}
+	if vt == nil {
+		return false
+	}
+	name := ci.Fn.Name()
+	text := secretText(e)
+	if tp, ok := types.LaneType(vt).(*types.TypeParam); ok {
+		// Generic code over Simd[T, N] is compiled for every T it is
+		// called with, Secret[u32] among them, unless a bound says T is
+		// a number.
+		if !secretLaneOps[name] {
+			c.errorf(e.At, "%s may run on secret lanes, since %s is any type and Secret[u32] among them; bound it, %s: numeric, for a public number", text, tp.Name, tp.Name)
+			return true
+		}
+		return false
+	}
+	if (name == "shl" || name == "shr") && len(ci.Sig.Params) == 1 && types.IsSecret(ci.Sig.Params[0].Type) {
+		c.errorf(e.At, "%s shifts by a secret count, which may take time that depends on it; shift by a public amount", text)
+		return true
+	}
+	if secretLaneOps[name] {
+		return false
+	}
+	vn := fmt.Sprintf("Simd[%s, %s]", types.LaneType(vt), vt.(*types.Named).Args[1])
+	operand := "v"
+	if ci.Recv != nil {
+		operand = secretText(ci.Recv)
+	} else if len(ci.Args) > 0 {
+		operand = secretText(ci.Args[0])
+	}
+	switch name {
+	case "add", "sub", "mul":
+		c.errorf(e.At, "%s traps when a lane overflows, a branch on a secret; write %s.wrapping_%s(%s, %s)", text, vn, name, operand, secretText(ci.Args[0]))
+	case "neg":
+		c.errorf(e.At, "%s traps on the smallest value, a branch on a secret; write %s.wrapping_sub(%s.splat(0), %s)", text, vn, vn, operand)
+	case "equals", "eq", "ne", "lt", "le", "gt", "ge":
+		c.errorf(e.At, "%s compares secret lanes, which is not built yet (docs/secrets.md, \"Secrets in vectors\"); XOR them, and declassify where the answer is meant to be known", text)
+	case "saturating_add", "saturating_sub", "checked_add", "checked_sub", "checked_mul", "min", "max", "abs":
+		c.errorf(e.At, "%s picks by the value of a secret lane, which a compiler may do with a branch; use the wrapping forms and masks", text)
+	default:
+		c.errorf(e.At, "%s lets out what the secret lanes of %s hold; declassify(%s) gives them, where they are meant to be seen", text, operand, operand)
+	}
+	return true
+}
+
+// mayBeSecretLanes reports whether t is a Simd or a Mask whose lane is
+// a type parameter that a secret satisfies: one with no bound that
+// Secret[T] does not satisfy, numeric, equatable, ordered or hashable.
+func mayBeSecretLanes(t types.Type) bool {
+	tp, ok := types.LaneType(t).(*types.TypeParam)
+	if !ok {
+		return false
+	}
+	return !types.IsNumeric(tp) && !types.IsEquatable(tp) && !types.IsOrdered(tp) && !types.IsHashable(tp)
+}
+
+// sigTypes is the receiver's type and the parameters' of sig.
+func sigTypes(sig *types.Signature) []types.Type {
+	var ts []types.Type
+	if sig.Recv != nil {
+		ts = append(ts, sig.Recv.Type)
+	}
+	for _, p := range sig.Params {
+		ts = append(ts, p.Type)
+	}
+	return ts
+}
+
 // vecIndexElem is the element of v[i] on a Simd: one of its lanes.
 func vecIndexElem(t types.Type) types.Type {
 	if !types.IsSimd(t) {
 		return nil
-	}
-	if lane := simdLane(t); lane != nil {
-		return lane
 	}
 	return t.(*types.Named).Args[0]
 }
@@ -594,4 +759,25 @@ func (c *Checker) checkArgs(e *ast.CallExpr) {
 	for _, a := range e.Args {
 		c.expr(a.Value, nil)
 	}
+}
+
+// declassifyLanes checks declassify(v) of a vector of secret lanes,
+// which gives the vector of the numbers they wrap, Simd[u32, 4] for a
+// Simd[Secret[u32], 4]: a conversion of the bits, since the two have
+// one representation. It returns false when the argument is no such
+// vector, and declassify is then the prelude's function of a secret.
+func (c *Checker) declassifyLanes(e *ast.CallExpr) (*operand, bool) {
+	if len(e.Args) != 1 || e.Args[0].Name != "" {
+		return nil, false
+	}
+	before := c.snapshot()
+	x := c.valueExpr(e.Args[0].Value, nil, "argument")
+	if x.mode == invalid || !types.SecretLanes(x.typ) {
+		c.restore(before)
+		return nil, false
+	}
+	c.consume(x, "declassify")
+	t := types.PublicLanes(x.typ)
+	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: "bits"}
+	return &operand{mode: value, typ: t, pos: e.At}, true
 }

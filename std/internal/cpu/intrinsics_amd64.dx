@@ -7,55 +7,63 @@
 // A vector's lanes are the instruction's in the order Intel numbers
 // them, lane 0 the lowest bits of the register. An operand the
 // instruction encodes is a literal.
+//
+// @ct marks an instruction whose time does not depend on its operands,
+// the AES rounds and the carry-less multiply, on the processors the
+// promise of docs/threat-model.md is made for: it takes secret lanes,
+// Simd[Secret[u8], 16], and gives them when an operand has them
+// (docs/secrets.md, step 10). Each is marked by hand; an instruction
+// without it takes public lanes only. The SHA instructions are not
+// marked yet.
 
 /// One round of AES encryption of the state s with the round key k:
 /// ShiftRows, SubBytes and MixColumns, then k (AESENC).
-@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesenc(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+@cpu("aes") @ct @noalloc @nopanic @noblock @builtin pub fn aesenc(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
 
 /// The last round of AES encryption, without MixColumns (AESENCLAST).
-@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesenclast(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+@cpu("aes") @ct @noalloc @nopanic @noblock @builtin pub fn aesenclast(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
 
 /// One round of AES decryption, with a key that went through aesimc
 /// (AESDEC).
-@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesdec(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+@cpu("aes") @ct @noalloc @nopanic @noblock @builtin pub fn aesdec(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
 
 /// The last round of AES decryption, without InvMixColumns (AESDECLAST).
-@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesdeclast(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+@cpu("aes") @ct @noalloc @nopanic @noblock @builtin pub fn aesdeclast(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
 
 /// InvMixColumns of a round key, for the decryption rounds (AESIMC).
-@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesimc(k: Simd[u8, 16]) -> Simd[u8, 16]
+@cpu("aes") @ct @noalloc @nopanic @noblock @builtin pub fn aesimc(k: Simd[u8, 16]) -> Simd[u8, 16]
 
 /// The key schedule's step: SubWord of words 1 and 3 of k, each also
 /// rotated and xored with rcon, a literal (AESKEYGENASSIST).
-@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aeskeygenassist(k: Simd[u8, 16], rcon: u8) -> Simd[u8, 16]
+@cpu("aes") @ct @noalloc @nopanic @noblock @builtin pub fn aeskeygenassist(k: Simd[u8, 16], rcon: u8) -> Simd[u8, 16]
 
 /// The carry-less product of a word of a and a word of b, 128 bits:
 /// which is a literal, 0x00, 0x01, 0x10 or 0x11, whose bit 0 picks a's
 /// and bit 4 b's (PCLMULQDQ). The query clmul() says whether the
 /// CPU has it.
-@cpu("clmul") @noalloc @nopanic @noblock @builtin pub fn clmul64(a: Simd[u64, 2], b: Simd[u64, 2], which: u8) -> Simd[u64, 2]
+@cpu("clmul") @ct @noalloc @nopanic @noblock @builtin pub fn clmul64(a: Simd[u64, 2], b: Simd[u64, 2], which: u8) -> Simd[u64, 2]
 
 /// An AES encryption round on each of the two blocks of s, under the
 /// round key of the same lane in k (VAESENC on a ymm register).
-@cpu("vaes") @noalloc @nopanic @noblock @builtin pub fn aesenc256(s: Simd[u8, 32], k: Simd[u8, 32]) -> Simd[u8, 32]
+@cpu("vaes") @ct @noalloc @nopanic @noblock @builtin pub fn aesenc256(s: Simd[u8, 32], k: Simd[u8, 32]) -> Simd[u8, 32]
 
 /// The last round of each of the two blocks of s (VAESENCLAST).
-@cpu("vaes") @noalloc @nopanic @noblock @builtin pub fn aesenclast256(s: Simd[u8, 32], k: Simd[u8, 32]) -> Simd[u8, 32]
+@cpu("vaes") @ct @noalloc @nopanic @noblock @builtin pub fn aesenclast256(s: Simd[u8, 32], k: Simd[u8, 32]) -> Simd[u8, 32]
 
 /// An AES encryption round on each of the four blocks of s (VAESENC on
 /// a zmm register).
-@cpu("vaes", "avx512") @noalloc @nopanic @noblock @builtin pub fn aesenc512(s: Simd[u8, 64], k: Simd[u8, 64]) -> Simd[u8, 64]
+@cpu("vaes", "avx512") @ct @noalloc @nopanic @noblock @builtin pub fn aesenc512(s: Simd[u8, 64], k: Simd[u8, 64]) -> Simd[u8, 64]
 
 /// The last round of each of the four blocks of s (VAESENCLAST).
-@cpu("vaes", "avx512") @noalloc @nopanic @noblock @builtin pub fn aesenclast512(s: Simd[u8, 64], k: Simd[u8, 64]) -> Simd[u8, 64]
+@cpu("vaes", "avx512") @ct @noalloc @nopanic @noblock @builtin pub fn aesenclast512(s: Simd[u8, 64], k: Simd[u8, 64]) -> Simd[u8, 64]
 
 /// clmul64 on each 128-bit half of a and b, which as clmul64's picks
 /// the word of each half (VPCLMULQDQ on a ymm register).
-@cpu("vclmul") @noalloc @nopanic @noblock @builtin pub fn clmul256(a: Simd[u64, 4], b: Simd[u64, 4], which: u8) -> Simd[u64, 4]
+@cpu("vclmul") @ct @noalloc @nopanic @noblock @builtin pub fn clmul256(a: Simd[u64, 4], b: Simd[u64, 4], which: u8) -> Simd[u64, 4]
 
 /// clmul64 on each of the four 128-bit quarters of a and b (VPCLMULQDQ
 /// on a zmm register).
-@cpu("vclmul", "avx512") @noalloc @nopanic @noblock @builtin pub fn clmul512(a: Simd[u64, 8], b: Simd[u64, 8], which: u8) -> Simd[u64, 8]
+@cpu("vclmul", "avx512") @ct @noalloc @nopanic @noblock @builtin pub fn clmul512(a: Simd[u64, 8], b: Simd[u64, 8], which: u8) -> Simd[u64, 8]
 
 /// Two rounds of SHA-256 on the state in abef and cdgh, with the
 /// message words and constants in lanes 0 and 1 of wk; the new abef

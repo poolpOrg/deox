@@ -1200,3 +1200,41 @@ enum Body {
           (type_identifier)))
       (enum_variant
         (identifier)))))
+
+====================
+attributes on an interface's methods
+====================
+
+pub interface Render {
+    @realtime fn render(mut, out: mut []f32, channels: size)
+    @noalloc
+    fn reset(mut)
+}
+
+---
+
+(source_file
+  (interface_declaration
+    (visibility_modifier)
+    (type_identifier)
+    (interface_body
+      (attribute
+        (identifier))
+      (function_declaration
+        (identifier)
+        (parameters
+          (mode)
+          (parameter
+            (identifier)
+            (mode)
+            (slice_type
+              (type_identifier)))
+          (parameter
+            (identifier)
+            (type_identifier))))
+      (attribute
+        (identifier))
+      (function_declaration
+        (identifier)
+        (parameters
+          (mode))))))

@@ -1871,7 +1871,8 @@ language pleasant to write.
   `N` lanes of the number `T`, operated on together: `T` is `i8` to
   `i64`, `u8` to `u64`, `f16`, `bf16`, `f32` or `f64`, never `int`, `uint`, `size`
   or `offset`, which mean an ordinary number and not a width a
-  register is cut into, and `N` is a power of two with `N` lanes of at
+  register is cut into, or a secret of an integer lane type (§4.6),
+  and `N` is a power of two with `N` lanes of at
   most 512 bits. A `Simd` is plain bits, copied as a number is and
   aligned as its lane, and an array literal of `N` lanes becomes one
   where one is wanted. Arithmetic is lane by lane through the
@@ -2064,6 +2065,24 @@ the rules constant-time code is written by (docs/secrets.md):
   pointer to public data is wanted, and `ffi.as_void` of one is an
   error: C would read the secrets as plain bytes. A raw read through
   a `*Secret[T]` gives a secret.
+- A `Simd` or a `Mask` (§4.3, docs/simd.md) may have secret lanes,
+  `Simd[Secret[u32], 4]`, which have the representation of the lanes
+  they wrap. Its operations are the lane-wise forms of the rules above:
+  `splat`, `load`, `store`, `& | ^ ~`, shifts by a public count, the
+  wrapping forms, `truncate`, `reverse`, `shuffle`, `from_bits`, a
+  `Mask`'s `choose`, and `v[i]`, a secret. The rest are errors that say
+  why: `+ - *` and negation, the comparisons and `==`, the saturating
+  and checked forms, `min`, `max`, `abs`, the reductions, a `Mask`'s
+  `any`, `all`, `count`, `bits` and `first`, a conversion lane by lane
+  and formatting. A public vector is taken as one of secret lanes where
+  one is wanted, as an array of its lanes is, and `declassify(v)` gives
+  the public vector. In code generic over `Simd[T, N]`, an operation
+  that secret lanes do not have is an error unless a bound (`numeric`,
+  `equatable`, `ordered` or `hashable`) says `T` is no secret. An
+  intrinsic of std/internal/cpu marked `@ct`, whose instruction runs
+  in time that does not depend on its operands, takes secret lanes
+  where it takes lanes and gives them when an operand has them;
+  another takes public lanes only.
 - `Secret[T]` is `trivial`, `copyable` and `shareable`, and not
   `equatable`, `ordered`, `hashable`, `numeric` or `formattable`: a
   `List`, a `chan` or an `Option` holds one, a `Map` key cannot be one,
@@ -3212,6 +3231,7 @@ with the first sentence of its documentation:
 - `archive/zip`: zip archives: read from a file or from a string that holds one, written as a stream through any io.Writer, and extracted under the same rules as tar.
 - `arena`: Values made together and released together, with no count and no collector between them (docs/arenas.md).
 - `atomic`: Atomic operations on an integer through a raw pointer, with C11's memory orders: what lock-free structures, a kernel's per-CPU data and memory shared with another process are built of.
+- `audio`: Audio output and input through the system's own API (docs/audio.md): ALSA on Linux, CoreAudio on macOS.
 - `bytes`: Slices of bytes: to and from strings, comparison and search.
 - `compress/bzip2`: Decompression of bzip2 files: whole strings, and a Reader over an io.Reader that decodes a block at a time.
 - `compress/flate`: DEFLATE (RFC 1951): the compressed format inside gzip, zlib, zip and PNG.
@@ -4803,7 +4823,12 @@ throughout converts to an `extern "c" fn` pointer to a trampoline that
 moves back onto the task's stack and runs the generated function there,
 in the task's context, so a panic inside a callback unwinds the frames
 above it and aborts as usual; a callback cannot park (§6.1), and a
-yield inside one, `time.sleep` of nothing, returns at once. A call
+yield inside one, `time.sleep` of nothing, returns at once. A
+function named where a C function pointer is wanted is a constant,
+the address of its trampoline, so a package-level `@c` struct of them
+is static data, and one under `@export` a table C reads before any
+code of the library has run, as CLAP's `clap_entry` is
+(docs/audio.md, step 4). A call
 from a thread of C's own, outside any task, runs on that thread as a
 guest: on a task-sized stack and in a task context the thread keeps
 for its next call, so that what the call owns is released and a panic

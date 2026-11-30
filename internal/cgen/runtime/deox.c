@@ -2203,9 +2203,12 @@ __attribute__((noinline)) uintptr_t *dx_scrub_slot(void) { return &dx_scrub_low;
 static inline uint32_t dx_proc_release(dx_worker *w) {
 	dx_proc *p = w->p;
 	if (p == NULL) return 0;
-	p->fcall += 2;
-	atomic_store_explicit(&p->status, p->fcall, memory_order_release);
-	return p->fcall;
+	/* Once status holds the number the proc may be another thread's,
+	 * which counts on from it: the number returned is this call's. */
+	uint32_t call = p->fcall + 2;
+	p->fcall = call;
+	atomic_store_explicit(&p->status, call, memory_order_release);
+	return call;
 }
 
 /* And takes it back, by the number it left: true when the proc is the

@@ -1,0 +1,130 @@
+// ALSA's backend. libasound has no callback worth the name (its async
+// one is deprecated), so the stream makes the audio thread itself, with
+// pthread_create, and loops there: render a block, write it, or read a
+// block and capture it, recovering from an underrun or an overrun, until
+// stop. The loop makes system calls and is not @realtime; the method it
+// calls is. PipeWire and PulseAudio both serve ALSA programs through
+// their ALSA plug-ins, so the default device plays through them where
+// they run.
+//
+// The declarations are alsa-lib 1.2's (asoundlib.h), kept to what the
+// backend calls, so checking the package needs no ALSA headers.
+//
+// Not on Android, which is Linux to a _linux file but has no
+// libasound: its apps play through AAudio, not written yet, and
+// none_other.dx is its backend meanwhile.
+
+@build(os != "android")
+
+import "atomic"
+import "ffi"
+
+link "asound"
+
+@c struct snd_pcm_t { }
+
+const SND_PCM_STREAM_PLAYBACK: ffi.c_int = 0
+const SND_PCM_STREAM_CAPTURE: ffi.c_int = 1
+const SND_PCM_FORMAT_FLOAT_LE: ffi.c_int = 14
+const SND_PCM_ACCESS_RW_INTERLEAVED: ffi.c_int = 3
+
+extern "c" fn snd_pcm_open(pcm: *mut *mut snd_pcm_t, name: *ffi.c_char, stream: ffi.c_int, mode: ffi.c_int) -> ffi.c_int
+extern "c" fn snd_pcm_set_params(pcm: *mut snd_pcm_t, format: ffi.c_int, access: ffi.c_int, channels: ffi.c_uint, rate: ffi.c_uint, soft_resample: ffi.c_int, latency: ffi.c_uint) -> ffi.c_int
+extern "c" fn snd_pcm_writei(pcm: *mut snd_pcm_t, buf: *ffi.c_void, frames: ffi.c_ulong) -> ffi.c_long
+extern "c" fn snd_pcm_readi(pcm: *mut snd_pcm_t, buf: *mut ffi.c_void, frames: ffi.c_ulong) -> ffi.c_long
+extern "c" fn snd_pcm_recover(pcm: *mut snd_pcm_t, err: ffi.c_int, silent: ffi.c_int) -> ffi.c_int
+extern "c" fn snd_pcm_drop(pcm: *mut snd_pcm_t) -> ffi.c_int
+extern "c" fn snd_pcm_close(pcm: *mut snd_pcm_t) -> ffi.c_int
+extern "c" fn snd_strerror(err: ffi.c_int) -> *ffi.c_char
+
+@c struct sched_param {
+    sched_priority: ffi.c_int
+}
+
+const SCHED_FIFO: ffi.c_int = 1
+
+extern "c" fn pthread_create(t: *mut u64, attr: *ffi.c_void, f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void, arg: *mut ffi.c_void) -> ffi.c_int
+extern "c" fn pthread_join(t: u64, ret: *mut *mut ffi.c_void) -> ffi.c_int
+extern "c" fn pthread_self() -> u64
+extern "c" fn pthread_setschedparam(t: u64, policy: ffi.c_int, param: *sched_param) -> ffi.c_int
+extern "c" fn sched_get_priority_max(policy: ffi.c_int) -> ffi.c_int
+
+fn alsa_error(call: string, err: ffi.c_int) -> Error {
+    unsafe {
+        return Error.Device(call: call.copy(), why: ffi.from_cstring(snd_strerror(err)))
+    }
+}
+
+// Opens d's device as cfg asks and starts the thread that runs it.
+fn start(d: *mut Driver, cfg: Config) -> Result[(), Error] {
+    let name = if cfg.device == "" { "default" } else { cfg.device }
+    unsafe {
+        let mut pcm: *mut snd_pcm_t = nil
+        let dir = if d.output { SND_PCM_STREAM_PLAYBACK } else { SND_PCM_STREAM_CAPTURE }
+        let cname = ffi.to_cstring(name)
+        let r = snd_pcm_open(&pcm, cname.ptr(), dir, 0)
+        if r < 0 { return Err(alsa_error(f"snd_pcm_open {name}", r)) }
+        // Twice a block of latency: one block being played while the
+        // next is rendered.
+        let latency = u64.saturate(2 * 1000000 * cfg.frames as u64 / cfg.rate as u64)
+        let r2 = snd_pcm_set_params(
+            pcm, SND_PCM_FORMAT_FLOAT_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
+            cfg.channels as ffi.c_uint, cfg.rate as ffi.c_uint, 1, ffi.c_uint.saturate(latency),
+        )
+        if r2 < 0 {
+            discard snd_pcm_close(pcm)
+            return Err(alsa_error("snd_pcm_set_params", r2))
+        }
+        d.dev = ffi.as_ptr[ffi.c_void](ffi.as_void[snd_pcm_t](pcm))
+        let arg = ffi.as_ptr[ffi.c_void](ffi.as_void[Driver](d))
+        atomic.store(&d.stopping, 0, atomic.Order.Release)
+        let r3 = pthread_create(&d.thread, nil, alsa_thread, arg)
+        if r3 != 0 {
+            atomic.store(&d.stopping, 1, atomic.Order.Release)
+            discard snd_pcm_close(pcm)
+            return Err(Error.Device(call: "pthread_create", why: f"error {r3}"))
+        }
+    }
+    return Ok(())
+}
+
+// Waits for d's thread to see stopping and end, and closes the device.
+fn finish(d: *mut Driver) {
+    unsafe {
+        discard pthread_join(d.thread, nil)
+        let pcm = ffi.as_ptr[snd_pcm_t](d.dev)
+        discard snd_pcm_drop(pcm)
+        discard snd_pcm_close(pcm)
+    }
+}
+
+// The audio thread: a thread of C's own, which runs this as a guest
+// (SPEC §9), made at its first call, before the first block.
+fn alsa_thread(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    unsafe {
+        let d = ffi.as_ptr[Driver](arg)
+        let mut param = sched_param{ sched_priority: sched_get_priority_max(SCHED_FIFO) / 2 }
+        if pthread_setschedparam(pthread_self(), SCHED_FIFO, &param) == 0 {
+            atomic.store(&d.realtime, 1, atomic.Order.Release)
+        }
+        let pcm = ffi.as_ptr[snd_pcm_t](d.dev)
+        let buf = ffi.as_ptr[ffi.c_void](ffi.as_void[f32](d.block))
+        let frames = d.frames as ffi.c_ulong
+        while atomic.load(&d.stopping, atomic.Order.Acquire) == 0 {
+            if d.output {
+                d.run(d.state)
+                let n = snd_pcm_writei(pcm, buf, frames)
+                if n < 0 { discard snd_pcm_recover(pcm, n as ffi.c_int, 1) }
+            } else {
+                let n = snd_pcm_readi(pcm, buf, frames)
+                if n < 0 {
+                    discard snd_pcm_recover(pcm, n as ffi.c_int, 1)
+                    continue
+                }
+                d.run(d.state)
+            }
+            discard atomic.fetch_add(&d.blocks, 1, atomic.Order.Release)
+        }
+        return nil
+    }
+}

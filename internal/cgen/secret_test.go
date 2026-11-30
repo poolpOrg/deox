@@ -475,11 +475,13 @@ fn later(x: u8) -> u8 {
     return declassify(k[1])
 }
 
-// Nothing to wipe: a scalar secret, a parameter, a public array.
+// Nothing to wipe: a scalar secret, one vector of secret lanes, a
+// parameter, a public array.
 fn none(p: [4]Secret[u8], x: u64) -> u64 {
     let s: Secret[u64] = x
     let pub_: [2]u64 = [x, x]
-    return declassify(s ^ p[0] as u64) ^ pub_[1]
+    let v = Simd[Secret[u64], 2].splat(s)
+    return declassify(v[1] ^ p[0] as u64) ^ pub_[1]
 }
 
 // A List of secrets grows by dx_list_grow_wipe and is wiped when
@@ -496,9 +498,17 @@ fn chans() -> u8 {
     let got = <-c or zero
     return declassify(got[1])
 }
+// A box of secrets is wiped before it is freed.
+struct Ks { rk: [2]Simd[Secret[u32], 4] }
+fn boxed() -> u32 {
+    let mut k = Ks()
+    k.rk[1] = Simd[Secret[u32], 4].splat(7)
+    let r = ref k
+    return declassify(r.rk[1][2])
+}
 
 fn main() {
-    print(f"{block(5)} {returns(6)} {returns(0)} {try_(3)} {try_(-3)} {loop_(5)} {later(8)} {none([1, 2, 3, 4], 9)} {lists()} {chans()}")
+    print(f"{block(5)} {returns(6)} {returns(0)} {try_(3)} {try_(-3)} {loop_(5)} {later(8)} {none([1, 2, 3, 4], 9)} {lists()} {chans()} {boxed()}")
 }
 `
 
@@ -538,7 +548,8 @@ func funcText(unit, name string) string {
 // nothing else is: not a scalar secret, not a parameter, not a public
 // array. The C and the IR are read for the calls, a wipe for each exit
 // of each scope, and for the wiping growth and drop of a List of
-// secrets and the wiping channel; and the program is run under both
+// secrets, the wiping channel and the wipe of a box of secrets before
+// it is freed; and the program is run under both
 // backends, to show
 // that a returned value is computed before the local it came from is
 // wiped.
@@ -556,7 +567,7 @@ func TestSecretWipe(t *testing.T) {
 	}{
 		{"block", 1}, {"returns", 2}, {"tried", 2}, {"loop_", 3}, {"later", 1}, {"none", 0},
 	}
-	const out = "5 6 1 4 -1 2 8 1 19 2\n"
+	const out = "5 6 1 4 -1 2 8 1 19 2 7\n"
 	count := func(t *testing.T, unit, prefix, call string) {
 		for _, w := range want {
 			text := bodyText(unit, prefix+w.fn)
@@ -581,7 +592,7 @@ func TestSecretWipe(t *testing.T) {
 	// The C of either backend: the list's drop and the channel's
 	// making, and the C backend's push; the LLVM backend's is IR.
 	containers := func(t *testing.T, c string, more ...string) {
-		for _, s := range append([]string{".cap * sizeof(dxt_Secret_u32));", "dx_chan_wiping(dx_chan_new("}, more...) {
+		for _, s := range append([]string{".cap * sizeof(dxt_Secret_u32));", "dx_chan_wiping(dx_chan_new(", "dx_rt_wipe(&(*v)->val, sizeof (*v)->val); dx_box_dead("}, more...) {
 			if !strings.Contains(c, s) {
 				t.Errorf("the C has no %s", s)
 			}

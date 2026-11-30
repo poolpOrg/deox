@@ -50,6 +50,8 @@ type Gen struct {
 	bridge      bool                 // the LLVM backend: user functions are IR, this unit bridges to them
 	ll          *llGen
 	callbacks   map[*fnInst]string         // C-callable trampolines by target
+	cbProtos    map[string]string          // a trampoline's prototype, by its name
+	cbEarly     map[string]bool            // trampolines declared ahead of static data
 	halfABI     bool                       // a 16-bit float crosses into C by value (halfabi.go)
 	packedFns   map[*ast.FuncDecl]bool     // llKeepsInC's answers
 	gpuModules  map[*types.Func]*gpuModule // each kernel's SPIR-V, or why there is none (kernel.go)
@@ -1139,6 +1141,9 @@ func (g *Gen) ensureType(t types.Type) string {
 			t = &types.Array{Len: a.Len, LenParam: a.LenParam, Elem: e}
 		}
 	}
+	// So is a vector of secret lanes, Simd[Secret[u32], 4], the C type
+	// of the Simd[u32, 4] it holds the bits of.
+	t = types.PublicLanes(t)
 	key := g.typeKey(t)
 	if name, ok := g.typeNames[key]; ok {
 		if !g.typeDone[key] && !g.typeActive[key] {
@@ -1640,7 +1645,13 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			}
 			return
 		}
-		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) { %s dx_box_dead(&%s->hdr); }\n", path, g.dropStmt(x.Elem, path+"->val"), path)
+		wipe := ""
+		if types.HoldsSecret(x.Elem) {
+			// A box of secrets is overwritten before it is freed, as
+			// a local is where its scope ends (docs/secrets.md).
+			wipe = fmt.Sprintf("dx_rt_wipe(&%s->val, sizeof %s->val);", path, path)
+		}
+		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) { %s %s dx_box_dead(&%s->hdr); }\n", path, g.dropStmt(x.Elem, path+"->val"), wipe, path)
 	case *types.Weak:
 		fmt.Fprintf(sb, "\tdx_weak_drop(&%s->hdr);\n", path)
 	case *types.Slice:

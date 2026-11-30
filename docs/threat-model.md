@@ -196,9 +196,11 @@ By promise, the timing tests in the table. Beyond them, by kind:
   does, and deeper than that, keeps in its frame what it saved of its
   caller's registers. A task that parks inside such a function and
   wakes on another thread is scrubbed by a fixed 16 KiB.
-- **Secrets in vectors.** `chacha20`'s four-block path holds its state
-  in `Simd[u32, 4]`, which has no secret type, so the checker does not
-  follow it there; a `declassify` marks the crossing.
+- **Secrets in SHA-3's instructions.** `sha3`'s arm64 path lets its
+  state into the lanes of `eor3` and its kin through a `declassify`,
+  since those instructions are not marked `@ct`; `aes` and `chacha20`
+  hold theirs in secret lanes, which the checker follows
+  (docs/secrets.md, steps 9 and 10).
 - **One machine.** The timing figures of docs/assurance.md, step 6,
   are from one desktop with one backend. GitHub's shared runners are
   too noisy for `-ct`, and no quiet runner runs it.

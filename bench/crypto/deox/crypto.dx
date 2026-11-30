@@ -1,10 +1,20 @@
-// SHA-256, AES-GCM and AES-GCM-SIV seal over std/crypto, for
-// bench/crypto/run.py. `crypto check` prints what each computes, for
-// the harness to compare with OpenSSL's; `crypto bench MS` times each
-// for about MS milliseconds and prints its bytes a second.
+// std/crypto against OpenSSL, for bench/crypto/run.py: the hashes and
+// AEADs over 64 bytes to 1 MiB, and the operations of X25519, Ed25519,
+// ML-KEM-768 and ML-DSA-65 one at a time. `crypto check` prints what
+// each computes, for the harness to compare with OpenSSL's; `crypto
+// bench MS` times each for about MS milliseconds and prints its bytes,
+// or for an operation (size 0) its operations, a second; `crypto bench
+// MS NAME` times only NAME, for a profiler.
 import "crypto/aesgcm"
 import "crypto/aesgcmsiv"
+import "crypto/blake2"
+import "crypto/chacha20poly1305"
+import "crypto/ed25519"
+import "crypto/mldsa"
+import "crypto/mlkem"
 import "crypto/sha256"
+import "crypto/sha512"
+import "crypto/x25519"
 import "encoding/hex"
 import "os"
 import "strings"
@@ -12,61 +22,178 @@ import "time"
 
 let sizes = [64, 1024, 16384, 1048576]
 
+// What crypto.c computes in the same order: the bulk algorithms at
+// each size, then the operations.
+let bulk = [
+    "sha256",
+    "aes128gcm",
+    "aes256gcm",
+    "aes128gcmsiv",
+    "aes256gcmsiv",
+    "chacha20poly1305",
+    "sha512",
+    "blake2b512",
+    "blake2s256",
+]
+let ops = [
+    "x25519",
+    "ed25519sign",
+    "ed25519verify",
+    "mlkem768keygen",
+    "mlkem768encaps",
+    "mlkem768decaps",
+    "mldsa65keygen",
+    "mldsa65sign",
+    "mldsa65verify",
+]
+
 fn bytes(n: int, mul: int, add: int) -> string {
     let mut sb = strbuf()
     for i in 0..n { sb.push_byte(u8.truncate(i * mul + add)) }
     return sb.into_string()
 }
 
-fn cipher(key_len: int) -> aesgcm.Cipher {
-    return aesgcm.new(bytes(key_len, 1, 0)) or panic("aesgcm.new")
+struct Keys {
+    c128: aesgcm.Cipher
+    c256: aesgcm.Cipher
+    s128: aesgcmsiv.Cipher
+    s256: aesgcmsiv.Cipher
+    key: string
+    nonce: string
+    // X25519: our secret and the peer's public key.
+    xsecret: string
+    xpeer: string
+    // Ed25519: the signer, its public key and a signature of msg.
+    ed: ed25519.Signer
+    edpub: string
+    edsig: string
+    // ML-KEM-768: the key of a fixed seed, and a ciphertext of fixed
+    // bytes, which decapsulates to the implicit rejection secret: the
+    // same work as any other, and the same bytes in every build.
+    dk: mlkem.DecapsulationKey768
+    ek: mlkem.EncapsulationKey768
+    ct: string
+    // ML-DSA-65: the key of a fixed seed and a signature of msg.
+    sk: mldsa.PrivateKey65
+    pk: mldsa.PublicKey65
+    dsig: string
+    msg: string
 }
 
-fn seal(c: aesgcm.Cipher, nonce: string, data: string) -> string {
-    return c.seal(nonce, data, "") or panic("seal")
+fn keys() -> Keys {
+    let key = bytes(32, 1, 0)
+    let msg = bytes(64, 3, 5)
+    let ed = ed25519.signer(bytes(32, 5, 9)) or panic("ed25519.signer")
+    let dk = mlkem.decapsulation_key768(bytes(64, 11, 3)) or panic("mlkem seed")
+    let ek = dk.encapsulation_key()
+    let sk = mldsa.private_key65(bytes(32, 13, 7)) or panic("mldsa seed")
+    let pk = sk.public_key()
+    let dsig = sk.sign_deterministic(msg, "") or panic("mldsa sign")
+    let edpub = ed.public_key()
+    let edsig = ed.sign(msg)
+    return Keys{
+        c128: aesgcm.new(bytes(16, 1, 0)) or panic("aesgcm.new"),
+        c256: aesgcm.new(key) or panic("aesgcm.new"),
+        s128: aesgcmsiv.new(bytes(16, 1, 0)) or panic("aesgcmsiv.new"),
+        s256: aesgcmsiv.new(key) or panic("aesgcmsiv.new"),
+        key: key,
+        nonce: bytes(12, 1, 128),
+        xsecret: bytes(32, 3, 1),
+        xpeer: x25519.public_key(bytes(32, 7, 2)) or panic("x25519.public_key"),
+        ed: ed,
+        edpub: edpub,
+        edsig: edsig,
+        dk: dk,
+        ek: ek,
+        ct: bytes(1088, 17, 4),
+        sk: sk,
+        pk: pk,
+        dsig: dsig,
+        msg: msg,
+    }
 }
 
-fn siv(key_len: int) -> aesgcmsiv.Cipher {
-    return aesgcmsiv.new(bytes(key_len, 1, 0)) or panic("aesgcmsiv.new")
-}
-
-// One run of name over data: the digest, or the sealed message.
-fn once(name: string, c128: aesgcm.Cipher, c256: aesgcm.Cipher, s128: aesgcmsiv.Cipher, s256: aesgcmsiv.Cipher, nonce: string, data: string) -> string {
+// One run of a bulk algorithm over data: the digest, or the sealed
+// message.
+fn once(name: string, k: Keys, data: string) -> string {
     if name == "sha256" { return sha256.sum(data) }
-    if name == "aes128gcm" { return seal(c128, nonce, data) }
-    if name == "aes256gcm" { return seal(c256, nonce, data) }
-    if name == "aes128gcmsiv" { return s128.seal(nonce, data, "") or panic("seal") }
-    return s256.seal(nonce, data, "") or panic("seal")
+    if name == "aes128gcm" { return k.c128.seal(k.nonce, data, "") or panic("seal") }
+    if name == "aes256gcm" { return k.c256.seal(k.nonce, data, "") or panic("seal") }
+    if name == "aes128gcmsiv" { return k.s128.seal(k.nonce, data, "") or panic("seal") }
+    if name == "aes256gcmsiv" { return k.s256.seal(k.nonce, data, "") or panic("seal") }
+    if name == "chacha20poly1305" { return chacha20poly1305.seal(k.key, k.nonce, data, "") or panic("seal") }
+    if name == "sha512" { return sha512.sum(data) }
+    if name == "blake2b512" { return blake2.sum_b(data) }
+    return blake2.sum_s(data)
+}
+
+// One operation. What check prints of each: the shared secret, the
+// signature, a verification's answer, the new public key (for key
+// generation from a fixed seed, which the timed runs repeat from fresh
+// randomness), the ciphertext's length and the secret's (encapsulation
+// draws its own randomness, so what it computes is checked by
+// decapsulation's vectors in std/crypto/mlkem), the secret.
+fn op(name: string, k: Keys, check: bool) -> string {
+    if name == "x25519" { return x25519.shared(k.xsecret, k.xpeer) or panic("x25519") }
+    if name == "ed25519sign" { return k.ed.sign(k.msg) }
+    if name == "ed25519verify" { return if ed25519.verify(k.edpub, k.msg, k.edsig) { "\x01" } else { "\x00" } }
+    if name == "mlkem768keygen" {
+        if check { return k.ek.bytes() }
+        return mlkem.generate768().encapsulation_key().bytes()
+    }
+    if name == "mlkem768encaps" {
+        let (s, c) = k.ek.encapsulate()
+        return f"{s.len()} {c.len()}"
+    }
+    if name == "mlkem768decaps" { return k.dk.decapsulate(k.ct) or panic("decapsulate") }
+    if name == "mldsa65keygen" {
+        if check { return k.pk.bytes() }
+        return mldsa.generate65().public_key().bytes()
+    }
+    if name == "mldsa65sign" {
+        if check { return k.dsig.copy() }
+        return k.sk.sign(k.msg, "") or panic("mldsa sign")
+    }
+    return if k.pk.verify(k.msg, k.dsig, "") { "\x01" } else { "\x00" }
+}
+
+fn timed(budget: int, name: string, n: int, k: Keys, data: string) {
+    let mut iters = 0
+    let t0 = time.now()
+    while time.now() - t0 < budget {
+        if n == 0 { discard op(name, k, false) } else { discard once(name, k, data) }
+        iters += 1
+    }
+    let ns = time.now() - t0
+    let per = if n == 0 { 1 } else { n }
+    let rate = (iters * per) as f64 * 1000000000.0 / ns as f64
+    print(f"{name} {n} {rate as int}")
 }
 
 fn main() {
     let args = os.args()
     let mode = args.get(1) or "check"
     let budget = (strings.parse_int(args.get(2) or "250") or 250) * 1000000
-    let c128 = cipher(16)
-    let c256 = cipher(32)
-    let s128 = siv(16)
-    let s256 = siv(32)
-    let nonce = bytes(12, 1, 128)
-    for name in ["sha256", "aes128gcm", "aes256gcm", "aes128gcmsiv", "aes256gcmsiv"] {
+    let only = args.get(3) or ""
+    let k = keys()
+    for name in bulk {
+        if only != "" && name != only { continue }
         for n in sizes {
             let data = bytes(n, 7, 1)
-            let out = once(name, c128, c256, s128, s256, nonce, data)
             if mode == "check" {
-                // The digest itself, or the digest of what was sealed.
-                let line = if name == "sha256" { out } else { sha256.sum(out) }
-                print(f"{name} {n} {hex.encode(line)}")
+                // The digest of what was computed.
+                print(f"{name} {n} {hex.encode(sha256.sum(once(name, k, data)))}")
                 continue
             }
-            let mut iters = 0
-            let t0 = time.now()
-            while time.now() - t0 < budget {
-                discard once(name, c128, c256, s128, s256, nonce, data)
-                iters += 1
-            }
-            let ns = time.now() - t0
-            let rate = (iters * n) as f64 * 1000000000.0 / ns as f64
-            print(f"{name} {n} {rate as int}")
+            timed(budget, name, n, k, data)
         }
+    }
+    for name in ops {
+        if only != "" && name != only { continue }
+        if mode == "check" {
+            print(f"{name} 0 {hex.encode(sha256.sum(op(name, k, true)))}")
+            continue
+        }
+        timed(budget, name, 0, k, "")
     }
 }

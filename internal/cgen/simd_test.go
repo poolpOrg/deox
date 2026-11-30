@@ -13,6 +13,11 @@ import (
 	"github.com/poolpOrg/deox/internal/target"
 )
 
+// simdSecretWant is what ok/simdsecret.dx prints: the lanes of a
+// quarter round on secret lanes, a byte of them reinterpreted, a lane
+// truncated and one written, as the scalar computation gives them.
+const simdSecretWant = "55050498 52166914 2 3 4 16909060\n"
+
 // simdWant is what ok/simd.dx prints: each operation's vector result
 // beside the scalar loop's verdict, the same under every lowering.
 const simdWant = "[1.5, 3, 4.5, 6] true 4.5\n" +
@@ -90,6 +95,7 @@ func TestSimdLowerings(t *testing.T) {
 		{"simd.dx", simdWant},
 		{"tensorkernels.dx", tensorKernelsWant},
 		{"simdhalf.dx", simdHalfWant},
+		{"simdsecret.dx", simdSecretWant},
 	} {
 		src, err := os.ReadFile("../checker/testdata/ok/" + prog.file)
 		if err != nil {
