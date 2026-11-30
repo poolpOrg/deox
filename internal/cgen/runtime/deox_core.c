@@ -41,14 +41,15 @@ static void dx_cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
 }
 #endif
 
-/* SHA-NI's kernels also shuffle with SSSE3 and SSE4.1, which every CPU
- * with SHA has; one that says otherwise gets neither. SHA512's are VEX
- * instructions on ymm registers, which need AVX and the system's saving
- * of their state (OSXSAVE, then XCR0's bits 1 and 2). VAES and
- * VPCLMULQDQ on ymm registers are AVX2's (vaes, vclmul), and on zmm
- * registers AVX-512's: avx512 is its foundation with the byte and word
- * forms and the 128- and 256-bit encodings (F, BW, VL), and the system's
- * saving of the zmm state as well (XCR0's bits 5 to 7). avx2 is AVX2
+/* SHA-NI's and AES-NI's kernels also shuffle with SSSE3 and SSE4.1,
+ * which every CPU with SHA or AES-NI has; one that says otherwise gets
+ * neither. SHA512's are VEX instructions on ymm registers, which need
+ * AVX and the system's saving of their state (OSXSAVE, then XCR0's bits
+ * 1 and 2). VAES and VPCLMULQDQ on ymm registers are AVX2's (vaes,
+ * vclmul), and on zmm registers AVX-512's: avx512 is its foundation with
+ * the byte and word forms and the 128- and 256-bit encodings (F, BW,
+ * VL), and the system's saving of the zmm state as well (XCR0's bits 5
+ * to 7). avx2 is AVX2
  * itself with the ymm state saved, for the kernels on 256-bit integer
  * lanes; every CPU with avx512, vaes or vclmul has it. */
 uint64_t dx_cpu_x86(void) {
@@ -59,9 +60,9 @@ uint64_t dx_cpu_x86(void) {
 	uint32_t max = r[0];
 	dx_cpuid(1, 0, r);
 	uint32_t ecx = r[2];
-	if (ecx & (1u << 25)) w |= DX_CPU_AES;
-	if (ecx & (1u << 1)) w |= DX_CPU_CLMUL;
 	bool shuffles = (ecx & (1u << 9)) && (ecx & (1u << 19));
+	if ((ecx & (1u << 25)) && shuffles) w |= DX_CPU_AES;
+	if (ecx & (1u << 1)) w |= DX_CPU_CLMUL;
 	bool ymm = false, zmm = false;
 	if ((ecx & (1u << 27)) && (ecx & (1u << 28))) {
 		uint32_t lo, hi;
@@ -217,8 +218,15 @@ int dx_str_cmp(dx_string a, dx_string b) {
 void dx_sb_reserve(dx_sb *sb, dx_size extra) {
 	if (extra <= sb->cap - sb->len) return;
 	if (extra > (SIZE_MAX >> 2) - sb->len) dx_panic_cstr("out of memory");
+	/* Doubling, so that appends a few bytes at a time stay linear;
+	 * but a request past the double is given what it asks for and no
+	 * more. A builder reserved for its whole result, 1 MiB and a tag
+	 * say, then needs no shrinking realloc in into_string, and its
+	 * block is not rounded to 2 MiB: glibc maps a block that large
+	 * afresh each time, above the threshold that the freed 1 MiB
+	 * string set, and every page of it faulted again on each call. */
 	dx_size cap = sb->cap ? sb->cap * 2 : 64;
-	while (cap < sb->len + extra) cap *= 2;
+	if (cap < sb->len + extra) cap = sb->len + extra;
 	/* The block is a dx_strbuf with room for cap bytes and the NUL
 	 * that ends a string's buffer. */
 	char *blk = realloc(sb->data ? sb->data - DX_SB_HDR : NULL, DX_SB_HDR + cap + 1);
@@ -393,12 +401,14 @@ void dx_sb_push_rune(dx_sb *sb, dx_rune r) {
 
 /* The builder's block becomes the string's buffer: no byte is copied.
  * What the builder had in reserve is given back first, so a string
- * never holds more than its bytes. */
+ * holds at most 63 bytes more than its bytes: less than that is not
+ * worth a realloc, which for a digest or a tag built in the first
+ * block of 64 bytes was a fifth of the time of hashing 64 bytes. */
 dx_string dx_sb_into_string(dx_sb *sb) {
 	if (sb->data == NULL) return dx_str_from("", 0);
 	dx_strbuf *b = (dx_strbuf *)(sb->data - DX_SB_HDR);
 	dx_size len = sb->len;
-	if (sb->cap != len) {
+	if (sb->cap - len >= 64) {
 		dx_strbuf *t = realloc(b, DX_SB_HDR + len + 1);
 		if (t != NULL) b = t;
 	}
@@ -992,3 +1002,38 @@ void dx_arena_release(dx_arena *a) {
 }
 
 size_t dx_arena_used(const dx_arena *a) { return a->used; }
+
+/* ------------------------------------------------------------------ */
+/* The stack scrub (deox_core.h, docs/secrets.md)                      */
+
+/* Zeroes the stack from this frame down to low: an array as deep as
+ * that, under which the wipe's own frame lies. */
+__attribute__((noinline)) static void dx_scrub_below(uintptr_t low) {
+	uintptr_t sp = DX_SP();
+	if (low >= sp) return;
+	dx_size n = sp - low;
+	unsigned char *p = __builtin_alloca(n);
+	dx_rt_wipe(p, n);
+	__asm__ __volatile__("" : : "r"(p) : "memory");
+}
+
+__attribute__((noinline)) void dx_scrub_leave(uintptr_t outer) {
+	uintptr_t sp = DX_SP();
+	uintptr_t *slot = dx_scrub_slot();
+	uintptr_t low = *slot;
+	uintptr_t floor = dx_scrub_floor(sp);
+	if (low >= sp || low < floor || sp - low > ((uintptr_t)1 << 30)) {
+		/* Not a mark of this stack: the task moved to another thread
+		 * on the way. */
+		low = sp - floor > DX_SCRUB_FALLBACK ? sp - DX_SCRUB_FALLBACK : floor;
+	}
+	*slot = outer < low ? outer : low;
+	low = low - floor > DX_SCRUB_SLACK ? low - DX_SCRUB_SLACK : floor;
+	dx_scrub_below(low);
+}
+
+/* Nothing, and then every register a call may clobber zeroed on the way
+ * out, where the compiler can be told to. */
+__attribute__((noinline)) DX_ZERO_REGS void dx_scrub_regs(void) {
+	__asm__ __volatile__("");
+}

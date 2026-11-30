@@ -2097,6 +2097,13 @@ the rules constant-time code is written by (docs/secrets.md):
   received, and its buffer when it is freed. A scalar secret, a
   parameter and a value a panic leaves behind are not wiped: a panic
   ends the process (§7.6), and the wipes are not the panic handler's.
+- The stack a function that holds a secret used is zeroed when it
+  returns to a caller that holds none: the frames of that call, and
+  those of every function it called that holds secrets, with the
+  registers a call may clobber. A function holds a secret when its
+  receiver, a parameter, its result, a local or a value it computes
+  has a type that holds one. A call between two such functions is
+  not scrubbed; the caller's own return is.
 
 Implementation status: the type, its rules and the masks are in, in
 both backends, and every mask a comparison makes passes a value
@@ -3285,6 +3292,7 @@ with the first sentence of its documentation:
 - `encoding/toml`: TOML 1.0.0: a Value tree, a parser that accepts exactly the specification, and an encoder whose output parses back to the same Value (docs/config-formats.md).
 - `encoding/yaml`: YAML 1.2, the part configuration files are written in, read by the core schema only (docs/config-formats.md): a Value tree, a parser for text from anywhere, and an encoder whose output parses back to the same Value.
 - `ffi`: C's own types under C's names, and C strings, for declarations of `extern "c"` functions (SPEC §4.1, §9).
+- `fft`: The discrete Fourier transform of any length, complex and real, by mixed radix Cooley-Tukey and Bluestein's algorithm (docs/fft.md).
 - `flag`: Command-line flags: declare them with a default and a help line, parse the arguments, read them by type, and print a usage text.
 - `frame`: Dataframes: columnar tables of named, typed columns, in the spirit of Polars.
 - `gpu`: GPU compute through Vulkan (docs/gpu.md): a device, buffers of device memory, and a dispatch of a SPIR-V module over them.

@@ -1,0 +1,22 @@
+// A while condition's temporaries live until the condition is known:
+// a value made for a call in it, while !f(make()), is dropped after the
+// call has read it, each time round, and the drop is printed after the
+// call's line.
+struct Probe {
+    name: string
+}
+
+fn (p: own Probe) drop() { print(f"drop {p.name}") }
+
+fn make(n: int) -> Probe { return Probe{ name: f"p{n}" } }
+
+fn done(p: Probe, n: int) -> bool {
+    print(f"read {p.name}")
+    return n >= 2
+}
+
+fn main() {
+    let mut n = 0
+    while !done(make(n), n) { n += 1 }
+    print(f"rounds {n}")
+}
