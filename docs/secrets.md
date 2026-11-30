@@ -945,10 +945,11 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
-- **Secrets in vectors.** Settled by steps 9 and 10. What is left:
-  comparisons of secret lanes, which no package needs yet, and the
-  SHA-3 instructions of arm64, bitwise and so constant time, which
-  `@ct` would let `sha3` take secret lanes into, as it does `aes`.
+- **Secrets in vectors.** Settled by steps 9 and 10, and for SHA-3
+  by #545: `eor3`, `rax1`, `xar` and `bcax` are on Arm's DIT list and
+  marked `@ct`, and `sha3`'s arm64 Keccak holds its state in
+  `Simd[Secret[u64], 2]` with no `declassify`. What is left:
+  comparisons of secret lanes, which no package needs yet.
 
 - **Scalars and the stack.** Settled by step 11, as a rule: the
   stack is scrubbed where a function that holds secrets returns to
