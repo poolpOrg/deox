@@ -1,0 +1,11 @@
+// Where deoxlang has no vector kernel for Poly1305, the scalar code
+// takes every block.
+@build(arch != "amd64")
+
+fn wide_ok(n: size) -> bool {
+    return false
+}
+
+fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
+    return 0
+}

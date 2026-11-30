@@ -564,7 +564,7 @@ Each step stands alone, with its own test:
    number on the overflow section. `blake3`'s four chunks follow.
 
    *Done.* `Cipher.xor` takes whole blocks four at a time while four
-   are left (`blocks4` in std/crypto/chacha20/chacha20.dx): sixteen
+   are left (`blocks4`, since #535 in std/crypto/internal/chacha): sixteen
    `Simd[u32, 4]`, word i of the four states in one, their counters
    `next` to `next + 3`, and `quarter4`, the scalar quarter-round's
    text over a vector with `Simd[u32, 4].wrapping_add`, on the columns

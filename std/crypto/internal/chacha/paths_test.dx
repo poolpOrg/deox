@@ -1,0 +1,87 @@
+// The kernels against the scalar rounds: the same bytes from every
+// group size, at offsets that are not aligned, from counters at the
+// start and at the very end of the keystream. On amd64 the tests run
+// under DEOX_CPU=-avx512, -avx2 and none too (internal/testrun's
+// TestCpuKernels), so that each kernel is held to the scalar code on a
+// machine that has them all.
+import "encoding/binary"
+
+fn noise(seed: u64, n: size) -> string {
+    let mut sb = strbuf()
+    let mut x = seed
+    for _ in 0..n {
+        x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+        sb.push_byte(u8.truncate(x >> 56))
+    }
+    return sb.into_string()
+}
+
+fn agree(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size) {
+    let mut fast = [1024]u8{}
+    let mut slow = [1024]u8{}
+    xor_group(st, counter, data, at, n, &fast[..], true)
+    xor_group(st, counter, data, at, n, &slow[..], false)
+    for i in 0..64 * n {
+        assert(fast[i] == slow[i], f"the paths agree on {n} blocks from {at} at block {counter}")
+    }
+}
+
+@test fn paths_agree_on_every_group() {
+    let st = state(noise(1, 32), 0, noise(2, 12), 0)
+    let data = noise(3, 1100)
+    let ats: [3]size = [0, 1, 7]
+    for n in 1..17 as size {
+        let counters: [3]u64 = [0, 1, (1 << 32) - n as u64]
+        for at in ats {
+            for counter in counters { agree(st, counter, data, at, n) }
+        }
+    }
+}
+
+@fuzz fn paths_agree(data: string) {
+    if data.len() < 48 { return }
+    let st = state(data[0..32].copy(), 0, data[32..44].copy(), 0)
+    let rest = data[44..].copy()
+    let mut n = rest.len() / 64
+    if n > 16 { n = 16 }
+    if n == 0 { return }
+    agree(st, binary.u32_le(data, 44 - 4) as u64 % ((1 << 32) - 16), rest, 0, n)
+}
+
+// The keystream of a group is the scalar block function's, block by
+// block: the first sixteen bytes of RFC 8439 §2.3.2's block, under its
+// key, nonce and counter 1, from zeros.
+@test fn a_group_is_the_block_function() {
+    let mut key = strbuf()
+    for i in 0..32 as size { key.push_byte(u8.truncate(i)) }
+    let nonce = "\x00\x00\x00\x09\x00\x00\x00\x4a\x00\x00\x00\x00"
+    let st = state(key.into_string(), 0, nonce, 0)
+    let zeros = strings_of_zeros(1024)
+    let mut blk = [1024]u8{}
+    xor_group(st, 1, zeros, 0, 16, &blk[..], true)
+    let want: [16]u8 = [
+        0x10,
+        0xf1,
+        0xe7,
+        0xe4,
+        0xd1,
+        0x3b,
+        0x59,
+        0x15,
+        0x50,
+        0x0f,
+        0xdd,
+        0x1f,
+        0xa3,
+        0x20,
+        0x71,
+        0xc4,
+    ]
+    for i in 0..16 as size { assert(blk[i] == want[i], "the first block is RFC 8439's") }
+}
+
+fn strings_of_zeros(n: size) -> string {
+    let mut sb = strbuf()
+    for _ in 0..n { sb.push_byte(0) }
+    return sb.into_string()
+}

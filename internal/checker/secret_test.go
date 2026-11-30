@@ -153,19 +153,28 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
 // result with an if, as it would be written without secrets, is
 // refused there with the one error, which names the fix.
 func TestSecretsPoly1305(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join(stdRoot, "crypto", "poly1305", "poly1305.dx"))
+	pkg := filepath.Join(stdRoot, "crypto", "poly1305")
+	src, err := os.ReadFile(filepath.Join(pkg, "poly1305.dx"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	const pick = `    let keep_g = u64.wrapping_sub(g2 >> 63, 1)
-    h0 = subtle.choose_secret(keep_g, g0, h0)
-    h1 = subtle.choose_secret(keep_g, g1, h1)
-    h2 = subtle.choose_secret(keep_g, g2, h2)
+	// What poly1305.dx calls into beside it: other.dx, the portable
+	// stand-ins for the vector kernel, built here whatever the
+	// architecture, since a copy outside std may not import internal/cpu.
+	other, err := os.ReadFile(filepath.Join(pkg, "other.dx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	others := map[string][]byte{"other.dx": []byte(strings.Replace(string(other), "@build(arch != \"amd64\")\n", "", 1))}
+	const pick = `    let keep_g = u64.wrapping_sub(0, g2 >> 2)
+    let h0 = subtle.choose_secret(keep_g, u64.truncate(g0), h[0])
+    let h1 = subtle.choose_secret(keep_g, u64.truncate(g1), h[1])
 `
-	const branch = `    if g2 >> 63 == 0 {
-        h0 = g0
-        h1 = g1
-        h2 = g2
+	const branch = `    let mut h0 = h[0]
+    let mut h1 = h[1]
+    if g2 >> 2 != 0 {
+        h0 = u64.truncate(g0)
+        h1 = u64.truncate(g1)
     }
 `
 	if !strings.Contains(string(src), pick) {
@@ -174,12 +183,17 @@ func TestSecretsPoly1305(t *testing.T) {
 	for _, tc := range []struct{ name, text, want string }{
 		{"as it is", string(src), ""},
 		{"with an if", strings.Replace(string(src), pick, branch, 1),
-			"if takes a bool, and g2 >> 63 == 0 is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(g2 >> 63 == 0) != 0, where the outcome is public"},
+			"if takes a bool, and g2 >> 2 != 0 is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(g2 >> 2 != 0) != 0, where the outcome is public"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "poly1305.dx"), []byte(tc.text), 0o644); err != nil {
 				t.Fatal(err)
+			}
+			for n, b := range others {
+				if err := os.WriteFile(filepath.Join(dir, n), b, 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
 			_, errs := CheckDir(Config{StdRoot: stdRoot}, dir)
 			var msgs []string

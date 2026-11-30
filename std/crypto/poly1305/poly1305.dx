@@ -20,17 +20,26 @@
 //
 // The first half of the key is the point r the message is evaluated at,
 // as a polynomial modulo 2^130 - 5, and the second half is added to the
-// result. The arithmetic is on three limbs of 44, 44 and 42 bits with
-// 128-bit products, and it takes the same time whatever the key and the
-// message hold. The limbs, the halves of the key and the bytes of a
+// result. The arithmetic is on 64-bit words with 128-bit products, as
+// OpenSSL's portable code has it: the accumulator in two words and a
+// few bits above them, r in two words, and a reduction of what passes
+// 2^130 after each block. It takes the same time whatever the key and
+// the message hold. The limbs, the halves of the key and the bytes of a
 // block are secrets (`Secret[u64]`, `Secret[u8]`), so the checker
 // refuses a branch on them, a table indexed by them, and any operation
-// on them but a wrapping one, a shift by a constant or a mask; the last
-// reduction picks its result by `subtle.choose_secret`. That holds as
-// far as the processor multiplies in constant time, which the common
-// 64-bit ones do. There are two `declassify` calls: `sum` lets the tag
-// out, and `verify` the mask that says whether the tags matched, which
-// it computes by `subtle.equal_secrets`. A Mac held in a local is wiped
+// on them but a wrapping one, a shift by a constant or a mask; a carry
+// is the high word of a 128-bit sum, and the last reduction picks its
+// result by `subtle.choose_secret`. That holds as far as the processor
+// multiplies in constant time, which the common 64-bit ones do.
+//
+// On amd64, sixteen blocks and more go through a vector kernel, four
+// blocks at once on AVX2 and eight on AVX-512 (poly1305_amd64.dx). A
+// vector holds no secrets (docs/secrets.md, "Secrets in vectors"): the
+// accumulator and the powers of r enter its lanes through `declassify`
+// calls there, and it keeps the promise by discipline and by the
+// `@ct_test`s. Here there are two more: `sum` lets the tag out, and
+// `verify` the mask that says whether the tags matched, which it
+// computes by `subtle.equal_secrets`. A Mac held in a local is wiped
 // where its scope ends; the key, a string, is not.
 import "encoding/binary"
 import "crypto/subtle"
@@ -55,12 +64,6 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-let mask44: u64 = 0xFFF_FFFF_FFFF
-let mask42: u64 = 0x3FF_FFFF_FFFF
-
-// The bit above a full block of sixteen bytes, 2^128, in the top limb.
-let high_bit: u64 = 1 << 40
-
 // The eight bytes of s at `at` as a little-endian word, a secret.
 fn word(s: string, at: size) -> Secret[u64] {
     return binary.u64_le(s, at)
@@ -69,15 +72,22 @@ fn word(s: string, at: size) -> Secret[u64] {
 /// A tag in progress, for a message that arrives in pieces. It is also
 /// an io.Writer.
 pub struct Mac {
-    // The point r, clamped, in limbs of 44, 44 and 42 bits.
-    r: [3]Secret[u64]
-    // The accumulator, in the same limbs, each kept below 2^45.
+    // The point r, clamped, in two words, and 5/4 of its high word:
+    // the clamp leaves its low two bits zero.
+    r0: Secret[u64]
+    r1: Secret[u64]
+    s1: Secret[u64]
+    // The accumulator: h0 + h1 2^64 + h2 2^128, with h2 small.
     h: [3]Secret[u64]
     // The second half of the key, added at the end.
     pad: [2]Secret[u64]
     // The bytes of the block being filled.
     buf: [16]Secret[u8]
     held: size
+    // r to r^8 in the vector kernels' 26-bit limbs, as many as a kernel
+    // has needed so far (poly1305_amd64.dx).
+    powers: [8][5]Secret[u64]
+    have_powers: size
 }
 
 /// A fresh authenticator under a 32-byte key. The key must be used for
@@ -85,73 +95,98 @@ pub struct Mac {
 @noalloc @noblock
 pub fn new(key: string) -> Result[Mac, Error] {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
-    let t0 = word(key, 0)
-    let t1 = word(key, 8)
-    // The clamp of RFC 8439 §2.5.1, spread over the limbs.
+    // The clamp of RFC 8439 §2.5.1.
+    let r0 = word(key, 0) & 0x0FFF_FFFC_0FFF_FFFF
+    let r1 = word(key, 8) & 0x0FFF_FFFC_0FFF_FFFC
     return Ok(Mac{
-        r: [
-            t0 & 0xFFC_0FFF_FFFF,
-            ((t0 >> 44) | (t1 << 20)) & 0xFFF_FFC0_FFFF,
-            (t1 >> 24) & 0x00F_FFFF_FC0F,
-        ],
+        r0: r0,
+        r1: r1,
+        s1: u64.wrapping_add(r1, r1 >> 2),
         h: [0, 0, 0],
         pad: [word(key, 16), word(key, 24)],
         buf: [16]Secret[u8]{},
         held: 0,
+        powers: [8][5]Secret[u64]{},
+        have_powers: 0,
     })
 }
 
-// absorb adds one block to the accumulator and multiplies by r:
-// h = (h + block) * r mod 2^130 - 5. The block is its sixteen bytes as
-// two little-endian words, and `high` the bit above them: 2^128 for a
-// full block, nothing for the last block of a message, which carries
-// its own end marker.
-//
-// The limbs of h come in below 2^45 and those of r are below 2^44, so
-// each of the three sums of products is below 2^95 * 3 and cannot wrap
-// its 128 bits; every operation is a wrapping one all the same, as
-// secrets must be: an overflow check would be a branch on them.
-fn absorb(h: mut [3]Secret[u64], r: [3]Secret[u64], t0: Secret[u64], t1: Secret[u64], high: u64) {
-    let r0 = r[0]
-    let r1 = r[1]
-    let r2 = r[2]
-    // 2^130 = 5, and the limbs are 2^44 and 2^88 apart: a product that
-    // lands on 2^132 is 20 times one on 2^0.
-    let s1 = u64.wrapping_mul(r1, 20)
-    let s2 = u64.wrapping_mul(r2, 20)
-    let h0 = u64.wrapping_add(h[0], t0 & mask44)
-    let h1 = u64.wrapping_add(h[1], ((t0 >> 44) | (t1 << 20)) & mask44)
-    let h2 = u64.wrapping_add(h[2], ((t1 >> 24) & mask42) | high)
-    let d0 = u128.wrapping_add(
-        u128.wrapping_add(u128.wrapping_mul(h0 as u128, r0 as u128), u128.wrapping_mul(h1 as u128, s2 as u128)),
-        u128.wrapping_mul(h2 as u128, s1 as u128),
-    )
-    let mut d1 = u128.wrapping_add(
-        u128.wrapping_add(u128.wrapping_mul(h0 as u128, r1 as u128), u128.wrapping_mul(h1 as u128, r0 as u128)),
-        u128.wrapping_mul(h2 as u128, s2 as u128),
-    )
-    let mut d2 = u128.wrapping_add(
-        u128.wrapping_add(u128.wrapping_mul(h0 as u128, r2 as u128), u128.wrapping_mul(h1 as u128, r1 as u128)),
-        u128.wrapping_mul(h2 as u128, r0 as u128),
-    )
-    // A partial reduction: carries up the limbs, and what leaves the
-    // top comes back at the bottom five times over.
-    let mut c = u64.truncate(d0 >> 44)
-    let mut n0 = u64.truncate(d0) & mask44
-    d1 = u128.wrapping_add(d1, c as u128)
-    c = u64.truncate(d1 >> 44)
-    let mut n1 = u64.truncate(d1) & mask44
-    d2 = u128.wrapping_add(d2, c as u128)
-    c = u64.truncate(d2 >> 42)
-    let n2 = u64.truncate(d2) & mask42
-    n0 = u64.wrapping_add(n0, u64.wrapping_mul(c, 5))
-    c = n0 >> 44
-    n0 = n0 & mask44
-    n1 = u64.wrapping_add(n1, c)
-    h[0] = n0
-    h[1] = n1
-    h[2] = n2
+fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] {
+    return u128.wrapping_mul(a as u128, b as u128)
 }
+
+// absorb adds the n blocks of data from `at` to the accumulator and
+// multiplies by r after each: h = (h + block) * r mod 2^130 - 5. A
+// block is its sixteen bytes as two little-endian words, t0 and t1, and
+// `high` the bit above them: 2^128 for a full block, nothing for the
+// last block of a message, which carries its own end marker.
+//
+// r0 and r1 are below 2^60 and h2 stays below 8, so no sum of products
+// passes its 128 bits, and h2 times s1 or r0 fits a word; every
+// operation is a wrapping one all the same, as secrets must be: an
+// overflow check would be a branch on them. r1 is a multiple of four,
+// so a product that lands on 2^128 is s1 = 5 r1 / 4 on 2^0: 2^130 = 5.
+@inline fn absorb(h: mut [3]Secret[u64], r0: Secret[u64], r1: Secret[u64], s1: Secret[u64], t0: Secret[u64], t1: Secret[u64], high: u64) {
+    let a0 = u128.wrapping_add(h[0] as u128, t0 as u128)
+    let a1 = u128.wrapping_add(u128.wrapping_add(h[1] as u128, a0 >> 64), t1 as u128)
+    let h0 = u64.truncate(a0)
+    let h1 = u64.truncate(a1)
+    let h2 = u64.wrapping_add(u64.wrapping_add(h[2], u64.truncate(a1 >> 64)), high)
+    let d0 = u128.wrapping_add(m(h0, r0), m(h1, s1))
+    let d1 = u128.wrapping_add(u128.wrapping_add(m(h0, r1), m(h1, r0)), u64.wrapping_mul(h2, s1) as u128)
+    let e1 = u128.wrapping_add(d1, d0 >> 64)
+    let e2 = u64.wrapping_add(u64.wrapping_mul(h2, r0), u64.truncate(e1 >> 64))
+    // What passes 2^130 comes back at the bottom five times over:
+    // (e2 >> 2) * 5, as the sum of e2 less its low bits and their
+    // quarter.
+    let c = u64.wrapping_add(e2 >> 2, e2 & 0xFFFF_FFFF_FFFF_FFFC)
+    let f0 = u128.wrapping_add(u64.truncate(d0) as u128, c as u128)
+    let f1 = u128.wrapping_add(u64.truncate(e1) as u128, f0 >> 64)
+    h[0] = u64.truncate(f0)
+    h[1] = u64.truncate(f1)
+    h[2] = u64.wrapping_add(e2 & 3, u64.truncate(f1 >> 64))
+}
+
+// The whole blocks of data from at, n of them. Where the vector kernel
+// takes them (poly1305_amd64.dx), they go to it through a buffer, a
+// kilobyte at a time.
+fn blocks(m: mut Mac, data: string, at: size, n: size) {
+    if wide_ok(n) {
+        let mut buf = [1024]u8{}
+        let mut done: size = 0
+        while done < n {
+            let mut k = n - done
+            if k > 64 { k = 64 }
+            let from = at + 16 * done
+            for i in 0..2 * k { binary.put_u64_le(&buf[..], 8 * i, binary.u64_le(data, from + 8 * i)) }
+            blocks_bytes(&m, buf[..16 * k], 0, k)
+            done += k
+        }
+        return
+    }
+    let mut h = m.h
+    for b in 0..n {
+        let p = at + 16 * b
+        absorb(&h, m.r0, m.r1, m.s1, word(data, p), word(data, p + 8), high_bit)
+    }
+    m.h = h
+}
+
+// The same, of bytes in an array, through the vector kernel where it
+// takes them, and what it leaves one at a time.
+fn blocks_bytes(m: mut Mac, data: []u8, at: size, n: size) {
+    let mut done: size = 0
+    if wide_ok(n) { done = blocks_wide(&m, data, at, n) }
+    let mut h = m.h
+    for b in done..n {
+        let p = at + 16 * b
+        absorb(&h, m.r0, m.r1, m.s1, binary.get_u64_le(data, p), binary.get_u64_le(data, p + 8), high_bit)
+    }
+    m.h = h
+}
+
+// The bit above a full block of sixteen bytes, 2^128, in h2.
+let high_bit: u64 = 1
 
 /// Feeds data to the authenticator.
 @noalloc @noblock
@@ -165,15 +200,39 @@ pub fn (m: mut Mac) update(data: string) {
             at += 1
         }
         if m.held < 16 { return }
-        absorb(&m.h, m.r, buf_word(m.buf, 0), buf_word(m.buf, 8), high_bit)
+        absorb(&m.h, m.r0, m.r1, m.s1, buf_word(m.buf, 0), buf_word(m.buf, 8), high_bit)
         m.held = 0
     }
     // Whole blocks, straight from data.
-    while n - at >= 16 {
-        let b = data[at..at + 16]
-        absorb(&m.h, m.r, word(b, 0), word(b, 8), high_bit)
-        at += 16
+    let whole = (n - at) / 16
+    blocks(&m, data, at, whole)
+    at += 16 * whole
+    while at < n {
+        m.buf[m.held] = data[at]
+        m.held += 1
+        at += 1
     }
+}
+
+/// Feeds the bytes of data to the authenticator, as update feeds a
+/// string's.
+@noalloc @noblock
+pub fn (m: mut Mac) update_bytes(data: []u8) {
+    let n = data.len()
+    let mut at: size = 0
+    if m.held > 0 {
+        while m.held < 16 && at < n {
+            m.buf[m.held] = data[at]
+            m.held += 1
+            at += 1
+        }
+        if m.held < 16 { return }
+        absorb(&m.h, m.r0, m.r1, m.s1, buf_word(m.buf, 0), buf_word(m.buf, 8), high_bit)
+        m.held = 0
+    }
+    let whole = (n - at) / 16
+    blocks_bytes(&m, data, at, whole)
+    at += 16 * whole
     while at < n {
         m.buf[m.held] = data[at]
         m.held += 1
@@ -201,6 +260,7 @@ pub fn (m: Mac) sum() -> string {
     let t = m.tag()
     let tag = declassify((t[1] as u128 << 64) | t[0] as u128)
     let mut out = strbuf()
+    out.reserve(tag_size)
     binary.push_u64_le(&out, u64.truncate(tag))
     binary.push_u64_le(&out, u64.truncate(tag >> 64))
     return out.into_string()
@@ -215,60 +275,23 @@ fn (m: Mac) tag() -> [2]Secret[u64] {
         let mut last = [16]Secret[u8]{}
         for i in 0..m.held { last[i] = m.buf[i] }
         last[m.held] = 1
-        absorb(&h, m.r, buf_word(last, 0), buf_word(last, 8), 0)
+        absorb(&h, m.r0, m.r1, m.s1, buf_word(last, 0), buf_word(last, 8), 0)
     }
-    let mut h0 = h[0]
-    let mut h1 = h[1]
-    let mut h2 = h[2]
-    // Carry all the way round, twice: the limbs end up in 44, 44 and
-    // 42 bits, and h below 2^130.
-    let mut c = h1 >> 44
-    h1 = h1 & mask44
-    h2 = u64.wrapping_add(h2, c)
-    c = h2 >> 42
-    h2 = h2 & mask42
-    h0 = u64.wrapping_add(h0, u64.wrapping_mul(c, 5))
-    c = h0 >> 44
-    h0 = h0 & mask44
-    h1 = u64.wrapping_add(h1, c)
-    c = h1 >> 44
-    h1 = h1 & mask44
-    h2 = u64.wrapping_add(h2, c)
-    c = h2 >> 42
-    h2 = h2 & mask42
-    h0 = u64.wrapping_add(h0, u64.wrapping_mul(c, 5))
-    c = h0 >> 44
-    h0 = h0 & mask44
-    h1 = u64.wrapping_add(h1, c)
-    // h is below 2^130 and may still be 2^130 - 5 or more. g = h + 5 -
-    // 2^130 is h reduced when that is so, and negative when it is not:
-    // the borrow out of its top limb says which, and becomes a mask
-    // that picks one of the two without a branch.
-    let mut g0 = u64.wrapping_add(h0, 5)
-    c = g0 >> 44
-    g0 = g0 & mask44
-    let mut g1 = u64.wrapping_add(h1, c)
-    c = g1 >> 44
-    g1 = g1 & mask44
-    let mut g2 = u64.wrapping_sub(u64.wrapping_add(h2, c), 1 << 42)
-    // All ones when g is not negative, zero when it is.
-    let keep_g = u64.wrapping_sub(g2 >> 63, 1)
-    h0 = subtle.choose_secret(keep_g, g0, h0)
-    h1 = subtle.choose_secret(keep_g, g1, h1)
-    h2 = subtle.choose_secret(keep_g, g2, h2)
+    // h is below 2 (2^130 - 5), so it is reduced by taking away p once
+    // or not at all. g = h + 5 passes 2^130 exactly when h is p or more,
+    // and is then h - p in its low 130 bits: the bit above says which,
+    // and becomes a mask that picks one of the two without a branch.
+    let g0 = u128.wrapping_add(h[0] as u128, 5)
+    let g1 = u128.wrapping_add(h[1] as u128, g0 >> 64)
+    let g2 = u64.wrapping_add(h[2], u64.truncate(g1 >> 64))
+    // All ones when g passes 2^130, zero when not.
+    let keep_g = u64.wrapping_sub(0, g2 >> 2)
+    let h0 = subtle.choose_secret(keep_g, u64.truncate(g0), h[0])
+    let h1 = subtle.choose_secret(keep_g, u64.truncate(g1), h[1])
     // Add the second half of the key, modulo 2^128.
-    let t0 = m.pad[0]
-    let t1 = m.pad[1]
-    h0 = u64.wrapping_add(h0, t0 & mask44)
-    c = h0 >> 44
-    h0 = h0 & mask44
-    h1 = u64.wrapping_add(u64.wrapping_add(h1, ((t0 >> 44) | (t1 << 20)) & mask44), c)
-    c = h1 >> 44
-    h1 = h1 & mask44
-    h2 = u64.wrapping_add(u64.wrapping_add(h2, (t1 >> 24) & mask42), c)
-    h2 = h2 & mask42
-    // The 128 bits, out of the limbs.
-    return [h0 | (h1 << 44), (h1 >> 20) | (h2 << 24)]
+    let t0 = u128.wrapping_add(h0 as u128, m.pad[0] as u128)
+    let t1 = u128.wrapping_add(u128.wrapping_add(h1 as u128, t0 >> 64), m.pad[1] as u128)
+    return [u64.truncate(t0), u64.truncate(t1)]
 }
 
 /// The tag of msg under a 32-byte key, as 16 raw bytes. The key must
