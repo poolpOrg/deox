@@ -48,7 +48,9 @@ static void dx_cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
  * VPCLMULQDQ on ymm registers are AVX2's (vaes, vclmul), and on zmm
  * registers AVX-512's: avx512 is its foundation with the byte and word
  * forms and the 128- and 256-bit encodings (F, BW, VL), and the system's
- * saving of the zmm state as well (XCR0's bits 5 to 7). */
+ * saving of the zmm state as well (XCR0's bits 5 to 7). avx2 is AVX2
+ * itself with the ymm state saved, for the kernels on 256-bit integer
+ * lanes; every CPU with avx512, vaes or vclmul has it. */
 uint64_t dx_cpu_x86(void) {
 	uint64_t w = 0;
 #if defined(__x86_64__)
@@ -73,6 +75,7 @@ uint64_t dx_cpu_x86(void) {
 		uint32_t subs = r[0];
 		if ((r[1] & (1u << 29)) && shuffles) w |= DX_CPU_SHA1 | DX_CPU_SHA2;
 		bool avx2 = ymm && (r[1] & (1u << 5));
+		if (avx2) w |= DX_CPU_AVX2;
 		if (avx2 && (r[2] & (1u << 9))) w |= DX_CPU_VAES;
 		if (avx2 && (r[2] & (1u << 10))) w |= DX_CPU_VCLMUL;
 		uint32_t fbwvl = (1u << 16) | (1u << 30) | (1u << 31);

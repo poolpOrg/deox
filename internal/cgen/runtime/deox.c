@@ -288,6 +288,7 @@ static const struct { const char *name; uint64_t bit; } dx_cpu_names[] = {
 	{ "aes", DX_CPU_AES }, { "clmul", DX_CPU_CLMUL }, { "sha1", DX_CPU_SHA1 },
 	{ "sha2", DX_CPU_SHA2 }, { "sha512", DX_CPU_SHA512 }, { "sha3", DX_CPU_SHA3 },
 	{ "vaes", DX_CPU_VAES }, { "vclmul", DX_CPU_VCLMUL }, { "avx512", DX_CPU_AVX512 },
+	{ "avx2", DX_CPU_AVX2 },
 };
 
 uint64_t dx_cpu_probe(void) {

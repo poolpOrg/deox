@@ -323,3 +323,11 @@ fn open_refuses_a_forgery_in_the_same_time(x: string) {
     }
     assert(refused, "a forged tag is refused")
 }
+
+// Sealing a message long enough for the wide kernels, a group of
+// sixteen blocks at a time, takes the same time whatever the key (deox
+// test -ct).
+@ct_test(32)
+fn a_long_seal_takes_the_same_time(k: string) {
+    discard seal(k, "twelve bytes", strings.repeat("a message of public bytes. ", 60), "aad")
+}
