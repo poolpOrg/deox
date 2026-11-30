@@ -65,6 +65,15 @@
 /// on a zmm register).
 @cpu("vclmul", "avx512") @ct @noalloc @nopanic @noblock @builtin pub fn clmul512(a: Simd[u64, 8], b: Simd[u64, 8], which: u8) -> Simd[u64, 8]
 
+/// The product of the low 32 bits of each lane of a and of b, each
+/// lane's 64 bits whole (VPMULUDQ on a ymm register): the high halves
+/// are not read. The multiply of Poly1305's vector kernels, whose limbs
+/// are 26 bits.
+@cpu("avx2") @noalloc @nopanic @noblock @builtin pub fn mul32_256(a: Simd[u64, 4], b: Simd[u64, 4]) -> Simd[u64, 4]
+
+/// mul32_256 on eight lanes (VPMULUDQ on a zmm register).
+@cpu("avx512") @noalloc @nopanic @noblock @builtin pub fn mul32_512(a: Simd[u64, 8], b: Simd[u64, 8]) -> Simd[u64, 8]
+
 /// Two rounds of SHA-256 on the state in abef and cdgh, with the
 /// message words and constants in lanes 0 and 1 of wk; the new abef
 /// (SHA256RNDS2).

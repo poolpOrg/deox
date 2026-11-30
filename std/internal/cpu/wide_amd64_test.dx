@@ -137,3 +137,31 @@ fn part64(a: [8]u64, p: size) -> Simd[u64, 2] {
     if clmul() && vclmul() { vclmul256_holds() }
     if clmul() && vclmul() && avx512() { vclmul512_holds() }
 }
+
+// The products of the low halves, each lane against the scalar one.
+@cpu("avx2") fn mul32_256_holds() {
+    for t in 0 as u64..16 {
+        let a = noise64(2 * t)
+        let b = noise64(2 * t + 1)
+        let r = mul32_256([a[0], a[1], a[2], a[3]], [b[0], b[1], b[2], b[3]])
+        for i in 0..4 as size {
+            assert(r[i] == u64.wrapping_mul(a[i] & 0xFFFF_FFFF, b[i] & 0xFFFF_FFFF), "mul32_256 multiplies the low halves")
+        }
+    }
+}
+
+@cpu("avx512") fn mul32_512_holds() {
+    for t in 0 as u64..16 {
+        let a = noise64(2 * t)
+        let b = noise64(2 * t + 1)
+        let r = mul32_512(a as Simd[u64, 8], b as Simd[u64, 8])
+        for i in 0..8 as size {
+            assert(r[i] == u64.wrapping_mul(a[i] & 0xFFFF_FFFF, b[i] & 0xFFFF_FFFF), "mul32_512 multiplies the low halves")
+        }
+    }
+}
+
+@test fn wide_products_of_halves() {
+    if avx2() { mul32_256_holds() }
+    if avx512() { mul32_512_holds() }
+}

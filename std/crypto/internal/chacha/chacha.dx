@@ -1,0 +1,292 @@
+// ChaCha20's block function, for std/crypto/chacha20 and
+// std/crypto/chacha20poly1305 (#535): the scalar rounds, the rounds on
+// four blocks at once in `Simd[Secret[u32], 4]`, and on amd64 the kernels on
+// eight blocks in 256-bit registers and sixteen in 512-bit ones
+// (chacha_amd64.dx). It is internal, so that what the two packages
+// share needs no public API: chacha20 keeps the cipher, the counter
+// and the pieces of blocks, and chacha20poly1305 seals and opens a
+// group of blocks at a time, authenticating each as it goes.
+//
+// The state and the keystream are secrets, `Secret[u32]` in the
+// scalar rounds and `Simd[Secret[u32], 4]` in the rounds on four
+// blocks (docs/secrets.md, "Secrets in vectors"), so the checker holds
+// both to the rules of secrets. The kernels on eight and sixteen
+// blocks still take public lanes: the state enters each through a
+// `declassify`, and those rounds are constant time by discipline and
+// by the `@ct_test`s of chacha20 and chacha20poly1305. Where the
+// keystream is XORed into the data it leaves as ciphertext, through a
+// `declassify`; `poly_key` lets Poly1305's key out as a string, which
+// is how poly1305.new takes one.
+import "encoding/binary"
+
+// The four bytes of s at `at` as a little-endian word.
+fn word(s: string, at: size) -> Secret[u32] {
+    return binary.u32_le(s, at)
+}
+
+/// The twenty rounds over a state in place: ten times the quarter-round
+/// on the four columns and then on the four diagonals. The state is
+/// held in locals and the quarter-round is written out, since this is
+/// where the scalar path's time goes.
+@noalloc @noblock
+pub fn rounds(s: mut [16]Secret[u32]) {
+    let mut x0 = s[0]
+    let mut x1 = s[1]
+    let mut x2 = s[2]
+    let mut x3 = s[3]
+    let mut x4 = s[4]
+    let mut x5 = s[5]
+    let mut x6 = s[6]
+    let mut x7 = s[7]
+    let mut x8 = s[8]
+    let mut x9 = s[9]
+    let mut x10 = s[10]
+    let mut x11 = s[11]
+    let mut x12 = s[12]
+    let mut x13 = s[13]
+    let mut x14 = s[14]
+    let mut x15 = s[15]
+    for _ in 0..10 {
+        // The columns.
+        x0 = u32.wrapping_add(x0, x4)
+        x12 = x12 ^ x0
+        x12 = (x12 << 16) | (x12 >> 16)
+        x8 = u32.wrapping_add(x8, x12)
+        x4 = x4 ^ x8
+        x4 = (x4 << 12) | (x4 >> 20)
+        x0 = u32.wrapping_add(x0, x4)
+        x12 = x12 ^ x0
+        x12 = (x12 << 8) | (x12 >> 24)
+        x8 = u32.wrapping_add(x8, x12)
+        x4 = x4 ^ x8
+        x4 = (x4 << 7) | (x4 >> 25)
+        x1 = u32.wrapping_add(x1, x5)
+        x13 = x13 ^ x1
+        x13 = (x13 << 16) | (x13 >> 16)
+        x9 = u32.wrapping_add(x9, x13)
+        x5 = x5 ^ x9
+        x5 = (x5 << 12) | (x5 >> 20)
+        x1 = u32.wrapping_add(x1, x5)
+        x13 = x13 ^ x1
+        x13 = (x13 << 8) | (x13 >> 24)
+        x9 = u32.wrapping_add(x9, x13)
+        x5 = x5 ^ x9
+        x5 = (x5 << 7) | (x5 >> 25)
+        x2 = u32.wrapping_add(x2, x6)
+        x14 = x14 ^ x2
+        x14 = (x14 << 16) | (x14 >> 16)
+        x10 = u32.wrapping_add(x10, x14)
+        x6 = x6 ^ x10
+        x6 = (x6 << 12) | (x6 >> 20)
+        x2 = u32.wrapping_add(x2, x6)
+        x14 = x14 ^ x2
+        x14 = (x14 << 8) | (x14 >> 24)
+        x10 = u32.wrapping_add(x10, x14)
+        x6 = x6 ^ x10
+        x6 = (x6 << 7) | (x6 >> 25)
+        x3 = u32.wrapping_add(x3, x7)
+        x15 = x15 ^ x3
+        x15 = (x15 << 16) | (x15 >> 16)
+        x11 = u32.wrapping_add(x11, x15)
+        x7 = x7 ^ x11
+        x7 = (x7 << 12) | (x7 >> 20)
+        x3 = u32.wrapping_add(x3, x7)
+        x15 = x15 ^ x3
+        x15 = (x15 << 8) | (x15 >> 24)
+        x11 = u32.wrapping_add(x11, x15)
+        x7 = x7 ^ x11
+        x7 = (x7 << 7) | (x7 >> 25)
+        // The diagonals.
+        x0 = u32.wrapping_add(x0, x5)
+        x15 = x15 ^ x0
+        x15 = (x15 << 16) | (x15 >> 16)
+        x10 = u32.wrapping_add(x10, x15)
+        x5 = x5 ^ x10
+        x5 = (x5 << 12) | (x5 >> 20)
+        x0 = u32.wrapping_add(x0, x5)
+        x15 = x15 ^ x0
+        x15 = (x15 << 8) | (x15 >> 24)
+        x10 = u32.wrapping_add(x10, x15)
+        x5 = x5 ^ x10
+        x5 = (x5 << 7) | (x5 >> 25)
+        x1 = u32.wrapping_add(x1, x6)
+        x12 = x12 ^ x1
+        x12 = (x12 << 16) | (x12 >> 16)
+        x11 = u32.wrapping_add(x11, x12)
+        x6 = x6 ^ x11
+        x6 = (x6 << 12) | (x6 >> 20)
+        x1 = u32.wrapping_add(x1, x6)
+        x12 = x12 ^ x1
+        x12 = (x12 << 8) | (x12 >> 24)
+        x11 = u32.wrapping_add(x11, x12)
+        x6 = x6 ^ x11
+        x6 = (x6 << 7) | (x6 >> 25)
+        x2 = u32.wrapping_add(x2, x7)
+        x13 = x13 ^ x2
+        x13 = (x13 << 16) | (x13 >> 16)
+        x8 = u32.wrapping_add(x8, x13)
+        x7 = x7 ^ x8
+        x7 = (x7 << 12) | (x7 >> 20)
+        x2 = u32.wrapping_add(x2, x7)
+        x13 = x13 ^ x2
+        x13 = (x13 << 8) | (x13 >> 24)
+        x8 = u32.wrapping_add(x8, x13)
+        x7 = x7 ^ x8
+        x7 = (x7 << 7) | (x7 >> 25)
+        x3 = u32.wrapping_add(x3, x4)
+        x14 = x14 ^ x3
+        x14 = (x14 << 16) | (x14 >> 16)
+        x9 = u32.wrapping_add(x9, x14)
+        x4 = x4 ^ x9
+        x4 = (x4 << 12) | (x4 >> 20)
+        x3 = u32.wrapping_add(x3, x4)
+        x14 = x14 ^ x3
+        x14 = (x14 << 8) | (x14 >> 24)
+        x9 = u32.wrapping_add(x9, x14)
+        x4 = x4 ^ x9
+        x4 = (x4 << 7) | (x4 >> 25)
+    }
+    s[0] = x0
+    s[1] = x1
+    s[2] = x2
+    s[3] = x3
+    s[4] = x4
+    s[5] = x5
+    s[6] = x6
+    s[7] = x7
+    s[8] = x8
+    s[9] = x9
+    s[10] = x10
+    s[11] = x11
+    s[12] = x12
+    s[13] = x13
+    s[14] = x14
+    s[15] = x15
+}
+
+// The quarter-round on the words a, b, c and d of four states at
+// once, a state a lane.
+@inline fn quarter4(x: mut [16]Simd[Secret[u32], 4], a: size, b: size, c: size, d: size) {
+    x[a] = Simd[Secret[u32], 4].wrapping_add(x[a], x[b])
+    x[d] = x[d] ^ x[a]
+    x[d] = (x[d] << 16) | (x[d] >> 16)
+    x[c] = Simd[Secret[u32], 4].wrapping_add(x[c], x[d])
+    x[b] = x[b] ^ x[c]
+    x[b] = (x[b] << 12) | (x[b] >> 20)
+    x[a] = Simd[Secret[u32], 4].wrapping_add(x[a], x[b])
+    x[d] = x[d] ^ x[a]
+    x[d] = (x[d] << 8) | (x[d] >> 24)
+    x[c] = Simd[Secret[u32], 4].wrapping_add(x[c], x[d])
+    x[b] = x[b] ^ x[c]
+    x[b] = (x[b] << 7) | (x[b] >> 25)
+}
+
+// The keystream of four consecutive blocks from the state s, whose
+// counter word is the first block's: block k's word i is lane k of
+// out[i]. The twenty rounds run on the four states at once, the same
+// word of each in one vector, so that the text is the scalar rounds'
+// with a wider type (docs/simd.md, step 7).
+fn blocks4(s: [16]Secret[u32], out: mut [16]Simd[Secret[u32], 4]) {
+    let mut x = [16]Simd[Secret[u32], 4]{}
+    for i in 0..16 as size { x[i] = Simd[Secret[u32], 4].splat(s[i]) }
+    x[12] = Simd[Secret[u32], 4].wrapping_add(x[12], [0, 1, 2, 3] as Simd[u32, 4])
+    let start = x
+    for _ in 0..10 {
+        quarter4(&x, 0, 4, 8, 12)
+        quarter4(&x, 1, 5, 9, 13)
+        quarter4(&x, 2, 6, 10, 14)
+        quarter4(&x, 3, 7, 11, 15)
+        quarter4(&x, 0, 5, 10, 15)
+        quarter4(&x, 1, 6, 11, 12)
+        quarter4(&x, 2, 7, 8, 13)
+        quarter4(&x, 3, 4, 9, 14)
+    }
+    for i in 0..16 as size { out[i] = Simd[Secret[u32], 4].wrapping_add(x[i], start[i]) }
+}
+
+/// The block function: the keystream block of a state, as sixteen
+/// little-endian words. The state after the rounds is added to the
+/// state before them, which is what makes the function one-way.
+@noalloc @noblock
+pub fn block_words(s: [16]Secret[u32], out: mut [16]Secret[u32]) {
+    let mut x = s
+    rounds(&x)
+    for i in 0..16 as size { out[i] = u32.wrapping_add(x[i], s[i]) }
+}
+
+/// The state for a key, a counter and a nonce of twelve bytes found at
+/// `at` in `nonce`: "expand 32-byte k", the key, the counter, the nonce.
+@noalloc @noblock
+pub fn state(key: string, counter: u32, nonce: string, at: size) -> [16]Secret[u32] {
+    return [
+        0x61707865,    0x3320646e,      0x79622d32,          0x6b206574,
+        word(key, 0),  word(key, 4),    word(key, 8),        word(key, 12),
+        word(key, 16), word(key, 20),   word(key, 24),       word(key, 28),
+        counter,       word(nonce, at), word(nonce, at + 4), word(nonce, at + 8),
+    ]
+}
+
+/// The keystream of the n whole blocks from block `counter` on, under
+/// the state st (word 12 is not read), XORed into the 64 * n bytes of
+/// data from `at`, written to the start of blk, which holds them. n is
+/// at most 16, and
+/// counter + n at most 2^32: the caller checks both. With lanes, the
+/// blocks go through the widest kernel the CPU has, then four at a
+/// time, then one; without, one at a time, which the tests hold the
+/// kernels to.
+@noalloc @noblock
+pub fn xor_group(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size, blk: mut []u8, lanes: bool) {
+    let mut done: size = 0
+    if lanes {
+        done = wide(st, counter, data, at, n, &blk)
+        let mut ks4 = [16]Simd[Secret[u32], 4]{}
+        while n - done >= 4 {
+            let mut s = st
+            s[12] = u32.truncate(counter + done as u64)
+            blocks4(s, &ks4)
+            for k in 0..4 as size {
+                let o = 64 * (done + k)
+                for i in 0..16 as size { binary.put_u32_le(&blk, o + 4 * i, declassify(ks4[i][k] ^ binary.u32_le(data, at + o + 4 * i))) }
+            }
+            done += 4
+        }
+    }
+    let mut ks = [16]Secret[u32]{}
+    while done < n {
+        let mut s = st
+        s[12] = u32.truncate(counter + done as u64)
+        block_words(s, &ks)
+        let o = 64 * done
+        for i in 0..16 as size { binary.put_u32_le(&blk, o + 4 * i, declassify(ks[i] ^ binary.u32_le(data, at + o + 4 * i))) }
+        done += 1
+    }
+}
+
+/// The last bytes of a message, fewer than a block: data from `at` to
+/// its end XORed with the start of block `counter`, written to the
+/// start of blk.
+@noalloc @noblock
+pub fn xor_tail(st: [16]Secret[u32], counter: u64, data: string, at: size, blk: mut []u8) {
+    let mut s = st
+    s[12] = u32.truncate(counter)
+    let mut ks = [16]Secret[u32]{}
+    block_words(s, &ks)
+    for j in 0..data.len() - at {
+        blk[j] = declassify(data[at + j] ^ u8.truncate(ks[j / 4] >> (8 * (j % 4)) as u32))
+    }
+}
+
+/// Poly1305's one-time key for the AEAD of RFC 8439 §2.6: the first 32
+/// bytes of block 0 under st, as the string poly1305.new takes.
+@noblock
+pub fn poly_key(st: [16]Secret[u32]) -> string {
+    let mut s = st
+    s[12] = 0
+    let mut ks = [16]Secret[u32]{}
+    block_words(s, &ks)
+    let mut out = strbuf()
+    out.reserve(32)
+    // The key leaves as a string, as a key comes in.
+    for i in 0..8 as size { binary.push_u32_le(&out, declassify(ks[i])) }
+    return out.into_string()
+}

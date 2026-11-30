@@ -1,0 +1,355 @@
+// Poly1305 four blocks at a time on AVX2 and eight on AVX-512 (#535),
+// as OpenSSL's poly1305-x86_64 has it: the accumulator in four lanes,
+// block 4i + j added to lane j, each lane multiplied by r^4 after each
+// group of four, and at the end lane j by r^(4 - j) and the lanes
+// summed, which is the same polynomial as the scalar code's; on eight
+// lanes the same with r^8. The numbers are in five
+// limbs of 26 bits, so that each product of two limbs is one VPMULUDQ
+// (cpu.mul32_256) and five of them add up without passing 64 bits.
+//
+// A vector holds no secrets (docs/secrets.md, "Secrets in vectors"):
+// the accumulator and the powers of r enter the lanes through a
+// `declassify` and leave as secrets again, and the kernel keeps the
+// promise by discipline, as chacha20's lanes do, with no branch and no
+// address that depends on them, and by the `@ct_test`s.
+import "internal/cpu"
+
+// Whether the vector kernel will take n whole blocks: where the CPU has
+// AVX2, and from sixteen on, below which the powers of r cost more than
+// the lanes save.
+fn wide_ok(n: size) -> bool {
+    return n >= 16 && cpu.avx2()
+}
+
+// The 26-bit limbs of a number in 64-bit words, the last one holding
+// what is above 2^104, a little more than 26 bits where the number is
+// not fully reduced.
+fn limbs(x0: u64, x1: u64, x2: u64) -> [5]u64 {
+    let m: u64 = 0x3FF_FFFF
+    return [
+        x0 & m,
+        (x0 >> 26) & m,
+        ((x0 >> 52) | (x1 << 12)) & m,
+        (x1 >> 14) & m,
+        (x1 >> 40) | (x2 << 24),
+    ]
+}
+
+// r to r^want in m.powers, each the product of the one before and r.
+fn powers_to(m: mut Mac, want: size) {
+    let mut x: [3]Secret[u64] = [m.r0, m.r1, 0]
+    for k in 0..want {
+        if k > 0 { absorb(&x, m.r0, m.r1, m.s1, 0, 0, 0) }
+        if k >= m.have_powers {
+            let l = limbs(declassify(x[0]), declassify(x[1]), declassify(x[2]))
+            for i in 0..5 as size { m.powers[k][i] = l[i] }
+        }
+    }
+    m.have_powers = want
+}
+
+// The whole groups of blocks of data from at, of the n blocks there,
+// folded into the Mac by the vector kernel: eight at a time on AVX-512
+// from 32 blocks on, else four, with only the powers of r that one
+// needs: how many blocks it did, all but the last few.
+fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
+    let eight = n >= 32 && cpu.avx512()
+    let want: size = if eight { 8 } else { 4 }
+    if m.have_powers < want { powers_to(&m, want) }
+    let h = limbs(declassify(m.h[0]), declassify(m.h[1]), declassify(m.h[2]))
+    let mut done: size = 0
+    let mut out = h
+    if eight {
+        let mut r = [8][5]u64{}
+        for k in 0..8 as size {
+            for i in 0..5 as size { r[k][i] = declassify(m.powers[k][i]) }
+        }
+        out = poly8(h, r, data, at, n / 8)
+        done = n / 8 * 8
+    } else {
+        let mut r = [4][5]u64{}
+        for k in 0..4 as size {
+            for i in 0..5 as size { r[k][i] = declassify(m.powers[k][i]) }
+        }
+        out = poly4(h, r, data, at, n / 4)
+        done = n / 4 * 4
+    }
+    // Back to 64-bit words: the limbs are below 2^26 but the last.
+    m.h = [
+        out[0] | (out[1] << 26) | (out[2] << 52),
+        (out[2] >> 12) | (out[3] << 14) | (out[4] << 40),
+        out[4] >> 24,
+    ]
+    return done
+}
+
+// The arithmetic on the limbs here wraps: a checked `+`, `*` or
+// `reduce_sum` traps on overflow, and the test of the trap is a branch
+// on the limbs of the accumulator and of r, secrets that left their
+// type at the `declassify` above. None of these sums can pass 64 bits,
+// so wrapping changes no result, and memcheck (TestCtValgrind) sees no
+// branch.
+@cpu("avx2") fn sum4(v: Simd[u64, 4]) -> u64 {
+    return u64.wrapping_add(u64.wrapping_add(v[0], v[1]), u64.wrapping_add(v[2], v[3]))
+}
+
+@cpu("avx512") fn sum8(v: Simd[u64, 8]) -> u64 {
+    let a = u64.wrapping_add(u64.wrapping_add(v[0], v[1]), u64.wrapping_add(v[2], v[3]))
+    let b = u64.wrapping_add(u64.wrapping_add(v[4], v[5]), u64.wrapping_add(v[6], v[7]))
+    return u64.wrapping_add(a, b)
+}
+
+// The kernel: the accumulator h and the powers r^1 to r^4 in limbs,
+// and the accumulator after the groups, in limbs below 2^26 but the
+// last.
+@cpu("avx2") fn poly4(h: [5]u64, r: [4][5]u64, data: []u8, at: size, groups: size) -> [5]u64 {
+    let mask = Simd[u64, 4].splat(0x3FF_FFFF)
+    let top = Simd[u64, 4].splat(1 << 24)
+    // r^4 in every lane, and five times its limbs: 2^130 = 5.
+    let q0 = Simd[u64, 4].splat(r[3][0])
+    let q1 = Simd[u64, 4].splat(r[3][1])
+    let q2 = Simd[u64, 4].splat(r[3][2])
+    let q3 = Simd[u64, 4].splat(r[3][3])
+    let q4 = Simd[u64, 4].splat(r[3][4])
+    let t1 = Simd[u64, 4].splat(u64.wrapping_add(r[3][1], r[3][1] << 2))
+    let t2 = Simd[u64, 4].splat(u64.wrapping_add(r[3][2], r[3][2] << 2))
+    let t3 = Simd[u64, 4].splat(u64.wrapping_add(r[3][3], r[3][3] << 2))
+    let t4 = Simd[u64, 4].splat(u64.wrapping_add(r[3][4], r[3][4] << 2))
+    // Lane j's power for the last group, r^(4 - j).
+    let u0: Simd[u64, 4] = [r[3][0], r[2][0], r[1][0], r[0][0]]
+    let u1: Simd[u64, 4] = [r[3][1], r[2][1], r[1][1], r[0][1]]
+    let u2: Simd[u64, 4] = [r[3][2], r[2][2], r[1][2], r[0][2]]
+    let u3: Simd[u64, 4] = [r[3][3], r[2][3], r[1][3], r[0][3]]
+    let u4: Simd[u64, 4] = [r[3][4], r[2][4], r[1][4], r[0][4]]
+    let v1 = Simd[u64, 4].wrapping_add(u1, u1 << 2)
+    let v2 = Simd[u64, 4].wrapping_add(u2, u2 << 2)
+    let v3 = Simd[u64, 4].wrapping_add(u3, u3 << 2)
+    let v4 = Simd[u64, 4].wrapping_add(u4, u4 << 2)
+    let mut a0: Simd[u64, 4] = [h[0], 0, 0, 0]
+    let mut a1: Simd[u64, 4] = [h[1], 0, 0, 0]
+    let mut a2: Simd[u64, 4] = [h[2], 0, 0, 0]
+    let mut a3: Simd[u64, 4] = [h[3], 0, 0, 0]
+    let mut a4: Simd[u64, 4] = [h[4], 0, 0, 0]
+    for g in 0..groups - 1 {
+        let p = at + 64 * g
+        let x = Simd[u64, 4].from_bits(Simd[u8, 32].load(data, p))
+        let y = Simd[u64, 4].from_bits(Simd[u8, 32].load(data, p + 32))
+        let lo = x.shuffle_with(y, [0, 2, 4, 6])
+        let hi = x.shuffle_with(y, [1, 3, 5, 7])
+        a0 = Simd[u64, 4].wrapping_add(a0, lo & mask)
+        a1 = Simd[u64, 4].wrapping_add(a1, (lo >> 26) & mask)
+        a2 = Simd[u64, 4].wrapping_add(a2, ((lo >> 52) | (hi << 12)) & mask)
+        a3 = Simd[u64, 4].wrapping_add(a3, (hi >> 14) & mask)
+        a4 = Simd[u64, 4].wrapping_add(a4, (hi >> 40) | top)
+        let d0 = Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(cpu.mul32_256(a0, q0), cpu.mul32_256(a1, t4)), cpu.mul32_256(a2, t3)), cpu.mul32_256(a3, t2)), cpu.mul32_256(a4, t1))
+        let d1 = Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(cpu.mul32_256(a0, q1), cpu.mul32_256(a1, q0)), cpu.mul32_256(a2, t4)), cpu.mul32_256(a3, t3)), cpu.mul32_256(a4, t2))
+        let d2 = Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(cpu.mul32_256(a0, q2), cpu.mul32_256(a1, q1)), cpu.mul32_256(a2, q0)), cpu.mul32_256(a3, t4)), cpu.mul32_256(a4, t3))
+        let d3 = Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(cpu.mul32_256(a0, q3), cpu.mul32_256(a1, q2)), cpu.mul32_256(a2, q1)), cpu.mul32_256(a3, q0)), cpu.mul32_256(a4, t4))
+        let d4 = Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(cpu.mul32_256(a0, q4), cpu.mul32_256(a1, q3)), cpu.mul32_256(a2, q2)), cpu.mul32_256(a3, q1)), cpu.mul32_256(a4, q0))
+        let mut c = d0 >> 26
+        a0 = d0 & mask
+        let e1 = Simd[u64, 4].wrapping_add(d1, c)
+        c = e1 >> 26
+        a1 = e1 & mask
+        let e2 = Simd[u64, 4].wrapping_add(d2, c)
+        c = e2 >> 26
+        a2 = e2 & mask
+        let e3 = Simd[u64, 4].wrapping_add(d3, c)
+        c = e3 >> 26
+        a3 = e3 & mask
+        let e4 = Simd[u64, 4].wrapping_add(d4, c)
+        c = e4 >> 26
+        a4 = e4 & mask
+        // What passes 2^130 comes back five times over at the bottom.
+        a0 = Simd[u64, 4].wrapping_add(a0, Simd[u64, 4].wrapping_add(c, c << 2))
+        c = a0 >> 26
+        a0 = a0 & mask
+        a1 = Simd[u64, 4].wrapping_add(a1, c)
+    }
+    // The last group, each lane by its own power.
+    let p = at + 64 * (groups - 1)
+    {
+        let x = Simd[u64, 4].from_bits(Simd[u8, 32].load(data, p))
+        let y = Simd[u64, 4].from_bits(Simd[u8, 32].load(data, p + 32))
+        let lo = x.shuffle_with(y, [0, 2, 4, 6])
+        let hi = x.shuffle_with(y, [1, 3, 5, 7])
+        a0 = Simd[u64, 4].wrapping_add(a0, lo & mask)
+        a1 = Simd[u64, 4].wrapping_add(a1, (lo >> 26) & mask)
+        a2 = Simd[u64, 4].wrapping_add(a2, ((lo >> 52) | (hi << 12)) & mask)
+        a3 = Simd[u64, 4].wrapping_add(a3, (hi >> 14) & mask)
+        a4 = Simd[u64, 4].wrapping_add(a4, (hi >> 40) | top)
+        let d0 = Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(cpu.mul32_256(a0, u0), cpu.mul32_256(a1, v4)), cpu.mul32_256(a2, v3)), cpu.mul32_256(a3, v2)), cpu.mul32_256(a4, v1))
+        let d1 = Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(cpu.mul32_256(a0, u1), cpu.mul32_256(a1, u0)), cpu.mul32_256(a2, v4)), cpu.mul32_256(a3, v3)), cpu.mul32_256(a4, v2))
+        let d2 = Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(cpu.mul32_256(a0, u2), cpu.mul32_256(a1, u1)), cpu.mul32_256(a2, u0)), cpu.mul32_256(a3, v4)), cpu.mul32_256(a4, v3))
+        let d3 = Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(cpu.mul32_256(a0, u3), cpu.mul32_256(a1, u2)), cpu.mul32_256(a2, u1)), cpu.mul32_256(a3, u0)), cpu.mul32_256(a4, v4))
+        let d4 = Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(Simd[u64, 4].wrapping_add(cpu.mul32_256(a0, u4), cpu.mul32_256(a1, u3)), cpu.mul32_256(a2, u2)), cpu.mul32_256(a3, u1)), cpu.mul32_256(a4, u0))
+        let mut c = d0 >> 26
+        a0 = d0 & mask
+        let e1 = Simd[u64, 4].wrapping_add(d1, c)
+        c = e1 >> 26
+        a1 = e1 & mask
+        let e2 = Simd[u64, 4].wrapping_add(d2, c)
+        c = e2 >> 26
+        a2 = e2 & mask
+        let e3 = Simd[u64, 4].wrapping_add(d3, c)
+        c = e3 >> 26
+        a3 = e3 & mask
+        let e4 = Simd[u64, 4].wrapping_add(d4, c)
+        c = e4 >> 26
+        a4 = e4 & mask
+        // What passes 2^130 comes back five times over at the bottom.
+        a0 = Simd[u64, 4].wrapping_add(a0, Simd[u64, 4].wrapping_add(c, c << 2))
+        c = a0 >> 26
+        a0 = a0 & mask
+        a1 = Simd[u64, 4].wrapping_add(a1, c)
+    }
+    // The lanes summed, and the carries taken all the way round once
+    // and up once more, so that each limb but the last is below 2^26.
+    let mut s: [5]u64 = [
+        sum4(a0),
+        sum4(a1),
+        sum4(a2),
+        sum4(a3),
+        sum4(a4),
+    ]
+    let m: u64 = 0x3FF_FFFF
+    for i in 0..4 as size {
+        s[i + 1] = u64.wrapping_add(s[i + 1], s[i] >> 26)
+        s[i] = s[i] & m
+    }
+    let c = s[4] >> 26
+    s[4] = s[4] & m
+    s[0] = u64.wrapping_add(s[0], u64.wrapping_add(c, c << 2))
+    for i in 0..4 as size {
+        s[i + 1] = u64.wrapping_add(s[i + 1], s[i] >> 26)
+        s[i] = s[i] & m
+    }
+    return s
+}
+
+// poly4 on eight lanes, for AVX-512: groups of eight blocks, each lane
+// multiplied by r^8, and at the end lane j by r^(8 - j).
+@cpu("avx512") fn poly8(h: [5]u64, r: [8][5]u64, data: []u8, at: size, groups: size) -> [5]u64 {
+    let mask = Simd[u64, 8].splat(0x3FF_FFFF)
+    let top = Simd[u64, 8].splat(1 << 24)
+    // r^8 in every lane, and five times its limbs.
+    let q0 = Simd[u64, 8].splat(r[7][0])
+    let q1 = Simd[u64, 8].splat(r[7][1])
+    let q2 = Simd[u64, 8].splat(r[7][2])
+    let q3 = Simd[u64, 8].splat(r[7][3])
+    let q4 = Simd[u64, 8].splat(r[7][4])
+    let t1 = Simd[u64, 8].splat(u64.wrapping_add(r[7][1], r[7][1] << 2))
+    let t2 = Simd[u64, 8].splat(u64.wrapping_add(r[7][2], r[7][2] << 2))
+    let t3 = Simd[u64, 8].splat(u64.wrapping_add(r[7][3], r[7][3] << 2))
+    let t4 = Simd[u64, 8].splat(u64.wrapping_add(r[7][4], r[7][4] << 2))
+    // Lane j's power for the last group, r^(8 - j).
+    let u0: Simd[u64, 8] = [r[7][0], r[6][0], r[5][0], r[4][0], r[3][0], r[2][0], r[1][0], r[0][0]]
+    let u1: Simd[u64, 8] = [r[7][1], r[6][1], r[5][1], r[4][1], r[3][1], r[2][1], r[1][1], r[0][1]]
+    let u2: Simd[u64, 8] = [r[7][2], r[6][2], r[5][2], r[4][2], r[3][2], r[2][2], r[1][2], r[0][2]]
+    let u3: Simd[u64, 8] = [r[7][3], r[6][3], r[5][3], r[4][3], r[3][3], r[2][3], r[1][3], r[0][3]]
+    let u4: Simd[u64, 8] = [r[7][4], r[6][4], r[5][4], r[4][4], r[3][4], r[2][4], r[1][4], r[0][4]]
+    let v1 = Simd[u64, 8].wrapping_add(u1, u1 << 2)
+    let v2 = Simd[u64, 8].wrapping_add(u2, u2 << 2)
+    let v3 = Simd[u64, 8].wrapping_add(u3, u3 << 2)
+    let v4 = Simd[u64, 8].wrapping_add(u4, u4 << 2)
+    let mut a0: Simd[u64, 8] = [h[0], 0, 0, 0, 0, 0, 0, 0]
+    let mut a1: Simd[u64, 8] = [h[1], 0, 0, 0, 0, 0, 0, 0]
+    let mut a2: Simd[u64, 8] = [h[2], 0, 0, 0, 0, 0, 0, 0]
+    let mut a3: Simd[u64, 8] = [h[3], 0, 0, 0, 0, 0, 0, 0]
+    let mut a4: Simd[u64, 8] = [h[4], 0, 0, 0, 0, 0, 0, 0]
+    for g in 0..groups - 1 {
+        let p = at + 128 * g
+        let x = Simd[u64, 8].from_bits(Simd[u8, 64].load(data, p))
+        let y = Simd[u64, 8].from_bits(Simd[u8, 64].load(data, p + 64))
+        let lo = x.shuffle_with(y, [0, 2, 4, 6, 8, 10, 12, 14])
+        let hi = x.shuffle_with(y, [1, 3, 5, 7, 9, 11, 13, 15])
+        a0 = Simd[u64, 8].wrapping_add(a0, lo & mask)
+        a1 = Simd[u64, 8].wrapping_add(a1, (lo >> 26) & mask)
+        a2 = Simd[u64, 8].wrapping_add(a2, ((lo >> 52) | (hi << 12)) & mask)
+        a3 = Simd[u64, 8].wrapping_add(a3, (hi >> 14) & mask)
+        a4 = Simd[u64, 8].wrapping_add(a4, (hi >> 40) | top)
+        let d0 = Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(cpu.mul32_512(a0, q0), cpu.mul32_512(a1, t4)), cpu.mul32_512(a2, t3)), cpu.mul32_512(a3, t2)), cpu.mul32_512(a4, t1))
+        let d1 = Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(cpu.mul32_512(a0, q1), cpu.mul32_512(a1, q0)), cpu.mul32_512(a2, t4)), cpu.mul32_512(a3, t3)), cpu.mul32_512(a4, t2))
+        let d2 = Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(cpu.mul32_512(a0, q2), cpu.mul32_512(a1, q1)), cpu.mul32_512(a2, q0)), cpu.mul32_512(a3, t4)), cpu.mul32_512(a4, t3))
+        let d3 = Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(cpu.mul32_512(a0, q3), cpu.mul32_512(a1, q2)), cpu.mul32_512(a2, q1)), cpu.mul32_512(a3, q0)), cpu.mul32_512(a4, t4))
+        let d4 = Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(cpu.mul32_512(a0, q4), cpu.mul32_512(a1, q3)), cpu.mul32_512(a2, q2)), cpu.mul32_512(a3, q1)), cpu.mul32_512(a4, q0))
+        let mut c = d0 >> 26
+        a0 = d0 & mask
+        let e1 = Simd[u64, 8].wrapping_add(d1, c)
+        c = e1 >> 26
+        a1 = e1 & mask
+        let e2 = Simd[u64, 8].wrapping_add(d2, c)
+        c = e2 >> 26
+        a2 = e2 & mask
+        let e3 = Simd[u64, 8].wrapping_add(d3, c)
+        c = e3 >> 26
+        a3 = e3 & mask
+        let e4 = Simd[u64, 8].wrapping_add(d4, c)
+        c = e4 >> 26
+        a4 = e4 & mask
+        // What passes 2^130 comes back five times over at the bottom.
+        a0 = Simd[u64, 8].wrapping_add(a0, Simd[u64, 8].wrapping_add(c, c << 2))
+        c = a0 >> 26
+        a0 = a0 & mask
+        a1 = Simd[u64, 8].wrapping_add(a1, c)
+    }
+    // The last group, each lane by its own power.
+    let p = at + 128 * (groups - 1)
+    {
+        let x = Simd[u64, 8].from_bits(Simd[u8, 64].load(data, p))
+        let y = Simd[u64, 8].from_bits(Simd[u8, 64].load(data, p + 64))
+        let lo = x.shuffle_with(y, [0, 2, 4, 6, 8, 10, 12, 14])
+        let hi = x.shuffle_with(y, [1, 3, 5, 7, 9, 11, 13, 15])
+        a0 = Simd[u64, 8].wrapping_add(a0, lo & mask)
+        a1 = Simd[u64, 8].wrapping_add(a1, (lo >> 26) & mask)
+        a2 = Simd[u64, 8].wrapping_add(a2, ((lo >> 52) | (hi << 12)) & mask)
+        a3 = Simd[u64, 8].wrapping_add(a3, (hi >> 14) & mask)
+        a4 = Simd[u64, 8].wrapping_add(a4, (hi >> 40) | top)
+        let d0 = Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(cpu.mul32_512(a0, u0), cpu.mul32_512(a1, v4)), cpu.mul32_512(a2, v3)), cpu.mul32_512(a3, v2)), cpu.mul32_512(a4, v1))
+        let d1 = Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(cpu.mul32_512(a0, u1), cpu.mul32_512(a1, u0)), cpu.mul32_512(a2, v4)), cpu.mul32_512(a3, v3)), cpu.mul32_512(a4, v2))
+        let d2 = Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(cpu.mul32_512(a0, u2), cpu.mul32_512(a1, u1)), cpu.mul32_512(a2, u0)), cpu.mul32_512(a3, v4)), cpu.mul32_512(a4, v3))
+        let d3 = Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(cpu.mul32_512(a0, u3), cpu.mul32_512(a1, u2)), cpu.mul32_512(a2, u1)), cpu.mul32_512(a3, u0)), cpu.mul32_512(a4, v4))
+        let d4 = Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(Simd[u64, 8].wrapping_add(cpu.mul32_512(a0, u4), cpu.mul32_512(a1, u3)), cpu.mul32_512(a2, u2)), cpu.mul32_512(a3, u1)), cpu.mul32_512(a4, u0))
+        let mut c = d0 >> 26
+        a0 = d0 & mask
+        let e1 = Simd[u64, 8].wrapping_add(d1, c)
+        c = e1 >> 26
+        a1 = e1 & mask
+        let e2 = Simd[u64, 8].wrapping_add(d2, c)
+        c = e2 >> 26
+        a2 = e2 & mask
+        let e3 = Simd[u64, 8].wrapping_add(d3, c)
+        c = e3 >> 26
+        a3 = e3 & mask
+        let e4 = Simd[u64, 8].wrapping_add(d4, c)
+        c = e4 >> 26
+        a4 = e4 & mask
+        // What passes 2^130 comes back five times over at the bottom.
+        a0 = Simd[u64, 8].wrapping_add(a0, Simd[u64, 8].wrapping_add(c, c << 2))
+        c = a0 >> 26
+        a0 = a0 & mask
+        a1 = Simd[u64, 8].wrapping_add(a1, c)
+    }
+    // The lanes summed, and the carries taken all the way round once
+    // and up once more, so that each limb but the last is below 2^26.
+    let mut s: [5]u64 = [
+        sum8(a0),
+        sum8(a1),
+        sum8(a2),
+        sum8(a3),
+        sum8(a4),
+    ]
+    let m: u64 = 0x3FF_FFFF
+    for i in 0..4 as size {
+        s[i + 1] = u64.wrapping_add(s[i + 1], s[i] >> 26)
+        s[i] = s[i] & m
+    }
+    let c = s[4] >> 26
+    s[4] = s[4] & m
+    s[0] = u64.wrapping_add(s[0], u64.wrapping_add(c, c << 2))
+    for i in 0..4 as size {
+        s[i + 1] = u64.wrapping_add(s[i + 1], s[i] >> 26)
+        s[i] = s[i] & m
+    }
+    return s
+}

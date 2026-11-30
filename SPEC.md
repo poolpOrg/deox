@@ -3330,6 +3330,7 @@ with the first sentence of its documentation:
 - `sync`: Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.
 - `task`: Task scopes: tasks that end before the block that started them (docs/scopes.md).
 - `tensor`: Dense n-dimensional arrays of numbers: Tensor[T], with the element type in the type and the shape a value.
+- `tensor/device`: Tensors on a GPU (docs/tensors.md, "On a device"): a device.Tensor[T] is a shape and a gpu.Buffer[T] on one device, row-major and contiguous as a tensor.Tensor[T] is on the host.
 - `tensor/grad`: Reverse-mode gradients over std/tensor, on a tape (docs/tensors.md, "Gradients").
 - `time`: Clocks, durations, sleeping, timers that deliver on channels, calendar dates with their RFC 3339 text, and days with no time of day (day.dx).
 - `time/business`: Business-day calendars: which days of the week are not business days, which holidays a market or a country closes on, and the range of days those holidays are known for; and the arithmetic of business days over them.

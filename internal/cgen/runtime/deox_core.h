@@ -65,6 +65,11 @@ typedef long long dx_v4di __attribute__((vector_size(32)));
 typedef long long dx_v8di __attribute__((vector_size(64)));
 typedef char dx_v32qi __attribute__((vector_size(32)));
 typedef char dx_v64qi __attribute__((vector_size(64)));
+typedef int dx_v8si __attribute__((vector_size(32)));
+typedef int dx_v16si __attribute__((vector_size(64)));
+/* VPMULUDQ on ymm registers is the same builtin in both; on zmm gcc's
+ * takes a mask and what the masked lanes keep. */
+#define DX_PMULUDQ256(a, b) __builtin_ia32_pmuludq256((dx_v8si)(a), (dx_v8si)(b))
 /* VAES and VPCLMULQDQ on ymm and zmm registers, whose builtins gcc and
  * clang name and type differently. */
 #if defined(__clang__)
@@ -74,6 +79,7 @@ typedef char dx_v64qi __attribute__((vector_size(64)));
 #define DX_VAESENCLAST512(a, b) __builtin_ia32_aesenclast512((dx_v8di)(a), (dx_v8di)(b))
 #define DX_VCLMUL256(a, b, i) __builtin_ia32_pclmulqdq256((dx_v4di)(a), (dx_v4di)(b), (i))
 #define DX_VCLMUL512(a, b, i) __builtin_ia32_pclmulqdq512((dx_v8di)(a), (dx_v8di)(b), (i))
+#define DX_PMULUDQ512(a, b) __builtin_ia32_pmuludq512((dx_v16si)(a), (dx_v16si)(b))
 #else
 #define DX_VAESENC256(a, b) __builtin_ia32_vaesenc_v32qi((dx_v32qi)(a), (dx_v32qi)(b))
 #define DX_VAESENCLAST256(a, b) __builtin_ia32_vaesenclast_v32qi((dx_v32qi)(a), (dx_v32qi)(b))
@@ -81,6 +87,7 @@ typedef char dx_v64qi __attribute__((vector_size(64)));
 #define DX_VAESENCLAST512(a, b) __builtin_ia32_vaesenclast_v64qi((dx_v64qi)(a), (dx_v64qi)(b))
 #define DX_VCLMUL256(a, b, i) __builtin_ia32_vpclmulqdq_v4di((dx_v4di)(a), (dx_v4di)(b), (i))
 #define DX_VCLMUL512(a, b, i) __builtin_ia32_vpclmulqdq_v8di((dx_v8di)(a), (dx_v8di)(b), (i))
+#define DX_PMULUDQ512(a, b) __builtin_ia32_pmuludq512_mask((dx_v16si)(a), (dx_v16si)(b), (dx_v8di){0}, (unsigned char)-1)
 #endif
 #endif
 
@@ -166,6 +173,7 @@ enum {
 	DX_CPU_VAES = 64u,
 	DX_CPU_VCLMUL = 128u,
 	DX_CPU_AVX512 = 256u,
+	DX_CPU_AVX2 = 512u,
 };
 uint64_t dx_cpu_probe(void);
 uint64_t dx_cpu_word(void);

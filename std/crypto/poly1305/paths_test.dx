@@ -1,0 +1,68 @@
+// The vector kernel against the scalar code (poly1305_amd64.dx): the
+// same tag from the same blocks, from an accumulator that is not zero,
+// at every length the kernel takes to 80 blocks, under keys whose r
+// has its bits set. On amd64 the tests also run under DEOX_CPU=-avx2
+// (internal/testrun's TestCpuKernels), where the kernel takes nothing.
+import "encoding/binary"
+import "strings"
+
+fn noise_bytes(seed: u64, n: size) -> string {
+    let mut sb = strbuf()
+    let mut x = seed
+    for _ in 0..n {
+        x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+        sb.push_byte(u8.truncate(x >> 56))
+    }
+    return sb.into_string()
+}
+
+// The tag of a block of `first`, then data's whole blocks, both ways.
+fn agree(key: string, first: string, data: string) {
+    let mut fast = new(key) or panic("32 bytes")
+    fast.update(first)
+    let mut slow = fast
+    let n = data.len() / 16
+    let mut buf = List[u8]()
+    for i in 0..16 * n { buf.push(data[i]) }
+    blocks_bytes(&fast, buf[..], 0, n)
+    let mut h = slow.h
+    for b in 0..n { absorb(&h, slow.r0, slow.r1, slow.s1, binary.u64_le(data, 16 * b), binary.u64_le(data, 16 * b + 8), high_bit) }
+    slow.h = h
+    let a = fast.tag()
+    let s = slow.tag()
+    assert(declassify(a[0]) == declassify(s[0]) && declassify(a[1]) == declassify(s[1]), f"the paths agree on {n} blocks")
+}
+
+@test fn paths_agree_at_every_length() {
+    // r with every bit the clamp allows, and the accumulator's top
+    // limb at its highest, as well as noise.
+    let full = "\xff\xff\xff\x0f\xfc\xff\xff\x0f\xfc\xff\xff\x0f\xfc\xff\xff\x0f" + noise_bytes(9, 16)
+    for len in 0..81 as size {
+        agree(noise_bytes(len as u64, 32), noise_bytes(len as u64 + 200, 16), noise_bytes(len as u64 + 100, 16 * len))
+        agree(full, "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff", strings.repeat("\xff", 16 * len))
+    }
+}
+
+@fuzz fn paths_agree(data: string) {
+    if data.len() < 48 { return }
+    agree(data[0..32].copy(), data[32..48].copy(), data[48..].copy())
+}
+
+// A message sent in pieces of every size up to a kilobyte gives the tag
+// of the whole, whichever path each piece takes.
+@test fn pieces_through_both_paths() {
+    let key = noise_bytes(5, 32)
+    let msg = noise_bytes(6, 3000)
+    let want = sum(key, msg) or panic("32 bytes")
+    let sizes: [6]size = [1, 15, 16, 255, 256, 1023]
+    for step in sizes {
+        let mut m = new(key) or panic("32 bytes")
+        let mut at: size = 0
+        while at < msg.len() {
+            let end = if at + step < msg.len() { at + step } else { msg.len() }
+            m.update(msg[at..end])
+            at = end
+        }
+        assert(m.sum() == want, f"pieces of {step} give the tag of the whole")
+    }
+}

@@ -686,8 +686,9 @@ Each step stands alone, with its own test:
    the table on a `Simd[T, N]` whose `T` has no bound that a secret
    fails (`numeric`, `equatable`, `ordered`, `hashable`) is refused
    where the generic code is written. `chacha20`'s `blocks4` and
-   `quarter4` run in `Simd[Secret[u32], 4]` and the state enters with
-   no `declassify`; the keystream of four blocks now leaves as
+   `quarter4` (in std/crypto/internal/chacha since #535's step 2, which
+   kept this form) run in `Simd[Secret[u32], 4]` and the state enters
+   with no `declassify`; the keystream of four blocks now leaves as
    ciphertext through one, as the keystream of one block does, so the
    package still has five, all where keystream becomes ciphertext and
    `hchacha20`'s subkey. Its two `@ct_test`s pass under `-ct` in both

@@ -205,3 +205,11 @@ fn verify_takes_the_same_time(key: string) -> Result[(), Error] {
     discard verify(key, "a message of public bytes, longer than a block", "sixteen bytes!!!")?
     return Ok
 }
+
+// Nor that of a tag long enough for the vector kernel, whose lanes hold
+// the accumulator and the powers of r.
+@ct_test(32)
+fn a_long_sum_takes_the_same_time(key: string) -> Result[(), Error] {
+    discard sum(key, strings.repeat("a message of public bytes. ", 40))?
+    return Ok
+}

@@ -360,3 +360,18 @@ fn xor_takes_the_same_time_whatever_the_data(data: string) -> Result[(), Error] 
     discard xor("a key of thirty-two bytes, fixed", "twelve bytes", 1, data)?
     return Ok
 }
+
+// Through the wide kernels too, which take sixteen blocks at once on
+// AVX-512 and eight on AVX2: neither the key nor the data changes the
+// time of a long keystream.
+@ct_test(32)
+fn a_long_xor_takes_the_same_time_whatever_the_key(key: string) -> Result[(), Error] {
+    discard xor(key, "twelve bytes", 1, strings.repeat("p", 17 * block_size + 70))?
+    return Ok
+}
+
+@ct_test(1100)
+fn a_long_xor_takes_the_same_time_whatever_the_data(data: string) -> Result[(), Error] {
+    discard xor("a key of thirty-two bytes, fixed", "twelve bytes", 1, data)?
+    return Ok
+}

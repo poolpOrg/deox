@@ -13,6 +13,74 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-30, crypto: ChaCha20-Poly1305 on SIMD
+
+#535 step 2 (docs/hwcrypto.md, step 11). The changes, by part:
+
+- **ChaCha20.** It now runs sixteen blocks at once in 512-bit
+  registers (`avx512`) and eight in 256-bit ones (the new `avx2`
+  feature), in std/crypto/internal/chacha.
+- **Poly1305.** The scalar code moved from 44-bit limbs to 64-bit words
+  with 128-bit products. Kernels now take four blocks at once on AVX2
+  and eight on AVX-512, in 26-bit limbs, through the new
+  `cpu.mul32_256` and `cpu.mul32_512` (VPMULUDQ).
+- **Seal.** It is one pass over the message, a group of up to sixteen
+  blocks at a time through a 1 KiB buffer: the keystream is never a
+  string of its own, the ciphertext is not read twice, and it is not
+  copied to append the tag.
+
+The tests:
+- Seal and open still agree with OpenSSL's bytes and with RFC 8439's
+  and Wycheproof's vectors.
+- Every kernel is held to the scalar code by paths tests and fuzz
+  targets, under `DEOX_CPU=-avx512`, `-avx512,-avx2` and `none` too.
+
+Measured on the same machine before and after, each the best of five
+runs of 300 ms: the binaries built from #538's head and this branch's,
+run in turn. AMD Ryzen AI Max+ 395, Linux 7.2, gcc 16.2, OpenSSL 3.6.5,
+load average 1.3 at the start and the end.
+
+| ChaCha20-Poly1305 seal | OpenSSL (MB/s) | C before | C after | LLVM before | LLVM after | OpenSSL / C after |
+|---|---:|---:|---:|---:|---:|---:|
+| 64 B | 210.7 | 85.9 | 135.9 | 89.0 | 149.0 | 1.6× |
+| 1 KiB | 2,685.3 | 466.7 | 1,580.7 | 589.8 | 1,724.3 | 1.7× |
+| 16 KiB | 5,734.9 | 653.6 | 3,818.6 | 885.4 | 4,014.5 | 1.5× |
+| 1 MiB | 6,170.0 | 667.9 | 2,913.5 | 821.3 | 3,079.8 | 2.1× |
+
+From 9.3× behind at 1 MiB and 8.8× at 16 KiB, it is now 1.5 to
+2.1×. Under `DEOX_CPU=-avx512`, the AVX2 kernels seal 16 KiB at
+1.9 GB/s (1 KiB at 1.1). Under `-avx512,-avx2`, `blocks4` and the
+scalar Poly1305 alone, it is 1.0 GB/s (0.7 at 1 KiB). The scalar
+Poly1305 on 64-bit words and the one-pass seal are what make that 1.5
+times the old code.
+
+What is left, from `perf` and `openssl speed`:
+- **Poly1305.** OpenSSL's ChaCha20 alone is 8.7 GB/s at 16 KiB, and
+  with Poly1305 6.2, which puts its Poly1305 near 22 GB/s, on AVX-512
+  IFMA (VPMADD52LUQ). Ours is about 9 GB/s on VPMULUDQ, and it is
+  the larger share of the gap. IFMA would be one more feature and two
+  intrinsics.
+- **ChaCha20.** `blocks16` is a clean loop of register operations at
+  about 6.7 GB/s. On this core a 512-bit operation is issued as two
+  halves, so it is no faster than eight blocks twice.
+- **1 MiB.** The fall from 16 KiB is the result string: a strbuf's
+  reserve rounds to a power of two, so 1 MiB and 16 bytes takes 2 MiB,
+  first touched page by page (some 980,000 page faults a run), and
+  `into_string` gives the excess back. OpenSSL writes into the
+  caller's buffer. That is the runtime's, and it is AES-GCM's 1 MiB
+  question too (step 3).
+- **64 B and 1 KiB.** The work per message remains: Poly1305's key from
+  a scalar block, its string, and the tag's.
+
+`deox test -ct` passes the new long `@ct_test`s (|t| at most 2).
+Poly1305's `a_long_sum_takes_the_same_time` first gave |t| = 5.0
+through the vector kernel, every run, against 0.2 under
+`DEOX_CPU=-avx2`; read here as power and frequency, it was not.
+TestCtValgrind in CI found branches on the limbs: they leave `Secret`
+at a `declassify`, and a checked `+=`, `5 * r` and an integer
+`reduce_sum` each test for overflow with a branch. Those are wrapping
+now, and the test gives 0.1.
+
 ## 2026-11-30, crypto: everything OpenSSL also has
 
 #535 step 1: `bench/crypto/run.py` now also seals ChaCha20-Poly1305,
