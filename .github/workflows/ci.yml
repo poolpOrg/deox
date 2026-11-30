@@ -108,13 +108,20 @@ jobs:
       - name: Install tree-sitter, and look at what is there
         # The grammar under editors/ is generated and parsed over every
         # .dx file in the tree by go test ./editors.
+        # Each command is printed as it runs (-x), and npm says what
+        # went wrong: --silent hid the failures of the install, which
+        # come and go, so it is tried three times.
         run: |
-          sudo npm install -g --silent tree-sitter-cli@0.27.2
+          set -x
+          scripts/ci-npm.sh tree-sitter-cli@0.27.2
           tree-sitter --version
           cc --version
           git --version
           printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
-          cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -lssl -lcrypto -lsqlite3 -lvulkan
+          if ! cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -lssl -lcrypto -lsqlite3 -lvulkan; then
+            echo "::error::a program linking -lssl -lcrypto -lsqlite3 -lvulkan does not link"
+            exit 1
+          fi
       - run: scripts/test.sh ci-job fast
         env:
           SHARD: ${{ matrix.shard }}/3

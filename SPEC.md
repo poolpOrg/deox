@@ -3292,6 +3292,7 @@ with the first sentence of its documentation:
 - `encoding/toml`: TOML 1.0.0: a Value tree, a parser that accepts exactly the specification, and an encoder whose output parses back to the same Value (docs/config-formats.md).
 - `encoding/yaml`: YAML 1.2, the part configuration files are written in, read by the core schema only (docs/config-formats.md): a Value tree, a parser for text from anywhere, and an encoder whose output parses back to the same Value.
 - `ffi`: C's own types under C's names, and C strings, for declarations of `extern "c"` functions (SPEC §4.1, §9).
+- `fft`: The discrete Fourier transform of any length, complex and real, by mixed radix Cooley-Tukey and Bluestein's algorithm (docs/fft.md).
 - `flag`: Command-line flags: declare them with a default and a help line, parse the arguments, read them by type, and print a usage text.
 - `frame`: Dataframes: columnar tables of named, typed columns, in the spirit of Polars.
 - `gpu`: GPU compute through Vulkan (docs/gpu.md): a device, buffers of device memory, and a dispatch of a SPIR-V module over them.
@@ -3877,7 +3878,7 @@ each result rounded back once, and `to[f32]()` and `to[f16]()` or
 draws a tensor from the standard normal distribution with a
 `random.Rng`.
 `tensor/grad` takes gradients in reverse mode on a tape,
-`grad.Tape[T]`, which owns every tensor: a `Var` is a node's index and
+`grad.Tape[B]`, which owns every array: a `Var` is a node's index and
 the tape's identity, a trivial value, and each operation is a method of
 the tape, `g.matmul(x, w)`, that computes the value and records its
 backward rule. `param` and `input` make the leaves, `mark()` and
@@ -3889,8 +3890,15 @@ element-wise ones, `scale`, `matmul`, `add_rows`, `sum`, `mean`,
 `relu`, `tanh`, `exp`, `log`, `softmax`, `cross_entropy` over class
 labels, `mse`, `reshape`, `transpose` and `concat`; `custom(inputs,
 forward, backward)` adds one from two closures. A `Var` of another
-tape, or of a node a rewind dropped, panics saying which. Its tapes'
-identities come from `sync`, so it is not built for `os = "none"`.
+tape, or of a node a rewind dropped, panics saying which. The arrays
+are a `grad.Backend`'s, an interface whose associated types are the
+element and the array and whose methods are the operations the rules
+call: `grad.host[T]()` makes a tape over `grad.Host[T]`, whose array
+is `tensor.Tensor[T]`, and `grad.on(device.backend[f32](dev))` one
+over `device.Tensor[f32]` on a GPU (`tensor/device`). An operation
+that fails, on a device, is kept by the tape, and `backward` and
+`step_sgd` return it as a `Result`. Its tapes' identities come from
+`sync`, so it is not built for `os = "none"`.
 `sql` is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
 with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
@@ -4800,7 +4808,9 @@ Calling C is a first-class, zero-marshalling operation:
   throughout, or a package-level value of one, a C symbol of that name,
   which C calls or reads; `@section("name")` puts a function or a
   package-level value in that section of the object, and `@align(n)` a
-  value at a multiple of n. A value placed or exported is in the object
+  value at a multiple of n. The name is an ELF section's, as
+  `.text.boot`: a Mach-O object names a section by its segment too, so
+  `@section` is an error when the target is darwin (or iOS). A value placed or exported is in the object
   with its value, which is a constant.
 - Foreign calls run on the OS thread's system stack, not the task's (§6.1).
   A callback from C into deoxlang runs on that system stack with a

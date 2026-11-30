@@ -60,7 +60,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Checked effects](effects.md) | [#15](https://github.com/poolpOrg/deox/issues/15) | built. | 9 of 9 |
 | [Exact linear algebra](exactlinalg.md) | [#556](https://github.com/poolpOrg/deox/issues/556) | a sketch, being built step by step. | 1 of 4 |
 | [f16 and bf16](f16.md) | [#79](https://github.com/poolpOrg/deox/issues/79) | built. | 6 of 6 |
-| [The FFT](fft.md) | [#558](https://github.com/poolpOrg/deox/issues/558) | sketched. | 1 of 4 |
+| [The FFT](fft.md) | [#558](https://github.com/poolpOrg/deox/issues/558) | being built. | 2 of 4 |
 | [Freestanding and WebAssembly builds](freestanding.md) | [#6](https://github.com/poolpOrg/deox/issues/6) | built. | 5 of 5 |
 | [The front end in deox](front-end-in-deox.md) | [#474](https://github.com/poolpOrg/deox/issues/474) | built. | 4 of 4 |
 | [A game framework through the FFI](games.md) | [#80](https://github.com/poolpOrg/deox/issues/80) | done. | 5 of 5 |
@@ -74,7 +74,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Literals for user types](literals.md) | [#10](https://github.com/poolpOrg/deox/issues/10) | built. | 6 of 6 |
 | [iOS and Android libraries](mobile.md) | [#84](https://github.com/poolpOrg/deox/issues/84) | built. | 6 of 6 |
 | [MessagePack](msgpack.md) | [#482](https://github.com/poolpOrg/deox/issues/482) | built. | 4 of 4 |
-| [Numerics](numerics.md) | [#461](https://github.com/poolpOrg/deox/issues/461) | built. | 4 of 4 |
+| [Numerics](numerics.md) | [#461](https://github.com/poolpOrg/deox/issues/461) | being extended. | 5 of 9 |
 | [Operators with a scalar](operators.md) | [#12](https://github.com/poolpOrg/deox/issues/12) | built. | 7 of 7 |
 | [Parser generators, and the macros question](parsers.md) | [#76](https://github.com/poolpOrg/deox/issues/76) | built. | 5 of 5 |
 | [Plotting](plotting.md) | [#460](https://github.com/poolpOrg/deox/issues/460) | built. | 4 of 4 |
@@ -93,7 +93,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Streaming HTTP bodies and server-sent events](streaming.md) | [#65](https://github.com/poolpOrg/deox/issues/65) | done. | 7 of 7 |
 | [Symbolic maths](symbolic.md) | [#469](https://github.com/poolpOrg/deox/issues/469) | a sketch, being built step by step. | 1 of 5 |
 | [riscv64 and 32-bit targets](targets.md) | [#63](https://github.com/poolpOrg/deox/issues/63) | built. | 9 of 9 |
-| [Tensors, autodiff and inference](tensors.md) | [#86](https://github.com/poolpOrg/deox/issues/86) | being extended. | 11 of 12 |
+| [Tensors, autodiff and inference](tensors.md) | [#86](https://github.com/poolpOrg/deox/issues/86) | built. | 12 of 12 |
 | [Units of measure](units.md) | [#11](https://github.com/poolpOrg/deox/issues/11) | built. | 6 of 6 |
 | [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; the page in Safari is left to check by hand. | 4 of 4 |
 <!-- end generated: sketches -->

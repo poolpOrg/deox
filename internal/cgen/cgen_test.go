@@ -1572,6 +1572,7 @@ func TestPrograms(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
 			slowProgram(t, tc.file)
+			skipSections(t, tc.file)
 			// Each program is checked, built and run on its own, in a
 			// directory of its own: they run side by side.
 			t.Parallel()
@@ -2062,6 +2063,7 @@ func TestLLVMBackend(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {
 			slowProgram(t, tc.file)
+			skipSections(t, tc.file)
 			t.Parallel()
 			src, err := os.ReadFile(tc.file)
 			if err != nil {
