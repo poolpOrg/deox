@@ -1,0 +1,35 @@
+import "crypto/aead"
+import "internal/ct"
+
+fn opened(r: Result[string, aead.Error]) -> string {
+    return match r {
+        Ok(s)  => s.copy()
+        Err(e) => panic(e.message())
+    }
+}
+
+// Under Memcheck (TestCtValgrind, docs/assurance.md): the key and the
+// message poisoned, the nonce public, the sealed message made public,
+// and an open of it and of a forgery, at lengths around the blocks and
+// past the sixteen blocks of the wide kernels.
+@test fn memcheck_seal_and_open() {
+    for n in [0, 1, 15, 16, 17, 63, 64, 65, 300, 4100] {
+        for v in 0..2 {
+            let a = if v == 0 { algorithm() } else { algorithm128() }
+            let key = ct.bytes(1, a.key_size)
+            let nonce = ct.bytes(2, a.nonce_size)
+            let msg = ct.bytes(3, n as size)
+            let aad = ct.bytes(4, 13)
+            ct.poison(key)
+            ct.poison(msg)
+            let sealed = opened(a.seal(key, nonce, msg, aad))
+            ct.unpoison(sealed)
+            let plain = opened(a.open(key, nonce, sealed, aad))
+            ct.unpoison(plain)
+            ct.unpoison(msg)
+            assert(plain == msg, f"{n} bytes open")
+            assert(authentication(a.open(key, nonce, flip(sealed, 0), aad)), "a forgery is refused")
+            ct.unpoison(key)
+        }
+    }
+}

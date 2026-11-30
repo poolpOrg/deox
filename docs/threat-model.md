@@ -51,11 +51,11 @@ responsible for what crosses it: freeing each handle once, never
 reading past a buffer libcrypto filled, clearing libcrypto's error
 queue, and refusing what libcrypto would read leniently.
 
-In the language: `aes`, `aesgcm`, `aeskw`, `argon2`, `bcrypt`, `blake2`,
-`blake3`, `chacha20`, `chacha20poly1305`, `curve25519`, `ed25519`,
-`hkdf`, `hmac`, `md5`, `mldsa`, `mlkem`, `password`, `pbkdf2`,
-`poly1305`, `scrypt`, `sha1`, `sha256`, `sha3`, `sha512`, `subtle` and
-`x25519`. `aead` is the interface the AEADs share. `rand` reads the
+In the language: `aes`, `aesgcm`, `aesgcmsiv`, `aeskw`, `argon2`,
+`bcrypt`, `blake2`, `blake3`, `chacha20`, `chacha20poly1305`,
+`curve25519`, `ed25519`, `hkdf`, `hmac`, `md5`, `mldsa`, `mlkem`,
+`password`, `pbkdf2`, `poly1305`, `scrypt`, `sha1`, `sha256`, `sha3`,
+`sha512`, `subtle` and `x25519`. `aead` is the interface the AEADs share. `rand` reads the
 operating system's generator.
 
 Over libcrypto: `pkey`, the keys and signatures of every algorithm
@@ -85,6 +85,8 @@ fail it.
 |---|---|---|
 | `crypto/aesgcm` | `open` | `open_refuses_a_forgery_in_the_same_time` |
 | `crypto/aesgcm` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` |
+| `crypto/aesgcmsiv` | `open` | `open_refuses_a_forgery_in_the_same_time` |
+| `crypto/aesgcmsiv` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` |
 | `crypto/aeskw` | `wrap` | `wrap_takes_the_same_time_whatever_the_key` |
 | `crypto/aeskw` | `unwrap` | `unwrap_takes_the_same_time_whatever_the_input` |
 | `crypto/aeskw` | `wrap_pad` | `wrap_pad_takes_the_same_time_whatever_the_secret` |
@@ -143,11 +145,12 @@ By promise, the timing tests in the table. Beyond them, by kind:
 - **The machine code.** `TestSecretNoBranch` (internal/cgen) looks for
   a branch on a secret in the compiled code of the functions it is
   given (docs/secrets.md). `TestCtValgrind` (internal/testrun) runs the
-  `memcheck_` tests of seventeen packages under Valgrind's Memcheck with
+  `memcheck_` tests of eighteen packages under Valgrind's Memcheck with
   the secrets marked undefined, and fails on any branch or address
-  that depends on one: `aes`, `aesgcm`, `aeskw`, `blake2`, `blake3`, `chacha20`,
-  `chacha20poly1305`, `ed25519`, `hkdf`, `hmac`, `pbkdf2`, `poly1305`,
-  `sha256`, `sha3`, `sha512`, `subtle` and `x25519`.
+  that depends on one: `aes`, `aesgcm`, `aesgcmsiv`, `aeskw`, `blake2`,
+  `blake3`, `chacha20`, `chacha20poly1305`, `ed25519`, `hkdf`, `hmac`,
+  `pbkdf2`, `poly1305`, `sha256`, `sha3`, `sha512`, `subtle` and
+  `x25519`.
 - **Fuzzing.** The `@fuzz` functions in the `fuzz_test.dx` of
   thirteen packages, with their corpora under `testdata/fuzz`: the
   parsers of `x509`, `pkey`, `password` and `bcrypt` never panic and

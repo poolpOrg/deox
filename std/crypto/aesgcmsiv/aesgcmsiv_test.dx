@@ -2,6 +2,7 @@
 // sealed result, transcribed from the RFC; and what open refuses.
 import "crypto/aead"
 import "encoding/hex"
+import "internal/ct"
 import "strings"
 
 fn unhex(s: string) -> string {
@@ -132,4 +133,32 @@ fn flip(s: string, bit: size) -> string {
     let mut equal: size = 0
     for i in 0..16 as size { if a[i] == c[i] { equal += 1 } }
     assert(equal < 8, "a message one letter apart shares no keystream")
+}
+
+// A forged tag is refused in the same time, however many of its bytes
+// are right (deox test -ct): x of zeros makes the tag right but for its
+// last byte, random bytes one wrong from its first. Both are refused.
+fn forged_message(x: string) -> string {
+    let sealed = seal("a key of thirty-two public bytes", "twelve bytes", "a message of public bytes", "aad") or panic("the key and nonce have AES-GCM-SIV's lengths")
+    let n = sealed.len() - 16
+    return sealed[..n] + ct.forged(sealed[n..], x)
+}
+
+@ct_test(15)
+fn open_refuses_a_forgery_in_the_same_time(x: string) {
+    let refused = match open("a key of thirty-two public bytes", "twelve bytes", forged_message(x), "aad") {
+        Ok(_)  => false
+        Err(_) => true
+    }
+    assert(refused, "a forged tag is refused")
+}
+
+@ct_test(15)
+fn a_cipher_refuses_a_forgery_in_the_same_time(x: string) {
+    let c = new("a key of thirty-two public bytes") or panic("the key is 32 bytes")
+    let refused = match c.open("twelve bytes", forged_message(x), "aad") {
+        Ok(_)  => false
+        Err(_) => true
+    }
+    assert(refused, "a forged tag is refused")
 }
