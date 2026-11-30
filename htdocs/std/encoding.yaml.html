@@ -80,7 +80,9 @@ field by field, by code the compiler unrolls for each struct
 let c = yaml.decode[Container](text)?
 let back = yaml.encode(c)</code></pre>
 <p>A field is the key its yaml tag names, @tag(&#34;yaml&#34;, &#34;name&#34;), or the
-field&#39;s own name; a tag of &#34;-&#34; leaves it out. Each format reads only
+field&#39;s own name; a tag of &#34;-&#34; leaves it out. A struct declared in
+another package is built by this one field by field, so its fields
+are pub. Each format reads only
 its own tag.</p>
 <p>A field&#39;s type is int, i64, f64, bool, string or Value, an Option or
 a List of one of them, or a type that converts itself: a nested
