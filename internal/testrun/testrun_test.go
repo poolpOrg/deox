@@ -408,6 +408,48 @@ func TestEffectsSanitizer(t *testing.T) {
 	}
 }
 
+// TestBoundSanitizer runs testdata/bound under deox test -effects: the
+// checker trusts @bound(n), and the sanitizer aborts the test whose
+// loop runs a round past its bound and the one whose function calls
+// itself deeper than its own, naming them, while the test within the
+// bounds passes. Built without -effects, all three pass. Both backends.
+func TestBoundSanitizer(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	backends := []string{"c"}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, "llvm")
+	} else {
+		t.Log("no clang: the LLVM backend is not run")
+	}
+	for _, backend := range backends {
+		var out strings.Builder
+		res, err := Run(Options{StdRoot: "../../std", Effects: true, Backend: backend, Timeout: time.Minute}, "testdata/bound", &out)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", backend, err, out.String())
+		}
+		if res.Passed != 1 || res.Failed != 2 {
+			t.Errorf("%s: want 1 passed, 2 failed; got %d, %d:\n%s", backend, res.Passed, res.Failed, out.String())
+		}
+		for _, want := range []string{"ok   within_their_bounds",
+			"FAIL a_loop_past_its_bound", "effects: a loop of bound.settle, line 9, runs more than its @bound(8) rounds",
+			"FAIL a_recursion_past_its_bound", "effects: bound.depth calls itself deeper than its @bound(4)"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s: output lacks %q:\n%s", backend, want, out.String())
+			}
+		}
+		out.Reset()
+		res, err = Run(Options{StdRoot: "../../std", Backend: backend, Timeout: time.Minute}, "testdata/bound", &out)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", backend, err, out.String())
+		}
+		if res.Passed != 3 || res.Failed != 0 {
+			t.Errorf("%s, without -effects: want 3 passed; got %d, %d:\n%s", backend, res.Passed, res.Failed, out.String())
+		}
+	}
+}
+
 // TestStdPackagesEffects runs the standard library's tests under the
 // sanitizer: no builtin of it breaks what it declares on the paths its
 // tests take. Every package under the C backend; under the LLVM backend

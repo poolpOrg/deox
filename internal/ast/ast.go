@@ -522,6 +522,7 @@ type IfStmt struct {
 // ForStmt is `for pat in iter { }`.
 type ForStmt struct {
 	At      token.Pos
+	Attrs   []*Attr // written before the loop: @bound(n) (SPEC §6.1)
 	Label   string
 	LabelAt token.Pos // the label, when there is one
 	Pattern Pattern
@@ -532,6 +533,7 @@ type ForStmt struct {
 // WhileStmt is `while cond { }` or `while let pat = cond { }`.
 type WhileStmt struct {
 	At      token.Pos
+	Attrs   []*Attr // written before the loop: @bound(n) (SPEC §6.1)
 	Label   string
 	LabelAt token.Pos // the label, when there is one
 	Let     Pattern
@@ -544,6 +546,7 @@ type WhileStmt struct {
 // LoopStmt is `loop { }`.
 type LoopStmt struct {
 	At      token.Pos
+	Attrs   []*Attr // written before the loop: @bound(n) (SPEC §6.1)
 	Label   string
 	LabelAt token.Pos // the label, when there is one
 	Body    *Block

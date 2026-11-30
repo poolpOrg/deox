@@ -1,8 +1,8 @@
 # Numerics: a design sketch
 
-Status: a sketch, being built step by step. Steps 2 and 3 of "How it
-would be built" are done, and their *Done* paragraphs say what was
-built and how it is tested; step 4 is not. It says which ODE solvers the standard library would have and
+Status: built. All four steps of "How it would be built" are done,
+and their *Done* paragraphs say what was built and how it is tested.
+It says which ODE solvers the standard library would have and
 how a program calls them over `f64` slices and over numbers with
 units, how BLAS and LAPACK would be reached through `bind` with
 deoxlang code in their place when the library is not there, and how
@@ -481,6 +481,10 @@ a shape mismatch is in std/tensor.
 ## How it would be built
 
 1. **The sketch:** this document.
+
+   *Done.* This page, in #524. Where what was built differs from it,
+   the *Done* paragraph of that step says so.
+
 2. **ODE solvers:** `std/ode` with `rk4`, `solve` and the stepper over
    `[]f64`, Dormand–Prince and Radau IIA, dense output, the counts,
    the errors, and `solve_in` over units. Radau's LU is a private
@@ -629,6 +633,32 @@ a shape mismatch is in std/tensor.
    eigenvalues have a closed form.
 4. **A benchmark** in bench/RESULTS.md against NumPy, SciPy and
    plain C, as above.
+
+   *Done.* `bench/numerics/run.py` builds `bench/numerics/deox/numerics.dx`
+   with and without `-with blas` and `bench/numerics/c/numerics.c`, and
+   runs `bench/numerics/py/numerics.py` under NumPy and SciPy. It checks
+   that all of them compute the same results, and that the C
+   transliteration of std/ode gets the same bits, steps and
+   evaluations. Then it times every case, and writes the tables of
+   bench/RESULTS.md's section of 2026-11-30. Where it differs from the
+   plan above:
+   - The linear algebra is gemm at 64, 256 and 1024, gemv at 1024 and
+     4096, solve at 256 and 1024, and eigh at 128 and 512. 2048 is left
+     out, as plain C's triple loop alone takes seconds there.
+   - RK4 integrates the Arenstorf orbit in 200,000 fixed steps rather
+     than the outer planets, whose data would be a download.
+   - There is no column for a right-hand side compiled by numba: numba
+     is not installed, and installing it would be a download too.
+   - The BLAS columns ran on Arch Linux's reference netlib BLAS and
+     LAPACK, not on OpenBLAS, and say so. NumPy's column is the
+     OpenBLAS in its wheel, on 32 threads.
+
+   What it found: std/ode takes SciPy's steps and runs 80 to 240 times
+   as fast, and takes 1.4 to 2 times as long as the same code in C.
+   std/linalg's gemm, on std/tensor's kernels, is 1.8 times as fast as
+   C's loop at 1024. The copy that `-with blas` makes of its inputs
+   doubles gemv's time on netlib, as long a pass over memory as the
+   product itself.
 
 ## Open questions
 

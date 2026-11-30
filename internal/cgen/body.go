@@ -1227,6 +1227,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.genFieldsFor(s, ii)
 		return
 	}
+	round := g.fxLoop(s.Attrs, s.Label, s.At)
 	elem := g.subst(ii.Elem)
 	sc := g.pushScope(true, s.Label)
 	sc.header = true
@@ -1263,6 +1264,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.fn.indent++
 		g.pushScope(false, "")
 		g.bindPattern(s.Pattern, elem, idx, false)
+		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	case checker.IterSlice, checker.IterArray, checker.IterList:
@@ -1297,6 +1299,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.fn.indent++
 		g.pushScope(false, "")
 		g.bindPattern(s.Pattern, elem, at, false)
+		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	case checker.IterMap, checker.IterSet:
@@ -1321,6 +1324,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		} else {
 			g.bindPattern(s.Pattern, elem, fmt.Sprintf("%s.ents[%s].key", m, idx), false)
 		}
+		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	case checker.IterChan:
@@ -1333,6 +1337,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.w("%s %s;", g.cType(elem), v)
 		g.w("if (!dx_chan_recv(%s, &%s)) break;", ch, v)
 		g.bindPattern(s.Pattern, elem, v, true)
+		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	case checker.IterNext:
@@ -1365,6 +1370,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 			g.w("if %s break;", g.optIsNone(optT, o))
 			g.bindPattern(s.Pattern, elem, g.optPayload(optT, o), !ii.Borrowed)
 		}
+		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	}
@@ -1402,6 +1408,7 @@ func (g *Gen) neverTurns(body []ast.Stmt, label string) bool {
 }
 
 func (g *Gen) genWhile(s *ast.WhileStmt) {
+	round := g.fxLoop(s.Attrs, s.Label, s.At)
 	sc := g.pushScope(true, s.Label)
 	g.w("for (;;) {")
 	g.fn.indent++
@@ -1435,6 +1442,7 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 		g.flushTemps()
 		g.w("if (!(%s)) goto %s;", cond, sc.brk)
 	}
+	g.fxRound(round)
 	g.genBlockStmts(s.Body.Stmts)
 	g.popScope()
 	if s.Let != nil {
@@ -1448,11 +1456,21 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 	g.popScope()
 }
 
+// fxRound writes what a round of a loop under @bound(n) runs first in
+// a build for the sanitizer, fxLoop's.
+func (g *Gen) fxRound(round string) {
+	if round != "" {
+		g.w("%s", round)
+	}
+}
+
 func (g *Gen) genLoop(s *ast.LoopStmt) {
+	round := g.fxLoop(s.Attrs, s.Label, s.At)
 	sc := g.pushScope(true, s.Label)
 	g.w("for (;;) {")
 	g.fn.indent++
 	g.pushScope(false, "")
+	g.fxRound(round)
 	g.genBlockStmts(s.Body.Stmts)
 	g.popScope()
 	g.w("%s:;", sc.cont)
