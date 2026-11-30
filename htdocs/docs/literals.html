@@ -289,9 +289,10 @@ interface can ask for one, and a literal becomes a <code>T</code> only when
 <code>T: numeric</code>, as now. Generic code over library numbers takes the
 values it needs as arguments.</li>
 <li><strong>Operators.</strong> A literal beside a value of the type takes the type,
-then the operator calls its method. <code>price * 3</code> on a <code>Decimal</code> is
-still refused, for the reason §3.1 gives: its <code>mul</code> returns a
-<code>Result</code>.</li>
+then the operator calls its method. <code>price * 3</code> on a <code>Decimal</code> was
+refused at first, for the reason §3.1 gives: its <code>mul</code> returns a
+<code>Result</code>. Since #471 its <code>mul</code> is <code>@trap</code>, and <code>price * 3</code> panics
+past 38 digits instead (docs/operators.md).</li>
 <li><strong>Comparisons</strong> take the same rule: <code>n == 0</code> on a <code>bigint.Int</code> is
 <code>n.equals(&lt;the literal&gt;)</code>. Where nothing gives a type, an integer
 literal is an <code>int</code> and a float literal an <code>f64</code>, as now.</li>

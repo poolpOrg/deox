@@ -258,11 +258,11 @@ fn solve2[T: field](a: T, b: T, c: T, d: T, e: T, f: T) -&gt; (T, T) {
 over <code>bigint.Int</code>, which needs only <code>fn Int.zero()</code> and <code>fn Int.one()</code>
 beside the package's <code>zero()</code> and <code>one()</code>. <code>solve2</code> runs over <code>f64</code>
 with its roundings and over a rational exactly.</p>
-<p><code>decimal.Decimal</code> stays out, as its operators do today. Its <code>add</code>
-returns a <code>Result</code> because a sum may need more than 38 digits, and an
-operator, in a generic body as anywhere, has nowhere to put that
-failure. The error says so, as <code>a + b</code> on it does now, and names the
-method to call.</p>
+<p><code>decimal.Decimal</code> stays out. Its <code>add</code> returns a <code>Result</code> because a sum
+may need more than 38 digits; <code>a + b</code> on it is arithmetic that panics
+then (its <code>add</code> is <code>@trap</code>, see "Operators that trap"), but a ring's
+<code>add</code> returns the type itself, and generic code over a ring keeps that
+promise. The error says so and names the method to call.</p>
 <p>Generic functions are compiled by the C generator only (<code>llEligible</code>,
 internal/cgen/llvm.go). In each instance it emits the built-in
 operator where <code>T</code> is a number and the method call where it is a user
