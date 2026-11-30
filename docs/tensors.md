@@ -9,6 +9,8 @@ and a small language model run from its weights file. Training at
 scale and the GPU (#78) come later, and this sketch leaves room for
 them without designing them.
 
+Issue: [#86](https://github.com/poolpOrg/deox/issues/86).
+
 ## Why
 
 The website's list of personas says of machine learning: not covered

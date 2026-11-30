@@ -1,0 +1,80 @@
+// POLYVAL on the CPU's carry-less multiplication (PMULL and PMULL2), cpu.clmul64:
+// four blocks multiplied by H^4, H^3, H^2 and H as dot makes them, their
+// products added and reduced once by the two steps of mont, which the
+// portable code ends with too, so that the two agree to the bit. dot is
+// linear in its first operand, so the four reductions of the portable
+// code are one.
+import "encoding/binary"
+import "internal/cpu"
+
+// H to H^4 as dot makes them, low word first, where the CPU has the
+// instructions; zeros elsewhere.
+fn powers(h0: u64, h1: u64) -> [4]Simd[u64, 2] {
+    let mut p = [4]Simd[u64, 2]{}
+    if cpu.clmul() { powers_clmul(h0, h1, &p) }
+    return p
+}
+
+// The whole blocks, as many groups of four as the first n of data hold,
+// folded into the state on the instructions where the CPU has them: how
+// many blocks it did.
+fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
+    if cpu.clmul() { return blocks_clmul(&p, data, 0, n) }
+    return 0
+}
+
+// arm64 has no wider carry-less multiplication.
+fn powers_wide(h0: u64, h1: u64) -> Option[ref Wide] {
+    return None
+}
+
+// a times b, added into lo, mid and hi.
+@cpu("clmul") fn product(a: Simd[u64, 2], b: Simd[u64, 2], lo: mut Simd[u64, 2], mid: mut Simd[u64, 2], hi: mut Simd[u64, 2]) {
+    lo = lo ^ cpu.clmul64(a, b, 0x00)
+    mid = mid ^ cpu.clmul64(a, b, 0x01) ^ cpu.clmul64(a, b, 0x10)
+    hi = hi ^ cpu.clmul64(a, b, 0x11)
+}
+
+// The 256 bits of lo, mid and hi reduced: dot's second half, mont's two
+// steps with their products on the instructions.
+@cpu("clmul") fn reduce(lo: Simd[u64, 2], mid: Simd[u64, 2], hi: Simd[u64, 2]) -> Simd[u64, 2] {
+    let t1 = lo[1] ^ mid[0]
+    let t2 = hi[0] ^ mid[1]
+    let c: Simd[u64, 2] = [0, poly]
+    let p = cpu.clmul64(lo, c, 0x10)
+    let u: Simd[u64, 2] = [p[0] ^ t1, p[1] ^ lo[0]]
+    let q = cpu.clmul64(u, c, 0x10)
+    return [q[0] ^ u[1] ^ t2, q[1] ^ u[0] ^ hi[1]]
+}
+
+@cpu("clmul") fn powers_clmul(h0: u64, h1: u64, p: mut [4]Simd[u64, 2]) {
+    let h: Simd[u64, 2] = [h0, h1]
+    p[0] = h
+    for i in 1..4 as size {
+        let mut lo: Simd[u64, 2] = [0, 0]
+        let mut mid: Simd[u64, 2] = [0, 0]
+        let mut hi: Simd[u64, 2] = [0, 0]
+        product(p[i - 1], h, &lo, &mid, &hi)
+        p[i] = reduce(lo, mid, hi)
+    }
+}
+
+@cpu("clmul") fn blocks_clmul(p: mut Polyval, data: string, at0: size, n: size) -> size {
+    let groups = n / 4
+    let mut s: Simd[u64, 2] = [p.s0, p.s1]
+    for g in 0..groups {
+        let mut lo: Simd[u64, 2] = [0, 0]
+        let mut mid: Simd[u64, 2] = [0, 0]
+        let mut hi: Simd[u64, 2] = [0, 0]
+        for k in 0..4 as size {
+            let at = at0 + 64 * g + 16 * k
+            let mut x: Simd[u64, 2] = [binary.u64_le(data, at), binary.u64_le(data, at + 8)]
+            if k == 0 { x = x ^ s }
+            product(x, p.hp[3 - k], &lo, &mid, &hi)
+        }
+        s = reduce(lo, mid, hi)
+    }
+    p.s0 = s[0]
+    p.s1 = s[1]
+    return 4 * groups
+}

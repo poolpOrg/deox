@@ -1,11 +1,13 @@
 # MessagePack: a design sketch
 
-Status: a sketch, not a decision. All four steps of "How it would be
+Status: built. All four steps of "How it would be
 built" are done, and the *Done* paragraphs of steps 2 to 4 say what
 was built and how it is tested. It says what `std/encoding/msgpack` reads and writes, how its
 Value is shaped, how a struct's fields map to a map's keys as Go's
 libraries map them, and what bounds decoding untrusted bytes, before
 any of it is written.
+
+Issue: [#482](https://github.com/poolpOrg/deox/issues/482).
 
 ## Why
 
@@ -211,6 +213,12 @@ panics, in time linear in their length:
 ## How it would be built
 
 1. **The sketch:** this document.
+
+   *Done.* This page, in #491. Where what was built differs from it,
+   as the Map's two lists do, or settles one of its open questions,
+   as the integer widths are, the *Done* paragraph of that step says
+   so.
+
 2. **The dynamic codec:** `std/encoding/msgpack` with the Value,
    `decode`, `decode_prefix` and `encode`, the limits above, and the
    specification's examples.

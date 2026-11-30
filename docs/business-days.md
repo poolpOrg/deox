@@ -7,6 +7,8 @@ needs from std/time, what belongs in std and what does not, and how
 holiday calendars can be data a program loads rather than tables the
 toolchain carries. The open questions at the end are still open.
 
+Issue: [#74](https://github.com/poolpOrg/deox/issues/74).
+
 ## Why
 
 std/time has instants (`time.Date`, a moment shown at an offset), zones

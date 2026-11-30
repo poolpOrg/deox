@@ -1,0 +1,1416 @@
+// The formatter, ported from internal/format: a parsed file printed back
+// in the canonical style of SYNTAX.md §20b. Four spaces of indentation,
+// comments kept where they were, blank lines between items kept and
+// collapsed to one, the author's breaks kept inside lists, and arrows,
+// case bodies and trailing comments aligned within a run of lines.
+//
+// Where the Go printer captures output with a closure and renders a
+// list's elements with closures, this one marks its output buffer and
+// says what an element is with an enum; and where it remembers a list
+// literal by its node, this one remembers it by where it starts.
+
+import "strings"
+
+// The width past which a list literal written on one line is wrapped
+// and a select case's body moves below its case.
+let max_width = 100
+
+// How far alignment pads a match arrow or a case body: patterns more
+// than this many columns longer than the shortest align apart.
+let align_span = 24
+
+let indent_unit = "    "
+
+/// The file src, named name, formatted; or the first error that stops
+/// it, a parse error among them, as text.
+pub fn format_source(name: string, src: string) -> Result[string, string] {
+    let (f, comments, errs) = parse_file(name, src)
+    if errs.len() > 0 { return Err(errs[0].text(name)) }
+    let (comment_mark, body_mark) = pick_marks(src) or return Err(f"{name}: cannot format a file that uses nearly every control character")
+    let mut p = Printer{
+        buf: List[string](),
+        indent: 0,
+        comments: comments,
+        ci: 0,
+        last_line: 0,
+        mk_comment: comment_mark,
+        mk_body: body_mark,
+        cands: List[Cand](),
+        forced: Map[int, bool](),
+    }
+    p.file(f)
+    while p.ci < p.comments.len() { p.flush_comments_before(1 << 30) }
+    let text = align_columns(strings.join(p.buf, ""), p.mk_comment, p.mk_body)
+    let out = strings.trim_right(text, "\n")
+    if out.len() > 0 { return Ok(out + "\n") }
+    return Ok(out)
+}
+
+// Two control characters the source does not hold, which mark in the
+// output where a trailing comment and a case's body are to be aligned.
+fn pick_marks(src: string) -> Option[(string, string)] {
+    let mut free = List[string]()
+    let mut b: u32 = 1
+    while b < 0x20 && free.len() < 2 {
+        let c = b as u8
+        let mut seen = false
+        for i in 0..src.len() {
+            if src[i] == c {
+                seen = true
+                break
+            }
+        }
+        if c != 0x09 && c != 0x0a && c != 0x0d && !seen { free.push(rune_text(b as rune)) }
+        b += 1
+    }
+    if free.len() < 2 { return None }
+    return Some((free[0].copy(), free[1].copy()))
+}
+
+// A list literal written on one line, which a too-long line may yet
+// force onto one element per line: where it starts, and its text.
+struct Cand {
+    key: int
+    text: string
+}
+
+struct Printer {
+    // The output so far, in pieces; a capture takes the ones after a
+    // mark.
+    buf: List[string]
+    indent: int
+    comments: List[Comment]
+    ci: size
+    // The source line of the last item printed.
+    last_line: int
+    mk_comment: string
+    mk_body: string
+    cands: List[Cand]
+    // The list literals a too-long line condemned to a line each, by
+    // the offset they start at.
+    forced: Map[int, bool]
+}
+
+fn (p: mut Printer) write(s: string) {
+    p.buf.push(s.copy())
+}
+
+// What was written since mark, taken out of the output.
+fn (p: mut Printer) take(mark: size) -> string {
+    let mut sb = strbuf()
+    for i in mark..p.buf.len() { sb.push(p.buf[i]) }
+    p.buf.truncate(mark)
+    return sb.into_string()
+}
+
+fn (p: Printer) pad() -> string {
+    return strings.repeat(indent_unit, p.indent as size)
+}
+
+fn (p: Printer) pad_len() -> int {
+    return p.indent * 4
+}
+
+// One line at the indentation, with the trailing comment of source
+// line end if there is one.
+fn (p: mut Printer) line(text: string, end: int) {
+    let pad = p.pad()
+    let tail = p.trailing(end)
+    p.write(pad + text + tail + "\n")
+    if end > p.last_line { p.last_line = end }
+}
+
+// The next comment, when it is on source line n, as the end of an
+// output line, marked for alignment.
+fn (p: mut Printer) trailing(n: int) -> string {
+    if p.ci < p.comments.len() && p.comments[p.ci].pos.line == n {
+        let text = p.comments[p.ci].text.copy()
+        p.ci += 1
+        return p.mk_comment + text
+    }
+    return ""
+}
+
+// The comment after an opening brace on source line n, unless the first
+// member, on line first, shares the line: then it is the member's.
+fn (p: mut Printer) open_trail(n: int, first: int) -> string {
+    if first == n { return "" }
+    return p.trailing(n)
+}
+
+fn before(a: Pos, b: Pos) -> bool {
+    return a.line < b.line || (a.line == b.line && a.col < b.col)
+}
+
+// Whether a comment not yet printed is between from and to.
+fn (p: Printer) comment_within(from: Pos, to: Pos) -> bool {
+    let mut i = p.ci
+    while i < p.comments.len() && before(p.comments[i].pos, to) {
+        if !before(p.comments[i].pos, from) { return true }
+        i += 1
+    }
+    return false
+}
+
+// The columns text takes: up to a trailing comment, marks not counted.
+fn (p: Printer) width(text: string) -> int {
+    let mut t = text.copy()
+    if let Some(i) = strings.index(t, p.mk_comment) { t = t[..i].copy() }
+    return strings.rune_count(t) as int - strings.count(t, p.mk_body) as int
+}
+
+// The longest one-line literal that runs past max_width on a line of
+// text, by its key, or None.
+fn (p: Printer) widest(text: string) -> Option[int] {
+    if p.cands.len() == 0 { return None }
+    let mut pick: Option[(int, size)] = None
+    let ls = strings.split(text, "\n")
+    for i in 0..ls.len() {
+        let l = ls[i].copy()
+        let mut w = p.width(l)
+        if i == 0 { w += p.pad_len() }
+        if w <= max_width { continue }
+        for c in p.cands {
+            let at = strings.last_index(l, c.text) or continue
+            if w - p.width(l[at + c.text.len()..]) <= max_width { continue }
+            let better = match pick {
+                Some((_, n)) => c.text.len() > n
+                None         => true
+            }
+            if better { pick = Some((c.key, c.text.len())) }
+        }
+    }
+    let (k, _) = pick or return None
+    return Some(k)
+}
+
+// The comments before source line n, a line each, keeping a blank line
+// before one that had one.
+fn (p: mut Printer) flush_comments_before(n: int) {
+    while p.ci < p.comments.len() && p.comments[p.ci].pos.line < n {
+        let c = p.comments[p.ci].copy()
+        if p.last_line > 0 && c.pos.line > p.last_line + 1 { p.write("\n") }
+        let parts = strings.split(c.text, "\n")
+        for i in 0..parts.len() {
+            if i == 0 { p.write(p.pad()) }
+            p.write(strings.trim_right(parts[i], " \t\r") + "\n")
+        }
+        p.last_line = c.pos.line + strings.count(c.text, "\n") as int
+        p.ci += 1
+    }
+}
+
+// An item at source lines start to end: the comments before it, a blank
+// line if the source had one, the text and its trailing comment.
+fn (p: mut Printer) item(start: int, end: int, text: string) {
+    p.begin(start)
+    p.line(text, end)
+}
+
+fn (p: mut Printer) begin(start: int) {
+    p.flush_comments_before(start)
+    if p.last_line > 0 && start > p.last_line + 1 { p.write("\n") }
+}
+
+fn pub_word(b: bool) -> string {
+    return if b { "pub " } else { "" }
+}
+
+// Whether a body with no members and no comment inside prints as { }.
+fn (p: Printer) empty_body(members: size, start: Pos, end: Pos) -> bool {
+    return members == 0 && !p.comment_within(start, end)
+}
+
+// Whether a body was written on one line with no comment inside.
+fn (p: Printer) one_line(from: Pos, to: Pos) -> bool {
+    return from.line == to.line && !p.comment_within(from, to)
+}
+
+// ---------------------------------------------------------------------
+// Declarations
+
+fn (p: mut Printer) file(f: File) {
+    for a in f.attrs { p.item(a.at.line, a.lines().last, p.attr(a)) }
+    // A script's statements stand among its declarations, in order.
+    let mut si: size = 0
+    for d in f.decls {
+        while si < f.stmts.len() && f.stmts[si].pos().offset < d.pos().offset {
+            p.stmt_item(f.stmts[si])
+            si += 1
+        }
+        p.decl(d)
+    }
+    while si < f.stmts.len() {
+        p.stmt_item(f.stmts[si])
+        si += 1
+    }
+}
+
+fn (p: mut Printer) attr(a: Attr) -> string {
+    let s = "@" + a.name
+    if a.arg_names.len() > 0 {
+        let mut parts = List[string]()
+        for i in 0..a.args.len() {
+            let x = p.expr(a.args[i])
+            parts.push(if a.arg_names[i].len() > 0 { a.arg_names[i] + ": " + x } else { x })
+        }
+        return s + "(" + strings.join(parts, ", ") + ")"
+    }
+    if a.args.len() > 0 { return s + "(" + p.expr_list(a.args) + ")" }
+    return s
+}
+
+// The attributes on lines of their own above a declaration at line
+// decl_line, printed as they were grouped; the text of those on the
+// declaration's line, to prefix it.
+fn (p: mut Printer) attrs(attrs: List[Attr], decl_line: int) -> string {
+    let mut inline = List[string]()
+    let mut i: size = 0
+    while i < attrs.len() {
+        let a = attrs[i].copy()
+        if a.at.line == decl_line {
+            inline.push(p.attr(a))
+            i += 1
+            continue
+        }
+        let mut group = List[string]()
+        let mut j = i
+        while j < attrs.len() && attrs[j].at.line == a.at.line {
+            group.push(p.attr(attrs[j]))
+            j += 1
+        }
+        p.item(a.at.line, a.at.line, strings.join(group, " "))
+        i = j
+    }
+    if inline.len() == 0 { return "" }
+    return strings.join(inline, " ") + " "
+}
+
+fn (p: mut Printer) field_text(f: Field) -> string {
+    let mut s = p.attrs(f.attrs, f.at.line) + pub_word(f.pub_)
+    if f.mut_ { s = s + "mut " }
+    return s + f.name + ": " + p.opt_type(f.type)
+}
+
+fn (p: mut Printer) variant_text(v: Variant) -> string {
+    let mut t = p.attrs(v.attrs, v.at.line) + v.name
+    if v.fields.len() > 0 {
+        let mut fs = List[string]()
+        for f in v.fields { fs.push(if f.name.len() > 0 { f.name + ": " + p.opt_type(f.type) } else { p.opt_type(f.type) }) }
+        t = t + "(" + strings.join(fs, ", ") + ")"
+    }
+    return t
+}
+
+fn (p: mut Printer) decl(d: Decl) {
+    match d {
+        ImportDecl(x)    => {
+            let alias = if x.alias.len() > 0 { x.alias + " " } else { "" }
+            p.item(x.at.line, x.lines().last, "import " + alias + go_quote(x.path))
+        }
+        LinkDecl(x)      => p.item(x.at.line, x.lines().last, "link " + go_quote(x.lib))
+        ValueDecl(x)     => {
+            let pre = p.attrs(x.attrs, x.at.line)
+            let kw = if x.mutable { "let mut" } else if x.const { "const" } else { "let" }
+            // The comments above go out before the value is rendered: a
+            // list in the value takes the comments it finds.
+            p.begin(x.at.line)
+            let s = p.fit_value(x, pre, kw)
+            p.line(s, x.lines().last)
+        }
+        FuncDecl(x)      => {
+            let pre = p.attrs(x.attrs, x.at.line)
+            p.begin(x.at.line)
+            let text = p.func_decl(x, false)
+            p.line(pre + text, x.lines().last)
+        }
+        StructDecl(x)    => p.struct_decl(x)
+        EnumDecl(x)      => p.enum_decl(x)
+        InterfaceDecl(x) => p.interface_decl(x)
+        TypeDecl(x)      => {
+            let pre = p.attrs(x.attrs, x.at.line)
+            let text = pre + pub_word(x.pub_) + "type " + x.name + p.type_params(x.type_params) + " = " + p.opt_type(x.type)
+            p.item(x.at.line, x.lines().last, text)
+        }
+        UnitDecl(x)      => {
+            let mut s = pub_word(x.pub_) + "unit " + x.name
+            if let Some(e) = x.expr { s = s + " = " + e.text() }
+            p.item(x.at.line, x.lines().last, s)
+        }
+    }
+}
+
+fn (p: mut Printer) value_text(d: ValueDecl, pre: string, kw: string) -> string {
+    let mut s = pre + pub_word(d.pub_) + kw + " " + d.name
+    if let Some(t) = d.type { s = s + ": " + t.show(&p) }
+    if let Some(v) = d.value { s = s + " = " + v.show(&p) }
+    return s
+}
+
+fn (p: mut Printer) struct_decl(d: StructDecl) {
+    let pre = p.attrs(d.attrs, d.at.line)
+    p.begin(d.at.line)
+    let mut s = pre + pub_word(d.pub_) + "struct " + d.name + p.type_params(d.type_params)
+    if d.implements.len() > 0 { s = s + " : " + p.type_list(d.implements) }
+    let end = d.lines().last
+    if p.empty_body(d.fields.len(), d.at, d.end) {
+        p.line(s + " { }", end)
+        return
+    }
+    if p.one_line(d.at, d.end) {
+        let mut parts = List[string]()
+        for f in d.fields { parts.push(p.field_text(f)) }
+        p.line(s + " { " + strings.join(parts, ", ") + " }", end)
+        return
+    }
+    s = s + " {" + p.open_trail(d.at.line, d.fields[0].at.line)
+    let mark = p.buf.len()
+    p.indent += 1
+    p.last_line = d.at.line
+    for f in d.fields {
+        let text = p.field_text(f)
+        p.item(f.at.line, f.lines().last, text)
+    }
+    p.flush_comments_before(end)
+    p.indent -= 1
+    let body = p.take(mark)
+    p.line(s + "\n" + body + p.pad() + "}", end)
+}
+
+fn (p: mut Printer) enum_decl(d: EnumDecl) {
+    let pre = p.attrs(d.attrs, d.at.line)
+    p.begin(d.at.line)
+    let mut s = pre + pub_word(d.pub_) + "enum " + d.name + p.type_params(d.type_params)
+    let end = d.lines().last
+    if p.empty_body(d.variants.len(), d.at, d.end) {
+        p.line(s + " { }", end)
+        return
+    }
+    if p.one_line(d.at, d.end) {
+        let mut parts = List[string]()
+        for v in d.variants { parts.push(p.variant_text(v)) }
+        p.line(s + " { " + strings.join(parts, ", ") + " }", end)
+        return
+    }
+    s = s + " {" + p.open_trail(d.at.line, d.variants[0].at.line)
+    let mark = p.buf.len()
+    p.indent += 1
+    p.last_line = d.at.line
+    for v in d.variants {
+        let text = p.variant_text(v)
+        p.item(v.at.line, v.lines().last, text)
+    }
+    p.flush_comments_before(end)
+    p.indent -= 1
+    let body = p.take(mark)
+    p.line(s + "\n" + body + p.pad() + "}", end)
+}
+
+fn (p: mut Printer) interface_decl(d: InterfaceDecl) {
+    let pre = p.attrs(d.attrs, d.at.line)
+    p.begin(d.at.line)
+    let mut s = pre + pub_word(d.pub_) + "interface " + d.name + p.type_params(d.type_params)
+    let end = d.lines().last
+    if p.empty_body(d.assoc_types.len() + d.methods.len(), d.at, d.end) {
+        p.line(s + " { }", end)
+        return
+    }
+    if d.assoc_types.len() == 0 && d.methods.len() == 1 && p.one_line(d.at, d.end) {
+        let m = p.func_decl(d.methods[0], true)
+        p.line(s + " { " + m + " }", end)
+        return
+    }
+    let first = if d.assoc_types.len() == 0 { d.methods[0].at.line } else { d.at.line + 1 }
+    s = s + " {" + p.open_trail(d.at.line, first)
+    let mark = p.buf.len()
+    p.indent += 1
+    p.last_line = d.at.line
+    for a in d.assoc_types { p.item(d.at.line + 1, d.at.line + 1, "type " + a) }
+    for m in d.methods {
+        p.begin(m.at.line)
+        let pre_m = p.attrs(m.attrs, m.at.line)
+        let text = p.func_decl(m, true)
+        p.line(pre_m + text, m.lines().last)
+    }
+    p.flush_comments_before(end)
+    p.indent -= 1
+    let body = p.take(mark)
+    p.line(s + "\n" + body + p.pad() + "}", end)
+}
+
+/// A unit expression as written: * and / with a space each side, **
+/// without, and the parentheses the writer put.
+pub fn unit_text(e: UnitExpr) -> string {
+    return match e {
+        UnitName(x)  => strings.join(x.path, ".")
+        UnitOne(_)   => "1"
+        UnitNum(x)   => x.lit.copy()
+        UnitOp(x)    => opt_unit(x.x) + " " + x.op.name() + " " + opt_unit(x.y)
+        UnitPow(x)   => opt_unit(x.x) + "**" + x.lit
+        UnitParen(x) => "(" + opt_unit(x.x) + ")"
+    }
+}
+
+fn opt_unit(e: Option[ref UnitExpr]) -> string {
+    if let Some(u) = e { return u.text() }
+    return ""
+}
+
+fn (e: UnitExpr) text() -> string {
+    return unit_text(e)
+}
+
+fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
+    let mut sb = strbuf()
+    if !in_interface { sb.push(pub_word(d.pub_)) }
+    if d.extern_.len() > 0 { sb.push("extern " + go_quote(d.extern_) + " ") }
+    sb.push("fn ")
+    let mut params = List[Elem]()
+    let mut last = d.at.line
+    if let Some(r) = d.receiver {
+        if in_interface || r.type == None {
+            last = r.at.line
+            params.push(Elem{ first: last, last: last, what: Render.Text(r.mode.name()) })
+        } else {
+            sb.push("(" + r.show(&p) + ") ")
+        }
+    }
+    if let Some(o) = d.owner { sb.push(o.show_named(&p) + ".") }
+    sb.push(d.name)
+    sb.push(p.type_params(d.type_params))
+    for prm in d.params {
+        let sp = prm.lines()
+        last = sp.last
+        params.push(Elem{ first: prm.at.line, last: sp.last, what: Render.Param(prm.copy()) })
+    }
+    if d.variadic { params.push(Elem{ first: last, last: last, what: Render.Text("...") }) }
+    sb.push(p.list("(", ")", false, d.params_at.line, d.params_end, -1, params))
+    if let Some(res) = d.result {
+        sb.push(" -> ")
+        if d.result_mut {
+            sb.push("borrow mut ")
+        } else if d.result_borrow {
+            sb.push("borrow ")
+        }
+        sb.push(res.show(&p))
+        if d.from.len() > 0 { sb.push(" from " + d.from) }
+    }
+    if d.where.len() > 0 {
+        let mut cs = List[string]()
+        for c in d.where {
+            if let Some(eq) = c.equal {
+                cs.push(p.opt_type(c.left) + " == " + eq.show(&p))
+            } else {
+                cs.push(p.opt_type(c.left) + ": " + p.bound_list(c.bounds))
+            }
+        }
+        sb.push(" where " + strings.join(cs, ", "))
+    }
+    if let Some(b) = d.body { sb.push(" " + b.show(&p)) }
+    return sb.into_string()
+}
+
+fn (p: mut Printer) param(prm: Param) -> string {
+    let mut mode = ""
+    if prm.shared {
+        mode = "shared "
+    } else if prm.mode != Mode.Borrow {
+        mode = prm.mode.name() + " "
+    }
+    let t = prm.type.copy() or return prm.name.copy()
+    if prm.name.len() == 0 { return mode + t.show(&p) }
+    if prm.variadic { mode = mode + ".." }
+    let mut s = prm.name + ": " + mode + t.show(&p)
+    if let Some(dv) = prm.default { s = s + " = " + dv.show(&p) }
+    return s
+}
+
+fn (p: mut Printer) type_params(tps: List[TypeParam]) -> string {
+    if tps.len() == 0 { return "" }
+    let mut parts = List[string]()
+    for tp in tps {
+        let mut s = tp.name.copy()
+        if tp.bounds.len() > 0 { s = s + ": " + p.bound_list(tp.bounds) }
+        parts.push(s)
+    }
+    return "[" + strings.join(parts, ", ") + "]"
+}
+
+fn (p: mut Printer) bound_list(ts: List[Type]) -> string {
+    let mut parts = List[string]()
+    for t in ts { parts.push(p.typ(t)) }
+    return strings.join(parts, " + ")
+}
+
+fn (p: mut Printer) type_list(ts: List[Type]) -> string {
+    let mut parts = List[string]()
+    for t in ts { parts.push(p.typ(t)) }
+    return strings.join(parts, ", ")
+}
+
+// ---------------------------------------------------------------------
+// Types
+
+fn (p: mut Printer) opt_type(t: Option[ref Type]) -> string {
+    if let Some(x) = t { return x.show(&p) }
+    return ""
+}
+
+fn (p: mut Printer) typ_named(t: NamedType) -> string {
+    let mut s = strings.join(t.path, ".")
+    if t.args.len() > 0 { s = s + "[" + p.type_list(t.args) + "]" }
+    if let Some(u) = t.unit { s = s + "[" + u.text() + "]" }
+    return s
+}
+
+fn (p: mut Printer) typ(t: Type) -> string {
+    return match t {
+        BorrowType(x)  => "borrow " + p.opt_type(x.elem)
+        BoundParam(x)  => x.name + ": " + p.bound_list(x.bounds)
+        BoundSet(x)    => {
+            let mut alts = List[string]()
+            for alt in x.alts { alts.push(p.bound_list(alt)) }
+            strings.join(alts, " | ")
+        }
+        ConstType(x)   => x.lit.copy()
+        UnitArgType(x) => opt_unit(x.unit)
+        NamedType(x)   => p.typ_named(x)
+        ArrayType(x)   => "[" + p.opt_expr(x.len) + "]" + p.opt_type(x.elem)
+        SliceType(x)   => "[]" + p.opt_type(x.elem)
+        TupleType(x)   => "(" + p.type_list(x.elems) + ")"
+        RefType(x)     => (if x.mut_ { "ref mut " } else { "ref " }) + p.opt_type(x.elem)
+        WeakType(x)    => (if x.mut_ { "weak mut " } else { "weak " }) + p.opt_type(x.elem)
+        ChanType(x)    => "chan " + p.opt_type(x.elem)
+        PtrType(x)     => (if x.mut_ { "*mut " } else { "*" }) + p.opt_type(x.elem)
+        FuncType(x)    => p.func_type(x)
+    }
+}
+
+fn (p: mut Printer) func_type(t: FuncType) -> string {
+    let mut sb = strbuf()
+    for a in t.attrs { sb.push(p.attr(a) + " ") }
+    if t.extern_.len() > 0 { sb.push("extern " + go_quote(t.extern_) + " ") }
+    let mut params = List[string]()
+    for prm in t.params { params.push(p.param(prm)) }
+    if t.variadic { params.push("...") }
+    sb.push("fn(" + strings.join(params, ", ") + ")")
+    if let Some(r) = t.result { sb.push(" -> " + r.show(&p)) }
+    return sb.into_string()
+}
+
+// ---------------------------------------------------------------------
+// Patterns
+
+fn (p: mut Printer) opt_pattern(x: Option[ref Pattern]) -> string {
+    if let Some(v) = x { return v.show(&p) }
+    return ""
+}
+
+fn (p: mut Printer) pattern(pt: Pattern) -> string {
+    return match pt {
+        WildcardPat(_) => "_"
+        TypePat(x)     => {
+            let mut ts = List[string]()
+            for t in x.types { ts.push(p.typ(t)) }
+            strings.join(ts, " | ")
+        }
+        BindPat(x)     => x.name.copy()
+        LitPat(x)      => lit_pat(x)
+        RangePat(x)    => {
+            let op = if x.inclusive { "..=" } else { ".." }
+            opt_lit_pat(x.lo) + op + opt_lit_pat(x.hi)
+        }
+        TuplePat(x)    => {
+            let mut parts = List[string]()
+            for e in x.elems { parts.push(p.pattern(e)) }
+            "(" + strings.join(parts, ", ") + ")"
+        }
+        StructPat(x)   => {
+            let mut parts = List[string]()
+            for f in x.fields {
+                let mut short = false
+                if let Some(fp) = f.pat {
+                    match fp {
+                        BindPat(b) => short = b.name == f.name
+                        _          => { }
+                    }
+                }
+                parts.push(if short { f.name.copy() } else { f.name + ": " + p.opt_pattern(f.pat) })
+            }
+            strings.join(x.path, ".") + "{ " + strings.join(parts, ", ") + " }"
+        }
+        VariantPat(x)  => {
+            let mut s = strings.join(x.path, ".")
+            if x.args.len() > 0 {
+                let mut parts = List[string]()
+                for a in x.args { parts.push(p.pattern(a)) }
+                s = s + "(" + strings.join(parts, ", ") + ")"
+            }
+            s
+        }
+        OrPat(x)       => {
+            let mut parts = List[string]()
+            for a in x.alts { parts.push(p.pattern(a)) }
+            strings.join(parts, " | ")
+        }
+        AtPat(x)       => {
+            let name = if let Some(b) = x.bind { b.name.copy() } else { "" }
+            name + " @ " + p.opt_pattern(x.pat)
+        }
+    }
+}
+
+fn lit_pat(l: LitPat) -> string {
+    let s = if let Some(b) = l.lit { b.text() } else { "" }
+    if l.neg { return "-" + s }
+    return s
+}
+
+fn opt_lit_pat(l: Option[ref LitPat]) -> string {
+    if let Some(x) = l { return x.text() }
+    return ""
+}
+
+fn (l: LitPat) text() -> string {
+    return lit_pat(l)
+}
+
+fn (l: BasicLit) text() -> string {
+    return lit_text(l)
+}
+
+fn lit_text(l: BasicLit) -> string {
+    return match l.kind {
+        String    => "\"" + l.lit + "\""
+        Rawstring => "r\"" + l.lit + "\""
+        Rune      => "'" + l.lit + "'"
+        _         => l.lit.copy()
+    }
+}
+
+// ---------------------------------------------------------------------
+// Statements and blocks
+
+// A block at the indentation: on one line when it was and holds at most
+// one statement, else a statement a line.
+fn (p: mut Printer) block(b: Block) -> string {
+    if p.one_line(b.at, b.end) {
+        if b.stmts.len() == 0 { return "{ }" }
+        let mut parts = List[string]()
+        for s in b.stmts { parts.push(p.stmt(s)) }
+        return "{ " + strings.join(parts, "; ") + " }"
+    }
+    let first = if b.stmts.len() > 0 { b.stmts[0].lines().first } else { 0 }
+    let open = "{" + p.open_trail(b.at.line, first)
+    let mark = p.buf.len()
+    p.indent += 1
+    p.last_line = b.at.line
+    for s in b.stmts { p.stmt_item(s) }
+    p.flush_comments_before(b.end.line)
+    p.indent -= 1
+    let body = p.take(mark)
+    return open + "\n" + body + p.pad() + "}"
+}
+
+fn (p: mut Printer) opt_block(b: Option[ref Block]) -> string {
+    if let Some(x) = b { return x.show(&p) }
+    return ""
+}
+
+fn (p: mut Printer) stmt_item(s: Stmt) {
+    let sp = s.lines()
+    p.begin(sp.first)
+    let text = p.fit_stmt(s)
+    p.line(text, sp.last)
+}
+
+// The line a loop's label takes above it.
+fn (p: Printer) label(name: string) -> string {
+    if name.len() == 0 { return "" }
+    return name + ":\n" + p.pad()
+}
+
+fn (p: mut Printer) let_head(pat: Option[ref Pattern], own_: bool, mut_: bool) -> string {
+    if pat == None { return "" }
+    let mut out = "let " + p.opt_pattern(pat) + " = "
+    if own_ {
+        out = out + "own "
+    } else if mut_ {
+        out = out + "mut "
+    }
+    return out
+}
+
+fn (p: mut Printer) opt_stmt(s: Option[ref Stmt]) -> string {
+    if let Some(x) = s { return x.show(&p) }
+    return ""
+}
+
+fn (p: mut Printer) stmt(s: Stmt) -> string {
+    return match s {
+        ExprStmt(x)     => p.opt_expr(x.x)
+        LetStmt(x)      => {
+            let mut out = (if x.mutable { "let mut" } else { "let" }) + " " + p.opt_pattern(x.pattern)
+            if let Some(t) = x.type { out = out + ": " + t.show(&p) }
+            if let Some(v) = x.value { out = out + " = " + v.show(&p) }
+            out
+        }
+        AssignStmt(x)   => p.opt_expr(x.lhs) + " " + x.op.name() + " " + p.opt_expr(x.rhs)
+        SendStmt(x)     => p.opt_expr(x.chan_) + " <- " + p.opt_expr(x.value)
+        ReturnStmt(x)   => if let Some(v) = x.value { "return " + v.show(&p) } else { "return" }
+        FillStmt(x)     => x.name + ": " + p.opt_expr(x.value)
+        BreakStmt(x)    => if x.label.len() > 0 { "break " + x.label } else { "break" }
+        ContinueStmt(x) => if x.label.len() > 0 { "continue " + x.label } else { "continue" }
+        IfStmt(x)       => p.if_stmt(x)
+        ForStmt(x)      => p.label(x.label) + "for " + p.opt_pattern(x.pattern) + " in " + p.opt_expr(x.iter) + " " + p.opt_block(x.body)
+        WhileStmt(x)    => {
+            let head = p.label(x.label) + "while " + p.let_head(x.let_, x.own_, x.mut_)
+            head + p.opt_expr(x.cond) + " " + p.opt_block(x.body)
+        }
+        LoopStmt(x)     => p.label(x.label) + "loop " + p.opt_block(x.body)
+        DeferStmt(x)    => (if x.on_err { "errdefer " } else { "defer " }) + p.opt_stmt(x.stmt)
+        DiscardStmt(x)  => "discard " + p.opt_expr(x.x)
+        SpawnStmt(x)    => "spawn " + p.opt_expr(x.call)
+        WithStmt(x)     => {
+            let mut bs = List[string]()
+            for b in x.bindings { bs.push(b.name + " = " + p.opt_expr(b.value)) }
+            "with " + strings.join(bs, ", ") + " " + p.opt_block(x.body)
+        }
+        UnsafeStmt(x)   => "unsafe " + p.opt_block(x.body)
+        AsmStmt(x)      => p.asm_stmt(x)
+        Block(x)        => p.block(x)
+        SelectStmt(x)   => p.select_stmt(x)
+    }
+}
+
+// An asm statement, a line per item, each block on lines of its own.
+fn (p: mut Printer) asm_stmt(s: AsmStmt) -> string {
+    let mut open = "asm {"
+    if s.blocks.len() > 0 { open = open + p.open_trail(s.at.line, s.blocks[0].at.line) }
+    let mark = p.buf.len()
+    p.indent += 1
+    p.last_line = s.at.line
+    for b in s.blocks {
+        p.begin(b.at.line)
+        let first = if b.items.len() > 0 { b.items[0].lines().first } else { 0 }
+        let tr = p.open_trail(b.at.line, first)
+        p.write(p.pad() + b.arch + " {" + tr + "\n")
+        p.indent += 1
+        p.last_line = b.at.line
+        for it in b.items {
+            let sp = it.lines()
+            let text = p.asm_item(it)
+            p.item(sp.first, sp.last, text)
+        }
+        p.flush_comments_before(b.end.line)
+        p.indent -= 1
+        p.line("}", b.end.line)
+    }
+    p.flush_comments_before(s.end.line)
+    p.indent -= 1
+    let body = p.take(mark)
+    return open + "\n" + body + p.pad() + "}"
+}
+
+fn (p: mut Printer) asm_item(it: AsmItem) -> string {
+    if it.kind == 0 {
+        let lit = if let Some(t) = it.text { t.lit.copy() } else { "" }
+        return "\"" + lit + "\""
+    }
+    if it.kind == 2 {
+        let mut regs = List[string]()
+        for r in it.regs { regs.push("\"" + r.lit + "\"") }
+        return "clobber(" + strings.join(regs, ", ") + ")"
+    }
+    if it.kind == 3 {
+        let mut opts = List[string]()
+        for o in it.opts { opts.push(o.name.copy()) }
+        return "options(" + strings.join(opts, ", ") + ")"
+    }
+    let mut out = if it.name.len() > 0 { it.name + " = " } else { "" }
+    out = out + it.dir + "("
+    if let Some(r) = it.reg {
+        out = out + "\"" + r.lit + "\""
+    } else if let Some(c) = it.class {
+        out = out + c.name
+    }
+    out = out + ") " + p.opt_expr(it.x)
+    if let Some(o) = it.out { out = out + " => " + o.show(&p) }
+    return out
+}
+
+fn (p: mut Printer) if_stmt(s: IfStmt) -> string {
+    let mut out = "if " + p.let_head(s.let_, s.own_, s.mut_)
+    out = out + p.opt_expr(s.cond) + " " + p.opt_block(s.then)
+    // An else that began a new line keeps its line.
+    let then_end = if let Some(t) = s.then { t.end.line } else { 0 }
+    let mut sep = " else "
+    if let Some(e) = s.else_ {
+        if e.pos().line > then_end { sep = "\n" + p.pad() + "else " }
+        match e {
+            IfStmt(i) => out = out + sep + p.if_stmt(i)
+            Block(b)  => out = out + sep + p.block(b)
+            _         => { }
+        }
+    }
+    return out
+}
+
+// A select. A case whose body is one statement that began on its line
+// keeps it there, unless that makes the line too wide.
+fn (p: mut Printer) select_stmt(s: SelectStmt) -> string {
+    let first = if s.cases.len() > 0 { s.cases[0].at.line } else { 0 }
+    let open = "select {" + p.open_trail(s.at.line, first)
+    let mark = p.buf.len()
+    p.indent += 1
+    p.last_line = s.at.line
+    for c in s.cases {
+        let head = if c.default {
+            "default:"
+        } else if let Some(snd) = c.send {
+            "case " + p.opt_expr(snd.chan_) + " <- " + p.opt_expr(snd.value) + ":"
+        } else if c.bind != None {
+            "case " + p.opt_pattern(c.bind) + " := <-" + p.opt_expr(c.recv) + ":"
+        } else {
+            "case <-" + p.opt_expr(c.recv) + ":"
+        }
+        p.begin(c.at.line)
+        let mut done = false
+        if c.body.len() == 1 && c.body[0].lines().first == c.at.line {
+            let st = c.body[0].copy()
+            let ci = p.ci
+            let last = p.last_line
+            let text = p.fit_stmt(st)
+            if strings.contains(text, "\n") {
+                p.line(head + " " + text, st.lines().last)
+                done = true
+            } else if p.pad_len() + p.width(head + " " + text) <= max_width {
+                p.line(head + p.mk_body + " " + text, st.lines().last)
+                done = true
+            } else {
+                p.ci = ci
+                p.last_line = last
+            }
+        }
+        if done { continue }
+        p.line(head, c.at.line)
+        p.indent += 1
+        for st in c.body { p.stmt_item(st) }
+        p.indent -= 1
+    }
+    p.flush_comments_before(s.lines().last)
+    p.indent -= 1
+    let body = p.take(mark)
+    return open + "\n" + body + p.pad() + "}"
+}
+
+// ---------------------------------------------------------------------
+// Rendering again: a list literal wrapped while a line is too long
+
+// A statement, and again with a list literal a line each, for as long
+// as a literal written on one line runs past max_width.
+fn (p: mut Printer) fit_stmt(s: Stmt) -> string {
+    let outer = p.cands.copy()
+    loop {
+        let ci = p.ci
+        let last = p.last_line
+        p.cands = List[Cand]()
+        let text = p.stmt(s)
+        let k = p.widest(text) or {
+            p.cands = outer
+            return text
+        }
+        p.forced.insert(k, true)
+        p.ci = ci
+        p.last_line = last
+    }
+}
+
+fn (p: mut Printer) fit_value(d: ValueDecl, pre: string, kw: string) -> string {
+    let outer = p.cands.copy()
+    loop {
+        let ci = p.ci
+        let last = p.last_line
+        p.cands = List[Cand]()
+        let text = p.value_text(d, pre, kw)
+        let k = p.widest(text) or {
+            p.cands = outer
+            return text
+        }
+        p.forced.insert(k, true)
+        p.ci = ci
+        p.last_line = last
+    }
+}
+
+// ---------------------------------------------------------------------
+// Expressions
+
+fn (p: mut Printer) opt_expr(e: Option[ref Expr]) -> string {
+    if let Some(x) = e { return x.show(&p) }
+    return ""
+}
+
+fn (p: mut Printer) expr_list(xs: List[Expr]) -> string {
+    let mut parts = List[string]()
+    for x in xs { parts.push(p.expr(x)) }
+    return strings.join(parts, ", ")
+}
+
+fn opt_end(e: Option[ref Expr]) -> int {
+    if let Some(x) = e { return x.lines().last }
+    return 0
+}
+
+fn opt_start(e: Option[ref Expr]) -> int {
+    if let Some(x) = e { return x.lines().first }
+    return 0
+}
+
+fn (p: mut Printer) expr(e: Expr) -> string {
+    return match e {
+        Ident(x)        => x.name.copy()
+        BasicLit(x)     => lit_text(x)
+        FString(x)      => {
+            let mut sb = strbuf()
+            sb.push("f\"")
+            for part in x.parts {
+                if let Some(v) = part.x {
+                    sb.push("{" + v.show(&p))
+                    if part.spec.len() > 0 { sb.push(":" + part.spec) }
+                    sb.push("}")
+                } else {
+                    sb.push(strings.replace(strings.replace(part.text, "{", "{{"), "}", "}}"))
+                }
+            }
+            sb.push("\"")
+            sb.into_string()
+        }
+        CmdLit(x)       => {
+            // The text is kept as written: its quotes and spaces are the
+            // command's.
+            let mut sb = strbuf()
+            sb.push("cmd\"")
+            for part in x.parts {
+                if let Some(v) = part.x {
+                    sb.push("{")
+                    if part.spread { sb.push("..") }
+                    sb.push(v.show(&p))
+                    if part.spec.len() > 0 { sb.push(":" + part.spec) }
+                    sb.push("}")
+                } else {
+                    sb.push(part.text)
+                }
+            }
+            sb.push("\"")
+            sb.into_string()
+        }
+        UnaryExpr(x)    => x.op.name() + p.opt_expr(x.x)
+        BinaryExpr(x)   => {
+            // A break after the operator is kept, the rest indented once.
+            let xs = p.opt_expr(x.x)
+            if opt_start(x.y) > opt_end(x.x) {
+                p.indent += 1
+                let ys = p.pad() + p.opt_expr(x.y)
+                p.indent -= 1
+                xs + " " + x.op.name() + "\n" + ys
+            } else {
+                xs + " " + x.op.name() + " " + p.opt_expr(x.y)
+            }
+        }
+        RangeExpr(x)    => {
+            let op = if x.inclusive { "..=" } else { ".." }
+            p.opt_expr(x.lo) + op + p.opt_expr(x.hi)
+        }
+        CallExpr(x)     => {
+            if x.as {
+                let v = if x.args.len() > 0 { p.opt_expr(x.args[0].value) } else { "" }
+                v + " as " + p.opt_expr(x.fun)
+            } else {
+                let f = p.opt_expr(x.fun)
+                f + p.args(x)
+            }
+        }
+        IndexExpr(x)    => p.opt_expr(x.x) + "[" + p.expr_list(x.index) + "]"
+        SelectorExpr(x) => p.opt_expr(x.x) + "." + x.sel
+        StructLit(x)    => {
+            let t = p.opt_expr(x.type)
+            t + p.struct_fields(x)
+        }
+        TupleLit(x)     => {
+            let mut elems = List[Elem]()
+            for v in x.elems {
+                let sp = v.lines()
+                elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Expr(v.copy()) })
+            }
+            let s = p.list("(", ")", false, x.at.line, x.end, -1, elems)
+            if x.elems.len() == 1 && !strings.contains(s, ",") {
+                // One element needs its comma to be a tuple.
+                s[..s.len() - 1] + ",)"
+            } else {
+                s
+            }
+        }
+        ArrayLit(x)     => {
+            let mut elems = List[Elem]()
+            for v in x.elems {
+                let sp = v.lines()
+                elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Expr(v.copy()) })
+            }
+            if let Some(t) = x.type {
+                if elems.len() == 0 {
+                    t.show(&p) + "{}"
+                } else {
+                    let ts = t.show(&p)
+                    ts + p.list("{", "}", true, t.lines().last, x.end, x.at.offset, elems)
+                }
+            } else {
+                p.list("[", "]", false, x.at.line, x.end, x.at.offset, elems)
+            }
+        }
+        ParenExpr(x)    => "(" + p.opt_expr(x.x) + ")"
+        FuncLit(x)      => {
+            let mut params = List[string]()
+            for prm in x.params { params.push(p.param(prm)) }
+            let mut s = "fn(" + strings.join(params, ", ") + ")"
+            if let Some(r) = x.result { s = s + " -> " + r.show(&p) }
+            if let Some(v) = x.expr {
+                s + " => " + v.show(&p)
+            } else {
+                s + " " + p.opt_block(x.body)
+            }
+        }
+        IfExpr(x)       => if let Some(i) = x.if_ { i.show(&p) } else { "" }
+        MatchExpr(x)    => p.match_expr(x)
+        BlockExpr(x)    => p.opt_block(x.block)
+        TryExpr(x)      => p.opt_expr(x.x) + "?"
+        OrExpr(x)       => p.opt_expr(x.x) + " or " + p.opt_expr(x.fallback)
+        ControlExpr(x)  => {
+            let mut s = x.kind.name()
+            if let Some(v) = x.value { s = s + " " + v.show(&p) }
+            if x.label.len() > 0 { s = s + " " + x.label }
+            s
+        }
+        RefExpr(x)      => (if x.mut_ { "ref mut " } else { "ref " }) + p.opt_expr(x.x)
+        WeakExpr(x)     => "weak " + p.opt_expr(x.x)
+        ChanExpr(x)     => "chan " + p.opt_type(x.elem) + "(" + p.opt_expr(x.cap) + ")"
+        TypeExpr(x)     => p.opt_type(x.t)
+    }
+}
+
+fn (p: mut Printer) args(c: CallExpr) -> string {
+    let mut elems = List[Elem]()
+    for a in c.args {
+        let sp = a.lines()
+        elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Arg(a.copy()) })
+    }
+    return p.list("(", ")", false, opt_end(c.fun), c.end, -1, elems)
+}
+
+fn (p: mut Printer) struct_fields(e: StructLit) -> string {
+    if let Some(fill) = e.fill {
+        // T{ for f in fields[T] { ... } }: the loop, as a statement.
+        let s = Stmt.ForStmt(fill.cloned())
+        if p.one_line(e.at, e.end) { return "{ " + p.stmt(s) + " }" }
+        let mark = p.buf.len()
+        p.indent += 1
+        p.last_line = e.at.line
+        p.stmt_item(s)
+        p.flush_comments_before(e.end.line)
+        p.indent -= 1
+        let body = p.take(mark)
+        return "{\n" + body + p.pad() + "}"
+    }
+    if e.fields.len() == 0 { return "{}" }
+    let mut elems = List[Elem]()
+    for f in e.fields {
+        let sp = f.lines()
+        elems.push(Elem{ first: sp.first, last: sp.last, what: Render.FieldInit(f.copy()) })
+    }
+    return p.list("{", "}", true, opt_end(e.type), e.end, -1, elems)
+}
+
+// What a list's element is, rendered when its turn comes, so that the
+// comments before it are printed before it takes the ones inside it.
+enum Render {
+    Text(string)
+    Param(Param)
+    Expr(Expr)
+    Arg(Arg)
+    FieldInit(FieldInit)
+}
+
+// An element of a list: the source lines it spans and what it is.
+struct Elem {
+    first: int
+    last: int
+    what: Render
+}
+
+fn (p: mut Printer) render(r: Render) -> string {
+    return match r {
+        Text(s)      => s.copy()
+        Param(prm)   => p.param(prm)
+        Expr(e)      => p.expr(e)
+        Arg(a)       => {
+            let spread = if a.spread { ".." } else { "" }
+            if a.name.len() > 0 { a.name + ": " + spread + p.opt_expr(a.value) } else { spread + p.opt_expr(a.value) }
+        }
+        FieldInit(f) => f.name + ": " + p.opt_expr(f.value)
+    }
+}
+
+struct Row {
+    lead: string
+    cells: List[string]
+    trail: string
+}
+
+// A delimited list: the opening delimiter on source line open_line, the
+// closing one at close_at. A list kept on its neighbours' lines stays
+// so; one the author broke is printed in rows, a row per source line of
+// elements, their columns aligned when they form a table. key, when not
+// -1, makes the list a candidate for wrapping (fit_stmt).
+fn (p: mut Printer) list(open: string, close: string, spaced: bool, open_line: int, close_at: Pos, key: int, elems: List[Elem]) -> string {
+    if elems.len() == 0 { return open + close }
+    let forced = key != -1 && p.forced.contains(key)
+    let mut broken = elems[0].first > open_line
+    let mut i: size = 1
+    while i < elems.len() && !broken {
+        broken = elems[i].first > elems[i - 1].last
+        i += 1
+    }
+    if !broken && !forced {
+        let mut parts = List[string]()
+        for e in elems { parts.push(p.render(e.what)) }
+        let text = if spaced { open + " " + strings.join(parts, ", ") + " " + close } else { open + strings.join(parts, ", ") + close }
+        if key != -1 && !strings.contains(text, "\n") { p.cands.push(Cand{ key: key, text: text.copy() }) }
+        return text
+    }
+    let mut rows = List[Row]()
+    let mut sb = strbuf()
+    sb.push(open)
+    if !forced { sb.push(p.open_trail(open_line, elems[0].first)) }
+    sb.push("\n")
+    p.indent += 1
+    if !forced { p.last_line = open_line }
+    i = 0
+    while i < elems.len() {
+        let mut j = i + 1
+        while !forced && j < elems.len() && elems[j].first <= elems[j - 1].last { j += 1 }
+        let mut r = Row{ lead: "", cells: List[string](), trail: "" }
+        if !forced {
+            let mark = p.buf.len()
+            p.begin(elems[i].first)
+            r.lead = p.take(mark)
+        }
+        for k in i..j { r.cells.push(p.render(elems[k].what)) }
+        // A comment after the closing delimiter is not the row's.
+        let end = elems[j - 1].last
+        if !forced && p.comment_within(Pos{ line: end, col: 0, offset: 0 }, close_at) {
+            r.trail = p.trailing(end)
+            p.last_line = end
+        } else if !forced && end > p.last_line {
+            p.last_line = end
+        }
+        rows.push(r)
+        i = j
+    }
+    let mut tail = ""
+    if !forced {
+        let mark = p.buf.len()
+        p.flush_comments_before(close_at.line)
+        tail = p.take(mark)
+    }
+    // Columns align when the rows are a table of one-line cells: the
+    // same number in each, but for a last row that may run short once
+    // two full ones set the columns.
+    let cols = rows[0].cells.len()
+    let mut table = rows.len() > 1 && cols > 1
+    for ri in 0..rows.len() {
+        let short = ri == rows.len() - 1 && ri >= 2 && rows[ri].cells.len() < cols
+        if rows[ri].cells.len() != cols && !short { table = false }
+        for c in rows[ri].cells {
+            if strings.contains(c, "\n") { table = false }
+        }
+    }
+    let mut widths = List[int]()
+    for _ in 0..cols { widths.push(0) }
+    if table {
+        for r in rows {
+            for k in 0..r.cells.len() {
+                let w = p.width(r.cells[k])
+                if w > widths[k] { widths[k] = w }
+            }
+        }
+    }
+    for r in rows {
+        sb.push(r.lead)
+        sb.push(p.pad())
+        for k in 0..r.cells.len() {
+            sb.push(r.cells[k])
+            sb.push(",")
+            if k < r.cells.len() - 1 {
+                sb.push(" ")
+                if table { sb.push(strings.repeat(" ", (widths[k] - p.width(r.cells[k])) as size)) }
+            }
+        }
+        sb.push(r.trail)
+        sb.push("\n")
+    }
+    sb.push(tail)
+    p.indent -= 1
+    sb.push(p.pad() + close)
+    return sb.into_string()
+}
+
+fn (p: mut Printer) arm_body(arm: MatchArm) -> string {
+    let body = arm.body.copy() or return ""
+    match body {
+        BlockExpr(be) => {
+            if let Some(b) = be.block {
+                if be.bare && b.stmts.len() == 1 { return p.stmt(b.stmts[0]) }
+                return b.show(&p)
+            }
+            return ""
+        }
+        _             => { }
+    }
+    return body.show(&p)
+}
+
+// A guard is part of what stands left of the arrow.
+fn (p: mut Printer) arm_head(arm: MatchArm) -> string {
+    if let Some(g) = arm.guard { return p.opt_pattern(arm.pattern) + " if " + g.show(&p) }
+    return p.opt_pattern(arm.pattern)
+}
+
+fn (p: mut Printer) match_expr(e: MatchExpr) -> string {
+    let mut head = "match "
+    if e.type {
+        head = head + "type "
+    } else if e.own_ {
+        head = head + "own "
+    } else if e.mut_ {
+        head = head + "mut "
+    }
+    head = head + p.opt_expr(e.subject)
+    if e.type && !e.param { head = head + ".type" }
+    head = head + " {"
+    // Like a block, a match written on one line stays on one.
+    if e.arms.len() > 0 && p.one_line(e.at, e.end) {
+        let mut arms = List[string]()
+        for arm in e.arms {
+            let h = p.arm_head(arm)
+            arms.push(h + " => " + p.arm_body(arm))
+        }
+        return head + " " + strings.join(arms, ", ") + " }"
+    }
+    let mut open = e.at.line
+    let se = opt_end(e.subject)
+    if se > open { open = se }
+    let first = if e.arms.len() > 0 { e.arms[0].at.line } else { 0 }
+    head = head + p.open_trail(open, first)
+    // One arm to a line, the arrows aligned, a much longer pattern apart.
+    let mut pats = List[string]()
+    let mut widths = List[int]()
+    for arm in e.arms {
+        let h = p.arm_head(arm)
+        widths.push(strings.rune_count(h) as int)
+        pats.push(h)
+    }
+    let cols = columns(widths, align_span)
+    let mark = p.buf.len()
+    p.indent += 1
+    p.last_line = open
+    for i in 0..e.arms.len() {
+        let arm = e.arms[i].copy()
+        p.begin(arm.at.line)
+        let pat = pats[i] + strings.repeat(" ", (cols[i] - widths[i]) as size)
+        let body = p.arm_body(arm)
+        p.line(pat + " => " + body, arm.lines().last)
+    }
+    p.flush_comments_before(e.lines().last)
+    p.indent -= 1
+    let body = p.take(mark)
+    return head + "\n" + body + p.pad() + "}"
+}
+
+// ---------------------------------------------------------------------
+// Alignment
+
+// The marks of the printed text replaced by the spaces that align each
+// column within a run of adjacent lines, at one indentation, that carry
+// the mark.
+fn align_columns(text: string, comment_mark: string, body_mark: string) -> string {
+    let mut ls = strings.split(text, "\n")
+    align_runs(&ls, body_mark, "", true)
+    align_runs(&ls, comment_mark, "  ", false)
+    return strings.join(ls, "\n")
+}
+
+fn indent_of(l: string) -> size {
+    return l.len() - strings.trim_left(l, " ").len()
+}
+
+// Aligns one mark. A tiered column is one a long outlier must not drag;
+// an untiered one, a trailing comment's, aligns on the longest line.
+fn align_runs(ls: mut List[string], mark: string, sep: string, tiered: bool) {
+    let mut i: size = 0
+    while i < ls.len() {
+        if !strings.contains(ls[i], mark) {
+            i += 1
+            continue
+        }
+        let mut j = i + 1
+        while j < ls.len() && strings.contains(ls[j], mark) && indent_of(ls[j]) == indent_of(ls[i]) { j += 1 }
+        let mut widths = List[int]()
+        for k in i..j {
+            let at = strings.index(ls[k], mark) or 0
+            widths.push(strings.rune_count(ls[k][..at]) as int)
+        }
+        let span = if tiered { align_span } else { 1 << 30 }
+        let cols = columns(widths, span)
+        for k in 0..cols.len() {
+            let l = ls[i + k].copy()
+            let at = strings.index(l, mark) or 0
+            ls[i + k] = l[..at] + strings.repeat(" ", (cols[k] - widths[k]) as size) + sep + l[at + mark.len()..]
+        }
+        i = j
+    }
+}
+
+// The column each width is padded to: the widest of its tier, the
+// widths within span of the narrowest of a run, sorted stably.
+fn columns(widths: List[int], span: int) -> List[int] {
+    let mut order = List[size]()
+    for i in 0..widths.len() {
+        // A stable insertion by width.
+        let mut at = order.len()
+        while at > 0 && widths[order[at - 1]] > widths[i] { at -= 1 }
+        order.insert(at, i)
+    }
+    let mut out = List[int]()
+    for _ in 0..widths.len() { out.push(0) }
+    let mut i: size = 0
+    while i < order.len() {
+        let base = widths[order[i]]
+        let mut j = i
+        while j < order.len() && widths[order[j]] - base <= span { j += 1 }
+        let widest = widths[order[j - 1]]
+        for k in i..j { out[order[k]] = widest }
+        i = j
+    }
+    return out
+}
+
+// Through a handle: a method reaches a node a function taking it cannot.
+fn (t: Type) show(p: mut Printer) -> string { return p.typ(t) }
+fn (t: NamedType) show_named(p: mut Printer) -> string { return p.typ_named(t) }
+fn (e: Expr) show(p: mut Printer) -> string { return p.expr(e) }
+fn (x: Pattern) show(p: mut Printer) -> string { return p.pattern(x) }
+fn (b: Block) show(p: mut Printer) -> string { return p.block(b) }
+fn (s: Stmt) show(p: mut Printer) -> string { return p.stmt(s) }
+fn (s: IfStmt) show(p: mut Printer) -> string { return p.if_stmt(s) }
+fn (prm: Param) show(p: mut Printer) -> string { return p.param(prm) }
+fn (s: ForStmt) cloned() -> ForStmt { return s.copy() }

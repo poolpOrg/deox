@@ -1,10 +1,13 @@
 # YAML and TOML: a design sketch
 
-Status: a sketch, not a decision. None of "How it would be built" is
-done. It says what `std/encoding/toml` and `std/encoding/yaml` read
+Status: a sketch, not a decision. All four steps of "How it would be
+built" are done, and the *Done* paragraphs of steps 2 to 4 say what
+was built and how it is tested. It says what `std/encoding/toml` and `std/encoding/yaml` read
 and write, which part of YAML that is and why, where an error points,
 and how `@tag("toml", ...)` and `@tag("yaml", ...)` name a struct's
 fields, before either is written.
+
+Issue: [#458](https://github.com/poolpOrg/deox/issues/458).
 
 ## Why
 
@@ -363,13 +366,105 @@ names its path, and the Writer knows that path.
 2. **`std/encoding/toml`:** parse, Value and its methods, encode,
    typed decode and encode, Datetime, the Writer, the vendored
    toml-test cases, a fuzz target.
+
+   *Done.* `std/encoding/toml` has `parse`, `Value` with `get`, `at`,
+   `len` and the `as_` methods, `Table` (`table()`, `insert`, `get`,
+   `keys`, `line`), `Datetime` of the four kinds, `encode` for a Value
+   or a Table, and `encode[T]`, `encode_to[T]`, `decode[T]` and
+   `from_value[T]` with the `Encode` and `Decode` interfaces and the
+   `Writer`. Where it differs from the sketch above:
+
+   - A Value does not carry a position for every node. A Table keeps
+     the line each of its keys is defined on (`Table.line`), and a
+     decode error gives the line of the key it names. So `Mismatch` is
+     `(path, line, msg)`, with the line 0 for a Value built by hand.
+   - `Value.encode` keeps the order of every key, not only within
+     the plain keys. A table's keys are written in order, and only
+     the tables and arrays of tables that end it get headers. A table
+     followed by a plain key is written inline, because a header would
+     move it after that key. A parsed document always has that shape,
+     so its tables keep their headers.
+   - A field that the tag leaves out, other than an Option or a List,
+     cannot be decoded, as with json.
+
+   It is tested by the 679 cases toml-test 2.2.0 lists for TOML 1.0.0
+   (205 valid, 474 invalid), vendored under
+   `std/encoding/toml/testdata/toml-test` with its licence
+   (`suite_test.dx`). Each valid case must parse to the value its
+   `.json` gives, and parse back to it from what `encode` writes. Each
+   invalid case must be refused. All 679 pass. `toml_test.dx` holds the
+   specification's examples, each invalid rule with its message, error
+   positions, the depth limit and the encoder's layout.
+   `typed_test.dx` reads a Cargo.toml into structs, writes it back
+   byte for byte, and checks each decode error's path and line. Two
+   fuzz targets check that `parse` never panics and that what `encode`
+   writes reads back to the same Value.
 3. **`std/encoding/yaml`:** the subset above, parse and parse_all,
    Mapping, aliases with their limit, encode, typed decode and encode,
    the vendored yaml-test-suite cases with the list left out, a fuzz
    target.
+
+   *Done.* `std/encoding/yaml` has `parse` and `parse_all`, `Value`
+   with `get`, `at`, `len`, `is_null` and the `as_` methods, `Mapping`
+   (`mapping()`, `insert`, `get`, `keys`, `line`), `encode` and
+   `encode_all`, and `encode[T]`, `to_value[T]`, `decode[T]` and
+   `from_value[T]` with the `Encode` and `Decode` interfaces. The
+   scanner follows libyaml's and PyYAML's: tokens, with a simple key
+   inserted when its colon is found. A recursive-descent parser builds
+   the Value from the tokens, copying aliases within the budget. Where
+   it differs from the sketch above:
+
+   - `Mismatch` is `(path, line, msg)`, as in TOML. A Mapping keeps the
+     line of each key, not a position per node.
+   - An empty key (`: value`, or a null one such as `!!null : value`) is
+     refused, as a key names something. The key `""`, quoted or
+     `!!str`, is a key.
+   - `%YAML` takes any 1.x version, read as 1.2, as the suite's case
+     for 1.3 wants.
+   - `Encode` is `fn to_yaml() -> Value`, not a function that writes
+     text. A struct is encoded by building its Value and writing that,
+     because YAML has no headers to place the way TOML's Writer does.
+   - A `Value` field is Null when its key is absent, as an Option is
+     None.
+   - The alias budget is `len(text) + 1024` nodes for the whole stream.
+
+   It is tested by the 402 cases of yaml-test-suite's data-2022-01-17
+   release (`suite_test.dx`), vendored under
+   `std/encoding/yaml/testdata/yaml-test-suite` with its MIT licence.
+   Each case keeps its name (`===`), `in.yaml`, `in.json` and `error`
+   mark. `testdata/excluded.txt` lists the 64 cases left out, each
+   with its rule: a tag beyond the core schema, a directive other than
+   `%YAML`, an explicit key, a key that is not a scalar, an empty key.
+   The list was generated from each case's events and text. Of the 244
+   cases in the subset, 243 have an `in.json`. Each must parse to the
+   documents of its `in.json`, and parse back to them from what
+   `encode_all` writes, and the one without must parse. All 94 error
+   cases and all 64 cases left out must be refused. All 402 pass.
+   `yaml_test.dx` holds a Kubernetes Deployment, the core schema's
+   readings (`yes`, `on`, `NO` and `0755` among them), block and
+   quoted scalars, anchors, the billion laughs refused, documents, each
+   left-out feature with its message, error positions, the depth limit
+   and the encoder's quoting. `typed_test.dx` reads a GitHub Actions
+   workflow, its `on:` key included, into structs, writes one back, and
+   checks each decode error's path and line. Two fuzz targets check
+   that `parse_all` never panics and that what `encode` writes reads
+   back to the same Value. The second found a string that starts with
+   `...`, which the encoder wrote plain and a reader took for a
+   document marker. That string is now quoted, and the input is kept
+   in the fuzz corpus.
 4. **On the site:** the sysadmin and DevOps sections of
    htdocs/personas.html say what is there, with a snippet, and the
    "not yet a fit" line loses its YAML and TOML.
+
+   *Done.* The sysadmin and DevOps section of htdocs/personas.html has
+   a claim for YAML and TOML. It shows two snippets from
+   htdocs/snippets/sysadmin.dx, which htdocs/check.py holds to the
+   page and type-checks: a TOML file read into a struct, and the kinds
+   of a manifest's documents. Its "not yet a fit" line no longer names
+   YAML or TOML. htdocs/for-you.html names both packages in its SRE and
+   sysadmin lists. Writing the snippet showed that a struct in another
+   package needs pub fields for decode to build it, as with json. Both
+   packages' docs now say so.
 
 ## Open questions
 

@@ -37,11 +37,19 @@ on:
       - '.gitignore'
       - '.github/workflows/platforms.yml'
       - '.github/workflows/release.yml'
+  # For main's merge queue: the queue's merge of a pull request with
+  # the ones ahead of it is tested before it reaches main, and "all
+  # checks" reports for it. A merge group has no path filter: every
+  # job runs for it, as for a push to main.
+  merge_group:
+    types: [checks_requested]
 
-# A newer push to the same branch or pull request makes the older run pointless.
+# A newer push to the same branch or pull request makes the older run
+# pointless. A push to main is not cancelled: each one is a merge, and
+# its run is the only one that tests what main became at it.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -69,17 +77,23 @@ jobs:
       - run: scripts/test.sh ci-job lint
 
   fast:
-    name: test (all but the driver and the backends)
+    name: test (all but the driver and the backends, ${{ matrix.shard }}/3)
     if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Three shards, run at once (SHARD in scripts/test.sh): together
+    # they run the job's tests, each test in one of them.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/go
         with:
-          name: fast
+          name: fast-${{ matrix.shard }}
       # A C compiler for everything; git for the module fetcher's tests
       # and the tutorial's; OpenSSL's and SQLite's headers, the Vulkan
       # loader and Mesa's lavapipe, a Vulkan device on the processor, so
@@ -101,21 +115,77 @@ jobs:
           printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
           cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -lssl -lcrypto -lsqlite3 -lvulkan
       - run: scripts/test.sh ci-job fast
+        env:
+          SHARD: ${{ matrix.shard }}/3
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-fast-log
+          name: test-fast-${{ matrix.shard }}-log
+          path: test-*.log
+          retention-days: 7
+
+  # The front end in deox against the Go one (docs/front-end-in-deox.md):
+  # the comparisons, then dxfront's time and peak memory in the job's
+  # summary. It runs on every push to main, where a change to the
+  # compiler that breaks dxfront shows; elsewhere when
+  # scripts/ci-changes.sh --frontend says a path it compares changed.
+  frontend:
+    name: the front end in deox
+    if: ${{ github.ref_name != 'platforms' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: changes
+        name: Whether a path it compares changed
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          # For a pull request, github.sha is the merge commit checked
+          # out, whose difference from the base is the pull request's.
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = push ] && [ "$REF" = main ]; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            scripts/ci-changes.sh --frontend "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ steps.changes.outputs.frontend != 'false' }}
+        uses: ./.github/actions/go
+        with:
+          name: frontend
+      - if: ${{ steps.changes.outputs.frontend != 'false' }}
+        uses: ./.github/actions/apt
+        with:
+          name: frontend
+          packages: gcc
+      - if: ${{ steps.changes.outputs.frontend != 'false' }}
+        run: scripts/test.sh ci-job frontend
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-frontend-log
           path: test-*.log
           retention-days: 7
 
   driver:
-    name: test ./cmd/deox
+    name: test ./cmd/deox (${{ matrix.shard }}/3)
     if: ${{ github.ref_name != 'platforms' }}
     runs-on: ubuntu-24.04
-    # The tests take five minutes here. The job once took 38: not the
-    # tests but `apt-get`, silent on a stalled mirror for half an hour,
-    # which is why the packages are kept (.github/actions/apt).
+    # The tests took twelve minutes here in one job, four in each of
+    # three. The job once took 38: not the tests but `apt-get`, silent
+    # on a stalled mirror for half an hour, which is why the packages
+    # are kept (.github/actions/apt).
     timeout-minutes: 25
+    # Three shards, run at once (SHARD in scripts/test.sh): together
+    # they run the job's tests, each test in one of them.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -233,10 +303,12 @@ jobs:
           echo "$venv/bin" >> "$GITHUB_PATH"
           "$venv/bin/python3" -I -c "$modules"
       - run: scripts/test.sh ci-job driver
+        env:
+          SHARD: ${{ matrix.shard }}/3
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-driver-log
+          name: test-driver-${{ matrix.shard }}-log
           path: test-*.log
           retention-days: 7
 
@@ -846,7 +918,7 @@ jobs:
           retention-days: 7
 
   linux-arm64:
-    name: Linux arm64 (all but the driver and the backends)
+    name: Linux arm64 (all but the driver and the backends, ${{ matrix.shard }}/3)
     # GitHub hosts arm64 Linux runners for public repositories. Were
     # this one private the job would be skipped, and linux/arm64 covered
     # by the driver job, which cross-builds for it and runs the result
@@ -854,13 +926,19 @@ jobs:
     if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    # Three shards, run at once (SHARD in scripts/test.sh): together
+    # they run the job's tests, each test in one of them.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/go
         with:
-          name: fast
+          name: fast-${{ matrix.shard }}
       - uses: ./.github/actions/apt
         with:
           name: fast
@@ -868,11 +946,12 @@ jobs:
       - name: go test
         env:
           ALLOW_SKIPS_EXTRA: '^TestTreeSitter[A-Za-z]+: tree-sitter is not installed'
+          SHARD: ${{ matrix.shard }}/3
         run: scripts/test.sh ci-job fast
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-linux-arm64-log
+          name: test-linux-arm64-${{ matrix.shard }}-log
           path: test-*.log
           retention-days: 7
 
@@ -882,7 +961,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [lint, fast, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [lint, fast, frontend, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

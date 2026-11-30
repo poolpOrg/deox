@@ -13,6 +13,99 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-30, crypto: AES-GCM-SIV on the CPU's instructions
+
+#483 step 3 (docs/hwcrypto.md, open questions): POLYVAL sixteen blocks
+to a reduction on 512-bit carry-less multiplication and eight on
+256-bit, GCM-SIV's CTR on 512-, 256- and 128-bit AES registers, and the
+message keys and the tag's block encrypted on the instructions without
+a second `aes.new`. `bench/crypto/run.py --runs 5 --ms 300`, which now
+seals AES-GCM-SIV too and checks it against OpenSSL's bytes, AMD Ryzen
+AI Max+ 395, Linux, gcc 16.2, OpenSSL 3.6.5, load average about 2:
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C |
+|---|---:|---:|---:|---:|---:|
+| AES-128-GCM-SIV seal | 64 B | 129.6 | 58.4 | 70.7 | 2.2× |
+| AES-128-GCM-SIV seal | 1 KiB | 534.6 | 822.9 | 967.7 | 0.6× |
+| AES-128-GCM-SIV seal | 16 KiB | 670.2 | 6,672.6 | 7,507.1 | 0.1× |
+| AES-128-GCM-SIV seal | 1 MiB | 678.1 | 11,048.1 | 5,031.6 | 0.1× |
+| AES-256-GCM-SIV seal | 64 B | 116.2 | 49.8 | 64.3 | 2.3× |
+| AES-256-GCM-SIV seal | 1 KiB | 477.6 | 710.8 | 868.7 | 0.7× |
+| AES-256-GCM-SIV seal | 16 KiB | 594.7 | 5,917.4 | 6,918.6 | 0.1× |
+| AES-256-GCM-SIV seal | 1 MiB | 602.0 | 10,429.1 | 4,903.3 | 0.1× |
+
+Step 2's AES-GCM-SIV, on the portable POLYVAL and AES a block at a
+time, sealed 16 KiB at 37 MB/s. OpenSSL 3.6's GCM-SIV is a block at a
+time too, which is why it is passed from 1 KiB up; its lead at 64 B is
+the work per message, which here was 24 MB/s before the keys and the
+tag went through aesgcm_hw and the sixteen wide powers of H were made
+only for fields long enough to use them. Under `DEOX_CPU=-avx512`
+(256-bit registers) AES-128 seals 16 KiB at 3.9 GB/s and 1 MiB at 8.2,
+and under `-vaes,-vclmul` (128-bit) at 1.9 and 2.5. The LLVM backend's
+fall at 1 MiB, to half of gcc's, is the one its AES-GCM shows in the
+section below, and is not yet explained.
+
+## 2026-11-30, crypto: AES-GCM stitched
+
+#456 step 2 (docs/hwcrypto.md, step 9): CTR and GHASH in one loop on
+512-bit registers for sealing, and `seal` writing its ciphertext into
+its result where it copied the message twice. `bench/crypto/run.py
+--runs 5 --ms 300`, AMD Ryzen AI Max+ 395, Linux, gcc 16.2, load
+average about 6:
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C |
+|---|---:|---:|---:|---:|---:|
+| AES-128-GCM seal | 64 B | 852.5 | 147.1 | 117.8 | 5.8× |
+| AES-128-GCM seal | 1 KiB | 8,189.0 | 1,609.6 | 1,734.7 | 5.1× |
+| AES-128-GCM seal | 16 KiB | 26,521.5 | 7,999.6 | 9,528.0 | 3.3× |
+| AES-128-GCM seal | 1 MiB | 30,023.6 | 5,120.3 | 5,701.9 | 5.9× |
+| AES-256-GCM seal | 64 B | 835.2 | 142.6 | 117.5 | 5.9× |
+| AES-256-GCM seal | 1 KiB | 7,610.8 | 1,583.6 | 1,706.2 | 4.8× |
+| AES-256-GCM seal | 16 KiB | 23,361.5 | 7,474.1 | 9,355.9 | 3.1× |
+| AES-256-GCM seal | 1 MiB | 26,283.8 | 4,948.6 | 5,649.0 | 5.3× |
+
+Against the section below, step 1's: 16 KiB from 7.6 to 8.0 GB/s under
+gcc and from 7.5 to 9.5 under the LLVM backend, and 1 MiB from 4.0 to
+5.1 and from 2.1 to 5.7, the copies of the message gone. A first
+stitched kernel lost at 16 KiB under gcc, which called the reduction
+and the append once a group, each with a `vzeroupper`; both are written
+in the loop now, the appends four groups at a time. What is left of
+OpenSSL's lead is its kernel, which keeps the whole state in registers
+and loads and stores with no buffer between: a factor of three where
+the data stays in the caches, more at 1 MiB, where this one writes the
+ciphertext through a stack buffer and then the result.
+
+## 2026-11-29, crypto: AES-GCM on 512-bit registers
+
+#456 step 1 (docs/hwcrypto.md, step 8): AES-CTR on VAES and GHASH on
+VPCLMULQDQ, sixteen blocks a turn on four zmm registers, or eight ymm
+where the CPU has no AVX-512. `bench/crypto/run.py --runs 5 --ms 300`,
+AMD Ryzen AI Max+ 395, Linux, gcc 16.2, load average 5 rising to 23 by
+the end, then the same with `DEOX_CPU=-avx512`, the 256-bit kernels:
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C | 256-bit C backend (MB/s) | 256-bit LLVM backend (MB/s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| AES-128-GCM seal | 64 B | 843.6 | 136.3 | 104.2 | 6.2× | 138.5 | 112.6 |
+| AES-128-GCM seal | 1 KiB | 7,937.5 | 1,772.9 | 1,632.1 | 4.5× | 1,706.5 | 1,648.0 |
+| AES-128-GCM seal | 16 KiB | 24,901.2 | 7,605.6 | 7,497.6 | 3.3× | 5,788.7 | 7,122.1 |
+| AES-128-GCM seal | 1 MiB | 28,738.8 | 3,980.3 | 2,145.9 | 7.2× | 3,606.7 | 2,176.0 |
+| AES-256-GCM seal | 64 B | 801.5 | 129.3 | 110.2 | 6.2× | 138.0 | 111.9 |
+| AES-256-GCM seal | 1 KiB | 7,369.5 | 1,750.0 | 1,625.0 | 4.2× | 1,657.5 | 1,580.4 |
+| AES-256-GCM seal | 16 KiB | 22,703.2 | 7,346.4 | 7,329.8 | 3.1× | 5,356.9 | 6,423.9 |
+| AES-256-GCM seal | 1 MiB | 25,023.5 | 4,001.0 | 2,130.2 | 6.3× | 3,405.1 | 2,118.0 |
+
+On the 128-bit kernels of the section below the same seal was 1.7 GB/s
+at 16 KiB, 15.7 times behind OpenSSL; it is now 3.3. AES-128 CTR alone
+over 1 MiB runs at 24 to 28 GB/s on the 512-bit kernel under gcc, clang
+and the LLVM backend. What is left is step 2's: OpenSSL interleaves
+the two passes, and `seal` copies the message more than once, which
+bounds it at 1 MiB, where the copies leave the caches. Two things the
+kernels had to learn, both in their comments: a helper gcc does not
+inline costs a `vzeroupper` and a call per use, so the counter blocks
+and the loads are written in the kernels; and a helper that is not
+`@cpu` goes to the LLVM unit under the LLVM backend, away from the
+kernel, which is why its first figures were a third of these.
+
 ## 2026-11-29, crypto: AES-GCM on the CPU's instructions
 
 docs/hwcrypto.md steps 5 and 6: std/crypto/aes encrypts on AES-NI and

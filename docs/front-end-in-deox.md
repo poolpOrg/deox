@@ -1,7 +1,10 @@
 # The front end in deox: a design sketch
 
-Status: a sketch (#474). Step 1 of "How it would be built" is this
-file; the other steps are not started.
+Status: built. Every step of "How it would be built" is done (#474):
+the lexer, the parser and the formatter in deox match the Go ones over
+the whole repository, and the `frontend` CI job holds them to it.
+
+Issue: [#474](https://github.com/poolpOrg/deox/issues/474).
 
 The sketch is for a lexer, a parser and a formatter written in deox.
 They are checked against the Go front end over every `.dx` file in the
@@ -169,19 +172,116 @@ Each one that blocks a step becomes its own issue, as the guidance of
 ## How it would be built
 
 1. **The sketch.** This file. Test: the prose job.
+
+   *Done* in #479.
 2. **Lexer and parser.** `tools/frontend` with the tokens, the tree,
    the parser and `dxfront dump` and `dxfront errors`. The parser's
    error tests move to `internal/parser/testdata/errors` (Go reads them
    from there), and the Go test that checks the printer's name table
    goes in. Test: `compare_test.go`'s dump and error comparisons,
    passing over every `.dx` file and every error case.
+
+   *Done,* in three parts, and one change of plan.
+   - **The lexer** (`lexer.dx`, `token.dx`) is ported from
+     `internal/lexer`: newline insertion, comments kept on the side,
+     f-strings and cmd literals, escapes, every message. `goquote.dx`
+     is Go's `%q`, which the dump and the lexer's messages use.
+     `dxfront tokens` prints what `deox tokens` prints, and the two are
+     byte-identical over the repository and over cases of each lexical
+     error.
+   - **The tree is generated, not written by hand.** In place of the
+     table of Go names that a Go test kept from going stale,
+     `tools/frontend/astgen`, a Go program, reads `internal/ast/ast.go`
+     and writes `ast.dx`. It has a struct per node with the Go node's
+     fields, an enum per interface with a variant per node, children
+     behind `ref` and a nil one as `None`, an `empty()` per node, each
+     node's `pos()` from its Go `Pos()`, and the dump printer: Go names,
+     and no zero field. `astgen_test.go` fails until `ast.dx` is written
+     again, so a node or a field added in Go cannot be missed. The
+     printer had nothing to keep in step by hand.
+   - **The parser** (`parser.dx`) follows `internal/parser` function for
+     function, with its messages and fixes. Where the Go parser panics
+     with a bailout to abandon a statement or a declaration, each
+     function returns a `Result`, and `?` carries the bailout to the same
+     recovery points. Go's `exprLevel` restorations are kept as they are,
+     the deferred one included. Nodes the Go parser changes in place,
+     `valueBlock`'s last statement and the arms of an `if` in value
+     position, are rebuilt before they go behind a `ref`.
+   - **The comparison** is `tools/frontend/compare_test.go`, in the
+     repository's Go module. It builds the driver and `dxfront`, then
+     compares `dxfront dump` with `ast.Sprint` and the Go parser's
+     errors over every `.dx` file, 1,239 of them. It also compares
+     `dxfront errors`, the errors with their fixes' edits, on each file
+     that has some (32), as `TestMessages`' cases, now in
+     `internal/parser/testdata/errors`, are. All of them are
+     byte-identical. A Go package, it runs in the `fast` job already,
+     ahead of step 4's job of its own. `TestTreeIsFormatted` now covers
+     `tools/`.
+   - **What deox met.** Nothing from §11.2 or §11.7: the tree is built
+     whole, with `ref` from the start. A value behind a `ref` is not a
+     `T` where a function takes one, so what walks the tree is methods,
+     which reach through a `ref`. The front end is about 8,100 lines of
+     deox, 4,700 of them generated.
 3. **Formatter.** `dxfront fmt`. Test: byte-identical to `deox fmt` on
    the 12 golden inputs and over the repository.
+
+   *Done.* `format.dx` follows `internal/format` function for function.
+   Three things the Go printer does with Go itself are done another way.
+   - **Captures and closures.** Where the Go printer swaps its buffer to
+     capture what a body prints, the deox one keeps its output as a list
+     of pieces, marks the list's length, and takes what came after the
+     mark. The closures that render a list's elements, a field, a
+     variant or a match arm become an enum, `Render`, saying what the
+     element is, and a method that renders it when its turn comes.
+   - **Node identity.** The list literals a too-long line forces onto a
+     line each are kept by node in Go. A handle cannot be a map key
+     (SPEC §11.6), so they are kept by the offset they start at.
+   - **Reflection.** `lines()`, the source lines a node spans, walks the
+     Go node by reflection. `astgen` now writes it: a `walk_lines` per
+     node and enum, and the `Span` it fills.
+
+   The comparison is `TestFormatMatchesTheGoFormatter` in
+   `compare_test.go`: `dxfront fmt` against `format.Source` over every
+   `.dx` file and the 12 golden inputs, 1,253 of them. All are
+   byte-identical, and a file the Go formatter refuses, `dxfront`
+   refuses. Changing `align_span` from 24 to 23 fails 10 of them. The
+   front end is now about 11,100 lines of deox, 6,100 of them generated;
+   the formatter is 1,400 of them.
 4. **In CI.** A job of its own in `scripts/test.sh`, `frontend`, run by
    ci.yml on Linux. It runs both comparisons, and records `dxfront`'s
    time and peak memory on the whole tree beside the Go parser's, as
    the job's output: the first numbers for deox on a program this size.
    Test: the job passes on a pull request.
+
+   *Done.* `scripts/test.sh ci-job frontend` runs `go test
+   ./tools/frontend/...`, which `fast` no longer does. Then
+   `tools/frontend/measure`, a Go program, gives `dxfront all` every
+   `.dx` file of the tree to parse, and then to parse and format. It
+   does the same with the Go parser and formatter in a process of its
+   own, and prints the wall time and peak resident memory of each, the
+   fastest of three runs. The job puts the table in the run's summary.
+   The two halves must report the same files and lines. On a desk, over
+   1,240 files:
+
+   ```
+                   seconds     peak MiB
+   Go     parse      0.131         21.4
+   deox   parse      0.237          9.1
+   Go     fmt        0.581         27.4
+   deox   fmt        0.421         21.4
+   ```
+
+   The deox parser takes about twice the Go one's time in less than half
+   its memory. The deox formatter is the faster of the two: the Go one
+   walks the tree by reflection for `lines()`, where `astgen` writes
+   the walk out.
+
+   ci.yml runs the job on every push to main, where a change to the
+   compiler that breaks `dxfront` shows. Elsewhere it runs when
+   `scripts/ci-changes.sh --frontend` finds a change under `tools/`, the
+   Go lexer, parser, tree or formatter, SYNTAX.md, or the job's own
+   scripts and workflow, or cannot tell. For a pull request that range
+   runs from the base to the merge commit.
 
 ## Open questions
 
@@ -191,6 +291,6 @@ Each one that blocks a step becomes its own issue, as the guidance of
   `Pos()` where an error is reported. A dump with positions, as an
   option of `ast.Fprint`, would cover the rest, at the cost of a second
   mode of the Go printer.
-- **Where `tools/` sits in CI's change filter.** The `frontend` job only
-  needs to run when the front end, SYNTAX.md or `tools/` changes, or on
-  main. scripts/ci-changes.sh would learn that list.
+- **Where `tools/` sits in CI's change filter.** Settled in step 4:
+  `scripts/ci-changes.sh --frontend` has the list, and main runs the
+  job on every push.

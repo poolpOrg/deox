@@ -1,0 +1,105 @@
+// Go's quoting, as fmt's %q writes a string or a rune: what ast.Fprint
+// prints for every string of the tree, and what the lexer's messages
+// show of a character. The rules are strconv.Quote's.
+
+import "strings"
+import "unicode"
+
+let hex_digits = "0123456789abcdef"
+
+// Whether Go's unicode.IsPrint holds of r: a letter, a mark, a number,
+// a punctuation or a symbol, or the ASCII space.
+fn go_is_print(r: rune) -> bool {
+    let c = r as u32
+    if c < 0x80 { return c >= 0x20 && c < 0x7f }
+    let name = unicode.category(r).name()
+    let first = name[0]
+    return first == 0x4c || first == 0x4d || first == 0x4e || first == 0x50 || first == 0x53
+}
+
+fn push_hex(sb: mut strbuf, v: u32, digits: int) {
+    let mut i = digits - 1
+    while i >= 0 {
+        let d = (v >> (4 * i as u32)) & 0xf
+        sb.push(hex_digits[d as size..d as size + 1])
+        i -= 1
+    }
+}
+
+// One rune of a quoted string or rune, escaped as strconv escapes it.
+fn push_escaped(sb: mut strbuf, r: rune, quote: u8) {
+    let c = r as u32
+    if c == quote as u32 || c == 0x5c {
+        sb.push("\\")
+        sb.push(rune_text(r))
+        return
+    }
+    if go_is_print(r) {
+        sb.push(rune_text(r))
+        return
+    }
+    let named = match c {
+        0x07 => "\\a"
+        0x08 => "\\b"
+        0x0c => "\\f"
+        0x0a => "\\n"
+        0x0d => "\\r"
+        0x09 => "\\t"
+        0x0b => "\\v"
+        _    => ""
+    }
+    if named.len() > 0 {
+        sb.push(named)
+        return
+    }
+    if c < 0x20 || c == 0x7f {
+        sb.push("\\x")
+        push_hex(&sb, c, 2)
+        return
+    }
+    let v = if c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff) { 0xfffd as u32 } else { c }
+    if v < 0x10000 {
+        sb.push("\\u")
+        push_hex(&sb, v, 4)
+        return
+    }
+    sb.push("\\U")
+    push_hex(&sb, v, 8)
+}
+
+// The UTF-8 of one rune.
+fn rune_text(r: rune) -> string {
+    let mut l = List[rune]()
+    l.push(r)
+    return strings.from_runes(l)
+}
+
+/// s quoted as Go's %q quotes a string: in double quotes, its escapes
+/// and its bytes that are not UTF-8 as \x.
+pub fn go_quote(s: string) -> string {
+    let mut sb = strbuf()
+    sb.push("\"")
+    let mut i: size = 0
+    while i < s.len() {
+        let (r, n) = strings.decode_rune(s, i)
+        if n == 1 && r as u32 == 0xfffd {
+            sb.push("\\x")
+            push_hex(&sb, s[i] as u32, 2)
+            i += 1
+            continue
+        }
+        push_escaped(&sb, r, 0x22)
+        i += n
+    }
+    sb.push("\"")
+    return sb.into_string()
+}
+
+/// r quoted as Go's %q quotes a rune: in single quotes.
+pub fn go_quote_rune(r: rune) -> string {
+    let mut sb = strbuf()
+    sb.push("'")
+    push_escaped(&sb, r, 0x27)
+    sb.push("'")
+    return sb.into_string()
+}

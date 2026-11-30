@@ -328,7 +328,7 @@ func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 // runInput runs st, which the session check has accepted, with info that
 // check's. It returns the lines to show, and whether the input stays in
 // the session: it does not when it failed or the host ended.
-func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, kept bool) {
+func (s *Session) runInput(st *stmt, info *checker.Info) (lines []string, data []map[string]string, errs []string, kept bool) {
 	r := s.run
 	r.phase.Store(phaseBuilding)
 	defer r.phase.Store(phaseIdle)
@@ -363,7 +363,7 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 	}
 	pinfo, errs := s.checkInput(st, p)
 	if errs != nil {
-		return nil, errs, false
+		return nil, nil, errs, false
 	}
 	fns := map[string]*types.Func{}
 	for fd, fn := range pinfo.Funcs {
@@ -373,11 +373,11 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 	}
 	unit, err := cgen.GenerateInput(pinfo, cgen.REPL{Input: fns[inputFunc], Next: fns[nextFunc], Show: fns[showFunc], Types: s.typeVersions()})
 	if err != nil {
-		return nil, []string{fmt.Sprintf("[%d]: this input cannot be run yet: %v", st.input, err)}, false
+		return nil, nil, []string{fmt.Sprintf("[%d]: this input cannot be run yet: %v", st.input, err)}, false
 	}
 	so, err := r.cc.Input(unit, cgen.Links(pinfo))
 	if err != nil {
-		return nil, []string{fmt.Sprintf("[%d]: %v", st.input, err)}, false
+		return nil, nil, []string{fmt.Sprintf("[%d]: %v", st.input, err)}, false
 	}
 	if r.host == nil {
 		exe, err := r.cc.Host()
@@ -385,12 +385,12 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 			r.host, err = startHost(exe, r.stdout, r.stderr, r.capture)
 		}
 		if err != nil {
-			return nil, []string{err.Error()}, false
+			return nil, nil, []string{err.Error()}, false
 		}
 		r.current.Store(r.host)
 	}
 	if !r.phase.CompareAndSwap(phaseBuilding, phaseRunning) {
-		return nil, []string{fmt.Sprintf("[%d]: interrupted before it ran; the session is as it was", st.input)}, false
+		return nil, nil, []string{fmt.Sprintf("[%d]: interrupted before it ran; the session is as it was", st.input)}, false
 	}
 	texts, out, err := r.host.run(so)
 	if err != nil {
@@ -405,23 +405,25 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 		r.output = append(r.output, rest...)
 		r.current.Store(nil)
 		errs = append(errs, s.restarted())
-		return nil, errs, false
+		return nil, nil, errs, false
 	case failed:
-		return nil, errs, false
+		return nil, nil, errs, false
 	}
 	r.live, r.consts = p.next, nil
 	if st.show {
 		t := shown[0]
 		if t == nil {
-			return nil, errs, true
+			return nil, nil, errs, true
 		}
 		line := t.String()
+		var d map[string]string
 		if len(texts) > 0 {
-			line += " = " + texts[0]
+			line += " = " + texts[0].text
+			d = texts[0].data
 		}
-		return []string{line}, errs, true
+		return []string{line}, []map[string]string{d}, errs, true
 	}
-	byName := map[string]string{}
+	byName := map[string]shownValue{}
 	for i, name := range p.shows {
 		if i < len(texts) {
 			byName[name] = texts[i]
@@ -429,12 +431,15 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 	}
 	for _, v := range own {
 		line := v.name + ": " + v.typ.String()
+		var d map[string]string
 		if t, ok := byName[v.name]; ok {
-			line += " = " + t
+			line += " = " + t.text
+			d = t.data
 		}
 		lines = append(lines, line)
+		data = append(data, d)
 	}
-	return lines, errs, true
+	return lines, data, errs, true
 }
 
 // letValues is what input's lets declare, in the order they do, a name

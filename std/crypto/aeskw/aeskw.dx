@@ -1,0 +1,227 @@
+// AES key wrap (RFC 3394) and AES key wrap with padding (RFC 5649):
+// a key, or any short secret, encrypted and authenticated under a
+// key-encryption key, deterministically, with no nonce.
+//
+//   let wrapped = aeskw.wrap(kek, key)?          // key: 16 bytes or more, a multiple of 8
+//   let key = aeskw.unwrap(kek, wrapped)?
+//   let wrapped = aeskw.wrap_pad(kek, secret)?   // secret: 1 byte or more
+//   let secret = aeskw.unwrap_pad(kek, wrapped)?
+//
+// The key-encryption key is an AES key of 16, 24 or 32 bytes. `wrap`
+// takes what RFC 3394 does, a whole number of 64-bit blocks and at
+// least two, and returns 8 bytes more; `wrap_pad` takes any length from
+// 1 byte up and returns it padded to a multiple of 8, and 8 bytes more.
+// The two are not interchangeable: their check values differ, and each
+// unwrap refuses the other's output. A wrapped value that is not what
+// the wrap made under the same key is `Integrity`, and nothing it
+// decrypted is returned.
+//
+// Key wrap is for keys: it is deterministic, so the same key wrapped
+// twice under one key-encryption key gives the same output, which says
+// that the two are equal. That is what it is for, and why it needs no
+// nonce; it is not a way to encrypt data, for which see `aesgcm`.
+//
+// Timing: AES is the `aes` package's, the processor's instructions or
+// its constant-time bitsliced code. The checks of an unwrap, the check
+// value and, for the padded form, the length it carries and the zeros
+// of the padding, are gathered in one word without a branch on what
+// was decrypted, so the time taken does not say which of them failed;
+// that one failed is the answer, and the length of what is returned is
+// public. The keys and what is wrapped are strings and are not wiped
+// from memory.
+import "crypto/aes"
+import "encoding/binary"
+import marks "internal/ct"
+
+/// What wrapping or unwrapping refused.
+pub enum Error {
+    /// The key-encryption key is not 16, 24 or 32 bytes; `got` is its
+    /// length.
+    KeyLength(got: size)
+    /// The input is not a length the operation takes: for `wrap`, 16
+    /// bytes or more and a multiple of 8; for `wrap_pad`, 1 byte or
+    /// more; for the unwraps, what the wraps return. `got` is its
+    /// length.
+    InputLength(got: size)
+    /// The wrapped value is not one the wrap made under this key: the
+    /// key, the form or the value is wrong. Which check failed is not
+    /// said.
+    Integrity
+}
+
+/// A sentence that says what went wrong.
+pub fn (e: Error) message() -> string {
+    return match e {
+        KeyLength(got)   => f"an AES key-encryption key is 16, 24 or 32 bytes, not {got}"
+        InputLength(got) => f"{got} bytes is not a length key wrap takes"
+        Integrity        => "the wrapped key does not unwrap under this key"
+    }
+}
+
+// The initial value of RFC 3394, 2.2.3.1.
+let iv: u64 = 0xA6A6_A6A6_A6A6_A6A6
+// The high half of RFC 5649's alternative initial value, 3; its low
+// half is the length of the key in bytes.
+let aiv: u64 = 0xA659_59A6
+
+fn cipher(kek: string) -> Result[aes.Cipher, Error] {
+    return match aes.new(kek) {
+        Ok(c)  => Ok(c)
+        Err(_) => Err(KeyLength(got: kek.len()))
+    }
+}
+
+// One AES block of two big-endian words, encrypted or decrypted.
+fn block(c: aes.Cipher, hi: u64, lo: u64, decrypt: bool) -> (u64, u64) {
+    let mut b = strbuf()
+    binary.push_u64_be(&b, hi)
+    binary.push_u64_be(&b, lo)
+    let s = b.into_string()
+    // Sixteen bytes are a block, which neither call refuses.
+    let out = if decrypt { c.decrypt_block(s) or "" } else { c.encrypt_block(s) or "" }
+    return (binary.u64_be(out, 0), binary.u64_be(out, 8))
+}
+
+// W of RFC 3394, 2.2.1: the n words of r wrapped with the check value
+// a, which comes back as the first word.
+fn wrap_words(c: aes.Cipher, a0: u64, r: mut List[u64]) -> u64 {
+    let n = r.len()
+    let mut a = a0
+    for j in 0..6 as size {
+        for i in 0..n {
+            let (hi, lo) = block(c, a, r[i], false)
+            a = hi ^ (n * j + i + 1) as u64
+            r[i] = lo
+        }
+    }
+    return a
+}
+
+// W^-1 of RFC 3394, 2.2.2: the n words of r unwrapped from the first
+// word a, which comes back as the check value to test.
+fn unwrap_words(c: aes.Cipher, a0: u64, r: mut List[u64]) -> u64 {
+    let n = r.len()
+    let mut a = a0
+    let mut j: size = 6
+    while j > 0 {
+        j -= 1
+        let mut i = n
+        while i > 0 {
+            i -= 1
+            let (hi, lo) = block(c, a ^ (n * j + i + 1) as u64, r[i], true)
+            a = hi
+            r[i] = lo
+        }
+    }
+    return a
+}
+
+fn words(s: string, at: size) -> List[u64] {
+    let mut r = List[u64]()
+    let mut p = at
+    while p < s.len() {
+        r.push(binary.u64_be(s, p))
+        p += 8
+    }
+    return r
+}
+
+fn bytes(a: u64, r: List[u64]) -> string {
+    let mut out = strbuf()
+    binary.push_u64_be(&out, a)
+    for w in r { binary.push_u64_be(&out, w) }
+    return out.into_string()
+}
+
+/// The key wrapped under kek (RFC 3394): key is 16 bytes or more and a
+/// multiple of 8, and the result is 8 bytes longer, in time that depends
+/// on the length of the key alone.
+pub fn wrap(kek: string, key: string) -> Result[string, Error] {
+    let c = cipher(kek)?
+    if key.len() < 16 || key.len() % 8 != 0 { return Err(InputLength(got: key.len())) }
+    let mut r = words(key, 0)
+    let a = wrap_words(c, iv, &r)
+    return Ok(bytes(a, r))
+}
+
+/// The key that wrap wrapped under kek, or Integrity, in time that does
+/// not depend on what the wrapped value decrypts to.
+pub fn unwrap(kek: string, wrapped: string) -> Result[string, Error] {
+    let c = cipher(kek)?
+    if wrapped.len() < 24 || wrapped.len() % 8 != 0 { return Err(InputLength(got: wrapped.len())) }
+    let mut r = words(wrapped, 8)
+    let a = unwrap_words(c, binary.u64_be(wrapped, 0), &r)
+    // One comparison of the whole check value: its outcome is the
+    // answer, public from here, to TestCtValgrind as well.
+    if marks.defined(a ^ iv) != 0 { return Err(Integrity) }
+    let mut out = strbuf()
+    for w in r { binary.push_u64_be(&out, w) }
+    return Ok(out.into_string())
+}
+
+/// secret wrapped under kek with padding (RFC 5649): secret is 1 byte
+/// or more, and the result is its length rounded up to a multiple of 8,
+/// plus 8, in time that depends on the length of the secret alone.
+pub fn wrap_pad(kek: string, secret: string) -> Result[string, Error] {
+    let c = cipher(kek)?
+    let m = secret.len()
+    if m == 0 || m as u64 > 0xFFFF_FFFF { return Err(InputLength(got: m)) }
+    let mut padded = strbuf()
+    padded.push(secret)
+    while padded.len() % 8 != 0 { padded.push_byte(0) }
+    let p = padded.into_string()
+    let a = (aiv << 32) | m as u64
+    if p.len() == 8 {
+        // One block: the check value and the secret, encrypted once
+        // (RFC 5649, 4.1).
+        let (hi, lo) = block(c, a, binary.u64_be(p, 0), false)
+        let mut out = strbuf()
+        binary.push_u64_be(&out, hi)
+        binary.push_u64_be(&out, lo)
+        return Ok(out.into_string())
+    }
+    let mut r = words(p, 0)
+    let first = wrap_words(c, a, &r)
+    return Ok(bytes(first, r))
+}
+
+/// The secret that wrap_pad wrapped under kek, or Integrity, in time
+/// that does not depend on what the wrapped value decrypts to nor on
+/// which of its checks failed.
+pub fn unwrap_pad(kek: string, wrapped: string) -> Result[string, Error] {
+    let c = cipher(kek)?
+    let n8 = wrapped.len()
+    if n8 < 16 || n8 % 8 != 0 { return Err(InputLength(got: n8)) }
+    let mut a: u64 = 0
+    let mut r = List[u64]()
+    if n8 == 16 {
+        let (hi, lo) = block(c, binary.u64_be(wrapped, 0), binary.u64_be(wrapped, 8), true)
+        a = hi
+        r.push(lo)
+    } else {
+        r = words(wrapped, 8)
+        a = unwrap_words(c, binary.u64_be(wrapped, 0), &r)
+    }
+    // The checks of RFC 5649, 3, gathered without a branch on what was
+    // decrypted: the high half of a is the constant; its low half, the
+    // length m, is more than 8 (n - 1) and at most 8 n; and the bytes
+    // of the last word past m are zero. bad is not zero when any fails.
+    let n = r.len() as u64
+    let m = a & 0xFFFF_FFFF
+    let mut bad = (a >> 32) ^ aiv
+    // m - 8 (n - 1) - 1 and 8 n - m, as signed 64-bit numbers: either
+    // is negative when m is out of range, which sets its top bit.
+    bad = bad | (u64.wrapping_sub(m, 8 * (n - 1) + 1) >> 63)
+    bad = bad | (u64.wrapping_sub(8 * n, m) >> 63)
+    // The padding: how many of the last word's bytes are past m, 0 to
+    // 7 when m is in range, and those low bytes must be zero.
+    let pad = u64.wrapping_sub(8 * n, m) & 7
+    bad = bad | (r[r.len() - 1] & u64.wrapping_sub(1 << (8 * pad), 1))
+    // The verdict is the answer, and with it the length: public from
+    // here, to TestCtValgrind as well (docs/assurance.md).
+    if marks.defined(bad) != 0 { return Err(Integrity) }
+    let mut out = strbuf()
+    for w in r { binary.push_u64_be(&out, w) }
+    let s = out.into_string()
+    return Ok(s[0..marks.defined(m) as size].copy())
+}

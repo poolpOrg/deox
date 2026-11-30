@@ -1,0 +1,68 @@
+// AES-GCM's wide kernels (#456; docs/hwcrypto.md, steps 8 and 9): AES-CTR
+// on VAES, GHASH on VPCLMULQDQ, on 256- and 512-bit registers, and the
+// two stitched in one loop for sealing, where CTR's rounds for sixteen
+// blocks and GHASH's products of the sixteen before them run together.
+// std/crypto/aes's CTR and std/crypto/aesgcm's seal, open and GHASH
+// call it, and nothing outside std/crypto can: it is internal, so that
+// what the two packages share needs no public API.
+//
+// The round keys are expanded here, from the key, with the CPU's own
+// S-box, so that neither package reads the other's: what a caller
+// holds is an opaque Keys and Powers, made by keys and powers, None
+// where the CPU has not the instructions. Each kernel asks for the
+// features it uses, the widest first, and does what whole groups of
+// sixteen blocks the data holds; the callers finish the rest.
+
+/// The round keys of an AES key as the kernels take them, each repeated
+/// in every 128-bit lane of the wide ones: made by keys.
+pub struct Keys {
+    rounds: size
+    rk128: [15]Simd[u8, 16]
+    rk256: [15]Simd[u8, 32]
+    rk512: [15]Simd[u8, 64]
+}
+
+/// The powers of GCM's hash key H as the wide kernels take them: vector
+/// v of p512 holds H^(16 - 4v) to H^(13 - 4v), and of p256 H^(16 - 2v)
+/// and H^(15 - 2v), each as its high word and then its low one, the
+/// order a block's bytes read as two big-endian words without moving
+/// them. Made by powers.
+pub struct Powers {
+    p512: [4]Simd[u64, 8]
+    p256: [8]Simd[u64, 4]
+}
+
+// A word with its eight bytes in the opposite order: a counter's, which
+// is public.
+fn swap64(x: u64) -> u64 {
+    let mut y: u64 = 0
+    for i in 0..8 as u64 {
+        y = (y << 8) | ((x >> (8 * i)) & 0xFF)
+    }
+    return y
+}
+
+/// y set to the 255-bit carry-less product z3:z2:z1:z0, z0 its low
+/// word, as an element of GF(2^128) in GCM's reflected representation:
+/// how every GHASH of std ends, the portable mix of std/crypto/aesgcm,
+/// its 128-bit kernels and this package's, so that they agree to the
+/// bit.
+pub fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64) {
+    let mut v0 = z0
+    let mut v1 = z1
+    let mut v2 = z2
+    let mut v3 = z3
+    // The product is 255 bits; GCM numbers bits from the other end,
+    // which moves it up one.
+    v3 = (v3 << 1) | (v2 >> 63)
+    v2 = (v2 << 1) | (v1 >> 63)
+    v1 = (v1 << 1) | (v0 >> 63)
+    v0 = v0 << 1
+    // Reduction modulo x^128 + x^7 + x^2 + x + 1, a word at a time.
+    v2 = v2 ^ v0 ^ (v0 >> 1) ^ (v0 >> 2) ^ (v0 >> 7)
+    v1 = v1 ^ (v0 << 63) ^ (v0 << 62) ^ (v0 << 57)
+    v3 = v3 ^ v1 ^ (v1 >> 1) ^ (v1 >> 2) ^ (v1 >> 7)
+    v2 = v2 ^ (v1 << 63) ^ (v1 << 62) ^ (v1 << 57)
+    y[0] = v2
+    y[1] = v3
+}
