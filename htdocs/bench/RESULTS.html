@@ -44,6 +44,84 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-30-the-fft-stdfft-against-numpys-and-scipys-pocketfft"><a href="#2026-11-30-the-fft-stdfft-against-numpys-and-scipys-pocketfft">2026-11-30, the FFT: std/fft against NumPy's and SciPy's pocketfft</a></h2>
+<p>#558 step 3 (docs/fft.md). <code>bench/fft/run.py</code> builds
+<code>bench/fft/deox/fft.dx</code> with <code>-O</code> under both backends. It runs
+<code>bench/fft/py/fft.py</code> under NumPy's <code>numpy.fft</code> and under SciPy's
+<code>scipy.fft</code>, with one worker and with all 32. Both are pocketfft's C++.
+It checks first that every program's bins agree with NumPy's within
+1e-9 of the largest. Each time is the best of five processes, each
+timing one transform of its case for 300 ms.</p>
+<ul>
+<li>A one-dimensional case in deox uses a <code>Plan</code> made before the clock
+starts, since NumPy and SciPy keep their plans in a cache. The time
+includes copying the input into the buffer transformed in place.</li>
+<li>The n-dimensional functions make their plans in each call. They
+split a transform of 2^18 element-passes or more across up to 16
+tasks. NumPy uses one thread.</li>
+<li>The inputs are residues in [-0.5, 0.5).</li>
+</ul>
+<p><code>python3 bench/fft/run.py --runs 5 --ms 300 --python VENV/bin/python</code>,
+AMD Ryzen AI Max+ 395 (16 cores, 32 threads), Arch Linux, kernel 7.2.4,
+gcc 16.2.1. NumPy 2.3.5 and SciPy 1.16.3 on Python 3.12.14. The load
+average was 14 to 19 (other sessions building), so a time can be off
+by tens of percent.</p>
+<table>
+<thead>
+<tr><th>case</th><th style="text-align:right">size</th><th style="text-align:right">deox</th><th style="text-align:right">deox, LLVM</th><th style="text-align:right">NumPy</th><th style="text-align:right">SciPy</th><th style="text-align:right">SciPy, all cores</th><th style="text-align:right">deox / NumPy</th></tr>
+</thead>
+<tbody>
+<tr><td>complex</td><td style="text-align:right">1024</td><td style="text-align:right">8.4 µs</td><td style="text-align:right">10.4 µs</td><td style="text-align:right">6.6 µs</td><td style="text-align:right">5.0 µs</td><td style="text-align:right">6.3 µs</td><td style="text-align:right">1.27×</td></tr>
+<tr><td>complex</td><td style="text-align:right">4096</td><td style="text-align:right">48.4 µs</td><td style="text-align:right">57.1 µs</td><td style="text-align:right">21.7 µs</td><td style="text-align:right">16.4 µs</td><td style="text-align:right">18.2 µs</td><td style="text-align:right">2.23×</td></tr>
+<tr><td>complex</td><td style="text-align:right">65536</td><td style="text-align:right">963.8 µs</td><td style="text-align:right">1.09 ms</td><td style="text-align:right">597.7 µs</td><td style="text-align:right">451.4 µs</td><td style="text-align:right">452.7 µs</td><td style="text-align:right">1.61×</td></tr>
+<tr><td>complex</td><td style="text-align:right">1048576</td><td style="text-align:right">18.65 ms</td><td style="text-align:right">20.36 ms</td><td style="text-align:right">11.54 ms</td><td style="text-align:right">9.50 ms</td><td style="text-align:right">8.93 ms</td><td style="text-align:right">1.62×</td></tr>
+<tr><td>complex</td><td style="text-align:right">1000</td><td style="text-align:right">8.6 µs</td><td style="text-align:right">11.3 µs</td><td style="text-align:right">6.7 µs</td><td style="text-align:right">4.9 µs</td><td style="text-align:right">6.1 µs</td><td style="text-align:right">1.28×</td></tr>
+<tr><td>complex</td><td style="text-align:right">6000</td><td style="text-align:right">53.2 µs</td><td style="text-align:right">64.3 µs</td><td style="text-align:right">34.0 µs</td><td style="text-align:right">26.4 µs</td><td style="text-align:right">27.7 µs</td><td style="text-align:right">1.57×</td></tr>
+<tr><td>complex</td><td style="text-align:right">1009</td><td style="text-align:right">40.8 µs</td><td style="text-align:right">67.0 µs</td><td style="text-align:right">31.2 µs</td><td style="text-align:right">20.9 µs</td><td style="text-align:right">22.2 µs</td><td style="text-align:right">1.31×</td></tr>
+<tr><td>complex</td><td style="text-align:right">65537</td><td style="text-align:right">2.94 ms</td><td style="text-align:right">3.47 ms</td><td style="text-align:right">2.66 ms</td><td style="text-align:right">1.90 ms</td><td style="text-align:right">1.90 ms</td><td style="text-align:right">1.11×</td></tr>
+<tr><td>real</td><td style="text-align:right">4096</td><td style="text-align:right">22.5 µs</td><td style="text-align:right">21.1 µs</td><td style="text-align:right">13.2 µs</td><td style="text-align:right">11.0 µs</td><td style="text-align:right">12.2 µs</td><td style="text-align:right">1.70×</td></tr>
+<tr><td>real</td><td style="text-align:right">1048576</td><td style="text-align:right">10.35 ms</td><td style="text-align:right">9.38 ms</td><td style="text-align:right">4.81 ms</td><td style="text-align:right">4.53 ms</td><td style="text-align:right">4.44 ms</td><td style="text-align:right">2.15×</td></tr>
+<tr><td>complex2</td><td style="text-align:right">512x512</td><td style="text-align:right">3.93 ms</td><td style="text-align:right">3.08 ms</td><td style="text-align:right">2.29 ms</td><td style="text-align:right">2.28 ms</td><td style="text-align:right">291.0 µs</td><td style="text-align:right">1.71×</td></tr>
+<tr><td>real2</td><td style="text-align:right">1024x1024</td><td style="text-align:right">5.21 ms</td><td style="text-align:right">4.90 ms</td><td style="text-align:right">2.64 ms</td><td style="text-align:right">2.38 ms</td><td style="text-align:right">348.2 µs</td><td style="text-align:right">1.97×</td></tr>
+<tr><td>complex3</td><td style="text-align:right">64x64x64</td><td style="text-align:right">3.50 ms</td><td style="text-align:right">3.56 ms</td><td style="text-align:right">9.19 ms</td><td style="text-align:right">4.07 ms</td><td style="text-align:right">590.4 µs</td><td style="text-align:right">0.38×</td></tr>
+</tbody>
+</table>
+<p>The vector passes against the scalar ones, from <code>deox test -bench
+std/fft</code>, in ns per transform:</p>
+<table>
+<thead>
+<tr><th>case</th><th style="text-align:right"><code>Simd</code></th><th style="text-align:right">scalar</th><th style="text-align:right">speedup</th></tr>
+</thead>
+<tbody>
+<tr><td>one line of 4096</td><td style="text-align:right">32,364</td><td style="text-align:right">49,949</td><td style="text-align:right">1.54×</td></tr>
+<tr><td>one line of 6000</td><td style="text-align:right">48,640</td><td style="text-align:right">89,494</td><td style="text-align:right">1.84×</td></tr>
+<tr><td>16 lines of 512, a group</td><td style="text-align:right">62,038</td><td style="text-align:right">108,499</td><td style="text-align:right">1.75×</td></tr>
+</tbody>
+</table>
+<p>What the tables show:</p>
+<ul>
+<li><strong>In one dimension, std/fft takes 1.1 to 2.2 times NumPy's time,</strong>
+and 1.5 to 3 times SciPy's. Bluestein's lengths (1009 and 65537) are
+the closest to NumPy. The real transforms are the furthest, at 1.7
+and 2.2 times: a real transform of even n is a complex one of n/2
+plus a pass of scalar code, where pocketfft has real butterflies of
+its own. The sketch's open question on dedicated real radices
+stays open.</li>
+<li><strong>The first passes of a single line are scalar.</strong> A Stockham pass
+is vectorized across its s sequences, and s is 1, then 4, for the
+first passes of one line. The 4096 case gains 1.5× from <code>Simd</code>. A
+group of 16 lines, where every pass is vectorized, gains 1.75×.</li>
+<li>**In several dimensions, the split across tasks puts deox at 0.4 to
+2 times NumPy's single thread.** It is 6 to 15 times slower than
+SciPy on all 32 cores. Gathering lines into groups and scattering
+them back is serial, and takes about a quarter of the 512×512
+transform (perf). Before the groups took each line's base once
+rather than a division per element, that case took 14.5 ms under
+the C backend.</li>
+<li><strong>The LLVM backend is slower on the complex lines</strong> (1.1 to 1.6×,
+worst for Bluestein's 1009). It is level or faster on the real
+transforms and in several dimensions.</li>
+</ul>
 <h2 id="2026-11-30-crypto-aes-gcm-in-registers"><a href="#2026-11-30-crypto-aes-gcm-in-registers">2026-11-30, crypto: AES-GCM in registers</a></h2>
 <p>#535 step 3 (docs/hwcrypto.md, step 12): AES-GCM's stitched kernels
 reduce GHASH in vector registers and keep their blocks in locals; <code>open</code>
