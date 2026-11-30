@@ -152,6 +152,31 @@ which copies the files into the pages and rewrites the shown errors and
 outputs from what the toolchain says now. Read the diff: a changed
 error message is a change to the tutorial's prose as well.
 
+## The generated lists
+
+Two lists are written by `go run ./internal/lists`, never by hand: the
+table of design sketches in docs/README.md, and the list of standard
+packages in SPEC.md §8.2. Each sits between a
+`<!-- generated: NAME ... -->` and a `<!-- end generated: NAME -->`
+line, and is made from the files it lists:
+
+- a sketch's row, from its `docs/*.md` file: the title
+  (`# Topic: a design sketch`), the `Issue:` line under its Status
+  (`Issue: [#N](https://github.com/poolpOrg/deox/issues/N).`), the
+  first sentence of its `Status:` line, and how many of the steps of
+  "How it would be built" have a *Done*, a *Deferred* or a *Dropped*
+  paragraph;
+- a package's line, from the first sentence of its overview, the `//`
+  comment that opens `std/PATH/NAME.dx`.
+
+So a pull request that adds a sketch, finishes one of its steps or
+adds a package edits only that file, runs `go run ./internal/lists`,
+and commits what it writes with it. `go test ./internal/lists`, in the
+prose job and in the fast one, fails when a list is not what the files
+say, and names the command. The rows are sorted by file name and by
+import path, so two pull requests that each add one change different
+lines, and merge without a conflict unless their rows are neighbours.
+
 ## Adding a standard package
 
 1. Create `std/NAME/NAME.dx`. Open the file with a `//` comment: that
@@ -167,7 +192,9 @@ error message is a change to the tutorial's prose as well.
    without a comment (`TestStd`); the second for a package without a
    test file or with a failing test; the third if the formatter's
    output for a file does not parse back to the same tree.
-5. List the package in SPEC.md §8.2 and in the README, in a sentence.
+5. Run `go run ./internal/lists`, which adds the package to SPEC.md
+   §8.2's list with the first sentence of its overview, and say what
+   it is in the README, in a sentence.
 
 Nothing registers a package: `stdlib.go` embeds the whole `std/` tree,
 and an import path without a dot in its first element resolves there.

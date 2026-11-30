@@ -8,6 +8,8 @@ written to answer the backend persona's "not yet a fit if you want an
 ORM" (htdocs/personas.html): what deoxlang offers past the typed rows
 of docs/reflection.md step 7, and what it leaves out on purpose.
 
+Issue: [#70](https://github.com/poolpOrg/deox/issues/70).
+
 ## Why
 
 `std/database/sql` is Go's `database/sql` without a pool: a `Conn`

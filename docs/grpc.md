@@ -10,6 +10,8 @@ belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is
 #65, which this depends on for streaming calls.
 
+Issue: [#69](https://github.com/poolpOrg/deox/issues/69).
+
 ## Why
 
 The website's network developers page says deox is "not yet a fit" for

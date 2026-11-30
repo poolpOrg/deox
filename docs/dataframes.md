@@ -8,6 +8,8 @@ kernels run at the speed of loops written by hand, and whose edges are
 the program's own structs, without macros and without a second
 language for expressions.
 
+Issue: [#75](https://github.com/poolpOrg/deox/issues/75).
+
 ## Why
 
 The website's fintech persona (htdocs/personas.html) is "not yet a fit"

@@ -5,6 +5,8 @@ is left to check by hand. It finds out whether a deoxlang program can
 run in a page that has no JavaScript Promise Integration (JSPI),
 sleeping and fetching without freezing it, and what that costs.
 
+Issue: [#83](https://github.com/poolpOrg/deox/issues/83).
+
 ## Why
 
 `deox web` (docs/freestanding.md, WebAssembly step 4) writes a module,

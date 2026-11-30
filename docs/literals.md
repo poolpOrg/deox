@@ -7,6 +7,8 @@ type, a decimal, a big integer, a rational, exactly and with its
 errors found when the program is built, and what that asks of the
 checker's constants first.
 
+Issue: [#10](https://github.com/poolpOrg/deox/issues/10).
+
 ## Why
 
 A program that keeps money in `decimal.Decimal` writes its prices as
