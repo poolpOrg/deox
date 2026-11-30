@@ -192,9 +192,12 @@ By promise, the timing tests in the table. Beyond them, by kind:
 - **Scalars on the stack.** The wipe clears aggregates, not scalars:
   a spilled register can stay in a frame below the caller after a
   function returns (docs/secrets.md, "Scalars and the stack").
-- **Secrets in vectors.** `chacha20`'s four-block path holds its state
-  in `Simd[u32, 4]`, which has no secret type, so the checker does not
-  follow it there; a `declassify` marks the crossing.
+- **Secrets in the CPU's instructions.** `aes` holds its round keys
+  in `Simd[u8, 16]` for the AES instructions, which take no secret
+  lanes yet, so the checker does not follow them there; a `declassify`
+  marks the crossing (docs/secrets.md, step 9). `chacha20`'s
+  four-block path holds its state in `Simd[Secret[u32], 4]`, which the
+  checker holds to the rules.
 - **One machine.** The timing figures of docs/assurance.md, step 6,
   are from one desktop with one backend. GitHub's shared runners are
   too noisy for `-ct`, and no quiet runner runs it.

@@ -1871,7 +1871,8 @@ language pleasant to write.
   `N` lanes of the number `T`, operated on together: `T` is `i8` to
   `i64`, `u8` to `u64`, `f16`, `bf16`, `f32` or `f64`, never `int`, `uint`, `size`
   or `offset`, which mean an ordinary number and not a width a
-  register is cut into, and `N` is a power of two with `N` lanes of at
+  register is cut into, or a secret of an integer lane type (§4.6),
+  and `N` is a power of two with `N` lanes of at
   most 512 bits. A `Simd` is plain bits, copied as a number is and
   aligned as its lane, and an array literal of `N` lanes becomes one
   where one is wanted. Arithmetic is lane by lane through the
@@ -2064,6 +2065,20 @@ the rules constant-time code is written by (docs/secrets.md):
   pointer to public data is wanted, and `ffi.as_void` of one is an
   error: C would read the secrets as plain bytes. A raw read through
   a `*Secret[T]` gives a secret.
+- A `Simd` or a `Mask` (§4.3, docs/simd.md) may have secret lanes,
+  `Simd[Secret[u32], 4]`, which have the representation of the lanes
+  they wrap. Its operations are the lane-wise forms of the rules above:
+  `splat`, `load`, `store`, `& | ^ ~`, shifts by a public count, the
+  wrapping forms, `truncate`, `reverse`, `shuffle`, `from_bits`, a
+  `Mask`'s `choose`, and `v[i]`, a secret. The rest are errors that say
+  why: `+ - *` and negation, the comparisons and `==`, the saturating
+  and checked forms, `min`, `max`, `abs`, the reductions, a `Mask`'s
+  `any`, `all`, `count`, `bits` and `first`, a conversion lane by lane
+  and formatting. A public vector is taken as one of secret lanes where
+  one is wanted, as an array of its lanes is, and `declassify(v)` gives
+  the public vector. In code generic over `Simd[T, N]`, an operation
+  that secret lanes do not have is an error unless a bound (`numeric`,
+  `equatable`, `ordered` or `hashable`) says `T` is no secret.
 - `Secret[T]` is `trivial`, `copyable` and `shareable`, and not
   `equatable`, `ordered`, `hashable`, `numeric` or `formattable`: a
   `List`, a `chan` or an `Option` holds one, a `Map` key cannot be one,
