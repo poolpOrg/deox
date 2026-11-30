@@ -1,0 +1,266 @@
+import "strings"
+
+let digits = "0123456789abcdef"
+
+// The bytes that hex spells, spaces between them ignored.
+fn hx(text: string) -> bytes {
+    let mut sb = strbuf()
+    let mut hi = -1
+    for i in 0..text.len() {
+        let c = text[i]
+        if c == ' ' { continue }
+        let d = if c >= '0' && c <= '9' { c as int - '0' as int } else { c as int - 'a' as int + 10 }
+        if hi < 0 {
+            hi = d
+        } else {
+            sb.push_byte((hi * 16 + d) as u8)
+            hi = -1
+        }
+    }
+    return strings.to_bytes(sb.into_string())
+}
+
+fn to_hex(b: bytes) -> string {
+    let mut sb = strbuf()
+    for i in 0..b.len() {
+        if i > 0 { sb.push(" ") }
+        sb.push_byte(digits[(b[i] >> 4) as size])
+        sb.push_byte(digits[(b[i] & 15) as size])
+    }
+    return sb.into_string()
+}
+
+// A value, shown as the tests compare it.
+fn show(v: Value) -> string {
+    return match v {
+        Nil                 => "nil"
+        Bool(b)             => if b { "true" } else { "false" }
+        Int(n)              => f"{n}"
+        Uint(n)             => f"u{n}"
+        Float32(x)          => f"f32 {x}"
+        Float64(x)          => f"{x:.17g}"
+        Str(s)              => f"str {s.len()} {strings.from_bytes(strings.to_bytes(s)[0..if s.len() < 8 { s.len() } else { 8 }].copy())}"
+        Bin(b)              => f"bin {b.len()}"
+        Array(xs)           => {
+            let mut sb = strbuf()
+            sb.push("[")
+            for i in 0..xs.len() {
+                if i > 0 { sb.push(", ") }
+                sb.push(show(xs.get(i) or Value.Nil))
+            }
+            sb.push("]")
+            sb.into_string()
+        }
+        Map(keys, vals)     => {
+            let mut sb = strbuf()
+            sb.push("{")
+            for i in 0..keys.len() {
+                if i > 0 { sb.push(", ") }
+                sb.push(show(keys.get(i) or Value.Nil))
+                sb.push(": ")
+                sb.push(show(vals.get(i) or Value.Nil))
+            }
+            sb.push("}")
+            sb.into_string()
+        }
+        Ext(kind, data)     => f"ext {kind} {to_hex(data)}"
+        Timestamp(s, nanos) => f"ts {s} {nanos}"
+    }
+}
+
+// The bytes decode to the value shown as want, and the value encodes to
+// enc (the same bytes, when enc is ""): the smallest form.
+fn reads(h: string, want: string, enc: string) {
+    let v = match decode(hx(h)) {
+        Ok(v)  => v
+        Err(e) => panic(f"{h}: {e.message()}")
+    }
+    assert(show(v) == want, f"{h} reads as {show(v)}, not {want}")
+    let back = to_hex(encode(v))
+    let expect = if enc == "" { to_hex(hx(h)) } else { enc.copy() }
+    assert(back == expect, f"{h} encodes back as {back}, not {expect}")
+}
+
+fn refuses(h: string, want: string) {
+    match decode(hx(h)) {
+        Ok(v)  => panic(f"{h} was read, as {show(v)}; want {want}")
+        Err(e) => assert(strings.contains(e.message(), want), f"{h}: {e.message()}, without {want}")
+    }
+}
+
+@test fn integers_at_each_boundary() {
+    reads("00", "0", "")
+    reads("7f", "127", "")
+    reads("cc 80", "128", "")
+    reads("cc ff", "255", "")
+    reads("cd 01 00", "256", "")
+    reads("cd ff ff", "65535", "")
+    reads("ce 00 01 00 00", "65536", "")
+    reads("ce ff ff ff ff", "4294967295", "")
+    reads("cf 00 00 00 01 00 00 00 00", "4294967296", "")
+    reads("cf 7f ff ff ff ff ff ff ff", "9223372036854775807", "")
+    reads("cf 80 00 00 00 00 00 00 00", "u9223372036854775808", "")
+    reads("cf ff ff ff ff ff ff ff ff", "u18446744073709551615", "")
+    reads("ff", "-1", "")
+    reads("e0", "-32", "")
+    reads("d0 df", "-33", "")
+    reads("d0 80", "-128", "")
+    reads("d1 ff 7f", "-129", "")
+    reads("d1 80 00", "-32768", "")
+    reads("d2 ff ff 7f ff", "-32769", "")
+    reads("d2 80 00 00 00", "-2147483648", "")
+    reads("d3 ff ff ff ff 7f ff ff ff", "-2147483649", "")
+    reads("d3 80 00 00 00 00 00 00 00", "-9223372036854775808", "")
+    // A width wider than needed is read, and written back at the
+    // smallest: a writer's choice of width is not part of the data.
+    reads("d3 00 00 00 00 00 00 00 07", "7", "07")
+    reads("ce 00 00 00 07", "7", "07")
+    reads("d0 05", "5", "05")
+    reads("d1 ff ff", "-1", "ff")
+}
+
+@test fn the_other_scalars() {
+    reads("c0", "nil", "")
+    reads("c2", "false", "")
+    reads("c3", "true", "")
+    reads("ca 3f c0 00 00", "f32 1.5", "")
+    reads("cb 3f f8 00 00 00 00 00 00", "1.5", "")
+    reads("cb 7f f0 00 00 00 00 00 00", "inf", "")
+    reads("a0", "str 0 ", "")
+    reads("a3 61 62 63", "str 3 abc", "")
+    // A str is kept as its bytes, UTF-8 or not.
+    reads("a2 ff fe", f"str 2 {strings.from_bytes(hx("ff fe"))}", "")
+    reads("c4 00", "bin 0", "")
+    reads("c4 02 01 02", "bin 2", "")
+}
+
+@test fn lengths_at_each_boundary() {
+    let mut s31 = strbuf()
+    for _ in 0..31 { s31.push("61 ") }
+    reads("bf " + s31.into_string(), "str 31 aaaaaaaa", "")
+    let mut s32 = strbuf()
+    for _ in 0..32 { s32.push("61 ") }
+    reads("d9 20 " + s32.into_string(), "str 32 aaaaaaaa", "")
+    let mut s256 = strbuf()
+    for _ in 0..256 { s256.push("61 ") }
+    reads("da 01 00 " + s256.into_string(), "str 256 aaaaaaaa", "")
+    let mut b256 = strbuf()
+    for _ in 0..256 { b256.push("00 ") }
+    reads("c5 01 00 " + b256.into_string(), "bin 256", "")
+    let mut a15 = strbuf()
+    for _ in 0..15 { a15.push("01 ") }
+    reads("9f " + a15.into_string(), "[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]", "")
+    let mut a16 = strbuf()
+    for _ in 0..16 { a16.push("01 ") }
+    reads("dc 00 10 " + a16.into_string(), "[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]", "")
+    reads("db 00 00 00 01 61", "str 1 a", "a1 61")
+    reads("dd 00 00 00 00", "[]", "90")
+    reads("df 00 00 00 01 a1 6b 01", "{str 1 k: 1}", "81 a1 6b 01")
+}
+
+@test fn collections() -> Result[(), Error] {
+    reads("90", "[]", "")
+    reads("80", "{}", "")
+    reads("93 01 a1 61 c0", "[1, str 1 a, nil]", "")
+    reads("82 a4 6e 61 6d 65 a3 61 6e 6e 03 92 c3 c2", "{str 4 name: str 3 ann, 3: [true, false]}", "")
+    reads("91 91 91 91 80", "[[[[{}]]]]", "")
+    let v = decode(hx("83 a4 6e 61 6d 65 a3 61 6e 6e a4 74 61 67 73 92 a1 61 a1 62 a1 6e 07"))?
+    assert((match v.get("name") { Some(x) => x.as_str() or "", None => "" }) == "ann", "get by a str key")
+    assert(v.len() == 3 && (match v.get("tags") { Some(t) => t.len(), None => 0 }) == 2, "len")
+    assert((match v.get("n") { Some(x) => x.as_int() or 0 as i64, None => 0 as i64 }) == 7 as i64 && v.get("missing").is_none(), "an absent key")
+    return Ok
+}
+
+@test fn extensions_and_timestamps() {
+    reads("d4 05 aa", "ext 5 aa", "")
+    reads("d5 05 aa bb", "ext 5 aa bb", "")
+    reads("d8 7f 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f", "ext 127 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f", "")
+    reads("c7 03 80 01 02 03", "ext -128 01 02 03", "")
+    reads("c7 00 01", "ext 1 ", "")
+    // The timestamp, type -1, in its three sizes, each written back in
+    // the smallest that holds it.
+    reads("d6 ff 00 00 00 00", "ts 0 0", "")
+    reads("d6 ff ff ff ff ff", "ts 4294967295 0", "")
+    reads("d7 ff 00 00 00 04 00 00 00 00", "ts 0 1", "")
+    reads("d7 ff ee 6b 27 fc 00 00 00 01", "ts 1 999999999", "")
+    reads("d7 ff 00 00 00 00 00 00 00 05", "ts 5 0", "d6 ff 00 00 00 05")
+    reads("c7 0c ff 00 00 00 01 ff ff ff ff ff ff ff ff", "ts -1 1", "")
+    reads("c7 0c ff 00 00 00 00 00 00 00 04 00 00 00 00", "ts 17179869184 0", "")
+    refuses("d7 ff ee 6b 28 00 00 00 00 00", "1000000000 nanoseconds")
+    refuses("d5 ff 00 00", "a timestamp is 4, 8 or 12 bytes, not 2")
+}
+
+@test fn bad_bytes_are_refused_without_allocating() {
+    refuses("", "the bytes end where a value is wanted")
+    refuses("c1", "0xc1 is never used")
+    refuses("cd 01", "a uint needs 2 bytes, and 1 are left")
+    refuses("cb 00 00", "a float 64 needs 8 bytes")
+    refuses("a3 61 62", "a str of length 3, and 2 bytes are left")
+    refuses("c6 ff ff ff ff 00", "a bin of length 4294967295, and 1 bytes are left")
+    refuses("db ff ff ff ff", "a str of length 4294967295, and 0 bytes are left")
+    // Four billion elements, claimed in five bytes: refused before any
+    // list is made.
+    refuses("dd ff ff ff ff 01 02", "an array of length 4294967295, and 2 bytes are left")
+    refuses("df ff ff ff ff 01", "a map of length 4294967295, and 1 bytes are left")
+    refuses("92 01", "an array of length 2, and 1 bytes are left")
+    refuses("81 01", "a map of length 1, and 1 bytes are left")
+    refuses("01 02", "1 bytes follow the value")
+    refuses("c7 05 01 00", "an ext of length 5")
+    match decode(hx("a3 61 62")) {
+        Err(Malformed(at, _)) => assert(at == 0, f"at {at}")
+        _                     => panic("not refused")
+    }
+}
+
+@test fn nesting_is_limited() {
+    let mut deep = strbuf()
+    for _ in 0..200 { deep.push("91 ") }
+    deep.push("c0")
+    match decode(hx(deep.into_string())) {
+        Err(TooDeep(at, limit)) => assert(at == max_depth && limit == max_depth, f"at {at}")
+        _                       => panic("not refused")
+    }
+    let mut ok = strbuf()
+    for _ in 0..max_depth { ok.push("91 ") }
+    ok.push("c0")
+    match decode(hx(ok.into_string())) {
+        Ok(_)  => { }
+        Err(e) => panic(f"max_depth levels are not read: {e.message()}")
+    }
+}
+
+@test fn a_stream_is_read_value_by_value() -> Result[(), Error] {
+    let data = hx("01 a1 61 92 c3 c2 c0")
+    let mut pos: size = 0
+    let mut seen = List[string]()
+    while pos < data.len() {
+        let (v, end) = decode_prefix(data, pos)?
+        seen.push(show(v))
+        pos = end
+    }
+    assert(strings.join(seen, "; ") == "1; str 1 a; [true, false]; nil", strings.join(seen, "; "))
+    return Ok
+}
+
+@test fn encode_writes_what_decode_reads_back() -> Result[(), Error] {
+    let mut keys = List[Value]()
+    let mut vals = List[Value]()
+    keys.push(Str("version"))
+    vals.push(Int(65536 as i64))
+    keys.push(Int(-1 as i64))
+    vals.push(Bin(strings.to_bytes("\u{0}\u{1}")))
+    keys.push(Str("when"))
+    vals.push(Timestamp(seconds: 1764460800 as i64, nanos: 5 as u32))
+    let mut xs = List[Value]()
+    xs.push(Float32(0.25 as f32))
+    xs.push(Float64(-0.0))
+    xs.push(Uint(18446744073709551615 as u64))
+    xs.push(Ext(kind: 3 as i8, data: strings.to_bytes("abc")))
+    xs.push(Map(keys: keys, vals: vals))
+    let v = Value.Array(xs)
+    let enc = encode(v)
+    let back = decode(enc)?
+    assert(show(back) == show(v), f"{show(v)} reads back as {show(back)}")
+    assert(to_hex(encode(back)) == to_hex(enc), "and encodes to the same bytes")
+    return Ok
+}

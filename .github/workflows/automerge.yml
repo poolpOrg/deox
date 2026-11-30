@@ -14,6 +14,13 @@ name: automerge
 # Contents, Pull requests and Workflows read and write, makes it that
 # account's merge, which does. Until the secret is set, github.token is
 # used and main-ci.yml catches the commits no run has tested.
+#
+# Once main's ruleset requires the merge queue, auto-merge means "join
+# the queue when the checks pass": the queue merges, with its own merge
+# method, after testing the merge group. This job then asks for no
+# method, and it never passes --admin, so it cannot bypass the queue.
+# Whether the queue is on is asked of the API, so the job needs no
+# change when the queue is turned on or off.
 on:
   pull_request:
     types: [opened, reopened, ready_for_review]
@@ -33,9 +40,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || github.token }}
           PR: ${{ github.event.pull_request.html_url }}
+          NODE: ${{ github.event.pull_request.node_id }}
         run: |
           if [ -n "$(gh pr view "$PR" --json autoMergeRequest --jq '.autoMergeRequest // empty')" ]; then
             echo "auto-merge is already set; left as it is"
             exit 0
           fi
-          gh pr merge --auto --merge "$PR"
+          # shellcheck disable=SC2016 # a GraphQL variable, not the shell's
+          queue=$(gh api graphql -f id="$NODE" -f query='query($id: ID!) { node(id: $id) { ... on PullRequest { isMergeQueueEnabled } } }' --jq '.data.node.isMergeQueueEnabled') || queue=
+          if [ "$queue" = true ]; then
+            echo "main has a merge queue: the pull request joins it once its checks pass"
+            gh pr merge --auto "$PR"
+          else
+            gh pr merge --auto --merge "$PR"
+          fi

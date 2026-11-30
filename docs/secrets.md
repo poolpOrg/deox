@@ -11,6 +11,8 @@ keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
 audit.
 
+Issue: [#16](https://github.com/poolpOrg/deox/issues/16).
+
 ## Why
 
 The standard library's cryptography is written in deoxlang, and most

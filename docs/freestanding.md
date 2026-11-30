@@ -7,6 +7,8 @@ what a kernel, a boot loader or firmware would need from deoxlang, and
 how much of that is a new build mode rather than new language; the
 *Done* paragraphs say what was built and how it is tested.
 
+Issue: [#6](https://github.com/poolpOrg/deox/issues/6).
+
 ## What stands in the way today
 
 A program is a hosted program. Every build links the runtime in

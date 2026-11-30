@@ -162,7 +162,7 @@ func TestMarksAvoidSource(t *testing.T) {
 // test data of every package, and the tasks of the reference eval.
 func treeRoots(t *testing.T) []string {
 	t.Helper()
-	roots := []string{"../../std", "../../examples", "../../bench", "../refeval/tasks"}
+	roots := []string{"../../std", "../../examples", "../../bench", "../../tools", "../refeval/tasks"}
 	data, err := filepath.Glob("../*/testdata")
 	if err != nil {
 		t.Fatal(err)

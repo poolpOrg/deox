@@ -11,11 +11,22 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from deox_kernel.client import Session  # noqa: E402
+from deox_kernel.client import Session, outputs  # noqa: E402
 
 
 def kinds(replies, key):
     return [r[key] for r in replies if key in r]
+
+
+# A type a notebook shows as an image.
+PICTURE = (
+    "struct Pic { n: int }\n"
+    "fn (p: Pic) mime_bundle() -> Map[string, string] {\n"
+    "    let mut m = Map[string, string]()\n"
+    "    m.insert(\"image/svg+xml\", f\"<svg n=\\\"{p.n}\\\"/>\")\n"
+    "    return m\n"
+    "}\n"
+)
 
 
 class ClientTest(unittest.TestCase):
@@ -33,6 +44,19 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(kinds(r, "shown"), ["fn area(r: f64) -> f64", "a: f64 = 12", "f64 = 3"])
         self.assertEqual(kinds(r, "text"), ["a is 12\n"])
         self.assertTrue(r[-1]["done"])
+
+    def test_display_data(self):
+        # A value whose type has mime_bundle carries its map, which the
+        # cell's result takes; a plain value carries none.
+        r = self.s.run(PICTURE + "let p = Pic{n: 3}\np.n\n")
+        shown = [x for x in r if "shown" in x]
+        self.assertEqual(shown[-2]["data"], {"image/svg+xml": '<svg n="3"/>'})
+        self.assertNotIn("data", shown[-1])
+        displays, result = outputs(shown[-2:])
+        self.assertEqual(displays, [{"image/svg+xml": '<svg n="3"/>', "text/plain": "p: Pic = Pic{n: 3}"}])
+        self.assertEqual(result, {"text/plain": "p: Pic = Pic{n: 3}\nint = 3"})
+        _, last = outputs(shown[-2:-1])
+        self.assertEqual(last, {"image/svg+xml": '<svg n="3"/>', "text/plain": "p: Pic = Pic{n: 3}"})
 
     def test_error(self):
         r = self.s.run("let x = 1 +\n")
@@ -103,6 +127,13 @@ class KernelTest(unittest.TestCase):
             results = [m["content"]["data"]["text/plain"] for m in outputs if m["msg_type"] == "execute_result"]
             self.assertEqual(texts, ["hi\n"])
             self.assertEqual(results, ["a: int = 2\nint = 42"])
+            outputs.clear()
+            reply = kc.execute_interactive("import \"plot\"\nplot.bar([\"a\", \"b\"], [1.0, 2.0])\n", output_hook=outputs.append, timeout=120)
+            self.assertEqual(reply["content"]["status"], "ok")
+            data = [m["content"]["data"] for m in outputs if m["msg_type"] == "execute_result"]
+            self.assertEqual(len(data), 1)
+            self.assertTrue(data[0]["image/svg+xml"].startswith("<svg "), data[0])
+            self.assertEqual(data[0]["text/plain"], "plot.Chart = Chart(bar, 1 series, 640x480)")
             reply = kc.execute_interactive("a +\n", output_hook=lambda m: None, timeout=120)
             self.assertEqual(reply["content"]["status"], "error")
         finally:

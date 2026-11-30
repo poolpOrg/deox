@@ -1,0 +1,11 @@
+// Where deoxlang compiles for no CPU with a carry-less multiplication,
+// POLYVAL is its portable code alone.
+@build(arch != "amd64" && arch != "arm64")
+
+fn powers(h0: u64, h1: u64) -> [4]Simd[u64, 2] {
+    return [4]Simd[u64, 2]{}
+}
+
+fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
+    return 0
+}

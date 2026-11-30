@@ -73,3 +73,23 @@ class Session:
         self.proc.wait()
         self.proc.stdout.close()
         return replies
+
+
+def outputs(shown):
+    """What a cell shows, as Jupyter's messages want it: shown is the
+    cell's {"shown": ...} replies in order. Returns the display data of
+    each value but the last that carries some, and the data of the
+    execute_result: every shown line as text/plain, with the last
+    value's own data, such as a chart's image/svg+xml (docs/plotting.md,
+    step 4). text/plain is always the session's lines."""
+    if not shown:
+        return [], None
+    displays = []
+    for r in shown[:-1]:
+        if r.get("data"):
+            d = dict(r["data"])
+            d["text/plain"] = r["shown"]
+            displays.append(d)
+    result = dict(shown[-1].get("data") or {})
+    result["text/plain"] = "\n".join(r["shown"] for r in shown)
+    return displays, result

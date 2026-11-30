@@ -70,6 +70,7 @@
 // The design is that of BearSSL's aes_ct64 by Thomas Pornin, and the
 // S-box circuit is Boyar and Peralta's.
 
+import "crypto/internal/aesgcm_hw"
 import "encoding/binary"
 import marks "internal/ct"
 
@@ -512,6 +513,10 @@ pub struct Cipher {
     // are on the heap: a Cipher is often held in a task's frame, and
     // in the frames of what holds it, which they would grow by a third.
     hw: Option[ref Keys]
+    // The round keys of the 256- and 512-bit instructions, where the
+    // CPU has them (std/crypto/internal/aesgcm_hw, #456), and None where
+    // it has not.
+    wide: Option[ref aesgcm_hw.Keys]
 }
 
 // The round keys as blocks, and those of the equivalent inverse
@@ -519,10 +524,6 @@ pub struct Cipher {
 struct Keys {
     rk: [15]Simd[u8, 16]
     dk: [15]Simd[u8, 16]
-    // rk, each key repeated in every 128-bit lane, for the 256- and
-    // 512-bit instructions where the CPU has them (aes_amd64.dx, #456).
-    rk256: [15]Simd[u8, 32]
-    rk512: [15]Simd[u8, 64]
 }
 
 /// The cipher under a key of 16, 24 or 32 bytes, for AES-128, AES-192
@@ -573,6 +574,7 @@ pub fn new(key: string) -> Result[Cipher, Error] {
     // chacha20's state does, and these copies are not wiped.
     if hw() {
         c.hw = Some(block_keys(w, rounds))
+        c.wide = aesgcm_hw.keys(key)
     }
     return Ok(c)
 }
@@ -743,7 +745,8 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
     out.reserve(n)
     // Groups of sixteen blocks on the wide instructions, where the CPU
     // has them; the counter moves on past them.
-    let mut at = ctr_wide(c, hi, lo, data, &out)
+    let mut at: size = 0
+    if let Some(k) = c.wide { at = aesgcm_hw.ctr(k, hi, lo, data, &out) }
     let blocks = (at / 16) as u64
     let next = u64.wrapping_add(lo, blocks)
     if next < lo { hi = u64.wrapping_add(hi, 1) }

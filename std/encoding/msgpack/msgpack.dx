@@ -1,0 +1,532 @@
+// MessagePack (github.com/msgpack/msgpack/blob/master/spec.md): a Value
+// for data of any shape, a decoder for bytes from anywhere, and an
+// encoder that writes each value in its smallest form
+// (docs/msgpack.md).
+//
+//   let v = msgpack.decode(data)?
+//   let name = v.get("name")?.as_str()
+//   let out = msgpack.encode(v)
+//
+// Whatever the bytes, decode returns a Value or an Error and never
+// panics, in time linear in their length. It does not recurse: the
+// containers it has open are kept in a list. Nesting past max_depth is
+// refused, because a Value is dropped, copied and encoded by recursion.
+// Each length a header claims is checked against the bytes left before
+// anything is allocated: a str, bin or ext against the bytes, an array
+// or a map against them too, as each element takes a byte at least, so
+// a header that claims four billion elements costs nothing.
+//
+// An integer is one Value whatever width it was written at, an Int when
+// an i64 holds it and a Uint above that. A float keeps its width. A str
+// is kept as its bytes, not checked for UTF-8: Go writes any string as
+// a str, file names that are not UTF-8 among them. An extension this
+// package does not know is kept as an Ext, and the timestamp, type -1,
+// is a Timestamp in any of its three sizes.
+import "strings"
+
+/// One MessagePack value.
+pub enum Value {
+    /// nil.
+    Nil
+    /// true or false.
+    Bool(bool)
+    /// An integer an i64 holds, whatever width it was written at.
+    Int(i64)
+    /// An integer above an i64's range, 2^63 to 2^64 - 1.
+    Uint(u64)
+    /// A float 32.
+    Float32(f32)
+    /// A float 64.
+    Float64(f64)
+    /// The bytes of a str, not checked for UTF-8.
+    Str(string)
+    /// The bytes of a bin.
+    Bin(bytes)
+    /// The elements in order.
+    Array(List[Value])
+    /// The pairs in the order written, keys[i] with vals[i]. A key may
+    /// be of any type; get finds the first pair whose key is a Str.
+    Map(keys: List[Value], vals: List[Value])
+    /// An extension: its type, -128 to 127, and its data. Type -1 is
+    /// read as a Timestamp, so an Ext is never -1.
+    Ext(kind: i8, data: bytes)
+    /// The timestamp extension: seconds since 1970-01-01 UTC and the
+    /// nanoseconds after them, below 10^9.
+    Timestamp(seconds: i64, nanos: u32)
+}
+
+/// Why bytes are not MessagePack, or not the type decode was asked for.
+pub enum Error {
+    /// What was wrong, at the byte offset where it was noticed.
+    Malformed(at: size, msg: string)
+    /// An array or a map at that offset would be nested deeper than
+    /// limit.
+    TooDeep(at: size, limit: size)
+    /// The bytes are MessagePack, and not of the type decode wants: the
+    /// path of the member, "file_info.size", and what is wrong.
+    Mismatch(path: string, msg: string)
+}
+
+/// The error as one line: "msgpack: at byte 17: MSG".
+pub fn (e: Error) message() -> string {
+    return match e {
+        Malformed(at, msg)  => f"msgpack: at byte {at}: {msg}"
+        TooDeep(at, limit)  => f"msgpack: at byte {at}: nested deeper than {limit}"
+        Mismatch(path, msg) => if path == "" { f"msgpack: the value {msg}" } else { f"msgpack: {path} {msg}" }
+    }
+}
+
+/// The value of the first pair of a Map whose key is the Str key, or
+/// None for anything else.
+pub fn (v: Value) get(key: string) -> borrow Option[Value] {
+    match v {
+        Map(keys, vals) => {
+            for i in 0..keys.len() {
+                match keys.get(i) {
+                    Some(Str(s)) => {
+                        if s == key { return vals.get(i) }
+                    }
+                    _            => { }
+                }
+            }
+            return None
+        }
+        _               => return None
+    }
+}
+
+/// The element of an Array, or None for anything else.
+pub fn (v: Value) at(i: size) -> borrow Option[Value] {
+    return match v {
+        Array(xs) => xs.get(i)
+        _         => None
+    }
+}
+
+/// The number of elements or pairs; 0 for anything else.
+pub fn (v: Value) len() -> size {
+    return match v {
+        Array(xs)    => xs.len()
+        Map(keys, _) => keys.len()
+        _            => 0
+    }
+}
+
+/// The value of an Int; None for anything else, a Uint included.
+pub fn (v: Value) as_int() -> Option[i64] {
+    return match v {
+        Int(n) => Some(n)
+        _      => None
+    }
+}
+
+/// The value of an Int that is not negative, or of a Uint; None for
+/// anything else.
+pub fn (v: Value) as_uint() -> Option[u64] {
+    return match v {
+        Int(n)  => if n >= 0 as i64 { Some(n as u64) } else { None }
+        Uint(n) => Some(n)
+        _       => None
+    }
+}
+
+/// The value of a float of either width, or of an Int an f64 holds
+/// exactly; None for anything else.
+pub fn (v: Value) as_float() -> Option[f64] {
+    return match v {
+        Float32(x) => Some(x as f64)
+        Float64(x) => Some(x)
+        Int(n)     => if n > -9007199254740992 as i64 && n < 9007199254740992 as i64 { Some(n as f64) } else { None }
+        _          => None
+    }
+}
+
+/// A copy of the bytes of a Str; None for anything else.
+pub fn (v: Value) as_str() -> Option[string] {
+    return match v {
+        Str(s) => Some(s.copy())
+        _      => None
+    }
+}
+
+/// A copy of the bytes of a Bin; None for anything else.
+pub fn (v: Value) as_bin() -> Option[bytes] {
+    return match v {
+        Bin(b) => Some(b.copy())
+        _      => None
+    }
+}
+
+/// The value of a Bool; None for anything else.
+pub fn (v: Value) as_bool() -> Option[bool] {
+    return match v {
+        Bool(b) => Some(b)
+        _       => None
+    }
+}
+
+/// Whether the value is Nil.
+pub fn (v: Value) is_nil() -> bool {
+    return match v {
+        Nil => true
+        _   => false
+    }
+}
+
+/// The deepest nesting of arrays and maps that decode accepts, the
+/// outermost counting as 1. Far more than data has, and shallow enough
+/// for the recursion that drops, copies and encodes a Value.
+pub let max_depth: size = 128
+
+// ---------------------------------------------------------------------
+// Decoding
+
+fn fail[T](at: size, msg: string) -> Result[T, Error] {
+    return Err(Malformed(at: at, msg: msg.copy()))
+}
+
+// The n bytes at pos, big-endian, as a u64, after checking they are
+// there.
+fn be(data: bytes, pos: size, n: size, what: string) -> Result[u64, Error] {
+    if data.len() - pos < n { return fail(pos, f"{what} needs {n} bytes, and {data.len() - pos} are left") }
+    let mut v: u64 = 0
+    for i in 0..n { v = (v << 8) | data[pos + i] as u64 }
+    return Ok(v)
+}
+
+// The containers that are open, innermost last: for each, whether it
+// is a map, how many items it still wants, and what it holds so far.
+struct Open {
+    maps: List[bool]
+    left: List[size]
+    items: List[List[Value]]
+    keys_of: List[List[Value]]
+}
+
+// A length the header at `at` claims, of things that take each at least
+// `each` bytes, against what is left after pos.
+fn check_len(data: bytes, at: size, pos: size, n: u64, each: size, what: string) -> Result[size, Error] {
+    let left = (data.len() - pos) as u64
+    if n > left / each as u64 { return fail(at, f"{what} {n}, and {left} bytes are left") }
+    return Ok(n as size)
+}
+
+fn ext_value(at: size, kind: i8, data: bytes) -> Result[Value, Error] {
+    if kind != -1 as i8 { return Ok(Ext(kind: kind, data: data.copy())) }
+    if data.len() == 4 {
+        let s = (data[0] as u64 << 24) | (data[1] as u64 << 16) | (data[2] as u64 << 8) | data[3] as u64
+        return Ok(Timestamp(seconds: s as i64, nanos: 0 as u32))
+    }
+    if data.len() == 8 {
+        let mut v: u64 = 0
+        for i in 0..8 as size { v = (v << 8) | data[i] as u64 }
+        let nanos = v >> 34
+        if nanos >= 1000000000 { return fail(at, f"a timestamp with {nanos} nanoseconds, which is 10^9 or more") }
+        return Ok(Timestamp(seconds: (v & 0x3FFFFFFFF) as i64, nanos: nanos as u32))
+    }
+    if data.len() == 12 {
+        let mut n: u64 = 0
+        for i in 0..4 as size { n = (n << 8) | data[i] as u64 }
+        let mut s: u64 = 0
+        for i in 4..12 as size { s = (s << 8) | data[i] as u64 }
+        if n >= 1000000000 { return fail(at, f"a timestamp with {n} nanoseconds, which is 10^9 or more") }
+        return Ok(Timestamp(seconds: i64.truncate(s), nanos: n as u32))
+    }
+    return fail(at, f"a timestamp is 4, 8 or 12 bytes, not {data.len()}")
+}
+
+// The value at pos when it is not an array or a map with items, or the
+// header of one that has items, which the caller opens: the Value, or
+// the container's kind and count.
+fn item(data: bytes, pos: mut size) -> Result[(Option[Value], bool, size), Error] {
+    let at = pos
+    let c = data[pos]
+    pos += 1
+    if c <= 0x7F { return Ok((Some(Int(c as i64)), false, 0)) }
+    if c >= 0xE0 { return Ok((Some(Int(c as i64 - 256 as i64)), false, 0)) }
+    if c >= 0x80 && c <= 0x8F { return container(data, at, pos, true, (c & 0x0F) as u64) }
+    if c >= 0x90 && c <= 0x9F { return container(data, at, pos, false, (c & 0x0F) as u64) }
+    if c >= 0xA0 && c <= 0xBF { return chunk(data, at, &pos, (c & 0x1F) as u64, true) }
+    if c == 0xC0 { return Ok((Some(Nil), false, 0)) }
+    if c == 0xC1 { return fail(at, "0xc1 is never used") }
+    if c == 0xC2 { return Ok((Some(Bool(false)), false, 0)) }
+    if c == 0xC3 { return Ok((Some(Bool(true)), false, 0)) }
+    if c >= 0xC4 && c <= 0xC6 {
+        let w: size = if c == 0xC4 { 1 } else if c == 0xC5 { 2 } else { 4 }
+        let n = be(data, pos, w, "a bin length")?
+        pos += w
+        return chunk(data, at, &pos, n, false)
+    }
+    if (c >= 0xC7 && c <= 0xC9) || (c >= 0xD4 && c <= 0xD8) {
+        let mut n: u64 = 0
+        if c >= 0xD4 {
+            n = 1 << (c - 0xD4) as u64
+        } else {
+            let w: size = if c == 0xC7 { 1 } else if c == 0xC8 { 2 } else { 4 }
+            n = be(data, pos, w, "an ext length")?
+            pos += w
+        }
+        let kind = be(data, pos, 1, "an ext type")?
+        pos += 1
+        let len = check_len(data, at, pos, n, 1, "an ext of length")?
+        let d = data[pos..pos + len].copy()
+        pos += len
+        return Ok((Some(ext_value(at, i8.truncate(kind), d)?), false, 0))
+    }
+    if c == 0xCA {
+        let b = be(data, pos, 4, "a float 32")?
+        pos += 4
+        return Ok((Some(Float32(f32.from_bits(b as u32))), false, 0))
+    }
+    if c == 0xCB {
+        let b = be(data, pos, 8, "a float 64")?
+        pos += 8
+        return Ok((Some(Float64(f64.from_bits(b))), false, 0))
+    }
+    if c >= 0xCC && c <= 0xCF {
+        let w: size = 1 << (c - 0xCC) as size
+        let n = be(data, pos, w, "a uint")?
+        pos += w
+        if n > 9223372036854775807 { return Ok((Some(Uint(n)), false, 0)) }
+        return Ok((Some(Int(n as i64)), false, 0))
+    }
+    if c >= 0xD0 && c <= 0xD3 {
+        let w: size = 1 << (c - 0xD0) as size
+        let n = be(data, pos, w, "an int")?
+        pos += w
+        // Sign-extend from the width written.
+        let shift = (64 - 8 * w) as u64
+        let v = i64.truncate(n << shift) >> shift
+        return Ok((Some(Int(v)), false, 0))
+    }
+    if c >= 0xD9 && c <= 0xDB {
+        let w: size = 1 << (c - 0xD9) as size
+        let n = be(data, pos, w, "a str length")?
+        pos += w
+        return chunk(data, at, &pos, n, true)
+    }
+    if c == 0xDC || c == 0xDD {
+        let w: size = if c == 0xDC { 2 } else { 4 }
+        let n = be(data, pos, w, "an array length")?
+        pos += w
+        return container(data, at, pos, false, n)
+    }
+    let w: size = if c == 0xDE { 2 } else { 4 }
+    let n = be(data, pos, w, "a map length")?
+    pos += w
+    return container(data, at, pos, true, n)
+}
+
+// A str or a bin of n bytes at pos.
+fn chunk(data: bytes, at: size, pos: mut size, n: u64, str: bool) -> Result[(Option[Value], bool, size), Error] {
+    let len = check_len(data, at, pos, n, 1, if str { "a str of length" } else { "a bin of length" })?
+    let b = data[pos..pos + len].copy()
+    pos += len
+    if str { return Ok((Some(Str(strings.from_bytes(b))), false, 0)) }
+    return Ok((Some(Bin(b)), false, 0))
+}
+
+// The header of an array or a map of n items: an empty one is a value,
+// and one with items is opened.
+fn container(data: bytes, at: size, pos: size, map: bool, n: u64) -> Result[(Option[Value], bool, size), Error] {
+    let len = check_len(data, at, pos, n, if map { 2 } else { 1 }, if map { "a map of length" } else { "an array of length" })?
+    if len == 0 { return Ok((Some(if map { Value.Map(keys: List[Value](), vals: List[Value]()) } else { Value.Array(List[Value]()) }), false, 0)) }
+    return Ok((None, map, len))
+}
+
+/// The value at the start of data and the offset just past it: what a
+/// stream of values, one after another, is read with. Never panics.
+pub fn decode_prefix(data: bytes, from: size) -> Result[(Value, size), Error] {
+    let mut pos = from
+    let mut open = Open{ maps: List[bool](), left: List[size](), items: List[List[Value]](), keys_of: List[List[Value]]() }
+    loop {
+        if pos >= data.len() { return fail(pos, "the bytes end where a value is wanted") }
+        let at = pos
+        let (v, map, n) = item(data, &pos)?
+        let mut done = match own v {
+            Some(x) => Some(x)
+            None    => {
+                if open.maps.len() + 1 > max_depth { return Err(TooDeep(at: at, limit: max_depth)) }
+                open.maps.push(map)
+                open.left.push(if map { 2 * n } else { n })
+                open.items.push(List[Value]())
+                open.keys_of.push(List[Value]())
+                None
+            }
+        }
+        // A finished value goes into the innermost open container, which
+        // may then be finished in turn.
+        while let Some(x) = own done {
+            let depth = open.maps.len()
+            if depth == 0 { return Ok((x, pos)) }
+            let i = depth - 1
+            if open.maps.get(i) or false {
+                // A map's items alternate: a key, then its value.
+                if open.keys_of[i].len() == open.items[i].len() { open.keys_of[i].push(x) } else { open.items[i].push(x) }
+            } else {
+                open.items[i].push(x)
+            }
+            open.left[i] -= 1
+            if (open.left.get(i) or 0) > 0 {
+                done = None
+            } else {
+                let is_map = open.maps.pop() or false
+                discard open.left.pop()
+                let items = open.items.pop() or List[Value]()
+                let keys = open.keys_of.pop() or List[Value]()
+                done = Some(if is_map { Value.Map(keys: keys, vals: items) } else { Value.Array(items) })
+            }
+        }
+    }
+}
+
+/// The value data holds: exactly one, with nothing after it. Never
+/// panics, whatever the bytes.
+pub fn decode(data: bytes) -> Result[Value, Error] {
+    let (v, end) = decode_prefix(data, 0)?
+    if end != data.len() { return fail(end, f"{data.len() - end} bytes follow the value") }
+    return Ok(v)
+}
+
+// ---------------------------------------------------------------------
+// Encoding
+
+fn put_be(out: mut strbuf, v: u64, n: size) {
+    let mut i = n
+    while i > 0 {
+        i -= 1
+        out.push_byte(u8.truncate(v >> (8 * i) as u64))
+    }
+}
+
+fn put_uint(out: mut strbuf, n: u64) {
+    if n <= 0x7F { out.push_byte(n as u8) }
+    else if n <= 0xFF { out.push_byte(0xCC); put_be(&out, n, 1) }
+    else if n <= 0xFFFF { out.push_byte(0xCD); put_be(&out, n, 2) }
+    else if n <= 0xFFFFFFFF { out.push_byte(0xCE); put_be(&out, n, 4) }
+    else { out.push_byte(0xCF); put_be(&out, n, 8) }
+}
+
+fn put_int(out: mut strbuf, n: i64) {
+    if n >= 0 as i64 { return put_uint(&out, n as u64) }
+    let u = u64.truncate(n)
+    if n >= -32 as i64 { out.push_byte(u8.truncate(u)) }
+    else if n >= -128 as i64 { out.push_byte(0xD0); put_be(&out, u, 1) }
+    else if n >= -32768 as i64 { out.push_byte(0xD1); put_be(&out, u, 2) }
+    else if n >= -2147483648 as i64 { out.push_byte(0xD2); put_be(&out, u, 4) }
+    else { out.push_byte(0xD3); put_be(&out, u, 8) }
+}
+
+// A header for a str, a bin, an array or a map of n: the smallest form.
+fn put_str_header(out: mut strbuf, n: size) {
+    if n <= 31 { out.push_byte(0xA0 | n as u8) }
+    else if n <= 0xFF { out.push_byte(0xD9); put_be(&out, n as u64, 1) }
+    else if n <= 0xFFFF { out.push_byte(0xDA); put_be(&out, n as u64, 2) }
+    else { out.push_byte(0xDB); put_be(&out, n as u64, 4) }
+}
+
+fn put_bin_header(out: mut strbuf, n: size) {
+    if n <= 0xFF { out.push_byte(0xC4); put_be(&out, n as u64, 1) }
+    else if n <= 0xFFFF { out.push_byte(0xC5); put_be(&out, n as u64, 2) }
+    else { out.push_byte(0xC6); put_be(&out, n as u64, 4) }
+}
+
+fn put_array_header(out: mut strbuf, n: size) {
+    if n <= 15 { out.push_byte(0x90 | n as u8) }
+    else if n <= 0xFFFF { out.push_byte(0xDC); put_be(&out, n as u64, 2) }
+    else { out.push_byte(0xDD); put_be(&out, n as u64, 4) }
+}
+
+fn put_map_header(out: mut strbuf, n: size) {
+    if n <= 15 { out.push_byte(0x80 | n as u8) }
+    else if n <= 0xFFFF { out.push_byte(0xDE); put_be(&out, n as u64, 2) }
+    else { out.push_byte(0xDF); put_be(&out, n as u64, 4) }
+}
+
+fn put_ext(out: mut strbuf, kind: i8, data: bytes) {
+    let n = data.len()
+    if n == 1 { out.push_byte(0xD4) }
+    else if n == 2 { out.push_byte(0xD5) }
+    else if n == 4 { out.push_byte(0xD6) }
+    else if n == 8 { out.push_byte(0xD7) }
+    else if n == 16 { out.push_byte(0xD8) }
+    else if n <= 0xFF { out.push_byte(0xC7); put_be(&out, n as u64, 1) }
+    else if n <= 0xFFFF { out.push_byte(0xC8); put_be(&out, n as u64, 2) }
+    else { out.push_byte(0xC9); put_be(&out, n as u64, 4) }
+    out.push_byte(u8.truncate(kind as i64))
+    out.push(strings.from_bytes(data))
+}
+
+// The timestamp in the smallest of its three sizes.
+fn put_timestamp(out: mut strbuf, seconds: i64, nanos: u32) {
+    if nanos == 0 as u32 && seconds >= 0 as i64 && seconds <= 0xFFFFFFFF as i64 {
+        out.push_byte(0xD6)
+        out.push_byte(0xFF)
+        put_be(&out, seconds as u64, 4)
+    } else if seconds >= 0 as i64 && seconds < 0x400000000 as i64 {
+        out.push_byte(0xD7)
+        out.push_byte(0xFF)
+        put_be(&out, (nanos as u64 << 34) | seconds as u64, 8)
+    } else {
+        out.push_byte(0xC7)
+        out.push_byte(12)
+        out.push_byte(0xFF)
+        put_be(&out, nanos as u64, 4)
+        put_be(&out, u64.truncate(seconds), 8)
+    }
+}
+
+fn write(v: Value, out: mut strbuf) {
+    match v {
+        Nil                 => out.push_byte(0xC0)
+        Bool(b)             => out.push_byte(if b { 0xC3 } else { 0xC2 })
+        Int(n)              => put_int(&out, n)
+        Uint(n)             => put_uint(&out, n)
+        Float32(x)          => {
+            out.push_byte(0xCA)
+            put_be(&out, f32.to_bits(x) as u64, 4)
+        }
+        Float64(x)          => {
+            out.push_byte(0xCB)
+            put_be(&out, f64.to_bits(x), 8)
+        }
+        Str(s)              => {
+            put_str_header(&out, s.len())
+            out.push(s)
+        }
+        Bin(b)              => {
+            put_bin_header(&out, b.len())
+            out.push(strings.from_bytes(b))
+        }
+        Array(xs)           => {
+            put_array_header(&out, xs.len())
+            for x in xs { write(x, &out) }
+        }
+        Map(keys, vals)     => {
+            put_map_header(&out, keys.len())
+            for i in 0..keys.len() {
+                match keys.get(i) {
+                    Some(k) => write(k, &out)
+                    None    => { }
+                }
+                match vals.get(i) {
+                    Some(x) => write(x, &out)
+                    None    => out.push_byte(0xC0)
+                }
+            }
+        }
+        Ext(kind, data)     => put_ext(&out, kind, data)
+        Timestamp(s, nanos) => put_timestamp(&out, s, nanos)
+    }
+}
+
+/// The MessagePack bytes for v, each value in its smallest form: an
+/// integer in the narrowest width that holds it, a header in the
+/// shortest that holds its length. A map's pairs are written in order.
+/// It recurses once per level of nesting, which a decoded Value keeps
+/// within max_depth.
+pub fn encode(v: Value) -> bytes {
+    let mut out = strbuf()
+    write(v, &out)
+    return strings.to_bytes(out.into_string())
+}
