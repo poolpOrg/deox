@@ -145,11 +145,14 @@ idea:
 | `vaes` | VAES (`CPUID.7.0:ECX[9]`) with AVX2 and its state saved | none |
 | `vclmul` | VPCLMULQDQ (`CPUID.7.0:ECX[10]`) with AVX2 and its state saved | none |
 | `avx512` | AVX-512 F, BW and VL (`CPUID.7.0:EBX[16, 30, 31]`), with the zmm state saved (`XCR0[7:5]`) | none |
+| `avx2` | AVX2 (`CPUID.7.0:EBX[5]`), with the ymm state saved (`XCR0[2:1]`) | none |
 
-A name also implies what its kernels need beside it: on amd64, `sha1`
-and `sha2` imply SSSE3 and SSE4.1 (`pshufb`, `palignr`, `pblendw`),
-which every CPU with SHA has, and a CPU that reported one without the
-other gets neither. wasm32 has none of them, and every bit is zero.
+A name also implies what its kernels need beside it: on amd64, `aes`,
+`sha1` and `sha2` imply SSSE3 and SSE4.1 (`pshufb`, `palignr`,
+`pblendw`), which every CPU with AES-NI or SHA has, and a CPU that
+reported one without the other gets neither. `aes` has implied them
+since #535's AES-GCM step: without them gcc wrote the byte shuffles of
+GCM's four-block kernel a byte at a time. wasm32 has none of them, and every bit is zero.
 
 Where the bits come from:
 
@@ -238,6 +241,7 @@ beside the C and the IR it lowers to:
 | `sha1rnds4`, `sha1nexte`, `sha1msg1`, `sha1msg2` | `_mm_sha1*_epu32` | `vsha1*q_u32` under their names |
 | `sha512h`, `sha512h2`, `sha512su0`, `sha512su1`, `eor3`, `rax1`, `xar`, `bcax` | none | `vsha512*q_u64`, `veor3q_u64` and kin |
 | `shuffle_bytes(v, idx)`, `alignr(a, b, n)`, `blend16(a, b, imm)` | `pshufb`, `palignr`, `pblendw` | `tbl`, `ext`, none |
+| `mul32_256(a, b)`, `Simd[u64, 4]`; `mul32_512`, `Simd[u64, 8]` | `vpmuludq` on ymm and zmm (`avx2`, `avx512`) | none |
 
 An immediate operand (`which`, `rcon`, `n`, `imm`) is a literal,
 refused otherwise, as a shuffle's lanes are. The set is what the
@@ -746,6 +750,87 @@ After #72, #456 carries three more steps:
    1 MiB (bench/RESULTS.md, "AES-GCM stitched").
 10. **SHA-512 on Intel.** VSHA512RNDS2, once an intrinsic or the inline
    assembly of #64 can reach it, tested as step 7.
+11. **ChaCha20-Poly1305 on SIMD.** (#535, step 2.) ChaCha20 on sixteen
+   blocks at once in 512-bit registers and eight in 256-bit ones,
+   Poly1305 on four and eight blocks at once in 26-bit limbs, and the
+   AEAD sealing in one pass, a group of up to sixteen blocks at a time.
+
+   *Done.* A feature of its own, `avx2` (AVX2 with the ymm state
+   saved), for kernels over 256-bit integer lanes that need neither
+   VAES nor VPCLMULQDQ, and `cpu.mul32_256` and `cpu.mul32_512`,
+   VPMULUDQ, which gcc does not make of a product of masked 64-bit
+   lanes. std/crypto/internal/chacha holds the block function that
+   chacha20 and chacha20poly1305 share: the scalar rounds,
+   `blocks4` on `Simd[u32, 4]` as before, and in chacha_amd64.dx
+   `blocks16` (`avx512`) and `blocks8` (`avx2`), the state in sixteen
+   locals and the rounds written out so that it stays in registers,
+   then a transpose by `shuffle_with` and one load and one store a
+   block. Poly1305's scalar code moved off 44-bit limbs to 64-bit words
+   with 128-bit products, OpenSSL's portable form, and poly1305_amd64.dx
+   adds `poly4` (`avx2`) and `poly8` (`avx512`): block 4i + j into lane
+   j, r^4 or r^8 after each group, the lanes' own powers at the end, as
+   poly1305-x86_64 does. chacha20poly1305 seals through a 1 KiB buffer:
+   each group is encrypted into it, authenticated there and appended to
+   the result, which the tag ends, so the keystream is never a string
+   of its own, the ciphertext is not read twice and is not copied to
+   append the tag. Opening still authenticates first, from the sealed
+   string itself, then decrypts the same way. The vector lanes hold no
+   secrets: the state, the accumulator and r's powers enter through a
+   `declassify` and the kernels keep the promise by discipline and by
+   `@ct_test`s long enough to reach them. Tested by the paths tests and
+   fuzz targets of internal/chacha and poly1305 against the scalar code,
+   which a changed rotation or limb fails, by `TestCpuKernels` under
+   `-avx512`, `-avx512,-avx2` and `none`, and by `wide_products_of_halves`
+   against the scalar product. ChaCha20-Poly1305 seals 16 KiB at
+   3.8 GB/s under gcc and 4.0 under the LLVM backend, from 0.65 and
+   0.89, and 1 MiB at 2.9 and 3.1, with OpenSSL 1.5 times ahead at
+   16 KiB and 2.1 at 1 MiB, most of it Poly1305 on AVX-512 IFMA, which
+   is left (bench/RESULTS.md, "ChaCha20-Poly1305 on SIMD").
+12. **AES-GCM in registers.** (#535, step 3.) The stitched kernel's
+   state, blocks and ciphertext kept in registers, seal and open written
+   into their result, and the work per message cut.
+
+   *Done.* The wide kernels took their GHASH state apart in general
+   registers to reduce it: the 512-bit products went through the stack
+   and were read back eight bytes at a time, a load that does not
+   forward from a 64-byte store, and that wait was half of `seal512`'s
+   time. They now fold the lanes with shuffles and reduce on 64-bit
+   lanes of a `Simd[u64, 2]`, the state staying in a vector from one
+   group to the next; the steps are `reduce`'s, a word at a time, and
+   are written in each kernel, since a `@cpu` function cannot be
+   `@inline` and gcc does not inline a helper of another target. The
+   stitched kernel itself is generated in one shape four times, `seal`
+   and `open` on 512- and 256-bit registers: the blocks and ciphertext
+   are locals and the rounds that carry a GHASH product are written
+   out, where gcc had kept arrays indexed by the round on the stack,
+   and a word's bytes turn around with one byte shuffle. `open` is one
+   pass now, as OpenSSL's: GHASH over the ciphertext and CTR at once,
+   into a result that is dropped if the tag is wrong. What is left of a
+   message, its lengths block and its tag go through `gcm128`, four
+   blocks a turn on AES-NI and PCLMULQDQ, which encrypts the tag's mask
+   block with the first turn and appends the tag. `seal` and `open`
+   make one allocation, at the result's size, where a 64-byte seal made
+   seven. `aes` now implies SSSE3 and SSE4.1, as `sha1` and `sha2` do:
+   without them gcc wrote `gcm128`'s byte shuffles a byte at a time.
+   Two fixes in the runtime serve every package: a strbuf reserved for
+   its whole result is given exactly that, not the next power of two,
+   which at 1 MiB was a 2 MiB block that glibc mapped afresh on each
+   call, every page faulting again (the LLVM backend's fall at 1 MiB,
+   which GCM-SIV shared); and `into_string` keeps up to 63 bytes of
+   slack rather than calling realloc. Tested by `open_is_ghash_then_ctr`
+   beside `seal_is_ctr_then_ghash`, `the_kernels_wrap_as_ctr32_does`
+   (both kernels across the wrap of the counter's low 32 bits),
+   `the_one_pass_open_refuses_forgeries` at eleven lengths, two new
+   `@ct_test`s on 1,620- and 1,100-byte messages, `TestCpuKernels`, and
+   `TestWideKernelsRegisters`, which now finds the four stitched
+   kernels on their registers and `pshufb` in `gcm128`. Hashing the
+   ciphertext of `open512` instead of its input, or a flipped bit in
+   `gcm128`'s partial block, fails them. AES-128-GCM seals 64 B at
+   570 MB/s, 16 KiB at 16.7 GB/s and 1 MiB at 18.4 under gcc, from 150,
+   8.8 and 5.5, with OpenSSL 1.4 to 1.6 times ahead where it was 3 to 6
+   (bench/RESULTS.md, "AES-GCM in registers"). The same section has
+   SHA-256's SHA-NI kernel, which now loads its words in place: the
+   LLVM backend's 1.37 GB/s is 2.32.
 
 ## Open questions
 

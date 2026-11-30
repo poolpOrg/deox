@@ -20,13 +20,14 @@ import (
 // first.
 
 // cpuTargets are the target attribute's words for each feature, by
-// architecture. On amd64, SHA's kernels need SSSE3's and SSE4.1's
-// shuffles, which every CPU with SHA has; sha512 asks for AVX's state,
+// architecture. On amd64, SHA's and AES's kernels need SSSE3's and
+// SSE4.1's shuffles, which every CPU with SHA or AES-NI has (without
+// them gcc writes a byte shuffle a byte at a time); sha512 asks for AVX's state,
 // and no intrinsic of the package needs more. On arm64 the words are
 // extensions, joined with no separator, which gcc and clang both read.
 var cpuTargets = map[string]map[string]string{
-	"amd64": {"aes": "aes", "clmul": "pclmul", "sha1": "sha,ssse3,sse4.1", "sha2": "sha,ssse3,sse4.1", "sha512": "avx",
-		"vaes": "vaes,avx2", "vclmul": "vpclmulqdq,avx2", "avx512": "avx512f,avx512bw,avx512vl"},
+	"amd64": {"aes": "aes,ssse3,sse4.1", "clmul": "pclmul", "sha1": "sha,ssse3,sse4.1", "sha2": "sha,ssse3,sse4.1", "sha512": "avx",
+		"vaes": "vaes,avx2", "vclmul": "vpclmulqdq,avx2", "avx512": "avx512f,avx512bw,avx512vl", "avx2": "avx2"},
 	"arm64": {"aes": "+aes", "clmul": "+aes", "sha1": "+sha2", "sha2": "+sha2", "sha512": "+sha3", "sha3": "+sha3"},
 }
 
@@ -172,6 +173,10 @@ func (g *Gen) cpuInstrC(name string, a []string) string {
 			return fmt.Sprintf("DX_V%s(%s.a, %s.a)", strings.ToUpper(name), a[0], a[1])
 		case "clmul256", "clmul512":
 			return fmt.Sprintf("DX_V%s(%s.a, %s.a, %s)", strings.ToUpper(name), a[0], a[1], a[2])
+		case "mul32_256":
+			return fmt.Sprintf("DX_PMULUDQ256(%s.a, %s.a)", a[0], a[1])
+		case "mul32_512":
+			return fmt.Sprintf("DX_PMULUDQ512(%s.a, %s.a)", a[0], a[1])
 		}
 	} else {
 		b := func(i int) string { return v(i, "uint8x16_t") }

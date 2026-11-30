@@ -1699,7 +1699,7 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 	all = append(all, sig.Params...)
 	rt := sig.Result
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)
-	if fn != nil && l.g.llEligible(fn) {
+	if fn != nil && l.g.llEligible(fn) && !l.scrubEntry(inst) {
 		np := l.noPanicCall(fn)
 		var args []string
 		for i, p := range all {

@@ -614,6 +614,11 @@ func TestLoop32(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("no clang")
 	}
+	// What joins the objects of another architecture (deox build
+	// -target none/...), which Apple's toolchain does not have.
+	if _, err := exec.LookPath("ld.lld"); err != nil {
+		t.Skip("no ld.lld")
+	}
 	cache, dir := t.TempDir(), t.TempDir()
 	src, _ := filepath.Abs("testdata/freestanding/loop32.dx")
 	for _, arch := range []string{"arm", "riscv32"} {

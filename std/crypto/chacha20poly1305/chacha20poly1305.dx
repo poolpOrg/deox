@@ -49,10 +49,18 @@
 // tables indexed by secret data (see `chacha20` and `poly1305`), and
 // the tag is compared in time that does not depend on where it
 // differs. The key and the plaintext are not wiped from memory.
+//
+// Sealing is one pass over the message: up to sixteen blocks at a time
+// are encrypted by std/crypto/internal/chacha's widest kernel into a
+// buffer, authenticated there and appended to the result, which the tag
+// then ends. Opening authenticates the ciphertext where it is, and only
+// then decrypts it the same way.
 import "crypto/aead"
 import "crypto/chacha20"
 import "crypto/hmac"
+import "crypto/internal/chacha"
 import "crypto/poly1305"
+import "encoding/binary"
 
 /// The size of a key in bytes.
 pub let key_size: size = 32
@@ -80,48 +88,94 @@ fn convert[T](r: own Result[T, chacha20.Error]) -> Result[T, aead.Error] {
     }
 }
 
-fn le64(out: mut strbuf, v: u64) {
-    for i in 0..8 as u64 { out.push_byte(u8.truncate(v >> (8 * i))) }
+// The state of ChaCha20 under a key and a 12-byte nonce.
+fn state_of(key: string, nonce: string) -> Result[[16]Secret[u32], aead.Error] {
+    if key.len() != key_size { return Err(aead.Error.KeyLength(got: key.len())) }
+    if nonce.len() != nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
+    return Ok(chacha.state(key, 0, nonce, 0))
 }
 
-// The tag of RFC 8439 §2.8: Poly1305, under the key that is the start
-// of block 0 of the keystream, over the associated data and the
-// ciphertext, each padded with zeros to a multiple of sixteen bytes,
-// and their two lengths.
-fn tag(c: mut chacha20.Cipher, ciphertext: string, aad: string) -> Result[string, aead.Error] {
-    c.seek(0)
-    let key = convert(c.keystream(poly1305.key_size))?
-    let mut m = poly1305.new(key) or panic("the Poly1305 key is 32 bytes")
+// The state of XChaCha20 under a key and a 24-byte nonce: the subkey of
+// HChaCha20 over the first 16 bytes, and as nonce four zero bytes and
+// the last eight.
+fn state_of_x(key: string, nonce: string) -> Result[[16]Secret[u32], aead.Error] {
+    if key.len() != key_size { return Err(aead.Error.KeyLength(got: key.len())) }
+    if nonce.len() != nonce_size_x { return Err(aead.Error.NonceLength(got: nonce.len())) }
+    let subkey = convert(chacha20.hchacha20(key, nonce[..16]))?
+    let mut st = chacha.state(subkey, 0, nonce, 12)
+    st[13] = 0
+    return Ok(st)
+}
+
+// The authenticator of RFC 8439 §2.8: Poly1305 under the key that is
+// the start of block 0 of the keystream, over the associated data
+// padded with zeros to a multiple of sixteen bytes; the ciphertext
+// follows, and finish ends it.
+fn mac_of(st: [16]Secret[u32], aad: string) -> poly1305.Mac {
+    let mut m = poly1305.new(chacha.poly_key(st)) or panic("the Poly1305 key is 32 bytes")
     m.update(aad)
     m.update(zeros[..(16 - aad.len() % 16) % 16])
-    m.update(ciphertext)
-    m.update(zeros[..(16 - ciphertext.len() % 16) % 16])
-    let mut lengths = strbuf()
-    le64(&lengths, aad.len() as u64)
-    le64(&lengths, ciphertext.len() as u64)
-    m.update(lengths.into_string())
-    return Ok(m.sum())
+    return m
 }
 
-fn seal_with(c: mut chacha20.Cipher, plaintext: string, aad: string) -> Result[string, aead.Error] {
-    if plaintext.len() as u64 > max_plaintext { return Err(aead.Error.TooLong) }
-    c.seek(1)
-    let ciphertext = convert(c.xor(plaintext))?
-    let t = tag(&c, ciphertext, aad)?
-    return Ok(ciphertext + t)
+// The ciphertext's padding and the two lengths, and the tag.
+fn finish(m: mut poly1305.Mac, aad_len: size, n: size) -> string {
+    m.update(zeros[..(16 - n % 16) % 16])
+    let mut lengths = [16]u8{}
+    binary.put_u64_le(&lengths[..], 0, aad_len as u64)
+    binary.put_u64_le(&lengths[..], 8, n as u64)
+    m.update_bytes(lengths[..])
+    return m.sum()
 }
 
-fn open_with(c: mut chacha20.Cipher, sealed: string, aad: string) -> Result[string, aead.Error] {
+// data XORed with the keystream from block 1 on, appended to out, a
+// group of up to sixteen blocks at a time through blk; with auth, each
+// group is fed to m in blk before it is appended.
+fn crypt(st: [16]Secret[u32], data: string, out: mut strbuf, m: mut poly1305.Mac, auth: bool) {
+    let n = data.len()
+    let mut blk = [1024]u8{}
+    let mut at: size = 0
+    let mut counter: u64 = 1
+    while n - at >= 64 {
+        let mut k = (n - at) / 64
+        if k > 16 { k = 16 }
+        chacha.xor_group(st, counter, data, at, k, &blk[..], true)
+        if auth { m.update_bytes(blk[..64 * k]) }
+        out.push_bytes(blk[..64 * k])
+        at += 64 * k
+        counter += k as u64
+    }
+    if at < n {
+        chacha.xor_tail(st, counter, data, at, &blk[..])
+        if auth { m.update_bytes(blk[..n - at]) }
+        out.push_bytes(blk[..n - at])
+    }
+}
+
+fn seal_with(st: [16]Secret[u32], plaintext: string, aad: string) -> Result[string, aead.Error] {
+    let n = plaintext.len()
+    if n as u64 > max_plaintext { return Err(aead.Error.TooLong) }
+    let mut m = mac_of(st, aad)
+    let mut out = strbuf()
+    out.reserve(n + overhead)
+    crypt(st, plaintext, &out, &m, true)
+    out.push(finish(&m, aad.len(), n))
+    return Ok(out.into_string())
+}
+
+fn open_with(st: [16]Secret[u32], sealed: string, aad: string) -> Result[string, aead.Error] {
     if sealed.len() < overhead { return Err(aead.Error.TooShort(got: sealed.len())) }
     let n = sealed.len() - overhead
     if n as u64 > max_plaintext { return Err(aead.Error.TooLong) }
-    let ciphertext = sealed[..n]
     // The tag is checked first, over the ciphertext: nothing is
     // decrypted unless the message is authentic.
-    let want = tag(&c, ciphertext, aad)?
-    if !hmac.equal(want, sealed[n..]) { return Err(aead.Error.Authentication) }
-    c.seek(1)
-    return convert(c.xor(ciphertext))
+    let mut m = mac_of(st, aad)
+    m.update(sealed[..n])
+    if !hmac.equal(finish(&m, aad.len(), n), sealed[n..]) { return Err(aead.Error.Authentication) }
+    let mut out = strbuf()
+    out.reserve(n)
+    crypt(st, sealed[..n], &out, &m, false)
+    return Ok(out.into_string())
 }
 
 /// Encrypts plaintext under a 32-byte key and a 12-byte nonce and
@@ -130,8 +184,7 @@ fn open_with(c: mut chacha20.Cipher, sealed: string, aad: string) -> Result[stri
 /// used for another message under the same key; it is too short to be
 /// drawn at random for many messages, for which there is `seal_x`.
 pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
-    let mut c = convert(chacha20.new(key, nonce, 1))?
-    return seal_with(&c, plaintext, aad)
+    return seal_with(state_of(key, nonce)?, plaintext, aad)
 }
 
 /// The plaintext of what `seal` returned, given the same key, nonce
@@ -140,22 +193,19 @@ pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -> Resul
 /// A forged tag is refused in time that does not depend on how many
 /// of its bytes are right.
 pub fn open(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
-    let mut c = convert(chacha20.new(key, nonce, 1))?
-    return open_with(&c, sealed, aad)
+    return open_with(state_of(key, nonce)?, sealed, aad)
 }
 
 /// `seal` for XChaCha20-Poly1305: a 32-byte key and a 24-byte nonce,
 /// which may be drawn at random for every message.
 pub fn seal_x(key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
-    let mut c = convert(chacha20.new_x(key, nonce, 1))?
-    return seal_with(&c, plaintext, aad)
+    return seal_with(state_of_x(key, nonce)?, plaintext, aad)
 }
 
 /// `open` for XChaCha20-Poly1305: the plaintext of what `seal_x`
 /// returned, or `Authentication`.
 pub fn open_x(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
-    let mut c = convert(chacha20.new_x(key, nonce, 1))?
-    return open_with(&c, sealed, aad)
+    return open_with(state_of_x(key, nonce)?, sealed, aad)
 }
 
 /// ChaCha20-Poly1305, with its 12-byte nonce, in the common shape of

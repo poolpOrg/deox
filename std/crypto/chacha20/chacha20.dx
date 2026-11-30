@@ -33,16 +33,23 @@
 //
 // The algorithm is additions, rotations and XORs of 32-bit words, so
 // its control flow and memory access depend on the lengths of its
-// inputs and never on the key or the data. The state and the keystream
-// are secrets, `Secret[u32]` in the rounds on one block and
-// `Simd[Secret[u32], 4]` in the rounds on four at once, so the checker
-// holds both to that: no branch on them, no table indexed by them, no
-// operation but a wrapping one, a rotation by a constant or a mask
-// (docs/secrets.md, "Secrets in vectors"). There are five `declassify`
-// calls: four where a byte or a word of the keystream is XORed into
-// the data and leaves as ciphertext, and where `hchacha20` returns its
-// subkey as a string. A Cipher held in a local is wiped where its
-// scope ends; the key, a string, is not.
+// inputs and never on the key or the data. The state and the
+// keystream are secrets, `Secret[u32]` in the rounds on one block
+// and `Simd[Secret[u32], 4]` in the rounds on four at once, so the
+// checker holds both to that: no branch on them, no table indexed by
+// them, no operation but a wrapping one, a rotation by a constant or
+// a mask (docs/secrets.md, "Secrets in vectors"). Whole blocks go
+// through std/crypto/internal/chacha, a group of up to sixteen at a
+// time: on amd64 sixteen at once in 512-bit registers or eight in
+// 256-bit ones where the CPU has them, then four at once. Those wide
+// kernels take public lanes, the state entering through a
+// `declassify`, and keep the promise by discipline and by the
+// `@ct_test`s. Here there are three `declassify` calls: two where a
+// byte of the scalar keystream is XORed into the data and leaves as
+// ciphertext, and where `hchacha20` returns its subkey as a string.
+// A Cipher held in a local is wiped where its scope ends; the key, a
+// string, is not.
+import "crypto/internal/chacha"
 import "encoding/binary"
 import "strings"
 
@@ -81,210 +88,6 @@ pub fn (e: Error) message() -> string {
 // The number of blocks one key and nonce give.
 let blocks: u64 = 1 << 32
 
-// The four bytes of s at `at` as a little-endian word.
-fn word(s: string, at: size) -> Secret[u32] {
-    return binary.u32_le(s, at)
-}
-
-// rounds runs the twenty rounds over a state in place: ten times the
-// quarter-round on the four columns and then on the four diagonals.
-// The state is held in locals and the quarter-round is written out,
-// since this is where all of the time goes.
-fn rounds(s: mut [16]Secret[u32]) {
-    let mut x0 = s[0]
-    let mut x1 = s[1]
-    let mut x2 = s[2]
-    let mut x3 = s[3]
-    let mut x4 = s[4]
-    let mut x5 = s[5]
-    let mut x6 = s[6]
-    let mut x7 = s[7]
-    let mut x8 = s[8]
-    let mut x9 = s[9]
-    let mut x10 = s[10]
-    let mut x11 = s[11]
-    let mut x12 = s[12]
-    let mut x13 = s[13]
-    let mut x14 = s[14]
-    let mut x15 = s[15]
-    for _ in 0..10 {
-        // The columns.
-        x0 = u32.wrapping_add(x0, x4)
-        x12 = x12 ^ x0
-        x12 = (x12 << 16) | (x12 >> 16)
-        x8 = u32.wrapping_add(x8, x12)
-        x4 = x4 ^ x8
-        x4 = (x4 << 12) | (x4 >> 20)
-        x0 = u32.wrapping_add(x0, x4)
-        x12 = x12 ^ x0
-        x12 = (x12 << 8) | (x12 >> 24)
-        x8 = u32.wrapping_add(x8, x12)
-        x4 = x4 ^ x8
-        x4 = (x4 << 7) | (x4 >> 25)
-        x1 = u32.wrapping_add(x1, x5)
-        x13 = x13 ^ x1
-        x13 = (x13 << 16) | (x13 >> 16)
-        x9 = u32.wrapping_add(x9, x13)
-        x5 = x5 ^ x9
-        x5 = (x5 << 12) | (x5 >> 20)
-        x1 = u32.wrapping_add(x1, x5)
-        x13 = x13 ^ x1
-        x13 = (x13 << 8) | (x13 >> 24)
-        x9 = u32.wrapping_add(x9, x13)
-        x5 = x5 ^ x9
-        x5 = (x5 << 7) | (x5 >> 25)
-        x2 = u32.wrapping_add(x2, x6)
-        x14 = x14 ^ x2
-        x14 = (x14 << 16) | (x14 >> 16)
-        x10 = u32.wrapping_add(x10, x14)
-        x6 = x6 ^ x10
-        x6 = (x6 << 12) | (x6 >> 20)
-        x2 = u32.wrapping_add(x2, x6)
-        x14 = x14 ^ x2
-        x14 = (x14 << 8) | (x14 >> 24)
-        x10 = u32.wrapping_add(x10, x14)
-        x6 = x6 ^ x10
-        x6 = (x6 << 7) | (x6 >> 25)
-        x3 = u32.wrapping_add(x3, x7)
-        x15 = x15 ^ x3
-        x15 = (x15 << 16) | (x15 >> 16)
-        x11 = u32.wrapping_add(x11, x15)
-        x7 = x7 ^ x11
-        x7 = (x7 << 12) | (x7 >> 20)
-        x3 = u32.wrapping_add(x3, x7)
-        x15 = x15 ^ x3
-        x15 = (x15 << 8) | (x15 >> 24)
-        x11 = u32.wrapping_add(x11, x15)
-        x7 = x7 ^ x11
-        x7 = (x7 << 7) | (x7 >> 25)
-        // The diagonals.
-        x0 = u32.wrapping_add(x0, x5)
-        x15 = x15 ^ x0
-        x15 = (x15 << 16) | (x15 >> 16)
-        x10 = u32.wrapping_add(x10, x15)
-        x5 = x5 ^ x10
-        x5 = (x5 << 12) | (x5 >> 20)
-        x0 = u32.wrapping_add(x0, x5)
-        x15 = x15 ^ x0
-        x15 = (x15 << 8) | (x15 >> 24)
-        x10 = u32.wrapping_add(x10, x15)
-        x5 = x5 ^ x10
-        x5 = (x5 << 7) | (x5 >> 25)
-        x1 = u32.wrapping_add(x1, x6)
-        x12 = x12 ^ x1
-        x12 = (x12 << 16) | (x12 >> 16)
-        x11 = u32.wrapping_add(x11, x12)
-        x6 = x6 ^ x11
-        x6 = (x6 << 12) | (x6 >> 20)
-        x1 = u32.wrapping_add(x1, x6)
-        x12 = x12 ^ x1
-        x12 = (x12 << 8) | (x12 >> 24)
-        x11 = u32.wrapping_add(x11, x12)
-        x6 = x6 ^ x11
-        x6 = (x6 << 7) | (x6 >> 25)
-        x2 = u32.wrapping_add(x2, x7)
-        x13 = x13 ^ x2
-        x13 = (x13 << 16) | (x13 >> 16)
-        x8 = u32.wrapping_add(x8, x13)
-        x7 = x7 ^ x8
-        x7 = (x7 << 12) | (x7 >> 20)
-        x2 = u32.wrapping_add(x2, x7)
-        x13 = x13 ^ x2
-        x13 = (x13 << 8) | (x13 >> 24)
-        x8 = u32.wrapping_add(x8, x13)
-        x7 = x7 ^ x8
-        x7 = (x7 << 7) | (x7 >> 25)
-        x3 = u32.wrapping_add(x3, x4)
-        x14 = x14 ^ x3
-        x14 = (x14 << 16) | (x14 >> 16)
-        x9 = u32.wrapping_add(x9, x14)
-        x4 = x4 ^ x9
-        x4 = (x4 << 12) | (x4 >> 20)
-        x3 = u32.wrapping_add(x3, x4)
-        x14 = x14 ^ x3
-        x14 = (x14 << 8) | (x14 >> 24)
-        x9 = u32.wrapping_add(x9, x14)
-        x4 = x4 ^ x9
-        x4 = (x4 << 7) | (x4 >> 25)
-    }
-    s[0] = x0
-    s[1] = x1
-    s[2] = x2
-    s[3] = x3
-    s[4] = x4
-    s[5] = x5
-    s[6] = x6
-    s[7] = x7
-    s[8] = x8
-    s[9] = x9
-    s[10] = x10
-    s[11] = x11
-    s[12] = x12
-    s[13] = x13
-    s[14] = x14
-    s[15] = x15
-}
-
-// The quarter-round on the words a, b, c and d of four states at
-// once, a state a lane.
-@inline fn quarter4(x: mut [16]Simd[Secret[u32], 4], a: size, b: size, c: size, d: size) {
-    x[a] = Simd[Secret[u32], 4].wrapping_add(x[a], x[b])
-    x[d] = x[d] ^ x[a]
-    x[d] = (x[d] << 16) | (x[d] >> 16)
-    x[c] = Simd[Secret[u32], 4].wrapping_add(x[c], x[d])
-    x[b] = x[b] ^ x[c]
-    x[b] = (x[b] << 12) | (x[b] >> 20)
-    x[a] = Simd[Secret[u32], 4].wrapping_add(x[a], x[b])
-    x[d] = x[d] ^ x[a]
-    x[d] = (x[d] << 8) | (x[d] >> 24)
-    x[c] = Simd[Secret[u32], 4].wrapping_add(x[c], x[d])
-    x[b] = x[b] ^ x[c]
-    x[b] = (x[b] << 7) | (x[b] >> 25)
-}
-
-// The keystream of four consecutive blocks from the state s, whose
-// counter word is the first block's: block k's word i is lane k of
-// out[i]. The twenty rounds run on the four states at once, the same
-// word of each in one vector, so that the text is the scalar rounds'
-// with a wider type (docs/simd.md, step 7).
-fn blocks4(s: [16]Secret[u32], out: mut [16]Simd[Secret[u32], 4]) {
-    let mut x = [16]Simd[Secret[u32], 4]{}
-    for i in 0..16 as size { x[i] = Simd[Secret[u32], 4].splat(s[i]) }
-    x[12] = Simd[Secret[u32], 4].wrapping_add(x[12], [0, 1, 2, 3] as Simd[u32, 4])
-    let start = x
-    for _ in 0..10 {
-        quarter4(&x, 0, 4, 8, 12)
-        quarter4(&x, 1, 5, 9, 13)
-        quarter4(&x, 2, 6, 10, 14)
-        quarter4(&x, 3, 7, 11, 15)
-        quarter4(&x, 0, 5, 10, 15)
-        quarter4(&x, 1, 6, 11, 12)
-        quarter4(&x, 2, 7, 8, 13)
-        quarter4(&x, 3, 4, 9, 14)
-    }
-    for i in 0..16 as size { out[i] = Simd[Secret[u32], 4].wrapping_add(x[i], start[i]) }
-}
-
-// The block function: the keystream block of a state, as sixteen
-// little-endian words. The state after the rounds is added to the
-// state before them, which is what makes the function one-way.
-fn block_words(s: [16]Secret[u32], out: mut [16]Secret[u32]) {
-    let mut x = s
-    rounds(&x)
-    for i in 0..16 as size { out[i] = u32.wrapping_add(x[i], s[i]) }
-}
-
-// The state for a key, a counter and a nonce of twelve bytes found at
-// `at` in `nonce`: "expand 32-byte k", the key, the counter, the nonce.
-fn state(key: string, counter: u32, nonce: string, at: size) -> [16]Secret[u32] {
-    return [
-        0x61707865,    0x3320646e,      0x79622d32,          0x6b206574,
-        word(key, 0),  word(key, 4),    word(key, 8),        word(key, 12),
-        word(key, 16), word(key, 20),   word(key, 24),       word(key, 28),
-        counter,       word(nonce, at), word(nonce, at + 4), word(nonce, at + 8),
-    ]
-}
-
 fn push_word(out: mut strbuf, w: Secret[u32]) {
     // The subkey leaves as a string, as the key came in.
     binary.push_u32_le(&out, declassify(w))
@@ -313,7 +116,7 @@ pub struct Cipher {
 pub fn new(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != nonce_size { return Err(NonceLength(got: nonce.len())) }
-    return Ok(Cipher{ st: state(key, 0, nonce, 0), next: counter as u64, ks: [16]Secret[u32]{}, used: block_size })
+    return Ok(Cipher{ st: chacha.state(key, 0, nonce, 0), next: counter as u64, ks: [16]Secret[u32]{}, used: block_size })
 }
 
 /// A cipher for XChaCha20: a 32-byte key and a 24-byte nonce, which is
@@ -327,7 +130,7 @@ pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] 
     let subkey = hchacha20(key, nonce[..16])?
     // The nonce of the inner cipher is four zero bytes and the last
     // eight bytes of the long one.
-    let mut st = state(subkey, 0, nonce, 12)
+    let mut st = chacha.state(subkey, 0, nonce, 12)
     st[13] = 0
     return Ok(Cipher{ st: st, next: counter as u64, ks: [16]Secret[u32]{}, used: block_size })
 }
@@ -363,8 +166,8 @@ pub fn block(key: string, nonce: string, counter: u32) -> Result[string, Error] 
 pub fn hchacha20(key: string, nonce: string) -> Result[string, Error] {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != 16 { return Err(NonceLength(got: nonce.len())) }
-    let mut s = state(key, binary.u32_le(nonce, 0), nonce, 4)
-    rounds(&s)
+    let mut s = chacha.state(key, binary.u32_le(nonce, 0), nonce, 4)
+    chacha.rounds(&s)
     // The first and the last row, without the addition of the state.
     let mut out = strbuf()
     for i in 0..4 as size { push_word(&out, s[i]) }
@@ -382,7 +185,7 @@ fn (c: Cipher) left() -> u64 {
 fn (c: mut Cipher) refill() {
     let mut s = c.st
     s[12] = u32.truncate(c.next)
-    block_words(s, &c.ks)
+    chacha.block_words(s, &c.ks)
     c.next += 1
     c.used = 0
 }
@@ -396,8 +199,9 @@ pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
     return c.xor_lanes(data, true)
 }
 
-// xor, with whole blocks four at a time when lanes holds, one at a
-// time when not: the tests hold the two to each other.
+// xor, with whole blocks through the kernels and four at a time when
+// lanes holds, one at a time when not: the tests hold the two to each
+// other.
 fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error] {
     let n = data.len()
     if n as u64 > c.left() { return Err(CounterOverflow) }
@@ -409,35 +213,18 @@ fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error]
         c.used += 1
         at += 1
     }
-    // Whole blocks, straight from data: four at a time while there
-    // are four, then one at a time. The counter of the fourth is at
-    // most the last block's, which left() has checked.
-    let mut s = c.st
-    let mut ks = [16]Secret[u32]{}
-    let mut ks4 = [16]Simd[Secret[u32], 4]{}
-    // A block of output is put together as sixteen word stores and
-    // appended in one piece.
-    let mut blk = [64]u8{}
+    // Whole blocks, straight from data, a group of up to sixteen at a
+    // time. The counter of the group's last block is at most the last
+    // block's, which left() has checked.
+    let mut blk = [1024]u8{}
     out.reserve(n - at)
-    while lanes && n - at >= 4 * block_size {
-        s[12] = u32.truncate(c.next)
-        blocks4(s, &ks4)
-        c.next += 4
-        for k in 0..4 as size {
-            let b = data[at..at + block_size]
-            for i in 0..16 as size { binary.put_u32_le(&blk[..], 4 * i, declassify(ks4[i][k] ^ binary.u32_le(b, 4 * i))) }
-            out.push_bytes(blk)
-            at += block_size
-        }
-    }
     while n - at >= block_size {
-        s[12] = u32.truncate(c.next)
-        block_words(s, &ks)
-        c.next += 1
-        let b = data[at..at + block_size]
-        for i in 0..16 as size { binary.put_u32_le(&blk[..], 4 * i, declassify(ks[i] ^ binary.u32_le(b, 4 * i))) }
-        out.push_bytes(blk)
-        at += block_size
+        let mut k = (n - at) / block_size
+        if k > 16 { k = 16 }
+        chacha.xor_group(c.st, c.next, data, at, k, &blk[..], lanes)
+        c.next += k as u64
+        out.push_bytes(blk[..block_size * k])
+        at += block_size * k
     }
     if at < n {
         c.refill()

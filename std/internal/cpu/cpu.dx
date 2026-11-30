@@ -59,3 +59,9 @@
 /// encodings (F, BW, VL), and the zmm state saved by the system, on
 /// amd64.
 @nopanic @noblock @builtin pub fn avx512() -> bool
+
+/// Whether the CPU has 256-bit integer lanes: AVX2 with the ymm state
+/// saved by the system, on amd64, for the kernels written over
+/// `Simd[u32, 8]` and its kin. Every CPU with vaes(), vclmul() or
+/// avx512() has it.
+@nopanic @noblock @builtin pub fn avx2() -> bool

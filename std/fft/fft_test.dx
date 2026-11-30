@@ -1,0 +1,401 @@
+// The transforms against NumPy, and their identities.
+//
+// testdata/fft.txt is what scripts/fftref.py writes from NumPy's
+// numpy.fft in long double, which is the truth to the last bit of a
+// double, for inputs from the LCG below that both compute. An error is
+// measured as scripts/fftref.py measures NumPy's own: the largest error
+// of an output over ε·rms·max(1, log₂ n), where rms is the root mean
+// square of the output's size (‖x‖₂ for a forward transform) and ε is
+// 2^−53 for f64 and 2^−24 for f32.
+
+import "math"
+import "math/complex"
+import "strings"
+
+@embed("testdata/fft.txt") let vectors: string
+
+// Knuth's MMIX LCG, as scripts/fftref.py's Lcg: each number the top 53
+// bits of the state as a double in [−1, 1).
+struct Lcg {
+    s: u64
+}
+
+fn lcg(n: size, kind: u64) -> Lcg {
+    return Lcg{ s: u64.wrapping_add(u64.wrapping_mul(n as u64, 4), kind) }
+}
+
+fn (g: mut Lcg) next() -> f64 {
+    g.s = u64.wrapping_add(u64.wrapping_mul(g.s, 6364136223846793005), 1442695040888963407)
+    return (g.s >> 11) as f64 / 4503599627370496.0 - 1.0
+}
+
+fn complexes(n: size, kind: u64) -> List[complex.Complex[f64]] {
+    let mut g = lcg(n, kind)
+    let mut out = List[complex.Complex[f64]].with_capacity(n)
+    for _ in 0..n {
+        let re = g.next()
+        out.push(complex.of(re, g.next()))
+    }
+    return out
+}
+
+fn reals(n: size, kind: u64) -> List[f64] {
+    let mut g = lcg(n, kind)
+    let mut out = List[f64].with_capacity(n)
+    for _ in 0..n { out.push(g.next()) }
+    return out
+}
+
+fn number(s: string) -> f64 {
+    match strings.parse_float(s) {
+        Some(x) => return x
+        None    => panic(f"not a number: {s}")
+    }
+}
+
+fn int_of(s: string) -> size {
+    return number(s) as size
+}
+
+fn norm2(xs: []complex.Complex[f64]) -> f64 {
+    let mut s = 0.0
+    for i in 0..xs.len() { s += xs[i].re * xs[i].re + xs[i].im * xs[i].im }
+    return math.sqrt(s)
+}
+
+fn rms_real(xs: []f64) -> f64 {
+    let mut s = 0.0
+    for i in 0..xs.len() { s += xs[i] * xs[i] }
+    return math.sqrt(s / xs.len() as f64)
+}
+
+fn logn(n: size) -> f64 {
+    return math.fmax(1.0, math.log2(n as f64))
+}
+
+fn dist(a: complex.Complex[f64], b: complex.Complex[f64]) -> f64 {
+    let dr = a.re - b.re
+    let di = a.im - b.im
+    return math.sqrt(dr * dr + di * di)
+}
+
+let eps64 = 1.1102230246251565e-16
+let eps32 = 5.960464477539063e-08
+
+// The bounds of the error, in the units above: what the transforms
+// reach on these inputs, with room. Bluestein's lengths go through
+// three transforms and a chirp, and have their own.
+let bound_radix = 3.0
+let bound_bluestein = 3.0
+
+fn bound(n: size) -> f64 {
+    return if Plan[f64].new(n).blue { bound_bluestein } else { bound_radix }
+}
+
+fn lines_of(kind: string) -> List[List[string]] {
+    let mut out = List[List[string]]()
+    for line in strings.lines(vectors) {
+        let words = strings.split(line, " ")
+        if words.len() > 0 && words[0] == kind { out.push(words) }
+    }
+    return out
+}
+
+@test fn complex_against_numpy() {
+    let mut worst_radix = 0.0
+    let mut worst_blue = 0.0
+    let mut cases = 0
+    for w in lines_of("c") {
+        let n = int_of(w[1])
+        let xs = complexes(n, 0)
+        let ys = forward(xs[..])
+        let scale = eps64 * norm2(xs[..]) * logn(n)
+        let mut worst = 0.0
+        let mut i: size = 2
+        while i < w.len() {
+            let k = int_of(w[i])
+            let want = complex.of(number(w[i + 1]), number(w[i + 2]))
+            worst = math.fmax(worst, dist(ys[k], want) / scale)
+            i += 3
+        }
+        let b = bound(n)
+        assert(worst <= b, f"fft of {n}: an error of {worst} over the bound {b}")
+        if Plan[f64].new(n).blue { worst_blue = math.fmax(worst_blue, worst) } else { worst_radix = math.fmax(worst_radix, worst) }
+        cases += 1
+    }
+    assert(cases > 150, f"only {cases} lengths in testdata/fft.txt")
+    print(f"complex: {cases} lengths, worst {worst_radix} (mixed radix), {worst_blue} (Bluestein)")
+}
+
+@test fn real_against_numpy() {
+    let mut worst_all = 0.0
+    for w in lines_of("r") {
+        let n = int_of(w[1])
+        let xs = reals(n, 1)
+        let ys = forward_real(xs[..])
+        assert(ys.len() == n / 2 + 1, f"rfft of {n}: {ys.len()} bins")
+        let scale = eps64 * rms_real(xs[..]) * math.sqrt(n as f64) * logn(n)
+        let mut worst = 0.0
+        let mut i: size = 2
+        while i < w.len() {
+            let k = int_of(w[i])
+            let want = complex.of(number(w[i + 1]), number(w[i + 2]))
+            worst = math.fmax(worst, dist(ys[k], want) / scale)
+            i += 3
+        }
+        let b = if n % 2 == 0 { bound(n / 2) } else { bound(n) }
+        assert(worst <= b, f"rfft of {n}: an error of {worst} over the bound {b}")
+        worst_all = math.fmax(worst_all, worst)
+    }
+    print(f"real: worst {worst_all}")
+}
+
+@test fn real_inverse_against_numpy() {
+    let mut worst_all = 0.0
+    for w in lines_of("i") {
+        let n = int_of(w[1])
+        let bins = complexes(n / 2 + 1, 2)
+        let xs = inverse_real(bins[..], n)
+        assert(xs.len() == n, f"irfft to {n}: {xs.len()} values")
+        let scale = eps64 * rms_real(xs[..]) * logn(n)
+        let mut worst = 0.0
+        let mut i: size = 2
+        while i < w.len() {
+            let j = int_of(w[i])
+            worst = math.fmax(worst, math.abs(xs[j] - number(w[i + 1])) / scale)
+            i += 2
+        }
+        let b = if n % 2 == 0 { bound(n / 2) } else { bound(n) }
+        assert(worst <= 2.0 * b, f"irfft to {n}: an error of {worst} over the bound {2.0 * b}")
+        worst_all = math.fmax(worst_all, worst)
+    }
+    print(f"real inverse: worst {worst_all}")
+}
+
+@test fn freqs_against_numpy() {
+    for kind in ["f", "q"] {
+        for w in lines_of(kind) {
+            let n = int_of(w[1])
+            let d = number(w[2])
+            let fs = if kind == "f" { freqs(n, d) } else { real_freqs(n, d) }
+            assert(fs.len() == (if kind == "f" { n } else { n / 2 + 1 }), f"{kind} {n}: {fs.len()} frequencies")
+            let mut i: size = 3
+            while i < w.len() {
+                let k = int_of(w[i])
+                assert(fs[k] == number(w[i + 1]), f"{kind} {n} {d}: bin {k} is {fs[k]}, NumPy's {w[i + 1]}")
+                i += 2
+            }
+        }
+    }
+}
+
+@test fn convolve_against_numpy() {
+    for w in lines_of("v") {
+        let na = int_of(w[1])
+        let nb = int_of(w[2])
+        let mut g = lcg(na * 1000 + nb, 3)
+        let mut a = List[f64]()
+        for _ in 0..na { a.push(g.next()) }
+        let mut b = List[f64]()
+        for _ in 0..nb { b.push(g.next()) }
+        let c = convolve(a[..], b[..])
+        assert(c.len() == na + nb - 1, f"convolve {na} {nb}: {c.len()} values")
+        // Each value is a sum of at most min(na, nb) products of numbers
+        // under 1, computed through transforms of good_size(na + nb − 1).
+        let n = good_size(na + nb - 1)
+        let scale = eps64 * rms_real(a[..]) * rms_real(b[..]) * math.sqrt(n as f64) * logn(n)
+        let mut i: size = 3
+        while i < w.len() {
+            let k = int_of(w[i])
+            let err = math.abs(c[k] - number(w[i + 1])) / scale
+            assert(err <= 4.0 * bound_radix, f"convolve {na} {nb}: value {k} is {c[k]}, NumPy's {w[i + 1]}")
+            i += 2
+        }
+    }
+}
+
+// f32 against this package's own f64 transform of the same inputs,
+// whose error is 2^−29 of f32's.
+@test fn single_precision() {
+    let mut worst = 0.0
+    for n in (1 as size)..300 {
+        let xs = complexes(n, 0)
+        let mut x32 = List[complex.Complex[f32]]()
+        let mut x64 = List[complex.Complex[f64]]()
+        for x in xs {
+            let r = x.re as f32
+            let m = x.im as f32
+            x32.push(complex.of(r, m))
+            x64.push(complex.of(r as f64, m as f64))
+        }
+        let y32 = forward(x32[..])
+        let y64 = forward(x64[..])
+        let scale = eps32 * norm2(x64[..]) * logn(n)
+        for k in 0..n {
+            let y = complex.of(y32[k].re as f64, y32[k].im as f64)
+            worst = math.fmax(worst, dist(y, y64[k]) / scale)
+        }
+    }
+    assert(worst <= bound_bluestein, f"f32: an error of {worst}")
+    print(f"f32: worst {worst}")
+}
+
+@test fn round_trips() {
+    let mut worst = 0.0
+    let mut lengths = List[size]()
+    for n in (1 as size)..513 { lengths.push(n) }
+    for n in [1000, 1009, 4096, 65537] { lengths.push(n as size) }
+    for n in lengths {
+        let xs = complexes(n, 0)
+        let back = inverse(forward(xs[..])[..])
+        let scale = eps64 * norm2(xs[..]) / math.sqrt(n as f64) * logn(n)
+        for k in 0..n { worst = math.fmax(worst, dist(back[k], xs[k]) / scale) }
+        let rs = reals(n, 1)
+        let rback = inverse_real(forward_real(rs[..])[..], n)
+        let rscale = eps64 * rms_real(rs[..]) * logn(n)
+        for k in 0..n { worst = math.fmax(worst, math.abs(rback[k] - rs[k]) / rscale) }
+    }
+    assert(worst <= 2.0 * bound_bluestein, f"a round trip off by {worst}")
+    print(f"round trips: worst {worst}")
+}
+
+// Σ|y|² = n·Σ|x|², and the inverse is exactly the conjugate of the
+// forward transform of the conjugate.
+@test fn identities() {
+    for n in (1 as size)..260 {
+        let xs = complexes(n, 0)
+        let ys = forward(xs[..])
+        let ex = norm2(xs[..])
+        let ey = norm2(ys[..])
+        let rel = math.abs(ey * ey - n as f64 * ex * ex) / (n as f64 * ex * ex)
+        assert(rel <= 4.0 * bound_bluestein * eps64 * logn(n), f"Parseval at {n}: {rel}")
+        let mut cs = List[complex.Complex[f64]]()
+        for x in xs { cs.push(x.conj()) }
+        let fc = forward(cs[..])
+        let inv = inverse_norm(xs[..], Norm.Forward)
+        for k in 0..n {
+            assert(inv[k] == fc[k].conj(), f"inverse at {n}, bin {k}: {inv[k]} and {fc[k].conj()}")
+        }
+    }
+}
+
+// An impulse at j0 has the spectrum e^(−2πi·j0·k/n), whose every value
+// is a twiddle; a tone at k0 has n at k0 and nothing elsewhere.
+@test fn impulses_and_tones() {
+    for n in (1 as size)..200 {
+        let j0 = (n * 7 / 11) % n
+        let mut xs = List[complex.Complex[f64]].filled(n, complex.of(0.0, 0.0))
+        xs[j0] = complex.of(1.0, 0.0)
+        let ys = forward(xs[..])
+        for k in 0..n {
+            let want = root((j0 * k % n) as u64, n as u64)
+            assert(dist(ys[k], want) <= 4.0 * eps64 * logn(n), f"an impulse at {j0} of {n}: bin {k} is {ys[k]}, not {want}")
+        }
+        let k0 = (n * 3 / 7) % n
+        let mut tone = List[complex.Complex[f64]]()
+        for j in 0..n { tone.push(root(((n - k0 * j % n) % n) as u64, n as u64)) }
+        let ts = forward(tone[..])
+        for k in 0..n {
+            let want = if k == k0 { n as f64 } else { 0.0 }
+            assert(dist(ts[k], complex.of(want, 0.0)) <= 8.0 * eps64 * n as f64 * logn(n), f"a tone at {k0} of {n}: bin {k} is {ts[k]}")
+        }
+    }
+}
+
+@test fn twiddles() {
+    // The points on the axes and at the diagonals.
+    assert(root(0, 8) == complex.of(1.0, 0.0) && root(2, 8) == complex.of(0.0, -1.0), "1 and −i")
+    assert(root(4, 8) == complex.of(-1.0, 0.0) && root(6, 8) == complex.of(0.0, 1.0), "−1 and i")
+    let d = root(1, 8)
+    assert(d.re == 0.7071067811865476 && d.im == -0.7071067811865476, f"e^(−iπ/4) is {d}")
+    // Every one against math's sin and cos, within an ulp of theirs and
+    // of the rounding of their argument, which grows with it.
+    for n in [3 as size, 5, 7, 12, 100, 1009, 65536] {
+        for k in 0..n {
+            let w = root(k as u64, n as u64)
+            let a = 2.0 * math.pi * k as f64 / n as f64
+            let m = complex.of(math.cos(a), -math.sin(a))
+            assert(dist(w, m) <= (4.0 + 2.0 * a) * eps64, f"twiddle {k} of {n}: {w.re} {w.im}, math's {m.re} {m.im}")
+        }
+    }
+}
+
+@test fn norms_and_plans() {
+    let xs = complexes(12, 0)
+    let ys = forward(xs[..])
+    let o = forward_norm(xs[..], Norm.Ortho)
+    let f = forward_norm(xs[..], Norm.Forward)
+    let s = 1.0 / math.sqrt(12.0)
+    for k in (0 as size)..12 {
+        assert(o[k] == complex.of(ys[k].re * s, ys[k].im * s), "ortho is the transform times 1/√n")
+        assert(f[k] == complex.of(ys[k].re * (1.0 / 12.0), ys[k].im * (1.0 / 12.0)), "forward is the transform times 1/n")
+    }
+    let back = inverse_norm(o[..], Norm.Ortho)
+    for k in (0 as size)..12 { assert(dist(back[k], xs[k]) < 1.0e-15, "ortho round trip") }
+    // A plan used twice, with a scratch of its own, gives the free
+    // function's bits.
+    let p = Plan[f64].new(12)
+    assert(p.len() == 12 && p.scratch_len() == 24, "a plan of 12")
+    let mut scratch = List[complex.Complex[f64]].filled(p.scratch_len(), complex.of(0.0, 0.0))
+    for _ in 0..2 {
+        let mut buf = xs.copy()
+        p.forward_with(&buf[..], &scratch[..])
+        for k in (0 as size)..12 { assert(buf[k] == ys[k], "a plan, reused") }
+    }
+    let rp = RealPlan[f64].new(9).normalized(Norm.Ortho)
+    assert(rp.len() == 9 && rp.bins() == 5, "a real plan of 9")
+    let rs = reals(9, 1)
+    let mut bins = List[complex.Complex[f64]].filled(5, complex.of(0.0, 0.0))
+    rp.forward(rs[..], &bins[..])
+    let mut out = List[f64].filled(9, 0.0)
+    rp.inverse(bins[..], &out[..])
+    for j in (0 as size)..9 { assert(math.abs(out[j] - rs[j]) < 1.0e-15, "ortho real round trip") }
+}
+
+@test fn ignored_imaginary_parts() {
+    // NumPy ignores the imaginary parts of bin 0 and of bin n/2.
+    for n in [8 as size, 9] {
+        let mut bins = complexes(n / 2 + 1, 2)
+        let plain = inverse_real(bins[..], n)
+        bins[0] = complex.of(bins[0].re, 5.0)
+        if n % 2 == 0 { bins[n / 2] = complex.of(bins[n / 2].re, -3.0) }
+        let other = inverse_real(bins[..], n)
+        for j in 0..n { assert(plain[j] == other[j], f"irfft to {n}: value {j}") }
+    }
+}
+
+@test fn helpers() {
+    let xs = [0, 1, 2, 3, 4]
+    let s = shift(xs[..])
+    assert(s[0] == 3 && s[1] == 4 && s[2] == 0 && s[4] == 2, "fftshift of 5")
+    let u = unshift(s[..])
+    for i in (0 as size)..5 { assert(u[i] == xs[i], "ifftshift undoes fftshift") }
+    let e = shift([0, 1, 2, 3][..])
+    assert(e[0] == 2 && e[3] == 1, "fftshift of 4")
+    assert(good_size(1) == 1 && good_size(7) == 8 && good_size(11) == 12 && good_size(1001) == 1024 && good_size(1025) == 1080, "good sizes")
+    assert(radices(240).len() == 4 && radices(1).len() == 0 && radices(1009).len() == 1, "radices")
+}
+
+// The bits of transforms of every kind, as one FNV-1a hash: the same on
+// every target and under both backends, since the twiddles are this
+// package's and the operations and their order are fixed.
+@test fn same_bits_everywhere() {
+    let mut h: u64 = 14695981039346656037
+    let mut lengths = List[size]()
+    for n in (1 as size)..65 { lengths.push(n) }
+    for n in [127, 1000, 1009, 4096, 6000] { lengths.push(n as size) }
+    for n in lengths {
+        let ys = forward(complexes(n, 0)[..])
+        let rs = forward_real(reals(n, 1)[..])
+        let back = inverse_real(rs[..], n)
+        let mut words = List[u64]()
+        for y in ys { words.push(f64.to_bits(y.re)); words.push(f64.to_bits(y.im)) }
+        for y in rs { words.push(f64.to_bits(y.re)); words.push(f64.to_bits(y.im)) }
+        for x in back { words.push(f64.to_bits(x)) }
+        for w in words {
+            h = u64.wrapping_mul(h ^ w, 1099511628211)
+        }
+    }
+    print(f"bits: {h}")
+    assert(h == 6846298700391229321, f"the transforms' bits hash to {h}")
+}

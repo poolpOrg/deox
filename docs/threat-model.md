@@ -189,9 +189,13 @@ By promise, the timing tests in the table. Beyond them, by kind:
 
 ## The known gaps
 
-- **Scalars on the stack.** The wipe clears aggregates, not scalars:
-  a spilled register can stay in a frame below the caller after a
-  function returns (docs/secrets.md, "Scalars and the stack").
+- **The scrub's reach.** A function that holds secrets has its stack
+  zeroed when it returns to one that holds none (docs/secrets.md,
+  step 11), down to 1 KiB under the deepest frame of a function that
+  holds secrets. A function that holds none, called from one that
+  does, and deeper than that, keeps in its frame what it saved of its
+  caller's registers. A task that parks inside such a function and
+  wakes on another thread is scrubbed by a fixed 16 KiB.
 - **One machine.** The timing figures of docs/assurance.md, step 6,
   are from one desktop with one backend. GitHub's shared runners are
   too noisy for `-ct`, and no quiet runner runs it.

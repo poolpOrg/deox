@@ -13,6 +13,176 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-30, crypto: AES-GCM in registers
+
+#535 step 3 (docs/hwcrypto.md, step 12): AES-GCM's stitched kernels
+reduce GHASH in vector registers and keep their blocks in locals; `open`
+is one pass; a four-block kernel on AES-NI and PCLMULQDQ does the rest
+of a message, its lengths block and its tag; `seal` and `open` make
+one allocation, of the result's size. Two runtime fixes ride along:
+a strbuf reserved for its whole result is given exactly that, and
+`into_string` keeps up to 63 bytes of slack rather than calling
+realloc. SHA-256's SHA-NI kernel also loads its words in place.
+
+AMD Ryzen AI Max+ 395, Linux 7.2, gcc 16.2, OpenSSL 3.6.5. Before
+(chacha-simd at b13e887a, with main) and after were timed in the
+same run, best of 5 at 300 ms each; the load average was 4.5 at the
+start and 5.9 at the end:
+
+| algorithm | size | OpenSSL (MB/s) | C before | C after | LLVM before | LLVM after | OpenSSL / C after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| AES-128-GCM seal | 64 B | 869.4 | 154.4 | 571.6 | 125.0 | 415.7 | 1.5× |
+| AES-128-GCM seal | 1 KiB | 8,288.8 | 1,691.7 | 5,967.6 | 1,792.6 | 4,714.4 | 1.4× |
+| AES-128-GCM seal | 16 KiB | 26,459.0 | 8,805.2 | 16,738.5 | 9,625.1 | 14,912.0 | 1.6× |
+| AES-128-GCM seal | 1 MiB | 30,166.8 | 5,536.4 | 18,437.1 | 9,298.8 | 16,697.4 | 1.6× |
+| AES-256-GCM seal | 64 B | 842.0 | 149.8 | 535.7 | 122.7 | 407.5 | 1.6× |
+| AES-256-GCM seal | 1 KiB | 7,764.4 | 1,616.2 | 5,825.0 | 1,765.6 | 4,583.6 | 1.3× |
+| AES-256-GCM seal | 16 KiB | 23,633.9 | 8,262.2 | 14,864.7 | 9,555.8 | 13,480.0 | 1.6× |
+| AES-256-GCM seal | 1 MiB | 26,575.3 | 5,280.4 | 16,344.5 | 5,681.6 | 14,730.8 | 1.6× |
+| AES-128-GCM-SIV seal | 64 B | 130.5 | 58.3 | 79.9 | 78.0 | 122.2 | 1.6× |
+| AES-128-GCM-SIV seal | 1 KiB | 535.5 | 819.0 | 1,071.6 | 1,066.2 | 1,451.7 | 0.5× |
+| AES-128-GCM-SIV seal | 16 KiB | 669.0 | 6,676.4 | 8,017.6 | 7,819.7 | 9,315.7 | 0.1× |
+| AES-128-GCM-SIV seal | 1 MiB | 679.5 | 10,607.1 | 13,171.9 | 5,075.0 | 13,959.2 | 0.1× |
+| AES-256-GCM-SIV seal | 64 B | 115.3 | 49.9 | 66.6 | 64.7 | 103.2 | 1.7× |
+| AES-256-GCM-SIV seal | 1 KiB | 478.9 | 713.8 | 911.8 | 897.5 | 1,280.9 | 0.5× |
+| AES-256-GCM-SIV seal | 16 KiB | 594.8 | 6,060.4 | 7,093.1 | 6,902.9 | 8,493.3 | 0.1× |
+| AES-256-GCM-SIV seal | 1 MiB | 602.0 | 10,251.0 | 12,198.2 | 4,894.4 | 13,066.9 | 0.0× |
+| SHA-256 | 64 B | 576.2 | 319.1 | 405.1 | 294.3 | 395.7 | 1.4× |
+| SHA-256 | 1 KiB | 2,080.1 | 1,581.2 | 1,808.0 | 1,109.9 | 1,780.3 | 1.2× |
+| SHA-256 | 16 KiB | 2,478.2 | 2,116.2 | 2,297.4 | 1,365.8 | 2,308.2 | 1.1× |
+| SHA-256 | 1 MiB | 2,503.2 | 2,160.3 | 2,322.4 | 1,371.1 | 2,317.7 | 1.1× |
+
+`bench/crypto/run.py --runs 5 --ms 300` then gave the same figures
+within a few per cent (load 6 to 10), every output agreeing with
+OpenSSL's, and ChaCha20-Poly1305 at 1 MiB 4.1 GB/s under gcc and 4.3
+under LLVM, from step 2's 2.9 and 3.1, and 172 MB/s at 64 B, from 136:
+the runtime's two fixes. Its other rows are within noise of the
+sections below.
+
+Why each gain, from `perf record -e cycles:u` and `perf stat`:
+
+- **The 1 MiB fall, under both backends, and GCM-SIV's under LLVM.**
+  A strbuf's reserve rounded up to a power of two, so the result of a
+  1 MiB seal, 1 MiB and 16 bytes, took a 2 MiB block. glibc serves a
+  block above its mmap threshold with a fresh mapping, and the
+  threshold, which rises to the size of the last mapped block freed,
+  stayed below 2 MiB: every seal mapped its result anew and faulted in
+  each of its 256 pages, 1.3 million faults a second. With
+  `GLIBC_TUNABLES` pinning both thresholds the same binary ran at 12
+  GB/s. The reserve now gives what is asked when that is more than
+  double, and the faults are gone (about 1,000 a second, the input's).
+  GCM-SIV held two 1 MiB blocks, its ciphertext and `+ t`, and the
+  order the two backends free them decided whether glibc mapped afresh:
+  it faulted under LLVM only. It now writes ciphertext and tag into
+  one result. The LLVM before figure for AES-128-GCM at 1 MiB, 9.3
+  GB/s, is that effect too: it fell to 5.4 to 5.8 in other runs of
+  the same binary.
+- **The stitched kernel, 16 KiB.** Half of `seal512`'s time was one
+  stall: the 512-bit GHASH products were stored to the stack and read
+  back eight bytes at a time for the scalar reduction, a load that a
+  64-byte store does not forward. The lanes now fold by shuffles and
+  reduce on `Simd[u64, 2]`, written in each kernel, since a `@cpu`
+  function cannot be `@inline` and gcc does not inline a helper of
+  another target: 8.8 to 10.1 GB/s. Keeping the blocks and ciphertext
+  in locals, the rounds that carry a product written out, and one
+  byte shuffle per word swap: 11.9. The rest is the next item.
+- **Per message, 64 B to 1 KiB.** A 64-byte seal made seven
+  allocations, among them the counter block and the tag as strings,
+  `zero_block + plaintext`, aes.ctr's result and `ciphertext + tag`,
+  and realloc, malloc and `convert` were half its profile. `gcm128`
+  now encrypts the tag's mask with the first turn, folds the lengths
+  and appends the tag to the one result. `aes` now compiles with SSSE3
+  and SSE4.1: without them gcc wrote `gcm128`'s byte shuffles a byte at
+  a time, 1,306 instructions where 546 do. 150 to 570 MB/s.
+- **SHA-256 under LLVM, 1.37 to 2.32 GB/s.** `load4`, sixteen byte
+  loads, is not `@cpu`, so the LLVM backend compiled it into the other
+  unit, behind a wrapper of its own: two fifths of the profile, four
+  calls a block. `blocks_ni` now loads each four words with one load
+  and a byte shuffle. At 64 B under both backends, skipping
+  `into_string`'s shrinking realloc of the digest's 64-byte block is
+  319 to 405.
+
+What is left, 1.3 to 1.6×:
+- The stitched kernel still appends through a 1 KiB stack buffer;
+  dropping the appends altogether (wrong output, an upper bound) was
+  within the noise of a loaded machine, a few per cent at most.
+  Writing into the result in place would need a new, unsafe strbuf API.
+- OpenSSL's kernel unrolls all the rounds and keeps the counter in a
+  byte-swapped form that needs no shuffle a group; ours loops over the
+  rounds past the first four and swaps the counter blocks each group.
+- Under LLVM the kernels are 10 to 20% behind gcc's, not looked into.
+- `aesgcm.new` is 1.9 µs, 1.1 of it `aes.new`'s bitsliced schedule,
+  which a cipher on the instructions does not use: a one-shot
+  `aesgcm.seal(key, ...)` pays it each message.
+
+## 2026-11-30, crypto: ChaCha20-Poly1305 on SIMD
+
+#535 step 2 (docs/hwcrypto.md, step 11). The changes, by part:
+
+- **ChaCha20.** It now runs sixteen blocks at once in 512-bit
+  registers (`avx512`) and eight in 256-bit ones (the new `avx2`
+  feature), in std/crypto/internal/chacha.
+- **Poly1305.** The scalar code moved from 44-bit limbs to 64-bit words
+  with 128-bit products. Kernels now take four blocks at once on AVX2
+  and eight on AVX-512, in 26-bit limbs, through the new
+  `cpu.mul32_256` and `cpu.mul32_512` (VPMULUDQ).
+- **Seal.** It is one pass over the message, a group of up to sixteen
+  blocks at a time through a 1 KiB buffer: the keystream is never a
+  string of its own, the ciphertext is not read twice, and it is not
+  copied to append the tag.
+
+The tests:
+- Seal and open still agree with OpenSSL's bytes and with RFC 8439's
+  and Wycheproof's vectors.
+- Every kernel is held to the scalar code by paths tests and fuzz
+  targets, under `DEOX_CPU=-avx512`, `-avx512,-avx2` and `none` too.
+
+Measured on the same machine before and after, each the best of five
+runs of 300 ms: the binaries built from #538's head and this branch's,
+run in turn. AMD Ryzen AI Max+ 395, Linux 7.2, gcc 16.2, OpenSSL 3.6.5,
+load average 1.3 at the start and the end.
+
+| ChaCha20-Poly1305 seal | OpenSSL (MB/s) | C before | C after | LLVM before | LLVM after | OpenSSL / C after |
+|---|---:|---:|---:|---:|---:|---:|
+| 64 B | 210.7 | 85.9 | 135.9 | 89.0 | 149.0 | 1.6× |
+| 1 KiB | 2,685.3 | 466.7 | 1,580.7 | 589.8 | 1,724.3 | 1.7× |
+| 16 KiB | 5,734.9 | 653.6 | 3,818.6 | 885.4 | 4,014.5 | 1.5× |
+| 1 MiB | 6,170.0 | 667.9 | 2,913.5 | 821.3 | 3,079.8 | 2.1× |
+
+From 9.3× behind at 1 MiB and 8.8× at 16 KiB, it is now 1.5 to
+2.1×. Under `DEOX_CPU=-avx512`, the AVX2 kernels seal 16 KiB at
+1.9 GB/s (1 KiB at 1.1). Under `-avx512,-avx2`, `blocks4` and the
+scalar Poly1305 alone, it is 1.0 GB/s (0.7 at 1 KiB). The scalar
+Poly1305 on 64-bit words and the one-pass seal are what make that 1.5
+times the old code.
+
+What is left, from `perf` and `openssl speed`:
+- **Poly1305.** OpenSSL's ChaCha20 alone is 8.7 GB/s at 16 KiB, and
+  with Poly1305 6.2, which puts its Poly1305 near 22 GB/s, on AVX-512
+  IFMA (VPMADD52LUQ). Ours is about 9 GB/s on VPMULUDQ, and it is
+  the larger share of the gap. IFMA would be one more feature and two
+  intrinsics.
+- **ChaCha20.** `blocks16` is a clean loop of register operations at
+  about 6.7 GB/s. On this core a 512-bit operation is issued as two
+  halves, so it is no faster than eight blocks twice.
+- **1 MiB.** The fall from 16 KiB is the result string: a strbuf's
+  reserve rounds to a power of two, so 1 MiB and 16 bytes takes 2 MiB,
+  first touched page by page (some 980,000 page faults a run), and
+  `into_string` gives the excess back. OpenSSL writes into the
+  caller's buffer. That is the runtime's, and it is AES-GCM's 1 MiB
+  question too (step 3).
+- **64 B and 1 KiB.** The work per message remains: Poly1305's key from
+  a scalar block, its string, and the tag's.
+
+`deox test -ct` passes the new long `@ct_test`s (|t| at most 2).
+Poly1305's `a_long_sum_takes_the_same_time` first gave |t| = 5.0
+through the vector kernel, every run, against 0.2 under
+`DEOX_CPU=-avx2`; read here as power and frequency, it was not.
+TestCtValgrind in CI found branches on the limbs: they leave `Secret`
+at a `declassify`, and a checked `+=`, `5 * r` and an integer
+`reduce_sum` each test for overflow with a branch. Those are wrapping
+now, and the test gives 0.1.
+
 ## 2026-11-30, crypto: everything OpenSSL also has
 
 #535 step 1: `bench/crypto/run.py` now also seals ChaCha20-Poly1305,
