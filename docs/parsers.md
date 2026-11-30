@@ -6,6 +6,8 @@ into a parser without a second language in the build and without
 macros, and to say once, with the cases, what deoxlang offers in
 macros' place.
 
+Issue: [#76](https://github.com/poolpOrg/deox/issues/76).
+
 ## Why
 
 The website lists the gap for language and tool builders and for
