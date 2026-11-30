@@ -3182,6 +3182,7 @@ with the first sentence of its documentation:
 - `crypto/aead`: The common shape of authenticated encryption with associated data: the errors every AEAD in the library reports, and a value that holds one algorithm, so that a program can pick one at run time.
 - `crypto/aes`: AES (FIPS 197) with keys of 128, 192 and 256 bits, in constant time, and the two unauthenticated modes that existing formats still ask for: CTR and CBC.
 - `crypto/aesgcm`: AES-GCM (NIST SP 800-38D): authenticated encryption with associated data under an AES key of 128, 192 or 256 bits and a 96-bit nonce.
+- `crypto/aesgcmsiv`: AES-GCM-SIV (RFC 8452): authenticated encryption with associated data that resists the misuse of a nonce, under an AES key of 128 or 256 bits and a 96-bit nonce.
 - `crypto/aeskw`: AES key wrap (RFC 3394) and AES key wrap with padding (RFC 5649): a key, or any short secret, encrypted and authenticated under a key-encryption key, deterministically, with no nonce.
 - `crypto/argon2`: Argon2 (RFC 9106), version 1.3: the memory-hard function for hashing passwords and deriving keys from them, in its three kinds: Argon2id, Argon2i and Argon2d.
 - `crypto/bcrypt`: bcrypt: the password hash of OpenBSD, in its `$2b$` form, for the user tables that already hold it.
