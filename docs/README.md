@@ -61,7 +61,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [The front end in deox](front-end-in-deox.md) | [#474](https://github.com/poolpOrg/deox/issues/474) | built. | 4 of 4 |
 | [A game framework through the FFI](games.md) | [#80](https://github.com/poolpOrg/deox/issues/80) | done. | 5 of 5 |
 | [GPU compute](gpu.md) | [#78](https://github.com/poolpOrg/deox/issues/78) | built but for step 9. | 8 of 9, 1 deferred |
-| [gRPC and protobuf](grpc.md) | [#69](https://github.com/poolpOrg/deox/issues/69) | built, but for `oneof` as an enum. | 7 of 7 |
+| [gRPC and protobuf](grpc.md) | [#69](https://github.com/poolpOrg/deox/issues/69) | built. | 7 of 7 |
 | [Desktop GUIs](gui.md) | [#85](https://github.com/poolpOrg/deox/issues/85) | built. | 6 of 6 |
 | [Hardened builds](hardening.md) | [#146](https://github.com/poolpOrg/deox/issues/146) | built but for steps 4 to 8. | 3 of 8, 5 deferred |
 | [Crypto at hardware speed](hwcrypto.md) | [#72](https://github.com/poolpOrg/deox/issues/72) | a sketch, being built step by step. | 9 of 10 |
@@ -69,7 +69,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Declarative binary layout](layout.md) | [#14](https://github.com/poolpOrg/deox/issues/14) | built. | 6 of 6 |
 | [Literals for user types](literals.md) | [#10](https://github.com/poolpOrg/deox/issues/10) | built. | 6 of 6 |
 | [iOS and Android libraries](mobile.md) | [#84](https://github.com/poolpOrg/deox/issues/84) | built. | 6 of 6 |
-| [MessagePack](msgpack.md) | [#482](https://github.com/poolpOrg/deox/issues/482) | a sketch, not a decision. | 2 of 4 |
+| [MessagePack](msgpack.md) | [#482](https://github.com/poolpOrg/deox/issues/482) | built. | 4 of 4 |
 | [Numerics](numerics.md) | [#461](https://github.com/poolpOrg/deox/issues/461) | a sketch, being built step by step. | 1 of 4 |
 | [Operators with a scalar](operators.md) | [#12](https://github.com/poolpOrg/deox/issues/12) | built. | 7 of 7 |
 | [Parser generators, and the macros question](parsers.md) | [#76](https://github.com/poolpOrg/deox/issues/76) | built. | 5 of 5 |
