@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>linalg · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package linalg</h1>
+<p><code>import &quot;linalg&quot;</code></p>
+<p>Linear algebra over tensors of rank 2: the products gemm and gemv, a
+linear system by LU, and the eigenvalues of a symmetric or any square
+matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas
+(docs/numerics.md).</p>
+<pre><code>let a = tensor.from[f64]([4.0, 1.0, 1.0, 3.0][..], [2, 2][..])
+let x = linalg.solve(a, tensor.from[f64]([1.0, 2.0][..], [2][..]))?</code></pre>
+<p>A matrix is a row-major Tensor of rank 2, a vector one of rank 1. The
+deoxlang code gives the same bits on every target and under both
+backends; a build with -with blas gives BLAS&#39;s, which differ in the
+last places from one library or processor to the next. LU and the
+eigenvalues are over f64, as LAPACK&#39;s d routines are.</p>
+<p>Eigenvalues and eigenvectors in deoxlang: EISPACK&#39;s tred2 and tql2
+for a symmetric matrix, Householder&#39;s reduction to a tridiagonal one
+and the implicit QL algorithm, and orthes and hqr2 for any square
+one, reduction to Hessenberg form and Francis&#39;s double-shift QR, as
+the public-domain JAMA writes them. The indices are ints, as the
+algorithms count down past 0.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#gemm"><code>pub fn gemm[T: numeric](alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T, c: tensor.Tensor[T]) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#gemm_t"><code>pub fn gemm_t[T: numeric](ta: bool, tb: bool, alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T, c: tensor.Tensor[T]) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#gemv"><code>pub fn gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta: T, y: tensor.Tensor[T]) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#lu"><code>pub fn lu(a: tensor.Tensor[f64]) -&gt; Result[LU, Error]</code></a></li>
+<li><a href="#solve"><code>pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -&gt; Result[tensor.Tensor[f64], Error]</code></a></li>
+<li><a href="#lu_in"><code>pub fn lu_in(a: mut []f64, piv: mut []size, n: size) -&gt; Option[size]</code></a></li>
+<li><a href="#lu_solve_in"><code>pub fn lu_solve_in(a: []f64, piv: []size, n: size, b: mut []f64)</code></a></li>
+<li><a href="#clu_in"><code>pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []size, n: size) -&gt; Option[size]</code></a></li>
+<li><a href="#clu_solve_in"><code>pub fn clu_solve_in(re: []f64, im: []f64, piv: []size, n: size, br: mut []f64, bi: mut []f64)</code></a></li>
+<li><a href="#eigh"><code>pub fn eigh(a: tensor.Tensor[f64]) -&gt; Result[Eigh, Error]</code></a></li>
+<li><a href="#eig"><code>pub fn eig(a: tensor.Tensor[f64]) -&gt; Result[Eig, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#LU"><code>pub struct LU { ... }</code></a>
+<ul>
+<li><a href="#LU.solve"><code>pub fn (f: LU) solve(b: tensor.Tensor[f64]) -&gt; tensor.Tensor[f64]</code></a></li>
+</ul>
+</li>
+<li><a href="#Eigh"><code>pub struct Eigh { ... }</code></a></li>
+<li><a href="#Eig"><code>pub struct Eig { ... }</code></a>
+<ul>
+<li><a href="#Eig.vector"><code>pub fn (e: Eig) vector(k: size) -&gt; List[complex.Complex[f64]]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="gemm"><a href="#gemm">fn gemm</a></h3>
+<pre>pub fn gemm[T: numeric](alpha: T, a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], b: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], beta: T, c: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>alpha a b + beta c: BLAS&#39;s gemm, on new storage. a is m by k, b k by
+n and c m by n.</p>
+<p>Example:
+let a = tensor.from[f64]([1.0, 2.0, 3.0, 4.0][..], [2, 2][..])
+let c = linalg.gemm(1.0, a, a, 0.0, tensor.zeros[f64]([2, 2][..]))
+assert(c.at([1, 1][..]) == 22.0, &#34;3 * 2 + 4 * 4&#34;)</p>
+<h3 id="gemm_t"><a href="#gemm_t">fn gemm_t</a></h3>
+<pre>pub fn gemm_t[T: numeric](ta: bool, tb: bool, alpha: T, a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], b: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], beta: T, c: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>alpha op(a) op(b) + beta c, op(x) the transpose of x when its flag
+says so, as BLAS&#39;s gemm takes them.</p>
+<h3 id="gemv"><a href="#gemv">fn gemv</a></h3>
+<pre>pub fn gemv[T: numeric](alpha: T, a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], beta: T, y: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>alpha a x + beta y: BLAS&#39;s gemv, on new storage. a is m by n, x of n
+and y of m.</p>
+<h3 id="lu"><a href="#lu">fn lu</a></h3>
+<pre>pub fn lu(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#LU">LU</a>, <a href="#Error">Error</a>]</pre>
+<p>The factorization of a square a, or Singular with the column whose
+pivot is zero.</p>
+<h3 id="solve"><a href="#solve">fn solve</a></h3>
+<pre>pub fn solve(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], b: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="tensor.html#Tensor">tensor.Tensor</a>[f64], <a href="#Error">Error</a>]</pre>
+<p>x with a x = b, a square and b a vector or a matrix of columns: by
+LU with partial pivoting, LAPACK&#39;s dgesv in a build with -with blas.</p>
+<p>Example:
+let a = tensor.from[f64]([2.0, 1.0, 1.0, 3.0][..], [2, 2][..])
+let x = linalg.solve(a, tensor.from[f64]([3.0, 4.0][..], [2][..])) or panic(&#34;singular&#34;)
+assert(math.abs(x.at([0][..]) - 1.0) &lt; 1e-12 &amp;&amp; math.abs(x.at([1][..]) - 1.0) &lt; 1e-12, &#34;x = (1, 1)&#34;)</p>
+<h3 id="lu_in"><a href="#lu_in">fn lu_in</a></h3>
+<pre>pub fn lu_in(a: mut []f64, piv: mut []size, n: size) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+<p>Factors the n by n row-major a in place, P a = L U with L&#39;s unit
+diagonal left out, and the row swapped with row k at step k into
+piv[k]: LAPACK&#39;s getrf, unblocked. The first column whose pivot is
+zero, if one is; the factorization is finished all the same. For a
+small system solved in a loop, as std/ode&#39;s Radau solves one a step:
+it allocates nothing, and gives the same bits in every build.</p>
+<h3 id="lu_solve_in"><a href="#lu_solve_in">fn lu_solve_in</a></h3>
+<pre>pub fn lu_solve_in(a: []f64, piv: []size, n: size, b: mut []f64)</pre>
+<p>Solves a x = b in place from <code>lu_in</code>&#39;s factors and pivots.</p>
+<h3 id="clu_in"><a href="#clu_in">fn clu_in</a></h3>
+<pre>pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []size, n: size) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+<p><code>lu_in</code> over complex numbers, their real and imaginary parts in two
+slices, pivoting on |re| + |im| as LAPACK&#39;s zgetrf does.</p>
+<h3 id="clu_solve_in"><a href="#clu_solve_in">fn clu_solve_in</a></h3>
+<pre>pub fn clu_solve_in(re: []f64, im: []f64, piv: []size, n: size, br: mut []f64, bi: mut []f64)</pre>
+<p>Solves a x = b in place from <code>clu_in</code>&#39;s factors, b&#39;s real and
+imaginary parts in two slices.</p>
+<h3 id="eigh"><a href="#eigh">fn eigh</a></h3>
+<pre>pub fn eigh(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Eigh">Eigh</a>, <a href="#Error">Error</a>]</pre>
+<p>The eigenvalues and eigenvectors of a symmetric a: LAPACK&#39;s dsyev in
+a build with -with blas. Only a&#39;s lower triangle is read by dsyev,
+and all of it by the deoxlang code, so a should be symmetric.</p>
+<p>Example:
+let a = tensor.from[f64]([2.0, 1.0, 1.0, 2.0][..], [2, 2][..])
+let e = linalg.eigh(a) or panic(&#34;eigh&#34;)
+assert(math.abs(e.values.at([0][..]) - 1.0) &lt; 1e-12 &amp;&amp; math.abs(e.values.at([1][..]) - 3.0) &lt; 1e-12, &#34;1 and 3&#34;)</p>
+<h3 id="eig"><a href="#eig">fn eig</a></h3>
+<pre>pub fn eig(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Eig">Eig</a>, <a href="#Error">Error</a>]</pre>
+<p>The eigenvalues and eigenvectors of any square a: LAPACK&#39;s dgeev in
+a build with -with blas. Each vector is of unit length; one of a
+complex eigenvalue is defined up to a complex factor, which differs
+between the two builds.</p>
+<p>Example:
+let r = tensor.from[f64]([0.0, -1.0, 1.0, 0.0][..], [2, 2][..])
+let e = linalg.eig(r) or panic(&#34;eig&#34;)
+assert(math.abs(e.values[0].im - 1.0) &lt; 1e-12 &amp;&amp; math.abs(e.values[1].im + 1.0) &lt; 1e-12, &#34;i and -i&#34;)</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The matrix is singular: the pivot of this column, counted from 0,
+    /// is zero.
+    Singular(pivot: size)
+    /// The QR iteration did not converge in its bound of sweeps.
+    NotConverged(sweeps: int)
+}</pre>
+<p>Why a factorization or an eigenvalue problem has no answer.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as a sentence.</p>
+</div>
+<h3 id="LU"><a href="#LU">struct LU</a></h3>
+<pre>pub struct LU {
+    // private fields omitted
+}</pre>
+<p>An LU factorization with partial pivoting, P a = L U, for solving
+with many right-hand sides.</p>
+<h4 id="LU.solve"><a href="#LU.solve">fn (LU) solve</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#LU">LU</a>) solve(b: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<p>x with a x = b, for b of rank 1, a vector, or 2, a column per
+right-hand side.</p>
+</div>
+<h3 id="Eigh"><a href="#Eigh">struct Eigh</a></h3>
+<pre>pub struct Eigh {
+    /// The eigenvalues, ascending: a vector of n.
+    pub values: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]
+    /// The eigenvectors, the k-th in column k: n by n.
+    pub vectors: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]
+}</pre>
+<p>The eigenvalues of a symmetric matrix, ascending, and its
+orthonormal eigenvectors.</p>
+<h3 id="Eig"><a href="#Eig">struct Eig</a></h3>
+<pre>pub struct Eig {
+    /// The eigenvalues, a real one with a zero imaginary part, and a
+    /// complex pair one after the other, the one with the positive
+    /// imaginary part first.
+    pub values: <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[f64]]
+    // private fields omitted
+}</pre>
+<p>The eigenvalues of a square real matrix, complex in conjugate pairs,
+and its eigenvectors.</p>
+<h4 id="Eig.vector"><a href="#Eig.vector">fn (Eig) vector</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Eig">Eig</a>) vector(k: size) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[f64]]</pre>
+<p>The eigenvector of the k-th eigenvalue, of unit length.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

@@ -351,7 +351,11 @@ matrix by a vector, [m, k] by [k] giving [m]. Each element is the sum
 of its k products in order; for f32 and f64, in vector lanes, with
 fma, in the order kernels.dx gives, the same on every target; for
 f16 and bf16, the f32 product of the operands widened, each element
-rounded back once. Panics when the shapes do not multiply.</p>
+rounded back once. Panics when the shapes do not multiply. In a
+build with -with blas, an f32 or f64 product of m k n of 64**3 or
+more is BLAS&#39;s gemm or gemv, whose sums are in BLAS&#39;s order, which
+differs in the last places from one library or processor to the
+next (docs/numerics.md).</p>
 <p>Example:
 let a = tensor.from[int]([1, 2, 3, 4], [2, 2])
 let i = tensor.from[int]([1, 0, 0, 1], [2, 2])

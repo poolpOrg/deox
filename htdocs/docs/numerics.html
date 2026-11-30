@@ -34,9 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>numerics.md</b></nav>
 <main>
 <h1 id="numerics-a-design-sketch"><a href="#numerics-a-design-sketch">Numerics: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 2 of "How it would
-be built" is done, and its <em>Done</em> paragraph says what was built and
-how it is tested; steps 3 and 4 are not. It says which ODE solvers the standard library would have and
+<p>Status: a sketch, being built step by step. Steps 2 and 3 of "How it
+would be built" are done, and their <em>Done</em> paragraphs say what was
+built and how it is tested; step 4 is not. It says which ODE solvers the standard library would have and
 how a program calls them over <code>f64</code> slices and over numbers with
 units, how BLAS and LAPACK would be reached through <code>bind</code> with
 deoxlang code in their place when the library is not there, and how
@@ -546,7 +546,8 @@ Arenstorf orbit's y, near 0 at the end, is 1.1 of those after 1095
 steps. Changing Dormand–Prince's safety factor from 0.9 to 0.85
 makes the test fail, at 186 steps to 179.</p>
 </li>
-<li><strong>BLAS and LAPACK bindings:</strong> <code>std/linalg</code> with <code>gemm</code>, <code>gemv</code>,
+<li>
+<p><strong>BLAS and LAPACK bindings:</strong> <code>std/linalg</code> with <code>gemm</code>, <code>gemv</code>,
 <code>solve</code>, <code>lu</code>, <code>eigh</code> and <code>eig</code>, portable and on OpenBLAS and
 Accelerate; <code>with("name")</code> in build conditions and <code>-with</code> in the
 driver and the tools; <code>Tensor.matmul</code> on BLAS in a build with it.
@@ -554,7 +555,72 @@ Tests: each function against known matrices (Hilbert, Wilkinson,
 a rotation's complex eigenvalues), the portable code held to its
 bits under both backends, BLAS held to it within the error bound
 in a CI job that installs OpenBLAS, and std/tensor's own tests run
-again under <code>-with blas</code>. The site's line loses the BLAS clause.</li>
+again under <code>-with blas</code>. The site's line loses the BLAS clause.</p>
+<p><em>Done,</em> in two parts. The first is <code>-with NAME</code> and
+<code>@build(with("NAME"))</code>, in SPEC §8.5 and §10; the language server
+and <code>deox doc</code> read a package as a default build does, with no name.
+The second is <code>std/linalg</code> with <code>gemm</code>, <code>gemm_t</code>, <code>gemv</code>, <code>lu</code> and
+<code>LU.solve</code>, <code>solve</code>, <code>eigh</code> and <code>eig</code>, an <code>Error</code> of <code>Singular</code> and
+<code>NotConverged</code>, and <code>lu_in</code>, <code>lu_solve_in</code>, <code>clu_in</code> and
+<code>clu_solve_in</code> over slices, which std/ode's Radau now calls in place
+of its own. Where it differs from this page:</p>
+<ul>
+<li><strong>The bindings are one package for both builds.</strong>
+<code>std/linalg/blas</code> binds <code>cblas_dgemm</code>, <code>cblas_sgemm</code>,
+<code>cblas_dgemv</code>, <code>cblas_sgemv</code>, <code>dgetrf_</code>, <code>dgetrs_</code>, <code>dsyev_</code> and
+<code>dgeev_</code> in <code>cblas.dx</code>, under <code>with("blas")</code>, with <code>link
+"openblas"</code> beside it and <code>link "framework:Accelerate"</code> on macOS.
+<code>none.dx</code>, under <code>!with("blas")</code>, has the same functions, which
+panic, and <code>linked()</code> false: a package with no file for a build
+is an error, and std/tensor imports it in every build. So
+std/linalg and std/tensor have no file per build of their own;
+they ask <code>blas.linked()</code>, a constant in each build.</li>
+<li>**<code>dsyev_</code>, not <code>dsyevd_</code>**, for one workspace instead of two.</li>
+<li><strong>The inputs are copied.</strong> A pointer to a slice's first element
+is taken only from a slice that may be written (SPEC §11.19), so
+what BLAS only reads is copied first: n² numbers against gemm's
+n³ operations.</li>
+<li>**<code>gemv</code>'s deoxlang code is a dot product per row in order**, not
+the <code>Simd</code> kernels; <code>gemm</code>'s is std/tensor's <code>matmul</code>.</li>
+<li><strong>An eigenvector of a complex eigenvalue</strong> is defined up to a
+complex factor, which differs between the builds. <code>Eig.vector(k)</code>
+is of unit length in both, and the tests hold <code>A v = λ v</code>, not the
+vectors' components.</li>
+<li><strong>Accelerate is not tested.</strong> CI has no macOS step for <code>-with
+blas</code>; the darwin file is what Apple documents, and the open
+question below on linking it is settled by <code>framework:</code> in
+<code>link</code>, which macOS builds already use.</li>
+<li><strong>OpenBLAS's threads</strong> are left to <code>OPENBLAS_NUM_THREADS</code>, as the
+open question below asks.</li>
+</ul>
+<p><code>Tensor.matmul</code> on <code>f32</code> and <code>f64</code> calls <code>cblas_sgemm</code> or
+<code>cblas_dgemm</code>, or gemv for a vector, when <code>m k n</code> is 64³ or more in
+a build with BLAS, and the kernels otherwise. Tested by std/linalg's
+<code>linalg_test.dx</code>, in both builds and under both backends: <code>gemm_t</code>
+in its four transposes against the sum written out, within
+<code>4 k ε</code>, on <code>f32</code> and on <code>int</code>; <code>gemv</code>; a Hilbert system of 6, whose
+condition number is about 1.5e7, solved to 1e-8, with one and two
+right-hand sides; a singular matrix's pivot and message; <code>eigh</code> of
+the second difference of 8, <code>2 - 2 cos(kπ/9)</code>, with its vectors
+orthonormal and <code>A v = λ v</code> within 1e-13; and <code>eig</code> of a rotation,
+<code>i</code> and <code>-i</code>, of the companion of <code>(x - 1)(x - 2)(x - 3)</code>, and of a
+7 by 7 matrix of full rank with complex pairs, the residuals within
+1e-12 and the sum of the eigenvalues the trace. <code>blas_test.dx</code>,
+under <code>-with blas</code>, holds LAPACK's <code>solve</code>, <code>eigh</code> and <code>eig</code> to the
+deoxlang code's answers in the same build, within 1e-10, 1e-13 and
+1e-12. std/linalg/blas's tests call each binding on a small
+matrix. std/tensor's <code>blas_test.dx</code> holds a 70 by 64 by 66 product
+on BLAS within <code>k ε</code> of the kernels', and different in some last
+bits, which shows it was BLAS's; below 64³ the kernels' bits are
+kept; and its bit-for-bit tests of the kernels call them by name
+in that build. The CI job <code>blas</code> installs Ubuntu's
+<code>libopenblas-dev</code> and runs std/linalg, std/linalg/blas, std/tensor,
+std/tensor/grad and std/ode with <code>-with blas</code> under both backends;
+locally the same ran on Arch Linux's reference BLAS, CBLAS and
+LAPACK, through a <code>libopenblas.so</code> that names them. The
+second-difference matrix stands in for Wilkinson's, as its
+eigenvalues have a closed form.</p>
+</li>
 <li><strong>A benchmark</strong> in bench/RESULTS.md against NumPy, SciPy and
 plain C, as above.</li>
 </ol>

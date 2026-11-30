@@ -53,7 +53,9 @@ in which Hairer&#39;s transformation turns the 3n by 3n system into one
 real n by n system and one complex one, each factored once and kept
 while Newton converges; the error estimate, the step size predicted
 from the last two errors, and the collocation polynomial as the
-dense output.</p>
+dense output. The LU factorizations are std/linalg&#39;s lu_in and
+clu_in, the deoxlang ones in every build, so a solve gives the same
+bits with -with blas as without.</p>
 <p>Dormand–Prince 5(4), as SciPy&#39;s RK45 has it: the tableau, the error
 weights, the dense output of order 4, and the step size control of
 a safety factor 0.9 and factors between 0.2 and 10.</p>
