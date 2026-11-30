@@ -1,9 +1,9 @@
 # Plotting: a design sketch
 
-Status: steps 1 to 3 of "How it would be built" are done: `std/plot`
-draws the four kinds of chart as SVG and as PNG, and each step's
-*Done* paragraph says how it is tested. The notebook is not built
-yet. It is
+Status: built. Steps 1 to 4 of "How it would be built" are done:
+`std/plot` draws the four kinds of chart as SVG and as PNG, a chart
+shows as its SVG in the deox kernel, and each step's *Done* paragraph
+says how it is tested. It is
 written to find out what deoxlang needs so that someone who has just
 computed something, a column of a frame, a tensor or a list of
 numbers, can look at it without leaving the language: a line, scatter,
@@ -296,6 +296,10 @@ that just arrived.
 Each step stands alone, with its own test, and is one pull request:
 
 1. **This sketch.** `docs/plotting.md`.
+
+   *Done.* This page, in #480. Steps 2 and 3 changed it where what
+   was built differs: Liberation Sans in place of DejaVu Sans, and the
+   rasterizer's 16 by 16 samples.
 2. **SVG output for the four kinds.** `std/plot`: `Chart`, the
    series, the scales, the extended Wilkinson ticks, the layout with
    the font's advance widths, and `svg()`. Tests: golden SVG files in
@@ -381,6 +385,28 @@ Each step stands alone, with its own test, and is one pull request:
    Tests: `TestJSON` in internal/repl with a value that has the method
    and one that does not; `TestJupyter` with a cell whose result is a
    chart, checking that the `execute_result` carries `image/svg+xml`.
+
+   *Done.* The code generator's show function of an input
+   (`pushDisplay` in internal/cgen/repl.go) calls a shown value's
+   `mime_bundle`, when its type has the method with that signature,
+   and sends the map to the driver after the value's text, as a
+   `display` frame of length-prefixed fields (deox_repl.c). The driver
+   attaches it to the shown line (`shownValue` in internal/repl), and
+   `deox repl -json` writes it as `"data"`. A type with `mime_bundle`
+   is left to the compiled path, since the fast path never calls it.
+   The kernel's `execute_result` takes the last shown value's data,
+   with the cell's shown lines as `text/plain`; an earlier value with
+   data of its own is a `display_data` message where it is
+   (`outputs` in editors/jupyter/deox_kernel/client.py). A chart
+   shows as its SVG; a notebook draws it as the browser would.
+
+   Tests: `TestJSONDisplay` in internal/repl, a type of the session's
+   with `mime_bundle`, shown as a let's value and as an expression,
+   and a value without the method, which carries no data.
+   editors/jupyter/test_client.py checks the client's replies and
+   `outputs` with nothing but Python, and through `jupyter_client` a
+   cell whose result is a chart of `std/plot`, its `execute_result`
+   carrying `image/svg+xml`.
 
 ## Open questions
 
