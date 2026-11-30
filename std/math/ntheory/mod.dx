@@ -1,0 +1,189 @@
+// Mod[M]: the integers modulo M, with M in the type.
+
+import "hash"
+import "literal"
+import "math/bigint"
+
+/// An integer modulo M, from 0 up to M, M excluded. The modulus is a
+/// constant parameter of the type, so `Mod[7]` and `Mod[11]` are two
+/// types and adding one to the other is refused when the program is
+/// built. `Mod[M].zero()` and `Mod[M].one()` know M, so Mod[M] is a
+/// ring, and a field to the bound: its `/` multiplies by the inverse,
+/// and panics on a divisor that has none, which only a composite M
+/// has. A modulus below 2 panics at the first value made.
+pub struct Mod[M: u64] {
+    v: u64
+}
+
+/// Why a literal is no Mod.
+pub enum Error {
+    /// The literal is not an integer.
+    Syntax
+}
+
+/// The error as a sentence.
+pub fn (e: Error) message() -> string {
+    return "ntheory: not an integer"
+}
+
+fn check(m: u64) {
+    if m < 2 { panic(f"ntheory: the modulus {m} is below 2") }
+}
+
+/// x modulo M.
+pub fn of[M: u64](x: u64) -> Mod[M] {
+    check(M)
+    return Mod[M]{ v: x % M }
+}
+
+/// x modulo M, a negative x taken to its residue from 0 up to M, as
+/// Python's `%` does: -1 is M - 1.
+pub fn from_int[M: u64](x: int) -> Mod[M] {
+    check(M)
+    let r = (x as i128) % (M as i128)
+    return Mod[M]{ v: (if r < 0 { r + M as i128 } else { r }) as u64 }
+}
+
+/// x modulo M, a negative x taken to its residue from 0 up to M.
+pub fn from_bigint[M: u64](x: bigint.Int) -> Mod[M] {
+    check(M)
+    let r = x.rem_euclid(bigint.from_u64(M))
+    return Mod[M]{ v: r.to_u64() or 0 }
+}
+
+/// A literal of a Mod, where one is wanted: `let a: Mod[7] = 10` is 3,
+/// and -1 is 6. The compiler calls this when the program is built
+/// (docs/literals.md).
+pub fn Mod[M].from_literal(lit: literal.Integer) -> Result[Mod[M], Error] {
+    check(M)
+    let mut r: u128 = 0
+    for i in 0..lit.digits.len() {
+        let c = lit.digits[i]
+        if c < '0' as u8 || c > '9' as u8 { return Err(Syntax) }
+        r = (r * 10 + (c - '0' as u8) as u128) % (M as u128)
+    }
+    let v = r as u64
+    return Ok(Mod[M]{ v: if lit.neg && v != 0 { M - v } else { v } })
+}
+
+/// 0, the identity of `+`.
+pub fn Mod[M].zero() -> Mod[M] {
+    check(M)
+    return Mod[M]{ v: 0 }
+}
+
+/// 1, the identity of `*`.
+pub fn Mod[M].one() -> Mod[M] {
+    check(M)
+    return Mod[M]{ v: 1 }
+}
+
+/// The residue, from 0 up to M.
+pub fn (a: Mod[M]) value() -> u64 { return a.v }
+
+/// The modulus, M.
+pub fn (a: Mod[M]) modulus() -> u64 { return M }
+
+/// The residue in decimal, "3".
+pub fn (a: Mod[M]) format() -> string { return f"{a.v}" }
+
+/// A hash of the residue, so a Mod is a Map key.
+pub fn (a: Mod[M]) hash() -> u64 { return hash.of(a.v) }
+
+/// a + b modulo M.
+pub fn (a: Mod[M]) add(b: Mod[M]) -> Mod[M] {
+    // Below M each, so the sum is below 2M and one subtraction reduces
+    // it; it is taken in u128 because 2M may not fit in a u64.
+    let s = a.v as u128 + b.v as u128
+    return Mod[M]{ v: (if s >= M as u128 { s - M as u128 } else { s }) as u64 }
+}
+
+/// a - b modulo M.
+pub fn (a: Mod[M]) sub(b: Mod[M]) -> Mod[M] {
+    if a.v >= b.v { return Mod[M]{ v: a.v - b.v } }
+    return Mod[M]{ v: M - (b.v - a.v) }
+}
+
+/// -a modulo M.
+pub fn (a: Mod[M]) neg() -> Mod[M] {
+    if a.v == 0 { return Mod[M]{ v: 0 } }
+    return Mod[M]{ v: M - a.v }
+}
+
+/// a * b modulo M.
+pub fn (a: Mod[M]) mul(b: Mod[M]) -> Mod[M] {
+    return Mod[M]{ v: mulmod(a.v, b.v, M) }
+}
+
+/// The inverse of a: b with `a * b == 1`, by the extended Euclidean
+/// algorithm. None when a and M share a factor, which for a prime M
+/// means a is zero.
+pub fn (a: Mod[M]) inv() -> Option[Mod[M]] {
+    let v = invmod(a.v, M)?
+    return Some(Mod[M]{ v: v })
+}
+
+/// a / b, a times the inverse of b. None when b has no inverse.
+pub fn (a: Mod[M]) checked_div(b: Mod[M]) -> Option[Mod[M]] {
+    let i = b.inv()?
+    return Some(a.mul(i))
+}
+
+/// a / b, a times the inverse of b. Panics when b has no inverse,
+/// which only a composite M has besides zero; checked_div returns
+/// None instead.
+pub fn (a: Mod[M]) div(b: Mod[M]) -> Mod[M] {
+    return a.checked_div(b) or panic(f"ntheory: {b.v} has no inverse modulo {M}; use inv or checked_div to get None")
+}
+
+/// a to the power e, by squaring. `x ** 0` is 1.
+pub fn (a: Mod[M]) pow(e: u64) -> Mod[M] {
+    return Mod[M]{ v: powmod(a.v, e, M) }
+}
+
+/// a to the power e, a negative e taking the inverse first. None when
+/// e is negative and a has no inverse.
+pub fn (a: Mod[M]) powi(e: i64) -> Option[Mod[M]] {
+    if e >= 0 { return Some(a.pow(e as u64)) }
+    let i = a.inv()?
+    return Some(i.pow((-(e as i128)) as u64))
+}
+
+// ---------------------------------------------------------------------
+// Word arithmetic, with the modulus an argument: what Mod[M] uses, and
+// the number theory below for moduli chosen while the program runs.
+
+fn mulmod(a: u64, b: u64, m: u64) -> u64 {
+    return ((a as u128 * b as u128) % m as u128) as u64
+}
+
+fn powmod(a: u64, e: u64, m: u64) -> u64 {
+    let mut r = 1 % m
+    let mut b = a % m
+    let mut k = e
+    while k > 0 {
+        if k & 1 == 1 { r = mulmod(r, b, m) }
+        b = mulmod(b, b, m)
+        k = k >> 1
+    }
+    return r
+}
+
+fn invmod(a: u64, m: u64) -> Option[u64] {
+    let mut r0 = m as i128
+    let mut r1 = (a % m) as i128
+    let mut t0: i128 = 0
+    let mut t1: i128 = 1
+    while r1 != 0 {
+        let q = r0 / r1
+        let r2 = r0 - q * r1
+        r0 = r1
+        r1 = r2
+        let t2 = t0 - q * t1
+        t0 = t1
+        t1 = t2
+    }
+    if r0 != 1 { return None }
+    if t0 < 0 { t0 += m as i128 }
+    return Some(t0 as u64)
+}

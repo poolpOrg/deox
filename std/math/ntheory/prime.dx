@@ -1,0 +1,215 @@
+// Primality and primes: Miller-Rabin over u64, BPSW above, and a
+// segmented sieve of Eratosthenes.
+
+import "math"
+import "math/bigint"
+
+/// The primes below 4096, sieved when the program is built: what trial
+/// division divides by first.
+const small_primes: [564]u64 = sieve_small()
+
+fn sieve_small() -> [564]u64 {
+    let mut out: [564]u64 = [564]u64{}
+    let mut composite = List[bool].filled(4096, false)
+    let mut k: size = 0
+    let mut i: size = 2
+    while i < 4096 {
+        if !composite[i] {
+            out[k] = i as u64
+            k += 1
+            let mut j = i * i
+            while j < 4096 {
+                composite[j] = true
+                j += i
+            }
+        }
+        i += 1
+    }
+    return out
+}
+
+/// Whether n is prime, exactly: Miller-Rabin with the seven bases of
+/// Jim Sinclair, which no composite below 2^64 passes.
+pub fn is_prime_u64(n: u64) -> bool {
+    if n < 2 { return false }
+    for i in 0..15 {
+        let p = small_primes[i as size]
+        if n == p { return true }
+        if n % p == 0 { return false }
+    }
+    if n < 2209 { return true }  // 47², and every prime below 47 tried
+    let n1 = n - 1
+    let s = math.trailing_zeros(n1) as u64
+    let d = n1 >> s
+    for a in [2 as u64, 325, 9375, 28178, 450775, 9780504, 1795265022] {
+        if !strong_probable_prime_u64(n, a % n, d, s) { return false }
+    }
+    return true
+}
+
+fn strong_probable_prime_u64(n: u64, a: u64, d: u64, s: u64) -> bool {
+    if a == 0 { return true }
+    let mut x = powmod(a, d, n)
+    if x == 1 || x == n - 1 { return true }
+    for _ in 1..s {
+        x = mulmod(x, x, n)
+        if x == n - 1 { return true }
+    }
+    return false
+}
+
+/// Whether n is prime: exactly below 2^64 by is_prime_u64, and above it
+/// by BPSW, a strong probable-prime test to base 2 and a strong Lucas
+/// test with Selfridge's parameters. No composite is known to pass
+/// BPSW, and none exists below 2^64. Negative numbers, 0 and 1 are not
+/// prime.
+pub fn is_prime(n: bigint.Int) -> bool {
+    if n.sign() <= 0 { return false }
+    match small(n.copy()) {
+        Some(v) => return is_prime_u64(v)
+        None => { }
+    }
+    if n.is_even() { return false }
+    for p in small_primes {
+        if n.rem(big(p)).is_zero() { return false }
+    }
+    // A strong probable prime to base 2.
+    let n1 = n.sub(bigint.one())
+    let s = n1.trailing_zeros() or 0
+    let d = n1.shr(s)
+    let mut x = two().mod_pow(d, n) or bigint.zero()
+    if x != bigint.one() && x != n1 {
+        let mut passed = false
+        for _ in 1..s {
+            x = x.mul(x).rem(n)
+            if x == n1 {
+                passed = true
+                break
+            }
+        }
+        if !passed { return false }
+    }
+    return strong_lucas(n)
+}
+
+/// The strong Lucas probable-prime test with Selfridge's method A: D
+/// the first of 5, -7, 9, -11, ... with (D/n) = -1, P = 1 and Q = (1 -
+/// D) / 4. n is odd, above 2^64, and not a square of an integer.
+fn strong_lucas(n: bigint.Int) -> bool {
+    if n.is_square() { return false }
+    let mut dd: i64 = 5
+    while true {
+        let j = jacobi(bigint.from_i64(dd), n.copy())
+        if j == -1 { break }
+        if j == 0 { return false }  // gcd(D, n) is a factor below n
+        dd = if dd > 0 { -(dd + 2) } else { -dd + 2 }
+    }
+    let d = bigint.from_i64(dd).rem_euclid(n)
+    let q = bigint.from_i64((1 - dd) / 4).rem_euclid(n)
+    // n + 1 = k 2^s, k odd.
+    let np1 = n.add(bigint.one())
+    let s = np1.trailing_zeros() or 0
+    let k = np1.shr(s)
+    // U_k, V_k and Q^k by the bits of k from the top, P = 1.
+    let mut u = bigint.one()
+    let mut v = bigint.one()
+    let mut qk = q.copy()
+    let bits = k.bit_len()
+    let mut i = bits - 1
+    while i > 0 {
+        i -= 1
+        // Doubling: U_2m = U_m V_m, V_2m = V_m² - 2 Q^m.
+        u = u.mul(v).rem(n)
+        v = v.mul(v).sub(qk.shl(1)).rem_euclid(n)
+        qk = qk.mul(qk).rem(n)
+        if k.bit(i) {
+            // Adding one: U_m+1 = (U_m + V_m)/2, V_m+1 = (D U_m + V_m)/2.
+            let u1 = half(u.add(v), n)
+            let v1 = half(d.mul(u).add(v), n)
+            u = u1
+            v = v1
+            qk = qk.mul(q).rem(n)
+        }
+    }
+    if u.is_zero() || v.is_zero() { return true }
+    for _ in 1..s {
+        v = v.mul(v).sub(qk.shl(1)).rem_euclid(n)
+        if v.is_zero() { return true }
+        qk = qk.mul(qk).rem(n)
+    }
+    return false
+}
+
+/// x / 2 modulo an odd n.
+fn half(x: bigint.Int, n: bigint.Int) -> bigint.Int {
+    let y = x.rem_euclid(n)
+    return (if y.is_odd() { y.add(n) } else { y }).shr(1)
+}
+
+/// The least prime above n: 2 for any n below 2. SymPy's `nextprime`.
+pub fn next_prime(n: bigint.Int) -> bigint.Int {
+    if n < two() { return two() }
+    let mut c = n.add(bigint.one())
+    if c.is_even() && c != two() { c = c.add(bigint.one()) }
+    while !is_prime(c.copy()) { c = c.add(two()) }
+    return c
+}
+
+/// The greatest prime below n, or None when n is 2 or less. SymPy's
+/// `prevprime`.
+pub fn prev_prime(n: bigint.Int) -> Option[bigint.Int] {
+    if n <= two() { return None }
+    if n == big(3) { return Some(two()) }
+    let mut c = n.sub(bigint.one())
+    if c.is_even() { c = c.sub(bigint.one()) }
+    while !is_prime(c.copy()) { c = c.sub(two()) }
+    return Some(c)
+}
+
+/// The primes below n, in increasing order, by a sieve of
+/// Eratosthenes over the odd numbers, in segments of 2^15 so the
+/// memory it touches is the segment's and the list's.
+pub fn primes_below(n: u64) -> List[u64] {
+    let mut out = List[u64]()
+    if n <= 2 { return out }
+    out.push(2)
+    // The sieving primes, up to the square root of n.
+    let mut root: u64 = 1
+    while (root + 1) * (root + 1) < n { root += 1 }
+    let mut base = List[u64]()
+    for p in small_primes {
+        if p > root { break }
+        if p > 2 { base.push(p) }
+    }
+    let mut c = small_primes[563] + 2
+    while c <= root {
+        if is_prime_u64(c) { base.push(c) }
+        c += 2
+    }
+    // Segment [lo, lo + 2*seg) holds the odd numbers lo, lo + 2, ...
+    let seg: u64 = 32768
+    let mut lo: u64 = 3
+    let mut marks = List[bool].filled(seg as size, false)
+    while lo < n {
+        for i in 0..seg as size { marks[i] = false }
+        let hi = lo + 2 * seg  // exclusive
+        for p in base {
+            let p2 = p * p
+            if p2 >= hi { break }
+            // The first odd multiple of p at or after max(lo, p²).
+            let mut m = if p2 >= lo { p2 } else { ((lo + p - 1) / p) * p }
+            if m % 2 == 0 { m += p }
+            while m < hi {
+                marks[((m - lo) / 2) as size] = true
+                m += 2 * p
+            }
+        }
+        for i in 0..seg {
+            let v = lo + 2 * i
+            if v >= n { break }
+            if !marks[i as size] { out.push(v) }
+        }
+        lo = hi
+    }
+    return out
+}

@@ -1507,7 +1507,7 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		// any other.
 		v, ok := intConst(t.Lit)
 		if !ok || v < 0 {
-			c.errorf(t.At, "the constant %s is not a size", t.Lit)
+			c.errorf(t.At, "%s", notConstArg(t.Lit))
 			return types.Typ[types.Invalid]
 		}
 		return &types.ConstValue{Val: v}
@@ -1718,7 +1718,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 	}
 	if tp.IsConst() {
 		if _, ok := arg.(*types.ConstValue); !ok {
-			if _, ok := arg.(*types.TypeParam); !ok {
+			if _, ok := arg.(*types.TypeParam); !ok && arg != types.Typ[types.Invalid] {
 				c.errorf(pos, "%s is a constant parameter of type %s; pass an integer constant", tp.Name, tp.Bounds[0])
 			}
 		}
