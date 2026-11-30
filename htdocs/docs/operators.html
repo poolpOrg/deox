@@ -506,8 +506,8 @@ trap of <code>i64</code>'s <code>*</code> inside the ring body; and by err/rings
 <code>zero</code>, a string, a unit, a literal, <code>/</code> on a ring, <code>%</code>, an unbounded
 parameter passed on). SPEC §3.1 and §11.1 and SYNTAX.md say the
 rule. A type's <code>div</code> is taken as a field's division whatever it
-rounds to, so <code>bigint.Int</code>, whose <code>div</code> truncates, is a <code>field</code> by
-this rule; see the open questions.</p>
+rounds to, so <code>bigint.Int</code>, whose <code>div</code> truncated, was a <code>field</code> by
+this rule until it lost <code>div</code>; see the open questions.</p>
 </li>
 <li>
 <p>**<code>std/math/rational</code> and <code>std/math/complex</code>**, a field over
@@ -576,10 +576,17 @@ reading its target twice.</li>
 <li>**Returned mutable borrows beyond <code>index_mut</code>.** The rule is general;
 a <code>get_mut</code> that returns <code>borrow mut Option[V]</code> is the next candidate.</li>
 <li>**A user type's <code>div</code> as a field's.** By the rule of step 6 a type
-with <code>div</code> is a field, and <code>bigint.Int</code> has one, which truncates: an
-algorithm correct over a field gives wrong answers over it, as over
-<code>int</code>, which the markers refuse. A field could ask for a method only
-a field has (<code>inv</code>, or <code>recip</code>), or a type could say so.</li>
+with <code>div</code> is a field, and <code>bigint.Int</code> had one, which truncated: an
+algorithm correct over a field gave wrong answers over it, as over
+<code>int</code>, which the markers refuse. <em>Settled</em> for bigint (issues #554
+and #556): <code>bigint.Int</code> has no <code>div</code> and so no <code>/</code>, and is a ring as
+<code>int</code> is, its quotients named by how they round (<code>div_trunc</code>,
+<code>div_floor</code>, <code>div_euclid</code>, <code>div_ceil</code>). A <code>div</code> stays the promise of
+an exact division: <code>ntheory.Mod[M]</code> keeps one and panics on a divisor
+that has no inverse, which only a composite <code>M</code> has
+(docs/polynomials.md). Still open: <code>Complex[T]</code>'s <code>div</code> truncates
+over an integer <code>T</code>, so the Gaussian integers are a field to the
+marker.</li>
 <li><strong>Small integers in ring code.</strong> <code>T.one() + T.one()</code> is how <code>2</code> is
 written; a <code>T.from_int(n)</code> would be shorter and is one more function
 every ring must have.</li>

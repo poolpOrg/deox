@@ -5657,7 +5657,11 @@ built-in numbers without a unit are rings and the floats fields
 field, as its <code>/</code> truncates. A type of the program's own is a ring
 when it has <code>add</code>, <code>sub</code>, <code>mul</code> and <code>neg</code> in the operator's shape
 (§3.1) and <code>fn T.zero() -&gt; T</code> and <code>fn T.one() -&gt; T</code>, and a field when
-it also has <code>div</code>: <code>bigint.Int</code> and <code>rational.Rational</code> are.
+it also has <code>div</code>, which a <code>field</code> body takes as an exact division:
+<code>rational.Rational</code> is one. <code>bigint.Int</code> is a ring and no field: its
+quotient would truncate, as an integer's does, so it has no <code>div</code> and
+no <code>/</code>, and names each quotient by how it rounds, <code>div_trunc</code>,
+<code>div_floor</code>, <code>div_euclid</code> and <code>div_ceil</code>.
 <code>decimal.Decimal</code> is not, as its <code>add</code> can fail. <code>numeric</code> implies
 <code>ring</code> and <code>float</code> implies <code>field</code>. A body bounded by <code>ring</code> alone
 has no literals, <code>T.zero()</code> is written for <code>0</code>, and each instance

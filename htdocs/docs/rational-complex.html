@@ -370,7 +370,8 @@ relative 1e-9 over <code>f64</code> and <code>Complex[f64]</code>; <code>r ** 3<
 <code>Rational.pow</code>. <code>Complex[T]</code> is a ring by its <code>add</code>, <code>sub</code>, <code>mul</code>,
 <code>neg</code>, <code>Complex[T].zero()</code> and <code>Complex[T].one()</code>, and a field by its
 <code>div</code>, Gaussian integers included, whose <code>div</code> truncates, as
-<code>bigint.Int</code>'s does (docs/operators.md, step 6). It gains <code>pow(n:
+<code>bigint.Int</code>'s did before it lost <code>div</code> (docs/operators.md, step 6
+and the open questions). It gains <code>pow(n:
 u64)</code>, by squaring, so <code>z ** n</code> is exact over the integers.
 std/math/complex/rings_test.dx runs a ring-bounded Horner over
 <code>Complex[int]</code> and <code>Complex[f64]</code>, Cramer's rule bounded by <code>field</code>

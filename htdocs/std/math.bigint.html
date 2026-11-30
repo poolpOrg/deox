@@ -46,11 +46,13 @@ a.is_prime()</code></pre>
 <p>An Int is a value: every operation returns a new one and none
 changes its operands. It compares with <code>==</code> and <code>&lt;</code>, is a Map key,
 and prints in decimal inside an f-string. The arithmetic methods are
-named add, sub, mul, div, rem and neg, and the operators call them:
-<code>a + b</code>, <code>a - b</code>, <code>a * b</code>, <code>a / b</code>, <code>a % b</code> and <code>-a</code> are written as
-on the built-in integers, and <code>total += x</code> too. Division comes in the four
-conventions, each spelled out: div and rem truncate towards zero, as
-<code>/</code> and <code>%</code> do on the built-in integers; div_floor and mod_floor
+named add, sub, mul, rem and neg, and the operators call them:
+<code>a + b</code>, <code>a - b</code>, <code>a * b</code>, <code>a % b</code> and <code>-a</code> are written as on the
+built-in integers, and <code>total += x</code> too. There is no <code>/</code>: an Int is
+a ring and not a field (SPEC §11.1), so a quotient names how it
+rounds. Division comes in the four conventions, each spelled out:
+div_trunc and rem truncate towards zero, as <code>/</code> and <code>%</code> do on the
+built-in integers; div_floor and mod_floor
 round down, so the remainder has the divisor&#39;s sign; div_euclid and
 rem_euclid keep the remainder from 0 up; div_ceil rounds up.
 Dividing by zero panics, as on the built-in integers; the checked_
@@ -144,7 +146,6 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#Int.mul"><code>pub fn (x: Int) mul(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.checked_div_rem"><code>pub fn (x: Int) checked_div_rem(y: Int) -&gt; Option[(Int, Int)]</code></a></li>
 <li><a href="#Int.div_rem"><code>pub fn (x: Int) div_rem(y: Int) -&gt; (Int, Int)</code></a></li>
-<li><a href="#Int.div"><code>pub fn (x: Int) div(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.rem"><code>pub fn (x: Int) rem(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.div_trunc"><code>pub fn (x: Int) div_trunc(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.div_rem_floor"><code>pub fn (x: Int) div_rem_floor(y: Int) -&gt; (Int, Int)</code></a></li>
@@ -476,12 +477,6 @@ and <code>|r| &lt; |y|</code>. None when y is zero.</p>
 <p>The quotient and the remainder, the quotient rounded towards zero
 (see checked_div_rem). Panics when y is zero.</p>
 </div>
-<h4 id="Int.div"><a href="#Int.div">fn (Int) div</a></h4>
-<div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) div(y: <a href="#Int">Int</a>) -&gt; <a href="#Int">Int</a></pre>
-<p>x / y rounded towards zero, as <code>/</code> on the built-in integers: -7 / 2
-is -3. Panics when y is zero.</p>
-</div>
 <h4 id="Int.rem"><a href="#Int.rem">fn (Int) rem</a></h4>
 <div class="method">
 <pre>pub fn (x: <a href="#Int">Int</a>) rem(y: <a href="#Int">Int</a>) -&gt; <a href="#Int">Int</a></pre>
@@ -492,7 +487,12 @@ Panics when y is zero.</p>
 <h4 id="Int.div_trunc"><a href="#Int.div_trunc">fn (Int) div_trunc</a></h4>
 <div class="method">
 <pre>pub fn (x: <a href="#Int">Int</a>) div_trunc(y: <a href="#Int">Int</a>) -&gt; <a href="#Int">Int</a></pre>
-<p>The same as div, under the name that says how it rounds.</p>
+<p>x by y rounded towards zero, as <code>/</code> on the built-in integers: -7
+by 2 is -3. Panics when y is zero. Int has no div and so no <code>/</code>:
+a quotient that truncates is not a field&#39;s, and with one Int would
+meet the <code>field</code> bound (SPEC §11.1) and enter algorithms that need
+an exact division. Each rounding has its name: div_trunc,
+div_floor, div_euclid and div_ceil.</p>
 </div>
 <h4 id="Int.div_rem_floor"><a href="#Int.div_rem_floor">fn (Int) div_rem_floor</a></h4>
 <div class="method">

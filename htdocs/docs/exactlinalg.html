@@ -44,8 +44,9 @@ fraction-free elimination, and modular methods over the integers.</p>
 <p>It takes the rings of docs/rational-complex.md (<code>bigint.Int</code>,
 <code>rational.Rational</code>) and of docs/polynomials.md
 (<a href="https://github.com/poolpOrg/deox/issues/554">#554</a>: <code>ntheory.Mod[M]</code>,
-<code>poly.Poly[T]</code>), and shares the latter's first open question, whether
-the <code>field</code> bound promises an exact <code>/</code>.</p>
+<code>poly.Poly[T]</code>), and shared the latter's first open question, whether
+the <code>field</code> bound promises an exact <code>/</code>, which is now settled: it does,
+and <code>bigint.Int</code> has no <code>/</code> (SPEC §11.1).</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>std/linalg solves, factors and finds eigenvalues over <code>f64</code>, which is
 what a physicist or a data scientist wants. A mathematician wants the
@@ -140,18 +141,18 @@ rings it runs over:</p>
 <tbody>
 <tr><td><code>det_ring</code></td><td><code>ring</code></td><td>Berkowitz, no division, O(n^4)</td><td>any: <code>Poly[T]</code>, <code>Mod[M]</code> with M composite</td></tr>
 <tr><td><code>charpoly</code></td><td><code>ring</code></td><td>Berkowitz</td><td>any; the result is a <code>Poly[T]</code></td></tr>
-<tr><td><code>det</code></td><td><code>field</code></td><td>Bareiss, fraction-free, O(n^3)</td><td>integers, rationals, GF(p)</td></tr>
+<tr><td><code>det</code></td><td><code>field</code></td><td>Bareiss, fraction-free, O(n^3)</td><td>rationals, GF(p)</td></tr>
 <tr><td><code>rref</code>, <code>rank</code>, <code>nullspace</code>, <code>inverse</code>, <code>solve</code></td><td><code>field</code></td><td>Gauss–Jordan</td><td>rationals, GF(p)</td></tr>
-<tr><td><code>hnf</code>, <code>snf</code>, <code>lll</code></td><td>over <code>bigint.Int</code></td><td>below</td><td>the integers</td></tr>
+<tr><td><code>det_int</code>, <code>hnf</code>, <code>snf</code>, <code>lll</code></td><td>over <code>bigint.Int</code></td><td>below</td><td>the integers</td></tr>
 </tbody>
 </table>
 <ul>
 <li><strong>Bareiss</strong> divides at each step by the previous pivot, and the
-division is always exact. So it needs <code>/</code> only where a quotient is
-exact, which is why it is right over <code>bigint.Int</code> even though that
-<code>/</code> truncates in general. With row swaps for a zero pivot, it is the
-determinant for the integers, the rationals (on numerators and a
-common denominator, which keeps every entry an integer) and GF(p).</li>
+division is always exact. With row swaps for a zero pivot, it is the
+determinant over GF(p) and over the rationals, on numerators and a
+common denominator, which keeps every entry an integer. Over
+<code>bigint.Int</code>, which has no <code>/</code>, the same algorithm is <code>det_int</code>, its
+exact divisions written <code>div_trunc</code>.</li>
 <li><strong>Gauss–Jordan</strong> needs a true field. Over the rationals it reduces
 to a fraction-free form first and divides once per row at the end,
 as SymPy's <code>rref</code> over <code>QQ</code> does, so the entries grow no more than
@@ -165,11 +166,10 @@ column, with a 1 in its own place, as SymPy's <code>nullspace</code> does.
 variables zero, <code>None</code> when the system has none, and the nullspace
 gives the rest.</li>
 </ul>
-<p>These functions refuse a ring whose <code>/</code> is not exact when they find
-it: a pivot that does not divide exactly panics with a message naming
-<code>det</code> and <code>hnf</code> as the integer paths. That is the runtime check
-docs/polynomials.md settles on for <code>div_rem</code>, until its first open
-question is decided for both sketches.</p>
+<p>A <code>field</code> bound promises an exact <code>/</code>, so these functions check
+nothing of their own. <code>bigint.Int</code> is no field and cannot be passed to
+them, and its checker error names the integer paths. Over a composite
+<code>M</code>, <code>Mod[M]</code>'s <code>/</code> panics at the first pivot with no inverse.</p>
 <h3 id="over-the-integers"><a href="#over-the-integers">Over the integers</a></h3>
 <ul>
 <li><strong>Multimodular determinant.</strong> For a large <code>Matrix[bigint.Int]</code>,
@@ -180,8 +180,8 @@ termination when the result stays the same over a few primes in a
 row, as FLINT's is. <code>Mod[M]</code> carries its modulus in the type, so
 these primes, chosen while the program runs, use private word-size
 routines that take the modulus as an argument; the public type stays
-as #554 designs it. <code>det</code> on <code>bigint.Int</code> switches to this past a size
-that step 3 measures against Bareiss.</li>
+as #554 designs it. <code>det_int</code> switches to this from Bareiss past a
+size that step 3 measures.</li>
 <li><strong>Hermite normal form.</strong> <code>hnf(a) -&gt; Matrix[bigint.Int]</code>, in SymPy's
 convention (<code>hermite_normal_form</code>: columns, as Cohen's algorithm
 2.4.5), so the result compares with SymPy's as it is. For a square
@@ -203,8 +203,7 @@ a step of its own.</li>
 </ul>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <pre class="code">exact: shapes 2x3 and 2x3 do not multiply; the columns of the left must be the rows of the right
-exact: det of a 2x3 matrix; a determinant needs a square matrix
-exact: the pivot 3 does not divide 7 exactly in rref; over the integers use det or hnf</pre>
+exact: det of a 2x3 matrix; a determinant needs a square matrix</pre>
 <p>A singular matrix is an answer, not an error: <code>inverse</code> and <code>solve</code>
 return <code>None</code>, and <code>det</code> returns zero.</p>
 <h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
@@ -243,8 +242,8 @@ block as bigint's vectors do. Over GF(p) it needs #554 step 2's
 <code>Mod[M]</code>. Identities beside the vectors: <code>a * inverse(a)</code> is the
 identity, <code>a * v</code> is zero for each nullspace vector, and <code>det</code> equals
 <code>det_ring</code>.</li>
-<li><strong>Over the integers.</strong> Bareiss and the multimodular <code>det</code> over
-<code>bigint.Int</code>, with the size where one gives way to the other
+<li><strong>Over the integers.</strong> <code>det_int</code>, Bareiss and the multimodular
+determinant over <code>bigint.Int</code>, with the size where one gives way to the other
 measured; <code>hnf</code> and <code>snf</code> with their transforms; and <code>lll</code> if it
 stays small. Test: SymPy's <code>det</code>, <code>hermite_normal_form</code> and
 <code>smith_normal_form</code> over drawn integer matrices, among them
@@ -256,10 +255,11 @@ htdocs/personas.html.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li>**<code>field</code> and an exact <code>/</code>.** The same question as
-docs/polynomials.md's first. This sketch leans on it more:
-Gauss–Jordan over <code>bigint.Int</code> is wrong where Bareiss over it is
-right, and both are bounded by <code>field</code>.</li>
+<li>**<code>field</code> and an exact <code>/</code>.** <em>Settled</em>, as docs/polynomials.md's
+first open question says: a <code>div</code> promises an exact division, and
+<code>bigint.Int</code> has none. So Gauss–Jordan, which would be wrong over the
+integers, cannot be called on them, and their determinant is
+<code>det_int</code>.</li>
 <li>**Exact matrices over <code>Complex[Rational]</code>.** Out while <code>Complex</code> is
 bounded by <code>numeric</code> (docs/rational-complex.md's last open question).</li>
 <li>**Interop with <code>Tensor</code>.** <code>from_tensor</code> and <code>to_tensor</code> copy. A
