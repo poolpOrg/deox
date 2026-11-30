@@ -34,18 +34,15 @@
 // The algorithm is additions, rotations and XORs of 32-bit words, so
 // its control flow and memory access depend on the lengths of its
 // inputs and never on the key or the data. The state and the keystream
-// of the scalar rounds are secrets (`Secret[u32]`), so the checker
-// holds them to that: no branch on them, no table indexed by them, no
-// operation but a wrapping one, a rotation by a constant or a mask.
-// The rounds on four blocks at once run in `Simd[u32, 4]`, which holds
-// no secrets (docs/secrets.md, "Secrets in vectors"): the state enters
-// them through a `declassify`, and those rounds keep the promise by
-// discipline, as the whole package did before, and by its `@ct_test`s.
-// There are five `declassify` calls: that one; three where a byte or a
-// word of the scalar keystream is XORed into the data and leaves as
-// ciphertext; and where `hchacha20` returns its subkey as a string. A
-// Cipher held in a local is wiped where its scope ends; the key, a
-// string, is not.
+// are secrets, `Secret[u32]` in the rounds on one block and
+// `Simd[Secret[u32], 4]` in the rounds on four at once, so the checker
+// holds both to that: no branch on them, no table indexed by them, no
+// operation but a wrapping one, a rotation by a constant or a mask
+// (docs/secrets.md, "Secrets in vectors"). There are five `declassify`
+// calls: four where a byte or a word of the keystream is XORed into
+// the data and leaves as ciphertext, and where `hchacha20` returns its
+// subkey as a string. A Cipher held in a local is wiped where its
+// scope ends; the key, a string, is not.
 import "encoding/binary"
 import "strings"
 
@@ -230,17 +227,17 @@ fn rounds(s: mut [16]Secret[u32]) {
 
 // The quarter-round on the words a, b, c and d of four states at
 // once, a state a lane.
-@inline fn quarter4(x: mut [16]Simd[u32, 4], a: size, b: size, c: size, d: size) {
-    x[a] = Simd[u32, 4].wrapping_add(x[a], x[b])
+@inline fn quarter4(x: mut [16]Simd[Secret[u32], 4], a: size, b: size, c: size, d: size) {
+    x[a] = Simd[Secret[u32], 4].wrapping_add(x[a], x[b])
     x[d] = x[d] ^ x[a]
     x[d] = (x[d] << 16) | (x[d] >> 16)
-    x[c] = Simd[u32, 4].wrapping_add(x[c], x[d])
+    x[c] = Simd[Secret[u32], 4].wrapping_add(x[c], x[d])
     x[b] = x[b] ^ x[c]
     x[b] = (x[b] << 12) | (x[b] >> 20)
-    x[a] = Simd[u32, 4].wrapping_add(x[a], x[b])
+    x[a] = Simd[Secret[u32], 4].wrapping_add(x[a], x[b])
     x[d] = x[d] ^ x[a]
     x[d] = (x[d] << 8) | (x[d] >> 24)
-    x[c] = Simd[u32, 4].wrapping_add(x[c], x[d])
+    x[c] = Simd[Secret[u32], 4].wrapping_add(x[c], x[d])
     x[b] = x[b] ^ x[c]
     x[b] = (x[b] << 7) | (x[b] >> 25)
 }
@@ -250,12 +247,10 @@ fn rounds(s: mut [16]Secret[u32]) {
 // out[i]. The twenty rounds run on the four states at once, the same
 // word of each in one vector, so that the text is the scalar rounds'
 // with a wider type (docs/simd.md, step 7).
-fn blocks4(s: [16]Secret[u32], out: mut [16]Simd[u32, 4]) {
-    let mut x = [16]Simd[u32, 4]{}
-    // A vector holds no secrets: the state is let in here, and these
-    // rounds are constant time by discipline (docs/secrets.md).
-    for i in 0..16 as size { x[i] = Simd[u32, 4].splat(declassify(s[i])) }
-    x[12] = Simd[u32, 4].wrapping_add(x[12], [0, 1, 2, 3] as Simd[u32, 4])
+fn blocks4(s: [16]Secret[u32], out: mut [16]Simd[Secret[u32], 4]) {
+    let mut x = [16]Simd[Secret[u32], 4]{}
+    for i in 0..16 as size { x[i] = Simd[Secret[u32], 4].splat(s[i]) }
+    x[12] = Simd[Secret[u32], 4].wrapping_add(x[12], [0, 1, 2, 3] as Simd[u32, 4])
     let start = x
     for _ in 0..10 {
         quarter4(&x, 0, 4, 8, 12)
@@ -267,7 +262,7 @@ fn blocks4(s: [16]Secret[u32], out: mut [16]Simd[u32, 4]) {
         quarter4(&x, 2, 7, 8, 13)
         quarter4(&x, 3, 4, 9, 14)
     }
-    for i in 0..16 as size { out[i] = Simd[u32, 4].wrapping_add(x[i], start[i]) }
+    for i in 0..16 as size { out[i] = Simd[Secret[u32], 4].wrapping_add(x[i], start[i]) }
 }
 
 // The block function: the keystream block of a state, as sixteen
@@ -419,7 +414,7 @@ fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error]
     // most the last block's, which left() has checked.
     let mut s = c.st
     let mut ks = [16]Secret[u32]{}
-    let mut ks4 = [16]Simd[u32, 4]{}
+    let mut ks4 = [16]Simd[Secret[u32], 4]{}
     // A block of output is put together as sixteen word stores and
     // appended in one piece.
     let mut blk = [64]u8{}
@@ -430,7 +425,7 @@ fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error]
         c.next += 4
         for k in 0..4 as size {
             let b = data[at..at + block_size]
-            for i in 0..16 as size { binary.put_u32_le(&blk[..], 4 * i, ks4[i][k] ^ binary.u32_le(b, 4 * i)) }
+            for i in 0..16 as size { binary.put_u32_le(&blk[..], 4 * i, declassify(ks4[i][k] ^ binary.u32_le(b, 4 * i))) }
             out.push_bytes(blk)
             at += block_size
         }

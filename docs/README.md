@@ -82,7 +82,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Compile-time reflection](reflection.md) | [#8](https://github.com/poolpOrg/deox/issues/8) | built, whose steps are all in (below, "How it would be built"); what remains of constant evaluation is tracked by docs/consteval.md. | 7 of 7 |
 | [A REPL](repl.md) | [#82](https://github.com/poolpOrg/deox/issues/82) | a sketch, not a decision; steps 1 to 6 of "How it would be built" are done, and step 7 is built and waits on a run on Windows. | 7 of 7 |
 | [Structured concurrency](scopes.md) | [#17](https://github.com/poolpOrg/deox/issues/17) | built. | 7 of 7 |
-| [Secret types](secrets.md) | [#16](https://github.com/poolpOrg/deox/issues/16) | built. | 8 of 8 |
+| [Secret types](secrets.md) | [#16](https://github.com/poolpOrg/deox/issues/16) | built but for step 10. | 9 of 10 |
 | [Portable SIMD](simd.md) | [#13](https://github.com/poolpOrg/deox/issues/13) | built. | 9 of 9 |
 | [Deterministic simulation testing](simulation.md) | [#18](https://github.com/poolpOrg/deox/issues/18) | built. | 8 of 8 |
 | [Start-up, and builds without a system C compiler](startup.md) | [#77](https://github.com/poolpOrg/deox/issues/77) | built. | 3 of 4, 1 dropped |

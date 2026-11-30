@@ -1,11 +1,13 @@
 # Secret types: a design sketch
 
-Status: built. All eight steps of "How it would
+Status: built but for step 10. The first nine steps of "How it would
 be built" are done (the type and its rules, value barriers,
 `subtle`'s secret forms, the wipe, `@ct_test`, the constant-time
-packages over secrets, secrets in foreign declarations), and their
-*Done* paragraphs say what was built and how it is tested. What is
-left is under "Open questions", secrets in vectors first. It is
+packages over secrets, secrets in foreign declarations, secrets in
+vectors), and their *Done* paragraphs say what was built and how it
+is tested. Step 10, secrets in the CPU's instructions, is next
+([#463](https://github.com/poolpOrg/deox/issues/463)). What is left
+is under "Open questions". It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
@@ -646,17 +648,78 @@ Each step stands alone, with its own test:
    (internal/cgen/secret_test.go) has `getentropy`, declared to take a
    `*mut Secret[u8]`, fill an array of secrets under both backends.
 
+9. **Secrets in vectors.** `Simd[Secret[T], N]` and
+   `Mask[Secret[T], N]`, with the lane-wise forms of the rules above
+   and nothing else; `chacha20`'s four-block rounds over them, with no
+   `declassify` where its state enters the lanes. Test:
+   `TestSecretLanes`, one case for each operation, allowed and
+   refused; a program over secret lanes under both backends;
+   `chacha20`'s vectors and `@ct_test`s.
+
+   *Done.* Of the three shapes the open
+   question named, the first was taken: a lane may be a `Secret` of an
+   integer lane type, so the scalar rules carry over lane by lane and
+   `chacha20`'s vector rounds stay the scalar text with a wider type.
+   A `Secret` of a vector would have needed the same table behind an
+   unwrap, and a separate vector type a second type in both backends.
+   `checkSimdShape` takes a secret lane; `types.SimdShape` looks
+   through it, so the backends see the lanes a secret wraps, and
+   `ensureType` compiles `Simd[Secret[u32], 4]` as the C type of
+   `Simd[u32, 4]`, as it does an array of secrets, so a public vector
+   let in and `declassify(v)` out cost nothing. `secretLanesCall`
+   (internal/checker/simd.go) holds the prelude's vector methods to
+   `secretLaneOps`, the straight-line ones: `splat`, `load`, `store`,
+   the bitwise operators, shifts by a public count, the wrapping
+   forms, `truncate`, `reverse` and `choose`, with `shuffle` and
+   `from_bits`, which the checker types itself; every other method
+   is refused with the reason it is refused on a scalar and the fix.
+   `==` on secret lanes gives a bool and is refused, the lane
+   comparisons are refused until they are built with care for the
+   choose that follows them, and a conversion lane by lane, which
+   checks each lane, is refused with `truncate` as its fix. A public `Simd[T, N]`
+   is taken where secret lanes are wanted, as `[N]T` is where
+   `[N]Secret[T]` is, and `declassify(v)` is checked by
+   `declassifyLanes` as a conversion of the bits. Secret lanes are not
+   `equatable`, `hashable` or `formattable`, and `HoldsSecret` sees
+   them, so a local or a field that holds them is wiped. Generic code
+   was the one way around the table: `fn f[T, N: size](v: Simd[T, N])`
+   called with secret lanes could reduce them, so an operation outside
+   the table on a `Simd[T, N]` whose `T` has no bound that a secret
+   fails (`numeric`, `equatable`, `ordered`, `hashable`) is refused
+   where the generic code is written. `chacha20`'s `blocks4` and
+   `quarter4` run in `Simd[Secret[u32], 4]` and the state enters with
+   no `declassify`; the keystream of four blocks now leaves as
+   ciphertext through one, as the keystream of one block does, so the
+   package still has five, all where keystream becomes ciphertext and
+   `hchacha20`'s subkey. Its two `@ct_test`s pass under `-ct` in both
+   backends (|t| at most 1.0). The instructions of 200 times 64 KiB
+   and 20000 single blocks are 1.1 per cent more under the C backend
+   (206.4 million before, 208.7 after) and 1.3 under LLVM (196.3,
+   199.0): the wipe of the rounds' state and of the keystream of four
+   blocks, 768 bytes a call, that the rounds left on the stack before.
+   Tests: `TestSecretLanes` (internal/checker/secretlanes_test.go), 13
+   allowed cases and 21 refused, each with its one message;
+   internal/checker/testdata/ok/simdsecret.dx, a quarter round on
+   secret lanes with every allowed operation, run by
+   `TestSimdLowerings` in both forms of the C backend under every C
+   compiler present and by `TestLLVMBackend`.
+10. **Secrets in the CPU's instructions.** `@ct` on the intrinsics of
+   std/internal/cpu whose instruction runs in constant time, each
+   marked by hand: such an intrinsic takes secret lanes where its
+   signature has lanes, and gives secret lanes when one of its
+   operands has them. `aes`'s round keys in secret lanes, with no
+   `declassify` where they enter them, and wiped. Test: `TestSecrets`
+   cases for a marked and an unmarked intrinsic; `aes`'s and
+   `aesgcm`'s vectors and `@ct_test`s, with and without the
+   instructions (`DEOX_CPU`).
+
 ## Open questions
 
-- **Secrets in vectors.** `Secret[T]` is for an integer `T`, and
-  `chacha20` now runs four blocks at once in `Simd[u32, 4]`. Its
-  state is secret through the scalar rounds and has no type in the
-  lanes. `Simd[Secret[u32], 4]`, a `Secret` of a vector, or a vector
-  path that declassifies the state in and out, are the choices; the
-  first keeps the checker on the lanes, the last leaves them to
-  discipline. The last is what `chacha20` does for now (step 7), with
-  one `declassify` where the state enters the lanes; vectors of
-  secrets would take it out.
+- **Secrets in vectors.** Settled by step 9. What is left is the
+  CPU's instructions, step 10, whose operands are `Simd[u8, 16]` and
+  hold no secrets, so `aes` still declassifies its round keys where
+  they enter them; and comparisons of secret lanes, which no package
+  needs yet.
 
 - **Scalars and the stack.** Wiping aggregates and not scalars leaves
   spilled registers in frames below. A stack scrub at the boundary of

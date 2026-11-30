@@ -1135,6 +1135,9 @@ func (g *Gen) ensureType(t types.Type) string {
 			t = &types.Array{Len: a.Len, LenParam: a.LenParam, Elem: e}
 		}
 	}
+	// So is a vector of secret lanes, Simd[Secret[u32], 4], the C type
+	// of the Simd[u32, 4] it holds the bits of.
+	t = types.PublicLanes(t)
 	key := g.typeKey(t)
 	if name, ok := g.typeNames[key]; ok {
 		if !g.typeDone[key] && !g.typeActive[key] {
