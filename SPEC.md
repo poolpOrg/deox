@@ -4808,7 +4808,9 @@ Calling C is a first-class, zero-marshalling operation:
   throughout, or a package-level value of one, a C symbol of that name,
   which C calls or reads; `@section("name")` puts a function or a
   package-level value in that section of the object, and `@align(n)` a
-  value at a multiple of n. A value placed or exported is in the object
+  value at a multiple of n. The name is an ELF section's, as
+  `.text.boot`: a Mach-O object names a section by its segment too, so
+  `@section` is an error when the target is darwin (or iOS). A value placed or exported is in the object
   with its value, which is a constant.
 - Foreign calls run on the OS thread's system stack, not the task's (§6.1).
   A callback from C into deoxlang runs on that system stack with a
