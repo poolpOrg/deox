@@ -553,7 +553,7 @@ its vectors and <code>chacha20poly1305</code>'s unchanged; a benchmark against
 the scalar path, and the same rounds with trapping <code>+</code>, to put a
 number on the overflow section. <code>blake3</code>'s four chunks follow.</p>
 <p><em>Done.</em> <code>Cipher.xor</code> takes whole blocks four at a time while four
-are left (<code>blocks4</code> in std/crypto/chacha20/chacha20.dx): sixteen
+are left (<code>blocks4</code>, since #535 in std/crypto/internal/chacha): sixteen
 <code>Simd[u32, 4]</code>, word i of the four states in one, their counters
 <code>next</code> to <code>next + 3</code>, and <code>quarter4</code>, the scalar quarter-round's
 text over a vector with <code>Simd[u32, 4].wrapping_add</code>, on the columns

@@ -54,18 +54,39 @@ m.update(tail)
 let tag = m.sum()</code></pre>
 <p>The first half of the key is the point r the message is evaluated at,
 as a polynomial modulo 2^130 - 5, and the second half is added to the
-result. The arithmetic is on three limbs of 44, 44 and 42 bits with
-128-bit products, and it takes the same time whatever the key and the
-message hold. The limbs, the halves of the key and the bytes of a
+result. The arithmetic is on 64-bit words with 128-bit products, as
+OpenSSL&#39;s portable code has it: the accumulator in two words and a
+few bits above them, r in two words, and a reduction of what passes
+2^130 after each block. It takes the same time whatever the key and
+the message hold. The limbs, the halves of the key and the bytes of a
 block are secrets (<code>Secret[u64]</code>, <code>Secret[u8]</code>), so the checker
 refuses a branch on them, a table indexed by them, and any operation
-on them but a wrapping one, a shift by a constant or a mask; the last
-reduction picks its result by <code>subtle.choose_secret</code>. That holds as
-far as the processor multiplies in constant time, which the common
-64-bit ones do. There are two <code>declassify</code> calls: <code>sum</code> lets the tag
-out, and <code>verify</code> the mask that says whether the tags matched, which
-it computes by <code>subtle.equal_secrets</code>. A Mac held in a local is wiped
+on them but a wrapping one, a shift by a constant or a mask; a carry
+is the high word of a 128-bit sum, and the last reduction picks its
+result by <code>subtle.choose_secret</code>. That holds as far as the processor
+multiplies in constant time, which the common 64-bit ones do.</p>
+<p>On amd64, sixteen blocks and more go through a vector kernel, four
+blocks at once on AVX2 and eight on AVX-512 (poly1305_amd64.dx). A
+vector holds no secrets (docs/secrets.md, &#34;Secrets in vectors&#34;): the
+accumulator and the powers of r enter its lanes through <code>declassify</code>
+calls there, and it keeps the promise by discipline and by the
+<code>@ct_test</code>s. Here there are two more: <code>sum</code> lets the tag out, and
+<code>verify</code> the mask that says whether the tags matched, which it
+computes by <code>subtle.equal_secrets</code>. A Mac held in a local is wiped
 where its scope ends; the key, a string, is not.</p>
+<p>Poly1305 four blocks at a time on AVX2 and eight on AVX-512 (#535),
+as OpenSSL&#39;s poly1305-x86_64 has it: the accumulator in four lanes,
+block 4i + j added to lane j, each lane multiplied by r^4 after each
+group of four, and at the end lane j by r^(4 - j) and the lanes
+summed, which is the same polynomial as the scalar code&#39;s; on eight
+lanes the same with r^8. The numbers are in five
+limbs of 26 bits, so that each product of two limbs is one VPMULUDQ
+(cpu.mul32_256) and five of them add up without passing 64 bits.</p>
+<p>A vector holds no secrets (docs/secrets.md, &#34;Secrets in vectors&#34;):
+the accumulator and the powers of r enter the lanes through a
+<code>declassify</code> and leave as secrets again, and the kernel keeps the
+promise by discipline, as chacha20&#39;s lanes do, with no branch and no
+address that depends on them, and by the <code>@ct_test</code>s.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
@@ -81,6 +102,7 @@ where its scope ends; the key, a string, is not.</p>
 <li><a href="#Mac"><code>pub struct Mac { ... }</code></a>
 <ul>
 <li><a href="#Mac.update"><code>pub fn (m: mut Mac) update(data: string)</code></a></li>
+<li><a href="#Mac.update_bytes"><code>pub fn (m: mut Mac) update_bytes(data: []u8)</code></a></li>
 <li><a href="#Mac.write"><code>pub fn (m: mut Mac) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Mac.sum"><code>pub fn (m: Mac) sum() -&gt; string</code></a></li>
 </ul>
@@ -132,6 +154,13 @@ an io.Writer.</p>
 <pre>@noalloc @noblock
 pub fn (m: mut <a href="#Mac">Mac</a>) update(data: string)</pre>
 <p>Feeds data to the authenticator.</p>
+</div>
+<h4 id="Mac.update_bytes"><a href="#Mac.update_bytes">fn (Mac) update_bytes</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (m: mut <a href="#Mac">Mac</a>) update_bytes(data: []u8)</pre>
+<p>Feeds the bytes of data to the authenticator, as update feeds a
+string&#39;s.</p>
 </div>
 <h4 id="Mac.write"><a href="#Mac.write">fn (Mac) write</a></h4>
 <div class="method">

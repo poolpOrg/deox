@@ -168,6 +168,7 @@ idea:</p>
 <tr><td><code>vaes</code></td><td>VAES (<code>CPUID.7.0:ECX[9]</code>) with AVX2 and its state saved</td><td>none</td></tr>
 <tr><td><code>vclmul</code></td><td>VPCLMULQDQ (<code>CPUID.7.0:ECX[10]</code>) with AVX2 and its state saved</td><td>none</td></tr>
 <tr><td><code>avx512</code></td><td>AVX-512 F, BW and VL (<code>CPUID.7.0:EBX[16, 30, 31]</code>), with the zmm state saved (<code>XCR0[7:5]</code>)</td><td>none</td></tr>
+<tr><td><code>avx2</code></td><td>AVX2 (<code>CPUID.7.0:EBX[5]</code>), with the ymm state saved (<code>XCR0[2:1]</code>)</td><td>none</td></tr>
 </tbody>
 </table>
 <p>A name also implies what its kernels need beside it: on amd64, <code>sha1</code>
@@ -258,6 +259,7 @@ beside the C and the IR it lowers to:</p>
 <tr><td><code>sha1rnds4</code>, <code>sha1nexte</code>, <code>sha1msg1</code>, <code>sha1msg2</code></td><td><code>_mm_sha1*_epu32</code></td><td><code>vsha1*q_u32</code> under their names</td></tr>
 <tr><td><code>sha512h</code>, <code>sha512h2</code>, <code>sha512su0</code>, <code>sha512su1</code>, <code>eor3</code>, <code>rax1</code>, <code>xar</code>, <code>bcax</code></td><td>none</td><td><code>vsha512*q_u64</code>, <code>veor3q_u64</code> and kin</td></tr>
 <tr><td><code>shuffle_bytes(v, idx)</code>, <code>alignr(a, b, n)</code>, <code>blend16(a, b, imm)</code></td><td><code>pshufb</code>, <code>palignr</code>, <code>pblendw</code></td><td><code>tbl</code>, <code>ext</code>, none</td></tr>
+<tr><td><code>mul32_256(a, b)</code>, <code>Simd[u64, 4]</code>; <code>mul32_512</code>, <code>Simd[u64, 8]</code></td><td><code>vpmuludq</code> on ymm and zmm (<code>avx2</code>, <code>avx512</code>)</td><td>none</td></tr>
 </tbody>
 </table>
 <p>An immediate operand (<code>which</code>, <code>rcon</code>, <code>n</code>, <code>imm</code>) is a literal,
@@ -766,7 +768,42 @@ and 2.1, with OpenSSL 3.3 times ahead at 16 KiB and 5.3 to 5.9 at
 </li>
 <li><strong>SHA-512 on Intel.</strong> VSHA512RNDS2, once an intrinsic or the inline
 assembly of #64 can reach it, tested as step 7.</li>
+<li><strong>ChaCha20-Poly1305 on SIMD.</strong> (#535, step 2.) ChaCha20 on sixteen
+blocks at once in 512-bit registers and eight in 256-bit ones,
+Poly1305 on four and eight blocks at once in 26-bit limbs, and the
+AEAD sealing in one pass, a group of up to sixteen blocks at a time.</li>
 </ol>
+<p><em>Done.</em> A feature of its own, <code>avx2</code> (AVX2 with the ymm state
+saved), for kernels over 256-bit integer lanes that need neither
+VAES nor VPCLMULQDQ, and <code>cpu.mul32_256</code> and <code>cpu.mul32_512</code>,
+VPMULUDQ, which gcc does not make of a product of masked 64-bit
+lanes. std/crypto/internal/chacha holds the block function that
+chacha20 and chacha20poly1305 share: the scalar rounds,
+<code>blocks4</code> on <code>Simd[u32, 4]</code> as before, and in chacha_amd64.dx
+<code>blocks16</code> (<code>avx512</code>) and <code>blocks8</code> (<code>avx2</code>), the state in sixteen
+locals and the rounds written out so that it stays in registers,
+then a transpose by <code>shuffle_with</code> and one load and one store a
+block. Poly1305's scalar code moved off 44-bit limbs to 64-bit words
+with 128-bit products, OpenSSL's portable form, and poly1305_amd64.dx
+adds <code>poly4</code> (<code>avx2</code>) and <code>poly8</code> (<code>avx512</code>): block 4i + j into lane
+j, r^4 or r^8 after each group, the lanes' own powers at the end, as
+poly1305-x86_64 does. chacha20poly1305 seals through a 1 KiB buffer:
+each group is encrypted into it, authenticated there and appended to
+the result, which the tag ends, so the keystream is never a string
+of its own, the ciphertext is not read twice and is not copied to
+append the tag. Opening still authenticates first, from the sealed
+string itself, then decrypts the same way. The vector lanes hold no
+secrets: the state, the accumulator and r's powers enter through a
+<code>declassify</code> and the kernels keep the promise by discipline and by
+<code>@ct_test</code>s long enough to reach them. Tested by the paths tests and
+fuzz targets of internal/chacha and poly1305 against the scalar code,
+which a changed rotation or limb fails, by <code>TestCpuKernels</code> under
+<code>-avx512</code>, <code>-avx512,-avx2</code> and <code>none</code>, and by <code>wide_products_of_halves</code>
+against the scalar product. ChaCha20-Poly1305 seals 16 KiB at
+3.8 GB/s under gcc and 4.0 under the LLVM backend, from 0.65 and
+0.89, and 1 MiB at 2.9 and 3.1, with OpenSSL 1.5 times ahead at
+16 KiB and 2.1 at 1 MiB, most of it Poly1305 on AVX-512 IFMA, which
+is left (bench/RESULTS.md, "ChaCha20-Poly1305 on SIMD").</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>The wide instructions.</strong> <em>Settled by #456, step 8:</em> VAES and

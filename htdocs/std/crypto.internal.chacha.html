@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/internal/chacha · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package chacha</h1>
+<p><code>import &quot;crypto/internal/chacha&quot;</code></p>
+<p>ChaCha20&#39;s block function, for std/crypto/chacha20 and
+std/crypto/chacha20poly1305 (#535): the scalar rounds, the rounds on
+four blocks at once in <code>Simd[Secret[u32], 4]</code>, and on amd64 the kernels on
+eight blocks in 256-bit registers and sixteen in 512-bit ones
+(chacha_amd64.dx). It is internal, so that what the two packages
+share needs no public API: chacha20 keeps the cipher, the counter
+and the pieces of blocks, and chacha20poly1305 seals and opens a
+group of blocks at a time, authenticating each as it goes.</p>
+<p>The state and the keystream are secrets, <code>Secret[u32]</code> in the
+scalar rounds and <code>Simd[Secret[u32], 4]</code> in the rounds on four
+blocks (docs/secrets.md, &#34;Secrets in vectors&#34;), so the checker holds
+both to the rules of secrets. The kernels on eight and sixteen
+blocks still take public lanes: the state enters each through a
+<code>declassify</code>, and those rounds are constant time by discipline and
+by the <code>@ct_test</code>s of chacha20 and chacha20poly1305. Where the
+keystream is XORed into the data it leaves as ciphertext, through a
+<code>declassify</code>; <code>poly_key</code> lets Poly1305&#39;s key out as a string, which
+is how poly1305.new takes one.</p>
+<p>ChaCha20 on amd64&#39;s wide registers: eight blocks at once in 256-bit
+lanes (AVX2), sixteen in 512-bit ones (AVX-512), each block&#39;s state
+a lane of sixteen vectors, as blocks4 has four. The state is held in
+locals and the rounds are written out, as chacha.dx&#39;s scalar rounds
+are, so that it stays in registers. After the rounds the sixteen
+vectors are transposed, a block to a vector or two, and XORed into
+the data with one load and one store each: the caller has checked
+that the whole blocks are there, and an array of bytes may be read
+at any address.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#rounds"><code>pub fn rounds(s: mut [16]Secret[u32])</code></a></li>
+<li><a href="#block_words"><code>pub fn block_words(s: [16]Secret[u32], out: mut [16]Secret[u32])</code></a></li>
+<li><a href="#state"><code>pub fn state(key: string, counter: u32, nonce: string, at: size) -&gt; [16]Secret[u32]</code></a></li>
+<li><a href="#xor_group"><code>pub fn xor_group(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size, blk: mut []u8, lanes: bool)</code></a></li>
+<li><a href="#xor_tail"><code>pub fn xor_tail(st: [16]Secret[u32], counter: u64, data: string, at: size, blk: mut []u8)</code></a></li>
+<li><a href="#poly_key"><code>pub fn poly_key(st: [16]Secret[u32]) -&gt; string</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="rounds"><a href="#rounds">fn rounds</a></h3>
+<pre>@noalloc @noblock
+pub fn rounds(s: mut [16]<a href="prelude.html#Secret">Secret</a>[u32])</pre>
+<p>The twenty rounds over a state in place: ten times the quarter-round
+on the four columns and then on the four diagonals. The state is
+held in locals and the quarter-round is written out, since this is
+where the scalar path&#39;s time goes.</p>
+<h3 id="block_words"><a href="#block_words">fn block_words</a></h3>
+<pre>@noalloc @noblock
+pub fn block_words(s: [16]<a href="prelude.html#Secret">Secret</a>[u32], out: mut [16]<a href="prelude.html#Secret">Secret</a>[u32])</pre>
+<p>The block function: the keystream block of a state, as sixteen
+little-endian words. The state after the rounds is added to the
+state before them, which is what makes the function one-way.</p>
+<h3 id="state"><a href="#state">fn state</a></h3>
+<pre>@noalloc @noblock
+pub fn state(key: string, counter: u32, nonce: string, at: size) -&gt; [16]<a href="prelude.html#Secret">Secret</a>[u32]</pre>
+<p>The state for a key, a counter and a nonce of twelve bytes found at
+<code>at</code> in <code>nonce</code>: &#34;expand 32-byte k&#34;, the key, the counter, the nonce.</p>
+<h3 id="xor_group"><a href="#xor_group">fn xor_group</a></h3>
+<pre>@noalloc @noblock
+pub fn xor_group(st: [16]<a href="prelude.html#Secret">Secret</a>[u32], counter: u64, data: string, at: size, n: size, blk: mut []u8, lanes: bool)</pre>
+<p>The keystream of the n whole blocks from block <code>counter</code> on, under
+the state st (word 12 is not read), XORed into the 64 * n bytes of
+data from <code>at</code>, written to the start of blk, which holds them. n is
+at most 16, and
+counter + n at most 2^32: the caller checks both. With lanes, the
+blocks go through the widest kernel the CPU has, then four at a
+time, then one; without, one at a time, which the tests hold the
+kernels to.</p>
+<h3 id="xor_tail"><a href="#xor_tail">fn xor_tail</a></h3>
+<pre>@noalloc @noblock
+pub fn xor_tail(st: [16]<a href="prelude.html#Secret">Secret</a>[u32], counter: u64, data: string, at: size, blk: mut []u8)</pre>
+<p>The last bytes of a message, fewer than a block: data from <code>at</code> to
+its end XORed with the start of block <code>counter</code>, written to the
+start of blk.</p>
+<h3 id="poly_key"><a href="#poly_key">fn poly_key</a></h3>
+<pre>@noblock
+pub fn poly_key(st: [16]<a href="prelude.html#Secret">Secret</a>[u32]) -&gt; string</pre>
+<p>Poly1305&#39;s one-time key for the AEAD of RFC 8439 §2.6: the first 32
+bytes of block 0 under st, as the string poly1305.new takes.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

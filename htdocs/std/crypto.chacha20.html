@@ -65,16 +65,22 @@ nonces. This package does not make nonces: they are parameters, and
 random ones come from the operating system&#39;s generator in <code>rand</code>.</p>
 <p>The algorithm is additions, rotations and XORs of 32-bit words, so
 its control flow and memory access depend on the lengths of its
-inputs and never on the key or the data. The state and the keystream
-are secrets, <code>Secret[u32]</code> in the rounds on one block and
-<code>Simd[Secret[u32], 4]</code> in the rounds on four at once, so the checker
-holds both to that: no branch on them, no table indexed by them, no
-operation but a wrapping one, a rotation by a constant or a mask
-(docs/secrets.md, &#34;Secrets in vectors&#34;). There are five <code>declassify</code>
-calls: four where a byte or a word of the keystream is XORed into
-the data and leaves as ciphertext, and where <code>hchacha20</code> returns its
-subkey as a string. A Cipher held in a local is wiped where its
-scope ends; the key, a string, is not.</p>
+inputs and never on the key or the data. The state and the
+keystream are secrets, <code>Secret[u32]</code> in the rounds on one block
+and <code>Simd[Secret[u32], 4]</code> in the rounds on four at once, so the
+checker holds both to that: no branch on them, no table indexed by
+them, no operation but a wrapping one, a rotation by a constant or
+a mask (docs/secrets.md, &#34;Secrets in vectors&#34;). Whole blocks go
+through std/crypto/internal/chacha, a group of up to sixteen at a
+time: on amd64 sixteen at once in 512-bit registers or eight in
+256-bit ones where the CPU has them, then four at once. Those wide
+kernels take public lanes, the state entering through a
+<code>declassify</code>, and keep the promise by discipline and by the
+<code>@ct_test</code>s. Here there are three <code>declassify</code> calls: two where a
+byte of the scalar keystream is XORed into the data and leaves as
+ciphertext, and where <code>hchacha20</code> returns its subkey as a string.
+A Cipher held in a local is wiped where its scope ends; the key, a
+string, is not.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>

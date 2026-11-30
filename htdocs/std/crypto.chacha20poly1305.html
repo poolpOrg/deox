@@ -80,6 +80,11 @@ the receiver must already have it.</p>
 tables indexed by secret data (see <code>chacha20</code> and <code>poly1305</code>), and
 the tag is compared in time that does not depend on where it
 differs. The key and the plaintext are not wiped from memory.</p>
+<p>Sealing is one pass over the message: up to sixteen blocks at a time
+are encrypted by std/crypto/internal/chacha&#39;s widest kernel into a
+buffer, authenticated there and appended to the result, which the tag
+then ends. Opening authenticates the ciphertext where it is, and only
+then decrypts it the same way.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
