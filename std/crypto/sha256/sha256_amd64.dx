@@ -1,6 +1,7 @@
 // SHA-256 on SHA-NI (docs/hwcrypto.md). The state is held in two
 // registers across the blocks, as the instructions want it: abef holds
 // a, b, e and f in lanes 3 to 0, cdgh holds c, d, g and h.
+import "ffi"
 import "internal/cpu"
 
 // blocks_fast folds the n blocks from data[at] into st with the CPU's
@@ -23,12 +24,45 @@ fn compress1(st: mut [8]u32, m: [16]u32) {
     }
 }
 
+type Bytes16 = [16]u8
+
+// The words of a block are read four at a time, one load and one byte
+// shuffle each, written here: kernel.dx's load4, sixteen byte loads, is
+// not @cpu, so gcc called it four times a block, and the LLVM backend
+// compiled it into the other unit behind a call of its own, which was
+// two fifths of the time (bench/RESULTS.md, #535's AES-GCM section).
+// The n blocks from at are within data, which the callers check.
 @cpu("sha2") fn blocks_ni(st: mut [8]u32, data: string, at: size, n: size) {
     let mut abef: Simd[u32, 4] = [st[5], st[4], st[1], st[0]]
     let mut cdgh: Simd[u32, 4] = [st[7], st[6], st[3], st[2]]
+    let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at
     for b in 0..n {
-        let p = at + 64 * b
-        let (x, y) = rounds(abef, cdgh, load4(data, p), load4(data, p + 16), load4(data, p + 32), load4(data, p + 48))
+        let p = base + 64 * b
+        let mut w = [4]Simd[u32, 4]{}
+        unsafe {
+            for i in 0..4 as size {
+                let v = (*ffi.ptr_at[Bytes16](p + 16 * i) as [16]u8) as Simd[u8, 16]
+                w[i] = Simd[u32, 4].from_bits(v.shuffle([
+                    3,
+                    2,
+                    1,
+                    0,
+                    7,
+                    6,
+                    5,
+                    4,
+                    11,
+                    10,
+                    9,
+                    8,
+                    15,
+                    14,
+                    13,
+                    12,
+                ]))
+            }
+        }
+        let (x, y) = rounds(abef, cdgh, w[0], w[1], w[2], w[3])
         abef = x
         cdgh = y
     }
