@@ -13,6 +13,158 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-30, crypto: everything OpenSSL also has
+
+#535 step 1: `bench/crypto/run.py` now also seals ChaCha20-Poly1305,
+hashes SHA-512, BLAKE2b-512 and BLAKE2s-256 over the same four sizes,
+and times X25519, Ed25519 signing and verification, ML-KEM-768 and
+ML-DSA-65 one operation at a time. Before it times anything, it checks
+every build's output against OpenSSL's:
+- the digests and sealed messages;
+- the X25519 shared secret and the Ed25519 signature;
+- both verifications' answers;
+- the ML-KEM-768 and ML-DSA-65 public keys made from fixed seeds;
+- ML-KEM-768's decapsulation of fixed bytes, which gives the implicit
+  rejection secret after the same work as any other ciphertext;
+- ML-DSA-65's deterministic signature.
+
+Only encapsulation draws its own randomness, so for it the check
+compares lengths only; std/crypto/mlkem's vectors hold its bytes. The
+timed key generations and ML-DSA signing use fresh randomness, as
+OpenSSL's do, so a signature's figure averages over its rejected
+attempts.
+
+`bench/crypto/run.py --runs 5 --ms 300` ran on the AMD Ryzen AI Max+
+395 (32 threads), Linux 7.2, gcc 16.2, OpenSSL 3.6.5. The load average
+was 1.9 at the start and 1.5 at the end; the earlier rows sit within a
+few percent of the sections below.
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C |
+|---|---:|---:|---:|---:|---:|
+| SHA-256 | 64 B | 569.0 | 325.2 | 306.4 | 1.7× |
+| SHA-256 | 1 KiB | 2,072.5 | 1,598.6 | 1,140.8 | 1.3× |
+| SHA-256 | 16 KiB | 2,473.9 | 2,128.1 | 1,373.0 | 1.2× |
+| SHA-256 | 1 MiB | 2,506.6 | 2,169.7 | 1,391.1 | 1.2× |
+| AES-128-GCM seal | 64 B | 888.1 | 147.5 | 117.3 | 6.0× |
+| AES-128-GCM seal | 1 KiB | 8,258.5 | 1,630.7 | 1,800.0 | 5.1× |
+| AES-128-GCM seal | 16 KiB | 26,459.9 | 8,350.8 | 9,698.5 | 3.2× |
+| AES-128-GCM seal | 1 MiB | 30,180.5 | 5,264.6 | 5,708.4 | 5.7× |
+| AES-256-GCM seal | 64 B | 854.9 | 144.0 | 114.0 | 5.9× |
+| AES-256-GCM seal | 1 KiB | 7,727.6 | 1,576.5 | 1,742.5 | 4.9× |
+| AES-256-GCM seal | 16 KiB | 23,437.6 | 7,854.8 | 9,428.8 | 3.0× |
+| AES-256-GCM seal | 1 MiB | 26,155.5 | 5,100.9 | 5,657.1 | 5.1× |
+| AES-128-GCM-SIV seal | 64 B | 129.9 | 58.5 | 69.5 | 2.2× |
+| AES-128-GCM-SIV seal | 1 KiB | 537.3 | 814.3 | 972.1 | 0.7× |
+| AES-128-GCM-SIV seal | 16 KiB | 670.3 | 6,722.7 | 7,428.6 | 0.1× |
+| AES-128-GCM-SIV seal | 1 MiB | 681.1 | 11,118.1 | 5,054.0 | 0.1× |
+| AES-256-GCM-SIV seal | 64 B | 115.8 | 49.7 | 63.0 | 2.3× |
+| AES-256-GCM-SIV seal | 1 KiB | 476.9 | 699.6 | 869.2 | 0.7× |
+| AES-256-GCM-SIV seal | 16 KiB | 592.4 | 5,990.9 | 6,846.0 | 0.1× |
+| AES-256-GCM-SIV seal | 1 MiB | 601.1 | 10,424.7 | 4,941.7 | 0.1× |
+| ChaCha20-Poly1305 seal | 64 B | 209.5 | 82.3 | 88.1 | 2.5× |
+| ChaCha20-Poly1305 seal | 1 KiB | 2,675.5 | 458.4 | 580.3 | 5.8× |
+| ChaCha20-Poly1305 seal | 16 KiB | 5,726.9 | 652.0 | 888.6 | 8.8× |
+| ChaCha20-Poly1305 seal | 1 MiB | 6,163.6 | 664.6 | 822.4 | 9.3× |
+| SHA-512 | 64 B | 392.7 | 190.7 | 169.7 | 2.1× |
+| SHA-512 | 1 KiB | 1,177.1 | 466.6 | 749.0 | 2.5× |
+| SHA-512 | 16 KiB | 1,424.0 | 552.2 | 981.8 | 2.6× |
+| SHA-512 | 1 MiB | 1,442.0 | 592.7 | 990.9 | 2.4× |
+| BLAKE2b-512 | 64 B | 380.7 | 310.2 | 261.3 | 1.2× |
+| BLAKE2b-512 | 1 KiB | 1,476.7 | 1,254.3 | 1,346.2 | 1.2× |
+| BLAKE2b-512 | 16 KiB | 1,709.8 | 1,508.0 | 1,712.3 | 1.1× |
+| BLAKE2b-512 | 1 MiB | 1,729.5 | 1,527.3 | 1,739.2 | 1.1× |
+| BLAKE2s-256 | 64 B | 450.8 | 307.7 | 307.3 | 1.5× |
+| BLAKE2s-256 | 1 KiB | 929.1 | 862.4 | 887.1 | 1.1× |
+| BLAKE2s-256 | 16 KiB | 1,018.9 | 974.3 | 1,008.4 | 1.0× |
+| BLAKE2s-256 | 1 MiB | 1,033.5 | 980.9 | 1,013.9 | 1.1× |
+
+| operation | OpenSSL (µs) | C backend (µs) | LLVM backend (µs) | C / OpenSSL |
+|---|---:|---:|---:|---:|
+| X25519 shared secret | 19.5 | 49.7 | 33.8 | 2.5× |
+| Ed25519 sign | 17.6 | 18.2 | 14.5 | 1.0× |
+| Ed25519 verify | 49.6 | 61.7 | 53.8 | 1.2× |
+| ML-KEM-768 key generation | 27.8 | 39.9 | 31.9 | 1.4× |
+| ML-KEM-768 encapsulation | 17.8 | 21.8 | 21.2 | 1.2× |
+| ML-KEM-768 decapsulation | 27.4 | 33.1 | 32.0 | 1.2× |
+| ML-DSA-65 key generation | 113.7 | 166.0 | 118.8 | 1.5× |
+| ML-DSA-65 sign | 530.2 | 1,242.2 | 998.0 | 2.3× |
+| ML-DSA-65 verify | 105.3 | 127.0 | 90.6 | 1.2× |
+
+Why each row is behind, from `perf record -e cycles:u` on `crypto
+bench 1500 NAME`, which the harness now takes to time one case.
+OpenSSL's libcrypto is stripped of its local symbols, so its side is
+told from the code it is known to pick on this CPU, not from its
+profile. Rows within 1.2× are left out. Largest gap first:
+
+- **ChaCha20-Poly1305, 9.3× at 1 MiB, 5.8× at 1 KiB.** In the C
+  backend's profile:
+  - Poly1305's `update`, on three scalar limbs of 44 bits, is 34%.
+  - ChaCha20's `blocks4`, four blocks across `Simd[u32, 4]`, is 22 to
+    25%.
+  - libc's copies and `realloc` are 15 to 20%. The keystream is
+    XORed into a new string, the tag is computed over it in a second
+    pass, and `ciphertext + t` copies the whole message once more.
+
+  OpenSSL runs ChaCha20 over 512-bit registers, and Poly1305 on
+  AVX-512 IFMA or AVX2 over several blocks at once. Step 3's work is
+  all of that, plus the copies.
+- **AES-GCM, 3.0 to 6.0×.** As in the sections below:
+  - `seal512` is 36% of the C backend's profile.
+  - libc's copies and `realloc` are some 30%, the stack buffer and
+    the result string.
+  - The fixed work per message dominates at 64 B.
+
+  This is step 2.
+- **SHA-512, 2.4 to 2.6× under gcc, 1.4 to 1.5× under LLVM.**
+  `compress` is 81% under both backends: scalar, fully unrolled,
+  with the schedule in general registers.
+  - gcc's version spills more (357 stack accesses against LLVM's 293)
+    and runs at 4.2 instructions a cycle against LLVM's 5.8. That is
+    the gap between the two backends.
+  - This CPU has no SHA512 instructions; those are Intel's, #456
+    step 3. OpenSSL's lead is its AVX2 message schedule and BMI2's
+    `rorx`.
+
+  No step of #535 covers this yet.
+- **X25519, 2.5× under gcc, 1.7× under LLVM.**
+  - Under gcc, `fe_mul_np`, `fe_sq` and `fe_reduce_np` are separate
+    calls from the ladder, 92% of the time between them. LLVM inlines
+    them into `x25519`.
+  - The limbs are already radix 2^51 with 128-bit products. What
+    OpenSSL has on top is its MULX/ADX code on radix 2^64.
+
+  Step 4's 64-bit limbs close the rest. Getting gcc to inline the
+  field operations, or merging `fe_reduce` into `fe_mul`, should come
+  first and is cheap.
+- **ML-DSA-65 signing, 2.3× (1.9× under LLVM).**
+  - The masked SampleInBall is 38 to 42%: the constant-time challenge
+    of the 2026-11-29 section, reading every place twice for each
+    attempt.
+  - Keccak, portable and one state at a time, is 17 to 24%.
+  - The inverse NTT is 15%; the forward NTT, 3.5%.
+
+  Step 5 lists the NTT first, but the sampler and a Keccak over four
+  states at once (AVX2) are worth more here.
+- **ML-DSA-65 key generation, 1.5×, and ML-KEM-768 key generation,
+  1.4×.** Keccak is 36% of each: expanding the matrix, then sampling.
+  The NTT is 17 to 21%, and the rejection samplers 10 to 18%. A
+  four-way Keccak is the larger share of step 5 for these too.
+- **SHA-256, 1.2× from 1 KiB up and 1.7× at 64 B under gcc; 1.8×
+  under LLVM.** These are the SHA-NI kernel's figures from #72. At
+  64 B the cost per message (padding, `sum`) dominates; the LLVM
+  figure is step 2's open question.
+- **BLAKE2s-256 at 64 B, 1.5×.** The setup per message is a fifth of
+  the profile (`start_s`, `update`'s copy, `sum_into`). From 1 KiB up
+  BLAKE2b and BLAKE2s are within 1.2×, and LLVM's BLAKE2b is level
+  with OpenSSL.
+- **AES-GCM-SIV at 64 B, 2.2×.** This is the cost per message
+  explained in the GCM-SIV section below. From 1 KiB up, OpenSSL is
+  the one behind.
+
+Within 1.2× and left out: Ed25519 signing (1.0×) and verification,
+ML-KEM-768 encapsulation and decapsulation, and ML-DSA-65
+verification.
+
 ## 2026-11-30, crypto: AES-GCM-SIV on the CPU's instructions
 
 #483 step 3 (docs/hwcrypto.md, open questions): POLYVAL sixteen blocks
