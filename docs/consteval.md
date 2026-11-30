@@ -679,6 +679,10 @@ In order, each step shipping on its own:
    what Go's `unicode` supplies today. `internal/unicodegen` goes. Test:
    `ucd_test.dx` and `unicode_test.dx` unchanged; the build time.
 
+   *Deferred.* The evaluator is too slow to inflate and parse the UCD
+   files on every build, so `internal/unicodegen` still writes the
+   tables (#9).
+
 ## Open questions
 
 - **Speed.** A tree-walking interpreter in Go may run a few tens of
