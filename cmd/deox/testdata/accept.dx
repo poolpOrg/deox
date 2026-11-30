@@ -39,11 +39,31 @@ fn main() -> Result[(), Error] {
     let mut spare = Some(os.open("/dev/null")?)
     let mut held = List[net.Conn]()
     let mut refused = 0
+    let mut again = 0
     loop {
         match net.dial(addr) {
-            Ok(c)  => held.push(c)
+            Ok(c)  => {
+                held.push(c)
+                again = 0
+            }
             Err(e) => {
                 if !e.is_temporary() { panic(f"dial: {e.message()}") }
+                // A refusal may not last: Linux's accept(2) takes the
+                // lowest free descriptor number before it looks for a
+                // connection, and gives it back when it finds none. So
+                // the server's accept that finds nothing to take can
+                // hold the very descriptor that was just freed, for the
+                // length of the call, and a dial in that instant is
+                // refused with one free. A dial is tried again for 20 ms
+                // before it counts as refused: else the program stops
+                // with every connection accepted and nothing left for
+                // accept to fail on.
+                if again < 20 {
+                    again += 1
+                    time.sleep(time.millisecond)
+                    continue
+                }
+                again = 0
                 refused += 1
                 if let Some(f) = own spare {
                     f.close()
