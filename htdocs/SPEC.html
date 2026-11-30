@@ -3075,6 +3075,7 @@ with the first sentence of its documentation:</p>
 <li><code>literal</code>: The shapes a type takes a literal in.</li>
 <li><code>log</code>: Logging: lines with a level, a time and a prefix, to stderr through the package's functions or to any io.Writer through a Logger.</li>
 <li><code>math</code>: Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.</li>
+<li><code>math/bigfloat</code>: Floats of any precision, correctly rounded: the precision is part of the type, Float[P], P bits of significand, and every operation gives the exact result rounded once, as MPFR does (docs/bigfloat.md).</li>
 <li><code>math/bigint</code>: Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.</li>
 <li><code>math/complex</code>: Complex numbers over any number type: Complex[T], a real and an imaginary part.</li>
 <li><code>math/decimal</code>: Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.</li>

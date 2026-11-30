@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>bigfloat.md</b></nav>
 <main>
 <h1 id="arbitrary-precision-floats-a-design-sketch"><a href="#arbitrary-precision-floats-a-design-sketch">Arbitrary-precision floats: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is done, this page; its <em>Done</em> paragraph says so. It is written
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, this page and the arithmetic; their <em>Done</em>
+paragraphs say what was built and how it is tested. It is written
 to find out what deoxlang needs so that a mathematician can compute
 with floats at any precision and know what each result means, as MPFR
 users do: which bits are right, and how the last one was rounded.</p>
@@ -303,7 +304,8 @@ with <code>f64</code> and that the literature on correct rounding is about.</li>
 </li>
 </ol>
 <ol>
-<li><strong>Arithmetic.</strong> <code>std/math/bigfloat</code> with <code>Float[P]</code>, <code>Rounding</code>,
+<li>
+<p><strong>Arithmetic.</strong> <code>std/math/bigfloat</code> with <code>Float[P]</code>, <code>Rounding</code>,
 <code>Error</code>, the special values, <code>add</code>, <code>sub</code>, <code>mul</code>, <code>div</code>, <code>neg</code>,
 <code>fma</code>, <code>sqrt</code>, <code>pow(n: u64)</code> and their <code>_round</code> forms, <code>zero</code> and
 <code>one</code>, <code>at</code> and <code>at_round</code>, the conversions, <code>from_literal</code>,
@@ -321,7 +323,81 @@ special values, and the exponent range's ends. The test compares
 each result bit for bit, and the ternary value. <code>format</code> and
 <code>parse</code> round-trip over the same operands. <code>from_literal</code> is tested
 by literals written in a test against <code>parse</code> of their text, and a
-Gaussian elimination over <code>field</code> runs over <code>Float[256]</code>.</li>
+Gaussian elimination over <code>field</code> runs over <code>Float[256]</code>.</p>
+<p><em>Done.</em> std/math/bigfloat holds <code>Float[P]</code> (bigfloat.dx), a core
+whose precision is an argument (core.dx: a value as an integer and
+a power of two, rounded once by <code>round_bits</code>, then put in the
+exponent range by <code>finish</code>), and the text (text.dx). Where it
+differs from the design above:</p>
+<ul>
+<li><em>Names.</em> The conversions in are associated functions,
+<code>Float[256].from_f64(x)</code>, <code>from_int</code>, <code>from_bigint</code>,
+<code>from_rational</code>, <code>parse</code> and their <code>_round</code> forms, since <code>P</code>
+cannot be inferred from their arguments; the change of precision
+is a method, <code>x.at[512]()</code> and <code>x.at_round[512](mode)</code>. <code>nan()</code>,
+<code>inf()</code>, <code>significand()</code> and <code>to_bigint(mode)</code> were added.</li>
+<li><em>The exponent range</em> is from 2 − 2⁶² to 2⁶² − 1, not ±(2⁶² − 1):
+MPFR's round to nearest away needs <code>emin</code> above its least, and the
+tests compare all six modes with MPFR at the same range.</li>
+<li>*<code>format()</code>* writes what Python's <code>repr</code> writes for the same
+value at 53 bits (<code>0.1</code>, <code>100.0</code>, <code>1e+16</code>), not what <code>{x}</code> writes
+for an <code>f64</code>, which is C's <code>%g</code> and not shortest. <code>format_sci</code> and
+<code>format_fixed</code> take the digits after the point, as C's <code>%.*e</code> and
+<code>%.*f</code> do.</li>
+<li><em>A comparison with a NaN</em>, the first open question, panics in
+<code>compare</code>, with <code>total_compare</code> for sorting. <code>==</code> is IEEE's.</li>
+<li><em>The compile-time evaluator</em> now reads a size parameter as the
+number the instance binds it to (<code>TestEvalSizeParam</code>,
+internal/checker), which <code>from_literal</code> needs to round at <code>P</code>. A
+literal of a <code>Float[P]</code> in a body that is itself generic over <code>P</code>
+is still refused, as it is for <code>Complex[T]</code>: that body writes
+<code>Float[P].from_int(n)</code>.</li>
+</ul>
+<p>Every operation is exact arithmetic on <code>bigint.Int</code> and one
+rounding. A sum whose smaller operand is below the larger's last
+bit by more than the precision becomes the larger and a sticky bit,
+so its cost does not depend on the exponents. A quotient and a
+square root are computed to P + 2 bits, the remainder as the sticky
+bit. <code>pow(n)</code> is exact when the odd part of the base to the n has
+at most 2²⁰ bits, else Ziv's strategy over bounds rounded down and
+up. A decimal exponent up to 65536 is read exactly, a larger one
+the same way. The digits of a value at a position up to 10⁶⁵⁵³⁶
+and 2²⁰ are found exactly, beyond by bounds again, so that
+<code>format_sci</code> of a number near 2⁶² is correct and quick.</p>
+<p>Tests: std/math/bigfloat/vectors_test.dx draws the operands of
+scripts/mpfr_vectors.c from the same xorshift64. Its 1131 blocks
+are each one operation, precision and mode: <code>add</code>, <code>sub</code>, <code>mul</code>,
+<code>div</code>, <code>sqrt</code>, <code>fma</code>, <code>pow</code>, <code>at</code>, <code>from_f64</code>, <code>to_f64</code>,
+<code>to_bigint</code>, <code>parse</code> of decimal and of hexadecimal text,
+<code>format_sci</code> and <code>format_fixed</code>; at 1, 2, 3, 24, 53, 64, 65, 113,
+128, 200, 256, 1000 and 4096 bits; in all six modes, but for
+<code>to_f64</code> and the two formats in <code>HalfUp</code>, which MPFR does not have.
+That is 30 to 150 cases a block, with ties, cancellations, the
+special values and both ends of the exponent range. Each block's
+results agree with MPFR 4.2.2's, ternary values included, by
+checksum. std/math/bigfloat/bigfloat_test.dx holds:</p>
+<ul>
+<li>literals, rounded once at the type's precision and beside a
+value;</li>
+<li>IEEE 754's special values, one by one;</li>
+<li><code>format</code> against Python's <code>repr</code> at 53 bits, and over drawn values
+at seven precisions, read back exactly, with neither neighbour at
+one digit fewer read back as the value;</li>
+<li><code>format_hex</code> read back;</li>
+<li>the nearest-away ties of the text, which MPFR's printf lacks;</li>
+<li>the comparisons and the hash;</li>
+<li>the conversions;</li>
+<li>a Gaussian elimination written over <code>field</code>, solving a system
+over <code>Float[256]</code> to within 10⁻⁷⁰ of its exact solution.</li>
+</ul>
+<p>All of it passes under both backends: 24 s under C and 6.5 s under
+LLVM on one desktop.</p>
+<p>The speed, the fourth open question, against MPFR on an AMD Ryzen
+AI Max+ 395, C backend at <code>-O</code>: <code>mul</code> takes 8, 3.1 and 3.8 times
+MPFR's time at 256, 4096 and 65536 bits, and <code>div</code> 10.5, 3.8 and
+6.5 times. The causes were not profiled. At 65536 bits,
+<code>bigint.Int</code> multiplies by Karatsuba and GMP by Toom–Cook.</p>
+</li>
 <li><strong>Functions.</strong> <code>exp</code>, <code>log</code>, <code>pow(x, y)</code>, <code>sin</code>, <code>cos</code>, <code>tan</code> and
 <code>atan</code>, with their <code>_round</code> forms, by Ziv's strategy over the core
 whose precision is an argument, and <code>pi</code>, <code>e</code> and <code>ln2</code>. The same
@@ -337,12 +413,8 @@ leaves out: special functions are #559.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li><strong>A comparison with NaN.</strong> <code>&lt;</code> on an <code>f64</code> NaN is false. A user
-type's <code>compare()</code> returns an <code>int</code>, with no room for "unordered".
-Either <code>compare()</code> panics on a NaN, with a <code>total_compare()</code> for
-sorting, or it orders NaN above <code>+∞</code>, as IEEE's <code>totalOrder</code> does,
-and then <code>−0 &lt; +0</code> disagrees with <code>==</code>. Step 2 decides; panicking is
-the safer default.</li>
+<li><strong>A comparison with NaN.</strong> Settled by step 2: <code>compare()</code> panics
+on a NaN, and <code>total_compare()</code> sorts.</li>
 <li><strong>A public run-time precision.</strong> The core under <code>Float[P]</code> takes the
 precision as an argument. Exposing it as a second type, with methods
 only and no operators, would serve a precision read at run time. It
@@ -351,10 +423,10 @@ is left private until a program asks.</li>
 program is built. The checker has no assertion on a size parameter,
 so until it has one, the first operation panics with the message
 above.</li>
-<li><strong>Speed.</strong> Multiplication is <code>bigint.Int</code>'s. At thousands of bits,
-MPFR is fast because GMP's multiplication is subquadratic.
-Step 2 measures <code>mul</code> and <code>div</code> at 256, 4096 and 65536 bits against
-MPFR, and says the ratio in its <em>Done</em> paragraph.</li>
+<li><strong>Speed.</strong> Step 2 measured 3 to 10 times MPFR's time for <code>mul</code> and
+<code>div</code> (its <em>Done</em> paragraph). Whether to close the gap with a faster
+<code>bigint</code> multiplication, or with limbs of its own in the core, is
+open.</li>
 <li><strong>Units.</strong> <code>Float[P]</code> carries no unit. Whether a user type may take
 one, as <code>f64[U]</code> does, is a question for docs/units.md.</li>
 </ul>
