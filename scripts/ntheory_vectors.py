@@ -201,7 +201,9 @@ def main():
         out.write('    "%d %s %s",\n' % (n, flag(isprime(n)), factor_text(n)))
     out.write(']\n\n')
 
-    for name, seed, count, draw in KINDS:
+    for i, (name, seed, count, draw) in enumerate(KINDS):
+        if i > 0:
+            out.write('\n')
         r = Rng(seed)
         sums = []
         h = FNV0
@@ -215,7 +217,7 @@ def main():
         out.write('let %s_sums: [%d]u64 = [\n' % (name, len(sums)))
         for s in sums:
             out.write('    0x%016x,\n' % s)
-        out.write(']\n\n')
+        out.write(']\n')
 
 
 if __name__ == '__main__':

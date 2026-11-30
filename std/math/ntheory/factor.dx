@@ -150,7 +150,7 @@ pub fn factor(n: bigint.Int) -> List[(bigint.Int, u32)] {
                 for (p, k) in factor_u64(v) { out.push((big(p), k * e)) }
                 continue
             }
-            None => { }
+            None    => { }
         }
         if is_prime(c.copy()) {
             out.push((c, e))
@@ -210,7 +210,7 @@ fn find_factor(m: bigint.Int) -> bigint.Int {
     // beyond.
     match rho_big(m.copy(), 1, 1 << 13) {
         Some(d) => return d
-        None => { }
+        None    => { }
     }
     let mut sigma: u64 = 6 + (small(m.rem(big(1000003))) or 0)
     // GMP-ECM's bounds for factors of 15, 20, 25, 30, 35, 40 and 45
@@ -222,7 +222,7 @@ fn find_factor(m: bigint.Int) -> bigint.Int {
             sigma += 1
             match ecm_curve(m.copy(), sigma, b1s[level as size]) {
                 Some(d) => return d
-                None => { }
+                None    => { }
             }
         }
     }
@@ -231,7 +231,7 @@ fn find_factor(m: bigint.Int) -> bigint.Int {
         sigma += 1
         match ecm_curve(m.copy(), sigma, b1s[6]) {
             Some(d) => return d
-            None => { }
+            None    => { }
         }
     }
     return m.copy()
@@ -342,7 +342,7 @@ fn ecm_curve(n: bigint.Int, sigma: u64, b1: u64) -> Option[bigint.Int] {
     let den = big(16).mul(u3).mul(v).rem(n)
     let inv = match den.mod_inv(n) {
         Some(i) => i
-        None => {
+        None    => {
             let g = den.gcd(n)
             if g != bigint.one() && g != n { return Some(g) }
             return None
@@ -366,8 +366,8 @@ fn ecm_curve(n: bigint.Int, sigma: u64, b1: u64) -> Option[bigint.Int] {
     let q2 = c.dbl(p)
     let mut js = List[u64]()
     let mut jp = List[Pt]()
-    let mut prev = p.copy()        // (j - 2) Q, starting at -Q's X, Z = Q's
-    let mut cur = p.copy()         // j Q
+    let mut prev = p.copy()  // (j - 2) Q, starting at -Q's X, Z = Q's
+    let mut cur = p.copy()   // j Q
     let mut j: u64 = 1
     while j < w / 2 {
         if gcd_u64(j, w) == 1 {

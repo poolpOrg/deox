@@ -141,4 +141,3 @@ let factor_sums: [6]u64 = [
     0x57bcb830569b0f2d,
     0xd8468c27b1807e97,
 ]
-

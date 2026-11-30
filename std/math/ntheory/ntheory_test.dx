@@ -21,7 +21,19 @@ fn text(fs: List[(bigint.Int, u32)]) -> string {
     for n in 0..10000 { if is_prime_u64(n as u64) { count += 1 } }
     assert(count == 1229, f"1229 primes below 10^4, not {count}")
     // Strong pseudoprimes to the first bases, and Carmichael numbers.
-    for n in [2047 as u64, 1373653, 25326001, 3215031751, 2152302898747, 3474749660383, 341550071728321, 3825123056546413051, 561, 41041, 825265] {
+    for n in [
+        2047 as u64,
+        1373653,
+        25326001,
+        3215031751,
+        2152302898747,
+        3474749660383,
+        341550071728321,
+        3825123056546413051,
+        561,
+        41041,
+        825265,
+    ] {
         assert(!is_prime_u64(n), f"{n} is composite")
     }
     assert(is_prime_u64(18446744073709551557) && !is_prime_u64(18446744073709551615), "around 2^64")
@@ -83,7 +95,7 @@ fn text(fs: List[(bigint.Int, u32)]) -> string {
     let r = sqrt_mod(i(5), p.copy())
     match r {
         Some(x) => assert(x.mul(x).rem(p) == i(5), "a root modulo a 64-bit prime")
-        None => assert(jacobi(i(5), p.copy()) == -1, "5 is no square there")
+        None    => assert(jacobi(i(5), p.copy()) == -1, "5 is no square there")
     }
     // p ≡ 1 mod 2^k exercises Tonelli-Shanks' loop: 2^64 - 2^32 + 1.
     let q = b("18446744069414584321")

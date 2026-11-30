@@ -67,7 +67,7 @@ pub fn is_prime(n: bigint.Int) -> bool {
     if n.sign() <= 0 { return false }
     match small(n.copy()) {
         Some(v) => return is_prime_u64(v)
-        None => { }
+        None    => { }
     }
     if n.is_even() { return false }
     for p in small_primes {

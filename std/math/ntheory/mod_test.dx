@@ -36,7 +36,7 @@ fn laws[M: u64](prime: bool) {
                 assert(b * i == one, f"mod {M}: inverse of {b}")
                 assert(a / b * b == a && (a.checked_div(b) or zero) == a / b, f"mod {M}: division by {b}")
             }
-            None => assert(!prime || b == zero, f"mod {M}: {b} has an inverse modulo a prime")
+            None    => assert(!prime || b == zero, f"mod {M}: {b} has an inverse modulo a prime")
         }
         if prime && a != zero {
             // Fermat: a^(M-1) is 1.
@@ -147,7 +147,7 @@ fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Optio
                 assert(y == x, "the solution is the one drawn")
                 solved += 1
             }
-            None => { }
+            None    => { }
         }
     }
     assert(solved > 190, f"most drawn matrices are invertible modulo a large prime, {solved}")

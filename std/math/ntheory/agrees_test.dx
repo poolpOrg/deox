@@ -2,7 +2,6 @@
 // the edge numbers, and a checksum for each block of the cases this
 // file draws again, as scripts/ntheory_vectors.py draws them.
 
-
 import "strings"
 struct Xor {
     s: u64
@@ -48,11 +47,34 @@ fn factor_text(n: bigint.Int) -> string {
 fn opt(x: Option[bigint.Int]) -> string {
     return match x {
         Some(v) => f"{v}"
-        None => "none"
+        None    => "none"
     }
 }
 
-let prime_bits: [22]size = [2, 3, 5, 8, 13, 16, 17, 31, 32, 33, 48, 63, 64, 65, 66, 80, 96, 127, 128, 129, 160, 200]
+let prime_bits: [22]size = [
+    2,
+    3,
+    5,
+    8,
+    13,
+    16,
+    17,
+    31,
+    32,
+    33,
+    48,
+    63,
+    64,
+    65,
+    66,
+    80,
+    96,
+    127,
+    128,
+    129,
+    160,
+    200,
+]
 let symbol_bits: [11]size = [1, 2, 3, 8, 32, 63, 64, 65, 100, 128, 200]
 let sqrt_bits: [13]size = [2, 3, 4, 8, 16, 31, 32, 33, 61, 64, 65, 96, 128]
 let crt_bits: [10]size = [1, 2, 3, 8, 16, 32, 63, 64, 65, 80]
@@ -111,7 +133,7 @@ fn crt_case(r: mut Xor) -> string {
     for m in ms { sb.push(f" {m}") }
     match crt(rs[..], ms[..]) {
         Some((x, l)) => sb.push(f" {x} {l}")
-        None => sb.push(" none")
+        None         => sb.push(" none")
     }
     return sb.into_string()
 }
