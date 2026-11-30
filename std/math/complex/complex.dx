@@ -12,15 +12,19 @@
 // integer part type, which refuses a fraction, and the nearest double
 // over f64.
 // A Complex is a value with two public fields, re and im, and no
-// invariant to keep. `+`, `-`, `*`, `/` and unary `-` are its
-// operations, through add, sub, mul, div and neg; `z * k`, `k * z` and
-// `z / k`, with k of the part type, scale both parts, through scale
-// and unscale; `z ** n`, with n a u64, is pow. `==` compares the
+// invariant to keep. `+`, `-`, `*` and unary `-` are its operations,
+// through add, sub, mul and neg, and `/` too where the parts are a
+// field, through div; `z * k` and `k * z`, with k of the part type,
+// scale both parts, through scale, and so does `z / k` over a field,
+// through unscale; `z ** n`, with n a u64, is pow. `==` compares the
 // parts, so over floats a number that holds a NaN is not equal to
 // itself, as in IEEE 754.
 //
 // The parts are of any numeric type: Complex[f64] and Complex[f32] for
-// computing, Complex[int] for the Gaussian integers. Each operation is
+// computing, Complex[int] for the Gaussian integers. Over an integer
+// type a Complex is a ring and no field: it has no `/`, and
+// div_round and `%` (rem) are the Euclidean division of the Gaussian
+// integers. Each operation is
 // the part type's arithmetic, so over an integer type it traps where
 // that type overflows, and the negation of a Complex over an unsigned
 // type traps unless it is zero.
@@ -147,15 +151,53 @@ pub fn (a: Complex[T]) norm() -> T {
     return a.re * a.re + a.im * a.im
 }
 
-/// The quotient, a / b, by the textbook formula a·conj(b) / norm(b):
-/// over the Gaussian integers each part truncates, and a zero b traps;
-/// over the floats a zero b gives NaN parts, and norm(b) overflows,
-/// making the quotient zero or NaN, once a part of b is beyond about
-/// 1e154 (Python scales b first and does not). A method is the same for
-/// every T (SPEC §11.8), which is why `/` cannot take the float
-/// algorithm.
-pub fn (a: Complex[T]) div(b: Complex[T]) -> Complex[T] {
+/// The quotient, a / b, by the textbook formula a·conj(b) / norm(b),
+/// where T is a field: over the floats a zero b gives NaN parts, and
+/// norm(b) overflows, making the quotient zero or NaN, once a part of b
+/// is beyond about 1e154 (Python scales b first and does not). Over an
+/// integer T, the Gaussian integers, there is no `/`, as a quotient
+/// would have to round: div_round says how, and rem is what is left.
+pub fn (a: Complex[T]) div(b: Complex[T]) -> Complex[T] where T: field {
     return a.mul(b.conj()).unscale(b.norm())
+}
+
+/// The Gaussian quotient of a by b: each part of the exact quotient
+/// a·conj(b) / norm(b) rounded to the nearest integer, a tie away from
+/// zero, so that `a == q*b + r` with norm(r) at most norm(b) / 2, the
+/// Euclidean division of the Gaussian integers. Over a float T, where
+/// the quotient is exact, it is a / b. A zero b traps over an integer
+/// T.
+pub fn (a: Complex[T]) div_round(b: Complex[T]) -> Complex[T] {
+    let n = a.mul(b.conj())
+    let d = b.norm()
+    return Complex[T]{ re: nearest(n.re, d), im: nearest(n.im, d) }
+}
+
+/// The remainder of div_round, a - q*b: `a % b` over the Gaussian
+/// integers, with norm(r) at most norm(b) / 2.
+pub fn (a: Complex[T]) rem(b: Complex[T]) -> Complex[T] {
+    return a.sub(a.div_round(b).mul(b))
+}
+
+/// (div_round, rem) together.
+pub fn (a: Complex[T]) div_rem(b: Complex[T]) -> (Complex[T], Complex[T]) {
+    let q = a.div_round(b)
+    let r = a.sub(q.mul(b))
+    return (q, r)
+}
+
+/// n / d rounded to the nearest integer, a tie away from zero, d above
+/// zero, without forming 2n, which could overflow: the truncated
+/// quotient moves one away from zero when what it left is at least
+/// what it took. Over a float T the remainder is zero.
+fn nearest[T: numeric](n: T, d: T) -> T {
+    let q = n / d
+    let r = n - q * d
+    let zero = T()
+    let ar = if r < zero { zero - r } else { r }
+    if ar == zero || ar < d - ar { return q }
+    let one: T = 1
+    return if r < zero { q - one } else { q + one }
 }
 
 /// Both parts times k, which is `a * k` and `k * a`.
@@ -163,9 +205,10 @@ pub fn (a: Complex[T]) scale(k: T) -> Complex[T] {
     return Complex[T]{ re: a.re * k, im: a.im * k }
 }
 
-/// Both parts divided by k, which is `a / k`. Over an integer type the
-/// parts truncate, and a zero k traps.
-pub fn (a: Complex[T]) unscale(k: T) -> Complex[T] {
+/// Both parts divided by k, which is `a / k`, where T is a field: over
+/// an integer type the parts would truncate, which div_round by of(k,
+/// 0) says.
+pub fn (a: Complex[T]) unscale(k: T) -> Complex[T] where T: field {
     return Complex[T]{ re: a.re / k, im: a.im / k }
 }
 
