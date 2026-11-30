@@ -75,3 +75,33 @@ fn rotated(dev: Device) -> Result[List[u32], Error] {
     }
     return Ok
 }
+
+// A kernel declared after the function that runs it, whose body the
+// checker has not reached at the run: gpu.cpu() still runs its group
+// as tasks that wait at the barrier.
+fn rotated_later(dev: Device) -> Result[List[u32], Error] {
+    let mut v = List[u32]()
+    for k in 0..64 { v.push(k as u32) }
+    let xs = dev.upload(v[..])?
+    let mut out = dev.zeroed[u32](64)?
+    dev.run(rotate_later, 64, xs, &out)?
+    return out.read()
+}
+
+@kernel(workgroup: 8) fn rotate_later(i: size, xs: []u32, out: mut []u32, tile: shared [8]u32) {
+    let l = local_index()
+    tile[l] = xs[i]
+    barrier()
+    out[i] = tile[(l + 1) % 8]
+}
+
+@test fn a_barrier_holds_in_a_kernel_declared_later() -> Result[(), Error] {
+    for dev in [cpu(), open()?] {
+        let got = rotated_later(dev)?
+        for k in 0..got.len() {
+            let want = ((k / 8) * 8 + (k % 8 + 1) % 8) as u32
+            assert(got[k] == want, f"{dev.name()}, element {k}: {got[k]}, not {want}")
+        }
+    }
+    return Ok
+}
