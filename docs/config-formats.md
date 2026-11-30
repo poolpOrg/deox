@@ -1,8 +1,8 @@
 # YAML and TOML: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
-built" are done, and the *Done* paragraphs of steps 2 and 3 say what
-was built and how it is tested; step 4 is not done. It says what `std/encoding/toml` and `std/encoding/yaml` read
+Status: a sketch, not a decision. All four steps of "How it would be
+built" are done, and the *Done* paragraphs of steps 2 to 4 say what
+was built and how it is tested. It says what `std/encoding/toml` and `std/encoding/yaml` read
 and write, which part of YAML that is and why, where an error points,
 and how `@tag("toml", ...)` and `@tag("yaml", ...)` name a struct's
 fields, before either is written.
@@ -455,6 +455,16 @@ names its path, and the Writer knows that path.
 4. **On the site:** the sysadmin and DevOps sections of
    htdocs/personas.html say what is there, with a snippet, and the
    "not yet a fit" line loses its YAML and TOML.
+
+   *Done.* The sysadmin and DevOps section of htdocs/personas.html has
+   a claim for YAML and TOML. It shows two snippets from
+   htdocs/snippets/sysadmin.dx, which htdocs/check.py holds to the
+   page and type-checks: a TOML file read into a struct, and the kinds
+   of a manifest's documents. Its "not yet a fit" line no longer names
+   YAML or TOML. htdocs/for-you.html names both packages in its SRE and
+   sysadmin lists. Writing the snippet showed that a struct in another
+   package needs pub fields for decode to build it, as with json. Both
+   packages' docs now say so.
 
 ## Open questions
 

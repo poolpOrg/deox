@@ -52,7 +52,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Commands as literals](commands.md) | [#20](https://github.com/poolpOrg/deox/issues/20) | built. | 6 of 6 |
-| [YAML and TOML](config-formats.md) | [#458](https://github.com/poolpOrg/deox/issues/458) | a sketch, not a decision. | 2 of 4 |
+| [YAML and TOML](config-formats.md) | [#458](https://github.com/poolpOrg/deox/issues/458) | a sketch, not a decision. | 3 of 4 |
 | [Compile-time evaluation](consteval.md) | [#9](https://github.com/poolpOrg/deox/issues/9) | built but for step 7. | 6 of 7 |
 | [Dataframes](dataframes.md) | [#75](https://github.com/poolpOrg/deox/issues/75) | built. | 10 of 10 |
 | [Checked effects](effects.md) | [#15](https://github.com/poolpOrg/deox/issues/15) | built. | 9 of 9 |
