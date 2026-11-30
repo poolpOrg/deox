@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>config-formats.md</b></nav>
 <main>
 <h1 id="yaml-and-toml-a-design-sketch"><a href="#yaml-and-toml-a-design-sketch">YAML and TOML: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. All four steps of "How it would be
+<p>Status: built. All four steps of "How it would be
 built" are done, and the <em>Done</em> paragraphs of steps 2 to 4 say what
 was built and how it is tested. It says what <code>std/encoding/toml</code> and <code>std/encoding/yaml</code> read
 and write, which part of YAML that is and why, where an error points,
@@ -354,7 +354,13 @@ each is an error today.</li>
 </ul>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <ol>
-<li><strong>The sketch:</strong> this document.</li>
+<li>
+<p><strong>The sketch:</strong> this document.</p>
+<p><em>Done.</em> This page, in #472. Where what was built differs from it,
+the <em>Done</em> paragraph of that step says so.</p>
+</li>
+</ol>
+<ol>
 <li>
 <p>**<code>std/encoding/toml</code>:** parse, Value and its methods, encode,
 typed decode and encode, Datetime, the Writer, the vendored

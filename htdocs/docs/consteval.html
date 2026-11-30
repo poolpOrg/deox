@@ -658,11 +658,16 @@ it again to the same text, refuses a <code>let</code>, and expands <code>std/has
 <code>crc32_of</code>, whose text, put in a program, gives the table's last
 entry.</p>
 </li>
-<li><strong>Unicode tables.</strong> <code>std/unicode</code> computes its tables at build time
+<li>
+<p><strong>Unicode tables.</strong> <code>std/unicode</code> computes its tables at build time
 from the pinned UCD files, moved beside it, read with <code>@embed</code> and
 gunzipped by <code>std/compress/gzip</code>; it needs step 5, and UCD files for
 what Go's <code>unicode</code> supplies today. <code>internal/unicodegen</code> goes. Test:
-<code>ucd_test.dx</code> and <code>unicode_test.dx</code> unchanged; the build time.</li>
+<code>ucd_test.dx</code> and <code>unicode_test.dx</code> unchanged; the build time.</p>
+<p><em>Deferred.</em> The evaluator is too slow to inflate and parse the UCD
+files on every build, so <code>internal/unicodegen</code> still writes the
+tables (#9).</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

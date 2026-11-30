@@ -34,12 +34,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>hardening.md</b></nav>
 <main>
 <h1 id="hardened-builds-a-design-sketch"><a href="#hardened-builds-a-design-sketch">Hardened builds: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 are done: a
+<p>Status: built but for steps 4 to 8. Steps 1 to 3 are done: a
 program is built with stack canaries, landing pads for indirect
 branches and, on the ELF systems, as a PIE with full RELRO, whatever
 the C compiler defaults to, and the runtime is checked for what
 OpenBSD kills a process for; their <em>Done</em> paragraphs say how each is
-tested. The rest is not built. It is
+tested. Steps 4 to 8 are deferred: #146 is parked after step 3. It is
 written to find out which of the exploit mitigations OpenBSD built
 into its compiler, linker and loader fit deox, what each costs, and
 which are on by default, behind a flag, or not taken. Issue #146.</p>
@@ -497,32 +497,61 @@ text, and the LLVM backend's IR gets clang's <code>"no-jump-tables"</code> for
 OpenBSD amd64 from the probe of step 2. Running a program there still
 waits on the open question of an OpenBSD runner.</p>
 </li>
-<li>**<code>-sandbox</code> on OpenBSD.** The table above in cmd/deox or
+<li>
+<p>**<code>-sandbox</code> on OpenBSD.** The table above in cmd/deox or
 internal/cgen, from <code>Info.Caps</code> of <code>main</code>; a refusal, with the
 chain, when <code>main</code> reaches <code>ffi</code> outside std. Tests: the promises
 for one program per capability (a golden list); and on OpenBSD,
-the same programs run under <code>-sandbox</code>.</li>
-<li>**<code>os.unveil</code>.** In std/os with the platform files, and its
+the same programs run under <code>-sandbox</code>.</p>
+<p><em>Deferred.</em> #146 is parked after step 3. The work in progress is
+on the branch <code>poolpOrg/hardening-step4</code>, with no PR, and is
+blocked on testing on OpenBSD, an open question below.</p>
+</li>
+</ol>
+<ol>
+<li>
+<p>**<code>os.unveil</code>.** In std/os with the platform files, and its
 capability (<code>fs</code>). Test: on OpenBSD, a path outside the unveiled
-one is not found.</li>
-<li><strong>Landlock.</strong> <code>-sandbox</code> on Linux: file system rules from
+one is not found.</p>
+<p><em>Deferred.</em> #146 is parked after step 3; reopening it picks this
+up.</p>
+</li>
+</ol>
+<ol>
+<li>
+<p><strong>Landlock.</strong> <code>-sandbox</code> on Linux: file system rules from
 <code>os.unveil</code>, network from <code>net</code>, and <code>no_new_privs</code>; skipped, with a
 note, on a kernel without Landlock. Test: a program that opens a
-path it did not unveil gets <code>EACCES</code>, on CI's Linux.</li>
-<li><strong>Immutable runtime tables.</strong> What the runtime maps itself today
+path it did not unveil gets <code>EACCES</code>, on CI's Linux.</p>
+<p><em>Deferred.</em> #146 is parked after step 3; reopening it picks this
+up.</p>
+</li>
+</ol>
+<ol>
+<li>
+<p><strong>Immutable runtime tables.</strong> What the runtime maps itself today
 is task stacks, which come and go, the random pool of each thread
 (<code>MADV_WIPEONFORK</code>, rewritten as it is used), the profiler's
 buffers, and the executable's own image, mapped read-only to
 symbolise a panic's trace. The last is the one candidate:
 <code>mimmutable</code> on OpenBSD, <code>mseal</code> on Linux 6.10 and later, once it
 is mapped. If measurement finds nothing else, the step is that
-and no more.</li>
-<li>**Warnings in <code>deox bind</code>.** A table in internal/bind of C
+and no more.</p>
+<p><em>Deferred.</em> #146 is parked after step 3; reopening it picks this
+up.</p>
+</li>
+</ol>
+<ol>
+<li>
+<p>**Warnings in <code>deox bind</code>.** A table in internal/bind of C
 functions with a known safe replacement (<code>strcpy</code>, <code>strcat</code>,
 <code>sprintf</code>, <code>vsprintf</code>, <code>gets</code>, <code>rand</code>, <code>mktemp</code>, <code>tmpnam</code>), each
 bound with <code>@deprecated("use strlcpy")</code> and the like, so the
 warning at the call names the fix. Test: a header declaring them,
-bound, and a call that warns with the replacement.</li>
+bound, and a call that warns with the replacement.</p>
+<p><em>Deferred.</em> #146 is parked after step 3; reopening it picks this
+up.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
