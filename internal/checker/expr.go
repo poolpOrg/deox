@@ -939,6 +939,8 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 	var obj types.Object
 	if vn := wantedVariant(e.Name, want); vn != nil {
 		obj = vn
+	} else if c.trapIdents[e] {
+		obj = c.prelude.Scope.LookupLocal(e.Name)
 	} else {
 		obj = c.fn.scope.Lookup(e.Name)
 	}
@@ -1475,6 +1477,9 @@ func (c *Checker) userOperator(node, recv ast.Expr, args []ast.Expr, t types.Typ
 		shape := fmt.Sprintf("fn (a: %s) %s(b: %s) -> %s", t, name, t, t)
 		if len(args) == 0 {
 			shape = fmt.Sprintf("fn (a: %s) %s() -> %s", t, name, t)
+		}
+		if res := c.fallibleOperator(fn, t, len(args)); res != nil && c.traps(fn, res) {
+			return c.trapOperator(node, recv, args, t, name, before, want)
 		}
 		if res := c.fallibleOperator(fn, t, len(args)); res != nil {
 			// The one difference is that the method can fail: say so,
