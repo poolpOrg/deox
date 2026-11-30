@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>audio.md</b></nav>
+<main>
+<h1 id="audio-a-design-sketch"><a href="#audio-a-design-sketch">Audio: a design sketch</a></h1>
+<p>Status: a sketch, being built step by step. Step 1, this page, and
+step 3, bounded time under <code>@realtime</code> (#539), are done, and their
+<em>Done</em> paragraphs say what was built and how it is tested; steps 2
+and 4 are not begun. It is written to find out whether a deoxlang
+program can make and take sound through the system's own API, with the
+audio callback checked by <code>@realtime</code> from its first line to the
+last, and whether a plug-in in deoxlang can run inside another
+program's audio thread.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/464">#464</a>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>The site tells an audio or DSP engineer two things deoxlang does not
+do yet (htdocs/for-you.html, htdocs/security.html): std has no audio
+I/O and no plug-in format, so a program binds PortAudio, CoreAudio or
+JACK through their C headers; and <code>@realtime</code> refused locks, system
+calls and allocation but not a loop that never ends.</p>
+<p>The second is closed: step 3 below made time part of <code>@realtime</code>
+(#539). The first is what this page is for. The checker can already
+prove what an audio callback must not do (docs/effects.md), and the
+FFI can already be called from a thread of C's own (SPEC §9). What is
+missing is the piece between them: a stream that a program opens with
+a callback, on macOS and Linux, without writing C and without a
+dependency to install.</p>
+<h2 id="how-others-do-it"><a href="#how-others-do-it">How others do it</a></h2>
+<ul>
+<li><strong>PortAudio</strong> and <strong>RtAudio</strong> put one C (or C++) API over each
+system's: a stream opened with a callback that fills a buffer of
+frames, on a thread the library or the system owns. PortAudio also
+has a blocking <code>Pa_WriteStream</code> for programs that would rather push.
+Nothing checks what the callback does.</li>
+<li><strong>miniaudio</strong> is the same idea in one C file: a <code>ma_device</code> with a
+data callback, and backends for CoreAudio, ALSA, PulseAudio,
+PipeWire, JACK, WASAPI and more, chosen when the device starts.</li>
+<li><strong>JUCE</strong> (C++) has an <code>AudioIODeviceCallback</code> whose method the
+device calls with input and output channels; its documentation asks
+the callback not to allocate, lock or wait, and leaves keeping that
+to the programmer.</li>
+<li><strong>cpal</strong> (Rust) opens a stream with a closure that is <code>FnMut(&amp;mut
+[T], &amp;OutputCallbackInfo) + Send + 'static</code>, on ALSA (and JACK),
+CoreAudio and WASAPI. <code>Send</code> is what keeps it sound to move the
+closure to the audio thread; that it does not allocate is left to a
+test-time crate, <code>assert_no_alloc</code>, which aborts when the global
+allocator is entered on that thread.</li>
+<li><strong>Clang 20</strong> has function effects, <code>[[clang::nonblocking]]</code> and
+<code>[[clang::nonallocating]]</code>, checked where the attributes are written
+(<code>-Wfunction-effects</code>), and a RealtimeSanitizer
+(<code>-fsanitize=realtime</code>) that aborts when a function so marked calls
+<code>malloc</code>, a lock or a system call at run time. Neither bounds a
+loop.</li>
+<li><strong>CLAP</strong>, the plug-in format Bitwig and u-he published in 2022, is a
+C ABI in a header under the MIT licence: a shared library exports
+<code>clap_entry</code>, and the host calls a plug-in's <code>process</code> on its audio
+thread with the buffers and the events of that block (notes and
+parameter changes among them). VST3 is a C++ COM-like ABI under its
+own licence, and AU is Apple's.</li>
+</ul>
+<p>What deoxlang can add is what none of these check: that everything
+the callback reaches keeps the audio thread's rules, through every
+call, std and C included, and that its loops end.</p>
+<h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
+<p>A stream is opened with a state the program moves into it and a
+method that renders into a buffer. The method is <code>@realtime</code>, as the
+interface that names it declares, so the checker refuses anything in
+its reach that allocates, frees, panics, parks, takes a lock, moves a
+shared count, makes a system call or loops without a bound
+(docs/effects.md, "What each effect refuses", and "Bounded time"):</p>
+<pre class="code">import "std/audio"
+import "std/math"
+import "std/time"
+
+struct Sine : audio.Render {
+    phase: f64,
+    step: f64,
+}
+
+@realtime
+fn (s: mut Sine) render(out: mut []f32, channels: size) {
+    for i in 0..out.len() {
+        out[i] = (0.2 * math.sin(s.phase)) as f32
+        s.phase += s.step
+        if s.phase &gt; 2.0 * math.pi { s.phase -= 2.0 * math.pi }
+    }
+}
+
+fn main() -&gt; Result[(), audio.Error] {
+    let cfg = audio.Config{rate: 48000, channels: 1}
+    let stream = audio.output(cfg, Sine{phase: 0.0, step: 2.0 * math.pi * 440.0 / 48000.0})?
+    time.sleep(2 * time.second)
+    stream.stop()
+    return Ok(())
+}</pre>
+<p>The names are the sketch's; step 2 settles them. What matters is the
+shape:</p>
+<ul>
+<li><strong>The state is moved in.</strong> <code>audio.output[R: Render + shareable](cfg,
+r: own R) -&gt; Result[Stream[R], Error]</code> takes the state as its owner
+and gives it to the audio thread, as <code>spawn</code> gives a task what it
+captures (SPEC §6.3). The callback borrows it, <code>mut</code>, for each
+buffer: a borrow moves no count, so <code>@realtime</code> keeps. <code>stop</code> waits
+for the device to stop and hands the state back, with whatever the
+callback left in it.</li>
+<li><strong>The interface carries the effect.</strong> <code>interface Render {
+@realtime fn render(mut, out: mut []f32, channels: size) }</code>, so a
+type is a <code>Render</code> only if its method keeps <code>@realtime</code>, checked
+where it claims the interface (docs/effects.md, "Generics, function
+values and interfaces"). <code>Capture</code> takes <code>input: []f32</code> and <code>Duplex</code>
+both.</li>
+<li>**Samples are <code>f32</code>, interleaved.** Every system can give <code>f32</code>; a
+device that wants <code>i16</code> or <code>i32</code> is converted to inside std, after
+the callback returns. A slice is a pointer and a length, which is
+what CoreAudio and ALSA hand over, so no copy is made on the way in.</li>
+<li><strong>The rest of the program talks to the callback through atomics.</strong>
+A gain, a frequency or a note is a value the UI sets and the
+callback reads. <code>audio.Param</code> is an <code>f32</code> kept in an atomic <code>u32</code>
+(<code>std/atomic</code>'s operations, which are <code>@realtime</code>), and
+<code>audio.Ring[T: trivial]</code> a ring of a fixed capacity, made before the
+stream starts, with one producer and one consumer, whose <code>push</code> and
+<code>pop</code> are <code>@realtime</code> and never wait: a full ring refuses, an empty
+one gives <code>None</code>. Either end may be the audio thread.</li>
+</ul>
+<h2 id="bounded-time-under-realtime"><a href="#bounded-time-under-realtime">Bounded time under <code>@realtime</code></a></h2>
+<p>"Bounded time" cannot mean a time in microseconds: that depends on
+the machine, its caches and what else runs on it, and no checker in
+reach of this project computes a worst case. It means what the
+checker can prove from the source, which is what an audio programmer
+otherwise checks by reading: everything the callback reaches ends, in
+a number of steps fixed by its inputs.</p>
+<ul>
+<li>A <code>for</code> over a range or a collection runs as many rounds as the
+range or the collection has, so it is bounded. In a callback that
+is almost always the buffer: <code>for i in 0..out.len()</code>.</li>
+<li>A <code>while</code>, a <code>while let</code>, a <code>loop</code> and a <code>for</code> over an iterator are
+refused, as nothing in them bounds the rounds. <code>@bound(n)</code>, written
+before the loop, is the way out: a promise of at most <code>n</code> rounds,
+<code>n</code> a constant.</li>
+<li>Recursion was already refused under <code>@nopanic</code>, which <code>@realtime</code>
+implies, since the stack check it needs can panic. <code>@bound(n)</code>
+before a function lets it call itself at most <code>n</code> deep, and its
+stack bound counts <code>n</code> frames; two functions calling each other stay
+refused.</li>
+<li>A <code>@bound</code> is trusted as a builtin's effects are, and checked where
+the tests run: <code>deox test -effects</code> counts a loop's rounds and a
+function's depth and aborts past the bound, naming the function and
+the line.</li>
+</ul>
+<p>The cost of a round is not bounded, only that there are finitely many
+of them, and the buffer's length is a run-time value. What the
+callback costs on a given machine is measured, not proven; an open
+question below asks whether <code>deox test -effects</code> should measure it.</p>
+<h2 id="the-thread-the-callback-runs-on"><a href="#the-thread-the-callback-runs-on">The thread the callback runs on</a></h2>
+<p>The callback runs on a thread C made, not on a worker. SPEC §9 already
+covers that: a call from a thread of C's own, outside any task, runs
+as a guest, on a task-sized stack and in a task context the thread
+keeps for its next call, and cannot park. Two things change for audio:</p>
+<ul>
+<li><strong>The first call allocates.</strong> The runtime makes the guest's worker
+and its stack at a thread's first call (<code>dx_guest_call</code> in
+<code>deox.c</code>), which is an allocation and an <code>mmap</code> on the audio thread,
+at the moment the first buffer is due. Step 2 makes the guest before
+the device starts and lets the first call adopt it, so that no call
+from the audio thread allocates, the first included.</li>
+<li><strong>The thread's priority is the system's.</strong> CoreAudio's I/O thread is
+a real-time thread already. On Linux a thread std makes is not:
+step 2 asks for <code>SCHED_FIFO</code> with <code>pthread_setschedparam</code>, which
+needs <code>RLIMIT_RTPRIO</code>, and keeps the normal priority when refused,
+which <code>Stream.realtime()</code> reports.</li>
+</ul>
+<p>The callback is <code>@nopanic</code> by <code>@realtime</code>, so its stack bound is known
+(docs/effects.md, "Stacks"), and step 2 checks it against the guest's
+stack once, when the stream is opened, rather than on every buffer.</p>
+<h2 id="the-systems"><a href="#the-systems">The systems</a></h2>
+<p><strong>macOS: CoreAudio.</strong> An output AudioUnit
+(<code>kAudioUnitSubType_DefaultOutput</code>, or <code>HALOutput</code> for a device of the
+program's choice, and for input) with an <code>AURenderCallback</code>: plain C,
+from <code>link "framework:AudioToolbox"</code> and <code>link "framework:CoreAudio"</code>
+(SPEC §9). The callback gets an <code>AudioBufferList</code> with <code>f32</code> buffers
+when the stream format asks for them, which std hands to <code>render</code> as a
+slice. A device that changes (headphones plugged in) is followed by
+the default output unit itself.</p>
+<p><strong>Linux: ALSA.</strong> <code>libasound</code> is one plain C library, present wherever
+there is sound, and PipeWire and PulseAudio both serve ALSA programs
+through their ALSA plug-ins, so one backend plays on all three.
+ALSA's callbacks are deprecated, so std makes the audio thread itself
+(<code>pthread_create</code>, through the FFI) and runs the loop there: wait for
+room (<code>snd_pcm_wait</code>), call <code>render</code>, write (<code>snd_pcm_writei</code>), and
+recover from an underrun (<code>snd_pcm_recover</code>). The loop makes system
+calls and is not <code>@realtime</code>; the method it calls is, and is checked
+as the callback is on macOS.</p>
+<p><strong>Linux: PipeWire, later.</strong> A native PipeWire stream has a lower
+latency floor and a graph of its own, but its setup builds SPA pods
+with macros and inline functions, which the FFI would have to reach
+through. It is the backend to add when ALSA's latency is not enough
+(open questions).</p>
+<p><strong>Windows: WASAPI, later.</strong> WASAPI is COM, through interface tables
+rather than functions, and Windows is out of this issue's scope for
+now (docs/windows.md). Its event-driven shared mode fits the ALSA
+backend's shape, a thread of std's that waits and calls <code>render</code>,
+once the FFI's COM story is written.</p>
+<h2 id="a-plug-in-clap"><a href="#a-plug-in-clap">A plug-in: CLAP</a></h2>
+<p>A plug-in is the same callback, called by another program. CLAP is
+the format to show it: a C header, an open licence, and a <code>process</code>
+call on the host's audio thread with everything the block needs,
+parameter changes included, so no ring is needed for them.</p>
+<p>Step 4 is an example, not a package: a gain or a filter, built with
+<code>deox build -buildmode=c-shared</code> (docs/mobile.md) into <code>NAME.clap</code>,
+a shared library that exports <code>clap_entry</code>. Its <code>process</code> is
+<code>@realtime</code>, through a C function pointer type that carries the
+effect (docs/effects.md, "Foreign functions and builtins"), so the
+checker refuses anything in it the host's thread cannot take. The
+plug-in's state is reached from the <code>clap_plugin_t</code> the host passes,
+whose <code>plugin_data</code> points at it; <code>ffi.Handle[T]</code> does not fit there,
+since its <code>get</code> moves a count and checks the task, and the host's
+thread is no task of the plug-in's.</p>
+<h2 id="testing"><a href="#testing">Testing</a></h2>
+<ul>
+<li><strong>Without a device.</strong> <code>audio.render_offline(r, cfg, frames)</code> runs a
+<code>Render</code> on the calling task into a list, so a test compares
+samples: a sine's zero crossings, a filter's response.</li>
+<li><strong>On Linux CI.</strong> ALSA's <code>null</code> device takes every frame and needs no
+sound card, so a stream opens, runs and stops on a runner. A test of
+a real device runs where there is one and says it skipped where
+there is not.</li>
+<li><strong>On macOS.</strong> The default output where the runner has one, and the
+same skip where it has not.</li>
+<li>**Under <code>deox test -effects</code>.** The callback runs behind the
+sanitizer's entry, so an allocation, a lock, a system call or a
+round past a <code>@bound</code> on the audio thread aborts the test with the
+function's name, as for any annotated function (docs/effects.md).</li>
+<li><strong>The plug-in.</strong> A host in C, in the test, <code>dlopen</code>s the plug-in,
+activates it, calls <code>process</code> on a buffer with a parameter event,
+and checks the output, as docs/mobile.md's test of a shared library
+does. <code>clap-validator</code>, where installed, runs over it too.</li>
+</ul>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li><strong>Binding PortAudio or miniaudio in std.</strong> Either would give more
+systems at once, but PortAudio is a library to install and miniaudio
+a single C file of tens of thousands of lines to vendor and
+compile. The callback would be the same C callback, checked the
+same way. The systems' own APIs keep std free of a dependency, and
+two of them cover the platforms in scope.</li>
+<li><strong>A blocking stream as the primary API.</strong> A task that writes
+buffers to a stream parks when the device is full, and when it runs
+again is the scheduler's to decide, which is latency the listener
+hears. It can come later, on top of a <code>Ring</code>, for programs that
+play a file and do not care.</li>
+<li><strong>JACK.</strong> The API of Linux's pro-audio world, which PipeWire also
+serves. It is a callback API and would fit, but ALSA reaches more
+machines; it can be a backend later, beside PipeWire's.</li>
+<li><strong>A worst-case execution time.</strong> Bounding a callback in cycles needs
+a model of the processor, which tools such as aiT build for a few
+embedded cores. Bounded loops are what the source can prove; the
+time is measured.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<ol>
+<li>
+<p><strong>The sketch:</strong> this document.</p>
+<p><em>Done.</em> This page.</p>
+</li>
+</ol>
+<ol>
+<li><strong>Audio output and input on Linux and macOS:</strong> <code>std/audio</code> with
+<code>Render</code>, <code>Capture</code> and <code>Duplex</code>, <code>output</code>, <code>input</code> and <code>duplex</code>,
+<code>Stream</code> with <code>stop</code>, <code>Param</code> and <code>Ring</code>, <code>render_offline</code>; the
+CoreAudio backend and the ALSA one, with its thread and its
+priority; a guest made before the device starts; an example that
+plays a tone. Tested offline, on ALSA's <code>null</code> device in CI, under
+<code>deox test -effects</code>, and by hand on a machine with speakers.
+WASAPI is later (open questions).</li>
+</ol>
+<ol>
+<li>
+<p><strong>Bounded time:</strong> the checker refuses an unbounded loop or
+recursion in what a <code>@realtime</code> function reaches, with <code>@bound(n)</code>
+as the way out.</p>
+<p><em>Done.</em> In #539. A <code>while</code>, a <code>while let</code>, a <code>loop</code> and a <code>for</code>
+over an iterator break <code>@realtime</code> alone, and the error, at the
+loop, says to bound its rounds or loop over a range; a <code>for</code> over
+a range or a collection is bounded by it. <code>@bound(n)</code>, <code>n</code> a
+constant size above 0 (a literal, a <code>const</code> or a package-level
+<code>let</code>), is the first attribute a statement takes: before a loop, on
+its line or the lines above and before its label, it promises at
+most <code>n</code> rounds; before a function, at most <code>n</code> calls of itself
+under one another, which <code>@nopanic</code> then allows, and the stack
+bound counts <code>n</code> frames. Mutual recursion stays refused. The
+parser, the formatter, the front end in deoxlang and the
+tree-sitter grammar read and write it. <code>deox test -effects</code> counts
+rounds and frames and aborts past the bound, in both backends
+(<code>dx_fx_bound</code>, <code>dx_fx_depth</code>). It is tested by
+<code>internal/checker/testdata/err/realtimebound.dx</code> and its <code>ok/</code>
+twin, a parser error case, a golden file of the formatter, a corpus
+case of the grammar, and <code>TestBoundSanitizer</code>, which runs a test
+within its bounds and two past them under each backend. No
+<code>@realtime</code> function of std reached an unbounded loop, so std is
+unchanged. SPEC §6.1, SYNTAX §8 and §16, docs/effects.md ("Bounded
+time") and docs/reference.md describe it.</p>
+</li>
+</ol>
+<ol>
+<li><strong>A plug-in:</strong> an example CLAP plug-in, a gain or a filter, built
+with <code>-buildmode=c-shared</code>, whose <code>process</code> is <code>@realtime</code>. Tested
+by a host in C that loads it and runs a block through it.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>WASAPI.</strong> When Windows is in scope, the FFI needs a way to call
+through a COM interface's table first; docs/windows.md is where that
+belongs.</li>
+<li><strong>PipeWire's native API</strong>, for latency below what its ALSA plug-in
+gives, and JACK beside it.</li>
+<li><strong>How the guest is made ahead of time.</strong> CoreAudio calls from its
+own I/O thread, and may move to another after a device change, so a
+guest made at <code>output</code> must be adopted by whichever thread calls
+first; whether the runtime keeps a small pool per stream, or the
+trampoline takes it through the callback's context, is step 2's to
+find.</li>
+<li><strong>Real-time priority without privileges.</strong> PipeWire and PulseAudio
+ask rtkit over D-Bus when <code>SCHED_FIFO</code> is refused; std has no D-Bus.</li>
+<li><strong>Measuring the callback.</strong> Under <code>deox test -effects</code> the sanitizer
+could time each call against the buffer's period and report the
+worst, which is the measured half of bounded time.</li>
+<li><strong>Other sample formats.</strong> <code>f32</code> interleaved is the one the callback
+sees. A program that wants planar buffers or <code>f64</code> converts; whether
+<code>Render</code> should be generic over the format waits for one that needs
+it. Interleaving has a cost under <code>@nopanic</code>: <code>out[i * channels + c]</code>
+is refused, since neither the product nor the index is proven, so
+step 2 may give the callback a view by frame (<code>out.frames(channels)</code>,
+each frame a fixed array) or a slice per channel instead.</li>
+<li>**Exporting <code>clap_entry</code>.** CLAP finds a plug-in by a data symbol, a
+struct of function pointers, not a function. <code>@export</code> gives a
+package-level value C's name (SPEC §9); whether a constant struct of
+function pointers is such a value today is step 4's to find.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
