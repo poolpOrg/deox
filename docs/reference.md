@@ -238,6 +238,7 @@ register layouts), `@section("name")`, `@export("name")`, `@arena`,
 `@clones("x86-64-v3")` (also compiled for that level, chosen at start, docs/simd.md),
 `@kernel` (a function a device runs, docs/gpu.md),
 `@trap` (an operator's method that returns a `Result`: the operator panics on `Err`, SPEC §3.1),
+`@bound(n)` (before a loop, at most `n` rounds; before a function, at most `n` calls of itself deep: what `@realtime` asks of a `while` or a recursion, SPEC §6.1),
 `@steps(n)` (a `const`'s budget of evaluation), and
 `@build(os == "linux")` at the top of a file, and `@build(with("blas"))` for a build run with `-with blas` (SPEC §8.5). SYNTAX §16.
 

@@ -1,0 +1,79 @@
+// Streams on ALSA's null device, which takes every frame it is given
+// and gives silence, with no sound card.
+
+import "strings"
+import "time"
+
+// Counts the blocks it renders, and what it saw in them.
+struct Counter : Render {
+    blocks: u64
+    samples: u64
+}
+
+@realtime
+fn (c: mut Counter) render(out: mut []f32, channels: size) {
+    c.blocks = u64.wrapping_add(c.blocks, 1)
+    c.samples = u64.wrapping_add(c.samples, out.len() as u64)
+    for i in 0..out.len() { out[i] = 0.0 }
+}
+
+struct Listener : Capture {
+    blocks: u64
+    loud: u64
+}
+
+@realtime
+fn (l: mut Listener) capture(input: []f32, channels: size) {
+    l.blocks = u64.wrapping_add(l.blocks, 1)
+    for i in 0..input.len() {
+        if input[i] != 0.0 { l.loud = u64.wrapping_add(l.loud, 1) }
+    }
+}
+
+@test fn an_output_stream_renders_until_stopped() {
+    let cfg = Config{ rate: 48000, channels: 2, frames: 128, device: "null" }
+    let stream = match output(cfg, Counter{ blocks: 0, samples: 0 }) {
+        Ok(s)  => s
+        Err(e) => panic(e.message())
+    }
+    let mut waited = 0
+    while stream.blocks() < 4 && waited < 2000 {
+        time.sleep(time.millisecond)
+        waited += 1
+    }
+    let c = stream.stop()
+    assert(c.blocks >= 4, f"{c.blocks} blocks rendered")
+    assert(c.samples == c.blocks * 256, f"{c.samples} samples in {c.blocks} blocks of 128 frames of 2")
+}
+
+@test fn an_input_stream_captures_silence() {
+    let cfg = Config{ rate: 48000, channels: 1, frames: 64, device: "null" }
+    let stream = match input(cfg, Listener{ blocks: 0, loud: 0 }) {
+        Ok(s)  => s
+        Err(e) => panic(e.message())
+    }
+    let mut waited = 0
+    while stream.blocks() < 4 && waited < 2000 {
+        time.sleep(time.millisecond)
+        waited += 1
+    }
+    let l = stream.stop()
+    assert(l.blocks >= 4, f"{l.blocks} blocks captured")
+    assert(l.loud == 0, f"{l.loud} samples of the null device were not silent")
+}
+
+@test fn a_dropped_stream_stops() {
+    let cfg = Config{ rate: 48000, channels: 2, frames: 128, device: "null" }
+    match output(cfg, Counter{ blocks: 0, samples: 0 }) {
+        Ok(_)  => { }
+        Err(e) => panic(e.message())
+    }
+}
+
+@test fn a_device_that_is_not_there_is_an_error() {
+    let cfg = Config{ rate: 48000, channels: 2, frames: 128, device: "no-such-device" }
+    match output(cfg, Counter{ blocks: 0, samples: 0 }) {
+        Ok(_)  => panic("a device that is not there opened")
+        Err(e) => assert(strings.starts_with(e.message(), "audio: snd_pcm_open no-such-device: "), e.message())
+    }
+}

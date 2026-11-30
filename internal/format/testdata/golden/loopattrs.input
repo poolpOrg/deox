@@ -1,0 +1,17 @@
+// @bound(n) before a loop: on the loop's line, and above a label.
+@realtime
+fn settle(x: f32) -> f32 {
+    let mut y = x
+    @bound(16)
+    while y > 1.0 { y = y * 0.5 }
+    @bound( 4 ) loop {
+        if y < 0.5 { break }
+        y = y * 0.5
+    }
+    @bound(8)
+    outer:
+    for i in 0..4 {
+        if i == 2 { break outer }
+    }
+    return y
+}

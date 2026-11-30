@@ -51,16 +51,16 @@
 // checks every padding byte in the same time whatever is wrong, but
 // its outcome, and the length of the plaintext, are visible. The state, the
 // key schedule and the round keys are secrets (`Secret[u64]`,
-// `Secret[u32]`), so the checker holds the cipher to this: no branch
-// on them, no index by them, no operation but a bitwise one, a shift
-// by a constant or a wrapping one. There are six `declassify`
-// calls: where a word of a result leaves as a string, where CTR XORs
-// a word or a byte of keystream into the data, the outcome of the
-// removal of CBC padding and the length it leaves, and where the round
-// keys enter the lanes of the CPU's instructions, which hold no
-// secrets yet (docs/secrets.md, open questions). A Cipher held in a
-// local is wiped where its scope ends, but for those copies of the
-// round keys, made only where the CPU has the instructions. What is not promised: the
+// `Secret[u32]`, and `Simd[Secret[u8], 16]` in the lanes of the CPU's
+// instructions, which take secrets, docs/secrets.md, step 10), so the
+// checker holds the cipher to this: no branch on them, no index by
+// them, no operation but a bitwise one, a shift by a constant or a
+// wrapping one. There are seven `declassify` calls: where a word or a
+// block of a result leaves as a string, where CTR XORs a word or a
+// byte of keystream into the data, on either path, and the outcome of
+// the removal of CBC padding and the length it leaves. A Cipher held
+// in a local is wiped where its scope ends, and its round keys for the
+// CPU's instructions where their box is freed. What is not promised: the
 // key and the plaintext, strings, are not wiped from memory, and nothing is done against an attacker who
 // measures power or can induce faults. Being portable and constant
 // time costs speed: the bitsliced cipher runs at tens of megabytes a
@@ -453,8 +453,9 @@ fn load16(s: string, at: size) -> Simd[u8, 16] {
     return Simd[u8, 16].from_bits(q)
 }
 
-fn push16(out: mut strbuf, b: Simd[u8, 16]) {
-    let q = Simd[u64, 2].from_bits(b)
+// A block of a result leaves as a string, as push_word's word does.
+fn push16(out: mut strbuf, b: Simd[Secret[u8], 16]) {
+    let q = Simd[u64, 2].from_bits(declassify(b))
     binary.push_u64_le(&out, q[0])
     binary.push_u64_le(&out, q[1])
 }
@@ -522,8 +523,8 @@ pub struct Cipher {
 // The round keys as blocks, and those of the equivalent inverse
 // cipher, the middle ones through InvMixColumns.
 struct Keys {
-    rk: [15]Simd[u8, 16]
-    dk: [15]Simd[u8, 16]
+    rk: [15]Simd[Secret[u8], 16]
+    dk: [15]Simd[Secret[u8], 16]
 }
 
 /// The cipher under a key of 16, 24 or 32 bytes, for AES-128, AES-192
@@ -568,10 +569,7 @@ pub fn new(key: string) -> Result[Cipher, Error] {
         load(&q, four)
         for i in 0..8 as size { c.sk[8 * r + i] = q[i] }
     }
-    // The round keys as blocks, where the CPU has the instructions. A
-    // vector holds no secrets yet (docs/secrets.md, open questions), so
-    // the words leave the secrets where they enter the lanes, as
-    // chacha20's state does, and these copies are not wiped.
+    // The round keys as blocks, where the CPU has the instructions.
     if hw() {
         c.hw = Some(block_keys(w, rounds))
         c.wide = aesgcm_hw.keys(key)
@@ -582,11 +580,9 @@ pub fn new(key: string) -> Result[Cipher, Error] {
 // The round keys as blocks, on the heap, from the key schedule's words.
 fn block_keys(w: [60]Secret[u32], rounds: size) -> ref Keys {
     let mut k = Keys()
-    let mut four = [4]u32{}
     for r in 0..rounds + 1 {
-        for i in 0..4 as size { four[i] = declassify(w[4 * r + i]) }
-        let v: Simd[u32, 4] = [four[0], four[1], four[2], four[3]]
-        k.rk[r] = Simd[u8, 16].from_bits(v)
+        let v: Simd[Secret[u32], 4] = [w[4 * r], w[4 * r + 1], w[4 * r + 2], w[4 * r + 3]]
+        k.rk[r] = Simd[Secret[u8], 16].from_bits(v)
     }
     hw_keys(&k, rounds)
     return ref k
@@ -643,7 +639,7 @@ fn (c: Cipher) decrypt_words(w: mut [16]Secret[u32]) {
 pub fn (c: Cipher) encrypt_block(block: string) -> Result[string, Error] {
     if block.len() != block_size { return Err(BlockLength(got: block.len())) }
     if hw() {
-        let mut b = [8]Simd[u8, 16]{}
+        let mut b = [8]Simd[Secret[u8], 16]{}
         b[0] = load16(block, 0)
         hw_enc(c, &b, 1)
         let mut out = strbuf()
@@ -662,7 +658,7 @@ pub fn (c: Cipher) encrypt_block(block: string) -> Result[string, Error] {
 pub fn (c: Cipher) decrypt_block(block: string) -> Result[string, Error] {
     if block.len() != block_size { return Err(BlockLength(got: block.len())) }
     if hw() {
-        let mut b = [8]Simd[u8, 16]{}
+        let mut b = [8]Simd[Secret[u8], 16]{}
         b[0] = load16(block, 0)
         hw_dec(c, &b, 1)
         let mut out = strbuf()
@@ -751,7 +747,7 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
     let next = u64.wrapping_add(lo, blocks)
     if next < lo { hi = u64.wrapping_add(hi, 1) }
     lo = next
-    let mut b = [8]Simd[u8, 16]{}
+    let mut b = [8]Simd[Secret[u8], 16]{}
     while at < n {
         for i in 0..8 as size {
             let q: Simd[u64, 2] = [swap64(hi), swap64(lo)]
@@ -766,7 +762,7 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
         } else {
             let mut i: size = 0
             while at < n {
-                out.push_byte(data[at] ^ b[i / 16][i % 16])
+                out.push_byte(declassify(data[at] ^ b[i / 16][i % 16]))
                 i += 1
                 at += 1
             }
@@ -799,9 +795,9 @@ pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> Result[string, 
     let data = padded.into_string()
     if hw() {
         // One block at a time, as CBC encryption must be.
-        let mut prev = load16(iv, 0)
+        let mut prev: Simd[Secret[u8], 16] = load16(iv, 0)
         let mut out = strbuf()
-        let mut b = [8]Simd[u8, 16]{}
+        let mut b = [8]Simd[Secret[u8], 16]{}
         let mut at: size = 0
         while at < data.len() {
             b[0] = load16(data, at) ^ prev
@@ -856,7 +852,7 @@ fn (c: Cipher) cbc_decrypt_hw(iv: string, ciphertext: string) -> string {
     let mut out = strbuf()
     out.reserve(n)
     let mut at: size = 0
-    let mut b = [8]Simd[u8, 16]{}
+    let mut b = [8]Simd[Secret[u8], 16]{}
     let mut ct = [8]Simd[u8, 16]{}
     while at < n {
         let count = if n - at >= 128 { 8 as size } else { (n - at) / block_size }

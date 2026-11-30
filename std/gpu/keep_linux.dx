@@ -1,0 +1,38 @@
+// The driver a device was opened on stays loaded until the process
+// ends. The loader unloads it when the last instance is destroyed, and
+// a driver keeps what it sets up once (Mesa's, under a pthread_once)
+// in its own globals: unloaded, those are gone and what they pointed
+// to leaks, again on each device opened after, and the leak check at
+// the end of a process under AddressSanitizer reports it.
+
+import "ffi"
+
+@c struct Dl_info {
+    dli_fname: *ffi.c_char
+    dli_fbase: *mut ffi.c_void
+    dli_sname: *ffi.c_char
+    dli_saddr: *mut ffi.c_void
+}
+
+extern "c" fn dladdr(addr: *ffi.c_void, info: *mut Dl_info) -> ffi.c_int
+
+extern "c" fn dlopen(file: *ffi.c_char, mode: ffi.c_int) -> *mut ffi.c_void
+
+const RTLD_LAZY: ffi.c_int = 0x1
+const RTLD_NOLOAD: ffi.c_int = 0x4
+const RTLD_NODELETE: ffi.c_int = 0x1000
+
+// keep_driver finds the library of the driver's own vkQueueSubmit (a
+// device's functions are the driver's, the loader's trampolines are
+// the instance's) and opens it again, already loaded, never to be
+// unloaded.
+fn keep_driver(device: *mut VkDevice_T) {
+    unsafe {
+        let name = ffi.to_cstring("vkQueueSubmit")
+        let f = vkGetDeviceProcAddr(device, name.ptr())
+        if f == nil { return }
+        let mut info = Dl_info{ dli_fname: nil, dli_fbase: nil, dli_sname: nil, dli_saddr: nil }
+        if dladdr(f, &info) == 0 || info.dli_fname == nil { return }
+        discard dlopen(info.dli_fname, RTLD_LAZY | RTLD_NOLOAD | RTLD_NODELETE)
+    }
+}

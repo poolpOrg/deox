@@ -23,7 +23,7 @@ const referenceBudget = 52_000
 
 // stdOnlyAttributes are refused outside the standard library, where
 // they declare its builtin types; a program never writes them.
-var stdOnlyAttributes = map[string]bool{"builtin": true, "shareable": true, "copyable": true}
+var stdOnlyAttributes = map[string]bool{"builtin": true, "shareable": true, "copyable": true, "ct": true}
 
 func readReference(t *testing.T) string {
 	t.Helper()

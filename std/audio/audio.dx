@@ -1,0 +1,425 @@
+// Audio output and input through the system's own API (docs/audio.md):
+// ALSA on Linux, CoreAudio on macOS. A stream is opened with a state
+// moved into it, whose render method fills each block of samples; the
+// method is @realtime, as the interface declares, so the checker
+// refuses anything it reaches that allocates, frees, panics, waits,
+// takes a lock, moves a shared count, makes a system call or loops
+// without a bound.
+//
+//   struct Sine : audio.Render {
+//       phase: f64
+//       step: f64
+//   }
+//
+//   @realtime
+//   fn (s: mut Sine) render(out: mut []f32, channels: size) {
+//       for i in 0..out.len() {
+//           out[i] = (0.2 * math.sin(s.phase)) as f32
+//           s.phase += s.step
+//           if s.phase > 2.0 * math.pi { s.phase -= 2.0 * math.pi }
+//       }
+//   }
+//
+//   let freq = 440.0
+//   let sine = Sine{ phase: 0.0, step: 2.0 * math.pi * freq / 48000.0 }
+//   let stream = audio.output(audio.config(48000, 1), sine)?
+//   time.sleep(2 * time.second)
+//   let back = stream.stop()
+//
+// Samples are f32, interleaved, frames × channels of them in every
+// block, the same number each time. The audio thread is the system's
+// (CoreAudio's) or one the stream makes (ALSA's); the state lives
+// there until stop hands it back. The rest of the program reaches it
+// through a Param, an f32 any task may set and the callback reads, and
+// a ring, a queue of fixed capacity with one end on each side, neither
+// of which waits.
+//
+// render_offline runs a Render on the calling task, with no device, for
+// a test that compares samples.
+
+@build(os != "none" && os != "wasi")
+
+import "atomic"
+import "ffi"
+import "sync"
+
+/// What went wrong.
+pub enum Error {
+    /// This system has no backend: audio is ALSA's on Linux and
+    /// CoreAudio's on macOS.
+    Unsupported(why: string)
+    /// The configuration asks for nothing: no channel, no frame or no
+    /// rate.
+    Config(why: string)
+    /// The system refused: the call, and what it said.
+    Device(call: string, why: string)
+}
+
+/// The error as text.
+pub fn (e: Error) message() -> string {
+    return match e {
+        Unsupported(why)  => f"audio: {why}"
+        Config(why)       => f"audio: {why}"
+        Device(call, why) => f"audio: {call}: {why}"
+    }
+}
+
+/// How a stream runs.
+pub struct Config {
+    /// Frames a second: 48000, 44100.
+    rate: u32
+    /// Samples a frame, interleaved: 1 for mono, 2 for stereo.
+    channels: u32
+    /// Frames a block: how many render fills each time, and so the
+    /// latency the stream adds, frames / rate seconds. 256 at 48 kHz
+    /// is 5.3 ms.
+    frames: u32
+    /// The device by the system's name for it ("hw:0", "null" for
+    /// ALSA's device that takes every frame), or "" for the default.
+    device: string
+}
+
+/// A Config of rate and channels, with 256 frames a block on the
+/// default device.
+pub fn config(rate: u32, channels: u32) -> Config {
+    return Config{ rate: rate, channels: channels, frames: 256, device: "" }
+}
+
+/// What fills the blocks of an output stream. render is called on the
+/// audio thread with out holding frames × channels samples to write,
+/// interleaved, every one of which it writes; it is @realtime.
+pub interface Render {
+    /// Writes every sample of out, frames × channels of them,
+    /// interleaved.
+    @realtime fn render(mut, out: mut []f32, channels: size)
+}
+
+/// What takes the blocks of an input stream, on the audio thread.
+pub interface Capture {
+    /// Takes the samples of input, frames × channels of them,
+    /// interleaved.
+    @realtime fn capture(mut, input: []f32, channels: size)
+}
+
+fn (c: Config) check() -> Result[(), Error] {
+    if c.rate == 0 { return Err(Error.Config(why: "the rate is 0 frames a second")) }
+    if c.channels == 0 { return Err(Error.Config(why: "a frame of 0 channels holds nothing")) }
+    if c.frames == 0 { return Err(Error.Config(why: "a block of 0 frames holds nothing")) }
+    return Ok(())
+}
+
+// ---------------------------------------------------------------------
+// Offline
+
+/// Runs r on the calling task for frames frames of cfg's channels,
+/// a block of cfg.frames at a time, as a device would, and returns the
+/// samples, interleaved. The last block is cut to what was asked.
+pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: size) -> Result[List[f32], Error] {
+    cfg.check()?
+    let ch = cfg.channels as size
+    let mut block = List[f32].filled(cfg.frames as size * ch, 0.0)
+    let mut out = List[f32].with_capacity(frames * ch)
+    while out.len() < frames * ch {
+        r.render(&block[..], ch)
+        for x in block {
+            if out.len() == frames * ch { break }
+            out.push(x)
+        }
+    }
+    return Ok(out)
+}
+
+// ---------------------------------------------------------------------
+// Streams
+
+// What the audio thread reaches, at an address that does not move: the
+// state and the block it renders into or captures from. A stream keeps
+// it in a list of one, which never grows.
+struct Engine[R] {
+    r: R
+    block: List[f32]
+    channels: size
+}
+
+// What the backend's thread calls, which is not generic: run renders a
+// block of state's Engine. The stream keeps it in a list of one, so
+// that its address does not move, and the backend's thread reads it
+// through a raw pointer until the stream stops.
+struct Driver {
+    run: fn(*mut ffi.c_void)
+    state: *mut ffi.c_void
+    // The engine's block: block[0], and how many samples.
+    block: *mut f32
+    samples: size
+    frames: size
+    channels: size
+    // 1 until the backend starts, then 0 until stop sets it back to
+    // 1, which the backend's thread reads (atomically) to end.
+    stopping: u32
+    // Whether the thread got real-time priority, set by the thread.
+    realtime: u32
+    // How many blocks have run, counted by the backend's thread.
+    blocks: u64
+    // The position in the block of a backend whose callback asks for
+    // a number of frames of its own (CoreAudio).
+    pos: size
+    // The backend's own: a snd_pcm_t, an AudioUnit, a thread.
+    dev: *mut ffi.c_void
+    thread: u64
+    output: bool
+}
+
+@realtime
+fn render_step[R: Render](state: *mut ffi.c_void) {
+    unsafe {
+        let e = ffi.as_ptr[Engine[R]](state)
+        e.r.render(&e.block[..], e.channels)
+    }
+}
+
+@realtime
+fn capture_step[R: Capture](state: *mut ffi.c_void) {
+    unsafe {
+        let e = ffi.as_ptr[Engine[R]](state)
+        e.r.capture(e.block[..], e.channels)
+    }
+}
+
+/// A stream that runs on the audio thread until stopped: dropping it
+/// stops it, and stop hands its state back.
+pub struct Stream[R] {
+    engine: List[Engine[R]]
+    driver: List[Driver]
+    // driver[0], which the backend's thread reads too.
+    d: *mut Driver
+}
+
+fn open[R](cfg: Config, r: own R, run: own fn(*mut ffi.c_void), output: bool) -> Result[Stream[R], Error] {
+    cfg.check()?
+    let ch = cfg.channels as size
+    let samples = cfg.frames as size * ch
+    let mut s = Stream[R]{
+        engine: List[Engine[R]].with_capacity(1),
+        driver: List[Driver].with_capacity(1),
+        d: unsafe_nil(),
+    }
+    s.engine.push(Engine[R]{ r: r, block: List[f32].filled(samples, 0.0), channels: ch })
+    unsafe {
+        let state = ffi.as_ptr[ffi.c_void](ffi.as_void[Engine[R]](&s.engine[0]))
+        let block = ffi.as_ptr[f32](ffi.as_void[f32](&s.engine[0].block[0]))
+        s.driver.push(Driver{
+            run: run,
+            state: state,
+            block: block,
+            samples: samples,
+            frames: cfg.frames as size,
+            channels: ch,
+            stopping: 1,
+            realtime: 0,
+            blocks: 0,
+            pos: samples,
+            dev: nil,
+            thread: 0,
+            output: output,
+        })
+        let d = ffi.as_ptr[Driver](ffi.as_void[Driver](&s.driver[0]))
+        s.d = d
+        start(d, cfg)?
+    }
+    return Ok(s)
+}
+
+/// Opens an output stream of cfg on its device and starts it: r's
+/// render fills every block from now until stop.
+pub fn output[R: Render + shareable](cfg: Config, r: own R) -> Result[Stream[R], Error] {
+    return open(cfg, r, fn(p: *mut ffi.c_void) { render_step[R](p) }, true)
+}
+
+/// Opens an input stream of cfg on its device and starts it: r's
+/// capture takes every block from now until stop.
+pub fn input[R: Capture + shareable](cfg: Config, r: own R) -> Result[Stream[R], Error] {
+    return open(cfg, r, fn(p: *mut ffi.c_void) { capture_step[R](p) }, false)
+}
+
+// Stops d's backend, once: what stop does, and drop when stop did not.
+fn halt(d: *mut Driver) {
+    unsafe {
+        if d == nil { return }
+        if atomic.swap(&d.stopping, 1, atomic.Order.AcqRel) == 0 {
+            finish(d)
+        }
+    }
+}
+
+/// Stops the stream, waiting for the audio thread to leave the state,
+/// and hands the state back.
+pub fn (s: own Stream[R]) stop() -> R {
+    halt(s.d)
+    let mut m = s
+    match m.engine.pop() {
+        Some(e) => {
+            let Engine{ r, block: _, channels: _ } = e
+            return r
+        }
+        None    => panic("audio: a stream without its state")
+    }
+}
+
+/// Whether the audio thread runs at real-time priority: CoreAudio's
+/// always does; a thread of ALSA's stream does when the system let it
+/// take SCHED_FIFO (RLIMIT_RTPRIO, or CAP_SYS_NICE).
+pub fn (s: Stream[R]) realtime() -> bool {
+    unsafe { return atomic.load(&s.d.realtime, atomic.Order.Acquire) != 0 }
+}
+
+/// How many blocks the stream has rendered or captured so far.
+pub fn (s: Stream[R]) blocks() -> u64 {
+    unsafe { return atomic.load(&s.d.blocks, atomic.Order.Acquire) }
+}
+
+fn (s: own Stream[R]) drop() {
+    halt(s.d)
+}
+
+fn unsafe_nil() -> *mut Driver {
+    unsafe { return nil }
+}
+
+// ---------------------------------------------------------------------
+// Params
+
+/// An f32 that any task sets and the audio thread reads, neither
+/// waiting: a gain, a frequency, a cutoff. Copies share the value.
+pub struct Param {
+    bits: sync.AtomicInt
+}
+
+/// A Param holding v.
+pub fn param(v: f32) -> Param {
+    return Param{ bits: sync.atomic(f32.to_bits(v) as int) }
+}
+
+/// The value.
+@realtime
+pub fn (p: Param) get() -> f32 {
+    return f32.from_bits(u32.truncate(p.bits.load()))
+}
+
+/// Sets the value to v.
+@realtime
+pub fn (p: Param) set(v: f32) {
+    p.bits.store(f32.to_bits(v) as int)
+}
+
+// ---------------------------------------------------------------------
+// Rings
+
+extern "c" fn calloc(n: ffi.c_size_t, size: ffi.c_size_t) -> *mut ffi.c_void
+extern "c" fn free(p: *mut ffi.c_void)
+
+// A ring's memory, from calloc: the counts of pushes and of pops, each
+// on a cache line of its own, the ends still holding it, then the
+// slots.
+const head_at: size = 0
+const tail_at: size = 64
+const refs_at: size = 128
+const slots_at: size = 192
+
+// The distance between two Option[T] in an array.
+fn stride[T: trivial]() -> size {
+    let mut two: [2]Option[T] = [None, None]
+    unsafe {
+        return ffi.address[Option[T]](&two[1]) - ffi.address[Option[T]](&two[0])
+    }
+}
+
+/// The end of a Ring that pushes. It moves to the task that pushes;
+/// there is one.
+@shareable
+pub struct Producer[T: trivial] {
+    mem: *mut ffi.c_void
+    mask: u64
+    stride: size
+}
+
+/// The end of a Ring that pops. It moves to the task that pops;
+/// there is one.
+@shareable
+pub struct Consumer[T: trivial] {
+    mem: *mut ffi.c_void
+    mask: u64
+    stride: size
+}
+
+/// A ring of at least capacity values of T, rounded up to a power of
+/// two, made now so that pushing and popping allocate nothing: its two
+/// ends, each for one side. The memory goes with the last end dropped.
+pub fn ring[T: trivial](capacity: size) -> (Producer[T], Consumer[T]) {
+    let mut n: u64 = 1
+    while n < capacity as u64 { n *= 2 }
+    let st = stride[T]()
+    unsafe {
+        let mem = calloc(1, (slots_at + n as size * st) as ffi.c_size_t)
+        if mem == nil { panic("audio: out of memory for a ring") }
+        let refs = ffi.ptr_at[u64](ffi.address[ffi.c_void](mem) + refs_at)
+        atomic.store(refs, 2, atomic.Order.Release)
+        return (Producer[T]{ mem: mem, mask: n - 1, stride: st }, Consumer[T]{ mem: mem, mask: n - 1, stride: st })
+    }
+}
+
+@realtime
+fn counter(mem: *mut ffi.c_void, at: size) -> *mut u64 {
+    unsafe {
+        return ffi.ptr_at[u64](size.wrapping_add(ffi.address[ffi.c_void](mem), at))
+    }
+}
+
+@realtime
+fn slot[T: trivial](mem: *mut ffi.c_void, stride: size, i: u64) -> *mut Option[T] {
+    unsafe {
+        let base = size.wrapping_add(ffi.address[ffi.c_void](mem), slots_at)
+        return ffi.ptr_at[Option[T]](size.wrapping_add(base, size.wrapping_mul(i as size, stride)))
+    }
+}
+
+/// Pushes v; false, and v not pushed, when the ring is full.
+@realtime
+pub fn (p: Producer[T]) push(v: own T) -> bool {
+    unsafe {
+        let head = atomic.load(counter(p.mem, head_at), atomic.Order.Relaxed)
+        let tail = atomic.load(counter(p.mem, tail_at), atomic.Order.Acquire)
+        if u64.wrapping_sub(head, tail) > p.mask { return false }
+        *slot[T](p.mem, p.stride, head & p.mask) = Some(v)
+        atomic.store(counter(p.mem, head_at), u64.wrapping_add(head, 1), atomic.Order.Release)
+        return true
+    }
+}
+
+/// Pops the oldest value; None when the ring is empty.
+@realtime
+pub fn (c: Consumer[T]) pop() -> Option[T] {
+    unsafe {
+        let tail = atomic.load(counter(c.mem, tail_at), atomic.Order.Relaxed)
+        let head = atomic.load(counter(c.mem, head_at), atomic.Order.Acquire)
+        if head == tail { return None }
+        let v = *slot[T](c.mem, c.stride, tail & c.mask)
+        atomic.store(counter(c.mem, tail_at), u64.wrapping_add(tail, 1), atomic.Order.Release)
+        return v
+    }
+}
+
+fn release(mem: *mut ffi.c_void) {
+    unsafe {
+        if atomic.fetch_add(counter(mem, refs_at), u64.max, atomic.Order.AcqRel) == 1 {
+            free(mem)
+        }
+    }
+}
+
+fn (p: own Producer[T]) drop() {
+    release(p.mem)
+}
+
+fn (c: own Consumer[T]) drop() {
+    release(c.mem)
+}

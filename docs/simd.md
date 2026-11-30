@@ -58,7 +58,10 @@ print(f"{c}")                                  // [1.5, 3, 4.5, 6]
 - **Lanes.** `T` is a fixed-width number: `i8` to `i64`, `u8` to `u64`,
   `f32` or `f64`. Not `int`, `uint`, `size` or `offset`, which mean "an
   ordinary number" (§4.1) and not a width a register is cut into; nor
-  the 128-bit integers, which no target has lanes of.
+  the 128-bit integers, which no target has lanes of. A lane may be a
+  secret of an integer lane type, `Simd[Secret[u32], 4]`, which has
+  only the operations that are straight-line code (docs/secrets.md,
+  step 9).
 - **Widths.** `N` is a power of two, and `N` lanes of `T` are at most 512
   bits: `Simd[u8, 64]`, `Simd[f32, 16]`, `Simd[f64, 8]` at the most.
   Any such vector compiles on every target; one wider than the target's

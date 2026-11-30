@@ -400,7 +400,12 @@ func (e *effectsPass) collect(ef *effectFunc) {
 				case it.Kind == IterNext && it.NextFn != nil:
 					e.callee(ef, x.Iter.Pos(), it.NextFn, "calls %s for each round")
 				}
+				if it.Kind == IterChan || it.Kind == IterNext {
+					e.unboundedLoop(ef, x)
+				}
 			}
+		case *ast.WhileStmt, *ast.LoopStmt:
+			e.unboundedLoop(ef, x.(ast.Stmt))
 		case *ast.RefExpr:
 			ef.add(x.At, NoAlloc, "makes a ref, which allocates its box", "make it before the call and pass it in")
 		case *ast.ChanExpr:

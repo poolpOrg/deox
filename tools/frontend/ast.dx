@@ -3044,6 +3044,7 @@ fn (n: IfStmt) dump(depth: int, sb: mut strbuf) {
 /// ForStmt is `for pat in iter { }`.
 pub struct ForStmt {
     pub at: Pos
+    pub attrs: List[Attr]
     pub label: string
     pub label_at: Pos
     pub pattern: Option[ref Pattern]
@@ -3056,6 +3057,7 @@ pub struct ForStmt {
 pub fn ForStmt.empty() -> ForStmt {
     return ForStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
+        attrs: List[Attr](),
         label: "",
         label_at: Pos{ line: 0, col: 0, offset: 0 },
         pattern: None,
@@ -3071,6 +3073,7 @@ pub fn (n: ForStmt) pos() -> Pos {
 
 fn (n: ForStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
     s.see(n.label_at.line)
     if let Some(c) = n.pattern { c.walk_lines(&s) }
     if let Some(c) = n.iter { c.walk_lines(&s) }
@@ -3086,6 +3089,16 @@ pub fn (n: ForStmt) lines() -> Span {
 
 fn (n: ForStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(ForStmt")
+    if n.attrs.len() > 0 {
+        line(&sb, depth + 1)
+        sb.push("Attrs: ")
+        sb.push("[")
+        for e0 in n.attrs {
+            line(&sb, (depth + 1) + 1)
+            e0.dump((depth + 1) + 1, &sb)
+        }
+        sb.push("]")
+    }
     if n.label.len() > 0 {
         sb.push(" Label=")
         sb.push(go_quote(n.label))
@@ -3111,6 +3124,7 @@ fn (n: ForStmt) dump(depth: int, sb: mut strbuf) {
 /// WhileStmt is `while cond { }` or `while let pat = cond { }`.
 pub struct WhileStmt {
     pub at: Pos
+    pub attrs: List[Attr]
     pub label: string
     pub label_at: Pos
     pub let_: Option[ref Pattern]
@@ -3125,6 +3139,7 @@ pub struct WhileStmt {
 pub fn WhileStmt.empty() -> WhileStmt {
     return WhileStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
+        attrs: List[Attr](),
         label: "",
         label_at: Pos{ line: 0, col: 0, offset: 0 },
         let_: None,
@@ -3142,6 +3157,7 @@ pub fn (n: WhileStmt) pos() -> Pos {
 
 fn (n: WhileStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
     s.see(n.label_at.line)
     if let Some(c) = n.let_ { c.walk_lines(&s) }
     if let Some(c) = n.cond { c.walk_lines(&s) }
@@ -3157,6 +3173,16 @@ pub fn (n: WhileStmt) lines() -> Span {
 
 fn (n: WhileStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(WhileStmt")
+    if n.attrs.len() > 0 {
+        line(&sb, depth + 1)
+        sb.push("Attrs: ")
+        sb.push("[")
+        for e0 in n.attrs {
+            line(&sb, (depth + 1) + 1)
+            e0.dump((depth + 1) + 1, &sb)
+        }
+        sb.push("]")
+    }
     if n.label.len() > 0 {
         sb.push(" Label=")
         sb.push(go_quote(n.label))
@@ -3184,6 +3210,7 @@ fn (n: WhileStmt) dump(depth: int, sb: mut strbuf) {
 /// LoopStmt is `loop { }`.
 pub struct LoopStmt {
     pub at: Pos
+    pub attrs: List[Attr]
     pub label: string
     pub label_at: Pos
     pub body: Option[ref Block]
@@ -3194,6 +3221,7 @@ pub struct LoopStmt {
 pub fn LoopStmt.empty() -> LoopStmt {
     return LoopStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
+        attrs: List[Attr](),
         label: "",
         label_at: Pos{ line: 0, col: 0, offset: 0 },
         body: None,
@@ -3207,6 +3235,7 @@ pub fn (n: LoopStmt) pos() -> Pos {
 
 fn (n: LoopStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
     s.see(n.label_at.line)
     if let Some(c) = n.body { c.walk_lines(&s) }
 }
@@ -3220,6 +3249,16 @@ pub fn (n: LoopStmt) lines() -> Span {
 
 fn (n: LoopStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(LoopStmt")
+    if n.attrs.len() > 0 {
+        line(&sb, depth + 1)
+        sb.push("Attrs: ")
+        sb.push("[")
+        for e0 in n.attrs {
+            line(&sb, (depth + 1) + 1)
+            e0.dump((depth + 1) + 1, &sb)
+        }
+        sb.push("]")
+    }
     if n.label.len() > 0 {
         sb.push(" Label=")
         sb.push(go_quote(n.label))

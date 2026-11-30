@@ -1,21 +1,22 @@
 // ChaCha20's block function, for std/crypto/chacha20 and
 // std/crypto/chacha20poly1305 (#535): the scalar rounds, the rounds on
-// four blocks at once in `Simd[u32, 4]`, and on amd64 the kernels on
+// four blocks at once in `Simd[Secret[u32], 4]`, and on amd64 the kernels on
 // eight blocks in 256-bit registers and sixteen in 512-bit ones
 // (chacha_amd64.dx). It is internal, so that what the two packages
 // share needs no public API: chacha20 keeps the cipher, the counter
 // and the pieces of blocks, and chacha20poly1305 seals and opens a
 // group of blocks at a time, authenticating each as it goes.
 //
-// The state and the scalar keystream are secrets (`Secret[u32]`). A
-// vector holds no secrets (docs/secrets.md, "Secrets in vectors"): the
-// state enters the rounds on four, eight or sixteen blocks through a
-// `declassify`, one in each kernel, and those rounds are constant time
-// by discipline and by the `@ct_test`s of chacha20 and
-// chacha20poly1305. Where the keystream is XORed into the data it
-// leaves as ciphertext, through a `declassify` in the scalar path;
-// `poly_key` lets Poly1305's key out as a string, which is how
-// poly1305.new takes one.
+// The state and the keystream are secrets, `Secret[u32]` in the
+// scalar rounds and `Simd[Secret[u32], 4]` in the rounds on four
+// blocks (docs/secrets.md, "Secrets in vectors"), so the checker holds
+// both to the rules of secrets. The kernels on eight and sixteen
+// blocks still take public lanes: the state enters each through a
+// `declassify`, and those rounds are constant time by discipline and
+// by the `@ct_test`s of chacha20 and chacha20poly1305. Where the
+// keystream is XORed into the data it leaves as ciphertext, through a
+// `declassify`; `poly_key` lets Poly1305's key out as a string, which
+// is how poly1305.new takes one.
 import "encoding/binary"
 
 // The four bytes of s at `at` as a little-endian word.
@@ -165,17 +166,17 @@ pub fn rounds(s: mut [16]Secret[u32]) {
 
 // The quarter-round on the words a, b, c and d of four states at
 // once, a state a lane.
-@inline fn quarter4(x: mut [16]Simd[u32, 4], a: size, b: size, c: size, d: size) {
-    x[a] = Simd[u32, 4].wrapping_add(x[a], x[b])
+@inline fn quarter4(x: mut [16]Simd[Secret[u32], 4], a: size, b: size, c: size, d: size) {
+    x[a] = Simd[Secret[u32], 4].wrapping_add(x[a], x[b])
     x[d] = x[d] ^ x[a]
     x[d] = (x[d] << 16) | (x[d] >> 16)
-    x[c] = Simd[u32, 4].wrapping_add(x[c], x[d])
+    x[c] = Simd[Secret[u32], 4].wrapping_add(x[c], x[d])
     x[b] = x[b] ^ x[c]
     x[b] = (x[b] << 12) | (x[b] >> 20)
-    x[a] = Simd[u32, 4].wrapping_add(x[a], x[b])
+    x[a] = Simd[Secret[u32], 4].wrapping_add(x[a], x[b])
     x[d] = x[d] ^ x[a]
     x[d] = (x[d] << 8) | (x[d] >> 24)
-    x[c] = Simd[u32, 4].wrapping_add(x[c], x[d])
+    x[c] = Simd[Secret[u32], 4].wrapping_add(x[c], x[d])
     x[b] = x[b] ^ x[c]
     x[b] = (x[b] << 7) | (x[b] >> 25)
 }
@@ -185,12 +186,10 @@ pub fn rounds(s: mut [16]Secret[u32]) {
 // out[i]. The twenty rounds run on the four states at once, the same
 // word of each in one vector, so that the text is the scalar rounds'
 // with a wider type (docs/simd.md, step 7).
-fn blocks4(s: [16]Secret[u32], out: mut [16]Simd[u32, 4]) {
-    let mut x = [16]Simd[u32, 4]{}
-    // A vector holds no secrets: the state is let in here, and these
-    // rounds are constant time by discipline (docs/secrets.md).
-    for i in 0..16 as size { x[i] = Simd[u32, 4].splat(declassify(s[i])) }
-    x[12] = Simd[u32, 4].wrapping_add(x[12], [0, 1, 2, 3] as Simd[u32, 4])
+fn blocks4(s: [16]Secret[u32], out: mut [16]Simd[Secret[u32], 4]) {
+    let mut x = [16]Simd[Secret[u32], 4]{}
+    for i in 0..16 as size { x[i] = Simd[Secret[u32], 4].splat(s[i]) }
+    x[12] = Simd[Secret[u32], 4].wrapping_add(x[12], [0, 1, 2, 3] as Simd[u32, 4])
     let start = x
     for _ in 0..10 {
         quarter4(&x, 0, 4, 8, 12)
@@ -202,7 +201,7 @@ fn blocks4(s: [16]Secret[u32], out: mut [16]Simd[u32, 4]) {
         quarter4(&x, 2, 7, 8, 13)
         quarter4(&x, 3, 4, 9, 14)
     }
-    for i in 0..16 as size { out[i] = Simd[u32, 4].wrapping_add(x[i], start[i]) }
+    for i in 0..16 as size { out[i] = Simd[Secret[u32], 4].wrapping_add(x[i], start[i]) }
 }
 
 /// The block function: the keystream block of a state, as sixteen
@@ -240,14 +239,14 @@ pub fn xor_group(st: [16]Secret[u32], counter: u64, data: string, at: size, n: s
     let mut done: size = 0
     if lanes {
         done = wide(st, counter, data, at, n, &blk)
-        let mut ks4 = [16]Simd[u32, 4]{}
+        let mut ks4 = [16]Simd[Secret[u32], 4]{}
         while n - done >= 4 {
             let mut s = st
             s[12] = u32.truncate(counter + done as u64)
             blocks4(s, &ks4)
             for k in 0..4 as size {
                 let o = 64 * (done + k)
-                for i in 0..16 as size { binary.put_u32_le(&blk, o + 4 * i, ks4[i][k] ^ binary.u32_le(data, at + o + 4 * i)) }
+                for i in 0..16 as size { binary.put_u32_le(&blk, o + 4 * i, declassify(ks4[i][k] ^ binary.u32_le(data, at + o + 4 * i))) }
             }
             done += 4
         }

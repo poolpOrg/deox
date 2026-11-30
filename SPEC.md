@@ -1871,7 +1871,8 @@ language pleasant to write.
   `N` lanes of the number `T`, operated on together: `T` is `i8` to
   `i64`, `u8` to `u64`, `f16`, `bf16`, `f32` or `f64`, never `int`, `uint`, `size`
   or `offset`, which mean an ordinary number and not a width a
-  register is cut into, and `N` is a power of two with `N` lanes of at
+  register is cut into, or a secret of an integer lane type (§4.6),
+  and `N` is a power of two with `N` lanes of at
   most 512 bits. A `Simd` is plain bits, copied as a number is and
   aligned as its lane, and an array literal of `N` lanes becomes one
   where one is wanted. Arithmetic is lane by lane through the
@@ -2064,6 +2065,24 @@ the rules constant-time code is written by (docs/secrets.md):
   pointer to public data is wanted, and `ffi.as_void` of one is an
   error: C would read the secrets as plain bytes. A raw read through
   a `*Secret[T]` gives a secret.
+- A `Simd` or a `Mask` (§4.3, docs/simd.md) may have secret lanes,
+  `Simd[Secret[u32], 4]`, which have the representation of the lanes
+  they wrap. Its operations are the lane-wise forms of the rules above:
+  `splat`, `load`, `store`, `& | ^ ~`, shifts by a public count, the
+  wrapping forms, `truncate`, `reverse`, `shuffle`, `from_bits`, a
+  `Mask`'s `choose`, and `v[i]`, a secret. The rest are errors that say
+  why: `+ - *` and negation, the comparisons and `==`, the saturating
+  and checked forms, `min`, `max`, `abs`, the reductions, a `Mask`'s
+  `any`, `all`, `count`, `bits` and `first`, a conversion lane by lane
+  and formatting. A public vector is taken as one of secret lanes where
+  one is wanted, as an array of its lanes is, and `declassify(v)` gives
+  the public vector. In code generic over `Simd[T, N]`, an operation
+  that secret lanes do not have is an error unless a bound (`numeric`,
+  `equatable`, `ordered` or `hashable`) says `T` is no secret. An
+  intrinsic of std/internal/cpu marked `@ct`, whose instruction runs
+  in time that does not depend on its operands, takes secret lanes
+  where it takes lanes and gives them when an operand has them;
+  another takes public lanes only.
 - `Secret[T]` is `trivial`, `copyable` and `shareable`, and not
   `equatable`, `ordered`, `hashable`, `numeric` or `formattable`: a
   `List`, a `chan` or an `Option` holds one, a `Map` key cannot be one,
@@ -2470,7 +2489,8 @@ bounds and a map read by key are refused, as are a borrow through a
 `ref mut` handle (its count panics on a conflict), a send (on a closed
 channel it panics), `panic`, `assert` and `x or panic(..)`. The stack
 check of a prologue panics too, so a `@nopanic` function may not
-recurse, call a function value or a method through an interface or a
+recurse, but for a function that calls itself under `@bound(n)`
+(below), call a function value or a method through an interface or a
 bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
@@ -2487,8 +2507,32 @@ arm among them; and every builtin, C function or function of another
 package not declared `@realtime`, which is how a system call is
 refused. Explicit atomics are declared `@realtime`, `sync.AtomicInt`'s
 methods and std/atomic's operations, so that a callback shares data
-with the rest of the program through them. It says nothing yet of how
-long a loop runs (docs/effects.md, open questions).
+with the rest of the program through them.
+
+Time is bounded too: nothing a `@realtime` function reaches may loop
+without a bound or recurse. A `for` over a range, an array, a slice, a
+list, a map or a set is bounded by it. A `while`, a `while let`, a
+`loop` and a `for` over an iterator are refused, and so is a function
+that calls itself, as `@nopanic` refuses it. `@bound(n)` is the way
+out, `n` a constant `size` above 0, known when the program is built: a
+literal, or a package-level `const` or `let` that holds one. Written
+before a loop statement, on its line or the ones above and before its
+label, it promises at most `n` rounds:
+
+```
+@bound(64) while err > eps { err = refine(&state) }
+```
+
+Written before a function, it promises at most `n` calls of the
+function under one another, so that it may call itself, and its
+stack's bound counts `n` frames; two functions that call each other
+are still refused. `@bound` is the only attribute a statement takes.
+Like a builtin's declared effects, the promise is trusted: the checker
+does not prove it, and `deox test -effects` aborts when a loop runs a
+round past its bound or a function calls itself deeper than its own
+(§10). The number of rounds is all `@bound` says: what each round
+costs is the effects' business, and how long the whole takes is left
+to measurement.
 
 ### 6.2 Scheduler
 
@@ -3180,6 +3224,7 @@ with the first sentence of its documentation:
 - `archive/zip`: zip archives: read from a file or from a string that holds one, written as a stream through any io.Writer, and extracted under the same rules as tar.
 - `arena`: Values made together and released together, with no count and no collector between them (docs/arenas.md).
 - `atomic`: Atomic operations on an integer through a raw pointer, with C11's memory orders: what lock-free structures, a kernel's per-CPU data and memory shared with another process are built of.
+- `audio`: Audio output and input through the system's own API (docs/audio.md): ALSA on Linux, CoreAudio on macOS.
 - `bytes`: Slices of bytes: to and from strings, comparison and search.
 - `compress/bzip2`: Decompression of bzip2 files: whole strings, and a Reader over an io.Reader that decodes a block at a time.
 - `compress/flate`: DEFLATE (RFC 1951): the compressed format inside gzip, zlib, zip and PNG.
@@ -4655,9 +4700,15 @@ under `@noalloc`, parks under `@noblock`, panics under `@nopanic`, or
 moves a shared count or writes to a file under `@realtime`. A C
 function is trusted as declared, and the switch to the system stack
 around its call keeps every effect.
-Under the LLVM backend a function declared with an effect is compiled
-by the C one, so that its entry is seen. A pass shows that no
-declaration lied on the paths the tests took. It does not combine with
+The promises of `@bound(n)` are checked alike: a loop under it counts
+its rounds and aborts with `effects: a loop of NAME, line L, runs more
+than its @bound(n) rounds`, and a function under it is entered through
+an entry that counts its own frames on the stack of effects and aborts
+with `effects: NAME calls itself deeper than its @bound(n)`.
+Under the LLVM backend a function declared with an effect, or under
+`@bound` or holding a loop under it, is compiled by the C one, so that
+its entry and its counts are seen. A pass shows that no declaration
+lied on the paths the tests took. It does not combine with
 `-cover`, `-fuzz`, `-sched` or another target.
 
 A package may carry data files: `@embed("PATH")` before a package-level

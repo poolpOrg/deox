@@ -21,13 +21,19 @@ func isPreludeOpaque(t Type, name string) bool {
 }
 
 // SimdShape is the lane type and the number of lanes of a Simd or a
-// Mask whose arguments are concrete.
+// Mask whose arguments are concrete. Secret lanes, Simd[Secret[u32], 4],
+// have the shape of the lanes they wrap: a secret has its number's
+// representation (docs/secrets.md).
 func SimdShape(t Type) (lane *Basic, n int64, ok bool) {
 	nt, isNamed := t.(*Named)
 	if !isNamed || len(nt.Args) != 2 {
 		return nil, 0, false
 	}
-	lane, ok = nt.Args[0].(*Basic)
+	arg := nt.Args[0]
+	if e := SecretElem(arg); e != nil {
+		arg = e
+	}
+	lane, ok = arg.(*Basic)
 	cv, isConst := nt.Args[1].(*ConstValue)
 	if !ok || !isConst {
 		return nil, 0, false
@@ -72,4 +78,37 @@ func MaskLane(b *Basic) *Basic {
 		return Typ[I32]
 	}
 	return Typ[I64]
+}
+
+// SecretLanes reports whether t is a Simd or a Mask of secret lanes,
+// Simd[Secret[u32], 4].
+func SecretLanes(t Type) bool {
+	if !IsSimd(t) && !IsMask(t) {
+		return false
+	}
+	return IsSecret(t.(*Named).Args[0])
+}
+
+// LaneType is the lane of a Simd or a Mask as written, Secret[u32] for
+// Simd[Secret[u32], 4], or nil for another type.
+func LaneType(t Type) Type {
+	if !IsSimd(t) && !IsMask(t) {
+		return nil
+	}
+	n := t.(*Named)
+	if len(n.Args) != 2 {
+		return nil
+	}
+	return n.Args[0]
+}
+
+// PublicLanes is t with the secrecy of its lanes taken off, when t is
+// a Simd or a Mask of secret lanes, and t otherwise: what the backends
+// compile, since the two have one representation.
+func PublicLanes(t Type) Type {
+	if !SecretLanes(t) {
+		return t
+	}
+	n := t.(*Named)
+	return n.Origin().Instantiate([]Type{SecretElem(n.Args[0]), n.Args[1]})
 }

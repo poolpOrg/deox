@@ -34,6 +34,18 @@ var stdRoots = map[string]map[Cap]string{
 	"atomic": {
 		0: `compare_swap fence fetch_add load store swap`,
 	},
+	"audio": {
+		// A sound device is the system's, named by ALSA or CoreAudio,
+		// not a file of the program's, as gpu's devices are; no
+		// capability covers a microphone yet (docs/audio.md).
+		0: `AudioComponentFindNext AudioComponentInstanceDispose
+			AudioComponentInstanceNew AudioOutputUnitStart
+			AudioOutputUnitStop AudioUnitInitialize AudioUnitSetProperty
+			AudioUnitUninitialize calloc free pthread_create pthread_join
+			pthread_self pthread_setschedparam sched_get_priority_max
+			snd_pcm_close snd_pcm_drop snd_pcm_open snd_pcm_readi
+			snd_pcm_recover snd_pcm_set_params snd_pcm_writei snd_strerror`,
+	},
 	"bytes": {
 		0: `common_prefix equal from_string index_of to_string`,
 	},
@@ -154,9 +166,12 @@ var stdRoots = map[string]map[Cap]string{
 	"gpu": {
 		// Opening a device names no file and no address: the loader's
 		// drivers are the system's, as tls's default trust store is.
+		// dladdr and dlopen only keep the driver the loader opened
+		// loaded (keep_linux.dx): its path is dladdr's, and
+		// RTLD_NOLOAD opens nothing that is not loaded already.
 		0: `Device.run barrier fast_div fast_sqrt group_index local_index atomic_add atomic_and atomic_exchange atomic_load
 			atomic_max atomic_min atomic_or atomic_store atomic_sub atomic_xor
-			calloc free memcpy memset size_of vkAllocateCommandBuffers
+			calloc dladdr dlopen free memcpy memset size_of vkAllocateCommandBuffers
 			vkAllocateDescriptorSets vkAllocateMemory vkBeginCommandBuffer
 			vkBindBufferMemory vkCmdBindDescriptorSets vkCmdBindPipeline
 			vkCmdDispatch vkCmdPipelineBarrier vkCreateBuffer
@@ -169,7 +184,7 @@ var stdRoots = map[string]map[Cap]string{
 			vkDestroyPipelineLayout vkDestroyShaderModule vkEndCommandBuffer
 			vkEnumerateDeviceExtensionProperties vkEnumerateInstanceExtensionProperties
 			vkEnumeratePhysicalDevices vkFreeMemory
-			vkGetBufferMemoryRequirements vkGetDeviceQueue
+			vkGetBufferMemoryRequirements vkGetDeviceProcAddr vkGetDeviceQueue
 			vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceProperties
 			vkGetPhysicalDeviceQueueFamilyProperties vkMapMemory vkQueueSubmit
 			vkUnmapMemory vkUpdateDescriptorSets vkWaitForFences`,
