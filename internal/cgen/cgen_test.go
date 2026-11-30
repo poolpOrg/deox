@@ -788,6 +788,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "true false 0\n3 is over 2\n3 0\n26 0\ndog\ncat with 9 lives\ndog\n",
 		},
 		{
+			file:    "whiletemp.dx",
+			wantOut: "read p0\ndrop p0\nread p1\ndrop p1\nread p2\ndrop p2\nrounds 2\n",
+		},
+		{
 			file:    "errors.dx",
 			dir:     "../../examples",
 			wantOut: "  good: done\ngood: example.org:8080, 5 retries\n  defaults: done\ndefaults: localhost:80, 3 retries\n  bad port: giving up\n  bad port: done\nbad port: error: loading bad port: 80a is not a number\n  big port: giving up\n  big port: done\nbig port: error: loading big port: 99999 is above 65535\n  no port: giving up\n  no port: done\nno port: error: loading no port: port is required\n  typo: giving up\n  typo: done\ntypo: error: loading typo: unknown key prot\n  junk: giving up\n  junk: done\njunk: error: loading junk: line 2: expected key=value\nport= => a number: no digits\nhost=h / port=1 => ok, port 1\n= => unknown key \"\"\nhost => syntax on line 1\nanswer 42\nsum before the bad cell: 10\n  last: done\nlast: ::1:22, 3 retries\n",
@@ -1360,6 +1364,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
 		},
 		{
+			file:      "sparseshape.dx",
+			wantOut:   "1 1\n",
+			wantExit:  -1,
+			wantPanic: "sparse: matmul of 2 by 3 and 2 by 3: A's columns are not B's rows",
+		},
+		{
 			file:      "gradstale.dx",
 			wantOut:   "[3 3]\n",
 			wantExit:  -1,
@@ -1572,6 +1582,7 @@ func TestPrograms(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
 			slowProgram(t, tc.file)
+			skipSections(t, tc.file)
 			// Each program is checked, built and run on its own, in a
 			// directory of its own: they run side by side.
 			t.Parallel()
@@ -1686,7 +1697,7 @@ func TestSeparateCompilation(t *testing.T) {
 				// its body, so that the C compiler can inline it there.
 				holders := 0
 				for _, u := range units {
-					if strings.Contains(u.C, "DX_INLINE dx_int") && strings.Contains(u.C, "util_double_(dx_int p_x) {") {
+					if strings.Contains(u.C, "DX_INLINE dx_int dxe_") && strings.Contains(u.C, "util_f_double_(dx_int p_x) {") {
 						holders++
 					}
 				}
@@ -1995,6 +2006,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/shapes.dx", must: true},
 		{file: "../checker/testdata/ok/rewrap.dx", must: true},
 		{file: "../checker/testdata/ok/fortemp.dx", must: true},
+		{file: "../checker/testdata/ok/whiletemp.dx", must: true},
 		{file: "../../examples/maze.dx", args: []string{"selftest"}, must: true},
 		{file: "../checker/testdata/ok/bytelit.dx", must: true},
 		{file: "../checker/testdata/ok/panicflags.dx", must: true},
@@ -2062,6 +2074,7 @@ func TestLLVMBackend(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {
 			slowProgram(t, tc.file)
+			skipSections(t, tc.file)
 			t.Parallel()
 			src, err := os.ReadFile(tc.file)
 			if err != nil {

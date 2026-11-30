@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -107,6 +108,15 @@ func TestCoreIsFreestanding(t *testing.T) {
 					continue
 				}
 				sym := f[len(f)-1]
+				// A Mach-O object, the host's on macOS, names every C
+				// symbol with a leading underscore, and Apple's clang
+				// lowers a memset of zeros to bzero.
+				if runtime.GOOS == "darwin" && b.target == "" {
+					sym = strings.TrimPrefix(sym, "_")
+					if sym == "bzero" {
+						continue
+					}
+				}
 				if !coreUndefined[sym] {
 					extra = append(extra, sym)
 				}

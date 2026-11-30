@@ -2093,12 +2093,14 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 			g.scrubProto(inst)
 			return inst
 		}
-	} else if plainFunc(fn) && (g.pkg == nil || fn.Pkg.IsMain && !fnAttr(fn, "inline")) {
+	} else if plainFunc(fn) && (g.pkg == nil || fn.Pkg.IsMain || fnAttr(fn, "inline")) {
 		// A program built as one unit, as the LLVM backend builds every
-		// program, or a function of the main package: the function is
-		// static, and still goes by the name it has under separate
-		// compilation, so that a panic trace and a profile read
-		// package.function whichever way it was built.
+		// program, a function of the main package, or an @inline one,
+		// a static copy in each unit that calls it: the function goes
+		// by the name it has under separate compilation, so that a
+		// panic trace and a profile read package.function whichever way
+		// it was built. Without optimisation an @inline function keeps
+		// its frame (DX_INLINE), and the trace names it.
 		inst.name = externalName(fn)
 	}
 	if fn.Extern == "js" {

@@ -102,7 +102,7 @@ jobs:
           packages: gcc git libssl-dev libsqlite3-dev python3
       - name: Install tree-sitter
         if: steps.changes.outputs.heavy != 'true' && steps.changes.outputs.site_only != 'true'
-        run: sudo npm install -g --silent tree-sitter-cli@0.27.2
+        run: scripts/ci-npm.sh tree-sitter-cli@0.27.2
       - if: steps.changes.outputs.heavy != 'true' && steps.changes.outputs.site_only != 'true'
         run: scripts/test.sh ci-job prose
       - if: failure()
