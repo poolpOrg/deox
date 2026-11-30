@@ -1,0 +1,81 @@
+fn gray(img: Image, x: int, y: int) -> int {
+    return img.pix[((y * img.w + x) * 3) as size] as int
+}
+
+fn full_clip(img: Image) -> Box {
+    return Box{ x0: 0, y0: 0, x1: img.w as i64 * 16, y1: img.h as i64 * 16 }
+}
+
+// A square on half pixels covers a quarter of each corner pixel, half
+// of each edge pixel, and the middle one whole: 256 samples each,
+// 64, 128 and 256 of them inside.
+@test fn a_square_on_half_pixels_covers_them_exactly() {
+    let mut img = new_image(3, 3)
+    let mut cs = List[List[Pt]]()
+    cs.push(rect_pts(0.5, 0.5, 2.0, 2.0))
+    let clip = full_clip(img)
+    fill(&img, cs, Rgb{ r: 0, g: 0, b: 0 }, 255, clip)
+    let want: [9]int = [191, 127, 191, 127, 0, 127, 191, 127, 191]
+    for i in 0..9 as size {
+        let got = gray(img, (i % 3) as int, (i / 3) as int)
+        assert(got == want[i], f"pixel {i}: {got}, want {want[i]}")
+    }
+}
+
+// A diagonal through a pixel from corner to corner leaves 120 of its
+// 256 samples on the inside: those with i + j below 15.
+@test fn a_diagonal_halves_its_pixels() {
+    let mut img = new_image(4, 4)
+    let mut t = List[Pt]()
+    t.push(Pt{ x: 0.0, y: 0.0 })
+    t.push(Pt{ x: 0.0, y: 4.0 })
+    t.push(Pt{ x: 4.0, y: 0.0 })
+    let mut cs = List[List[Pt]]()
+    cs.push(t)
+    let clip = full_clip(img)
+    fill(&img, cs, Rgb{ r: 0, g: 0, b: 0 }, 255, clip)
+    for k in 0..4 {
+        assert(gray(img, k, 3 - k) == 135, f"diagonal pixel {k}: {gray(img, k, 3 - k)}")
+    }
+    assert(gray(img, 0, 0) == 0 && gray(img, 3, 3) == 255, "inside and outside")
+}
+
+// Two outlines turning the same way are one shape, and one turning
+// the other way is a hole in it.
+@test fn the_nonzero_rule_unites_and_cuts() {
+    let mut img = new_image(6, 2)
+    let mut cs = List[List[Pt]]()
+    cs.push(oriented(rect_pts(0.0, 0.0, 4.0, 2.0)))
+    cs.push(oriented(rect_pts(2.0, 0.0, 4.0, 2.0)))
+    let clip = full_clip(img)
+    fill(&img, cs, Rgb{ r: 0, g: 0, b: 0 }, 128, clip)
+    // Drawn once where they overlap, not twice.
+    assert(gray(img, 3, 0) == gray(img, 0, 0), f"{gray(img, 3, 0)} where they overlap, {gray(img, 0, 0)} elsewhere")
+    let mut hole = new_image(4, 4)
+    let mut hs = List[List[Pt]]()
+    hs.push(oriented(rect_pts(0.0, 0.0, 4.0, 4.0)))
+    let mut inner = oriented(rect_pts(1.0, 1.0, 2.0, 2.0))
+    inner.reverse()
+    hs.push(inner)
+    let hclip = full_clip(hole)
+    fill(&hole, hs, Rgb{ r: 0, g: 0, b: 0 }, 255, hclip)
+    assert(gray(hole, 0, 0) == 0 && gray(hole, 1, 1) == 255, "a hole")
+}
+
+@test fn a_clip_cuts_at_its_edge() {
+    let mut img = new_image(4, 1)
+    let mut cs = List[List[Pt]]()
+    cs.push(rect_pts(0.0, 0.0, 4.0, 1.0))
+    fill(&img, cs, Rgb{ r: 0, g: 0, b: 0 }, 255, Box{ x0: 0, y0: 0, x1: 24, y1: 16 })
+    assert(gray(img, 0, 0) == 0 && gray(img, 1, 0) == 127 && gray(img, 2, 0) == 255, "half of the second pixel")
+}
+
+@test fn a_png_has_its_chunks() {
+    let mut rgb = List[u8]()
+    for i in 0..12 { rgb.push(i as u8) }
+    let p = encode_png(2, 2, rgb)
+    assert(p[0..8] == "\x89PNG\r\n\x1a\n", "the signature")
+    assert(p[12..16] == "IHDR" && p[p.len() - 8..p.len() - 4] == "IEND", "IHDR first and IEND last")
+    // The CRC of IEND, which has no data, is always ae426082.
+    assert(p[p.len() - 4..p.len()] == "\xae\x42\x60\x82", "IEND's CRC")
+}

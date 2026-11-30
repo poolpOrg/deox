@@ -1,0 +1,576 @@
+// The parser: the scanner's tokens as documents of Values, by recursive
+// descent, with the depth bounded and aliases copied within a budget.
+import "strings"
+
+struct Anchor {
+    name: string
+    value: Value
+    // The text of a scalar, which an alias to it as a key needs.
+    text: Option[string]
+    nodes: size
+}
+
+struct Parser {
+    s: string
+    toks: List[Tok]
+    pos: size
+    anchors: List[Anchor]
+    // The nodes made so far, aliases' copies included, against budget.
+    nodes: size
+    budget: size
+}
+
+fn (p: Parser) tok() -> Tok {
+    return match p.toks.get(p.pos) {
+        Some(t) => t.copy()
+        None    => Tok{ kind: t_stream_end, text: "", style: 0, line: 0, column: 0, at: p.s.len() }
+    }
+}
+
+fn (p: Parser) kind() -> int {
+    return match p.toks.get(p.pos) {
+        Some(t) => t.kind
+        None    => t_stream_end
+    }
+}
+
+fn (p: Parser) is(kind: int) -> bool {
+    return p.kind() == kind
+}
+
+fn (p: mut Parser) next() {
+    if p.pos < p.toks.len() { p.pos += 1 }
+}
+
+fn (p: Parser) err[T](msg: string) -> Result[T, Error] {
+    let t = p.tok()
+    return Err(Syntax(line: t.line, column: t.column, at: t.at, msg: msg.copy()))
+}
+
+fn (p: Parser) err_at[T](t: Tok, msg: string) -> Result[T, Error] {
+    return Err(Syntax(line: t.line, column: t.column, at: t.at, msg: msg.copy()))
+}
+
+// s in double quotes, as a message shows a key or a scalar.
+fn quote(s: string) -> string {
+    let mut sb = strbuf()
+    write_quoted(s, &sb)
+    return sb.into_string()
+}
+
+// What the token is, for a message.
+fn what(kind: int) -> string {
+    if kind == t_stream_end { return "the end of the text" }
+    if kind == t_directive { return "a directive" }
+    if kind == t_doc_start { return "---" }
+    if kind == t_doc_end { return "..." }
+    if kind == t_bseq_start || kind == t_block_entry { return "a sequence entry" }
+    if kind == t_bmap_start || kind == t_key { return "a key" }
+    if kind == t_block_end { return "less indentation" }
+    if kind == t_fseq_start { return "[" }
+    if kind == t_fseq_end { return "]" }
+    if kind == t_fmap_start { return "{" }
+    if kind == t_fmap_end { return "}" }
+    if kind == t_flow_entry { return "," }
+    if kind == t_value { return ":" }
+    if kind == t_alias { return "an alias" }
+    if kind == t_anchor { return "an anchor" }
+    if kind == t_tag { return "a tag" }
+    return "a scalar"
+}
+
+// The number of nodes in v.
+fn count(v: Value) -> size {
+    return match v {
+        Seq(xs) => {
+            let mut n: size = 1
+            for x in xs { n += count(x) }
+            n
+        }
+        Map(m)  => {
+            let mut n: size = 1
+            for x in m.vals { n += count(x) }
+            n
+        }
+        _       => 1
+    }
+}
+
+fn (p: mut Parser) made(n: size) -> Result[(), Error] {
+    p.nodes += n
+    if p.nodes > p.budget { return p.err(f"the aliases expand to more than {p.budget} nodes, which a text of {p.s.len()} bytes may hold") }
+    return Ok
+}
+
+fn (p: Parser) find_anchor(name: string) -> Option[size] {
+    let mut i = p.anchors.len()
+    while i > 0 {
+        i -= 1
+        match p.anchors.get(i) {
+            Some(a) => {
+                if a.name == name { return Some(i) }
+            }
+            None    => { }
+        }
+    }
+    return None
+}
+
+// ---------------------------------------------------------------------
+// Scalars by the core schema
+
+fn all_digits(s: string, from: size, base: int) -> bool {
+    if from >= s.len() { return false }
+    for i in from..s.len() {
+        let d = hex(s[i])
+        if d < 0 || d >= base { return false }
+    }
+    return true
+}
+
+fn is_null_word(s: string) -> bool {
+    return s == "" || s == "~" || s == "null" || s == "Null" || s == "NULL"
+}
+
+fn bool_word(s: string) -> Option[bool] {
+    if s == "true" || s == "True" || s == "TRUE" { return Some(true) }
+    if s == "false" || s == "False" || s == "FALSE" { return Some(false) }
+    return None
+}
+
+// An integer by the core schema: decimal with an optional sign, 0o
+// octal, 0x hex. None when s is not one, or is beyond an i64.
+fn int_word(s: string) -> Option[Option[i64]] {
+    if strings.starts_with(s, "0o") && all_digits(s, 2, 8) { return Some(match strings.parse_int_base(s[2..], 8) { Some(n) => Some(n as i64), None => None }) }
+    if strings.starts_with(s, "0x") && all_digits(s, 2, 16) { return Some(match strings.parse_int_base(s[2..], 16) { Some(n) => Some(n as i64), None => None }) }
+    let from: size = if s.len() > 0 && (s[0] == '-' || s[0] == '+') { 1 } else { 0 }
+    if !all_digits(s, from, 10) { return None }
+    let digits = if s.len() > 0 && s[0] == '+' { s[1..].copy() } else { s.copy() }
+    return Some(match strings.parse_int(digits) { Some(n) => Some(n as i64), None => None })
+}
+
+// A float by the core schema: [-+]?(.d+|d+(.d*)?)([eE][-+]?d+)?, and
+// .inf, -.inf and .nan in their three spellings.
+fn float_word(s: string) -> Option[f64] {
+    let mut i: size = 0
+    let neg = s.len() > 0 && s[0] == '-'
+    if s.len() > 0 && (s[0] == '-' || s[0] == '+') { i = 1 }
+    let rest = s[i..].copy()
+    if rest == ".inf" || rest == ".Inf" || rest == ".INF" { return Some(if neg { -1.0 / 0.0 } else { 1.0 / 0.0 }) }
+    if i == 0 && (s == ".nan" || s == ".NaN" || s == ".NAN") { return Some(0.0 / 0.0) }
+    let mut digits: size = 0
+    while i < s.len() && s[i] >= '0' && s[i] <= '9' {
+        i += 1
+        digits += 1
+    }
+    if i < s.len() && s[i] == '.' {
+        i += 1
+        while i < s.len() && s[i] >= '0' && s[i] <= '9' {
+            i += 1
+            digits += 1
+        }
+    }
+    if digits == 0 { return None }
+    if i < s.len() && (s[i] == 'e' || s[i] == 'E') {
+        i += 1
+        if i < s.len() && (s[i] == '+' || s[i] == '-') { i += 1 }
+        let from = i
+        while i < s.len() && s[i] >= '0' && s[i] <= '9' { i += 1 }
+        if i == from { return None }
+    }
+    if i != s.len() { return None }
+    let text = if s[0] == '+' { s[1..].copy() } else { s.copy() }
+    return strings.parse_float(text)
+}
+
+// The Value of a plain scalar with no tag.
+fn resolve(s: string) -> Value {
+    if is_null_word(s) { return Null }
+    if let Some(b) = bool_word(s) { return Bool(b) }
+    match int_word(s) {
+        Some(Some(n)) => return Int(n)
+        Some(None)    => {
+            // A decimal integer beyond an i64 is still a number.
+            if let Some(x) = float_word(s) { return Float(x) }
+            return String(s.copy())
+        }
+        None          => { }
+    }
+    if let Some(x) = float_word(s) { return Float(x) }
+    return String(s.copy())
+}
+
+// The Value of a scalar token under its tag, which is "" for none.
+fn (p: Parser) scalar_value(t: Tok, tag: string) -> Result[Value, Error] {
+    let plain = t.style == 0
+    if tag == "" { return Ok(if plain { resolve(t.text) } else { String(t.text.copy()) }) }
+    if tag == "str" { return Ok(String(t.text.copy())) }
+    if tag == "null" {
+        if is_null_word(t.text) { return Ok(Null) }
+        return p.err_at(t, f"!!null {quote(t.text)} is not null")
+    }
+    if tag == "bool" {
+        if let Some(b) = bool_word(t.text) { return Ok(Bool(b)) }
+        return p.err_at(t, f"!!bool {quote(t.text)} is not true or false")
+    }
+    if tag == "int" {
+        match int_word(t.text) {
+            Some(Some(n)) => return Ok(Int(n))
+            Some(None)    => return p.err_at(t, f"!!int {t.text} is beyond a 64-bit integer")
+            None          => return p.err_at(t, f"!!int {quote(t.text)} is not an integer")
+        }
+    }
+    if tag == "float" {
+        if let Some(x) = float_word(t.text) { return Ok(Float(x)) }
+        return p.err_at(t, f"!!float {quote(t.text)} is not a number")
+    }
+    return p.err_at(t, f"!!{tag} is a tag for a collection, and this is a scalar")
+}
+
+// ---------------------------------------------------------------------
+// Nodes
+
+// A node's properties: its anchor and its tag, in either order.
+fn (p: mut Parser) properties() -> Result[(Option[Tok], string), Error] {
+    let mut anchor: Option[Tok] = None
+    let mut tag = ""
+    for _ in 0..2 {
+        if p.is(t_anchor) && anchor.is_none() {
+            anchor = Some(p.tok())
+            p.next()
+        } else if p.is(t_tag) && tag == "" {
+            tag = p.tok().text.copy()
+            p.next()
+        }
+    }
+    if p.is(t_anchor) || p.is(t_tag) { return p.err("a node has one anchor and one tag at most") }
+    return Ok((anchor, tag))
+}
+
+// A node, or an empty one where none is: after a key with no value,
+// or a - with nothing after it.
+fn (p: mut Parser) node(block: bool, indentless: bool, depth: size) -> Result[Value, Error] {
+    let (v, _) = p.node_text(block, indentless, depth)?
+    return Ok(v)
+}
+
+// A node, and its text when it is a scalar.
+fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: size) -> Result[(Value, Option[string]), Error] {
+    let start = p.tok()
+    if depth > max_depth { return Err(TooDeep(line: start.line, column: start.column, at: start.at, limit: max_depth)) }
+    if p.is(t_alias) {
+        let name = p.tok().text.copy()
+        p.next()
+        let i = p.find_anchor(name) or return p.err_at(start, f"*{name} is an alias to no anchor before it")
+        let a = match p.anchors.get(i) {
+            Some(a) => a.copy()
+            None    => return p.err_at(start, f"*{name} is an alias to no anchor before it")
+        }
+        p.made(a.nodes)?
+        let Anchor{ name: _, value, text, nodes: _ } = a
+        return Ok((value, text))
+    }
+    let (anchor, tag) = p.properties()?
+    let mut text: Option[string] = None
+    let v = if indentless && p.is(t_block_entry) {
+        Value.Seq(p.indentless_seq(depth)?)
+    } else if p.is(t_scalar) {
+        let t = p.tok()
+        p.next()
+        text = Some(t.text.copy())
+        p.scalar_value(t, tag)?
+    } else if p.is(t_fseq_start) {
+        Value.Seq(p.flow_seq(depth)?)
+    } else if p.is(t_fmap_start) {
+        Value.Map(p.flow_map(depth)?)
+    } else if block && p.is(t_bseq_start) {
+        Value.Seq(p.block_seq(depth)?)
+    } else if block && p.is(t_bmap_start) {
+        Value.Map(p.block_map(depth)?)
+    } else {
+        // An empty node: null, or the empty string under !!str.
+        text = Some("")
+        if tag == "str" { Value.String("") } else if tag == "seq" { Value.Seq(List[Value]()) } else if tag == "map" { Value.Map(mapping()) } else { Value.Null }
+    }
+    match v {
+        Seq(_) => {
+            if tag != "" && tag != "seq" { return p.err_at(start, f"!!{tag} on a sequence") }
+        }
+        Map(_) => {
+            if tag != "" && tag != "map" { return p.err_at(start, f"!!{tag} on a mapping") }
+        }
+        _      => {
+            if (tag == "seq" || tag == "map") && (text.copy() or "") != "" { return p.err_at(start, f"!!{tag} on a scalar") }
+        }
+    }
+    p.made(1)?
+    if let Some(a) = anchor {
+        p.anchors.push(Anchor{ name: a.text.copy(), value: v.copy(), text: text.copy(), nodes: count(v) })
+    }
+    return Ok((v, text))
+}
+
+// A key: a scalar, or an alias to one, as its text.
+fn (p: mut Parser) key(depth: size) -> Result[(string, size), Error] {
+    let start = p.tok()
+    if p.is(t_fseq_start) || p.is(t_fmap_start) || p.is(t_bseq_start) || p.is(t_bmap_start) || p.is(t_block_entry) {
+        return p.err("a key is a scalar: a sequence or a mapping cannot be one")
+    }
+    if p.is(t_value) || p.is(t_flow_entry) || p.is(t_fmap_end) || p.is(t_fseq_end) || p.is(t_key) || p.is(t_block_end) { return p.err("a key is empty: a mapping's key is a scalar before its colon") }
+    let (v, text) = p.node_text(false, false, depth + 1)?
+    match text {
+        Some(x) => {
+            if x == "" {
+                match v {
+                    String(_) => { }
+                    _         => return p.err_at(start, "a key is empty: a mapping's key is a scalar before its colon")
+                }
+            }
+            return Ok((x.copy(), start.line))
+        }
+        None    => return p.err_at(start, "a key is a scalar: a sequence or a mapping cannot be one")
+    }
+}
+
+fn (p: Parser) insert_key(m: mut Mapping, key: string, line: size, v: own Value, at: Tok) -> Result[(), Error] {
+    if let Some(i) = m.index.get(key) {
+        return p.err_at(at, f"the key {quote(key)} is given twice in a mapping, first on line {m.lines.get(i) or 0}")
+    }
+    m.index.insert(key.copy(), m.names.len())
+    m.names.push(key.copy())
+    m.vals.push(v)
+    m.lines.push(line)
+    return Ok
+}
+
+fn (p: mut Parser) block_seq(depth: size) -> Result[List[Value], Error] {
+    p.next()
+    let mut xs = List[Value]()
+    loop {
+        if p.is(t_block_entry) {
+            p.next()
+            if p.is(t_block_entry) || p.is(t_block_end) {
+                xs.push(Null)
+                p.made(1)?
+            } else {
+                xs.push(p.node(true, false, depth + 1)?)
+            }
+            continue
+        }
+        if p.is(t_block_end) {
+            p.next()
+            return Ok(xs)
+        }
+        return p.err(f"expected - for the next entry of the sequence, or its end; found {what(p.kind())}")
+    }
+}
+
+fn (p: mut Parser) indentless_seq(depth: size) -> Result[List[Value], Error] {
+    let mut xs = List[Value]()
+    while p.is(t_block_entry) {
+        p.next()
+        if p.is(t_block_entry) || p.is(t_key) || p.is(t_value) || p.is(t_block_end) {
+            xs.push(Null)
+            p.made(1)?
+        } else {
+            xs.push(p.node(true, false, depth + 1)?)
+        }
+    }
+    return Ok(xs)
+}
+
+fn (p: mut Parser) block_map(depth: size) -> Result[Mapping, Error] {
+    p.next()
+    let mut m = mapping()
+    loop {
+        if p.is(t_key) {
+            let at = p.tok()
+            p.next()
+            let (k, line) = p.key(depth)?
+            let v = if p.is(t_value) {
+                p.next()
+                if p.is(t_key) || p.is(t_value) || p.is(t_block_end) {
+                    p.made(1)?
+                    Value.Null
+                } else {
+                    p.node(true, true, depth + 1)?
+                }
+            } else {
+                p.made(1)?
+                Value.Null
+            }
+            p.insert_key(&m, k, line, v, at)?
+            continue
+        }
+        if p.is(t_block_end) {
+            p.next()
+            return Ok(m)
+        }
+        if p.is(t_value) { return p.err("a key is empty: a mapping's key is a scalar before its colon") }
+        return p.err(f"expected a key: name: value, or less indentation; found {what(p.kind())}")
+    }
+}
+
+fn (p: mut Parser) flow_seq(depth: size) -> Result[List[Value], Error] {
+    let open = p.tok()
+    p.next()
+    let mut xs = List[Value]()
+    let mut first = true
+    loop {
+        if p.is(t_fseq_end) {
+            p.next()
+            return Ok(xs)
+        }
+        if !first {
+            if !p.is(t_flow_entry) { return p.err(f"expected , or ] in the sequence opened at line {open.line}; found {what(p.kind())}") }
+            p.next()
+            if p.is(t_fseq_end) {
+                p.next()
+                return Ok(xs)
+            }
+        }
+        first = false
+        if p.is(t_flow_entry) { return p.err("an empty entry in a flow sequence: , follows , or [") }
+        if p.is(t_key) {
+            // [a: b] is a sequence of one mapping, of one key.
+            let at = p.tok()
+            p.next()
+            let (k, line) = p.key(depth + 1)?
+            let v = if p.is(t_value) {
+                p.next()
+                if p.is(t_flow_entry) || p.is(t_fseq_end) {
+                    p.made(1)?
+                    Value.Null
+                } else {
+                    p.node(false, false, depth + 2)?
+                }
+            } else {
+                p.made(1)?
+                Value.Null
+            }
+            let mut m = mapping()
+            p.insert_key(&m, k, line, v, at)?
+            p.made(1)?
+            xs.push(Map(m))
+            continue
+        }
+        xs.push(p.node(false, false, depth + 1)?)
+    }
+}
+
+fn (p: mut Parser) flow_map(depth: size) -> Result[Mapping, Error] {
+    let open = p.tok()
+    p.next()
+    let mut m = mapping()
+    let mut first = true
+    loop {
+        if p.is(t_fmap_end) {
+            p.next()
+            return Ok(m)
+        }
+        if !first {
+            if !p.is(t_flow_entry) { return p.err(f"expected , or }} in the mapping opened at line {open.line}; found {what(p.kind())}") }
+            p.next()
+            if p.is(t_fmap_end) {
+                p.next()
+                return Ok(m)
+            }
+        }
+        first = false
+        let at = p.tok()
+        if p.is(t_key) { p.next() }
+        let (k, line) = p.key(depth)?
+        let v = if p.is(t_value) {
+            p.next()
+            if p.is(t_flow_entry) || p.is(t_fmap_end) {
+                p.made(1)?
+                Value.Null
+            } else {
+                p.node(false, false, depth + 1)?
+            }
+        } else {
+            p.made(1)?
+            Value.Null
+        }
+        p.insert_key(&m, k, line, v, at)?
+    }
+}
+
+// The documents of the stream.
+fn (p: mut Parser) documents() -> Result[List[Value], Error] {
+    let mut docs = List[Value]()
+    // Whether the last document was ended by ..., which a directive
+    // needs before it.
+    let mut ended = true
+    loop {
+        if p.is(t_stream_end) { return Ok(docs) }
+        if p.is(t_doc_end) {
+            p.next()
+            ended = true
+            continue
+        }
+        let mut directives = 0
+        while p.is(t_directive) {
+            if !ended { return p.err("a directive after a document needs ... to end that document first") }
+            if directives > 0 { return p.err("%YAML is given twice for one document") }
+            directives += 1
+            p.next()
+        }
+        let explicit = p.is(t_doc_start)
+        if directives > 0 && !explicit { return p.err("a directive needs --- after it, to start its document") }
+        if explicit { p.next() }
+        let v = if p.is(t_directive) || p.is(t_doc_start) || p.is(t_doc_end) || p.is(t_stream_end) {
+            p.made(1)?
+            Value.Null
+        } else {
+            p.node(true, false, 0)?
+        }
+        docs.push(v)
+        p.anchors = List[Anchor]()
+        ended = false
+        if p.is(t_doc_end) {
+            p.next()
+            ended = true
+            continue
+        }
+        if !(p.is(t_doc_start) || p.is(t_stream_end) || p.is(t_directive)) { return p.err(f"expected the end of the document; found {what(p.kind())}") }
+    }
+}
+
+fn bad_utf8(s: string) -> Option[size] {
+    let mut i: size = 0
+    while i < s.len() {
+        if s[i] < 0x80 {
+            i += 1
+            continue
+        }
+        let (_, n) = strings.decode_rune(s, i)
+        if n == 1 { return Some(i) }
+        i += n
+    }
+    return None
+}
+
+/// Parses each document of a YAML stream. Never panics, whatever the
+/// text.
+pub fn parse_all(s: string) -> Result[List[Value], Error] {
+    if let Some(at) = bad_utf8(s) { return Err(syntax(s, at, "the text is not UTF-8")) }
+    for i in 0..s.len() {
+        let b = s[i]
+        if (b < 0x20 && b != '\t' && b != '\n' && b != '\r') || b == 0x7F { return Err(syntax(s, i, "a control character; write it as an escape in a double-quoted scalar")) }
+    }
+    let toks = scan(s)?
+    let mut p = Parser{ s: s.copy(), toks: toks, pos: 0, anchors: List[Anchor](), nodes: 0, budget: s.len() + 1024 }
+    return p.documents()
+}
+
+/// Parses a YAML text of one document: null for a text with none, and
+/// an error for one with more, which parse_all reads.
+pub fn parse(s: string) -> Result[Value, Error] {
+    let docs = parse_all(s)?
+    if docs.len() > 1 { return Err(syntax(s, s.len(), f"the text has {docs.len()} documents: read them with parse_all")) }
+    return match docs.get(0) {
+        Some(v) => Ok(v.copy())
+        None    => Ok(Value.Null)
+    }
+}

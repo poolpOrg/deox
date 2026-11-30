@@ -8,6 +8,8 @@ ABI, and how much of that is a new build mode rather than new targets.
 A user interface written in deoxlang is not part of it (see "How far
 to go").
 
+Issue: [#84](https://github.com/poolpOrg/deox/issues/84).
+
 ## Why
 
 The website's persona list says it plainly: "Mobile, desktop GUIs and

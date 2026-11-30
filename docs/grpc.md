@@ -10,6 +10,8 @@ belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is
 #65, which this depends on for streaming calls.
 
+Issue: [#69](https://github.com/poolpOrg/deox/issues/69).
+
 ## Why
 
 The website's network developers page says deox is "not yet a fit" for
@@ -581,10 +583,10 @@ Each step is one pull request with its own tests.
      is cancelled when the client goes away. A sleeping handler,
      `task.check()`, and what the handler calls with `task.context()`
      then end with the call. For that, http2 now stops a streaming
-     response's producer when its stream is reset (#448). A cancel
-     that comes before the server's first message still reaches the
-     handler only at its next send or receive: http2 does not tell a
-     `StreamHandler` of a reset while there is no response yet.
+     response's producer when its stream is reset (#448), and tells a
+     `StreamHandler` by its body's `ended()` when its stream is over,
+     before it has any response too (#457). So a client's cancel ends
+     a handler that has not sent anything yet.
    - **gzip.** A client always takes compressed replies, and
      `compression = "gzip"` compresses its messages. A server takes
      gzip, refuses any other encoding with UNIMPLEMENTED and what it

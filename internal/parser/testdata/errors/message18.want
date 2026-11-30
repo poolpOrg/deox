@@ -1,0 +1,1 @@
+t.dx:1:16: a ** b ** c could be read two ways; write (a ** b) ** c or a ** (b ** c)

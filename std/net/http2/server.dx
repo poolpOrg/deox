@@ -259,6 +259,9 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
     // tells it to make the next piece, and the one closed when the
     // stream is over.
     let mut feeds = Map[u32, Feeding]()
+    // A streamed request's channel that its body's ended() hands out,
+    // closed when the stream is over.
+    let mut overs = Map[u32, chan ()]()
     let gone = chan ()(1)
     let wake = w.reading()
     let patience = if cfg.http.write_timeout > 0 as time.Duration { cfg.http.write_timeout } else { 30 * time.second }
@@ -301,8 +304,12 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
                     break
             }
         }
-        // A stream that is over stops its maker; one whose piece is
-        // out has the next made.
+        // A stream that is over tells its handler, by its body's
+        // ended(), and stops its maker; one whose piece is out has the
+        // next made.
+        while let Some(id) = c.ended.pop_front() {
+            if let Some(over) = overs.remove(id) { close(over) }
+        }
         while let Some(id) = c.starved.pop_front() {
             if let Some(f) = feeds.remove(id) {
                 f.stop()
@@ -324,8 +331,10 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
             if c.stream_requests {
                 let feed = new_feed()
                 let given_up = sync.atomic(0)
+                let over = chan ()(1)
                 inbound.insert(id, Inbound{ feed: feed.copy(), gone: given_up.copy() })
-                body = Some(new_body(back.copy(), feed, given_up, w.stop()))
+                overs.insert(id, over.copy())
+                body = Some(new_body(back.copy(), feed, given_up, w.stop(), over))
             }
             d.start(id, req, body, results, gone, w)
         }
@@ -367,7 +376,7 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
             c.pump()
         }
         if c.finished() && !c.has_output() { break }
-        if c.has_output() || c.ready.len() > 0 || c.hungry.len() > 0 || c.starved.len() > 0 || c.pieces.len() > 0 || c.done.len() > 0 { continue }
+        if c.has_output() || c.ready.len() > 0 || c.hungry.len() > 0 || c.starved.len() > 0 || c.ended.len() > 0 || c.pieces.len() > 0 || c.done.len() > 0 { continue }
         if winding_down {
             c.now = time.now()
             c.tick()
@@ -408,6 +417,7 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
     for id in inbound.keys() {
         if let Some(i) = inbound.remove(id) { i.feed.end(Err(Closed(code: c.dead_code, what: "the connection ended"))) }
     }
+    for over in overs.values() { close(over) }
     close(gone)
     w.finish()
     hang_up(s)

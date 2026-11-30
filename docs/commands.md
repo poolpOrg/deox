@@ -9,6 +9,8 @@ running other programs and wiring them together, with shell injection
 impossible by construction and a failed command an error that `?` can
 carry.
 
+Issue: [#20](https://github.com/poolpOrg/deox/issues/20).
+
 ## Why
 
 Sysadmins, DevOps and the authors of command-line tools spend much of

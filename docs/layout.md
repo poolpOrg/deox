@@ -8,6 +8,8 @@ builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
 and byte swapping deoxlang can replace with declarations the checker
 reads, and what that costs the type system.
 
+Issue: [#14](https://github.com/poolpOrg/deox/issues/14).
+
 ## Why
 
 Four kinds of program spend much of their code on bits and bytes laid

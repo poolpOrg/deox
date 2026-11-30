@@ -1,0 +1,280 @@
+// Encoding: a Value as TOML text that parses back to it, keys in the
+// same order. A document writes a table's keys in order as key = value
+// lines, and the tables and arrays of tables that end it under [header]s
+// and [[header]]s: the lines after a header belong to its table, so a
+// table followed by a plain key is written inline, to keep the order.
+import "strings"
+import "time"
+
+let hex_digits = "0123456789ABCDEF"
+
+fn bare(k: string) -> bool {
+    if k.len() == 0 { return false }
+    for i in 0..k.len() {
+        if !is_bare(k[i]) { return false }
+    }
+    return true
+}
+
+// A key: bare when it can be, else a basic string.
+fn write_key(k: string, sb: mut strbuf) {
+    if bare(k) { sb.push(k) } else { write_basic(k, &sb) }
+}
+
+// A string as a basic string, with escapes. Whole UTF-8 sequences go out
+// as they are, and a byte that is part of none as U+FFFD, so the output
+// is TOML whatever the string held.
+fn write_basic(s: string, sb: mut strbuf) {
+    sb.push_byte('"')
+    let mut i: size = 0
+    while i < s.len() {
+        let b = s[i]
+        if b >= 0x80 {
+            let (_, n) = strings.decode_rune(s, i)
+            if n == 1 { sb.push("\u{FFFD}") } else { sb.push(s[i..i + n]) }
+            i += n
+            continue
+        }
+        if b == '"' { sb.push("\\\"") }
+        else if b == '\\' { sb.push("\\\\") }
+        else if b == '\n' { sb.push("\\n") }
+        else if b == '\r' { sb.push("\\r") }
+        else if b == '\t' { sb.push("\\t") }
+        else if b == 8 { sb.push("\\b") }
+        else if b == 12 { sb.push("\\f") }
+        else if is_control(b) {
+            sb.push("\\u00")
+            sb.push_byte(hex_digits[(b >> 4) as size])
+            sb.push_byte(hex_digits[(b & 15) as size])
+        }
+        else { sb.push_byte(b) }
+        i += 1
+    }
+    sb.push_byte('"')
+}
+
+// A string as a literal string when it has a quote or a backslash that
+// a basic string would escape and nothing a literal string cannot hold
+// or would hide (a tab), else as a basic string.
+fn write_string(s: string, sb: mut strbuf) {
+    let mut wants = false
+    let mut can = true
+    for i in 0..s.len() {
+        let b = s[i]
+        if b == '"' || b == '\\' { wants = true }
+        if b == '\'' || is_control(b) || b == '\t' || b == '\n' || b == '\r' { can = false }
+    }
+    if wants && can && bad_utf8(s).is_none() {
+        sb.push_byte('\'')
+        sb.push(s)
+        sb.push_byte('\'')
+        return
+    }
+    write_basic(s, &sb)
+}
+
+// The shortest text of x that reads back as x, with a point or an
+// exponent so that it reads back as a float.
+fn float_text(x: f64) -> string {
+    if x != x { return "nan" }
+    if x == 1.0 / 0.0 { return "inf" }
+    if x == -1.0 / 0.0 { return "-inf" }
+    let mut t = f"{x:.15g}"
+    if (strings.parse_float(t) or 0.0) != x { t = f"{x:.16g}" }
+    if (strings.parse_float(t) or 0.0) != x { t = f"{x:.17g}" }
+    for i in 0..t.len() {
+        if t[i] == '.' || t[i] == 'e' { return t }
+    }
+    return t + ".0"
+}
+
+fn write_time(d: time.Date, sb: mut strbuf) {
+    sb.push(f"{d.hour:02}:{d.minute:02}:{d.second:02}")
+    if d.nanos > 0 {
+        let mut frac = f"{d.nanos:09}"
+        while frac.len() > 1 && frac[frac.len() - 1] == '0' { frac = frac[0..frac.len() - 1].copy() }
+        sb.push(".")
+        sb.push(frac)
+    }
+}
+
+/// The Datetime as TOML writes it, in its own kind: a LocalDate stays a
+/// date, 1979-05-27.
+pub fn (d: Datetime) format() -> string {
+    let mut sb = strbuf()
+    let x = d.date
+    match d.kind {
+        LocalTime => write_time(x, &sb)
+        _         => {
+            sb.push(f"{x.year:04}-{x.month:02}-{x.day:02}")
+            match d.kind {
+                LocalDate => { }
+                _         => {
+                    sb.push("T")
+                    write_time(x, &sb)
+                }
+            }
+            match d.kind {
+                Offset => {
+                    if x.offset == 0 {
+                        sb.push("Z")
+                    } else {
+                        let o = if x.offset < 0 { -x.offset } else { x.offset }
+                        sb.push(if x.offset < 0 { "-" } else { "+" })
+                        sb.push(f"{o / 3600:02}:{o / 60 % 60:02}")
+                    }
+                }
+                _      => { }
+            }
+        }
+    }
+    return sb.into_string()
+}
+
+// A value on one line: a scalar, an array in brackets, a table in
+// braces.
+fn write_inline(v: Value, sb: mut strbuf) {
+    match v {
+        String(s)   => write_string(s, &sb)
+        Integer(n)  => sb.push(f"{n}")
+        Float(x)    => sb.push(float_text(x))
+        Bool(b)     => sb.push(if b { "true" } else { "false" })
+        Datetime(d) => sb.push(d.format())
+        Array(xs)   => {
+            sb.push("[")
+            for i in 0..xs.len() {
+                if i > 0 { sb.push(", ") }
+                match xs.get(i) {
+                    Some(x) => write_inline(x, &sb)
+                    None    => { }
+                }
+            }
+            sb.push("]")
+        }
+        Table(t)    => {
+            if t.len() == 0 {
+                sb.push("{}")
+                return
+            }
+            sb.push("{ ")
+            for i in 0..t.len() {
+                if i > 0 { sb.push(", ") }
+                write_key(t.names.get(i) or "", &sb)
+                sb.push(" = ")
+                match t.vals.get(i) {
+                    Some(x) => write_inline(x, &sb)
+                    None    => { }
+                }
+            }
+            sb.push(" }")
+        }
+    }
+}
+
+// Whether v is written under a header of its own: a table, or an array
+// of tables and of nothing else.
+fn is_section(v: Value) -> bool {
+    return match v {
+        Table(_)  => true
+        Array(xs) => {
+            if xs.len() == 0 { return false }
+            for x in xs {
+                match x {
+                    Table(_) => { }
+                    _        => return false
+                }
+            }
+            true
+        }
+        _         => false
+    }
+}
+
+fn has_plain(t: Table) -> bool {
+    return first_section(t) > 0
+}
+
+fn write_header(path: List[string], aot: bool, sb: mut strbuf) {
+    if sb.len() > 0 { sb.push("\n") }
+    sb.push(if aot { "[[" } else { "[" })
+    for i in 0..path.len() {
+        if i > 0 { sb.push(".") }
+        write_key(path.get(i) or "", &sb)
+    }
+    sb.push(if aot { "]]\n" } else { "]\n" })
+}
+
+// The index from which every key of t is a section: those go under
+// headers, and every key before it on a line of its own, a section among
+// them inline, so that the keys keep their order.
+fn first_section(t: Table) -> size {
+    let mut i = t.len()
+    while i > 0 {
+        let v = t.vals.get(i - 1) or break
+        if !is_section(v) { break }
+        i -= 1
+    }
+    return i
+}
+
+// The body of the table t, whose header is path: its keys in order, on
+// lines of their own, then the tables and arrays of tables that end it
+// under their headers.
+fn write_body(t: Table, path: mut List[string], sb: mut strbuf) {
+    let from = first_section(t)
+    for i in 0..from {
+        let v = t.vals.get(i) or continue
+        write_key(t.names.get(i) or "", &sb)
+        sb.push(" = ")
+        write_inline(v, &sb)
+        sb.push("\n")
+    }
+    for i in from..t.len() {
+        let v = t.vals.get(i) or continue
+        path.push((t.names.get(i) or "").copy())
+        match v {
+            Table(sub) => {
+                // A table with plain keys, or with nothing, needs its
+                // header; one with only tables in it is implied by theirs.
+                if has_plain(sub) || sub.len() == 0 { write_header(path, false, &sb) }
+                write_body(sub, &path, &sb)
+            }
+            Array(xs)  => {
+                for x in xs {
+                    match x {
+                        Table(sub) => {
+                            write_header(path, true, &sb)
+                            write_body(sub, &path, &sb)
+                        }
+                        _          => { }
+                    }
+                }
+            }
+            _          => { }
+        }
+        discard path.pop()
+    }
+}
+
+/// The TOML document for a Table, or the TOML text of any other value
+/// on one line. Parsing the document gives the Table back: keys in the
+/// same order, values of the same types.
+pub fn (v: Value) encode() -> string {
+    let mut sb = strbuf()
+    match v {
+        Table(t) => {
+            let mut path = List[string]()
+            write_body(t, &path, &sb)
+        }
+        _        => write_inline(v, &sb)
+    }
+    return sb.into_string()
+}
+
+/// The TOML document for t.
+pub fn (t: Table) encode() -> string {
+    let mut sb = strbuf()
+    let mut path = List[string]()
+    write_body(t, &path, &sb)
+    return sb.into_string()
+}

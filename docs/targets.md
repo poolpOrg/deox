@@ -7,6 +7,8 @@ rv32, i386, wasm32 natively), and whether SPEC §4.1's "`int`, `size`
 and `offset` are 64 bits" survives a target whose pointers are 32.
 Issue #63.
 
+Issue: [#63](https://github.com/poolpOrg/deox/issues/63).
+
 ## Why
 
 Every target today is `amd64` or `arm64`, but for `wasm32` (SPEC §8.5,
