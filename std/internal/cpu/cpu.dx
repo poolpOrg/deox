@@ -43,3 +43,19 @@
 /// Whether the CPU has SHA-3's three-way xor, rotate and bit-clear:
 /// FEAT_SHA3 on arm64. amd64 has none.
 @nopanic @noblock @builtin pub fn sha3() -> bool
+
+/// Whether the CPU has AES rounds on 256-bit registers, two blocks an
+/// instruction: VAES with AVX2 and its state saved by the system, on
+/// amd64. With avx512(), four blocks on 512-bit registers.
+@nopanic @noblock @builtin pub fn vaes() -> bool
+
+/// Whether the CPU multiplies carry-less on 256-bit registers, two
+/// products an instruction: VPCLMULQDQ with AVX2, on amd64. With
+/// avx512(), four on 512-bit registers.
+@nopanic @noblock @builtin pub fn vclmul() -> bool
+
+/// Whether the CPU has 512-bit registers for vaes() and vclmul(): the
+/// foundation of AVX-512 with its byte and word forms and its shorter
+/// encodings (F, BW, VL), and the zmm state saved by the system, on
+/// amd64.
+@nopanic @noblock @builtin pub fn avx512() -> bool

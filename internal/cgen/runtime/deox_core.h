@@ -61,6 +61,27 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a litt
 /* The operand types of the compilers' __builtin_ia32 intrinsics. */
 typedef long long dx_v2di __attribute__((vector_size(16)));
 typedef int dx_v4si __attribute__((vector_size(16)));
+typedef long long dx_v4di __attribute__((vector_size(32)));
+typedef long long dx_v8di __attribute__((vector_size(64)));
+typedef char dx_v32qi __attribute__((vector_size(32)));
+typedef char dx_v64qi __attribute__((vector_size(64)));
+/* VAES and VPCLMULQDQ on ymm and zmm registers, whose builtins gcc and
+ * clang name and type differently. */
+#if defined(__clang__)
+#define DX_VAESENC256(a, b) __builtin_ia32_aesenc256((dx_v4di)(a), (dx_v4di)(b))
+#define DX_VAESENCLAST256(a, b) __builtin_ia32_aesenclast256((dx_v4di)(a), (dx_v4di)(b))
+#define DX_VAESENC512(a, b) __builtin_ia32_aesenc512((dx_v8di)(a), (dx_v8di)(b))
+#define DX_VAESENCLAST512(a, b) __builtin_ia32_aesenclast512((dx_v8di)(a), (dx_v8di)(b))
+#define DX_VCLMUL256(a, b, i) __builtin_ia32_pclmulqdq256((dx_v4di)(a), (dx_v4di)(b), (i))
+#define DX_VCLMUL512(a, b, i) __builtin_ia32_pclmulqdq512((dx_v8di)(a), (dx_v8di)(b), (i))
+#else
+#define DX_VAESENC256(a, b) __builtin_ia32_vaesenc_v32qi((dx_v32qi)(a), (dx_v32qi)(b))
+#define DX_VAESENCLAST256(a, b) __builtin_ia32_vaesenclast_v32qi((dx_v32qi)(a), (dx_v32qi)(b))
+#define DX_VAESENC512(a, b) __builtin_ia32_vaesenc_v64qi((dx_v64qi)(a), (dx_v64qi)(b))
+#define DX_VAESENCLAST512(a, b) __builtin_ia32_vaesenclast_v64qi((dx_v64qi)(a), (dx_v64qi)(b))
+#define DX_VCLMUL256(a, b, i) __builtin_ia32_vpclmulqdq_v4di((dx_v4di)(a), (dx_v4di)(b), (i))
+#define DX_VCLMUL512(a, b, i) __builtin_ia32_vpclmulqdq_v8di((dx_v8di)(a), (dx_v8di)(b), (i))
+#endif
 #endif
 
 typedef int64_t dx_int;
@@ -142,6 +163,9 @@ enum {
 	DX_CPU_SHA2 = 8u,
 	DX_CPU_SHA512 = 16u,
 	DX_CPU_SHA3 = 32u,
+	DX_CPU_VAES = 64u,
+	DX_CPU_VCLMUL = 128u,
+	DX_CPU_AVX512 = 256u,
 };
 uint64_t dx_cpu_probe(void);
 uint64_t dx_cpu_word(void);

@@ -152,6 +152,31 @@ which copies the files into the pages and rewrites the shown errors and
 outputs from what the toolchain says now. Read the diff: a changed
 error message is a change to the tutorial's prose as well.
 
+## The generated lists
+
+Two lists are written by `go run ./internal/lists`, never by hand: the
+table of design sketches in docs/README.md, and the list of standard
+packages in SPEC.md §8.2. Each sits between a
+`<!-- generated: NAME ... -->` and a `<!-- end generated: NAME -->`
+line, and is made from the files it lists:
+
+- a sketch's row, from its `docs/*.md` file: the title
+  (`# Topic: a design sketch`), the `Issue:` line under its Status
+  (`Issue: [#N](https://github.com/poolpOrg/deox/issues/N).`), the
+  first sentence of its `Status:` line, and how many of the steps of
+  "How it would be built" have a *Done*, a *Deferred* or a *Dropped*
+  paragraph;
+- a package's line, from the first sentence of its overview, the `//`
+  comment that opens `std/PATH/NAME.dx`.
+
+So a pull request that adds a sketch, finishes one of its steps or
+adds a package edits only that file, runs `go run ./internal/lists`,
+and commits what it writes with it. `go test ./internal/lists`, in the
+prose job and in the fast one, fails when a list is not what the files
+say, and names the command. The rows are sorted by file name and by
+import path, so two pull requests that each add one change different
+lines, and merge without a conflict unless their rows are neighbours.
+
 ## Adding a standard package
 
 1. Create `std/NAME/NAME.dx`. Open the file with a `//` comment: that
@@ -167,7 +192,9 @@ error message is a change to the tutorial's prose as well.
    without a comment (`TestStd`); the second for a package without a
    test file or with a failing test; the third if the formatter's
    output for a file does not parse back to the same tree.
-5. List the package in SPEC.md §8.2 and in the README, in a sentence.
+5. Run `go run ./internal/lists`, which adds the package to SPEC.md
+   §8.2's list with the first sentence of its overview, and say what
+   it is in the README, in a sentence.
 
 Nothing registers a package: `stdlib.go` embeds the whole `std/` tree,
 and an import path without a dot in its first element resolves there.
@@ -276,16 +303,19 @@ and nowhere else.
 | Job | `ci-job` | What |
 | --- | --- | --- |
 | gofmt, vet, shellcheck | `lint` | and that the workflows' path lists agree with `scripts/ci-changes.sh` |
-| test (all but the driver and the backends) | `fast` | every package but `cmd/deox` and `internal/cgen` |
-| test ./cmd/deox | `driver` | the driver's tests, less those that build for Windows |
+| test (all but the driver and the backends, 1/3 to 3/3) | `fast` | every package but `cmd/deox` and `internal/cgen`, in three shards: `TestStdPackages`, `TestStdPackagesEffects`, the rest; the Linux arm64 job runs the same |
+| test ./cmd/deox (1/3 to 3/3) | `driver` | the driver's tests, less those that build for Windows, in three shards that `scripts/test.sh` evens out by the longest tests' times |
 | test ./internal/cgen (c), (llvm) | `cgen-c`, `cgen-llvm` | the backends' suite in two halves; the LLVM half then runs the library's tests built by the LLVM backend, and `scripts/backends.sh` |
 | Windows, cross-built on Linux | `windows-cross` | the tests that build for Windows with mingw-w64 (`TestWindows*`, of both packages), then the examples, built for the Windows job to run |
 | Windows, macOS | | native: build, check, hello, `go test ./internal/testrun`, `scripts/selftests.sh` |
 
-The repository is private, so minutes are billed: a Linux minute as
-one, a Windows minute as two, a macOS minute as ten, each job rounded
-up. That is why the macOS job is short and the long suites on macOS
-are weekly, and why two jobs are not split into four.
+`SHARD=K/N` runs one shard of a sharded job on a desk, as CI does
+(`SHARD=2/3 scripts/test.sh ci-job driver`); without it the job runs
+whole. The shards together run the job's tests, each test in one of
+them. The repository is public, so its jobs on GitHub's standard
+runners cost no minutes: the two longest jobs run as three shards
+each, which repeats their setup three times and takes a third of the
+time.
 
 A push that changes only prose or editor support (`docs/**/*.md`,
 `editors/`, `SYNTAX.md`, this file; the list is in

@@ -404,6 +404,9 @@ var wyCipherFiles = []struct {
 	{"xchacha20_poly1305_test.json", "xchacha20poly1305", "seal", "open"},
 	{"aes_gcm_test.json", "aesgcm", "seal", "open"},
 	{"aes_cbc_pkcs5_test.json", "aescbc", "encrypt", "decrypt"},
+	{"aes_wrap_test.json", "aeskw", "wrap", "unwrap"},
+	{"aes_kwp_test.json", "aeskwp", "wrap", "unwrap"},
+	{"aes_gcm_siv_test.json", "aesgcmsiv", "seal", "open"},
 }
 
 // TestWycheproof runs the whole of Project Wycheproof's files for the
@@ -446,7 +449,7 @@ func TestWycheproof(t *testing.T) {
 				}
 				return s
 			}
-			valid, invalid := 0, 0
+			valid, invalid, acceptable := 0, 0, 0
 			for _, g := range w.TestGroups {
 				for _, c := range g.Tests {
 					id := fmt.Sprintf("case %d (%s)", c.TcID, strings.Join(c.Flags, ","))
@@ -462,13 +465,21 @@ func TestWycheproof(t *testing.T) {
 						lines = append(lines, fmt.Sprintf(prefix, file.open)+" "+field(c.CT+c.Tag))
 						want = append(want, "err")
 						what = append(what, id+" opening")
+					case "acceptable":
+						// What a library may refuse or take: key wrap of a
+						// single block, which RFC 3394 does not define and
+						// aeskw refuses. Either answer is right.
+						acceptable++
+						lines = append(lines, fmt.Sprintf(prefix, file.open)+" "+field(c.CT+c.Tag))
+						want = append(want, "any ok "+c.Msg)
+						what = append(what, id+" opening")
 					default:
 						t.Errorf("%s is %q, neither valid nor invalid", id, c.Result)
 					}
 				}
 			}
-			if valid+invalid != w.NumberOfTests {
-				t.Errorf("%d cases read of %d", valid+invalid, w.NumberOfTests)
+			if valid+invalid+acceptable != w.NumberOfTests {
+				t.Errorf("%d cases read of %d", valid+invalid+acceptable, w.NumberOfTests)
 			}
 			got, err := answers(lines, bin)
 			if err != nil {
@@ -478,6 +489,7 @@ func TestWycheproof(t *testing.T) {
 			for i := range lines {
 				g := strings.TrimSpace(got[i])
 				switch {
+				case strings.HasPrefix(want[i], "any ") && (strings.HasPrefix(g, "err ") || g == strings.TrimSpace(strings.TrimPrefix(want[i], "any "))):
 				case want[i] == "err" && strings.HasPrefix(g, "err "):
 					refused++
 				case want[i] != "err" && g == want[i]:

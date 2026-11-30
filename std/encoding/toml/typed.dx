@@ -1,0 +1,448 @@
+// Typed TOML: a struct written as a table and read back from one, field
+// by field, by code the compiler unrolls for each struct
+// (docs/reflection.md), as encoding/json does.
+//
+//   struct Server {
+//       host: string
+//       port: int
+//       @tag("toml", "max-conns")
+//       max_conns: Option[int]
+//   }
+//
+//   struct Config {
+//       title: string
+//       owner: Owner                 // a [owner] table
+//       servers: List[Server]        // [[servers]] tables
+//   }
+//
+//   let cfg = toml.decode[Config](text)?
+//   let back = toml.encode(cfg)
+//
+// A field is the key its toml tag names, @tag("toml", "name"), or the
+// field's own name; a tag of "-" leaves it out. A struct declared in
+// another package is built by this one field by field, so its fields
+// are pub. Each format reads only
+// its own tag: a json tag does not name a TOML key.
+//
+// A field's type is int, i64, f64, bool, string, Value, Datetime,
+// time.Date (an offset date-time) or time.Day (a local date), an Option
+// or a List of one of those, or a type that encodes and decodes itself:
+// a nested struct says so with a line each,
+//
+//   fn (o: Owner) encode_toml(out: mut toml.Writer) { toml.encode_to(o, &out) }
+//   fn Owner.decode_toml(v: toml.Value) -> Result[Owner, toml.Error] { return toml.from_value(v) }
+//
+// and is written as a [table], and a List of such a type as an array of
+// [[tables]]. Encoding writes the plain fields first, as key = value
+// lines, then the tables, because the lines after a header belong to
+// its table. An Option that is None is left out: TOML has no null.
+// Decoding takes an Option field from a key that is absent, as None,
+// and a List from one that is absent as empty; every other field's key
+// must be there, of its type, and so a struct with a field the tag leaves
+// out, other than an Option or a List, cannot be decoded. An int or an
+// i64 takes an Integer, and an
+// f64 a Float or an Integer an f64 holds exactly. Keys the struct has
+// no field for are ignored. An error names the key's path and its line.
+import "strings"
+import "time"
+
+/// What encode writes into: the text, and the path of the table it is
+/// in, which a nested table's header is written from.
+pub struct Writer {
+    out: strbuf
+    path: List[string]
+}
+
+/// A type that writes itself as a TOML table, which encode then takes as
+/// a field: fn (o: Owner) encode_toml(out: mut toml.Writer) { toml.encode_to(o, &out) }.
+pub interface Encode {
+    /// Writes the value as the body of the table out is in.
+    fn encode_toml(out: mut Writer)
+}
+
+/// A type that reads itself from a Value, which decode then takes as a
+/// field: fn Owner.decode_toml(v: toml.Value) -> Result[Owner, toml.Error] { return toml.from_value(v) }.
+pub interface Decode {
+    /// The value v describes, or a Mismatch whose path is from v.
+    fn Self.decode_toml(v: Value) -> Result[Self, Error]
+}
+
+/// The TOML document for v: its fields as keys, each named by its toml
+/// tag or its own name, a tag of "-" leaving it out.
+pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> string {
+    let mut w = Writer{ out: strbuf(), path: List[string]() }
+    encode_to(v, &w)
+    let Writer{ out, path: _ } = w
+    return out.into_string()
+}
+
+fn plain(out: mut Writer, key: string, text: string) {
+    write_key(key, &out.out)
+    out.out.push(" = ")
+    out.out.push(text)
+    out.out.push("\n")
+}
+
+fn string_text(s: string) -> string {
+    let mut sb = strbuf()
+    write_string(s, &sb)
+    return sb.into_string()
+}
+
+fn date_text(d: time.Date) -> string {
+    return Datetime{ kind: Offset, date: d.copy() }.format()
+}
+
+fn array_text(texts: List[string]) -> string {
+    let mut sb = strbuf()
+    sb.push("[")
+    for i in 0..texts.len() {
+        if i > 0 { sb.push(", ") }
+        sb.push(texts.get(i) or "")
+    }
+    sb.push("]")
+    return sb.into_string()
+}
+
+// The header of the table key in the table out is in, which the lines
+// after it go into until leave.
+fn enter(out: mut Writer, key: string, aot: bool) {
+    out.path.push(key.copy())
+    write_header(out.path, aot, &out.out)
+}
+
+fn leave(out: mut Writer) {
+    discard out.path.pop()
+}
+
+/// encode, written into out as the body of the table it is in.
+pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T, out: mut Writer) {
+    // The plain fields, as key = value lines.
+    for f in fields[T] {
+        let key = f.tag("toml") or f.name
+        if key != "-" {
+            match type f.type {
+                int | i64 | bool  => plain(&out, key, f"{f.get(v)}")
+                f64               => plain(&out, key, float_text(f.get(v)))
+                string            => plain(&out, key, string_text(f.get(v)))
+                Value             => {
+                    if !is_section(f.get(v)) {
+                        let mut sb = strbuf()
+                        write_inline(f.get(v), &sb)
+                        plain(&out, key, sb.into_string())
+                    }
+                }
+                Datetime          => plain(&out, key, f.get(v).format())
+                time.Date         => plain(&out, key, date_text(f.get(v)))
+                time.Day          => plain(&out, key, f.get(v).format())
+                Encode            => { }
+                Option[E: Encode] => { }
+                List[E: Encode]   => { }
+                Option[int] | Option[i64] | Option[bool] => match f.get(v) {
+                    Some(x) => plain(&out, key, f"{x}")
+                    None    => { }
+                }
+                Option[f64]       => match f.get(v) {
+                    Some(x) => plain(&out, key, float_text(x))
+                    None    => { }
+                }
+                Option[string]    => match f.get(v) {
+                    Some(x) => plain(&out, key, string_text(x))
+                    None    => { }
+                }
+                Option[time.Date] => match f.get(v) {
+                    Some(x) => plain(&out, key, date_text(x))
+                    None    => { }
+                }
+                Option[time.Day]  => match f.get(v) {
+                    Some(x) => plain(&out, key, x.format())
+                    None    => { }
+                }
+                List[int] | List[i64] | List[bool]       => {
+                    let mut texts = List[string]()
+                    for x in f.get(v) { texts.push(f"{x}") }
+                    plain(&out, key, array_text(texts))
+                }
+                List[f64]         => {
+                    let mut texts = List[string]()
+                    for x in f.get(v) { texts.push(float_text(x)) }
+                    plain(&out, key, array_text(texts))
+                }
+                List[string]      => {
+                    let mut texts = List[string]()
+                    for x in f.get(v) { texts.push(string_text(x)) }
+                    plain(&out, key, array_text(texts))
+                }
+            }
+        }
+    }
+    // The tables, under their headers.
+    for f in fields[T] {
+        let key = f.tag("toml") or f.name
+        if key != "-" {
+            match type f.type {
+                Encode            => {
+                    enter(&out, key, false)
+                    f.get(v).encode_toml(&out)
+                    leave(&out)
+                }
+                Option[E: Encode] => match f.get(v) {
+                    Some(x) => {
+                        enter(&out, key, false)
+                        x.encode_toml(&out)
+                        leave(&out)
+                    }
+                    None    => { }
+                }
+                List[E: Encode]   => {
+                    for x in f.get(v) {
+                        enter(&out, key, true)
+                        x.encode_toml(&out)
+                        leave(&out)
+                    }
+                }
+                Value             => {
+                    if is_section(f.get(v)) {
+                        out.path.push(key.copy())
+                        match f.get(v) {
+                            Table(sub) => {
+                                write_header(out.path, false, &out.out)
+                                write_body(sub, &out.path, &out.out)
+                            }
+                            Array(xs)  => {
+                                for x in xs {
+                                    match x {
+                                        Table(sub) => {
+                                            write_header(out.path, true, &out.out)
+                                            write_body(sub, &out.path, &out.out)
+                                        }
+                                        _          => { }
+                                    }
+                                }
+                            }
+                            _          => { }
+                        }
+                        leave(&out)
+                    }
+                }
+                _                 => { }
+            }
+        }
+    }
+}
+
+/// The T that the TOML document text describes: parse, then from_value.
+pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -> Result[T, Error] {
+    let v = parse(text)?
+    return from_value(v)
+}
+
+/// The T that a Table describes, each field from the key its toml tag or
+/// its own name names. A key that is missing or of another type is a
+/// Mismatch that names its path from v, "owner.dob", and its line.
+pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -> Result[T, Error] {
+    let t = match v {
+        Table(t) => t.copy()
+        _        => return Err(Mismatch(path: "", line: 0, msg: f"is {kind(v)} where a table was wanted"))
+    }
+    return Ok(T{
+        for f in fields[T] {
+            let key = f.tag("toml") or f.name
+            let raw = if key == "-" { None } else { member(t, key) }
+            let line = t.line(key)
+            f: match type f.type {
+                int               => want_int(raw, key, line)?
+                i64               => want_i64(raw, key, line)?
+                f64               => want_f64(raw, key, line)?
+                bool              => want_bool(raw, key, line)?
+                string            => want_string(raw, key, line)?
+                Value             => present(raw, key, line)?
+                Datetime          => want_datetime(raw, key, line)?
+                time.Date         => want_date(raw, key, line)?
+                time.Day          => want_day(raw, key, line)?
+                Decode            => match f.type.decode_toml(present(raw, key, line)?) {
+                    Ok(x)  => x
+                    Err(e) => return Err(within(key, line, e))
+                }
+                Option[E: Decode] => match raw {
+                    None    => None
+                    Some(x) => match E.decode_toml(x) {
+                        Ok(y)  => Some(y)
+                        Err(e) => return Err(within(key, line, e))
+                    }
+                }
+                List[E: Decode]   => {
+                    let mut out = List[E]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) {
+                        match E.decode_toml(x) {
+                            Ok(y)  => out.push(y)
+                            Err(e) => return Err(within(f"{key}[{i}]", line, e))
+                        }
+                    }
+                    out
+                }
+                Option[int]       => if raw.is_none() { None } else { Some(want_int(raw, key, line)?) }
+                Option[i64]       => if raw.is_none() { None } else { Some(want_i64(raw, key, line)?) }
+                Option[f64]       => if raw.is_none() { None } else { Some(want_f64(raw, key, line)?) }
+                Option[bool]      => if raw.is_none() { None } else { Some(want_bool(raw, key, line)?) }
+                Option[string]    => if raw.is_none() { None } else { Some(want_string(raw, key, line)?) }
+                Option[time.Date] => if raw.is_none() { None } else { Some(want_date(raw, key, line)?) }
+                Option[time.Day]  => if raw.is_none() { None } else { Some(want_day(raw, key, line)?) }
+                List[int]         => {
+                    let mut out = List[int]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_int(Some(x), f"{key}[{i}]", line)?) }
+                    out
+                }
+                List[i64]         => {
+                    let mut out = List[i64]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_i64(Some(x), f"{key}[{i}]", line)?) }
+                    out
+                }
+                List[f64]         => {
+                    let mut out = List[f64]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_f64(Some(x), f"{key}[{i}]", line)?) }
+                    out
+                }
+                List[bool]        => {
+                    let mut out = List[bool]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_bool(Some(x), f"{key}[{i}]", line)?) }
+                    out
+                }
+                List[string]      => {
+                    let mut out = List[string]()
+                    for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_string(Some(x), f"{key}[{i}]", line)?) }
+                    out
+                }
+            }
+        }
+    })
+}
+
+// The value of key in t, or None when it has none.
+fn member(t: Table, key: string) -> Option[Value] {
+    return match t.get(key) {
+        Some(x) => Some(x.copy())
+        None    => None
+    }
+}
+
+// What kind of value v is, for a message.
+fn kind(v: Value) -> string {
+    return match v {
+        String(_)   => "a string"
+        Integer(_)  => "an integer"
+        Float(_)    => "a float"
+        Bool(_)     => "a boolean"
+        Datetime(d) => match d.kind {
+            Offset    => "an offset date-time"
+            Local     => "a local date-time"
+            LocalDate => "a local date"
+            LocalTime => "a local time"
+        }
+        Array(_)    => "an array"
+        Table(_)    => "a table"
+    }
+}
+
+fn missing(path: string, line: size) -> Error {
+    return Mismatch(path: path.copy(), line: line, msg: "is missing")
+}
+
+fn wrong(path: string, line: size, v: Value, want: string) -> Error {
+    return Mismatch(path: path.copy(), line: line, msg: f"is {kind(v)} where {want} was wanted")
+}
+
+// The error e, met at path inside a key on line: the line the inner key
+// is on when known, else line.
+fn within(path: string, line: size, e: own Error) -> Error {
+    return match own e {
+        Mismatch(inner, at, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, line: if at > 0 { at } else { line }, msg: msg)
+        other                    => other
+    }
+}
+
+fn present(raw: Option[Value], path: string, line: size) -> Result[Value, Error] {
+    if path == "-" { return Err(Mismatch(path: "-", line: 0, msg: "is a field left out by its toml tag, and only an Option or a List can be decoded without a key")) }
+    return match raw {
+        Some(x) => Ok(x.copy())
+        None    => Err(missing(path, line))
+    }
+}
+
+fn elements(raw: Option[Value], path: string, line: size) -> Result[List[Value], Error] {
+    return match raw {
+        None    => Ok(List[Value]())
+        Some(x) => match x {
+            Array(xs) => Ok(xs.copy())
+            _         => Err(wrong(path, line, x, "an array"))
+        }
+    }
+}
+
+fn want_i64(raw: Option[Value], path: string, line: size) -> Result[i64, Error] {
+    let x = present(raw, path, line)?
+    return match x {
+        Integer(n) => Ok(n)
+        _          => Err(wrong(path, line, x, "an integer"))
+    }
+}
+
+fn want_int(raw: Option[Value], path: string, line: size) -> Result[int, Error] {
+    let n = want_i64(raw, path, line)?
+    return Ok(n as int)
+}
+
+fn want_f64(raw: Option[Value], path: string, line: size) -> Result[f64, Error] {
+    let x = present(raw, path, line)?
+    return match x.as_float() {
+        Some(f) => Ok(f)
+        None    => match x {
+            Integer(n) => Err(Mismatch(path: path.copy(), line: line, msg: f"is {n}, which an f64 does not hold exactly"))
+            _          => Err(wrong(path, line, x, "a float"))
+        }
+    }
+}
+
+fn want_bool(raw: Option[Value], path: string, line: size) -> Result[bool, Error] {
+    let x = present(raw, path, line)?
+    return match x {
+        Bool(b) => Ok(b)
+        _       => Err(wrong(path, line, x, "a boolean"))
+    }
+}
+
+fn want_string(raw: Option[Value], path: string, line: size) -> Result[string, Error] {
+    let x = present(raw, path, line)?
+    return match x {
+        String(s) => Ok(s.copy())
+        _         => Err(wrong(path, line, x, "a string"))
+    }
+}
+
+fn want_datetime(raw: Option[Value], path: string, line: size) -> Result[Datetime, Error] {
+    let x = present(raw, path, line)?
+    return match x {
+        Datetime(d) => Ok(d.copy())
+        _           => Err(wrong(path, line, x, "a date or a time"))
+    }
+}
+
+fn want_date(raw: Option[Value], path: string, line: size) -> Result[time.Date, Error] {
+    let d = want_datetime(raw, path, line)?
+    return match d.kind {
+        Offset => Ok(d.date.copy())
+        _      => Err(wrong(path, line, Datetime(d), "an offset date-time"))
+    }
+}
+
+fn want_day(raw: Option[Value], path: string, line: size) -> Result[time.Day, Error] {
+    let d = want_datetime(raw, path, line)?
+    match d.kind {
+        LocalDate => { }
+        _         => return Err(wrong(path, line, Datetime(d), "a local date"))
+    }
+    return match time.day(d.date.year, d.date.month, d.date.day) {
+        Some(day) => Ok(day)
+        None      => Err(wrong(path, line, Datetime(d), "a local date"))
+    }
+}

@@ -5,6 +5,7 @@
 // the bit. Four blocks are multiplied by H^4, H^3, H^2 and H, their
 // products added, and reduced once.
 import "encoding/binary"
+import "crypto/internal/aesgcm_hw"
 import "internal/cpu"
 
 // Whether the CPU has the carry-less multiplication.
@@ -34,7 +35,7 @@ fn ghash_hw(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: size, n: size) 
         let mut hi: Simd[u64, 2] = [0, 0]
         product(p[i - 1], h, &lo, &mid, &hi)
         let mut r: [2]u64 = [0, 0]
-        reduce(&r, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
+        aesgcm_hw.reduce(&r, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
         p[i] = [r[0], r[1]]
     }
 }
@@ -63,7 +64,7 @@ fn ghash_hw(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: size, n: size) 
             }
             product(x, p[3 - k], &lo, &mid, &hi)
         }
-        reduce(&y, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
+        aesgcm_hw.reduce(&y, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
         i += 4
         off += 64
     }
@@ -73,7 +74,7 @@ fn ghash_hw(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: size, n: size) 
         let mut hi: Simd[u64, 2] = [0, 0]
         let x: Simd[u64, 2] = [binary.u64_be(data, off + 8) ^ y[0], binary.u64_be(data, off) ^ y[1]]
         product(x, p[0], &lo, &mid, &hi)
-        reduce(&y, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
+        aesgcm_hw.reduce(&y, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
         i += 1
         off += 16
     }

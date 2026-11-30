@@ -6,6 +6,8 @@ written to find out whether dimensions can be checked at compile time
 on deoxlang's numbers, metres apart from seconds and euros apart from
 dollars, at no cost at run time and at a bounded cost to the checker.
 
+Issue: [#11](https://github.com/poolpOrg/deox/issues/11).
+
 ## Why
 
 A program that wants its numbers kept apart declares named types over

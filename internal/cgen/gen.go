@@ -1348,6 +1348,10 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			// Last, so that a table written by hand with the methods
 			// alone has none: the box of a copy of a lent value.
 			sb.WriteString("\tdx_hdr *(*clone)(dx_hdr *);\n")
+			// share marks what the boxed value holds as shared, when its
+			// box crosses to another task; NULL when it holds nothing
+			// counted, as in a table without it.
+			sb.WriteString("\tvoid (*share)(dx_hdr *);\n")
 			sb.WriteString("};\n")
 			fmt.Fprintf(&sb, "struct %s { dx_hdr *box; const struct %s_vt *vt; };\n", name, name)
 		case *types.Opaque:
@@ -1935,7 +1939,9 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 			}
 			sb.WriteString("\tdefault: break;\n\t}\n")
 		case *types.Interface:
-			fmt.Fprintf(sb, "\tdx_share(%s.box);\n", path)
+			// As for a ref: the box is marked with what its value
+			// holds, and a box already marked had them marked with it.
+			fmt.Fprintf(sb, "\tif (!(%s.box->flags & DX_SHARED)) {\n\tdx_share(%s.box);\n\tif (%s.vt->share) %s.vt->share(%s.box);\n\t}\n", path, path, path, path, path)
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":

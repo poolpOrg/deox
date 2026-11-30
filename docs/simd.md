@@ -7,6 +7,8 @@ mean the same on every target and in both backends, keep every check of
 SPEC §2.6, and still run at the speed of the instructions they stand
 for.
 
+Issue: [#13](https://github.com/poolpOrg/deox/issues/13).
+
 ## Why
 
 A program that computes over many numbers at once has no way to say so.

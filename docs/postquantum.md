@@ -9,6 +9,8 @@ the checker holds them to constant time, and checked against NIST's
 own vectors, as the library's other cryptography is checked against
 published answers (issue #71).
 
+Issue: [#71](https://github.com/poolpOrg/deox/issues/71).
+
 ## Why
 
 A key agreed today by `x25519` or `ecdh`, and recorded by whoever

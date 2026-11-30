@@ -1,0 +1,114 @@
+import "strings"
+
+struct Step {
+    name: Option[string]
+    uses: Option[string]
+    run: Option[string]
+    with: Value
+}
+
+fn (s: Step) to_yaml() -> Value { return to_value(s) }
+fn Step.decode_yaml(v: Value) -> Result[Step, Error] { return from_value(v) }
+
+struct Job {
+    @tag("yaml", "runs-on")
+    runs_on: string
+    @tag("yaml", "timeout-minutes")
+    timeout: Option[int]
+    steps: List[Step]
+}
+
+fn (j: Job) to_yaml() -> Value { return to_value(j) }
+fn Job.decode_yaml(v: Value) -> Result[Job, Error] { return from_value(v) }
+
+struct Workflow {
+    name: string
+    // 1.2 reads on as a key, which is what GitHub means by it.
+    on: Value
+    jobs: Value
+    @tag("yaml", "-")
+    path: Option[string]
+}
+
+let workflow = r"
+name: ci
+on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: test
+        run: |
+          go build ./...
+          go test ./...
+"
+
+@test fn a_github_actions_workflow() -> Result[(), Error] {
+    let w = decode[Workflow](workflow)?
+    assert(w.name == "ci" && w.path.is_none(), "the name, and a field the tag leaves out")
+    let branches = match w.on.get("push") {
+        Some(p) => p.copy()
+        None    => panic("no push")
+    }
+    assert(show(branches) == "{\"branches\": [\"main\"]}", "on is the string key on")
+    let test = match w.jobs.get("test") {
+        Some(t) => t.copy()
+        None    => panic("no test job")
+    }
+    let job = from_value[Job](test)?
+    assert(job.runs_on == "ubuntu-latest" && (job.timeout or 0) == 30 && job.steps.len() == 2, "a tagged key, an Option and a List of structs")
+    let second = job.steps.get(1) or panic("no second step")
+    assert((second.run.copy() or "") == "go build ./...\ngo test ./...\n" && second.uses.is_none() && second.with.is_null(), "an Option absent, and a Value that is null")
+    return Ok
+}
+
+@test fn a_struct_is_written_and_read_back() -> Result[(), Error] {
+    let mut steps = List[Step]()
+    steps.push(Step{ name: Some("lint"), uses: None, run: Some("make lint\n"), with: Value.Null })
+    steps.push(Step{ name: None, uses: Some("actions/cache@v4"), run: None, with: parse("path: ~/.cache\nkey: 'on'")? })
+    let job = Job{ runs_on: "ubuntu-latest", timeout: None, steps: steps }
+    let out = encode(job)
+    let want = "runs-on: ubuntu-latest\nsteps:\n  - name: lint\n    run: |\n      make lint\n    with: null\n  - uses: actions/cache@v4\n    with:\n      path: ~/.cache\n      key: \"on\"\n"
+    assert(out == want, f"encodes as\n{out}\nnot\n{want}")
+    let back = decode[Job](out)?
+    assert(encode(back) == out, "and reads back the same")
+    return Ok
+}
+
+struct Limits {
+    cpu: f64
+    replicas: i64
+    names: List[string]
+    enabled: bool
+}
+
+struct Hidden {
+    @tag("yaml", "-")
+    secret: int
+}
+
+// decode[T](text) is refused with exactly want.
+fn mismatch[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string, want: string) {
+    match decode[T](text) {
+        Ok(_)  => panic(f"{text} was decoded; want {want}")
+        Err(e) => assert(e.message() == want, f"{text}: {e.message()}, not {want}")
+    }
+}
+
+@test fn an_error_names_the_key_and_its_line() -> Result[(), Error] {
+    let l = decode[Limits]("cpu: 2\nreplicas: 3\nnames: [a]\nenabled: true")?
+    assert(l.cpu == 2.0 && l.replicas == 3 as i64, "an Int is taken as an f64")
+    mismatch[Limits]("cpu: 1.5\nreplicas: 2.5\nnames: []\nenabled: true", "yaml: line 2: replicas is a float where an integer was wanted")
+    mismatch[Limits]("cpu: 1.5\nreplicas: 2\nenabled: 'yes'", "yaml: line 3: enabled is a string where a boolean was wanted")
+    mismatch[Limits]("cpu: 1.5\nreplicas: 2\nnames: [a, 1]\nenabled: true", "yaml: line 3: names[1] is an integer where a string was wanted")
+    mismatch[Limits]("replicas: 2\nenabled: true", "yaml: cpu is missing")
+    mismatch[Limits]("cpu: 1\nreplicas: 2\nenabled: on", "yaml: line 3: enabled is a string where a boolean was wanted")
+    mismatch[Job]("runs-on: x\nsteps:\n  - name: a\n  - name: [b]", "yaml: line 4: steps[1].name is a sequence where a string was wanted")
+    mismatch[Limits]("- 1", "yaml: the document is a sequence where a mapping was wanted")
+    mismatch[Hidden]("secret: 1", "yaml: - is a field left out by its yaml tag, and only an Option or a List can be decoded without a key")
+    return Ok
+}

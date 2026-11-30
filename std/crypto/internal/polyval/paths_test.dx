@@ -1,0 +1,54 @@
+import "encoding/binary"
+
+// The CPU's carry-less multiplication against the portable code: the
+// same state from the same blocks, from a state that is not zero, at
+// lengths to 40 blocks. Where the CPU has none, or under
+// DEOX_CPU=-clmul, blocks_fast does nothing and there is nothing to
+// compare.
+
+fn noise(seed: u64, n: size) -> string {
+    let mut sb = strbuf()
+    let mut x = seed
+    for _ in 0..n {
+        x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+        sb.push_byte(u8.truncate(x >> 56))
+    }
+    return sb.into_string()
+}
+
+fn agree(key: string, data: string, s0: u64, s1: u64) {
+    let mut fast = new(key)
+    fast.s0 = s0
+    fast.s1 = s1
+    let mut slow = fast
+    let n = data.len() / 16
+    let done = blocks_fast(&fast, data, n)
+    for i in 0..done {
+        slow.absorb_block(binary.u64_le(data, 16 * i), binary.u64_le(data, 16 * i + 8))
+    }
+    assert(fast.s0 == slow.s0 && fast.s1 == slow.s1, f"the paths agree on {done} blocks")
+}
+
+@fuzz fn paths_agree(data: string) {
+    if data.len() < 32 { return }
+    agree(data[0..16].copy(), data[16..].copy(), 0x0123_4567, 0x89AB_CDEF)
+}
+
+@test fn paths_agree_at_every_length() {
+    for len in 0..40 as size {
+        agree(noise(len as u64, 16), noise(len as u64 + 100, 16 * len + 5), len as u64, 3 * len as u64)
+    }
+}
+
+// The powers are H's as dot makes them.
+@test fn the_powers_are_dots() {
+    let key = noise(7, 16)
+    let p = new(key)
+    if p.hp[0][0] == 0 && p.hp[0][1] == 0 { return }
+    let (a0, a1) = dot(p.h0, p.h1, p.h0, p.h1)
+    assert(p.hp[1][0] == a0 && p.hp[1][1] == a1, "H^2")
+    let (b0, b1) = dot(a0, a1, p.h0, p.h1)
+    assert(p.hp[2][0] == b0 && p.hp[2][1] == b1, "H^3")
+    let (c0, c1) = dot(b0, b1, p.h0, p.h1)
+    assert(p.hp[3][0] == c0 && p.hp[3][1] == c1, "H^4")
+}
