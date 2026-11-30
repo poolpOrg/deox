@@ -1,7 +1,8 @@
 # Numerics: a design sketch
 
-Status: a sketch, not a decision. None of "How it would be built" is
-done. It says which ODE solvers the standard library would have and
+Status: a sketch, being built step by step. Step 2 of "How it would
+be built" is done, and its *Done* paragraph says what was built and
+how it is tested; steps 3 and 4 are not. It says which ODE solvers the standard library would have and
 how a program calls them over `f64` slices and over numbers with
 units, how BLAS and LAPACK would be reached through `bind` with
 deoxlang code in their place when the library is not there, and how
@@ -493,6 +494,66 @@ a shape mismatch is in std/tensor.
    the tolerances with the step counts close to SciPy's. A unit
    mistake in a derivative is refused, in err/. The site's line loses
    "an ODE solver".
+
+   *Done.* `std/ode` has `solve` and `solve_jac` (with the program's
+   Jacobian), `rk4`, `stepper` and `stepper_jac`, `options()` with
+   `radau`, `tol`, `dense_output`, `at_times` and `with_max_step`, and
+   a `Solution` with `len`, `t`, `y`, `last`, `at` and `stats`.
+   Dormand–Prince (std/ode/rk45.dx) and Radau IIA (std/ode/radau.dx)
+   follow SciPy's `RK45` and `Radau` line for line: the coefficients,
+   the first step, the RMS error norm, the controller, Radau's Newton
+   iteration on Hairer's transformed system with its stopping rule,
+   its predicted step and its rule for a new Jacobian, and the dense
+   output of order 4 and 3. Where it differs from this page:
+   - **Options are built, not written as a literal.** A struct literal
+     names every field (SPEC §11.2), so a program starts from
+     `ode.options()` and chains `.radau().tol(1e-6, 1e-9)`, or sets a
+     public field.
+   - **The stepper takes f at each step**, `s.step(f)`. A closure
+     captures by borrow when it is passed and cannot be kept, so a
+     stepper that held f would need f to own what it reads.
+   - **No `Singular` error.** A Newton matrix with a zero pivot gives a
+     step that does not converge, which is halved, as in SciPy, and
+     ends in `StepTooSmall` if it never does. `BadInput` is new: a
+     negative tolerance, an `atol_each` of the wrong length, a
+     `t_eval` outside the span.
+   - **A Jacobian by differences is forward differences** with
+     Hairer's increments, not SciPy's adaptive `num_jac`, so the
+     comparison with SciPy gives both sides the Jacobian.
+   - **`solve_in` copies.** The solvers are written over `f64`, and
+     `solve_in` calls `solve` with a closure that copies the state into
+     a list of `f64[U]` and the derivative out of one of `f64[U / T]`
+     at each call of f, n numbers each way: one instance whatever the
+     units, as planned, but not free. `options_in[U, T](atol)` gives
+     `OptionsIn` with `atol` in U and the times in T, and `SolutionIn`
+     the states and times with their units.
+   - **Radau's LU** is a private real one and a complex one, the
+     complex one pivoting on `|re| + |im|` as LAPACK's `zgetrf` does.
+
+   Tested by std/ode's `ode_test.dx`, under both backends: exponential
+   decay forwards and backwards in time with both methods, the
+   oscillator's energy after a thousand periods within 1e-6, a Kepler
+   ellipse of eccentricity 0.5 back at its start after one period
+   within 1e-8, RK4's error falling by about 16 when h is halved, a
+   stiff problem whose solution is `cos t` on which Radau takes fewer
+   than a tenth of Dormand–Prince's steps, with the Jacobian and by
+   differences, the interpolants against `sin` and `cos`, `t_eval`, a
+   stepper taking `solve`'s steps exactly, and each error with its
+   message. `units_test.dx` solves a spring in metres and seconds, and
+   err/odeunits.dx in internal/checker holds the refusals: a
+   derivative in metres for a state in metres, and times in hours for
+   a solve in seconds. `scipy_test.dx` reads `testdata/scipy/scipy.txt`,
+   written by `testdata/scipy/make.py` with SciPy 1.16.3 and NumPy
+   2.3.5, and solves its five cases: the Arenstorf orbit at `rtol`
+   1e-6 and 1e-10, Lorenz to t = 5, and with Radau and their Jacobians
+   Robertson to t = 1e5 and Van der Pol at μ = 1000 to t = 3000. Four
+   take SciPy's steps and evaluations exactly, Van der Pol 1287 steps
+   to SciPy's 1282, and the test allows 2%. The states at the end and
+   at ten times from the interpolants agree within two tolerances
+   taken at the state's largest component; at `rtol` 1e-10 the
+   Arenstorf orbit's y, near 0 at the end, is 1.1 of those after 1095
+   steps. Changing Dormand–Prince's safety factor from 0.9 to 0.85
+   makes the test fail, at 186 steps to 179.
 3. **BLAS and LAPACK bindings:** `std/linalg` with `gemm`, `gemv`,
    `solve`, `lu`, `eigh` and `eig`, portable and on OpenBLAS and
    Accelerate; `with("name")` in build conditions and `-with` in the
