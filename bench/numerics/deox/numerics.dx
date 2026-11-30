@@ -1,0 +1,228 @@
+// The numerics benchmark (docs/numerics.md, step 4): std/linalg's gemm,
+// gemv, solve and eigh, and std/ode's solvers, on the inputs
+// bench/numerics/c/numerics.c and bench/numerics/py/numerics.py build
+// alike. Built as it is, the linear algebra is deoxlang's; built with
+// -with blas, it is BLAS's and LAPACK's.
+//
+//   numerics check            the results, to compare across languages
+//   numerics bench MS         each case's seconds an operation, timed
+//                             for MS milliseconds
+//
+// A line is the case, its size, then numbers: the results in check,
+// the seconds, the steps and the evaluations of f in bench. A linear
+// algebra case's inputs are built before its clock starts, and the
+// operation alone, with the result's own storage, is timed.
+
+import "linalg"
+import "math"
+import "ode"
+import "os"
+import "strings"
+import "tensor"
+import "time"
+
+// An entry of the test matrices, the same in every language: a residue
+// spread over [-0.5, 0.5).
+fn entry(i: size, j: size) -> f64 {
+    return ((i * 37 + j * 11 + 5) % 101) as f64 / 101.0 - 0.5
+}
+
+fn matrix(n: size, kind: string) -> tensor.Tensor[f64] {
+    let mut xs = List[f64].with_capacity(n * n)
+    for i in 0..n {
+        for j in 0..n {
+            let mut v = if kind == "sym" { entry(i, j) + entry(j, i) } else if kind == "t" { entry(j, i) } else { entry(i, j) }
+            if kind == "dom" && i == j { v = v + n as f64 }
+            xs.push(v)
+        }
+    }
+    return tensor.from_list(xs, [n, n][..])
+}
+
+fn vector(n: size) -> tensor.Tensor[f64] {
+    let mut xs = List[f64].with_capacity(n)
+    for i in 0..n { xs.push(entry(i, 3)) }
+    return tensor.from_list(xs, [n][..])
+}
+
+let mu = 0.012277471
+let arenstorf_t = 17.0652165601579625588917206249
+let arenstorf_y0 = [0.994, 0.0, 0.0, -2.00158510637908252240537862224]
+
+fn arenstorf(t: f64, y: []f64, dy: mut []f64) {
+    let a = y[0] + mu
+    let b = y[0] - 1.0 + mu
+    let d1 = math.pow(a * a + y[1] * y[1], 1.5)
+    let d2 = math.pow(b * b + y[1] * y[1], 1.5)
+    dy[0] = y[2]
+    dy[1] = y[3]
+    dy[2] = y[0] + 2.0 * y[3] - (1.0 - mu) * a / d1 - mu * b / d2
+    dy[3] = y[1] - 2.0 * y[2] - (1.0 - mu) * y[1] / d1 - mu * y[1] / d2
+}
+
+fn lorenz(t: f64, y: []f64, dy: mut []f64) {
+    dy[0] = 10.0 * (y[1] - y[0])
+    dy[1] = y[0] * (28.0 - y[2]) - y[1]
+    dy[2] = y[0] * y[1] - 8.0 / 3.0 * y[2]
+}
+
+fn robertson(t: f64, y: []f64, dy: mut []f64) {
+    dy[0] = -0.04 * y[0] + 1e4 * y[1] * y[2]
+    dy[1] = 0.04 * y[0] - 1e4 * y[1] * y[2] - 3e7 * y[1] * y[1]
+    dy[2] = 3e7 * y[1] * y[1]
+}
+
+fn robertson_jac(t: f64, y: []f64, j: mut []f64) {
+    j[0] = -0.04
+    j[1] = 1e4 * y[2]
+    j[2] = 1e4 * y[1]
+    j[3] = 0.04
+    j[4] = -1e4 * y[2] - 6e7 * y[1]
+    j[5] = -1e4 * y[1]
+    j[6] = 0.0
+    j[7] = 6e7 * y[1]
+    j[8] = 0.0
+}
+
+fn vdp(t: f64, y: []f64, dy: mut []f64) {
+    dy[0] = y[1]
+    dy[1] = 1000.0 * (1.0 - y[0] * y[0]) * y[1] - y[0]
+}
+
+fn vdp_jac(t: f64, y: []f64, j: mut []f64) {
+    j[0] = 0.0
+    j[1] = 1.0
+    j[2] = -2000.0 * y[0] * y[1] - 1.0
+    j[3] = 1000.0 * (1.0 - y[0] * y[0])
+}
+
+// One run of a case: the numbers check prints, and the steps and
+// evaluations bench prints (0 for the linear algebra).
+struct Run {
+    out: List[f64]
+    steps: int
+    evals: int
+}
+
+fn of_solution(s: ode.Solution) -> Run {
+    let mut out = List[f64]()
+    for v in s.last() { out.push(v) }
+    return Run{ out: out, steps: s.stats.steps, evals: s.stats.f_evals }
+}
+
+fn three(a: f64, b: f64, c: f64) -> List[f64] {
+    let mut out = List[f64]()
+    out.push(a)
+    out.push(b)
+    out.push(c)
+    return out
+}
+
+fn sum(t: tensor.Tensor[f64]) -> f64 {
+    let mut s = 0.0
+    for v in t.data() { s = s + v }
+    return s
+}
+
+// The inputs of a linear algebra case, built before the clock starts:
+// a matrix and a matrix or a vector.
+struct Inputs {
+    a: tensor.Tensor[f64]
+    b: tensor.Tensor[f64]
+}
+
+fn inputs(name: string, n: size) -> Inputs {
+    if name == "gemm" { return Inputs{ a: matrix(n, ""), b: matrix(n, "t") } }
+    if name == "gemv" { return Inputs{ a: matrix(n, ""), b: vector(n) } }
+    if name == "solve" {
+        let ones = tensor.from_list(List[f64].filled(n, 1.0), [n][..])
+        return Inputs{ a: matrix(n, "dom"), b: ones }
+    }
+    if name == "eigh" { return Inputs{ a: matrix(n, "sym"), b: tensor.zeros[f64]([0][..]) } }
+    return Inputs{ a: tensor.zeros[f64]([0][..]), b: tensor.zeros[f64]([0][..]) }
+}
+
+fn once(name: string, n: size, inp: Inputs) -> Run {
+    let mut big = ode.options()
+    big.max_steps = 10000000
+    if name == "gemm" {
+        let c = linalg.gemm(1.0, inp.a, inp.b, 0.0, tensor.zeros[f64]([n, n][..]))
+        return Run{ out: three(sum(c), c.at([0, 0][..]), c.at([n - 1, n - 1][..])), steps: 0, evals: 0 }
+    }
+    if name == "gemv" {
+        let y = linalg.gemv(1.0, inp.a, inp.b, 0.0, tensor.zeros[f64]([n][..]))
+        return Run{ out: three(sum(y), y.at([0][..]), y.at([n - 1][..])), steps: 0, evals: 0 }
+    }
+    if name == "solve" {
+        let x = linalg.solve(inp.a, inp.b) or panic("singular")
+        return Run{ out: three(sum(x), x.at([0][..]), x.at([n - 1][..])), steps: 0, evals: 0 }
+    }
+    if name == "eigh" {
+        let e = linalg.eigh(inp.a) or panic("eigh")
+        return Run{ out: three(sum(e.values), e.values.at([0][..]), e.values.at([n - 1][..])), steps: 0, evals: 0 }
+    }
+    if name == "arenstorf-6" {
+        return of_solution(ode.solve(arenstorf, 0.0, arenstorf_t, arenstorf_y0[..], big.tol(1e-6, 1e-9)) or panic("solve"))
+    }
+    if name == "arenstorf-10" {
+        return of_solution(ode.solve(arenstorf, 0.0, arenstorf_t, arenstorf_y0[..], big.tol(1e-10, 1e-12)) or panic("solve"))
+    }
+    if name == "lorenz" {
+        return of_solution(ode.solve(lorenz, 0.0, 20.0, [1.0, 1.0, 1.0][..], big.tol(1e-8, 1e-10)) or panic("solve"))
+    }
+    if name == "robertson" {
+        let o = big.tol(1e-6, 1e-10).radau()
+        return of_solution(ode.solve_jac(robertson, robertson_jac, 0.0, 1e11, [1.0, 0.0, 0.0][..], o) or panic("solve"))
+    }
+    if name == "vdp" {
+        let o = big.tol(1e-6, 1e-9).radau()
+        return of_solution(ode.solve_jac(vdp, vdp_jac, 0.0, 3000.0, [2.0, 0.0][..], o) or panic("solve"))
+    }
+    if name == "rk4" {
+        // One period of the Arenstorf orbit in n fixed steps.
+        let ys = ode.rk4(arenstorf, 0.0, arenstorf_y0[..], arenstorf_t / n as f64, n as int)
+        let mut out = List[f64]()
+        for i in 0..4 { out.push(ys[n * 4 + i as size]) }
+        return Run{ out: out, steps: n as int, evals: 4 * n as int }
+    }
+    panic(f"no case {name}")
+}
+
+fn cases() -> List[(string, size)] {
+    let mut c = List[(string, size)]()
+    for n in [64 as size, 256, 1024] { c.push(("gemm", n)) }
+    for n in [1024 as size, 4096] { c.push(("gemv", n)) }
+    for n in [256 as size, 1024] { c.push(("solve", n)) }
+    for n in [128 as size, 512] { c.push(("eigh", n)) }
+    for name in ["arenstorf-6", "arenstorf-10", "lorenz", "robertson", "vdp"] { c.push((name.copy(), 0)) }
+    c.push(("rk4", 200000))
+    return c
+}
+
+fn main() {
+    let args = os.args()
+    let mode = if args.len() > 1 { args[1] } else { "check" }
+    let budget = if args.len() > 2 { (strings.parse_float(args[2]) or panic("MS")) * 1000000.0 } else { 300000000.0 }
+    for (name, n) in cases() {
+        if mode == "check" {
+            let r = once(name, n, inputs(name, n))
+            let mut line = f"{name} {n}"
+            for v in r.out { line = line + f" {v:.17g}" }
+            print(line + f" {r.steps} {r.evals}")
+            continue
+        }
+        let mut iters = 0
+        let mut best = math.inf()
+        let mut r = Run{ out: List[f64](), steps: 0, evals: 0 }
+        let inp = inputs(name, n)
+        let start = time.now()
+        while iters == 0 || (time.now() - start) as f64 < budget {
+            let t0 = time.now()
+            r = once(name, n, inp)
+            let dt = (time.now() - t0) as f64 / 1e9
+            if dt < best { best = dt }
+            iters += 1
+        }
+        print(f"{name} {n} {best:.6g} {r.steps} {r.evals}")
+    }
+}
