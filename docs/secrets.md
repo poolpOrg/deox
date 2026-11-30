@@ -437,15 +437,23 @@ VPCLMULQDQ, and no AVX-512. So, plainly:
   round key (`TestCtMsan/planted256`).
 - CI's runners do not run the 512-bit kernels: `ctr512`, `seal512`,
   `ghash512` and `ctrle512`, `blocks16` and `poly8`. Those are checked
-  by `@ct_test`, by review, and by anyone who runs
-  `DEOX_CT_MSAN=1 go test ./internal/testrun -run TestCtMsan` on a
-  machine with AVX-512, where `TestCtMsan/planted` must fire. The job
-  allows that plant's skip only on a CPU without AVX-512.
+  by `@ct_test`, by review, and by `TestCtMsan` on any machine with
+  AVX-512 and VAES, with clang and its MemorySanitizer runtime, from
+  the repository's root:
 
-That gap is open. Closing it in CI takes a self-hosted runner with
-AVX-512, Intel's SDE (an emulator, and a download) under the tests,
-or the taint pass over the IR, which needs no particular CPU. Which
-one is the author's call.
+  ```
+  DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
+  ```
+
+  There `TestCtMsan/planted`, the leak planted in `ctr512`, must pass
+  and not skip: it is reported, so the 512-bit kernels ran under the
+  instrument. The job allows that plant's skip only on a CPU without
+  AVX-512.
+
+The 512-bit kernels are left out of CI by choice, and documented so
+here and in docs/threat-model.md. A self-hosted runner with AVX-512,
+Intel's SDE (an emulator, and a download) under the tests, or the
+taint pass over the IR would each close the gap; none is planned.
 
 If the runners lack AVX-512, the 512-bit kernels need a machine that
 has it (a self-hosted runner, the author's call) or the IR taint pass,
