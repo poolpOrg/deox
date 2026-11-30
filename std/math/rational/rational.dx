@@ -77,8 +77,8 @@ fn make(num: own bigint.Int, den: own bigint.Int) -> Rational {
 // num/den reduced, the sign moved to num; den is not zero.
 fn reduce(num: bigint.Int, den: bigint.Int) -> Rational {
     let g = num.gcd(den)
-    let mut n = num.div(g)
-    let mut d = den.div(g)
+    let mut n = num.div_trunc(g)
+    let mut d = den.div_trunc(g)
     if d.is_negative() {
         n = n.neg()
         d = d.neg()
@@ -301,11 +301,11 @@ fn add_sub(r: Rational, s: Rational, minus: bool) -> Rational {
     if g == bigint.one() {
         return make(r.num.mul(s.den).add(sn.mul(r.den)), r.den.mul(s.den))
     }
-    let rd = r.den.div(g)
-    let t = r.num.mul(s.den.div(g)).add(sn.mul(rd))
+    let rd = r.den.div_trunc(g)
+    let t = r.num.mul(s.den.div_trunc(g)).add(sn.mul(rd))
     let g2 = t.gcd(g)
     if g2 == bigint.one() { return make(t, rd.mul(s.den)) }
-    return make(t.div(g2), rd.mul(s.den.div(g2)))
+    return make(t.div_trunc(g2), rd.mul(s.den.div_trunc(g2)))
 }
 
 /// r + s.
@@ -325,7 +325,7 @@ pub fn (r: Rational) mul(s: Rational) -> Rational {
     if r.num.is_zero() || s.num.is_zero() { return zero() }
     let g1 = r.num.gcd(s.den)
     let g2 = s.num.gcd(r.den)
-    return make(r.num.div(g1).mul(s.num.div(g2)), r.den.div(g2).mul(s.den.div(g1)))
+    return make(r.num.div_trunc(g1).mul(s.num.div_trunc(g2)), r.den.div_trunc(g2).mul(s.den.div_trunc(g1)))
 }
 
 /// 1 / r; None when r is zero.
@@ -378,7 +378,7 @@ pub fn (r: Rational) ceil() -> bigint.Int {
 
 /// r with its fraction cut off, towards zero: trunc(-7/2) is -3.
 pub fn (r: Rational) trunc() -> bigint.Int {
-    return r.num.div(r.den)
+    return r.num.div_trunc(r.den)
 }
 
 /// The integer nearest r, a half going to the even one, as Python's
