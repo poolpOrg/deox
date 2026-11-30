@@ -1,0 +1,11 @@
+// A sparse product of matrices whose inner sizes differ panics with
+// both shapes (docs/numerics.md, "Large and sparse systems").
+import "linalg/sparse"
+
+fn main() {
+    let mut b = sparse.builder[f64](2, 3)
+    b.push(0, 0, 1.0)
+    let a = b.to_csr()
+    print(f"{a.nnz()} {a.matvec([1.0, 1.0, 1.0])[0]}")
+    let _ = a.matmul(a)
+}

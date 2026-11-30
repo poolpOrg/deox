@@ -278,6 +278,128 @@ is why `-ct` is asked for and not run by default. Without it, `deox
 test` calls each `@ct_test` function once per class as a plain test,
 as a `@fuzz` function runs over its corpus.
 
+## The wide kernels on the real CPU
+
+`TestCtValgrind` runs on Valgrind's emulated CPU, which has AES-NI,
+PCLMULQDQ and AVX2 but not AVX-512, VAES or VPCLMULQDQ. So the widest
+kernels of AES-GCM (`ctr512`, `ghash512`, `seal512`), Poly1305 (`poly8`)
+and ChaCha20 (`blocks16`) are held only by `@ct_test` and by review
+(#561). Three ways to reach them were weighed. The figures below are
+from one machine with all three instruction sets (Zen 5, clang 23),
+with the prototype kept beside the issue rather than in the tree.
+
+**A taint pass over the generated code.** Read the LLVM IR that the
+LLVM backend emits, and the IR that clang makes of the C backend's
+output (`-S -emit-llvm` at `-O2`). Follow secrets from where they enter
+through every instruction, and refuse a `br`, a `switch` or an address
+computed from one.
+
+- *It catches* every path, whatever the tests feed in, and needs no
+  particular CPU: a runner without AVX-512 still checks the 512-bit
+  kernels.
+- *It misses* what instruction selection does after the IR. LLVM's
+  conversion of `cmov` back into branches comes after it, and
+  `TestSecretNoBranch` stays the check of that. It also misses gcc's
+  output, which has no IR.
+- *It costs* a reader of textual IR and a points-to analysis. The
+  kernels take public types (`Simd[u8, 64]`, `u64`, `[5]u64`), because
+  `Secret` stops at their parameters, and their keys cross the heap (the
+  `ref Keys` of `aesgcm_hw`, a `strbuf`). So secrecy has to be seeded at
+  the callers and followed through memory across functions. A pass
+  that is imprecise there refuses public lengths stored beside secrets,
+  and one that is precise is a large piece of work. In CI it costs a
+  compile, seconds, on any runner.
+
+**A trace on the real CPU.** Run the tests under a tracer and compare
+the branches and addresses of two runs that differ only in their
+secrets, as Microwalk does with Pin.
+
+- *Intel PT* needs an Intel CPU and access to its trace unit, which
+  GitHub's runners (virtual machines) do not give. It is out.
+- *Pin* and *DynamoRIO* instrument the binary and decode AVX-512. They
+  catch what the tests run, in machine code, after every compiler pass.
+  They are tools to download (Pin is Intel's and closed, DynamoRIO is
+  BSD), they slow the tests by one or two orders of magnitude, and
+  comparing traces needs inputs whose public parts are identical.
+  Intel's SDE, built on Pin, emulates AVX-512 on a CPU without it.
+
+**MemorySanitizer, as ctgrind on the real CPU.** This is the third way,
+which the issue does not name. `ct.poison` and `ct.unpoison` become
+`__msan_poison` and `__msan_unpoison` in a build with
+`-fsanitize=memory`. The tests that `TestCtValgrind` runs then report
+a branch or an address that depends on a secret, at full speed, on
+whatever instructions the CPU has. Checked here:
+
+- *Propagation through the intrinsics.* A secret's shadow passes
+  through `vaesenc`, `vaesenclast` and `vaesdec` at 128, 256 and 512
+  bits, `vpclmulqdq` at all three widths, `vpshufb`, `vpermq`, the
+  masked adds, `vpmadd52luq`, `vpmuludq`, shifts, rotates and
+  reductions. Two intrinsics are checked strictly instead: a secret
+  operand is reported, and the result is then treated as public.
+  - `aeskeygenassist`, which `aesgcm_hw`'s key expansion uses, gave
+    1,242 false reports in `aesgcm` alone. A wrapper that copies the
+    operand's shadow onto the result silences them.
+  - `vpternlog` is the other, but only as an intrinsic. deox emits none,
+    and the one an `-O2` build gets comes from instruction selection,
+    after MemorySanitizer has run.
+- *The value barrier.* `dx_ct_barrier_u64`'s empty `__asm__` is checked
+  strictly too, which gave 24 false reports in `poly1305`. Keeping the
+  shadow across it (save, unpoison, the barrier, copy the shadow back)
+  silences them.
+- *Flags.* clang's default since 16, `-fsanitize-memory-param-retval`,
+  reports a poisoned argument at the call. It has to be off, so that a
+  report is made where a secret is branched on or used as an address,
+  as in Memcheck. With `-fsanitize-recover=memory` and
+  `halt_on_error=0`, every report is printed.
+- *What it found.* `std/internal/ct`'s fixtures were reported (the
+  branch and the index), and its quiet tests were not. With the two
+  wrappers, the 18 packages with `memcheck_` tests ran with no report.
+  The runtime's threads, tasks and C library calls gave none either,
+  although `docs/assurance.md` turned MemorySanitizer down because it
+  expects an instrumented libc: the interceptors were enough here.
+- *A planted leak.* A store whose index is a byte of the message, put
+  in `ctr512` in the wide kernel's loop, was reported in `ctr512` on
+  this machine. With `DEOX_CPU=-avx512` it was not, because the kernel
+  then does not run.
+- *A false negative to settle first.* The same plant indexed by a
+  round-key byte was reported at `-O0` and missed at `-O2`. The key's
+  shadow is intact where `expand` reads the key's words, and clean in
+  the round keys it builds from them in the next loop. Whether that is
+  MemorySanitizer's or the shape of the code is not known. It has to be
+  understood before a pass of this check means anything for keys.
+- *Cost.* clang with its MemorySanitizer runtime, from the
+  distribution's packages. The 18 packages took 82 s against 38 s for
+  a plain `-O` run; most of both is compiling. It covers the C backend
+  as clang compiles it. Instrumenting the LLVM backend's IR the same
+  way was not tried.
+
+**What all three share.** The tests have to reach the kernels. The
+256- and 512-bit kernels take 256 bytes at a time, and `aes`'s
+`memcheck_modes` stops at 64 bytes, so it never calls `ctr512` (that
+plant needed a 300-byte test). A dynamic check also covers the 512-bit
+kernels only on a CPU that has AVX-512, VAES and VPCLMULQDQ. Whether
+GitHub's `ubuntu-24.04` runners do is not known here, and step 2's
+first job is to print it.
+
+**The choice.** MemorySanitizer is proposed for step 2. It reuses
+`TestCtValgrind`'s marks and tests, runs at native speed on the real
+instructions, needs no tool beyond clang, and caught the planted leak
+in a 512-bit kernel. The work, in order:
+
+1. Print the runner's CPU flags.
+2. Map `poison` and `unpoison` to MemorySanitizer in a sanitized build.
+3. Add the `aeskeygenassist` and barrier wrappers, each in that build
+   only.
+4. Explain the `-O2` loss of the key's taint.
+5. Write `memcheck_` tests long enough for the wide kernels.
+6. Add a planted leak in a wide kernel, which must be reported.
+
+If the runners lack AVX-512, the 512-bit kernels need a machine that
+has it (a self-hosted runner, the author's call) or the IR taint pass,
+which needs no particular CPU, as a second check. The trace tools are
+not proposed: they catch what MemorySanitizer catches, slower, behind a
+download.
+
 ## Generics, tasks and foreign code
 
 - **Generics.** `Secret[T]` satisfies `trivial`, `copyable` and
