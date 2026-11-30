@@ -9,12 +9,17 @@
 // encodes is a literal.
 //
 // @ct marks an instruction whose time does not depend on its operands,
-// the AES rounds and the carry-less multiply, on the processors the
-// promise of docs/threat-model.md is made for: it takes secret lanes,
-// Simd[Secret[u8], 16], and gives them when an operand has them
-// (docs/secrets.md, step 10). Each is marked by hand; an instruction
-// without it takes public lanes only. The SHA instructions are not
-// marked yet.
+// the AES rounds, the carry-less multiply and SHA-3's four, on the
+// processors the promise of docs/threat-model.md is made for: it takes
+// secret lanes, Simd[Secret[u8], 16], and gives them when an operand has
+// them (docs/secrets.md, step 10). Each is marked by hand, from Arm's
+// list of data-independent-time instructions: Arm A-profile
+// Architecture Registers (DDI0601, 2026-09), AArch64 register DIT, field
+// DIT, bit [24]. eor3 and bcax are there under "Cryptographic
+// four-register", rax1 under "Cryptographic three-register SHA 512" and
+// xar under "Cryptographic three-register, imm6". An instruction
+// without @ct takes public lanes only. The SHA-1, SHA-256 and SHA-512
+// instructions are on the list too but are not marked yet.
 
 /// AddRoundKey with k, then ShiftRows and SubBytes, of the state s: the
 /// start of a round of AES encryption (AESE).
@@ -87,13 +92,13 @@
 @cpu("sha512") @noalloc @nopanic @noblock @builtin pub fn sha512su1(s: Simd[u64, 2], w14: Simd[u64, 2], w9: Simd[u64, 2]) -> Simd[u64, 2]
 
 /// a ^ b ^ c, in one instruction (EOR3).
-@cpu("sha3") @noalloc @nopanic @noblock @builtin pub fn eor3(a: Simd[u64, 2], b: Simd[u64, 2], c: Simd[u64, 2]) -> Simd[u64, 2]
+@cpu("sha3") @ct @noalloc @nopanic @noblock @builtin pub fn eor3(a: Simd[u64, 2], b: Simd[u64, 2], c: Simd[u64, 2]) -> Simd[u64, 2]
 
 /// a ^ (b rotated left by 1), Keccak's theta (RAX1).
-@cpu("sha3") @noalloc @nopanic @noblock @builtin pub fn rax1(a: Simd[u64, 2], b: Simd[u64, 2]) -> Simd[u64, 2]
+@cpu("sha3") @ct @noalloc @nopanic @noblock @builtin pub fn rax1(a: Simd[u64, 2], b: Simd[u64, 2]) -> Simd[u64, 2]
 
 /// (a ^ b) rotated right by n, a literal from 0 to 63 (XAR).
-@cpu("sha3") @noalloc @nopanic @noblock @builtin pub fn xar(a: Simd[u64, 2], b: Simd[u64, 2], n: u8) -> Simd[u64, 2]
+@cpu("sha3") @ct @noalloc @nopanic @noblock @builtin pub fn xar(a: Simd[u64, 2], b: Simd[u64, 2], n: u8) -> Simd[u64, 2]
 
 /// a ^ (b & ~c), Keccak's chi (BCAX).
-@cpu("sha3") @noalloc @nopanic @noblock @builtin pub fn bcax(a: Simd[u64, 2], b: Simd[u64, 2], c: Simd[u64, 2]) -> Simd[u64, 2]
+@cpu("sha3") @ct @noalloc @nopanic @noblock @builtin pub fn bcax(a: Simd[u64, 2], b: Simd[u64, 2], c: Simd[u64, 2]) -> Simd[u64, 2]
