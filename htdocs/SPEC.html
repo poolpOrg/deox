@@ -4528,7 +4528,9 @@ assertion that disagrees with the real figures (docs/layout.md).</li>
 throughout, or a package-level value of one, a C symbol of that name,
 which C calls or reads; <code>@section("name")</code> puts a function or a
 package-level value in that section of the object, and <code>@align(n)</code> a
-value at a multiple of n. A value placed or exported is in the object
+value at a multiple of n. The name is an ELF section's, as
+<code>.text.boot</code>: a Mach-O object names a section by its segment too, so
+<code>@section</code> is an error when the target is darwin (or iOS). A value placed or exported is in the object
 with its value, which is a constant.</li>
 <li>Foreign calls run on the OS thread's system stack, not the task's (§6.1).
 A callback from C into deoxlang runs on that system stack with a
