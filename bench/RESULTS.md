@@ -13,6 +13,62 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-30, crypto: Curve25519's field operations inlined
+
+#535 step 5: X25519 and Ed25519 with curve25519's field operations
+inlined into the ladder and the point operations. Before (sha512-avx2
+at 8fd57bea) and after were timed in the same run, best of 5 at 300 ms
+each, AMD Ryzen AI Max+ 395, Linux 7.2, gcc 16.2, OpenSSL 3.6.5; the
+load average was 6.1 at the start and 5.7 at the end, from other work
+on the machine:
+
+| operation | OpenSSL (µs) | C before | C after | LLVM before | LLVM after | C after / OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| X25519 shared secret | 19.9 | 50.7 | 23.1 | 35.4 | 26.2 | 1.2× |
+| Ed25519 sign | 17.9 | 20.1 | 14.5 | 14.6 | 13.8 | 0.8× |
+| Ed25519 verify | 50.6 | 62.9 | 46.7 | 53.4 | 48.0 | 0.9× |
+
+`bench/crypto/run.py --runs 5 --ms 300` then agreed on all 45 outputs
+and gave X25519 at 19.8, 23.1 and 26.1 µs, Ed25519 signing at 17.8,
+14.3 and 13.8 and verification at 50.1, 46.6 and 47.7 (OpenSSL, C,
+LLVM), under a load average of 5.4 to 9.7; its other rows are within
+noise of the sections below.
+
+What each change is, and why:
+
+- **`@inline` on the field operations.** gcc kept `fe_mul`, `fe_sq` and
+  `fe_reduce` out of line, and each call checked the stack and gave its
+  five limbs back through memory, as two 8-byte stores that a 16-byte
+  load then read: a load that does not forward from them. `fe_reduce`
+  alone, a dozen instructions, was 18% of the profile. gcc 50 to 35 µs.
+- **The ladder's step without locals.** A local field element is wiped
+  where its scope ends (docs/secrets.md), so it lives in memory, and
+  the step's nine named intermediates were stored and reloaded through
+  the same non-forwarding copies. They are now the parameters of four
+  `@inline` functions, which are not wiped and stay in registers. gcc
+  35 to 26 µs.
+- **The loop `@nopanic`.** The point operations are `@realtime`, so the
+  field operations they reach are `@nopanic` bodies, and the LLVM
+  backend calls such a body out of line from a function that may panic,
+  behind a check of its stack. `montgomery_ladder` is `@nopanic` too,
+  with its index and shift masked and its subtraction wrapping, and
+  calls the bodies directly; `subtle.barrier` and `subtle.mask_of`,
+  empty assembly statements, are declared `@realtime` for it. LLVM 39
+  to 25 µs, gcc 26 to 22.
+- **`@inline` without optimisation.** The C backend wrote `@inline` as
+  `always_inline`, which gcc honours at -O0 too, and there each inlined
+  call's locals take their own slots: `fe_pow_250` took 64 KiB of
+  stack, the ladder 48 KiB and `add` 24 KiB, past its computed
+  `@nopanic` bound of 20 KiB, and the quic, http3 and https tests, built
+  -fast, overflowed their tasks' stacks. `@inline` is now
+  `always_inline` where the C compiler optimises and the hint alone at
+  -O0 (`DX_INLINE`, SYNTAX.md); those frames are 1.2 KiB, 0.7 and 0.9.
+
+Tried: an x86-64-v3 build, for `mulx`, changed nothing (22.2 and
+23.0 µs). What is left, 1.2× for X25519: OpenSSL's x25519-x86_64 works
+in radix 2^64 with MULX and ADX's two carry chains, which deox cannot
+write without add-with-carry builtins.
+
 ## 2026-11-30, crypto: SHA-512 on AVX2 and BMI2
 
 #535 step 4 (docs/hwcrypto.md, step 13): SHA-512 on amd64 CPUs without
