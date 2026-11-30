@@ -152,8 +152,11 @@ var cpuKernels = []struct {
 	{"crypto/sha1", []string{"", "-sha1", "none"}},
 	{"crypto/sha512", []string{"", "-sha512", "none"}},
 	{"crypto/sha3", []string{"", "-sha3", "none"}},
-	{"crypto/aes", []string{"", "-aes", "none"}},
-	{"crypto/aesgcm", []string{"", "-aes", "-clmul", "-aes,-clmul"}},
+	{"crypto/aes", []string{"", "-avx512", "-vaes", "-aes", "none"}},
+	{"crypto/internal/polyval", []string{"", "-avx512", "-vclmul", "-clmul", "none"}},
+	{"crypto/aesgcmsiv", []string{"", "-avx512", "-vaes,-vclmul", "-clmul", "-aes", "none"}},
+	{"crypto/aesgcm", []string{"", "-avx512", "-vaes,-vclmul", "-aes", "-clmul", "-aes,-clmul"}},
+	{"crypto/internal/aesgcm_hw", []string{"", "-avx512", "none"}},
 }
 
 // TestCpuKernels runs each package of cpuKernels under each of its

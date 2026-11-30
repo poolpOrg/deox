@@ -12,6 +12,8 @@ of the standard library can be computed by the compiler from ordinary
 deoxlang functions, with one answer on every target, and what that
 would cost the checker.
 
+Issue: [#9](https://github.com/poolpOrg/deox/issues/9).
+
 This is step 5 of docs/reflection.md, "constant evaluation of pure
 calls, as an optimization first, then where constants are required",
 and the rule 3 it rests on. It keeps everything that section says and

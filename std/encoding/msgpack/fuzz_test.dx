@@ -1,0 +1,5 @@
+import "strings"
+
+@fuzz fn decode_never_panics(data: string) {
+    discard decode(strings.to_bytes(data))
+}

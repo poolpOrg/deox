@@ -1,6 +1,8 @@
 // Snippets for the "Sysadmins and DevOps" section of personas.html.
 // htdocs/check.py runs `deox check` on this file.
 import "archive/tar"
+import "encoding/toml"
+import "encoding/yaml"
 import "os"
 import "os/process"
 
@@ -54,4 +56,31 @@ fn main() -> Result[(), Error] {
     unpack("backup.tar")?
     errors_today()?
     return Ok
+}
+
+// A TOML configuration, read into a struct: a key by its toml tag or its
+// field's name, an Option where the key may be absent. The fields are
+// pub, for package toml to fill them in.
+struct Server {
+    pub host: string
+    pub port: int
+    @tag("toml", "max-conns")
+    pub max_conns: Option[int]
+}
+
+fn server(path: string) -> Result[Server, Error] {
+    return Ok(toml.decode[Server](os.read_file(path)?)?)
+}
+
+// The kind of each document of a manifest, as kubectl apply reads them.
+// YAML 1.2's core schema: yes, on and NO are strings, not booleans.
+fn kinds(text: string) -> Result[List[string], Error] {
+    let mut out = List[string]()
+    for doc in yaml.parse_all(text)? {
+        match doc.get("kind") {
+            Some(k) => out.push(k.as_string() or "?")
+            None    => out.push("?")
+        }
+    }
+    return Ok(out)
 }

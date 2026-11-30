@@ -12,6 +12,8 @@ compiler" can honestly mean for a compiler whose first backend is C
 (SPEC §10). docs/commands.md (#20) has script mode and the first
 figures; this builds on them.
 
+Issue: [#77](https://github.com/poolpOrg/deox/issues/77).
+
 ## Why
 
 A script is run far more often than it is edited. docs/commands.md

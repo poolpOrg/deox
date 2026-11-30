@@ -6,6 +6,8 @@ the building called for. It is written to find out whether a region
 allocator can be added to deoxlang safely, with nothing for its users
 to annotate, and what it would cost the checker.
 
+Issue: [#7](https://github.com/poolpOrg/deox/issues/7).
+
 ## Why
 
 Every value that outlives a scope lives in a counted box (SPEC §2.3).

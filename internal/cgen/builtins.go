@@ -341,7 +341,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			fmt.Fprintf(&sb, "\tbool zero = %s;\n\tl.items = zero ? calloc(p_n, sizeof(%s)) : malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) dx_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\tif (!zero) for (dx_size i = 0; i < p_n; i++) l.items[i] = %s(&p_value);\n\tl.len = p_n;\n\treturn l;", zero, et, et, g.copyFn(lt.Args[0]))
 		}
 		body = sb.String()
-	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3":
+	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3", "cpu..vaes", "cpu..vclmul", "cpu..avx512":
 		// The runtime's word of features (docs/hwcrypto.md).
 		// A unit without kernels answers none (cpu.go).
 		body = fmt.Sprintf("return DX_CPU_KERNELS && (dx_cpu_word() & DX_CPU_%s) != 0;", strings.ToUpper(fn.Name()))
@@ -1079,9 +1079,10 @@ func (g *Gen) wrapBody(inst *fnInst) string {
 	wvt := g.uniqueName("dxv_wrapped_" + g.mangle(fromT))
 	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); if (dx_dec(w->cause.box)) w->cause.vt->drop(w->cause.box); free(w); }
 static dx_string %s_message(dx_hdr *h) { %s *w = (%s *)h; dx_string c = w->cause.vt->m_message(w->cause.box); dx_sb sb = dx_sb_new(); dx_sb_push_str(&sb, w->msg); dx_sb_push_cstr(&sb, ": "); dx_sb_push_str(&sb, c); dx_str_drop(c); return dx_sb_into_string(&sb); }
-static const struct %s_vt %s = { %s_drop, %s_message };
+static void %s_share(dx_hdr *h) { %s *w = (%s *)h; dx_str_share(w->msg); %s(&w->cause); }
+static const struct %s_vt %s = { %s_drop, %s_message, NULL, %s_share };
 
-`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, ifaceC, wvt, wvt, wvt)
+`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), ifaceC, wvt, wvt, wvt, wvt)
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, wvt)
 	if boxed {
 		return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };

@@ -1,0 +1,628 @@
+// The 256- and 512-bit kernels of AES-GCM on amd64 (#456): AES-CTR on
+// VAES, GHASH on VPCLMULQDQ, and the two in one loop for sealing. See
+// hw.dx for what the package is and holds.
+import "encoding/binary"
+import "ffi"
+import "internal/cpu"
+
+/// The round keys of key for the kernels, where the CPU has AES's
+/// instructions: the FIPS 197 key expansion, its S-box
+/// AESKEYGENASSIST's, which takes the same time whatever the key, each
+/// round key then repeated in every lane of the wide forms. None for a
+/// key of another length.
+pub fn keys(key: string) -> Option[ref Keys] {
+    if !cpu.aes() { return None }
+    let rounds: size = match key.len() {
+        16 => 10
+        24 => 12
+        32 => 14
+        _  => return None
+    }
+    let mut k = Keys()
+    k.rounds = rounds
+    expand(key, rounds, &k)
+    return Some(ref k)
+}
+
+// SubWord of FIPS 197 on w: AESKEYGENASSIST puts SubWord of its lane 1
+// in lane 0.
+@cpu("aes") fn sub_word(w: u32) -> u32 {
+    let v: Simd[u32, 4] = [0, w, 0, 0]
+    return Simd[u32, 4].from_bits(cpu.aeskeygenassist(Simd[u8, 16].from_bits(v), 0))[0]
+}
+
+let rcon: [10]u32 = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36]
+
+// The key expansion of FIPS 197, 5.2, over little-endian words, as
+// std/crypto/aes's new does it, into k's wide round keys.
+@cpu("aes") fn expand(key: string, rounds: size, k: mut Keys) {
+    let nk = key.len() / 4
+    let mut w = [60]u32{}
+    for i in 0..nk { w[i] = binary.u32_le(key, 4 * i) }
+    let mut tmp = w[nk - 1]
+    let mut j: size = 0
+    let mut r: size = 0
+    for i in nk..4 * (rounds + 1) {
+        if j == 0 {
+            tmp = sub_word((tmp << 24) | (tmp >> 8)) ^ rcon[r]
+        } else if nk > 6 && j == 4 {
+            tmp = sub_word(tmp)
+        }
+        tmp = tmp ^ w[i - nk]
+        w[i] = tmp
+        j += 1
+        if j == nk {
+            j = 0
+            r += 1
+        }
+    }
+    for q in 0..rounds + 1 {
+        let a = w[4 * q] as u64 | (w[4 * q + 1] as u64 << 32)
+        let b = w[4 * q + 2] as u64 | (w[4 * q + 3] as u64 << 32)
+        let q2: Simd[u64, 2] = [a, b]
+        let q4: Simd[u64, 4] = [a, b, a, b]
+        let q8: Simd[u64, 8] = [a, b, a, b, a, b, a, b]
+        k.rk128[q] = Simd[u8, 16].from_bits(q2)
+        k.rk256[q] = Simd[u8, 32].from_bits(q4)
+        k.rk512[q] = Simd[u8, 64].from_bits(q8)
+    }
+}
+
+/// CTR from the counter hi:lo, sixteen blocks at a time on the widest
+/// instructions the CPU has, as many groups as data holds: the bytes it
+/// did, which the caller goes on from.
+pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut strbuf) -> size {
+    if cpu.aes() && cpu.vaes() && cpu.avx512() { return ctr512(k.rk512, k.rounds, hi, lo, data, &out) }
+    if cpu.aes() && cpu.vaes() { return ctr256(k.rk256, k.rounds, hi, lo, data, &out) }
+    return 0
+}
+
+// The helpers of a kernel have its very features, so that the C
+// compiler inlines them into it, which gcc does only for the same
+// target, and so that they stay with it in the C unit under the LLVM
+// backend; and what gcc would not inline is written in the kernels. The
+// counter is public: its carry may be a comparison, and the blocks are
+// made on the lanes where its low word cannot wrap within a group, the
+// words of each block plus the offsets with each word's bytes turned
+// around, and in scalar code where it can.
+
+// The counter block hi:lo, its two words big-endian, high first.
+fn counter_block(hi: u64, lo: u64) -> Simd[u64, 2] {
+    return [swap64(hi), swap64(lo)]
+}
+
+// The scalar counter blocks of a group whose low word wraps: k blocks
+// from hi:lo, which move on.
+fn counters_slow(hi: mut u64, lo: mut u64, k: size) -> [16]Simd[u64, 2] {
+    let mut q = [16]Simd[u64, 2]{}
+    for j in 0..k {
+        q[j] = counter_block(hi, lo)
+        lo = u64.wrapping_add(lo, 1)
+        if lo == 0 { hi = u64.wrapping_add(hi, 1) }
+    }
+    return q
+}
+
+// Bytes of data from at, as one vector, read as one: the loops that
+// read them stop a whole group short of the end, so they are there, and
+// an array of bytes may be read at any address.
+type Bytes64 = [64]u8
+type Bytes32 = [32]u8
+type Bytes16 = [16]u8
+
+@cpu("aes", "vaes", "avx512")
+fn load512(data: string, at: size) -> Simd[u8, 64] {
+    unsafe {
+        let p = ffi.ptr_at[Bytes64](ffi.address[ffi.c_void](ffi.string_data(data)) + at)
+        return (*p as [64]u8) as Simd[u8, 64]
+    }
+}
+
+@cpu("aes", "vaes")
+fn load256(data: string, at: size) -> Simd[u8, 32] {
+    unsafe {
+        let p = ffi.ptr_at[Bytes32](ffi.address[ffi.c_void](ffi.string_data(data)) + at)
+        return (*p as [32]u8) as Simd[u8, 32]
+    }
+}
+
+@cpu("aes", "vaes", "avx512") fn ctr512(rk: [15]Simd[u8, 64], rounds: size, hi0: u64, lo0: u64, data: string, out: mut strbuf) -> size {
+    let n = data.len() / 256 * 256
+    let mut hi = hi0
+    let mut lo = lo0
+    let mut at: size = 0
+    let mut b = [4]Simd[u8, 64]{}
+    let mut blk = [256]u8{}
+    let m8 = Simd[u64, 8].splat(0x00FF_00FF_00FF_00FF)
+    let m16 = Simd[u64, 8].splat(0x0000_FFFF_0000_FFFF)
+    let step: [4]Simd[u64, 8] = [
+        [0, 0, 0, 1, 0, 2, 0, 3],
+        [0, 4, 0, 5, 0, 6, 0, 7],
+        [0, 8, 0, 9, 0, 10, 0, 11],
+        [0, 12, 0, 13, 0, 14, 0, 15],
+    ]
+    while at < n {
+        if lo <= 0xFFFF_FFFF_FFFF_FFEF {
+            let base: Simd[u64, 8] = [hi, lo, hi, lo, hi, lo, hi, lo]
+            for v in 0..4 as size {
+                let mut x = Simd[u64, 8].wrapping_add(base, step[v])
+                x = ((x >> 8) & m8) | ((x & m8) << 8)
+                x = ((x >> 16) & m16) | ((x & m16) << 16)
+                b[v] = Simd[u8, 64].from_bits((x >> 32) | (x << 32)) ^ rk[0]
+            }
+            lo = u64.wrapping_add(lo, 16)
+        } else {
+            let q = counters_slow(&hi, &lo, 16)
+            for v in 0..4 as size {
+                let w: Simd[u64, 8] = [
+                    q[4 * v][0],
+                    q[4 * v][1],
+                    q[4 * v + 1][0],
+                    q[4 * v + 1][1],
+                    q[4 * v + 2][0],
+                    q[4 * v + 2][1],
+                    q[4 * v + 3][0],
+                    q[4 * v + 3][1],
+                ]
+                b[v] = Simd[u8, 64].from_bits(w) ^ rk[0]
+            }
+        }
+        for r in 1..rounds {
+            let k = rk[r]
+            for v in 0..4 as size { b[v] = cpu.aesenc512(b[v], k) }
+        }
+        let last = rk[rounds]
+        for v in 0..4 as size { (cpu.aesenclast512(b[v], last) ^ load512(data, at + 64 * v)).store(&blk[..], 64 * v) }
+        out.push_bytes(blk)
+        at += 256
+    }
+    return n
+}
+
+@cpu("aes", "vaes") fn ctr256(rk: [15]Simd[u8, 32], rounds: size, hi0: u64, lo0: u64, data: string, out: mut strbuf) -> size {
+    let n = data.len() / 256 * 256
+    let mut hi = hi0
+    let mut lo = lo0
+    let mut at: size = 0
+    let mut b = [8]Simd[u8, 32]{}
+    let mut blk = [256]u8{}
+    let m8 = Simd[u64, 4].splat(0x00FF_00FF_00FF_00FF)
+    let m16 = Simd[u64, 4].splat(0x0000_FFFF_0000_FFFF)
+    while at < n {
+        if lo <= 0xFFFF_FFFF_FFFF_FFEF {
+            let base: Simd[u64, 4] = [hi, lo, hi, lo]
+            for v in 0..8 as size {
+                let step: Simd[u64, 4] = [0, 2 * v as u64, 0, 2 * v as u64 + 1]
+                let mut x = Simd[u64, 4].wrapping_add(base, step)
+                x = ((x >> 8) & m8) | ((x & m8) << 8)
+                x = ((x >> 16) & m16) | ((x & m16) << 16)
+                b[v] = Simd[u8, 32].from_bits((x >> 32) | (x << 32)) ^ rk[0]
+            }
+            lo = u64.wrapping_add(lo, 16)
+        } else {
+            let q = counters_slow(&hi, &lo, 16)
+            for v in 0..8 as size {
+                let w: Simd[u64, 4] = [q[2 * v][0], q[2 * v][1], q[2 * v + 1][0], q[2 * v + 1][1]]
+                b[v] = Simd[u8, 32].from_bits(w) ^ rk[0]
+            }
+        }
+        for r in 1..rounds {
+            let k = rk[r]
+            for v in 0..8 as size { b[v] = cpu.aesenc256(b[v], k) }
+        }
+        let last = rk[rounds]
+        for v in 0..8 as size { (cpu.aesenclast256(b[v], last) ^ load256(data, at + 32 * v)).store(&blk[..], 32 * v) }
+        out.push_bytes(blk)
+        at += 256
+    }
+    return n
+}
+
+// a times b, added into lo, mid and hi: the products of the low words,
+// of the low and high words both ways, and of the high words.
+@cpu("clmul") fn product(a: Simd[u64, 2], b: Simd[u64, 2], lo: mut Simd[u64, 2], mid: mut Simd[u64, 2], hi: mut Simd[u64, 2]) {
+    lo = lo ^ cpu.clmul64(a, b, 0x00)
+    mid = mid ^ cpu.clmul64(a, b, 0x01) ^ cpu.clmul64(a, b, 0x10)
+    hi = hi ^ cpu.clmul64(a, b, 0x11)
+}
+
+// The 512- and 256-bit kernels (#456): sixteen blocks multiplied by H^16
+// down to H, their products added lane by lane, the lanes folded and
+// reduced once by reduce, as the four-block kernel does. A block is read
+// as two big-endian words, high then low, by turning each word's bytes
+// around in place, and the powers are stored in that order, so the
+// word selectors of the products are the other way round: 0x11 the low
+// words, 0x00 the high ones.
+
+/// H^1 to H^16 in Powers' order, where the CPU has the wide instructions.
+pub fn powers(h1: u64, h0: u64) -> Option[ref Powers] {
+    if !(cpu.clmul() && cpu.vclmul()) { return None }
+    let mut p = [16]Simd[u64, 2]{}
+    powers16(h1, h0, &p)
+    let mut w = Powers()
+    for v in 0..4 as size {
+        let mut q = Simd[u64, 8].splat(0)
+        for j in 0..4 as size {
+            let h = p[15 - 4 * v - j]
+            q[2 * j] = h[1]
+            q[2 * j + 1] = h[0]
+        }
+        w.p512[v] = q
+    }
+    for v in 0..8 as size {
+        let a = p[15 - 2 * v]
+        let b = p[14 - 2 * v]
+        w.p256[v] = [a[1], a[0], b[1], b[0]]
+    }
+    return Some(ref w)
+}
+
+// H^(i + 1) in p[i], low word first, for i from 0 to 15.
+@cpu("clmul") fn powers16(h1: u64, h0: u64, p: mut [16]Simd[u64, 2]) {
+    let h: Simd[u64, 2] = [h0, h1]
+    p[0] = h
+    for i in 1..16 as size {
+        let mut lo: Simd[u64, 2] = [0, 0]
+        let mut mid: Simd[u64, 2] = [0, 0]
+        let mut hi: Simd[u64, 2] = [0, 0]
+        product(p[i - 1], h, &lo, &mid, &hi)
+        let mut r: [2]u64 = [0, 0]
+        reduce(&r, lo[0], lo[1] ^ mid[0], hi[0] ^ mid[1], hi[1])
+        p[i] = [r[0], r[1]]
+    }
+}
+
+/// The whole groups of sixteen blocks of the n blocks of data from at, folded into
+/// y on the wide instructions where the CPU has them: how many blocks it
+/// did, which the four-block kernel goes on from.
+pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: size, n: size) -> size {
+    if cpu.clmul() && cpu.vclmul() && cpu.avx512() { return ghash512(p.p512, &y, data, at, n) }
+    if cpu.clmul() && cpu.vclmul() { return ghash256(p.p256, &y, data, at, n) }
+    return 0
+}
+
+// The kernels read their blocks as one load each, through a pointer:
+// they stop a whole group short of the end, so the bytes are there, and
+// an array of bytes may be read at any address. The two words of each
+// block become big-endian, high then low, with each word's bytes turned
+// around in place. This is written in the kernels, which gcc would not
+// inline into them.
+
+@cpu("clmul", "vclmul", "avx512") fn ghash512(p: [4]Simd[u64, 8], y: mut [2]u64, data: string, at: size, n: size) -> size {
+    let groups = n / 16
+    let m8 = Simd[u64, 8].splat(0x00FF_00FF_00FF_00FF)
+    let m16 = Simd[u64, 8].splat(0x0000_FFFF_0000_FFFF)
+    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    for g in 0..groups {
+        let off = at + 256 * g
+        let mut lo = Simd[u64, 8].splat(0)
+        let mut mid = Simd[u64, 8].splat(0)
+        let mut hi = Simd[u64, 8].splat(0)
+        for v in 0..4 as size {
+            let mut x = Simd[u64, 8].splat(0)
+            unsafe {
+                let p = ffi.ptr_at[Bytes64](base + off + 64 * v)
+                x = Simd[u64, 8].from_bits((*p as [64]u8) as Simd[u8, 64])
+            }
+            x = ((x >> 8) & m8) | ((x & m8) << 8)
+            x = ((x >> 16) & m16) | ((x & m16) << 16)
+            x = (x >> 32) | (x << 32)
+            if v == 0 {
+                let s: Simd[u64, 8] = [y[1], y[0], 0, 0, 0, 0, 0, 0]
+                x = x ^ s
+            }
+            lo = lo ^ cpu.clmul512(x, p[v], 0x11)
+            mid = mid ^ cpu.clmul512(x, p[v], 0x01) ^ cpu.clmul512(x, p[v], 0x10)
+            hi = hi ^ cpu.clmul512(x, p[v], 0x00)
+        }
+        let l0 = lo[0] ^ lo[2] ^ lo[4] ^ lo[6]
+        let l1 = lo[1] ^ lo[3] ^ lo[5] ^ lo[7]
+        let m0 = mid[0] ^ mid[2] ^ mid[4] ^ mid[6]
+        let m1 = mid[1] ^ mid[3] ^ mid[5] ^ mid[7]
+        let h0 = hi[0] ^ hi[2] ^ hi[4] ^ hi[6]
+        let h1 = hi[1] ^ hi[3] ^ hi[5] ^ hi[7]
+        reduce(&y, l0, l1 ^ m0, h0 ^ m1, h1)
+    }
+    return 16 * groups
+}
+
+@cpu("clmul", "vclmul") fn ghash256(p: [8]Simd[u64, 4], y: mut [2]u64, data: string, at: size, n: size) -> size {
+    let groups = n / 16
+    let m8 = Simd[u64, 4].splat(0x00FF_00FF_00FF_00FF)
+    let m16 = Simd[u64, 4].splat(0x0000_FFFF_0000_FFFF)
+    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    for g in 0..groups {
+        let off = at + 256 * g
+        let mut lo = Simd[u64, 4].splat(0)
+        let mut mid = Simd[u64, 4].splat(0)
+        let mut hi = Simd[u64, 4].splat(0)
+        for v in 0..4 as size {
+            let mut a = Simd[u64, 4].splat(0)
+            let mut b = Simd[u64, 4].splat(0)
+            unsafe {
+                let pa = ffi.ptr_at[Bytes32](base + off + 64 * v)
+                let pb = ffi.ptr_at[Bytes32](base + off + 64 * v + 32)
+                a = Simd[u64, 4].from_bits((*pa as [32]u8) as Simd[u8, 32])
+                b = Simd[u64, 4].from_bits((*pb as [32]u8) as Simd[u8, 32])
+            }
+            a = ((a >> 8) & m8) | ((a & m8) << 8)
+            a = ((a >> 16) & m16) | ((a & m16) << 16)
+            a = (a >> 32) | (a << 32)
+            b = ((b >> 8) & m8) | ((b & m8) << 8)
+            b = ((b >> 16) & m16) | ((b & m16) << 16)
+            b = (b >> 32) | (b << 32)
+            if v == 0 {
+                let s: Simd[u64, 4] = [y[1], y[0], 0, 0]
+                a = a ^ s
+            }
+            let pa = p[2 * v]
+            let pb = p[2 * v + 1]
+            lo = lo ^ cpu.clmul256(a, pa, 0x11) ^ cpu.clmul256(b, pb, 0x11)
+            mid = mid ^ cpu.clmul256(a, pa, 0x01) ^ cpu.clmul256(a, pa, 0x10) ^ cpu.clmul256(b, pb, 0x01) ^ cpu.clmul256(b, pb, 0x10)
+            hi = hi ^ cpu.clmul256(a, pa, 0x00) ^ cpu.clmul256(b, pb, 0x00)
+        }
+        reduce(&y, lo[0] ^ lo[2], lo[1] ^ lo[3] ^ mid[0] ^ mid[2], hi[0] ^ hi[2] ^ mid[1] ^ mid[3], hi[1] ^ hi[3])
+    }
+    return 16 * groups
+}
+
+/// GCM's seal of the whole groups of sixteen blocks of data on the
+/// 512-bit instructions, CTR and GHASH stitched: the counter blocks from
+/// hi:lo, of which only the low 32 bits move, as GCM counts, each
+/// ciphertext appended to out and folded into the GHASH state y. It does
+/// no more groups than the low 32 bits of the counter take without
+/// wrapping, and the bytes it did come back, which the caller goes on
+/// from. Elsewhere it does nothing, and the caller's two passes, CTR and
+/// then GHASH, do it all.
+pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut strbuf) -> size {
+    if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return seal512(k.rk512, k.rounds, p.p512, hi, lo, &y, data, &out) }
+    return 0
+}
+
+// The four products of a group of ciphertext, in ct with each word's
+// bytes turned around, by H^16 down to H, added into lo, mid and hi, y
+// folded into its first block.
+@cpu("aes", "vaes", "clmul", "vclmul", "avx512")
+fn group512(p: [4]Simd[u64, 8], ct: [4]Simd[u64, 8], y: mut [2]u64) {
+    let mut lo = Simd[u64, 8].splat(0)
+    let mut mid = Simd[u64, 8].splat(0)
+    let mut hi = Simd[u64, 8].splat(0)
+    for v in 0..4 as size {
+        let mut x = ct[v]
+        if v == 0 {
+            let s: Simd[u64, 8] = [y[1], y[0], 0, 0, 0, 0, 0, 0]
+            x = x ^ s
+        }
+        lo = lo ^ cpu.clmul512(x, p[v], 0x11)
+        mid = mid ^ cpu.clmul512(x, p[v], 0x01) ^ cpu.clmul512(x, p[v], 0x10)
+        hi = hi ^ cpu.clmul512(x, p[v], 0x00)
+    }
+    reduce(&y, lo[0] ^ lo[2] ^ lo[4] ^ lo[6], lo[1] ^ lo[3] ^ lo[5] ^ lo[7] ^ mid[0] ^ mid[2] ^ mid[4] ^ mid[6], hi[0] ^ hi[2] ^ hi[4] ^ hi[6] ^ mid[1] ^ mid[3] ^ mid[5] ^ mid[7], hi[1] ^ hi[3] ^ hi[5] ^ hi[7])
+}
+
+// Each group's AES rounds run with the GHASH products of the group
+// before it, one product of four blocks after each of the first four
+// rounds, so that the two units of the core work at once; the products
+// are reduced once a group. The counter blocks and the loads are
+// written here, which gcc would not inline.
+@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn seal512(rk: [15]Simd[u8, 64], rounds: size, p: [4]Simd[u64, 8], hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut strbuf) -> size {
+    // The groups the low 32 bits of the counter take from here.
+    let room = ((0x1_0000_0000 - (lo0 & 0xFFFF_FFFF)) / 16) as size
+    let mut groups = data.len() / 256
+    if groups > room { groups = room }
+    let m8 = Simd[u64, 8].splat(0x00FF_00FF_00FF_00FF)
+    let m16 = Simd[u64, 8].splat(0x0000_FFFF_0000_FFFF)
+    let step: [4]Simd[u64, 8] = [
+        [0, 0, 0, 1, 0, 2, 0, 3],
+        [0, 4, 0, 5, 0, 6, 0, 7],
+        [0, 8, 0, 9, 0, 10, 0, 11],
+        [0, 12, 0, 13, 0, 14, 0, 15],
+    ]
+    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut b = [4]Simd[u8, 64]{}
+    let mut ct = [4]Simd[u64, 8]{}
+    // Four groups of ciphertext gathered before each append, so that
+    // the call is rarer.
+    let mut blk = [1024]u8{}
+    let mut lo = lo0
+    for g in 0..groups {
+        let cv: Simd[u64, 8] = [hi, lo, hi, lo, hi, lo, hi, lo]
+        for v in 0..4 as size {
+            let mut x = Simd[u64, 8].wrapping_add(cv, step[v])
+            x = ((x >> 8) & m8) | ((x & m8) << 8)
+            x = ((x >> 16) & m16) | ((x & m16) << 16)
+            b[v] = Simd[u8, 64].from_bits((x >> 32) | (x << 32)) ^ rk[0]
+        }
+        lo = u64.wrapping_add(lo, 16)
+        let mut glo = Simd[u64, 8].splat(0)
+        let mut gmid = Simd[u64, 8].splat(0)
+        let mut ghi = Simd[u64, 8].splat(0)
+        for r in 1..rounds {
+            let kk = rk[r]
+            for v in 0..4 as size { b[v] = cpu.aesenc512(b[v], kk) }
+            if g > 0 && r <= 4 {
+                let v = r - 1
+                let mut x = ct[v]
+                if v == 0 {
+                    let s: Simd[u64, 8] = [y[1], y[0], 0, 0, 0, 0, 0, 0]
+                    x = x ^ s
+                }
+                glo = glo ^ cpu.clmul512(x, p[v], 0x11)
+                gmid = gmid ^ cpu.clmul512(x, p[v], 0x01) ^ cpu.clmul512(x, p[v], 0x10)
+                ghi = ghi ^ cpu.clmul512(x, p[v], 0x00)
+            }
+        }
+        if g > 0 {
+            // reduce (hw.dx), written here: the lanes folded, the
+            // product moved up a bit and reduced a word at a time.
+            let mut v0 = glo[0] ^ glo[2] ^ glo[4] ^ glo[6]
+            let mut v1 = glo[1] ^ glo[3] ^ glo[5] ^ glo[7] ^ gmid[0] ^ gmid[2] ^ gmid[4] ^ gmid[6]
+            let mut v2 = ghi[0] ^ ghi[2] ^ ghi[4] ^ ghi[6] ^ gmid[1] ^ gmid[3] ^ gmid[5] ^ gmid[7]
+            let mut v3 = ghi[1] ^ ghi[3] ^ ghi[5] ^ ghi[7]
+            v3 = (v3 << 1) | (v2 >> 63)
+            v2 = (v2 << 1) | (v1 >> 63)
+            v1 = (v1 << 1) | (v0 >> 63)
+            v0 = v0 << 1
+            v2 = v2 ^ v0 ^ (v0 >> 1) ^ (v0 >> 2) ^ (v0 >> 7)
+            v1 = v1 ^ (v0 << 63) ^ (v0 << 62) ^ (v0 << 57)
+            v3 = v3 ^ v1 ^ (v1 >> 1) ^ (v1 >> 2) ^ (v1 >> 7)
+            v2 = v2 ^ (v1 << 63) ^ (v1 << 62) ^ (v1 << 57)
+            y[0] = v2
+            y[1] = v3
+        }
+        let last = rk[rounds]
+        for v in 0..4 as size {
+            let mut d = Simd[u8, 64].splat(0)
+            unsafe {
+                let q = ffi.ptr_at[Bytes64](base + 256 * g + 64 * v)
+                d = (*q as [64]u8) as Simd[u8, 64]
+            }
+            let c = cpu.aesenclast512(b[v], last) ^ d
+            c.store(&blk[..], 256 * (g % 4) + 64 * v)
+            let mut x = Simd[u64, 8].from_bits(c)
+            x = ((x >> 8) & m8) | ((x & m8) << 8)
+            x = ((x >> 16) & m16) | ((x & m16) << 16)
+            ct[v] = (x >> 32) | (x << 32)
+        }
+        if g % 4 == 3 { out.push_bytes(blk) }
+    }
+    if groups % 4 != 0 { out.push_bytes(blk[..256 * (groups % 4)]) }
+    if groups > 0 { group512(p, ct, &y) }
+    return 256 * groups
+}
+
+/// CTR as AES-GCM-SIV counts (RFC 8452, 4): the first word of the 16-byte
+/// counter block, little-endian, goes up by one for each block and wraps
+/// without a carry into the other twelve bytes. All of data is
+/// encrypted and appended to out, its last block partial, on the widest
+/// instructions the CPU has; false, and nothing done, where it has no
+/// AES instructions at all.
+pub fn ctr32le(k: ref Keys, block: string, data: string, out: mut strbuf) -> bool {
+    if !cpu.aes() { return false }
+    let mut c = binary.u32_le(block, 0)
+    let r1 = binary.u32_le(block, 4)
+    let r2 = binary.u32_le(block, 8)
+    let r3 = binary.u32_le(block, 12)
+    let mut at: size = 0
+    if cpu.vaes() && cpu.avx512() {
+        at = ctrle512(k.rk512, k.rounds, c, r1, r2, r3, data, &out)
+    } else if cpu.vaes() {
+        at = ctrle256(k.rk256, k.rounds, c, r1, r2, r3, data, &out)
+    }
+    c = u32.wrapping_add(c, u32.truncate(at / 16))
+    ctrle128(k.rk128, k.rounds, c, r1, r2, r3, data, at, &out)
+    return true
+}
+
+// The kernels of ctr32le. A counter block is four little-endian words,
+// the counter first, so the blocks are the counter broadcast with its
+// offsets added on 32-bit lanes, whose wrap is GCM-SIV's, and their
+// bytes are the lanes' as they are.
+
+@cpu("aes", "vaes", "avx512") fn ctrle512(rk: [15]Simd[u8, 64], rounds: size, c0: u32, r1: u32, r2: u32, r3: u32, data: string, out: mut strbuf) -> size {
+    let groups = data.len() / 256
+    let step: [4]Simd[u32, 16] = [
+        [0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0],
+        [4, 0, 0, 0, 5, 0, 0, 0, 6, 0, 0, 0, 7, 0, 0, 0],
+        [8, 0, 0, 0, 9, 0, 0, 0, 10, 0, 0, 0, 11, 0, 0, 0],
+        [12, 0, 0, 0, 13, 0, 0, 0, 14, 0, 0, 0, 15, 0, 0, 0],
+    ]
+    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut b = [4]Simd[u8, 64]{}
+    let mut blk = [1024]u8{}
+    let mut c = c0
+    for g in 0..groups {
+        let cv: Simd[u32, 16] = [c, r1, r2, r3, c, r1, r2, r3, c, r1, r2, r3, c, r1, r2, r3]
+        for v in 0..4 as size { b[v] = Simd[u8, 64].from_bits(Simd[u32, 16].wrapping_add(cv, step[v])) ^ rk[0] }
+        c = u32.wrapping_add(c, 16)
+        for r in 1..rounds {
+            let kk = rk[r]
+            for v in 0..4 as size { b[v] = cpu.aesenc512(b[v], kk) }
+        }
+        let last = rk[rounds]
+        for v in 0..4 as size {
+            let mut d = Simd[u8, 64].splat(0)
+            unsafe {
+                let q = ffi.ptr_at[Bytes64](base + 256 * g + 64 * v)
+                d = (*q as [64]u8) as Simd[u8, 64]
+            }
+            (cpu.aesenclast512(b[v], last) ^ d).store(&blk[..], 256 * (g % 4) + 64 * v)
+        }
+        if g % 4 == 3 { out.push_bytes(blk) }
+    }
+    if groups % 4 != 0 { out.push_bytes(blk[..256 * (groups % 4)]) }
+    return 256 * groups
+}
+
+@cpu("aes", "vaes") fn ctrle256(rk: [15]Simd[u8, 32], rounds: size, c0: u32, r1: u32, r2: u32, r3: u32, data: string, out: mut strbuf) -> size {
+    let groups = data.len() / 256
+    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut b = [8]Simd[u8, 32]{}
+    let mut blk = [256]u8{}
+    let mut c = c0
+    for g in 0..groups {
+        let cv: Simd[u32, 8] = [c, r1, r2, r3, c, r1, r2, r3]
+        for v in 0..8 as size {
+            let step: Simd[u32, 8] = [2 * v as u32, 0, 0, 0, 2 * v as u32 + 1, 0, 0, 0]
+            b[v] = Simd[u8, 32].from_bits(Simd[u32, 8].wrapping_add(cv, step)) ^ rk[0]
+        }
+        c = u32.wrapping_add(c, 16)
+        for r in 1..rounds {
+            let kk = rk[r]
+            for v in 0..8 as size { b[v] = cpu.aesenc256(b[v], kk) }
+        }
+        let last = rk[rounds]
+        for v in 0..8 as size {
+            let mut d = Simd[u8, 32].splat(0)
+            unsafe {
+                let q = ffi.ptr_at[Bytes32](base + 256 * g + 32 * v)
+                d = (*q as [32]u8) as Simd[u8, 32]
+            }
+            (cpu.aesenclast256(b[v], last) ^ d).store(&blk[..], 32 * v)
+        }
+        out.push_bytes(blk)
+    }
+    return 256 * groups
+}
+
+// The rest of data from at, on AES-NI: eight blocks at a time, the last
+// one partial.
+@cpu("aes") fn ctrle128(rk: [15]Simd[u8, 16], rounds: size, c0: u32, r1: u32, r2: u32, r3: u32, data: string, at0: size, out: mut strbuf) {
+    let n = data.len()
+    let mut at = at0
+    let mut c = c0
+    let mut b = [8]Simd[u8, 16]{}
+    let mut blk = [128]u8{}
+    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    while at < n {
+        let k = if n - at >= 128 { 8 as size } else { (n - at + 15) / 16 }
+        for i in 0..k {
+            let cb: Simd[u32, 4] = [u32.wrapping_add(c, i as u32), r1, r2, r3]
+            b[i] = Simd[u8, 16].from_bits(cb) ^ rk[0]
+        }
+        for r in 1..rounds {
+            let kk = rk[r]
+            for i in 0..k { b[i] = cpu.aesenc(b[i], kk) }
+        }
+        let last = rk[rounds]
+        // The whole blocks through one load and one store each, gathered
+        // for one append; a partial last block a byte at a time.
+        let whole = if n - at >= 16 * k { k } else { k - 1 }
+        for i in 0..whole {
+            let mut d = Simd[u8, 16].splat(0)
+            unsafe {
+                let q = ffi.ptr_at[Bytes16](base + at + 16 * i)
+                d = (*q as [16]u8) as Simd[u8, 16]
+            }
+            (cpu.aesenclast(b[i], last) ^ d).store(&blk[..], 16 * i)
+        }
+        out.push_bytes(blk[..16 * whole])
+        at += 16 * whole
+        if whole < k {
+            let ks = cpu.aesenclast(b[whole], last)
+            for j in at..n { out.push_byte(data[j] ^ ks[j - at]) }
+            at = n
+        }
+        c = u32.wrapping_add(c, k as u32)
+    }
+}

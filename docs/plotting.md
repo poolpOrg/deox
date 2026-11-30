@@ -1,11 +1,16 @@
 # Plotting: a design sketch
 
-Status: a sketch (#460, step 1). Nothing in it is built yet. It is
+Status: built. Steps 1 to 4 of "How it would be built" are done:
+`std/plot` draws the four kinds of chart as SVG and as PNG, a chart
+shows as its SVG in the deox kernel, and each step's *Done* paragraph
+says how it is tested. It is
 written to find out what deoxlang needs so that someone who has just
 computed something, a column of a frame, a tensor or a list of
 numbers, can look at it without leaving the language: a line, scatter,
 bar or histogram chart, written as SVG or PNG, and shown inline in a
 notebook.
+
+Issue: [#460](https://github.com/poolpOrg/deox/issues/460).
 
 ## Why
 
@@ -87,11 +92,8 @@ for i in 0..100 {
     xs.push(i as f64 / 10.0)
     ys.push(math.sin(i as f64 / 10.0))
 }
-let c = plot.line(xs, ys)
-    .title("sin x")
-    .x_label("x")
-    .y_label("sin x")
-c.write("sin.svg")?            // or sin.png: chosen by the extension
+let c = plot.line(xs, ys).title("sin x").x_label("x").y_label("sin x")
+c.write("sin.svg")?            // or sin.png, once step 3 is in: chosen by the extension
 ```
 
 `plot.line`, `plot.scatter`, `plot.bar` and `plot.histogram` each make
@@ -108,12 +110,12 @@ can take one, add to it and return it.
   measurement stays a gap.
 - **Scatter**: `scatter(xs: []f64, ys: []f64)`. One marker per point:
   a circle by default, or `.marker(Marker.Square)` and the others, and
-  `.size(r)`.
+  `.radius(r)`.
 - **Bar**: `bar(labels: []string, values: []f64)`. A category axis,
   one bar per label, in the order given. Several bar series stand side
   by side in each category. `.stacked()` piles them up instead.
 - **Histogram**: `histogram(values: []f64, bins: Bins)`. `Bins` is
-  `Bins.count(n)`, `Bins.width(w)` or `Bins.edges(e)`, and `Bins.auto()`
+  `Bins.Count(n)`, `Bins.Width(w)` or `Bins.Edges(e)`, and `Bins.Auto`
   by default, which is the Freedman–Diaconis rule, falling back to
   Sturges' when the interquartile range is zero. A bin is closed on the
   left and open on the right, as NumPy's are, and the last bin is
@@ -158,12 +160,12 @@ The slices are the core API. The adapters are thin:
 
 ```dx fragment
 let f = frame.read_csv_infer(os.open("runs.csv")?)?
-let c = plot.line_of(f, "step", "loss")?        // Result: the columns are checked at run time
-    .line_of(f, "step", "val_loss")?
-    .y_log()
+// A Result: the columns are checked at run time.
+let c = plot.line_of(f, "step", "loss")?.line_of(f, "step", "val_loss")?.y_log()
 
 let t: Tensor[f64] = ...                          // shape [n] or [n, 2]
-let h = plot.histogram(t.data(), plot.Bins.auto())
+let h = plot.histogram(t.data(), plot.Bins.Auto)
+let l = plot.line_of_tensor(t)?
 ```
 
 - `line_of(f: Frame, x: string, y: string)`, `scatter_of` and
@@ -184,7 +186,7 @@ hold.
 ## Layout and text
 
 A chart has a size in pixels, 640 by 480 by default, set with
-`.size(w, h)`. In SVG the pixel is the user unit, and in PNG `.scale(k)`
+`.resize(w, h)`. In SVG the pixel is the user unit, and in PNG `.scale(k)`
 multiplies it, 2 for a screen with dense pixels. The plot area is what
 is left after the title, the axis labels, the tick labels and the
 legend are placed. Their sizes come from the text's width.
@@ -192,14 +194,17 @@ legend are placed. Their sizes come from the text's width.
 Text is the hard part of a chart library, and this sketch keeps it
 small:
 
-- **One font**, a sans serif embedded in `plot`: its advance widths for
-  layout, and its outlines for PNG. It is the DejaVu Sans subset for
-  Latin-1 and the Greek letters (μ, σ, Δ and the rest), about 40 KB.
-  DejaVu's license, the Bitstream Vera license, allows embedding and
-  redistribution. Fetching it is a download, which step 3 asks for.
-  The SVG names it in its `font-family`, falling back to `sans-serif`.
-  Its widths are what layout measured, so that a viewer without the
-  font still fits the text.
+- **One font**, Liberation Sans Regular, embedded in `plot`: its
+  advance widths for layout (step 2), and its outlines for PNG (step
+  3), for printable ASCII, Latin-1, the Greek letters (μ, σ, Δ and the
+  rest) and the minus sign. It is under the SIL Open Font License 1.1,
+  which allows embedding and redistribution. It replaces DejaVu Sans,
+  which the first draft named, for two reasons: it is metric-compatible
+  with Arial and Helvetica, so an SVG viewer that falls back to either
+  lays the text out as `plot` measured it; and it is installed with
+  most Linux desktops, so its widths were read without a download.
+  The SVG names it first in its `font-family`, then Arial, Helvetica
+  and `sans-serif`.
 - **No shaping.** Characters outside the subset are drawn as a box, and
   the SVG keeps them, so a viewer with the font shows them. Right to
   left text is out of scope.
@@ -208,20 +213,26 @@ small:
 
 ## Output
 
-- **SVG**: `chart.svg() -> string`. It is SVG 1.1 text that is the
-  same for the same chart: coordinates printed with two decimals by
-  `plot`'s own writer, elements in drawing order, no identifiers drawn
-  from a counter or the clock, and no metadata. A line is one `<path>`
-  per run between NaNs, and a scatter is one `<circle>` per point or
-  one `<use>` of a marker. A chart of a million points is still
+- **SVG**: `chart.svg() -> Result[string, Error]`. It is SVG 1.1 text
+  that is the same for the same chart: coordinates printed with at
+  most two decimals by `plot`'s own writer, elements in drawing order,
+  no identifiers drawn from a counter or the clock, and no metadata.
+  The one identifier, the clip path's, is made of the plot area's
+  rectangle. A line is one `<path>` per run between NaNs, and a scatter
+  is one element per point. A chart of a million points is still
   written, but slowly. Thinning a series is an open question.
-- **PNG**: `chart.png() -> bytes`. An 8-bit RGBA image, drawn by a
-  scanline rasterizer with exact area coverage per pixel, in the
-  manner of font-rs and stb_truetype's second version, with even-odd
-  and nonzero fill. Strokes are expanded to polygons with round joins.
-  The image is filtered with Paeth for each row and compressed by
-  `compress/zlib` at a fixed level, so the bytes depend only on the
-  chart. No color profile is written. The pixels are sRGB.
+- **PNG**: `chart.png() -> Result[string, Error]`. An 8-bit RGB
+  image of the chart's own SVG, read back and drawn, so that the two
+  never disagree and the layout is done once. A scanline rasterizer
+  samples each pixel at 16 by 16 points under the nonzero rule, in
+  integers once a coordinate is rounded to a sixteenth of a pixel, so
+  that the pixels are the same on every machine. Strokes are expanded
+  to polygons, with round joins where the SVG asks for them, and a
+  line one pixel wide along an axis is moved to the middle of its
+  pixels, so that it is sharp. The image is filtered with Paeth for
+  each row and compressed by `compress/zlib` at a fixed level, so the
+  bytes depend only on the chart. No color profile is written. The
+  pixels are sRGB.
 - `chart.write(path)` chooses by the extension, `.svg` or `.png`, and
   refuses anything else, naming the two it knows.
 
@@ -253,10 +264,10 @@ New errors, each with the fix:
 
 ```text
 plot.line: xs has 100 values and ys has 99: a line needs one y for each x
-plot.Chart.y_log: series "loss" has 0 at index 12, which a log axis cannot show; drop the values at or below zero, or keep the axis linear
-plot.line_of: no column "steps" in the frame (it has step, loss, val_loss)
-plot.Chart.write: out.jpg: plot writes .svg and .png
-plot.histogram: all 0 values are NaN: there is nothing to count
+plot.Chart.y_log: series "loss" has a value at or below 0 at index 12, which a log axis cannot show; drop the values at or below zero, or keep the axis linear
+frame: no column "steps"; the columns are step, loss, val_loss
+plot.Chart.write: out.jpg: plot writes .svg
+plot.histogram: all 4 values are NaN: there is nothing to count
 ```
 
 The first four are errors in the `Result` of `write`, `svg` and `png`,
@@ -285,6 +296,10 @@ that just arrived.
 Each step stands alone, with its own test, and is one pull request:
 
 1. **This sketch.** `docs/plotting.md`.
+
+   *Done.* This page, in #480. Steps 2 and 3 changed it where what
+   was built differs: Liberation Sans in place of DejaVu Sans, and the
+   rasterizer's 16 by 16 samples.
 2. **SVG output for the four kinds.** `std/plot`: `Chart`, the
    series, the scales, the extended Wilkinson ticks, the layout with
    the font's advance widths, and `svg()`. Tests: golden SVG files in
@@ -296,18 +311,102 @@ Each step stands alone, with its own test, and is one pull request:
    The golden files are checked to parse as XML by `TestPlotSvg` in
    internal/cgen, with Go's encoding/xml, and viewed by hand once.
    The advance widths go in as a table, before the outlines do.
+
+   *Done.* `std/plot` has `Chart` and its four kinds (`line`,
+   `scatter`, `bar`, `histogram`, each a function and a method that
+   adds a series), the options above as methods that return the chart
+   changed, linear and log axes, a category axis for bars, the
+   extended Wilkinson ticks (std/plot/ticks.dx), Freedman-Diaconis
+   bins, the Okabe-Ito palette, a legend when two series or more have
+   one name at least, and `svg`, `write` and `mime_bundle`. The
+   adapters are `line_of`, `scatter_of`, `bar_of` and `histogram_of`
+   over a frame, and `line_of_tensor` and `scatter_of_tensor`. `write`
+   is in a file of its own, under `@build(os != "none")`, so the rest of
+   `plot` checks for a kernel's target too. The
+   widths of Liberation Sans 2.1.5 are a table read from its `hmtx`
+   (std/plot/font.dx). Labels and coordinates are written digit by
+   digit (`fixed`, `num`), and the data of the tests comes from an LCG
+   and polynomials, so that no libm function stands between a chart
+   and its bytes. A scatter's data gets 4% of room on each side, so
+   that no marker is cut in half at an edge.
+
+   Tests: std/plot/plot_test.dx compares seven charts with
+   std/plot/testdata byte for byte: two lines with a legend, two
+   scatters with circles and crosses, bars side by side with a
+   negative value, stacked bars of a size given, two histograms (one
+   with `Bins.Auto` and one with `Bins.Width`), a log axis, and a line
+   broken by NaNs and clipped by `x_range`. They pass under both
+   backends, and `PLOT_UPDATE=dir deox test std/plot` writes them out
+   again. The other tests cover the ticks of six ranges (one of a
+   single value) and of three log ranges, the writing of numbers, the
+   font's widths, the bins and what they drop, each error's message,
+   the adapters over a frame read from CSV (a null, a decimal, a
+   missing column, a str column) and over a tensor of each shape, and
+   `format` and `mime_bundle`. `TestPlotSvg` in internal/cgen reads
+   the golden files as XML. They were looked at as PNGs through
+   rsvg-convert.
 3. **PNG output.** The embedded font's outlines (TrueType `glyf`,
    quadratic curves flattened to lines), the rasterizer, strokes, and
-   the PNG writer. Ask before fetching the font. Tests: golden PNG
+   the PNG writer. The outlines are Liberation Sans's `glyf`, read
+   from the copy installed with the system's fonts, as its widths were;
+   no download. Tests: golden PNG
    files for the same charts as step 2; the PNG decoded by Go's
    image/png in internal/cgen, to check that it reads and that its
    pixels match a few probes (the background, a bar's fill, the axis
    line); and the rasterizer against shapes whose coverage is known
    exactly (a square on half pixels, a triangle).
+
+   *Done.* `png` draws the chart's SVG (std/plot/draw.dx reads back the
+   elements `render` writes), through a rasterizer in integers
+   (std/plot/raster.dx: 256 samples a pixel, the nonzero rule, a clip
+   rectangle) and a PNG writer (std/plot/png.dx: CRC-32, Paeth, zlib
+   at level 6). Text is drawn from std/plot/font/sans.bin, a subset of
+   Liberation Sans: the outlines of 242 characters of its version
+   2.1.5 (ASCII, Latin-1, Greek, U+2212 and the missing glyph), taken
+   from the system's copy, with its composites flattened, in a format
+   of `plot`'s own that carries no font name. scripts/plotfont.py
+   makes it again from the source font. Its license, the SIL Open
+   Font License 1.1, is std/plot/font/OFL.txt beside it.
+   A circle is 32 points from a table, not from `sin` and `cos`, and no
+   libm function is called between a chart and its pixels. `write`
+   takes `.png`.
+
+   Tests: the seven charts of step 2's tests, and an eighth whose
+   labels turn by 45 degrees, are compared with std/plot/testdata as
+   PNG as well as SVG, byte for byte, under both backends. The rasterizer is
+   held to coverage known exactly: a square on half pixels (64, 128 and
+   256 samples), a diagonal (120 of 256), two outlines that overlap
+   drawn once, a hole, and a clip at a sixteenth. `TestPlotPng` in
+   internal/cgen decodes each golden PNG with Go's image/png and checks
+   its size against its SVG, its white corner, and the palette's first
+   color and the axes' ink, exactly. The images were looked at beside
+   rsvg-convert's drawing of the same SVG.
 4. **In Jupyter.** `mime_bundle` in `deox repl -json` and the kernel.
    Tests: `TestJSON` in internal/repl with a value that has the method
    and one that does not; `TestJupyter` with a cell whose result is a
    chart, checking that the `execute_result` carries `image/svg+xml`.
+
+   *Done.* The code generator's show function of an input
+   (`pushDisplay` in internal/cgen/repl.go) calls a shown value's
+   `mime_bundle`, when its type has the method with that signature,
+   and sends the map to the driver after the value's text, as a
+   `display` frame of length-prefixed fields (deox_repl.c). The driver
+   attaches it to the shown line (`shownValue` in internal/repl), and
+   `deox repl -json` writes it as `"data"`. A type with `mime_bundle`
+   is left to the compiled path, since the fast path never calls it.
+   The kernel's `execute_result` takes the last shown value's data,
+   with the cell's shown lines as `text/plain`; an earlier value with
+   data of its own is a `display_data` message where it is
+   (`outputs` in editors/jupyter/deox_kernel/client.py). A chart
+   shows as its SVG; a notebook draws it as the browser would.
+
+   Tests: `TestJSONDisplay` in internal/repl, a type of the session's
+   with `mime_bundle`, shown as a let's value and as an expression,
+   and a value without the method, which carries no data.
+   editors/jupyter/test_client.py checks the client's replies and
+   `outputs` with nothing but Python, and through `jupyter_client` a
+   cell whose result is a chart of `std/plot`, its `execute_result`
+   carrying `image/svg+xml`.
 
 ## Open questions
 

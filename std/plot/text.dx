@@ -1,0 +1,162 @@
+import "strings"
+
+// Text in a PNG: each character's outline, from the subset of
+// Liberation Sans in font/sans.bin, scaled, turned with its label, and
+// filled with the rest of the text in one pass. TrueType outlines are
+// quadratic curves; each is cut into straight pieces. There is no
+// hinting: a glyph is drawn where its outline falls.
+
+@embed("font/sans.bin") let sans_data: string
+
+// A glyph: its advance and its contours in font units, y up, each
+// point on the curve or a control point between two.
+struct Glyph {
+    advance: int
+    contours: List[List[(bool, f64, f64)]]
+}
+
+fn u16_at(s: string, i: size) -> int {
+    return (s[i] as int) * 256 + s[i + 1] as int
+}
+
+fn i16_at(s: string, i: size) -> int {
+    let v = u16_at(s, i)
+    return if v >= 32768 { v - 65536 } else { v }
+}
+
+// The glyphs of font/sans.bin by code point; the missing glyph is 0.
+fn load_glyphs() -> Map[u32, Glyph] {
+    let s = sans_data.copy()
+    let mut out = Map[u32, Glyph]()
+    let count = u16_at(s, 8) as size
+    let mut i: size = 10
+    for _ in 0..count {
+        let code = u16_at(s, i) as u32
+        let advance = u16_at(s, i + 2)
+        let nc = u16_at(s, i + 4) as size
+        i += 6
+        let mut contours = List[List[(bool, f64, f64)]]()
+        for _ in 0..nc {
+            let np = u16_at(s, i) as size
+            i += 2
+            let mut pts = List[(bool, f64, f64)]()
+            for _ in 0..np {
+                pts.push((s[i] == 1, i16_at(s, i + 1) as f64, i16_at(s, i + 3) as f64))
+                i += 5
+            }
+            contours.push(pts)
+        }
+        out.insert(code, Glyph{ advance: advance, contours: contours })
+    }
+    return out
+}
+
+// The cosine and sine of a turn of a labels' degrees: the three plot
+// writes, exactly.
+fn turn(degrees: f64) -> (f64, f64) {
+    if degrees == -90.0 { return (0.0, -1.0) }
+    if degrees == -45.0 { return (0.7071067811865476, -0.7071067811865476) }
+    return (1.0, 0.0)
+}
+
+// The straight pieces of a TrueType contour, from its first point on
+// the curve, each quadratic cut in n.
+fn flatten(c: List[(bool, f64, f64)], n: int) -> List[Pt] {
+    let mut out = List[Pt]()
+    let m = c.len()
+    if m == 0 { return out }
+    // Start on the curve: at the first such point, or between two
+    // control points.
+    let mut start: size = 0
+    while start < m && !c[start].0 { start += 1 }
+    let mut pts = List[(bool, f64, f64)]()
+    if start == m {
+        let (_, ax, ay) = c[0]
+        let (_, bx, by) = c[1 % m]
+        pts.push((true, (ax + bx) / 2.0, (ay + by) / 2.0))
+        for k in 0..m { pts.push(c[(k + 1) % m]) }
+    } else {
+        for k in 0..m { pts.push(c[(start + k) % m]) }
+    }
+    let first = pts[0]
+    pts.push(first)
+    let (_, x0, y0) = pts[0]
+    out.push(Pt{ x: x0, y: y0 })
+    let mut cx = x0
+    let mut cy = y0
+    let mut k: size = 1
+    while k < pts.len() {
+        let (on, x, y) = pts[k]
+        if on {
+            out.push(Pt{ x: x, y: y })
+            cx = x
+            cy = y
+            k += 1
+            continue
+        }
+        // A control point: the curve ends at the next point on the
+        // curve, or halfway to the next control point.
+        let (next_on, nx, ny) = pts[k + 1]
+        let ex = if next_on { nx } else { (x + nx) / 2.0 }
+        let ey = if next_on { ny } else { (y + ny) / 2.0 }
+        for s in 1..n + 1 {
+            let t = s as f64 / n as f64
+            let u = 1.0 - t
+            out.push(Pt{ x: u * u * cx + 2.0 * u * t * x + t * t * ex, y: u * u * cy + 2.0 * u * t * y + t * t * ey })
+        }
+        cx = ex
+        cy = ey
+        k += if next_on { 2 } else { 1 }
+    }
+    return out
+}
+
+fn draw_text(img: mut Image, glyphs: Map[u32, Glyph], e: Elem, s: Style, c: Rgb) {
+    let text = e.text
+    if text == "" { return }
+    let px = s.font_px
+    let scale = px / 2048.0
+    let width = text_width(text, px)
+    let x = num_attr(e, "x")
+    let y = num_attr(e, "y")
+    let anchor = attr(e, "text-anchor")
+    let mut pen = if anchor == "middle" { x - width / 2.0 } else if anchor == "end" { x - width } else { x }
+    // rotate(a cx cy), the only transform plot writes.
+    let mut cosv = 1.0
+    let mut sinv = 0.0
+    let mut ox = 0.0
+    let mut oy = 0.0
+    let tr = attr(e, "transform")
+    if strings.starts_with(tr, "rotate(") {
+        let parts = strings.split(strings.trim_suffix(strings.trim_prefix(tr, "rotate("), ")"), " ")
+        let (co, si) = turn(coord(parts[0]))
+        cosv = co
+        sinv = si
+        ox = coord(parts[1])
+        oy = coord(parts[2])
+    }
+    let steps = if px >= 14.0 { 6 } else { 4 }
+    let mut contours = List[List[Pt]]()
+    let mut it = strings.runes(text)
+    while true {
+        let r = match it.next() {
+            Some(r) => r
+            None    => break
+        }
+        let g = match glyphs.get(r as u32) {
+            Some(g) => g
+            None    => glyphs.get(0) or Glyph{ advance: 1536, contours: List[List[(bool, f64, f64)]]() }
+        }
+        for ct in g.contours {
+            let mut out = List[Pt]()
+            for p in flatten(ct, steps) {
+                let gx = pen + p.x * scale
+                let gy = y - p.y * scale
+                out.push(Pt{ x: ox + (gx - ox) * cosv - (gy - oy) * sinv, y: oy + (gx - ox) * sinv + (gy - oy) * cosv })
+            }
+            contours.push(out)
+        }
+        pen += g.advance as f64 * scale
+    }
+    fill(&img, contours, c, 255, s.clip)
+}

@@ -1,0 +1,1 @@
+t.dx:1:18: a function type has no variadic part: only a declared function takes 'xs: ..T'; write the slice, []T
