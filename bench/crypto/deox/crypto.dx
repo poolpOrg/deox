@@ -1,8 +1,9 @@
-// SHA-256 and AES-GCM seal over the portable code of std/crypto, for
+// SHA-256, AES-GCM and AES-GCM-SIV seal over std/crypto, for
 // bench/crypto/run.py. `crypto check` prints what each computes, for
 // the harness to compare with OpenSSL's; `crypto bench MS` times each
 // for about MS milliseconds and prints its bytes a second.
 import "crypto/aesgcm"
+import "crypto/aesgcmsiv"
 import "crypto/sha256"
 import "encoding/hex"
 import "os"
@@ -25,11 +26,17 @@ fn seal(c: aesgcm.Cipher, nonce: string, data: string) -> string {
     return c.seal(nonce, data, "") or panic("seal")
 }
 
+fn siv(key_len: int) -> aesgcmsiv.Cipher {
+    return aesgcmsiv.new(bytes(key_len, 1, 0)) or panic("aesgcmsiv.new")
+}
+
 // One run of name over data: the digest, or the sealed message.
-fn once(name: string, c128: aesgcm.Cipher, c256: aesgcm.Cipher, nonce: string, data: string) -> string {
+fn once(name: string, c128: aesgcm.Cipher, c256: aesgcm.Cipher, s128: aesgcmsiv.Cipher, s256: aesgcmsiv.Cipher, nonce: string, data: string) -> string {
     if name == "sha256" { return sha256.sum(data) }
     if name == "aes128gcm" { return seal(c128, nonce, data) }
-    return seal(c256, nonce, data)
+    if name == "aes256gcm" { return seal(c256, nonce, data) }
+    if name == "aes128gcmsiv" { return s128.seal(nonce, data, "") or panic("seal") }
+    return s256.seal(nonce, data, "") or panic("seal")
 }
 
 fn main() {
@@ -38,11 +45,13 @@ fn main() {
     let budget = (strings.parse_int(args.get(2) or "250") or 250) * 1000000
     let c128 = cipher(16)
     let c256 = cipher(32)
+    let s128 = siv(16)
+    let s256 = siv(32)
     let nonce = bytes(12, 1, 128)
-    for name in ["sha256", "aes128gcm", "aes256gcm"] {
+    for name in ["sha256", "aes128gcm", "aes256gcm", "aes128gcmsiv", "aes256gcmsiv"] {
         for n in sizes {
             let data = bytes(n, 7, 1)
-            let out = once(name, c128, c256, nonce, data)
+            let out = once(name, c128, c256, s128, s256, nonce, data)
             if mode == "check" {
                 // The digest itself, or the digest of what was sealed.
                 let line = if name == "sha256" { out } else { sha256.sum(out) }
@@ -52,7 +61,7 @@ fn main() {
             let mut iters = 0
             let t0 = time.now()
             while time.now() - t0 < budget {
-                discard once(name, c128, c256, nonce, data)
+                discard once(name, c128, c256, s128, s256, nonce, data)
                 iters += 1
             }
             let ns = time.now() - t0

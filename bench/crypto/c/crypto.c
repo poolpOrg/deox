@@ -1,4 +1,4 @@
-/* SHA-256 and AES-GCM seal over OpenSSL's EVP, the counterpart of
+/* SHA-256, AES-GCM and AES-GCM-SIV seal over OpenSSL's EVP, the counterpart of
  * bench/crypto/deox/crypto.dx: the same inputs, the same two modes,
  * the same lines. */
 #include <openssl/evp.h>
@@ -9,10 +9,11 @@
 #include <time.h>
 
 static const size_t sizes[] = {64, 1024, 16384, 1048576};
-static const char *names[] = {"sha256", "aes128gcm", "aes256gcm"};
+static const char *names[] = {"sha256", "aes128gcm", "aes256gcm", "aes128gcmsiv", "aes256gcmsiv"};
+#define NALGS (int)(sizeof names / sizeof names[0])
 
 static EVP_MD *md;
-static EVP_CIPHER_CTX *ctx[2];
+static EVP_CIPHER_CTX *ctx[NALGS - 1];
 static unsigned char nonce[12];
 
 static void die(const char *what)
@@ -49,7 +50,7 @@ static size_t once(int a, const unsigned char *data, size_t n, unsigned char *ou
 	if (!EVP_EncryptInit_ex(c, NULL, NULL, NULL, nonce) ||
 	    !EVP_EncryptUpdate(c, out, &len, data, (int)n) ||
 	    !EVP_EncryptFinal_ex(c, out + len, &fin) ||
-	    !EVP_CIPHER_CTX_ctrl(c, EVP_CTRL_GCM_GET_TAG, 16, out + len + fin))
+	    !EVP_CIPHER_CTX_ctrl(c, EVP_CTRL_AEAD_GET_TAG, 16, out + len + fin))
 		die("seal");
 	return (size_t)len + (size_t)fin + 16;
 }
@@ -64,17 +65,19 @@ int main(int argc, char **argv)
 	md = EVP_MD_fetch(NULL, "SHA256", NULL);
 	if (md == NULL)
 		die("EVP_MD_fetch");
-	for (int i = 0; i < 2; i++) {
+	static const char *ciphers[] = {"AES-128-GCM", "AES-256-GCM", "AES-128-GCM-SIV", "AES-256-GCM-SIV"};
+	for (int i = 0; i < NALGS - 1; i++) {
+		EVP_CIPHER *cipher = EVP_CIPHER_fetch(NULL, ciphers[i], NULL);
 		ctx[i] = EVP_CIPHER_CTX_new();
-		if (ctx[i] == NULL ||
-		    !EVP_EncryptInit_ex(ctx[i], i == 0 ? EVP_aes_128_gcm() : EVP_aes_256_gcm(), NULL, key, NULL))
+		if (cipher == NULL || ctx[i] == NULL ||
+		    !EVP_EncryptInit_ex(ctx[i], cipher, NULL, key, NULL))
 			die("EVP_EncryptInit_ex");
 	}
 	size_t max = sizes[sizeof sizes / sizeof sizes[0] - 1];
 	unsigned char *data = malloc(max), *out = malloc(max + 16);
 	if (data == NULL || out == NULL)
 		die("malloc");
-	for (int a = 0; a < 3; a++) {
+	for (int a = 0; a < NALGS; a++) {
 		for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
 			size_t n = sizes[s];
 			bytes(data, n, 7, 1);

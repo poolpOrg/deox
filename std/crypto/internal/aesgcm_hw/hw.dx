@@ -13,10 +13,11 @@
 // features it uses, the widest first, and does what whole groups of
 // sixteen blocks the data holds; the callers finish the rest.
 
-/// The round keys of an AES key as the wide kernels take them, each
-/// repeated in every 128-bit lane: made by keys.
+/// The round keys of an AES key as the kernels take them, each repeated
+/// in every 128-bit lane of the wide ones: made by keys.
 pub struct Keys {
     rounds: size
+    rk128: [15]Simd[u8, 16]
     rk256: [15]Simd[u8, 32]
     rk512: [15]Simd[u8, 64]
 }

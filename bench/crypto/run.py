@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""SHA-256 and AES-GCM: std/crypto's portable code against OpenSSL.
+"""SHA-256, AES-GCM and AES-GCM-SIV: std/crypto against OpenSSL.
 
 Builds bench/crypto/c/crypto.c over OpenSSL's EVP and
 bench/crypto/deox/crypto.dx with both deoxlang backends, checks that
 every build computes the same digests and sealed messages, and only
-then times each: SHA-256, AES-128-GCM and AES-256-GCM seal of 64
+then times each: SHA-256, and AES-128 and AES-256 in GCM and
+GCM-SIV, sealing, of 64
 bytes, 1 KiB, 16 KiB and 1 MiB, in MB (10^6 bytes) a second. The
 table goes to stdout and bench/out/crypto.md.
 
@@ -26,7 +27,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(REPO, "bench", "out")
-NAMES = {"sha256": "SHA-256", "aes128gcm": "AES-128-GCM seal", "aes256gcm": "AES-256-GCM seal"}
+NAMES = {"sha256": "SHA-256", "aes128gcm": "AES-128-GCM seal", "aes256gcm": "AES-256-GCM seal",
+         "aes128gcmsiv": "AES-128-GCM-SIV seal", "aes256gcmsiv": "AES-256-GCM-SIV seal"}
 
 
 def openssl_prefix():

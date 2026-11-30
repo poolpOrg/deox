@@ -5,12 +5,13 @@ import "encoding/binary"
 import "ffi"
 import "internal/cpu"
 
-/// The round keys of key on the wide instructions, where the CPU has
-/// them: the FIPS 197 key expansion, its S-box AESKEYGENASSIST's, which
-/// takes the same time whatever the key, each round key then repeated
-/// in every lane. None for a key of another length.
+/// The round keys of key for the kernels, where the CPU has AES's
+/// instructions: the FIPS 197 key expansion, its S-box
+/// AESKEYGENASSIST's, which takes the same time whatever the key, each
+/// round key then repeated in every lane of the wide forms. None for a
+/// key of another length.
 pub fn keys(key: string) -> Option[ref Keys] {
-    if !(cpu.aes() && cpu.vaes()) { return None }
+    if !cpu.aes() { return None }
     let rounds: size = match key.len() {
         16 => 10
         24 => 12
@@ -58,8 +59,10 @@ let rcon: [10]u32 = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36]
     for q in 0..rounds + 1 {
         let a = w[4 * q] as u64 | (w[4 * q + 1] as u64 << 32)
         let b = w[4 * q + 2] as u64 | (w[4 * q + 3] as u64 << 32)
+        let q2: Simd[u64, 2] = [a, b]
         let q4: Simd[u64, 4] = [a, b, a, b]
         let q8: Simd[u64, 8] = [a, b, a, b, a, b, a, b]
+        k.rk128[q] = Simd[u8, 16].from_bits(q2)
         k.rk256[q] = Simd[u8, 32].from_bits(q4)
         k.rk512[q] = Simd[u8, 64].from_bits(q8)
     }
@@ -105,6 +108,7 @@ fn counters_slow(hi: mut u64, lo: mut u64, k: size) -> [16]Simd[u64, 2] {
 // an array of bytes may be read at any address.
 type Bytes64 = [64]u8
 type Bytes32 = [32]u8
+type Bytes16 = [16]u8
 
 @cpu("aes", "vaes", "avx512")
 fn load512(data: string, at: size) -> Simd[u8, 64] {
@@ -485,4 +489,140 @@ fn group512(p: [4]Simd[u64, 8], ct: [4]Simd[u64, 8], y: mut [2]u64) {
     if groups % 4 != 0 { out.push_bytes(blk[..256 * (groups % 4)]) }
     if groups > 0 { group512(p, ct, &y) }
     return 256 * groups
+}
+
+/// CTR as AES-GCM-SIV counts (RFC 8452, 4): the first word of the 16-byte
+/// counter block, little-endian, goes up by one for each block and wraps
+/// without a carry into the other twelve bytes. All of data is
+/// encrypted and appended to out, its last block partial, on the widest
+/// instructions the CPU has; false, and nothing done, where it has no
+/// AES instructions at all.
+pub fn ctr32le(k: ref Keys, block: string, data: string, out: mut strbuf) -> bool {
+    if !cpu.aes() { return false }
+    let mut c = binary.u32_le(block, 0)
+    let r1 = binary.u32_le(block, 4)
+    let r2 = binary.u32_le(block, 8)
+    let r3 = binary.u32_le(block, 12)
+    let mut at: size = 0
+    if cpu.vaes() && cpu.avx512() {
+        at = ctrle512(k.rk512, k.rounds, c, r1, r2, r3, data, &out)
+    } else if cpu.vaes() {
+        at = ctrle256(k.rk256, k.rounds, c, r1, r2, r3, data, &out)
+    }
+    c = u32.wrapping_add(c, u32.truncate(at / 16))
+    ctrle128(k.rk128, k.rounds, c, r1, r2, r3, data, at, &out)
+    return true
+}
+
+// The kernels of ctr32le. A counter block is four little-endian words,
+// the counter first, so the blocks are the counter broadcast with its
+// offsets added on 32-bit lanes, whose wrap is GCM-SIV's, and their
+// bytes are the lanes' as they are.
+
+@cpu("aes", "vaes", "avx512") fn ctrle512(rk: [15]Simd[u8, 64], rounds: size, c0: u32, r1: u32, r2: u32, r3: u32, data: string, out: mut strbuf) -> size {
+    let groups = data.len() / 256
+    let step: [4]Simd[u32, 16] = [
+        [0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0],
+        [4, 0, 0, 0, 5, 0, 0, 0, 6, 0, 0, 0, 7, 0, 0, 0],
+        [8, 0, 0, 0, 9, 0, 0, 0, 10, 0, 0, 0, 11, 0, 0, 0],
+        [12, 0, 0, 0, 13, 0, 0, 0, 14, 0, 0, 0, 15, 0, 0, 0],
+    ]
+    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut b = [4]Simd[u8, 64]{}
+    let mut blk = [1024]u8{}
+    let mut c = c0
+    for g in 0..groups {
+        let cv: Simd[u32, 16] = [c, r1, r2, r3, c, r1, r2, r3, c, r1, r2, r3, c, r1, r2, r3]
+        for v in 0..4 as size { b[v] = Simd[u8, 64].from_bits(Simd[u32, 16].wrapping_add(cv, step[v])) ^ rk[0] }
+        c = u32.wrapping_add(c, 16)
+        for r in 1..rounds {
+            let kk = rk[r]
+            for v in 0..4 as size { b[v] = cpu.aesenc512(b[v], kk) }
+        }
+        let last = rk[rounds]
+        for v in 0..4 as size {
+            let mut d = Simd[u8, 64].splat(0)
+            unsafe {
+                let q = ffi.ptr_at[Bytes64](base + 256 * g + 64 * v)
+                d = (*q as [64]u8) as Simd[u8, 64]
+            }
+            (cpu.aesenclast512(b[v], last) ^ d).store(&blk[..], 256 * (g % 4) + 64 * v)
+        }
+        if g % 4 == 3 { out.push_bytes(blk) }
+    }
+    if groups % 4 != 0 { out.push_bytes(blk[..256 * (groups % 4)]) }
+    return 256 * groups
+}
+
+@cpu("aes", "vaes") fn ctrle256(rk: [15]Simd[u8, 32], rounds: size, c0: u32, r1: u32, r2: u32, r3: u32, data: string, out: mut strbuf) -> size {
+    let groups = data.len() / 256
+    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut b = [8]Simd[u8, 32]{}
+    let mut blk = [256]u8{}
+    let mut c = c0
+    for g in 0..groups {
+        let cv: Simd[u32, 8] = [c, r1, r2, r3, c, r1, r2, r3]
+        for v in 0..8 as size {
+            let step: Simd[u32, 8] = [2 * v as u32, 0, 0, 0, 2 * v as u32 + 1, 0, 0, 0]
+            b[v] = Simd[u8, 32].from_bits(Simd[u32, 8].wrapping_add(cv, step)) ^ rk[0]
+        }
+        c = u32.wrapping_add(c, 16)
+        for r in 1..rounds {
+            let kk = rk[r]
+            for v in 0..8 as size { b[v] = cpu.aesenc256(b[v], kk) }
+        }
+        let last = rk[rounds]
+        for v in 0..8 as size {
+            let mut d = Simd[u8, 32].splat(0)
+            unsafe {
+                let q = ffi.ptr_at[Bytes32](base + 256 * g + 32 * v)
+                d = (*q as [32]u8) as Simd[u8, 32]
+            }
+            (cpu.aesenclast256(b[v], last) ^ d).store(&blk[..], 32 * v)
+        }
+        out.push_bytes(blk)
+    }
+    return 256 * groups
+}
+
+// The rest of data from at, on AES-NI: eight blocks at a time, the last
+// one partial.
+@cpu("aes") fn ctrle128(rk: [15]Simd[u8, 16], rounds: size, c0: u32, r1: u32, r2: u32, r3: u32, data: string, at0: size, out: mut strbuf) {
+    let n = data.len()
+    let mut at = at0
+    let mut c = c0
+    let mut b = [8]Simd[u8, 16]{}
+    let mut blk = [128]u8{}
+    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    while at < n {
+        let k = if n - at >= 128 { 8 as size } else { (n - at + 15) / 16 }
+        for i in 0..k {
+            let cb: Simd[u32, 4] = [u32.wrapping_add(c, i as u32), r1, r2, r3]
+            b[i] = Simd[u8, 16].from_bits(cb) ^ rk[0]
+        }
+        for r in 1..rounds {
+            let kk = rk[r]
+            for i in 0..k { b[i] = cpu.aesenc(b[i], kk) }
+        }
+        let last = rk[rounds]
+        // The whole blocks through one load and one store each, gathered
+        // for one append; a partial last block a byte at a time.
+        let whole = if n - at >= 16 * k { k } else { k - 1 }
+        for i in 0..whole {
+            let mut d = Simd[u8, 16].splat(0)
+            unsafe {
+                let q = ffi.ptr_at[Bytes16](base + at + 16 * i)
+                d = (*q as [16]u8) as Simd[u8, 16]
+            }
+            (cpu.aesenclast(b[i], last) ^ d).store(&blk[..], 16 * i)
+        }
+        out.push_bytes(blk[..16 * whole])
+        at += 16 * whole
+        if whole < k {
+            let ks = cpu.aesenclast(b[whole], last)
+            for j in at..n { out.push_byte(data[j] ^ ks[j - at]) }
+            at = n
+        }
+        c = u32.wrapping_add(c, k as u32)
+    }
 }
