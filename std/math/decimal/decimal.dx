@@ -2,7 +2,7 @@
 // are what their digits say, where a float is only near.
 //
 //   let price: decimal.Decimal = 19.99
-//   let total = price.mul(3)?                                // 59.97
+//   let total = price * 3                                    // 59.97
 //   let each = total.div(7, 2, decimal.Rounding.HalfEven)?   // 8.57
 //   print(f"{total.quantize(4, decimal.Rounding.HalfUp)?}")  // 59.9700
 //
@@ -11,9 +11,14 @@
 // no float between, and a literal of 39 digits is a compile error.
 // Text read at run time goes through parse, whose error is a value.
 //
-// Arithmetic is by method, not by operator: a result that does not
-// fit in 38 digits is an error, so add, sub and mul return a Result,
-// and `a + b` is refused with a message that says so.
+// `a + b`, `a - b`, `a * b` and `-a` are arithmetic, and the
+// comparisons compare: a sum, a difference or a product that does not
+// fit in 38 digits panics, naming the operation, as an integer that
+// overflows traps. add, sub and mul are the same operations that
+// return the error instead, a Result, for code that must handle it
+// (their `@trap` is what makes them the operators, SPEC §3.1).
+// Division is a method only, div, since it needs a scale and a
+// rounding mode.
 //
 // A Decimal is a coefficient of up to 38 decimal digits, held in 128
 // bits, with a sign and a scale from 0 to 38: the number of digits
@@ -29,8 +34,8 @@
 // product their sum, as on paper, and a result that needs more than
 // 38 digits is the error Overflow, never a rounded number. Where a
 // result cannot be exact the caller names the scale and the rounding:
-// div, mul_round, round, quantize. Errors are values; nothing here
-// panics on any input.
+// div, mul_round, round, quantize. Errors are values: nothing here
+// panics on any input but the operators, whose methods return them.
 //
 // 1.50 and 1.5 are equal, compare equal, and hash alike, but keep
 // their scales: they print as written. Text is plain digits with a
@@ -405,21 +410,21 @@ fn add_signed(a: Decimal, b: Decimal, b_neg: bool) -> Result[Decimal, Error] {
 }
 
 /// a + b, exactly, at the larger of the two scales. Overflow when the
-/// sum needs more than 38 digits.
-pub fn (a: Decimal) add(b: Decimal) -> Result[Decimal, Error] {
+/// sum needs more than 38 digits; a + b panics then.
+@trap pub fn (a: Decimal) add(b: Decimal) -> Result[Decimal, Error] {
     return add_signed(a, b, b.neg)
 }
 
 /// a - b, exactly, at the larger of the two scales. Overflow when the
-/// difference needs more than 38 digits.
-pub fn (a: Decimal) sub(b: Decimal) -> Result[Decimal, Error] {
+/// difference needs more than 38 digits; a - b panics then.
+@trap pub fn (a: Decimal) sub(b: Decimal) -> Result[Decimal, Error] {
     return add_signed(a, b, !b.neg && b.coeff != 0)
 }
 
 /// a * b, exactly, at the sum of the two scales: 1.5 * 0.25 is 0.375.
-/// Overflow when the product needs more than 38 digits; mul_round
-/// names a scale instead.
-pub fn (a: Decimal) mul(b: Decimal) -> Result[Decimal, Error] {
+/// Overflow when the product needs more than 38 digits, and a * b
+/// panics then; mul_round names a scale instead.
+@trap pub fn (a: Decimal) mul(b: Decimal) -> Result[Decimal, Error] {
     let neg = a.neg != b.neg
     if let Some(c) = u128.checked_mul(a.coeff, b.coeff) {
         if c < limit && a.scale + b.scale <= 38 { return Ok(make(neg, c, a.scale + b.scale)) }
