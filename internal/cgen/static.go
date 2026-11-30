@@ -41,6 +41,12 @@ const (
 	constList
 	// constBox is a ref T frozen by the checker: an immortal box.
 	constBox
+	// constFunc is a function named where a C function pointer is
+	// wanted: the address of its trampoline, or of the C symbol, which
+	// C takes in a static initialiser. A table C reads before any code
+	// of the library runs, CLAP's clap_entry, is one (docs/audio.md,
+	// step 4).
+	constFunc
 )
 
 // constVal is a value known at compile time.
@@ -60,6 +66,11 @@ type constVal struct {
 	agg bool
 	// wide is the kind of a 128-bit integer, i128 or u128.
 	wide string
+	// fn and ref are a constFunc's function and the name that named
+	// it, whose trampoline is written only when the value is: a unit
+	// that merely asks whether a value is constant writes none.
+	fn  *types.Func
+	ref ast.Expr
 }
 
 // staticGlobal returns the constant a package-level value is emitted as,
@@ -386,9 +397,15 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 		if v, ok := g.info.Uses[x].(*types.Var); ok {
 			return g.constRef(v, want)
 		}
+		if f := g.info.FuncRefs[x]; f != nil {
+			return g.constFuncRef(x, f)
+		}
 	case *ast.SelectorExpr:
 		if vi := g.info.Variants[x]; vi != nil {
 			return g.constVariant(vi, nil, want)
+		}
+		if f := g.info.FuncRefs[x]; f != nil {
+			return g.constFuncRef(x, f)
 		}
 		if sel := g.info.Selections[x]; sel != nil && sel.Kind == checker.SelConst {
 			return g.constExpr(sel.Const, want)
@@ -461,6 +478,19 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 		return c
 	}
 	return nil
+}
+
+// constFuncRef is f, named by x, as a constant: only where x is a C
+// function pointer and f a plain function of deoxlang with no type
+// arguments, whose trampoline this unit writes. A fn value is a
+// closure the initialiser builds; a C function's prototype is
+// written after the unit's data, and none has needed one.
+func (g *Gen) constFuncRef(x ast.Expr, f *types.Func) *constVal {
+	sig, ok := types.Underlying(g.typeOf(x)).(*types.Signature)
+	if !ok || g.info.FuncRefs[x] != f || sig.Extern != "c" || f.Extern != "" || f.Recv != nil || f.Sig == nil || len(f.Sig.TypeParams) > 0 {
+		return nil
+	}
+	return &constVal{kind: constFunc, fn: f, ref: x}
 }
 
 // zeroBytes reports whether t's zero value is all zero bytes in C: a
@@ -833,6 +863,18 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 		box := g.boxName(c.elem)
 		fmt.Fprintf(&g.lits, "static %s %s = { { 1, DX_IMMORTAL, 0, 0 }, %s };\n", box, name, val.String())
 		fmt.Fprintf(sb, "&%s", name)
+	case constFunc:
+		name := g.funcRef(c.ref, c.fn)
+		if !g.cbEarly[name] {
+			// Static data comes before the prototypes of the unit:
+			// declared again ahead of it, which C allows.
+			if g.cbEarly == nil {
+				g.cbEarly = map[string]bool{}
+			}
+			g.cbEarly[name] = true
+			g.lits.WriteString(g.cbProtos[name])
+		}
+		sb.WriteString(name)
 	case constEnum:
 		fmt.Fprintf(sb, "{ .tag = %d", c.variant.Index)
 		if len(c.elems) > 0 {

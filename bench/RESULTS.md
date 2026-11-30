@@ -174,14 +174,14 @@ What is left, from `perf` and `openssl speed`:
 - **64 B and 1 KiB.** The work per message remains: Poly1305's key from
   a scalar block, its string, and the tag's.
 
-`deox test -ct` passes the new long `@ct_test`s (|t| at most 2). One is
-worth watching: Poly1305's `a_long_sum_takes_the_same_time` gives
-|t| = 5.0 through the vector kernel, every run, against 0.2 under
-`DEOX_CPU=-avx2`. The threshold is 10. Its fixed class is the key of
-zeros, so r is zero and the vector multiplies run on zero operands,
-while the sealing test, whose r comes from ChaCha20, gives 0.5. That
-looks like power and frequency, not a branch or an address on a
-secret, which the code has none of.
+`deox test -ct` passes the new long `@ct_test`s (|t| at most 2).
+Poly1305's `a_long_sum_takes_the_same_time` first gave |t| = 5.0
+through the vector kernel, every run, against 0.2 under
+`DEOX_CPU=-avx2`; read here as power and frequency, it was not.
+TestCtValgrind in CI found branches on the limbs: they leave `Secret`
+at a `declassify`, and a checked `+=`, `5 * r` and an integer
+`reduce_sum` each test for overflow with a branch. Those are wrapping
+now, and the test gives 0.1.
 
 ## 2026-11-30, crypto: everything OpenSSL also has
 

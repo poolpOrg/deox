@@ -196,6 +196,10 @@ func (h *header) spell(t types.Type) (string, error) {
 		if u, ok := x.Underlying().(*types.Basic); ok {
 			return h.spell(u)
 		}
+		if u, ok := x.Underlying().(*types.Signature); ok && u.Extern != "" {
+			// type InitFn = extern "c" fn(...), spelt as its signature.
+			return h.spell(u)
+		}
 	}
 	return "", fmt.Errorf("%s", notSpelt)
 }

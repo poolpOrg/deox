@@ -2556,7 +2556,8 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	if f.Extern != "" {
 		return inst.name
 	}
-	sig, ok := g.subst(g.typeOf(x)).(*types.Signature)
+	// A C pointer type may be named, type Cmp = extern "c" fn(...).
+	sig, ok := types.Underlying(g.subst(g.typeOf(x))).(*types.Signature)
 	if !ok {
 		return g.entryV(inst)
 	}
@@ -2588,7 +2589,12 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	if sig.Result != nil {
 		assign, ret = "a->r = ", " return "+toCABI(sig.Result, "a.r")+";"
 	}
-	fmt.Fprintf(&g.protos, "static %s %s(%s);\n", rt, name, strings.Join(params, ", "))
+	proto := fmt.Sprintf("static %s %s(%s);\n", rt, name, strings.Join(params, ", "))
+	g.protos.WriteString(proto)
+	if g.cbProtos == nil {
+		g.cbProtos = map[string]string{}
+	}
+	g.cbProtos[name] = proto
 	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, st, assign, g.entryV(inst), strings.Join(args, ", "))
 	fmt.Fprintf(&g.funcs, "static %s %s(%s) { struct %s_args a = { 0%s }; dx_callback_call(%s_thunk, &a);%s }\n",
 		rt, name, strings.Join(params, ", "), st, strings.Join(inits, ""), name, ret)
