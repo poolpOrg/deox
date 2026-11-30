@@ -1735,7 +1735,8 @@ replaces it. No other operator mixes the two.</li>
 <code>N</code> lanes of the number <code>T</code>, operated on together: <code>T</code> is <code>i8</code> to
 <code>i64</code>, <code>u8</code> to <code>u64</code>, <code>f16</code>, <code>bf16</code>, <code>f32</code> or <code>f64</code>, never <code>int</code>, <code>uint</code>, <code>size</code>
 or <code>offset</code>, which mean an ordinary number and not a width a
-register is cut into, and <code>N</code> is a power of two with <code>N</code> lanes of at
+register is cut into, or a secret of an integer lane type (§4.6),
+and <code>N</code> is a power of two with <code>N</code> lanes of at
 most 512 bits. A <code>Simd</code> is plain bits, copied as a number is and
 aligned as its lane, and an array literal of <code>N</code> lanes becomes one
 where one is wanted. Arithmetic is lane by lane through the
@@ -1927,6 +1928,20 @@ its signature is trusted. A pointer to secrets is not given where a
 pointer to public data is wanted, and <code>ffi.as_void</code> of one is an
 error: C would read the secrets as plain bytes. A raw read through
 a <code>*Secret[T]</code> gives a secret.</li>
+<li>A <code>Simd</code> or a <code>Mask</code> (§4.3, docs/simd.md) may have secret lanes,
+<code>Simd[Secret[u32], 4]</code>, which have the representation of the lanes
+they wrap. Its operations are the lane-wise forms of the rules above:
+<code>splat</code>, <code>load</code>, <code>store</code>, <code>&amp; | ^ ~</code>, shifts by a public count, the
+wrapping forms, <code>truncate</code>, <code>reverse</code>, <code>shuffle</code>, <code>from_bits</code>, a
+<code>Mask</code>'s <code>choose</code>, and <code>v[i]</code>, a secret. The rest are errors that say
+why: <code>+ - *</code> and negation, the comparisons and <code>==</code>, the saturating
+and checked forms, <code>min</code>, <code>max</code>, <code>abs</code>, the reductions, a <code>Mask</code>'s
+<code>any</code>, <code>all</code>, <code>count</code>, <code>bits</code> and <code>first</code>, a conversion lane by lane
+and formatting. A public vector is taken as one of secret lanes where
+one is wanted, as an array of its lanes is, and <code>declassify(v)</code> gives
+the public vector. In code generic over <code>Simd[T, N]</code>, an operation
+that secret lanes do not have is an error unless a bound (<code>numeric</code>,
+<code>equatable</code>, <code>ordered</code> or <code>hashable</code>) says <code>T</code> is no secret.</li>
 <li><code>Secret[T]</code> is <code>trivial</code>, <code>copyable</code> and <code>shareable</code>, and not
 <code>equatable</code>, <code>ordered</code>, <code>hashable</code>, <code>numeric</code> or <code>formattable</code>: a
 <code>List</code>, a <code>chan</code> or an <code>Option</code> holds one, a <code>Map</code> key cannot be one,

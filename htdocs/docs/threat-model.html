@@ -214,9 +214,12 @@ common use and not of every one.</li>
 <li><strong>Scalars on the stack.</strong> The wipe clears aggregates, not scalars:
 a spilled register can stay in a frame below the caller after a
 function returns (docs/secrets.md, "Scalars and the stack").</li>
-<li><strong>Secrets in vectors.</strong> <code>chacha20</code>'s four-block path holds its state
-in <code>Simd[u32, 4]</code>, which has no secret type, so the checker does not
-follow it there; a <code>declassify</code> marks the crossing.</li>
+<li><strong>Secrets in the CPU's instructions.</strong> <code>aes</code> holds its round keys
+in <code>Simd[u8, 16]</code> for the AES instructions, which take no secret
+lanes yet, so the checker does not follow them there; a <code>declassify</code>
+marks the crossing (docs/secrets.md, step 9). <code>chacha20</code>'s
+four-block path holds its state in <code>Simd[Secret[u32], 4]</code>, which the
+checker holds to the rules.</li>
 <li><strong>One machine.</strong> The timing figures of docs/assurance.md, step 6,
 are from one desktop with one backend. GitHub's shared runners are
 too noisy for <code>-ct</code>, and no quiet runner runs it.</li>

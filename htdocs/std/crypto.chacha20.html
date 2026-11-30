@@ -66,18 +66,15 @@ random ones come from the operating system&#39;s generator in <code>rand</code>.
 <p>The algorithm is additions, rotations and XORs of 32-bit words, so
 its control flow and memory access depend on the lengths of its
 inputs and never on the key or the data. The state and the keystream
-of the scalar rounds are secrets (<code>Secret[u32]</code>), so the checker
-holds them to that: no branch on them, no table indexed by them, no
-operation but a wrapping one, a rotation by a constant or a mask.
-The rounds on four blocks at once run in <code>Simd[u32, 4]</code>, which holds
-no secrets (docs/secrets.md, &#34;Secrets in vectors&#34;): the state enters
-them through a <code>declassify</code>, and those rounds keep the promise by
-discipline, as the whole package did before, and by its <code>@ct_test</code>s.
-There are five <code>declassify</code> calls: that one; three where a byte or a
-word of the scalar keystream is XORed into the data and leaves as
-ciphertext; and where <code>hchacha20</code> returns its subkey as a string. A
-Cipher held in a local is wiped where its scope ends; the key, a
-string, is not.</p>
+are secrets, <code>Secret[u32]</code> in the rounds on one block and
+<code>Simd[Secret[u32], 4]</code> in the rounds on four at once, so the checker
+holds both to that: no branch on them, no table indexed by them, no
+operation but a wrapping one, a rotation by a constant or a mask
+(docs/secrets.md, &#34;Secrets in vectors&#34;). There are five <code>declassify</code>
+calls: four where a byte or a word of the keystream is XORed into
+the data and leaves as ciphertext, and where <code>hchacha20</code> returns its
+subkey as a string. A Cipher held in a local is wiped where its
+scope ends; the key, a string, is not.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
