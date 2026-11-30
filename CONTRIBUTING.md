@@ -33,7 +33,7 @@ always read `std/` from the tree.
 | `docs/` | the tutorial and the pages for readers of other languages, checked by `internal/tutorial` |
 | `editors/` | editor support; `tree-sitter-deox/` is the tree-sitter grammar, which `go test ./editors` checks against the tree when `tree-sitter` is installed |
 | `SPEC.md`, `SYNTAX.md` | the language: semantics, and how they are spelled |
-| `scripts/` | `test.sh` (one way into the tests, on a desk and in CI), `ci-test.sh` (`go test -v`, failing on unexpected skips), `selftests.sh` (the examples' own), `backends.sh` (every example under both backends), `ci-apt.sh` and `ci-changes.sh` (CI's), `release.sh`, `linux-test.sh` (the suite in Docker) |
+| `scripts/` | `test.sh` (one way into the tests, on a desk and in CI), `ci-test.sh` (`go test -v`, failing on unexpected skips), `selftests.sh` (the examples' own), `backends.sh` (every example under both backends), `ci-apt.sh`, `ci-npm.sh` and `ci-changes.sh` (CI's), `release.sh`, `linux-test.sh` (the suite in Docker) |
 
 ## Tests
 
