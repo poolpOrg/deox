@@ -1,17 +1,21 @@
 name: platforms
 
-# The suites that are too dear to run on every push: a private
-# repository pays for a macOS minute as for ten of Linux's. The driver's
-# and the backends' tests on macOS, and FreeBSD in a virtual machine,
-# run once a week and whenever somebody asks (Actions, "platforms", Run
-# workflow, or a push to the branch `platforms`). What runs on every push is in ci.yml: the macOS job
-# (build, check, the library's tests, the selftests) and Windows.
+# The suites too long to run on every push: the driver's and the
+# backends' tests on macOS, FreeBSD in a virtual machine, and the
+# standard library under the sanitizers. They run once a week and
+# whenever somebody asks (Actions, "platforms", Run workflow, or a push
+# to the branch `platforms`). What runs on every push is in ci.yml: the
+# macOS job (build, check, the library's tests, the selftests) and
+# Windows.
 on:
   workflow_dispatch:
   # A push to the branch named platforms asks for a run, for whoever
   # cannot press the button: `git push origin main:platforms`.
   push:
     branches: [platforms]
+  schedule:
+    # Mondays, 03:17 UTC, an hour before fuzz.yml's run.
+    - cron: '17 3 * * 1'
 
 concurrency:
   group: platforms-${{ github.ref }}
