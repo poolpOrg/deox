@@ -123,7 +123,8 @@ func asmOf(asm, name string) string {
 // instruction on the registers of its width, ymm or zmm, which is what
 // says a Simd[u8, 32] or a Simd[u8, 64] is one register in a @cpu
 // function compiled for vaes, vclmul and avx512; and gcm128, @cpu("aes",
-// "clmul"), shuffles its bytes with pshufb, which `aes` brings SSSE3 for.
+// "clmul"), shuffles its bytes with pshufb, which `aes` brings SSSE3 for;
+// and SHA-512's compress_avx2 rotates with BMI2's rorx.
 func TestWideKernelsRegisters(t *testing.T) {
 	clang, err := exec.LookPath(clangPath())
 	if err != nil {
@@ -149,6 +150,7 @@ func TestWideKernelsRegisters(t *testing.T) {
 			{"ctrle512", "vaesenc", "%zmm"}, {"ctrle256", "vaesenc", "%ymm"},
 		},
 		"crypto/internal/polyval": {{"blocks512", "vpclmulqdq", "%zmm"}, {"blocks256", "vpclmulqdq", "%ymm"}},
+		"crypto/sha512":           {{"compress_avx2", "rorx", "%r"}},
 	}
 	for pkg, ks := range kernels {
 		info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true}, filepath.Join(std, pkg))

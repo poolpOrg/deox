@@ -13,6 +13,67 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-30, crypto: SHA-512 on AVX2 and BMI2
+
+#535 step 4 (docs/hwcrypto.md, step 13): SHA-512 on amd64 CPUs without
+SHA512 instructions, as OpenSSL's sha512-x86_64 does it, with a new
+feature, `bmi2`. Before (aesgcm-regs at 3f136c86) and after were timed
+in the same run, best of 5 at 300 ms each, AMD Ryzen AI Max+ 395, Linux
+7.2, gcc 16.2, OpenSSL 3.6.5; the load average was 2.0 at the start
+and 1.6 at the end:
+
+| size | OpenSSL (MB/s) | C before | C after | LLVM before | LLVM after | OpenSSL / C after |
+|---:|---:|---:|---:|---:|---:|---:|
+| 64 B | 398.5 | 189.5 | 293.7 | 172.2 | 302.8 | 1.4× |
+| 1 KiB | 1,183.0 | 505.2 | 978.3 | 738.1 | 959.3 | 1.2× |
+| 16 KiB | 1,429.5 | 631.1 | 1,202.2 | 978.4 | 1,165.8 | 1.2× |
+| 1 MiB | 1,444.7 | 632.6 | 1,213.0 | 997.8 | 1,180.5 | 1.2× |
+
+`bench/crypto/run.py --runs 5 --ms 300` then agreed on every output and
+gave the same figures within 2%; its other rows are within noise of the
+section below.
+
+What the kernel is, and why each part:
+
+- **The schedule in vectors, the rounds in general registers.**
+  `compress_avx2` computes the message schedule two words at a time in
+  `Simd[u64, 2]`, adds each pair's round constants and stores them to a
+  stack array, and the rounds read W + K from there. Only the eight
+  working variables and a few temporaries are live in the rounds, where
+  the portable `compress` also holds the sixteen words of the schedule
+  and gcc spills 355 times; the kernel's rounds have no spill. With
+  `@cpu("bmi2")` the C compilers rotate with `rorx`, which takes no
+  copy and leaves the flags alone.
+- **Interleaved.** A first version made the whole schedule and then ran
+  the rounds: it was slower than the portable code, 540 MB/s at 16 KiB,
+  since the schedule is one serial chain and nothing overlapped it. Each
+  turn of sixteen rounds now makes the next turn's sixteen words, a pair
+  between each two rounds, and with sixteen rounds written out the ring
+  of eight pairs is eight locals. A test for the last turn, which has no
+  next one, was answered by gcc moving the schedule out of the rounds
+  again; the last turn now makes eight pairs that no round reads, from
+  constants padded with zeros. 750 to 1,180 MB/s.
+- **The constants by reference.** Passed as an argument, the 768 bytes
+  of round constants were copied for each block under the LLVM backend
+  (clang's `rep movsq`, two thirds of `blocks_avx2`); the kernel reads
+  the global. LLVM 820 to 1,090.
+- **Per message.** `sum` appends the digest in one push and `words`
+  reads a buffered block with `binary.get_u64_be`, 7% at 64 B.
+
+Tried and dropped: OpenSSL's Maj, `((a ^ b) & (b ^ c)) ^ b` with `b ^ c`
+carried from the round before, one operation fewer, made gcc 14%
+slower and LLVM 5% faster.
+
+Under `DEOX_CPU=-bmi2` or `-avx2` the portable code runs, at 0.91 GB/s
+at 16 KiB in this run's build against the before build's 0.63, with
+the same machine code for `compress` (355 stack accesses in both); a
+second run gave 0.77. That spread is not explained.
+
+What is left, 1.2×: OpenSSL interleaves two blocks' schedules in one
+ymm register and keeps its own register allocation; at 64 B the work
+per message (padding byte by byte, the copy of the Hasher) is SHA-256's
+too.
+
 ## 2026-11-30, crypto: AES-GCM in registers
 
 #535 step 3 (docs/hwcrypto.md, step 12): AES-GCM's stitched kernels
