@@ -844,7 +844,8 @@ of that step says so.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Sparse matrices:</strong> <code>std/linalg/sparse</code> with <code>Coo</code>, <code>Csr</code> and
+<li>
+<p><strong>Sparse matrices:</strong> <code>std/linalg/sparse</code> with <code>Coo</code>, <code>Csr</code> and
 <code>Csc</code>, the conversions between them and to and from a dense
 <code>Tensor[f64]</code>, <code>transpose</code>, <code>matvec</code>, <code>matmul</code> of two sparse
 matrices and <code>matmul_dense</code>. Tested against SciPy's results,
@@ -852,7 +853,47 @@ written by a committed script into test data with its SciPy and
 NumPy versions: conversions with repeats and unsorted triplets,
 <code>matvec</code> and the sparse product bit for bit, on random matrices
 of a few densities and on the five-point Laplacian; under both
-backends.</li>
+backends.</p>
+<p><em>Done.</em> <code>std/linalg/sparse</code> has <code>builder[T](rows, cols)</code>, a <code>Coo</code>
+with <code>push</code>, <code>len</code>, <code>shape</code>, <code>to_csr</code> and <code>to_csc</code>; <code>Csr</code> and <code>Csc</code>
+with <code>shape</code>, <code>nnz</code>, <code>indptr</code>, <code>indices</code>, <code>values</code>, <code>get</code> (a binary
+search in the row or column), <code>matvec</code>, <code>transpose</code>, <code>to_dense</code> and
+the conversion to the other; <code>Csr</code>'s <code>matvec_into</code>, <code>matmul</code> and
+<code>matmul_dense</code>; and <code>from_dense(t, drop)</code>. Where it differs from
+the sketch above:</p>
+<ul>
+<li><strong>The element type is named</strong>, <code>sparse.builder[f64](n, n)</code>, as
+the builder has no element to infer it from.</li>
+<li><strong>The conversions are two stable counting sorts</strong>, by the minor
+index and then the major, so each row's repeats are next to each
+other in the order they were pushed and are added in it. SciPy
+adds them in the order its sort of each row leaves them, which
+this does not promise to be; the test data's repeats are
+integers, which add exactly in any order.</li>
+<li><strong>An exactly zero sum of a product is not stored</strong>, as SciPy's
+<code>csr_matmat</code> drops it; an explicit zero pushed into a <code>Coo</code> is
+kept, as SciPy keeps it.</li>
+<li>**<code>Csc</code> has <code>matvec</code> too**, column by column. Each element of the
+result adds its products in the order of the columns, as <code>Csr</code>'s
+does, and the test holds it to SciPy's bits as well.</li>
+</ul>
+<p>Tested by <code>scipy_test.dx</code>, which reads <code>testdata/scipy/scipy.txt</code>,
+written by <code>testdata/scipy/make.py</code> with SciPy 1.16.3 and NumPy
+2.3.5. Six cases: a 4 by 5 matrix by hand with unsorted triplets,
+repeats, an explicit zero and an empty row and column; random
+matrices of 40 by 30, 200 by 200 and 50 by 300, with integer
+repeats among their triplets, at densities of 1 to 15 percent; the
+five-point Laplacian of a 12 by 12 grid by itself; and a product
+that cancels to an exact zero. Each case's CSR and CSC, from the
+<code>Coo</code> and from each other, <code>matvec</code> on both, the product with a
+sparse matrix and with a dense one of three columns, and the
+transpose are SciPy's bit for bit. Reversing the order of
+<code>matvec</code>'s sum makes the test fail. <code>sparse_test.dx</code> checks the
+accessors, the dense conversions, <code>f32</code> elements and empty
+matrices by hand. internal/checker's <code>sparseshape.dx</code> holds the
+panic of a product of mismatched shapes. All of it passes under
+both backends and <code>-effects</code>.</p>
+</li>
 </ol>
 <ol>
 <li><strong>Solvers:</strong> <code>sparse.lu</code> with AMD on <code>Aᵀ + A</code>, <code>solve</code> and

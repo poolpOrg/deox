@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>linalg/sparse · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package sparse</h1>
+<p><code>import &quot;linalg/sparse&quot;</code></p>
+<p>Sparse matrices (docs/numerics.md, &#34;Large and sparse systems&#34;): Coo,
+triplets in any order, to build one; Csr, compressed rows, and Csc,
+compressed columns, to compute with.</p>
+<pre><code>let mut b = sparse.builder[f64](n, n)
+for i in 0..n { b.push(i, i, 4.0) }
+let a = b.to_csr()                   // repeats added, rows sorted
+let y = a.matvec(x[..])</code></pre>
+<p>The indices are u32 and the pointers size: a product with a vector is
+bound by the memory it reads, and an index of four bytes reads a
+quarter less than one of eight. A dimension past 4294967295 is
+refused. A Csr and a Csc hold their indices sorted, and the explicit
+zeros a program pushed, as SciPy&#39;s do. Every sum is in index order,
+the order of SciPy&#39;s csr_matvec and csr_matmat, with no fma, so the
+products are SciPy&#39;s bit for bit and the same on every target.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#builder"><code>pub fn builder[T: float](rows: size, cols: size) -&gt; Coo[T]</code></a></li>
+<li><a href="#from_dense"><code>pub fn from_dense[T: float](t: tensor.Tensor[T], drop: T) -&gt; Csr[T]</code></a></li>
+<li><a href="#Coo"><code>pub struct Coo[T: float] { ... }</code></a>
+<ul>
+<li><a href="#Coo.push"><code>pub fn (b: mut Coo[T]) push(i: size, j: size, v: T)</code></a></li>
+<li><a href="#Coo.len"><code>pub fn (b: Coo[T]) len() -&gt; size</code></a></li>
+<li><a href="#Coo.shape"><code>pub fn (b: Coo[T]) shape() -&gt; (size, size)</code></a></li>
+<li><a href="#Coo.to_csr"><code>pub fn (b: Coo[T]) to_csr() -&gt; Csr[T]</code></a></li>
+<li><a href="#Coo.to_csc"><code>pub fn (b: Coo[T]) to_csc() -&gt; Csc[T]</code></a></li>
+</ul>
+</li>
+<li><a href="#Csr"><code>pub struct Csr[T: float] { ... }</code></a>
+<ul>
+<li><a href="#Csr.shape"><code>pub fn (a: Csr[T]) shape() -&gt; (size, size)</code></a></li>
+<li><a href="#Csr.nnz"><code>pub fn (a: Csr[T]) nnz() -&gt; size</code></a></li>
+<li><a href="#Csr.indptr"><code>pub fn (a: Csr[T]) indptr() -&gt; borrow []size</code></a></li>
+<li><a href="#Csr.indices"><code>pub fn (a: Csr[T]) indices() -&gt; borrow []u32</code></a></li>
+<li><a href="#Csr.values"><code>pub fn (a: Csr[T]) values() -&gt; borrow []T</code></a></li>
+<li><a href="#Csr.get"><code>pub fn (a: Csr[T]) get(i: size, j: size) -&gt; T</code></a></li>
+<li><a href="#Csr.matvec"><code>pub fn (a: Csr[T]) matvec(x: []T) -&gt; List[T]</code></a></li>
+<li><a href="#Csr.matvec_into"><code>pub fn (a: Csr[T]) matvec_into(x: []T, y: mut []T)</code></a></li>
+<li><a href="#Csr.transpose"><code>pub fn (a: Csr[T]) transpose() -&gt; Csr[T]</code></a></li>
+<li><a href="#Csr.to_csc"><code>pub fn (a: Csr[T]) to_csc() -&gt; Csc[T]</code></a></li>
+<li><a href="#Csr.to_dense"><code>pub fn (a: Csr[T]) to_dense() -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#Csr.matmul"><code>pub fn (a: Csr[T]) matmul(b: Csr[T]) -&gt; Csr[T]</code></a></li>
+<li><a href="#Csr.matmul_dense"><code>pub fn (a: Csr[T]) matmul_dense(d: tensor.Tensor[T]) -&gt; tensor.Tensor[T]</code></a></li>
+</ul>
+</li>
+<li><a href="#Csc"><code>pub struct Csc[T: float] { ... }</code></a>
+<ul>
+<li><a href="#Csc.shape"><code>pub fn (a: Csc[T]) shape() -&gt; (size, size)</code></a></li>
+<li><a href="#Csc.nnz"><code>pub fn (a: Csc[T]) nnz() -&gt; size</code></a></li>
+<li><a href="#Csc.indptr"><code>pub fn (a: Csc[T]) indptr() -&gt; borrow []size</code></a></li>
+<li><a href="#Csc.indices"><code>pub fn (a: Csc[T]) indices() -&gt; borrow []u32</code></a></li>
+<li><a href="#Csc.values"><code>pub fn (a: Csc[T]) values() -&gt; borrow []T</code></a></li>
+<li><a href="#Csc.get"><code>pub fn (a: Csc[T]) get(i: size, j: size) -&gt; T</code></a></li>
+<li><a href="#Csc.matvec"><code>pub fn (a: Csc[T]) matvec(x: []T) -&gt; List[T]</code></a></li>
+<li><a href="#Csc.transpose"><code>pub fn (a: Csc[T]) transpose() -&gt; Csc[T]</code></a></li>
+<li><a href="#Csc.to_csr"><code>pub fn (a: Csc[T]) to_csr() -&gt; Csr[T]</code></a></li>
+<li><a href="#Csc.to_dense"><code>pub fn (a: Csc[T]) to_dense() -&gt; tensor.Tensor[T]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="builder"><a href="#builder">fn builder</a></h3>
+<pre>pub fn builder[T: float](rows: size, cols: size) -&gt; <a href="#Coo">Coo</a>[T]</pre>
+<p>An empty matrix of rows by cols to push triplets into. Panics on a
+dimension past 4294967295, which a u32 index cannot reach.</p>
+<h3 id="from_dense"><a href="#from_dense">fn from_dense</a></h3>
+<pre>pub fn from_dense[T: float](t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], drop: T) -&gt; <a href="#Csr">Csr</a>[T]</pre>
+<p>The matrix of t, a tensor of rank 2, keeping each element whose
+magnitude is above drop: every one but the zeros for a drop of 0.</p>
+<h2>Types</h2>
+<h3 id="Coo"><a href="#Coo">struct Coo</a></h3>
+<pre>pub struct Coo[T: float] {
+    // private fields omitted
+}</pre>
+<p>A matrix being built: triplets (i, j, v), in any order and with
+repeats, which to_csr and to_csc add.</p>
+<h4 id="Coo.push"><a href="#Coo.push">fn (Coo) push</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#Coo">Coo</a>[T]) push(i: size, j: size, v: T)</pre>
+<p>Adds the triplet (i, j, v): the element at row i and column j, or a
+part of it, which the conversions add to the others there. Panics
+outside the matrix.</p>
+</div>
+<h4 id="Coo.len"><a href="#Coo.len">fn (Coo) len</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Coo">Coo</a>[T]) len() -&gt; size</pre>
+<p>The number of triplets pushed.</p>
+</div>
+<h4 id="Coo.shape"><a href="#Coo.shape">fn (Coo) shape</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Coo">Coo</a>[T]) shape() -&gt; (size, size)</pre>
+<p>The rows and the columns.</p>
+</div>
+<h4 id="Coo.to_csr"><a href="#Coo.to_csr">fn (Coo) to_csr</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Coo">Coo</a>[T]) to_csr() -&gt; <a href="#Csr">Csr</a>[T]</pre>
+<p>The matrix by rows, each row&#39;s repeats added in the order they were
+pushed.</p>
+</div>
+<h4 id="Coo.to_csc"><a href="#Coo.to_csc">fn (Coo) to_csc</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Coo">Coo</a>[T]) to_csc() -&gt; <a href="#Csc">Csc</a>[T]</pre>
+<p>The matrix by columns, each column&#39;s repeats added in the order they
+were pushed.</p>
+</div>
+<h3 id="Csr"><a href="#Csr">struct Csr</a></h3>
+<pre>pub struct Csr[T: float] {
+    // private fields omitted
+}</pre>
+<p>A matrix of rows by cols stored by rows: row i&#39;s column indices,
+sorted, are indices()[indptr()[i]..indptr()[i + 1]], and its
+elements are values() at the same places.</p>
+<h4 id="Csr.shape"><a href="#Csr.shape">fn (Csr) shape</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) shape() -&gt; (size, size)</pre>
+<p>The rows and the columns.</p>
+</div>
+<h4 id="Csr.nnz"><a href="#Csr.nnz">fn (Csr) nnz</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) nnz() -&gt; size</pre>
+<p>The number of elements stored, explicit zeros included.</p>
+</div>
+<h4 id="Csr.indptr"><a href="#Csr.indptr">fn (Csr) indptr</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) indptr() -&gt; borrow []size</pre>
+<p>Where each row starts in indices() and values(), and after the last
+row the number of elements.</p>
+</div>
+<h4 id="Csr.indices"><a href="#Csr.indices">fn (Csr) indices</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) indices() -&gt; borrow []u32</pre>
+<p>The column of each element, row after row, sorted within a row.</p>
+</div>
+<h4 id="Csr.values"><a href="#Csr.values">fn (Csr) values</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) values() -&gt; borrow []T</pre>
+<p>The elements, row after row.</p>
+</div>
+<h4 id="Csr.get"><a href="#Csr.get">fn (Csr) get</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) get(i: size, j: size) -&gt; T</pre>
+<p>The element at row i and column j, zero if none is stored. Panics
+outside the matrix.</p>
+</div>
+<h4 id="Csr.matvec"><a href="#Csr.matvec">fn (Csr) matvec</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) matvec(x: []T) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p>A x, for x of cols elements: each row&#39;s products summed in index
+order. Panics on another length.</p>
+</div>
+<h4 id="Csr.matvec_into"><a href="#Csr.matvec_into">fn (Csr) matvec_into</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) matvec_into(x: []T, y: mut []T)</pre>
+<p>A x into y, of rows elements, which it replaces.</p>
+</div>
+<h4 id="Csr.transpose"><a href="#Csr.transpose">fn (Csr) transpose</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) transpose() -&gt; <a href="#Csr">Csr</a>[T]</pre>
+<p>The transpose, a matrix of cols by rows, by rows: a copy.</p>
+</div>
+<h4 id="Csr.to_csc"><a href="#Csr.to_csc">fn (Csr) to_csc</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) to_csc() -&gt; <a href="#Csc">Csc</a>[T]</pre>
+<p>The same matrix by columns.</p>
+</div>
+<h4 id="Csr.to_dense"><a href="#Csr.to_dense">fn (Csr) to_dense</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) to_dense() -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>The matrix as a dense tensor of [rows, cols].</p>
+</div>
+<h4 id="Csr.matmul"><a href="#Csr.matmul">fn (Csr) matmul</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) matmul(b: <a href="#Csr">Csr</a>[T]) -&gt; <a href="#Csr">Csr</a>[T]</pre>
+<p>A B, sparse by sparse, by Gustavson&#39;s algorithm as SciPy&#39;s
+csr_matmat: each element of a row the sum of its products in the
+order of A&#39;s columns, and a sum that is exactly zero not stored.
+Panics unless A&#39;s columns are B&#39;s rows.</p>
+</div>
+<h4 id="Csr.matmul_dense"><a href="#Csr.matmul_dense">fn (Csr) matmul_dense</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) matmul_dense(d: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>A D for a dense D: of rank 2, [cols, k], giving [rows, k], each
+element&#39;s products summed in the order of A&#39;s columns, as SciPy&#39;s
+csr_matvecs; of rank 1, matvec&#39;s.</p>
+</div>
+<h3 id="Csc"><a href="#Csc">struct Csc</a></h3>
+<pre>pub struct Csc[T: float] {
+    // private fields omitted
+}</pre>
+<p>A matrix of rows by cols stored by columns: column j&#39;s row indices,
+sorted, are indices()[indptr()[j]..indptr()[j + 1]].</p>
+<h4 id="Csc.shape"><a href="#Csc.shape">fn (Csc) shape</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) shape() -&gt; (size, size)</pre>
+<p>The rows and the columns.</p>
+</div>
+<h4 id="Csc.nnz"><a href="#Csc.nnz">fn (Csc) nnz</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) nnz() -&gt; size</pre>
+<p>The number of elements stored, explicit zeros included.</p>
+</div>
+<h4 id="Csc.indptr"><a href="#Csc.indptr">fn (Csc) indptr</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) indptr() -&gt; borrow []size</pre>
+<p>Where each column starts in indices() and values(), and after the
+last column the number of elements.</p>
+</div>
+<h4 id="Csc.indices"><a href="#Csc.indices">fn (Csc) indices</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) indices() -&gt; borrow []u32</pre>
+<p>The row of each element, column after column, sorted within a
+column.</p>
+</div>
+<h4 id="Csc.values"><a href="#Csc.values">fn (Csc) values</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) values() -&gt; borrow []T</pre>
+<p>The elements, column after column.</p>
+</div>
+<h4 id="Csc.get"><a href="#Csc.get">fn (Csc) get</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) get(i: size, j: size) -&gt; T</pre>
+<p>The element at row i and column j, zero if none is stored. Panics
+outside the matrix.</p>
+</div>
+<h4 id="Csc.matvec"><a href="#Csc.matvec">fn (Csc) matvec</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) matvec(x: []T) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p>A x, for x of cols elements: column by column, so that each element
+of the result adds its products in the order of the columns, as a
+Csr&#39;s matvec does, to the same bits.</p>
+</div>
+<h4 id="Csc.transpose"><a href="#Csc.transpose">fn (Csc) transpose</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) transpose() -&gt; <a href="#Csc">Csc</a>[T]</pre>
+<p>The transpose, a matrix of cols by rows, by columns: a copy.</p>
+</div>
+<h4 id="Csc.to_csr"><a href="#Csc.to_csr">fn (Csc) to_csr</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) to_csr() -&gt; <a href="#Csr">Csr</a>[T]</pre>
+<p>The same matrix by rows.</p>
+</div>
+<h4 id="Csc.to_dense"><a href="#Csc.to_dense">fn (Csc) to_dense</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) to_dense() -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>The matrix as a dense tensor of [rows, cols].</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
