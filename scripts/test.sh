@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native sanitizer fuzz android android-emulator android-app ios ios-simulator ios-app"
+other_jobs="prose native sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -477,6 +477,28 @@ job_sanitizer() {
 	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 2 std/...
 }
 
+# The packages of the standard library whose tests run tasks, under
+# ThreadSanitizer (#455), with the C backend: the LLVM backend's code is
+# not instrumented yet, its IR does not ask for it. Every package's
+# tests run, and the job fails at the end, naming each that failed.
+# std/runtime is left out: with_stack_makes_room recurses deeper than
+# the sanitizer's shadow call stack holds (64K frames, fixed). What
+# OpenSSL does under its own locks is suppressed (scripts/tsan.supp).
+tsan_packages="sync task context time os os/process os/pty net net/http net/https net/http2 net/http3 net/quic net/websocket net/sse net/wss crypto/tls crypto/mldsa database/sql database/sqlite encoding/json regex peg"
+job_sanitize_thread() {
+	local driver p failed=""
+	driver=$(build_driver)
+	export TSAN_OPTIONS="suppressions=$PWD/scripts/tsan.supp${TSAN_OPTIONS:+ $TSAN_OPTIONS}"
+	for p in $tsan_packages; do
+		echo "+ DEOX_CFLAGS='-fsanitize=thread -g' $driver test std/$p" >&2
+		DEOX_CFLAGS="-fsanitize=thread -g" "$driver" test "std/$p" || failed="$failed std/$p"
+	done
+	if [ -n "$failed" ]; then
+		echo "failed under ThreadSanitizer:$failed" >&2
+		return 1
+	fi
+}
+
 # Every `@fuzz` function of std/crypto fuzzed for FUZZTIME
 # (default 2m) after another, as .github/workflows/fuzz.yml runs them on
 # a schedule (docs/assurance.md, step 8). The inputs that reach new code
@@ -552,6 +574,7 @@ run_job() {
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	sanitizer) job_sanitizer ;;
+	sanitize-thread) job_sanitize_thread ;;
 	fuzz) job_fuzz ;;
 	native) job_native ;;
 	android) job_android ;;
