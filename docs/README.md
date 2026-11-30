@@ -72,7 +72,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [MessagePack](msgpack.md) | [#482](https://github.com/poolpOrg/deox/issues/482) | a sketch, not a decision. | 0 of 4 |
 | [Operators with a scalar](operators.md) | [#12](https://github.com/poolpOrg/deox/issues/12) | built. | 7 of 7 |
 | [Parser generators, and the macros question](parsers.md) | [#76](https://github.com/poolpOrg/deox/issues/76) | built. | 5 of 5 |
-| [Plotting](plotting.md) | [#460](https://github.com/poolpOrg/deox/issues/460) | built. | 3 of 4 |
+| [Plotting](plotting.md) | [#460](https://github.com/poolpOrg/deox/issues/460) | built. | 4 of 4 |
 | [Post-quantum cryptography](postquantum.md) | [#71](https://github.com/poolpOrg/deox/issues/71) | built but for step 6. | 5 of 6 |
 | [Database access past rows](queries.md) | [#70](https://github.com/poolpOrg/deox/issues/70) | built. | 5 of 5 |
 | [QUIC and HTTP/3](quic.md) | [#66](https://github.com/poolpOrg/deox/issues/66) | built. | 10 of 10 |

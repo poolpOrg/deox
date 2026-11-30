@@ -296,6 +296,10 @@ that just arrived.
 Each step stands alone, with its own test, and is one pull request:
 
 1. **This sketch.** `docs/plotting.md`.
+
+   *Done.* This page, in #480. Steps 2 and 3 changed it where what
+   was built differs: Liberation Sans in place of DejaVu Sans, and the
+   rasterizer's 16 by 16 samples.
 2. **SVG output for the four kinds.** `std/plot`: `Chart`, the
    series, the scales, the extended Wilkinson ticks, the layout with
    the font's advance widths, and `svg()`. Tests: golden SVG files in
