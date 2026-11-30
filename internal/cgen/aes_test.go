@@ -90,8 +90,18 @@ func TestAesKernelsNoSelect(t *testing.T) {
 }
 
 // asmOf is the code of the function whose label ends in _name, to the
-// next function's label or the end of the section.
+// next function's label or the end of the section: the body behind the
+// scrubbing entry, name_sb, when the function holds secrets (scrub.go),
+// as bodyText reads it in C.
 func asmOf(asm, name string) string {
+	if body := asmLabel(asm, name+"_sb"); body != "" {
+		return body
+	}
+	return asmLabel(asm, name)
+}
+
+// asmLabel is asmOf for the one label that ends in _name.
+func asmLabel(asm, name string) string {
 	var sb strings.Builder
 	in := false
 	for _, line := range strings.Split(asm, "\n") {

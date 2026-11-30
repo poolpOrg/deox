@@ -1,0 +1,340 @@
+# Symbolic maths: a design sketch
+
+Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is this page; the others are not started. It is written to find
+out how small a symbolic core can be and still be useful to a
+mathematician at the REPL or in a notebook. Its pieces are expressions
+over exact numbers, a canonical form, differentiation, substitution,
+evaluation, series, expansion and factoring, and printing as text and
+as LaTeX. It also says, as plainly, what it does not do.
+
+Issue: [#469](https://github.com/poolpOrg/deox/issues/469).
+
+It builds on docs/polynomials.md
+([#554](https://github.com/poolpOrg/deox/issues/554)) for expansion,
+gcds and factoring, on docs/rational-complex.md for exact numbers, and
+on docs/repl.md ([#82](https://github.com/poolpOrg/deox/issues/82)) for
+the REPL and the Jupyter kernel.
+
+## Why
+
+The site says it outright (htdocs/for-you.html and
+htdocs/personas.html, the maths sections): deoxlang has no computer
+algebra or symbolic maths. A mathematician who wants the derivative of
+`x**2 * sin(x)`, the Taylor series of `exp(x) * cos(x)` to order 6, or
+`(x + y)**5` expanded, opens SymPy. Every numeric library in std
+answers in numbers, and none answers in formulas.
+
+A full computer algebra system (Mathematica, Maple, SymPy as a whole)
+is decades of work, and the hard parts are integration, equation
+solving, limits and simplification heuristics. The core underneath
+them is small and well understood: expression trees in a canonical
+form, the rules of calculus, and polynomial algorithms. GiNaC and
+SymEngine are each that core, in C++, and are used for real work. This
+sketch is that core in deoxlang.
+
+## How others do it
+
+- **SymPy.** Every expression is an immutable `Basic` tree, `Add`,
+  `Mul`, `Pow`, `Symbol`, numbers and function applications, built in
+  a canonical form by "automatic evaluation" at construction:
+  `x + x` is `2*x`, `x*x` is `x**2`, `sqrt(8)` is `2*sqrt(2)`, and
+  `(x + 1)**2` stays as written until `expand`. Assumptions on symbols
+  (`positive=True`) unlock more rules. `simplify` is a set of
+  heuristics tried in turn. It is the reference the tests compare
+  with, so this sketch follows its automatic evaluation where the two
+  have the same nodes.
+- **SymEngine.** SymPy's core rewritten in C++ with the same canonical
+  rules, reference-counted nodes and hashing, and ten to a hundred times
+  faster. It has no `simplify` and no assumptions.
+- **GiNaC.** A C++ library, "GiNaC is Not a CAS": expressions `ex`,
+  reference-counted and canonical at construction, polynomial
+  arithmetic, differentiation, series and LaTeX printing, embedded in
+  C++ programs rather than run as a system. The closest model of
+  scope.
+- **Mathematica, Maple, Maxima.** Systems built on term rewriting and
+  large rule bases, with integration, solving and simplification.
+  Out of reach, and not the model.
+- **Julia (Symbolics.jl).** Expressions over SymbolicUtils' term
+  rewriting, polynomial forms through a separate package, and
+  differentiation and code generation for numeric solvers.
+
+What carries over: immutable shared trees in a canonical form built at
+construction (SymPy, SymEngine, GiNaC agree on this); `simplify`
+promising little, and `expand`, `factor` and `cancel` as explicit
+operations that promise exactly what they say. What does not:
+assumptions, rule bases, and pattern matching.
+
+## The design
+
+One package, `std/math/sym`, in deoxlang, over `rational.Rational` and
+#554's polynomials. No compiler change is foreseen.
+
+### The expression type
+
+```
+pub struct Expr {
+    n: ref Node       // shared and immutable; copying is a count increment
+}
+
+enum Node {
+    Num(Rational)                  // an exact rational
+    Sym(string)                    // a symbol, by name
+    Const(Constant)                // pi, e, i
+    Add(List[Expr])                // two or more terms, canonical order
+    Mul(List[Expr])                // two or more factors, canonical order
+    Pow(Expr, Expr)                // base, exponent
+    Fn(Func, Expr)                 // an elementary function applied
+}
+```
+
+An expression is a counted handle to an immutable node (SPEC §2.3), so
+subexpressions are shared, a copy is cheap, and a tree is a value as a
+`Rational` is. `Func` is `exp`, `log`, `sin`, `cos`, `tan`, `asin`,
+`acos`, `atan`, `sinh`, `cosh`, `tanh`, and their inverses; `sqrt(x)`
+is `Pow(x, 1/2)`, as in SymPy. `Constant` is `pi`, `e`, to which
+`exp(1)` evaluates as SymPy's `E` does, and `i`, the imaginary unit,
+with `i**2 == -1`. Numbers are
+exact; a float in an expression is an open question.
+
+Each node caches its hash, so `==` and `hash()` compare the hashes
+first, then the trees. Structural equality on canonical forms is the
+equality: `x + y == y + x`, and `(x + 1)**2 == x**2 + 2*x + 1` is false,
+as in SymPy, since one is expanded and the other is not.
+
+### The canonical form
+
+Built by the constructors, so no expression exists in another form:
+
+- **Sums** are flattened, their numbers added, and like terms collected
+  by their coefficients: `2*x + 3*x` is `5*x`, a term of zero vanishes,
+  and a sum of one term is that term.
+- **Products** are flattened, their numbers multiplied, and the powers
+  of one base collected: `x * x**2` is `x**3`, `x * x**-1` is `1`. A
+  numeric coefficient is distributed over a sum, `2*(x + y)` is
+  `2*x + 2*y`, as SymPy does; a product of sums is not expanded.
+- **Powers**: `x**0` is 1, `x**1` is `x`, `(x**a)**n` is `x**(a*n)` for
+  an integer `n`, and `(x*y)**n` is `x**n * y**n` for an integer `n`.
+  A rational to a rational power is evaluated where exact, and
+  otherwise its perfect powers are taken out: `8**(1/2)` is
+  `2*2**(1/2)`, `4**(1/2)` is 2. `(x**2)**(1/2)` stays, as it is not
+  `x` for a negative or complex `x`. `i**n` reduces modulo 4.
+- **Functions** at exact special values evaluate: `sin(0)`, `sin(pi)`,
+  `cos(pi/3)`, `exp(0)`, `log(1)`, `exp(log(x))` (which is `x`
+  everywhere), and the parity rules `sin(-x) == -sin(x)`,
+  `cos(-x) == cos(x)`. `log(exp(x))` stays, as it is not `x` for
+  complex `x`.
+- **Order.** The terms of a sum and the factors of a product are
+  sorted by one total order on expressions (SymPy's `sort_key` in
+  spirit: numbers, then symbols by name, then powers, products, sums
+  and functions, each compared by its parts), so two canonical forms
+  of one value are the same tree.
+
+Every symbol is complex, with no assumptions, so a rule enters the
+canonical form only when it holds for every complex value. This is
+SymPy's automatic evaluation for the nodes above, and the tests hold
+it to SymPy's (step 2). Where they differ, that step's *Done* paragraph
+lists each case.
+
+### What simplification promises
+
+That two expressions which are equal as rational functions of their
+symbols and their other atoms (`sin(x)`, `exp(y)`, `2**(1/2)`) become
+equal, `==`, after `cancel(expand(a - b))` is zero. Nothing more.
+Whether an expression with functions is zero is undecidable in general
+(Richardson's theorem), and `sin(x)**2 + cos(x)**2` is not 1 in the
+canonical form. The explicit operations, each promising what it says:
+
+- `expand(e)`: products and integer powers of sums multiplied out, and
+  `exp(a + b)` left alone (an open question).
+- `factor(e)`: a polynomial in one symbol over the rationals factored
+  into irreducibles by #554's `factor`. A polynomial in several
+  symbols has its content and its square-free part taken out, but is
+  not fully factored, which is a later step if asked for.
+- `cancel(e)`: a rational function as `p/q`, both expanded, with
+  their gcd divided out and `q`'s leading coefficient 1.
+- `together(e)`: one fraction over a common denominator, not
+  cancelled.
+- `collect(e, x)`: a sum grouped by the powers of `x`.
+- `simplify(e)`: `cancel`, then `factor` if it is shorter, by the
+  count of nodes, which is SymPy's measure. It applies no
+  trigonometric identity, so it promises no more than `cancel` does.
+
+These go through polynomials. A univariate polynomial is #554's
+`Poly[Rational]`. An expression in several symbols has as many
+variables as it has symbols, a number known only when the program runs,
+and `Poly[Poly[T]]` fixes it in the type. So this sketch adds
+`poly.MPoly`, a sparse multivariate polynomial over `Rational`: a map
+from exponent vectors to coefficients, terms in graded reverse
+lexicographic order. Its gcd works by recursion on the first variable,
+with primitive parts and subresultants. It is built in step 3 as part
+of std/math/poly, which settles #554's open question about a sparse
+multivariate type.
+
+### Building, parsing and printing
+
+- `sym.symbol("x")`, `sym.symbols("x y z") -> List[Expr]`, `sym.num(r:
+  Rational)`, `sym.pi()`, `sym.e()`, `sym.i()`, and `sym.sin(e)` and
+  the other functions.
+- Operators in the shapes of SPEC §3.1: `+`, `-`, `*`, `/`, unary `-`,
+  and `**` through `pow(n: u64)`, which is the shape SPEC §4.3 gives
+  `**` on a user type. A symbolic or rational exponent is
+  `sym.pow(base, exp)`, and `sym.sqrt(x)` is `pow(x, 1/2)`.
+  `Expr.from_literal(lit: literal.Rational)`, so `x**2 + 1/3*x - 2`
+  reads as written and `1/3` is a third exactly.
+- `Expr` is a `ring` and a `field` to the bound, by `zero()`, `one()`
+  and `div`. Its `/` is exact, as a symbolic quotient always is, so
+  #556's `exact.Matrix[Expr]` gives symbolic determinants and
+  inverses through Bareiss and Gauss–Jordan, and `Poly[Expr]` is
+  well-defined. `/` by zero panics; `checked_div` returns `None`.
+- `sym.parse(s: string) -> Result[Expr, Error]` reads deoxlang's
+  expression syntax: `**`, `*`, `/`, `+`, `-`, parentheses, names,
+  calls of the functions above, and decimal numbers read exactly
+  (`0.1` is `1/10`, as a deoxlang literal is). `Error` gives the byte
+  offset and what was expected.
+- `format()` writes the same syntax back, `x**2 + 2*x*y + y**2`, so
+  `parse(e.format()) == e` holds for every expression. That property is
+  tested. In a sum, terms are printed by degree, highest first, then
+  by name, which is SymPy's default printing order for polynomials.
+- `latex()` writes LaTeX in SymPy's `latex()` style: `x^{2}`,
+  `\frac{1}{3}`, `\sin{\left(x \right)}`, `\sqrt{2}`, `\pi`, `i` as
+  `i`.
+
+### Calculus and evaluation
+
+- `diff(e, x: Expr, n: u32 = 1)`: the derivative by the rules for each
+  node, the chain rule for functions, `d/dx x**y` by the general power
+  rule, and the result canonical. `x` must be a symbol.
+- `subs(e, m: Map[string, Expr])`: every symbol named in `m` replaced at
+  once, then the result made canonical again. Substitution is
+  structural, on symbols only. SymPy's `subs` also replaces
+  subexpressions algebraically (`(x*y).subs(x*y, z)`), and that
+  rewriting is left out.
+- `eval_exact(e) -> Option[Rational]`: the value of an expression of
+  numbers only, without functions or irrational powers, else `None`.
+- `eval_f64(e, env: Map[string, f64]) -> Result[f64, Error]` and
+  `eval_c64` over `Complex[f64]`, the functions by std/math and
+  std/math/complex. `lambdify(e, vars)` returns a closure for a hot
+  loop, evaluating a tree flattened once into a stack program.
+- `series(e, x, at: Expr, n: u32) -> Series`: the Taylor or Laurent
+  expansion about `at` to order `n`, by arithmetic on truncated power
+  series, composing the known series of each function rather than
+  differentiating `n` times, whose expressions grow. `Series` holds the
+  polynomial part and the order, and is written `1 + x + x**2/2 +
+  O(x**3)`. Puiseux series (fractional powers) and expansions of `log`
+  at 0 are out, and are refused with that said.
+
+### The REPL and Jupyter
+
+At the REPL an `Expr` is shown by its `format()`, as any value with a
+text is (docs/repl.md):
+
+```
+deox> import "math/sym"
+deox> let x = sym.symbol("x")
+deox> sym.diff(x**2 * sym.sin(x), x)
+sym.Expr = x**2*cos(x) + 2*x*sin(x)
+```
+
+In a notebook, `Expr` has `mime_bundle()` returning `text/latex` as
+`$$...$$` beside the text, which Jupyter renders with MathJax, as a
+`std/plot` chart shows as its SVG through the same method. `Series`
+does the same. Nothing in the REPL or the kernel changes.
+
+### Out of scope
+
+- Integration, equation solving, limits and sums.
+- Assumptions on symbols (real, positive, integer), and so the rules
+  they unlock: `sqrt(x**2) == x` for a positive `x`.
+- `simplify` beyond `cancel` and `factor`: trigonometric, power and
+  logarithm heuristics.
+- Pattern matching and rewriting rules, and SymPy's algebraic `subs`.
+- Floats in expressions, and evaluation to more digits than `f64`.
+- Matrices of expressions beyond what `exact.Matrix[Expr]` gives.
+
+Each is an extension that could build on this core.
+
+## Errors
+
+```
+sym: diff needs a symbol to differentiate by, not 2*x
+sym: division by zero; use checked_div to get None instead
+sym: not an expression at byte 4: expected a name, a number or (
+sym: eval_f64 needs a value for y
+sym: series of log(x) about 0 needs a Puiseux series, which is not built
+```
+
+## Alternatives not taken
+
+- **Binding SymEngine or GiNaC.** C++ libraries through an FFI that
+  speaks C, with their own builds on every target, and GiNaC is GPL.
+  std's numbers are deoxlang, and this would be the one that is not.
+- **Unevaluated trees, simplified on demand,** as Mathematica holds
+  `HoldForm`. Equality would depend on when `simplify` ran; with a
+  canonical form at construction it never does.
+- **A term-rewriting engine** with rules as data (SymbolicUtils,
+  Mathematica). The rules this core needs are few and fixed, and as
+  code they are checked by the compiler; a rule engine is the next
+  layer, if integration or simplification is taken on.
+- **Expressions as a generic `Expr[T]`** over any ring of numbers.
+  Exactness over `Rational` is the point; a float or modular
+  coefficient type changes what the canonical form can promise.
+
+## How it would be built
+
+Each step stands alone, with its own test, under both backends.
+Reference data comes from SymPy, pinned by a checked-in script that
+prints its version, in a scratchpad venv.
+
+1. **The sketch:** this document.
+
+   *Done.* This page.
+
+2. **Expressions.** std/math/sym with `Expr`, the canonical form, the
+   constructors and operators, `from_literal`, `parse`, `format` and
+   `latex`. Test: `scripts/sym_vectors.py` builds expressions from a
+   grammar with SymPy's automatic evaluation and writes the input text
+   and SymPy's `str` and `latex` of each. The test parses the input
+   with `sym.parse`, and holds the canonical form to `parse` of
+   SymPy's `str`, which is order-blind. It also holds `parse(format(e))
+   == e` over all of them, and `latex` to SymPy's on the cases where
+   the term order agrees.
+3. **Calculus and substitution.** `diff`, `subs`, `eval_exact`,
+   `eval_f64`, `eval_c64`, `lambdify`, `series`, and `expand`,
+   `factor`, `cancel`, `together`, `collect` and `simplify` through
+   `Poly` and the new `poly.MPoly`. It waits for #554 step 4 for
+   `factor`. Test: the same vectors with SymPy's `diff`, `subs`,
+   `series`, `expand`, `factor`, `cancel` and `together` of each,
+   compared as in step 2; `eval_f64` within 4 ulps of SymPy's `evalf`
+   at drawn points; and the promise of "What simplification promises",
+   checked by `cancel(expand(a - b))` being zero over pairs that SymPy
+   says are equal as rational functions.
+4. **Notebook.** `mime_bundle` on `Expr` and `Series`, with `text/latex`.
+   Test: `TestJupyter`'s client runs a cell that differentiates, and
+   its `execute_result` holds the LaTeX beside the text; the REPL test
+   shows the text.
+5. **The site.** The maths sections of htdocs/for-you.html and
+   htdocs/personas.html: "Not yet: a computer algebra system or
+   symbolic maths" becomes what is in, and what is still out.
+
+## Open questions
+
+- **Floats in expressions.** SymPy has `Float` nodes of any precision.
+  An `f64` node would make the canonical form depend on rounding:
+  `0.1 + 0.2` and `0.3`. Leaving floats out keeps `==` exact; `eval_f64`
+  is where floats enter.
+- **`exp(a + b)` and `log(a*b)`.** Expanding them is right for `exp`
+  and wrong for `log` over the complex numbers. Should `expand` take
+  flags as SymPy's does (`power_exp`, `log`), or have separate
+  functions?
+- **Assumptions.** The smallest useful set (real, positive, integer
+  on symbols) unlocks `sqrt(x**2) == x` and `log(exp(x)) == x`. It also
+  means every rule asks a question, which is most of SymPy's
+  complexity.
+- **Arbitrary precision evaluation.** `evalf(50)` as SymPy's needs a
+  multiprecision float, which std does not have; `decimal.Decimal`
+  covers `+ - * /` and none of the functions.
+- **Speed.** SymEngine is ten to a hundred times faster than SymPy, by
+  hashing, sharing and no interpretation overhead. Whether deoxlang's
+  `ref` trees reach SymEngine's speed, and whether hash-consing (one
+  node per distinct subtree) pays, is step 2's measurement.

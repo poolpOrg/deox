@@ -147,11 +147,23 @@ fn main() {
 }
 `
 
-const tsanRacyProgram = `import "ffi"
+const tsanRacyProgram = `import "atomic"
+import "ffi"
 
 extern "c" fn calloc(n: ffi.c_size_t, size: ffi.c_size_t) -> *mut i64
+extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
 
-fn bump(p: *mut i64, done: own chan ()) {
+// Both tasks pass a gate before they write, so that they write on two
+// threads at once: run one after the other on one thread, a task
+// switch would order the writes, and nothing would be reported. The
+// first waits at the gate in C, whose proc the monitor gives to
+// another thread, where the second runs; the gate is relaxed, which
+// orders nothing, so the writes stay a race to the sanitizer.
+fn bump(p: *mut i64, gate: *mut i64, done: own chan ()) {
+    unsafe {
+        discard atomic.fetch_add(gate, 1, atomic.Order.Relaxed)
+        while atomic.load(gate, atomic.Order.Relaxed) < 2 { discard usleep(200 as ffi.c_uint) }
+    }
     for _ in 0..1000 {
         unsafe { *p = *p + 1 }
     }
@@ -164,9 +176,10 @@ fn cell() -> *mut i64 {
 
 fn main() {
     let p = cell()
+    let gate = cell()
     let done = chan ()(2)
-    spawn bump(p, done.copy())
-    spawn bump(p, done.copy())
+    spawn bump(p, gate, done.copy())
+    spawn bump(p, gate, done.copy())
     discard <-done
     discard <-done
     print("done")

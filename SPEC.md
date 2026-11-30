@@ -2097,6 +2097,13 @@ the rules constant-time code is written by (docs/secrets.md):
   received, and its buffer when it is freed. A scalar secret, a
   parameter and a value a panic leaves behind are not wiped: a panic
   ends the process (§7.6), and the wipes are not the panic handler's.
+- The stack a function that holds a secret used is zeroed when it
+  returns to a caller that holds none: the frames of that call, and
+  those of every function it called that holds secrets, with the
+  registers a call may clobber. A function holds a secret when its
+  receiver, a parameter, its result, a local or a value it computes
+  has a type that holds one. A call between two such functions is
+  not scrubbed; the caller's own return is.
 
 Implementation status: the type, its rules and the masks are in, in
 both backends, and every mask a comparison makes passes a value
@@ -3330,6 +3337,7 @@ with the first sentence of its documentation:
 - `sync`: Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.
 - `task`: Task scopes: tasks that end before the block that started them (docs/scopes.md).
 - `tensor`: Dense n-dimensional arrays of numbers: Tensor[T], with the element type in the type and the shape a value.
+- `tensor/device`: Tensors on a GPU (docs/tensors.md, "On a device"): a device.Tensor[T] is a shape and a gpu.Buffer[T] on one device, row-major and contiguous as a tensor.Tensor[T] is on the host.
 - `tensor/grad`: Reverse-mode gradients over std/tensor, on a tape (docs/tensors.md, "Gradients").
 - `time`: Clocks, durations, sleeping, timers that deliver on channels, calendar dates with their RFC 3339 text, and days with no time of day (day.dx).
 - `time/business`: Business-day calendars: which days of the week are not business days, which holidays a market or a country closes on, and the range of days those holidays are known for; and the arithmetic of business days over them.
@@ -3840,15 +3848,19 @@ is in the type and the shape is a value, the elements are contiguous
 and row-major in a `List[T]`, and a tensor is a value that moves, with
 no views (`transpose`, `slice` and `expand` copy, `reshape` moves the
 buffer, `row(i)` and `data()` borrow it, `into_list` and `from_list`
-move it out and back). `+`, `-`, `*` and `/` are element by element and
-want one shape, `t * k`, `k * t` and `t / k` scale by a `T`, and
-`matmul` is the product of a matrix by a matrix or a vector; shapes are
-never broadcast, and a mismatch panics with both shapes and the call
-likely meant, `x.add_rows(b)` or `b.expand(...)`. The rest is what
-every array library has: `at` and `set` with an index per axis,
-`concat`, `stack`, the in-place `add_from`, `sub_from`, `mul_from` and
-`scale_by`, `sum`, `max`, `mean` and `argmax` over all elements and
-`_along` an axis, `map`, `exp`, `log`, `tanh`, `sqrt` and `softmax`
+move it out and back). `+`, `-`, `*` and `/` are element by element,
+their shapes broadcast by NumPy's rule (`broadcast_shape`: matched from
+the last axis, each pair equal or one of them 1), and a mismatch panics
+with both shapes and the axes that differ; `t * k`, `k * t` and `t / k`
+scale by a `T`, and `matmul` is the product of a matrix by a matrix or
+a vector, which does not broadcast. The rest is what every array
+library has: `at` and `set` with an index per axis, `concat`, `stack`,
+the in-place `add_from`, `sub_from` and `mul_from`, which broadcast the
+right operand to the left one's shape and never grow it, and
+`scale_by`, `sum_to`, which sums a tensor back to a shape that
+broadcasts to its own, `sum`, `max`, `mean` and `argmax` over all
+elements and `_along` an axis, with `_along_keep` forms that keep the
+axis as 1, `map`, `exp`, `log`, `tanh`, `sqrt` and `softmax`
 computed in `f64`, `relu`, `to[U]()`, and formatting as NumPy prints.
 Its kernels are scalar, written once over `T`, but for `f32` and `f64`,
 whose `matmul`, `sum`, `max` and `softmax` along the last axis are in

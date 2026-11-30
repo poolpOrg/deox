@@ -150,7 +150,9 @@ func (g *Gen) cpuGroups(kr *checker.KernelRun, kinst *fnInst, dev, n, r string, 
 			tiles[i] = t
 		}
 	}
-	if !kr.Barriers {
+	// Asked now, every body checked: a kernel declared after the run
+	// had none when the run was.
+	if !checker.KernelBarriers(g.info, kr.Kernel) {
 		l := g.tmp("kl")
 		args := []string{fmt.Sprintf("%s * %d + %s", grp, size, l)}
 		for i := 1; i < len(ks.Params); i++ {
