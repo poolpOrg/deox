@@ -138,6 +138,9 @@ void dx_dump_tasks(void);
 
 #include "deox_core.h"
 
+/* The stack scrub's mark (deox_core.h): the thread's. */
+extern __thread uintptr_t dx_scrub_low;
+
 /* ------------------------------------------------------------------ */
 /* Tasks and the scheduler (SPEC §6.1, §6.2)                           */
 /*                                                                     */

@@ -101,7 +101,9 @@ func fxName(fn *types.Func) string {
 // under NAME+suffix, static whatever the entry is.
 func bodyHeader(header string, inst *fnInst, suffix string) string {
 	h := strings.Replace(header, " "+inst.name+"(", " "+inst.name+suffix+"(", 1)
-	if inst.external {
+	if inst.external && suffix != "_sb" {
+		// A scrubbed body is called directly from other units
+		// (scrub.go), as the entry is.
 		h = "static " + h
 	}
 	return h
@@ -111,7 +113,10 @@ func bodyHeader(header string, inst *fnInst, suffix string) string {
 // the check of the stack its chain needs when need is not 0, the push
 // of its effects when mask is not 0 or it is under @bound(n), the
 // check of its depth then, the call and the pop.
-func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker.Effect) string {
+//
+// With scrub, the entry also scrubs the stack the body used
+// (scrub.go).
+func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker.Effect, scrub bool) string {
 	var args []string
 	if inst.sig.Recv != nil {
 		args = append(args, "self")
@@ -121,6 +126,9 @@ func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker
 	}
 	call := fmt.Sprintf("%s%s(%s)", inst.name, suffix, strings.Join(args, ", "))
 	var sb strings.Builder
+	if scrub {
+		header = g.scrubEntryHeader(inst, header)
+	}
 	fmt.Fprintf(&sb, "%s {\n", header)
 	if need > 0 {
 		fmt.Fprintf(&sb, "\tDX_STACK_NEED(%d);\n", need)
@@ -135,6 +143,12 @@ func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker
 		fmt.Fprintf(&sb, "\tdx_fx_depth(%s, %dULL);\n", cString(fxName(inst.fn)), depth)
 	}
 	switch {
+	case scrub:
+		rt := g.resultCType(inst.sig)
+		if isNever(inst.sig.Result) {
+			rt = ""
+		}
+		scrubCall(&sb, inst.name+suffix, strings.Join(args, ", "), rt, leave)
 	case isNever(inst.sig.Result):
 		fmt.Fprintf(&sb, "\t%s;\n\t__builtin_unreachable();\n", call)
 	case g.resultCType(inst.sig) == "void":
@@ -160,5 +174,5 @@ func (g *Gen) writeBuiltin(inst *fnInst, body string) {
 	bh := bodyHeader(header, inst, "_fx")
 	fmt.Fprintf(&g.protos, "%s;\n", bh)
 	fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", bh, body)
-	g.funcs.WriteString(g.entryC(inst, header, "_fx", 0, mask))
+	g.funcs.WriteString(g.entryC(inst, header, "_fx", 0, mask, false))
 }

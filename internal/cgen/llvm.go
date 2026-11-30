@@ -620,15 +620,22 @@ func (l *llGen) toBridge(t types.Type, cT, v string) string {
 
 // bridgeFor returns the bridge of a C function instance: its name and
 // the IR argument types in order (aggregate result first, as a ptr).
+//
+// From a function that holds secrets, the bridge of one that does too
+// calls its NAME_sb, which does not scrub (scrub.go).
 func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet string) {
-	key := "inst:" + inst.name
+	callee := inst.name
+	if l.fn != nil && l.fn.scrub && l.g.scrubs(inst) {
+		callee += "_sb"
+	}
+	key := "inst:" + callee
 	if b, ok := l.bridges[key]; ok {
 		parts := strings.Split(b, "|")
 		return parts[0], strings.Split(parts[1], ","), parts[2]
 	}
 	sig := inst.sig
 	l.bridgeN++
-	name = fmt.Sprintf("dxb_%d_%s", l.bridgeN, inst.name)
+	name = fmt.Sprintf("dxb_%d_%s", l.bridgeN, callee)
 	var cParams, cArgs []string
 	irRet = "void"
 	if sig.Result != nil && !isUnit(sig.Result) && !isNeverT(sig.Result) {
@@ -665,7 +672,7 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 	for i, p := range sig.Params {
 		add(p, fmt.Sprintf("a%d", i))
 	}
-	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(cArgs, ", "))
+	call := fmt.Sprintf("%s(%s)", callee, strings.Join(cArgs, ", "))
 	if inst.fn != nil && inst.fn.Extern != "" {
 		// A C function runs on the thread's stack, through the wrapper
 		// of its pointer type (SPEC §6.1).
@@ -803,6 +810,7 @@ type llFn struct {
 	elemPtrs    map[string]bool // the pointers indexPtr made to a scalar element (tbaa)
 	leafNeed    int             // for a function that may go unchecked: its stack bound (leaf.go)
 	noPanic     bool            // reached from a @nopanic function: no check, no pad (nopanic.go)
+	scrub       bool            // holds secrets: marks the stack, behind a scrubbing entry (scrub.go)
 	attrs       string          // function attributes, after the parameters
 	entry       strings.Builder
 	body        strings.Builder
@@ -1018,6 +1026,12 @@ func (l *llGen) emitFunc(inst *fnInst) {
 		l.emit("unreachable")
 	}
 	l.block("start")
+	if l.g.scrubs(inst) {
+		fn.scrub = true
+		if l.g.scrubMarks(inst) {
+			l.scrubMark()
+		}
+	}
 	l.emit("@PUSH@")
 	l.pushScope()
 	bind := func(v *types.Var, p *types.Param, name string) {
@@ -1158,6 +1172,33 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	default:
 		body = call + ";"
 	}
+	scrub := l.g.scrubs(inst)
+	if scrub {
+		// The entry scrubs what the body used (scrub.go), and NAME_sb,
+		// the thunk as it would be without, is what a C function that
+		// holds secrets calls.
+		plain := body
+		if l.g.noPanicFn(inst.fn) {
+			plain = fmt.Sprintf("DX_STACK_NEED(%d); %s", l.g.noPanicNeed(inst.fn, inst.binds), plain)
+		}
+		sbHeader := bodyHeader(l.g.signatureC(inst), inst, "_sb")
+		fmt.Fprintf(&l.g.protos, "%s;\n", sbHeader)
+		fmt.Fprintf(&l.g.funcs, "%s { %s }\n", sbHeader, plain)
+		var sb strings.Builder
+		fn := "ll_" + inst.name
+		switch {
+		case hasAgg:
+			fmt.Fprintf(&sb, "%s r;\n", l.g.cType(sig.Result))
+			scrubCall(&sb, fn, strings.Join(append([]string{"&r"}, args...), ", "), "void", "\treturn r;\n")
+		case sig.Result != nil && isUnit(sig.Result):
+			scrubCall(&sb, fn, strings.Join(args, ", "), "void", fmt.Sprintf("\treturn (%s){0};\n", l.g.cType(sig.Result)))
+		case sig.Result != nil && isNeverT(sig.Result):
+			scrubCall(&sb, fn, strings.Join(args, ", "), "", "")
+		default:
+			scrubCall(&sb, fn, strings.Join(args, ", "), irRet, "")
+		}
+		body = "\n" + sb.String()
+	}
 	if l.g.noPanicFn(inst.fn) {
 		// The entry of a @nopanic body checks its bound (nopanic.go).
 		body = fmt.Sprintf("DX_STACK_NEED(%d); %s", l.g.noPanicNeed(inst.fn, inst.binds), body)
@@ -1169,7 +1210,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	// and a panic's trace would lose the function's name.
 	def := fmt.Sprintf("__attribute__((noinline)) %s { %s }\n", l.g.signatureC(inst), body)
 	l.g.funcs.WriteString(def)
-	if l.leaves[inst.fn] {
+	if l.leaves[inst.fn] && !scrub {
 		if l.thunks == nil {
 			l.thunks = map[string][2]string{}
 		}
@@ -4303,7 +4344,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	rt := sig.Result
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)
-	if l.g.llEligible(fn) {
+	if l.g.llEligible(fn) && !l.scrubEntry(inst) {
 		// A direct call in IR.
 		np := l.noPanicCall(fn)
 		if hasResult && !l.isScalar(rt) {

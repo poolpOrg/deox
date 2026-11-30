@@ -2097,6 +2097,13 @@ the rules constant-time code is written by (docs/secrets.md):
   received, and its buffer when it is freed. A scalar secret, a
   parameter and a value a panic leaves behind are not wiped: a panic
   ends the process (§7.6), and the wipes are not the panic handler's.
+- The stack a function that holds a secret used is zeroed when it
+  returns to a caller that holds none: the frames of that call, and
+  those of every function it called that holds secrets, with the
+  registers a call may clobber. A function holds a secret when its
+  receiver, a parameter, its result, a local or a value it computes
+  has a type that holds one. A call between two such functions is
+  not scrubbed; the caller's own return is.
 
 Implementation status: the type, its rules and the masks are in, in
 both backends, and every mask a comparison makes passes a value

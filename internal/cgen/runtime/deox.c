@@ -2176,6 +2176,22 @@ __attribute__((noinline)) dx_size dx_stack_remaining(void) {
 	return sp > low ? sp - low : 0;
 }
 
+/* The stack scrub's floor (deox_core.h): the bottom of the task's
+ * stack, or of the borrowed one, with a page above it for the frames
+ * of the scrub itself. */
+uintptr_t dx_scrub_floor(uintptr_t sp) {
+	dx_worker *w = dx_worker_now();
+	dx_task *t = w == NULL ? NULL : w->current;
+	uintptr_t low = sp & ~dx_stack_mask;
+	if (t != NULL && sp - (uintptr_t)t->stack < t->stack_size) low = (uintptr_t)t->stack;
+	return low + 4096;
+}
+
+/* The mark is the thread's, read afresh on every call: a task that
+ * moved is seen where it is. */
+__thread uintptr_t dx_scrub_low;
+__attribute__((noinline)) uintptr_t *dx_scrub_slot(void) { return &dx_scrub_low; }
+
 /* Room left below a stack pointer before switching: the frames of the
  * switching functions themselves plus the ABI's red zone. */
 #ifdef DX_ASAN

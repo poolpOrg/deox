@@ -992,3 +992,38 @@ void dx_arena_release(dx_arena *a) {
 }
 
 size_t dx_arena_used(const dx_arena *a) { return a->used; }
+
+/* ------------------------------------------------------------------ */
+/* The stack scrub (deox_core.h, docs/secrets.md)                      */
+
+/* Zeroes the stack from this frame down to low: an array as deep as
+ * that, under which the wipe's own frame lies. */
+__attribute__((noinline)) static void dx_scrub_below(uintptr_t low) {
+	uintptr_t sp = DX_SP();
+	if (low >= sp) return;
+	dx_size n = sp - low;
+	unsigned char *p = __builtin_alloca(n);
+	dx_rt_wipe(p, n);
+	__asm__ __volatile__("" : : "r"(p) : "memory");
+}
+
+__attribute__((noinline)) void dx_scrub_leave(uintptr_t outer) {
+	uintptr_t sp = DX_SP();
+	uintptr_t *slot = dx_scrub_slot();
+	uintptr_t low = *slot;
+	uintptr_t floor = dx_scrub_floor(sp);
+	if (low >= sp || low < floor || sp - low > ((uintptr_t)1 << 30)) {
+		/* Not a mark of this stack: the task moved to another thread
+		 * on the way. */
+		low = sp - floor > DX_SCRUB_FALLBACK ? sp - DX_SCRUB_FALLBACK : floor;
+	}
+	*slot = outer < low ? outer : low;
+	low = low - floor > DX_SCRUB_SLACK ? low - DX_SCRUB_SLACK : floor;
+	dx_scrub_below(low);
+}
+
+/* Nothing, and then every register a call may clobber zeroed on the way
+ * out, where the compiler can be told to. */
+__attribute__((noinline)) DX_ZERO_REGS void dx_scrub_regs(void) {
+	__asm__ __volatile__("");
+}
