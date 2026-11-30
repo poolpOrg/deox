@@ -419,8 +419,33 @@ in a 512-bit kernel. The work, in order:
   On a CPU with AVX-512 and VAES, it also runs `aes`'s `memcheck_modes`
   over a copy of std whose `ctr512` stores at an address made from a
   round-key byte, which must be reported. Without the early pass, it is
-  not. The test runs when `DEOX_CT_MSAN` is set, until step 3 gives it
-  a job and a clang known to run it.
+  not. The test runs when `DEOX_CT_MSAN` is set.
+
+**In CI** (step 3 of #561). The `ct-msan` job of ci.yml runs
+`TestCtMsan` with clang 18, the `ubuntu-24.04` image's, on every pull
+request and every push to main, beside `TestCtValgrind`. A probe of
+the runner found an AMD EPYC 7763: AES-NI, PCLMULQDQ, AVX2, VAES and
+VPCLMULQDQ, and no AVX-512. So, plainly:
+
+- CI's runners check the 256-bit kernels on the real CPU: `ctr256`,
+  `ctrle256` and `ghash256` of `aesgcm_hw`, ChaCha20's `blocks8` and
+  Poly1305's `poly4`. The `memcheck_` tests reach them: `chacha20`'s
+  now goes to 600 and 1100 bytes, and `poly1305`'s and
+  `chacha20poly1305`'s to 1100, which reach the 16-block kernels on a
+  machine with AVX-512 too. Valgrind runs none of the VAES ones. The
+  self-check that must fire there is a leak planted in `ctr256` by a
+  round key (`TestCtMsan/planted256`).
+- CI's runners do not run the 512-bit kernels: `ctr512`, `seal512`,
+  `ghash512` and `ctrle512`, `blocks16` and `poly8`. Those are checked
+  by `@ct_test`, by review, and by anyone who runs
+  `DEOX_CT_MSAN=1 go test ./internal/testrun -run TestCtMsan` on a
+  machine with AVX-512, where `TestCtMsan/planted` must fire. The job
+  allows that plant's skip only on a CPU without AVX-512.
+
+That gap is open. Closing it in CI takes a self-hosted runner with
+AVX-512, Intel's SDE (an emulator, and a download) under the tests,
+or the taint pass over the IR, which needs no particular CPU. Which
+one is the author's call.
 
 If the runners lack AVX-512, the 512-bit kernels need a machine that
 has it (a self-hosted runner, the author's call) or the IR taint pass,

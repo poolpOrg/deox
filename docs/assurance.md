@@ -467,6 +467,10 @@ Each step is one pull request, with its tests:
    the same marks as its own, on the real CPU (docs/secrets.md, "The
    wide kernels on the real CPU"). Against the alternative below, the
    C library needed no instrumenting: its interceptors were enough.
+   CI's `ct-msan` job runs it. Its runners have VAES and no AVX-512, so
+   they check the 256-bit kernels. The 512-bit ones are checked by
+   `@ct_test`, by review, and by `TestCtMsan` on a machine with
+   AVX-512.
 
    The checker's rule for internal imports compared a package's
    absolute directory with a relative root and refused every internal
