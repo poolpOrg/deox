@@ -32,6 +32,7 @@
 
 import "math"
 import "math/random"
+import "linalg/blas"
 
 /// An n-dimensional array of numbers of type T.
 pub struct Tensor[T: numeric] {
@@ -460,7 +461,11 @@ pub fn (a: Tensor[T]) add_rows(b: Tensor[T]) -> Tensor[T] {
 /// of its k products in order; for f32 and f64, in vector lanes, with
 /// fma, in the order kernels.dx gives, the same on every target; for
 /// f16 and bf16, the f32 product of the operands widened, each element
-/// rounded back once. Panics when the shapes do not multiply.
+/// rounded back once. Panics when the shapes do not multiply. In a
+/// build with -with blas, an f32 or f64 product of m k n of 64**3 or
+/// more is BLAS's gemm or gemv, whose sums are in BLAS's order, which
+/// differs in the last places from one library or processor to the
+/// next (docs/numerics.md).
 ///
 /// Example:
 ///     let a = tensor.from[int]([1, 2, 3, 4], [2, 2])
@@ -474,9 +479,16 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
     let mut dims = List[size]()
     dims.push(m)
     if b.dims.len() == 2 { dims.push(n) }
+    let on_blas = blas.linked() && m * k * n >= blas_from
     match type T {
-        f32  => return Tensor[T]{ dims: dims, elems: matmul_f32(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
-        f64  => return Tensor[T]{ dims: dims, elems: matmul_f64(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
+        f32  => {
+            if on_blas { return Tensor[T]{ dims: dims, elems: matmul_blas_f32(a.elems[..], b.elems[..], m, k, n) } }
+            return Tensor[T]{ dims: dims, elems: matmul_f32(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
+        }
+        f64  => {
+            if on_blas { return Tensor[T]{ dims: dims, elems: matmul_blas_f64(a.elems[..], b.elems[..], m, k, n) } }
+            return Tensor[T]{ dims: dims, elems: matmul_f64(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
+        }
         f16  => {
             let c = matmul_f32(widen_f16(a.elems[..])[..], widen_f16(b.elems[..])[..], m, k, n, b.dims.len() == 1)
             return Tensor[T]{ dims: dims, elems: narrow_f16(c[..]) }
@@ -487,6 +499,40 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
         }
         _    => return Tensor[T]{ dims: dims, elems: matmul_any(a.elems[..], b.elems[..], m, k, n) }
     }
+}
+
+// The size of product, m k n, from which a build with -with blas calls
+// BLAS: below it the call and the copies cost more than they save.
+let blas_from: size = 64 * 64 * 64
+
+// The product on BLAS, a by b row-major, b a matrix or a vector: dgemm
+// with n = 1 is a's rows dotted with b, which is gemv's answer.
+fn matmul_blas_f64(a: []f64, b: []f64, m: size, k: size, n: size) -> List[f64] {
+    let mut ad = List[f64].with_capacity(a.len())
+    for x in a { ad.push(x) }
+    let mut bd = List[f64].with_capacity(b.len())
+    for x in b { bd.push(x) }
+    let mut c = List[f64].filled(m * n, 0.0)
+    if n == 1 {
+        blas.dgemv(false, m, k, 1.0, &ad[..], &bd[..], 0.0, &c[..])
+    } else {
+        blas.dgemm(false, false, m, n, k, 1.0, &ad[..], k, &bd[..], n, 0.0, &c[..], n)
+    }
+    return c
+}
+
+fn matmul_blas_f32(a: []f32, b: []f32, m: size, k: size, n: size) -> List[f32] {
+    let mut ad = List[f32].with_capacity(a.len())
+    for x in a { ad.push(x) }
+    let mut bd = List[f32].with_capacity(b.len())
+    for x in b { bd.push(x) }
+    let mut c = List[f32].filled(m * n, 0.0)
+    if n == 1 {
+        blas.sgemv(false, m, k, 1.0, &ad[..], &bd[..], 0.0, &c[..])
+    } else {
+        blas.sgemm(false, false, m, n, k, 1.0, &ad[..], k, &bd[..], n, 0.0, &c[..], n)
+    }
+    return c
 }
 
 // The product written once over T, scalar, each element's k products

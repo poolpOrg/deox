@@ -1,0 +1,5 @@
+@build(with("blas") && os != "darwin")
+
+// OpenBLAS holds BLAS, CBLAS and LAPACK in one library: on Debian and
+// Ubuntu, libopenblas-dev.
+link "openblas"

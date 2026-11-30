@@ -1,0 +1,234 @@
+// std/linalg on known matrices. Each test runs in both builds, the
+// deoxlang one and -with blas, and holds the answer within the error
+// bound of the operation, which both meet.
+import "math"
+import "math/complex"
+import "tensor"
+
+let three: size = 3
+let n8: size = 8
+
+fn mat(rows: size, cols: size, f: fn(size, size) -> f64) -> tensor.Tensor[f64] {
+    let mut xs = List[f64].with_capacity(rows * cols)
+    for i in 0..rows {
+        for j in 0..cols { xs.push(f(i, j)) }
+    }
+    return tensor.from_list(xs, [rows, cols][..])
+}
+
+// Entries spread over [-1, 1] by a function of i and j that does not
+// separate into one of i and one of j, so that the matrix has full
+// rank: sin(7i + 3j) would have rank 2.
+fn spread(i: size, j: size) -> f64 {
+    return math.sin(((i + 1) * (j + 2) * (i + j + 3)) as f64)
+}
+
+fn near(got: f64, want: f64, tol: f64, what: string) {
+    assert(math.abs(got - want) <= tol, f"{what}: {got}, want {want} within {tol}")
+}
+
+fn naive(ta: bool, tb: bool, a: tensor.Tensor[f64], b: tensor.Tensor[f64], m: size, k: size, n: size) -> List[f64] {
+    let mut out = List[f64].filled(m * n, 0.0)
+    for i in 0..m {
+        for j in 0..n {
+            let mut s = 0.0
+            for p in 0..k {
+                let x = if ta { a.at([p, i][..]) } else { a.at([i, p][..]) }
+                let y = if tb { b.at([j, p][..]) } else { b.at([p, j][..]) }
+                s = s + x * y
+            }
+            out[i * n + j] = s
+        }
+    }
+    return out
+}
+
+@test fn gemm_against_the_definition() {
+    let m: size = 5
+    let k: size = 7
+    let n: size = 4
+    let eps = 2.220446049250313e-16
+    for ta in [false, true] {
+        for tb in [false, true] {
+            let a = if ta { mat(k, m, spread) } else { mat(m, k, spread) }
+            let b = if tb { mat(n, k, spread) } else { mat(k, n, spread) }
+            let c = mat(m, n, spread)
+            let got = gemm_t(ta, tb, 2.0, a, b, 0.5, c)
+            let want = naive(ta, tb, a, b, m, k, n)
+            for i in 0..m {
+                for j in 0..n {
+                    // n eps |A| |B|, with entries at most 1.
+                    near(got.at([i, j][..]), 2.0 * want[i * n + j] + 0.5 * c.at([i, j][..]), 4.0 * k as f64 * eps,
+                         f"gemm_t({ta}, {tb})[{i}, {j}]")
+                }
+            }
+        }
+    }
+    let af = tensor.from[f32]([1.0, 2.0, 3.0, 4.0][..], [2, 2][..])
+    let cf = gemm(1.0 as f32, af, af, 0.0 as f32, tensor.zeros[f32]([2, 2][..]))
+    assert(cf.at([0, 0][..]) == 7.0 && cf.at([1, 1][..]) == 22.0, "f32 gemm")
+    let ai = tensor.from[int]([1, 2, 3, 4][..], [2, 2][..])
+    let ci = gemm(2, ai, ai, 1, ai)
+    assert(ci.at([0, 1][..]) == 22, f"int gemm: {ci.at([0, 1][..])}")
+}
+
+@test fn gemv_against_the_definition() {
+    let a = mat(3, 4, spread)
+    let x = tensor.from[f64]([1.0, -1.0, 0.5, 2.0][..], [4][..])
+    let y = tensor.from[f64]([1.0, 1.0, 1.0][..], [3][..])
+    let got = gemv(1.5, a, x, -1.0, y)
+    for i in 0..three {
+        let mut s = 0.0
+        for j in 0..4 { s = s + a.at([i, j as size][..]) * x.at([j as size][..]) }
+        near(got.at([i][..]), 1.5 * s - 1.0, 1e-14, f"gemv[{i}]")
+    }
+}
+
+// The Hilbert matrix, 1 / (i + j + 1): ill conditioned, about 1.5e7 at 6.
+fn hilbert(i: size, j: size) -> f64 {
+    return 1.0 / (i + j + 1) as f64
+}
+
+@test fn solve_a_hilbert_system() {
+    let n: size = 6
+    let h = mat(n, n, hilbert)
+    // b = H (1, ..., 1), so x is all ones, to cond(H) eps.
+    let mut b = List[f64].filled(n, 0.0)
+    for i in 0..n {
+        for j in 0..n { b[i] = b[i] + hilbert(i, j) }
+    }
+    let x = solve(h, tensor.from_list(b, [n][..])) or panic("singular")
+    for i in 0..n { near(x.at([i][..]), 1.0, 1e-8, f"x[{i}]") }
+    // Two right-hand sides, as columns: the ones and twice them.
+    let mut b2 = List[f64].filled(2 * n, 0.0)
+    for i in 0..n {
+        for j in 0..n {
+            b2[i * 2] = b2[i * 2] + hilbert(i, j)
+            b2[i * 2 + 1] = b2[i * 2 + 1] + 2.0 * hilbert(i, j)
+        }
+    }
+    let f = lu(h) or panic("singular")
+    let x2 = f.solve(tensor.from_list(b2, [n, 2][..]))
+    for i in 0..n {
+        near(x2.at([i, 0][..]), 1.0, 1e-8, f"x2[{i}, 0]")
+        near(x2.at([i, 1][..]), 2.0, 1e-8, f"x2[{i}, 1]")
+    }
+}
+
+@test fn a_singular_matrix_says_its_pivot() {
+    let s = tensor.from[f64]([1.0, 2.0, 2.0, 4.0][..], [2, 2][..])
+    match solve(s, tensor.from[f64]([1.0, 1.0][..], [2][..])) {
+        Err(Error.Singular(p)) => assert(p == 1, f"pivot {p}")
+        _ => panic("want Singular")
+    }
+    match lu(s) {
+        Err(e) => assert(e.message() == "linalg: the matrix is singular: pivot 1 is zero", e.message())
+        _ => panic("want Singular")
+    }
+}
+
+// The second difference, 2 on the diagonal and -1 beside it: its
+// eigenvalues are 2 - 2 cos(k pi / (n + 1)), k from 1 to n.
+fn second_difference(i: size, j: size) -> f64 {
+    if i == j { return 2.0 }
+    if i + 1 == j || j + 1 == i { return -1.0 }
+    return 0.0
+}
+
+@test fn eigh_of_the_second_difference() {
+    let a = mat(n8, n8, second_difference)
+    let e = eigh(a) or panic("eigh")
+    for k in 0..n8 {
+        let want = 2.0 - 2.0 * math.cos((k + 1) as f64 * math.pi / 9.0)
+        near(e.values.at([k][..]), want, 1e-13, f"eigenvalue {k}")
+    }
+    // A v = lambda v, and the vectors orthonormal.
+    for k in 0..n8 {
+        for i in 0..n8 {
+            let mut av = 0.0
+            for j in 0..n8 { av = av + a.at([i, j][..]) * e.vectors.at([j, k][..]) }
+            near(av, e.values.at([k][..]) * e.vectors.at([i, k][..]), 1e-13, f"(A v{k})[{i}]")
+        }
+        for l in 0..n8 {
+            let mut dot = 0.0
+            for i in 0..n8 { dot = dot + e.vectors.at([i, k][..]) * e.vectors.at([i, l][..]) }
+            near(dot, if k == l { 1.0 } else { 0.0 }, 1e-13, f"v{k} . v{l}")
+        }
+    }
+}
+
+// The residual |A v - lambda v| of each eigenpair, which a complex
+// factor of v does not change.
+fn residuals(a: tensor.Tensor[f64], e: Eig, tol: f64, what: string) {
+    let n = a.shape()[0]
+    for k in 0..n {
+        let v = e.vector(k)
+        let lam = e.values[k]
+        let mut len = 0.0
+        for i in 0..n { len = len + v[i].re * v[i].re + v[i].im * v[i].im }
+        near(len, 1.0, 1e-12, f"{what}: |v{k}|")
+        for i in 0..n {
+            let mut av = complex.of(0.0, 0.0)
+            for j in 0..n { av = av + v[j] * complex.of(a.at([i, j][..]), 0.0) }
+            let lv = lam * v[i]
+            near(av.re, lv.re, tol, f"{what}: Re (A v{k})[{i}]")
+            near(av.im, lv.im, tol, f"{what}: Im (A v{k})[{i}]")
+        }
+    }
+}
+
+@test fn eig_of_a_rotation_and_a_companion() {
+    // A rotation by 90 degrees: i and -i, the positive first.
+    let r = tensor.from[f64]([0.0, -1.0, 1.0, 0.0][..], [2, 2][..])
+    let er = eig(r) or panic("eig")
+    near(er.values[0].re, 0.0, 1e-15, "Re lambda 0")
+    near(er.values[0].im, 1.0, 1e-15, "Im lambda 0")
+    near(er.values[1].im, -1.0, 1e-15, "Im lambda 1")
+    residuals(r, er, 1e-14, "rotation")
+    // The companion of (x - 1)(x - 2)(x - 3) = x**3 - 6x**2 + 11x - 6.
+    let c = tensor.from[f64]([6.0, -11.0, 6.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0][..], [3, 3][..])
+    let ec = eig(c) or panic("eig")
+    let mut found = [false, false, false]
+    for k in 0..three {
+        near(ec.values[k].im, 0.0, 1e-12, f"Im lambda {k}")
+        for root in 0..three {
+            if math.abs(ec.values[k].re - (root + 1) as f64) < 1e-10 { found[root] = true }
+        }
+    }
+    assert(found[0] && found[1] && found[2], "the roots 1, 2 and 3")
+    residuals(c, ec, 1e-12, "companion")
+}
+
+@test fn eig_of_a_general_matrix() {
+    // Entries without structure: real eigenvalues and complex pairs.
+    let n: size = 7
+    let a = mat(n, n, spread)
+    let e = eig(a) or panic("eig")
+    residuals(a, e, 1e-12, "spread")
+    let mut pairs = 0
+    for k in 0..n {
+        if e.values[k].im > 0.0 {
+            pairs += 1
+            near(e.values[k + 1].re, e.values[k].re, 0.0, "a pair's real parts")
+            near(e.values[k + 1].im, 0.0 - e.values[k].im, 0.0, "a pair's imaginary parts")
+        }
+    }
+    assert(pairs > 0, "the matrix has a complex pair")
+    // The sum of the eigenvalues is the trace.
+    let mut sum = 0.0
+    let mut trace = 0.0
+    for k in 0..n {
+        sum = sum + e.values[k].re
+        trace = trace + a.at([k, k][..])
+    }
+    near(sum, trace, 1e-12, "the trace")
+}
+
+@test fn shapes_are_checked() {
+    let three_by_two = mat(3, 2, spread)
+    let e = eigh(tensor.zeros[f64]([0, 0][..])) or panic("an empty matrix")
+    assert(e.values.len() == 0, "no eigenvalues")
+    let ee = eig(tensor.zeros[f64]([0, 0][..])) or panic("an empty matrix")
+    assert(ee.values.len() == 0, "no eigenvalues")
+    assert(three_by_two.rank() == 2, "a matrix")
+}

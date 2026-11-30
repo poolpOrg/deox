@@ -1,0 +1,48 @@
+@build(with("blas"))
+
+// In a build with -with blas: a product of 64**3 or more is BLAS's, and
+// agrees with the vector kernels within the error bound of a product,
+// k eps |A| |B|.
+import "math"
+
+@test fn a_large_product_is_blas_and_agrees() {
+    let m: size = 70
+    let k: size = 64
+    let n: size = 66
+    let mut xs = List[f64]()
+    for i in 0..m * k { xs.push(math.sin(i as f64 * 0.37)) }
+    let mut ys = List[f64]()
+    for i in 0..k * n { ys.push(math.cos(i as f64 * 0.11)) }
+    let a = from(xs[..], [m, k][..])
+    let b = from(ys[..], [k, n][..])
+    let got = a.matmul(b)
+    let want = matmul_f64(xs[..], ys[..], m, k, n, false)
+    let eps = 2.220446049250313e-16
+    let mut differ = 0
+    for i in 0..m * n {
+        let d = math.abs(got.data()[i] - want[i])
+        assert(d <= k as f64 * eps, f"element {i}: {got.data()[i]} and {want[i]}")
+        if d != 0.0 { differ += 1 }
+    }
+    // BLAS sums in its own order, so some last bits differ from the
+    // kernels': the product was BLAS's, not the kernels' below.
+    assert(differ > 0, "every element has the kernels' bits: was BLAS called?")
+    // A matrix by a vector, on gemv.
+    let v = from(ys[0..k], [k][..])
+    let gv = from(xs[..], [m, k][..]).matmul(v)
+    let wv = matmul_f64(xs[..], ys[0..k], m, k, 1, true)
+    for i in 0..m { assert(math.abs(gv.data()[i] - wv[i]) <= k as f64 * eps, f"gemv element {i}") }
+    // f32 too.
+    let af = a.to[f32]()
+    let bf = b.to[f32]()
+    let gf = af.matmul(bf)
+    let wf = matmul_f32(af.data(), bf.data(), m, k, n, false)
+    for i in 0..m * n { assert(math.abs((gf.data()[i] - wf[i]) as f64) <= k as f64 * 1.2e-7, f"f32 element {i}") }
+}
+
+@test fn a_small_product_keeps_the_kernels_bits() {
+    let a = from[f64]([1.5, 2.25, 3.125, 4.0][..], [2, 2][..])
+    let got = a.matmul(a)
+    let want = matmul_f64(a.data(), a.data(), 2, 2, 2, false)
+    for i in 0..4 { assert(got.data()[i as size] == want[i as size], "below 64**3, the kernels") }
+}
