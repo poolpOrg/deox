@@ -216,13 +216,92 @@ def gf_case(p):
     return case
 
 
+def small_poly(r, maxdeg):
+    """A polynomial of degree 1 to maxdeg with coefficients from -9 to 9
+    and a nonzero leading one, its coefficients from the constant term
+    up."""
+    n = 1 + r.below(maxdeg)
+    cs = [int(r.below(19)) - 9 for _ in range(n)]
+    cs.append(1 + r.below(5))
+    return cs
+
+
+def by_order(fs):
+    """Factors in poly's order: by degree, then by the coefficients from
+    the highest down."""
+    return sorted(fs, key=lambda fe: (len(fe[0]), list(reversed(fe[0]))))
+
+
+def fzz_case(r):
+    """A product of one to three small factors, with multiplicities, times
+    a content: SymPy's factor_list."""
+    f = Poly(1, X, domain=ZZ)
+    for _ in range(1 + r.below(3)):
+        f = f * zz(small_poly(r, 4)) ** (1 + r.below(2))
+    c = int(r.below(7)) - 3
+    if c == 0:
+        c = 1
+    f = f * c
+    cont, fs = f.factor_list()
+    fs = by_order([([int(c) for c in low_first(g)], k) for g, k in fs])
+    t = lambda cs: text(cs, str)
+    return '%s | %d | %s' % (t([int(c) for c in low_first(f)]), int(cont), ' '.join('(%s)^%d' % (t(g), k) for g, k in fs))
+
+
+def fgf_case(p):
+    def case(r):
+        cs = draw_coeffs(r, 10, gf_coeff(p))
+        f = Poly(list(reversed(cs)) or [0], X, modulus=p)
+        t = lambda c: text(c, str)
+        if f.degree() < 1:
+            return '%s | %s |' % (t([int(c) % p for c in low_first(f)]), str(int(f.LC()) % p if not f.is_zero else 0))
+        lc, fs = f.factor_list()
+        fs = by_order([([int(c) % p for c in low_first(g)], k) for g, k in fs])
+        return '%s | %d | %s' % (t([int(c) % p for c in low_first(f)]), int(lc) % p, ' '.join('(%s)^%d' % (t(g), k) for g, k in fs))
+    return case
+
+
+def roots_case(r):
+    """The rational roots of a product of small factors, and how many
+    distinct real roots it has."""
+    f = Poly(1, X, domain=ZZ)
+    for _ in range(1 + r.below(3)):
+        f = f * zz(small_poly(r, 3)) ** (1 + r.below(2))
+    rs = sorted(sympy.roots(f, filter='Q').keys())
+    count = len(set(f.real_roots()))
+    return '%s | %s | %d' % (text([int(c) for c in low_first(f)], str), ' '.join(frac_text(Fraction(int(q.p), int(q.q))) for q in rs), count)
+
+
 KINDS = [
     ('zz', 0x5541, 400, zz_case),
     ('qq', 0x5542, 400, qq_case),
     ('gf2', 0x5543, 200, gf_case(2)),
     ('gf7', 0x5544, 200, gf_case(7)),
     ('gfbig', 0x5545, 200, gf_case(1000000007)),
+    ('fzz', 0x5546, 200, fzz_case),
+    ('fgf2', 0x5547, 200, fgf_case(2)),
+    ('fgf3', 0x5548, 200, fgf_case(3)),
+    ('fgf7', 0x5549, 200, fgf_case(7)),
+    ('fgfbig', 0x554a, 100, fgf_case(1000000007)),
+    ('roots', 0x554b, 200, roots_case),
 ]
+
+# Polynomials whose real roots are hard to tell apart or many, written
+# out with SymPy's real roots to 30 digits.
+def hard_roots():
+    out = []
+    w = Poly(sympy.prod([X - i for i in range(1, 11)]), X)
+    out.append(('Wilkinson of degree 10', w))
+    out.append(('Mignotte, two roots 3e-8 apart', Poly(X**7 - 2 * (50 * X - 1)**2, X)))
+    out.append(('Chebyshev T8', Poly(sympy.chebyshevt(8, X), X)))
+    out.append(('x^5 - x - 1', Poly(X**5 - X - 1, X)))
+    out.append(('(x^2 - 2)(x^2 - 3)', Poly((X**2 - 2) * (X**2 - 3), X)))
+    out.append(('a double root and its neighbour', Poly((X - 1)**2 * (X - Rational_(10001, 10000)), X)))
+    return out
+
+
+def Rational_(a, b):
+    return sympy.Rational(a, b)
 
 
 def main():
@@ -235,6 +314,21 @@ def main():
     out.write('//     python scripts/poly_vectors.py > std/math/poly/vectors_test.dx\n//\n')
     out.write('// agrees_test.dx draws the same polynomials and compares the checksum\n')
     out.write('// of each block of %d cases of each kind.\n' % BLOCK)
+    out.write('\n// Polynomials with hard real roots: a name, the coefficients from the\n')
+    out.write('// constant term up, and SymPy\'s real roots to 30 digits.\n')
+    hs = hard_roots()
+    out.write('let hard_roots: [%d]string = [\n' % len(hs))
+    for name, f in hs:
+        cs = [Fraction(int(c.p), int(c.q)) for c in low_first(f)]
+        rs = sorted(set(sympy.re(z) for z in f.nroots(n=30, maxsteps=200) if abs(sympy.im(z)) < 1e-20))
+        texts = []
+        for v in rs:
+            t = sympy.Float(v, 30).__format__('.28e')
+            # A multiple root comes once per copy, equal to 25 digits.
+            if not texts or texts[-1][:22] != t[:22]:
+                texts.append(t)
+        out.write('    "%s | %s | %s",\n' % (name, ' '.join(frac_text(c) for c in cs), ' '.join(texts)))
+    out.write(']\n')
     for name, seed, count, draw in KINDS:
         r = Rng(seed)
         sums = []

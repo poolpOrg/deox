@@ -1,0 +1,111 @@
+// Roots: the rational roots, and the real roots isolated exactly and
+// refined to any width, by Descartes' rule of signs with bisection.
+
+import "math/bigint"
+import "math/rational"
+
+/// The distinct rational roots of f, in increasing order: the roots of
+/// its factors of degree one over the rationals. A zero f panics.
+pub fn rational_roots(f: Poly[rational.Rational]) -> List[rational.Rational] {
+    if f.is_zero() { panic("poly: the roots of the zero polynomial are every number") }
+    let mut out = List[rational.Rational]()
+    let (_, fs) = factor_q(f)
+    for (g, _) in fs {
+        if g.degree() == 1 { out.push(-g.coeff(0)) }
+    }
+    out.sort(fn(a, b) { return a < b })
+    return out
+}
+
+fn q(n: int) -> rational.Rational { return rational.from_int(n) }
+
+/// The square-free part of f, with integer coefficients: the same roots,
+/// each simple.
+fn simple(f: Poly[rational.Rational]) -> Poly[bigint.Int] {
+    let (_, parts) = square_free_int(from_q(f))
+    let mut h = Poly[bigint.Int].one()
+    for (g, _) in parts { h = h.mul(g) }
+    return h
+}
+
+fn eval_q(h: Poly[bigint.Int], x: rational.Rational) -> rational.Rational {
+    return to_q(h).eval(x)
+}
+
+/// The number of sign changes in the coefficients of (1 + x)^n h((a + b
+/// x) / (1 + x)), which bounds, and when 0 or 1 is, the number of roots
+/// of h in the open interval (a, b): Descartes' rule after the Möbius
+/// map from (0, ∞) to (a, b).
+fn descartes(h: Poly[bigint.Int], a: rational.Rational, b: rational.Rational) -> int {
+    let n = h.degree()
+    let lin = constant(a).add(x[rational.Rational]().scale(b))
+    let one_x = constant(q(1)).add(x[rational.Rational]())
+    let mut t = Poly[rational.Rational].zero()
+    for i in 0..(n + 1) {
+        let c = rational.from_bigint(h.coeff(i as size))
+        if c.is_zero() { continue }
+        t = t.add(lin.pow(i as u64).mul(one_x.pow((n - i) as u64)).scale(c))
+    }
+    let mut changes = 0
+    let mut last = 0
+    for c in t.cs {
+        let s = c.sign()
+        if s == 0 { continue }
+        if last != 0 && s != last { changes += 1 }
+        last = s
+    }
+    return changes
+}
+
+/// An isolating interval for each distinct real root of f, in increasing
+/// order: (lo, hi) with lo below hi holds exactly one root, inside, and
+/// (r, r) is the root r itself. Bisection from Cauchy's bound with
+/// Descartes' rule of signs, so every endpoint is exact. A zero f panics.
+pub fn real_roots(f: Poly[rational.Rational]) -> List[(rational.Rational, rational.Rational)] {
+    if f.is_zero() { panic("poly: the roots of the zero polynomial are every number") }
+    let mut out = List[(rational.Rational, rational.Rational)]()
+    if f.degree() < 1 { return out }
+    let h = simple(f)
+    // Cauchy: every root is below 1 + max |a_i / a_n| in magnitude.
+    let mut m = q(0)
+    let ln = rational.from_bigint(h.lead().abs())
+    for c in h.cs {
+        let r = rational.from_bigint(c.abs()) / ln
+        if r > m { m = r }
+    }
+    let bound = m + q(1)
+    let mut work = List[(rational.Rational, rational.Rational)]()
+    work.push((-bound, bound.copy()))
+    while work.len() > 0 {
+        let (a, b) = work.pop() or panic("unreachable")
+        let v = descartes(h, a, b)
+        if v == 0 { continue }
+        if v == 1 {
+            out.push((a, b))
+            continue
+        }
+        let mid = (a + b) / q(2)
+        if eval_q(h, mid).is_zero() { out.push((mid.copy(), mid.copy())) }
+        work.push((a, mid.copy()))
+        work.push((mid, b))
+    }
+    out.sort(fn(x, y) { return x.0 < y.0 })
+    return out
+}
+
+/// The interval iv of real_roots, for the same f, narrowed by bisection
+/// until it is at most eps wide: the root is known to that width,
+/// exactly. A root met at a midpoint gives (r, r). eps must be above
+/// zero.
+pub fn refine(f: Poly[rational.Rational], iv: (rational.Rational, rational.Rational), eps: rational.Rational) -> (rational.Rational, rational.Rational) {
+    if eps.sign() <= 0 { panic(f"poly: refine needs a width above zero, not {eps}") }
+    let h = simple(f)
+    let mut a = iv.0.copy()
+    let mut b = iv.1.copy()
+    while b - a > eps {
+        let mid = (a + b) / q(2)
+        if eval_q(h, mid).is_zero() { return (mid.copy(), mid) }
+        if descartes(h, a, mid) == 1 { b = mid } else { a = mid }
+    }
+    return (a, b)
+}
