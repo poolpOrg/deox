@@ -3,6 +3,8 @@
 Status: a sketch (#474). Step 1 of "How it would be built" is this
 file; the other steps are not started.
 
+Issue: [#474](https://github.com/poolpOrg/deox/issues/474).
+
 The sketch is for a lexer, a parser and a formatter written in deox.
 They are checked against the Go front end over every `.dx` file in the
 repository, as conformance tests of each other. This is not

@@ -7,6 +7,8 @@ and write, which part of YAML that is and why, where an error points,
 and how `@tag("toml", ...)` and `@tag("yaml", ...)` name a struct's
 fields, before either is written.
 
+Issue: [#458](https://github.com/poolpOrg/deox/issues/458).
+
 ## Why
 
 The site's sysadmin section says it plainly: "Or you need YAML or

@@ -8,6 +8,8 @@ program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
 runtime that asks to replace.
 
+Issue: [#18](https://github.com/poolpOrg/deox/issues/18).
+
 ## Why
 
 A concurrency bug is a schedule. The test that has it passes a
