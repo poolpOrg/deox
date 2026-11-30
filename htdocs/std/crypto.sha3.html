@@ -78,9 +78,8 @@ branch on data. The state is held as secrets (<code>Secret[u64]</code> lanes),
 so the checker holds the permutation to that, and is wiped where a
 hasher, a Shake or an Output ends; the <code>_secret</code> forms feed it and
 read it without the secret ever being public. The public outputs
-leave through one <code>declassify</code>, in <code>public_lane</code>, and on the
-instructions the state through one more, in <code>lane</code>, where it enters
-vectors, which hold no secrets yet.</p>
+leave through one <code>declassify</code>, in <code>public_lane</code>. On arm64&#39;s SHA-3
+instructions the state stays secret, in <code>Simd[Secret[u64], 2]</code>.</p>
 <p>Where the CPU has no SHA3 instructions deoxlang compiles for, the
 portable permutation is the only one.</p>
 <h2>Index</h2>
