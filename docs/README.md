@@ -89,7 +89,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Secret types](secrets.md) | [#16](https://github.com/poolpOrg/deox/issues/16) | built. | 11 of 11 |
 | [Portable SIMD](simd.md) | [#13](https://github.com/poolpOrg/deox/issues/13) | built. | 9 of 9 |
 | [Deterministic simulation testing](simulation.md) | [#18](https://github.com/poolpOrg/deox/issues/18) | built. | 8 of 8 |
-| [Special functions, distributions and statistics](special.md) | [#559](https://github.com/poolpOrg/deox/issues/559) | sketched. | 1 of 5 |
+| [Special functions, distributions and statistics](special.md) | [#559](https://github.com/poolpOrg/deox/issues/559) | being built. | 2 of 5 |
 | [Start-up, and builds without a system C compiler](startup.md) | [#77](https://github.com/poolpOrg/deox/issues/77) | built. | 3 of 4, 1 dropped |
 | [Streaming HTTP bodies and server-sent events](streaming.md) | [#65](https://github.com/poolpOrg/deox/issues/65) | done. | 7 of 7 |
 | [Symbolic maths](symbolic.md) | [#469](https://github.com/poolpOrg/deox/issues/469) | a sketch, being built step by step. | 1 of 5 |

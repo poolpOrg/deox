@@ -1,0 +1,95 @@
+// erf, erfc and their inverses.
+
+import "math"
+
+/// The error function, erf(x) = (2/√π)·∫₀ˣ e^(−t²) dt.
+pub fn erf(x: f64) -> f64 {
+    if math.is_nan(x) { return x }
+    let a = math.abs(x)
+    if a <= 1.0 { return x * cheb(erf_small_c[..], 2.0 * x * x - 1.0) }
+    if a >= 6.0 { return math.copysign(1.0, x) }
+    return math.copysign(1.0 - erfc_tail(a), x)
+}
+
+/// The complementary error function, erfc(x) = 1 − erf(x), with its
+/// tail computed as itself, without cancellation: erfc(6) is
+/// 2.15e−17, and erfc underflows past 26.5.
+pub fn erfc(x: f64) -> f64 {
+    if math.is_nan(x) { return x }
+    if x < -1.0 {
+        if x <= -6.0 { return 2.0 }
+        return 2.0 - erfc_tail(-x)
+    }
+    if x <= 1.0 { return 1.0 - x * cheb(erf_small_c[..], 2.0 * x * x - 1.0) }
+    return erfc_tail(x)
+}
+
+// erfc(x) for x > 1: e^(−x²)/x times x·e^(x²)·erfc(x), whose expansion
+// has four ranges.
+fn erfc_tail(x: f64) -> f64 {
+    if x >= 27.3 { return 0.0 }
+    let r = if x <= 2.0 {
+        cheb(erfc_1_2_c[..], to_unit(x, 1.0, 2.0))
+    } else if x <= 4.0 {
+        cheb(erfc_2_4_c[..], to_unit(x, 2.0, 4.0))
+    } else if x <= 8.0 {
+        cheb(erfc_4_8_c[..], to_unit(x, 4.0, 8.0))
+    } else {
+        cheb(erfc_8_27_c[..], to_unit(math.fmin(x, 27.0), 8.0, 27.0))
+    }
+    return exp_neg_sq(x) * r / x
+}
+
+// Winitzki's approximation of erfinv(1 − q), to about 2e−3, from q and
+// L = log(q·(2 − q)) = log(1 − y²): where Halley's iterations start.
+fn erfinv_guess(l: f64) -> f64 {
+    let a = 0.147
+    let t = 2.0 / (math.pi * a) + l / 2.0
+    return math.sqrt(math.sqrt(t * t - l / a) - t)
+}
+
+/// The inverse of erf on (−1, 1): ±∞ at ±1, NaN past them.
+pub fn erfinv(y: f64) -> f64 {
+    if math.is_nan(y) || y < -1.0 || y > 1.0 { return math.nan() }
+    if y == 1.0 { return math.inf() }
+    if y == -1.0 { return -math.inf() }
+    if y == 0.0 { return y }
+    let a = math.abs(y)
+    if a > 0.5 {
+        // 1 − |y| is exact here.
+        return math.copysign(erfcinv_small(1.0 - a), y)
+    }
+    // Halley's iterations on erf(x) − y: f″ = −2x·f′.
+    let mut x = erfinv_guess(math.log1p(-a * a))
+    for _ in 0..8 {
+        let f = erf(x) - a
+        let d = f / (2.0 * inv_sqrt_pi * math.exp(-x * x))
+        let step = d / (1.0 + x * d)
+        x -= step
+        if math.abs(step) <= eps * x { break }
+    }
+    return math.copysign(x, y)
+}
+
+/// The inverse of erfc on (0, 2): +∞ at 0, −∞ at 2, NaN past them.
+pub fn erfcinv(q: f64) -> f64 {
+    if math.is_nan(q) || q < 0.0 || q > 2.0 { return math.nan() }
+    if q == 0.0 { return math.inf() }
+    if q == 2.0 { return -math.inf() }
+    if q > 1.0 { return -erfcinv(2.0 - q) }
+    if q > 0.5 { return erfinv(1.0 - q) }
+    return erfcinv_small(q)
+}
+
+// erfcinv(q) for 0 < q ≤ 0.5, by Halley's iterations on erfc(x) − q.
+fn erfcinv_small(q: f64) -> f64 {
+    let mut x = erfinv_guess(math.log(q) + math.log(2.0 - q))
+    for _ in 0..8 {
+        let f = erfc(x) - q
+        let d = f / (-2.0 * inv_sqrt_pi * exp_neg_sq(x))
+        let step = d / (1.0 + x * d)
+        x -= step
+        if math.abs(step) <= eps * x { break }
+    }
+    return x
+}
