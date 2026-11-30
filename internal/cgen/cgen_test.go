@@ -1360,6 +1360,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
 		},
 		{
+			file:      "sparseshape.dx",
+			wantOut:   "1 1\n",
+			wantExit:  -1,
+			wantPanic: "sparse: matmul of 2 by 3 and 2 by 3: A's columns are not B's rows",
+		},
+		{
 			file:      "gradstale.dx",
 			wantOut:   "[3 3]\n",
 			wantExit:  -1,
