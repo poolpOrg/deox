@@ -115,6 +115,7 @@ fn half() -&gt; Result[bool, Error] {
 <li>IEEE floats as written: no fused multiply-add unless you ask for <code>math.fma</code> (<a href="SPEC.html#43-arithmetic">SPEC §4.3</a>).</li>
 <li><code>Simd[f64, 4]</code> vectors, <code>f16</code>, and <code>m[i, j]</code> on your matrix type (<a href="docs/simd.html">docs/simd.md</a>, <a href="docs/f16.html">docs/f16.md</a>).</li>
 <li>Complex numbers and n-dimensional arrays (<a href="std/math.complex.html">math/complex</a>, <a href="std/tensor.html">tensor</a>).</li>
+<li>Line, scatter, bar and histogram charts, of slices, a tensor or a frame's columns, written as SVG or PNG and shown in a notebook (<a href="std/plot.html">plot</a>, <a href="docs/plotting.html">docs/plotting.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">unit m
 unit s
@@ -122,7 +123,7 @@ unit s
 fn speed(d: f64[m], t: f64[s]) -&gt; f64[m / s] {
     return d / t
 }</pre>
-  <p class="notfit"><b>Not yet:</b> plotting, an ODE solver or a linear algebra library of the BLAS kind; <code>std/tensor</code>'s kernels are its own loops.</p>
+  <p class="notfit"><b>Not yet:</b> an ODE solver or a linear algebra library of the BLAS kind; <code>std/tensor</code>'s kernels are its own loops. <a href="docs/numerics.html">docs/numerics.md</a> sketches both.</p>
   <p class="back"><a href="personas.html#games">The long version: game, physics and HPC →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -133,6 +134,7 @@ fn speed(d: f64[m], t: f64[s]) -&gt; f64[m / s] {
 <li>Dataframes with typed columns, exact decimal columns, expressions checked against the schema, <code>filter</code> and <code>with_column</code>, <code>sort</code>, <code>group_by</code> with its aggregates, and <code>join</code>, kernels over <code>Simd</code>, and your structs in and out (<a href="std/frame.html">frame</a>, <a href="docs/dataframes.html">docs/dataframes.md</a>).</li>
 <li>CSV read straight into structs, Parquet read and written, and JSON (<a href="std/encoding.csv.html">encoding/csv</a>, <a href="std/encoding.parquet.html">encoding/parquet</a>, <a href="std/encoding.json.html">encoding/json</a>).</li>
 <li>SQLite and SQL rows scanned into structs (<a href="std/database.sql.html">database/sql</a>).</li>
+<li>Charts of a frame's columns, line, scatter, bar and histogram, as SVG or PNG, and shown inline in the deox kernel (<a href="std/plot.html">plot</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/jobs.dx">// Typed columns, exact decimals, and the struct at both ends.
 fn big_trades(trades: List[Trade]) -&gt; Result[frame.Frame, Error] {
@@ -144,7 +146,7 @@ fn big_trades(trades: List[Trade]) -&gt; Result[frame.Frame, Error] {
   <ul class="road">
 <li><a href="docs/dataframes.html#open-questions">docs/dataframes.md</a> Open questions, not plans: narrow column types, categorical strings, lazy frames and kernels in parallel.</li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you need plots, or the libraries around a notebook: Python and Polars are years ahead here.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need the libraries around a notebook: Python and Polars are years ahead here.</p>
   <p class="back"><a href="personas.html#fintech">The long version, for money and tables: fintech →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -214,9 +216,9 @@ fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
 }</pre>
   <h3 class="ph">Planned</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM's two passes stitched into one loop, and SHA-512 on Intel's instructions.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> SHA-512 on Intel's instructions.</li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you need audited code: nothing is audited yet, though <a href="docs/threat-model.html">the threat model</a> is written for an auditor. Or AES-GCM at OpenSSL's speed: on 512-bit registers it is 7.6 GB/s at 16 KiB, and OpenSSL is still 3.3 times ahead (<a href="https://github.com/poolpOrg/deox/issues/456">#456</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited code: nothing is audited yet, though <a href="docs/threat-model.html">the threat model</a> is written for an auditor. Or AES-GCM at OpenSSL's speed: on 512-bit registers, its two passes in one loop, it is 8.0 GB/s at 16 KiB, and OpenSSL is still 3.3 times ahead (<a href="bench/RESULTS.html#2026-11-30-crypto-aes-gcm-stitched">bench/RESULTS.md</a>).</p>
   <p class="back"><a href="personas.html#crypto">The long version: cryptographers and security engineers →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -324,17 +326,13 @@ fn (f: mut Biquad) run(buf: mut []f32) {
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
 <li>Tasks that hold no thread while they wait, channels, <code>select</code>, and task scopes that join (<a href="SPEC.html#6-concurrency">SPEC §6</a>).</li>
-<li>TCP, UDP, QUIC, HTTP/1.1, HTTP/2, HTTP/3, TLS, WebSocket, server-sent events and protobuf in the standard library (<a href="std/index.html">std</a>).</li>
+<li>TCP, UDP, QUIC, HTTP/1.1, HTTP/2, HTTP/3, TLS, WebSocket, server-sent events and protobuf, a <code>oneof</code> as an enum, in the standard library (<a href="std/index.html">std</a>).</li>
 <li><code>@wire</code> structs for packet headers, in the byte order you name (<a href="docs/layout.html">docs/layout.md</a>).</li>
 <li>Data races refused when built, and a test run under a seed, with a simulated network, partitions and faults, and a failure replayed and shrunk: <code>deox test -sched=seed:N</code> (<a href="docs/simulation.html">docs/simulation.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/race_refused.dx">let hits = ref mut Counter{ n: 0 }
 spawn fn() { hits.n += 1 }</pre>
   <p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/race_refused.dx">spawned task captures hits of type ref mut Counter, which is not shareable (SPEC §6.3)</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/442">#442</a> A protobuf <code>oneof</code> as an enum, once enum variants take tags.</li>
-  </ul>
   <p class="notfit"><b>Not yet a fit if</b> you need QUIC's 0-RTT, connection migration or datagrams: none is built yet (<a href="docs/quic.html#how-it-would-be-built">docs/quic.md</a>).</p>
   <p class="back"><a href="personas.html#network">The long version: network developers →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
@@ -346,16 +344,12 @@ spawn fn() { hits.n += 1 }</pre>
 <li>HTTP servers and clients, HTTP/2 over TLS, a server that streams what it writes (<a href="std/net.http.html">net/http</a>, <a href="docs/streaming.html">docs/streaming.md</a>).</li>
 <li>SQL with parameters bound by type, rows scanned into structs, migrations, and queries checked against the schema by a test (<a href="std/database.sql.html">database/sql</a>, <a href="docs/queries.html">docs/queries.md</a>).</li>
 <li>Task scopes with deadlines, for the tasks of one request, and server-sent events (<a href="docs/scopes.html">docs/scopes.md</a>, <a href="std/net.sse.html">net/sse</a>).</li>
-<li>gRPC in the <a href="https://github.com/poolpOrg/deox-grpc">deox-grpc</a> module: streaming calls, services generated from proto3 by <code>protoc-gen-deox</code>, deadlines, gzip and health checks, tested against grpc-go (<a href="docs/grpc.html">docs/grpc.md</a>).</li>
-<li>JSON into structs by compile-time reflection, and errors you cannot ignore.</li>
+<li>gRPC in the <a href="https://github.com/poolpOrg/deox-grpc">deox-grpc</a> module: streaming calls, services generated from proto3 by <code>protoc-gen-deox</code>, a <code>oneof</code> as an enum, deadlines, gzip and health checks, tested against grpc-go (<a href="docs/grpc.html">docs/grpc.md</a>).</li>
+<li>JSON and MessagePack into structs by compile-time reflection, MessagePack's fields as Go writes them, and errors you cannot ignore (<a href="std/encoding.msgpack.html">encoding/msgpack</a>).</li>
 <li>Small static binaries, no VM and no collector to tune.</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/backend_refused.dx">save(&quot;draft&quot;)</pre>
   <p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/backend_refused.dx">this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it</pre>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/442">#442</a> A protobuf <code>oneof</code> as an enum, once enum variants take tags.</li>
-  </ul>
   <p class="notfit"><b>Not yet a fit if</b> you want an ORM or a large package ecosystem.</p>
   <p class="back"><a href="personas.html#backend">The long version: backend developers →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
