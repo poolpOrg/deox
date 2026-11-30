@@ -6097,6 +6097,19 @@ declare the type's parameters under new names: `fn (b: Box[T]) m()`.
 There are no methods for one instantiation, `fn (b: Box[int]) m()`
 declaring a parameter named `int`.
 
+**A method may be for some instances only.** A `where` on the
+receiver type's parameters, `fn (a: Complex[T]) div(b: Complex[T]) ->
+Complex[T] where T: field`, narrows them for that method alone. Its
+body is checked with the narrower bound. The method exists on the
+instances whose arguments meet it, and on a parameter of generic code
+whose own bounds imply it. Elsewhere it is absent, and a call, an
+operator, a `ring` or `field` bound and an interface that want it
+say which bound the argument misses. It is built only for the
+instances that call it. The methods the language looks for by name, `drop`,
+`equals`, `hash`, `compare`, `format`, `message`, `index`,
+`index_mut` and `update`, are had or not by every instance, and
+cannot be narrowed.
+
 A type satisfies an interface when it has each of the interface's
 methods with the same name, parameter types and modes, and result, and
 a receiver that fits the mode the interface asks for: a borrowed

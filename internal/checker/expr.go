@@ -1671,6 +1671,9 @@ func (c *Checker) operatorHint(t types.Type, name, op string) string {
 	if !ok || name == "" {
 		return ""
 	}
+	if why := c.unmetMethod(t, name); why != "" {
+		return "; " + why
+	}
 	if !c.sameOwner(n) {
 		if alts := operationsByKind(n, t, name); alts != "" {
 			return fmt.Sprintf("; it has no %s, and names the operation by its kind: %s", name, alts)
@@ -2189,7 +2192,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		c.info.Selections[e] = &Selection{Kind: SelBuiltin, Recv: x.typ, Builtin: b}
 		return &operand{mode: builtinfn, builtin: b, recv: x, pos: e.At}
 	}
-	if _, ok := types.Underlying(t).(*types.Struct); ok {
+	if why := c.unmetMethod(x.typ, e.Sel); why != "" {
+		c.errorf(e.At, "%s has no method %s: %s", x.typ, e.Sel, why)
+	} else if _, ok := types.Underlying(t).(*types.Struct); ok {
 		c.errorf(e.At, "%s has no field or method %s", t, e.Sel)
 	} else {
 		c.errorf(e.At, "%s has no method %s", x.typ, e.Sel)
