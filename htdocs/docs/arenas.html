@@ -39,6 +39,7 @@ it would be built"), with <code>@arena enum</code> and a rule for functions that
 the building called for. It is written to find out whether a region
 allocator can be added to deoxlang safely, with nothing for its users
 to annotate, and what it would cost the checker.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/7">#7</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>Every value that outlives a scope lives in a counted box (SPEC §2.3).
 That is right for most programs, but it costs the most where

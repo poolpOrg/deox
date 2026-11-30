@@ -34,14 +34,16 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>plotting.md</b></nav>
 <main>
 <h1 id="plotting-a-design-sketch"><a href="#plotting-a-design-sketch">Plotting: a design sketch</a></h1>
-<p>Status: steps 1 and 2 of "How it would be built" are done: <code>std/plot</code>
-draws the four kinds of chart as SVG, and step 2's <em>Done</em> paragraph
-says how it is tested. PNG and the notebook are not built yet. It is
+<p>Status: steps 1 to 3 of "How it would be built" are done: <code>std/plot</code>
+draws the four kinds of chart as SVG and as PNG, and each step's
+<em>Done</em> paragraph says how it is tested. The notebook is not built
+yet. It is
 written to find out what deoxlang needs so that someone who has just
 computed something, a column of a frame, a tensor or a list of
 numbers, can look at it without leaving the language: a line, scatter,
 bar or histogram chart, written as SVG or PNG, and shown inline in a
 notebook.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/460">#460</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>The website names plotting as what is missing for data science,
 physics and mathematics (htdocs/for-you.html: "Not yet: plotting", and
@@ -227,13 +229,18 @@ The one identifier, the clip path's, is made of the plot area's
 rectangle. A line is one <code>&lt;path&gt;</code> per run between NaNs, and a scatter
 is one element per point. A chart of a million points is still
 written, but slowly. Thinning a series is an open question.</li>
-<li><strong>PNG</strong>: <code>chart.png() -&gt; bytes</code>. An 8-bit RGBA image, drawn by a
-scanline rasterizer with exact area coverage per pixel, in the
-manner of font-rs and stb_truetype's second version, with even-odd
-and nonzero fill. Strokes are expanded to polygons with round joins.
-The image is filtered with Paeth for each row and compressed by
-<code>compress/zlib</code> at a fixed level, so the bytes depend only on the
-chart. No color profile is written. The pixels are sRGB.</li>
+<li><strong>PNG</strong>: <code>chart.png() -&gt; Result[string, Error]</code>. An 8-bit RGB
+image of the chart's own SVG, read back and drawn, so that the two
+never disagree and the layout is done once. A scanline rasterizer
+samples each pixel at 16 by 16 points under the nonzero rule, in
+integers once a coordinate is rounded to a sixteenth of a pixel, so
+that the pixels are the same on every machine. Strokes are expanded
+to polygons, with round joins where the SVG asks for them, and a
+line one pixel wide along an axis is moved to the middle of its
+pixels, so that it is sharp. The image is filtered with Paeth for
+each row and compressed by <code>compress/zlib</code> at a fixed level, so the
+bytes depend only on the chart. No color profile is written. The
+pixels are sRGB.</li>
 <li><code>chart.write(path)</code> chooses by the extension, <code>.svg</code> or <code>.png</code>, and
 refuses anything else, naming the two it knows.</li>
 </ul>
@@ -328,7 +335,8 @@ missing column, a str column) and over a tensor of each shape, and
 the golden files as XML. They were looked at as PNGs through
 rsvg-convert.</p>
 </li>
-<li><strong>PNG output.</strong> The embedded font's outlines (TrueType <code>glyf</code>,
+<li>
+<p><strong>PNG output.</strong> The embedded font's outlines (TrueType <code>glyf</code>,
 quadratic curves flattened to lines), the rasterizer, strokes, and
 the PNG writer. The outlines are Liberation Sans's <code>glyf</code>, read
 from the copy installed with the system's fonts, as its widths were;
@@ -337,7 +345,32 @@ files for the same charts as step 2; the PNG decoded by Go's
 image/png in internal/cgen, to check that it reads and that its
 pixels match a few probes (the background, a bar's fill, the axis
 line); and the rasterizer against shapes whose coverage is known
-exactly (a square on half pixels, a triangle).</li>
+exactly (a square on half pixels, a triangle).</p>
+<p><em>Done.</em> <code>png</code> draws the chart's SVG (std/plot/draw.dx reads back the
+elements <code>render</code> writes), through a rasterizer in integers
+(std/plot/raster.dx: 256 samples a pixel, the nonzero rule, a clip
+rectangle) and a PNG writer (std/plot/png.dx: CRC-32, Paeth, zlib
+at level 6). Text is drawn from std/plot/font/sans.bin, a subset of
+Liberation Sans: the outlines of 242 characters of its version
+2.1.5 (ASCII, Latin-1, Greek, U+2212 and the missing glyph), taken
+from the system's copy, with its composites flattened, in a format
+of <code>plot</code>'s own that carries no font name. scripts/plotfont.py
+makes it again from the source font. Its license, the SIL Open
+Font License 1.1, is std/plot/font/OFL.txt beside it.
+A circle is 32 points from a table, not from <code>sin</code> and <code>cos</code>, and no
+libm function is called between a chart and its pixels. <code>write</code>
+takes <code>.png</code>.</p>
+<p>Tests: the seven charts of step 2's tests, and an eighth whose
+labels turn by 45 degrees, are compared with std/plot/testdata as
+PNG as well as SVG, byte for byte, under both backends. The rasterizer is
+held to coverage known exactly: a square on half pixels (64, 128 and
+256 samples), a diagonal (120 of 256), two outlines that overlap
+drawn once, a hole, and a clip at a sixteenth. <code>TestPlotPng</code> in
+internal/cgen decodes each golden PNG with Go's image/png and checks
+its size against its SVG, its white corner, and the palette's first
+color and the axes' ink, exactly. The images were looked at beside
+rsvg-convert's drawing of the same SVG.</p>
+</li>
 <li><strong>In Jupyter.</strong> <code>mime_bundle</code> in <code>deox repl -json</code> and the kernel.
 Tests: <code>TestJSON</code> in internal/repl with a value that has the method
 and one that does not; <code>TestJupyter</code> with a cell whose result is a

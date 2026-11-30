@@ -168,6 +168,29 @@ change an example, edit the <code>.dx</code> file, run <code>./deox fmt</code> o
 <p>which copies the files into the pages and rewrites the shown errors and
 outputs from what the toolchain says now. Read the diff: a changed
 error message is a change to the tutorial's prose as well.</p>
+<h2 id="the-generated-lists"><a href="#the-generated-lists">The generated lists</a></h2>
+<p>Two lists are written by <code>go run ./internal/lists</code>, never by hand: the
+table of design sketches in docs/README.md, and the list of standard
+packages in SPEC.md §8.2. Each sits between a
+<code>&lt;!-- generated: NAME ... --&gt;</code> and a <code>&lt;!-- end generated: NAME --&gt;</code>
+line, and is made from the files it lists:</p>
+<ul>
+<li>a sketch's row, from its <code>docs/*.md</code> file: the title
+(<code># Topic: a design sketch</code>), the <code>Issue:</code> line under its Status
+(<code>Issue: [#N](https://github.com/poolpOrg/deox/issues/N).</code>), the
+first sentence of its <code>Status:</code> line, and how many of the steps of
+"How it would be built" have a <em>Done</em>, a <em>Deferred</em> or a <em>Dropped</em>
+paragraph;</li>
+<li>a package's line, from the first sentence of its overview, the <code>//</code>
+comment that opens <code>std/PATH/NAME.dx</code>.</li>
+</ul>
+<p>So a pull request that adds a sketch, finishes one of its steps or
+adds a package edits only that file, runs <code>go run ./internal/lists</code>,
+and commits what it writes with it. <code>go test ./internal/lists</code>, in the
+prose job and in the fast one, fails when a list is not what the files
+say, and names the command. The rows are sorted by file name and by
+import path, so two pull requests that each add one change different
+lines, and merge without a conflict unless their rows are neighbours.</p>
 <h2 id="adding-a-standard-package"><a href="#adding-a-standard-package">Adding a standard package</a></h2>
 <ol>
 <li>Create <code>std/NAME/NAME.dx</code>. Open the file with a <code>//</code> comment: that
@@ -183,7 +206,9 @@ first fails for a package without an overview or an exported name
 without a comment (<code>TestStd</code>); the second for a package without a
 test file or with a failing test; the third if the formatter's
 output for a file does not parse back to the same tree.</li>
-<li>List the package in SPEC.md §8.2 and in the README, in a sentence.</li>
+<li>Run <code>go run ./internal/lists</code>, which adds the package to SPEC.md
+§8.2's list with the first sentence of its overview, and say what
+it is in the README, in a sentence.</li>
 </ol>
 <p>Nothing registers a package: <code>stdlib.go</code> embeds the whole <code>std/</code> tree,
 and an import path without a dot in its first element resolves there.</p>
@@ -268,17 +293,20 @@ and nowhere else.</p>
 </thead>
 <tbody>
 <tr><td>gofmt, vet, shellcheck</td><td><code>lint</code></td><td>and that the workflows' path lists agree with <code>scripts/ci-changes.sh</code></td></tr>
-<tr><td>test (all but the driver and the backends)</td><td><code>fast</code></td><td>every package but <code>cmd/deox</code> and <code>internal/cgen</code></td></tr>
-<tr><td>test ./cmd/deox</td><td><code>driver</code></td><td>the driver's tests, less those that build for Windows</td></tr>
+<tr><td>test (all but the driver and the backends, 1/3 to 3/3)</td><td><code>fast</code></td><td>every package but <code>cmd/deox</code> and <code>internal/cgen</code>, in three shards: <code>TestStdPackages</code>, <code>TestStdPackagesEffects</code>, the rest; the Linux arm64 job runs the same</td></tr>
+<tr><td>test ./cmd/deox (1/3 to 3/3)</td><td><code>driver</code></td><td>the driver's tests, less those that build for Windows, in three shards that <code>scripts/test.sh</code> evens out by the longest tests' times</td></tr>
 <tr><td>test ./internal/cgen (c), (llvm)</td><td><code>cgen-c</code>, <code>cgen-llvm</code></td><td>the backends' suite in two halves; the LLVM half then runs the library's tests built by the LLVM backend, and <code>scripts/backends.sh</code></td></tr>
 <tr><td>Windows, cross-built on Linux</td><td><code>windows-cross</code></td><td>the tests that build for Windows with mingw-w64 (<code>TestWindows*</code>, of both packages), then the examples, built for the Windows job to run</td></tr>
 <tr><td>Windows, macOS</td><td></td><td>native: build, check, hello, <code>go test ./internal/testrun</code>, <code>scripts/selftests.sh</code></td></tr>
 </tbody>
 </table>
-<p>The repository is private, so minutes are billed: a Linux minute as
-one, a Windows minute as two, a macOS minute as ten, each job rounded
-up. That is why the macOS job is short and the long suites on macOS
-are weekly, and why two jobs are not split into four.</p>
+<p><code>SHARD=K/N</code> runs one shard of a sharded job on a desk, as CI does
+(<code>SHARD=2/3 scripts/test.sh ci-job driver</code>); without it the job runs
+whole. The shards together run the job's tests, each test in one of
+them. The repository is public, so its jobs on GitHub's standard
+runners cost no minutes: the two longest jobs run as three shards
+each, which repeats their setup three times and takes a third of the
+time.</p>
 <p>A push that changes only prose or editor support (<code>docs/**/*.md</code>,
 <code>editors/</code>, <code>SYNTAX.md</code>, this file; the list is in
 <code>scripts/ci-changes.sh</code>) does not start <code>ci.yml</code>; <code>prose.yml</code> runs for

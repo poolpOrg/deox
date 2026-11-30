@@ -41,6 +41,7 @@ whether deoxlang can let unsafe code write a few instructions in
 place, with every register it reads and writes named and typed, so
 that the checker knows what the block touches, both backends lower
 it, and <code>unsafe</code> still says where to look.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/64">#64</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p><code>volatile</code>, <code>atomic</code>, <code>@builtin</code> and the layout attributes
 (docs/freestanding.md) reach most of what a kernel or firmware does

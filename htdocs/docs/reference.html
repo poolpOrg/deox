@@ -660,7 +660,6 @@ fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -&gt; Result[size, Error] 
 fn buffered[R: Reader](r: own R) -&gt; BufReader[R]  // Wraps a Reader for buffered and line-wise reading.
 fn (b: mut BufReader[R]) read_line() -&gt; Result[Option[string], Error]  // The next line without its newline, or None at the end.
 fn (e: Error) message() -&gt; string  // The error as lowercase text for NotFound, Permission and Cancelled, and as the system words it for the rest: describe(code).</pre>
-<p>&lt;!-- std path: join base dir ext clean --&gt;</p>
 <pre class="code">package path
 fn join(first: string, rest: ..string) -&gt; string  // Joins elements with slashes, left to right: an empty one adds nothing, and an absolute one stands alone, what came before it dropped.
 fn base(p: string) -&gt; string  // The last element of p; "/" for the root, "" for "".
@@ -712,20 +711,17 @@ fn listen_and_serve_fn[F: fn(Request) -&gt; Response + shareable + copyable](add
 fn (r: Request) path() -&gt; string  // The decoded path of the target.
 fn (r: Request) query(key: string) -&gt; Option[string]  // The first value of a query key.
 fn (r: Response) ok() -&gt; bool  // Whether the status is 2xx.</pre>
-<p>&lt;!-- std task: scope cancelled Scope.start Scope.wait Handle.take --&gt;</p>
 <pre class="code">package task
 fn scope() -&gt; Scope[prelude.Error]  // A scope whose tasks return any error, boxed: Scope[Error].new().
 fn cancelled() -&gt; bool  // Whether the scope the current task belongs to has been cancelled; false outside a scope.
 fn (s: Scope[E]) start[T](f: own fn() -&gt; Result[T, E]) -&gt; Handle[T]  // Starts f as a task of the scope and returns the handle its result comes back through.
 fn (s: own Scope[E]) wait() -&gt; Result[(), E]  // Parks until every task of the scope has ended, and returns the first error one of them returned, or Ok when none did.
 fn (h: own Handle[T]) take() -&gt; T  // The task's result.</pre>
-<p>&lt;!-- std sync: mutex wait_group Mutex.lock Mutex.get --&gt;</p>
 <pre class="code">package sync
 fn mutex[T: shareable](v: own T) -&gt; Mutex[T]  // Wraps v in a new lock.
 fn wait_group() -&gt; WaitGroup  // A new wait group with a count of zero.
 fn (m: Mutex[T]) lock(f: fn(mut T))  // Runs f with exclusive access to the value, waiting for the lock.
 fn (m: Mutex[T]) get[U](f: fn(mut T) -&gt; U) -&gt; U  // Like lock, returning what f returns.</pre>
-<p>&lt;!-- std math: sqrt pow abs floor ceil round fmin fmax imin imax clamp --&gt;</p>
 <pre class="code">package math
 fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]  // The square root of x; NaN for a negative x.
 fn pow(x: f64, y: f64) -&gt; f64  // x raised to the power y.

@@ -40,6 +40,7 @@ written to find out what <code>std/net/http</code> needs so that a program reads
 response as it arrives, and writes one as it is made, with memory that
 does not grow with the body and with cancellation that reaches a read
 that waits. Issue #65.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/65">#65</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>Every body in <code>std/net/http</code> is a <code>string</code> held whole (the package
 overview says so in its first paragraph). <code>read_framed</code> reads a

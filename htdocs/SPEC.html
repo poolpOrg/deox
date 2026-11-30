@@ -2928,17 +2928,134 @@ or a profile.</p>
 the standard library, resolved from the toolchain installation. <code>io</code>, <code>net</code>,
 <code>os</code> are standard; anything from a domain is not. It needs no entry in any
 manifest.</p>
-<p>The library is laid out as Go's is: <code>crypto/</code> (every hash, cipher, key
-and protocol, those Go keeps in golang.org/x/crypto included),
-<code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>, <code>protobuf</code>, <code>toml</code>, <code>yaml</code>), <code>compress/</code>,
-<code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>complex</code>, <code>decimal</code>,
-<code>random</code>, <code>rational</code>), <code>tensor</code> and <code>tensor/grad</code>, <code>time/business</code>, <code>time/daycount</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2), <code>frame</code>
-(dataframes),
-<code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>http3</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
-<code>os/</code> (<code>process</code>, <code>pty</code>, <code>term</code>), <code>path/winpath</code> and <code>database/</code>, the
-rest at the top. A package is named by the last element of its path, so
-<code>import "crypto/sha256"</code> is used as <code>sha256</code>; where Go's name differs
-(<code>math/big</code>, <code>regexp</code>, <code>os/exec</code>, <code>math/rand</code>) the deoxlang one is kept.</p>
+<p>The library is laid out as Go's is: <code>crypto/</code> holds every hash,
+cipher, key and protocol, those Go keeps in golang.org/x/crypto
+included, and the rest is grouped under <code>archive/</code>, <code>compress/</code>,
+<code>database/</code>, <code>encoding/</code>, <code>hash/</code>, <code>math/</code>, <code>net/</code>, <code>os/</code>, <code>path/</code>,
+<code>tensor/</code>, <code>time/</code> and <code>units/</code>, or stands at the top. A package is
+named by the last element of its path, so <code>import "crypto/sha256"</code> is
+used as <code>sha256</code>; where Go's name differs (<code>math/big</code>, <code>regexp</code>,
+<code>os/exec</code>, <code>math/rand</code>) the deoxlang one is kept. The packages, each
+with the first sentence of its documentation:</p>
+<ul>
+<li><code>archive</code>: What the archive and compression packages share: telling a format from the first bytes of a file, and the rules under which a name from an archive may become a path on disk.</li>
+<li><code>archive/tar</code>: tar archives, read and written as streams: a Reader over any io.Reader yields each member's Header and then its bytes, a Writer over any io.Writer takes them, and extract and create move a whole tree between an archive and a directory.</li>
+<li><code>archive/zip</code>: zip archives: read from a file or from a string that holds one, written as a stream through any io.Writer, and extracted under the same rules as tar.</li>
+<li><code>arena</code>: Values made together and released together, with no count and no collector between them (docs/arenas.md).</li>
+<li><code>atomic</code>: Atomic operations on an integer through a raw pointer, with C11's memory orders: what lock-free structures, a kernel's per-CPU data and memory shared with another process are built of.</li>
+<li><code>bytes</code>: Slices of bytes: to and from strings, comparison and search.</li>
+<li><code>compress/bzip2</code>: Decompression of bzip2 files: whole strings, and a Reader over an io.Reader that decodes a block at a time.</li>
+<li><code>compress/flate</code>: DEFLATE (RFC 1951): the compressed format inside gzip, zlib, zip and PNG.</li>
+<li><code>compress/gzip</code>: The gzip file format (RFC 1952): a header, a DEFLATE stream, and the CRC-32 and length of the original.</li>
+<li><code>compress/lz4</code>: LZ4: the block format, which is the bare compressed data, and the frame format around it, which is what the lz4 command writes.</li>
+<li><code>compress/snappy</code>: Snappy: Google's block format, the bare compressed data that Parquet, LevelDB and Cassandra store, and what snappy::Compress makes.</li>
+<li><code>compress/xz</code>: Decompression of .xz files and of the older .lzma files: whole strings, and a Reader over an io.Reader that decodes a piece at a time.</li>
+<li><code>compress/zlib</code>: The zlib format (RFC 1950): two bytes of header, a DEFLATE stream, and the Adler-32 of the original.</li>
+<li><code>compress/zstd</code>: Zstandard (RFC 8878): compress and decompress on whole strings, a Reader and a Writer that do the same over an io.Reader and an io.Writer a piece at a time, and dictionaries for decompression.</li>
+<li><code>context</code>: Cancellation and deadlines for a tree of tasks.</li>
+<li><code>crypto/aead</code>: The common shape of authenticated encryption with associated data: the errors every AEAD in the library reports, and a value that holds one algorithm, so that a program can pick one at run time.</li>
+<li><code>crypto/aes</code>: AES (FIPS 197) with keys of 128, 192 and 256 bits, in constant time, and the two unauthenticated modes that existing formats still ask for: CTR and CBC.</li>
+<li><code>crypto/aesgcm</code>: AES-GCM (NIST SP 800-38D): authenticated encryption with associated data under an AES key of 128, 192 or 256 bits and a 96-bit nonce.</li>
+<li><code>crypto/aesgcmsiv</code>: AES-GCM-SIV (RFC 8452): authenticated encryption with associated data that resists the misuse of a nonce, under an AES key of 128 or 256 bits and a 96-bit nonce.</li>
+<li><code>crypto/aeskw</code>: AES key wrap (RFC 3394) and AES key wrap with padding (RFC 5649): a key, or any short secret, encrypted and authenticated under a key-encryption key, deterministically, with no nonce.</li>
+<li><code>crypto/argon2</code>: Argon2 (RFC 9106), version 1.3: the memory-hard function for hashing passwords and deriving keys from them, in its three kinds: Argon2id, Argon2i and Argon2d.</li>
+<li><code>crypto/bcrypt</code>: bcrypt: the password hash of OpenBSD, in its <code>$2b$</code> form, for the user tables that already hold it.</li>
+<li><code>crypto/blake2</code>: BLAKE2 (RFC 7693): the hashes BLAKE2b, with a digest of up to 64 bytes, and BLAKE2s, of up to 32, each with a keyed mode, a salt and a personalisation.</li>
+<li><code>crypto/blake3</code>: BLAKE3: a cryptographic hash with a 32-byte digest by default, an output of any length, a keyed mode and a key derivation mode.</li>
+<li><code>crypto/chacha20</code>: ChaCha20 (RFC 8439): a stream cipher under a 256-bit key and a 96-bit nonce, and HChaCha20 with the 192-bit nonce of XChaCha20.</li>
+<li><code>crypto/chacha20poly1305</code>: ChaCha20-Poly1305 (RFC 8439) and XChaCha20-Poly1305: authenticated encryption with associated data under a 256-bit key.</li>
+<li><code>crypto/curve25519</code>: The arithmetic of curve25519: the field of integers modulo 2^255 - 19, the Montgomery ladder of RFC 7748, the points of the twisted Edwards curve of RFC 8032, and the scalars modulo the order of its base point.</li>
+<li><code>crypto/ecdh</code>: Elliptic-curve Diffie-Hellman on the NIST curves P-256, P-384 and P-521, through the system's libcrypto: two parties each make a key, exchange public keys and compute the same secret.</li>
+<li><code>crypto/ecdsa</code>: ECDSA signatures on the NIST curves P-256, P-384 and P-521, through the system's libcrypto.</li>
+<li><code>crypto/ed25519</code>: Ed25519 (RFC 8032): signatures on curve25519.</li>
+<li><code>crypto/hkdf</code>: HKDF (RFC 5869): keys derived from a secret that is already strong, over any hash.</li>
+<li><code>crypto/hmac</code>: HMAC (RFC 2104, FIPS 198-1): a message authentication code from any hash and a secret key.</li>
+<li><code>crypto/md5</code>: MD5 (RFC 1321), for the formats and protocols that still carry it: a one-shot sum and a streaming Hasher that is also an io.Writer.</li>
+<li><code>crypto/mldsa</code>: ML-DSA (FIPS 204): the signature over module lattices that NIST standardised from Dilithium, at its three parameter sets, ML-DSA-44, ML-DSA-65 and ML-DSA-87.</li>
+<li><code>crypto/mlkem</code>: ML-KEM (FIPS 203): the key encapsulation mechanism over module lattices that NIST standardised from Kyber, at its three parameter sets, ML-KEM-512, ML-KEM-768 and ML-KEM-1024.</li>
+<li><code>crypto/password</code>: Storing and checking the passwords of users: the one package an application should call for it.</li>
+<li><code>crypto/pbkdf2</code>: PBKDF2 (RFC 8018, PKCS #5): a key derived from a password by running HMAC many times, over any hash.</li>
+<li><code>crypto/pkey</code>: The key handle of the system's libcrypto (OpenSSL's EVP_PKEY) and the operations on it, as <code>rsa</code>, <code>ecdsa</code>, <code>ecdh</code> and <code>x509</code> share them: the binding those packages are written over.</li>
+<li><code>crypto/poly1305</code>: Poly1305 (RFC 8439 §2.5): a message authentication code with a 16-byte tag under a 32-byte key that is used for one message only.</li>
+<li><code>crypto/rand</code>: Cryptographic randomness: bytes and numbers from the operating system's generator, for keys, nonces, salts, tokens and anything else an attacker must not guess.</li>
+<li><code>crypto/rsa</code>: RSA signatures and encryption, through the system's libcrypto: PSS and PKCS #1 v1.5 signatures, OAEP encryption (RFC 8017).</li>
+<li><code>crypto/scrypt</code>: scrypt (RFC 7914): a memory-hard function for deriving a key from a password.</li>
+<li><code>crypto/sha1</code>: SHA-1 (FIPS 180-4), for the protocols that still need it: a one-shot sum and a streaming Hasher that is also an io.Writer.</li>
+<li><code>crypto/sha256</code>: SHA-256 and SHA-224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer, so a Reader can be copied into it.</li>
+<li><code>crypto/sha3</code>: SHA-3 (FIPS 202): the four fixed-length hashes SHA3-224, SHA3-256, SHA3-384 and SHA3-512, the two extendable-output functions SHAKE128 and SHAKE256, and from SP 800-185 their customisable form cSHAKE and the MAC built on it, KMAC.</li>
+<li><code>crypto/sha512</code>: SHA-512 and the three hashes cut from it, SHA-384, SHA-512/256 and SHA-512/224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer.</li>
+<li><code>crypto/subtle</code>: Operations on secrets that take the same time whatever the secrets are: comparison, selection and xor of byte strings; and the erasing of a secret from memory.</li>
+<li><code>crypto/tls</code>: TLS over a net.Conn, as a binding to the system's OpenSSL: the protocol is the library's, this package is the ownership, the scheduling and the errors around it.</li>
+<li><code>crypto/x25519</code>: X25519 (RFC 7748): Diffie-Hellman key agreement on curve25519.</li>
+<li><code>crypto/x509</code>: X.509 certificates, through the system's libcrypto: reading one, verifying a chain, and making certificates and signing requests, enough for a private certificate authority.</li>
+<li><code>database/sql</code>: A small interface to SQL databases, the same over every driver: queries with parameters, rows with typed columns, prepared statements, transactions that cannot be left open, errors as values.</li>
+<li><code>database/sqlite</code>: SQLite, as a driver for <code>sql</code>: a binding to the system's libsqlite3 through the FFI.</li>
+<li><code>dom</code>: The page's document, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md): elements found, made, changed and listened to, the page's address, its localStorage and its animation frames, so that a page program needs no JavaScript of its own.</li>
+<li><code>encoding/base64</code>: Base64 text for bytes, the standard alphabet with padding (RFC 4648).</li>
+<li><code>encoding/binary</code>: Fixed-width integers as bytes, little- and big-endian: appended to a strbuf, read from a string at an offset, read from and written to a slice of bytes.</li>
+<li><code>encoding/csv</code>: CSV, comma-separated values as RFC 4180 writes them: records of fields, one record a line, read from an io.Reader and written to an io.Writer, and records as structs through the fields of a type.</li>
+<li><code>encoding/hex</code>: Hexadecimal text for bytes.</li>
+<li><code>encoding/json</code>: JSON: a Value tree, a parser that accepts exactly RFC 8259, and an encoder that writes object keys in sorted order so output is stable.</li>
+<li><code>encoding/parquet</code>: Parquet, the columnar file format of Spark, pyarrow, DuckDB and Polars: reading flat files, a column at a time.</li>
+<li><code>encoding/pem</code>: PEM, the textual encoding of keys and certificates (RFC 7468): bytes in base64 between a <code>-----BEGIN label-----</code> and an <code>-----END label-----</code> line.</li>
+<li><code>encoding/protobuf</code>: Protocol buffers: the wire format, and a struct written as a message and read back from one, field by field, by code the compiler unrolls for each struct (docs/reflection.md), as json's typed codec is.</li>
+<li><code>encoding/toml</code>: TOML 1.0.0: a Value tree, a parser that accepts exactly the specification, and an encoder whose output parses back to the same Value (docs/config-formats.md).</li>
+<li><code>encoding/yaml</code>: YAML 1.2, the part configuration files are written in, read by the core schema only (docs/config-formats.md): a Value tree, a parser for text from anywhere, and an encoder whose output parses back to the same Value.</li>
+<li><code>ffi</code>: C's own types under C's names, and C strings, for declarations of <code>extern "c"</code> functions (SPEC §4.1, §9).</li>
+<li><code>flag</code>: Command-line flags: declare them with a default and a help line, parse the arguments, read them by type, and print a usage text.</li>
+<li><code>frame</code>: Dataframes: columnar tables of named, typed columns, in the spirit of Polars.</li>
+<li><code>gpu</code>: GPU compute through Vulkan (docs/gpu.md): a device, buffers of device memory, and a dispatch of a SPIR-V module over them.</li>
+<li><code>hash</code>: Hashing: FNV-1a over bytes, the runtime's own hash of any value a Map can key on, and the checksums of the compression formats, CRC-32, CRC-64 and Adler-32.</li>
+<li><code>hash/xxhash</code>: xxHash: the fast 32-bit and 64-bit checksums of LZ4 and Zstandard frames.</li>
+<li><code>io</code>: Reader and Writer, the two interfaces bytes move through, the error of the operating system's I/O calls, and buffering over either.</li>
+<li><code>js</code>: The page's JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).</li>
+<li><code>literal</code>: The shapes a type takes a literal in.</li>
+<li><code>log</code>: Logging: lines with a level, a time and a prefix, to stderr through the package's functions or to any io.Writer through a Logger.</li>
+<li><code>math</code>: Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.</li>
+<li><code>math/bigint</code>: Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.</li>
+<li><code>math/complex</code>: Complex numbers over any number type: Complex[T], a real and an imaginary part.</li>
+<li><code>math/decimal</code>: Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.</li>
+<li><code>math/random</code>: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.</li>
+<li><code>math/rational</code>: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.</li>
+<li><code>net</code>: TCP and UDP sockets.</li>
+<li><code>net/http</code>: HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.</li>
+<li><code>net/http2</code>: HTTP/2 (RFC 9113) with HPACK (RFC 7541): the same requests, responses and handlers as <code>http</code>, many at a time over one connection.</li>
+<li><code>net/http3</code>: HTTP/3 (RFC 9114) over std/net/quic, as docs/quic.md builds it: requests and responses are net/http's, a handler serves them as net/http2's does, and the fields go in QPACK (RFC 9204), with a dynamic table each way.</li>
+<li><code>net/https</code>: HTTP over TLS: the client and the server of <code>http</code> with <code>tls</code> underneath, in a package of their own so that a program that speaks plain HTTP imports <code>http</code> and links no TLS library.</li>
+<li><code>net/quic</code>: QUIC version 1 (RFC 9000), as docs/quic.md builds it.</li>
+<li><code>net/sse</code>: Server-sent events (text/event-stream), read from any io.Reader and written to any io.Writer: an http response's Body as it arrives, a streaming response's pieces, a string in a test.</li>
+<li><code>net/url</code>: URLs: parsing into parts, assembling, percent-encoding and query strings, after RFC 3986.</li>
+<li><code>net/websocket</code>: WebSocket (RFC 6455): messages in both directions over one connection that starts as an HTTP request.</li>
+<li><code>net/wss</code>: WebSocket over TLS: a client for wss:// URLs, which is <code>websocket</code> with <code>tls</code> underneath, in a package of its own so that a program that serves WebSocket or dials ws:// imports <code>websocket</code> and links no TLS library.</li>
+<li><code>os</code>: The operating system: files and directories, the arguments and the environment, the standard streams, signals, and ending the process.</li>
+<li><code>os/process</code>: Child processes: run one to completion with its output captured, spawn one and talk to it through its standard streams, or run a pipeline of them, wired as a shell wires <code>a | b &gt; f</code>, where a failure in any stage is an Error.</li>
+<li><code>os/pty</code>: Pseudo-terminals: a pair of ends, a master a program holds and a slave that is a terminal to whatever runs on it.</li>
+<li><code>os/term</code>: The terminal a program runs in: whether there is one, its size, raw mode, a password read without echo, and the few escape sequences that colour text and move the cursor.</li>
+<li><code>path</code>: Slash-separated paths, as strings; nothing here touches the file system.</li>
+<li><code>path/winpath</code>: Windows paths, as strings; nothing here touches the file system, so it works the same on every system and a program on Linux can take a Windows path apart.</li>
+<li><code>peg</code>: Parsing expression grammars: a grammar in a string is parsed, checked, compiled to a small instruction set in the style of LPeg's parsing machine, and run over an input with an explicit stack, so neither a deep grammar nor a deep input can overflow the task's stack (docs/parsers.md).</li>
+<li><code>plot</code>: Package plot draws line, scatter, bar and histogram charts and writes them as SVG (docs/plotting.md).</li>
+<li><code>prelude</code>: The prelude is imported into every package without a name.</li>
+<li><code>regex</code>: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).</li>
+<li><code>runtime</code>: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).</li>
+<li><code>runtime/sim</code>: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.</li>
+<li><code>slices</code>: Whole-slice operations on elements that are plain bytes (<code>trivial</code>: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.</li>
+<li><code>strings</code>: Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.</li>
+<li><code>sync</code>: Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.</li>
+<li><code>task</code>: Task scopes: tasks that end before the block that started them (docs/scopes.md).</li>
+<li><code>tensor</code>: Dense n-dimensional arrays of numbers: Tensor[T], with the element type in the type and the shape a value.</li>
+<li><code>tensor/grad</code>: Reverse-mode gradients over std/tensor, on a tape (docs/tensors.md, "Gradients").</li>
+<li><code>time</code>: Clocks, durations, sleeping, timers that deliver on channels, calendar dates with their RFC 3339 text, and days with no time of day (day.dx).</li>
+<li><code>time/business</code>: Business-day calendars: which days of the week are not business days, which holidays a market or a country closes on, and the range of days those holidays are known for; and the arithmetic of business days over them.</li>
+<li><code>time/daycount</code>: Day count conventions: the fraction of a year between two days that interest accrues for, as ISDA's 2006 definitions (§4.16) fix it.</li>
+<li><code>unicode</code>: Unicode character classes and case mappings, for every code point.</li>
+<li><code>units</code>: What a program says of its units (docs/units.md).</li>
+<li><code>units/si</code>: The International System of Units (docs/units.md): the seven base units, the derived units with names of their own, and the scales and units outside the system that programs use most.</li>
+<li><code>volatile</code>: Volatile access through a raw pointer: the reads and writes of a device register, of memory another agent changes behind the program's back (a DMA buffer, a page shared with another process, /dev/mem), which the compiler must neither merge, remove nor reorder against each other (docs/freestanding.md).</li>
+<li>
+<p><code>web</code>: What a WebAssembly program has of the web page that runs it (<code>deox web</code>, runtime/deox_host.js): the page's fetch.</p>
+</li>
+</ul>
 <p>Implementation status: the library is small and written in deoxlang
 where it can be, with <code>@builtin</code> bodies in the C runtime where it must
 be. <code>@builtin</code> is the standard library's alone: a package outside std

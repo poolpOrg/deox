@@ -43,6 +43,7 @@ find out whether a task can be given a lexical lifetime in deoxlang,
 so that the tasks a function starts end before it returns, and what
 that buys: results without channels, errors that cancel, cancellation
 without a <code>ctx</code> argument, and tasks that borrow.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/17">#17</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p><code>spawn</code> starts a task and forgets it (SPEC §6.1, SYNTAX.md §11). The
 runtime makes a task (<code>dx_spawn</code> in <code>runtime/deox.c</code>), puts it on a

@@ -45,6 +45,9 @@ and can be a test&#39;s golden file.</p>
 c.write(&#34;sin.svg&#34;)?</code></pre>
 <p>What a chart reads: a histogram&#39;s bins, and the columns of a frame
 and the values of a tensor as the slices the charts take.</p>
+<p>A chart&#39;s PNG: its SVG, read back and drawn. The SVG is the small
+subset render writes, so reading it is a few dozen lines, and the
+PNG can never show what the SVG does not: the layout is done once.</p>
 <p>The advance widths of Liberation Sans Regular 2.1.5, the font the
 SVG names first, in units of 1/2048 of the font size: the printable
 ASCII, Latin-1, the Greek capitals and small letters, and U+2212.
@@ -53,6 +56,14 @@ viewer that falls back to either lays the text out as plot measured
 it. Liberation is under the SIL Open Font License 1.1; the widths
 were read from its hmtx table. A character outside these takes the
 width of the font&#39;s missing glyph, 1536.</p>
+<p>The PNG file of an image: 8-bit RGB, each row filtered with Paeth,
+compressed by compress/zlib at a fixed level, so that the bytes
+depend on the pixels alone (docs/plotting.md, &#34;Output&#34;).</p>
+<p>A rasterizer of filled outlines, in integers: each pixel is sampled
+at 16 by 16 points, its coverage the number inside under the
+nonzero rule, so that the same outline gives the same pixels on
+every machine. Coordinates are rounded to a sixteenth of a pixel
+once, and nothing after that is a float.</p>
 <p>The layout of a chart and its SVG. Every number written is a
 coordinate with at most two decimals, written by num, and every
 element is written in drawing order, so that the text depends on
@@ -118,6 +129,7 @@ and legibility (here always 1). A log axis takes the powers of ten.</p>
 <li><a href="#Chart.dropped"><code>pub fn (c: Chart) dropped() -&gt; size</code></a></li>
 <li><a href="#Chart.format"><code>pub fn (c: Chart) format() -&gt; string</code></a></li>
 <li><a href="#Chart.svg"><code>pub fn (c: Chart) svg() -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Chart.png"><code>pub fn (c: Chart) png() -&gt; Result[string, Error]</code></a></li>
 <li><a href="#Chart.mime_bundle"><code>pub fn (c: Chart) mime_bundle() -&gt; Map[string, string]</code></a></li>
 <li><a href="#Chart.line_of"><code>pub fn (c: own Chart) line_of(f: frame.Frame, x: string, y: string) -&gt; Result[Chart, frame.Error]</code></a></li>
 <li><a href="#Chart.scatter_of"><code>pub fn (c: own Chart) scatter_of(f: frame.Frame, x: string, y: string) -&gt; Result[Chart, frame.Error]</code></a></li>
@@ -391,6 +403,12 @@ outside Bins.Edges.</p>
 <pre>pub fn (c: <a href="#Chart">Chart</a>) svg() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
 <p>The chart as an SVG 1.1 document, or why it cannot be drawn.</p>
 </div>
+<h4 id="Chart.png"><a href="#Chart.png">fn (Chart) png</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Chart">Chart</a>) png() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The chart as a PNG: 8-bit RGB, the SVG&#39;s pixels, drawn by plot
+itself so that the bytes depend on the chart alone.</p>
+</div>
 <h4 id="Chart.mime_bundle"><a href="#Chart.mime_bundle">fn (Chart) mime_bundle</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Chart">Chart</a>) mime_bundle() -&gt; <a href="prelude.html#Map">Map</a>[string, string]</pre>
@@ -422,7 +440,8 @@ added.</p>
 <h4 id="Chart.write"><a href="#Chart.write">fn (Chart) write</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Chart">Chart</a>) write(path: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
-<p>The chart written to path, as SVG; the extension must be .svg.</p>
+<p>The chart written to path, as SVG or PNG by its extension, .svg
+or .png.</p>
 </div>
 <h3 id="Ticks"><a href="#Ticks">struct Ticks</a></h3>
 <pre>pub struct Ticks {

@@ -39,6 +39,7 @@
 the arithmetic operators of user types can reach, for vectors, matrices
 and exact numbers, while a reader still knows what <code>*</code> means from one
 declaration and the language still has no overloading.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/12">#12</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>SPEC §3.1 gives a user type its operators through methods of one shape:
 <code>a + b</code> is <code>a.add(b)</code> when the type declares <code>fn (a: T) add(b: T) -&gt;

@@ -43,6 +43,7 @@ PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
 chosen when the program runs, while staying deoxlang, constant time,
 and tested against the same vectors as the portable code they fall
 back to.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/72">#72</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>The hashes and ciphers of std/crypto are portable scalar code (SPEC
 §8.2). SHA-256 is its 64 rounds written out on <code>u32</code> locals

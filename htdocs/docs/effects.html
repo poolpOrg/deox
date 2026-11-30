@@ -45,6 +45,7 @@ written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
 calls the compiler makes on its behalf.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/15">#15</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>Some code has a deadline or a context that forbids most of what a
 program does. An interrupt handler runs with interrupts off, on
