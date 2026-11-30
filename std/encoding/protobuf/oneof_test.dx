@@ -1,0 +1,141 @@
+import "encoding/hex"
+import "strings"
+
+// A oneof (#442): message Picked { int32 id = 1; oneof body { string
+// text = 2; Test1 part = 3; sint64 delta = 4; Color hue = 5; } int32
+// tail = 6; }.
+enum Body {
+    @tag("proto", "2") Text(string)
+    @tag("proto", "3") Part(Test1)
+    @tag("proto", "4,zigzag") Delta(i64)
+    @tag("proto", "5") Hue(Color)
+}
+
+fn (b: Body) encode_oneof(w: mut Writer) -> u32 { return encode_oneof(b, &w) }
+fn Body.decode_oneof(data: string, depth: int) -> Result[Option[Body], Error] { return decode_oneof(data, depth) }
+fn Body.oneof_numbers() -> List[u32] { return oneof_numbers[Body]() }
+
+struct Picked {
+    @tag("proto", "1")
+    id: i32
+    @tag("proto", "oneof")
+    body: Option[Body]
+    @tag("proto", "6")
+    tail: i32
+}
+
+// The same message with the oneof declared after the field numbered
+// past it.
+struct Late {
+    @tag("proto", "6")
+    tail: i32
+    @tag("proto", "oneof")
+    body: Option[Body]
+    @tag("proto", "1")
+    id: i32
+}
+
+fn shown(b: Option[Body]) -> string {
+    return match b {
+        Some(Text(s))  => f"text {s}"
+        Some(Part(p))  => f"part {p.a}"
+        Some(Delta(d)) => f"delta {d}"
+        Some(Hue(c))   => f"hue {c as i32}"
+        None           => "none"
+    }
+}
+
+@test fn a_member_is_written_even_when_zero() {
+    for (b, want) in [
+        (Option[Body].None, "08013009"),
+        (Some(Body.Text("")), "080112003009"),
+        (Some(Body.Part(Test1{ a: 0 })), "08011a003009"),
+        (Some(Body.Delta(-3)), "080120053009"),
+        (Some(Body.Hue(0 as Color)), "080128003009"),
+    ] {
+        let got = hex.encode(encode(Picked{ id: 1, body: b.copy(), tail: 9 }))
+        assert(got == want, f"{got} != {want}")
+    }
+}
+
+@test fn each_member_decodes_to_itself() -> Result[(), Error] {
+    for b in [
+        Some(Body.Text("hé")),
+        Some(Body.Part(Test1{ a: 7 })),
+        Some(Body.Delta(-9223372036854775808)),
+        Some(Body.Hue(9 as Color)),
+        None,
+    ] {
+        let want = shown(b)
+        let back = decode[Picked](encode(Picked{ id: 1, body: b.copy(), tail: 2 }))?
+        assert(shown(back.body) == want && back.id == 1 && back.tail == 2, f"{shown(back.body)} != {want}")
+    }
+    return Ok(())
+}
+
+@test fn a_oneof_goes_in_number_order_whatever_the_declaration() -> Result[(), Error] {
+    let a = encode(Late{ tail: 9, body: Some(Body.Delta(-3)), id: 1 })
+    let b = encode(Picked{ id: 1, body: Some(Body.Delta(-3)), tail: 9 })
+    assert(a == b, f"{hex.encode(a)} != {hex.encode(b)}")
+    let back = decode[Late](b)?
+    assert(shown(back.body) == "delta -3", shown(back.body))
+    return Ok(())
+}
+
+@test fn the_member_read_last_wins() -> Result[(), Error] {
+    let mut w = writer()
+    w.tag(2, Wire.Len)
+    w.bytes("first")
+    w.tag(4, Wire.Varint)
+    w.varint(5)
+    w.tag(1, Wire.Varint)
+    w.varint(3)
+    let p = decode[Picked](w.into_string())?
+    assert(shown(p.body) == "delta -3" && p.id == 3, shown(p.body))
+    return Ok(())
+}
+
+@test fn a_message_member_merges_only_since_another_was_set() -> Result[(), Error] {
+    // part { a: 1 }, part { }: one member twice, merged, a stays 1.
+    let mut w = writer()
+    w.tag(3, Wire.Len)
+    w.bytes(encode(Test1{ a: 1 }))
+    w.tag(3, Wire.Len)
+    w.bytes("")
+    let p = decode[Picked](w.into_string())?
+    assert(shown(p.body) == "part 1", shown(p.body))
+    // part { a: 1 }, text, part { }: the text cleared the first part.
+    let mut v = writer()
+    v.tag(3, Wire.Len)
+    v.bytes(encode(Test1{ a: 1 }))
+    v.tag(2, Wire.Len)
+    v.bytes("x")
+    v.tag(3, Wire.Len)
+    v.bytes("")
+    let q = decode[Picked](v.into_string())?
+    assert(shown(q.body) == "part 0", shown(q.body))
+    return Ok(())
+}
+
+@test fn unknown_members_and_wrong_wire_types_are_skipped() -> Result[(), Error] {
+    // field 7, which no member has, and field 4 as a string, which a
+    // sint64 is not.
+    let mut w = writer()
+    w.tag(7, Wire.Len)
+    w.bytes("?")
+    w.tag(4, Wire.Len)
+    w.bytes("no")
+    let p = decode[Picked](w.into_string())?
+    assert(shown(p.body) == "none", shown(p.body))
+    return Ok(())
+}
+
+@test fn a_bad_member_says_where() {
+    let mut w = writer()
+    w.tag(3, Wire.Len)
+    w.bytes("\x0a")
+    match decode[Picked](w.into_string()) {
+        Ok(_)  => panic("decoded a truncated part")
+        Err(e) => assert(strings.contains(e.message(), "body"), e.message())
+    }
+}
