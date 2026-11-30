@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polynomials and number theory: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>polynomials.md</b></nav>
+<main>
+<h1 id="polynomials-and-number-theory-a-design-sketch"><a href="#polynomials-and-number-theory-a-design-sketch">Polynomials and number theory: a design sketch</a></h1>
+<p>Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is this page; the others are not started. It is written to find
+out what a mathematician needs beyond the exact numbers std already
+has, <code>bigint.Int</code>, <code>rational.Rational</code> and <code>complex.Complex[T]</code>, to do
+algebra and number theory: integers modulo n as a ring that generic
+code takes, the number theory around them, and polynomials over any
+ring of the operator bounds.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/554">#554</a>.</p>
+<p>Two later sketches build on this one: exact linear algebra
+(<a href="https://github.com/poolpOrg/deox/issues/556">#556</a>), whose matrices
+have entries in <code>Mod[M]</code> and <code>Poly[T]</code> as well as <code>Rational</code>, and the
+symbolic core (<a href="https://github.com/poolpOrg/deox/issues/469">#469</a>),
+which expands and factors through <code>Poly</code>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>The site's mathematician (htdocs/for-you.html, htdocs/personas.html,
+the maths sections) gets big integers, rationals, complex numbers, <code>**</code>
+and the <code>ring</code> and <code>field</code> bounds that let one Gaussian elimination
+solve over rationals and floats alike. What that reader reaches for next
+is missing:</p>
+<ul>
+<li><strong>Arithmetic modulo n.</strong> A finite field GF(p), a hash modulo a prime,
+a combinatorial count modulo 10^9 + 7, a lattice-based scheme's
+coefficients modulo q. Today <code>bigint.Int</code> has <code>mod_pow</code> and <code>mod_inv</code>
+as functions, and a program over GF(p) reduces after every <code>+</code> and
+<code>*</code> by hand. Generic code, the Gaussian elimination above, cannot run
+over GF(p) at all, as there is no type for it to be generic over.</li>
+<li><strong>Number theory.</strong> bigint has <code>gcd</code>, <code>ext_gcd</code>, the integer square
+and n-th roots, and a Miller–Rabin <code>is_prime</code> with bases drawn by the
+operating system. There is no factoring, no Chinese remaindering, no
+Jacobi symbol, no square root modulo p, no sieve and no prime
+generation beyond drawing until <code>is_prime</code> says yes.</li>
+<li><strong>Polynomials.</strong> Arithmetic, division with remainder, gcds,
+factoring and roots are the core of every computer algebra system,
+the base of coding theory (Reed–Solomon over GF(2^8)) and of
+lattice cryptography (rings Z_q[x]/(x^n + 1)), and what the symbolic
+core of #469 rests on.</li>
+</ul>
+<h2 id="how-others-do-it"><a href="#how-others-do-it">How others do it</a></h2>
+<ul>
+<li><strong>PARI/GP.</strong> <code>Mod(a, n)</code> is a value that carries its modulus;
+<code>Mod(3, 7) * Mod(5, 7)</code> is <code>Mod(1, 7)</code>, and mixing moduli is an error.
+<code>Pol</code> is dense and univariate, and a polynomial in two variables is a
+polynomial whose coefficients are polynomials, ordered by variable
+priority. <code>factor</code> factors integers (Pollard–Brent rho, Shanks'
+SQUFOF, Lenstra's ECM, MPQS) and polynomials over Z, Q and finite
+fields; <code>ispseudoprime</code> is BPSW and <code>isprime</code> proves.
+<code>polsturm</code>, <code>polrootsreal</code> and <code>polroots</code> find roots. One of the two
+references the tests compare with.</li>
+<li><strong>SymPy.</strong> <code>Poly(expr, x, domain=...)</code> over <code>ZZ</code>, <code>QQ</code>, <code>GF(p)</code> and
+others, dense recursive lists underneath (<code>dup_</code> for one variable,
+<code>dmp_</code> for several) and a sparse <code>PolyElement</code> beside them. <code>gcd</code> is
+the heuristic gcd over the integers, or subresultants, or Euclid over
+a field; <code>factor_list</code> is Zassenhaus over the integers and
+Cantor–Zassenhaus over GF(p); <code>intervals</code> isolates the real roots by
+continued fractions. <code>sympy.ntheory</code> has <code>isprime</code> (Miller–Rabin
+with fixed bases below 2^64, BPSW above), <code>factorint</code> (trial
+division, rho, p − 1, ECM, a quadratic sieve), <code>crt</code>, <code>jacobi_symbol</code>
+and <code>sqrt_mod</code>. The other reference, and the one written in a
+language its readers can read.</li>
+<li><strong>FLINT.</strong> <code>fmpz_poly</code> over the integers, <code>fmpq_poly</code> over the
+rationals, <code>nmod_poly</code> over Z/nZ with n below 2^64, all dense, each
+<code>nmod</code> value carrying its modulus and a precomputed inverse for fast
+reduction. Factoring over the integers is van Hoeij's, Zassenhaus
+with the recombination done by lattice reduction.</li>
+<li><strong>NTL.</strong> <code>ZZ_p</code> has one modulus at a time for the whole program, set
+by <code>ZZ_p::init(p)</code> and saved and restored around code that uses
+another: fast and simple, and a global that a library cannot share
+with its caller.</li>
+<li><strong>Julia (Nemo, AbstractAlgebra).</strong> Every element points to a parent
+object: <code>R = residue_ring(ZZ, 7)</code>, <code>R(3)</code>, <code>S, x = polynomial_ring(R,
+"x")</code>. The zero of a ring is <code>zero(R)</code>, never <code>zero(T)</code>, as the type
+alone does not say which ring.</li>
+<li><strong>Rust.</strong> Nothing in std. Crates give <code>const</code>-generic moduli
+(<code>ark-ff</code>'s <code>Fp&lt;P&gt;</code>, <code>num-modular</code>'s Montgomery integers) or a modulus
+per value; primes and factoring are crates (<code>primal</code>, <code>num-prime</code>).</li>
+<li><strong>Go.</strong> <code>math/big.Int</code> has <code>ModInverse</code>, <code>Exp</code>, <code>Jacobi</code>, <code>ModSqrt</code>
+and <code>ProbablyPrime(n)</code>, which is n Miller–Rabin rounds plus BPSW. No
+polynomials.</li>
+</ul>
+<p>What carries over: dense univariate polynomials, with several
+variables as polynomials of polynomials, as PARI and SymPy's <code>dmp_</code> do;
+BPSW as the primality test whose answer is the same on every machine;
+SymPy's and PARI's results as the references. What does not: a
+modulus that lives in a global (NTL) or only in values (PARI, Nemo),
+since deoxlang's <code>ring</code> asks for <code>T.zero()</code> and <code>T.one()</code>, which have
+no value to read a modulus from.</p>
+<h2 id="the-design"><a href="#the-design">The design</a></h2>
+<p>Two new packages, written in deoxlang over bigint, with no compiler
+change foreseen:</p>
+<ul>
+<li><code>std/math/ntheory</code>: the integers modulo n, <code>Mod[M]</code>, and the number
+theory over <code>bigint.Int</code> and <code>u64</code>.</li>
+<li><code>std/math/poly</code>: <code>Poly[T]</code>, one variable, dense, over any ring.</li>
+</ul>
+<h3 id="integers-modulo-n-ntheorymodm"><a href="#integers-modulo-n-ntheorymodm">Integers modulo n: <code>ntheory.Mod[M]</code></a></h3>
+<pre class="code">pub struct Mod[M: u64] {
+    v: u64            // from 0 up to M, M excluded
+}</pre>
+<p>The modulus is a constant parameter of the type (SPEC §11.1's <code>N:
+size</code>, of type <code>u64</code> here), so <code>Mod[7]</code> and <code>Mod[1000000007]</code> are two
+types, and adding one to the other is a type error, not a run-time
+check. <code>Mod[M].zero()</code> and <code>Mod[M].one()</code> know <code>M</code>, which is what makes
+<code>Mod[M]</code> a <code>ring</code> and generic code run over it. A trial of this shape
+builds and runs under both backends today: <code>+</code>, <code>*</code> and <code>/</code> through the
+operator methods, and a Horner over <code>[T: field]</code> instantiated at
+<code>Mod[17]</code>.</p>
+<ul>
+<li>Construction: <code>ntheory.of[M](x: u64)</code>, <code>from_int[M](x: int)</code> (a
+negative <code>x</code> reduced to its residue, as Python's <code>%</code>) and
+<code>from_bigint[M](x: bigint.Int)</code>; <code>value() -&gt; u64</code>; <code>format()</code> writes
+the residue, <code>"3"</code>. Each checks once that <code>M</code> is at least 2, which
+the compiler folds per instance; <code>Mod[0]</code> and <code>Mod[1]</code> panic with the
+message below at their first use.</li>
+<li>Arithmetic in the shapes of SPEC §3.1: <code>add</code>, <code>sub</code>, <code>mul</code>, <code>neg</code>,
+<code>pow(e: u64)</code> for <code>**</code>, and <code>div</code>, by the inverse from the extended
+Euclidean algorithm, not Fermat's little theorem, so it is right for
+a composite <code>M</code> whenever the divisor is a unit. A divisor that is not
+a unit panics, as <code>/</code> by zero traps; <code>inv() -&gt; Option[Mod[M]]</code> and
+<code>checked_div</code> return <code>None</code> instead.</li>
+<li><code>==</code> and <code>hash</code> are the derived ones, as the residue is canonical.
+There is no <code>&lt;</code>: residues have no order that the ring respects.</li>
+<li><code>Mod[M].from_literal(lit: literal.Integer)</code>, so <code>let a: Mod[7] = 10</code>
+is 3 and <code>a * 2 + 1</code> reads as written. The evaluator binds a type's
+type parameters for <code>from_literal</code> since docs/rational-complex.md's
+step 6; whether it binds a constant parameter too is step 2's to
+find out, and to teach it if not.</li>
+</ul>
+<p>The product of two residues is taken in <code>u128</code> and reduced. Whether a
+Montgomery or Barrett form, with its constants computed per <code>M</code> when
+the program is built, is worth its complexity is step 2's measurement.</p>
+<p><code>Mod[M]</code> is a <code>field</code> by the marker whenever it has <code>div</code>, prime <code>M</code> or
+not. Over a composite <code>M</code> a field algorithm reaches a non-unit and
+panics, which is the honest answer: Z/nZ is no field. The same holds of
+<code>bigint.Int</code> today, whose <code>/</code> truncates (SPEC §11.1); see the first
+open question.</p>
+<p>A modulus beyond 64 bits (an RSA modulus, a 255-bit prime field) is
+not a constant parameter, which has a fixed-width integer type. The
+functions below take such a modulus as a <code>bigint.Int</code> argument, as
+bigint's <code>mod_pow</code> does; a ring over it is an open question.</p>
+<h3 id="number-theory-stdmathntheory"><a href="#number-theory-stdmathntheory">Number theory: <code>std/math/ntheory</code></a></h3>
+<p>Functions over <code>bigint.Int</code>, with <code>u64</code> forms where the fixed width is
+the common case and much faster:</p>
+<ul>
+<li><code>crt(residues: []bigint.Int, moduli: []bigint.Int) -&gt;
+Option[(bigint.Int, bigint.Int)]</code>: the solution and the lcm of the
+moduli, moduli not necessarily coprime, <code>None</code> when the congruences
+disagree, as SymPy's <code>crt</code> and PARI's <code>chinese</code>.</li>
+<li><code>jacobi(a: bigint.Int, n: bigint.Int) -&gt; int</code> for an odd positive
+<code>n</code>, and <code>kronecker</code> for any <code>n</code>.</li>
+<li><code>sqrt_mod(a: bigint.Int, p: bigint.Int) -&gt; Option[bigint.Int]</code>, by
+Tonelli–Shanks, for a prime <code>p</code>; the smaller of the two roots, as
+SymPy's <code>sqrt_mod</code>. The integer square root is bigint's <code>sqrt</code>.</li>
+<li><code>is_prime(n: bigint.Int) -&gt; bool</code>: exact below 2^64 by Miller–Rabin
+with the seven bases known to suffice there, then BPSW above: a
+strong probable-prime test to base 2 and a strong Lucas test with
+Selfridge's parameters. No composite passing BPSW is known, and none
+exists below 2^64. It draws nothing, so its answer is the same on
+every run and every machine, which is what a mathematician comparing
+with PARI or SymPy needs. <code>is_prime_u64(n: u64)</code> is the fixed-width
+path. bigint's <code>is_prime</code> stays for its own use: an adversary who
+chooses the number cannot predict its bases, where BPSW's are public.
+Each says when to use the other.</li>
+<li><code>next_prime(n)</code>, <code>prev_prime(n)</code>; <code>primes_below(n: u64) -&gt; List[u64]</code>
+by a segmented sieve of Eratosthenes; <code>random_prime(bits: size) -&gt;
+bigint.Int</code>, drawn by bigint's <code>random_bits</code> from the operating
+system's generator and tested by <code>is_prime</code>.</li>
+<li><code>factor(n: bigint.Int) -&gt; List[(bigint.Int, u32)]</code>: the prime
+factors of <code>|n|</code> in increasing order with their multiplicities, for
+<code>n</code> not zero; 1 and -1 give an empty list. Trial division by the
+primes below 2^16, then Pollard's rho in Brent's form, then Lenstra's
+ECM on Montgomery curves, with stages 1 and 2, the bounds rising with
+each curve as GMP-ECM's table does. Each factor found is tested by
+<code>is_prime</code> and factored again if composite. ECM rather than a
+quadratic sieve: it finds a factor in time that grows with the
+factor's size and not the number's, which is what a mathematician's
+numbers, rarely balanced semiprimes, need, and it is half the code. A
+sieve for balanced numbers of 40 digits and more is an open question.
+<code>factor_u64(n: u64)</code> is the fixed-width path.</li>
+<li>What follows from <code>factor</code> is small and comes with it: <code>divisors</code>,
+<code>totient</code>, <code>moebius</code>.</li>
+</ul>
+<p>Errors are panics where the arguments break the function's stated
+domain (an even <code>n</code> for <code>jacobi</code>, a zero for <code>factor</code>), as bigint's
+are, with the message saying which <code>Option</code> form to call instead.</p>
+<h3 id="polynomials-polypolyt"><a href="#polynomials-polypolyt">Polynomials: <code>poly.Poly[T]</code></a></h3>
+<pre class="code">pub struct Poly[T: ring + equatable + copyable] {
+    cs: List[T]       // cs[i] is the coefficient of x^i; no trailing zero
+}</pre>
+<p>Dense, one variable, coefficients from the constant term up. The zero
+polynomial is the empty list, and the last coefficient is never zero,
+so <code>==</code> and <code>hash</code> are the derived ones and the degree is the length
+less one. Every ring of this sketch meets the bound: the built-in
+numbers, <code>bigint.Int</code>, <code>Rational</code>, <code>Complex[T]</code>, <code>Mod[M]</code>, and
+<code>Poly[T]</code> itself.</p>
+<p><code>Poly[T]</code> is itself a ring, by <code>add</code>, <code>sub</code>, <code>mul</code>, <code>neg</code>,
+<code>Poly[T].zero()</code> and <code>Poly[T].one()</code>. So <code>Poly[Poly[T]]</code> is a
+polynomial in two variables in PARI's and SymPy's recursive dense
+form, with no second type, and #556's matrices can have polynomial
+entries. A trial of this shape builds and runs today: <code>(x + 1)(x - 1)</code>
+over <code>bigint.Int</code>, <code>x^3</code> over <code>Rational</code>, and <code>x^2</code> over <code>Poly[int]</code>.</p>
+<ul>
+<li>Construction: <code>poly.of[T](cs: []T)</code> (trailing zeros dropped),
+<code>poly.x[T]()</code>, <code>constant(c: T)</code>, <code>monomial(c: T, n: size)</code>,
+<code>from_roots(rs: []T)</code>.</li>
+<li>Reading: <code>degree() -&gt; int</code>, -1 for the zero polynomial, as PARI's
+and FLINT's are, so that <code>deg(p * q) == deg(p) + deg(q)</code> holds when
+neither is zero and loops bound by the degree need no <code>Option</code>;
+<code>coeff(i: size) -&gt; T</code>, zero past the degree; <code>lead() -&gt; T</code>;
+<code>is_zero()</code>, <code>is_monic()</code>.</li>
+<li>Arithmetic: <code>+</code>, <code>-</code>, <code>*</code>, unary <code>-</code>, <code>pow(n: u64)</code> for <code>**</code>, and
+<code>scale(c: T)</code> for a coefficient beside a polynomial. Multiplication
+is the schoolbook product, Karatsuba above a degree that step 3
+measures.</li>
+<li><code>eval(x: T) -&gt; T</code> by Horner, <code>compose(q: Poly[T])</code>, <code>derivative()</code>,
+and <code>map[U](f)</code> to change the coefficient ring, reducing a
+polynomial over the integers modulo p, or evaluating one over the
+rationals in <code>f64</code>. A ring has no conversion from <code>int</code>, so the
+derivative's <code>i * c</code> is <code>c</code> added to itself by doubling.</li>
+<li>Division by functions bounded by <code>field</code>, not by methods:
+<code>div_rem[T: field](a, b) -&gt; (Poly[T], Poly[T])</code>, Euclid's division by
+the leading coefficient. Over any ring, <code>pseudo_div_rem(a, b)</code>
+multiplies <code>a</code> by a power of <code>b</code>'s leading coefficient first, which
+needs no division, and <code>div_rem_monic(a, b)</code> takes a monic <code>b</code>.</li>
+<li>gcds: <code>gcd[T: field](a, b)</code>, monic, by Euclid, and <code>ext_gcd</code>, the
+Bézout coefficients with it. Over the integers, <code>content</code>,
+<code>primitive_part</code> and <code>gcd_int(a, b: Poly[bigint.Int])</code> by the
+subresultant remainder sequence, whose divisions are exact; a modular
+gcd if step 3 finds the subresultants too slow. <code>resultant</code> and
+<code>discriminant</code> from the same sequence.</li>
+<li><code>format()</code> writes <code>x**3 - 2*x + 1</code>: deoxlang's <code>**</code>, as SymPy's <code>str</code>
+writes it, so a printed polynomial pastes back into a program.
+<code>format_in(var: string)</code> names the variable. The coefficients are
+written with their own <code>format</code>. One whose text starts with <code>-</code> gives
+a <code>-</code> in place of the <code>+</code>, which needs no order on <code>T</code> (<code>Mod[M]</code>
+has none), and one whose text has a sign past its first character, a
+<code>Complex</code> or a <code>Poly</code>, is put in parentheses: <code>(1+2i)*x</code>. LaTeX is
+#469's.</li>
+</ul>
+<p>Division has no operator. A method is declared for every <code>T</code> (SPEC
+§11.8), and a <code>div</code> on <code>Poly[T]</code> would also make every <code>Poly[T]</code> a
+<code>field</code> to the marker, so that a Gaussian elimination would accept
+<code>Poly[Rational]</code> and silently truncate; the function bounded by <code>field</code>
+says what it needs.</p>
+<h3 id="factoring-and-roots"><a href="#factoring-and-roots">Factoring and roots</a></h3>
+<p>Over a finite field, <code>Poly[Mod[M]]</code> with <code>M</code> prime:</p>
+<ul>
+<li><code>square_free(f)</code>: Yun's algorithm in characteristic zero; over GF(p)
+the p-th roots that a zero derivative needs, as Musser's form does.</li>
+<li><code>factor_mod[M](f: Poly[Mod[M]]) -&gt; List[(Poly[Mod[M]], u32)]</code>:
+square-free factorization, distinct-degree factorization, then
+Cantor–Zassenhaus to split each equal-degree part, with the trace map
+in place of the exponent (p − 1)/2 for p = 2. Cantor–Zassenhaus
+draws random polynomials. It draws them from a generator seeded from
+<code>f</code>, so the run is the same each time. The result is unique once the
+factors are made monic and sorted, so the draw changes the time and
+never the answer. Berlekamp's algorithm is the alternative for small
+p; one is enough.</li>
+</ul>
+<p>Over the integers and the rationals:</p>
+<ul>
+<li><code>factor(f: Poly[bigint.Int]) -&gt; (bigint.Int, List[(Poly[bigint.Int],
+u32)])</code>: the content and the irreducible primitive factors, by
+Zassenhaus. Choose a prime p for which <code>f</code> stays square-free, factor
+modulo p, lift the factors by Hensel's lemma to p^k past Mignotte's
+bound on the factors' coefficients, then try products of the lifted
+factors in increasing size. The recombination is exponential in the
+number of factors modulo p, Swinnerton-Dyer polynomials being the
+worst case; van Hoeij's recombination by lattice reduction removes
+that and waits for LLL in #556's step 3. <code>factor_q</code> on
+<code>Poly[Rational]</code> clears the denominators and calls it.</li>
+<li><code>rational_roots(f)</code>: the factors of degree one.</li>
+<li><code>real_roots(f) -&gt; List[(Rational, Rational)]</code>: an isolating interval
+for each distinct real root, by Descartes' rule of signs with the
+Vincent–Collins–Akritas bisection; <code>refine(f, iv, eps: Rational)</code>
+narrows one to any width, so a root is known to as many digits as
+asked, exactly. Descartes rather than Sturm sequences: no sequence of
+remainders to compute, and SymPy's choice. The complex
+roots, numerically, are an open question.</li>
+</ul>
+<h2 id="errors"><a href="#errors">Errors</a></h2>
+<p>The library's, each with what to do:</p>
+<pre class="code">ntheory: the modulus 1 is below 2
+ntheory: 6 has no inverse modulo 9; use inv or checked_div to get None
+ntheory: jacobi needs an odd positive n, not 10
+ntheory: factor of zero
+poly: division by the zero polynomial
+poly: 3 does not divide 7 exactly in div_rem; over the integers use pseudo_div_rem or gcd_int
+poly: factor_mod needs a prime modulus, and 15 is not one</pre>
+<p>The fifth is the runtime check that the first open question turns on:
+<code>div_rem</code> over a type whose <code>/</code> is not exact, <code>bigint.Int</code> or <code>int</code>,
+checks each quotient of coefficients and refuses a remainder.</p>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li><strong>The modulus in each value</strong>, as PARI and Nemo do. <code>T.zero()</code> and
+<code>T.one()</code> have no value to take it from, so <code>Mod</code> would be no <code>ring</code>,
+and generic code, the reason for the type, would not run over it.</li>
+<li><strong>A global modulus</strong>, NTL's <code>ZZ_p::init</code>. Hidden state that two
+libraries in one program cannot both set, and that tasks share.</li>
+<li><strong>Binding PARI or FLINT through the FFI.</strong> PARI is GPL and FLINT
+LGPL, both assume a C toolchain and GMP on every target, and the
+results would not be the same bits under both backends and on every
+target. std's other numbers are deoxlang; these are too.</li>
+<li><strong>A sparse univariate type.</strong> It wins for <code>x^1000000 + 1</code>, which is
+rare outside cryptography, whose rings Z_q[x]/(x^n + 1) are dense
+anyway. Several variables are <code>Poly[Poly[T]]</code>; whether #469 wants a
+sparse multivariate type is its sketch's question.</li>
+<li>**<code>/</code> and <code>%</code> on <code>Poly</code>.** See the end of "Polynomials".</li>
+<li><strong>A quadratic sieve in step 2.</strong> ECM first; see the open questions.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step stands alone, with its own test. The reference data comes
+from SymPy, and from PARI/GP where SymPy lacks a function, by checked-in
+scripts that print the versions they ran with, in a scratchpad venv
+cleared before it is made. Every test runs under both backends.</p>
+<ol>
+<li>
+<p><strong>The sketch:</strong> this document.</p>
+<p><em>Done.</em> This page.</p>
+</li>
+</ol>
+<ol>
+<li><strong>Integers mod n and number theory.</strong> std/math/ntheory with <code>Mod[M]</code>
+and every function above. Test: the ring and field laws over
+<code>Mod[2]</code>, <code>Mod[7]</code>, <code>Mod[2^61 - 1]</code> and <code>Mod[2^64 - 59]</code> on drawn
+triples, inverses over a composite modulus with the non-units
+refused, and a generic Gaussian elimination over <code>Mod[p]</code> from the
+operators sketch's test. <code>scripts/ntheory_vectors.py</code> writes the
+results of <code>crt</code>, <code>jacobi</code>, <code>kronecker</code>, <code>sqrt_mod</code>, <code>is_prime</code>,
+<code>next_prime</code>, <code>factor</code> and <code>totient</code> over drawn and edge inputs
+(Carmichael numbers, strong pseudoprimes to many bases, prime
+squares, products of two 30-digit primes), and the test compares
+them by block as bigint's vectors do. <code>primes_below(10^7)</code> is
+checked by its count and checksum.</li>
+<li>
+<p><strong>Polynomials.</strong> std/math/poly with <code>Poly[T]</code>, arithmetic,
+division, gcds, resultants, evaluation, composition, the derivative
+and printing. Test: the ring laws over <code>Poly[int]</code>, <code>Poly[Mod[7]]</code>,
+<code>Poly[Rational]</code> and <code>Poly[Poly[int]]</code>; <code>div_rem</code>'s identity `a == q</p>
+<ul>
+<li>b + r<code>with the degree of</code>r<code>below that of</code>b<code>; </code>gcd<code> and
+</code>gcd_int<code>against SymPy's</code>gcd<code>over drawn pairs with a planted
+common factor;</code>resultant<code>and</code>discriminant<code>against SymPy's; the
+text against SymPy's</code>str<code>with</code>^<code>written</code>**`.</li>
+</ul>
+</li>
+<li><strong>Factoring and roots.</strong> Square-free factorization, <code>factor_mod</code>,
+<code>factor</code> and <code>factor_q</code>, <code>rational_roots</code>, <code>real_roots</code> and
+<code>refine</code>. Test: SymPy's <code>factor_list</code> over drawn products of known
+factors modulo several primes (2 and 3 among them) and over the
+integers, Swinnerton-Dyer polynomials of 3 and 4 square roots for
+recombination, Wilkinson's polynomial and Mignotte's polynomial for
+the real roots, each interval holding exactly one root by SymPy's
+<code>count_roots</code>, and refined intervals that hold SymPy's <code>nroots</code> to
+the asked width.</li>
+<li><strong>The site.</strong> The maths sections of htdocs/for-you.html and
+htdocs/personas.html: what is in, with its sources, and what still
+is not.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li>**<code>field</code> and an inexact <code>/</code>.** The marker is satisfied by <code>div</code>
+alone, so <code>bigint.Int</code> and <code>int</code> are fields to it while their <code>/</code>
+truncates, and <code>Mod[M]</code> is one for a composite <code>M</code>. Algorithms over
+<code>field</code> that assume exact division then give wrong answers instead of
+failing. This sketch checks exactness where it is cheap (<code>div_rem</code>
+multiplies the quotient back), and names the integer paths apart
+(<code>gcd_int</code>, <code>pseudo_div_rem</code>). The alternatives are a marker for
+exact division, or <code>match type T</code> arms for the known integer types,
+which reach no type of the program's own. Step 3 decides, and #556
+meets the same question.</li>
+<li><strong>A ring over a modulus beyond 64 bits.</strong> A <code>Mod128[M: u128]</code> with a
+256-bit product, or a value type carrying a <code>bigint.Int</code> modulus that
+is no <code>ring</code> and so no input to generic code. Elliptic curves and RSA
+want the second; finite-field generic code wants the first.</li>
+<li><strong>A quadratic sieve.</strong> SymPy and PARI factor balanced numbers of 40
+to 100 digits by a sieve; ECM is slow there. A self-initialising
+quadratic sieve is a step of its own if asked for.</li>
+<li><strong>Writing a polynomial as the maths does.</strong> <code>x**3 - 2*x + 1</code> needs
+the literals <code>2</code> and <code>1</code> to adapt beside a <code>Poly[T]</code>. docs/literals.md
+gives that to a <code>Poly[T].from_literal</code> taking the constant into
+<code>T</code>'s own <code>from_literal</code>, which <code>int</code>, <code>Mod[M]</code> and <code>Rational</code> have
+and a ring of the program's own may not. Step 3 adds it where the
+evaluator allows, and <code>scale</code> and <code>constant</code> otherwise.</li>
+<li><strong>Complex roots.</strong> All roots of a polynomial over the floats, by
+Aberth's iteration over <code>Complex[f64]</code>, as NumPy's <code>roots</code> gives (by
+eigenvalues). Small, numeric, and unlike the rest of this page not
+exact.</li>
+<li>**<code>bigint.Int.is_prime</code> and <code>ntheory.is_prime</code>.** Two primality tests
+with different guarantees. Moving bigint's to BPSW plus its random
+bases, as Go's <code>ProbablyPrime</code> does, would leave one test with both
+guarantees, at the cost of a slower <code>is_prime</code> for those who wanted
+the cheaper one.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
