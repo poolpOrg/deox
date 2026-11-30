@@ -34,12 +34,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>tensors.md</b></nav>
 <main>
 <h1 id="tensors-autodiff-and-inference-a-design-sketch"><a href="#tensors-autodiff-and-inference-a-design-sketch">Tensors, autodiff and inference: a design sketch</a></h1>
-<p>Status: being extended. Steps 1 to 8 of "How it would be built" are
-done, and their <em>Done</em> paragraphs say what was built and how it is
-tested; steps 9 to 12 add broadcasting and tensors on the GPU
-(<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>),
-and steps 9 to 11, this page's "Broadcasting" and "On a device",
-broadcasting in <code>std/tensor</code>, and <code>std/tensor/device</code>, are done. It
+<p>Status: built. Steps 1 to 12 of "How it would be built" are done, and
+their <em>Done</em> paragraphs say what was built and how it is tested; steps
+9 to 12 added broadcasting, tensors on the GPU and a training run on
+either (<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>). It
 was written to find out what deoxlang needs to give a machine-learning
 programmer a first answer: an n-dimensional array that runs at the
 speed of its instructions, gradients of a program over such arrays,
@@ -290,7 +288,7 @@ through <code>import "cblas.h"</code> (§9) over <code>t.data()</code>.</p>
 <pre class="code">import "tensor"
 import "tensor/grad"
 
-let mut g = grad.Tape[f32].new()
+let mut g = grad.host[f32]()                  // a grad.Tape[grad.Host[f32]]
 let w = g.param(tensor.randn[f32]([2, 8], &amp;rng))
 let b = g.param(tensor.zeros[f32]([8]))
 let start = g.mark()
@@ -299,8 +297,8 @@ for _ in 0..1000 {
     let x = g.input(xs.copy())
     let h = g.relu(g.add_rows(g.matmul(x, w), b))
     let loss = g.mse(h, g.input(ys.copy()))
-    g.backward(loss)
-    g.step_sgd(0.1)                           // every param -= 0.1 * grad
+    g.backward(loss)?
+    g.step_sgd(0.1)?                          // every param -= 0.1 * grad
 }</pre>
 <ul>
 <li><strong>The tape owns everything.</strong> A node holds its value, the operation
@@ -410,12 +408,24 @@ processor's <code>f32</code> kernel sums eight lanes with <code>fma</code>. The 
 to a tolerance, and the device's agrees bit for bit with a scalar
 product in its order, which is what step 11 tests it against.</li>
 <li><strong>Gradients on the device</strong> (step 12) keep the tape of
-<code>std/tensor/grad</code> and its rules. The tape is generic over the
-element type today; it becomes generic over the array as well, an
-interface that both <code>tensor.Tensor[T]</code> and <code>device.Tensor[T]</code> meet,
-with the operations the rules call, so that a rule is written once.
-A device error during a step is kept by the tape and returned by
-<code>backward</code>, since a tape operation returns a <code>Var</code>.</li>
+<code>std/tensor/grad</code> and its rules, written once. The tape is generic
+over a backend, <code>grad.Tape[B: grad.Backend]</code>, an interface with two
+associated types, the element and the array, and the operations the
+rules call as methods of the backend, each returning a <code>Result</code>.
+<code>grad.host[T]()</code> makes a tape over <code>grad.Host[T]</code>, whose array is
+<code>tensor.Tensor[T]</code> and whose operations are the tensor's;
+<code>grad.on(device.backend[f32](dev))</code> one over <code>device.Tensor[f32]</code>.
+The interface is met by a backend and not by the arrays themselves
+for two reasons: an operation of <code>tensor.Tensor[T]</code> returns its
+value, not a <code>Result</code>, and std/grad cannot add methods to a type of
+std/tensor (SPEC §3.1), so the arrays would have needed a second
+set of methods each. A backend also holds what an array does not, the
+device to make <code>ones</code> and <code>zeros</code> on, and std/tensor/device meets the
+interface structurally, so std/tensor/grad does not import std/gpu
+and a program that trains on the processor does not link Vulkan. A
+device error during a step is kept by the tape, the nodes after it
+have no value, and <code>backward</code> and <code>step_sgd</code> return it, since a tape
+operation returns a <code>Var</code>.</li>
 </ul>
 <h2 id="inference"><a href="#inference">Inference</a></h2>
 <p><code>examples/llama</code> runs a Llama-architecture model from a GGUF file:
@@ -867,10 +877,74 @@ in the lists of what links Vulkan and what is hosted, and the
 Android emulator and the iOS simulator skip it as they skip
 std/gpu.</p>
 </li>
-<li><strong>A training run.</strong> The tape over the array interface; an example
+<li>
+<p><strong>A training run.</strong> The tape over the array interface; an example
 trains a small model, a multilayer perceptron on a dataset made in
 the program, on the processor and on the device, to the same loss
-within a tolerance; the times of both recorded in this page.</li>
+within a tolerance; the times of both recorded in this page.</p>
+<p><em>Done.</em> <code>grad.Tape[B: grad.Backend]</code> is generic over a backend
+("On a device", above): <code>grad.Backend</code> declares the element and
+the array as associated types and 35 operations, the tensor's own
+and the five gradients whose arithmetic is on the element type,
+<code>sum</code>'s, <code>mean</code>'s, <code>mse</code>'s, <code>relu</code>'s and the cross entropy's, since
+an associated type takes no bound and generic code cannot multiply
+a <code>B.Elem</code>. <code>grad.Host[T]</code> runs
+<code>tensor.Tensor[T]</code>'s operations, so the host's gradients are the
+ones before the change bit for bit, NumPy's test of step 10
+included. <code>grad.host[f32]()</code> replaces <code>grad.Tape[f32].new()</code>, and
+<code>backward</code> and <code>step_sgd</code> return a <code>Result</code>.</p>
+<p><code>device.Backend[T]</code> runs the operations with a kernel on the device,
+with three new ones: a copy, <code>transpose</code> (each element read through
+the reversed strides), and <code>relu</code>'s gradient. <code>exp</code>, <code>log</code>, <code>tanh</code>,
+the softmax, the cross entropy and its gradient, <code>concat</code> and
+<code>slice</code> run on the host with <code>tensor.Tensor</code>'s and <code>grad.Host</code>'s
+own, a copy each way, as std/gpu has no math functions; so do the
+scalars of the <code>sum</code>, <code>mean</code> and <code>mse</code> rules. <code>sum_to</code> to a
+tensor's own shape is now a copy, as the host's is: a sum from
+<code>+0</code> turned <code>-0</code> into <code>+0</code>.</p>
+<p>The checker could not see <code>Tape[Host[f64]]</code>'s associated types
+when it came from a function's result, <code>host[T]()</code>'s
+<code>Tape[Host[T]]</code>, as no bound check had recorded them for that
+instance. <code>types.Subst</code> now infers an associated type from the
+concrete type's methods, as the bound check does, when none is
+recorded.</p>
+<p>Tested by <code>std/tensor/device/train_test.dx</code> on <code>gpu.cpu()</code> and on
+a Vulkan device: a loss through every operation but <code>custom</code>, whose
+value and the three parameters' gradients agree with the host's to
+a relative <code>1e-4</code>; and a perceptron of 2 inputs, 16 hidden units
+and 3 classes, trained 40 steps of SGD from the same weights on 64
+points of a dataset made in the test, whose loss at every step is
+within <code>1e-3</code> of the host's, and whose weights after the last step
+are too. Under both backends and <code>-effects</code>, with std/tensor/grad's
+own tests, unchanged but for the API.</p>
+<p><code>bench/train/train.dx</code> is the example: the same perceptron, its
+batch, width and number of steps given on the command line, timed
+on the processor and the device. On an AMD Ryzen AI Max+ 395 and
+its Radeon 8060S (RADV), the milliseconds of a step, under <code>-O</code>,
+the uploads excluded, with the same loss on both to the digits
+printed but in the last row:</p>
+<table>
+<thead>
+<tr><th>batch</th><th>hidden</th><th>processor</th><th>Radeon 8060S</th><th><code>gpu.cpu()</code></th></tr>
+</thead>
+<tbody>
+<tr><td>128</td><td>32</td><td>0.18</td><td>9.4</td><td>66</td></tr>
+<tr><td>1024</td><td>256</td><td>10</td><td>13</td><td></td></tr>
+<tr><td>4096</td><td>512</td><td>44 to 76</td><td>43</td><td></td></tr>
+<tr><td>3072</td><td>1024</td><td>135 to 150</td><td>45</td><td></td></tr>
+</tbody>
+</table>
+<p>The processor's times vary with the load of the machine, which ran
+other builds. Small, the device loses: a step is some forty
+dispatches, each allocating its result, uploading its shape and
+waiting for the device, about a quarter of a millisecond each,
+and the cross entropy goes to the host and back. It wins from a
+few million multiplications a step, three times faster at the
+largest that std/gpu dispatches: an element-wise kernel runs in
+groups of 64, and <code>run</code> refuses more than 65,535 groups, so a
+tensor of more than 4,194,240 elements cannot be computed on the
+device (open questions).</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
@@ -888,15 +962,23 @@ variadic list of indices (§3.4).</li>
 checkpoints, data loaders, and data-parallel training across tasks.
 None is needed to answer the persona; each is a library.</li>
 <li>**<code>math</code> on the device.** <code>exp</code>, <code>log</code> and <code>tanh</code> are not device
-operations after step 11: a program copies to the host for them. Correctly rounded versions in software, as
-<code>div_f32</code> is, would keep the bits the processor's; the hardware's
-would be fast and differ by device.</li>
+operations: a program copies to the host for them, and so does
+<code>device.Backend</code>, which sends them, the softmax and the cross
+entropy to the host and back in each training step. Correctly
+rounded versions in software, as <code>div_f32</code> is, would keep the bits
+the processor's; the hardware's would be fast and differ by device.</li>
 <li>**<code>fma</code> on the device.** The processor's <code>f32</code> product uses it and
 the device's cannot, so the two agree to a tolerance. A software
 <code>fma</code> would make them agree bit for bit at a cost per product that
 the timings of step 12 can weigh.</li>
 <li>**A batched <code>matmul</code>**, NumPy's broadcast of the leading axes, for
 attention over a batch.</li>
+<li><strong>Larger dispatches.</strong> <code>gpu.Device.run</code> refuses more than 65,535
+workgroups, the count a device is sure to run on one axis, so an
+element-wise operation of std/tensor/device stops at 4,194,240
+elements and <code>matmul</code> at 65,535 blocks of 16 by 16. Splitting a
+dispatch into several, each told its first index, or a dispatch over
+two axes, would lift it; step 12's timings stop there.</li>
 <li><strong>Asynchrony on the device.</strong> Each operation waits for its dispatch
 (docs/gpu.md's open question); a step of training is many small
 dispatches, and recording them into one submission is the obvious

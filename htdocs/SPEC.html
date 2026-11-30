@@ -3648,7 +3648,7 @@ each result rounded back once, and <code>to[f32]()</code> and <code>to[f16]()</c
 draws a tensor from the standard normal distribution with a
 <code>random.Rng</code>.
 <code>tensor/grad</code> takes gradients in reverse mode on a tape,
-<code>grad.Tape[T]</code>, which owns every tensor: a <code>Var</code> is a node's index and
+<code>grad.Tape[B]</code>, which owns every array: a <code>Var</code> is a node's index and
 the tape's identity, a trivial value, and each operation is a method of
 the tape, <code>g.matmul(x, w)</code>, that computes the value and records its
 backward rule. <code>param</code> and <code>input</code> make the leaves, <code>mark()</code> and
@@ -3660,8 +3660,15 @@ element-wise ones, <code>scale</code>, <code>matmul</code>, <code>add_rows</code
 <code>relu</code>, <code>tanh</code>, <code>exp</code>, <code>log</code>, <code>softmax</code>, <code>cross_entropy</code> over class
 labels, <code>mse</code>, <code>reshape</code>, <code>transpose</code> and <code>concat</code>; <code>custom(inputs,
 forward, backward)</code> adds one from two closures. A <code>Var</code> of another
-tape, or of a node a rewind dropped, panics saying which. Its tapes'
-identities come from <code>sync</code>, so it is not built for <code>os = "none"</code>.
+tape, or of a node a rewind dropped, panics saying which. The arrays
+are a <code>grad.Backend</code>'s, an interface whose associated types are the
+element and the array and whose methods are the operations the rules
+call: <code>grad.host[T]()</code> makes a tape over <code>grad.Host[T]</code>, whose array
+is <code>tensor.Tensor[T]</code>, and <code>grad.on(device.backend[f32](dev))</code> one
+over <code>device.Tensor[f32]</code> on a GPU (<code>tensor/device</code>). An operation
+that fails, on a device, is kept by the tape, and <code>backward</code> and
+<code>step_sgd</code> return it as a <code>Result</code>. Its tapes' identities come from
+<code>sync</code>, so it is not built for <code>os = "none"</code>.
 <code>sql</code> is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's <code>database/sql</code> without a pool: a <code>Conn</code>
 with <code>exec</code>, <code>query</code>, <code>query_row</code> and <code>prepare</code>, their <code>_named</code> forms
