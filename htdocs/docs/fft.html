@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>fft.md</b></nav>
 <main>
 <h1 id="the-fft-a-design-sketch"><a href="#the-fft-a-design-sketch">The FFT: a design sketch</a></h1>
-<p>Status: sketched. Step 1 of "How it would be built" is done. It is
-written to find out what deoxlang needs so that a physicist or an
+<p>Status: being built. Steps 1 and 2 of "How it would be built" are
+done: <code>std/fft</code> has the one-dimensional transforms of any length, and
+each step's <em>Done</em> paragraph says how it is tested. It is written to find out what deoxlang needs so that a physicist or an
 engineer can take the spectrum of a signal, filter a field in Fourier
 space, or convolve two long sequences, in the language and with an
 answer that is the same bits on every target.</p>
@@ -108,11 +109,11 @@ tasks of a scope is in a file of its own under
 import "math/complex"
 
 let xs = [complex.of(1.0, 0.0), complex.of(2.0, 0.0), complex.of(0.0, 1.0)]
-let ys = fft.forward(xs)            // a List[complex.Complex[f64]] of 3
-let back = fft.inverse(ys)          // xs again, within the bound below
+let ys = fft.forward(xs[..])        // a List[complex.Complex[f64]] of 3
+let back = fft.inverse(ys[..])      // xs again, within the bound below
 
 let signal: List[f64] = samples()   // 48000 real samples
-let spec = fft.forward_real(signal) // 24001 bins, 0 Hz to Nyquist
+let spec = fft.forward_real(signal[..]) // 24001 bins, 0 Hz to Nyquist
 let hz = fft.real_freqs(48000, 1.0 / 48000.0)</pre>
 <ul>
 <li><strong>Complex numbers are std's.</strong> A transform takes and returns
@@ -140,21 +141,23 @@ plan once:</p>
 <pre class="code">let p = fft.Plan[f64].new(4096)
 for frame in frames {
     let mut buf = frame.copy()
-    p.forward(&amp;buf)             // in place, no allocation
+    p.forward(&amp;buf[..])         // in place
     ...
 }</pre>
 <ul>
 <li><strong>A plan is a value.</strong> It holds the factors of n, the twiddle
-factors and, for a length that needs Bluestein, the chirp and a plan
-of its own for the power of two it convolves at. It is immutable
+factors and, for a length that needs Bluestein, the chirp and the
+transform of the length it convolves at. It is immutable
 once made and shareable, so the tasks of a scope can use one plan.
 It holds no scratch buffer: the scratch is the caller's (below), so
 two tasks can use one plan at once without a lock.</li>
-<li><strong>In place, over slices.</strong> <code>p.forward(&amp;buf)</code> and <code>p.inverse(&amp;buf)</code>
-take a <code>mut []Complex[T]</code> of the plan's length. A Stockham
-transform needs a second buffer of n; <code>p.forward_with(&amp;buf,
-&amp;scratch)</code> takes it from the caller, which is what a <code>@noalloc</code>
-loop calls, and <code>p.forward(&amp;buf)</code> allocates it.</li>
+<li><strong>In place, over slices.</strong> <code>p.forward(&amp;buf[..])</code> and
+<code>p.inverse(&amp;buf[..])</code> take a <code>mut []Complex[T]</code> of the plan's length.
+A Stockham transform needs a second buffer of n, and the passes run
+in one buffer of 2n (deoxlang lends no two mutable views of one
+slice at once); <code>p.forward_with(&amp;buf[..], &amp;scratch[..])</code> takes it
+from the caller, <code>p.scratch_len()</code> long, which is what a <code>@noalloc</code>
+loop calls, and <code>p.forward(&amp;buf[..])</code> allocates it.</li>
 <li><strong>The real plan</strong> is <code>fft.RealPlan[T].new(n)</code>, with
 <code>p.forward(xs, &amp;bins)</code> from <code>[]T</code> to <code>mut []Complex[T]</code> of n/2 + 1,
 and <code>p.inverse(bins, &amp;xs)</code>.</li>
@@ -173,19 +176,23 @@ so.</li>
 2, 3 and 5, then the other primes in increasing order. Each pass
 reads one buffer and writes the other, so no bit-reversal pass is
 needed and every access is in order. Butterflies of their own for 2,
-3, 4, 5 and 7, and a generic one, O(p²) per butterfly, for a prime
-factor p up to a bound (pocketfft's choice is the starting point).</li>
+3, 4 and 5, and a generic one, O(p²) per butterfly, for any other
+prime factor p while it is cheaper than Bluestein.</li>
 <li><strong>Bluestein</strong> for a length with a prime factor past that bound: the
 transform is a convolution with the chirp <code>e^(−πi·k²/n)</code>, computed by
-transforms of a power of two m ≥ 2n − 1. The chirp's angle is taken
+transforms of the smallest m ≥ 2n − 1 whose factors are 2, 3 and 5
+(<code>fft.good_size</code>). The chirp's angle is taken
 from <code>k² mod 2n</code>, computed exactly in integers, so it stays small
-and loses no digits for large k. A plan chooses Bluestein when its
-estimated cost is lower than the generic butterfly's, as pocketfft
-does. Rader's algorithm is not offered (below).</li>
+and loses no digits for large k. A plan chooses Bluestein when three
+times the estimated cost of m is below that of n, pocketfft's rule,
+the cost of a length being n times the sum of its radices.
+Rader's algorithm is not offered (below).</li>
 <li><strong>Twiddle factors are computed one by one</strong>, each <code>e^(−2πi·k/n)</code> from
 its own angle, reduced by the symmetries of the circle to an angle in
 [0, π/4] and computed there by a polynomial of std/fft's own, as
-pocketfft does. A recurrence would make the error grow with n; the C
+pocketfft does. The points on the axes are exact, and those on the
+diagonals are √2/2 rounded. A recurrence would make the error grow
+with n; the C
 library's <code>sin</code> and <code>cos</code> differ between systems, and SPEC's promise
 is that a float computation is the same bits everywhere (§4.3, no
 FMA contraction). For <code>f32</code>, the twiddles are computed in <code>f64</code> and
@@ -195,21 +202,43 @@ the even samples as real parts and the odd as imaginary, followed by
 one pass that separates the two halves. Odd lengths are a complex
 transform of the real values. pocketfft's dedicated real radices
 are faster for odd n and are a later step if a benchmark wants them.</li>
+<li><strong>The inverse</strong> is the conjugate of the forward transform of the
+conjugate, which is exact, so one set of butterflies serves both.</li>
 </ul>
 <h2 id="accuracy"><a href="#accuracy">Accuracy</a></h2>
 <p>The promise is the classical one for Cooley-Tukey with exact twiddles:
-over random inputs, the error of a transform relative to the input's
-size, <code>‖y − y_exact‖₂ / ‖x‖₂ · 1/√n</code>, stays under <code>c · ε · log₂ n</code>,
-with ε the type's unit roundoff and c a constant that step 2 measures
-and writes down. Bluestein's lengths have their own, larger c, also
-written down. A round trip, <code>inverse(forward(x))</code>, is within the
-same order of x.</p>
-<p>The truth for those measurements is mpmath at 40 digits for lengths up
-to a few thousand, and NumPy's <code>numpy.fft</code> above, whose error is of
-the same order, so that the bound against NumPy is twice the one
-against the truth. Every result is also the same bits on every target
-and under both backends, since the operations and their order are
-fixed: the tests hold the C backend's results to LLVM's bit for bit.</p>
+over random inputs, the error of every output, <code>|y[k] − y_exact[k]|</code>,
+stays under <code>c · ε · ‖x‖₂ · max(1, log₂ n)</code>, with ε the type's unit
+roundoff (2^−53 for <code>f64</code>, 2^−24 for <code>f32</code>). <code>‖x‖₂</code> is the root mean
+square of the output's size, so this bounds the largest error of a
+bin, which is stricter than the usual bound on the error's norm.</p>
+<p>Step 2 measured c on the lengths of its tests:</p>
+<table>
+<thead>
+<tr><th>Transform</th><th>Lengths</th><th>Largest c</th></tr>
+</thead>
+<tbody>
+<tr><td>complex, mixed radix</td><td>the other lengths from 1 to 128, powers of 2 to 2^20, 1000, 1536, 2187, 2401, 3125, 6000, 30030, 46656</td><td>1.96</td></tr>
+<tr><td>complex, Bluestein</td><td>the primes from 89 to 127, 251, 509, 1009, 2003, 4099, 10007, 65537, 1000003, 2·65537, 3·1009</td><td>1.24</td></tr>
+<tr><td>real, forward</td><td>1 to 128, powers of 2 to 2^20, primes to 1000003</td><td>1.44</td></tr>
+<tr><td>real, inverse</td><td>1 to 64, and to 65537</td><td>1.64</td></tr>
+<tr><td><code>f32</code>, complex</td><td>1 to 299</td><td>1.98</td></tr>
+<tr><td>round trip, <code>inverse(forward(x))</code></td><td>1 to 512, and to 65537</td><td>3.32</td></tr>
+</tbody>
+</table>
+<p>NumPy's own transform in double, measured the same way by
+scripts/fftref.py on the complex lengths, reaches 1.96 (at 65537) with
+a mean of 0.74. The tests hold std/fft to c ≤ 3, and a round trip to
+6.</p>
+<p>The truth for those measurements is NumPy's <code>numpy.fft</code> in long
+double, whose 64 bits of mantissa make it exact to the last bit of a
+double, checked against mpmath's DFT at 40 digits for lengths up to</p>
+<ol>
+<li>Every result is also the same bits on every target and under both
+backends, since the operations and their order are fixed: a test
+hashes the bits of transforms of 69 lengths and holds them to one
+value, under the C backend and LLVM, built with and without -O.</li>
+</ol>
 <h2 id="in-several-dimensions"><a href="#in-several-dimensions">In several dimensions</a></h2>
 <p>A tensor of <code>Complex[T]</code> does not exist: <code>Tensor[T: numeric]</code> takes
 the built-in numbers, and <code>Complex</code> is a struct. The n-dimensional
@@ -310,7 +339,8 @@ the frequencies the program asked for.</li>
 <p><strong>This sketch.</strong> <code>docs/fft.md</code>.</p>
 <p><em>Done.</em> This page.</p>
 </li>
-<li><strong>The transforms.</strong> <code>std/fft</code>: <code>Plan</code>, <code>RealPlan</code>, the free
+<li>
+<p><strong>The transforms.</strong> <code>std/fft</code>: <code>Plan</code>, <code>RealPlan</code>, the free
 functions, <code>Norm</code>, the twiddles and Bluestein, scalar, in one
 dimension, with <code>freqs</code>, <code>real_freqs</code>, <code>shift</code>, <code>unshift</code> and
 <code>convolve</code>. Tests: every length from 1 to 128, the primes 127, 251,
@@ -322,7 +352,30 @@ mpmath), with the full outputs for short lengths and a sample of
 bins for long ones; the round trip, Parseval's identity and the
 transform of an impulse and of a pure tone for every length; and
 the error bound measured and written in this page. Under both
-backends.</li>
+backends.</p>
+<p><em>Done.</em> <code>std/fft</code> has <code>Plan</code> and <code>RealPlan</code>, with <code>forward</code>,
+<code>inverse</code> and their <code>_with</code> forms that take the caller's scratch;
+<code>normalized</code> and <code>Norm</code>; the free functions <code>forward</code>, <code>inverse</code>,
+<code>forward_real</code> and <code>inverse_real</code> and their <code>_norm</code> forms; and
+<code>freqs</code>, <code>real_freqs</code>, <code>shift</code>, <code>unshift</code>, <code>convolve</code> and
+<code>good_size</code>. They are over <code>f32</code> and <code>f64</code>. Three things differ
+from the sketch. 7 has no butterfly of its own, and goes through
+the generic one. Bluestein convolves at a length of 2, 3 and 5
+rather than a power of two. The scratch is 2n, since the passes
+run in one buffer. The tests (std/fft/fft_test.dx) compare with
+testdata/fft.txt, which scripts/fftref.py writes from NumPy 2.3.5
+and mpmath 1.3.0. It holds every bin for lengths up to 32 and
+twelve of them above, for 159 complex lengths, 151 real ones and 71
+inverses, and <code>fftfreq</code>, <code>rfftfreq</code> and <code>convolve</code>. The inputs come
+from an LCG that the test and the script both compute. Beside
+them: <code>f32</code> against the <code>f64</code> transform; round trips; Parseval's
+identity; the inverse held bit for bit to the conjugate of the
+forward transform; impulses and tones, for every length below 200;
+the twiddles against <code>math</code>; the three normalizations; the
+imaginary parts NumPy ignores; and the bit hash above. All of them
+run under both backends. The measured c is the table under
+"Accuracy".</p>
+</li>
 <li><strong>More dimensions, and speed.</strong> <code>ComplexTensor</code>, the transforms
 over axes and over all axes, the split across tasks, and the <code>Simd</code>
 kernels, held bit for bit to the scalar ones. A benchmark in
@@ -334,8 +387,6 @@ personas.html.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li><strong>The constant c of the error bound</strong>, and Bluestein's, are what
-step 2 measures.</li>
 <li><strong>Dedicated real radices.</strong> Whether odd real lengths are worth
 pocketfft's real butterflies, which step 3's benchmark answers.</li>
 <li><strong>Units of measure.</strong> <code>fft.freqs</code> of a spacing in seconds should be

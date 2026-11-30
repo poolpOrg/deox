@@ -34,9 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>numerics.md</b></nav>
 <main>
 <h1 id="numerics-a-design-sketch"><a href="#numerics-a-design-sketch">Numerics: a design sketch</a></h1>
-<p>Status: built. All four steps of "How it would be built" are done,
-and their <em>Done</em> paragraphs say what was built and how it is tested.
-It says which ODE solvers the standard library would have and
+<p>Status: being extended. Steps 1 to 4 of "How it would be built" are
+done, and their <em>Done</em> paragraphs say what was built and how it is
+tested; steps 5 to 9 add sparse matrices, their solvers and BDF
+for large stiff systems (<a href="https://github.com/poolpOrg/deox/issues/557">#557</a>),
+in "Large and sparse systems" below. It says which ODE solvers the standard library would have and
 how a program calls them over <code>f64</code> slices and over numbers with
 units, how BLAS and LAPACK would be reached through <code>bind</code> with
 deoxlang code in their place when the library is not there, and how
@@ -87,6 +89,19 @@ a column-major LAPACK by a copy or by asking for the transpose.</li>
 <li><strong>Rust's nalgebra and faer</strong> are in Rust, with BLAS optional.
 ndarray-linalg binds LAPACK, choosing the library by a Cargo
 feature, which is chosen at build time.</li>
+<li>**SciPy's <code>scipy.sparse</code>** has COO for building and CSR and CSC for
+computing, among seven formats; <code>splu</code> calls SuperLU with a COLAMD
+ordering by default, and <code>cg</code>, <code>gmres</code> and their kin take a matrix
+or a <code>LinearOperator</code>. Its <code>BDF</code> takes a <code>jac_sparsity</code> and finds
+the Jacobian by differences in groups of columns.</li>
+<li><strong>SuiteSparse</strong> (Davis) is the reference for sparse direct
+methods: CSparse, the small one, whose left-looking LU and AMD
+ordering fit in a book; UMFPACK, which MATLAB's <code>\</code> and Julia's
+<code>lu</code> call; CHOLMOD for symmetric positive definite matrices.
+Julia's <code>SparseMatrixCSC</code> is CSC only, and calls it.</li>
+<li>**Eigen's <code>SparseMatrix</code>** is CSC or CSR by a template parameter,
+with its own <code>SparseLU</code> (SuperLU's algorithm, COLAMD) and
+<code>ConjugateGradient</code> and <code>BiCGSTAB</code> beside it.</li>
 <li><strong>Go's gonum</strong> has a pure Go BLAS and LAPACK, and a cgo
 implementation that a program registers by hand
 (<code>blas64.Use(netlib.Implementation{})</code>).</li>
@@ -222,8 +237,8 @@ comparison with SciPy holds the same algorithm to the same results.</li>
 <p>BDF is the better choice for a large system, thousands of components
 or more, where a Radau step's two factorizations of <code>n × n</code> and the
 complex arithmetic cost more than BDF's one real one. That needs
-sparse Jacobians and iterative solvers as CVODE has, which this
-sketch does not design (Open questions).</p>
+sparse Jacobians and sparse solvers, which "Large and sparse systems"
+below designs, as steps 5 to 8.</p>
 <p><strong>The Jacobian</strong> is the program's, or a finite difference.
 <code>Options{ jac: some_fn }</code> gives <code>fn(t: f64, y: []f64, j: mut []f64)</code>,
 writing the <code>n × n</code> matrix row by row. Without one, Radau forms it by
@@ -398,6 +413,156 @@ its bits.</li>
 then the same on every machine, BLAS or not, and its matrices are
 small enough, <code>n</code> in the tens, that LAPACK would not be faster.</li>
 </ul>
+<h2 id="large-and-sparse-systems"><a href="#large-and-sparse-systems">Large and sparse systems</a></h2>
+<p>Steps 5 to 9 (<a href="https://github.com/poolpOrg/deox/issues/557">#557</a>)
+reach the systems the first four left out: a discretised PDE, a
+circuit or a chemical network of thousands of unknowns, whose
+matrices are mostly zeros. A dense <code>n × n</code> matrix of 10,000 unknowns
+is 800 MB and its LU 10¹² operations; the same five-point Laplacian
+stored sparse is 50,000 numbers, and its LU, ordered well, a few
+times that. Three pieces are needed, each on the one before:
+sparse matrices, solvers for them, and BDF in std/ode, which uses
+both.</p>
+<h3 id="the-formats"><a href="#the-formats">The formats</a></h3>
+<pre class="code">import "linalg/sparse"
+
+let mut b = sparse.builder(n, n)       // COO: triplets, in any order
+for i in 0..n {
+    b.push(i, i, 4.0)
+    if i &gt; 0 { b.push(i, i - 1, -1.0) }
+    if i + 1 &lt; n { b.push(i, i + 1, -1.0) }
+}
+let a = b.to_csr()                     // duplicates added, rows sorted
+let y = a.matvec(x[..])                // a List[f64]; matvec_into(x, &amp;y)
+let at = a.transpose()                 // a Csr again, a copy
+let c = a.matmul(at)                   // sparse by sparse
+let d = a.matmul_dense(t)              // by a Tensor[f64] of rank 2</pre>
+<ul>
+<li><strong>Three formats, as SciPy has them.</strong> <code>Coo</code>, the builder, takes
+triplets in any order and with repeats, which is how a finite
+element or a finite difference code produces them; <code>push</code> appends
+and never searches. <code>Csr</code> (compressed rows) is what a product with a
+vector and an iterative solver read, row by row. <code>Csc</code> (compressed
+columns) is what a left-looking LU reads, column by column, and is
+a <code>Csr</code> of the transpose with the same three arrays. <code>to_csr</code> and
+<code>to_csc</code> sort each row's or column's indices and add repeats, in
+the order they were pushed, as SciPy's <code>tocsr</code> adds them. A format is built and then read: there is no
+<code>a[i, j] = v</code> on a <code>Csr</code>, which would move every element after it;
+a program edits a <code>Coo</code> and converts again.</li>
+<li>**The indices are <code>u32</code>, the row pointers <code>size</code>.** A product with
+a vector is bound by memory, not arithmetic: each element is a
+number and an index read once, and an index of four bytes instead
+of eight reads a quarter less memory. A dimension past 2³² - 1 is
+refused by <code>builder</code>, with the size; the number of elements, the
+pointers, may pass 2³² on a large machine. SciPy chooses <code>int32</code> or
+<code>int64</code> by the size; one type keeps the code single.</li>
+<li>**The elements are <code>f64</code>, and <code>f32</code> by the same code**, generic over
+<code>T: float</code>. Complex elements, for a frequency-domain circuit, wait
+for someone to ask (Open questions).</li>
+<li><strong>A matrix is not a tensor.</strong> <code>Csr</code> is its own type in its own
+package, as <code>device.Tensor</code> is (docs/tensors.md): an operation of a
+sparse and a dense matrix is written out, <code>a.matmul_dense(t)</code>, and
+<code>to_dense()</code> and <code>sparse.from_dense(t, drop)</code> are the conversions.
+std/tensor's operations stay dense and branch-free.</li>
+<li><strong>The products are in order.</strong> <code>matvec</code> sums each row's products in
+index order, as SciPy's <code>csr_matvec</code>, with no <code>fma</code> and no lanes, so
+its result is SciPy's bit for bit, and the tests say so. <code>matmul</code> of
+two sparse matrices is Gustavson's algorithm, row by row with a
+dense accumulator of one row, as SciPy's <code>csr_matmat</code>, and so its
+sums are in SciPy's order too; its result's rows are sorted.</li>
+</ul>
+<p>Where it lives: <code>std/linalg/sparse</code> imports std/tensor for the dense
+conversions and products and std/linalg for nothing; std/ode imports
+it for BDF. Like std/linalg's portable code, it is deoxlang only, with
+the same bits on every target and backend. SuiteSparse and SuperLU,
+the libraries SciPy and Julia call, are an open question for a <code>-with</code>
+build, as BLAS was for std/linalg.</p>
+<h3 id="solving"><a href="#solving">Solving</a></h3>
+<p>Two kinds of solver, for two kinds of system:</p>
+<pre class="code">let f = sparse.lu(a.to_csc())?           // AMD ordering, then LU
+let x = f.solve(b[..])?
+let r = sparse.cg(a, b[..], sparse.Jacobi.of(a), sparse.tol(1e-10, 0.0))?
+let g = sparse.gmres(a, b[..], sparse.Ilu0.of(a)?, sparse.tol(1e-8, 0.0).restart(30))?
+print(f"{r.iterations} iterations, residual {r.residual}")</pre>
+<ul>
+<li>
+<p><strong>A direct LU</strong>, <code>sparse.lu(a)</code> on a <code>Csc</code>, left-looking with
+partial pivoting, as Gilbert and Peierls's algorithm and CSparse's
+<code>cs_lu</code>: each column of L and U from a sparse triangular solve
+whose pattern is found by a depth-first search, so its cost is the
+arithmetic it does and not <code>n</code> per column. Before it, a
+<strong>fill-reducing ordering</strong> of the columns: the approximate minimum
+degree of Amestoy, Davis and Duff (AMD) on the pattern of <code>Aᵀ + A</code>.
+Without one, the LU of the five-point Laplacian on a 100 by 100
+grid fills to a band of 100, about 2·10⁶ elements; with it, a few
+times the 50,000 of the matrix. The pivot is the diagonal when it
+is at least <code>pivot_threshold</code> (0.1 by default) of the largest in
+its column, as SuperLU's <code>diag_pivot_thresh</code> and UMFPACK's
+symmetric strategy prefer it, which keeps the ordering's fill;
+otherwise the largest. <code>f.solve</code> solves any number of right-hand
+sides, and <code>f.refactor(a)</code> factors a matrix of the same pattern
+again with the same ordering and pivots where they are still good
+enough, which is what BDF does at each new Jacobian. <code>Singular(k)</code>
+names the column with no usable pivot.</p>
+<p>AMD on <code>Aᵀ + A</code> and not COLAMD, SciPy's default for <code>splu</code>: the
+systems these steps aim at, a PDE's matrix and BDF's <code>I - γ h J</code>
+of it, are structurally symmetric or nearly, with a strong
+diagonal, and for them the symmetric ordering with diagonal pivots
+fills less; it is also the simpler of the two, and UMFPACK and
+SuperLU both offer it. A matrix far from symmetric, a circuit's,
+may fill more than under COLAMD, which the tests measure against
+SciPy's <code>nnz</code> of L and U (Open questions).</p>
+</li>
+<li><strong>Iterative solvers</strong>, for a system too large to factor or for a
+matrix given only as a product: <code>cg</code> for a symmetric positive
+definite matrix and <code>gmres</code> with restarts for any other, as SciPy's.
+Each takes an operator, anything with <code>n()</code> and <code>apply(x, y)</code>
+(<code>sparse.Operator</code>), which a <code>Csr</code> is and a program's matrix-free
+product can be, and a preconditioner, anything with <code>apply(r, z)</code>:
+<code>Jacobi</code>, the diagonal, and <code>Ilu0</code>, an incomplete LU with the
+matrix's own pattern, or <code>sparse.none()</code>. The stopping test is
+SciPy's, <code>‖r‖ ≤ max(rtol ‖b‖, atol)</code>, and the result is the
+solution, the iterations and the last residual; <code>NotConverged</code>
+carries the iterations and the residual reached, since a solver
+that ran out of iterations has an answer that may be good enough.
+Their sums are dot products in index order, so a solve is the same
+on every target, and close to SciPy's iteration for iteration,
+though not its bits: SciPy's dot products are BLAS's.</li>
+</ul>
+<h3 id="bdf-in-stdode"><a href="#bdf-in-stdode">BDF in std/ode</a></h3>
+<pre class="code">let opts = ode.options().bdf().tol(1e-6, 1e-9).sparse_jac(pattern)
+let sol = ode.solve(heat, 0.0, 1.0, y0[..], opts)?</pre>
+<ul>
+<li>**SciPy's <code>BDF</code>, line for line**, as std/ode's <code>RK45</code> and <code>Radau</code>
+are SciPy's: the numerical differentiation formulas of orders 1 to
+5 with Klopfenstein and Shampine's κ, a quasi-constant step with
+the history held as backward differences and rescaled when the step
+changes, the order raised or lowered by the error estimates of the
+orders around it, and a simplified Newton iteration on
+<code>I - c h J</code>, factored once and reused while it converges. So the
+tests compare steps and evaluations with SciPy's, as for Radau.</li>
+<li><strong>The Jacobian, dense or sparse.</strong> Dense, it is what Radau takes:
+the program's <code>solve_jac</code>, or forward differences. Sparse, the
+program gives a <code>Csr</code> from its Jacobian, or only the pattern,
+<code>sparse_jac(pattern)</code>, and the solver finds the values by
+differences in groups of columns that share no row (Curtis, Powell
+and Reid), as SciPy's <code>jac_sparsity</code> does: a tridiagonal Jacobian
+of any size costs three evaluations of <code>f</code>, not <code>n</code>. The Newton
+matrix is then factored by <code>sparse.lu</code> and refactored, with its
+ordering kept, at each new Jacobian or step.</li>
+<li><strong>Why both Radau and BDF.</strong> The reasons above for Radau stand for
+the systems they were given for: small, stiff, oscillating, at
+tight tolerances. BDF is for the large: one real matrix to factor,
+where Radau has a real and a complex one of the same size, which
+for a sparse matrix of 10⁵ unknowns is the difference between
+feasible and not; and it is what SciPy's and MATLAB's users reach
+for there (<code>BDF</code>, <code>ode15s</code>). Neither is the default, as neither is
+in SciPy; the step-too-small message names both.</li>
+<li><strong>Not yet: a Newton–Krylov BDF</strong>, CVODE's, whose Newton systems are
+solved by GMRES without a matrix at all. std/linalg/sparse's
+<code>gmres</code> over an <code>Operator</code> is the piece it would need (Open
+questions).</li>
+</ul>
 <h2 id="benchmarks"><a href="#benchmarks">Benchmarks</a></h2>
 <p>Step 4 writes <code>bench/numerics/run.py</code> beside bench/crypto's and adds a
 section to bench/RESULTS.md, in its form: the machine, the
@@ -447,9 +612,20 @@ linalg: gemm: a is [3, 4] and b is [5, 2]: a's columns are not b's rows</pre>
 a shape mismatch is in std/tensor.</p>
 <h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
 <ul>
-<li><strong>BDF as the stiff solver.</strong> Above: not L-stable past order 2, and a
-multistep history the stepper would have to manage. It is the right
-method for large sparse systems, which this sketch does not reach.</li>
+<li><strong>BDF as the only stiff solver.</strong> Above: not L-stable past order
+2, and a multistep history the stepper has to manage. It is the
+right method for large sparse systems, and steps 5 to 8 add it for
+them, beside Radau.</li>
+<li><strong>More sparse formats.</strong> SciPy has seven, among them DIA, BSR and
+LIL; COO to build and CSR and CSC to compute are what every library
+above shares, and what the solvers read.</li>
+<li><strong>COLAMD as the LU's ordering</strong>, as SciPy's <code>splu</code> and Eigen's
+<code>SparseLU</code> default to. Above, under "Solving": AMD on <code>Aᵀ + A</code> is
+the better ordering for the structurally symmetric systems these
+steps are for, and the simpler.</li>
+<li>**A sparse layout inside <code>Tensor[T]</code>**, as PyTorch's sparse tensors
+are. Every dense kernel would branch on it, and a sparse matrix's
+operations are few and different.</li>
 <li><strong>LSODA's automatic switching.</strong> It needs both a stiff and a
 non-stiff method of the same family and a stiffness detector; the
 error message that says to try Radau is the switch, made by a
@@ -658,6 +834,47 @@ doubles gemv's time on netlib, as long a pass over memory as the
 product itself.</p>
 </li>
 </ol>
+<ol>
+<li>
+<p><strong>The sketch of #557:</strong> "Large and sparse systems" above, the
+"How others do it" entries for sparse matrices, and these steps.</p>
+<p><em>Done.</em> This page's "Large and sparse systems" and the entries
+above. Where what is built differs from it, the <em>Done</em> paragraph
+of that step says so.</p>
+</li>
+</ol>
+<ol>
+<li><strong>Sparse matrices:</strong> <code>std/linalg/sparse</code> with <code>Coo</code>, <code>Csr</code> and
+<code>Csc</code>, the conversions between them and to and from a dense
+<code>Tensor[f64]</code>, <code>transpose</code>, <code>matvec</code>, <code>matmul</code> of two sparse
+matrices and <code>matmul_dense</code>. Tested against SciPy's results,
+written by a committed script into test data with its SciPy and
+NumPy versions: conversions with repeats and unsorted triplets,
+<code>matvec</code> and the sparse product bit for bit, on random matrices
+of a few densities and on the five-point Laplacian; under both
+backends.</li>
+</ol>
+<ol>
+<li><strong>Solvers:</strong> <code>sparse.lu</code> with AMD on <code>Aᵀ + A</code>, <code>solve</code> and
+<code>refactor</code>; <code>cg</code> and <code>gmres</code> over <code>Operator</code>, with <code>Jacobi</code> and
+<code>Ilu0</code>. Tested against SciPy: solutions within the tolerances on
+the Laplacian, a convection-diffusion matrix and a circuit-like
+unsymmetric one, the fill of L and U beside SuperLU's, the
+iterations of CG and GMRES beside SciPy's, <code>Singular</code> and
+<code>NotConverged</code> with their messages; timed against SciPy's <code>splu</code>.</li>
+</ol>
+<ol>
+<li><strong>BDF:</strong> <code>ode.options().bdf()</code> in std/ode, as SciPy's <code>BDF</code>, with a
+dense or a sparse Jacobian and <code>sparse_jac(pattern)</code>. Tested
+against SciPy on Robertson, its steps and evaluations, and on a
+large discretised PDE, a 1-D Brusselator of a few thousand
+unknowns, with a sparse Jacobian; the counts of evaluations that
+grouped differences save.</li>
+</ol>
+<ol>
+<li><strong>The site:</strong> the physics sections of htdocs/for-you.html and
+htdocs/personas.html lose "sparse matrices, and BDF".</li>
+</ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>States of mixed units.</strong> A state struct, <code>struct Orbit { r:
@@ -670,8 +887,24 @@ struct for the derivative. Is it worth a step of its own after 2?</li>
 crosses zero, by root finding on the dense output: a ball hitting
 the ground. The stepper lets a program do this itself; is it
 common enough for <code>Options</code>?</li>
-<li><strong>Large and sparse systems.</strong> BDF with a sparse or banded Jacobian,
-for a discretised PDE. Not before a sparse matrix exists.</li>
+<li><strong>Large and sparse systems.</strong> Designed in "Large and sparse
+systems", as steps 5 to 8; the questions they leave follow.</li>
+<li>**SuiteSparse or SuperLU under <code>-with</code>.** UMFPACK or SuperLU in a
+build that asks, as BLAS is for std/linalg: faster, supernodal and
+threaded, and with the bits of a library. Worth it once step 7's
+LU has been timed against SciPy's.</li>
+<li><strong>AMD or COLAMD on matrices far from symmetric.</strong> Step 7 compares
+its fill with SciPy's on a circuit-like matrix; if AMD on <code>Aᵀ + A</code>
+is much worse there, COLAMD becomes an option of <code>lu</code>.</li>
+<li><strong>Complex sparse matrices</strong>, for frequency-domain circuits and
+Helmholtz problems: <code>T: float</code> becomes a bound that <code>Complex[f64]</code>
+meets, which the dense std/linalg does not have either.</li>
+<li><strong>A Newton–Krylov BDF</strong>, CVODE's: GMRES on the Newton system with
+the Jacobian only as products by differences. For systems too large
+even for a sparse LU, a 3-D PDE's.</li>
+<li><strong>Cholesky.</strong> A sparse symmetric positive definite matrix, the
+commonest kind, is factored in half the work and memory by a
+Cholesky with AMD (CHOLMOD's). <code>cg</code> covers it for now.</li>
 <li><strong>Threads in OpenBLAS.</strong> OpenBLAS starts its own threads, which
 compete with deox's workers in a task scope that calls <code>matmul</code> from
 several tasks. Should a build with BLAS set it to one thread per

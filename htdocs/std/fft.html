@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fft · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package fft</h1>
+<p><code>import &quot;fft&quot;</code></p>
+<p>The discrete Fourier transform of any length, complex and real, by
+mixed radix Cooley-Tukey and Bluestein&#39;s algorithm (docs/fft.md).</p>
+<pre><code>let ys = fft.forward(xs[..])            // xs: List[complex.Complex[f64]]
+let back = fft.inverse(ys[..])          // xs, within the bound below
+let bins = fft.forward_real(samples[..]) // n/2 + 1 bins</code></pre>
+<p>The conventions are NumPy&#39;s: the forward transform is
+y[k] = Σ x[j]·e^(−2πi·jk/n), the inverse has +, bin k is frequency k/n
+below n/2 and (k − n)/n above, and by default the forward transform is
+not scaled and the inverse is divided by n (Norm.Backward).</p>
+<p>A Plan, made once for a length, transforms many buffers of it in
+place; the free functions make one for each call. A transform is the
+same bits on every target and under both backends: its twiddle
+factors come from a polynomial of this package&#39;s own, not from the C
+library, and its operations and their order are fixed.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#good_size"><code>pub fn good_size(n: size) -&gt; size</code></a></li>
+<li><a href="#forward"><code>pub fn forward[T: float](xs: []complex.Complex[T]) -&gt; List[complex.Complex[T]]</code></a></li>
+<li><a href="#inverse"><code>pub fn inverse[T: float](xs: []complex.Complex[T]) -&gt; List[complex.Complex[T]]</code></a></li>
+<li><a href="#forward_norm"><code>pub fn forward_norm[T: float](xs: []complex.Complex[T], norm: Norm) -&gt; List[complex.Complex[T]]</code></a></li>
+<li><a href="#inverse_norm"><code>pub fn inverse_norm[T: float](xs: []complex.Complex[T], norm: Norm) -&gt; List[complex.Complex[T]]</code></a></li>
+<li><a href="#forward_real"><code>pub fn forward_real[T: float](xs: []T) -&gt; List[complex.Complex[T]]</code></a></li>
+<li><a href="#inverse_real"><code>pub fn inverse_real[T: float](bins: []complex.Complex[T], n: size) -&gt; List[T]</code></a></li>
+<li><a href="#forward_real_norm"><code>pub fn forward_real_norm[T: float](xs: []T, norm: Norm) -&gt; List[complex.Complex[T]]</code></a></li>
+<li><a href="#inverse_real_norm"><code>pub fn inverse_real_norm[T: float](bins: []complex.Complex[T], n: size, norm: Norm) -&gt; List[T]</code></a></li>
+<li><a href="#freqs"><code>pub fn freqs[T: float](n: size, d: T) -&gt; List[T]</code></a></li>
+<li><a href="#real_freqs"><code>pub fn real_freqs[T: float](n: size, d: T) -&gt; List[T]</code></a></li>
+<li><a href="#shift"><code>pub fn shift[T](xs: []T) -&gt; List[T] where T: copyable</code></a></li>
+<li><a href="#unshift"><code>pub fn unshift[T](xs: []T) -&gt; List[T] where T: copyable</code></a></li>
+<li><a href="#convolve"><code>pub fn convolve[T: float](a: []T, b: []T) -&gt; List[T]</code></a></li>
+<li><a href="#Norm"><code>pub enum Norm { ... }</code></a></li>
+<li><a href="#Plan"><code>pub struct Plan[T: float] { ... }</code></a>
+<ul>
+<li><a href="#Plan.new"><code>pub fn Plan[T].new(n: size) -&gt; Plan[T]</code></a></li>
+<li><a href="#Plan.normalized"><code>pub fn (p: own Plan[T]) normalized(norm: Norm) -&gt; Plan[T]</code></a></li>
+<li><a href="#Plan.len"><code>pub fn (p: Plan[T]) len() -&gt; size</code></a></li>
+<li><a href="#Plan.scratch_len"><code>pub fn (p: Plan[T]) scratch_len() -&gt; size</code></a></li>
+<li><a href="#Plan.forward_with"><code>pub fn (p: Plan[T]) forward_with(buf: mut []complex.Complex[T], scratch: mut []complex.Complex[T])</code></a></li>
+<li><a href="#Plan.inverse_with"><code>pub fn (p: Plan[T]) inverse_with(buf: mut []complex.Complex[T], scratch: mut []complex.Complex[T])</code></a></li>
+<li><a href="#Plan.forward"><code>pub fn (p: Plan[T]) forward(buf: mut []complex.Complex[T])</code></a></li>
+<li><a href="#Plan.inverse"><code>pub fn (p: Plan[T]) inverse(buf: mut []complex.Complex[T])</code></a></li>
+</ul>
+</li>
+<li><a href="#RealPlan"><code>pub struct RealPlan[T: float] { ... }</code></a>
+<ul>
+<li><a href="#RealPlan.new"><code>pub fn RealPlan[T].new(n: size) -&gt; RealPlan[T]</code></a></li>
+<li><a href="#RealPlan.normalized"><code>pub fn (p: own RealPlan[T]) normalized(norm: Norm) -&gt; RealPlan[T]</code></a></li>
+<li><a href="#RealPlan.len"><code>pub fn (p: RealPlan[T]) len() -&gt; size</code></a></li>
+<li><a href="#RealPlan.bins"><code>pub fn (p: RealPlan[T]) bins() -&gt; size</code></a></li>
+<li><a href="#RealPlan.scratch_len"><code>pub fn (p: RealPlan[T]) scratch_len() -&gt; size</code></a></li>
+<li><a href="#RealPlan.forward_with"><code>pub fn (p: RealPlan[T]) forward_with(xs: []T, bins: mut []complex.Complex[T], scratch: mut []complex.Complex[T])</code></a></li>
+<li><a href="#RealPlan.inverse_with"><code>pub fn (p: RealPlan[T]) inverse_with(bins: []complex.Complex[T], xs: mut []T, scratch: mut []complex.Complex[T])</code></a></li>
+<li><a href="#RealPlan.forward"><code>pub fn (p: RealPlan[T]) forward(xs: []T, bins: mut []complex.Complex[T])</code></a></li>
+<li><a href="#RealPlan.inverse"><code>pub fn (p: RealPlan[T]) inverse(bins: []complex.Complex[T], xs: mut []T)</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="good_size"><a href="#good_size">fn good_size</a></h3>
+<pre>pub fn good_size(n: size) -&gt; size</pre>
+<p>The smallest length of at least n whose only prime factors are 2, 3
+and 5, which the transforms are fastest at: what to pad a signal to
+when its length is free.</p>
+<h3 id="forward"><a href="#forward">fn forward</a></h3>
+<pre>pub fn forward[T: float](xs: []<a href="math.complex.html#Complex">complex.Complex</a>[T]) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[T]]</pre>
+<p>The forward transform of xs, <code>numpy.fft.fft</code>.</p>
+<h3 id="inverse"><a href="#inverse">fn inverse</a></h3>
+<pre>pub fn inverse[T: float](xs: []<a href="math.complex.html#Complex">complex.Complex</a>[T]) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[T]]</pre>
+<p>The inverse transform of xs, <code>numpy.fft.ifft</code>.</p>
+<h3 id="forward_norm"><a href="#forward_norm">fn forward_norm</a></h3>
+<pre>pub fn forward_norm[T: float](xs: []<a href="math.complex.html#Complex">complex.Complex</a>[T], norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[T]]</pre>
+<p>The forward transform of xs, scaled as norm.</p>
+<h3 id="inverse_norm"><a href="#inverse_norm">fn inverse_norm</a></h3>
+<pre>pub fn inverse_norm[T: float](xs: []<a href="math.complex.html#Complex">complex.Complex</a>[T], norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[T]]</pre>
+<p>The inverse transform of xs, scaled as norm.</p>
+<h3 id="forward_real"><a href="#forward_real">fn forward_real</a></h3>
+<pre>pub fn forward_real[T: float](xs: []T) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[T]]</pre>
+<p>The n/2 + 1 bins of the transform of the n real values xs,
+<code>numpy.fft.rfft</code>.</p>
+<h3 id="inverse_real"><a href="#inverse_real">fn inverse_real</a></h3>
+<pre>pub fn inverse_real[T: float](bins: []<a href="math.complex.html#Complex">complex.Complex</a>[T], n: size) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p>The n real values whose spectrum&#39;s first n/2 + 1 bins are bins,
+<code>numpy.fft.irfft</code> with n: n/2 + 1 bins are the spectrum of 2m and of
+2m + 1 values, so n says which.</p>
+<h3 id="forward_real_norm"><a href="#forward_real_norm">fn forward_real_norm</a></h3>
+<pre>pub fn forward_real_norm[T: float](xs: []T, norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[T]]</pre>
+<p><code>forward_real</code>, scaled as norm.</p>
+<h3 id="inverse_real_norm"><a href="#inverse_real_norm">fn inverse_real_norm</a></h3>
+<pre>pub fn inverse_real_norm[T: float](bins: []<a href="math.complex.html#Complex">complex.Complex</a>[T], n: size, norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p><code>inverse_real</code>, scaled as norm.</p>
+<h3 id="freqs"><a href="#freqs">fn freqs</a></h3>
+<pre>pub fn freqs[T: float](n: size, d: T) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p>The frequency of each of the n bins of a transform of values spaced
+d apart, in the order the transform returns them: 0, 1, ... up to
+below n/2, then −n/2 to −1, each over n·d. <code>numpy.fft.fftfreq</code>.</p>
+<h3 id="real_freqs"><a href="#real_freqs">fn real_freqs</a></h3>
+<pre>pub fn real_freqs[T: float](n: size, d: T) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p>The frequency of each of the n/2 + 1 bins of a real transform of n
+values spaced d apart. <code>numpy.fft.rfftfreq</code>.</p>
+<h3 id="shift"><a href="#shift">fn shift</a></h3>
+<pre>pub fn shift[T](xs: []T) -&gt; <a href="prelude.html#List">List</a>[T] where T: copyable</pre>
+<p>xs with the zero frequency moved to the middle: rotated right by
+n/2. <code>numpy.fft.fftshift</code>.</p>
+<h3 id="unshift"><a href="#unshift">fn unshift</a></h3>
+<pre>pub fn unshift[T](xs: []T) -&gt; <a href="prelude.html#List">List</a>[T] where T: copyable</pre>
+<p>The inverse of shift: xs rotated left by n/2. <code>numpy.fft.ifftshift</code>.</p>
+<h3 id="convolve"><a href="#convolve">fn convolve</a></h3>
+<pre>pub fn convolve[T: float](a: []T, b: []T) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p>The full linear convolution of a and b, of length a.len() + b.len()
+− 1, as <code>numpy.convolve</code> computes it, by transforms of a length that
+good_size chooses. Either empty panics.</p>
+<h2>Types</h2>
+<h3 id="Norm"><a href="#Norm">enum Norm</a></h3>
+<pre>pub enum Norm {
+    /// The forward transform is not scaled, and the inverse is divided
+    /// by n. NumPy&#39;s default, &#34;backward&#34;.
+    Backward
+    /// Both are divided by √n, so that each is unitary.
+    Ortho
+    /// The forward transform is divided by n, and the inverse is not
+    /// scaled.
+    Forward
+}</pre>
+<p>How a transform is scaled, as NumPy&#39;s <code>norm</code> argument.</p>
+<h3 id="Plan"><a href="#Plan">struct Plan</a></h3>
+<pre>pub struct Plan[T: float] {
+    // private fields omitted
+}</pre>
+<p>A plan for the transforms of one length n of <code>complex.Complex[T]</code>,
+T <code>f32</code> or <code>f64</code>: the factors of n and the twiddles, and for a length
+with a large prime factor, Bluestein&#39;s chirp and the plan of the
+length it convolves at. It is made once, never changes, and can be
+shared by the tasks of a scope: the scratch a transform needs is the
+caller&#39;s.</p>
+<p>Example:</p>
+<pre><code>let p = fft.Plan[f64].new(1000)
+let mut buf = List[complex.Complex[f64]].filled(1000, complex.of(1.0, 0.0))
+p.forward(&amp;buf[..])               // 1000 at bin 0, and zeros</code></pre>
+<h4 id="Plan.new"><a href="#Plan.new">fn Plan.new</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Plan">Plan</a>[T].new(n: size) -&gt; <a href="#Plan">Plan</a>[T]</pre>
+<p>The plan for transforms of length n, scaled as Norm.Backward. A
+length of zero panics.</p>
+</div>
+<h4 id="Plan.normalized"><a href="#Plan.normalized">fn (Plan) normalized</a></h4>
+<div class="method">
+<pre>pub fn (p: own <a href="#Plan">Plan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#Plan">Plan</a>[T]</pre>
+<p>The plan, scaled as norm.</p>
+</div>
+<h4 id="Plan.len"><a href="#Plan.len">fn (Plan) len</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Plan">Plan</a>[T]) len() -&gt; size</pre>
+<p>The length the plan transforms.</p>
+</div>
+<h4 id="Plan.scratch_len"><a href="#Plan.scratch_len">fn (Plan) scratch_len</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Plan">Plan</a>[T]) scratch_len() -&gt; size</pre>
+<p>How many elements the scratch of <code>forward_with</code> and <code>inverse_with</code>
+must have at least: twice n, or for a length Bluestein transforms, n
+and twice the length it convolves at.</p>
+</div>
+<h4 id="Plan.forward_with"><a href="#Plan.forward_with">fn (Plan) forward_with</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Plan">Plan</a>[T]) forward_with(buf: mut []<a href="math.complex.html#Complex">complex.Complex</a>[T], scratch: mut []<a href="math.complex.html#Complex">complex.Complex</a>[T])</pre>
+<p>The forward transform of buf, in place, with scratch of at least
+<code>scratch_len()</code> elements: no allocation. A buffer whose length is not
+the plan&#39;s panics.</p>
+</div>
+<h4 id="Plan.inverse_with"><a href="#Plan.inverse_with">fn (Plan) inverse_with</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Plan">Plan</a>[T]) inverse_with(buf: mut []<a href="math.complex.html#Complex">complex.Complex</a>[T], scratch: mut []<a href="math.complex.html#Complex">complex.Complex</a>[T])</pre>
+<p>The inverse transform of buf, in place, with scratch of at least
+<code>scratch_len()</code> elements: the conjugate of the forward transform of
+the conjugate, which is exact.</p>
+</div>
+<h4 id="Plan.forward"><a href="#Plan.forward">fn (Plan) forward</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Plan">Plan</a>[T]) forward(buf: mut []<a href="math.complex.html#Complex">complex.Complex</a>[T])</pre>
+<p>The forward transform of buf, in place.</p>
+</div>
+<h4 id="Plan.inverse"><a href="#Plan.inverse">fn (Plan) inverse</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Plan">Plan</a>[T]) inverse(buf: mut []<a href="math.complex.html#Complex">complex.Complex</a>[T])</pre>
+<p>The inverse transform of buf, in place.</p>
+</div>
+<h3 id="RealPlan"><a href="#RealPlan">struct RealPlan</a></h3>
+<pre>pub struct RealPlan[T: float] {
+    // private fields omitted
+}</pre>
+<p>A plan for the transforms of n real values of type T, whose spectrum
+is the n/2 + 1 bins that are not the conjugates of others, as
+<code>numpy.fft.rfft</code> returns them. An even n is a complex transform of
+n/2, the even values as real parts and the odd as imaginary, and one
+pass that separates them; an odd n is a complex transform of n.</p>
+<h4 id="RealPlan.new"><a href="#RealPlan.new">fn RealPlan.new</a></h4>
+<div class="method">
+<pre>pub fn <a href="#RealPlan">RealPlan</a>[T].new(n: size) -&gt; <a href="#RealPlan">RealPlan</a>[T]</pre>
+<p>The plan for real transforms of length n, scaled as Norm.Backward.</p>
+</div>
+<h4 id="RealPlan.normalized"><a href="#RealPlan.normalized">fn (RealPlan) normalized</a></h4>
+<div class="method">
+<pre>pub fn (p: own <a href="#RealPlan">RealPlan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#RealPlan">RealPlan</a>[T]</pre>
+<p>The plan, scaled as norm.</p>
+</div>
+<h4 id="RealPlan.len"><a href="#RealPlan.len">fn (RealPlan) len</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) len() -&gt; size</pre>
+<p>The number of real values the plan transforms.</p>
+</div>
+<h4 id="RealPlan.bins"><a href="#RealPlan.bins">fn (RealPlan) bins</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) bins() -&gt; size</pre>
+<p>The number of bins of its spectrum, n/2 + 1.</p>
+</div>
+<h4 id="RealPlan.scratch_len"><a href="#RealPlan.scratch_len">fn (RealPlan) scratch_len</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) scratch_len() -&gt; size</pre>
+<p>How many elements the scratch of <code>forward_with</code> and <code>inverse_with</code>
+must have at least.</p>
+</div>
+<h4 id="RealPlan.forward_with"><a href="#RealPlan.forward_with">fn (RealPlan) forward_with</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) forward_with(xs: []T, bins: mut []<a href="math.complex.html#Complex">complex.Complex</a>[T], scratch: mut []<a href="math.complex.html#Complex">complex.Complex</a>[T])</pre>
+<p>The forward transform of the real values xs into bins, the n/2 + 1
+first of the spectrum, with scratch of at least <code>scratch_len()</code>.</p>
+</div>
+<h4 id="RealPlan.inverse_with"><a href="#RealPlan.inverse_with">fn (RealPlan) inverse_with</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) inverse_with(bins: []<a href="math.complex.html#Complex">complex.Complex</a>[T], xs: mut []T, scratch: mut []<a href="math.complex.html#Complex">complex.Complex</a>[T])</pre>
+<p>The inverse transform of the n/2 + 1 bins of a real spectrum into the
+n real values xs, with scratch of at least <code>scratch_len()</code>. The
+imaginary parts of bin 0, and of bin n/2 when n is even, are ignored,
+as NumPy ignores them.</p>
+</div>
+<h4 id="RealPlan.forward"><a href="#RealPlan.forward">fn (RealPlan) forward</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) forward(xs: []T, bins: mut []<a href="math.complex.html#Complex">complex.Complex</a>[T])</pre>
+<p>The forward transform of xs into bins.</p>
+</div>
+<h4 id="RealPlan.inverse"><a href="#RealPlan.inverse">fn (RealPlan) inverse</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) inverse(bins: []<a href="math.complex.html#Complex">complex.Complex</a>[T], xs: mut []T)</pre>
+<p>The inverse transform of bins into xs.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
