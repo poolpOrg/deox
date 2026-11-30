@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exact linear algebra: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>exactlinalg.md</b></nav>
+<main>
+<h1 id="exact-linear-algebra-a-design-sketch"><a href="#exact-linear-algebra-a-design-sketch">Exact linear algebra: a design sketch</a></h1>
+<p>Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is this page; the others are not started. It is written to find
+out where exact linear algebra lives beside std/linalg's floating-point
+routines, what a matrix over a ring looks like when <code>Tensor</code> is for
+numbers only, and which algorithms keep exact arithmetic fast enough:
+fraction-free elimination, and modular methods over the integers.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/556">#556</a>.</p>
+<p>It takes the rings of docs/rational-complex.md (<code>bigint.Int</code>,
+<code>rational.Rational</code>) and of docs/polynomials.md
+(<a href="https://github.com/poolpOrg/deox/issues/554">#554</a>: <code>ntheory.Mod[M]</code>,
+<code>poly.Poly[T]</code>), and shares the latter's first open question, whether
+the <code>field</code> bound promises an exact <code>/</code>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>std/linalg solves, factors and finds eigenvalues over <code>f64</code>, which is
+what a physicist or a data scientist wants. A mathematician wants the
+other thing: the determinant of an integer matrix as an integer, the
+nullspace of a matrix over the rationals as rational vectors, the rank
+of a matrix over GF(2), and a lattice's reduced basis. A float
+elimination gives a rank that depends on a tolerance, and a determinant
+of 10^30 to sixteen digits.</p>
+<p>Today a deoxlang program does this by hand. std/math/rational's
+gauss_test.dx is one Gaussian elimination written once over <code>field</code>,
+which solves the same systems over <code>Rational</code>, <code>f64</code> and <code>Complex[f64]</code>.
+So the generic code works, but it is a test, over lists of lists, with
+no rank, no nullspace, no determinant, and nothing for the integers.</p>
+<h2 id="how-others-do-it"><a href="#how-others-do-it">How others do it</a></h2>
+<ul>
+<li><strong>SymPy.</strong> <code>Matrix</code> holds expressions; <code>DomainMatrix</code> holds elements
+of a domain (<code>ZZ</code>, <code>QQ</code>, <code>GF(p)</code>, polynomial rings) in a dense or a
+sparse form, and is what <code>Matrix</code> calls underneath for speed. It has
+<code>det</code> (Bareiss over the integers, or Berkowitz), <code>rref</code>, <code>nullspace</code>,
+<code>inv</code>, <code>charpoly</code>, <code>hermite_normal_form</code>, <code>smith_normal_form</code> and
+<code>lll</code>. The reference the tests compare with.</li>
+<li><strong>PARI/GP.</strong> Matrices are column vectors of entries of any type:
+<code>matdet</code>, <code>matrank</code>, <code>matker</code>, <code>matsolve</code>, <code>mathnf</code> and <code>matsnf</code>
+(column conventions), <code>qflll</code>. Multimodular methods over the integers.</li>
+<li><strong>FLINT.</strong> <code>fmpz_mat</code>, <code>fmpq_mat</code>, <code>nmod_mat</code>, <code>fq_mat</code>, one type per
+ring: <code>fmpz_mat_det</code> is multimodular with early termination,
+<code>fmpz_mat_hnf</code> and <code>fmpz_mat_snf</code> modular, and <code>fmpz_lll</code> a
+floating-point LLL with exact checks.</li>
+<li><strong>Sage, Magma.</strong> Matrix spaces over a parent ring, dispatching to
+FLINT, NTL or LinBox by ring.</li>
+<li><strong>Julia.</strong> <code>Matrix{Rational{BigInt}}</code> works through the generic <code>\</code>
+and <code>det</code>, by LU with fractions; Nemo has FLINT's types.</li>
+<li><strong>Rust and Go.</strong> Nothing in std; <code>nalgebra</code> and <code>ndarray</code> are generic
+over a scalar trait that <code>BigRational</code> can implement, for the float
+algorithms only.</li>
+</ul>
+<p>What carries over: one generic type with algorithms chosen by what the
+ring allows, as SymPy's <code>DomainMatrix</code> does; Bareiss and Berkowitz as
+the fraction-free determinants; multimodular methods for large integer
+matrices; SymPy's conventions for the normal forms, so the results
+compare as they are. What does not: one type per ring (FLINT), which
+generics make unnecessary, and floating-point LLL, whose exact checks
+are the hard part.</p>
+<h2 id="the-design"><a href="#the-design">The design</a></h2>
+<h3 id="where-it-lives"><a href="#where-it-lives">Where it lives</a></h3>
+<p><code>std/linalg/exact</code>, a package of its own beside std/linalg, with its
+own matrix type. std/linalg keeps <code>Tensor</code> and floats.</p>
+<p><code>Tensor[T]</code> is bounded by <code>numeric</code>, and it should stay so: its
+kernels, its SIMD paths, its GPU and BLAS backends and its broadcasting
+assume numbers in contiguous memory of a known size. A <code>Rational</code> or a
+<code>Poly</code> is neither trivial nor of a fixed size. Widening <code>Tensor</code> to
+<code>ring</code> would cost those paths a <code>match type</code> in every kernel and buy
+nothing an exact matrix needs: an exact algorithm does no
+broadcasting, and no BLAS call.</p>
+<h3 id="exactmatrixt"><a href="#exactmatrixt"><code>exact.Matrix[T]</code></a></h3>
+<pre class="code">pub struct Matrix[T: ring + equatable + copyable] {
+    rows: size
+    cols: size
+    es: List[T]       // row-major, rows * cols entries
+}</pre>
+<p>The same bound as <code>Poly[T]</code>, so the entries can be integers, rationals,
+residues, complex numbers, polynomials, or any ring of the program's
+own. Dense and row-major. The fields are private, so the shape always
+matches the length.</p>
+<ul>
+<li>Construction: <code>exact.from[T](rows, cols, es: []T)</code>,
+<code>from_rows(rows: [][]T)</code>, <code>zeros[T](rows, cols)</code>,
+<code>identity[T](n)</code>, <code>diagonal(ds: []T)</code>; <code>from_tensor[T: numeric](t)</code>
+and <code>to_tensor()</code> for a numeric <code>T</code>.</li>
+<li>Reading: <code>rows()</code>, <code>cols()</code>, <code>at(i, j) -&gt; T</code>, <code>row(i)</code>, <code>col(j)</code>,
+<code>transpose()</code>, <code>submatrix(rs, cs)</code>; <code>map[U](f)</code> changes the ring, so a
+matrix over the integers is reduced modulo p or lifted to the
+rationals.</li>
+<li>Arithmetic: <code>+</code>, <code>-</code>, <code>*</code> (the matrix product), unary <code>-</code>,
+<code>scale(c: T)</code> for an entry beside a matrix, and <code>pow(n: u64)</code> for <code>**</code>
+on a square matrix. A shape mismatch panics with both shapes in the
+message, as <code>Tensor</code>'s does; <code>checked_mul</code> returns an <code>Option</code>.</li>
+<li><code>==</code> and <code>hash</code> are the derived ones. <code>format()</code> writes the rows as
+<code>[[1, 2], [3, 4]]</code>, each entry by its own <code>format</code>; LaTeX is #469's.</li>
+</ul>
+<p><code>Matrix[T]</code> is no <code>ring</code> to the bound. <code>Matrix[T].zero()</code> has no shape
+to give, and a square size in the type, <code>Matrix[T, N: size]</code>, would
+make every rank, nullspace and submatrix change type with its size. A
+block matrix is written out as a matrix.</p>
+<h3 id="the-algorithms-by-what-the-ring-allows"><a href="#the-algorithms-by-what-the-ring-allows">The algorithms, by what the ring allows</a></h3>
+<p>Each function is bounded by what it needs, and the bound says which
+rings it runs over:</p>
+<table>
+<thead>
+<tr><th>Function</th><th>Bound</th><th>Algorithm</th><th>Rings it serves</th></tr>
+</thead>
+<tbody>
+<tr><td><code>det_ring</code></td><td><code>ring</code></td><td>Berkowitz, no division, O(n^4)</td><td>any: <code>Poly[T]</code>, <code>Mod[M]</code> with M composite</td></tr>
+<tr><td><code>charpoly</code></td><td><code>ring</code></td><td>Berkowitz</td><td>any; the result is a <code>Poly[T]</code></td></tr>
+<tr><td><code>det</code></td><td><code>field</code></td><td>Bareiss, fraction-free, O(n^3)</td><td>integers, rationals, GF(p)</td></tr>
+<tr><td><code>rref</code>, <code>rank</code>, <code>nullspace</code>, <code>inverse</code>, <code>solve</code></td><td><code>field</code></td><td>Gauss–Jordan</td><td>rationals, GF(p)</td></tr>
+<tr><td><code>hnf</code>, <code>snf</code>, <code>lll</code></td><td>over <code>bigint.Int</code></td><td>below</td><td>the integers</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Bareiss</strong> divides at each step by the previous pivot, and the
+division is always exact. So it needs <code>/</code> only where a quotient is
+exact, which is why it is right over <code>bigint.Int</code> even though that
+<code>/</code> truncates in general. With row swaps for a zero pivot, it is the
+determinant for the integers, the rationals (on numerators and a
+common denominator, which keeps every entry an integer) and GF(p).</li>
+<li><strong>Gauss–Jordan</strong> needs a true field. Over the rationals it reduces
+to a fraction-free form first and divides once per row at the end,
+as SymPy's <code>rref</code> over <code>QQ</code> does, so the entries grow no more than
+Bareiss's.</li>
+<li><code>rref(a) -&gt; (Matrix[T], List[size])</code> gives the reduced row echelon
+form and the pivot columns. <code>rank</code> is the number of pivots.
+<code>nullspace(a) -&gt; List[Matrix[T]]</code> gives one column vector per free
+column, with a 1 in its own place, as SymPy's <code>nullspace</code> does.
+<code>inverse(a) -&gt; Option[Matrix[T]]</code> is <code>None</code> for a singular matrix.
+<code>solve(a, b) -&gt; Option[Matrix[T]]</code> gives a solution with the free
+variables zero, <code>None</code> when the system has none, and the nullspace
+gives the rest.</li>
+</ul>
+<p>These functions refuse a ring whose <code>/</code> is not exact when they find
+it: a pivot that does not divide exactly panics with a message naming
+<code>det</code> and <code>hnf</code> as the integer paths. That is the runtime check
+docs/polynomials.md settles on for <code>div_rem</code>, until its first open
+question is decided for both sketches.</p>
+<h3 id="over-the-integers"><a href="#over-the-integers">Over the integers</a></h3>
+<ul>
+<li><strong>Multimodular determinant.</strong> For a large <code>Matrix[bigint.Int]</code>,
+Hadamard's bound says how many primes are needed. The determinant
+modulo primes near 2^62, by elimination over GF(p), is put together
+by the Chinese remainder theorem (#554's <code>crt</code>), with early
+termination when the result stays the same over a few primes in a
+row, as FLINT's is. <code>Mod[M]</code> carries its modulus in the type, so
+these primes, chosen while the program runs, use private word-size
+routines that take the modulus as an argument; the public type stays
+as #554 designs it. <code>det</code> on <code>bigint.Int</code> switches to this past a size
+that step 3 measures against Bareiss.</li>
+<li><strong>Hermite normal form.</strong> <code>hnf(a) -&gt; Matrix[bigint.Int]</code>, in SymPy's
+convention (<code>hermite_normal_form</code>: columns, as Cohen's algorithm
+2.4.5), so the result compares with SymPy's as it is. For a square
+matrix of full rank, the modular form (Domich–Kannan–Trotter, Cohen
+2.4.8) works modulo the determinant, which keeps the entries from
+exploding. <code>hnf_with_transform</code> also gives the unimodular matrix.</li>
+<li><strong>Smith normal form.</strong> <code>snf(a) -&gt; List[bigint.Int]</code> gives the
+invariant factors d1 | d2 | …, and <code>snf_with_transforms</code> the
+unimodular U and V with <code>U * a * V</code> diagonal. Step 3 checks both
+against the product and against SymPy's <code>smith_normal_form</code>.</li>
+<li><strong>LLL</strong>, if it stays small: <code>lll(basis, delta: Rational) -&gt;
+Matrix[bigint.Int]</code>, the integral LLL of de Weger (Cohen 2.6.7),
+exact throughout, with delta 3/4 by default. A reduced basis is not
+unique, so the test checks the reduction conditions and that the
+lattice is unchanged (equal HNFs), and compares with SymPy's <code>lll</code>
+where it runs the same algorithm. LLL is what #554's van Hoeij
+factoring would need. If it grows beyond a few hundred lines, it is
+a step of its own.</li>
+</ul>
+<h2 id="errors"><a href="#errors">Errors</a></h2>
+<pre class="code">exact: shapes 2x3 and 2x3 do not multiply; the columns of the left must be the rows of the right
+exact: det of a 2x3 matrix; a determinant needs a square matrix
+exact: the pivot 3 does not divide 7 exactly in rref; over the integers use det or hnf</pre>
+<p>A singular matrix is an answer, not an error: <code>inverse</code> and <code>solve</code>
+return <code>None</code>, and <code>det</code> returns zero.</p>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li>**Exact entries in <code>Tensor</code>.** See "Where it lives".</li>
+<li>**Generic functions over <code>List[List[T]]</code>,** as the rational Gauss
+test does. No shape invariant, a row per allocation, and no place
+for methods.</li>
+<li><strong>A sparse matrix.</strong> Sparse exact elimination (Wiedemann, structured
+Gauss) matters for matrices of thousands of rows from sieves and
+graphs. That is a different library; dense comes first.</li>
+<li><strong>Floating-point LLL</strong> (Schnorr–Euchner, as FLINT's), faster on large
+lattices. The exact form is short and needs no proof of its
+precision.</li>
+<li><strong>Binding FLINT,</strong> for the reasons docs/polynomials.md gives.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Every test runs under both backends. Reference data comes from SymPy,
+pinned by a checked-in script that prints its version, run in a
+scratchpad venv.</p>
+<ol>
+<li>
+<p><strong>The sketch:</strong> this document.</p>
+<p><em>Done.</em> This page.</p>
+</li>
+</ol>
+<ol>
+<li><strong>Over fields.</strong> std/linalg/exact with <code>Matrix[T]</code>, its
+construction and arithmetic, <code>det</code>, <code>det_ring</code>, <code>rref</code>, <code>rank</code>,
+<code>nullspace</code>, <code>inverse</code> and <code>solve</code>, and <code>charpoly</code> once
+std/math/poly is in (#554 step 3). Test: <code>scripts/exact_vectors.py</code>
+draws matrices over <code>QQ</code> and over GF(p) for small and large p, of
+full rank and rank-deficient, and writes SymPy's <code>det</code>, <code>rank</code>,
+<code>rref</code>, <code>nullspace</code>, <code>inv</code> and <code>charpoly</code>. The test compares each by
+block as bigint's vectors do. Over GF(p) it needs #554 step 2's
+<code>Mod[M]</code>. Identities beside the vectors: <code>a * inverse(a)</code> is the
+identity, <code>a * v</code> is zero for each nullspace vector, and <code>det</code> equals
+<code>det_ring</code>.</li>
+<li><strong>Over the integers.</strong> Bareiss and the multimodular <code>det</code> over
+<code>bigint.Int</code>, with the size where one gives way to the other
+measured; <code>hnf</code> and <code>snf</code> with their transforms; and <code>lll</code> if it
+stays small. Test: SymPy's <code>det</code>, <code>hermite_normal_form</code> and
+<code>smith_normal_form</code> over drawn integer matrices, among them
+singular, unimodular and Hilbert-like ones with large entries. The
+transforms are checked by their products and determinants of ±1, and
+<code>lll</code> by its conditions and the unchanged lattice.</li>
+<li><strong>The site.</strong> The maths sections of htdocs/for-you.html and
+htdocs/personas.html.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li>**<code>field</code> and an exact <code>/</code>.** The same question as
+docs/polynomials.md's first. This sketch leans on it more:
+Gauss–Jordan over <code>bigint.Int</code> is wrong where Bareiss over it is
+right, and both are bounded by <code>field</code>.</li>
+<li>**Exact matrices over <code>Complex[Rational]</code>.** Out while <code>Complex</code> is
+bounded by <code>numeric</code> (docs/rational-complex.md's last open question).</li>
+<li>**Interop with <code>Tensor</code>.** <code>from_tensor</code> and <code>to_tensor</code> copy. A
+float matrix solved exactly, by converting each <code>f64</code> to its exact
+<code>Rational</code>, is one line with <code>map</code>. Whether std/linalg should offer
+it as <code>solve_exact</code> is left to users' asking.</li>
+<li><strong>Eigenvalues.</strong> Exact eigenvalues are the roots of <code>charpoly</code>, so
+#554's <code>real_roots</code> gives the real ones isolated exactly. Wrapping
+that as <code>eigenvalues</code> is small once both are in.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
