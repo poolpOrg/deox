@@ -81,6 +81,10 @@ type Checker struct {
 	// fieldNarrow is the type f.get(v) has in the arm of a match type
 	// being checked, for each handle f (reflect.go).
 	fieldNarrow map[*types.Var]types.Type
+	// trapIdents name the prelude's trapped in the calls the checker
+	// writes for an operator whose method is `@trap` (trap.go), a
+	// function no program names.
+	trapIdents map[*ast.Ident]bool
 	// fills are the loops filling a struct literal whose bodies are
 	// being checked, innermost last; builds the type parameters such a
 	// literal makes, with the function that makes them; fieldArgs the
@@ -326,6 +330,7 @@ func newChecker(cfg Config) *Checker {
 	c.info.Target = cfg.Target
 	c.universe = types.NewScope(nil)
 	c.fieldNarrow = map[*types.Var]types.Type{}
+	c.trapIdents = map[*ast.Ident]bool{}
 	c.builds = map[*types.TypeParam]builder{}
 	c.declareUniverse()
 	return c
@@ -761,6 +766,7 @@ func (c *Checker) checkPackage(p *pkg) {
 		}
 		c.checkValuePlacement(vd)
 	}
+	c.checkTraps(p)
 	// Pass 5: bodies.
 	for _, fd := range p.funcs {
 		c.file = fd.file
@@ -1069,6 +1075,7 @@ var attrKinds = map[string]string{
 	"realtime":      "a function",
 	"steps":         "a const",
 	"kernel":        "a function",
+	"trap":          "a function",
 }
 
 // Attributes returns the name of every attribute, sorted: those of
@@ -1091,7 +1098,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @mmio, @ro, @wo, @rw, @noalloc, @nopanic, @noblock, @realtime, @kernel, @cpu, @clones, @steps and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @mmio, @ro, @wo, @rw, @noalloc, @nopanic, @noblock, @realtime, @kernel, @trap, @cpu, @clones, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":

@@ -616,6 +616,9 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 		case ce.eff == NoPanic && fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Name == "prelude" && (fn.Name() == "panic" || fn.Name() == "assert"):
 			what = fmt.Sprintf("%s, which panics", called)
 			fix = "say what happens instead: return an error, or test and leave"
+		case ce.eff == NoPanic && !fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Name == "prelude" && fn.Name() == "trapped":
+			what = "uses an operator whose method is `@trap`, which panics when the method fails"
+			fix = "call the method by name and handle its Result"
 		case fn.Builtin:
 			what = fmt.Sprintf("%s, a builtin that is not declared @%s", called, ce.attr)
 			fix = fmt.Sprintf("use what the runtime declares @%s", ce.attr)

@@ -935,6 +935,7 @@ var attributes = [][2]string{
 	{"section", "@section(\".text.boot\"): a function or a package-level value in that section"},
 	{"shareable", "a marker the type claims"},
 	{"test", "a test, run by deox test"},
+	{"trap", "before an operator's method that returns a Result: the operator panics on Err (SPEC §3.1)"},
 }
 
 // contextual are the words that are keywords only in place.

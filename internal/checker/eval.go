@@ -1716,10 +1716,39 @@ func (ev *evaluator) checkedOption(x *ast.CallExpr, r *Value, fits bool) *Value 
 	return v
 }
 
+// concreteMethod is the method name of the type recv has in this frame,
+// when that is a named type of its own and not an interface: what a
+// call through a type parameter's bound reaches once the parameter is
+// bound. It is nil otherwise.
+func (ev *evaluator) concreteMethod(recv ast.Expr, name string) *types.Func {
+	t := ev.typeOf(recv, nil)
+	n, ok := t.(*types.Named)
+	if !ok {
+		return nil
+	}
+	if _, iface := n.Underlying().(*types.Interface); iface {
+		return nil
+	}
+	m := n.Method(name)
+	if m == nil || m.Decl == nil || m.Decl.Body == nil || m.Decl.Receiver == nil {
+		return nil
+	}
+	return m
+}
+
 // callFunc calls a function or a method with a body, in a frame of its
 // own, its type parameters bound.
 func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 	fn := ci.Fn
+	if sel, ok := x.Fun.(*ast.SelectorExpr); ok && ci.Dynamic && ci.Static == nil && ci.Kind == CallMethod && ci.Recv != nil {
+		// A method of a type parameter's bound, e.message() with E: Error,
+		// is the method of the type the parameter is bound to here.
+		if m := ev.concreteMethod(ci.Recv, sel.Sel); m != nil {
+			direct := *ci
+			direct.Fn, direct.Dynamic, direct.Binds = m, false, nil
+			ci, fn = &direct, m
+		}
+	}
 	if ci.Dynamic || ci.Static != nil || fn == nil {
 		return ev.fail(x, "a call dispatched by type is not evaluated at build time yet")
 	}
