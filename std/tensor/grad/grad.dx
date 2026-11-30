@@ -307,8 +307,15 @@ fn cross_entropy_of[T: numeric](z: tensor.Tensor[T], labels: []size) -> T {
     return (total / (m as f64)) as T
 }
 
-/// The mean of the squares of pred - target, a tensor of shape [].
+/// The mean of the squares of pred - target, a tensor of shape []. The
+/// two shapes are equal but for leading axes of 1, a [1, 3] and a [3]:
+/// broadcasting them further would average over an outer product, a
+/// [3] and a [3, 1] giving nine squares, so it panics.
 pub fn (g: mut Tape[T]) mse(pred: Var, target: Var) -> Var {
+    let same = tensor.same_shape(unpadded(g.val(pred, "mse").shape()), unpadded(g.val(target, "mse").shape()))
+    if !same {
+        panic(f"mse of {g.val(pred, "mse").shape_text()} and {g.val(target, "mse").shape_text()}: a prediction and its target have one shape, but for leading axes of 1, and these would broadcast to more elements than either")
+    }
     let d = g.val(pred, "mse") - g.val(target, "mse")
     let v = tensor.from([(d * d).mean()], [])
     return g.push2(v, Op.Mse, pred, target)
@@ -390,25 +397,32 @@ fn (g: Tape[T]) rule(i: size, d: tensor.Tensor[T]) -> List[(size, tensor.Tensor[
     let y = n.value
     match n.op {
         Op.Param | Op.Input => { }
+        // An operand broadcast to the result's shape gets the result's
+        // gradient summed back to its own (docs/tensors.md,
+        // "Gradients"); of one shape, sum_to is a copy.
         Op.Add              => {
-            out.push((n.inputs[0], d.copy()))
-            out.push((n.inputs[1], d.copy()))
+            let a = g.nodes[n.inputs[0]].value
+            let b = g.nodes[n.inputs[1]].value
+            out.push((n.inputs[0], d.sum_to(a.shape())))
+            out.push((n.inputs[1], d.sum_to(b.shape())))
         }
         Op.Sub              => {
-            out.push((n.inputs[0], d.copy()))
-            out.push((n.inputs[1], -d))
+            let a = g.nodes[n.inputs[0]].value
+            let b = g.nodes[n.inputs[1]].value
+            out.push((n.inputs[0], d.sum_to(a.shape())))
+            out.push((n.inputs[1], (-d).sum_to(b.shape())))
         }
         Op.Mul              => {
             let a = g.nodes[n.inputs[0]].value
             let b = g.nodes[n.inputs[1]].value
-            out.push((n.inputs[0], d * b))
-            out.push((n.inputs[1], d * a))
+            out.push((n.inputs[0], (d * b).sum_to(a.shape())))
+            out.push((n.inputs[1], (d * a).sum_to(b.shape())))
         }
         Op.Div              => {
             let a = g.nodes[n.inputs[0]].value
             let b = g.nodes[n.inputs[1]].value
-            out.push((n.inputs[0], d / b))
-            out.push((n.inputs[1], -(d * a / (b * b))))
+            out.push((n.inputs[0], (d / b).sum_to(a.shape())))
+            out.push((n.inputs[1], (-(d * a / (b * b))).sum_to(b.shape())))
         }
         Op.Neg              => out.push((n.inputs[0], -d))
         Op.Scale            => out.push((n.inputs[0], d * n.k))
@@ -468,9 +482,10 @@ fn (g: Tape[T]) rule(i: size, d: tensor.Tensor[T]) -> List[(size, tensor.Tensor[
             let a = g.nodes[n.inputs[0]].value
             let b = g.nodes[n.inputs[1]].value
             let two = (2 as u8) as T
-            let dp = (a - b) * (two * d.data()[0] / (a.len() as T))
-            out.push((n.inputs[1], -dp))
-            out.push((n.inputs[0], dp))
+            let diff = a - b
+            let dp = diff * (two * d.data()[0] / (diff.len() as T))
+            out.push((n.inputs[1], (-dp).sum_to(b.shape())))
+            out.push((n.inputs[0], dp.sum_to(a.shape())))
         }
         Op.Reshape          => out.push((n.inputs[0], d.copy().reshape(g.nodes[n.inputs[0]].value.shape())))
         Op.Transpose        => out.push((n.inputs[0], d.transpose()))
@@ -505,6 +520,13 @@ fn (g: Tape[T]) rule(i: size, d: tensor.Tensor[T]) -> List[(size, tensor.Tensor[
         }
     }
     return out
+}
+
+// The shape without its leading axes of 1.
+fn unpadded(shape: []size) -> borrow []size {
+    let mut i: size = 0
+    while i < shape.len() && shape[i] == 1 { i += 1 }
+    return shape[i..]
 }
 
 // The sums of t along an axis, kept as an axis of size 1 and repeated
