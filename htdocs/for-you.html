@@ -206,7 +206,7 @@ fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
 <li><code>Secret[T]</code>: a branch, an index or a division on a secret is a compile error, and secret storage is wiped where it ends (<a href="SPEC.html#46-secrets">SPEC §4.6</a>).</li>
 <li><code>@ct_test</code>, a dudect-style timing test, run by <code>deox test -ct</code> (<a href="docs/secrets.html">docs/secrets.md, step 5</a>).</li>
 <li>Primitives written in deox, ML-KEM and ML-DSA among them, tested against Wycheproof and NIST's ACVP in CI, fuzzed against libcrypto, and run under Valgrind with their keys marked (<a href="security.html#vectors">the security page</a>).</li>
-<li>AES, GHASH, SHA-1 and SHA-256 on the CPU's instructions, SHA-512 and SHA-3 on ARMv8.2's, each held to the portable code by tests, and std/crypto fuzzed every week (<a href="docs/hwcrypto.html#how-it-would-be-built">docs/hwcrypto.md</a>, <a href="docs/threat-model.html">the threat model</a>).</li>
+<li>AES, GHASH, SHA-1 and SHA-256 on the CPU's instructions, AES-GCM on 512-bit registers, SHA-512 and SHA-3 on ARMv8.2's, each held to the portable code by tests, and std/crypto fuzzed every week (<a href="docs/hwcrypto.html#how-it-would-be-built">docs/hwcrypto.md</a>, <a href="docs/threat-model.html">the threat model</a>).</li>
 <li>The constant-time packages over <code>Secret[T]</code>, each with a <code>@ct_test</code> for every promise it makes, and TLS that asks for the hybrid X25519MLKEM768 group by name (<a href="docs/secrets.html">docs/secrets.md</a>, <a href="docs/postquantum.html">docs/postquantum.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">fn min_secret(a: Secret[u64], b: Secret[u64]) -&gt; Secret[u64] {
@@ -214,9 +214,9 @@ fn in_cents(price: i64[EUR]) -&gt; i64[eur_cent] {</pre>
 }</pre>
   <h3 class="ph">Planned</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM on VAES and VPCLMULQDQ, 512 bits at a time, and SHA-512 on Intel's instructions.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM's two passes stitched into one loop, and SHA-512 on Intel's instructions.</li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you need audited code: nothing is audited yet, though <a href="docs/threat-model.html">the threat model</a> is written for an auditor. Or AES-GCM at OpenSSL's speed: on AES-NI and PCLMULQDQ it is eight to ten times the portable code, and OpenSSL is still twenty times ahead at 1 MiB (<a href="https://github.com/poolpOrg/deox/issues/456">#456</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited code: nothing is audited yet, though <a href="docs/threat-model.html">the threat model</a> is written for an auditor. Or AES-GCM at OpenSSL's speed: on 512-bit registers it is 7.6 GB/s at 16 KiB, and OpenSSL is still 3.3 times ahead (<a href="https://github.com/poolpOrg/deox/issues/456">#456</a>).</p>
   <p class="back"><a href="personas.html#crypto">The long version: cryptographers and security engineers →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -367,6 +367,7 @@ spawn fn() { hits.n += 1 }</pre>
 <li>Command literals: <code>cmd"..."</code> is split into words when compiled and runs with no shell, so a value is never an option or a second command; <code>sh -c {x}</code> and <code>ssh {host} {x}</code> are warned about (<a href="docs/commands.html">docs/commands.md</a>).</li>
 <li>One static binary to ship, <code>linux-musl</code> targets, and <code>deox run</code> that starts a cached script in milliseconds (<a href="docs/startup.html">docs/startup.md</a>).</li>
 <li><code>deox audit</code> and <code>allow</code> lines on what your dependencies reach; CPU and memory profiles; gdb and lldb on the source.</li>
+<li>Manifests and configuration read into structs: YAML by the 1.2 core schema, so <code>on</code> and <code>NO</code> stay strings, and all of TOML (<a href="std/encoding.yaml.html">encoding/yaml</a>, <a href="std/encoding.toml.html">encoding/toml</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/ops.dx">fn errors_today() -&gt; Result[string, Error] {
     return Ok(cmd&quot;journalctl -u app --since today | grep -c ERROR&quot;.output()?)
@@ -383,6 +384,7 @@ spawn fn() { hits.n += 1 }</pre>
 <li>Pipelines and redirections with no shell, and a failing stage that is an error with its status (<a href="std/os.process.html">os/process</a>).</li>
 <li>Script mode: a file that starts with <code>#!/usr/bin/env deox</code> runs its statements with no <code>main</code>, and an unchanged one starts from the cache in 15 ms (<a href="docs/commands.html#script-mode">docs/commands.md</a>).</li>
 <li>Tar extraction that refuses <code>../</code> and absolute names, terminals and pseudo-terminals, files, time zones (<a href="std/index.html">std</a>).</li>
+<li>Configuration files in YAML and TOML, read and written back with their keys in order, an error naming its line (<a href="docs/config-formats.html">docs/config-formats.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/ops.dx">// A command literal: split into words when compiled, run with no shell.
 // {file} is one argument whatever it holds, spaces and dashes included.

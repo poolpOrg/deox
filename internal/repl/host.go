@@ -2,6 +2,7 @@ package repl
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -372,13 +373,32 @@ const (
 	ended                 // the host ended: a panic, or a signal
 )
 
-// run loads and runs the shared object at so, and returns the texts it
+// shownValue is what an input showed of a value: its text, and the
+// map of its mime_bundle method, a MIME type to its data, when its
+// type has one.
+type shownValue struct {
+	text string
+	data map[string]string
+}
+
+// run loads and runs the shared object at so, and returns what it
 // showed.
-func (h *host) run(so string) ([]string, outcome, error) {
+func (h *host) run(so string) ([]shownValue, outcome, error) {
 	if _, err := fmt.Fprintf(h.w, "run %s\n", so); err != nil {
 		return nil, ended, nil
 	}
-	var shown []string
+	var shown []shownValue
+	payload := func(line, word string) ([]byte, error) {
+		n, err := strconv.Atoi(strings.TrimPrefix(line, word))
+		if err != nil || n < 0 || n > 64<<20 {
+			return nil, fmt.Errorf("the host's reply %q", line)
+		}
+		buf := make([]byte, n)
+		if _, err := io.ReadFull(h.r, buf); err != nil {
+			return nil, nil
+		}
+		return buf, nil
+	}
 	for {
 		line, err := h.r.ReadString('\n')
 		if err != nil {
@@ -393,19 +413,51 @@ func (h *host) run(so string) ([]string, outcome, error) {
 		case strings.HasPrefix(line, "load "):
 			return shown, failed, fmt.Errorf("loading the input: %s", strings.TrimPrefix(line, "load "))
 		case strings.HasPrefix(line, "show "):
-			n, err := strconv.Atoi(strings.TrimPrefix(line, "show "))
-			if err != nil || n < 0 || n > 64<<20 {
+			buf, err := payload(line, "show ")
+			if buf == nil {
+				return shown, ended, err
+			}
+			shown = append(shown, shownValue{text: string(buf)})
+		case strings.HasPrefix(line, "display "):
+			buf, err := payload(line, "display ")
+			if buf == nil {
+				return shown, ended, err
+			}
+			data, ok := displayFields(buf)
+			if !ok || len(shown) == 0 {
 				return shown, ended, fmt.Errorf("the host's reply %q", line)
 			}
-			buf := make([]byte, n)
-			if _, err := io.ReadFull(h.r, buf); err != nil {
-				return shown, ended, nil
-			}
-			shown = append(shown, string(buf))
+			shown[len(shown)-1].data = data
 		default:
 			return shown, ended, fmt.Errorf("the host's reply %q", line)
 		}
 	}
+}
+
+// displayFields reads what dx_repl_display sent: fields, each its
+// length, a newline and its bytes, a key and its value in turn.
+func displayFields(b []byte) (map[string]string, bool) {
+	m := map[string]string{}
+	var fields []string
+	for len(b) > 0 {
+		i := bytes.IndexByte(b, '\n')
+		if i < 0 {
+			return nil, false
+		}
+		n, err := strconv.Atoi(string(b[:i]))
+		if err != nil || n < 0 || n > len(b)-i-1 {
+			return nil, false
+		}
+		fields = append(fields, string(b[i+1:i+1+n]))
+		b = b[i+1+n:]
+	}
+	if len(fields)%2 != 0 {
+		return nil, false
+	}
+	for i := 0; i < len(fields); i += 2 {
+		m[fields[i]] = fields[i+1]
+	}
+	return m, true
 }
 
 // quit ends the session: every input returns, the last first, dropping

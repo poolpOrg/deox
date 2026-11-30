@@ -9,6 +9,8 @@ the checker holds them to constant time, and checked against NIST's
 own vectors, as the library's other cryptography is checked against
 published answers (issue #71).
 
+Issue: [#71](https://github.com/poolpOrg/deox/issues/71).
+
 ## Why
 
 A key agreed today by `x25519` or `ecdh`, and recorded by whoever
@@ -546,6 +548,8 @@ Each step is one pull request, and stands alone with its own tests.
    alone and needs little of `Secret[T]` beyond step 1; it waits for
    someone who needs a signature whose security does not rest on
    lattices.
+
+   *Deferred* until someone needs it (#71).
 
 ## Open questions
 

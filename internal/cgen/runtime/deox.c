@@ -960,6 +960,9 @@ struct dx_task {
 #ifdef DX_ASAN
 	void *asan_fake; /* the sanitizer's fake frames of this task while it is off a thread */
 #endif
+#ifdef DX_TSAN
+	void *tsan_fiber; /* ThreadSanitizer's state of this task, made when it first runs */
+#endif
 #ifdef DX_EFFECTS
 	struct dx_fx_stack *fx; /* the effects in force (dx_fx_enter), made on first use */
 #endif
@@ -1035,6 +1038,9 @@ typedef struct dx_worker {
 	size_t asan_size;
 	void *asan_fake;
 #endif
+#ifdef DX_TSAN
+	void *tsan_fiber; /* the thread's own, taken when its first task runs */
+#endif
 } dx_worker;
 
 static __thread dx_worker *dx_cur_worker;
@@ -1063,22 +1069,22 @@ void __sanitizer_start_switch_fiber(void **fake_stack_save, const void *bottom, 
 void __sanitizer_finish_switch_fiber(void *fake_stack_save, const void **bottom_old, size_t *size_old);
 
 /* The worker is about to run t. */
-static void dx_asan_to_task(dx_worker *w, dx_task *t) {
+static void dx_san_to_task(dx_worker *w, dx_task *t) {
 	__sanitizer_start_switch_fiber(&w->asan_fake, t->stack, t->stack_size);
 }
 /* The worker is back on its thread's stack. */
-static void dx_asan_in_worker(dx_worker *w) {
+static void dx_san_in_worker(dx_worker *w) {
 	__sanitizer_finish_switch_fiber(w->asan_fake, NULL, NULL);
 }
 /* t is about to leave its stack for the worker's, for good when it has
  * ended: its fake frames are then freed, not kept. */
-static void dx_asan_to_worker(dx_task *t, bool ended) {
+static void dx_san_to_worker(dx_task *t, bool ended) {
 	dx_worker *w = dx_worker_now();
 	__sanitizer_start_switch_fiber(ended ? NULL : &t->asan_fake, w->asan_bottom, w->asan_size);
 }
 /* t runs, for the first time or again, perhaps on another thread: the
  * stack it came from is that thread's. */
-static void dx_asan_in_task(dx_task *t) {
+static void dx_san_in_task(dx_task *t) {
 	const void *bottom;
 	size_t size;
 	__sanitizer_finish_switch_fiber(t->asan_fake, &bottom, &size);
@@ -1130,14 +1136,90 @@ static void dx_asan_call_on_stack(void *sp, void (*fn)(void *), void *arg, const
 void __lsan_register_root_region(const void *p, size_t size);
 void __lsan_unregister_root_region(const void *p, size_t size);
 #define dx_lsan_stacks(p, size) __lsan_register_root_region(p, size)
+#define dx_tsan_gone(t) ((void)0)
+#define dx_tsan_task_unlocks(m, n) ((void)0)
+#define DX_PLAIN_UNLOCK_AFTER 1
 #define dx_lsan_stacks_gone(p, size) __lsan_unregister_root_region(p, size)
 /* Where the stack pointer is, about: see DX_STACK_CHECK. */
 #define DX_SP_HERE() ((uintptr_t)__builtin_frame_address(0))
+#elif defined(DX_TSAN)
+/* ThreadSanitizer keeps a shadow call stack and a clock per thread, and
+ * is told of each switch between task stacks as a switch of fibers
+ * (<sanitizer/tsan_interface.h>): a task is a fiber of its own, made
+ * the first time it runs and destroyed when it has ended, and a worker
+ * switches back to its thread's fiber. The switch carries the clock, so
+ * what a task did before it parked happens before what it does on the
+ * thread that resumes it, as the run queues already order it. */
+void *__tsan_get_current_fiber(void);
+void *__tsan_create_fiber(unsigned flags);
+void __tsan_destroy_fiber(void *fiber);
+void __tsan_switch_to_fiber(void *fiber, unsigned flags);
+
+/* The two switches are not instrumented, not even their entry and exit:
+ * each starts on one fiber and returns on the other, and the sanitizer
+ * keeps a shadow call stack per fiber. An exit on the fiber that never
+ * saw the entry pops it below its bottom, which on a task's first run
+ * is a write before the start of the new fiber's stack. */
+#ifdef __clang__
+#define DX_TSAN_SWITCH __attribute__((noinline, disable_sanitizer_instrumentation))
 #else
-#define dx_asan_to_task(w, t) ((void)0)
-#define dx_asan_in_worker(w) ((void)0)
-#define dx_asan_to_worker(t, ended) ((void)0)
-#define dx_asan_in_task(t) ((void)0)
+#define DX_TSAN_SWITCH __attribute__((noinline, no_sanitize("thread")))
+#endif
+
+static DX_TSAN_SWITCH void dx_san_to_task(dx_worker *w, dx_task *t) {
+	if (w->tsan_fiber == NULL) w->tsan_fiber = __tsan_get_current_fiber();
+	if (t->tsan_fiber == NULL) t->tsan_fiber = __tsan_create_fiber(0);
+	__tsan_switch_to_fiber(t->tsan_fiber, 0);
+}
+static DX_TSAN_SWITCH void dx_san_to_worker(dx_task *t, bool ended) {
+	DX_UNUSED(t);
+	DX_UNUSED(ended);
+	__tsan_switch_to_fiber(dx_worker_now()->tsan_fiber, 0);
+}
+#define dx_san_in_worker(w) ((void)0)
+#define dx_san_in_task(t) ((void)0)
+#define dx_tsan_gone(t) do { if ((t)->tsan_fiber != NULL) __tsan_destroy_fiber((t)->tsan_fiber); } while (0)
+/* A task that parks holds mutexes its worker releases once the task is
+ * off its stack (dx_park). To ThreadSanitizer a fiber is a thread, and
+ * the worker's fiber does not hold what the task's locked. The task's
+ * fiber is told it unlocked them as it leaves, the release its next
+ * waker acquires; the worker's fiber is told it locked each just
+ * before it unlocks it for real, so that the unlock is the owner's and
+ * its release covers what the worker did with the task meanwhile
+ * (unlock_after cleared, say). The worker holds one at a time, so the
+ * order of locks it is told of is no order at all. */
+int __tsan_mutex_pre_unlock(void *addr, unsigned flags);
+void __tsan_mutex_post_unlock(void *addr, unsigned flags);
+void __tsan_mutex_pre_lock(void *addr, unsigned flags);
+void __tsan_mutex_post_lock(void *addr, unsigned flags, int recursion);
+static void dx_tsan_task_unlocks(pthread_mutex_t **m, int n) {
+	for (int i = 0; i < n; i++) {
+		(void)__tsan_mutex_pre_unlock(m[i], 0);
+		__tsan_mutex_post_unlock(m[i], 0);
+	}
+}
+static void dx_unlock_after(pthread_mutex_t **m, int n) {
+	/* The list is on the task's stack: read once, before anything is
+	 * let go and the task can run again. */
+	pthread_mutex_t *mus[n > 0 ? n : 1];
+	for (int i = 0; i < n; i++) mus[i] = m[i];
+	for (int i = 0; i < n; i++) {
+		__tsan_mutex_pre_lock(mus[i], 0);
+		__tsan_mutex_post_lock(mus[i], 0, 0);
+		pthread_mutex_unlock(mus[i]);
+	}
+}
+#define DX_CALL_ON_STACK(sp, fn, arg, bottom, size) dx_call_on_stack(sp, fn, arg)
+#define dx_lsan_stacks(p, size) ((void)0)
+#define dx_lsan_stacks_gone(p, size) ((void)0)
+#else
+#define dx_san_to_task(w, t) ((void)0)
+#define dx_san_in_worker(w) ((void)0)
+#define dx_san_to_worker(t, ended) ((void)0)
+#define dx_san_in_task(t) ((void)0)
+#define dx_tsan_gone(t) ((void)0)
+#define dx_tsan_task_unlocks(m, n) ((void)0)
+#define DX_PLAIN_UNLOCK_AFTER 1
 #define DX_CALL_ON_STACK(sp, fn, arg, bottom, size) dx_call_on_stack(sp, fn, arg)
 #define dx_lsan_stacks(p, size) ((void)0)
 #define dx_lsan_stacks_gone(p, size) ((void)0)
@@ -1166,6 +1248,26 @@ static struct {
 	} big[DX_BIG_POOL];
 	int nbig;
 } dx_sched = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+/* Looks without the lock, where a wrong answer costs a turn of a loop
+ * and a locked look confirms the right one (dx_global_take, dx_steal):
+ * whether the global queue or a proc's ring seems empty. They race by
+ * design, so ThreadSanitizer is not shown them. */
+#if defined(DX_TSAN) && defined(__clang__)
+#define DX_HINT __attribute__((noinline, no_sanitize("thread")))
+#elif defined(DX_TSAN)
+/* noipa, not noinline: GCC would otherwise pass the fields read rather
+ * than the proc, and read them in the caller (its ISRA). */
+#define DX_HINT __attribute__((noipa, no_sanitize("thread")))
+#else
+#define DX_HINT inline
+#endif
+static DX_HINT bool dx_global_seems_empty(void) {
+	return dx_sched.head == NULL;
+}
+static DX_HINT bool dx_ring_seems_empty(dx_proc *p) {
+	return p->tail == p->head;
+}
 
 int dx_exit_code;
 
@@ -1363,21 +1465,30 @@ static dx_task *dx_local_pop(dx_proc *p) {
 	return t;
 }
 
-/* Takes half of a victim's ring into w's; returns one to run. */
+/* Takes half of a victim's ring into w's; returns one to run. The
+ * victim's lock is let go before w's own is taken: two workers that
+ * steal from each other never hold both rings' locks, which could not
+ * deadlock anyway (a thief's ring is empty, and one that is empty is
+ * left at once) but is a cycle to a tool that sees only the order of
+ * the locks (ThreadSanitizer). Only w's thread fills w's ring, so the
+ * room it had stays. */
 static dx_task *dx_steal(dx_proc *p, dx_proc *victim) {
+	dx_task *took[(DX_LOCAL_CAP + 1) / 2];
 	pthread_mutex_lock(&victim->mu);
 	uint32_t n = (victim->tail - victim->head + 1) / 2;
-	if (n == 0) {
-		pthread_mutex_unlock(&victim->mu);
-		return NULL;
-	}
-	dx_task *first = victim->local[(victim->head++) % DX_LOCAL_CAP];
-	pthread_mutex_lock(&p->mu);
-	for (uint32_t i = 1; i < n && p->tail - p->head < DX_LOCAL_CAP; i++)
-		p->local[(p->tail++) % DX_LOCAL_CAP] = victim->local[(victim->head++) % DX_LOCAL_CAP];
-	pthread_mutex_unlock(&p->mu);
+	for (uint32_t i = 0; i < n; i++) took[i] = victim->local[(victim->head++) % DX_LOCAL_CAP];
 	pthread_mutex_unlock(&victim->mu);
-	return first;
+	if (n == 0) return NULL;
+	if (n > 1) {
+		pthread_mutex_lock(&p->mu);
+		uint32_t i = 1;
+		for (; i < n && p->tail - p->head < DX_LOCAL_CAP; i++) p->local[(p->tail++) % DX_LOCAL_CAP] = took[i];
+		pthread_mutex_unlock(&p->mu);
+		/* Room is short only if w's ring was not empty: the rest goes
+		 * where any worker finds it. */
+		for (; i < n; i++) dx_global_push(took[i]);
+	}
+	return took[0];
 }
 
 #ifdef DX_SIM
@@ -1512,7 +1623,7 @@ static dx_task *dx_steal_any(dx_proc *p) {
 	for (int i = 0; i < dx_sched.nworkers; i++) {
 		p->rng = p->rng * 1664525u + 1013904223u;
 		dx_proc *v = dx_sched.procs[(p->rng >> 16) % (uint32_t)dx_sched.nworkers];
-		if (v == p || v->tail == v->head) continue;
+		if (v == p || dx_ring_seems_empty(v)) continue;
 		dx_task *t = dx_steal(p, v);
 		if (t != NULL) return t;
 	}
@@ -1530,13 +1641,13 @@ static dx_task *dx_next_task(dx_proc *p) {
 	 * the global queue, where the timer and the poller put what they
 	 * wake, and the ring are served first. */
 	p->tick++;
-	if (p->tick % 61 == 0 && dx_sched.head != NULL) {
+	if (p->tick % 61 == 0 && !dx_global_seems_empty()) {
 		pthread_mutex_lock(&dx_sched.mu);
 		dx_task *g = dx_global_pop_locked();
 		pthread_mutex_unlock(&dx_sched.mu);
 		if (g != NULL) return g;
 	}
-	if (p->tick % 31 == 0 && p->tail != p->head) {
+	if (p->tick % 31 == 0 && !dx_ring_seems_empty(p)) {
 		dx_task *displaced = atomic_exchange(&p->runnext, NULL);
 		if (displaced != NULL) dx_local_push(p, displaced);
 	}
@@ -1548,7 +1659,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 			else if (!atomic_compare_exchange_strong(&p->runnext, &t, NULL)) t = NULL;
 		}
 		if (t == NULL) t = dx_local_pop(p);
-		if (t == NULL && dx_sched.head != NULL) t = dx_global_take(p); /* unlocked hint; the pop re-checks */
+		if (t == NULL && !dx_global_seems_empty()) t = dx_global_take(p); /* the pop re-checks */
 		if (t == NULL) t = dx_steal_any(p);
 		if (t == NULL) t = dx_steal_next(p);
 		if (t != NULL) {
@@ -1572,7 +1683,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 		dx_sched.idle++;
 		pthread_mutex_unlock(&dx_sched.mu);
 		if (!dx_stopping()) {
-			if (dx_sched.head != NULL) t = dx_global_take(p);
+			if (!dx_global_seems_empty()) t = dx_global_take(p);
 			if (t == NULL) t = dx_steal_any(p);
 			if (t == NULL) {
 				p->noted_at = 0;
@@ -1767,12 +1878,12 @@ static void dx_unwind(void) {
 
 static void dx_task_entry(void) {
 	dx_task *t = dx_current();
-	dx_asan_in_task(t);
+	dx_san_in_task(t);
 	t->fn(t->arg);
 	/* Whatever cycles the task left behind are its own to collect. */
 	if (t->gc.nroots > 0) dx_collect_cycles();
 	t->state = DX_FINISHED;
-	dx_asan_to_worker(t, true);
+	dx_san_to_worker(t, true);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
 	abort();
 }
@@ -2255,6 +2366,13 @@ void dx_callback_noblock(void (*fn)(void *), void *arg) {
 	dx_callback_enter(fn, arg, true);
 }
 
+#ifdef DX_PLAIN_UNLOCK_AFTER
+/* The worker releases what a task that parked held (dx_park). */
+static void dx_unlock_after(pthread_mutex_t **m, int n) {
+	for (int i = 0; i < n; i++) pthread_mutex_unlock(m[i]);
+}
+#endif
+
 /* dx_park switches to the worker; the worker releases the given mutexes
  * once the task is off its stack. Returns when another task readies it. */
 static void dx_park(int why, void *on, pthread_mutex_t **unlock, int n) {
@@ -2269,9 +2387,10 @@ static void dx_park(int why, void *on, pthread_mutex_t **unlock, int n) {
 	t->state = DX_PARKED;
 	t->unlock_after = unlock;
 	t->unlock_count = n;
-	dx_asan_to_worker(t, false);
+	dx_tsan_task_unlocks(unlock, n);
+	dx_san_to_worker(t, false);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
-	dx_asan_in_task(t);
+	dx_san_in_task(t);
 }
 
 void dx_yield(void) {
@@ -2286,9 +2405,9 @@ void dx_yield(void) {
 	if (t->host > 0) return;
 #endif
 	t->state = DX_RUNNABLE;
-	dx_asan_to_worker(t, false);
+	dx_san_to_worker(t, false);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
-	dx_asan_in_task(t);
+	dx_san_in_task(t);
 }
 
 /* The monitor (dx_mon_scan, on the timer's thread) and the threads it
@@ -2437,7 +2556,7 @@ __attribute__((noreturn)) void dx_exit(int code) {
 	if (t == NULL || t->callback > 0 || t->foreign > 0) exit(code);
 	if (dx_stop_begin(code)) w->ending = true;
 	t->state = DX_PARKED;
-	dx_asan_to_worker(t, false);
+	dx_san_to_worker(t, false);
 	dx_ctx_switch(&t->ctx, &w->ctx);
 	abort();
 }
@@ -2547,11 +2666,11 @@ static bool dx_dump_active(void);
 static int64_t dx_mon_scan(void) {
 	if (dx_stopping() || dx_dump_active()) return DX_MON_SLOW_NS;
 	int n = dx_sched.nworkers, nforeign = 0;
-	bool demand = dx_sched.head != NULL;
+	bool demand = !dx_global_seems_empty();
 	dx_proc *take = NULL;
 	for (int i = 0; i < n; i++) {
 		dx_proc *p = dx_sched.procs[i];
-		if (p->tail != p->head || atomic_load_explicit(&p->runnext, memory_order_relaxed) != NULL) demand = true;
+		if (!dx_ring_seems_empty(p) || atomic_load_explicit(&p->runnext, memory_order_relaxed) != NULL) demand = true;
 		uint32_t f = atomic_load_explicit(&p->status, memory_order_acquire);
 		if (f == 0) {
 			dx_mon.seen[i] = 0;
@@ -2595,9 +2714,9 @@ static void dx_schedule(void) {
 		if (t == NULL) break;
 		w->current = t;
 		t->state = DX_RUNNING;
-		dx_asan_to_task(w, t);
+		dx_san_to_task(w, t);
 		dx_ctx_switch(&w->ctx, &t->ctx);
-		dx_asan_in_worker(w);
+		dx_san_in_worker(w);
 		w->current = NULL;
 		int state = t->state;
 		if (t->unlock_after) {
@@ -2607,7 +2726,7 @@ static void dx_schedule(void) {
 			t->unlock_count = 0;
 			/* After the first unlock a waker may ready t on another worker;
 			 * t is not touched again below for the parked case. */
-			for (int i = 0; i < n; i++) pthread_mutex_unlock(m[i]);
+			dx_unlock_after(m, n);
 		}
 		switch (state) {
 		case DX_FINISHED:
@@ -2617,6 +2736,7 @@ static void dx_schedule(void) {
 				break;
 			}
 			free(t->gc.roots);
+			dx_tsan_gone(t);
 #ifdef DX_EFFECTS
 			(free)(t->fx);
 #endif
@@ -2718,9 +2838,9 @@ static void dx_host_loop(void) {
 		for (;;) {
 			w->current = t;
 			t->state = DX_RUNNING;
-			dx_asan_to_task(w, t);
+			dx_san_to_task(w, t);
 			dx_ctx_switch(&w->ctx, &t->ctx);
-			dx_asan_in_worker(w);
+			dx_san_in_worker(w);
 			w->current = NULL;
 			bool released = t->host == 0;
 			if (t->unlock_after) {
@@ -2728,7 +2848,7 @@ static void dx_host_loop(void) {
 				int n = t->unlock_count;
 				t->unlock_after = NULL;
 				t->unlock_count = 0;
-				for (int i = 0; i < n; i++) pthread_mutex_unlock(m[i]);
+				dx_unlock_after(m, n);
 			}
 			if (released) {
 				/* Back to the workers, now that it is off this stack. */
@@ -2784,9 +2904,9 @@ void dx_main_thread(void (*fn)(void *), void *arg) {
 	fn(arg);
 	t->host = 0;
 	t->state = DX_RUNNABLE;
-	dx_asan_to_worker(t, false);
+	dx_san_to_worker(t, false);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
-	dx_asan_in_task(t);
+	dx_san_in_task(t);
 }
 #endif
 
@@ -4165,6 +4285,7 @@ int dx_rt_open(dx_string path, int *fd_out) {
 /* read(2) that parks the task while a non-blocking descriptor has
  * nothing: the count, or -1 with *err set (ECANCELED when stop fired). */
 static ssize_t dx_read_parked(int fd, char *p, dx_size n, dx_chan *stop, int *err) {
+	bool hung = false;
 	for (;;) {
 		int e;
 		ssize_t r = dx_block_read(fd, p, n, &e);
@@ -4174,7 +4295,16 @@ static ssize_t dx_read_parked(int fd, char *p, dx_size n, dx_chan *stop, int *er
 			*err = e;
 			return -1;
 		}
-		if ((*err = dx_wait_fd_or(fd, DX_WAIT_READ, stop)) != 0) return -1;
+		if (hung) {
+			*err = EIO;
+			return -1;
+		}
+		/* The poller only says that the descriptor failed (a reset
+		 * connection); one more read says how, as one more write does
+		 * (dx_rt_write). */
+		*err = dx_wait_fd_or(fd, DX_WAIT_READ, stop);
+		if (*err == EIO) hung = true;
+		else if (*err != 0) return -1;
 	}
 }
 
@@ -4998,27 +5128,17 @@ int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
 	}
 	dx_strbuf *b = malloc(sizeof(dx_strbuf) + max + 1);
 	if (b == NULL) dx_panic_cstr("out of memory");
-	for (;;) {
-		int err;
-		ssize_t n = dx_block_read(fd, b->data, max, &err);
-		if (n >= 0) {
-			dx_hdr_init(&b->hdr);
-			b->len = (dx_size)n;
-			b->data[n] = 0;
-			*out = (dx_string){b, 0, (dx_size)n};
-			return 0;
-		}
-		if (err == EINTR) continue;
-		if (err != EAGAIN && err != EWOULDBLOCK) {
-			free(b);
-			return err;
-		}
-		int e = dx_wait_fd_or(fd, DX_WAIT_READ, stop);
-		if (e) {
-			free(b);
-			return e;
-		}
+	int err;
+	ssize_t n = dx_read_parked(fd, b->data, max, stop, &err);
+	if (n < 0) {
+		free(b);
+		return err;
 	}
+	dx_hdr_init(&b->hdr);
+	b->len = (dx_size)n;
+	b->data[n] = 0;
+	*out = (dx_string){b, 0, (dx_size)n};
+	return 0;
 }
 
 /* Writes all of data. A descriptor that would block (a full pipe, a
@@ -5149,6 +5269,7 @@ int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_cha
 	if (max == 0) max = 1;
 	dx_strbuf *b = malloc(sizeof(dx_strbuf) + max + 1);
 	if (b == NULL) dx_panic_cstr("out of memory");
+	bool hung = false;
 	for (;;) {
 		struct sockaddr_storage ss;
 		socklen_t len = sizeof ss;
@@ -5167,8 +5288,16 @@ int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_cha
 			free(b);
 			return e;
 		}
+		if (hung) {
+			free(b);
+			return EIO;
+		}
+		/* The poller only says that the socket failed (an ICMP error
+		 * queued on it); one more receive says which (dx_read_parked). */
 		int e = dx_wait_fd_or(fd, DX_WAIT_READ, stop);
-		if (e) {
+		if (e == EIO) {
+			hung = true;
+		} else if (e) {
 			free(b);
 			return e;
 		}
@@ -6581,9 +6710,9 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 		dx_sim.switches++;
 		w->current = t;
 		t->state = DX_RUNNING;
-		dx_asan_to_task(w, t);
+		dx_san_to_task(w, t);
 		dx_ctx_switch(&w->ctx, &t->ctx);
-		dx_asan_in_worker(w);
+		dx_san_in_worker(w);
 		w->current = NULL;
 		int state = t->state;
 		if (t->unlock_after) {
@@ -6591,12 +6720,13 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 			int n = t->unlock_count;
 			t->unlock_after = NULL;
 			t->unlock_count = 0;
-			for (int j = 0; j < n; j++) pthread_mutex_unlock(m[j]);
+			dx_unlock_after(m, n);
 		}
 		switch (state) {
 		case DX_FINISHED:
 			if (t->is_main) dx_sim_exit(dx_exit_code);
 			free(t->gc.roots);
+			dx_tsan_gone(t);
 #ifdef DX_EFFECTS
 			(free)(t->fx);
 #endif
@@ -7906,6 +8036,13 @@ void dx_gpu_group_run(dx_size n, void (*fn)(void *), void *envs, dx_size env_siz
 		dx_spawn(dx_gpu_inv_main, &invs[k]);
 	}
 	dx_wg_wait(g.done);
+	/* The last invocation readies this task while it holds done's lock,
+	 * and lets go after: taking the lock once waits for that, so done is
+	 * not freed, and its memory handed to the next group's, under a
+	 * thread still unlocking it. The wait groups of the language are
+	 * counted references, which the waker holds; this one is not. */
+	pthread_mutex_lock(&g.done->mu);
+	pthread_mutex_unlock(&g.done->mu);
 	dx_wg_free(g.done);
 	free(invs);
 	pthread_mutex_destroy(&g.mu);

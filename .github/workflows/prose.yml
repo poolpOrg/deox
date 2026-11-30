@@ -31,6 +31,10 @@ on:
       - '.gitignore'
       - '.github/workflows/platforms.yml'
       - '.github/workflows/release.yml'
+  # A merge group of main's merge queue: ci.yml runs all of it, so this
+  # workflow only takes the gate's other name (below) and stops.
+  merge_group:
+    types: [checks_requested]
 
 concurrency:
   group: prose-${{ github.workflow }}-${{ github.ref }}
@@ -66,7 +70,15 @@ jobs:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
           PR: ${{ github.event.pull_request.number }}
+          EVENT: ${{ github.event_name }}
         run: |
+          # ci.yml has no path filter for a merge group: it runs every
+          # job, whatever changed, and reports "all checks" itself.
+          if [ "$EVENT" = merge_group ]; then
+            echo "a merge group: ci.yml runs all of its jobs for it" >&2
+            echo "heavy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ -n "$PR" ]; then
             paths=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename') || paths=
           else

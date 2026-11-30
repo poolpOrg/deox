@@ -10,6 +10,8 @@ belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is
 #65, which this depends on for streaming calls.
 
+Issue: [#69](https://github.com/poolpOrg/deox/issues/69).
+
 ## Why
 
 The website's network developers page says deox is "not yet a fit" for
@@ -164,9 +166,11 @@ The types, as proto3 names them:
   survive because they are just numbers.
 - **`oneof`** is the one place a deox enum fits: `enum Shape { @tag("proto",
   "4") Circle(r: f64), @tag("proto", "5") Square(s: f64) }` in an
-  `Option[Shape]` field. This needs `@tag` on variants, which the
-  reflection sketch does not have yet; until then the generator
-  writes a `oneof` as one `Option` field per member.
+  `Option[Shape]` field tagged `@tag("proto", "oneof")`. The enum says
+  it is a `protobuf.Oneof` with three lines, as a message says it is a
+  `Message`. A member that is set is written even when zero, and the
+  member read last wins (#442). The generator writes a `oneof` as one
+  `Option` field per member until it emits the enum (#442 step 4).
 - **Decoding** follows the proto3 rules: a field absent is its zero
   value, or `None`; a scalar seen twice keeps the last; a message seen
   twice is merged; unknown fields are skipped and dropped (keeping them

@@ -1,0 +1,33 @@
+// Where the CPU has none of the wide instructions deoxlang compiles for,
+// there are no kernels: no keys and no powers, and nothing done.
+@build(arch != "amd64" && arch != "arm64")
+
+/// None: no wide instructions here.
+pub fn keys(key: string) -> Option[ref Keys] {
+    return None
+}
+
+/// None: no wide instructions here.
+pub fn powers(h1: u64, h0: u64) -> Option[ref Powers] {
+    return None
+}
+
+/// Nothing done.
+pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut strbuf) -> size {
+    return 0
+}
+
+/// Nothing done.
+pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: size, n: size) -> size {
+    return 0
+}
+
+/// Nothing done.
+pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut strbuf) -> size {
+    return 0
+}
+
+/// false: no AES instructions here.
+pub fn ctr32le(k: ref Keys, block: string, data: string, out: mut strbuf) -> bool {
+    return false
+}

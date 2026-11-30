@@ -1,0 +1,170 @@
+// POLYVAL (RFC 8452, 3): the universal hash of AES-GCM-SIV, for
+// std/crypto's packages only. It is GHASH's sibling, in the field of
+// x^128 + x^127 + x^126 + x^121 + 1 with the bits in their natural
+// order, little-endian: S_0 = 0 and S_j = dot(S_(j-1) + X_j, H), where
+// dot(a, b) = a * b * x^-128, a Montgomery product.
+//
+//   let mut p = polyval.new(key)           // 16 bytes, the hash key H
+//   p.absorb(aad)                          // zero-padded to a block
+//   p.absorb(plaintext)
+//   p.absorb_block(lengths_lo, lengths_hi)
+//   let s = p.sum()                        // 16 bytes
+//
+// Where the processor multiplies carry-less (PCLMULQDQ on amd64, PMULL
+// on arm64), the whole blocks go through those instructions, four to a
+// reduction against powers of H (polyval_amd64.dx, polyval_arm64.dx);
+// otherwise, and for what is left, through portable code that
+// multiplies with ordinary integer multiplications of words whose bits
+// are spread out, as std/crypto/aesgcm's GHASH does. Both take the same
+// time whatever the key and the data, and agree to the bit: the product
+// of two elements is the same 256 bits either way, reduced by the same
+// two steps.
+import "encoding/binary"
+
+/// A POLYVAL in progress, under one key.
+pub struct Polyval {
+    // H, as two little-endian words.
+    h0: u64
+    h1: u64
+    // The state S.
+    s0: u64
+    s1: u64
+    // H, H^2, H^3 and H^4 as dot makes them, for the instructions, low
+    // word first; zeros where the CPU has none.
+    hp: [4]Simd[u64, 2]
+    // H^16 down to H for the 512- and 256-bit carry-less multiplication
+    // (polyval_amd64.dx), made the first time they are wanted; None until
+    // then and where the CPU has not it.
+    wide: Option[ref Wide]
+}
+
+// The powers of H for the wide kernels: vector v of p512 holds H^(16 - 4v)
+// to H^(13 - 4v) and of p256 H^(16 - 2v) and H^(15 - 2v), as dot makes
+// them, each low word first, as the blocks read.
+struct Wide {
+    p512: [4]Simd[u64, 8]
+    p256: [8]Simd[u64, 4]
+}
+
+/// A POLYVAL under the 16-byte key H. A key of another length is a
+/// mistake of the caller's, in std/crypto.
+pub fn new(key: string) -> Polyval {
+    let h0 = binary.u64_le(key, 0)
+    let h1 = binary.u64_le(key, 8)
+    return Polyval{ h0: h0, h1: h1, s0: 0, s1: 0, hp: powers(h0, h1), wide: None }
+}
+
+// The carry-less product of x and y, its low 64 bits: each operand
+// split into four words that keep every fourth bit, so that the carries
+// of the integer products fall into the three zero bits between them
+// (BearSSL's ghash_ctmul64; std/crypto/aesgcm has the same).
+fn bmul(x: u64, y: u64) -> u64 {
+    let x0 = x & 0x1111_1111_1111_1111
+    let x1 = x & 0x2222_2222_2222_2222
+    let x2 = x & 0x4444_4444_4444_4444
+    let x3 = x & 0x8888_8888_8888_8888
+    let y0 = y & 0x1111_1111_1111_1111
+    let y1 = y & 0x2222_2222_2222_2222
+    let y2 = y & 0x4444_4444_4444_4444
+    let y3 = y & 0x8888_8888_8888_8888
+    let z0 = u64.wrapping_mul(x0, y0) ^ u64.wrapping_mul(x1, y3) ^ u64.wrapping_mul(x2, y2) ^
+        u64.wrapping_mul(x3, y1)
+    let z1 = u64.wrapping_mul(x0, y1) ^ u64.wrapping_mul(x1, y0) ^ u64.wrapping_mul(x2, y3) ^
+        u64.wrapping_mul(x3, y2)
+    let z2 = u64.wrapping_mul(x0, y2) ^ u64.wrapping_mul(x1, y1) ^ u64.wrapping_mul(x2, y0) ^
+        u64.wrapping_mul(x3, y3)
+    let z3 = u64.wrapping_mul(x0, y3) ^ u64.wrapping_mul(x1, y2) ^ u64.wrapping_mul(x2, y1) ^
+        u64.wrapping_mul(x3, y0)
+    return (z0 & 0x1111_1111_1111_1111) | (z1 & 0x2222_2222_2222_2222) | (z2 & 0x4444_4444_4444_4444) |
+        (z3 & 0x8888_8888_8888_8888)
+}
+
+// x with its 64 bits in the opposite order.
+fn rev(x: u64) -> u64 {
+    let mut v = x
+    v = ((v & 0x5555_5555_5555_5555) << 1) | ((v >> 1) & 0x5555_5555_5555_5555)
+    v = ((v & 0x3333_3333_3333_3333) << 2) | ((v >> 2) & 0x3333_3333_3333_3333)
+    v = ((v & 0x0F0F_0F0F_0F0F_0F0F) << 4) | ((v >> 4) & 0x0F0F_0F0F_0F0F_0F0F)
+    v = ((v & 0x00FF_00FF_00FF_00FF) << 8) | ((v >> 8) & 0x00FF_00FF_00FF_00FF)
+    v = ((v & 0x0000_FFFF_0000_FFFF) << 16) | ((v >> 16) & 0x0000_FFFF_0000_FFFF)
+    return (v << 32) | (v >> 32)
+}
+
+// The whole carry-less product of x and y: its low word and its high
+// one, which is the low word of the product of the reversed operands,
+// reversed and moved down a bit.
+fn clmul(x: u64, y: u64) -> (u64, u64) {
+    return (bmul(x, y), rev(bmul(rev(x), rev(y))) >> 1)
+}
+
+// POLYVAL's Montgomery constant: x^-128's reduction in two steps of 64
+// bits, the multiplier of each (Gueron, "AES-GCM-SIV implementations").
+let poly: u64 = 0xC200_0000_0000_0000
+
+/// dot's reduction: the 256-bit product t3:t2:t1:t0, t0 its low word,
+/// times x^-128 modulo x^128 + x^127 + x^126 + x^121 + 1, as the low
+/// and the high word of the result. The instructions' kernels end the
+/// same way.
+pub fn mont(t0: u64, t1: u64, t2: u64, t3: u64) -> (u64, u64) {
+    let (p0, p1) = clmul(t0, poly)
+    let u0 = p0 ^ t1
+    let u1 = p1 ^ t0
+    let (q0, q1) = clmul(u0, poly)
+    return (q0 ^ u1 ^ t2, q1 ^ u0 ^ t3)
+}
+
+// dot(a, b): a * b * x^-128, schoolbook.
+fn dot(a0: u64, a1: u64, b0: u64, b1: u64) -> (u64, u64) {
+    let (l0, l1) = clmul(a0, b0)
+    let (h0, h1) = clmul(a1, b1)
+    let (m0, m1) = clmul(a0, b1)
+    let (n0, n1) = clmul(a1, b0)
+    return mont(l0, l1 ^ m0 ^ n0, h0 ^ m1 ^ n1, h1)
+}
+
+/// Folds one block, as two little-endian words, into the state.
+pub fn (p: mut Polyval) absorb_block(x0: u64, x1: u64) {
+    let (s0, s1) = dot(p.s0 ^ x0, p.s1 ^ x1, p.h0, p.h1)
+    p.s0 = s0
+    p.s1 = s1
+}
+
+/// Folds data into the state, its last block padded with zeros: a call
+/// is one field of RFC 8452's input, the additional data or the
+/// plaintext.
+pub fn (p: mut Polyval) absorb(data: string) {
+    let n = data.len()
+    let whole = n / 16
+    // The wide kernels' sixteen powers, made the first time a field is
+    // long enough for them.
+    if whole >= 16 && p.wide.is_none() { p.wide = powers_wide(p.h0, p.h1) }
+    let mut done = blocks_fast(&p, data, whole)
+    while done < whole {
+        p.absorb_block(binary.u64_le(data, 16 * done), binary.u64_le(data, 16 * done + 8))
+        done += 1
+    }
+    let at = 16 * whole
+    if at < n {
+        let mut b = strbuf()
+        b.push(data[at..])
+        while b.len() < 16 { b.push_byte(0) }
+        let last = b.into_string()
+        p.absorb_block(binary.u64_le(last, 0), binary.u64_le(last, 8))
+    }
+}
+
+/// The state, as 16 bytes.
+pub fn (p: Polyval) sum() -> string {
+    let mut out = strbuf()
+    binary.push_u64_le(&out, p.s0)
+    binary.push_u64_le(&out, p.s1)
+    return out.into_string()
+}
+
+/// POLYVAL of the whole blocks of data under the 16-byte key: data's
+/// length is a multiple of 16.
+pub fn sum(key: string, data: string) -> string {
+    let mut p = new(key)
+    p.absorb(data)
+    return p.sum()
+}

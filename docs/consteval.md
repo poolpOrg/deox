@@ -12,6 +12,8 @@ of the standard library can be computed by the compiler from ordinary
 deoxlang functions, with one answer on every target, and what that
 would cost the checker.
 
+Issue: [#9](https://github.com/poolpOrg/deox/issues/9).
+
 This is step 5 of docs/reflection.md, "constant evaluation of pure
 calls, as an optimization first, then where constants are required",
 and the rule 3 it rests on. It keeps everything that section says and
@@ -676,6 +678,10 @@ In order, each step shipping on its own:
    gunzipped by `std/compress/gzip`; it needs step 5, and UCD files for
    what Go's `unicode` supplies today. `internal/unicodegen` goes. Test:
    `ucd_test.dx` and `unicode_test.dx` unchanged; the build time.
+
+   *Deferred.* The evaluator is too slow to inflate and parse the UCD
+   files on every build, so `internal/unicodegen` still writes the
+   tables (#9).
 
 ## Open questions
 

@@ -17,11 +17,6 @@ fn hw_keys(k: mut Keys, rounds: size) {
     if cpu.aes() { dec_keys(k.rk, rounds, &k.dk) }
 }
 
-// arm64 has no wider AES instructions: the eight-block loop does it all.
-fn ctr_wide(c: Cipher, hi: u64, lo: u64, data: string, out: mut strbuf) -> size {
-    return 0
-}
-
 // The first n blocks of b, encrypted.
 fn hw_enc(c: Cipher, b: mut [8]Simd[u8, 16], n: size) {
     if let Some(k) = c.hw {

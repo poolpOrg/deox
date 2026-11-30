@@ -1,0 +1,285 @@
+// AES-GCM-SIV (RFC 8452): authenticated encryption with associated data
+// that resists the misuse of a nonce, under an AES key of 128 or 256
+// bits and a 96-bit nonce.
+//
+//   let sealed = aesgcmsiv.seal(key, nonce, plaintext, header)?   // 12-byte nonce
+//   let plaintext = aesgcmsiv.open(key, nonce, sealed, header)?
+//
+//   let c = aesgcmsiv.new(key)?                    // many messages under one key
+//   let sealed = c.seal(nonce, plaintext, header)?
+//
+// `seal` returns the ciphertext followed by a 16-byte tag, and `open`
+// either the plaintext or an error: when the key, the nonce, the
+// ciphertext, the tag or the associated data is not what `seal` had,
+// the error is `Authentication` and no plaintext is returned. The
+// errors are those of the `aead` package, and `algorithm()` and
+// `algorithm128()` give the cipher as a value of its common shape.
+//
+// What sets it apart from AES-GCM is the nonce. A nonce used twice under
+// one key gives away only that the two messages were the same, when
+// they were, and nothing else: no XOR of plaintexts, no authentication
+// key. That is why it suits a store that encrypts many records under
+// one key with nonces drawn at random, where AES-GCM's 2^32 messages
+// are a limit to watch. A nonce should still not repeat: RFC 8452
+// bounds a key to 2^64 messages, and each message derives keys of its
+// own from the key and the nonce, so a random 96-bit nonce is safe for
+// far more messages than a store writes. The price is two passes over
+// the data, since the tag, which is the counter of the encryption, is
+// computed over the plaintext first.
+//
+// A message is at most 2^36 bytes, as is the associated data, and a
+// longer one is `TooLong`; the nonce is 12 bytes and the tag 16.
+//
+// Speed and timing: where the processor has AES instructions, the
+// message keys, the tag's block and the encryption are computed on them
+// (std/crypto/internal/aesgcm_hw), on registers of 512, 256 or 128
+// bits; elsewhere AES is the `aes` package's constant-time bitsliced
+// code. POLYVAL is the processor's carry-less multiplication, sixteen
+// or eight blocks at a time on the wide registers, or constant-time
+// portable code (std/crypto/internal/polyval). The tag is compared in time that does
+// not depend on where it differs. The keys and the plaintext are not
+// wiped from memory.
+import "crypto/aead"
+import "crypto/aes"
+import "crypto/hmac"
+import "crypto/internal/aesgcm_hw"
+import "crypto/internal/polyval"
+import "encoding/binary"
+
+/// The size of a key in bytes for AES-256-GCM-SIV; `seal` and `new`
+/// also take keys of 16 bytes, for AES-128-GCM-SIV.
+pub let key_size: size = 32
+/// The size of a nonce in bytes.
+pub let nonce_size: size = 12
+/// How many bytes longer than the plaintext a sealed message is: the
+/// size of the tag.
+pub let overhead: size = 16
+
+// The longest plaintext, and the longest associated data: 2^36 bytes.
+let max_length: u64 = 1 << 36
+
+/// AES-GCM-SIV under one key-generating key, ready to seal and open:
+/// what `new` returns. The keys of each message are derived from it and
+/// the nonce.
+pub struct Cipher {
+    kgk: aes.Cipher
+    // The same on the CPU's AES instructions, where it has them
+    // (std/crypto/internal/aesgcm_hw).
+    kgk_hw: Option[ref aesgcm_hw.Keys]
+    // 16 or 32: the length of the encryption keys derived, AES-128's or
+    // AES-256's.
+    key_len: size
+}
+
+/// The cipher under a key-generating key of 16 or 32 bytes.
+pub fn new(key: string) -> Result[Cipher, aead.Error] {
+    if key.len() != 16 && key.len() != 32 { return Err(aead.Error.KeyLength(got: key.len())) }
+    let kgk = aes.new(key) or return Err(aead.Error.KeyLength(got: key.len()))
+    return Ok(Cipher{ kgk: kgk, kgk_hw: aesgcm_hw.keys(key), key_len: key.len() })
+}
+
+// One block, encrypted: sixteen bytes, which the call never refuses.
+fn encrypt(c: aes.Cipher, block: string) -> string {
+    return c.encrypt_block(block) or ""
+}
+
+// Sixteen zero bytes, and as many as the derivation takes.
+let zeros = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+
+// The keys of a message (RFC 8452, 4): the first eight bytes of the
+// encryption of each block of a little-endian count and the nonce, two
+// for the authentication key and two or four for the encryption key.
+// Those blocks are ctr32le's counter blocks from 0 and the nonce, so on
+// the instructions one call over zero bytes encrypts them all.
+fn (c: Cipher) derive(nonce: string) -> (string, string) {
+    let blocks = if c.key_len == 32 { 6 } else { 4 } as size
+    let mut stream = strbuf()
+    let mut zero = strbuf()
+    for _ in 0..blocks { zero.push(zeros) }
+    let mut first = strbuf()
+    binary.push_u32_le(&first, 0)
+    first.push(nonce)
+    let done = if let Some(k) = c.kgk_hw { aesgcm_hw.ctr32le(k, first.into_string(), zero.into_string(), &stream) } else { false }
+    if !done {
+        for i in 0..blocks as u32 {
+            let mut b = strbuf()
+            binary.push_u32_le(&b, i)
+            b.push(nonce)
+            stream.push(encrypt(c.kgk, b.into_string()))
+        }
+    }
+    let all = stream.into_string()
+    let mut auth = strbuf()
+    let mut enc = strbuf()
+    for i in 0..blocks {
+        if i < 2 { auth.push(all[16 * i..16 * i + 8]) } else { enc.push(all[16 * i..16 * i + 8]) }
+    }
+    return (auth.into_string(), enc.into_string())
+}
+
+// The encryption key of a message: on the CPU's AES instructions where
+// it has them, in aes otherwise.
+struct Enc {
+    hw: Option[ref aesgcm_hw.Keys]
+    soft: Option[aes.Cipher]
+}
+
+fn enc_of(key: string) -> Enc {
+    if let Some(k) = aesgcm_hw.keys(key) { return Enc{ hw: Some(k), soft: None } }
+    if let Ok(c) = aes.new(key) { return Enc{ hw: None, soft: Some(c) } }
+    return Enc{ hw: None, soft: None }
+}
+
+// One block, encrypted: ctr32le over sixteen zero bytes from it is its
+// encryption.
+fn (e: Enc) block(b: string) -> string {
+    if let Some(k) = e.hw {
+        let mut out = strbuf()
+        if aesgcm_hw.ctr32le(k, b, zeros, &out) { return out.into_string() }
+    }
+    if let Some(c) = e.soft { return encrypt(c, b) }
+    return ""
+}
+
+// The tag: POLYVAL over the associated data, the plaintext and their
+// lengths in bits, each field padded to a block, XORed with the nonce,
+// its last bit cleared, and encrypted.
+fn tag(auth: string, enc: Enc, nonce: string, plaintext: string, aad: string) -> string {
+    let mut p = polyval.new(auth)
+    p.absorb(aad)
+    p.absorb(plaintext)
+    p.absorb_block(aad.len() as u64 << 3, plaintext.len() as u64 << 3)
+    let s = p.sum()
+    let mut b = strbuf()
+    for i in 0..16 as size {
+        let n = if i < 12 { nonce[i] } else { 0 }
+        let x = s[i] ^ n
+        b.push_byte(if i == 15 { x & 0x7F } else { x })
+    }
+    return enc.block(b.into_string())
+}
+
+// CTR as AES-GCM-SIV counts: the counter block is the tag with its last
+// bit set, and its first 32 bits, little-endian, go up by one for each
+// block, wrapping without a carry into the rest. On the CPU's AES
+// instructions, from 512 bits down to 128, where it has them
+// (std/crypto/internal/aesgcm_hw); otherwise a block at a time through
+// aes.
+fn (e: Enc) ctr(tag: string, data: string) -> string {
+    if let Some(k) = e.hw {
+        let mut block = strbuf()
+        block.push(tag[0..15])
+        block.push_byte(tag[15] | 0x80)
+        let mut out = strbuf()
+        out.reserve(data.len())
+        if aesgcm_hw.ctr32le(k, block.into_string(), data, &out) { return out.into_string() }
+    }
+    if let Some(c) = e.soft { return ctr_blocks(c, tag, data) }
+    return ""
+}
+
+fn ctr_blocks(enc: aes.Cipher, tag: string, data: string) -> string {
+    let mut first = binary.u32_le(tag, 0)
+    let mut rest = strbuf()
+    rest.push(tag[4..15])
+    rest.push_byte(tag[15] | 0x80)
+    let tail = rest.into_string()
+    let mut out = strbuf()
+    out.reserve(data.len())
+    let mut at: size = 0
+    while at < data.len() {
+        let mut b = strbuf()
+        binary.push_u32_le(&b, first)
+        b.push(tail)
+        let ks = encrypt(enc, b.into_string())
+        let end = if at + 16 > data.len() { data.len() } else { at + 16 }
+        for i in at..end { out.push_byte(data[i] ^ ks[i - at]) }
+        first = u32.wrapping_add(first, 1)
+        at = end
+    }
+    return out.into_string()
+}
+
+/// Encrypts plaintext under a 12-byte nonce, and returns the ciphertext
+/// followed by the 16-byte tag, which authenticates both the plaintext
+/// and aad.
+pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+    if nonce.len() != nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
+    if plaintext.len() as u64 > max_length || aad.len() as u64 > max_length { return Err(aead.Error.TooLong) }
+    let (auth, key) = c.derive(nonce)
+    let enc = enc_of(key)
+    let t = tag(auth, enc, nonce, plaintext, aad)
+    return Ok(enc.ctr(t, plaintext) + t)
+}
+
+/// The plaintext of what `seal` returned, given the same nonce and
+/// aad. Anything that is not as it was when the message was sealed is
+/// the error `Authentication`, and no plaintext is returned: the tag is
+/// computed over what the ciphertext decrypts to and compared with the
+/// one given, as the overview says. A forged tag is refused in time
+/// that does not depend on how many of its bytes are right.
+pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+    if nonce.len() != nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
+    if sealed.len() < overhead { return Err(aead.Error.TooShort(got: sealed.len())) }
+    let n = sealed.len() - overhead
+    if n as u64 > max_length || aad.len() as u64 > max_length { return Err(aead.Error.TooLong) }
+    let (auth, key) = c.derive(nonce)
+    let enc = enc_of(key)
+    let given = sealed[n..]
+    let plaintext = enc.ctr(given, sealed[..n])
+    if !hmac.equal(tag(auth, enc, nonce, plaintext, aad), given) { return Err(aead.Error.Authentication) }
+    return Ok(plaintext)
+}
+
+/// `seal` under a key-generating key of 16 or 32 bytes, for a single
+/// message.
+pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+    let c = new(key)?
+    return c.seal(nonce, plaintext, aad)
+}
+
+/// `open` under a key-generating key of 16 or 32 bytes, for a single
+/// message. A forged tag is refused in time that does not depend on
+/// how many of its bytes are right.
+pub fn open(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+    let c = new(key)?
+    return c.open(nonce, sealed, aad)
+}
+
+fn seal_exact(want: size, key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+    if key.len() != want { return Err(aead.Error.KeyLength(got: key.len())) }
+    return seal(key, nonce, plaintext, aad)
+}
+
+fn open_exact(want: size, key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+    if key.len() != want { return Err(aead.Error.KeyLength(got: key.len())) }
+    return open(key, nonce, sealed, aad)
+}
+
+fn seal256(key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+    return seal_exact(32, key, nonce, plaintext, aad)
+}
+
+fn open256(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+    return open_exact(32, key, nonce, sealed, aad)
+}
+
+fn seal128(key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+    return seal_exact(16, key, nonce, plaintext, aad)
+}
+
+fn open128(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+    return open_exact(16, key, nonce, sealed, aad)
+}
+
+/// AES-256-GCM-SIV in the common shape of the `aead` package: a 32-byte
+/// key and a 12-byte nonce.
+pub fn algorithm() -> aead.Aead {
+    return aead.new("AES-256-GCM-SIV", 32, nonce_size, overhead, seal256, open256)
+}
+
+/// AES-128-GCM-SIV in the common shape of the `aead` package: a 16-byte
+/// key and a 12-byte nonce.
+pub fn algorithm128() -> aead.Aead {
+    return aead.new("AES-128-GCM-SIV", 16, nonce_size, overhead, seal128, open128)
+}

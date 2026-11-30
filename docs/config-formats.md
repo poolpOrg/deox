@@ -1,11 +1,13 @@
 # YAML and TOML: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
-built" are done, and the *Done* paragraphs of steps 2 and 3 say what
-was built and how it is tested; step 4 is not done. It says what `std/encoding/toml` and `std/encoding/yaml` read
+Status: built. All four steps of "How it would be
+built" are done, and the *Done* paragraphs of steps 2 to 4 say what
+was built and how it is tested. It says what `std/encoding/toml` and `std/encoding/yaml` read
 and write, which part of YAML that is and why, where an error points,
 and how `@tag("toml", ...)` and `@tag("yaml", ...)` name a struct's
 fields, before either is written.
+
+Issue: [#458](https://github.com/poolpOrg/deox/issues/458).
 
 ## Why
 
@@ -361,6 +363,10 @@ names its path, and the Writer knows that path.
 ## How it would be built
 
 1. **The sketch:** this document.
+
+   *Done.* This page, in #472. Where what was built differs from it,
+   the *Done* paragraph of that step says so.
+
 2. **`std/encoding/toml`:** parse, Value and its methods, encode,
    typed decode and encode, Datetime, the Writer, the vendored
    toml-test cases, a fuzz target.
@@ -453,6 +459,16 @@ names its path, and the Writer knows that path.
 4. **On the site:** the sysadmin and DevOps sections of
    htdocs/personas.html say what is there, with a snippet, and the
    "not yet a fit" line loses its YAML and TOML.
+
+   *Done.* The sysadmin and DevOps section of htdocs/personas.html has
+   a claim for YAML and TOML. It shows two snippets from
+   htdocs/snippets/sysadmin.dx, which htdocs/check.py holds to the
+   page and type-checks: a TOML file read into a struct, and the kinds
+   of a manifest's documents. Its "not yet a fit" line no longer names
+   YAML or TOML. htdocs/for-you.html names both packages in its SRE and
+   sysadmin lists. Writing the snippet showed that a struct in another
+   package needs pub fields for decode to build it, as with json. Both
+   packages' docs now say so.
 
 ## Open questions
 

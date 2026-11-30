@@ -1,10 +1,13 @@
 # MessagePack: a design sketch
 
-Status: a sketch, not a decision. None of "How it would be built" is
-done. It says what `std/encoding/msgpack` reads and writes, how its
+Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+built" are done, and the *Done* paragraphs of steps 2 and 3 say what
+was built and how it is tested; step 4 is not done. It says what `std/encoding/msgpack` reads and writes, how its
 Value is shaped, how a struct's fields map to a map's keys as Go's
 libraries map them, and what bounds decoding untrusted bytes, before
 any of it is written.
+
+Issue: [#482](https://github.com/poolpOrg/deox/issues/482).
 
 ## Why
 
@@ -213,23 +216,85 @@ panics, in time linear in their length:
 2. **The dynamic codec:** `std/encoding/msgpack` with the Value,
    `decode`, `decode_prefix` and `encode`, the limits above, and the
    specification's examples.
+
+   *Done.* `std/encoding/msgpack` has the Value, its `get`, `at`,
+   `len`, `is_nil` and `as_` methods (`as_uint` besides those above),
+   `decode`, `decode_prefix(data, from)` and `encode`. Where it
+   differs from the sketch above:
+
+   - A Map is `Map(keys, vals)`, two lists of one length, not a list
+     of pairs, so that `get` can lend the value it finds.
+   - `decode_prefix` returns the offset past the value, not the rest
+     of the bytes, so a stream is read with no copy.
+   - The Error has `Malformed(at, msg)`, `TooDeep(at, limit)` and, for
+     step 3, `Mismatch(path, msg)`.
+
+   `msgpack_test.dx` decodes and re-encodes every format family at its
+   boundaries: integers at each width's edges (127/128, 255/256,
+   65535/65536, 2^32, 2^63, and -32/-33 to -2^63), strs, bins and
+   arrays at 31/32, 15/16, 255/256 and 65535/65536 bytes, fixext and
+   ext, and the timestamp in its three sizes. It checks that a value
+   written wider than needed reads the same and is written back at the
+   smallest width. It checks the refusals: each truncation, 0xc1, a
+   timestamp with 10^9 nanoseconds or more, trailing bytes, and
+   headers that claim four billion elements or bytes, refused before
+   any allocation. It also checks the depth limit, a stream read with
+   `decode_prefix`, and a Value of every kind that encodes and decodes
+   back to the same bytes. A fuzz target checks that `decode` never
+   panics. The round-trip target is step 4's.
 3. **The typed codec:** `encode[T]`, `encode_to[T]`, `decode[T]` and
    `from_value[T]` over `fields[T]` and `@tag("msgpack", ...)`, with
    omitempty, absent keys as zero values, `time.Date` as the
    timestamp, the array form, and the reference bytes from
    vmihailenco/msgpack v5.
+
+   *Done.* `encode_struct[T]`, `encode_to[T]`, `encode_array_to[T]`,
+   `decode_struct[T]`, `from_value[T]` and `from_array[T]`, with the
+   `Encode` and `Decode` interfaces and a `Writer`. A field's type is
+   i8 to i64, int, u8 to u64, f32, f64, bool, string, bytes, Value or
+   `time.Date`, an Option of int, i64, u32, u64, f64, bool, string,
+   bytes or `time.Date`, a List of int, i64, u32, u64, f64, string or
+   bytes, or a type that encodes and decodes itself, alone, in an
+   Option or in a List. Where it differs from the sketch above:
+
+   - The names are `encode_struct` and `decode_struct`, because
+     `encode` and `decode` are the Value's.
+   - A nested type that is absent decodes from Nil, which `from_value`
+     and `from_array` take as a struct of zero values, as Go leaves an
+     absent struct.
+   - A str or a bin goes into a string or a bytes field alike, as Go's
+     library allows.
+
+   The integer widths are settled. vmihailenco/msgpack v5's defaults
+   write a sized Go integer at its type's width, so a `uint32` holding
+   7 is `ce 00 00 00 07` and an `int8` -7 is `d0 f9`. A plain `int` or
+   `uint` is written in the smallest form. So the typed encoder writes
+   i8 to i64 and u8 to u64 at their width, and int in the smallest
+   form. A deox struct whose fields have its Go twin's types is written
+   to the same bytes, and the reference test checks exactly that.
+
+   `testdata/reference` holds `main.go`, a Go program that writes the
+   reference bytes, with a go.mod and go.sum that pin
+   github.com/vmihailenco/msgpack/v5 v5.4.1 and
+   github.com/vmihailenco/tagparser/v2 v2.0.0. It also holds the eight
+   files the program wrote, marked binary in a .gitattributes. They are shaped as kloset's types: a VFS
+   entry with its omitempty fields left out and with all of them, a
+   snapshot header, an object with its chunks, a B-tree node with a
+   nil and a non-nil pointer, a struct of every integer type, and two
+   timestamps. `typed_test.dx` decodes each into a deox twin of the Go
+   struct, checks its fields, and encodes it back to the same bytes.
+   Changing how one integer is written in a file makes that test fail.
+   The test also checks integers that do not fit their field, a str for
+   an int, an array for a map, and a struct written as an array, nested
+   alone and in a List.
 4. **Fuzzing:** the two fuzz targets above, with a corpus of the
    reference bytes.
 
 ## Open questions
 
-- **Integer widths.** Whether vmihailenco/msgpack v5's defaults write
-  a `uint32` field holding 7 as a positive fixint or as a uint32 of 5
-  bytes decides what the typed encoder must do to give kloset's bytes.
-  Its `UseCompactInts` option suggests the default is the type's
-  width. Step 3 settles it from the library's own bytes. If it is the
-  type's width, the typed encoder writes each field at its declared
-  width, and a `compact` option gives the smallest.
+- **Integer widths.** Settled in step 3: the type's width, as its
+  *Done* paragraph says. A `compact` option, writing the smallest form
+  as `UseCompactInts` does, is left for when a format wants it.
 - **Map keys of other types.** kloset's maps have str keys. Should
   `Map[K, V]` fields take integer keys too, as protobuf's do?
 - **Strict str.** A `decode` option that refuses a str that is not

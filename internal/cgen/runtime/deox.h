@@ -237,6 +237,13 @@ void dx_callback_noblock(void (*fn)(void *), void *arg);
 /* Under AddressSanitizer a local whose address is taken may live in a
  * fake frame on the heap (its use-after-return check), so the address of
  * one says nothing of the stack: the frame's own address does. */
+#if defined(__SANITIZE_THREAD__)
+#define DX_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define DX_TSAN 1
+#endif
+#endif
 #if defined(__SANITIZE_ADDRESS__)
 #define DX_ASAN 1
 #elif defined(__has_feature)
