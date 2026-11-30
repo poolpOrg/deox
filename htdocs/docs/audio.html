@@ -34,10 +34,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>audio.md</b></nav>
 <main>
 <h1 id="audio-a-design-sketch"><a href="#audio-a-design-sketch">Audio: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1, this page, and
-step 3, bounded time under <code>@realtime</code> (#539), are done, and their
-<em>Done</em> paragraphs say what was built and how it is tested; steps 2
-and 4 are not begun. It is written to find out whether a deoxlang
+<p>Status: a sketch, being built step by step. Steps 1 to 3 are done:
+this page, <code>std/audio</code> on ALSA and CoreAudio, and bounded time under
+<code>@realtime</code> (#539), and their <em>Done</em> paragraphs say what was built and
+how it is tested; step 4 is not begun. It is written to find out whether a deoxlang
 program can make and take sound through the system's own API, with the
 audio callback checked by <code>@realtime</code> from its first line to the
 last, and whether a plug-in in deoxlang can run inside another
@@ -295,14 +295,67 @@ time is measured.</li>
 </li>
 </ol>
 <ol>
-<li><strong>Audio output and input on Linux and macOS:</strong> <code>std/audio</code> with
+<li>
+<p><strong>Audio output and input on Linux and macOS:</strong> <code>std/audio</code> with
 <code>Render</code>, <code>Capture</code> and <code>Duplex</code>, <code>output</code>, <code>input</code> and <code>duplex</code>,
 <code>Stream</code> with <code>stop</code>, <code>Param</code> and <code>Ring</code>, <code>render_offline</code>; the
 CoreAudio backend and the ALSA one, with its thread and its
 priority; a guest made before the device starts; an example that
 plays a tone. Tested offline, on ALSA's <code>null</code> device in CI, under
 <code>deox test -effects</code>, and by hand on a machine with speakers.
-WASAPI is later (open questions).</li>
+WASAPI is later (open questions).</p>
+<p><em>Done.</em> <code>std/audio</code> has <code>Render</code> and <code>Capture</code>, whose methods are
+<code>@realtime</code> in the interface, <code>output</code> and <code>input</code>, <code>Stream</code> with
+<code>stop</code>, <code>blocks</code> and <code>realtime</code>, <code>Param</code>, <code>ring</code> with its
+<code>Producer</code> and <code>Consumer</code>, and <code>render_offline</code>. The ALSA backend
+(<code>alsa_linux.dx</code>) opens the device with <code>snd_pcm_set_params</code> for
+<code>f32</code> interleaved at twice a block of latency, makes the audio
+thread with <code>pthread_create</code>, asks for <code>SCHED_FIFO</code> there, and
+loops: render and <code>snd_pcm_writei</code>, or <code>snd_pcm_readi</code> and
+capture, with <code>snd_pcm_recover</code> on an underrun. The CoreAudio
+backend (<code>coreaudio_darwin.dx</code>) is the default output AudioUnit
+with a render callback. Every other system gets <code>Unsupported</code>.
+Where it differs from the sketch above:</p>
+<ul>
+<li>Every call of <code>render</code> gets the same number of frames,
+<code>Config.frames</code>, which also sets the latency. CoreAudio's callback
+asks for a number of its own, so it copies out of the last block
+and renders the next when that runs out. That number also spares
+<code>render</code> the slicing that <code>@nopanic</code> refuses.</li>
+<li>The callback C calls is std's, not the program's: a function of
+C's types cannot be generic, so it reaches the stream's state
+through a closure that calls <code>render_step[R]</code>, which is
+<code>@realtime</code> and generic. That small trampoline is not
+<code>@realtime</code>, since a function value read from a field keeps no
+effect; everything from <code>render_step</code> down is checked.</li>
+<li><code>ring[T: trivial](capacity)</code> returns the two ends, <code>Producer[T]</code>
+and <code>Consumer[T]</code>, each <code>@shareable</code> and moved, not copied, so a
+ring has one pusher and one popper by its types. Its memory is C's
+(<code>calloc</code>), counted by the two ends and freed by the last one
+dropped. <code>Param</code> is an <code>f32</code> in a <code>sync.AtomicInt</code>.</li>
+<li><code>ffi.as_ptr</code>, <code>as_void</code>, <code>ptr_at</code> and <code>address</code> are now declared
+<code>@nopanic</code> and <code>@realtime</code>, which they always kept: they convert a
+pointer and touch no memory.</li>
+<li>Not done yet: <code>Duplex</code>, input on macOS, a device by name on macOS,
+the example that plays a tone, and a guest made before the device
+starts. On Linux the thread std makes calls into deoxlang first
+with nothing due, so the guest is made before the first block.
+CoreAudio's first render callback still makes it, an allocation
+on the I/O thread once per stream (open questions).</li>
+</ul>
+<p>It is tested by <code>std/audio/audio_test.dx</code> and
+<code>stream_test_linux.dx</code>. They cover offline blocks and their order,
+a configuration of nothing, a <code>Param</code> seen through a copy, a ring's
+order, fullness and wrap-around, and a ring between two tasks. On
+ALSA's <code>null</code> device they cover an output stream that renders until
+stopped, an input stream that captures silence, a stream that stops
+when dropped, and a device that is not there. All of them pass
+under both backends and under <code>deox test -effects</code>.
+<code>TestStdPackages</code> skips the package where <code>libasound</code> cannot be
+linked. The CoreAudio backend is checked here with
+<code>deox check -target darwin/arm64</code> and <code>darwin/amd64</code>, and has not
+run on a Mac yet.</p>
+</li>
 </ol>
 <ol>
 <li>
@@ -347,9 +400,12 @@ gives, and JACK beside it.</li>
 <li><strong>How the guest is made ahead of time.</strong> CoreAudio calls from its
 own I/O thread, and may move to another after a device change, so a
 guest made at <code>output</code> must be adopted by whichever thread calls
-first; whether the runtime keeps a small pool per stream, or the
-trampoline takes it through the callback's context, is step 2's to
-find.</li>
+first. Whether the runtime keeps a small pool per stream, or the
+trampoline takes it through the callback's context, is not settled.
+Step 2 left CoreAudio's first callback to make it.</li>
+<li><strong>A capability for a microphone.</strong> <code>input</code> records the room, and no
+capability of docs/capabilities.md covers that: a sound device is
+the system's, as a GPU is.</li>
 <li><strong>Real-time priority without privileges.</strong> PipeWire and PulseAudio
 ask rtkit over D-Bus when <code>SCHED_FIFO</code> is refused; std has no D-Bus.</li>
 <li><strong>Measuring the callback.</strong> Under <code>deox test -effects</code> the sanitizer

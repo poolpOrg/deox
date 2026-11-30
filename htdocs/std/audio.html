@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>audio · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package audio</h1>
+<p><code>import &quot;audio&quot;</code></p>
+<p>Audio output and input through the system&#39;s own API (docs/audio.md):
+ALSA on Linux, CoreAudio on macOS. A stream is opened with a state
+moved into it, whose render method fills each block of samples; the
+method is @realtime, as the interface declares, so the checker
+refuses anything it reaches that allocates, frees, panics, waits,
+takes a lock, moves a shared count, makes a system call or loops
+without a bound.</p>
+<pre><code>struct Sine : audio.Render {
+    phase: f64
+    step: f64
+}
+
+@realtime
+fn (s: mut Sine) render(out: mut []f32, channels: size) {
+    for i in 0..out.len() {
+        out[i] = (0.2 * math.sin(s.phase)) as f32
+        s.phase += s.step
+        if s.phase &gt; 2.0 * math.pi { s.phase -= 2.0 * math.pi }
+    }
+}
+
+let freq = 440.0
+let sine = Sine{ phase: 0.0, step: 2.0 * math.pi * freq / 48000.0 }
+let stream = audio.output(audio.config(48000, 1), sine)?
+time.sleep(2 * time.second)
+let back = stream.stop()</code></pre>
+<p>Samples are f32, interleaved, frames × channels of them in every
+block, the same number each time. The audio thread is the system&#39;s
+(CoreAudio&#39;s) or one the stream makes (ALSA&#39;s); the state lives
+there until stop hands it back. The rest of the program reaches it
+through a Param, an f32 any task may set and the callback reads, and
+a ring, a queue of fixed capacity with one end on each side, neither
+of which waits.</p>
+<p>render_offline runs a Render on the calling task, with no device, for
+a test that compares samples.</p>
+<p>ALSA&#39;s backend. libasound has no callback worth the name (its async
+one is deprecated), so the stream makes the audio thread itself, with
+pthread_create, and loops there: render a block, write it, or read a
+block and capture it, recovering from an underrun or an overrun, until
+stop. The loop makes system calls and is not @realtime; the method it
+calls is. PipeWire and PulseAudio both serve ALSA programs through
+their ALSA plug-ins, so the default device plays through them where
+they run.</p>
+<p>The declarations are alsa-lib 1.2&#39;s (asoundlib.h), kept to what the
+backend calls, so checking the package needs no ALSA headers.</p>
+<p>Streams on ALSA&#39;s null device, which takes every frame it is given
+and gives silence, with no sound card.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#config"><code>pub fn config(rate: u32, channels: u32) -&gt; Config</code></a></li>
+<li><a href="#render_offline"><code>pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: size) -&gt; Result[List[f32], Error]</code></a></li>
+<li><a href="#output"><code>pub fn output[R: Render + shareable](cfg: Config, r: own R) -&gt; Result[Stream[R], Error]</code></a></li>
+<li><a href="#input"><code>pub fn input[R: Capture + shareable](cfg: Config, r: own R) -&gt; Result[Stream[R], Error]</code></a></li>
+<li><a href="#param"><code>pub fn param(v: f32) -&gt; Param</code></a></li>
+<li><a href="#ring"><code>pub fn ring[T: trivial](capacity: size) -&gt; (Producer[T], Consumer[T])</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Config"><code>pub struct Config { ... }</code></a></li>
+<li><a href="#Render"><code>pub interface Render { ... }</code></a></li>
+<li><a href="#Capture"><code>pub interface Capture { ... }</code></a></li>
+<li><a href="#Stream"><code>pub struct Stream[R] { ... }</code></a>
+<ul>
+<li><a href="#Stream.stop"><code>pub fn (s: own Stream[R]) stop() -&gt; R</code></a></li>
+<li><a href="#Stream.realtime"><code>pub fn (s: Stream[R]) realtime() -&gt; bool</code></a></li>
+<li><a href="#Stream.blocks"><code>pub fn (s: Stream[R]) blocks() -&gt; u64</code></a></li>
+</ul>
+</li>
+<li><a href="#Param"><code>pub struct Param { ... }</code></a>
+<ul>
+<li><a href="#Param.get"><code>pub fn (p: Param) get() -&gt; f32</code></a></li>
+<li><a href="#Param.set"><code>pub fn (p: Param) set(v: f32)</code></a></li>
+</ul>
+</li>
+<li><a href="#Producer"><code>pub struct Producer[T: trivial] { ... }</code></a>
+<ul>
+<li><a href="#Producer.push"><code>pub fn (p: Producer[T]) push(v: own T) -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Consumer"><code>pub struct Consumer[T: trivial] { ... }</code></a>
+<ul>
+<li><a href="#Consumer.pop"><code>pub fn (c: Consumer[T]) pop() -&gt; Option[T]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="config"><a href="#config">fn config</a></h3>
+<pre>pub fn config(rate: u32, channels: u32) -&gt; <a href="#Config">Config</a></pre>
+<p>A Config of rate and channels, with 256 frames a block on the
+default device.</p>
+<h3 id="render_offline"><a href="#render_offline">fn render_offline</a></h3>
+<pre>pub fn render_offline[R: <a href="#Render">Render</a>](r: mut R, cfg: <a href="#Config">Config</a>, frames: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[f32], <a href="#Error">Error</a>]</pre>
+<p>Runs r on the calling task for frames frames of cfg&#39;s channels,
+a block of cfg.frames at a time, as a device would, and returns the
+samples, interleaved. The last block is cut to what was asked.</p>
+<h3 id="output"><a href="#output">fn output</a></h3>
+<pre>pub fn output[R: <a href="#Render">Render</a> + shareable](cfg: <a href="#Config">Config</a>, r: own R) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stream">Stream</a>[R], <a href="#Error">Error</a>]</pre>
+<p>Opens an output stream of cfg on its device and starts it: r&#39;s
+render fills every block from now until stop.</p>
+<h3 id="input"><a href="#input">fn input</a></h3>
+<pre>pub fn input[R: <a href="#Capture">Capture</a> + shareable](cfg: <a href="#Config">Config</a>, r: own R) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stream">Stream</a>[R], <a href="#Error">Error</a>]</pre>
+<p>Opens an input stream of cfg on its device and starts it: r&#39;s
+capture takes every block from now until stop.</p>
+<h3 id="param"><a href="#param">fn param</a></h3>
+<pre>pub fn param(v: f32) -&gt; <a href="#Param">Param</a></pre>
+<p>A Param holding v.</p>
+<h3 id="ring"><a href="#ring">fn ring</a></h3>
+<pre>pub fn ring[T: trivial](capacity: size) -&gt; (<a href="#Producer">Producer</a>[T], <a href="#Consumer">Consumer</a>[T])</pre>
+<p>A ring of at least capacity values of T, rounded up to a power of
+two, made now so that pushing and popping allocate nothing: its two
+ends, each for one side. The memory goes with the last end dropped.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// This system has no backend: audio is ALSA&#39;s on Linux and
+    /// CoreAudio&#39;s on macOS.
+    Unsupported(why: string)
+    /// The configuration asks for nothing: no channel, no frame or no
+    /// rate.
+    Config(why: string)
+    /// The system refused: the call, and what it said.
+    Device(call: string, why: string)
+}</pre>
+<p>What went wrong.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as text.</p>
+</div>
+<h3 id="Config"><a href="#Config">struct Config</a></h3>
+<pre>pub struct Config {
+    // private fields omitted
+}</pre>
+<p>How a stream runs.</p>
+<h3 id="Render"><a href="#Render">interface Render</a></h3>
+<pre>pub interface Render {
+    /// Writes every sample of out, frames × channels of them,
+    /// interleaved.
+    fn render(mut, out: mut []f32, channels: size)
+}</pre>
+<p>What fills the blocks of an output stream. render is called on the
+audio thread with out holding frames × channels samples to write,
+interleaved, every one of which it writes; it is @realtime.</p>
+<h3 id="Capture"><a href="#Capture">interface Capture</a></h3>
+<pre>pub interface Capture {
+    /// Takes the samples of input, frames × channels of them,
+    /// interleaved.
+    fn capture(mut, input: []f32, channels: size)
+}</pre>
+<p>What takes the blocks of an input stream, on the audio thread.</p>
+<h3 id="Stream"><a href="#Stream">struct Stream</a></h3>
+<pre>pub struct Stream[R] {
+    // private fields omitted
+}</pre>
+<p>A stream that runs on the audio thread until stopped: dropping it
+stops it, and stop hands its state back.</p>
+<h4 id="Stream.stop"><a href="#Stream.stop">fn (Stream) stop</a></h4>
+<div class="method">
+<pre>pub fn (s: own <a href="#Stream">Stream</a>[R]) stop() -&gt; R</pre>
+<p>Stops the stream, waiting for the audio thread to leave the state,
+and hands the state back.</p>
+</div>
+<h4 id="Stream.realtime"><a href="#Stream.realtime">fn (Stream) realtime</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Stream">Stream</a>[R]) realtime() -&gt; bool</pre>
+<p>Whether the audio thread runs at real-time priority: CoreAudio&#39;s
+always does; a thread of ALSA&#39;s stream does when the system let it
+take SCHED_FIFO (RLIMIT_RTPRIO, or CAP_SYS_NICE).</p>
+</div>
+<h4 id="Stream.blocks"><a href="#Stream.blocks">fn (Stream) blocks</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Stream">Stream</a>[R]) blocks() -&gt; u64</pre>
+<p>How many blocks the stream has rendered or captured so far.</p>
+</div>
+<h3 id="Param"><a href="#Param">struct Param</a></h3>
+<pre>pub struct Param {
+    // private fields omitted
+}</pre>
+<p>An f32 that any task sets and the audio thread reads, neither
+waiting: a gain, a frequency, a cutoff. Copies share the value.</p>
+<h4 id="Param.get"><a href="#Param.get">fn (Param) get</a></h4>
+<div class="method">
+<pre>@realtime
+pub fn (p: <a href="#Param">Param</a>) get() -&gt; f32</pre>
+<p>The value.</p>
+</div>
+<h4 id="Param.set"><a href="#Param.set">fn (Param) set</a></h4>
+<div class="method">
+<pre>@realtime
+pub fn (p: <a href="#Param">Param</a>) set(v: f32)</pre>
+<p>Sets the value to v.</p>
+</div>
+<h3 id="Producer"><a href="#Producer">struct Producer</a></h3>
+<pre>@shareable
+pub struct Producer[T: trivial] {
+    // private fields omitted
+}</pre>
+<p>The end of a Ring that pushes. It moves to the task that pushes;
+there is one.</p>
+<h4 id="Producer.push"><a href="#Producer.push">fn (Producer) push</a></h4>
+<div class="method">
+<pre>@realtime
+pub fn (p: <a href="#Producer">Producer</a>[T]) push(v: own T) -&gt; bool</pre>
+<p>Pushes v; false, and v not pushed, when the ring is full.</p>
+</div>
+<h3 id="Consumer"><a href="#Consumer">struct Consumer</a></h3>
+<pre>@shareable
+pub struct Consumer[T: trivial] {
+    // private fields omitted
+}</pre>
+<p>The end of a Ring that pops. It moves to the task that pops;
+there is one.</p>
+<h4 id="Consumer.pop"><a href="#Consumer.pop">fn (Consumer) pop</a></h4>
+<div class="method">
+<pre>@realtime
+pub fn (c: <a href="#Consumer">Consumer</a>[T]) pop() -&gt; <a href="prelude.html#Option">Option</a>[T]</pre>
+<p>Pops the oldest value; None when the ring is empty.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

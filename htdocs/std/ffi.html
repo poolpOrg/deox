@@ -125,22 +125,22 @@ pub fn string_data(s: string) -&gt; *<a href="#c_void">c_void</a></pre>
 after them: pass s.len() along. Valid while s lives; C must not
 write through it.</p>
 <h3 id="as_ptr"><a href="#as_ptr">fn as_ptr</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock @realtime
 pub fn as_ptr[T](p: *<a href="#c_void">c_void</a>) -&gt; *mut T</pre>
 <p>A <code>*c_void</code> as a typed pointer, the address unchanged. Unsafe: the
 caller vouches for what the pointer really points at.</p>
 <h3 id="as_void"><a href="#as_void">fn as_void</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock @realtime
 pub fn as_void[T](p: *T) -&gt; *<a href="#c_void">c_void</a></pre>
 <p>A typed pointer as C&#39;s untyped one, the address unchanged.</p>
 <h3 id="ptr_at"><a href="#ptr_at">fn ptr_at</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock @realtime
 pub fn ptr_at[T](addr: size) -&gt; *mut T</pre>
 <p>The pointer to the address addr: a device register&#39;s, from the
 datasheet, or memory a boot loader or a host handed over as a
 number. Unsafe as as_ptr is: the caller vouches that a T is there.</p>
 <h3 id="address"><a href="#address">fn address</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock @realtime
 pub fn address[T](p: *T) -&gt; size</pre>
 <p>The address p points at, as a number.</p>
 <h3 id="type_key"><a href="#type_key">fn type_key</a></h3>
