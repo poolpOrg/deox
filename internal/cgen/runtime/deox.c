@@ -135,13 +135,25 @@ __attribute__((noinline)) static int dx_errno(void) { return errno; }
 static bool dx_valgrind;
 
 /* std/internal/ct's poison and unpoison. A request is a no-op natively,
- * so neither asks whether Valgrind runs. */
+ * so neither asks whether Valgrind runs. Built with DX_CT_MSAN, under
+ * -fsanitize=memory (TestCtMsan), they are MemorySanitizer's marks
+ * instead, which the instrumented code itself checks. */
+#if defined(DX_CT_MSAN)
+#include <sanitizer/msan_interface.h>
+void dx_rt_ct_poison(const void *p, dx_size n) {
+	if (n > 0) __msan_poison(p, n);
+}
+void dx_rt_ct_unpoison(const void *p, dx_size n) {
+	if (n > 0) __msan_unpoison(p, n);
+}
+#else
 void dx_rt_ct_poison(const void *p, dx_size n) {
 	if (n > 0) (void)DX_VALGRIND_REQUEST(0, DX_VG_MAKE_MEM_UNDEFINED, (uintptr_t)p, n);
 }
 void dx_rt_ct_unpoison(const void *p, dx_size n) {
 	if (n > 0) (void)DX_VALGRIND_REQUEST(0, DX_VG_MAKE_MEM_DEFINED, (uintptr_t)p, n);
 }
+#endif
 
 /* Tells Valgrind of a stack, and returns the name it gives it; natively
  * nothing and 0. */
