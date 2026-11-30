@@ -1644,11 +1644,16 @@ static dx_task *dx_global_take(dx_proc *p) {
 	return t;
 }
 
-/* One task from another worker's ring, with half of what else is there. */
+/* One task from another worker's ring, with half of what else is there.
+ * Every other ring is looked at, from a random one on: the last look of
+ * a worker about to sleep (dx_next_task) must miss none, since what was
+ * pushed while it spun woke nobody. */
 static dx_task *dx_steal_any(dx_proc *p) {
-	for (int i = 0; i < dx_sched.nworkers; i++) {
-		p->rng = p->rng * 1664525u + 1013904223u;
-		dx_proc *v = dx_sched.procs[(p->rng >> 16) % (uint32_t)dx_sched.nworkers];
+	uint32_t n = (uint32_t)dx_sched.nworkers;
+	p->rng = p->rng * 1664525u + 1013904223u;
+	uint32_t first = (p->rng >> 16) % n;
+	for (uint32_t i = 0; i < n; i++) {
+		dx_proc *v = dx_sched.procs[(first + i) % n];
 		if (v == p || dx_ring_seems_empty(v)) continue;
 		dx_task *t = dx_steal(p, v);
 		if (t != NULL) return t;
