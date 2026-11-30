@@ -478,20 +478,22 @@ job_sanitizer() {
 }
 
 # The packages of the standard library whose tests run tasks, under
-# ThreadSanitizer (#455), with the C backend: the LLVM backend's code is
-# not instrumented yet, its IR does not ask for it. Every package's
-# tests run, and the job fails at the end, naming each that failed.
+# ThreadSanitizer (#455), with each backend: the LLVM backend's IR
+# carries the sanitizer's attributes (#501). Every package's tests run
+# under both, and the job fails at the end, naming each that failed.
 # std/runtime is left out: with_stack_makes_room recurses deeper than
 # the sanitizer's shadow call stack holds (64K frames, fixed). What
 # OpenSSL does under its own locks is suppressed (scripts/tsan.supp).
 tsan_packages="sync task context time os os/process os/pty net net/http net/https net/http2 net/http3 net/quic net/websocket net/sse net/wss crypto/tls crypto/mldsa database/sql database/sqlite encoding/json regex peg"
 job_sanitize_thread() {
-	local driver p failed=""
+	local driver b p failed=""
 	driver=$(build_driver)
 	export TSAN_OPTIONS="suppressions=$PWD/scripts/tsan.supp${TSAN_OPTIONS:+ $TSAN_OPTIONS}"
-	for p in $tsan_packages; do
-		echo "+ DEOX_CFLAGS='-fsanitize=thread -g' $driver test std/$p" >&2
-		DEOX_CFLAGS="-fsanitize=thread -g" "$driver" test "std/$p" || failed="$failed std/$p"
+	for b in c llvm; do
+		for p in $tsan_packages; do
+			echo "+ DEOX_CFLAGS='-fsanitize=thread -g' $driver test -backend=$b std/$p" >&2
+			DEOX_CFLAGS="-fsanitize=thread -g" "$driver" test -backend=$b "std/$p" || failed="$failed std/$p($b)"
+		done
 	done
 	if [ -n "$failed" ]; then
 		echo "failed under ThreadSanitizer:$failed" >&2
