@@ -1113,7 +1113,8 @@ enum Body { @tag("proto", "4") Text(string) }  // and on a variant
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 type Hook = @noblock extern "c" fn(*ffi.c_void)  // promised on a C function pointer type, for every function converted to it (§12)
 
-@build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration</pre>
+@build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
+@build(with("blas"))                         // in a build run with -with blas (SPEC §8.5)</pre>
 <p><code>@inline</code> asks that the function's body replace each call of it: both
 backends inline it whatever the optimisation level, and across packages
 (each unit that calls it holds the body). A function that reaches

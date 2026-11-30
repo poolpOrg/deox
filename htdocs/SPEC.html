@@ -4259,6 +4259,19 @@ declaration are errors rather than false: a misspelt condition would
 otherwise drop its file from every build without a word. The C library
 is not something a suffix or a condition can ask about; what differs by
 C library is the runtime's business, in C, where the preprocessor knows.</p>
+<p>A condition may also ask for a name the build was given: <code>with("blas")</code>
+holds in a build run with <code>-with blas</code> (§10), and joins the comparisons
+as they join each other, <code>@build(os == "linux" &amp;&amp; with("blas"))</code>. A
+package then has a file for a build that asks for a library and one
+for a build that does not, <code>@build(with("blas"))</code> and
+<code>@build(!with("blas"))</code>, and every build of the program has the same
+choice for every package. A name is lowercase letters, digits, <code>_</code> and
+<code>-</code>, starting with a letter. Unlike a system's, a name no build gives
+is false and not an error: the names are the program's to choose, and a
+misspelt one is found by the build that lacks what it asked for. A
+default build gives no name, so what a program does without <code>-with</code> is
+what it does on every machine. std/linalg is the first package to ask
+(docs/numerics.md): <code>-with blas</code> builds it on BLAS and LAPACK.</p>
 <p>A test is a <code>@test</code> function with no parameters that returns nothing or
 a <code>Result[(), E]</code>; it fails by panicking or by returning an error. The
 error is printed whatever <code>E</code> is: a boxed <code>Error</code> or a type with
@@ -5285,7 +5298,12 @@ an architecture written <code>OS/ARCH</code> as Go writes them: <code>deox build
 -target linux/arm64</code>, with <code>$DEOX_OS</code> and <code>$DEOX_ARCH</code> as the
 defaults and this machine as theirs. <code>check</code> and <code>emit</code> take the same
 flag; <code>test</code> runs what it builds and so refuses any target but this
-machine. The target selects the platform files and decides the build
+machine. <code>-with NAME</code>, or <code>-with A,B</code>, given once or more to <code>check</code>,
+<code>emit</code>, <code>build</code>, <code>run</code> and <code>test</code>, makes <code>with("NAME")</code> hold in the
+build conditions (§8.5); <code>deox test DIR/...</code> passes it to the test of
+each package, and the cache of <code>deox run</code> keeps a file's executables
+for different names apart. The language server and <code>deox doc</code> read a
+package as a default build does, with no name. The target selects the platform files and decides the build
 conditions (§8.5), which is all the compiler proper needs of it: the
 generated C and IR are the same for every target apart from what those
 files say, since <code>size</code> and pointers are 64 bits on all of them, which
