@@ -112,7 +112,30 @@ func (c *Checker) simdBinary(e *ast.BinaryExpr, x, y *operand, before moveState,
 	if !isVec(vt) {
 		vt = y.typ
 	}
-	if !types.Identical(x.typ, y.typ) {
+	// A public vector beside one of secret lanes is taken as secret, as
+	// a public number is beside a secret (docs/secrets.md); & | ^ are
+	// the operators secret lanes have, and they commute, so the call is
+	// made on the secret side with the public one evaluated first when
+	// it is written first.
+	mixed := false
+	switch {
+	case types.SecretLanes(x.typ) && types.Identical(y.typ, types.PublicLanes(x.typ)):
+		mixed = true
+	case types.SecretLanes(y.typ) && types.Identical(x.typ, types.PublicLanes(y.typ)):
+		mixed, vt = true, y.typ
+	}
+	if mixed && (e.Op == token.AND || e.Op == token.OR || e.Op == token.XOR) {
+		name := map[token.Kind]string{token.AND: "bitand", token.OR: "bitor", token.XOR: "bitxor"}[e.Op]
+		if types.SecretLanes(x.typ) {
+			return c.vecCall(e, e.X, []ast.Expr{e.Y}, name, before, want), true
+		}
+		op := c.vecCall(e, e.Y, []ast.Expr{e.X}, name, before, want)
+		if ci := c.info.Calls[c.info.OpCalls[e]]; ci != nil {
+			ci.ArgsFirst = true
+		}
+		return op, true
+	}
+	if !mixed && !types.Identical(x.typ, y.typ) {
 		other := y
 		if !isVec(x.typ) {
 			other = x

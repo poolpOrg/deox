@@ -129,6 +129,10 @@ type Info struct {
 	// CpuFeatures are the features each @cpu function is compiled
 	// with, the runtime's DX_CPU_ bits (cpu.go, docs/hwcrypto.md).
 	CpuFeatures map[*types.Func]uint64
+	// CtInstr are the intrinsics of std/internal/cpu marked @ct, whose
+	// instruction runs in time that does not depend on its operands:
+	// they take and give secret lanes (docs/secrets.md, step 10).
+	CtInstr map[*types.Func]bool
 	// Clones are the x86-64 levels a @clones function is compiled for
 	// beside the baseline, in the order written (docs/simd.md, step 9).
 	Clones map[*types.Func][]string
@@ -492,6 +496,7 @@ func newInfo() *Info {
 		InBounds:      map[*ast.IndexExpr]bool{},
 		LanesInBounds: map[*ast.CallExpr]bool{},
 		CpuFeatures:   map[*types.Func]uint64{},
+		CtInstr:       map[*types.Func]bool{},
 		Clones:        map[*types.Func][]string{},
 		CpuTests:      map[*ast.CallExpr]uint64{},
 		MatchDeref:    map[ast.Expr]bool{},

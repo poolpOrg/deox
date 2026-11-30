@@ -1020,6 +1020,7 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			c.file = f.Name
 			c.checkABI(p, d, f.Name)
 			c.checkCpuAttr(f, d, fo)
+			c.checkCtAttr(d, fo)
 			c.checkClonesAttr(d, fo)
 		case *ast.StructDecl:
 			c.checkAttrs(d.Attrs, "a struct")
@@ -1072,6 +1073,7 @@ var attrKinds = map[string]string{
 	"offset":        "a field",
 	"noalloc":       "a function",
 	"cpu":           "a function",
+	"ct":            "a function",
 	"clones":        "a function",
 	"nopanic":       "a function",
 	"noblock":       "a function",

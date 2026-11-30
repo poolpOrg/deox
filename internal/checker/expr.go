@@ -2995,6 +2995,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 		if f := callee.fn; f != nil && f.Builtin && f.Pkg != nil && f.Pkg.Path == "units" && f.Name() == "name" {
 			return c.unitName(e)
 		}
+		if op, ok := c.ctInstrCall(callee, e, want); ok {
+			return op
+		}
 		if f := callee.fn; f != nil && f.Builtin && f.Pkg != nil && f.Pkg.Name == "prelude" && f.Recv == nil && f.Name() == "declassify" {
 			if op, ok := c.declassifyLanes(e); ok {
 				return op
