@@ -329,6 +329,10 @@ thread is no task of the plug-in's.
      with nothing due, so the guest is made before the first block.
      CoreAudio's first render callback still makes it, an allocation
      on the I/O thread once per stream (open questions).
+   - Android, which a `_linux` file builds for, has no libasound:
+     the ALSA backend and its stream tests are built `os != "android"`,
+     and Android gets the backend that returns `Unsupported` until
+     AAudio is written.
 
    It is tested by `std/audio/audio_test.dx` and
    `stream_test_linux.dx`. They cover offline blocks and their order,
