@@ -34,7 +34,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>special.md</b></nav>
 <main>
 <h1 id="special-functions-distributions-and-statistics-a-design-sketch"><a href="#special-functions-distributions-and-statistics-a-design-sketch">Special functions, distributions and statistics: a design sketch</a></h1>
-<p>Status: sketched. Step 1 of "How it would be built" is done. It is
+<p>Status: being built. Steps 1 and 2 of "How it would be built" are
+done: <code>std/math/special</code> has the functions of the table below, each
+measured against mpmath, with its largest error in the table under
+"Accuracy". Each step's <em>Done</em> paragraph says how it is tested. It is
 written to find out what deoxlang needs so that a physicist, an
 engineer or a data scientist can evaluate a gamma function or a Bessel
 function, ask a distribution for its quantile or draw from it, and
@@ -147,13 +150,36 @@ let p = special.gamma_p(2.5, 1.0)       // the regularised lower incomplete gamm
 <tr><td><code>bessel_i(n, x)</code>, <code>bessel_k(n, x)</code></td><td>modified Bessel functions of integer order, and <code>bessel_i_scaled</code>, <code>bessel_k_scaled</code> (times e^−x and e^x) that do not overflow</td></tr>
 <tr><td><code>gamma_p(a, x)</code>, <code>gamma_q(a, x)</code></td><td>the regularised incomplete gamma functions, P and Q = 1 − P</td></tr>
 <tr><td><code>gamma_p_inv(a, p)</code>, <code>gamma_q_inv(a, q)</code></td><td>their inverses in x</td></tr>
-<tr><td><code>beta_inc(a, b, x)</code>, <code>beta_inc_inv(a, b, p)</code></td><td>the regularised incomplete beta function I_x(a, b) and its inverse</td></tr>
+<tr><td><code>beta_inc(a, b, x)</code>, <code>beta_inc_c(a, b, x)</code>, <code>beta_inc_inv(a, b, p)</code></td><td>the regularised incomplete beta function I_x(a, b), 1 − I_x(a, b) computed as itself, and the inverse</td></tr>
 </tbody>
 </table>
 <ul>
-<li><strong>The algorithms are Cephes's,</strong> Boost's where Boost is the more
-accurate, and DiDonato and Morris's for the incomplete gamma and its
-inverse (TOMS 654). Each file names the source of its polynomials.</li>
+<li>
+<p>**The approximations follow Cephes's splits, with expansions of
+their own.** Each smooth part is a Chebyshev expansion that
+scripts/special_coeffs.py fits to mpmath's values at 50 digits
+(std/math/special/coeffs.dx). The part is a function made smooth on
+its interval, as Cephes makes it:</p>
+<ul>
+<li>log Γ divided by (x − 1)(x − 2);</li>
+<li>ψ divided by (x − x₀);</li>
+<li>J0 and J1 divided by their first zero, which is held as two
+doubles;</li>
+<li>Y0, Y1, K0 and K1 with their logarithm taken out;</li>
+<li>x·e^(x²)·erfc(x);</li>
+<li>past 5, the amplitudes of Hankel's form for J and Y;</li>
+<li>e^(∓x)·√x times I and K.</li>
+</ul>
+<p>The rest is classical:</p>
+<ul>
+<li>the series of I;</li>
+<li>recurrences for the higher orders: Miller's backward recurrence
+for J and I;</li>
+<li>Legendre's continued fractions for Q and for I_x, by Lentz's
+method;</li>
+<li>Halley's iterations for the inverses, kept in a bracket.</li>
+</ul>
+</li>
 <li>**Built on <code>math.exp</code>, <code>math.log</code> and <code>math.pow</code>.** These are the
 target C library's (SPEC §4.3: "one call has one result on a
 target"), so a special function has one result on a target, under
@@ -161,8 +187,9 @@ either backend and at any optimisation level, and may differ in its
 last bit between two targets, as <code>math.sin</code> does. Bit-identical
 results everywhere would need std's own <code>exp</code> and <code>log</code>. That is an
 open question (below).</li>
-<li>**<code>f32</code>** is the <code>f64</code> function rounded once, through <code>[T: float]</code>
-forms, as std/math/complex's cmath does.</li>
+<li>**<code>f32</code>** would be the <code>f64</code> function rounded once, through
+<code>[T: float]</code> forms, as std/math/complex's cmath does. Step 2 built
+<code>f64</code> only (its <em>Done</em> paragraph).</li>
 <li><strong>Integer orders only</strong> for the Bessel functions. A real order ν is
 AMOS's work, a recurrence on top of a uniform asymptotic expansion,
 and waits for a user who needs it (below).</li>
@@ -182,6 +209,52 @@ ulp in x moves the value by more than its own size. There the promise
 is absolute, in ulps of the function's scale, and the table says so.
 This is how Boost publishes its errors, and why its tables have two
 columns.</p>
+<p>Three kinds of error are measured, each in ulps against mpmath's value
+rounded to the nearest double:</p>
+<ul>
+<li><strong>Relative</strong>, the default: |got − want| in ulps of the value.</li>
+<li><strong>Absolute near zeros</strong>: in ulps of 1 for log Γ and ψ, and of the
+envelope √(2/(πx)) for J and Y past their order, where they
+oscillate. Elsewhere it is relative.</li>
+<li><strong>Per unit of |log v|</strong> for B and the incomplete functions and their
+inverses. Each of these is e^E for a sum E of logarithms, and E's
+own rounding is |E|·ε. A function of value v is then within the
+bound times max(1, |ln v|) ulps. A tail value of 1e−100 can be off
+by 230 times the bound, as Boost's can.</li>
+</ul>
+<p>Step 2 measured on 4,946 points (testdata/special.txt, made by
+scripts/special_vectors.py with mpmath 1.3.0), on x86-64 with glibc:</p>
+<table>
+<thead>
+<tr><th>function</th><th>domain measured</th><th>kind</th><th style="text-align:right">largest error</th><th style="text-align:right">bound</th></tr>
+</thead>
+<tbody>
+<tr><td><code>gamma</code></td><td>[−170, 171.6], with the poles' neighbourhoods</td><td>relative</td><td style="text-align:right">3</td><td style="text-align:right">4</td></tr>
+<tr><td><code>lgamma</code></td><td>[−1000, 1e300], with 1 ± 1e−14 and 2 ± 1e−14</td><td>absolute near zeros</td><td style="text-align:right">1</td><td style="text-align:right">2</td></tr>
+<tr><td><code>digamma</code></td><td>[−1000, 1e10], with x₀ ± 1e−14</td><td>absolute near zeros</td><td style="text-align:right">6.4</td><td style="text-align:right">8</td></tr>
+<tr><td><code>beta</code></td><td>a, b in [1e−3, 1e5]</td><td>per log</td><td style="text-align:right">3.5</td><td style="text-align:right">5</td></tr>
+<tr><td><code>lbeta</code></td><td>a, b in [1e−3, 1e5]</td><td>relative</td><td style="text-align:right">3</td><td style="text-align:right">4</td></tr>
+<tr><td><code>erf</code></td><td>[−6, 6], and to 1e−300</td><td>relative</td><td style="text-align:right">1</td><td style="text-align:right">2</td></tr>
+<tr><td><code>erfc</code></td><td>[−3, 26.5]</td><td>relative</td><td style="text-align:right">3</td><td style="text-align:right">4</td></tr>
+<tr><td><code>erfinv</code></td><td>(−1, 1), and to 1 − 1e−16</td><td>relative</td><td style="text-align:right">2</td><td style="text-align:right">3</td></tr>
+<tr><td><code>erfcinv</code></td><td>[1e−300, 2]</td><td>relative</td><td style="text-align:right">0</td><td style="text-align:right">1</td></tr>
+<tr><td><code>bessel_j</code></td><td>n of 0, 1, 2, 5, 13 and 50, x in [1e−3, 1e3], and near zeros</td><td>absolute near zeros</td><td style="text-align:right">17</td><td style="text-align:right">24</td></tr>
+<tr><td><code>bessel_y</code></td><td>the same</td><td>absolute near zeros</td><td style="text-align:right">15</td><td style="text-align:right">20</td></tr>
+<tr><td><code>bessel_i</code>, <code>bessel_i_scaled</code></td><td>the same n, x in [1e−3, 700]</td><td>relative</td><td style="text-align:right">15</td><td style="text-align:right">20</td></tr>
+<tr><td><code>bessel_k</code>, <code>bessel_k_scaled</code></td><td>the same</td><td>relative</td><td style="text-align:right">10</td><td style="text-align:right">14</td></tr>
+<tr><td><code>gamma_p</code></td><td>a in [1e−2, 1e4], x near a and on a log scale</td><td>per log</td><td style="text-align:right">8</td><td style="text-align:right">12</td></tr>
+<tr><td><code>gamma_q</code></td><td>the same</td><td>per log</td><td style="text-align:right">15.8</td><td style="text-align:right">24</td></tr>
+<tr><td><code>gamma_p_inv</code>, <code>gamma_q_inv</code></td><td>a in [1e−2, 1e3], p in [1e−100, 1]</td><td>per log</td><td style="text-align:right">0.24</td><td style="text-align:right">1</td></tr>
+<tr><td><code>beta_inc</code></td><td>a, b in [1e−2, 1e4], x near the mean and uniform</td><td>per log</td><td style="text-align:right">54</td><td style="text-align:right">80</td></tr>
+<tr><td><code>beta_inc_c</code></td><td>the same</td><td>per log</td><td style="text-align:right">39</td><td style="text-align:right">60</td></tr>
+<tr><td><code>beta_inc_inv</code></td><td>a, b in [0.1, 1e3], p in [1e−30, 1]</td><td>per log</td><td style="text-align:right">12</td><td style="text-align:right">18</td></tr>
+</tbody>
+</table>
+<p>The largest errors of the Bessel functions are at order 50 and small
+x, after fifty steps of a recurrence. Those of <code>gamma_q</code>, <code>beta_inc</code>
+and <code>beta_inc_c</code> are at a parameter near 0.01, where the continued
+fraction gives the complement and 1 − it cancels. Boost has series of
+their own for those corners; they are the next thing to make better.</p>
 <h2 id="distributions"><a href="#distributions">Distributions</a></h2>
 <pre class="code">import "math/random"
 import "stats"
@@ -317,13 +390,39 @@ that statistics do better.</li>
 <p><strong>This sketch.</strong> <code>docs/special.md</code>.</p>
 <p><em>Done.</em> This page.</p>
 </li>
-<li><strong>Special functions.</strong> <code>std/math/special</code>: the table above. Tests:
+<li>
+<p><strong>Special functions.</strong> <code>std/math/special</code>: the table above. Tests:
 each function against mpmath at 50 digits, at many points across
 its domain (grids, random points on a log scale, and the hard
 regions), with the reference data made by a checked-in script,
 scripts/special_vectors.py, which names its mpmath version. The
 largest error of each, in ulps, is written in this page. Its test
-holds it there. Under both backends.</li>
+holds it there. Under both backends.</p>
+<p><em>Done.</em> <code>std/math/special</code> has every function of the table, and
+<code>beta_inc_c</code> beside <code>beta_inc</code>. They are in special.dx (the shared
+helpers), gamma.dx, erf.dx, bessel.dx and incomplete.dx.</p>
+<p>Two things differ from the sketch:</p>
+<ul>
+<li>The expansions are fitted by scripts/special_coeffs.py, not
+Cephes's coefficients. The script checks each fit against mpmath
+at 400 points, and regenerates coeffs.dx byte for byte.</li>
+<li>There are no <code>f32</code> forms yet.</li>
+</ul>
+<p>The tests (std/math/special/special_test.dx):</p>
+<ul>
+<li>Every function at the 4,946 points of testdata/special.txt,
+against its bound in the table under "Accuracy". The test prints
+each function's largest error and where it is.</li>
+<li>The values outside each domain, at the poles and at the ends,
+against what <code>&lt;math.h&gt;</code> returns: NaN, ±∞, and exact values such
+as Γ(5) = 24 and I_x(1, 1) = x.</li>
+</ul>
+<p>They run under both backends and with -O.</p>
+<p>The measurement found a wrong reference in mpmath's own answers:
+<code>erfinv(q − 1)</code> at 50 digits loses q when q is far below 1e−50, and
+1 − I_x from mpmath's integral cancels. So the script takes erfcinv
+by bisection on erfc, and 1 − I_x as I_(1−x)(b, a).</p>
+</li>
 <li><strong>Distributions.</strong> <code>std/stats</code>'s ten distributions and the two
 interfaces. Tests against SciPy's <code>scipy.stats</code> at many points
 (pdf or pmf, cdf, sf and quantile, by a checked-in script naming
