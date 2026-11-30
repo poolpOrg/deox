@@ -44,6 +44,178 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-30-crypto-everything-openssl-also-has"><a href="#2026-11-30-crypto-everything-openssl-also-has">2026-11-30, crypto: everything OpenSSL also has</a></h2>
+<p>#535 step 1: <code>bench/crypto/run.py</code> now also seals ChaCha20-Poly1305,
+hashes SHA-512, BLAKE2b-512 and BLAKE2s-256 over the same four sizes,
+and times X25519, Ed25519 signing and verification, ML-KEM-768 and
+ML-DSA-65 one operation at a time. Before it times anything, it checks
+every build's output against OpenSSL's:</p>
+<ul>
+<li>the digests and sealed messages;</li>
+<li>the X25519 shared secret and the Ed25519 signature;</li>
+<li>both verifications' answers;</li>
+<li>the ML-KEM-768 and ML-DSA-65 public keys made from fixed seeds;</li>
+<li>ML-KEM-768's decapsulation of fixed bytes, which gives the implicit
+rejection secret after the same work as any other ciphertext;</li>
+<li>ML-DSA-65's deterministic signature.</li>
+</ul>
+<p>Only encapsulation draws its own randomness, so for it the check
+compares lengths only; std/crypto/mlkem's vectors hold its bytes. The
+timed key generations and ML-DSA signing use fresh randomness, as
+OpenSSL's do, so a signature's figure averages over its rejected
+attempts.</p>
+<p><code>bench/crypto/run.py --runs 5 --ms 300</code> ran on the AMD Ryzen AI Max+
+395 (32 threads), Linux 7.2, gcc 16.2, OpenSSL 3.6.5. The load average
+was 1.9 at the start and 1.5 at the end; the earlier rows sit within a
+few percent of the sections below.</p>
+<table>
+<thead>
+<tr><th>algorithm</th><th style="text-align:right">size</th><th style="text-align:right">OpenSSL (MB/s)</th><th style="text-align:right">C backend (MB/s)</th><th style="text-align:right">LLVM backend (MB/s)</th><th style="text-align:right">OpenSSL / C</th></tr>
+</thead>
+<tbody>
+<tr><td>SHA-256</td><td style="text-align:right">64 B</td><td style="text-align:right">569.0</td><td style="text-align:right">325.2</td><td style="text-align:right">306.4</td><td style="text-align:right">1.7×</td></tr>
+<tr><td>SHA-256</td><td style="text-align:right">1 KiB</td><td style="text-align:right">2,072.5</td><td style="text-align:right">1,598.6</td><td style="text-align:right">1,140.8</td><td style="text-align:right">1.3×</td></tr>
+<tr><td>SHA-256</td><td style="text-align:right">16 KiB</td><td style="text-align:right">2,473.9</td><td style="text-align:right">2,128.1</td><td style="text-align:right">1,373.0</td><td style="text-align:right">1.2×</td></tr>
+<tr><td>SHA-256</td><td style="text-align:right">1 MiB</td><td style="text-align:right">2,506.6</td><td style="text-align:right">2,169.7</td><td style="text-align:right">1,391.1</td><td style="text-align:right">1.2×</td></tr>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">64 B</td><td style="text-align:right">888.1</td><td style="text-align:right">147.5</td><td style="text-align:right">117.3</td><td style="text-align:right">6.0×</td></tr>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">1 KiB</td><td style="text-align:right">8,258.5</td><td style="text-align:right">1,630.7</td><td style="text-align:right">1,800.0</td><td style="text-align:right">5.1×</td></tr>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">16 KiB</td><td style="text-align:right">26,459.9</td><td style="text-align:right">8,350.8</td><td style="text-align:right">9,698.5</td><td style="text-align:right">3.2×</td></tr>
+<tr><td>AES-128-GCM seal</td><td style="text-align:right">1 MiB</td><td style="text-align:right">30,180.5</td><td style="text-align:right">5,264.6</td><td style="text-align:right">5,708.4</td><td style="text-align:right">5.7×</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">64 B</td><td style="text-align:right">854.9</td><td style="text-align:right">144.0</td><td style="text-align:right">114.0</td><td style="text-align:right">5.9×</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">1 KiB</td><td style="text-align:right">7,727.6</td><td style="text-align:right">1,576.5</td><td style="text-align:right">1,742.5</td><td style="text-align:right">4.9×</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">16 KiB</td><td style="text-align:right">23,437.6</td><td style="text-align:right">7,854.8</td><td style="text-align:right">9,428.8</td><td style="text-align:right">3.0×</td></tr>
+<tr><td>AES-256-GCM seal</td><td style="text-align:right">1 MiB</td><td style="text-align:right">26,155.5</td><td style="text-align:right">5,100.9</td><td style="text-align:right">5,657.1</td><td style="text-align:right">5.1×</td></tr>
+<tr><td>AES-128-GCM-SIV seal</td><td style="text-align:right">64 B</td><td style="text-align:right">129.9</td><td style="text-align:right">58.5</td><td style="text-align:right">69.5</td><td style="text-align:right">2.2×</td></tr>
+<tr><td>AES-128-GCM-SIV seal</td><td style="text-align:right">1 KiB</td><td style="text-align:right">537.3</td><td style="text-align:right">814.3</td><td style="text-align:right">972.1</td><td style="text-align:right">0.7×</td></tr>
+<tr><td>AES-128-GCM-SIV seal</td><td style="text-align:right">16 KiB</td><td style="text-align:right">670.3</td><td style="text-align:right">6,722.7</td><td style="text-align:right">7,428.6</td><td style="text-align:right">0.1×</td></tr>
+<tr><td>AES-128-GCM-SIV seal</td><td style="text-align:right">1 MiB</td><td style="text-align:right">681.1</td><td style="text-align:right">11,118.1</td><td style="text-align:right">5,054.0</td><td style="text-align:right">0.1×</td></tr>
+<tr><td>AES-256-GCM-SIV seal</td><td style="text-align:right">64 B</td><td style="text-align:right">115.8</td><td style="text-align:right">49.7</td><td style="text-align:right">63.0</td><td style="text-align:right">2.3×</td></tr>
+<tr><td>AES-256-GCM-SIV seal</td><td style="text-align:right">1 KiB</td><td style="text-align:right">476.9</td><td style="text-align:right">699.6</td><td style="text-align:right">869.2</td><td style="text-align:right">0.7×</td></tr>
+<tr><td>AES-256-GCM-SIV seal</td><td style="text-align:right">16 KiB</td><td style="text-align:right">592.4</td><td style="text-align:right">5,990.9</td><td style="text-align:right">6,846.0</td><td style="text-align:right">0.1×</td></tr>
+<tr><td>AES-256-GCM-SIV seal</td><td style="text-align:right">1 MiB</td><td style="text-align:right">601.1</td><td style="text-align:right">10,424.7</td><td style="text-align:right">4,941.7</td><td style="text-align:right">0.1×</td></tr>
+<tr><td>ChaCha20-Poly1305 seal</td><td style="text-align:right">64 B</td><td style="text-align:right">209.5</td><td style="text-align:right">82.3</td><td style="text-align:right">88.1</td><td style="text-align:right">2.5×</td></tr>
+<tr><td>ChaCha20-Poly1305 seal</td><td style="text-align:right">1 KiB</td><td style="text-align:right">2,675.5</td><td style="text-align:right">458.4</td><td style="text-align:right">580.3</td><td style="text-align:right">5.8×</td></tr>
+<tr><td>ChaCha20-Poly1305 seal</td><td style="text-align:right">16 KiB</td><td style="text-align:right">5,726.9</td><td style="text-align:right">652.0</td><td style="text-align:right">888.6</td><td style="text-align:right">8.8×</td></tr>
+<tr><td>ChaCha20-Poly1305 seal</td><td style="text-align:right">1 MiB</td><td style="text-align:right">6,163.6</td><td style="text-align:right">664.6</td><td style="text-align:right">822.4</td><td style="text-align:right">9.3×</td></tr>
+<tr><td>SHA-512</td><td style="text-align:right">64 B</td><td style="text-align:right">392.7</td><td style="text-align:right">190.7</td><td style="text-align:right">169.7</td><td style="text-align:right">2.1×</td></tr>
+<tr><td>SHA-512</td><td style="text-align:right">1 KiB</td><td style="text-align:right">1,177.1</td><td style="text-align:right">466.6</td><td style="text-align:right">749.0</td><td style="text-align:right">2.5×</td></tr>
+<tr><td>SHA-512</td><td style="text-align:right">16 KiB</td><td style="text-align:right">1,424.0</td><td style="text-align:right">552.2</td><td style="text-align:right">981.8</td><td style="text-align:right">2.6×</td></tr>
+<tr><td>SHA-512</td><td style="text-align:right">1 MiB</td><td style="text-align:right">1,442.0</td><td style="text-align:right">592.7</td><td style="text-align:right">990.9</td><td style="text-align:right">2.4×</td></tr>
+<tr><td>BLAKE2b-512</td><td style="text-align:right">64 B</td><td style="text-align:right">380.7</td><td style="text-align:right">310.2</td><td style="text-align:right">261.3</td><td style="text-align:right">1.2×</td></tr>
+<tr><td>BLAKE2b-512</td><td style="text-align:right">1 KiB</td><td style="text-align:right">1,476.7</td><td style="text-align:right">1,254.3</td><td style="text-align:right">1,346.2</td><td style="text-align:right">1.2×</td></tr>
+<tr><td>BLAKE2b-512</td><td style="text-align:right">16 KiB</td><td style="text-align:right">1,709.8</td><td style="text-align:right">1,508.0</td><td style="text-align:right">1,712.3</td><td style="text-align:right">1.1×</td></tr>
+<tr><td>BLAKE2b-512</td><td style="text-align:right">1 MiB</td><td style="text-align:right">1,729.5</td><td style="text-align:right">1,527.3</td><td style="text-align:right">1,739.2</td><td style="text-align:right">1.1×</td></tr>
+<tr><td>BLAKE2s-256</td><td style="text-align:right">64 B</td><td style="text-align:right">450.8</td><td style="text-align:right">307.7</td><td style="text-align:right">307.3</td><td style="text-align:right">1.5×</td></tr>
+<tr><td>BLAKE2s-256</td><td style="text-align:right">1 KiB</td><td style="text-align:right">929.1</td><td style="text-align:right">862.4</td><td style="text-align:right">887.1</td><td style="text-align:right">1.1×</td></tr>
+<tr><td>BLAKE2s-256</td><td style="text-align:right">16 KiB</td><td style="text-align:right">1,018.9</td><td style="text-align:right">974.3</td><td style="text-align:right">1,008.4</td><td style="text-align:right">1.0×</td></tr>
+<tr><td>BLAKE2s-256</td><td style="text-align:right">1 MiB</td><td style="text-align:right">1,033.5</td><td style="text-align:right">980.9</td><td style="text-align:right">1,013.9</td><td style="text-align:right">1.1×</td></tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr><th>operation</th><th style="text-align:right">OpenSSL (µs)</th><th style="text-align:right">C backend (µs)</th><th style="text-align:right">LLVM backend (µs)</th><th style="text-align:right">C / OpenSSL</th></tr>
+</thead>
+<tbody>
+<tr><td>X25519 shared secret</td><td style="text-align:right">19.5</td><td style="text-align:right">49.7</td><td style="text-align:right">33.8</td><td style="text-align:right">2.5×</td></tr>
+<tr><td>Ed25519 sign</td><td style="text-align:right">17.6</td><td style="text-align:right">18.2</td><td style="text-align:right">14.5</td><td style="text-align:right">1.0×</td></tr>
+<tr><td>Ed25519 verify</td><td style="text-align:right">49.6</td><td style="text-align:right">61.7</td><td style="text-align:right">53.8</td><td style="text-align:right">1.2×</td></tr>
+<tr><td>ML-KEM-768 key generation</td><td style="text-align:right">27.8</td><td style="text-align:right">39.9</td><td style="text-align:right">31.9</td><td style="text-align:right">1.4×</td></tr>
+<tr><td>ML-KEM-768 encapsulation</td><td style="text-align:right">17.8</td><td style="text-align:right">21.8</td><td style="text-align:right">21.2</td><td style="text-align:right">1.2×</td></tr>
+<tr><td>ML-KEM-768 decapsulation</td><td style="text-align:right">27.4</td><td style="text-align:right">33.1</td><td style="text-align:right">32.0</td><td style="text-align:right">1.2×</td></tr>
+<tr><td>ML-DSA-65 key generation</td><td style="text-align:right">113.7</td><td style="text-align:right">166.0</td><td style="text-align:right">118.8</td><td style="text-align:right">1.5×</td></tr>
+<tr><td>ML-DSA-65 sign</td><td style="text-align:right">530.2</td><td style="text-align:right">1,242.2</td><td style="text-align:right">998.0</td><td style="text-align:right">2.3×</td></tr>
+<tr><td>ML-DSA-65 verify</td><td style="text-align:right">105.3</td><td style="text-align:right">127.0</td><td style="text-align:right">90.6</td><td style="text-align:right">1.2×</td></tr>
+</tbody>
+</table>
+<p>Why each row is behind, from <code>perf record -e cycles:u</code> on <code>crypto
+bench 1500 NAME</code>, which the harness now takes to time one case.
+OpenSSL's libcrypto is stripped of its local symbols, so its side is
+told from the code it is known to pick on this CPU, not from its
+profile. Rows within 1.2× are left out. Largest gap first:</p>
+<ul>
+<li>
+<p><strong>ChaCha20-Poly1305, 9.3× at 1 MiB, 5.8× at 1 KiB.</strong> In the C
+backend's profile:</p>
+<ul>
+<li>Poly1305's <code>update</code>, on three scalar limbs of 44 bits, is 34%.</li>
+<li>ChaCha20's <code>blocks4</code>, four blocks across <code>Simd[u32, 4]</code>, is 22 to
+25%.</li>
+<li>libc's copies and <code>realloc</code> are 15 to 20%. The keystream is
+XORed into a new string, the tag is computed over it in a second
+pass, and <code>ciphertext + t</code> copies the whole message once more.</li>
+</ul>
+<p>OpenSSL runs ChaCha20 over 512-bit registers, and Poly1305 on
+AVX-512 IFMA or AVX2 over several blocks at once. Step 3's work is
+all of that, plus the copies.</p>
+</li>
+<li>
+<p><strong>AES-GCM, 3.0 to 6.0×.</strong> As in the sections below:</p>
+<ul>
+<li><code>seal512</code> is 36% of the C backend's profile.</li>
+<li>libc's copies and <code>realloc</code> are some 30%, the stack buffer and
+the result string.</li>
+<li>The fixed work per message dominates at 64 B.</li>
+</ul>
+<p>This is step 2.</p>
+</li>
+<li>
+<p><strong>SHA-512, 2.4 to 2.6× under gcc, 1.4 to 1.5× under LLVM.</strong>
+<code>compress</code> is 81% under both backends: scalar, fully unrolled,
+with the schedule in general registers.</p>
+<ul>
+<li>gcc's version spills more (357 stack accesses against LLVM's 293)
+and runs at 4.2 instructions a cycle against LLVM's 5.8. That is
+the gap between the two backends.</li>
+<li>This CPU has no SHA512 instructions; those are Intel's, #456
+step 3. OpenSSL's lead is its AVX2 message schedule and BMI2's
+<code>rorx</code>.</li>
+</ul>
+<p>No step of #535 covers this yet.</p>
+</li>
+<li>
+<p><strong>X25519, 2.5× under gcc, 1.7× under LLVM.</strong></p>
+<ul>
+<li>Under gcc, <code>fe_mul_np</code>, <code>fe_sq</code> and <code>fe_reduce_np</code> are separate
+calls from the ladder, 92% of the time between them. LLVM inlines
+them into <code>x25519</code>.</li>
+<li>The limbs are already radix 2^51 with 128-bit products. What
+OpenSSL has on top is its MULX/ADX code on radix 2^64.</li>
+</ul>
+<p>Step 4's 64-bit limbs close the rest. Getting gcc to inline the
+field operations, or merging <code>fe_reduce</code> into <code>fe_mul</code>, should come
+first and is cheap.</p>
+</li>
+<li>
+<p><strong>ML-DSA-65 signing, 2.3× (1.9× under LLVM).</strong></p>
+<ul>
+<li>The masked SampleInBall is 38 to 42%: the constant-time challenge
+of the 2026-11-29 section, reading every place twice for each
+attempt.</li>
+<li>Keccak, portable and one state at a time, is 17 to 24%.</li>
+<li>The inverse NTT is 15%; the forward NTT, 3.5%.</li>
+</ul>
+<p>Step 5 lists the NTT first, but the sampler and a Keccak over four
+states at once (AVX2) are worth more here.</p>
+</li>
+<li>**ML-DSA-65 key generation, 1.5×, and ML-KEM-768 key generation,
+1.4×.** Keccak is 36% of each: expanding the matrix, then sampling.
+The NTT is 17 to 21%, and the rejection samplers 10 to 18%. A
+four-way Keccak is the larger share of step 5 for these too.</li>
+<li>**SHA-256, 1.2× from 1 KiB up and 1.7× at 64 B under gcc; 1.8×
+under LLVM.** These are the SHA-NI kernel's figures from #72. At
+64 B the cost per message (padding, <code>sum</code>) dominates; the LLVM
+figure is step 2's open question.</li>
+<li><strong>BLAKE2s-256 at 64 B, 1.5×.</strong> The setup per message is a fifth of
+the profile (<code>start_s</code>, <code>update</code>'s copy, <code>sum_into</code>). From 1 KiB up
+BLAKE2b and BLAKE2s are within 1.2×, and LLVM's BLAKE2b is level
+with OpenSSL.</li>
+<li><strong>AES-GCM-SIV at 64 B, 2.2×.</strong> This is the cost per message
+explained in the GCM-SIV section below. From 1 KiB up, OpenSSL is
+the one behind.</li>
+</ul>
+<p>Within 1.2× and left out: Ed25519 signing (1.0×) and verification,
+ML-KEM-768 encapsulation and decapsulation, and ML-DSA-65
+verification.</p>
 <h2 id="2026-11-30-numerics-stdlinalg-and-stdode-against-numpy-scipy-and-c"><a href="#2026-11-30-numerics-stdlinalg-and-stdode-against-numpy-scipy-and-c">2026-11-30, numerics: std/linalg and std/ode against NumPy, SciPy and C</a></h2>
 <p>#461 step 4 (docs/numerics.md). <code>bench/numerics/run.py</code> builds
 <code>bench/numerics/deox/numerics.dx</code> twice, as it is and with <code>-with
