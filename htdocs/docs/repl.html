@@ -620,8 +620,11 @@ input and lives on. The kernel is <code>editors/jupyter/deox_kernel</code>, a
 wrapper kernel of <code>ipykernel</code> around <code>client.py</code>, a client of the
 protocol in plain Python. Its result is the cell's shown lines as
 <code>text/plain</code>, its errors make the cell's status <code>error</code>, and a
-<code>KeyboardInterrupt</code> becomes an interrupt request. What a notebook
-shows is text; the open question of more than text stays open.</p>
+<code>KeyboardInterrupt</code> becomes an interrupt request. A value whose
+type has <code>fn mime_bundle() -&gt; Map[string, string]</code> is shown with
+that map beside its text, <code>{"shown": LINE, "data": {...}}</code>, which
+the kernel puts into the cell's <code>execute_result</code>: a chart of
+<code>std/plot</code> shows as its SVG (docs/plotting.md, step 4).</p>
 <p>Tests: <code>TestJSON</code> in <code>internal/repl</code>, a cell of three inputs with
 the program's output among them, an error with its position, a
 command, a request that is not one, and the drops' output at the
@@ -690,9 +693,9 @@ starts a thread (no task beyond <code>main</code> and no foreign library).</li>
 significant digits, which is less than a mathematician checking a
 formula wants; the shortest text that reads back as the same number
 is the other choice, for the session or for f-strings as well.</li>
-<li><strong>Notebook output.</strong> Whether a kernel shows more than text: a table
-for a list of structs, an image for a type that says how to draw
-itself.</li>
+<li><strong>Notebook output.</strong> A type that says how to draw itself shows as
+an image through <code>mime_bundle</code> (docs/plotting.md, step 4). Whether a
+list of structs shows as a table without one is still open.</li>
 </ul>
 </main>
 </div>

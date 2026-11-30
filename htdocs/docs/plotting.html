@@ -34,10 +34,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>plotting.md</b></nav>
 <main>
 <h1 id="plotting-a-design-sketch"><a href="#plotting-a-design-sketch">Plotting: a design sketch</a></h1>
-<p>Status: steps 1 to 3 of "How it would be built" are done: <code>std/plot</code>
-draws the four kinds of chart as SVG and as PNG, and each step's
-<em>Done</em> paragraph says how it is tested. The notebook is not built
-yet. It is
+<p>Status: built. Steps 1 to 4 of "How it would be built" are done:
+<code>std/plot</code> draws the four kinds of chart as SVG and as PNG, a chart
+shows as its SVG in the deox kernel, and each step's <em>Done</em> paragraph
+says how it is tested. It is
 written to find out what deoxlang needs so that someone who has just
 computed something, a column of a frame, a tensor or a list of
 numbers, can look at it without leaving the language: a line, scatter,
@@ -289,7 +289,12 @@ for a description under it later.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test, and is one pull request:</p>
 <ol>
-<li><strong>This sketch.</strong> <code>docs/plotting.md</code>.</li>
+<li>
+<p><strong>This sketch.</strong> <code>docs/plotting.md</code>.</p>
+<p><em>Done.</em> This page, in #480. Steps 2 and 3 changed it where what
+was built differs: Liberation Sans in place of DejaVu Sans, and the
+rasterizer's 16 by 16 samples.</p>
+</li>
 <li>
 <p><strong>SVG output for the four kinds.</strong> <code>std/plot</code>: <code>Chart</code>, the
 series, the scales, the extended Wilkinson ticks, the layout with
@@ -371,10 +376,32 @@ its size against its SVG, its white corner, and the palette's first
 color and the axes' ink, exactly. The images were looked at beside
 rsvg-convert's drawing of the same SVG.</p>
 </li>
-<li><strong>In Jupyter.</strong> <code>mime_bundle</code> in <code>deox repl -json</code> and the kernel.
+<li>
+<p><strong>In Jupyter.</strong> <code>mime_bundle</code> in <code>deox repl -json</code> and the kernel.
 Tests: <code>TestJSON</code> in internal/repl with a value that has the method
 and one that does not; <code>TestJupyter</code> with a cell whose result is a
-chart, checking that the <code>execute_result</code> carries <code>image/svg+xml</code>.</li>
+chart, checking that the <code>execute_result</code> carries <code>image/svg+xml</code>.</p>
+<p><em>Done.</em> The code generator's show function of an input
+(<code>pushDisplay</code> in internal/cgen/repl.go) calls a shown value's
+<code>mime_bundle</code>, when its type has the method with that signature,
+and sends the map to the driver after the value's text, as a
+<code>display</code> frame of length-prefixed fields (deox_repl.c). The driver
+attaches it to the shown line (<code>shownValue</code> in internal/repl), and
+<code>deox repl -json</code> writes it as <code>"data"</code>. A type with <code>mime_bundle</code>
+is left to the compiled path, since the fast path never calls it.
+The kernel's <code>execute_result</code> takes the last shown value's data,
+with the cell's shown lines as <code>text/plain</code>; an earlier value with
+data of its own is a <code>display_data</code> message where it is
+(<code>outputs</code> in editors/jupyter/deox_kernel/client.py). A chart
+shows as its SVG; a notebook draws it as the browser would.</p>
+<p>Tests: <code>TestJSONDisplay</code> in internal/repl, a type of the session's
+with <code>mime_bundle</code>, shown as a let's value and as an expression,
+and a value without the method, which carries no data.
+editors/jupyter/test_client.py checks the client's replies and
+<code>outputs</code> with nothing but Python, and through <code>jupyter_client</code> a
+cell whose result is a chart of <code>std/plot</code>, its <code>execute_result</code>
+carrying <code>image/svg+xml</code>.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
