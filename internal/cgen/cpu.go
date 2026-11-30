@@ -160,7 +160,7 @@ func (g *Gen) cpuInstrC(name string, a []string) string {
 		case "aesimc":
 			return fmt.Sprintf("__builtin_ia32_aesimc128(%s)", q(0))
 		case "aeskeygenassist":
-			return fmt.Sprintf("__builtin_ia32_aeskeygenassist128(%s, %s)", q(0), a[1])
+			return fmt.Sprintf("DX_AESKEYGEN(%s, %s)", q(0), a[1])
 		case "clmul64":
 			return fmt.Sprintf("__builtin_ia32_pclmulqdq128(%s, %s, %s)", q(0), q(1), a[2])
 		case "sha256rnds2":
