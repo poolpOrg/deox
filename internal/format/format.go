@@ -848,18 +848,25 @@ func (p *printer) litPat(l *ast.LitPat) string {
 // Statements and blocks
 
 // block renders a block at the current indentation: on one line when it
-// was on one line in the source and holds at most one statement, else
-// one statement per line.
+// was on one line in the source and still prints on one, else one
+// statement per line. A one-line block whose statement a too-long line
+// had wrapped (see fit) opens, as it would on the next run, when the
+// source no longer has it on one line.
 func (p *printer) block(b *ast.Block) string {
 	if p.oneLine(b.At, b.End) {
 		if len(b.Stmts) == 0 {
 			return "{ }"
 		}
+		ci, last, nc := p.ci, p.lastLine, len(p.cands)
 		var parts []string
 		for _, s := range b.Stmts {
 			parts = append(parts, p.stmt(s))
 		}
-		return "{ " + strings.Join(parts, "; ") + " }"
+		text := "{ " + strings.Join(parts, "; ") + " }"
+		if !strings.Contains(text, "\n") {
+			return text
+		}
+		p.ci, p.lastLine, p.cands = ci, last, p.cands[:nc]
 	}
 	first := 0
 	if len(b.Stmts) > 0 {
@@ -1529,13 +1536,19 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 		}
 		return p.pattern(arm.Pattern)
 	}
-	// Like a block, a match written on one line stays on one.
+	// Like a block, a match written on one line stays on one, and opens
+	// when an arm a too-long line had wrapped no longer prints on one.
 	if len(e.Arms) > 0 && p.oneLine(e.At, e.End) {
+		ci, last, nc := p.ci, p.lastLine, len(p.cands)
 		var arms []string
 		for _, arm := range e.Arms {
 			arms = append(arms, armHead(arm)+" => "+armBody(arm))
 		}
-		return head + " " + strings.Join(arms, ", ") + " }"
+		text := strings.Join(arms, ", ")
+		if !strings.Contains(text, "\n") {
+			return head + " " + text + " }"
+		}
+		p.ci, p.lastLine, p.cands = ci, last, p.cands[:nc]
 	}
 	open := e.At.Line
 	if l := endLine(e.Subject); l > open {

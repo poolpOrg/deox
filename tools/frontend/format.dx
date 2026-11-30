@@ -691,14 +691,22 @@ fn lit_text(l: BasicLit) -> string {
 // ---------------------------------------------------------------------
 // Statements and blocks
 
-// A block at the indentation: on one line when it was and holds at most
-// one statement, else a statement a line.
+// A block at the indentation: on one line when it was and still prints
+// on one, else a statement a line. A one-line block whose statement a
+// too-long line had wrapped (see fit) opens, as it would on the next run.
 fn (p: mut Printer) block(b: Block) -> string {
     if p.one_line(b.at, b.end) {
         if b.stmts.len() == 0 { return "{ }" }
+        let ci = p.ci
+        let last = p.last_line
+        let nc = p.cands.len()
         let mut parts = List[string]()
         for s in b.stmts { parts.push(p.stmt(s)) }
-        return "{ " + strings.join(parts, "; ") + " }"
+        let text = "{ " + strings.join(parts, "; ") + " }"
+        if !strings.contains(text, "\n") { return text }
+        p.ci = ci
+        p.last_line = last
+        p.cands.truncate(nc)
     }
     let first = if b.stmts.len() > 0 { b.stmts[0].lines().first } else { 0 }
     let open = "{" + p.open_trail(b.at.line, first)
@@ -1308,14 +1316,22 @@ fn (p: mut Printer) match_expr(e: MatchExpr) -> string {
     head = head + p.opt_expr(e.subject)
     if e.type && !e.param { head = head + ".type" }
     head = head + " {"
-    // Like a block, a match written on one line stays on one.
+    // Like a block, a match written on one line stays on one, and opens
+    // when an arm a too-long line had wrapped no longer prints on one.
     if e.arms.len() > 0 && p.one_line(e.at, e.end) {
+        let ci = p.ci
+        let last = p.last_line
+        let nc = p.cands.len()
         let mut arms = List[string]()
         for arm in e.arms {
             let h = p.arm_head(arm)
             arms.push(h + " => " + p.arm_body(arm))
         }
-        return head + " " + strings.join(arms, ", ") + " }"
+        let text = strings.join(arms, ", ")
+        if !strings.contains(text, "\n") { return head + " " + text + " }" }
+        p.ci = ci
+        p.last_line = last
+        p.cands.truncate(nc)
     }
     let mut open = e.at.line
     let se = opt_end(e.subject)
