@@ -360,6 +360,75 @@ func TestStaticTableCompiles(t *testing.T) {
 	}
 }
 
+// TestStaticFunctionTable: a @c struct of C function pointers, each a
+// function of the program named, is static data, the trampolines
+// declared ahead of it, as CLAP's clap_entry must be, which a host
+// reads before any code of the library runs (docs/audio.md, step 4);
+// qsort then calls through the table into the program.
+func TestStaticFunctionTable(t *testing.T) {
+	needCC(t)
+	const src = `import "ffi"
+
+type Cmp = extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int
+extern "c" fn qsort(base: *mut ffi.c_void, n: size, width: size, cmp: Cmp)
+
+@c struct Ops {
+    up: Cmp
+    down: Cmp
+}
+
+fn read(p: *ffi.c_void) -> ffi.c_int {
+    unsafe {
+        return *ffi.as_ptr[ffi.c_int](p)
+    }
+}
+
+fn up(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
+    return read(a) - read(b)
+}
+
+fn down(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
+    let mut seen = List[ffi.c_int]()
+    seen.push(read(a))
+    return read(b) - seen[0]
+}
+
+let ops = Ops{ up: up, down: down }
+
+fn main() {
+    let mut v: [5]i32 = [3, 1, 4, 1, 5]
+    unsafe {
+        let p = ffi.as_ptr[ffi.c_void](ffi.as_void[i32](&v[0]))
+        qsort(p, 5, 4, ops.up)
+        print(f"{v[0]} {v[1]} {v[2]} {v[3]} {v[4]}")
+        qsort(p, 5, 4, ops.down)
+        print(f"{v[0]} {v[1]} {v[2]} {v[3]} {v[4]}")
+    }
+}
+`
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "ops.dx", []byte(src))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	if got := staticInit(c, "ops"); !strings.Contains(got, "dxcb_up") || !strings.Contains(got, "dxcb_down") {
+		t.Errorf("ops is not static data over the trampolines: %q", got)
+	}
+	if strings.Contains(initBody(t, c, "dxg_init"), "dxg_ops = ") {
+		t.Errorf("ops is assigned at start-up")
+	}
+	out, err := exec.Command(compileC(t, c)).Output()
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if want := "1 1 3 4 5\n5 4 3 1 1\n"; string(out) != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
 // TestStaticAcrossPackages reads another package's constants, in a
 // constant and at run time, with a translation unit for each package.
 func TestStaticAcrossPackages(t *testing.T) {
