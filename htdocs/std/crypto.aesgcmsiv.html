@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/aesgcmsiv · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package aesgcmsiv</h1>
+<p><code>import &quot;crypto/aesgcmsiv&quot;</code></p>
+<p>AES-GCM-SIV (RFC 8452): authenticated encryption with associated data
+that resists the misuse of a nonce, under an AES key of 128 or 256
+bits and a 96-bit nonce.</p>
+<pre><code>let sealed = aesgcmsiv.seal(key, nonce, plaintext, header)?   // 12-byte nonce
+let plaintext = aesgcmsiv.open(key, nonce, sealed, header)?
+
+let c = aesgcmsiv.new(key)?                    // many messages under one key
+let sealed = c.seal(nonce, plaintext, header)?</code></pre>
+<p><code>seal</code> returns the ciphertext followed by a 16-byte tag, and <code>open</code>
+either the plaintext or an error: when the key, the nonce, the
+ciphertext, the tag or the associated data is not what <code>seal</code> had,
+the error is <code>Authentication</code> and no plaintext is returned. The
+errors are those of the <code>aead</code> package, and <code>algorithm()</code> and
+<code>algorithm128()</code> give the cipher as a value of its common shape.</p>
+<p>What sets it apart from AES-GCM is the nonce. A nonce used twice under
+one key gives away only that the two messages were the same, when
+they were, and nothing else: no XOR of plaintexts, no authentication
+key. That is why it suits a store that encrypts many records under
+one key with nonces drawn at random, where AES-GCM&#39;s 2^32 messages
+are a limit to watch. A nonce should still not repeat: RFC 8452
+bounds a key to 2^64 messages, and each message derives keys of its
+own from the key and the nonce, so a random 96-bit nonce is safe for
+far more messages than a store writes. The price is two passes over
+the data, since the tag, which is the counter of the encryption, is
+computed over the plaintext first.</p>
+<p>A message is at most 2^36 bytes, as is the associated data, and a
+longer one is <code>TooLong</code>; the nonce is 12 bytes and the tag 16.</p>
+<p>Timing: AES is the <code>aes</code> package&#39;s, the processor&#39;s instructions or
+its constant-time bitsliced code, and POLYVAL the processor&#39;s
+carry-less multiplication or constant-time portable code
+(std/crypto/internal/polyval). The tag is compared in time that does
+not depend on where it differs. The keys and the plaintext are not
+wiped from memory.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
+<li><a href="#nonce_size"><code>pub let nonce_size: size = 12</code></a></li>
+<li><a href="#overhead"><code>pub let overhead: size = 16</code></a></li>
+<li><a href="#new"><code>pub fn new(key: string) -&gt; Result[Cipher, aead.Error]</code></a></li>
+<li><a href="#seal"><code>pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
+<li><a href="#open"><code>pub fn open(key: string, nonce: string, sealed: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
+<li><a href="#algorithm"><code>pub fn algorithm() -&gt; aead.Aead</code></a></li>
+<li><a href="#algorithm128"><code>pub fn algorithm128() -&gt; aead.Aead</code></a></li>
+<li><a href="#Cipher"><code>pub struct Cipher { ... }</code></a>
+<ul>
+<li><a href="#Cipher.seal"><code>pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
+<li><a href="#Cipher.open"><code>pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="key_size"><a href="#key_size">let key_size</a></h3>
+<pre>pub let key_size: size = 32</pre>
+<p>The size of a key in bytes for AES-256-GCM-SIV; <code>seal</code> and <code>new</code>
+also take keys of 16 bytes, for AES-128-GCM-SIV.</p>
+<h3 id="nonce_size"><a href="#nonce_size">let nonce_size</a></h3>
+<pre>pub let nonce_size: size = 12</pre>
+<p>The size of a nonce in bytes.</p>
+<h3 id="overhead"><a href="#overhead">let overhead</a></h3>
+<pre>pub let overhead: size = 16</pre>
+<p>How many bytes longer than the plaintext a sealed message is: the
+size of the tag.</p>
+<h2>Functions</h2>
+<h3 id="new"><a href="#new">fn new</a></h3>
+<pre>pub fn new(key: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Cipher">Cipher</a>, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
+<p>The cipher under a key-generating key of 16 or 32 bytes.</p>
+<h3 id="seal"><a href="#seal">fn seal</a></h3>
+<pre>pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
+<p><code>seal</code> under a key-generating key of 16 or 32 bytes, for a single
+message.</p>
+<h3 id="open"><a href="#open">fn open</a></h3>
+<pre>pub fn open(key: string, nonce: string, sealed: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
+<p><code>open</code> under a key-generating key of 16 or 32 bytes, for a single
+message.</p>
+<h3 id="algorithm"><a href="#algorithm">fn algorithm</a></h3>
+<pre>pub fn algorithm() -&gt; <a href="crypto.aead.html#Aead">aead.Aead</a></pre>
+<p>AES-256-GCM-SIV in the common shape of the <code>aead</code> package: a 32-byte
+key and a 12-byte nonce.</p>
+<h3 id="algorithm128"><a href="#algorithm128">fn algorithm128</a></h3>
+<pre>pub fn algorithm128() -&gt; <a href="crypto.aead.html#Aead">aead.Aead</a></pre>
+<p>AES-128-GCM-SIV in the common shape of the <code>aead</code> package: a 16-byte
+key and a 12-byte nonce.</p>
+<h2>Types</h2>
+<h3 id="Cipher"><a href="#Cipher">struct Cipher</a></h3>
+<pre>pub struct Cipher {
+    // private fields omitted
+}</pre>
+<p>AES-GCM-SIV under one key-generating key, ready to seal and open:
+what <code>new</code> returns. The keys of each message are derived from it and
+the nonce.</p>
+<h4 id="Cipher.seal"><a href="#Cipher.seal">fn (Cipher) seal</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) seal(nonce: string, plaintext: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
+<p>Encrypts plaintext under a 12-byte nonce, and returns the ciphertext
+followed by the 16-byte tag, which authenticates both the plaintext
+and aad.</p>
+</div>
+<h4 id="Cipher.open"><a href="#Cipher.open">fn (Cipher) open</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) open(nonce: string, sealed: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
+<p>The plaintext of what <code>seal</code> returned, given the same nonce and
+aad. Anything that is not as it was when the message was sealed is
+the error <code>Authentication</code>, and no plaintext is returned: the tag is
+computed over what the ciphertext decrypts to and compared with the
+one given, as the overview says.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

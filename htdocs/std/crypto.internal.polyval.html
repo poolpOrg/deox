@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/internal/polyval · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package polyval</h1>
+<p><code>import &quot;crypto/internal/polyval&quot;</code></p>
+<p>POLYVAL (RFC 8452, 3): the universal hash of AES-GCM-SIV, for
+std/crypto&#39;s packages only. It is GHASH&#39;s sibling, in the field of
+x^128 + x^127 + x^126 + x^121 + 1 with the bits in their natural
+order, little-endian: S_0 = 0 and S_j = dot(S_(j-1) + X_j, H), where
+dot(a, b) = a * b * x^-128, a Montgomery product.</p>
+<pre><code>let mut p = polyval.new(key)           // 16 bytes, the hash key H
+p.absorb(aad)                          // zero-padded to a block
+p.absorb(plaintext)
+p.absorb_block(lengths_lo, lengths_hi)
+let s = p.sum()                        // 16 bytes</code></pre>
+<p>Where the processor multiplies carry-less (PCLMULQDQ on amd64, PMULL
+on arm64), the whole blocks go through those instructions, four to a
+reduction against powers of H (polyval_amd64.dx, polyval_arm64.dx);
+otherwise, and for what is left, through portable code that
+multiplies with ordinary integer multiplications of words whose bits
+are spread out, as std/crypto/aesgcm&#39;s GHASH does. Both take the same
+time whatever the key and the data, and agree to the bit: the product
+of two elements is the same 256 bits either way, reduced by the same
+two steps.</p>
+<p>POLYVAL on the CPU&#39;s carry-less multiplication (PCLMULQDQ), cpu.clmul64:
+four blocks multiplied by H^4, H^3, H^2 and H as dot makes them, their
+products added and reduced once by the two steps of mont, which the
+portable code ends with too, so that the two agree to the bit. dot is
+linear in its first operand, so the four reductions of the portable
+code are one.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#new"><code>pub fn new(key: string) -&gt; Polyval</code></a></li>
+<li><a href="#mont"><code>pub fn mont(t0: u64, t1: u64, t2: u64, t3: u64) -&gt; (u64, u64)</code></a></li>
+<li><a href="#sum"><code>pub fn sum(key: string, data: string) -&gt; string</code></a></li>
+<li><a href="#Polyval"><code>pub struct Polyval { ... }</code></a>
+<ul>
+<li><a href="#Polyval.absorb_block"><code>pub fn (p: mut Polyval) absorb_block(x0: u64, x1: u64)</code></a></li>
+<li><a href="#Polyval.absorb"><code>pub fn (p: mut Polyval) absorb(data: string)</code></a></li>
+<li><a href="#Polyval.sum"><code>pub fn (p: Polyval) sum() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="new"><a href="#new">fn new</a></h3>
+<pre>pub fn new(key: string) -&gt; <a href="#Polyval">Polyval</a></pre>
+<p>A POLYVAL under the 16-byte key H. A key of another length is a
+mistake of the caller&#39;s, in std/crypto.</p>
+<h3 id="mont"><a href="#mont">fn mont</a></h3>
+<pre>pub fn mont(t0: u64, t1: u64, t2: u64, t3: u64) -&gt; (u64, u64)</pre>
+<p>dot&#39;s reduction: the 256-bit product t3:t2:t1:t0, t0 its low word,
+times x^-128 modulo x^128 + x^127 + x^126 + x^121 + 1, as the low
+and the high word of the result. The instructions&#39; kernels end the
+same way.</p>
+<h3 id="sum"><a href="#sum">fn sum</a></h3>
+<pre>pub fn sum(key: string, data: string) -&gt; string</pre>
+<p>POLYVAL of the whole blocks of data under the 16-byte key: data&#39;s
+length is a multiple of 16.</p>
+<h2>Types</h2>
+<h3 id="Polyval"><a href="#Polyval">struct Polyval</a></h3>
+<pre>pub struct Polyval {
+    // private fields omitted
+}</pre>
+<p>A POLYVAL in progress, under one key.</p>
+<h4 id="Polyval.absorb_block"><a href="#Polyval.absorb_block">fn (Polyval) absorb_block</a></h4>
+<div class="method">
+<pre>pub fn (p: mut <a href="#Polyval">Polyval</a>) absorb_block(x0: u64, x1: u64)</pre>
+<p>Folds one block, as two little-endian words, into the state.</p>
+</div>
+<h4 id="Polyval.absorb"><a href="#Polyval.absorb">fn (Polyval) absorb</a></h4>
+<div class="method">
+<pre>pub fn (p: mut <a href="#Polyval">Polyval</a>) absorb(data: string)</pre>
+<p>Folds data into the state, its last block padded with zeros: a call
+is one field of RFC 8452&#39;s input, the additional data or the
+plaintext.</p>
+</div>
+<h4 id="Polyval.sum"><a href="#Polyval.sum">fn (Polyval) sum</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Polyval">Polyval</a>) sum() -&gt; string</pre>
+<p>The state, as 16 bytes.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

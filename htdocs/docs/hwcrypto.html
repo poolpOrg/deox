@@ -784,8 +784,13 @@ secrets, or forms over <code>[16]Secret[u8]</code>. Not needed until then.</li>
 <li><strong>Public intrinsics.</strong> Whether <code>internal/cpu</code> becomes <code>cpu</code> for
 programs outside std, with the same <code>@cpu</code> rules, once its names
 have stood for a while.</li>
-<li><strong>Polyval and AES-GCM-SIV</strong>, ChaCha20 and BLAKE3 are SIMD, not
-instructions of their own: docs/simd.md step 7 has them.</li>
+<li><strong>Polyval and AES-GCM-SIV.</strong> <em>Settled by #483, step 1:</em> POLYVAL is
+std/crypto/internal/polyval, its portable code GHASH's constant-time
+multiplication with POLYVAL's Montgomery reduction, and on the
+carry-less multiplication of step 6 four blocks to a reduction, held
+to the portable code by its paths tests and RFC 8452's vectors.
+AES-GCM-SIV over it is #483's next step. ChaCha20 and BLAKE3 are
+SIMD, not instructions of their own: docs/simd.md step 7 has them.</li>
 </ul>
 </main>
 </div>
