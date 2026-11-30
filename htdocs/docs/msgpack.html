@@ -34,9 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>msgpack.md</b></nav>
 <main>
 <h1 id="messagepack-a-design-sketch"><a href="#messagepack-a-design-sketch">MessagePack: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
-built" are done, and the <em>Done</em> paragraphs of steps 2 and 3 say what
-was built and how it is tested; step 4 is not done. It says what <code>std/encoding/msgpack</code> reads and writes, how its
+<p>Status: built. All four steps of "How it would be
+built" are done, and the <em>Done</em> paragraphs of steps 2 to 4 say what
+was built and how it is tested. It says what <code>std/encoding/msgpack</code> reads and writes, how its
 Value is shaped, how a struct's fields map to a map's keys as Go's
 libraries map them, and what bounds decoding untrusted bytes, before
 any of it is written.</p>
@@ -229,7 +229,15 @@ the bytes themselves.</li>
 </ul>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <ol>
-<li><strong>The sketch:</strong> this document.</li>
+<li>
+<p><strong>The sketch:</strong> this document.</p>
+<p><em>Done.</em> This page, in #491. Where what was built differs from it,
+as the Map's two lists do, or settles one of its open questions,
+as the integer widths are, the <em>Done</em> paragraph of that step says
+so.</p>
+</li>
+</ol>
+<ol>
 <li>
 <p><strong>The dynamic codec:</strong> <code>std/encoding/msgpack</code> with the Value,
 <code>decode</code>, <code>decode_prefix</code> and <code>encode</code>, the limits above, and the
@@ -305,8 +313,17 @@ The test also checks integers that do not fit their field, a str for
 an int, an array for a map, and a struct written as an array, nested
 alone and in a List.</p>
 </li>
-<li><strong>Fuzzing:</strong> the two fuzz targets above, with a corpus of the
-reference bytes.</li>
+<li>
+<p><strong>Fuzzing:</strong> the two fuzz targets above, with a corpus of the
+reference bytes.</p>
+<p><em>Done.</em> <code>fuzz_test.dx</code> has <code>decode_never_panics</code> and
+<code>encode_reads_back</code>. The second checks that a decoded Value encodes
+and decodes back to itself, and that encoding it again gives the
+same bytes. Both start from a corpus of the eight reference files
+and a map with a bin and a timestamp, under testdata/fuzz, marked
+binary in its own .gitattributes. A run of each,
+1.3 and 2.7 million inputs, found nothing.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
