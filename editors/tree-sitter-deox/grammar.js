@@ -61,6 +61,12 @@ function members($, rule) {
   );
 }
 
+// A loop's attributes, @bound(n) (SYNTAX §16): each on the loop's line
+// or on a line of its own above it.
+function loopAttributes($) {
+  return repeat(seq(field('attribute', $.attribute), optional('\n')));
+}
+
 // Statements up to a closing brace or the next select case.
 function statements($) {
   return seq(
@@ -99,6 +105,9 @@ module.exports = grammar({
     // At a script's top level `fn (` opens a method, or a closure that
     // is a statement of its own.
     [$.parameter, $.closure_parameter],
+    // At a script's top level an attribute is the file's, or a loop's,
+    // `@bound(n)`, which the next line decides.
+    [$.source_file, $.for_statement, $.while_statement, $.loop_statement, $.labeled_statement],
   ],
 
   rules: {
@@ -526,7 +535,10 @@ module.exports = grammar({
       field('value', $._expression),
     ),
 
+    // A loop's attributes, @bound(n), before it on its line or on
+    // lines of their own, and before its label when it has one.
     for_statement: $ => seq(
+      loopAttributes($),
       'for',
       field('pattern', $._pattern),
       'in',
@@ -535,15 +547,17 @@ module.exports = grammar({
     ),
 
     while_statement: $ => seq(
+      loopAttributes($),
       'while',
       field('condition', choice($._expression, $.let_condition)),
       field('body', $.block),
     ),
 
-    loop_statement: $ => seq('loop', field('body', $.block)),
+    loop_statement: $ => seq(loopAttributes($), 'loop', field('body', $.block)),
 
     // A label stands above its loop.
     labeled_statement: $ => seq(
+      loopAttributes($),
       field('label', alias($.identifier, $.label)),
       ':',
       choice($.for_statement, $.while_statement, $.loop_statement),

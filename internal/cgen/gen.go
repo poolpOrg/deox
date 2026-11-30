@@ -2304,7 +2304,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.endOfValueFn(sig)
 	}
 	g.fn = nil
-	if mask := g.fxMask(inst.fn); fs.noPanic || mask != 0 {
+	if mask := g.fxMask(inst.fn); fs.noPanic || mask != 0 || g.fxBounded(inst.fn) {
 		// A body behind an entry: for the check of a @nopanic chain's
 		// stack (nopanic.go), for the sanitizer's push of the effects
 		// (effects.go), or both.

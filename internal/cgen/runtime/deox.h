@@ -68,12 +68,17 @@ void dx_memprof_free(void *p);
  * effects pushes them with its name on the task's stack of effects, and
  * what the runtime does that breaks one of the effects there aborts,
  * naming the innermost function that declared it. The bits are the
- * checker's: 1 @noblock, 2 @noalloc, 4 @nopanic, 8 @realtime. */
+ * checker's: 1 @noblock, 2 @noalloc, 4 @nopanic, 8 @realtime. A loop
+ * under @bound(n) counts its rounds and calls dx_fx_bound past n; the
+ * entry of a function under @bound(n) calls dx_fx_depth, which counts
+ * its frames on the stack of effects. */
 #ifdef DX_EFFECTS
 void dx_fx_enter(unsigned mask, const char *name);
 void dx_fx_leave(void);
 void dx_fx_check(unsigned eff, const char *what);
 void dx_fx_panicking(void);
+void dx_fx_bound(const char *loop, unsigned long long n);
+void dx_fx_depth(const char *name, unsigned long long n);
 #define DX_FX_ENTER(mask, name) dx_fx_enter((mask), (name))
 #define DX_FX_LEAVE() dx_fx_leave()
 #define DX_FX_CHECK(eff, what) dx_fx_check((eff), (what))

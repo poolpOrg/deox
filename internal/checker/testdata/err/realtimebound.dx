@@ -1,0 +1,103 @@
+// Bounded time under @realtime (docs/effects.md, SPEC §6.1): a loop that
+// nothing bounds and a recursion are refused in what a @realtime
+// function reaches; @bound(n) is the way out, n a constant size above 0.
+struct Countdown { left: u8 }
+
+@realtime
+fn (c: mut Countdown) next() -> Option[u8] {
+    if c.left == 0 { return None }
+    c.left = u8.wrapping_sub(c.left, 1)
+    return Some(c.left)
+}
+
+@realtime
+fn spins(x: f32) -> f32 {
+    let mut y = x
+    while y > 1.0 {                                 // ERROR "spins is @realtime, but it loops while a condition holds, which bounds nothing; bound its rounds with @bound(n), or loop over a range, or remove @realtime"
+        y = y * 0.5
+    }
+    return y
+}
+
+@realtime
+fn waits(x: f32) -> f32 {
+    let mut y = x
+    loop {                                          // ERROR "waits is @realtime, but it loops until a break, which bounds nothing"
+        if y < 1.0 { break }
+        y = y * 0.5
+    }
+    return y
+}
+
+@realtime
+fn drains(c: mut Countdown) -> u8 {
+    let mut last: u8 = 0
+    for v in c { last = v }                         // ERROR "drains is @realtime, but it loops over an iterator, which may not end; bound its rounds with @bound(n), or loop over a range or a collection"
+    return last
+}
+
+@realtime
+fn pulls(c: mut Countdown) -> u8 {
+    let mut last: u8 = 0
+    while let Some(v) = c.next() { last = v }       // ERROR "pulls is @realtime, but it loops while a pattern matches, which bounds nothing"
+    return last
+}
+
+// A loop in a function it calls, without the attribute, is in its
+// reach: the error is at the loop, and names the chain.
+fn halve(x: f32) -> f32 {
+    let mut y = x
+    while y > 1.0 { y = y * 0.5 }                   // ERROR "calls_halve is @realtime, but it calls halve (line 56), which loops while a condition holds, which bounds nothing"
+    return y
+}
+
+@realtime
+fn calls_halve(x: f32) -> f32 {
+    return halve(x)
+}
+
+// A function that calls itself needs @bound; two that call each other
+// are refused with it.
+@realtime
+fn deep(n: u8) -> u8 {
+    if n == 0 { return 0 }
+    return deep(n >> 1)                             // ERROR "deep is @realtime, but it calls itself, and recursion needs a stack check, which can panic; bound its depth with @bound(n), or write the recursion as a loop, or remove @realtime"
+}
+
+@realtime @bound(8)
+fn ping(n: u8) -> u8 {
+    if n == 0 { return 0 }
+    return pong(n >> 1)                             // ERROR "ping is @realtime, but it calls pong, which calls ping back, and recursion needs a stack check, which can panic; write the recursion as a loop, or as one function that calls itself under @bound(n)"
+}
+
+@bound(8)
+fn pong(n: u8) -> u8 {
+    return ping(n)
+}
+
+// @bound's argument.
+let runtime_n: size = 4
+let mut changing: size = 4
+const neg: int = -1
+
+fn bounds(n: size) {
+    let mut i: size = 0
+    @bound(0) while i < n { i += 1 }               // ERROR "@bound(0) bounds nothing: the most rounds the loop runs is a size above 0"
+    @bound(n) while i < n { i += 1 }               // ERROR "@bound takes the most rounds the loop runs as a constant, known when the program is built"
+    @bound(changing) while i < n { i += 1 }        // ERROR "@bound takes the most rounds the loop runs as a constant"
+    @bound(neg) while i < n { i += 1 }             // ERROR "@bound takes a size, and this has type int"
+    @bound(1.5) while i < n { i += 1 }             // ERROR "@bound takes a size, and this has type untyped float"
+    @bound while i < n { i += 1 }                  // ERROR "@bound takes one argument, the most rounds the loop runs, a constant size above 0: @bound(64)"
+    @bound(4) @bound(4) while i < n { i += 1 }     // ERROR "@bound is written twice; remove one"
+    @inline while i < n { i += 1 }                 // ERROR "@inline does not go before a loop; @bound(n) is the attribute a loop takes"
+    @soon while i < n { i += 1 }                   // ERROR "unknown attribute @soon; a loop takes @bound(n), the most rounds it runs"
+    @bound(runtime_n) while i < n { i += 1 }
+}
+
+@bound(4)                                           // ERROR "@bound belongs before a function or a loop, not before a struct; remove it"
+struct Wrong { x: int }
+
+fn main() {}
+
+@bound(4)                                           // ERROR "@bound(n) bounds how deep a function calls itself, and abs has no body here; remove it"
+extern "c" fn abs(x: i32) -> i32

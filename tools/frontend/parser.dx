@@ -1238,7 +1238,27 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
         return Ok(Stmt.ContinueStmt(ContinueStmt{ at: pos, label: label }))
     }
     if k == Kind.If { return Ok(Stmt.IfStmt(p.parse_if()?)) }
-    if k == Kind.For || k == Kind.While || k == Kind.Loop { return p.parse_loop("", Pos{ line: 0, col: 0, offset: 0 }) }
+    if k == Kind.For || k == Kind.While || k == Kind.Loop { return p.parse_loop("", Pos{ line: 0, col: 0, offset: 0 }, List[Attr]()) }
+    if k == Kind.At {
+        // Attributes before a loop, `@bound(64) while ...`, on its line
+        // or the ones above, and before its label when it has one.
+        let attrs = p.parse_attrs()?
+        p.skip_newlines()
+        let mut label = ""
+        let mut label_at = Pos{ line: 0, col: 0, offset: 0 }
+        if p.is(Kind.Ident) && p.peek(1).kind == Kind.Colon {
+            label = p.tok.lit.copy()
+            label_at = p.tok.pos
+            p.next()
+            p.next()
+            p.skip_newlines()
+        }
+        if !p.is(Kind.For) && !p.is(Kind.While) && !p.is(Kind.Loop) {
+            p.error(pos, "an attribute in a function's body goes before a loop: @bound(n) bounds its rounds")
+            return bail()
+        }
+        return p.parse_loop(label, label_at, attrs)
+    }
     if k == Kind.Defer || k == Kind.Errdefer {
         p.next()
         return Ok(Stmt.DeferStmt(DeferStmt{ at: pos, on_err: k == Kind.Errdefer, stmt: some_stmt(p.parse_stmt()?) }))
@@ -1269,7 +1289,7 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
             p.error_expected("loop after label")
             return bail()
         }
-        return p.parse_loop(label, label_at)
+        return p.parse_loop(label, label_at, List[Attr]())
     }
     // An expression, an assignment or a send.
     let x = p.parse_expr()?
@@ -1317,12 +1337,13 @@ fn (p: mut Parser) parse_if() -> Result[IfStmt, Bail] {
     return Ok(s)
 }
 
-fn (p: mut Parser) parse_loop(label: string, label_at: Pos) -> Result[Stmt, Bail] {
+fn (p: mut Parser) parse_loop(label: string, label_at: Pos, attrs: own List[Attr]) -> Result[Stmt, Bail] {
     let pos = p.tok.pos
     if p.is(Kind.For) {
         p.next()
         let mut s = ForStmt.empty()
         s.at = pos
+        s.attrs = attrs
         s.label = label.copy()
         s.label_at = label_at
         s.pattern = some_pat(p.parse_pattern()?)
@@ -1335,6 +1356,7 @@ fn (p: mut Parser) parse_loop(label: string, label_at: Pos) -> Result[Stmt, Bail
         p.next()
         let mut s = WhileStmt.empty()
         s.at = pos
+        s.attrs = attrs
         s.label = label.copy()
         s.label_at = label_at
         if p.got(Kind.Let) {
@@ -1348,7 +1370,7 @@ fn (p: mut Parser) parse_loop(label: string, label_at: Pos) -> Result[Stmt, Bail
         return Ok(Stmt.WhileStmt(s))
     }
     discard p.expect(Kind.Loop)?
-    return Ok(Stmt.LoopStmt(LoopStmt{ at: pos, label: label.copy(), label_at: label_at, body: some_block(p.parse_block()?) }))
+    return Ok(Stmt.LoopStmt(LoopStmt{ at: pos, attrs: attrs, label: label.copy(), label_at: label_at, body: some_block(p.parse_block()?) }))
 }
 
 fn (p: mut Parser) parse_with() -> Result[WithStmt, Bail] {
