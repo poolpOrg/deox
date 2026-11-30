@@ -18,7 +18,9 @@ import (
 // the wrong thread. The second has a race, two tasks bumping one word
 // of C memory, and it is reported, between the two tasks. A third
 // takes two sync.Mutexes in both orders, which the sanitizer reports
-// as a deadlock in waiting. Last, the tests of std/sync run under it
+// as a deadlock in waiting. A fourth makes foreign calls long enough
+// for the monitor to hand their procs to other threads, and must run
+// with nothing reported. Last, the tests of std/sync run under it
 // and pass with nothing reported. All of it under either backend: the
 // LLVM backend's own code is instrumented as the C backend's is (#501).
 func TestThreadSanitizerSeesTasks(t *testing.T) {
@@ -60,6 +62,7 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 		return bin
 	}
 	quiet, racy, order := build("quiet", tsanQuietProgram), build("racy", tsanRacyProgram), build("order", tsanLockOrderProgram)
+	handoff := build("handoff", tsanHandoffProgram)
 	for i := 0; i < 3; i++ {
 		out, err := exec.Command(quiet).CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
@@ -67,6 +70,18 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 		}
 		if !strings.Contains(string(out), "23900 9940050000") {
 			t.Fatalf("a program without a race printed:\n%s", out)
+		}
+	}
+	// Foreign calls that last: the monitor gives their procs to other
+	// threads, whose own calls count on from the number left. Before,
+	// a thread read that count again after leaving it, a race with the
+	// proc's next holder.
+	for i := 0; i < 5; i++ {
+		cmd := exec.Command(handoff)
+		cmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "4800") {
+			t.Fatalf("procs handed on from foreign calls, run %d: %v\n%s", i+1, err, out)
 		}
 	}
 	out, err := exec.Command(racy).CombinedOutput()
@@ -155,6 +170,28 @@ fn main() {
     discard <-done
     discard <-done
     print("done")
+}
+`
+
+const tsanHandoffProgram = `import "ffi"
+
+extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
+
+fn caller(n: int, done: own chan int) {
+    let mut calls = 0
+    for _ in 0..n {
+        unsafe { discard usleep(500 as ffi.c_uint) }
+        calls += 1
+    }
+    done <- calls
+}
+
+fn main() {
+    let done = chan int(16)
+    for _ in 0..16 { spawn caller(300, done.copy()) }
+    let mut calls = 0
+    for _ in 0..16 { calls += <-done or 0 }
+    print(f"{calls}")
 }
 `
 
