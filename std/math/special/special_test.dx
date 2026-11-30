@@ -1,0 +1,160 @@
+// Every function against mpmath, in ulps.
+//
+// testdata/special.txt is what scripts/special_vectors.py writes:
+// arguments and mpmath's value at 50 digits, rounded to the nearest
+// double. An error is |got − want| in ulps of the value, or of a floor
+// where the value goes through zero and a relative error means
+// nothing: 1 for log Γ and ψ, and the envelope √(2/(πx)) for J and Y
+// where they oscillate, past their order. The largest error of each
+// function is held to its bound in `bounds`, which is the table of
+// docs/special.md.
+
+import "math"
+import "strings"
+
+@embed("testdata/special.txt") let vectors: string
+
+fn number(s: string) -> f64 {
+    match strings.parse_float(s) {
+        Some(x) => return x
+        None    => panic(f"not a number: {s}")
+    }
+}
+
+// The distance from |v| to the next double up.
+fn ulp(v: f64) -> f64 {
+    let a = math.abs(v)
+    return f64.from_bits(f64.to_bits(a) + 1) - a
+}
+
+fn eval(name: string, a: []f64) -> f64 {
+    if name == "gamma" { return gamma(a[0]) }
+    if name == "lgamma" { return lgamma(a[0]) }
+    if name == "digamma" { return digamma(a[0]) }
+    if name == "beta" { return beta(a[0], a[1]) }
+    if name == "lbeta" { return lbeta(a[0], a[1]) }
+    if name == "erf" { return erf(a[0]) }
+    if name == "erfc" { return erfc(a[0]) }
+    if name == "erfinv" { return erfinv(a[0]) }
+    if name == "erfcinv" { return erfcinv(a[0]) }
+    if name == "bessel_j" { return bessel_j(a[0] as int, a[1]) }
+    if name == "bessel_y" { return bessel_y(a[0] as int, a[1]) }
+    if name == "bessel_i" { return bessel_i(a[0] as int, a[1]) }
+    if name == "bessel_i_scaled" { return bessel_i_scaled(a[0] as int, a[1]) }
+    if name == "bessel_k" { return bessel_k(a[0] as int, a[1]) }
+    if name == "bessel_k_scaled" { return bessel_k_scaled(a[0] as int, a[1]) }
+    if name == "gamma_p" { return gamma_p(a[0], a[1]) }
+    if name == "gamma_q" { return gamma_q(a[0], a[1]) }
+    if name == "gamma_p_inv" { return gamma_p_inv(a[0], a[1]) }
+    if name == "gamma_q_inv" { return gamma_q_inv(a[0], a[1]) }
+    if name == "beta_inc" { return beta_inc(a[0], a[1], a[2]) }
+    if name == "beta_inc_c" { return beta_inc_c(a[0], a[1], a[2]) }
+    if name == "beta_inc_inv" { return beta_inc_inv(a[0], a[1], a[2]) }
+    panic(f"no function {name}")
+}
+
+fn floor_of(name: string, a: []f64) -> f64 {
+    if name == "lgamma" || name == "digamma" { return 1.0 }
+    if (name == "bessel_j" || name == "bessel_y") && a[1] > a[0] {
+        return math.sqrt(2.0 / (math.pi * a[1]))
+    }
+    return 0.0
+}
+
+// The functions whose value is e^E with |E| up to 700, computed as such:
+// E's own rounding is |E|·ε, so their error is measured in ulps per
+// unit of |log value|, and a value of 1e−100 may be off by 230 times
+// the bound.
+fn per_log(name: string) -> bool {
+    for n in [
+        "beta",
+        "gamma_p",
+        "gamma_q",
+        "gamma_p_inv",
+        "gamma_q_inv",
+        "beta_inc",
+        "beta_inc_c",
+        "beta_inc_inv",
+    ] {
+        if name == n { return true }
+    }
+    return false
+}
+
+// The bounds in ulps, by function: docs/special.md's table, the
+// largest error measured here with room for another C library's exp,
+// log and pow.
+fn bound(name: string) -> f64 {
+    let table = [
+        ("gamma", 4.0), ("lgamma", 2.0), ("digamma", 8.0), ("beta", 5.0), ("lbeta", 4.0),
+        ("erf", 2.0), ("erfc", 4.0), ("erfinv", 3.0), ("erfcinv", 1.0),
+        ("bessel_j", 24.0), ("bessel_y", 20.0), ("bessel_i", 20.0), ("bessel_i_scaled", 20.0),
+        ("bessel_k", 14.0), ("bessel_k_scaled", 14.0),
+        ("gamma_p", 12.0), ("gamma_q", 24.0), ("gamma_p_inv", 1.0), ("gamma_q_inv", 1.0),
+        ("beta_inc", 80.0), ("beta_inc_c", 60.0), ("beta_inc_inv", 18.0),
+    ]
+    for (n, b) in table {
+        if n == name { return b }
+    }
+    panic(f"no bound for {name}")
+}
+
+// What <math.h> would return outside each domain, and the exact values.
+@test fn edges() {
+    assert(gamma(0.0) == math.inf() && gamma(-0.0) == -math.inf() && math.is_nan(gamma(-3.0)) && math.is_nan(gamma(-math.inf())), "Γ's poles")
+    assert(gamma(1.0) == 1.0 && gamma(5.0) == 24.0 && gamma(0.5) == math.sqrt(math.pi) && gamma(172.0) == math.inf(), "Γ's exact values, and overflow")
+    assert(lgamma(1.0) == 0.0 && lgamma(2.0) == 0.0 && lgamma(0.0) == math.inf() && lgamma(-2.0) == math.inf(), "log Γ's zeros and poles")
+    assert(lgamma_sign(-0.5) == -1.0 && lgamma_sign(-1.5) == 1.0 && lgamma_sign(3.0) == 1.0, "Γ's sign")
+    assert(math.is_nan(digamma(0.0)) && math.is_nan(digamma(-2.0)) && math.abs(digamma(1.0) + 0.5772156649015329) < 1.0e-16, "ψ's poles, and ψ(1) = −γ")
+    assert(math.is_nan(beta(-1.0, 2.0)) && beta(1.0, 1.0) == 1.0 && lbeta(1.0, 1.0) == 0.0, "B")
+    assert(erf(0.0) == 0.0 && erf(-0.0) == -0.0 && erf(math.inf()) == 1.0 && erf(-math.inf()) == -1.0 && erfc(-math.inf()) == 2.0 && erfc(math.inf()) == 0.0, "erf at 0 and ±∞")
+    assert(erfinv(1.0) == math.inf() && erfinv(-1.0) == -math.inf() && math.is_nan(erfinv(1.5)) && erfinv(0.0) == 0.0, "erfinv")
+    assert(erfcinv(0.0) == math.inf() && erfcinv(2.0) == -math.inf() && erfcinv(1.0) == 0.0 && math.is_nan(erfcinv(-0.1)), "erfcinv")
+    assert(bessel_j(0, 0.0) == 1.0 && bessel_j(3, 0.0) == 0.0 && bessel_y(0, 0.0) == -math.inf() && math.is_nan(bessel_y(1, -1.0)), "J and Y at 0")
+    assert(bessel_j(-3, 2.0) == -bessel_j(3, 2.0) && bessel_j(3, -2.0) == -bessel_j(3, 2.0) && bessel_j(2, -2.0) == bessel_j(2, 2.0), "J's symmetries")
+    assert(bessel_i(0, 0.0) == 1.0 && bessel_i(2, 0.0) == 0.0 && bessel_k(0, 0.0) == math.inf() && math.is_nan(bessel_k(0, -1.0)), "I and K at 0")
+    assert(gamma_p(1.0, 0.0) == 0.0 && gamma_q(1.0, 0.0) == 1.0 && gamma_p(2.0, math.inf()) == 1.0 && math.is_nan(gamma_p(-1.0, 1.0)) && math.is_nan(gamma_p(1.0, -1.0)), "P and Q at the ends")
+    assert(math.abs(gamma_p(1.0, 2.0) - (1.0 - math.exp(-2.0))) < 1.0e-16, "P(1, x) = 1 − e^(−x)")
+    assert(gamma_p_inv(2.0, 0.0) == 0.0 && gamma_p_inv(2.0, 1.0) == math.inf() && gamma_q_inv(2.0, 1.0) == 0.0, "the inverse at the ends")
+    assert(beta_inc(1.0, 1.0, 0.3) == 0.3 && beta_inc(2.0, 3.0, 0.0) == 0.0 && beta_inc(2.0, 3.0, 1.0) == 1.0 && math.is_nan(beta_inc(2.0, 3.0, 1.5)), "I at the ends, and I_x(1, 1) = x")
+    assert(beta_inc_inv(2.0, 3.0, 0.0) == 0.0 && beta_inc_inv(2.0, 3.0, 1.0) == 1.0 && math.abs(beta_inc_inv(1.0, 1.0, 0.25) - 0.25) < 1.0e-16, "the inverse of I")
+}
+
+@test fn against_mpmath() {
+    let mut names = List[string]()
+    let mut worst = Map[string, f64]()
+    let mut where = Map[string, string]()
+    let mut count = Map[string, int]()
+    for line in strings.lines(vectors) {
+        if line == "" || strings.starts_with(line, "#") { continue }
+        let words = strings.split(line, " ")
+        let name = words[0].copy()
+        let mut args = List[f64]()
+        for i in 1..words.len() - 1 { args.push(number(words[i])) }
+        let want = number(words[words.len() - 1])
+        let got = eval(name, args[..])
+        let scale = math.fmax(math.abs(want), floor_of(name, args[..]))
+        let mut err = if math.is_nan(got) { math.inf() } else { math.abs(got - want) / ulp(scale) }
+        if per_log(name) { err /= math.fmax(1.0, math.abs(math.log(math.abs(want)))) }
+        match worst.get(name) {
+            Some(w) => {
+                if err > w {
+                    worst.insert(name.copy(), err)
+                    where.insert(name.copy(), line.copy())
+                }
+            }
+            None    => {
+                names.push(name.copy())
+                worst.insert(name.copy(), err)
+                where.insert(name.copy(), line.copy())
+            }
+        }
+        count.insert(name.copy(), (count.get(name) or 0) + 1)
+    }
+    for n in names {
+        let w = worst.get(n) or 0.0
+        let at = where.get(n) or ""
+        print(f"{n}: {count.get(n) or 0} points, worst {w:.3} ulps at {at}")
+        assert(w <= bound(n), f"{n}: {w} ulps over the bound {bound(n)}")
+    }
+}

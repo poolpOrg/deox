@@ -1,0 +1,292 @@
+// The Bessel functions J, Y, I and K of integer order.
+//
+// Orders 0 and 1 are expansions: to 5 for J and Y, in x², with J's
+// first zero divided out and Y's logarithm taken out; past 5, Hankel's
+// form √(2/(πx))·(P·cos χ − Q·sin χ), whose amplitudes P and Q are
+// expansions in 25/x² and whose phase χ = x − (2n + 1)π/4 is taken from
+// sin x and cos x as fdlibm takes it, without subtracting π/4. I0 and
+// I1 are their series to 15 and an expansion of e^(−x)·√x·I past it;
+// K0 and K1 an expansion with the logarithm taken out to 2 and one of
+// e^x·√x·K past it. Higher orders are recurrences: forward for Y and K,
+// forward for J while the order is below x and Miller's backward
+// recurrence above, and backward for I.
+
+import "math"
+
+// sin(χ) and cos(χ) times √2, χ = x − π/4 for order 0 and x − 3π/4 for
+// order 1, from sin x and cos x; the one of the two that cancels is
+// cos 2x over the other, since their product is ∓cos 2x.
+fn phase(x: f64, order: int) -> (f64, f64) {
+    let s = math.sin(x)
+    let c = math.cos(x)
+    if order == 0 {
+        // cos χ·√2 = s + c, sin χ·√2 = s − c, their product −cos 2x.
+        let mut cc = s + c
+        let mut ss = s - c
+        if x < 8.0e307 {
+            let z = -math.cos(x + x)
+            if s * c < 0.0 { cc = z / ss } else { ss = z / cc }
+        }
+        return (cc, ss)
+    }
+    // cos χ·√2 = s − c, sin χ·√2 = −s − c, their product cos 2x.
+    let mut cc = s - c
+    let mut ss = -s - c
+    if x < 8.0e307 {
+        let z = math.cos(x + x)
+        if s * c > 0.0 { cc = z / ss } else { ss = z / cc }
+    }
+    return (cc, ss)
+}
+
+// J and Y of order 0 or 1 past 5, from Hankel's form.
+fn hankel(x: f64, order: int) -> (f64, f64) {
+    let t = 2.0 * (25.0 / (x * x)) - 1.0
+    let p = if order == 0 { cheb(p0_large_c[..], t) } else { cheb(p1_large_c[..], t) }
+    let q = (if order == 0 { cheb(q0_large_c[..], t) } else { cheb(q1_large_c[..], t) }) / x
+    let (cc, ss) = phase(x, order)
+    let a = inv_sqrt_pi / math.sqrt(x)
+    return (a * (p * cc - q * ss), a * (p * ss + q * cc))
+}
+
+fn j0(x: f64) -> f64 {
+    let a = math.abs(x)
+    if a <= 5.0 {
+        let z = a * a
+        return ((a - j01_hi) - j01_lo) * (a + j01_hi) * cheb(j0_small_c[..], to_unit(z, 0.0, 25.0))
+    }
+    if math.is_inf(a) { return 0.0 }
+    let (j, _) = hankel(a, 0)
+    return j
+}
+
+fn j1(x: f64) -> f64 {
+    let a = math.abs(x)
+    let r = if a <= 5.0 {
+        let z = a * a
+        a * ((a - j11_hi) - j11_lo) * (a + j11_hi) * cheb(j1_small_c[..], to_unit(z, 0.0, 25.0))
+    } else if math.is_inf(a) {
+        0.0
+    } else {
+        let (j, _) = hankel(a, 1)
+        j
+    }
+    return if x < 0.0 { -r } else { r }
+}
+
+fn y0(x: f64) -> f64 {
+    if x <= 5.0 {
+        return cheb(y0_small_c[..], to_unit(x * x, 0.0, 25.0)) + two_over_pi * math.log(x) * j0(x)
+    }
+    if math.is_inf(x) { return 0.0 }
+    let (_, y) = hankel(x, 0)
+    return y
+}
+
+fn y1(x: f64) -> f64 {
+    if x <= 5.0 {
+        return x * cheb(y1_small_c[..], to_unit(x * x, 0.0, 25.0)) + two_over_pi * (math.log(x) * j1(x) - 1.0 / x)
+    }
+    if math.is_inf(x) { return 0.0 }
+    let (_, y) = hankel(x, 1)
+    return y
+}
+
+/// Jn(x), the Bessel function of the first kind of integer order n.
+pub fn bessel_j(n: int, x: f64) -> f64 {
+    if math.is_nan(x) { return x }
+    if n < 0 {
+        let r = bessel_j(-n, x)
+        return if n % 2 != 0 { -r } else { r }
+    }
+    if x < 0.0 {
+        let r = bessel_j(n, -x)
+        return if n % 2 != 0 { -r } else { r }
+    }
+    if n == 0 { return j0(x) }
+    if n == 1 { return j1(x) }
+    if x == 0.0 { return 0.0 }
+    if math.is_inf(x) { return 0.0 }
+    if (n as f64) < x {
+        // Forward, J(k + 1) = (2k/x)·J(k) − J(k − 1), which is stable
+        // while k < x.
+        let mut a = j0(x)
+        let mut b = j1(x)
+        for k in 1..n {
+            let c = (2.0 * k as f64 / x) * b - a
+            a = b
+            b = c
+        }
+        return b
+    }
+    // Miller's backward recurrence from far above n and x, normalised by
+    // J0 + 2·(J2 + J4 + ...) = 1.
+    let top = math.fmax(n as f64, x)
+    let mut m = (top + 16.0 + math.sqrt(160.0 * top)) as int
+    if m % 2 == 1 { m += 1 }
+    let mut above = 0.0
+    let mut here = 1.0
+    let mut sum = 0.0
+    let mut answer = 0.0
+    let mut k = m
+    while k > 0 {
+        let below = (2.0 * k as f64 / x) * here - above
+        above = here
+        here = below
+        // here is J(k − 1), above J(k).
+        if math.abs(here) > 1.0e250 {
+            here *= 1.0e-250
+            above *= 1.0e-250
+            answer *= 1.0e-250
+            sum *= 1.0e-250
+        }
+        if (k - 1) % 2 == 0 && k - 1 > 0 { sum += here }
+        if k - 1 == n { answer = here }
+        k -= 1
+    }
+    sum = 2.0 * sum + here
+    return answer / sum
+}
+
+/// Yn(x), the Bessel function of the second kind of integer order n:
+/// NaN for x < 0, −∞ at 0.
+pub fn bessel_y(n: int, x: f64) -> f64 {
+    if math.is_nan(x) || x < 0.0 { return math.nan() }
+    if n < 0 {
+        let r = bessel_y(-n, x)
+        return if n % 2 != 0 { -r } else { r }
+    }
+    if x == 0.0 { return -math.inf() }
+    if n == 0 { return y0(x) }
+    if n == 1 { return y1(x) }
+    let mut a = y0(x)
+    let mut b = y1(x)
+    for k in 1..n {
+        if math.is_inf(b) { return b }
+        let c = (2.0 * k as f64 / x) * b - a
+        a = b
+        b = c
+    }
+    return b
+}
+
+// I0 and I1 scaled by e^(−|x|), and their power series to 15.
+fn i0_scaled(x: f64) -> f64 {
+    let a = math.abs(x)
+    if a <= 15.0 { return i_series(0, a) * math.exp(-a) }
+    return cheb(i0_large_c[..], 2.0 * (15.0 / a) - 1.0) / math.sqrt(a)
+}
+
+fn i1_scaled(x: f64) -> f64 {
+    let a = math.abs(x)
+    let r = if a <= 15.0 {
+        i_series(1, a) * math.exp(-a)
+    } else {
+        cheb(i1_large_c[..], 2.0 * (15.0 / a) - 1.0) / math.sqrt(a)
+    }
+    return if x < 0.0 { -r } else { r }
+}
+
+// Σ (x/2)^(2k + n) / (k!·(k + n)!), for n of 0 or 1: every term
+// positive, so the sum is as accurate as its terms.
+fn i_series(n: int, x: f64) -> f64 {
+    let q = x * x / 4.0
+    let mut term = if n == 0 { 1.0 } else { x / 2.0 }
+    let mut s = term
+    let mut k = 1
+    while k < 500 {
+        term *= q / (k as f64 * (k + n) as f64)
+        s += term
+        if term <= eps * 0.5 * s { break }
+        k += 1
+    }
+    return s
+}
+
+/// e^(−|x|)·In(x), which does not overflow.
+pub fn bessel_i_scaled(n: int, x: f64) -> f64 {
+    if math.is_nan(x) { return x }
+    let m = if n < 0 { -n } else { n }
+    if m == 0 { return i0_scaled(x) }
+    if m == 1 { return i1_scaled(x) }
+    if x == 0.0 { return 0.0 }
+    let a = math.abs(x)
+    if math.is_inf(a) { return 0.0 }
+    // Backward from far above, I(k − 1) = (2k/x)·I(k) + I(k + 1),
+    // normalised by I0.
+    let top = math.fmax(m as f64, a)
+    let mut k = (top + 16.0 + math.sqrt(160.0 * top)) as int
+    let mut above = 0.0
+    let mut here = 1.0
+    let mut answer = 0.0
+    while k > 0 {
+        let below = (2.0 * k as f64 / a) * here + above
+        above = here
+        here = below
+        if here > 1.0e250 {
+            here *= 1.0e-250
+            above *= 1.0e-250
+            answer *= 1.0e-250
+        }
+        if k - 1 == m { answer = here }
+        k -= 1
+    }
+    let r = answer / here * i0_scaled(a)
+    return if x < 0.0 && m % 2 == 1 { -r } else { r }
+}
+
+/// In(x), the modified Bessel function of the first kind of integer
+/// order n.
+pub fn bessel_i(n: int, x: f64) -> f64 {
+    if math.is_nan(x) { return x }
+    let a = math.abs(x)
+    let s = bessel_i_scaled(n, x)
+    if a < 700.0 { return s * math.exp(a) }
+    let h = math.exp(a / 2.0)
+    return s * h * h
+}
+
+fn k0_scaled(x: f64) -> f64 {
+    if x <= 2.0 {
+        let k = cheb(k0_small_c[..], to_unit(x * x, 0.0, 4.0)) - math.log(x / 2.0) * i_series(0, x)
+        return k * math.exp(x)
+    }
+    return cheb(k0_large_c[..], 2.0 * (2.0 / x) - 1.0) / math.sqrt(x)
+}
+
+fn k1_scaled(x: f64) -> f64 {
+    if x <= 2.0 {
+        let k = (cheb(k1_small_c[..], to_unit(x * x, 0.0, 4.0)) + x * math.log(x / 2.0) * i_series(1, x)) / x
+        return k * math.exp(x)
+    }
+    return cheb(k1_large_c[..], 2.0 * (2.0 / x) - 1.0) / math.sqrt(x)
+}
+
+/// e^x·Kn(x), which does not underflow: NaN for x < 0, +∞ at 0.
+pub fn bessel_k_scaled(n: int, x: f64) -> f64 {
+    if math.is_nan(x) || x < 0.0 { return math.nan() }
+    if x == 0.0 { return math.inf() }
+    if math.is_inf(x) { return 0.0 }
+    let m = if n < 0 { -n } else { n }
+    let mut a = k0_scaled(x)
+    if m == 0 { return a }
+    let mut b = k1_scaled(x)
+    // Forward, K(k + 1) = (2k/x)·K(k) + K(k − 1), which is stable.
+    for k in 1..m {
+        if math.is_inf(b) { return b }
+        let c = (2.0 * k as f64 / x) * b + a
+        a = b
+        b = c
+    }
+    return b
+}
+
+/// Kn(x), the modified Bessel function of the second kind of integer
+/// order n: NaN for x < 0, +∞ at 0.
+pub fn bessel_k(n: int, x: f64) -> f64 {
+    let s = bessel_k_scaled(n, x)
+    if math.is_nan(s) || math.is_inf(s) { return s }
+    if x < 700.0 { return s * math.exp(-x) }
+    let h = math.exp(-x / 2.0)
+    return s * h * h
+}
