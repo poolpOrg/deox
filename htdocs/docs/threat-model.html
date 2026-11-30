@@ -77,11 +77,11 @@ the promises are libcrypto's; the package is the glue, and the glue is
 responsible for what crosses it: freeing each handle once, never
 reading past a buffer libcrypto filled, clearing libcrypto's error
 queue, and refusing what libcrypto would read leniently.</p>
-<p>In the language: <code>aes</code>, <code>aesgcm</code>, <code>aeskw</code>, <code>argon2</code>, <code>bcrypt</code>, <code>blake2</code>,
-<code>blake3</code>, <code>chacha20</code>, <code>chacha20poly1305</code>, <code>curve25519</code>, <code>ed25519</code>,
-<code>hkdf</code>, <code>hmac</code>, <code>md5</code>, <code>mldsa</code>, <code>mlkem</code>, <code>password</code>, <code>pbkdf2</code>,
-<code>poly1305</code>, <code>scrypt</code>, <code>sha1</code>, <code>sha256</code>, <code>sha3</code>, <code>sha512</code>, <code>subtle</code> and
-<code>x25519</code>. <code>aead</code> is the interface the AEADs share. <code>rand</code> reads the
+<p>In the language: <code>aes</code>, <code>aesgcm</code>, <code>aesgcmsiv</code>, <code>aeskw</code>, <code>argon2</code>,
+<code>bcrypt</code>, <code>blake2</code>, <code>blake3</code>, <code>chacha20</code>, <code>chacha20poly1305</code>,
+<code>curve25519</code>, <code>ed25519</code>, <code>hkdf</code>, <code>hmac</code>, <code>md5</code>, <code>mldsa</code>, <code>mlkem</code>,
+<code>password</code>, <code>pbkdf2</code>, <code>poly1305</code>, <code>scrypt</code>, <code>sha1</code>, <code>sha256</code>, <code>sha3</code>,
+<code>sha512</code>, <code>subtle</code> and <code>x25519</code>. <code>aead</code> is the interface the AEADs share. <code>rand</code> reads the
 operating system's generator.</p>
 <p>Over libcrypto: <code>pkey</code>, the keys and signatures of every algorithm
 libcrypto has, and over it <code>ecdh</code>, <code>ecdsa</code> and <code>rsa</code>; <code>x509</code>, whose
@@ -109,6 +109,8 @@ fail it.</p>
 <tbody>
 <tr><td><code>crypto/aesgcm</code></td><td><code>open</code></td><td><code>open_refuses_a_forgery_in_the_same_time</code></td></tr>
 <tr><td><code>crypto/aesgcm</code></td><td><code>Cipher.open</code></td><td><code>a_cipher_refuses_a_forgery_in_the_same_time</code></td></tr>
+<tr><td><code>crypto/aesgcmsiv</code></td><td><code>open</code></td><td><code>open_refuses_a_forgery_in_the_same_time</code></td></tr>
+<tr><td><code>crypto/aesgcmsiv</code></td><td><code>Cipher.open</code></td><td><code>a_cipher_refuses_a_forgery_in_the_same_time</code></td></tr>
 <tr><td><code>crypto/aeskw</code></td><td><code>wrap</code></td><td><code>wrap_takes_the_same_time_whatever_the_key</code></td></tr>
 <tr><td><code>crypto/aeskw</code></td><td><code>unwrap</code></td><td><code>unwrap_takes_the_same_time_whatever_the_input</code></td></tr>
 <tr><td><code>crypto/aeskw</code></td><td><code>wrap_pad</code></td><td><code>wrap_pad_takes_the_same_time_whatever_the_secret</code></td></tr>
@@ -165,11 +167,12 @@ internal/cgen and run in CI's job that fetches the files.</li>
 <li><strong>The machine code.</strong> <code>TestSecretNoBranch</code> (internal/cgen) looks for
 a branch on a secret in the compiled code of the functions it is
 given (docs/secrets.md). <code>TestCtValgrind</code> (internal/testrun) runs the
-<code>memcheck_</code> tests of seventeen packages under Valgrind's Memcheck with
+<code>memcheck_</code> tests of eighteen packages under Valgrind's Memcheck with
 the secrets marked undefined, and fails on any branch or address
-that depends on one: <code>aes</code>, <code>aesgcm</code>, <code>aeskw</code>, <code>blake2</code>, <code>blake3</code>, <code>chacha20</code>,
-<code>chacha20poly1305</code>, <code>ed25519</code>, <code>hkdf</code>, <code>hmac</code>, <code>pbkdf2</code>, <code>poly1305</code>,
-<code>sha256</code>, <code>sha3</code>, <code>sha512</code>, <code>subtle</code> and <code>x25519</code>.</li>
+that depends on one: <code>aes</code>, <code>aesgcm</code>, <code>aesgcmsiv</code>, <code>aeskw</code>, <code>blake2</code>,
+<code>blake3</code>, <code>chacha20</code>, <code>chacha20poly1305</code>, <code>ed25519</code>, <code>hkdf</code>, <code>hmac</code>,
+<code>pbkdf2</code>, <code>poly1305</code>, <code>sha256</code>, <code>sha3</code>, <code>sha512</code>, <code>subtle</code> and
+<code>x25519</code>.</li>
 <li><strong>Fuzzing.</strong> The <code>@fuzz</code> functions in the <code>fuzz_test.dx</code> of
 thirteen packages, with their corpora under <code>testdata/fuzz</code>: the
 parsers of <code>x509</code>, <code>pkey</code>, <code>password</code> and <code>bcrypt</code> never panic and

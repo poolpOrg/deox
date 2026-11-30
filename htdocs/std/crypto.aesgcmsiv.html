@@ -111,7 +111,8 @@ message.</p>
 <h3 id="open"><a href="#open">fn open</a></h3>
 <pre>pub fn open(key: string, nonce: string, sealed: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
 <p><code>open</code> under a key-generating key of 16 or 32 bytes, for a single
-message.</p>
+message. A forged tag is refused in time that does not depend on
+how many of its bytes are right.</p>
 <h3 id="algorithm"><a href="#algorithm">fn algorithm</a></h3>
 <pre>pub fn algorithm() -&gt; <a href="crypto.aead.html#Aead">aead.Aead</a></pre>
 <p>AES-256-GCM-SIV in the common shape of the <code>aead</code> package: a 32-byte
@@ -142,7 +143,8 @@ and aad.</p>
 aad. Anything that is not as it was when the message was sealed is
 the error <code>Authentication</code>, and no plaintext is returned: the tag is
 computed over what the ciphertext decrypts to and compared with the
-one given, as the overview says.</p>
+one given, as the overview says. A forged tag is refused in time
+that does not depend on how many of its bytes are right.</p>
 </div>
 </main>
 
