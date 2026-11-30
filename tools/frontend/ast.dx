@@ -51,6 +51,27 @@ fn (e: Decl) dump(depth: int, sb: mut strbuf) {
     }
 }
 
+fn (e: Decl) walk_lines(s: mut Span) {
+    match e {
+        ImportDecl(n)    => n.walk_lines(&s)
+        LinkDecl(n)      => n.walk_lines(&s)
+        ValueDecl(n)     => n.walk_lines(&s)
+        FuncDecl(n)      => n.walk_lines(&s)
+        StructDecl(n)    => n.walk_lines(&s)
+        EnumDecl(n)      => n.walk_lines(&s)
+        InterfaceDecl(n) => n.walk_lines(&s)
+        TypeDecl(n)      => n.walk_lines(&s)
+        UnitDecl(n)      => n.walk_lines(&s)
+    }
+}
+
+/// The first and last source lines the node spans.
+pub fn (e: Decl) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    e.walk_lines(&s)
+    return s
+}
+
 /// Where the node begins, as its Pos() says.
 pub fn (e: Decl) pos() -> Pos {
     return match e {
@@ -88,6 +109,24 @@ fn (e: UnitExpr) dump(depth: int, sb: mut strbuf) {
         UnitPow(n)   => n.dump(depth, &sb)
         UnitParen(n) => n.dump(depth, &sb)
     }
+}
+
+fn (e: UnitExpr) walk_lines(s: mut Span) {
+    match e {
+        UnitName(n)  => n.walk_lines(&s)
+        UnitOne(n)   => n.walk_lines(&s)
+        UnitNum(n)   => n.walk_lines(&s)
+        UnitOp(n)    => n.walk_lines(&s)
+        UnitPow(n)   => n.walk_lines(&s)
+        UnitParen(n) => n.walk_lines(&s)
+    }
+}
+
+/// The first and last source lines the node spans.
+pub fn (e: UnitExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    e.walk_lines(&s)
+    return s
 }
 
 /// Where the node begins, as its Pos() says.
@@ -137,6 +176,32 @@ fn (e: Type) dump(depth: int, sb: mut strbuf) {
         BoundSet(n)    => n.dump(depth, &sb)
         BoundParam(n)  => n.dump(depth, &sb)
     }
+}
+
+fn (e: Type) walk_lines(s: mut Span) {
+    match e {
+        ConstType(n)   => n.walk_lines(&s)
+        UnitArgType(n) => n.walk_lines(&s)
+        NamedType(n)   => n.walk_lines(&s)
+        ArrayType(n)   => n.walk_lines(&s)
+        SliceType(n)   => n.walk_lines(&s)
+        TupleType(n)   => n.walk_lines(&s)
+        RefType(n)     => n.walk_lines(&s)
+        WeakType(n)    => n.walk_lines(&s)
+        ChanType(n)    => n.walk_lines(&s)
+        FuncType(n)    => n.walk_lines(&s)
+        PtrType(n)     => n.walk_lines(&s)
+        BorrowType(n)  => n.walk_lines(&s)
+        BoundSet(n)    => n.walk_lines(&s)
+        BoundParam(n)  => n.walk_lines(&s)
+    }
+}
+
+/// The first and last source lines the node spans.
+pub fn (e: Type) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    e.walk_lines(&s)
+    return s
 }
 
 /// Where the node begins, as its Pos() says.
@@ -206,6 +271,38 @@ fn (e: Stmt) dump(depth: int, sb: mut strbuf) {
         AsmStmt(n)      => n.dump(depth, &sb)
         SelectStmt(n)   => n.dump(depth, &sb)
     }
+}
+
+fn (e: Stmt) walk_lines(s: mut Span) {
+    match e {
+        Block(n)        => n.walk_lines(&s)
+        ExprStmt(n)     => n.walk_lines(&s)
+        LetStmt(n)      => n.walk_lines(&s)
+        AssignStmt(n)   => n.walk_lines(&s)
+        SendStmt(n)     => n.walk_lines(&s)
+        ReturnStmt(n)   => n.walk_lines(&s)
+        FillStmt(n)     => n.walk_lines(&s)
+        BreakStmt(n)    => n.walk_lines(&s)
+        ContinueStmt(n) => n.walk_lines(&s)
+        IfStmt(n)       => n.walk_lines(&s)
+        ForStmt(n)      => n.walk_lines(&s)
+        WhileStmt(n)    => n.walk_lines(&s)
+        LoopStmt(n)     => n.walk_lines(&s)
+        DeferStmt(n)    => n.walk_lines(&s)
+        DiscardStmt(n)  => n.walk_lines(&s)
+        SpawnStmt(n)    => n.walk_lines(&s)
+        WithStmt(n)     => n.walk_lines(&s)
+        UnsafeStmt(n)   => n.walk_lines(&s)
+        AsmStmt(n)      => n.walk_lines(&s)
+        SelectStmt(n)   => n.walk_lines(&s)
+    }
+}
+
+/// The first and last source lines the node spans.
+pub fn (e: Stmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    e.walk_lines(&s)
+    return s
 }
 
 /// Where the node begins, as its Pos() says.
@@ -293,6 +390,43 @@ fn (e: Expr) dump(depth: int, sb: mut strbuf) {
     }
 }
 
+fn (e: Expr) walk_lines(s: mut Span) {
+    match e {
+        Ident(n)        => n.walk_lines(&s)
+        BasicLit(n)     => n.walk_lines(&s)
+        FString(n)      => n.walk_lines(&s)
+        CmdLit(n)       => n.walk_lines(&s)
+        UnaryExpr(n)    => n.walk_lines(&s)
+        BinaryExpr(n)   => n.walk_lines(&s)
+        RangeExpr(n)    => n.walk_lines(&s)
+        CallExpr(n)     => n.walk_lines(&s)
+        IndexExpr(n)    => n.walk_lines(&s)
+        SelectorExpr(n) => n.walk_lines(&s)
+        StructLit(n)    => n.walk_lines(&s)
+        TupleLit(n)     => n.walk_lines(&s)
+        ArrayLit(n)     => n.walk_lines(&s)
+        ParenExpr(n)    => n.walk_lines(&s)
+        FuncLit(n)      => n.walk_lines(&s)
+        IfExpr(n)       => n.walk_lines(&s)
+        MatchExpr(n)    => n.walk_lines(&s)
+        BlockExpr(n)    => n.walk_lines(&s)
+        TryExpr(n)      => n.walk_lines(&s)
+        OrExpr(n)       => n.walk_lines(&s)
+        ControlExpr(n)  => n.walk_lines(&s)
+        RefExpr(n)      => n.walk_lines(&s)
+        WeakExpr(n)     => n.walk_lines(&s)
+        ChanExpr(n)     => n.walk_lines(&s)
+        TypeExpr(n)     => n.walk_lines(&s)
+    }
+}
+
+/// The first and last source lines the node spans.
+pub fn (e: Expr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    e.walk_lines(&s)
+    return s
+}
+
 /// Where the node begins, as its Pos() says.
 pub fn (e: Expr) pos() -> Pos {
     return match e {
@@ -353,6 +487,28 @@ fn (e: Pattern) dump(depth: int, sb: mut strbuf) {
     }
 }
 
+fn (e: Pattern) walk_lines(s: mut Span) {
+    match e {
+        WildcardPat(n) => n.walk_lines(&s)
+        TypePat(n)     => n.walk_lines(&s)
+        BindPat(n)     => n.walk_lines(&s)
+        LitPat(n)      => n.walk_lines(&s)
+        RangePat(n)    => n.walk_lines(&s)
+        TuplePat(n)    => n.walk_lines(&s)
+        VariantPat(n)  => n.walk_lines(&s)
+        StructPat(n)   => n.walk_lines(&s)
+        OrPat(n)       => n.walk_lines(&s)
+        AtPat(n)       => n.walk_lines(&s)
+    }
+}
+
+/// The first and last source lines the node spans.
+pub fn (e: Pattern) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    e.walk_lines(&s)
+    return s
+}
+
 /// Where the node begins, as its Pos() says.
 pub fn (e: Pattern) pos() -> Pos {
     return match e {
@@ -393,6 +549,19 @@ pub fn File.empty() -> File {
 /// Where the File begins, as its Pos() says.
 pub fn (n: File) pos() -> Pos {
     return Pos{ line: 1, col: 1, offset: 0 }
+}
+
+fn (n: File) walk_lines(s: mut Span) {
+    for c in n.attrs { c.walk_lines(&s) }
+    for c in n.decls { c.walk_lines(&s) }
+    for c in n.stmts { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the File spans.
+pub fn (n: File) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: File) dump(depth: int, sb: mut strbuf) {
@@ -459,6 +628,18 @@ pub fn (n: Attr) pos() -> Pos {
     return n.at
 }
 
+fn (n: Attr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.args { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the Attr spans.
+pub fn (n: Attr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: Attr) dump(depth: int, sb: mut strbuf) {
     sb.push("(Attr")
     if n.name.len() > 0 {
@@ -510,6 +691,17 @@ pub fn (n: ImportDecl) pos() -> Pos {
     return n.at
 }
 
+fn (n: ImportDecl) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the ImportDecl spans.
+pub fn (n: ImportDecl) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: ImportDecl) dump(depth: int, sb: mut strbuf) {
     sb.push("(ImportDecl")
     if n.alias.len() > 0 {
@@ -541,6 +733,17 @@ pub fn LinkDecl.empty() -> LinkDecl {
 /// Where the LinkDecl begins, as its Pos() says.
 pub fn (n: LinkDecl) pos() -> Pos {
     return n.at
+}
+
+fn (n: LinkDecl) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the LinkDecl spans.
+pub fn (n: LinkDecl) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: LinkDecl) dump(depth: int, sb: mut strbuf) {
@@ -586,6 +789,21 @@ pub fn ValueDecl.empty() -> ValueDecl {
 /// Where the ValueDecl begins, as its Pos() says.
 pub fn (n: ValueDecl) pos() -> Pos {
     return n.at
+}
+
+fn (n: ValueDecl) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
+    s.see(n.kw.line)
+    if let Some(c) = n.type { c.walk_lines(&s) }
+    if let Some(c) = n.value { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the ValueDecl spans.
+pub fn (n: ValueDecl) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: ValueDecl) dump(depth: int, sb: mut strbuf) {
@@ -652,6 +870,19 @@ pub fn (n: Param) pos() -> Pos {
     return n.at
 }
 
+fn (n: Param) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.type { c.walk_lines(&s) }
+    if let Some(c) = n.default { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the Param spans.
+pub fn (n: Param) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: Param) dump(depth: int, sb: mut strbuf) {
     sb.push("(Param")
     if n.name.len() > 0 {
@@ -694,6 +925,18 @@ pub fn TypeParam.empty() -> TypeParam {
     }
 }
 
+fn (n: TypeParam) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.bounds { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the TypeParam spans.
+pub fn (n: TypeParam) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: TypeParam) dump(depth: int, sb: mut strbuf) {
     sb.push("(TypeParam")
     if n.name.len() > 0 {
@@ -730,6 +973,20 @@ pub fn Constraint.empty() -> Constraint {
         bounds: List[Type](),
         equal: None,
     }
+}
+
+fn (n: Constraint) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.left { c.walk_lines(&s) }
+    for c in n.bounds { c.walk_lines(&s) }
+    if let Some(c) = n.equal { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the Constraint spans.
+pub fn (n: Constraint) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: Constraint) dump(depth: int, sb: mut strbuf) {
@@ -808,6 +1065,27 @@ pub fn FuncDecl.empty() -> FuncDecl {
 /// Where the FuncDecl begins, as its Pos() says.
 pub fn (n: FuncDecl) pos() -> Pos {
     return n.at
+}
+
+fn (n: FuncDecl) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
+    if let Some(c) = n.receiver { c.walk_lines(&s) }
+    if let Some(c) = n.owner { c.walk_lines(&s) }
+    for c in n.type_params { c.walk_lines(&s) }
+    s.see(n.params_at.line)
+    for c in n.params { c.walk_lines(&s) }
+    s.see(n.params_end.line)
+    if let Some(c) = n.result { c.walk_lines(&s) }
+    for c in n.where { c.walk_lines(&s) }
+    if let Some(c) = n.body { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the FuncDecl spans.
+pub fn (n: FuncDecl) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: FuncDecl) dump(depth: int, sb: mut strbuf) {
@@ -914,6 +1192,19 @@ pub fn Field.empty() -> Field {
     }
 }
 
+fn (n: Field) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
+    if let Some(c) = n.type { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the Field spans.
+pub fn (n: Field) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: Field) dump(depth: int, sb: mut strbuf) {
     sb.push("(Field")
     if n.attrs.len() > 0 {
@@ -970,6 +1261,22 @@ pub fn StructDecl.empty() -> StructDecl {
 /// Where the StructDecl begins, as its Pos() says.
 pub fn (n: StructDecl) pos() -> Pos {
     return n.at
+}
+
+fn (n: StructDecl) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
+    for c in n.type_params { c.walk_lines(&s) }
+    for c in n.implements { c.walk_lines(&s) }
+    for c in n.fields { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the StructDecl spans.
+pub fn (n: StructDecl) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: StructDecl) dump(depth: int, sb: mut strbuf) {
@@ -1043,6 +1350,20 @@ pub fn Variant.empty() -> Variant {
     }
 }
 
+fn (n: Variant) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
+    for c in n.fields { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the Variant spans.
+pub fn (n: Variant) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: Variant) dump(depth: int, sb: mut strbuf) {
     sb.push("(Variant")
     if n.attrs.len() > 0 {
@@ -1100,6 +1421,21 @@ pub fn EnumDecl.empty() -> EnumDecl {
 /// Where the EnumDecl begins, as its Pos() says.
 pub fn (n: EnumDecl) pos() -> Pos {
     return n.at
+}
+
+fn (n: EnumDecl) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
+    for c in n.type_params { c.walk_lines(&s) }
+    for c in n.variants { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the EnumDecl spans.
+pub fn (n: EnumDecl) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: EnumDecl) dump(depth: int, sb: mut strbuf) {
@@ -1172,6 +1508,21 @@ pub fn InterfaceDecl.empty() -> InterfaceDecl {
 /// Where the InterfaceDecl begins, as its Pos() says.
 pub fn (n: InterfaceDecl) pos() -> Pos {
     return n.at
+}
+
+fn (n: InterfaceDecl) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
+    for c in n.type_params { c.walk_lines(&s) }
+    for c in n.methods { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the InterfaceDecl spans.
+pub fn (n: InterfaceDecl) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: InterfaceDecl) dump(depth: int, sb: mut strbuf) {
@@ -1252,6 +1603,20 @@ pub fn (n: TypeDecl) pos() -> Pos {
     return n.at
 }
 
+fn (n: TypeDecl) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
+    for c in n.type_params { c.walk_lines(&s) }
+    if let Some(c) = n.type { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the TypeDecl spans.
+pub fn (n: TypeDecl) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: TypeDecl) dump(depth: int, sb: mut strbuf) {
     sb.push("(TypeDecl")
     if n.attrs.len() > 0 {
@@ -1313,6 +1678,18 @@ pub fn (n: UnitDecl) pos() -> Pos {
     return n.at
 }
 
+fn (n: UnitDecl) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.expr { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the UnitDecl spans.
+pub fn (n: UnitDecl) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: UnitDecl) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnitDecl")
     if n.pub_ { sb.push(" Pub=true") }
@@ -1348,6 +1725,17 @@ pub fn (n: UnitName) pos() -> Pos {
     return n.at
 }
 
+fn (n: UnitName) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the UnitName spans.
+pub fn (n: UnitName) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: UnitName) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnitName")
     if n.path.len() > 0 {
@@ -1381,6 +1769,17 @@ pub fn (n: UnitOne) pos() -> Pos {
     return n.at
 }
 
+fn (n: UnitOne) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the UnitOne spans.
+pub fn (n: UnitOne) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: UnitOne) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnitOne")
     sb.push(")")
@@ -1407,6 +1806,17 @@ pub fn UnitNum.empty() -> UnitNum {
 /// Where the UnitNum begins, as its Pos() says.
 pub fn (n: UnitNum) pos() -> Pos {
     return n.at
+}
+
+fn (n: UnitNum) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the UnitNum spans.
+pub fn (n: UnitNum) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: UnitNum) dump(depth: int, sb: mut strbuf) {
@@ -1444,6 +1854,19 @@ pub fn UnitOp.empty() -> UnitOp {
 /// Where the UnitOp begins, as its Pos() says.
 pub fn (n: UnitOp) pos() -> Pos {
     return n.at
+}
+
+fn (n: UnitOp) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+    if let Some(c) = n.y { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the UnitOp spans.
+pub fn (n: UnitOp) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: UnitOp) dump(depth: int, sb: mut strbuf) {
@@ -1489,6 +1912,18 @@ pub fn (n: UnitPow) pos() -> Pos {
     return n.at
 }
 
+fn (n: UnitPow) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the UnitPow spans.
+pub fn (n: UnitPow) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: UnitPow) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnitPow")
     if let Some(x) = n.x {
@@ -1524,6 +1959,18 @@ pub fn (n: UnitParen) pos() -> Pos {
     return n.at
 }
 
+fn (n: UnitParen) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the UnitParen spans.
+pub fn (n: UnitParen) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: UnitParen) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnitParen")
     if let Some(x) = n.x {
@@ -1553,6 +2000,17 @@ pub fn ConstType.empty() -> ConstType {
 /// Where the ConstType begins, as its Pos() says.
 pub fn (n: ConstType) pos() -> Pos {
     return n.at
+}
+
+fn (n: ConstType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the ConstType spans.
+pub fn (n: ConstType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: ConstType) dump(depth: int, sb: mut strbuf) {
@@ -1585,6 +2043,18 @@ pub fn UnitArgType.empty() -> UnitArgType {
 /// Where the UnitArgType begins, as its Pos() says.
 pub fn (n: UnitArgType) pos() -> Pos {
     return n.at
+}
+
+fn (n: UnitArgType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.unit { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the UnitArgType spans.
+pub fn (n: UnitArgType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: UnitArgType) dump(depth: int, sb: mut strbuf) {
@@ -1622,6 +2092,20 @@ pub fn NamedType.empty() -> NamedType {
 /// Where the NamedType begins, as its Pos() says.
 pub fn (n: NamedType) pos() -> Pos {
     return n.at
+}
+
+fn (n: NamedType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.args { c.walk_lines(&s) }
+    if let Some(c) = n.unit { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the NamedType spans.
+pub fn (n: NamedType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: NamedType) dump(depth: int, sb: mut strbuf) {
@@ -1676,6 +2160,19 @@ pub fn (n: ArrayType) pos() -> Pos {
     return n.at
 }
 
+fn (n: ArrayType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.len { c.walk_lines(&s) }
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the ArrayType spans.
+pub fn (n: ArrayType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: ArrayType) dump(depth: int, sb: mut strbuf) {
     sb.push("(ArrayType")
     if let Some(x) = n.len {
@@ -1711,6 +2208,18 @@ pub fn (n: SliceType) pos() -> Pos {
     return n.at
 }
 
+fn (n: SliceType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the SliceType spans.
+pub fn (n: SliceType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: SliceType) dump(depth: int, sb: mut strbuf) {
     sb.push("(SliceType")
     if let Some(x) = n.elem {
@@ -1741,6 +2250,19 @@ pub fn TupleType.empty() -> TupleType {
 /// Where the TupleType begins, as its Pos() says.
 pub fn (n: TupleType) pos() -> Pos {
     return n.at
+}
+
+fn (n: TupleType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.elems { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the TupleType spans.
+pub fn (n: TupleType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: TupleType) dump(depth: int, sb: mut strbuf) {
@@ -1780,6 +2302,18 @@ pub fn (n: RefType) pos() -> Pos {
     return n.at
 }
 
+fn (n: RefType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the RefType spans.
+pub fn (n: RefType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: RefType) dump(depth: int, sb: mut strbuf) {
     sb.push("(RefType")
     if n.mut_ { sb.push(" Mut=true") }
@@ -1813,6 +2347,18 @@ pub fn (n: WeakType) pos() -> Pos {
     return n.at
 }
 
+fn (n: WeakType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the WeakType spans.
+pub fn (n: WeakType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: WeakType) dump(depth: int, sb: mut strbuf) {
     sb.push("(WeakType")
     if n.mut_ { sb.push(" Mut=true") }
@@ -1842,6 +2388,18 @@ pub fn ChanType.empty() -> ChanType {
 /// Where the ChanType begins, as its Pos() says.
 pub fn (n: ChanType) pos() -> Pos {
     return n.at
+}
+
+fn (n: ChanType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the ChanType spans.
+pub fn (n: ChanType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: ChanType) dump(depth: int, sb: mut strbuf) {
@@ -1884,6 +2442,21 @@ pub fn FuncType.empty() -> FuncType {
 /// Where the FuncType begins, as its Pos() says.
 pub fn (n: FuncType) pos() -> Pos {
     return n.at
+}
+
+fn (n: FuncType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.attrs { c.walk_lines(&s) }
+    for c in n.params { c.walk_lines(&s) }
+    s.see(n.params_end.line)
+    if let Some(c) = n.result { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the FuncType spans.
+pub fn (n: FuncType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: FuncType) dump(depth: int, sb: mut strbuf) {
@@ -1943,6 +2516,18 @@ pub fn (n: PtrType) pos() -> Pos {
     return n.at
 }
 
+fn (n: PtrType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the PtrType spans.
+pub fn (n: PtrType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: PtrType) dump(depth: int, sb: mut strbuf) {
     sb.push("(PtrType")
     if n.mut_ { sb.push(" Mut=true") }
@@ -1975,6 +2560,19 @@ pub fn Block.empty() -> Block {
 /// Where the Block begins, as its Pos() says.
 pub fn (n: Block) pos() -> Pos {
     return n.at
+}
+
+fn (n: Block) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.stmts { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the Block spans.
+pub fn (n: Block) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: Block) dump(depth: int, sb: mut strbuf) {
@@ -2011,6 +2609,17 @@ pub fn (n: ExprStmt) pos() -> Pos {
     return Pos{ line: 0, col: 0, offset: 0 }
 }
 
+fn (n: ExprStmt) walk_lines(s: mut Span) {
+    if let Some(c) = n.x { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the ExprStmt spans.
+pub fn (n: ExprStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: ExprStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(ExprStmt")
     if let Some(x) = n.x {
@@ -2045,6 +2654,20 @@ pub fn LetStmt.empty() -> LetStmt {
 /// Where the LetStmt begins, as its Pos() says.
 pub fn (n: LetStmt) pos() -> Pos {
     return n.at
+}
+
+fn (n: LetStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.pattern { c.walk_lines(&s) }
+    if let Some(c) = n.type { c.walk_lines(&s) }
+    if let Some(c) = n.value { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the LetStmt spans.
+pub fn (n: LetStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: LetStmt) dump(depth: int, sb: mut strbuf) {
@@ -2092,6 +2715,19 @@ pub fn (n: AssignStmt) pos() -> Pos {
     return n.at
 }
 
+fn (n: AssignStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.lhs { c.walk_lines(&s) }
+    if let Some(c) = n.rhs { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the AssignStmt spans.
+pub fn (n: AssignStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: AssignStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(AssignStmt")
     if n.op != Kind.Eof {
@@ -2133,6 +2769,19 @@ pub fn (n: SendStmt) pos() -> Pos {
     return n.at
 }
 
+fn (n: SendStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.chan_ { c.walk_lines(&s) }
+    if let Some(c) = n.value { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the SendStmt spans.
+pub fn (n: SendStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: SendStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(SendStmt")
     if let Some(x) = n.chan_ {
@@ -2168,6 +2817,18 @@ pub fn (n: ReturnStmt) pos() -> Pos {
     return n.at
 }
 
+fn (n: ReturnStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.value { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the ReturnStmt spans.
+pub fn (n: ReturnStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: ReturnStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(ReturnStmt")
     if let Some(x) = n.value {
@@ -2199,6 +2860,18 @@ pub fn FillStmt.empty() -> FillStmt {
 /// Where the FillStmt begins, as its Pos() says.
 pub fn (n: FillStmt) pos() -> Pos {
     return n.at
+}
+
+fn (n: FillStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.value { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the FillStmt spans.
+pub fn (n: FillStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: FillStmt) dump(depth: int, sb: mut strbuf) {
@@ -2235,6 +2908,17 @@ pub fn (n: BreakStmt) pos() -> Pos {
     return n.at
 }
 
+fn (n: BreakStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the BreakStmt spans.
+pub fn (n: BreakStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: BreakStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(BreakStmt")
     if n.label.len() > 0 {
@@ -2262,6 +2946,17 @@ pub fn ContinueStmt.empty() -> ContinueStmt {
 /// Where the ContinueStmt begins, as its Pos() says.
 pub fn (n: ContinueStmt) pos() -> Pos {
     return n.at
+}
+
+fn (n: ContinueStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the ContinueStmt spans.
+pub fn (n: ContinueStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: ContinueStmt) dump(depth: int, sb: mut strbuf) {
@@ -2302,6 +2997,21 @@ pub fn IfStmt.empty() -> IfStmt {
 /// Where the IfStmt begins, as its Pos() says.
 pub fn (n: IfStmt) pos() -> Pos {
     return n.at
+}
+
+fn (n: IfStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.let_ { c.walk_lines(&s) }
+    if let Some(c) = n.cond { c.walk_lines(&s) }
+    if let Some(c) = n.then { c.walk_lines(&s) }
+    if let Some(c) = n.else_ { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the IfStmt spans.
+pub fn (n: IfStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: IfStmt) dump(depth: int, sb: mut strbuf) {
@@ -2357,6 +3067,21 @@ pub fn ForStmt.empty() -> ForStmt {
 /// Where the ForStmt begins, as its Pos() says.
 pub fn (n: ForStmt) pos() -> Pos {
     return n.at
+}
+
+fn (n: ForStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    s.see(n.label_at.line)
+    if let Some(c) = n.pattern { c.walk_lines(&s) }
+    if let Some(c) = n.iter { c.walk_lines(&s) }
+    if let Some(c) = n.body { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the ForStmt spans.
+pub fn (n: ForStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: ForStmt) dump(depth: int, sb: mut strbuf) {
@@ -2415,6 +3140,21 @@ pub fn (n: WhileStmt) pos() -> Pos {
     return n.at
 }
 
+fn (n: WhileStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    s.see(n.label_at.line)
+    if let Some(c) = n.let_ { c.walk_lines(&s) }
+    if let Some(c) = n.cond { c.walk_lines(&s) }
+    if let Some(c) = n.body { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the WhileStmt spans.
+pub fn (n: WhileStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: WhileStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(WhileStmt")
     if n.label.len() > 0 {
@@ -2465,6 +3205,19 @@ pub fn (n: LoopStmt) pos() -> Pos {
     return n.at
 }
 
+fn (n: LoopStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    s.see(n.label_at.line)
+    if let Some(c) = n.body { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the LoopStmt spans.
+pub fn (n: LoopStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: LoopStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(LoopStmt")
     if n.label.len() > 0 {
@@ -2501,6 +3254,18 @@ pub fn (n: DeferStmt) pos() -> Pos {
     return n.at
 }
 
+fn (n: DeferStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.stmt { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the DeferStmt spans.
+pub fn (n: DeferStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: DeferStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(DeferStmt")
     if n.on_err { sb.push(" OnErr=true") }
@@ -2530,6 +3295,18 @@ pub fn DiscardStmt.empty() -> DiscardStmt {
 /// Where the DiscardStmt begins, as its Pos() says.
 pub fn (n: DiscardStmt) pos() -> Pos {
     return n.at
+}
+
+fn (n: DiscardStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the DiscardStmt spans.
+pub fn (n: DiscardStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: DiscardStmt) dump(depth: int, sb: mut strbuf) {
@@ -2562,6 +3339,18 @@ pub fn (n: SpawnStmt) pos() -> Pos {
     return n.at
 }
 
+fn (n: SpawnStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.call { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the SpawnStmt spans.
+pub fn (n: SpawnStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: SpawnStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(SpawnStmt")
     if let Some(x) = n.call {
@@ -2592,6 +3381,18 @@ pub fn WithBinding.empty() -> WithBinding {
 /// Where the WithBinding begins, as its Pos() says.
 pub fn (n: WithBinding) pos() -> Pos {
     return n.at
+}
+
+fn (n: WithBinding) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.value { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the WithBinding spans.
+pub fn (n: WithBinding) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: WithBinding) dump(depth: int, sb: mut strbuf) {
@@ -2628,6 +3429,19 @@ pub fn WithStmt.empty() -> WithStmt {
 /// Where the WithStmt begins, as its Pos() says.
 pub fn (n: WithStmt) pos() -> Pos {
     return n.at
+}
+
+fn (n: WithStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.bindings { c.walk_lines(&s) }
+    if let Some(c) = n.body { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the WithStmt spans.
+pub fn (n: WithStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: WithStmt) dump(depth: int, sb: mut strbuf) {
@@ -2670,6 +3484,18 @@ pub fn (n: UnsafeStmt) pos() -> Pos {
     return n.at
 }
 
+fn (n: UnsafeStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.body { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the UnsafeStmt spans.
+pub fn (n: UnsafeStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: UnsafeStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnsafeStmt")
     if let Some(x) = n.body {
@@ -2701,6 +3527,19 @@ pub fn AsmStmt.empty() -> AsmStmt {
 /// Where the AsmStmt begins, as its Pos() says.
 pub fn (n: AsmStmt) pos() -> Pos {
     return n.at
+}
+
+fn (n: AsmStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.blocks { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the AsmStmt spans.
+pub fn (n: AsmStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: AsmStmt) dump(depth: int, sb: mut strbuf) {
@@ -2738,6 +3577,19 @@ pub fn AsmBlock.empty() -> AsmBlock {
     }
 }
 
+fn (n: AsmBlock) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.items { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the AsmBlock spans.
+pub fn (n: AsmBlock) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: AsmBlock) dump(depth: int, sb: mut strbuf) {
     sb.push("(AsmBlock")
     if n.arch.len() > 0 {
@@ -2771,6 +3623,17 @@ pub fn AsmWord.empty() -> AsmWord {
         at: Pos{ line: 0, col: 0, offset: 0 },
         name: "",
     }
+}
+
+fn (n: AsmWord) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the AsmWord spans.
+pub fn (n: AsmWord) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: AsmWord) dump(depth: int, sb: mut strbuf) {
@@ -2818,6 +3681,25 @@ pub fn AsmItem.empty() -> AsmItem {
         regs: List[BasicLit](),
         opts: List[AsmWord](),
     }
+}
+
+fn (n: AsmItem) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.text { c.walk_lines(&s) }
+    s.see(n.name_at.line)
+    if let Some(c) = n.class { c.walk_lines(&s) }
+    if let Some(c) = n.reg { c.walk_lines(&s) }
+    if let Some(c) = n.x { c.walk_lines(&s) }
+    if let Some(c) = n.out { c.walk_lines(&s) }
+    for c in n.regs { c.walk_lines(&s) }
+    for c in n.opts { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the AsmItem spans.
+pub fn (n: AsmItem) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: AsmItem) dump(depth: int, sb: mut strbuf) {
@@ -2903,6 +3785,21 @@ pub fn SelectCase.empty() -> SelectCase {
     }
 }
 
+fn (n: SelectCase) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.bind { c.walk_lines(&s) }
+    if let Some(c) = n.recv { c.walk_lines(&s) }
+    if let Some(c) = n.send { c.walk_lines(&s) }
+    for c in n.body { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the SelectCase spans.
+pub fn (n: SelectCase) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: SelectCase) dump(depth: int, sb: mut strbuf) {
     sb.push("(SelectCase")
     if n.default { sb.push(" Default=true") }
@@ -2956,6 +3853,19 @@ pub fn (n: SelectStmt) pos() -> Pos {
     return n.at
 }
 
+fn (n: SelectStmt) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.cases { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the SelectStmt spans.
+pub fn (n: SelectStmt) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: SelectStmt) dump(depth: int, sb: mut strbuf) {
     sb.push("(SelectStmt")
     if n.cases.len() > 0 {
@@ -2991,6 +3901,17 @@ pub fn (n: Ident) pos() -> Pos {
     return n.at
 }
 
+fn (n: Ident) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the Ident spans.
+pub fn (n: Ident) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: Ident) dump(depth: int, sb: mut strbuf) {
     sb.push("(Ident")
     if n.name.len() > 0 {
@@ -3022,6 +3943,17 @@ pub fn (n: BasicLit) pos() -> Pos {
     return n.at
 }
 
+fn (n: BasicLit) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the BasicLit spans.
+pub fn (n: BasicLit) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: BasicLit) dump(depth: int, sb: mut strbuf) {
     sb.push("(BasicLit")
     if n.kind != Kind.Eof {
@@ -3051,6 +3983,17 @@ pub fn FStringPart.empty() -> FStringPart {
         x: None,
         spec: "",
     }
+}
+
+fn (n: FStringPart) walk_lines(s: mut Span) {
+    if let Some(c) = n.x { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the FStringPart spans.
+pub fn (n: FStringPart) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: FStringPart) dump(depth: int, sb: mut strbuf) {
@@ -3091,6 +4034,18 @@ pub fn (n: FString) pos() -> Pos {
     return n.at
 }
 
+fn (n: FString) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.parts { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the FString spans.
+pub fn (n: FString) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: FString) dump(depth: int, sb: mut strbuf) {
     sb.push("(FString")
     if n.parts.len() > 0 {
@@ -3128,6 +4083,17 @@ pub fn CmdPart.empty() -> CmdPart {
         spread: false,
         spec: "",
     }
+}
+
+fn (n: CmdPart) walk_lines(s: mut Span) {
+    if let Some(c) = n.x { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the CmdPart spans.
+pub fn (n: CmdPart) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: CmdPart) dump(depth: int, sb: mut strbuf) {
@@ -3173,6 +4139,18 @@ pub fn (n: CmdLit) pos() -> Pos {
     return n.at
 }
 
+fn (n: CmdLit) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.parts { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the CmdLit spans.
+pub fn (n: CmdLit) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: CmdLit) dump(depth: int, sb: mut strbuf) {
     sb.push("(CmdLit")
     if n.raw.len() > 0 {
@@ -3214,6 +4192,18 @@ pub fn (n: UnaryExpr) pos() -> Pos {
     return n.at
 }
 
+fn (n: UnaryExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the UnaryExpr spans.
+pub fn (n: UnaryExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: UnaryExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(UnaryExpr")
     if n.op != Kind.Eof {
@@ -3250,6 +4240,19 @@ pub fn BinaryExpr.empty() -> BinaryExpr {
 /// Where the BinaryExpr begins, as its Pos() says.
 pub fn (n: BinaryExpr) pos() -> Pos {
     return n.at
+}
+
+fn (n: BinaryExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+    if let Some(c) = n.y { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the BinaryExpr spans.
+pub fn (n: BinaryExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: BinaryExpr) dump(depth: int, sb: mut strbuf) {
@@ -3296,6 +4299,19 @@ pub fn (n: RangeExpr) pos() -> Pos {
     return n.at
 }
 
+fn (n: RangeExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.lo { c.walk_lines(&s) }
+    if let Some(c) = n.hi { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the RangeExpr spans.
+pub fn (n: RangeExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: RangeExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(RangeExpr")
     if let Some(x) = n.lo {
@@ -3329,6 +4345,18 @@ pub fn Arg.empty() -> Arg {
         value: None,
         spread: false,
     }
+}
+
+fn (n: Arg) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.value { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the Arg spans.
+pub fn (n: Arg) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: Arg) dump(depth: int, sb: mut strbuf) {
@@ -3372,6 +4400,21 @@ pub fn CallExpr.empty() -> CallExpr {
 /// Where the CallExpr begins, as its Pos() says.
 pub fn (n: CallExpr) pos() -> Pos {
     return n.at
+}
+
+fn (n: CallExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.fun { c.walk_lines(&s) }
+    for c in n.args { c.walk_lines(&s) }
+    s.see(n.end.line)
+    for c in n.defaults { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the CallExpr spans.
+pub fn (n: CallExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: CallExpr) dump(depth: int, sb: mut strbuf) {
@@ -3431,6 +4474,20 @@ pub fn (n: IndexExpr) pos() -> Pos {
     return n.at
 }
 
+fn (n: IndexExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+    for c in n.index { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the IndexExpr spans.
+pub fn (n: IndexExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: IndexExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(IndexExpr")
     if let Some(x) = n.x {
@@ -3473,6 +4530,18 @@ pub fn (n: SelectorExpr) pos() -> Pos {
     return n.at
 }
 
+fn (n: SelectorExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the SelectorExpr spans.
+pub fn (n: SelectorExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: SelectorExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(SelectorExpr")
     if let Some(x) = n.x {
@@ -3502,6 +4571,18 @@ pub fn FieldInit.empty() -> FieldInit {
         name: "",
         value: None,
     }
+}
+
+fn (n: FieldInit) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.value { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the FieldInit spans.
+pub fn (n: FieldInit) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: FieldInit) dump(depth: int, sb: mut strbuf) {
@@ -3542,6 +4623,21 @@ pub fn StructLit.empty() -> StructLit {
 /// Where the StructLit begins, as its Pos() says.
 pub fn (n: StructLit) pos() -> Pos {
     return n.at
+}
+
+fn (n: StructLit) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.type { c.walk_lines(&s) }
+    for c in n.fields { c.walk_lines(&s) }
+    if let Some(c) = n.fill { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the StructLit spans.
+pub fn (n: StructLit) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: StructLit) dump(depth: int, sb: mut strbuf) {
@@ -3591,6 +4687,19 @@ pub fn (n: TupleLit) pos() -> Pos {
     return n.at
 }
 
+fn (n: TupleLit) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.elems { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the TupleLit spans.
+pub fn (n: TupleLit) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: TupleLit) dump(depth: int, sb: mut strbuf) {
     sb.push("(TupleLit")
     if n.elems.len() > 0 {
@@ -3629,6 +4738,20 @@ pub fn ArrayLit.empty() -> ArrayLit {
 /// Where the ArrayLit begins, as its Pos() says.
 pub fn (n: ArrayLit) pos() -> Pos {
     return n.at
+}
+
+fn (n: ArrayLit) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.type { c.walk_lines(&s) }
+    for c in n.elems { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the ArrayLit spans.
+pub fn (n: ArrayLit) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: ArrayLit) dump(depth: int, sb: mut strbuf) {
@@ -3673,6 +4796,19 @@ pub fn (n: ParenExpr) pos() -> Pos {
     return n.at
 }
 
+fn (n: ParenExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the ParenExpr spans.
+pub fn (n: ParenExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: ParenExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(ParenExpr")
     if let Some(x) = n.x {
@@ -3709,6 +4845,22 @@ pub fn FuncLit.empty() -> FuncLit {
 /// Where the FuncLit begins, as its Pos() says.
 pub fn (n: FuncLit) pos() -> Pos {
     return n.at
+}
+
+fn (n: FuncLit) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.params { c.walk_lines(&s) }
+    s.see(n.params_end.line)
+    if let Some(c) = n.result { c.walk_lines(&s) }
+    if let Some(c) = n.body { c.walk_lines(&s) }
+    if let Some(c) = n.expr { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the FuncLit spans.
+pub fn (n: FuncLit) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: FuncLit) dump(depth: int, sb: mut strbuf) {
@@ -3760,6 +4912,17 @@ pub fn (n: IfExpr) pos() -> Pos {
     return Pos{ line: 0, col: 0, offset: 0 }
 }
 
+fn (n: IfExpr) walk_lines(s: mut Span) {
+    if let Some(c) = n.if_ { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the IfExpr spans.
+pub fn (n: IfExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: IfExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(IfExpr")
     if let Some(x) = n.if_ {
@@ -3787,6 +4950,20 @@ pub fn MatchArm.empty() -> MatchArm {
         guard: None,
         body: None,
     }
+}
+
+fn (n: MatchArm) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.pattern { c.walk_lines(&s) }
+    if let Some(c) = n.guard { c.walk_lines(&s) }
+    if let Some(c) = n.body { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the MatchArm spans.
+pub fn (n: MatchArm) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: MatchArm) dump(depth: int, sb: mut strbuf) {
@@ -3841,6 +5018,20 @@ pub fn (n: MatchExpr) pos() -> Pos {
     return n.at
 }
 
+fn (n: MatchExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.subject { c.walk_lines(&s) }
+    for c in n.arms { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the MatchExpr spans.
+pub fn (n: MatchExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: MatchExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(MatchExpr")
     if n.own_ { sb.push(" Own=true") }
@@ -3887,6 +5078,17 @@ pub fn (n: BlockExpr) pos() -> Pos {
     return Pos{ line: 0, col: 0, offset: 0 }
 }
 
+fn (n: BlockExpr) walk_lines(s: mut Span) {
+    if let Some(c) = n.block { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the BlockExpr spans.
+pub fn (n: BlockExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: BlockExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(BlockExpr")
     if let Some(x) = n.block {
@@ -3916,6 +5118,18 @@ pub fn TryExpr.empty() -> TryExpr {
 /// Where the TryExpr begins, as its Pos() says.
 pub fn (n: TryExpr) pos() -> Pos {
     return n.at
+}
+
+fn (n: TryExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the TryExpr spans.
+pub fn (n: TryExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: TryExpr) dump(depth: int, sb: mut strbuf) {
@@ -3949,6 +5163,19 @@ pub fn OrExpr.empty() -> OrExpr {
 /// Where the OrExpr begins, as its Pos() says.
 pub fn (n: OrExpr) pos() -> Pos {
     return n.at
+}
+
+fn (n: OrExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+    if let Some(c) = n.fallback { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the OrExpr spans.
+pub fn (n: OrExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: OrExpr) dump(depth: int, sb: mut strbuf) {
@@ -3991,6 +5218,18 @@ pub fn (n: ControlExpr) pos() -> Pos {
     return n.at
 }
 
+fn (n: ControlExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.value { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the ControlExpr spans.
+pub fn (n: ControlExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: ControlExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(ControlExpr")
     if n.kind != Kind.Eof {
@@ -4031,6 +5270,18 @@ pub fn (n: RefExpr) pos() -> Pos {
     return n.at
 }
 
+fn (n: RefExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the RefExpr spans.
+pub fn (n: RefExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: RefExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(RefExpr")
     if n.mut_ { sb.push(" Mut=true") }
@@ -4060,6 +5311,18 @@ pub fn WeakExpr.empty() -> WeakExpr {
 /// Where the WeakExpr begins, as its Pos() says.
 pub fn (n: WeakExpr) pos() -> Pos {
     return n.at
+}
+
+fn (n: WeakExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.x { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the WeakExpr spans.
+pub fn (n: WeakExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: WeakExpr) dump(depth: int, sb: mut strbuf) {
@@ -4092,6 +5355,19 @@ pub fn ChanExpr.empty() -> ChanExpr {
 /// Where the ChanExpr begins, as its Pos() says.
 pub fn (n: ChanExpr) pos() -> Pos {
     return n.at
+}
+
+fn (n: ChanExpr) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+    if let Some(c) = n.cap { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the ChanExpr spans.
+pub fn (n: ChanExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: ChanExpr) dump(depth: int, sb: mut strbuf) {
@@ -4129,6 +5405,17 @@ pub fn (n: TypeExpr) pos() -> Pos {
     return Pos{ line: 0, col: 0, offset: 0 }
 }
 
+fn (n: TypeExpr) walk_lines(s: mut Span) {
+    if let Some(c) = n.t { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the TypeExpr spans.
+pub fn (n: TypeExpr) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: TypeExpr) dump(depth: int, sb: mut strbuf) {
     sb.push("(TypeExpr")
     if let Some(x) = n.t {
@@ -4157,6 +5444,17 @@ pub fn (n: WildcardPat) pos() -> Pos {
     return n.at
 }
 
+fn (n: WildcardPat) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the WildcardPat spans.
+pub fn (n: WildcardPat) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: WildcardPat) dump(depth: int, sb: mut strbuf) {
     sb.push("(WildcardPat")
     sb.push(")")
@@ -4181,6 +5479,18 @@ pub fn TypePat.empty() -> TypePat {
 /// Where the TypePat begins, as its Pos() says.
 pub fn (n: TypePat) pos() -> Pos {
     return n.at
+}
+
+fn (n: TypePat) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.types { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the TypePat spans.
+pub fn (n: TypePat) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: TypePat) dump(depth: int, sb: mut strbuf) {
@@ -4219,6 +5529,18 @@ pub fn (n: BorrowType) pos() -> Pos {
     return n.at
 }
 
+fn (n: BorrowType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the BorrowType spans.
+pub fn (n: BorrowType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: BorrowType) dump(depth: int, sb: mut strbuf) {
     sb.push("(BorrowType")
     if let Some(x) = n.elem {
@@ -4248,6 +5570,20 @@ pub fn BoundSet.empty() -> BoundSet {
 /// Where the BoundSet begins, as its Pos() says.
 pub fn (n: BoundSet) pos() -> Pos {
     return n.at
+}
+
+fn (n: BoundSet) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for l in n.alts {
+        for c in l { c.walk_lines(&s) }
+    }
+}
+
+/// The first and last source lines the BoundSet spans.
+pub fn (n: BoundSet) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: BoundSet) dump(depth: int, sb: mut strbuf) {
@@ -4294,6 +5630,18 @@ pub fn (n: BoundParam) pos() -> Pos {
     return n.at
 }
 
+fn (n: BoundParam) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.bounds { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the BoundParam spans.
+pub fn (n: BoundParam) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: BoundParam) dump(depth: int, sb: mut strbuf) {
     sb.push("(BoundParam")
     if n.name.len() > 0 {
@@ -4333,6 +5681,17 @@ pub fn (n: BindPat) pos() -> Pos {
     return n.at
 }
 
+fn (n: BindPat) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the BindPat spans.
+pub fn (n: BindPat) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: BindPat) dump(depth: int, sb: mut strbuf) {
     sb.push("(BindPat")
     if n.name.len() > 0 {
@@ -4362,6 +5721,18 @@ pub fn LitPat.empty() -> LitPat {
 /// Where the LitPat begins, as its Pos() says.
 pub fn (n: LitPat) pos() -> Pos {
     return n.at
+}
+
+fn (n: LitPat) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.lit { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the LitPat spans.
+pub fn (n: LitPat) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: LitPat) dump(depth: int, sb: mut strbuf) {
@@ -4397,6 +5768,19 @@ pub fn RangePat.empty() -> RangePat {
 /// Where the RangePat begins, as its Pos() says.
 pub fn (n: RangePat) pos() -> Pos {
     return n.at
+}
+
+fn (n: RangePat) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.lo { c.walk_lines(&s) }
+    if let Some(c) = n.hi { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the RangePat spans.
+pub fn (n: RangePat) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: RangePat) dump(depth: int, sb: mut strbuf) {
@@ -4435,6 +5819,19 @@ pub fn TuplePat.empty() -> TuplePat {
 /// Where the TuplePat begins, as its Pos() says.
 pub fn (n: TuplePat) pos() -> Pos {
     return n.at
+}
+
+fn (n: TuplePat) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.elems { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the TuplePat spans.
+pub fn (n: TuplePat) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: TuplePat) dump(depth: int, sb: mut strbuf) {
@@ -4478,6 +5875,19 @@ pub fn VariantPat.empty() -> VariantPat {
 /// Where the VariantPat begins, as its Pos() says.
 pub fn (n: VariantPat) pos() -> Pos {
     return n.at
+}
+
+fn (n: VariantPat) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.args { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the VariantPat spans.
+pub fn (n: VariantPat) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: VariantPat) dump(depth: int, sb: mut strbuf) {
@@ -4530,6 +5940,19 @@ pub fn (n: StructPat) pos() -> Pos {
     return n.at
 }
 
+fn (n: StructPat) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.fields { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the StructPat spans.
+pub fn (n: StructPat) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: StructPat) dump(depth: int, sb: mut strbuf) {
     sb.push("(StructPat")
     if n.path.len() > 0 {
@@ -4573,6 +5996,18 @@ pub fn FieldPat.empty() -> FieldPat {
     }
 }
 
+fn (n: FieldPat) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    if let Some(c) = n.pat { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the FieldPat spans.
+pub fn (n: FieldPat) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: FieldPat) dump(depth: int, sb: mut strbuf) {
     sb.push("(FieldPat")
     if n.name.len() > 0 {
@@ -4605,6 +6040,18 @@ pub fn OrPat.empty() -> OrPat {
 /// Where the OrPat begins, as its Pos() says.
 pub fn (n: OrPat) pos() -> Pos {
     return n.at
+}
+
+fn (n: OrPat) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.alts { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the OrPat spans.
+pub fn (n: OrPat) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
 }
 
 fn (n: OrPat) dump(depth: int, sb: mut strbuf) {
@@ -4644,6 +6091,18 @@ pub fn (n: AtPat) pos() -> Pos {
     return Pos{ line: 0, col: 0, offset: 0 }
 }
 
+fn (n: AtPat) walk_lines(s: mut Span) {
+    if let Some(c) = n.bind { c.walk_lines(&s) }
+    if let Some(c) = n.pat { c.walk_lines(&s) }
+}
+
+/// The first and last source lines the AtPat spans.
+pub fn (n: AtPat) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
 fn (n: AtPat) dump(depth: int, sb: mut strbuf) {
     sb.push("(AtPat")
     if let Some(x) = n.bind {
@@ -4657,6 +6116,17 @@ fn (n: AtPat) dump(depth: int, sb: mut strbuf) {
         x.dump(depth + 1, &sb)
     }
     sb.push(")")
+}
+
+/// The first and last source lines of a node, 0 for none.
+pub struct Span {
+    pub first: int
+    pub last: int
+}
+
+fn (s: mut Span) see(line: int) {
+    if line > s.last { s.last = line }
+    if line > 0 && (s.first == 0 || line < s.first) { s.first = line }
 }
 
 fn line(sb: mut strbuf, depth: int) {

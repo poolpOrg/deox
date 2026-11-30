@@ -2,7 +2,9 @@
 // (docs/front-end-in-deox.md): over every .dx file of the repository,
 // dxfront's tree and errors are the Go parser's, byte for byte, and so
 // are the errors and their fixes on each file that has some, the parser's
-// error cases in internal/parser/testdata/errors among them.
+// error cases in internal/parser/testdata/errors among them; and the
+// formatter's output is deox fmt's, over the same files and the
+// formatter's golden inputs.
 package frontend_test
 
 import (
@@ -17,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/format"
 	"github.com/poolpOrg/deox/internal/parser"
 )
 
@@ -197,5 +200,47 @@ func TestErrorsMatchTheGoParser(t *testing.T) {
 	}
 	if n < 20 {
 		t.Errorf("only %d files with errors; the parser's error cases are in internal/parser/testdata/errors", n)
+	}
+}
+
+// Each file formats as deox fmt formats it, the golden inputs of
+// internal/format among them; a file deox fmt refuses, dxfront refuses.
+func TestFormatMatchesTheGoFormatter(t *testing.T) {
+	bin := build(t)
+	inputs, err := filepath.Glob(filepath.Join(root, "internal/format/testdata/golden/*.input"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inputs) < 10 {
+		t.Fatalf("only %d golden inputs", len(inputs))
+	}
+	names := sources(t)
+	for _, in := range inputs {
+		rel, _ := filepath.Rel(root, in)
+		names = append(names, filepath.ToSlash(rel))
+	}
+	for _, name := range names {
+		name := name
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src, err := os.ReadFile(filepath.Join(root, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, werr := format.Source(name, src)
+			got, gotErr := run(t, bin, "fmt", name)
+			if werr != nil {
+				if gotErr == "" {
+					t.Errorf("deox fmt refuses it (%v), dxfront formats it", werr)
+				}
+				return
+			}
+			if gotErr != "" {
+				t.Fatalf("dxfront refuses it: %s", gotErr)
+			}
+			if got != string(want) {
+				t.Errorf("the output differs, at %s", firstDiff(string(want), got))
+			}
+		})
 	}
 }
