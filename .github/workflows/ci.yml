@@ -431,6 +431,34 @@ jobs:
           path: test-*.log
           retention-days: 7
 
+  # A build with -with blas on Ubuntu's OpenBLAS, which holds BLAS,
+  # CBLAS and LAPACK in libopenblas (docs/numerics.md). Linux only:
+  # macOS's Accelerate is not tested in CI yet. The runner's own gcc
+  # and clang build and link it.
+  blas:
+    name: -with blas (std/linalg, std/tensor, std/ode on OpenBLAS)
+    if: ${{ github.ref_name != 'platforms' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: blas
+      - uses: ./.github/actions/apt
+        with:
+          name: blas
+          packages: libopenblas-dev
+      - run: scripts/test.sh ci-job blas
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-blas-log
+          path: test-*.log
+          retention-days: 7
+
   sdl:
     name: SDL3 (the main thread, the game)
     if: ${{ github.ref_name == 'ci' }}
@@ -961,7 +989,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [lint, fast, frontend, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [lint, fast, frontend, driver, backends, blas, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
