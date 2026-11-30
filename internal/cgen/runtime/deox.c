@@ -1307,7 +1307,7 @@ static inline dx_task *dx_current(void) { return dx_worker_now()->current; }
  * task, since a task may park inside a @noalloc function and another
  * run on its thread; one per thread for code that runs on none. Frames
  * past DX_FX_MAX are counted and not kept. */
-#define DX_FX_MAX 64
+#define DX_FX_MAX 1024
 struct dx_fx_stack {
 	unsigned mask[DX_FX_MAX];
 	const char *name[DX_FX_MAX];
@@ -1338,6 +1338,32 @@ void dx_fx_leave(void) { dx_fx_now()->depth--; }
 /* A panic outside @nopanic ends the test: the cleanups that unwinding
  * runs are its own, not those of the functions that were running. */
 void dx_fx_panicking(void) { dx_fx_now()->depth = 0; }
+
+/* A loop ran a round past its @bound(n). */
+void dx_fx_bound(const char *loop, unsigned long long n) {
+	dx_fx_now()->depth = 0;
+	fflush(stdout);
+	fprintf(stderr, "effects: %s runs more than its @bound(%llu) rounds\n", loop, n);
+	fflush(stderr);
+	abort();
+}
+
+/* name, under @bound(n), was just entered: its frames on the stack of
+ * effects, this one among them, are at most n. */
+void dx_fx_depth(const char *name, unsigned long long n) {
+	struct dx_fx_stack *s = dx_fx_now();
+	int top = s->depth < DX_FX_MAX ? s->depth : DX_FX_MAX;
+	unsigned long long frames = 0;
+	for (int i = 0; i < top; i++) {
+		if (strcmp(s->name[i], name) == 0) frames++;
+	}
+	if (frames <= n) return;
+	s->depth = 0;
+	fflush(stdout);
+	fprintf(stderr, "effects: %s calls itself deeper than its @bound(%llu)\n", name, n);
+	fflush(stderr);
+	abort();
+}
 
 void dx_fx_check(unsigned eff, const char *what) {
 	struct dx_fx_stack *s = dx_fx_now();

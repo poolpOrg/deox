@@ -33,21 +33,22 @@
 //
 // The algorithm is additions, rotations and XORs of 32-bit words, so
 // its control flow and memory access depend on the lengths of its
-// inputs and never on the key or the data. The state and the keystream
-// of the scalar rounds are secrets (`Secret[u32]`), so the checker
-// holds them to that: no branch on them, no table indexed by them, no
-// operation but a wrapping one, a rotation by a constant or a mask.
-// Whole blocks go through std/crypto/internal/chacha, a group of up to
-// sixteen at a time: on amd64 sixteen at once in 512-bit registers or
-// eight in 256-bit ones where the CPU has them, then four at once in
-// `Simd[u32, 4]`. A vector holds no secrets (docs/secrets.md, "Secrets
-// in vectors"): the state enters those rounds through a `declassify`,
-// and they keep the promise by discipline, as the whole package did
-// before, and by its `@ct_test`s. Here there are three `declassify`
-// calls: two where a byte of the scalar keystream is XORed into the
-// data and leaves as ciphertext, and where `hchacha20` returns its
-// subkey as a string. A Cipher held in a local is wiped where its scope
-// ends; the key, a string, is not.
+// inputs and never on the key or the data. The state and the
+// keystream are secrets, `Secret[u32]` in the rounds on one block
+// and `Simd[Secret[u32], 4]` in the rounds on four at once, so the
+// checker holds both to that: no branch on them, no table indexed by
+// them, no operation but a wrapping one, a rotation by a constant or
+// a mask (docs/secrets.md, "Secrets in vectors"). Whole blocks go
+// through std/crypto/internal/chacha, a group of up to sixteen at a
+// time: on amd64 sixteen at once in 512-bit registers or eight in
+// 256-bit ones where the CPU has them, then four at once. Those wide
+// kernels take public lanes, the state entering through a
+// `declassify`, and keep the promise by discipline and by the
+// `@ct_test`s. Here there are three `declassify` calls: two where a
+// byte of the scalar keystream is XORed into the data and leaves as
+// ciphertext, and where `hchacha20` returns its subkey as a string.
+// A Cipher held in a local is wiped where its scope ends; the key, a
+// string, is not.
 import "crypto/internal/chacha"
 import "encoding/binary"
 import "strings"

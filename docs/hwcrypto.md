@@ -199,12 +199,13 @@ is the architecture's:
 - **Effects.** A `@cpu` function may be `@noalloc` and `@nopanic`
   (docs/effects.md) like any other; the test on entry is a panic, so
   a `@nopanic` caller must call it under the proving `if`.
-- **Secrets.** Intrinsics take and give `Simd` values, and `Secret`
-  lanes are not in `Simd` (docs/simd.md). The ciphers here use neither
-  today; when they take `Secret` keys (docs/secrets.md), the
-  intrinsics are constant time by the architecture's documentation
-  (Intel's DOIT list, Arm's DIT), and gain `Secret`-lane forms with
-  that step, an open question below.
+- **Secrets.** Intrinsics take and give `Simd` values. Those marked
+  `@ct`, the AES rounds and the carry-less multiplies on both
+  architectures, are constant time by the architecture's
+  documentation (Intel's DOIT list, Arm's DIT) and take secret lanes
+  too, `Simd[Secret[u8], 16]`, giving secret lanes when an operand has
+  them (docs/secrets.md, step 10); std/crypto/aes holds its round keys
+  so. The others take public lanes only.
 
 Under the C backend the function is emitted with
 `__attribute__((target(...)))`, the deoxlang names mapped to gcc's and
@@ -556,7 +557,8 @@ unit until then.
    step 7) and a vector holds no secrets yet, the words go through a
    `declassify` where they enter the lanes, as chacha20's state does,
    and those copies are not wiped with the Cipher: the package counts
-   six declassify calls now. Block encryption and decryption, CTR on
+   six declassify calls now (docs/secrets.md, step 10, later put the
+   round keys in secret lanes, wiped with their box). Block encryption and decryption, CTR on
    eight counter blocks at a time, CBC decryption on eight and CBC
    encryption one at a time ask `hw()` and fall back to the bitsliced
    cipher, which other.dx is alone on other architectures. Tested by
@@ -839,9 +841,11 @@ After #72, #456 carries three more steps:
   blocks with the GHASH of the previous one, which is where OpenSSL's
   last factor of two lies. It is a kernel to write, not a language
   question, once step 6 has numbers.
-- **`Secret` lanes.** When std's ciphers carry keys as `Secret`
-  (docs/secrets.md), the intrinsics need `Simd` lanes that are
-  secrets, or forms over `[16]Secret[u8]`. Not needed until then.
+- **`Secret` lanes.** *Settled by docs/secrets.md, steps 9 and 10:*
+  `Simd[Secret[T], N]`, which a `@ct` intrinsic takes. The SHA-3
+  instructions of arm64 (`eor3`, `rax1`, `xar`, `bcax`) are bitwise
+  and could be marked too, which would take the `declassify` out of
+  std/crypto/sha3's arm64 path.
 - **Public intrinsics.** Whether `internal/cpu` becomes `cpu` for
   programs outside std, with the same `@cpu` rules, once its names
   have stood for a while.

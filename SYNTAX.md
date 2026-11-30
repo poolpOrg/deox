@@ -670,6 +670,7 @@ for (k, v) in m { }                   // a map's pairs, a set's members, borrowe
 for (i, x) in enumerate(xs.into_iter()) { }
 while cond { }
 loop { break }
+@bound(64) while err > eps { }         // at most 64 rounds, which @realtime asks of a while (§16, SPEC §6.1)
 
 if let Some(v) = lookup(key) { use(v) } else { }
 while let Some(x) = it.next() { consume(x) }
@@ -1275,7 +1276,8 @@ fn serve_fn[F: fn(Request) -> Response + shareable + copyable](l: own net.Listen
 ## 16. Attributes
 
 `@name` or `@name(args)` immediately before the declaration it applies to.
-A file-level attribute is the first non-comment line of the file.
+A file-level attribute is the first non-comment line of the file. One
+attribute goes before a statement: `@bound(n)` before a loop.
 
 ```
 @c struct timeval { ... }              // C layout
@@ -1306,7 +1308,9 @@ enum Body { @tag("proto", "4") Text(string) }  // and on a variant
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
-@realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call (docs/effects.md)
+@realtime fn render(buf: mut []f32) { }       // all three, no count, lock or system call, and no loop without a bound (docs/effects.md)
+@bound(64) while err > eps { }                // a loop of at most 64 rounds, before its label if it has one (SPEC §6.1)
+@realtime @bound(16) fn walk(n: Node) { }     // calls itself 16 deep at most, which @realtime and @nopanic then allow
 @kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) { }  // run by a device, an invocation an index (docs/gpu.md)
 @trap pub fn (a: Decimal) add(b: Decimal) -> Result[Decimal, Error] { }  // a + b calls it, and panics on Err (SPEC §3.1)
 @clones("x86-64-v3") fn dot(xs: []f32, ys: []f32) -> f32 { }  // also compiled for that level, the copy run chosen at start (docs/simd.md)
@@ -1456,6 +1460,15 @@ package each effect is inferred over the call graph, so a function
 without the attribute may be called by one with it when its own reach
 keeps it; across packages only what is written counts. `@nopanic`
 implies `@noalloc`, and `@realtime` the three others.
+
+`@bound(n)` bounds what `@realtime` refuses unbounded: before a
+`while`, a `while let`, a `loop` or a `for`, on the loop's line or the
+lines above it and before its label, it promises at most `n` rounds;
+before a function, at most `n` calls of itself under one another. `n`
+is a constant `size` above 0: a literal, or a package-level `const` or
+`let` that holds one. It is the only attribute a statement takes, and
+`deox fmt` writes it on the loop's line. The checker trusts it; `deox
+test -effects` aborts on a round or a call past it (SPEC §6.1).
 
 `@kernel` goes before a top-level function whose first parameter is
 the invocation's index, `i: size`: `gpu.Device.run(saxpy, n, a, xs,
@@ -1747,7 +1760,8 @@ takes a line. When every row holds the same number of elements their
 columns are aligned; a last row may run short once two full ones have
 set the columns. An array or list literal written on one line that would
 run past column 100 is wrapped, one element to a line; nothing else is
-wrapped for width.
+wrapped for width. A one-line block or `match` holding a literal so
+wrapped takes one member to a line, as if written across lines.
 
 ```
 let font: [10]u8 = [

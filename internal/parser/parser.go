@@ -1234,6 +1234,32 @@ func (p *Parser) parseStmt() ast.Stmt {
 		return p.parseIf()
 	case token.FOR, token.WHILE, token.LOOP:
 		return p.parseLoop("", token.Pos{})
+	case token.AT:
+		// Attributes before a loop, `@bound(64) while ...`, on its line
+		// or the ones above, and before its label when it has one.
+		attrs := p.parseAttrs()
+		p.skipNewlines()
+		label, labelAt := "", token.Pos{}
+		if p.is(token.IDENT) && p.peek(1).Kind == token.COLON {
+			label, labelAt = p.tok.Lit, p.tok.Pos
+			p.next()
+			p.next()
+			p.skipNewlines()
+		}
+		if !p.is(token.FOR) && !p.is(token.WHILE) && !p.is(token.LOOP) {
+			p.errorf(pos, "an attribute in a function's body goes before a loop: @bound(n) bounds its rounds")
+			panic(bailout{})
+		}
+		s := p.parseLoop(label, labelAt)
+		switch l := s.(type) {
+		case *ast.ForStmt:
+			l.Attrs = attrs
+		case *ast.WhileStmt:
+			l.Attrs = attrs
+		case *ast.LoopStmt:
+			l.Attrs = attrs
+		}
+		return s
 	case token.DEFER, token.ERRDEFER:
 		onErr := p.is(token.ERRDEFER)
 		p.next()

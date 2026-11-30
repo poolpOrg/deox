@@ -59,12 +59,12 @@ pub struct cstring { }
 
 /// A `*c_void` as a typed pointer, the address unchanged. Unsafe: the
 /// caller vouches for what the pointer really points at.
-@noalloc @noblock @builtin pub fn as_ptr[T](p: *c_void) -> *mut T
+@noalloc @nopanic @noblock @realtime @builtin pub fn as_ptr[T](p: *c_void) -> *mut T
 /// A typed pointer as C's untyped one, the address unchanged.
-@noalloc @noblock @builtin pub fn as_void[T](p: *T) -> *c_void
+@noalloc @nopanic @noblock @realtime @builtin pub fn as_void[T](p: *T) -> *c_void
 /// The pointer to the address addr: a device register's, from the
 /// datasheet, or memory a boot loader or a host handed over as a
 /// number. Unsafe as as_ptr is: the caller vouches that a T is there.
-@noalloc @noblock @builtin pub fn ptr_at[T](addr: size) -> *mut T
+@noalloc @nopanic @noblock @realtime @builtin pub fn ptr_at[T](addr: size) -> *mut T
 /// The address p points at, as a number.
-@noalloc @noblock @builtin pub fn address[T](p: *T) -> size
+@noalloc @nopanic @noblock @realtime @builtin pub fn address[T](p: *T) -> size
