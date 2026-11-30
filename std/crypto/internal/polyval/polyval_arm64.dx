@@ -19,8 +19,13 @@ fn powers(h0: u64, h1: u64) -> [4]Simd[u64, 2] {
 // folded into the state on the instructions where the CPU has them: how
 // many blocks it did.
 fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
-    if cpu.clmul() { return blocks_clmul(&p, data, n) }
+    if cpu.clmul() { return blocks_clmul(&p, data, 0, n) }
     return 0
+}
+
+// arm64 has no wider carry-less multiplication.
+fn powers_wide(h0: u64, h1: u64) -> Option[ref Wide] {
+    return None
 }
 
 // a times b, added into lo, mid and hi.
@@ -54,7 +59,7 @@ fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
     }
 }
 
-@cpu("clmul") fn blocks_clmul(p: mut Polyval, data: string, n: size) -> size {
+@cpu("clmul") fn blocks_clmul(p: mut Polyval, data: string, at0: size, n: size) -> size {
     let groups = n / 4
     let mut s: Simd[u64, 2] = [p.s0, p.s1]
     for g in 0..groups {
@@ -62,7 +67,7 @@ fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
         let mut mid: Simd[u64, 2] = [0, 0]
         let mut hi: Simd[u64, 2] = [0, 0]
         for k in 0..4 as size {
-            let at = 64 * g + 16 * k
+            let at = at0 + 64 * g + 16 * k
             let mut x: Simd[u64, 2] = [binary.u64_le(data, at), binary.u64_le(data, at + 8)]
             if k == 0 { x = x ^ s }
             product(x, p.hp[3 - k], &lo, &mid, &hi)

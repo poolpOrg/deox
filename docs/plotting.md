@@ -1,13 +1,16 @@
 # Plotting: a design sketch
 
-Status: steps 1 and 2 of "How it would be built" are done: `std/plot`
-draws the four kinds of chart as SVG, and step 2's *Done* paragraph
-says how it is tested. PNG and the notebook are not built yet. It is
+Status: built. Steps 1 to 4 of "How it would be built" are done:
+`std/plot` draws the four kinds of chart as SVG and as PNG, a chart
+shows as its SVG in the deox kernel, and each step's *Done* paragraph
+says how it is tested. It is
 written to find out what deoxlang needs so that someone who has just
 computed something, a column of a frame, a tensor or a list of
 numbers, can look at it without leaving the language: a line, scatter,
 bar or histogram chart, written as SVG or PNG, and shown inline in a
 notebook.
+
+Issue: [#460](https://github.com/poolpOrg/deox/issues/460).
 
 ## Why
 
@@ -218,13 +221,18 @@ small:
   rectangle. A line is one `<path>` per run between NaNs, and a scatter
   is one element per point. A chart of a million points is still
   written, but slowly. Thinning a series is an open question.
-- **PNG**: `chart.png() -> bytes`. An 8-bit RGBA image, drawn by a
-  scanline rasterizer with exact area coverage per pixel, in the
-  manner of font-rs and stb_truetype's second version, with even-odd
-  and nonzero fill. Strokes are expanded to polygons with round joins.
-  The image is filtered with Paeth for each row and compressed by
-  `compress/zlib` at a fixed level, so the bytes depend only on the
-  chart. No color profile is written. The pixels are sRGB.
+- **PNG**: `chart.png() -> Result[string, Error]`. An 8-bit RGB
+  image of the chart's own SVG, read back and drawn, so that the two
+  never disagree and the layout is done once. A scanline rasterizer
+  samples each pixel at 16 by 16 points under the nonzero rule, in
+  integers once a coordinate is rounded to a sixteenth of a pixel, so
+  that the pixels are the same on every machine. Strokes are expanded
+  to polygons, with round joins where the SVG asks for them, and a
+  line one pixel wide along an axis is moved to the middle of its
+  pixels, so that it is sharp. The image is filtered with Paeth for
+  each row and compressed by `compress/zlib` at a fixed level, so the
+  bytes depend only on the chart. No color profile is written. The
+  pixels are sRGB.
 - `chart.write(path)` chooses by the extension, `.svg` or `.png`, and
   refuses anything else, naming the two it knows.
 
@@ -288,6 +296,10 @@ that just arrived.
 Each step stands alone, with its own test, and is one pull request:
 
 1. **This sketch.** `docs/plotting.md`.
+
+   *Done.* This page, in #480. Steps 2 and 3 changed it where what
+   was built differs: Liberation Sans in place of DejaVu Sans, and the
+   rasterizer's 16 by 16 samples.
 2. **SVG output for the four kinds.** `std/plot`: `Chart`, the
    series, the scales, the extended Wilkinson ticks, the layout with
    the font's advance widths, and `svg()`. Tests: golden SVG files in
@@ -343,10 +355,58 @@ Each step stands alone, with its own test, and is one pull request:
    pixels match a few probes (the background, a bar's fill, the axis
    line); and the rasterizer against shapes whose coverage is known
    exactly (a square on half pixels, a triangle).
+
+   *Done.* `png` draws the chart's SVG (std/plot/draw.dx reads back the
+   elements `render` writes), through a rasterizer in integers
+   (std/plot/raster.dx: 256 samples a pixel, the nonzero rule, a clip
+   rectangle) and a PNG writer (std/plot/png.dx: CRC-32, Paeth, zlib
+   at level 6). Text is drawn from std/plot/font/sans.bin, a subset of
+   Liberation Sans: the outlines of 242 characters of its version
+   2.1.5 (ASCII, Latin-1, Greek, U+2212 and the missing glyph), taken
+   from the system's copy, with its composites flattened, in a format
+   of `plot`'s own that carries no font name. scripts/plotfont.py
+   makes it again from the source font. Its license, the SIL Open
+   Font License 1.1, is std/plot/font/OFL.txt beside it.
+   A circle is 32 points from a table, not from `sin` and `cos`, and no
+   libm function is called between a chart and its pixels. `write`
+   takes `.png`.
+
+   Tests: the seven charts of step 2's tests, and an eighth whose
+   labels turn by 45 degrees, are compared with std/plot/testdata as
+   PNG as well as SVG, byte for byte, under both backends. The rasterizer is
+   held to coverage known exactly: a square on half pixels (64, 128 and
+   256 samples), a diagonal (120 of 256), two outlines that overlap
+   drawn once, a hole, and a clip at a sixteenth. `TestPlotPng` in
+   internal/cgen decodes each golden PNG with Go's image/png and checks
+   its size against its SVG, its white corner, and the palette's first
+   color and the axes' ink, exactly. The images were looked at beside
+   rsvg-convert's drawing of the same SVG.
 4. **In Jupyter.** `mime_bundle` in `deox repl -json` and the kernel.
    Tests: `TestJSON` in internal/repl with a value that has the method
    and one that does not; `TestJupyter` with a cell whose result is a
    chart, checking that the `execute_result` carries `image/svg+xml`.
+
+   *Done.* The code generator's show function of an input
+   (`pushDisplay` in internal/cgen/repl.go) calls a shown value's
+   `mime_bundle`, when its type has the method with that signature,
+   and sends the map to the driver after the value's text, as a
+   `display` frame of length-prefixed fields (deox_repl.c). The driver
+   attaches it to the shown line (`shownValue` in internal/repl), and
+   `deox repl -json` writes it as `"data"`. A type with `mime_bundle`
+   is left to the compiled path, since the fast path never calls it.
+   The kernel's `execute_result` takes the last shown value's data,
+   with the cell's shown lines as `text/plain`; an earlier value with
+   data of its own is a `display_data` message where it is
+   (`outputs` in editors/jupyter/deox_kernel/client.py). A chart
+   shows as its SVG; a notebook draws it as the browser would.
+
+   Tests: `TestJSONDisplay` in internal/repl, a type of the session's
+   with `mime_bundle`, shown as a let's value and as an expression,
+   and a value without the method, which carries no data.
+   editors/jupyter/test_client.py checks the client's replies and
+   `outputs` with nothing but Python, and through `jupyter_client` a
+   cell whose result is a chart of `std/plot`, its `execute_result`
+   carrying `image/svg+xml`.
 
 ## Open questions
 

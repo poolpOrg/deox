@@ -13,6 +13,38 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-30, crypto: AES-GCM-SIV on the CPU's instructions
+
+#483 step 3 (docs/hwcrypto.md, open questions): POLYVAL sixteen blocks
+to a reduction on 512-bit carry-less multiplication and eight on
+256-bit, GCM-SIV's CTR on 512-, 256- and 128-bit AES registers, and the
+message keys and the tag's block encrypted on the instructions without
+a second `aes.new`. `bench/crypto/run.py --runs 5 --ms 300`, which now
+seals AES-GCM-SIV too and checks it against OpenSSL's bytes, AMD Ryzen
+AI Max+ 395, Linux, gcc 16.2, OpenSSL 3.6.5, load average about 2:
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C |
+|---|---:|---:|---:|---:|---:|
+| AES-128-GCM-SIV seal | 64 B | 129.6 | 58.4 | 70.7 | 2.2× |
+| AES-128-GCM-SIV seal | 1 KiB | 534.6 | 822.9 | 967.7 | 0.6× |
+| AES-128-GCM-SIV seal | 16 KiB | 670.2 | 6,672.6 | 7,507.1 | 0.1× |
+| AES-128-GCM-SIV seal | 1 MiB | 678.1 | 11,048.1 | 5,031.6 | 0.1× |
+| AES-256-GCM-SIV seal | 64 B | 116.2 | 49.8 | 64.3 | 2.3× |
+| AES-256-GCM-SIV seal | 1 KiB | 477.6 | 710.8 | 868.7 | 0.7× |
+| AES-256-GCM-SIV seal | 16 KiB | 594.7 | 5,917.4 | 6,918.6 | 0.1× |
+| AES-256-GCM-SIV seal | 1 MiB | 602.0 | 10,429.1 | 4,903.3 | 0.1× |
+
+Step 2's AES-GCM-SIV, on the portable POLYVAL and AES a block at a
+time, sealed 16 KiB at 37 MB/s. OpenSSL 3.6's GCM-SIV is a block at a
+time too, which is why it is passed from 1 KiB up; its lead at 64 B is
+the work per message, which here was 24 MB/s before the keys and the
+tag went through aesgcm_hw and the sixteen wide powers of H were made
+only for fields long enough to use them. Under `DEOX_CPU=-avx512`
+(256-bit registers) AES-128 seals 16 KiB at 3.9 GB/s and 1 MiB at 8.2,
+and under `-vaes,-vclmul` (128-bit) at 1.9 and 2.5. The LLVM backend's
+fall at 1 MiB, to half of gcc's, is the one its AES-GCM shows in the
+section below, and is not yet explained.
+
 ## 2026-11-30, crypto: AES-GCM stitched
 
 #456 step 2 (docs/hwcrypto.md, step 9): CTR and GHASH in one loop on

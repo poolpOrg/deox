@@ -1,0 +1,282 @@
+// The typed codec against bytes that github.com/vmihailenco/msgpack/v5,
+// the version kloset pins, wrote for kloset-shaped structs:
+// testdata/reference holds the Go program and the bytes. Each struct
+// here has the fields and tags of its Go twin, and each file must decode
+// to the values the program gave and encode back to the same bytes.
+import "strings"
+import "time"
+
+@embed("testdata/reference/entry_bare.msgpack") let entry_bare: string
+@embed("testdata/reference/entry_full.msgpack") let entry_full: string
+@embed("testdata/reference/header.msgpack") let header_bytes: string
+@embed("testdata/reference/object.msgpack") let object_bytes: string
+@embed("testdata/reference/node.msgpack") let node_bytes: string
+@embed("testdata/reference/widths.msgpack") let widths_bytes: string
+@embed("testdata/reference/epoch.msgpack") let epoch_bytes: string
+@embed("testdata/reference/before_epoch.msgpack") let before_epoch_bytes: string
+
+struct FileInfo {
+    name: string
+    size: i64
+    mode: u32
+    @tag("msgpack", "mod_time")
+    mod_time: time.Date
+    dev: u64
+    ino: u64
+    uid: u64
+    gid: u64
+    nlink: u16
+}
+
+fn (f: FileInfo) encode_msgpack(out: mut Writer) { encode_to(f, &out) }
+fn FileInfo.decode_msgpack(v: Value) -> Result[FileInfo, Error] { return from_value(v) }
+
+struct Entry {
+    version: u32
+    @tag("msgpack", "parent_path")
+    parent: string
+    @tag("msgpack", "file_info")
+    info: FileInfo
+    @tag("msgpack", "symlink_target,omitempty")
+    target: string
+    @tag("msgpack", "object,omitempty")
+    object: bytes
+    @tag("msgpack", "content_type,omitempty")
+    content_type: string
+    @tag("msgpack", "entropy,omitempty")
+    entropy: f64
+    @tag("msgpack", "chunks,omitempty")
+    chunks: u64
+    @tag("msgpack", "tags,omitempty")
+    tags: List[string]
+    @tag("msgpack", "-")
+    hidden: string
+}
+
+struct Identity {
+    identifier: bytes
+    @tag("msgpack", "public_key")
+    key: bytes
+}
+
+fn (i: Identity) encode_msgpack(out: mut Writer) { encode_to(i, &out) }
+fn Identity.decode_msgpack(v: Value) -> Result[Identity, Error] { return from_value(v) }
+
+struct Header {
+    version: u32
+    identifier: bytes
+    timestamp: time.Date
+    // A Go time.Duration is an int64 of nanoseconds.
+    duration: i64
+    identity: Identity
+    name: string
+    tags: List[string]
+}
+
+struct Chunk {
+    version: u32
+    @tag("msgpack", "contentMAC")
+    mac: bytes
+    length: u32
+    entropy: f64
+    flags: u32
+}
+
+fn (c: Chunk) encode_msgpack(out: mut Writer) { encode_to(c, &out) }
+fn Chunk.decode_msgpack(v: Value) -> Result[Chunk, Error] { return from_value(v) }
+
+struct Object {
+    version: u32
+    @tag("msgpack", "contentMAC")
+    mac: bytes
+    chunks: List[Chunk]
+    @tag("msgpack", "content_type,omitempty")
+    content_type: string
+    @tag("msgpack", "entropy,omitempty")
+    entropy: f64
+    flags: u32
+}
+
+struct Node {
+    version: u32
+    keys: List[string]
+    pointers: List[bytes]
+    values: List[u64]
+    @tag("msgpack", "prev,omitempty")
+    prev: Option[bytes]
+    @tag("msgpack", "next,omitempty")
+    next: Option[bytes]
+}
+
+struct Widths {
+    i8: i8
+    i16: i16
+    i32: i32
+    i64: i64
+    int: int
+    u8: u8
+    u16: u16
+    u32: u32
+    u64: u64
+    // Go's uint is written in its smallest form, as an int is.
+    uint: int
+    n8: i8
+    n64: i64
+    b32: u32
+    b64: i64
+    f32: f32
+    f64: f64
+}
+
+fn mac(first: int) -> bytes {
+    let mut sb = strbuf()
+    for i in 0..32 { sb.push_byte((first + i) as u8) }
+    return strings.to_bytes(sb.into_string())
+}
+
+// A List of one value.
+fn one(x: own Value) -> List[Value] {
+    let mut xs = List[Value]()
+    xs.push(x)
+    return xs
+}
+
+fn hex(b: bytes) -> string {
+    let mut sb = strbuf()
+    for i in 0..b.len() {
+        sb.push_byte(digits[(b[i] >> 4) as size])
+        sb.push_byte(digits[(b[i] & 15) as size])
+    }
+    return sb.into_string()
+}
+
+// What encode_struct writes is the bytes Go wrote.
+fn same(name: string, got: bytes, want: string) {
+    let w = strings.to_bytes(want)
+    assert(hex(got) == hex(w), f"{name} encodes as\n  {hex(got)}\nnot as Go writes it\n  {hex(w)}")
+}
+
+fn when() -> time.Date {
+    let mut d = time.datetime(2026, 11, 29, 21, 30, 15)
+    d.nanos = 123456789
+    return d
+}
+
+@test fn a_vfs_entry_with_its_omitempty_fields_left_out() -> Result[(), Error] {
+    let e = decode_struct[Entry](strings.to_bytes(entry_bare))?
+    assert(e.version == 0x10000 as u32 && e.parent == "/home/ann", "the version and the parent")
+    assert(e.info.name == "notes.txt" && e.info.size == 4096 as i64 && e.info.mode == 0o100644 as u32 && e.info.nlink == 1 as u16, "a nested struct")
+    assert(e.info.mod_time.unix() == when().unix() && e.info.mod_time.nanos == 123456789, "a time.Time as a timestamp")
+    assert(e.target == "" && e.object.len() == 0 && e.entropy == 0.0 && e.chunks == 0 as u64 && e.tags.len() == 0, "absent keys are zero values")
+    same("entry_bare", encode_struct(e), entry_bare)
+    return Ok
+}
+
+@test fn a_vfs_entry_with_every_field() -> Result[(), Error] {
+    let e = decode_struct[Entry](strings.to_bytes(entry_full))?
+    assert(e.target == "../x" && hex(e.object) == hex(mac(0x10)) && e.content_type == "text/plain", "the omitempty fields that are there")
+    assert(e.entropy == 4.25 && e.chunks == 3 as u64 && strings.join(e.tags, ",") == "a,b" && e.hidden == "", "and a field tagged - is left out")
+    same("entry_full", encode_struct(e), entry_full)
+    return Ok
+}
+
+@test fn a_snapshot_header() -> Result[(), Error] {
+    let h = decode_struct[Header](strings.to_bytes(header_bytes))?
+    assert(h.version == 0x10200 as u32 && hex(h.identifier) == hex(mac(0x20)) && h.duration == 1500000000 as i64, "a byte array as bin, a Duration as an int64")
+    assert(h.identity.identifier.len() == 16 && hex(h.identity.key) == "dead" && h.name == "nightly" && strings.join(h.tags, ",") == "prod", "a nested struct with byte strings")
+    same("header", encode_struct(h), header_bytes)
+    return Ok
+}
+
+@test fn an_object_and_its_chunks() -> Result[(), Error] {
+    let o = decode_struct[Object](strings.to_bytes(object_bytes))?
+    let second = o.chunks.get(1) or panic("no second chunk")
+    assert(o.chunks.len() == 2 && second.length == 300 as u32 && second.flags == 2 as u32 && hex(second.mac) == hex(mac(0x32)), "a List of structs")
+    same("object", encode_struct(o), object_bytes)
+    return Ok
+}
+
+@test fn a_btree_node() -> Result[(), Error] {
+    let n = decode_struct[Node](strings.to_bytes(node_bytes))?
+    assert(strings.join(n.keys, ",") == "a,b" && n.pointers.len() == 1 && (n.values.get(1) or 0 as u64) == (1 as u64) << 40, "Lists of bytes and of u64")
+    assert(n.prev.is_none() && hex(n.next.copy() or strings.to_bytes("")) == hex(mac(0x40)), "a nil pointer left out, and one that is there")
+    same("node", encode_struct(n), node_bytes)
+    return Ok
+}
+
+@test fn each_integer_at_its_types_width() -> Result[(), Error] {
+    let w = decode_struct[Widths](strings.to_bytes(widths_bytes))?
+    assert(w.i8 == 7 as i8 && w.u64 == 7 as u64 && w.n8 == -7 as i8 && w.n64 == -7 as i64 && w.b32 == 4000000000 as u32 && w.b64 == 1099511627776 as i64, "the values")
+    assert(w.f32 == 1.5 as f32 && w.f64 == 1.5, "the floats")
+    same("widths", encode_struct(w), widths_bytes)
+    return Ok
+}
+
+struct Small {
+    n: u8
+    s: string
+}
+
+struct Pair {
+    a: int
+    b: string
+}
+
+fn (p: Pair) encode_msgpack(out: mut Writer) { encode_array_to(p, &out) }
+fn Pair.decode_msgpack(v: Value) -> Result[Pair, Error] { return from_array(v) }
+
+struct Holder {
+    pair: Pair
+    pairs: List[Pair]
+}
+
+@test fn mismatches_name_their_path() {
+    let bad = encode(Value.Map(keys: one(Value.Str("n")), vals: one(Value.Int(300 as i64))))
+    match decode_struct[Small](bad) {
+        Err(e) => assert(e.message() == "msgpack: n is 300, beyond a u8", e.message())
+        Ok(_)  => panic("300 went into a u8")
+    }
+    match decode_struct[Small](encode(Value.Map(keys: one(Value.Str("s")), vals: one(Value.Int(1 as i64))))) {
+        Err(e) => assert(e.message() == "msgpack: s is an int where a str was wanted", e.message())
+        Ok(_)  => panic("an int went into a string")
+    }
+    match decode_struct[Entry](strings.to_bytes(entry_bare)) {
+        Ok(_)  => { }
+        Err(e) => panic(e.message())
+    }
+    match decode_struct[Small](encode(Value.Array(one(Value.Int(1 as i64))))) {
+        Err(e) => assert(e.message() == "msgpack: the value is an array where a map was wanted", e.message())
+        Ok(_)  => panic("an array went into a struct")
+    }
+}
+
+@test fn a_struct_written_as_an_array() -> Result[(), Error] {
+    let mut pairs = List[Pair]()
+    pairs.push(Pair{ a: 2, b: "y" })
+    let h = Holder{ pair: Pair{ a: 1, b: "x" }, pairs: pairs }
+    let data = encode_struct(h)
+    assert(hex(data) == "82a47061697292" + "01a178" + "a5706169727391" + "9202a179", hex(data))
+    let back = decode_struct[Holder](data)?
+    assert(back.pair.a == 1 && back.pair.b == "x" && (back.pairs.get(0) or Pair{ a: 0, b: "" }).b == "y", "read back")
+    match decode_struct[Holder](encode(Value.Map(keys: one(Value.Str("pair")), vals: one(Value.Array(one(Value.Str("no"))))))) {
+        Err(e) => assert(e.message() == "msgpack: pair[0] is a str where an int was wanted", e.message())
+        Ok(_)  => panic("a str went into an int")
+    }
+    return Ok
+}
+
+@test fn go_times_as_timestamps() -> Result[(), Error] {
+    // The Unix epoch in the 4-byte form, and a second before it, with 5
+    // nanoseconds, in the 12-byte one: each written back the same.
+    match decode(strings.to_bytes(epoch_bytes))? {
+        Timestamp(s, nanos) => assert(s == 0 as i64 && nanos == 0 as u32, "the epoch")
+        _                   => panic("not a timestamp")
+    }
+    match decode(strings.to_bytes(before_epoch_bytes))? {
+        Timestamp(s, nanos) => assert(s == -1 as i64 && nanos == 5 as u32, "before the epoch")
+        _                   => panic("not a timestamp")
+    }
+    same("epoch", encode(decode(strings.to_bytes(epoch_bytes))?), epoch_bytes)
+    same("before_epoch", encode(decode(strings.to_bytes(before_epoch_bytes))?), before_epoch_bytes)
+    return Ok
+}

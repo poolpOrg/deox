@@ -2,6 +2,7 @@ package repl
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -70,6 +71,65 @@ func TestJSON(t *testing.T) {
 	if !reflect.DeepEqual(got[1:], want) {
 		var b strings.Builder
 		for _, m := range got[1:] {
+			j, _ := json.Marshal(m)
+			b.WriteString(string(j) + "\n")
+		}
+		t.Errorf("replies\n%s", b.String())
+	}
+}
+
+// TestJSONDisplay checks the display data of a shown value: a value
+// whose type has mime_bundle() -> Map[string, string] carries the map
+// it returns as "data", as a let's value and as an expression's, and a
+// value without the method carries none (docs/plotting.md, step 4).
+func TestJSONDisplay(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	dir := t.TempDir()
+	sink, err := os.Create(filepath.Join(dir, "sink"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	s.Start(compiler(t), sink, sink)
+	s.Capture()
+	cell := func(text string) string {
+		b, _ := json.Marshal(map[string]string{"input": text})
+		return string(b)
+	}
+	picture := "struct Pic { n: int }\n" +
+		"fn (p: Pic) mime_bundle() -> Map[string, string] {\n" +
+		"    let mut m = Map[string, string]()\n" +
+		"    m.insert(\"image/svg+xml\", f\"<svg n=\\\"{p.n}\\\"/>\")\n" +
+		"    m.insert(\"text/html\", \"<b>pic</b>\")\n" +
+		"    return m\n" +
+		"}\n"
+	in := cell(picture+"let p = Pic{n: 3}\nPic{n: 4}\np.n\n") + "\n"
+	var out strings.Builder
+	RunJSON(s, strings.NewReader(in), &out, nil)
+	var got []map[string]any
+	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err != nil {
+			t.Fatalf("a reply that is not JSON: %s", l)
+		}
+		got = append(got, m)
+	}
+	data := func(n int) map[string]any {
+		return map[string]any{"image/svg+xml": fmt.Sprintf("<svg n=\"%d\"/>", n), "text/html": "<b>pic</b>"}
+	}
+	want := []map[string]any{
+		{"shown": "struct Pic"},
+		{"shown": "fn (p: Pic) mime_bundle() -> Map[string, string]"},
+		{"shown": "p: Pic = Pic{n: 3}", "data": data(3)},
+		{"shown": "Pic = Pic{n: 4}", "data": data(4)},
+		{"shown": "int = 3"},
+		{"done": true, "input": 5.0},
+		{"done": true, "quit": true},
+	}
+	if len(got) < 1 || !reflect.DeepEqual(got[1:], want) {
+		var b strings.Builder
+		for _, m := range got {
 			j, _ := json.Marshal(m)
 			b.WriteString(string(j) + "\n")
 		}

@@ -198,7 +198,11 @@ func TestInterfaceMethodAttrs(t *testing.T) {
 }
 
 func TestErrorsAndRecovery(t *testing.T) {
-	_, err := ParseFile("t.dx", []byte("fn f( {\n}\nfn g() { let }\nfn h() { }"))
+	src, err := os.ReadFile("testdata/errors/recovery.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ParseFile("t.dx", src)
 	if err == nil {
 		t.Fatal("expected errors")
 	}
@@ -213,38 +217,31 @@ func TestErrorsAndRecovery(t *testing.T) {
 	}
 }
 
-// An error inside an f-string's braces is reported where it is, and
-// does not take the statement around it away; a keyword used as a name
-// is said to be one.
+// TestMessages parses each testdata/errors/messageNN.dx, as the file
+// t.dx, and checks that its errors hold the text of messageNN.want: an
+// error inside an f-string's braces is reported where it is, and does
+// not take the statement around it away; a keyword used as a name is
+// said to be one; and the other refusals with their messages. The
+// front end in deox is compared with this parser on the same files
+// (tools/frontend/compare_test.go).
 func TestMessages(t *testing.T) {
-	cases := []struct {
-		src  string
-		want string
-	}{
-		{"fn main() {\n    print(f\"{1 +}\")\n}", "t.dx:2:17: in f-string: expected expression"},
-		{"fn main() {\n    let t = (1, 2)\n    print(f\"{t.}\")\n}", "in f-string: expected identifier"},
-		{"fn main() {\n    print(f\"{up(\\\"a\\\")} {1}\")\n}", "t.dx:2:17: inside the braces of an f-string a string is written with plain quotes, without backslashes"},
-		{"fn main() {\n    let mut own = 1\n}", "own is a keyword and cannot be used as a name"},
-		{"struct S {\n    case: int\n}", "case is a keyword and cannot be used as a name"},
-		{"fn main() {\n    mut x = 1\n}", "t.dx:2:5: a mutable binding is declared with let mut: let mut x = ..."},
-		{"fn main() {\n    var x = 1\n}", "t.dx:2:5: a mutable binding is declared with let mut, not var: let mut x = ..."},
-		{"mut x: int = 1", "t.dx:1:1: a mutable binding is declared with let mut"},
-		{"fn main() {\n    struct P { x: int }\n}", "t.dx:2:5: struct opens a declaration, and declarations stand at package level; move this one out of the function"},
-		{"fn main() {\n    type Id = int\n}", "t.dx:2:5: type opens a declaration, and declarations stand at package level"},
-		{"fn main() {\n    import \"os\"\n}", "t.dx:2:5: import opens a declaration, and declarations stand at package level"},
-		{"fn run(f: fn(n: int = 3) -> int) { }", "t.dx:1:21: a function type does not carry defaults: a call through a function value passes every argument"},
-		{"fn run(f: fn(xs: ..int) -> int) { }", "t.dx:1:18: a function type has no variadic part: only a declared function takes 'xs: ..T'; write the slice, []T"},
-		{"fn main() {\n    let f = fn(n: int = 3) => n\n}", "t.dx:2:23: a closure's parameter takes no default"},
-		{"fn main() {\n    let f = fn(xs: ..int) => 1\n}", "t.dx:2:20: a closure has no variadic part"},
-		{"let y = -x ** 2", "t.dx:1:9: -x ** 2 could be read two ways; write -(x ** 2) or (-x) ** 2"},
-		{"let y = ~m ** k", "t.dx:1:9: ~m ** k could be read two ways; write ~(m ** k) or (~m) ** k"},
-		{"let y = a ** b ** c", "t.dx:1:16: a ** b ** c could be read two ways; write (a ** b) ** c or a ** (b ** c)"},
-		{"fn main() {\n    print(f\"{2 ** n ** 2}\")\n}", "in f-string: 2 ** n ** 2 could be read two ways; write (2 ** n) ** 2 or 2 ** (n ** 2)"},
+	files, err := filepath.Glob("testdata/errors/message*.dx")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no cases in testdata/errors: %v", err)
 	}
-	for _, tc := range cases {
-		_, err := ParseFile("t.dx", []byte(tc.src))
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%q: got %v, want an error containing %q", tc.src, err, tc.want)
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile(strings.TrimSuffix(file, ".dx") + ".want")
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := strings.TrimSuffix(string(want), "\n")
+		_, perr := ParseFile("t.dx", src)
+		if perr == nil || !strings.Contains(perr.Error(), w) {
+			t.Errorf("%s: got %v, want an error containing %q", file, perr, w)
 		}
 	}
 }

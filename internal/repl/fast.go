@@ -162,7 +162,8 @@ func shownExpr(info *checker.Info, input int, s *Session) ast.Expr {
 // of up to 64 bits, bool, rune and floats, and tuples, arrays and the
 // session's own structs of them, with no drop of their own. A let's
 // value is also written as a literal for the host, which leaves out
-// runes and numbers with units.
+// runes and numbers with units. A type with mime_bundle is not held:
+// only the compiled path calls it, for a notebook's display data.
 func fastType(t types.Type, let bool) bool {
 	switch u := t.(type) {
 	case *types.Basic:
@@ -196,7 +197,7 @@ func fastType(t types.Type, let bool) bool {
 	case *types.Named:
 		st, ok := u.Underlying().(*types.Struct)
 		o := u.Origin()
-		if !ok || o.Obj.Pkg == nil || !o.Obj.Pkg.IsMain || len(u.Args) > 0 || o.Bits != nil || u.Method("format") != nil || u.Method("message") != nil || u.Method("drop") != nil || len(st.Fields) == 0 {
+		if !ok || o.Obj.Pkg == nil || !o.Obj.Pkg.IsMain || len(u.Args) > 0 || o.Bits != nil || u.Method("format") != nil || u.Method("message") != nil || u.Method("drop") != nil || u.Method("mime_bundle") != nil || len(st.Fields) == 0 {
 			return false
 		}
 		for _, f := range st.Fields {

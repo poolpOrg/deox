@@ -141,7 +141,9 @@ func TestWideKernelsRegisters(t *testing.T) {
 			{"ctr512", "vaesenc", "%zmm"}, {"ctr256", "vaesenc", "%ymm"},
 			{"ghash512", "vpclmulqdq", "%zmm"}, {"ghash256", "vpclmulqdq", "%ymm"},
 			{"seal512", "vaesenc", "%zmm"}, {"seal512", "vpclmulqdq", "%zmm"},
+			{"ctrle512", "vaesenc", "%zmm"}, {"ctrle256", "vaesenc", "%ymm"},
 		},
+		"crypto/internal/polyval": {{"blocks512", "vpclmulqdq", "%zmm"}, {"blocks256", "vpclmulqdq", "%ymm"}},
 	}
 	for pkg, ks := range kernels {
 		info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true}, filepath.Join(std, pkg))

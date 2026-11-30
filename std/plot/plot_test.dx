@@ -6,7 +6,7 @@ import "strings"
 import "tensor"
 
 // The charts of testdata, each compared byte for byte with what svg
-// writes. PLOT_UPDATE=dir writes them to dir instead, to be looked at
+// and png write. PLOT_UPDATE=dir writes them to dir instead, to be looked at
 // and committed: scripts/test.sh never sets it.
 @embed("testdata/line.svg") let line_svg: string
 @embed("testdata/scatter.svg") let scatter_svg: string
@@ -15,6 +15,15 @@ import "tensor"
 @embed("testdata/histogram.svg") let histogram_svg: string
 @embed("testdata/log.svg") let log_svg: string
 @embed("testdata/gap.svg") let gap_svg: string
+@embed("testdata/turned.svg") let turned_svg: string
+@embed("testdata/line.png") let line_png: string
+@embed("testdata/scatter.png") let scatter_png: string
+@embed("testdata/bar.png") let bar_png: string
+@embed("testdata/stacked.png") let stacked_png: string
+@embed("testdata/histogram.png") let histogram_png: string
+@embed("testdata/log.png") let log_png: string
+@embed("testdata/gap.png") let gap_png: string
+@embed("testdata/turned.png") let turned_png: string
 
 // A generator of the same numbers on every machine: no libm.
 struct Lcg { s: u64 }
@@ -31,7 +40,7 @@ fn (g: mut Lcg) normal(mu: f64, sigma: f64) -> f64 {
     return mu + sigma * (t - 6.0)
 }
 
-fn golden(name: string, c: Chart, want: string) {
+fn golden(name: string, c: Chart, want: string, want_png: string) {
     let got = match c.svg() {
         Ok(s)  => s
         Err(e) => panic(f"{name}: {e.message()}")
@@ -41,6 +50,15 @@ fn golden(name: string, c: Chart, want: string) {
             match os.write_file(f"{dir}/{name}.svg", got) {
                 Ok(_)  => { }
                 Err(e) => panic(f"{dir}/{name}.svg: {e.message()}")
+            }
+            match c.png() {
+                Ok(p)  => {
+                    match os.write_file(f"{dir}/{name}.png", p) {
+                        Ok(_)  => { }
+                        Err(e) => panic(f"{dir}/{name}.png: {e.message()}")
+                    }
+                }
+                Err(e) => panic(f"{name}: {e.message()}")
             }
             return
         }
@@ -55,6 +73,15 @@ fn golden(name: string, c: Chart, want: string) {
         let ga = if i < a.len() { a[i].copy() } else { "(the end)" }
         let wb = if i < b.len() { b[i].copy() } else { "(the end)" }
         panic(f"{name}.svg differs at line {i + 1}:\n got  {ga}\n want {wb}\nrun PLOT_UPDATE=$PWD/std/plot/testdata deox test std/plot, and look at the files before committing them")
+    }
+    let png = match c.png() {
+        Ok(p)  => p
+        Err(e) => panic(f"{name}: {e.message()}")
+    }
+    if png != want_png {
+        let mut k: size = 0
+        while k < png.len() && k < want_png.len() && png[k] == want_png[k] { k += 1 }
+        panic(f"{name}.png differs from byte {k} ({png.len()} bytes, want {want_png.len()}): run PLOT_UPDATE=$PWD/std/plot/testdata deox test std/plot, and look at the images before committing them")
     }
 }
 
@@ -74,7 +101,7 @@ fn line_chart() -> Chart {
 }
 
 @test fn a_line_chart_is_its_golden_file() {
-    golden("line", line_chart(), line_svg)
+    golden("line", line_chart(), line_svg, line_png)
 }
 
 fn scatter_chart() -> Chart {
@@ -94,7 +121,7 @@ fn scatter_chart() -> Chart {
 }
 
 @test fn a_scatter_chart_is_its_golden_file() {
-    golden("scatter", scatter_chart(), scatter_svg)
+    golden("scatter", scatter_chart(), scatter_svg, scatter_png)
 }
 
 fn bar_chart() -> Chart {
@@ -110,7 +137,7 @@ fn bar_chart() -> Chart {
 }
 
 @test fn a_bar_chart_is_its_golden_file() {
-    golden("bar", bar_chart(), bar_svg)
+    golden("bar", bar_chart(), bar_svg, bar_png)
 }
 
 fn stacked_chart() -> Chart {
@@ -119,7 +146,7 @@ fn stacked_chart() -> Chart {
 }
 
 @test fn a_stacked_bar_chart_is_its_golden_file() {
-    golden("stacked", stacked_chart(), stacked_svg)
+    golden("stacked", stacked_chart(), stacked_svg, stacked_png)
 }
 
 fn histogram_chart() -> Chart {
@@ -132,7 +159,7 @@ fn histogram_chart() -> Chart {
 }
 
 @test fn a_histogram_is_its_golden_file() {
-    golden("histogram", histogram_chart(), histogram_svg)
+    golden("histogram", histogram_chart(), histogram_svg, histogram_png)
 }
 
 fn log_chart() -> Chart {
@@ -148,7 +175,7 @@ fn log_chart() -> Chart {
 }
 
 @test fn a_log_axis_is_its_golden_file() {
-    golden("log", log_chart(), log_svg)
+    golden("log", log_chart(), log_svg, log_png)
 }
 
 fn gap_chart() -> Chart {
@@ -158,7 +185,24 @@ fn gap_chart() -> Chart {
 }
 
 @test fn a_nan_breaks_a_line_and_a_range_clips_it() {
-    golden("gap", gap_chart(), gap_svg)
+    golden("gap", gap_chart(), gap_svg, gap_png)
+}
+
+// Labels too long to stand side by side turn by 45 degrees.
+fn turned_chart() -> Chart {
+    let names = [
+        "Northern Europe",
+        "Southern Europe",
+        "North America",
+        "South America",
+        "Oceania",
+        "East Asia",
+    ]
+    return bar(names, [4.2, 3.1, 5.0, 2.4, 1.1, 6.3]).resize(400, 300).y_label("share (%)")
+}
+
+@test fn turned_labels_are_their_golden_file() {
+    golden("turned", turned_chart(), turned_svg, turned_png)
 }
 
 @test fn ticks_are_round_numbers() {
@@ -234,7 +278,7 @@ fn message_of(c: Chart) -> string {
     assert(k == "plot.Chart.color: \"blue\" is not a color; write it #rrggbb, as #0072b2", k)
     match line([1.0], [1.0]).write("out.jpg") {
         Ok(_)  => panic("a .jpg was written")
-        Err(e) => assert(e.message() == "plot.Chart.write: out.jpg: plot writes .svg", e.message())
+        Err(e) => assert(e.message() == "plot.Chart.write: out.jpg: plot writes .svg and .png", e.message())
     }
 }
 

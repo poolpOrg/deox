@@ -10,6 +10,8 @@ so that the tasks a function starts end before it returns, and what
 that buys: results without channels, errors that cancel, cancellation
 without a `ctx` argument, and tasks that borrow.
 
+Issue: [#17](https://github.com/poolpOrg/deox/issues/17).
+
 ## Why
 
 `spawn` starts a task and forgets it (SPEC §6.1, SYNTAX.md §11). The
