@@ -1,13 +1,16 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: built. Steps 1 to 8 of "How it would be built" are done, and
-their *Done* paragraphs say what was built and how it is tested. It is
-written to find out what deoxlang needs to give a machine-learning
+Status: being extended. Steps 1 to 8 of "How it would be built" are
+done, and their *Done* paragraphs say what was built and how it is
+tested; steps 9 to 12 add broadcasting and tensors on the GPU
+([#459](https://github.com/poolpOrg/deox/issues/459)),
+and step 9, this page's "Broadcasting" and "On a device", is done. It
+was written to find out what deoxlang needs to give a machine-learning
 programmer a first answer: an n-dimensional array that runs at the
 speed of its instructions, gradients of a program over such arrays,
-and a small language model run from its weights file. Training at
-scale and the GPU (#78) come later, and this sketch leaves room for
-them without designing them.
+and a small language model run from its weights file. Steps 9 to 12
+ask the next question, whether a small model trains, on the processor
+and on the GPU of #78.
 
 Issue: [#86](https://github.com/poolpOrg/deox/issues/86).
 
@@ -140,11 +143,12 @@ print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
   already have: `t.row(i)` is a `borrow []T` over the last axis, and
   `t.data()` and `t.data_mut()` the whole buffer, so a kernel is
   written over slices with the bounds proofs of §2.6.
-- **No broadcasting by rule.** `a + b` wants two equal shapes. A bias
-  added to every row is `x + b.expand(x.shape())`, which copies, or the
-  fused `x.add_rows(b)`, which does not. NumPy's rule makes
-  `[3] + [3, 1]` a `[3, 3]` with no word; here it is a panic that says
-  which call was meant.
+- **Broadcasting, by NumPy's rule** (step 10, below): `a + b` on a
+  `[4, 3]` and a `[3]` adds the row to each of the four. Steps 1 to 8
+  had no broadcasting, and a bias was `x.add_rows(b)`; training code
+  wants it everywhere (a mean subtracted along an axis, a scale per
+  channel), so "Broadcasting" below takes the rule and says what it
+  costs.
 - **A tensor is a value** in the ownership sense: it moves, it is
   copied by `t.copy()` only, and dropping it frees its buffer. It is
   shareable, so a task scope (docs/scopes.md) can hand rows of one to
@@ -170,6 +174,70 @@ The rest is the vocabulary every array library has, each a method:
 `map(f)` with a closure, `exp`, `log`, `tanh`, `sqrt`, `relu` and
 `softmax(axis)`, `concat`, `stack`, `to[U]()` between element types,
 and `f"{t}"`, which prints as NumPy prints.
+
+## Broadcasting
+
+Elementwise operations take operands of different shapes when NumPy
+would, and give what NumPy gives, so that a formula read in a paper or
+a PyTorch program means the same here.
+
+```
+let x = tensor.from[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+let b = tensor.from[f32]([10.0, 20.0, 30.0], [3])
+let y = x + b                                  // [2, 3]: b added to each row
+let mu = x.mean_along_keep(1)                  // [2, 1]
+let centred = x - mu                           // each row less its mean
+let outer = tensor.from[f32]([1.0, 2.0], [2, 1]) * b   // [2, 3]
+```
+
+**The rule.** The shapes are matched from their last axes. A shorter
+shape is taken as having axes of 1 in front. Each pair of axes must be
+equal, or one of them 1, and the result's axis is the other one; an
+axis of 0 against 1 gives 0, and 0 against anything but 0 or 1 is a
+mismatch. The result's rank is the greater of the two. An operand is
+read as if repeated along each axis where it has 1 and the result has
+more: its stride there is 0. Nothing is copied to do it; the kernel
+walks the result and reads each operand through its strides.
+
+| a | b | a + b |
+|---|---|---|
+| `[2, 3]` | `[3]` | `[2, 3]` |
+| `[2, 3]` | `[2, 1]` | `[2, 3]` |
+| `[3]` | `[3, 1]` | `[3, 3]` |
+| `[4, 1, 5]` | `[3, 1]` | `[4, 3, 5]` |
+| `[]` | `[2, 3]` | `[2, 3]` |
+| `[0, 3]` | `[1, 3]` | `[0, 3]` |
+| `[2, 3]` | `[2]` | a panic |
+
+**What broadcasts.** `+`, `-`, `*` and `/`, and their tape operations
+`g.add`, `g.sub`, `g.mul` and `g.div`. A tensor of rank 0, `[]`, is a scalar that broadcasts to
+anything, so `t * k` and `t * tensor.full[T]([], k)` agree. The
+in-place forms take what fits the left operand without growing it:
+`a.add_from(b)` broadcasts `b` to `a`'s shape and panics when the
+result would be larger than `a`, since `a`'s buffer is the result's.
+`matmul` keeps its own shapes and does not broadcast a batch axis:
+NumPy's `matmul` does, and that is a separate rule for when a batched
+product is wanted. `expand` stays, the copy of what broadcasting
+reads, and `add_rows` stays, now the same as `+` on its shapes.
+
+**The mismatch** is a panic naming both shapes and the axis, counted
+from the end as the rule counts: `+ of [2, 3] and [2]: the last axes
+are 3 and 2, and neither is 1; to add along the first axis, reshape
+the second to [2, 1]`.
+
+**What it costs.** Steps 1 to 8 took no broadcasting because the rule
+turns some mistakes into answers: a `[3]` of predictions less a
+`[3, 1]` of targets is a `[3, 3]` with no complaint, and its mean is a
+loss that trains on the wrong thing. Three things keep that case in
+view. `mse` refuses a prediction and a target whose shapes differ in
+anything but leading axes of 1, so a loss is never computed over an
+outer product (`cross_entropy` takes its labels as indices, and has
+no second shape). The `_keep` forms of the reductions, `sum_along_keep`,
+`mean_along_keep` and `max_along_keep`, keep the reduced axis as 1, so
+that `x - x.mean_along_keep(1)` broadcasts as it reads, where
+`x - x.mean_along(1)` on a `[2, 3]` against a `[2]` is the panic
+above. And a program that wants none of it writes `check_same` itself:
+`tensor.same_shape(a, b)` is public.
 
 ## Kernels
 
@@ -254,6 +322,26 @@ for _ in 0..1000 {
   adds an operation by giving `g.custom(inputs, forward, backward)` two
   closures.
 
+**The gradient of a broadcast** is summed back to the operand's
+shape. If `y = a + b` and `b` was read as repeated along an axis, every
+element of `y` along that axis depends on the same element of `b`, so
+`b`'s gradient there is the sum of `y`'s. `sum_to(d, shape)` does it:
+it sums `d` over the leading axes `shape` lacks, then over each axis
+where `shape` has 1 and `d` has more, keeping it as 1. The rules
+become, for a result gradient `d`:
+
+| y | da | db |
+|---|---|---|
+| `a + b` | `sum_to(d, a)` | `sum_to(d, b)` |
+| `a - b` | `sum_to(d, a)` | `sum_to(-d, b)` |
+| `a * b` | `sum_to(d * b, a)` | `sum_to(d * a, b)` |
+| `a / b` | `sum_to(d / b, a)` | `sum_to(-d * a / (b * b), b)` |
+
+where `d * b` and the others broadcast as the forward operation did,
+and `sum_to` of a shape `d` already has is `d` itself, so equal shapes
+cost nothing more than today. PyTorch's `sum_to_size` and JAX's
+`_unbroadcast` are the same function.
+
 A transformation of the program, Zygote's or Enzyme's, is not taken.
 Reflection reads a type's fields and never a function's body
 (docs/reflection.md, rule 1), the C backend is the one every program
@@ -266,6 +354,69 @@ Forward mode comes for free once docs/operators.md's `ring` is in: a
 `Dual` number with `add`, `mul`, `zero` and `one` makes any function
 `fn f[T: ring](x: T) -> T` give its derivative. It needs nothing from
 this sketch.
+
+## On a device
+
+A tensor on the GPU is another type, in another package:
+
+```
+import "gpu"
+import "tensor"
+import "tensor/device"
+
+let dev = gpu.open_flushing()?
+let x = device.upload(&dev, xs)?          // a device.Tensor[f32], a copy
+let w = device.upload(&dev, ws)?
+let y = x.matmul(&w)?.relu()?             // kernels of std/gpu, on dev
+let back = y.to_host()?                   // a tensor.Tensor[f32], a copy
+```
+
+- **A separate type**, `device.Tensor[T]` in `std/tensor/device`, and
+  not a storage enum inside `tensor.Tensor[T]`. std/gpu links the
+  Vulkan loader, and a program that imports it needs one to link
+  (docs/gpu.md): every program that adds two arrays would then need
+  Vulkan. Two types also make the move visible: an operation of a host
+  tensor and a device one is a type error, with the copy to write, and
+  never a copy the library makes behind the call.
+- **Its storage** is a `gpu.Buffer[T]` and its shape a `List[size]`,
+  row-major and contiguous as on the host. The buffer holds its device,
+  so a tensor keeps the device open, and dropping it frees the memory.
+  `device.upload(dev, t)` copies a host tensor's `data()` into a new
+  buffer, and `to_host()` reads it back into a new `tensor.Tensor[T]`:
+  both copies, as a buffer is never mapped into the program
+  (docs/gpu.md, "Driving the GPU").
+- **The operations return a `Result`**, since a device runs out of
+  memory and a host's array does not in a way a program handles; they
+  are methods and not operators, as an operator returns its value
+  alone. `T` is `f32` first: `f64` needs `shaderFloat64`, which the
+  device may not have, and `f16` waits on docs/gpu.md's open question.
+- **The kernels** are `@kernel` functions of the package, one
+  invocation an element of the result: the elementwise operations
+  with broadcasting, the strides of each operand passed in a small
+  buffer; `neg`, `scale`, `relu`; `sum_along` and `sum_to`, one
+  invocation an element of the result summing in order; and `matmul`,
+  the tiled kernel of bench/matmul/gpu, two tiles of 16 by 16 in
+  shared memory. `exp`, `log`, `tanh` and the softmax need
+  `math` on the device, which docs/gpu.md refuses but for `sqrt`; they
+  run on the host, a copy each way, until the device has them (open
+  questions).
+- **The same bits where the floats allow.** `+ - *` are correctly
+  rounded on both, and `/` on the device is std/gpu's `div_f32`,
+  correctly rounded in software, so an elementwise result is the
+  processor's bit for bit, but that the device flushes subnormals
+  (`open_flushing`) where the processor keeps them. A `matmul` element
+  on the device is its `k` products summed in order without `fma`,
+  since the device has no fused multiply-add that is exact; the
+  processor's `f32` kernel sums eight lanes with `fma`. The two agree
+  to a tolerance, and the device's agrees bit for bit with a scalar
+  product in its order, which is what step 11 tests it against.
+- **Gradients on the device** (step 12) keep the tape of
+  `std/tensor/grad` and its rules. The tape is generic over the
+  element type today; it becomes generic over the array as well, an
+  interface that both `tensor.Tensor[T]` and `device.Tensor[T]` meet,
+  with the operations the rules call, so that a rule is written once.
+  A device error during a step is kept by the tape and returned by
+  `backward`, since a tape operation returns a `Var`.
 
 ## Inference
 
@@ -322,8 +473,21 @@ panic: a Var of another tape, or of a node rewind(mark) dropped
 - **Strided views** sharing a buffer: a transpose and a slice that copy
   nothing, at the cost of every kernel taking strides and of a buffer
   shared by values that may be changed.
-- **Broadcasting**, NumPy's rule: shorter code and wrong answers that
-  look right.
+- **No broadcasting**, which steps 1 to 8 took: a `[3, 3]` from a
+  `[3]` and a `[3, 1]` is a panic. It moves every bias and every
+  normalisation to a named method, `add_rows` and the ones that would
+  follow, and every formula from NumPy or PyTorch to a rewrite. Step 10
+  takes the rule, with the losses' check and the `_keep` reductions
+  ("Broadcasting").
+- **Strict broadcasting**, only a shorter operand stretched to a longer
+  one and never both, so that `[3]` and `[3, 1]` stays a panic: it
+  forbids the outer product, `col * row`, which attention and every
+  pairwise distance write, and differs from NumPy in the cases a test
+  against NumPy would find.
+- **A device inside `Tensor`**, PyTorch's `.to("cuda")`: one type for
+  both, at the cost of linking Vulkan into every program that uses an
+  array, and of copies the library makes when two tensors meet on
+  different sides.
 - **Differentiation in the compiler**: above.
 - **Binding ggml** as `std/tensor`: it would make every array a foreign
   object and every operation `unsafe` beneath, and its graph-then-compute
@@ -603,6 +767,31 @@ Each step stands alone, with its own test:
    uses the type and not its values: the example writes
    `GGML_TYPE_F32` as `0`.
 
+9. **The sketch of #459.** This page's "Broadcasting", the gradient
+   of a broadcast in "Gradients", and "On a device".
+
+   *Done.* NumPy's rule as it is, tested against NumPy in step 10; the
+   gradient summed back by `sum_to`; device tensors as a type of their
+   own in `std/tensor/device`, over `gpu.Buffer[T]`, compared with the
+   processor bit for bit but for subnormals and `matmul`'s order.
+10. **Broadcasting.** The rule in `+ - * /` of `tensor.Tensor[T]` and
+    in the in-place forms; `sum_to`; the `_keep` reductions; the tape's
+    four rules through `sum_to`, and `mse`'s check.
+    Tested against NumPy's results on the same inputs: shapes of every
+    case of the table, the values written out by a script run once and
+    checked in, and the gradients against finite differences and
+    against `numpy`'s sums over the broadcast axes.
+11. **Device tensors.** `std/tensor/device`: upload, `to_host`, the
+    elementwise kernels with broadcasting, `relu`, `sum_along`,
+    `sum_to` and `matmul`, on `gpu.cpu()` and on lavapipe in CI. Tested
+    against the processor bit for bit where "On a device" says the
+    floats allow, and against a scalar product in the device's order
+    for `matmul`.
+12. **A training run.** The tape over the array interface; an example
+    trains a small model, a multilayer perceptron on a dataset made in
+    the program, on the processor and on the device, to the same loss
+    within a tolerance; the times of both recorded in this page.
+
 ## Open questions
 
 - **`+=` that reuses the buffer.** `a += b` is written out as
@@ -618,7 +807,17 @@ Each step stands alone, with its own test:
 - **Training at scale**: optimisers beyond SGD (Adam is a page),
   checkpoints, data loaders, and data-parallel training across tasks.
   None is needed to answer the persona; each is a library.
-- **The GPU** (#78): a backend for `Tensor` whose buffer lives in
-  device memory. Nothing here closes it off, since the kernels are
-  behind methods and the buffer is reached through `data()`; how a
-  device tensor moves and drops is #78's to design.
+- **`math` on the device.** `exp`, `log` and `tanh` run on the host in
+  step 11, a copy each way. Correctly rounded versions in software, as
+  `div_f32` is, would keep the bits the processor's; the hardware's
+  would be fast and differ by device.
+- **`fma` on the device.** The processor's `f32` product uses it and
+  the device's cannot, so the two agree to a tolerance. A software
+  `fma` would make them agree bit for bit at a cost per product that
+  the timings of step 12 can weigh.
+- **A batched `matmul`**, NumPy's broadcast of the leading axes, for
+  attention over a batch.
+- **Asynchrony on the device.** Each operation waits for its dispatch
+  (docs/gpu.md's open question); a step of training is many small
+  dispatches, and recording them into one submission is the obvious
+  next gain.

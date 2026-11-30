@@ -1,7 +1,8 @@
-@build(os != "linux" && os != "darwin" && os != "none" && os != "wasi")
+@build((os != "linux" || os == "android") && os != "darwin" && os != "none" && os != "wasi")
 
 // No backend on this system yet: WASAPI on Windows is later
-// (docs/audio.md), and the BSDs' sndio and OSS are not written.
+// (docs/audio.md), and the BSDs' sndio and OSS and Android's AAudio
+// are not written.
 // render_offline, Params and Rings work here as anywhere.
 
 import "ffi"

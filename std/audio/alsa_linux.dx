@@ -9,6 +9,12 @@
 //
 // The declarations are alsa-lib 1.2's (asoundlib.h), kept to what the
 // backend calls, so checking the package needs no ALSA headers.
+//
+// Not on Android, which is Linux to a _linux file but has no
+// libasound: its apps play through AAudio, not written yet, and
+// none_other.dx is its backend meanwhile.
+
+@build(os != "android")
 
 import "atomic"
 import "ffi"

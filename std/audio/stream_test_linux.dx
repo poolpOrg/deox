@@ -1,5 +1,8 @@
 // Streams on ALSA's null device, which takes every frame it is given
-// and gives silence, with no sound card.
+// and gives silence, with no sound card. Not on Android, which has no
+// ALSA backend (alsa_linux.dx).
+
+@build(os != "android")
 
 import "strings"
 import "time"
