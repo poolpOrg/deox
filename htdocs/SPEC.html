@@ -2317,7 +2317,8 @@ bounds and a map read by key are refused, as are a borrow through a
 <code>ref mut</code> handle (its count panics on a conflict), a send (on a closed
 channel it panics), <code>panic</code>, <code>assert</code> and <code>x or panic(..)</code>. The stack
 check of a prologue panics too, so a <code>@nopanic</code> function may not
-recurse, call a function value or a method through an interface or a
+recurse, but for a function that calls itself under <code>@bound(n)</code>
+(below), call a function value or a method through an interface or a
 bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
@@ -2333,8 +2334,27 @@ arm among them; and every builtin, C function or function of another
 package not declared <code>@realtime</code>, which is how a system call is
 refused. Explicit atomics are declared <code>@realtime</code>, <code>sync.AtomicInt</code>'s
 methods and std/atomic's operations, so that a callback shares data
-with the rest of the program through them. It says nothing yet of how
-long a loop runs (docs/effects.md, open questions).</p>
+with the rest of the program through them.</p>
+<p>Time is bounded too: nothing a <code>@realtime</code> function reaches may loop
+without a bound or recurse. A <code>for</code> over a range, an array, a slice, a
+list, a map or a set is bounded by it. A <code>while</code>, a <code>while let</code>, a
+<code>loop</code> and a <code>for</code> over an iterator are refused, and so is a function
+that calls itself, as <code>@nopanic</code> refuses it. <code>@bound(n)</code> is the way
+out, <code>n</code> a constant <code>size</code> above 0, known when the program is built: a
+literal, or a package-level <code>const</code> or <code>let</code> that holds one. Written
+before a loop statement, on its line or the ones above and before its
+label, it promises at most <code>n</code> rounds:</p>
+<pre class="code">@bound(64) while err &gt; eps { err = refine(&amp;state) }</pre>
+<p>Written before a function, it promises at most <code>n</code> calls of the
+function under one another, so that it may call itself, and its
+stack's bound counts <code>n</code> frames; two functions that call each other
+are still refused. <code>@bound</code> is the only attribute a statement takes.
+Like a builtin's declared effects, the promise is trusted: the checker
+does not prove it, and <code>deox test -effects</code> aborts when a loop runs a
+round past its bound or a function calls itself deeper than its own
+(§10). The number of rounds is all <code>@bound</code> says: what each round
+costs is the effects' business, and how long the whole takes is left
+to measurement.</p>
 <h3 id="62-scheduler"><a href="#62-scheduler">6.2 Scheduler</a></h3>
 <p>M:N work-stealing scheduler over a pool of OS threads, Go style. Blocking
 I/O is integrated with the scheduler through the platform's readiness
@@ -4392,9 +4412,15 @@ under <code>@noalloc</code>, parks under <code>@noblock</code>, panics under <co
 moves a shared count or writes to a file under <code>@realtime</code>. A C
 function is trusted as declared, and the switch to the system stack
 around its call keeps every effect.
-Under the LLVM backend a function declared with an effect is compiled
-by the C one, so that its entry is seen. A pass shows that no
-declaration lied on the paths the tests took. It does not combine with
+The promises of <code>@bound(n)</code> are checked alike: a loop under it counts
+its rounds and aborts with <code>effects: a loop of NAME, line L, runs more
+than its @bound(n) rounds</code>, and a function under it is entered through
+an entry that counts its own frames on the stack of effects and aborts
+with <code>effects: NAME calls itself deeper than its @bound(n)</code>.
+Under the LLVM backend a function declared with an effect, or under
+<code>@bound</code> or holding a loop under it, is compiled by the C one, so that
+its entry and its counts are seen. A pass shows that no declaration
+lied on the paths the tests took. It does not combine with
 <code>-cover</code>, <code>-fuzz</code>, <code>-sched</code> or another target.</p>
 <p>A package may carry data files: <code>@embed("PATH")</code> before a package-level
 <code>let NAME: string</code> makes the contents of the file at PATH its value

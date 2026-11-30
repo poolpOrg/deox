@@ -255,6 +255,7 @@ register layouts), <code>@section("name")</code>, <code>@export("name")</code>, 
 <code>@clones("x86-64-v3")</code> (also compiled for that level, chosen at start, docs/simd.md),
 <code>@kernel</code> (a function a device runs, docs/gpu.md),
 <code>@trap</code> (an operator's method that returns a <code>Result</code>: the operator panics on <code>Err</code>, SPEC §3.1),
+<code>@bound(n)</code> (before a loop, at most <code>n</code> rounds; before a function, at most <code>n</code> calls of itself deep: what <code>@realtime</code> asks of a <code>while</code> or a recursion, SPEC §6.1),
 <code>@steps(n)</code> (a <code>const</code>'s budget of evaluation), and
 <code>@build(os == "linux")</code> at the top of a file, and <code>@build(with("blas"))</code> for a build run with <code>-with blas</code> (SPEC §8.5). SYNTAX §16.</p>
 <h2 id="2-types-and-ownership"><a href="#2-types-and-ownership">2. Types and ownership</a></h2>

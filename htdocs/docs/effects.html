@@ -153,10 +153,11 @@ lock for a moment (<code>dx_chan</code> holds a <code>pthread_mutex_t</code>).</
 decrement on a value of a shareable type, because whether it is
 atomic is decided at run time by the object's shared bit (<code>dx_inc</code>,
 <code>dx_dec</code> in <code>deox_core.h</code>); every lock, a <code>select</code> with <code>default</code>
-included; every system call, even one that does not wait. It allows
-explicit atomics (<code>AtomicInt</code>, and the orders of docs/freestanding.md),
-which a lock-free queue between the audio thread and the rest is
-built on.</p>
+included; every system call, even one that does not wait; and every
+loop or recursion that nothing bounds ("Bounded time" below). It
+allows explicit atomics (<code>AtomicInt</code>, and the orders of
+docs/freestanding.md), which a lock-free queue between the audio
+thread and the rest is built on.</p>
 <h2 id="nopanic-and-the-checks-that-cannot-be-disabled"><a href="#nopanic-and-the-checks-that-cannot-be-disabled"><code>@nopanic</code> and the checks that cannot be disabled</a></h2>
 <p>SPEC §2.6 is not weakened. No check is turned off, and no build flag
 appears. <code>@nopanic</code> asks instead that every check in its reach be one
@@ -186,7 +187,9 @@ value is there writes <code>if let</code> and says what happens otherwise.</li>
 already emitted without its check (<code>Info.InBounds</code>).</p>
 <h2 id="stacks"><a href="#stacks">Stacks</a></h2>
 <p>The prologue check of §6.1 panics, so a <code>@nopanic</code> function may not
-recurse, and may call only what the checker can see: no function
+recurse, but into itself under <code>@bound(n)</code>, which its bound counts as
+<code>n</code> frames ("Bounded time" below), and may call only what the checker
+can see: no function
 value without a bound, no interface method without a declared effect.
 Its calls form a tree whose frames have a bound, computed as <code>leaf.go</code>
 bounds an unchecked function's: twice every parameter and local, four
@@ -501,8 +504,8 @@ builtins too, and none that makes one is declared <code>@realtime</code>, so
 <code>@realtime</code>: the prelude builtins and std/math's that are
 <code>@nopanic</code>, std/atomic's operations, and <code>sync.AtomicInt</code>'s <code>load</code>,
 <code>store</code>, <code>add</code> and <code>compare_swap</code>, so an atomic is how a callback
-talks to the rest. Loops are not refused: bounded time is still an
-open question. Tested by <code>internal/checker/testdata/err/realtime.dx</code>,
+talks to the rest. Loops were not refused then; "Bounded time" below
+says how they are now. Tested by <code>internal/checker/testdata/err/realtime.dx</code>,
 whose errors <code>TestErrors</code> checks: the Biquad accepted, the same
 filter refused once it copies a string, an atomic accepted, a
 select, a <code>Mutex</code>, <code>print</code>, <code>time.sleep</code> and an overflow refused;
@@ -682,14 +685,80 @@ interrupt may come before the program starts, and prints
 annotated packages' tests pass, under <code>-effects</code> too.</p>
 </li>
 </ol>
+<h2 id="bounded-time"><a href="#bounded-time">Bounded time</a></h2>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/464">#464</a>, step 3.
+What the four effects refuse makes the time of each operation
+independent of other threads and of the system; nothing bounded how
+many there are. Now nothing a <code>@realtime</code> function reaches may loop
+without a bound or recurse:</p>
+<ul>
+<li>A <code>for</code> over a range, an array, a slice, a list, a map or a set is
+bounded by it, and accepted.</li>
+<li>A <code>while</code>, a <code>while let</code>, a <code>loop</code> and a <code>for</code> over an iterator are
+refused: <code>render is @realtime, but it loops while a condition holds,
+which bounds nothing; bound its rounds with @bound(n), or loop over
+a range, or remove @realtime</code>. The refusal breaks <code>@realtime</code> alone:
+such a loop keeps the three others.</li>
+<li>A function that calls itself is refused, as <code>@nopanic</code> refuses it,
+and so are two that call each other.</li>
+</ul>
+<p><code>@bound(n)</code> is the way out, <code>n</code> a constant <code>size</code> above 0: a literal,
+or a package-level <code>const</code> or <code>let</code> that holds one. Before a loop, on
+its line or the lines above it and before its label, it promises at
+most <code>n</code> rounds:</p>
+<pre class="code">@realtime
+fn settle(state: mut Filter) -&gt; f32 {
+    let mut err = state.error()
+    @bound(16) while err &gt; eps {
+        err = state.refine()
+    }
+    return err
+}</pre>
+<p>Before a function, it promises at most <code>n</code> calls of itself under one
+another. The function may then call itself, under <code>@realtime</code> and
+under <code>@nopanic</code>, and the bound of its stack ("Stacks" above) counts
+<code>n</code> of its own frames and the deepest chain under the innermost one.
+Two functions that call each other are still refused: one function
+under <code>@bound</code> is the form to write them in. <code>@bound</code> is the only
+attribute a statement takes (SYNTAX §16), and <code>deox fmt</code> writes it on
+the loop's line.</p>
+<p>The promise is trusted, as a builtin's effects are: the checker does
+not prove that a loop ends within <code>n</code> rounds. The sanitizer checks it.
+Under <code>deox test -effects</code> a loop under <code>@bound(n)</code> counts its rounds
+and the runtime aborts on the round past <code>n</code>, <code>effects: a loop of
+dsp.settle, line 4, runs more than its @bound(16) rounds</code>; a function
+under it is entered through an entry that pushes its name on the
+task's stack of effects, which <code>dx_fx_depth</code> counts, <code>effects:
+dsp.walk calls itself deeper than its @bound(8)</code>. Under the LLVM
+backend such a function is compiled by the C one, as an annotated
+function is, so that the counts are seen. The stack of effects keeps
+1024 frames, so a depth past that is not counted.</p>
+<p>What <code>@bound</code> does not say is what a round costs: that is the effects'
+business, and how long the whole takes is left to measurement. A
+bound the source could prove, a counter below a constant, is the
+overflow proofs' open question again.</p>
+<p><em>Done.</em> <code>internal/checker/bound.go</code> checks the attribute and records
+the unbounded loops as sources that break <code>@realtime</code>; the recursion
+check of <code>nopanic.go</code> lets a function under <code>@bound</code> call itself;
+<code>cgen/nopanic.go</code> counts its frames, and <code>cgen/effects.go</code> and
+<code>body.go</code> emit the counts, with <code>dx_fx_bound</code> and <code>dx_fx_depth</code> in the
+runtime. The parser, the formatter and the front end in deox
+(tools/frontend) read and write the attribute before a loop. Tested by
+<code>internal/checker/testdata/err/realtimebound.dx</code>, each loop form and
+both recursions refused, a loop in a callee refused with its chain,
+and every wrong argument; <code>testdata/ok/realtimebound.dx</code>, each form
+accepted under <code>@bound</code> and the bounded <code>for</code>s without it;
+<code>internal/parser/testdata/errors/message20.dx</code>, an attribute before a
+statement that is not a loop; and <code>TestBoundSanitizer</code>, a loop and a
+recursion past their bounds aborted under <code>-effects</code> in both backends.
+No <code>@realtime</code> function of the standard library loops without a
+bound, so none changed.</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>Overflow proofs.</strong> Wrapping forms everywhere in <code>@nopanic</code> code
 are honest and tiring. Range facts (a <code>u8</code> widened, a counter below
 a constant) would admit most arithmetic; how far the bounds pass
 should go before it is a prover is not clear.</li>
-<li><strong>Bounded time.</strong> <code>@realtime</code> says nothing of loops. Whether it
-should refuse a <code>while</code>, or leave time to measurement, is open.</li>
 <li><strong>Per-instance inference.</strong> Inferring a generic function per
 instance, as the C generator instantiates it, accepts more, and
 bends the rule of §3.1.</li>

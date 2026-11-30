@@ -579,6 +579,7 @@ for (k, v) in m { }                   // a map's pairs, a set's members, borrowe
 for (i, x) in enumerate(xs.into_iter()) { }
 while cond { }
 loop { break }
+@bound(64) while err &gt; eps { }         // at most 64 rounds, which @realtime asks of a while (§16, SPEC §6.1)
 
 if let Some(v) = lookup(key) { use(v) } else { }
 while let Some(x) = it.next() { consume(x) }
@@ -1076,7 +1077,8 @@ bounded by a <code>fn</code> type, with markers, to ask for one:</p>
 <pre class="code">fn serve_fn[F: fn(Request) -&gt; Response + shareable + copyable](l: own net.Listener, f: own F)</pre>
 <h2 id="16-attributes"><a href="#16-attributes">16. Attributes</a></h2>
 <p><code>@name</code> or <code>@name(args)</code> immediately before the declaration it applies to.
-A file-level attribute is the first non-comment line of the file.</p>
+A file-level attribute is the first non-comment line of the file. One
+attribute goes before a statement: <code>@bound(n)</code> before a loop.</p>
 <pre class="code">@c struct timeval { ... }              // C layout
 @c @packed struct gdtr { ... }         // C layout, every field at the next byte
 @c @align(64) struct line { ... }      // C layout, at a multiple of 64 bytes
@@ -1105,7 +1107,9 @@ enum Body { @tag("proto", "4") Text(string) }  // and on a variant
 @noblock fn poll(q: Queue) -&gt; Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -&gt; f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
-@realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call (docs/effects.md)
+@realtime fn render(buf: mut []f32) { }       // all three, no count, lock or system call, and no loop without a bound (docs/effects.md)
+@bound(64) while err &gt; eps { }                // a loop of at most 64 rounds, before its label if it has one (SPEC §6.1)
+@realtime @bound(16) fn walk(n: Node) { }     // calls itself 16 deep at most, which @realtime and @nopanic then allow
 @kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) { }  // run by a device, an invocation an index (docs/gpu.md)
 @trap pub fn (a: Decimal) add(b: Decimal) -&gt; Result[Decimal, Error] { }  // a + b calls it, and panics on Err (SPEC §3.1)
 @clones("x86-64-v3") fn dot(xs: []f32, ys: []f32) -&gt; f32 { }  // also compiled for that level, the copy run chosen at start (docs/simd.md)
@@ -1238,6 +1242,14 @@ package each effect is inferred over the call graph, so a function
 without the attribute may be called by one with it when its own reach
 keeps it; across packages only what is written counts. <code>@nopanic</code>
 implies <code>@noalloc</code>, and <code>@realtime</code> the three others.</p>
+<p><code>@bound(n)</code> bounds what <code>@realtime</code> refuses unbounded: before a
+<code>while</code>, a <code>while let</code>, a <code>loop</code> or a <code>for</code>, on the loop's line or the
+lines above it and before its label, it promises at most <code>n</code> rounds;
+before a function, at most <code>n</code> calls of itself under one another. <code>n</code>
+is a constant <code>size</code> above 0: a literal, or a package-level <code>const</code> or
+<code>let</code> that holds one. It is the only attribute a statement takes, and
+<code>deox fmt</code> writes it on the loop's line. The checker trusts it; <code>deox
+test -effects</code> aborts on a round or a call past it (SPEC §6.1).</p>
 <p><code>@kernel</code> goes before a top-level function whose first parameter is
 the invocation's index, <code>i: size</code>: <code>gpu.Device.run(saxpy, n, a, xs,
 &amp;ys)</code> calls it for each index below <code>n</code>, a <code>[]T</code> parameter given a
