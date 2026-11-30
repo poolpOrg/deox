@@ -1668,13 +1668,35 @@ func exprStrings(xs []ast.Expr) []string {
 // program's own, for the error that finds none.
 func (c *Checker) operatorHint(t types.Type, name, op string) string {
 	n, ok := t.(*types.Named)
-	if !ok || name == "" || !c.sameOwner(n) {
+	if !ok || name == "" {
+		return ""
+	}
+	if !c.sameOwner(n) {
+		if alts := operationsByKind(n, t, name); alts != "" {
+			return fmt.Sprintf("; it has no %s, and names the operation by its kind: %s", name, alts)
+		}
 		return ""
 	}
 	if name == "neg" {
 		return fmt.Sprintf("; a method fn (a: %s) neg() -> %s defines %s on it", t, t, op)
 	}
 	return fmt.Sprintf("; a method fn (a: %s) %s(b: %s) -> %s defines %s on it", t, name, t, t, op)
+}
+
+// operationsByKind lists the public methods of n, of another package,
+// that do what the operator's method would and say how in their name:
+// bigint.Int has no div, and div_trunc, div_floor, div_euclid and
+// div_ceil, each of the operator's shape. "" when it has none.
+func operationsByKind(n *types.Named, t types.Type, name string) string {
+	var alts []string
+	for mn, f := range n.Methods() {
+		sig := n.MethodSig(f)
+		if f.Pub && strings.HasPrefix(mn, name+"_") && sig != nil && len(sig.Params) <= 1 && sig.Result != nil && types.Identical(sig.Result, t) {
+			alts = append(alts, mn)
+		}
+	}
+	slices.Sort(alts)
+	return strings.Join(alts, ", ")
 }
 
 // tagTest reports whether e compares a value with a variant that

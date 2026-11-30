@@ -5922,7 +5922,11 @@ declared (§3.1, §6.3):
   field, as its `/` truncates. A type of the program's own is a ring
   when it has `add`, `sub`, `mul` and `neg` in the operator's shape
   (§3.1) and `fn T.zero() -> T` and `fn T.one() -> T`, and a field when
-  it also has `div`: `bigint.Int` and `rational.Rational` are.
+  it also has `div`, which a `field` body takes as an exact division:
+  `rational.Rational` is one. `bigint.Int` is a ring and no field: its
+  quotient would truncate, as an integer's does, so it has no `div` and
+  no `/`, and names each quotient by how it rounds, `div_trunc`,
+  `div_floor`, `div_euclid` and `div_ceil`.
   `decimal.Decimal` is not, as its `add` can fail. `numeric` implies
   `ring` and `float` implies `field`. A body bounded by `ring` alone
   has no literals, `T.zero()` is written for `0`, and each instance
