@@ -896,13 +896,71 @@ both backends and <code>-effects</code>.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Solvers:</strong> <code>sparse.lu</code> with AMD on <code>Aᵀ + A</code>, <code>solve</code> and
+<li>
+<p><strong>Solvers:</strong> <code>sparse.lu</code> with AMD on <code>Aᵀ + A</code>, <code>solve</code> and
 <code>refactor</code>; <code>cg</code> and <code>gmres</code> over <code>Operator</code>, with <code>Jacobi</code> and
 <code>Ilu0</code>. Tested against SciPy: solutions within the tolerances on
 the Laplacian, a convection-diffusion matrix and a circuit-like
 unsymmetric one, the fill of L and U beside SuperLU's, the
 iterations of CG and GMRES beside SciPy's, <code>Singular</code> and
-<code>NotConverged</code> with their messages; timed against SciPy's <code>splu</code>.</li>
+<code>NotConverged</code> with their messages; timed against SciPy's <code>splu</code>.</p>
+<p><em>Done.</em> <code>sparse.lu(a)</code> and <code>lu_with(a, ordering, threshold)</code> on a
+<code>Csc[f64]</code> give an <code>Lu</code> with <code>solve</code>, <code>refactor</code>, <code>nnz</code> and
+<code>ordering</code>; <code>cg</code> and <code>gmres</code> take any <code>Operator</code> (<code>n()</code> and
+<code>apply(x, y)</code>, which <code>Csr</code> now has) and any <code>Preconditioner</code>
+(<code>solve(r, z)</code>): <code>none()</code>, <code>Jacobi.of(a)</code> and <code>Ilu0.of(a)</code>, with a
+<code>Tol</code> from <code>tol(rtol, atol)</code> and its <code>restart</code> and <code>max_iter</code>, and
+return a <code>Solved</code> of <code>x</code>, <code>iterations</code> and <code>residual</code>. The <code>Error</code>
+is <code>Singular(column)</code>, <code>ZeroDiagonal(row)</code>, for Jacobi and ILU(0),
+and <code>NotConverged(iterations, residual)</code>. Where it differs from the
+sketch:</p>
+<ul>
+<li><strong>The ordering is exact minimum degree, not AMD.</strong> It eliminates
+the node of fewest neighbours on the elimination graph of
+<code>Aᵀ + A</code>, the lowest of equals, and makes its neighbours a clique,
+with each degree exact: the ordering AMD approximates to be
+faster. Its fill is within 2% of SuperLU's <code>MMD_AT_PLUS_A</code> on the
+test's 20 by 20 Laplacian and 9% below it on the circuit-like
+matrix, but 20% to 25% above it on Laplacians of 100 and 200
+squared. And it is slow: on the 200 by 200 grid, 40,000 unknowns,
+the ordering takes 556 ms of <code>lu</code>'s 760, where SciPy's <code>splu</code>
+takes 60 ms in all. The factorization alone, 204 ms, is about
+three times SuperLU's supernodal one. AMD's quotient graph is the
+open question below.</li>
+<li>**<code>refactor</code> keeps the ordering and chooses the pivots again** by
+the same threshold, rather than keeping the pivots where they are
+still good enough: the same work, and no second rule.</li>
+<li>**<code>NotConverged</code> does not carry the last iterate**, as an <code>Error</code>
+holds the numbers that explain it; a program that wants it with
+fewer iterations sets <code>max_iter</code> and reads the residual.</li>
+<li><strong>Each solver is SciPy's line for line</strong>: CG's loop and its
+strict test <code>‖r‖ &lt; atol</code>; GMRES preconditioned on the left, with
+Givens rotations as LAPACK's <code>dlartg</code>, <code>max_iter</code> counting
+restarts, and SciPy's adaptive tolerance for the inner iterations.
+So the iterations are SciPy's exactly, not to a tolerance.</li>
+</ul>
+<p>Tested by <code>scipy_solve_test.dx</code>, which reads
+<code>testdata/scipy/solve.txt</code>, written by <code>testdata/scipy/solve.py</code>
+with SciPy 1.16.3 and NumPy 2.3.5: the five-point Laplacian of a 20
+by 20 grid, an upwind convection-diffusion matrix on the same grid,
+and a circuit-like unsymmetric matrix of 300 with three couplings a
+row. The LU's solutions agree with <code>splu</code>'s within <code>1e-12</code> of their
+largest, and its fill is held to at most a quarter over SuperLU's
+<code>MMD_AT_PLUS_A</code> (7,458 to 7,344, 7,458 to 7,344 and 9,713 to
+10,615; COLAMD gives 10,048, 10,048 and 13,044). CG with no
+preconditioner, Jacobi and ILU(0) on the Laplacian, and GMRES with
+each on all three, take SciPy's iterations exactly, 11 to 130, and
+agree with its solutions within <code>1e-8</code>; ILU(0) is computed in the
+script, as SciPy has none. Halving GMRES's inner tolerance makes the
+test fail, at 133 iterations to 130. <code>lu_test.dx</code> holds the rest:
+the 30 by 30 Laplacian solved to <code>1e-12</code> with less than half the
+natural order's fill (20,702 to 54,058), pivoting off a zero
+diagonal, the threshold at 0.1 and 1, <code>refactor</code> with new values,
+each error's message, ILU(0) of a tridiagonal matrix being its LU,
+so that GMRES takes one iteration, <code>NotConverged</code> and <code>b = 0</code>, and
+CG over a matrix-free <code>Operator</code>. All of it under both backends
+and <code>-effects</code>.</p>
+</li>
 </ol>
 <ol>
 <li><strong>BDF:</strong> <code>ode.options().bdf()</code> in std/ode, as SciPy's <code>BDF</code>, with a
@@ -934,9 +992,16 @@ systems", as steps 5 to 8; the questions they leave follow.</li>
 build that asks, as BLAS is for std/linalg: faster, supernodal and
 threaded, and with the bits of a library. Worth it once step 7's
 LU has been timed against SciPy's.</li>
-<li><strong>AMD or COLAMD on matrices far from symmetric.</strong> Step 7 compares
-its fill with SciPy's on a circuit-like matrix; if AMD on <code>Aᵀ + A</code>
-is much worse there, COLAMD becomes an option of <code>lu</code>.</li>
+<li><strong>AMD's quotient graph.</strong> Step 7's exact minimum degree takes most
+of <code>lu</code>'s time on a large grid and fills a quarter more than
+SuperLU's multiple minimum degree there. Amestoy, Davis and Duff's
+AMD, on a quotient graph with approximate degrees, element
+absorption and mass elimination, is the known answer, and a longer
+piece of code.</li>
+<li><strong>AMD or COLAMD on matrices far from symmetric.</strong> On step 7's
+circuit-like matrix the symmetric ordering fills less than COLAMD
+and than SuperLU's MMD; a matrix much further from symmetric may
+still call for COLAMD as an option of <code>lu</code>.</li>
 <li><strong>Complex sparse matrices</strong>, for frequency-domain circuits and
 Helmholtz problems: <code>T: float</code> becomes a bound that <code>Complex[f64]</code>
 meets, which the dense std/linalg does not have either.</li>

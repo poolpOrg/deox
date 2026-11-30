@@ -35,9 +35,10 @@
 <main>
 <h1>package sparse</h1>
 <p><code>import &quot;linalg/sparse&quot;</code></p>
-<p>Sparse matrices (docs/numerics.md, &#34;Large and sparse systems&#34;): Coo,
-triplets in any order, to build one; Csr, compressed rows, and Csc,
-compressed columns, to compute with.</p>
+<p>Sparse matrices and their solvers (docs/numerics.md, &#34;Large and
+sparse systems&#34;): Coo, triplets in any order, to build one; Csr,
+compressed rows, and Csc, compressed columns, to compute with; a
+sparse LU, and conjugate gradients and GMRES.</p>
 <pre><code>let mut b = sparse.builder[f64](n, n)
 for i in 0..n { b.push(i, i, 4.0) }
 let a = b.to_csr()                   // repeats added, rows sorted
@@ -49,10 +50,28 @@ refused. A Csr and a Csc hold their indices sorted, and the explicit
 zeros a program pushed, as SciPy&#39;s do. Every sum is in index order,
 the order of SciPy&#39;s csr_matvec and csr_matmat, with no fma, so the
 products are SciPy&#39;s bit for bit and the same on every target.</p>
+<p>Iterative solvers (docs/numerics.md, &#34;Solving&#34;): conjugate gradients
+for a symmetric positive definite matrix and restarted GMRES for any
+other, each SciPy&#39;s line for line, over an Operator and with a
+Preconditioner. Their dot products are sums in index order, so a
+solve is the same on every target; SciPy&#39;s are BLAS&#39;s, so the two
+agree to the tolerance and in their iterations, not in their bits.</p>
+<p>A sparse LU (docs/numerics.md, &#34;Solving&#34;): the columns ordered by
+minimum degree on the pattern of Aᵀ + A, then factored left-looking,
+column by column, as CSparse&#39;s cs_lu, each column a sparse triangular
+solve whose pattern a depth-first search finds, with partial
+pivoting that keeps the diagonal while it is within threshold of the
+largest.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#builder"><code>pub fn builder[T: float](rows: size, cols: size) -&gt; Coo[T]</code></a></li>
 <li><a href="#from_dense"><code>pub fn from_dense[T: float](t: tensor.Tensor[T], drop: T) -&gt; Csr[T]</code></a></li>
+<li><a href="#tol"><code>pub fn tol(rtol: f64, atol: f64) -&gt; Tol</code></a></li>
+<li><a href="#none"><code>pub fn none() -&gt; Identity</code></a></li>
+<li><a href="#cg"><code>pub fn cg[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -&gt; Result[Solved, Error]</code></a></li>
+<li><a href="#gmres"><code>pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -&gt; Result[Solved, Error]</code></a></li>
+<li><a href="#lu"><code>pub fn lu(a: Csc[f64]) -&gt; Result[Lu, Error]</code></a></li>
+<li><a href="#lu_with"><code>pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -&gt; Result[Lu, Error]</code></a></li>
 <li><a href="#Coo"><code>pub struct Coo[T: float] { ... }</code></a>
 <ul>
 <li><a href="#Coo.push"><code>pub fn (b: mut Coo[T]) push(i: size, j: size, v: T)</code></a></li>
@@ -70,6 +89,8 @@ products are SciPy&#39;s bit for bit and the same on every target.</p>
 <li><a href="#Csr.indices"><code>pub fn (a: Csr[T]) indices() -&gt; borrow []u32</code></a></li>
 <li><a href="#Csr.values"><code>pub fn (a: Csr[T]) values() -&gt; borrow []T</code></a></li>
 <li><a href="#Csr.get"><code>pub fn (a: Csr[T]) get(i: size, j: size) -&gt; T</code></a></li>
+<li><a href="#Csr.n"><code>pub fn (a: Csr[T]) n() -&gt; size</code></a></li>
+<li><a href="#Csr.apply"><code>pub fn (a: Csr[T]) apply(x: []T, y: mut []T)</code></a></li>
 <li><a href="#Csr.matvec"><code>pub fn (a: Csr[T]) matvec(x: []T) -&gt; List[T]</code></a></li>
 <li><a href="#Csr.matvec_into"><code>pub fn (a: Csr[T]) matvec_into(x: []T, y: mut []T)</code></a></li>
 <li><a href="#Csr.transpose"><code>pub fn (a: Csr[T]) transpose() -&gt; Csr[T]</code></a></li>
@@ -93,6 +114,47 @@ products are SciPy&#39;s bit for bit and the same on every target.</p>
 <li><a href="#Csc.to_dense"><code>pub fn (a: Csc[T]) to_dense() -&gt; tensor.Tensor[T]</code></a></li>
 </ul>
 </li>
+<li><a href="#Operator"><code>pub interface Operator { ... }</code></a></li>
+<li><a href="#Preconditioner"><code>pub interface Preconditioner { ... }</code></a></li>
+<li><a href="#Tol"><code>pub struct Tol { ... }</code></a>
+<ul>
+<li><a href="#Tol.restart"><code>pub fn (t: Tol) restart(k: size) -&gt; Tol</code></a></li>
+<li><a href="#Tol.max_iter"><code>pub fn (t: Tol) max_iter(n: size) -&gt; Tol</code></a></li>
+</ul>
+</li>
+<li><a href="#Solved"><code>pub struct Solved { ... }</code></a></li>
+<li><a href="#Identity"><code>pub struct Identity { }</code></a>
+<ul>
+<li><a href="#Identity.solve"><code>pub fn (m: Identity) solve(r: []f64, z: mut []f64)</code></a></li>
+</ul>
+</li>
+<li><a href="#Jacobi"><code>pub struct Jacobi { ... }</code></a>
+<ul>
+<li><a href="#Jacobi.of"><code>pub fn Jacobi.of(a: Csr[f64]) -&gt; Result[Jacobi, Error]</code></a></li>
+<li><a href="#Jacobi.solve"><code>pub fn (m: Jacobi) solve(r: []f64, z: mut []f64)</code></a></li>
+</ul>
+</li>
+<li><a href="#Ilu0"><code>pub struct Ilu0 { ... }</code></a>
+<ul>
+<li><a href="#Ilu0.of"><code>pub fn Ilu0.of(a: Csr[f64]) -&gt; Result[Ilu0, Error]</code></a></li>
+<li><a href="#Ilu0.solve"><code>pub fn (m: Ilu0) solve(r: []f64, z: mut []f64)</code></a></li>
+</ul>
+</li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Ordering"><code>pub enum Ordering { ... }</code></a></li>
+<li><a href="#Lu"><code>pub struct Lu { ... }</code></a>
+<ul>
+<li><a href="#Lu.n"><code>pub fn (f: Lu) n() -&gt; size</code></a></li>
+<li><a href="#Lu.nnz"><code>pub fn (f: Lu) nnz() -&gt; size</code></a></li>
+<li><a href="#Lu.ordering"><code>pub fn (f: Lu) ordering() -&gt; borrow []size</code></a></li>
+<li><a href="#Lu.solve"><code>pub fn (f: Lu) solve(b: []f64) -&gt; List[f64]</code></a></li>
+<li><a href="#Lu.refactor"><code>pub fn (f: mut Lu) refactor(a: Csc[f64]) -&gt; Result[(), Error]</code></a></li>
+</ul>
+</li>
 </ul>
 <h2>Functions</h2>
 <h3 id="builder"><a href="#builder">fn builder</a></h3>
@@ -103,6 +165,35 @@ dimension past 4294967295, which a u32 index cannot reach.</p>
 <pre>pub fn from_dense[T: float](t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], drop: T) -&gt; <a href="#Csr">Csr</a>[T]</pre>
 <p>The matrix of t, a tensor of rank 2, keeping each element whose
 magnitude is above drop: every one but the zeros for a drop of 0.</p>
+<h3 id="tol"><a href="#tol">fn tol</a></h3>
+<pre>pub fn tol(rtol: f64, atol: f64) -&gt; <a href="#Tol">Tol</a></pre>
+<p>A tolerance of rtol relative to ‖b‖ and atol absolute, with SciPy&#39;s
+limits on iterations and restarts.</p>
+<h3 id="none"><a href="#none">fn none</a></h3>
+<pre>pub fn none() -&gt; <a href="#Identity">Identity</a></pre>
+<p>No preconditioner.</p>
+<h3 id="cg"><a href="#cg">fn cg</a></h3>
+<pre>pub fn cg[A: <a href="#Operator">Operator</a>, M: <a href="#Preconditioner">Preconditioner</a>](a: A, b: []f64, m: M, t: <a href="#Tol">Tol</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Solved">Solved</a>, <a href="#Error">Error</a>]</pre>
+<p>x with A x = b by preconditioned conjugate gradients, from x = 0,
+for A symmetric positive definite and M too: SciPy&#39;s cg.
+NotConverged after max_iter iterations.</p>
+<h3 id="gmres"><a href="#gmres">fn gmres</a></h3>
+<pre>pub fn gmres[A: <a href="#Operator">Operator</a>, M: <a href="#Preconditioner">Preconditioner</a>](a: A, b: []f64, m: M, t: <a href="#Tol">Tol</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Solved">Solved</a>, <a href="#Error">Error</a>]</pre>
+<p>x with A x = b by GMRES restarted every t.restart iterations, from x
+= 0, preconditioned on the left by M: SciPy&#39;s gmres, its Givens
+rotations and its tolerance for the inner iterations. NotConverged
+after max_iter restarts.</p>
+<h3 id="lu"><a href="#lu">fn lu</a></h3>
+<pre>pub fn lu(a: <a href="#Csc">Csc</a>[f64]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Lu">Lu</a>, <a href="#Error">Error</a>]</pre>
+<p>The LU of a, square, with the columns in minimum degree order and a
+pivot threshold of 0.1. Panics on a matrix that is not square.</p>
+<h3 id="lu_with"><a href="#lu_with">fn lu_with</a></h3>
+<pre>pub fn lu_with(a: <a href="#Csc">Csc</a>[f64], ordering: <a href="#Ordering">Ordering</a>, threshold: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Lu">Lu</a>, <a href="#Error">Error</a>]</pre>
+<p>The LU of a with the given ordering and pivot threshold, from 0 to
+1: the diagonal is the pivot while its magnitude is at least
+threshold times the largest in its column, and the largest is
+otherwise. 1 is partial pivoting, 0 the diagonal while it is not
+zero.</p>
 <h2>Types</h2>
 <h3 id="Coo"><a href="#Coo">struct Coo</a></h3>
 <pre>pub struct Coo[T: float] {
@@ -177,6 +268,16 @@ row the number of elements.</p>
 <pre>pub fn (a: <a href="#Csr">Csr</a>[T]) get(i: size, j: size) -&gt; T</pre>
 <p>The element at row i and column j, zero if none is stored. Panics
 outside the matrix.</p>
+</div>
+<h4 id="Csr.n"><a href="#Csr.n">fn (Csr) n</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) n() -&gt; size</pre>
+<p>The number of rows: the size of a square matrix, as an Operator.</p>
+</div>
+<h4 id="Csr.apply"><a href="#Csr.apply">fn (Csr) apply</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) apply(x: []T, y: mut []T)</pre>
+<p>y = A x, matvec_into&#39;s: a Csr is an Operator.</p>
 </div>
 <h4 id="Csr.matvec"><a href="#Csr.matvec">fn (Csr) matvec</a></h4>
 <div class="method">
@@ -279,6 +380,160 @@ Csr&#39;s matvec does, to the same bits.</p>
 <div class="method">
 <pre>pub fn (a: <a href="#Csc">Csc</a>[T]) to_dense() -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
 <p>The matrix as a dense tensor of [rows, cols].</p>
+</div>
+<h3 id="Operator"><a href="#Operator">interface Operator</a></h3>
+<pre>pub interface Operator {
+    /// The size of the square matrix.
+    fn n() -&gt; size
+    /// y = A x, replacing y.
+    fn apply(x: []f64, y: mut []f64)
+}</pre>
+<p>A square linear map given by its product: a Csr, or a program&#39;s
+matrix-free one.</p>
+<h3 id="Preconditioner"><a href="#Preconditioner">interface Preconditioner</a></h3>
+<pre>pub interface Preconditioner {
+    /// z = M⁻¹ r, replacing z.
+    fn solve(r: []f64, z: mut []f64)
+}</pre>
+<p>An approximate inverse of the operator: z = M⁻¹ r.</p>
+<h3 id="Tol"><a href="#Tol">struct Tol</a></h3>
+<pre>pub struct Tol {
+    /// The tolerance relative to the norm of b.
+    pub rtol: f64
+    /// The absolute tolerance.
+    pub atol: f64
+    /// The iterations allowed, 0 for SciPy&#39;s 10 n. For GMRES, its
+    /// restarts, as SciPy counts them.
+    pub max_iter: size
+    /// GMRES&#39;s inner iterations between restarts, SciPy&#39;s 20.
+    pub restart: size
+}</pre>
+<p>When an iterative solver stops: once the residual&#39;s norm is at most
+max(rtol ‖b‖, atol), SciPy&#39;s test, or after max_iter iterations.</p>
+<h4 id="Tol.restart"><a href="#Tol.restart">fn (Tol) restart</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tol">Tol</a>) restart(k: size) -&gt; <a href="#Tol">Tol</a></pre>
+<p>The tolerance with GMRES restarting every k inner iterations.</p>
+</div>
+<h4 id="Tol.max_iter"><a href="#Tol.max_iter">fn (Tol) max_iter</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tol">Tol</a>) max_iter(n: size) -&gt; <a href="#Tol">Tol</a></pre>
+<p>The tolerance with at most n iterations.</p>
+</div>
+<h3 id="Solved"><a href="#Solved">struct Solved</a></h3>
+<pre>pub struct Solved {
+    /// The solution.
+    pub x: <a href="prelude.html#List">List</a>[f64]
+    /// The iterations it took: CG&#39;s, or GMRES&#39;s inner ones, as SciPy&#39;s
+    /// callback counts them.
+    pub iterations: size
+    /// The norm of the last residual, b - A x.
+    pub residual: f64
+}</pre>
+<p>What an iterative solver found.</p>
+<h3 id="Identity"><a href="#Identity">struct Identity</a></h3>
+<pre>pub struct Identity { }</pre>
+<p>No preconditioner: z = r.</p>
+<h4 id="Identity.solve"><a href="#Identity.solve">fn (Identity) solve</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Identity">Identity</a>) solve(r: []f64, z: mut []f64)</pre>
+<p>z = r.</p>
+</div>
+<h3 id="Jacobi"><a href="#Jacobi">struct Jacobi</a></h3>
+<pre>pub struct Jacobi {
+    // private fields omitted
+}</pre>
+<p>Jacobi&#39;s preconditioner: z = r divided by A&#39;s diagonal.</p>
+<h4 id="Jacobi.of"><a href="#Jacobi.of">fn Jacobi.of</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Jacobi">Jacobi</a>.of(a: <a href="#Csr">Csr</a>[f64]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Jacobi">Jacobi</a>, <a href="#Error">Error</a>]</pre>
+<p>The diagonal of a, square. ZeroDiagonal names the first row whose
+diagonal is zero or not stored.</p>
+</div>
+<h4 id="Jacobi.solve"><a href="#Jacobi.solve">fn (Jacobi) solve</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Jacobi">Jacobi</a>) solve(r: []f64, z: mut []f64)</pre>
+<p>z = r / diag(A).</p>
+</div>
+<h3 id="Ilu0"><a href="#Ilu0">struct Ilu0</a></h3>
+<pre>pub struct Ilu0 {
+    // private fields omitted
+}</pre>
+<p>An incomplete LU with A&#39;s own pattern, ILU(0): L and U are where A
+is, and the fill an LU would make is dropped.</p>
+<h4 id="Ilu0.of"><a href="#Ilu0.of">fn Ilu0.of</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Ilu0">Ilu0</a>.of(a: <a href="#Csr">Csr</a>[f64]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Ilu0">Ilu0</a>, <a href="#Error">Error</a>]</pre>
+<p>The ILU(0) of a, square, by rows (the IKJ order). ZeroDiagonal
+names the first row whose pivot is zero or whose diagonal is not
+stored.</p>
+</div>
+<h4 id="Ilu0.solve"><a href="#Ilu0.solve">fn (Ilu0) solve</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Ilu0">Ilu0</a>) solve(r: []f64, z: mut []f64)</pre>
+<p>z = U⁻¹ L⁻¹ r.</p>
+</div>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The matrix is singular, or as near it as the pivoting can tell:
+    /// this column, counted from 0, has no pivot that is not zero.
+    Singular(column: size)
+    /// A diagonal element is zero, which Jacobi divides by and ILU(0)
+    /// pivots on: this row, counted from 0.
+    ZeroDiagonal(row: size)
+    /// An iterative solver ran its iterations out with the residual&#39;s
+    /// norm still above the tolerance.
+    NotConverged(iterations: size, residual: f64)
+}</pre>
+<p>Why a solve has no answer.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as a sentence.</p>
+</div>
+<h3 id="Ordering"><a href="#Ordering">enum Ordering</a></h3>
+<pre>pub enum Ordering {
+    /// Minimum degree on the pattern of Aᵀ + A: the default.
+    MinDegree
+    /// The columns as they are.
+    Natural
+}</pre>
+<p>How lu orders the columns before it factors.</p>
+<h3 id="Lu"><a href="#Lu">struct Lu</a></h3>
+<pre>pub struct Lu {
+    // private fields omitted
+}</pre>
+<p>The factors of P A Q = L U: L unit lower triangular and U upper
+triangular, both sparse, P the rows&#39; order the pivoting chose and Q
+the columns&#39; the ordering chose.</p>
+<h4 id="Lu.n"><a href="#Lu.n">fn (Lu) n</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Lu">Lu</a>) n() -&gt; size</pre>
+<p>The size of the matrix.</p>
+</div>
+<h4 id="Lu.nnz"><a href="#Lu.nnz">fn (Lu) nnz</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Lu">Lu</a>) nnz() -&gt; size</pre>
+<p>The elements of L and of U, their diagonals included, as SciPy&#39;s
+L.nnz + U.nnz: the fill.</p>
+</div>
+<h4 id="Lu.ordering"><a href="#Lu.ordering">fn (Lu) ordering</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Lu">Lu</a>) ordering() -&gt; borrow []size</pre>
+<p>The columns&#39; order: ordering()[k] is the column of A factored k-th.</p>
+</div>
+<h4 id="Lu.solve"><a href="#Lu.solve">fn (Lu) solve</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Lu">Lu</a>) solve(b: []f64) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<p>x with A x = b. Panics on a b of another length.</p>
+</div>
+<h4 id="Lu.refactor"><a href="#Lu.refactor">fn (Lu) refactor</a></h4>
+<div class="method">
+<pre>pub fn (f: mut <a href="#Lu">Lu</a>) refactor(a: <a href="#Csc">Csc</a>[f64]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Factors a, of the pattern and size of the matrix f is the LU of,
+again: its new values, with the same ordering, which is the work a
+new Jacobian of the same shape asks of BDF. The pivots are chosen
+again by the threshold.</p>
 </div>
 </main>
 
