@@ -1445,8 +1445,19 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 		g.w("}")
 		g.bindPattern(s.Let, st, subj, owned)
 	} else {
+		// The condition is computed into a bool before its temporaries
+		// are dropped, as an if's is: dropping them first freed what a
+		// call in the condition was passed, while (!f(x.copy())), before
+		// the call read it.
+		g.pushTemps()
 		cond := g.genExpr(s.Cond, false)
-		g.flushTemps()
+		if len(g.fn.temps) > 0 {
+			cv := g.tmp("c")
+			g.w("bool %s = %s;", cv, cond)
+			cond = cv
+			g.flushTemps()
+		}
+		g.popTemps()
 		g.w("if (!(%s)) goto %s;", cond, sc.brk)
 	}
 	g.fxRound(round)
