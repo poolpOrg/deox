@@ -921,6 +921,7 @@ var attributes = [][2]string{
 	{"cold", "rarely called: kept out of line"},
 	{"copyable", "a marker the type claims"},
 	{"cpu", "@cpu(\"aes\"): compiled for those CPU features; a caller without them tests the CPU (docs/hwcrypto.md)"},
+	{"ct", "an instruction of std/internal/cpu whose time does not depend on its operands: it takes secret lanes (docs/secrets.md)"},
 	{"deprecated", "@deprecated(\"use other\")"},
 	{"export", "@export(\"name\"): a function or a package-level value under a C symbol"},
 	{"inline", "inline every call"},

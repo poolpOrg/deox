@@ -1760,7 +1760,8 @@ takes a line. When every row holds the same number of elements their
 columns are aligned; a last row may run short once two full ones have
 set the columns. An array or list literal written on one line that would
 run past column 100 is wrapped, one element to a line; nothing else is
-wrapped for width.
+wrapped for width. A one-line block or `match` holding a literal so
+wrapped takes one member to a line, as if written across lines.
 
 ```
 let font: [10]u8 = [

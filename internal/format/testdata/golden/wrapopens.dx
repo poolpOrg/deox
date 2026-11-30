@@ -1,0 +1,35 @@
+// A one-line block or match that holds an array literal wrapped for
+// width opens, one member to a line, so that a second run prints the
+// same thing.
+
+fn inputs(name: string, n: size) -> Inputs {
+    if name == "solve" {
+        return Inputs{ a: tensor.zeros[f64]([n, n][..]), b: tensor.from_list([
+            1.0,
+            2.0,
+            3.0,
+            4.0,
+        ][..], [n][..]) }
+    }
+    if name == "eigh" { return Inputs{ a: tensor.zeros[f64]([n, n][..]), b: tensor.zeros[f64]([0][..]) } }
+    return Inputs{ a: tensor.zeros[f64]([0][..]), b: tensor.zeros[f64]([0][..]) }
+}
+
+fn pick(n: int) -> []int {
+    let xs = match n {
+        0 => [
+            1000000,
+            2000000,
+            3000000,
+            4000000,
+            5000000,
+            6000000,
+            7000000,
+            8000000,
+            9000000,
+        ][..]
+        _ => [0][..]
+    }
+    let ys = match n { 0 => [1][..], _ => [2][..] }
+    return xs
+}

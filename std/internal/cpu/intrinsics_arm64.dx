@@ -7,26 +7,34 @@
 // A vector's lanes are the instruction's elements in Arm's order,
 // lane 0 the lowest bits of the register. An operand the instruction
 // encodes is a literal.
+//
+// @ct marks an instruction whose time does not depend on its operands,
+// the AES rounds and the carry-less multiply, on the processors the
+// promise of docs/threat-model.md is made for: it takes secret lanes,
+// Simd[Secret[u8], 16], and gives them when an operand has them
+// (docs/secrets.md, step 10). Each is marked by hand; an instruction
+// without it takes public lanes only. The SHA instructions are not
+// marked yet.
 
 /// AddRoundKey with k, then ShiftRows and SubBytes, of the state s: the
 /// start of a round of AES encryption (AESE).
-@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aese(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+@cpu("aes") @ct @noalloc @nopanic @noblock @builtin pub fn aese(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
 
 /// AddRoundKey with k, then InvShiftRows and InvSubBytes: the start of
 /// a round of AES decryption (AESD).
-@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesd(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
+@cpu("aes") @ct @noalloc @nopanic @noblock @builtin pub fn aesd(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16]
 
 /// MixColumns of the state (AESMC).
-@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesmc(s: Simd[u8, 16]) -> Simd[u8, 16]
+@cpu("aes") @ct @noalloc @nopanic @noblock @builtin pub fn aesmc(s: Simd[u8, 16]) -> Simd[u8, 16]
 
 /// InvMixColumns of the state (AESIMC).
-@cpu("aes") @noalloc @nopanic @noblock @builtin pub fn aesimc(s: Simd[u8, 16]) -> Simd[u8, 16]
+@cpu("aes") @ct @noalloc @nopanic @noblock @builtin pub fn aesimc(s: Simd[u8, 16]) -> Simd[u8, 16]
 
 /// The carry-less product of a word of a and a word of b, 128 bits:
 /// which is a literal, 0x00, 0x01, 0x10 or 0x11, whose bit 0 picks a's
 /// and bit 4 b's, as amd64's PCLMULQDQ does (PMULL). The query clmul()
 /// says whether the CPU has it.
-@cpu("clmul") @noalloc @nopanic @noblock @builtin pub fn clmul64(a: Simd[u64, 2], b: Simd[u64, 2], which: u8) -> Simd[u64, 2]
+@cpu("clmul") @ct @noalloc @nopanic @noblock @builtin pub fn clmul64(a: Simd[u64, 2], b: Simd[u64, 2], which: u8) -> Simd[u64, 2]
 
 /// Four rounds of SHA-256: the new abcd from abcd, efgh and the message
 /// words with their constants, wk (SHA256H).

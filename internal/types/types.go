@@ -1466,7 +1466,7 @@ func isEquatable(t Type, seen map[*Named]bool) bool {
 	case *TypeParam:
 		return hasMarker(x, "equatable") || hasMarker(x, "ordered") || hasMarker(x, "numeric")
 	case *Named:
-		if IsSecret(x) {
+		if IsSecret(x) || SecretLanes(x) {
 			// Equality stops at the first difference (docs/secrets.md).
 			return false
 		}
@@ -1527,7 +1527,7 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 		}
 		return true
 	case *Named:
-		if IsSecret(x) {
+		if IsSecret(x) || SecretLanes(x) {
 			return false
 		}
 		if seen[x] {
@@ -1604,7 +1604,8 @@ func SecretElem(t Type) Type {
 func IsSecret(t Type) bool { return SecretElem(t) != nil }
 
 // HoldsSecret reports whether a value of type t holds a secret by
-// value: a secret, or an array, tuple or struct with one inside.
+// value: a secret, a vector of secret lanes, or an array, tuple or
+// struct with one inside.
 func HoldsSecret(t Type) bool { return holdsSecret(t, map[*Named]bool{}) }
 
 func holdsSecret(t Type, seen map[*Named]bool) bool {
@@ -1624,7 +1625,7 @@ func holdsSecret(t Type, seen map[*Named]bool) bool {
 			}
 		}
 	case *Named:
-		if IsSecret(x) {
+		if IsSecret(x) || SecretLanes(x) {
 			return true
 		}
 		if seen[x] {
