@@ -703,6 +703,14 @@ Each step stands alone, with its own test:
    secret lanes with every allowed operation, run by
    `TestSimdLowerings` in both forms of the C backend under every C
    compiler present and by `TestLLVMBackend`.
+
+   What the open question left of vectors, settled for #463: the lane
+   comparisons stay refused. A comparison of secret lanes would give a
+   `Mask[Secret[T], N]` whose one safe use is `choose`, and no package
+   needs one: `chacha20`, `aes` and `sha3` only add, rotate, shift and
+   combine bits. They are built, with `choose` as the only way to use
+   their mask, when a package asks. Until then the refusal says they
+   are not built yet and names this step's heading.
 10. **Secrets in the CPU's instructions.** `@ct` on the intrinsics of
    std/internal/cpu whose instruction runs in constant time, each
    marked by hand: such an intrinsic takes secret lanes where its
@@ -759,6 +767,16 @@ Each step stands alone, with its own test:
    2.6), and on arm64 the block, CTR, CBC, AES-GCM and AES-GCM-SIV
    outputs of keys of 16, 24 and 32 bytes agree with the portable code
    under qemu on `max`, `cortex-a57` and `cortex-a53`.
+
+   The SHA instructions the open question left were settled by #545
+   for SHA-3: `eor3`, `rax1`, `xar` and `bcax` are on Arm's list of
+   data-independent-time instructions (DDI0601 2026-09, register DIT,
+   field DIT), are marked `@ct`, and `sha3`'s arm64 Keccak holds its
+   state in `Simd[Secret[u64], 2]` with no `declassify`. The SHA-1,
+   SHA-256 and SHA-512 instructions are on the same list but stay
+   unmarked: `sha1`, `sha256` and `sha512` hold their state as public
+   words, not as secrets, so no caller would pass them secret lanes.
+   Marking them comes with moving those packages' state to secrets.
 
 11. **The stack scrubbed.** A function that held a secret in a local
    clears its frame on return, in both backends, tested by reading
@@ -821,19 +839,26 @@ Each step stands alone, with its own test:
    and 3.5, the marks. 50 times `chacha20.xor` and `aes` CTR over
    1 MiB: 1.4 and 1.1 per cent fewer.
 
+   What the open question left of the stack, settled for #463, as two
+   rules kept rather than two things to build:
+
+   - *The reach.* A function that holds no secret, called from one
+     that does, is not marked, and is reached by the scrub only within
+     the 1 KiB of slack under the deepest mark. Marking every function
+     a secret one calls would put the mark in the C library and in
+     every generic helper, where the price is paid by code that never
+     sees a secret. What such a function keeps beyond the slack is the
+     registers it saved, and docs/threat-model.md lists it as a known
+     gap.
+   - *The price.* The scrub runs where a function that holds no
+     secret calls one that does, so a program pays it per call at that
+     boundary and nowhere inside. A loop that encrypts small messages
+     pays it once if the function holding the loop holds the key or
+     the cipher, as the 0.9 per cent above against 4.3 shows. There is
+     no attribute to turn the scrub off.
+
 ## Open questions
 
-- **Secrets in vectors.** Settled by steps 9 and 10. What is left:
-  comparisons of secret lanes, which no package needs yet, and the
-  SHA-3 instructions of arm64, bitwise and so constant time, which
-  `@ct` would let `sha3` take secret lanes into, as it does `aes`.
-
-- **Scalars and the stack.** Settled by step 11, as a rule: the
-  stack is scrubbed where a function that holds secrets returns to
-  one that holds none. What is left is the scrub's reach (a function
-  that holds no secret, called from one that does, is reached only
-  within the slack) and its price per call, which a program that
-  calls `aes.ctr` on 64 bytes at a time pays every time.
 - **Division by a public constant.** `s % 16` on a secret is a mask
   and `s / 16` a shift; both compilers lower division by other
   constants to multiplications at `-O2`, and not at `-O0`. Allowing
