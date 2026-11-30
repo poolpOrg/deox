@@ -295,8 +295,11 @@ static inline dx_hdr *dx_iface_copy(dx_hdr *h, dx_hdr *(*clone)(dx_hdr *)) {
 static inline void dx_share(dx_hdr *h) {
 	if (h->flags & DX_IMMORTAL) return;
 	/* Setting the flag is a plain store: the object is still owned by one
-	 * task at this point, and the crossing itself synchronises. */
-	h->flags |= DX_SHARED;
+	 * task at this point, and the crossing itself synchronises. One that
+	 * is shared already is not written again: a task it went to before
+	 * may be reading its flags (dx_dec) as this one hands out another
+	 * copy. */
+	if (!(h->flags & DX_SHARED)) h->flags |= DX_SHARED;
 }
 
 /* ------------------------------------------------------------------ */
