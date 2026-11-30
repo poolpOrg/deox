@@ -42,6 +42,16 @@ let op_names = [
     "parse_hex",
     "format_sci",
     "format_fixed",
+    "exp",
+    "log",
+    "power",
+    "sin",
+    "cos",
+    "tan",
+    "atan",
+    "pi",
+    "e",
+    "ln2",
 ]
 let mode_names = ["HalfEven", "HalfUp", "Down", "Up", "Ceiling", "Floor"]
 let modes = [
@@ -54,10 +64,11 @@ let modes = [
 ]
 let ats: [7]size = [1, 2, 24, 53, 64, 113, 300]
 
-fn cases(prec: size) -> int {
-    if prec >= 4096 { return 30 }
-    if prec >= 1000 { return 60 }
-    return 150
+fn cases(op: int, prec: size) -> int {
+    if op >= 22 { return 1 }
+    let mut n = if prec >= 4096 { 30 } else if prec >= 1000 { 60 } else { 150 }
+    if op >= 15 { n /= 3 }
+    return n
 }
 
 // A drawn operand, as scripts/mpfr_vectors.c's draw.
@@ -152,7 +163,62 @@ fn drawn_text(r: mut Rng, hex: bool, prec: size) -> string {
 }
 
 // One case of op at P in mode.
+// x × 2^k, exactly, for a finite x other than zero.
+fn shifted[P: size](x: Float[P], k: i64) -> Float[P] {
+    if x.kind != Kind.Finite { return x.copy() }
+    return Float[P]{ kind: Kind.Finite, neg: x.neg, exp: x.exp + k, mant: x.mant.copy() }
+}
+
+// One case of the functions, ops 15 and on, as the C draws them.
+fn one_fn[P: size](op: int, mode: Rounding, r: mut Rng) -> string {
+    if op >= 22 {
+        let (x, t) = match op {
+            22 => Float[P].pi_round(mode)
+            23 => Float[P].e_round(mode)
+            _  => Float[P].ln2_round(mode)
+        }
+        return text[P](x, t)
+    }
+    if op == 17 {
+        let k = r.next() % 4
+        let mut x = Float[P].zero()
+        if k == 2 {
+            let c = (1 + r.next() % 30) as int
+            x = shifted[P](Float[P].from_int(c * c * c * c), 4 * ((r.next() % 11) as i64 - 5))
+        } else {
+            x = draw[P](&r)
+        }
+        let mut y = Float[P].zero()
+        if k == 0 {
+            y = draw[P](&r)
+        } else if k == 1 {
+            y = Float[P].from_int((r.next() % 41) as int - 20)
+        } else if k == 2 {
+            y = shifted[P](Float[P].from_int((r.next() % 17) as int - 8), -2)
+        } else {
+            y = shifted[P](Float[P].from_int(2 * (r.next() % 20) as int + 1), -1)
+        }
+        let (v, t) = x.power_round(y, mode)
+        return text[P](v, t)
+    }
+    let mut x = draw[P](&r)
+    if op >= 18 && op <= 20 && x.kind == Kind.Finite && x.exp > 1100 {
+        x.exp = (r.next() % 2001) as i64 - 1000
+    }
+    let (v, t) = match op {
+        15 => x.exp_round(mode)
+        16 => x.log_round(mode)
+        18 => x.sin_round(mode)
+        19 => x.cos_round(mode)
+        20 => x.tan_round(mode)
+        _  => x.atan_round(mode)
+    }
+    return text[P](v, t)
+}
+
+// One case of op at P in mode.
 fn one[P: size](op: int, mode: Rounding, r: mut Rng) -> string {
+    if op >= 15 { return one_fn[P](op, mode, &r) }
     if op <= 3 {
         let a = draw[P](&r)
         let b = draw[P](&r)
@@ -222,7 +288,7 @@ fn one[P: size](op: int, mode: Rounding, r: mut Rng) -> string {
 fn block[P: size](op: int, mode_i: int) -> (string, u64) {
     let mut r = seeded(op, P, mode_i)
     let mut sb = strbuf()
-    for i in 0..cases(P) {
+    for i in 0..cases(op, P) {
         if i > 0 { sb.push("\n") }
         sb.push(one[P](op, modes[mode_i as size], &r))
     }
@@ -244,7 +310,8 @@ fn block_at(op: int, prec: size, mode_i: int) -> (string, u64) {
         200  => block[200](op, mode_i)
         256  => block[256](op, mode_i)
         1000 => block[1000](op, mode_i)
-        _    => block[4096](op, mode_i)
+        4096 => block[4096](op, mode_i)
+        _    => block[10000](op, mode_i)
     }
 }
 

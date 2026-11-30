@@ -1,8 +1,8 @@
 # Arbitrary-precision floats: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, this page and the arithmetic; their *Done*
-paragraphs say what was built and how it is tested. It is written
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done, this page, the arithmetic and the functions;
+their *Done* paragraphs say what was built and how it is tested. It is written
 to find out what deoxlang needs so that a mathematician can compute
 with floats at any precision and know what each result means, as MPFR
 users do: which bits are right, and how the last one was rounded.
@@ -260,8 +260,8 @@ boundary. What has no bound is the time, as in MPFR: an argument whose
 value lies very near a boundary needs many guard bits. That is rare,
 and the test vectors seek such arguments out.
 
-The constants are generic functions, `bigfloat.pi[256]()`, computed
-once per precision a program uses and kept.
+The constants are associated functions, `Float[256].pi()`. Whether
+to keep them once computed, per precision, is an open question.
 
 ## Errors
 
@@ -405,6 +405,83 @@ Each step stands alone, with its own test, run under both backends.
    CRlibm's and CORE-MATH's tables for `f64` evaluated at 53 bits. The
    test compares bit for bit. The constants are compared with MPFR's
    at each precision up to 10⁵ bits.
+
+   *Done.* std/math/bigfloat/fns.dx and interval.dx: `exp`, `log`,
+   `sin`, `cos`, `tan`, `atan` and `power(y)`, each with its `_round`
+   form, and `Float[P].pi()`, `e()` and `ln2()` with theirs. Where it
+   differs from the design above:
+
+   - *Names.* The general power is `x.power(y)`, since `pow(n: u64)`
+     is `**`'s. The constants are associated functions, as the
+     conversions are.
+   - *The constants are not kept.* Each call computes them again.
+   - *The tests reach 10⁴ bits for the constants, not 10⁵.* Machin's
+     series at 10⁵ bits takes minutes here.
+   - *No hard-case tables.* CRlibm's and CORE-MATH's lists of the
+     hardest arguments for `f64` were not fetched, since that is data
+     from outside the repository. The drawn arguments reach the ends of
+     the range and the exact cases instead, and the tables are an open
+     question.
+
+   Each function computes an interval that holds the exact value, at
+   w bits with every operation rounded down or up, and doubles w until
+   both ends round alike (`ziv`, `iv_decide`). An end is rounded as a
+   value just inside it, since the exact value is strictly inside:
+   without that, an end that is itself representable, 1 below 1 +
+   2^-2000, never decides a rounding up.
+
+   - `exp` takes x = k ln 2 + r, halves r about √w / 2 times, sums its
+     Taylor series and squares back.
+   - `log` takes the 2^s-th root of x scaled near 1 and sums the series
+     of 2 atanh((y − 1)/(y + 1)), plus k ln 2.
+   - `sin`, `cos` and `tan` reduce by π/2 with π to the bits x's
+     exponent asks for, then sum the two series.
+   - `atan` takes 1/x above 1, halves the angle √w / 2 times by atan a
+     = 2 atan(a/(1 + √(1 + a²))), and sums its series.
+   - π is Machin's, ln 2 is 2 atanh(1/3), and e is `exp(1)`.
+
+   An argument whose square is below 2^-w gets a bracket on its known
+   side instead of a series widened on both: 1 + x < eˣ < 1 + x + x²,
+   x − x³ < sin x < x < tan x < x + x³, 1 − x² < cos x < 1 and
+   x − x³ < atan x < x, mirrored below zero. A sum widened on both
+   sides of the 1 or the x it is a hair from never decides.
+
+   `power` follows C99's pow, as MPFR has it, at the special values:
+   x^±0 and 1^y are 1, NaN among them; (−1)^±∞ is 1; a negative x to a
+   y that is not an integer is NaN; and the zeros and infinities go by
+   whether y is an odd integer. An integer y goes by `pow(n)`, or for a
+   negative n by bounds of 1/xⁿ, and exactly for a power of two. A
+   y = n/2^k with k ≥ 1 is exact when x is a 2^k-th power of a dyadic
+   number, found by k exact square roots. Every other power is
+   e^(y log x), by Ziv, with 2^±62 as the limit beyond which the
+   result is out of the range.
+
+   Tests: the generator, scripts/mpfr_vectors.c, gains `exp`, `log`,
+   `power`, `sin`, `cos`, `tan`, `atan`, `pi`, `e` and `ln2`, in
+   std/math/bigfloat/testdata/mpfr.txt beside step 2's operations,
+   1931 blocks in all.
+
+   - The functions are drawn as step 2's operands are, with the ends of
+     the exponent range. The trigonometric arguments are kept below
+     2¹¹⁰⁰, since above it MPFR's reduction too wants that many bits
+     of π.
+   - `power` draws x and y, or a small integer y, or x a fourth power
+     with y a quarter, or a half-integer y, so the exact cases come up.
+   - The constants are drawn at 1 to 4096 bits and at 10000.
+
+   All blocks agree with MPFR 4.2.2, ternary values included. On one
+   desktop that takes 11 s under the LLVM backend and 1 min 48 s under
+   C, whose tests build without optimisation.
+
+   std/math/bigfloat/fns_test.dx holds:
+
+   - Python's `math` at 53 bits, `sin(1e22)` among them;
+   - the special arguments;
+   - pow's special values and its exact powers, with a ternary value
+     of 0;
+   - e^(2^-2000), sin, tan and atan of it, rounded on the side the
+     brackets give;
+   - sin² + cos² = 1, log(exp x) = x and tan = sin/cos, at 256 bits.
 4. **The site.** The maths sections of htdocs/for-you.html and
    htdocs/personas.html say what the package gives, and what it
    leaves out: special functions are #559.
@@ -425,5 +502,10 @@ Each step stands alone, with its own test, run under both backends.
   `div` (its *Done* paragraph). Whether to close the gap with a faster
   `bigint` multiplication, or with limbs of its own in the core, is
   open.
+- **Hard cases.** CRlibm's and CORE-MATH's tables of the hardest
+  arguments for `f64` would test the functions where Ziv's loop works
+  hardest. Fetching them needs a decision about outside data.
+- **Constants kept.** π, e and ln 2 are computed on each call. A cache
+  per precision would need package state that tasks share.
 - **Units.** `Float[P]` carries no unit. Whether a user type may take
   one, as `f64[U]` does, is a question for docs/units.md.
