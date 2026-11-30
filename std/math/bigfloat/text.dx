@@ -1,0 +1,450 @@
+// Text: parse, and the four formats, each exact or correctly rounded
+// at any exponent. A decimal digit of a value at a position past what
+// exact arithmetic reaches in reasonable memory, 10^65536 or 2^(2^20),
+// is found by Ziv's strategy over bounds of the power of ten.
+import "math/bigint"
+
+// The largest power of ten, and the largest binary exponent, worked
+// with exactly; beyond them the bounds of pow_bound are used.
+let exact_pow10: i128 = 65536
+let exact_exp: i128 = 1048576
+
+fn is_digit(b: u8) -> bool { return b >= '0' && b <= '9' }
+
+fn hex_value(b: u8) -> int {
+    if b >= '0' && b <= '9' { return (b - '0') as int }
+    if b >= 'a' && b <= 'f' { return (b - 'a') as int + 10 }
+    if b >= 'A' && b <= 'F' { return (b - 'A') as int + 10 }
+    return -1
+}
+
+fn lower(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { return b + 32 }
+    return b
+}
+
+// Whether s from i is word, in any case, and nothing after it.
+fn word_at(s: string, i: size, word: string) -> bool {
+    if s.len() - i != word.len() { return false }
+    for j in 0..word.len() {
+        if lower(s[i + j]) != word[j] { return false }
+    }
+    return true
+}
+
+// An exponent's digits from i, saturated far beyond any range: the
+// value and where the digits end.
+fn exponent_at(s: string, i: size) -> Result[(i128, size), Error] {
+    let mut j = i
+    let mut neg = false
+    if j < s.len() && (s[j] == '-' || s[j] == '+') {
+        neg = s[j] == '-'
+        j += 1
+    }
+    let start = j
+    let mut v: i128 = 0
+    while j < s.len() && is_digit(s[j]) {
+        if v < 1000000000000000000000000000000 { v = v * 10 + (s[j] - '0') as i128 }
+        j += 1
+    }
+    if j == start { return Err(Error.Syntax(j)) }
+    if neg { v = -v }
+    return Ok((v, j))
+}
+
+// The text s rounded to prec bits in mode: decimal, 1.25e-7, .5 or 5.;
+// hexadecimal with an exponent of two, 0x1.8p3, read exactly; inf,
+// infinity and nan in any case; each with an optional sign.
+fn parse_num(s: string, prec: size, mode: Rounding) -> Result[Rounded, Error] {
+    let n = s.len()
+    let mut i: size = 0
+    let mut neg = false
+    if i < n && (s[i] == '-' || s[i] == '+') {
+        neg = s[i] == '-'
+        i += 1
+    }
+    if i == n { return Err(Error.Syntax(i)) }
+    if word_at(s, i, "inf") || word_at(s, i, "infinity") { return Ok(exact(special(Kind.Inf, neg))) }
+    if word_at(s, i, "nan") { return Ok(exact(nan_num())) }
+    let hex = i + 1 < n && s[i] == '0' && (s[i + 1] == 'x' || s[i + 1] == 'X')
+    if hex { i += 2 }
+    let base: u64 = if hex { 16 } else { 10 }
+    let mut digits = bigint.zero()
+    let mut count: size = 0
+    let mut frac: i128 = 0
+    let mut point = false
+    let big_base = bigint.from_u64(base)
+    while i < n {
+        let b = s[i]
+        if b == '.' && !point {
+            point = true
+            i += 1
+            continue
+        }
+        let d = if hex { hex_value(b) } else if is_digit(b) { (b - '0') as int } else { -1 }
+        if d < 0 { break }
+        digits = digits.mul(big_base).add(bigint.from_int(d))
+        count += 1
+        if point { frac += 1 }
+        i += 1
+    }
+    if count == 0 { return Err(Error.Syntax(i)) }
+    let mut exp: i128 = 0
+    if i < n && ((hex && lower(s[i]) == 'p') || (!hex && lower(s[i]) == 'e')) {
+        let (v, j) = exponent_at(s, i + 1)?
+        exp = v
+        i = j
+    }
+    if i < n { return Err(Error.Syntax(i)) }
+    if digits.is_zero() { return Ok(exact(special(Kind.Zero, neg))) }
+    if hex { return Ok(round(neg, digits, exp - 4 * frac, false, prec, mode)) }
+    return Ok(decimal_num(neg, digits, exp - frac, prec, mode))
+}
+
+// d × 10^e rounded, d above zero: exactly when the power of ten is not
+// too large, else by Ziv's strategy over its bounds.
+fn decimal_num(neg: bool, d: bigint.Int, e: i128, prec: size, mode: Rounding) -> Rounded {
+    let bl = d.bit_len() as i128
+    // log2(10) is between 3.3219 and 3.3220.
+    if e > 0 && bl - 1 + e * 33219 / 10000 >= emax + 1 { return out_of_range(neg, true, prec, mode) }
+    if e < 0 && bl + 1 + e * 33219 / 10000 < emin - 4 { return out_of_range(neg, false, prec, mode) }
+    if e >= 0 && e <= exact_pow10 {
+        return round(neg, d.mul(bigint.from_int(10).pow(e as u64)), 0, false, prec, mode)
+    }
+    if e < 0 && -e <= exact_pow10 {
+        let k = (-e) as u64
+        return div_mag(neg, d, e, bigint.from_int(5).pow(k), 0, prec, mode)
+    }
+    let k = (if e < 0 { -e } else { e }) as u64
+    let five = bigint.from_int(5)
+    let mut w = prec + 64
+    loop {
+        let (p_lo, pe_lo) = pow_bound(five, 0, k, w, false)
+        let (p_hi, pe_hi) = pow_bound(five, 0, k, w, true)
+        let mut lo = bigint.zero()
+        let mut lo_e: i128 = 0
+        let mut hi = bigint.zero()
+        let mut hi_e: i128 = 0
+        if e > 0 {
+            let (a, ae, _) = round_bits(false, d.mul(p_lo), pe_lo + e, false, w, Rounding.Down)
+            let (b, be, _) = round_bits(false, d.mul(p_hi), pe_hi + e, false, w, Rounding.Up)
+            lo = a
+            lo_e = ae
+            hi = b
+            hi_e = be
+        } else {
+            let (a, ae) = div_bits(d, e, p_hi, pe_hi, w, Rounding.Down)
+            let (b, be) = div_bits(d, e, p_lo, pe_lo, w, Rounding.Up)
+            lo = a
+            lo_e = ae
+            hi = b
+            hi_e = be
+        }
+        match decide(neg, lo, lo_e, hi, hi_e, prec, mode) {
+            Some((q, ex, t)) => { return finish(neg, q, ex, t, prec, mode) }
+            None             => { }
+        }
+        w *= 2
+    }
+}
+
+// (x × 2^xe) / (y × 2^ye) rounded to w bits in mode, with no exponent
+// range.
+fn div_bits(x: bigint.Int, xe: i128, y: bigint.Int, ye: i128, w: size, mode: Rounding) -> (bigint.Int, i128) {
+    let want = (w + 2 + y.bit_len()) as i128 - x.bit_len() as i128
+    let k: size = if want > 0 { want as size } else { 0 }
+    let (q, r) = x.shl(k).div_rem(y)
+    let (m, e, _) = round_bits(false, q, xe - ye - k as i128, !r.is_zero(), w, mode)
+    return (m, e)
+}
+
+// The digits of a magnitude m × 2^e at the position of 10^q: the
+// integer N = floor(m × 2^e / 10^q), whether nothing is left below it,
+// and how what is left compares with a half (-1, 0, 1).
+fn digits_at(m: bigint.Int, e: i128, q: i128) -> (bigint.Int, bool, int) {
+    let aq = if q < 0 { -q } else { q }
+    let ae = if e < 0 { -e } else { e }
+    if aq <= exact_pow10 && ae <= exact_exp {
+        // m × 2^(e - q) × 5^(-q), as num / den.
+        let mut num = m.copy()
+        let mut den = bigint.one()
+        if q >= 0 {
+            den = bigint.from_int(5).pow(q as u64)
+        } else {
+            num = num.mul(bigint.from_int(5).pow(aq as u64))
+        }
+        let s = e - q
+        if s >= 0 { num = num.shl(s as size) } else { den = den.shl((-s) as size) }
+        let (n, r) = num.div_rem(den)
+        return (n, r.is_zero(), r.shl(1).compare(den))
+    }
+    // Far out: bounds of m × 2^(e - q) / 5^q, closer until twice them
+    // have one floor, which gives N and which side of the half the rest
+    // is on. The rest is never zero or a half here: that needs 5^q to
+    // divide m, which q is too large for.
+    let five = bigint.from_int(5)
+    let mut w = m.bit_len() + 64
+    loop {
+        let (p_lo, pe_lo) = pow_bound(five, 0, aq as u64, w, false)
+        let (p_hi, pe_hi) = pow_bound(five, 0, aq as u64, w, true)
+        let mut lo = bigint.zero()
+        let mut lo_e: i128 = 0
+        let mut hi = bigint.zero()
+        let mut hi_e: i128 = 0
+        if q >= 0 {
+            let (a, ax) = div_bits(m, e - q + 1, p_hi, pe_hi, w, Rounding.Down)
+            let (b, bx) = div_bits(m, e - q + 1, p_lo, pe_lo, w, Rounding.Up)
+            lo = a
+            lo_e = ax
+            hi = b
+            hi_e = bx
+        } else {
+            let (a, ax, _) = round_bits(false, m.mul(p_lo), pe_lo + e - q + 1, false, w, Rounding.Down)
+            let (b, bx, _) = round_bits(false, m.mul(p_hi), pe_hi + e - q + 1, false, w, Rounding.Up)
+            lo = a
+            lo_e = ax
+            hi = b
+            hi_e = bx
+        }
+        // lo and hi bound twice the quotient.
+        let f_lo = round_int(false, lo, lo_e, Rounding.Down)
+        let f_hi = round_int(false, hi, hi_e, Rounding.Down)
+        if f_lo == f_hi {
+            let c = if f_lo.is_odd() { 1 } else { -1 }
+            return (f_lo.shr(1), false, c)
+        }
+        w *= 2
+    }
+}
+
+// Whether N, the digits of a value at some position with rest and half
+// as digits_at gives them, moves one away from zero in mode.
+fn digits_away(mode: Rounding, n: bigint.Int, rest_zero: bool, half: int, neg: bool) -> bool {
+    if rest_zero { return false }
+    return away(mode, half >= 0, half != 0, n.is_odd(), neg)
+}
+
+// The decimal exponent of a magnitude m × 2^e: the k with 10^k at most
+// it and 10^(k + 1) above.
+fn decimal_exponent(m: bigint.Int, e: i128) -> i128 {
+    // log10(2) to 18 digits, so that the estimate is off by a few at
+    // the ends of the range and not by billions.
+    let x = m.bit_len() as i128 + e - 1
+    let mut k = x * 301029995663981195 / 1000000000000000000
+    if x < 0 { k -= 1 }
+    loop {
+        let (n, _, _) = digits_at(m, e, k)
+        if n.is_zero() {
+            k -= 1
+        } else if n >= bigint.from_int(10) {
+            k += 1
+        } else {
+            return k
+        }
+    }
+}
+
+// The exponent part of a scientific text, as C writes it: e+05, e-123.
+fn exp_text(k: i128) -> string {
+    let a = if k < 0 { -k } else { k }
+    let sign = if k < 0 { "-" } else { "+" }
+    if a < 10 { return f"e{sign}0{a}" }
+    return f"e{sign}{a}"
+}
+
+fn special_text(n: Num) -> Option[string] {
+    return match n.kind {
+        NaN    => Some("nan")
+        Inf    => Some(if n.neg { "-inf" } else { "inf" })
+        Zero   => None
+        Finite => None
+    }
+}
+
+fn zeros(n: size) -> string {
+    let mut sb = strbuf()
+    sb.push_repeat('0', n)
+    return sb.into_string()
+}
+
+// The scientific text of n with digits after the point, as C's
+// "%.*e", rounded in mode.
+fn sci_text(n: Num, digits: size, mode: Rounding) -> string {
+    match special_text(n) {
+        Some(t) => { return t }
+        None    => { }
+    }
+    let sign = if n.neg { "-" } else { "" }
+    if is_zero_k(n.kind) {
+        if digits == 0 { return f"{sign}0e+00" }
+        return f"{sign}0.{zeros(digits)}e+00"
+    }
+    let mut k = decimal_exponent(n.m, n.e)
+    let (d, rz, half) = digits_at(n.m, n.e, k - digits as i128)
+    let mut v = d.copy()
+    if digits_away(mode, d, rz, half, n.neg) {
+        v = v.add(bigint.one())
+        if v == bigint.from_int(10).pow(digits as u64 + 1) {
+            v = bigint.from_int(10).pow(digits as u64)
+            k += 1
+        }
+    }
+    let t = v.format()
+    if digits == 0 { return f"{sign}{t}{exp_text(k)}" }
+    return f"{sign}{t[0..1]}.{t[1..t.len()]}{exp_text(k)}"
+}
+
+// The fixed text of n with digits after the point, as C's "%.*f".
+fn fixed_text(n: Num, digits: size, mode: Rounding) -> string {
+    match special_text(n) {
+        Some(t) => { return t }
+        None    => { }
+    }
+    let sign = if n.neg { "-" } else { "" }
+    let mut v = bigint.zero()
+    if !is_zero_k(n.kind) {
+        let (d, rz, half) = digits_at(n.m, n.e, -(digits as i128))
+        v = d.copy()
+        if digits_away(mode, d, rz, half, n.neg) { v = v.add(bigint.one()) }
+    }
+    let mut t = v.format()
+    if t.len() <= digits { t = zeros(digits + 1 - t.len()) + t }
+    if digits == 0 { return f"{sign}{t}" }
+    let cut = t.len() - digits
+    return f"{sign}{t[0..cut]}.{t[cut..t.len()]}"
+}
+
+// The shortest decimal that parse reads back as n, at prec bits and to
+// nearest, the nearest to n of those, written as Python's repr writes a
+// float: positional from 1e-4 to below 1e16, else scientific.
+fn short_text(n: Num, prec: size) -> string {
+    match special_text(n) {
+        Some(t) => { return t }
+        None    => { }
+    }
+    let sign = if n.neg { "-" } else { "" }
+    if is_zero_k(n.kind) { return f"{sign}0.0" }
+    // The values that round to n are those between the midpoints to its
+    // neighbours, which are included when its significand is even: the
+    // lower one is half as far when it is a power of two.
+    let m = n.m.copy()
+    let pow2 = m.trailing_zeros() == Some(prec - 1)
+    let hi_m = m.shl(1).add(bigint.one())
+    let hi_e = n.e - 1
+    let mut lo_m = m.shl(1).sub(bigint.one())
+    let mut lo_e = n.e - 1
+    if pow2 {
+        lo_m = m.shl(2).sub(bigint.one())
+        lo_e = n.e - 2
+    }
+    let inclusive = !m.is_odd()
+    let k = decimal_exponent(m, n.e)
+    // The n-digit decimals in the interval at the position of 10^q:
+    // from the ceiling of its low end to the floor of its high one.
+    let mut lo_n: size = 1
+    let mut hi_n: size = prec * 30103 / 100000 + 3
+    while lo_n < hi_n {
+        let mid = (lo_n + hi_n) / 2
+        let (c, f) = candidates(lo_m, lo_e, hi_m, hi_e, k - mid as i128 + 1, inclusive)
+        if c <= f { hi_n = mid } else { lo_n = mid + 1 }
+    }
+    let q = k - lo_n as i128 + 1
+    let (c, f) = candidates(lo_m, lo_e, hi_m, hi_e, q, inclusive)
+    // The nearest to n among them, ties to even.
+    let (d, rz, half) = digits_at(m, n.e, q)
+    let mut v = d.copy()
+    if digits_away(Rounding.HalfEven, d, rz, half, false) { v = v.add(bigint.one()) }
+    if v < c { v = c.copy() }
+    if v > f { v = f.copy() }
+    // Without the zeros at its end.
+    let mut t = v.format()
+    let mut q2 = q
+    while t.len() > 1 && t[t.len() - 1] == '0' {
+        t = t[0..t.len() - 1].copy()
+        q2 += 1
+    }
+    let x = q2 + t.len() as i128 - 1
+    if x >= -4 && x < 16 {
+        if x >= 0 {
+            let whole = x as size + 1
+            if t.len() <= whole { return f"{sign}{t}{zeros(whole - t.len())}.0" }
+            return f"{sign}{t[0..whole]}.{t[whole..t.len()]}"
+        }
+        return f"{sign}0.{zeros((-x - 1) as size)}{t}"
+    }
+    if t.len() == 1 { return f"{sign}{t}{exp_text(x)}" }
+    return f"{sign}{t[0..1]}.{t[1..t.len()]}{exp_text(x)}"
+}
+
+// The first and last integers N with N × 10^q in the interval from
+// lo_m × 2^lo_e to hi_m × 2^hi_e, its ends included or not.
+fn candidates(lo_m: bigint.Int, lo_e: i128, hi_m: bigint.Int, hi_e: i128, q: i128, inclusive: bool) -> (bigint.Int, bigint.Int) {
+    let (a, a_zero, _) = digits_at(lo_m, lo_e, q)
+    let mut c = a.copy()
+    if !(a_zero && inclusive) { c = c.add(bigint.one()) }
+    let (b, b_zero, _) = digits_at(hi_m, hi_e, q)
+    let mut f = b.copy()
+    if b_zero && !inclusive { f = f.sub(bigint.one()) }
+    return (c, f)
+}
+
+// The exact hexadecimal text of a value of prec bits, as C's "%a":
+// 0x1.8p+3.
+fn hex_text(n: Num, prec: size) -> string {
+    match special_text(n) {
+        Some(t) => { return t }
+        None    => { }
+    }
+    let sign = if n.neg { "-" } else { "" }
+    if is_zero_k(n.kind) { return f"{sign}0x0p+0" }
+    let x = n.e + prec as i128 - 1
+    let es = if x < 0 { f"{x}" } else { f"+{x}" }
+    let fbits = prec - 1
+    let fr = n.m.sub(bigint.one().shl(fbits))
+    if fr.is_zero() { return f"{sign}0x1p{es}" }
+    let pad = (4 - fbits % 4) % 4
+    let width = (fbits + pad) / 4
+    let mut h = fr.shl(pad).to_hex()
+    if h.len() < width { h = zeros(width - h.len()) + h }
+    while h[h.len() - 1] == '0' { h = h[0..h.len() - 1].copy() }
+    return f"{sign}0x1.{h}p{es}"
+}
+
+/// The Float[P] nearest the text s: decimal, `1.25e-7`, `.5`, `-3`;
+/// hexadecimal with an exponent of two, `0x1.8p3`; `inf`, `infinity`
+/// or `nan` in any case. Syntax, with the offset, for anything else.
+pub fn Float[P].parse(s: string) -> Result[Float[P], Error] {
+    let (x, _) = Float[P].parse_round(s, Rounding.HalfEven)?
+    return Ok(x)
+}
+
+/// The text s rounded in mode, and the ternary value.
+pub fn Float[P].parse_round(s: string, mode: Rounding) -> Result[(Float[P], int), Error] {
+    let r = parse_num(s, prec_of[P](), mode)?
+    return Ok(from_rounded[P](r))
+}
+
+/// The shortest decimal text that parse reads back as x, the nearest
+/// to x of those, written as Python writes a float: `0.1`, `100.0`,
+/// `1e+16`, `1.5e-05`; `nan`, `inf` and `-inf`. What `{x}` writes.
+pub fn (x: Float[P]) format() -> string {
+    return short_text(x.num(), prec_of[P]())
+}
+
+/// x in scientific notation with digits after the point, rounded in
+/// mode, as C's "%.*e" and MPFR's "%.*R*e" write it: `3.14e+00`.
+pub fn (x: Float[P]) format_sci(digits: size, mode: Rounding) -> string {
+    return sci_text(x.num(), digits, mode)
+}
+
+/// x with digits after the point, rounded in mode, as C's "%.*f":
+/// `3.14`, `-0.00`.
+pub fn (x: Float[P]) format_fixed(digits: size, mode: Rounding) -> string {
+    return fixed_text(x.num(), digits, mode)
+}
+
+/// x exactly in hexadecimal, as C's "%a": `0x1.8p+3`, `-0x1p-2`;
+/// parse reads it back.
+pub fn (x: Float[P]) format_hex() -> string {
+    return hex_text(x.num(), prec_of[P]())
+}
