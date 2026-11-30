@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/clap/include/clap/ext/draft/params-origin.h · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../../../index.html"><img src="../../../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../../../index.html#features">Features</a>
+    <a href="../../../../../../personas.html">Who for</a>
+    <a href="../../../../../../for-you.html">Your job</a>
+    <a href="../../../../../../security.html">Security</a>
+    <a href="../../../../../../performance.html">Performance</a>
+    <a href="../../../../../../targets.html">Targets</a>
+    <a href="../../../../../../compare.html">Compare</a>
+    <a href="../../../../../../docs/README.html">Docs</a>
+    <a href="../../../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../../../index.html">deox</a> › examples › clap › include › clap › ext › draft › <b>params-origin.h</b></nav>
+<main>
+<pre class="code source">#pragma once
+
+#include "../../plugin.h"
+
+static CLAP_CONSTEXPR const char CLAP_EXT_PARAMS_ORIGIN[] = "clap.params-origin/1";
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// This extension provides an optional value per parameter that lets the host draw a visual
+/// indication for the parameter's origin.
+///
+/// examples:
+/// - lowpass filter cutoff parameter with an origin equal to param_info.min_value
+///       [--------------&gt;        ]
+///      60Hz                   20kHz
+///      min=origin              max
+/// - highpass filter cutoff parameter with an origin equal to param_info.max_value
+///       [        &lt;--------------]
+///      60Hz                   20kHz
+///      min                     max=origin
+/// - (bipolar) parameter with a range from -1.0 to +1.0 with an origin of 0.0
+///       [     &lt;------|          ]
+///     -1.0          0.0       +1.0
+///      min         origin      max
+/// - crossfade parameter without an origin
+///       [              o        ]
+///       A                       B
+///      min                     max
+
+typedef struct clap_plugin_params_origin {
+   // Get the origin value for a parameter.
+   // Returns false if the parameter has no origin, true otherwise.
+   // The host must not call this for params with CLAP_PARAM_IS_ENUM flag set.
+   //
+   // out_value constraints:
+   // - has to be in the range from param_info.min_value to param_info.max_value
+   // - has to be an integer value if CLAP_PARAM_IS_STEPPED flag is set
+   // [main-thread]
+   bool(CLAP_ABI *get)(const clap_plugin_t *plugin, clap_id param_id, double *out_value);
+} clap_plugin_params_origin_t;
+
+typedef struct clap_host_params_origin {
+   // Informs the host that param origins have changed.
+   //
+   // Note: If the plugin calls params.rescan with CLAP_PARAM_RESCAN_ALL, all previously scanned
+   // parameter origins must be considered invalid. It is thus not necessary for the plugin to call
+   // param_origin.changed in this case.
+   //
+   // Note: This is useful if a parameter origin changes on-the-fly. For example a plugin might want
+   // to change the origin of a filter cutoff frequency parameter when the corresponding filter type
+   // (LP/BP/HP) has changed.
+   //
+   // [main-thread]
+   void(CLAP_ABI *changed)(const clap_host_t *host);
+} clap_host_params_origin_t;
+
+#ifdef __cplusplus
+}
+#endif
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../../../main.js" defer></script>
+</body>
+</html>

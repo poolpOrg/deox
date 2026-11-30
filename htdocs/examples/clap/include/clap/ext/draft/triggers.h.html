@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/clap/include/clap/ext/draft/triggers.h · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../../../index.html"><img src="../../../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../../../index.html#features">Features</a>
+    <a href="../../../../../../personas.html">Who for</a>
+    <a href="../../../../../../for-you.html">Your job</a>
+    <a href="../../../../../../security.html">Security</a>
+    <a href="../../../../../../performance.html">Performance</a>
+    <a href="../../../../../../targets.html">Targets</a>
+    <a href="../../../../../../compare.html">Compare</a>
+    <a href="../../../../../../docs/README.html">Docs</a>
+    <a href="../../../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../../../index.html">deox</a> › examples › clap › include › clap › ext › draft › <b>triggers.h</b></nav>
+<main>
+<pre class="code source">#pragma once
+
+#include "../../plugin.h"
+#include "../../events.h"
+#include "../../string-sizes.h"
+
+static CLAP_CONSTEXPR const char CLAP_EXT_TRIGGERS[] = "clap.triggers/1";
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// @page Trigger events
+///
+/// This extension enables the plugin to expose a set of triggers to the host.
+///
+/// Some examples for triggers:
+/// - trigger an envelope which is independent of the notes
+/// - trigger a sample-and-hold unit (maybe even per-voice)
+
+enum {
+   // Does this trigger support per note automations?
+   CLAP_TRIGGER_IS_AUTOMATABLE_PER_NOTE_ID = 1 &lt;&lt; 0,
+
+   // Does this trigger support per key automations?
+   CLAP_TRIGGER_IS_AUTOMATABLE_PER_KEY = 1 &lt;&lt; 1,
+
+   // Does this trigger support per channel automations?
+   CLAP_TRIGGER_IS_AUTOMATABLE_PER_CHANNEL = 1 &lt;&lt; 2,
+
+   // Does this trigger support per port automations?
+   CLAP_TRIGGER_IS_AUTOMATABLE_PER_PORT = 1 &lt;&lt; 3,
+};
+typedef uint32_t clap_trigger_info_flags;
+
+// Given that this extension is still draft, it'll use the event-registry and its own event
+// namespace until we stabilize it.
+//
+// #include &lt;clap/ext/event-registry.h&gt;
+//
+// uint16_t CLAP_EXT_TRIGGER_EVENT_SPACE_ID = UINT16_MAX;
+// if (host_event_registry-&gt;query(host, CLAP_EXT_TRIGGERS, &amp;CLAP_EXT_TRIGGER_EVENT_SPACE_ID)) {
+//   /* we can use trigger events */
+// }
+//
+// /* later on */
+// clap_event_trigger ev;
+// ev.header.space_id = CLAP_EXT_TRIGGER_EVENT_SPACE_ID;
+// ev.header.type = CLAP_EVENT_TRIGGER;
+
+enum { CLAP_EVENT_TRIGGER = 0 };
+
+typedef struct clap_event_trigger {
+   clap_event_header_t header;
+
+   // target trigger
+   clap_id trigger_id; // @ref clap_trigger_info.id
+   void   *cookie;     // @ref clap_trigger_info.cookie
+
+   // target a specific note_id, port, key and channel, -1 for global
+   int32_t note_id;
+   int16_t port_index;
+   int16_t channel;
+   int16_t key;
+} clap_event_trigger_t;
+
+/* This describes a trigger */
+typedef struct clap_trigger_info {
+   // stable trigger identifier, it must never change.
+   clap_id id;
+
+   clap_trigger_info_flags flags;
+
+   // in analogy to clap_param_info.cookie
+   void *cookie;
+
+   // displayable name
+   char name[CLAP_NAME_SIZE];
+
+   // the module path containing the trigger, eg:"sequencers/seq1"
+   // '/' will be used as a separator to show a tree like structure.
+   char module[CLAP_PATH_SIZE];
+} clap_trigger_info_t;
+
+typedef struct clap_plugin_triggers {
+   // Returns the number of triggers.
+   // [main-thread]
+   uint32_t(CLAP_ABI *count)(const clap_plugin_t *plugin);
+
+   // Copies the trigger's info to trigger_info and returns true on success.
+   // [main-thread]
+   bool(CLAP_ABI *get_info)(const clap_plugin_t *plugin,
+                            uint32_t             index,
+                            clap_trigger_info_t *trigger_info);
+} clap_plugin_triggers_t;
+
+enum {
+   // The trigger info did change, use this flag for:
+   // - name change
+   // - module change
+   // New info takes effect immediately.
+   CLAP_TRIGGER_RESCAN_INFO = 1 &lt;&lt; 0,
+
+   // Invalidates everything the host knows about triggers.
+   // It can only be used while the plugin is deactivated.
+   // If the plugin is activated use clap_host-&gt;restart() and delay any change until the host calls
+   // clap_plugin-&gt;deactivate().
+   //
+   // You must use this flag if:
+   // - some triggers were added or removed.
+   // - some triggers had critical changes:
+   //   - is_per_note (flag)
+   //   - is_per_key (flag)
+   //   - is_per_channel (flag)
+   //   - is_per_port (flag)
+   //   - cookie
+   CLAP_TRIGGER_RESCAN_ALL = 1 &lt;&lt; 1,
+};
+typedef uint32_t clap_trigger_rescan_flags;
+
+enum {
+   // Clears all possible references to a trigger
+   CLAP_TRIGGER_CLEAR_ALL = 1 &lt;&lt; 0,
+
+   // Clears all automations to a trigger
+   CLAP_TRIGGER_CLEAR_AUTOMATIONS = 1 &lt;&lt; 1,
+};
+typedef uint32_t clap_trigger_clear_flags;
+
+typedef struct clap_host_triggers {
+   // Rescan the full list of triggers according to the flags.
+   // [main-thread]
+   void(CLAP_ABI *rescan)(const clap_host_t *host, clap_trigger_rescan_flags flags);
+
+   // Clears references to a trigger.
+   // [main-thread]
+   void(CLAP_ABI *clear)(const clap_host_t       *host,
+                         clap_id                  trigger_id,
+                         clap_trigger_clear_flags flags);
+} clap_host_triggers_t;
+
+#ifdef __cplusplus
+}
+#endif
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../../../main.js" defer></script>
+</body>
+</html>

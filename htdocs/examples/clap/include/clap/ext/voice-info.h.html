@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/clap/include/clap/ext/voice-info.h · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../../index.html"><img src="../../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../../index.html#features">Features</a>
+    <a href="../../../../../personas.html">Who for</a>
+    <a href="../../../../../for-you.html">Your job</a>
+    <a href="../../../../../security.html">Security</a>
+    <a href="../../../../../performance.html">Performance</a>
+    <a href="../../../../../targets.html">Targets</a>
+    <a href="../../../../../compare.html">Compare</a>
+    <a href="../../../../../docs/README.html">Docs</a>
+    <a href="../../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../../index.html">deox</a> › examples › clap › include › clap › ext › <b>voice-info.h</b></nav>
+<main>
+<pre class="code source">#pragma once
+
+#include "../plugin.h"
+
+// This extension indicates the number of voices the synthesizer has.
+// It is useful for the host when performing polyphonic modulations,
+// because the host needs its own voice management and should try to follow
+// what the plugin is doing:
+// - make the host's voice pool coherent with what the plugin has
+// - turn the host's voice management to mono when the plugin is mono
+
+static CLAP_CONSTEXPR const char CLAP_EXT_VOICE_INFO[] = "clap.voice-info";
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum {
+   // Allows the host to send overlapping NOTE_ON events.
+   // The plugin will then rely upon the note_id to distinguish between them.
+   CLAP_VOICE_INFO_SUPPORTS_OVERLAPPING_NOTES = 1 &lt;&lt; 0,
+};
+
+typedef struct clap_voice_info {
+   // voice_count is the current number of voices that the patch can use
+   // voice_capacity is the number of voices allocated voices
+   // voice_count should not be confused with the number of active voices.
+   //
+   // 1 &lt;= voice_count &lt;= voice_capacity
+   //
+   // For example, a synth can have a capacity of 8 voices, but be configured
+   // to only use 4 voices: {count: 4, capacity: 8}.
+   //
+   // If the voice_count is 1, then the synth is working in mono and the host
+   // can decide to only use global modulation mapping.
+   uint32_t voice_count;
+   uint32_t voice_capacity;
+
+   uint64_t flags;
+} clap_voice_info_t;
+
+typedef struct clap_plugin_voice_info {
+   // gets the voice info, returns true on success
+   // [main-thread &amp; active]
+   bool(CLAP_ABI *get)(const clap_plugin_t *plugin, clap_voice_info_t *info);
+} clap_plugin_voice_info_t;
+
+typedef struct clap_host_voice_info {
+   // informs the host that the voice info has changed
+   // [main-thread]
+   void(CLAP_ABI *changed)(const clap_host_t *host);
+} clap_host_voice_info_t;
+
+#ifdef __cplusplus
+}
+#endif
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../../main.js" defer></script>
+</body>
+</html>

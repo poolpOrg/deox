@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/clap/include/clap/ext/draft/background-progress.h · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../../../index.html"><img src="../../../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../../../index.html#features">Features</a>
+    <a href="../../../../../../personas.html">Who for</a>
+    <a href="../../../../../../for-you.html">Your job</a>
+    <a href="../../../../../../security.html">Security</a>
+    <a href="../../../../../../performance.html">Performance</a>
+    <a href="../../../../../../targets.html">Targets</a>
+    <a href="../../../../../../compare.html">Compare</a>
+    <a href="../../../../../../docs/README.html">Docs</a>
+    <a href="../../../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../../../index.html">deox</a> › examples › clap › include › clap › ext › draft › <b>background-progress.h</b></nav>
+<main>
+<pre class="code source">#pragma once
+
+#include "../state.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// @page background-progress
+///
+/// @brief Let the plugin report progress to the host for the current background task, and check for
+/// cancelation as well.
+///
+/// This interface reports progress and checks for cancelation for the task currently active on this
+/// background thread.
+///
+/// This interface is used by CLAP_EXT_BACKGROUND_ACTIVATION and CLAP_EXT_BACKGROUND_STATE_CONTEXT.
+///
+/// Typical execution:
+///    plugin-&gt;do_something_from_background_thread() {
+///       while (!host-&gt;is_canceled()) {
+///          // do some work
+///          host-&gt;progress(x, "doing something");
+///       }
+///    }
+
+
+static CLAP_CONSTEXPR const char CLAP_EXT_BACKGROUND_PROGRESS[] = "clap.background-progress/1";
+
+typedef struct clap_host_background_progress {
+   // Returns true if the host wants to cancel this task.
+   // [background-thread]
+   bool(CLAP_ABI *is_canceled)(const clap_host_t *host);
+
+   // Reports progress to the host.
+   // The progress value is from 0 to 1.
+   // 0 at the begining and 1 at the end.
+   //
+   // Be aware that the progress may go backward if a sub-task fails and the plugin decides to retry
+   // it.
+   //
+   // msg: an optional null terminated message (maybe nullptr) explaining what the plugin is currently
+   // doing. For example: "Downloading xxx...", "Analyzing...", "Connecting to HW...", and so on.
+   //
+   // [background-thread]
+   void(CLAP_ABI *progress)(const clap_host_t *host, double progress, const char *msg);
+} clap_host_background_progress_t;
+
+#ifdef __cplusplus
+}
+#endif
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../../../main.js" defer></script>
+</body>
+</html>

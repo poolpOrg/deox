@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/clap/clap.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../for-you.html">Your job</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › examples › clap › <b>clap.dx</b></nav>
+<main>
+<p class="actions"><a class="btn" href="clap.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// The part of CLAP's ABI the plug-in uses, written in deox bind's form
+// from CLAP 1.2's headers (github.com/free-audio/clap, MIT), which are
+// vendored in include/: each struct with the size and the offsets C
+// gives it on a 64-bit target, which the checker holds the layout to.
+// The plug-in does not include the headers; cmd/deox's test host does,
+// and asserts the same figures of their types with _Static_assert.
+//
+// What the host calls on its audio thread, process and the event
+// list's size and get, is @realtime in the types, so that the checker
+// holds the plug-in's process to it, and trusts the host's event list
+// to keep it, as CLAP asks of a host.
+
+import "ffi"
+
+@c @size(12) struct Version {
+    major: u32
+    minor: u32
+    revision: u32
+}
+
+type EntryInit = extern "c" fn(*ffi.c_char) -&gt; bool
+type EntryDeinit = extern "c" fn()
+type EntryFactory = extern "c" fn(*ffi.c_char) -&gt; *ffi.c_void
+
+// clap_plugin_entry_t, which the library exports as clap_entry.
+@c @size(40) struct Entry {
+    clap_version: Version
+    @offset(16) init: EntryInit
+    @offset(24) deinit: EntryDeinit
+    @offset(32) get_factory: EntryFactory
+}
+
+@c @size(88) struct Descriptor {
+    clap_version: Version
+    @offset(16) id: *ffi.c_char
+    @offset(24) name: *ffi.c_char
+    @offset(32) vendor: *ffi.c_char
+    @offset(40) url: *ffi.c_char
+    @offset(48) manual_url: *ffi.c_char
+    @offset(56) support_url: *ffi.c_char
+    @offset(64) version: *ffi.c_char
+    @offset(72) description: *ffi.c_char
+    @offset(80) features: **ffi.c_char
+}
+
+// clap_host_t, of which the plug-in keeps the pointer and reads nothing.
+@c struct Host { }
+
+type FactoryCount = extern "c" fn(*Factory) -&gt; u32
+type FactoryDescriptor = extern "c" fn(*Factory, u32) -&gt; *Descriptor
+type FactoryCreate = extern "c" fn(*Factory, *Host, *ffi.c_char) -&gt; *Plugin
+
+@c @size(24) struct Factory {
+    get_plugin_count: FactoryCount
+    @offset(8) get_plugin_descriptor: FactoryDescriptor
+    @offset(16) create_plugin: FactoryCreate
+}
+
+type PluginInit = extern "c" fn(*Plugin) -&gt; bool
+type PluginVoid = extern "c" fn(*Plugin)
+type PluginActivate = extern "c" fn(*Plugin, f64, u32, u32) -&gt; bool
+type PluginProcess = @realtime extern "c" fn(*Plugin, *Process) -&gt; i32
+type PluginExtension = extern "c" fn(*Plugin, *ffi.c_char) -&gt; *ffi.c_void
+
+// clap_plugin_t. start_processing and stop_processing are called on
+// the audio thread too, but do nothing here.
+@c @size(96) struct Plugin {
+    desc: *Descriptor
+    @offset(8) plugin_data: *mut ffi.c_void
+    @offset(16) init: PluginInit
+    @offset(24) destroy: PluginVoid
+    @offset(32) activate: PluginActivate
+    @offset(40) deactivate: PluginVoid
+    @offset(48) start_processing: PluginInit
+    @offset(56) stop_processing: PluginVoid
+    @offset(64) reset: PluginVoid
+    @offset(72) process: PluginProcess
+    @offset(80) get_extension: PluginExtension
+    @offset(88) on_main_thread: PluginVoid
+}
+
+@c @size(32) struct AudioBuffer {
+    data32: *mut *mut f32
+    @offset(8) data64: *mut *mut f64
+    @offset(16) channel_count: u32
+    @offset(20) latency: u32
+    @offset(24) constant_mask: u64
+}
+
+@c @size(16) struct EventHeader {
+    size: u32
+    @offset(4) time: u32
+    @offset(8) space_id: u16
+    @offset(10) kind: u16
+    @offset(12) flags: u32
+}
+
+@c @size(56) struct ParamValue {
+    header: EventHeader
+    @offset(16) param_id: u32
+    @offset(24) cookie: *ffi.c_void
+    @offset(32) note_id: i32
+    @offset(36) port_index: i16
+    @offset(38) channel: i16
+    @offset(40) key: i16
+    @offset(48) value: f64
+}
+
+type EventsSize = @realtime extern "c" fn(*InputEvents) -&gt; u32
+type EventsGet = @realtime extern "c" fn(*InputEvents, u32) -&gt; *EventHeader
+
+@c @size(24) struct InputEvents {
+    ctx: *ffi.c_void
+    @offset(8) size: EventsSize
+    @offset(16) get: EventsGet
+}
+
+@c struct OutputEvents { }
+@c struct Transport { }
+
+@c @size(64) struct Process {
+    steady_time: i64
+    @offset(8) frames_count: u32
+    @offset(16) transport: *Transport
+    @offset(24) audio_inputs: *AudioBuffer
+    @offset(32) audio_outputs: *mut AudioBuffer
+    @offset(40) audio_inputs_count: u32
+    @offset(44) audio_outputs_count: u32
+    @offset(48) in_events: *InputEvents
+    @offset(56) out_events: *OutputEvents
+}
+
+// The audio-ports extension, "clap.audio-ports".
+@c @size(288) struct AudioPortInfo {
+    id: u32
+    @offset(4) name: [256]ffi.c_char
+    @offset(260) flags: u32
+    @offset(264) channel_count: u32
+    @offset(272) port_type: *ffi.c_char
+    @offset(280) in_place_pair: u32
+}
+
+type PortsCount = extern "c" fn(*Plugin, bool) -&gt; u32
+type PortsGet = extern "c" fn(*Plugin, u32, bool, *mut AudioPortInfo) -&gt; bool
+
+@c @size(16) struct AudioPorts {
+    count: PortsCount
+    @offset(8) get: PortsGet
+}
+
+// The params extension, "clap.params".
+@c @size(1320) struct ParamInfo {
+    id: u32
+    @offset(4) flags: u32
+    @offset(8) cookie: *mut ffi.c_void
+    @offset(16) name: [256]ffi.c_char
+    @offset(272) module: [1024]ffi.c_char
+    @offset(1296) min_value: f64
+    @offset(1304) max_value: f64
+    @offset(1312) default_value: f64
+}
+
+type ParamsCount = extern "c" fn(*Plugin) -&gt; u32
+type ParamsInfo = extern "c" fn(*Plugin, u32, *mut ParamInfo) -&gt; bool
+type ParamsValue = extern "c" fn(*Plugin, u32, *mut f64) -&gt; bool
+type ParamsToText = extern "c" fn(*Plugin, u32, f64, *mut ffi.c_char, u32) -&gt; bool
+type ParamsFromText = extern "c" fn(*Plugin, u32, *ffi.c_char, *mut f64) -&gt; bool
+type ParamsFlush = extern "c" fn(*Plugin, *InputEvents, *OutputEvents)
+
+@c @size(48) struct Params {
+    count: ParamsCount
+    @offset(8) get_info: ParamsInfo
+    @offset(16) get_value: ParamsValue
+    @offset(24) value_to_text: ParamsToText
+    @offset(32) text_to_value: ParamsFromText
+    @offset(40) flush: ParamsFlush
+}
+
+const core_space: u16 = 0
+const event_param_value: u16 = 5
+const process_error: i32 = 0
+const process_continue: i32 = 1
+const port_is_main: u32 = 1
+const param_is_automatable: u32 = 32  // 1 &lt;&lt; 5
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

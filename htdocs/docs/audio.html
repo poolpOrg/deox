@@ -34,14 +34,14 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>audio.md</b></nav>
 <main>
 <h1 id="audio-a-design-sketch"><a href="#audio-a-design-sketch">Audio: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 are done:
-this page, <code>std/audio</code> on ALSA and CoreAudio, and bounded time under
-<code>@realtime</code> (#539), and their <em>Done</em> paragraphs say what was built and
-how it is tested; step 4 is not begun. It is written to find out whether a deoxlang
-program can make and take sound through the system's own API, with the
-audio callback checked by <code>@realtime</code> from its first line to the
-last, and whether a plug-in in deoxlang can run inside another
-program's audio thread.</p>
+<p>Status: built, in four steps: this page, <code>std/audio</code> on ALSA and
+CoreAudio, bounded time under <code>@realtime</code> (#539), and a CLAP plug-in
+in examples/clap. Each <em>Done</em> paragraph says what was built and how it
+is tested. It was written to find out whether a deoxlang program can
+make and take sound through the system's own API, with the audio
+callback checked by <code>@realtime</code> from its first line to the last, and
+whether a plug-in in deoxlang can run inside another program's audio
+thread: both can.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/464">#464</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>The site tells an audio or DSP engineer two things deoxlang does not
@@ -390,9 +390,56 @@ time") and docs/reference.md describe it.</p>
 </li>
 </ol>
 <ol>
-<li><strong>A plug-in:</strong> an example CLAP plug-in, a gain or a filter, built
+<li>
+<p><strong>A plug-in:</strong> an example CLAP plug-in, a gain or a filter, built
 with <code>-buildmode=c-shared</code>, whose <code>process</code> is <code>@realtime</code>. Tested
-by a host in C that loads it and runs a block through it.</li>
+by a host in C that loads it and runs a block through it.</p>
+<p><em>Done.</em> examples/clap is a gain: one stereo input and output, and
+one parameter, which the host sets with events inside a block, each
+applied at its frame. clap.dx writes the part of CLAP 1.2's ABI it
+uses in <code>deox bind</code>'s form, each struct under <code>@size</code> and its fields
+under <code>@offset</code> with the figures of a 64-bit target. CLAP's own
+headers, those of the tag 1.2.10 (MIT), are vendored in
+examples/clap/include with their licence, for the test's host
+alone: the plug-in does not include them. <code>process</code> is converted to a
+<code>@realtime extern "c" fn</code> type, and the event list's <code>size</code> and
+<code>get</code>, which it calls, are of <code>@realtime</code> types too: the checker
+refuses an allocation in it, <code>plugin_process is converted to
+PluginProcess, which is @realtime, and plugin_process does not keep
+@realtime</code>. The instance is a <code>@c</code> struct calloc'd by
+<code>create_plugin</code>, <code>clap_plugin_t</code> first, so that the pointer the host
+passes back is the instance's; it is reached through raw pointers,
+not <code>ffi.Handle[T]</code>, as the sketch says. The buffers are read
+through addresses with wrapping arithmetic, which <code>@nopanic</code> asks
+for. The descriptor holds pointers, which no constant does, so
+<code>clap_entry</code>'s <code>init</code> writes it into C's memory.</p>
+<p>The open question below, whether <code>@export</code> takes a constant table
+of function pointers, was answered no: the code generator had no
+constant for a function named where a C function pointer is
+wanted, so the table had to be built by an initialiser, which runs
+only on the first call into the library, after the host has read
+it. Now such a name is a constant, the address of the function's
+trampoline, declared ahead of the unit's static data (internal/cgen
+static.go); a named C pointer type, <code>type InitFn = extern "c"
+fn(...)</code>, gets its trampoline as an unnamed one did, and the header
+of a library spells it. The tables of the example, the entry, the
+factory and the two extensions, are static data.</p>
+<p>Tested by <code>TestCLAPPlugin</code>, under both backends: testdata/clap/host.c
+includes CLAP's headers and asserts the figures of clap.dx of their
+types with <code>_Static_assert</code>, so that a struct written wrong fails
+its build; it dlopens the library as <code>gain.clap</code>, reads
+<code>clap_entry</code> before any of its code has run, and checks the factory,
+the descriptor, the ports and the parameter. It then processes three
+blocks, each on a thread of its own as a host's audio thread is,
+which the plug-in runs as a guest: one at the default gain, one with
+two events inside it, each applied at its frame, and one after a
+flush outside processing, whose value is held to the range. And by
+<code>TestStaticFunctionTable</code>, a table of two functions as static data,
+which qsort calls through. The Android, iOS and Windows tests build
+it as a library of their targets, as they build examples/mobile.
+Not done: a macOS bundle (<code>gain.clap/Contents/MacOS</code>), a run under
+clap-validator, which is not installed here, and a GUI.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
@@ -422,10 +469,6 @@ it. Interleaving has a cost under <code>@nopanic</code>: <code>out[i * channels 
 is refused, since neither the product nor the index is proven, so
 step 2 may give the callback a view by frame (<code>out.frames(channels)</code>,
 each frame a fixed array) or a slice per channel instead.</li>
-<li>**Exporting <code>clap_entry</code>.** CLAP finds a plug-in by a data symbol, a
-struct of function pointers, not a function. <code>@export</code> gives a
-package-level value C's name (SPEC §9); whether a constant struct of
-function pointers is such a value today is step 4's to find.</li>
 </ul>
 </main>
 </div>

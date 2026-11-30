@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/clap/include/clap/ext/draft/background-activation.h · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../../../index.html"><img src="../../../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../../../index.html#features">Features</a>
+    <a href="../../../../../../personas.html">Who for</a>
+    <a href="../../../../../../for-you.html">Your job</a>
+    <a href="../../../../../../security.html">Security</a>
+    <a href="../../../../../../performance.html">Performance</a>
+    <a href="../../../../../../targets.html">Targets</a>
+    <a href="../../../../../../compare.html">Compare</a>
+    <a href="../../../../../../docs/README.html">Docs</a>
+    <a href="../../../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../../../index.html">deox</a> › examples › clap › include › clap › ext › draft › <b>background-activation.h</b></nav>
+<main>
+<pre class="code source">#pragma once
+
+#include "../../plugin.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// @page background activation
+/// @brief Activate and Deactivate from a background thread.
+///
+/// Some plugin needs to perform complex computation or even I/O during activation
+/// and this blocks the main thread.
+///
+/// This extension is here to offer an alternative way to activate the plugin from a background
+/// thread, to keep the main-thread running.
+///
+/// Background activation must not be concurrent to a plugin activation/deactivation on the
+/// main-thread.
+///
+/// Implementing this extension implies that background activation and deactivation
+/// are beneficial and preferred for this plugin.
+
+static CLAP_CONSTEXPR const char CLAP_EXT_BACKGROUND_ACTIVATION[] = "clap.background-activation/1";
+
+typedef struct clap_plugin_background_activation {
+   // Same as clap_plugin.activate() but it is called from a background thread.
+   // See clap_host_background_progress for progress feedback and cancelation.
+   //
+   // [background-thread]
+   bool(CLAP_ABI *activate_from_background_thread)(clap_plugin_t *plugin,
+                                                   double         sample_rate,
+                                                   uint32_t       min_frames_count,
+                                                   uint32_t       max_frames_count);
+
+   // Same as clap_plugin.deactivate() but it is called from a background thread.
+   // See clap_host_background_progress for progress feedback and cancelation.
+   //
+   // [background-thread]
+   void(CLAP_ABI *deactivate_from_background_thread)(const struct clap_plugin *plugin);
+} clap_plugin_background_activation_t;
+
+#ifdef __cplusplus
+}
+#endif
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../../../main.js" defer></script>
+</body>
+</html>
