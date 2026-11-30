@@ -7,6 +7,8 @@ response as it arrives, and writes one as it is made, with memory that
 does not grow with the body and with cancellation that reaches a read
 that waits. Issue #65.
 
+Issue: [#65](https://github.com/poolpOrg/deox/issues/65).
+
 ## Why
 
 Every body in `std/net/http` is a `string` held whole (the package

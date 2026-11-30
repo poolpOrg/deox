@@ -10,6 +10,8 @@ written to find out which of the exploit mitigations OpenBSD built
 into its compiler, linker and loader fit deox, what each costs, and
 which are on by default, behind a flag, or not taken. Issue #146.
 
+Issue: [#146](https://github.com/poolpOrg/deox/issues/146).
+
 ## Why
 
 Safe deoxlang code cannot overrun a buffer or read freed memory (SPEC

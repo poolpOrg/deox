@@ -166,14 +166,15 @@ check_paths() {
 }
 
 # What a push of prose or editor support alone is checked by
-# (prose.yml): the guards over the tree, the pages of docs/ against the
-# programs they show, the grammar, and the formatter over every file.
+# (prose.yml): the guards over the tree, the generated lists, the pages
+# of docs/ against the programs they show, the grammar, and the
+# formatter over every file.
 # The website is not checked here for now: site.yml builds it from main
 # and publishes it, and `scripts/test.sh check-htdocs` runs the check
 # by hand.
 job_prose() {
 	job_lint
-	run_tests prose "$skips_fast" . ./editors ./internal/tutorial ./internal/doc ./internal/format
+	run_tests prose "$skips_fast" . ./editors ./internal/tutorial ./internal/doc ./internal/format ./internal/lists
 }
 
 # The website builds from the tree: htdocs/build.py must run without an

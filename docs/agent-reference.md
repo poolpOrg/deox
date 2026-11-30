@@ -9,6 +9,8 @@ SPEC §1, goal 5, "a single reference document that fits in a context
 window", in a form that cannot drift from the language and whose
 usefulness is measured rather than assumed. Issue #68.
 
+Issue: [#68](https://github.com/poolpOrg/deox/issues/68).
+
 ## Why
 
 An agent that writes deoxlang has never seen it. Today it is pointed at
