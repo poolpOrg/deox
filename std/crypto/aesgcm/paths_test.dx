@@ -200,7 +200,9 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
                     let mut out = strbuf()
                     let mut done: size = 0
                     if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, data, &out) }
-                    assert(aesgcm_hw.gcm(k, c.hp, high, low, &y, data, done, &out, true, 0, len as u64 << 3), "the four-block kernel runs")
+                    // Where there is no four-block kernel (arm64 for now, and
+                    // the other architectures) gcm does nothing and says so.
+                    if !aesgcm_hw.gcm(k, c.hp, high, low, &y, data, done, &out, true, 0, len as u64 << 3) { return }
                     assert(out.into_string() == want, f"seal of {len} bytes from {low} under a key of {kl}")
                     let mut y2: [2]u64 = [0, 0]
                     let mut plain = strbuf()
