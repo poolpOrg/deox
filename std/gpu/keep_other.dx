@@ -1,0 +1,5 @@
+@build(os != "linux" && os != "none" && os != "wasi")
+
+// Elsewhere the driver is unloaded with the last instance, as the
+// loader does (keep_linux.dx says why Linux keeps it).
+fn keep_driver(device: *mut VkDevice_T) { }
