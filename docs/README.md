@@ -49,7 +49,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Arenas](arenas.md) | [#7](https://github.com/poolpOrg/deox/issues/7) | built, whose four steps are in (below, "How it would be built"), with `@arena enum` and a rule for functions that the building called for. | 4 of 4 |
 | [Inline assembly](asm.md) | [#64](https://github.com/poolpOrg/deox/issues/64) | built. | 5 of 5 |
 | [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
-| [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | a sketch, being built step by step. | 2 of 4 |
+| [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | a sketch, being built step by step. | 3 of 4 |
 | [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Commands as literals](commands.md) | [#20](https://github.com/poolpOrg/deox/issues/20) | built. | 6 of 6 |

@@ -374,7 +374,12 @@ module.exports = grammar({
       field('body', $.interface_body),
     ),
 
-    interface_body: $ => members($, choice($.associated_type, $.function_declaration)),
+    // A method's attributes, @realtime and the other effects, before
+    // it on its line or on lines of their own, as a field's.
+    interface_body: $ => members($, choice(
+      $.associated_type,
+      seq(repeat(seq($.attribute, optional('\n'))), $.function_declaration),
+    )),
 
     associated_type: $ => seq('type', field('name', alias($.identifier, $.type_identifier))),
 

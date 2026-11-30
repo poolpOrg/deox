@@ -1,0 +1,140 @@
+// Rendering offline, Params and Rings on the calling task, and streams
+// on ALSA's null device, which takes every frame and gives silence, and
+// needs no sound card (stream_test_linux.dx).
+
+import "math"
+import "strings"
+import "time"
+
+// A ramp: each sample one more than the last, so that a test sees
+// which blocks ran and in what order.
+struct Ramp : Render {
+    next: f32
+}
+
+@realtime
+fn (r: mut Ramp) render(out: mut []f32, channels: size) {
+    for i in 0..out.len() {
+        out[i] = r.next
+        r.next += 1.0
+    }
+}
+
+@test fn offline_renders_block_by_block() {
+    let mut r = Ramp{ next: 0.0 }
+    let cfg = Config{ rate: 48000, channels: 2, frames: 4, device: "" }
+    let out = match render_offline(&r, cfg, 10) {
+        Ok(out) => out
+        Err(e)  => panic(e.message())
+    }
+    assert(out.len() == 20, "10 frames of 2 channels")
+    for i in 0..out.len() {
+        assert(out[i] == i as f32, f"sample {i} is {out[i]}")
+    }
+    // Three blocks of 8 samples ran; the last was cut to 4.
+    assert(r.next == 24.0, f"the state after three blocks is {r.next}")
+}
+
+@test fn a_config_of_nothing_is_refused() {
+    let mut r = Ramp{ next: 0.0 }
+    for cfg in [
+        Config{ rate: 0, channels: 2, frames: 4, device: "" },
+        Config{ rate: 48000, channels: 0, frames: 4, device: "" },
+        Config{ rate: 48000, channels: 2, frames: 0, device: "" },
+    ] {
+        match render_offline(&r, cfg, 10) {
+            Ok(_)  => panic("a config of nothing rendered")
+            Err(e) => assert(strings.starts_with(e.message(), "audio: "), e.message())
+        }
+    }
+}
+
+// A sine at a Param's frequency.
+struct Sine : Render {
+    phase: f64
+    rate: f64
+    freq: Param
+}
+
+@realtime
+fn (s: mut Sine) render(out: mut []f32, channels: size) {
+    let step = 2.0 * math.pi * s.freq.get() as f64 / s.rate
+    for i in 0..out.len() {
+        out[i] = math.sin(s.phase) as f32
+        s.phase += step
+    }
+}
+
+@test fn a_param_reaches_the_render() {
+    let freq = param(0.0)
+    let mut s = Sine{ phase: 0.0, rate: 48000.0, freq: freq.copy() }
+    let cfg = Config{ rate: 48000, channels: 1, frames: 64, device: "" }
+    let still = match render_offline(&s, cfg, 64) { Ok(o) => o, Err(e) => panic(e.message()) }
+    assert(still[63] == 0.0, "a sine of 0 Hz stays at 0")
+    freq.set(12000.0)
+    assert(s.freq.get() == 12000.0, "a copy of the Param sees the new value")
+    let moving = match render_offline(&s, cfg, 4) { Ok(o) => o, Err(e) => panic(e.message()) }
+    // A quarter turn a sample: 0, 1, 0, -1.
+    assert(math.abs(moving[1] as f64 - 1.0) < 1e-6, f"{moving[1]}")
+    assert(math.abs(moving[3] as f64 + 1.0) < 1e-6, f"{moving[3]}")
+}
+
+struct Note {
+    key: u8
+    velocity: f32
+}
+
+@test fn a_ring_keeps_order_and_refuses_when_full() {
+    let (tx, rx) = ring[Note](3)
+    // Rounded up to 4.
+    for k in 0..4 {
+        assert(tx.push(Note{ key: k as u8, velocity: 0.5 }), f"push {k}")
+    }
+    assert(!tx.push(Note{ key: 9, velocity: 0.5 }), "a full ring refuses")
+    for k in 0..4 {
+        match rx.pop() {
+            Some(n) => assert(n.key == k as u8 && n.velocity == 0.5, f"pop {k} gave {n.key}")
+            None    => panic(f"pop {k} gave nothing")
+        }
+    }
+    match rx.pop() {
+        Some(_) => panic("an empty ring gave a value")
+        None    => { }
+    }
+    // Around the end of the slots, many times.
+    for round in 0..1000 {
+        assert(tx.push(Note{ key: u8.truncate(round), velocity: 1.0 }), "push after pops")
+        match rx.pop() {
+            Some(n) => assert(n.key == u8.truncate(round), "the value pushed")
+            None    => panic("the value pushed is there")
+        }
+    }
+}
+
+@test fn a_ring_crosses_tasks() {
+    let (tx, rx) = ring[u64](16)
+    let done = chan u64(1)
+    let send = done.copy()
+    spawn fn() {
+        let mut sum: u64 = 0
+        let mut got = 0
+        while got < 10000 {
+            match rx.pop() {
+                Some(v) => {
+                    sum += v
+                    got += 1
+                }
+                None    => time.sleep(0)
+            }
+        }
+        send <- sum
+    }
+    let mut v: u64 = 1
+    while v <= 10000 {
+        if tx.push(v) { v += 1 } else { time.sleep(0) }
+    }
+    match <-done {
+        Some(sum) => assert(sum == 50005000, f"the sum is {sum}")
+        None      => panic("the consumer ended without a sum")
+    }
+}
