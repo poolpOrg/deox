@@ -58,6 +58,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Dataframes](dataframes.md) | [#75](https://github.com/poolpOrg/deox/issues/75) | built. | 10 of 10 |
 | [Checked effects](effects.md) | [#15](https://github.com/poolpOrg/deox/issues/15) | built. | 9 of 9 |
 | [f16 and bf16](f16.md) | [#79](https://github.com/poolpOrg/deox/issues/79) | built. | 6 of 6 |
+| [The FFT](fft.md) | [#558](https://github.com/poolpOrg/deox/issues/558) | sketched. | 1 of 4 |
 | [Freestanding and WebAssembly builds](freestanding.md) | [#6](https://github.com/poolpOrg/deox/issues/6) | built. | 5 of 5 |
 | [The front end in deox](front-end-in-deox.md) | [#474](https://github.com/poolpOrg/deox/issues/474) | built. | 4 of 4 |
 | [A game framework through the FFI](games.md) | [#80](https://github.com/poolpOrg/deox/issues/80) | done. | 5 of 5 |
