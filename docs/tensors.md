@@ -4,7 +4,8 @@ Status: being extended. Steps 1 to 8 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested; steps 9 to 12 add broadcasting and tensors on the GPU
 ([#459](https://github.com/poolpOrg/deox/issues/459)),
-and step 9, this page's "Broadcasting" and "On a device", is done. It
+and steps 9 and 10, this page's "Broadcasting" and "On a device" and
+broadcasting in `std/tensor`, are done. It
 was written to find out what deoxlang needs to give a machine-learning
 programmer a first answer: an n-dimensional array that runs at the
 speed of its instructions, gradients of a program over such arrays,
@@ -222,8 +223,8 @@ reads, and `add_rows` stays, now the same as `+` on its shapes.
 
 **The mismatch** is a panic naming both shapes and the axis, counted
 from the end as the rule counts: `+ of [2, 3] and [2]: the last axes
-are 3 and 2, and neither is 1; to add along the first axis, reshape
-the second to [2, 1]`.
+are 3 and 2, and neither is 1; to apply it along the first axis,
+reshape the second to [2, 1]`.
 
 **What it costs.** Steps 1 to 8 took no broadcasting because the rule
 turns some mistakes into answers: a `[3]` of predictions less a
@@ -453,8 +454,8 @@ error: cannot add Tensor[f32] and Tensor[f64]; convert one side,
 And the library's panics, each saying what call was meant:
 
 ```
-panic: tensor shapes [2, 3] and [3] differ, and + wants one shape; to
-       add a row to every row, write x.add_rows(b) or b.expand([2, 3])
+panic: + of [2, 3] and [2]: the last axes are 3 and 2, and neither is
+       1; to apply it along the first axis, reshape the second to [2, 1]
 panic: matmul of [2, 3] by [2, 3]: the inner sizes 3 and 2 differ;
        did you mean a.matmul(b.transpose())?
 panic: reshape of [2, 3] (6 elements) to [4, 2] (8 elements)
@@ -781,6 +782,42 @@ Each step stands alone, with its own test:
     case of the table, the values written out by a script run once and
     checked in, and the gradients against finite differences and
     against `numpy`'s sums over the broadcast axes.
+
+    *Done.* `+ - * /` keep their loop for one shape and broadcast
+    otherwise (`zip`), walking the result a row at a time over its last
+    axis, each operand's row found from the row's number with a stride
+    of 0 where it has 1 (`row_offset`), so that only the result is
+    allocated; `add_from`, `sub_from` and `mul_from` broadcast the right
+    operand into the left one's shape and allocate nothing.
+    `broadcast_shape`, `same_shape` and `sum_to` are public, with
+    `sum_along_keep`, `mean_along_keep` and `max_along_keep`. The tape's
+    `add`, `sub`, `mul` and `div` sum each operand's gradient back with
+    `sum_to`, and `mse` refuses shapes that differ in more than leading
+    axes of 1, and sums its gradients back over those. SPEC's paragraph
+    on `tensor` says so. Comparing with NumPy found that `neg` was
+    `T() - x`, which makes `+0` of a zero where IEEE 754 and NumPy make
+    `-0`; it is `-x` now.
+
+    Tested by `std/tensor/broadcast_test.dx` and
+    `std/tensor/grad/broadcast_test.dx` against
+    `std/tensor/grad/testdata/numpy/numpy.txt`, which `make.py` beside it
+    wrote with NumPy 2.3.5: fifteen pairs of shapes, three of them
+    refused, among them a scalar, an axis of 0, an outer product and
+    axes of 1 on both sides. For each, the broadcast shape; `+ - * /`
+    both ways round; the in-place forms where the left operand does not
+    grow; `sum_to`; the `_keep` reductions along each axis; and the
+    gradient of each operand through the tape. The operands are small
+    integers, so every value is NumPy's bit for bit, the quotients being
+    one correctly rounded division each, but for the gradients of `/`,
+    sums of quotients in an order NumPy chooses, held to a relative
+    `1e-12`. The tape's four operations are also checked against
+    central differences on a column against a row, a scalar against a
+    matrix and a leading axis added, and `mse` on a `[1, 3]` against a
+    `[3]`. The file lives under `grad` because a package embeds only
+    what is below its own directory. ok/tensorshape.dx under
+    `TestPrograms`, which died on a `[2, 3]` plus a `[3]`, now prints
+    their sum and dies on a `[2, 3]` plus a `[2]`, with the message
+    above.
 11. **Device tensors.** `std/tensor/device`: upload, `to_host`, the
     elementwise kernels with broadcasting, `relu`, `sum_along`,
     `sum_to` and `matmul`, on `gpu.cpu()` and on lavapipe in CI. Tested
