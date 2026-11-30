@@ -80,8 +80,12 @@ their ALSA plug-ins, so the default device plays through them where
 they run.</p>
 <p>The declarations are alsa-lib 1.2&#39;s (asoundlib.h), kept to what the
 backend calls, so checking the package needs no ALSA headers.</p>
+<p>Not on Android, which is Linux to a _linux file but has no
+libasound: its apps play through AAudio, not written yet, and
+none_other.dx is its backend meanwhile.</p>
 <p>Streams on ALSA&#39;s null device, which takes every frame it is given
-and gives silence, with no sound card.</p>
+and gives silence, with no sound card. Not on Android, which has no
+ALSA backend (alsa_linux.dx).</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#config"><code>pub fn config(rate: u32, channels: u32) -&gt; Config</code></a></li>

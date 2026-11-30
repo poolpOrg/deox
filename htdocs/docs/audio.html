@@ -342,6 +342,10 @@ starts. On Linux the thread std makes calls into deoxlang first
 with nothing due, so the guest is made before the first block.
 CoreAudio's first render callback still makes it, an allocation
 on the I/O thread once per stream (open questions).</li>
+<li>Android, which a <code>_linux</code> file builds for, has no libasound:
+the ALSA backend and its stream tests are built <code>os != "android"</code>,
+and Android gets the backend that returns <code>Unsupported</code> until
+AAudio is written.</li>
 </ul>
 <p>It is tested by <code>std/audio/audio_test.dx</code> and
 <code>stream_test_linux.dx</code>. They cover offline blocks and their order,
