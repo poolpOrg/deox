@@ -1,0 +1,713 @@
+// Eigenvalues and eigenvectors in deoxlang: EISPACK's tred2 and tql2
+// for a symmetric matrix, Householder's reduction to a tridiagonal one
+// and the implicit QL algorithm, and orthes and hqr2 for any square
+// one, reduction to Hessenberg form and Francis's double-shift QR, as
+// the public-domain JAMA writes them. The indices are ints, as the
+// algorithms count down past 0.
+
+import "math"
+import "math/complex"
+import "tensor"
+import "linalg/blas"
+
+/// The eigenvalues of a symmetric matrix, ascending, and its
+/// orthonormal eigenvectors.
+pub struct Eigh {
+    /// The eigenvalues, ascending: a vector of n.
+    pub values: tensor.Tensor[f64]
+    /// The eigenvectors, the k-th in column k: n by n.
+    pub vectors: tensor.Tensor[f64]
+}
+
+/// The eigenvalues of a square real matrix, complex in conjugate pairs,
+/// and its eigenvectors.
+pub struct Eig {
+    n: size
+    /// The eigenvalues, a real one with a zero imaginary part, and a
+    /// complex pair one after the other, the one with the positive
+    /// imaginary part first.
+    pub values: List[complex.Complex[f64]]
+    vecs: List[complex.Complex[f64]]
+}
+
+/// The eigenvector of the k-th eigenvalue, of unit length.
+pub fn (e: Eig) vector(k: size) -> List[complex.Complex[f64]] {
+    let mut out = List[complex.Complex[f64]].with_capacity(e.n)
+    for i in 0..e.n { out.push(e.vecs[i * e.n + k]) }
+    return out
+}
+
+fn ix(n: int, i: int, j: int) -> size {
+    return (i * n + j) as size
+}
+
+/// The eigenvalues and eigenvectors of a symmetric a: LAPACK's dsyev in
+/// a build with -with blas. Only a's lower triangle is read by dsyev,
+/// and all of it by the deoxlang code, so a should be symmetric.
+///
+/// Example:
+///     let a = tensor.from[f64]([2.0, 1.0, 1.0, 2.0][..], [2, 2][..])
+///     let e = linalg.eigh(a) or panic("eigh")
+///     assert(math.abs(e.values.at([0][..]) - 1.0) < 1e-12 && math.abs(e.values.at([1][..]) - 3.0) < 1e-12, "1 and 3")
+pub fn eigh(a: tensor.Tensor[f64]) -> Result[Eigh, Error] {
+    let n = want_square(a, "eigh's a")
+    if blas.linked() {
+        let mut v = a.copy().into_list()
+        let mut w = List[f64].filled(n, 0.0)
+        let info = blas.dsyev(true, n, &v[..], &w[..])
+        if info != 0 { return Err(Error.NotConverged(info)) }
+        return Ok(Eigh{ values: tensor.from_list(w, [n][..]), vectors: tensor.from_list(v, [n, n][..]) })
+    }
+    return portable_eigh(a)
+}
+
+fn portable_eigh(a: tensor.Tensor[f64]) -> Result[Eigh, Error] {
+    let n = a.shape()[0]
+    let mut v = a.copy().into_list()
+    let mut d = List[f64].filled(n, 0.0)
+    let mut e = List[f64].filled(n, 0.0)
+    if n > 0 {
+        tred2(n as int, &v, &d, &e)
+        tql2(n as int, &v, &d, &e)?
+    }
+    return Ok(Eigh{ values: tensor.from_list(d, [n][..]), vectors: tensor.from_list(v, [n, n][..]) })
+}
+
+// Householder's reduction of the symmetric v to tridiagonal form: the
+// diagonal into d, the subdiagonal into e[1..], and the transformation
+// into v.
+fn tred2(n: int, v: mut List[f64], d: mut List[f64], e: mut List[f64]) {
+    for j in 0..n { d[j as size] = v[ix(n, n - 1, j)] }
+    let mut i = n - 1
+    while i > 0 {
+        let iz = i as size
+        let mut scale = 0.0
+        let mut h = 0.0
+        for k in 0..i { scale = scale + math.abs(d[k as size]) }
+        if scale == 0.0 {
+            e[iz] = d[iz - 1]
+            for j in 0..i {
+                d[j as size] = v[ix(n, i - 1, j)]
+                v[ix(n, i, j)] = 0.0
+                v[ix(n, j, i)] = 0.0
+            }
+        } else {
+            for k in 0..i {
+                d[k as size] = d[k as size] / scale
+                h = h + d[k as size] * d[k as size]
+            }
+            let mut f = d[iz - 1]
+            let mut g = math.sqrt(h)
+            if f > 0.0 { g = 0.0 - g }
+            e[iz] = scale * g
+            h = h - f * g
+            d[iz - 1] = f - g
+            for j in 0..i { e[j as size] = 0.0 }
+            for j in 0..i {
+                f = d[j as size]
+                v[ix(n, j, i)] = f
+                g = e[j as size] + v[ix(n, j, j)] * f
+                for k in j + 1..i {
+                    g = g + v[ix(n, k, j)] * d[k as size]
+                    e[k as size] = e[k as size] + v[ix(n, k, j)] * f
+                }
+                e[j as size] = g
+            }
+            f = 0.0
+            for j in 0..i {
+                e[j as size] = e[j as size] / h
+                f = f + e[j as size] * d[j as size]
+            }
+            let hh = f / (h + h)
+            for j in 0..i { e[j as size] = e[j as size] - hh * d[j as size] }
+            for j in 0..i {
+                f = d[j as size]
+                g = e[j as size]
+                for k in j..i { v[ix(n, k, j)] = v[ix(n, k, j)] - (f * e[k as size] + g * d[k as size]) }
+                d[j as size] = v[ix(n, i - 1, j)]
+                v[ix(n, i, j)] = 0.0
+            }
+        }
+        d[iz] = h
+        i -= 1
+    }
+    // Accumulate the transformations.
+    for i in 0..n - 1 {
+        v[ix(n, n - 1, i)] = v[ix(n, i, i)]
+        v[ix(n, i, i)] = 1.0
+        let h = d[(i + 1) as size]
+        if h != 0.0 {
+            for k in 0..i + 1 { d[k as size] = v[ix(n, k, i + 1)] / h }
+            for j in 0..i + 1 {
+                let mut g = 0.0
+                for k in 0..i + 1 { g = g + v[ix(n, k, i + 1)] * v[ix(n, k, j)] }
+                for k in 0..i + 1 { v[ix(n, k, j)] = v[ix(n, k, j)] - g * d[k as size] }
+            }
+        }
+        for k in 0..i + 1 { v[ix(n, k, i + 1)] = 0.0 }
+    }
+    for j in 0..n {
+        d[j as size] = v[ix(n, n - 1, j)]
+        v[ix(n, n - 1, j)] = 0.0
+    }
+    v[ix(n, n - 1, n - 1)] = 1.0
+    e[0] = 0.0
+}
+
+// The implicit QL algorithm on the tridiagonal d and e, accumulating
+// into v; the eigenvalues sorted ascending with their vectors.
+fn tql2(n: int, v: mut List[f64], d: mut List[f64], e: mut List[f64]) -> Result[(), Error] {
+    for i in 1..n { e[(i - 1) as size] = e[i as size] }
+    e[(n - 1) as size] = 0.0
+    let mut f = 0.0
+    let mut tst1 = 0.0
+    let eps = math.pow(2.0, -52.0)
+    let limit = 30 * n
+    for l in 0..n {
+        let lz = l as size
+        let t = math.abs(d[lz]) + math.abs(e[lz])
+        if t > tst1 { tst1 = t }
+        let mut m = l
+        while m < n {
+            if math.abs(e[m as size]) <= eps * tst1 { break }
+            m += 1
+        }
+        if m > l {
+            let mut iter = 0
+            loop {
+                iter += 1
+                if iter > limit { return Err(Error.NotConverged(iter)) }
+                let mut g = d[lz]
+                let mut p = (d[lz + 1] - g) / (2.0 * e[lz])
+                let mut r = math.hypot(p, 1.0)
+                if p < 0.0 { r = 0.0 - r }
+                d[lz] = e[lz] / (p + r)
+                d[lz + 1] = e[lz] * (p + r)
+                let dl1 = d[lz + 1]
+                let mut h = g - d[lz]
+                for i in l + 2..n { d[i as size] = d[i as size] - h }
+                f = f + h
+                p = d[m as size]
+                let mut c = 1.0
+                let mut c2 = c
+                let mut c3 = c
+                let el1 = e[lz + 1]
+                let mut s = 0.0
+                let mut s2 = 0.0
+                let mut i = m - 1
+                while i >= l {
+                    let iz = i as size
+                    c3 = c2
+                    c2 = c
+                    s2 = s
+                    g = c * e[iz]
+                    h = c * p
+                    r = math.hypot(p, e[iz])
+                    e[iz + 1] = s * r
+                    s = e[iz] / r
+                    c = p / r
+                    p = c * d[iz] - s * g
+                    d[iz + 1] = h + s * (c * g + s * d[iz])
+                    for k in 0..n {
+                        h = v[ix(n, k, i + 1)]
+                        v[ix(n, k, i + 1)] = s * v[ix(n, k, i)] + c * h
+                        v[ix(n, k, i)] = c * v[ix(n, k, i)] - s * h
+                    }
+                    i -= 1
+                }
+                p = 0.0 - s * s2 * c3 * el1 * e[lz] / dl1
+                e[lz] = s * p
+                d[lz] = c * p
+                if math.abs(e[lz]) <= eps * tst1 { break }
+            }
+        }
+        d[lz] = d[lz] + f
+        e[lz] = 0.0
+    }
+    // Sort the eigenvalues ascending, and their vectors with them.
+    for i in 0..n - 1 {
+        let mut k = i
+        let mut p = d[i as size]
+        for j in i + 1..n {
+            if d[j as size] < p {
+                k = j
+                p = d[j as size]
+            }
+        }
+        if k != i {
+            d[k as size] = d[i as size]
+            d[i as size] = p
+            for j in 0..n {
+                let x = v[ix(n, j, i)]
+                v[ix(n, j, i)] = v[ix(n, j, k)]
+                v[ix(n, j, k)] = x
+            }
+        }
+    }
+    return Ok(())
+}
+
+/// The eigenvalues and eigenvectors of any square a: LAPACK's dgeev in
+/// a build with -with blas. Each vector is of unit length; one of a
+/// complex eigenvalue is defined up to a complex factor, which differs
+/// between the two builds.
+///
+/// Example:
+///     let r = tensor.from[f64]([0.0, -1.0, 1.0, 0.0][..], [2, 2][..])
+///     let e = linalg.eig(r) or panic("eig")
+///     assert(math.abs(e.values[0].im - 1.0) < 1e-12 && math.abs(e.values[1].im + 1.0) < 1e-12, "i and -i")
+pub fn eig(a: tensor.Tensor[f64]) -> Result[Eig, Error] {
+    let n = want_square(a, "eig's a")
+    if blas.linked() {
+        let mut wr = List[f64].filled(n, 0.0)
+        let mut wi = List[f64].filled(n, 0.0)
+        let mut v = List[f64].filled(n * n, 0.0)
+        let mut h = a.copy().into_list()
+        let info = blas.dgeev(n, &h[..], &wr[..], &wi[..], &v[..])
+        if info != 0 { return Err(Error.NotConverged(info)) }
+        return Ok(unpack(n, wr[..], wi[..], v[..]))
+    }
+    return portable_eig(a)
+}
+
+fn portable_eig(a: tensor.Tensor[f64]) -> Result[Eig, Error] {
+    let n = a.shape()[0]
+    let mut wr = List[f64].filled(n, 0.0)
+    let mut wi = List[f64].filled(n, 0.0)
+    let mut v = List[f64].filled(n * n, 0.0)
+    if n > 0 {
+        let mut h = a.copy().into_list()
+        let nn = n as int
+        orthes(nn, &h, &v)
+        hqr2(nn, &h, &v, &wr, &wi)?
+    }
+    return Ok(unpack(n, wr[..], wi[..], v[..]))
+}
+
+// The eigenvalues and unit vectors from the packing LAPACK and EISPACK
+// share: a real eigenvalue's vector in its column, a pair's real and
+// imaginary parts in the columns of the pair, the first with wi > 0.
+fn unpack(n: size, wr: []f64, wi: []f64, v: []f64) -> Eig {
+    let mut values = List[complex.Complex[f64]].with_capacity(n)
+    let mut vecs = List[complex.Complex[f64]].filled(n * n, complex.of(0.0, 0.0))
+    for k in 0..n { values.push(complex.of(wr[k], wi[k])) }
+    let mut k: size = 0
+    while k < n {
+        if wi[k] == 0.0 || k + 1 == n {
+            let mut s = 0.0
+            for i in 0..n { s = s + v[i * n + k] * v[i * n + k] }
+            let norm = if s > 0.0 { math.sqrt(s) } else { 1.0 }
+            for i in 0..n { vecs[i * n + k] = complex.of(v[i * n + k] / norm, 0.0) }
+            k += 1
+        } else {
+            let mut s = 0.0
+            for i in 0..n { s = s + v[i * n + k] * v[i * n + k] + v[i * n + k + 1] * v[i * n + k + 1] }
+            let norm = if s > 0.0 { math.sqrt(s) } else { 1.0 }
+            for i in 0..n {
+                let re = v[i * n + k] / norm
+                let im = v[i * n + k + 1] / norm
+                vecs[i * n + k] = complex.of(re, im)
+                vecs[i * n + k + 1] = complex.of(re, 0.0 - im)
+            }
+            k += 2
+        }
+    }
+    return Eig{ n: n, values: values, vecs: vecs }
+}
+
+// The reduction of h to upper Hessenberg form by orthogonal similarity
+// transformations, accumulated into v.
+fn orthes(n: int, h: mut List[f64], v: mut List[f64]) {
+    let low = 0
+    let high = n - 1
+    let mut ort = List[f64].filled(n as size, 0.0)
+    for m in low + 1..high {
+        let mut scale = 0.0
+        for i in m..high + 1 { scale = scale + math.abs(h[ix(n, i, m - 1)]) }
+        if scale != 0.0 {
+            let mut hh = 0.0
+            let mut i = high
+            while i >= m {
+                ort[i as size] = h[ix(n, i, m - 1)] / scale
+                hh = hh + ort[i as size] * ort[i as size]
+                i -= 1
+            }
+            let mut g = math.sqrt(hh)
+            if ort[m as size] > 0.0 { g = 0.0 - g }
+            hh = hh - ort[m as size] * g
+            ort[m as size] = ort[m as size] - g
+            for j in m..n {
+                let mut f = 0.0
+                let mut i = high
+                while i >= m {
+                    f = f + ort[i as size] * h[ix(n, i, j)]
+                    i -= 1
+                }
+                f = f / hh
+                for i in m..high + 1 { h[ix(n, i, j)] = h[ix(n, i, j)] - f * ort[i as size] }
+            }
+            for i in 0..high + 1 {
+                let mut f = 0.0
+                let mut j = high
+                while j >= m {
+                    f = f + ort[j as size] * h[ix(n, i, j)]
+                    j -= 1
+                }
+                f = f / hh
+                for j in m..high + 1 { h[ix(n, i, j)] = h[ix(n, i, j)] - f * ort[j as size] }
+            }
+            ort[m as size] = scale * ort[m as size]
+            h[ix(n, m, m - 1)] = scale * g
+        }
+    }
+    for i in 0..n {
+        for j in 0..n { v[ix(n, i, j)] = if i == j { 1.0 } else { 0.0 } }
+    }
+    let mut m = high - 1
+    while m >= low + 1 {
+        if h[ix(n, m, m - 1)] != 0.0 {
+            for i in m + 1..high + 1 { ort[i as size] = h[ix(n, i, m - 1)] }
+            for j in m..high + 1 {
+                let mut g = 0.0
+                for i in m..high + 1 { g = g + ort[i as size] * v[ix(n, i, j)] }
+                g = (g / ort[m as size]) / h[ix(n, m, m - 1)]
+                for i in m..high + 1 { v[ix(n, i, j)] = v[ix(n, i, j)] + g * ort[i as size] }
+            }
+        }
+        m -= 1
+    }
+}
+
+fn imin(a: int, b: int) -> int {
+    return if a < b { a } else { b }
+}
+
+fn fmax(a: f64, b: f64) -> f64 {
+    return if a > b { a } else { b }
+}
+
+// Francis's double-shift QR on the Hessenberg h, accumulating into v,
+// then the back-substitution for the eigenvectors: the eigenvalues into
+// wr and wi, the vectors into v, packed as LAPACK packs them.
+fn hqr2(nn: int, h: mut List[f64], v: mut List[f64], d: mut List[f64], e: mut List[f64]) -> Result[(), Error] {
+    let mut n = nn - 1
+    let low = 0
+    let high = nn - 1
+    let eps = math.pow(2.0, -52.0)
+    let mut exshift = 0.0
+    let mut p = 0.0
+    let mut q = 0.0
+    let mut r = 0.0
+    let mut s = 0.0
+    let mut z = 0.0
+    let mut t = 0.0
+    let mut w = 0.0
+    let mut x = 0.0
+    let mut y = 0.0
+    let mut norm = 0.0
+    for i in 0..nn {
+        let from = if i - 1 > 0 { i - 1 } else { 0 }
+        for j in from..nn { norm = norm + math.abs(h[ix(nn, i, j)]) }
+    }
+    let mut iter = 0
+    let mut total = 0
+    let limit = 30 * nn
+    while n >= low {
+        // A small subdiagonal element.
+        let mut l = n
+        while l > low {
+            s = math.abs(h[ix(nn, l - 1, l - 1)]) + math.abs(h[ix(nn, l, l)])
+            if s == 0.0 { s = norm }
+            if math.abs(h[ix(nn, l, l - 1)]) < eps * s { break }
+            l -= 1
+        }
+        if l == n {
+            // One root found.
+            h[ix(nn, n, n)] = h[ix(nn, n, n)] + exshift
+            d[n as size] = h[ix(nn, n, n)]
+            e[n as size] = 0.0
+            n -= 1
+            iter = 0
+        } else if l == n - 1 {
+            // Two roots found.
+            w = h[ix(nn, n, n - 1)] * h[ix(nn, n - 1, n)]
+            p = (h[ix(nn, n - 1, n - 1)] - h[ix(nn, n, n)]) / 2.0
+            q = p * p + w
+            z = math.sqrt(math.abs(q))
+            h[ix(nn, n, n)] = h[ix(nn, n, n)] + exshift
+            h[ix(nn, n - 1, n - 1)] = h[ix(nn, n - 1, n - 1)] + exshift
+            x = h[ix(nn, n, n)]
+            if q >= 0.0 {
+                // A real pair.
+                z = if p >= 0.0 { p + z } else { p - z }
+                d[(n - 1) as size] = x + z
+                d[n as size] = d[(n - 1) as size]
+                if z != 0.0 { d[n as size] = x - w / z }
+                e[(n - 1) as size] = 0.0
+                e[n as size] = 0.0
+                x = h[ix(nn, n, n - 1)]
+                s = math.abs(x) + math.abs(z)
+                p = x / s
+                q = z / s
+                r = math.sqrt(p * p + q * q)
+                p = p / r
+                q = q / r
+                for j in n - 1..nn {
+                    z = h[ix(nn, n - 1, j)]
+                    h[ix(nn, n - 1, j)] = q * z + p * h[ix(nn, n, j)]
+                    h[ix(nn, n, j)] = q * h[ix(nn, n, j)] - p * z
+                }
+                for i in 0..n + 1 {
+                    z = h[ix(nn, i, n - 1)]
+                    h[ix(nn, i, n - 1)] = q * z + p * h[ix(nn, i, n)]
+                    h[ix(nn, i, n)] = q * h[ix(nn, i, n)] - p * z
+                }
+                for i in low..high + 1 {
+                    z = v[ix(nn, i, n - 1)]
+                    v[ix(nn, i, n - 1)] = q * z + p * v[ix(nn, i, n)]
+                    v[ix(nn, i, n)] = q * v[ix(nn, i, n)] - p * z
+                }
+            } else {
+                // A complex pair.
+                d[(n - 1) as size] = x + p
+                d[n as size] = x + p
+                e[(n - 1) as size] = z
+                e[n as size] = 0.0 - z
+            }
+            n = n - 2
+            iter = 0
+        } else {
+            // No convergence yet: form the shift.
+            x = h[ix(nn, n, n)]
+            y = 0.0
+            w = 0.0
+            if l < n {
+                y = h[ix(nn, n - 1, n - 1)]
+                w = h[ix(nn, n, n - 1)] * h[ix(nn, n - 1, n)]
+            }
+            // Wilkinson's original ad hoc shift.
+            if iter == 10 {
+                exshift = exshift + x
+                for i in low..n + 1 { h[ix(nn, i, i)] = h[ix(nn, i, i)] - x }
+                s = math.abs(h[ix(nn, n, n - 1)]) + math.abs(h[ix(nn, n - 1, n - 2)])
+                x = 0.75 * s
+                y = x
+                w = -0.4375 * s * s
+            }
+            // MATLAB's new ad hoc shift.
+            if iter == 30 {
+                s = (y - x) / 2.0
+                s = s * s + w
+                if s > 0.0 {
+                    s = math.sqrt(s)
+                    if y < x { s = 0.0 - s }
+                    s = x - w / ((y - x) / 2.0 + s)
+                    for i in low..n + 1 { h[ix(nn, i, i)] = h[ix(nn, i, i)] - s }
+                    exshift = exshift + s
+                    x = 0.964
+                    y = x
+                    w = x
+                }
+            }
+            iter += 1
+            total += 1
+            if total > limit { return Err(Error.NotConverged(total)) }
+            // Two consecutive small subdiagonal elements.
+            let mut m = n - 2
+            while m >= l {
+                z = h[ix(nn, m, m)]
+                r = x - z
+                s = y - z
+                p = (r * s - w) / h[ix(nn, m + 1, m)] + h[ix(nn, m, m + 1)]
+                q = h[ix(nn, m + 1, m + 1)] - z - r - s
+                r = h[ix(nn, m + 2, m + 1)]
+                s = math.abs(p) + math.abs(q) + math.abs(r)
+                p = p / s
+                q = q / s
+                r = r / s
+                if m == l { break }
+                let lhs = math.abs(h[ix(nn, m, m - 1)]) * (math.abs(q) + math.abs(r))
+                let rhs = eps * (math.abs(p) * (math.abs(h[ix(nn, m - 1, m - 1)]) + math.abs(z) + math.abs(h[ix(nn, m + 1, m + 1)])))
+                if lhs < rhs { break }
+                m -= 1
+            }
+            for i in m + 2..n + 1 {
+                h[ix(nn, i, i - 2)] = 0.0
+                if i > m + 2 { h[ix(nn, i, i - 3)] = 0.0 }
+            }
+            // The double QR step on rows l to n and columns m to n.
+            for k in m..n {
+                let notlast = k != n - 1
+                if k != m {
+                    p = h[ix(nn, k, k - 1)]
+                    q = h[ix(nn, k + 1, k - 1)]
+                    r = if notlast { h[ix(nn, k + 2, k - 1)] } else { 0.0 }
+                    x = math.abs(p) + math.abs(q) + math.abs(r)
+                    if x == 0.0 { continue }
+                    p = p / x
+                    q = q / x
+                    r = r / x
+                }
+                s = math.sqrt(p * p + q * q + r * r)
+                if p < 0.0 { s = 0.0 - s }
+                if s != 0.0 {
+                    if k != m {
+                        h[ix(nn, k, k - 1)] = 0.0 - s * x
+                    } else if l != m {
+                        h[ix(nn, k, k - 1)] = 0.0 - h[ix(nn, k, k - 1)]
+                    }
+                    p = p + s
+                    x = p / s
+                    y = q / s
+                    z = r / s
+                    q = q / p
+                    r = r / p
+                    for j in k..nn {
+                        p = h[ix(nn, k, j)] + q * h[ix(nn, k + 1, j)]
+                        if notlast {
+                            p = p + r * h[ix(nn, k + 2, j)]
+                            h[ix(nn, k + 2, j)] = h[ix(nn, k + 2, j)] - p * z
+                        }
+                        h[ix(nn, k, j)] = h[ix(nn, k, j)] - p * x
+                        h[ix(nn, k + 1, j)] = h[ix(nn, k + 1, j)] - p * y
+                    }
+                    for i in 0..imin(n, k + 3) + 1 {
+                        p = x * h[ix(nn, i, k)] + y * h[ix(nn, i, k + 1)]
+                        if notlast {
+                            p = p + z * h[ix(nn, i, k + 2)]
+                            h[ix(nn, i, k + 2)] = h[ix(nn, i, k + 2)] - p * r
+                        }
+                        h[ix(nn, i, k)] = h[ix(nn, i, k)] - p
+                        h[ix(nn, i, k + 1)] = h[ix(nn, i, k + 1)] - p * q
+                    }
+                    for i in low..high + 1 {
+                        p = x * v[ix(nn, i, k)] + y * v[ix(nn, i, k + 1)]
+                        if notlast {
+                            p = p + z * v[ix(nn, i, k + 2)]
+                            v[ix(nn, i, k + 2)] = v[ix(nn, i, k + 2)] - p * r
+                        }
+                        v[ix(nn, i, k)] = v[ix(nn, i, k)] - p
+                        v[ix(nn, i, k + 1)] = v[ix(nn, i, k + 1)] - p * q
+                    }
+                }
+            }
+        }
+    }
+    // Back-substitute to find the vectors of the upper triangular form.
+    if norm == 0.0 { return Ok(()) }
+    n = nn - 1
+    while n >= 0 {
+        p = d[n as size]
+        q = e[n as size]
+        if q == 0.0 {
+            // A real vector.
+            let mut l = n
+            h[ix(nn, n, n)] = 1.0
+            let mut i = n - 1
+            while i >= 0 {
+                w = h[ix(nn, i, i)] - p
+                r = 0.0
+                for j in l..n + 1 { r = r + h[ix(nn, i, j)] * h[ix(nn, j, n)] }
+                if e[i as size] < 0.0 {
+                    z = w
+                    s = r
+                } else {
+                    l = i
+                    if e[i as size] == 0.0 {
+                        h[ix(nn, i, n)] = if w != 0.0 { (0.0 - r) / w } else { (0.0 - r) / (eps * norm) }
+                    } else {
+                        // Solve the real equations.
+                        x = h[ix(nn, i, i + 1)]
+                        y = h[ix(nn, i + 1, i)]
+                        q = (d[i as size] - p) * (d[i as size] - p) + e[i as size] * e[i as size]
+                        t = (x * s - z * r) / q
+                        h[ix(nn, i, n)] = t
+                        h[ix(nn, i + 1, n)] = if math.abs(x) > math.abs(z) { (0.0 - r - w * t) / x } else { (0.0 - s - y * t) / z }
+                    }
+                    // Overflow control.
+                    t = math.abs(h[ix(nn, i, n)])
+                    if (eps * t) * t > 1.0 {
+                        for j in i..n + 1 { h[ix(nn, j, n)] = h[ix(nn, j, n)] / t }
+                    }
+                }
+                i -= 1
+            }
+        } else if q < 0.0 {
+            // A complex vector: the last of a pair.
+            let mut l = n - 1
+            if math.abs(h[ix(nn, n, n - 1)]) > math.abs(h[ix(nn, n - 1, n)]) {
+                h[ix(nn, n - 1, n - 1)] = q / h[ix(nn, n, n - 1)]
+                h[ix(nn, n - 1, n)] = (0.0 - (h[ix(nn, n, n)] - p)) / h[ix(nn, n, n - 1)]
+            } else {
+                let (cr, ci) = cdiv(0.0, 0.0 - h[ix(nn, n - 1, n)], h[ix(nn, n - 1, n - 1)] - p, q)
+                h[ix(nn, n - 1, n - 1)] = cr
+                h[ix(nn, n - 1, n)] = ci
+            }
+            h[ix(nn, n, n - 1)] = 0.0
+            h[ix(nn, n, n)] = 1.0
+            let mut i = n - 2
+            while i >= 0 {
+                let mut ra = 0.0
+                let mut sa = 0.0
+                for j in l..n + 1 {
+                    ra = ra + h[ix(nn, i, j)] * h[ix(nn, j, n - 1)]
+                    sa = sa + h[ix(nn, i, j)] * h[ix(nn, j, n)]
+                }
+                w = h[ix(nn, i, i)] - p
+                if e[i as size] < 0.0 {
+                    z = w
+                    r = ra
+                    s = sa
+                } else {
+                    l = i
+                    if e[i as size] == 0.0 {
+                        let (cr, ci) = cdiv(0.0 - ra, 0.0 - sa, w, q)
+                        h[ix(nn, i, n - 1)] = cr
+                        h[ix(nn, i, n)] = ci
+                    } else {
+                        // Solve the complex equations.
+                        x = h[ix(nn, i, i + 1)]
+                        y = h[ix(nn, i + 1, i)]
+                        let mut vr = (d[i as size] - p) * (d[i as size] - p) + e[i as size] * e[i as size] - q * q
+                        let vi = (d[i as size] - p) * 2.0 * q
+                        if vr == 0.0 && vi == 0.0 {
+                            vr = eps * norm * (math.abs(w) + math.abs(q) + math.abs(x) + math.abs(y) + math.abs(z))
+                        }
+                        let (cr, ci) = cdiv(x * r - z * ra + q * sa, x * s - z * sa - q * ra, vr, vi)
+                        h[ix(nn, i, n - 1)] = cr
+                        h[ix(nn, i, n)] = ci
+                        if math.abs(x) > math.abs(z) + math.abs(q) {
+                            h[ix(nn, i + 1, n - 1)] = (0.0 - ra - w * h[ix(nn, i, n - 1)] + q * h[ix(nn, i, n)]) / x
+                            h[ix(nn, i + 1, n)] = (0.0 - sa - w * h[ix(nn, i, n)] - q * h[ix(nn, i, n - 1)]) / x
+                        } else {
+                            let (dr, di) = cdiv(0.0 - r - y * h[ix(nn, i, n - 1)], 0.0 - s - y * h[ix(nn, i, n)], z, q)
+                            h[ix(nn, i + 1, n - 1)] = dr
+                            h[ix(nn, i + 1, n)] = di
+                        }
+                    }
+                    // Overflow control.
+                    t = fmax(math.abs(h[ix(nn, i, n - 1)]), math.abs(h[ix(nn, i, n)]))
+                    if (eps * t) * t > 1.0 {
+                        for j in i..n + 1 {
+                            h[ix(nn, j, n - 1)] = h[ix(nn, j, n - 1)] / t
+                            h[ix(nn, j, n)] = h[ix(nn, j, n)] / t
+                        }
+                    }
+                }
+                i -= 1
+            }
+        }
+        n -= 1
+    }
+    // Back-transform to the vectors of the original matrix.
+    let mut j = nn - 1
+    while j >= low {
+        for i in low..high + 1 {
+            z = 0.0
+            for k in low..imin(j, high) + 1 { z = z + v[ix(nn, i, k)] * h[ix(nn, k, j)] }
+            v[ix(nn, i, j)] = z
+        }
+        j -= 1
+    }
+    return Ok(())
+}

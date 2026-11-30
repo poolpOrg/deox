@@ -1,0 +1,216 @@
+@build(with("blas"))
+
+// Every slice is mut, the ones only read included: a pointer to a
+// slice's first element is taken from a slice that may be written
+// (SPEC §11.19), so a caller passes copies of what it only lends.
+//
+// The BLAS and LAPACK this package binds in a build with -with blas:
+// CBLAS's row-major gemm and gemv, and LAPACK's Fortran routines, whose
+// arguments are all pointers and whose CHARACTER arguments are followed,
+// after the others, by their lengths, as gfortran passes them.
+
+import "ffi"
+
+let row_major: ffi.c_int = 101
+let no_trans: ffi.c_int = 111
+let trans: ffi.c_int = 112
+
+extern "c" fn cblas_dgemm(
+    order: ffi.c_int, ta: ffi.c_int, tb: ffi.c_int, m: ffi.c_int, n: ffi.c_int, k: ffi.c_int,
+    alpha: f64, a: *f64, lda: ffi.c_int, b: *f64, ldb: ffi.c_int, beta: f64, c: *mut f64, ldc: ffi.c_int,
+)
+extern "c" fn cblas_sgemm(
+    order: ffi.c_int, ta: ffi.c_int, tb: ffi.c_int, m: ffi.c_int, n: ffi.c_int, k: ffi.c_int,
+    alpha: f32, a: *f32, lda: ffi.c_int, b: *f32, ldb: ffi.c_int, beta: f32, c: *mut f32, ldc: ffi.c_int,
+)
+extern "c" fn cblas_dgemv(
+    order: ffi.c_int, ta: ffi.c_int, m: ffi.c_int, n: ffi.c_int, alpha: f64, a: *f64, lda: ffi.c_int,
+    x: *f64, incx: ffi.c_int, beta: f64, y: *mut f64, incy: ffi.c_int,
+)
+extern "c" fn cblas_sgemv(
+    order: ffi.c_int, ta: ffi.c_int, m: ffi.c_int, n: ffi.c_int, alpha: f32, a: *f32, lda: ffi.c_int,
+    x: *f32, incx: ffi.c_int, beta: f32, y: *mut f32, incy: ffi.c_int,
+)
+extern "c" fn dgetrf_(m: *ffi.c_int, n: *ffi.c_int, a: *mut f64, lda: *ffi.c_int, ipiv: *mut ffi.c_int, info: *mut ffi.c_int)
+extern "c" fn dgetrs_(
+    tr: *ffi.c_char, n: *ffi.c_int, nrhs: *ffi.c_int, a: *f64, lda: *ffi.c_int, ipiv: *ffi.c_int,
+    b: *mut f64, ldb: *ffi.c_int, info: *mut ffi.c_int, tr_len: size,
+)
+extern "c" fn dsyev_(
+    jobz: *ffi.c_char, uplo: *ffi.c_char, n: *ffi.c_int, a: *mut f64, lda: *ffi.c_int, w: *mut f64,
+    work: *mut f64, lwork: *ffi.c_int, info: *mut ffi.c_int, jobz_len: size, uplo_len: size,
+)
+extern "c" fn dgeev_(
+    jobvl: *ffi.c_char, jobvr: *ffi.c_char,   n: *ffi.c_int,    a: *mut f64,     lda: *ffi.c_int,  wr: *mut f64,
+    wi: *mut f64,       vl: *mut f64,         ldvl: *ffi.c_int, vr: *mut f64,    ldvr: *ffi.c_int, work: *mut f64,
+    lwork: *ffi.c_int,  info: *mut ffi.c_int, jobvl_len: size,  jobvr_len: size,
+)
+
+/// Whether this build calls BLAS and LAPACK: true in a build with
+/// -with blas.
+pub fn linked() -> bool {
+    return true
+}
+
+fn op(t: bool) -> ffi.c_int {
+    return if t { trans } else { no_trans }
+}
+
+/// c = alpha op(a) op(b) + beta c, row-major, op(x) x or its transpose:
+/// op(a) is m by k, op(b) k by n, c m by n, with the row strides lda,
+/// ldb and ldc.
+pub fn dgemm(
+    ta: bool, tb: bool, m: size, n: size, k: size, alpha: f64, a: mut []f64, lda: size, b: mut []f64, ldb: size,
+    beta: f64, c: mut []f64, ldc: size,
+) {
+    if m == 0 || n == 0 { return }
+    if k == 0 {
+        for i in 0..c.len() { c[i] = beta * c[i] }
+        return
+    }
+    unsafe {
+        cblas_dgemm(
+            row_major, op(ta), op(tb), m as ffi.c_int, n as ffi.c_int, k as ffi.c_int, alpha, &a[0],
+            lda as ffi.c_int, &b[0], ldb as ffi.c_int, beta, &c[0], ldc as ffi.c_int,
+        )
+    }
+}
+
+/// dgemm over f32.
+pub fn sgemm(
+    ta: bool, tb: bool, m: size, n: size, k: size, alpha: f32, a: mut []f32, lda: size, b: mut []f32, ldb: size,
+    beta: f32, c: mut []f32, ldc: size,
+) {
+    if m == 0 || n == 0 { return }
+    if k == 0 {
+        for i in 0..c.len() { c[i] = beta * c[i] }
+        return
+    }
+    unsafe {
+        cblas_sgemm(
+            row_major, op(ta), op(tb), m as ffi.c_int, n as ffi.c_int, k as ffi.c_int, alpha, &a[0],
+            lda as ffi.c_int, &b[0], ldb as ffi.c_int, beta, &c[0], ldc as ffi.c_int,
+        )
+    }
+}
+
+/// y = alpha op(a) x + beta y, a m by n row-major.
+pub fn dgemv(ta: bool, m: size, n: size, alpha: f64, a: mut []f64, x: mut []f64, beta: f64, y: mut []f64) {
+    if y.len() == 0 { return }
+    if m == 0 || n == 0 {
+        for i in 0..y.len() { y[i] = beta * y[i] }
+        return
+    }
+    unsafe {
+        cblas_dgemv(row_major, op(ta), m as ffi.c_int, n as ffi.c_int, alpha, &a[0], n as ffi.c_int, &x[0], 1, beta, &y[0], 1)
+    }
+}
+
+/// dgemv over f32.
+pub fn sgemv(ta: bool, m: size, n: size, alpha: f32, a: mut []f32, x: mut []f32, beta: f32, y: mut []f32) {
+    if y.len() == 0 { return }
+    if m == 0 || n == 0 {
+        for i in 0..y.len() { y[i] = beta * y[i] }
+        return
+    }
+    unsafe {
+        cblas_sgemv(row_major, op(ta), m as ffi.c_int, n as ffi.c_int, alpha, &a[0], n as ffi.c_int, &x[0], 1, beta, &y[0], 1)
+    }
+}
+
+/// Solves a x = b for an n by n row-major a and nrhs right-hand sides,
+/// b n by nrhs row-major, overwritten with x: LAPACK's dgetrf and
+/// dgetrs on the transpose, which is how Fortran reads a row-major a.
+/// a is overwritten with its factors. 0, or the 1-based pivot that is
+/// zero.
+pub fn dgesv(n: size, nrhs: size, a: mut []f64, b: mut []f64) -> int {
+    if n == 0 { return 0 }
+    let mut info: ffi.c_int = 0
+    let mut piv = List[ffi.c_int].filled(n, 0)
+    let mut m_ = n as ffi.c_int
+    let mut n_ = n as ffi.c_int
+    let mut lda = n as ffi.c_int
+    unsafe { dgetrf_(&m_, &n_, &a[0], &lda, &piv[0], &info) }
+    if info != 0 || nrhs == 0 { return info as int }
+    // b is n by nrhs row-major, which Fortran reads as its transpose:
+    // solve one right-hand side at a time, from a column copied out.
+    let mut col = List[f64].filled(n, 0.0)
+    let mut one: ffi.c_int = 1
+    let mut ldb = n as ffi.c_int
+    let mut t: ffi.c_char = 84
+    for r in 0..nrhs {
+        for i in 0..n { col[i] = b[i * nrhs + r] }
+        unsafe { dgetrs_(&t, &n_, &one, &a[0], &lda, &piv[0], &col[0], &ldb, &info, 1) }
+        for i in 0..n { b[i * nrhs + r] = col[i] }
+    }
+    return info as int
+}
+
+/// The eigenvalues of a symmetric n by n a, ascending, into w, and with
+/// vectors, the eigenvectors into a, row-major, the k-th in column k:
+/// LAPACK's dsyev. 0, or LAPACK's info.
+pub fn dsyev(vectors: bool, n: size, a: mut []f64, w: mut []f64) -> int {
+    if n == 0 { return 0 }
+    let mut info: ffi.c_int = 0
+    let mut n_ = n as ffi.c_int
+    let mut lda = n as ffi.c_int
+    let mut jobz: ffi.c_char = if vectors { 86 } else { 78 }
+    let mut uplo: ffi.c_char = 76
+    let mut query = List[f64].filled(1, 0.0)
+    let mut lwork: ffi.c_int = -1
+    unsafe { dsyev_(&jobz, &uplo, &n_, &a[0], &lda, &w[0], &query[0], &lwork, &info, 1, 1) }
+    if info != 0 { return info as int }
+    lwork = query[0] as ffi.c_int
+    let mut work = List[f64].filled(lwork as size, 0.0)
+    // Symmetric, so the row-major a is the column-major a; the vectors
+    // come back in Fortran's columns, which are this order's rows.
+    unsafe { dsyev_(&jobz, &uplo, &n_, &a[0], &lda, &w[0], &work[0], &lwork, &info, 1, 1) }
+    if vectors {
+        for i in 0..n {
+            for j in i + 1..n {
+                let x = a[i * n + j]
+                a[i * n + j] = a[j * n + i]
+                a[j * n + i] = x
+            }
+        }
+    }
+    return info as int
+}
+
+/// The eigenvalues of an n by n row-major a into wr and wi, and the
+/// right eigenvectors, in LAPACK's packing, into v: row-major, the k-th
+/// in column k, a complex pair's real and imaginary parts in columns k
+/// and k + 1. LAPACK's dgeev on the transpose, whose left vectors are
+/// the conjugates of a's right ones. a is overwritten. 0, or LAPACK's
+/// info.
+pub fn dgeev(n: size, a: mut []f64, wr: mut []f64, wi: mut []f64, v: mut []f64) -> int {
+    if n == 0 { return 0 }
+    let mut info: ffi.c_int = 0
+    let mut n_ = n as ffi.c_int
+    let mut lda = n as ffi.c_int
+    let mut ldvl = n as ffi.c_int
+    let mut ldvr: ffi.c_int = 1
+    let mut jl: ffi.c_char = 86
+    let mut jr: ffi.c_char = 78
+    let mut vr = List[f64].filled(1, 0.0)
+    let mut query = List[f64].filled(1, 0.0)
+    let mut lwork: ffi.c_int = -1
+    let mut vl = List[f64].filled(n * n, 0.0)
+    unsafe { dgeev_(&jl, &jr, &n_, &a[0], &lda, &wr[0], &wi[0], &vl[0], &ldvl, &vr[0], &ldvr, &query[0], &lwork, &info, 1, 1) }
+    if info != 0 { return info as int }
+    lwork = query[0] as ffi.c_int
+    let mut work = List[f64].filled(lwork as size, 0.0)
+    unsafe { dgeev_(&jl, &jr, &n_, &a[0], &lda, &wr[0], &wi[0], &vl[0], &ldvl, &vr[0], &ldvr, &work[0], &lwork, &info, 1, 1) }
+    // vl is column-major: its column k, vl[k * n + i], is the left vector
+    // k of a's transpose, and a's right vector is its conjugate. LAPACK
+    // keeps a complex pair as two columns, the real part in the first,
+    // whose wi is positive, and the imaginary part in the second, which
+    // the conjugate negates.
+    for k in 0..n {
+        for i in 0..n {
+            let x = vl[k * n + i]
+            v[i * n + k] = if wi[k] < 0.0 { 0.0 - x } else { x }
+        }
+    }
+    return info as int
+}

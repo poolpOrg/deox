@@ -4,6 +4,7 @@
 // kernels fix their order (docs/tensors.md, "Kernels").
 
 import "math"
+import "linalg/blas"
 
 // Numbers of mixed signs and magnitudes from a fixed seed, so that the
 // order of a sum shows in its last bits.
@@ -113,6 +114,21 @@ fn same_f32(got: f32, want: f32, what: string) {
     same_f32(z.max(), 0.0, "0.0 is above -0.0")
 }
 
+// The product the vector kernels give: matmul's, except in a build with
+// -with blas, where a large one is BLAS's (blas_test.dx) and the
+// kernels are called by name to hold them to their order.
+fn in_order_f32(a: Tensor[f32], b: Tensor[f32]) -> Tensor[f32] {
+    if !blas.linked() { return a.matmul(b) }
+    let (m, k, n) = (a.dims[0], a.dims[1], b.dims[1])
+    return from_list(matmul_f32(a.elems[..], b.elems[..], m, k, n, false), [m, n][..])
+}
+
+fn in_order_f64(a: Tensor[f64], b: Tensor[f64]) -> Tensor[f64] {
+    if !blas.linked() { return a.matmul(b) }
+    let (m, k, n) = (a.dims[0], a.dims[1], b.dims[1])
+    return from_list(matmul_f64(a.elems[..], b.elems[..], m, k, n, false), [m, n][..])
+}
+
 // Every element of the product is dot_ref of a row of a by a column of
 // b; shapes with columns past a block, rows not a multiple of four, a
 // vector on the right, and one large enough to be split across tasks.
@@ -130,7 +146,7 @@ fn same_f32(got: f32, want: f32, what: string) {
         let (m, k, n) = (shape[0], shape[1], shape[2])
         let a = from(noise_f32(m * k, 11)[..], [m, k])
         let b = from(noise_f32(k * n, 12)[..], [k, n])
-        let c = a.matmul(b)
+        let c = in_order_f32(a, b)
         assert(c.shape_text() == f"[{m}, {n}]", "the shape")
         let bt = b.transpose()
         for i in 0..m {
@@ -276,7 +292,7 @@ fn same_f64(got: f64, want: f64, what: string) {
         let (m, k, n) = (shape[0], shape[1], shape[2])
         let a = from(noise_f64(m * k, 11)[..], [m, k])
         let b = from(noise_f64(k * n, 12)[..], [k, n])
-        let c = a.matmul(b)
+        let c = in_order_f64(a, b)
         assert(c.shape_text() == f"[{m}, {n}]", "the shape")
         let bt = b.transpose()
         for i in 0..m {

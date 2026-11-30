@@ -1,0 +1,406 @@
+// Linear algebra over tensors of rank 2: the products gemm and gemv, a
+// linear system by LU, and the eigenvalues of a symmetric or any square
+// matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas
+// (docs/numerics.md).
+//
+//   let a = tensor.from[f64]([4.0, 1.0, 1.0, 3.0][..], [2, 2][..])
+//   let x = linalg.solve(a, tensor.from[f64]([1.0, 2.0][..], [2][..]))?
+//
+// A matrix is a row-major Tensor of rank 2, a vector one of rank 1. The
+// deoxlang code gives the same bits on every target and under both
+// backends; a build with -with blas gives BLAS's, which differ in the
+// last places from one library or processor to the next. LU and the
+// eigenvalues are over f64, as LAPACK's d routines are.
+
+import "math"
+import "tensor"
+import "linalg/blas"
+
+/// Why a factorization or an eigenvalue problem has no answer.
+pub enum Error {
+    /// The matrix is singular: the pivot of this column, counted from 0,
+    /// is zero.
+    Singular(pivot: size)
+    /// The QR iteration did not converge in its bound of sweeps.
+    NotConverged(sweeps: int)
+}
+
+/// The error as a sentence.
+pub fn (e: Error) message() -> string {
+    match e {
+        Error.Singular(p)     => return f"linalg: the matrix is singular: pivot {p} is zero"
+        Error.NotConverged(n) => return f"linalg: the eigenvalues did not converge in {n} sweeps"
+    }
+}
+
+let one: size = 1
+let two: size = 2
+
+fn want_rank[T: numeric](t: tensor.Tensor[T], rank: size, what: string) {
+    if t.rank() != rank {
+        panic(f"linalg: {what} is {t.shape_text()}, and wants rank {rank}")
+    }
+}
+
+fn want_square[T: numeric](t: tensor.Tensor[T], what: string) -> size {
+    want_rank(t, two, what)
+    let s = t.shape()
+    if s[0] != s[1] { panic(f"linalg: {what} is {t.shape_text()}, and wants a square matrix") }
+    return s[0]
+}
+
+fn op_dims[T: numeric](t: tensor.Tensor[T], tr: bool) -> (size, size) {
+    let s = t.shape()
+    return if tr { (s[1], s[0]) } else { (s[0], s[1]) }
+}
+
+/// alpha a b + beta c: BLAS's gemm, on new storage. a is m by k, b k by
+/// n and c m by n.
+///
+/// Example:
+///     let a = tensor.from[f64]([1.0, 2.0, 3.0, 4.0][..], [2, 2][..])
+///     let c = linalg.gemm(1.0, a, a, 0.0, tensor.zeros[f64]([2, 2][..]))
+///     assert(c.at([1, 1][..]) == 22.0, "3 * 2 + 4 * 4")
+pub fn gemm[T: numeric](alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T, c: tensor.Tensor[T]) -> tensor.Tensor[T] {
+    return gemm_t(false, false, alpha, a, b, beta, c)
+}
+
+/// alpha op(a) op(b) + beta c, op(x) the transpose of x when its flag
+/// says so, as BLAS's gemm takes them.
+pub fn gemm_t[T: numeric](
+    ta: bool, tb: bool, alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T,
+    c: tensor.Tensor[T],
+) -> tensor.Tensor[T] {
+    want_rank(a, two, "gemm's a")
+    want_rank(b, two, "gemm's b")
+    want_rank(c, two, "gemm's c")
+    let (m, k) = op_dims(a, ta)
+    let (k2, n) = op_dims(b, tb)
+    if k != k2 {
+        panic(f"linalg: gemm: op(a) is [{m}, {k}] and op(b) is [{k2}, {n}]: a's columns are not b's rows")
+    }
+    let cs = c.shape()
+    if cs[0] != m || cs[1] != n { panic(f"linalg: gemm: c is {c.shape_text()}, and the product is [{m}, {n}]") }
+    if blas.linked() {
+        match type T {
+            f64 => {
+                let mut ad = a.copy().into_list()
+                let mut bd = b.copy().into_list()
+                let mut cd = c.copy().into_list()
+                blas.dgemm(ta, tb, m, n, k, alpha, &ad[..], a.shape()[1], &bd[..], b.shape()[1], beta, &cd[..], n)
+                return tensor.from_list(cd, [m, n][..])
+            }
+            f32 => {
+                let mut ad = a.copy().into_list()
+                let mut bd = b.copy().into_list()
+                let mut cd = c.copy().into_list()
+                blas.sgemm(ta, tb, m, n, k, alpha, &ad[..], a.shape()[1], &bd[..], b.shape()[1], beta, &cd[..], n)
+                return tensor.from_list(cd, [m, n][..])
+            }
+            _   => { }
+        }
+    }
+    return portable_gemm(ta, tb, alpha, a, b, beta, c)
+}
+
+// The deoxlang gemm: std/tensor's matmul, whose kernels are the vector
+// ones of docs/tensors.md, between the transposes, then alpha and beta.
+// A build with -with blas comes here only for an element type BLAS does
+// not have.
+fn portable_gemm[T: numeric](
+    ta: bool, tb: bool, alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T,
+    c: tensor.Tensor[T],
+) -> tensor.Tensor[T] {
+    let p = if ta && tb {
+        a.transpose().matmul(b.transpose())
+    } else if ta {
+        a.transpose().matmul(b)
+    } else if tb {
+        a.matmul(b.transpose())
+    } else {
+        a.matmul(b)
+    }
+    let mut out = p.into_list()
+    let cd = c.data()
+    for i in 0..out.len() { out[i] = alpha * out[i] + beta * cd[i] }
+    return tensor.from_list(out, c.shape())
+}
+
+/// alpha a x + beta y: BLAS's gemv, on new storage. a is m by n, x of n
+/// and y of m.
+pub fn gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta: T, y: tensor.Tensor[T]) -> tensor.Tensor[T] {
+    want_rank(a, two, "gemv's a")
+    want_rank(x, one, "gemv's x")
+    want_rank(y, one, "gemv's y")
+    let m = a.shape()[0]
+    let n = a.shape()[1]
+    if x.len() != n || y.len() != m {
+        panic(f"linalg: gemv: a is {a.shape_text()}, x {x.shape_text()} and y {y.shape_text()}")
+    }
+    if blas.linked() {
+        match type T {
+            f64 => {
+                let mut ad = a.copy().into_list()
+                let mut xd = x.copy().into_list()
+                let mut yd = y.copy().into_list()
+                blas.dgemv(false, m, n, alpha, &ad[..], &xd[..], beta, &yd[..])
+                return tensor.from_list(yd, [m][..])
+            }
+            f32 => {
+                let mut ad = a.copy().into_list()
+                let mut xd = x.copy().into_list()
+                let mut yd = y.copy().into_list()
+                blas.sgemv(false, m, n, alpha, &ad[..], &xd[..], beta, &yd[..])
+                return tensor.from_list(yd, [m][..])
+            }
+            _   => { }
+        }
+    }
+    return portable_gemv(alpha, a, x, beta, y)
+}
+
+// The deoxlang gemv: a dot product per row, summed in order.
+fn portable_gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta: T, y: tensor.Tensor[T]) -> tensor.Tensor[T] {
+    let m = a.shape()[0]
+    let n = a.shape()[1]
+    let ad = a.data()
+    let xd = x.data()
+    let yd = y.data()
+    let mut out = List[T].with_capacity(m)
+    for i in 0..m {
+        let mut s = T()
+        for j in 0..n { s = s + ad[i * n + j] * xd[j] }
+        out.push(alpha * s + beta * yd[i])
+    }
+    return tensor.from_list(out, [m][..])
+}
+
+/// An LU factorization with partial pivoting, P a = L U, for solving
+/// with many right-hand sides.
+pub struct LU {
+    n: size
+    lu: List[f64]
+    piv: List[size]
+}
+
+/// The factorization of a square a, or Singular with the column whose
+/// pivot is zero.
+pub fn lu(a: tensor.Tensor[f64]) -> Result[LU, Error] {
+    let n = want_square(a, "lu's a")
+    let mut f = LU{ n: n, lu: a.copy().into_list(), piv: List[size].filled(n, 0) }
+    match lu_in(&f.lu[..], &f.piv[..], n) {
+        Some(p) => return Err(Error.Singular(p))
+        None    => return Ok(f)
+    }
+}
+
+/// x with a x = b, for b of rank 1, a vector, or 2, a column per
+/// right-hand side.
+pub fn (f: LU) solve(b: tensor.Tensor[f64]) -> tensor.Tensor[f64] {
+    let n = f.n
+    if b.rank() < 1 || b.rank() > 2 || b.shape()[0] != n {
+        panic(f"linalg: solve: a is [{n}, {n}] and b is {b.shape_text()}")
+    }
+    let r = if b.rank() == 1 { one } else { b.shape()[1] }
+    let mut x = b.copy().into_list()
+    let mut col = List[f64].filled(n, 0.0)
+    for k in 0..r {
+        for i in 0..n { col[i] = x[i * r + k] }
+        lu_solve_in(f.lu[..], f.piv[..], n, &col[..])
+        for i in 0..n { x[i * r + k] = col[i] }
+    }
+    return tensor.from_list(x, b.shape())
+}
+
+/// x with a x = b, a square and b a vector or a matrix of columns: by
+/// LU with partial pivoting, LAPACK's dgesv in a build with -with blas.
+///
+/// Example:
+///     let a = tensor.from[f64]([2.0, 1.0, 1.0, 3.0][..], [2, 2][..])
+///     let x = linalg.solve(a, tensor.from[f64]([3.0, 4.0][..], [2][..])) or panic("singular")
+///     assert(math.abs(x.at([0][..]) - 1.0) < 1e-12 && math.abs(x.at([1][..]) - 1.0) < 1e-12, "x = (1, 1)")
+pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> Result[tensor.Tensor[f64], Error] {
+    let n = want_square(a, "solve's a")
+    if b.rank() < 1 || b.rank() > 2 || b.shape()[0] != n {
+        panic(f"linalg: solve: a is {a.shape_text()} and b is {b.shape_text()}")
+    }
+    if blas.linked() {
+        let r = if b.rank() == 1 { one } else { b.shape()[1] }
+        let mut ad = a.copy().into_list()
+        let mut x = b.copy().into_list()
+        let info = blas.dgesv(n, r, &ad[..], &x[..])
+        if info > 0 { return Err(Error.Singular(info as size - 1)) }
+        return Ok(tensor.from_list(x, b.shape()))
+    }
+    let f = lu(a)?
+    return Ok(f.solve(b))
+}
+
+/// Factors the n by n row-major a in place, P a = L U with L's unit
+/// diagonal left out, and the row swapped with row k at step k into
+/// piv[k]: LAPACK's getrf, unblocked. The first column whose pivot is
+/// zero, if one is; the factorization is finished all the same. For a
+/// small system solved in a loop, as std/ode's Radau solves one a step:
+/// it allocates nothing, and gives the same bits in every build.
+pub fn lu_in(a: mut []f64, piv: mut []size, n: size) -> Option[size] {
+    let mut zero: Option[size] = None
+    for k in 0..n {
+        let mut p = k
+        let mut best = math.abs(a[k * n + k])
+        for i in k + 1..n {
+            let v = math.abs(a[i * n + k])
+            if v > best {
+                best = v
+                p = i
+            }
+        }
+        piv[k] = p
+        if p != k {
+            for j in 0..n {
+                let x = a[k * n + j]
+                a[k * n + j] = a[p * n + j]
+                a[p * n + j] = x
+            }
+        }
+        let d = a[k * n + k]
+        if d == 0.0 {
+            if zero.is_none() { zero = Some(k) }
+            continue
+        }
+        for i in k + 1..n {
+            let l = a[i * n + k] / d
+            a[i * n + k] = l
+            if l != 0.0 {
+                for j in k + 1..n { a[i * n + j] = a[i * n + j] - l * a[k * n + j] }
+            }
+        }
+    }
+    return zero
+}
+
+/// Solves a x = b in place from `lu_in`'s factors and pivots.
+pub fn lu_solve_in(a: []f64, piv: []size, n: size, b: mut []f64) {
+    for k in 0..n {
+        let p = piv[k]
+        if p != k {
+            let x = b[k]
+            b[k] = b[p]
+            b[p] = x
+        }
+    }
+    for i in 0..n {
+        let mut s = b[i]
+        for j in 0..i { s = s - a[i * n + j] * b[j] }
+        b[i] = s
+    }
+    let mut i = n
+    while i > 0 {
+        i -= 1
+        let mut s = b[i]
+        for j in i + 1..n { s = s - a[i * n + j] * b[j] }
+        b[i] = s / a[i * n + i]
+    }
+}
+
+// (ar + i ai) / (br + i bi), by Smith's method.
+fn cdiv(ar: f64, ai: f64, br: f64, bi: f64) -> (f64, f64) {
+    if math.abs(br) >= math.abs(bi) {
+        let r = bi / br
+        let d = br + bi * r
+        return ((ar + ai * r) / d, (ai - ar * r) / d)
+    }
+    let r = br / bi
+    let d = br * r + bi
+    return ((ar * r + ai) / d, (ai * r - ar) / d)
+}
+
+/// `lu_in` over complex numbers, their real and imaginary parts in two
+/// slices, pivoting on |re| + |im| as LAPACK's zgetrf does.
+pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []size, n: size) -> Option[size] {
+    let mut zero: Option[size] = None
+    for k in 0..n {
+        let mut p = k
+        let mut best = math.abs(re[k * n + k]) + math.abs(im[k * n + k])
+        for i in k + 1..n {
+            let v = math.abs(re[i * n + k]) + math.abs(im[i * n + k])
+            if v > best {
+                best = v
+                p = i
+            }
+        }
+        piv[k] = p
+        if p != k {
+            for j in 0..n {
+                let x = re[k * n + j]
+                re[k * n + j] = re[p * n + j]
+                re[p * n + j] = x
+                let y = im[k * n + j]
+                im[k * n + j] = im[p * n + j]
+                im[p * n + j] = y
+            }
+        }
+        let dr = re[k * n + k]
+        let di = im[k * n + k]
+        if dr == 0.0 && di == 0.0 {
+            if zero.is_none() { zero = Some(k) }
+            continue
+        }
+        for i in k + 1..n {
+            let (lr, li) = cdiv(re[i * n + k], im[i * n + k], dr, di)
+            re[i * n + k] = lr
+            im[i * n + k] = li
+            if lr != 0.0 || li != 0.0 {
+                for j in k + 1..n {
+                    let ur = re[k * n + j]
+                    let ui = im[k * n + j]
+                    re[i * n + j] = re[i * n + j] - (lr * ur - li * ui)
+                    im[i * n + j] = im[i * n + j] - (lr * ui + li * ur)
+                }
+            }
+        }
+    }
+    return zero
+}
+
+/// Solves a x = b in place from `clu_in`'s factors, b's real and
+/// imaginary parts in two slices.
+pub fn clu_solve_in(re: []f64, im: []f64, piv: []size, n: size, br: mut []f64, bi: mut []f64) {
+    for k in 0..n {
+        let p = piv[k]
+        if p != k {
+            let x = br[k]
+            br[k] = br[p]
+            br[p] = x
+            let y = bi[k]
+            bi[k] = bi[p]
+            bi[p] = y
+        }
+    }
+    for i in 0..n {
+        let mut sr = br[i]
+        let mut si = bi[i]
+        for j in 0..i {
+            let ar = re[i * n + j]
+            let ai = im[i * n + j]
+            sr = sr - (ar * br[j] - ai * bi[j])
+            si = si - (ar * bi[j] + ai * br[j])
+        }
+        br[i] = sr
+        bi[i] = si
+    }
+    let mut i = n
+    while i > 0 {
+        i -= 1
+        let mut sr = br[i]
+        let mut si = bi[i]
+        for j in i + 1..n {
+            let ar = re[i * n + j]
+            let ai = im[i * n + j]
+            sr = sr - (ar * br[j] - ai * bi[j])
+            si = si - (ar * bi[j] + ai * br[j])
+        }
+        let (qr, qi) = cdiv(sr, si, re[i * n + i], im[i * n + i])
+        br[i] = qr
+        bi[i] = qi
+    }
+}

@@ -206,6 +206,12 @@ var stdRoots = map[string]map[Cap]string{
 			forget take promise_new resolve reject func_new func_value func_free
 			js_events js_next js_unlisten run`,
 	},
+	"linalg/blas": {
+		// BLAS and LAPACK compute on the memory they are given and
+		// reach nothing else (docs/numerics.md).
+		0: `cblas_dgemm cblas_dgemv cblas_sgemm cblas_sgemv dgeev_ dgetrf_
+			dgetrs_ dsyev_`,
+	},
 	"math": {
 		0: `abs acos acosh asin asinh atan atan2 atanh cbrt ceil copysign
 			cos cosh exp exp2 expm1 floor fma fmax fmin fmod hypot inf

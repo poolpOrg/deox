@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app"
+other_jobs="prose native blas sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -468,6 +468,21 @@ job_sdl() {
 	run_tests sdl '' ./internal/cgen -timeout 20m -run '^(TestSDLMainThread|TestGrid)$'
 }
 
+# The packages a build with -with blas changes, built with it on
+# OpenBLAS (docs/numerics.md): std/linalg on LAPACK against its own
+# deoxlang code, std/tensor's products on BLAS, and std/ode, whose LU
+# stays the deoxlang one; under both backends.
+job_blas() {
+	local driver backend
+	driver=$(build_driver)
+	for backend in c llvm; do
+		echo "+ $driver test -with blas -backend=$backend std/linalg std/linalg/blas std/tensor std/tensor/grad std/ode" >&2
+		for pkg in std/linalg std/linalg/blas std/tensor std/tensor/grad std/ode; do
+			"$driver" test -with blas -backend="$backend" "$pkg"
+		done
+	done
+}
+
 # The standard library's tests under the address and undefined
 # behaviour sanitizers.
 job_sanitizer() {
@@ -575,6 +590,7 @@ run_job() {
 	cgen-c) job_cgen_c ;;
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
+	blas) job_blas ;;
 	sanitizer) job_sanitizer ;;
 	sanitize-thread) job_sanitize_thread ;;
 	fuzz) job_fuzz ;;

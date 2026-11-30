@@ -117,6 +117,7 @@ fn half() -&gt; Result[bool, Error] {
 <li>Complex numbers and n-dimensional arrays (<a href="std/math.complex.html">math/complex</a>, <a href="std/tensor.html">tensor</a>).</li>
 <li>Line, scatter, bar and histogram charts, of slices, a tensor or a frame's columns, written as SVG or PNG and shown in a notebook (<a href="std/plot.html">plot</a>, <a href="docs/plotting.html">docs/plotting.md</a>).</li>
 <li>ODE solvers: RK4, adaptive Dormand–Prince and Radau IIA for stiff systems, the last two as SciPy's, and over units, a derivative in metres where metres per second are due refused when built (<a href="std/ode.html">ode</a>, <a href="docs/numerics.html">docs/numerics.md</a>).</li>
+<li>Linear algebra: <code>gemm</code>, <code>solve</code>, <code>eigh</code> and <code>eig</code> on tensors, in deox with the same bits everywhere, or on OpenBLAS or Accelerate with <code>deox build -with blas</code>, which <code>Tensor.matmul</code> uses too (<a href="std/linalg.html">linalg</a>, <a href="docs/numerics.html">docs/numerics.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">unit m
 unit s
@@ -124,7 +125,7 @@ unit s
 fn speed(d: f64[m], t: f64[s]) -&gt; f64[m / s] {
     return d / t
 }</pre>
-  <p class="notfit"><b>Not yet:</b> a linear algebra library of the BLAS kind; <code>std/tensor</code>'s kernels are its own loops. <a href="docs/numerics.html">docs/numerics.md</a> sketches it.</p>
+  <p class="notfit"><b>Not yet:</b> sparse matrices, and BDF for large stiff systems (<a href="docs/numerics.html#open-questions">docs/numerics.md</a>).</p>
   <p class="back"><a href="personas.html#games">The long version: game, physics and HPC →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 

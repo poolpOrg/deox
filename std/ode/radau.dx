@@ -4,8 +4,11 @@
 // real n by n system and one complex one, each factored once and kept
 // while Newton converges; the error estimate, the step size predicted
 // from the last two errors, and the collocation polynomial as the
-// dense output.
+// dense output. The LU factorizations are std/linalg's lu_in and
+// clu_in, the deoxlang ones in every build, so a solve gives the same
+// bits with -with blas as without.
 
+import "linalg"
 import "math"
 
 let s6 = 2.449489742783178
@@ -45,155 +48,6 @@ let rd_p = [
 let newton_maxiter = 6
 
 let three: size = 3
-
-// LU with partial pivoting, in place, row-major.
-fn lu_factor(a: mut []f64, piv: mut []size, n: size) {
-    for k in 0..n {
-        let mut p = k
-        let mut best = math.abs(a[k * n + k])
-        for i in k + 1..n {
-            let v = math.abs(a[i * n + k])
-            if v > best {
-                best = v
-                p = i
-            }
-        }
-        piv[k] = p
-        if p != k {
-            for j in 0..n {
-                let x = a[k * n + j]
-                a[k * n + j] = a[p * n + j]
-                a[p * n + j] = x
-            }
-        }
-        let d = a[k * n + k]
-        for i in k + 1..n {
-            let l = a[i * n + k] / d
-            a[i * n + k] = l
-            if l != 0.0 {
-                for j in k + 1..n { a[i * n + j] = a[i * n + j] - l * a[k * n + j] }
-            }
-        }
-    }
-}
-
-fn lu_solve(a: []f64, piv: []size, n: size, b: mut []f64) {
-    for k in 0..n {
-        let p = piv[k]
-        if p != k {
-            let x = b[k]
-            b[k] = b[p]
-            b[p] = x
-        }
-    }
-    for i in 0..n {
-        let mut s = b[i]
-        for j in 0..i { s = s - a[i * n + j] * b[j] }
-        b[i] = s
-    }
-    let mut i = n
-    while i > 0 {
-        i -= 1
-        let mut s = b[i]
-        for j in i + 1..n { s = s - a[i * n + j] * b[j] }
-        b[i] = s / a[i * n + i]
-    }
-}
-
-// (ar + i ai) / (br + i bi), by Smith's method.
-fn cdiv(ar: f64, ai: f64, br: f64, bi: f64) -> (f64, f64) {
-    if math.abs(br) >= math.abs(bi) {
-        let r = bi / br
-        let d = br + bi * r
-        return ((ar + ai * r) / d, (ai - ar * r) / d)
-    }
-    let r = br / bi
-    let d = br * r + bi
-    return ((ar * r + ai) / d, (ai * r - ar) / d)
-}
-
-// The complex LU, the real and imaginary parts apart, pivoting on
-// |re| + |im| as LAPACK's zgetrf does.
-fn clu_factor(re: mut []f64, im: mut []f64, piv: mut []size, n: size) {
-    for k in 0..n {
-        let mut p = k
-        let mut best = math.abs(re[k * n + k]) + math.abs(im[k * n + k])
-        for i in k + 1..n {
-            let v = math.abs(re[i * n + k]) + math.abs(im[i * n + k])
-            if v > best {
-                best = v
-                p = i
-            }
-        }
-        piv[k] = p
-        if p != k {
-            for j in 0..n {
-                let x = re[k * n + j]
-                re[k * n + j] = re[p * n + j]
-                re[p * n + j] = x
-                let y = im[k * n + j]
-                im[k * n + j] = im[p * n + j]
-                im[p * n + j] = y
-            }
-        }
-        let dr = re[k * n + k]
-        let di = im[k * n + k]
-        for i in k + 1..n {
-            let (lr, li) = cdiv(re[i * n + k], im[i * n + k], dr, di)
-            re[i * n + k] = lr
-            im[i * n + k] = li
-            if lr != 0.0 || li != 0.0 {
-                for j in k + 1..n {
-                    let ur = re[k * n + j]
-                    let ui = im[k * n + j]
-                    re[i * n + j] = re[i * n + j] - (lr * ur - li * ui)
-                    im[i * n + j] = im[i * n + j] - (lr * ui + li * ur)
-                }
-            }
-        }
-    }
-}
-
-fn clu_solve(re: []f64, im: []f64, piv: []size, n: size, br: mut []f64, bi: mut []f64) {
-    for k in 0..n {
-        let p = piv[k]
-        if p != k {
-            let x = br[k]
-            br[k] = br[p]
-            br[p] = x
-            let y = bi[k]
-            bi[k] = bi[p]
-            bi[p] = y
-        }
-    }
-    for i in 0..n {
-        let mut sr = br[i]
-        let mut si = bi[i]
-        for j in 0..i {
-            let ar = re[i * n + j]
-            let ai = im[i * n + j]
-            sr = sr - (ar * br[j] - ai * bi[j])
-            si = si - (ar * bi[j] + ai * br[j])
-        }
-        br[i] = sr
-        bi[i] = si
-    }
-    let mut i = n
-    while i > 0 {
-        i -= 1
-        let mut sr = br[i]
-        let mut si = bi[i]
-        for j in i + 1..n {
-            let ar = re[i * n + j]
-            let ai = im[i * n + j]
-            sr = sr - (ar * br[j] - ai * bi[j])
-            si = si - (ar * bi[j] + ai * br[j])
-        }
-        let (qr, qi) = cdiv(sr, si, re[i * n + i], im[i * n + i])
-        br[i] = qr
-        bi[i] = qi
-    }
-}
 
 // The Jacobian at (c.t, c.y): the program's, or forward differences of
 // f with Hairer's increments.
@@ -242,8 +96,10 @@ fn radau_lu(c: mut Core, h: f64) {
             c.lu_c_im[i * n + j] = ci * d
         }
     }
-    lu_factor(&c.lu_re[..], &c.piv_re[..], n)
-    clu_factor(&c.lu_c_re[..], &c.lu_c_im[..], &c.piv_c[..], n)
+    // A zero pivot gives infinities, so a step that does not converge,
+    // which is halved, as in SciPy.
+    discard linalg.lu_in(&c.lu_re[..], &c.piv_re[..], n)
+    discard linalg.clu_in(&c.lu_c_re[..], &c.lu_c_im[..], &c.piv_c[..], n)
     c.stats.lu += 2
     c.have_lu = true
 }
@@ -286,8 +142,8 @@ fn collocation(c: mut Core, f: fn(f64, []f64, mut []f64), h: f64) -> (bool, int,
             c.vre[i] = f0 * rd_ti[3] + f1 * rd_ti[4] + f2 * rd_ti[5] - (cr * w1 - ci * w2)
             c.vim[i] = f0 * rd_ti[6] + f1 * rd_ti[7] + f2 * rd_ti[8] - (cr * w2 + ci * w1)
         }
-        lu_solve(c.lu_re[..], c.piv_re[..], n, &c.dw[0..n])
-        clu_solve(c.lu_c_re[..], c.lu_c_im[..], c.piv_c[..], n, &c.vre[..], &c.vim[..])
+        linalg.lu_solve_in(c.lu_re[..], c.piv_re[..], n, &c.dw[0..n])
+        linalg.clu_solve_in(c.lu_c_re[..], c.lu_c_im[..], c.piv_c[..], n, &c.vre[..], &c.vim[..])
         let mut s = 0.0
         for i in 0..n {
             c.dw[n + i] = c.vre[i]
@@ -340,7 +196,7 @@ fn radau_error(c: mut Core, h: f64, corrected: bool) {
         let g = if corrected { c.vre[i] } else { c.fy[i] }
         c.vim[i] = g + ze
     }
-    lu_solve(c.lu_re[..], c.piv_re[..], n, &c.vim[..])
+    linalg.lu_solve_in(c.lu_re[..], c.piv_re[..], n, &c.vim[..])
 }
 
 fn error_norm(c: Core, e: []f64) -> f64 {
