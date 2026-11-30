@@ -65,3 +65,8 @@
 /// `Simd[u32, 8]` and its kin. Every CPU with vaes(), vclmul() or
 /// avx512() has it.
 @nopanic @noblock @builtin pub fn avx2() -> bool
+
+/// Whether the CPU has BMI2, on amd64: rotations and shifts by a count
+/// that leave the flags alone (rorx, shlx) and mulx, which the C
+/// compiler uses in a @cpu("bmi2") function's ordinary arithmetic.
+@nopanic @noblock @builtin pub fn bmi2() -> bool

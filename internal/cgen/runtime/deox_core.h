@@ -193,6 +193,7 @@ enum {
 	DX_CPU_VCLMUL = 128u,
 	DX_CPU_AVX512 = 256u,
 	DX_CPU_AVX2 = 512u,
+	DX_CPU_BMI2 = 1024u,
 };
 uint64_t dx_cpu_probe(void);
 uint64_t dx_cpu_word(void);
