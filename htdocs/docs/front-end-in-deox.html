@@ -34,9 +34,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>front-end-in-deox.md</b></nav>
 <main>
 <h1 id="the-front-end-in-deox-a-design-sketch"><a href="#the-front-end-in-deox-a-design-sketch">The front end in deox: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done (#474): the lexer and the parser in deox match
-the Go ones over the whole repository. Steps 3 and 4 are not started.</p>
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done (#474): the lexer, the parser and the
+formatter in deox match the Go ones over the whole repository. Step 4,
+the CI job, is not started.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/474">#474</a>.</p>
 <p>The sketch is for a lexer, a parser and a formatter written in deox.
 They are checked against the Go front end over every <code>.dx</code> file in the
@@ -234,8 +235,33 @@ which reach through a <code>ref</code>. The front end is about 8,100 lines of
 deox, 4,700 of them generated.</li>
 </ul>
 </li>
-<li><strong>Formatter.</strong> <code>dxfront fmt</code>. Test: byte-identical to <code>deox fmt</code> on
-the 12 golden inputs and over the repository.</li>
+<li>
+<p><strong>Formatter.</strong> <code>dxfront fmt</code>. Test: byte-identical to <code>deox fmt</code> on
+the 12 golden inputs and over the repository.</p>
+<p><em>Done.</em> <code>format.dx</code> follows <code>internal/format</code> function for function.
+Three things the Go printer does with Go itself are done another way.</p>
+<ul>
+<li><strong>Captures and closures.</strong> Where the Go printer swaps its buffer to
+capture what a body prints, the deox one keeps its output as a list
+of pieces, marks the list's length, and takes what came after the
+mark. The closures that render a list's elements, a field, a
+variant or a match arm become an enum, <code>Render</code>, saying what the
+element is, and a method that renders it when its turn comes.</li>
+<li><strong>Node identity.</strong> The list literals a too-long line forces onto a
+line each are kept by node in Go. A handle cannot be a map key
+(SPEC §11.6), so they are kept by the offset they start at.</li>
+<li><strong>Reflection.</strong> <code>lines()</code>, the source lines a node spans, walks the
+Go node by reflection. <code>astgen</code> now writes it: a <code>walk_lines</code> per
+node and enum, and the <code>Span</code> it fills.</li>
+</ul>
+<p>The comparison is <code>TestFormatMatchesTheGoFormatter</code> in
+<code>compare_test.go</code>: <code>dxfront fmt</code> against <code>format.Source</code> over every
+<code>.dx</code> file and the 12 golden inputs, 1,253 of them. All are
+byte-identical, and a file the Go formatter refuses, <code>dxfront</code>
+refuses. Changing <code>align_span</code> from 24 to 23 fails 10 of them. The
+front end is now about 11,100 lines of deox, 6,100 of them generated;
+the formatter is 1,400 of them.</p>
+</li>
 <li><strong>In CI.</strong> A job of its own in <code>scripts/test.sh</code>, <code>frontend</code>, run by
 ci.yml on Linux. It runs both comparisons, and records <code>dxfront</code>'s
 time and peak memory on the whole tree beside the Go parser's, as
