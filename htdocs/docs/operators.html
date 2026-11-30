@@ -531,6 +531,35 @@ systems multiplied by 2 - 3i, plus a system whose solution is
 complex. <code>r ** 3</code> on a <code>Rational</code> is its <code>pow</code>.</p>
 </li>
 </ol>
+<h2 id="operators-that-trap-471"><a href="#operators-that-trap-471">Operators that trap (#471)</a></h2>
+<p>A method that can fail, <code>fn (a: Decimal) add(b: Decimal) -&gt;
+Result[Decimal, Error]</code>, is behind no operator: <code>a + b</code> is refused and
+<code>a.add(b)?</code> is written. Money code reads better as arithmetic, and a
+result past a Decimal's 38 digits is as much a mistake in the program
+as an <code>i64</code> that overflows, which traps. <code>@trap</code> before the method
+says the same of it:</p>
+<pre class="code">@trap pub fn (a: Decimal) add(b: Decimal) -&gt; Result[Decimal, Error] { ... }
+
+let total = price * 3 + shipping     // panics past 38 digits, naming the operation
+let exact = price.mul(3)?            // the Result, as before</pre>
+<p><code>a + b</code> is then <code>trapped(a.add(b), "decimal.Decimal +")</code>, a function of
+the prelude no program names: what <code>Ok</code> holds, or a panic with the type,
+the operator and the error's message. It is checked and compiled as
+that call, so both backends and the build-time evaluator have it with
+nothing of their own, <code>+=</code> and unary <code>-</code> included. <code>@trap</code> goes before
+<code>add</code>, <code>sub</code>, <code>mul</code>, <code>div</code>, <code>rem</code> or <code>neg</code> of the operator's shape but
+for its result, a <code>Result[T, E]</code> whose <code>E</code> is an <code>Error</code>, with
+<code>message() -&gt; string</code>; anywhere else, and before a method of another
+result, it is an error. A <code>@nopanic</code> function that uses the operator is
+told so, and a <code>const</code> whose evaluation traps is a compile error. The
+markers <code>ring</code> and <code>field</code> still ask for the shape without a <code>Result</code>.</p>
+<p><em>Done.</em> internal/checker/trap.go checks the attribute and writes the
+call, <code>trapped</code> is in std/prelude/prelude.dx, and the evaluator calls a
+method of a type parameter's bound, <code>e.message()</code> with <code>E: Error</code>, as
+the method of the type the parameter is bound to. The checker's
+testdata/err/trap.dx holds the misuses, and <code>TestTrapOperators</code> in
+cmd/deox runs the operators under both backends, in a const, and to a
+panic.</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>A matrix times a vector.</strong> <code>m * v</code> with two user types is the next

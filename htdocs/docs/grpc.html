@@ -185,9 +185,11 @@ deox enum cannot hold that (§3.2), so a proto enum is a named <code>i32</code>
 survive because they are just numbers.</li>
 <li>**<code>oneof</code>** is the one place a deox enum fits: <code>enum Shape { @tag("proto",
 "4") Circle(r: f64), @tag("proto", "5") Square(s: f64) }</code> in an
-<code>Option[Shape]</code> field. This needs <code>@tag</code> on variants, which the
-reflection sketch does not have yet; until then the generator
-writes a <code>oneof</code> as one <code>Option</code> field per member.</li>
+<code>Option[Shape]</code> field tagged <code>@tag("proto", "oneof")</code>. The enum says
+it is a <code>protobuf.Oneof</code> with three lines, as a message says it is a
+<code>Message</code>. A member that is set is written even when zero, and the
+member read last wins (#442). The generator writes a <code>oneof</code> as one
+<code>Option</code> field per member until it emits the enum (#442 step 4).</li>
 <li><strong>Decoding</strong> follows the proto3 rules: a field absent is its zero
 value, or <code>None</code>; a scalar seen twice keeps the last; a message seen
 twice is merged; unknown fields are skipped and dropped (keeping them

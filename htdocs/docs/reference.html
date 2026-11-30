@@ -254,6 +254,7 @@ register layouts), <code>@section("name")</code>, <code>@export("name")</code>, 
 <code>@cpu("aes")</code> (compiled for CPU features, docs/hwcrypto.md),
 <code>@clones("x86-64-v3")</code> (also compiled for that level, chosen at start, docs/simd.md),
 <code>@kernel</code> (a function a device runs, docs/gpu.md),
+<code>@trap</code> (an operator's method that returns a <code>Result</code>: the operator panics on <code>Err</code>, SPEC §3.1),
 <code>@steps(n)</code> (a <code>const</code>'s budget of evaluation), and
 <code>@build(os == "linux")</code> at the top of a file. SYNTAX §16.</p>
 <h2 id="2-types-and-ownership"><a href="#2-types-and-ownership">2. Types and ownership</a></h2>

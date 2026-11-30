@@ -1021,12 +1021,23 @@ is a method and no operator, and <code>p * 2.0</code> on its type says so. A
 method named <code>add</code> of another shape (a set's <code>add(x)</code>) is no
 operator, and using <code>+</code> on its type says so.
 Arithmetic that can fail is the case that matters: <code>decimal.Decimal</code>
-has a fixed precision, its <code>add</code> returns a <code>Result[Decimal, Error]</code>,
-and <code>a + b</code> on it is refused with a message that names that result,
-says that the method behind an operator returns the type itself,
-<code>-&gt; Decimal</code>, and that the method stays available, <code>a.add(b)?</code>. An
-operator that could fail would need somewhere to put the failure, and
-a <code>?</code> after every <code>+</code> is the method call with less to read it by. The
+has a fixed precision, and its <code>add</code> returns a <code>Result[Decimal,
+Error]</code>. An operator has nowhere to put a failure, and a <code>?</code> after
+every <code>+</code> is the method call with less to read it by, so such a method
+is behind no operator unless it says so: <code>a + b</code> is refused with a
+message that names the result, says that the method behind an operator
+returns the type itself, and that the method stays available,
+<code>a.add(b)?</code>. **<code>@trap</code>** before the method, <code>@trap pub fn (a: Decimal)
+add(b: Decimal) -&gt; Result[Decimal, Error]</code>, says so: <code>a + b</code> calls it
+and is what <code>Ok</code> holds, and on <code>Err</code> it panics, naming the type, the
+operator and the error's message, <code>decimal.Decimal +: the exact result
+needs more than 38 digits</code>, as integer arithmetic traps on overflow.
+The method keeps its <code>Result</code>, for code that handles the failure as a
+value. <code>@trap</code> goes before <code>add</code>, <code>sub</code>, <code>mul</code>, <code>div</code>, <code>rem</code> or <code>neg</code>
+in the operator's shape but for that result, a <code>Result[T, E]</code> whose <code>E</code>
+has <code>message() -&gt; string</code> (an <code>Error</code>); anywhere else it is an error. A
+<code>@nopanic</code> function cannot use such an operator, and a <code>const</code> whose
+evaluation traps is a compile error, as any panic at build time is. The
 marker <code>numeric</code> stays what it was, the built-in numbers: generic code
 bounded by it uses literals and conversions that no method gives. A
 type parameter has no operators of a user type's, as it has no methods
