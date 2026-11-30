@@ -69,9 +69,16 @@ not wiped from memory.</p>
 docs/hwcrypto.md, step 7): the round constants two at a time, the
 message words of a block, and the portable compression of whole
 blocks it is held to.</p>
-<p>Where the CPU has no SHA-512 instructions deoxlang compiles for, the
-portable compression is the only one. amd64 is among them for now:
-Intel&#39;s SHA512 instructions (VSHA512RNDS2) have no intrinsic yet.</p>
+<p>SHA-512 on AVX2 and BMI2 (#535 step 4; docs/hwcrypto.md, step 13),
+as OpenSSL&#39;s sha512-x86_64 has it where the CPU has no SHA512
+instructions: the message schedule two words at a time in vector
+registers, each word with its round constant added and stored to a
+stack array, and the 80 rounds in general registers reading them
+from there, so that only the eight working variables and a few
+temporaries are live, with BMI2&#39;s rorx for the rotations, which
+leaves the flags alone and takes no copy. The portable compress
+holds the sixteen words of the schedule in locals as well, and gcc
+spills them (bench/RESULTS.md, &#34;everything OpenSSL also has&#34;).</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#digest_size"><code>pub let digest_size: size = 64</code></a></li>

@@ -169,6 +169,7 @@ idea:</p>
 <tr><td><code>vclmul</code></td><td>VPCLMULQDQ (<code>CPUID.7.0:ECX[10]</code>) with AVX2 and its state saved</td><td>none</td></tr>
 <tr><td><code>avx512</code></td><td>AVX-512 F, BW and VL (<code>CPUID.7.0:EBX[16, 30, 31]</code>), with the zmm state saved (<code>XCR0[7:5]</code>)</td><td>none</td></tr>
 <tr><td><code>avx2</code></td><td>AVX2 (<code>CPUID.7.0:EBX[5]</code>), with the ymm state saved (<code>XCR0[2:1]</code>)</td><td>none</td></tr>
+<tr><td><code>bmi2</code></td><td>BMI2 (<code>CPUID.7.0:EBX[8]</code>): <code>rorx</code>, <code>shlx</code>, <code>mulx</code></td><td>none</td></tr>
 </tbody>
 </table>
 <p>A name also implies what its kernels need beside it: on amd64, <code>aes</code>,
@@ -852,6 +853,30 @@ ciphertext of <code>open512</code> instead of its input, or a flipped bit in
 (bench/RESULTS.md, "AES-GCM in registers"). The same section has
 SHA-256's SHA-NI kernel, which now loads its words in place: the
 LLVM backend's 1.37 GB/s is 2.32.</p>
+<ol>
+<li><strong>SHA-512 on AVX2 and BMI2.</strong> (#535, step 4.) On amd64 CPUs
+without SHA512 instructions, which is most of them, the message
+schedule in vector registers and the rounds in general ones, as
+OpenSSL's sha512-x86_64 does it.</li>
+</ol>
+<p><em>Done.</em> A feature of its own, <code>bmi2</code> (<code>CPUID.7.0:EBX[8]</code>), whose
+target lets the C compilers rotate with <code>rorx</code>. sha512_amd64.dx's
+<code>compress_avx2</code> (<code>avx2</code>, <code>bmi2</code>) makes the schedule two words at a
+time in <code>Simd[u64, 2]</code> and stores each word plus its constant to a
+stack array, which the rounds read, so that only the working
+variables are live in them; each turn of sixteen rounds makes the
+next turn's words between its rounds, and the last turn makes words
+no round reads rather than test for itself. <code>blocks_avx2</code> loads two
+words with one load and a byte shuffle, and <code>compress1</code> runs a
+buffered block through the kernel too. other.dx is no longer built
+for amd64. Tested by the paths tests and fuzz target against the
+portable <code>compress</code>, which a changed shift in the schedule fails,
+by <code>TestCpuKernels</code> under <code>-bmi2</code>, <code>-avx2</code> and <code>none</code>, by the
+memcheck test (Valgrind has AVX2 and BMI2), and by
+<code>TestWideKernelsRegisters</code>, which finds <code>rorx</code> in <code>compress_avx2</code>.
+SHA-512 hashes 16 KiB at 1.20 GB/s under gcc and 1.17 under the LLVM
+backend, from 0.63 and 0.98, with OpenSSL 1.2 times ahead where it
+was 2.3 (bench/RESULTS.md, "SHA-512 on AVX2 and BMI2").</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>The wide instructions.</strong> <em>Settled by #456, step 8:</em> VAES and
