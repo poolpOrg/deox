@@ -1,6 +1,8 @@
 /* SHA-256, AES-GCM and AES-GCM-SIV seal over OpenSSL's EVP, the counterpart of
  * bench/crypto/deox/crypto.dx: the same inputs, the same two modes,
- * the same lines. */
+ * the same lines. An OpenSSL without GCM-SIV (before 3.2) prints no
+ * lines for it, and the harnesses compare the lines it prints. */
+#include <openssl/err.h>
 #include <openssl/evp.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -68,6 +70,10 @@ int main(int argc, char **argv)
 	static const char *ciphers[] = {"AES-128-GCM", "AES-256-GCM", "AES-128-GCM-SIV", "AES-256-GCM-SIV"};
 	for (int i = 0; i < NALGS - 1; i++) {
 		EVP_CIPHER *cipher = EVP_CIPHER_fetch(NULL, ciphers[i], NULL);
+		if (cipher == NULL && i >= 2) {
+			ERR_clear_error();
+			continue;
+		}
 		ctx[i] = EVP_CIPHER_CTX_new();
 		if (cipher == NULL || ctx[i] == NULL ||
 		    !EVP_EncryptInit_ex(ctx[i], cipher, NULL, key, NULL))
@@ -78,6 +84,8 @@ int main(int argc, char **argv)
 	if (data == NULL || out == NULL)
 		die("malloc");
 	for (int a = 0; a < NALGS; a++) {
+		if (a > 0 && ctx[a - 1] == NULL)
+			continue;
 		for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
 			size_t n = sizes[s];
 			bytes(data, n, 7, 1);

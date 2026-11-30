@@ -80,8 +80,11 @@ def main():
     a = ap.parse_args()
     bins = build()
     ref = run([bins["OpenSSL"], "check"])
+    # An OpenSSL before 3.2 has no GCM-SIV and prints no lines for it:
+    # the others are compared on the algorithms it has.
+    has = {line.split()[0] for line in ref.splitlines()}
     for label, b in bins.items():
-        got = run([b, "check"])
+        got = "".join(l + "\n" for l in run([b, "check"]).splitlines() if l.split()[0] in has)
         if got != ref:
             sys.exit(f"{label} computes other bytes than OpenSSL:\n{got}--- OpenSSL ---\n{ref}")
     print(f"outputs agree: {len(ref.splitlines())} digests", file=sys.stderr)
@@ -99,8 +102,9 @@ def main():
             "|---|---:|" + "---:|" * (len(labels) + 1)]
     for (name, n), r in rates.items():
         size = f"{n // 1024} KiB" if n >= 1024 and n < 1 << 20 else (f"{n >> 20} MiB" if n >= 1 << 20 else f"{n} B")
-        cells = " | ".join(f"{r[l]:,.1f}" for l in labels)
-        rows.append(f"| {NAMES[name]} | {size} | {cells} | {r['OpenSSL'] / r['deoxlang C backend']:.1f}× |")
+        cells = " | ".join(f"{r[l]:,.1f}" if l in r else "—" for l in labels)
+        ratio = f"{r['OpenSSL'] / r['deoxlang C backend']:.1f}×" if "OpenSSL" in r else "—"
+        rows.append(f"| {NAMES[name]} | {size} | {cells} | {ratio} |")
     report = "\n".join(rows) + "\n"
     with open(os.path.join(OUT, "crypto.md"), "w") as f:
         f.write(report)
