@@ -38,8 +38,8 @@
 done, and their <em>Done</em> paragraphs say what was built and how it is
 tested; steps 9 to 12 add broadcasting and tensors on the GPU
 (<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>),
-and steps 9 and 10, this page's "Broadcasting" and "On a device" and
-broadcasting in <code>std/tensor</code>, are done. It
+and steps 9 to 11, this page's "Broadcasting" and "On a device",
+broadcasting in <code>std/tensor</code>, and <code>std/tensor/device</code>, are done. It
 was written to find out what deoxlang needs to give a machine-learning
 programmer a first answer: an n-dimensional array that runs at the
 speed of its instructions, gradients of a program over such arrays,
@@ -365,9 +365,9 @@ import "tensor"
 import "tensor/device"
 
 let dev = gpu.open_flushing()?
-let x = device.upload(&amp;dev, xs)?          // a device.Tensor[f32], a copy
-let w = device.upload(&amp;dev, ws)?
-let y = x.matmul(&amp;w)?.relu()?             // kernels of std/gpu, on dev
+let x = device.upload(dev, xs)?           // a device.Tensor[f32], a copy
+let w = device.upload(dev, ws)?
+let y = x.matmul(w)?.relu()?              // kernels of std/gpu, on dev
 let back = y.to_host()?                   // a tensor.Tensor[f32], a copy</pre>
 <ul>
 <li><strong>A separate type</strong>, <code>device.Tensor[T]</code> in <code>std/tensor/device</code>, and
@@ -813,12 +813,60 @@ what is below its own directory. ok/tensorshape.dx under
 their sum and dies on a <code>[2, 3]</code> plus a <code>[2]</code>, with the message
 above.</p>
 </li>
-<li><strong>Device tensors.</strong> <code>std/tensor/device</code>: upload, <code>to_host</code>, the
+<li>
+<p><strong>Device tensors.</strong> <code>std/tensor/device</code>: upload, <code>to_host</code>, the
 elementwise kernels with broadcasting, <code>relu</code>, <code>sum_along</code>,
 <code>sum_to</code> and <code>matmul</code>, on <code>gpu.cpu()</code> and on lavapipe in CI. Tested
 against the processor bit for bit where "On a device" says the
 floats allow, and against a scalar product in the device's order
-for <code>matmul</code>.</li>
+for <code>matmul</code>.</p>
+<p><em>Done.</em> <code>std/tensor/device</code> holds <code>device.Tensor[T]</code>, a <code>List[size]</code>
+of dims, a <code>gpu.Buffer[T]</code> and the <code>gpu.Device</code> it is on, with
+<code>upload(dev, t)</code>, <code>to_host()</code>, <code>shape</code>, <code>len</code> and <code>reshape</code>, which
+moves the buffer. <code>add</code>, <code>sub</code>, <code>mul</code> and <code>div</code> broadcast as the
+host's do; <code>neg</code>, <code>scale</code> and <code>relu</code>; <code>sum_to</code> and <code>sum_along</code>; and
+<code>matmul</code> of a matrix or a vector. Each runs a <code>@kernel</code> of the
+package: one for equal shapes, one that finds each operand's
+element from the result's index and the strides in a small buffer
+of <code>u32</code>s, one for the three unary operations, one that sums each
+element of the target over the axes it lacks or has as 1, in the
+tensor's order, and for <code>matmul</code> the tiled kernel of
+bench/matmul/gpu, padded at the edges with zeros, which add nothing
+to a sum that starts at <code>+0</code>, and a second kernel that puts its
+blocks in row-major order. <code>T</code> is generic, and each operation's
+<code>match type T</code> runs the <code>f32</code> kernels: <code>upload</code> refuses any other
+type with <code>gpu.Error.Unsupported</code>, and a tensor of no elements with
+<code>gpu.Error.Empty</code>, since a buffer holds at least one.</p>
+<p>The tests found a bug of std/gpu's. Whether a kernel calls
+<code>gpu.barrier()</code> was decided when its <code>run</code> was checked, and a
+kernel declared after the function that runs it had not been
+checked yet. So <code>gpu.cpu()</code> ran its group one invocation after
+another, each passing the barrier alone, and <code>matmul</code> read tiles
+the others had not written. The C generator now asks
+(<code>checker.KernelBarriers</code>) once every body is checked, and
+std/gpu's workgroup_test.dx has a kernel declared after its run.</p>
+<p>Tested by <code>std/tensor/device/device_test.dx</code> on <code>gpu.cpu()</code> and on
+a Vulkan device opened with <code>gpu.open_flushing()</code>, lavapipe in CI
+and a Radeon here. Every operation is compared with
+<code>tensor.Tensor</code>'s on the same inputs, pseudo-random <code>f32</code>s between
+-10 and 10, far from the subnormals the device flushes:</p>
+<ul>
+<li>the element-wise operations over nine pairs of shapes, equal or
+broadcast both ways, a scalar among them, bit for bit;</li>
+<li><code>neg</code>, <code>scale</code> and <code>relu</code>, with <code>+0</code> and <code>-0</code> among the inputs,
+bit for bit;</li>
+<li><code>sum_to</code> five shapes and <code>sum_along</code> each axis, bit for bit;</li>
+<li><code>matmul</code> of five pairs, square, ragged at every edge, a single
+row or column, and a vector, bit for bit against a scalar
+product in its order and to a relative <code>1e-4</code> against
+<code>tensor.Tensor</code>'s <code>fma</code> kernel;</li>
+<li><code>upload</code>'s two refusals.</li>
+</ul>
+<p>All pass under both backends and under <code>-effects</code>. The package is
+in the lists of what links Vulkan and what is hosted, and the
+Android emulator and the iOS simulator skip it as they skip
+std/gpu.</p>
+</li>
 <li><strong>A training run.</strong> The tape over the array interface; an example
 trains a small model, a multilayer perceptron on a dataset made in
 the program, on the processor and on the device, to the same loss
@@ -839,8 +887,8 @@ variadic list of indices (§3.4).</li>
 <li><strong>Training at scale</strong>: optimisers beyond SGD (Adam is a page),
 checkpoints, data loaders, and data-parallel training across tasks.
 None is needed to answer the persona; each is a library.</li>
-<li>**<code>math</code> on the device.** <code>exp</code>, <code>log</code> and <code>tanh</code> run on the host in
-step 11, a copy each way. Correctly rounded versions in software, as
+<li>**<code>math</code> on the device.** <code>exp</code>, <code>log</code> and <code>tanh</code> are not device
+operations after step 11: a program copies to the host for them. Correctly rounded versions in software, as
 <code>div_f32</code> is, would keep the bits the processor's; the hardware's
 would be fast and differ by device.</li>
 <li>**<code>fma</code> on the device.** The processor's <code>f32</code> product uses it and

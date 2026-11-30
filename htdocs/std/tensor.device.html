@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tensor/device · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package device</h1>
+<p><code>import &quot;tensor/device&quot;</code></p>
+<p>Tensors on a GPU (docs/tensors.md, &#34;On a device&#34;): a device.Tensor[T]
+is a shape and a gpu.Buffer[T] on one device, row-major and contiguous
+as a tensor.Tensor[T] is on the host.</p>
+<pre><code>let dev = gpu.open_flushing()?
+let x = device.upload(dev, xs)?          // a copy of a host tensor
+let y = x.matmul(w)?.relu()?             // kernels, on dev
+let back = y.to_host()?                  // a copy back</code></pre>
+<p>It is a type of its own, in a package of its own, so that a program
+that adds two arrays on the processor does not link Vulkan, and a
+tensor never moves between the host and a device but by a copy the
+program writes. Each operation runs one or two @kernel functions of
+this package on the tensor&#39;s device and returns a new tensor, or the
+device&#39;s Error: a device runs out of memory, which a host&#39;s array
+does not in a way a program handles. They are methods, not
+operators, since an operator returns its value alone.</p>
+<p>f32 elements, first: f64 needs a device with shaderFloat64, and f16
+waits on docs/gpu.md&#39;s open question. upload refuses another type.
+A buffer holds at least one element, so a device tensor does too.</p>
+<p>The results are the processor&#39;s bit for bit where the floats allow:
++ - * are correctly rounded on both, and / is std/gpu&#39;s software
+division, correctly rounded, so an element-wise result is
+tensor.Tensor&#39;s, but that the device flushes subnormals, which a
+device opened with gpu.open_flushing() accepts. A sum, sum_to&#39;s and
+sum_along&#39;s, adds in the order tensor.Tensor&#39;s does. A matmul element
+is its k products added in order, each rounded, with no fma, which
+the device does not have exactly: it is a scalar product&#39;s in that
+order, and not tensor.Tensor&#39;s f32 kernel&#39;s, whose eight lanes use
+fma; the two agree to a tolerance.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#upload"><code>pub fn upload[T: numeric](dev: gpu.Device, t: tensor.Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor"><code>pub struct Tensor[T: numeric] { ... }</code></a>
+<ul>
+<li><a href="#Tensor.to_host"><code>pub fn (t: Tensor[T]) to_host() -&gt; Result[tensor.Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.shape"><code>pub fn (t: Tensor[T]) shape() -&gt; borrow []size</code></a></li>
+<li><a href="#Tensor.shape_text"><code>pub fn (t: Tensor[T]) shape_text() -&gt; string</code></a></li>
+<li><a href="#Tensor.len"><code>pub fn (t: Tensor[T]) len() -&gt; size</code></a></li>
+<li><a href="#Tensor.reshape"><code>pub fn (t: own Tensor[T]) reshape(shape: []size) -&gt; Tensor[T]</code></a></li>
+<li><a href="#Tensor.add"><code>pub fn (a: Tensor[T]) add(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.sub"><code>pub fn (a: Tensor[T]) sub(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.mul"><code>pub fn (a: Tensor[T]) mul(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.div"><code>pub fn (a: Tensor[T]) div(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.neg"><code>pub fn (a: Tensor[T]) neg() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.scale"><code>pub fn (a: Tensor[T]) scale(k: T) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.relu"><code>pub fn (a: Tensor[T]) relu() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.sum_to"><code>pub fn (t: Tensor[T]) sum_to(shape: []size) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.sum_along"><code>pub fn (t: Tensor[T]) sum_along(axis: size) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.matmul"><code>pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="upload"><a href="#upload">fn upload</a></h3>
+<pre>pub fn upload[T: numeric](dev: <a href="gpu.html#Device">gpu.Device</a>, t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>A copy of t on dev. An Error when the device has no room, when t
+has no elements, which a buffer cannot hold, or when T is not f32.</p>
+<h2>Types</h2>
+<h3 id="Tensor"><a href="#Tensor">struct Tensor</a></h3>
+<pre>pub struct Tensor[T: numeric] {
+    // private fields omitted
+}</pre>
+<p>A tensor whose elements are in a buffer of a GPU, or of gpu.cpu().</p>
+<h4 id="Tensor.to_host"><a href="#Tensor.to_host">fn (Tensor) to_host</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) to_host() -&gt; <a href="prelude.html#Result">Result</a>[<a href="tensor.html#Tensor">tensor.Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>A copy of the tensor on the host.</p>
+</div>
+<h4 id="Tensor.shape"><a href="#Tensor.shape">fn (Tensor) shape</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) shape() -&gt; borrow []size</pre>
+<p>The size of each axis.</p>
+</div>
+<h4 id="Tensor.shape_text"><a href="#Tensor.shape_text">fn (Tensor) shape_text</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) shape_text() -&gt; string</pre>
+<p>The shape as text, &#34;[2, 3]&#34;.</p>
+</div>
+<h4 id="Tensor.len"><a href="#Tensor.len">fn (Tensor) len</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) len() -&gt; size</pre>
+<p>The number of elements.</p>
+</div>
+<h4 id="Tensor.reshape"><a href="#Tensor.reshape">fn (Tensor) reshape</a></h4>
+<div class="method">
+<pre>pub fn (t: own <a href="#Tensor">Tensor</a>[T]) reshape(shape: []size) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<p>The same elements in another shape of as many, moved, not copied.
+Panics when the counts differ.</p>
+</div>
+<h4 id="Tensor.add"><a href="#Tensor.add">fn (Tensor) add</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) add(b: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>a + b, element by element, the shapes broadcast by NumPy&#39;s rule as
+tensor.Tensor&#39;s +. Panics when they do not broadcast.</p>
+</div>
+<h4 id="Tensor.sub"><a href="#Tensor.sub">fn (Tensor) sub</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) sub(b: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>a - b, broadcast as add&#39;s.</p>
+</div>
+<h4 id="Tensor.mul"><a href="#Tensor.mul">fn (Tensor) mul</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) mul(b: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>a * b, element by element, broadcast as add&#39;s.</p>
+</div>
+<h4 id="Tensor.div"><a href="#Tensor.div">fn (Tensor) div</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) div(b: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>a / b, broadcast as add&#39;s, each quotient correctly rounded.</p>
+</div>
+<h4 id="Tensor.neg"><a href="#Tensor.neg">fn (Tensor) neg</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) neg() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>-a, each element&#39;s sign flipped.</p>
+</div>
+<h4 id="Tensor.scale"><a href="#Tensor.scale">fn (Tensor) scale</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) scale(k: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>a * k: each element times k.</p>
+</div>
+<h4 id="Tensor.relu"><a href="#Tensor.relu">fn (Tensor) relu</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) relu() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>Each element, or 0 where it is below 0.</p>
+</div>
+<h4 id="Tensor.sum_to"><a href="#Tensor.sum_to">fn (Tensor) sum_to</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum_to(shape: []size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>The sums of t over the axes it has beyond shape, and over each axis
+where shape has 1 and t more, as tensor.Tensor&#39;s sum_to, in its
+order. Panics when shape does not broadcast to t&#39;s shape.</p>
+</div>
+<h4 id="Tensor.sum_along"><a href="#Tensor.sum_along">fn (Tensor) sum_along</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum_along(axis: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>The sums along an axis, which the result does not have, as
+tensor.Tensor&#39;s sum_along, in its order.</p>
+</div>
+<h4 id="Tensor.matmul"><a href="#Tensor.matmul">fn (Tensor) matmul</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) matmul(b: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>The product of matrices, [m, k] by [k, n] giving [m, n], or of a
+matrix by a vector, [m, k] by [k] giving [m]. Each element is the
+sum of its k products in order, each product and each sum rounded,
+with no fma. Panics when the shapes do not multiply.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
