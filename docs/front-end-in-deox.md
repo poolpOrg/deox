@@ -1,8 +1,11 @@
 # The front end in deox: a design sketch
 
-Status: steps 1 to 3 of "How it would be built" are done (#474): the
-lexer, the parser and the formatter in deox match the Go ones over the
-whole repository. Step 4, the CI job, is not started.
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done (#474): the lexer, the parser and the
+formatter in deox match the Go ones over the whole repository. Step 4,
+the CI job, is not started.
+
+Issue: [#474](https://github.com/poolpOrg/deox/issues/474).
 
 The sketch is for a lexer, a parser and a formatter written in deox.
 They are checked against the Go front end over every `.dx` file in the
@@ -170,6 +173,8 @@ Each one that blocks a step becomes its own issue, as the guidance of
 ## How it would be built
 
 1. **The sketch.** This file. Test: the prose job.
+
+   *Done* in #479.
 2. **Lexer and parser.** `tools/frontend` with the tokens, the tree,
    the parser and `dxfront dump` and `dxfront errors`. The parser's
    error tests move to `internal/parser/testdata/errors` (Go reads them

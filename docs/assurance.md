@@ -9,6 +9,8 @@ machine code, what is fuzzed and against what, and what the code
 promises in the first place. An audit cannot be produced by code. The
 groundwork for one can, and most of it is tests.
 
+Issue: [#73](https://github.com/poolpOrg/deox/issues/73).
+
 ## Why
 
 std/crypto is written in the language for every primitive that is not

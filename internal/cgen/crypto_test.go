@@ -406,6 +406,7 @@ var wyCipherFiles = []struct {
 	{"aes_cbc_pkcs5_test.json", "aescbc", "encrypt", "decrypt"},
 	{"aes_wrap_test.json", "aeskw", "wrap", "unwrap"},
 	{"aes_kwp_test.json", "aeskwp", "wrap", "unwrap"},
+	{"aes_gcm_siv_test.json", "aesgcmsiv", "seal", "open"},
 }
 
 // TestWycheproof runs the whole of Project Wycheproof's files for the
