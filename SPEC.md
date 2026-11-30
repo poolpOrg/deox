@@ -2118,10 +2118,10 @@ time, `@ct_test` (§8.5). `poly1305`, `chacha20`, the bitsliced
 `aes`, `curve25519`, `x25519` and `ed25519`'s signing are written over
 secrets, and each package's doc counts its `declassify` calls, and
 secrets cross into foreign code by pointers to them. `chacha20`'s
-rounds on four blocks in `Simd[u32, 4]` take its state through a
-`declassify`, and so do `aes`'s round keys and `sha3`'s state where
-they enter the lanes of the CPU's instructions (docs/hwcrypto.md): a
-vector holds no secrets yet (docs/secrets.md, open questions).
+rounds on four blocks, `aes`'s round keys and `sha3`'s state on
+arm64's SHA-3 instructions are secret lanes, `Simd[Secret[T], N]`,
+which the instructions marked `@ct` take (docs/secrets.md, steps 9
+and 10).
 
 ## 5. Strings
 
@@ -3302,6 +3302,7 @@ with the first sentence of its documentation:
 - `js`: The page's JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).
 - `linalg`: Linear algebra over tensors of rank 2: the products gemm and gemv, a linear system by LU, and the eigenvalues of a symmetric or any square matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas (docs/numerics.md).
 - `linalg/blas`: Package blas binds the BLAS and LAPACK routines std/linalg and std/tensor call in a build with -with blas (docs/numerics.md): CBLAS's gemm and gemv, and LAPACK's getrf and getrs, syev and geev, on OpenBLAS, or Accelerate on macOS.
+- `linalg/sparse`: Sparse matrices (docs/numerics.md, "Large and sparse systems"): Coo, triplets in any order, to build one; Csr, compressed rows, and Csc, compressed columns, to compute with.
 - `literal`: The shapes a type takes a literal in.
 - `log`: Logging: lines with a level, a time and a prefix, to stderr through the package's functions or to any io.Writer through a Logger.
 - `math`: Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.

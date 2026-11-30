@@ -74,6 +74,79 @@ ymm register and keeps its own register allocation; at 64 B the work
 per message (padding byte by byte, the copy of the Hasher) is SHA-256's
 too.
 
+## 2026-11-30, the FFT: std/fft against NumPy's and SciPy's pocketfft
+
+#558 step 3 (docs/fft.md). `bench/fft/run.py` builds
+`bench/fft/deox/fft.dx` with `-O` under both backends. It runs
+`bench/fft/py/fft.py` under NumPy's `numpy.fft` and under SciPy's
+`scipy.fft`, with one worker and with all 32. Both are pocketfft's C++.
+It checks first that every program's bins agree with NumPy's within
+1e-9 of the largest. Each time is the best of five processes, each
+timing one transform of its case for 300 ms.
+
+- A one-dimensional case in deox uses a `Plan` made before the clock
+  starts, since NumPy and SciPy keep their plans in a cache. The time
+  includes copying the input into the buffer transformed in place.
+- The n-dimensional functions make their plans in each call. They
+  split a transform of 2^18 element-passes or more across up to 16
+  tasks. NumPy uses one thread.
+- The inputs are residues in [-0.5, 0.5).
+
+`python3 bench/fft/run.py --runs 5 --ms 300 --python VENV/bin/python`,
+AMD Ryzen AI Max+ 395 (16 cores, 32 threads), Arch Linux, kernel 7.2.4,
+gcc 16.2.1. NumPy 2.3.5 and SciPy 1.16.3 on Python 3.12.14. The load
+average was 14 to 19 (other sessions building), so a time can be off
+by tens of percent.
+
+| case | size | deox | deox, LLVM | NumPy | SciPy | SciPy, all cores | deox / NumPy |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| complex | 1024 | 8.4 µs | 10.4 µs | 6.6 µs | 5.0 µs | 6.3 µs | 1.27× |
+| complex | 4096 | 48.4 µs | 57.1 µs | 21.7 µs | 16.4 µs | 18.2 µs | 2.23× |
+| complex | 65536 | 963.8 µs | 1.09 ms | 597.7 µs | 451.4 µs | 452.7 µs | 1.61× |
+| complex | 1048576 | 18.65 ms | 20.36 ms | 11.54 ms | 9.50 ms | 8.93 ms | 1.62× |
+| complex | 1000 | 8.6 µs | 11.3 µs | 6.7 µs | 4.9 µs | 6.1 µs | 1.28× |
+| complex | 6000 | 53.2 µs | 64.3 µs | 34.0 µs | 26.4 µs | 27.7 µs | 1.57× |
+| complex | 1009 | 40.8 µs | 67.0 µs | 31.2 µs | 20.9 µs | 22.2 µs | 1.31× |
+| complex | 65537 | 2.94 ms | 3.47 ms | 2.66 ms | 1.90 ms | 1.90 ms | 1.11× |
+| real | 4096 | 22.5 µs | 21.1 µs | 13.2 µs | 11.0 µs | 12.2 µs | 1.70× |
+| real | 1048576 | 10.35 ms | 9.38 ms | 4.81 ms | 4.53 ms | 4.44 ms | 2.15× |
+| complex2 | 512x512 | 3.93 ms | 3.08 ms | 2.29 ms | 2.28 ms | 291.0 µs | 1.71× |
+| real2 | 1024x1024 | 5.21 ms | 4.90 ms | 2.64 ms | 2.38 ms | 348.2 µs | 1.97× |
+| complex3 | 64x64x64 | 3.50 ms | 3.56 ms | 9.19 ms | 4.07 ms | 590.4 µs | 0.38× |
+
+The vector passes against the scalar ones, from `deox test -bench
+std/fft`, in ns per transform:
+
+| case | `Simd` | scalar | speedup |
+|---|---:|---:|---:|
+| one line of 4096 | 32,364 | 49,949 | 1.54× |
+| one line of 6000 | 48,640 | 89,494 | 1.84× |
+| 16 lines of 512, a group | 62,038 | 108,499 | 1.75× |
+
+What the tables show:
+
+- **In one dimension, std/fft takes 1.1 to 2.2 times NumPy's time,**
+  and 1.5 to 3 times SciPy's. Bluestein's lengths (1009 and 65537) are
+  the closest to NumPy. The real transforms are the furthest, at 1.7
+  and 2.2 times: a real transform of even n is a complex one of n/2
+  plus a pass of scalar code, where pocketfft has real butterflies of
+  its own. The sketch's open question on dedicated real radices
+  stays open.
+- **The first passes of a single line are scalar.** A Stockham pass
+  is vectorized across its s sequences, and s is 1, then 4, for the
+  first passes of one line. The 4096 case gains 1.5× from `Simd`. A
+  group of 16 lines, where every pass is vectorized, gains 1.75×.
+- **In several dimensions, the split across tasks puts deox at 0.4 to
+  2 times NumPy's single thread.** It is 6 to 15 times slower than
+  SciPy on all 32 cores. Gathering lines into groups and scattering
+  them back is serial, and takes about a quarter of the 512×512
+  transform (perf). Before the groups took each line's base once
+  rather than a division per element, that case took 14.5 ms under
+  the C backend.
+- **The LLVM backend is slower on the complex lines** (1.1 to 1.6×,
+  worst for Bluestein's 1009). It is level or faster on the real
+  transforms and in several dimensions.
+
 ## 2026-11-30, crypto: AES-GCM in registers
 
 #535 step 3 (docs/hwcrypto.md, step 12): AES-GCM's stitched kernels

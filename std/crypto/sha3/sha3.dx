@@ -45,9 +45,8 @@
 // so the checker holds the permutation to that, and is wiped where a
 // hasher, a Shake or an Output ends; the `_secret` forms feed it and
 // read it without the secret ever being public. The public outputs
-// leave through one `declassify`, in `public_lane`, and on the
-// instructions the state through one more, in `lane`, where it enters
-// vectors, which hold no secrets yet.
+// leave through one `declassify`, in `public_lane`. On arm64's SHA-3
+// instructions the state stays secret, in `Simd[Secret[u64], 2]`.
 import "encoding/binary"
 import "encoding/hex"
 import "io"

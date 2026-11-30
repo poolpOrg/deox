@@ -1,0 +1,338 @@
+# Special functions, distributions and statistics: a design sketch
+
+Status: sketched. Step 1 of "How it would be built" is done. It is
+written to find out what deoxlang needs so that a physicist, an
+engineer or a data scientist can evaluate a gamma function or a Bessel
+function, ask a distribution for its quantile or draw from it, and
+summarise a column of measurements, in the language and with an
+accuracy that is written down and tested.
+
+Issue: [#559](https://github.com/poolpOrg/deox/issues/559).
+
+## Why
+
+std/math has what C's `<math.h>` has, and nothing past it: no gamma
+function, no error function, no Bessel functions. std/math/random draws
+uniform and normal numbers, and nothing else. std/tensor has a sum and
+a mean, and std/frame aggregates a column into a count, a sum, a mean,
+a minimum or a maximum. There is no variance and no quantile.
+
+That is where the work of the personas on the site starts:
+
+- A physicist needs the Bessel functions for a drum or a waveguide,
+  the gamma and error functions in any normalisation, and the
+  incomplete gamma function in a partition function.
+- An engineer needs a confidence interval, which is a quantile of
+  Student's t, and the false alarm rate of a detector, which is the
+  tail of a chi-squared.
+- A data scientist needs the variance and the quantiles of a column,
+  the correlation of two, a histogram, and samples from a gamma or a
+  Poisson to simulate.
+
+Each of these is a call in SciPy. In deox today, each is a translation
+from Numerical Recipes, done again by every program and tested by none.
+
+## How others do it
+
+- **SciPy.** `scipy.special` is a few hundred functions, most of them
+  from Cephes (Moshier's C library, 1984 to 2000), AMOS (the Bessel
+  functions of complex argument) and Boost.Math, behind a ufunc for
+  each. `scipy.stats` has a hundred continuous distributions and a
+  dozen discrete ones, each an object frozen with its parameters, with
+  `pdf`, `cdf`, `sf`, `ppf` (the quantile), `isf`, `rvs` (samples),
+  `mean` and `var`, all derived from a few that each distribution
+  defines. Statistics are NumPy's: `mean`, `var(ddof=...)`,
+  `quantile(method=...)`, `corrcoef`, `histogram`.
+- **Boost.Math** (C++): special functions with a documented peak error
+  in ulps for each, measured against high-precision values and
+  published in tables per platform. Distributions are classes, and
+  the free functions `pdf(d, x)`, `cdf(d, x)` and `quantile(d, p)`
+  take them. Its errors are policies: a domain error throws, returns a
+  NaN, or calls the user's handler.
+- **Julia.** SpecialFunctions.jl wraps openlibm, AMOS and Cephes
+  translations. Distributions.jl has a type per distribution, with
+  `pdf(d, x)`, `cdf(d, x)`, `quantile(d, p)` and `rand(rng, d, n)`.
+  Statistics is in the standard library: `mean`, `var`, `quantile`,
+  `cor`. The parameters are checked when the distribution is made.
+- **Rust.** `statrs` has distributions as structs whose constructors
+  return a `Result`, with traits `Continuous` (`pdf`) and
+  `ContinuousCDF` (`cdf`, `inverse_cdf`). Sampling goes through
+  `rand_distr`'s `Distribution::sample(&mut rng)`.
+- **Go.** `gonum/mathext` has the special functions, and
+  `gonum/stat/distuv` the distributions, as structs with exported
+  fields, an optional `Src` for sampling, and `Prob`, `CDF`,
+  `Quantile` and `Rand`. `gonum/stat` has `Mean`, `Variance`,
+  `Quantile` and `Correlation` over slices with optional weights.
+
+What deox takes from them:
+
+- **From Boost,** an accuracy written down per function, in ulps,
+  against high-precision values, and kept by a test.
+- **From Julia and statrs,** a distribution that is a value whose
+  parameters are checked when it is made, with methods. SciPy's
+  frozen objects are the same idea.
+- **From Cephes,** most of the algorithms. They are in the public
+  domain, documented, and what SciPy's results come from, so a result
+  can be compared with Python's.
+- **From NumPy,** the conventions of the statistics: `ddof`, the
+  methods of a quantile, and what `histogram` returns.
+
+Boost's error policies are left out (below, "Errors").
+
+## Where it lives
+
+Two packages:
+
+- **`std/math/special`,** imported as `import "math/special"`: the
+  functions. It imports `std/math` and nothing else, and builds for
+  every target, `none` included.
+- **`std/stats`,** imported as `import "stats"`: the distributions and
+  the statistics. It imports `std/math`, `std/math/special`,
+  `std/math/random` and `std/tensor`, and builds for every target.
+  std/frame imports it for the aggregates of a column (below), and it
+  knows nothing of frames.
+
+The distributions and the statistics are one package because the
+statistics need the distributions: a confidence interval for a mean is
+a quantile of Student's t. NumPy and SciPy split them along their
+history, not along a line a reader finds. `stats` is top level, beside
+`tensor` and `frame`, the packages a data scientist imports.
+
+## The special functions
+
+```
+import "math/special"
+
+let g = special.gamma(4.5)              // 11.631728396567448, to the nearest double
+let l = special.lgamma(1000.0)          // 5905.220423209181
+let e = special.erfc(6.0)               // 2.1519736712498913e-17
+let j = special.bessel_j(2, 3.7)        // J₂(3.7)
+let p = special.gamma_p(2.5, 1.0)       // the regularised lower incomplete gamma
+```
+
+The functions, each over `f64`, with what they follow:
+
+| function | what it is |
+|---|---|
+| `gamma(x)`, `lgamma(x)`, `lgamma_sign(x)` | Γ(x); log\|Γ(x)\|; and its sign, as C's `lgamma` sets `signgam` |
+| `digamma(x)` | ψ(x) = Γ′(x)/Γ(x) |
+| `beta(a, b)`, `lbeta(a, b)` | B(a, b) and log B(a, b) |
+| `erf(x)`, `erfc(x)` | the error function and its complement, without cancellation in the tail |
+| `erfinv(y)`, `erfcinv(y)` | their inverses |
+| `bessel_j(n, x)`, `bessel_y(n, x)` | Bessel functions of the first and second kind, of integer order n |
+| `bessel_i(n, x)`, `bessel_k(n, x)` | modified Bessel functions of integer order, and `bessel_i_scaled`, `bessel_k_scaled` (times e^−x and e^x) that do not overflow |
+| `gamma_p(a, x)`, `gamma_q(a, x)` | the regularised incomplete gamma functions, P and Q = 1 − P |
+| `gamma_p_inv(a, p)`, `gamma_q_inv(a, q)` | their inverses in x |
+| `beta_inc(a, b, x)`, `beta_inc_inv(a, b, p)` | the regularised incomplete beta function I_x(a, b) and its inverse |
+
+- **The algorithms are Cephes's,** Boost's where Boost is the more
+  accurate, and DiDonato and Morris's for the incomplete gamma and its
+  inverse (TOMS 654). Each file names the source of its polynomials.
+- **Built on `math.exp`, `math.log` and `math.pow`.** These are the
+  target C library's (SPEC §4.3: "one call has one result on a
+  target"), so a special function has one result on a target, under
+  either backend and at any optimisation level, and may differ in its
+  last bit between two targets, as `math.sin` does. Bit-identical
+  results everywhere would need std's own `exp` and `log`. That is an
+  open question (below).
+- **`f32`** is the `f64` function rounded once, through `[T: float]`
+  forms, as std/math/complex's cmath does.
+- **Integer orders only** for the Bessel functions. A real order ν is
+  AMOS's work, a recurrence on top of a uniform asymptotic expansion,
+  and waits for a user who needs it (below).
+
+### Accuracy
+
+Each function's promise is its largest error in ulps over a domain
+that is written down, measured against mpmath at 50 digits at many
+points: a grid, random points spread on a logarithmic scale, and the
+hard ones (the poles of Γ, the zeros of the Bessel functions, the
+transition region of the incomplete gamma, where a ≈ x). Step 2
+records each measured maximum in this page, and its test fails if a
+change makes it worse.
+
+The promise is relative where the function's value is well
+conditioned in its argument. Near a zero of J or Y, or of ψ, a
+relative error is not what any algorithm can bound: an error of an
+ulp in x moves the value by more than its own size. There the promise
+is absolute, in ulps of the function's scale, and the table says so.
+This is how Boost publishes its errors, and why its tables have two
+columns.
+
+## Distributions
+
+```
+import "math/random"
+import "stats"
+
+let t = stats.student_t(9.0)?                   // Result: the parameters are checked
+let half_width = t.quantile(0.975) * s / math.sqrt(10.0)
+let mut rng = random.seed(7)
+let g = stats.gamma(2.0, 0.5)?                   // shape and scale
+let xs = g.samples(&rng, 1000)
+let p = stats.poisson(3.2)?.cdf(5)
+```
+
+- **A distribution is a value,** a struct made by a function that
+  checks its parameters and returns `Result[_, stats.Error]`: a
+  deviation of zero, a negative rate or a probability past 1 is
+  `Error.Parameter` with the name and value in its message. After
+  that no method fails on account of the parameters.
+- **The continuous ones** are `normal(mu, sigma)`,
+  `log_normal(mu, sigma)`, `uniform(lo, hi)`, `exponential(rate)`,
+  `gamma(shape, scale)`, `beta(a, b)`, `chi_squared(k)` and
+  `student_t(nu)`. Each has `pdf(x)`, `log_pdf(x)`, `cdf(x)`, `sf(x)`
+  (1 − cdf, computed without cancellation), `quantile(p)`,
+  `quantile_sf(q)` (the quantile of the upper tail), `mean()`,
+  `variance()`, `sample(&rng)` and `samples(&rng, n)`.
+- **The discrete ones** are `binomial(n, p)` and `poisson(lambda)`,
+  with `pmf(k)`, `log_pmf(k)`, `cdf(k)`, `sf(k)`, `quantile(p)` (the
+  smallest k whose cdf reaches p) and the rest, over `int`.
+- **Two interfaces,** `stats.Continuous` and `stats.Discrete`, name
+  those methods, so that a function that takes any distribution
+  (a Q–Q plot, a goodness-of-fit test) is written once.
+- **The cdf and the quantile** go through the incomplete gamma and
+  beta functions, as in SciPy: the chi-squared's cdf is
+  `gamma_p(k/2, x/2)`, Student's t's is `beta_inc`, the binomial's
+  and the Poisson's are the incomplete beta and gamma functions of
+  their parameters. The quantiles of the normal and the log-normal
+  are `erfcinv`'s.
+- **Sampling** takes a `random.Rng`, so a seed fixes the sample. The
+  algorithms are those of NumPy's `Generator`, where it has the
+  standard one:
+  - normal by the generator's `gaussian`, or a ziggurat if step 3's
+    benchmark asks for one;
+  - gamma by Marsaglia and Tsang;
+  - beta from two gammas;
+  - the binomial by inversion for small n·p and BTPE above;
+  - the Poisson by inversion for small λ and PTRS above.
+
+  The samples are not NumPy's own numbers: its generator and its
+  streams are not std/math/random's. They are tested as samples are
+  (below), not against a file.
+
+## Statistics
+
+```
+let xs = column.f64s()
+let m = stats.mean(xs)
+let v = stats.variance(xs, 1)          // ddof 1, the sample variance
+let q = stats.quantile(xs, 0.9)        // NumPy's default method, linear
+let r = stats.correlation(xs, ys)
+let h = stats.histogram(xs, stats.Bins.Count(20))
+```
+
+- **Over slices of `f64`** first: `sum` (Neumaier's compensated sum),
+  `mean`, `variance(xs, ddof)` and `std_dev(xs, ddof)` (Welford's
+  one-pass algorithm), `min`, `max`, `median`, `quantile(xs, q)` and
+  `quantiles(xs, qs)`, `covariance` and `correlation` (Pearson's, in one
+  pass), and `histogram`.
+- **A quantile has a method.** `quantile_with(xs, q, stats.Method.Linear)`
+  offers the methods NumPy offers. The default is NumPy's default,
+  `linear` (Hyndman and Fan's type 7), so the numbers are those of
+  `numpy.quantile`.
+- **A histogram** returns its counts and the edges of its bins, as
+  `numpy.histogram` does. Its bins are `Count(n)`, `Width(w)`,
+  `Edges(...)` or `Auto`. std/plot's Freedman–Diaconis rule moves here,
+  and std/plot calls it.
+- **Over tensors:** `stats.mean_along(t, axis)`, `variance_along`,
+  `quantile_along` and the others, a tensor with that axis removed.
+  std/tensor keeps its own `sum` and `mean`.
+- **Over a frame's columns:** std/frame gains the aggregates `std`,
+  `var`, `median` and `quantile(q)` beside `sum` and `mean`, computed
+  by `stats` over the column's values. A frame's nulls are skipped, as
+  Polars skips them.
+- **A NaN propagates** over a slice or a tensor: the mean of a slice
+  with a NaN is NaN, as in NumPy. `nan_mean` and the other `nan_`
+  forms skip them, as NumPy's `nanmean` does.
+- **Numerically stable**, with no promise of exact bits: Welford's
+  variance, Neumaier's sum and the one-pass covariance agree with a
+  two-pass computation in long double to a bound that step 4 writes
+  down. They are tested against NumPy's results, whose own sums are
+  pairwise, so the bound is a few ulps of the sum's magnitude, not
+  zero.
+
+## Errors
+
+- **A special function outside its domain returns what C's `<math.h>`
+  returns,** and does not panic or fail: `gamma(-2.0)` is NaN,
+  `gamma(0.0)` is +∞ with the sign of the zero, `lgamma` at a pole is
+  +∞, and `erfinv(1.0)` is +∞. These are total functions over the
+  floats, as `math.log` is, so that a tensor can be mapped through one
+  without a `Result` per element.
+- **A distribution's parameters** are checked once, when it is made,
+  and are a `Result`.
+- **A method's argument outside the support** has the value the
+  definition gives: `pdf` of a negative number under a gamma is 0, and
+  `cdf` is 0 or 1. `quantile(p)` for p outside [0, 1] is NaN, as in
+  SciPy.
+- **A statistic of an empty slice** is NaN, as NumPy's is with a
+  warning. A `ddof` at least the length is NaN too.
+
+## Alternatives not taken
+
+- **Binding Cephes, Boost or GSL.** The algorithms are taken, the
+  libraries are not. A binding would need the library on every target,
+  none of the freestanding ones has one, and GSL is GPL. Cephes's
+  algorithms are short and old enough to translate once and test.
+- **One package, `std/math`,** for all of it. math is what `<math.h>`
+  is, a page a reader holds in their head; the special functions are a
+  second page with sources and accuracy tables of their own.
+- **Errors as `Result`** from each special function, Boost's
+  `throw_on_error` policy. A domain error is a NaN in every other
+  language and in IEEE 754, and a `Result` per element of a tensor
+  costs more than the function.
+- **Distributions as a type parameter** of the statistics, or as an
+  enum of every kind. An enum makes every method a `match` over all of
+  them, and a new distribution a change to each. An interface over
+  structs is what Julia and statrs settled on.
+- **NumPy's streams.** Matching NumPy's samples bit for bit would mean
+  PCG64 and NumPy's exact algorithms in std/math/random, for a test
+  that statistics do better.
+
+## How it would be built
+
+Each step stands alone, with its own test, and is one pull request:
+
+1. **This sketch.** `docs/special.md`.
+
+   *Done.* This page.
+2. **Special functions.** `std/math/special`: the table above. Tests:
+   each function against mpmath at 50 digits, at many points across
+   its domain (grids, random points on a log scale, and the hard
+   regions), with the reference data made by a checked-in script,
+   scripts/special_vectors.py, which names its mpmath version. The
+   largest error of each, in ulps, is written in this page. Its test
+   holds it there. Under both backends.
+3. **Distributions.** `std/stats`'s ten distributions and the two
+   interfaces. Tests against SciPy's `scipy.stats` at many points
+   (pdf or pmf, cdf, sf and quantile, by a checked-in script naming
+   SciPy's version), each within a bound in ulps written in this page.
+   The samples are tested by their moments and by a Kolmogorov–Smirnov
+   test against the cdf, at fixed seeds, so that a test does not fail
+   at random.
+4. **Statistics.** The functions over slices, their `_along` forms
+   over tensors and the aggregates of std/frame, against NumPy's
+   `mean`, `var`, `quantile` (each method), `corrcoef` and `histogram`,
+   with inputs built to break a naive algorithm: a large offset with a
+   small spread, and a million values.
+5. **The site.** The physics and data sections of for-you.html and
+   personas.html.
+
+## Open questions
+
+- **std's own `exp` and `log`.** With them, the special functions and
+  the distributions would give the same bits on every target, as
+  std/fft does. The cost is two functions within an ulp, a page each,
+  and they would serve `math` too.
+- **Real orders of the Bessel functions,** and complex arguments. AMOS
+  is the reference, and it is long. They wait for a user who needs
+  them.
+- **More distributions:** Cauchy, Weibull, F, the negative binomial,
+  the multivariate normal. Each is small once the incomplete functions
+  are in. The multivariate normal wants std/linalg's Cholesky.
+- **Units of measure.** A normal over metres has a pdf in 1/m. The
+  distributions are over plain `f64` until a form generic in units is
+  asked for, as `ode.solve_in` was.
+- **Weights,** as gonum's statistics take them, for a weighted mean,
+  variance and quantile.

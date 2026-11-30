@@ -865,6 +865,45 @@ a shape mismatch is in std/tensor.
    of a few densities and on the five-point Laplacian; under both
    backends.
 
+   *Done.* `std/linalg/sparse` has `builder[T](rows, cols)`, a `Coo`
+   with `push`, `len`, `shape`, `to_csr` and `to_csc`; `Csr` and `Csc`
+   with `shape`, `nnz`, `indptr`, `indices`, `values`, `get` (a binary
+   search in the row or column), `matvec`, `transpose`, `to_dense` and
+   the conversion to the other; `Csr`'s `matvec_into`, `matmul` and
+   `matmul_dense`; and `from_dense(t, drop)`. Where it differs from
+   the sketch above:
+   - **The element type is named**, `sparse.builder[f64](n, n)`, as
+     the builder has no element to infer it from.
+   - **The conversions are two stable counting sorts**, by the minor
+     index and then the major, so each row's repeats are next to each
+     other in the order they were pushed and are added in it. SciPy
+     adds them in the order its sort of each row leaves them, which
+     this does not promise to be; the test data's repeats are
+     integers, which add exactly in any order.
+   - **An exactly zero sum of a product is not stored**, as SciPy's
+     `csr_matmat` drops it; an explicit zero pushed into a `Coo` is
+     kept, as SciPy keeps it.
+   - **`Csc` has `matvec` too**, column by column. Each element of the
+     result adds its products in the order of the columns, as `Csr`'s
+     does, and the test holds it to SciPy's bits as well.
+
+   Tested by `scipy_test.dx`, which reads `testdata/scipy/scipy.txt`,
+   written by `testdata/scipy/make.py` with SciPy 1.16.3 and NumPy
+   2.3.5. Six cases: a 4 by 5 matrix by hand with unsorted triplets,
+   repeats, an explicit zero and an empty row and column; random
+   matrices of 40 by 30, 200 by 200 and 50 by 300, with integer
+   repeats among their triplets, at densities of 1 to 15 percent; the
+   five-point Laplacian of a 12 by 12 grid by itself; and a product
+   that cancels to an exact zero. Each case's CSR and CSC, from the
+   `Coo` and from each other, `matvec` on both, the product with a
+   sparse matrix and with a dense one of three columns, and the
+   transpose are SciPy's bit for bit. Reversing the order of
+   `matvec`'s sum makes the test fail. `sparse_test.dx` checks the
+   accessors, the dense conversions, `f32` elements and empty
+   matrices by hand. internal/checker's `sparseshape.dx` holds the
+   panic of a product of mismatched shapes. All of it passes under
+   both backends and `-effects`.
+
 7. **Solvers:** `sparse.lu` with AMD on `Aᵀ + A`, `solve` and
    `refactor`; `cg` and `gmres` over `Operator`, with `Jacobi` and
    `Ilu0`. Tested against SciPy: solutions within the tolerances on
