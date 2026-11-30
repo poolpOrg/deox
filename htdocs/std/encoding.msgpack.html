@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>encoding/msgpack · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package msgpack</h1>
+<p><code>import &quot;encoding/msgpack&quot;</code></p>
+<p>MessagePack (github.com/msgpack/msgpack/blob/master/spec.md): a Value
+for data of any shape, a decoder for bytes from anywhere, and an
+encoder that writes each value in its smallest form
+(docs/msgpack.md).</p>
+<pre><code>let v = msgpack.decode(data)?
+let name = v.get(&#34;name&#34;)?.as_str()
+let out = msgpack.encode(v)</code></pre>
+<p>Whatever the bytes, decode returns a Value or an Error and never
+panics, in time linear in their length. It does not recurse: the
+containers it has open are kept in a list. Nesting past max_depth is
+refused, because a Value is dropped, copied and encoded by recursion.
+Each length a header claims is checked against the bytes left before
+anything is allocated: a str, bin or ext against the bytes, an array
+or a map against them too, as each element takes a byte at least, so
+a header that claims four billion elements costs nothing.</p>
+<p>An integer is one Value whatever width it was written at, an Int when
+an i64 holds it and a Uint above that. A float keeps its width. A str
+is kept as its bytes, not checked for UTF-8: Go writes any string as
+a str, file names that are not UTF-8 among them. An extension this
+package does not know is kept as an Ext, and the timestamp, type -1,
+is a Timestamp in any of its three sizes.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#max_depth"><code>pub let max_depth: size = 128</code></a></li>
+<li><a href="#decode_prefix"><code>pub fn decode_prefix(data: bytes, from: size) -&gt; Result[(Value, size), Error]</code></a></li>
+<li><a href="#decode"><code>pub fn decode(data: bytes) -&gt; Result[Value, Error]</code></a></li>
+<li><a href="#encode"><code>pub fn encode(v: Value) -&gt; bytes</code></a></li>
+<li><a href="#Value"><code>pub enum Value { ... }</code></a>
+<ul>
+<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Option[Value]</code></a></li>
+<li><a href="#Value.at"><code>pub fn (v: Value) at(i: size) -&gt; borrow Option[Value]</code></a></li>
+<li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; size</code></a></li>
+<li><a href="#Value.as_int"><code>pub fn (v: Value) as_int() -&gt; Option[i64]</code></a></li>
+<li><a href="#Value.as_uint"><code>pub fn (v: Value) as_uint() -&gt; Option[u64]</code></a></li>
+<li><a href="#Value.as_float"><code>pub fn (v: Value) as_float() -&gt; Option[f64]</code></a></li>
+<li><a href="#Value.as_str"><code>pub fn (v: Value) as_str() -&gt; Option[string]</code></a></li>
+<li><a href="#Value.as_bin"><code>pub fn (v: Value) as_bin() -&gt; Option[bytes]</code></a></li>
+<li><a href="#Value.as_bool"><code>pub fn (v: Value) as_bool() -&gt; Option[bool]</code></a></li>
+<li><a href="#Value.is_nil"><code>pub fn (v: Value) is_nil() -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="max_depth"><a href="#max_depth">let max_depth</a></h3>
+<pre>pub let max_depth: size = 128</pre>
+<p>The deepest nesting of arrays and maps that decode accepts, the
+outermost counting as 1. Far more than data has, and shallow enough
+for the recursion that drops, copies and encodes a Value.</p>
+<h2>Functions</h2>
+<h3 id="decode_prefix"><a href="#decode_prefix">fn decode_prefix</a></h3>
+<pre>pub fn decode_prefix(data: bytes, from: size) -&gt; <a href="prelude.html#Result">Result</a>[(<a href="#Value">Value</a>, size), <a href="#Error">Error</a>]</pre>
+<p>The value at the start of data and the offset just past it: what a
+stream of values, one after another, is read with. Never panics.</p>
+<h3 id="decode"><a href="#decode">fn decode</a></h3>
+<pre>pub fn decode(data: bytes) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Value">Value</a>, <a href="#Error">Error</a>]</pre>
+<p>The value data holds: exactly one, with nothing after it. Never
+panics, whatever the bytes.</p>
+<h3 id="encode"><a href="#encode">fn encode</a></h3>
+<pre>pub fn encode(v: <a href="#Value">Value</a>) -&gt; bytes</pre>
+<p>The MessagePack bytes for v, each value in its smallest form: an
+integer in the narrowest width that holds it, a header in the
+shortest that holds its length. A map&#39;s pairs are written in order.
+It recurses once per level of nesting, which a decoded Value keeps
+within max_depth.</p>
+<h2>Types</h2>
+<h3 id="Value"><a href="#Value">enum Value</a></h3>
+<pre>pub enum Value {
+    /// nil.
+    Nil
+    /// true or false.
+    Bool(bool)
+    /// An integer an i64 holds, whatever width it was written at.
+    Int(i64)
+    /// An integer above an i64&#39;s range, 2^63 to 2^64 - 1.
+    Uint(u64)
+    /// A float 32.
+    Float32(f32)
+    /// A float 64.
+    Float64(f64)
+    /// The bytes of a str, not checked for UTF-8.
+    Str(string)
+    /// The bytes of a bin.
+    Bin(bytes)
+    /// The elements in order.
+    Array(<a href="prelude.html#List">List</a>[<a href="#Value">Value</a>])
+    /// The pairs in the order written, keys[i] with vals[i]. A key may
+    /// be of any type; get finds the first pair whose key is a Str.
+    Map(keys: <a href="prelude.html#List">List</a>[<a href="#Value">Value</a>], vals: <a href="prelude.html#List">List</a>[<a href="#Value">Value</a>])
+    /// An extension: its type, -128 to 127, and its data. Type -1 is
+    /// read as a Timestamp, so an Ext is never -1.
+    Ext(kind: i8, data: bytes)
+    /// The timestamp extension: seconds since 1970-01-01 UTC and the
+    /// nanoseconds after them, below 10^9.
+    Timestamp(seconds: i64, nanos: u32)
+}</pre>
+<p>One MessagePack value.</p>
+<h4 id="Value.get"><a href="#Value.get">fn (Value) get</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; borrow <a href="prelude.html#Option">Option</a>[<a href="#Value">Value</a>]</pre>
+<p>The value of the first pair of a Map whose key is the Str key, or
+None for anything else.</p>
+</div>
+<h4 id="Value.at"><a href="#Value.at">fn (Value) at</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) at(i: size) -&gt; borrow <a href="prelude.html#Option">Option</a>[<a href="#Value">Value</a>]</pre>
+<p>The element of an Array, or None for anything else.</p>
+</div>
+<h4 id="Value.len"><a href="#Value.len">fn (Value) len</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) len() -&gt; size</pre>
+<p>The number of elements or pairs; 0 for anything else.</p>
+</div>
+<h4 id="Value.as_int"><a href="#Value.as_int">fn (Value) as_int</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) as_int() -&gt; <a href="prelude.html#Option">Option</a>[i64]</pre>
+<p>The value of an Int; None for anything else, a Uint included.</p>
+</div>
+<h4 id="Value.as_uint"><a href="#Value.as_uint">fn (Value) as_uint</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) as_uint() -&gt; <a href="prelude.html#Option">Option</a>[u64]</pre>
+<p>The value of an Int that is not negative, or of a Uint; None for
+anything else.</p>
+</div>
+<h4 id="Value.as_float"><a href="#Value.as_float">fn (Value) as_float</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) as_float() -&gt; <a href="prelude.html#Option">Option</a>[f64]</pre>
+<p>The value of a float of either width, or of an Int an f64 holds
+exactly; None for anything else.</p>
+</div>
+<h4 id="Value.as_str"><a href="#Value.as_str">fn (Value) as_str</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) as_str() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<p>A copy of the bytes of a Str; None for anything else.</p>
+</div>
+<h4 id="Value.as_bin"><a href="#Value.as_bin">fn (Value) as_bin</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) as_bin() -&gt; <a href="prelude.html#Option">Option</a>[bytes]</pre>
+<p>A copy of the bytes of a Bin; None for anything else.</p>
+</div>
+<h4 id="Value.as_bool"><a href="#Value.as_bool">fn (Value) as_bool</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) as_bool() -&gt; <a href="prelude.html#Option">Option</a>[bool]</pre>
+<p>The value of a Bool; None for anything else.</p>
+</div>
+<h4 id="Value.is_nil"><a href="#Value.is_nil">fn (Value) is_nil</a></h4>
+<div class="method">
+<pre>pub fn (v: <a href="#Value">Value</a>) is_nil() -&gt; bool</pre>
+<p>Whether the value is Nil.</p>
+</div>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// What was wrong, at the byte offset where it was noticed.
+    Malformed(at: size, msg: string)
+    /// An array or a map at that offset would be nested deeper than
+    /// limit.
+    TooDeep(at: size, limit: size)
+    /// The bytes are MessagePack, and not of the type decode wants: the
+    /// path of the member, &#34;file_info.size&#34;, and what is wrong.
+    Mismatch(path: string, msg: string)
+}</pre>
+<p>Why bytes are not MessagePack, or not the type decode was asked for.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line: &#34;msgpack: at byte 17: MSG&#34;.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

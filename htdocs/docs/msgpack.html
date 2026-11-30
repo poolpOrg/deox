@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>msgpack.md</b></nav>
 <main>
 <h1 id="messagepack-a-design-sketch"><a href="#messagepack-a-design-sketch">MessagePack: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. None of "How it would be built" is
-done. It says what <code>std/encoding/msgpack</code> reads and writes, how its
+<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and step 2's <em>Done</em> paragraph says what was built and
+how it is tested; the rest is not implemented. It says what <code>std/encoding/msgpack</code> reads and writes, how its
 Value is shaped, how a struct's fields map to a map's keys as Go's
 libraries map them, and what bounds decoding untrusted bytes, before
 any of it is written.</p>
@@ -229,9 +230,36 @@ the bytes themselves.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <ol>
 <li><strong>The sketch:</strong> this document.</li>
-<li><strong>The dynamic codec:</strong> <code>std/encoding/msgpack</code> with the Value,
+<li>
+<p><strong>The dynamic codec:</strong> <code>std/encoding/msgpack</code> with the Value,
 <code>decode</code>, <code>decode_prefix</code> and <code>encode</code>, the limits above, and the
-specification's examples.</li>
+specification's examples.</p>
+<p><em>Done.</em> <code>std/encoding/msgpack</code> has the Value, its <code>get</code>, <code>at</code>,
+<code>len</code>, <code>is_nil</code> and <code>as_</code> methods (<code>as_uint</code> besides those above),
+<code>decode</code>, <code>decode_prefix(data, from)</code> and <code>encode</code>. Where it
+differs from the sketch above:</p>
+<ul>
+<li>A Map is <code>Map(keys, vals)</code>, two lists of one length, not a list
+of pairs, so that <code>get</code> can lend the value it finds.</li>
+<li><code>decode_prefix</code> returns the offset past the value, not the rest
+of the bytes, so a stream is read with no copy.</li>
+<li>The Error has <code>Malformed(at, msg)</code>, <code>TooDeep(at, limit)</code> and, for
+step 3, <code>Mismatch(path, msg)</code>.</li>
+</ul>
+<p><code>msgpack_test.dx</code> decodes and re-encodes every format family at its
+boundaries: integers at each width's edges (127/128, 255/256,
+65535/65536, 2^32, 2^63, and -32/-33 to -2^63), strs, bins and
+arrays at 31/32, 15/16, 255/256 and 65535/65536 bytes, fixext and
+ext, and the timestamp in its three sizes. It checks that a value
+written wider than needed reads the same and is written back at the
+smallest width. It checks the refusals: each truncation, 0xc1, a
+timestamp with 10^9 nanoseconds or more, trailing bytes, and
+headers that claim four billion elements or bytes, refused before
+any allocation. It also checks the depth limit, a stream read with
+<code>decode_prefix</code>, and a Value of every kind that encodes and decodes
+back to the same bytes. A fuzz target checks that <code>decode</code> never
+panics. The round-trip target is step 4's.</p>
+</li>
 <li><strong>The typed codec:</strong> <code>encode[T]</code>, <code>encode_to[T]</code>, <code>decode[T]</code> and
 <code>from_value[T]</code> over <code>fields[T]</code> and <code>@tag("msgpack", ...)</code>, with
 omitempty, absent keys as zero values, <code>time.Date</code> as the
