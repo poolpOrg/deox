@@ -1,0 +1,128 @@
+// Dormand–Prince 5(4), as SciPy's RK45 has it: the tableau, the error
+// weights, the dense output of order 4, and the step size control of
+// a safety factor 0.9 and factors between 0.2 and 10.
+
+import "math"
+
+let one: size = 1
+let four: size = 4
+let six: size = 6
+let seven: size = 7
+
+let rk_c = [0.0, 0.2, 0.3, 0.8, 8.0 / 9.0, 1.0]
+
+// The rows of A below the diagonal, row s holding s entries.
+let rk_a = [
+    0.2,
+    3.0 / 40.0, 9.0 / 40.0,
+    44.0 / 45.0, -56.0 / 15.0, 32.0 / 9.0,
+    19372.0 / 6561.0, -25360.0 / 2187.0, 64448.0 / 6561.0, -212.0 / 729.0,
+    9017.0 / 3168.0, -355.0 / 33.0, 46732.0 / 5247.0, 49.0 / 176.0, -5103.0 / 18656.0,
+]
+
+let rk_b = [35.0 / 384.0, 0.0, 500.0 / 1113.0, 125.0 / 192.0, -2187.0 / 6784.0, 11.0 / 84.0]
+
+let rk_e = [
+    -71.0 / 57600.0,
+    0.0,
+    71.0 / 16695.0,
+    -71.0 / 1920.0,
+    17253.0 / 339200.0,
+    -22.0 / 525.0,
+    1.0 / 40.0,
+]
+
+// The dense output's 7 by 4 matrix, row by row.
+let rk_p = [
+    1.0, -8048581381.0 / 2820520608.0,   8663915743.0 / 2820520608.0,     -12715105075.0 / 11282082432.0,
+    0.0, 0.0,                            0.0,                             0.0,
+    0.0, 131558114200.0 / 32700410799.0, -68118460800.0 / 10900136933.0,  87487479700.0 / 32700410799.0,
+    0.0, -1754552775.0 / 470086768.0,    14199869525.0 / 1410260304.0,    -10690763975.0 / 1880347072.0,
+    0.0, 127303824393.0 / 49829197408.0, -318862633887.0 / 49829197408.0, 701980252875.0 / 199316789632.0,
+    0.0, -282668133.0 / 205662961.0,     2019193451.0 / 616988883.0,      -1453857185.0 / 822651844.0,
+    0.0, 40617522.0 / 29380423.0,        -110615467.0 / 29380423.0,       69997945.0 / 29380423.0,
+]
+
+// One try of a step of size h: the stages into c.k, the new state into
+// c.y_new, and f there into the last stage.
+fn rk_try(c: mut Core, f: fn(f64, []f64, mut []f64), h: f64) {
+    let n = c.n
+    for i in 0..n { c.k[i] = c.fy[i] }
+    let mut a: size = 0
+    for s in one..six {
+        for i in 0..n {
+            let mut dy = 0.0
+            for j in 0..s { dy = dy + c.k[j * n + i] * rk_a[a + j] }
+            c.tmp[i] = c.y[i] + dy * h
+        }
+        a += s
+        f(c.t + rk_c[s] * h, c.tmp[..], &c.k[s * n..(s + 1) * n])
+    }
+    for i in 0..n {
+        let mut dy = 0.0
+        for j in 0..six { dy = dy + c.k[j * n + i] * rk_b[j] }
+        c.y_new[i] = c.y[i] + h * dy
+    }
+    f(c.t + h, c.y_new[..], &c.k[6 * n..7 * n])
+    c.stats.f_evals += 6
+}
+
+fn rk_step(c: mut Core, f: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+    let n = c.n
+    let min_step = 10.0 * spacing(c.t, c.dir)
+    let mut h_abs = c.h_abs
+    if h_abs > c.max_step { h_abs = c.max_step } else if h_abs < min_step { h_abs = min_step }
+    let mut rejected = false
+    let mut h = 0.0
+    let mut t_new = 0.0
+    loop {
+        if h_abs < min_step { return Err(Error.StepTooSmall(c.t, h_abs)) }
+        h = h_abs * c.dir
+        t_new = c.t + h
+        if c.dir * (t_new - c.t_bound) > 0.0 { t_new = c.t_bound }
+        h = t_new - c.t
+        h_abs = math.abs(h)
+        rk_try(&c, f, h)
+        if !finite(c.k[..]) { return Err(Error.NotFinite(c.t)) }
+        let mut s = 0.0
+        for i in 0..n {
+            let mut e = 0.0
+            for j in 0..seven { e = e + c.k[j * n + i] * rk_e[j] }
+            let y_big = if math.abs(c.y[i]) > math.abs(c.y_new[i]) { math.abs(c.y[i]) } else { math.abs(c.y_new[i]) }
+            let v = e * h / (c.atol[i] + y_big * c.rtol)
+            s = s + v * v
+        }
+        let err = if n == 0 { 0.0 } else { math.sqrt(s / n as f64) }
+        if err < 1.0 {
+            let mut factor = if err == 0.0 { 10.0 } else { 0.9 * math.pow(err, -0.2) }
+            if factor > 10.0 { factor = 10.0 }
+            if rejected && factor > 1.0 { factor = 1.0 }
+            h_abs = h_abs * factor
+            break
+        }
+        let mut factor = 0.9 * math.pow(err, -0.2)
+        if factor < 0.2 { factor = 0.2 }
+        h_abs = h_abs * factor
+        rejected = true
+        c.stats.rejected += 1
+    }
+    // The interpolant of this step, Q = K^T P.
+    for i in 0..n {
+        for m in 0..four {
+            let mut acc = 0.0
+            for j in 0..seven { acc = acc + c.k[j * n + i] * rk_p[j * 4 + m] }
+            c.q[i * 4 + m] = acc
+        }
+    }
+    c.t_old = c.t
+    for i in 0..n {
+        c.y_old[i] = c.y[i]
+        c.y[i] = c.y_new[i]
+        c.fy[i] = c.k[6 * n + i]
+    }
+    c.t = t_new
+    c.h_abs = h_abs
+    c.stepped = true
+    c.stats.steps += 1
+    return Ok(())
+}

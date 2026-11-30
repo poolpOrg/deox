@@ -115,6 +115,7 @@ fn half() -&gt; Result[bool, Error] {
 <li>IEEE floats as written: no fused multiply-add unless you ask for <code>math.fma</code> (<a href="SPEC.html#43-arithmetic">SPEC §4.3</a>).</li>
 <li><code>Simd[f64, 4]</code> vectors, <code>f16</code>, and <code>m[i, j]</code> on your matrix type (<a href="docs/simd.html">docs/simd.md</a>, <a href="docs/f16.html">docs/f16.md</a>).</li>
 <li>Complex numbers and n-dimensional arrays (<a href="std/math.complex.html">math/complex</a>, <a href="std/tensor.html">tensor</a>).</li>
+<li>ODE solvers: RK4, adaptive Dormand–Prince and Radau IIA for stiff systems, the last two as SciPy's, and over units, a derivative in metres where metres per second are due refused when built (<a href="std/ode.html">ode</a>, <a href="docs/numerics.html">docs/numerics.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">unit m
 unit s
@@ -122,7 +123,7 @@ unit s
 fn speed(d: f64[m], t: f64[s]) -&gt; f64[m / s] {
     return d / t
 }</pre>
-  <p class="notfit"><b>Not yet:</b> plotting, an ODE solver or a linear algebra library of the BLAS kind; <code>std/tensor</code>'s kernels are its own loops.</p>
+  <p class="notfit"><b>Not yet:</b> plotting or a linear algebra library of the BLAS kind; <code>std/tensor</code>'s kernels are its own loops.</p>
   <p class="back"><a href="personas.html#games">The long version: game, physics and HPC →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 

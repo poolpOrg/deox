@@ -1,0 +1,597 @@
+// Ordinary differential equations: dy/dt = f(t, y) from an initial
+// value, by the classical RK4 with a fixed step, Dormand–Prince 5(4)
+// with an adaptive one, and Radau IIA of order 5 for stiff systems,
+// over f64 slices or over numbers with units (docs/numerics.md).
+//
+//   let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = -2.0 * y[0] }
+//   let sol = ode.solve(f, 0.0, 1.0, [1.0][..])?
+//   print(f"{sol.last()[0]}")                  // about exp(-2)
+//
+// The right-hand side writes its derivative into `dy` rather than
+// returning a list, so a step allocates nothing. The adaptive methods
+// follow SciPy's `RK45` and `Radau` (scipy.integrate.solve_ivp): the
+// same coefficients, step size control, error norm and first step, so
+// the same tolerances take about the same steps.
+
+import "math"
+
+/// The method of an adaptive solve.
+pub enum Method {
+    /// Dormand–Prince 5(4): explicit, six evaluations of f a step, a
+    /// fifth-order solution with a fourth-order error estimate. The
+    /// default, SciPy's `RK45`.
+    Dopri5
+    /// Radau IIA of order 5: implicit, for stiff systems, by a Newton
+    /// iteration on the Jacobian of f. SciPy's `Radau`.
+    Radau
+}
+
+/// Why a solve stopped before the end of its span.
+pub enum Error {
+    /// The step size fell below what an f64 can step from t: the
+    /// problem may be stiff, or singular at t.
+    StepTooSmall(t: f64, h: f64)
+    /// More steps than `Options.max_steps` were taken, reaching t.
+    TooManySteps(t: f64, n: int)
+    /// f wrote a NaN or an infinity at t.
+    NotFinite(t: f64)
+    /// The arguments are not a problem: a negative tolerance, an
+    /// `atol_each` of the wrong length, a `t_eval` outside the span.
+    BadInput(msg: string)
+}
+
+/// The error as a sentence.
+pub fn (e: Error) message() -> string {
+    match e {
+        Error.StepTooSmall(t, h) => return f"ode: at t = {t}: the step size fell to {h}, below what f64 can step from t; the problem may be stiff: try Method.Radau"
+        Error.TooManySteps(t, n) => return f"ode: at t = {t}: {n} steps taken, Options.max_steps; the problem may be stiff: try Method.Radau"
+        Error.NotFinite(t)       => return f"ode: at t = {t}: f wrote a NaN or an infinity"
+        Error.BadInput(msg)      => return f"ode: {msg}"
+    }
+}
+
+/// What a solve cost, as SciPy counts it.
+pub struct Stats {
+    /// Evaluations of f, those of a Jacobian by differences included.
+    pub f_evals: int
+    /// Evaluations of a Jacobian the program gave.
+    pub jac_evals: int
+    /// LU factorizations, a real and a complex one counted as two.
+    pub lu: int
+    /// Steps accepted.
+    pub steps: int
+    /// Steps tried and rejected.
+    pub rejected: int
+}
+
+/// How to solve: the method, the tolerances and the limits. Start from
+/// `options()` and change what differs.
+pub struct Options {
+    /// The method, `Method.Dopri5` by default.
+    pub method: Method
+    /// The relative tolerance, 1e-3 by default.
+    pub rtol: f64
+    /// The absolute tolerance of every component, 1e-6 by default.
+    pub atol: f64
+    /// One absolute tolerance per component, if not empty.
+    pub atol_each: List[f64]
+    /// The largest step, infinity by default.
+    pub max_step: f64
+    /// The most steps a solve takes, 100000 by default.
+    pub max_steps: int
+    /// The first step's size, chosen by Hairer's rule if 0.
+    pub first_step: f64
+    /// Keep each step's interpolant, for `Solution.at`.
+    pub dense: bool
+    /// The times to report the states at, in order, in place of each
+    /// step's; from the interpolants.
+    pub t_eval: List[f64]
+}
+
+/// The default options: Dormand–Prince, rtol 1e-3, atol 1e-6.
+pub fn options() -> Options {
+    return Options{
+        method: Method.Dopri5,
+        rtol: 1e-3,
+        atol: 1e-6,
+        atol_each: List[f64](),
+        max_step: math.inf(),
+        max_steps: 100000,
+        first_step: 0.0,
+        dense: false,
+        t_eval: List[f64](),
+    }
+}
+
+/// The options with Radau IIA as the method.
+pub fn (o: own Options) radau() -> Options {
+    let mut p = o
+    p.method = Method.Radau
+    return p
+}
+
+/// The options with these tolerances.
+pub fn (o: own Options) tol(rtol: f64, atol: f64) -> Options {
+    let mut p = o
+    p.rtol = rtol
+    p.atol = atol
+    return p
+}
+
+/// The options with the interpolants kept, for `Solution.at`.
+pub fn (o: own Options) dense_output() -> Options {
+    let mut p = o
+    p.dense = true
+    return p
+}
+
+/// The options with the states reported at these times.
+pub fn (o: own Options) at_times(ts: []f64) -> Options {
+    let mut p = o
+    p.t_eval.clear()
+    for t in ts { p.t_eval.push(t) }
+    return p
+}
+
+/// The options with this largest step.
+pub fn (o: own Options) with_max_step(h: f64) -> Options {
+    let mut p = o
+    p.max_step = h
+    return p
+}
+
+/// The result of a solve: the times and the states, the counts, and
+/// with `Options.dense` the interpolants.
+pub struct Solution {
+    n: size
+    ts: List[f64]
+    ys: List[f64]
+    /// What the solve cost.
+    pub stats: Stats
+    order: size
+    pieces: List[f64]
+}
+
+/// The number of times reported: t0 and each step, or `t_eval`'s.
+pub fn (s: Solution) len() -> size {
+    return s.ts.len()
+}
+
+/// The number of components of the state.
+pub fn (s: Solution) dim() -> size {
+    return s.n
+}
+
+/// The i-th time.
+pub fn (s: Solution) t(i: size) -> f64 {
+    return s.ts[i]
+}
+
+/// The state at the i-th time.
+pub fn (s: Solution) y(i: size) -> borrow []f64 {
+    return s.ys[i * s.n..(i + 1) * s.n]
+}
+
+/// The state at the last time.
+pub fn (s: Solution) last() -> borrow []f64 {
+    let i = s.ts.len() - 1
+    return s.ys[i * s.n..(i + 1) * s.n]
+}
+
+/// Writes the state at t, any time in the span, into out, from the
+/// interpolant of the step that holds t. It panics unless the solve
+/// kept them, `Options.dense`.
+pub fn (s: Solution) at(t: f64, out: mut []f64) {
+    assert(s.order > 0, "ode: Solution.at needs Options.dense")
+    piece_eval(s.pieces[..], s.n, s.order, t, &out)
+}
+
+// A piece is t_old, h, y_old (n) and q (n * order): the interpolant
+// y(t) = y_old + sum q[i][m] x**(m+1), times h for Dormand–Prince,
+// x = (t - t_old) / h.
+fn piece_len(n: size, order: size) -> size {
+    return 2 + n + n * order
+}
+
+fn piece_eval(pieces: []f64, n: size, order: size, t: f64, out: mut []f64) {
+    let w = piece_len(n, order)
+    let count = pieces.len() / w
+    assert(count > 0, "ode: Solution.at: no steps")
+    // The piece whose span holds t: the last whose t_old is at or before
+    // it, in the direction of the solve.
+    let dir = if pieces[1] >= 0.0 { 1.0 } else { -1.0 }
+    let mut lo: size = 0
+    let mut hi: size = count
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if dir * (t - pieces[mid * w]) >= 0.0 { lo = mid } else { hi = mid }
+    }
+    let base = lo * w
+    let t_old = pieces[base]
+    let h = pieces[base + 1]
+    let x = (t - t_old) / h
+    for i in 0..n {
+        let mut acc = 0.0
+        let mut p = 1.0
+        let q = base + 2 + n + i * order
+        for m in 0..order {
+            p = p * x
+            acc = acc + pieces[q + m] * p
+        }
+        if order == 4 { acc = h * acc }
+        out[i] = pieces[base + 2 + i] + acc
+    }
+}
+
+// The state of a solve between steps, for both methods.
+struct Core {
+    method: Method
+    n: size
+    t: f64
+    t_bound: f64
+    dir: f64
+    y: List[f64]
+    fy: List[f64]
+    h_abs: f64
+    rtol: f64
+    atol: List[f64]
+    max_step: f64
+    stats: Stats
+    t_old: f64
+    y_old: List[f64]
+    q: List[f64]
+    stepped: bool
+    // Dormand–Prince
+    k: List[f64]
+    y_new: List[f64]
+    tmp: List[f64]
+    // Radau
+    has_jac: bool
+    jac: List[f64]
+    current_jac: bool
+    have_lu: bool
+    lu_re: List[f64]
+    piv_re: List[size]
+    lu_c_re: List[f64]
+    lu_c_im: List[f64]
+    piv_c: List[size]
+    have_h_old: bool
+    h_abs_old: f64
+    have_err_old: bool
+    err_old: f64
+    newton_tol: f64
+    z: List[f64]
+    w: List[f64]
+    dw: List[f64]
+    ff: List[f64]
+    vre: List[f64]
+    vim: List[f64]
+    sc: List[f64]
+}
+
+fn core_new(method: Method, n: size) -> Core {
+    let k = if method == Method.Dopri5 { 7 * n } else { 0 }
+    let r = if method == Method.Radau { n } else { 0 }
+    return Core{
+        method: method, n: n, t: 0.0, t_bound: 0.0, dir: 1.0,
+        y: List[f64].filled(n, 0.0), fy: List[f64].filled(n, 0.0),
+        h_abs: 0.0, rtol: 0.0, atol: List[f64].filled(n, 0.0), max_step: 0.0,
+        stats: Stats{ f_evals: 0, jac_evals: 0, lu: 0, steps: 0, rejected: 0 },
+        t_old: 0.0, y_old: List[f64].filled(n, 0.0),
+        q: List[f64].filled(if method == Method.Dopri5 { 4 * n } else { 3 * n }, 0.0),
+        stepped: false,
+        k: List[f64].filled(k, 0.0), y_new: List[f64].filled(n, 0.0), tmp: List[f64].filled(n, 0.0),
+        has_jac: false, jac: List[f64].filled(r * r, 0.0), current_jac: false, have_lu: false,
+        lu_re: List[f64].filled(r * r, 0.0), piv_re: List[size].filled(r, 0),
+        lu_c_re: List[f64].filled(r * r, 0.0), lu_c_im: List[f64].filled(r * r, 0.0),
+        piv_c: List[size].filled(r, 0),
+        have_h_old: false, h_abs_old: 0.0, have_err_old: false, err_old: 0.0, newton_tol: 0.0,
+        z: List[f64].filled(3 * r, 0.0), w: List[f64].filled(3 * r, 0.0),
+        dw: List[f64].filled(3 * r, 0.0), ff: List[f64].filled(3 * r, 0.0),
+        vre: List[f64].filled(r, 0.0), vim: List[f64].filled(r, 0.0), sc: List[f64].filled(r, 0.0),
+    }
+}
+
+// The root mean square of v, SciPy's norm.
+fn rms(v: []f64) -> f64 {
+    if v.len() == 0 { return 0.0 }
+    let mut s = 0.0
+    for x in v { s = s + x * x }
+    return math.sqrt(s / v.len() as f64)
+}
+
+// The distance from t to the next f64 in the direction dir.
+fn spacing(t: f64, dir: f64) -> f64 {
+    if t == 0.0 { return f64.from_bits(1 as u64) }
+    let b = f64.to_bits(t)
+    let up = (t > 0.0) == (dir > 0.0)
+    let nb = if up { b + 1 } else { b - 1 }
+    return math.abs(f64.from_bits(nb) - t)
+}
+
+fn finite(v: []f64) -> bool {
+    for x in v {
+        if math.is_nan(x) || math.is_inf(x) { return false }
+    }
+    return true
+}
+
+fn check(t0: f64, t1: f64, y0: []f64, opts: Options) -> Result[(), Error] {
+    if opts.rtol < 0.0 || opts.atol < 0.0 { return Err(Error.BadInput("a tolerance is negative")) }
+    if opts.atol_each.len() != 0 && opts.atol_each.len() != y0.len() {
+        return Err(Error.BadInput(f"atol_each has {opts.atol_each.len()} tolerances for {y0.len()} components"))
+    }
+    if math.is_nan(t0) || math.is_nan(t1) { return Err(Error.BadInput("a time is NaN")) }
+    if !finite(y0) { return Err(Error.BadInput("y0 holds a NaN or an infinity")) }
+    let dir = if t1 >= t0 { 1.0 } else { -1.0 }
+    let mut prev = t0
+    for te in opts.t_eval {
+        if dir * (te - t0) < 0.0 || dir * (te - t1) > 0.0 {
+            return Err(Error.BadInput(f"t_eval holds {te}, outside [{t0}, {t1}]"))
+        }
+        if dir * (te - prev) < 0.0 { return Err(Error.BadInput("t_eval is not in the order of the solve")) }
+        prev = te
+    }
+    return Ok(())
+}
+
+// The first step, Hairer's rule as SciPy's select_initial_step has it.
+fn first_step(c: mut Core, f: fn(f64, []f64, mut []f64), order: f64) -> f64 {
+    let n = c.n
+    if n == 0 { return math.inf() }
+    let span = math.abs(c.t_bound - c.t)
+    if span == 0.0 { return 0.0 }
+    let mut d0 = 0.0
+    let mut d1 = 0.0
+    for i in 0..n {
+        let sc = c.atol[i] + math.abs(c.y[i]) * c.rtol
+        d0 = d0 + (c.y[i] / sc) * (c.y[i] / sc)
+        d1 = d1 + (c.fy[i] / sc) * (c.fy[i] / sc)
+    }
+    d0 = math.sqrt(d0 / n as f64)
+    d1 = math.sqrt(d1 / n as f64)
+    let mut h0 = if d0 < 1e-5 || d1 < 1e-5 { 1e-6 } else { 0.01 * d0 / d1 }
+    if h0 > span { h0 = span }
+    let mut y1 = List[f64].filled(n, 0.0)
+    for i in 0..n { y1[i] = c.y[i] + h0 * c.dir * c.fy[i] }
+    let mut f1 = List[f64].filled(n, 0.0)
+    f(c.t + h0 * c.dir, y1[..], &f1[..])
+    c.stats.f_evals += 1
+    let mut d2 = 0.0
+    for i in 0..n {
+        let sc = c.atol[i] + math.abs(c.y[i]) * c.rtol
+        let v = (f1[i] - c.fy[i]) / sc
+        d2 = d2 + v * v
+    }
+    d2 = math.sqrt(d2 / n as f64) / h0
+    let h1 = if d1 <= 1e-15 && d2 <= 1e-15 {
+        if h0 * 1e-3 > 1e-6 { h0 * 1e-3 } else { 1e-6 }
+    } else {
+        math.pow(0.01 / (if d1 > d2 { d1 } else { d2 }), 1.0 / (order + 1.0))
+    }
+    let mut h = 100.0 * h0
+    if h1 < h { h = h1 }
+    if span < h { h = span }
+    if c.max_step < h { h = c.max_step }
+    return h
+}
+
+fn core_start(
+    c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool,
+    t0: f64,     t1: f64,                      y0: []f64,                      opts: Options,
+) -> Result[(), Error] {
+    check(t0, t1, y0, opts)?
+    let n = c.n
+    c.t = t0
+    c.t_bound = t1
+    c.dir = if t1 >= t0 { 1.0 } else { -1.0 }
+    let eps = 2.220446049250313e-16
+    c.rtol = if opts.rtol < 100.0 * eps { 100.0 * eps } else { opts.rtol }
+    for i in 0..n {
+        c.y[i] = y0[i]
+        c.atol[i] = if opts.atol_each.len() == n { opts.atol_each[i] } else { opts.atol }
+    }
+    c.max_step = opts.max_step
+    f(c.t, c.y[..], &c.fy[..])
+    c.stats.f_evals += 1
+    if !finite(c.fy[..]) { return Err(Error.NotFinite(c.t)) }
+    if opts.first_step > 0.0 {
+        c.h_abs = opts.first_step
+    } else {
+        c.h_abs = first_step(&c, f, if c.method == Method.Dopri5 { 4.0 } else { 3.0 })
+    }
+    if c.method == Method.Radau {
+        radau_start(&c, f, jac, has_jac)
+    }
+    return Ok(())
+}
+
+fn core_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+    match c.method {
+        Method.Dopri5 => return rk_step(&c, f)
+        Method.Radau  => return radau_step(&c, f, jac)
+    }
+}
+
+// Appends the last step's interpolant.
+fn keep_piece(c: Core, pieces: mut List[f64]) {
+    let n = c.n
+    pieces.push(c.t_old)
+    pieces.push(c.t - c.t_old)
+    for i in 0..n { pieces.push(c.y_old[i]) }
+    for v in c.q { pieces.push(v) }
+}
+
+fn run(
+    f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool,
+    t0: f64, t1: f64, y0: []f64, opts: Options,
+) -> Result[Solution, Error] {
+    let n = y0.len()
+    let mut c = core_new(opts.method, n)
+    core_start(&c, f, jac, has_jac, t0, t1, y0, opts)?
+    let order: size = if opts.method == Method.Dopri5 { 4 } else { 3 }
+    let keep = opts.dense || opts.t_eval.len() > 0
+    let mut pieces = List[f64]()
+    let mut ts = List[f64]()
+    let mut ys = List[f64]()
+    let mut next: size = 0
+    let mut out = List[f64].filled(n, 0.0)
+    if opts.t_eval.len() == 0 {
+        ts.push(t0)
+        for v in y0 { ys.push(v) }
+    } else {
+        while next < opts.t_eval.len() && opts.t_eval[next] == t0 {
+            ts.push(t0)
+            for v in y0 { ys.push(v) }
+            next += 1
+        }
+    }
+    while c.dir * (c.t - c.t_bound) < 0.0 {
+        if c.stats.steps >= opts.max_steps { return Err(Error.TooManySteps(c.t, c.stats.steps)) }
+        core_step(&c, f, jac)?
+        if keep { keep_piece(c, &pieces) }
+        if opts.t_eval.len() == 0 {
+            ts.push(c.t)
+            for v in c.y { ys.push(v) }
+        } else {
+            let w = piece_len(n, order)
+            let one = pieces[pieces.len() - w..]
+            while next < opts.t_eval.len() && c.dir * (opts.t_eval[next] - c.t) <= 0.0 {
+                piece_eval(one, n, order, opts.t_eval[next], &out[..])
+                ts.push(opts.t_eval[next])
+                for v in out { ys.push(v) }
+                next += 1
+            }
+        }
+    }
+    if !opts.dense { pieces.clear() }
+    return Ok(Solution{ n: n, ts: ts, ys: ys, stats: c.stats, order: if opts.dense { order } else { 0 }, pieces: pieces })
+}
+
+fn no_jac(t: f64, y: []f64, j: mut []f64) {
+    panic("ode: no Jacobian")
+}
+
+/// Solves dy/dt = f(t, y) from y(t0) = y0 to t1, which may be before
+/// t0. f writes the derivative at (t, y) into its third argument. With
+/// Radau the Jacobian is formed by differences of f; `solve_jac` takes
+/// it from the program.
+///
+/// Example:
+///     let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = y[1]; dy[1] = 0.0 - y[0] }
+///     let sol = ode.solve(f, 0.0, math.pi, [0.0, 1.0][..], ode.options().tol(1e-9, 1e-12)) or panic("solve")
+///     assert(math.abs(sol.last()[0]) < 1e-8, "sin(pi) is 0")
+pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -> Result[Solution, Error] {
+    return run(f, no_jac, false, t0, t1, y0, opts)
+}
+
+/// As `solve`, with the Jacobian of f for Radau: jac writes df[i]/dy[j]
+/// at (t, y) into its third argument, row by row, n * n numbers.
+/// Dormand–Prince does not call it.
+pub fn solve_jac(
+    f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64,
+    opts: Options = options(),
+) -> Result[Solution, Error] {
+    return run(f, jac, true, t0, t1, y0, opts)
+}
+
+/// n steps of the classical fourth-order Runge–Kutta method of size h
+/// from y(t0) = y0, with no error control: the n + 1 states, n of
+/// y0's length each, y0 first.
+pub fn rk4(f: fn(f64, []f64, mut []f64), t0: f64, y0: []f64, h: f64, n: int) -> List[f64] {
+    let m = y0.len()
+    let mut out = List[f64].with_capacity(m * (n as size + 1))
+    let mut y = List[f64].filled(m, 0.0)
+    for i in 0..m {
+        y[i] = y0[i]
+        out.push(y0[i])
+    }
+    let mut k1 = List[f64].filled(m, 0.0)
+    let mut k2 = List[f64].filled(m, 0.0)
+    let mut k3 = List[f64].filled(m, 0.0)
+    let mut k4 = List[f64].filled(m, 0.0)
+    let mut tmp = List[f64].filled(m, 0.0)
+    let mut t = t0
+    for s in 0..n {
+        f(t, y[..], &k1[..])
+        for i in 0..m { tmp[i] = y[i] + 0.5 * h * k1[i] }
+        f(t + 0.5 * h, tmp[..], &k2[..])
+        for i in 0..m { tmp[i] = y[i] + 0.5 * h * k2[i] }
+        f(t + 0.5 * h, tmp[..], &k3[..])
+        for i in 0..m { tmp[i] = y[i] + h * k3[i] }
+        f(t + h, tmp[..], &k4[..])
+        for i in 0..m {
+            y[i] = y[i] + h / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i])
+            out.push(y[i])
+        }
+        t = t0 + (s + 1) as f64 * h
+    }
+    return out
+}
+
+/// A solve taken one step at a time, for a loop that does something
+/// between steps. f is passed to each step, not kept.
+pub struct Stepper {
+    c: Core
+}
+
+/// A stepper from y(t0) = y0 towards t1. f is called once for the
+/// derivative at t0 and once more to choose the first step, and with
+/// Radau n times more for the Jacobian by differences.
+pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -> Result[Stepper, Error] {
+    let mut c = core_new(opts.method, y0.len())
+    core_start(&c, f, no_jac, false, t0, t1, y0, opts)?
+    return Ok(Stepper{ c: c })
+}
+
+/// As `stepper`, with the Jacobian of f for Radau.
+pub fn stepper_jac(
+    f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64,
+    opts: Options = options(),
+) -> Result[Stepper, Error] {
+    let mut c = core_new(opts.method, y0.len())
+    core_start(&c, f, jac, true, t0, t1, y0, opts)?
+    return Ok(Stepper{ c: c })
+}
+
+/// The time reached.
+pub fn (s: Stepper) t() -> f64 {
+    return s.c.t
+}
+
+/// The state at the time reached.
+pub fn (s: Stepper) y() -> borrow []f64 {
+    return s.c.y[..]
+}
+
+/// Whether the stepper has reached the end of its span.
+pub fn (s: Stepper) done() -> bool {
+    return s.c.dir * (s.c.t - s.c.t_bound) >= 0.0
+}
+
+/// What the steps so far cost.
+pub fn (s: Stepper) stats() -> Stats {
+    return s.c.stats
+}
+
+/// Takes one step with f, the f the stepper was made with. With a
+/// Jacobian, pass the same one to `step_jac`.
+pub fn (s: mut Stepper) step(f: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+    if s.done() { return Ok(()) }
+    return core_step(&s.c, f, no_jac)
+}
+
+/// Takes one step with f and its Jacobian.
+pub fn (s: mut Stepper) step_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+    if s.done() { return Ok(()) }
+    return core_step(&s.c, f, jac)
+}
+
+/// Writes the state at t, within the last step, into out, from that
+/// step's interpolant.
+pub fn (s: Stepper) at(t: f64, out: mut []f64) {
+    assert(s.c.stepped, "ode: Stepper.at before a step")
+    let mut piece = List[f64]()
+    keep_piece(s.c, &piece)
+    piece_eval(piece[..], s.c.n, if s.c.method == Method.Dopri5 { 4 } else { 3 }, t, &out)
+}
