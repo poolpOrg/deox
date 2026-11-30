@@ -50,10 +50,12 @@ let plaintext = aesgcm.open(key, nonce, sealed, header)?
 let c = aesgcm.new(key)?                    // many messages under one key
 let sealed = c.seal(nonce, plaintext, header)?</code></pre>
 <p><code>seal</code> returns the ciphertext followed by a 16-byte tag. <code>open</code>
-checks the tag before it decrypts anything, and returns either the
-plaintext or an error: when the key, the nonce, the ciphertext, the
-tag or the associated data is not what <code>seal</code> had, the error is
-<code>Authentication</code> and no plaintext is returned. The errors are those
+returns either the plaintext or an error: when the key, the nonce,
+the ciphertext, the tag or the associated data is not what <code>seal</code>
+had, the error is <code>Authentication</code> and no plaintext is returned. On
+the processor&#39;s instructions it decrypts as it hashes, in one pass,
+into a result that it drops when the tag is wrong; elsewhere it
+checks the tag before it decrypts anything. The errors are those
 of the <code>aead</code> package, and <code>algorithm()</code> and <code>algorithm128()</code> give
 the cipher as a value of its common shape.</p>
 <p>The nonce is the one thing to get right, and AES-GCM is unforgiving
