@@ -318,7 +318,16 @@ uint64_t dx_cpu_probe(void) {
 				}
 			}
 		}
-		if (!known) fprintf(stderr, "deox: DEOX_CPU: \"%.*s\" is not -aes, -clmul, -sha1, -sha2, -sha512, -sha3 or none; it is ignored\n", (int)n, p);
+		if (!known) {
+			/* The names from the table, so that the message lists
+			 * every one the table has. */
+			char names[256];
+			size_t at = 0;
+			for (size_t i = 0; i < sizeof dx_cpu_names / sizeof dx_cpu_names[0] && at < sizeof names; i++)
+				at += (size_t)snprintf(names + at, sizeof names - at, "-%s, ", dx_cpu_names[i].name);
+			if (at >= 2 && at < sizeof names) names[at - 2] = '\0';
+			fprintf(stderr, "deox: DEOX_CPU: \"%.*s\" is not %s or none; it is ignored\n", (int)n, p, names);
+		}
 		p += n;
 		if (*p == ',') p++;
 	}

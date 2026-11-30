@@ -2201,8 +2201,9 @@ func (g *Gen) signatureC(inst *fnInst) string {
 var leafSink func(name string, need int)
 
 // inlineAttrC spells @inline and @cold for the C compiler (SYNTAX §16).
-// @inline is always_inline, which also holds without optimisation; a
-// function that reaches itself cannot be inlined into itself, and
+// @inline is always_inline where the C compiler optimises (DX_INLINE,
+// deox.h) and the hint alone at -O0, where inlining would sum every
+// call's locals into the caller's frame; a function that reaches itself cannot be inlined into itself, and
 // there the attribute is the hint `inline` only. @cold keeps the
 // function out of line and out of the way of the hot code; @noinline
 // only keeps it out of line.
@@ -2222,7 +2223,7 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 	case fnAttr(inst.fn, "inline") && g.recursive(inst.fn):
 		return "inline "
 	case fnAttr(inst.fn, "inline"):
-		return "inline __attribute__((always_inline)) "
+		return "DX_INLINE "
 	case fnAttr(inst.fn, "cold"):
 		return "__attribute__((cold, noinline)) "
 	case fnAttr(inst.fn, "noinline"):
