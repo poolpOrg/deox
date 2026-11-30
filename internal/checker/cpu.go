@@ -81,8 +81,8 @@ var cpuImmediates = map[string]cpuImmediate{
 
 // fileOneArch is the architecture the file f builds for, when it builds
 // for one alone: by its name's suffix, or by @build conditions that no
-// other architecture meets.
-func fileOneArch(f *ast.File, t target.Target) string {
+// other architecture meets, with the same -with names.
+func fileOneArch(f *ast.File, t target.Target, with []string) string {
 	t = t.Resolve()
 	base := strings.TrimSuffix(strings.TrimSuffix(fileBase(f.Name), ".dx"), "_test")
 	parts := strings.Split(base, "_")
@@ -106,7 +106,7 @@ func fileOneArch(f *ast.File, t target.Target) string {
 		other.Arch = arch
 		all := true
 		for _, e := range conds {
-			ok, err := EvalBuild(other, e)
+			ok, err := EvalBuild(other, with, e)
 			all = all && ok && err == nil
 		}
 		if all {
@@ -172,7 +172,7 @@ func (c *Checker) checkCpuAttr(f *ast.File, d *ast.FuncDecl, fo *types.Func) {
 		}
 		mask |= bit
 	}
-	if fileOneArch(f, c.cfg.Target) == "" {
+	if fileOneArch(f, c.cfg.Target, c.cfg.With) == "" {
 		file := strings.TrimSuffix(fileBase(f.Name), ".dx")
 		c.errorf(a.At, "@cpu(%s) is for one architecture, and %s.dx builds for every one: move %s to %s_amd64.dx or %s_arm64.dx, or add @build(arch == %q)", cpuArgs(a), file, d.Name, file, file, arch)
 		ok = false

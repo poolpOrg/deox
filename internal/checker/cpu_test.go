@@ -99,7 +99,7 @@ func TestFileOneArch(t *testing.T) {
 		if f == nil {
 			t.Fatalf("%s: %v", c.src, err)
 		}
-		if got := fileOneArch(f, tg); got != c.want {
+		if got := fileOneArch(f, tg, nil); got != c.want {
 			t.Errorf("%s %q: %q, want %q", c.name, c.src, got, c.want)
 		}
 	}

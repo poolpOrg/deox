@@ -277,7 +277,7 @@ func buildSelected(t platform.Target, f *ast.File) bool {
 		if a.Name != "build" || len(a.Args) != 1 {
 			continue
 		}
-		if ok, err := checker.EvalBuild(t, a.Args[0]); err == nil && !ok {
+		if ok, err := checker.EvalBuild(t, nil, a.Args[0]); err == nil && !ok {
 			return false
 		}
 	}

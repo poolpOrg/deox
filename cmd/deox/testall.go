@@ -124,6 +124,9 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 	}
 	defer os.RemoveAll(tmp)
 	args := []string{"test", "-backend=" + backend}
+	if len(withNames) > 0 {
+		args = append(args, "-with", strings.Join(withNames, ","))
+	}
 	if tgt.IsWasm() {
 		args = append(args, "-target", tgt.String())
 	}

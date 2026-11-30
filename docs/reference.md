@@ -239,7 +239,7 @@ register layouts), `@section("name")`, `@export("name")`, `@arena`,
 `@kernel` (a function a device runs, docs/gpu.md),
 `@trap` (an operator's method that returns a `Result`: the operator panics on `Err`, SPEC §3.1),
 `@steps(n)` (a `const`'s budget of evaluation), and
-`@build(os == "linux")` at the top of a file. SYNTAX §16.
+`@build(os == "linux")` at the top of a file, and `@build(with("blas"))` for a build run with `-with blas` (SPEC §8.5). SYNTAX §16.
 
 ## 2. Types and ownership
 

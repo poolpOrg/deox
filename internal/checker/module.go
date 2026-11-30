@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -722,7 +723,7 @@ func (c *Checker) buildSelected(f *ast.File) bool {
 			c.errors = append(c.errors, &Error{File: f.Name, Pos: a.At, Msg: `@build takes one condition, as in @build(os == "linux" || arch == "arm64")`})
 			return true
 		}
-		ok, err := EvalBuild(t, a.Args[0])
+		ok, err := EvalBuild(t, c.cfg.With, a.Args[0])
 		if err != nil {
 			c.errors = append(c.errors, &Error{File: f.Name, Pos: err.Pos, Msg: err.Msg})
 			return true
@@ -732,31 +733,48 @@ func (c *Checker) buildSelected(f *ast.File) bool {
 	return keep
 }
 
-// EvalBuild evaluates a build condition for t: comparisons of `os` and
-// `arch` with string literals by == and !=, joined by &&, || and !, with
-// parentheses. A name that is not a known system or architecture is an
-// error, not false: a misspelt condition would otherwise drop its file
-// from every build without a word.
-func EvalBuild(t target.Target, e ast.Expr) (bool, *Error) {
+// EvalBuild evaluates a build condition for t and the names of the
+// build's -with flags: comparisons of `os` and `arch` with string
+// literals by == and !=, and `with("NAME")`, joined by &&, || and !,
+// with parentheses. A name that is not a known system or architecture
+// is an error, not false: a misspelt condition would otherwise drop its
+// file from every build without a word. A `with` name is the program's
+// to choose, so one no build gives is false; a misspelt one is found by
+// the build that lacks what it wanted.
+func EvalBuild(t target.Target, with []string, e ast.Expr) (bool, *Error) {
 	t = t.Resolve()
 	switch e := e.(type) {
 	case *ast.ParenExpr:
-		return EvalBuild(t, e.X)
+		return EvalBuild(t, with, e.X)
 	case *ast.UnaryExpr:
 		if e.Op == token.NOT {
-			v, err := EvalBuild(t, e.X)
+			v, err := EvalBuild(t, with, e.X)
 			return !v, err
+		}
+	case *ast.CallExpr:
+		if id, ok := e.Fun.(*ast.Ident); ok && id.Name == "with" && !e.As {
+			var lit *ast.BasicLit
+			if len(e.Args) == 1 && e.Args[0].Name == "" && !e.Args[0].Spread {
+				lit, _ = e.Args[0].Value.(*ast.BasicLit)
+			}
+			if lit == nil || (lit.Kind != token.STRING && lit.Kind != token.RAWSTRING) {
+				return false, &Error{Pos: e.At, Msg: `@build: with takes one name in a string, as in @build(with("blas"))`}
+			}
+			if !ValidWith(lit.Lit) {
+				return false, &Error{Pos: lit.At, Msg: fmt.Sprintf("@build: %q is not a name -with can give; a name is lowercase letters, digits, _ and -, starting with a letter", lit.Lit)}
+			}
+			return slices.Contains(with, lit.Lit), nil
 		}
 	case *ast.BinaryExpr:
 		switch e.Op {
 		case token.LAND, token.LOR:
 			// Both sides are evaluated: an error on the right must not
 			// depend on the target the left was true for.
-			x, err := EvalBuild(t, e.X)
+			x, err := EvalBuild(t, with, e.X)
 			if err != nil {
 				return false, err
 			}
-			y, err := EvalBuild(t, e.Y)
+			y, err := EvalBuild(t, with, e.Y)
 			if err != nil {
 				return false, err
 			}
@@ -794,7 +812,23 @@ func EvalBuild(t target.Target, e ast.Expr) (bool, *Error) {
 			return (have == val) == (e.Op == token.EQL), nil
 		}
 	}
-	return false, &Error{Pos: e.Pos(), Msg: `@build: not a build condition; write comparisons of os and arch with strings, joined by &&, || and !, as in @build(os == "linux" && arch != "amd64")`}
+	return false, &Error{Pos: e.Pos(), Msg: `@build: not a build condition; write comparisons of os and arch with strings, and with("NAME") for a -with flag, joined by &&, || and !, as in @build(os == "linux" && arch != "amd64")`}
+}
+
+// ValidWith reports whether name may be given to -with and asked for by
+// with(...): lowercase ASCII letters, digits, _ and -, starting with a
+// letter, so that it reads the same in a flag, a file and a cache key.
+func ValidWith(name string) bool {
+	if name == "" || name[0] < 'a' || name[0] > 'z' {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // buildOperands returns a and b when they are a name and a string.

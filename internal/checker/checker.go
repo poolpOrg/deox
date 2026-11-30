@@ -53,6 +53,9 @@ type Config struct {
 	// platform-suffixed files and decides the @build conditions (SPEC
 	// §8.5). The zero value is the host.
 	Target target.Target
+	// With are the names of the build's -with flags, which
+	// @build(with("NAME")) asks for (SPEC §8.5): none in a default build.
+	With []string
 	// IgnoreGrants leaves the allow lines of deox.mod unchecked, for a
 	// tool that reports what a build uses, as deox audit does.
 	IgnoreGrants bool

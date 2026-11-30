@@ -4513,6 +4513,20 @@ otherwise drop its file from every build without a word. The C library
 is not something a suffix or a condition can ask about; what differs by
 C library is the runtime's business, in C, where the preprocessor knows.
 
+A condition may also ask for a name the build was given: `with("blas")`
+holds in a build run with `-with blas` (§10), and joins the comparisons
+as they join each other, `@build(os == "linux" && with("blas"))`. A
+package then has a file for a build that asks for a library and one
+for a build that does not, `@build(with("blas"))` and
+`@build(!with("blas"))`, and every build of the program has the same
+choice for every package. A name is lowercase letters, digits, `_` and
+`-`, starting with a letter. Unlike a system's, a name no build gives
+is false and not an error: the names are the program's to choose, and a
+misspelt one is found by the build that lacks what it asked for. A
+default build gives no name, so what a program does without `-with` is
+what it does on every machine. std/linalg is the first package to ask
+(docs/numerics.md): `-with blas` builds it on BLAS and LAPACK.
+
 A test is a `@test` function with no parameters that returns nothing or
 a `Result[(), E]`; it fails by panicking or by returning an error. The
 error is printed whatever `E` is: a boxed `Error` or a type with
@@ -5564,7 +5578,12 @@ later steps.
   -target linux/arm64`, with `$DEOX_OS` and `$DEOX_ARCH` as the
   defaults and this machine as theirs. `check` and `emit` take the same
   flag; `test` runs what it builds and so refuses any target but this
-  machine. The target selects the platform files and decides the build
+  machine. `-with NAME`, or `-with A,B`, given once or more to `check`,
+  `emit`, `build`, `run` and `test`, makes `with("NAME")` hold in the
+  build conditions (§8.5); `deox test DIR/...` passes it to the test of
+  each package, and the cache of `deox run` keeps a file's executables
+  for different names apart. The language server and `deox doc` read a
+  package as a default build does, with no name. The target selects the platform files and decides the build
   conditions (§8.5), which is all the compiler proper needs of it: the
   generated C and IR are the same for every target apart from what those
   files say, since `size` and pointers are 64 bits on all of them, which

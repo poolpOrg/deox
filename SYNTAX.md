@@ -1315,6 +1315,7 @@ interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the in
 type Hook = @noblock extern "c" fn(*ffi.c_void)  // promised on a C function pointer type, for every function converted to it (§12)
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
+@build(with("blas"))                         // in a build run with -with blas (SPEC §8.5)
 ```
 
 `@inline` asks that the function's body replace each call of it: both
