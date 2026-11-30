@@ -1,0 +1,475 @@
+// Radau IIA of order 5, as Hairer and Wanner's RADAU5 and SciPy's
+// Radau have it: three stages, solved by a simplified Newton iteration
+// in which Hairer's transformation turns the 3n by 3n system into one
+// real n by n system and one complex one, each factored once and kept
+// while Newton converges; the error estimate, the step size predicted
+// from the last two errors, and the collocation polynomial as the
+// dense output.
+
+import "math"
+
+let s6 = 2.449489742783178
+
+let rd_c = [(4.0 - s6) / 10.0, (4.0 + s6) / 10.0, 1.0]
+
+let rd_e = [(-13.0 - 7.0 * s6) / 3.0, (-13.0 + 7.0 * s6) / 3.0, -1.0 / 3.0]
+
+// The eigenvalues of the inverse of Radau IIA's matrix: one real, and
+// a complex pair of which this is the one with a negative imaginary
+// part.
+let mu_re = 3.637834252744496
+let mu_c_re = 2.6810828736277523
+let mu_c_im = -3.050430199247411
+
+// T and its inverse, which make the inverse of Radau IIA's matrix block
+// diagonal, row by row.
+let rd_t = [
+    0.09443876248897524, -0.14125529502095421, 0.03002919410514742,
+    0.25021312296533332, 0.20412935229379994,  -0.38294211275726192,
+    1.0,                 1.0,                  0.0,
+]
+
+let rd_ti = [
+    4.17871859155190428,  0.32768282076106237,  0.52337644549944951,
+    -4.17871859155190428, -0.32768282076106237, 0.47662355450055044,
+    0.50287263494578682,  -2.57192694985560522, 0.59603920482822492,
+]
+
+// The collocation polynomial's coefficients, 3 by 3, row by row.
+let rd_p = [
+    13.0 / 3.0 + 7.0 * s6 / 3.0, -23.0 / 3.0 - 22.0 * s6 / 3.0, 10.0 / 3.0 + 5.0 * s6,
+    13.0 / 3.0 - 7.0 * s6 / 3.0, -23.0 / 3.0 + 22.0 * s6 / 3.0, 10.0 / 3.0 - 5.0 * s6,
+    1.0 / 3.0,                   -8.0 / 3.0,                    10.0 / 3.0,
+]
+
+let newton_maxiter = 6
+
+let three: size = 3
+
+// LU with partial pivoting, in place, row-major.
+fn lu_factor(a: mut []f64, piv: mut []size, n: size) {
+    for k in 0..n {
+        let mut p = k
+        let mut best = math.abs(a[k * n + k])
+        for i in k + 1..n {
+            let v = math.abs(a[i * n + k])
+            if v > best {
+                best = v
+                p = i
+            }
+        }
+        piv[k] = p
+        if p != k {
+            for j in 0..n {
+                let x = a[k * n + j]
+                a[k * n + j] = a[p * n + j]
+                a[p * n + j] = x
+            }
+        }
+        let d = a[k * n + k]
+        for i in k + 1..n {
+            let l = a[i * n + k] / d
+            a[i * n + k] = l
+            if l != 0.0 {
+                for j in k + 1..n { a[i * n + j] = a[i * n + j] - l * a[k * n + j] }
+            }
+        }
+    }
+}
+
+fn lu_solve(a: []f64, piv: []size, n: size, b: mut []f64) {
+    for k in 0..n {
+        let p = piv[k]
+        if p != k {
+            let x = b[k]
+            b[k] = b[p]
+            b[p] = x
+        }
+    }
+    for i in 0..n {
+        let mut s = b[i]
+        for j in 0..i { s = s - a[i * n + j] * b[j] }
+        b[i] = s
+    }
+    let mut i = n
+    while i > 0 {
+        i -= 1
+        let mut s = b[i]
+        for j in i + 1..n { s = s - a[i * n + j] * b[j] }
+        b[i] = s / a[i * n + i]
+    }
+}
+
+// (ar + i ai) / (br + i bi), by Smith's method.
+fn cdiv(ar: f64, ai: f64, br: f64, bi: f64) -> (f64, f64) {
+    if math.abs(br) >= math.abs(bi) {
+        let r = bi / br
+        let d = br + bi * r
+        return ((ar + ai * r) / d, (ai - ar * r) / d)
+    }
+    let r = br / bi
+    let d = br * r + bi
+    return ((ar * r + ai) / d, (ai * r - ar) / d)
+}
+
+// The complex LU, the real and imaginary parts apart, pivoting on
+// |re| + |im| as LAPACK's zgetrf does.
+fn clu_factor(re: mut []f64, im: mut []f64, piv: mut []size, n: size) {
+    for k in 0..n {
+        let mut p = k
+        let mut best = math.abs(re[k * n + k]) + math.abs(im[k * n + k])
+        for i in k + 1..n {
+            let v = math.abs(re[i * n + k]) + math.abs(im[i * n + k])
+            if v > best {
+                best = v
+                p = i
+            }
+        }
+        piv[k] = p
+        if p != k {
+            for j in 0..n {
+                let x = re[k * n + j]
+                re[k * n + j] = re[p * n + j]
+                re[p * n + j] = x
+                let y = im[k * n + j]
+                im[k * n + j] = im[p * n + j]
+                im[p * n + j] = y
+            }
+        }
+        let dr = re[k * n + k]
+        let di = im[k * n + k]
+        for i in k + 1..n {
+            let (lr, li) = cdiv(re[i * n + k], im[i * n + k], dr, di)
+            re[i * n + k] = lr
+            im[i * n + k] = li
+            if lr != 0.0 || li != 0.0 {
+                for j in k + 1..n {
+                    let ur = re[k * n + j]
+                    let ui = im[k * n + j]
+                    re[i * n + j] = re[i * n + j] - (lr * ur - li * ui)
+                    im[i * n + j] = im[i * n + j] - (lr * ui + li * ur)
+                }
+            }
+        }
+    }
+}
+
+fn clu_solve(re: []f64, im: []f64, piv: []size, n: size, br: mut []f64, bi: mut []f64) {
+    for k in 0..n {
+        let p = piv[k]
+        if p != k {
+            let x = br[k]
+            br[k] = br[p]
+            br[p] = x
+            let y = bi[k]
+            bi[k] = bi[p]
+            bi[p] = y
+        }
+    }
+    for i in 0..n {
+        let mut sr = br[i]
+        let mut si = bi[i]
+        for j in 0..i {
+            let ar = re[i * n + j]
+            let ai = im[i * n + j]
+            sr = sr - (ar * br[j] - ai * bi[j])
+            si = si - (ar * bi[j] + ai * br[j])
+        }
+        br[i] = sr
+        bi[i] = si
+    }
+    let mut i = n
+    while i > 0 {
+        i -= 1
+        let mut sr = br[i]
+        let mut si = bi[i]
+        for j in i + 1..n {
+            let ar = re[i * n + j]
+            let ai = im[i * n + j]
+            sr = sr - (ar * br[j] - ai * bi[j])
+            si = si - (ar * bi[j] + ai * br[j])
+        }
+        let (qr, qi) = cdiv(sr, si, re[i * n + i], im[i * n + i])
+        br[i] = qr
+        bi[i] = qi
+    }
+}
+
+// The Jacobian at (c.t, c.y): the program's, or forward differences of
+// f with Hairer's increments.
+fn jac_eval(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) {
+    let n = c.n
+    if c.has_jac {
+        jac(c.t, c.y[..], &c.jac[..])
+        c.stats.jac_evals += 1
+        return
+    }
+    let eps = 2.220446049250313e-16
+    for j in 0..n {
+        let yj = c.y[j]
+        let big = if math.abs(yj) > 1e-5 { math.abs(yj) } else { 1e-5 }
+        let delta = math.sqrt(eps * big)
+        c.y[j] = yj + delta
+        f(c.t, c.y[..], &c.vre[..])
+        c.y[j] = yj
+        for i in 0..n { c.jac[i * n + j] = (c.vre[i] - c.fy[i]) / delta }
+    }
+    c.stats.f_evals += n as int
+}
+
+fn radau_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool) {
+    c.has_jac = has_jac
+    let eps = 2.220446049250313e-16
+    let a = 10.0 * eps / c.rtol
+    let r = math.sqrt(c.rtol)
+    let b = if r < 0.03 { r } else { 0.03 }
+    c.newton_tol = if a > b { a } else { b }
+    jac_eval(&c, f, jac)
+    c.current_jac = true
+    c.have_lu = false
+}
+
+fn radau_lu(c: mut Core, h: f64) {
+    let n = c.n
+    let mr = mu_re / h
+    let cr = mu_c_re / h
+    let ci = mu_c_im / h
+    for i in 0..n {
+        for j in 0..n {
+            let d = if i == j { 1.0 } else { 0.0 }
+            c.lu_re[i * n + j] = mr * d - c.jac[i * n + j]
+            c.lu_c_re[i * n + j] = cr * d - c.jac[i * n + j]
+            c.lu_c_im[i * n + j] = ci * d
+        }
+    }
+    lu_factor(&c.lu_re[..], &c.piv_re[..], n)
+    clu_factor(&c.lu_c_re[..], &c.lu_c_im[..], &c.piv_c[..], n)
+    c.stats.lu += 2
+    c.have_lu = true
+}
+
+// Newton on the collocation system from c.z, with c.sc the scale:
+// whether it converged, the iterations, and the rate of convergence
+// (NaN before the second iteration).
+fn collocation(c: mut Core, f: fn(f64, []f64, mut []f64), h: f64) -> (bool, int, f64) {
+    let n = c.n
+    let t = c.t
+    let mr = mu_re / h
+    let cr = mu_c_re / h
+    let ci = mu_c_im / h
+    for r in 0..three {
+        for i in 0..n {
+            let mut s = 0.0
+            for j in 0..three { s = s + rd_ti[r * 3 + j] * c.z[j * n + i] }
+            c.w[r * n + i] = s
+        }
+    }
+    let mut old = 0.0
+    let mut have_old = false
+    let mut rate = 0.0 / 0.0
+    let mut k = 0
+    while k < newton_maxiter {
+        for s in 0..three {
+            for i in 0..n { c.tmp[i] = c.y[i] + c.z[s * n + i] }
+            f(t + h * rd_c[s], c.tmp[..], &c.ff[s * n..(s + 1) * n])
+        }
+        c.stats.f_evals += 3
+        if !finite(c.ff[..]) { return (false, k + 1, rate) }
+        for i in 0..n {
+            let f0 = c.ff[i]
+            let f1 = c.ff[n + i]
+            let f2 = c.ff[2 * n + i]
+            let w0 = c.w[i]
+            let w1 = c.w[n + i]
+            let w2 = c.w[2 * n + i]
+            c.dw[i] = f0 * rd_ti[0] + f1 * rd_ti[1] + f2 * rd_ti[2] - mr * w0
+            c.vre[i] = f0 * rd_ti[3] + f1 * rd_ti[4] + f2 * rd_ti[5] - (cr * w1 - ci * w2)
+            c.vim[i] = f0 * rd_ti[6] + f1 * rd_ti[7] + f2 * rd_ti[8] - (cr * w2 + ci * w1)
+        }
+        lu_solve(c.lu_re[..], c.piv_re[..], n, &c.dw[0..n])
+        clu_solve(c.lu_c_re[..], c.lu_c_im[..], c.piv_c[..], n, &c.vre[..], &c.vim[..])
+        let mut s = 0.0
+        for i in 0..n {
+            c.dw[n + i] = c.vre[i]
+            c.dw[2 * n + i] = c.vim[i]
+            for r in 0..three {
+                let v = c.dw[r * n + i] / c.sc[i]
+                s = s + v * v
+            }
+        }
+        let norm = if n == 0 { 0.0 } else { math.sqrt(s / (3 * n) as f64) }
+        let have_rate = have_old
+        if have_old { rate = norm / old }
+        if have_rate && (rate >= 1.0 || math.pow(rate, (newton_maxiter - k) as f64) / (1.0 - rate) * norm > c.newton_tol) {
+            return (false, k + 1, rate)
+        }
+        for v in 0..three * n { c.w[v] = c.w[v] + c.dw[v] }
+        for r in 0..three {
+            for i in 0..n {
+                let mut z = 0.0
+                for j in 0..three { z = z + rd_t[r * 3 + j] * c.w[j * n + i] }
+                c.z[r * n + i] = z
+            }
+        }
+        if norm == 0.0 || (have_rate && rate / (1.0 - rate) * norm < c.newton_tol) {
+            return (true, k + 1, rate)
+        }
+        old = norm
+        have_old = true
+        k += 1
+    }
+    return (false, newton_maxiter, rate)
+}
+
+fn predict_factor(h_abs: f64, h_abs_old: f64, have_h_old: bool, err: f64, err_old: f64, have_err_old: bool) -> f64 {
+    let mut mult = 1.0
+    if have_err_old && have_h_old && err != 0.0 {
+        mult = h_abs / h_abs_old * math.pow(err_old / err, 0.25)
+    }
+    if mult > 1.0 { mult = 1.0 }
+    return mult * math.pow(err, -0.25)
+}
+
+// The error estimate of a step into c.vim, from c.z, starting from f
+// at (t, y), c.fy, or after a rejection from f at the corrected point,
+// c.vre.
+fn radau_error(c: mut Core, h: f64, corrected: bool) {
+    let n = c.n
+    for i in 0..n {
+        let ze = (c.z[i] * rd_e[0] + c.z[n + i] * rd_e[1] + c.z[2 * n + i] * rd_e[2]) / h
+        let g = if corrected { c.vre[i] } else { c.fy[i] }
+        c.vim[i] = g + ze
+    }
+    lu_solve(c.lu_re[..], c.piv_re[..], n, &c.vim[..])
+}
+
+fn error_norm(c: Core, e: []f64) -> f64 {
+    let n = c.n
+    if n == 0 { return 0.0 }
+    let mut s = 0.0
+    for i in 0..n {
+        let y_big = if math.abs(c.y[i]) > math.abs(c.y_new[i]) { math.abs(c.y[i]) } else { math.abs(c.y_new[i]) }
+        let v = e[i] / (c.atol[i] + y_big * c.rtol)
+        s = s + v * v
+    }
+    return math.sqrt(s / n as f64)
+}
+
+fn radau_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+    let n = c.n
+    let t = c.t
+    let min_step = 10.0 * spacing(t, c.dir)
+    let mut h_abs = c.h_abs
+    let mut have_h_old = c.have_h_old
+    let mut h_abs_old = c.h_abs_old
+    let mut have_err_old = c.have_err_old
+    let mut err_old = c.err_old
+    if c.h_abs > c.max_step || c.h_abs < min_step {
+        h_abs = if c.h_abs > c.max_step { c.max_step } else { min_step }
+        have_h_old = false
+        have_err_old = false
+    }
+    let mut current_jac = c.current_jac
+    let mut rejected = false
+    let mut h = 0.0
+    let mut t_new = 0.0
+    let mut n_iter = 0
+    let mut rate = 0.0
+    let mut err = 0.0
+    let mut safety = 0.0
+    loop {
+        if h_abs < min_step { return Err(Error.StepTooSmall(t, h_abs)) }
+        h = h_abs * c.dir
+        t_new = t + h
+        if c.dir * (t_new - c.t_bound) > 0.0 { t_new = c.t_bound }
+        h = t_new - t
+        h_abs = math.abs(h)
+        // The first guess: the last step's polynomial, or zero.
+        for s in 0..three {
+            if c.stepped {
+                let x = (t + h * rd_c[s] - c.t_old) / (c.t - c.t_old)
+                for i in 0..n {
+                    let q = i * 3
+                    let v = c.y_old[i] + c.q[q] * x + c.q[q + 1] * x * x + c.q[q + 2] * x * x * x
+                    c.z[s * n + i] = v - c.y[i]
+                }
+            } else {
+                for i in 0..n { c.z[s * n + i] = 0.0 }
+            }
+        }
+        for i in 0..n { c.sc[i] = c.atol[i] + math.abs(c.y[i]) * c.rtol }
+        let mut converged = false
+        loop {
+            if !c.have_lu { radau_lu(&c, h) }
+            let (ok, it, r) = collocation(&c, f, h)
+            converged = ok
+            n_iter = it
+            rate = r
+            if converged || current_jac { break }
+            jac_eval(&c, f, jac)
+            current_jac = true
+            c.have_lu = false
+        }
+        if !converged {
+            h_abs = h_abs * 0.5
+            c.have_lu = false
+            c.stats.rejected += 1
+            continue
+        }
+        for i in 0..n { c.y_new[i] = c.y[i] + c.z[2 * n + i] }
+        radau_error(&c, h, false)
+        err = error_norm(c, c.vim[..])
+        safety = 0.9 * (2 * newton_maxiter + 1) as f64 / (2 * newton_maxiter + n_iter) as f64
+        if rejected && err > 1.0 {
+            for i in 0..n { c.tmp[i] = c.y[i] + c.vim[i] }
+            f(t, c.tmp[..], &c.vre[..])
+            c.stats.f_evals += 1
+            radau_error(&c, h, true)
+            err = error_norm(c, c.vim[..])
+        }
+        if err > 1.0 {
+            let factor = predict_factor(h_abs, h_abs_old, have_h_old, err, err_old, have_err_old)
+            let m = safety * factor
+            h_abs = h_abs * (if m > 0.2 { m } else { 0.2 })
+            c.have_lu = false
+            rejected = true
+            c.stats.rejected += 1
+            continue
+        }
+        break
+    }
+    let recompute_jac = n_iter > 2 && rate > 1e-3
+    let mut factor = safety * predict_factor(h_abs, h_abs_old, have_h_old, err, err_old, have_err_old)
+    if factor > 10.0 { factor = 10.0 }
+    if !recompute_jac && factor < 1.2 { factor = 1.0 } else { c.have_lu = false }
+    // The collocation polynomial of this step, Q = Z^T P.
+    for i in 0..n {
+        for m in 0..three {
+            c.q[i * 3 + m] = c.z[i] * rd_p[m] + c.z[n + i] * rd_p[3 + m] + c.z[2 * n + i] * rd_p[6 + m]
+        }
+    }
+    c.t_old = t
+    for i in 0..n {
+        c.y_old[i] = c.y[i]
+        c.y[i] = c.y_new[i]
+    }
+    c.t = t_new
+    f(c.t, c.y[..], &c.fy[..])
+    c.stats.f_evals += 1
+    if !finite(c.fy[..]) { return Err(Error.NotFinite(c.t)) }
+    if recompute_jac {
+        jac_eval(&c, f, jac)
+        current_jac = true
+    } else {
+        current_jac = false
+    }
+    c.h_abs_old = c.h_abs
+    c.have_h_old = true
+    c.err_old = err
+    c.have_err_old = true
+    c.h_abs = h_abs * factor
+    c.current_jac = current_jac
+    c.stepped = true
+    c.stats.steps += 1
+    return Ok(())
+}

@@ -741,11 +741,25 @@ func TestTestHonoursCFlags(t *testing.T) {
 // runtime.stack_remaining, and a task that is still parked, holding
 // memory, when the process ends. Before the runtime told the sanitizer
 // of its stacks these were reports of wild writes, stack overflows the
-// prologue check had not seen, and leaks.
+// prologue check had not seen, and leaks. Under either backend: the
+// LLVM backend's own code is instrumented as the C backend's is (#501).
 func TestSanitizerKnowsTheTaskStacks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the runtime under a sanitizer")
 	}
+	for _, b := range []string{"c", "llvm"} {
+		t.Run(b, func(t *testing.T) {
+			if b == "llvm" {
+				if _, err := exec.LookPath("clang"); err != nil {
+					t.Skip("no clang")
+				}
+			}
+			sanitizerKnowsTheTaskStacks(t, b)
+		})
+	}
+}
+
+func sanitizerKnowsTheTaskStacks(t *testing.T, backend string) {
 	dir, cache := t.TempDir(), t.TempDir()
 	std, err := filepath.Abs("../../std")
 	if err != nil {
@@ -753,7 +767,7 @@ func TestSanitizerKnowsTheTaskStacks(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "p.dx"), []byte("pub fn one() -> int { return 1 }\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "p_test.dx"), []byte(sanitizerTests), 0o644)
-	cmd := exec.Command(driver(t), "test", dir)
+	cmd := exec.Command(driver(t), "test", "-backend="+backend, dir)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address,undefined")
 	out, err := cmd.CombinedOutput()

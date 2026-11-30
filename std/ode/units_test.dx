@@ -1,0 +1,20 @@
+import "math"
+import si "units/si"
+
+// A spring: x'' = -(k/m) x as a state of one unit, metres, by giving
+// the velocity's time scale to the solve: x' = v and v' = -w**2 x with
+// v kept in metres by multiplying it by a reference second.
+@test fn units_one_unit() {
+    let w = 2.0 / (1.0 * si.s)
+    let ref_t = 1.0 * si.s
+    let spring = fn(t: f64[si.s], x: []f64[si.m], dx: mut []f64[si.m / si.s]) {
+        dx[0] = x[1] / ref_t
+        dx[1] = 0.0 - w * w * x[0] * ref_t
+    }
+    let opts = options_in[si.m, si.s](1e-12 * si.m).with_rtol(1e-10)
+    let sol = solve_in(spring, 0.0 * si.s, 1.0 * si.s, [1.0 * si.m, 0.0 * si.m][..], opts) or panic("solve")
+    let want = math.cos(2.0)
+    let got = sol.last()[0] as f64
+    assert(math.abs(got - want) < 1e-8, f"x(1 s) = {got} m, want {want}")
+    assert(sol.t(sol.len() - 1) as f64 == 1.0, "the last time is 1 s")
+}

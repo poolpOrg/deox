@@ -1,0 +1,150 @@
+// The solvers over numbers with units: a state of one unit U and a
+// time of unit T, whose derivative is then U / T. Units are erased, so
+// these functions have one instance whatever the units, which copies
+// the state in and the derivative out of plain lists around each call
+// of f and calls `solve`.
+
+import "math"
+
+/// How to solve with units: as `Options`, with the absolute tolerance
+/// in the state's unit and the times in the time's.
+pub struct OptionsIn[U: unit, T: unit] {
+    /// The method, `Method.Dopri5` by default.
+    pub method: Method
+    /// The relative tolerance, a plain number, 1e-3 by default.
+    pub rtol: f64
+    /// The absolute tolerance, in the state's unit.
+    pub atol: f64[U]
+    /// The largest step, infinity by default.
+    pub max_step: f64[T]
+    /// The most steps a solve takes, 100000 by default.
+    pub max_steps: int
+    /// Keep each step's interpolant, for `SolutionIn.at`.
+    pub dense: bool
+    /// The times to report the states at, in place of each step's.
+    pub t_eval: List[f64[T]]
+}
+
+/// The default options with this absolute tolerance, whose unit is the
+/// state's; the time's unit is written, `ode.options_in[si.m, si.s](1e-9 * si.m)`,
+/// or taken from where the options are passed.
+pub fn options_in[U: unit, T: unit](atol: f64[U]) -> OptionsIn[U, T] {
+    return OptionsIn[U, T]{
+        method: Method.Dopri5,
+        rtol: 1e-3,
+        atol: atol,
+        max_step: math.inf() as f64[T],
+        max_steps: 100000,
+        dense: false,
+        t_eval: List[f64[T]](),
+    }
+}
+
+/// The options with Radau IIA as the method.
+pub fn (o: own OptionsIn[U, T]) radau() -> OptionsIn[U, T] {
+    let mut p = o
+    p.method = Method.Radau
+    return p
+}
+
+/// The options with this relative tolerance.
+pub fn (o: own OptionsIn[U, T]) with_rtol(rtol: f64) -> OptionsIn[U, T] {
+    let mut p = o
+    p.rtol = rtol
+    return p
+}
+
+/// The options with the interpolants kept, for `SolutionIn.at`.
+pub fn (o: own OptionsIn[U, T]) dense_output() -> OptionsIn[U, T] {
+    let mut p = o
+    p.dense = true
+    return p
+}
+
+/// The result of a solve with units.
+pub struct SolutionIn[U: unit, T: unit] {
+    inner: Solution
+    ts: List[f64[T]]
+    ys: List[f64[U]]
+}
+
+/// The number of times reported.
+pub fn (s: SolutionIn[U, T]) len() -> size {
+    return s.ts.len()
+}
+
+/// The i-th time.
+pub fn (s: SolutionIn[U, T]) t(i: size) -> f64[T] {
+    return s.ts[i]
+}
+
+/// The state at the i-th time.
+pub fn (s: SolutionIn[U, T]) y(i: size) -> borrow []f64[U] {
+    let n = s.inner.n
+    return s.ys[i * n..(i + 1) * n]
+}
+
+/// The state at the last time.
+pub fn (s: SolutionIn[U, T]) last() -> borrow []f64[U] {
+    let n = s.inner.n
+    let i = s.ts.len() - 1
+    return s.ys[i * n..(i + 1) * n]
+}
+
+/// What the solve cost.
+pub fn (s: SolutionIn[U, T]) stats() -> Stats {
+    return s.inner.stats
+}
+
+/// Writes the state at t into out, from the interpolants; it panics
+/// unless the solve kept them.
+pub fn (s: SolutionIn[U, T]) at(t: f64[T], out: mut []f64[U]) {
+    let mut plain = List[f64].filled(s.inner.n, 0.0)
+    s.inner.at(t as f64, &plain[..])
+    for i in 0..s.inner.n { out[i] = plain[i] as f64[U] }
+}
+
+/// Solves dy/dt = f(t, y) as `solve` does, over a state in the unit U
+/// and a time in the unit T: f writes a derivative in U / T, and a
+/// derivative in another unit is a compile error. With Radau the
+/// Jacobian is formed by differences of f.
+///
+/// Example:
+///     // A body falling from rest, for one second: y is the height and
+///     // the speed, so both are metres here, as the speed's time is
+///     // the solve's.
+///     let fall = fn(t: f64[si.s], x: []f64[si.m], dx: mut []f64[si.m / si.s]) {
+///         dx[0] = 0.0 - si.g0 * t
+///     }
+///     let opts = ode.options_in[si.m, si.s](1e-9 * si.m).with_rtol(1e-9)
+///     let sol = ode.solve_in(fall, 0.0 * si.s, 1.0 * si.s, [10.0 * si.m][..], opts) or panic("solve")
+///     let want = 10.0 * si.m - 0.5 * si.g0 * (1.0 * si.s) * (1.0 * si.s)
+///     assert(math.abs((sol.last()[0] - want) as f64) < 1e-9, "the height after a second")
+pub fn solve_in[U: unit, T: unit](
+    f: fn(f64[T], []f64[U], mut []f64[U / T]), t0: f64[T], t1: f64[T],
+    y0: []f64[U], opts: OptionsIn[U, T],
+) -> Result[SolutionIn[U, T], Error] {
+    let n = y0.len()
+    let mut yu = List[f64[U]].filled(n, 0.0)
+    let mut du = List[f64[U / T]].filled(n, 0.0)
+    let mut plain = List[f64].filled(n, 0.0)
+    for i in 0..n { plain[i] = y0[i] as f64 }
+    let mut o = options()
+    o.method = opts.method
+    o.rtol = opts.rtol
+    o.atol = opts.atol as f64
+    o.max_step = opts.max_step as f64
+    o.max_steps = opts.max_steps
+    o.dense = opts.dense
+    for te in opts.t_eval { o.t_eval.push(te as f64) }
+    let sol = solve(fn(t: f64, y: []f64, dy: mut []f64) {
+        for i in 0..n { yu[i] = y[i] as f64[U] }
+        f(t as f64[T], yu[..], &du[..])
+        for i in 0..n { dy[i] = du[i] as f64 }
+    }, t0 as f64, t1 as f64, plain[..], o)?
+    let mut ts = List[f64[T]].with_capacity(sol.ts.len())
+    for t in sol.ts { ts.push(t as f64[T]) }
+    let mut ys = List[f64[U]].with_capacity(sol.ys.len())
+    for y in sol.ys { ys.push(y as f64[U]) }
+    return Ok(SolutionIn[U, T]{ inner: sol, ts: ts, ys: ys })
+}

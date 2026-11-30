@@ -1,0 +1,160 @@
+// std/ode against SciPy's solve_ivp: the same problems with the same
+// method and tolerances, whose results testdata/scipy/make.py wrote
+// into scipy.txt. The methods follow SciPy's, so the steps and the
+// evaluations of f are the same, give or take 2%, and the states agree
+// to within two tolerances.
+import "math"
+import "strings"
+
+@embed("testdata/scipy/scipy.txt") let scipy_txt: string
+
+let mu = 0.012277471
+
+fn arenstorf(t: f64, y: []f64, dy: mut []f64) {
+    let a = y[0] + mu
+    let b = y[0] - 1.0 + mu
+    let d1 = math.pow(a * a + y[1] * y[1], 1.5)
+    let d2 = math.pow(b * b + y[1] * y[1], 1.5)
+    dy[0] = y[2]
+    dy[1] = y[3]
+    dy[2] = y[0] + 2.0 * y[3] - (1.0 - mu) * a / d1 - mu * b / d2
+    dy[3] = y[1] - 2.0 * y[2] - (1.0 - mu) * y[1] / d1 - mu * y[1] / d2
+}
+
+fn lorenz(t: f64, y: []f64, dy: mut []f64) {
+    dy[0] = 10.0 * (y[1] - y[0])
+    dy[1] = y[0] * (28.0 - y[2]) - y[1]
+    dy[2] = y[0] * y[1] - 8.0 / 3.0 * y[2]
+}
+
+fn robertson(t: f64, y: []f64, dy: mut []f64) {
+    dy[0] = -0.04 * y[0] + 1e4 * y[1] * y[2]
+    dy[1] = 0.04 * y[0] - 1e4 * y[1] * y[2] - 3e7 * y[1] * y[1]
+    dy[2] = 3e7 * y[1] * y[1]
+}
+
+fn robertson_jac(t: f64, y: []f64, j: mut []f64) {
+    j[0] = -0.04
+    j[1] = 1e4 * y[2]
+    j[2] = 1e4 * y[1]
+    j[3] = 0.04
+    j[4] = -1e4 * y[2] - 6e7 * y[1]
+    j[5] = -1e4 * y[1]
+    j[6] = 0.0
+    j[7] = 6e7 * y[1]
+    j[8] = 0.0
+}
+
+fn vdp(t: f64, y: []f64, dy: mut []f64) {
+    dy[0] = y[1]
+    dy[1] = 1000.0 * (1.0 - y[0] * y[0]) * y[1] - y[0]
+}
+
+fn vdp_jac(t: f64, y: []f64, j: mut []f64) {
+    j[0] = 0.0
+    j[1] = 1.0
+    j[2] = -2000.0 * y[0] * y[1] - 1.0
+    j[3] = 1000.0 * (1.0 - y[0] * y[0])
+}
+
+fn num(s: string) -> f64 {
+    return strings.parse_float(s) or panic(f"scipy.txt: not a number: {s}")
+}
+
+fn nums(words: []string) -> List[f64] {
+    let mut out = List[f64]()
+    for w in words { out.push(num(w)) }
+    return out
+}
+
+struct Case {
+    name: string
+    method: string
+    rtol: f64
+    atol: f64
+    t1: f64
+    y0: List[f64]
+    steps: int
+    nfev: int
+    lines: List[List[f64]]
+    last: List[f64]
+}
+
+fn cases() -> List[Case] {
+    let mut out = List[Case]()
+    let mut c = Case{
+        name: "", method: "", rtol: 0.0, atol: 0.0, t1: 0.0, y0: List[f64](), steps: 0, nfev: 0,
+        lines: List[List[f64]](), last: List[f64](),
+    }
+    for line in strings.lines(scipy_txt) {
+        if line.len() == 0 || strings.starts_with(line, "#") { continue }
+        let w = strings.split(line, " ")
+        if w[0] == "case" {
+            c = Case{
+                name: w[1].copy(), method: w[2].copy(), rtol: num(w[3]), atol: num(w[4]), t1: num(w[5]), y0: List[f64](),
+                steps: 0, nfev: 0, lines: List[List[f64]](), last: List[f64](),
+            }
+        } else if w[0] == "y0" {
+            c.y0 = nums(w[1..])
+        } else if w[0] == "steps" {
+            c.steps = num(w[1]) as int
+        } else if w[0] == "nfev" {
+            c.nfev = num(w[1]) as int
+        } else if w[0] == "last" {
+            c.last = nums(w[1..])
+        } else if w[0] == "at" {
+            c.lines.push(nums(w[1..]))
+        } else if w[0] == "end" {
+            out.push(c.copy())
+        }
+    }
+    return out
+}
+
+fn run_case(c: Case) -> Result[Solution, Error] {
+    let o = options().tol(c.rtol, c.atol).dense_output()
+    if c.name == "arenstorf" { return solve(arenstorf, 0.0, c.t1, c.y0[..], o) }
+    if c.name == "lorenz" { return solve(lorenz, 0.0, c.t1, c.y0[..], o) }
+    if c.name == "robertson" { return solve_jac(robertson, robertson_jac, 0.0, c.t1, c.y0[..], o.radau()) }
+    if c.name == "vdp" { return solve_jac(vdp, vdp_jac, 0.0, c.t1, c.y0[..], o.radau()) }
+    panic(f"scipy.txt: no problem {c.name}")
+}
+
+// Within two tolerances of SciPy's value, a tolerance taken at the
+// size of the state, its largest component: a component that passes
+// through 0, as the Arenstorf orbit's y does at its end, is not held
+// to atol alone after a thousand steps of roundings that differ.
+fn agrees(got: f64, want: f64, state: []f64, c: Case) -> bool {
+    let mut big = 0.0
+    for v in state {
+        if math.abs(v) > big { big = math.abs(v) }
+    }
+    return math.abs(got - want) <= 2.0 * (c.atol + c.rtol * big)
+}
+
+@test fn as_scipy_solves() {
+    let all = cases()
+    assert(all.len() == 5, f"{all.len()} cases in scipy.txt")
+    for c in all {
+        let what = f"{c.name} {c.method} rtol {c.rtol}"
+        let sol = run_case(c) or panic(f"{what}: the solve failed")
+        // The same algorithm takes the same steps, give or take a
+        // rounding that tips one decision of the controller.
+        let steps = sol.stats.steps
+        let slack = if c.steps / 50 > 2 { c.steps / 50 } else { 2 }
+        assert(math.iabs(steps - c.steps) <= slack, f"{what}: {steps} steps, SciPy {c.steps}")
+        let fslack = if c.nfev / 50 > 2 { c.nfev / 50 } else { 2 }
+        assert(math.iabs(sol.stats.f_evals - c.nfev) <= fslack, f"{what}: {sol.stats.f_evals} evaluations, SciPy {c.nfev}")
+        let n = c.y0.len()
+        for i in 0..n {
+            assert(agrees(sol.last()[i], c.last[i], c.last[..], c), f"{what}: y[{i}] at the end is {sol.last()[i]}, SciPy {c.last[i]}")
+        }
+        let mut out = List[f64].filled(n, 0.0)
+        for row in c.lines {
+            sol.at(row[0], &out[..])
+            for i in 0..n {
+                assert(agrees(out[i], row[i + 1], row[1..], c), f"{what}: y[{i}]({row[0]}) is {out[i]}, SciPy {row[i + 1]}")
+            }
+        }
+    }
+}
