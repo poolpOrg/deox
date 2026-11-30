@@ -8,6 +8,8 @@ kernels in deoxlang, and whether those kernels can keep what SPEC §1
 promises: no undefined behaviour, no data race, checks that cannot be
 turned off (§2.6), and one result for one computation (§4.3).
 
+Issue: [#78](https://github.com/poolpOrg/deox/issues/78).
+
 ## Why
 
 A physics step, a particle system, an image filter, a matrix product

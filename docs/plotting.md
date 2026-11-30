@@ -9,6 +9,8 @@ numbers, can look at it without leaving the language: a line, scatter,
 bar or histogram chart, written as SVG or PNG, and shown inline in a
 notebook.
 
+Issue: [#460](https://github.com/poolpOrg/deox/issues/460).
+
 ## Why
 
 The website names plotting as what is missing for data science,

@@ -12,6 +12,8 @@ not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
 calls the compiler makes on its behalf.
 
+Issue: [#15](https://github.com/poolpOrg/deox/issues/15).
+
 ## Why
 
 Some code has a deadline or a context that forbids most of what a
