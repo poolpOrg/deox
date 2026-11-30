@@ -590,14 +590,19 @@ pub fn ctr32le(k: ref Keys, block: string, data: string, out: mut strbuf) -> boo
 @cpu("aes") fn ctrle128(rk: [15]Simd[u8, 16], rounds: size, c0: u32, r1: u32, r2: u32, r3: u32, data: string, at0: size, out: mut strbuf) {
     let n = data.len()
     let mut at = at0
-    let mut c = c0
+    // The counter block is a vector, and each block's is it plus a
+    // lane vector [i, 0, 0, 0], which wraps the first word alone: no
+    // scalar sum of the counter that a compiler could make the loop's
+    // index of, and so branch on (the tag's block is a secret).
+    let mut cv: Simd[u32, 4] = [c0, r1, r2, r3]
     let mut b = [8]Simd[u8, 16]{}
     let mut blk = [128]u8{}
     let base = ffi.address[ffi.c_void](ffi.string_data(data))
     while at < n {
         let k = if n - at >= 128 { 8 as size } else { (n - at + 15) / 16 }
         for i in 0..k {
-            let cb: Simd[u32, 4] = [u32.wrapping_add(c, i as u32), r1, r2, r3]
+            let step: Simd[u32, 4] = [i as u32, 0, 0, 0]
+            let cb = Simd[u32, 4].wrapping_add(cv, step)
             b[i] = Simd[u8, 16].from_bits(cb) ^ rk[0]
         }
         for r in 1..rounds {
@@ -623,6 +628,7 @@ pub fn ctr32le(k: ref Keys, block: string, data: string, out: mut strbuf) -> boo
             for j in at..n { out.push_byte(data[j] ^ ks[j - at]) }
             at = n
         }
-        c = u32.wrapping_add(c, k as u32)
+        let advance: Simd[u32, 4] = [k as u32, 0, 0, 0]
+        cv = Simd[u32, 4].wrapping_add(cv, advance)
     }
 }
