@@ -9,6 +9,8 @@ text fields needs from deoxlang, which of it belongs in the language,
 the runtime and the driver, and which in a library outside std, and
 to pick the first toolkit to bind.
 
+Issue: [#85](https://github.com/poolpOrg/deox/issues/85).
+
 ## Writing a GTK program
 
 GTK 4 comes as a module of its own,
