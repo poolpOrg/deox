@@ -135,8 +135,8 @@ By promise, the timing tests in the table. Beyond them, by kind:
 - **Vectors.** Project Wycheproof at commit 65ca4947
   (`TestWycheproof`, `TestWycheproofPublicKey`, `TestWycheproofMacs`,
   `TestWycheproofChaCha20Counter`), with `TestWycheproofLedger`
-  listing every file run and every file not run with its reason, 152
-  and 207 at that commit. NIST's ACVP-Server at commit 975de31e
+  listing every file run and every file not run with its reason, 153
+  and 206 at that commit. NIST's ACVP-Server at commit 975de31e
   (`TestACVP`): 24,181 of 35,043 cases, Monte Carlo tests included,
   and the reasons for the rest logged per file. All of these are in
   internal/cgen and run in CI's job that fetches the files.

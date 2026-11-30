@@ -1,11 +1,13 @@
 # YAML and TOML: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
-built" are done, and step 2's *Done* paragraph says what was built and
-how it is tested; the rest is not implemented. It says what `std/encoding/toml` and `std/encoding/yaml` read
+Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
+built" are done, and the *Done* paragraphs of steps 2 and 3 say what
+was built and how it is tested; step 4 is not done. It says what `std/encoding/toml` and `std/encoding/yaml` read
 and write, which part of YAML that is and why, where an error points,
 and how `@tag("toml", ...)` and `@tag("yaml", ...)` name a struct's
 fields, before either is written.
+
+Issue: [#458](https://github.com/poolpOrg/deox/issues/458).
 
 ## Why
 
@@ -401,6 +403,55 @@ names its path, and the Writer knows that path.
    Mapping, aliases with their limit, encode, typed decode and encode,
    the vendored yaml-test-suite cases with the list left out, a fuzz
    target.
+
+   *Done.* `std/encoding/yaml` has `parse` and `parse_all`, `Value`
+   with `get`, `at`, `len`, `is_null` and the `as_` methods, `Mapping`
+   (`mapping()`, `insert`, `get`, `keys`, `line`), `encode` and
+   `encode_all`, and `encode[T]`, `to_value[T]`, `decode[T]` and
+   `from_value[T]` with the `Encode` and `Decode` interfaces. The
+   scanner follows libyaml's and PyYAML's: tokens, with a simple key
+   inserted when its colon is found. A recursive-descent parser builds
+   the Value from the tokens, copying aliases within the budget. Where
+   it differs from the sketch above:
+
+   - `Mismatch` is `(path, line, msg)`, as in TOML. A Mapping keeps the
+     line of each key, not a position per node.
+   - An empty key (`: value`, or a null one such as `!!null : value`) is
+     refused, as a key names something. The key `""`, quoted or
+     `!!str`, is a key.
+   - `%YAML` takes any 1.x version, read as 1.2, as the suite's case
+     for 1.3 wants.
+   - `Encode` is `fn to_yaml() -> Value`, not a function that writes
+     text. A struct is encoded by building its Value and writing that,
+     because YAML has no headers to place the way TOML's Writer does.
+   - A `Value` field is Null when its key is absent, as an Option is
+     None.
+   - The alias budget is `len(text) + 1024` nodes for the whole stream.
+
+   It is tested by the 402 cases of yaml-test-suite's data-2022-01-17
+   release (`suite_test.dx`), vendored under
+   `std/encoding/yaml/testdata/yaml-test-suite` with its MIT licence.
+   Each case keeps its name (`===`), `in.yaml`, `in.json` and `error`
+   mark. `testdata/excluded.txt` lists the 64 cases left out, each
+   with its rule: a tag beyond the core schema, a directive other than
+   `%YAML`, an explicit key, a key that is not a scalar, an empty key.
+   The list was generated from each case's events and text. Of the 244
+   cases in the subset, 243 have an `in.json`. Each must parse to the
+   documents of its `in.json`, and parse back to them from what
+   `encode_all` writes, and the one without must parse. All 94 error
+   cases and all 64 cases left out must be refused. All 402 pass.
+   `yaml_test.dx` holds a Kubernetes Deployment, the core schema's
+   readings (`yes`, `on`, `NO` and `0755` among them), block and
+   quoted scalars, anchors, the billion laughs refused, documents, each
+   left-out feature with its message, error positions, the depth limit
+   and the encoder's quoting. `typed_test.dx` reads a GitHub Actions
+   workflow, its `on:` key included, into structs, writes one back, and
+   checks each decode error's path and line. Two fuzz targets check
+   that `parse_all` never panics and that what `encode` writes reads
+   back to the same Value. The second found a string that starts with
+   `...`, which the encoder wrote plain and a reader took for a
+   document marker. That string is now quoted, and the input is kept
+   in the fuzz corpus.
 4. **On the site:** the sysadmin and DevOps sections of
    htdocs/personas.html say what is there, with a snippet, and the
    "not yet a fit" line loses its YAML and TOML.

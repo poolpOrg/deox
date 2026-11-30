@@ -7,6 +7,8 @@ find out how much of what macros are used for in other languages
 deoxlang can offer without macros, and without weakening anything in
 SPEC §2.
 
+Issue: [#8](https://github.com/poolpOrg/deox/issues/8).
+
 Type arguments are written in brackets in deoxlang, so the bound is
 `fields[B]` and the loop `for f in fields[T]`, as `List[T]` and
 `count[T]()` are.

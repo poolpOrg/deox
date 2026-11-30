@@ -9,6 +9,8 @@ and to fix what that finds wrong with the FFI. It is issue
 #80, from the website's persona page: "not yet a fit if you need
 bindings to a game engine".
 
+Issue: [#80](https://github.com/poolpOrg/deox/issues/80).
+
 ## Why
 
 A game is the program that leans on every part of the FFI at once. It

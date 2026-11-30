@@ -42,28 +42,54 @@ Design sketches, for what is not settled. Each says at its top which
 steps of its "How it would be built" are done, and each finished step
 has a *Done* paragraph: what was built and which tests hold it.
 
-| Sketch | Issue | Done | Not built yet |
+<!-- generated: sketches, by go run ./internal/lists; do not edit -->
+| Sketch | Issue | Status | Steps done |
 |---|---|---|---|
-| [Freestanding and WebAssembly builds](freestanding.md): a kernel's object, a WASI module, and a page that runs one | [#6](https://github.com/poolpOrg/deox/issues/6) | all five steps; WebAssembly 1–4 | stack switching in place of Asyncify |
-| [Arenas](arenas.md): a region allocator made safe by the borrow rules | [#7](https://github.com/poolpOrg/deox/issues/7) | all four steps | |
-| [Compile-time reflection](reflection.md): loops over a type's fields, in place of macros | [#8](https://github.com/poolpOrg/deox/issues/8) | 1–4, 6, 7; 5 begun | 5, constants where required |
-| [Compile-time evaluation](consteval.md): values computed by pure functions, emitted as read-only data | [#9](https://github.com/poolpOrg/deox/issues/9) | 1, for a package-level `let`; 2, `const` | 3–7, floats first |
-| [Literals for user types](literals.md): exact constants a decimal, a big integer or a rational takes as written | [#10](https://github.com/poolpOrg/deox/issues/10) | 1, 2 | 3–6, conversion at build time first |
-| [Units of measure](units.md): dimensions on numbers, checked and erased | [#11](https://github.com/poolpOrg/deox/issues/11) | 1, 2 | 3–6, unit parameters first |
-| [Operators with a scalar](operators.md): `v * k`, indexing and `**`, with no overloading | [#12](https://github.com/poolpOrg/deox/issues/12) | 1, 2 | 3–7, `index_mut` first |
-| [Portable SIMD](simd.md): vector types with lane-wise operators | [#13](https://github.com/poolpOrg/deox/issues/13) | 1–3 | 4–9, reductions and lane functions first |
-| [Declarative binary layout](layout.md): bit-field structs, wire formats, register blocks | [#14](https://github.com/poolpOrg/deox/issues/14) | 1–3 | 4–6, `@wire` structs first |
-| [Checked effects](effects.md): `@noalloc`, `@nopanic`, `@noblock`, `@realtime` | [#15](https://github.com/poolpOrg/deox/issues/15) | all nine steps | |
-| [Secret types](secrets.md): constant-time code held to its promise, secrets wiped | [#16](https://github.com/poolpOrg/deox/issues/16) | 1–4 | 5–8, `@ct_test` first |
-| [Structured concurrency](scopes.md): task scopes that join, cancel and borrow | [#17](https://github.com/poolpOrg/deox/issues/17) | 1, `std/task` | 2–7, the static checks first |
-| [Deterministic simulation](simulation.md): a seeded schedule and a virtual clock | [#18](https://github.com/poolpOrg/deox/issues/18) | 1, 2, under `-DDX_SIM` | 3–8, `deox test -sched` first |
-| [Capabilities per package](capabilities.md): what each dependency may reach | [#19](https://github.com/poolpOrg/deox/issues/19) | 1, 2: what each function uses | 3–7, `deox audit` first; nothing enforced |
-| [Commands as literals](commands.md): `cmd"..."` split at compile time, and scripts | [#20](https://github.com/poolpOrg/deox/issues/20) | 1, streams and pipelines in `process` | 2–6, the literal first |
-| [Hardened builds](hardening.md): OpenBSD's mitigations, by default where they fit | [#146](https://github.com/poolpOrg/deox/issues/146) | 1–3: the default flags, landing pads, OpenBSD guards | 4–8, pledge first |
-| [YAML and TOML](config-formats.md): all of TOML, the configuration subset of YAML, typed by `@tag` | [#458](https://github.com/poolpOrg/deox/issues/458) | 1, the sketch; 2, `std/encoding/toml` | 3, 4, `std/encoding/yaml` first |
-| [The front end in deox](front-end-in-deox.md): a lexer, parser and formatter in deox, checked against the Go ones | [#474](https://github.com/poolpOrg/deox/issues/474) | 1, the sketch | 2–4, the lexer and parser first |
-| [Plotting](plotting.md): line, scatter, bar and histogram charts, written as SVG and PNG and shown in a notebook | [#460](https://github.com/poolpOrg/deox/issues/460) | all four steps | |
-| [MessagePack](msgpack.md): kloset's on-disk format, a Value and structs by `@tag`, as Go's libraries map them | [#482](https://github.com/poolpOrg/deox/issues/482) | 1, the sketch | 2–4, the dynamic codec first |
+| [A reference for agents](agent-reference.md) | [#68](https://github.com/poolpOrg/deox/issues/68) | a sketch, being built step by step. | 3 of 6 |
+| [Arenas](arenas.md) | [#7](https://github.com/poolpOrg/deox/issues/7) | built, whose four steps are in (below, "How it would be built"), with `@arena enum` and a rule for functions that the building called for. | 4 of 4 |
+| [Inline assembly](asm.md) | [#64](https://github.com/poolpOrg/deox/issues/64) | built. | 5 of 5 |
+| [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
+| [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
+| [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
+| [Commands as literals](commands.md) | [#20](https://github.com/poolpOrg/deox/issues/20) | built. | 6 of 6 |
+| [YAML and TOML](config-formats.md) | [#458](https://github.com/poolpOrg/deox/issues/458) | a sketch, not a decision. | 2 of 4 |
+| [Compile-time evaluation](consteval.md) | [#9](https://github.com/poolpOrg/deox/issues/9) | built but for step 7. | 6 of 7 |
+| [Dataframes](dataframes.md) | [#75](https://github.com/poolpOrg/deox/issues/75) | built. | 10 of 10 |
+| [Checked effects](effects.md) | [#15](https://github.com/poolpOrg/deox/issues/15) | built. | 9 of 9 |
+| [f16 and bf16](f16.md) | [#79](https://github.com/poolpOrg/deox/issues/79) | built. | 6 of 6 |
+| [Freestanding and WebAssembly builds](freestanding.md) | [#6](https://github.com/poolpOrg/deox/issues/6) | built. | 5 of 5 |
+| [The front end in deox](front-end-in-deox.md) | [#474](https://github.com/poolpOrg/deox/issues/474) | a sketch (#474). | 0 of 4 |
+| [A game framework through the FFI](games.md) | [#80](https://github.com/poolpOrg/deox/issues/80) | done. | 5 of 5 |
+| [GPU compute](gpu.md) | [#78](https://github.com/poolpOrg/deox/issues/78) | built but for step 9. | 8 of 9, 1 deferred |
+| [gRPC and protobuf](grpc.md) | [#69](https://github.com/poolpOrg/deox/issues/69) | built, but for `oneof` as an enum. | 7 of 7 |
+| [Desktop GUIs](gui.md) | [#85](https://github.com/poolpOrg/deox/issues/85) | built. | 6 of 6 |
+| [Hardened builds](hardening.md) | [#146](https://github.com/poolpOrg/deox/issues/146) | a sketch, being built step by step. | 3 of 8 |
+| [Crypto at hardware speed](hwcrypto.md) | [#72](https://github.com/poolpOrg/deox/issues/72) | built. | 9 of 10 |
+| [A JavaScript FFI for the browser](js.md) | [#67](https://github.com/poolpOrg/deox/issues/67) | built. | 6 of 6 |
+| [Declarative binary layout](layout.md) | [#14](https://github.com/poolpOrg/deox/issues/14) | built. | 6 of 6 |
+| [Literals for user types](literals.md) | [#10](https://github.com/poolpOrg/deox/issues/10) | built. | 6 of 6 |
+| [iOS and Android libraries](mobile.md) | [#84](https://github.com/poolpOrg/deox/issues/84) | built. | 6 of 6 |
+| [MessagePack](msgpack.md) | [#482](https://github.com/poolpOrg/deox/issues/482) | a sketch, not a decision. | 0 of 4 |
+| [Operators with a scalar](operators.md) | [#12](https://github.com/poolpOrg/deox/issues/12) | built. | 7 of 7 |
+| [Parser generators, and the macros question](parsers.md) | [#76](https://github.com/poolpOrg/deox/issues/76) | built. | 5 of 5 |
+| [Plotting](plotting.md) | [#460](https://github.com/poolpOrg/deox/issues/460) | built. | 3 of 4 |
+| [Post-quantum cryptography](postquantum.md) | [#71](https://github.com/poolpOrg/deox/issues/71) | built but for step 6. | 5 of 6 |
+| [Database access past rows](queries.md) | [#70](https://github.com/poolpOrg/deox/issues/70) | built. | 5 of 5 |
+| [QUIC and HTTP/3](quic.md) | [#66](https://github.com/poolpOrg/deox/issues/66) | built. | 10 of 10 |
+| [Rational and complex numbers](rational-complex.md) | [#81](https://github.com/poolpOrg/deox/issues/81) | built. | 6 of 6 |
+| [Compile-time reflection](reflection.md) | [#8](https://github.com/poolpOrg/deox/issues/8) | built, whose steps are all in (below, "How it would be built"); what remains of constant evaluation is tracked by docs/consteval.md. | 7 of 7 |
+| [A REPL](repl.md) | [#82](https://github.com/poolpOrg/deox/issues/82) | a sketch, not a decision; steps 1 to 6 of "How it would be built" are done, and step 7 is built and waits on a run on Windows. | 7 of 7 |
+| [Structured concurrency](scopes.md) | [#17](https://github.com/poolpOrg/deox/issues/17) | built. | 7 of 7 |
+| [Secret types](secrets.md) | [#16](https://github.com/poolpOrg/deox/issues/16) | built. | 8 of 8 |
+| [Portable SIMD](simd.md) | [#13](https://github.com/poolpOrg/deox/issues/13) | built. | 9 of 9 |
+| [Deterministic simulation testing](simulation.md) | [#18](https://github.com/poolpOrg/deox/issues/18) | built. | 8 of 8 |
+| [Start-up, and builds without a system C compiler](startup.md) | [#77](https://github.com/poolpOrg/deox/issues/77) | built. | 3 of 4, 1 dropped |
+| [Streaming HTTP bodies and server-sent events](streaming.md) | [#65](https://github.com/poolpOrg/deox/issues/65) | done. | 7 of 7 |
+| [riscv64 and 32-bit targets](targets.md) | [#63](https://github.com/poolpOrg/deox/issues/63) | built. | 9 of 9 |
+| [Tensors, autodiff and inference](tensors.md) | [#86](https://github.com/poolpOrg/deox/issues/86) | built. | 8 of 8 |
+| [Units of measure](units.md) | [#11](https://github.com/poolpOrg/deox/issues/11) | built. | 6 of 6 |
+| [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; the page in Safari is left to check by hand. | 4 of 4 |
+<!-- end generated: sketches -->
 
 Every program, compiler error and output shown in the tutorial and in
 the language pages is checked by `go test ./internal/tutorial`.

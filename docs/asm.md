@@ -8,6 +8,8 @@ place, with every register it reads and writes named and typed, so
 that the checker knows what the block touches, both backends lower
 it, and `unsafe` still says where to look.
 
+Issue: [#64](https://github.com/poolpOrg/deox/issues/64).
+
 ## Why
 
 `volatile`, `atomic`, `@builtin` and the layout attributes

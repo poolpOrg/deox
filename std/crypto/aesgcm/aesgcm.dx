@@ -60,6 +60,7 @@
 import "crypto/aead"
 import "crypto/aes"
 import "crypto/hmac"
+import "crypto/internal/aesgcm_hw"
 
 /// The size of a key in bytes for AES-256-GCM; `seal` and `new` also
 /// take keys of 16 and 24 bytes, for AES-128 and AES-192.
@@ -96,18 +97,12 @@ pub struct Cipher {
     // (ghash_amd64.dx, ghash_arm64.dx), and zeros where it has not.
     hp: [4]Simd[u64, 2]
     // H^16 down to H for the 512- and 256-bit carry-less
-    // multiplication where the CPU has it (ghash_amd64.dx, #456), on
-    // the heap so that a Cipher stays small in the frames that hold it.
-    wide: Option[ref Wide]
-}
-
-// The powers of H as the wide kernels take them: vector v of p512 holds
-// H^(16 - 4v) to H^(13 - 4v), and of p256 H^(16 - 2v) and H^(15 - 2v),
-// each as its high word and then its low one, the order a block's bytes
-// read as two big-endian words without moving them.
-struct Wide {
-    p512: [4]Simd[u64, 8]
-    p256: [8]Simd[u64, 4]
+    // multiplication where the CPU has it (std/crypto/internal/aesgcm_hw,
+    // #456), None where it has not.
+    wide: Option[ref aesgcm_hw.Powers]
+    // The round keys of the same, for sealing with CTR and GHASH in one
+    // loop.
+    keys: Option[ref aesgcm_hw.Keys]
 }
 
 fn convert[T](r: own Result[T, aes.Error]) -> Result[T, aead.Error] {
@@ -182,7 +177,7 @@ pub fn new(key: string) -> Result[Cipher, aead.Error] {
     let h0 = word(h, 8)
     let h0r = rev(h0)
     let h1r = rev(h1)
-    return Ok(Cipher{ block: block, h0: h0, h1: h1, h0r: h0r, h1r: h1r, h2: h0 ^ h1, h2r: h0r ^ h1r, hp: powers(h1, h0), wide: powers_wide(h1, h0) })
+    return Ok(Cipher{ block: block, h0: h0, h1: h1, h0r: h0r, h1r: h1r, h2: h0 ^ h1, h2r: h0r ^ h1r, hp: powers(h1, h0), wide: aesgcm_hw.powers(h1, h0), keys: aesgcm_hw.keys(key) })
 }
 
 // mix folds one block, given as two big-endian words, into the GHASH
@@ -208,31 +203,7 @@ fn (c: Cipher) mix(y: mut [2]u64, b1: u64, b0: u64) {
     z0h = rev(z0h) >> 1
     z1h = rev(z1h) >> 1
     z2h = rev(z2h) >> 1
-    reduce(&y, z0, z0h ^ z2, z1 ^ z2h, z1h)
-}
-
-// reduce sets y to the 255-bit carry-less product z3:z2:z1:z0, z0 its
-// low word, as an element of GF(2^128) in GCM's reflected
-// representation. ghash_amd64.dx and ghash_arm64.dx end the same way,
-// so the two paths agree to the bit.
-fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64) {
-    let mut v0 = z0
-    let mut v1 = z1
-    let mut v2 = z2
-    let mut v3 = z3
-    // The product is 255 bits; GCM numbers bits from the other end,
-    // which moves it up one.
-    v3 = (v3 << 1) | (v2 >> 63)
-    v2 = (v2 << 1) | (v1 >> 63)
-    v1 = (v1 << 1) | (v0 >> 63)
-    v0 = v0 << 1
-    // Reduction modulo x^128 + x^7 + x^2 + x + 1, a word at a time.
-    v2 = v2 ^ v0 ^ (v0 >> 1) ^ (v0 >> 2) ^ (v0 >> 7)
-    v1 = v1 ^ (v0 << 63) ^ (v0 << 62) ^ (v0 << 57)
-    v3 = v3 ^ v1 ^ (v1 >> 1) ^ (v1 >> 2) ^ (v1 >> 7)
-    v2 = v2 ^ (v1 << 63) ^ (v1 << 62) ^ (v1 << 57)
-    y[0] = v2
-    y[1] = v3
+    aesgcm_hw.reduce(&y, z0, z0h ^ z2, z1 ^ z2h, z1h)
 }
 
 // Folds data into the GHASH state, the last block padded with zeros.
@@ -240,7 +211,8 @@ fn (c: Cipher) absorb(y: mut [2]u64, data: string) {
     let n = data.len()
     let mut at: size = 0
     if clmul_hw() {
-        let wide = ghash_wide(c.wide, &y, data, 0, n / 16)
+        let mut wide: size = 0
+        if let Some(p) = c.wide { wide = aesgcm_hw.ghash(p, &y, data, 0, n / 16) }
         ghash_hw(c.hp, &y, data, 16 * wide, n / 16 - wide)
         at = n - n % 16
     }
@@ -271,6 +243,12 @@ fn (c: Cipher) tag(mask: string, ciphertext: string, aad: string) -> string {
     c.absorb(&y, aad)
     c.absorb(&y, ciphertext)
     c.mix(&y, aad.len() as u64 << 3, ciphertext.len() as u64 << 3)
+    return finish(y, mask)
+}
+
+// The tag of a GHASH state that has taken everything and the lengths:
+// the state XORed with mask, as bytes.
+fn finish(y: [2]u64, mask: string) -> string {
     let t1 = y[1] ^ word(mask, 0)
     let t0 = y[0] ^ word(mask, 8)
     let mut out = strbuf()
@@ -325,12 +303,40 @@ fn (c: Cipher) ctr32(high: u64, low: u64, data: string) -> Result[string, aead.E
 pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
     if nonce.len() == 0 { return Err(aead.Error.NonceLength(got: 0)) }
     if plaintext.len() as u64 > max_plaintext { return Err(aead.Error.TooLong) }
-    // One pass of CTR from the first counter block gives the mask of
-    // the tag and then the ciphertext.
+    // The mask of the tag is the first counter block encrypted, and
+    // the ciphertext the data under CTR from the block after it, written
+    // straight into the result, which the tag then ends: the message is
+    // read once and copied nowhere. Where the CPU has the 512-bit
+    // instructions, CTR and GHASH run in one loop over the whole groups
+    // of sixteen blocks (std/crypto/internal/aesgcm_hw), and the rest
+    // goes through ctr32 and absorb.
     let (high, low) = c.first_block(nonce)
-    let stream = c.ctr32(high, low, zero_block + plaintext)?
-    let ciphertext = stream[16..]
-    return Ok(ciphertext + c.tag(stream[..16], ciphertext, aad))
+    if plaintext.len() < 256 {
+        // Under a group: one pass of CTR from the first counter block
+        // gives the mask of the tag and then the ciphertext, which is
+        // short, and copying it costs less than a call more.
+        let stream = c.ctr32(high, low, zero_block + plaintext)?
+        let ciphertext = stream[16..]
+        return Ok(ciphertext + c.tag(stream[..16], ciphertext, aad))
+    }
+    let mask = convert(c.block.encrypt_block(block_bytes(high, low)))?
+    let next = (low & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(low), 1) as u64
+    let n = plaintext.len()
+    let mut out = strbuf()
+    out.reserve(n + overhead)
+    let mut y: [2]u64 = [0, 0]
+    c.absorb(&y, aad)
+    let mut done: size = 0
+    if let Some(k) = c.keys {
+        if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next, &y, plaintext, &out) }
+    }
+    let after = (next & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(next), u32.truncate(done / 16)) as u64
+    let rest = c.ctr32(high, after, plaintext[done..])?
+    c.absorb(&y, rest)
+    out.push(rest)
+    c.mix(&y, aad.len() as u64 << 3, n as u64 << 3)
+    out.push(finish(y, mask))
+    return Ok(out.into_string())
 }
 
 /// The plaintext of what `seal` returned, given the same nonce and

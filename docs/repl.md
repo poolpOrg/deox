@@ -9,6 +9,8 @@ one input at a time, keep what they define, and show each value with
 its type, with the semantics of a compiled program and not those of a
 second implementation of the language.
 
+Issue: [#82](https://github.com/poolpOrg/deox/issues/82).
+
 ## Why
 
 The website's page for mathematicians (htdocs/personas.html) says
