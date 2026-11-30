@@ -3877,7 +3877,7 @@ each result rounded back once, and `to[f32]()` and `to[f16]()` or
 draws a tensor from the standard normal distribution with a
 `random.Rng`.
 `tensor/grad` takes gradients in reverse mode on a tape,
-`grad.Tape[T]`, which owns every tensor: a `Var` is a node's index and
+`grad.Tape[B]`, which owns every array: a `Var` is a node's index and
 the tape's identity, a trivial value, and each operation is a method of
 the tape, `g.matmul(x, w)`, that computes the value and records its
 backward rule. `param` and `input` make the leaves, `mark()` and
@@ -3889,8 +3889,15 @@ element-wise ones, `scale`, `matmul`, `add_rows`, `sum`, `mean`,
 `relu`, `tanh`, `exp`, `log`, `softmax`, `cross_entropy` over class
 labels, `mse`, `reshape`, `transpose` and `concat`; `custom(inputs,
 forward, backward)` adds one from two closures. A `Var` of another
-tape, or of a node a rewind dropped, panics saying which. Its tapes'
-identities come from `sync`, so it is not built for `os = "none"`.
+tape, or of a node a rewind dropped, panics saying which. The arrays
+are a `grad.Backend`'s, an interface whose associated types are the
+element and the array and whose methods are the operations the rules
+call: `grad.host[T]()` makes a tape over `grad.Host[T]`, whose array
+is `tensor.Tensor[T]`, and `grad.on(device.backend[f32](dev))` one
+over `device.Tensor[f32]` on a GPU (`tensor/device`). An operation
+that fails, on a device, is kept by the tape, and `backward` and
+`step_sgd` return it as a `Result`. Its tapes' identities come from
+`sync`, so it is not built for `os = "none"`.
 `sql` is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
 with `exec`, `query`, `query_row` and `prepare`, their `_named` forms

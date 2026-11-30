@@ -1,0 +1,166 @@
+// A std/tensor/grad tape on a device against one on the processor
+// (docs/tensors.md, step 12): each operation's gradients, and a
+// multilayer perceptron trained by both from the same weights to the
+// same losses, within a tolerance, since a device's matmul and sums add
+// in another order than tensor.Tensor's kernels. On gpu.cpu() and on a
+// Vulkan device opened with gpu.open_flushing() (lavapipe in CI).
+
+import "gpu"
+import "math"
+import "tensor"
+import "tensor/grad"
+
+// x and y agree to a relative tol.
+fn near(what: string, x: tensor.Tensor[f32], y: tensor.Tensor[f32], tol: f64) {
+    if x.shape_text() != y.shape_text() {
+        panic(f"{what}: the shape is {x.shape_text()} on the device, {y.shape_text()} on the processor")
+    }
+    for i in 0..x.len() {
+        let a = x.data()[i] as f64
+        let b = y.data()[i] as f64
+        if math.abs(a - b) > tol * (1.0 + math.abs(b)) {
+            panic(f"{what}: element {i} is {a} on the device, {b} on the processor")
+        }
+    }
+}
+
+// --- Every operation ------------------------------------------------
+
+// A loss through every operation of the tape but custom, over three
+// parameters, a [4, 3], b [3] and c [3, 2], positive where log and div
+// want it; half is scale's factor.
+fn every[B: grad.Backend](g: mut grad.Tape[B], a: grad.Var, b: grad.Var, c: grad.Var, half: own B.Elem) -> grad.Var {
+    let h = g.add_rows(g.matmul(a, c), g.matmul(g.transpose(c), b))
+    let t = g.tanh(g.scale(h, half))
+    let e = g.exp(g.neg(t))
+    let l = g.log(g.add(e, g.relu(h)))
+    let q = g.div(g.mul(l, l), e)
+    let s = g.softmax(q, 1)
+    let joined = g.concat([s, g.sub(q, s)], 0)
+    let flat = g.reshape(joined, [16])
+    let r = g.cross_entropy(g.reshape(flat, [8, 2]), [0, 1, 1, 0, 1, 0, 0, 1])
+    let m = g.mse(g.mul(a, b), g.relu(a))
+    return g.add(g.add(r, m), g.add(g.mean(q), g.sum(s)))
+}
+
+fn values() -> List[tensor.Tensor[f32]] {
+    let mut l = List[tensor.Tensor[f32]]()
+    l.push(tensor.from_list(positive(12, 3), [4, 3]))
+    l.push(tensor.from_list(positive(3, 4), [3]))
+    l.push(tensor.from_list(positive(6, 5), [3, 2]))
+    return l
+}
+
+// n f32s between 0.25 and 1.25.
+fn positive(n: size, seed: u64) -> List[f32] {
+    let mut s = seed
+    let mut out = List[f32].with_capacity(n)
+    for _ in 0..n {
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        out.push(((s >> 40) % 1001) as f32 / 1000.0 + 0.25)
+    }
+    return out
+}
+
+@test fn every_operations_gradient_is_the_processors() -> Result[(), Error] {
+    let vs = values()
+    let mut h = grad.host[f32]()
+    let (ha, hb, hc) = (h.param(vs[0].copy()), h.param(vs[1].copy()), h.param(vs[2].copy()))
+    let hl = every(&h, ha, hb, hc, 0.5)
+    h.backward(hl)?
+    for dev in devices()? {
+        let back = backend[f32](dev)
+        let (ua, ub, uc) = (back.upload(vs[0])?, back.upload(vs[1])?, back.upload(vs[2])?)
+        let mut g = grad.on(back)
+        let (a, b, c) = (g.param(ua), g.param(ub), g.param(uc))
+        let l = every(&g, a, b, c, 0.5)
+        g.backward(l)?
+        let what = dev.name()
+        near(f"{what}: the loss", g.value(l).to_host()?, h.value(hl).copy(), 1e-5)
+        near(f"{what}: a's gradient", g.grad(a).to_host()?, h.grad(ha).copy(), 1e-4)
+        near(f"{what}: b's gradient", g.grad(b).to_host()?, h.grad(hb).copy(), 1e-4)
+        near(f"{what}: c's gradient", g.grad(c).to_host()?, h.grad(hc).copy(), 1e-4)
+    }
+    return Ok(())
+}
+
+// --- Training -------------------------------------------------------
+
+// A dataset made here: n points of the square [-1, 1]², each of class
+// 0 within 0.6 of the centre, else 1 on the right and 2 on the left.
+fn points(n: size) -> (tensor.Tensor[f32], List[size]) {
+    let xy = noise(2 * n, 7)
+    let mut xs = List[f32].with_capacity(2 * n)
+    let mut labels = List[size].with_capacity(n)
+    for i in 0..n {
+        let x = xy[2 * i] / 10.0
+        let y = xy[2 * i + 1] / 10.0
+        xs.push(x)
+        xs.push(y)
+        labels.push(if x * x + y * y < 0.36 { 0 } else if x > 0.0 { 1 } else { 2 })
+    }
+    return (tensor.from_list(xs, [n, 2]), labels)
+}
+
+// The weights of a perceptron of 2 inputs, a hidden layer of width
+// and 3 classes: w1 [2, width], b1 [width], w2 [width, 3], b2 [3].
+fn weights(width: size) -> List[tensor.Tensor[f32]] {
+    let mut l = List[tensor.Tensor[f32]]()
+    l.push(random([2, width], 31) * 0.1)
+    l.push(tensor.zeros[f32]([width]))
+    l.push(random([width, 3], 32) * (0.3 / (width as f32)))
+    l.push(tensor.zeros[f32]([3]))
+    return l
+}
+
+// The loss of one step: the cross entropy of the perceptron's logits
+// on the batch x.
+fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels: []size) -> grad.Var {
+    let h = g.relu(g.add_rows(g.matmul(x, p[0]), p[1]))
+    return g.cross_entropy(g.add_rows(g.matmul(h, p[2]), p[3]), labels)
+}
+
+@test fn a_perceptron_trains_to_the_processors_losses() -> Result[(), Error] {
+    let (xs, labels) = points(64)
+    let ws = weights(16)
+    let steps: size = 40
+    let mut want = List[f32]()
+    let mut h = grad.host[f32]()
+    let mut hp = List[grad.Var]()
+    for w in ws { hp.push(h.param(w.copy())) }
+    let hstart = h.mark()
+    for _ in 0..steps {
+        h.rewind(hstart)
+        let x = h.input(xs.copy())
+        let loss = mlp(&h, hp[..], x, labels[..])
+        want.push(h.value(loss).data()[0])
+        h.backward(loss)?
+        h.step_sgd(1.0)?
+    }
+    assert(want[steps - 1] < want[0] / 3.0, f"the processor's loss went from {want[0]} to {want[steps - 1]}")
+    for dev in devices()? {
+        let back = backend[f32](dev)
+        let ux = back.upload(xs)?
+        let mut up = List[Tensor[f32]]()
+        for w in ws { up.push(back.upload(w)?) }
+        let mut g = grad.on(back)
+        let mut p = List[grad.Var]()
+        for w in up.into_iter() { p.push(g.param(w)) }
+        let start = g.mark()
+        for s in 0..steps {
+            g.rewind(start)
+            let x = g.input(ux.copy()?)
+            let loss = mlp(&g, p[..], x, labels[..])
+            let got = g.value(loss).to_host()?.data()[0]
+            let tol = 1e-3 * (1.0 + math.abs(want[s] as f64))
+            assert(math.abs((got - want[s]) as f64) <= tol, f"{dev.name()}: the loss of step {s} is {got}, and the processor's {want[s]}")
+            g.backward(loss)?
+            g.step_sgd(1.0)?
+        }
+        for j in 0..4 {
+            let k = j as size
+            near(f"{dev.name()}: weights {k} after training", g.value(p[k]).to_host()?, h.value(hp[k]).copy(), 1e-3)
+        }
+    }
+    return Ok(())
+}
