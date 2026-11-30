@@ -147,10 +147,12 @@ idea:
 | `avx512` | AVX-512 F, BW and VL (`CPUID.7.0:EBX[16, 30, 31]`), with the zmm state saved (`XCR0[7:5]`) | none |
 | `avx2` | AVX2 (`CPUID.7.0:EBX[5]`), with the ymm state saved (`XCR0[2:1]`) | none |
 
-A name also implies what its kernels need beside it: on amd64, `sha1`
-and `sha2` imply SSSE3 and SSE4.1 (`pshufb`, `palignr`, `pblendw`),
-which every CPU with SHA has, and a CPU that reported one without the
-other gets neither. wasm32 has none of them, and every bit is zero.
+A name also implies what its kernels need beside it: on amd64, `aes`,
+`sha1` and `sha2` imply SSSE3 and SSE4.1 (`pshufb`, `palignr`,
+`pblendw`), which every CPU with AES-NI or SHA has, and a CPU that
+reported one without the other gets neither. `aes` has implied them
+since #535's AES-GCM step: without them gcc wrote the byte shuffles of
+GCM's four-block kernel a byte at a time. wasm32 has none of them, and every bit is zero.
 
 Where the bits come from:
 
@@ -782,6 +784,46 @@ After #72, #456 carries three more steps:
    0.89, and 1 MiB at 2.9 and 3.1, with OpenSSL 1.5 times ahead at
    16 KiB and 2.1 at 1 MiB, most of it Poly1305 on AVX-512 IFMA, which
    is left (bench/RESULTS.md, "ChaCha20-Poly1305 on SIMD").
+12. **AES-GCM in registers.** (#535, step 3.) The stitched kernel's
+   state, blocks and ciphertext kept in registers, seal and open written
+   into their result, and the work per message cut.
+
+   *Done.* The wide kernels took their GHASH state apart in general
+   registers to reduce it: the 512-bit products went through the stack
+   and were read back eight bytes at a time, a load that does not
+   forward from a 64-byte store, and that wait was half of `seal512`'s
+   time. They now fold the lanes with shuffles and reduce on 64-bit
+   lanes of a `Simd[u64, 2]`, the state staying in a vector from one
+   group to the next; the steps are `reduce`'s, a word at a time, and
+   are written in each kernel, since a `@cpu` function cannot be
+   `@inline` and gcc does not inline a helper of another target. The
+   stitched kernel itself is generated in one shape four times, `seal`
+   and `open` on 512- and 256-bit registers: the blocks and ciphertext
+   are locals and the rounds that carry a GHASH product are written
+   out, where gcc had kept arrays indexed by the round on the stack,
+   and a word's bytes turn around with one byte shuffle. `open` is one
+   pass now, as OpenSSL's: GHASH over the ciphertext and CTR at once,
+   into a result that is dropped if the tag is wrong. What is left of a
+   message, its lengths block and its tag go through `gcm128`, four
+   blocks a turn on AES-NI and PCLMULQDQ, which encrypts the tag's mask
+   block with the first turn and appends the tag. `seal` and `open`
+   make one allocation, at the result's size, where a 64-byte seal made
+   seven. `aes` now implies SSSE3 and SSE4.1, as `sha1` and `sha2` do:
+   without them gcc wrote `gcm128`'s byte shuffles a byte at a time.
+   Two fixes in the runtime serve every package: a strbuf reserved for
+   its whole result is given exactly that, not the next power of two,
+   which at 1 MiB was a 2 MiB block that glibc mapped afresh on each
+   call, every page faulting again (the LLVM backend's fall at 1 MiB,
+   which GCM-SIV shared); and `into_string` keeps up to 63 bytes of
+   slack rather than calling realloc. Tested by `open_is_ghash_then_ctr`
+   beside `seal_is_ctr_then_ghash`, `the_kernels_wrap_as_ctr32_does`
+   (both kernels across the wrap of the counter's low 32 bits),
+   `the_one_pass_open_refuses_forgeries` at eleven lengths, two new
+   `@ct_test`s on 1,620- and 1,100-byte messages, `TestCpuKernels`, and
+   `TestWideKernelsRegisters`, which now finds the four stitched
+   kernels on their registers and `pshufb` in `gcm128`. Hashing the
+   ciphertext of `open512` instead of its input, or a flipped bit in
+   `gcm128`'s partial block, fails them. FIGURES
 
 ## Open questions
 

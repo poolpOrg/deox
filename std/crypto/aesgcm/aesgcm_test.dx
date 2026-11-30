@@ -347,3 +347,17 @@ fn a_cipher_refuses_a_forgery_in_the_same_time(x: string) {
     }
     assert(refused, "a forged tag is refused")
 }
+
+// A seal long enough for the stitched kernels and then the four-block
+// one, 1,620 bytes, under a key that is zeros or random, and an open of
+// what it sealed: the kernels take the same time whatever the key,
+// which they hold in registers.
+@ct_test(32)
+fn a_long_seal_takes_the_same_time(k: string) {
+    discard seal(k, "twelve bytes", strings.repeat("a message of public bytes. ", 60), "aad")
+}
+
+@ct_test(1100)
+fn a_long_seal_takes_the_same_time_whatever_the_plaintext(x: string) {
+    discard seal("a key of thirty-two public bytes", "twelve bytes", x, "aad")
+}

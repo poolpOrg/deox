@@ -1,10 +1,12 @@
-// AES-GCM's wide kernels (#456; docs/hwcrypto.md, steps 8 and 9): AES-CTR
-// on VAES, GHASH on VPCLMULQDQ, on 256- and 512-bit registers, and the
-// two stitched in one loop for sealing, where CTR's rounds for sixteen
-// blocks and GHASH's products of the sixteen before them run together.
-// std/crypto/aes's CTR and std/crypto/aesgcm's seal, open and GHASH
-// call it, and nothing outside std/crypto can: it is internal, so that
-// what the two packages share needs no public API.
+// AES-GCM's kernels (#456; docs/hwcrypto.md, steps 8, 9 and 12): AES-CTR
+// on VAES, GHASH on VPCLMULQDQ, on 256- and 512-bit registers, the two
+// stitched in one loop for sealing and opening, where CTR's rounds for
+// sixteen blocks and GHASH's products of the sixteen before them run
+// together, and a four-block kernel on AES-NI and PCLMULQDQ for the rest
+// of a message, its lengths and its tag. std/crypto/aes's CTR and
+// std/crypto/aesgcm's seal, open and GHASH call it, and nothing outside
+// std/crypto can: it is internal, so that what the two packages share
+// needs no public API.
 //
 // The round keys are expanded here, from the key, with the CPU's own
 // S-box, so that neither package reads the other's: what a caller

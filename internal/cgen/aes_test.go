@@ -122,7 +122,8 @@ func asmOf(asm, name string) string {
 // by clang at -O2 for amd64 from a freestanding build's C: each has its
 // instruction on the registers of its width, ymm or zmm, which is what
 // says a Simd[u8, 32] or a Simd[u8, 64] is one register in a @cpu
-// function compiled for vaes, vclmul and avx512.
+// function compiled for vaes, vclmul and avx512; and gcm128, @cpu("aes",
+// "clmul"), shuffles its bytes with pshufb, which `aes` brings SSSE3 for.
 func TestWideKernelsRegisters(t *testing.T) {
 	clang, err := exec.LookPath(clangPath())
 	if err != nil {
@@ -141,6 +142,10 @@ func TestWideKernelsRegisters(t *testing.T) {
 			{"ctr512", "vaesenc", "%zmm"}, {"ctr256", "vaesenc", "%ymm"},
 			{"ghash512", "vpclmulqdq", "%zmm"}, {"ghash256", "vpclmulqdq", "%ymm"},
 			{"seal512", "vaesenc", "%zmm"}, {"seal512", "vpclmulqdq", "%zmm"},
+			{"open512", "vaesenc", "%zmm"}, {"open512", "vpclmulqdq", "%zmm"},
+			{"seal256", "vaesenc", "%ymm"}, {"seal256", "vpclmulqdq", "%ymm"},
+			{"open256", "vaesenc", "%ymm"}, {"open256", "vpclmulqdq", "%ymm"},
+			{"gcm128", "pshufb", "%xmm"},
 			{"ctrle512", "vaesenc", "%zmm"}, {"ctrle256", "vaesenc", "%ymm"},
 		},
 		"crypto/internal/polyval": {{"blocks512", "vpclmulqdq", "%zmm"}, {"blocks256", "vpclmulqdq", "%ymm"}},

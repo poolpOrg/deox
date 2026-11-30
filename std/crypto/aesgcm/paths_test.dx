@@ -177,3 +177,74 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
         }
     }
 }
+
+// seal and open as they run on the instructions, the stitched kernels
+// and then the four-block one, against the two passes, from first
+// counter blocks whose low 32 bits wrap: three blocks in, where only the
+// four-block kernel can go, and thirty-two in, two groups of the wide
+// ones, after which the four-block kernel goes on across the wrap.
+@test fn the_kernels_wrap_as_ctr32_does() {
+    if !clmul_hw() { return }
+    let high = 0x0102_0304_0506_0708 as u64
+    let lows: [2]u64 = [0x1111_1111_FFFF_FFFC, 0x1111_1111_FFFF_FFDF]
+    let lens: [9]size = [0, 15, 16, 47, 64, 100, 600, 1100, 4133]
+    for kl in [16, 32] {
+        let c = new(noise_bytes(u32.truncate(kl), kl as size)) or panic("key")
+        if let Some(k) = c.keys {
+            for low in lows {
+                for len in lens {
+                    let data = noise_bytes(u32.truncate(len + 1), len)
+                    let ct = c.ctr32(high, next_block(low), data) or panic("ctr32")
+                    let want = ct + c.tag(c.ctr32(high, low, zero_block) or panic("ctr32"), ct, "")
+                    let mut y: [2]u64 = [0, 0]
+                    let mut out = strbuf()
+                    let mut done: size = 0
+                    if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, data, &out) }
+                    assert(aesgcm_hw.gcm(k, c.hp, high, low, &y, data, done, &out, true, 0, len as u64 << 3), "the four-block kernel runs")
+                    assert(out.into_string() == want, f"seal of {len} bytes from {low} under a key of {kl}")
+                    let mut y2: [2]u64 = [0, 0]
+                    let mut plain = strbuf()
+                    done = 0
+                    if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y2, ct, &plain) }
+                    assert(aesgcm_hw.gcm(k, c.hp, high, low, &y2, ct, done, &plain, false, 0, len as u64 << 3), "and opens")
+                    assert(plain.into_string() == data, f"open of {len} bytes from {low}")
+                    assert(y2[1] == word(want, len) && y2[0] == word(want, len + 8), "and its tag")
+                }
+            }
+        }
+    }
+}
+
+// open on the one pass refuses what it must at every length that takes
+// another mix of kernels: a byte of the ciphertext changed at its start,
+// middle or end, either end of the tag, or other associated data.
+@test fn the_one_pass_open_refuses_forgeries() {
+    let lens: [11]size = [0, 1, 63, 64, 65, 255, 256, 257, 1024, 1100, 4133]
+    for kl in [16, 24, 32] {
+        let c = new(noise_bytes(u32.truncate(kl + 9), kl as size)) or panic("key")
+        for len in lens {
+            let nonce = noise_bytes(u32.truncate(len + 2), 12)
+            let aad = noise_bytes(5, 16)
+            let sealed = c.seal(nonce, noise_bytes(u32.truncate(len), len), aad) or panic("seal")
+            let n = sealed.len()
+            let at: [5]size = [0, len / 2, len - (if len > 0 { 1 } else { 0 }), len, n - 1]
+            for i in 0..5 as size {
+                if at[i] >= n { continue }
+                let mut sb = strbuf()
+                sb.push(sealed[..at[i]])
+                sb.push_byte(sealed[at[i]] ^ 0x80)
+                sb.push(sealed[at[i] + 1..])
+                let refused = match c.open(nonce, sb.into_string(), aad) {
+                    Err(Authentication) => true
+                    _                   => false
+                }
+                assert(refused, f"a byte changed at {at[i]} of {n}")
+            }
+            let refused = match c.open(nonce, sealed, "other") {
+                Err(Authentication) => true
+                _                   => false
+            }
+            assert(refused, f"{len} bytes under other associated data")
+        }
+    }
+}
