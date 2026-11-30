@@ -1,11 +1,11 @@
 # Hardened builds: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 are done: a
+Status: built but for steps 4 to 8. Steps 1 to 3 are done: a
 program is built with stack canaries, landing pads for indirect
 branches and, on the ELF systems, as a PIE with full RELRO, whatever
 the C compiler defaults to, and the runtime is checked for what
 OpenBSD kills a process for; their *Done* paragraphs say how each is
-tested. The rest is not built. It is
+tested. Steps 4 to 8 are deferred: #146 is parked after step 3. It is
 written to find out which of the exploit mitigations OpenBSD built
 into its compiler, linker and loader fit deox, what each costs, and
 which are on by default, behind a flag, or not taken. Issue #146.
@@ -474,13 +474,26 @@ Each step stands alone, with its own test:
    chain, when `main` reaches `ffi` outside std. Tests: the promises
    for one program per capability (a golden list); and on OpenBSD,
    the same programs run under `-sandbox`.
+
+   *Deferred.* #146 is parked after step 3. The work in progress is
+   on the branch `poolpOrg/hardening-step4`, with no PR, and is
+   blocked on testing on OpenBSD, an open question below.
+
 5. **`os.unveil`.** In std/os with the platform files, and its
    capability (`fs`). Test: on OpenBSD, a path outside the unveiled
    one is not found.
+
+   *Deferred.* #146 is parked after step 3; reopening it picks this
+   up.
+
 6. **Landlock.** `-sandbox` on Linux: file system rules from
    `os.unveil`, network from `net`, and `no_new_privs`; skipped, with a
    note, on a kernel without Landlock. Test: a program that opens a
    path it did not unveil gets `EACCES`, on CI's Linux.
+
+   *Deferred.* #146 is parked after step 3; reopening it picks this
+   up.
+
 7. **Immutable runtime tables.** What the runtime maps itself today
    is task stacks, which come and go, the random pool of each thread
    (`MADV_WIPEONFORK`, rewritten as it is used), the profiler's
@@ -489,12 +502,19 @@ Each step stands alone, with its own test:
    `mimmutable` on OpenBSD, `mseal` on Linux 6.10 and later, once it
    is mapped. If measurement finds nothing else, the step is that
    and no more.
+
+   *Deferred.* #146 is parked after step 3; reopening it picks this
+   up.
+
 8. **Warnings in `deox bind`.** A table in internal/bind of C
    functions with a known safe replacement (`strcpy`, `strcat`,
    `sprintf`, `vsprintf`, `gets`, `rand`, `mktemp`, `tmpnam`), each
    bound with `@deprecated("use strlcpy")` and the like, so the
    warning at the call names the fix. Test: a header declaring them,
    bound, and a call that warns with the replacement.
+
+   *Deferred.* #146 is parked after step 3; reopening it picks this
+   up.
 
 ## Open questions
 

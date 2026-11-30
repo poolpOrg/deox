@@ -549,6 +549,8 @@ Each step is one pull request, and stands alone with its own tests.
    someone who needs a signature whose security does not rest on
    lattices.
 
+   *Deferred* until someone needs it (#71).
+
 ## Open questions
 
 - **Secrets at the boundary.** The shared secret of `decapsulate` and
