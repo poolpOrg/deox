@@ -330,3 +330,34 @@ jobs:
           name: test-sanitizer-log
           path: test-sanitizer.log
           retention-days: 7
+
+  sanitize-thread:
+    name: std tests under TSan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # The packages of the standard library whose tests run tasks, built
+    # with -fsanitize=thread (`scripts/test.sh ci-job sanitize-thread`,
+    # #455), with the C backend. A task is a fiber to the sanitizer and
+    # the runtime's locks are shown to it as they are, so a report is a
+    # race of the program's: reverting #422 makes std/sync's
+    # strings_left_in_a_lock_are_shared report its unshared counts.
+    # Left out and suppressed, and why, are in the job's comment there.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: sanitize-thread
+      - uses: ./.github/actions/apt
+        with:
+          name: sanitize-thread
+          packages: gcc git libssl-dev libsqlite3-dev python3
+      - run: scripts/test.sh ci-job sanitize-thread 2>&1 | tee test-sanitize-thread.log
+        shell: bash -e -o pipefail {0}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-sanitize-thread-log
+          path: test-sanitize-thread.log
+          retention-days: 7

@@ -47,6 +47,24 @@
 // string or a message; any other map is, on the wire, a List of a
 // message whose field 1 is the key and field 2 the value.
 //
+// A oneof is an enum, each variant a member holding its one value and
+// tagged with its number, in an Option field tagged "oneof":
+//
+//   enum Body {
+//       @tag("proto", "4") Text(string)
+//       @tag("proto", "5,zigzag") Delta(i64)
+//   }
+//   struct Note {
+//       @tag("proto", "oneof")
+//       body: Option[Body]
+//   }
+//
+// The enum says it is one (Oneof) with three lines, which call
+// encode_oneof, decode_oneof and oneof_numbers. A member that is set is
+// written even when its value is zero; decoding keeps the member read
+// last, a message member merged only with what came since another was
+// set, and None when there is none.
+//
 // Encoding writes the fields in number order, leaves out a scalar
 // that is zero, an empty string or list and a message whose encoding
 // is empty, as proto3 does, writes an Option that is Some even when
@@ -83,18 +101,37 @@ pub interface Enum {
     fn Self.from_proto(n: i32) -> Self
 }
 
+/// An enum that is a oneof, each variant a member: tagged with its field
+/// number, @tag("proto", "4"), and holding one value, a number, a
+/// string, bytes, a Message or an Enum. A struct's field of it is an
+/// Option, tagged @tag("proto", "oneof"), None when no member is set.
+/// It says so with a line each:
+///
+///   fn (b: Body) encode_oneof(w: mut protobuf.Writer) -> u32 { return protobuf.encode_oneof(b, &w) }
+///   fn Body.decode_oneof(data: string, depth: int) -> Result[Option[Body], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
+///   fn Body.oneof_numbers() -> List[u32] { return protobuf.oneof_numbers[Body]() }
+pub interface Oneof {
+    /// Writes the member the value is into w, and returns its number.
+    fn encode_oneof(w: mut Writer) -> u32
+    /// The member that data, a whole message nested depth deep, sets
+    /// last, or None when it sets none.
+    fn Self.decode_oneof(data: string, depth: int) -> Result[Option[Self], Error]
+    /// The members' numbers, in the order the variants are declared.
+    fn Self.oneof_numbers() -> List[u32]
+}
+
 /// How deep messages nest inside the one decode is given, at most.
 pub let max_depth: int = 100
 
 /// The message for v: its fields in number order, each as its tag says.
-pub fn encode[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](v: T) -> string {
+pub fn encode[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | Option[E: Oneof] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](v: T) -> string {
     let mut w = writer()
     encode_to(v, &w)
     return w.into_string()
 }
 
 /// encode, written into w after what it holds.
-pub fn encode_to[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](v: T, w: mut Writer) {
+pub fn encode_to[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | Option[E: Oneof] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](v: T, w: mut Writer) {
     // A struct declared in number order, as the generator writes one,
     // is written as it is walked; otherwise each field's span is
     // noted and the spans are put in order at the end.
@@ -104,6 +141,7 @@ pub fn encode_to[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
     for f in fields[T] {
         let s = spec(f.tag("proto"), f.name)
         let from = w.len()
+        let mut num = s.num
         match type f.type {
             i32                     => put_i32(&w, s, f.get(v), false)
             i64                     => put_i64(&w, s, f.get(v), false)
@@ -166,6 +204,10 @@ pub fn encode_to[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
             }
             Option[E: Enum]         => match f.get(v) {
                 Some(x) => put_enum(&w, s, x.proto_number(), true)
+                None    => { }
+            }
+            Option[E: Oneof]        => match f.get(v) {
+                Some(x) => num = x.encode_oneof(&w)
                 None    => { }
             }
             List[i32]               => {
@@ -462,26 +504,26 @@ pub fn encode_to[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
                 }
             }
         }
-        if !ordered { spans.push(Span{ num: s.num, from: from - start, to: w.len() - start }) }
+        if !ordered { spans.push(Span{ num: num, from: from - start, to: w.len() - start }) }
     }
     if !ordered { reorder(&w, start, &spans) }
 }
 
 /// The T that the message wire encodes: decode_at(wire, 0).
-pub fn decode[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string) -> Result[T, Error] {
+pub fn decode[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | Option[E: Oneof] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string) -> Result[T, Error] {
     return decode_at(wire, 0)
 }
 
 /// decode, refusing a message longer than limit bytes as TooLarge
 /// before reading any of it.
-pub fn decode_limited[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string, limit: size) -> Result[T, Error] {
+pub fn decode_limited[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | Option[E: Oneof] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string, limit: size) -> Result[T, Error] {
     if wire.len() > limit { return Err(TooLarge(len: wire.len(), limit: limit)) }
     return decode_at(wire, 0)
 }
 
 /// The T that wire encodes, wire being a message nested depth deep: the
 /// body of a Message's decode_proto. Deeper than max_depth is TooDeep.
-pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string, depth: int) -> Result[T, Error] {
+pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | Option[E: Oneof] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string, depth: int) -> Result[T, Error] {
     if depth > max_depth { return Err(TooDeep(limit: max_depth)) }
     discard layout[T]()
     let items = index(wire)?
@@ -549,6 +591,10 @@ pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
                 Option[E: Enum]         => match last(items, s.num, Wire.Varint) {
                     Some(it) => Some(E.from_proto(as_enum(s, it.v)))
                     None     => None
+                }
+                Option[E: Oneof]        => match E.decode_oneof(wire, depth) {
+                    Ok(x)  => x
+                    Err(e) => return Err(within(f.name, e))
                 }
                 List[i32]               => {
                     let mut out = List[i32]()
@@ -746,33 +792,214 @@ pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
     })
 }
 
+/// Writes the member of a oneof that v is into w, always, even when
+/// its value is zero, and returns its number: what encode_oneof is.
+pub fn encode_oneof[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum]](v: T, w: mut Writer) -> u32 {
+    for o in variants[T] {
+        if o.is(v) {
+            let s = member(o.tag("proto"), o.name)
+            for p in fields[o] {
+                match type p.type {
+                    i32     => put_i32(&w, s, p.get(v), true)
+                    i64     => put_i64(&w, s, p.get(v), true)
+                    u32     => put_u32(&w, s, p.get(v), true)
+                    u64     => put_u64(&w, s, p.get(v), true)
+                    f32     => put_f32(&w, s, p.get(v), true)
+                    f64     => put_f64(&w, s, p.get(v), true)
+                    bool    => put_bool(&w, s, p.get(v), true)
+                    string  => put_string(&w, s, p.get(v), true)
+                    bytes   => put_string(&w, s, strings.from_bytes(p.get(v)), true)
+                    Message => {
+                        let mut inner = writer()
+                        p.get(v).encode_proto(&inner)
+                        put_len(&w, s, inner)
+                    }
+                    Enum    => put_enum(&w, s, p.get(v).proto_number(), true)
+                }
+            }
+            return s.num
+        }
+    }
+    return 0
+}
+
+/// The member of a oneof T that data, a whole message nested depth
+/// deep, sets last, or None: what decode_oneof is. A member of the
+/// wrong wire type is skipped, as a field is, and a message member seen
+/// more than once since another member was set is those merged.
+pub fn decode_oneof[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum]](data: string, depth: int) -> Result[Option[T], Error] {
+    discard oneof_numbers[T]()
+    let items = index(data)?
+    // The member set last, and where.
+    let mut best: size = 0
+    let mut at: size = 0
+    let mut found = false
+    for o in variants[T] {
+        let s = member(o.tag("proto"), o.name)
+        let t = oneof_wire[T](o.index, s)
+        let mut i: size = 0
+        for it in items {
+            i += 1
+            if it.num == s.num && it.t == t && i > at {
+                at = i
+                best = o.index
+                found = true
+            }
+        }
+    }
+    if !found { return Ok(None) }
+    // Only what comes after the last field of another member counts.
+    let mut from: size = 0
+    for o in variants[T] {
+        if o.index != best {
+            let s = member(o.tag("proto"), o.name)
+            let t = oneof_wire[T](o.index, s)
+            let mut i: size = 0
+            for it in items {
+                i += 1
+                if it.num == s.num && it.t == t && i < at && i > from { from = i }
+            }
+        }
+    }
+    let mut rest = List[Item]()
+    let mut i: size = 0
+    for it in items {
+        i += 1
+        if i > from { rest.push(it) }
+    }
+    for o in variants[T] {
+        if o.index == best {
+            let s = member(o.tag("proto"), o.name)
+            return Ok(Some(o{
+                for p in fields[o] {
+                    p: match type p.type {
+                        i32     => as_i32(s, raw(rest, s.num, w32(s)))
+                        i64     => as_i64(s, raw(rest, s.num, w64(s)))
+                        u32     => as_u32(s, raw(rest, s.num, w32(s)))
+                        u64     => as_u64(s, raw(rest, s.num, w64(s)))
+                        f32     => as_f32(s, raw(rest, s.num, Wire.Fixed32))
+                        f64     => as_f64(s, raw(rest, s.num, Wire.Fixed64))
+                        bool    => as_bool(s, raw(rest, s.num, Wire.Varint))
+                        string  => text(data, s, last(rest, s.num, Wire.Len))?
+                        bytes   => strings.to_bytes(payload(data, last(rest, s.num, Wire.Len)))
+                        Message => match p.type.decode_proto(joined(data, rest, s.num), depth + 1) {
+                            Ok(x)  => x
+                            Err(e) => return Err(within(o.name, e))
+                        }
+                        Enum    => p.type.from_proto(as_enum(s, raw(rest, s.num, Wire.Varint)))
+                    }
+                }
+            }))
+        }
+    }
+    return Ok(None)
+}
+
+// The wire type of the member of T at index n, whose Spec is s.
+fn oneof_wire[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum]](n: size, s: Spec) -> Wire {
+    for o in variants[T] {
+        if o.index == n {
+            for p in fields[o] {
+                return match type p.type {
+                    i32     => w32(s)
+                    i64     => w64(s)
+                    u32     => w32(s)
+                    u64     => w64(s)
+                    f32     => Wire.Fixed32
+                    f64     => Wire.Fixed64
+                    bool    => Wire.Varint
+                    string  => Wire.Len
+                    bytes   => Wire.Len
+                    Message => Wire.Len
+                    Enum    => Wire.Varint
+                }
+            }
+        }
+    }
+    return Wire.Len
+}
+
+/// The numbers of the members of a oneof T, in declaration order: what
+/// oneof_numbers is. Each variant's tag and payload are checked first,
+/// and a mistake panics, naming the variant: a variant without a
+/// number, one holding no value or two, a number two variants share,
+/// or zigzag or fixed on a type that cannot be either.
+pub fn oneof_numbers[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum]]() -> List[u32] {
+    let mut out = List[u32]()
+    let mut names = List[string]()
+    for o in variants[T] {
+        let s = member(o.tag("proto"), o.name)
+        let mut n = 0
+        for p in fields[o] {
+            n += 1
+            match type p.type {
+                i32     => allow(s, "i32", true, true, false)
+                i64     => allow(s, "i64", true, true, false)
+                u32     => allow(s, "u32", false, true, false)
+                u64     => allow(s, "u64", false, true, false)
+                f32     => allow(s, "f32", false, false, false)
+                f64     => allow(s, "f64", false, false, false)
+                bool    => allow(s, "bool", false, false, false)
+                string  => allow(s, "a string", false, false, false)
+                bytes   => allow(s, "bytes", false, false, false)
+                Message => allow(s, "a message", false, false, false)
+                Enum    => allow(s, "an enum", false, false, false)
+            }
+        }
+        if n != 1 { panic(f"protobuf: variant {o.name} holds {n} values, and a member of a oneof holds one: {o.name}(T)") }
+        let mut i: size = 0
+        for x in out {
+            if x == s.num { panic(f"protobuf: variant {o.name} has the number {s.num} of variant {names.get(i) or ""}") }
+            i += 1
+        }
+        out.push(s.num)
+        names.push(o.name)
+    }
+    return out
+}
+
 // What a field's tag says: its name for messages, its number, and how
 // its numbers are written.
 struct Spec {
+    what: string  // "field", or "variant" for a member of a oneof
     name: string
     num: u32
     zigzag: bool
     fixed: bool
     unpacked: bool
+    oneof: bool  // the field is an Option of a oneof, numbered by its variants
 }
 
 // The Spec of the field name from its proto tag. A tag that is missing
 // or malformed panics: it is a mistake in the program, not the input.
+// A field of a oneof's Option says "oneof" instead of a number.
 fn spec(tag: Option[string], name: string) -> Spec {
+    if (tag or "") == "oneof" {
+        return Spec{ what: "field", name: name.copy(), num: 0, zigzag: false, fixed: false, unpacked: false, oneof: true }
+    }
+    return spec_of("field", tag, name)
+}
+
+// The Spec of a member of a oneof, the variant name, from its tag.
+fn member(tag: Option[string], name: string) -> Spec {
+    return spec_of("variant", tag, name)
+}
+
+fn spec_of(what: string, tag: Option[string], name: string) -> Spec {
     let t = match tag {
         Some(x) => x
-        None    => panic(f"protobuf: field {name} has no field number: give it one, @tag(\"proto\", \"1\")")
+        None    => panic(f"protobuf: {what} {name} has no field number: give it one, @tag(\"proto\", \"1\")")
     }
-    let mut s = Spec{ name: name.copy(), num: 0, zigzag: false, fixed: false, unpacked: false }
+    let mut s = Spec{ what: what.copy(), name: name.copy(), num: 0, zigzag: false, fixed: false, unpacked: false, oneof: false }
     let mut i: size = 0
     let mut n: u64 = 0
     while i < t.len() && t[i] != ',' {
         let c = t[i]
-        if c < '0' || c > '9' || n > max_field as u64 { panic(f"protobuf: field {name}: the tag \"{t}\" does not start with a field number") }
+        if c < '0' || c > '9' || n > max_field as u64 { panic(f"protobuf: {what} {name}: the tag \"{t}\" does not start with a field number") }
         n = n * 10 + (c - '0') as u64
         i += 1
     }
-    if i == 0 || n == 0 || n > max_field as u64 { panic(f"protobuf: field {name}: the field number in \"{t}\" is not 1 to {max_field}") }
+    if i == 0 || n == 0 || n > max_field as u64 { panic(f"protobuf: {what} {name}: the field number in \"{t}\" is not 1 to {max_field}") }
     s.num = n as u32
     while i < t.len() {
         i += 1
@@ -786,33 +1013,36 @@ fn spec(tag: Option[string], name: string) -> Spec {
         } else if opt == "unpacked" {
             s.unpacked = true
         } else {
-            panic(f"protobuf: field {name}: \"{opt}\" in \"{t}\" is not zigzag, fixed or unpacked")
+            panic(f"protobuf: {what} {name}: \"{opt}\" in \"{t}\" is not zigzag, fixed or unpacked")
         }
     }
-    if s.zigzag && s.fixed { panic(f"protobuf: field {name}: a number is zigzag or fixed, not both") }
+    if s.zigzag && s.fixed { panic(f"protobuf: {what} {name}: a number is zigzag or fixed, not both") }
     return s
 }
 
 // The Spec of a map entry's key, field 1, written plainly.
 fn key(s: Spec) -> Spec {
-    return Spec{ name: f"{s.name}'s key", num: 1, zigzag: false, fixed: false, unpacked: false }
+    return Spec{ what: "field", name: f"{s.name}'s key", num: 1, zigzag: false, fixed: false, unpacked: false, oneof: false }
 }
 
 // The Spec of a map entry's value, field 2, written as the map's tag says.
 fn value(s: Spec) -> Spec {
-    return Spec{ name: f"{s.name}'s value", num: 2, zigzag: s.zigzag, fixed: s.fixed, unpacked: s.unpacked }
+    return Spec{ what: "field", name: f"{s.name}'s value", num: 2, zigzag: s.zigzag, fixed: s.fixed, unpacked: s.unpacked, oneof: false }
 }
 
 // Checks the tags of T's fields, panicking at the first mistake, and
 // says whether the fields are declared in number order. It looks at
 // nothing but the tags and the types, so a mistake is found the first
 // time a struct is encoded or decoded, whatever its value.
-fn layout[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]]() -> bool {
+fn layout[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | Option[E: Oneof] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]]() -> bool {
     let mut ordered = true
     let mut last: u32 = 0
-    let mut seen = List[u32]()
+    let mut seen = List[Seen]()
     for f in fields[T] {
         let s = spec(f.tag("proto"), f.name)
+        let mut nums = List[u32]()
+        nums.push(s.num)
+        let mut oneof = false
         match type f.type {
             i32                     => allow(s, "i32", true, true, false)
             i64                     => allow(s, "i64", true, true, false)
@@ -836,6 +1066,10 @@ fn layout[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | 
             Option[bytes]           => allow(s, "bytes", false, false, false)
             Option[E: Message]      => allow(s, "a message", false, false, false)
             Option[E: Enum]         => allow(s, "an enum", false, false, false)
+            Option[E: Oneof]        => {
+                oneof = true
+                nums = E.oneof_numbers()
+            }
             List[i32]               => allow(s, "a list of i32", true, true, true)
             List[i64]               => allow(s, "a list of i64", true, true, true)
             List[u32]               => allow(s, "a list of u32", false, true, true)
@@ -867,21 +1101,36 @@ fn layout[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | 
             Map[u64, string]        => allow(value(s), "a string", false, false, false)
             Map[u64, E: Message]    => allow(value(s), "a message", false, false, false)
         }
-        for n in seen {
-            if n == s.num { panic(f"protobuf: field {f.name} has the number {s.num} of a field before it") }
+        if oneof && !s.oneof { panic(f"protobuf: field {f.name} is a oneof, numbered by its variants: tag it @tag(\"proto\", \"oneof\")") }
+        if s.oneof && !oneof { panic(f"protobuf: field {f.name}: \"oneof\" is for an Option of an enum that is a protobuf.Oneof") }
+        for n in nums {
+            for x in seen {
+                if x.num == n {
+                    if oneof {
+                        panic(f"protobuf: field {f.name}, a oneof, has the number {n} of a field before it, {x.name}")
+                    }
+                    panic(f"protobuf: field {f.name} has the number {n} of a field before it, {x.name}")
+                }
+            }
+            seen.push(Seen{ num: n, name: f.name.copy() })
+            if n < last { ordered = false }
+            last = n
         }
-        seen.push(s.num)
-        if s.num < last { ordered = false }
-        last = s.num
     }
     return ordered
 }
 
+// A number layout has seen, and the field it is of.
+struct Seen {
+    num: u32
+    name: string
+}
+
 // Panics unless s asks only for what a field of type ty can be.
 fn allow(s: Spec, ty: string, zigzag: bool, fixed: bool, unpacked: bool) {
-    if s.zigzag && !zigzag { panic(f"protobuf: field {s.name}: zigzag is for i32 and i64, and this is {ty}") }
-    if s.fixed && !fixed { panic(f"protobuf: field {s.name}: fixed is for i32, i64, u32 and u64, and this is {ty}") }
-    if s.unpacked && !unpacked { panic(f"protobuf: field {s.name}: unpacked is for a list of numbers, and this is {ty}") }
+    if s.zigzag && !zigzag { panic(f"protobuf: {s.what} {s.name}: zigzag is for i32 and i64, and this is {ty}") }
+    if s.fixed && !fixed { panic(f"protobuf: {s.what} {s.name}: fixed is for i32, i64, u32 and u64, and this is {ty}") }
+    if s.unpacked && !unpacked { panic(f"protobuf: {s.what} {s.name}: unpacked is for a list of numbers, and this is {ty}") }
 }
 
 fn w32(s: Spec) -> Wire {

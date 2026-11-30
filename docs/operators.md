@@ -259,11 +259,11 @@ over `bigint.Int`, which needs only `fn Int.zero()` and `fn Int.one()`
 beside the package's `zero()` and `one()`. `solve2` runs over `f64`
 with its roundings and over a rational exactly.
 
-`decimal.Decimal` stays out, as its operators do today. Its `add`
-returns a `Result` because a sum may need more than 38 digits, and an
-operator, in a generic body as anywhere, has nowhere to put that
-failure. The error says so, as `a + b` on it does now, and names the
-method to call.
+`decimal.Decimal` stays out. Its `add` returns a `Result` because a sum
+may need more than 38 digits; `a + b` on it is arithmetic that panics
+then (its `add` is `@trap`, see "Operators that trap"), but a ring's
+`add` returns the type itself, and generic code over a ring keeps that
+promise. The error says so and names the method to call.
 
 Generic functions are compiled by the C generator only (`llEligible`,
 internal/cgen/llvm.go). In each instance it emits the built-in
@@ -532,6 +532,42 @@ Each step stands alone, with its own test:
    relative 1e-9 over `f64`, and over `Complex[f64]` for the same
    systems multiplied by 2 - 3i, plus a system whose solution is
    complex. `r ** 3` on a `Rational` is its `pow`.
+
+## Operators that trap (#471)
+
+A method that can fail, `fn (a: Decimal) add(b: Decimal) ->
+Result[Decimal, Error]`, is behind no operator: `a + b` is refused and
+`a.add(b)?` is written. Money code reads better as arithmetic, and a
+result past a Decimal's 38 digits is as much a mistake in the program
+as an `i64` that overflows, which traps. `@trap` before the method
+says the same of it:
+
+```
+@trap pub fn (a: Decimal) add(b: Decimal) -> Result[Decimal, Error] { ... }
+
+let total = price * 3 + shipping     // panics past 38 digits, naming the operation
+let exact = price.mul(3)?            // the Result, as before
+```
+
+`a + b` is then `trapped(a.add(b), "decimal.Decimal +")`, a function of
+the prelude no program names: what `Ok` holds, or a panic with the type,
+the operator and the error's message. It is checked and compiled as
+that call, so both backends and the build-time evaluator have it with
+nothing of their own, `+=` and unary `-` included. `@trap` goes before
+`add`, `sub`, `mul`, `div`, `rem` or `neg` of the operator's shape but
+for its result, a `Result[T, E]` whose `E` is an `Error`, with
+`message() -> string`; anywhere else, and before a method of another
+result, it is an error. A `@nopanic` function that uses the operator is
+told so, and a `const` whose evaluation traps is a compile error. The
+markers `ring` and `field` still ask for the shape without a `Result`.
+
+*Done.* internal/checker/trap.go checks the attribute and writes the
+call, `trapped` is in std/prelude/prelude.dx, and the evaluator calls a
+method of a type parameter's bound, `e.message()` with `E: Error`, as
+the method of the type the parameter is bound to. The checker's
+testdata/err/trap.dx holds the misuses, and `TestTrapOperators` in
+cmd/deox runs the operators under both backends, in a const, and to a
+panic.
 
 ## Open questions
 

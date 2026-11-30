@@ -237,6 +237,7 @@ register layouts), `@section("name")`, `@export("name")`, `@arena`,
 `@cpu("aes")` (compiled for CPU features, docs/hwcrypto.md),
 `@clones("x86-64-v3")` (also compiled for that level, chosen at start, docs/simd.md),
 `@kernel` (a function a device runs, docs/gpu.md),
+`@trap` (an operator's method that returns a `Result`: the operator panics on `Err`, SPEC §3.1),
 `@steps(n)` (a `const`'s budget of evaluation), and
 `@build(os == "linux")` at the top of a file. SYNTAX §16.
 

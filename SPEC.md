@@ -1103,12 +1103,23 @@ is a method and no operator, and `p * 2.0` on its type says so. A
 method named `add` of another shape (a set's `add(x)`) is no
 operator, and using `+` on its type says so.
 Arithmetic that can fail is the case that matters: `decimal.Decimal`
-has a fixed precision, its `add` returns a `Result[Decimal, Error]`,
-and `a + b` on it is refused with a message that names that result,
-says that the method behind an operator returns the type itself,
-`-> Decimal`, and that the method stays available, `a.add(b)?`. An
-operator that could fail would need somewhere to put the failure, and
-a `?` after every `+` is the method call with less to read it by. The
+has a fixed precision, and its `add` returns a `Result[Decimal,
+Error]`. An operator has nowhere to put a failure, and a `?` after
+every `+` is the method call with less to read it by, so such a method
+is behind no operator unless it says so: `a + b` is refused with a
+message that names the result, says that the method behind an operator
+returns the type itself, and that the method stays available,
+`a.add(b)?`. **`@trap`** before the method, `@trap pub fn (a: Decimal)
+add(b: Decimal) -> Result[Decimal, Error]`, says so: `a + b` calls it
+and is what `Ok` holds, and on `Err` it panics, naming the type, the
+operator and the error's message, `decimal.Decimal +: the exact result
+needs more than 38 digits`, as integer arithmetic traps on overflow.
+The method keeps its `Result`, for code that handles the failure as a
+value. `@trap` goes before `add`, `sub`, `mul`, `div`, `rem` or `neg`
+in the operator's shape but for that result, a `Result[T, E]` whose `E`
+has `message() -> string` (an `Error`); anywhere else it is an error. A
+`@nopanic` function cannot use such an operator, and a `const` whose
+evaluation traps is a compile error, as any panic at build time is. The
 marker `numeric` stays what it was, the built-in numbers: generic code
 bounded by it uses literals and conversions that no method gives. A
 type parameter has no operators of a user type's, as it has no methods

@@ -921,6 +921,106 @@ fn main() {
 	}
 }
 
+// TestTrapOperators builds and runs a type whose operator methods are
+// `@trap` (#471): a + b, a += b, -a and a * b are what Ok holds, under
+// both backends and in a const, the methods keep their Result, and a
+// failure panics naming the type, the operator and the error; a const
+// that fails is a compile error.
+func TestTrapOperators(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `enum Oops { Big }
+fn (e: Oops) message() -> string { return "past 100" }
+
+struct N { v: int }
+
+fn n(v: int) -> Result[N, Oops] {
+    if v > 100 || v < -100 { return Err(Oops.Big) }
+    return Ok(N{ v: v })
+}
+
+@trap fn (a: N) add(b: N) -> Result[N, Oops] { return n(a.v + b.v) }
+@trap fn (a: N) mul(b: N) -> Result[N, Oops] { return n(a.v * b.v) }
+@trap fn (a: N) neg() -> Result[N, Oops] { return n(-a.v) }
+
+const seven: N = N{ v: 3 } + N{ v: 4 }
+
+fn main() {
+    let a = N{ v: 40 }
+    let mut s = a + a
+    s += N{ v: 1 }
+    print(f"{s.v} {(-a).v} {(a * N{ v: 2 }).v} {seven.v}")
+    match a.mul(a) {
+        Ok(_)  => print("ok")
+        Err(e) => print(e.message())
+    }
+    print(f"{(a * a).v}")
+}
+`
+	bad := `enum Oops { Big }
+fn (e: Oops) message() -> string { return "past 100" }
+struct N { v: int }
+@trap fn (a: N) add(b: N) -> Result[N, Oops] {
+    if a.v + b.v > 100 { return Err(Oops.Big) }
+    return Ok(N{ v: a.v + b.v })
+}
+const big: N = N{ v: 99 } + N{ v: 2 }
+fn main() { print(f"{big.v}") }
+`
+	for name, text := range map[string]string{"main.dx": src, "bad.dx": bad} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const want = "81 -40 80 7\npast 100\n"
+	runs := [][]string{{"run", "main.dx"}, {"run", "-O", "main.dx"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "main.dx"})
+	}
+	for _, args := range runs {
+		out, errs, code := cli(t, cache, dir, "", args...)
+		if code == 0 || out != want || !strings.Contains(errs, "panic: N *: past 100") {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s and a panic%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	if _, errs, code := cli(t, cache, dir, "", "run", "bad.dx"); code == 0 || !strings.Contains(errs, "its evaluation traps: it panics: N +: past 100") {
+		t.Errorf("deox run bad.dx: exit %d\n%s", code, errs)
+	}
+}
+
+// TestDecimalOperatorsPanic: a Decimal sum, difference or product past
+// 38 digits panics, naming the operation (#471), under both backends,
+// and a const that overflows is a compile error.
+func TestDecimalOperatorsPanic(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	progs := map[string]string{
+		"add.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    print(f\"{most + 1}\")\n}\n",
+		"sub.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    print(f\"{-most - 1}\")\n}\n",
+		"mul.dx":   "import \"math/decimal\"\nfn main() {\n    let x: decimal.Decimal = 0.0000000000000000000001\n    let mut y = x\n    y *= x\n    print(f\"{y}\")\n}\n",
+		"const.dx": "import \"math/decimal\"\nconst most: decimal.Decimal = 99999999999999999999999999999999999999\nconst over: decimal.Decimal = most * 2\nfn main() { print(f\"{over}\") }\n",
+	}
+	for name, text := range progs {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backends := [][]string{{"run"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, []string{"run", "-backend=llvm"})
+	}
+	for name, op := range map[string]string{"add.dx": "+", "sub.dx": "-", "mul.dx": "*"} {
+		for _, b := range backends {
+			args := append(append([]string{}, b...), name)
+			want := "panic: decimal.Decimal " + op + ": decimal: the result needs more than 38 digits"
+			if out, errs, code := cli(t, cache, dir, "", args...); code == 0 || out != "" || !strings.Contains(errs, want) {
+				t.Errorf("deox %s: exit %d, stdout %q, no %q\n%s", strings.Join(args, " "), code, out, want, errs)
+			}
+		}
+	}
+	if _, errs, code := cli(t, cache, dir, "", "run", "const.dx"); code == 0 || !strings.Contains(errs, "it panics: decimal.Decimal *: decimal: the result needs more than 38 digits") {
+		t.Errorf("deox run const.dx: exit %d\n%s", code, errs)
+	}
+}
+
 // TestTypedJSON builds and runs a program that encodes a struct with
 // json.encode and decodes it back with json.decode (docs/reflection.md,
 // step 7), from a package of its own, whose pub fields json walks: tags,

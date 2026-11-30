@@ -1,6 +1,6 @@
 # YAML and TOML: a design sketch
 
-Status: a sketch, not a decision. All four steps of "How it would be
+Status: built. All four steps of "How it would be
 built" are done, and the *Done* paragraphs of steps 2 to 4 say what
 was built and how it is tested. It says what `std/encoding/toml` and `std/encoding/yaml` read
 and write, which part of YAML that is and why, where an error points,
@@ -363,6 +363,10 @@ names its path, and the Writer knows that path.
 ## How it would be built
 
 1. **The sketch:** this document.
+
+   *Done.* This page, in #472. Where what was built differs from it,
+   the *Done* paragraph of that step says so.
+
 2. **`std/encoding/toml`:** parse, Value and its methods, encode,
    typed decode and encode, Datetime, the Writer, the vendored
    toml-test cases, a fuzz target.

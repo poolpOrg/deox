@@ -39,6 +39,16 @@ pub interface Formattable {
 /// Attach context to an error on the way out (SPEC §7.3).
 @noblock @builtin pub fn (r: own Result[T, E]) wrap(msg: string) -> Result[T, Error]
 
+// What Ok holds, or a panic with op and the error's message: the call
+// an operator whose method is `@trap` is (SPEC §3.1). No program names
+// it; the checker writes it.
+fn trapped[T, E: Error](r: own Result[T, E], op: string) -> T {
+    match own r {
+        Ok(v)  => return v
+        Err(e) => panic(f"{op}: {e.message()}")
+    }
+}
+
 /// Writes s and a newline to standard output, at once and whole: lines
 /// from different tasks do not interleave, and nothing is buffered.
 @builtin pub fn print(s: string)

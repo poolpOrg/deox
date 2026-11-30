@@ -314,9 +314,10 @@ literal gets, at build time instead of a trap (step 1).
   `T: numeric`, as now. Generic code over library numbers takes the
   values it needs as arguments.
 - **Operators.** A literal beside a value of the type takes the type,
-  then the operator calls its method. `price * 3` on a `Decimal` is
-  still refused, for the reason §3.1 gives: its `mul` returns a
-  `Result`.
+  then the operator calls its method. `price * 3` on a `Decimal` was
+  refused at first, for the reason §3.1 gives: its `mul` returns a
+  `Result`. Since #471 its `mul` is `@trap`, and `price * 3` panics
+  past 38 digits instead (docs/operators.md).
 - **Comparisons** take the same rule: `n == 0` on a `bigint.Int` is
   `n.equals(<the literal>)`. Where nothing gives a type, an integer
   literal is an `int` and a float literal an `f64`, as now.

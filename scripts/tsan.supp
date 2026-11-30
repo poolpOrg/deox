@@ -1,0 +1,11 @@
+# ThreadSanitizer suppressions for `scripts/test.sh ci-job sanitize-thread`.
+#
+# OpenSSL is a library of the system, not built with the sanitizer: the
+# locks and atomics it orders its own state with are invisible to it,
+# and what it copies and compares under them reads as races between
+# connections (crypto/tls megabytes_cross_many_connections_at_once).
+# Only what the sanitizer's interceptors see libcrypto and libssl do
+# themselves is suppressed; a race in deox code that hands them memory
+# is reported as any other.
+called_from_lib:libcrypto.so
+called_from_lib:libssl.so

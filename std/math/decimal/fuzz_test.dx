@@ -1,3 +1,18 @@
 @fuzz fn parse_never_panics(data: string) {
     discard parse(data)
 }
+
+// Two numbers from the bytes, split at the first space: where a method
+// has a result the operator is that result, and comparing them never
+// panics.
+@fuzz fn operators_agree_with_methods(data: string) {
+    let mut i: size = 0
+    while i < data.len() && data[i] != ' ' { i += 1 }
+    if i >= data.len() { return }
+    let a = parse(data[0..i]) or return
+    let b = parse(data[i + 1..data.len()]) or return
+    if let Ok(v) = a.add(b) { assert(a + b == v && (a + b).scale() == v.scale(), "a + b") }
+    if let Ok(v) = a.sub(b) { assert(a - b == v && (a - b).scale() == v.scale(), "a - b") }
+    if let Ok(v) = a.mul(b) { assert(a * b == v && (a * b).scale() == v.scale(), "a * b") }
+    assert(-a == a.neg() && (a < b) == (a.compare(b) < 0), "-a and <")
+}
