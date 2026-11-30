@@ -30,7 +30,8 @@ runs:
       run: |
         # shellcheck disable=SC2086 # one word per package
         APT_ARCHIVES="$HOME/apt-archives" scripts/ci-apt.sh $PACKAGES
-    - if: ${{ steps.install.outputs.debs != '' && steps.restore.outputs.cache-matched-key != format('apt-{0}-{1}-{2}-{3}', runner.os, runner.arch, inputs.name, steps.install.outputs.debs) }}
+    # Not for a merge group: its cache would serve its queue branch alone.
+    - if: ${{ github.event_name != 'merge_group' && steps.install.outputs.debs != '' && steps.restore.outputs.cache-matched-key != format('apt-{0}-{1}-{2}-{3}', runner.os, runner.arch, inputs.name, steps.install.outputs.debs) }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/apt-archives

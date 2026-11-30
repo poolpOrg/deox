@@ -2,8 +2,9 @@ name: Go, with its build cache
 description: >-
   Installs the Go that go.mod names and restores the build cache of the
   job, which a push saves again when a Go file changed. A pull
-  request's run restores the newest one a push saved and saves none:
-  a cache saved for a pull request serves that pull request alone, and
+  request's run, or a merge group's, restores the newest one a push
+  saved and saves none: a cache saved for a pull request serves that
+  pull request alone (a merge group's, its queue branch alone), and
   a dozen of them, a quarter of a gigabyte each, filled the
   repository's ten and evicted main's (Gradle's, which an Android run
   then fetched again from Maven Central until it was refused).
@@ -24,13 +25,13 @@ runs:
     - id: where
       shell: bash
       run: echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
-    - if: ${{ github.event_name == 'pull_request' }}
+    - if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.where.outputs.gocache }}
         key: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-${{ hashFiles('go.mod', '**/*.go') }}
         restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-
-    - if: ${{ github.event_name != 'pull_request' }}
+    - if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.where.outputs.gocache }}

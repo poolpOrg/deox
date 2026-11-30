@@ -37,11 +37,19 @@ on:
       - '.gitignore'
       - '.github/workflows/platforms.yml'
       - '.github/workflows/release.yml'
+  # For main's merge queue: the queue's merge of a pull request with
+  # the ones ahead of it is tested before it reaches main, and "all
+  # checks" reports for it. A merge group has no path filter: every
+  # job runs for it, as for a push to main.
+  merge_group:
+    types: [checks_requested]
 
-# A newer push to the same branch or pull request makes the older run pointless.
+# A newer push to the same branch or pull request makes the older run
+# pointless. A push to main is not cancelled: each one is a merge, and
+# its run is the only one that tests what main became at it.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
