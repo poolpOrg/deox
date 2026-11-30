@@ -912,6 +912,62 @@ a shape mismatch is in std/tensor.
    iterations of CG and GMRES beside SciPy's, `Singular` and
    `NotConverged` with their messages; timed against SciPy's `splu`.
 
+   *Done.* `sparse.lu(a)` and `lu_with(a, ordering, threshold)` on a
+   `Csc[f64]` give an `Lu` with `solve`, `refactor`, `nnz` and
+   `ordering`; `cg` and `gmres` take any `Operator` (`n()` and
+   `apply(x, y)`, which `Csr` now has) and any `Preconditioner`
+   (`solve(r, z)`): `none()`, `Jacobi.of(a)` and `Ilu0.of(a)`, with a
+   `Tol` from `tol(rtol, atol)` and its `restart` and `max_iter`, and
+   return a `Solved` of `x`, `iterations` and `residual`. The `Error`
+   is `Singular(column)`, `ZeroDiagonal(row)`, for Jacobi and ILU(0),
+   and `NotConverged(iterations, residual)`. Where it differs from the
+   sketch:
+   - **The ordering is exact minimum degree, not AMD.** It eliminates
+     the node of fewest neighbours on the elimination graph of
+     `Aᵀ + A`, the lowest of equals, and makes its neighbours a clique,
+     with each degree exact: the ordering AMD approximates to be
+     faster. Its fill is within 2% of SuperLU's `MMD_AT_PLUS_A` on the
+     test's 20 by 20 Laplacian and 9% below it on the circuit-like
+     matrix, but 20% to 25% above it on Laplacians of 100 and 200
+     squared. And it is slow: on the 200 by 200 grid, 40,000 unknowns,
+     the ordering takes 556 ms of `lu`'s 760, where SciPy's `splu`
+     takes 60 ms in all. The factorization alone, 204 ms, is about
+     three times SuperLU's supernodal one. AMD's quotient graph is the
+     open question below.
+   - **`refactor` keeps the ordering and chooses the pivots again** by
+     the same threshold, rather than keeping the pivots where they are
+     still good enough: the same work, and no second rule.
+   - **`NotConverged` does not carry the last iterate**, as an `Error`
+     holds the numbers that explain it; a program that wants it with
+     fewer iterations sets `max_iter` and reads the residual.
+   - **Each solver is SciPy's line for line**: CG's loop and its
+     strict test `‖r‖ < atol`; GMRES preconditioned on the left, with
+     Givens rotations as LAPACK's `dlartg`, `max_iter` counting
+     restarts, and SciPy's adaptive tolerance for the inner iterations.
+     So the iterations are SciPy's exactly, not to a tolerance.
+
+   Tested by `scipy_solve_test.dx`, which reads
+   `testdata/scipy/solve.txt`, written by `testdata/scipy/solve.py`
+   with SciPy 1.16.3 and NumPy 2.3.5: the five-point Laplacian of a 20
+   by 20 grid, an upwind convection-diffusion matrix on the same grid,
+   and a circuit-like unsymmetric matrix of 300 with three couplings a
+   row. The LU's solutions agree with `splu`'s within `1e-12` of their
+   largest, and its fill is held to at most a quarter over SuperLU's
+   `MMD_AT_PLUS_A` (7,458 to 7,344, 7,458 to 7,344 and 9,713 to
+   10,615; COLAMD gives 10,048, 10,048 and 13,044). CG with no
+   preconditioner, Jacobi and ILU(0) on the Laplacian, and GMRES with
+   each on all three, take SciPy's iterations exactly, 11 to 130, and
+   agree with its solutions within `1e-8`; ILU(0) is computed in the
+   script, as SciPy has none. Halving GMRES's inner tolerance makes the
+   test fail, at 133 iterations to 130. `lu_test.dx` holds the rest:
+   the 30 by 30 Laplacian solved to `1e-12` with less than half the
+   natural order's fill (20,702 to 54,058), pivoting off a zero
+   diagonal, the threshold at 0.1 and 1, `refactor` with new values,
+   each error's message, ILU(0) of a tridiagonal matrix being its LU,
+   so that GMRES takes one iteration, `NotConverged` and `b = 0`, and
+   CG over a matrix-free `Operator`. All of it under both backends
+   and `-effects`.
+
 8. **BDF:** `ode.options().bdf()` in std/ode, as SciPy's `BDF`, with a
    dense or a sparse Jacobian and `sparse_jac(pattern)`. Tested
    against SciPy on Robertson, its steps and evaluations, and on a
@@ -940,9 +996,16 @@ a shape mismatch is in std/tensor.
   build that asks, as BLAS is for std/linalg: faster, supernodal and
   threaded, and with the bits of a library. Worth it once step 7's
   LU has been timed against SciPy's.
-- **AMD or COLAMD on matrices far from symmetric.** Step 7 compares
-  its fill with SciPy's on a circuit-like matrix; if AMD on `Aᵀ + A`
-  is much worse there, COLAMD becomes an option of `lu`.
+- **AMD's quotient graph.** Step 7's exact minimum degree takes most
+  of `lu`'s time on a large grid and fills a quarter more than
+  SuperLU's multiple minimum degree there. Amestoy, Davis and Duff's
+  AMD, on a quotient graph with approximate degrees, element
+  absorption and mass elimination, is the known answer, and a longer
+  piece of code.
+- **AMD or COLAMD on matrices far from symmetric.** On step 7's
+  circuit-like matrix the symmetric ordering fills less than COLAMD
+  and than SuperLU's MMD; a matrix much further from symmetric may
+  still call for COLAMD as an option of `lu`.
 - **Complex sparse matrices**, for frequency-domain circuits and
   Helmholtz problems: `T: float` becomes a bound that `Complex[f64]`
   meets, which the dense std/linalg does not have either.
