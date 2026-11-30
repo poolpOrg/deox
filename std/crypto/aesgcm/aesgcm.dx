@@ -63,6 +63,7 @@ import "crypto/aead"
 import "crypto/aes"
 import "crypto/hmac"
 import "crypto/internal/aesgcm_hw"
+import "internal/ct"
 
 /// The size of a key in bytes for AES-256-GCM; `seal` and `new` also
 /// take keys of 16 and 24 bytes, for AES-128 and AES-192.
@@ -383,10 +384,10 @@ pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[st
             if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y, ciphertext, &out) }
             if aesgcm_hw.gcm(k, c.hp, high, low, &y, ciphertext, done, &out, false, aad.len() as u64 << 3, n as u64 << 3) {
                 // Both words compared at once, with no branch before
-                // the last: the time does not depend on where the tags
-                // differ.
+                // the answer, which is public: the time does not depend
+                // on where the tags differ.
                 let t = sealed[n..]
-                if ((y[1] ^ word(t, 0)) | (y[0] ^ word(t, 8))) != 0 { return Err(aead.Error.Authentication) }
+                if !ct.defined(((y[1] ^ word(t, 0)) | (y[0] ^ word(t, 8))) == 0) { return Err(aead.Error.Authentication) }
                 return Ok(out.into_string())
             }
         }
