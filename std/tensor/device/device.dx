@@ -1,0 +1,428 @@
+// Tensors on a GPU (docs/tensors.md, "On a device"): a device.Tensor[T]
+// is a shape and a gpu.Buffer[T] on one device, row-major and contiguous
+// as a tensor.Tensor[T] is on the host.
+//
+//   let dev = gpu.open_flushing()?
+//   let x = device.upload(dev, xs)?          // a copy of a host tensor
+//   let y = x.matmul(w)?.relu()?             // kernels, on dev
+//   let back = y.to_host()?                  // a copy back
+//
+// It is a type of its own, in a package of its own, so that a program
+// that adds two arrays on the processor does not link Vulkan, and a
+// tensor never moves between the host and a device but by a copy the
+// program writes. Each operation runs one or two @kernel functions of
+// this package on the tensor's device and returns a new tensor, or the
+// device's Error: a device runs out of memory, which a host's array
+// does not in a way a program handles. They are methods, not
+// operators, since an operator returns its value alone.
+//
+// f32 elements, first: f64 needs a device with shaderFloat64, and f16
+// waits on docs/gpu.md's open question. upload refuses another type.
+// A buffer holds at least one element, so a device tensor does too.
+//
+// The results are the processor's bit for bit where the floats allow:
+// + - * are correctly rounded on both, and / is std/gpu's software
+// division, correctly rounded, so an element-wise result is
+// tensor.Tensor's, but that the device flushes subnormals, which a
+// device opened with gpu.open_flushing() accepts. A sum, sum_to's and
+// sum_along's, adds in the order tensor.Tensor's does. A matmul element
+// is its k products added in order, each rounded, with no fma, which
+// the device does not have exactly: it is a scalar product's in that
+// order, and not tensor.Tensor's f32 kernel's, whose eight lanes use
+// fma; the two agree to a tolerance.
+
+@build(os != "none" && os != "wasi")
+
+import "gpu"
+import "tensor"
+
+/// A tensor whose elements are in a buffer of a GPU, or of gpu.cpu().
+pub struct Tensor[T: numeric] {
+    dims: List[size]
+    buf: gpu.Buffer[T]
+    dev: gpu.Device
+}
+
+/// A copy of t on dev. An Error when the device has no room, when t
+/// has no elements, which a buffer cannot hold, or when T is not f32.
+pub fn upload[T: numeric](dev: gpu.Device, t: tensor.Tensor[T]) -> Result[Tensor[T], gpu.Error] {
+    match type T {
+        f32 => { }
+        _   => return Err(gpu.Error.Unsupported(why: "a device tensor holds f32 elements: convert the tensor with t.to[f32]() first (docs/tensors.md, \"On a device\")"))
+    }
+    let buf = dev.upload(t.data())?
+    return Ok(Tensor[T]{ dims: to_list(t.shape()), buf: buf, dev: dev.copy() })
+}
+
+/// A copy of the tensor on the host.
+pub fn (t: Tensor[T]) to_host() -> Result[tensor.Tensor[T], gpu.Error] {
+    let elems = t.buf.read()?
+    return Ok(tensor.from_list(elems, t.dims[..]))
+}
+
+/// The size of each axis.
+pub fn (t: Tensor[T]) shape() -> borrow []size {
+    return t.dims[..]
+}
+
+/// The shape as text, "[2, 3]".
+pub fn (t: Tensor[T]) shape_text() -> string {
+    return shape_string(t.dims[..])
+}
+
+/// The number of elements.
+pub fn (t: Tensor[T]) len() -> size {
+    return t.buf.len()
+}
+
+/// The same elements in another shape of as many, moved, not copied.
+/// Panics when the counts differ.
+pub fn (t: own Tensor[T]) reshape(shape: []size) -> Tensor[T] {
+    if count(shape) != count(t.dims[..]) {
+        panic(f"reshape of {shape_string(t.dims[..])} ({count(t.dims[..])} elements) to {shape_string(shape)} ({count(shape)} elements)")
+    }
+    let Tensor{ dims: _, buf, dev } = t
+    return Tensor[T]{ dims: to_list(shape), buf: buf, dev: dev }
+}
+
+// --- Element-wise ---------------------------------------------------
+
+/// a + b, element by element, the shapes broadcast by NumPy's rule as
+/// tensor.Tensor's +. Panics when they do not broadcast.
+pub fn (a: Tensor[T]) add(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
+    return a.zip("+", b, 0)
+}
+
+/// a - b, broadcast as add's.
+pub fn (a: Tensor[T]) sub(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
+    return a.zip("-", b, 1)
+}
+
+/// a * b, element by element, broadcast as add's.
+pub fn (a: Tensor[T]) mul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
+    return a.zip("*", b, 2)
+}
+
+/// a / b, broadcast as add's, each quotient correctly rounded.
+pub fn (a: Tensor[T]) div(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
+    return a.zip("/", b, 3)
+}
+
+/// -a, each element's sign flipped.
+pub fn (a: Tensor[T]) neg() -> Result[Tensor[T], gpu.Error] {
+    return a.unary(0, T())
+}
+
+/// a * k: each element times k.
+pub fn (a: Tensor[T]) scale(k: T) -> Result[Tensor[T], gpu.Error] {
+    return a.unary(1, k)
+}
+
+/// Each element, or 0 where it is below 0.
+pub fn (a: Tensor[T]) relu() -> Result[Tensor[T], gpu.Error] {
+    return a.unary(2, T())
+}
+
+// --- Sums -----------------------------------------------------------
+
+/// The sums of t over the axes it has beyond shape, and over each axis
+/// where shape has 1 and t more, as tensor.Tensor's sum_to, in its
+/// order. Panics when shape does not broadcast to t's shape.
+pub fn (t: Tensor[T]) sum_to(shape: []size) -> Result[Tensor[T], gpu.Error] {
+    if !fits(shape, t.dims[..]) {
+        panic(f"sum_to of {shape_string(t.dims[..])} to {shape_string(shape)}: the target must broadcast to the tensor's shape, matched from the last axis, each axis the tensor's or 1")
+    }
+    let r = t.dims.len()
+    // The tensor's dims, then the target's, padded to r with 1s.
+    let mut meta = List[u32]()
+    for d in t.dims { meta.push(d as u32) }
+    for k in 0..r {
+        meta.push(if k + shape.len() < r { 1 } else { shape[k + shape.len() - r] as u32 })
+    }
+    let n = count(shape)
+    let gm = t.dev.upload(meta[..])?
+    let mut out = t.dev.zeroed[T](n)?
+    match type T {
+        f32 => t.dev.run(sum_kernel, n, r, gm, t.buf, &out)?
+        _   => unsupported()
+    }
+    return Ok(Tensor[T]{ dims: to_list(shape), buf: out, dev: t.dev.copy() })
+}
+
+/// The sums along an axis, which the result does not have, as
+/// tensor.Tensor's sum_along, in its order.
+pub fn (t: Tensor[T]) sum_along(axis: size) -> Result[Tensor[T], gpu.Error] {
+    if axis >= t.dims.len() {
+        panic(f"sum_along along axis {axis} of a tensor of rank {t.dims.len()}: the axes are 0 to {t.dims.len() as int - 1}")
+    }
+    let mut keep = to_list(t.dims[..])
+    keep[axis] = 1
+    let mut drop = List[size]()
+    for k in 0..t.dims.len() {
+        if k != axis { drop.push(t.dims[k]) }
+    }
+    return Ok(t.sum_to(keep[..])?.reshape(drop[..]))
+}
+
+// --- Matmul ---------------------------------------------------------
+
+/// The product of matrices, [m, k] by [k, n] giving [m, n], or of a
+/// matrix by a vector, [m, k] by [k] giving [m]. Each element is the
+/// sum of its k products in order, each product and each sum rounded,
+/// with no fma. Panics when the shapes do not multiply.
+pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
+    let vector = b.dims.len() == 1
+    if a.dims.len() != 2 || b.dims.len() < 1 || b.dims.len() > 2 || a.dims[1] != b.dims[0] {
+        panic(f"matmul of {shape_string(a.dims[..])} by {shape_string(b.dims[..])}: it multiplies a matrix, [m, k], by a matrix, [k, n], or by a vector, [k], the inner sizes equal")
+    }
+    let m = a.dims[0]
+    let k = a.dims[1]
+    let n = if vector { 1 } else { b.dims[1] }
+    // A block of 16 by 16 of the product a group, through two tiles of
+    // shared memory; the edges padded with zeros, which add nothing to
+    // a sum that starts at +0, so that each element's sum is its k
+    // products in order. The groups write their blocks one after
+    // another, and a second kernel puts the elements in row-major order.
+    let rows = (m + 15) / 16
+    let cols = (n + 15) / 16
+    let mut blocked = a.dev.zeroed[T](rows * cols * 256)?
+    let mut out = a.dev.zeroed[T](m * n)?
+    match type T {
+        f32 => {
+            a.dev.run(matmul_blocks, rows * cols * 256, m, k, n, a.buf, b.buf, &blocked)?
+            a.dev.run(unblock, m * n, n, cols, blocked, &out)?
+        }
+        _   => unsupported()
+    }
+    let mut dims = List[size]()
+    dims.push(m)
+    if !vector { dims.push(n) }
+    return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
+}
+
+// --- Dispatch -------------------------------------------------------
+
+// a op b, op's code 0 to 3 for + - * /.
+fn (a: Tensor[T]) zip(op: string, b: Tensor[T], code: u32) -> Result[Tensor[T], gpu.Error] {
+    let dims = match tensor.broadcast_shape(a.dims[..], b.dims[..]) {
+        Some(d) => d
+        None    => panic(f"{op} of {shape_string(a.dims[..])} and {shape_string(b.dims[..])}: they do not broadcast; matched from the last axis, each pair of axes is equal or one of them 1")
+    }
+    let n = count(dims[..])
+    let mut out = a.dev.zeroed[T](n)?
+    if tensor.same_shape(a.dims[..], b.dims[..]) {
+        match type T {
+            f32 => a.dev.run(zip_same, n, code, a.buf, b.buf, &out)?
+            _   => unsupported()
+        }
+        return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
+    }
+    // The result's dims, then each operand's stride along each of its
+    // axes, 0 where the operand has 1 or lacks the axis.
+    let r = dims.len()
+    let mut meta = List[u32]()
+    for d in dims { meta.push(d as u32) }
+    push_strides(&meta, a.dims[..], r)
+    push_strides(&meta, b.dims[..], r)
+    let gm = a.dev.upload(meta[..])?
+    match type T {
+        f32 => a.dev.run(zip_broadcast, n, code, r, gm, a.buf, b.buf, &out)?
+        _   => unsupported()
+    }
+    return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
+}
+
+// op of each element, op's code 0 to 2 for neg, scale by k and relu.
+fn (a: Tensor[T]) unary(code: u32, k: T) -> Result[Tensor[T], gpu.Error] {
+    let n = a.buf.len()
+    let mut out = a.dev.zeroed[T](n)?
+    match type T {
+        f32 => a.dev.run(map_kernel, n, code, k, a.buf, &out)?
+        _   => unsupported()
+    }
+    return Ok(Tensor[T]{ dims: to_list(a.dims[..]), buf: out, dev: a.dev.copy() })
+}
+
+// What an operation on another type than f32 meets, which upload never
+// makes.
+fn unsupported() {
+    panic("a device tensor of another type than f32: upload makes none")
+}
+
+// The strides of an operand of shape s, broadcast to rank r.
+fn push_strides(meta: mut List[u32], s: []size, r: size) {
+    let mut st = List[u32]()
+    let mut acc: size = 1
+    let mut k = s.len()
+    while k > 0 {
+        k -= 1
+        st.push(if s[k] == 1 { 0 } else { acc as u32 })
+        acc *= s[k]
+    }
+    for ax in 0..r {
+        if ax + s.len() < r {
+            meta.push(0)
+        } else {
+            meta.push(st[r - 1 - ax])
+        }
+    }
+}
+
+// --- Kernels --------------------------------------------------------
+
+@kernel fn zip_same(i: size, code: u32, a: []f32, b: []f32, out: mut []f32) {
+    if i >= out.len() || i >= a.len() || i >= b.len() { return }
+    out[i] = apply(code, a[i], b[i])
+}
+
+// meta: the result's r dims, then a's r strides, then b's.
+@kernel fn zip_broadcast(i: size, code: u32, r: size, meta: []u32, a: []f32, b: []f32, out: mut []f32) {
+    if i >= out.len() { return }
+    let mut rem = i
+    let mut ka: size = 0
+    let mut kb: size = 0
+    for j in 0..r {
+        let ax = r - 1 - j
+        let d = meta[ax] as size
+        let idx = rem % d
+        rem = rem / d
+        ka = ka + idx * (meta[r + ax] as size)
+        kb = kb + idx * (meta[2 * r + ax] as size)
+    }
+    out[i] = apply(code, a[ka], b[kb])
+}
+
+fn apply(code: u32, x: f32, y: f32) -> f32 {
+    match code {
+        0 => return x + y
+        1 => return x - y
+        2 => return x * y
+        _ => return x / y
+    }
+}
+
+@kernel fn map_kernel(i: size, code: u32, k: f32, a: []f32, out: mut []f32) {
+    if i >= out.len() || i >= a.len() { return }
+    let x = a[i]
+    match code {
+        0 => out[i] = -x
+        1 => out[i] = x * k
+        _ => out[i] = if x > 0.0 { x } else { 0.0 }
+    }
+}
+
+// meta: the tensor's r dims, then the target's padded to r. Each
+// invocation sums the elements that fall on its element of the target,
+// in the tensor's order.
+@kernel fn sum_kernel(i: size, r: size, meta: []u32, t: []f32, out: mut []f32) {
+    if i >= out.len() { return }
+    // The target's index on each axis, from i, and how many elements of
+    // the tensor fall on it: the product of the axes the target has as
+    // 1 and the tensor more.
+    let mut rem = i
+    let mut base: size = 0
+    let mut many: size = 1
+    let mut stride: size = 1
+    for j in 0..r {
+        let ax = r - 1 - j
+        let d = meta[ax] as size
+        let o = meta[r + ax] as size
+        if o == d {
+            base = base + (rem % o) * stride
+            rem = rem / o
+        } else {
+            many = many * d
+        }
+        stride = stride * d
+    }
+    let mut s: f32 = 0.0
+    for e in 0..many {
+        // e's digits over the summed axes, outermost slowest, which is
+        // the tensor's order.
+        let mut q = e
+        let mut off = base
+        let mut st: size = 1
+        for j in 0..r {
+            let ax = r - 1 - j
+            let d = meta[ax] as size
+            let o = meta[r + ax] as size
+            if o != d {
+                off = off + (q % d) * st
+                q = q / d
+            }
+            st = st * d
+        }
+        s = s + t[off]
+    }
+    out[i] = s
+}
+
+// One block of 16 by 16 of the product a group: invocation l of group g
+// computes the element at row (g / cols) * 16 + l / 16 and column
+// (g % cols) * 16 + l % 16, and writes it at its own index.
+@kernel(workgroup: 256) fn matmul_blocks(i: size, m: size, k: size, n: size, a: []f32, b: []f32, out: mut []f32, ta: shared [256]f32, tb: shared [256]f32) {
+    let l = gpu.local_index()
+    let g = gpu.group_index()
+    let cols = (n + 15) / 16
+    let row = (g / cols) * 16 + l / 16
+    let col = (g % cols) * 16 + l % 16
+    let mut acc: f32 = 0.0
+    for t in 0..(k + 15) / 16 {
+        let ka = t * 16 + l % 16
+        let kb = t * 16 + l / 16
+        ta[l] = if row < m && ka < k { a[row * k + ka] } else { 0.0 }
+        tb[l] = if kb < k && col < n { b[kb * n + col] } else { 0.0 }
+        gpu.barrier()
+        for j in 0..16 {
+            let jj = j as size
+            acc = acc + ta[(l / 16) * 16 + jj] * tb[jj * 16 + l % 16]
+        }
+        gpu.barrier()
+    }
+    out[i] = acc
+}
+
+// The element at row-major index i of the [?, n] product, from the
+// blocks of matmul_blocks, cols of them a row of blocks.
+@kernel fn unblock(i: size, n: size, cols: size, blocked: []f32, out: mut []f32) {
+    if i >= out.len() { return }
+    let row = i / n
+    let col = i % n
+    let g = (row / 16) * cols + col / 16
+    out[i] = blocked[g * 256 + (row % 16) * 16 + col % 16]
+}
+
+// --- Shapes ---------------------------------------------------------
+
+fn count(shape: []size) -> size {
+    let mut n: size = 1
+    for d in shape { n *= d }
+    return n
+}
+
+fn to_list(shape: []size) -> List[size] {
+    let mut l = List[size].with_capacity(shape.len())
+    for d in shape { l.push(d) }
+    return l
+}
+
+// Whether s broadcasts to out without growing it.
+fn fits(s: []size, out: []size) -> bool {
+    if s.len() > out.len() { return false }
+    for k in 1..s.len() + 1 {
+        let x = s[s.len() - k]
+        if x != 1 && x != out[out.len() - k] { return false }
+    }
+    return true
+}
+
+fn shape_string(shape: []size) -> string {
+    let mut s = strbuf()
+    s.push("[")
+    for i in 0..shape.len() {
+        if i > 0 { s.push(", ") }
+        s.push(f"{shape[i]}")
+    }
+    s.push("]")
+    return s.into_string()
+}

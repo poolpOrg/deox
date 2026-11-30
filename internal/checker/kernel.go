@@ -31,10 +31,10 @@ type KernelRun struct {
 	Device *types.Named
 	// Binding is std/gpu's Binding, a buffer as a dispatch binds it.
 	Binding *types.Named
-	// Workgroup is the kernel's `@kernel(workgroup: N)`, 0 for none, and
-	// Barriers says it calls gpu.barrier().
+	// Workgroup is the kernel's `@kernel(workgroup: N)`, 0 for none.
+	// Whether it calls gpu.barrier() is KernelBarriers's to say once
+	// every body is checked: at the run, the kernel's may not be yet.
 	Workgroup int
-	Barriers  bool
 }
 
 // isGPU reports whether fn is std/gpu's function or method name.
@@ -168,7 +168,7 @@ func (c *Checker) kernelRun(callee *operand, e *ast.CallExpr, want types.Type) *
 		}
 	}
 	c.info.KernelRuns[e] = &KernelRun{Kernel: kernel, Fn: fd, Device: run.Recv, Binding: binding,
-		Workgroup: KernelWorkgroup(kernel), Barriers: KernelBarriers(c.info, kernel)}
+		Workgroup: KernelWorkgroup(kernel)}
 	return op
 }
 
