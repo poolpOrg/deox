@@ -165,6 +165,10 @@ func TestSimDiskFaults(t *testing.T) {
 		t.Skip("no C compiler")
 	}
 	t.Setenv("DEOX_SCHED_SAVE", "0")
+	// A $TMPDIR of this run's own: under the simulator a seed draws the
+	// same temporary names on every run, so what one run left in the
+	// system's directory would be in the way of the next.
+	t.Setenv("TMPDIR", t.TempDir())
 	var out strings.Builder
 	res, err := Run(Options{StdRoot: "../../std", Timeout: 60 * time.Second}, "testdata/wal", &out)
 	if err != nil {

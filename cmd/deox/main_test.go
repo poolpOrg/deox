@@ -37,9 +37,11 @@ var (
 	cacheErr   error
 )
 
-// TestMain removes the directory the driver was built into and the
-// cache the tests shared.
+// TestMain keeps the programs the tests run from writing core files
+// (noCoreDumps), and removes the directory the driver was built into
+// and the cache the tests shared.
 func TestMain(m *testing.M) {
+	noCoreDumps()
 	code := m.Run()
 	if driverDir != "" {
 		os.RemoveAll(driverDir)

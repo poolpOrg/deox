@@ -1,0 +1,128 @@
+import "strings"
+import "time"
+
+struct Package {
+    name: string
+    version: string
+    edition: Option[string]
+    authors: List[string]
+    @tag("toml", "rust-version")
+    rust_version: Option[string]
+}
+
+fn (p: Package) encode_toml(out: mut Writer) { encode_to(p, &out) }
+fn Package.decode_toml(v: Value) -> Result[Package, Error] { return from_value(v) }
+
+struct Bin {
+    name: string
+    path: string
+    @tag("toml", "-")
+    built: Option[bool]
+    test: Option[bool]
+}
+
+fn (b: Bin) encode_toml(out: mut Writer) { encode_to(b, &out) }
+fn Bin.decode_toml(v: Value) -> Result[Bin, Error] { return from_value(v) }
+
+struct Cargo {
+    package: Package
+    dependencies: Value
+    bin: List[Bin]
+    released: Option[time.Day]
+}
+
+let cargo_toml = r"
+[package]
+name = 'deox-tool'
+version = '0.3.1'
+edition = '2021'
+authors = ['Ann', 'Bo']
+rust-version = '1.74'
+
+[dependencies]
+serde = { version = '1', features = ['derive'] }
+toml = '0.8'
+
+[[bin]]
+name = 'tool'
+path = 'src/main.rs'
+
+[[bin]]
+name = 'helper'
+path = 'src/helper.rs'
+test = false
+"
+
+@test fn a_cargo_manifest_is_read_into_structs() -> Result[(), Error] {
+    let c = decode[Cargo](cargo_toml)?
+    assert(c.package.name == "deox-tool" && c.package.version == "0.3.1", "the package")
+    assert((c.package.edition.copy() or "") == "2021" && (c.package.rust_version.copy() or "") == "1.74", "an Option and a tagged key")
+    assert(c.package.authors.len() == 2 && (c.package.authors.get(1) or "") == "Bo", "a List[string]")
+    let toml_dep = match c.dependencies.get("toml") {
+        Some(x) => x.as_string() or ""
+        None    => ""
+    }
+    assert(c.dependencies.len() == 2 && toml_dep == "0.8", "a Value field keeps the table")
+    let first = c.bin.get(0) or panic("no first bin")
+    let second = c.bin.get(1) or panic("no second bin")
+    assert(c.bin.len() == 2 && second.name == "helper", "an array of tables")
+    assert(first.test.is_none() && (second.test or true) == false, "an absent Option is None")
+    assert(c.released.is_none(), "an absent date")
+    return Ok
+}
+
+@test fn a_struct_is_written_as_a_document() -> Result[(), Error] {
+    let c = decode[Cargo](cargo_toml)?
+    let out = encode(c)
+    let want = "[package]\nname = \"deox-tool\"\nversion = \"0.3.1\"\nedition = \"2021\"\nauthors = [\"Ann\", \"Bo\"]\nrust-version = \"1.74\"\n\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\ntoml = \"0.8\"\n\n[[bin]]\nname = \"tool\"\npath = \"src/main.rs\"\n\n[[bin]]\nname = \"helper\"\npath = \"src/helper.rs\"\ntest = false\n"
+    assert(out == want, f"encodes as\n{out}\nnot\n{want}")
+    let back = decode[Cargo](out)?
+    assert(encode(back) == out, "and reads back the same")
+    return Ok
+}
+
+struct Event {
+    title: string
+    at: time.Date
+    on: time.Day
+    when: Datetime
+    weights: List[f64]
+    count: i64
+}
+
+@test fn dates_and_numbers_go_into_their_types() -> Result[(), Error] {
+    let e = decode[Event]("title = 'launch'\nat = 2026-11-29T10:00:00+01:00\non = 2026-11-30\nwhen = 07:30:00\nweights = [1, 2.5]\ncount = 3")?
+    assert(e.at.hour == 10 && e.at.offset == 3600 && e.on.format() == "2026-11-30", "a time.Date and a time.Day")
+    match e.when.kind {
+        LocalTime => assert(e.when.date.hour == 7 && e.when.date.minute == 30, "a Datetime of any kind")
+        _         => panic("not a LocalTime")
+    }
+    assert((e.weights.get(0) or 0.0) == 1.0 && e.count == 3 as i64, "an Integer is taken as an f64")
+    let out = encode(e)
+    assert(out == "title = \"launch\"\nat = 2026-11-29T10:00:00+01:00\non = 2026-11-30\nwhen = 07:30:00\nweights = [1.0, 2.5]\ncount = 3\n", out)
+    return Ok
+}
+
+struct Hidden {
+    @tag("toml", "-")
+    secret: int
+}
+
+// decode[T](text) is refused with exactly want.
+fn mismatch[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string, want: string) {
+    match decode[T](text) {
+        Ok(_)  => panic(f"{text:?} was decoded; want {want:?}")
+        Err(e) => assert(e.message() == want, f"{text:?}: {e.message():?}, not {want:?}")
+    }
+}
+
+@test fn an_error_names_the_key_and_its_line() {
+    mismatch[Cargo]("[package]\nname = 'x'\nversion = 1\n[dependencies]", "toml: line 3: package.version is an integer where a string was wanted")
+    mismatch[Cargo]("[package]\nname = 'x'\n[dependencies]", "toml: line 1: package.version is missing")
+    mismatch[Cargo]("[package]\nname = 'x'\nversion = '1'\n[dependencies]\n[[bin]]\nname = 'a'\npath = 'p'\n[[bin]]\nname = 'b'", "toml: line 5: bin[1].path is missing")
+    mismatch[Cargo]("dependencies = 1\n[package]\nname = 'x'\nversion = '1'\nauthors = ['a', 2]", "toml: line 5: package.authors[1] is an integer where a string was wanted")
+    mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00\non = 2026-11-30\nwhen = 07:30:00\nweights = []\ncount = 1", "toml: line 2: at is a local date-time where an offset date-time was wanted")
+    mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00Z\non = 2026-11-30\nwhen = 07:30:00\nweights = [9007199254740993]\ncount = 1", "toml: line 5: weights[0] is 9007199254740993, which an f64 does not hold exactly")
+    mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00Z\non = 2026-11-30\nwhen = 07:30:00\nweights = [1.5]\ncount = 1.0", "toml: line 6: count is a float where an integer was wanted")
+    mismatch[Hidden]("secret = 1", "toml: - is a field left out by its toml tag, and only an Option or a List can be decoded without a key")
+}

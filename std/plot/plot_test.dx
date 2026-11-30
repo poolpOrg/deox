@@ -1,0 +1,283 @@
+import "frame"
+import "io"
+import "math"
+import "os"
+import "strings"
+import "tensor"
+
+// The charts of testdata, each compared byte for byte with what svg
+// writes. PLOT_UPDATE=dir writes them to dir instead, to be looked at
+// and committed: scripts/test.sh never sets it.
+@embed("testdata/line.svg") let line_svg: string
+@embed("testdata/scatter.svg") let scatter_svg: string
+@embed("testdata/bar.svg") let bar_svg: string
+@embed("testdata/stacked.svg") let stacked_svg: string
+@embed("testdata/histogram.svg") let histogram_svg: string
+@embed("testdata/log.svg") let log_svg: string
+@embed("testdata/gap.svg") let gap_svg: string
+
+// A generator of the same numbers on every machine: no libm.
+struct Lcg { s: u64 }
+
+fn (g: mut Lcg) next() -> f64 {
+    g.s = u64.wrapping_add(u64.wrapping_mul(g.s, 6364136223846793005), 1442695040888963407)
+    return (g.s >> 11) as f64 / 9007199254740992.0
+}
+
+// About normal, mean mu and deviation sigma: twelve uniforms summed.
+fn (g: mut Lcg) normal(mu: f64, sigma: f64) -> f64 {
+    let mut t = 0.0
+    for _ in 0..12 { t += g.next() }
+    return mu + sigma * (t - 6.0)
+}
+
+fn golden(name: string, c: Chart, want: string) {
+    let got = match c.svg() {
+        Ok(s)  => s
+        Err(e) => panic(f"{name}: {e.message()}")
+    }
+    match os.env("PLOT_UPDATE") {
+        Some(dir) => {
+            match os.write_file(f"{dir}/{name}.svg", got) {
+                Ok(_)  => { }
+                Err(e) => panic(f"{dir}/{name}.svg: {e.message()}")
+            }
+            return
+        }
+        None      => { }
+    }
+    if got != want {
+        // The first line that differs, so the failure says where.
+        let a = strings.lines(got)
+        let b = strings.lines(want)
+        let mut i: size = 0
+        while i < a.len() && i < b.len() && a[i] == b[i] { i += 1 }
+        let ga = if i < a.len() { a[i].copy() } else { "(the end)" }
+        let wb = if i < b.len() { b[i].copy() } else { "(the end)" }
+        panic(f"{name}.svg differs at line {i + 1}:\n got  {ga}\n want {wb}\nrun PLOT_UPDATE=$PWD/std/plot/testdata deox test std/plot, and look at the files before committing them")
+    }
+}
+
+// Two curves of polynomials, so that no libm function is in the data,
+// with a title, axis labels and a legend.
+fn line_chart() -> Chart {
+    let mut xs = List[f64]()
+    let mut a = List[f64]()
+    let mut b = List[f64]()
+    for i in 0..41 {
+        let x = i as f64 / 4.0
+        xs.push(x)
+        a.push(x * x / 10.0 - x + 3.0)
+        b.push(0.5 * x - 1.0)
+    }
+    return line(xs, a).name("x²/10 − x + 3").line(xs, b).name("x/2 − 1").title("Two curves").x_label("x").y_label("y")
+}
+
+@test fn a_line_chart_is_its_golden_file() {
+    golden("line", line_chart(), line_svg)
+}
+
+fn scatter_chart() -> Chart {
+    let mut g = Lcg{ s: 7 }
+    let mut xs = List[f64]()
+    let mut ys = List[f64]()
+    let mut us = List[f64]()
+    let mut vs = List[f64]()
+    for _ in 0..60 {
+        let x = g.next() * 100.0
+        xs.push(x)
+        ys.push(2.0 * x + g.normal(0.0, 15.0))
+        us.push(g.next() * 100.0)
+        vs.push(g.next() * 250.0 - 30.0)
+    }
+    return scatter(xs, ys).name("measured").scatter(us, vs).name("noise").marker(Marker.Cross).radius(2.5).x_label("dose (mg)").y_label("response")
+}
+
+@test fn a_scatter_chart_is_its_golden_file() {
+    golden("scatter", scatter_chart(), scatter_svg)
+}
+
+fn bar_chart() -> Chart {
+    let months = ["January", "February", "March", "April", "May", "June"]
+    return bar(months, [12.0, 19.0, 3.0, 5.0, 2.0, 3.0]).name("2025").bar(months, [
+        9.0,
+        14.0,
+        8.0,
+        -4.0,
+        6.0,
+        11.0,
+    ]).name("2026").title("Sales by month").y_label("units")
+}
+
+@test fn a_bar_chart_is_its_golden_file() {
+    golden("bar", bar_chart(), bar_svg)
+}
+
+fn stacked_chart() -> Chart {
+    let kinds = ["tea", "coffee", "water"]
+    return bar(kinds, [3.0, 7.0, 1.5]).name("morning").color("#0072B2").bar(kinds, [2.0, 1.0, 4.0]).name("evening").stacked().resize(400, 300)
+}
+
+@test fn a_stacked_bar_chart_is_its_golden_file() {
+    golden("stacked", stacked_chart(), stacked_svg)
+}
+
+fn histogram_chart() -> Chart {
+    let mut g = Lcg{ s: 42 }
+    let mut a = List[f64]()
+    let mut b = List[f64]()
+    for _ in 0..500 { a.push(g.normal(10.0, 2.0)) }
+    for _ in 0..300 { b.push(g.normal(14.0, 1.5)) }
+    return histogram(a, Bins.Auto).name("control").histogram(b, Bins.Width(0.5)).name("treated").title("Distribution").x_label("value").y_label("count")
+}
+
+@test fn a_histogram_is_its_golden_file() {
+    golden("histogram", histogram_chart(), histogram_svg)
+}
+
+fn log_chart() -> Chart {
+    let mut xs = List[f64]()
+    let mut ys = List[f64]()
+    let mut y = 0.002
+    for i in 0..30 {
+        xs.push(i as f64)
+        ys.push(y)
+        y *= 1.9
+    }
+    return line(xs, ys).y_log().title("Growth").y_label("loss")
+}
+
+@test fn a_log_axis_is_its_golden_file() {
+    golden("log", log_chart(), log_svg)
+}
+
+fn gap_chart() -> Chart {
+    let xs = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+    let ys = [1.0, 3.0, 2.0, math.nan(), math.nan(), 4.0, 3.5, 5.0]
+    return line(xs, ys).x_range(-1.0, 6.0)
+}
+
+@test fn a_nan_breaks_a_line_and_a_range_clips_it() {
+    golden("gap", gap_chart(), gap_svg)
+}
+
+@test fn ticks_are_round_numbers() {
+    let cases: [6](f64, f64, string) = [
+        (0.0, 10.0, "0 2 4 6 8 10"),
+        (0.0, 1.0, "0 0.2 0.4 0.6 0.8 1"),
+        (-3.2, 7.9, "\u{2212}4 \u{2212}2 0 2 4 6 8"),
+        (0.0, 2.5e7, "0 5e6 1e7 1.5e7 2e7 2.5e7"),
+        (99.5, 100.25, "99.5 99.6 99.7 99.8 99.9 100 100.1 100.2"),
+        (5.0, 5.0, "4 4.5 5 5.5 6"),
+    ]
+    for (lo, hi, want) in cases {
+        let t = linear_ticks(lo, hi, 6, false)
+        let got = strings.join(linear_labels(t), " ")
+        assert(got == want, f"ticks of [{lo}, {hi}]: {got}, want {want}")
+    }
+}
+
+@test fn log_ticks_are_powers_of_ten() {
+    let got = strings.join(log_labels(log_ticks(0.002, 3000.0)), " ")
+    assert(got == "0.001 0.01 0.1 1 10 100 1000 10000", got)
+    let few = strings.join(log_labels(log_ticks(3.0, 40.0)), " ")
+    assert(few == "1 2 5 10 20 50 100", few)
+    let huge = strings.join(log_labels(log_ticks(1e5, 1e8)), " ")
+    assert(huge == "100000 1e6 1e7 1e8", huge)
+}
+
+@test fn numbers_are_written_digit_by_digit() {
+    assert(fixed(2.5, 1) == "2.5", fixed(2.5, 1))
+    assert(fixed(-0.001, 2) == "0.00", fixed(-0.001, 2))
+    assert(fixed(-1.25, 2) == "\u{2212}1.25", fixed(-1.25, 2))
+    assert(fixed(0.05, 2) == "0.05", fixed(0.05, 2))
+    assert(num(12.0) == "12", num(12.0))
+    assert(num(-3.456) == "-3.46", num(-3.456))
+    assert(num(0.1) == "0.1", num(0.1))
+}
+
+@test fn text_is_measured_in_the_fonts_widths() {
+    // "Hi" is 1479 + 455 units of 2048: 11.33 pixels at 12.
+    assert(num(text_width("Hi", 12.0)) == "11.33", num(text_width("Hi", 12.0)))
+    assert(text_width("μ", 10.0) > 0.0, "a Greek letter has a width")
+    assert(text_width("\u{4e2d}", 2048.0) == 1536.0, "a character outside the table is the missing glyph's width")
+}
+
+@test fn a_histogram_counts_left_closed_bins() -> Result[(), Error] {
+    let b = count_bins([0.0, 1.0, 1.0, 2.0, 3.0, 4.0, math.nan()], Bins.Count(4))?
+    assert(b.counts == to_list([1.0, 2.0, 1.0, 2.0]), "the last bin is closed on the right")
+    assert(b.dropped == 1, "the NaN is dropped")
+    let e = count_bins([0.5, 1.5, 9.0], Bins.Edges(to_list([0.0, 1.0, 2.0])))?
+    assert(e.counts == to_list([1.0, 1.0]) && e.dropped == 1, "a value past the edges is dropped")
+    let c = histogram([1.0, math.nan(), 2.0], Bins.Auto)
+    assert(c.dropped() == 1, f"dropped {c.dropped()}")
+    return Ok(())
+}
+
+fn message_of(c: Chart) -> string {
+    return match c.svg() {
+        Ok(_)  => "no error"
+        Err(e) => e.message()
+    }
+}
+
+@test fn each_error_says_the_fix() {
+    let a = message_of(line([1.0, 2.0, 3.0], [1.0, 2.0]))
+    assert(a == "plot.line: xs has 3 values and ys has 2: a line needs one y for each x", a)
+    let b = message_of(line([1.0, 2.0], [3.0, 0.0]).name("loss").y_log())
+    assert(b == "plot.Chart.y_log: series \"loss\" has a value at or below 0 at index 1, which a log axis cannot show; drop the values at or below zero, or keep the axis linear", b)
+    let h = message_of(histogram([math.nan(), math.nan()], Bins.Auto))
+    assert(h == "plot.histogram: all 2 values are NaN: there is nothing to count", h)
+    let m = message_of(bar(["a"], [1.0]).line([1.0], [1.0]))
+    assert(m == "plot: a bar chart's x axis is its labels, which a line, scatter or histogram cannot share; draw them in charts of their own", m)
+    let k = message_of(line([1.0], [1.0]).color("blue"))
+    assert(k == "plot.Chart.color: \"blue\" is not a color; write it #rrggbb, as #0072b2", k)
+    match line([1.0], [1.0]).write("out.jpg") {
+        Ok(_)  => panic("a .jpg was written")
+        Err(e) => assert(e.message() == "plot.Chart.write: out.jpg: plot writes .svg", e.message())
+    }
+}
+
+@test fn columns_of_a_frame_are_plotted() -> Result[(), frame.Error] {
+    let f = frame.read_csv_infer(io.string_reader("step,loss,price,name\n1,0.9,1.50,a\n2,0.5,,b\n3,0.25,2.25,c\n"))?
+    let c = line_of(f, "step", "loss")?.line_of(f, "step", "price")?
+    assert(c.series.len() == 2 && c.series[1].label == "price", "the series are named after the y columns")
+    assert(c.xname == "step" && c.yname == "loss", "the axes take the first columns' names")
+    assert(math.is_nan(c.series[1].ys[1]) && c.series[1].ys[2] == 2.25, "a null is a NaN, a decimal its value")
+    let b = bar_of(f, "name", "loss")?
+    assert(b.series[0].names.len() == 3, "a label for each row")
+    match line_of(f, "steps", "loss") {
+        Ok(_)  => panic("a missing column was plotted")
+        Err(e) => assert(e.message() == "frame: no column \"steps\"; the columns are step, loss, price, name", e.message())
+    }
+    match line_of(f, "step", "name") {
+        Ok(_)  => panic("a str column was plotted as numbers")
+        Err(e) => assert(strings.contains(e.message(), "column \"name\" is str, which is not a number"), e.message())
+    }
+    return Ok(())
+}
+
+@test fn tensors_of_each_shape_are_plotted() -> Result[(), Error] {
+    let ys = tensor.from([1.0, 4.0, 9.0], [3])
+    let c = line_of_tensor(ys)?
+    assert(c.series[0].xs == to_list([0.0, 1.0, 2.0]), "a vector is drawn over 0..n")
+    let pts = tensor.from([1, 2, 3, 4], [2, 2])
+    let s = scatter_of_tensor(pts)?
+    assert(s.series[0].xs == to_list([1.0, 3.0]) && s.series[0].ys == to_list([2.0, 4.0]), "the rows of [n, 2] are points")
+    match line_of_tensor(tensor.zeros[f64]([2, 3])) {
+        Ok(_)  => panic("a [2, 3] tensor was plotted")
+        Err(e) => assert(e.message() == "plot: a tensor of shape [2, 3]; plot one of shape [n], the values over 0..n, or [n, 2], the points", e.message())
+    }
+    return Ok(())
+}
+
+@test fn a_chart_shows_as_svg_in_a_notebook() {
+    let c = bar(["a", "b"], [1.0, 2.0])
+    assert(c.format() == "Chart(bar, 1 series, 640x480)", c.format())
+    let m = c.mime_bundle()
+    assert(m.get("text/plain") == Some("Chart(bar, 1 series, 640x480)"), "the text")
+    match m.get("image/svg+xml") {
+        Some(s) => assert(strings.starts_with(s, "<svg "), "the SVG")
+        None    => panic("no image/svg+xml")
+    }
+}
