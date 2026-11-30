@@ -1079,6 +1079,7 @@ var attrKinds = map[string]string{
 	"steps":         "a const",
 	"kernel":        "a function",
 	"trap":          "a function",
+	"bound":         "a function or a loop",
 }
 
 // Attributes returns the name of every attribute, sorted: those of
@@ -1101,7 +1102,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @mmio, @ro, @wo, @rw, @noalloc, @nopanic, @noblock, @realtime, @kernel, @trap, @cpu, @clones, @steps and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @mmio, @ro, @wo, @rw, @noalloc, @nopanic, @noblock, @realtime, @kernel, @trap, @bound, @cpu, @clones, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":

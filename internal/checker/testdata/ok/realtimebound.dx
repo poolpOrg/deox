@@ -1,0 +1,58 @@
+// Bounded time under @realtime (docs/effects.md, SPEC §6.1): a for over
+// a range or a collection is bounded by it, and @bound(n) bounds a
+// while, a loop, a for over an iterator and a function that calls
+// itself.
+const taps: size = 16
+
+struct Countdown { left: u8 }
+
+@realtime
+fn (c: mut Countdown) next() -> Option[u8] {
+    if c.left == 0 { return None }
+    c.left = u8.wrapping_sub(c.left, 1)
+    return Some(c.left)
+}
+
+@realtime
+fn sum(buf: []f32) -> f32 {
+    let mut s: f32 = 0.0
+    for x in buf { s = s + x }
+    for i in 0..buf.len() { s = s + buf[i] }
+    return s
+}
+
+@realtime
+fn settle(x: f32) -> f32 {
+    let mut y = x
+    @bound(taps) while y > 1.0 {
+        y = y * 0.5
+    }
+    @bound(64) loop {
+        if y < 0.5 { break }
+        y = y * 0.5
+    }
+    return y
+}
+
+@realtime
+fn drain(c: mut Countdown) -> u8 {
+    let mut last: u8 = 0
+    @bound(256)
+    outer:
+    for v in c {
+        last = v
+        if v == 1 { break outer }
+    }
+    return last
+}
+
+@realtime @bound(8)
+fn depth(n: u8) -> u8 {
+    if n == 0 { return 0 }
+    return depth(n >> 1)
+}
+
+fn main() {
+    let mut c = Countdown{ left: 5 }
+    print(f"{sum([1.0, 2.0][..])} {settle(100.0)} {drain(&c)} {depth(200)}")
+}

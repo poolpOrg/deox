@@ -724,6 +724,17 @@ fn (p: mut Printer) stmt_item(s: Stmt) {
     p.line(text, sp.last)
 }
 
+// What a loop's keyword follows: its attributes, on its line, then its
+// label, on a line of its own.
+fn (p: mut Printer) loop_head(attrs: List[Attr], label: string) -> string {
+    let mut parts = List[string]()
+    for a in attrs { parts.push(p.attr(a)) }
+    let out = strings.join(parts, " ")
+    if out.len() > 0 && label.len() > 0 { return out + "\n" + p.pad() + p.label(label) }
+    if out.len() > 0 { return out + " " }
+    return p.label(label)
+}
+
 // The line a loop's label takes above it.
 fn (p: Printer) label(name: string) -> string {
     if name.len() == 0 { return "" }
@@ -762,12 +773,12 @@ fn (p: mut Printer) stmt(s: Stmt) -> string {
         BreakStmt(x)    => if x.label.len() > 0 { "break " + x.label } else { "break" }
         ContinueStmt(x) => if x.label.len() > 0 { "continue " + x.label } else { "continue" }
         IfStmt(x)       => p.if_stmt(x)
-        ForStmt(x)      => p.label(x.label) + "for " + p.opt_pattern(x.pattern) + " in " + p.opt_expr(x.iter) + " " + p.opt_block(x.body)
+        ForStmt(x)      => p.loop_head(x.attrs, x.label) + "for " + p.opt_pattern(x.pattern) + " in " + p.opt_expr(x.iter) + " " + p.opt_block(x.body)
         WhileStmt(x)    => {
-            let head = p.label(x.label) + "while " + p.let_head(x.let_, x.own_, x.mut_)
+            let head = p.loop_head(x.attrs, x.label) + "while " + p.let_head(x.let_, x.own_, x.mut_)
             head + p.opt_expr(x.cond) + " " + p.opt_block(x.body)
         }
-        LoopStmt(x)     => p.label(x.label) + "loop " + p.opt_block(x.body)
+        LoopStmt(x)     => p.loop_head(x.attrs, x.label) + "loop " + p.opt_block(x.body)
         DeferStmt(x)    => (if x.on_err { "errdefer " } else { "defer " }) + p.opt_stmt(x.stmt)
         DiscardStmt(x)  => "discard " + p.opt_expr(x.x)
         SpawnStmt(x)    => "spawn " + p.opt_expr(x.call)

@@ -13,10 +13,11 @@ import (
 // (docs/effects.md, "Stacks"): the prologue's check panics, and nothing
 // below a @nopanic function may. The checker lists those functions
 // (Info.NoPanicCalls), which call no function value, recurse nowhere
-// and are not generic, so that the frames below each have a bound,
-// computed here from the source as leaf.go bounds a leaf's: twice every
-// parameter and local, four times every aggregate an expression makes,
-// leafPerNode bytes an expression, leafBase a call. Each such function
+// but into themselves under @bound(n), n frames, and are not generic,
+// so that the frames below each have a bound, computed here from the
+// source as leaf.go bounds a leaf's: twice every parameter and local,
+// four times every aggregate an expression makes, leafPerNode bytes an
+// expression, leafBase a call. Each such function
 // is emitted twice over in both backends:
 //
 //   - its body, without the check and without a frame registration on
@@ -55,7 +56,7 @@ func (g *Gen) noPanicNeed(fn *types.Func, binds map[*types.TypeParam]types.Type)
 	if n, ok := g.npNeeds[key]; ok {
 		return n
 	}
-	g.npNeeds[key] = 0 // no cycle: the checker refused recursion
+	g.npNeeds[key] = 0 // no cycle but a call of itself, counted below
 	// The type arguments of each call of a generic function, as this
 	// instance makes it.
 	callBinds := map[*types.Func]map[*types.TypeParam]types.Type{}
@@ -70,8 +71,16 @@ func (g *Gen) noPanicNeed(fn *types.Func, binds map[*types.TypeParam]types.Type)
 			}
 		}
 	})
-	deepest := 0
+	deepest, depth := 0, 1
 	for _, callee := range g.info.NoPanicCalls[fn] {
+		if callee == fn {
+			// It calls itself under @bound(n): n of its frames, the
+			// deepest chain under the innermost.
+			if n, ok := checker.Bound(g.info, fn.Decl.Attrs); ok {
+				depth = int(min(n, 1<<20))
+			}
+			continue
+		}
 		n := 0
 		switch {
 		case g.noPanicFn(callee):
@@ -85,7 +94,7 @@ func (g *Gen) noPanicNeed(fn *types.Func, binds map[*types.TypeParam]types.Type)
 		}
 		deepest = max(deepest, n)
 	}
-	need := g.noPanicFrame(fn, binds) + deepest
+	need := depth*g.noPanicFrame(fn, binds) + deepest
 	g.npNeeds[key] = need
 	return need
 }

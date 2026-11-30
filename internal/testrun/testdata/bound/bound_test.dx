@@ -1,0 +1,35 @@
+// @bound(n) under deox test -effects (SPEC §6.1): a loop that runs a
+// round past its bound and a function that calls itself deeper than
+// its own abort the test, naming them; within their bounds they run.
+const most: size = 8
+
+@realtime
+fn settle(x: f32) -> f32 {
+    let mut y = x
+    @bound(most) while y > 1.0 {
+        y = y * 0.5
+    }
+    return y
+}
+
+@realtime @bound(4)
+fn depth(n: u8) -> u8 {
+    if n == 0 { return 0 }
+    return depth(n >> 1)
+}
+
+@test
+fn within_their_bounds() {
+    assert(settle(100.0) < 1.0)
+    assert(depth(7) == 0)
+}
+
+@test
+fn a_loop_past_its_bound() {
+    discard settle(1e9)
+}
+
+@test
+fn a_recursion_past_its_bound() {
+    discard depth(200)
+}

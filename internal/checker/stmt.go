@@ -20,6 +20,9 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		if d.Extern == "" && !fd.obj.Builtin && !hasAttr(d.Attrs, "builtin") {
 			c.errorf(d.At, "%s has no body; give it one, or declare it extern \"c\"", d.Name)
 		}
+		if a := attrOf(d.Attrs, "bound"); a != nil {
+			c.errorf(a.At, "@bound(n) bounds how deep a function calls itself, and %s has no body here; remove it", d.Name)
+		}
 		return
 	}
 	if d.Extern != "" {
@@ -49,6 +52,9 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		c.declare(scope, prm.Name, v, d.Params[i].At)
 		c.info.Defs[d.Params[i]] = v
 		c.scopeParam(p, prm, d.Params[i].At)
+	}
+	if a := attrOf(d.Attrs, "bound"); a != nil {
+		c.checkBoundAttr(a, "calls of itself under one another")
 	}
 	c.blockIn(d.Body, scope)
 	c.checkBounds(d.Body)
@@ -249,10 +255,13 @@ func (c *Checker) stmt(s ast.Stmt) {
 	case *ast.IfStmt:
 		c.ifStmt(s)
 	case *ast.ForStmt:
+		c.checkLoopAttrs(s.Attrs)
 		c.forStmt(s)
 	case *ast.WhileStmt:
+		c.checkLoopAttrs(s.Attrs)
 		c.whileStmt(s)
 	case *ast.LoopStmt:
+		c.checkLoopAttrs(s.Attrs)
 		c.loopStmt(s)
 	case *ast.Block:
 		c.pushScope()

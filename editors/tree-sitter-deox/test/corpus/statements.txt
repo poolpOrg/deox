@@ -587,3 +587,59 @@ fn f() {
               (identifier)
               (string_literal
                 (string_content)))))))))
+
+====================
+loop attributes
+====================
+
+fn f() {
+    @bound(64) while err > eps { err = refine() }
+    @bound(4)
+    loop { break }
+    @bound(16)
+    outer:
+    for x in xs { break outer }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (while_statement
+        (attribute
+          (identifier)
+          (attribute_arguments
+            (integer_literal)))
+        (binary_expression
+          (identifier)
+          (identifier))
+        (block
+          (assignment_statement
+            (identifier)
+            (call_expression
+              (identifier)
+              (arguments)))))
+      (loop_statement
+        (attribute
+          (identifier)
+          (attribute_arguments
+            (integer_literal)))
+        (block
+          (expression_statement
+            (break_expression))))
+      (labeled_statement
+        (attribute
+          (identifier)
+          (attribute_arguments
+            (integer_literal)))
+        (label)
+        (for_statement
+          (binding_pattern)
+          (identifier)
+          (block
+            (expression_statement
+              (break_expression
+                (label)))))))))
