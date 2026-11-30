@@ -69,7 +69,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Declarative binary layout](layout.md) | [#14](https://github.com/poolpOrg/deox/issues/14) | built. | 6 of 6 |
 | [Literals for user types](literals.md) | [#10](https://github.com/poolpOrg/deox/issues/10) | built. | 6 of 6 |
 | [iOS and Android libraries](mobile.md) | [#84](https://github.com/poolpOrg/deox/issues/84) | built. | 6 of 6 |
-| [MessagePack](msgpack.md) | [#482](https://github.com/poolpOrg/deox/issues/482) | a sketch, not a decision. | 0 of 4 |
+| [MessagePack](msgpack.md) | [#482](https://github.com/poolpOrg/deox/issues/482) | a sketch, not a decision. | 1 of 4 |
 | [Operators with a scalar](operators.md) | [#12](https://github.com/poolpOrg/deox/issues/12) | built. | 7 of 7 |
 | [Parser generators, and the macros question](parsers.md) | [#76](https://github.com/poolpOrg/deox/issues/76) | built. | 5 of 5 |
 | [Plotting](plotting.md) | [#460](https://github.com/poolpOrg/deox/issues/460) | steps 1 to 3 of "How it would be built" are done: `std/plot` draws the four kinds of chart as SVG and as PNG, and each step's *Done* paragraph says how it is tested. | 2 of 4 |
