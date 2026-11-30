@@ -540,6 +540,16 @@ fn main() {
 	}
 }
 
+// asanOptions is what a program built with AddressSanitizer runs
+// under: its leak checker, where there is one. ASan on macOS has none,
+// and a program asked for it there aborts before main.
+func asanOptions() string {
+	if runtime.GOOS == "darwin" {
+		return "ASAN_OPTIONS=detect_leaks=0"
+	}
+	return "ASAN_OPTIONS=detect_leaks=1"
+}
+
 // TestBuildValues builds and runs a decoder that makes a struct field
 // by field (docs/reflection.md, step 4): T{ for f in fields[T] { ... } },
 // a nested struct through fn Self.decode, and failures part way, which
@@ -635,7 +645,7 @@ fn main() {
 		t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
 	}
 	run := exec.Command(bin)
-	run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	run.Env = append(os.Environ(), asanOptions())
 	if rout, err := run.CombinedOutput(); err != nil || string(rout) != want {
 		t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
 	}
@@ -1113,7 +1123,7 @@ fn main() {
 		t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
 	}
 	run := exec.Command(bin)
-	run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	run.Env = append(os.Environ(), asanOptions())
 	if rout, err := run.CombinedOutput(); err != nil || string(rout) != want {
 		t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
 	}
