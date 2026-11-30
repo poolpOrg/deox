@@ -82,16 +82,16 @@ key and the data and on nothing else. The removal of CBC padding
 checks every padding byte in the same time whatever is wrong, but
 its outcome, and the length of the plaintext, are visible. The state, the
 key schedule and the round keys are secrets (<code>Secret[u64]</code>,
-<code>Secret[u32]</code>), so the checker holds the cipher to this: no branch
-on them, no index by them, no operation but a bitwise one, a shift
-by a constant or a wrapping one. There are six <code>declassify</code>
-calls: where a word of a result leaves as a string, where CTR XORs
-a word or a byte of keystream into the data, the outcome of the
-removal of CBC padding and the length it leaves, and where the round
-keys enter the lanes of the CPU&#39;s instructions, which hold no
-secrets yet (docs/secrets.md, open questions). A Cipher held in a
-local is wiped where its scope ends, but for those copies of the
-round keys, made only where the CPU has the instructions. What is not promised: the
+<code>Secret[u32]</code>, and <code>Simd[Secret[u8], 16]</code> in the lanes of the CPU&#39;s
+instructions, which take secrets, docs/secrets.md, step 10), so the
+checker holds the cipher to this: no branch on them, no index by
+them, no operation but a bitwise one, a shift by a constant or a
+wrapping one. There are seven <code>declassify</code> calls: where a word or a
+block of a result leaves as a string, where CTR XORs a word or a
+byte of keystream into the data, on either path, and the outcome of
+the removal of CBC padding and the length it leaves. A Cipher held
+in a local is wiped where its scope ends, and its round keys for the
+CPU&#39;s instructions where their box is freed. What is not promised: the
 key and the plaintext, strings, are not wiped from memory, and nothing is done against an attacker who
 measures power or can induce faults. Being portable and constant
 time costs speed: the bitsliced cipher runs at tens of megabytes a

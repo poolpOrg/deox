@@ -59,6 +59,13 @@ needs, and is called from a @cpu function that has it:</p>
 <p>A vector&#39;s lanes are the instruction&#39;s in the order Intel numbers
 them, lane 0 the lowest bits of the register. An operand the
 instruction encodes is a literal.</p>
+<p>@ct marks an instruction whose time does not depend on its operands,
+the AES rounds and the carry-less multiply, on the processors the
+promise of docs/threat-model.md is made for: it takes secret lanes,
+Simd[Secret[u8], 16], and gives them when an operand has them
+(docs/secrets.md, step 10). Each is marked by hand; an instruction
+without it takes public lanes only. The SHA instructions are not
+marked yet.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#aes"><code>pub fn aes() -&gt; bool</code></a></li>
@@ -142,64 +149,64 @@ foundation of AVX-512 with its byte and word forms and its shorter
 encodings (F, BW, VL), and the zmm state saved by the system, on
 amd64.</p>
 <h3 id="aesenc"><a href="#aesenc">fn aesenc</a></h3>
-<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;aes&#34;) @ct @noalloc @nopanic @noblock
 pub fn aesenc(s: <a href="prelude.html#Simd">Simd</a>[u8, 16], k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
 <p>One round of AES encryption of the state s with the round key k:
 ShiftRows, SubBytes and MixColumns, then k (AESENC).</p>
 <h3 id="aesenclast"><a href="#aesenclast">fn aesenclast</a></h3>
-<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;aes&#34;) @ct @noalloc @nopanic @noblock
 pub fn aesenclast(s: <a href="prelude.html#Simd">Simd</a>[u8, 16], k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
 <p>The last round of AES encryption, without MixColumns (AESENCLAST).</p>
 <h3 id="aesdec"><a href="#aesdec">fn aesdec</a></h3>
-<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;aes&#34;) @ct @noalloc @nopanic @noblock
 pub fn aesdec(s: <a href="prelude.html#Simd">Simd</a>[u8, 16], k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
 <p>One round of AES decryption, with a key that went through aesimc
 (AESDEC).</p>
 <h3 id="aesdeclast"><a href="#aesdeclast">fn aesdeclast</a></h3>
-<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;aes&#34;) @ct @noalloc @nopanic @noblock
 pub fn aesdeclast(s: <a href="prelude.html#Simd">Simd</a>[u8, 16], k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
 <p>The last round of AES decryption, without InvMixColumns (AESDECLAST).</p>
 <h3 id="aesimc"><a href="#aesimc">fn aesimc</a></h3>
-<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;aes&#34;) @ct @noalloc @nopanic @noblock
 pub fn aesimc(k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
 <p>InvMixColumns of a round key, for the decryption rounds (AESIMC).</p>
 <h3 id="aeskeygenassist"><a href="#aeskeygenassist">fn aeskeygenassist</a></h3>
-<pre>@cpu(&#34;aes&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;aes&#34;) @ct @noalloc @nopanic @noblock
 pub fn aeskeygenassist(k: <a href="prelude.html#Simd">Simd</a>[u8, 16], rcon: u8) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>
 <p>The key schedule&#39;s step: SubWord of words 1 and 3 of k, each also
 rotated and xored with rcon, a literal (AESKEYGENASSIST).</p>
 <h3 id="clmul64"><a href="#clmul64">fn clmul64</a></h3>
-<pre>@cpu(&#34;clmul&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;clmul&#34;) @ct @noalloc @nopanic @noblock
 pub fn clmul64(a: <a href="prelude.html#Simd">Simd</a>[u64, 2], b: <a href="prelude.html#Simd">Simd</a>[u64, 2], which: u8) -&gt; <a href="prelude.html#Simd">Simd</a>[u64, 2]</pre>
 <p>The carry-less product of a word of a and a word of b, 128 bits:
 which is a literal, 0x00, 0x01, 0x10 or 0x11, whose bit 0 picks a&#39;s
 and bit 4 b&#39;s (PCLMULQDQ). The query clmul() says whether the
 CPU has it.</p>
 <h3 id="aesenc256"><a href="#aesenc256">fn aesenc256</a></h3>
-<pre>@cpu(&#34;vaes&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;vaes&#34;) @ct @noalloc @nopanic @noblock
 pub fn aesenc256(s: <a href="prelude.html#Simd">Simd</a>[u8, 32], k: <a href="prelude.html#Simd">Simd</a>[u8, 32]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 32]</pre>
 <p>An AES encryption round on each of the two blocks of s, under the
 round key of the same lane in k (VAESENC on a ymm register).</p>
 <h3 id="aesenclast256"><a href="#aesenclast256">fn aesenclast256</a></h3>
-<pre>@cpu(&#34;vaes&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;vaes&#34;) @ct @noalloc @nopanic @noblock
 pub fn aesenclast256(s: <a href="prelude.html#Simd">Simd</a>[u8, 32], k: <a href="prelude.html#Simd">Simd</a>[u8, 32]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 32]</pre>
 <p>The last round of each of the two blocks of s (VAESENCLAST).</p>
 <h3 id="aesenc512"><a href="#aesenc512">fn aesenc512</a></h3>
-<pre>@cpu(&#34;vaes&#34;, &#34;avx512&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;vaes&#34;, &#34;avx512&#34;) @ct @noalloc @nopanic @noblock
 pub fn aesenc512(s: <a href="prelude.html#Simd">Simd</a>[u8, 64], k: <a href="prelude.html#Simd">Simd</a>[u8, 64]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 64]</pre>
 <p>An AES encryption round on each of the four blocks of s (VAESENC on
 a zmm register).</p>
 <h3 id="aesenclast512"><a href="#aesenclast512">fn aesenclast512</a></h3>
-<pre>@cpu(&#34;vaes&#34;, &#34;avx512&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;vaes&#34;, &#34;avx512&#34;) @ct @noalloc @nopanic @noblock
 pub fn aesenclast512(s: <a href="prelude.html#Simd">Simd</a>[u8, 64], k: <a href="prelude.html#Simd">Simd</a>[u8, 64]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 64]</pre>
 <p>The last round of each of the four blocks of s (VAESENCLAST).</p>
 <h3 id="clmul256"><a href="#clmul256">fn clmul256</a></h3>
-<pre>@cpu(&#34;vclmul&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;vclmul&#34;) @ct @noalloc @nopanic @noblock
 pub fn clmul256(a: <a href="prelude.html#Simd">Simd</a>[u64, 4], b: <a href="prelude.html#Simd">Simd</a>[u64, 4], which: u8) -&gt; <a href="prelude.html#Simd">Simd</a>[u64, 4]</pre>
 <p>clmul64 on each 128-bit half of a and b, which as clmul64&#39;s picks
 the word of each half (VPCLMULQDQ on a ymm register).</p>
 <h3 id="clmul512"><a href="#clmul512">fn clmul512</a></h3>
-<pre>@cpu(&#34;vclmul&#34;, &#34;avx512&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;vclmul&#34;, &#34;avx512&#34;) @ct @noalloc @nopanic @noblock
 pub fn clmul512(a: <a href="prelude.html#Simd">Simd</a>[u64, 8], b: <a href="prelude.html#Simd">Simd</a>[u64, 8], which: u8) -&gt; <a href="prelude.html#Simd">Simd</a>[u64, 8]</pre>
 <p>clmul64 on each of the four 128-bit quarters of a and b (VPCLMULQDQ
 on a zmm register).</p>

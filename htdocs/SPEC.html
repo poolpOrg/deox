@@ -1941,7 +1941,11 @@ and formatting. A public vector is taken as one of secret lanes where
 one is wanted, as an array of its lanes is, and <code>declassify(v)</code> gives
 the public vector. In code generic over <code>Simd[T, N]</code>, an operation
 that secret lanes do not have is an error unless a bound (<code>numeric</code>,
-<code>equatable</code>, <code>ordered</code> or <code>hashable</code>) says <code>T</code> is no secret.</li>
+<code>equatable</code>, <code>ordered</code> or <code>hashable</code>) says <code>T</code> is no secret. An
+intrinsic of std/internal/cpu marked <code>@ct</code>, whose instruction runs
+in time that does not depend on its operands, takes secret lanes
+where it takes lanes and gives them when an operand has them;
+another takes public lanes only.</li>
 <li><code>Secret[T]</code> is <code>trivial</code>, <code>copyable</code> and <code>shareable</code>, and not
 <code>equatable</code>, <code>ordered</code>, <code>hashable</code>, <code>numeric</code> or <code>formattable</code>: a
 <code>List</code>, a <code>chan</code> or an <code>Option</code> holds one, a <code>Map</code> key cannot be one,

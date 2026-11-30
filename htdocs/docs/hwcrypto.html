@@ -217,12 +217,13 @@ the features is what the C compilers refuse.</li>
 <li><strong>Effects.</strong> A <code>@cpu</code> function may be <code>@noalloc</code> and <code>@nopanic</code>
 (docs/effects.md) like any other; the test on entry is a panic, so
 a <code>@nopanic</code> caller must call it under the proving <code>if</code>.</li>
-<li><strong>Secrets.</strong> Intrinsics take and give <code>Simd</code> values, and <code>Secret</code>
-lanes are not in <code>Simd</code> (docs/simd.md). The ciphers here use neither
-today; when they take <code>Secret</code> keys (docs/secrets.md), the
-intrinsics are constant time by the architecture's documentation
-(Intel's DOIT list, Arm's DIT), and gain <code>Secret</code>-lane forms with
-that step, an open question below.</li>
+<li><strong>Secrets.</strong> Intrinsics take and give <code>Simd</code> values. Those marked
+<code>@ct</code>, the AES rounds and the carry-less multiplies on both
+architectures, are constant time by the architecture's
+documentation (Intel's DOIT list, Arm's DIT) and take secret lanes
+too, <code>Simd[Secret[u8], 16]</code>, giving secret lanes when an operand has
+them (docs/secrets.md, step 10); std/crypto/aes holds its round keys
+so. The others take public lanes only.</li>
 </ul>
 <p>Under the C backend the function is emitted with
 <code>__attribute__((target(...)))</code>, the deoxlang names mapped to gcc's and
@@ -567,7 +568,8 @@ Since std/crypto/aes is written over secrets (docs/secrets.md,
 step 7) and a vector holds no secrets yet, the words go through a
 <code>declassify</code> where they enter the lanes, as chacha20's state does,
 and those copies are not wiped with the Cipher: the package counts
-six declassify calls now. Block encryption and decryption, CTR on
+six declassify calls now (docs/secrets.md, step 10, later put the
+round keys in secret lanes, wiped with their box). Block encryption and decryption, CTR on
 eight counter blocks at a time, CBC decryption on eight and CBC
 encryption one at a time ask <code>hw()</code> and fall back to the bitsliced
 cipher, which other.dx is alone on other architectures. Tested by
@@ -779,9 +781,11 @@ for them, and a program that wants none of it says <code>DEOX_CPU=-avx512</code>
 blocks with the GHASH of the previous one, which is where OpenSSL's
 last factor of two lies. It is a kernel to write, not a language
 question, once step 6 has numbers.</li>
-<li>**<code>Secret</code> lanes.** When std's ciphers carry keys as <code>Secret</code>
-(docs/secrets.md), the intrinsics need <code>Simd</code> lanes that are
-secrets, or forms over <code>[16]Secret[u8]</code>. Not needed until then.</li>
+<li>**<code>Secret</code> lanes.** <em>Settled by docs/secrets.md, steps 9 and 10:</em>
+<code>Simd[Secret[T], N]</code>, which a <code>@ct</code> intrinsic takes. The SHA-3
+instructions of arm64 (<code>eor3</code>, <code>rax1</code>, <code>xar</code>, <code>bcax</code>) are bitwise
+and could be marked too, which would take the <code>declassify</code> out of
+std/crypto/sha3's arm64 path.</li>
 <li><strong>Public intrinsics.</strong> Whether <code>internal/cpu</code> becomes <code>cpu</code> for
 programs outside std, with the same <code>@cpu</code> rules, once its names
 have stood for a while.</li>
