@@ -825,7 +825,12 @@ After #72, #456 carries three more steps:
    `TestWideKernelsRegisters`, which now finds the four stitched
    kernels on their registers and `pshufb` in `gcm128`. Hashing the
    ciphertext of `open512` instead of its input, or a flipped bit in
-   `gcm128`'s partial block, fails them. FIGURES
+   `gcm128`'s partial block, fails them. AES-128-GCM seals 64 B at
+   570 MB/s, 16 KiB at 16.7 GB/s and 1 MiB at 18.4 under gcc, from 150,
+   8.8 and 5.5, with OpenSSL 1.4 to 1.6 times ahead where it was 3 to 6
+   (bench/RESULTS.md, "AES-GCM in registers"). The same section has
+   SHA-256's SHA-NI kernel, which now loads its words in place: the
+   LLVM backend's 1.37 GB/s is 2.32.
 
 ## Open questions
 
