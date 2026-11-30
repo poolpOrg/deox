@@ -3182,6 +3182,7 @@ with the first sentence of its documentation:
 - `crypto/aead`: The common shape of authenticated encryption with associated data: the errors every AEAD in the library reports, and a value that holds one algorithm, so that a program can pick one at run time.
 - `crypto/aes`: AES (FIPS 197) with keys of 128, 192 and 256 bits, in constant time, and the two unauthenticated modes that existing formats still ask for: CTR and CBC.
 - `crypto/aesgcm`: AES-GCM (NIST SP 800-38D): authenticated encryption with associated data under an AES key of 128, 192 or 256 bits and a 96-bit nonce.
+- `crypto/aesgcmsiv`: AES-GCM-SIV (RFC 8452): authenticated encryption with associated data that resists the misuse of a nonce, under an AES key of 128 or 256 bits and a 96-bit nonce.
 - `crypto/aeskw`: AES key wrap (RFC 3394) and AES key wrap with padding (RFC 5649): a key, or any short secret, encrypted and authenticated under a key-encryption key, deterministically, with no nonce.
 - `crypto/argon2`: Argon2 (RFC 9106), version 1.3: the memory-hard function for hashing passwords and deriving keys from them, in its three kinds: Argon2id, Argon2i and Argon2d.
 - `crypto/bcrypt`: bcrypt: the password hash of OpenBSD, in its `$2b$` form, for the user tables that already hold it.
@@ -3221,6 +3222,7 @@ with the first sentence of its documentation:
 - `encoding/csv`: CSV, comma-separated values as RFC 4180 writes them: records of fields, one record a line, read from an io.Reader and written to an io.Writer, and records as structs through the fields of a type.
 - `encoding/hex`: Hexadecimal text for bytes.
 - `encoding/json`: JSON: a Value tree, a parser that accepts exactly RFC 8259, and an encoder that writes object keys in sorted order so output is stable.
+- `encoding/msgpack`: MessagePack (github.com/msgpack/msgpack/blob/master/spec.md): a Value for data of any shape, a decoder for bytes from anywhere, and an encoder that writes each value in its smallest form (docs/msgpack.md).
 - `encoding/parquet`: Parquet, the columnar file format of Spark, pyarrow, DuckDB and Polars: reading flat files, a column at a time.
 - `encoding/pem`: PEM, the textual encoding of keys and certificates (RFC 7468): bytes in base64 between a `-----BEGIN label-----` and an `-----END label-----` line.
 - `encoding/protobuf`: Protocol buffers: the wire format, and a struct written as a message and read back from one, field by field, by code the compiler unrolls for each struct (docs/reflection.md), as json's typed codec is.
@@ -3558,7 +3560,12 @@ io.Reader and written to an io.Writer, strict by default with every
 error naming its line and column, the bytes of a quoted field kept as
 they are so that every record written reads back as itself, and
 records as structs through `fields[T]`, a column by its csv tag or its
-field's name); `toml` (all of TOML 1.0.0: a Value whose tables keep
+field's name); `msgpack` (MessagePack: a Value with one Int whatever
+the width written, floats that keep theirs, a str kept as its bytes,
+extensions and the timestamp, a decoder for untrusted bytes that does
+not recurse, refuses nesting past max_depth and checks every length
+against the bytes left before allocating, and an encoder that writes
+each value in its smallest form); `toml` (all of TOML 1.0.0: a Value whose tables keep
 the document's order, a Datetime of TOML's four kinds, a parser for
 untrusted text that refuses everything the specification calls
 invalid with an error naming its line and column, an encoder whose

@@ -13,7 +13,9 @@
 //   let back = yaml.encode(c)
 //
 // A field is the key its yaml tag names, @tag("yaml", "name"), or the
-// field's own name; a tag of "-" leaves it out. Each format reads only
+// field's own name; a tag of "-" leaves it out. A struct declared in
+// another package is built by this one field by field, so its fields
+// are pub. Each format reads only
 // its own tag.
 //
 // A field's type is int, i64, f64, bool, string or Value, an Option or

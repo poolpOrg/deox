@@ -19,7 +19,9 @@
 //   let back = toml.encode(cfg)
 //
 // A field is the key its toml tag names, @tag("toml", "name"), or the
-// field's own name; a tag of "-" leaves it out. Each format reads only
+// field's own name; a tag of "-" leaves it out. A struct declared in
+// another package is built by this one field by field, so its fields
+// are pub. Each format reads only
 // its own tag: a json tag does not name a TOML key.
 //
 // A field's type is int, i64, f64, bool, string, Value, Datetime,

@@ -1,0 +1,351 @@
+// A chart's PNG: its SVG, read back and drawn. The SVG is the small
+// subset render writes, so reading it is a few dozen lines, and the
+// PNG can never show what the SVG does not: the layout is done once.
+
+import "math"
+import "strings"
+
+// The style an element inherits from the groups around it.
+struct Style {
+    fill: Option[Rgb]
+    fill_alpha: int
+    stroke: Option[Rgb]
+    stroke_width: f64
+    round: bool
+    font_px: f64
+    clip: Box
+}
+
+// An element of the SVG: its name, its attributes and, for text, what
+// it says.
+struct Elem {
+    name: string
+    attrs: Map[string, string]
+    text: string
+    closing: bool
+    empty: bool
+}
+
+// v, written with at most two decimals and maybe a minus, as a number:
+// read as hundredths, which is exact.
+fn coord(v: string) -> f64 {
+    let mut i: size = 0
+    let mut neg = false
+    if v.len() > 0 && v[0] == '-' {
+        neg = true
+        i = 1
+    }
+    let mut whole: i64 = 0
+    while i < v.len() && v[i] >= '0' && v[i] <= '9' {
+        whole = whole * 10 + (v[i] - '0') as i64
+        i += 1
+    }
+    let mut frac: i64 = 0
+    let mut digits = 0
+    if i < v.len() && v[i] == '.' {
+        i += 1
+        while i < v.len() && v[i] >= '0' && v[i] <= '9' && digits < 2 {
+            frac = frac * 10 + (v[i] - '0') as i64
+            digits += 1
+            i += 1
+        }
+    }
+    if digits == 1 { frac *= 10 }
+    let h = whole * 100 + frac
+    let x = h as f64 / 100.0
+    return if neg { -x } else { x }
+}
+
+fn attr(e: Elem, name: string) -> string {
+    match e.attrs.get(name) {
+        Some(v) => return v.copy()
+        None    => return ""
+    }
+}
+
+fn num_attr(e: Elem, name: string) -> f64 {
+    return coord(attr(e, name))
+}
+
+fn hex(b: u8) -> int {
+    if b >= '0' && b <= '9' { return (b - '0') as int }
+    if b >= 'a' && b <= 'f' { return (b - 'a') as int + 10 }
+    if b >= 'A' && b <= 'F' { return (b - 'A') as int + 10 }
+    return 0
+}
+
+fn color_of(v: string) -> Option[Rgb] {
+    if v.len() != 7 || v[0] != '#' { return None }
+    return Some(Rgb{ r: hex(v[1]) * 16 + hex(v[2]), g: hex(v[3]) * 16 + hex(v[4]), b: hex(v[5]) * 16 + hex(v[6]) })
+}
+
+fn unescape(s: string) -> string {
+    if !strings.contains(s, "&") { return s.copy() }
+    let mut sb = strbuf()
+    let mut i: size = 0
+    while i < s.len() {
+        if s[i] == '&' {
+            let rest = s[i..s.len()]
+            if strings.starts_with(rest, "&amp;") { sb.push("&"); i += 5; continue }
+            if strings.starts_with(rest, "&lt;") { sb.push("<"); i += 4; continue }
+            if strings.starts_with(rest, "&gt;") { sb.push(">"); i += 4; continue }
+            if strings.starts_with(rest, "&quot;") { sb.push("\""); i += 6; continue }
+        }
+        sb.push_byte(s[i])
+        i += 1
+    }
+    return sb.into_string()
+}
+
+// The elements of svg, in order.
+fn elements(svg: string) -> List[Elem] {
+    let mut out = List[Elem]()
+    let mut i: size = 0
+    let n = svg.len()
+    while i < n {
+        if svg[i] != '<' {
+            i += 1
+            continue
+        }
+        let closing = i + 1 < n && svg[i + 1] == '/'
+        let mut j = i + (if closing { 2 } else { 1 })
+        let start = j
+        while j < n && svg[j] != ' ' && svg[j] != '>' && svg[j] != '/' { j += 1 }
+        let name = svg[start..j].copy()
+        let mut attrs = Map[string, string]()
+        // name="value" pairs, to the end of the tag.
+        while j < n && svg[j] != '>' && !(svg[j] == '/' && j + 1 < n && svg[j + 1] == '>') {
+            if svg[j] == ' ' {
+                j += 1
+                continue
+            }
+            let k0 = j
+            while j < n && svg[j] != '=' { j += 1 }
+            let key = svg[k0..j].copy()
+            j += 2
+            let v0 = j
+            while j < n && svg[j] != '"' { j += 1 }
+            attrs.insert(key, unescape(svg[v0..j]))
+            j += 1
+        }
+        let empty = j < n && svg[j] == '/'
+        j += if empty { 2 } else { 1 }
+        let mut text = ""
+        if !closing && !empty && name == "text" {
+            let t0 = j
+            while j < n && svg[j] != '<' { j += 1 }
+            text = unescape(svg[t0..j])
+        }
+        out.push(Elem{ name: name, attrs: attrs, text: text, closing: closing, empty: empty })
+        i = j
+    }
+    return out
+}
+
+// The style of e's children: e's own attributes over s.
+fn restyle(s: Style, e: Elem, clips: Map[string, Box]) -> Style {
+    let mut t = Style{ fill: s.fill, fill_alpha: s.fill_alpha, stroke: s.stroke, stroke_width: s.stroke_width, round: s.round, font_px: s.font_px, clip: s.clip }
+    match e.attrs.get("fill") {
+        Some(v) => t.fill = color_of(v)
+        None    => { }
+    }
+    match e.attrs.get("fill-opacity") {
+        Some(v) => t.fill_alpha = math.round(coord(v) * 255.0) as int
+        None    => { }
+    }
+    match e.attrs.get("stroke") {
+        Some(v) => t.stroke = color_of(v)
+        None    => { }
+    }
+    match e.attrs.get("stroke-width") {
+        Some(v) => t.stroke_width = coord(v)
+        None    => { }
+    }
+    match e.attrs.get("stroke-linejoin") {
+        Some(v) => t.round = v == "round"
+        None    => { }
+    }
+    match e.attrs.get("font-size") {
+        Some(v) => t.font_px = coord(v)
+        None    => { }
+    }
+    match e.attrs.get("clip-path") {
+        Some(v) => {
+            let id = strings.trim_suffix(strings.trim_prefix(v, "url(#"), ")")
+            match clips.get(id) {
+                Some(b) => t.clip = b
+                None    => { }
+            }
+        }
+        None    => { }
+    }
+    return t
+}
+
+// A line one pixel wide along an axis is moved to the middle of its
+// pixels, so that it is sharp.
+fn snap(v: f64, w: f64) -> f64 {
+    if w != 1.0 { return v }
+    return math.floor(v) + 0.5
+}
+
+fn draw_stroke(img: mut Image, pts: List[Pt], s: Style) {
+    match s.stroke {
+        Some(c) => fill(&img, stroke(pts, s.stroke_width, s.round), c, 255, s.clip)
+        None    => { }
+    }
+}
+
+// The subpaths of an SVG path of M, L and Z, and whether each closes.
+fn path_points(d: string) -> List[(List[Pt], bool)] {
+    let mut out = List[(List[Pt], bool)]()
+    let mut cur = List[Pt]()
+    let words = strings.split(d, " ")
+    let mut i: size = 0
+    while i < words.len() {
+        let w = words[i]
+        if w == "Z" {
+            if cur.len() > 0 { out.push((cur.copy(), true)) }
+            cur.clear()
+            i += 1
+            continue
+        }
+        let first = w[0]
+        if first == 'M' && cur.len() > 0 {
+            out.push((cur.copy(), false))
+            cur.clear()
+        }
+        cur.push(Pt{ x: coord(w[1..w.len()]), y: coord(words[i + 1]) })
+        i += 2
+    }
+    if cur.len() > 0 { out.push((cur, false)) }
+    return out
+}
+
+// Draws the SVG render wrote, w by h pixels.
+fn rasterize(svg: string, w: int, h: int) -> Image {
+    let mut img = new_image(w, h)
+    let full = Box{ x0: 0, y0: 0, x1: w as i64 * 16, y1: h as i64 * 16 }
+    let mut stack = List[Style]()
+    stack.push(Style{ fill: Some(Rgb{ r: 0, g: 0, b: 0 }), fill_alpha: 255, stroke: None, stroke_width: 1.0, round: false, font_px: 16.0, clip: full })
+    let mut clips = Map[string, Box]()
+    let mut clip_id = ""
+    let els = elements(svg)
+    let glyphs = load_glyphs()
+    for e in els {
+        let top = stack[stack.len() - 1]
+        if e.closing {
+            if e.name == "g" && stack.len() > 1 { discard stack.pop() }
+            if e.name == "clipPath" { clip_id = "" }
+            continue
+        }
+        if e.name == "g" {
+            stack.push(restyle(top, e, clips))
+            continue
+        }
+        if e.name == "clipPath" {
+            clip_id = attr(e, "id")
+            continue
+        }
+        let s = restyle(top, e, clips)
+        if e.name == "rect" {
+            let x = num_attr(e, "x")
+            let y = num_attr(e, "y")
+            let rw = num_attr(e, "width")
+            let rh = num_attr(e, "height")
+            if clip_id != "" {
+                clips.insert(clip_id.copy(), Box{ x0: sub(x), y0: sub(y), x1: sub(x + rw), y1: sub(y + rh) })
+                continue
+            }
+            match s.fill {
+                Some(c) => {
+                    let mut cs = List[List[Pt]]()
+                    cs.push(rect_pts(x, y, rw, rh))
+                    fill(&img, cs, c, s.fill_alpha, s.clip)
+                }
+                None    => { }
+            }
+            match s.stroke {
+                Some(c) => {
+                    // The outline between two rectangles, the inner
+                    // turning the other way: a hole under the nonzero
+                    // rule.
+                    let hw = s.stroke_width / 2.0
+                    let mut cs = List[List[Pt]]()
+                    cs.push(oriented(rect_pts(x - hw, y - hw, rw + 2.0 * hw, rh + 2.0 * hw)))
+                    let mut inner = oriented(rect_pts(x + hw, y + hw, rw - 2.0 * hw, rh - 2.0 * hw))
+                    inner.reverse()
+                    cs.push(inner)
+                    fill(&img, cs, c, 255, s.clip)
+                }
+                None    => { }
+            }
+        } else if e.name == "line" {
+            let mut x1 = num_attr(e, "x1")
+            let mut y1 = num_attr(e, "y1")
+            let mut x2 = num_attr(e, "x2")
+            let mut y2 = num_attr(e, "y2")
+            if x1 == x2 {
+                x1 = snap(x1, s.stroke_width)
+                x2 = x1
+            }
+            if y1 == y2 {
+                y1 = snap(y1, s.stroke_width)
+                y2 = y1
+            }
+            let mut pts = List[Pt]()
+            pts.push(Pt{ x: x1, y: y1 })
+            pts.push(Pt{ x: x2, y: y2 })
+            draw_stroke(&img, pts, Style{ fill: s.fill, fill_alpha: s.fill_alpha, stroke: s.stroke, stroke_width: s.stroke_width, round: false, font_px: s.font_px, clip: s.clip })
+        } else if e.name == "circle" {
+            match s.fill {
+                Some(c) => {
+                    let mut cs = List[List[Pt]]()
+                    cs.push(circle(num_attr(e, "cx"), num_attr(e, "cy"), num_attr(e, "r"), 32))
+                    fill(&img, cs, c, s.fill_alpha, s.clip)
+                }
+                None    => { }
+            }
+        } else if e.name == "path" {
+            let subs = path_points(attr(e, "d"))
+            match s.fill {
+                Some(c) => {
+                    let mut cs = List[List[Pt]]()
+                    for (pts, _) in subs { cs.push(pts.copy()) }
+                    fill(&img, cs, c, s.fill_alpha, s.clip)
+                }
+                None    => { }
+            }
+            match s.stroke {
+                Some(c) => {
+                    let mut cs = List[List[Pt]]()
+                    for (pts, closed) in subs {
+                        let mut p = pts.copy()
+                        if closed && p.len() > 0 {
+                            let first = p[0]
+                            p.push(first)
+                        }
+                        for o in stroke(p, s.stroke_width, s.round) { cs.push(o.copy()) }
+                    }
+                    fill(&img, cs, c, 255, s.clip)
+                }
+                None    => { }
+            }
+        } else if e.name == "text" {
+            match s.fill {
+                Some(c) => draw_text(&img, glyphs, e, s, c)
+                None    => { }
+            }
+        }
+    }
+    return img
+}
+
+fn rect_pts(x: f64, y: f64, w: f64, h: f64) -> List[Pt] {
+    let mut c = List[Pt]()
+    c.push(Pt{ x: x, y: y })
+    c.push(Pt{ x: x, y: y + h })
+    c.push(Pt{ x: x + w, y: y + h })
+    c.push(Pt{ x: x + w, y: y })
+    return c
+}

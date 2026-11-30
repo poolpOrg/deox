@@ -166,7 +166,8 @@ func (g *Gen) emitREPLFunc(inst *fnInst) bool {
 		g.w("dx_string s_ = dx_sb_into_string(&sb_);")
 		g.w("dx_repl_show(s_);")
 		g.w("dx_str_drop(s_);")
-		fmt.Fprintf(&g.pre, "void dx_repl_show(dx_string s);\nvoid dx_sb_push_quoted(dx_sb *sb, dx_string s);\n")
+		g.pushDisplay(inst.sig.Params[0].Type, vals[0])
+		fmt.Fprintf(&g.pre, "void dx_repl_show(dx_string s);\nvoid dx_sb_push_quoted(dx_sb *sb, dx_string s);\nvoid dx_repl_display(dx_string s);\nvoid dx_repl_push_field(dx_sb *sb, dx_string s);\n")
 	}
 	g.fn = saved
 	fs.noCheck = true
@@ -338,6 +339,51 @@ func (g *Gen) pushMethodText(sb string, u *types.Named, val string) bool {
 		return true
 	}
 	return false
+}
+
+// pushDisplay sends, for a value of a type with the method
+// mime_bundle() -> Map[string, string], the map it returns beside the
+// value's text: a notebook shows it as Jupyter's display data
+// (docs/plotting.md, step 4). A type without the method sends nothing.
+func (g *Gen) pushDisplay(t types.Type, val string) {
+	u, ok := t.(*types.Named)
+	if !ok {
+		return
+	}
+	f := u.Method("mime_bundle")
+	if f == nil || f.Sig == nil || f.Sig.Recv == nil || f.Sig.Recv.Mode != ast.Borrow || len(f.Sig.Params) != 0 || len(f.Sig.TypeParams) != 0 {
+		return
+	}
+	m, ok := f.Sig.Result.(*types.Named)
+	if !ok {
+		return
+	}
+	if _, ok := m.Underlying().(*types.Opaque); !ok || m.Obj.Name() != "Map" || len(m.Args) != 2 {
+		return
+	}
+	for _, a := range m.Args {
+		if b, ok := a.(*types.Basic); !ok || b.Kind != types.String {
+			return
+		}
+	}
+	binds := map[*types.TypeParam]types.Type{}
+	for i, tp := range u.Origin().TypeParams {
+		if i < len(u.Args) {
+			binds[tp] = u.Args[i]
+		}
+	}
+	inst := g.instance(f, binds)
+	g.w("{")
+	g.w("%s m_ = %s(%s);", g.cType(m), g.entryV(inst), val)
+	g.w("dx_sb d_ = dx_sb_new();")
+	g.w("for (dx_size i_ = 0; i_ < m_.cap; i_++) { if (m_.used[i_]) { dx_repl_push_field(&d_, m_.ents[i_].key); dx_repl_push_field(&d_, m_.ents[i_].val); } }")
+	g.w("dx_string ds_ = dx_sb_into_string(&d_);")
+	g.w("dx_repl_display(ds_);")
+	g.w("dx_str_drop(ds_);")
+	if d := g.dropStmt(m, "m_"); d != "" {
+		g.w("%s", d)
+	}
+	g.w("}")
 }
 
 // elemOf is the item type of a list, an array or a slice.

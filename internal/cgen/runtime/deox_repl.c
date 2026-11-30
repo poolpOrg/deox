@@ -5,7 +5,8 @@
  * loads the shared object at PATH and calls its dx_repl_enter, and
  * "quit", or the end of the descriptor, ends the session. The host
  * answers on descriptor 4: "show N" and N bytes for each value an input
- * shows, then "ok" when the input ran, "err" when it failed through an
+ * shows, each maybe followed by "display N" and N bytes, the map of its
+ * mime_bundle method (dx_repl_display), then "ok" when the input ran, "err" when it failed through an
  * error, which it has printed, or "load TEXT" when it could not be
  * loaded. Before each answer, with DEOX_REPL_MARK in its environment,
  * it writes a mark on its standard output and error, which the driver
@@ -116,6 +117,25 @@ void dx_repl_show(dx_string s) {
 	int n = snprintf(head, sizeof head, "show %zu\n", (size_t)s.len);
 	dx_repl_write(head, (size_t)n);
 	dx_repl_write(dx_str_data(s), (size_t)s.len);
+}
+
+/* What a shown value displays beside its text (deox repl -json): the
+ * map its mime_bundle method returns, a MIME type to its data, as
+ * fields that dx_repl_push_field wrote, a key and its value in turn. */
+void dx_repl_display(dx_string s) {
+	char head[32];
+	int n = snprintf(head, sizeof head, "display %zu\n", (size_t)s.len);
+	dx_repl_write(head, (size_t)n);
+	dx_repl_write(dx_str_data(s), (size_t)s.len);
+}
+
+/* A field of what dx_repl_display sends: its length, a newline, and
+ * its bytes. */
+void dx_repl_push_field(dx_sb *sb, dx_string s) {
+	char head[32];
+	snprintf(head, sizeof head, "%zu\n", (size_t)s.len);
+	dx_sb_push_cstr(sb, head);
+	dx_sb_push_str(sb, s);
 }
 
 /* A string as the session shows it: quoted, with what would not read

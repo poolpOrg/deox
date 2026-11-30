@@ -303,16 +303,19 @@ and nowhere else.
 | Job | `ci-job` | What |
 | --- | --- | --- |
 | gofmt, vet, shellcheck | `lint` | and that the workflows' path lists agree with `scripts/ci-changes.sh` |
-| test (all but the driver and the backends) | `fast` | every package but `cmd/deox` and `internal/cgen` |
-| test ./cmd/deox | `driver` | the driver's tests, less those that build for Windows |
+| test (all but the driver and the backends, 1/3 to 3/3) | `fast` | every package but `cmd/deox` and `internal/cgen`, in three shards: `TestStdPackages`, `TestStdPackagesEffects`, the rest; the Linux arm64 job runs the same |
+| test ./cmd/deox (1/3 to 3/3) | `driver` | the driver's tests, less those that build for Windows, in three shards that `scripts/test.sh` evens out by the longest tests' times |
 | test ./internal/cgen (c), (llvm) | `cgen-c`, `cgen-llvm` | the backends' suite in two halves; the LLVM half then runs the library's tests built by the LLVM backend, and `scripts/backends.sh` |
 | Windows, cross-built on Linux | `windows-cross` | the tests that build for Windows with mingw-w64 (`TestWindows*`, of both packages), then the examples, built for the Windows job to run |
 | Windows, macOS | | native: build, check, hello, `go test ./internal/testrun`, `scripts/selftests.sh` |
 
-The repository is private, so minutes are billed: a Linux minute as
-one, a Windows minute as two, a macOS minute as ten, each job rounded
-up. That is why the macOS job is short and the long suites on macOS
-are weekly, and why two jobs are not split into four.
+`SHARD=K/N` runs one shard of a sharded job on a desk, as CI does
+(`SHARD=2/3 scripts/test.sh ci-job driver`); without it the job runs
+whole. The shards together run the job's tests, each test in one of
+them. The repository is public, so its jobs on GitHub's standard
+runners cost no minutes: the two longest jobs run as three shards
+each, which repeats their setup three times and takes a third of the
+time.
 
 A push that changes only prose or editor support (`docs/**/*.md`,
 `editors/`, `SYNTAX.md`, this file; the list is in

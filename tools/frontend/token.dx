@@ -1,0 +1,330 @@
+// The tokens of deoxlang, as internal/token has them: their kinds in
+// the same order, the names those kinds print as, the keywords, and the
+// precedence of the binary operators (SYNTAX.md §14).
+
+/// A token's kind. The order is internal/token's, so that the ranges
+/// it tests (literals, assignment operators, keywords) are the same.
+pub enum Kind {
+    Eof
+    Newline
+    Illegal
+    Ident
+    Int
+    Float
+    String
+    Rawstring
+    Fstring
+    Cmdstring
+    Rune
+    Add
+    Sub
+    Mul
+    Pow
+    Quo
+    Rem
+    Shl
+    Shr
+    And
+    Or
+    Xor
+    Tilde
+    Not
+    Land
+    Lor
+    Eql
+    Neq
+    Lss
+    Leq
+    Gtr
+    Geq
+    Assign
+    Define
+    AddAssign
+    SubAssign
+    MulAssign
+    QuoAssign
+    RemAssign
+    ShlAssign
+    ShrAssign
+    AndAssign
+    OrAssign
+    XorAssign
+    Lparen
+    Rparen
+    Lbrack
+    Rbrack
+    Lbrace
+    Rbrace
+    Comma
+    Period
+    Colon
+    Semi
+    Arrow
+    Fatarrow
+    Larrow
+    Question
+    Dotdot
+    Dotdoteq
+    Ellipsis
+    At
+    KeywordBeg
+    Fn
+    Let
+    Var
+    Pub
+    Struct
+    Enum
+    Interface
+    Type
+    Unit
+    Const
+    Import
+    If
+    Else
+    For
+    While
+    Loop
+    Match
+    Return
+    Break
+    Continue
+    Spawn
+    Select
+    Case
+    Default
+    Chan
+    With
+    Defer
+    Errdefer
+    Unsafe
+    Asm
+    Extern
+    Link
+    Own
+    Borrow
+    Ref
+    Mut
+    Weak
+    From
+    Discard
+    OrKw
+    In
+    Where
+    True
+    False
+    Nil
+    KeywordEnd
+}
+
+/// The kind as internal/token's String() prints it: what ast.Fprint
+/// writes for an operator, and what an error says was found.
+pub fn (k: Kind) name() -> string {
+    return match k {
+        Eof       => "EOF"
+        Newline   => "newline"
+        Illegal   => "ILLEGAL"
+        Ident     => "identifier"
+        Int       => "integer"
+        Float     => "float"
+        String    => "string"
+        Rawstring => "raw string"
+        Fstring   => "f-string"
+        Cmdstring => "cmd literal"
+        Rune      => "rune"
+        Add       => "+"
+        Sub       => "-"
+        Mul       => "*"
+        Pow       => "**"
+        Quo       => "/"
+        Rem       => "%"
+        Shl       => "<<"
+        Shr       => ">>"
+        And       => "&"
+        Or        => "|"
+        Xor       => "^"
+        Tilde     => "~"
+        Not       => "!"
+        Land      => "&&"
+        Lor       => "||"
+        Eql       => "=="
+        Neq       => "!="
+        Lss       => "<"
+        Leq       => "<="
+        Gtr       => ">"
+        Geq       => ">="
+        Assign    => "="
+        Define    => ":="
+        AddAssign => "+="
+        SubAssign => "-="
+        MulAssign => "*="
+        QuoAssign => "/="
+        RemAssign => "%="
+        ShlAssign => "<<="
+        ShrAssign => ">>="
+        AndAssign => "&="
+        OrAssign  => "|="
+        XorAssign => "^="
+        Lparen    => "("
+        Rparen    => ")"
+        Lbrack    => "["
+        Rbrack    => "]"
+        Lbrace    => "{"
+        Rbrace    => "}"
+        Comma     => ","
+        Period    => "."
+        Colon     => ":"
+        Semi      => ";"
+        Arrow     => "->"
+        Fatarrow  => "=>"
+        Larrow    => "<-"
+        Question  => "?"
+        Dotdot    => ".."
+        Dotdoteq  => "..="
+        Ellipsis  => "..."
+        At        => "@"
+        Fn        => "fn"
+        Let       => "let"
+        Var       => "var"
+        Pub       => "pub"
+        Struct    => "struct"
+        Enum      => "enum"
+        Interface => "interface"
+        Type      => "type"
+        Unit      => "unit"
+        Const     => "const"
+        Import    => "import"
+        If        => "if"
+        Else      => "else"
+        For       => "for"
+        While     => "while"
+        Loop      => "loop"
+        Match     => "match"
+        Return    => "return"
+        Break     => "break"
+        Continue  => "continue"
+        Spawn     => "spawn"
+        Select    => "select"
+        Case      => "case"
+        Default   => "default"
+        Chan      => "chan"
+        With      => "with"
+        Defer     => "defer"
+        Errdefer  => "errdefer"
+        Unsafe    => "unsafe"
+        Asm       => "asm"
+        Extern    => "extern"
+        Link      => "link"
+        Own       => "own"
+        Borrow    => "borrow"
+        Ref       => "ref"
+        Mut       => "mut"
+        Weak      => "weak"
+        From      => "from"
+        Discard   => "discard"
+        OrKw      => "or"
+        In        => "in"
+        Where     => "where"
+        True      => "true"
+        False     => "false"
+        Nil       => "nil"
+        _         => f"Kind({k as int})"
+    }
+}
+/// Whether k is a keyword.
+pub fn (k: Kind) is_keyword() -> bool {
+    return k as int > Kind.KeywordBeg as int && (k as int) < Kind.KeywordEnd as int
+}
+
+/// Whether k is a literal or an identifier.
+pub fn (k: Kind) is_literal() -> bool {
+    return k as int >= Kind.Ident as int && k as int <= Kind.Rune as int
+}
+
+/// Whether k assigns: = or an op=.
+pub fn (k: Kind) is_assign_op() -> bool {
+    return k == Kind.Assign || (k as int >= Kind.AddAssign as int && k as int <= Kind.XorAssign as int)
+}
+
+/// The binary precedence of k, 0 for none; the highest binds tightest.
+pub fn (k: Kind) precedence() -> int {
+    return match k {
+        Pow                  => 9
+        Mul | Quo | Rem | Shl | Shr | And => 8
+        Add | Sub | Or | Xor => 7
+        Eql | Neq | Lss | Leq | Gtr | Geq => 6
+        Land                 => 5
+        Lor                  => 4
+        Dotdot | Dotdoteq    => 3
+        OrKw                 => 2
+        _                    => 0
+    }
+}
+
+/// The keyword spelled word, or Ident. The contextual words (with,
+/// from, in, link, borrow, default, where, and the declaration words
+/// type, struct, enum, interface, import, unit, const) are identifiers
+/// here, as internal/token has them: the parser knows them where the
+/// grammar wants them.
+pub fn lookup(word: string) -> Kind {
+    return match word {
+        "fn"       => Fn
+        "let"      => Let
+        "var"      => Var
+        "pub"      => Pub
+        "if"       => If
+        "else"     => Else
+        "for"      => For
+        "while"    => While
+        "loop"     => Loop
+        "match"    => Match
+        "return"   => Return
+        "break"    => Break
+        "continue" => Continue
+        "spawn"    => Spawn
+        "select"   => Select
+        "case"     => Case
+        "chan"     => Chan
+        "defer"    => Defer
+        "errdefer" => Errdefer
+        "unsafe"   => Unsafe
+        "asm"      => Asm
+        "extern"   => Extern
+        "own"      => Own
+        "ref"      => Ref
+        "mut"      => Mut
+        "weak"     => Weak
+        "discard"  => Discard
+        "or"       => OrKw
+        "true"     => True
+        "false"    => False
+        "nil"      => Nil
+        _          => Ident
+    }
+}
+
+/// A position: 1-based line and column, and the byte offset.
+pub struct Pos {
+    pub line: int
+    pub col: int
+    pub offset: int
+}
+
+/// "line:col", as token.Pos prints it.
+pub fn (p: Pos) text() -> string {
+    return f"{p.line}:{p.col}"
+}
+
+/// A lexed token: its kind, its text for a name or a literal ("" for
+/// the rest), and where it starts.
+pub struct Token {
+    pub kind: Kind
+    pub lit: string
+    pub pos: Pos
+}
+
+/// The token as token.Token's String() prints it: the kind's name, and
+/// the text, quoted, when there is some.
+pub fn (t: Token) text() -> string {
+    if t.lit.len() > 0 { return t.kind.name() + "(" + go_quote(t.lit) + ")" }
+    return t.kind.name()
+}

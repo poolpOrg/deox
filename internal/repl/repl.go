@@ -87,8 +87,11 @@ func New(cfg checker.Config, dir string) *Session {
 // finished: the caller reads another line, adds it and asks again with
 // the whole text.
 type Reply struct {
-	More   bool
-	Lines  []string // what was entered, one line a declaration, a value or an expression
+	More  bool
+	Lines []string // what was entered, one line a declaration, a value or an expression
+	// Data is, line by line, what a shown value's mime_bundle method
+	// returned, a MIME type to its data; nil for a line without one.
+	Data   []map[string]string
 	Errors []string
 }
 
@@ -368,11 +371,11 @@ func (s *Session) addStmt(st *stmt) Reply {
 			s.stmts = append(s.stmts, st)
 			return Reply{Lines: lines}
 		}
-		lines, errs, kept := s.runInput(st, info)
+		lines, data, errs, kept := s.runInput(st, info)
 		if kept {
 			s.stmts = append(s.stmts, st)
 		}
-		return Reply{Lines: lines, Errors: errs}
+		return Reply{Lines: lines, Data: data, Errors: errs}
 	}
 	s.stmts = stmts
 	var r Reply
