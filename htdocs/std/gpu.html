@@ -71,6 +71,12 @@ raw pointer, which only unsafe code can make.</p>
 <p>A machine without a Vulkan loader does not link a program that
 imports this package. One with a loader and no driver, or with no
 device that computes, gets an Error that says which.</p>
+<p>The driver a device was opened on stays loaded until the process
+ends. The loader unloads it when the last instance is destroyed, and
+a driver keeps what it sets up once (Mesa&#39;s, under a pthread_once)
+in its own globals: unloaded, those are gone and what they pointed
+to leaks, again on each device opened after, and the leak check at
+the end of a process under AddressSanitizer reports it.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#devices"><code>pub fn devices() -&gt; Result[List[string], Error]</code></a></li>
