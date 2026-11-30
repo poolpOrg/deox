@@ -43,6 +43,8 @@ fn f(a: V, b: V, p: Simd[u32, 4], s: Secret[u32], q: u32, n: size, ks: [4]Secret
 		{"mask choose", `let r: V = m.choose(a, b)`, ""},
 		{"declassify", `let r: Simd[u32, 4] = declassify(a)
     let l: u32 = declassify(a[0])`, ""},
+		{"public beside secret", `let r: V = p ^ a
+    let t: V = (a & p) | p`, ""},
 		{"compound", `let mut r = a
     r ^= b
     r <<= 3`, ""},

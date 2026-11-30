@@ -1,13 +1,11 @@
 # Secret types: a design sketch
 
-Status: built but for step 10. The first nine steps of "How it would
-be built" are done (the type and its rules, value barriers,
-`subtle`'s secret forms, the wipe, `@ct_test`, the constant-time
-packages over secrets, secrets in foreign declarations, secrets in
-vectors), and their *Done* paragraphs say what was built and how it
-is tested. Step 10, secrets in the CPU's instructions, is next
-([#463](https://github.com/poolpOrg/deox/issues/463)). What is left
-is under "Open questions". It is
+Status: built. All ten steps of "How it would be built" are done (the
+type and its rules, value barriers, `subtle`'s secret forms, the
+wipe, `@ct_test`, the constant-time packages over secrets, secrets in
+foreign declarations, secrets in vectors and in the CPU's
+instructions), and their *Done* paragraphs say what was built and how
+it is tested. What is left is under "Open questions". It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
@@ -681,7 +679,8 @@ Each step stands alone, with its own test:
    `[N]Secret[T]` is, and `declassify(v)` is checked by
    `declassifyLanes` as a conversion of the bits. Secret lanes are not
    `equatable`, `hashable` or `formattable`, and `HoldsSecret` sees
-   them, so a local or a field that holds them is wiped. Generic code
+   them, so a local or a field that holds them is wiped (step 10 later
+   left a lone vector of them unwiped, as a scalar is). Generic code
    was the one way around the table: `fn f[T, N: size](v: Simd[T, N])`
    called with secret lanes could reduce them, so an operation outside
    the table on a `Simd[T, N]` whose `T` has no bound that a secret
@@ -713,13 +712,59 @@ Each step stands alone, with its own test:
    `aesgcm`'s vectors and `@ct_test`s, with and without the
    instructions (`DEOX_CPU`).
 
+   *Done.* `@ct` is an attribute of the standard library alone, as
+   `@builtin` is: `checkCtAttr` (internal/checker/ctinstr.go) refuses
+   it anywhere but on a `@builtin @cpu` function of std/internal/cpu
+   and records the intrinsic in `Info.CtInstr`. Thirteen are marked
+   on amd64 (`aesenc`, `aesenclast`, `aesdec`, `aesdeclast`, `aesimc`,
+   `aeskeygenassist`, the 256- and 512-bit AES rounds, and the three
+   widths of `clmul`) and five on arm64 (`aese`, `aesd`, `aesmc`,
+   `aesimc`, `clmul64`), by Intel's DOIT list and Arm's DIT; the SHA
+   instructions are not. `ctInstrCall` checks a call of a marked
+   intrinsic that has an operand of secret lanes against its
+   signature with secret lanes in every vector parameter and the
+   result, so the result is secret; with public operands the call is
+   any call, and an unmarked intrinsic refuses secret lanes as any
+   public parameter does. A public vector beside secret lanes under
+   `& | ^` is now taken as secret, as a public number is beside a
+   secret, the call made on the secret side and the public operand
+   evaluated first when it is written first. `aes`'s `Keys` holds
+   `Simd[Secret[u8], 16]`, built from the key schedule's words with no
+   `declassify`, and the blocks the instructions work on are secret
+   lanes; a block leaves as a string through `push16`, which
+   declassifies as `push_word` does a word, and CTR's last bytes
+   through one more, so the package counts seven `declassify` calls
+   where it counted six, each where a result leaves. The round keys
+   live in a box, and a box that holds secrets is now overwritten
+   before it is freed, in the drop both backends share; a lone vector
+   of secret lanes is not wiped at the end of its scope, as a scalar
+   secret is not, since wiping the round key of a loop of AES rounds
+   forced it into memory and the blocks with it (11.5 per cent more
+   instructions in CTR and CBC, all of it from that wipe). Against
+   step 9, 200 times CTR, CBC encryption and decryption of 64 KiB and
+   20000 keys made and blocks encrypted take 0.26 per cent more
+   instructions under the C backend with the instructions (739.9
+   million, 741.8 after) and 0.15 per cent fewer under LLVM (702.3,
+   701.2); the bitsliced path is unchanged. Tests: `TestCtInstr`
+   (internal/checker/ctinstr_test.go), a marked intrinsic with secret
+   and with public operands, its secret result refused where public
+   lanes are wanted, an unmarked one refusing secret lanes and `@ct`
+   on a function of its own, checked as a package of a copy of std;
+   `TestSecretLanes` gains a public vector beside secret lanes;
+   `TestSecretWipe` a box of secrets, wiped before it is freed, and a
+   lone vector, not wiped. `aes`, `aesgcm` and `aesgcmsiv` pass under
+   both backends with and without the instructions (`DEOX_CPU=-aes`),
+   `aes`'s six `@ct_test`s pass under `-ct` in both (|t| at most
+   2.6), and on arm64 the block, CTR, CBC, AES-GCM and AES-GCM-SIV
+   outputs of keys of 16, 24 and 32 bytes agree with the portable code
+   under qemu on `max`, `cortex-a57` and `cortex-a53`.
+
 ## Open questions
 
-- **Secrets in vectors.** Settled by step 9. What is left is the
-  CPU's instructions, step 10, whose operands are `Simd[u8, 16]` and
-  hold no secrets, so `aes` still declassifies its round keys where
-  they enter them; and comparisons of secret lanes, which no package
-  needs yet.
+- **Secrets in vectors.** Settled by steps 9 and 10. What is left:
+  comparisons of secret lanes, which no package needs yet, and the
+  SHA-3 instructions of arm64, bitwise and so constant time, which
+  `@ct` would let `sha3` take secret lanes into, as it does `aes`.
 
 - **Scalars and the stack.** Wiping aggregates and not scalars leaves
   spilled registers in frames below. A stack scrub at the boundary of

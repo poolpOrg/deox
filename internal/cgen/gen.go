@@ -1639,7 +1639,13 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			}
 			return
 		}
-		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) { %s dx_box_dead(&%s->hdr); }\n", path, g.dropStmt(x.Elem, path+"->val"), path)
+		wipe := ""
+		if types.HoldsSecret(x.Elem) {
+			// A box of secrets is overwritten before it is freed, as
+			// a local is where its scope ends (docs/secrets.md).
+			wipe = fmt.Sprintf("dx_rt_wipe(&%s->val, sizeof %s->val);", path, path)
+		}
+		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) { %s %s dx_box_dead(&%s->hdr); }\n", path, g.dropStmt(x.Elem, path+"->val"), wipe, path)
 	case *types.Weak:
 		fmt.Fprintf(sb, "\tdx_weak_drop(&%s->hdr);\n", path)
 	case *types.Slice:

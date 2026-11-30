@@ -2078,7 +2078,11 @@ the rules constant-time code is written by (docs/secrets.md):
   one is wanted, as an array of its lanes is, and `declassify(v)` gives
   the public vector. In code generic over `Simd[T, N]`, an operation
   that secret lanes do not have is an error unless a bound (`numeric`,
-  `equatable`, `ordered` or `hashable`) says `T` is no secret.
+  `equatable`, `ordered` or `hashable`) says `T` is no secret. An
+  intrinsic of std/internal/cpu marked `@ct`, whose instruction runs
+  in time that does not depend on its operands, takes secret lanes
+  where it takes lanes and gives them when an operand has them;
+  another takes public lanes only.
 - `Secret[T]` is `trivial`, `copyable` and `shareable`, and not
   `equatable`, `ordered`, `hashable`, `numeric` or `formattable`: a
   `List`, a `chan` or an `Option` holds one, a `Map` key cannot be one,
