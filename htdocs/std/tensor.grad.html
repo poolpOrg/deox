@@ -261,7 +261,10 @@ the class. A tensor of shape []. Panics unless there is a class in
 <h4 id="Tape.mse"><a href="#Tape.mse">fn (Tape) mse</a></h4>
 <div class="method">
 <pre>pub fn (g: mut <a href="#Tape">Tape</a>[T]) mse(pred: <a href="#Var">Var</a>, target: <a href="#Var">Var</a>) -&gt; <a href="#Var">Var</a></pre>
-<p>The mean of the squares of pred - target, a tensor of shape [].</p>
+<p>The mean of the squares of pred - target, a tensor of shape []. The
+two shapes are equal but for leading axes of 1, a [1, 3] and a [3]:
+broadcasting them further would average over an outer product, a
+[3] and a [3, 1] giving nine squares, so it panics.</p>
 </div>
 <h4 id="Tape.reshape"><a href="#Tape.reshape">fn (Tape) reshape</a></h4>
 <div class="method">

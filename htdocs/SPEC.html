@@ -3610,15 +3610,19 @@ is in the type and the shape is a value, the elements are contiguous
 and row-major in a <code>List[T]</code>, and a tensor is a value that moves, with
 no views (<code>transpose</code>, <code>slice</code> and <code>expand</code> copy, <code>reshape</code> moves the
 buffer, <code>row(i)</code> and <code>data()</code> borrow it, <code>into_list</code> and <code>from_list</code>
-move it out and back). <code>+</code>, <code>-</code>, <code>*</code> and <code>/</code> are element by element and
-want one shape, <code>t * k</code>, <code>k * t</code> and <code>t / k</code> scale by a <code>T</code>, and
-<code>matmul</code> is the product of a matrix by a matrix or a vector; shapes are
-never broadcast, and a mismatch panics with both shapes and the call
-likely meant, <code>x.add_rows(b)</code> or <code>b.expand(...)</code>. The rest is what
-every array library has: <code>at</code> and <code>set</code> with an index per axis,
-<code>concat</code>, <code>stack</code>, the in-place <code>add_from</code>, <code>sub_from</code>, <code>mul_from</code> and
-<code>scale_by</code>, <code>sum</code>, <code>max</code>, <code>mean</code> and <code>argmax</code> over all elements and
-<code>_along</code> an axis, <code>map</code>, <code>exp</code>, <code>log</code>, <code>tanh</code>, <code>sqrt</code> and <code>softmax</code>
+move it out and back). <code>+</code>, <code>-</code>, <code>*</code> and <code>/</code> are element by element,
+their shapes broadcast by NumPy's rule (<code>broadcast_shape</code>: matched from
+the last axis, each pair equal or one of them 1), and a mismatch panics
+with both shapes and the axes that differ; <code>t * k</code>, <code>k * t</code> and <code>t / k</code>
+scale by a <code>T</code>, and <code>matmul</code> is the product of a matrix by a matrix or
+a vector, which does not broadcast. The rest is what every array
+library has: <code>at</code> and <code>set</code> with an index per axis, <code>concat</code>, <code>stack</code>,
+the in-place <code>add_from</code>, <code>sub_from</code> and <code>mul_from</code>, which broadcast the
+right operand to the left one's shape and never grow it, and
+<code>scale_by</code>, <code>sum_to</code>, which sums a tensor back to a shape that
+broadcasts to its own, <code>sum</code>, <code>max</code>, <code>mean</code> and <code>argmax</code> over all
+elements and <code>_along</code> an axis, with <code>_along_keep</code> forms that keep the
+axis as 1, <code>map</code>, <code>exp</code>, <code>log</code>, <code>tanh</code>, <code>sqrt</code> and <code>softmax</code>
 computed in <code>f64</code>, <code>relu</code>, <code>to[U]()</code>, and formatting as NumPy prints.
 Its kernels are scalar, written once over <code>T</code>, but for <code>f32</code> and <code>f64</code>,
 whose <code>matmul</code>, <code>sum</code>, <code>max</code> and <code>softmax</code> along the last axis are in

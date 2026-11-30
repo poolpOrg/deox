@@ -91,6 +91,8 @@ changes the order of an element&#39;s sum, only where it is computed.</p>
 <li><a href="#randn"><code>pub fn randn[T: numeric](shape: []size, rng: mut random.Rng) -&gt; Tensor[T]</code></a></li>
 <li><a href="#concat"><code>pub fn concat[T: numeric](ts: []Tensor[T], axis: size) -&gt; Tensor[T]</code></a></li>
 <li><a href="#stack"><code>pub fn stack[T: numeric](ts: []Tensor[T], axis: size) -&gt; Tensor[T]</code></a></li>
+<li><a href="#broadcast_shape"><code>pub fn broadcast_shape(a: []size, b: []size) -&gt; Option[List[size]]</code></a></li>
+<li><a href="#same_shape"><code>pub fn same_shape(a: []size, b: []size) -&gt; bool</code></a></li>
 <li><a href="#Tensor"><code>pub struct Tensor[T: numeric] { ... }</code></a>
 <ul>
 <li><a href="#Tensor.shape"><code>pub fn (t: Tensor[T]) shape() -&gt; borrow []size</code></a></li>
@@ -117,6 +119,7 @@ changes the order of an element&#39;s sum, only where it is computed.</p>
 <li><a href="#Tensor.add_from"><code>pub fn (a: mut Tensor[T]) add_from(b: Tensor[T])</code></a></li>
 <li><a href="#Tensor.sub_from"><code>pub fn (a: mut Tensor[T]) sub_from(b: Tensor[T])</code></a></li>
 <li><a href="#Tensor.mul_from"><code>pub fn (a: mut Tensor[T]) mul_from(b: Tensor[T])</code></a></li>
+<li><a href="#Tensor.sum_to"><code>pub fn (t: Tensor[T]) sum_to(shape: []size) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.scale_by"><code>pub fn (a: mut Tensor[T]) scale_by(k: T)</code></a></li>
 <li><a href="#Tensor.add_rows"><code>pub fn (a: Tensor[T]) add_rows(b: Tensor[T]) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.matmul"><code>pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -&gt; Tensor[T]</code></a></li>
@@ -127,6 +130,9 @@ changes the order of an element&#39;s sum, only where it is computed.</p>
 <li><a href="#Tensor.sum_along"><code>pub fn (t: Tensor[T]) sum_along(axis: size) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.mean_along"><code>pub fn (t: Tensor[T]) mean_along(axis: size) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.max_along"><code>pub fn (t: Tensor[T]) max_along(axis: size) -&gt; Tensor[T]</code></a></li>
+<li><a href="#Tensor.sum_along_keep"><code>pub fn (t: Tensor[T]) sum_along_keep(axis: size) -&gt; Tensor[T]</code></a></li>
+<li><a href="#Tensor.mean_along_keep"><code>pub fn (t: Tensor[T]) mean_along_keep(axis: size) -&gt; Tensor[T]</code></a></li>
+<li><a href="#Tensor.max_along_keep"><code>pub fn (t: Tensor[T]) max_along_keep(axis: size) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.argmax_along"><code>pub fn (t: Tensor[T]) argmax_along(axis: size) -&gt; Tensor[size]</code></a></li>
 <li><a href="#Tensor.map"><code>pub fn (t: Tensor[T]) map(f: fn(T) -&gt; T) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.exp"><code>pub fn (t: Tensor[T]) exp() -&gt; Tensor[T]</code></a></li>
@@ -184,6 +190,14 @@ assert(tensor.concat([a, b], 0).shape_text() == &#34;[2, 2]&#34;, &#34;two rows&
 <p>The tensors, of one shape, stacked along a new axis placed at axis:
 n tensors of shape [2, 3] stack into [n, 2, 3] at axis 0. Panics
 when there are none, or when their shapes differ.</p>
+<h3 id="broadcast_shape"><a href="#broadcast_shape">fn broadcast_shape</a></h3>
+<pre>pub fn broadcast_shape(a: []size, b: []size) -&gt; <a href="prelude.html#Option">Option</a>[<a href="prelude.html#List">List</a>[size]]</pre>
+<p>The shape a and b broadcast to by NumPy&#39;s rule, None when they do
+not: [2, 3] and [3] give [2, 3], [3] and [3, 1] give [3, 3], [0, 3]
+and [1, 3] give [0, 3], and [2, 3] and [2] give None.</p>
+<h3 id="same_shape"><a href="#same_shape">fn same_shape</a></h3>
+<pre>pub fn same_shape(a: []size, b: []size) -&gt; bool</pre>
+<p>Whether two shapes are equal, axis by axis.</p>
 <h2>Types</h2>
 <h3 id="Tensor"><a href="#Tensor">struct Tensor</a></h3>
 <pre>pub struct Tensor[T: numeric] {
@@ -280,29 +294,34 @@ hold panics. Between f32 and f16 or bf16, in vector lanes.</p>
 <h4 id="Tensor.add"><a href="#Tensor.add">fn (Tensor) add</a></h4>
 <div class="method">
 <pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) add(b: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
-<p>a + b, element by element. Panics when the shapes differ.</p>
+<p>a + b, element by element, the shapes broadcast by NumPy&#39;s rule
+(broadcast_shape): a [2, 3] and a [3] add the row to each row.
+Panics when the shapes do not broadcast.</p>
 </div>
 <h4 id="Tensor.sub"><a href="#Tensor.sub">fn (Tensor) sub</a></h4>
 <div class="method">
 <pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) sub(b: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
-<p>a - b, element by element. Panics when the shapes differ.</p>
+<p>a - b, element by element, the shapes broadcast as add&#39;s. Panics
+when the shapes do not broadcast.</p>
 </div>
 <h4 id="Tensor.mul"><a href="#Tensor.mul">fn (Tensor) mul</a></h4>
 <div class="method">
 <pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) mul(b: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
-<p>a * b, element by element; the product of matrices is matmul.
-Panics when the shapes differ.</p>
+<p>a * b, element by element, the shapes broadcast as add&#39;s; the
+product of matrices is matmul. Panics when the shapes do not
+broadcast.</p>
 </div>
 <h4 id="Tensor.div"><a href="#Tensor.div">fn (Tensor) div</a></h4>
 <div class="method">
 <pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) div(b: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
-<p>a / b, element by element. Panics when the shapes differ, and on an
-integer division by zero.</p>
+<p>a / b, element by element, the shapes broadcast as add&#39;s. Panics
+when the shapes do not broadcast, and on an integer division by zero.</p>
 </div>
 <h4 id="Tensor.neg"><a href="#Tensor.neg">fn (Tensor) neg</a></h4>
 <div class="method">
 <pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) neg() -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
-<p>-a, each element negated.</p>
+<p>-a, each element negated: a float&#39;s sign flipped, so that -0 is
+the negation of 0, as IEEE 754 and NumPy have it.</p>
 </div>
 <h4 id="Tensor.scale"><a href="#Tensor.scale">fn (Tensor) scale</a></h4>
 <div class="method">
@@ -317,20 +336,35 @@ integer division by zero.</p>
 <h4 id="Tensor.add_from"><a href="#Tensor.add_from">fn (Tensor) add_from</a></h4>
 <div class="method">
 <pre>pub fn (a: mut <a href="#Tensor">Tensor</a>[T]) add_from(b: <a href="#Tensor">Tensor</a>[T])</pre>
-<p>Adds b to a in place, element by element, allocating nothing.
-Panics when the shapes differ.</p>
+<p>Adds b to a in place, element by element, allocating nothing. b is
+broadcast to a&#39;s shape, which does not grow: panics when the shapes
+do not broadcast, or when they broadcast to a larger shape than a&#39;s.</p>
 </div>
 <h4 id="Tensor.sub_from"><a href="#Tensor.sub_from">fn (Tensor) sub_from</a></h4>
 <div class="method">
 <pre>pub fn (a: mut <a href="#Tensor">Tensor</a>[T]) sub_from(b: <a href="#Tensor">Tensor</a>[T])</pre>
-<p>Subtracts b from a in place, element by element. Panics when the
-shapes differ.</p>
+<p>Subtracts b from a in place, element by element, b broadcast to a&#39;s
+shape as add_from&#39;s.</p>
 </div>
 <h4 id="Tensor.mul_from"><a href="#Tensor.mul_from">fn (Tensor) mul_from</a></h4>
 <div class="method">
 <pre>pub fn (a: mut <a href="#Tensor">Tensor</a>[T]) mul_from(b: <a href="#Tensor">Tensor</a>[T])</pre>
-<p>Multiplies a by b in place, element by element. Panics when the
-shapes differ.</p>
+<p>Multiplies a by b in place, element by element, b broadcast to a&#39;s
+shape as add_from&#39;s.</p>
+</div>
+<h4 id="Tensor.sum_to"><a href="#Tensor.sum_to">fn (Tensor) sum_to</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum_to(shape: []size) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<p>The sums of t over the axes it has beyond shape, and over each axis
+where shape has 1 and t more, in a tensor of that shape: what
+undoes a broadcast of shape to t&#39;s, as the gradient of a broadcast
+operand is summed back (docs/tensors.md, &#34;Gradients&#34;). The elements
+are summed in t&#39;s order. Panics when shape does not broadcast to
+t&#39;s shape.</p>
+<p>Example:
+let t = tensor.from[int]([1, 2, 3, 4, 5, 6], [2, 3])
+assert(t.sum_to([3]) == tensor.from[int]([5, 7, 9], [3]), &#34;the columns&#34;)
+assert(t.sum_to([2, 1]) == tensor.from[int]([6, 15], [2, 1]), &#34;the rows&#34;)</p>
 </div>
 <h4 id="Tensor.scale_by"><a href="#Tensor.scale_by">fn (Tensor) scale_by</a></h4>
 <div class="method">
@@ -404,6 +438,23 @@ the axis has no elements.</p>
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) max_along(axis: size) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
 <p>The largest elements along an axis, which the result does not have.
 Panics when the axis has no elements.</p>
+</div>
+<h4 id="Tensor.sum_along_keep"><a href="#Tensor.sum_along_keep">fn (Tensor) sum_along_keep</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum_along_keep(axis: size) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<p>The sums along an axis, kept as an axis of 1: a [2, 3] summed along
+axis 1 is a [2, 1], which broadcasts back against the [2, 3].</p>
+</div>
+<h4 id="Tensor.mean_along_keep"><a href="#Tensor.mean_along_keep">fn (Tensor) mean_along_keep</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) mean_along_keep(axis: size) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<p>The means along an axis, kept as an axis of 1, so that
+x - x.mean_along_keep(1) is each row less its mean.</p>
+</div>
+<h4 id="Tensor.max_along_keep"><a href="#Tensor.max_along_keep">fn (Tensor) max_along_keep</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) max_along_keep(axis: size) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<p>The largest elements along an axis, kept as an axis of 1.</p>
 </div>
 <h4 id="Tensor.argmax_along"><a href="#Tensor.argmax_along">fn (Tensor) argmax_along</a></h4>
 <div class="method">

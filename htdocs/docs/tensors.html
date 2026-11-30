@@ -38,7 +38,8 @@
 done, and their <em>Done</em> paragraphs say what was built and how it is
 tested; steps 9 to 12 add broadcasting and tensors on the GPU
 (<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>),
-and step 9, this page's "Broadcasting" and "On a device", is done. It
+and steps 9 and 10, this page's "Broadcasting" and "On a device" and
+broadcasting in <code>std/tensor</code>, are done. It
 was written to find out what deoxlang needs to give a machine-learning
 programmer a first answer: an n-dimensional array that runs at the
 speed of its instructions, gradients of a program over such arrays,
@@ -238,8 +239,8 @@ product is wanted. <code>expand</code> stays, the copy of what broadcasting
 reads, and <code>add_rows</code> stays, now the same as <code>+</code> on its shapes.</p>
 <p><strong>The mismatch</strong> is a panic naming both shapes and the axis, counted
 from the end as the rule counts: <code>+ of [2, 3] and [2]: the last axes
-are 3 and 2, and neither is 1; to add along the first axis, reshape
-the second to [2, 1]</code>.</p>
+are 3 and 2, and neither is 1; to apply it along the first axis,
+reshape the second to [2, 1]</code>.</p>
 <p><strong>What it costs.</strong> Steps 1 to 8 took no broadcasting because the rule
 turns some mistakes into answers: a <code>[3]</code> of predictions less a
 <code>[3, 1]</code> of targets is a <code>[3, 3]</code> with no complaint, and its mean is a
@@ -441,8 +442,8 @@ error: an arm of match type T names string, which T: numeric never is;
 error: cannot add Tensor[f32] and Tensor[f64]; convert one side,
        b.to[f32]()</pre>
 <p>And the library's panics, each saying what call was meant:</p>
-<pre class="code">panic: tensor shapes [2, 3] and [3] differ, and + wants one shape; to
-       add a row to every row, write x.add_rows(b) or b.expand([2, 3])
+<pre class="code">panic: + of [2, 3] and [2]: the last axes are 3 and 2, and neither is
+       1; to apply it along the first axis, reshape the second to [2, 1]
 panic: matmul of [2, 3] by [2, 3]: the inner sizes 3 and 2 differ;
        did you mean a.matmul(b.transpose())?
 panic: reshape of [2, 3] (6 elements) to [4, 2] (8 elements)
@@ -769,13 +770,49 @@ gradient summed back by <code>sum_to</code>; device tensors as a type of their
 own in <code>std/tensor/device</code>, over <code>gpu.Buffer[T]</code>, compared with the
 processor bit for bit but for subnormals and <code>matmul</code>'s order.</p>
 </li>
-<li><strong>Broadcasting.</strong> The rule in <code>+ - * /</code> of <code>tensor.Tensor[T]</code> and
+<li>
+<p><strong>Broadcasting.</strong> The rule in <code>+ - * /</code> of <code>tensor.Tensor[T]</code> and
 in the in-place forms; <code>sum_to</code>; the <code>_keep</code> reductions; the tape's
 four rules through <code>sum_to</code>, and <code>mse</code>'s check.
 Tested against NumPy's results on the same inputs: shapes of every
 case of the table, the values written out by a script run once and
 checked in, and the gradients against finite differences and
-against <code>numpy</code>'s sums over the broadcast axes.</li>
+against <code>numpy</code>'s sums over the broadcast axes.</p>
+<p><em>Done.</em> <code>+ - * /</code> keep their loop for one shape and broadcast
+otherwise (<code>zip</code>), walking the result a row at a time over its last
+axis, each operand's row found from the row's number with a stride
+of 0 where it has 1 (<code>row_offset</code>), so that only the result is
+allocated; <code>add_from</code>, <code>sub_from</code> and <code>mul_from</code> broadcast the right
+operand into the left one's shape and allocate nothing.
+<code>broadcast_shape</code>, <code>same_shape</code> and <code>sum_to</code> are public, with
+<code>sum_along_keep</code>, <code>mean_along_keep</code> and <code>max_along_keep</code>. The tape's
+<code>add</code>, <code>sub</code>, <code>mul</code> and <code>div</code> sum each operand's gradient back with
+<code>sum_to</code>, and <code>mse</code> refuses shapes that differ in more than leading
+axes of 1, and sums its gradients back over those. SPEC's paragraph
+on <code>tensor</code> says so. Comparing with NumPy found that <code>neg</code> was
+<code>T() - x</code>, which makes <code>+0</code> of a zero where IEEE 754 and NumPy make
+<code>-0</code>; it is <code>-x</code> now.</p>
+<p>Tested by <code>std/tensor/broadcast_test.dx</code> and
+<code>std/tensor/grad/broadcast_test.dx</code> against
+<code>std/tensor/grad/testdata/numpy/numpy.txt</code>, which <code>make.py</code> beside it
+wrote with NumPy 2.3.5: fifteen pairs of shapes, three of them
+refused, among them a scalar, an axis of 0, an outer product and
+axes of 1 on both sides. For each, the broadcast shape; <code>+ - * /</code>
+both ways round; the in-place forms where the left operand does not
+grow; <code>sum_to</code>; the <code>_keep</code> reductions along each axis; and the
+gradient of each operand through the tape. The operands are small
+integers, so every value is NumPy's bit for bit, the quotients being
+one correctly rounded division each, but for the gradients of <code>/</code>,
+sums of quotients in an order NumPy chooses, held to a relative
+<code>1e-12</code>. The tape's four operations are also checked against
+central differences on a column against a row, a scalar against a
+matrix and a leading axis added, and <code>mse</code> on a <code>[1, 3]</code> against a
+<code>[3]</code>. The file lives under <code>grad</code> because a package embeds only
+what is below its own directory. ok/tensorshape.dx under
+<code>TestPrograms</code>, which died on a <code>[2, 3]</code> plus a <code>[3]</code>, now prints
+their sum and dies on a <code>[2, 3]</code> plus a <code>[2]</code>, with the message
+above.</p>
+</li>
 <li><strong>Device tensors.</strong> <code>std/tensor/device</code>: upload, <code>to_host</code>, the
 elementwise kernels with broadcasting, <code>relu</code>, <code>sum_along</code>,
 <code>sum_to</code> and <code>matmul</code>, on <code>gpu.cpu()</code> and on lavapipe in CI. Tested
