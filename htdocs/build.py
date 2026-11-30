@@ -143,6 +143,9 @@ HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 LIST = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
 HR = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
+# A line that is one HTML comment, such as the markers of a generated
+# list (internal/lists), is left out of the page.
+COMMENT = re.compile(r"^\s*<!--.*-->\s*$")
 CODE_SPAN = re.compile(r"(`+)(.+?)\1", re.S)
 SLUG_DROP = re.compile(r"[^\w\- ]")
 
@@ -171,7 +174,7 @@ class Markdown:
 
     def starts_block(self, lines, i):
         line = lines[i]
-        if FENCE.match(line) or HEAD.match(line) or LIST.match(line) or HR.match(line):
+        if FENCE.match(line) or HEAD.match(line) or LIST.match(line) or HR.match(line) or COMMENT.match(line):
             return True
         if line.lstrip().startswith(">"):
             return True
@@ -181,7 +184,7 @@ class Markdown:
         out, i, n = [], 0, len(lines)
         while i < n:
             line = lines[i]
-            if not line.strip():
+            if not line.strip() or COMMENT.match(line):
                 i += 1
                 continue
             m = FENCE.match(line)

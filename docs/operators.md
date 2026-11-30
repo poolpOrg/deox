@@ -6,6 +6,8 @@ the arithmetic operators of user types can reach, for vectors, matrices
 and exact numbers, while a reader still knows what `*` means from one
 declaration and the language still has no overloading.
 
+Issue: [#12](https://github.com/poolpOrg/deox/issues/12).
+
 ## Why
 
 SPEC §3.1 gives a user type its operators through methods of one shape:

@@ -7,6 +7,8 @@ needs from deoxlang's numbers beyond the built-in ones and the two
 exact types std already has, `bigint.Int` and `decimal.Decimal`, and
 how much of that the operators and literals sketches already give.
 
+Issue: [#81](https://github.com/poolpOrg/deox/issues/81).
+
 This sketch takes over step 7 of [docs/operators.md](operators.md)
 ("`std/math/rational` and `std/math/complex`") and the rational type
 that [docs/literals.md](literals.md) assumes ("The standard library has
