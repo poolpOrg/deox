@@ -34,14 +34,17 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>tensors.md</b></nav>
 <main>
 <h1 id="tensors-autodiff-and-inference-a-design-sketch"><a href="#tensors-autodiff-and-inference-a-design-sketch">Tensors, autodiff and inference: a design sketch</a></h1>
-<p>Status: built. Steps 1 to 8 of "How it would be built" are done, and
-their <em>Done</em> paragraphs say what was built and how it is tested. It is
-written to find out what deoxlang needs to give a machine-learning
+<p>Status: being extended. Steps 1 to 8 of "How it would be built" are
+done, and their <em>Done</em> paragraphs say what was built and how it is
+tested; steps 9 to 12 add broadcasting and tensors on the GPU
+(<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>),
+and step 9, this page's "Broadcasting" and "On a device", is done. It
+was written to find out what deoxlang needs to give a machine-learning
 programmer a first answer: an n-dimensional array that runs at the
 speed of its instructions, gradients of a program over such arrays,
-and a small language model run from its weights file. Training at
-scale and the GPU (#78) come later, and this sketch leaves room for
-them without designing them.</p>
+and a small language model run from its weights file. Steps 9 to 12
+ask the next question, whether a small model trains, on the processor
+and on the GPU of #78.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/86">#86</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>The website's list of personas says of machine learning: not covered
@@ -162,11 +165,12 @@ the kernels are simpler for it, and a view is what the borrow rules
 already have: <code>t.row(i)</code> is a <code>borrow []T</code> over the last axis, and
 <code>t.data()</code> and <code>t.data_mut()</code> the whole buffer, so a kernel is
 written over slices with the bounds proofs of §2.6.</li>
-<li><strong>No broadcasting by rule.</strong> <code>a + b</code> wants two equal shapes. A bias
-added to every row is <code>x + b.expand(x.shape())</code>, which copies, or the
-fused <code>x.add_rows(b)</code>, which does not. NumPy's rule makes
-<code>[3] + [3, 1]</code> a <code>[3, 3]</code> with no word; here it is a panic that says
-which call was meant.</li>
+<li><strong>Broadcasting, by NumPy's rule</strong> (step 10, below): <code>a + b</code> on a
+<code>[4, 3]</code> and a <code>[3]</code> adds the row to each of the four. Steps 1 to 8
+had no broadcasting, and a bias was <code>x.add_rows(b)</code>; training code
+wants it everywhere (a mean subtracted along an axis, a scale per
+channel), so "Broadcasting" below takes the rule and says what it
+costs.</li>
 <li><strong>A tensor is a value</strong> in the ownership sense: it moves, it is
 copied by <code>t.copy()</code> only, and dropping it frees its buffer. It is
 shareable, so a task scope (docs/scopes.md) can hand rows of one to
@@ -190,6 +194,65 @@ Element access is rare in tensor code; the kernels walk slices.</p>
 <code>map(f)</code> with a closure, <code>exp</code>, <code>log</code>, <code>tanh</code>, <code>sqrt</code>, <code>relu</code> and
 <code>softmax(axis)</code>, <code>concat</code>, <code>stack</code>, <code>to[U]()</code> between element types,
 and <code>f"{t}"</code>, which prints as NumPy prints.</p>
+<h2 id="broadcasting"><a href="#broadcasting">Broadcasting</a></h2>
+<p>Elementwise operations take operands of different shapes when NumPy
+would, and give what NumPy gives, so that a formula read in a paper or
+a PyTorch program means the same here.</p>
+<pre class="code">let x = tensor.from[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+let b = tensor.from[f32]([10.0, 20.0, 30.0], [3])
+let y = x + b                                  // [2, 3]: b added to each row
+let mu = x.mean_along_keep(1)                  // [2, 1]
+let centred = x - mu                           // each row less its mean
+let outer = tensor.from[f32]([1.0, 2.0], [2, 1]) * b   // [2, 3]</pre>
+<p><strong>The rule.</strong> The shapes are matched from their last axes. A shorter
+shape is taken as having axes of 1 in front. Each pair of axes must be
+equal, or one of them 1, and the result's axis is the other one; an
+axis of 0 against 1 gives 0, and 0 against anything but 0 or 1 is a
+mismatch. The result's rank is the greater of the two. An operand is
+read as if repeated along each axis where it has 1 and the result has
+more: its stride there is 0. Nothing is copied to do it; the kernel
+walks the result and reads each operand through its strides.</p>
+<table>
+<thead>
+<tr><th>a</th><th>b</th><th>a + b</th></tr>
+</thead>
+<tbody>
+<tr><td><code>[2, 3]</code></td><td><code>[3]</code></td><td><code>[2, 3]</code></td></tr>
+<tr><td><code>[2, 3]</code></td><td><code>[2, 1]</code></td><td><code>[2, 3]</code></td></tr>
+<tr><td><code>[3]</code></td><td><code>[3, 1]</code></td><td><code>[3, 3]</code></td></tr>
+<tr><td><code>[4, 1, 5]</code></td><td><code>[3, 1]</code></td><td><code>[4, 3, 5]</code></td></tr>
+<tr><td><code>[]</code></td><td><code>[2, 3]</code></td><td><code>[2, 3]</code></td></tr>
+<tr><td><code>[0, 3]</code></td><td><code>[1, 3]</code></td><td><code>[0, 3]</code></td></tr>
+<tr><td><code>[2, 3]</code></td><td><code>[2]</code></td><td>a panic</td></tr>
+</tbody>
+</table>
+<p><strong>What broadcasts.</strong> <code>+</code>, <code>-</code>, <code>*</code> and <code>/</code>, and their tape operations
+<code>g.add</code>, <code>g.sub</code>, <code>g.mul</code> and <code>g.div</code>. A tensor of rank 0, <code>[]</code>, is a scalar that broadcasts to
+anything, so <code>t * k</code> and <code>t * tensor.full[T]([], k)</code> agree. The
+in-place forms take what fits the left operand without growing it:
+<code>a.add_from(b)</code> broadcasts <code>b</code> to <code>a</code>'s shape and panics when the
+result would be larger than <code>a</code>, since <code>a</code>'s buffer is the result's.
+<code>matmul</code> keeps its own shapes and does not broadcast a batch axis:
+NumPy's <code>matmul</code> does, and that is a separate rule for when a batched
+product is wanted. <code>expand</code> stays, the copy of what broadcasting
+reads, and <code>add_rows</code> stays, now the same as <code>+</code> on its shapes.</p>
+<p><strong>The mismatch</strong> is a panic naming both shapes and the axis, counted
+from the end as the rule counts: <code>+ of [2, 3] and [2]: the last axes
+are 3 and 2, and neither is 1; to add along the first axis, reshape
+the second to [2, 1]</code>.</p>
+<p><strong>What it costs.</strong> Steps 1 to 8 took no broadcasting because the rule
+turns some mistakes into answers: a <code>[3]</code> of predictions less a
+<code>[3, 1]</code> of targets is a <code>[3, 3]</code> with no complaint, and its mean is a
+loss that trains on the wrong thing. Three things keep that case in
+view. <code>mse</code> refuses a prediction and a target whose shapes differ in
+anything but leading axes of 1, so a loss is never computed over an
+outer product (<code>cross_entropy</code> takes its labels as indices, and has
+no second shape). The <code>_keep</code> forms of the reductions, <code>sum_along_keep</code>,
+<code>mean_along_keep</code> and <code>max_along_keep</code>, keep the reduced axis as 1, so
+that <code>x - x.mean_along_keep(1)</code> broadcasts as it reads, where
+<code>x - x.mean_along(1)</code> on a <code>[2, 3]</code> against a <code>[2]</code> is the panic
+above. And a program that wants none of it writes <code>check_same</code> itself:
+<code>tensor.same_shape(a, b)</code> is public.</p>
 <h2 id="kernels"><a href="#kernels">Kernels</a></h2>
 <p>A generic function is compiled once per element type (§3.1), so the
 reference kernels are written once, scalar, over <code>T</code>. <code>f32</code> and <code>f64</code>
@@ -261,6 +324,28 @@ beside it: the element-wise operations, <code>matmul</code>, <code>add_rows</cod
 adds an operation by giving <code>g.custom(inputs, forward, backward)</code> two
 closures.</li>
 </ul>
+<p><strong>The gradient of a broadcast</strong> is summed back to the operand's
+shape. If <code>y = a + b</code> and <code>b</code> was read as repeated along an axis, every
+element of <code>y</code> along that axis depends on the same element of <code>b</code>, so
+<code>b</code>'s gradient there is the sum of <code>y</code>'s. <code>sum_to(d, shape)</code> does it:
+it sums <code>d</code> over the leading axes <code>shape</code> lacks, then over each axis
+where <code>shape</code> has 1 and <code>d</code> has more, keeping it as 1. The rules
+become, for a result gradient <code>d</code>:</p>
+<table>
+<thead>
+<tr><th>y</th><th>da</th><th>db</th></tr>
+</thead>
+<tbody>
+<tr><td><code>a + b</code></td><td><code>sum_to(d, a)</code></td><td><code>sum_to(d, b)</code></td></tr>
+<tr><td><code>a - b</code></td><td><code>sum_to(d, a)</code></td><td><code>sum_to(-d, b)</code></td></tr>
+<tr><td><code>a * b</code></td><td><code>sum_to(d * b, a)</code></td><td><code>sum_to(d * a, b)</code></td></tr>
+<tr><td><code>a / b</code></td><td><code>sum_to(d / b, a)</code></td><td><code>sum_to(-d * a / (b * b), b)</code></td></tr>
+</tbody>
+</table>
+<p>where <code>d * b</code> and the others broadcast as the forward operation did,
+and <code>sum_to</code> of a shape <code>d</code> already has is <code>d</code> itself, so equal shapes
+cost nothing more than today. PyTorch's <code>sum_to_size</code> and JAX's
+<code>_unbroadcast</code> are the same function.</p>
 <p>A transformation of the program, Zygote's or Enzyme's, is not taken.
 Reflection reads a type's fields and never a function's body
 (docs/reflection.md, rule 1), the C backend is the one every program
@@ -272,6 +357,65 @@ like any other, and it is what PyTorch, candle and micrograd use.</p>
 <code>Dual</code> number with <code>add</code>, <code>mul</code>, <code>zero</code> and <code>one</code> makes any function
 <code>fn f[T: ring](x: T) -&gt; T</code> give its derivative. It needs nothing from
 this sketch.</p>
+<h2 id="on-a-device"><a href="#on-a-device">On a device</a></h2>
+<p>A tensor on the GPU is another type, in another package:</p>
+<pre class="code">import "gpu"
+import "tensor"
+import "tensor/device"
+
+let dev = gpu.open_flushing()?
+let x = device.upload(&amp;dev, xs)?          // a device.Tensor[f32], a copy
+let w = device.upload(&amp;dev, ws)?
+let y = x.matmul(&amp;w)?.relu()?             // kernels of std/gpu, on dev
+let back = y.to_host()?                   // a tensor.Tensor[f32], a copy</pre>
+<ul>
+<li><strong>A separate type</strong>, <code>device.Tensor[T]</code> in <code>std/tensor/device</code>, and
+not a storage enum inside <code>tensor.Tensor[T]</code>. std/gpu links the
+Vulkan loader, and a program that imports it needs one to link
+(docs/gpu.md): every program that adds two arrays would then need
+Vulkan. Two types also make the move visible: an operation of a host
+tensor and a device one is a type error, with the copy to write, and
+never a copy the library makes behind the call.</li>
+<li><strong>Its storage</strong> is a <code>gpu.Buffer[T]</code> and its shape a <code>List[size]</code>,
+row-major and contiguous as on the host. The buffer holds its device,
+so a tensor keeps the device open, and dropping it frees the memory.
+<code>device.upload(dev, t)</code> copies a host tensor's <code>data()</code> into a new
+buffer, and <code>to_host()</code> reads it back into a new <code>tensor.Tensor[T]</code>:
+both copies, as a buffer is never mapped into the program
+(docs/gpu.md, "Driving the GPU").</li>
+<li>**The operations return a <code>Result</code>**, since a device runs out of
+memory and a host's array does not in a way a program handles; they
+are methods and not operators, as an operator returns its value
+alone. <code>T</code> is <code>f32</code> first: <code>f64</code> needs <code>shaderFloat64</code>, which the
+device may not have, and <code>f16</code> waits on docs/gpu.md's open question.</li>
+<li><strong>The kernels</strong> are <code>@kernel</code> functions of the package, one
+invocation an element of the result: the elementwise operations
+with broadcasting, the strides of each operand passed in a small
+buffer; <code>neg</code>, <code>scale</code>, <code>relu</code>; <code>sum_along</code> and <code>sum_to</code>, one
+invocation an element of the result summing in order; and <code>matmul</code>,
+the tiled kernel of bench/matmul/gpu, two tiles of 16 by 16 in
+shared memory. <code>exp</code>, <code>log</code>, <code>tanh</code> and the softmax need
+<code>math</code> on the device, which docs/gpu.md refuses but for <code>sqrt</code>; they
+run on the host, a copy each way, until the device has them (open
+questions).</li>
+<li><strong>The same bits where the floats allow.</strong> <code>+ - *</code> are correctly
+rounded on both, and <code>/</code> on the device is std/gpu's <code>div_f32</code>,
+correctly rounded in software, so an elementwise result is the
+processor's bit for bit, but that the device flushes subnormals
+(<code>open_flushing</code>) where the processor keeps them. A <code>matmul</code> element
+on the device is its <code>k</code> products summed in order without <code>fma</code>,
+since the device has no fused multiply-add that is exact; the
+processor's <code>f32</code> kernel sums eight lanes with <code>fma</code>. The two agree
+to a tolerance, and the device's agrees bit for bit with a scalar
+product in its order, which is what step 11 tests it against.</li>
+<li><strong>Gradients on the device</strong> (step 12) keep the tape of
+<code>std/tensor/grad</code> and its rules. The tape is generic over the
+element type today; it becomes generic over the array as well, an
+interface that both <code>tensor.Tensor[T]</code> and <code>device.Tensor[T]</code> meet,
+with the operations the rules call, so that a rule is written once.
+A device error during a step is kept by the tape and returned by
+<code>backward</code>, since a tape operation returns a <code>Var</code>.</li>
+</ul>
 <h2 id="inference"><a href="#inference">Inference</a></h2>
 <p><code>examples/llama</code> runs a Llama-architecture model from a GGUF file:
 RMSNorm, rotary positions, attention with a cache of keys and values,
@@ -315,8 +459,21 @@ file, and an index still has one arity per type.</li>
 <li><strong>Strided views</strong> sharing a buffer: a transpose and a slice that copy
 nothing, at the cost of every kernel taking strides and of a buffer
 shared by values that may be changed.</li>
-<li><strong>Broadcasting</strong>, NumPy's rule: shorter code and wrong answers that
-look right.</li>
+<li><strong>No broadcasting</strong>, which steps 1 to 8 took: a <code>[3, 3]</code> from a
+<code>[3]</code> and a <code>[3, 1]</code> is a panic. It moves every bias and every
+normalisation to a named method, <code>add_rows</code> and the ones that would
+follow, and every formula from NumPy or PyTorch to a rewrite. Step 10
+takes the rule, with the losses' check and the <code>_keep</code> reductions
+("Broadcasting").</li>
+<li><strong>Strict broadcasting</strong>, only a shorter operand stretched to a longer
+one and never both, so that <code>[3]</code> and <code>[3, 1]</code> stays a panic: it
+forbids the outer product, <code>col * row</code>, which attention and every
+pairwise distance write, and differs from NumPy in the cases a test
+against NumPy would find.</li>
+<li>**A device inside <code>Tensor</code>**, PyTorch's <code>.to("cuda")</code>: one type for
+both, at the cost of linking Vulkan into every program that uses an
+array, and of copies the library makes when two tensors meet on
+different sides.</li>
 <li><strong>Differentiation in the compiler</strong>: above.</li>
 <li><strong>Binding ggml</strong> as <code>std/tensor</code>: it would make every array a foreign
 object and every operation <code>unsafe</code> beneath, and its graph-then-compute
@@ -603,6 +760,33 @@ uses the type and not its values: the example writes
 <code>GGML_TYPE_F32</code> as <code>0</code>.</p>
 </li>
 </ol>
+<ol>
+<li>
+<p><strong>The sketch of #459.</strong> This page's "Broadcasting", the gradient
+of a broadcast in "Gradients", and "On a device".</p>
+<p><em>Done.</em> NumPy's rule as it is, tested against NumPy in step 10; the
+gradient summed back by <code>sum_to</code>; device tensors as a type of their
+own in <code>std/tensor/device</code>, over <code>gpu.Buffer[T]</code>, compared with the
+processor bit for bit but for subnormals and <code>matmul</code>'s order.</p>
+</li>
+<li><strong>Broadcasting.</strong> The rule in <code>+ - * /</code> of <code>tensor.Tensor[T]</code> and
+in the in-place forms; <code>sum_to</code>; the <code>_keep</code> reductions; the tape's
+four rules through <code>sum_to</code>, and <code>mse</code>'s check.
+Tested against NumPy's results on the same inputs: shapes of every
+case of the table, the values written out by a script run once and
+checked in, and the gradients against finite differences and
+against <code>numpy</code>'s sums over the broadcast axes.</li>
+<li><strong>Device tensors.</strong> <code>std/tensor/device</code>: upload, <code>to_host</code>, the
+elementwise kernels with broadcasting, <code>relu</code>, <code>sum_along</code>,
+<code>sum_to</code> and <code>matmul</code>, on <code>gpu.cpu()</code> and on lavapipe in CI. Tested
+against the processor bit for bit where "On a device" says the
+floats allow, and against a scalar product in the device's order
+for <code>matmul</code>.</li>
+<li><strong>A training run.</strong> The tape over the array interface; an example
+trains a small model, a multilayer perceptron on a dataset made in
+the program, on the processor and on the device, to the same loss
+within a tolerance; the times of both recorded in this page.</li>
+</ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li>**<code>+=</code> that reuses the buffer.** <code>a += b</code> is written out as
@@ -618,10 +802,20 @@ variadic list of indices (§3.4).</li>
 <li><strong>Training at scale</strong>: optimisers beyond SGD (Adam is a page),
 checkpoints, data loaders, and data-parallel training across tasks.
 None is needed to answer the persona; each is a library.</li>
-<li><strong>The GPU</strong> (#78): a backend for <code>Tensor</code> whose buffer lives in
-device memory. Nothing here closes it off, since the kernels are
-behind methods and the buffer is reached through <code>data()</code>; how a
-device tensor moves and drops is #78's to design.</li>
+<li>**<code>math</code> on the device.** <code>exp</code>, <code>log</code> and <code>tanh</code> run on the host in
+step 11, a copy each way. Correctly rounded versions in software, as
+<code>div_f32</code> is, would keep the bits the processor's; the hardware's
+would be fast and differ by device.</li>
+<li>**<code>fma</code> on the device.** The processor's <code>f32</code> product uses it and
+the device's cannot, so the two agree to a tolerance. A software
+<code>fma</code> would make them agree bit for bit at a cost per product that
+the timings of step 12 can weigh.</li>
+<li>**A batched <code>matmul</code>**, NumPy's broadcast of the leading axes, for
+attention over a batch.</li>
+<li><strong>Asynchrony on the device.</strong> Each operation waits for its dispatch
+(docs/gpu.md's open question); a step of training is many small
+dispatches, and recording them into one submission is the obvious
+next gain.</li>
 </ul>
 </main>
 </div>
