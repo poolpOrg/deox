@@ -310,8 +310,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude..declassify":
 		// A secret has the representation of what it holds. What is
 		// declassified is public: defined to Memcheck in TestCtValgrind's
-		// build (docs/assurance.md), and nothing more anywhere else.
-		body = fmt.Sprintf("%s v = p_s;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_unpoison(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result))
+		// build and to MemorySanitizer in TestCtMsan's (docs/assurance.md),
+		// and nothing more anywhere else.
+		body = fmt.Sprintf("%s v = p_s;\n#if defined(DX_CT_VALGRIND) || defined(DX_CT_MSAN)\n\tdx_rt_ct_unpoison(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result))
 	case "prelude..replace":
 		body = fmt.Sprintf("%s old = *p_place; *p_place = p_v; return old;", g.cType(sig.Params[0].Type))
 	case "prelude.List.swap":
@@ -341,7 +342,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			fmt.Fprintf(&sb, "\tbool zero = %s;\n\tl.items = zero ? calloc(p_n, sizeof(%s)) : malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) dx_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\tif (!zero) for (dx_size i = 0; i < p_n; i++) l.items[i] = %s(&p_value);\n\tl.len = p_n;\n\treturn l;", zero, et, et, g.copyFn(lt.Args[0]))
 		}
 		body = sb.String()
-	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3", "cpu..vaes", "cpu..vclmul", "cpu..avx512", "cpu..avx2":
+	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3", "cpu..vaes", "cpu..vclmul", "cpu..avx512", "cpu..avx2", "cpu..bmi2":
 		// The runtime's word of features (docs/hwcrypto.md).
 		// A unit without kernels answers none (cpu.go).
 		body = fmt.Sprintf("return DX_CPU_KERNELS && (dx_cpu_word() & DX_CPU_%s) != 0;", strings.ToUpper(fn.Name()))
@@ -351,14 +352,15 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_random_bytes(p_n);"
 	case "ct..poison", "ct..unpoison":
 		// Memcheck's marks (docs/assurance.md), compiled in only for
-		// TestCtValgrind's build: elsewhere each is nothing.
-		body = "\n#if defined(DX_CT_VALGRIND)\n\tif (p_s.len > 0) dx_rt_ct_" + fn.Name() + "(dx_str_data(p_s), p_s.len);\n#endif\n"
+		// TestCtValgrind's build, or MemorySanitizer's for TestCtMsan's:
+		// elsewhere each is nothing.
+		body = "\n#if defined(DX_CT_VALGRIND) || defined(DX_CT_MSAN)\n\tif (p_s.len > 0) dx_rt_ct_" + fn.Name() + "(dx_str_data(p_s), p_s.len);\n#endif\n"
 	case "ct..undefined", "ct..defined":
 		mark := "poison"
 		if fn.Name() == "defined" {
 			mark = "unpoison"
 		}
-		body = fmt.Sprintf("%s v = p_x;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_%s(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result), mark)
+		body = fmt.Sprintf("%s v = p_x;\n#if defined(DX_CT_VALGRIND) || defined(DX_CT_MSAN)\n\tdx_rt_ct_%s(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result), mark)
 	case "subtle..wipe":
 		// T is trivial: it holds no pointer, and all zeros is a value.
 		body = "dx_rt_wipe(p_x, sizeof *p_x);"

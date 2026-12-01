@@ -1,0 +1,96 @@
+@build(os != "none")
+
+// The groups of lines of a large transform split across the tasks of a
+// scope, for a target that has them; nd_flat.dx transforms them in one
+// pass where there are none. Each group is transformed as
+// transform_groups transforms it in one pass, so the split changes where
+// a line is computed and not its bits.
+
+import "task"
+
+// What the tasks of a split share: the plan and the parts transformed.
+struct Shared[T: float] {
+    plan: Plan[T]
+    re: List[T]
+    im: List[T]
+}
+
+fn copied[T: float](xs: []T) -> List[T] {
+    let mut out = List[T].with_capacity(xs.len())
+    for i in 0..xs.len() { out.push(xs[i]) }
+    return out
+}
+
+// The groups 0 to groups of g, in parts transform_groups computes one
+// task each: part i is groups·i/parts to groups·(i + 1)/parts.
+fn split_groups[T: float](p: Plan[T], re: []T, im: []T, g: Lines, groups: size, parts: size, inverse: bool) -> List[List[T]] {
+    let sh = ref Shared[T]{ plan: p.copy(), re: copied(re), im: copied(im) }
+    let mut hs = List[task.Handle[List[T]]]()
+    with s = task.scope() {
+        for i in 0..parts {
+            let g0 = groups * i / parts
+            let g1 = groups * (i + 1) / parts
+            let o = sh.copy()
+            hs.push(s.start(fn() { return Ok(transform_groups(o.plan, o.re[..], o.im[..], g, g0, g1, inverse)) }))
+        }
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(f"fft: a task of the transform failed: {e}")
+        }
+    }
+    let mut out = List[List[T]]()
+    for h in hs.into_iter() { out.push(h.take()) }
+    return out
+}
+
+// What the tasks of a split of real transforms share.
+struct SharedReal[T: float] {
+    plan: RealPlan[T]
+    re: List[T]
+    im: List[T]
+}
+
+// The real transforms of the lines of g in data, in parts real_lines
+// computes one task each: part i is lines count·i/parts to
+// count·(i + 1)/parts.
+fn split_real[T: float](p: RealPlan[T], data: []T, g: Lines, parts: size) -> List[List[T]] {
+    let sh = ref SharedReal[T]{ plan: p.copy(), re: copied(data), im: List[T]() }
+    let mut hs = List[task.Handle[List[T]]]()
+    with s = task.scope() {
+        for i in 0..parts {
+            let k0 = g.count * i / parts
+            let k1 = g.count * (i + 1) / parts
+            let o = sh.copy()
+            hs.push(s.start(fn() { return Ok(real_lines(o.plan, o.re[..], g, k0, k1)) }))
+        }
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(f"fft: a task of the transform failed: {e}")
+        }
+    }
+    let mut out = List[List[T]]()
+    for h in hs.into_iter() { out.push(h.take()) }
+    return out
+}
+
+// The real inverse transforms of the lines of g, in parts
+// real_inverse_lines computes one task each.
+fn split_real_inverse[T: float](p: RealPlan[T], re: []T, im: []T, g: Lines, parts: size) -> List[List[T]] {
+    let sh = ref SharedReal[T]{ plan: p.copy(), re: copied(re), im: copied(im) }
+    let mut hs = List[task.Handle[List[T]]]()
+    with s = task.scope() {
+        for i in 0..parts {
+            let k0 = g.count * i / parts
+            let k1 = g.count * (i + 1) / parts
+            let o = sh.copy()
+            hs.push(s.start(fn() { return Ok(real_inverse_lines(o.plan, o.re[..], o.im[..], g, k0, k1)) }))
+        }
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(f"fft: a task of the transform failed: {e}")
+        }
+    }
+    let mut out = List[List[T]]()
+    for h in hs.into_iter() { out.push(h.take()) }
+    return out
+}

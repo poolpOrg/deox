@@ -3,14 +3,15 @@
 import "tensor"
 import "tensor/grad"
 
-fn main() {
-    let mut g = grad.Tape[f64].new()
+fn main() -> Result[(), Error] {
+    let mut g = grad.host[f64]()
     let w = g.param(tensor.ones[f64]([2]))
     let start = g.mark()
     let x = g.input(tensor.full[f64]([2], 3.0))
     let loss = g.sum(g.mul(w, x))
-    g.backward(loss)
+    g.backward(loss)?
     print(f"{g.grad(w)}")
     g.rewind(start)
     let _ = g.mul(w, x)
+    return Ok(())
 }

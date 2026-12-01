@@ -1,0 +1,228 @@
+// SHA-512 on AVX2 and BMI2 (#535 step 4; docs/hwcrypto.md, step 13),
+// as OpenSSL's sha512-x86_64 has it where the CPU has no SHA512
+// instructions: the message schedule two words at a time in vector
+// registers, each word with its round constant added and stored to a
+// stack array, and the 80 rounds in general registers reading them
+// from there, so that only the eight working variables and a few
+// temporaries are live, with BMI2's rorx for the rotations, which
+// leaves the flags alone and takes no copy. The portable compress
+// holds the sixteen words of the schedule in locals as well, and gcc
+// spills them (bench/RESULTS.md, "everything OpenSSL also has").
+import "ffi"
+import "internal/cpu"
+
+// blocks_fast folds the n blocks from data[at] into st with the kernel,
+// where the CPU has AVX2 and BMI2, and says whether it did.
+fn blocks_fast(st: mut [8]u64, data: string, at: size, n: size) -> bool {
+    if cpu.avx2() && cpu.bmi2() {
+        blocks_avx2(&st, data, at, n)
+        return true
+    }
+    return false
+}
+
+// compress1 folds one buffered block into st, with the kernel where the
+// CPU has it: a short message is one such block.
+fn compress1(st: mut [8]u64, m: [16]u64) {
+    if cpu.avx2() && cpu.bmi2() {
+        let mut w = [8]Simd[u64, 2]{}
+        for i in 0..8 as size { w[i] = pair(m, i) }
+        compress_avx2(&st, w)
+    } else {
+        compress(&st, m)
+    }
+}
+
+type Bytes16 = [16]u8
+
+// The round constants in pairs, as k2, and eight pairs of zeros after
+// them: the last turn of compress_avx2 makes eight pairs of schedule
+// that no round reads, rather than test for the turn, which gcc
+// answered by moving all of the schedule out of the rounds again.
+fn pairs48() -> [48]Simd[u64, 2] {
+    let mut q = [48]Simd[u64, 2]{}
+    for i in 0..40 as size { q[i] = k2[i] }
+    return q
+}
+
+let k3: [48]Simd[u64, 2] = pairs48()
+
+// The n blocks from at are within data, which the callers check: each
+// pair of words is one load and one byte shuffle.
+@cpu("avx2", "bmi2") fn blocks_avx2(st: mut [8]u64, data: string, at: size, n: size) {
+    let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at
+    let mut w = [8]Simd[u64, 2]{}
+    for b in 0..n {
+        unsafe {
+            for i in 0..8 as size {
+                let v = (*ffi.ptr_at[Bytes16](base + 128 * b + 16 * i) as [16]u8) as Simd[u8, 16]
+                w[i] = Simd[u64, 2].from_bits(v.shuffle([
+                    7,
+                    6,
+                    5,
+                    4,
+                    3,
+                    2,
+                    1,
+                    0,
+                    15,
+                    14,
+                    13,
+                    12,
+                    11,
+                    10,
+                    9,
+                    8,
+                ]))
+            }
+        }
+        compress_avx2(&st, w)
+    }
+}
+
+// One block, its sixteen words as eight pairs, the ring of the
+// schedule in eight locals: pair j of the schedule, words 2j and
+// 2j + 1, is made from pairs j - 8 (words t - 16 and t - 15), j - 7,
+// j - 4 and j - 3 (t - 7 and t - 6 across them) and j - 1 (t - 2 and
+// t - 1), and takes the place of pair j - 8. Each turn runs sixteen
+// rounds on words the turn before stored, and between each two makes
+// one pair of the sixteen words the next turn needs, so that the
+// vector and the scalar work overlap, as in OpenSSL's code; written
+// out over sixteen rounds the ring's indices are constants. The last
+// turn makes sixteen words more, which go to the end of wk unread. The
+// constants are read from k3 where they are: passed as an argument,
+// 768 bytes were copied for each block.
+@cpu("avx2", "bmi2") fn compress_avx2(st: mut [8]u64, m: [8]Simd[u64, 2]) {
+    let mut wk = [96]u64{}
+    let mut w0 = m[0]
+    Simd[u64, 2].wrapping_add(w0, k3[0]).store(&wk[..], 0)
+    let mut w1 = m[1]
+    Simd[u64, 2].wrapping_add(w1, k3[1]).store(&wk[..], 2)
+    let mut w2 = m[2]
+    Simd[u64, 2].wrapping_add(w2, k3[2]).store(&wk[..], 4)
+    let mut w3 = m[3]
+    Simd[u64, 2].wrapping_add(w3, k3[3]).store(&wk[..], 6)
+    let mut w4 = m[4]
+    Simd[u64, 2].wrapping_add(w4, k3[4]).store(&wk[..], 8)
+    let mut w5 = m[5]
+    Simd[u64, 2].wrapping_add(w5, k3[5]).store(&wk[..], 10)
+    let mut w6 = m[6]
+    Simd[u64, 2].wrapping_add(w6, k3[6]).store(&wk[..], 12)
+    let mut w7 = m[7]
+    Simd[u64, 2].wrapping_add(w7, k3[7]).store(&wk[..], 14)
+    let mut x0 = st[0]
+    let mut x1 = st[1]
+    let mut x2 = st[2]
+    let mut x3 = st[3]
+    let mut x4 = st[4]
+    let mut x5 = st[5]
+    let mut x6 = st[6]
+    let mut x7 = st[7]
+    for p in 0..5 as size {
+        let t = 16 * p
+        x7 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x7, ((x4 >> 14) | (x4 << 50)) ^ ((x4 >> 18) | (x4 << 46)) ^ ((x4 >> 41) | (x4 << 23))), x6 ^ (x4 & (x5 ^ x6))), wk[t + 0])
+        x3 = u64.wrapping_add(x3, x7)
+        x7 = u64.wrapping_add(u64.wrapping_add(x7, ((x0 >> 28) | (x0 << 36)) ^ ((x0 >> 34) | (x0 << 30)) ^ ((x0 >> 39) | (x0 << 25))), (x0 & x1) | (x2 & (x0 | x1)))
+        x6 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x6, ((x3 >> 14) | (x3 << 50)) ^ ((x3 >> 18) | (x3 << 46)) ^ ((x3 >> 41) | (x3 << 23))), x5 ^ (x3 & (x4 ^ x5))), wk[t + 1])
+        x2 = u64.wrapping_add(x2, x6)
+        x6 = u64.wrapping_add(u64.wrapping_add(x6, ((x7 >> 28) | (x7 << 36)) ^ ((x7 >> 34) | (x7 << 30)) ^ ((x7 >> 39) | (x7 << 25))), (x7 & x0) | (x1 & (x7 | x0)))
+        let s0_0 = w0.shuffle_with(w1, [1, 2])
+        let s7_0 = w4.shuffle_with(w5, [1, 2])
+        let sig0_0 = ((s0_0 >> 1) | (s0_0 << 63)) ^ ((s0_0 >> 8) | (s0_0 << 56)) ^ (s0_0 >> 7)
+        let sig1_0 = ((w7 >> 19) | (w7 << 45)) ^ ((w7 >> 61) | (w7 << 3)) ^ (w7 >> 6)
+        w0 = Simd[u64, 2].wrapping_add(Simd[u64, 2].wrapping_add(w0, sig0_0), Simd[u64, 2].wrapping_add(s7_0, sig1_0))
+        Simd[u64, 2].wrapping_add(w0, k3[8 + 8 * p + 0]).store(&wk[..], 16 + t + 0)
+        x5 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x5, ((x2 >> 14) | (x2 << 50)) ^ ((x2 >> 18) | (x2 << 46)) ^ ((x2 >> 41) | (x2 << 23))), x4 ^ (x2 & (x3 ^ x4))), wk[t + 2])
+        x1 = u64.wrapping_add(x1, x5)
+        x5 = u64.wrapping_add(u64.wrapping_add(x5, ((x6 >> 28) | (x6 << 36)) ^ ((x6 >> 34) | (x6 << 30)) ^ ((x6 >> 39) | (x6 << 25))), (x6 & x7) | (x0 & (x6 | x7)))
+        x4 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x4, ((x1 >> 14) | (x1 << 50)) ^ ((x1 >> 18) | (x1 << 46)) ^ ((x1 >> 41) | (x1 << 23))), x3 ^ (x1 & (x2 ^ x3))), wk[t + 3])
+        x0 = u64.wrapping_add(x0, x4)
+        x4 = u64.wrapping_add(u64.wrapping_add(x4, ((x5 >> 28) | (x5 << 36)) ^ ((x5 >> 34) | (x5 << 30)) ^ ((x5 >> 39) | (x5 << 25))), (x5 & x6) | (x7 & (x5 | x6)))
+        let s0_1 = w1.shuffle_with(w2, [1, 2])
+        let s7_1 = w5.shuffle_with(w6, [1, 2])
+        let sig0_1 = ((s0_1 >> 1) | (s0_1 << 63)) ^ ((s0_1 >> 8) | (s0_1 << 56)) ^ (s0_1 >> 7)
+        let sig1_1 = ((w0 >> 19) | (w0 << 45)) ^ ((w0 >> 61) | (w0 << 3)) ^ (w0 >> 6)
+        w1 = Simd[u64, 2].wrapping_add(Simd[u64, 2].wrapping_add(w1, sig0_1), Simd[u64, 2].wrapping_add(s7_1, sig1_1))
+        Simd[u64, 2].wrapping_add(w1, k3[8 + 8 * p + 1]).store(&wk[..], 16 + t + 2)
+        x3 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x3, ((x0 >> 14) | (x0 << 50)) ^ ((x0 >> 18) | (x0 << 46)) ^ ((x0 >> 41) | (x0 << 23))), x2 ^ (x0 & (x1 ^ x2))), wk[t + 4])
+        x7 = u64.wrapping_add(x7, x3)
+        x3 = u64.wrapping_add(u64.wrapping_add(x3, ((x4 >> 28) | (x4 << 36)) ^ ((x4 >> 34) | (x4 << 30)) ^ ((x4 >> 39) | (x4 << 25))), (x4 & x5) | (x6 & (x4 | x5)))
+        x2 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x2, ((x7 >> 14) | (x7 << 50)) ^ ((x7 >> 18) | (x7 << 46)) ^ ((x7 >> 41) | (x7 << 23))), x1 ^ (x7 & (x0 ^ x1))), wk[t + 5])
+        x6 = u64.wrapping_add(x6, x2)
+        x2 = u64.wrapping_add(u64.wrapping_add(x2, ((x3 >> 28) | (x3 << 36)) ^ ((x3 >> 34) | (x3 << 30)) ^ ((x3 >> 39) | (x3 << 25))), (x3 & x4) | (x5 & (x3 | x4)))
+        let s0_2 = w2.shuffle_with(w3, [1, 2])
+        let s7_2 = w6.shuffle_with(w7, [1, 2])
+        let sig0_2 = ((s0_2 >> 1) | (s0_2 << 63)) ^ ((s0_2 >> 8) | (s0_2 << 56)) ^ (s0_2 >> 7)
+        let sig1_2 = ((w1 >> 19) | (w1 << 45)) ^ ((w1 >> 61) | (w1 << 3)) ^ (w1 >> 6)
+        w2 = Simd[u64, 2].wrapping_add(Simd[u64, 2].wrapping_add(w2, sig0_2), Simd[u64, 2].wrapping_add(s7_2, sig1_2))
+        Simd[u64, 2].wrapping_add(w2, k3[8 + 8 * p + 2]).store(&wk[..], 16 + t + 4)
+        x1 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x1, ((x6 >> 14) | (x6 << 50)) ^ ((x6 >> 18) | (x6 << 46)) ^ ((x6 >> 41) | (x6 << 23))), x0 ^ (x6 & (x7 ^ x0))), wk[t + 6])
+        x5 = u64.wrapping_add(x5, x1)
+        x1 = u64.wrapping_add(u64.wrapping_add(x1, ((x2 >> 28) | (x2 << 36)) ^ ((x2 >> 34) | (x2 << 30)) ^ ((x2 >> 39) | (x2 << 25))), (x2 & x3) | (x4 & (x2 | x3)))
+        x0 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x0, ((x5 >> 14) | (x5 << 50)) ^ ((x5 >> 18) | (x5 << 46)) ^ ((x5 >> 41) | (x5 << 23))), x7 ^ (x5 & (x6 ^ x7))), wk[t + 7])
+        x4 = u64.wrapping_add(x4, x0)
+        x0 = u64.wrapping_add(u64.wrapping_add(x0, ((x1 >> 28) | (x1 << 36)) ^ ((x1 >> 34) | (x1 << 30)) ^ ((x1 >> 39) | (x1 << 25))), (x1 & x2) | (x3 & (x1 | x2)))
+        let s0_3 = w3.shuffle_with(w4, [1, 2])
+        let s7_3 = w7.shuffle_with(w0, [1, 2])
+        let sig0_3 = ((s0_3 >> 1) | (s0_3 << 63)) ^ ((s0_3 >> 8) | (s0_3 << 56)) ^ (s0_3 >> 7)
+        let sig1_3 = ((w2 >> 19) | (w2 << 45)) ^ ((w2 >> 61) | (w2 << 3)) ^ (w2 >> 6)
+        w3 = Simd[u64, 2].wrapping_add(Simd[u64, 2].wrapping_add(w3, sig0_3), Simd[u64, 2].wrapping_add(s7_3, sig1_3))
+        Simd[u64, 2].wrapping_add(w3, k3[8 + 8 * p + 3]).store(&wk[..], 16 + t + 6)
+        x7 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x7, ((x4 >> 14) | (x4 << 50)) ^ ((x4 >> 18) | (x4 << 46)) ^ ((x4 >> 41) | (x4 << 23))), x6 ^ (x4 & (x5 ^ x6))), wk[t + 8])
+        x3 = u64.wrapping_add(x3, x7)
+        x7 = u64.wrapping_add(u64.wrapping_add(x7, ((x0 >> 28) | (x0 << 36)) ^ ((x0 >> 34) | (x0 << 30)) ^ ((x0 >> 39) | (x0 << 25))), (x0 & x1) | (x2 & (x0 | x1)))
+        x6 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x6, ((x3 >> 14) | (x3 << 50)) ^ ((x3 >> 18) | (x3 << 46)) ^ ((x3 >> 41) | (x3 << 23))), x5 ^ (x3 & (x4 ^ x5))), wk[t + 9])
+        x2 = u64.wrapping_add(x2, x6)
+        x6 = u64.wrapping_add(u64.wrapping_add(x6, ((x7 >> 28) | (x7 << 36)) ^ ((x7 >> 34) | (x7 << 30)) ^ ((x7 >> 39) | (x7 << 25))), (x7 & x0) | (x1 & (x7 | x0)))
+        let s0_4 = w4.shuffle_with(w5, [1, 2])
+        let s7_4 = w0.shuffle_with(w1, [1, 2])
+        let sig0_4 = ((s0_4 >> 1) | (s0_4 << 63)) ^ ((s0_4 >> 8) | (s0_4 << 56)) ^ (s0_4 >> 7)
+        let sig1_4 = ((w3 >> 19) | (w3 << 45)) ^ ((w3 >> 61) | (w3 << 3)) ^ (w3 >> 6)
+        w4 = Simd[u64, 2].wrapping_add(Simd[u64, 2].wrapping_add(w4, sig0_4), Simd[u64, 2].wrapping_add(s7_4, sig1_4))
+        Simd[u64, 2].wrapping_add(w4, k3[8 + 8 * p + 4]).store(&wk[..], 16 + t + 8)
+        x5 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x5, ((x2 >> 14) | (x2 << 50)) ^ ((x2 >> 18) | (x2 << 46)) ^ ((x2 >> 41) | (x2 << 23))), x4 ^ (x2 & (x3 ^ x4))), wk[t + 10])
+        x1 = u64.wrapping_add(x1, x5)
+        x5 = u64.wrapping_add(u64.wrapping_add(x5, ((x6 >> 28) | (x6 << 36)) ^ ((x6 >> 34) | (x6 << 30)) ^ ((x6 >> 39) | (x6 << 25))), (x6 & x7) | (x0 & (x6 | x7)))
+        x4 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x4, ((x1 >> 14) | (x1 << 50)) ^ ((x1 >> 18) | (x1 << 46)) ^ ((x1 >> 41) | (x1 << 23))), x3 ^ (x1 & (x2 ^ x3))), wk[t + 11])
+        x0 = u64.wrapping_add(x0, x4)
+        x4 = u64.wrapping_add(u64.wrapping_add(x4, ((x5 >> 28) | (x5 << 36)) ^ ((x5 >> 34) | (x5 << 30)) ^ ((x5 >> 39) | (x5 << 25))), (x5 & x6) | (x7 & (x5 | x6)))
+        let s0_5 = w5.shuffle_with(w6, [1, 2])
+        let s7_5 = w1.shuffle_with(w2, [1, 2])
+        let sig0_5 = ((s0_5 >> 1) | (s0_5 << 63)) ^ ((s0_5 >> 8) | (s0_5 << 56)) ^ (s0_5 >> 7)
+        let sig1_5 = ((w4 >> 19) | (w4 << 45)) ^ ((w4 >> 61) | (w4 << 3)) ^ (w4 >> 6)
+        w5 = Simd[u64, 2].wrapping_add(Simd[u64, 2].wrapping_add(w5, sig0_5), Simd[u64, 2].wrapping_add(s7_5, sig1_5))
+        Simd[u64, 2].wrapping_add(w5, k3[8 + 8 * p + 5]).store(&wk[..], 16 + t + 10)
+        x3 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x3, ((x0 >> 14) | (x0 << 50)) ^ ((x0 >> 18) | (x0 << 46)) ^ ((x0 >> 41) | (x0 << 23))), x2 ^ (x0 & (x1 ^ x2))), wk[t + 12])
+        x7 = u64.wrapping_add(x7, x3)
+        x3 = u64.wrapping_add(u64.wrapping_add(x3, ((x4 >> 28) | (x4 << 36)) ^ ((x4 >> 34) | (x4 << 30)) ^ ((x4 >> 39) | (x4 << 25))), (x4 & x5) | (x6 & (x4 | x5)))
+        x2 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x2, ((x7 >> 14) | (x7 << 50)) ^ ((x7 >> 18) | (x7 << 46)) ^ ((x7 >> 41) | (x7 << 23))), x1 ^ (x7 & (x0 ^ x1))), wk[t + 13])
+        x6 = u64.wrapping_add(x6, x2)
+        x2 = u64.wrapping_add(u64.wrapping_add(x2, ((x3 >> 28) | (x3 << 36)) ^ ((x3 >> 34) | (x3 << 30)) ^ ((x3 >> 39) | (x3 << 25))), (x3 & x4) | (x5 & (x3 | x4)))
+        let s0_6 = w6.shuffle_with(w7, [1, 2])
+        let s7_6 = w2.shuffle_with(w3, [1, 2])
+        let sig0_6 = ((s0_6 >> 1) | (s0_6 << 63)) ^ ((s0_6 >> 8) | (s0_6 << 56)) ^ (s0_6 >> 7)
+        let sig1_6 = ((w5 >> 19) | (w5 << 45)) ^ ((w5 >> 61) | (w5 << 3)) ^ (w5 >> 6)
+        w6 = Simd[u64, 2].wrapping_add(Simd[u64, 2].wrapping_add(w6, sig0_6), Simd[u64, 2].wrapping_add(s7_6, sig1_6))
+        Simd[u64, 2].wrapping_add(w6, k3[8 + 8 * p + 6]).store(&wk[..], 16 + t + 12)
+        x1 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x1, ((x6 >> 14) | (x6 << 50)) ^ ((x6 >> 18) | (x6 << 46)) ^ ((x6 >> 41) | (x6 << 23))), x0 ^ (x6 & (x7 ^ x0))), wk[t + 14])
+        x5 = u64.wrapping_add(x5, x1)
+        x1 = u64.wrapping_add(u64.wrapping_add(x1, ((x2 >> 28) | (x2 << 36)) ^ ((x2 >> 34) | (x2 << 30)) ^ ((x2 >> 39) | (x2 << 25))), (x2 & x3) | (x4 & (x2 | x3)))
+        x0 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x0, ((x5 >> 14) | (x5 << 50)) ^ ((x5 >> 18) | (x5 << 46)) ^ ((x5 >> 41) | (x5 << 23))), x7 ^ (x5 & (x6 ^ x7))), wk[t + 15])
+        x4 = u64.wrapping_add(x4, x0)
+        x0 = u64.wrapping_add(u64.wrapping_add(x0, ((x1 >> 28) | (x1 << 36)) ^ ((x1 >> 34) | (x1 << 30)) ^ ((x1 >> 39) | (x1 << 25))), (x1 & x2) | (x3 & (x1 | x2)))
+        let s0_7 = w7.shuffle_with(w0, [1, 2])
+        let s7_7 = w3.shuffle_with(w4, [1, 2])
+        let sig0_7 = ((s0_7 >> 1) | (s0_7 << 63)) ^ ((s0_7 >> 8) | (s0_7 << 56)) ^ (s0_7 >> 7)
+        let sig1_7 = ((w6 >> 19) | (w6 << 45)) ^ ((w6 >> 61) | (w6 << 3)) ^ (w6 >> 6)
+        w7 = Simd[u64, 2].wrapping_add(Simd[u64, 2].wrapping_add(w7, sig0_7), Simd[u64, 2].wrapping_add(s7_7, sig1_7))
+        Simd[u64, 2].wrapping_add(w7, k3[8 + 8 * p + 7]).store(&wk[..], 16 + t + 14)
+    }
+    st[0] = u64.wrapping_add(st[0], x0)
+    st[1] = u64.wrapping_add(st[1], x1)
+    st[2] = u64.wrapping_add(st[2], x2)
+    st[3] = u64.wrapping_add(st[3], x3)
+    st[4] = u64.wrapping_add(st[4], x4)
+    st[5] = u64.wrapping_add(st[5], x5)
+    st[6] = u64.wrapping_add(st[6], x6)
+    st[7] = u64.wrapping_add(st[7], x7)
+}
