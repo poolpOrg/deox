@@ -33,12 +33,14 @@ fn heartbeat(ctx: own context.Context, beats: own chan int) {
     let mut n = 0
     loop {
         select {
-            case <-ctx.done():
+            <-ctx.done() => {
                 close(beats)
                 return
-            case <-time.after(time.milliseconds(10)):
+            }
+            <-time.after(time.milliseconds(10)) => {
                 n += 1
                 beats <- n
+            }
         }
     }
 }
@@ -165,7 +167,7 @@ one task at a time, unless its type is built to be shared.
 `select` waits until one of its cases can proceed. In `heartbeat` it
 waits for the context to be done or for ten milliseconds to pass,
 whichever comes first. `time.after(d)` is a channel that delivers once.
-A `default:` case makes a `select` that does not wait.
+A `_ =>` arm makes a `select` that does not wait.
 
 ## Context
 

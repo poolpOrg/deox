@@ -54,10 +54,10 @@ fn (p: mut Pieces) next(stop: chan ()) -> Result[Option[string], Error] {
             if p.made > 1 {
                 p.rig.waiting <- ()
                 select {
-                    case <-stop:
+                    <-stop => {
                         p.rig.stopped <- ()
-                    case <-time.after(10 * time.second):
-                        { }
+                    }
+                    <-time.after(10 * time.second) => {}
                 }
                 return Ok(None)
             }
@@ -177,17 +177,17 @@ fn start(cfg: own Server) -> Result[(string, Rig), Error] {
     // Stopped between two pieces, the server asks for no further one:
     // the producer must be waiting before the stop comes.
     select {
-        case <-r.waiting:
-            { }
-        case <-time.after(5 * time.second):
+        <-r.waiting => {}
+        <-time.after(5 * time.second) => {
             panic("the producer was not asked for a second piece")
+        }
     }
     ctx.cancel()
     select {
-        case <-r.stopped:
-            { }
-        case <-time.after(5 * time.second):
+        <-r.stopped => {}
+        <-time.after(5 * time.second) => {
             panic("the producer did not see the server stop")
+        }
     }
     match body.read_line() {
         Ok(_)  => panic("the body ended as if whole")

@@ -1107,35 +1107,47 @@ func (p *printer) selectStmt(s *ast.SelectStmt) string {
 			var head string
 			switch {
 			case c.Default:
-				head = "default:"
+				head = "_"
 			case c.Send != nil:
-				head = "case " + p.expr(c.Send.Chan) + " <- " + p.expr(c.Send.Value) + ":"
+				head = p.expr(c.Send.Chan) + " <- " + p.expr(c.Send.Value)
 			case c.Bind != nil:
-				head = "case " + p.pattern(c.Bind) + " := <-" + p.expr(c.Recv) + ":"
+				head = p.pattern(c.Bind) + " = <-" + p.expr(c.Recv)
 			default:
-				head = "case <-" + p.expr(c.Recv) + ":"
+				head = "<-" + p.expr(c.Recv)
 			}
 			p.begin(c.At.Line)
+			// One statement begun on the arm's line stays there, its arrow
+			// aligned with the arrows of the arms beside it; any other body
+			// is a block.
+			if len(c.Body) == 0 {
+				p.line(head+p.mk.body+" => {}", c.End.Line)
+				continue
+			}
 			if len(c.Body) == 1 && startLine(c.Body[0]) == c.At.Line {
 				st := c.Body[0]
 				ci, last := p.ci, p.lastLine
 				text := p.fit(func() string { return p.stmt(st) })
 				if strings.Contains(text, "\n") {
-					p.line(head+" "+text, endLine(st))
+					p.line(head+" => "+text, endLine(st))
 					continue
 				}
-				if len(p.pad())+p.width(head+" "+text) <= maxWidth {
-					p.line(head+p.mk.body+" "+text, endLine(st))
+				if len(p.pad())+p.width(head+" => "+text) <= maxWidth {
+					p.line(head+p.mk.body+" => "+text, endLine(st))
 					continue
 				}
 				p.ci, p.lastLine = ci, last
 			}
-			p.line(head, c.At.Line)
+			p.line(head+" => {", c.At.Line)
 			p.indent++
 			for _, st := range c.Body {
 				p.stmtItem(st)
 			}
 			p.indent--
+			end := c.End.Line
+			if n := len(c.Body); end == 0 && n > 0 {
+				end = endLine(c.Body[n-1])
+			}
+			p.line("}", end)
 		}
 		p.flushCommentsBefore(endLine(s))
 		p.indent--

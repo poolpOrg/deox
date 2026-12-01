@@ -126,8 +126,8 @@ fn sleeper() {
 
 fn chooser(a: own chan int, b: own chan int) {
     select {
-        case v := <-a: print(f"a {v or 0}")
-        case v := <-b: print(f"b {v or 0}")
+        v = <-a => print(f"a {v or 0}")
+        v = <-b => print(f"b {v or 0}")
     }
 }
 

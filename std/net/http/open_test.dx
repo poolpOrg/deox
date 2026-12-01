@@ -151,10 +151,12 @@ fn cancelled_mid_body(c: Client) -> Result[(), Error] {
 // Whether ch is closed, without waiting.
 fn closed(ch: chan ()) -> bool {
     select {
-        case <-ch:
+        <-ch => {
             return true
-        default:
+        }
+        _ => {
             return false
+        }
     }
 }
 

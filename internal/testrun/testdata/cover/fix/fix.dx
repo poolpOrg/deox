@@ -136,10 +136,12 @@ pub fn deferred() -> int {
 /// A select: the channel is empty, so the default is taken.
 pub fn poll(c: chan int) -> int {
     select {  // cov: +1
-        case v := <-c:
+        v = <-c => {
             return v or -2  // cov: -1
-        default:
+        }
+        _ => {
             return -1  // cov: +1
+        }
     }
 }
 

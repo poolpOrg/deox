@@ -385,13 +385,14 @@ fn f() {
     jobs <- job
     let j = <-jobs
     select {
-        case v := <-results: handle(v)
-        case (a, b) := <-pairs:
-            use(a)
-            use(b)
-        case out <- v:       sent()
-        case <-done:         return
-        default:             continue
+        v = <-results => handle(v)
+        p = <-pairs => {
+            use(p.0)
+            use(p.1)
+        }
+        out <- v      => sent()
+        <-done        => return
+        _             => continue
     }
 }
 
@@ -434,8 +435,8 @@ fn f() {
         (unary_expression
           (identifier)))
       (select_statement
-        (select_case
-          (identifier)
+        (select_arm
+          (binding_pattern)
           (unary_expression
             (identifier))
           (expression_statement
@@ -443,23 +444,27 @@ fn f() {
               (identifier)
               (arguments
                 (identifier)))))
-        (select_case
-          (tuple_expression
-            (identifier)
-            (identifier))
+        (select_arm
+          (binding_pattern)
           (unary_expression
             (identifier))
           (expression_statement
-            (call_expression
-              (identifier)
-              (arguments
-                (identifier))))
-          (expression_statement
-            (call_expression
-              (identifier)
-              (arguments
-                (identifier)))))
-        (select_case
+            (block
+              (expression_statement
+                (call_expression
+                  (identifier)
+                  (arguments
+                    (selector_expression
+                      (identifier)
+                      (tuple_index)))))
+              (expression_statement
+                (call_expression
+                  (identifier)
+                  (arguments
+                    (selector_expression
+                      (identifier)
+                      (tuple_index))))))))
+        (select_arm
           (send_statement
             (identifier)
             (identifier))
@@ -467,12 +472,13 @@ fn f() {
             (call_expression
               (identifier)
               (arguments))))
-        (select_case
+        (select_arm
           (unary_expression
             (identifier))
           (expression_statement
             (return_expression)))
-        (default_case
+        (select_arm
+          (wildcard_pattern)
           (expression_statement
             (continue_expression)))))))
 

@@ -646,18 +646,19 @@ type AsmItem struct {
 	Opts   []*AsmWord
 }
 
-// SelectCase is one `case` of a select. Exactly one of Recv or Send is set,
+// SelectCase is one arm of a select. Exactly one of Recv or Send is set,
 // or Default is true.
 type SelectCase struct {
 	At      token.Pos
 	Default bool
-	Bind    Pattern // for `case v := <-ch`; nil for `case <-ch`
+	Bind    Pattern // for `v = <-ch =>`; nil for `<-ch =>`
 	Recv    Expr    // the channel received from
 	Send    *SendStmt
 	Body    []Stmt
+	End     token.Pos // the closing brace of a body written as a block; zero for one statement
 }
 
-// SelectStmt is `select { cases }`.
+// SelectStmt is `select { arms }`.
 type SelectStmt struct {
 	At    token.Pos
 	Cases []*SelectCase

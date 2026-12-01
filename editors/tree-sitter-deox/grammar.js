@@ -63,18 +63,18 @@ function members($, rule) {
   );
 }
 
-// A loop's attributes, @bound(n) (SYNTAX §16): each on the loop's line
-// or on a line of its own above it.
-function loopAttributes($) {
-  return repeat(seq(field('attribute', $.attribute), optional($._line_break)));
-}
-
-// Statements up to a closing brace or the next select case.
+// Statements up to a closing brace.
 function statements($) {
   return seq(
     repeat(choice(seq($._statement, $._terminator), $._terminator)),
     optional($._statement),
   );
+}
+
+// A loop's attributes, @bound(n) (SYNTAX §16): each on the loop's line
+// or on a line of its own above it.
+function loopAttributes($) {
+  return repeat(seq(field('attribute', $.attribute), optional($._line_break)));
 }
 
 module.exports = grammar({
@@ -614,30 +614,25 @@ module.exports = grammar({
 
     with_binding: $ => seq(field('name', $.identifier), '=', field('value', $._expression)),
 
-    select_statement: $ => seq(
-      'select',
-      '{',
-      repeat($._terminator),
-      repeat(choice($.select_case, $.default_case)),
-      '}',
-    ),
+    // select's arms are written as a match's (SYNTAX §11): a receive,
+    // a receive bound to a pattern, a send, or `_`, taken when nothing
+    // else is ready; each with a block or one statement.
+    select_statement: $ => seq('select', members($, $.select_arm)),
 
-    select_case: $ => seq(
-      'case',
+    select_arm: $ => seq(
       choice(
-        // case v := <-ch, case <-ch
+        // v = <-ch, <-ch
         seq(
-          optional(seq(field('binding', $._expression), ':=')),
+          optional(seq(field('binding', alias($.identifier, $.binding_pattern)), '=')),
           field('receive', $.unary_expression),
         ),
-        // case ch <- v
+        // ch <- v
         $.send_statement,
+        $.wildcard_pattern,
       ),
-      ':',
-      statements($),
+      '=>',
+      field('body', $._statement),
     ),
-
-    default_case: $ => seq('default', ':', statements($)),
 
     // -----------------------------------------------------------------
     // Expressions

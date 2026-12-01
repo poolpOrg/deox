@@ -123,8 +123,8 @@ fn leave_early(ended: sync.AtomicInt) -> Result[(), Fail] {
         Err(e) => panic(e.message())
     }
     select {
-        case <-done(): panic("task.done() closed outside a scope")
-        default:       { }
+        <-done() => panic("task.done() closed outside a scope")
+        _        => {}
     }
     let t0 = time.now()
     time.sleep(2 * time.millisecond)
@@ -160,22 +160,22 @@ fn woke(n: sync.AtomicInt, ok: bool, what: string) -> Result[int, Fail] {
         let (n3, c3, f3) = (woken.copy(), never.copy(), full.copy())
         s.start(fn() {
             select {
-                case f3 <- "never taken": panic("a send nobody receives went through")
-                case v := <-c3:           return woke(n3, v == None, "select's first receive")
+                f3 <- "never taken" => panic("a send nobody receives went through")
+                v = <-c3            => return woke(n3, v == None, "select's first receive")
             }
         })
         let (n4, c4) = (woken.copy(), never.copy())
         s.start(fn() {
             select {
-                case <-c4:     panic("a receive nobody sends to went through")
-                case <-done(): return woke(n4, cancelled(), "select's task.done() arm")
+                <-c4     => panic("a receive nobody sends to went through")
+                <-done() => return woke(n4, cancelled(), "select's task.done() arm")
             }
         })
         let (n5, f5) = (woken.copy(), full.copy())
         s.start(fn() {
             // Its one send is taken, and its value dropped.
             select {
-                case f5 <- f"offered by {5}": return woke(n5, cancelled(), "a select of sends only")
+                f5 <- f"offered by {5}" => return woke(n5, cancelled(), "a select of sends only")
             }
         })
         let n6 = woken.copy()

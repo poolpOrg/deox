@@ -31,7 +31,7 @@ var cMacros = strings.Fields(`errno EOF NULL unix linux stdin stdout stderr asse
 // and where are keywords only where the grammar expects them, so they
 // are names here: default is C's too, and the others join the lists.
 var dxKeywords = strings.Fields(`fn let var pub struct enum interface type import if else for while loop
-	match return break continue spawn select case chan onexit onerror unsafe asm extern
+	match return break continue spawn select chan onexit onerror unsafe asm extern
 	own mut ref mut weak discard or true false nil`)
 
 // cWordsProgram writes a program in which every name of the two lists

@@ -196,7 +196,7 @@ The rules the program above follows:
   suffix: its type comes from where it stands. SPEC §4.2.
 
 The keywords are `fn let mut pub if else for while loop match return
-break continue spawn select case chan onexit onerror unsafe asm extern
+break continue spawn select chan onexit onerror unsafe asm extern
 own ref weak discard or true false nil`, and `var` is reserved. These are
 keywords only where a declaration or clause expects them, and names
 elsewhere: `type struct enum interface import unit with from in link
@@ -516,8 +516,8 @@ fn main() -> Result[(), Error] {
     print(f"sum {sum}")
 
     select {
-        case v := <-results:                      print(f"late {v or 0}")
-        case <-time.after(10 * time.millisecond): print("timeout")
+        v = <-results                       => print(f"late {v or 0}")
+        <-time.after(10 * time.millisecond) => print("timeout")
     }
 
     with s = task.scope() {  // children end at the brace
@@ -542,7 +542,7 @@ timeout
 - `chan T(n)` is buffered, `chan T()` not. `ch <- v` sends,
   `<-ch` receives an `Option` that is `None` once the channel is closed
   and drained, `close(ch)` closes, and `ch.copy()` is another end.
-- `select` waits on several cases; `default:` makes it not wait.
+- `select` waits on several arms; a `_ =>` arm makes it not wait.
 - A task scope from `import "task"` joins its children at the brace:
   `s.start(fn() { ... })` returns a handle whose `take()` is the
   value, and `s.wait()?` returns the first error and cancels the rest.

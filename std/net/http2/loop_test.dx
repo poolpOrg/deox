@@ -118,10 +118,10 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     for _ in 0..8 { spawn fetch_into(nc.copy(), "http://" + naddr + "/gate", "", answers.copy()) }
     for _ in 0..3 { discard <-nsite.arrived }
     select {
-        case <-nsite.arrived:
+        <-nsite.arrived => {
             panic("a fourth request in progress where three are allowed")
-        case <-time.after(30 * time.millisecond):
-            { }
+        }
+        <-time.after(30 * time.millisecond) => {}
     }
     close(nsite.release)
     for _ in 0..8 { assert((<-answers or "?") == "through", "all eight in the end") }

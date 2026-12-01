@@ -89,7 +89,7 @@ end of statement and the next line does not begin with a selector's
 dot, and is space elsewhere, which agrees with the compiler's lexer on
 every program the compiler accepts; an `else` on the line after its
 block is the one case spelled out. The contextual
-keywords (`type`, `struct`, `with`, `from`, `default` and the others)
+keywords (`type`, `struct`, `with`, `from` and the others)
 are keywords where the grammar expects them and names elsewhere. The
 expression between the braces of an f-string is parsed in place, with
 its format spec, so it needs no injection. `src/scanner.c` is a small

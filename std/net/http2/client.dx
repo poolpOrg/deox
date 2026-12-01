@@ -47,8 +47,8 @@ fn new_feed() -> Feed {
 
 fn (f: Feed) poke() {
     select {
-        case f.ready <- (): { }
-        default:            { }
+        f.ready <- () => {}
+        _             => {}
     }
 }
 
@@ -78,8 +78,8 @@ struct Back {
 
 fn (b: Back) wake() {
     select {
-        case b.nudge <- (): { }
-        default:            { }
+        b.nudge <- () => {}
+        _             => {}
     }
 }
 
@@ -175,8 +175,8 @@ fn guard(cc: own ClientConn, limit: time.Duration, idle: time.Duration) {
 
 fn (cc: ClientConn) wake() {
     select {
-        case cc.nudge <- (): { }
-        default:             { }
+        cc.nudge <- () => {}
+        _              => {}
     }
 }
 
@@ -210,20 +210,26 @@ pub fn (cc: ClientConn) ping(stop: chan ()) -> Result[time.Duration, Error] {
     let reply = p.reply.copy()
     let began = time.now()
     select {
-        case cc.pings <- p:
+        cc.pings <- p => {
             cc.wake()
-        case <-cc.gone:
+        }
+        <-cc.gone => {
             return Err(Unprocessed)
-        case <-stop:
+        }
+        <-stop => {
             return Err(cancelled())
+        }
     }
     select {
-        case <-reply:
+        <-reply => {
             return Ok(time.nanoseconds(time.now() - began))
-        case <-stop:
+        }
+        <-stop => {
             return Err(cancelled())
-        case <-cc.gone:
+        }
+        <-cc.gone => {
             return Err(Closed(code: 0, what: "the connection ended before the PING was answered"))
+        }
     }
 }
 
@@ -264,30 +270,38 @@ fn (cc: ClientConn) call(req: http.Request, stop: chan (), feed: own Option[Feed
     let call = Call{ req: req.copy(), reply: chan Result[http.Response, Error](1), gone: gone.copy(), refused: 0, feed: feed, headed: false }
     let reply = call.reply.copy()
     select {
-        case cc.calls <- call:
+        cc.calls <- call => {
             cc.wake()
-        case <-cc.gone:
+        }
+        <-cc.gone => {
             return Err(Unprocessed)
-        case <-stop:
+        }
+        <-stop => {
             return Err(cancelled())
+        }
     }
     select {
-        case outcome := <-reply:
+        outcome = <-reply => {
             return outcome or Err(Unprocessed)
-        case <-stop:
+        }
+        <-stop => {
             gone.store(1)
             discard cc.cancels.add(1)
             cc.wake()
             return Err(cancelled())
-        case <-cc.gone:
+        }
+        <-cc.gone => {
             // The task answers every call it took before it goes; one
             // it never took was not sent.
             select {
-                case outcome := <-reply:
+                outcome = <-reply => {
                     return outcome or Err(Unprocessed)
-                default:
+                }
+                _ => {
                     return Err(Unprocessed)
+                }
             }
+        }
     }
 }
 
@@ -313,29 +327,33 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
         c.now = time.now()
         loop {
             select {
-                case call := <-cc.calls:
+                call = <-cc.calls => {
                     queued.push_back(call or break)
-                default:
+                }
+                _ => {
                     break
+                }
             }
         }
         loop {
             select {
-                case p := <-cc.pings:
+                p = <-cc.pings => {
                     let ping = p or break
                     if !c.dead {
                         c.put(frame(frame_ping, 0, 0, ping.data))
                         pinged.insert(ping.data.copy(), ping.reply.copy())
                     }
-                default:
+                }
+                _ => {
                     break
+                }
             }
         }
         while let Some(data) = c.ping_acks.pop_front() {
             if let Some(reply) = pinged.remove(data) {
                 select {
-                    case reply <- (): { }
-                    default:          { }
+                    reply <- () => {}
+                    _           => {}
                 }
             }
         }
@@ -369,7 +387,7 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
         // once the one before is out; a stream that is over stops it.
         loop {
             select {
-                case m := <-made:
+                m = <-made => {
                     match own (m or break) {
                         Piece(id, data)    => {
                             if pulls.contains(id) { discard c.give(id, data) }
@@ -382,8 +400,10 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
                         }
                         _                  => { }
                     }
-                default:
+                }
+                _ => {
                     break
+                }
             }
         }
         while let Some(id) = c.starved.pop_front() {
@@ -497,8 +517,8 @@ struct Pull {
 
 fn (p: Pull) go() {
     select {
-        case p.more <- (): { }
-        default:           { }
+        p.more <- () => {}
+        _            => {}
     }
 }
 
@@ -513,10 +533,12 @@ fn pull_request(req: own http.Request, id: u32, made: own chan Out, more: own ch
     let back = Back{ nudge: nudge, cancels: sync.atomic(0) }
     loop {
         select {
-            case go := <-more:
+            go = <-more => {
                 if go == None { return }
-            case <-gone:
+            }
+            <-gone => {
                 return
+            }
         }
         let out = match req.produce(quit) {
             Ok(got) => match got {
@@ -530,10 +552,12 @@ fn pull_request(req: own http.Request, id: u32, made: own chan Out, more: own ch
             _           => true
         }
         select {
-            case made <- out:
+            made <- out => {
                 back.wake()
-            case <-gone:
+            }
+            <-gone => {
                 return
+            }
         }
         if last { return }
     }
@@ -622,11 +646,11 @@ pub fn (b: mut Body) next(max: size) -> Result[string, Error] {
                     b.back.wake()
                 }
                 select {
-                    case <-b.feed.ready:
-                        { }
-                    case <-b.stop:
+                    <-b.feed.ready => {}
+                    <-b.stop => {
                         b.cancel()
                         return Err(cancelled())
+                    }
                 }
             }
         }

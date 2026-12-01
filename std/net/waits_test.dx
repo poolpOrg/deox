@@ -12,8 +12,8 @@ fn feed(c: own Conn, over: own sync.AtomicInt) {
 fn kick_often(kick: own chan (), over: own sync.AtomicInt) {
     while over.load() == 0 {
         select {
-            case kick <- (): { }
-            default:         { }
+            kick <- () => {}
+            _          => {}
         }
         time.sleep(20 * time.microsecond)
     }
@@ -102,29 +102,33 @@ fn drain(c: own Conn, want: size) {
     spawn write_much(near.copy(), done.copy())
     time.sleep(100 * time.millisecond)
     select {
-        case <-done: panic("8 MiB went into the buffers of a peer that reads nothing")
-        default:     { }
+        <-done => panic("8 MiB went into the buffers of a peer that reads nothing")
+        _      => {}
     }
     // The far end sends and reads nothing: the reader wakes, the
     // writer waits on.
     far.write("x")?
     select {
-        case s := <-got:
+        s = <-got => {
             assert((s or "?") == "x", "the reader read something else")
-        case <-time.after(5 * time.second):
+        }
+        <-time.after(5 * time.second) => {
             panic("the reader is still parked: the writer's wait replaced its own")
+        }
     }
     select {
-        case <-done: panic("the write ended with the read")
-        default:     { }
+        <-done => panic("the write ended with the read")
+        _      => {}
     }
     // And the writer is woken in its turn once the peer reads.
     spawn drain(far, 8 << 20)
     select {
-        case ok := <-done:
+        ok = <-done => {
             assert(ok or false, "the write failed")
-        case <-time.after(10 * time.second):
+        }
+        <-time.after(10 * time.second) => {
             panic("the writer is still parked")
+        }
     }
     return Ok
 }
@@ -148,10 +152,12 @@ fn accept_one(l: own ref Listener, got: own chan bool) {
     for i in 0..4 {
         peers.push(dial(l.addr())?)
         select {
-            case ok := <-got:
+            ok = <-got => {
                 assert(ok or false, "an accept failed")
-            case <-time.after(5 * time.second):
+            }
+            <-time.after(5 * time.second) => {
                 panic(f"connection {i} was not accepted: a task waiting on the listener was not woken")
+            }
         }
     }
     return Ok

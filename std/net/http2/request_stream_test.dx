@@ -27,10 +27,10 @@ fn (m: mut Maker) next(stop: chan ()) -> Result[Option[string], http.Error] {
     }
     if m.kind == "lines" {
         select {
-            case <-m.turn:
-                { }
-            case <-stop:
+            <-m.turn => {}
+            <-stop => {
                 return Ok(None)
+            }
         }
         return Ok(Some(f"ping {n}\n"))
     }

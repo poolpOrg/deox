@@ -45,7 +45,7 @@ suite compiles.
 | `ch := make(chan int, 1)` | `let ch = chan int(1)` |
 | `go worker(ch)` | `spawn worker(ch.copy())` |
 | `v, ok := <-ch` | `let got = <-ch or 0` |
-| `case n := <-ch:` | `case n := <-ch:` |
+| `case n := <-ch:` | `n = <-ch =>` |
 | `defer fmt.Println("done")` | `onexit print("done")` |
 
 Tests are `@test fn` functions in `_test.dx` files, run by `deox

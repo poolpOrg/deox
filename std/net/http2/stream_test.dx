@@ -41,8 +41,8 @@ fn (p: mut Pieces) next(stop: chan ()) -> Result[Option[string], http.Error] {
         "/wait"  => {
             if p.made == 1 { return Ok(Some("hi\n")) }
             select {
-                case <-stop:                         discard p.rig.stopped.add(1)
-                case <-time.after(30 * time.second): { }
+                <-stop                         => discard p.rig.stopped.add(1)
+                <-time.after(30 * time.second) => {}
             }
             Ok(None)
         }
