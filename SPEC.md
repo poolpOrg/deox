@@ -3337,6 +3337,7 @@ with the first sentence of its documentation:
 - `runtime`: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).
 - `runtime/sim`: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.
 - `slices`: Whole-slice operations on elements that are plain bytes (`trivial`: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.
+- `stats`: Probability distributions, and the statistics of samples (docs/special.md).
 - `strings`: Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.
 - `sync`: Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.
 - `task`: Task scopes: tasks that end before the block that started them (docs/scopes.md).
