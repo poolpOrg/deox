@@ -2118,10 +2118,10 @@ time, `@ct_test` (§8.5). `poly1305`, `chacha20`, the bitsliced
 `aes`, `curve25519`, `x25519` and `ed25519`'s signing are written over
 secrets, and each package's doc counts its `declassify` calls, and
 secrets cross into foreign code by pointers to them. `chacha20`'s
-rounds on four blocks in `Simd[u32, 4]` take its state through a
-`declassify`, and so do `aes`'s round keys and `sha3`'s state where
-they enter the lanes of the CPU's instructions (docs/hwcrypto.md): a
-vector holds no secrets yet (docs/secrets.md, open questions).
+rounds on four blocks, `aes`'s round keys and `sha3`'s state on
+arm64's SHA-3 instructions are secret lanes, `Simd[Secret[T], N]`,
+which the instructions marked `@ct` take (docs/secrets.md, steps 9
+and 10).
 
 ## 5. Strings
 
@@ -3302,9 +3302,11 @@ with the first sentence of its documentation:
 - `js`: The page's JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).
 - `linalg`: Linear algebra over tensors of rank 2: the products gemm and gemv, a linear system by LU, and the eigenvalues of a symmetric or any square matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas (docs/numerics.md).
 - `linalg/blas`: Package blas binds the BLAS and LAPACK routines std/linalg and std/tensor call in a build with -with blas (docs/numerics.md): CBLAS's gemm and gemv, and LAPACK's getrf and getrs, syev and geev, on OpenBLAS, or Accelerate on macOS.
+- `linalg/sparse`: Sparse matrices and their solvers (docs/numerics.md, "Large and sparse systems"): Coo, triplets in any order, to build one; Csr, compressed rows, and Csc, compressed columns, to compute with; a sparse LU, and conjugate gradients and GMRES.
 - `literal`: The shapes a type takes a literal in.
 - `log`: Logging: lines with a level, a time and a prefix, to stderr through the package's functions or to any io.Writer through a Logger.
 - `math`: Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.
+- `math/bigfloat`: Floats of any precision, correctly rounded: the precision is part of the type, Float[P], P bits of significand, and every operation gives the exact result rounded once, as MPFR does (docs/bigfloat.md).
 - `math/bigint`: Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.
 - `math/complex`: Complex numbers over any number type: Complex[T], a real and an imaginary part.
 - `math/decimal`: Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.
@@ -3312,6 +3314,7 @@ with the first sentence of its documentation:
 - `math/poly`: Polynomials in one variable over any ring: Poly[T], dense, its coefficients from the constant term up.
 - `math/random`: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.
 - `math/rational`: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.
+- `math/special`: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).
 - `net`: TCP and UDP sockets.
 - `net/http`: HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.
 - `net/http2`: HTTP/2 (RFC 9113) with HPACK (RFC 7541): the same requests, responses and handlers as `http`, many at a time over one connection.
@@ -3880,7 +3883,7 @@ each result rounded back once, and `to[f32]()` and `to[f16]()` or
 draws a tensor from the standard normal distribution with a
 `random.Rng`.
 `tensor/grad` takes gradients in reverse mode on a tape,
-`grad.Tape[T]`, which owns every tensor: a `Var` is a node's index and
+`grad.Tape[B]`, which owns every array: a `Var` is a node's index and
 the tape's identity, a trivial value, and each operation is a method of
 the tape, `g.matmul(x, w)`, that computes the value and records its
 backward rule. `param` and `input` make the leaves, `mark()` and
@@ -3892,8 +3895,15 @@ element-wise ones, `scale`, `matmul`, `add_rows`, `sum`, `mean`,
 `relu`, `tanh`, `exp`, `log`, `softmax`, `cross_entropy` over class
 labels, `mse`, `reshape`, `transpose` and `concat`; `custom(inputs,
 forward, backward)` adds one from two closures. A `Var` of another
-tape, or of a node a rewind dropped, panics saying which. Its tapes'
-identities come from `sync`, so it is not built for `os = "none"`.
+tape, or of a node a rewind dropped, panics saying which. The arrays
+are a `grad.Backend`'s, an interface whose associated types are the
+element and the array and whose methods are the operations the rules
+call: `grad.host[T]()` makes a tape over `grad.Host[T]`, whose array
+is `tensor.Tensor[T]`, and `grad.on(device.backend[f32](dev))` one
+over `device.Tensor[f32]` on a GPU (`tensor/device`). An operation
+that fails, on a device, is kept by the tape, and `backward` and
+`step_sgd` return it as a `Result`. Its tapes' identities come from
+`sync`, so it is not built for `os = "none"`.
 `sql` is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
 with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
@@ -4803,7 +4813,9 @@ Calling C is a first-class, zero-marshalling operation:
   throughout, or a package-level value of one, a C symbol of that name,
   which C calls or reads; `@section("name")` puts a function or a
   package-level value in that section of the object, and `@align(n)` a
-  value at a multiple of n. A value placed or exported is in the object
+  value at a multiple of n. The name is an ELF section's, as
+  `.text.boot`: a Mach-O object names a section by its segment too, so
+  `@section` is an error when the target is darwin (or iOS). A value placed or exported is in the object
   with its value, which is a constant.
 - Foreign calls run on the OS thread's system stack, not the task's (§6.1).
   A callback from C into deoxlang runs on that system stack with a

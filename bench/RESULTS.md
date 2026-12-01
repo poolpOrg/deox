@@ -13,6 +13,140 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-30, crypto: SHA-512 on AVX2 and BMI2
+
+#535 step 4 (docs/hwcrypto.md, step 13): SHA-512 on amd64 CPUs without
+SHA512 instructions, as OpenSSL's sha512-x86_64 does it, with a new
+feature, `bmi2`. Before (aesgcm-regs at 3f136c86) and after were timed
+in the same run, best of 5 at 300 ms each, AMD Ryzen AI Max+ 395, Linux
+7.2, gcc 16.2, OpenSSL 3.6.5; the load average was 2.0 at the start
+and 1.6 at the end:
+
+| size | OpenSSL (MB/s) | C before | C after | LLVM before | LLVM after | OpenSSL / C after |
+|---:|---:|---:|---:|---:|---:|---:|
+| 64 B | 398.5 | 189.5 | 293.7 | 172.2 | 302.8 | 1.4× |
+| 1 KiB | 1,183.0 | 505.2 | 978.3 | 738.1 | 959.3 | 1.2× |
+| 16 KiB | 1,429.5 | 631.1 | 1,202.2 | 978.4 | 1,165.8 | 1.2× |
+| 1 MiB | 1,444.7 | 632.6 | 1,213.0 | 997.8 | 1,180.5 | 1.2× |
+
+`bench/crypto/run.py --runs 5 --ms 300` then agreed on every output and
+gave the same figures within 2%; its other rows are within noise of the
+section below.
+
+What the kernel is, and why each part:
+
+- **The schedule in vectors, the rounds in general registers.**
+  `compress_avx2` computes the message schedule two words at a time in
+  `Simd[u64, 2]`, adds each pair's round constants and stores them to a
+  stack array, and the rounds read W + K from there. Only the eight
+  working variables and a few temporaries are live in the rounds, where
+  the portable `compress` also holds the sixteen words of the schedule
+  and gcc spills 355 times; the kernel's rounds have no spill. With
+  `@cpu("bmi2")` the C compilers rotate with `rorx`, which takes no
+  copy and leaves the flags alone.
+- **Interleaved.** A first version made the whole schedule and then ran
+  the rounds: it was slower than the portable code, 540 MB/s at 16 KiB,
+  since the schedule is one serial chain and nothing overlapped it. Each
+  turn of sixteen rounds now makes the next turn's sixteen words, a pair
+  between each two rounds, and with sixteen rounds written out the ring
+  of eight pairs is eight locals. A test for the last turn, which has no
+  next one, was answered by gcc moving the schedule out of the rounds
+  again; the last turn now makes eight pairs that no round reads, from
+  constants padded with zeros. 750 to 1,180 MB/s.
+- **The constants by reference.** Passed as an argument, the 768 bytes
+  of round constants were copied for each block under the LLVM backend
+  (clang's `rep movsq`, two thirds of `blocks_avx2`); the kernel reads
+  the global. LLVM 820 to 1,090.
+- **Per message.** `sum` appends the digest in one push and `words`
+  reads a buffered block with `binary.get_u64_be`, 7% at 64 B.
+
+Tried and dropped: OpenSSL's Maj, `((a ^ b) & (b ^ c)) ^ b` with `b ^ c`
+carried from the round before, one operation fewer, made gcc 14%
+slower and LLVM 5% faster.
+
+Under `DEOX_CPU=-bmi2` or `-avx2` the portable code runs, at 0.91 GB/s
+at 16 KiB in this run's build against the before build's 0.63, with
+the same machine code for `compress` (355 stack accesses in both); a
+second run gave 0.77. That spread is not explained.
+
+What is left, 1.2×: OpenSSL interleaves two blocks' schedules in one
+ymm register and keeps its own register allocation; at 64 B the work
+per message (padding byte by byte, the copy of the Hasher) is SHA-256's
+too.
+
+## 2026-11-30, the FFT: std/fft against NumPy's and SciPy's pocketfft
+
+#558 step 3 (docs/fft.md). `bench/fft/run.py` builds
+`bench/fft/deox/fft.dx` with `-O` under both backends. It runs
+`bench/fft/py/fft.py` under NumPy's `numpy.fft` and under SciPy's
+`scipy.fft`, with one worker and with all 32. Both are pocketfft's C++.
+It checks first that every program's bins agree with NumPy's within
+1e-9 of the largest. Each time is the best of five processes, each
+timing one transform of its case for 300 ms.
+
+- A one-dimensional case in deox uses a `Plan` made before the clock
+  starts, since NumPy and SciPy keep their plans in a cache. The time
+  includes copying the input into the buffer transformed in place.
+- The n-dimensional functions make their plans in each call. They
+  split a transform of 2^18 element-passes or more across up to 16
+  tasks. NumPy uses one thread.
+- The inputs are residues in [-0.5, 0.5).
+
+`python3 bench/fft/run.py --runs 5 --ms 300 --python VENV/bin/python`,
+AMD Ryzen AI Max+ 395 (16 cores, 32 threads), Arch Linux, kernel 7.2.4,
+gcc 16.2.1. NumPy 2.3.5 and SciPy 1.16.3 on Python 3.12.14. The load
+average was 14 to 19 (other sessions building), so a time can be off
+by tens of percent.
+
+| case | size | deox | deox, LLVM | NumPy | SciPy | SciPy, all cores | deox / NumPy |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| complex | 1024 | 8.4 µs | 10.4 µs | 6.6 µs | 5.0 µs | 6.3 µs | 1.27× |
+| complex | 4096 | 48.4 µs | 57.1 µs | 21.7 µs | 16.4 µs | 18.2 µs | 2.23× |
+| complex | 65536 | 963.8 µs | 1.09 ms | 597.7 µs | 451.4 µs | 452.7 µs | 1.61× |
+| complex | 1048576 | 18.65 ms | 20.36 ms | 11.54 ms | 9.50 ms | 8.93 ms | 1.62× |
+| complex | 1000 | 8.6 µs | 11.3 µs | 6.7 µs | 4.9 µs | 6.1 µs | 1.28× |
+| complex | 6000 | 53.2 µs | 64.3 µs | 34.0 µs | 26.4 µs | 27.7 µs | 1.57× |
+| complex | 1009 | 40.8 µs | 67.0 µs | 31.2 µs | 20.9 µs | 22.2 µs | 1.31× |
+| complex | 65537 | 2.94 ms | 3.47 ms | 2.66 ms | 1.90 ms | 1.90 ms | 1.11× |
+| real | 4096 | 22.5 µs | 21.1 µs | 13.2 µs | 11.0 µs | 12.2 µs | 1.70× |
+| real | 1048576 | 10.35 ms | 9.38 ms | 4.81 ms | 4.53 ms | 4.44 ms | 2.15× |
+| complex2 | 512x512 | 3.93 ms | 3.08 ms | 2.29 ms | 2.28 ms | 291.0 µs | 1.71× |
+| real2 | 1024x1024 | 5.21 ms | 4.90 ms | 2.64 ms | 2.38 ms | 348.2 µs | 1.97× |
+| complex3 | 64x64x64 | 3.50 ms | 3.56 ms | 9.19 ms | 4.07 ms | 590.4 µs | 0.38× |
+
+The vector passes against the scalar ones, from `deox test -bench
+std/fft`, in ns per transform:
+
+| case | `Simd` | scalar | speedup |
+|---|---:|---:|---:|
+| one line of 4096 | 32,364 | 49,949 | 1.54× |
+| one line of 6000 | 48,640 | 89,494 | 1.84× |
+| 16 lines of 512, a group | 62,038 | 108,499 | 1.75× |
+
+What the tables show:
+
+- **In one dimension, std/fft takes 1.1 to 2.2 times NumPy's time,**
+  and 1.5 to 3 times SciPy's. Bluestein's lengths (1009 and 65537) are
+  the closest to NumPy. The real transforms are the furthest, at 1.7
+  and 2.2 times: a real transform of even n is a complex one of n/2
+  plus a pass of scalar code, where pocketfft has real butterflies of
+  its own. The sketch's open question on dedicated real radices
+  stays open.
+- **The first passes of a single line are scalar.** A Stockham pass
+  is vectorized across its s sequences, and s is 1, then 4, for the
+  first passes of one line. The 4096 case gains 1.5× from `Simd`. A
+  group of 16 lines, where every pass is vectorized, gains 1.75×.
+- **In several dimensions, the split across tasks puts deox at 0.4 to
+  2 times NumPy's single thread.** It is 6 to 15 times slower than
+  SciPy on all 32 cores. Gathering lines into groups and scattering
+  them back is serial, and takes about a quarter of the 512×512
+  transform (perf). Before the groups took each line's base once
+  rather than a division per element, that case took 14.5 ms under
+  the C backend.
+- **The LLVM backend is slower on the complex lines** (1.1 to 1.6×,
+  worst for Bluestein's 1009). It is level or faster on the real
+  transforms and in several dimensions.
+
 ## 2026-11-30, crypto: AES-GCM in registers
 
 #535 step 3 (docs/hwcrypto.md, step 12): AES-GCM's stitched kernels

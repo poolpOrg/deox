@@ -1,0 +1,107 @@
+// Special functions over f64: the gamma function and its relatives,
+// the error function and its inverse, the Bessel functions of integer
+// order, and the regularised incomplete gamma and beta functions with
+// their inverses (docs/special.md).
+//
+//   let g = special.gamma(4.5)              // 11.631728396567448
+//   let e = special.erfc(6.0)               // 2.1519736712498913e-17
+//   let j = special.bessel_j(2, 3.7)        // J₂(3.7)
+//   let p = special.gamma_p(2.5, 1.0)       // P(2.5, 1)
+//
+// Each function's largest error in ulps, measured against mpmath at
+// many points, is in docs/special.md's table, and std/math/special's
+// tests hold it there. Each is built on std/math's exp, log, sin, cos
+// and pow, the target C library's, so it has one result on a target
+// and may differ in its last bit between targets, as those do.
+//
+// A function outside its domain returns what C's <math.h> would: NaN,
+// or an infinity at a pole. None of them panics.
+//
+// The smooth parts are Chebyshev expansions that
+// scripts/special_coeffs.py fits to mpmath's values (coeffs.dx), of
+// functions made smooth as Cephes's approximations make them: divided
+// by the factors of their zeros, or with a logarithm or an exponential
+// taken out.
+
+import "math"
+
+let ln_sqrt_2pi: f64 = 0.9189385332046728
+let two_over_pi: f64 = 0.6366197723675814
+let inv_sqrt_pi: f64 = 0.5641895835477563
+let eps: f64 = 2.220446049250313e-16
+
+// The sum of the Chebyshev expansion c at t in [−1, 1], by Clenshaw's
+// recurrence.
+fn cheb(c: []f64, t: f64) -> f64 {
+    let mut b1 = 0.0
+    let mut b2 = 0.0
+    let mut k = c.len() - 1
+    while k >= 1 {
+        let b = 2.0 * t * b1 - b2 + c[k]
+        b2 = b1
+        b1 = b
+        k -= 1
+    }
+    return t * b1 - b2 + c[0]
+}
+
+// x on [a, b] as t on [−1, 1].
+fn to_unit(x: f64, a: f64, b: f64) -> f64 {
+    return (2.0 * x - a - b) / (b - a)
+}
+
+// sin(πx) and cos(πx), with the argument reduced exactly: zero at the
+// integers and the half integers where each is.
+fn sinpi(x: f64) -> f64 {
+    let r = x - 2.0 * math.round(x / 2.0)
+    // r in [−1, 1]: sin(πr) = sin(π(±1 − r)).
+    if r > 0.5 { return math.sin(math.pi * (1.0 - r)) }
+    if r < -0.5 { return math.sin(math.pi * (-1.0 - r)) }
+    return math.sin(math.pi * r)
+}
+
+fn cospi(x: f64) -> f64 {
+    return sinpi(x + 0.5)
+}
+
+// Stirling's correction δ(x) = log Γ(x) − ((x − 1/2)·log x − x +
+// log √(2π)), for x ≥ 10.
+fn stirling_delta(x: f64) -> f64 {
+    let w = 1.0 / (x * x)
+    let mut s = 0.0
+    let mut k = stirling.len()
+    while k > 0 {
+        k -= 1
+        s = s * w + stirling[k]
+    }
+    return s / x
+}
+
+// log(1 + u) − u, without cancellation for u near 0: with v = u/(u + 2),
+// log(1 + u) = 2·atanh(v) = 2·(v + v³/3 + v⁵/5 + ...), and 2v − u =
+// −u²/(u + 2), so the sum is −u²/(u + 2) plus a series in v² whose
+// terms are a few hundredths of it. Past [−0.7, 2] the subtraction
+// itself loses little.
+fn log1pmx(u: f64) -> f64 {
+    if u < -0.7 || u > 2.0 { return math.log1p(u) - u }
+    let v = u / (u + 2.0)
+    let v2 = v * v
+    let mut term = v * v2
+    let mut s = 0.0
+    let mut k = 3.0
+    while k < 400.0 {
+        let t = term / k
+        s += t
+        if math.abs(t) <= eps * 0.25 * math.abs(s) { break }
+        term *= v2
+        k += 2.0
+    }
+    return -u * u / (u + 2.0) + 2.0 * s
+}
+
+// e^(−x²), with x² split so that no digits of the exponent are lost:
+// hi² is exact for the high half of x.
+fn exp_neg_sq(x: f64) -> f64 {
+    let hi = f64.from_bits(f64.to_bits(x) & 0xffffffff00000000)
+    return math.exp(-hi * hi) * math.exp(-(x - hi) * (x + hi))
+}

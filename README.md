@@ -198,10 +198,12 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   and bzip2 to decompress; tar and zip.
 - **Numbers:** `math`, `math/bigint`, `math/decimal` for money,
   `math/rational`, `math/complex`, `math/random`, `tensor`, n-dimensional arrays of numbers,
+  `linalg`, `linalg/sparse`, `ode` and `fft`, held to NumPy's and SciPy's results,
   `units/si`, the SI units that numbers carry and the compiler checks
   (`units.name` says one), and `literal`, the shapes a type takes a literal in.
 - **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
-  SPIR-V module run over them (docs/gpu.md).
+  SPIR-V module run over them (docs/gpu.md), and `tensor/device`, tensors
+  on it that the gradient tape trains (docs/tensors.md).
 
 A program links OpenSSL, libcrypto or the Vulkan loader only if it
 imports a package that needs them.
