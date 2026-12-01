@@ -810,37 +810,30 @@ same. Two values, or a variant with a payload, are compared in full.
 at runtime. As a type parameter bound it is static and monomorphised. As a
 parameter, field, or element type it is dynamic: a counted handle plus a
 method table. The interface value owns its underlying object. Converting a
-counted handle to an interface reuses the handle and allocates nothing;
-converting a plain value boxes it once. A borrowed interface value is a
-borrow plus a table and follows every rule of §2.9.
+`shared T` handle to an interface reuses the handle and allocates
+nothing; converting a plain value boxes it once. A borrowed interface
+value is a borrow plus a table and follows every rule of §2.9.
 
 A plain value becomes an interface value wherever one is wanted and its
 type has the methods, and the place that wants it decides what happens
-to the value, as for any value. Where the interface value is kept, the
-value moves into a box that is dropped once, with the interface value:
-an `own` parameter, a `let` or `let mut` of the interface type and an
-assignment to one, a field, an element of a tuple, an array, a `List`
-or a `Map`, the payload of a variant (`Some(c)` for an
-`Option[Named]`), a `return`, the value of an `if` or a `match` whose
-type is the interface, the error of a `?`. The name it had is moved
-from. Where the interface value is borrowed, the value is lent: a
-borrowed parameter, each argument of a variadic part, the default of a
-borrowed parameter. `show(c)` with `fn show(x: Named)` allocates
-nothing and takes nothing; `c` is used again after the call, and a
-temporary lent this way lives to the end of its statement like any
-other. The callee cannot tell the two apart and needs not: it may not
-move a borrow in either case. Only an argument lends. A value that is
-itself only borrowed, an element of a list, a field reached through a
-parameter, cannot be kept as an interface value, as it cannot be moved
-anywhere else: `let n: Named = cats[0]` is refused and `cats[0].copy()`
-is what to write (a scalar is copied without being asked). Nor can a
-function that returns `-> borrow Named` return a plain value: the
-interface value would borrow a frame that is gone. `x.copy()` of an interface value that
-owns its box is another handle to the same box; of one that is lent a
-plain value it is a box of its own over a copy of the value, since the
-value stays its lender's, and it panics if the value's type cannot be
-copied (it has a `drop` or holds something that cannot be): a function
-that keeps what it is given says `own`. A `mut` parameter of an
+to the value, as for any value. Where the interface value is kept, a
+value is copied and a resource moved into a box that is dropped once,
+with the interface value: a parameter the function keeps, a `let` or
+`let mut` of the interface type and an assignment to one, a field, an
+element of a tuple, an array, a `List` or a `Map`, the payload of a
+variant (`Some(c)` for an `Option[Named]`), a `return`, the value of an
+`if` or a `match` whose type is the interface, the error of a `?`.
+Where the interface value is borrowed, the value is lent: a borrowed
+parameter, each argument of a variadic part, the default of a borrowed
+parameter. `show(c)` with `fn show(x: Named)` allocates nothing and
+takes nothing; `c` is used again after the call, and a temporary lent
+this way lives to the end of its statement like any other. The callee
+cannot tell the two apart and needs not. `let n: Named = cats[0]` keeps
+a copy of the element. Copying an interface value whose box holds a
+value counts the box, copy-on-write as any value; one whose box holds
+a resource is a resource, and copying it panics, since what the box
+holds is known only at run time. A `mut` parameter of an
+
 interface type takes an interface value to change in place, not a
 plain one: that is what a type parameter is for, `fn fill[W:
 Writer](w: mut W)`.
@@ -958,8 +951,8 @@ of `U`.
   type `T` is declared over, and `t as U` goes back, the type written as
   it is in a declaration: `t as string`, `q as [4]u8`, `p as (int,
   string)`, `names as List[string]`. Two named types declared over the same type
-  convert to each other. Nothing is copied: the conversion moves its
-  argument, as a `let` would, so a borrow is converted with `.copy()`.
+  convert to each other. The conversion takes its argument as a `let`
+  would: a value is copied, a resource moved, and nothing is converted.
   For numbers it is the conversion of §4.4.
 - **A literal adapts; a value does not.** A numeric literal has no type
   until context gives it one (§4.2), which is why `let p: Port = 8080`
@@ -1092,7 +1085,7 @@ argument out**, `fn connect(addr: string, timeout: Duration = 30 *
 time.second)`. It is not restricted to constants, and it is not
 evaluated once. A constant-only rule would refuse `time.second * 30`
 in a package that computes its durations, an empty `List[T]()`, a
-`strbuf()` or a configuration read from the environment, and would
+`string.with_capacity(n)` or a configuration read from the environment, and would
 need a definition of "constant" that the language otherwise does
 without; a value computed once and shared by every call is Python's
 mutable-default trap, and would make every default a package-level
@@ -1115,18 +1108,19 @@ and a call that leaves the argument out calls it; it is inlined, it is
 a block of its own to coverage, and a panic in it is traced at the
 default's line.
 
-A parameter with a default is a borrow: a `mut` argument is a place
-of the caller's and an `own` argument a value the caller gives up, and
-a call names both. Its type is written out and does not depend on a
+A parameter with a default is borrowed: it is not `mut`, since a `mut`
+argument is a place of the caller's and a call names it, and a
+resource it holds is not kept, since a resource kept is one the caller
+gives up. Its type is written out and does not depend on a
 type parameter, since the default is one expression of one type; a
 slice has no default, there being nothing for it to borrow from. After
 the first default every parameter has one, so a call leaves arguments
 out from the end, or names the ones it passes after a gap.
 
 **A variadic part is the last parameter, `xs: ..T`.** The callee is
-given a `[]T` and treats it as any slice parameter (§2.2): a borrow of
+given a `[]T` and treats it as any slice parameter (§2.9): a borrow of
 what the caller passed, which it reads, iterates and passes on, and
-from which a `-> borrow T` result may derive. The caller writes the
+copies what it keeps of. The caller writes the
 elements one by one, `f(a, b, c)`, none included, or spreads one
 array, list or slice, `f(..xs)`, which is the array-to-slice rule of
 §3 with the dots saying what is meant; the two forms do not mix in one
@@ -1136,16 +1130,14 @@ Written one by one, each element is an argument of a borrowed
 parameter of type `T`, under every rule of §2.9: it is borrowed where
 it lies, it is not moved, a number is copied where it is evaluated,
 `f(a, change(&a))` is refused as it is for two ordinary parameters,
-and an element read through a `ref mut` handle is counted for the call
+and an element read through a `shared` handle is counted for the call
 when the callee could reach another handle. The elements are then
 packed: an array of their bits in the caller's frame, which the slice
 views and which is not dropped, each element being still owned by
 whatever owned it, a variable or a temporary of the statement. A
-result that borrows from the variadic part may point into that array,
-so it lasts for the statement, like a borrow of a temporary; spread
-from a list, it borrows the list. `own ..T`, which would move the
-arguments into a list the callee keeps, is not offered: that is a
-`List[T]` parameter, and the caller builds the list.
+variadic part of resources is never kept: moving the arguments into a
+list the callee keeps is a `List[T]` parameter, and the caller builds
+the list.
 
 A function with a default before a variadic part is refused: `log("x")`
 could not say which of the two its argument is for.
@@ -1225,8 +1217,8 @@ of whose words is wider than a byte, and a word whose order nothing
 says is refused with both ways to say it. A field is a fixed-width
 integer of 8 to 64 bits, `f32` or `f64` as its IEEE bits, a `@bits`
 struct as its integer (§3.5), another `@wire` struct, in the order that
-struct says, or an array of these. Not `int`, `uint`, `size` or
-`offset`, which are ordinary numbers and never a format's field; not
+struct says, or an array of these. Not `int`, which is an ordinary
+number and never a format's field; not
 `bool`, whose byte could be neither 0 nor 1; not a 128-bit word; and
 nothing that owns memory. Every field is named: bytes a format
 reserves are a field such as `reserved: [2]u8`.
@@ -1239,13 +1231,14 @@ takes neither `@c`, `@packed`, `@align`, `@arena` nor type parameters.
 
 The compiler derives, for a `@wire` struct `T`:
 
-- `T.wire_size`, the size of the byte form, a `size` constant;
-- `T.get(xs: []u8, at: size) -> Option[T]` and `T.read(s: string, at:
-  size) -> Option[T]`, `None` when fewer than `T.wire_size` bytes follow
+- `T.wire_size`, the size of the byte form, an `int` constant;
+- `T.get(xs: []u8, at: int) -> Option[T]` and `T.read(s: string, at:
+  int) -> Option[T]`, `None` when fewer than `T.wire_size` bytes follow
   `at`: a message too short for its header is input, not a bug;
-- `v.put(xs: mut []u8, at: size)`, which writes the byte form and,
+- `v.put(xs: mut []u8, at: int)`, which writes the byte form and,
   out of range, panics and writes nothing, and `v.push(sb: mut
-  strbuf)`, which appends it.
+  string)`, which appends it.
+
 
 A function or a method of the same name declared on `T` is refused.
 Each checks its length once, and every load and store after it is
@@ -1896,7 +1889,7 @@ the shell gives it as `$0`, `$1`, and so on.
 
 ### 6.1 Tasks
 
-Lightweight tasks in the goroutine sense: cheap to spawn, multiplexed over OS
+Lightweight tasks in the goroutine sense: cheap to start, multiplexed over OS
 threads, blocking on channels and I/O without holding a thread.
 
 Tasks are **stackful**. Each task gets a fixed region of reserved virtual
@@ -1911,13 +1904,13 @@ copying, which is what a tracing collector would be needed for.
   below, so a function with trivial frames recurses four to six
   thousand deep in the default, by backend, and three in a debug build.
 - **The main task reserves 8 MiB**, what a C program's main thread
-  has, since a program that spawns nothing does all its work there,
+  has, since a program that starts no task does all its work there,
   recursion included. `DEOX_MAIN_STACK` (in bytes) sets it, up or down
   to the default; it is also raised to the default when `DEOX_STACK`
   is larger. It is address space like any other stack: the pages are
   committed as the recursion reaches them.
 - **A larger stack is asked for where it is needed**, with a library
-  call rather than at the spawn: `runtime.with_stack(bytes, f)` runs
+  call rather than at the start: `runtime.with_stack(bytes, f)` runs
   `f` on a fresh stack of at least `bytes` and returns when it does, and
   `runtime.with_stack_get` returns what `f` returns. Starting a task
   has no argument for a size and gets none: the call covers a task's
@@ -2002,8 +1995,9 @@ the `with`. A capture of a variable declared before it is a borrow,
 through a pointer in the environment, and so is a borrow local whose
 source was declared before it, such as a loop variable over a
 parameter's list. A variable declared in the `with` body is captured
-by move, and so is a number only read,
-which is copied. What a child borrows or captures must be shareable,
+as by any closure that outlives its call (§2.9), a value copied and a
+resource moved, and a number only read is copied too. What a
+child borrows or captures must be shareable,
 or trivially copyable: in generic code a borrowed `T` needs
 `T: shareable`. Exclusivity (§2.9) extends across the children by
 variable. A variable a child changes is held by that child alone until
@@ -2013,7 +2007,8 @@ read by every child and by the block, and changed by none of them
 until `s.wait()`. A child that changes a variable may not be started in
 a loop inside the `with`, where several would change it at once; its
 parts come back through handles instead. A child started from inside
-another child captures by move. What a child stores into a variable
+another child captures as such a closure does. What a child stores into a variable
+
 it changes is marked shared when the child ends, before `wait` returns.
 A function value with an environment is refused, and the captured
 values are marked shared when the closure is made. Its body cannot
@@ -2021,13 +2016,13 @@ move a resource it captured out, since its environment drops what it
 captured. `s.wait()` consumes the scope, parks until
 every child has ended, and returns `Ok` or the first error a child
 returned; the first child to fail cancels its siblings, and the errors
-after it are dropped. `h.take()` takes the handle by own and returns the
+after it are dropped. `h.take()` consumes the handle and returns the
 child's value, and is called after `s.wait()?`. A block left without
 `wait`, by `?`, `return`, `break` or `continue`, runs the scope's
 destructor, which cancels the children, waits for them and drops what
 they returned. The checker holds a scope to four rules, each refusal
 saying what to write. A `Scope` is bound only by `with`: not by `let`,
-not by an `own` parameter, not in a field; a function that starts
+not by a parameter that keeps it, not in a field; a function that starts
 tasks in its caller's scope takes the scope by borrow. Every path that
 falls off the end of the `with` body has called `s.wait()`; the paths
 that leave by `?`, `return`, `break`, `continue` or a panic need not.
@@ -2041,12 +2036,12 @@ is `Error`, or an enum with a variant whose one payload is
 A task of a cancelled scope does not wait: each operation that would
 park completes at once, in a way its type already has. A receive
 yields `None`, as from a closed channel; a send drops its value and
-returns; a `select` takes its `case <-task.done():` arm, else its first
+returns; a `select` takes its `<-task.done() =>` arm, else its first
 receive with `None`, else, with only sends, its first send, whose value
 is dropped; `time.sleep` returns early and `time.sleep_or` returns
 false; and a read, a write, an accept, a dial or a name lookup that has
 no stop channel of its own (`set_stop`, `dial_until`) returns
-`io.Error.Cancelled`. A `select` with a `default` or no case at all,
+`io.Error.Cancelled`. A `select` with a `_` arm or no arm at all,
 `sync.WaitGroup.wait` and `Mutex.lock` are unchanged. What is ready is
 still taken: only the wait is cut short. `task.done()` is a channel
 closed when the task's scope is cancelled, one that never closes
@@ -2083,7 +2078,7 @@ ended, and `std/context`'s tree is the runtime's tree of scopes, so
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a
-`select` without a `default` arm, a `for` over a channel, and any call
+`select` without a `_` arm, a `for` over a channel, and any call
 of a function that does not keep the promise. Within a package the
 effect is inferred over the call graph: a function keeps it when every
 operation of its body and every function it calls keep it, functions
@@ -2108,7 +2103,7 @@ keeps what the interface declares on it, `@realtime fn run(...)`, and a
 type used as the interface must keep it in its method. A borrowed
 parameter of a plain `fn` type is transparent: a call of it keeps every
 effect, and each call of the function is checked with what it passes,
-since a borrowed function value cannot be stored (§2.2). A C function
+since a borrowed function value cannot be stored (§2.9). A C function
 pointer type keeps what is written on it, `@noblock extern "c"
 fn(...)`: a call through a value of the type keeps those effects, a
 promise about C as a C function's declaration is, and a function
@@ -2132,11 +2127,11 @@ value moved into an interface (one lent to a borrowed parameter is
 not boxed), a closure that outlives the call it is passed to and
 captures something, an f-string that interpolates, a string
 concatenation, a `?` or `or` that boxes its error into `Error`, a
-value made in an arena, `m[k] = v` on a map, the `copy()` of a value
-that holds heap storage, and every builtin not declared `@noalloc`:
-`List.push`, which may grow the list, among them. It also refuses the
-release of anything that may free: a variable or an `own` parameter of
-a type holding a string, a handle, a list, a map, a channel, an
+value made in an arena, `m[k] = v` on a map, and every builtin not
+declared `@noalloc`: `List.push`, which may grow the list, among them.
+It also refuses the release of anything that may free: a variable or a
+parameter the function keeps, of a type holding a string, a handle, a
+list, a map, a channel, an
 interface value or a closure, dropped at the end of its scope; the
 result of a call dropped as a temporary; the old value an assignment
 replaces. The check is of types, not of counts: a string the function
@@ -2162,7 +2157,7 @@ width, a count masked by one, or an unsigned count a test bounds; a
 conversion that may not fit is written `T.truncate(x)` or
 `T.saturate(x)`; an index must be proven as in §2.6, a slice with
 bounds and a map read by key are refused, as are a borrow through a
-`ref mut` handle (its count panics on a conflict), a send (on a closed
+`shared` handle (its exclusivity count panics on a conflict), a send (on a closed
 channel it panics), `panic`, `assert` and `x or panic(..)`. The stack
 check of a prologue panics too, so a `@nopanic` function may not
 recurse, but for a function that calls itself under `@bound(n)`
@@ -2176,10 +2171,10 @@ package's declaration, `deox test -effects` checks at run time (§10).
 
 **`@realtime` is a checked promise for code with a deadline.** It
 implies the three others, and refuses, beyond them, what makes the
-time a call takes depend on another thread or the system: a `copy()`
-of a value that holds a count, which moves it atomically once the
-object has crossed a task (§6.3); a lock, a `select` with a `default`
-arm among them; and every builtin, C function or function of another
+time a call takes depend on another thread or the system: a copy of a
+value that holds a count, which moves it atomically once the buffer
+has crossed a task (§6.3); a lock, a `select` with a `_` arm among
+them; and every builtin, C function or function of another
 package not declared `@realtime`, which is how a system call is
 refused. Explicit atomics are declared `@realtime`, `sync.AtomicInt`'s
 methods and std/atomic's operations, so that a callback shares data
@@ -2190,7 +2185,8 @@ without a bound or recurse. A `for` over a range, an array, a slice, a
 list, a map or a set is bounded by it. A `while`, a `while let`, a
 `loop` and a `for` over an iterator are refused, and so is a function
 that calls itself, as `@nopanic` refuses it. `@bound(n)` is the way
-out, `n` a constant `size` above 0, known when the program is built: a
+out, `n` a constant `int` above 0, known when the program is built: a
+
 literal, or a package-level `const` or `let` that holds one. Written
 before a loop statement, on its line or the ones above and before its
 label, it promises at most `n` rounds:
@@ -2227,7 +2223,7 @@ wakes them with the system's "Bad file descriptor"; only foreign code
 can do that, since a `Conn` or a `File` stays open while anything holds
 it.
 
-A task that readies another (a channel operation, a spawn, a lock
+A task that readies another (a channel operation, a start, a lock
 released) leaves it in its worker's next slot, to run on that very
 thread when the readying task parks: a hand-off between two tasks stays
 on one core. The slot is not a place to wait. A worker with nothing to
@@ -2283,7 +2279,7 @@ ones, kept in the order they were readied, by a generator seeded from
 `DEOX_SCHED` (a number; a zero is a seed, and the value when the
 variable is unset), one draw wherever there is a choice, so a task
 readied by the one running is no likelier to run next than any other.
-`select`'s starting case comes from a second stream of the same seed,
+`select`'s starting arm comes from a second stream of the same seed,
 and the keys of the tables' hashes (so the order a `Map` is walked in)
 and every random byte, `random.entropy`, `os.entropy` and
 `crypto/rand`'s, from two more: a simulated program is a test, and
@@ -2323,9 +2319,9 @@ whichever comes first; a dial takes a round trip. A connection holds
 256 KiB that its peer has not read, beyond which a write waits for the
 peer to read. A wait on any other descriptor, a pipe or a terminal,
 panics, saying that only sockets are simulated.
-Every task runs as a host, the one of the task that spawned it, and
+Every task runs as a host, the one of the task that started it, and
 127.0.0.1 for the main task; `sim.host(name, f)` runs `f`, and what it
-spawns, as `name`, a name or an IPv4 address. A dial comes from the
+starts, as `name`, a name or an IPv4 address. A dial comes from the
 task's host, a listener on every interface is bound on it, and
 `localhost` is it. A dial returns when the listener's answer arrives,
 a round trip. `sim.Network.partition(a, b)` holds back what is
@@ -2371,7 +2367,8 @@ must outlast a park belongs on `runtime.main_thread`.
 A callback from C runs on the
 thread C called it on, under C's frames. It runs without a worker's
 queues, since those may have been given away while C ran: a task it
-spawns or wakes goes to the global queue, and it cannot park, as before
+starts or wakes goes to the global queue, and it cannot park, as before
+
 (§6.1).
 
 **The main thread.** The process's first thread is not a worker. It is
@@ -2464,7 +2461,8 @@ an absence rather than a value. Sending on a closed channel panics.
 **A kernel is a function a device runs once an invocation, all at once**
 (docs/gpu.md). It is a top-level function marked `@kernel`, not generic
 and returning nothing, whose first parameter is the invocation's index,
-a `size`; the others are numbers, `bool`s, `Simd` values and `@c`
+an `int`; the others are numbers, `bool`s, `Simd` values and `@c`
+
 structs of those, and slices `[]T` and `mut []T` of them, the dispatch's
 buffers. `gpu.Device.run(kernel, n, args...)` calls it for each index
 from 0 to `n`, and waits for the last: a `[]T` parameter takes a
@@ -2666,7 +2664,8 @@ panic: index out of range
 
 A frame is `package.function`, `package.Type.method`, an instance of a
 generic function with its type arguments in brackets, `<closure>`, or
-`<spawn>` for the entry of a task, where the trace of a spawned task
+`<spawn>` for the entry of a task, where the trace of a task
+
 ends. The file and line are there when the program was built with `-g`
 (§10). Without it the names are read back from the generated C names,
 and a function the C compiler inlined has no frame to show. The runtime
@@ -2770,12 +2769,12 @@ visibility, and import.
   when what it reaches is pure and it is given constants
   (docs/consteval.md): integer arithmetic of every width, the 128-bit
   types included, with the traps of §4.3 and its named forms,
-  `bool`, `rune`, `f32` and `f64`, strings, `strbuf`, `List[T]`,
-  `Map[K, V]` and `ref T`, and arrays, tuples, structs and enums of
-  them, through loops, matches (through a `ref` too), struct patterns,
+  `bool`, `rune`, `float`, `f32` and `f64`, strings, `List[T]`,
+  `Map[K, V]` and `shared T`, and arrays, tuples, structs and enums of
+  them, through loops, matches (through a handle too), struct patterns,
   `?` and `or`, methods, generic functions and the reflection of §3.1
   (fields and variants loops, their names, tags and `match type`). A
-  string, a list or a `ref` in the result is frozen as an immortal
+  string, a list or a `shared` object in the result is frozen as an immortal
   object, never counted nor freed; a `Map` may be used while the value
   is computed, but not iterated over and not kept in the result, since
   its layout and its order are those of the process's hash key (§8.2). A float is computed with the
@@ -2815,14 +2814,16 @@ visibility, and import.
   "this check at build time fails" and gives the message, as
   `peg.check` uses it. The language server does not evaluate a
   `const`; `deox check` and every build do.
-- **Package-level values** own their data and cannot be moved; copy them.
+- **Package-level values** own their data and cannot be moved: a use of
+  one reads it where it lies, and keeping it copies it.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a
-  spawned task captures must be: a number, a string, a table of them, a
-  `ref T` to something shareable, a `sync.Mutex`. A `ref mut`, a `weak`
-  handle, an interface value or a closure with captures is one task's
-  object, and at package level it would be in every task's hands, with
-  counts and an exclusivity flag that are not atomic: the compiler
+  task captures must be: a number, a string, a table of them, a
+  `sync.Mutex`. A `shared T` handle, an interface value or a closure
+  with captures is one task's object, and at package level it would be
+  in every task's hands, with counts and an exclusivity count that are
+  not atomic: the compiler
+
   refuses it and says to put it behind a `sync.Mutex` or to make it a
   local that is passed down. A package-level `let mut` is unsynchronised
   state visible to every task, so it may only hold a trivially copyable
@@ -3043,7 +3044,8 @@ binary_search, insert_sorted and dedup, first, last, index_of, reverse,
 extend and truncate, Map with keys, values, clear, and update and
 upsert, which change a stored value in place, Set, Deque, Heap,
 OrderedMap (an AVL tree over index-linked nodes: insert, get, remove,
-update, upsert, first, last, each and each_range in key order), strbuf
+update, upsert, first, last, each and each_range in key order), strbuf,
+which #608 step 6 merges into a `string` that grows when it is `mut`
 (push, push_byte, push_rune and push_bytes; copy_within, which appends
 bytes read from the builder itself and repeats them when the range
 passes the end, the match copy of an LZ77 decoder; push_repeat,
@@ -3297,7 +3299,7 @@ in deoxlang, one thread and no SIMD); `chacha20poly1305` and `aesgcm`
 run-time choice of `aead`; in deoxlang and in constant time, over
 `chacha20`, `poly1305` and a bitsliced `aes` that also has CTR and CBC); `log` (levels, a prefix, a time stamp, to stderr or a
 Logger over any Writer); `hex`, `base64`, `binary` (fixed-width
-integers in either byte order, appended to a strbuf, read from a string
+integers in either byte order, appended to a string, read from a string
 or read from and written to a `[]u8`: one unaligned load or store and
 one bounds check each), `bytes` (a `[]u8` to and from a string, equal,
 index_of, and common_prefix, the match length of two byte ranges
@@ -3530,7 +3532,8 @@ Decimal Arithmetic test suite that apply to a fixed scale.
 `tensor` is the dense n-dimensional array, `Tensor[T: numeric]`, the
 type every numerical library passes (docs/tensors.md): the element type
 is in the type and the shape is a value, the elements are contiguous
-and row-major in a `List[T]`, and a tensor is a value that moves, with
+and row-major in a `List[T]`, and a tensor is a value, copied on write
+as its list is, with
 no views (`transpose`, `slice` and `expand` copy, `reshape` moves the
 buffer, `row(i)` and `data()` borrow it, `into_list` and `from_list`
 move it out and back). `+`, `-`, `*` and `/` are element by element,
@@ -3705,7 +3708,7 @@ Each package's `_test.dx` files are its tests.
 A value stored in a `Map` is changed where it is. `m[k]` is a place
 under the rules of a list element (§2.9): `m[k] += 1`,
 `m[k].count += 1` and `m[k].items.push(x)` find the entry once and
-change it there, `let v = m[k]` borrows from `m`, and a key that is
+change it there, `let v = m[k]` is a copy of the value, and a key that is
 absent is a panic, `key not found`, as an index out of range is;
 `get` stays the lookup that answers `None`. The key of a lookup is
 borrowed. `m[k] = v` as a whole assignment is `m.insert(k, v)`: it
@@ -3715,7 +3718,7 @@ whether the key was there; `m.upsert(k, init, f)` inserts `init`
 first when it was not. The closure gets the value and nothing else:
 the call holds the map by mut, so a closure that uses the map is
 refused, which is why the table cannot grow under the value. A
-counter is `if !m.update(w, fn(n) { n += 1 }) { m[w.copy()] = 1 }`,
+counter is `if !m.update(w, fn(n) { n += 1 }) { m[w] = 1 }`,
 which copies the key only the first time. There is no `add(k, delta)`:
 a method cannot bound its receiver's `V` by `numeric`. Indexing is
 built in for arrays, slices, lists, strings and `Map`; a type written
@@ -3723,9 +3726,9 @@ in the language has it through its `index` and `index_mut` methods
 (§3.1), and `OrderedMap` has both: `m[k]` reads the value of a key
 that is there and changes it in place (`m[k] = v`, `m[k] += 1`,
 `m[k].push(x)`), and panics on a key that is not. Unlike a `Map`'s,
-`m[k] = v` on an absent key does not insert; `insert(k, v)` does. Through a `ref mut` handle, `h.m[k]` reads, and
+`m[k] = v` on an absent key does not insert; `insert(k, v)` does. Through a `shared` handle, `h.m[k]` reads, and
 changes a number in place; anything else there goes through the
-methods, which take the exclusivity flag. `values()` asks for values
+methods, which take the exclusivity count. `values()` asks for values
 that can be copied, and so do `keys()` of its keys and a `Set`'s
 `items()` of its members; a `List`'s `contains` and `index_of` ask for
 elements that `==` compares. The collection's own bounds promise none
@@ -3766,8 +3769,7 @@ ended when it ends early, `Truncated(at: ...)`: the byte of the input,
 and the frame (`zstd`, `lz4`), the member (`gzip`) or the stream and
 its whole blocks (`xz`, `bzip2`) it ended in; `flate` gives the byte
 of the deflate stream. With a string in it an `io.Error` is no longer trivially
-copyable: one that is kept while it is also returned is copied,
-`e.copy()`.
+copyable; it is still a value, copied where it is kept, by a count.
 `accept` passes over a connection its peer gave up before it was
 accepted; `net.Listener.accept_retry` waits a temporary failure out,
 pausing 5 ms and then twice as long each time up to a second
@@ -3832,14 +3834,16 @@ marks are compiled in only with `-DDX_CT_VALGRIND`, and in that build
 they are nothing. The password hashes do index memory
 by the password, by design: Argon2d and Argon2id, scrypt, and bcrypt
 through Blowfish's S-boxes. `subtle.wipe` overwrites an array, a
-struct of numbers, a List's elements, a strbuf or, with `wipe_bytes`,
+struct of numbers, a List's elements, a `mut` string or, with `wipe_bytes`,
 the bytes a view covers (`&key[..]`, `&block[16..32]`) with zeros through a
 runtime builtin (explicit_bzero, or memset through a volatile pointer)
 that no compiler may drop; the password hashes wipe their memory and
 working blocks with it, `hmac` and `pbkdf2` the padded key and their
-blocks, and the keyed BLAKE2 one-shots their hasher. A `string` is
-immutable and may be shared, so the password or the key that arrived
-as one is never wiped. `rand` is the other piece with a
+blocks, and the keyed BLAKE2 one-shots their hasher. A `string` may
+share its buffer with its copies, which a wipe through one does not
+reach, so the password or the key that arrived as one is never wiped.
+`rand` is the other piece with a
+
 builtin: getrandom(2) on Linux, with /dev/urandom for a kernel
 without it, and arc4random_buf on macOS and the BSDs; when the system
 gives no random bytes the program ends, and nothing weaker is ever
@@ -4235,7 +4239,7 @@ there even when it has no tasks, and needs nothing of the browser
 beyond WebAssembly (docs/web-event-loop.md). Sockets, processes and terminals are
 not there. `none` is no system at all: a freestanding
 build for a kernel or firmware, which `deox check -target none/amd64`
-checks a program for (docs/freestanding.md). There `spawn`, making a
+checks a program for (docs/freestanding.md). There a task scope, making a
 channel, sending, receiving and `select` are errors, since the host
 does its own scheduling, and the standard packages that are the
 system's (`os`, `net`, `process`, `sync`, `rand`, `runtime` and the
@@ -4303,7 +4307,7 @@ So the examples `deox doc` shows are code that runs.
 
 A test file may import what the package itself does not, and its own
 types and helper functions may name what it imports, as in `fn
-wait_for(c: own process.Child)`. Such an import may even be of a package
+wait_for(c: process.Child)`. Such an import may even be of a package
 that imports the one under test: the test files' imports are loaded
 once the package's own signatures exist, and the test files' types and
 signatures are resolved after them.
@@ -4376,7 +4380,7 @@ whose runs called foreign code passes with the line that names it
 beneath. `-sched=strict`, alone (each test under its own seeds or the
 seed 1) or after a comma (`-sched=seeds:K,strict`), makes the first
 foreign call or child process of a run a panic that names it.
-A run's decisions, which task runs next, a select's first case, a
+A run's decisions, which task runs next, a select's first arm, a
 latency, whether a fault falls and how, are written by
 `DEOX_SCHED_TRACE=FILE` and read back by `DEOX_SCHED_REPLAY=FILE`, which
 takes the first candidate (the task readied longest ago, no fault, the
@@ -4387,7 +4391,8 @@ first line of output, does not need is removed, and the result is
 written to `testdata/sched/NAME/SEED` (`DEOX_SCHED_SAVE=0` writes
 nothing). Every later run of the tests replays those files first, a
 test's in the order of their seeds, and one that fails fails the
-test. A `sync` lock, an unlock, a spawn and an atomic operation are
+test. A `sync` lock, an unlock, a task's start and an atomic operation are
+
 yield points under the simulator: at a rate the seed draws for the run
 each may let another task run, so that two tasks can interleave between
 two atomic operations as on several threads.
@@ -4467,7 +4472,11 @@ target platform, and the hashes of its imports, with the output cached
 outside the source tree. The no-cycles rule and manifest-only resolution are
 what make this exact rather than heuristic. Generic instantiations are
 compiled where they are used; that is the cost of monomorphisation and it
-is accepted.
+is accepted. A package's export data carries what was inferred from its
+bodies, each parameter's mode (§2.9), so that a caller in another package
+is checked against it without the bodies, and a change of a mode changes
+the hash its importers are keyed by.
+
 
 ## 9. Foreign function interface
 
@@ -4556,12 +4565,13 @@ that thread. examples/grid is a game on SDL3 so written, whose rules
 are deoxlang tested without SDL and whose frames CI checks by their
 pixels, headless and in a Cocoa window (docs/games.md).
 A callback that needs a context gets it as C's `user_data`, an
-`ffi.Handle[T]` (docs/gui.md): `Handle[T].new(v)` keeps a `ref mut T`
+`ffi.Handle[T]` (docs/gui.md): `Handle[T].new(v)` keeps a `shared T`
+(a `ref mut T` until #608 step 12)
 in a process-wide table and `h.ptr()` is the handle's number as a void
 pointer, never an address. `Handle[T].get(p)` returns another count
 of the value, and panics when the handle was released, when it was made
 for another type (`ffi.type_key[T]()`, a hash of the type's full name),
-or when the task asking is not the one that made it, since a `ref mut`
+or when the task asking is not the one that made it, since a `shared T`
 never crosses tasks (§6.3). `h.release()` lets the value go, and
 `Handle[T].from_ptr(p)` finds the handle for a destroy notify. The table
 holds numbers alone: `ffi.into_raw[T]` moves a handle's count into a
@@ -4648,7 +4658,7 @@ named by the package's path and the JS file beside the declaring one,
 `app/app_wasi.js` for `app_wasi.dx`, whose export of the same name is
 the implementation; `deox web` copies the file under `js/` and the host
 refuses to start a program whose file lacks one. A parameter is a
-`bool`, a fixed-width integer of up to 64 bits, `int`, `uint`, `f32`,
+`bool`, a fixed-width integer of up to 64 bits, `int`, `f32`,
 `f64`, a `string`, a `[]u8` or a `js.Value`, borrowed, or a
 `mut []u8`; the result is one of them but the slice, a
 `js.Promise[T]` of one of them or of `()`, nothing, or a
@@ -4719,7 +4729,7 @@ the library, from whichever thread makes it: the scheduler's workers
 each on a thread of its own, the packages' initialisers run as a task
 and waited for, and nothing ends the process when no task is left. A
 call from a thread the runtime did not start becomes a task, and the
-calling thread waits for it, so what it calls may park, spawn and wait
+calling thread waits for it, so what it calls may park, start tasks and wait
 on sockets as any task does, unless the exported function is
 `@noblock`, written or inferred (§6.1): nothing it reaches
 parks, so it runs on the calling thread as a guest, as above, for the
@@ -4747,8 +4757,9 @@ later steps.
   readable intermediate on day one. Codegen quality is not a concern while the
   language is still moving.
 - **Calling convention.** A `mut` parameter is a pointer to the
-  caller's place, and an `own` parameter is the value, which the callee
-  holds from then on. A borrowed parameter, the default mode, is the
+  caller's place, and a resource parameter the callee keeps is the
+  value, which the callee holds from then on. A borrowed parameter, the
+  default mode, is the
   value when it is small, a number, a handle, a slice, a string, a
   struct of up to 32 bytes, and the address of the caller's value when
   it is larger: a key schedule, a hash state or a block of words is
@@ -4798,7 +4809,8 @@ later steps.
   slot of one frame, reused once its statement or scope is over, and
   a function with cleanups registers the frame with a handler of its
   own on the task's pad stack, so a panic runs its live destructors
-  and defers innermost first exactly as the C backend does (§7.6).
+  and `onexit` statements innermost first exactly as the C backend does (§7.6).
+
   What it covers: scalars, strings, structs, tuples, fixed arrays,
   lists, maps and the other collections through their C instances,
   ranges, slices, enums and `match` with nested patterns, `if let`
@@ -4828,8 +4840,12 @@ later steps.
   literals, spawning a method call). Anything the backend finds it does
   not cover reports itself as unsupported rather than miscompiling. The IR is compiled by clang
   (`$DEOX_CLANG`, else `clang`), which must speak opaque pointers
-  (15 or later).
+  (15 or later). Until #608 steps 4, 10 and 12 the backend, as the
+  checker, has `spawn`, `own` parameters and the `ref`, `ref mut` and
+  `weak` handles named here, where the design has task scopes alone,
+  inferred moves and `shared T`.
 - **The driver** (`cmd/deox`). `deox help` lists the commands and
+
   `deox help COMMAND`, or `-h` after any command, its flags; the list
   is one table in `cmd/deox/help.go`, which the usage text, the
   completions (`deox completion bash|zsh|fish`), the package comment
@@ -4956,7 +4972,8 @@ later steps.
   round, as one fix lets the check go further, until a round fixes
   nothing, then writes the files of that package and no other; `-n`
   lists the fixes and `-d` prints a diff, both exiting 1 when there is
-  one. A fix that is a choice, the arms a match lacks, is only offered
+  one. (The `.copy()` and spawned-closure fixes go with #608 steps 4
+  and 9.) A fix that is a choice, the arms a match lacks, is only offered
   by the language server. `deox fix -effects PATH` writes instead,
   before each `pub` function with a body, the checked effects (§6.1)
   the checker infers for it and its declaration does not say: the
@@ -5010,7 +5027,8 @@ later steps.
   that holds code of its own ends its block (an `if`, a loop, a
   `match`, a `select`, a closure, an `onexit`, a `?`, an `or return`),
   what follows it starts another, and what it holds are blocks
-  themselves: a branch, a loop body, a match arm, a select case, a
+  themselves: a branch, a loop body, a match arm, a select arm, a
+
   closure body, an `onexit` or `onerror` statement, the block or the jump of an `or`.
   The condition of an `else if` is a block of one statement, from its
   `if` to its body, as Go counts it: its count is how often the
@@ -5153,6 +5171,13 @@ later steps.
   cancelled before its turn is not run. Positions are converted between
   the compiler's byte columns and the protocol's UTF-16 code units, and
   a message is read only up to 16 MiB.
+- **Seeing what is inferred** (`deox explain`, and the language
+  server's inlay hints). Copies and moves are not written in the
+  source (§2.2, §2.9), nor are a private function's bounds (§3.1), so
+  the tools show them: where a copy-on-write value takes a count and
+  where its buffer may be copied, each parameter's inferred mode, and
+  each private function's inferred bounds. Implementation status:
+  #608 step 15.
 - **Debugging** (`deox build -g`, C backend). The generated C carries
   `#line` directives, so gdb and lldb see the `.dx` source: `break
   main.dx:12` stops there, `next` and `step` move by source statement,
@@ -5351,7 +5376,7 @@ later steps.
   package as a default build does, with no name. The target selects the platform files and decides the build
   conditions (§8.5), which is all the compiler proper needs of it: the
   generated C and IR are the same for every target apart from what those
-  files say, since `size` and pointers are 64 bits on all of them, which
+  files say, since `int` and pointers are 64 bits on all of them, which
   the code generator checks of the target and the runtime header asserts
   of the C compiler. The rest is the C toolchain. For this machine it is
   `$CC`, else `cc`, and naming this machine as the target changes
@@ -5522,7 +5547,8 @@ later steps.
   run queue is as designed too: a next-slot and a ring per worker, a global queue, and
   stealing between workers, from the ring at once and from the next
   slot after a grace (§6.2), so a hand-off between two tasks stays on
-  one thread, a spawn storm spreads, and a task readied by one that
+  one thread, a burst of new tasks spreads, and a task readied by one that
+
   computes on is run elsewhere. Timers are in: `time.sleep` parks the task on the timer thread's
   heap and the task is readied when its deadline passes;
   `time.sleep_or(d, stop)` waits on the timer and on a channel at once
@@ -5574,7 +5600,7 @@ implementation's (§11.20).
 | `()` | the unit type, one value, `()` | 0 | `()` |
 | `never` | no value: the type of `return`, `break`, `continue`, `panic(...)` | — | none |
 | `[N]T` | N elements of `T` in place; N a literal or a constant parameter | N × size of `T` | each element's |
-| `[]T` | a borrowed view of consecutive elements (§2.2) | — | none |
+| `[]T` | a borrowed view of consecutive elements (§2.9) | — | none |
 | `(T, U, ...)` | a tuple of two or more elements | — | each element's |
 | `struct` | named fields, declared | — | each field's, when every field has one |
 | `enum` | one of its variants, each with or without fields | — | none, except `Option` |
@@ -5704,8 +5730,8 @@ Two types are identical when they are the same named type with
 identical type arguments, or the same built-in constructor with
 identical parts: arrays of the same length, slices, tuples of the same
 arity, handles, channels, raw pointers, and function types with
-identical parameter types and modes, result, `borrow` result,
-`extern` and variadic part. A named type is never identical to what it
+identical parameter types and modes, result, `extern` and variadic
+part. A named type is never identical to what it
 is declared over (§3.3). Type parameters are invariant.
 
 A value of one type is used where another is wanted only in these
@@ -5731,14 +5757,17 @@ There are no others: no widening, no conversion of a number to a
 float or of a `bool` to a number, no conversion of `T` to `Option[T]`.
 Every other change of type is a conversion, written `x as T` (§11.11).
 
-A closure captures by borrow when it is passed to a borrowed
-parameter and by move everywhere else, a `let` included (§2.9). What
-it captures by move is its own: an assignment to a captured variable
-changes the closure's copy, not the variable it was taken from.
+A closure reads what it captures where it lies when it is passed to a
+borrowed parameter or to a task scope's `start`, and everywhere else,
+a `let` included, captures a value by copy and a resource by move
+(§2.9). What it captures so is its own: an assignment to a captured
+variable changes the closure's copy, not the variable it was taken
+from.
 
 Implementation status: in, except that an assignment to a variable
-captured by move is accepted silently; it should be an error that says
-the variable outside will not change.
+captured by copy or move is accepted silently; it should be an error
+that says the variable outside will not change.
+
 
 ### 11.6 Equality, ordering and hashing
 
@@ -5912,7 +5941,7 @@ zero, a shift count out of range, a value that does not fit where it
 lands) is a compile error, never a trap.
 
 An untyped constant takes its type from where it is used; with nothing
-to say, an integer constant is an `int`, a float constant an `f64`, a
+to say, an integer constant is an `int`, a float constant a `float`, a
 rune constant a `rune`. A named constant, `let K = 1 << 20`, has the
 type it was given or took, and is no longer untyped; `let M: u8 = 200`
 makes `M + 100` an addition of `u8`s, which does not fit. A rune
@@ -5931,7 +5960,7 @@ arithmetic, and a rune constant is not range-checked.
 `for` walks, as the index of a slice expression (`xs[1..n]`, `xs[..]`,
 `xs[k..]`), and as a pattern (SYNTAX §8). A range is not a
 value: it is not bound to a name, passed or returned. Its type is the
-type of its bounds, which have one type, `size` when either is a
+type of its bounds, which have one type, `int` when either is a
 length.
 
 `for v in lo..hi` runs `hi - lo` rounds, none when `lo >= hi`;
@@ -5944,8 +5973,10 @@ borrowed; a `Map` or `OrderedMap`, `(key, value)` pairs borrowed; a
 is closed and empty; `fields[T]` (§3.1); any value with a method
 `next(mut) -> Option[T]`, each `T` owned. A string is not iterable:
 `strings.runes(s)` and indices are. The loop variable is fresh in each
-round and cannot be assigned. What the loop walks is borrowed for the
-loop (§2.9).
+round and cannot be assigned. The loop walks the collection as it was
+when the loop began, a copy that costs a count, so the body may change
+it (§2.9).
+
 
 Implementation status: not yet. `..=` up to `T.max` never ends, and the
 checker accepts a range bound to a name, which code generation then
@@ -6052,8 +6083,8 @@ that opens the report (§7.6):
 | send on a closed channel | `send on closed channel` |
 | closing a closed channel | `close of closed channel` (not yet: see below) |
 | every task waiting and nothing able to wake one | `every task is waiting, and nothing can wake one: a deadlock` |
-| a change through one handle while a borrow through another lives (§2.9) | `exclusivity violation: ...` |
-| `copy()` of a lent interface value whose type cannot be copied (§3.1) | `copy of an interface value that borrows a value whose type cannot be copied: ...` |
+| a change through one `shared` handle while a borrow through another lives (§2.3) | `exclusivity violation: ...` |
+| a copy of an interface value whose box holds a resource (§3.1) | `copy of an interface value that holds a resource: ...` |
 | a `sync.WaitGroup` count below zero | `wait group count went negative` |
 | a C callback that would wait | `a callback from C cannot wait: ...` |
 | no memory for a new task's stack | `cannot allocate a task stack` |
@@ -6108,8 +6139,10 @@ through one of these edges:
 - `sync.atomic` operations are sequentially consistent with each
   other.
 
-Safe code cannot race on owned data: a value is in one task at a time
-(§6.3). The one place two tasks reach the same memory without one of
+Safe code cannot race: a value a task receives is a copy of its own,
+whose buffer is changed only after it is copied, a resource is in one
+task at a time, and a `shared T` never leaves its task (§6.3). The one
+place two tasks reach the same memory without one of
 these edges is a package-level `let mut` of a trivially copyable type
 (§8). Each machine word of it is read and written atomically, with no
 ordering, so a reader sees for each word some value that was written to
@@ -6191,7 +6224,8 @@ implementation says what its limit is; going past it is an error at
 the call that does.
 
 Implementation status: not yet in full. Polymorphic recursion, `fn
-f[T](x: own T) { f((x, 1)) }`, instantiates without end instead of
+f[T](x: T) { f((x, 1)) }`, instantiates without end instead of
+
 reporting the depth.
 
 ### 11.22 What the language does not have
