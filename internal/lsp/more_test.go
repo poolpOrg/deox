@@ -338,7 +338,7 @@ func TestCompletionOfWords(t *testing.T) {
 	// Where a statement starts: keywords beside the names in scope.
 	src = "fn main() {\n    let total = 1\n    \n}\n"
 	items = complete(src, "    \n", 4)
-	for _, want := range []string{"while", "match", "defer", "with", "total", "print"} {
+	for _, want := range []string{"while", "match", "onexit", "with", "total", "print"} {
 		if _, ok := items[want]; !ok {
 			t.Errorf("at a statement: %q is missing", want)
 		}

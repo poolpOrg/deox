@@ -1665,7 +1665,7 @@ func (l *llGen) stmt0(s ast.Stmt) {
 		l.spawnStmt(s)
 	case *ast.SelectStmt:
 		l.selectStmt(s)
-	case *ast.DeferStmt:
+	case *ast.ExitStmt:
 		l.addDefer(s.Stmt, s.OnErr)
 	case *ast.WithStmt:
 		l.withStmt(s)

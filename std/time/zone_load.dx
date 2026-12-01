@@ -10,7 +10,7 @@ fn read_bounded(path: string) -> Result[string, ZoneError] {
         Ok(f)  => f
         Err(e) => return Err(Io(path.copy(), e))
     }
-    defer f.close()
+    onexit f.close()
     let mut sb = strbuf()
     loop {
         let chunk = match f.read(65536) {

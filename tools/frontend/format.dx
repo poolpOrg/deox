@@ -787,7 +787,7 @@ fn (p: mut Printer) stmt(s: Stmt) -> string {
             head + p.opt_expr(x.cond) + " " + p.opt_block(x.body)
         }
         LoopStmt(x)     => p.loop_head(x.attrs, x.label) + "loop " + p.opt_block(x.body)
-        DeferStmt(x)    => (if x.on_err { "errdefer " } else { "defer " }) + p.opt_stmt(x.stmt)
+        ExitStmt(x)     => (if x.on_err { "onerror " } else { "onexit " }) + p.opt_stmt(x.stmt)
         DiscardStmt(x)  => "discard " + p.opt_expr(x.x)
         SpawnStmt(x)    => "spawn " + p.opt_expr(x.call)
         WithStmt(x)     => {
@@ -1051,7 +1051,17 @@ fn (p: mut Printer) expr(e: Expr) -> string {
             }
         }
         IndexExpr(x)    => p.opt_expr(x.x) + "[" + p.expr_list(x.index) + "]"
-        SelectorExpr(x) => p.opt_expr(x.x) + "." + x.sel
+        SelectorExpr(x) => {
+            // A break before the dot is kept, the dot indented once.
+            if x.at.line > opt_end(x.x) {
+                p.indent += 1
+                let pad = p.pad()
+                p.indent -= 1
+                p.opt_expr(x.x) + "\n" + pad + "." + x.sel
+            } else {
+                p.opt_expr(x.x) + "." + x.sel
+            }
+        }
         StructLit(x)    => {
             let t = p.opt_expr(x.type)
             t + p.struct_fields(x)

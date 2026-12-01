@@ -135,7 +135,7 @@ fn reply(resp: own http.Response, id: u32, results: own chan Out, gone: own chan
     let over = chan ()(1)
     let stop = chan ()(1)
     let returned = chan ()(1)
-    defer close(returned)
+    onexit close(returned)
     spawn stop_when(w.stop(), over.copy(), gone.copy(), returned.copy(), stop.copy())
     if !tell(results, gone, w, Head(id: id, resp: resp.copy(), more: more.copy(), over: over)) { return }
     loop {

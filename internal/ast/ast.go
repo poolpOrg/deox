@@ -552,8 +552,8 @@ type LoopStmt struct {
 	Body    *Block
 }
 
-// DeferStmt is `defer stmt` or `errdefer stmt`.
-type DeferStmt struct {
+// ExitStmt is `onexit stmt` or `onerror stmt`.
+type ExitStmt struct {
 	At    token.Pos
 	OnErr bool
 	Stmt  Stmt
@@ -676,7 +676,7 @@ func (s *IfStmt) Pos() token.Pos       { return s.At }
 func (s *ForStmt) Pos() token.Pos      { return s.At }
 func (s *WhileStmt) Pos() token.Pos    { return s.At }
 func (s *LoopStmt) Pos() token.Pos     { return s.At }
-func (s *DeferStmt) Pos() token.Pos    { return s.At }
+func (s *ExitStmt) Pos() token.Pos     { return s.At }
 func (s *DiscardStmt) Pos() token.Pos  { return s.At }
 func (s *SpawnStmt) Pos() token.Pos    { return s.At }
 func (s *WithStmt) Pos() token.Pos     { return s.At }
@@ -698,7 +698,7 @@ func (*IfStmt) stmtNode()       {}
 func (*ForStmt) stmtNode()      {}
 func (*WhileStmt) stmtNode()    {}
 func (*LoopStmt) stmtNode()     {}
-func (*DeferStmt) stmtNode()    {}
+func (*ExitStmt) stmtNode()     {}
 func (*DiscardStmt) stmtNode()  {}
 func (*SpawnStmt) stmtNode()    {}
 func (*WithStmt) stmtNode()     {}

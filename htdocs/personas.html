@@ -62,9 +62,9 @@
   <p class="problem">C reaches every library and every system call, and one wrong index is a security bug. Rust closes that gap but asks for lifetimes first, and Go&#x27;s collector makes memory shared with C awkward.</p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
-<li class="claim"><h4>Cleanup you can see.</h4><p>A value is destroyed when its scope ends, and <code>defer</code> and <code>errdefer</code> run on the way out. No collector decides when.</p><pre class="code" data-lang="dx" data-from="examples/errors.dx">fn report(name: string, text: string) -&gt; Result[string, Error] {
-    defer print(f&quot;  {name}: done&quot;)
-    errdefer print(f&quot;  {name}: giving up&quot;)
+<li class="claim"><h4>Cleanup you can see.</h4><p>A value is destroyed when its scope ends, and <code>onexit</code> and <code>onerror</code> run on the way out. No collector decides when.</p><pre class="code" data-lang="dx" data-from="examples/errors.dx">fn report(name: string, text: string) -&gt; Result[string, Error] {
+    onexit print(f&quot;  {name}: done&quot;)
+    onerror print(f&quot;  {name}: giving up&quot;)
     let cfg = load(text).wrap(f&quot;loading {name}&quot;)?
     // or with a value: the default.
     let retries = cfg.retries or 3

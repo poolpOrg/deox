@@ -36,7 +36,7 @@ enum Algo {
 
 fn hash_file(name: string, algo: Algo) -> Result[string, io.Error] {
     let f = os.open(name)?
-    defer f.close()
+    onexit f.close()
     let mut s = sha256.new()
     let mut b = blake3.new()
     loop {

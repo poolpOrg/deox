@@ -407,7 +407,7 @@
       "patterns": [
         {
           "name": "keyword.control.deox",
-          "match": "\\b(?:if|else|for|while|loop|match|return|break|continue|select|case|defer|errdefer|spawn|or|discard)\\b"
+          "match": "\\b(?:if|else|for|while|loop|match|return|break|continue|select|case|onexit|onerror|spawn|or|discard)\\b"
         },
         {
           "name": "storage.type.deox",

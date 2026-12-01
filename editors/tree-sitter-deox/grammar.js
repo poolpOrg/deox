@@ -3,12 +3,14 @@
  * internal/parser and SYNTAX.md.
  *
  * Statement terminators. The compiler's lexer inserts a terminator at a
- * line break when the last token could end a statement, as Go's does.
- * Here the line break is a token of its own, '\n', and tree-sitter's
- * lexer only produces it in a parse state that accepts one; everywhere
- * else it is whitespace. The two agree on every program the compiler
- * accepts, with one exception the grammar spells out: an `else` may
- * begin the line after its `if` block (else_clause).
+ * line break when the last token could end a statement and the next
+ * line does not begin with a selector's dot, as Go's does but for the
+ * dot. Here the line break is a token of its own, _line_break, which
+ * src/scanner.c produces only in a parse state that accepts one and
+ * only when the next line does not begin with a dot; everywhere else it
+ * is whitespace. The two agree on every program the compiler accepts,
+ * with one exception the grammar spells out: an `else` may begin the
+ * line after its `if` block (else_clause).
  *
  * The grammar is more lenient than the compiler where leniency costs
  * nothing: an editor's tree should survive what the compiler refuses.
@@ -64,7 +66,7 @@ function members($, rule) {
 // A loop's attributes, @bound(n) (SYNTAX §16): each on the loop's line
 // or on a line of its own above it.
 function loopAttributes($) {
-  return repeat(seq(field('attribute', $.attribute), optional('\n')));
+  return repeat(seq(field('attribute', $.attribute), optional($._line_break)));
 }
 
 // Statements up to a closing brace or the next select case.
@@ -79,6 +81,8 @@ module.exports = grammar({
   name: 'deox',
 
   word: $ => $.identifier,
+
+  externals: $ => [$._line_break],
 
   extras: $ => [/\s/, $.comment],
 
@@ -114,8 +118,10 @@ module.exports = grammar({
     // A script, whose first line is #!, has statements at the top level
     // too (SPEC §11.15); the compiler refuses them in any other file.
     source_file: $ => seq(
-      optional($.shebang),
       repeat(choice(
+        // First in the file for the compiler; here anywhere among the
+        // terminators, since a blank line before it is a line break.
+        $.shebang,
         $.attribute,
         seq(choice($._declaration, $._top_statement), $._terminator),
         $._terminator,
@@ -132,7 +138,7 @@ module.exports = grammar({
       $.while_statement,
       $.loop_statement,
       $.labeled_statement,
-      $.defer_statement,
+      $.exit_statement,
       $.discard_statement,
       $.spawn_statement,
       $.unsafe_block,
@@ -141,7 +147,7 @@ module.exports = grammar({
       $.with_statement,
     ),
 
-    _terminator: _ => choice('\n', ';'),
+    _terminator: $ => choice($._line_break, ';'),
 
     // -----------------------------------------------------------------
     // Declarations
@@ -345,7 +351,7 @@ module.exports = grammar({
     // A field's attributes, @tag(...), before it on its line or on
     // lines of their own.
     field_declaration: $ => seq(
-      repeat(seq($.attribute, optional('\n'))),
+      repeat(seq($.attribute, optional($._line_break))),
       optional($.visibility_modifier),
       optional('mut'),
       field('name', alias($.identifier, $.field_identifier)),
@@ -365,7 +371,7 @@ module.exports = grammar({
 
     // A variant's attributes, @tag(...), as a field's.
     enum_variant: $ => seq(
-      repeat(seq($.attribute, optional('\n'))),
+      repeat(seq($.attribute, optional($._line_break))),
       field('name', $.identifier),
       optional(seq('(', commaSep($.variant_field), ')')),
     ),
@@ -387,7 +393,7 @@ module.exports = grammar({
     // it on its line or on lines of their own, as a field's.
     interface_body: $ => members($, choice(
       $.associated_type,
-      seq(repeat(seq($.attribute, optional('\n'))), $.function_declaration),
+      seq(repeat(seq($.attribute, optional($._line_break))), $.function_declaration),
     )),
 
     associated_type: $ => seq('type', field('name', alias($.identifier, $.type_identifier))),
@@ -507,7 +513,7 @@ module.exports = grammar({
       $.while_statement,
       $.loop_statement,
       $.labeled_statement,
-      $.defer_statement,
+      $.exit_statement,
       $.discard_statement,
       $.spawn_statement,
       $.unsafe_block,
@@ -568,7 +574,7 @@ module.exports = grammar({
       choice($.for_statement, $.while_statement, $.loop_statement),
     ),
 
-    defer_statement: $ => seq(choice('defer', 'errdefer'), $._statement),
+    exit_statement: $ => seq(choice('onexit', 'onerror'), $._statement),
 
     discard_statement: $ => seq('discard', $._expression),
 
@@ -765,7 +771,7 @@ module.exports = grammar({
     subject_mode: _ => choice('own', 'mut'),
 
     else_clause: $ => seq(
-      optional('\n'),
+      optional($._line_break),
       'else',
       choice($.block, $.if_expression),
     ),

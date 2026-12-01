@@ -306,6 +306,10 @@ func (p *Parser) errorExpected(what string) {
 		p.errorf(p.tok.Pos, "%s is a keyword and cannot be used as a name; pick another", found)
 		return
 	}
+	if p.tok.Kind == token.PERIOD && what == "expression" {
+		p.errorf(p.tok.Pos, "a line that begins with . continues the line above it, with nothing between: move the comment above the statement")
+		return
+	}
 	if p.tok.Lit != "" {
 		found = fmt.Sprintf("%s %q", p.tok.Kind, p.tok.Lit)
 	}
@@ -1260,10 +1264,10 @@ func (p *Parser) parseStmt() ast.Stmt {
 			l.Attrs = attrs
 		}
 		return s
-	case token.DEFER, token.ERRDEFER:
-		onErr := p.is(token.ERRDEFER)
+	case token.ONEXIT, token.ONERROR:
+		onErr := p.is(token.ONERROR)
 		p.next()
-		return &ast.DeferStmt{At: pos, OnErr: onErr, Stmt: p.parseStmt()}
+		return &ast.ExitStmt{At: pos, OnErr: onErr, Stmt: p.parseStmt()}
 	case token.DISCARD:
 		p.next()
 		return &ast.DiscardStmt{At: pos, X: p.parseExpr()}

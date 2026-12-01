@@ -972,10 +972,10 @@ func (p *printer) stmt(s ast.Stmt) string {
 		return out + p.expr(s.Cond) + " " + p.block(s.Body)
 	case *ast.LoopStmt:
 		return p.loopHead(s.Attrs, s.Label) + "loop " + p.block(s.Body)
-	case *ast.DeferStmt:
-		kw := "defer "
+	case *ast.ExitStmt:
+		kw := "onexit "
 		if s.OnErr {
-			kw = "errdefer "
+			kw = "onerror "
 		}
 		return kw + p.stmt(s.Stmt)
 	case *ast.DiscardStmt:
@@ -1244,6 +1244,13 @@ func (p *printer) expr(e ast.Expr) string {
 	case *ast.IndexExpr:
 		return p.expr(e.X) + "[" + p.exprList(e.Index) + "]"
 	case *ast.SelectorExpr:
+		// A break before the dot is kept, the dot indented once.
+		if e.At.Line > endLine(e.X) {
+			p.indent++
+			pad := p.pad()
+			p.indent--
+			return p.expr(e.X) + "\n" + pad + "." + e.Sel
+		}
 		return p.expr(e.X) + "." + e.Sel
 	case *ast.StructLit:
 		return p.expr(e.Type) + p.structFields(e)

@@ -617,7 +617,7 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 		g.popScope()
 		g.fn.indent--
 		g.w("}")
-	case *ast.DeferStmt:
+	case *ast.ExitStmt:
 		g.fn.deferN++
 		armed := g.frameSlot("bool", fmt.Sprintf("d%d_armed", g.fn.deferN))
 		g.w("%s = 1;", armed)
@@ -5057,7 +5057,7 @@ func (g *Gen) unwindText(fs *fnState) string {
 func (g *Gen) deferVars(body *ast.Block) map[*types.Var]bool {
 	vars := map[*types.Var]bool{}
 	walkNodes(body, func(n any) {
-		d, ok := n.(*ast.DeferStmt)
+		d, ok := n.(*ast.ExitStmt)
 		if !ok {
 			return
 		}

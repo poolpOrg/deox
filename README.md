@@ -42,7 +42,7 @@ fn (e: CountError) format() -> string {
 
 fn count_words(path: string) -> Result[size, CountError] {
     let f = os.open(path)?
-    defer f.close()
+    onexit f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
     let mut n: size = 0
@@ -91,7 +91,7 @@ $ ./wordcount examples/*.dx
   empty-`Option` checks stay on in every build. Anything unchecked lives
   in an `unsafe` block, which grep can find.
 - **No collector.** Values have one owner and are destroyed when their
-  scope ends; `defer` and `errdefer` run on the way out. Counted handles
+  scope ends; `onexit` and `onerror` run on the way out. Counted handles
   cover what outlives a scope, and arenas free a whole tree at once.
 - **Go's concurrency.** `spawn`, channels and `select` over cheap
   stackful tasks on a pool of threads. The compiler refuses to send a
@@ -167,7 +167,7 @@ builds and runs. A few to start with:
 | [`chip8.dx`](examples/chip8.dx) | a CHIP-8 emulator |
 | [`mk.dx`](examples/mk.dx) | a parallel task runner that skips what has not changed |
 | [`sum.dx`](examples/sum.dx) | SHA-256 or BLAKE3 over a tree of files, by a pool of tasks |
-| [`errors.dx`](examples/errors.dx) | a tour of `?`, `or`, `wrap`, `defer` and `errdefer` |
+| [`errors.dx`](examples/errors.dx) | a tour of `?`, `or`, `wrap`, `onexit` and `onerror` |
 | [`orbit.dx`](examples/orbit.dx) | a satellite's orbit and a throw, every quantity with its SI unit checked at compile time |
 
 ## Standard library

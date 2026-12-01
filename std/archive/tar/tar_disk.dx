@@ -66,7 +66,7 @@ fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> Res
     h.size = info.size
     w.write_header(h)?
     let mut f = os.open(p)?
-    defer f.close()
+    onexit f.close()
     let mut rest = info.size
     while rest > 0 {
         let chunk = f.read(if rest < piece { rest } else { piece })?

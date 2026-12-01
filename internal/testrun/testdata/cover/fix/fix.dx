@@ -126,7 +126,7 @@ pub fn digit_or_zero(s: string) -> int {
 /// A deferred block.
 pub fn deferred() -> int {
     let mut n = 0  // cov: +2
-    defer {
+    onexit {
         n += 1  // cov: +1
     }
     n = 10  // cov: +2

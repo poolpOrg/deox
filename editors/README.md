@@ -85,14 +85,16 @@ never run the generator), and the queries:
 
 The grammar is written from `internal/lexer`, `internal/parser` and
 SYNTAX.md. A line break ends a statement where the parser accepts an
-end of statement and is space elsewhere, which agrees with the
-compiler's lexer on every program the compiler accepts; an `else` on the
-line after its block is the one case spelled out. The contextual
+end of statement and the next line does not begin with a selector's
+dot, and is space elsewhere, which agrees with the compiler's lexer on
+every program the compiler accepts; an `else` on the line after its
+block is the one case spelled out. The contextual
 keywords (`type`, `struct`, `with`, `from`, `default` and the others)
 are keywords where the grammar expects them and names elsewhere. The
 expression between the braces of an f-string is parsed in place, with
-its format spec, so it needs no injection. There is no external scanner:
-`src/parser.c` is all there is to compile. It is generated for ABI 14,
+its format spec, so it needs no injection. `src/scanner.c` is a small
+external scanner for that line break, which needs to look at the next
+line; with `src/parser.c` it is all there is to compile. It is generated for ABI 14,
 which every tree-sitter since 0.20 loads, Emacs 29's included.
 
 To change the grammar: edit `grammar.js`, then in `tree-sitter-deox/`
@@ -177,7 +179,7 @@ require('nvim-treesitter.parsers').get_parser_configs().deox = {
   install_info = {
     url = 'https://github.com/poolpOrg/deox',
     location = 'editors/tree-sitter-deox',
-    files = { 'src/parser.c' },
+    files = { 'src/parser.c', 'src/scanner.c' },
     branch = 'main',
   },
   filetype = 'deox',
@@ -188,9 +190,9 @@ then `:TSInstall deox`. On nvim-treesitter's `main` branch the same
 table is added in a `User TSUpdate` autocommand, as
 `require('nvim-treesitter.parsers').deox = { install_info = { url =
 ..., location = 'editors/tree-sitter-deox', revision = '<commit>' } }`.
-Without the plugin, compile `src/parser.c` into
+Without the plugin, compile `src/parser.c` and `src/scanner.c` into
 `~/.local/share/nvim/site/parser/deox.so` (`cc -shared -fPIC -O2 -I src
-src/parser.c -o deox.so`) and call `vim.treesitter.start()` in a
+src/parser.c src/scanner.c -o deox.so`) and call `vim.treesitter.start()` in a
 `FileType deox` autocommand.
 
 Neovim reads queries from `queries/deox/` on its runtime path:
@@ -248,7 +250,7 @@ or a mode of your own:
 ```
 
 or compile it by hand into a directory on `treesit-extra-load-path`:
-`cc -shared -fPIC -O2 -I src src/parser.c -o libtree-sitter-deox.so`.
+`cc -shared -fPIC -O2 -I src src/parser.c src/scanner.c -o libtree-sitter-deox.so`.
 The second was done with Emacs 29.3: `(treesit-language-available-p
 'deox)` is `t` and `examples/sum.dx` parses without an error node.
 

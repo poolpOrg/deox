@@ -196,7 +196,7 @@ The rules the program above follows:
   suffix: its type comes from where it stands. SPEC §4.2.
 
 The keywords are `fn let mut pub if else for while loop match return
-break continue spawn select case chan defer errdefer unsafe asm extern
+break continue spawn select case chan onexit onerror unsafe asm extern
 own ref weak discard or true false nil`, and `var` is reserved. These are
 keywords only where a declaration or clause expects them, and names
 elsewhere: `type struct enum interface import unit with from in link
@@ -460,7 +460,7 @@ fn main() -> Result[(), Error] {
     print(f"{total(lines)?}")
     if let Err(e) = read_config("/nonexistent/app.conf") { print(e.message()) }
     discard parse("7")  // dropping a Result is said out loud
-    defer print("deferred: runs at the end of the block")
+    onexit print("deferred: runs at the end of the block")
     return Ok
 }
 ```
@@ -487,7 +487,7 @@ deferred: runs at the end of the block
 - `panic("why")` is for bugs: the program stops with the message and
   a trace.
   `assert(cond, "why")` panics when the condition is false.
-- `defer f()` runs at the end of the block; `errdefer` only when it
+- `onexit f()` runs at the end of the block; `onerror` only when it
   leaves through an error. `with x = open()? { ... }` drops `x` at the
   brace and forbids moving it out.
 

@@ -72,7 +72,7 @@ fn fold_after_bump(b: Block) -> u64 {
 fn two(a: Block, b: Block, s: State, k: u64) -> u64 { return a.fold() + b.fold() * 2 + sum(s) + k }
 
 fn deferred(s: State) -> u64 {
-    defer print(f"deferred {s.name}")
+    onexit print(f"deferred {s.name}")
     return sum(s)
 }
 

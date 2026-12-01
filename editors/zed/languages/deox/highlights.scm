@@ -196,8 +196,8 @@
   "where"
   "from"
   "in"
-  "defer"
-  "errdefer"
+  "onexit"
+  "onerror"
   "discard"
   "spawn"
 ] @keyword
