@@ -1,8 +1,9 @@
 # The FFT: a design sketch
 
-Status: being built. Steps 1 and 2 of "How it would be built" are
-done: `std/fft` has the one-dimensional transforms of any length, and
-each step's *Done* paragraph says how it is tested. It is written to find out what deoxlang needs so that a physicist or an
+Status: built. Steps 1 to 4 of "How it would be built" are
+done: `std/fft` has the transforms of any length, in one dimension
+and over the axes of tensors, with `Simd` passes and a benchmark
+against NumPy. Each step's *Done* paragraph says how it is tested. It is written to find out what deoxlang needs so that a physicist or an
 engineer can take the spectrum of a signal, filter a field in Fourier
 space, or convolve two long sequences, in the language and with an
 answer that is the same bits on every target.
@@ -135,11 +136,14 @@ for frame in frames {
   two tasks can use one plan at once without a lock.
 - **In place, over slices.** `p.forward(&buf[..])` and
   `p.inverse(&buf[..])` take a `mut []Complex[T]` of the plan's length.
-  A Stockham transform needs a second buffer of n, and the passes run
-  in one buffer of 2n (deoxlang lends no two mutable views of one
-  slice at once); `p.forward_with(&buf[..], &scratch[..])` takes it
-  from the caller, `p.scratch_len()` long, which is what a `@noalloc`
-  loop calls, and `p.forward(&buf[..])` allocates it.
+  The passes run on real and imaginary parts apart (below, "With
+  `Simd`"), in one buffer of `T` with four regions of n: the two
+  buffers a Stockham transform goes between, their real parts and
+  their imaginary parts. One buffer is needed because deoxlang lends no
+  two mutable views of one slice at once. `p.forward_with(&buf[..],
+  &scratch[..])` takes that buffer from the caller, `p.scratch_len()`
+  long; it is what a `@noalloc` loop calls. `p.forward(&buf[..])`
+  allocates it.
 - **The real plan** is `fft.RealPlan[T].new(n)`, with
   `p.forward(xs, &bins)` from `[]T` to `mut []Complex[T]` of n/2 + 1,
   and `p.inverse(bins, &xs)`.
@@ -232,28 +236,33 @@ pub struct ComplexTensor[T: float] {
     pub im: tensor.Tensor[T]
 }
 
-let rho = tensor.zeros[f64]([256, 256])       // a charge density
-let k = fft.forward_real_n(rho)               // ComplexTensor, [256, 129]
-let phi = fft.inverse_real_n(k.scale_by(green), [256, 256])
+let rho = tensor.zeros[f64]([256, 256][..])           // a charge density
+let k = fft.forward_real_n(rho)                       // ComplexTensor, [256, 129]
+let phi = fft.inverse_real_n(k.mul_real(green), [256, 256][..])
 ```
 
 - **Two real tensors of one shape** are what the vector kernels want
   anyway (below), and every tensor operation applies to each half:
   multiplying a spectrum by a real kernel is two products with
   std/tensor's broadcasting, and `ComplexTensor` adds what needs both
-  halves, `mul`, `conj`, `abs` and `power` (`re² + im²`).
+  halves: `mul`, `mul_real`, `scale`, `conj`, `abs` and `power`
+  (`re² + im²`). `fft.of_parts(re, im)` and `fft.of_real(re)` make one.
 - `fft.forward_n(x)` and `fft.inverse_n(x)` transform every axis;
   `fft.forward_axes(x, [0, 2])` the axes named, so a batch of signals
   in the rows of a matrix is `fft.forward_axes(x, [1])`. The real
   forms halve the last axis transformed, as `numpy.fft.rfftn` does,
   and their inverse takes the shape back.
 - **A transform along an axis** is the one-dimensional plan applied to
-  each line of that axis. Lines of the last axis are contiguous; the
-  others are gathered a block of lines at a time into a contiguous
-  buffer, transformed, and scattered back, so every pass reads memory
-  in order.
+  each line of that axis. The lines are gathered sixteen at a time,
+  element j of the k-th line of a group at j·16 + k. That is a
+  Stockham transform that starts at the stride 16, so the plan
+  transforms the group in one call, every pass has whole vectors of
+  sequences, and every pass reads memory in order. A real transform
+  along the last axis named takes its lines one at a time, through a
+  `RealPlan`.
 - **Across tasks.** When a transform is large enough, the lines of an
-  axis are split across the tasks of a scope. Each line is transformed
+  axis are split across the tasks of a scope: up to 16 tasks, from
+  2^18 elements times passes (a quarter of that for the real lines). Each line is transformed
   as one task would transform it, so the split changes where a line is
   computed and never its bits, as std/tensor's matmul splits rows.
 
@@ -266,22 +275,27 @@ vector butterfly with the twiddle splatted, real and imaginary parts
 in separate vectors and no shuffle. A one-dimensional transform over
 interleaved `Complex[T]` is converted to that layout once at the start
 and back at the end, an O(n) pass beside an O(n log n) transform; the
-n-dimensional transforms are in that layout already.
+n-dimensional transforms are in that layout already. A pass is
+vectorized across its sequences, so the first passes of a single line
+(1 sequence, then 4) are scalar, and the sequences left over after the
+last full vector are too. A group of lines has 16 sequences from its
+first pass.
 
 The vector kernels compute each lane as the scalar kernel computes
 it, with the same operations in the same order and no `fma`, so the
 tests hold them to the scalar kernels bit for bit, as
 docs/tensors.md's kernels are held, rather than to a tolerance. `f32`
-uses `Simd[f32, 8]` and `f64` `Simd[f64, 4]`; the widths are settled
-by step 3's benchmark.
+uses `Simd[f32, 8]` and `f64` `Simd[f64, 4]`. std/fft/simd_f32.dx is
+written from simd_f64.dx by scripts/fftsimd.py, so the two are one
+source.
 
 ## Helpers
 
 - `fft.freqs(n, d)` and `fft.real_freqs(n, d)`: the frequency of each
   bin for a sample spacing d, NumPy's `fftfreq` and `rfftfreq`.
 - `fft.shift(xs)` and `fft.unshift(xs)`: the zero frequency moved to
-  the middle and back, NumPy's `fftshift` and `ifftshift`, over slices
-  and over the axes of a tensor.
+  the middle and back, NumPy's `fftshift` and `ifftshift`, over slices.
+  Over the axes of a tensor they are an open question (below).
 - `fft.convolve(a, b)` over real slices, the full linear convolution
   of `numpy.convolve` by the transform of a padded length chosen to
   factor into 2, 3 and 5.
@@ -371,13 +385,76 @@ Each step stands alone, with its own test, and is one pull request:
    bench/fft against NumPy's pocketfft, and FFTW if it is installed,
    for powers of two, a smooth length and a prime, in
    bench/RESULTS.md.
+
+   *Done.* What was built:
+
+   - **The core.** It works on real and imaginary parts apart, over b
+     lines at once (std/fft/core.dx).
+   - **The vector passes.** std/fft/simd_f64.dx has them, and
+     simd_f32.dx is written from it by scripts/fftsimd.py. They are
+     chosen by `match type T`.
+   - **Tensors.** `ComplexTensor`, with `of_parts`, `of_real`, `mul`,
+     `mul_real`, `scale`, `conj`, `power` and `abs`. The functions
+     `forward_n`, `inverse_n`, `forward_axes`, `inverse_axes`,
+     `forward_real_axes`, `inverse_real_axes`, `forward_real_n` and
+     `inverse_real_n` (std/fft/nd.dx).
+   - **The split across tasks.** It is in std/fft/nd_tasks.dx, under
+     `@build(os != "none")`. std/fft/nd_flat.dx computes the same
+     parts in turn on a target without tasks.
+
+   Three things differ from the sketch:
+
+   - The scratch of a plan is now `[]T`, four times the length.
+   - The n-dimensional functions scale as `Norm.Backward` only, and
+     have no `_norm` forms.
+   - `shift` and `unshift` are over slices only.
+
+   The tests (std/fft/nd_test.dx):
+
+   - `fftn`, `ifftn`, `fftn` over axes, `rfftn` and `irfftn` of 22
+     tensors, from scripts/fftref.py's new cases. The largest error is
+     0.92 in the units of "Accuracy", against a bound of 3. Step 2's
+     lines of testdata/fft.txt are unchanged.
+   - Every line of three axes of five shapes, forward and inverse,
+     held bit for bit to the scalar plan's one-dimensional transform
+     of that line. That covers the vector passes, the groups and the
+     split across tasks (64·64·32 is split).
+   - The real lines, split, held bit for bit to `forward_real` and
+     `inverse_real` of each row.
+   - The vector passes held to the scalar ones for every length to 300
+     and five long ones, in `f64` and in `f32`.
+   - Round trips, and the helpers of `ComplexTensor`.
+   - Step 2's bit hash, unchanged across the new core.
+
+   All of them run under both backends.
+
+   The benchmark is bench/fft/run.py, with its table in
+   bench/RESULTS.md. In one dimension std/fft takes 1.1 to 2.2 times
+   NumPy's time. In several dimensions, split across tasks, it takes
+   0.4 to 2 times NumPy's single thread. The vector passes are 1.5 to
+   1.8 times as fast as the scalar ones. FFTW is not installed here,
+   and was not downloaded.
 4. **The site.** The physics sections of for-you.html and
    personas.html.
 
+   *Done.* for-you.html's physicist has a line on `std/fft`, and its
+   "Not yet" names the DCT and DST, special functions (#559) and a
+   cache of plans for the n-dimensional calls; personas.html's game,
+   physics and HPC section has a claim with the accuracy and the
+   times of step 3.
+
 ## Open questions
 
-- **Dedicated real radices.** Whether odd real lengths are worth
-  pocketfft's real butterflies, which step 3's benchmark answers.
+- **Dedicated real radices.** pocketfft's real butterflies. Step 3's
+  benchmark has the real transforms at 1.7 to 2.2 times NumPy's time,
+  the furthest of its cases, so they are the next thing to make
+  faster.
+- **The serial part of a split.** Gathering the lines into groups and
+  scattering them back takes about a quarter of a 512×512 transform,
+  in one task. Each task could write its own lines, once a task can
+  be lent a disjoint part of one buffer.
+- **`shift` and `unshift` over a tensor's axes**, and `_norm` forms of
+  the n-dimensional functions, when a user asks.
 - **Units of measure.** `fft.freqs` of a spacing in seconds should be
   in hertz, `f64[1 / s]`, through a form generic in units as
   `ode.solve_in` is. Transforming a signal with a unit gives bins in

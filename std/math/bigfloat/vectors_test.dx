@@ -1,0 +1,277 @@
+// The package against MPFR: every block of testdata/mpfr.txt, which
+// scripts/mpfr_vectors.c writes, drawn again here from the same
+// xorshift64 and computed with the package. A block's cases are written
+// as the C writes them, and the checksums must agree; a block that
+// differs is printed, to compare with scripts/mpfr_vectors.sh -v.
+import "hash"
+import "math/bigint"
+import "strings"
+
+@embed("testdata/mpfr.txt") let mpfr_vectors: string
+
+struct Rng {
+    s: u64
+}
+
+fn (r: mut Rng) next() -> u64 {
+    r.s = r.s ^ (r.s << 13)
+    r.s = r.s ^ (r.s >> 7)
+    r.s = r.s ^ (r.s << 17)
+    return r.s
+}
+
+fn seeded(op: int, prec: size, mode: int) -> Rng {
+    let mut r = Rng{ s: 0x9e3779b97f4a7c15 ^ ((op as u64) << 48) ^ ((prec as u64) << 16) ^ (mode as u64) }
+    for _ in 0..4 { discard r.next() }
+    return r
+}
+
+let op_names = [
+    "add",
+    "sub",
+    "mul",
+    "div",
+    "sqrt",
+    "fma",
+    "pow",
+    "at",
+    "from_f64",
+    "to_f64",
+    "to_bigint",
+    "parse",
+    "parse_hex",
+    "format_sci",
+    "format_fixed",
+]
+let mode_names = ["HalfEven", "HalfUp", "Down", "Up", "Ceiling", "Floor"]
+let modes = [
+    Rounding.HalfEven,
+    Rounding.HalfUp,
+    Rounding.Down,
+    Rounding.Up,
+    Rounding.Ceiling,
+    Rounding.Floor,
+]
+let ats: [7]size = [1, 2, 24, 53, 64, 113, 300]
+
+fn cases(prec: size) -> int {
+    if prec >= 4096 { return 30 }
+    if prec >= 1000 { return 60 }
+    return 150
+}
+
+// A drawn operand, as scripts/mpfr_vectors.c's draw.
+fn draw[P: size](r: mut Rng) -> Float[P] {
+    if r.next() % 16 == 0 {
+        return match r.next() % 5 {
+            0 => Float[P].zero()
+            1 => Float[P].zero().neg()
+            2 => Float[P].inf()
+            3 => Float[P].inf().neg()
+            _ => Float[P].nan()
+        }
+    }
+    let neg = r.next() & 1 == 1
+    let words = (P + 63) / 64
+    let mut m = bigint.zero()
+    for i in 0..words { m = m.add(bigint.from_u64(r.next()).shl(64 * i)) }
+    let low = bigint.one().shl(P)
+    m = m.rem(low)
+    m = m.with_bit(P - 1, true)
+    match r.next() % 4 {
+        1 => { m = m.shr(P / 2).shl(P / 2) }
+        2 => { m = m.bit_or(bigint.one().shl(P / 2).sub(bigint.one())) }
+        3 => {
+            m = bigint.one().shl(P - 1).add(bigint.from_u64(r.next() % 4)).rem(low)
+            m = m.with_bit(P - 1, true)
+        }
+        _ => { }
+    }
+    let k = r.next() % 8
+    let mut e: i64 = 0
+    if k < 6 {
+        e = (r.next() % 41) as i64 - 20
+    } else if k == 6 {
+        e = (r.next() % 2001) as i64 - 1000
+    } else if r.next() & 1 == 1 {
+        e = emax as i64 - (r.next() % 4) as i64
+    } else {
+        e = emin as i64 + (r.next() % 4) as i64
+    }
+    return Float[P]{ kind: Kind.Finite, neg: neg, exp: e, mant: m }
+}
+
+// A result as the C writes it: the value, then the ternary value.
+fn text[P: size](x: Float[P], t: int) -> string {
+    let v = match x.kind {
+        NaN    => "nan"
+        Inf    => if x.neg { "-inf" } else { "inf" }
+        Zero   => if x.neg { "-0" } else { "0" }
+        Finite => f"{if x.neg { "-" } else { "" }}0x{x.mant.to_hex()}p{x.exp - P as i64}"
+    }
+    return f"{v} {t}"
+}
+
+// The at operation, to one of ats.
+fn at_text[P: size](x: Float[P], i: u64, mode: Rounding) -> string {
+    return match i {
+        0 => { let (r, t) = x.at_round[1](mode); text[1](r, t) }
+        1 => { let (r, t) = x.at_round[2](mode); text[2](r, t) }
+        2 => { let (r, t) = x.at_round[24](mode); text[24](r, t) }
+        3 => { let (r, t) = x.at_round[53](mode); text[53](r, t) }
+        4 => { let (r, t) = x.at_round[64](mode); text[64](r, t) }
+        5 => { let (r, t) = x.at_round[113](mode); text[113](r, t) }
+        _ => { let (r, t) = x.at_round[300](mode); text[300](r, t) }
+    }
+}
+
+// The text a number of chars drawn as the C draws them.
+fn drawn_text(r: mut Rng, hex: bool, prec: size) -> string {
+    let mut sb = strbuf()
+    if r.next() & 1 == 1 { sb.push("-") }
+    if hex { sb.push("0x") }
+    let mut most: u64 = if hex { ((prec + 30) / 4 + 2) as u64 } else { 40 }
+    if most > 120 { most = 120 }
+    let digits = 1 + r.next() % most
+    let point = r.next() % (digits + 1)
+    let set = if hex { "0123456789abcdef" } else { "0123456789" }
+    for i in 0..digits {
+        if i == point { sb.push(".") }
+        let n = set.len() as u64
+        sb.push_byte(set[(r.next() % n) as size])
+    }
+    let k = r.next() % 4
+    if k > 0 {
+        let lim: u64 = if k == 1 { 30 } else if k == 2 { 400 } else { 100000 }
+        let e = r.next() % lim
+        sb.push(if hex { "p" } else { "e" })
+        if r.next() & 1 == 1 { sb.push("-") }
+        sb.push(f"{e}")
+    }
+    return sb.into_string()
+}
+
+// One case of op at P in mode.
+fn one[P: size](op: int, mode: Rounding, r: mut Rng) -> string {
+    if op <= 3 {
+        let a = draw[P](&r)
+        let b = draw[P](&r)
+        let (x, t) = match op {
+            0 => a.add_round(b, mode)
+            1 => a.sub_round(b, mode)
+            2 => a.mul_round(b, mode)
+            _ => a.div_round(b, mode)
+        }
+        return text[P](x, t)
+    }
+    if op == 4 {
+        let (x, t) = draw[P](&r).sqrt_round(mode)
+        return text[P](x, t)
+    }
+    if op == 5 {
+        let a = draw[P](&r)
+        let b = draw[P](&r)
+        let c = draw[P](&r)
+        let (x, t) = a.fma_round(b, c, mode)
+        return text[P](x, t)
+    }
+    if op == 6 {
+        let a = draw[P](&r)
+        let k = r.next() % 8
+        let n = if k < 5 { r.next() % 10 } else if k < 7 { r.next() % 200 } else { r.next() % 100000 }
+        let (x, t) = a.pow_round(n, mode)
+        return text[P](x, t)
+    }
+    if op == 7 {
+        let a = draw[P](&r)
+        return at_text[P](a, r.next() % 7, mode)
+    }
+    if op == 8 {
+        let d = f64.from_bits(r.next())
+        let (x, t) = Float[P].from_f64_round(d, mode)
+        return text[P](x, t)
+    }
+    if op == 9 {
+        let (d, t) = draw[P](&r).to_f64_round(mode)
+        // A NaN's bits are the platform's: it is written nan.
+        if d != d { return f"nan {t}" }
+        return f"{f64.to_bits(d):016x} {t}"
+    }
+    if op == 10 {
+        let mut a = draw[P](&r)
+        if a.kind == Kind.Finite { a.exp = (r.next() % (P as u64 + 60)) as i64 - 20 }
+        return match a.to_bigint(mode) {
+            Some(n) => n.format()
+            None    => "none"
+        }
+    }
+    if op == 11 || op == 12 {
+        let s = drawn_text(&r, op == 12, P)
+        let (x, t) = Float[P].parse_round(s, mode) or panic(f"bigfloat: the drawn text {s} does not parse")
+        return text[P](x, t)
+    }
+    let mut a = draw[P](&r)
+    if op == 14 && a.kind == Kind.Finite { a.exp = (r.next() % 91) as i64 - 30 }
+    let digits = (r.next() % (if op == 13 { 40 } else { 30 })) as size
+    if op == 13 { return a.format_sci(digits, mode) }
+    return a.format_fixed(digits, mode)
+}
+
+// The block of op at P in mode: its texts joined with newlines, and
+// their checksum.
+fn block[P: size](op: int, mode_i: int) -> (string, u64) {
+    let mut r = seeded(op, P, mode_i)
+    let mut sb = strbuf()
+    for i in 0..cases(P) {
+        if i > 0 { sb.push("\n") }
+        sb.push(one[P](op, modes[mode_i as size], &r))
+    }
+    let s = sb.into_string()
+    return (s, hash.fnv64(s))
+}
+
+fn block_at(op: int, prec: size, mode_i: int) -> (string, u64) {
+    return match prec {
+        1    => block[1](op, mode_i)
+        2    => block[2](op, mode_i)
+        3    => block[3](op, mode_i)
+        24   => block[24](op, mode_i)
+        53   => block[53](op, mode_i)
+        64   => block[64](op, mode_i)
+        65   => block[65](op, mode_i)
+        113  => block[113](op, mode_i)
+        128  => block[128](op, mode_i)
+        200  => block[200](op, mode_i)
+        256  => block[256](op, mode_i)
+        1000 => block[1000](op, mode_i)
+        _    => block[4096](op, mode_i)
+    }
+}
+
+fn index_of(names: []string, s: string) -> int {
+    for i in 0..names.len() {
+        if names[i] == s { return i as int }
+    }
+    return -1
+}
+
+@test fn agrees_with_mpfr() {
+    let mut blocks = 0
+    let mut bad = 0
+    for line in strings.lines(mpfr_vectors) {
+        if line.len() == 0 || line[0] == '#' { continue }
+        let f = strings.split(line, " ")
+        let op = index_of(op_names[..], f[0])
+        let prec = strings.parse_int(f[1]) or panic(line)
+        let mode = index_of(mode_names[..], f[2])
+        assert(op >= 0 && mode >= 0, f"a line of testdata/mpfr.txt: {line}")
+        let (s, sum) = block_at(op, prec as size, mode)
+        blocks += 1
+        if f"{sum:016x}" != f[4] {
+            bad += 1
+            if bad <= 3 { print(f"{line}: {sum:016x}\n{s}") }
+        }
+    }
+    assert(bad == 0, f"{bad} of {blocks} blocks differ from MPFR's")
+    assert(blocks > 1000, f"only {blocks} blocks")
+}

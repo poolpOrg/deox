@@ -52,8 +52,9 @@ driver_ios='^TestIOSExamples$'
 skips_android='^TestAndroidExamples/android/(amd64|arm64)/(grid|llamacpp): imports a C header there is none of here|^TestAndroidExamples/android/(amd64|arm64)/gtk: a GTK 4 window, which android/(amd64|arm64) has no GTK for'
 
 # The unicode tables are checked against Go's own only when both are
-# the same Unicode version.
-skips_fast=': the tables are Unicode '
+# the same Unicode version. TestCtMsan runs when it is asked for, until
+# a job of its own installs the clang it needs (#561, step 3).
+skips_fast=': the tables are Unicode |^TestCtMsan: set DEOX_CT_MSAN=1 '
 # gdb and lldb are installed and their tests must run. TestGDBCore
 # needs the kernel to write a core file into the working directory,
 # which a runner whose core_pattern pipes to a collector does not.

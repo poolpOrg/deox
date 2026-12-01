@@ -117,6 +117,11 @@ jobs:
           tree-sitter --version
           cc --version
           git --version
+          # The CPU, and which of the instructions std/crypto's wide
+          # kernels need it has: the 512-bit ones run, and TestCtMsan
+          # checks them, only where AVX-512, VAES and VPCLMULQDQ are.
+          grep -m1 'model name' /proc/cpuinfo
+          grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep -x -E 'aes|pclmulqdq|avx2|avx512f|avx512bw|avx512vl|vaes|vpclmulqdq' | tr '\n' ' '; echo
           printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
           if ! cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -lssl -lcrypto -lsqlite3 -lvulkan; then
             echo "::error::a program linking -lssl -lcrypto -lsqlite3 -lvulkan does not link"

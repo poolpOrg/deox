@@ -1,0 +1,111 @@
+// The solvers against SciPy's on the systems testdata/scipy/solve.py
+// wrote into solve.txt: the LU's solution and its fill beside SuperLU's,
+// and CG's and GMRES's iterations and solutions with no preconditioner,
+// Jacobi's and ILU(0). The dot products are SciPy's in another order,
+// so the solutions agree to the tolerance and the iterations to two.
+import "math"
+import "strings"
+
+@embed("testdata/scipy/solve.txt") let solve_txt: string
+
+struct System {
+    name: string
+    n: size
+    lines: Map[string, List[f64]]
+}
+
+fn systems() -> List[System] {
+    let mut out = List[System]()
+    let mut c = System{ name: "", n: 0, lines: Map[string, List[f64]]() }
+    for line in strings.lines(solve_txt) {
+        if line.len() == 0 || strings.starts_with(line, "#") { continue }
+        let w = strings.split(line, " ")
+        if w[0] == "case" {
+            c = System{ name: w[1].copy(), n: (strings.parse_int(w[2]) or 0) as size, lines: Map[string, List[f64]]() }
+        } else if w[0] == "end" {
+            out.push(c.copy())
+        } else {
+            let mut xs = List[f64]()
+            for s in w[1..] {
+                xs.push(strings.parse_float(s) or panic(f"solve.txt: not a number: {s}"))
+            }
+            c.lines.insert(w[0].copy(), xs)
+        }
+    }
+    return out
+}
+
+fn (c: System) get(key: string) -> borrow List[f64] {
+    match c.lines.get(key) {
+        Some(xs) => return xs
+        None     => panic(f"solve.txt: case {c.name} has no {key}")
+    }
+}
+
+fn (c: System) matrix() -> Csr[f64] {
+    let ptr = c.get("a_ptr")
+    let idx = c.get("a_idx")
+    let val = c.get("a_val")
+    let mut b = builder[f64](c.n, c.n)
+    for i in 0..c.n {
+        for p in (ptr[i] as size)..(ptr[i + 1] as size) { b.push(i, idx[p] as size, val[p]) }
+    }
+    return b.to_csr()
+}
+
+// got is want within rel times the larger of 1 and want's largest.
+fn close(what: string, got: []f64, want: []f64, rel: f64) {
+    let mut big = 1.0
+    for v in want { big = math.fmax(big, math.abs(v)) }
+    for i in 0..want.len() {
+        if math.abs(got[i] - want[i]) > rel * big {
+            panic(f"{what}: x[{i}] is {got[i]}, and SciPy's {want[i]}")
+        }
+    }
+}
+
+fn iterations(what: string, got: size, want: f64) {
+    let w = want as int
+    let g = got as int
+    if g != w {
+        panic(f"{what}: {got} iterations, and SciPy's {w}")
+    }
+}
+
+@test fn as_scipy_solves() -> Result[(), Error] {
+    let all = systems()
+    assert(all.len() == 3, f"{all.len()} systems in solve.txt")
+    for c in all {
+        let a = c.matrix()
+        let b = c.get("b")
+        let f = lu(a.to_csc())?
+        close(f"{c.name}: lu", f.solve(b[..])[..], c.get("x")[..], 1e-12)
+        let mmd = c.get("nnz_mmd")[0] as size
+        let colamd = c.get("nnz_colamd")[0] as size
+        assert(f.nnz() * 4 < mmd * 5, f"{c.name}: a fill of {f.nnz()}, more than a quarter over SuperLU's {mmd}")
+        let t = tol(1e-10, 0.0)
+        let jac = Jacobi.of(a)?
+        let ilu = Ilu0.of(a)?
+        if c.lines.get("cg_none_it") != None {
+            let r0 = cg(a, b[..], none(), t)?
+            iterations(f"{c.name}: cg", r0.iterations, c.get("cg_none_it")[0])
+            close(f"{c.name}: cg", r0.x[..], c.get("cg_none_x")[..], 1e-8)
+            let r1 = cg(a, b[..], jac, t)?
+            iterations(f"{c.name}: cg, Jacobi", r1.iterations, c.get("cg_jacobi_it")[0])
+            close(f"{c.name}: cg, Jacobi", r1.x[..], c.get("cg_jacobi_x")[..], 1e-8)
+            let r2 = cg(a, b[..], ilu, t)?
+            iterations(f"{c.name}: cg, ILU(0)", r2.iterations, c.get("cg_ilu0_it")[0])
+            close(f"{c.name}: cg, ILU(0)", r2.x[..], c.get("cg_ilu0_x")[..], 1e-8)
+        }
+        let g0 = gmres(a, b[..], none(), t)?
+        iterations(f"{c.name}: gmres", g0.iterations, c.get("gmres_none_it")[0])
+        close(f"{c.name}: gmres", g0.x[..], c.get("gmres_none_x")[..], 1e-8)
+        let g1 = gmres(a, b[..], jac, t)?
+        iterations(f"{c.name}: gmres, Jacobi", g1.iterations, c.get("gmres_jacobi_it")[0])
+        close(f"{c.name}: gmres, Jacobi", g1.x[..], c.get("gmres_jacobi_x")[..], 1e-8)
+        let g2 = gmres(a, b[..], ilu, t)?
+        iterations(f"{c.name}: gmres, ILU(0)", g2.iterations, c.get("gmres_ilu0_it")[0])
+        close(f"{c.name}: gmres, ILU(0)", g2.x[..], c.get("gmres_ilu0_x")[..], 1e-8)
+    }
+    return Ok(())
+}

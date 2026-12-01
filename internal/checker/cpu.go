@@ -21,12 +21,12 @@ import (
 
 // CpuFeatures are the names @cpu knows, in the order of the runtime's
 // bits (DX_CPU_ in deox_core.h): bit i is CpuFeatures[i].
-var CpuFeatures = []string{"aes", "clmul", "sha1", "sha2", "sha512", "sha3", "vaes", "vclmul", "avx512", "avx2"}
+var CpuFeatures = []string{"aes", "clmul", "sha1", "sha2", "sha512", "sha3", "vaes", "vclmul", "avx512", "avx2", "bmi2"}
 
 // cpuArchFeatures are the features each architecture has instructions
 // for. amd64 has no SHA-3 instructions.
 var cpuArchFeatures = map[string][]string{
-	"amd64": {"aes", "clmul", "sha1", "sha2", "sha512", "vaes", "vclmul", "avx512", "avx2"},
+	"amd64": {"aes", "clmul", "sha1", "sha2", "sha512", "vaes", "vclmul", "avx512", "avx2", "bmi2"},
 	"arm64": {"aes", "clmul", "sha1", "sha2", "sha512", "sha3"},
 }
 

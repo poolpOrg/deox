@@ -22,8 +22,17 @@ mpmath's DFT at 40 digits. Each line is
     i n j x ...        numpy.fft.irfft of n/2 + 1 complex bins, to n values
     f n d k x ...      numpy.fft.fftfreq(n, d), and q for rfftfreq
     v na nb k x ...    numpy.convolve of na and nb real inputs
+    n seed shape k re im ...        numpy.fft.fftn of complex inputs
+    j seed shape k re im ...        numpy.fft.ifftn of complex inputs
+    a seed shape axes k re im ...   numpy.fft.fftn(x, axes=axes)
+    m seed shape k re im ...        numpy.fft.rfftn of real inputs
+    k seed shape k x ...            numpy.fft.irfftn to shape, from
+                                    complex bins of its spectrum's shape
 
-with every bin for lengths up to 32 and a sample of them above, the
+with every bin for lengths up to 32 and a sample of them above (by the
+flat index, for a tensor of more than 256 elements), a shape and axes
+written as numbers joined by commas, and the n-dimensional inputs from
+an LCG of their own seed, the
 floats as repr writes them. A last line, "numpy", gives NumPy's own
 error in double for each length of c, measured as the tests measure
 std/fft's, for docs/fft.md.
@@ -54,13 +63,27 @@ CONVOLVE = [(1, 1), (1, 5), (3, 4), (10, 33), (100, 7), (255, 256), (1000, 999)]
 
 KINDS = {"c": 0, "r": 1, "i": 2, "v": 3}
 
+# n-dimensional cases: kind, shape, axes (None for all).
+TENSORS = [
+    ("n", [4, 6, 5], None), ("n", [8, 9], None), ("n", [3, 1, 7, 2], None),
+    ("n", [16, 16], None), ("n", [5], None), ("n", [97, 3], None),
+    ("n", [2, 3, 4, 5], None), ("n", [64, 64, 32], None),
+    ("j", [4, 6, 5], None), ("j", [97, 6], None),
+    ("a", [6, 10, 7], [1]), ("a", [4, 5, 6], [2, 0]), ("a", [33, 40], [0]),
+    ("m", [8, 6], None), ("m", [5, 7, 9], None), ("m", [4, 1, 10], None),
+    ("m", [128, 96], None), ("m", [7], None),
+    ("k", [6, 8], None), ("k", [5, 7, 9], None), ("k", [3, 4, 7], None),
+    ("k", [64, 50], None),
+]
+TENSOR_SEED = 1 << 40
+
 
 class Lcg:
     """The tests' generator: Knuth's MMIX LCG, each number the top 53
     bits of the state as a double in [-1, 1)."""
 
-    def __init__(self, n, kind):
-        self.s = (n * 4 + KINDS[kind]) & MASK
+    def __init__(self, n, kind, seed=None):
+        self.s = (n * 4 + KINDS[kind]) & MASK if seed is None else seed
 
     def next(self):
         self.s = (self.s * 6364136223846793005 + 1442695040888963407) & MASK
@@ -143,6 +166,51 @@ def error(y, t, xs):
     return float(np.max(np.abs(y.astype(np.complex128) - t.astype(np.complex128)))) / scale
 
 
+def joined(xs):
+    return ",".join(str(x) for x in xs)
+
+
+def flat_sample(count):
+    """The flat indices checked of a tensor of count elements."""
+    if count <= 256:
+        return list(range(count))
+    return sample(count + 1000, count)
+
+
+def tensor_case(w, kind, shape, axes, seed):
+    g = Lcg(0, "c", seed)
+    size = int(np.prod(shape))
+    head = f"{kind} {seed} {joined(shape)}" + (f" {joined(axes)}" if axes else "")
+    if kind in "nja":
+        flat = []
+        for _ in range(size):
+            re = g.next()
+            flat.append(complex(re, g.next()))
+        x = np.array(flat, dtype=np.clongdouble).reshape(shape)
+        if kind == "n":
+            t = np.fft.fftn(x)
+        elif kind == "j":
+            t = np.fft.ifftn(x)
+        else:
+            t = np.fft.fftn(x, axes=axes)
+        t = t.reshape(-1)
+        parts = [head] + [f"{k} {text(t[k].real)} {text(t[k].imag)}" for k in flat_sample(t.size)]
+    elif kind == "m":
+        x = np.array([g.next() for _ in range(size)], dtype=np.longdouble).reshape(shape)
+        t = np.fft.rfftn(x).reshape(-1)
+        parts = [head] + [f"{k} {text(t[k].real)} {text(t[k].imag)}" for k in flat_sample(t.size)]
+    else:
+        bshape = shape[:-1] + [shape[-1] // 2 + 1]
+        flat = []
+        for _ in range(int(np.prod(bshape))):
+            re = g.next()
+            flat.append(complex(re, g.next()))
+        x = np.array(flat, dtype=np.clongdouble).reshape(bshape)
+        t = np.fft.irfftn(x, shape, axes=list(range(len(shape)))).reshape(-1)
+        parts = [head] + [f"{k} {text(t[k])}" for k in flat_sample(t.size)]
+    w(" ".join(parts) + "\n")
+
+
 def main():
     check_versions()
     w = sys.stdout.write
@@ -184,6 +252,8 @@ def main():
         for k in sample(na + nb - 1, na + nb - 1):
             parts.append(f"{k} {text(t[k])}")
         w(" ".join(parts) + "\n")
+    for i, (kind, shape, axes) in enumerate(TENSORS):
+        tensor_case(w, kind, shape, axes, TENSOR_SEED + i)
     w("numpy " + " ".join(numpy_errors) + "\n")
 
 
