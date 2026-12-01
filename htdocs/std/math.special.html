@@ -101,10 +101,12 @@ bracket that halves when a step leaves it.</p>
 <li><a href="#lbeta"><code>pub fn lbeta(a: f64, b: f64) -&gt; f64</code></a></li>
 <li><a href="#gamma_p"><code>pub fn gamma_p(a: f64, x: f64) -&gt; f64</code></a></li>
 <li><a href="#gamma_q"><code>pub fn gamma_q(a: f64, x: f64) -&gt; f64</code></a></li>
+<li><a href="#gamma_p_derivative"><code>pub fn gamma_p_derivative(a: f64, x: f64) -&gt; f64</code></a></li>
 <li><a href="#gamma_p_inv"><code>pub fn gamma_p_inv(a: f64, p: f64) -&gt; f64</code></a></li>
 <li><a href="#gamma_q_inv"><code>pub fn gamma_q_inv(a: f64, q: f64) -&gt; f64</code></a></li>
 <li><a href="#beta_inc"><code>pub fn beta_inc(a: f64, b: f64, x: f64) -&gt; f64</code></a></li>
 <li><a href="#beta_inc_c"><code>pub fn beta_inc_c(a: f64, b: f64, x: f64) -&gt; f64</code></a></li>
+<li><a href="#beta_inc_derivative"><code>pub fn beta_inc_derivative(a: f64, b: f64, x: f64) -&gt; f64</code></a></li>
 <li><a href="#beta_inc_inv"><code>pub fn beta_inc_inv(a: f64, b: f64, p: f64) -&gt; f64</code></a></li>
 </ul>
 <h2>Functions</h2>
@@ -173,6 +175,10 @@ function, for a &gt; 0 and x ≥ 0; NaN otherwise.</p>
 <h3 id="gamma_q"><a href="#gamma_q">fn gamma_q</a></h3>
 <pre>pub fn gamma_q(a: f64, x: f64) -&gt; f64</pre>
 <p>Q(a, x) = 1 − P(a, x), computed as itself where it is small.</p>
+<h3 id="gamma_p_derivative"><a href="#gamma_p_derivative">fn gamma_p_derivative</a></h3>
+<pre>pub fn gamma_p_derivative(a: f64, x: f64) -&gt; f64</pre>
+<p>∂P(a, x)/∂x = x^(a−1)·e^(−x)/Γ(a), the gamma distribution&#39;s density,
+for a &gt; 0 and x ≥ 0; NaN otherwise. Boost&#39;s gamma_p_derivative.</p>
 <h3 id="gamma_p_inv"><a href="#gamma_p_inv">fn gamma_p_inv</a></h3>
 <pre>pub fn gamma_p_inv(a: f64, p: f64) -&gt; f64</pre>
 <p>The x where P(a, x) = p, for a &gt; 0 and p in [0, 1].</p>
@@ -187,6 +193,11 @@ b &gt; 0 and x in [0, 1]; NaN otherwise.</p>
 <pre>pub fn beta_inc_c(a: f64, b: f64, x: f64) -&gt; f64</pre>
 <p>1 − I_x(a, b) = I_(1−x)(b, a), computed as itself where it is
 small.</p>
+<h3 id="beta_inc_derivative"><a href="#beta_inc_derivative">fn beta_inc_derivative</a></h3>
+<pre>pub fn beta_inc_derivative(a: f64, b: f64, x: f64) -&gt; f64</pre>
+<p>∂I_x(a, b)/∂x = x^(a−1)·(1 − x)^(b−1)/B(a, b), the beta
+distribution&#39;s density, for a &gt; 0, b &gt; 0 and x in [0, 1]; NaN
+otherwise. Boost&#39;s ibeta_derivative.</p>
 <h3 id="beta_inc_inv"><a href="#beta_inc_inv">fn beta_inc_inv</a></h3>
 <pre>pub fn beta_inc_inv(a: f64, b: f64, p: f64) -&gt; f64</pre>
 <p>The x where I_x(a, b) = p, for a &gt; 0, b &gt; 0 and p in [0, 1].</p>

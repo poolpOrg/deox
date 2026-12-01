@@ -1,0 +1,899 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stats · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package stats</h1>
+<p><code>import &quot;stats&quot;</code></p>
+<p>Probability distributions, and the statistics of samples
+(docs/special.md).</p>
+<pre><code>let t = stats.student_t(9.0)?
+let half_width = t.quantile(0.975) * s / math.sqrt(10.0)
+let mut rng = random.seed(7)
+let xs = stats.gamma(2.0, 0.5)?.samples(&amp;rng, 1000)
+let p = stats.poisson(3.2)?.cdf(5)</code></pre>
+<p>A distribution is a value made by a function that checks its
+parameters, and returns Error.Parameter for one outside its range.
+After that no method fails: an argument outside the support has the
+value the definition gives (a pdf of 0, a cdf of 0 or 1), and a
+probability outside [0, 1] has a quantile of NaN, as in SciPy. The
+cdf and the quantiles go through std/math/special&#39;s incomplete gamma
+and beta functions, and the samples take a random.Rng, so that a
+seed fixes them.</p>
+<p>The binomial and Poisson distributions.</p>
+<p>Their probabilities are Loader&#39;s saddle-point forms (R&#39;s dbinom and
+dpois): e^(−δ(k) − bd0(k, λ))/√(2πk) for the Poisson, where δ is
+Stirling&#39;s correction and bd0(x, m) = x·log(x/m) + m − x is computed
+without cancellation, so that a probability near the mean of a large
+n or λ keeps its digits where k·log λ − λ − log k! would lose them.
+Their cdfs are the incomplete beta and gamma functions, their
+quantiles a search on the cdf, as SciPy&#39;s: the smallest k whose cdf
+reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#normal"><code>pub fn normal(mu: f64, sigma: f64) -&gt; Result[Normal, Error]</code></a></li>
+<li><a href="#log_normal"><code>pub fn log_normal(mu: f64, sigma: f64) -&gt; Result[LogNormal, Error]</code></a></li>
+<li><a href="#uniform"><code>pub fn uniform(lo: f64, hi: f64) -&gt; Result[Uniform, Error]</code></a></li>
+<li><a href="#exponential"><code>pub fn exponential(rate: f64) -&gt; Result[Exponential, Error]</code></a></li>
+<li><a href="#gamma"><code>pub fn gamma(shape: f64, scale: f64) -&gt; Result[Gamma, Error]</code></a></li>
+<li><a href="#beta"><code>pub fn beta(a: f64, b: f64) -&gt; Result[Beta, Error]</code></a></li>
+<li><a href="#chi_squared"><code>pub fn chi_squared(k: f64) -&gt; Result[ChiSquared, Error]</code></a></li>
+<li><a href="#student_t"><code>pub fn student_t(nu: f64) -&gt; Result[StudentT, Error]</code></a></li>
+<li><a href="#binomial"><code>pub fn binomial(n: int, p: f64) -&gt; Result[Binomial, Error]</code></a></li>
+<li><a href="#poisson"><code>pub fn poisson(lambda: f64) -&gt; Result[Poisson, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Continuous"><code>pub interface Continuous { ... }</code></a></li>
+<li><a href="#Discrete"><code>pub interface Discrete { ... }</code></a></li>
+<li><a href="#Normal"><code>pub struct Normal { ... }</code></a>
+<ul>
+<li><a href="#Normal.pdf"><code>pub fn (d: Normal) pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Normal.log_pdf"><code>pub fn (d: Normal) log_pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Normal.cdf"><code>pub fn (d: Normal) cdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Normal.sf"><code>pub fn (d: Normal) sf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Normal.quantile"><code>pub fn (d: Normal) quantile(p: f64) -&gt; f64</code></a></li>
+<li><a href="#Normal.quantile_sf"><code>pub fn (d: Normal) quantile_sf(q: f64) -&gt; f64</code></a></li>
+<li><a href="#Normal.mean"><code>pub fn (d: Normal) mean() -&gt; f64</code></a></li>
+<li><a href="#Normal.variance"><code>pub fn (d: Normal) variance() -&gt; f64</code></a></li>
+<li><a href="#Normal.sample"><code>pub fn (d: Normal) sample(r: mut random.Rng) -&gt; f64</code></a></li>
+<li><a href="#Normal.samples"><code>pub fn (d: Normal) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+</ul>
+</li>
+<li><a href="#LogNormal"><code>pub struct LogNormal { ... }</code></a>
+<ul>
+<li><a href="#LogNormal.pdf"><code>pub fn (d: LogNormal) pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#LogNormal.log_pdf"><code>pub fn (d: LogNormal) log_pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#LogNormal.cdf"><code>pub fn (d: LogNormal) cdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#LogNormal.sf"><code>pub fn (d: LogNormal) sf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#LogNormal.quantile"><code>pub fn (d: LogNormal) quantile(p: f64) -&gt; f64</code></a></li>
+<li><a href="#LogNormal.quantile_sf"><code>pub fn (d: LogNormal) quantile_sf(q: f64) -&gt; f64</code></a></li>
+<li><a href="#LogNormal.mean"><code>pub fn (d: LogNormal) mean() -&gt; f64</code></a></li>
+<li><a href="#LogNormal.variance"><code>pub fn (d: LogNormal) variance() -&gt; f64</code></a></li>
+<li><a href="#LogNormal.sample"><code>pub fn (d: LogNormal) sample(r: mut random.Rng) -&gt; f64</code></a></li>
+<li><a href="#LogNormal.samples"><code>pub fn (d: LogNormal) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+</ul>
+</li>
+<li><a href="#Uniform"><code>pub struct Uniform { ... }</code></a>
+<ul>
+<li><a href="#Uniform.pdf"><code>pub fn (d: Uniform) pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Uniform.log_pdf"><code>pub fn (d: Uniform) log_pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Uniform.cdf"><code>pub fn (d: Uniform) cdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Uniform.sf"><code>pub fn (d: Uniform) sf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Uniform.quantile"><code>pub fn (d: Uniform) quantile(p: f64) -&gt; f64</code></a></li>
+<li><a href="#Uniform.quantile_sf"><code>pub fn (d: Uniform) quantile_sf(q: f64) -&gt; f64</code></a></li>
+<li><a href="#Uniform.mean"><code>pub fn (d: Uniform) mean() -&gt; f64</code></a></li>
+<li><a href="#Uniform.variance"><code>pub fn (d: Uniform) variance() -&gt; f64</code></a></li>
+<li><a href="#Uniform.sample"><code>pub fn (d: Uniform) sample(r: mut random.Rng) -&gt; f64</code></a></li>
+<li><a href="#Uniform.samples"><code>pub fn (d: Uniform) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+</ul>
+</li>
+<li><a href="#Exponential"><code>pub struct Exponential { ... }</code></a>
+<ul>
+<li><a href="#Exponential.pdf"><code>pub fn (d: Exponential) pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Exponential.log_pdf"><code>pub fn (d: Exponential) log_pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Exponential.cdf"><code>pub fn (d: Exponential) cdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Exponential.sf"><code>pub fn (d: Exponential) sf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Exponential.quantile"><code>pub fn (d: Exponential) quantile(p: f64) -&gt; f64</code></a></li>
+<li><a href="#Exponential.quantile_sf"><code>pub fn (d: Exponential) quantile_sf(q: f64) -&gt; f64</code></a></li>
+<li><a href="#Exponential.mean"><code>pub fn (d: Exponential) mean() -&gt; f64</code></a></li>
+<li><a href="#Exponential.variance"><code>pub fn (d: Exponential) variance() -&gt; f64</code></a></li>
+<li><a href="#Exponential.sample"><code>pub fn (d: Exponential) sample(r: mut random.Rng) -&gt; f64</code></a></li>
+<li><a href="#Exponential.samples"><code>pub fn (d: Exponential) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+</ul>
+</li>
+<li><a href="#Gamma"><code>pub struct Gamma { ... }</code></a>
+<ul>
+<li><a href="#Gamma.pdf"><code>pub fn (d: Gamma) pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Gamma.log_pdf"><code>pub fn (d: Gamma) log_pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Gamma.cdf"><code>pub fn (d: Gamma) cdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Gamma.sf"><code>pub fn (d: Gamma) sf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Gamma.quantile"><code>pub fn (d: Gamma) quantile(p: f64) -&gt; f64</code></a></li>
+<li><a href="#Gamma.quantile_sf"><code>pub fn (d: Gamma) quantile_sf(q: f64) -&gt; f64</code></a></li>
+<li><a href="#Gamma.mean"><code>pub fn (d: Gamma) mean() -&gt; f64</code></a></li>
+<li><a href="#Gamma.variance"><code>pub fn (d: Gamma) variance() -&gt; f64</code></a></li>
+<li><a href="#Gamma.sample"><code>pub fn (d: Gamma) sample(r: mut random.Rng) -&gt; f64</code></a></li>
+<li><a href="#Gamma.samples"><code>pub fn (d: Gamma) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+</ul>
+</li>
+<li><a href="#Beta"><code>pub struct Beta { ... }</code></a>
+<ul>
+<li><a href="#Beta.pdf"><code>pub fn (d: Beta) pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Beta.log_pdf"><code>pub fn (d: Beta) log_pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Beta.cdf"><code>pub fn (d: Beta) cdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Beta.sf"><code>pub fn (d: Beta) sf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#Beta.quantile"><code>pub fn (d: Beta) quantile(p: f64) -&gt; f64</code></a></li>
+<li><a href="#Beta.quantile_sf"><code>pub fn (d: Beta) quantile_sf(q: f64) -&gt; f64</code></a></li>
+<li><a href="#Beta.mean"><code>pub fn (d: Beta) mean() -&gt; f64</code></a></li>
+<li><a href="#Beta.variance"><code>pub fn (d: Beta) variance() -&gt; f64</code></a></li>
+<li><a href="#Beta.sample"><code>pub fn (d: Beta) sample(r: mut random.Rng) -&gt; f64</code></a></li>
+<li><a href="#Beta.samples"><code>pub fn (d: Beta) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+</ul>
+</li>
+<li><a href="#ChiSquared"><code>pub struct ChiSquared { ... }</code></a>
+<ul>
+<li><a href="#ChiSquared.pdf"><code>pub fn (d: ChiSquared) pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#ChiSquared.log_pdf"><code>pub fn (d: ChiSquared) log_pdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#ChiSquared.cdf"><code>pub fn (d: ChiSquared) cdf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#ChiSquared.sf"><code>pub fn (d: ChiSquared) sf(x: f64) -&gt; f64</code></a></li>
+<li><a href="#ChiSquared.quantile"><code>pub fn (d: ChiSquared) quantile(p: f64) -&gt; f64</code></a></li>
+<li><a href="#ChiSquared.quantile_sf"><code>pub fn (d: ChiSquared) quantile_sf(q: f64) -&gt; f64</code></a></li>
+<li><a href="#ChiSquared.mean"><code>pub fn (d: ChiSquared) mean() -&gt; f64</code></a></li>
+<li><a href="#ChiSquared.variance"><code>pub fn (d: ChiSquared) variance() -&gt; f64</code></a></li>
+<li><a href="#ChiSquared.sample"><code>pub fn (d: ChiSquared) sample(r: mut random.Rng) -&gt; f64</code></a></li>
+<li><a href="#ChiSquared.samples"><code>pub fn (d: ChiSquared) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+</ul>
+</li>
+<li><a href="#StudentT"><code>pub struct StudentT { ... }</code></a>
+<ul>
+<li><a href="#StudentT.pdf"><code>pub fn (d: StudentT) pdf(t: f64) -&gt; f64</code></a></li>
+<li><a href="#StudentT.log_pdf"><code>pub fn (d: StudentT) log_pdf(t: f64) -&gt; f64</code></a></li>
+<li><a href="#StudentT.cdf"><code>pub fn (d: StudentT) cdf(t: f64) -&gt; f64</code></a></li>
+<li><a href="#StudentT.sf"><code>pub fn (d: StudentT) sf(t: f64) -&gt; f64</code></a></li>
+<li><a href="#StudentT.quantile"><code>pub fn (d: StudentT) quantile(p: f64) -&gt; f64</code></a></li>
+<li><a href="#StudentT.quantile_sf"><code>pub fn (d: StudentT) quantile_sf(q: f64) -&gt; f64</code></a></li>
+<li><a href="#StudentT.mean"><code>pub fn (d: StudentT) mean() -&gt; f64</code></a></li>
+<li><a href="#StudentT.variance"><code>pub fn (d: StudentT) variance() -&gt; f64</code></a></li>
+<li><a href="#StudentT.sample"><code>pub fn (d: StudentT) sample(r: mut random.Rng) -&gt; f64</code></a></li>
+<li><a href="#StudentT.samples"><code>pub fn (d: StudentT) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+</ul>
+</li>
+<li><a href="#Binomial"><code>pub struct Binomial { ... }</code></a>
+<ul>
+<li><a href="#Binomial.pmf"><code>pub fn (d: Binomial) pmf(k: int) -&gt; f64</code></a></li>
+<li><a href="#Binomial.log_pmf"><code>pub fn (d: Binomial) log_pmf(k: int) -&gt; f64</code></a></li>
+<li><a href="#Binomial.cdf"><code>pub fn (d: Binomial) cdf(k: int) -&gt; f64</code></a></li>
+<li><a href="#Binomial.sf"><code>pub fn (d: Binomial) sf(k: int) -&gt; f64</code></a></li>
+<li><a href="#Binomial.quantile"><code>pub fn (d: Binomial) quantile(p: f64) -&gt; int</code></a></li>
+<li><a href="#Binomial.quantile_sf"><code>pub fn (d: Binomial) quantile_sf(q: f64) -&gt; int</code></a></li>
+<li><a href="#Binomial.mean"><code>pub fn (d: Binomial) mean() -&gt; f64</code></a></li>
+<li><a href="#Binomial.variance"><code>pub fn (d: Binomial) variance() -&gt; f64</code></a></li>
+<li><a href="#Binomial.sample"><code>pub fn (d: Binomial) sample(r: mut random.Rng) -&gt; int</code></a></li>
+<li><a href="#Binomial.samples"><code>pub fn (d: Binomial) samples(r: mut random.Rng, n: size) -&gt; List[int]</code></a></li>
+</ul>
+</li>
+<li><a href="#Poisson"><code>pub struct Poisson { ... }</code></a>
+<ul>
+<li><a href="#Poisson.pmf"><code>pub fn (d: Poisson) pmf(k: int) -&gt; f64</code></a></li>
+<li><a href="#Poisson.log_pmf"><code>pub fn (d: Poisson) log_pmf(k: int) -&gt; f64</code></a></li>
+<li><a href="#Poisson.cdf"><code>pub fn (d: Poisson) cdf(k: int) -&gt; f64</code></a></li>
+<li><a href="#Poisson.sf"><code>pub fn (d: Poisson) sf(k: int) -&gt; f64</code></a></li>
+<li><a href="#Poisson.quantile"><code>pub fn (d: Poisson) quantile(p: f64) -&gt; int</code></a></li>
+<li><a href="#Poisson.quantile_sf"><code>pub fn (d: Poisson) quantile_sf(q: f64) -&gt; int</code></a></li>
+<li><a href="#Poisson.mean"><code>pub fn (d: Poisson) mean() -&gt; f64</code></a></li>
+<li><a href="#Poisson.variance"><code>pub fn (d: Poisson) variance() -&gt; f64</code></a></li>
+<li><a href="#Poisson.sample"><code>pub fn (d: Poisson) sample(r: mut random.Rng) -&gt; int</code></a></li>
+<li><a href="#Poisson.samples"><code>pub fn (d: Poisson) samples(r: mut random.Rng, n: size) -&gt; List[int]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="normal"><a href="#normal">fn normal</a></h3>
+<pre>pub fn normal(mu: f64, sigma: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Normal">Normal</a>, <a href="#Error">Error</a>]</pre>
+<p>The normal distribution; sigma must be positive and both finite.</p>
+<h3 id="log_normal"><a href="#log_normal">fn log_normal</a></h3>
+<pre>pub fn log_normal(mu: f64, sigma: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#LogNormal">LogNormal</a>, <a href="#Error">Error</a>]</pre>
+<p>The log-normal distribution; sigma must be positive and both finite.</p>
+<h3 id="uniform"><a href="#uniform">fn uniform</a></h3>
+<pre>pub fn uniform(lo: f64, hi: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Uniform">Uniform</a>, <a href="#Error">Error</a>]</pre>
+<p>The uniform distribution; lo must be below hi and both finite.</p>
+<h3 id="exponential"><a href="#exponential">fn exponential</a></h3>
+<pre>pub fn exponential(rate: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Exponential">Exponential</a>, <a href="#Error">Error</a>]</pre>
+<p>The exponential distribution; rate must be positive and finite.</p>
+<h3 id="gamma"><a href="#gamma">fn gamma</a></h3>
+<pre>pub fn gamma(shape: f64, scale: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Gamma">Gamma</a>, <a href="#Error">Error</a>]</pre>
+<p>The gamma distribution; shape and scale must be positive and finite.</p>
+<h3 id="beta"><a href="#beta">fn beta</a></h3>
+<pre>pub fn beta(a: f64, b: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Beta">Beta</a>, <a href="#Error">Error</a>]</pre>
+<p>The beta distribution; a and b must be positive and finite.</p>
+<h3 id="chi_squared"><a href="#chi_squared">fn chi_squared</a></h3>
+<pre>pub fn chi_squared(k: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ChiSquared">ChiSquared</a>, <a href="#Error">Error</a>]</pre>
+<p>The chi-squared distribution; k must be positive and finite.</p>
+<h3 id="student_t"><a href="#student_t">fn student_t</a></h3>
+<pre>pub fn student_t(nu: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#StudentT">StudentT</a>, <a href="#Error">Error</a>]</pre>
+<p>Student&#39;s t distribution; nu must be positive and finite.</p>
+<h3 id="binomial"><a href="#binomial">fn binomial</a></h3>
+<pre>pub fn binomial(n: int, p: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Binomial">Binomial</a>, <a href="#Error">Error</a>]</pre>
+<p>The binomial distribution; n must be at least 0 and p in [0, 1].</p>
+<h3 id="poisson"><a href="#poisson">fn poisson</a></h3>
+<pre>pub fn poisson(lambda: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Poisson">Poisson</a>, <a href="#Error">Error</a>]</pre>
+<p>The Poisson distribution; lambda must be positive and finite.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The parameter named is outside its range.
+    Parameter(name: string, value: f64)
+}</pre>
+<p>Why a distribution cannot be made.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as a sentence.</p>
+</div>
+<h3 id="Continuous"><a href="#Continuous">interface Continuous</a></h3>
+<pre>pub interface Continuous {
+    /// The probability density at x, 0 outside the support.
+    fn pdf(x: f64) -&gt; f64
+    /// The logarithm of the density at x, −∞ outside the support.
+    fn log_pdf(x: f64) -&gt; f64
+    /// P(X ≤ x).
+    fn cdf(x: f64) -&gt; f64
+    /// P(X &gt; x), computed as itself rather than as 1 − cdf.
+    fn sf(x: f64) -&gt; f64
+    /// The x where cdf(x) = p; NaN for a p outside [0, 1].
+    fn quantile(p: f64) -&gt; f64
+    /// The x where sf(x) = q; NaN for a q outside [0, 1].
+    fn quantile_sf(q: f64) -&gt; f64
+    /// The mean.
+    fn mean() -&gt; f64
+    /// The variance.
+    fn variance() -&gt; f64
+    /// A sample, drawn with r.
+    fn sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; f64
+}</pre>
+<p>A continuous distribution over f64.</p>
+<h3 id="Discrete"><a href="#Discrete">interface Discrete</a></h3>
+<pre>pub interface Discrete {
+    /// P(X = k), 0 outside the support.
+    fn pmf(k: int) -&gt; f64
+    /// log P(X = k), −∞ outside the support.
+    fn log_pmf(k: int) -&gt; f64
+    /// P(X ≤ k).
+    fn cdf(k: int) -&gt; f64
+    /// P(X &gt; k), computed as itself rather than as 1 − cdf.
+    fn sf(k: int) -&gt; f64
+    /// The smallest k whose cdf reaches p.
+    fn quantile(p: f64) -&gt; int
+    /// The smallest k whose sf is at most q.
+    fn quantile_sf(q: f64) -&gt; int
+    /// The mean.
+    fn mean() -&gt; f64
+    /// The variance.
+    fn variance() -&gt; f64
+    /// A sample, drawn with r.
+    fn sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; int
+}</pre>
+<p>A discrete distribution over int.</p>
+<h3 id="Normal"><a href="#Normal">struct Normal</a></h3>
+<pre>pub struct Normal {
+    /// The mean.
+    pub mu: f64
+    /// The standard deviation.
+    pub sigma: f64
+}</pre>
+<p>The normal distribution of mean mu and deviation sigma.</p>
+<h4 id="Normal.pdf"><a href="#Normal.pdf">fn (Normal) pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Normal">Normal</a>) pdf(x: f64) -&gt; f64</pre>
+<p>The probability density at x, 0 outside the support.</p>
+</div>
+<h4 id="Normal.log_pdf"><a href="#Normal.log_pdf">fn (Normal) log_pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Normal">Normal</a>) log_pdf(x: f64) -&gt; f64</pre>
+<p>The logarithm of the density at x, −∞ outside the support.</p>
+</div>
+<h4 id="Normal.cdf"><a href="#Normal.cdf">fn (Normal) cdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Normal">Normal</a>) cdf(x: f64) -&gt; f64</pre>
+<p>P(X ≤ x).</p>
+</div>
+<h4 id="Normal.sf"><a href="#Normal.sf">fn (Normal) sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Normal">Normal</a>) sf(x: f64) -&gt; f64</pre>
+<p>P(X &gt; x), computed as itself rather than as 1 − cdf.</p>
+</div>
+<h4 id="Normal.quantile"><a href="#Normal.quantile">fn (Normal) quantile</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Normal">Normal</a>) quantile(p: f64) -&gt; f64</pre>
+<p>The x where cdf(x) = p; NaN for a p outside [0, 1].</p>
+</div>
+<h4 id="Normal.quantile_sf"><a href="#Normal.quantile_sf">fn (Normal) quantile_sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Normal">Normal</a>) quantile_sf(q: f64) -&gt; f64</pre>
+<p>The x where sf(x) = q; NaN for a q outside [0, 1].</p>
+</div>
+<h4 id="Normal.mean"><a href="#Normal.mean">fn (Normal) mean</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Normal">Normal</a>) mean() -&gt; f64</pre>
+<p>The mean.</p>
+</div>
+<h4 id="Normal.variance"><a href="#Normal.variance">fn (Normal) variance</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Normal">Normal</a>) variance() -&gt; f64</pre>
+<p>The variance.</p>
+</div>
+<h4 id="Normal.sample"><a href="#Normal.sample">fn (Normal) sample</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Normal">Normal</a>) sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; f64</pre>
+<p>A sample, drawn with r.</p>
+</div>
+<h4 id="Normal.samples"><a href="#Normal.samples">fn (Normal) samples</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Normal">Normal</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<p>n samples.</p>
+</div>
+<h3 id="LogNormal"><a href="#LogNormal">struct LogNormal</a></h3>
+<pre>pub struct LogNormal {
+    /// The mean of the logarithm.
+    pub mu: f64
+    /// The standard deviation of the logarithm.
+    pub sigma: f64
+}</pre>
+<p>The distribution of e^X for X normal of mean mu and deviation sigma.</p>
+<h4 id="LogNormal.pdf"><a href="#LogNormal.pdf">fn (LogNormal) pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) pdf(x: f64) -&gt; f64</pre>
+<p>The probability density at x, 0 outside the support.</p>
+</div>
+<h4 id="LogNormal.log_pdf"><a href="#LogNormal.log_pdf">fn (LogNormal) log_pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) log_pdf(x: f64) -&gt; f64</pre>
+<p>The logarithm of the density at x, −∞ outside the support.</p>
+</div>
+<h4 id="LogNormal.cdf"><a href="#LogNormal.cdf">fn (LogNormal) cdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) cdf(x: f64) -&gt; f64</pre>
+<p>P(X ≤ x).</p>
+</div>
+<h4 id="LogNormal.sf"><a href="#LogNormal.sf">fn (LogNormal) sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) sf(x: f64) -&gt; f64</pre>
+<p>P(X &gt; x), computed as itself rather than as 1 − cdf.</p>
+</div>
+<h4 id="LogNormal.quantile"><a href="#LogNormal.quantile">fn (LogNormal) quantile</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) quantile(p: f64) -&gt; f64</pre>
+<p>The x where cdf(x) = p; NaN for a p outside [0, 1].</p>
+</div>
+<h4 id="LogNormal.quantile_sf"><a href="#LogNormal.quantile_sf">fn (LogNormal) quantile_sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) quantile_sf(q: f64) -&gt; f64</pre>
+<p>The x where sf(x) = q; NaN for a q outside [0, 1].</p>
+</div>
+<h4 id="LogNormal.mean"><a href="#LogNormal.mean">fn (LogNormal) mean</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) mean() -&gt; f64</pre>
+<p>The mean.</p>
+</div>
+<h4 id="LogNormal.variance"><a href="#LogNormal.variance">fn (LogNormal) variance</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) variance() -&gt; f64</pre>
+<p>The variance.</p>
+</div>
+<h4 id="LogNormal.sample"><a href="#LogNormal.sample">fn (LogNormal) sample</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; f64</pre>
+<p>A sample, drawn with r.</p>
+</div>
+<h4 id="LogNormal.samples"><a href="#LogNormal.samples">fn (LogNormal) samples</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<p>n samples, drawn with r.</p>
+</div>
+<h3 id="Uniform"><a href="#Uniform">struct Uniform</a></h3>
+<pre>pub struct Uniform {
+    /// The lower end.
+    pub lo: f64
+    /// The upper end.
+    pub hi: f64
+}</pre>
+<p>The uniform distribution on [lo, hi].</p>
+<h4 id="Uniform.pdf"><a href="#Uniform.pdf">fn (Uniform) pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Uniform">Uniform</a>) pdf(x: f64) -&gt; f64</pre>
+<p>The probability density at x, 0 outside the support.</p>
+</div>
+<h4 id="Uniform.log_pdf"><a href="#Uniform.log_pdf">fn (Uniform) log_pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Uniform">Uniform</a>) log_pdf(x: f64) -&gt; f64</pre>
+<p>The logarithm of the density at x, −∞ outside the support.</p>
+</div>
+<h4 id="Uniform.cdf"><a href="#Uniform.cdf">fn (Uniform) cdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Uniform">Uniform</a>) cdf(x: f64) -&gt; f64</pre>
+<p>P(X ≤ x).</p>
+</div>
+<h4 id="Uniform.sf"><a href="#Uniform.sf">fn (Uniform) sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Uniform">Uniform</a>) sf(x: f64) -&gt; f64</pre>
+<p>P(X &gt; x), computed as itself rather than as 1 − cdf.</p>
+</div>
+<h4 id="Uniform.quantile"><a href="#Uniform.quantile">fn (Uniform) quantile</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Uniform">Uniform</a>) quantile(p: f64) -&gt; f64</pre>
+<p>The x where cdf(x) = p; NaN for a p outside [0, 1].</p>
+</div>
+<h4 id="Uniform.quantile_sf"><a href="#Uniform.quantile_sf">fn (Uniform) quantile_sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Uniform">Uniform</a>) quantile_sf(q: f64) -&gt; f64</pre>
+<p>The x where sf(x) = q; NaN for a q outside [0, 1].</p>
+</div>
+<h4 id="Uniform.mean"><a href="#Uniform.mean">fn (Uniform) mean</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Uniform">Uniform</a>) mean() -&gt; f64</pre>
+<p>The mean.</p>
+</div>
+<h4 id="Uniform.variance"><a href="#Uniform.variance">fn (Uniform) variance</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Uniform">Uniform</a>) variance() -&gt; f64</pre>
+<p>The variance.</p>
+</div>
+<h4 id="Uniform.sample"><a href="#Uniform.sample">fn (Uniform) sample</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Uniform">Uniform</a>) sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; f64</pre>
+<p>A sample, drawn with r.</p>
+</div>
+<h4 id="Uniform.samples"><a href="#Uniform.samples">fn (Uniform) samples</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Uniform">Uniform</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<p>n samples, drawn with r.</p>
+</div>
+<h3 id="Exponential"><a href="#Exponential">struct Exponential</a></h3>
+<pre>pub struct Exponential {
+    /// The rate, the reciprocal of the mean.
+    pub rate: f64
+}</pre>
+<p>The exponential distribution of the given rate, of mean 1/rate.</p>
+<h4 id="Exponential.pdf"><a href="#Exponential.pdf">fn (Exponential) pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Exponential">Exponential</a>) pdf(x: f64) -&gt; f64</pre>
+<p>The probability density at x, 0 outside the support.</p>
+</div>
+<h4 id="Exponential.log_pdf"><a href="#Exponential.log_pdf">fn (Exponential) log_pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Exponential">Exponential</a>) log_pdf(x: f64) -&gt; f64</pre>
+<p>The logarithm of the density at x, −∞ outside the support.</p>
+</div>
+<h4 id="Exponential.cdf"><a href="#Exponential.cdf">fn (Exponential) cdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Exponential">Exponential</a>) cdf(x: f64) -&gt; f64</pre>
+<p>P(X ≤ x).</p>
+</div>
+<h4 id="Exponential.sf"><a href="#Exponential.sf">fn (Exponential) sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Exponential">Exponential</a>) sf(x: f64) -&gt; f64</pre>
+<p>P(X &gt; x), computed as itself rather than as 1 − cdf.</p>
+</div>
+<h4 id="Exponential.quantile"><a href="#Exponential.quantile">fn (Exponential) quantile</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Exponential">Exponential</a>) quantile(p: f64) -&gt; f64</pre>
+<p>The x where cdf(x) = p; NaN for a p outside [0, 1].</p>
+</div>
+<h4 id="Exponential.quantile_sf"><a href="#Exponential.quantile_sf">fn (Exponential) quantile_sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Exponential">Exponential</a>) quantile_sf(q: f64) -&gt; f64</pre>
+<p>The x where sf(x) = q; NaN for a q outside [0, 1].</p>
+</div>
+<h4 id="Exponential.mean"><a href="#Exponential.mean">fn (Exponential) mean</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Exponential">Exponential</a>) mean() -&gt; f64</pre>
+<p>The mean.</p>
+</div>
+<h4 id="Exponential.variance"><a href="#Exponential.variance">fn (Exponential) variance</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Exponential">Exponential</a>) variance() -&gt; f64</pre>
+<p>The variance.</p>
+</div>
+<h4 id="Exponential.sample"><a href="#Exponential.sample">fn (Exponential) sample</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Exponential">Exponential</a>) sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; f64</pre>
+<p>A sample, drawn with r.</p>
+</div>
+<h4 id="Exponential.samples"><a href="#Exponential.samples">fn (Exponential) samples</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Exponential">Exponential</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<p>n samples, drawn with r.</p>
+</div>
+<h3 id="Gamma"><a href="#Gamma">struct Gamma</a></h3>
+<pre>pub struct Gamma {
+    /// The shape, k.
+    pub shape: f64
+    /// The scale, θ.
+    pub scale: f64
+}</pre>
+<p>The gamma distribution of the given shape and scale: the density
+x^(shape − 1)·e^(−x/scale) / (Γ(shape)·scale^shape).</p>
+<h4 id="Gamma.pdf"><a href="#Gamma.pdf">fn (Gamma) pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Gamma">Gamma</a>) pdf(x: f64) -&gt; f64</pre>
+<p>The probability density at x, 0 outside the support.</p>
+</div>
+<h4 id="Gamma.log_pdf"><a href="#Gamma.log_pdf">fn (Gamma) log_pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Gamma">Gamma</a>) log_pdf(x: f64) -&gt; f64</pre>
+<p>The logarithm of the density at x, −∞ outside the support.</p>
+</div>
+<h4 id="Gamma.cdf"><a href="#Gamma.cdf">fn (Gamma) cdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Gamma">Gamma</a>) cdf(x: f64) -&gt; f64</pre>
+<p>P(X ≤ x).</p>
+</div>
+<h4 id="Gamma.sf"><a href="#Gamma.sf">fn (Gamma) sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Gamma">Gamma</a>) sf(x: f64) -&gt; f64</pre>
+<p>P(X &gt; x), computed as itself rather than as 1 − cdf.</p>
+</div>
+<h4 id="Gamma.quantile"><a href="#Gamma.quantile">fn (Gamma) quantile</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Gamma">Gamma</a>) quantile(p: f64) -&gt; f64</pre>
+<p>The x where cdf(x) = p; NaN for a p outside [0, 1].</p>
+</div>
+<h4 id="Gamma.quantile_sf"><a href="#Gamma.quantile_sf">fn (Gamma) quantile_sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Gamma">Gamma</a>) quantile_sf(q: f64) -&gt; f64</pre>
+<p>The x where sf(x) = q; NaN for a q outside [0, 1].</p>
+</div>
+<h4 id="Gamma.mean"><a href="#Gamma.mean">fn (Gamma) mean</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Gamma">Gamma</a>) mean() -&gt; f64</pre>
+<p>The mean.</p>
+</div>
+<h4 id="Gamma.variance"><a href="#Gamma.variance">fn (Gamma) variance</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Gamma">Gamma</a>) variance() -&gt; f64</pre>
+<p>The variance.</p>
+</div>
+<h4 id="Gamma.sample"><a href="#Gamma.sample">fn (Gamma) sample</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Gamma">Gamma</a>) sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; f64</pre>
+<p>A sample, drawn with r.</p>
+</div>
+<h4 id="Gamma.samples"><a href="#Gamma.samples">fn (Gamma) samples</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Gamma">Gamma</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<p>n samples, drawn with r.</p>
+</div>
+<h3 id="Beta"><a href="#Beta">struct Beta</a></h3>
+<pre>pub struct Beta {
+    /// The first shape, a.
+    pub a: f64
+    /// The second shape, b.
+    pub b: f64
+}</pre>
+<p>The beta distribution on [0, 1]: the density x^(a − 1)·(1 − x)^(b − 1)/B(a, b).</p>
+<h4 id="Beta.pdf"><a href="#Beta.pdf">fn (Beta) pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Beta">Beta</a>) pdf(x: f64) -&gt; f64</pre>
+<p>The probability density at x, 0 outside the support.</p>
+</div>
+<h4 id="Beta.log_pdf"><a href="#Beta.log_pdf">fn (Beta) log_pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Beta">Beta</a>) log_pdf(x: f64) -&gt; f64</pre>
+<p>The logarithm of the density at x, −∞ outside the support.</p>
+</div>
+<h4 id="Beta.cdf"><a href="#Beta.cdf">fn (Beta) cdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Beta">Beta</a>) cdf(x: f64) -&gt; f64</pre>
+<p>P(X ≤ x).</p>
+</div>
+<h4 id="Beta.sf"><a href="#Beta.sf">fn (Beta) sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Beta">Beta</a>) sf(x: f64) -&gt; f64</pre>
+<p>P(X &gt; x), computed as itself rather than as 1 − cdf.</p>
+</div>
+<h4 id="Beta.quantile"><a href="#Beta.quantile">fn (Beta) quantile</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Beta">Beta</a>) quantile(p: f64) -&gt; f64</pre>
+<p>The x where cdf(x) = p; NaN for a p outside [0, 1].</p>
+</div>
+<h4 id="Beta.quantile_sf"><a href="#Beta.quantile_sf">fn (Beta) quantile_sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Beta">Beta</a>) quantile_sf(q: f64) -&gt; f64</pre>
+<p>The x where sf(x) = q; NaN for a q outside [0, 1].</p>
+</div>
+<h4 id="Beta.mean"><a href="#Beta.mean">fn (Beta) mean</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Beta">Beta</a>) mean() -&gt; f64</pre>
+<p>The mean.</p>
+</div>
+<h4 id="Beta.variance"><a href="#Beta.variance">fn (Beta) variance</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Beta">Beta</a>) variance() -&gt; f64</pre>
+<p>The variance.</p>
+</div>
+<h4 id="Beta.sample"><a href="#Beta.sample">fn (Beta) sample</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Beta">Beta</a>) sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; f64</pre>
+<p>A sample, drawn with r.</p>
+</div>
+<h4 id="Beta.samples"><a href="#Beta.samples">fn (Beta) samples</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Beta">Beta</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<p>n samples, drawn with r.</p>
+</div>
+<h3 id="ChiSquared"><a href="#ChiSquared">struct ChiSquared</a></h3>
+<pre>pub struct ChiSquared {
+    /// The degrees of freedom.
+    pub k: f64
+}</pre>
+<p>The chi-squared distribution of k degrees of freedom: a gamma of
+shape k/2 and scale 2.</p>
+<h4 id="ChiSquared.pdf"><a href="#ChiSquared.pdf">fn (ChiSquared) pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) pdf(x: f64) -&gt; f64</pre>
+<p>The probability density at x, 0 outside the support.</p>
+</div>
+<h4 id="ChiSquared.log_pdf"><a href="#ChiSquared.log_pdf">fn (ChiSquared) log_pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) log_pdf(x: f64) -&gt; f64</pre>
+<p>The logarithm of the density at x, −∞ outside the support.</p>
+</div>
+<h4 id="ChiSquared.cdf"><a href="#ChiSquared.cdf">fn (ChiSquared) cdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) cdf(x: f64) -&gt; f64</pre>
+<p>P(X ≤ x).</p>
+</div>
+<h4 id="ChiSquared.sf"><a href="#ChiSquared.sf">fn (ChiSquared) sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) sf(x: f64) -&gt; f64</pre>
+<p>P(X &gt; x), computed as itself rather than as 1 − cdf.</p>
+</div>
+<h4 id="ChiSquared.quantile"><a href="#ChiSquared.quantile">fn (ChiSquared) quantile</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) quantile(p: f64) -&gt; f64</pre>
+<p>The x where cdf(x) = p; NaN for a p outside [0, 1].</p>
+</div>
+<h4 id="ChiSquared.quantile_sf"><a href="#ChiSquared.quantile_sf">fn (ChiSquared) quantile_sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) quantile_sf(q: f64) -&gt; f64</pre>
+<p>The x where sf(x) = q; NaN for a q outside [0, 1].</p>
+</div>
+<h4 id="ChiSquared.mean"><a href="#ChiSquared.mean">fn (ChiSquared) mean</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) mean() -&gt; f64</pre>
+<p>The mean.</p>
+</div>
+<h4 id="ChiSquared.variance"><a href="#ChiSquared.variance">fn (ChiSquared) variance</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) variance() -&gt; f64</pre>
+<p>The variance.</p>
+</div>
+<h4 id="ChiSquared.sample"><a href="#ChiSquared.sample">fn (ChiSquared) sample</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; f64</pre>
+<p>A sample, drawn with r.</p>
+</div>
+<h4 id="ChiSquared.samples"><a href="#ChiSquared.samples">fn (ChiSquared) samples</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<p>n samples, drawn with r.</p>
+</div>
+<h3 id="StudentT"><a href="#StudentT">struct StudentT</a></h3>
+<pre>pub struct StudentT {
+    /// The degrees of freedom, ν.
+    pub nu: f64
+}</pre>
+<p>Student&#39;s t distribution of nu degrees of freedom.</p>
+<h4 id="StudentT.pdf"><a href="#StudentT.pdf">fn (StudentT) pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#StudentT">StudentT</a>) pdf(t: f64) -&gt; f64</pre>
+<p>The probability density at x, 0 outside the support.</p>
+</div>
+<h4 id="StudentT.log_pdf"><a href="#StudentT.log_pdf">fn (StudentT) log_pdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#StudentT">StudentT</a>) log_pdf(t: f64) -&gt; f64</pre>
+<p>The logarithm of the density at x, −∞ outside the support.</p>
+</div>
+<h4 id="StudentT.cdf"><a href="#StudentT.cdf">fn (StudentT) cdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#StudentT">StudentT</a>) cdf(t: f64) -&gt; f64</pre>
+<p>P(X ≤ x).</p>
+</div>
+<h4 id="StudentT.sf"><a href="#StudentT.sf">fn (StudentT) sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#StudentT">StudentT</a>) sf(t: f64) -&gt; f64</pre>
+<p>P(X &gt; x), computed as itself rather than as 1 − cdf.</p>
+</div>
+<h4 id="StudentT.quantile"><a href="#StudentT.quantile">fn (StudentT) quantile</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#StudentT">StudentT</a>) quantile(p: f64) -&gt; f64</pre>
+<p>The x where cdf(x) = p; NaN for a p outside [0, 1].</p>
+</div>
+<h4 id="StudentT.quantile_sf"><a href="#StudentT.quantile_sf">fn (StudentT) quantile_sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#StudentT">StudentT</a>) quantile_sf(q: f64) -&gt; f64</pre>
+<p>The x where sf(x) = q; NaN for a q outside [0, 1].</p>
+</div>
+<h4 id="StudentT.mean"><a href="#StudentT.mean">fn (StudentT) mean</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#StudentT">StudentT</a>) mean() -&gt; f64</pre>
+<p>0, or +∞ for ν ≤ 1, where it has no mean, as SciPy says.</p>
+</div>
+<h4 id="StudentT.variance"><a href="#StudentT.variance">fn (StudentT) variance</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#StudentT">StudentT</a>) variance() -&gt; f64</pre>
+<p>ν/(ν − 2), +∞ for 1 &lt; ν ≤ 2 and NaN for ν ≤ 1.</p>
+</div>
+<h4 id="StudentT.sample"><a href="#StudentT.sample">fn (StudentT) sample</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#StudentT">StudentT</a>) sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; f64</pre>
+<p>A sample, drawn with r.</p>
+</div>
+<h4 id="StudentT.samples"><a href="#StudentT.samples">fn (StudentT) samples</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#StudentT">StudentT</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<p>n samples, drawn with r.</p>
+</div>
+<h3 id="Binomial"><a href="#Binomial">struct Binomial</a></h3>
+<pre>pub struct Binomial {
+    /// The number of trials.
+    pub n: int
+    /// The probability of success of each.
+    pub p: f64
+}</pre>
+<p>The number of successes in n trials of probability p.</p>
+<h4 id="Binomial.pmf"><a href="#Binomial.pmf">fn (Binomial) pmf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Binomial">Binomial</a>) pmf(k: int) -&gt; f64</pre>
+<p>P(X = k), 0 outside the support.</p>
+</div>
+<h4 id="Binomial.log_pmf"><a href="#Binomial.log_pmf">fn (Binomial) log_pmf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Binomial">Binomial</a>) log_pmf(k: int) -&gt; f64</pre>
+<p>log P(X = k), −∞ outside the support.</p>
+</div>
+<h4 id="Binomial.cdf"><a href="#Binomial.cdf">fn (Binomial) cdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Binomial">Binomial</a>) cdf(k: int) -&gt; f64</pre>
+<p>P(X ≤ k) = I_(1−p)(n − k, k + 1).</p>
+</div>
+<h4 id="Binomial.sf"><a href="#Binomial.sf">fn (Binomial) sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Binomial">Binomial</a>) sf(k: int) -&gt; f64</pre>
+<p>P(X &gt; k) = I_p(k + 1, n − k).</p>
+</div>
+<h4 id="Binomial.quantile"><a href="#Binomial.quantile">fn (Binomial) quantile</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Binomial">Binomial</a>) quantile(p: f64) -&gt; int</pre>
+<p>The smallest k whose cdf reaches p: −1 for p = 0, and −1 for a p
+outside [0, 1], where SciPy&#39;s is NaN, which an int has not.</p>
+</div>
+<h4 id="Binomial.quantile_sf"><a href="#Binomial.quantile_sf">fn (Binomial) quantile_sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Binomial">Binomial</a>) quantile_sf(q: f64) -&gt; int</pre>
+<p>The smallest k whose sf is at most q: n for q = 0 and −1 for q = 1.</p>
+</div>
+<h4 id="Binomial.mean"><a href="#Binomial.mean">fn (Binomial) mean</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Binomial">Binomial</a>) mean() -&gt; f64</pre>
+<p>The mean.</p>
+</div>
+<h4 id="Binomial.variance"><a href="#Binomial.variance">fn (Binomial) variance</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Binomial">Binomial</a>) variance() -&gt; f64</pre>
+<p>The variance.</p>
+</div>
+<h4 id="Binomial.sample"><a href="#Binomial.sample">fn (Binomial) sample</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Binomial">Binomial</a>) sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; int</pre>
+<p>A sample: by inversion when n·min(p, 1 − p) is below 30, and above
+by Devroye&#39;s recursion on the order statistics, whose median is a
+beta variate and which halves n at each step.</p>
+</div>
+<h4 id="Binomial.samples"><a href="#Binomial.samples">fn (Binomial) samples</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Binomial">Binomial</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
+<p>n samples, drawn with r.</p>
+</div>
+<h3 id="Poisson"><a href="#Poisson">struct Poisson</a></h3>
+<pre>pub struct Poisson {
+    /// The mean, λ.
+    pub lambda: f64
+}</pre>
+<p>The number of events of a Poisson process of mean lambda.</p>
+<h4 id="Poisson.pmf"><a href="#Poisson.pmf">fn (Poisson) pmf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Poisson">Poisson</a>) pmf(k: int) -&gt; f64</pre>
+<p>P(X = k), 0 outside the support.</p>
+</div>
+<h4 id="Poisson.log_pmf"><a href="#Poisson.log_pmf">fn (Poisson) log_pmf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Poisson">Poisson</a>) log_pmf(k: int) -&gt; f64</pre>
+<p>log P(X = k), −∞ outside the support.</p>
+</div>
+<h4 id="Poisson.cdf"><a href="#Poisson.cdf">fn (Poisson) cdf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Poisson">Poisson</a>) cdf(k: int) -&gt; f64</pre>
+<p>P(X ≤ k) = Q(k + 1, λ).</p>
+</div>
+<h4 id="Poisson.sf"><a href="#Poisson.sf">fn (Poisson) sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Poisson">Poisson</a>) sf(k: int) -&gt; f64</pre>
+<p>P(X &gt; k) = P(k + 1, λ).</p>
+</div>
+<h4 id="Poisson.quantile"><a href="#Poisson.quantile">fn (Poisson) quantile</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Poisson">Poisson</a>) quantile(p: f64) -&gt; int</pre>
+<p>The smallest k whose cdf reaches p: −1 for p = 0 and for a p outside
+[0, 1].</p>
+</div>
+<h4 id="Poisson.quantile_sf"><a href="#Poisson.quantile_sf">fn (Poisson) quantile_sf</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Poisson">Poisson</a>) quantile_sf(q: f64) -&gt; int</pre>
+<p>The smallest k whose sf is at most q: −1 for q = 1.</p>
+</div>
+<h4 id="Poisson.mean"><a href="#Poisson.mean">fn (Poisson) mean</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Poisson">Poisson</a>) mean() -&gt; f64</pre>
+<p>The mean.</p>
+</div>
+<h4 id="Poisson.variance"><a href="#Poisson.variance">fn (Poisson) variance</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Poisson">Poisson</a>) variance() -&gt; f64</pre>
+<p>The variance.</p>
+</div>
+<h4 id="Poisson.sample"><a href="#Poisson.sample">fn (Poisson) sample</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Poisson">Poisson</a>) sample(r: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; int</pre>
+<p>A sample: by multiplying uniforms for λ below 10, and by Hörmann&#39;s
+transformed rejection (PTRS) above, as NumPy&#39;s Generator does.</p>
+</div>
+<h4 id="Poisson.samples"><a href="#Poisson.samples">fn (Poisson) samples</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Poisson">Poisson</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
+<p>n samples, drawn with r.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

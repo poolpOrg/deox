@@ -136,7 +136,7 @@
 <tr><td><a href="net.url.html">net/url</a></td><td>URLs: parsing into parts, assembling, percent-encoding and query strings, after RFC 3986.</td></tr>
 <tr><td><a href="net.websocket.html">net/websocket</a></td><td>WebSocket (RFC 6455): messages in both directions over one connection that starts as an HTTP request.</td></tr>
 <tr><td><a href="net.wss.html">net/wss</a></td><td>WebSocket over TLS: a client for wss:// URLs, which is <code>websocket</code> with <code>tls</code> underneath, in a package of its own so that a program that serves WebSocket or dials ws:// imports <code>websocket</code> and links no TLS library.</td></tr>
-<tr><td><a href="ode.html">ode</a></td><td>Ordinary differential equations: dy/dt = f(t, y) from an initial value, by the classical RK4 with a fixed step, Dormand–Prince 5(4) with an adaptive one, and Radau IIA of order 5 for stiff systems, over f64 slices or over numbers with units (docs/numerics.md).</td></tr>
+<tr><td><a href="ode.html">ode</a></td><td>Ordinary differential equations: dy/dt = f(t, y) from an initial value, by the classical RK4 with a fixed step, Dormand–Prince 5(4) with an adaptive one, Radau IIA of order 5 for stiff systems, and BDF for large stiff ones, with a dense or a sparse Jacobian, over f64 slices or over numbers with units (docs/numerics.md).</td></tr>
 <tr><td><a href="os.html">os</a></td><td>The operating system: files and directories, the arguments and the environment, the standard streams, signals, and ending the process.</td></tr>
 <tr><td><a href="os.process.html">os/process</a></td><td>Child processes: run one to completion with its output captured, spawn one and talk to it through its standard streams, or run a pipeline of them, wired as a shell wires <code>a | b &gt; f</code>, where a failure in any stage is an Error.</td></tr>
 <tr><td><a href="os.pty.html">os/pty</a></td><td>Pseudo-terminals: a pair of ends, a master a program holds and a slave that is a terminal to whatever runs on it.</td></tr>
@@ -150,6 +150,7 @@
 <tr><td><a href="runtime.html">runtime</a></td><td>A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).</td></tr>
 <tr><td><a href="runtime.sim.html">runtime/sim</a></td><td>What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.</td></tr>
 <tr><td><a href="slices.html">slices</a></td><td>Whole-slice operations on elements that are plain bytes (<code>trivial</code>: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.</td></tr>
+<tr><td><a href="stats.html">stats</a></td><td>Probability distributions, and the statistics of samples (docs/special.md).</td></tr>
 <tr><td><a href="strings.html">strings</a></td><td>Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.</td></tr>
 <tr><td><a href="sync.html">sync</a></td><td>Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.</td></tr>
 <tr><td><a href="task.html">task</a></td><td>Task scopes: tasks that end before the block that started them (docs/scopes.md).</td></tr>

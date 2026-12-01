@@ -37,16 +37,27 @@
 <p><code>import &quot;ode&quot;</code></p>
 <p>Ordinary differential equations: dy/dt = f(t, y) from an initial
 value, by the classical RK4 with a fixed step, Dormand–Prince 5(4)
-with an adaptive one, and Radau IIA of order 5 for stiff systems,
-over f64 slices or over numbers with units (docs/numerics.md).</p>
+with an adaptive one, Radau IIA of order 5 for stiff systems, and BDF
+for large stiff ones, with a dense or a sparse Jacobian, over f64
+slices or over numbers with units (docs/numerics.md).</p>
 <pre><code>let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = -2.0 * y[0] }
 let sol = ode.solve(f, 0.0, 1.0, [1.0][..])?
 print(f&#34;{sol.last()[0]}&#34;)                  // about exp(-2)</code></pre>
 <p>The right-hand side writes its derivative into <code>dy</code> rather than
 returning a list, so a step allocates nothing. The adaptive methods
-follow SciPy&#39;s <code>RK45</code> and <code>Radau</code> (scipy.integrate.solve_ivp): the
+follow SciPy&#39;s <code>RK45</code>, <code>Radau</code> and <code>BDF</code> (scipy.integrate.solve_ivp): the
 same coefficients, step size control, error norm and first step, so
 the same tolerances take about the same steps.</p>
+<p>BDF, as SciPy&#39;s BDF has it, line for line: the numerical
+differentiation formulas of orders 1 to 5 with Klopfenstein and
+Shampine&#39;s κ, a quasi-constant step whose history is held as
+backward differences and rescaled when the step changes, the order
+raised or lowered by the error estimates of the orders around it,
+and a simplified Newton iteration on I - c J, factored once and kept
+while it converges. The Jacobian is dense, factored by std/linalg&#39;s
+lu_in, or sparse, of the pattern Options.sparse_jac gives, factored
+by std/linalg/sparse&#39;s lu; by differences, a sparse one is found in
+groups of columns that share no row, as SciPy&#39;s jac_sparsity does.</p>
 <p>Radau IIA of order 5, as Hairer and Wanner&#39;s RADAU5 and SciPy&#39;s
 Radau have it: three stages, solved by a simplified Newton iteration
 in which Hairer&#39;s transformation turns the 3n by 3n system into one
@@ -83,6 +94,8 @@ of f and calls <code>solve</code>.</p>
 <li><a href="#Stats"><code>pub struct Stats { ... }</code></a></li>
 <li><a href="#Options"><code>pub struct Options { ... }</code></a>
 <ul>
+<li><a href="#Options.bdf"><code>pub fn (o: own Options) bdf() -&gt; Options</code></a></li>
+<li><a href="#Options.sparse_jac"><code>pub fn (o: own Options) sparse_jac(pattern: own sparse.Csr[f64]) -&gt; Options</code></a></li>
 <li><a href="#Options.radau"><code>pub fn (o: own Options) radau() -&gt; Options</code></a></li>
 <li><a href="#Options.tol"><code>pub fn (o: own Options) tol(rtol: f64, atol: f64) -&gt; Options</code></a></li>
 <li><a href="#Options.dense_output"><code>pub fn (o: own Options) dense_output() -&gt; Options</code></a></li>
@@ -193,6 +206,10 @@ assert(math.abs((sol.last()[0] - want) as f64) &lt; 1e-9, &#34;the height after 
     /// Radau IIA of order 5: implicit, for stiff systems, by a Newton
     /// iteration on the Jacobian of f. SciPy&#39;s `Radau`.
     Radau
+    /// The backward differentiation formulas of orders 1 to 5,
+    /// implicit, for large stiff systems: one real matrix to factor,
+    /// dense or sparse (`Options.sparse_jac`). SciPy&#39;s `BDF`.
+    Bdf
 }</pre>
 <p>The method of an adaptive solve.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
@@ -249,9 +266,24 @@ assert(math.abs((sol.last()[0] - want) as f64) &lt; 1e-9, &#34;the height after 
     /// The times to report the states at, in order, in place of each
     /// step&#39;s; from the interpolants.
     pub t_eval: <a href="prelude.html#List">List</a>[f64]
+    /// The pattern of the Jacobian, for BDF: its values are ignored. A
+    /// Jacobian the program gives writes the pattern&#39;s elements in its
+    /// CSR order; without one, they are found by differences in groups
+    /// of columns that share no row.
+    pub jac_pattern: <a href="prelude.html#Option">Option</a>[<a href="linalg.sparse.html#Csr">sparse.Csr</a>[f64]]
 }</pre>
 <p>How to solve: the method, the tolerances and the limits. Start from
 <code>options()</code> and change what differs.</p>
+<h4 id="Options.bdf"><a href="#Options.bdf">fn (Options) bdf</a></h4>
+<div class="method">
+<pre>pub fn (o: own <a href="#Options">Options</a>) bdf() -&gt; <a href="#Options">Options</a></pre>
+<p>The options with BDF as the method.</p>
+</div>
+<h4 id="Options.sparse_jac"><a href="#Options.sparse_jac">fn (Options) sparse_jac</a></h4>
+<div class="method">
+<pre>pub fn (o: own <a href="#Options">Options</a>) sparse_jac(pattern: own <a href="linalg.sparse.html#Csr">sparse.Csr</a>[f64]) -&gt; <a href="#Options">Options</a></pre>
+<p>The options with BDF&#39;s Jacobian sparse, of pattern&#39;s pattern.</p>
+</div>
 <h4 id="Options.radau"><a href="#Options.radau">fn (Options) radau</a></h4>
 <div class="method">
 <pre>pub fn (o: own <a href="#Options">Options</a>) radau() -&gt; <a href="#Options">Options</a></pre>
