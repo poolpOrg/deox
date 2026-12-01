@@ -3323,7 +3323,7 @@ with the first sentence of its documentation:
 - `net/url`: URLs: parsing into parts, assembling, percent-encoding and query strings, after RFC 3986.
 - `net/websocket`: WebSocket (RFC 6455): messages in both directions over one connection that starts as an HTTP request.
 - `net/wss`: WebSocket over TLS: a client for wss:// URLs, which is `websocket` with `tls` underneath, in a package of its own so that a program that serves WebSocket or dials ws:// imports `websocket` and links no TLS library.
-- `ode`: Ordinary differential equations: dy/dt = f(t, y) from an initial value, by the classical RK4 with a fixed step, Dormand–Prince 5(4) with an adaptive one, and Radau IIA of order 5 for stiff systems, over f64 slices or over numbers with units (docs/numerics.md).
+- `ode`: Ordinary differential equations: dy/dt = f(t, y) from an initial value, by the classical RK4 with a fixed step, Dormand–Prince 5(4) with an adaptive one, Radau IIA of order 5 for stiff systems, and BDF for large stiff ones, with a dense or a sparse Jacobian, over f64 slices or over numbers with units (docs/numerics.md).
 - `os`: The operating system: files and directories, the arguments and the environment, the standard streams, signals, and ending the process.
 - `os/process`: Child processes: run one to completion with its output captured, spawn one and talk to it through its standard streams, or run a pipeline of them, wired as a shell wires `a | b > f`, where a failure in any stage is an Error.
 - `os/pty`: Pseudo-terminals: a pair of ends, a master a program holds and a slave that is a terminal to whatever runs on it.
