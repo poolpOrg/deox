@@ -2710,9 +2710,6 @@ onerror remove_dir(dir)          // only on an exit through an error
 Both read their operands when they run, not when they are reached
 (§11.14).
 
-Implementation status: #608 step 2. Until then they are spelled
-`defer` and `errdefer`.
-
 ## 8. Packages and modules
 
 Code is organised in **packages**, Go style: a package is a directory, every
