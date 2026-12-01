@@ -196,8 +196,8 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   ECDSA, ECDH and X.509 use the system's libcrypto.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
   and bzip2 to decompress; tar and zip.
-- **Numbers:** `math`, `math/bigint`, `math/decimal` for money,
-  `math/rational`, `math/complex`, `math/random`, `tensor`, n-dimensional arrays of numbers,
+- **Numbers:** `math`, `math/bigint`, `math/bigfloat`, floats of any
+  precision, `math/decimal` for money, `math/special`, `math/rational`, `math/complex`, `math/random`, `tensor`, n-dimensional arrays of numbers,
   `linalg`, `linalg/sparse`, `ode` and `fft`, held to NumPy's and SciPy's results,
   `units/si`, the SI units that numbers carry and the compiler checks
   (`units.name` says one), and `literal`, the shapes a type takes a literal in.
