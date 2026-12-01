@@ -477,7 +477,11 @@ kernels of AES-GCM, Poly1305 and ChaCha20 are not run under it.
 <code>TestCtMsan</code> runs the same tests built under MemorySanitizer, with
 the same marks as its own, on the real CPU (docs/secrets.md, "The
 wide kernels on the real CPU"). Against the alternative below, the
-C library needed no instrumenting: its interceptors were enough.</p>
+C library needed no instrumenting: its interceptors were enough.
+CI's <code>ct-msan</code> job runs it. Its runners have VAES and no AVX-512, so
+they check the 256-bit kernels. The 512-bit ones are checked by
+<code>@ct_test</code>, by review, and by <code>TestCtMsan</code> on a machine with
+AVX-512.</p>
 <p>The checker's rule for internal imports compared a package's
 absolute directory with a relative root and refused every internal
 import of std under it, as testrun's tests name the library; it
