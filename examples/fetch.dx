@@ -88,7 +88,7 @@ fn (g: Gauge) leave() {
 // attempt is one GET under its own deadline.
 fn attempt(url: string, timeout: time.Duration) -> Verdict {
     let ctx = context.with_timeout(context.background(), timeout)
-    defer ctx.cancel()
+    onexit ctx.cancel()
     return match http.get_ctx(ctx, url) {
         Ok(resp) => Status(code: resp.status)
         Err(e)   => match e {

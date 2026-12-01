@@ -267,7 +267,7 @@ func (c *Checker) stmt(s ast.Stmt) {
 		c.pushScope()
 		c.stmts(s.Stmts)
 		c.popScope()
-	case *ast.DeferStmt:
+	case *ast.ExitStmt:
 		c.deferStmt(s)
 	case *ast.DiscardStmt:
 		op := c.expr(s.X, nil)
@@ -1307,7 +1307,7 @@ func hasBreakExpr(e ast.Expr, depth int, label string) bool {
 // ---------------------------------------------------------------------------
 // defer, spawn, with, select
 
-func (c *Checker) deferStmt(s *ast.DeferStmt) {
+func (c *Checker) deferStmt(s *ast.ExitStmt) {
 	// A deferred statement runs at block exit, so its moves happen then.
 	saved := c.snapshot()
 	c.stmt(s.Stmt)

@@ -4834,7 +4834,7 @@ later steps.
   sieve, mandelbrot and n-body benchmarks, wordcount, the checker
   programs basics, collections, tasks, net, words, convert, narrow,
   stdio, ownership, matchown, generics, xlok, cycles, refmatch,
-  cbwait, panics and panicdefer, and the examples kv, mk, chip8,
+  cbwait, panics and paniconexit, and the examples kv, mk, chip8,
   lisp, rx, callbacks, ffi, and the corners program (rune literals,
   slice indexing, variables declared before their value, 128-bit
   literals, spawning a method call). Anything the backend finds it does

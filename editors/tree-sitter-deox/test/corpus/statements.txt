@@ -274,12 +274,12 @@ fn f() {
             (break_expression)))))))
 
 ====================
-defer, discard, spawn, unsafe, with
+onexit, onerror, discard, spawn, unsafe, with
 ====================
 
 fn f() {
-    defer close(fd)
-    errdefer log(f"failed {path}")
+    onexit close(fd)
+    onerror log(f"failed {path}")
     discard risky()
     spawn worker(jobs)
     spawn fn() { worker(jobs) }
@@ -296,13 +296,13 @@ fn f() {
     (identifier)
     (parameters)
     (block
-      (defer_statement
+      (exit_statement
         (expression_statement
           (call_expression
             (identifier)
             (arguments
               (identifier)))))
-      (defer_statement
+      (exit_statement
         (expression_statement
           (call_expression
             (identifier)
@@ -643,3 +643,33 @@ fn f() {
             (expression_statement
               (break_expression
                 (label)))))))))
+
+================================================================================
+A chain split before its dots
+================================================================================
+
+fn f() {
+    let n = xs
+        .filter(keep)
+        .len()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (selector_expression
+            (call_expression
+              (selector_expression
+                (identifier)
+                (field_identifier))
+              (arguments
+                (identifier)))
+            (field_identifier))
+          (arguments))))))

@@ -1,4 +1,4 @@
-// Moves, borrows, copies, with, defer, channels, select, Result flow.
+// Moves, borrows, copies, with, onexit, channels, select, Result flow.
 import "os"
 import "io"
 
@@ -16,7 +16,7 @@ fn (e: AppError) message() -> string {
 
 fn read(path: string) -> Result[string, AppError] {
     let f = os.open(path)?
-    defer f.close()
+    onexit f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(AppError.Bad(reason: "empty")) }
     return Ok(text)

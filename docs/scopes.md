@@ -246,12 +246,12 @@ scope that runs for days does not grow. A handler that should not take
 the server down returns `Ok` after logging its error (see Open
 questions).
 
-## Errors, defer, panics
+## Errors, onexit, panics
 
 - `s.wait()?` that propagates is an exit through an error (§7.7): the
-  block's `errdefer`s run. A child's own `defer`s and `errdefer`s run
+  block's `onerror`s run. A child's own `onexit`s and `onerror`s run
   in the child, as in any function.
-- A `defer` in the `with` body runs before the scope's join; what a
+- An `onexit` in the `with` body runs before the scope's join; what a
   child borrows is frozen, so it cannot be touched there.
 - A panic in a child aborts the process (§7.6); the scope does not
   catch it.

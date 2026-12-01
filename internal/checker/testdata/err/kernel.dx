@@ -130,7 +130,7 @@ fn helper_allocates(n: size) -> size {
     spawn var_free(i)                                          // ERROR "a kernel cannot spawn a task"
 }
 @kernel fn defers(i: size) {
-    defer var_free(i)                                          // ERROR "a kernel cannot defer"
+    onexit var_free(i)                                          // ERROR "a kernel has no onexit or onerror"
 }
 let mut COUNTER: u64 = 0
 @kernel fn global(i: size, ys: mut []u64) {

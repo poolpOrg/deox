@@ -256,7 +256,7 @@ func (p *boundsPass) stmt(s ast.Stmt, f facts) {
 		p.stmts(s.Body.Stmts, inner)
 	case *ast.LoopStmt:
 		p.stmts(s.Body.Stmts, f)
-	case *ast.DeferStmt:
+	case *ast.ExitStmt:
 		// It runs when the function leaves, after whatever comes next.
 		p.stmt(s.Stmt, facts{})
 	case *ast.AssignStmt:
@@ -739,7 +739,7 @@ func unconditional(s any, visit func(*ast.IndexExpr)) {
 		case *ast.OrExpr:
 			unconditional(n.X, visit)
 			return false
-		case *ast.LoopStmt, *ast.FuncLit, *ast.DeferStmt, *ast.SelectStmt, *ast.SpawnStmt:
+		case *ast.LoopStmt, *ast.FuncLit, *ast.ExitStmt, *ast.SelectStmt, *ast.SpawnStmt:
 			return false
 		}
 		return true

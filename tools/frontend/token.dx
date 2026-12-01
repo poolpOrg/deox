@@ -94,8 +94,8 @@ pub enum Kind {
     Default
     Chan
     With
-    Defer
-    Errdefer
+    Onexit
+    Onerror
     Unsafe
     Asm
     Extern
@@ -208,8 +208,8 @@ pub fn (k: Kind) name() -> string {
         Default   => "default"
         Chan      => "chan"
         With      => "with"
-        Defer     => "defer"
-        Errdefer  => "errdefer"
+        Onexit    => "onexit"
+        Onerror   => "onerror"
         Unsafe    => "unsafe"
         Asm       => "asm"
         Extern    => "extern"
@@ -284,8 +284,8 @@ pub fn lookup(word: string) -> Kind {
         "select"   => Select
         "case"     => Case
         "chan"     => Chan
-        "defer"    => Defer
-        "errdefer" => Errdefer
+        "onexit"   => Onexit
+        "onerror"  => Onerror
         "unsafe"   => Unsafe
         "asm"      => Asm
         "extern"   => Extern

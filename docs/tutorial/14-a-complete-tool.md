@@ -233,7 +233,7 @@ fn selftest() -> Result[(), Error] {
 
     let dir = f"{os.temp_dir()}/urlcheck-{os.pid()}"
     os.mkdir_all(dir)?
-    defer discard os.remove_all(dir)
+    onexit discard os.remove_all(dir)
     let list = f"{dir}/urls.txt"
     os.write_file(list, f"# the self-test's list\n{base}/\n{base}/moved\n\n{base}/missing\n{base}/slow\nhttp://127.0.0.1:1/\n")?
 
@@ -271,7 +271,7 @@ http://127.0.0.1:1/: http: Connection refused
 ```
 
 The server is a function from request to response, served by a task
-per connection. `defer` removes the temporary directory however the
+per connection. `onexit` removes the temporary directory however the
 function ends. Three different error types meet in `selftest`
 (`io.Error` from the files, `json.Error` from the parser, the program's
 own `ReportError`), and the one `Result[(), Error]` takes them all,

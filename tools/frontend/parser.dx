@@ -183,6 +183,10 @@ fn (p: mut Parser) error_expected(what: string) {
         p.error_here(f"{found} is a keyword and cannot be used as a name; pick another")
         return
     }
+    if p.tok.kind == Kind.Period && what == "expression" {
+        p.error_here("a line that begins with . continues the line above it, with nothing between: move the comment above the statement")
+        return
+    }
     let shown = if p.tok.lit.len() > 0 { found + " " + go_quote(p.tok.lit) } else { found.copy() }
     p.error_here(f"expected {what}, found {shown}")
 }
@@ -1259,9 +1263,9 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
         }
         return p.parse_loop(label, label_at, attrs)
     }
-    if k == Kind.Defer || k == Kind.Errdefer {
+    if k == Kind.Onexit || k == Kind.Onerror {
         p.next()
-        return Ok(Stmt.DeferStmt(DeferStmt{ at: pos, on_err: k == Kind.Errdefer, stmt: some_stmt(p.parse_stmt()?) }))
+        return Ok(Stmt.ExitStmt(ExitStmt{ at: pos, on_err: k == Kind.Onerror, stmt: some_stmt(p.parse_stmt()?) }))
     }
     if k == Kind.Discard {
         p.next()
