@@ -11,11 +11,13 @@
 // An Int is a value: every operation returns a new one and none
 // changes its operands. It compares with `==` and `<`, is a Map key,
 // and prints in decimal inside an f-string. The arithmetic methods are
-// named add, sub, mul, div, rem and neg, and the operators call them:
-// `a + b`, `a - b`, `a * b`, `a / b`, `a % b` and `-a` are written as
-// on the built-in integers, and `total += x` too. Division comes in the four
-// conventions, each spelled out: div and rem truncate towards zero, as
-// `/` and `%` do on the built-in integers; div_floor and mod_floor
+// named add, sub, mul, rem and neg, and the operators call them:
+// `a + b`, `a - b`, `a * b`, `a % b` and `-a` are written as on the
+// built-in integers, and `total += x` too. There is no `/`: an Int is
+// a ring and not a field (SPEC §11.1), so a quotient names how it
+// rounds. Division comes in the four conventions, each spelled out:
+// div_trunc and rem truncate towards zero, as `/` and `%` do on the
+// built-in integers; div_floor and mod_floor
 // round down, so the remainder has the divisor's sign; div_euclid and
 // rem_euclid keep the remainder from 0 up; div_ceil rounds up.
 // Dividing by zero panics, as on the built-in integers; the checked_
@@ -574,13 +576,6 @@ pub fn (x: Int) div_rem(y: Int) -> (Int, Int) {
     return x.checked_div_rem(y) or panic("bigint: division by zero")
 }
 
-/// x / y rounded towards zero, as `/` on the built-in integers: -7 / 2
-/// is -3. Panics when y is zero.
-pub fn (x: Int) div(y: Int) -> Int {
-    let (q, _) = x.div_rem(y)
-    return q
-}
-
 /// The remainder of the division that rounds towards zero, as `%` on
 /// the built-in integers: it has the sign of x, so -7 rem 2 is -1.
 /// Panics when y is zero.
@@ -589,9 +584,15 @@ pub fn (x: Int) rem(y: Int) -> Int {
     return r
 }
 
-/// The same as div, under the name that says how it rounds.
+/// x by y rounded towards zero, as `/` on the built-in integers: -7
+/// by 2 is -3. Panics when y is zero. Int has no div and so no `/`:
+/// a quotient that truncates is not a field's, and with one Int would
+/// meet the `field` bound (SPEC §11.1) and enter algorithms that need
+/// an exact division. Each rounding has its name: div_trunc,
+/// div_floor, div_euclid and div_ceil.
 pub fn (x: Int) div_trunc(y: Int) -> Int {
-    return x.div(y)
+    let (q, _) = x.div_rem(y)
+    return q
 }
 
 /// The quotient rounded down and its remainder, which has the sign of
@@ -779,7 +780,7 @@ pub fn (x: Int) gcd(y: Int) -> Int {
 pub fn (x: Int) lcm(y: Int) -> Int {
     if x.mag.len() == 0 || y.mag.len() == 0 { return zero() }
     let g = x.gcd(y)
-    return x.abs().div(g).mul(y.abs())
+    return x.abs().div_trunc(g).mul(y.abs())
 }
 
 /// (g, s, t) with g the greatest common divisor of x and y, never
@@ -870,7 +871,7 @@ pub fn (x: Int) nth_root(n: u64) -> Option[Int] {
     let k1 = from_u64(n - 1)
     loop {
         // next = ((n-1)*r + x / r^(n-1)) / n
-        let next = k1.mul(r).add(x.div(r.pow(n - 1))).div(k)
+        let next = k1.mul(r).add(x.div_trunc(r.pow(n - 1))).div_trunc(k)
         if next.compare(r) >= 0 { break }
         r = next
     }

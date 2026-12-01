@@ -2118,10 +2118,10 @@ time, `@ct_test` (§8.5). `poly1305`, `chacha20`, the bitsliced
 `aes`, `curve25519`, `x25519` and `ed25519`'s signing are written over
 secrets, and each package's doc counts its `declassify` calls, and
 secrets cross into foreign code by pointers to them. `chacha20`'s
-rounds on four blocks in `Simd[u32, 4]` take its state through a
-`declassify`, and so do `aes`'s round keys and `sha3`'s state where
-they enter the lanes of the CPU's instructions (docs/hwcrypto.md): a
-vector holds no secrets yet (docs/secrets.md, open questions).
+rounds on four blocks, `aes`'s round keys and `sha3`'s state on
+arm64's SHA-3 instructions are secret lanes, `Simd[Secret[T], N]`,
+which the instructions marked `@ct` take (docs/secrets.md, steps 9
+and 10).
 
 ## 5. Strings
 
@@ -3302,14 +3302,17 @@ with the first sentence of its documentation:
 - `js`: The page's JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).
 - `linalg`: Linear algebra over tensors of rank 2: the products gemm and gemv, a linear system by LU, and the eigenvalues of a symmetric or any square matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas (docs/numerics.md).
 - `linalg/blas`: Package blas binds the BLAS and LAPACK routines std/linalg and std/tensor call in a build with -with blas (docs/numerics.md): CBLAS's gemm and gemv, and LAPACK's getrf and getrs, syev and geev, on OpenBLAS, or Accelerate on macOS.
+- `linalg/sparse`: Sparse matrices and their solvers (docs/numerics.md, "Large and sparse systems"): Coo, triplets in any order, to build one; Csr, compressed rows, and Csc, compressed columns, to compute with; a sparse LU, and conjugate gradients and GMRES.
 - `literal`: The shapes a type takes a literal in.
 - `log`: Logging: lines with a level, a time and a prefix, to stderr through the package's functions or to any io.Writer through a Logger.
 - `math`: Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.
+- `math/bigfloat`: Floats of any precision, correctly rounded: the precision is part of the type, Float[P], P bits of significand, and every operation gives the exact result rounded once, as MPFR does (docs/bigfloat.md).
 - `math/bigint`: Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.
 - `math/complex`: Complex numbers over any number type: Complex[T], a real and an imaginary part.
 - `math/decimal`: Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.
 - `math/random`: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.
 - `math/rational`: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.
+- `math/special`: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).
 - `net`: TCP and UDP sockets.
 - `net/http`: HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.
 - `net/http2`: HTTP/2 (RFC 9113) with HPACK (RFC 7541): the same requests, responses and handlers as `http`, many at a time over one connection.
@@ -5940,7 +5943,11 @@ declared (§3.1, §6.3):
   field, as its `/` truncates. A type of the program's own is a ring
   when it has `add`, `sub`, `mul` and `neg` in the operator's shape
   (§3.1) and `fn T.zero() -> T` and `fn T.one() -> T`, and a field when
-  it also has `div`: `bigint.Int` and `rational.Rational` are.
+  it also has `div`, which a `field` body takes as an exact division:
+  `rational.Rational` is one. `bigint.Int` is a ring and no field: its
+  quotient would truncate, as an integer's does, so it has no `div` and
+  no `/`, and names each quotient by how it rounds, `div_trunc`,
+  `div_floor`, `div_euclid` and `div_ceil`.
   `decimal.Decimal` is not, as its `add` can fail. `numeric` implies
   `ring` and `float` implies `field`. A body bounded by `ring` alone
   has no literals, `T.zero()` is written for `0`, and each instance

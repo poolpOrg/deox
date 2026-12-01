@@ -111,10 +111,10 @@ fn fails(s: string, base: int) -> bool {
     let b = from_int(-987654321)
     let c = from_int(42).pow(30)
     assert(a + b == a.add(b) && a - b == a.sub(b) && a * b == a.mul(b), "+ - *")
-    assert(a / b == a.div(b) && a % b == a.rem(b) && -a == a.neg(), "/ % and unary -")
+    assert(a % b == a.rem(b) && -a == a.neg(), "% and unary -")
     assert(a * b + c == a.mul(b).add(c) && a + b * c == a.add(b.mul(c)), "precedence is that of the built-in integers")
     assert((a + b) * c == a.add(b).mul(c) && a - b - c == a.sub(b).sub(c), "parentheses, and - associates left")
-    assert((a / b) * b + a % b == a, "q*b + r is a")
+    assert(a.div_trunc(b) * b + a % b == a, "q*b + r is a")
     assert(-(-a) == a && a - a == zero() && a + -a == zero(), "negation")
     let mut total = zero()
     for i in 1..=20 { total += from_int(i) * from_int(i) }
@@ -140,7 +140,7 @@ fn fails(s: string, base: int) -> bool {
         let a = from_int(x)
         let b = from_int(y)
         let w = want[i]
-        assert(a.div(b) == from_int(w[0]) && a.rem(b) == from_int(w[1]) && a.div_trunc(b) == a.div(b), f"{x} by {y}, truncated")
+        assert(a.div_trunc(b) == from_int(w[0]) && a.rem(b) == from_int(w[1]), f"{x} by {y}, truncated")
         assert(a.div_floor(b) == from_int(w[2]) && a.mod_floor(b) == from_int(w[3]), f"{x} by {y}, floored")
         assert(a.div_euclid(b) == from_int(w[4]) && a.rem_euclid(b) == from_int(w[5]), f"{x} by {y}, Euclidean")
         assert(a.div_ceil(b) == from_int(w[6]), f"{x} by {y}, ceiling")
@@ -355,7 +355,7 @@ fn case_text(a: Int, b: Int, c: Int, k: size) -> string {
         sb.push(f" {qt.to_hex()} {rt.to_hex()} {qf.to_hex()} {rf.to_hex()} {qe.to_hex()} {re.to_hex()} {a.div_ceil(b).to_hex()}")
         assert(qt.mul(b).add(rt) == a && qf.mul(b).add(rf) == a && qe.mul(b).add(re) == a, "q*b + r is a")
         assert(rt.abs() < b.abs() && re.sign() >= 0 && re < b.abs(), "the remainder is smaller than the divisor")
-        assert(a.div(b) == qt && a.rem(b) == rt && a.div_floor(b) == qf && a.mod_floor(b) == rf && a.rem_euclid(b) == re, "the single forms agree")
+        assert(a.div_trunc(b) == qt && a.rem(b) == rt && a.div_floor(b) == qf && a.mod_floor(b) == rf && a.rem_euclid(b) == re, "the single forms agree")
     }
     sb.push(f" {a.gcd(b).to_hex()} {a.lcm(b).to_hex()}")
     sb.push(f" {a.bit_and(b).to_hex()} {a.bit_or(b).to_hex()} {a.bit_xor(b).to_hex()} {a.bit_not().to_hex()}")
@@ -530,19 +530,19 @@ fn mix(x: u64, s: string) -> u64 {
 @bench fn div_256(n: int) {
     let a = random_bits(512)
     let b = random_bits(256).with_bit(255, true)
-    for _ in 0..n { discard a.div(b) }
+    for _ in 0..n { discard a.div_trunc(b) }
 }
 
 @bench fn div_2048(n: int) {
     let a = random_bits(4096)
     let b = random_bits(2048).with_bit(2047, true)
-    for _ in 0..n { discard a.div(b) }
+    for _ in 0..n { discard a.div_trunc(b) }
 }
 
 @bench fn div_16384(n: int) {
     let a = random_bits(32768)
     let b = random_bits(16384).with_bit(16383, true)
-    for _ in 0..n { discard a.div(b) }
+    for _ in 0..n { discard a.div_trunc(b) }
 }
 
 @bench fn modpow_256(n: int) {

@@ -361,7 +361,8 @@ Each step stands alone, with its own test:
    `Rational.pow`. `Complex[T]` is a ring by its `add`, `sub`, `mul`,
    `neg`, `Complex[T].zero()` and `Complex[T].one()`, and a field by its
    `div`, Gaussian integers included, whose `div` truncates, as
-   `bigint.Int`'s does (docs/operators.md, step 6). It gains `pow(n:
+   `bigint.Int`'s did before it lost `div` (docs/operators.md, step 6
+   and the open questions). It gains `pow(n:
    u64)`, by squaring, so `z ** n` is exact over the integers.
    std/math/complex/rings_test.dx runs a ring-bounded Horner over
    `Complex[int]` and `Complex[f64]`, Cramer's rule bounded by `field`

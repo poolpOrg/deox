@@ -92,7 +92,7 @@ fn bound(n: size) -> f64 {
     return if Plan[f64].new(n).blue { bound_bluestein } else { bound_radix }
 }
 
-fn lines_of(kind: string) -> List[List[string]] {
+fn vector_lines(kind: string) -> List[List[string]] {
     let mut out = List[List[string]]()
     for line in strings.lines(vectors) {
         let words = strings.split(line, " ")
@@ -105,7 +105,7 @@ fn lines_of(kind: string) -> List[List[string]] {
     let mut worst_radix = 0.0
     let mut worst_blue = 0.0
     let mut cases = 0
-    for w in lines_of("c") {
+    for w in vector_lines("c") {
         let n = int_of(w[1])
         let xs = complexes(n, 0)
         let ys = forward(xs[..])
@@ -129,7 +129,7 @@ fn lines_of(kind: string) -> List[List[string]] {
 
 @test fn real_against_numpy() {
     let mut worst_all = 0.0
-    for w in lines_of("r") {
+    for w in vector_lines("r") {
         let n = int_of(w[1])
         let xs = reals(n, 1)
         let ys = forward_real(xs[..])
@@ -152,7 +152,7 @@ fn lines_of(kind: string) -> List[List[string]] {
 
 @test fn real_inverse_against_numpy() {
     let mut worst_all = 0.0
-    for w in lines_of("i") {
+    for w in vector_lines("i") {
         let n = int_of(w[1])
         let bins = complexes(n / 2 + 1, 2)
         let xs = inverse_real(bins[..], n)
@@ -174,7 +174,7 @@ fn lines_of(kind: string) -> List[List[string]] {
 
 @test fn freqs_against_numpy() {
     for kind in ["f", "q"] {
-        for w in lines_of(kind) {
+        for w in vector_lines(kind) {
             let n = int_of(w[1])
             let d = number(w[2])
             let fs = if kind == "f" { freqs(n, d) } else { real_freqs(n, d) }
@@ -190,7 +190,7 @@ fn lines_of(kind: string) -> List[List[string]] {
 }
 
 @test fn convolve_against_numpy() {
-    for w in lines_of("v") {
+    for w in vector_lines("v") {
         let na = int_of(w[1])
         let nb = int_of(w[2])
         let mut g = lcg(na * 1000 + nb, 3)
@@ -335,8 +335,8 @@ fn lines_of(kind: string) -> List[List[string]] {
     // A plan used twice, with a scratch of its own, gives the free
     // function's bits.
     let p = Plan[f64].new(12)
-    assert(p.len() == 12 && p.scratch_len() == 24, "a plan of 12")
-    let mut scratch = List[complex.Complex[f64]].filled(p.scratch_len(), complex.of(0.0, 0.0))
+    assert(p.len() == 12 && p.scratch_len() == 48, "a plan of 12")
+    let mut scratch = List[f64].filled(p.scratch_len(), 0.0)
     for _ in 0..2 {
         let mut buf = xs.copy()
         p.forward_with(&buf[..], &scratch[..])

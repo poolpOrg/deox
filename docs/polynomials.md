@@ -141,11 +141,11 @@ The product of two residues is taken in `u128` and reduced. Whether a
 Montgomery or Barrett form, with its constants computed per `M` when
 the program is built, is worth its complexity is step 2's measurement.
 
-`Mod[M]` is a `field` by the marker whenever it has `div`, prime `M` or
-not. Over a composite `M` a field algorithm reaches a non-unit and
-panics, which is the honest answer: Z/nZ is no field. The same holds of
-`bigint.Int` today, whose `/` truncates (SPEC §11.1); see the first
-open question.
+`Mod[M]` keeps `div` for every `M`, so it is a `field` to the marker,
+prime `M` or not. Over a composite `M` a field algorithm that reaches a
+non-unit panics with the message below, which is the honest answer:
+Z/nZ is no field. `bigint.Int` is no field, as it has no `/` (SPEC
+§11.1); the first open question says how that was settled.
 
 A modulus beyond 64 bits (an RSA modulus, a 255-bit prime field) is
 not a constant parameter, which has a fixed-width integer type. The
@@ -311,13 +311,8 @@ ntheory: 6 has no inverse modulo 9; use inv or checked_div to get None
 ntheory: jacobi needs an odd positive n, not 10
 ntheory: factor of zero
 poly: division by the zero polynomial
-poly: 3 does not divide 7 exactly in div_rem; over the integers use pseudo_div_rem or gcd_int
 poly: factor_mod needs a prime modulus, and 15 is not one
 ```
-
-The fifth is the runtime check that the first open question turns on:
-`div_rem` over a type whose `/` is not exact, `bigint.Int` or `int`,
-checks each quotient of coefficients and refuses a remainder.
 
 ## Alternatives not taken
 
@@ -384,15 +379,17 @@ cleared before it is made. Every test runs under both backends.
 ## Open questions
 
 - **`field` and an inexact `/`.** The marker is satisfied by `div`
-  alone, so `bigint.Int` and `int` are fields to it while their `/`
-  truncates, and `Mod[M]` is one for a composite `M`. Algorithms over
-  `field` that assume exact division then give wrong answers instead of
-  failing. This sketch checks exactness where it is cheap (`div_rem`
-  multiplies the quotient back), and names the integer paths apart
-  (`gcd_int`, `pseudo_div_rem`). The alternatives are a marker for
-  exact division, or `match type T` arms for the known integer types,
-  which reach no type of the program's own. Step 3 decides, and #556
-  meets the same question.
+  alone, and `bigint.Int`'s truncated, so algorithms over `field` that
+  assume exact division would have given wrong answers over it instead
+  of failing. *Settled* by the user, for this sketch and #556's: a
+  `div` promises an exact division. `bigint.Int` has none, and so no
+  `/`, and is a ring as `int` is, its quotients named by how they round
+  (`div_trunc`, `div_floor`, `div_euclid`, `div_ceil`; SPEC §11.1).
+  `Mod[M]` keeps `/` and panics on a divisor with no inverse, which
+  only a composite `M` has. So `div_rem` and `gcd`, bounded by `field`,
+  need no exactness check of their own, and the integer paths are
+  `pseudo_div_rem` and `gcd_int`. `Complex[T]`'s `div` over an integer
+  `T` still truncates (docs/operators.md, the open questions).
 - **A ring over a modulus beyond 64 bits.** A `Mod128[M: u128]` with a
   256-bit product, or a value type carrying a `bigint.Int` modulus that
   is no `ring` and so no input to generic code. Elliptic curves and RSA

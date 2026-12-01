@@ -446,3 +446,44 @@ fn main() {}
 		t.Errorf("h: want refused as not decimal, got %v (%v)", vals["h"], why["h"])
 	}
 }
+
+// TestEvalSizeParam evaluates a constant parameter, N in [N: size], as
+// the number the instance binds it to: in a generic function called
+// with it, and in a from_literal of a type generic over it (the
+// digits of 1234 times 5), which is how std/math/bigfloat's Float[P]
+// rounds a literal to P bits.
+func TestEvalSizeParam(t *testing.T) {
+	vals, why, _ := evalAll(t, `import "literal"
+
+fn twice[N: size]() -> int { return N as int * 2 }
+
+pub enum E { Bad }
+
+pub fn (e: E) message() -> string { return "bad" }
+
+struct Scaled[N: size] { v: int }
+
+fn Scaled[N].from_literal(lit: literal.Integer) -> Result[Scaled[N], E] {
+    if lit.neg { return Err(E.Bad) }
+    return Ok(Scaled[N]{ v: lit.digits.len() as int * N as int })
+}
+
+fn value[N: size](s: Scaled[N]) -> int { return s.v }
+
+let a: int = twice[21]()
+let b: int = value[5](1234)
+
+fn main() {}
+`)
+	want := map[string]uint64{"a": 42, "b": 20}
+	for name, w := range want {
+		v := vals[name]
+		if v == nil {
+			t.Errorf("%s is not computed: %v", name, why[name])
+			continue
+		}
+		if v.Bits != w {
+			t.Errorf("%s = %d, want %d", name, v.Bits, w)
+		}
+	}
+}

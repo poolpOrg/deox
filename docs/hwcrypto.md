@@ -146,6 +146,7 @@ idea:
 | `vclmul` | VPCLMULQDQ (`CPUID.7.0:ECX[10]`) with AVX2 and its state saved | none |
 | `avx512` | AVX-512 F, BW and VL (`CPUID.7.0:EBX[16, 30, 31]`), with the zmm state saved (`XCR0[7:5]`) | none |
 | `avx2` | AVX2 (`CPUID.7.0:EBX[5]`), with the ymm state saved (`XCR0[2:1]`) | none |
+| `bmi2` | BMI2 (`CPUID.7.0:EBX[8]`): `rorx`, `shlx`, `mulx` | none |
 
 A name also implies what its kernels need beside it: on amd64, `aes`,
 `sha1` and `sha2` imply SSSE3 and SSE4.1 (`pshufb`, `palignr`,
@@ -831,6 +832,29 @@ After #72, #456 carries three more steps:
    (bench/RESULTS.md, "AES-GCM in registers"). The same section has
    SHA-256's SHA-NI kernel, which now loads its words in place: the
    LLVM backend's 1.37 GB/s is 2.32.
+13. **SHA-512 on AVX2 and BMI2.** (#535, step 4.) On amd64 CPUs
+   without SHA512 instructions, which is most of them, the message
+   schedule in vector registers and the rounds in general ones, as
+   OpenSSL's sha512-x86_64 does it.
+
+   *Done.* A feature of its own, `bmi2` (`CPUID.7.0:EBX[8]`), whose
+   target lets the C compilers rotate with `rorx`. sha512_amd64.dx's
+   `compress_avx2` (`avx2`, `bmi2`) makes the schedule two words at a
+   time in `Simd[u64, 2]` and stores each word plus its constant to a
+   stack array, which the rounds read, so that only the working
+   variables are live in them; each turn of sixteen rounds makes the
+   next turn's words between its rounds, and the last turn makes words
+   no round reads rather than test for itself. `blocks_avx2` loads two
+   words with one load and a byte shuffle, and `compress1` runs a
+   buffered block through the kernel too. other.dx is no longer built
+   for amd64. Tested by the paths tests and fuzz target against the
+   portable `compress`, which a changed shift in the schedule fails,
+   by `TestCpuKernels` under `-bmi2`, `-avx2` and `none`, by the
+   memcheck test (Valgrind has AVX2 and BMI2), and by
+   `TestWideKernelsRegisters`, which finds `rorx` in `compress_avx2`.
+   SHA-512 hashes 16 KiB at 1.20 GB/s under gcc and 1.17 under the LLVM
+   backend, from 0.63 and 0.98, with OpenSSL 1.2 times ahead where it
+   was 2.3 (bench/RESULTS.md, "SHA-512 on AVX2 and BMI2").
 
 ## Open questions
 
