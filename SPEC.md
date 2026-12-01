@@ -833,7 +833,6 @@ a copy of the element. Copying an interface value whose box holds a
 value counts the box, copy-on-write as any value; one whose box holds
 a resource is a resource, and copying it panics, since what the box
 holds is known only at run time. A `mut` parameter of an
-
 interface type takes an interface value to change in place, not a
 plain one: that is what a type parameter is for, `fn fill[W:
 Writer](w: mut W)`.
@@ -2172,8 +2171,11 @@ package's declaration, `deox test -effects` checks at run time (§10).
 **`@realtime` is a checked promise for code with a deadline.** It
 implies the three others, and refuses, beyond them, what makes the
 time a call takes depend on another thread or the system: a copy of a
-value that holds a count, which moves it atomically once the buffer
-has crossed a task (§6.3); a lock, a `select` with a `_` arm among
+value that holds a count and is still a copy once the compiler has
+made each last use a move (§2.2), since its count moves atomically
+once the buffer has crossed a task (§6.3), and a change to a value
+whose buffer may be shared, which may copy it; `deox explain` shows
+each one the checker refuses; a lock, a `select` with a `_` arm among
 them; and every builtin, C function or function of another
 package not declared `@realtime`, which is how a system call is
 refused. Explicit atomics are declared `@realtime`, `sync.AtomicInt`'s
@@ -3338,7 +3340,7 @@ slice of structs and read back as them through `fields[T]`, the
 struct checked against the frame before the first row with every
 field that does not fit listed; projections and views that share the
 columns' buffers by count, `concat`, and `format` in Polars's layout;
-a column's values lent as a slice borrowed from it; expressions, values
+a column's values as a list that shares the column's buffer; expressions, values
 built from `col` and literals with `+ - * /` and methods, checked
 against the frame's types before any row is computed, the operands of
 one type but for an integer in a decimal's place, integer overflow and
@@ -3535,8 +3537,8 @@ is in the type and the shape is a value, the elements are contiguous
 and row-major in a `List[T]`, and a tensor is a value, copied on write
 as its list is, with
 no views (`transpose`, `slice` and `expand` copy, `reshape` moves the
-buffer, `row(i)` and `data()` borrow it, `into_list` and `from_list`
-move it out and back). `+`, `-`, `*` and `/` are element by element,
+buffer, `row(i)` and `data()` return lists that share it until one side
+changes, `into_list` and `from_list` hand it out and back). `+`, `-`, `*` and `/` are element by element,
 their shapes broadcast by NumPy's rule (`broadcast_shape`: matched from
 the last axis, each pair equal or one of them 1), and a mismatch panics
 with both shapes and the axes that differ; `t * k`, `k * t` and `t / k`
@@ -3571,7 +3573,8 @@ the tape, `g.matmul(x, w)`, that computes the value and records its
 backward rule. `param` and `input` make the leaves, `mark()` and
 `rewind(m)` drop the nodes after the mark and every gradient so that a
 training step reuses the tape, `backward(loss)` fills the gradients of
-a loss of one element, `grad(v)` and `value(v)` borrow them, and
+a loss of one element, `grad(v)` and `value(v)` return them as tensors that share
+their buffers, and
 `step_sgd(lr)` moves every parameter. The operations are closed: the
 element-wise ones, `scale`, `matmul`, `add_rows`, `sum`, `mean`,
 `relu`, `tanh`, `exp`, `log`, `softmax`, `cross_entropy` over class
@@ -3839,9 +3842,12 @@ the bytes a view covers (`&key[..]`, `&block[16..32]`) with zeros through a
 runtime builtin (explicit_bzero, or memset through a volatile pointer)
 that no compiler may drop; the password hashes wipe their memory and
 working blocks with it, `hmac` and `pbkdf2` the padded key and their
-blocks, and the keyed BLAKE2 one-shots their hasher. A `string` may
-share its buffer with its copies, which a wipe through one does not
-reach, so the password or the key that arrived as one is never wiped.
+blocks, and the keyed BLAKE2 one-shots their hasher. A string, a
+`bytes` or a List is wiped only when its buffer is its own: `wipe` of
+one whose buffer is shared with a copy panics, since the copies would
+keep the secret, and a program keeps secrets in a `Secret[T]` array or
+in a buffer it never copies. The password or the key that arrived as a
+string is never wiped.
 `rand` is the other piece with a
 
 builtin: getrandom(2) on Linux, with /dev/urandom for a kernel
@@ -4010,10 +4016,12 @@ net's own. OpenSSL keeps its error queue per thread and a task changes
 threads when it parks, so the queue is cleared before every call that
 can fail and read right after it, before anything that can wait; no
 error is left on it. Every `SSL_CTX`, `SSL`, `BIO` and `X509` is held
-by a private struct whose destructor frees it (§2.8). A Context is
-shareable and copies, since a configured `SSL_CTX` is safe to use from
-many threads; a Conn is shareable and does not copy, so it can be
-handed to a task but never used by two.
+by a private struct whose destructor frees it (§2.8). A Context is a
+value: it holds that struct in a counted buffer of its own, so copying
+a Context counts the `SSL_CTX` and the last copy frees it, and it is
+shareable, since a configured `SSL_CTX` is safe to use from many
+threads. A Conn is a resource: it moves, so it can be handed to a task
+but never used by two.
 
 A client verifies the chain against the roots (the system's store, or
 a file or directory the Config names) and the name against the
