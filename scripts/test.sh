@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native blas sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app"
+other_jobs="prose native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -52,9 +52,8 @@ driver_ios='^TestIOSExamples$'
 skips_android='^TestAndroidExamples/android/(amd64|arm64)/(grid|llamacpp): imports a C header there is none of here|^TestAndroidExamples/android/(amd64|arm64)/gtk: a GTK 4 window, which android/(amd64|arm64) has no GTK for'
 
 # The unicode tables are checked against Go's own only when both are
-# the same Unicode version. TestCtMsan runs when it is asked for, until
-# a job of its own installs the clang it needs (#561, step 3).
-skips_fast=': the tables are Unicode |^TestCtMsan: set DEOX_CT_MSAN=1 '
+# the same Unicode version.
+skips_fast=': the tables are Unicode '
 # gdb and lldb are installed and their tests must run. TestGDBCore
 # needs the kernel to write a core file into the working directory,
 # which a runner whose core_pattern pipes to a collector does not.
@@ -248,6 +247,8 @@ check_htdocs() {
 # the job, and the rest.
 std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
+# TestCtMsan runs in the ct-msan job and nowhere else.
+ct_msan='^TestCtMsan$'
 job_fast() {
 	local pkgs part
 	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$' -e '/tools/frontend')
@@ -255,13 +256,13 @@ job_fast() {
 	case "$part" in
 	"")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast "$skips_fast" $pkgs -timeout 25m
+		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan"
 		;;
 	"1 3") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
 	"2 3") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
 	"3 3")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects"
+		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
 		;;
 	*)
 		echo "the fast job has three shards, not SHARD=$SHARD" >&2
@@ -485,6 +486,27 @@ job_blas() {
 	done
 }
 
+# std/crypto's memcheck_ tests under MemorySanitizer, on the real CPU
+# (TestCtMsan, docs/secrets.md): what TestCtValgrind does on Valgrind's,
+# which has no VAES or AVX-512. A leak planted in the CTR kernel the
+# CPU runs must be reported: ctr256 where it has VAES and not AVX-512,
+# as GitHub's runners have, ctr512 where it has both. The plant of a
+# kernel the CPU does not run is a skip allowed only then.
+job_ct_msan() {
+	local flags allowed=
+	flags=$(grep -m1 '^flags' /proc/cpuinfo || true)
+	echo "+ the CPU's flags: $(echo "$flags" | tr ' ' '\n' | grep -x -E 'avx512f|avx512bw|avx512vl|vaes' | tr '\n' ' ')" >&2
+	if ! echo "$flags" | grep -qw avx512f || ! echo "$flags" | grep -qw avx512bw || ! echo "$flags" | grep -qw avx512vl || ! echo "$flags" | grep -qw vaes; then
+		allowed='^TestCtMsan/planted: ctr512 runs only where'
+	else
+		allowed='^TestCtMsan/planted256: ctr256 runs only where'
+	fi
+	if ! echo "$flags" | grep -qw vaes; then
+		allowed="$allowed|^TestCtMsan/planted256: ctr256 runs only where"
+	fi
+	DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 20m
+}
+
 # The standard library's tests under the address and undefined
 # behaviour sanitizers.
 job_sanitizer() {
@@ -593,6 +615,7 @@ run_job() {
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	blas) job_blas ;;
+	ct-msan) job_ct_msan ;;
 	sanitizer) job_sanitizer ;;
 	sanitize-thread) job_sanitize_thread ;;
 	fuzz) job_fuzz ;;
