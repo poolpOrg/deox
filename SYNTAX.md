@@ -920,8 +920,23 @@ The block either waits on every path that falls off its end or leaves
 by `?`, `return`, `break` or `continue`, which cancel and join; `take`
 comes after the `wait`. A scope is not bound by `let` nor kept in a
 field, and a function that starts tasks in its caller's scope takes it
-by borrow: `fn fan(s: task.Scope[Error])`. A server that runs until it
-is stopped starts its tasks in a scope that `main` holds.
+by borrow: `fn fan(s: task.Scope[Error])`.
+
+A task that must outlive the function that starts it, a server's
+connection, a client's reader, belongs to a group: a value held by
+`let` or in a field, which cancels and joins its tasks when it is
+dropped (SPEC §6.1).
+
+```
+struct Server {
+    conns: task.Group
+}
+
+fn (s: Server) accept_one(conn: own Conn) {
+    s.conns.start(fn() { serve(conn) })   // captures by move
+}
+                                          // the last copy of conns dropped: its tasks are cancelled and joined
+```
 
 Channels use Go's arrows:
 

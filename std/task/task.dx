@@ -87,6 +87,9 @@ struct Node { }
 @builtin fn (n: Node) end()
 // stop is the channel closed when the node is cancelled or ends.
 @builtin fn (n: Node) stop() -> chan ()
+// holds_current says whether the current task runs in the node or in a
+// node below it.
+@builtin fn (n: Node) holds_current() -> bool
 
 fn why(reason: int) -> Error {
     if reason == 2 { return DeadlineExceeded }
@@ -192,9 +195,8 @@ pub fn (s: Scope[E]) is_cancelled() -> bool {
 
 // expire cancels node with DeadlineExceeded after d, unless it is
 // cancelled or ends first.
-fn expire(node: own Node, d: time.Duration, helpers: own sync.WaitGroup) {
+fn expire(node: own Node, d: time.Duration) {
     if time.sleep_or(d, node.stop()) { discard node.cancel(2) }
-    helpers.done()
 }
 
 /// Gives the scope a deadline d from now: when it passes, the scope and
@@ -203,13 +205,14 @@ fn expire(node: own Node, d: time.Duration, helpers: own sync.WaitGroup) {
 /// earlier stands.
 pub fn (s: Scope[E]) within(d: time.Duration) {
     s.sh.node.shorten(time.unix_nanos() + d as int)
+    let node = s.sh.node.copy()
     s.sh.helpers.add(1)
-    spawn expire(s.sh.node.copy(), d, s.sh.helpers.copy())
+    launch(s.sh.helpers, s.sh.node, fn() { expire(node.copy(), d) })
 }
 
 // follow cancels node when ctx is done, for the reason ctx gives,
 // unless node is cancelled or ends first.
-fn follow(node: own Node, ctx: own ctxs.Context, helpers: own sync.WaitGroup) {
+fn follow(node: own Node, ctx: own ctxs.Context) {
     select {
         <-ctx.done() => {
             let reason = match ctx.err() {
@@ -220,7 +223,6 @@ fn follow(node: own Node, ctx: own ctxs.Context, helpers: own sync.WaitGroup) {
         }
         <-node.stop() => {}
     }
-    helpers.done()
 }
 
 /// Cancels the scope when ctx is done: DeadlineExceeded when ctx's
@@ -231,8 +233,10 @@ pub fn (s: Scope[E]) within_context(ctx: ctxs.Context) {
         Some(at) => s.sh.node.shorten(at)
         None     => { }
     }
+    let node = s.sh.node.copy()
+    let c = ctx.copy()
     s.sh.helpers.add(1)
-    spawn follow(s.sh.node.copy(), ctx.copy(), s.sh.helpers.copy())
+    launch(s.sh.helpers, s.sh.node, fn() { follow(node.copy(), c.copy()) })
 }
 
 /// Cancels the tasks still running and waits for them: the end of a
@@ -242,6 +246,72 @@ fn (s: own Scope[E]) drop() {
     s.sh.running.wait()
     s.sh.node.end()
     s.sh.helpers.wait()
+}
+
+/// A set of tasks owned by a value rather than a block: kept in a
+/// variable or a field, it cancels its tasks and waits for them when
+/// the last copy of it is dropped (SPEC §6.1). A server keeps one for
+/// the tasks of its connections, a client one for the task that reads
+/// its connection, so that nothing they start outlives them.
+///
+///   let g = task.group()
+///   g.start(fn() { serve_one(conn) })
+///   ...
+///   g.wait()                             // or let g go: cancelled and joined
+///
+/// A Group is made a child of the scope it is made in, so cancelling
+/// that scope cancels the group's tasks too. A task started in a group
+/// returns nothing: what it has to say goes on a channel or in a
+/// field of the value that owns the group. Copies of a Group are one
+/// group; when the last of them is dropped by one of the group's own
+/// tasks, the others are cancelled and not waited for, since the task
+/// that drops it is one of them.
+pub struct Group {
+    st: ref GroupState
+}
+
+struct GroupState {
+    running: sync.WaitGroup
+    node: Node
+}
+
+/// A new group, a child of the current task's scope.
+pub fn group() -> Group {
+    return Group{ st: ref GroupState{ running: sync.wait_group(), node: node() } }
+}
+
+/// Starts f as a task of the group.
+pub fn (g: Group) start(f: own fn()) {
+    g.st.running.add(1)
+    launch(g.st.running, g.st.node, f)
+}
+
+/// Cancels the group's tasks without waiting for them: each one's next
+/// wait ends at once, as in a cancelled scope.
+pub fn (g: Group) cancel() {
+    discard g.st.node.cancel(1)
+}
+
+/// Whether the group has been cancelled, by cancel() or with the scope
+/// it was made in.
+pub fn (g: Group) is_cancelled() -> bool {
+    return g.st.node.reason() != 0
+}
+
+/// Parks until every task started in the group so far has ended,
+/// without cancelling them. The group may start more afterwards.
+pub fn (g: Group) wait() {
+    g.st.running.wait()
+}
+
+/// The last copy is gone: cancel the tasks and wait for them, unless
+/// this is one of them.
+fn (g: own GroupState) drop() {
+    discard g.node.cancel(1)
+    if !g.node.holds_current() {
+        g.running.wait()
+    }
+    g.node.end()
 }
 
 /// The task's result. Call it after the scope's wait()? has returned:
@@ -300,7 +370,13 @@ pub fn context() -> ctxs.Context {
     let node = current()
     let at = node.deadline()
     let ctx = if at != 0 { ctxs.with_deadline(ctxs.background(), at) } else { ctxs.with_cancel(ctxs.background()) }
-    spawn bridge(node, ctx.copy())
+    // The bridge runs in the scope, which it outlives by no more than
+    // the moment it takes to see the scope end; nothing waits for it.
+    let c = ctx.copy()
+    let n = node.copy()
+    let quiet = sync.wait_group()
+    quiet.add(1)
+    launch(quiet, node, fn() { bridge(n.copy(), c.copy()) })
     return ctx
 }
 

@@ -397,6 +397,7 @@ void dx_scope_shorten(dx_scope *s, int64_t at_ns);
 void dx_scope_end(dx_scope *s);
 dx_chan *dx_scope_stop(dx_scope *s);
 dx_scope *dx_scope_copy(dx_scope *s);
+bool dx_scope_holds_current(dx_scope *s);
 void dx_scope_share(dx_scope *s);
 void dx_scope_drop(dx_scope *s);
 

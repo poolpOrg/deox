@@ -67,8 +67,8 @@
 }
 
 @test fn a_timer_fires_unless_stopped() {
-    // Read before the timer: its task may start its 10 ms on another
-    // worker before this one reads the clock.
+    // Read before the timer: the timer thread may start its 10 ms
+    // before this task reads the clock.
     let from = now()
     let t = timer(milliseconds(10))
     discard <-t.c
@@ -81,8 +81,8 @@
         <-called_off.c => panic("a stopped timer fired")
         _              => {}
     }
-    // A ticker's task ends when it is stopped, not at its next tick:
-    // an hour-long one stopped here leaves nothing asleep for an hour.
+    // A ticker leaves the runtime's timers when it is stopped, not at
+    // its next tick: an hour-long one stopped here waits for nothing.
     let slow = tick(hours(1))
     slow.stop()
 }

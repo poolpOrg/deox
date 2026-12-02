@@ -327,13 +327,13 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"task": {
 		// Starting a task in a scope is free, as spawn is.
-		0: `Node.cancel Node.deadline Node.end Node.reason Node.shorten
-			Node.stop cancelled cell current done in_scope launch lift node`,
+		0: `Node.cancel Node.deadline Node.end Node.holds_current Node.reason
+			Node.shorten Node.stop cancelled cell current done in_scope launch lift node`,
 	},
 	"time": {
 		// now is the monotonic clock, a timer: none.
 		CapClock: `local_offset unix_nanos`,
-		0:        `now sleep_ns sleep_or_ns`,
+		0:        `now sleep_ns sleep_or_ns timer_start timer_stop`,
 	},
 	"units": {
 		// name is a constant string the checker computes.
