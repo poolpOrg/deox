@@ -24,6 +24,7 @@ import "path"
 import "os/process"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 enum MkError {
@@ -169,7 +170,7 @@ struct Shared {
     cancelled: bool
 }
 
-fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: own chan Report) {
+fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report) {
     let fresh = input_hash(dir, t)
     if let Some(h) = fresh {
         let same = shared.get(fn(s) => (s.cache.get(t.name) or "") == h)
@@ -197,9 +198,19 @@ fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: 
     stdin.close()
     let mut out = io.buffered(child.stdout())
     let errs = chan string(1)
-    spawn drain(child.stderr(), errs.copy())
-    while let Some(line) = out.read_line() or None {
-        print(f"  {t.name} | {line}")
+    // Standard error is drained by a task of its own while standard
+    // output is printed, so that neither pipe fills up and blocks the
+    // child.
+    with s = task.scope() {
+        let mut pipe = child.stderr()
+        s.start(fn() {
+            drain(&pipe, errs.copy())
+            return Ok
+        })
+        while let Some(line) = out.read_line() or None {
+            print(f"  {t.name} | {line}")
+        }
+        s.wait() or panic("mk: draining standard error failed")
     }
     let stderr = <-errs or ""
     let status = child.wait() or -1
@@ -220,15 +231,15 @@ fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: 
     }
 }
 
-fn drain(f: own os.File, out: own chan string) {
-    let mut src = f
-    out <- (io.read_all(&src) or "")
+fn drain(f: mut os.File, out: chan string) {
+    out <- (io.read_all(&f) or "")
 }
 
 // watch_interrupt turns Ctrl-C into a cancellation: the children are
 // killed and no new task starts.
-fn watch_interrupt(signals: own chan os.Signal, shared: own sync.Mutex[Shared]) {
-    let _ = <-signals
+// A cancelled watch, once the tasks have run, does nothing.
+fn watch_interrupt(signals: chan os.Signal, shared: sync.Mutex[Shared]) {
+    let _ = <-signals or return
     shared.lock(fn(s) {
         s.cancelled = true
         for pid in s.pids { discard os.kill(pid, os.Signal.Terminate) }
@@ -263,55 +274,64 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
     let mut running = Set[string]()
     let mut reports = List[Report]()
     let mut left = want.len()
-    while left > 0 {
-        // Start everything whose dependencies have succeeded.
-        for t in tasks {
-            if !want.contains(t.name) || finished.contains(t.name) || running.contains(t.name) { continue }
-            let mut ready = true
-            let mut blocker = ""
-            for d in t.deps {
-                match finished.get(d) {
-                    Some(ok) => { if !ok { blocker = d.copy() } }
-                    None     => { ready = false }
-                }
-            }
-            if blocker.len() > 0 {
-                finished.insert(t.name.copy(), false)
-                reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: blocker) })
-                left -= 1
-                continue
-            }
-            if !ready { continue }
-            if shared.get(fn(s) => s.cancelled) {
-                finished.insert(t.name.copy(), false)
-                reports.push(Report{ name: t.name.copy(), outcome: Killed })
-                left -= 1
-                continue
-            }
-            running.insert(t.name.copy())
-            spawn run_task(dir.copy(), Task{ name: t.name.copy(), cmd: t.cmd.copy(), deps: t.deps.copy(), inputs: t.inputs.copy() }, shared.copy(), done.copy())
-        }
-        if running.len() == 0 {
-            // Nothing running and nothing startable: a dependency cycle.
+    // Every task of the project runs in a task of the scope runs, and
+    // reports on done.
+    with runs = task.scope() {
+        while left > 0 {
+            // Start everything whose dependencies have succeeded.
             for t in tasks {
-                if want.contains(t.name) && !finished.contains(t.name) {
-                    finished.insert(t.name.copy(), false)
-                    reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: "a cycle") })
-                    left -= 1
+                if !want.contains(t.name) || finished.contains(t.name) || running.contains(t.name) { continue }
+                let mut ready = true
+                let mut blocker = ""
+                for d in t.deps {
+                    match finished.get(d) {
+                        Some(ok) => { if !ok { blocker = d.copy() } }
+                        None     => { ready = false }
+                    }
                 }
+                if blocker.len() > 0 {
+                    finished.insert(t.name.copy(), false)
+                    reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: blocker) })
+                    left -= 1
+                    continue
+                }
+                if !ready { continue }
+                if shared.get(fn(s) => s.cancelled) {
+                    finished.insert(t.name.copy(), false)
+                    reports.push(Report{ name: t.name.copy(), outcome: Killed })
+                    left -= 1
+                    continue
+                }
+                running.insert(t.name.copy())
+                let job = Task{ name: t.name.copy(), cmd: t.cmd.copy(), deps: t.deps.copy(), inputs: t.inputs.copy() }
+                runs.start(fn() {
+                    run_task(dir, job, shared, done)
+                    return Ok
+                })
             }
-            continue
+            if running.len() == 0 {
+                // Nothing running and nothing startable: a dependency cycle.
+                for t in tasks {
+                    if want.contains(t.name) && !finished.contains(t.name) {
+                        finished.insert(t.name.copy(), false)
+                        reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: "a cycle") })
+                        left -= 1
+                    }
+                }
+                continue
+            }
+            let r = <-done or break
+            discard running.remove(r.name)
+            let ok = match r.outcome {
+                Ran(_)   => true
+                UpToDate => true
+                _        => false
+            }
+            finished.insert(r.name.copy(), ok)
+            reports.push(r)
+            left -= 1
         }
-        let r = <-done or break
-        discard running.remove(r.name)
-        let ok = match r.outcome {
-            Ran(_)   => true
-            UpToDate => true
-            _        => false
-        }
-        finished.insert(r.name.copy(), ok)
-        reports.push(r)
-        left -= 1
+        runs.wait() or panic("mk: a task failed")
     }
     reports.sort(fn(a, b) => a.name < b.name)
     return reports
@@ -335,7 +355,12 @@ fn mk(dir: string, names: List[string]) -> Result[List[Report], MkError] {
     }
     let want = wanted(tasks, requested)?
     let shared = sync.mutex(Shared{ cache: load_cache(dir), pids: List[int](), cancelled: false })
-    spawn watch_interrupt(os.notify(os.Signal.Interrupt), shared.copy())
+    // Ctrl-C is watched for in a group, which is cancelled when mk
+    // returns.
+    let watch = task.group()
+    let signals = os.notify(os.Signal.Interrupt)
+    let guarded = shared.copy()
+    watch.start(fn() { watch_interrupt(signals, guarded) })
     let reports = run(dir, tasks, want, shared.copy())
     save_cache(dir, shared.get(fn(s) => s.cache.copy()))?
     return Ok(reports)
@@ -402,8 +427,10 @@ fn selftest() -> Result[(), MkError] {
     print("== run 4: interrupted")
     let slow_dir = path.join(dir, "slow")
     write_project(slow_dir, true)?
-    spawn interrupt_soon()
+    let killer = task.group()
+    killer.start(fn() { interrupt_soon() })
     let fourth = mk(slow_dir, List[string]())?
+    killer.wait()
     for r in fourth { print(describe(r, false)) }
     print(summary(fourth))
     os.remove_all(dir)?

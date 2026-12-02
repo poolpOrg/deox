@@ -341,7 +341,8 @@ fn (f: mut Biquad) run(buf: mut []f32) {
 <li>Data races refused when built, and a test run under a seed, with a simulated network, partitions and faults, and a failure replayed and shrunk: <code>deox test -sched=seed:N</code> (<a href="docs/simulation.html">docs/simulation.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/race_refused.dx">let hits = ref mut Counter{ n: 0 }
-spawn fn() { hits.n += 1 }</pre>
+let g = task.group()
+g.start(fn() { hits.n += 1 })</pre>
   <p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/race_refused.dx">spawned task captures hits of type ref mut Counter, which is not shareable (SPEC §6.3)</pre>
   <p class="notfit"><b>Not yet a fit if</b> you need QUIC's 0-RTT, connection migration or datagrams: none is built yet (<a href="docs/quic.html#how-it-would-be-built">docs/quic.md</a>).</p>
   <p class="back"><a href="personas.html#network">The long version: network developers →</a> · <a href="#jobs">↑ All jobs</a></p>

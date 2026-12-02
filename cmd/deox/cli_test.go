@@ -783,9 +783,10 @@ const sanitizerTests = `import "ffi"
 import "net"
 import "runtime"
 import "sync"
+import "task"
 import "time"
 
-fn relay(from: own chan int, to: own chan int) {
+fn relay(from: chan int, to: chan int) {
     for v in from { to <- v + 1 }
     close(to)
 }
@@ -793,18 +794,21 @@ fn relay(from: own chan int, to: own chan int) {
 @test fn tasks_hand_values_on() {
     let first = chan int()
     let mut last = first.copy()
+    let relays = task.group()
     for _ in 0..20 {
         let next = chan int()
-        spawn relay(last, next.copy())
+        let (from, to) = (last.copy(), next.copy())
+        relays.start(fn() { relay(from, to) })
         last = next
     }
-    spawn fn() {
+    let feed = first.copy()
+    relays.start(fn() {
         for i in 0..200 {
-            first <- i
+            feed <- i
             if i % 50 == 0 { time.sleep(time.millisecond) }
         }
-        close(first)
-    }
+        close(feed)
+    })
     let mut sum = 0
     for v in last { sum += v }
     assert(sum == 199 * 200 / 2 + 200 * 20, f"the sum through twenty tasks: {sum}")
@@ -852,7 +856,7 @@ fn down(n: int, low: mut size) -> int {
     assert(at_bottom > 0, "with room to spare")
 }
 
-fn wait_long(names: own List[string], done: own sync.WaitGroup) {
+fn wait_long(names: List[string], done: sync.WaitGroup) {
     done.done()
     time.sleep(time.hour)
     print(names.get(0) or "")
@@ -863,11 +867,17 @@ fn wait_long(names: own List[string], done: own sync.WaitGroup) {
     for i in 0..100 { names.push(f"a name that is on the heap {i}") }
     let done = sync.wait_group()
     done.add(1)
-    spawn wait_long(names, done.copy())
+    // The task holds a copy of its group, so that the test's is not the
+    // last: the test returns and leaves it parked.
+    let g = task.group()
+    let (held, d) = (g.copy(), done.copy())
+    g.start(fn() {
+        if !held.is_cancelled() { wait_long(names, d) }
+    })
     done.wait()
 }
 
-fn answer(l: own net.Listener) {
+fn answer(l: mut net.Listener) {
     loop {
         let mut conn = l.accept() or return
         conn.set_stop(time.after(time.second))
@@ -880,7 +890,9 @@ fn answer(l: own net.Listener) {
 @test fn a_closed_connection_lets_go_of_its_stop_channel() {
     let l = net.listen("127.0.0.1:0") or panic("a listener")
     let addr = l.addr()
-    spawn answer(l)
+    let server = task.group()
+    let mut listener = l
+    server.start(fn() { answer(&listener) })
     for i in 0..20 {
         let mut conn = net.dial(addr) or panic("a connection")
         conn.set_stop(time.after(time.second))

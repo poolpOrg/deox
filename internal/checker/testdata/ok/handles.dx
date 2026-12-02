@@ -3,6 +3,7 @@
 // drop runs once, alone, as a field, from a task and on an early
 // return.
 import "ffi"
+import "task"
 
 extern "c" fn malloc(n: size) -> *ffi.c_void
 extern "c" fn free(p: *ffi.c_void)
@@ -58,7 +59,14 @@ fn main() {
     let mut slot = block(6)
     slot = block(7)
     let done = chan int(1)
-    spawn in_task(block(8), done.copy())
+    let tasks = task.group()
+    // The closure cannot move what it captured out, so the block is
+    // handed over in a slot it is taken from.
+    let mut moved = Some(block(8))
+    let d = done.copy()
+    tasks.start(fn() {
+        if let Some(b) = moved.take() { in_task(b, d.copy()) }
+    })
     print(f"task {<-done or 0}")
     let mut list = List[Block]()
     list.push(block(9))
