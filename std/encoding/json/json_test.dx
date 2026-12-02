@@ -1,4 +1,5 @@
 import "strings"
+import "task"
 
 fn str_at(v: Value, key: string) -> string {
     return match v.get(key) {
@@ -343,10 +344,13 @@ fn handle_on_a_task(text: own string, out: own chan string) {
     // then copied, encoded and dropped on a small stack.
     let out = chan string(1)
     let arrays = nested("[", "]", max_depth)
-    spawn handle_on_a_task(arrays.copy(), out.copy())
+    let g = task.group()
+    let (a, o) = (arrays.copy(), out.copy())
+    g.start(fn() { handle_on_a_task(a.copy(), o.copy()) })
     assert((<-out or "") == arrays, "128 arrays survive a round trip")
     let objects = strings.repeat("{\"k\":", max_depth - 1) + "{}" + strings.repeat("}", max_depth - 1)
-    spawn handle_on_a_task(objects.copy(), out.copy())
+    let (b, o2) = (objects.copy(), out.copy())
+    g.start(fn() { handle_on_a_task(b.copy(), o2.copy()) })
     assert((<-out or "") == objects, "128 objects survive a round trip")
     // Wide is not deep.
     let wide = "[" + strings.repeat("[[1]],", 50000) + "{\"a\":{\"b\":[]}}]"

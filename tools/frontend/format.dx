@@ -789,7 +789,6 @@ fn (p: mut Printer) stmt(s: Stmt) -> string {
         LoopStmt(x)     => p.loop_head(x.attrs, x.label) + "loop " + p.opt_block(x.body)
         ExitStmt(x)     => (if x.on_err { "onerror " } else { "onexit " }) + p.opt_stmt(x.stmt)
         DiscardStmt(x)  => "discard " + p.opt_expr(x.x)
-        SpawnStmt(x)    => "spawn " + p.opt_expr(x.call)
         WithStmt(x)     => {
             let mut bs = List[string]()
             for b in x.bindings { bs.push(b.name + " = " + p.opt_expr(b.value)) }

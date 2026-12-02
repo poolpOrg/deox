@@ -980,8 +980,6 @@ func (p *printer) stmt(s ast.Stmt) string {
 		return kw + p.stmt(s.Stmt)
 	case *ast.DiscardStmt:
 		return "discard " + p.expr(s.X)
-	case *ast.SpawnStmt:
-		return "spawn " + p.expr(s.Call)
 	case *ast.WithStmt:
 		var bs []string
 		for _, b := range s.Bindings {

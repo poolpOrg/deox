@@ -21,7 +21,8 @@ import "time"
     let mut a = bind_udp("127.0.0.1:0")?
     let stop = chan ()(1)
     a.set_stop(stop.copy())
-    spawn close_soon(stop.copy())
+    let g = task.group()
+    g.start(fn() { close_soon(stop.copy()) })
     // Nobody sends: the wait ends by stop.
     match a.recv_from(64) {
         Ok(_)  => panic("a datagram nobody sent")
@@ -56,7 +57,8 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     let mut l = listen("127.0.0.1:0")?
     let stop = chan ()(1)
     l.set_stop(stop.copy())
-    spawn close_soon(stop.copy())
+    let g = task.group()
+    g.start(fn() { close_soon(stop.copy()) })
     let before = time.now()
     match l.accept() {
         Ok(_)  => panic("accepted without a peer")
@@ -69,7 +71,7 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     let mut srv = l2.accept()?
     let stop2 = chan ()(1)
     srv.set_stop(stop2.copy())
-    spawn close_soon(stop2.copy())
+    g.start(fn() { close_soon(stop2.copy()) })
     expect_cancelled(srv.read(16), "read")
     peer.write("x")?
     time.sleep(10 * time.millisecond)
@@ -145,7 +147,10 @@ fn read_slowly(c: own Conn, out: own chan size) {
     let l = listen("127.0.0.1:0")?
     let c = dial(l.addr())?
     let got = chan size(2)
-    spawn read_slowly(l.accept()?, got.copy())
+    let mut accepted = Some(l.accept()?)
+    let g = task.group()
+    let out = got.copy()
+    g.start(fn() { if let Some(conn) = accepted.take() { read_slowly(conn, out.copy()) } })
     // Far more than the socket buffers hold.
     let mut sb = strbuf()
     let mut i = 0
@@ -169,7 +174,8 @@ fn read_slowly(c: own Conn, out: own chan size) {
     let peer = l.accept()?
     let stop = chan ()(1)
     c.set_stop(stop.copy())
-    spawn close_soon(stop.copy())
+    let g = task.group()
+    g.start(fn() { close_soon(stop.copy()) })
     // The peer never reads, so the write stops when the buffers are full.
     let mut big = strbuf()
     while big.len() < 16 * 1048576 { big.push("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") }
@@ -362,7 +368,7 @@ fn port_of(l: Listener) -> string {
 
 // Reads to the end of what the peer sends, then answers with how much
 // that was.
-fn count_and_answer(l: own Listener, done: own chan ()) {
+fn count_and_answer(l: Listener, done: own chan ()) {
     if let Ok(c) = l.accept() {
         let mut total: size = 0
         loop {
@@ -379,7 +385,9 @@ fn count_and_answer(l: own Listener, done: own chan ()) {
     let l = listen("127.0.0.1:0")?
     let addr = l.addr()
     let done = chan ()(1)
-    spawn count_and_answer(l, done.copy())
+    let g = task.group()
+    let answered = done.copy()
+    g.start(fn() { count_and_answer(l, answered.copy()) })
     let mut c = dial(addr)?
     c.set_stop(time.after(5 * time.second))
     c.write("ping")?

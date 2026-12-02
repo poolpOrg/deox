@@ -909,13 +909,15 @@ pub fn (p: own Pending) wait() -> Option[Conn] {
 
 /// Checks that req asks for a WebSocket connection that opts allows,
 /// and makes the 101 response that agrees to it. The handler returns
-/// the response and hands the Pending to the task that will speak:
+/// the response and hands the Pending to the task that will speak,
+/// started in a task.Group the handler holds:
 ///
 ///   let (resp, pending) = match websocket.accept(req, opts) {
 ///       Ok(agreed) => agreed
 ///       Err(e)     => return e.response()
 ///   }
-///   spawn chat(pending)
+///   let mut slot = Some(pending)
+///   h.tasks.start(fn() { if let Some(p) = slot.take() { chat(p) } })
 ///   return resp
 ///
 /// upgrade does all of this. The request must be a GET of HTTP/1.1

@@ -2100,10 +2100,6 @@ to costs a few words until it fires, not a stack. A `Timer` and a
 `Ticker` are resources: `stop()` calls them off, and dropping them
 does too.
 
-Implementation status: in, but for the standard library's servers,
-clients and processes, which still start tasks with `spawn` until
-#608 step 4b moves them onto groups; `spawn` itself goes in step 4c.
-
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a
@@ -2695,8 +2691,8 @@ panic: index out of range
 ```
 
 A frame is `package.function`, `package.Type.method`, an instance of a
-generic function with its type arguments in brackets, `<closure>`, or
-`<spawn>` for the entry of a task, where the trace of a task
+generic function with its type arguments in brackets, or `<closure>`,
+which is also the entry of a task, where the trace of a task
 
 ends. The file and line are there when the program was built with `-g`
 (§10). Without it the names are read back from the generated C names,
@@ -4811,8 +4807,7 @@ later steps.
   temporary holds it for the call. In the C backend the pointer form
   is the function itself, and whatever reaches a function without
   seeing its declaration goes through a by-value entry that the C
-  compiler inlines: function values, interface method tables, spawned
-  calls, C callbacks, and the helpers behind `==`, `<`, a Map key and
+  compiler inlines: function values, interface method tables, C callbacks, and the helpers behind `==`, `<`, a Map key and
   an f-string. Closures, builtins and C functions take values. The
   rule is written out where it is decided, `internal/cgen/conv.go`.
 - **LLVM backend status** (`internal/cgen/llvm.go`, `llvm2.go`,
@@ -4856,7 +4851,7 @@ later steps.
   arm64, in integer instructions for `bf16`, through the runtime's
   conversions for `f16` elsewhere, and from an `f64` or an integer
   rounded once in the runtime, the same bits as the C unit's),
-  globals, closures and their captures, `spawn`,
+  globals, closures and their captures,
   channels, `select`, `onexit` and `onerror`, `with`, `for` over
   slices, lists, channels and
   iterators, labelled jumps, interfaces and dynamic dispatch, `ref`,
@@ -4872,13 +4867,12 @@ later steps.
   cbwait, panics and paniconexit, and the examples kv, mk, chip8,
   lisp, rx, callbacks, ffi, and the corners program (rune literals,
   slice indexing, variables declared before their value, 128-bit
-  literals, spawning a method call). Anything the backend finds it does
+  literals). Anything the backend finds it does
   not cover reports itself as unsupported rather than miscompiling. The IR is compiled by clang
   (`$DEOX_CLANG`, else `clang`), which must speak opaque pointers
-  (15 or later). Until #608 steps 4, 10 and 12 the backend, as the
-  checker, has `spawn`, `own` parameters and the `ref`, `ref mut` and
-  `weak` handles named here, where the design has task scopes alone,
-  inferred moves and `shared T`.
+  (15 or later). Until #608 steps 10 and 12 the backend, as the
+  checker, has `own` parameters and the `ref`, `ref mut` and `weak`
+  handles named here, where the design has inferred moves and `shared T`.
 - **The driver** (`cmd/deox`). `deox help` lists the commands and
 
   `deox help COMMAND`, or `-h` after any command, its flags; the list
@@ -5001,14 +4995,13 @@ later steps.
   carry: an error whose message names the one change that removes it
   (`var` for `mut`, `let mut`, a `let` that is assigned, `&` on an
   argument to a mut parameter, `.copy()` on a borrow that must be
-  owned, `[]` where a List is wanted, a spawned call of a closure, the
+  owned, `[]` where a List is wanted, the
   import of the one package a name can mean, an import nothing uses)
   holds the edit, as offsets into the file. It checks again after each
   round, as one fix lets the check go further, until a round fixes
   nothing, then writes the files of that package and no other; `-n`
   lists the fixes and `-d` prints a diff, both exiting 1 when there is
-  one. (The `.copy()` and spawned-closure fixes go with #608 steps 4
-  and 9.) A fix that is a choice, the arms a match lacks, is only offered
+  one. (The `.copy()` fix goes with #608 step 9.) A fix that is a choice, the arms a match lacks, is only offered
   by the language server. `deox fix -effects PATH` writes instead,
   before each `pub` function with a body, the checked effects (§6.1)
   the checker infers for it and its declaration does not say: the
@@ -5221,7 +5214,7 @@ later steps.
   line of C written for a statement is on that statement's line; a
   function's prologue is on the line of its `fn`, the cleanups it runs
   when it falls off its end on its closing brace, and a task's entry on
-  its `spawn`. What has no source (drop and equality helpers, cleanup
+  the closure its scope or group starts. What has no source (drop and equality helpers, cleanup
   handlers, instances of builtins) is on the lines of the generated C,
   which is kept with the runtime's sources under `debug/` in the cache
   so the debugger can show that too. The build is `-g -O0` with frame
@@ -5252,7 +5245,7 @@ later steps.
   `-backend=llvm` the IR carries its own debug information
   (`internal/cgen/llvmdebug.go`, `llvmdebug2.go`): a compile unit, a
   file per source file, a subprogram per function whose name is the
-  source name (`main.parse`, `<closure 3>`, `<spawn 2>`) and whose
+  source name (`main.parse`, `<closure 3>`) and whose
   linkage name is the IR symbol, and on every instruction the line of
   the statement it was emitted for, or of the call it belongs to when
   the statement spans several. It is compiled at `-O0` with frame
@@ -5361,7 +5354,7 @@ later steps.
   *Output.* Both are pprof's `profile.proto`, uncompressed, with the
   names already resolved by the panic trace's symboliser (§7.6):
   `package.function`, a file and line in a `-g` build, `<closure N>`
-  and `<spawn N>` for what has no name, the C name for the runtime's
+  for what has no name, the C name for the runtime's
   functions, the library for an address outside the program. `deox
   prof FILE` prints the flat table, own and cumulative; `-tree` the call
   tree; `-collapsed` folded stacks for flamegraph.pl or speedscope;

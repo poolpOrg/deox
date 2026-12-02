@@ -107,7 +107,7 @@ an interface value made by moving a value into it; a closure that
 outlives the call it is passed to, whose environment is boxed (§2.9,
 "Closures"); `List.push`, `insert`, `extend`, `Map` and `Set`
 insertion, `strbuf` pushes; an f-string; a string concatenation; a
-`?` that boxes its error; `spawn`; `chan`; an arena's `make`, which
+`?` that boxes its error; the start of a task; `chan`; an arena's `make`, which
 may take a chunk; the drop of an owned value that holds heap storage;
 the release of a count that may reach zero; the release of a cycle
 candidate, which may run the collector.
@@ -251,7 +251,7 @@ bound, checked at the instantiation, is what the checker trusts.
 
 ## Tasks
 
-`spawn` and `chan` allocate, and a send, a receive and a `select`
+Starting a task and `chan` allocate, and a send, a receive and a `select`
 without a `_` arm may park, so code that carries an effect talks to
 other tasks only through what does not wait: a `select` with
 `_` arm under `@noblock`, an atomic under `@realtime`. A task's own

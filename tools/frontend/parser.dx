@@ -1271,10 +1271,6 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
         p.next()
         return Ok(Stmt.DiscardStmt(DiscardStmt{ at: pos, x: some_expr(p.parse_expr()?) }))
     }
-    if k == Kind.Spawn {
-        p.next()
-        return Ok(Stmt.SpawnStmt(SpawnStmt{ at: pos, call: some_expr(p.parse_expr()?) }))
-    }
     if k == Kind.Unsafe {
         p.next()
         return Ok(Stmt.UnsafeStmt(UnsafeStmt{ at: pos, body: some_block(p.parse_block()?) }))

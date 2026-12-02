@@ -93,8 +93,9 @@ $ ./wordcount examples/*.dx
 - **No collector.** Values have one owner and are destroyed when their
   scope ends; `onexit` and `onerror` run on the way out. Counted handles
   cover what outlives a scope, and arenas free a whole tree at once.
-- **Go's concurrency.** `spawn`, channels and `select` over cheap
-  stackful tasks on a pool of threads. The compiler refuses to send a
+- **Go's concurrency.** Channels and `select` over cheap stackful
+  tasks on a pool of threads, each task started in a task scope that
+  joins it or a task group that owns it. The compiler refuses to send a
   value to another task unless it can prove the value is safe to share.
 - **Errors are values.** `Result` and `Option`, `?` to pass an error
   up, `or` for a default, `wrap` for context. Ignoring a `Result` is a

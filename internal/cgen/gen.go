@@ -2061,15 +2061,26 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 		for tp := range binds {
 			keys = append(keys, tp)
 		}
+		// Two parameters may share an index and a name, a method's T
+		// and its receiver's, as when Option[T].take calls replace[T]:
+		// what they are bound to settles their order, so that the name
+		// is the same in every build.
+		mangled := map[*types.TypeParam]string{}
+		for _, tp := range keys {
+			mangled[tp] = g.mangle(binds[tp])
+		}
 		sort.Slice(keys, func(i, j int) bool {
 			if keys[i].Index != keys[j].Index {
 				return keys[i].Index < keys[j].Index
 			}
-			return keys[i].Name < keys[j].Name
+			if keys[i].Name != keys[j].Name {
+				return keys[i].Name < keys[j].Name
+			}
+			return mangled[keys[i]] < mangled[keys[j]]
 		})
 		var parts []string
 		for _, tp := range keys {
-			parts = append(parts, g.mangle(binds[tp]))
+			parts = append(parts, mangled[tp])
 		}
 		base += "__" + strings.Join(parts, "_")
 	}

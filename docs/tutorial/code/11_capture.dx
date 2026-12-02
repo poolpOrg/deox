@@ -1,10 +1,14 @@
+import "task"
+
 fn main() {
     let mut log = List[string]()
-    let done = chan ()()
-    spawn fn() {
-        log.push("from the task")
-        done <- ()
+    with s = task.scope() {
+        s.start(fn() {
+            log.push("from the task")
+            return Ok
+        })
+        print(f"{log.len()}")
+        s.wait() or panic("the task failed")
     }
-    discard <-done
     print(f"{log.len()}")
 }

@@ -61,7 +61,7 @@ thousand tokens, that covers:
    what the checker refuses that Rust or Go would accept.
 3. **Errors**: `Result`, `?`, the `Error` interface and context, why a dropped
    result is an error, `panic`, `onexit` and `with`.
-4. **Concurrency**: `spawn`, channels, `select`, task scopes.
+4. **Concurrency**: task scopes and task groups, channels, `select`.
 5. **The library agents reach for**: the prelude's collections and
    iterators, `strings`, `os`, `io`, `path`, `flag`, `time`,
    `encoding/json`, `net/http`, `task`, and the test framework.

@@ -9,6 +9,7 @@ import "net"
 import "strings"
 import "sync"
 import "net/websocket"
+import "task"
 
 fn shout(conn: own websocket.Conn) {
     let mut c = conn
@@ -37,8 +38,8 @@ fn handle(req: http.Request) -> http.Response {
     return http.response(404, f"{req.proto}: no {req.path()}")
 }
 
-fn serve(l: own net.Listener, ctx: own context.Context, over: own chan ()) {
-    discard http2.server().serve_ctx(l, http.fn_handler(handle), ctx)
+fn serve(l: own net.Listener, ctx: context.Context, over: chan ()) {
+    discard http2.server().serve_ctx(l, http.fn_handler(handle), ctx.copy())
     over <- ()
 }
 
@@ -86,7 +87,7 @@ fn sum(cc: http2.ClientConn, base: string, numbers: string) -> Result[string, Er
     return Ok(resp.body.copy())
 }
 
-fn adder(cc: own http2.ClientConn, base: own string, n: int, out: own chan (int, string), wg: own sync.WaitGroup) {
+fn adder(cc: http2.ClientConn, base: string, n: int, out: chan (int, string), wg: sync.WaitGroup) {
     let mut numbers = strbuf()
     for i in 0..n + 1 { numbers.push(f"{i} ") }
     out <- (n, sum(cc, base, numbers.into_string()) or "failed")
@@ -102,8 +103,16 @@ fn http2s(addr: string) -> Result[(), Error] {
     let out = chan (int, string)(12)
     let wg = sync.wait_group()
     wg.add(12)
-    for n in 0..12 { spawn adder(cc.copy(), base.copy(), n * 100, out.copy(), wg.copy()) }
-    wg.wait()
+    with s = task.scope() {
+        for n in 0..12 {
+            s.start(fn() {
+                adder(cc, base, n * 100, out, wg)
+                return Ok
+            })
+        }
+        wg.wait()
+        s.wait()?
+    }
     let mut right = 0
     for _ in 0..12 {
         let (n, body) = <-out or break
@@ -130,7 +139,12 @@ fn main() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let over = chan ()(1)
-    spawn serve(l, ctx.copy(), over.copy())
+    let server = task.group()
+    let mut slot = Some(l)
+    let (stop, done) = (ctx.copy(), over.copy())
+    server.start(fn() {
+        if let Some(l) = slot.take() { serve(l, stop, done) }
+    })
     websockets(addr)?
     http2s(addr)?
     ctx.cancel()

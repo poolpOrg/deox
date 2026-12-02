@@ -1,10 +1,12 @@
 // Stack sizes (SPEC §6.1): the main task's large stack, the default of
-// a spawned task, runtime.with_stack, and running out of each.
+// any other task, runtime.with_stack, and running out of each. The mode
+// "spawn" runs in a task of a group.
 //
 //   stack MODE N
 import "os"
 import "runtime"
 import "strings"
+import "task"
 
 fn down(n: int) -> int {
     if n == 0 { return 0 }
@@ -29,24 +31,27 @@ fn mapped_pages() -> int {
 // sum of what they computed.
 fn round(tasks: int, depth: int) -> int {
     let done = chan int(8)
-    for i in 0..tasks {
-        let d = done.copy()
-        let kind = i % 8
-        spawn fn() {
-            if kind == 5 {
-                d <- runtime.with_stack_get(1 << 20, fn() => down(depth))
-            } else if kind == 6 {
-                d <- runtime.with_stack_get(4 << 20, fn() => down(depth))
-            } else if kind == 7 {
-                // Two stacks held at once, the larger inside the smaller.
-                d <- runtime.with_stack_get(1 << 20, fn() => runtime.with_stack_get(16 << 20, fn() => down(depth)))
-            } else {
-                d <- down(1000)
-            }
-        }
-    }
     let mut sum = 0
-    for _ in 0..tasks { sum += <-done or 0 }
+    with s = task.scope() {
+        for i in 0..tasks {
+            let kind = i % 8
+            s.start(fn() {
+                if kind == 5 {
+                    done <- runtime.with_stack_get(1 << 20, fn() => down(depth))
+                } else if kind == 6 {
+                    done <- runtime.with_stack_get(4 << 20, fn() => down(depth))
+                } else if kind == 7 {
+                    // Two stacks held at once, the larger inside the smaller.
+                    done <- runtime.with_stack_get(1 << 20, fn() => runtime.with_stack_get(16 << 20, fn() => down(depth)))
+                } else {
+                    done <- down(1000)
+                }
+                return Ok
+            })
+        }
+        for _ in 0..tasks { sum += <-done or 0 }
+        s.wait() or panic("round: a task failed")
+    }
     return sum
 }
 
@@ -61,13 +66,15 @@ fn main() {
     } else if mode == "spawn" {
         let done = chan int()
         let d = done.copy()
-        spawn fn() { d <- down(n) }
+        let g = task.group()
+        g.start(fn() { d <- down(n) })
         print(f"{<-done or -1}")
     } else if mode == "big" {
-        // A spawned task that asks for 64 MiB.
+        // A task that asks for 64 MiB.
         let done = chan int()
         let d = done.copy()
-        spawn fn() { d <- runtime.with_stack_get(64 << 20, fn() => down(n)) }
+        let g = task.group()
+        g.start(fn() { d <- runtime.with_stack_get(64 << 20, fn() => down(n)) })
         print(f"{<-done or -1}")
     } else if mode == "small" {
         // A request below the default gets the default.
@@ -82,10 +89,15 @@ fn main() {
         // and is resumed there, on whichever thread takes it.
         let work = chan int()
         let w = work.copy()
-        spawn fn() {
+        // The task holds a copy of its group, so that main's is not the
+        // last: the overflow's panic does not drop the group and join it.
+        let g = task.group()
+        let held = g.copy()
+        g.start(fn() {
+            if held.is_cancelled() { return }
             for i in 0..200 { w <- i }
             close(w)
-        }
+        })
         let total = runtime.with_stack_get(32 << 20, fn() {
             let mut sum = 0
             for v in work { sum += v + down(n) }

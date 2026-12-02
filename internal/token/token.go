@@ -98,7 +98,6 @@ const (
 	RETURN
 	BREAK
 	CONTINUE
-	SPAWN
 	SELECT
 	CHAN
 	WITH
@@ -143,7 +142,7 @@ var names = [...]string{
 	FN: "fn", LET: "let", VAR: "var", PUB: "pub", STRUCT: "struct", ENUM: "enum",
 	INTERFACE: "interface", TYPE: "type", UNIT: "unit", CONST: "const", IMPORT: "import", IF: "if", ELSE: "else",
 	FOR: "for", WHILE: "while", LOOP: "loop", MATCH: "match", RETURN: "return",
-	BREAK: "break", CONTINUE: "continue", SPAWN: "spawn", SELECT: "select",
+	BREAK: "break", CONTINUE: "continue", SELECT: "select",
 	CHAN: "chan", WITH: "with",
 	ONEXIT: "onexit", ONERROR: "onerror", UNSAFE: "unsafe", ASM: "asm", EXTERN: "extern",
 	LINK: "link", OWN: "own", BORROW: "borrow", REF: "ref", MUT: "mut", WEAK: "weak",

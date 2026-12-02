@@ -2,6 +2,8 @@
 
 // The tests of runtime_test.dx that need tasks or channels.
 
+import "task"
+
 struct Leaf {
     a: int
     b: int
@@ -13,16 +15,18 @@ struct Wide {
 }
 
 @test fn live_boxes_counts_boxes_freed_by_another_task() {
+    // The group is a box of its own, made before the count.
+    let g = task.group()
     let before = live_boxes()
     let ch = chan ref Leaf(64)
     let done = chan int(1)
     let rx = ch.copy()
     let out = done.copy()
-    spawn fn() {
+    g.start(fn() {
         let mut sum = 0
         for leaf in rx { sum += leaf.a + leaf.b }
         out <- sum
-    }
+    })
     for i in 0..10000 { ch <- ref Leaf{ a: i, b: 1 } }
     close(ch)
     let sum = <-done or -1

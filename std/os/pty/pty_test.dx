@@ -9,6 +9,7 @@ import "os"
 import "os/process"
 import "strings"
 import "os/term"
+import "task"
 import "time"
 
 fn sh(script: string) -> process.Command {
@@ -125,10 +126,11 @@ fn read_until(s: Session, seen: mut strbuf, want: string) -> Result[bool, io.Err
     let stop = chan ()()
     s.set_stop(stop.copy())
     let closer = stop.copy()
-    spawn fn() {
+    let g = task.group()
+    g.start(fn() {
         time.sleep(time.milliseconds(30))
-        close(closer)
-    }
+        close(closer.copy())
+    })
     match s.read(100) {
         Err(Cancelled) => { }
         _              => panic("want the read cancelled")

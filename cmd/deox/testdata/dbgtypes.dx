@@ -1,6 +1,7 @@
 // The program the debugger's pretty-printer tests stop in: one local of
 // each kind of value, then tasks parked in each way. The tests break on
 // the lines marked "stop".
+import "task"
 import "time"
 
 struct Point {
@@ -131,29 +132,39 @@ fn chooser(a: own chan int, b: own chan int) {
     }
 }
 
-fn tasks() {
+fn tasks() -> task.Group {
     let full = chan int()
     let quiet = chan int()
     let a = chan int()
     let b = chan int()
-    spawn sender(full.copy())
-    spawn receiver(quiet.copy())
-    spawn sleeper()
-    spawn chooser(a.copy(), b.copy())
-    spawn fn() {
+    // The sender's task holds a copy of the group: a panic that unwinds
+    // main drops main's copy without joining the tasks, which a core
+    // file then shows parked.
+    let g = task.group()
+    let f = full.copy()
+    let hold = g.copy()
+    g.start(fn() { if !hold.is_cancelled() { sender(f.copy()) } })
+    let q = quiet.copy()
+    g.start(fn() { receiver(q.copy()) })
+    g.start(fn() { sleeper() })
+    let ca = a.copy()
+    let cb = b.copy()
+    g.start(fn() { chooser(ca.copy(), cb.copy()) })
+    g.start(fn() {
         let held = <-quiet or 0
         print(f"{held}")
-    }
+    })
     let first = <-full or 0
     time.sleep(20000000 as time.Duration)
     print(f"first {first}")  // stop: tasks
+    return g
 }
 
 fn main() {
     let n = values()
     let r = parse("abc", 200)
     let d = describe(Dog{ age: 3 })
-    tasks()
+    let g = tasks()
     print(f"{n} {d}")
     match r {
         Ok(v)  => print(f"{v}")

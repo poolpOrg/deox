@@ -134,7 +134,7 @@ func TestPanicTraceMusl(t *testing.T) {
 }
 
 // TestPanicTraceLLVM: a program built by the LLVM backend names its
-// frames as one built by the C backend does, package.function, <spawn>
+// frames as one built by the C backend does, package.function, <closure>
 // and <closure>, though it is built as one unit whose functions are
 // all static. A profile reads the same names.
 func TestPanicTraceLLVM(t *testing.T) {
@@ -142,7 +142,7 @@ func TestPanicTraceLLVM(t *testing.T) {
 		t.Skip("no clang")
 	}
 	bin, _ := buildProgram(t, sharedCache(t), "-backend=llvm")
-	frame := regexp.MustCompile(`^  at (main\.[A-Za-z_.]+|<spawn>|<closure>)$`)
+	frame := regexp.MustCompile(`^  at (main\.[A-Za-z_.]+|<closure>)$`)
 	for mode, msg := range map[string]string{"main": "panic: boom n=6\n", "task": "panic: boom n=8\n", "closure": "panic: boom n=10\n", "apply": "panic: boom n=5\n"} {
 		got := runPanic(t, bin, nil, mode)
 		if !strings.HasPrefix(got, msg+"  at main.") {

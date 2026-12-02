@@ -6,15 +6,16 @@
 
 import "net"
 import "os"
+import "task"
 import "time"
 
-fn square(jobs: own chan int, out: own chan (int, string)) {
+fn square(jobs: chan int, out: chan (int, string)) {
     for n in jobs {
         out <- (n * n, f"{n} squared")
     }
 }
 
-fn echo(l: own net.Listener) {
+fn echo(l: mut net.Listener) {
     let conn = l.accept() or return
     let line = conn.read(64) or return
     discard conn.write(f"echo {line}")
@@ -25,11 +26,18 @@ fn main() -> Result[(), Error] {
     let mode = args.get(1) or "return"
     let jobs = chan int(4)
     let out = chan (int, string)()
-    for _ in 0..4 { spawn square(jobs.copy(), out.copy()) }
-    spawn fn() {
-        for n in 1..=40 { jobs <- n }
-        close(jobs)
+    // Every task is one of the group's, which main's return cancels and
+    // waits for.
+    let tasks = task.group()
+    for _ in 0..4 {
+        let (js, to) = (jobs.copy(), out.copy())
+        tasks.start(fn() { square(js, to) })
     }
+    let feed = jobs.copy()
+    tasks.start(fn() {
+        for n in 1..=40 { feed <- n }
+        close(feed)
+    })
     let mut sum = 0
     let mut chars: size = 0
     for _ in 0..40 {
@@ -48,16 +56,18 @@ fn main() -> Result[(), Error] {
 
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
-    spawn echo(l)
+    let mut listener = l
+    tasks.start(fn() { echo(&listener) })
     let c = net.dial(addr)?
     c.write("hi")?
     print(c.read(64)?)
 
     if mode == "exit" {
         // A task that will never be woken is still there at the end.
-        spawn fn() {
-            discard <-never
-        }
+        let unwoken = never.copy()
+        tasks.start(fn() {
+            discard <-unwoken
+        })
         time.sleep(time.millisecond)
         os.exit(3)
     }
