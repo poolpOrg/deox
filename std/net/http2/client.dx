@@ -6,6 +6,7 @@
 import "net/http"
 import "io"
 import "sync"
+import "task"
 import "time"
 
 // One request on its way to the connection's task, and where its
@@ -120,6 +121,10 @@ pub struct ClientConn {
     // PINGs for the task to send, and the number of the last one.
     pings: chan Ping
     ping_seq: sync.AtomicInt
+    // The connection's task, its clock and the producers of streaming
+    // requests. The tasks hold copies of the connection, so the group
+    // lasts as long as the last of them.
+    tasks: task.Group
 }
 
 // A PING a caller waits on: its payload, and where its answer goes.
@@ -145,16 +150,27 @@ pub fn connect[S: http.Stream + shareable](stream: own S, cfg: Client) -> Client
         writing: sync.atomic(0),
         pings: chan Ping(16),
         ping_seq: sync.atomic(0),
+        tasks: task.group(),
     }
-    if cfg.write_timeout > 0 as time.Duration || cfg.idle_timeout > 0 as time.Duration { spawn guard(cc.copy(), cfg.write_timeout, cfg.idle_timeout) }
-    spawn client_task(stream, cc.copy(), cfg.copy())
+    if cfg.write_timeout > 0 as time.Duration || cfg.idle_timeout > 0 as time.Duration {
+        let watched = cc.copy()
+        let limit = cfg.write_timeout
+        let idle = cfg.idle_timeout
+        cc.tasks.start(fn() { guard(watched, limit, idle) })
+    }
+    // The task's closure cannot move what it captured out, so the
+    // stream is handed over in a slot it is taken from.
+    let mut slot = Some(stream)
+    let mine = cc.copy()
+    let settings = cfg.copy()
+    cc.tasks.start(fn() { client_task(&slot, mine, settings) })
     return cc
 }
 
 // The connection's clock: ends a write that the server has not taken
 // for limit, and has the task look at how long it has been idle, which
 // it cannot from inside a read. Either may be zero, for no limit.
-fn guard(cc: own ClientConn, limit: time.Duration, idle: time.Duration) {
+fn guard(cc: ClientConn, limit: time.Duration, idle: time.Duration) {
     let mut least = limit
     if idle > 0 as time.Duration && (least <= 0 as time.Duration || idle < least) { least = idle }
     let mut tick = time.nanoseconds(least.nanos() / 4)
@@ -163,7 +179,7 @@ fn guard(cc: own ClientConn, limit: time.Duration, idle: time.Duration) {
     let mut aborted = false
     loop {
         time.sleep(tick)
-        if cc.spent.load() == 2 { return }
+        if cc.spent.load() == 2 || task.cancelled() { return }
         let since = cc.writing.load()
         if !aborted && limit > 0 as time.Duration && since != 0 && time.now() - since > limit.nanos() {
             close(cc.abort)
@@ -305,9 +321,10 @@ fn (cc: ClientConn) call(req: http.Request, stop: chan (), feed: own Option[Feed
     }
 }
 
-// The task of a client's connection.
-fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Client) {
-    let mut s = stream
+// The task of a client's connection, which takes the stream out of
+// slot.
+fn client_task[S: http.Stream](slot: mut Option[S], cc: ClientConn, cfg: Client) {
+    let mut s = slot.take() or return
     let settings = Server{ http: http.Server{ limits: cfg.limits.copy(), header_timeout: 0 as time.Duration, body_timeout: 0 as time.Duration, write_timeout: cfg.write_timeout }, limits: cfg.h2.copy() }
     let mut c = new_core(false, settings)
     // The calls that have a stream, by its number, and those that wait
@@ -375,7 +392,13 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
                 Ok(id) => {
                     if call.req.is_streaming() {
                         let p = Pull{ more: chan ()(1), quit: chan ()(1) }
-                        spawn pull_request(call.req.copy(), id, made.copy(), p.more.copy(), p.quit.copy(), cc.gone.copy(), cc.nudge.copy())
+                        let req = call.req.copy()
+                        let to = made.copy()
+                        let more = p.more.copy()
+                        let quit = p.quit.copy()
+                        let gone = cc.gone.copy()
+                        let nudge = cc.nudge.copy()
+                        cc.tasks.start(fn() { pull_request(req, id, to, more, quit, gone, nudge) })
                         pulls.insert(id, p)
                     }
                     active.insert(id, call)
@@ -529,8 +552,8 @@ fn (p: Pull) stop() {
 
 // The producer of a streaming request in a task of its own: a piece
 // each time more receives, until it closes or the connection is gone.
-fn pull_request(req: own http.Request, id: u32, made: own chan Out, more: own chan (), quit: own chan (), gone: own chan (), nudge: own chan ()) {
-    let back = Back{ nudge: nudge, cancels: sync.atomic(0) }
+fn pull_request(req: http.Request, id: u32, made: chan Out, more: chan (), quit: chan (), gone: chan (), nudge: chan ()) {
+    let back = Back{ nudge: nudge.copy(), cancels: sync.atomic(0) }
     loop {
         select {
             go = <-more => {

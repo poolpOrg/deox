@@ -13,6 +13,7 @@ import "io"
 import "os"
 import "context"
 import "strings"
+import "task"
 import "time"
 
 /// What a finished command produced.
@@ -157,7 +158,16 @@ pub fn (c: Command) run() -> Result[Output, io.Error] {
     let input = child.stdin()
     input.close()
     let errs = chan string(1)
-    if is_pipe(c.stderr) { spawn drain(child.stderr(), errs.copy()) } else { errs <- "" }
+    // The drain is the call's: it ends before run() returns, however
+    // run() returns.
+    let tasks = task.group()
+    if is_pipe(c.stderr) {
+        let mut e = child.stderr()
+        let to = errs.copy()
+        tasks.start(fn() { drain(&e, to) })
+    } else {
+        errs <- ""
+    }
     let mut stdout = ""
     if is_pipe(c.stdout) {
         let mut out = child.stdout()
@@ -201,10 +211,10 @@ pub fn start(cmd: string, args: List[string]) -> Result[Child, io.Error] {
 /// Sends the child a signal.
 @builtin pub fn (c: Child) signal(sig: os.Signal) -> Result[(), io.Error]
 
-// drain reads a stream to its end and delivers it.
-fn drain(f: own os.File, out: own chan string) {
-    let mut src = f
-    out <- (io.read_all(&src) or "")
+// drain reads a stream to its end and delivers it. The File is the
+// task's, closed when the task ends.
+fn drain(f: mut os.File, out: chan string) {
+    out <- (io.read_all(&f) or "")
 }
 
 /// Runs cmd with args to completion in the current directory and
@@ -214,8 +224,12 @@ pub fn run(cmd: string, args: List[string]) -> Result[Output, io.Error] {
     return command(cmd, args.copy()).run()
 }
 
-fn await(child: own Child, out: own chan Result[int, io.Error]) {
-    out <- child.wait()
+// await waits for the child in slot, which the task holds.
+fn await(slot: mut Option[Child], out: chan Result[int, io.Error]) {
+    match slot.take() {
+        Some(child) => out <- child.wait()
+        None        => { }
+    }
 }
 
 /// Runs the command like run(), but ends it with Terminate once limit
@@ -238,12 +252,18 @@ pub fn (c: Command) run_until(stop: own chan ()) -> Result[Output, io.Error] {
     let input = child.stdin()
     input.close()
     let mut out = child.stdout()
+    let tasks = task.group()
     let errs = chan string(1)
-    spawn drain(child.stderr(), errs.copy())
+    let mut e = child.stderr()
+    let to_errs = errs.copy()
+    tasks.start(fn() { drain(&e, to_errs) })
     let outs = chan string(1)
-    spawn drain(out, outs.copy())
+    let to_outs = outs.copy()
+    tasks.start(fn() { drain(&out, to_outs) })
     let done = chan Result[int, io.Error](1)
-    spawn await(child, done.copy())
+    let to_done = done.copy()
+    let mut slot = Some(child)
+    tasks.start(fn() { await(&slot, to_done) })
     let mut status: Result[int, io.Error] = Ok(0)
     select {
         r = <-done => status = r or Ok(0)
@@ -492,23 +512,44 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Result[Ran, Error] {
     }
     // The pipes this program reads and writes, taken out of the
     // children before they are handed to the task that waits for them.
+    // The feeders, drains and waiter are the pipeline's: they end before
+    // exec returns, however it returns.
+    let tasks = task.group()
     let outs = chan string(1)
     let mut errs = List[chan string]()
     for i in 0..n {
         let s = p.stages[i]
         if i == 0 && is_pipe(s.stdin) {
             match p.text {
-                Some(t) => { spawn feed(kids[i].stdin(), t.copy()) }
+                Some(t) => {
+                    let mut input = kids[i].stdin()
+                    let text = t.copy()
+                    tasks.start(fn() { feed(&input, text) })
+                }
                 None    => { }
             }
         }
-        if i + 1 == n && keep_out && is_pipe(s.stdout) { spawn drain(kids[i].stdout(), outs.copy()) } else if i + 1 == n { outs <- "" }
+        if i + 1 == n && keep_out && is_pipe(s.stdout) {
+            let mut out = kids[i].stdout()
+            let to = outs.copy()
+            tasks.start(fn() { drain(&out, to) })
+        } else if i + 1 == n {
+            outs <- ""
+        }
         let ch = chan string(1)
-        if is_pipe(s.stderr) { spawn drain_err(kids[i].stderr(), tee, ch.copy()) } else { ch <- "" }
+        if is_pipe(s.stderr) {
+            let mut e = kids[i].stderr()
+            let to = ch.copy()
+            tasks.start(fn() { drain_err(&e, tee, to) })
+        } else {
+            ch <- ""
+        }
         errs.push(ch)
     }
     let done = chan List[Result[int, io.Error]](1)
-    spawn await_all(kids, done.copy())
+    let to_done = done.copy()
+    let mut all = kids
+    tasks.start(fn() { await_all(&all, to_done) })
     let mut results = List[Result[int, io.Error]]()
     match p.limit {
         Some(limit) => {
@@ -612,21 +653,20 @@ fn reap(kids: own List[Child]) {
 // Writes text to a stage's standard input and closes it. A stage that
 // stops reading early is not this program's failure: its own status
 // says what it thought.
-fn feed(f: own os.File, text: own string) {
-    let input = f
-    discard input.write(text)
-    input.close()
+// The File is the task's, closed when the task ends, which is what
+// tells the stage its input is over.
+fn feed(f: mut os.File, text: string) {
+    discard f.write(text)
 }
 
 // Reads a stage's standard error to its end. With tee, each piece is
 // copied to this program's own as it arrives and only the last
 // tail_size bytes are kept, cut at the start of a character.
-fn drain_err(f: own os.File, tee: bool, out: own chan string) {
-    let mut src = f
+fn drain_err(f: mut os.File, tee: bool, out: chan string) {
     let mut kept = ""
     let mine = os.stderr()
     loop {
-        let piece = src.read(65536) or ""
+        let piece = f.read(65536) or ""
         if piece == "" { break }
         if !tee {
             kept = kept + piece
@@ -649,11 +689,10 @@ fn drain_err(f: own os.File, tee: bool, out: own chan string) {
 }
 
 // Waits for every stage, in order.
-fn await_all(kids: own List[Child], out: own chan List[Result[int, io.Error]]) {
-    let mut ks = kids
+fn await_all(kids: mut List[Child], out: chan List[Result[int, io.Error]]) {
     let mut rs = List[Result[int, io.Error]]()
     // pop takes the last; the results are put back in order.
-    while let Some(k) = ks.pop() { rs.push(k.wait()) }
+    while let Some(k) = kids.pop() { rs.push(k.wait()) }
     rs.reverse()
     out <- rs
 }

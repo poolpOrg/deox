@@ -158,9 +158,13 @@ fn give_up(cc: own ClientConn, target: own string, stop: own chan (), out: own c
     spawn fetch_into(cc.copy(), base + "/gate", "", answers.copy())
     discard <-site.arrived
     // The server stops with a request in progress: the request is
-    // answered, and the connection takes no new one.
+    // answered, the connection takes no new one, and serve returns once
+    // the connection has wound down, not before.
     ctx.cancel()
-    discard <-over
+    select {
+        <-over => panic("serve returned with a request still in progress")
+        <-time.after(50 * time.millisecond) => {}
+    }
     let mut refused = false
     for _ in 0..200 {
         if !cc.usable() {
@@ -176,6 +180,7 @@ fn give_up(cc: own ClientConn, target: own string, stop: own chan (), out: own c
     }
     close(site.release)
     assert((<-answers or "?") == "through", "the request in progress is answered")
+    discard <-over
     return Ok
 }
 

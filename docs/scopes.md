@@ -117,8 +117,10 @@ fn (s: Server) accept_one(conn: own Conn) {
 ```
 
 - `g.start(f)` runs `f`, a `fn()`, as a task of the group. The closure
-  captures by move, as a spawned one did, and what it captures must be
-  shareable: the task outlives the call.
+  captures by move and what it captures must be shareable: the task
+  outlives the call. It owns its captures until it ends and moves none
+  out, so a file it reads is lent, `drain(&f, out)`, and closed when
+  the task ends.
 - `g.wait()` parks until the tasks started so far have ended, without
   cancelling them; `g.cancel()` cancels them without waiting.
 - Copies of a group are one group. When the last is dropped its tasks

@@ -4048,12 +4048,15 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.spawning, c.startingTask = spawning, false
 				c.startScope, c.startInLoop = nil, false
 			} else if isClosure && groupStart {
-				// A group's task outlives the call: its body runs once and
-				// captures by move, as a spawned closure's does (spawn.go).
+				// A group's task outlives the call: its body captures by
+				// move, and what it captures must be shareable, as a
+				// spawned closure's (spawn.go). Like a scope's task, it
+				// owns its captures until it ends and moves none of them
+				// out: its environment drops them.
 				spawning := c.spawning
-				c.spawning = true
+				c.spawning, c.startingTask = true, true
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
-				c.spawning = spawning
+				c.spawning, c.startingTask = spawning, false
 			} else {
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
 				if lit, ok := unparenExpr(bound[i]).(*ast.FuncLit); ok && isTaskLaunch(callee.fn) {

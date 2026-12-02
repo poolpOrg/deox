@@ -15,6 +15,7 @@ import "net/http3"
 import "net/quic"
 import "os"
 import "strings"
+import "task"
 import "time"
 
 /// Listens on UDP at "host:port" for HTTP/3, with the Config's
@@ -53,17 +54,20 @@ fn alt_svc_value(quic_addr: string) -> string {
 /// Serves HTTP/1.1 and HTTP/2 on l and HTTP/3 on q with one handler,
 /// each request in a task of its own; a response over TCP carries
 /// Alt-Svc: h3=":PORT", PORT being q's, unless the handler set one.
-/// Returns when l fails, as serve does.
+/// Returns when l fails, as serve does; HTTP/3 is served by a task of
+/// the call's, which then stops, and q with it.
 pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -> Result[(), Error] {
     let value = alt_svc_value(q.addr())
     let mut lim = http3.limits()
     lim.http = s.http.limits.copy()
-    spawn serve_h3(http3.Server{ limits: lim }, q, h.copy())
+    let h3 = task.group()
+    let srv = http3.Server{ limits: lim }
+    let mut slot = Some(q)
+    let mine = h.copy()
+    h3.start(fn() {
+        if let Some(ql) = slot.take() { discard srv.serve(ql, mine.copy()) }
+    })
     return s.serve(l, AltSvc[H]{ inner: h, value: value })
-}
-
-fn serve_h3[H: http.Handler + shareable + copyable](srv: own http3.Server, q: own quic.Listener, h: own H) {
-    discard srv.serve(q, h)
 }
 
 /// serve_all with the limits and timeouts of server().

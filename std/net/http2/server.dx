@@ -17,6 +17,7 @@ import "io"
 import "log"
 import "net"
 import "sync"
+import "task"
 import "time"
 
 // What a handler's task tells the connection's: a response, the head
@@ -62,11 +63,12 @@ pub interface StreamHandler {
 
 // What a connection's task does with a request, for a Handler or a
 // StreamHandler: streams says whether the body is read as it arrives,
-// start runs the handler in a task of its own, and http1 serves a
+// start runs the handler in a task of its own in the connection's
+// group, and http1 serves a
 // cleartext connection that does not open with the preface.
 interface Dispatch {
     fn streams() -> bool
-    fn start(id: u32, req: own http.Request, body: own Option[Body], results: chan Out, gone: chan (), w: http.Watch)
+    fn start(tasks: task.Group, id: u32, req: own http.Request, body: own Option[Body], results: chan Out, gone: chan (), w: http.Watch)
     fn http1(cfg: Server, conn: own Replay[net.Conn], w: own http.Watch)
 }
 
@@ -78,8 +80,12 @@ fn (d: Plain[H]) streams() -> bool {
     return false
 }
 
-fn (d: Plain[H]) start(id: u32, req: own http.Request, body: own Option[Body], results: chan Out, gone: chan (), w: http.Watch) {
-    spawn run_handler(d.h.copy(), id, req, results.copy(), gone.copy(), w.copy())
+fn (d: Plain[H]) start(tasks: task.Group, id: u32, req: own http.Request, body: own Option[Body], results: chan Out, gone: chan (), w: http.Watch) {
+    let h = d.h.copy()
+    let to = results.copy()
+    let over = gone.copy()
+    let watch = w.copy()
+    tasks.start(fn() { run_handler(h, id, req, to, over, watch) })
 }
 
 fn (d: Plain[H]) http1(cfg: Server, conn: own Replay[net.Conn], w: own http.Watch) {
@@ -94,13 +100,18 @@ fn (d: Streamed[H]) streams() -> bool {
     return true
 }
 
-fn (d: Streamed[H]) start(id: u32, req: own http.Request, body: own Option[Body], results: chan Out, gone: chan (), w: http.Watch) {
-    match own body {
-        Some(b) => {
-            spawn run_stream_handler(d.h.copy(), id, req, b, results.copy(), gone.copy(), w.copy())
-        }
-        None    => { }
-    }
+fn (d: Streamed[H]) start(tasks: task.Group, id: u32, req: own http.Request, body: own Option[Body], results: chan Out, gone: chan (), w: http.Watch) {
+    if body == None { return }
+    // The task's closure cannot move what it captured out, so the body
+    // is handed over in a slot it is taken from.
+    let mut slot = body
+    let h = d.h.copy()
+    let to = results.copy()
+    let over = gone.copy()
+    let watch = w.copy()
+    tasks.start(fn() {
+        if let Some(b) = slot.take() { run_stream_handler(h, id, req, b, to, over, watch) }
+    })
 }
 
 // A StreamHandler serves HTTP/2 alone: a connection that speaks
@@ -112,12 +123,12 @@ fn (d: Streamed[H]) http1(cfg: Server, conn: own Replay[net.Conn], w: own http.W
 
 // One request in a task of its own. gone closes when the connection
 // is, and nobody waits for the response any more.
-fn run_handler[H: http.Handler](h: own H, id: u32, req: own http.Request, results: own chan Out, gone: own chan (), w: own http.Watch) {
+fn run_handler[H: http.Handler](h: H, id: u32, req: http.Request, results: chan Out, gone: chan (), w: http.Watch) {
     reply(h.handle(req), id, results, gone, w)
 }
 
 // run_handler for a StreamHandler.
-fn run_stream_handler[H: StreamHandler](h: own H, id: u32, req: own http.Request, body: own Body, results: own chan Out, gone: own chan (), w: own http.Watch) {
+fn run_stream_handler[H: StreamHandler](h: H, id: u32, req: http.Request, body: own Body, results: chan Out, gone: chan (), w: http.Watch) {
     reply(h.open(req, body), id, results, gone, w)
 }
 
@@ -125,7 +136,7 @@ fn run_stream_handler[H: StreamHandler](h: own H, id: u32, req: own http.Request
 // response's pieces are made here, each once more receives, which
 // the connection's task sends when the one before is out and closes
 // when the stream is over.
-fn reply(resp: own http.Response, id: u32, results: own chan Out, gone: own chan (), w: own http.Watch) {
+fn reply(resp: own http.Response, id: u32, results: chan Out, gone: chan (), w: http.Watch) {
     if !resp.is_streaming() {
         discard tell(results, gone, w, Whole(id: id, resp: resp))
         return
@@ -138,7 +149,14 @@ fn reply(resp: own http.Response, id: u32, results: own chan Out, gone: own chan
     let stop = chan ()(1)
     let returned = chan ()(1)
     onexit close(returned)
-    spawn stop_when(w.stop(), over.copy(), gone.copy(), returned.copy(), stop.copy())
+    // The task that closes stop ends before reply returns.
+    let tasks = task.group()
+    let server = w.stop()
+    let ended = over.copy()
+    let left = gone.copy()
+    let back = returned.copy()
+    let to = stop.copy()
+    tasks.start(fn() { stop_when(server, ended, left, back, to) })
     if !tell(results, gone, w, Head(id: id, resp: resp.copy(), more: more.copy(), over: over)) { return }
     loop {
         select {
@@ -180,7 +198,7 @@ fn (f: Feeding) stop() {
 
 // Closes stop when the server stops, the stream or the connection is
 // over, or the producer's task has returned, whichever is first.
-fn stop_when(server: own chan (), over: own chan (), gone: own chan (), returned: own chan (), stop: own chan ()) {
+fn stop_when(server: chan (), over: chan (), gone: chan (), returned: chan (), stop: chan ()) {
     select {
         <-server   => {}
         <-over     => {}
@@ -215,7 +233,7 @@ let wind_down_tick: time.Duration = 50 * time.millisecond
 // The clock of a connection that is winding down: its Watch is over
 // and keeps no deadline any more, and what is still due, the end of
 // the patience for its last requests, is looked at on each nudge.
-fn wind_down(w: own http.Watch, gone: own chan ()) {
+fn wind_down(w: http.Watch, gone: chan ()) {
     loop {
         select {
             <-gone => {
@@ -271,6 +289,9 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
     let gone = chan ()(1)
     let wake = w.reading()
     let patience = if cfg.http.write_timeout > 0 as time.Duration { cfg.http.write_timeout } else { 30 * time.second }
+    // The handlers' tasks and the clock of a connection that winds
+    // down: the connection's, cancelled and joined when it is over.
+    let tasks = task.group()
     c.start()
     if first.len() > 0 { c.feed(first) }
     // How many handlers run; whether the Watch is over, by a deadline
@@ -344,7 +365,7 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
                 overs.insert(id, over.copy())
                 body = Some(new_body(back.copy(), feed, given_up, w.stop(), over))
             }
-            d.start(id, req, body, results, gone, w)
+            d.start(tasks, id, req, body, results, gone, w)
         }
         // Streamed requests: their pieces, their ends, the handlers
         // that gave up on them, and what they have read, which goes
@@ -392,7 +413,9 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
             if c.finished() || c.has_output() { continue }
             if !ticking {
                 ticking = true
-                spawn wind_down(w.copy(), gone.copy())
+                let watch = w.copy()
+                let over = gone.copy()
+                tasks.start(fn() { wind_down(watch, over) })
             }
             // The peer, a handler's response, or the next tick.
             if look(&s, &c, wake) < 0 { break }
@@ -519,6 +542,10 @@ fn cleartext[D: Dispatch](conn: own net.Conn, d: own D, cfg: own Server, w: own 
 /// starts with the HTTP/2 preface ("prior knowledge": there is no
 /// upgrade from HTTP/1.1), as http serves it otherwise. A temporary
 /// failure of accept is logged and waited out, as http's serve does.
+/// The connections are tasks of a group (std/task) serve owns: once
+/// accept fails for good, they are told the server is going away, and
+/// serve returns when the last has wound down. Cancelling the scope
+/// serve is called in cancels them.
 pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own net.Listener, h: own H) -> Result[(), http.Error] {
     return cfg.accept(l, Plain{ h: h })
 }
@@ -549,6 +576,11 @@ pub fn serve_streams[H: StreamHandler + shareable + copyable](l: own net.Listene
 fn (cfg: Server) accept[D: Dispatch + shareable + copyable](l: own net.Listener, d: own D) -> Result[(), http.Error] {
     let keeper = cfg.http.keeper()
     let mut pause = 0 as time.Duration
+    // The connections' tasks. Each holds a copy of the group, so that
+    // accept returns at once and the connections wind down after it,
+    // their requests in progress answered; the group ends with the last
+    // of them, or with the scope accept is called in.
+    let conns = task.group()
     loop {
         let conn = match l.accept() {
             Ok(c)  => c
@@ -560,11 +592,22 @@ fn (cfg: Server) accept[D: Dispatch + shareable + copyable](l: own net.Listener,
                     continue
                 }
                 keeper.stop()
+                // Every connection has been told to wind down: serve
+                // returns once the last has.
+                conns.wait()
                 return Err(http.Error.Io(err: e))
             }
         }
         pause = 0 as time.Duration
-        spawn cleartext(conn, d.copy(), cfg.copy(), keeper.watch())
+        // The task's closure cannot move what it captured out, so the
+        // connection is handed over in a slot it is taken from.
+        let mut slot = Some(conn)
+        let dispatch = d.copy()
+        let settings = cfg.copy()
+        let watch = keeper.watch()
+        conns.start(fn() {
+            if let Some(c) = slot.take() { cleartext(c, dispatch.copy(), settings.copy(), watch.copy()) }
+        })
     }
 }
 

@@ -1,6 +1,7 @@
 import "context"
 import "io"
 import "time"
+import "task"
 
 @test fn run_captures_output_and_status() -> Result[(), prelude.Error] {
     let mut args = List[string]()
@@ -100,7 +101,10 @@ fn pattern(n: size) -> string {
     args.push("sleep 0.2; cat")
     let mut child = start("sh", args)?
     let outs = chan string(1)
-    spawn drain(child.stdout(), outs.copy())
+    let tasks = task.group()
+    let mut out = child.stdout()
+    let to = outs.copy()
+    tasks.start(fn() { drain(&out, to) })
     let data = pattern(3 * 1048576)
     let input = child.stdin()
     input.write(data)?

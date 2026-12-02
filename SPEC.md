@@ -2078,8 +2078,11 @@ ended, and `std/context`'s tree is the runtime's tree of scopes, so
 or in a field, where a scope is held by `with`: a server keeps one for
 its connections, a client one for the task that reads its connection.
 `g.start(f)` runs the closure `f`, a `fn()`, as a task of the group;
-the closure captures by move, may move what it captured, and what it
-captures must be shareable (§6.3), since the task outlives the call.
+the closure captures by move and what it captures must be shareable
+(§6.3), since the task outlives the call. As a scope's task, it owns
+its captures until it ends, when its environment drops them, and
+moves none of them out: a resource it hands to a function is lent
+with `&`.
 `g.wait()` parks until every task started so far has ended, and
 `g.cancel()` cancels them without waiting. Copies of a `Group` are one
 group, and when the last is dropped its tasks are cancelled and joined:

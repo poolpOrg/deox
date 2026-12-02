@@ -1259,7 +1259,7 @@ fn (c: Client) follow_head(req: own Request, stop: chan ()) -> Result[(Response,
 }
 
 // Ends ctx when stop receives or closes, and itself when ctx is done.
-fn relay(stop: own chan (), ctx: own context.Context) {
+fn relay(stop: chan (), ctx: context.Context) {
     select {
         <-stop => {
             ctx.cancel()
@@ -1268,18 +1268,25 @@ fn relay(stop: own chan (), ctx: own context.Context) {
     }
 }
 
-// Ends ctx at the monotonic time at, marking late 1, unless the
-// deadline is released first, which marks it 2; it sleeps in short
-// pieces so that it is gone soon after the call it guards.
-fn expire(ctx: own context.Context, late: own sync.AtomicInt, at: int) {
-    loop {
-        if ctx.is_done() || late.load() == 2 { return }
-        let left = at - time.now()
-        if left <= 0 {
-            if late.compare_swap(0, 1) { ctx.cancel() }
-            return
+// Ends ctx when stop receives or closes, or at the monotonic time at,
+// marking late 1, and itself when ctx is done. A runtime timer keeps
+// the time; once the deadline is released, which marks late 2, the
+// clock no longer ends ctx and only stop does.
+fn clock(stop: chan (), ctx: context.Context, late: sync.AtomicInt, at: int) {
+    let left = at - time.now()
+    let t = time.timer(time.nanoseconds(if left > 0 { left } else { 0 }))
+    select {
+        <-stop => {
+            ctx.cancel()
         }
-        time.sleep(time.nanoseconds(if left < 50000000 { left } else { 50000000 }))
+        <-ctx.done() => {}
+        <-t.c => {
+            if late.compare_swap(0, 1) {
+                ctx.cancel()
+            } else {
+                relay(stop, ctx)
+            }
+        }
     }
 }
 
@@ -1292,6 +1299,9 @@ pub struct Deadline {
     ctx: context.Context
     late: sync.AtomicInt
     timed: bool
+    // The task that watches the caller's stop and the clock, cancelled
+    // and joined when the deadline is dropped.
+    tasks: task.Group
 }
 
 /// Starts the client's timeout: the result's stop() is done when stop
@@ -1300,14 +1310,17 @@ pub struct Deadline {
 pub fn (c: Client) deadline(stop: own chan ()) -> Deadline {
     let late = sync.atomic(0)
     if c.timeout <= 0 as time.Duration {
-        return Deadline{ watched: stop, ctx: context.background(), late: late, timed: false }
+        return Deadline{ watched: stop, ctx: context.background(), late: late, timed: false, tasks: task.group() }
     }
     // One channel for the connections to watch, ended by the caller's
     // or by the clock.
     let ctx = context.with_cancel(context.background())
-    spawn relay(stop, ctx.copy())
-    spawn expire(ctx.copy(), late.copy(), time.now() + c.timeout.nanos())
-    return Deadline{ watched: ctx.done(), ctx: ctx, late: late, timed: true }
+    let tasks = task.group()
+    let c2 = ctx.copy()
+    let l2 = late.copy()
+    let at = time.now() + c.timeout.nanos()
+    tasks.start(fn() { clock(stop, c2, l2, at) })
+    return Deadline{ watched: ctx.done(), ctx: ctx, late: late, timed: true, tasks: tasks }
 }
 
 /// The channel to give every connection of the call.
@@ -1333,7 +1346,7 @@ pub fn (d: Deadline) release() -> bool {
 }
 
 // The deadline of a call that has returned a body: finished when the
-// body is dropped, so that the task that relays the caller's stop ends
+// body is dropped, so that the task that watches the caller's stop ends
 // with it.
 struct Release {
     limit: Deadline
@@ -1671,7 +1684,7 @@ fn sweep(watches: mut List[Watch], tick: time.Duration) -> chan () {
 // The one task that keeps the deadlines of a server's connections: it
 // learns of each connection from incoming, sweeps them every tick, and
 // ends them all when shutdown closes.
-fn reap(incoming: own chan Watch, shutdown: own chan (), tick: time.Duration) {
+fn reap(incoming: chan Watch, shutdown: chan (), tick: time.Duration) {
     let mut watches = List[Watch]()
     // Without a timeout there is nothing to tick for.
     let mut timer = if tick > 0 as time.Duration { time.after(tick) } else { chan ()() }
@@ -1902,7 +1915,11 @@ pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: own S, h: H, w: own
                 let raw = new_raw()
                 // The server's stop ends this connection as it ends the
                 // others; nothing else of the server's reaches it now.
-                spawn relay_stop(w.stop(), raw.copy())
+                // The task that relays it ends before serve_conn returns.
+                let relays = task.group()
+                let stop = w.stop()
+                let ended = raw.copy()
+                relays.start(fn() { relay_stop(stop, ended) })
                 to <- raw.copy()
                 pump(r.into_source(), first, raw)
                 w.end(-1)
@@ -1997,10 +2014,13 @@ pub struct Raw {
     over: sync.AtomicInt
     // When the write in progress began, by time.now(); 0 for none.
     writing: sync.AtomicInt
+    // The task that owns the stream, for a Raw that take made; it holds
+    // a copy of the Raw, and ends when the connection is over.
+    tasks: task.Group
 }
 
 fn new_raw() -> Raw {
-    return Raw{ incoming: chan Result[string, io.Error](4), outgoing: chan Outgoing(16), kick: chan ()(1), quit: chan ()(1), over: sync.atomic(0), writing: sync.atomic(0) }
+    return Raw{ incoming: chan Result[string, io.Error](4), outgoing: chan Outgoing(16), kick: chan ()(1), quit: chan ()(1), over: sync.atomic(0), writing: sync.atomic(0), tasks: task.group() }
 }
 
 // What a send on a connection that is over fails with: the system's
@@ -2190,7 +2210,7 @@ fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
 }
 
 // Ends a connection that was taken over when the server stops.
-fn relay_stop(stop: own chan (), r: own Raw) {
+fn relay_stop(stop: chan (), r: Raw) {
     select {
         <-stop   => r.close()
         <-r.quit => {}
@@ -2204,7 +2224,14 @@ fn relay_stop(stop: own chan (), r: own Raw) {
 /// is what the first recv returns.
 pub fn take[S: Stream + shareable](stream: own S, first: string) -> Raw {
     let r = new_raw()
-    spawn pump(stream, first.copy(), r.copy())
+    // The task's closure cannot move what it captured out, so the
+    // stream is handed over in a slot it is taken from.
+    let mut slot = Some(stream)
+    let held = first.copy()
+    let mine = r.copy()
+    r.tasks.start(fn() {
+        if let Some(s) = slot.take() { pump(s, held.copy(), mine.copy()) }
+    })
     return r
 }
 
@@ -2277,14 +2304,19 @@ pub fn (t: Taking) wait_until(stop: chan ()) -> Option[Raw] {
 pub struct Keeper {
     incoming: chan Watch
     shutdown: chan ()
+    // The task, cancelled and joined when the Keeper is dropped.
+    tasks: task.Group
 }
 
 /// Starts the task that keeps deadlines for the connections of one
 /// listener: a loop that accepts asks it for a Watch per connection,
 /// and calls its stop() when accepting ends.
 pub fn (s: Server) keeper() -> Keeper {
-    let k = Keeper{ incoming: chan Watch(64), shutdown: chan ()(1) }
-    spawn reap(k.incoming.copy(), k.shutdown.copy(), s.tick())
+    let k = Keeper{ incoming: chan Watch(64), shutdown: chan ()(1), tasks: task.group() }
+    let incoming = k.incoming.copy()
+    let shutdown = k.shutdown.copy()
+    let tick = s.tick()
+    k.tasks.start(fn() { reap(incoming, shutdown, tick) })
     return k
 }
 
