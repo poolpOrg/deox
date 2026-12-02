@@ -4,6 +4,7 @@ import "net/http"
 import "net"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 // A handler whose /gate requests say that they have arrived and wait
@@ -36,6 +37,17 @@ fn serve_site(l: own net.Listener, site: own Site, cfg: own Server, ctx: own con
     over <- ()
 }
 
+// Runs serve_site as a task of g.
+fn start_site(g: task.Group, l: own net.Listener, site: own Site, cfg: own Server, ctx: own context.Context, over: own chan ()) {
+    let mut listener = Some(l)
+    g.start(fn() { if let Some(l) = listener.take() { serve_site(l, site.copy(), cfg.copy(), ctx.copy(), over.copy()) } })
+}
+
+// Runs fetch_into as a task of g.
+fn start_fetch(g: task.Group, cc: own ClientConn, target: own string, out: own chan string) {
+    g.start(fn() { fetch_into(cc.copy(), target.copy(), "", out.copy()) })
+}
+
 fn never() -> chan () {
     return chan ()()
 }
@@ -61,7 +73,8 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     let over = chan ()(1)
     let mut cfg = server()
     cfg.http.limits.max_body = 4 << 20
-    spawn serve_site(l, site.copy(), cfg, ctx.copy(), over.copy())
+    let g = task.group()
+    start_site(g, l, site.copy(), cfg, ctx.copy(), over.copy())
 
     let cc = connect(net.dial(addr) or panic("dial"), client())
     let home = fetch(cc, "GET", base + "/echo", "")?
@@ -89,13 +102,14 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     // Twenty requests at once, on the one connection: all of them reach
     // their handler before any is answered.
     let answers = chan string(64)
-    for _ in 0..20 { spawn fetch_into(cc.copy(), base + "/gate", "", answers.copy()) }
+    for _ in 0..20 { start_fetch(g, cc.copy(), base + "/gate", answers.copy()) }
     for _ in 0..20 { discard <-site.arrived }
     // Others pass meanwhile, and a caller that gives up frees its place.
     assert(fetch(cc, "GET", base + "/echo", "")?.body == "GET HTTP/2 - []", "a request served while twenty wait")
     let stop = chan ()(1)
     let gave_up = chan string(1)
-    spawn give_up(cc.copy(), base + "/gate", stop.copy(), gave_up.copy())
+    let (gc, gate, gs, gout) = (cc.copy(), base + "/gate", stop.copy(), gave_up.copy())
+    g.start(fn() { give_up(gc.copy(), gate.copy(), gs.copy(), gout.copy()) })
     discard <-site.arrived
     stop <- ()
     assert((<-gave_up or "?") == "http: cancelled", "a call that is stopped")
@@ -113,9 +127,9 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     let nl = net.listen("127.0.0.1:0") or panic("listen")
     let naddr = nl.addr()
     let nsite = Site{ arrived: chan int(64), release: chan ()() }
-    spawn serve_site(nl, nsite.copy(), narrow, ctx.copy(), chan ()(1))
+    start_site(g, nl, nsite.copy(), narrow, ctx.copy(), chan ()(1))
     let nc = connect(net.dial(naddr) or panic("dial"), client())
-    for _ in 0..8 { spawn fetch_into(nc.copy(), "http://" + naddr + "/gate", "", answers.copy()) }
+    for _ in 0..8 { start_fetch(g, nc.copy(), "http://" + naddr + "/gate", answers.copy()) }
     for _ in 0..3 { discard <-nsite.arrived }
     select {
         <-nsite.arrived => {
@@ -153,9 +167,10 @@ fn give_up(cc: own ClientConn, target: own string, stop: own chan (), out: own c
     let base = "http://" + l.addr()
     let over = chan ()(1)
     let cc = connect(net.dial(l.addr()) or panic("dial"), client())
-    spawn serve_site(l, site.copy(), server(), ctx.copy(), over.copy())
+    let g = task.group()
+    start_site(g, l, site.copy(), server(), ctx.copy(), over.copy())
     let answers = chan string(4)
-    spawn fetch_into(cc.copy(), base + "/gate", "", answers.copy())
+    start_fetch(g, cc.copy(), base + "/gate", answers.copy())
     discard <-site.arrived
     // The server stops with a request in progress: the request is
     // answered, the connection takes no new one, and serve returns once
@@ -192,7 +207,9 @@ fn serve_h1(l: own net.Listener, site: own Site) {
     // An HTTP/1.1 server answers the preface with a 400 and closes.
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
-    spawn serve_h1(l, Site{ arrived: chan int(1), release: chan ()() })
+    let g = task.group()
+    let mut listener = Some(l)
+    g.start(fn() { if let Some(l) = listener.take() { serve_h1(l, Site{ arrived: chan int(1), release: chan ()() }) } })
     let cc = connect(net.dial(addr) or panic("dial"), client())
     match fetch(cc, "GET", "http://" + addr + "/echo", "") {
         Ok(resp) => panic(f"an HTTP/2 response from an HTTP/1.1 server: {resp.status}")
@@ -205,7 +222,7 @@ fn serve_h1(l: own net.Listener, site: own Site) {
     let ql = net.listen("127.0.0.1:0") or panic("listen")
     let qaddr = ql.addr()
     let ctx = context.with_cancel(context.background())
-    spawn serve_site(ql, Site{ arrived: chan int(1), release: chan ()() }, quick, ctx.copy(), chan ()(1))
+    start_site(g, ql, Site{ arrived: chan int(1), release: chan ()() }, quick, ctx.copy(), chan ()(1))
     let silent = net.dial(qaddr) or panic("dial")
     silent.write(preface + settings_frame(List[(u16, u32)]())) or panic("write")
     let mut wire = ""
@@ -242,12 +259,16 @@ fn hammer(cc: own ClientConn, base: own string, who: int, n: int, wg: own sync.W
     let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
-    spawn serve_site(l, Site{ arrived: chan int(1), release: chan ()() }, server(), ctx.copy(), chan ()(1))
+    let g = task.group()
+    start_site(g, l, Site{ arrived: chan int(1), release: chan ()() }, server(), ctx.copy(), chan ()(1))
     let cc = connect(net.dial(addr) or panic("dial"), client())
     let wg = sync.wait_group()
     let bad = sync.atomic(0)
     wg.add(16)
-    for who in 0..16 { spawn hammer(cc.copy(), "http://" + addr, who, 50, wg.copy(), bad.copy()) }
+    for who in 0..16 {
+        let (c, base, w, b) = (cc.copy(), "http://" + addr, wg.copy(), bad.copy())
+        g.start(fn() { hammer(c.copy(), base.copy(), who, 50, w.copy(), b.copy()) })
+    }
     wg.wait()
     assert(bad.load() == 0, f"{bad.load()} of 800 requests came back wrong")
     ctx.cancel()

@@ -68,7 +68,9 @@ fn cancel_soon(ctx: own context.Context) {
 
 @test fn run_ctx_stops_the_child_on_cancel() -> Result[(), prelude.Error] {
     let ctx = context.with_cancel(context.background())
-    spawn cancel_soon(ctx.copy())
+    let g = task.group()
+    let canceller = ctx.copy()
+    g.start(fn() { cancel_soon(canceller.copy()) })
     let mut sleeper = List[string]()
     sleeper.push("5")
     let before = time.now()
@@ -127,7 +129,8 @@ fn close_soon(stop: own chan ()) {
     let mut input = child.stdin()
     let stop = chan ()()
     input.set_stop(stop.copy())
-    spawn close_soon(stop)
+    let g = task.group()
+    g.start(fn() { close_soon(stop.copy()) })
     let before = time.now()
     // sleep never reads, so the write stops once the pipe is full.
     match input.write(pattern(1048576)) {

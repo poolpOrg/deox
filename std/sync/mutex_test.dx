@@ -1,3 +1,4 @@
+import "task"
 import "time"
 
 fn count_many(cell: own Mutex[int], rounds: int, done: own WaitGroup) {
@@ -12,8 +13,11 @@ fn count_many(cell: own Mutex[int], rounds: int, done: own WaitGroup) {
     let cell = mutex(0)
     let done = wait_group()
     done.add(8)
-    for _ in 0..8 { spawn count_many(cell.copy(), 50000, done.copy()) }
-    done.wait()
+    with s = task.scope() {
+        for _ in 0..8 { s.start(fn() { count_many(cell.copy(), 50000, done.copy()); return Ok }) }
+        done.wait()
+        s.wait() or panic("the counting tasks failed")
+    }
     assert(cell.get(fn(n) { return n }) == 400000, "a count was lost")
 }
 
@@ -36,8 +40,11 @@ fn count_slowly(cell: own Mutex[int], inside: own AtomicInt, rounds: int, done: 
     let inside = atomic(0)
     let done = wait_group()
     done.add(6)
-    for _ in 0..6 { spawn count_slowly(cell.copy(), inside.copy(), 400, done.copy()) }
-    done.wait()
+    with s = task.scope() {
+        for _ in 0..6 { s.start(fn() { count_slowly(cell.copy(), inside.copy(), 400, done.copy()); return Ok }) }
+        done.wait()
+        s.wait() or panic("the counting tasks failed")
+    }
     assert(cell.get(fn(n) { return n }) == 2400, "a count was lost")
 }
 
@@ -62,7 +69,11 @@ fn hog(cell: own Mutex[u64], over: own AtomicInt, done: own WaitGroup) {
     let over = atomic(0)
     let done = wait_group()
     done.add(3)
-    for _ in 0..3 { spawn hog(cell.copy(), over.copy(), done.copy()) }
+    let g = task.group()
+    for _ in 0..3 {
+        let (c, o, d) = (cell.copy(), over.copy(), done.copy())
+        g.start(fn() { hog(c.copy(), o.copy(), d.copy()) })
+    }
     time.sleep(5 * time.millisecond)
     let mut longest = 0 as time.Duration
     for _ in 0..20 {
@@ -105,9 +116,12 @@ fn copy_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup) 
     let names = mutex(List[string]())
     let done = wait_group()
     done.add(5)
-    spawn write_names(names.copy(), 20000, done.copy())
-    for _ in 0..4 { spawn copy_names(names.copy(), 20000, done.copy()) }
-    done.wait()
+    with s = task.scope() {
+        s.start(fn() { write_names(names.copy(), 20000, done.copy()); return Ok })
+        for _ in 0..4 { s.start(fn() { copy_names(names.copy(), 20000, done.copy()); return Ok }) }
+        done.wait()
+        s.wait() or panic("the tasks failed")
+    }
 }
 
 interface Named {
@@ -150,7 +164,10 @@ fn copy_people(people: own Mutex[List[Named]], rounds: int, done: own WaitGroup)
     let people = mutex(List[Named]())
     let done = wait_group()
     done.add(5)
-    spawn write_people(people.copy(), 20000, done.copy())
-    for _ in 0..4 { spawn copy_people(people.copy(), 20000, done.copy()) }
-    done.wait()
+    with s = task.scope() {
+        s.start(fn() { write_people(people.copy(), 20000, done.copy()); return Ok })
+        for _ in 0..4 { s.start(fn() { copy_people(people.copy(), 20000, done.copy()); return Ok }) }
+        done.wait()
+        s.wait() or panic("the tasks failed")
+    }
 }

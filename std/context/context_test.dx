@@ -1,3 +1,4 @@
+import "task"
 import "time"
 
 fn worker(ctx: own Context, ticks: own chan int) {
@@ -41,7 +42,9 @@ fn worker(ctx: own Context, ticks: own chan int) {
     let left = ctx.remaining() or time.seconds(0)
     assert(left > time.seconds(0) && left <= 20 * time.millisecond, "remaining")
     let ticks = chan int(1)
-    spawn worker(ctx.copy(), ticks.copy())
+    let g = task.group()
+    let (c, t) = (ctx.copy(), ticks.copy())
+    g.start(fn() { worker(c.copy(), t.copy()) })
     let n = <-ticks or -1
     assert(ctx.is_done() && (ctx.err() or Cancelled) == Error.DeadlineExceeded, "the deadline passed")
     assert(n >= 0, f"the worker ran {n} ticks and stopped")

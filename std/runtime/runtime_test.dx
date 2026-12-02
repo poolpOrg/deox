@@ -1,4 +1,5 @@
 import "os"
+import "task"
 
 struct Node {
     value: int
@@ -113,10 +114,11 @@ fn levels_that_fit(cost: size) -> int {
     // The task waits for another while it is on the larger stack.
     let ch = chan int()
     let tx = ch.copy()
-    spawn fn() {
+    let g = task.group()
+    g.start(fn() {
         for i in 0..50 { tx <- with_stack_get(4 << 20, fn() => depth(2 * unit + i)) }
-        close(tx)
-    }
+        close(tx.copy())
+    })
     let total = with_stack_get(4 << 20, fn() {
         let mut sum = 0
         for v in ch { sum += v + depth(2 * unit) - 2 * unit }
