@@ -502,12 +502,13 @@ fn square(n: int) -> Result[int, Error] { return Ok(n * n) }
 fn main() -> Result[(), Error] {
     let jobs = chan int(10)  // buffered channel
     let results = chan int(10)
+    let g = task.group()  // its tasks end when g is dropped
     for _ in 0..3 {
         let jobs = jobs.copy()
         let results = results.copy()
-        spawn fn() {  // captures by move
+        g.start(fn() {  // captures by move
             while let Some(j) = <-jobs { results <- j * 10 }
-        }
+        })
     }
     for i in 1..=4 { jobs <- i }
     close(jobs)
@@ -536,16 +537,20 @@ timeout
 25
 ```
 
-- `spawn f(x)` or `spawn fn() { ... }` starts a task; it moves what it
-  captures, and only `shareable` values may cross. Tasks are green: a
-  blocking call parks the task, and there is no `async` or `await`.
+- Every task is started in a task scope or a task group, both from
+  `import "task"`. Tasks are green: a blocking call parks the task, and
+  there is no `async` or `await`. Only `shareable` values may cross.
 - `chan T(n)` is buffered, `chan T()` not. `ch <- v` sends,
   `<-ch` receives an `Option` that is `None` once the channel is closed
   and drained, `close(ch)` closes, and `ch.copy()` is another end.
 - `select` waits on several arms; a `_ =>` arm makes it not wait.
-- A task scope from `import "task"` joins its children at the brace:
+- A task scope joins its children at the brace:
   `s.start(fn() { ... })` returns a handle whose `take()` is the
   value, and `s.wait()?` returns the first error and cancels the rest.
+  A child borrows what was declared before the `with`.
+- A task group, `let g = task.group()`, holds tasks that run in the
+  background: `g.start(fn() { ... })` captures by move, and the tasks
+  are cancelled and joined when the last copy of `g` is dropped.
 - Shared mutable state is a `sync.mutex(v)`, or better a channel. Two
   tasks changing one list does not compile.
 

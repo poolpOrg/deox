@@ -4,8 +4,8 @@
 // A comment `cov:` lists the blocks that start on its line, in order:
 // `+N` for a block of N statements that the tests run, `-N` for one
 // they do not. The Go test reads them and wants exactly those blocks.
-
 import "example.com/cover/dep"
+import "task"
 
 pub enum Op {
     Add
@@ -149,13 +149,13 @@ fn double(x: int) -> int {
     return x * 2  // cov: +1
 }
 
-/// Code that only a spawned task runs.
+/// Code that only a task of a group runs.
 pub fn in_task(x: int) -> int {
     let out = chan int(1)  // cov: +3
-    let tx = out.copy()
-    spawn fn() {
+    let (g, tx) = (task.group(), out.copy())
+    g.start(fn() {
         tx <- double(x)  // cov: +1
-    }
+    })
     return <-out or 0  // cov: +1
 }
 

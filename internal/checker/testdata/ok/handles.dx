@@ -62,10 +62,10 @@ fn main() {
     let tasks = task.group()
     // The closure cannot move what it captured out, so the block is
     // handed over in a slot it is taken from.
-    let mut moved = Some(block(8))
+    let mut handed = Some(block(8))
     let d = done.copy()
     tasks.start(fn() {
-        if let Some(b) = moved.take() { in_task(b, d.copy()) }
+        if let Some(b) = handed.take() { in_task(b, d.copy()) }
     })
     print(f"task {<-done or 0}")
     let mut list = List[Block]()

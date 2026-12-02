@@ -126,12 +126,13 @@ s.close_write()                         // FIN
 let reply = io.read_all(&s)?
 
 let l = quic.listen(":4433", quic.server_config("cert.pem", "key.pem", ["myproto"]))?
+let conns = task.group()                // the connections end with it
 loop {
-    let c = l.accept()?
-    spawn serve(c)
+    let mut c = l.accept()?
+    conns.start(fn() { discard serve(&c) })
 }
 
-fn serve(c: own quic.Conn) -> Result[(), quic.Error] {
+fn serve(c: mut quic.Conn) -> Result[(), quic.Error] {
     with sc = task.scope() {
         loop {
             match c.accept_stream() {

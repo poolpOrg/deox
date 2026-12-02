@@ -78,34 +78,36 @@ the check, so it becomes an `Outcome`.
 fn check_all(urls: List[string], jobs: int, timeout: time.Duration) -> List[Check] {
     let slots = chan ()(jobs as size)
     let results = chan (size, Check)(urls.len())
-    for i in 0..urls.len() {
-        let url = urls[i].copy()
-        let slots = slots.copy()
-        let results = results.copy()
-        spawn fn() {
-            slots <- ()  // waits while jobs checks are in flight
-            results <- (i, check(url, timeout))
-            discard <-slots
-        }
-    }
     let mut checks = List[Check]()
     for i in 0..urls.len() {
         checks.push(Check{ url: urls[i].copy(), outcome: TimedOut, millis: 0 })
     }
-    for _ in 0..urls.len() {
-        let (i, c) = <-results or break
-        checks[i] = c
+    with s = task.scope() {
+        for i in 0..urls.len() {
+            s.start(fn() {
+                slots <- ()  // waits while jobs checks are in flight
+                results <- (i, check(urls[i], timeout))
+                discard <-slots
+                return Ok
+            })
+        }
+        for _ in 0..urls.len() {
+            let (i, c) = <-results or break
+            checks[i] = c
+        }
+        s.wait() or panic("a check failed")
     }
     return checks
 }
 ```
 
-A task per URL, and a channel with `jobs` slots as the limit: a task
-puts a token in before it fetches and takes one out after, so at most
-`jobs` are between the two. Each task gets its own copy of the URL and
-of the two channel handles, declared just before the `spawn` that moves
-them in. Each result carries its index, so the report is in the order
-of the list whichever task finishes first.
+A task per URL, in a task scope, and a channel with `jobs` slots as
+the limit: a task puts a token in before it fetches and takes one out
+after, so at most `jobs` are between the two. The tasks end before the
+`with` block does, so they borrow the URLs and the two channels from
+`check_all` rather than each taking copies. Each result carries its
+index, so the report is in the order of the list whichever task
+finishes first.
 
 ## The report
 
@@ -226,10 +228,16 @@ fn route(req: http.Request) -> http.Response {
 
 /// Runs the tool against a server in this process and reads its own report back.
 fn selftest() -> Result[(), Error] {
-    let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0")?
     let base = "http://" + l.addr()
-    spawn http.serve_ctx(l, http.fn_handler(route), ctx.copy())
+    // The server runs in a task group, which stops it when selftest
+    // returns. The task's closure cannot move what it captured out, so
+    // the listener is handed over in a slot it is taken from.
+    let server = task.group()
+    let mut slot = Some(l)
+    server.start(fn() {
+        if let Some(l) = slot.take() { discard http.serve(l, http.fn_handler(route)) }
+    })
 
     let dir = f"{os.temp_dir()}/urlcheck-{os.pid()}"
     os.mkdir_all(dir)?
@@ -256,7 +264,6 @@ fn selftest() -> Result[(), Error] {
     }
     let failed = ((v.get("failed") or return Err(ReportError.Missing(field: "failed"))).as_number() or 0.0) as int
     print(f"{results.len()} checked, {failed} failed")
-    ctx.cancel()
     return Ok
 }
 ```
@@ -271,7 +278,8 @@ http://127.0.0.1:1/: http: Connection refused
 ```
 
 The server is a function from request to response, served by a task
-per connection. `onexit` removes the temporary directory however the
+per connection; it runs in a task group, so that it stops when
+`selftest` returns. `onexit` removes the temporary directory however the
 function ends. Three different error types meet in `selftest`
 (`io.Error` from the files, `json.Error` from the parser, the program's
 own `ReportError`), and the one `Result[(), Error]` takes them all,
