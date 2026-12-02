@@ -129,6 +129,15 @@ fn (s: Server) accept_one(conn: own Conn) {
   cancels the others and does not wait for itself.
 - A group is a child of the scope it is made in: cancelling the scope
   cancels the group's tasks.
+- What stops a group's task that waits on something other than the
+  group, a listener or a connection whose `set_stop` channel it is,
+  must run before the group is dropped. An `onexit` does when it is
+  written after the `let g` (SPEC §11.14): `let g = task.group();
+  g.start(...); onexit close(stop)` closes `stop`, then drops `g`,
+  which joins a task that has woken. Written before the `let g`, the
+  same `onexit` runs after the drop, which waits on a task nothing
+  wakes, and the block never ends. A group in a field is dropped with
+  what holds it, so the `onexit` goes after that `let`.
 
 There is no detached task: every task belongs to a scope or a group
 (#608). The timers of `std/time` need neither: `time.after`,

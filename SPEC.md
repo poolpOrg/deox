@@ -6024,6 +6024,10 @@ the reverse of the order they were declared, interleaved: an `onexit`
 written after `let a` and before `let b` runs after `b` is dropped and
 before `a` is. This is true on every exit: falling off the end,
 `return`, `break`, `continue`, `?`, and a panic's unwinding (§7.6).
+So an `onexit` that wakes a task of a `task.Group`, by closing the
+stop channel of a listener it accepts on say, is written after the
+group's `let`: it then runs before the group's drop, which cancels and
+waits for its tasks. Written before it, it runs after that wait.
 
 - A struct drops its fields in declaration order, after its own `drop`
   has run; a tuple and an array drop their elements first to last; a
