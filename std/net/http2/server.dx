@@ -542,10 +542,10 @@ fn cleartext[D: Dispatch](conn: own net.Conn, d: own D, cfg: own Server, w: own 
 /// starts with the HTTP/2 preface ("prior knowledge": there is no
 /// upgrade from HTTP/1.1), as http serves it otherwise. A temporary
 /// failure of accept is logged and waited out, as http's serve does.
-/// The connections are tasks of a group (std/task) that they hold
-/// themselves: once accept fails for good, they are told the server is
-/// going away, and serve returns while they wind down. Cancelling the
-/// scope serve is called in cancels them.
+/// The connections are tasks of a group (std/task) serve owns: once
+/// accept fails for good, they are told the server is going away, and
+/// serve returns when the last has wound down. Cancelling the scope
+/// serve is called in cancels them.
 pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own net.Listener, h: own H) -> Result[(), http.Error] {
     return cfg.accept(l, Plain{ h: h })
 }
@@ -592,6 +592,9 @@ fn (cfg: Server) accept[D: Dispatch + shareable + copyable](l: own net.Listener,
                     continue
                 }
                 keeper.stop()
+                // Every connection has been told to wind down: serve
+                // returns once the last has.
+                conns.wait()
                 return Err(http.Error.Io(err: e))
             }
         }
@@ -602,9 +605,7 @@ fn (cfg: Server) accept[D: Dispatch + shareable + copyable](l: own net.Listener,
         let dispatch = d.copy()
         let settings = cfg.copy()
         let watch = keeper.watch()
-        let group = conns.copy()
         conns.start(fn() {
-            if group.is_cancelled() { return }
             if let Some(c) = slot.take() { cleartext(c, dispatch.copy(), settings.copy(), watch.copy()) }
         })
     }

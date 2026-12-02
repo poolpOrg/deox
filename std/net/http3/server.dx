@@ -27,9 +27,10 @@ pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: ow
 }
 
 /// serve with this server's limits.
-/// The connections are tasks of a group (std/task) that they hold
-/// themselves: serve returns while they go on, and cancelling the scope
-/// serve is called in cancels them.
+/// The connections are tasks of a group (std/task) serve owns: when
+/// accept fails, serve waits for the connections in progress to end
+/// before it returns, and cancelling the scope serve is called in
+/// cancels them.
 pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> Result[(), Error] {
     let conns = task.group()
     loop {
@@ -37,13 +38,16 @@ pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own quic.L
             Ok(c)  => {
                 let lim = cfg.limits.copy()
                 let mine = h.copy()
-                let group = conns.copy()
                 conns.start(fn() {
-                    if group.is_cancelled() { return }
                     serve_conn_with(lim.copy(), c.copy(), mine.copy())
                 })
             }
-            Err(e) => return Err(Error.Quic(err: e))
+            Err(e) => {
+                // serve returns once the connections in progress have
+                // ended.
+                conns.wait()
+                return Err(Error.Quic(err: e))
+            }
         }
     }
 }
