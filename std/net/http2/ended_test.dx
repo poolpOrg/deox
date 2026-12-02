@@ -17,8 +17,8 @@ struct Waiter : StreamHandler {
 fn (w: Waiter) open(req: http.Request, body: own Body) -> http.Response {
     if req.path() == "/wait" {
         select {
-            case <-body.ended():                 discard w.heard.add(1)
-            case <-time.after(30 * time.second): { }
+            <-body.ended()                 => discard w.heard.add(1)
+            <-time.after(30 * time.second) => {}
         }
     }
     if req.path() == "/after" { spawn count_end(body.ended(), w.heard.copy()) }
@@ -27,8 +27,8 @@ fn (w: Waiter) open(req: http.Request, body: own Body) -> http.Response {
 
 fn count_end(ended: own chan (), heard: own sync.AtomicInt) {
     select {
-        case <-ended:                        discard heard.add(1)
-        case <-time.after(30 * time.second): { }
+        <-ended                        => discard heard.add(1)
+        <-time.after(30 * time.second) => {}
     }
 }
 

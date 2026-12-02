@@ -79,7 +79,7 @@ fn main() {
     spawn work(c.copy())
     let n = <-c or 0
     select {
-        case v := <-c: { discard v }
+        v = <-c => { discard v }
     }
     print(f"{n}")
 }

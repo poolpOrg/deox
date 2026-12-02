@@ -90,8 +90,6 @@ pub enum Kind {
     Continue
     Spawn
     Select
-    Case
-    Default
     Chan
     With
     Onexit
@@ -204,8 +202,6 @@ pub fn (k: Kind) name() -> string {
         Continue  => "continue"
         Spawn     => "spawn"
         Select    => "select"
-        Case      => "case"
-        Default   => "default"
         Chan      => "chan"
         With      => "with"
         Onexit    => "onexit"
@@ -282,7 +278,6 @@ pub fn lookup(word: string) -> Kind {
         "continue" => Continue
         "spawn"    => Spawn
         "select"   => Select
-        "case"     => Case
         "chan"     => Chan
         "onexit"   => Onexit
         "onerror"  => Onerror

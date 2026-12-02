@@ -28,8 +28,8 @@ fn produce(id: int, out: own chan int, wg: own sync.WaitGroup) {
 fn consume(id: int, a: own chan int, b: own chan int, wg: own sync.WaitGroup) {
     for _ in 0..3 {
         select {
-            case v := <-a: print(f"consumer {id} took {v or -1} from a")
-            case v := <-b: print(f"consumer {id} took {v or -1} from b")
+            v = <-a => print(f"consumer {id} took {v or -1} from a")
+            v = <-b => print(f"consumer {id} took {v or -1} from b")
         }
     }
     wg.done()

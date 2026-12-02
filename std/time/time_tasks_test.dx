@@ -7,8 +7,8 @@
     let slow = chan int(1)
     let mut timed_out = false
     select {
-        case v := <-slow:               panic(f"nothing was sent, got {v or -1}")
-        case <-after(10 * millisecond): timed_out = true
+        v = <-slow                => panic(f"nothing was sent, got {v or -1}")
+        <-after(10 * millisecond) => timed_out = true
     }
     assert(timed_out, "the timeout arm fired")
     let t0 = now()
@@ -78,8 +78,8 @@
     called_off.stop()
     sleep(milliseconds(60))
     select {
-        case <-called_off.c: panic("a stopped timer fired")
-        default:             { }
+        <-called_off.c => panic("a stopped timer fired")
+        _              => {}
     }
     // A ticker's task ends when it is stopped, not at its next tick:
     // an hour-long one stopped here leaves nothing asleep for an hour.

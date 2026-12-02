@@ -102,11 +102,11 @@ fn (q: Qpack) decode(c: quic.Conn, stream_id: u64, block: string, max: size) -> 
         loop {
             let t = time.timer(time.second)
             select {
-                case <-w:
+                <-w => {
                     t.stop()
                     break
-                case <-t.c:
-                    { }
+                }
+                <-t.c => {}
             }
             if c.closure() != None { return Err("the connection ended") }
         }
@@ -119,14 +119,16 @@ fn qpack_writer(s: own quic.SendStream, ch: own chan string, done: own chan ()) 
     let mut st = s
     loop {
         select {
-            case d := <-ch:
+            d = <-ch => {
                 let data = d or return
                 match st.write(data) {
                     Ok(_)  => { }
                     Err(_) => return
                 }
-            case <-done:
+            }
+            <-done => {
                 return
+            }
         }
     }
 }
@@ -318,8 +320,8 @@ fn qpack_stream(c: own quic.Conn, f: own Frames[quic.RecvStream], encoder: bool,
                 }
                 for w in wake {
                     select {
-                        case w <- (): { }
-                        default:      { }
+                        w <- () => {}
+                        _       => {}
                     }
                 }
                 held = ""

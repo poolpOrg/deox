@@ -560,8 +560,8 @@ fn main() {
     let timeout = time.after(time.milliseconds(20))
     let mut timed_out = false
     select {
-        case v := <-quiet: { discard v }
-        case <-timeout:    timed_out = true
+        v = <-quiet => { discard v }
+        <-timeout => timed_out = true
     }
     print(f"sum={sum} total={total.get(fn(n) => n)} timed_out={timed_out}")
     let boom = chan ()()

@@ -203,8 +203,8 @@ completes at once, in the way its type already allows:
   `let j = <-jobs or break` ends.
 - A send that would wait drops its value and returns.
 - `time.sleep` returns early; `time.sleep_or` returns false.
-- A `select` that would wait takes its `case <-task.done():` arm, else
-  its `default:`, else its first receive arm with `None`.
+- A `select` that would wait takes its `<-task.done() =>` arm, else
+  its `_` arm, else its first receive arm with `None`.
 - `WaitGroup.wait` and `Mutex.lock` still wait: they guard state the
   task may be in the middle of changing.
 
@@ -462,7 +462,7 @@ Each step stands alone, with its own test:
    from it (`task.done()`, a new builtin returning the task's stop, or
    outside a scope a channel never closed), and when the stop fires
    takes the first receive, or with only sends the first send, whose
-   value it drops: the checker holds that a `select` without `default`
+   value it drops: the checker holds that a `select` without a `_` arm
    takes an arm, so one always does. A `select` with no case still
    waits for ever. `dx_sleep_ns` in a scope and `dx_sleep_or` wait on
    the timer and up to two channels (`dx_sleep_on`); on WebAssembly
@@ -590,7 +590,7 @@ Each step stands alone, with its own test:
    siblings needs more than a pointer. And a child started from inside
    another child moves what it captures, by the rule above.
    The LLVM backend's `select` dropped the temporaries its cases made
-   before the select ran: `case <-task.done():` read a freed channel
+   before the select ran: `<-task.done() =>` read a freed channel
    under AddressSanitizer. It now drops them once the select has
    chosen.
    Tested by `TestScopedBorrows` (`internal/checker/scopes_test.go`),

@@ -3800,7 +3800,7 @@ fn (n: AsmItem) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
-/// SelectCase is one `case` of a select. Exactly one of Recv or Send is set,
+/// SelectCase is one arm of a select. Exactly one of Recv or Send is set,
 /// or Default is true.
 pub struct SelectCase {
     pub at: Pos
@@ -3809,6 +3809,7 @@ pub struct SelectCase {
     pub recv: Option[ref Expr]
     pub send: Option[ref SendStmt]
     pub body: List[Stmt]
+    pub end: Pos
 }
 
 /// A SelectCase whose fields are all zero, nil or empty, for the parser to
@@ -3821,6 +3822,7 @@ pub fn SelectCase.empty() -> SelectCase {
         recv: None,
         send: None,
         body: List[Stmt](),
+        end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
@@ -3830,6 +3832,7 @@ fn (n: SelectCase) walk_lines(s: mut Span) {
     if let Some(c) = n.recv { c.walk_lines(&s) }
     if let Some(c) = n.send { c.walk_lines(&s) }
     for c in n.body { c.walk_lines(&s) }
+    s.see(n.end.line)
 }
 
 /// The first and last source lines the SelectCase spans.
@@ -3870,7 +3873,7 @@ fn (n: SelectCase) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
-/// SelectStmt is `select { cases }`.
+/// SelectStmt is `select { arms }`.
 pub struct SelectStmt {
     pub at: Pos
     pub cases: List[SelectCase]

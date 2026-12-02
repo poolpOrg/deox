@@ -246,8 +246,8 @@ pub fn (c: Command) run_until(stop: own chan ()) -> Result[Output, io.Error] {
     spawn await(child, done.copy())
     let mut status: Result[int, io.Error] = Ok(0)
     select {
-        case r := <-done: status = r or Ok(0)
-        case <-stop: {
+        r = <-done => status = r or Ok(0)
+        <-stop => {
             discard os.kill(pid, os.Signal.Terminate)
             status = <-done or Ok(0)
         }
@@ -513,8 +513,8 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Result[Ran, Error] {
     match p.limit {
         Some(limit) => {
             select {
-                case r := <-done: results = r or List[Result[int, io.Error]]()
-                case <-time.after(limit): {
+                r = <-done => results = r or List[Result[int, io.Error]]()
+                <-time.after(limit) => {
                     stop_all(pids)
                     results = <-done or List[Result[int, io.Error]]()
                 }

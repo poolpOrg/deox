@@ -23,10 +23,10 @@ fn (f: mut Feed) next(stop: chan ()) -> Result[Option[string], http.Error] {
     if f.made > 4 { return Ok(None) }
     if f.made > 1 {
         select {
-            case <-f.turn:
-                { }
-            case <-stop:
+            <-f.turn => {}
+            <-stop => {
                 return Ok(None)
+            }
         }
     }
     if f.path == "/lines" {

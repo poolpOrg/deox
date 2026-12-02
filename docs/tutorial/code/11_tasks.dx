@@ -25,12 +25,14 @@ fn heartbeat(ctx: own context.Context, beats: own chan int) {
     let mut n = 0
     loop {
         select {
-            case <-ctx.done():
+            <-ctx.done() => {
                 close(beats)
                 return
-            case <-time.after(time.milliseconds(10)):
+            }
+            <-time.after(time.milliseconds(10)) => {
                 n += 1
                 beats <- n
+            }
         }
     }
 }

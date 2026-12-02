@@ -50,11 +50,11 @@ struct Broker {
 fn (b: mut Broker) send(id: int, line: string) {
     let m = b.members.get(id) or return
     select {
-        case m.out <- line.copy():
-            { }
-        default:
+        m.out <- line.copy() => {}
+        _ => {
             // m borrows b.members only, so b.slow is free to change.
             if !b.slow.contains(id) { b.slow.push(id) }
+        }
     }
 }
 
@@ -198,10 +198,12 @@ fn broker(cmds: own chan Cmd, ctx: own context.Context, wg: own sync.WaitGroup) 
     let mut b = Broker{ members: Map[int, Member](), rooms: Map[string, List[int]](), slow: List[int]() }
     loop {
         select {
-            case c := <-cmds:
+            c = <-cmds => {
                 b.apply(c or break)
-            case <-ctx.done():
+            }
+            <-ctx.done() => {
                 break
+            }
         }
     }
     wg.done()
@@ -211,10 +213,10 @@ fn broker(cmds: own chan Cmd, ctx: own context.Context, wg: own sync.WaitGroup) 
 fn post(cmds: chan Cmd, cmd: own Cmd, ctx: context.Context) -> bool {
     let mut sent = false
     select {
-        case cmds <- cmd:
+        cmds <- cmd => {
             sent = true
-        case <-ctx.done():
-            { }
+        }
+        <-ctx.done() => {}
     }
     return sent
 }
@@ -247,18 +249,22 @@ fn writer(conn: own ref net.Conn, out: own chan string, ctx: own context.Context
     loop {
         let mut batch = ""
         select {
-            case line := <-out:
+            line = <-out => {
                 batch = (line or break) + "\n"
-            case <-ctx.done():
+            }
+            <-ctx.done() => {
                 break
+            }
         }
         // Whatever else is queued by now goes out in the same write.
         loop {
             select {
-                case more := <-out:
+                more = <-out => {
                     batch = batch + (more or break) + "\n"
-                default:
+                }
+                _ => {
                     break
+                }
             }
         }
         conn.write(batch) or break

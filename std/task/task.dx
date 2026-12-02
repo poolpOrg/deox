@@ -211,14 +211,14 @@ pub fn (s: Scope[E]) within(d: time.Duration) {
 // unless node is cancelled or ends first.
 fn follow(node: own Node, ctx: own ctxs.Context, helpers: own sync.WaitGroup) {
     select {
-        case <-ctx.done(): {
+        <-ctx.done() => {
             let reason = match ctx.err() {
                 Some(ctxs.Error.DeadlineExceeded) => 2
                 _ => 1
             }
             discard node.cancel(reason)
         }
-        case <-node.stop(): { }
+        <-node.stop() => {}
     }
     helpers.done()
 }
@@ -275,8 +275,8 @@ pub fn check() -> Result[(), Error] {
 // DeadlineExceeded at the same time.
 fn bridge(node: own Node, ctx: own ctxs.Context) {
     select {
-        case <-node.stop(): if node.reason() != 2 { ctx.cancel() }
-        case <-ctx.done():  { }
+        <-node.stop() => if node.reason() != 2 { ctx.cancel() }
+        <-ctx.done()  => {}
     }
 }
 

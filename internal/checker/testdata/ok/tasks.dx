@@ -42,11 +42,13 @@ fn main() {
     let mut got = 0
     loop {
         select {
-            case v := <-a:
+            v = <-a => {
                 got = v or 0
                 break
-            case <-b:
+            }
+            <-b => {
                 panic("b has nothing")
+            }
         }
     }
     print(f"{got}")

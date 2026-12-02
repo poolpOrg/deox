@@ -125,17 +125,17 @@ unreachable, `panic`, a borrow through a `ref mut` handle (its count
 panics on a conflict), a map index by key, recursion, an unknown
 callee ("Stacks", below), and all that `@noalloc` refuses.
 
-`@noblock` refuses a send, a receive, a `select` without a `default`
+`@noblock` refuses a send, a receive, a `select` without a `_` arm
 arm, `Mutex.lock`, `WaitGroup.wait`, `time.sleep`, the reads and
 writes of files, pipes and terminals (`print` among them), and a
 foreign call that is not declared `@noblock`. A `select` with
-`default` keeps it: it never parks, though it holds each channel's
+`_` arm keeps it: it never parks, though it holds each channel's
 lock for a moment (`dx_chan` holds a `pthread_mutex_t`).
 
 `@realtime` refuses, beyond the three, every count increment and
 decrement on a value of a shareable type, because whether it is
 atomic is decided at run time by the object's shared bit (`dx_inc`,
-`dx_dec` in `deox_core.h`); every lock, a `select` with `default`
+`dx_dec` in `deox_core.h`); every lock, a `select` with a `_` arm
 included; every system call, even one that does not wait; and every
 loop or recursion that nothing bounds ("Bounded time" below). It
 allows explicit atomics (`AtomicInt`, and the orders of
@@ -252,9 +252,9 @@ bound, checked at the instantiation, is what the checker trusts.
 ## Tasks
 
 `spawn` and `chan` allocate, and a send, a receive and a `select`
-without `default` may park, so code that carries an effect talks to
+without a `_` arm may park, so code that carries an effect talks to
 other tasks only through what does not wait: a `select` with
-`default` under `@noblock`, an atomic under `@realtime`. A task's own
+`_` arm under `@noblock`, an atomic under `@realtime`. A task's own
 entry function may carry an effect, and the task then runs under it.
 The scheduler does not preempt (§6.2: "nothing else interrupts a task
 that does not park"), so a `@noblock` function, once entered, runs to
@@ -378,7 +378,7 @@ Each step stands alone, with its own test:
    reads attributes before a method, which the formatter prints back.
    `internal/checker/effects.go` runs after a package's bodies: it
    walks each function for the operations that park (a send, a
-   receive, a `select` without `default`, a `for` over a channel), for
+   receive, a `select` without a `_` arm, a `for` over a channel), for
    its calls, and for the drops of what it owns, then takes the
    greatest fixed point over the package's call graph, so functions
    that call each other keep `@noblock` together; what it infers is in
@@ -520,7 +520,7 @@ Each step stands alone, with its own test:
    it. Count traffic is the `copy()` of a value that holds a count,
    named as moving one ahead of the allocation `@noalloc` names; every
    release is already refused, and the counts of borrows are elided
-   (§2.9). Locks are a `select` with a `default` arm, which keeps
+   (§2.9). Locks are a `select` with a `_` arm, which keeps
    `@noblock` and takes each channel's lock, and every builtin not
    declared `@realtime`, `Mutex`'s among them. System calls are
    builtins too, and none that makes one is declared `@realtime`, so

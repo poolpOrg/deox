@@ -1261,10 +1261,10 @@ fn (c: Client) follow_head(req: own Request, stop: chan ()) -> Result[(Response,
 // Ends ctx when stop receives or closes, and itself when ctx is done.
 fn relay(stop: own chan (), ctx: own context.Context) {
     select {
-        case <-stop:
+        <-stop => {
             ctx.cancel()
-        case <-ctx.done():
-            { }
+        }
+        <-ctx.done() => {}
     }
 }
 
@@ -1593,8 +1593,8 @@ pub fn (w: Watch) reading() -> chan () {
 /// once the connection is over.
 pub fn (w: Watch) nudge() {
     select {
-        case w.wake <- (): { }
-        default:           { }
+        w.wake <- () => {}
+        _            => {}
     }
 }
 
@@ -1677,22 +1677,27 @@ fn reap(incoming: own chan Watch, shutdown: own chan (), tick: time.Duration) {
     let mut timer = if tick > 0 as time.Duration { time.after(tick) } else { chan ()() }
     loop {
         select {
-            case w := <-incoming:
+            w = <-incoming => {
                 watches.push(w or break)
-            case <-shutdown:
+            }
+            <-shutdown => {
                 break
-            case <-timer:
+            }
+            <-timer => {
                 timer = sweep(&watches, tick)
+            }
         }
     }
     // The connections accepted last may still be on their way here;
     // nothing is sent once shutdown has closed.
     loop {
         select {
-            case w := <-incoming:
+            w = <-incoming => {
                 watches.push(w or break)
-            default:
+            }
+            _ => {
                 break
+            }
         }
     }
     for w in watches { w.end(-3) }
@@ -2011,13 +2016,15 @@ fn gone() -> io.Error {
 /// One task receives at a time.
 pub fn (r: Raw) recv(stop: chan ()) -> Result[string, io.Error] {
     select {
-        case got := <-r.incoming:
+        got = <-r.incoming => {
             return match own got {
                 Some(piece) => piece
                 None        => Ok("")
             }
-        case <-stop:
+        }
+        <-stop => {
             return Err(io.Error.Cancelled)
+        }
     }
 }
 
@@ -2031,25 +2038,29 @@ pub fn (r: Raw) send(data: string, stop: chan ()) -> Result[(), io.Error] {
     if r.over.load() != 0 { return Err(gone()) }
     let done = chan Result[(), io.Error](1)
     select {
-        case r.outgoing <- Outgoing{ data: data.copy(), done: done.copy() }:
-            { }
-        case <-r.quit:
+        r.outgoing <- Outgoing{ data: data.copy(), done: done.copy() } => {}
+        <-r.quit => {
             return Err(gone())
-        case <-stop:
+        }
+        <-stop => {
             return Err(io.Error.Cancelled)
+        }
     }
     select {
-        case r.kick <- (): { }
-        default:           { }
+        r.kick <- () => {}
+        _            => {}
     }
     select {
-        case outcome := <-done:
+        outcome = <-done => {
             return outcome or Err(gone())
-        case <-r.quit:
+        }
+        <-r.quit => {
             return Err(gone())
-        case <-stop:
+        }
+        <-stop => {
             r.close()
             return Err(io.Error.Cancelled)
+        }
     }
 }
 
@@ -2060,8 +2071,8 @@ pub fn (r: Raw) close() {
     if !r.over.compare_swap(0, 1) { return }
     close(r.quit)
     select {
-        case r.kick <- (): { }
-        default:           { }
+        r.kick <- () => {}
+        _            => {}
     }
 }
 
@@ -2114,33 +2125,40 @@ fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
         if held.len() > 0 {
             // The reader may be slow; the writers are served meanwhile.
             select {
-                case r.incoming <- Ok(held.copy()):
+                r.incoming <- Ok(held.copy()) => {
                     held = ""
-                case o := <-r.outgoing:
+                }
+                o = <-r.outgoing => {
                     if !r.put(&s, o or break) { break }
-                case <-r.quit:
+                }
+                <-r.quit => {
                     break
+                }
             }
             continue
         }
         if !open {
             // The peer is done sending and may still be listening.
             select {
-                case o := <-r.outgoing:
+                o = <-r.outgoing => {
                     if !r.put(&s, o or break) { break }
-                case <-r.quit:
+                }
+                <-r.quit => {
                     break
+                }
             }
             continue
         }
         let mut sound = true
         loop {
             select {
-                case o := <-r.outgoing:
+                o = <-r.outgoing => {
                     sound = r.put(&s, o or break)
                     if !sound { break }
-                default:
+                }
+                _ => {
                     break
+                }
             }
         }
         if !sound { break }
@@ -2158,8 +2176,8 @@ fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
                 Cancelled => { }
                 _         => {
                     select {
-                        case r.incoming <- Err(e): { }
-                        case <-r.quit:             { }
+                        r.incoming <- Err(e) => {}
+                        <-r.quit             => {}
                     }
                     break
                 }
@@ -2174,8 +2192,8 @@ fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
 // Ends a connection that was taken over when the server stops.
 fn relay_stop(stop: own chan (), r: own Raw) {
     select {
-        case <-stop:   r.close()
-        case <-r.quit: { }
+        <-stop   => r.close()
+        <-r.quit => {}
     }
 }
 
@@ -2245,10 +2263,12 @@ pub fn (t: Taking) wait() -> Option[Raw] {
 /// wait, given up with None once stop receives or closes.
 pub fn (t: Taking) wait_until(stop: chan ()) -> Option[Raw] {
     select {
-        case got := <-t.ch:
+        got = <-t.ch => {
             return got
-        case <-stop:
+        }
+        <-stop => {
             return None
+        }
     }
 }
 

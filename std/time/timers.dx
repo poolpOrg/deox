@@ -68,8 +68,8 @@ fn run_ticker(d: Duration, out: own chan (), stop_ch: own chan ()) {
     loop {
         if !sleep_or(d, stop_ch) { return }
         select {
-            case out <- (): { }
-            default:        { }
+            out <- () => {}
+            _         => {}
         }
     }
 }

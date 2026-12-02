@@ -161,10 +161,12 @@ fn (e: Echo) handle(req: Request) -> Response {
     let mut n = 0
     loop {
         select {
-            case v := <-hits:
+            v = <-hits => {
                 n += v or 0
-            default:
+            }
+            _ => {
                 break
+            }
         }
     }
     // Every request above, with the redirect hops and the loop's 11 tries.
@@ -281,10 +283,12 @@ fn drain(hits: chan int) -> int {
     let mut n = 0
     loop {
         select {
-            case v := <-hits:
+            v = <-hits => {
                 n += v or 0
-            default:
+            }
+            _ => {
                 break
+            }
         }
     }
     return n

@@ -9,7 +9,7 @@ endif
 syn case match
 
 " Reserved words.
-syn keyword deoxConditional if else match select case
+syn keyword deoxConditional if else match select
 syn keyword deoxRepeat for while loop
 syn keyword deoxStatement return break continue onexit onerror spawn discard
 syn keyword deoxOperatorWord or as
@@ -28,7 +28,6 @@ syn match deoxDeclaration "^\s*\zsimport\ze\s\+\%(\h\w*\s\+\)\?\""
 syn match deoxContextual "\%(\<for\>\%(\%(\<in\>\)\@!.\)\{-}\)\@<=\<in\>"
 syn match deoxContextual "^\s*\zslink\ze\s\+\""
 syn match deoxContextual "->\s*\zsborrow\>"
-syn match deoxContextual "^\s*\zsdefault\ze\s*:"
 syn match deoxContextual "\<where\ze\s\+\u[A-Za-z0-9_.]*\s*\%(:\|==\)"
 syn match deoxContextual "\%([A-Za-z0-9_\])]\s\+\)\@<=from\ze\s\+\h\w*\s*\%({\|$\|where\>\)"
 

@@ -378,14 +378,6 @@
           }
         },
         {
-          "match": "^\\s*(default)(?=\\s*:)",
-          "captures": {
-            "1": {
-              "name": "keyword.control.default.deox"
-            }
-          }
-        },
-        {
           "match": "\\b(where)(?=\\s+[A-Z][A-Za-z0-9_.]*\\s*(?::|==))",
           "captures": {
             "1": {
@@ -407,7 +399,7 @@
       "patterns": [
         {
           "name": "keyword.control.deox",
-          "match": "\\b(?:if|else|for|while|loop|match|return|break|continue|select|case|onexit|onerror|spawn|or|discard)\\b"
+          "match": "\\b(?:if|else|for|while|loop|match|return|break|continue|select|onexit|onerror|spawn|or|discard)\\b"
         },
         {
           "name": "storage.type.deox",

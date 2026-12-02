@@ -89,8 +89,8 @@ fn main() -> Result[(), Error] {
         return Ok
     }
     select {
-        case said := <-done: print(said or "nothing")
-        default:             print("server still up")
+        said = <-done => print(said or "nothing")
+        _             => print("server still up")
     }
     while let Some(c) = held.pop() { c.close() }
     time.sleep(100 * time.millisecond)

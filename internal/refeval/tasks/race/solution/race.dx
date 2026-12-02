@@ -11,7 +11,7 @@ pub fn first_done(delays_ms: List[int], timeout_ms: int) -> Option[size] {
         }
     }
     select {
-        case v := <-done: return v
-        case <-time.after(time.milliseconds(timeout_ms)): return None
+        v = <-done => return v
+        <-time.after(time.milliseconds(timeout_ms)) => return None
     }
 }

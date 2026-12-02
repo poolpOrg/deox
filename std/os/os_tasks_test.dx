@@ -58,8 +58,8 @@ import "strings"
             }
             reads += 1
             select {
-                case <-enough: raced = true
-                default:       { }
+                <-enough => raced = true
+                _        => {}
             }
         }
         report <- bad
@@ -72,8 +72,8 @@ import "strings"
         writes += 1
         if writes == 4 { close(rewritten) }
         select {
-            case v := <-seen: bad = v or 200
-            default:          pause_ns(200000)
+            v = <-seen => bad = v or 200
+            _          => pause_ns(200000)
         }
     }
     assert(bad == 0 && writes > 1, f"a reader saw a file that was missing or not whole, {bad} times in {writes} writes")

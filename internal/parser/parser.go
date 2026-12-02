@@ -1380,53 +1380,51 @@ func (p *Parser) parseWith() *ast.WithStmt {
 	return s
 }
 
-// atDefault reports whether the parser is at the `default:` of a select.
-// Where a case may start, the word followed by a colon is that and not
-// a loop label.
-func (p *Parser) atDefault() bool {
-	return p.isWord("default") && p.peek(1).Kind == token.COLON
-}
-
+// parseSelect parses `select { arms }`, whose arms are written as a
+// match's: `<-ch => body`, `pat = <-ch => body`, `ch <- v => body`,
+// and `_ => body`, taken when no other arm is ready. A body is a block
+// or one statement, and arms are ended by a line break or a comma.
 func (p *Parser) parseSelect() *ast.SelectStmt {
 	s := &ast.SelectStmt{At: p.expect(token.SELECT)}
 	p.expect(token.LBRACE)
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
 		c := &ast.SelectCase{At: p.tok.Pos}
-		if p.atDefault() {
+		switch {
+		case p.is(token.IDENT) && p.tok.Lit == "_" && p.peek(1).Kind == token.FATARROW:
 			p.next()
 			c.Default = true
-		} else {
-			p.expect(token.CASE)
-			// Forms: `v := <-ch`, `<-ch`, `ch <- v`.
-			if p.is(token.LARROW) {
-				p.next()
-				c.Recv = p.parseExpr()
-			} else if p.is(token.IDENT) && p.peek(1).Kind == token.DEFINE {
-				c.Bind = &ast.BindPat{At: p.tok.Pos, Name: p.tok.Lit}
-				p.next()
-				p.next()
-				p.expect(token.LARROW)
-				c.Recv = p.parseExpr()
-			} else if p.is(token.LPAREN) {
-				c.Bind = p.parsePattern()
-				p.expect(token.DEFINE)
-				p.expect(token.LARROW)
-				c.Recv = p.parseExpr()
-			} else {
-				ch := p.parseExpr()
-				at := p.expect(token.LARROW)
-				c.Send = &ast.SendStmt{At: at, Chan: ch, Value: p.parseExpr()}
-			}
+		case p.is(token.LARROW):
+			p.next()
+			c.Recv = p.parseExpr()
+		case p.is(token.IDENT) && p.peek(1).Kind == token.ASSIGN:
+			c.Bind = &ast.BindPat{At: p.tok.Pos, Name: p.tok.Lit}
+			p.next()
+			p.next()
+			p.expect(token.LARROW)
+			c.Recv = p.parseExpr()
+		case p.is(token.LPAREN):
+			c.Bind = p.parsePattern()
+			p.expect(token.ASSIGN)
+			p.expect(token.LARROW)
+			c.Recv = p.parseExpr()
+		default:
+			ch := p.parseExpr()
+			at := p.expect(token.LARROW)
+			c.Send = &ast.SendStmt{At: at, Chan: ch, Value: p.parseExpr()}
 		}
-		p.expect(token.COLON)
-		p.skipNewlines()
-		for !p.is(token.CASE) && !p.atDefault() && !p.is(token.RBRACE) && !p.is(token.EOF) {
-			c.Body = append(c.Body, p.parseStmt())
-			p.endStmt()
-			p.skipNewlines()
+		p.expect(token.FATARROW)
+		if p.is(token.LBRACE) {
+			b := p.parseBlock()
+			c.Body, c.End = b.Stmts, b.End
+		} else {
+			c.Body = []ast.Stmt{p.parseStmt()}
 		}
 		s.Cases = append(s.Cases, c)
+		if !p.got(token.COMMA) {
+			p.endStmt()
+		}
+		p.skipNewlines()
 	}
 	s.End = p.expect(token.RBRACE)
 	return s

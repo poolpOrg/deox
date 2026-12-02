@@ -34,11 +34,13 @@ enum Out {
 // The connection's task is in a read: the nudge ends it.
 fn tell(results: chan Out, gone: chan (), w: http.Watch, out: own Out) -> bool {
     select {
-        case results <- out:
+        results <- out => {
             w.nudge()
             return true
-        case <-gone:
+        }
+        <-gone => {
             return false
+        }
     }
 }
 
@@ -140,10 +142,12 @@ fn reply(resp: own http.Response, id: u32, results: own chan Out, gone: own chan
     if !tell(results, gone, w, Head(id: id, resp: resp.copy(), more: more.copy(), over: over)) { return }
     loop {
         select {
-            case go := <-more:
+            go = <-more => {
                 if go == None { return }
-            case <-gone:
+            }
+            <-gone => {
                 return
+            }
         }
         let piece = match resp.produce(stop) {
             Ok(got) => got
@@ -178,10 +182,10 @@ fn (f: Feeding) stop() {
 // over, or the producer's task has returned, whichever is first.
 fn stop_when(server: own chan (), over: own chan (), gone: own chan (), returned: own chan (), stop: own chan ()) {
     select {
-        case <-server:   { }
-        case <-over:     { }
-        case <-gone:     { }
-        case <-returned: { }
+        <-server   => {}
+        <-over     => {}
+        <-gone     => {}
+        <-returned => {}
     }
     close(stop)
 }
@@ -214,10 +218,12 @@ let wind_down_tick: time.Duration = 50 * time.millisecond
 fn wind_down(w: own http.Watch, gone: own chan ()) {
     loop {
         select {
-            case <-gone:
+            <-gone => {
                 return
-            case <-time.after(wind_down_tick):
+            }
+            <-time.after(wind_down_tick) => {
                 w.nudge()
+            }
         }
     }
 }
@@ -279,7 +285,7 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
         if !winding_down && !w.arm(0 as time.Duration) { winding_down = true }
         loop {
             select {
-                case r := <-results:
+                r = <-results => {
                     match own (r or break) {
                         Whole(id, resp)            => {
                             running -= 1
@@ -300,8 +306,10 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
                             }
                         }
                     }
-                default:
+                }
+                _ => {
                     break
+                }
             }
         }
         // A stream that is over tells its handler, by its body's
@@ -320,8 +328,8 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
             if feeds.contains(id) {
                 let more = feeds[id].more.copy()
                 select {
-                    case more <- (): { }
-                    default:         { }
+                    more <- () => {}
+                    _          => {}
                 }
             }
         }
