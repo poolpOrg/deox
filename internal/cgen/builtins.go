@@ -598,6 +598,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return self.p != NULL ? (dx_int)dx_scope_deadline(self.p) : 0;"
 	case "task.Node.shorten", "context.Node.shorten":
 		body = "if (self.p != NULL) dx_scope_shorten(self.p, (int64_t)p_at_ns);"
+	case "task.Node.holds_current":
+		body = "return self.p != NULL && dx_scope_holds_current(self.p);"
 	case "task.Node.end", "context.Node.end":
 		body = "if (self.p != NULL) dx_scope_end(self.p);"
 	case "task.Node.stop", "context.Node.stop":
@@ -936,6 +938,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_sleep_ns(p_ns);"
 	case "time..sleep_or_ns":
 		body = "return dx_sleep_or(p_ns, p_stop);"
+	case "time..timer_start":
+		body = "return (uint64_t)(uintptr_t)dx_timer_chan_start(p_ns, p_period, p_ch, p_owned);"
+	case "time..timer_stop":
+		body = "dx_timer_chan_stop((void *)(uintptr_t)p_t, p_release);"
 	case "strings..fields":
 		body = fmt.Sprintf("return (%s){ dx_str_copy(p_s), 0 };", g.cType(sig.Result))
 	case "strings.Fields.count":

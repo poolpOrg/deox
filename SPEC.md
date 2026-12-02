@@ -1985,9 +1985,8 @@ state machines (Rust async) are explicitly rejected.
 **A task scope gives tasks a lexical lifetime** (std/task,
 docs/scopes.md). A `task.Scope[E]` is bound by `with`, and the tasks
 started through it are its children; `task.scope()` is a
-`Scope[Error]`. **Every task is started in a scope**: there is no
-detached task, and no `spawn`. A program that serves forever starts its
-tasks in a scope `main` holds open. `s.start(f)` runs the closure `f`, a `fn() -> Result[T, E]`, as a task and
+`Scope[Error]`. **Every task is started in a scope or a group**:
+there is no detached task, and no `spawn`. `s.start(f)` runs the closure `f`, a `fn() -> Result[T, E]`, as a task and
 returns a `task.Handle[T]`. A child cannot outlive its scope, nor its
 scope the `with`, so the closure **borrows** what is declared before
 the `with`. A capture of a variable declared before it is a borrow,
@@ -2073,6 +2072,34 @@ lanes of `crypto/argon2` are a scope's tasks, `http`'s `serve` runs
 each connection as a task of a scope and returns once they have
 ended, and `std/context`'s tree is the runtime's tree of scopes, so
 `with_cancel` starts no task.
+
+**A task group gives tasks the lifetime of a value** (std/task). A
+`task.Group` is a resource made by `task.group()` and held by `let`
+or in a field, where a scope is held by `with`: a server keeps one for
+its connections, a client one for the task that reads its connection.
+`g.start(f)` runs the closure `f`, a `fn()`, as a task of the group;
+the closure captures by move, may move what it captured, and what it
+captures must be shareable (§6.3), since the task outlives the call.
+`g.wait()` parks until every task started so far has ended, and
+`g.cancel()` cancels them without waiting. Copies of a `Group` are one
+group, and when the last is dropped its tasks are cancelled and joined:
+nothing a group starts outlives what owns it. When the last copy is
+dropped by one of the group's own tasks, the others are cancelled and
+that task does not wait for itself. A group is a child of the scope it
+is made in, so cancelling that scope cancels the group's tasks too. A
+group's task returns nothing: what it has to say goes on a channel or
+into what owns the group.
+
+Timers have no task behind them. `time.after(d)`, `time.timer(d)` and
+`time.tick(d)` hand back a channel the runtime sends a unit on when
+the time comes, from its timer heap, so a timeout that nobody listens
+to costs a few words until it fires, not a stack. A `Timer` and a
+`Ticker` are resources: `stop()` calls them off, and dropping them
+does too.
+
+Implementation status: in, but for the standard library's servers,
+clients and processes, which still start tasks with `spawn` until
+#608 step 4b moves them onto groups; `spawn` itself goes in step 4c.
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that

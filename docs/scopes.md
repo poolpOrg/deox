@@ -99,6 +99,40 @@ error lifts into. A scope with a typed error is written
 `task.Scope[FetchError].new()`, a function on a generic type as in
 SYNTAX.md §6.
 
+### Groups: tasks a value owns
+
+A scope ends at a brace, and some tasks must not: a server's
+connection outlives the call that accepted it, a client's reader the
+call that dialed. Those belong to a **task group**, a `task.Group`
+held by `let` or in a field of what owns them:
+
+```dx fragment
+struct Server {
+    conns: task.Group
+}
+
+fn (s: Server) accept_one(conn: own Conn) {
+    s.conns.start(fn() { serve(conn) })
+}
+```
+
+- `g.start(f)` runs `f`, a `fn()`, as a task of the group. The closure
+  captures by move, as a spawned one did, and what it captures must be
+  shareable: the task outlives the call.
+- `g.wait()` parks until the tasks started so far have ended, without
+  cancelling them; `g.cancel()` cancels them without waiting.
+- Copies of a group are one group. When the last is dropped its tasks
+  are cancelled and joined, so nothing a group starts outlives what
+  owns it. The last copy dropped by one of the group's own tasks
+  cancels the others and does not wait for itself.
+- A group is a child of the scope it is made in: cancelling the scope
+  cancels the group's tasks.
+
+There is no detached task: every task belongs to a scope or a group
+(#608). The timers of `std/time` need neither: `time.after`,
+`time.timer` and `time.tick` are sent on by the runtime's timer heap,
+with no task behind them.
+
 ### `with`, not a keyword
 
 A keyword (`scope s { ... }`) was weighed: the block could be a value,

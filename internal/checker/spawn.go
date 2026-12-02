@@ -54,6 +54,14 @@ func isTaskSpawn(fn *types.Func) bool {
 	return fn != nil && fn.Pkg != nil && fn.Pkg.Path == "task" && fn.Recv != nil && fn.Recv.Obj.Name() == "Scope" && fn.Name() == "start"
 }
 
+// isGroupStart reports whether fn is std/task's Group.start, whose
+// argument is the body of a task the group outlives the call by: a
+// closure there captures by move, may move what it captured, and what
+// it captures must be shareable.
+func isGroupStart(fn *types.Func) bool {
+	return fn != nil && fn.Pkg != nil && fn.Pkg.Path == "task" && fn.Recv != nil && fn.Recv.Obj.Name() == "Group" && fn.Name() == "start"
+}
+
 // isTaskLaunch reports whether fn is std/task's launch, which runs its
 // closure as a new task: what the closure captures crosses to it.
 func isTaskLaunch(fn *types.Func) bool {
