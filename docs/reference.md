@@ -196,7 +196,7 @@ The rules the program above follows:
   suffix: its type comes from where it stands. SPEC §4.2.
 
 The keywords are `fn let mut pub if else for while loop match return
-break continue spawn select chan onexit onerror unsafe asm extern
+break continue select chan onexit onerror unsafe asm extern
 own ref weak discard or true false nil`, and `var` is reserved. These are
 keywords only where a declaration or clause expects them, and names
 elsewhere: `type struct enum interface import unit with from in link
@@ -488,8 +488,9 @@ deferred: runs at the end of the block
   a trace.
   `assert(cond, "why")` panics when the condition is false.
 - `onexit f()` runs at the end of the block; `onerror` only when it
-  leaves through an error. `with x = open()? { ... }` drops `x` at the
-  brace and forbids moving it out.
+  leaves through an error. A value with a destructor, a file, is
+  dropped when its block ends: `let f = os.open(p)?` closes `f` there.
+  `with` binds a task scope or an arena, whose region nothing leaves.
 
 ## 5. Concurrency
 

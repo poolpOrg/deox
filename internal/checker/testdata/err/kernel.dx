@@ -126,9 +126,6 @@ fn helper_allocates(n: size) -> size {
 @kernel fn closure(i: size) {
     let f = fn(x: size) -> size { return x }                   // ERROR "a kernel makes no closure"
 }
-@kernel fn spawns(i: size) {
-    spawn var_free(i)                                          // ERROR "a kernel cannot spawn a task"
-}
 @kernel fn defers(i: size) {
     onexit var_free(i)                                          // ERROR "a kernel has no onexit or onerror"
 }

@@ -67,7 +67,7 @@ func TestStdSortsForNone(t *testing.T) {
 }
 
 // TestNoneRefusesTasks checks what needs the scheduler under none: a
-// spawn, a channel made, a send, a receive and a select are errors, a
+// channel made, a send, a receive and a select are errors, a
 // channel type alone is not, and on a system they are all fine.
 func TestNoneRefusesTasks(t *testing.T) {
 	src := []byte(`fn work(c: own chan int) {
@@ -76,7 +76,7 @@ func TestNoneRefusesTasks(t *testing.T) {
 
 fn main() {
     let c = chan int(1)
-    spawn work(c.copy())
+    work(c.copy())
     let n = <-c or 0
     select {
         v = <-c => { discard v }
@@ -85,7 +85,7 @@ fn main() {
 }
 `)
 	_, errs := Check(Config{StdRoot: stdRoot, Target: target.Target{OS: "none", Arch: "amd64"}}, "m.dx", src)
-	want := map[int]string{2: "a send needs tasks", 6: "a channel needs tasks", 7: "spawn needs tasks", 8: "a receive needs tasks", 9: "select needs tasks"}
+	want := map[int]string{2: "a send needs tasks", 6: "a channel needs tasks", 8: "a receive needs tasks", 9: "select needs tasks"}
 	for _, e := range errs {
 		if w, ok := want[e.Pos.Line]; ok && strings.Contains(e.Msg, w) {
 			delete(want, e.Pos.Line)

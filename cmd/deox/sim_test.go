@@ -550,9 +550,7 @@ fn main() {
 			"task dump: 2 tasks, 1 worker\n",
 			"\ntask 1 (main) [chan receive on 0x",
 			"]:\n  at main.main\n",
-			// A receive in a task of a group is a select on the
-			// channel, which the group's cancellation ends.
-			"\ntask 2 [select on 1 channel operation]:\n  at main.wait_on\n",
+			"\ntask 2 [chan receive on 0x",
 			"panic: every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=12)\n",
 		}},
 		{"clock loop", `import "time"

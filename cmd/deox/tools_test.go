@@ -28,7 +28,6 @@ fn main() {
     a += b + c
     bump(c)
     let xs: List[int] = []
-    spawn fn() { }()
     let s = strings.trim("  x  ", " ")
     print(f"{a} {xs.len()} {s}")
 }
@@ -45,7 +44,6 @@ fn main() {
     a += b + c
     bump(&c)
     let xs: List[int] = List[int]()
-    spawn fn() { }
     let s = strings.trim("  x  ", " ")
     print(f"{a} {xs.len()} {s}")
 }
@@ -56,7 +54,6 @@ main.dx:8: Write let mut for mut
 main.dx:9: Declare c with let mut
 main.dx:12: Pass it as a mutable borrow: add &
 main.dx:13: Write List[int]()
-main.dx:14: Spawn the closure: remove the ()
 `
 	path := filepath.Join(dir, "main.dx")
 	if err := os.WriteFile(path, []byte(before), 0o644); err != nil {

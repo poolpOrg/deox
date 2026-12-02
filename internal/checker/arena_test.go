@@ -16,6 +16,7 @@ import (
 // what no arena makes.
 func TestArenas(t *testing.T) {
 	arenaErrors(t, `import "arena"
+import "task"
 
 @arena struct Node {
     value: int
@@ -44,22 +45,23 @@ fn main() {
     let same = a.make(Node{ value: 2, next: Some(n) })
     discard global(same)
     discard Node{ value: 1, next: None }
-    spawn fn() { print(f"{n.value}") }
+    let g = task.group()
+    g.start(fn() { print(f"{n.value}") })
     a.reset()
     print(f"{n.value}")
     let wrong: borrow int = 3
 }
 `, map[int]string{
-		8:  "field slice of the @arena struct Holder is []u8; an @arena struct holds what an arena made as borrow T",
-		11: "field n is borrow Node, a borrow of what an arena made; only an @arena struct",
-		14: "escape returns a borrow but has no borrowed parameter to borrow from",
-		18: "borrow Node holds a borrow of what an arena made and cannot be kept in a channel",
-		19: "borrow Node holds a borrow of what an arena made and cannot be kept in a generic type",
-		22: "this Node holds a borrow of b, and make puts it in another arena",
-		29: "Node is an @arena struct, which an arena makes",
-		30: "closure captures n, a borrow of what an arena made, but the closure outlives this scope",
-		31: "cannot call reset on a while",
-		33: "borrow int names what an arena made, and int is not an @arena struct",
+		9:  "field slice of the @arena struct Holder is []u8; an @arena struct holds what an arena made as borrow T",
+		12: "field n is borrow Node, a borrow of what an arena made; only an @arena struct",
+		15: "escape returns a borrow but has no borrowed parameter to borrow from",
+		19: "borrow Node holds a borrow of what an arena made and cannot be kept in a channel",
+		20: "borrow Node holds a borrow of what an arena made and cannot be kept in a generic type",
+		23: "this Node holds a borrow of b, and make puts it in another arena",
+		30: "Node is an @arena struct, which an arena makes",
+		32: "closure captures n, a borrow of what an arena made, but the closure outlives this scope",
+		33: "cannot call reset on a while",
+		35: "borrow int names what an arena made, and int is not an @arena struct",
 	})
 }
 

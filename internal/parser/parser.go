@@ -1271,9 +1271,6 @@ func (p *Parser) parseStmt() ast.Stmt {
 	case token.DISCARD:
 		p.next()
 		return &ast.DiscardStmt{At: pos, X: p.parseExpr()}
-	case token.SPAWN:
-		p.next()
-		return &ast.SpawnStmt{At: pos, Call: p.parseExpr()}
 	case token.UNSAFE:
 		p.next()
 		return &ast.UnsafeStmt{At: pos, Body: p.parseBlock()}

@@ -63,7 +63,8 @@ fn main() -> Result[(), Error] {
     let p = pick(built, "z", 1)
     print(f"{n1} {n2} {n3} {n4} {fl} {p}")
 
-    with f = os.open("a")? {
+    {
+        let f = os.open("a")?
         let text = f.read_all()?
         print(text)
     }

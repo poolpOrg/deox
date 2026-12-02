@@ -739,7 +739,7 @@ func unconditional(s any, visit func(*ast.IndexExpr)) {
 		case *ast.OrExpr:
 			unconditional(n.X, visit)
 			return false
-		case *ast.LoopStmt, *ast.FuncLit, *ast.ExitStmt, *ast.SelectStmt, *ast.SpawnStmt:
+		case *ast.LoopStmt, *ast.FuncLit, *ast.ExitStmt, *ast.SelectStmt:
 			return false
 		}
 		return true
