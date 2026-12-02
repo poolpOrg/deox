@@ -464,9 +464,19 @@ func (g *Gen) emitCleanups(from int) {
 }
 
 func (g *Gen) tmp(prefix string) string {
-	g.tmpN++
-	return fmt.Sprintf("%s%d", prefix, g.tmpN)
+	for {
+		g.tmpN++
+		name := fmt.Sprintf("%s%d", prefix, g.tmpN)
+		if !cPredefined[name] {
+			return name
+		}
+	}
 }
+
+// cPredefined are the names a prefix and a count can spell that a C
+// compiler defines as macros for some target: i386 is 1 on 32-bit x86,
+// where a loop index named so does not compile.
+var cPredefined = map[string]bool{"i386": true, "i486": true, "i586": true, "i686": true}
 
 // newLocal declares a C local for a deoxlang variable. Owned locals
 // and locals a defer mentions go in the frame.
