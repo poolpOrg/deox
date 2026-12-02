@@ -664,10 +664,14 @@ pub fn listen(addr: string, config: tls.Config) -> Result[tls.Listener, Error] {
 /// handler, under these limits and timeouts. A temporary failure is
 /// logged as a warning and waited out, as http's serve does. When
 /// accept fails otherwise, as it does once the listener's stop channel
-/// fires, every connection's next wait ends too.
+/// fires, every connection's next wait ends too. The connections are
+/// tasks of a group (std/task) that they hold themselves: serve returns
+/// while they wind down, and cancelling the scope serve is called in
+/// cancels them.
 pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -> Result[(), Error] {
     let keeper = s.http.keeper()
     let mut pause = 0 as time.Duration
+    let conns = task.group()
     loop {
         let conn = match l.accept() {
             Ok(c)  => c
@@ -683,7 +687,17 @@ pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.List
             }
         }
         pause = 0 as time.Duration
-        spawn connection(conn, h.copy(), s.copy(), keeper.watch())
+        // The task's closure cannot move what it captured out, so the
+        // connection is handed over in a slot it is taken from.
+        let mut slot = Some(conn)
+        let handler = h.copy()
+        let settings = s.copy()
+        let watch = keeper.watch()
+        let group = conns.copy()
+        conns.start(fn() {
+            if group.is_cancelled() { return }
+            if let Some(c) = slot.take() { connection(c, handler.copy(), settings.copy(), watch.copy()) }
+        })
     }
 }
 

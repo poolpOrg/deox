@@ -8,6 +8,7 @@ import "io"
 import "net/http"
 import "net/quic"
 import "sync"
+import "task"
 import "time"
 
 // What the peer's control stream said, for the side that sends: the
@@ -19,10 +20,14 @@ struct Peer {
     q: Qpack
     // Closed when the connection's streams are over.
     done: chan ()
+    // The tasks that write this side's QPACK streams and read the
+    // peer's unidirectional streams. Those that read hold copies of the
+    // Peer, so the group lasts as long as the connection's streams.
+    tasks: task.Group
 }
 
 fn peer(lim: Limits) -> Peer {
-    return Peer{ max_field_section: sync.atomic(0), goaway: sync.atomic(-1), q: qpack(lim), done: chan ()(1) }
+    return Peer{ max_field_section: sync.atomic(0), goaway: sync.atomic(-1), q: qpack(lim), done: chan ()(1), tasks: task.group() }
 }
 
 // A connection's QPACK (RFC 9204): the decoder of what the peer's
@@ -115,8 +120,7 @@ fn (q: Qpack) decode(c: quic.Conn, stream_id: u64, block: string, max: size) -> 
 
 // Writes what comes on ch to one of this side's QPACK streams, until
 // the connection's streams are over.
-fn qpack_writer(s: own quic.SendStream, ch: own chan string, done: own chan ()) {
-    let mut st = s
+fn qpack_writer(st: mut quic.SendStream, ch: chan string, done: chan ()) {
     loop {
         select {
             d = <-ch => {
@@ -161,20 +165,27 @@ fn start(c: quic.Conn, lim: Limits, is_server: bool, p: Peer) -> Result[(), quic
             Ok(_)  => { }
             Err(_) => return Err(c.closure() or quic.ConnError.Cancelled)
         }
-        spawn qpack_writer(enc, p.q.enc_out.copy(), p.done.copy())
-        spawn qpack_writer(dec, p.q.dec_out.copy(), p.done.copy())
+        let enc_out = p.q.enc_out.copy()
+        let enc_done = p.done.copy()
+        p.tasks.start(fn() { qpack_writer(&enc, enc_out, enc_done) })
+        let dec_out = p.q.dec_out.copy()
+        let dec_done = p.done.copy()
+        p.tasks.start(fn() { qpack_writer(&dec, dec_out, dec_done) })
     }
-    spawn uni_streams(c.copy(), ctl, is_server, p.copy())
+    let conn = c.copy()
+    let mine = p.copy()
+    p.tasks.start(fn() { uni_streams(conn, &ctl, is_server, mine) })
     return Ok(())
 }
 
-fn uni_streams(c: own quic.Conn, ctl: own quic.SendStream, is_server: bool, p: own Peer) {
+// ctl is this side's control stream, which the task holds open until
+// it ends.
+fn uni_streams(c: quic.Conn, ctl: mut quic.SendStream, is_server: bool, p: Peer) {
     let mut seen = List[u64]()
     loop {
         let s = match c.accept_uni() {
             Ok(s)  => s
             Err(_) => {
-                discard ctl
                 close(p.done)
                 return
             }
@@ -195,11 +206,17 @@ fn uni_streams(c: own quic.Conn, ctl: own quic.SendStream, is_server: bool, p: o
             seen.push(kind)
         }
         if kind == stream_control {
-            spawn control_stream(c.copy(), f, is_server, p.copy())
+            let conn = c.copy()
+            let mine = p.copy()
+            p.tasks.start(fn() { control_stream(conn, &f, is_server, mine) })
         } else if kind == stream_qpack_encoder {
-            spawn qpack_stream(c.copy(), f, true, p.q.copy())
+            let conn = c.copy()
+            let q = p.q.copy()
+            p.tasks.start(fn() { qpack_stream(conn, &f, true, q) })
         } else if kind == stream_qpack_decoder {
-            spawn qpack_stream(c.copy(), f, false, p.q.copy())
+            let conn = c.copy()
+            let q = p.q.copy()
+            p.tasks.start(fn() { qpack_stream(conn, &f, false, q) })
         } else if kind == stream_push {
             // A client does not push, and this client asks for no pushes:
             // it sends no MAX_PUSH_ID (§4.6).
@@ -218,8 +235,7 @@ fn uni_streams(c: own quic.Conn, ctl: own quic.SendStream, is_server: bool, p: o
 
 // The peer's control stream: SETTINGS first, then GOAWAY and what this
 // side does not use; its end ends the connection (§6.2.1).
-fn control_stream(c: own quic.Conn, f: own Frames[quic.RecvStream], is_server: bool, p: own Peer) {
-    let mut fr = f
+fn control_stream(c: quic.Conn, fr: mut Frames[quic.RecvStream], is_server: bool, p: Peer) {
     let mut first = true
     loop {
         let next = match fr.next(65536) {
@@ -295,8 +311,7 @@ fn control_stream(c: own quic.Conn, f: own Frames[quic.RecvStream], is_server: b
 // into the table this side decodes with, which lets blocked sections
 // go and is acknowledged; and what its decoder acknowledged of this
 // side's insertions (RFC 9204 §4.2).
-fn qpack_stream(c: own quic.Conn, f: own Frames[quic.RecvStream], encoder: bool, q: own Qpack) {
-    let mut fr = f
+fn qpack_stream(c: quic.Conn, fr: mut Frames[quic.RecvStream], encoder: bool, q: Qpack) {
     let code = if encoder { qpack_encoder_stream_error } else { qpack_decoder_stream_error }
     let mut held = fr.buf.copy()
     loop {
