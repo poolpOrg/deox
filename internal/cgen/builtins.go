@@ -598,6 +598,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return self.p != NULL ? (dx_int)dx_scope_deadline(self.p) : 0;"
 	case "task.Node.shorten", "context.Node.shorten":
 		body = "if (self.p != NULL) dx_scope_shorten(self.p, (int64_t)p_at_ns);"
+	case "task.Node.expire_at", "context.Node.expire_at":
+		body = "if (self.p != NULL) dx_scope_expire_at(self.p, (int64_t)p_at_ns);"
 	case "task.Node.holds_current":
 		body = "return self.p != NULL && dx_scope_holds_current(self.p);"
 	case "task.Node.end", "context.Node.end":

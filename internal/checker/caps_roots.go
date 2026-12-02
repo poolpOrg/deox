@@ -319,7 +319,7 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"context": {
 		// A context's node in the runtime's tree, as a task scope's.
-		0: `Node.cancel Node.reason Node.stop child root`,
+		0: `Node.cancel Node.expire_at Node.reason Node.stop child root`,
 	},
 	"sync": {
 		0: `AtomicInt.cell Mutex.get Mutex.lock Mutex.swap WaitGroup.add
@@ -327,7 +327,7 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"task": {
 		// Starting a task in a scope is free, as spawn is.
-		0: `Node.cancel Node.deadline Node.end Node.holds_current Node.reason
+		0: `Node.cancel Node.deadline Node.end Node.expire_at Node.holds_current Node.reason
 			Node.shorten Node.stop cancelled cell current done in_scope launch lift node`,
 	},
 	"time": {

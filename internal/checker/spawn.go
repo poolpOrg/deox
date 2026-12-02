@@ -55,9 +55,9 @@ func isTaskSpawn(fn *types.Func) bool {
 }
 
 // isGroupStart reports whether fn is std/task's Group.start, whose
-// argument is the body of a task the group outlives the call by: a
-// closure there captures by move, may move what it captured, and what
-// it captures must be shareable.
+// argument is the body of a task that outlives the call: a closure
+// there captures by move, what it captures must be shareable, and, as
+// a scope's task, it moves none of its captures out.
 func isGroupStart(fn *types.Func) bool {
 	return fn != nil && fn.Pkg != nil && fn.Pkg.Path == "task" && fn.Recv != nil && fn.Recv.Obj.Name() == "Group" && fn.Name() == "start"
 }

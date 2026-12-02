@@ -87,6 +87,9 @@ struct Node { }
 @builtin fn (n: Node) end()
 // stop is the channel closed when the node is cancelled or ends.
 @builtin fn (n: Node) stop() -> chan ()
+// expire_at cancels the node as DeadlineExceeded once the Unix time
+// at_ns has passed, from the runtime's timers, with no task.
+@builtin fn (n: Node) expire_at(at_ns: int)
 // holds_current says whether the current task runs in the node or in a
 // node below it.
 @builtin fn (n: Node) holds_current() -> bool
@@ -193,21 +196,14 @@ pub fn (s: Scope[E]) is_cancelled() -> bool {
     return s.sh.node.reason() != 0
 }
 
-// expire cancels node with DeadlineExceeded after d, unless it is
-// cancelled or ends first.
-fn expire(node: own Node, d: time.Duration) {
-    if time.sleep_or(d, node.stop()) { discard node.cancel(2) }
-}
-
 /// Gives the scope a deadline d from now: when it passes, the scope and
 /// the scopes made in its tasks are cancelled with DeadlineExceeded. A
 /// deadline the scope has already, of its own or inherited, that is
-/// earlier stands.
+/// earlier stands. The runtime's timers cancel it; no task waits for it.
 pub fn (s: Scope[E]) within(d: time.Duration) {
-    s.sh.node.shorten(time.unix_nanos() + d as int)
-    let node = s.sh.node.copy()
-    s.sh.helpers.add(1)
-    launch(s.sh.helpers, s.sh.node, fn() { expire(node.copy(), d) })
+    let at = time.unix_nanos() + d as int
+    s.sh.node.shorten(at)
+    s.sh.node.expire_at(at)
 }
 
 // follow cancels node when ctx is done, for the reason ctx gives,
@@ -262,7 +258,9 @@ fn (s: own Scope[E]) drop() {
 /// A Group is made a child of the scope it is made in, so cancelling
 /// that scope cancels the group's tasks too. A task started in a group
 /// returns nothing: what it has to say goes on a channel or in a
-/// field of the value that owns the group. Copies of a Group are one
+/// field of the value that owns the group. Its closure captures by
+/// move and owns what it captured until it ends: a resource it hands
+/// on is lent with &, and dropped with the closure when the task ends. Copies of a Group are one
 /// group; when the last of them is dropped by one of the group's own
 /// tasks, the others are cancelled and not waited for, since the task
 /// that drops it is one of them.

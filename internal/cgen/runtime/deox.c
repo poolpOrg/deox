@@ -933,6 +933,10 @@ typedef struct dx_timer {
 	int64_t period;
 	int refs;     /* under dx_timer_mu */
 	bool stopped; /* under dx_timer_mu: the owner called it off */
+	/* A deadline timer (a context's, a scope's within) has neither: it
+	 * cancels scope with DeadlineExceeded when it fires, then frees
+	 * itself. */
+	dx_scope *scope;
 } dx_timer;
 
 struct dx_task {
@@ -6524,6 +6528,15 @@ static dx_chan *dx_timer_unref(dx_timer *t) {
  * before dx_timer_mu elsewhere, then goes back in the heap a period on
  * unless it was stopped meanwhile. */
 static void dx_timer_fire(dx_timer *t, int64_t now) {
+	if (t->scope != NULL) {
+		dx_scope *s = t->scope;
+		free(t);
+		pthread_mutex_unlock(&dx_timer_mu);
+		(void)dx_scope_cancel(s, 2);
+		dx_scope_drop(s);
+		pthread_mutex_lock(&dx_timer_mu);
+		return;
+	}
 	if (t->ch == NULL) {
 		/* A sleep that a channel ended first is left to its task. */
 		if (dx_timer_claim(t)) dx_ready(t->task);
@@ -6751,6 +6764,22 @@ void *dx_timer_chan_start(int64_t ns, int64_t period, dx_chan *ch, bool owned) {
 	if (dx_timer_push(t)) pthread_cond_signal(&dx_timer_cv);
 	pthread_mutex_unlock(&dx_timer_mu);
 	return t;
+}
+
+/* Cancels s with DeadlineExceeded once the Unix time at_ns has passed,
+ * from the timer heap, with no task: the deadline of a context and of a
+ * scope's within. A scope done before then is not cancelled again; the
+ * timer holds a count on it until it fires. */
+void dx_scope_expire_at(dx_scope *s, int64_t at_ns) {
+	dx_timer *t = calloc(1, sizeof *t);
+	if (t == NULL) dx_panic_cstr("out of memory");
+	t->scope = dx_scope_copy(s);
+	t->at = -1;
+	int64_t left = at_ns - dx_unix_ns();
+	t->deadline = DX_TIMER_NOW() + (left > 0 ? left : 0);
+	pthread_mutex_lock(&dx_timer_mu);
+	if (dx_timer_push(t)) pthread_cond_signal(&dx_timer_cv);
+	pthread_mutex_unlock(&dx_timer_mu);
 }
 
 /* Calls an owned channel timer off: it fires no more. With release,

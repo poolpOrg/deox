@@ -327,6 +327,7 @@ static void dx_wasm_sleep(int64_t ns) {
 typedef struct dx_wasm_ctimer {
 	int64_t wake, period;
 	dx_chan *ch;
+	dx_scope *scope; /* a deadline: cancelled with DeadlineExceeded, no channel */
 	int refs;
 	bool waiting, stopped;
 	struct dx_wasm_ctimer *next;
@@ -344,8 +345,21 @@ static void dx_wasm_ctimer_put(dx_wasm_ctimer *t) {
 
 static void dx_wasm_ctimer_unref(dx_wasm_ctimer *t) {
 	if (--t->refs > 0) return;
-	dx_chan_drop(t->ch);
+	if (t->ch != NULL) dx_chan_drop(t->ch);
+	if (t->scope != NULL) dx_scope_drop(t->scope);
 	free(t);
+}
+
+/* A context's or a scope's deadline: cancels s at the Unix time at_ns,
+ * with no task. */
+void dx_scope_expire_at(dx_scope *s, int64_t at_ns) {
+	dx_wasm_ctimer *t = calloc(1, sizeof *t);
+	if (t == NULL) dx_panic_cstr("out of memory");
+	t->scope = dx_scope_copy(s);
+	t->refs = 1;
+	int64_t left = at_ns - dx_unix_ns();
+	t->wake = dx_now_ns() + (left > 0 ? left : 0);
+	dx_wasm_ctimer_put(t);
 }
 
 void *dx_timer_chan_start(int64_t ns, int64_t period, dx_chan *ch, bool owned) {
@@ -378,6 +392,11 @@ static void dx_wasm_fire_ctimers(int64_t now) {
 		dx_wasm_ctimer *t = dx_wasm_ctimers;
 		dx_wasm_ctimers = t->next;
 		t->waiting = false;
+		if (t->scope != NULL) {
+			(void)dx_scope_cancel(t->scope, 2);
+			dx_wasm_ctimer_unref(t);
+			continue;
+		}
 		char unit[16] = { 0 };
 		(void)dx_chan_try_send(t->ch, unit);
 		if (t->period > 0 && !t->stopped) {
