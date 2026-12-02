@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>errors.dx</b></nav>
 <main>
 <p class="actions"><a class="btn" href="errors.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">// Errors: an enum per layer, ?, or, wrap, defer and errdefer, and a
+<pre class="code source" data-lang="dx">// Errors: an enum per layer, ?, or, wrap, onexit and onerror, and a
 // labelled loop. SYNTAX.md §9, §17.
 //
 // A configuration of key=value lines is parsed and validated. Every way
@@ -121,8 +121,8 @@ fn load(text: string) -&gt; Result[Config, LoadError] {
 // The caller that does not care which error it was returns the boxed
 // Error: wrap attaches a sentence and boxes, ? propagates.
 fn report(name: string, text: string) -&gt; Result[string, Error] {
-    defer print(f"  {name}: done")
-    errdefer print(f"  {name}: giving up")
+    onexit print(f"  {name}: done")
+    onerror print(f"  {name}: giving up")
     let cfg = load(text).wrap(f"loading {name}")?
     // or with a value: the default.
     let retries = cfg.retries or 3

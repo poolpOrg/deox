@@ -20,8 +20,8 @@ fn main() -> Result[(), Error] {
     print(f"sum {sum}")
 
     select {
-        case v := <-results:                      print(f"late {v or 0}")
-        case <-time.after(10 * time.millisecond): print("timeout")
+        v = <-results                       => print(f"late {v or 0}")
+        <-time.after(10 * time.millisecond) => print("timeout")
     }
 
     with s = task.scope() {  // children end at the brace

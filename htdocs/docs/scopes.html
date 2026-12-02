@@ -214,8 +214,8 @@ the stop is the task's scope.</li>
 <code>let j = &lt;-jobs or break</code> ends.</li>
 <li>A send that would wait drops its value and returns.</li>
 <li><code>time.sleep</code> returns early; <code>time.sleep_or</code> returns false.</li>
-<li>A <code>select</code> that would wait takes its <code>case &lt;-task.done():</code> arm, else
-its <code>default:</code>, else its first receive arm with <code>None</code>.</li>
+<li>A <code>select</code> that would wait takes its <code>&lt;-task.done() =&gt;</code> arm, else
+its <code>_</code> arm, else its first receive arm with <code>None</code>.</li>
 <li><code>WaitGroup.wait</code> and <code>Mutex.lock</code> still wait: they guard state the
 task may be in the middle of changing.</li>
 </ul>
@@ -250,12 +250,12 @@ kept is dropped, and the child's result is dropped when it ends, so a
 scope that runs for days does not grow. A handler that should not take
 the server down returns <code>Ok</code> after logging its error (see Open
 questions).</p>
-<h2 id="errors-defer-panics"><a href="#errors-defer-panics">Errors, defer, panics</a></h2>
+<h2 id="errors-onexit-panics"><a href="#errors-onexit-panics">Errors, onexit, panics</a></h2>
 <ul>
 <li><code>s.wait()?</code> that propagates is an exit through an error (§7.7): the
-block's <code>errdefer</code>s run. A child's own <code>defer</code>s and <code>errdefer</code>s run
+block's <code>onerror</code>s run. A child's own <code>onexit</code>s and <code>onerror</code>s run
 in the child, as in any function.</li>
-<li>A <code>defer</code> in the <code>with</code> body runs before the scope's join; what a
+<li>An <code>onexit</code> in the <code>with</code> body runs before the scope's join; what a
 child borrows is frozen, so it cannot be touched there.</li>
 <li>A panic in a child aborts the process (§7.6); the scope does not
 catch it.</li>
@@ -460,7 +460,7 @@ channel's own drop; <code>dx_select</code> adds the stop unless a case receives
 from it (<code>task.done()</code>, a new builtin returning the task's stop, or
 outside a scope a channel never closed), and when the stop fires
 takes the first receive, or with only sends the first send, whose
-value it drops: the checker holds that a <code>select</code> without <code>default</code>
+value it drops: the checker holds that a <code>select</code> without a <code>_</code> arm
 takes an arm, so one always does. A <code>select</code> with no case still
 waits for ever. <code>dx_sleep_ns</code> in a scope and <code>dx_sleep_or</code> wait on
 the timer and up to two channels (<code>dx_sleep_on</code>); on WebAssembly
@@ -591,7 +591,7 @@ while children could still read it, so a child that starts
 siblings needs more than a pointer. And a child started from inside
 another child moves what it captures, by the rule above.
 The LLVM backend's <code>select</code> dropped the temporaries its cases made
-before the select ran: <code>case &lt;-task.done():</code> read a freed channel
+before the select ran: <code>&lt;-task.done() =&gt;</code> read a freed channel
 under AddressSanitizer. It now drops them once the select has
 chosen.
 Tested by <code>TestScopedBorrows</code> (<code>internal/checker/scopes_test.go</code>),

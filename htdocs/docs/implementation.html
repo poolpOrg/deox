@@ -80,7 +80,7 @@ archiver over the standard library's <code>tar</code> that reads and writes comp
 compressor). And <code>gz.dx</code> (gzip files through the standard
 library's <code>gzip</code>, streamed both ways and readable by gzip(1)).
 Two short tours with a fixed output: <code>errors.dx</code> (an error enum per
-layer, <code>?</code>, <code>or</code>, <code>wrap</code>, <code>defer</code> and <code>errdefer</code>) and <code>shapes.dx</code>
+layer, <code>?</code>, <code>or</code>, <code>wrap</code>, <code>onexit</code> and <code>onerror</code>) and <code>shapes.dx</code>
 (structs, an enum, methods, an interface and generic functions).
 They are test inputs and run in the suite.</li>
 <li><code>cmd/deox</code> — the compiler driver: <code>tokens</code>, <code>parse</code>, <code>check</code>, <code>emit</code>,
@@ -200,7 +200,7 @@ arm64 and amd64 in Docker.</li>
 testdata/ok</code>) compile to native binaries and run; the word counter beats
 Rust on the benchmark (<code>bench/RESULTS.md</code>). The backend covers structs,
 enums, generics, interfaces as values, closures as values, channels,
-spawn, select, with, defer, <code>?</code> with lifting and boxing, <code>wrap</code>, <code>List</code>
+spawn, select, with, onexit, <code>?</code> with lifting and boxing, <code>wrap</code>, <code>List</code>
 with <code>sort</code> and <code>map</code>, <code>Map</code>, equality on any equatable type, and
 package-level values (a constant array, tuple or struct is static data,
 not start-up code). The compiled test programs run leak-free under

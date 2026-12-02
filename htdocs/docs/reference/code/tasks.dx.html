@@ -56,8 +56,8 @@ fn main() -&gt; Result[(), Error] {
     print(f"sum {sum}")
 
     select {
-        case v := &lt;-results:                      print(f"late {v or 0}")
-        case &lt;-time.after(10 * time.millisecond): print("timeout")
+        v = &lt;-results                       =&gt; print(f"late {v or 0}")
+        &lt;-time.after(10 * time.millisecond) =&gt; print("timeout")
     }
 
     with s = task.scope() {  // children end at the brace

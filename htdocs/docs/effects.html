@@ -143,16 +143,16 @@ list is full (step 2).</p>
 unreachable, <code>panic</code>, a borrow through a <code>ref mut</code> handle (its count
 panics on a conflict), a map index by key, recursion, an unknown
 callee ("Stacks", below), and all that <code>@noalloc</code> refuses.</p>
-<p><code>@noblock</code> refuses a send, a receive, a <code>select</code> without a <code>default</code>
+<p><code>@noblock</code> refuses a send, a receive, a <code>select</code> without a <code>_</code> arm
 arm, <code>Mutex.lock</code>, <code>WaitGroup.wait</code>, <code>time.sleep</code>, the reads and
 writes of files, pipes and terminals (<code>print</code> among them), and a
 foreign call that is not declared <code>@noblock</code>. A <code>select</code> with
-<code>default</code> keeps it: it never parks, though it holds each channel's
+<code>_</code> arm keeps it: it never parks, though it holds each channel's
 lock for a moment (<code>dx_chan</code> holds a <code>pthread_mutex_t</code>).</p>
 <p><code>@realtime</code> refuses, beyond the three, every count increment and
 decrement on a value of a shareable type, because whether it is
 atomic is decided at run time by the object's shared bit (<code>dx_inc</code>,
-<code>dx_dec</code> in <code>deox_core.h</code>); every lock, a <code>select</code> with <code>default</code>
+<code>dx_dec</code> in <code>deox_core.h</code>); every lock, a <code>select</code> with a <code>_</code> arm
 included; every system call, even one that does not wait; and every
 loop or recursion that nothing bounds ("Bounded time" below). It
 allows explicit atomics (<code>AtomicInt</code>, and the orders of
@@ -253,9 +253,9 @@ type, so the call is indirect (<code>p_f.fn(p_f.env, ...)</code> in the C); the
 bound, checked at the instantiation, is what the checker trusts.</p>
 <h2 id="tasks"><a href="#tasks">Tasks</a></h2>
 <p><code>spawn</code> and <code>chan</code> allocate, and a send, a receive and a <code>select</code>
-without <code>default</code> may park, so code that carries an effect talks to
+without a <code>_</code> arm may park, so code that carries an effect talks to
 other tasks only through what does not wait: a <code>select</code> with
-<code>default</code> under <code>@noblock</code>, an atomic under <code>@realtime</code>. A task's own
+<code>_</code> arm under <code>@noblock</code>, an atomic under <code>@realtime</code>. A task's own
 entry function may carry an effect, and the task then runs under it.
 The scheduler does not preempt (§6.2: "nothing else interrupts a task
 that does not park"), so a <code>@noblock</code> function, once entered, runs to
@@ -351,7 +351,7 @@ recursion; an unannotated function of another package refused.</p>
 reads attributes before a method, which the formatter prints back.
 <code>internal/checker/effects.go</code> runs after a package's bodies: it
 walks each function for the operations that park (a send, a
-receive, a <code>select</code> without <code>default</code>, a <code>for</code> over a channel), for
+receive, a <code>select</code> without a <code>_</code> arm, a <code>for</code> over a channel), for
 its calls, and for the drops of what it owns, then takes the
 greatest fixed point over the package's call graph, so functions
 that call each other keep <code>@noblock</code> together; what it infers is in
@@ -496,7 +496,7 @@ What it adds is little, because the others already refuse most of
 it. Count traffic is the <code>copy()</code> of a value that holds a count,
 named as moving one ahead of the allocation <code>@noalloc</code> names; every
 release is already refused, and the counts of borrows are elided
-(§2.9). Locks are a <code>select</code> with a <code>default</code> arm, which keeps
+(§2.9). Locks are a <code>select</code> with a <code>_</code> arm, which keeps
 <code>@noblock</code> and takes each channel's lock, and every builtin not
 declared <code>@realtime</code>, <code>Mutex</code>'s among them. System calls are
 builtins too, and none that makes one is declared <code>@realtime</code>, so

@@ -80,7 +80,7 @@ fn main() -&gt; Result[(), Error] {
     print(f"{total(lines)?}")
     if let Err(e) = read_config("/nonexistent/app.conf") { print(e.message()) }
     discard parse("7")  // dropping a Result is said out loud
-    defer print("deferred: runs at the end of the block")
+    onexit print("deferred: runs at the end of the block")
     return Ok
 }
 </pre>

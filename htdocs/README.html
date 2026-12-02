@@ -72,7 +72,7 @@ fn (e: CountError) format() -&gt; string {
 
 fn count_words(path: string) -&gt; Result[size, CountError] {
     let f = os.open(path)?
-    defer f.close()
+    onexit f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
     let mut n: size = 0
@@ -116,7 +116,7 @@ buffer, dereference null or race on shared data. Overflow, bounds and
 empty-<code>Option</code> checks stay on in every build. Anything unchecked lives
 in an <code>unsafe</code> block, which grep can find.</li>
 <li><strong>No collector.</strong> Values have one owner and are destroyed when their
-scope ends; <code>defer</code> and <code>errdefer</code> run on the way out. Counted handles
+scope ends; <code>onexit</code> and <code>onerror</code> run on the way out. Counted handles
 cover what outlives a scope, and arenas free a whole tree at once.</li>
 <li><strong>Go's concurrency.</strong> <code>spawn</code>, channels and <code>select</code> over cheap
 stackful tasks on a pool of threads. The compiler refuses to send a
@@ -178,7 +178,7 @@ builds and runs. A few to start with:</p>
 <tr><td>[<code>chip8.dx</code>](examples/chip8.dx)</td><td>a CHIP-8 emulator</td></tr>
 <tr><td>[<code>mk.dx</code>](examples/mk.dx)</td><td>a parallel task runner that skips what has not changed</td></tr>
 <tr><td>[<code>sum.dx</code>](examples/sum.dx)</td><td>SHA-256 or BLAKE3 over a tree of files, by a pool of tasks</td></tr>
-<tr><td>[<code>errors.dx</code>](examples/errors.dx)</td><td>a tour of <code>?</code>, <code>or</code>, <code>wrap</code>, <code>defer</code> and <code>errdefer</code></td></tr>
+<tr><td>[<code>errors.dx</code>](examples/errors.dx)</td><td>a tour of <code>?</code>, <code>or</code>, <code>wrap</code>, <code>onexit</code> and <code>onerror</code></td></tr>
 <tr><td>[<code>orbit.dx</code>](examples/orbit.dx)</td><td>a satellite's orbit and a throw, every quantity with its SI unit checked at compile time</td></tr>
 </tbody>
 </table>

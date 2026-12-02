@@ -110,7 +110,7 @@ hello, world
     <article class="card c-cyan">
       <div class="sprite" aria-hidden="true">?</div>
       <h3>ERRORS</h3>
-      <p><code>Result</code> and <code>Option</code>, postfix <code>?</code>, <code>or</code>, <code>wrap</code>, <code>defer</code> and <code>errdefer</code>. A Result can't be dropped on the floor.</p>
+      <p><code>Result</code> and <code>Option</code>, postfix <code>?</code>, <code>or</code>, <code>wrap</code>, <code>onexit</code> and <code>onerror</code>. A Result can't be dropped on the floor.</p>
     </article>
     <article class="card c-pink">
       <div class="sprite" aria-hidden="true">C</div>
@@ -180,8 +180,8 @@ fn number(s: string) -> Result[int, NumError] {
 
 // wrap attaches a sentence and boxes, ? propagates.
 fn report(name: string, text: string) -> Result[string, Error] {
-    defer print(f"  {name}: done")
-    errdefer print(f"  {name}: giving up")
+    onexit print(f"  {name}: done")
+    onerror print(f"  {name}: giving up")
     let cfg = load(text).wrap(f"loading {name}")?
     // or with a value: the default.
     let retries = cfg.retries or 3

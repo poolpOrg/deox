@@ -55,7 +55,7 @@ fn (e: CountError) format() -&gt; string {
 
 fn count_words(path: string) -&gt; Result[size, CountError] {
     let f = os.open(path)?
-    defer f.close()
+    onexit f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
     let mut n: size = 0

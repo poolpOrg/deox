@@ -35,20 +35,22 @@
 <main>
 <h1 id="deoxlang--syntax"><a href="#deoxlang--syntax">deoxlang — syntax</a></h1>
 <p>Status: draft. Semantics are in SPEC.md; this document only decides how they
-are spelled. Last updated: 2026-11-28.</p>
+are spelled. It describes the language after #608, whose steps bring the
+compiler to it one at a time; until a step lands, the compiler accepts the
+earlier spelling and SPEC.md's implementation-status notes say which. Last updated: 2026-11-28.</p>
 <h2 id="1-principles"><a href="#1-principles">1. Principles</a></h2>
 <ol>
 <li><strong>Braces and newlines, no semicolons.</strong> C family, Go's lexer rules for
 newline termination.</li>
 <li>**<code>name: Type</code> order everywhere.** Parses unambiguously, reads left to
 right, and is what Rust, Swift, Python annotations, and TypeScript do.</li>
-<li><strong>Spelled-out over sigils.</strong> This language has no training corpus. Code
-will be written by people and by models pattern-matching to Rust, Go,
-and Swift, and every shorthand that diverges from those is a place both
-will get wrong. Type-level shorthands (<code>?T</code>, <code>T!E</code>) are therefore
-rejected in favour of <code>Option[T]</code> and <code>Result[T, E]</code>. The only sigils are
-the three things typed constantly and already familiar: postfix <code>?</code> for
-propagation, <code>&amp;</code> for a mutable borrow at a call site, and channel arrows.</li>
+<li><strong>The shortest learning curve.</strong> One way to write each thing, words
+where a word says what happens (<code>onexit</code>, <code>onerror</code>, <code>shared</code>), and a
+short form only for what is written constantly: <code>T?</code> and <code>T!</code> for the
+two types every function returns, postfix <code>?</code> for propagation, <code>&amp;</code> for
+a mutable borrow at a call site, and channel arrows. Resemblance to
+another language is not a reason for a spelling; this document is
+what people and models read.</li>
 <li>**<code>pub</code> for export.** Explicit and greppable.</li>
 <li><strong>Tooling is part of the syntax design.</strong> A single reference document
 that fits in a context window, compiler errors written as instructions
@@ -66,15 +68,22 @@ Names are compared as written, with no normalisation, so <code>café</code>
 spelled with a combining accent is another name. There are no raw
 identifiers: a C name that is a keyword is reached through <code>deox
 bind</code>'s renaming.</li>
-<li>Line ends: a newline ends a statement when the token before it is an
+<li>
+<p>Line ends: a newline ends a statement when the token before it is an
 identifier, a literal, <code>return</code>, <code>break</code>, <code>continue</code>, <code>nil</code>, <code>true</code>,
-<code>false</code>, <code>)</code>, <code>]</code>, <code>}</code> or <code>?</code>, and is ignored otherwise. So a line
-that continues an expression ends with an operator or a comma, and a
-line may not begin with <code>.</code> or a binary operator: <code>xs\n.len()</code> is
-two statements and an error. Newlines are also ignored between the
+<code>false</code>, <code>)</code>, <code>]</code>, <code>}</code> or <code>?</code>, and is ignored otherwise. It is also
+ignored when the next line begins with <code>.</code> (a selector, not <code>..</code> or
+<code>..=</code>), so a chain of calls may be split before its dots:</p>
+<pre class="code">let names = users
+    .filter(fn(u) =&gt; u.active)
+    .map(fn(u) =&gt; u.name)</pre>
+<p>Otherwise a line that continues an expression ends with an operator
+or a comma, and a line may not begin with a binary operator. The
+decision is the next token's, which keeps the grammar context-free. Newlines are also ignored between the
 elements of a bracketed list, after <code>(</code>, <code>[</code> or <code>{</code> of a literal, an
 argument list or a parameter list, before its closing bracket, and
-before <code>else</code>. <code>;</code> separates two statements on one line.</li>
+before <code>else</code>. <code>;</code> separates two statements on one line.</p>
+</li>
 <li>A <code>{</code> after an expression in the header of an <code>if</code>, <code>while</code>, <code>for</code>,
 <code>match</code> or <code>select</code> opens the block, never a struct literal: a struct
 literal there is written in parentheses, <code>if p == (Point{ x: 0, y: 0 }) {</code>.</li>
@@ -120,27 +129,26 @@ escapes, may span lines, cannot hold a <code>"</code>; <code>f"..."</code> with 
 interpolation (§19); <code>cmd"..."</code>, a command (§19b). The prefix is one
 only directly before the quote: <code>cmd</code> is an ordinary name elsewhere.</li>
 <li>Keywords (reserved): <code>fn let mut pub if else for while loop match
-return break continue spawn select case chan defer errdefer unsafe
-asm extern own ref weak discard or true false nil</code>. Using one
+return break continue select chan onexit onerror unsafe asm extern
+own shared discard or true false nil</code>. Using one
 as a name is an error that says so. <code>var</code> is reserved too, so that a
 <code>var x = ...</code> is told it is written <code>let mut x = ...</code>.</li>
-<li>Contextual keywords: <code>with from in link borrow default where</code>, and
+<li>Contextual keywords: <code>with in link where</code>, and
 the words that open a declaration, <code>type struct enum interface
 import unit const</code>. Each is a keyword in the one place the grammar expects it,
 where no name can stand, and an ordinary name everywhere else: <code>with
-x = ...</code> opening a statement, <code>from p</code> and <code>where T: ...</code> after a
-result type, <code>for x in xs</code>, <code>link "lib"</code> opening a declaration,
-<code>borrow</code> between <code>-&gt;</code> and a type, <code>default:</code> where a <code>select</code> case
-may start. A declaration stands at package level, where nothing
+x = ...</code> opening a statement, <code>where T: ...</code> after a result type,
+<code>for x in xs</code>, <code>link "lib"</code> opening a declaration. A declaration stands at package level, where nothing
 begins with a name, so <code>type Port = u16</code> and <code>struct Token {</code> are
 declarations there (as <code>type Item</code> is in an interface) and <code>type</code> is
 a name in a struct's fields, a parameter list and a function body. So
-a function, a field or a parameter may be called <code>link</code>, <code>default</code>,
-<code>type</code> or <code>unit</code>: <code>struct Token { type: Kind }</code>, <code>fn (t: Token) type()</code>,
+a function, a field or a parameter may be called <code>link</code>, <code>type</code> or
+<code>unit</code>: <code>struct Token { type: Kind }</code>, <code>fn (t: Token) type()</code>,
 <code>fn parse(type: Kind)</code>. The reserved
 ones stay reserved because they open an expression, a type or a
-statement, where a name can stand too: <code>own x</code>, <code>ref mut T</code>, <code>case</code>,
-<code>loop {</code>, <code>discard x</code>, <code>chan T</code>, <code>extern "c" fn(...)</code> as a type.
+statement, where a name can stand too: <code>own x</code>, <code>shared T</code>,
+<code>onexit f()</code>, <code>loop {</code>, <code>discard x</code>, <code>chan T</code>, <code>extern "c" fn(...)</code>
+as a type.
 <code>select</code> is one of them: it opens a statement where a call
 <code>select(...)</code> could stand, so a function is not named <code>select</code>
 (<code>subtle</code> has <code>choose</code>).
@@ -175,7 +183,7 @@ pub fn decode(s: string) -&gt; Option[string]</pre>
 import json "encoding/json"       // alias
 
 let limit = 10                    // immutable binding, inferred int
-let mut count: size = 0           // mutable binding, explicit type
+let mut count: int = 0            // mutable binding, explicit type
 const crc32_of: [256]u32 = crc32_table()  // computed when the program is built
 
 pub fn add(a: int, b: int) -&gt; int {
@@ -194,8 +202,8 @@ unit rad = 1                      // an alias of no unit at all
 unit km = 1000 * m                // a scaled unit: a symbol of its own, 1000 m
 unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants</pre>
 <p>A binding is declared with <code>let</code>, and one that changes with <code>let mut</code>:
-<code>mut</code> is the word for a place that changes in <code>ref mut T</code>, <code>weak mut
-T</code> and <code>*mut T</code> as well. A bare <code>mut x = ...</code> is an error that says to
+<code>mut</code> is the word for a place that changes in a <code>mut</code> parameter and
+<code>*mut T</code> as well. A bare <code>mut x = ...</code> is an error that says to
 write <code>let mut</code>, and <code>deox fix</code> writes it.</p>
 <p>Package-level <code>let</code> and <code>let mut</code> are allowed and initialised in import order
 (SPEC §8). A package-level <code>const</code>, with or without <code>pub</code>, is a <code>let</code>
@@ -206,7 +214,7 @@ that says why (SPEC §8). It has a value written; <code>const mut</code> is
 refused with the <code>let mut</code> that replaces it. <code>const _ = check(...)</code>
 is a check made when the program is built, whose panic is a build
 error. Every task can reach them: a <code>let</code> must be shareable, so not a
-<code>ref mut</code> nor anything that holds one, and a <code>mut</code> trivially copyable. Names share one namespace and an inner declaration hides an
+<code>shared T</code> nor anything that holds one, and a <code>mut</code> trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so <code>fn u64() -&gt; u64</code> is allowed and hides
 only <code>u64</code> used as a value, <code>u64.max</code> and <code>u64.truncate(x)</code>, in its
@@ -225,80 +233,87 @@ let (n, s) = b                        // and taken apart as a tuple
 let t = a as (int, string)            // or converted back
 let q = Quad([1, 2, 3, 4]) as [4]u8</pre>
 <h2 id="4-types"><a href="#4-types">4. Types</a></h2>
-<pre class="code">int  uint  size  offset
+<pre class="code">int  float       // the defaults: 64 bits on every target; every length and index is an int
 i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64  f16 bf16
 f64[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
                  // erased before code generation (SPEC §3.3, docs/units.md);
                  // the brackets hold names of units, *, /, ** with an integer, 1
-bool  rune  string  bytes  strbuf
+bool  rune  string  bytes
 never            // no value: the type of return, break, continue, panic(...)
 
-[4]u8            // fixed array, length is part of the type
+[4]u8            // fixed array, length is part of the type: [3]int{1, 2, 3}, [4]u8{} zeroed
 [block_size]u8   // the length a const of an integer type, computed by the compiler,
                  // of this package or another, [sizes.block]u8 (SPEC §4.2)
-[]u8             // slice: a borrow of contiguous elements; a[..] borrows all of a,
-                 // and an array or a List passed to a []T parameter is borrowed so.
-                 // A parameter, a local or a `-&gt; borrow []T` result may be a slice;
-                 // nothing else may hold one, and a local borrows what it views
-                 // until its scope ends (SPEC §2.2).
-                 // literals: [1, 2, 3] infers, from what is wanted, another
-                 // branch or the other side of ==; [4]u8{} is zeroed; [4]u8{1, 2} fills
-                 // [] is the empty array where a [0]T or a []T parameter wants one
+[]u8             // slice: a view of contiguous elements of an array or a list,
+                 // for a parameter or a local (SPEC §2.9); xs[a..b] views part of xs,
+                 // and a list or an array passed to a []T parameter is viewed whole
 List[T]          // generic type arguments in square brackets
+Set[T]
 Map[K, V]
-Simd[f32, 4]     // a constant argument for a parameter N: size; four lanes of f32 (SPEC §4.3)
+Simd[f32, 4]     // a constant argument for a parameter N: int; four lanes of f32 (SPEC §4.3)
 Mask[f32, 4]     // a lane comparison's result: a.lt(b)
                  // v.shuffle([3, 2, 1, 0]): a shuffle's lanes are a literal
 (int, string)    // tuple; t.0 and t.1 are its elements, places like a struct's fields
 ()               // unit
 
-Option[T]
-Result[T, E]
-Result[T, Error] // Error is the boxed interface (SPEC §7.1)
+T?               // Option[T]: Some(x) or None
+T!               // Result[T, Error]: Ok(x) or Err(e), with the boxed error (SPEC §7.1)
+Option[T]        // the long forms, the same types
+Result[T, E]     // an error type of its own is written in full
 
-ref T            // counted handle to an immutable object
-ref mut T        // counted handle to a mutable object (exclusivity flag)
-weak T           // non-owning handle on a ref T; weak mut T on a ref mut T
+shared T         // counted handle to one mutable object (SPEC §2.3)
 chan T
-fn(int) -&gt; bool  // function type
+fn(int) -&gt; bool  // function type; fn(own Conn) where a resource parameter is kept
 
 *T  *mut T       // raw pointers, unsafe regions only</pre>
+<p>The suffixes bind tighter than anything else in a type: <code>List[int]?</code> is
+an optional list, <code>List[int?]</code> a list of optional ints, <code>T?!</code> a
+<code>Result</code> of an <code>Option</code>, and <code>shared Node?</code> an optional handle.</p>
+<p>Collection literals put the element types in brackets before the
+elements (SPEC §4.2):</p>
+<pre class="code">[int][1, 2, 3]            // List[int]
+[string]{"a", "b"}        // Set[string]
+[string, int]{"ann": 31}  // Map[string, int]
+[int][]  [string, int]{}  // empty ones
+[1, 2, 3]                 // a List[int], or an array where an array is wanted
+[]{"a", "b"}  []{"a": 1}  // a set and a map, their types from the elements</pre>
+<p><code>[A][B]</code> at the start of an expression is a collection literal unless
+what follows the second <code>]</code> begins a type, as in <code>[2][3]u8{}</code>, a fixed
+array of arrays: the next token decides, so the grammar stays
+context-free. An array literal is not indexed where it is written;
+<code>([a, b])[i]</code> says it.</p>
 <p>Square brackets for generics because <code>[N]T</code> and <code>[]T</code> already use them for
 arrays and the two coexist without ambiguity, and because <code>&gt;&gt;</code> never needs
 special lexing.</p>
 <h2 id="5-parameter-modes"><a href="#5-parameter-modes">5. Parameter modes</a></h2>
-<p>A parameter is borrowed, the default, unmarked; <code>mut</code>, lent to be
-changed, exclusively; or <code>own</code>, moved in. <code>mut</code> is the keyword of
-<code>let mut x = ...</code>, <code>ref mut T</code> and <code>*mut T</code> as well, and means the same in
-each: this may change. After the colon of a parameter, or after <code>match</code>
-and the <code>=</code> of <code>if let</code> and <code>while let</code>, it is the mode; a type never
-starts with it. A mutable borrow is also visible at the call site. (The
-mode was spelled <code>inout</code> before.)</p>
-<pre class="code">fn length(s: string) -&gt; size              // borrow: no count traffic
-fn push(buf: mut strbuf, s: string)       // mutable borrow, exclusive
-fn consume(conn: own Connection)          // move: caller loses it
+<p>A parameter is borrowed, the default, unmarked, or <code>mut</code>, lent to be
+changed, exclusively. <code>mut</code> is the keyword of <code>let mut x = ...</code> and
+<code>*mut T</code> as well, and means the same in each: this may change. A
+mutable borrow is also visible at the call site, as <code>&amp;</code>.</p>
+<pre class="code">fn length(s: string) -&gt; int               // reads s
+fn push(buf: mut string, s: string)       // changes the caller's buf
+fn serve(conn: Connection)                // keeps conn, a resource: the caller loses it
 
 push(&amp;buf, "hello")                       // &amp; marks the mutable borrow
 zero(&amp;block[16..32])                      // a view to write through, for a mut []u8
-consume(conn)                             // move is implicit
-let again = conn                          // error: conn was moved</pre>
-<p>A field cannot be moved out of its struct, and is exchanged instead:</p>
-<pre class="code">let old = replace(&amp;conn.buf, strbuf())    // what was there, now owned
+serve(conn)
+conn.close()                              // error: conn was moved into serve (line 12 keeps it)</pre>
+<p>A value passed to a function that keeps it is copied, and the caller
+keeps its own (SPEC §2.2). A resource, a type with a <code>drop</code> or one that
+holds one, moves when the function keeps it, which the compiler infers
+from the body; <code>deox explain</code> and the editor show it. There is no
+<code>.copy()</code> and no <code>own</code> on a parameter. A function type, an interface
+method and a <code>fn</code> bound have no body, so they say <code>own</code> for a resource
+they keep: <code>fn(own Connection)</code>.</p>
+<p>A field is assigned like any place, and reading one gives a value:</p>
+<pre class="code">let old = conn.buf                        // a copy of the field
+conn.buf = ""                             // old is unchanged
 swap(&amp;p.left, &amp;p.right)                   // two places change values
-let job = worker.current.take()           // an Option field: its value, None left behind
-let prev = worker.current.replace(next)   // Some(next) put there, the old Option returned</pre>
-<p>Explicit copy is a method call, because it is the only place a count moves:</p>
-<pre class="code">let shared = config.copy()</pre>
-<p>A result that is a borrow says so with <code>borrow</code> (SPEC §2.9); without it
-the result is owned. The source of the borrow needs no annotation when
-there is one borrowed parameter or a receiver. Otherwise it is named:</p>
-<pre class="code">fn (l: List[T]) get(i: size) -&gt; borrow Option[T]            // from the receiver
-fn first(xs: []string) -&gt; borrow string                     // from xs: a slice is a borrowed parameter
-fn pick(a: Table, b: Table, k: Key) -&gt; borrow Row from a   // from a
-fn (s: Shape) area() -&gt; f64                                // owned result</pre>
-<p><code>-&gt; borrow mut E</code> is a mutable borrow from a <code>mut</code> receiver, and only
-<code>index_mut</code> returns one, for <code>m[i] = x</code> (§14, SPEC §3.1):</p>
-<pre class="code">fn (m: mut Matrix) index_mut(i: size, j: size) -&gt; borrow mut f64</pre>
+let job = worker.current.take()           // a resource in an Option field: taken, None left</pre>
+<p>A function returns a value or a resource, never a borrow, so its
+signature says nothing about where its result comes from:</p>
+<pre class="code">fn (l: List[T]) get(i: int) -&gt; T?         // a copy of the element, in practice a count
+fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; mut f64     // the place m[i, j] = x writes</pre>
 <h2 id="5b-arguments-by-name-defaults-and-a-variadic-part"><a href="#5b-arguments-by-name-defaults-and-a-variadic-part">5b. Arguments by name, defaults, and a variadic part</a></h2>
 <p>An argument may be passed by name, in any order, after the ones passed
 by position: <code>connect(addr, retries: 5)</code>.</p>
@@ -329,7 +344,7 @@ temporary among them lives to the end of the statement (SPEC §3.4).</p>
 <p>Both belong to the declaration of a function, a method or a function
 on a type. A function type carries neither, so a call through a
 function value or an interface passes every argument, the variadic
-part as a slice; a <code>mut</code> or <code>own</code> parameter takes no default and is
+part as a slice; a <code>mut</code> parameter takes no default and is
 not variadic; <code>extern "c"</code> functions have C's own <code>...</code> (§12).</p>
 <h2 id="6-structs-enums-methods"><a href="#6-structs-enums-methods">6. Structs, enums, methods</a></h2>
 <p>Go's receiver syntax, because it reuses parameter modes without inventing
@@ -352,7 +367,7 @@ pub enum Shape {
 
 fn (p: Point) norm() -&gt; f64 { return (p.x*p.x + p.y*p.y).sqrt() }
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn (p: own Point) into_tuple() -&gt; (f64, f64) { return (p.x, p.y) }
+fn (p: Point) into_tuple() -&gt; (f64, f64) { return (p.x, p.y) }
 
 fn (s: Shape) area() -&gt; f64 {
     match s {
@@ -368,7 +383,7 @@ let d: Shape = Circle(r: 2.0)           // the wanted type names the enum</pre>
 <p>A variant is written bare wherever the type wanted is its enum, as it
 is in a pattern: in an annotated <code>let</code>, an assignment, an argument, a
 field, a payload, a send, a <code>return</code> and an <code>or</code> fallback, and through
-<code>Some</code>, <code>Ok</code>, <code>Err</code> and <code>ref</code>. There the variant comes before any other
+<code>Some</code>, <code>Ok</code>, <code>Err</code> and <code>shared</code>. There the variant comes before any other
 name, so <code>Ok</code> is <code>Reply.Ok</code> where a <code>Reply</code> is wanted. Where nothing is
 wanted, as in <code>let c = ...</code>, the enum is named.</p>
 <p>A field and a method may share a name: <code>p.x</code> reads the field and
@@ -386,8 +401,8 @@ let s = Shape.parse("circle 2")</pre>
 receiver does, and may add its own after the function's name. The call
 writes the type's arguments or leaves them to inference, from the
 arguments and from the type wanted:</p>
-<pre class="code">fn Stack[T].of(x: own T) -&gt; Stack[T]
-fn Stack[T].repeat(x: T, n: size) -&gt; Stack[T] where T: copyable
+<pre class="code">fn Stack[T].of(x: T) -&gt; Stack[T]
+fn Stack[T].repeat(x: T, n: int) -&gt; Stack[T] where T: copyable
 fn Stack[T].mapped[U](from: List[U], f: fn(U) -&gt; T) -&gt; Stack[T]
 
 let a = Stack[int].of(7)
@@ -402,8 +417,14 @@ on the type itself: <code>E.count()</code> and <code>E.from_ordinal(n)</code> on
 arithmetic of §14 and its limits. Every numeric type has those:
 <code>u32.max</code>, <code>i64.min</code>, <code>f64.max</code>, <code>f64.min</code> (the most negative finite
 value) and <code>f64.epsilon</code> are constants of the type.</p>
-<p>A destructor is a method with a reserved name:</p>
-<pre class="code">fn (f: own File) drop() { close(f.fd) }</pre>
+<p>A destructor is a method with a reserved name, and a type that has one
+is a resource: it moves instead of being copied (SPEC §2.1).</p>
+<pre class="code">fn (f: File) drop() { close(f.fd) }</pre>
+<p>Equality, hashing, ordering and formatting are derived for a struct or
+an enum whose fields have them (SPEC §3): <code>p == q</code>, a <code>Point</code> as a map
+key, <code>points.sort()</code> and <code>f"{p}"</code> work with nothing declared, and a
+type that declares <code>equals</code>, <code>hash</code>, <code>compare</code> or <code>format</code> uses its
+own.</p>
 <h2 id="7-interfaces-and-generics"><a href="#7-interfaces-and-generics">7. Interfaces and generics</a></h2>
 <pre class="code">pub interface Shape {
     fn area() -&gt; f64
@@ -416,29 +437,29 @@ pub interface Iterator {
 
 struct Circle : Shape { r: f64 }       // optional claim; compiler checks it
 
-fn largest[T: Shape](xs: []T) -&gt; Option[T]
-fn collect[I, T](it: I) -&gt; List[T] where I: Iterator, I.Item == T
-fn zeroed[N: size]() -&gt; [N]u8            // N is also a size in the body: for i in 0..N
+pub fn largest[T: Shape](xs: []T) -&gt; T?
+pub fn collect[I, T](it: I) -&gt; List[T] where I: Iterator, I.Item == T
+fn zeroed[N: int]() -&gt; [N]u8             // N is also an int in the body: for i in 0..N
 fn mean[U: unit](xs: []f64[U]) -&gt; f64[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
 let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
 struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }
 fn (a: Vec3[U]) dot(b: Vec3[U]) -&gt; f64[U**2] // U is a unit of the method
 let p: Vec3[m / s] = Vec3{x: 1.0, y: 0.0, z: 0.0}
 
-let xs = List[int]()                   // explicit when not inferable
-let ys: List[int] = List()             // inferred from expected type
+let xs = [int][]                       // an empty List[int]
+let ys: List[int] = []                 // inferred from the type wanted
 let zs = List.filled(64, 0)            // 64 zeros, allocated once
 let ws = List[int].with_capacity(64)   // empty, with room for 64 pushes
 let ms = Map[string, int].with_capacity(1000)
-let sb = strbuf.with_capacity(4096)    // an empty builder: 4096 bytes pushed without allocating</pre>
+let mut sb = string.with_capacity(4096) // 4096 bytes pushed without growing</pre>
 <p>An interface is also a type (SPEC §3.1): a value whose type has the
-methods is used where the interface is wanted. Kept, it moves; borrowed,
-it is lent:</p>
+methods is used where the interface is wanted. Borrowed, it is lent;
+kept, a value is copied into it and a resource moves:</p>
 <pre class="code">fn show(x: Named) -&gt; string            // borrows an interface value
-fn adopt(x: own Named)                 // keeps one
+fn adopt(x: Named)                     // keeps one: a copy, or the resource itself
 
 show(cat)                              // cat is lent for the call: nothing is allocated, cat is still yours
-adopt(cat)                             // cat moves into the interface value
+adopt(cat)                             // a copy of cat goes into the interface value
 let n: Named = Cat{ name: "tom" }      // so does a value stored as one: a let, a field, an element, Some(c), a return</pre>
 <p>An interface may ask a type for a function declared on it, <code>fn
 Self.name(...)</code>, with <code>Self</code> the type in its signature. A type
@@ -455,17 +476,27 @@ fn Port.parse(s: string) -&gt; Option[Port] { ... }
 fn read[T: Parse](s: string) -&gt; Option[T] { return T.parse(s) }</pre>
 <p>Marker bounds use the inferred property names: <code>T: copyable</code>,
 <code>T: shareable</code>, <code>T: trivial</code>, <code>T: equatable</code>, <code>T: hashable</code>, <code>T: ordered</code>,
-<code>T: numeric</code>, <code>T: float</code> (the float types, which are numeric), <code>T: ring</code> and
+<code>T: numeric</code>, <code>T: floating</code> (the float types, which are numeric), <code>T: ring</code> and
 <code>T: field</code> (+ - * and unary -, and / for a field, with <code>T.zero()</code> and
 <code>T.one()</code>, over numbers and types with those methods; SPEC §11.1), and <code>T: formattable</code>, what an f-string can interpolate: the
 built-in types and any type with <code>format()</code>. The checked effects are markers too,
 <code>T: noblock</code>, <code>T: noalloc</code>, <code>T: nopanic</code> and <code>T: realtime</code> (docs/effects.md): dropping,
 copying and comparing a <code>T</code> keep the effect, and <code>F: fn(f32) -&gt; f32 + realtime</code> is a
-function value whose call keeps it. Several bounds join with <code>+</code>: <code>[T: HasArea + copyable]</code>. A
-bare <code>T</code> can only be moved (SPEC §3.1), so a generic function that copies,
-compares, hashes or shares a <code>T</code> says so in the bound. A key of a <code>Map</code>
-or a <code>Set</code> is <code>hashable + equatable</code>:</p>
-<pre class="code">struct Cache[K: hashable + equatable, V] { entries: Map[K, V] }</pre>
+function value whose call keeps it. Several bounds join with <code>+</code>: <code>[T: HasArea + copyable]</code>.</p>
+<p>Bounds are written on <code>pub</code> declarations, where a bare <code>T</code> can only be
+moved (SPEC §3.1): a <code>pub</code> generic function that copies, compares,
+hashes or shares a <code>T</code> says so. Elsewhere they are inferred from the
+body, and a private function writes its type parameters bare:</p>
+<pre class="code">pub struct Cache[K: hashable + equatable, V] { entries: Map[K, V] }
+
+fn dedup[T](xs: []T) -&gt; List[T] {      // inferred: T: hashable + equatable + copyable
+    let mut seen = [T]{}
+    let mut out = [T][]
+    for x in xs { if !seen.contains(x) { seen.insert(x); out.push(x) } }
+    return out
+}</pre>
+<p>A call that gives a type without what the body asks is refused at the
+call, the message naming the line of the body that asks for it.</p>
 <p>A bound <code>fields[B]</code> asks that <code>T</code> be a struct each of whose fields
 satisfies <code>B</code>, and <code>for f in fields[T]</code> walks those fields
 (docs/reflection.md). The body is checked once, with the field's type a
@@ -475,7 +506,7 @@ name, <code>f.index</code> its position, <code>f.get(v)</code> a borrow of that 
 The fields are the ones the loop's package can name: all of them in the
 struct's own package, the <code>pub</code> ones elsewhere.</p>
 <pre class="code">fn describe[T: fields[formattable]](v: T) -&gt; string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for f in fields[T] { parts.push(f"{f.name}: {f.get(v)}") }
     return strings.join(parts, ", ")
 }
@@ -485,10 +516,10 @@ describe(Point{ x: 1, y: 2 })          // "x: 1, y: 2"</pre>
 by <code>+</code>: a type, alone, or interfaces and markers. <code>match type f.type</code>
 picks, per field, the first arm whose types it is or satisfies; the arms
 must cover the bound, and only the arm a field takes is compiled for it:</p>
-<pre class="code">fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) {
+<pre class="code">fn encode[T: fields[int | float | bool | string | Encode]](v: T, out: mut string) {
     for f in fields[T] {
         match type f.type {
-            int | f64 | bool =&gt; out.push(f"{f.get(v)}")
+            int | float | bool =&gt; out.push(f"{f.get(v)}")
             string           =&gt; out.push(quote(f.get(v)))
             Encode           =&gt; f.get(v).encode(&amp;out)
         }
@@ -574,7 +605,7 @@ variant, as a literal a loop fills makes a struct:</p>
 <pre class="code">if cond { } else if other { } else { }
 
 for x in xs { }                        // borrows xs for the loop
-for i in 0..n { }                      // i: size when n is a size
+for i in 0..n { }                      // i: int
 for (k, v) in m { }                   // a map's pairs, a set's members, borrowed; the order is not fixed (SPEC §8.2)
 for (i, x) in enumerate(xs.into_iter()) { }
 while cond { }
@@ -604,7 +635,8 @@ pattern beside it binds nothing more.</p>
 <pre class="code">pattern  = alt { "|" alt }
 alt      = [ name "@" ] simple
 simple   = "_"                              // matches anything, binds nothing
-         | name                             // binds, or names a variant or a constant (below)
+         | name                             // binds, or names a variant (below)
+         | name "." name { "." name }       // a qualified variant, or a constant, compared
          | path "(" [ pattern { "," pattern } ] ")"   // a variant's payload, by position
          | path "{" field { "," field } "}" // a struct, every field named
          | "(" pattern "," pattern { "," pattern } ")" // a tuple
@@ -613,10 +645,13 @@ simple   = "_"                              // matches anything, binds nothing
 field    = name [ ":" pattern ]
 path     = name { "." name }</pre>
 <ul>
-<li>A bare name is, in this order: a variant of the subject's enum
-without payload; a package-level <code>let</code> or <code>const</code> of a number, rune,
-bool or string of the subject's type, compared (§20); otherwise a
-binding.</li>
+<li>A bare name is a variant of the subject's enum without payload when
+the enum has one of that name, and otherwise a binding. A constant
+compared in a pattern is qualified: <code>config.LIMIT</code>, or <code>Self.LIMIT</code>
+for one of this package (§20).</li>
+<li>A binding that matches every value, alone in its arm, and is not used
+in the arm is an error: it names the nearest variant, in case the
+binding is a misspelled one, and says to write <code>_</code> to match anything.</li>
 <li>A variant's payload is matched by position, <code>Deposit(n)</code>, even where
 it is built by name, <code>Deposit(amount: n)</code>.</li>
 <li>Alternatives joined by <code>|</code> bind no names: <code>A(x) | B(x)</code> is refused.</li>
@@ -650,13 +685,22 @@ fn load(path: string) -&gt; Result[Config, LoadError] {
     return Ok(cfg)
 }
 
-fn main() -&gt; Result[(), Error] {
+fn port_of(cfg: Config) -&gt; int? {                   // Option[int]
+    return cfg.port
+}
+
+fn main() -&gt; ! {                                    // Result[(), Error]
     let cfg = load("app.conf").wrap("loading config")?   // boxed, with context
-    let port = cfg.port or 8080                          // default
+    let port = port_of(cfg) or 8080                      // default
     let db = connect(cfg.db) or panic("db is required")  // failure is a bug
     discard risky()                                      // explicit, else error
     return Ok
 }</pre>
+<p><code>T?</code> is <code>Option[T]</code> and <code>T!</code> is <code>Result[T, Error]</code>, with <code>Error</code> as it is
+named where the type is written: the prelude's boxed error, or the
+package's own <code>Error</code> type where it declares one. A result type <code>!</code>
+alone is <code>()!</code>, a function that succeeds with nothing or fails.
+<code>Result[T, E]</code> with any other error type is written in full.</p>
 <p><code>or</code> accepts a value, <code>return ...</code>, <code>break</code>, <code>continue</code>, or <code>panic(...)</code>.</p>
 <p>A bare <code>Ok</code> is <code>Ok(())</code>, the success of a <code>Result[(), E]</code>: <code>return Ok</code>.
 Where the Result succeeds with a value it is an error that says to
@@ -666,80 +710,67 @@ there <code>Error</code> is that type, and the boxed interface is written
 <code>prelude.Error</code>, as in <code>fn main() -&gt; Result[(), prelude.Error]</code>. The
 name <code>prelude</code> reaches whatever the prelude exports, for the package
 that declares one of its names.</p>
-<p>Scope exit:</p>
+<p>Scope exit (SPEC §7.7):</p>
 <pre class="code">let fd = open(path)?
-defer close(fd)                         // at block exit
-errdefer log(f"failed handling {path}") // at block exit through an error: a ? that propagates, or a return of an Err</pre>
-<h2 id="10-scoped-ownership-with"><a href="#10-scoped-ownership-with">10. Scoped ownership: <code>with</code></a></h2>
-<p>A <code>with</code> block owns its bindings and drops them at block exit, on normal
-exit, on <code>?</code>, and during unwinding. It is sugar over a block with <code>let</code>, and
-it additionally forbids moving the binding out of the block. This is the
-Python context manager; the destructor is <code>__exit__</code>.</p>
-<pre class="code">with f = File.open(path)? {
-    let data = f.read_all()?
-}
+onexit close(fd)                         // at every exit of the block
+onerror log(f"failed handling {path}")   // only at an exit through an error: a ? that propagates, or a return of an Err</pre>
+<h2 id="10-regions-with"><a href="#10-regions-with">10. Regions: <code>with</code></a></h2>
+<p><code>with</code> binds a value whose region nothing may escape, and ends it at the
+closing brace: a task scope, whose tasks are joined there (§11), and an
+arena, whose allocations are released there (docs/arenas.md). A <code>with</code>
+of any other value is an error that says to write <code>let</code>.</p>
+<pre class="code">with s = task.scope() {
+    let a = s.start(fn() { return fetch(u1) })
+    s.wait()?
+    use(a.take())
+}                                               // no task outlives this brace
 
-with db = pool.acquire()?, tx = db.begin()? {   // released in reverse order
-    tx.exec(q1)?
-    tx.exec(q2)?
-    tx.commit()?                                // consumes tx: no rollback
-}                                               // early return: tx dropped, rolled back</pre>
-<h2 id="10b-counted-handles"><a href="#10b-counted-handles">10b. Counted handles</a></h2>
-<p><code>ref x</code> moves <code>x</code> into a new counted box and yields a <code>ref T</code>; <code>ref mut x</code>
-yields a <code>ref mut T</code>. Fields and methods are reached through the handle
-directly; a <code>ref mut</code> may be assigned through. A borrow kept through a
-<code>ref mut</code> handle (<code>let a = h.name</code>, the bindings of a <code>match h.state</code>,
-a <code>for x in h.items</code>) is counted in the object until its scope ends:
-meanwhile <code>h</code> cannot be replaced, a change to another field through
-<code>h</code> goes ahead, and a change through any other handle to the object
-panics. Copy first (<code>h.name.copy()</code>), or let the borrow's scope end
-(SPEC §2.9). A borrow made for one call, <code>f(h.name, k)</code>, is counted
-until the call returns when the callee is handed something that could
-lead to another handle to the object, as <code>k</code> here; <code>f(h.name)</code> costs
-nothing. <code>weak h</code> makes a non-owning
-handle from a <code>ref</code>; <code>w.upgrade()</code> returns <code>Option[ref T]</code>, <code>None</code> once the
-object is gone.</p>
-<pre class="code">let a = ref mut Node{ value: 1, next: None, prev: None }
-let b = ref mut Node{ value: 2, next: None, prev: Some(weak a) }
-a.next = Some(b.copy())                 // a and b now form a cycle
-match (weak a).upgrade() {
-    Some(n) =&gt; print(f"{n.value}")
-    None    =&gt; print("gone")
-}</pre>
+with a = arena.new() {
+    let root = a.make(Node{ name: "root", parent: None })
+    walk(root)
+}                                               // every node is released here</pre>
+<p>Everything else is bound with <code>let</code> and cleaned up by its destructor when
+its block ends, or by <code>onexit</code>:</p>
+<pre class="code">let tx = db.begin()?
+tx.exec(q1)?
+tx.exec(q2)?
+tx.commit()?                                    // consumes tx: no rollback
+                                                // an earlier exit drops tx, which rolls back</pre>
+<h2 id="10b-shared-objects"><a href="#10b-shared-objects">10b. Shared objects</a></h2>
+<p><code>shared x</code> moves <code>x</code> into a new counted object and yields a <code>shared T</code>.
+Every copy of the handle reaches the one object: fields and methods are
+reached through the handle directly, and any handle may assign through
+it. Copying the handle is implicit. A borrow kept through a handle
+(<code>let a = h.name</code>, the bindings of a <code>match h.state</code>, a <code>for x in
+h.items</code>) counts itself in the object until its scope ends, and a change
+through another handle to the object meanwhile panics (SPEC §2.3); a
+change through the same handle goes ahead.</p>
+<pre class="code">let a = shared Node{ value: 1, next: None, prev: None }
+let b = shared Node{ value: 2, next: None, prev: Some(a) }
+a.next = Some(b)                        // a cycle: the collector reclaims it
+b.value = 3
+if let Some(n) = a.next { print(f"{n.value}") }   // 3: a.next and b are one object</pre>
 <p>A <code>match</code>, <code>if let</code> or <code>while let</code> whose subject is a handle to an enum
 looks through the handle: the patterns name the enum's variants and the
 bindings borrow through the handle, which stays alive for the match.</p>
-<pre class="code">fn sum(t: ref Tree) -&gt; int {
+<pre class="code">fn sum(t: shared Tree) -&gt; int {
     return match t {
         Leaf(v)    =&gt; v
         Node(l, r) =&gt; sum(l) + sum(r)
     }
 }</pre>
-<p>Cycles through <code>ref mut</code> are collected by the runtime (SPEC §2.4);
-<code>runtime.collect_cycles()</code> runs a collection now.</p>
+<p>A tree or a list that is built and then read needs no handle: a value
+type may contain itself (SPEC §11.7), as <code>enum Tree { Leaf(int),
+Node(Tree, Tree) }</code> does. <code>shared</code> is for one object reached from
+several places and changed through them. Cycles are collected by the
+runtime (SPEC §2.4); <code>runtime.collect_cycles()</code> runs a collection now.
+A <code>shared T</code> stays in the task that made it.</p>
 <h2 id="11-concurrency"><a href="#11-concurrency">11. Concurrency</a></h2>
-<p>Go's arrows.</p>
-<pre class="code">let jobs = chan Job(100)                // buffered
-let done = chan ()()                    // unbuffered: a send waits for its receiver
-spawn worker(jobs)                      // captures by move; Job: shareable
-spawn fn() { ... }                      // closure, see §15
-
-jobs &lt;- job                             // moves job
-let j = &lt;-jobs                          // Option[Job]: None when closed
-close(jobs)
-
-select {
-    case v := &lt;-results: handle(v)   // v: Option[T], None if results is closed
-    case out &lt;- v:       sent()
-    case &lt;-done:         return
-    default:             continue
-}</pre>
-<p><code>select</code> is not a loop: <code>break</code> and <code>continue</code> inside a case refer to the
-enclosing loop.</p>
-<p>A task scope (<code>import "task"</code>, SPEC §6.1) is a value bound by <code>with</code>
-whose tasks end at its brace. <code>s.start</code> is its spawn, since <code>spawn</code> is
-a keyword; each closure returns a <code>Result</code>, and its value comes back
-through the handle <code>start</code> returns:</p>
+<p>Every task is started in a task scope (<code>import "task"</code>, SPEC §6.1), a
+value bound by <code>with</code> whose tasks end at its brace. There is no detached
+task. <code>s.start(f)</code> runs the closure <code>f</code> as a task; each closure returns
+a <code>Result</code>, and its value comes back through the handle <code>start</code>
+returns:</p>
 <pre class="code">with s = task.scope() {
     let a = s.start(fn() { return fetch(u1) })
     let b = s.start(fn() { return fetch(u2) })
@@ -750,13 +781,35 @@ through the handle <code>start</code> returns:</p>
 by <code>?</code>, <code>return</code>, <code>break</code> or <code>continue</code>, which cancel and join; <code>take</code>
 comes after the <code>wait</code>. A scope is not bound by <code>let</code> nor kept in a
 field, and a function that starts tasks in its caller's scope takes it
-by borrow: <code>fn fan(s: task.Scope[Error])</code>.</p>
+by borrow: <code>fn fan(s: task.Scope[Error])</code>. A server that runs until it
+is stopped starts its tasks in a scope that <code>main</code> holds.</p>
+<p>Channels use Go's arrows:</p>
+<pre class="code">let jobs = chan Job(100)                // buffered
+let done = chan ()()                    // unbuffered: a send waits for its receiver
+
+jobs &lt;- job                             // sends a copy of job, or job itself when this was its last use
+let j = &lt;-jobs                          // Job?: None when closed
+close(jobs)</pre>
+<p><code>select</code> waits on several channel operations and is written as a
+<code>match</code> is, one arm per operation, the first ready one taken (at random
+among several, SPEC §6.4):</p>
+<pre class="code">select {
+    v = &lt;-results =&gt; handle(v)          // v: T?, None if results is closed
+    out &lt;- v      =&gt; sent()
+    &lt;-done        =&gt; return
+    _             =&gt; continue           // nothing ready: taken at once
+}</pre>
+<p>An arm is a receive, <code>&lt;-ch</code> or <code>name = &lt;-ch</code> binding what it received,
+or a send, <code>ch &lt;- v</code>; <code>_</code> is taken when no other arm is ready, and
+without it <code>select</code> waits. The bodies follow <code>=&gt;</code> as a <code>match</code> arm's
+do. <code>select</code> is not a loop: <code>break</code> and <code>continue</code> inside an arm refer
+to the enclosing loop.</p>
 <p>A task of a cancelled scope does not wait: a receive gives <code>None</code>, so
 <code>let j = &lt;-jobs or break</code> ends its loop, a sleep returns early, and a
 <code>select</code> takes the arm that receives from <code>task.done()</code>:</p>
 <pre class="code">select {
-    case j := &lt;-jobs:      handle(j)    // None once jobs is closed
-    case &lt;-task.done():    return Err(task.Error.Cancelled)
+    j = &lt;-jobs     =&gt; handle(j)         // None once jobs is closed
+    &lt;-task.done()  =&gt; return Err(task.Error.Cancelled)
 }</pre>
 <p>A scope made in a task of another scope is cancelled with it, and
 <code>s.within(d)</code> gives it a deadline its nested scopes inherit:</p>
@@ -808,7 +861,7 @@ converts to it by name, so C can call back into it; calling through such
 a pointer needs <code>unsafe</code>. <code>ffi.as_ptr[T](p)</code> and <code>ffi.as_void[T](p)</code> cast
 between <code>*c_void</code> and a typed pointer.</p>
 <pre class="code">fn compare(a: *ffi.c_void, b: *ffi.c_void) -&gt; ffi.c_int { ... }
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size,
+extern "c" fn qsort(base: *ffi.c_void, n: ffi.c_size_t, width: ffi.c_size_t,
                     cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int)
 unsafe { qsort(ffi.as_void[ffi.c_int](&amp;xs[0]), 5, 4, compare) }</pre>
 <p>The type may carry effects, written before <code>extern</code>: a call through a
@@ -825,7 +878,7 @@ address a pointer holds.</p>
 import "ffi"
 import "volatile"
 
-let UART: size = 0x0900_0000
+let UART: u64 = 0x0900_0000
 
 unsafe {
     let fr = ffi.ptr_at[u32](UART + 0x18)
@@ -910,34 +963,31 @@ fn (e: CountError) format() -&gt; string {
     }
 }
 
-fn count_words(path: string) -&gt; Result[size, CountError] {
+fn count_words(path: string) -&gt; Result[int, CountError] {
     let f = os.open(path)?
-    defer f.close()
-    let text = f.read_all()?
-    if text.len() == 0 { return Err(Empty(path.copy())) }
-    let mut n: size = 0
+    let text = f.read_all()?                // f is closed when the function returns
+    if text.len() == 0 { return Err(Empty(path)) }
+    let mut n = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)
 }
 
-fn main() -&gt; Result[(), Error] {
+fn main() -&gt; ! {
     let args = os.args()
-    let mut counts = List[task.Handle[(string, Result[size, CountError])]]()
+    let mut counts = [task.Handle[(string, Result[int, CountError])]][]
     with s = task.scope() {
-        for p in args[1..] {
-            let path = p.copy()
+        for path in args[1..] {
             // A file that cannot be counted is a line of the report,
             // not a failure of the scope: its Result is the task's value.
             counts.push(s.start(fn() {
-                let n = count_words(path)
-                return Ok((path.copy(), n))
+                return Ok((path, count_words(path)))
             }))
         }
         s.wait()?
     }
 
-    let mut total: size = 0
-    for h in counts.into_iter() {
+    let mut total = 0
+    for h in counts {
         let (path, r) = h.take()
         match r {
             Ok(n)  =&gt; { total += n; print(f"{path}: {n}") }
@@ -952,7 +1002,7 @@ fn main() -&gt; Result[(), Error] {
 bottom. Highest first; operators on one line bind equally and associate
 left.</p>
 <pre class="code">postfix   x.f   t.0   x[i]   f(x)   x?
-unary     -x   !x   ~x   &amp;x   *p   &lt;-ch   ref x   ref mut x   weak h
+unary     -x   !x   ~x   &amp;x   *p   &lt;-ch   shared x
                                         (&amp; only at a call site; * only in unsafe)
 as        x as T                        (-x as u8 converts -x; a * b as f64 converts b)
 power     **                            (-x ** 2 and a ** b ** c refused)
@@ -974,11 +1024,11 @@ and a <code>Map</code> by key: <code>m[k]</code> is the value of a key that is t
 read or to change in place (<code>m[k] += 1</code>, <code>m[k].items.push(x)</code>), and a
 panic on a key that is not; <code>m[k] = v</code> inserts or replaces
 (SPEC §8.2). On a type of the program's own, <code>m[i]</code> and <code>m[i, j]</code>
-call its method <code>fn (m: Matrix) index(i: size, j: size) -&gt; borrow
-f64</code>, with as many indices as it takes; the result is a borrow of
-<code>m</code>. Where the element is changed (<code>m[i, j] = x</code>, <code>m[i, j] += x</code>,
-<code>&amp;m[i, j]</code>, a <code>mut</code> method on it) they call <code>fn (m: mut Matrix)
-index_mut(i: size, j: size) -&gt; borrow mut f64</code> instead (SPEC §3.1).</li>
+call its method <code>fn (m: Matrix) index(i: int, j: int) -&gt; f64</code>, with
+as many indices as it takes. Where the element is changed (<code>m[i, j]
+= x</code>, <code>m[i, j] += x</code>, <code>&amp;m[i, j]</code>, a <code>mut</code> method on it) they call
+<code>fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; mut f64</code> instead,
+whose result is the place to change (SPEC §3.1).</li>
 <li><code>t.0</code>, <code>t.1</code> select a tuple's elements by position, counted from
 zero: places to read, to assign through a mutable tuple (<code>t.0 = 1</code>),
 and to borrow, each on its own (<code>f(&amp;t.0, &amp;t.1)</code>). They nest, <code>t.1.0</code>,
@@ -1055,16 +1105,18 @@ the way back is <code>x != 0</code>.</li>
 reuses <code>=&gt;</code> from <code>match</code>:</p>
 <pre class="code">xs.sort(fn(a, b) { return a.key &lt; b.key })
 xs.map(fn(x) =&gt; x * 2)
-spawn fn() { worker(jobs) }</pre>
+s.start(fn() { return worker(jobs) })</pre>
 <p>Parameter types are inferred from the parameter the closure is passed to
 and may be written when they cannot be. The result is inferred from the
 body: where a generic function takes a <code>fn() -&gt; T</code>, a block that
 returns a value binds <code>T</code> to its type, and a block that returns none
 binds <code>T</code> to <code>()</code>, so <code>timed("load", fn() { load(&amp;db) })</code> needs no
 second function for the case without a result. Only a closure literal
-does this: a named <code>fn work()</code> is a <code>fn()</code>, not a <code>fn() -&gt; ()</code>. Capture mode follows the callee's
-parameter mode (SPEC §2.9): a closure passed by borrow captures by borrow; a
-closure passed by <code>own</code>, stored, or spawned captures by move.</p>
+does this: a named <code>fn work()</code> is a <code>fn()</code>, not a <code>fn() -&gt; ()</code>. A closure that
+outlives the call it is passed to, one that is stored or kept, captures
+values by copy and resources by move; one that does not, passed to a
+borrowed parameter or to a scope's <code>start</code>, reads its captures where
+they lie and may change a <code>let mut</code> variable outside it (SPEC §2.9).</p>
 <p>A named function is a value of its <code>fn</code> type wherever one is wanted, and in
 a <code>let</code> that names no type, from this package or another:</p>
 <pre class="code">xs.sort(by_len)
@@ -1074,7 +1126,7 @@ steps.push(shout)</pre>
 <p>A named function and a closure without captures have no environment, so
 they are shareable and copyable (SPEC §6.3). A type parameter may be
 bounded by a <code>fn</code> type, with markers, to ask for one:</p>
-<pre class="code">fn serve_fn[F: fn(Request) -&gt; Response + shareable + copyable](l: own net.Listener, f: own F)</pre>
+<pre class="code">pub fn serve_fn[F: fn(Request) -&gt; Response + shareable + copyable](l: net.Listener, f: F)</pre>
 <h2 id="16-attributes"><a href="#16-attributes">16. Attributes</a></h2>
 <p><code>@name</code> or <code>@name(args)</code> immediately before the declaration it applies to.
 A file-level attribute is the first non-comment line of the file. One
@@ -1110,7 +1162,7 @@ enum Body { @tag("proto", "4") Text(string) }  // and on a variant
 @realtime fn render(buf: mut []f32) { }       // all three, no count, lock or system call, and no loop without a bound (docs/effects.md)
 @bound(64) while err &gt; eps { }                // a loop of at most 64 rounds, before its label if it has one (SPEC §6.1)
 @realtime @bound(16) fn walk(n: Node) { }     // calls itself 16 deep at most, which @realtime and @nopanic then allow
-@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) { }  // run by a device, an invocation an index (docs/gpu.md)
+@kernel fn saxpy(i: int, a: f32, xs: []f32, ys: mut []f32) { }  // run by a device, an invocation an index (docs/gpu.md)
 @trap pub fn (a: Decimal) add(b: Decimal) -&gt; Result[Decimal, Error] { }  // a + b calls it, and panics on Err (SPEC §3.1)
 @clones("x86-64-v3") fn dot(xs: []f32, ys: []f32) -&gt; f32 { }  // also compiled for that level, the copy run chosen at start (docs/simd.md)
 @cpu("aes", "clmul") fn seal_blocks(...) { }  // compiled for those CPU features, in a file for one architecture (docs/hwcrypto.md)
@@ -1246,22 +1298,22 @@ implies <code>@noalloc</code>, and <code>@realtime</code> the three others.</p>
 <code>while</code>, a <code>while let</code>, a <code>loop</code> or a <code>for</code>, on the loop's line or the
 lines above it and before its label, it promises at most <code>n</code> rounds;
 before a function, at most <code>n</code> calls of itself under one another. <code>n</code>
-is a constant <code>size</code> above 0: a literal, or a package-level <code>const</code> or
+is a constant <code>int</code> above 0: a literal, or a package-level <code>const</code> or
 <code>let</code> that holds one. It is the only attribute a statement takes, and
 <code>deox fmt</code> writes it on the loop's line. The checker trusts it; <code>deox
 test -effects</code> aborts on a round or a call past it (SPEC §6.1).</p>
 <p><code>@kernel</code> goes before a top-level function whose first parameter is
-the invocation's index, <code>i: size</code>: <code>gpu.Device.run(saxpy, n, a, xs,
+the invocation's index, <code>i: int</code>: <code>gpu.Device.run(saxpy, n, a, xs,
 &amp;ys)</code> calls it for each index below <code>n</code>, a <code>[]T</code> parameter given a
 <code>gpu.Buffer[T]</code> and a <code>mut []T</code> one <code>&amp;b</code> of one (SPEC §6.5). The checker
 holds it, and what it calls, to what a device runs, and writes its
 <code>mut []T</code> parameters at <code>ys[i]</code> alone or through <code>std/gpu</code>'s atomics.
 <code>@kernel(workgroup: 64)</code> runs its invocations in groups of 64, and a
-parameter written <code>tile: shared [64]f32</code> is the group's memory, which
-<code>run</code> takes no argument for. <code>shared</code> is a word only there, before an
-array type, after a parameter's colon; <code>gpu.barrier()</code> and
+parameter written <code>tile: group [64]f32</code> is the group's memory, which
+<code>run</code> takes no argument for. <code>group</code> is a word only there, before an
+array type, after a parameter's colon (<code>shared</code> names a handle, §10b); <code>gpu.barrier()</code> and
 <code>gpu.local_index()</code> go with it (SPEC §6.5).</p>
-<pre class="code">@kernel(workgroup: 64) fn sums(i: size, xs: []f32, out: mut []f32, tile: shared [64]f32) { }</pre>
+<pre class="code">@kernel(workgroup: 64) fn sums(i: int, xs: []f32, out: mut []f32, tile: group [64]f32) { }</pre>
 <p>The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a
 declaration it says nothing about, <code>@noinline struct</code>, is an error too.</p>
@@ -1373,19 +1425,17 @@ as <code>Ok(Full)</code> or <code>(A, Y)</code>. An arm that the arms above it a
 is an error as well. An arm with a guard covers nothing, since its
 guard may be false: it does not complete a match and hides no arm below
 it, so <code>x if x &gt; 0</code> and <code>x if x &lt;= 0</code> still need a last arm.</p>
-<p><code>match x</code> borrows from a variable, so its bindings are borrows and a
-payload that must be kept is copied. <code>match own x</code> consumes <code>x</code> instead:
-the payloads move into the bindings, which own them, and <code>x</code> is gone
-after the match, as after any move.</p>
-<pre class="code">let reply = match own msg {
-    Text(s)   =&gt; s                        // s is the string itself, not a copy
-    Binary(b) =&gt; encode(b)                // b is owned, so it can be passed by own
-    Ping      =&gt; "pong"
+<p><code>match x</code> reads a variable where it lies; a binding that is kept is a
+copy of a value, which costs a count. A payload that is a resource
+cannot be copied, so taking it out is asked for: <code>match own x</code> consumes
+<code>x</code>, the payloads move into the bindings, and <code>x</code> is gone after the
+match, as after any move.</p>
+<pre class="code">let reply = match own msg {               // msg: Message, which holds a Conn
+    Hello(conn) =&gt; serve(conn)            // conn is the resource itself
+    Ping        =&gt; "pong"
 }</pre>
-<p>A tuple written as the subject is matched element by element. When an
-element is a borrow, or a field that cannot be moved out, nothing is
-moved: each binding borrows from the variable its element came from,
-which stays read-only for the arm.</p>
+<p>A tuple written as the subject is matched element by element, each
+binding reading the variable its element came from.</p>
 <pre class="code">match (a.outcome, b.outcome) {
     (Digest(x), Digest(y)) =&gt; x == y
     _                      =&gt; false
@@ -1396,7 +1446,7 @@ drops one. Every field is named. A type with a destructor is taken
 apart only in the package that declares it, and its destructor then
 does not run: that is how a method gives back what the value wrapped
 (SPEC §2.8).</p>
-<pre class="code">pub fn (w: own Writer) into_inner() -&gt; File {
+<pre class="code">pub fn (w: Writer) into_inner() -&gt; File {
     let mut last = w
     last.flush()
     let Writer{ file, buf: _ } = last     // file moves out; drop() does not run
@@ -1407,14 +1457,19 @@ match t {
     Timed{ at: 0, seq: _, event: _ } =&gt; "at the start"
     Timed{ at, seq: _, event: _ }    =&gt; f"later, at {at}"
 }</pre>
-<p>A bare name in a pattern that may fail to match is compared, not bound,
-when it names a package-level <code>let</code> or <code>const</code> of a number, a rune, a
-bool or a string of the subject's type; any other name binds.</p>
-<pre class="code">let halt: u8 = 3
+<p>A bare name in a pattern is a variant of the subject's enum, or else a
+binding. A constant is compared when it is qualified: by its package,
+or by <code>Self</code> for one of this package.</p>
+<pre class="code">const HALT: u8 = 3
 match op {
-    halt  =&gt; stop()                       // op == 3
-    other =&gt; run(other)
-}</pre>
+    Self.HALT =&gt; stop()                   // op == 3
+    other     =&gt; run(other)
+}
+
+match state {
+    Running(pid) =&gt; stop(pid)
+    Idel         =&gt; {}                    // error: `Idel` matches every State and is never used;
+}                                         //   did you mean the variant `Idle`? to match anything, write `_`</pre>
 <p><code>match mut x</code> changes <code>x</code> where it lies. Each binding is another
 name for the part of <code>x</code> it matched, used as a <code>mut</code> parameter is:
 assigned, changed with a compound assignment, passed with <code>&amp;</code>, the
@@ -1434,16 +1489,17 @@ if let Some(buf) = mut conn.pending {     // also after the = of if let and whil
 the subject is not assigned, moved or passed along whole, and two
 bindings of one arm name two parts, changed independently, of a
 variable, a field, an element <code>xs[i]</code> or a map entry <code>m[k]</code>. The subject
-is held by a variable: one reached through a <code>ref mut</code> handle is
+is held by a variable: one reached through a <code>shared T</code> handle is
 changed by assignment through the handle (§10b), since another handle
 could reach it while the arm runs.</p>
-<p><code>if let</code> and <code>while let</code> take the same <code>own</code>, after the <code>=</code>. The subject
+<p><code>if let</code> and <code>while let</code> take the same <code>own</code>, after the <code>=</code>, for a
+resource. The subject
 is consumed whether or not the pattern matches: when it does not, it is
 dropped before the else branch runs, and it is gone after the <code>if</code>
 either way. <code>while let pat = own x</code> consumes <code>x</code> each time round, so the
 body must assign <code>x</code> a new value, and <code>x</code> is gone after the loop.</p>
-<pre class="code">if let Text(s) = own msg {
-    send(s)                               // s is owned
+<pre class="code">if let Hello(conn) = own msg {
+    serve(conn)                           // conn is moved out of msg
 }
 
 let mut next = Some(first)
@@ -1492,9 +1548,9 @@ by the same rule.</p>
     Click(Left, x, y) | Click(Middle, x, y) | Click(Right, x, y) =&gt; at(x, y)
     Quit   =&gt; "quit"
 }</pre>
-<p>A <code>select</code> case whose body is a single statement that began on the
-case's line keeps it there, unless the line would pass column 100; any
-other body is indented below the case. The bodies kept on adjacent case
+<p>A <code>select</code> arm whose body is a single statement that began on the
+arm's line keeps it there, unless the line would pass column 100; any
+other body is indented below the case. The bodies kept on adjacent arm
 lines align, under the rule for arrows. A loop label is printed directly
 above its loop.</p>
 <p>A comment stays with what it was written beside. One on a line of its

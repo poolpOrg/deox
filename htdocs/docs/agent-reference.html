@@ -86,7 +86,7 @@ value has one owner, a parameter borrows unless it says <code>mut</code> or
 <code>move</code>, <code>&amp;x</code> at the call site lends mutably), <code>ref T</code> handles, and
 what the checker refuses that Rust or Go would accept.</li>
 <li><strong>Errors</strong>: <code>Result</code>, <code>?</code>, the <code>Error</code> interface and context, why a dropped
-result is an error, <code>panic</code>, <code>defer</code> and <code>with</code>.</li>
+result is an error, <code>panic</code>, <code>onexit</code> and <code>with</code>.</li>
 <li><strong>Concurrency</strong>: <code>spawn</code>, channels, <code>select</code>, task scopes.</li>
 <li><strong>The library agents reach for</strong>: the prelude's collections and
 iterators, <code>strings</code>, <code>os</code>, <code>io</code>, <code>path</code>, <code>flag</code>, <code>time</code>,

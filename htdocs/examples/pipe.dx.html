@@ -125,10 +125,10 @@ fn is_prime(n: int) -&gt; bool {
 fn emit[T: shareable](out: chan T, v: own T, ctx: context.Context) -&gt; bool {
     let mut sent = false
     select {
-        case out &lt;- v:
+        out &lt;- v =&gt; {
             sent = true
-        case &lt;-ctx.done():
-            { }
+        }
+        &lt;-ctx.done() =&gt; {}
     }
     return sent
 }
@@ -158,10 +158,12 @@ fn worker(jobs: own chan string, out: own chan Tested, errs: own chan string, ct
     loop {
         let mut line = ""
         select {
-            case j := &lt;-jobs:
+            j = &lt;-jobs =&gt; {
                 line = j or break
-            case &lt;-ctx.done():
+            }
+            &lt;-ctx.done() =&gt; {
                 break
+            }
         }
         match strings.parse_int(strings.trim_space(line)) {
             Some(n) =&gt; {
@@ -183,13 +185,15 @@ fn worker(jobs: own chan string, out: own chan Tested, errs: own chan string, ct
 fn forward(from: own chan Tested, merged: own chan Tested, ctx: own context.Context, c: own Counters, forwarders: own sync.WaitGroup, wg: own sync.WaitGroup) {
     loop {
         select {
-            case t := &lt;-from:
+            t = &lt;-from =&gt; {
                 {
                     if !emit(merged, t or break, ctx) { break }
                     c.merged.add(1)
                 }
-            case &lt;-ctx.done():
+            }
+            &lt;-ctx.done() =&gt; {
                 break
+            }
         }
     }
     forwarders.done()
@@ -232,7 +236,7 @@ fn run(src: own Source, opts: Options, parent: context.Context) -&gt; Outcome {
     let mut out = Outcome{ ended: Complete, counted: 0, primes: 0, by_digit: [10]int{}, generated: 0, tested: 0, merged: 0, drained: false }
     loop {
         select {
-            case t := &lt;-merged:
+            t = &lt;-merged =&gt; {
                 {
                     let r = t or break
                     out.counted += 1
@@ -242,15 +246,18 @@ fn run(src: own Source, opts: Options, parent: context.Context) -&gt; Outcome {
                     }
                     if out.counted == opts.stop_after { ctx.cancel() }
                 }
-            case &lt;-ctx.done():
+            }
+            &lt;-ctx.done() =&gt; {
                 break
+            }
         }
     }
     // A worker reports before it cancels, so its message is here by now.
     select {
-        case why := &lt;-errs:
+        why = &lt;-errs =&gt; {
             out.ended = Failed(why: why or "unknown")
-        default:
+        }
+        _ =&gt; {
             {
                 out.ended = match ctx.err() {
                     Some(e) =&gt; match e {
@@ -260,15 +267,18 @@ fn run(src: own Source, opts: Options, parent: context.Context) -&gt; Outcome {
                     None    =&gt; Complete
                 }
             }
+        }
     }
     ctx.cancel()
     let drained = chan ()(1)
     spawn signal_drained(wg, drained.copy())
     select {
-        case &lt;-drained:
+        &lt;-drained =&gt; {
             out.drained = true
-        case &lt;-time.after(opts.grace):
+        }
+        &lt;-time.after(opts.grace) =&gt; {
             out.drained = false
+        }
     }
     out.generated = c.generated.load()
     out.tested = c.tested.load()

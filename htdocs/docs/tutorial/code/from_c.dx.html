@@ -137,7 +137,7 @@ fn main() -&gt; Result[(), Error] {
     let line = f"{name}: {x:5} 0x{big:x} {ratio:.2f}"
 
     let f = os.create("/tmp/deox-from-c.txt")?
-    defer discard os.remove("/tmp/deox-from-c.txt")
+    onexit discard os.remove("/tmp/deox-from-c.txt")
     f.write(line)?
     f.close()
 

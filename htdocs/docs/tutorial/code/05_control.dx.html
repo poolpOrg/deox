@@ -47,10 +47,10 @@
 }
 
 fn report() {
-    defer print("3. deferred: runs as report returns")
+    onexit print("3. deferred: runs as report returns")
     print("1. first")
     {
-        defer print("2. deferred: runs as the inner block ends")
+        onexit print("2. deferred: runs as the inner block ends")
     }
 }
 

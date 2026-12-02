@@ -61,12 +61,14 @@ fn heartbeat(ctx: own context.Context, beats: own chan int) {
     let mut n = 0
     loop {
         select {
-            case &lt;-ctx.done():
+            &lt;-ctx.done() =&gt; {
                 close(beats)
                 return
-            case &lt;-time.after(time.milliseconds(10)):
+            }
+            &lt;-time.after(time.milliseconds(10)) =&gt; {
                 n += 1
                 beats &lt;- n
+            }
         }
     }
 }

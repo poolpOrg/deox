@@ -172,7 +172,7 @@ fn selftest() -&gt; Result[(), Error] {
 
     let dir = f"{os.temp_dir()}/urlcheck-{os.pid()}"
     os.mkdir_all(dir)?
-    defer discard os.remove_all(dir)
+    onexit discard os.remove_all(dir)
     let list = f"{dir}/urls.txt"
     os.write_file(list, f"# the self-test's list\n{base}/\n{base}/moved\n\n{base}/missing\n{base}/slow\nhttp://127.0.0.1:1/\n")?
 

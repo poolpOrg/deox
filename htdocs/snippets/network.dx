@@ -13,11 +13,13 @@ fn run_all(jobs: List[string]) {
     }
     for _ in 0..jobs.len() {
         select {
-            case name := <-done:
+            name = <-done => {
                 print(f"{name or ""} done")
-            case <-ctx.done():
+            }
+            <-ctx.done() => {
                 print("deadline passed")
                 return
+            }
         }
     }
 }

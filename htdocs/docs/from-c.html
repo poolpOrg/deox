@@ -74,7 +74,7 @@ suite compiles.</p>
 <tr><td><code>char *</code> you must <code>free</code></td><td><code>string</code>, and <code>strbuf</code> to build one: <code>buf.push(name)</code></td></tr>
 <tr><td><code>snprintf(line, n, "%s: %5ld 0x%lx %.2f", ...)</code></td><td><code>f"{name}: {x:5} 0x{big:x} {ratio:.2f}"</code></td></tr>
 <tr><td><code>FILE *f = fopen(path, "w"); if (!f) return -1;</code></td><td><code>let f = os.create("/tmp/deox-from-c.txt")?</code></td></tr>
-<tr><td><code>goto cleanup;</code></td><td><code>defer discard os.remove("/tmp/deox-from-c.txt")</code></td></tr>
+<tr><td><code>goto cleanup;</code></td><td><code>onexit discard os.remove("/tmp/deox-from-c.txt")</code></td></tr>
 <tr><td><code>c = (uint8_t)(c + data[i]);</code></td><td><code>c = u8.wrapping_add(c, data[i])</code></td></tr>
 <tr><td><code>#include &lt;math.h&gt;</code> and <code>-lm</code></td><td><code>link "m"</code> and <code>extern "c" fn sqrt(x: f64) -&gt; f64</code></td></tr>
 <tr><td><code>struct timeval</code> from a header</td><td><code>@c struct Timeval {</code></td></tr>
@@ -96,7 +96,7 @@ the owner goes out of scope, destructors included, in a known order.
 Using a value after it was moved or while something still borrows it
 is a compile error, so use-after-free and double free are not states
 the program can reach. What the <code>goto cleanup</code> idiom does by hand is
-<code>defer</code>. Shared ownership, when you need it, is a counted handle
+<code>onexit</code>. Shared ownership, when you need it, is a counted handle
 (<code>ref</code>, <code>ref mut</code>), not a convention in a comment.</p>
 <p><strong>Arithmetic does not do things silently.</strong> There are no implicit
 conversions, not even between <code>int</code> and <code>size</code>; a narrowing conversion

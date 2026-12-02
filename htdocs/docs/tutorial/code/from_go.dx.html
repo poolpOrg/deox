@@ -101,7 +101,7 @@ fn main() -&gt; Result[(), Error] {
     let x = 1
     let mut count = 0
     let name: string = "ada"
-    defer print("done")
+    onexit print("done")
 
     let mut xs = List[int]()
     xs.push(4)
@@ -136,8 +136,8 @@ fn main() -&gt; Result[(), Error] {
     let got = &lt;-ch or 0
     ch &lt;- 1
     select {
-        case n := &lt;-ch: print(f"{got} then {n or 0}")
-        default:        print("nothing yet")
+        n = &lt;-ch =&gt; print(f"{got} then {n or 0}")
+        _        =&gt; print("nothing yet")
     }
     return Ok
 }
