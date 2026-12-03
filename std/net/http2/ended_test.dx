@@ -4,14 +4,16 @@
 import "net"
 import "net/http"
 import "sync"
+import "task"
 import "time"
 
 // A handler that, for "/wait", waits for its stream's end before it
 // answers, and counts the ends it heard of; for "/after" it answers at
-// once and has a task count its stream's end; any other path is
-// answered at once.
+// once and has a task of its group count its stream's end; any other
+// path is answered at once.
 struct Waiter : StreamHandler {
     heard: sync.AtomicInt
+    tasks: task.Group
 }
 
 fn (w: Waiter) open(req: http.Request, body: own Body) -> http.Response {
@@ -21,7 +23,10 @@ fn (w: Waiter) open(req: http.Request, body: own Body) -> http.Response {
             <-time.after(30 * time.second) => {}
         }
     }
-    if req.path() == "/after" { spawn count_end(body.ended(), w.heard.copy()) }
+    if req.path() == "/after" {
+        let (ended, heard) = (body.ended(), w.heard.copy())
+        w.tasks.start(fn() { count_end(ended.copy(), heard.copy()) })
+    }
     return http.response(200, "ok")
 }
 
@@ -32,12 +37,17 @@ fn count_end(ended: own chan (), heard: own sync.AtomicInt) {
     }
 }
 
-fn start_waiter() -> (string, Waiter) {
+// The server's address, its handler, and the group it runs in, which
+// stops it when it is dropped.
+fn start_waiter() -> (string, Waiter, task.Group) {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
-    let w = Waiter{ heard: sync.atomic(0) }
-    spawn serve_streams(l, w.copy())
-    return (addr, w)
+    let w = Waiter{ heard: sync.atomic(0), tasks: task.group() }
+    let g = task.group()
+    let mut listener = Some(l)
+    let h = w.copy()
+    g.start(fn() { if let Some(l) = listener.take() { discard serve_streams(l, h.copy()) } })
+    return (addr, w, g)
 }
 
 fn waiter_req(base: string, path: string) -> http.Request {
@@ -57,13 +67,14 @@ fn stop_after(stop: own chan (), d: time.Duration) {
 }
 
 @test fn a_handler_hears_a_reset_before_it_answers() {
-    let (addr, w) = start_waiter()
+    let (addr, w, server) = start_waiter()
     let base = f"http://{addr}"
     let cc = connect(net.dial(addr) or panic("dial"), client())
     // The client gives up on a request whose handler has not answered:
     // the stream is reset, and the handler hears of it at once.
     let stop = chan ()(1)
-    spawn stop_after(stop.copy(), 50 * time.millisecond)
+    let stopper = stop.copy()
+    server.start(fn() { stop_after(stopper.copy(), 50 * time.millisecond) })
     let began = time.now()
     match cc.send(waiter_req(base, "/wait"), stop) {
         Ok(_)  => panic("a cancelled request was answered")
@@ -80,7 +91,7 @@ fn stop_after(stop: own chan (), d: time.Duration) {
 // A stream answered in full is over too: ended() closes after the
 // response, for whatever the handler left waiting on it.
 @test fn a_stream_answered_in_full_ends() {
-    let (addr, w) = start_waiter()
+    let (addr, w, server) = start_waiter()
     let cc = connect(net.dial(addr) or panic("dial"), client())
     let r = cc.send(waiter_req(f"http://{addr}", "/after"), chan ()(1)) or panic("answered")
     assert(r.body == "ok", "the answer")

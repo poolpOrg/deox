@@ -518,10 +518,6 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1\n2\n23\n9\n1\n2\n3\n9\n1\n7\n7\n7\n",
 		},
 		{
-			file:    "spawnvalue.dx",
-			wantOut: "8\n20\n21\n60\n55\n61\n72\n",
-		},
-		{
 			file:    "backendsagree.dx",
 			wantOut: "250 65530 -6 125 251\n2 1 3 ell 2\n  true|false |  x|y  |\n2 -55340232221128654851 true false 5\n18446744073709551617 36893488147419103234 1\n",
 		},
@@ -749,10 +745,6 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "iterators.dx",
 			wantOut: "5 16\n5 4\n3\n35\n1a\n2b\n10 7 true false\n6 4 99\n1 9 0\n6 11 30\n",
-		},
-		{
-			file:    "spawnmethod.dx",
-			wantOut: "alpha 1 beta 2\n7 3\n",
 		},
 		{
 			file:    "corners.dx",
@@ -1904,7 +1896,6 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
-		{file: "../checker/testdata/ok/spawnvalue.dx", must: true},
 		{file: "../checker/testdata/ok/mutslice.dx", must: true},
 		{file: "../checker/testdata/ok/arrayloop.dx", must: true},
 		{file: "../checker/testdata/ok/trivarg.dx", must: true},
@@ -1940,7 +1931,6 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/paniconexit.dx", must: true},
 		{file: "../checker/testdata/ok/onerror.dx", must: true},
 		{file: "../checker/testdata/ok/corners.dx", must: true},
-		{file: "../checker/testdata/ok/spawnmethod.dx", must: true},
 		{file: "../checker/testdata/ok/iterators.dx", must: true},
 		{file: "../checker/testdata/ok/orderedmap.dx", must: true},
 		{file: "../checker/testdata/ok/textops.dx", must: true},

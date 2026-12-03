@@ -2,6 +2,7 @@
 // stored in a struct or a list, bound by a let, from this package or
 // another.
 import "strings"
+import "task"
 
 fn by_len(a: string, b: string) -> bool { return a.len() < b.len() }
 fn shout(s: string) -> string { return strings.to_upper(s) + "!" }
@@ -14,7 +15,7 @@ fn count_down(n: int, out: chan int) {
 // A named function or a closure without captures has no environment:
 // it crosses into a task and copies, so a type parameter bounded by
 // its fn type can ask for shareable and copyable.
-fn run_all[F: fn(string) -> string + shareable + copyable](f: own F, words: own List[string], out: own chan string) {
+fn run_all[F: fn(string) -> string + shareable + copyable](f: F, words: List[string], out: chan string) {
     let g = f.copy()
     for w in words { out <- g(w) + f(w) }
 }
@@ -49,10 +50,14 @@ fn main() {
     let out = chan string(8)
     let mut ws = List[string]()
     ws.push("a")
-    spawn run_all(shout, ws, out.copy())
+    let tasks = task.group()
+    let o1 = out.copy()
+    tasks.start(fn() { run_all(shout, ws, o1) })
     let mut ws2 = List[string]()
     ws2.push("c")
-    spawn run_all(fn(s) => s + "?", ws2, out.copy())
+    let question = fn(s: string) => s + "?"
+    let o2 = out.copy()
+    tasks.start(fn() { run_all(question, ws2, o2) })
     let first = <-out or "?"
     let second = <-out or "?"
     print(if first < second { first + " " + second } else { second + " " + first })

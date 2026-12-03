@@ -109,6 +109,9 @@ fn (q: Qpack) decode(c: quic.Conn, stream_id: u64, block: string, max: size) -> 
             select {
                 <-w => {
                     t.stop()
+                    // A cancelled task's select takes this case at once:
+                    // the section would be decoded again for ever.
+                    if task.cancelled() { return Err("the request was cancelled") }
                     break
                 }
                 <-t.c => {}

@@ -112,10 +112,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "spawn_statement"
-        },
-        {
-          "type": "SYMBOL",
           "name": "unsafe_block"
         },
         {
@@ -3083,10 +3079,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "spawn_statement"
-        },
-        {
-          "type": "SYMBOL",
           "name": "unsafe_block"
         },
         {
@@ -3562,19 +3554,6 @@
         {
           "type": "STRING",
           "value": "discard"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "_expression"
-        }
-      ]
-    },
-    "spawn_statement": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "STRING",
-          "value": "spawn"
         },
         {
           "type": "SYMBOL",

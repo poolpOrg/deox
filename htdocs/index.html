@@ -105,7 +105,7 @@ hello, world
     <article class="card c-green">
       <div class="sprite" aria-hidden="true">&amp;</div>
       <h3>TASKS</h3>
-      <p>Go's model: <code>spawn</code>, channels and <code>select</code>, and task scopes that join, cancel, carry deadlines and lend their frame. A task is cheap, one that waits on a channel, timer or socket costs nothing, and a test can run them under a seed it replays.</p>
+      <p>Go's model of tasks, channels and <code>select</code>, with every task started in a task scope or a task group: scopes join, cancel, carry deadlines and lend their frame, and a group's tasks end with it. A task is cheap, one that waits on a channel, timer or socket costs nothing, and a test can run them under a seed it replays.</p>
     </article>
     <article class="card c-cyan">
       <div class="sprite" aria-hidden="true">?</div>
@@ -187,7 +187,7 @@ fn report(name: string, text: string) -> Result[string, Error] {
     let retries = cfg.retries or 3
     return Ok(f"{cfg.host}:{cfg.port}, {retries} retries")
 }</pre>
-<pre role="tabpanel" id="s-tasks" aria-labelledby="t-tasks" class="code" data-lang="dx" hidden>import "sync"
+<pre role="tabpanel" id="s-tasks" aria-labelledby="t-tasks" class="code" data-lang="dx" hidden>import "task"
 
 struct Job {
     id: int
@@ -195,26 +195,29 @@ struct Job {
 }
 
 // A worker receives jobs until the channel is closed.
-fn worker(jobs: own chan Job, results: own chan (int, int), wg: own sync.WaitGroup) {
+fn worker(jobs: chan Job, results: chan (int, int)) {
     for job in jobs {
         results <- (job.id, fib(job.n))
     }
-    wg.done()
 }
 
 fn main() {
     let jobs = chan Job(8)  // buffered
     let results = chan (int, int)(8)
-    let wg = sync.wait_group()
-    for _ in 0..3 {
-        wg.add(1)
-        spawn worker(jobs.copy(), results.copy(), wg.copy())
+    // The workers are tasks of a scope: they end before its block does.
+    with s = task.scope() {
+        for _ in 0..3 {
+            s.start(fn() {
+                worker(jobs, results)
+                return Ok
+            })
+        }
+        for id in 0..8 {
+            jobs <- Job{ id: id, n: 20 + id }
+        }
+        close(jobs)
+        s.wait() or panic("a worker failed")
     }
-    for id in 0..8 {
-        jobs <- Job{ id: id, n: 20 + id }
-    }
-    close(jobs)
-    wg.wait()
     close(results)
 }</pre>
 <pre role="tabpanel" id="s-shapes" aria-labelledby="t-shapes" class="code" data-lang="dx" hidden>struct Point {

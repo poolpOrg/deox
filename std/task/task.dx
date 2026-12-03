@@ -13,7 +13,7 @@
 //
 // A block left without wait(), by a ?, a return or a break, cancels the
 // children and waits for them in the scope's destructor, dropping what
-// they returned. s.start is the scope's spawn, which is a keyword. A
+// they returned. s.start starts a task, a child of the scope. A
 // child's closure borrows what was declared before the with, which
 // outlives every child, and moves what was declared in the block; what
 // it borrows or captures must be shareable (SPEC §6.3). A variable a

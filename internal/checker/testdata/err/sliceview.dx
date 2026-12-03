@@ -1,6 +1,8 @@
 // A slice is a view of storage it does not own. A variable that holds
 // one borrows that storage until its scope ends, whatever it is assigned
 // later, and no other value may hold a slice at all.
+import "task"
+
 struct Box {
     items: List[int]
     n: int
@@ -146,7 +148,8 @@ fn spawned() {
     let xs = ints(4)
     let s = xs[..]
     let done = chan int(1)
-    spawn fn() { done <- s[0] }  // ERROR "closure captures s, which is a borrow"
+    let g = task.group()
+    g.start(fn() { done <- s[0] })  // ERROR "closure captures s, which is a borrow"
 }
 
 fn from_closure() {

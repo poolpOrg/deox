@@ -6,6 +6,7 @@ import "os"
 import "runtime"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 // The hot function: nearly all of the CPU time of `hot`.
@@ -50,21 +51,25 @@ fn burn_b(n: int) -> int {
     return x
 }
 
-fn run_a(n: int, out: own chan int) {
+// run_a and run_b are kept out of the closures that start them, so that
+// a profile names them when burn_a and burn_b are inlined.
+@noinline
+fn run_a(n: int, out: chan int) {
     out <- burn_a(n)
 }
 
-fn run_b(n: int, out: own chan int) {
+@noinline
+fn run_b(n: int, out: chan int) {
     out <- burn_b(n)
 }
 
 // A task that waits on a channel nobody sends on until the end.
-fn waiter(gate: own chan int, got: own chan int) {
+fn waiter(gate: chan int, got: chan int) {
     let v = <-gate or 0
     got <- v
 }
 
-fn napper(ms: int, done: own chan int) {
+fn napper(ms: int, done: chan int) {
     time.sleep(time.milliseconds(ms))
     done <- 1
 }
@@ -77,23 +82,38 @@ fn tasks(n: int) {
     let gate = chan int()
     let got = chan int(4)
     let done = chan int(1)
-    for i in 0..4 {
-        spawn waiter(gate.copy(), got.copy())
+    with sc = task.scope() {
+        for i in 0..4 {
+            sc.start(fn() {
+                waiter(gate, got)
+                return Ok
+            })
+        }
+        sc.start(fn() {
+            napper(100, done)
+            return Ok
+        })
+        sc.start(fn() {
+            run_a(n, ra)
+            return Ok
+        })
+        sc.start(fn() {
+            run_b(n, rb)
+            return Ok
+        })
+        let a = <-ra or 0
+        let b = <-rb or 0
+        let d = <-done or 0
+        for i in 0..4 {
+            gate <- i
+        }
+        let mut s = 0
+        for i in 0..4 {
+            s += <-got or 0
+        }
+        print(f"{a % 10} {b % 10} {d} {s}")
+        sc.wait() or panic("tasks: a task failed")
     }
-    spawn napper(100, done.copy())
-    spawn run_a(n, ra.copy())
-    spawn run_b(n, rb.copy())
-    let a = <-ra or 0
-    let b = <-rb or 0
-    let d = <-done or 0
-    for i in 0..4 {
-        gate <- i
-    }
-    let mut s = 0
-    for i in 0..4 {
-        s += <-got or 0
-    }
-    print(f"{a % 10} {b % 10} {d} {s}")
 }
 
 // Nearly no CPU: everything waits, on channels and on the clock.
@@ -101,19 +121,28 @@ fn blocked() {
     let gate = chan int()
     let got = chan int(4)
     let done = chan int(1)
-    for i in 0..4 {
-        spawn waiter(gate.copy(), got.copy())
+    with sc = task.scope() {
+        for i in 0..4 {
+            sc.start(fn() {
+                waiter(gate, got)
+                return Ok
+            })
+        }
+        sc.start(fn() {
+            napper(400, done)
+            return Ok
+        })
+        let d = <-done or 0
+        for i in 0..4 {
+            gate <- i
+        }
+        let mut s = 0
+        for i in 0..4 {
+            s += <-got or 0
+        }
+        print(f"{d} {s}")
+        sc.wait() or panic("blocked: a task failed")
     }
-    spawn napper(400, done.copy())
-    let d = <-done or 0
-    for i in 0..4 {
-        gate <- i
-    }
-    let mut s = 0
-    for i in 0..4 {
-        s += <-got or 0
-    }
-    print(f"{d} {s}")
 }
 
 fn by_value(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
@@ -210,11 +239,16 @@ fn deadlock(dump: bool) {
     let wg = sync.wait_group()
     let m = sync.mutex(0)
     wg.add(2)
-    spawn left(a.copy(), b.copy(), wg.copy())
-    spawn right(b.copy(), a.copy(), wg.copy())
-    spawn sleeper()
+    let g = task.group()
+    let (la, lb, lw) = (a.copy(), b.copy(), wg.copy())
+    g.start(fn() { left(la.copy(), lb.copy(), lw.copy()) })
+    let (ra, rb, rw) = (b.copy(), a.copy(), wg.copy())
+    g.start(fn() { right(ra.copy(), rb.copy(), rw.copy()) })
+    g.start(fn() { sleeper() })
+    let held = m.copy()
     m.lock(fn(v) {
-        spawn locker(m.copy())
+        let h = held.copy()
+        g.start(fn() { locker(h.copy()) })
         if dump {
             time.sleep(time.milliseconds(100))
             runtime.dump_tasks()

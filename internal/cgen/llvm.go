@@ -1661,8 +1661,6 @@ func (l *llGen) stmt0(s ast.Stmt) {
 		l.jump(s.Label, false)
 	case *ast.SendStmt:
 		l.sendStmt(s)
-	case *ast.SpawnStmt:
-		l.spawnStmt(s)
 	case *ast.SelectStmt:
 		l.selectStmt(s)
 	case *ast.ExitStmt:

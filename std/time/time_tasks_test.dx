@@ -3,6 +3,8 @@
 // The tests of time_test.dx that need tasks or channels, which a target with
 // none of them (wasi/wasm32) does not run.
 
+import "task"
+
 @test fn after_times_out_a_select() {
     let slow = chan int(1)
     let mut timed_out = false
@@ -33,10 +35,12 @@
     assert(sleep_or(milliseconds(20), never), "the time passed")
     assert(since(from).millis() >= 20, "and not before")
     let stop = chan ()()
-    // Read before the spawn: the task may start its 20 ms on another
+    // Read before the start: the task may start its 20 ms on another
     // worker before this one reads the clock.
     let again = now()
-    spawn stop_after(milliseconds(20), stop.copy())
+    let g = task.group()
+    let closer = stop.copy()
+    g.start(fn() { stop_after(milliseconds(20), closer.copy()) })
     assert(!sleep_or(seconds(30), stop), "the channel ended it")
     let took = since(again).millis()
     assert(took >= 20 && took < 5000, f"when it closed, not at the time ({took} ms)")
@@ -52,11 +56,15 @@
     // The timers are a heap: each of these wakes at its own time,
     // whatever order they went to sleep in. Each wake is told from the
     // same start, so the order holds however late a sleeper started:
-    // measured from its own start, one spawned 30 ms after another on
+    // measured from its own start, one started 30 ms after another on
     // a loaded machine could report less than the one woken before it.
     let done = chan int(64)
     let from = now()
-    for i in 0..64 { spawn sleeper(from, milliseconds((i * 37) % 64 + 1), done.copy()) }
+    let g = task.group()
+    for i in 0..64 {
+        let to = done.copy()
+        g.start(fn() { sleeper(from, milliseconds((i * 37) % 64 + 1), to.copy()) })
+    }
     let mut last = 0
     for _ in 0..64 {
         let took = <-done or -1

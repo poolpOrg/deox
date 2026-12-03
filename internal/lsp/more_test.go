@@ -376,9 +376,6 @@ func TestCodeActions(t *testing.T) {
 		{"a let that is changed",
 			"fn main() {\n    let x = 1\n    x = 2\n    print(f\"{x}\")\n}\n",
 			"x = 2", "Declare x with let mut", "    let mut x = 1\n    x = 2\n"},
-		{"a spawned call of a closure",
-			"fn main() {\n    spawn fn() { print(\"a\") }()\n}\n",
-			"spawn", "remove the ()", "    spawn fn() { print(\"a\") }\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

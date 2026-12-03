@@ -519,16 +519,18 @@ func TestWasmTasks(t *testing.T) {
 	t.Run("everything", func(t *testing.T) {
 		src := filepath.Join(dir, "tasks.dx")
 		text := `import "sync"
+import "task"
 import "time"
 
 fn main() {
+    let tasks = task.group()
     // An unbuffered channel: each send waits for its receiver.
     let c = chan int()
     let tx = c.copy()
-    spawn fn() {
+    tasks.start(fn() {
         for i in 0..5 { tx <- i * i }
         close(tx)
-    }
+    })
     let mut sum = 0
     loop {
         let v = <-c or break
@@ -543,14 +545,14 @@ fn main() {
         let rx = jobs.copy()
         let t = total.copy()
         let d = done.copy()
-        spawn fn() {
+        tasks.start(fn() {
             loop {
                 let j = <-rx or break
                 time.sleep(time.milliseconds(1))
                 t.lock(fn(n) { n += j })
             }
             d.done()
-        }
+        })
     }
     for j in 1..21 { jobs <- j }
     close(jobs)
@@ -566,12 +568,12 @@ fn main() {
     print(f"sum={sum} total={total.get(fn(n) => n)} timed_out={timed_out}")
     let boom = chan ()()
     let b = boom.copy()
-    spawn fn() {
+    tasks.start(fn() {
         let xs = [1, 2, 3]
         let i: size = 7
         print(f"{xs[i]}")
         b <- ()
-    }
+    })
     discard <-boom
 }
 `

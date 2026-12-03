@@ -1,4 +1,6 @@
 // with, from and in are contextual keywords: names elsewhere.
+import "arena"
+
 struct Span {
     from: int
     to: int
@@ -18,7 +20,8 @@ fn main() {
     for in in 0..3 { xs.push(in) }
     let span = Span{ from: 2, to: 9 }
     let with = width(span.from, span.to)
-    with w = make_span(1, 4) {
+    with a = arena.new() {
+        let w = make_span(1, 4)
         print(f"{with} {w.to - w.from} {xs.len()} {span.start()}")
     }
 }

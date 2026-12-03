@@ -4306,7 +4306,11 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	}
 	pthread_mutex_t **mus = small ? mbuf : malloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
-	dx_park(DX_WAIT_SELECT, (void *)(uintptr_t)n, mus, nl);
+	/* A send or a receive in a task of a scope or a group waits on its
+	 * channel and on the task's stop: it is shown as the send or the
+	 * receive it is, not as a select the program did not write. */
+	if (stop != NULL && n == 1) dx_park(cases[0].dir == 1 ? DX_WAIT_CHAN_SEND : DX_WAIT_CHAN_RECV, cases[0].c, mus, nl);
+	else dx_park(DX_WAIT_SELECT, (void *)(uintptr_t)n, mus, nl);
 	/* Woken: one case fired. Withdraw the other waiters. */
 	for (int j = 0; j < nl; j++) pthread_mutex_lock(&locks[j]->mu);
 	int chosen = sel.index;

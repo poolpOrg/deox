@@ -59,7 +59,7 @@ fn say(s: string) {
 fn work() { }
 
 // What never parks: arithmetic, the collections' builtins that are
-// declared @noblock, a select with a `_` arm, a spawn.
+// declared @noblock, a select with a `_` arm.
 @noblock
 fn fine(xs: mut List[int], ch: chan int) -> size {
     let mut n = xs.len()
@@ -69,7 +69,6 @@ fn fine(xs: mut List[int], ch: chan int) -> size {
         v = <-ch => n += 1
         _        => n += 2
     }
-    spawn work()
     return n
 }
 
@@ -98,7 +97,7 @@ struct Waiter {
 }
 
 fn (w: own Waiter) drop() {
-    w.ch <- 1  // ERROR "waits is @noblock, but it drops a Waiter, which calls Waiter.drop (line 106), which sends on a channel"
+    w.ch <- 1  // ERROR "waits is @noblock, but it drops a Waiter, which calls Waiter.drop (line 105), which sends on a channel"
 }
 
 @noblock
@@ -149,7 +148,7 @@ fn grows(xs: mut List[int]) {
 
 // The chain names each call down to the one that allocates.
 fn deep(n: int) -> ref int {
-    return ref n  // ERROR "boxes is @noalloc, but it calls middle2 (line 162), which calls deep (line 156), which makes a ref, which allocates its box"
+    return ref n  // ERROR "boxes is @noalloc, but it calls middle2 (line 161), which calls deep (line 155), which makes a ref, which allocates its box"
 }
 
 fn middle2(n: int) -> int {
@@ -165,11 +164,6 @@ fn boxes(n: int) -> int {
 @noalloc
 fn chans() {
     let ch = chan int(1)  // ERROR "chans is @noalloc, but it makes a channel, which allocates it"
-}
-
-@noalloc
-fn spawns() {
-    spawn quiet()  // ERROR "spawns is @noalloc, but it spawns a task"
 }
 
 @noalloc
@@ -237,9 +231,6 @@ fn escapes(n: int) -> fn() -> int {
 fn upper(s: string) -> size {
     return strings.split(s, ",").len()  // ERROR "upper is @noalloc, but it calls strings.split, a builtin that is not declared @noalloc; use what the runtime declares @noalloc, or remove @noalloc"
 }
-
-// @noblock and @noalloc are inferred apart: spawning keeps @noblock.
-fn spawner() { spawn quiet() }
 
 // A C function keeps an effect when its declaration says so, and none
 // otherwise (step 7); the switch to the system stack keeps every one.

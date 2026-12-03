@@ -326,19 +326,17 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 		}
 	}
-	// What js.promise and std/js's run are given runs as a task of its
-	// own, as what a spawn starts does: it is not this function's reach.
+	// What js.promise and std/js's run are given, and what a task
+	// scope's or a group's start is given, runs as a task of its own:
+	// it is not this function's reach.
 	detached := map[*ast.FuncLit]bool{}
 	walkChildren(ef.body(), func(n any) bool {
 		if fl, ok := n.(*ast.FuncLit); ok && detached[fl] {
 			return false
 		}
 		switch x := n.(type) {
-		case *ast.SpawnStmt:
-			spawned[unparenExpr(x.Call)] = true
-			ef.add(x.At, NoAlloc, "spawns a task, which allocates the task and its stack", "spawn it from a function that is not @noalloc")
 		case *ast.CallExpr:
-			if ci := c.info.Calls[x]; ci != nil && ci.Fn != nil && ci.Fn.Pkg != nil && ci.Fn.Pkg.Path == "js" && ci.Fn.Recv == nil && (ci.Fn.Name() == "promise" || ci.Fn.Name() == "run") {
+			if ci := c.info.Calls[x]; ci != nil && ci.Fn != nil && ci.Fn.Pkg != nil && (ci.Fn.Pkg.Path == "js" && ci.Fn.Recv == nil && (ci.Fn.Name() == "promise" || ci.Fn.Name() == "run") || isTaskSpawn(ci.Fn) || isGroupStart(ci.Fn)) {
 				for _, a := range ci.Args {
 					if fl, ok := unparenExpr(a).(*ast.FuncLit); ok {
 						detached[fl] = true

@@ -4,6 +4,7 @@
 // none of them (wasi/wasm32) does not run.
 
 import "strings"
+import "task"
 
 @test fn write_file_atomic_replaces_whole() -> Result[(), io.Error] {
     let root = scratch("atomic")?
@@ -44,7 +45,8 @@ import "strings"
     let watched = path.copy()
     let report = seen.copy()
     let enough = rewritten.copy()
-    spawn fn() {
+    let g = task.group()
+    g.start(fn() {
         // 200 times at least, and until the file has been replaced a
         // few times under it: with one worker the reader may get all
         // its turns while the first write waits for the disk.
@@ -63,7 +65,7 @@ import "strings"
             }
         }
         report <- bad
-    }
+    })
     // The file is rewritten until the reader has read it 200 times.
     let mut writes = 0
     let mut bad = -1

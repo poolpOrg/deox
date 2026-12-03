@@ -241,7 +241,6 @@ pub enum Stmt {
     LoopStmt(LoopStmt)
     ExitStmt(ExitStmt)
     DiscardStmt(DiscardStmt)
-    SpawnStmt(SpawnStmt)
     WithStmt(WithStmt)
     UnsafeStmt(UnsafeStmt)
     AsmStmt(AsmStmt)
@@ -265,7 +264,6 @@ fn (e: Stmt) dump(depth: int, sb: mut strbuf) {
         LoopStmt(n)     => n.dump(depth, &sb)
         ExitStmt(n)     => n.dump(depth, &sb)
         DiscardStmt(n)  => n.dump(depth, &sb)
-        SpawnStmt(n)    => n.dump(depth, &sb)
         WithStmt(n)     => n.dump(depth, &sb)
         UnsafeStmt(n)   => n.dump(depth, &sb)
         AsmStmt(n)      => n.dump(depth, &sb)
@@ -290,7 +288,6 @@ fn (e: Stmt) walk_lines(s: mut Span) {
         LoopStmt(n)     => n.walk_lines(&s)
         ExitStmt(n)     => n.walk_lines(&s)
         DiscardStmt(n)  => n.walk_lines(&s)
-        SpawnStmt(n)    => n.walk_lines(&s)
         WithStmt(n)     => n.walk_lines(&s)
         UnsafeStmt(n)   => n.walk_lines(&s)
         AsmStmt(n)      => n.walk_lines(&s)
@@ -323,7 +320,6 @@ pub fn (e: Stmt) pos() -> Pos {
         LoopStmt(n)     => n.pos()
         ExitStmt(n)     => n.pos()
         DiscardStmt(n)  => n.pos()
-        SpawnStmt(n)    => n.pos()
         WithStmt(n)     => n.pos()
         UnsafeStmt(n)   => n.pos()
         AsmStmt(n)      => n.pos()
@@ -3353,48 +3349,6 @@ fn (n: DiscardStmt) dump(depth: int, sb: mut strbuf) {
     if let Some(x) = n.x {
         line(&sb, depth + 1)
         sb.push("X: ")
-        x.dump(depth + 1, &sb)
-    }
-    sb.push(")")
-}
-
-/// SpawnStmt is `spawn call`.
-pub struct SpawnStmt {
-    pub at: Pos
-    pub call: Option[ref Expr]
-}
-
-/// A SpawnStmt whose fields are all zero, nil or empty, for the parser to
-/// fill in.
-pub fn SpawnStmt.empty() -> SpawnStmt {
-    return SpawnStmt{
-        at: Pos{ line: 0, col: 0, offset: 0 },
-        call: None,
-    }
-}
-
-/// Where the SpawnStmt begins, as its Pos() says.
-pub fn (n: SpawnStmt) pos() -> Pos {
-    return n.at
-}
-
-fn (n: SpawnStmt) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-    if let Some(c) = n.call { c.walk_lines(&s) }
-}
-
-/// The first and last source lines the SpawnStmt spans.
-pub fn (n: SpawnStmt) lines() -> Span {
-    let mut s = Span{ first: 0, last: 0 }
-    n.walk_lines(&s)
-    return s
-}
-
-fn (n: SpawnStmt) dump(depth: int, sb: mut strbuf) {
-    sb.push("(SpawnStmt")
-    if let Some(x) = n.call {
-        line(&sb, depth + 1)
-        sb.push("Call: ")
         x.dump(depth + 1, &sb)
     }
     sb.push(")")

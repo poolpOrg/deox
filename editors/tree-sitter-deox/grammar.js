@@ -140,7 +140,6 @@ module.exports = grammar({
       $.labeled_statement,
       $.exit_statement,
       $.discard_statement,
-      $.spawn_statement,
       $.unsafe_block,
       $.asm_statement,
       $.select_statement,
@@ -515,7 +514,6 @@ module.exports = grammar({
       $.labeled_statement,
       $.exit_statement,
       $.discard_statement,
-      $.spawn_statement,
       $.unsafe_block,
       $.asm_statement,
       $.select_statement,
@@ -578,7 +576,6 @@ module.exports = grammar({
 
     discard_statement: $ => seq('discard', $._expression),
 
-    spawn_statement: $ => seq('spawn', $._expression),
 
     unsafe_block: $ => seq('unsafe', $.block),
 

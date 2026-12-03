@@ -3,6 +3,7 @@
 // it; neither opens a way to the C objects inside.
 import "net"
 import "crypto/tls"
+import "task"
 
 fn serve(c: own tls.Conn) {
     c.close()
@@ -12,15 +13,20 @@ fn dial_many(ctx: own tls.Context) { }
 
 fn main() -> Result[(), tls.Error] {
     let ctx = tls.client_context(tls.config())?
-    spawn dial_many(ctx.copy())
+    let tasks = task.group()
+    let shared = ctx.copy()
+    tasks.start(fn() { dial_many(shared.copy()) })
     let conn = ctx.client(net.dial("localhost:443")?, "localhost")?
     let twin = conn.copy()                          // ERROR "tls.Conn cannot be copied"
     let done = conn.shaken                          // ERROR "shaken of tls.Conn is not exported"
-    spawn serve(conn)
-    let version = conn.version()                    // ERROR "was moved at line 19"
+    let mut slot = Some(conn)
+    tasks.start(fn() {
+        if let Some(c) = slot.take() { serve(c) }
+    })
+    let version = conn.version()                    // ERROR "was moved at line 22"
     let mut other = ctx.client(net.dial("localhost:443")?, "localhost")?
     other.close()
-    discard other.recv(1)                           // ERROR "was moved at line 22"
+    discard other.recv(1)                           // ERROR "was moved at line 28"
     let l = tls.listen(":0", tls.config())?
     let second = l.copy()                           // ERROR "tls.Listener cannot be copied"
     return Ok(())

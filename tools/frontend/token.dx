@@ -88,7 +88,6 @@ pub enum Kind {
     Return
     Break
     Continue
-    Spawn
     Select
     Chan
     With
@@ -200,7 +199,6 @@ pub fn (k: Kind) name() -> string {
         Return    => "return"
         Break     => "break"
         Continue  => "continue"
-        Spawn     => "spawn"
         Select    => "select"
         Chan      => "chan"
         With      => "with"
@@ -276,7 +274,6 @@ pub fn lookup(word: string) -> Kind {
         "return"   => Return
         "break"    => Break
         "continue" => Continue
-        "spawn"    => Spawn
         "select"   => Select
         "chan"     => Chan
         "onexit"   => Onexit

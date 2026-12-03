@@ -23,6 +23,7 @@ import "net"
 import "os"
 import "strings"
 import "sync"
+import "task"
 
 let queue_len: size = 32
 let max_line: size = 1024
@@ -194,7 +195,7 @@ fn (b: mut Broker) apply(cmd: own Cmd) {
     while let Some(id) = b.slow.pop() { b.remove(id, " (too slow)", true) }
 }
 
-fn broker(cmds: own chan Cmd, ctx: own context.Context, wg: own sync.WaitGroup) {
+fn broker(cmds: chan Cmd, ctx: context.Context, wg: sync.WaitGroup) {
     let mut b = Broker{ members: Map[int, Member](), rooms: Map[string, List[int]](), slow: List[int]() }
     loop {
         select {
@@ -223,7 +224,7 @@ fn post(cmds: chan Cmd, cmd: own Cmd, ctx: context.Context) -> bool {
 
 // reader turns the bytes of one connection into command lines. A line
 // longer than max_line ends the connection rather than being buffered.
-fn reader(id: int, conn: own ref net.Conn, cmds: own chan Cmd, ctx: own context.Context, wg: own sync.WaitGroup) {
+fn reader(id: int, conn: ref net.Conn, cmds: chan Cmd, ctx: context.Context, wg: sync.WaitGroup) {
     let mut pending = ""
 
     more:
@@ -245,7 +246,7 @@ fn reader(id: int, conn: own ref net.Conn, cmds: own chan Cmd, ctx: own context.
 
 // writer sends what the broker queued. When the queue is closed or the
 // context is done it cancels the context, which stops the reader too.
-fn writer(conn: own ref net.Conn, out: own chan string, ctx: own context.Context, wg: own sync.WaitGroup) {
+fn writer(conn: ref net.Conn, out: chan string, ctx: context.Context, wg: sync.WaitGroup) {
     loop {
         let mut batch = ""
         select {
@@ -273,7 +274,10 @@ fn writer(conn: own ref net.Conn, out: own chan string, ctx: own context.Context
     wg.done()
 }
 
-fn accept_loop(l: own net.Listener, cmds: own chan Cmd, ctx: own context.Context, wg: own sync.WaitGroup) {
+// accept_loop runs the two tasks of every connection in a group of its
+// own, which is dropped, and its tasks joined, when the loop ends.
+fn accept_loop(l: mut net.Listener, cmds: chan Cmd, ctx: context.Context, wg: sync.WaitGroup) {
+    let conns = task.group()
     let mut id = 0
     loop {
         let mut conn = l.accept_retry() or break
@@ -284,22 +288,27 @@ fn accept_loop(l: own net.Listener, cmds: own chan Cmd, ctx: own context.Context
         if !post(cmds, Attach(id: id, out: out.copy(), ctx: mine.copy()), ctx) { break }
         wg.add(2)
         let shared = ref conn
-        spawn reader(id, shared.copy(), cmds.copy(), mine.copy(), wg.copy())
-        spawn writer(shared, out, mine, wg.copy())
+        let (rc, rcmds, rctx, rwg) = (shared.copy(), cmds.copy(), mine.copy(), wg.copy())
+        conns.start(fn() { reader(id, rc, rcmds, rctx, rwg) })
+        let wwg = wg.copy()
+        conns.start(fn() { writer(shared, out, mine, wwg) })
     }
     wg.done()
 }
 
-// start runs a broker on the listener until ctx is done. The wait group
-// counts every task, so wait() returns once all of them have stopped.
-fn start(l: own net.Listener, ctx: context.Context) -> (chan Cmd, sync.WaitGroup) {
+// start runs a broker on the listener until ctx is done, its tasks in
+// the group tasks. The wait group counts every task, so wait() returns
+// once all of them have stopped.
+fn start(tasks: task.Group, l: own net.Listener, ctx: context.Context) -> (chan Cmd, sync.WaitGroup) {
     let cmds = chan Cmd(64)
     let wg = sync.wait_group()
     let mut stopping = l
     stopping.set_stop(ctx.done())
     wg.add(2)
-    spawn broker(cmds.copy(), ctx.copy(), wg.copy())
-    spawn accept_loop(stopping, cmds.copy(), ctx.copy(), wg.copy())
+    let (bcmds, bctx, bwg) = (cmds.copy(), ctx.copy(), wg.copy())
+    tasks.start(fn() { broker(bcmds, bctx, bwg) })
+    let (acmds, actx, awg) = (cmds.copy(), ctx.copy(), wg.copy())
+    tasks.start(fn() { accept_loop(&stopping, acmds, actx, awg) })
     return (cmds, wg)
 }
 
@@ -349,7 +358,8 @@ fn selftest() -> Result[(), Error] {
     let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
-    let (cmds, wg) = start(l, ctx)
+    let tasks = task.group()
+    let (cmds, wg) = start(tasks, l, ctx)
     let mut clients = List[Client]()
     for name in ["bob", "alice", "carol"] { clients.push(connect(addr, name)?) }
     // Nobody reads for this member: the fifth line due overflows its queue.
@@ -411,7 +421,8 @@ fn main() -> Result[(), Error] {
     let ctx = context.with_cancel(context.background())
     let l = net.listen(f"127.0.0.1:{args.get(2) or "0"}")?
     print(f"chat: serving on {l.addr()}")
-    let (_, wg) = start(l, ctx)
+    let tasks = task.group()
+    let (_, wg) = start(tasks, l, ctx)
     let interrupt = os.notify(os.Signal.Interrupt)
     discard <-interrupt
     ctx.cancel()

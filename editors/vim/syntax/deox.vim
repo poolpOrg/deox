@@ -11,7 +11,7 @@ syn case match
 " Reserved words.
 syn keyword deoxConditional if else match select
 syn keyword deoxRepeat for while loop
-syn keyword deoxStatement return break continue onexit onerror spawn discard
+syn keyword deoxStatement return break continue onexit onerror discard
 syn keyword deoxOperatorWord or as
 syn keyword deoxDeclaration fn let const extern unsafe asm
 syn keyword deoxModifier pub own ref mut weak chan

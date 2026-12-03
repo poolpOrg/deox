@@ -3,8 +3,9 @@
 import "context"
 import "os/process"
 import "time"
+import "task"
 
-fn worker(name: own string, ctx: own context.Context, out: own chan string) {
+fn worker(name: string, ctx: context.Context, out: chan string) {
     let mut ticks = 0
     loop {
         select {
@@ -23,8 +24,10 @@ fn main() -> Result[(), Error] {
     let team = context.with_cancel(root)
     let a = context.with_cancel(team)
     let b = context.with_cancel(team)
-    spawn worker("a", a, out.copy())
-    spawn worker("b", b, out.copy())
+    let tasks = task.group()
+    let (oa, ob) = (out.copy(), out.copy())
+    tasks.start(fn() { worker("a", a, oa) })
+    tasks.start(fn() { worker("b", b, ob) })
     time.sleep(5 * time.millisecond)
     team.cancel()
     let first = <-out or "?"
@@ -32,7 +35,8 @@ fn main() -> Result[(), Error] {
     print(if first < second { first.copy() } else { second.copy() })
     print(if first < second { second } else { first })
     let quick = context.with_timeout(root, 10 * time.millisecond)
-    spawn worker("c", quick.copy(), out.copy())
+    let (qc, oc) = (quick.copy(), out.copy())
+    tasks.start(fn() { worker("c", qc, oc) })
     print(<-out or "?")
     print(f"{root.is_done()} {team.is_done()} {(quick.remaining() or time.seconds(1)) == time.seconds(0)}")
     let mut args = List[string]()

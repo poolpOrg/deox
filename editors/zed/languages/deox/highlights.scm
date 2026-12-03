@@ -199,7 +199,6 @@
   "onexit"
   "onerror"
   "discard"
-  "spawn"
 ] @keyword
 
 [
