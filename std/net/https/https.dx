@@ -177,14 +177,14 @@ pub fn client_with(config: tls.Config) -> Result[Client, Error] {
 /// requests in progress are done. A client that is not closed keeps
 /// them until they have been idle for a minute and a half.
 pub fn (c: Client) close() {
-    c.pool.lock(fn(open) {
-        for (_, cc) in open { cc.close() }
-        open.clear()
-    })
-    c.h3pool.lock(fn(open) {
-        for (_, cc) in open { cc.close() }
-        open.clear()
-    })
+    // The maps are taken out and dropped here, outside the locks and
+    // outside Map.clear, which is @noblock: the last copy of a
+    // connection holds the group of its tasks, whose drop waits for
+    // them.
+    let open = c.pool.swap(Map[string, http2.ClientConn]())
+    for (_, cc) in open { cc.close() }
+    let open3 = c.h3pool.swap(Map[string, http3.ClientConn]())
+    for (_, cc) in open3 { cc.close() }
 }
 
 // The HTTP/2 connection to an origin, if one is open and has not been

@@ -2115,7 +2115,7 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 	l.block(body)
 	l.pushScope()
 	if v != nil {
-		lv := &llVar{t: et, ptr: l.allocaFor(et, sanitize(v.Name()))}
+		lv := &llVar{t: et, ptr: l.allocaVar(et, v, sanitize(v.Name()))}
 		l.emit("store %s %s, ptr %s", ty, cur, lv.ptr)
 		l.fn.vars[v] = lv
 		l.dbgVar(v, lv, false)

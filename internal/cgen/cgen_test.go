@@ -490,6 +490,22 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "boom",
 		},
 		{
+			// SPEC §11.14: drops and onexits interleaved, on every exit;
+			// an onexit after `let g = task.group()` wakes g's task
+			// before g's drop joins it.
+			file: "onexitorder.dx",
+			wantOut: "body\ndrop c\nexit 2\ndrop b\nexit 1\ndrop a\n--\n" +
+				"drop b\nexit 1\ndrop a\n--\n" +
+				"body\nexit 2\ndrop b\nexit 1\ndrop a\n--\n" +
+				"drop m0\nexit l0\ndrop l0\ndrop m1\nexit l1\ndrop l1\n--\n" +
+				"drop qy\nexit q\ndrop qx\ndrop qa\n--\n" +
+				"drop qy\nexit q\ndrop qx\nonerror\ndrop qa\n--\n" +
+				"serve returns\ndrop after onexit\nclose stop\naccept: cancelled\ndrop before g\nserved\n--\n" +
+				"exit p0\ndrop p0\nexit p1\ndrop p1\ndrop outer\n",
+			wantExit:  -1,
+			wantPanic: "boom",
+		},
+		{
 			file:    "trivarg.dx",
 			wantOut: "1101 302\n5301 5003\n401103 1101 1101\n401501 501601 1007\n601 701 103 5 203\n1402 701 701001 701002 701\n201 101 101 201\n",
 		},
@@ -1884,6 +1900,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/arrayloop.dx", must: true},
 		{file: "../checker/testdata/ok/trivarg.dx", must: true},
 		{file: "../checker/testdata/ok/onexitborrow.dx", must: true},
+		{file: "../checker/testdata/ok/onexitorder.dx", must: true},
 		{file: "../checker/testdata/ok/closuremut.dx", must: true},
 		{file: "../checker/testdata/ok/namednum.dx", must: true},
 		{file: "../checker/testdata/ok/sliceborrow.dx", must: true},
