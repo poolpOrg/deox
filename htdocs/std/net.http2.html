@@ -313,7 +313,11 @@ at its head, with its body to read as it arrives.</p>
 serves each with a copy of the handler: as HTTP/2 when the client
 starts with the HTTP/2 preface (&#34;prior knowledge&#34;: there is no
 upgrade from HTTP/1.1), as http serves it otherwise. A temporary
-failure of accept is logged and waited out, as http&#39;s serve does.</p>
+failure of accept is logged and waited out, as http&#39;s serve does.
+The connections are tasks of a group (std/task) serve owns: once
+accept fails for good, they are told the server is going away, and
+serve returns when the last has wound down. Cancelling the scope
+serve is called in cancels them.</p>
 </div>
 <h4 id="Server.serve_streams"><a href="#Server.serve_streams">fn (Server) serve_streams</a></h4>
 <div class="method">

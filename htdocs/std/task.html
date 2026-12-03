@@ -48,7 +48,7 @@ and the first child to fail cancels the others.</p>
 }</code></pre>
 <p>A block left without wait(), by a ?, a return or a break, cancels the
 children and waits for them in the scope&#39;s destructor, dropping what
-they returned. s.start is the scope&#39;s spawn, which is a keyword. A
+they returned. s.start starts a task, a child of the scope. A
 child&#39;s closure borrows what was declared before the with, which
 outlives every child, and moves what was declared in the block; what
 it borrows or captures must be shareable (SPEC §6.3). A variable a
@@ -75,6 +75,7 @@ cancels a scope when ctx is done.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#scope"><code>pub fn scope() -&gt; Scope[prelude.Error]</code></a></li>
+<li><a href="#group"><code>pub fn group() -&gt; Group</code></a></li>
 <li><a href="#cancelled"><code>pub fn cancelled() -&gt; bool</code></a></li>
 <li><a href="#done"><code>pub fn done() -&gt; chan ()</code></a></li>
 <li><a href="#check"><code>pub fn check() -&gt; Result[(), Error]</code></a></li>
@@ -100,11 +101,22 @@ cancels a scope when ctx is done.</p>
 <li><a href="#Handle.take"><code>pub fn (h: own Handle[T]) take() -&gt; T</code></a></li>
 </ul>
 </li>
+<li><a href="#Group"><code>pub struct Group { ... }</code></a>
+<ul>
+<li><a href="#Group.start"><code>pub fn (g: Group) start(f: own fn())</code></a></li>
+<li><a href="#Group.cancel"><code>pub fn (g: Group) cancel()</code></a></li>
+<li><a href="#Group.is_cancelled"><code>pub fn (g: Group) is_cancelled() -&gt; bool</code></a></li>
+<li><a href="#Group.wait"><code>pub fn (g: Group) wait()</code></a></li>
+</ul>
+</li>
 </ul>
 <h2>Functions</h2>
 <h3 id="scope"><a href="#scope">fn scope</a></h3>
 <pre>pub fn scope() -&gt; <a href="#Scope">Scope</a>[<a href="prelude.html#Error">prelude.Error</a>]</pre>
 <p>A scope whose tasks return any error, boxed: Scope[Error].new().</p>
+<h3 id="group"><a href="#group">fn group</a></h3>
+<pre>pub fn group() -&gt; <a href="#Group">Group</a></pre>
+<p>A new group, a child of the current task&#39;s scope.</p>
 <h3 id="cancelled"><a href="#cancelled">fn cancelled</a></h3>
 <pre>pub fn cancelled() -&gt; bool</pre>
 <p>Whether the scope the current task belongs to has been cancelled;
@@ -188,7 +200,7 @@ deadline passed or the scope it was made in was cancelled.</p>
 <p>Gives the scope a deadline d from now: when it passes, the scope and
 the scopes made in its tasks are cancelled with DeadlineExceeded. A
 deadline the scope has already, of its own or inherited, that is
-earlier stands.</p>
+earlier stands. The runtime&#39;s timers cancel it; no task waits for it.</p>
 </div>
 <h4 id="Scope.within_context"><a href="#Scope.within_context">fn (Scope) within_context</a></h4>
 <div class="method">
@@ -210,6 +222,51 @@ has waited.</p>
 every task has then succeeded. The checker refuses a take before
 the wait where it sees which scope the handle is of; a handle of a
 task that failed, or that has not ended, panics.</p>
+</div>
+<h3 id="Group"><a href="#Group">struct Group</a></h3>
+<pre>pub struct Group {
+    // private fields omitted
+}</pre>
+<p>A set of tasks owned by a value rather than a block: kept in a
+variable or a field, it cancels its tasks and waits for them when
+the last copy of it is dropped (SPEC §6.1). A server keeps one for
+the tasks of its connections, a client one for the task that reads
+its connection, so that nothing they start outlives them.</p>
+<pre><code>let g = task.group()
+g.start(fn() { serve_one(conn) })
+...
+g.wait()                             // or let g go: cancelled and joined</code></pre>
+<p>A Group is made a child of the scope it is made in, so cancelling
+that scope cancels the group&#39;s tasks too. A task started in a group
+returns nothing: what it has to say goes on a channel or in a
+field of the value that owns the group. Its closure captures by
+move and owns what it captured until it ends: a resource it hands
+on is lent with &amp;, and dropped with the closure when the task ends. Copies of a Group are one
+group; when the last of them is dropped by one of the group&#39;s own
+tasks, the others are cancelled and not waited for, since the task
+that drops it is one of them.</p>
+<h4 id="Group.start"><a href="#Group.start">fn (Group) start</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Group">Group</a>) start(f: own fn())</pre>
+<p>Starts f as a task of the group.</p>
+</div>
+<h4 id="Group.cancel"><a href="#Group.cancel">fn (Group) cancel</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Group">Group</a>) cancel()</pre>
+<p>Cancels the group&#39;s tasks without waiting for them: each one&#39;s next
+wait ends at once, as in a cancelled scope.</p>
+</div>
+<h4 id="Group.is_cancelled"><a href="#Group.is_cancelled">fn (Group) is_cancelled</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Group">Group</a>) is_cancelled() -&gt; bool</pre>
+<p>Whether the group has been cancelled, by cancel() or with the scope
+it was made in.</p>
+</div>
+<h4 id="Group.wait"><a href="#Group.wait">fn (Group) wait</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Group">Group</a>) wait()</pre>
+<p>Parks until every task started in the group so far has ended,
+without cancelling them. The group may start more afterwards.</p>
 </div>
 </main>
 

@@ -191,7 +191,7 @@ without payloads, arithmetic, the casts of §4.4, <code>math</code>'s functions 
 one number, and calls of other functions that keep the same rules,
 which are inlined, since SPIR-V has no recursion and the checker
 refuses a cycle. It has no <code>List</code>, string, <code>Map</code>, box, closure,
-interface, <code>onexit</code>, allocation, foreign call, <code>spawn</code>, channel, panic
+interface, <code>onexit</code>, allocation, foreign call, task, channel, panic
 other than the checks, or package-level <code>var</code>; a package-level <code>let</code>
 of static data (SPEC §11.12) is a constant of the module.</p>
 <p><strong>No races.</strong> §1 says safe code cannot race on shared data, and a

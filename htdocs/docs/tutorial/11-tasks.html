@@ -34,12 +34,14 @@
 <nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>11-tasks.md</b></nav>
 <main>
 <h1 id="11-tasks-channels-select-and-context"><a href="#11-tasks-channels-select-and-context">11. Tasks, channels, select and context</a></h1>
-<p>Concurrency is Go's: <code>spawn</code> starts a task, tasks talk over channels,
-and <code>select</code> waits on several at once. A task is cheap (a small stack,
-no thread of its own), and a task that waits on a channel, a timer or
-a socket costs nothing while it waits.</p>
+<p>Concurrency is Go's model with a structure: tasks talk over channels,
+and <code>select</code> waits on several at once, but every task is started in a
+task scope or a task group (std/task), which waits for it or owns it,
+so that no task outlives the code that started it. A task is cheap (a
+small stack, no thread of its own), and a task that waits on a
+channel, a timer or a socket costs nothing while it waits.</p>
 <pre class="code" data-lang="dx">import "context"
-import "sync"
+import "task"
 import "time"
 
 struct Job {
@@ -53,15 +55,14 @@ fn fib(n: int) -&gt; int {
 }
 
 // A worker receives jobs until the channel is closed.
-fn worker(jobs: own chan Job, results: own chan (int, int), wg: own sync.WaitGroup) {
+fn worker(jobs: chan Job, results: chan (int, int)) {
     for job in jobs {
         results &lt;- (job.id, fib(job.n))
     }
-    wg.done()
 }
 
 // A ticker that stops when its context is done.
-fn heartbeat(ctx: own context.Context, beats: own chan int) {
+fn heartbeat(ctx: context.Context, beats: chan int) {
     let mut n = 0
     loop {
         select {
@@ -77,19 +78,23 @@ fn heartbeat(ctx: own context.Context, beats: own chan int) {
     }
 }
 
-fn main() {
+fn main() -&gt; Result[(), Error] {
     let jobs = chan Job(8)  // buffered
     let results = chan (int, int)(8)
-    let wg = sync.wait_group()
-    for _ in 0..3 {
-        wg.add(1)
-        spawn worker(jobs.copy(), results.copy(), wg.copy())
+    // Three workers in a task scope: the block ends when all of them have.
+    with s = task.scope() {
+        for _ in 0..3 {
+            s.start(fn() {
+                worker(jobs, results)
+                return Ok
+            })
+        }
+        for id in 0..8 {
+            jobs &lt;- Job{ id: id, n: 20 + id }
+        }
+        close(jobs)
+        s.wait()?
     }
-    for id in 0..8 {
-        jobs &lt;- Job{ id: id, n: 20 + id }
-    }
-    close(jobs)
-    wg.wait()
     close(results)
 
     let mut answers: [8]int = [8]int{}
@@ -99,16 +104,20 @@ fn main() {
     }
     for id in 0..8 { print(f"fib({20 + id}) = {answers[id as size]}") }
 
-    // Cancellation: the task selects on ctx.done().
+    // A task in the background, in a task group: main goes on while it
+    // runs. Cancellation: the task selects on ctx.done().
     let ctx = context.with_timeout(context.background(), time.seconds(5))
     let beats = chan int()
-    spawn heartbeat(ctx.copy(), beats.copy())
+    let g = task.group()
+    let (mine, out) = (ctx.copy(), beats.copy())
+    g.start(fn() { heartbeat(mine, out) })
     let mut seen = 0
     while let Some(n) = &lt;-beats {
         seen = n
         if n == 3 { ctx.cancel() }
     }
     print(f"stopped after beat {seen}: {ctx.is_done()}")
+    return Ok
 }</pre>
 <pre class="code">fib(20) = 6765
 fib(21) = 10946
@@ -119,6 +128,38 @@ fib(25) = 75025
 fib(26) = 121393
 fib(27) = 196418
 stopped after beat 3: true</pre>
+<h2 id="task-scopes"><a href="#task-scopes">Task scopes</a></h2>
+<p><code>with s = task.scope() { ... }</code> opens a block whose tasks end before
+it does. <code>s.start(f)</code> starts the closure <code>f</code> as a task of the scope,
+and <code>s.wait()</code> parks until every one of them has ended. A task of a
+scope returns a <code>Result</code>: the first one to fail cancels the others,
+and <code>wait()</code> returns its error, which <code>?</code> passes up. Every way out of
+the block that does not go through <code>wait()</code>, a <code>return</code>, a <code>?</code> or a
+<code>break</code>, cancels the tasks and waits for them all the same.</p>
+<p><code>s.start</code> returns a handle, and <code>h.take()</code> after <code>s.wait()?</code> is what
+that task returned:</p>
+<pre class="code" data-lang="dx">with s = task.scope() {
+    let a = s.start(fn() { return Ok(fib(20)) })
+    let b = s.start(fn() { return Ok(fib(21)) })
+    s.wait()?
+    print(f"{a.take() + b.take()}")
+}</pre>
+<p>Since the tasks end before the block does, a task's closure borrows
+what was declared before the <code>with</code>: the workers above use <code>jobs</code> and
+<code>results</code> with no copy. What is declared inside the block moves into
+the closure.</p>
+<h2 id="task-groups"><a href="#task-groups">Task groups</a></h2>
+<p>A task that runs in the background while the code goes on, a server,
+a ticker, a pool fed by a channel, is started in a group:
+<code>let g = task.group()</code>, then <code>g.start(fn() { ... })</code>. Its tasks return
+nothing. When the last copy of the group is dropped, at the end of
+the block or function that holds it, its tasks are cancelled and
+waited for: <code>heartbeat</code> above ends with <code>main</code> at the latest.
+<code>g.wait()</code> waits for the tasks without cancelling them.</p>
+<p>A cancelled task does not wait: a receive that would park yields
+<code>None</code>, a <code>select</code> that would park takes its <code>&lt;-task.done()</code> case,
+and <code>time.sleep</code> returns early. A loop that never parks asks
+<code>task.cancelled()</code>.</p>
 <h2 id="channels"><a href="#channels">Channels</a></h2>
 <p><code>chan Job(8)</code> makes a channel of <code>Job</code> with room for eight. <code>chan int()</code>
 has no buffer: a send waits for its receiver. <code>ch &lt;- v</code> sends and moves
@@ -127,47 +168,56 @@ once the channel is closed and empty, so <code>while let Some(n) = &lt;-beats</c
 and <code>for job in jobs</code> both end when the sender calls <code>close</code>.</p>
 <p>A channel is a handle. <code>jobs.copy()</code> is another end of the same
 channel, and that is how several tasks share one.</p>
-<h2 id="a-task-owns-what-it-uses"><a href="#a-task-owns-what-it-uses">A task owns what it uses</a></h2>
-<p>A task may outlive the function that started it, so it cannot borrow
-from that function. The compiler refuses a borrowing parameter:</p>
-<pre class="code" data-lang="dx">fn worker(jobs: chan int) {
-    for job in jobs {
-        print(f"job {job}")
-    }
-}
+<h2 id="what-a-task-may-capture"><a href="#what-a-task-may-capture">What a task may capture</a></h2>
+<p>A group's task may outlive the code that started it, so its closure
+captures by move: what it uses is its own, until it ends. Here the
+task takes <code>jobs</code>, and <code>main</code> no longer has it:</p>
+<pre class="code" data-lang="dx">import "task"
 
 fn main() {
     let jobs = chan int(4)
-    spawn worker(jobs)
+    let g = task.group()
+    g.start(fn() {
+        for job in jobs {
+            print(f"job {job}")
+        }
+    })
     jobs &lt;- 1
     close(jobs)
 }</pre>
-<pre class="code">code/11_borrow.dx:9:18: spawn passes jobs to worker by borrow, but the task may outlive it; declare the parameter 'own jobs' and pass an owned value
-1 error(s)</pre>
-<p>Declare the parameter <code>own</code> and pass <code>jobs.copy()</code> if the spawner still
-needs its end, as the program above does.</p>
-<p>A closure that is spawned captures by move for the same reason. Here
-the task takes <code>log</code> and <code>done</code>, and the function that started it no
-longer has them:</p>
-<pre class="code" data-lang="dx">fn main() {
+<pre class="code">code/11_borrow.dx:11:5: jobs was moved at line 7 and cannot be used again; call jobs.copy() at line 7 if both uses are needed
+code/11_borrow.dx:12:11: jobs was moved at line 7 and cannot be used again; call jobs.copy() at line 7 if both uses are needed
+2 error(s)</pre>
+<p>The fix is a copy of the handle made before the start,
+<code>let mine = jobs.copy()</code>, which the closure uses. A closure that
+moves what it captured out, to a function that takes it <code>own</code>, is
+refused too, since a task may not give away what it holds: pass a
+copy, or hand the value over in an <code>Option</code> the task takes it from
+(<code>let mut slot = Some(conn)</code>, then <code>slot.take()</code> in the closure).</p>
+<p>A scope's task borrows instead, and the scope keeps the borrow honest.
+A variable one of its tasks changes is that task's alone until the
+scope has waited:</p>
+<pre class="code" data-lang="dx">import "task"
+
+fn main() {
     let mut log = List[string]()
-    let done = chan ()()
-    spawn fn() {
-        log.push("from the task")
-        done &lt;- ()
+    with s = task.scope() {
+        s.start(fn() {
+            log.push("from the task")
+            return Ok
+        })
+        print(f"{log.len()}")
+        s.wait() or panic("the task failed")
     }
-    discard &lt;-done
     print(f"{log.len()}")
 }</pre>
-<pre class="code">code/11_capture.dx:8:15: done was moved at line 6 and cannot be used again; call done.copy() at line 6 if both uses are needed
-code/11_capture.dx:9:14: log was moved at line 5 and cannot be used again; call log.copy() at line 5 if both uses are needed
-2 error(s)</pre>
-<p>For <code>done</code> the fix is the one in the message, a copy of the handle made
-before the <code>spawn</code>. For <code>log</code> there is nothing to copy that would help:
-two tasks cannot both own one list. Send the lines over a channel, or
-put the list in a <code>sync.Mutex</code>.</p>
-<p>This is the rule that makes data races a compile error: a value is in
-one task at a time, unless its type is built to be shared.</p>
+<pre class="code">code/11_capture.dx:10:18: log is changed by a task of the scope s, so it cannot be read here; read it after s.wait()?
+1 error(s)</pre>
+<p>After <code>s.wait()</code> the block has <code>log</code> back, and the last <code>print</code> sees
+the task's line. Two tasks cannot both change one list: send the
+lines over a channel, or put the list in a <code>sync.Mutex</code>.</p>
+<p>This is the rule that makes data races a compile error: a value is
+changed by one task at a time, unless its type is built to be shared.</p>
 <h2 id="select"><a href="#select">select</a></h2>
 <p><code>select</code> waits until one of its cases can proceed. In <code>heartbeat</code> it
 waits for the context to be done or for ten milliseconds to pass,
@@ -179,7 +229,8 @@ in Go. <code>ctx.done()</code> is a channel that closes when the context is
 cancelled or its deadline passes. Standard functions that wait take
 one: <code>http.get_ctx(ctx, url)</code>, <code>net.dial_ctx(addr, ctx)</code>.</p>
 <h2 id="shared-state"><a href="#shared-state">Shared state</a></h2>
-<p><code>sync.wait_group()</code> waits for a set of tasks. <code>sync.mutex(v)</code> wraps a
+<p>A task scope waits for its tasks; <code>sync.wait_group()</code> counts tasks
+that are not all of one scope. <code>sync.mutex(v)</code> wraps a
 value in a lock: <code>m.lock(fn(v) { v += 1 })</code> runs the closure with the
 value. <code>sync.atomic(0)</code> is an atomic integer. <code>deox doc sync</code> has the
 details. Reach for a channel first.</p>

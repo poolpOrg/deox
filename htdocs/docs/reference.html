@@ -219,7 +219,7 @@ it; the <code>//</code> comment that opens a file is the package's overview.</li
 suffix: its type comes from where it stands. SPEC §4.2.</li>
 </ul>
 <p>The keywords are <code>fn let mut pub if else for while loop match return
-break continue spawn select chan onexit onerror unsafe asm extern
+break continue select chan onexit onerror unsafe asm extern
 own ref weak discard or true false nil</code>, and <code>var</code> is reserved. These are
 keywords only where a declaration or clause expects them, and names
 elsewhere: <code>type struct enum interface import unit with from in link
@@ -480,8 +480,9 @@ may be <code>return ...</code>, <code>break</code>, <code>continue</code> or <co
 a trace.
 <code>assert(cond, "why")</code> panics when the condition is false.</li>
 <li><code>onexit f()</code> runs at the end of the block; <code>onerror</code> only when it
-leaves through an error. <code>with x = open()? { ... }</code> drops <code>x</code> at the
-brace and forbids moving it out.</li>
+leaves through an error. A value with a destructor, a file, is
+dropped when its block ends: <code>let f = os.open(p)?</code> closes <code>f</code> there.
+<code>with</code> binds a task scope or an arena, whose region nothing leaves.</li>
 </ul>
 <h2 id="5-concurrency"><a href="#5-concurrency">5. Concurrency</a></h2>
 <pre class="code" data-lang="dx">import "task"
@@ -492,12 +493,13 @@ fn square(n: int) -&gt; Result[int, Error] { return Ok(n * n) }
 fn main() -&gt; Result[(), Error] {
     let jobs = chan int(10)  // buffered channel
     let results = chan int(10)
+    let g = task.group()  // its tasks end when g is dropped
     for _ in 0..3 {
         let jobs = jobs.copy()
         let results = results.copy()
-        spawn fn() {  // captures by move
+        g.start(fn() {  // captures by move
             while let Some(j) = &lt;-jobs { results &lt;- j * 10 }
-        }
+        })
     }
     for i in 1..=4 { jobs &lt;- i }
     close(jobs)
@@ -522,16 +524,20 @@ fn main() -&gt; Result[(), Error] {
 timeout
 25</pre>
 <ul>
-<li><code>spawn f(x)</code> or <code>spawn fn() { ... }</code> starts a task; it moves what it
-captures, and only <code>shareable</code> values may cross. Tasks are green: a
-blocking call parks the task, and there is no <code>async</code> or <code>await</code>.</li>
+<li>Every task is started in a task scope or a task group, both from
+<code>import "task"</code>. Tasks are green: a blocking call parks the task, and
+there is no <code>async</code> or <code>await</code>. Only <code>shareable</code> values may cross.</li>
 <li><code>chan T(n)</code> is buffered, <code>chan T()</code> not. <code>ch &lt;- v</code> sends,
 <code>&lt;-ch</code> receives an <code>Option</code> that is <code>None</code> once the channel is closed
 and drained, <code>close(ch)</code> closes, and <code>ch.copy()</code> is another end.</li>
 <li><code>select</code> waits on several arms; a <code>_ =&gt;</code> arm makes it not wait.</li>
-<li>A task scope from <code>import "task"</code> joins its children at the brace:
+<li>A task scope joins its children at the brace:
 <code>s.start(fn() { ... })</code> returns a handle whose <code>take()</code> is the
-value, and <code>s.wait()?</code> returns the first error and cancels the rest.</li>
+value, and <code>s.wait()?</code> returns the first error and cancels the rest.
+A child borrows what was declared before the <code>with</code>.</li>
+<li>A task group, <code>let g = task.group()</code>, holds tasks that run in the
+background: <code>g.start(fn() { ... })</code> captures by move, and the tasks
+are cancelled and joined when the last copy of <code>g</code> is dropped.</li>
 <li>Shared mutable state is a <code>sync.mutex(v)</code>, or better a channel. Two
 tasks changing one list does not compile.</li>
 </ul>

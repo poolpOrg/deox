@@ -118,8 +118,9 @@ in an <code>unsafe</code> block, which grep can find.</li>
 <li><strong>No collector.</strong> Values have one owner and are destroyed when their
 scope ends; <code>onexit</code> and <code>onerror</code> run on the way out. Counted handles
 cover what outlives a scope, and arenas free a whole tree at once.</li>
-<li><strong>Go's concurrency.</strong> <code>spawn</code>, channels and <code>select</code> over cheap
-stackful tasks on a pool of threads. The compiler refuses to send a
+<li><strong>Go's concurrency.</strong> Channels and <code>select</code> over cheap stackful
+tasks on a pool of threads, each task started in a task scope that
+joins it or a task group that owns it. The compiler refuses to send a
 value to another task unless it can prove the value is safe to share.</li>
 <li><strong>Errors are values.</strong> <code>Result</code> and <code>Option</code>, <code>?</code> to pass an error
 up, <code>or</code> for a default, <code>wrap</code> for context. Ignoring a <code>Result</code> is a

@@ -49,13 +49,14 @@
 // cancelling it, or its deadline passing, stops every stage. A worker
 // that cannot parse a line reports it and cancels the context, which
 // is how one failure ends the whole run. A wait group counts the
-// stage tasks; the run waits for it, with a timeout, to learn that
-// nothing was left behind.
+// stage tasks, which run in a task group; the run waits for it, with a
+// timeout, to learn that nothing was left behind.
 import "context"
 import "flag"
 import "os"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 enum Source {
@@ -133,7 +134,7 @@ fn emit[T: shareable](out: chan T, v: own T, ctx: context.Context) -&gt; bool {
     return sent
 }
 
-fn generator(src: own Source, out: own chan string, ctx: own context.Context, c: own Counters, wg: own sync.WaitGroup) {
+fn generator(src: own Source, out: chan string, ctx: context.Context, c: Counters, wg: sync.WaitGroup) {
     match src {
         Count(limit) =&gt; {
             for n in 1..=limit {
@@ -154,7 +155,7 @@ fn generator(src: own Source, out: own chan string, ctx: own context.Context, c:
 
 // worker tests what the generator sends until the channel is closed or
 // the context is done. A line that is not a number ends the run.
-fn worker(jobs: own chan string, out: own chan Tested, errs: own chan string, ctx: own context.Context, c: own Counters, wg: own sync.WaitGroup) {
+fn worker(jobs: chan string, out: chan Tested, errs: chan string, ctx: context.Context, c: Counters, wg: sync.WaitGroup) {
     loop {
         let mut line = ""
         select {
@@ -182,7 +183,7 @@ fn worker(jobs: own chan string, out: own chan Tested, errs: own chan string, ct
 }
 
 // forward moves one worker's results into the merged channel.
-fn forward(from: own chan Tested, merged: own chan Tested, ctx: own context.Context, c: own Counters, forwarders: own sync.WaitGroup, wg: own sync.WaitGroup) {
+fn forward(from: chan Tested, merged: chan Tested, ctx: context.Context, c: Counters, forwarders: sync.WaitGroup, wg: sync.WaitGroup) {
     loop {
         select {
             t = &lt;-from =&gt; {
@@ -201,13 +202,13 @@ fn forward(from: own chan Tested, merged: own chan Tested, ctx: own context.Cont
 }
 
 // close_after closes the merged channel once every forwarder is done.
-fn close_after(forwarders: own sync.WaitGroup, merged: own chan Tested, wg: own sync.WaitGroup) {
+fn close_after(forwarders: sync.WaitGroup, merged: chan Tested, wg: sync.WaitGroup) {
     forwarders.wait()
     close(merged)
     wg.done()
 }
 
-fn signal_drained(wg: own sync.WaitGroup, drained: own chan ()) {
+fn signal_drained(wg: sync.WaitGroup, drained: chan ()) {
     wg.wait()
     close(drained)
 }
@@ -225,13 +226,30 @@ fn run(src: own Source, opts: Options, parent: context.Context) -&gt; Outcome {
     let errs = chan string(opts.workers as size)
     wg.add(2 * opts.workers + 2)
     forwarders.add(opts.workers)
-    spawn generator(src, jobs.copy(), ctx.copy(), c.copy(), wg.copy())
+    // The stages are tasks of a group run owns: each closure captures
+    // copies of the channels and counters it uses, and the group is
+    // dropped, its tasks cancelled and joined, when run returns.
+    let stages = task.group()
+    {
+        // The closure cannot move what it captured out, so the source
+        // is handed over in a slot it is taken from.
+        let mut slot = Some(src)
+        let (out, x, cs, w) = (jobs.copy(), ctx.copy(), c.copy(), wg.copy())
+        stages.start(fn() {
+            if let Some(src) = slot.take() { generator(src, out, x, cs, w) }
+        })
+    }
     for _ in 0..opts.workers {
         let results = chan Tested(4)
-        spawn worker(jobs.copy(), results.copy(), errs.copy(), ctx.copy(), c.copy(), wg.copy())
-        spawn forward(results, merged.copy(), ctx.copy(), c.copy(), forwarders.copy(), wg.copy())
+        let (js, rs, es, x, cs, w) = (jobs.copy(), results.copy(), errs.copy(), ctx.copy(), c.copy(), wg.copy())
+        stages.start(fn() { worker(js, rs, es, x, cs, w) })
+        let (ms, x2, cs2, fs, w2) = (merged.copy(), ctx.copy(), c.copy(), forwarders.copy(), wg.copy())
+        stages.start(fn() { forward(results, ms, x2, cs2, fs, w2) })
     }
-    spawn close_after(forwarders, merged.copy(), wg.copy())
+    {
+        let (fs, ms, w) = (forwarders.copy(), merged.copy(), wg.copy())
+        stages.start(fn() { close_after(fs, ms, w) })
+    }
 
     let mut out = Outcome{ ended: Complete, counted: 0, primes: 0, by_digit: [10]int{}, generated: 0, tested: 0, merged: 0, drained: false }
     loop {
@@ -271,7 +289,8 @@ fn run(src: own Source, opts: Options, parent: context.Context) -&gt; Outcome {
     }
     ctx.cancel()
     let drained = chan ()(1)
-    spawn signal_drained(wg, drained.copy())
+    let signal = drained.copy()
+    stages.start(fn() { signal_drained(wg, signal) })
     select {
         &lt;-drained =&gt; {
             out.drained = true

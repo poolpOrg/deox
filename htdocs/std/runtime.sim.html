@@ -52,7 +52,7 @@ seed draws, on the virtual clock. A name resolves once something
 listens or binds on it (&#34;a:7000&#34;), or a task runs as it; a dial to an
 address nobody listens on is refused, and a name nobody bound is
 io.Error.NotFound. Every task runs as a host, the one of the task
-that spawned it, 127.0.0.1 for the main task. Every fault is a draw
+that started it, 127.0.0.1 for the main task. Every fault is a draw
 from the seed, and a run that fails lists those it injected. Outside
 the simulator the network and the disk are the host&#39;s, and these
 calls change nothing, so that a test that sets them runs either way.</p>
@@ -79,7 +79,7 @@ calls change nothing, so that a test that sets them runs either way.</p>
 <p>The network the test runs against.</p>
 <h3 id="host"><a href="#host">fn host</a></h3>
 <pre>pub fn host(name: string, f: fn())</pre>
-<p>Runs f as host name, and every task f spawns, which spawn as it in
+<p>Runs f as host name, and every task f starts, which start as it in
 turn: a dial from them comes from name, a listener on every
 interface (&#34;:7000&#34;) is bound on name:7000, and localhost is name.
 The host is known to the network from here on. Outside the

@@ -34,15 +34,16 @@
 <nav class="crumbs"><a href="../../../index.html">deox</a> › docs › tutorial › code › <b>11_borrow.dx</b></nav>
 <main>
 <p class="actions"><a class="btn" href="11_borrow.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">fn worker(jobs: chan int) {
-    for job in jobs {
-        print(f"job {job}")
-    }
-}
+<pre class="code source" data-lang="dx">import "task"
 
 fn main() {
     let jobs = chan int(4)
-    spawn worker(jobs)
+    let g = task.group()
+    g.start(fn() {
+        for job in jobs {
+            print(f"job {job}")
+        }
+    })
     jobs &lt;- 1
     close(jobs)
 }

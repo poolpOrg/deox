@@ -132,7 +132,8 @@ fn main() -&gt; Result[(), Error] {
     print(f"{s} {joined} {upper} {number} {trimmed} {name.len()} {name[0..2]} {strings.contains(name, "d")}")
 
     let text = os.read_file("/etc/hostname") or ""
-    with f = os.open("/etc/hostname")? {
+    {
+        let f = os.open("/etc/hostname")?  // closed at the brace, as with closes
         let data = f.read_all()?
         print(f"{data.len() == text.len()}")
     }

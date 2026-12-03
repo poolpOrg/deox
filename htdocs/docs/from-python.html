@@ -90,7 +90,7 @@ the test suite compiles.</p>
 <tr><td><code>"d" in name</code></td><td><code>strings.contains(name, "d")</code></td></tr>
 <tr><td><code>name[0:2]</code></td><td><code>name[0..2]</code></td></tr>
 <tr><td><code>open(path).read()</code></td><td><code>os.read_file("/etc/hostname")</code></td></tr>
-<tr><td><code>with open(path) as f:</code></td><td><code>with f = os.open("/etc/hostname")? {</code></td></tr>
+<tr><td><code>with open(path) as f:</code></td><td><code>let f = os.open("/etc/hostname")?</code></td></tr>
 <tr><td><code>json.loads(text)</code></td><td><code>json.parse("{\"n\": 1}")?</code></td></tr>
 <tr><td><code>assert square(4) == 16, "square"</code></td><td><code>assert(square(4) == 16, "square")</code></td></tr>
 <tr><td><code>sys.argv</code></td><td><code>os.args()</code></td></tr>

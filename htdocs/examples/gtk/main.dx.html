@@ -52,6 +52,7 @@ import "context"
 import "net"
 import "net/http"
 import "os"
+import "task"
 
 struct Model {
     clicks: int
@@ -76,13 +77,22 @@ fn main() {
     let selftest = os.args().len() &gt; 1 &amp;&amp; os.args()[1] == "selftest"
     let mut base = ""
     let ctx = context.with_cancel(context.background())
+    // The server and the fetches are tasks of a group, cancelled and
+    // joined when main returns.
+    let tasks = task.group()
     if selftest {
         let l = match net.listen("127.0.0.1:0") {
             Ok(l)  =&gt; l
             Err(e) =&gt; panic(f"listen: {e.message()}")
         }
         base = "http://" + l.addr()
-        spawn http.serve_ctx(l, Site{}, ctx.copy())
+        // The closure cannot move what it captured out, so the listener
+        // is handed over in a slot it is taken from.
+        let mut slot = Some(l)
+        let stop = ctx.copy()
+        tasks.start(fn() {
+            if let Some(l) = slot.take() { discard http.serve_ctx(l, Site{}, stop.copy()) }
+        })
     }
     let model = ref mut Model{ clicks: 0, answers: 0 }
     let status = gtk.app("org.deoxlang.Counter", fn(a: gtk.App) {
@@ -112,8 +122,11 @@ fn main() {
             to.set_text(s)
         })
         let typed = url.copy()
+        let fetches = tasks.copy()
         go.on_click(fn() {
-            spawn fetch(typed.text(), mbox.copy())
+            let u = typed.text()
+            let to = mbox.copy()
+            fetches.start(fn() { fetch(u.copy(), to.copy()) })
         })
         w.present()
 

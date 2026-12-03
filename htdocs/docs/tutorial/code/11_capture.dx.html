@@ -34,14 +34,18 @@
 <nav class="crumbs"><a href="../../../index.html">deox</a> › docs › tutorial › code › <b>11_capture.dx</b></nav>
 <main>
 <p class="actions"><a class="btn" href="11_capture.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">fn main() {
+<pre class="code source" data-lang="dx">import "task"
+
+fn main() {
     let mut log = List[string]()
-    let done = chan ()()
-    spawn fn() {
-        log.push("from the task")
-        done &lt;- ()
+    with s = task.scope() {
+        s.start(fn() {
+            log.push("from the task")
+            return Ok
+        })
+        print(f"{log.len()}")
+        s.wait() or panic("the task failed")
     }
-    discard &lt;-done
     print(f"{log.len()}")
 }
 </pre>

@@ -170,7 +170,7 @@ a stack switch.</li>
 <li>Any other call is handed to the scheduler: the C face makes a task of
 the thunk, readies it, and waits on a semaphore of the calling
 thread's until the task has finished and stored its result. Parking,
-<code>spawn</code>, channels, sockets and timers all work in it, since it is a
+task scopes and groups, channels, sockets and timers all work in it, since it is a
 task like any other. It costs a wake-up of a worker and of the
 caller, which step 2 measured at 100 µs and more on macOS.</li>
 </ul>

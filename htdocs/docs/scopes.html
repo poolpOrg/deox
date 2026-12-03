@@ -121,6 +121,37 @@ nothing: the block is already leaving with a reason of its own.</li>
 error lifts into. A scope with a typed error is written
 <code>task.Scope[FetchError].new()</code>, a function on a generic type as in
 SYNTAX.md §6.</p>
+<h3 id="groups-tasks-a-value-owns"><a href="#groups-tasks-a-value-owns">Groups: tasks a value owns</a></h3>
+<p>A scope ends at a brace, and some tasks must not: a server's
+connection outlives the call that accepted it, a client's reader the
+call that dialed. Those belong to a <strong>task group</strong>, a <code>task.Group</code>
+held by <code>let</code> or in a field of what owns them:</p>
+<pre class="code" data-lang="dx">struct Server {
+    conns: task.Group
+}
+
+fn (s: Server) accept_one(conn: own Conn) {
+    s.conns.start(fn() { serve(conn) })
+}</pre>
+<ul>
+<li><code>g.start(f)</code> runs <code>f</code>, a <code>fn()</code>, as a task of the group. The closure
+captures by move and what it captures must be shareable: the task
+outlives the call. It owns its captures until it ends and moves none
+out, so a file it reads is lent, <code>drain(&amp;f, out)</code>, and closed when
+the task ends.</li>
+<li><code>g.wait()</code> parks until the tasks started so far have ended, without
+cancelling them; <code>g.cancel()</code> cancels them without waiting.</li>
+<li>Copies of a group are one group. When the last is dropped its tasks
+are cancelled and joined, so nothing a group starts outlives what
+owns it. The last copy dropped by one of the group's own tasks
+cancels the others and does not wait for itself.</li>
+<li>A group is a child of the scope it is made in: cancelling the scope
+cancels the group's tasks.</li>
+</ul>
+<p>There is no detached task: every task belongs to a scope or a group
+(#608). The timers of <code>std/time</code> need neither: <code>time.after</code>,
+<code>time.timer</code> and <code>time.tick</code> are sent on by the runtime's timer heap,
+with no task behind them.</p>
 <h3 id="with-not-a-keyword"><a href="#with-not-a-keyword"><code>with</code>, not a keyword</a></h3>
 <p>A keyword (<code>scope s { ... }</code>) was weighed: the block could be a value,
 and the grammar would name the join. But <code>scope</code> is a name programs

@@ -253,7 +253,11 @@ Reset(H3_REQUEST_REJECTED) without being sent.</p>
 <h4 id="Server.serve"><a href="#Server.serve">fn (Server) serve</a></h4>
 <div class="method">
 <pre>pub fn (cfg: <a href="#Server">Server</a>) serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="net.quic.html#Listener">quic.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
-<p>serve with this server&#39;s limits.</p>
+<p>serve with this server&#39;s limits.
+The connections are tasks of a group (std/task) serve owns: when
+accept fails, serve waits for the connections in progress to end
+before it returns, and cancelling the scope serve is called in
+cancels them.</p>
 </div>
 </main>
 

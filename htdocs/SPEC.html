@@ -1849,9 +1849,8 @@ state machines (Rust async) are explicitly rejected.</p>
 <p><strong>A task scope gives tasks a lexical lifetime</strong> (std/task,
 docs/scopes.md). A <code>task.Scope[E]</code> is bound by <code>with</code>, and the tasks
 started through it are its children; <code>task.scope()</code> is a
-<code>Scope[Error]</code>. <strong>Every task is started in a scope</strong>: there is no
-detached task, and no <code>spawn</code>. A program that serves forever starts its
-tasks in a scope <code>main</code> holds open. <code>s.start(f)</code> runs the closure <code>f</code>, a <code>fn() -&gt; Result[T, E]</code>, as a task and
+<code>Scope[Error]</code>. <strong>Every task is started in a scope or a group</strong>:
+there is no detached task, and no <code>spawn</code>. <code>s.start(f)</code> runs the closure <code>f</code>, a <code>fn() -&gt; Result[T, E]</code>, as a task and
 returns a <code>task.Handle[T]</code>. A child cannot outlive its scope, nor its
 scope the <code>with</code>, so the closure <strong>borrows</strong> what is declared before
 the <code>with</code>. A capture of a variable declared before it is a borrow,
@@ -1936,6 +1935,31 @@ lanes of <code>crypto/argon2</code> are a scope's tasks, <code>http</code>'s <co
 each connection as a task of a scope and returns once they have
 ended, and <code>std/context</code>'s tree is the runtime's tree of scopes, so
 <code>with_cancel</code> starts no task.</p>
+<p><strong>A task group gives tasks the lifetime of a value</strong> (std/task). A
+<code>task.Group</code> is a resource made by <code>task.group()</code> and held by <code>let</code>
+or in a field, where a scope is held by <code>with</code>: a server keeps one for
+its connections, a client one for the task that reads its connection.
+<code>g.start(f)</code> runs the closure <code>f</code>, a <code>fn()</code>, as a task of the group;
+the closure captures by move and what it captures must be shareable
+(§6.3), since the task outlives the call. As a scope's task, it owns
+its captures until it ends, when its environment drops them, and
+moves none of them out: a resource it hands to a function is lent
+with <code>&amp;</code>.
+<code>g.wait()</code> parks until every task started so far has ended, and
+<code>g.cancel()</code> cancels them without waiting. Copies of a <code>Group</code> are one
+group, and when the last is dropped its tasks are cancelled and joined:
+nothing a group starts outlives what owns it. When the last copy is
+dropped by one of the group's own tasks, the others are cancelled and
+that task does not wait for itself. A group is a child of the scope it
+is made in, so cancelling that scope cancels the group's tasks too. A
+group's task returns nothing: what it has to say goes on a channel or
+into what owns the group.</p>
+<p>Timers have no task behind them. <code>time.after(d)</code>, <code>time.timer(d)</code> and
+<code>time.tick(d)</code> hand back a channel the runtime sends a unit on when
+the time comes, from its timer heap, so a timeout that nobody listens
+to costs a few words until it fires, not a stack. A <code>Timer</code> and a
+<code>Ticker</code> are resources: <code>stop()</code> calls them off, and dropping them
+does too.</p>
 <p>**<code>@noblock</code> is a checked promise that a function never parks.** A
 function declared <code>@noblock</code> (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a
@@ -2461,8 +2485,8 @@ any destructor runs:</p>
   at main.Counter.check (/src/app/main.dx:9)
   at main.main (/src/app/main.dx:35)</pre>
 <p>A frame is <code>package.function</code>, <code>package.Type.method</code>, an instance of a
-generic function with its type arguments in brackets, <code>&lt;closure&gt;</code>, or
-<code>&lt;spawn&gt;</code> for the entry of a task, where the trace of a task</p>
+generic function with its type arguments in brackets, or <code>&lt;closure&gt;</code>,
+which is also the entry of a task, where the trace of a task</p>
 <p>ends. The file and line are there when the program was built with <code>-g</code>
 (§10). Without it the names are read back from the generated C names,
 and a function the C compiler inlined has no frame to show. The runtime
@@ -4498,8 +4522,7 @@ package-level <code>let mut</code> (which the callee may assign by name), a
 temporary holds it for the call. In the C backend the pointer form
 is the function itself, and whatever reaches a function without
 seeing its declaration goes through a by-value entry that the C
-compiler inlines: function values, interface method tables, spawned
-calls, C callbacks, and the helpers behind <code>==</code>, <code>&lt;</code>, a Map key and
+compiler inlines: function values, interface method tables, C callbacks, and the helpers behind <code>==</code>, <code>&lt;</code>, a Map key and
 an f-string. Closures, builtins and C functions take values. The
 rule is written out where it is decided, <code>internal/cgen/conv.go</code>.</li>
 <li>
@@ -4543,7 +4566,7 @@ widened to <code>float</code> and rounded back: through the IR's <code>half</cod
 arm64, in integer instructions for <code>bf16</code>, through the runtime's
 conversions for <code>f16</code> elsewhere, and from an <code>f64</code> or an integer
 rounded once in the runtime, the same bits as the C unit's),
-globals, closures and their captures, <code>spawn</code>,
+globals, closures and their captures,
 channels, <code>select</code>, <code>onexit</code> and <code>onerror</code>, <code>with</code>, <code>for</code> over
 slices, lists, channels and
 iterators, labelled jumps, interfaces and dynamic dispatch, <code>ref</code>,
@@ -4559,13 +4582,12 @@ stdio, ownership, matchown, generics, xlok, cycles, refmatch,
 cbwait, panics and paniconexit, and the examples kv, mk, chip8,
 lisp, rx, callbacks, ffi, and the corners program (rune literals,
 slice indexing, variables declared before their value, 128-bit
-literals, spawning a method call). Anything the backend finds it does
+literals). Anything the backend finds it does
 not cover reports itself as unsupported rather than miscompiling. The IR is compiled by clang
 (<code>$DEOX_CLANG</code>, else <code>clang</code>), which must speak opaque pointers
-(15 or later). Until #608 steps 4, 10 and 12 the backend, as the
-checker, has <code>spawn</code>, <code>own</code> parameters and the <code>ref</code>, <code>ref mut</code> and
-<code>weak</code> handles named here, where the design has task scopes alone,
-inferred moves and <code>shared T</code>.</p>
+(15 or later). Until #608 steps 10 and 12 the backend, as the
+checker, has <code>own</code> parameters and the <code>ref</code>, <code>ref mut</code> and <code>weak</code>
+handles named here, where the design has inferred moves and <code>shared T</code>.</p>
 </li>
 <li>
 <p><strong>The driver</strong> (<code>cmd/deox</code>). <code>deox help</code> lists the commands and</p>
@@ -4689,14 +4711,13 @@ parse, writes nothing and exits 1 with the error on standard error.
 carry: an error whose message names the one change that removes it
 (<code>var</code> for <code>mut</code>, <code>let mut</code>, a <code>let</code> that is assigned, <code>&amp;</code> on an
 argument to a mut parameter, <code>.copy()</code> on a borrow that must be
-owned, <code>[]</code> where a List is wanted, a spawned call of a closure, the
+owned, <code>[]</code> where a List is wanted, the
 import of the one package a name can mean, an import nothing uses)
 holds the edit, as offsets into the file. It checks again after each
 round, as one fix lets the check go further, until a round fixes
 nothing, then writes the files of that package and no other; <code>-n</code>
 lists the fixes and <code>-d</code> prints a diff, both exiting 1 when there is
-one. (The <code>.copy()</code> and spawned-closure fixes go with #608 steps 4
-and 9.) A fix that is a choice, the arms a match lacks, is only offered
+one. (The <code>.copy()</code> fix goes with #608 step 9.) A fix that is a choice, the arms a match lacks, is only offered
 by the language server. <code>deox fix -effects PATH</code> writes instead,
 before each <code>pub</code> function with a body, the checked effects (§6.1)
 the checker infers for it and its declaration does not say: the
@@ -4910,7 +4931,7 @@ any other, since a task's frames are ordinary C frames (§6.1). Every
 line of C written for a statement is on that statement's line; a
 function's prologue is on the line of its <code>fn</code>, the cleanups it runs
 when it falls off its end on its closing brace, and a task's entry on
-its <code>spawn</code>. What has no source (drop and equality helpers, cleanup
+the closure its scope or group starts. What has no source (drop and equality helpers, cleanup
 handlers, instances of builtins) is on the lines of the generated C,
 which is kept with the runtime's sources under <code>debug/</code> in the cache
 so the debugger can show that too. The build is <code>-g -O0</code> with frame
@@ -4941,7 +4962,7 @@ cached under, so debug and release builds share nothing. With
 <code>-backend=llvm</code> the IR carries its own debug information
 (<code>internal/cgen/llvmdebug.go</code>, <code>llvmdebug2.go</code>): a compile unit, a
 file per source file, a subprogram per function whose name is the
-source name (<code>main.parse</code>, <code>&lt;closure 3&gt;</code>, <code>&lt;spawn 2&gt;</code>) and whose
+source name (<code>main.parse</code>, <code>&lt;closure 3&gt;</code>) and whose
 linkage name is the IR symbol, and on every instruction the line of
 the statement it was emitted for, or of the call it belongs to when
 the statement spans several. It is compiled at <code>-O0</code> with frame
@@ -5050,7 +5071,7 @@ the task is, as its descriptor.
 <em>Output.</em> Both are pprof's <code>profile.proto</code>, uncompressed, with the
 names already resolved by the panic trace's symboliser (§7.6):
 <code>package.function</code>, a file and line in a <code>-g</code> build, <code>&lt;closure N&gt;</code>
-and <code>&lt;spawn N&gt;</code> for what has no name, the C name for the runtime's
+for what has no name, the C name for the runtime's
 functions, the library for an address outside the program. <code>deox
 prof FILE</code> prints the flat table, own and cumulative; <code>-tree</code> the call
 tree; <code>-collapsed</code> folded stacks for flamegraph.pl or speedscope;

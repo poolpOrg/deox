@@ -182,7 +182,7 @@ function, not the package: <code>tar.reader</code> needs no grant and
 <code>Writer.add_tree</code> needs <code>fs</code>, in one package.</p>
 <p>Not capabilities: <code>print</code>, the standard streams a process is given,
 <code>os.args()</code>, <code>os.exit</code>, <code>os.pid</code>, the monotonic <code>time.now</code>,
-<code>time.sleep</code>, <code>spawn</code> and channels.</p>
+<code>time.sleep</code>, starting a task (std/task) and channels.</p>
 <p>A table entry stops the walk. <code>sqlite.open</code> and <code>sqlite.open_memory</code>
 both call C's <code>sqlite3_open_v2</code>; the table says that the first uses
 <code>fs</code> and the second nothing. The library's own <code>unsafe</code> and <code>extern

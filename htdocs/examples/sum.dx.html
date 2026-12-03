@@ -54,6 +54,7 @@ import "os"
 import "path"
 import "crypto/sha256"
 import "strings"
+import "task"
 
 enum Outcome {
     Digest(string)
@@ -119,16 +120,25 @@ fn expand(paths: List[string]) -&gt; Result[List[string], io.Error] {
 fn hash_all(files: own List[string], workers: int, algo: Algo) -&gt; List[Done] {
     let jobs = chan string(64)
     let results = chan Done(64)
-    for _ in 0..workers { spawn worker(jobs.copy(), results.copy(), algo) }
     let n = files.len()
-    spawn fn() {
-        for f in files { jobs &lt;- f.copy() }
-        close(jobs)
-    }
     let mut out = List[Done]()
-    for _ in 0..n {
-        let d = &lt;-results or break
-        out.push(d)
+    with s = task.scope() {
+        for _ in 0..workers {
+            s.start(fn() {
+                worker(jobs.copy(), results.copy(), algo)
+                return Ok
+            })
+        }
+        s.start(fn() {
+            for f in files { jobs &lt;- f.copy() }
+            close(jobs)
+            return Ok
+        })
+        for _ in 0..n {
+            let d = &lt;-results or break
+            out.push(d)
+        }
+        s.wait() or panic("sum: a task failed")
     }
     out.sort(fn(a, b) =&gt; a.name &lt; b.name)
     return out

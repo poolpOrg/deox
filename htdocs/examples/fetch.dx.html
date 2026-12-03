@@ -56,6 +56,7 @@ import "net"
 import "os"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 enum Verdict {
@@ -164,11 +165,20 @@ fn check_all(urls: List[string], opts: Options) -&gt; (List[Row], int) {
     let slots = chan ()(opts.jobs as size)
     let rows = chan Row(urls.len())
     let gauge = Gauge{ now: sync.atomic(0), peak: sync.atomic(0) }
-    for u in urls { spawn checker(u.copy(), opts.copy(), slots.copy(), gauge.copy(), rows.copy()) }
     let mut out = List[Row]()
-    for _ in 0..urls.len() {
-        let row = &lt;-rows or break
-        out.push(row)
+    with s = task.scope() {
+        for u in urls {
+            let url = u.copy()
+            s.start(fn() {
+                checker(url.copy(), opts.copy(), slots.copy(), gauge.copy(), rows.copy())
+                return Ok
+            })
+        }
+        for _ in 0..urls.len() {
+            let row = &lt;-rows or break
+            out.push(row)
+        }
+        s.wait() or panic("fetch: a checker failed")
     }
     out.sort(fn(a, b) =&gt; a.url &lt; b.url)
     return (out, gauge.peak.load())
@@ -229,7 +239,15 @@ fn selftest() -&gt; Result[(), Error] {
     let site = Site{ flaky: sync.atomic(0) }
     let l = net.listen("127.0.0.1:0")?
     let base = "http://" + l.addr()
-    spawn http.serve_ctx(l, site.copy(), ctx.copy())
+    // The server runs in a group until ctx is cancelled at the end; the
+    // listener is handed to its task in a slot the task takes it from.
+    let server = task.group()
+    let mut slot = Some(l)
+    let served = site.copy()
+    let stop = ctx.copy()
+    server.start(fn() {
+        if let Some(l) = slot.take() { discard http.serve_ctx(l, served.copy(), stop.copy()) }
+    })
 
     let mut urls = List[string]()
     for path in ["/slow", "/fast/c", "/missing", "/flaky", "/fast/a", "/fast/b", "/fast/d"] { urls.push(base + path) }

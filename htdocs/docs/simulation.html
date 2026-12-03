@@ -148,8 +148,8 @@ locks nothing contends on one thread.</p>
 <li>The next task is drawn from the runnable ones by the seed, not
 taken from the head of the queue.</li>
 <li><code>dx_rand</code> is seeded from <code>N</code>, and draws only for <code>select</code>.</li>
-<li><strong>Yield points.</strong> A lock, an unlock, an <code>AtomicInt</code> operation and a
-<code>spawn</code> may yield, with a probability the seed draws per run. This is
+<li><strong>Yield points.</strong> A lock, an unlock, an <code>AtomicInt</code> operation and the
+start of a task may yield, with a probability the seed draws per run. This is
 what makes the claim of the previous section true: two tasks that
 update an atomic between parks interleave there in a parallel run,
 and the simulator must be able to interleave them too.</li>

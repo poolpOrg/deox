@@ -1,6 +1,7 @@
 // The snippets of docs/from-go.md, in one program that compiles.
 import "os"
 import "strings"
+import "task"
 
 struct Point {
     x: int
@@ -55,7 +56,7 @@ fn find(ps: []Point, x: int) -> Option[Point] {
     return None
 }
 
-fn worker(ch: own chan int) {
+fn worker(ch: chan int) {
     ch <- 42
 }
 
@@ -96,7 +97,9 @@ fn main() -> Result[(), Error] {
     print(f"{strings.trim_space(text).len() > 0}")
 
     let ch = chan int(1)
-    spawn worker(ch.copy())
+    let g = task.group()
+    let tx = ch.copy()
+    g.start(fn() { worker(tx) })
     let got = <-ch or 0
     ch <- 1
     select {

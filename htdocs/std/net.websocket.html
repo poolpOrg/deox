@@ -199,12 +199,14 @@ kept, messages under 64 bytes left as they are.</p>
 <pre>pub fn accept(req: <a href="net.http.html#Request">http.Request</a>, opts: <a href="#Options">Options</a>) -&gt; <a href="prelude.html#Result">Result</a>[(<a href="net.http.html#Response">http.Response</a>, <a href="#Pending">Pending</a>), <a href="#Error">Error</a>]</pre>
 <p>Checks that req asks for a WebSocket connection that opts allows,
 and makes the 101 response that agrees to it. The handler returns
-the response and hands the Pending to the task that will speak:</p>
+the response and hands the Pending to the task that will speak,
+started in a task.Group the handler holds:</p>
 <pre><code>let (resp, pending) = match websocket.accept(req, opts) {
     Ok(agreed) =&gt; agreed
     Err(e)     =&gt; return e.response()
 }
-spawn chat(pending)
+let mut slot = Some(pending)
+h.tasks.start(fn() { if let Some(p) = slot.take() { chat(p) } })
 return resp</code></pre>
 <p>upgrade does all of this. The request must be a GET of HTTP/1.1
 with the handshake&#39;s headers, version 13, and an Origin that is

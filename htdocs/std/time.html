@@ -296,17 +296,16 @@ context, the stop channel of a server.</p>
 <h3 id="after"><a href="#after">fn after</a></h3>
 <pre>pub fn after(d: <a href="#Duration">Duration</a>) -&gt; chan ()</pre>
 <p>A channel that receives once, after d: a timeout arm for select.
-The task behind it sleeps for all of d whether or not anyone still
-listens; a timeout that is usually not reached is better a Timer,
-stopped when it is no longer wanted.</p>
+The runtime keeps the timer until it has fired, whether or not
+anyone still listens, at the cost of a few words and no task; a
+timeout that is usually not reached may be a Timer, dropped when it
+is no longer wanted.</p>
 <h3 id="timer"><a href="#timer">fn timer</a></h3>
 <pre>pub fn timer(d: <a href="#Duration">Duration</a>) -&gt; <a href="#Timer">Timer</a></pre>
 <p>A Timer whose channel receives after d.</p>
 <h3 id="tick"><a href="#tick">fn tick</a></h3>
 <pre>pub fn tick(d: <a href="#Duration">Duration</a>) -&gt; <a href="#Ticker">Ticker</a></pre>
-<p>A Ticker whose channel receives every d, the first time after d.
-The task behind it runs until stop() is called, even when the
-Ticker is dropped.</p>
+<p>A Ticker whose channel receives every d, the first time after d.</p>
 <h3 id="fixed_zone"><a href="#fixed_zone">fn fixed_zone</a></h3>
 <pre>pub fn fixed_zone(name: string, offset: int) -&gt; <a href="#Zone">Zone</a></pre>
 <p>A zone that is always offset seconds east of UTC and calls itself
@@ -582,13 +581,13 @@ seconds east of UTC: d.at(12, 0, 0, 3600) is noon at +01:00.</p>
     pub c: chan ()
     // private fields omitted
 }</pre>
-<p>A channel that receives once, after d, unless stop() is called
-first.</p>
+<p>A channel that receives once, after d, unless the Timer is stopped
+or dropped first.</p>
 <h4 id="Timer.stop"><a href="#Timer.stop">fn (Timer) stop</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Timer">Timer</a>) stop()</pre>
-<p>Calls the timer off: the task behind it ends at once and what it
-held is freed, and nothing is sent if nothing was yet. Once only.</p>
+<p>Calls the timer off: nothing is sent if nothing was yet. Dropping
+the Timer does the same.</p>
 </div>
 <h3 id="Ticker"><a href="#Ticker">struct Ticker</a></h3>
 <pre>pub struct Ticker {
@@ -596,12 +595,13 @@ held is freed, and nothing is sent if nothing was yet. Once only.</p>
     pub c: chan ()
     // private fields omitted
 }</pre>
-<p>A channel that receives every d until stop() is called. A tick the
-receiver has not collected yet is skipped rather than queued.</p>
+<p>A channel that receives every d until the Ticker is stopped or
+dropped. A tick the receiver has not collected yet is skipped
+rather than queued.</p>
 <h4 id="Ticker.stop"><a href="#Ticker.stop">fn (Ticker) stop</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Ticker">Ticker</a>) stop()</pre>
-<p>Ends the ticks; the task behind them exits at once.</p>
+<p>Ends the ticks. Dropping the Ticker does the same.</p>
 </div>
 <h3 id="ZoneError"><a href="#ZoneError">enum ZoneError</a></h3>
 <pre>pub enum ZoneError {

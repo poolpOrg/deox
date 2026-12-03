@@ -586,7 +586,8 @@ Data with the message for the rest.</p>
 }</pre>
 <p>A connection. It copies and crosses tasks, and every copy is the
 same connection; the task behind it owns the protocol, and ends when
-the connection does.</p>
+the connection does. A client&#39;s connection whose last copy is
+dropped is closed, and its tasks are waited for.</p>
 <h4 id="Conn.set_stop"><a href="#Conn.set_stop">fn (Conn) set_stop</a></h4>
 <div class="method">
 <pre>pub fn (c: mut <a href="#Conn">Conn</a>) set_stop(stop: chan ())</pre>
@@ -743,7 +744,8 @@ shut. A stream the peer stopped is an error.</p>
 <div class="method">
 <pre>pub fn (l: <a href="#Listener">Listener</a>) close()</pre>
 <p>Stops listening: the socket is closed, and so are the connections
-that came to it.</p>
+that came to it. Dropping the last copy of the Listener does the
+same, and waits for its tasks.</p>
 </div>
 <h3 id="AckRange"><a href="#AckRange">struct AckRange</a></h3>
 <pre>pub struct AckRange {

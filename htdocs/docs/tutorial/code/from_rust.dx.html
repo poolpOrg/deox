@@ -36,6 +36,7 @@
 <p class="actions"><a class="btn" href="from_rust.dx" download>Download</a></p>
 <pre class="code source" data-lang="dx">// The snippets of docs/from-rust.md, in one program that compiles.
 import "strings"
+import "task"
 
 struct Point {
     x: f64
@@ -173,7 +174,13 @@ fn main() {
     print(f"{also.norm2()} {root.children.len()} {child.value}")
 
     let ch = chan string(1)
-    spawn fn() { ch &lt;- "from a task" }
+    with s = task.scope() {
+        s.start(fn() {
+            ch &lt;- "from a task"
+            return Ok
+        })
+        s.wait() or panic("the task failed")
+    }
 }
 
 fn dial(addr: string, timeout: int = 30) -&gt; int {

@@ -138,7 +138,7 @@ that has none.</p>
 does. Under <code>os == "none"</code> the checker reports, as an error with its
 fix, a use of:</p>
 <ul>
-<li><code>spawn</code>, <code>chan</code>, <code>select</code>, receive and send. Concurrency is the
+<li>Starting a task, <code>chan</code>, <code>select</code>, receive and send. Concurrency is the
 host's: it runs its own scheduler, and calls into deoxlang code from
 whichever context it likes.</li>
 <li>Any standard package marked hosted. <code>os</code>, <code>net</code>, <code>process</code>, <code>time</code>

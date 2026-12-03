@@ -82,7 +82,7 @@ which the test suite compiles.</p>
 <tr><td><code>Rc&lt;RefCell&lt;Node&gt;&gt;</code></td><td><code>ref mut Node</code></td></tr>
 <tr><td><code>Weak&lt;RefCell&lt;Node&gt;&gt;</code>, <code>Rc::downgrade(&amp;root)</code></td><td><code>Option[weak mut Node]</code>, <code>Some(weak root)</code></td></tr>
 <tr><td><code>child.borrow_mut().value += 1;</code></td><td><code>child.value += 1</code></td></tr>
-<tr><td><code>thread::spawn(move || { tx.send(..) })</code></td><td><code>spawn fn() { ch &lt;- "from a task" }</code></td></tr>
+<tr><td><code>thread::scope(|s| { s.spawn(|| ..); })</code></td><td><code>with s = task.scope() {</code>, <code>s.start(fn() {</code>, <code>s.wait()</code></td></tr>
 </tbody>
 </table>
 <h2 id="three-things-that-will-surprise-you"><a href="#three-things-that-will-surprise-you">Three things that will surprise you</a></h2>
@@ -110,8 +110,9 @@ exclusivity check that <code>RefCell</code> makes is made by the runtime, which
 panics on a change made while a borrow through another handle is alive.
 Cycles of <code>ref mut</code> are collected. A <code>ref T</code> is immutable and may cross
 tasks, with atomic counts only once it has. And concurrency has no
-colour: <code>spawn</code> starts a stackful task, every blocking call parks the
-task, and there is no <code>async</code>, no <code>await</code> and no executor to pick.</p>
+colour: <code>s.start</code> in a task scope, or <code>g.start</code> in a task group,
+starts a stackful task, every blocking call parks the task, and there
+is no <code>async</code>, no <code>await</code> and no executor to pick.</p>
 <p>Smaller differences: integer overflow panics in every build, not only
 in debug; <code>x[i]</code> on a string is a byte; <code>match x</code> on a variable borrows
 its payloads and <code>match own x</code> moves them; there are no macros, and

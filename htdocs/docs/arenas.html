@@ -149,7 +149,7 @@ costs little: such a value can still be an ordinary owner beside the
 arena.</li>
 </ul>
 <p>An arena is not shareable (§6.3): it is used by one task, so the bump
-needs no atomics. Its borrows cannot be captured by a spawn in any case.</p>
+needs no atomics. Its borrows cannot be captured by a task in any case.</p>
 <h2 id="changing-what-was-made"><a href="#changing-what-was-made">Changing what was made</a></h2>
 <p>Everything reached through a shared borrow is read-only, so a node is
 fixed once made. That is enough to build trees and DAGs bottom-up,

@@ -1,5 +1,5 @@
 import "context"
-import "sync"
+import "task"
 import "time"
 
 struct Job {
@@ -13,15 +13,14 @@ fn fib(n: int) -> int {
 }
 
 // A worker receives jobs until the channel is closed.
-fn worker(jobs: own chan Job, results: own chan (int, int), wg: own sync.WaitGroup) {
+fn worker(jobs: chan Job, results: chan (int, int)) {
     for job in jobs {
         results <- (job.id, fib(job.n))
     }
-    wg.done()
 }
 
 // A ticker that stops when its context is done.
-fn heartbeat(ctx: own context.Context, beats: own chan int) {
+fn heartbeat(ctx: context.Context, beats: chan int) {
     let mut n = 0
     loop {
         select {
@@ -37,19 +36,23 @@ fn heartbeat(ctx: own context.Context, beats: own chan int) {
     }
 }
 
-fn main() {
+fn main() -> Result[(), Error] {
     let jobs = chan Job(8)  // buffered
     let results = chan (int, int)(8)
-    let wg = sync.wait_group()
-    for _ in 0..3 {
-        wg.add(1)
-        spawn worker(jobs.copy(), results.copy(), wg.copy())
+    // Three workers in a task scope: the block ends when all of them have.
+    with s = task.scope() {
+        for _ in 0..3 {
+            s.start(fn() {
+                worker(jobs, results)
+                return Ok
+            })
+        }
+        for id in 0..8 {
+            jobs <- Job{ id: id, n: 20 + id }
+        }
+        close(jobs)
+        s.wait()?
     }
-    for id in 0..8 {
-        jobs <- Job{ id: id, n: 20 + id }
-    }
-    close(jobs)
-    wg.wait()
     close(results)
 
     let mut answers: [8]int = [8]int{}
@@ -59,14 +62,18 @@ fn main() {
     }
     for id in 0..8 { print(f"fib({20 + id}) = {answers[id as size]}") }
 
-    // Cancellation: the task selects on ctx.done().
+    // A task in the background, in a task group: main goes on while it
+    // runs. Cancellation: the task selects on ctx.done().
     let ctx = context.with_timeout(context.background(), time.seconds(5))
     let beats = chan int()
-    spawn heartbeat(ctx.copy(), beats.copy())
+    let g = task.group()
+    let (mine, out) = (ctx.copy(), beats.copy())
+    g.start(fn() { heartbeat(mine, out) })
     let mut seen = 0
     while let Some(n) = <-beats {
         seen = n
         if n == 3 { ctx.cancel() }
     }
     print(f"stopped after beat {seen}: {ctx.is_done()}")
+    return Ok
 }

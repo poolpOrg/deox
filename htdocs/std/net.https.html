@@ -419,7 +419,9 @@ that does the handshake and serves requests with a copy of the
 handler, under these limits and timeouts. A temporary failure is
 logged as a warning and waited out, as http&#39;s serve does. When
 accept fails otherwise, as it does once the listener&#39;s stop channel
-fires, every connection&#39;s next wait ends too.</p>
+fires, every connection&#39;s next wait ends too. The connections are
+tasks of a group (std/task) serve owns: it returns once they have
+wound down, and cancelling the scope serve is called in cancels them.</p>
 </div>
 <h4 id="Server.serve_ctx"><a href="#Server.serve_ctx">fn (Server) serve_ctx</a></h4>
 <div class="method">
@@ -433,7 +435,8 @@ every connection&#39;s next wait ends. Returns Ok then.</p>
 <p>Serves HTTP/1.1 and HTTP/2 on l and HTTP/3 on q with one handler,
 each request in a task of its own; a response over TCP carries
 Alt-Svc: h3=&#34;:PORT&#34;, PORT being q&#39;s, unless the handler set one.
-Returns when l fails, as serve does.</p>
+Returns when l fails, as serve does; HTTP/3 is served by a task of
+the call&#39;s, which then stops, and q with it.</p>
 </div>
 </main>
 
