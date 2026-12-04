@@ -93,7 +93,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Special functions, distributions and statistics](special.md) | [#559](https://github.com/poolpOrg/deox/issues/559) | built. | 5 of 5 |
 | [Start-up, and builds without a system C compiler](startup.md) | [#77](https://github.com/poolpOrg/deox/issues/77) | built. | 3 of 4, 1 dropped |
 | [Streaming HTTP bodies and server-sent events](streaming.md) | [#65](https://github.com/poolpOrg/deox/issues/65) | done. | 7 of 7 |
-| [Symbolic maths](symbolic.md) | [#469](https://github.com/poolpOrg/deox/issues/469) | a sketch, being built step by step. | 2 of 5 |
+| [Symbolic maths](symbolic.md) | [#469](https://github.com/poolpOrg/deox/issues/469) | a sketch, being built step by step. | 3 of 5 |
 | [riscv64 and 32-bit targets](targets.md) | [#63](https://github.com/poolpOrg/deox/issues/63) | built. | 9 of 9 |
 | [Tensors, autodiff and inference](tensors.md) | [#86](https://github.com/poolpOrg/deox/issues/86) | built. | 12 of 12 |
 | [Units of measure](units.md) | [#11](https://github.com/poolpOrg/deox/issues/11) | built. | 6 of 6 |
