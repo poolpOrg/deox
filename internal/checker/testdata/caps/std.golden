@@ -17,6 +17,7 @@ context.with_timeout clock
 crypto/bcrypt.hash random
 crypto/bcrypt.hash_truncated random
 crypto/ed25519.generate random
+crypto/ed448.generate random
 crypto/mldsa.PrivateKey44.sign random
 crypto/mldsa.PrivateKey65.sign random
 crypto/mldsa.PrivateKey87.sign random
@@ -47,6 +48,7 @@ crypto/tls.listen fs net
 crypto/tls.server fs
 crypto/tls.server_context fs
 crypto/x25519.generate random
+crypto/x448.generate random
 crypto/x509.ca_template clock
 crypto/x509.self_signed random
 crypto/x509.server_template clock

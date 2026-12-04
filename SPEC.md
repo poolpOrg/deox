@@ -2960,9 +2960,11 @@ with the first sentence of its documentation:
 - `crypto/chacha20`: ChaCha20 (RFC 8439): a stream cipher under a 256-bit key and a 96-bit nonce, and HChaCha20 with the 192-bit nonce of XChaCha20.
 - `crypto/chacha20poly1305`: ChaCha20-Poly1305 (RFC 8439) and XChaCha20-Poly1305: authenticated encryption with associated data under a 256-bit key.
 - `crypto/curve25519`: The arithmetic of curve25519: the field of integers modulo 2^255 - 19, the Montgomery ladder of RFC 7748, the points of the twisted Edwards curve of RFC 8032, and the scalars modulo the order of its base point.
+- `crypto/curve448`: The arithmetic of curve448: the field of integers modulo p = 2^448 - 2^224 - 1, the Montgomery ladder of RFC 7748, the points of the Edwards curve edwards448 of RFC 8032, and the scalars modulo the order L of its base point.
 - `crypto/ecdh`: Elliptic-curve Diffie-Hellman on the NIST curves P-256, P-384 and P-521, through the system's libcrypto: two parties each make a key, exchange public keys and compute the same secret.
 - `crypto/ecdsa`: ECDSA signatures on the NIST curves P-256, P-384 and P-521, through the system's libcrypto.
 - `crypto/ed25519`: Ed25519 (RFC 8032): signatures on curve25519.
+- `crypto/ed448`: Ed448 (RFC 8032, section 5.2): signatures on curve448.
 - `crypto/hkdf`: HKDF (RFC 5869): keys derived from a secret that is already strong, over any hash.
 - `crypto/hmac`: HMAC (RFC 2104, FIPS 198-1): a message authentication code from any hash and a secret key.
 - `crypto/md5`: MD5 (RFC 1321), for the formats and protocols that still carry it: a one-shot sum and a streaming Hasher that is also an io.Writer.
@@ -2982,6 +2984,7 @@ with the first sentence of its documentation:
 - `crypto/subtle`: Operations on secrets that take the same time whatever the secrets are: comparison, selection and xor of byte strings; and the erasing of a secret from memory.
 - `crypto/tls`: TLS over a net.Conn, as a binding to the system's OpenSSL: the protocol is the library's, this package is the ownership, the scheduling and the errors around it.
 - `crypto/x25519`: X25519 (RFC 7748): Diffie-Hellman key agreement on curve25519.
+- `crypto/x448`: X448 (RFC 7748): Diffie-Hellman key agreement on curve448.
 - `crypto/x509`: X.509 certificates, through the system's libcrypto: reading one, verifying a chain, and making certificates and signing requests, enough for a private certificate authority.
 - `database/sql`: A small interface to SQL databases, the same over every driver: queries with parameters, rows with typed columns, prepared statements, transactions that cannot be left open, errors as values.
 - `database/sqlite`: SQLite, as a driver for `sql`: a binding to the system's libsqlite3 through the FFI.
