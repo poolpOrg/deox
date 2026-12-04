@@ -404,11 +404,12 @@ pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: size, n: size) -> s
     return 16 * groups
 }
 
-/// GCM's seal of the whole groups of sixteen blocks of data on the
-/// widest instructions the CPU has, CTR and GHASH stitched: the counter
+/// GCM's seal of the whole turns of data on the widest instructions the
+/// CPU has, 32 blocks a turn on 512-bit registers and sixteen on 256-bit
+/// ones, CTR and GHASH stitched: the counter
 /// blocks from hi:lo, of which only the low 32 bits move, as GCM
 /// counts, each ciphertext appended to out and folded into the GHASH
-/// state y. It does no more groups than the low 32 bits of the counter
+/// state y. It does no more turns than the low 32 bits of the counter
 /// take without wrapping, and the bytes it did come back, which the
 /// caller goes on from with gcm. Elsewhere it does nothing.
 pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut strbuf) -> size {
@@ -442,16 +443,28 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
 }
 
 // The stitched kernels, seal and open on 512- and 256-bit registers
-// (generated: one shape, four times). Each group's AES rounds run with
-// the GHASH products of the group before it, one product of a vector of
+// (generated: one shape, four times). Each turn's AES rounds run with
+// the GHASH products of the turn before it, one product of a vector of
 // blocks after each of the first rounds, so that the two units of the
-// core work at once; the products are reduced once a group, in
+// core work at once; the products are reduced once a turn, in
 // registers. The blocks, the ciphertext and the state are locals, not
 // arrays, and the rounds that carry a product are written out, so that
 // the C compilers keep all of them in registers: indexed by a loop's
 // variable, gcc kept them on the stack. A word's bytes are turned
 // around by one byte shuffle. The counter blocks and the loads are
 // written here, which gcc would not inline.
+//
+// On 512-bit registers a turn is eight vectors, 32 blocks (#535): with
+// four, each round of AES waited on the one before, VAESENC's latency
+// being five cycles where two issue a cycle, and the reduction came
+// twice as often. Each block's middle product is Karatsuba's, (a0 + a1)
+// (b0 + b1) with the second factor in Powers.k512, three carry-less
+// products a block where the schoolbook takes four; the low and high
+// ones come off it once a turn, after the lanes are folded. The state
+// stays in a 512-bit register, the same in each of its 128-bit lanes,
+// and the folds and the reduction run on all four lanes at once: held
+// as two words, it went through a general register and the stack
+// between turns under gcc.
 @cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn seal512(rk: [15]Simd[u8, 64], rounds: size, p: [8]Simd[u64, 8], q: [8]Simd[u64, 8], hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut strbuf) -> size {
     // The turns of 32 blocks the low 32 bits of the counter take from
     // here.
