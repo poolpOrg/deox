@@ -6782,10 +6782,14 @@ void *dx_timer_chan_start(int64_t ns, int64_t period, dx_chan *ch, bool owned) {
 /* Cancels s with DeadlineExceeded once the Unix time at_ns has passed,
  * from the timer heap, with no task: the deadline of a context and of a
  * scope's within. A scope done before then is not cancelled again; the
- * timer holds a count on it until it fires. */
+ * timer holds a count on it until it fires. That count is dropped on the
+ * timer's thread while the task drops its own, so the scope and its
+ * ancestors are shared first, as for a task started in it: their counts
+ * move atomically from then on. */
 void dx_scope_expire_at(dx_scope *s, int64_t at_ns) {
 	dx_timer *t = calloc(1, sizeof *t);
 	if (t == NULL) dx_panic_cstr("out of memory");
+	dx_scope_share(s);
 	t->scope = dx_scope_copy(s);
 	t->at = -1;
 	int64_t left = at_ns - dx_unix_ns();
