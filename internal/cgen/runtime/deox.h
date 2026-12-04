@@ -175,6 +175,17 @@ void dx_yield(void);
 #define DX_UNROLL_FULL
 #endif
 
+/* @inline (SYNTAX §16): always_inline where the C compiler optimises.
+ * Without optimisation it is the hint alone, which gcc and clang do not
+ * take at -O0: inlined there, every call's locals would get slots of
+ * their own in the caller's frame, none shared, and a function inlining
+ * a dozen field multiplications took 64 KiB of stack. */
+#if defined(__OPTIMIZE__)
+#define DX_INLINE inline __attribute__((always_inline))
+#else
+#define DX_INLINE inline
+#endif
+
 /* Task stacks are a power of two in size and aligned to the default
  * size, so in a stack of the default size the base is the stack pointer
  * with its low bits cleared. The prologue check of every generated

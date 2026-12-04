@@ -15,6 +15,7 @@ import (
 
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // The tests of a phone's target (docs/mobile.md) are built on this
@@ -76,11 +77,20 @@ func runOnDevice(opts Options, dir string, info *checker.Info, out io.Writer) (*
 	args = append(args, opts.Target.ThreadFlags()...)
 	args = append(args, opts.Target.CFlags()...)
 	args = append(args, "-Wno-unused", "-Wno-parentheses-equality", "-o", bin, filepath.Join(tmp, "prog.c"), filepath.Join(tmp, "deox.c"), "-I", tmp, "-lm")
+	// The link lines as a build links them: a framework: line is
+	// -framework, not a library of that name.
+	var libs []string
 	for _, l := range cgen.Links(info) {
 		if l != "m" {
-			args = append(args, "-l"+l)
+			libs = append(libs, l)
 		}
 	}
+	pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, pkgCFlags...)
+	args = append(args, linkArgs...)
 	args = append(args, opts.Target.LDFlags()...)
 	if ccOut, err := exec.Command(opts.CC, args...).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("C compilation failed:\n%s", ccOut)

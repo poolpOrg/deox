@@ -440,6 +440,7 @@ arguments and from the type wanted:
 ```
 fn Stack[T].of(x: T) -> Stack[T]
 fn Stack[T].repeat(x: T, n: int) -> Stack[T] where T: copyable
+fn (s: Stack[T]) total() -> T where T: ring   // a method of some instances only (SPEC §11.8)
 fn Stack[T].mapped[U](from: List[U], f: fn(U) -> T) -> Stack[T]
 
 let a = Stack[int].of(7)
@@ -1403,10 +1404,12 @@ type Hook = @noblock extern "c" fn(*ffi.c_void)  // promised on a C function poi
 ```
 
 `@inline` asks that the function's body replace each call of it: both
-backends inline it whatever the optimisation level, and across packages
-(each unit that calls it holds the body). A function that reaches
-itself is inlined where the compiler finds it worth it. `@noinline`
-asks the opposite, in both backends as well: the function stays a
+backends inline it in an optimised build, and across packages (each
+unit that calls it holds the body). A build without optimisation
+(`-fast`, `-g`) keeps the calls, since there every inlined call's
+locals would take their own slots in the caller's frame. A function
+that reaches itself is inlined where the compiler finds it worth it.
+`@noinline` asks the opposite, in both backends as well: the function stays a
 function, every call of it is a call, and so it has a frame of its own
 in a profile and a panic trace, and a benchmark measures the call it
 is about. `@cold` says the function is rarely called: it is kept out

@@ -1,7 +1,7 @@
 # Symbolic maths: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is this page; the others are not started. It is written to find
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done: this page, and std/math/sym's expressions. It is written to find
 out how small a symbolic core can be and still be useful to a
 mathematician at the REPL or in a notebook. Its pieces are expressions
 over exact numbers, a canonical form, differentiation, substitution,
@@ -74,7 +74,8 @@ One package, `std/math/sym`, in deoxlang, over `rational.Rational` and
 
 ```
 pub struct Expr {
-    n: ref Node       // shared and immutable; copying is a count increment
+    h: u64            // the tree's hash, compared first by ==
+    node: Node
 }
 
 enum Node {
@@ -83,14 +84,16 @@ enum Node {
     Const(Constant)                // pi, e, i
     Add(List[Expr])                // two or more terms, canonical order
     Mul(List[Expr])                // two or more factors, canonical order
-    Pow(Expr, Expr)                // base, exponent
-    Fn(Func, Expr)                 // an elementary function applied
+    Pow(List[Expr])                // [base, exponent]
+    Fn(Func, List[Expr])           // an elementary function and [argument]
 }
 ```
 
-An expression is a counted handle to an immutable node (SPEC §2.3), so
-subexpressions are shared, a copy is cheap, and a tree is a value as a
-`Rational` is. `Func` is `exp`, `log`, `sin`, `cos`, `tan`, `asin`,
+An expression is a value, as a `Rational` is, whose tree recurses
+only through lists, the recursive value types of SPEC §11.7. Once
+#608 puts a recursive field in a counted buffer (its step 9), a copy
+is a count increment and subexpressions are shared. Until then a copy
+copies the tree; step 2's *Done* paragraph records the cost. `Func` is `exp`, `log`, `sin`, `cos`, `tan`, `asin`,
 `acos`, `atan`, `sinh`, `cosh`, `tanh`, and their inverses; `sqrt(x)`
 is `Pow(x, 1/2)`, as in SymPy. `Constant` is `pi`, `e`, to which
 `exp(1)` evaluates as SymPy's `E` does, and `i`, the imaginary unit,
@@ -299,6 +302,74 @@ prints its version, in a scratchpad venv.
    SymPy's `str`, which is order-blind. It also holds `parse(format(e))
    == e` over all of them, and `latex` to SymPy's on the cases where
    the term order agrees.
+
+   *Done.* std/math/sym holds `Expr` and these:
+   - the constructors `symbol`, `symbols`, `number`, `integer`, `pi`,
+     `e`, `i`, `pow`, `sqrt`, `apply` and one function per `Func`;
+   - the operators, with `checked_div`, and `zero`, `one` and
+     `from_literal`, so `Expr` is a field to the bound;
+   - `parse`, `format`, `latex` and `hash`.
+
+   `scripts/sym_vectors.py` draws 3,000 expressions from its grammar,
+   and all 3,000 agree with SymPy 1.14.0 on every count:
+   - the canonical form of the input is that of SymPy's `str`;
+   - `format` writes SymPy's `str` exactly, the term order included;
+   - `latex` writes SymPy's `latex` exactly;
+   - `format` reads back as the same expression.
+
+   So the test holds all four on every case, not only where the term
+   order agrees. sym_test.dx holds the rules the grammar keeps out
+   (powers of rationals, i, logarithms of negatives, compositions of a
+   function with its inverse) to SymPy's `str` of each.
+
+   It differs from this page in these places:
+   - **The tree recurses through lists,** not a `ref Node`. That is
+     #608's model, and nothing here changes when its step 9 lands.
+     Until then a copy copies the tree. Measured with `deox test -bench`
+     on x86-64 (bench_test.dx), on an expression of 890 nodes:
+     - copying it takes 36 µs;
+     - adding a symbol to it takes 0.36 ms, most of which is collecting
+       and ordering its 100 terms again;
+     - building it takes 1.8 ms.
+   - **Powers of one base are collected as SymPy collects them:** when
+     their exponents share a term. So `x*x**2` is `x**3`, `exp(x)*exp(2*x)`
+     is `exp(3*x)`, and `x*x**y` stays. Powers of positive rationals
+     to one exponent multiply: `2**x*3**x` is `6**x` and
+     `sqrt(2)*sqrt(3)` is `sqrt(6)`. A positive coefficient leaves a
+     product under a fractional power: `sqrt(2*x)` is
+     `sqrt(2)*sqrt(x)`.
+   - **More of SymPy's evaluation is in:**
+     - `exp(c*log(x))` is `x**c`;
+     - `log(exp(r))` is `r` for a rational `r`;
+     - `log(1/n)` is `-log(n)`, and `log(-n)` is `log(n) + I*pi`;
+     - the inverse functions take their special values;
+     - `sin(acos(x))` and the other compositions of a trigonometric
+       function with an inverse take their algebraic forms.
+   - **Left out:**
+     - `sin` and `cos` of `q*pi` for denominators other than 1, 2, 3,
+       4 and 6, which SymPy writes with nested radicals;
+     - multiples of `pi` peeled out of a sum, `cos(x + pi)` being
+       `-cos(x)`;
+     - `i` inside a function, `cos(I*x)` being `cosh(x)`;
+     - a quotient by a Gaussian rational made real, `1/(2 + I)` being
+       `(2 - I)/5`.
+
+     Each stays as it is. `tan` at an odd multiple of `pi/2` and
+     `log(0)`, SymPy's `zoo`, panic. A root of an integer has its
+     perfect powers taken out by trial division up to 2^20, and what
+     remains is taken as prime.
+   - **The constants are written `pi`, `E` and `I`,** SymPy's names,
+     and `symbol` refuses those names and the functions'.
+   - **`parse` reads a product as one product, as SymPy prints it.**
+     So `x/(2*(x + y))` is x times 1/2 times 1/(x + y), which is the
+     product SymPy prints that way, and `parse(format(e)) == e`
+     holds. Written as code, the operators apply one at a time, as
+     sympify's do, and `x/(2*(x + y))` divides by `2*x + 2*y`. The
+     grammar writes `(a)*((b)**-1)` and `(-1)*(a)` for its quotients
+     and negations, which read the same either way.
+   - **A number's hash comes from its limbs,** not its text, because a
+     literal's conversion runs in the compiler, whose evaluator does
+     not compare `bigint.Int` yet.
 3. **Calculus and substitution.** `diff`, `subs`, `eval_exact`,
    `eval_f64`, `eval_c64`, `lambdify`, `series`, and `expand`,
    `factor`, `cancel`, `together`, `collect` and `simplify` through

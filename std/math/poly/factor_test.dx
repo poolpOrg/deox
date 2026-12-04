@@ -1,0 +1,118 @@
+// Factoring and roots, by known answers: Swinnerton-Dyer polynomials,
+// whose recombination is the worst case; p-th powers over GF(p); the
+// square-free parts; and the rational and real roots. agrees_test.dx
+// compares drawn cases with SymPy.
+
+import "math/bigint"
+import "math/ntheory"
+import "math/rational"
+
+fn z(cs: []int) -> Poly[bigint.Int] {
+    let mut v = List[bigint.Int]()
+    for c in cs { v.push(bigint.from_int(c)) }
+    return from_list(v)
+}
+
+fn qz(cs: []int) -> Poly[rational.Rational] {
+    let mut v = List[rational.Rational]()
+    for c in cs { v.push(rational.from_int(c)) }
+    return from_list(v)
+}
+
+@test fn swinnerton_dyer() {
+    // Irreducible over the integers, and a product of quadratics and
+    // linears modulo every prime: 4, then 8 factors to recombine.
+    let sd3 = z([576, 0, -960, 0, 352, 0, -40, 0, 1][..])
+    let sd4 = z([
+        46225,
+        0,
+        -5596840,
+        0,
+        13950764,
+        0,
+        -7453176,
+        0,
+        1513334,
+        0,
+        -141912,
+        0,
+        6476,
+        0,
+        -136,
+        0,
+        1,
+    ][..])
+    for f in [sd3.copy(), sd4] {
+        let (c, fs) = factor(f)
+        assert(c == bigint.one() && fs.len() == 1 && fs[0].0 == f && fs[0].1 == 1, f"{f} is irreducible")
+    }
+    // Times x^2 - 2, which splits it from the others.
+    let (_, fs) = factor(sd3 * z([-2, 0, 1][..]))
+    assert(fs.len() == 2 && fs[0].0 == z([-2, 0, 1][..]), "beside a factor")
+}
+
+@test fn over_the_integers() {
+    let (c, fs) = factor(z([0, 2, 0, -2][..]))
+    assert(c == bigint.from_int(-2) && fs.len() == 3 && fs[0].0 == z([-1, 1][..]) && fs[1].0 == z([
+        0,
+        1,
+    ][..]), "-2x^3 + 2x is -2 (x - 1) x (x + 1)")
+    let p = z([-1, 1][..]).pow(2) * z([2, 1][..]).pow(3) * z([1, 0, 1][..]) * z([3, 2][..])
+    let (c2, fs2) = factor(p)
+    assert(c2 == bigint.one() && fs2.len() == 4 && fs2[0].1 == 2 && fs2[1].1 == 3 && fs2[2].0 == z([
+        3,
+        2,
+    ][..]), "multiplicities and a leading coefficient that is not one")
+    assert(factor(z([1, 0, 0, 0, 1][..])).1.len() == 1, "x^4 + 1 splits modulo every prime and not over the integers")
+    let (sc, parts) = square_free_int(p.scale(bigint.from_int(-6)))
+    assert(sc == bigint.from_int(-6) && parts.len() == 3 && parts[0].1 == 1 && parts[2].1 == 3, "square-free parts")
+}
+
+@test fn over_the_rationals() {
+    let half = rational.from_ratio(bigint.from_int(1), bigint.from_int(2)) or rational.from_int(0)
+    let f = qz([-1, 0, 1][..]).scale(-half)
+    let (lc, fs) = factor_q(f)
+    assert(lc == -half && fs.len() == 2 && fs[0].0 == qz([-1, 1][..]) && fs[1].0 == qz([1, 1][..]), "-x^2/2 + 1/2")
+    let sq = square_free(qz([-1, 1][..]).pow(3) * qz([5, 1][..]))
+    assert(sq.len() == 2 && sq[0].0 == qz([5, 1][..]) && sq[1].1 == 3, "Yun's algorithm")
+}
+
+@test fn over_finite_fields() {
+    let x7 = x[ntheory.Mod[7]]()
+    let one7 = constant(ntheory.of[7](1))
+    // x^7 + 1 = (x + 1)^7 over GF(7): a zero derivative.
+    let (_, fs) = factor_mod(x7.pow(7) + one7)
+    assert(fs.len() == 1 && fs[0].0 == x7 + one7 && fs[0].1 == 7, "a p-th power")
+    let sq = square_free_mod((x7 + one7).pow(14) * x7)
+    assert(sq.len() == 2 && sq[0].1 == 1 && sq[1].1 == 14, "p-th roots in Musser's algorithm")
+    // Over GF(2), x^16 - x is the product of the irreducibles of degree
+    // 1, 2 and 4: 2 + 1 + 3 of them.
+    let x2 = x[ntheory.Mod[2]]()
+    let (_, f2) = factor_mod(x2.pow(16) - x2)
+    assert(f2.len() == 6 && f2[5].0.degree() == 4, "by the trace map")
+    let x3 = x[ntheory.Mod[3]]()
+    let (lc, f3) = factor_mod(x3.pow(9).scale(ntheory.of[3](2)) - x3.scale(ntheory.of[3](2)))
+    assert(lc == ntheory.of[3](2) && f3.len() == 6 && f3[3].0.degree() == 2, "x^9 - x over GF(3), times 2: the 3 linears and the 3 monic irreducible quadratics")
+    let big = x[ntheory.Mod[1000000007]]()
+    let (_, fb) = factor_mod(big.pow(4) + constant(ntheory.of[1000000007](1)))
+    let mut prod = Poly[ntheory.Mod[1000000007]].one()
+    for (g, k) in fb { prod = prod * g.pow(k as u64) }
+    assert(prod == big.pow(4) + constant(ntheory.of[1000000007](1)), "the factors multiply back")
+}
+
+@test fn roots() {
+    let f = qz([-2, 0, 1][..])
+    let ivs = real_roots(f)
+    assert(ivs.len() == 2 && ivs[0].1.sign() <= 0 && ivs[1].0.sign() >= 0, "x^2 - 2 has a root on each side of 0")
+    let tiny = rational.parse("1e-30") or rational.from_int(1)
+    let (lo, hi) = refine(f, ivs[1], tiny)
+    assert(lo * lo < rational.from_int(2) && hi * hi > rational.from_int(2) && hi - lo <= tiny, "the square root of 2 to 30 digits")
+    let g = qz([0, -1, 0, 1][..])
+    let gs = real_roots(g)
+    assert(gs.len() == 3 && gs[1].0 == rational.from_int(0) && gs[1].1 == rational.from_int(0), "an exact root at a midpoint")
+    assert(real_roots(qz([1, 0, 1][..])).len() == 0 && real_roots(qz([5][..])).len() == 0, "no real roots")
+    let h = qz([6, -5, 1][..]) * qz([1, 2][..]) * qz([1, 0, 1][..])
+    let rs = rational_roots(h)
+    let minus_half = rational.parse("-1/2") or rational.from_int(9)
+    assert(rs.len() == 3 && rs[0] == minus_half && rs[2] == rational.from_int(3), "-1/2, 2 and 3")
+}

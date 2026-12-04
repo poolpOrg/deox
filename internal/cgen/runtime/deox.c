@@ -330,7 +330,16 @@ uint64_t dx_cpu_probe(void) {
 				}
 			}
 		}
-		if (!known) fprintf(stderr, "deox: DEOX_CPU: \"%.*s\" is not -aes, -clmul, -sha1, -sha2, -sha512, -sha3 or none; it is ignored\n", (int)n, p);
+		if (!known) {
+			/* The names from the table, so that the message lists
+			 * every one the table has. */
+			char names[256];
+			size_t at = 0;
+			for (size_t i = 0; i < sizeof dx_cpu_names / sizeof dx_cpu_names[0] && at < sizeof names; i++)
+				at += (size_t)snprintf(names + at, sizeof names - at, "-%s, ", dx_cpu_names[i].name);
+			if (at >= 2 && at < sizeof names) names[at - 2] = '\0';
+			fprintf(stderr, "deox: DEOX_CPU: \"%.*s\" is not %s or none; it is ignored\n", (int)n, p, names);
+		}
 		p += n;
 		if (*p == ',') p++;
 	}
@@ -2360,8 +2369,33 @@ static void dx_lib_handoff(void (*fn)(void *), void *arg);
  * their cleanups and cycles with the task as on a worker; the task is
  * under frames of C (callback is 1), so it cannot park, and the thread
  * holds no proc, so what it readies goes to the global queue. A foreign
- * call from it runs on the thread's own stack, where the call came in. */
+ * call from it runs on the thread's own stack, where the call came in.
+ * The guest goes with its thread: a key's destructor frees its task and
+ * its worker when the thread exits, which nothing else holds. */
 static __thread dx_worker *dx_guest;
+static pthread_key_t dx_guest_key;
+static pthread_once_t dx_guest_once = PTHREAD_ONCE_INIT;
+static bool dx_guest_keyed;
+
+static void dx_guest_free(void *p) {
+	dx_worker *w = p;
+	dx_task *t = w->current;
+	dx_guest = NULL;
+	free(t->gc.roots);
+	dx_tsan_gone(t);
+#ifdef DX_EFFECTS
+	(free)(t->fx);
+#endif
+	*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
+	dx_stack_free(t->stack, t->stack_size);
+	free(t);
+	free(w);
+}
+
+static void dx_guest_key_make(void) {
+	/* Without the key a guest outlives its thread, as it did before. */
+	dx_guest_keyed = pthread_key_create(&dx_guest_key, dx_guest_free) == 0;
+}
 
 static void dx_guest_call(void (*fn)(void *), void *arg) {
 	if (dx_guest == NULL) {
@@ -2372,6 +2406,8 @@ static void dx_guest_call(void (*fn)(void *), void *arg) {
 		w->current->callback = 1;
 		w->current->state = DX_RUNNING;
 		dx_guest = w;
+		pthread_once(&dx_guest_once, dx_guest_key_make);
+		if (dx_guest_keyed) (void)pthread_setspecific(dx_guest_key, w);
 	}
 	dx_task *t = dx_guest->current;
 	uintptr_t saved_sp = t->sys_sp;
@@ -6773,10 +6809,14 @@ void *dx_timer_chan_start(int64_t ns, int64_t period, dx_chan *ch, bool owned) {
 /* Cancels s with DeadlineExceeded once the Unix time at_ns has passed,
  * from the timer heap, with no task: the deadline of a context and of a
  * scope's within. A scope done before then is not cancelled again; the
- * timer holds a count on it until it fires. */
+ * timer holds a count on it until it fires. That count is dropped on the
+ * timer's thread while the task drops its own, so the scope and its
+ * ancestors are shared first, as for a task started in it: their counts
+ * move atomically from then on. */
 void dx_scope_expire_at(dx_scope *s, int64_t at_ns) {
 	dx_timer *t = calloc(1, sizeof *t);
 	if (t == NULL) dx_panic_cstr("out of memory");
+	dx_scope_share(s);
 	t->scope = dx_scope_copy(s);
 	t->at = -1;
 	int64_t left = at_ns - dx_unix_ns();

@@ -1507,7 +1507,7 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		// any other.
 		v, ok := intConst(t.Lit)
 		if !ok || v < 0 {
-			c.errorf(t.At, "the constant %s is not a size", t.Lit)
+			c.errorf(t.At, "%s", notConstArg(t.Lit))
 			return types.Typ[types.Invalid]
 		}
 		return &types.ConstValue{Val: v}
@@ -1718,7 +1718,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 	}
 	if tp.IsConst() {
 		if _, ok := arg.(*types.ConstValue); !ok {
-			if _, ok := arg.(*types.TypeParam); !ok {
+			if _, ok := arg.(*types.TypeParam); !ok && arg != types.Typ[types.Invalid] {
 				c.errorf(pos, "%s is a constant parameter of type %s; pass an integer constant", tp.Name, tp.Bounds[0])
 			}
 		}
@@ -2001,7 +2001,7 @@ func (c *Checker) resolveSignature(p *pkg, fd *funcDecl) {
 	sig := c.signatureOf(d, scope, tps)
 	c.paramForms(p, fd, d, sig, "")
 	if d.Where != nil {
-		c.resolveWhere(d.Where, scope)
+		c.resolveWhere(d.Where, scope, fd.obj, d.Receiver != nil && recvNamed != nil)
 	}
 	if d.Receiver != nil && recvNamed != nil {
 		recvT := types.Type(recvNamed)
@@ -2092,7 +2092,7 @@ func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
 	sig := c.signatureOf(d, scope, tps)
 	c.paramForms(p, fd, d, sig, "")
 	if d.Where != nil {
-		c.resolveWhere(d.Where, scope)
+		c.resolveWhere(d.Where, scope, fd.obj, false)
 	}
 	c.checkBorrowResult(d, sig)
 	fd.obj.Sig = sig
@@ -2177,7 +2177,16 @@ func (c *Checker) resolveBasicMethod(p *pkg, fd *funcDecl, b *types.Basic, tps [
 	c.basicMethods[b.Kind][d.Name] = fd.obj
 }
 
-func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope) {
+// conditionalExempt lists the methods the language and the markers
+// look for by name, which a where on the receiver's parameters may not
+// narrow: whether a type has them is decided once for the type, not
+// per instance.
+var conditionalExempt = map[string]bool{
+	"drop": true, "equals": true, "hash": true, "compare": true,
+	"format": true, "message": true, "index": true, "index_mut": true, "update": true,
+}
+
+func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope, fn *types.Func, method bool) {
 	for _, con := range cs {
 		nt, ok := con.Left.(*ast.NamedType)
 		if !ok || len(nt.Path) == 0 || len(nt.Args) > 0 {
@@ -2197,7 +2206,23 @@ func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope) {
 		switch {
 		case len(nt.Path) == 1 && len(con.Bounds) > 0:
 			if ownedByType(tp, scope) {
-				c.errorf(con.At, "%s belongs to the receiver's type and cannot be narrowed by a method; bound it on the type, or make the method generic over its own parameter", tp.Name)
+				if !method {
+					c.errorf(con.At, "%s belongs to the receiver's type and cannot be narrowed here; bound it on the type", tp.Name)
+					continue
+				}
+				if conditionalExempt[fn.Name()] {
+					c.errorf(con.At, "%s is a method the language looks for by name, which a type has or has not for every instance; it cannot be narrowed by a where on %s", fn.Name(), tp.Name)
+					continue
+				}
+				// A method of some instances only: it exists where the
+				// receiver's arguments meet these bounds (SPEC §11.8).
+				rb := types.RecvBound{Param: tp}
+				for _, b := range con.Bounds {
+					bt := c.typeOf(b, scope)
+					c.checkBound(tp, bt, b.Pos())
+					rb.Bounds = append(rb.Bounds, bt)
+				}
+				fn.RecvWhere = append(fn.RecvWhere, rb)
 				continue
 			}
 			for _, b := range con.Bounds {
@@ -2326,6 +2351,11 @@ func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
 			return nil
 		case *types.Named:
 			if f := x.Method(name); f != nil {
+				if c.unmetWhere(x, f) != "" {
+					// Declared for other instances only: absent here,
+					// and the error that follows says why.
+					return nil
+				}
 				return &methodRef{fn: f, sig: x.MethodSig(f), derefs: derefs}
 			}
 			if it, ok := x.Underlying().(*types.Interface); ok {
@@ -2359,6 +2389,64 @@ func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
 			return nil
 		}
 	}
+}
+
+// unmetWhere says why the method f, declared on n's generic type with a
+// where on the type's parameters, does not exist on this instance: ""
+// when n's arguments meet every bound. A parameter of the code being
+// checked meets a bound its own bounds imply; in the method's own body,
+// the type's parameter carries the where's bounds (checkBody).
+func (c *Checker) unmetWhere(n *types.Named, f *types.Func) string {
+	if len(f.RecvWhere) == 0 {
+		return ""
+	}
+	sub := map[*types.TypeParam]types.Type{}
+	for i, tp := range n.Origin().TypeParams {
+		if i < len(n.Args) {
+			sub[tp] = n.Args[i]
+		}
+	}
+	for _, rb := range f.RecvWhere {
+		arg, ok := sub[rb.Param]
+		if !ok {
+			continue
+		}
+		for _, b := range rb.Bounds {
+			iface, ok := b.(*types.Named)
+			if !ok {
+				continue
+			}
+			if why, ok := c.implements(arg, iface); !ok {
+				head := fmt.Sprintf("%s.%s is declared only where %s: %s", n.Obj.Name(), f.Name(), rb.Param.Name, b)
+				if why == "it is not "+b.String() {
+					return fmt.Sprintf("%s, and %s is not %s", head, arg, b)
+				}
+				return fmt.Sprintf("%s, and %s does not satisfy %s: %s", head, arg, b, why)
+			}
+		}
+	}
+	return ""
+}
+
+// unmetMethod is unmetWhere for a method looked up by name on t, ""
+// when t has no such method or has it.
+func (c *Checker) unmetMethod(t types.Type, name string) string {
+	for {
+		r, ok := t.(*types.Ref)
+		if !ok {
+			break
+		}
+		t = r.Elem
+	}
+	n, ok := t.(*types.Named)
+	if !ok {
+		return ""
+	}
+	f := n.Method(name)
+	if f == nil {
+		return ""
+	}
+	return c.unmetWhere(n, f)
 }
 
 // implements reports whether t satisfies the interface iface. On success it
@@ -2426,6 +2514,9 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 	for _, m := range it.Methods {
 		ref := c.lookupMethod(t, m.Name)
 		if ref == nil {
+			if why := c.unmetMethod(t, m.Name); why != "" {
+				return fmt.Sprintf("it has no method %s here: %s", m.Name, why), false
+			}
 			return fmt.Sprintf("it has no method %s", m.Name), false
 		}
 		want, have := m.Sig, ref.sig

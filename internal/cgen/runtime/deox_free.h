@@ -62,6 +62,17 @@ __attribute__((noreturn)) void dx_stack_overflow(void);
 #define DX_UNROLL_FULL
 #endif
 
+/* @inline (SYNTAX §16): always_inline where the C compiler optimises.
+ * Without optimisation it is the hint alone, which gcc and clang do not
+ * take at -O0: inlined there, every call's locals would get slots of
+ * their own in the caller's frame, none shared, and a function inlining
+ * a dozen field multiplications took 64 KiB of stack. */
+#if defined(__OPTIMIZE__)
+#define DX_INLINE inline __attribute__((always_inline))
+#else
+#define DX_INLINE inline
+#endif
+
 /* A call into C and a call back from it. A hosted build switches
  * stacks for both (SPEC §6.1, §9); here there is one stack, the
  * host's, which the prologue check bounds by dx_stack_limit, so both
