@@ -6,6 +6,7 @@ import "net"
 import "net/http"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 // What the producers share with the test: turn lets "/lines" make its
@@ -41,8 +42,8 @@ fn (p: mut Pieces) next(stop: chan ()) -> Result[Option[string], http.Error] {
         "/wait"  => {
             if p.made == 1 { return Ok(Some("hi\n")) }
             select {
-                case <-stop:                         discard p.rig.stopped.add(1)
-                case <-time.after(30 * time.second): { }
+                <-stop                         => discard p.rig.stopped.add(1)
+                <-time.after(30 * time.second) => {}
             }
             Ok(None)
         }
@@ -62,18 +63,22 @@ fn (s: Streams) handle(req: http.Request) -> http.Response {
     return resp
 }
 
-// A cleartext HTTP/2 server of Streams, and a connection to it.
-fn start() -> Result[(ClientConn, string, Rig2), Error] {
+// A cleartext HTTP/2 server of Streams, a connection to it, and the
+// group the server runs in, which stops it when it is dropped.
+fn start() -> Result[(ClientConn, string, Rig2, task.Group), Error] {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
     let rig = Rig2{ turn: chan ()(1), asked: sync.atomic(0), stopped: sync.atomic(0) }
-    spawn serve(l, Streams{ rig: rig.copy() })
+    let g = task.group()
+    let mut listener = Some(l)
+    let h = Streams{ rig: rig.copy() }
+    g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h.copy()) } })
     let conn = net.dial(addr) or panic("dial")
     // A body limit far below what is streamed here: it holds for
     // send, not for open.
     let mut cfg = client()
     cfg.limits.max_body = 1024
-    return Ok((connect(conn, cfg), f"http://{addr}", rig))
+    return Ok((connect(conn, cfg), f"http://{addr}", rig, g))
 }
 
 fn req_for(base: string, path: string) -> http.Request {
@@ -104,7 +109,7 @@ fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> 
 }
 
 @test fn a_streamed_body_is_read_as_it_is_made() -> Result[(), Error] {
-    let (cc, base, rig) = start()?
+    let (cc, base, rig, server) = start()?
     let (head, body) = cc.open(req_for(base, "/lines"), time.after(5 * time.second))?
     assert(head.status == 200 && head.body == "" && head.headers.get("content-length").is_none(), f"{head.status}")
     let mut lines = io.buffered(body)
@@ -122,7 +127,7 @@ fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> 
 }
 
 @test fn a_body_of_many_windows_comes_as_it_is_read() -> Result[(), Error] {
-    let (cc, base, rig) = start()?
+    let (cc, base, rig, server) = start()?
     let (_, body) = cc.open(req_for(base, "/big"), chan ()(1))?
     // Sixteen windows: the stream would stall at the first without
     // the window that reading gives back. max_body, 1024, does not
@@ -150,7 +155,7 @@ fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> 
 }
 
 @test fn a_stream_ends_short_or_not_at_all() -> Result[(), Error] {
-    let (cc, base, rig) = start()?
+    let (cc, base, rig, server) = start()?
     // A failing producer resets its stream.
     let (_, failing) = cc.open(req_for(base, "/fail"), chan ()(1))?
     let mut f = failing
@@ -171,7 +176,8 @@ fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> 
     let stop = chan ()(1)
     let (_, waiting) = cc.open(req_for(base, "/lines"), stop.copy())?
     let mut w = waiting
-    spawn closer(stop.copy())
+    let closing = stop.copy()
+    server.start(fn() { closer(closing.copy()) })
     match w.next(100) {
         Ok(got) => panic(f"read [{got}]")
         Err(e)  => assert(e.message() == "http: cancelled", e.message())
@@ -213,7 +219,9 @@ fn (t: Trailed) handle(req: http.Request) -> http.Response {
 @test fn a_producer_gives_the_trailers_at_the_end() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
-    spawn serve(l, Trailed{})
+    let g = task.group()
+    let mut listener = Some(l)
+    g.start(fn() { if let Some(l) = listener.take() { discard serve(l, Trailed{}) } })
     let cc = connect(net.dial(addr) or panic("dial"), client())
     let (_, body) = cc.open(req_for(f"http://{addr}", "/"), chan ()(1))?
     let mut b = body
@@ -237,7 +245,7 @@ fn read_then_drop(cc: ClientConn, base: string, path: string, n: size) -> Result
 // server's alone, so a handler that waits for what to send next hears
 // that nobody wants it any more.
 @test fn a_reset_stops_a_producer_that_waits() -> Result[(), Error] {
-    let (cc, base, rig) = start()?
+    let (cc, base, rig, server) = start()?
     read_then_drop(cc, base, "/wait", 3)?
     let began = time.now()
     while rig.stopped.load() == 0 && time.since(began) < 5 * time.second { time.sleep(10 * time.millisecond) }

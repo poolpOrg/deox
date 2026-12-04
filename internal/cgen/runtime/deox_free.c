@@ -8,6 +8,16 @@
 
 uintptr_t dx_stack_limit;
 
+/* The stack scrub's floor (deox_core.h): above the limit by room for
+ * the scrub's own frames, or 0 when the host set no limit. */
+uintptr_t dx_scrub_floor(uintptr_t sp) {
+	(void)sp;
+	return dx_stack_limit == 0 ? 0 : dx_stack_limit + 1024;
+}
+
+uintptr_t dx_scrub_low;
+uintptr_t *dx_scrub_slot(void) { return &dx_scrub_low; }
+
 /* ------------------------------------------------------------------ */
 /* Memory. The host's free and realloc take the size of the block, which
  * the core's do not: each block carries it in a header of 16 bytes,

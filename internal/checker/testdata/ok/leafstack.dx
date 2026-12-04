@@ -3,6 +3,8 @@
 // with a frame of its own, still ends in the stack overflow panic and
 // not in a fault: the chain is entered at every depth, the deepest
 // included.
+import "task"
+
 struct Block {
     w: [16]u64
 }
@@ -43,12 +45,14 @@ fn deep(n: int, acc: u64) -> u64 {
     return deep(n + 1, h ^ pad[(n % 32) as size]) + 1
 }
 
-fn on_a_task(done: own chan u64) { done <- deep(0, 1) }
+fn on_a_task(done: chan u64) { done <- deep(0, 1) }
 
 fn main() {
     print(f"{chain(1)} {mix(1, 2)} {rotr(1, 1)} {rare(21)}")
     // On a task's stack, the smallest there is.
     let done = chan u64(1)
-    spawn on_a_task(done.copy())
+    let tasks = task.group()
+    let d = done.copy()
+    tasks.start(fn() { on_a_task(d) })
     print(f"{<-done or 0}")
 }

@@ -51,6 +51,9 @@ struct Node { }
 @builtin fn (n: Node) reason() -> int
 // stop is the channel closed when the node is done.
 @builtin fn (n: Node) stop() -> chan ()
+// expire_at cancels the node as DeadlineExceeded once the Unix time
+// at_ns has passed, from the runtime's timers, with no task.
+@builtin fn (n: Node) expire_at(at_ns: int)
 
 /// A context that is never done on its own: the root of a tree.
 pub fn background() -> Context {
@@ -101,15 +104,6 @@ pub fn (c: Context) cancel() {
     c.finish(1)
 }
 
-// expire finishes child as DeadlineExceeded when the deadline passes,
-// unless child is done first.
-fn expire(child: own Context, d: time.Duration) {
-    // Nothing is left asleep until the deadline when the child is done
-    // before it: a request that ends in a millisecond does not hold a
-    // task for its thirty-second timeout.
-    if time.sleep_or(d, child.done()) { child.finish(2) }
-}
-
 /// A child that is done when parent is, or when cancel() is called on
 /// it; its deadline is the parent's. It costs a node in the tree, and
 /// no task.
@@ -125,12 +119,14 @@ pub fn with_deadline(parent: Context, at_ns: int) -> Context {
     let mut child = with_cancel(parent)
     child.deadline_ns = at
     if child.is_done() { return child }
-    let left = at - time.unix_nanos()
-    if left <= 0 {
+    if at <= time.unix_nanos() {
         child.finish(2)
         return child
     }
-    spawn expire(child.copy(), time.nanoseconds(left))
+    // The runtime's timer cancels the node when the deadline passes; a
+    // child done before then costs nothing more than the timer's words
+    // until it would have fired.
+    child.node.expire_at(at)
     return child
 }
 

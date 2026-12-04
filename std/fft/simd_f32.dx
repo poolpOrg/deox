@@ -1,0 +1,275 @@
+// Written by scripts/fftsimd.py from simd_f64.dx: edit that file and
+// run the script.
+
+// The passes of core.dx over f32, eight sequences at a time in
+// Simd[f32, 8] lanes: each lane computes what butterfly computes for
+// its sequence, with the same operations in the same order, so the
+// bits are the scalar pass's. A pass whose stride is below eight, and
+// the sequences past the last full vector, are scalar.
+
+let lanes_f32: size = 8
+
+fn pass_f32(c: Core[f32], w: mut []f32, g: Pass, r: size, l: size) {
+    if g.s < lanes_f32 {
+        pass(c, &w, g, r, l)
+        return
+    }
+    let step = c.n / l
+    for p in 0..g.m {
+        let mut q: size = 0
+        while q + lanes_f32 <= g.s {
+            if r == 2 {
+                vbf2_f32(&w, g, p, q, c.twr[p * step], c.twi[p * step])
+            } else if r == 4 {
+                vbf4_f32(&w, g, p, q, c.twr[p * step], c.twi[p * step], c.twr[2 * p * step], c.twi[2 * p * step], c.twr[3 * p * step], c.twi[3 * p * step])
+            } else if r == 3 {
+                vbf3_f32(&w, g, p, q, c.twr[c.n / 3], c.twi[c.n / 3], c.twr[p * step], c.twi[p * step], c.twr[2 * p * step], c.twi[2 * p * step])
+            } else if r == 5 {
+                let t = Twiddles5[f32]{
+                    c1: c.twr[c.n / 5],       s1: -c.twi[c.n / 5],      c2: c.twr[2 * c.n / 5],   s2: -c.twi[2 * c.n / 5],
+                    w1r: c.twr[p * step],     w1i: c.twi[p * step],     w2r: c.twr[2 * p * step], w2i: c.twi[2 * p * step],
+                    w3r: c.twr[3 * p * step], w3i: c.twi[3 * p * step], w4r: c.twr[4 * p * step], w4i: c.twi[4 * p * step],
+                }
+                vbf5_f32(&w, g, p, q, t)
+            } else {
+                vbfr_f32(c, &w, g, r, l, p, q)
+            }
+            q += lanes_f32
+        }
+        while q < g.s {
+            butterfly(c, &w, g, r, l, p, q)
+            q += 1
+        }
+    }
+}
+
+fn vbf2_f32(w: mut []f32, g: Pass, p: size, q: size, wr: f32, wi: f32) {
+    let s = g.s
+    let i0 = g.xo + q + s * p
+    let i1 = i0 + s * g.m
+    let o = g.yo + q + s * 2 * p
+    let a0r = Simd[f32, 8].load(w, i0)
+    let a0i = Simd[f32, 8].load(w, g.im + i0)
+    let a1r = Simd[f32, 8].load(w, i1)
+    let a1i = Simd[f32, 8].load(w, g.im + i1)
+    (a0r + a1r).store(&w, o)
+    (a0i + a1i).store(&w, g.im + o)
+    let dr = a0r - a1r
+    let di = a0i - a1i
+    if p == 0 {
+        dr.store(&w, o + s)
+        di.store(&w, g.im + o + s)
+    } else {
+        let vr = Simd[f32, 8].splat(wr)
+        let vi = Simd[f32, 8].splat(wi)
+        (dr * vr - di * vi).store(&w, o + s)
+        (dr * vi + di * vr).store(&w, g.im + o + s)
+    }
+}
+
+fn vbf4_f32(w: mut []f32, g: Pass, p: size, q: size, w1r: f32, w1i: f32, w2r: f32, w2i: f32, w3r: f32, w3i: f32) {
+    let s = g.s
+    let i0 = g.xo + q + s * p
+    let i1 = i0 + s * g.m
+    let i2 = i1 + s * g.m
+    let i3 = i2 + s * g.m
+    let a0r = Simd[f32, 8].load(w, i0)
+    let a0i = Simd[f32, 8].load(w, g.im + i0)
+    let a1r = Simd[f32, 8].load(w, i1)
+    let a1i = Simd[f32, 8].load(w, g.im + i1)
+    let a2r = Simd[f32, 8].load(w, i2)
+    let a2i = Simd[f32, 8].load(w, g.im + i2)
+    let a3r = Simd[f32, 8].load(w, i3)
+    let a3i = Simd[f32, 8].load(w, g.im + i3)
+    let t0r = a0r + a2r
+    let t0i = a0i + a2i
+    let t1r = a0r - a2r
+    let t1i = a0i - a2i
+    let t2r = a1r + a3r
+    let t2i = a1i + a3i
+    let t3r = a1i - a3i
+    let t3i = -(a1r - a3r)
+    let o = g.yo + q + s * 4 * p
+    (t0r + t2r).store(&w, o)
+    (t0i + t2i).store(&w, g.im + o)
+    let y1r = t1r + t3r
+    let y1i = t1i + t3i
+    let y2r = t0r - t2r
+    let y2i = t0i - t2i
+    let y3r = t1r - t3r
+    let y3i = t1i - t3i
+    if p == 0 {
+        y1r.store(&w, o + s)
+        y1i.store(&w, g.im + o + s)
+        y2r.store(&w, o + 2 * s)
+        y2i.store(&w, g.im + o + 2 * s)
+        y3r.store(&w, o + 3 * s)
+        y3i.store(&w, g.im + o + 3 * s)
+    } else {
+        let v1r = Simd[f32, 8].splat(w1r)
+        let v1i = Simd[f32, 8].splat(w1i)
+        let v2r = Simd[f32, 8].splat(w2r)
+        let v2i = Simd[f32, 8].splat(w2i)
+        let v3r = Simd[f32, 8].splat(w3r)
+        let v3i = Simd[f32, 8].splat(w3i)
+        (y1r * v1r - y1i * v1i).store(&w, o + s)
+        (y1r * v1i + y1i * v1r).store(&w, g.im + o + s)
+        (y2r * v2r - y2i * v2i).store(&w, o + 2 * s)
+        (y2r * v2i + y2i * v2r).store(&w, g.im + o + 2 * s)
+        (y3r * v3r - y3i * v3i).store(&w, o + 3 * s)
+        (y3r * v3i + y3i * v3r).store(&w, g.im + o + 3 * s)
+    }
+}
+
+fn vbf3_f32(w: mut []f32, g: Pass, p: size, q: size, half: f32, b: f32, w1r: f32, w1i: f32, w2r: f32, w2i: f32) {
+    let s = g.s
+    let i0 = g.xo + q + s * p
+    let i1 = i0 + s * g.m
+    let i2 = i1 + s * g.m
+    let a0r = Simd[f32, 8].load(w, i0)
+    let a0i = Simd[f32, 8].load(w, g.im + i0)
+    let a1r = Simd[f32, 8].load(w, i1)
+    let a1i = Simd[f32, 8].load(w, g.im + i1)
+    let a2r = Simd[f32, 8].load(w, i2)
+    let a2i = Simd[f32, 8].load(w, g.im + i2)
+    let vh = Simd[f32, 8].splat(half)
+    let tr = a1r + a2r
+    let ti = a1i + a2i
+    let midr = a0r + vh * tr
+    let midi = a0i + vh * ti
+    let ddr = a1r - a2r
+    let ddi = a1i - a2i
+    let dr = Simd[f32, 8].splat(-b) * ddi
+    let di = Simd[f32, 8].splat(b) * ddr
+    let o = g.yo + q + s * 3 * p
+    (a0r + tr).store(&w, o)
+    (a0i + ti).store(&w, g.im + o)
+    let y1r = midr + dr
+    let y1i = midi + di
+    let y2r = midr - dr
+    let y2i = midi - di
+    if p == 0 {
+        y1r.store(&w, o + s)
+        y1i.store(&w, g.im + o + s)
+        y2r.store(&w, o + 2 * s)
+        y2i.store(&w, g.im + o + 2 * s)
+    } else {
+        let v1r = Simd[f32, 8].splat(w1r)
+        let v1i = Simd[f32, 8].splat(w1i)
+        let v2r = Simd[f32, 8].splat(w2r)
+        let v2i = Simd[f32, 8].splat(w2i)
+        (y1r * v1r - y1i * v1i).store(&w, o + s)
+        (y1r * v1i + y1i * v1r).store(&w, g.im + o + s)
+        (y2r * v2r - y2i * v2i).store(&w, o + 2 * s)
+        (y2r * v2i + y2i * v2r).store(&w, g.im + o + 2 * s)
+    }
+}
+
+fn vbf5_f32(w: mut []f32, g: Pass, p: size, q: size, k: Twiddles5[f32]) {
+    let s = g.s
+    let i0 = g.xo + q + s * p
+    let i1 = i0 + s * g.m
+    let i2 = i1 + s * g.m
+    let i3 = i2 + s * g.m
+    let i4 = i3 + s * g.m
+    let a0r = Simd[f32, 8].load(w, i0)
+    let a0i = Simd[f32, 8].load(w, g.im + i0)
+    let a1r = Simd[f32, 8].load(w, i1)
+    let a1i = Simd[f32, 8].load(w, g.im + i1)
+    let a2r = Simd[f32, 8].load(w, i2)
+    let a2i = Simd[f32, 8].load(w, g.im + i2)
+    let a3r = Simd[f32, 8].load(w, i3)
+    let a3i = Simd[f32, 8].load(w, g.im + i3)
+    let a4r = Simd[f32, 8].load(w, i4)
+    let a4i = Simd[f32, 8].load(w, g.im + i4)
+    let c1 = Simd[f32, 8].splat(k.c1)
+    let s1 = Simd[f32, 8].splat(k.s1)
+    let c2 = Simd[f32, 8].splat(k.c2)
+    let s2 = Simd[f32, 8].splat(k.s2)
+    let t1r = a1r + a4r
+    let t1i = a1i + a4i
+    let t2r = a2r + a3r
+    let t2i = a2i + a3i
+    let t3r = a1r - a4r
+    let t3i = a1i - a4i
+    let t4r = a2r - a3r
+    let t4i = a2i - a3i
+    let m1r = a0r + (c1 * t1r + c2 * t2r)
+    let m1i = a0i + (c1 * t1i + c2 * t2i)
+    let m2r = a0r + (c2 * t1r + c1 * t2r)
+    let m2i = a0i + (c2 * t1i + c1 * t2i)
+    let n1r = s1 * t3i + s2 * t4i
+    let n1i = -(s1 * t3r + s2 * t4r)
+    let n2r = s2 * t3i - s1 * t4i
+    let n2i = -(s2 * t3r - s1 * t4r)
+    let o = g.yo + q + s * 5 * p
+    (a0r + (t1r + t2r)).store(&w, o)
+    (a0i + (t1i + t2i)).store(&w, g.im + o)
+    let y1r = m1r + n1r
+    let y1i = m1i + n1i
+    let y2r = m2r + n2r
+    let y2i = m2i + n2i
+    let y3r = m2r - n2r
+    let y3i = m2i - n2i
+    let y4r = m1r - n1r
+    let y4i = m1i - n1i
+    if p == 0 {
+        y1r.store(&w, o + s)
+        y1i.store(&w, g.im + o + s)
+        y2r.store(&w, o + 2 * s)
+        y2i.store(&w, g.im + o + 2 * s)
+        y3r.store(&w, o + 3 * s)
+        y3i.store(&w, g.im + o + 3 * s)
+        y4r.store(&w, o + 4 * s)
+        y4i.store(&w, g.im + o + 4 * s)
+    } else {
+        let v1r = Simd[f32, 8].splat(k.w1r)
+        let v1i = Simd[f32, 8].splat(k.w1i)
+        let v2r = Simd[f32, 8].splat(k.w2r)
+        let v2i = Simd[f32, 8].splat(k.w2i)
+        let v3r = Simd[f32, 8].splat(k.w3r)
+        let v3i = Simd[f32, 8].splat(k.w3i)
+        let v4r = Simd[f32, 8].splat(k.w4r)
+        let v4i = Simd[f32, 8].splat(k.w4i)
+        (y1r * v1r - y1i * v1i).store(&w, o + s)
+        (y1r * v1i + y1i * v1r).store(&w, g.im + o + s)
+        (y2r * v2r - y2i * v2i).store(&w, o + 2 * s)
+        (y2r * v2i + y2i * v2r).store(&w, g.im + o + 2 * s)
+        (y3r * v3r - y3i * v3i).store(&w, o + 3 * s)
+        (y3r * v3i + y3i * v3r).store(&w, g.im + o + 3 * s)
+        (y4r * v4r - y4i * v4i).store(&w, o + 4 * s)
+        (y4r * v4i + y4i * v4r).store(&w, g.im + o + 4 * s)
+    }
+}
+
+fn vbfr_f32(c: Core[f32], w: mut []f32, g: Pass, r: size, l: size, p: size, q: size) {
+    let s = g.s
+    let step = c.n / l
+    let rstep = c.n / r
+    let x0 = g.xo + q + s * p
+    let o = g.yo + q + s * r * p
+    for u in 0..r {
+        let mut accr = Simd[f32, 8].load(w, x0)
+        let mut acci = Simd[f32, 8].load(w, g.im + x0)
+        let mut e: size = 0
+        for t in 1..r {
+            e += u
+            if e >= r { e -= r }
+            let xr = Simd[f32, 8].load(w, x0 + s * t * g.m)
+            let xi = Simd[f32, 8].load(w, g.im + x0 + s * t * g.m)
+            let tr = Simd[f32, 8].splat(c.twr[e * rstep])
+            let ti = Simd[f32, 8].splat(c.twi[e * rstep])
+            accr = accr + (xr * tr - xi * ti)
+            acci = acci + (xr * ti + xi * tr)
+        }
+        if p == 0 || u == 0 {
+            accr.store(&w, o + s * u)
+            acci.store(&w, g.im + o + s * u)
+        } else {
+            let tr = Simd[f32, 8].splat(c.twr[p * u * step])
+            let ti = Simd[f32, 8].splat(c.twi[p * u * step])
+            (accr * tr - acci * ti).store(&w, o + s * u)
+            (accr * ti + acci * tr).store(&w, g.im + o + s * u)
+        }
+    }
+}

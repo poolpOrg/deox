@@ -38,7 +38,7 @@ fn check(a: int, b: int, c: int) -> bool {
     xs.sort(fn(x, y) {
         return x < y
     })
-    spawn fn() { work(a) }
+    g.start(fn() { work(a) })
     if ok { return true }
     else if t { return false }
     else {

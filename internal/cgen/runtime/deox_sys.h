@@ -110,6 +110,12 @@ int dx_rt_listen(dx_string addr, int *fd_out);
 int dx_rt_accept(int lfd, int *fd_out, dx_chan *stop);
 bool dx_rt_errno_temporary(int e);
 bool dx_sleep_or(int64_t ns, dx_chan *stop); /* true when the time passed, false when stop fired */
+/* A timer that sends a unit on ch after ns, then every period when not
+ * 0, with no task behind it (time.after, Timer, Ticker). An owned one is
+ * stopped with dx_timer_chan_stop, as often as wanted, and given back
+ * once with release. */
+void *dx_timer_chan_start(int64_t ns, int64_t period, dx_chan *ch, bool owned);
+void dx_timer_chan_stop(void *timer, bool release);
 int dx_rt_dial(dx_string addr, int *fd_out, dx_chan *stop);
 int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop); /* empty at end of stream, or for max 0 */
 int dx_rt_write(int fd, dx_string data, dx_chan *stop);

@@ -1,0 +1,357 @@
+// The regularised incomplete gamma and beta functions, and their
+// inverses.
+//
+// P(a, x) by its series below a + 1, and Q(a, x) by Legendre's
+// continued fraction above, each times the factor x^a·e^(−x)/Γ(a),
+// which for a large is taken from Stirling's correction and
+// log(1 + u) − u so that no digits are lost where x is near a. I_x(a,
+// b) by its continued fraction on the side of the mean where it
+// converges, times x^a·(1 − x)^b/B(a, b), likewise. The inverses are
+// Halley's iterations from Numerical Recipes's first guesses, kept in a
+// bracket that halves when a step leaves it.
+
+import "math"
+
+// x^a·e^(−x)/Γ(a).
+//
+// The most accurate way that applies: x^a, e^(−x) and Γ(a) as they are,
+// each within an ulp or so, when none of them overflows or underflows;
+// for a ≥ 10 otherwise, Stirling's form with log(1 + u) − u, u = (x −
+// a)/a, which keeps the digits the cancellation of a·log x − x against
+// log Γ(a) would lose; and for a small a, the logarithms. The last two
+// are an exponential of a sum E, and lose |E|·ε to its rounding.
+fn gamma_factor(a: f64, x: f64) -> f64 {
+    if a < 170.0 && x < 700.0 {
+        let p = math.pow(x, a)
+        if p > 1.0e-300 && p < 1.0e300 {
+            return p * math.exp(-x) / gamma(a)
+        }
+    }
+    if a >= 10.0 {
+        let u = (x - a) / a
+        return math.sqrt(a / (2.0 * math.pi)) * math.exp(a * log1pmx_of(u, x / a) - stirling_delta(a))
+    }
+    return math.exp(a * math.log(x) - x - lgamma(a))
+}
+
+// P(a, x) and Q(a, x), each computed as itself on its side.
+fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
+    if math.is_nan(a) || math.is_nan(x) || !(a > 0.0) || x < 0.0 { return (math.nan(), math.nan()) }
+    if x == 0.0 { return (0.0, 1.0) }
+    if math.is_inf(x) { return (1.0, 0.0) }
+    let f = gamma_factor(a, x)
+    if x < a + 1.0 {
+        // Σ x^n / ((a + 1)···(a + n)).
+        let mut term = 1.0
+        let mut s = 1.0
+        let mut n = 1.0
+        while n < 1.0e6 {
+            term *= x / (a + n)
+            s += term
+            if term <= eps * 0.5 * s { break }
+            n += 1.0
+        }
+        let p = f * s / a
+        return (p, 1.0 - p)
+    }
+    // The continued fraction of Q, by Lentz's method.
+    let tiny = 1.0e-300
+    let mut b = x + 1.0 - a
+    let mut c = 1.0 / tiny
+    let mut d = 1.0 / b
+    let mut h = d
+    let mut i = 1.0
+    while i < 1.0e6 {
+        let an = -i * (i - a)
+        b += 2.0
+        d = an * d + b
+        if math.abs(d) < tiny { d = tiny }
+        c = b + an / c
+        if math.abs(c) < tiny { c = tiny }
+        d = 1.0 / d
+        let del = d * c
+        h *= del
+        if math.abs(del - 1.0) <= eps { break }
+        i += 1.0
+    }
+    let q = f * h
+    return (1.0 - q, q)
+}
+
+/// P(a, x) = γ(a, x)/Γ(a), the regularised lower incomplete gamma
+/// function, for a > 0 and x ≥ 0; NaN otherwise.
+pub fn gamma_p(a: f64, x: f64) -> f64 {
+    let (p, _) = gamma_pq(a, x)
+    return p
+}
+
+/// Q(a, x) = 1 − P(a, x), computed as itself where it is small.
+pub fn gamma_q(a: f64, x: f64) -> f64 {
+    let (_, q) = gamma_pq(a, x)
+    return q
+}
+
+// The x where P(a, x) = p, or Q(a, x) = p when upper: Halley's
+// iterations in a bracket.
+fn gamma_inv(a: f64, p: f64, upper: bool) -> f64 {
+    if math.is_nan(a) || math.is_nan(p) || !(a > 0.0) || p < 0.0 || p > 1.0 { return math.nan() }
+    let lower_p = if upper { 1.0 - p } else { p }
+    if (!upper && p == 0.0) || (upper && p == 1.0) { return 0.0 }
+    if (!upper && p == 1.0) || (upper && p == 0.0) { return math.inf() }
+    // The first guess: Wilson and Hilferty for a > 1, and the series'
+    // first term or the tail's for a ≤ 1.
+    let mut x = 0.0
+    if a > 1.0 {
+        // The normal quantile of the lower probability, from whichever
+        // tail p is.
+        let z = if upper { 1.4142135623730951 * erfcinv(2.0 * p) } else { -1.4142135623730951 * erfcinv(2.0 * p) }
+        let t = 1.0 - 1.0 / (9.0 * a) + z / (3.0 * math.sqrt(a))
+        x = a * t * t * t
+        if x <= 0.0 { x = math.exp((math.log(lower_p) + lgamma(a + 1.0)) / a) }
+    } else {
+        let t = 1.0 - a * (0.253 + a * 0.12)
+        x = if lower_p < t { math.pow(lower_p / t, 1.0 / a) } else if upper { 1.0 - math.log(p / (1.0 - t)) } else { 1.0 - math.log(1.0 - (lower_p - t) / (1.0 - t)) }
+    }
+    if !(x > 0.0) || math.is_inf(x) { x = a }
+    let mut lo = 0.0
+    let mut hi = math.inf()
+    for _ in 0..200 {
+        let (pp, qq) = gamma_pq(a, x)
+        // f = P − p, or Q − p; f′ = ±x^(a−1)·e^(−x)/Γ(a); f″/f′ =
+        // (a − 1)/x − 1 for both.
+        let f = if upper { qq - p } else { pp - p }
+        if f == 0.0 { return x }
+        let rising = !upper
+        if (f < 0.0) == rising { lo = x } else { hi = x }
+        let dens = gamma_factor(a, x) / x
+        if dens == 0.0 || math.is_nan(dens) { break }
+        let u = if upper { -f / dens } else { f / dens }
+        let step = u / (1.0 - 0.5 * math.fmin(1.0, u * ((a - 1.0) / x - 1.0)))
+        if math.abs(step) <= 2.0 * eps * x { return x - step }
+        let mut next = x - step
+        if !(next > lo && next < hi) {
+            next = if math.is_inf(hi) { 2.0 * math.fmax(x, lo) + 1.0 } else { 0.5 * (lo + hi) }
+        }
+        if math.abs(next - x) <= 2.0 * eps * next {
+            return next
+        }
+        x = next
+    }
+    return x
+}
+
+/// ∂P(a, x)/∂x = x^(a−1)·e^(−x)/Γ(a), the gamma distribution's density,
+/// for a > 0 and x ≥ 0; NaN otherwise. Boost's gamma_p_derivative.
+pub fn gamma_p_derivative(a: f64, x: f64) -> f64 {
+    if math.is_nan(a) || math.is_nan(x) || !(a > 0.0) || x < 0.0 { return math.nan() }
+    if x == 0.0 {
+        if a < 1.0 { return math.inf() }
+        return if a == 1.0 { 1.0 } else { 0.0 }
+    }
+    if math.is_inf(x) { return 0.0 }
+    return gamma_factor(a, x) / x
+}
+
+/// The x where P(a, x) = p, for a > 0 and p in [0, 1].
+pub fn gamma_p_inv(a: f64, p: f64) -> f64 {
+    if p > 0.5 { return gamma_inv(a, 1.0 - p, true) }
+    return gamma_inv(a, p, false)
+}
+
+/// The x where Q(a, x) = q, for a > 0 and q in [0, 1].
+pub fn gamma_q_inv(a: f64, q: f64) -> f64 {
+    if q > 0.5 { return gamma_inv(a, 1.0 - q, false) }
+    return gamma_inv(a, q, true)
+}
+
+// x^a·(1 − x)^b/B(a, b).
+// x and y = 1 − x are given apart, each as accurate as the caller has
+// it, so that the logarithm of each is taken from whichever of the two
+// is exact: log x from x below 1/2 and as log1p(−y) above.
+fn beta_factor(a: f64, b: f64, x: f64, y: f64) -> f64 {
+    if a >= 10.0 && b >= 10.0 {
+        // Around the mean x0 = a/(a + b): a·(log(1 + u1) − u1) +
+        // b·(log(1 + u2) − u2), the linear parts cancelling, times
+        // √(ab/(2π(a + b)))·e^(δ(a + b) − δ(a) − δ(b)).
+        let c = a + b
+        let x0 = a / c
+        let y0 = b / c
+        let d = if x < 0.5 { x - x0 } else { y0 - y }
+        let e = a * log1pmx_of(d / x0, x / x0) + b * log1pmx_of(-d / y0, y / y0) + stirling_delta(c) - stirling_delta(a) - stirling_delta(b)
+        return math.sqrt(a * b / (2.0 * math.pi * c)) * math.exp(e)
+    }
+    if b >= 10.0 && a < 10.0 {
+        // With x0 = a/(a + b), y0 = b/(a + b) and u = (x0 − x)/y0, and
+        // log B from lbeta's form for one large argument:
+        // x^a·y^b/B = (x·(a + b))^a/Γ(a) · e^(−(a + b)·x +
+        // b·(log(1 + u) − u) − δ(b) + δ(a + b) + log(y0)/2), whose
+        // terms are of the size of the result's logarithm rather than
+        // of a·log x and b·log y.
+        let c = a + b
+        let x0 = a / c
+        let y0 = b / c
+        let u = (x0 - x) / y0
+        let e = -c * x + b * log1pmx_of(u, y / y0) - stirling_delta(b) + stirling_delta(c) + 0.5 * math.log1p(-x0)
+        return math.pow(x * c, a) / gamma(a) * math.exp(e)
+    }
+    if a >= 10.0 && b < 10.0 { return beta_factor(b, a, y, x) }
+    let lx = if x < 0.5 { math.log(x) } else { math.log1p(-y) }
+    let ly = if y < 0.5 { math.log(y) } else { math.log1p(-x) }
+    return math.exp(a * lx + b * ly - lbeta(a, b))
+}
+
+// log(1 + u) − u, with 1 + u = r given as well: where 1 + u is small,
+// log r keeps the digits that log1p(u) loses.
+fn log1pmx_of(u: f64, r: f64) -> f64 {
+    if u < -0.7 { return math.log(r) - u }
+    return log1pmx(u)
+}
+
+// The continued fraction of I_x(a, b)·a/(x^a·(1 − x)^b/B(a, b)), by
+// Lentz's method.
+fn beta_cf(a: f64, b: f64, x: f64) -> f64 {
+    let tiny = 1.0e-300
+    let qab = a + b
+    let qap = a + 1.0
+    let qam = a - 1.0
+    let mut c = 1.0
+    let mut d = 1.0 - qab * x / qap
+    if math.abs(d) < tiny { d = tiny }
+    d = 1.0 / d
+    let mut h = d
+    let mut m = 1.0
+    while m < 1.0e6 {
+        let m2 = 2.0 * m
+        let mut aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if math.abs(d) < tiny { d = tiny }
+        c = 1.0 + aa / c
+        if math.abs(c) < tiny { c = tiny }
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if math.abs(d) < tiny { d = tiny }
+        c = 1.0 + aa / c
+        if math.abs(c) < tiny { c = tiny }
+        d = 1.0 / d
+        let del = d * c
+        h *= del
+        if math.abs(del - 1.0) <= eps { break }
+        m += 1.0
+    }
+    return h
+}
+
+// I_x(a, b) and 1 − I_x(a, b), each computed as itself on its side.
+fn beta_pq(a: f64, b: f64, x: f64) -> (f64, f64) {
+    if math.is_nan(a) || math.is_nan(b) || math.is_nan(x) || !(a > 0.0) || !(b > 0.0) || x < 0.0 || x > 1.0 {
+        return (math.nan(), math.nan())
+    }
+    if x == 0.0 { return (0.0, 1.0) }
+    if x == 1.0 { return (1.0, 0.0) }
+    if x < (a + 1.0) / (a + b + 2.0) {
+        let v = beta_factor(a, b, x, 1.0 - x) * beta_cf(a, b, x) / a
+        return (v, 1.0 - v)
+    }
+    let c = a + b
+    let sd = math.sqrt(a * b / (c * c * (c + 1.0)))
+    if a < 10.0 && x < 0.5 && x < a / c + 2.0 * sd {
+        // For a small a, within two deviations past the mean but below
+        // 1/2, 1 − x is rounded, and the fraction in it is sensitive to
+        // that rounding there: the fraction in x still converges this
+        // near, and is used unless I is so near 1 that 1 − I would lose
+        // more than a digit. Further out it does not converge, and for a
+        // large a the fraction in 1 − x is the more accurate.
+        let v = beta_factor(a, b, x, 1.0 - x) * beta_cf(a, b, x) / a
+        if v >= 0.0 && v <= 0.9 { return (v, 1.0 - v) }
+    }
+    let y = 1.0 - x
+    let v = beta_factor(b, a, y, x) * beta_cf(b, a, y) / b
+    return (1.0 - v, v)
+}
+
+/// I_x(a, b), the regularised incomplete beta function, for a > 0,
+/// b > 0 and x in [0, 1]; NaN otherwise.
+pub fn beta_inc(a: f64, b: f64, x: f64) -> f64 {
+    let (p, _) = beta_pq(a, b, x)
+    return p
+}
+
+/// 1 − I_x(a, b) = I_(1−x)(b, a), computed as itself where it is
+/// small.
+pub fn beta_inc_c(a: f64, b: f64, x: f64) -> f64 {
+    let (_, q) = beta_pq(a, b, x)
+    return q
+}
+
+/// ∂I_x(a, b)/∂x = x^(a−1)·(1 − x)^(b−1)/B(a, b), the beta
+/// distribution's density, for a > 0, b > 0 and x in [0, 1]; NaN
+/// otherwise. Boost's ibeta_derivative.
+pub fn beta_inc_derivative(a: f64, b: f64, x: f64) -> f64 {
+    if math.is_nan(a) || math.is_nan(b) || math.is_nan(x) || !(a > 0.0) || !(b > 0.0) || x < 0.0 || x > 1.0 {
+        return math.nan()
+    }
+    if x == 0.0 {
+        if a < 1.0 { return math.inf() }
+        return if a == 1.0 { 1.0 / beta(a, b) } else { 0.0 }
+    }
+    if x == 1.0 {
+        if b < 1.0 { return math.inf() }
+        return if b == 1.0 { 1.0 / beta(a, b) } else { 0.0 }
+    }
+    let y = 1.0 - x
+    return beta_factor(a, b, x, y) / (x * y)
+}
+
+/// The x where I_x(a, b) = p, for a > 0, b > 0 and p in [0, 1].
+pub fn beta_inc_inv(a: f64, b: f64, p: f64) -> f64 {
+    if math.is_nan(a) || math.is_nan(b) || math.is_nan(p) || !(a > 0.0) || !(b > 0.0) || p < 0.0 || p > 1.0 {
+        return math.nan()
+    }
+    if p == 0.0 { return 0.0 }
+    if p == 1.0 { return 1.0 }
+    if p > 0.5 { return 1.0 - beta_inc_inv(b, a, 1.0 - p) }
+    // Numerical Recipes's first guess.
+    let mut x = 0.0
+    if a >= 1.0 && b >= 1.0 {
+        let t = math.sqrt(-2.0 * math.log(p))
+        // The normal quantile of p ≤ 1/2, to about 3e−3.
+        let z = t - (2.30753 + t * 0.27061) / (1.0 + t * (0.99229 + t * 0.04481))
+        let al = (z * z - 3.0) / 6.0
+        let h = 2.0 / (1.0 / (2.0 * a - 1.0) + 1.0 / (2.0 * b - 1.0))
+        let w = z * math.sqrt(al + h) / h - (1.0 / (2.0 * b - 1.0) - 1.0 / (2.0 * a - 1.0)) * (al + 5.0 / 6.0 - 2.0 / (3.0 * h))
+        x = a / (a + b * math.exp(2.0 * w))
+    } else {
+        let lna = math.log(a / (a + b))
+        let lnb = math.log(b / (a + b))
+        let t = math.exp(a * lna) / a
+        let u = math.exp(b * lnb) / b
+        let w = t + u
+        x = if p < t / w { math.pow(a * w * p, 1.0 / a) } else { 1.0 - math.pow(b * w * (1.0 - p), 1.0 / b) }
+    }
+    let mut lo = 0.0
+    let mut hi = 1.0
+    if !(x > 0.0 && x < 1.0) { x = 0.5 }
+    for _ in 0..200 {
+        let (ip, _) = beta_pq(a, b, x)
+        let f = ip - p
+        if f == 0.0 { return x }
+        if f < 0.0 { lo = x } else { hi = x }
+        // f′ = x^(a−1)·(1 − x)^(b−1)/B(a, b), f″/f′ = (a − 1)/x − (b − 1)/(1 − x).
+        let dens = beta_factor(a, b, x, 1.0 - x) / (x * (1.0 - x))
+        let mut next = 0.5 * (lo + hi)
+        if dens > 0.0 && !math.is_inf(dens) {
+            let u = f / dens
+            let step = u / (1.0 - 0.5 * math.fmin(1.0, u * ((a - 1.0) / x - (b - 1.0) / (1.0 - x))))
+            // A step below the last bits is the answer, whichever end of
+            // the bracket it touches.
+            if math.abs(step) <= 2.0 * eps * x { return x - step }
+            let cand = x - step
+            if cand > lo && cand < hi { next = cand }
+        }
+        if math.abs(next - x) <= 2.0 * eps * next { return next }
+        x = next
+    }
+    return x
+}

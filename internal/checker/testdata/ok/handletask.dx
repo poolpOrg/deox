@@ -1,6 +1,7 @@
 // A handle's value is one task's: getting it from another panics
 // (docs/gui.md).
 import "ffi"
+import "task"
 
 struct Counter {
     n: int
@@ -11,9 +12,11 @@ fn main() {
     let done = chan bool(1)
     print("made")
     let tx = done.copy()
-    spawn fn() {
-        discard ffi.Handle[Counter].get(h.ptr())
+    let tasks = task.group()
+    let p = h.ptr()
+    tasks.start(fn() {
+        discard ffi.Handle[Counter].get(p)
         tx <- true
-    }
+    })
     discard <-done
 }

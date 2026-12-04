@@ -15,12 +15,12 @@ fn keccak(a: mut [25]Secret[u64]) {
     }
 }
 
-// Lane i of the state in lane 0 of a vector. A vector holds no secrets
-// yet (docs/secrets.md, open questions): the lanes leave the secrets
-// here, where they enter the instructions, and go back into them at the
-// end of keccak_ce.
-fn lane(a: [25]Secret[u64], i: size) -> Simd[u64, 2] {
-    return [declassify(a[i]), 0]
+// Lane i of the state in lane 0 of a vector of secret lanes. EOR3,
+// RAX1, XAR and BCAX are on Arm's list of instructions whose time does
+// not depend on their data, so std/internal/cpu marks them `@ct`, and
+// the state stays secret through them (docs/secrets.md, step 10).
+fn lane(a: [25]Secret[u64], i: size) -> Simd[Secret[u64], 2] {
+    return [a[i], 0]
 }
 
 @cpu("sha3") fn keccak_ce(a: mut [25]Secret[u64], rc: [24]u64) {

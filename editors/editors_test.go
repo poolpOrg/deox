@@ -57,7 +57,7 @@ func readSmall(t *testing.T, path string) string {
 // the grammar in the same change, or this says which one did not.
 func TestGrammarKnowsEveryKeyword(t *testing.T) {
 	grammar := readSmall(t, filepath.Join(grammarDir, "grammar.js"))
-	words := []string{"with", "from", "in", "link", "borrow", "default", "where",
+	words := []string{"with", "from", "in", "link", "borrow", "where",
 		"type", "struct", "enum", "interface", "import", "unit"}
 	for k := token.Kind(0); k < 200; k++ {
 		if k.IsKeyword() {

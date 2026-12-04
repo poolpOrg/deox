@@ -196,10 +196,9 @@
   "where"
   "from"
   "in"
-  "defer"
-  "errdefer"
+  "onexit"
+  "onerror"
   "discard"
-  "spawn"
 ] @keyword
 
 [
@@ -212,8 +211,6 @@
   "else"
   "match"
   "select"
-  "case"
-  "default"
 ] @keyword.conditional
 
 [
@@ -245,7 +242,7 @@
   "<<" ">>" "&" "|" "^" "~"
   "!" "&&" "||"
   "==" "!=" "<" "<=" ">" ">="
-  "=" ":="
+  "="
   "+=" "-=" "*=" "/=" "%=" "<<=" ">>=" "&=" "|=" "^="
   "<-" "->" "=>" ".." "..=" "?"
 ] @operator

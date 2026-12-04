@@ -1,0 +1,180 @@
+// The LU by hand: residuals, the fill the ordering saves, pivoting and
+// the errors. scipy_solve_test.dx holds it to SciPy's solutions.
+import "math"
+
+// The five-point Laplacian of an m by m grid.
+fn laplacian(m: size) -> Csr[f64] {
+    let mut b = builder[f64](m * m, m * m)
+    for r in 0..m {
+        for c in 0..m {
+            let k = r * m + c
+            b.push(k, k, 4.0)
+            if r > 0 { b.push(k, k - m, -1.0) }
+            if r + 1 < m { b.push(k, k + m, -1.0) }
+            if c > 0 { b.push(k, k - 1, -1.0) }
+            if c + 1 < m { b.push(k, k + 1, -1.0) }
+        }
+    }
+    return b.to_csr()
+}
+
+fn residual(a: Csr[f64], x: []f64, b: []f64) -> f64 {
+    let ax = a.matvec(x)
+    let mut big = 0.0
+    for i in 0..b.len() { big = math.fmax(big, math.abs(ax[i] - b[i])) }
+    return big
+}
+
+fn ramp(n: size) -> List[f64] {
+    let mut b = List[f64]()
+    for i in 0..n { b.push(((i * 7) % 11) as f64 - 5.0) }
+    return b
+}
+
+@test fn a_laplacian_solves_and_the_ordering_saves_fill() -> Result[(), Error] {
+    let a = laplacian(30)
+    let b = ramp(900)
+    let f = lu(a.to_csc())?
+    let x = f.solve(b[..])
+    assert(residual(a, x[..], b[..]) < 1e-12, f"residual {residual(a, x[..], b[..])}")
+    let nat = lu_with(a.to_csc(), Ordering.Natural, 0.1)?
+    let y = nat.solve(b[..])
+    assert(residual(a, y[..], b[..]) < 1e-12, "natural")
+    assert(f.nnz() * 2 < nat.nnz(), f"min degree's fill {f.nnz()} against natural's {nat.nnz()}")
+    return Ok(())
+}
+
+@test fn pivoting_off_the_diagonal() -> Result[(), Error] {
+    // [[0, 2], [3, 1]]: the first column's diagonal is zero.
+    let mut b = builder[f64](2, 2)
+    b.push(0, 1, 2.0)
+    b.push(1, 0, 3.0)
+    b.push(1, 1, 1.0)
+    let a = b.to_csr()
+    let f = lu_with(a.to_csc(), Ordering.Natural, 0.1)?
+    let x = f.solve([4.0, 5.0])
+    assert(x[0] == 1.0 && x[1] == 2.0, f"x = {x[0]}, {x[1]}")
+    return Ok(())
+}
+
+@test fn a_threshold_keeps_or_leaves_the_diagonal() -> Result[(), Error] {
+    // [[1, 2], [4, 1]]: the diagonal 1 is a quarter of the column's 4.
+    let mut b = builder[f64](2, 2)
+    b.push(0, 0, 1.0)
+    b.push(0, 1, 2.0)
+    b.push(1, 0, 4.0)
+    b.push(1, 1, 1.0)
+    let a = b.to_csr()
+    for t in [0.1, 1.0] {
+        let f = lu_with(a.to_csc(), Ordering.Natural, t)?
+        let x = f.solve([5.0, 6.0])
+        assert(residual(a, x[..], [5.0, 6.0]) < 1e-15, f"threshold {t}")
+    }
+    return Ok(())
+}
+
+@test fn refactor_with_new_values() -> Result[(), Error] {
+    let a = laplacian(10)
+    let mut f = lu(a.to_csc())?
+    let order = f.ordering()[0]
+    // The same pattern, the diagonal doubled.
+    let mut b = builder[f64](100, 100)
+    for i in 0..(100 as size) {
+        for p in a.indptr()[i]..a.indptr()[i + 1] {
+            let j = a.indices()[p] as size
+            b.push(i, j, if i == j { 8.0 } else { a.values()[p] })
+        }
+    }
+    let a2 = b.to_csr()
+    f.refactor(a2.to_csc())?
+    assert(f.ordering()[0] == order, "the ordering is kept")
+    let rhs = ramp(100)
+    assert(residual(a2, f.solve(rhs[..])[..], rhs[..]) < 1e-13, "the new matrix's solution")
+    return Ok(())
+}
+
+@test fn a_singular_matrix() {
+    let mut b = builder[f64](3, 3)
+    b.push(0, 0, 1.0)
+    b.push(1, 1, 1.0)
+    b.push(2, 0, 1.0)
+    match lu(b.to_csc()) {
+        Ok(_)  => panic("a matrix with an empty column factored")
+        Err(e) => assert(e.message() == "sparse: the matrix is singular: column 2 has no pivot that is not zero", e.message())
+    }
+    let mut d = builder[f64](2, 2)
+    d.push(0, 1, 1.0)
+    d.push(1, 0, 1.0)
+    match Jacobi.of(d.to_csr()) {
+        Ok(_)  => panic("Jacobi of a zero diagonal")
+        Err(e) => assert(e.message() == "sparse: the diagonal element of row 0 is zero", e.message())
+    }
+    match Ilu0.of(d.to_csr()) {
+        Ok(_)  => panic("ILU(0) of a zero diagonal")
+        Err(e) => assert(e.message() == "sparse: the diagonal element of row 0 is zero", e.message())
+    }
+}
+
+// ILU(0) of a tridiagonal matrix is its LU, which has no fill: GMRES
+// preconditioned by it is done in one iteration.
+@test fn ilu0_of_a_tridiagonal_matrix_is_exact() -> Result[(), Error] {
+    let mut b = builder[f64](50, 50)
+    for i in 0..(50 as size) {
+        b.push(i, i, 3.0)
+        if i > 0 { b.push(i, i - 1, -1.0) }
+        if i + 1 < 50 { b.push(i, i + 1, -1.5) }
+    }
+    let a = b.to_csr()
+    let rhs = ramp(50)
+    let r = gmres(a, rhs[..], Ilu0.of(a)?, tol(1e-12, 0.0))?
+    assert(r.iterations == 1, f"{r.iterations} iterations")
+    assert(residual(a, r.x[..], rhs[..]) < 1e-12, "the solution")
+    return Ok(())
+}
+
+@test fn not_converged() {
+    let a = laplacian(10)
+    let rhs = ramp(100)
+    match cg(a, rhs[..], none(), tol(1e-12, 0.0).max_iter(5)) {
+        Ok(_)  => panic("five iterations converged")
+        Err(e) => {
+            assert(strings_start(e.message(), "sparse: no convergence in 5 iterations: the residual's norm is "), e.message())
+        }
+    }
+    let z = cg(a, zeros(100)[..], none(), tol(1e-12, 0.0)) or panic("b = 0")
+    assert(z.iterations == 0 && z.x[7] == 0.0, "b = 0 is x = 0")
+}
+
+fn strings_start(s: string, p: string) -> bool {
+    return s.len() >= p.len() && s[..p.len()] == p
+}
+
+// The 1-D Laplacian of n, given only by its product.
+struct Rod {
+    len: size
+}
+
+fn (r: Rod) n() -> size {
+    return r.len
+}
+
+fn (r: Rod) apply(x: []f64, y: mut []f64) {
+    for i in 0..r.len {
+        let mut v = 2.0 * x[i]
+        if i > 0 { v = v - x[i - 1] }
+        if i + 1 < r.len { v = v - x[i + 1] }
+        y[i] = v
+    }
+}
+
+@test fn a_matrix_free_operator() -> Result[(), Error] {
+    let rod = Rod{ len: 64 }
+    let rhs = ramp(64)
+    let r = cg(rod, rhs[..], none(), tol(1e-12, 0.0))?
+    // CG ends in at most n iterations, in exact arithmetic.
+    assert(r.iterations <= 64, f"{r.iterations} iterations")
+    let mut y = zeros(64)
+    rod.apply(r.x[..], &y[..])
+    for i in 0..(64 as size) { assert(math.abs(y[i] - rhs[i]) < 1e-9, f"row {i}") }
+    return Ok(())
+}

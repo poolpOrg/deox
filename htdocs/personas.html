@@ -62,9 +62,9 @@
   <p class="problem">C reaches every library and every system call, and one wrong index is a security bug. Rust closes that gap but asks for lifetimes first, and Go&#x27;s collector makes memory shared with C awkward.</p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
-<li class="claim"><h4>Cleanup you can see.</h4><p>A value is destroyed when its scope ends, and <code>defer</code> and <code>errdefer</code> run on the way out. No collector decides when.</p><pre class="code" data-lang="dx" data-from="examples/errors.dx">fn report(name: string, text: string) -&gt; Result[string, Error] {
-    defer print(f&quot;  {name}: done&quot;)
-    errdefer print(f&quot;  {name}: giving up&quot;)
+<li class="claim"><h4>Cleanup you can see.</h4><p>A value is destroyed when its scope ends, and <code>onexit</code> and <code>onerror</code> run on the way out. No collector decides when.</p><pre class="code" data-lang="dx" data-from="examples/errors.dx">fn report(name: string, text: string) -&gt; Result[string, Error] {
+    onexit print(f&quot;  {name}: done&quot;)
+    onerror print(f&quot;  {name}: giving up&quot;)
     let cfg = load(text).wrap(f&quot;loading {name}&quot;)?
     // or with a value: the default.
     let retries = cfg.retries or 3
@@ -117,21 +117,26 @@ let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">
 <li class="claim"><h4>Tasks that cost nothing while they wait.</h4><p>Stackful tasks run on a pool of worker threads. A task waiting on a socket, a channel or a timer holds no thread, and <code>select</code> waits on several at once.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/network.dx">fn run_all(jobs: List[string]) {
     let ctx = context.with_timeout(context.background(), time.seconds(5))
     let done = chan string(jobs.len())
+    let g = task.group()
     for j in jobs {
-        spawn job(ctx.copy(), j.copy(), done.copy())
+        let (c, name, d) = (ctx.copy(), j.copy(), done.copy())
+        g.start(fn() { job(c, name, d) })
     }
     for _ in 0..jobs.len() {
         select {
-            case name := &lt;-done:
+            name = &lt;-done =&gt; {
                 print(f&quot;{name or &quot;&quot;} done&quot;)
-            case &lt;-ctx.done():
+            }
+            &lt;-ctx.done() =&gt; {
                 print(&quot;deadline passed&quot;)
                 return
+            }
         }
     }
 }</pre><p class="src">Source: <a href="docs/implementation.html#status">implementation notes, the runtime</a> · <a href="SPEC.html#6-concurrency">SPEC §6</a> · <a href="docs/tutorial/11-tasks.html">tutorial, chapter 11</a></p></li>
 <li class="claim"><h4>A data race is a compile error.</h4><p>A value crosses to another task only if the compiler proves it shareable, so safe code cannot race on shared data.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/race_refused.dx">let hits = ref mut Counter{ n: 0 }
-spawn fn() { hits.n += 1 }</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/race_refused.dx">spawned task captures hits of type ref mut Counter, which is not shareable (SPEC §6.3)</pre><p class="src">Source: <a href="SPEC.html#63-sharing-across-tasks">SPEC §6.3</a></p></li>
+let g = task.group()
+g.start(fn() { hits.n += 1 })</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/race_refused.dx">spawned task captures hits of type ref mut Counter, which is not shareable (SPEC §6.3)</pre><p class="src">Source: <a href="SPEC.html#63-sharing-across-tasks">SPEC §6.3</a></p></li>
 <li class="claim"><h4>Task scopes that join.</h4><p><code>std/task</code> gives a block its tasks: each one started in it ends before the block does, its result comes back through a handle, and the first to fail cancels its siblings and is the error <code>wait()</code> returns. No channel, no wait group. <code>s.within(d)</code> gives a scope a deadline its nested scopes inherit, a task may borrow from the frame of the block that started it, and the checker makes sure <code>wait</code> is reached on every path.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/network.dx">fn fetch_all(urls: List[string]) -&gt; Result[List[size], Error] {
     let mut sizes = List[task.Handle[size]]()
     with s = task.scope() {
@@ -250,7 +255,7 @@ let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email f
 fn min_secret(a: Secret[u64], b: Secret[u64]) -&gt; Secret[u64] {
     return subtle.choose_secret(a &lt; b, a, b)
 }</pre><p class="figure"><code>TestSecretNoBranch</code> reads the assembly gcc and clang make, for amd64 and arm64 through both backends, and fails on any conditional branch or move.</p><p class="src">Source: <a href="SPEC.html#46-secrets">SPEC §4.6</a> · <a href="docs/secrets.html">docs/secrets.md, steps 1 to 3</a> · <a href="std/crypto.subtle.html">std/crypto/subtle</a></p></li>
-<li class="claim"><h4>Secrets wiped on the way out.</h4><p>A local array or struct that holds secrets is overwritten with zeros on every way out of its scope (the end of the block, <code>return</code>, <code>?</code>, <code>break</code>), a <code>List</code> of secrets wipes the buffer it outgrows and the one it frees, and a channel of secrets wipes each slot once it is read.</p><p class="src">Source: <a href="docs/secrets.html">docs/secrets.md, step 4</a></p></li>
+<li class="claim"><h4>Secrets wiped on the way out.</h4><p>A local array or struct that holds secrets is overwritten with zeros on every way out of its scope (the end of the block, <code>return</code>, <code>?</code>, <code>break</code>), a <code>List</code> of secrets wipes the buffer it outgrows and the one it frees, and a channel of secrets wipes each slot once it is read. The stack a function that holds secrets used, its spilled scalars with it, is zeroed when it returns to code that holds none: a test that keeps 48 secrets live finds none of them below its caller after the call, under either backend.</p><p class="src">Source: <a href="docs/secrets.html">docs/secrets.md, steps 4 and 11</a></p></li>
 <li class="claim"><h4>Arithmetic says what it does.</h4><p>The operators trap on overflow, and a trap is a branch on the operands; code on secrets uses the wrapping forms, which are straight-line. <code>crypto/subtle</code> compares, selects and wipes.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">// Arithmetic on secrets wraps by name: no overflow check, so no branch.
 fn mix(a: u32, b: u32) -&gt; u32 {
     return u32.wrapping_add(a, b) ^ u32.wrapping_mul(a, 0x9e3779b9)
@@ -259,7 +264,7 @@ fn mix(a: u32, b: u32) -&gt; u32 {
 import &quot;crypto/hmac&quot;
 import &quot;crypto/sha256&quot;
 import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/implementation.html#the-repository">implementation notes, what links what</a></p></li>
-<li class="claim"><h4>Measured, fuzzed and followed.</h4><p>Each constant-time package has a <code>@ct_test</code> for every promise its documentation makes, which <code>deox test -ct</code> runs as a timing test. Valgrind's Memcheck, told which bytes are keys, reports any branch or access that depends on them, in CI. The parsers are fuzzed, and digests, MACs, KDFs, AEADs, X25519 and Ed25519 are fuzzed against libcrypto, byte for byte.</p><p class="src">Source: <a href="docs/secrets.html">docs/secrets.md, steps 5 to 7</a> · <a href="docs/assurance.html">docs/assurance.md, steps 3 to 5</a> · <a href="security.html#vectors">the security page</a></p></li>
+<li class="claim"><h4>Measured, fuzzed and followed.</h4><p>Each constant-time package has a <code>@ct_test</code> for every promise its documentation makes, which <code>deox test -ct</code> runs as a timing test. Valgrind's Memcheck, told which bytes are keys, reports any branch or access that depends on them, in CI, and MemorySanitizer does the same on the real CPU for the 512-bit kernels Valgrind's cannot run. The parsers are fuzzed, and digests, MACs, KDFs, AEADs, X25519 and Ed25519 are fuzzed against libcrypto, byte for byte.</p><p class="src">Source: <a href="docs/secrets.html">docs/secrets.md, steps 5 to 7</a> · <a href="docs/assurance.html">docs/assurance.md, steps 3 to 5</a> · <a href="security.html#vectors">the security page</a></p></li>
 <li class="claim"><h4>Built to be audited.</h4><p>Every <code>unsafe</code> region and foreign call is marked in the source, only the standard library may declare <code>@builtin</code>, dependencies are pinned by commit in <code>deox.lock</code> and by hash in <code>deox.sum</code>, and <code>deox audit</code> lists what each module uses: files, network, processes, C and <code>unsafe</code>.</p><pre class="code sh"><span class="p">$</span> grep -rn unsafe --include=&#x27;*.dx&#x27; .
 <span class="p">$</span> deox mod verify .
 <span class="p">$</span> deox audit .</pre><p class="src">Source: <a href="SPEC.html#27-unsafe">SPEC §2.7</a> · <a href="SPEC.html#82-standard-library">§8.2</a> · <a href="docs/implementation.html#modules">implementation notes, deox.lock and deox.sum</a></p></li>
@@ -268,10 +273,9 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/imple
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> SHA-512 on Intel's instructions; AES and GHASH run on 512-bit registers today, in one loop, SHA-1 and SHA-256 on the CPU's instructions, SHA-512 and SHA-3 on ARMv8.2's, and <code>DEOX_CPU</code> turns them off.</li>
 <li><a href="docs/threat-model.html#the-audit">docs/threat-model.md</a> An audit, which has not been done; the threat model it would start from is written.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/463">#463</a> The stack scrubbed of scalar secrets; ChaCha20's four-block path and AES's round keys are secret <code>Simd</code> lanes today, and the AES and carry-less multiply instructions take them.</li>
   </ul>
   
-  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, though <a href="docs/threat-model.html">the threat model</a> says what an auditor would check and std/crypto is fuzzed every week. Or AES-GCM at OpenSSL's speed: on VAES and VPCLMULQDQ, its two passes in one loop, a seal of 16 KiB is 8.0 GB/s, and OpenSSL, which keeps its whole state in registers, is still 3.3 times ahead, 6 times at 1 MiB (<a href="bench/RESULTS.html#2026-11-30-crypto-aes-gcm-stitched">bench/RESULTS.md</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, though <a href="docs/threat-model.html">the threat model</a> says what an auditor would check and std/crypto is fuzzed every week. Or AES-GCM at OpenSSL's speed: on VAES and VPCLMULQDQ, its two passes in one loop, a seal of 16 KiB is 16.7 GB/s, and OpenSSL is still 1.3 to 1.6 times ahead (<a href="bench/RESULTS.html#2026-11-30-crypto-aes-gcm-in-registers">bench/RESULTS.md</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/sum.dx.html">examples/sum.dx: SHA-256 or BLAKE3 over a tree of files, hashed by a pool of tasks</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -585,6 +589,8 @@ fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
     return d / t
 }</pre><p class="src">Source: <a href="docs/units.html">docs/units.md</a></p></li>
 <li class="claim"><h4>ODE solvers and linear algebra.</h4><p><code>std/ode</code> has RK4, and Dormand–Prince and Radau IIA as SciPy's <code>RK45</code> and <code>Radau</code> are, step for step: on SciPy's Arenstorf orbit, Lorenz and Robertson problems it takes SciPy's steps exactly. It solves over numbers with units, and refuses when built a derivative in metres for a state in metres. <code>std/linalg</code> has <code>gemm</code>, <code>gemv</code>, <code>solve</code>, <code>lu</code>, <code>eigh</code> and <code>eig</code> on tensors, in deox with the same bits on every target, or on OpenBLAS or Accelerate in a build with <code>-with blas</code>, where <code>Tensor.matmul</code> calls BLAS from 64³ up.</p><p class="src">Source: <a href="docs/numerics.html#how-it-would-be-built">docs/numerics.md, steps 2 and 3</a> · <a href="std/ode.html">std/ode</a> · <a href="std/linalg.html">std/linalg</a></p></li>
+<li class="claim"><h4>Special functions and sparse solvers.</h4><p><code>std/math/special</code> has gamma, digamma, beta, erf and its inverses, Bessel functions of integer order and the incomplete gamma and beta functions, each with a bound in ulps against mpmath, tested at 4,946 points: erf within 1 ulp, gamma within 3. <code>std/linalg/sparse</code> holds COO, CSR and CSC, a sparse LU on a minimum-degree ordering, and CG and GMRES with Jacobi or ILU(0), written as SciPy's are line for line, so that on a Laplacian, a convection-diffusion matrix and a circuit they take its iterations exactly.</p><p class="src">Source: <a href="docs/special.html#accuracy">docs/special.md, accuracy</a> · <a href="docs/numerics.html#how-it-would-be-built">docs/numerics.md, steps 6 and 7</a> · <a href="std/linalg.sparse.html">std/linalg/sparse</a></p></li>
+<li class="claim"><h4>FFTs of any length.</h4><p><code>std/fft</code> transforms complex and real data of any length, mixed radix with Bluestein for large primes, in <code>f32</code> and <code>f64</code>, over slices or over the axes of a tensor (<code>ComplexTensor</code>, <code>forward_n</code>, <code>forward_real_n</code>), with NumPy's conventions and its three normalizations. Against NumPy in long double, the largest error of a bin stays under 2·ε·rms·log₂ n, as NumPy's own double does, and the result is the same bits under both backends and at every optimisation level. In one dimension it takes 1.1 to 2.2 times NumPy's time; in several, split across tasks, 0.4 to 2 times NumPy's single thread.</p><p class="src">Source: <a href="std/fft.html">std/fft</a> · <a href="docs/fft.html#accuracy">docs/fft.md, accuracy</a> · <a href="bench/RESULTS.html#2026-11-30-the-fft-stdfft-against-numpys-and-scipys-pocketfft">bench/RESULTS.md, the FFT</a></p></li>
   </ul>
   
   <p class="notfit"><b>Not yet a fit if</b> your GPU kernels need CUDA, or f64 on a Mac: a <code>@kernel</code> function runs on a Vulkan device, and on macOS through MoltenVK, where Metal has no f64; CUDA waits for a program that needs it (<a href="docs/gpu.html#how-it-would-be-built">docs/gpu.md, step 9</a>). <code>examples/grid</code>, a small game on SDL3, is played by CI without a screen (<a href="docs/games.html">docs/games.md</a>).</p>
@@ -598,7 +604,7 @@ fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
   <p class="problem">Number theory and exact computation need integers of any size. They also want types that behave like the objects they model.</p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
-<li class="claim"><h4>Integers of any size.</h4><p><code>math/bigint</code> has the arithmetic, modular powers and a primality test.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">let p = bigint.parse(&quot;57896044618658097711785492504343953926634992332820282019728792003956564819949&quot;)?
+<li class="claim"><h4>Integers of any size.</h4><p><code>math/bigint</code> has the arithmetic, modular powers and a primality test. It is a ring and no field: there is no <code>/</code>, and each quotient is named by how it rounds, <code>div_trunc</code>, <code>div_floor</code>, <code>div_euclid</code> or <code>div_ceil</code>, so code bounded by <code>field</code> refuses it when built.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">let p = bigint.parse(&quot;57896044618658097711785492504343953926634992332820282019728792003956564819949&quot;)?
 print(f&quot;{p.is_prime()}&quot;)  // 2^255 - 19</pre><p class="src">Source: <a href="std/math.bigint.html">std/math/bigint</a></p></li>
 <li class="claim"><h4>Exact rationals.</h4><p><code>math/rational</code> is a fraction over big integers, always in lowest terms, with the operators of a number, and checked against Python's <code>fractions</code>.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// Exact: 1/3 is a third, converted when the program is built, and
 // the 2 in r * 2 is a Rational too.
@@ -606,7 +612,7 @@ fn thirds() -&gt; bool {
     let r: rational.Rational = 1 / 3
     return r * 2 + r == 1
 }</pre><p class="src">Source: <a href="std/math.rational.html">std/math/rational</a> · <a href="docs/rational-complex.html">docs/rational-complex.md, steps 1 and 4</a></p></li>
-<li class="claim"><h4>Floats of any precision.</h4><p><code>math/bigfloat</code> is <code>Float[P]</code>, a float with P bits of significand, with MPFR's values and its six roundings. The four operations, square roots, <code>exp</code>, <code>log</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>atan</code>, <code>power</code>, π, e and ln 2 are each correctly rounded, and each says which way it rounded. Every one is checked against MPFR bit for bit, from 1 bit to 4096. Special functions such as gamma and erf are not there yet (<a href="https://github.com/poolpOrg/deox/issues/559">#559</a>).</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// e^π - π to 200 bits, the subtraction rounded down: correctly
+<li class="claim"><h4>Floats of any precision.</h4><p><code>math/bigfloat</code> is <code>Float[P]</code>, a float with P bits of significand, with MPFR's values and its six roundings. The four operations, <code>fma</code>, square roots, <code>exp</code>, <code>log</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>atan</code>, <code>power</code>, π, e and ln 2 are each correctly rounded, each says which way it rounded, and text is parsed and printed exactly. Its tests draw the same operands as a C program built against MPFR and compare every result bit for bit, the ternary value included, at 1 to 4096 bits.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// e^π - π to 200 bits, the subtraction rounded down: correctly
 // rounded, as MPFR rounds it, so 19.999099979... and not 20.
 fn almost_twenty() -&gt; bool {
     let pi = bigfloat.Float[200].pi()

@@ -15,16 +15,16 @@ fn (t: own Token) drop() {
 fn offer(out: chan Token, stop: chan (), t: own Token) -> bool {
     let mut sent = false
     select {
-        case out <- t: sent = true
-        case <-stop:   { }
+        out <- t => sent = true
+        <-stop   => {}
     }
     return sent
 }
 
 fn try_send(out: chan Token, t: own Token) -> bool {
     select {
-        case out <- t: return true
-        default:       return false
+        out <- t => return true
+        _        => return false
     }
 }
 

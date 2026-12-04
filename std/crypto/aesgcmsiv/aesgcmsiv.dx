@@ -166,26 +166,30 @@ fn tag(auth: string, enc: Enc, nonce: string, plaintext: string, aad: string) ->
 // (std/crypto/internal/aesgcm_hw); otherwise a block at a time through
 // aes.
 fn (e: Enc) ctr(tag: string, data: string) -> string {
+    let mut out = strbuf()
+    out.reserve(data.len())
+    e.ctr_into(tag, data, &out)
+    return out.into_string()
+}
+
+// ctr, appended to out: seal's ciphertext goes straight into its
+// result, which the tag then ends, with no copy of the message.
+fn (e: Enc) ctr_into(tag: string, data: string, out: mut strbuf) {
     if let Some(k) = e.hw {
         let mut block = strbuf()
         block.push(tag[0..15])
         block.push_byte(tag[15] | 0x80)
-        let mut out = strbuf()
-        out.reserve(data.len())
-        if aesgcm_hw.ctr32le(k, block.into_string(), data, &out) { return out.into_string() }
+        if aesgcm_hw.ctr32le(k, block.into_string(), data, &out) { return }
     }
-    if let Some(c) = e.soft { return ctr_blocks(c, tag, data) }
-    return ""
+    if let Some(c) = e.soft { ctr_blocks(c, tag, data, &out) }
 }
 
-fn ctr_blocks(enc: aes.Cipher, tag: string, data: string) -> string {
+fn ctr_blocks(enc: aes.Cipher, tag: string, data: string, out: mut strbuf) {
     let mut first = binary.u32_le(tag, 0)
     let mut rest = strbuf()
     rest.push(tag[4..15])
     rest.push_byte(tag[15] | 0x80)
     let tail = rest.into_string()
-    let mut out = strbuf()
-    out.reserve(data.len())
     let mut at: size = 0
     while at < data.len() {
         let mut b = strbuf()
@@ -197,7 +201,6 @@ fn ctr_blocks(enc: aes.Cipher, tag: string, data: string) -> string {
         first = u32.wrapping_add(first, 1)
         at = end
     }
-    return out.into_string()
 }
 
 /// Encrypts plaintext under a 12-byte nonce, and returns the ciphertext
@@ -209,7 +212,11 @@ pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result
     let (auth, key) = c.derive(nonce)
     let enc = enc_of(key)
     let t = tag(auth, enc, nonce, plaintext, aad)
-    return Ok(enc.ctr(t, plaintext) + t)
+    let mut out = strbuf()
+    out.reserve(plaintext.len() + overhead)
+    enc.ctr_into(t, plaintext, &out)
+    out.push(t)
+    return Ok(out.into_string())
 }
 
 /// The plaintext of what `seal` returned, given the same nonce and

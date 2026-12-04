@@ -487,11 +487,13 @@ Each step stands alone, with its own test, run under both backends.
    htdocs/personas.html say what the package gives, and what it
    leaves out: special functions are #559.
 
-   *Done.* The Mathematician section of htdocs/for-you.html gains a
-   line on `Float[P]`, and the Mathematicians of htdocs/personas.html a
-   claim, "Floats of any precision", with e^π − π to 200 bits rounded
-   down. Its code is in htdocs/snippets/maths.dx, which htdocs/check.py
-   checks. Both name #559 for the special functions.
+   *Done.* The line on `Float[P]` in the Mathematician section of
+   htdocs/for-you.html, and the claim "Floats of any precision" of the
+   Mathematicians in htdocs/personas.html, now name the functions and
+   the constants, and the "Not yet" line no longer lists them. The
+   claim shows e^π − π to 200 bits rounded down; its code is in
+   htdocs/snippets/maths.dx, which htdocs/check.py checks. #559 came
+   first: the special functions are in `std/math/special`, over `f64`.
 
 ## Open questions
 

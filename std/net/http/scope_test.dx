@@ -22,10 +22,11 @@ fn (f: Fail) message() -> string {
 
 // A server of one chunked response that sends a line and then nothing
 // for ten seconds, to every connection it accepts.
-fn quiet(l: own net.Listener) {
+fn quiet(l: net.Listener) {
+    let conns = task.group()
     loop {
-        let conn = l.accept() or return
-        spawn quiet_one(conn)
+        let mut conn = Some(l.accept() or return)
+        conns.start(fn() { if let Some(c) = conn.take() { quiet_one(c) } })
     }
 }
 
@@ -63,7 +64,8 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
 @test fn a_scopes_deadline_ends_a_body_that_waits() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     let target = f"http://{l.addr()}/"
-    spawn quiet(l)
+    let server = task.group()
+    server.start(fn() { quiet(l) })
     let ended = sync.atomic(0)
     let t0 = time.now()
     with s = task.Scope[Fail].new() {
@@ -87,7 +89,8 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
 @test fn a_siblings_error_ends_a_body_that_waits() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     let target = f"http://{l.addr()}/"
-    spawn quiet(l)
+    let server = task.group()
+    server.start(fn() { quiet(l) })
     let ended = sync.atomic(0)
     let t0 = time.now()
     with s = task.Scope[Fail].new() {
@@ -109,7 +112,8 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     // Outside a scope a call has no stop but its own: send is whole.
     let l2 = net.listen("127.0.0.1:0")?
     let outside = f"http://{l2.addr()}/"
-    spawn serve_fn(l2, fn(req) => response(200, "outside"))
+    let mut listener = Some(l2)
+    server.start(fn() { if let Some(l) = listener.take() { discard serve_fn(l, fn(req) => response(200, "outside")) } })
     assert(get(outside)?.body == "outside", "outside a scope")
     return Ok
 }

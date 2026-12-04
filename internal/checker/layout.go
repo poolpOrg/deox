@@ -330,6 +330,17 @@ func naturalAlign(t types.Type, ptrBits int, maxAlign int64) int64 {
 	return lo.Align
 }
 
+// checkSectionArg checks the name of a @section. The name is ELF's, as
+// .text.boot: a Mach-O object names a section by its segment as well,
+// __TEXT,__text, so a darwin target has none of these names and the
+// placement is refused there (SPEC §9).
+func (c *Checker) checkSectionArg(a *ast.Attr) {
+	s, ok := c.checkNameArg(a, false)
+	if ok && c.cfg.Target.Family() == "darwin" {
+		c.errorf(a.At, "@section(%q) names an ELF section, and %s makes Mach-O objects, which name a section by its segment as well: @section is for ELF targets, so leave darwin out of this file's @build condition", s, c.cfg.Target)
+	}
+}
+
 // checkFuncPlacement checks @section and @export on a function once its
 // signature is known. An exported function is called by C under its
 // name, so it is what a callback is: top-level, not generic, with C's
@@ -337,7 +348,7 @@ func naturalAlign(t types.Type, ptrBits int, maxAlign int64) int64 {
 func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 	d, f := fd.decl, fd.obj
 	if a := attrOf(d.Attrs, "section"); a != nil {
-		c.checkNameArg(a, false)
+		c.checkSectionArg(a)
 	}
 	a := attrOf(d.Attrs, "export")
 	if a == nil {
@@ -399,7 +410,7 @@ func (c *Checker) checkValuePlacement(vd *valueDecl) {
 		c.checkAlignArg(a)
 	}
 	if a := attrOf(d.Attrs, "section"); a != nil {
-		c.checkNameArg(a, false)
+		c.checkSectionArg(a)
 	}
 	a := attrOf(d.Attrs, "export")
 	if a != nil {

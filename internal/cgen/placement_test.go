@@ -2,7 +2,9 @@ package cgen
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -18,6 +20,7 @@ import (
 // exported, so that no load of IR assumes an alignment a packed field
 // does not have.
 func TestLayoutCode(t *testing.T) {
+	skipSections(t, "layout.dx")
 	src, err := os.ReadFile("../checker/testdata/ok/layout.dx")
 	if err != nil {
 		t.Fatal(err)
@@ -83,5 +86,15 @@ func TestLayoutCode(t *testing.T) {
 	}
 	if !strings.Contains(cu, "dxe_main_f_bump(") {
 		t.Errorf("the C unit has no bump")
+	}
+}
+
+// skipSections skips the program of file, layout.dx, on macOS: its
+// @section names are ELF's, which the checker refuses for darwin
+// (checker.TestSectionOnDarwin).
+func skipSections(t *testing.T, file string) {
+	t.Helper()
+	if runtime.GOOS == "darwin" && filepath.Base(file) == "layout.dx" {
+		t.Skip("@section is for ELF targets")
 	}
 }

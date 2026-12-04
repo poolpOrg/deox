@@ -27,6 +27,7 @@ import "net"
 import "os"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 /// Why a connection, or a wait on it, ended.
@@ -168,13 +169,17 @@ struct Info {
 
 /// A connection. It copies and crosses tasks, and every copy is the
 /// same connection; the task behind it owns the protocol, and ends when
-/// the connection does.
+/// the connection does. A client's connection whose last copy is
+/// dropped is closed, and its tasks are waited for.
 pub struct Conn {
     reqs: chan Req
     gone: chan ()
     ready: chan ()
     info: sync.Mutex[Info]
     stop: chan ()
+    // A client's: the tasks of its socket and its protocol. A server's
+    // are its listener's.
+    tasks: task.Group
 }
 
 fn never() -> chan () {
@@ -215,27 +220,34 @@ fn (c: Conn) ended_io() -> io.Error {
 // Hands a request to the task: false if it is gone.
 fn (c: Conn) post(r: own Req) -> bool {
     select {
-        case c.reqs <- r:
+        c.reqs <- r => {
             return true
-        case <-c.gone:
+        }
+        <-c.gone => {
             return false
+        }
     }
 }
 
 fn (c: Conn) ask_u64(r: own Req, reply: chan Result[u64, ConnError]) -> Result[u64, ConnError] {
     if !c.post(r) { return Err(c.ended()) }
     select {
-        case got := <-reply:
+        got = <-reply => {
             return got or Err(c.ended())
-        case <-c.stop:
+        }
+        <-c.stop => {
             return Err(ConnError.Cancelled)
-        case <-c.gone:
+        }
+        <-c.gone => {
             select {
-                case got := <-reply:
+                got = <-reply => {
                     return got or Err(c.ended())
-                default:
+                }
+                _ => {
                     return Err(c.ended())
+                }
             }
+        }
     }
 }
 
@@ -273,7 +285,7 @@ pub fn (c: Conn) accept_uni() -> Result[RecvStream, ConnError] {
 pub fn (c: Conn) close(code: u64, reason: string) {
     if c.post(Req.Close(code: code, reason: reason.copy())) {
         select {
-            case <-c.gone: { }
+            <-c.gone => {}
         }
     }
 }
@@ -312,17 +324,22 @@ pub fn (s: mut Stream) read(max: size) -> Result[string, io.Error] {
 
 fn (c: Conn) wait_io[T](reply: chan Result[T, io.Error]) -> Result[T, io.Error] {
     select {
-        case got := <-reply:
+        got = <-reply => {
             return got or Err(c.ended_io())
-        case <-c.stop:
+        }
+        <-c.stop => {
             return Err(io.Error.Cancelled)
-        case <-c.gone:
+        }
+        <-c.gone => {
             select {
-                case got := <-reply:
+                got = <-reply => {
                     return got or Err(c.ended_io())
-                default:
+                }
+                _ => {
                     return Err(c.ended_io())
+                }
             }
+        }
     }
 }
 
@@ -422,44 +439,45 @@ fn outlet() -> Outlet {
 
 fn (o: Outlet) send(data: own string, to: own string) {
     select {
-        case o.out <- Dgram{ data: data, from: to }: { }
-        default: { }
+        o.out <- Dgram{ data: data, from: to } => {}
+        _ => {}
     }
 }
 
 fn (o: Outlet) poke() {
     select {
-        case o.nudge <- (): { }
-        default:            { }
+        o.nudge <- () => {}
+        _             => {}
     }
 }
 
 // The task that owns a socket: it sends what comes on the outlet and
 // hands each datagram that arrives to deliver, until quit closes.
-fn socket_task(sock: own net.Udp, deliver: own chan Dgram, o: own Outlet, quit: own chan ()) {
-    let mut s = sock
+fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan ()) {
     s.set_stop(o.nudge.copy())
     loop {
         loop {
             select {
-                case d := <-o.out:
+                d = <-o.out => {
                     let g = d or break
                     discard s.send_to(g.data, g.from)
-                default:
+                }
+                _ => {
                     break
+                }
             }
         }
         select {
-            case <-quit:
+            <-quit => {
                 return
-            default:
-                { }
+            }
+            _ => {}
         }
         match s.recv_from(65536) {
             Ok((data, from)) => {
                 select {
-                    case deliver <- Dgram{ data: data, from: from }: { }
-                    default: { }
+                    deliver <- Dgram{ data: data, from: from } => {}
+                    _ => {}
                 }
             }
             Err(e)           => {
@@ -560,25 +578,32 @@ fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own c
     let mut registered = List[string]()
     let mut was_ready = false
     let mut counted = reg != None
+    // Why the connection ended; None when the task's scope was
+    // cancelled, which ends the loop where it waits.
+    let mut ended: Option[ConnError] = None
     loop {
         let now = time.now()
         // What the handles asked.
         loop {
             select {
-                case r := <-reqs:
+                r = <-reqs => {
                     take_req(&m, &w, r or break)
-                default:
+                }
+                _ => {
                     break
+                }
             }
         }
         // What came from the peer.
         loop {
             select {
-                case d := <-inbox:
+                d = <-inbox => {
                     let dg = d or break
                     m.feed(dg.data, dg.from, time.now())
-                default:
+                }
+                _ => {
                     break
+                }
             }
         }
         m.on_timeout(time.now())
@@ -638,24 +663,11 @@ fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own c
             }
         }
         if m.is_closed() || (m.closing() && m.next_timeout() == None) {
-            let why = match m.closure() {
+            ended = Some(match m.closure() {
                 Some(c) => conn_error(c)
                 None    => ConnError.LocalClosed(code: no_error, reason: "", app: true)
-            }
-            fail_all(&w, why)
-            info.lock(fn(i) { i.closure = Some(why.copy()) })
-            if let Some(r) = reg {
-                let old = registered.copy()
-                r.table.lock(fn(t) {
-                    for c in old { discard t.conns.remove(c) }
-                })
-            }
-            if let Some(q) = quit {
-                close(q)
-                o.poke()
-            }
-            close(gone)
-            return
+            })
+            break
         }
         // Until something comes, or the next timer.
         let wait = match m.next_timeout() {
@@ -665,17 +677,42 @@ fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own c
         if wait == 0 { continue }
         let timer = time.timer(time.nanoseconds(wait))
         select {
-            case r := <-reqs:
+            r = <-reqs => {
                 take_req(&m, &w, r or break)
-            case d := <-inbox:
+            }
+            d = <-inbox => {
                 let dg = d or break
                 m.feed(dg.data, dg.from, time.now())
-            case <-timer.c:
-                { }
+            }
+            <-timer.c => {}
         }
         timer.stop()
         discard now
     }
+    let why = match own ended {
+        Some(e) => e
+        None    => {
+            // Cancelled: the peer is told the connection is closed, on
+            // the way out.
+            m.close(no_error, "")
+            while let Some((d, to)) = m.poll_send(time.now()) { o.send(d, to) }
+            o.poke()
+            ConnError.Cancelled
+        }
+    }
+    fail_all(&w, why)
+    info.lock(fn(i) { i.closure = Some(why.copy()) })
+    if let Some(r) = reg {
+        let old = registered.copy()
+        r.table.lock(fn(t) {
+            for c in old { discard t.conns.remove(c) }
+        })
+    }
+    if let Some(q) = quit {
+        close(q)
+        o.poke()
+    }
+    close(gone)
 }
 
 fn take_req(m: mut Machine, w: mut Waits, r: own Req) {
@@ -792,7 +829,7 @@ fn new_conn() -> (Conn, chan Req, chan (), chan (), sync.Mutex[Info]) {
     let gone = chan ()(1)
     let ready = chan ()(1)
     let info = sync.mutex(Info{ alpn: "", remote: "", established: false, retried: false, closure: None })
-    let c = Conn{ reqs: reqs.copy(), gone: gone.copy(), ready: ready.copy(), info: info.copy(), stop: never() }
+    let c = Conn{ reqs: reqs.copy(), gone: gone.copy(), ready: ready.copy(), info: info.copy(), stop: never(), tasks: task.group() }
     return (c, reqs, gone, ready, info)
 }
 
@@ -821,14 +858,26 @@ fn dial_with(addr: string, cfg: own ClientConfig, lim: Limits, stop: chan ()) ->
     let inbox = chan Dgram(256)
     let quit = chan ()(1)
     let o = outlet()
-    spawn socket_task(sock, inbox.copy(), o.copy(), quit.copy())
-    spawn conn_task(Setup.Client(cfg: c, addr: addr.copy(), lim: lim.copy()), o, inbox, reqs, gone.copy(), ready.copy(), info.copy(), None, Some(quit))
+    // The tasks are the connection's: they hold no copy of it, so the
+    // drop of its last copy cancels and joins them.
+    let mut udp = sock
+    let deliver = inbox.copy()
+    let outlet = o.copy()
+    let stopped = quit.copy()
+    conn.tasks.start(fn() { socket_task(&udp, deliver, outlet, stopped) })
+    let mut setup = Some(Setup.Client(cfg: c, addr: addr.copy(), lim: lim.copy()))
+    let to_gone = gone.copy()
+    let to_ready = ready.copy()
+    let to_info = info.copy()
+    conn.tasks.start(fn() {
+        if let Some(st) = setup.take() { conn_task(st, o.copy(), inbox.copy(), reqs.copy(), to_gone.copy(), to_ready.copy(), to_info.copy(), None, Some(quit.copy())) }
+    })
     select {
-        case <-ready:
-            { }
-        case <-stop:
+        <-ready => {}
+        <-stop => {
             conn.close(0, "")
             return Err(ConnError.Cancelled)
+        }
     }
     if let Some(e) = conn.closure() { return Err(e) }
     return Ok(conn)
@@ -840,6 +889,10 @@ pub struct Listener {
     quit: chan ()
     local: string
     stop: chan ()
+    // The listener's task, which holds the tasks of its socket and its
+    // connections: the drop of the last copy of the Listener cancels
+    // and joins it, as close() ends it.
+    tasks: task.Group
 }
 
 /// Listens on "host:port" (port 0 for any) with a server's
@@ -861,8 +914,15 @@ fn listen_with(addr: string, cfg: own ServerConfig, lim: Limits, retry_after: in
     let accepted = chan Conn(64)
     let quit = chan ()(1)
     let reg = Registry{ table: sync.mutex(Table{ conns: Map[string, chan Dgram]() }), handshaking: sync.atomic(0) }
-    spawn listen_task(sock, cfg, lim.copy(), retry_after, accepted.copy(), quit.copy(), reg)
-    return Ok(Listener{ accepted: accepted, quit: quit, local: local, stop: never() })
+    let tasks = task.group()
+    let mut slot = Some((sock, cfg))
+    let limits = lim.copy()
+    let to = accepted.copy()
+    let stopped = quit.copy()
+    tasks.start(fn() {
+        if let Some((udp, sc)) = slot.take() { listen_task(udp, sc, limits.copy(), retry_after, to.copy(), stopped.copy(), reg.copy()) }
+    })
+    return Ok(Listener{ accepted: accepted, quit: quit, local: local, stop: never(), tasks: tasks })
 }
 
 /// The address the listener is bound to.
@@ -878,22 +938,25 @@ pub fn (l: mut Listener) set_stop(stop: chan ()) {
 /// Waits for the next connection whose handshake is done.
 pub fn (l: Listener) accept() -> Result[Conn, ConnError] {
     select {
-        case c := <-l.accepted:
+        c = <-l.accepted => {
             match own c {
                 Some(conn) => return Ok(conn)
                 None       => return Err(ConnError.LocalClosed(code: no_error, reason: "the listener is closed", app: true))
             }
-        case <-l.stop:
+        }
+        <-l.stop => {
             return Err(ConnError.Cancelled)
+        }
     }
 }
 
 /// Stops listening: the socket is closed, and so are the connections
-/// that came to it.
+/// that came to it. Dropping the last copy of the Listener does the
+/// same, and waits for its tasks.
 pub fn (l: Listener) close() {
     select {
-        case <-l.quit: { }
-        default:       close(l.quit)
+        <-l.quit => {}
+        _        => close(l.quit)
     }
 }
 
@@ -937,16 +1000,32 @@ fn (t: Minter) check(addr: string, token: string, now: int) -> Option[(string, s
 // The task of a listener's socket: datagrams to their connections, a
 // new connection for a client's first Initial, a Retry first under
 // load, and a Version Negotiation for a version this side does not
-// speak.
+// speak. The tasks of the socket and of the connections are its own,
+// cancelled and joined when it returns: when the listener is closed,
+// or its task cancelled.
 fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_after: int, accepted: own chan Conn, quit: own chan (), reg: own Registry) {
     let inbox = chan Dgram(1024)
     let o = outlet()
-    spawn socket_task(sock, inbox.copy(), o.copy(), quit.copy())
+    let kids = task.group()
+    let mut udp = sock
+    let deliver = inbox.copy()
+    let outlet = o.copy()
+    let stopped = quit.copy()
+    kids.start(fn() { socket_task(&udp, deliver, outlet, stopped) })
     let minter = Minter{ key: rand.bytes(32) }
     loop {
         let dg = match recv_or_quit(inbox, quit) {
             Some(d) => d
-            None    => return
+            None    => {
+                // Cancelled rather than closed: the socket's task, whose
+                // wait is on its outlet, is ended as close() ends it.
+                select {
+                    <-quit => {}
+                    _      => close(quit)
+                }
+                o.poke()
+                return
+            }
         }
         let h = match parse_header(dg.data, 0, local_cid_len) {
             Ok(h)  => h
@@ -955,8 +1034,8 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
         let target = reg.table.get(fn(t) -> Option[chan Dgram] { return t.conns.get(h.dcid).copy() })
         if let Some(ch) = target {
             select {
-                case ch <- dg: { }
-                default:       { }
+                ch <- dg => {}
+                _        => {}
             }
             continue
         }
@@ -990,43 +1069,55 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
         let cinbox = chan Dgram(256)
         reg.table.lock(fn(t) { t.conns.insert(h.dcid.copy(), cinbox.copy()) })
         discard reg.handshaking.add(1)
-        spawn conn_task(Setup.Server(cfg: sc, lim: lim.copy(), retried: retried), o.copy(), cinbox.copy(), reqs, gone.copy(), ready.copy(), info, Some(reg.copy()), None)
-        spawn hand_over(conn, ready, gone, accepted.copy(), quit.copy())
+        let mut setup = Some(Setup.Server(cfg: sc, lim: lim.copy(), retried: retried))
+        let to_o = o.copy()
+        let to_inbox = cinbox.copy()
+        let to_gone = gone.copy()
+        let to_ready = ready.copy()
+        let to_reg = reg.copy()
+        kids.start(fn() {
+            if let Some(st) = setup.take() { conn_task(st, to_o.copy(), to_inbox.copy(), reqs.copy(), to_gone.copy(), to_ready.copy(), info.copy(), Some(to_reg.copy()), None) }
+        })
+        let to_accepted = accepted.copy()
+        let to_quit = quit.copy()
+        kids.start(fn() { hand_over(conn, ready, gone, to_accepted, to_quit) })
         cinbox <- dg
     }
 }
 
 fn recv_or_quit(inbox: chan Dgram, quit: chan ()) -> Option[Dgram] {
     select {
-        case d := <-inbox:
+        d = <-inbox => {
             return d
-        case <-quit:
+        }
+        <-quit => {
             return None
+        }
     }
 }
 
 // Hands a connection to accept once its handshake is done; one that
 // fails first is dropped, and the listener's end closes it.
-fn hand_over(conn: own Conn, ready: own chan (), gone: own chan (), accepted: own chan Conn, quit: own chan ()) {
+fn hand_over(conn: Conn, ready: chan (), gone: chan (), accepted: chan Conn, quit: chan ()) {
     select {
-        case <-ready:
-            { }
-        case <-quit:
+        <-ready => {}
+        <-quit => {
             conn.close(0, "")
             return
+        }
     }
     if conn.closure() != None { return }
     select {
-        case accepted <- conn.copy():
-            { }
-        case <-quit:
+        accepted <- conn.copy() => {}
+        <-quit => {
             conn.close(0, "")
             return
+        }
     }
     select {
-        case <-quit:
+        <-quit => {
             conn.close(0, "")
-        case <-gone:
-            { }
+        }
+        <-gone => {}
     }
 }

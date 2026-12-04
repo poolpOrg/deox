@@ -3,6 +3,7 @@
 // File locks, which WASI does not have.
 
 import "strings"
+import "task"
 
 @test fn locks_exclude_and_wait() -> Result[(), io.Error] {
     let root = scratch("lock")?
@@ -22,11 +23,12 @@ import "strings"
     let released = chan bool(1)
     let holder = a
     let done = released.copy()
-    spawn fn() {
+    let g = task.group()
+    g.start(fn() {
         pause_ns(30000000)
         done <- true
         discard holder.unlock()
-    }
+    })
     b.lock()?
     assert((<-released) or false, "lock returned only after the holder let go")
     b.unlock()?

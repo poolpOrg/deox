@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ import (
 // helpers of 128-bit division.
 var coreUndefined = map[string]bool{
 	// The hooks.
-	"dx_malloc": true, "dx_calloc": true, "dx_realloc": true, "dx_free": true, "dx_panic_cstr": true, "dx_current_roots": true, "dx_rt_wipe": true, "dx_cpu_probe": true,
+	"dx_malloc": true, "dx_calloc": true, "dx_realloc": true, "dx_free": true, "dx_panic_cstr": true, "dx_current_roots": true, "dx_rt_wipe": true, "dx_cpu_probe": true, "dx_scrub_floor": true, "dx_scrub_slot": true,
 	// The compiler's.
 	"memcpy": true, "memmove": true, "memset": true, "memcmp": true, "memchr": true, "strlen": true,
 	"__udivti3": true, "__umodti3": true, "__divti3": true, "__modti3": true,
@@ -107,6 +108,15 @@ func TestCoreIsFreestanding(t *testing.T) {
 					continue
 				}
 				sym := f[len(f)-1]
+				// A Mach-O object, the host's on macOS, names every C
+				// symbol with a leading underscore, and Apple's clang
+				// lowers a memset of zeros to bzero.
+				if runtime.GOOS == "darwin" && b.target == "" {
+					sym = strings.TrimPrefix(sym, "_")
+					if sym == "bzero" {
+						continue
+					}
+				}
 				if !coreUndefined[sym] {
 					extra = append(extra, sym)
 				}
@@ -160,6 +170,8 @@ void dx_free(void *p) {
 }
 void dx_rt_wipe(void *p, dx_size n) { memset(p, 0, n); }
 uint64_t dx_cpu_probe(void) { return 0; }
+uintptr_t dx_scrub_floor(uintptr_t sp) { (void)sp; return 0; }
+uintptr_t *dx_scrub_slot(void) { static uintptr_t low; return &low; }
 void dx_panic_cstr(const char *msg) { fprintf(stderr, "%s\n", msg); exit(2); }
 dx_roots *dx_current_roots(void) { static dx_roots r; return &r; }
 

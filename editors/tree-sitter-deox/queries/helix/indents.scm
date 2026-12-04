@@ -20,8 +20,6 @@
   (type_arguments)
   (type_parameters)
   (struct_pattern)
-  (select_case)
-  (default_case)
 ] @indent
 
 [
@@ -30,9 +28,3 @@
   ")"
 ] @outdent
 
-; A case label stands at the level of its select.
-(select_case
-  "case" @outdent)
-
-(default_case
-  "default" @outdent)

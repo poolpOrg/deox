@@ -107,14 +107,15 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	}
 }
 
-const tsanQuietProgram = `import "time"
+const tsanQuietProgram = `import "task"
+import "time"
 
-fn relay(from: own chan int, to: own chan int) {
+fn relay(from: chan int, to: chan int) {
     for v in from { to <- v + 1 }
     close(to)
 }
 
-fn worker(id: int, n: int, out: own chan int) {
+fn worker(id: int, n: int, out: chan int) {
     let mut sum = 0
     for i in 0..n { sum += i * id }
     if id % 7 == 0 { time.sleep(time.millisecond) }
@@ -124,23 +125,29 @@ fn worker(id: int, n: int, out: own chan int) {
 fn main() {
     let first = chan int()
     let mut last = first.copy()
+    let g = task.group()
     for _ in 0..20 {
         let next = chan int()
-        spawn relay(last, next.copy())
+        let (from, to) = (last.copy(), next.copy())
+        g.start(fn() { relay(from, to) })
         last = next
     }
-    spawn fn() {
+    let feed = first.copy()
+    g.start(fn() {
         for i in 0..200 {
-            first <- i
+            feed <- i
             if i % 50 == 0 { time.sleep(time.millisecond) }
         }
-        close(first)
-    }
+        close(feed)
+    })
     let mut relayed = 0
     for v in last { relayed += v }
     let tasks = 200
     let out = chan int(4)
-    for i in 0..tasks { spawn worker(i, 1000, out.copy()) }
+    for i in 0..tasks {
+        let to = out.copy()
+        g.start(fn() { worker(i, 1000, to) })
+    }
     let mut total = 0
     for _ in 0..tasks { total += <-out or 0 }
     print(f"{relayed} {total}")
@@ -149,6 +156,7 @@ fn main() {
 
 const tsanRacyProgram = `import "atomic"
 import "ffi"
+import "task"
 
 extern "c" fn calloc(n: ffi.c_size_t, size: ffi.c_size_t) -> *mut i64
 extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
@@ -159,7 +167,7 @@ extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
 // first waits at the gate in C, whose proc the monitor gives to
 // another thread, where the second runs; the gate is relaxed, which
 // orders nothing, so the writes stay a race to the sanitizer.
-fn bump(p: *mut i64, gate: *mut i64, done: own chan ()) {
+fn bump(p: *mut i64, gate: *mut i64, done: chan ()) {
     unsafe {
         discard atomic.fetch_add(gate, 1, atomic.Order.Relaxed)
         while atomic.load(gate, atomic.Order.Relaxed) < 2 { discard usleep(200 as ffi.c_uint) }
@@ -178,8 +186,10 @@ fn main() {
     let p = cell()
     let gate = cell()
     let done = chan ()(2)
-    spawn bump(p, gate, done.copy())
-    spawn bump(p, gate, done.copy())
+    let g = task.group()
+    let (d1, d2) = (done.copy(), done.copy())
+    g.start(fn() { bump(p, gate, d1) })
+    g.start(fn() { bump(p, gate, d2) })
     discard <-done
     discard <-done
     print("done")
@@ -187,10 +197,11 @@ fn main() {
 `
 
 const tsanHandoffProgram = `import "ffi"
+import "task"
 
 extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
 
-fn caller(n: int, done: own chan int) {
+fn caller(n: int, done: chan int) {
     let mut calls = 0
     for _ in 0..n {
         unsafe { discard usleep(500 as ffi.c_uint) }
@@ -201,7 +212,11 @@ fn caller(n: int, done: own chan int) {
 
 fn main() {
     let done = chan int(16)
-    for _ in 0..16 { spawn caller(300, done.copy()) }
+    let g = task.group()
+    for _ in 0..16 {
+        let d = done.copy()
+        g.start(fn() { caller(300, d) })
+    }
     let mut calls = 0
     for _ in 0..16 { calls += <-done or 0 }
     print(f"{calls}")

@@ -16,10 +16,12 @@
 //   let sealed = c.seal(nonce, plaintext, header)?
 //
 // `seal` returns the ciphertext followed by a 16-byte tag. `open`
-// checks the tag before it decrypts anything, and returns either the
-// plaintext or an error: when the key, the nonce, the ciphertext, the
-// tag or the associated data is not what `seal` had, the error is
-// `Authentication` and no plaintext is returned. The errors are those
+// returns either the plaintext or an error: when the key, the nonce,
+// the ciphertext, the tag or the associated data is not what `seal`
+// had, the error is `Authentication` and no plaintext is returned. On
+// the processor's instructions it decrypts as it hashes, in one pass,
+// into a result that it drops when the tag is wrong; elsewhere it
+// checks the tag before it decrypts anything. The errors are those
 // of the `aead` package, and `algorithm()` and `algorithm128()` give
 // the cipher as a value of its common shape.
 //
@@ -61,6 +63,7 @@ import "crypto/aead"
 import "crypto/aes"
 import "crypto/hmac"
 import "crypto/internal/aesgcm_hw"
+import "internal/ct"
 
 /// The size of a key in bytes for AES-256-GCM; `seal` and `new` also
 /// take keys of 16 and 24 bytes, for AES-128 and AES-192.
@@ -305,12 +308,29 @@ pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result
     if plaintext.len() as u64 > max_plaintext { return Err(aead.Error.TooLong) }
     // The mask of the tag is the first counter block encrypted, and
     // the ciphertext the data under CTR from the block after it, written
-    // straight into the result, which the tag then ends: the message is
-    // read once and copied nowhere. Where the CPU has the 512-bit
-    // instructions, CTR and GHASH run in one loop over the whole groups
-    // of sixteen blocks (std/crypto/internal/aesgcm_hw), and the rest
-    // goes through ctr32 and absorb.
+    // into the result, which the tag then ends: the message is read once
+    // and copied nowhere. On the instructions CTR and GHASH run in one
+    // loop (std/crypto/internal/aesgcm_hw), below; without them, the
+    // portable code after it.
     let (high, low) = c.first_block(nonce)
+    let n = plaintext.len()
+    if let Some(k) = c.keys {
+        if clmul_hw() {
+            // On the instructions: the whole groups through the widest
+            // stitched kernel, then the rest, the lengths and the tag
+            // through the four-block one, all appended to the result,
+            // which is allocated once, at its size.
+            let mut out = strbuf()
+            out.reserve(n + overhead)
+            let mut y: [2]u64 = [0, 0]
+            c.absorb(&y, aad)
+            let mut done: size = 0
+            if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, plaintext, &out) }
+            if aesgcm_hw.gcm(k, c.hp, high, low, &y, plaintext, done, &out, true, aad.len() as u64 << 3, n as u64 << 3) {
+                return Ok(out.into_string())
+            }
+        }
+    }
     if plaintext.len() < 256 {
         // Under a group: one pass of CTR from the first counter block
         // gives the mask of the tag and then the ciphertext, which is
@@ -320,8 +340,7 @@ pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result
         return Ok(ciphertext + c.tag(stream[..16], ciphertext, aad))
     }
     let mask = convert(c.block.encrypt_block(block_bytes(high, low)))?
-    let next = (low & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(low), 1) as u64
-    let n = plaintext.len()
+    let next = next_block(low)
     let mut out = strbuf()
     out.reserve(n + overhead)
     let mut y: [2]u64 = [0, 0]
@@ -350,13 +369,40 @@ pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[st
     let n = sealed.len() - overhead
     if n as u64 > max_plaintext { return Err(aead.Error.TooLong) }
     let ciphertext = sealed[..n]
-    // The tag is checked first, over the ciphertext: nothing is
-    // decrypted unless the message is authentic.
     let (high, low) = c.first_block(nonce)
+    if let Some(k) = c.keys {
+        if clmul_hw() {
+            // On the instructions, one pass as seal's: the ciphertext is
+            // hashed and decrypted at once into a result allocated at
+            // its size, which is returned only if the tag is right, and
+            // dropped if not.
+            let mut out = strbuf()
+            out.reserve(n)
+            let mut y: [2]u64 = [0, 0]
+            c.absorb(&y, aad)
+            let mut done: size = 0
+            if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y, ciphertext, &out) }
+            if aesgcm_hw.gcm(k, c.hp, high, low, &y, ciphertext, done, &out, false, aad.len() as u64 << 3, n as u64 << 3) {
+                // Both words compared at once, with no branch before
+                // the answer, which is public: the time does not depend
+                // on where the tags differ.
+                let t = sealed[n..]
+                if !ct.defined(((y[1] ^ word(t, 0)) | (y[0] ^ word(t, 8))) == 0) { return Err(aead.Error.Authentication) }
+                return Ok(out.into_string())
+            }
+        }
+    }
+    // Elsewhere the tag is checked first, over the ciphertext, and
+    // nothing is decrypted unless the message is authentic.
     let mask = c.ctr32(high, low, zero_block)?
     if !hmac.equal(c.tag(mask, ciphertext, aad), sealed[n..]) { return Err(aead.Error.Authentication) }
-    let next = (low & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(low), 1) as u64
-    return c.ctr32(high, next, ciphertext)
+    return c.ctr32(high, next_block(low), ciphertext)
+}
+
+// The counter block after the one whose low word is low: only its low
+// 32 bits move, and they wrap.
+fn next_block(low: u64) -> u64 {
+    return (low & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(low), 1) as u64
 }
 
 /// `seal` under a key of 16, 24 or 32 bytes, for a single message; for
