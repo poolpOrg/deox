@@ -922,9 +922,10 @@ After #72, #456 carries three more steps:
    in the AVX2 kernels; and the signatures and shared secrets of eight
    seeds hash alike on amd64 and on arm64 under qemu's user emulation
    (`-cpu max` and `cortex-a57`), whose object multiplies with UMULL
-   and `mul .4s`. ML-DSA-65 signs in 447 µs under gcc, from 722, and
-   ML-KEM-768 decapsulates in 17 µs, from 32 (bench/RESULTS.md, "ML-DSA
-   and ML-KEM: the NTTs on lanes").
+   and `mul .4s`. ML-DSA-65 signs in 451 µs under gcc, from 661, and
+   ML-KEM-768 decapsulates in 17.5 µs, from 31.4, every operation of
+   both now ahead of OpenSSL's (bench/RESULTS.md, "ML-DSA and ML-KEM:
+   the NTTs on lanes").
 
 ## Open questions
 
