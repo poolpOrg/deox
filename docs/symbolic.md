@@ -384,6 +384,24 @@ prints its version, in a scratchpad venv.
    Test: `TestJupyter`'s client runs a cell that differentiates, and
    its `execute_result` holds the LaTeX beside the text; the REPL test
    shows the text.
+
+   *Done* for `Expr`. Nothing changed in the REPL or the kernel:
+   `Expr` has `mime_bundle()`, a map with one entry, `text/latex`, its
+   `latex()` between `$$`. The REPL and the kernel already call that
+   method on a shown value, as they do for a `std/plot` chart, so `deox
+   repl -json` carries the LaTeX as `"data"` beside the text, and the
+   kernel's `execute_result` holds it beside `text/plain`. `Series`
+   gets the same method with step 3, which brings it.
+
+   The tests:
+   - `a_notebook_shows_latex` in std/math/sym checks the bundle.
+   - `TestJSONSymbolic` in internal/repl shows a `let` of a symbol and
+     the expression x * x + sin(x), each with its `text/latex`.
+   - editors/jupyter/test_client.py runs a cell through
+     `jupyter_client` whose `execute_result` is
+     `$$x^{2} + \sin{\left(x \right)}$$` beside
+     `sym.Expr = x**2 + sin(x)`. That runs in CI's driver job, under
+     `TestJupyter`.
 5. **The site.** The maths sections of htdocs/for-you.html and
    htdocs/personas.html: "Not yet: a computer algebra system or
    symbolic maths" becomes what is in, and what is still out.
