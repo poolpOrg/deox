@@ -46,19 +46,23 @@ static void seed(int op, long prec, int mode) {
 static const char *mode_names[6] = {"HalfEven", "HalfUp", "Down", "Up", "Ceiling", "Floor"};
 static const int mode_rnd[6] = {MPFR_RNDN, -1, MPFR_RNDZ, MPFR_RNDA, MPFR_RNDU, MPFR_RNDD};
 
-static const long precs[] = {1, 2, 3, 24, 53, 64, 65, 113, 128, 200, 256, 1000, 4096};
+static const long precs[] = {1, 2, 3, 24, 53, 64, 65, 113, 128, 200, 256, 1000, 4096, 10000};
 #define NPRECS (sizeof precs / sizeof precs[0])
 static const long ats[] = {1, 2, 24, 53, 64, 113, 300};
 #define NATS (sizeof ats / sizeof ats[0])
 
-enum { ADD, SUB, MUL, DIV, SQRT, FMA, POW, AT, FROM_F64, TO_F64, TO_INT, PARSE, PARSE_HEX, SCI, FIXED, NOPS };
-static const char *op_names[NOPS] = {"add", "sub", "mul", "div", "sqrt", "fma", "pow", "at", "from_f64", "to_f64", "to_bigint", "parse", "parse_hex", "format_sci", "format_fixed"};
+enum { ADD, SUB, MUL, DIV, SQRT, FMA, POW, AT, FROM_F64, TO_F64, TO_INT, PARSE, PARSE_HEX, SCI, FIXED,
+       EXP, LOG, POWER, SIN, COS, TAN, ATAN, PI, E, LN2, NOPS };
+static const char *op_names[NOPS] = {"add", "sub", "mul", "div", "sqrt", "fma", "pow", "at", "from_f64", "to_f64", "to_bigint", "parse", "parse_hex", "format_sci", "format_fixed",
+                                     "exp", "log", "power", "sin", "cos", "tan", "atan", "pi", "e", "ln2"};
 
-/* How many cases a block has: fewer at the large precisions. */
-static int cases(long prec) {
-	if (prec >= 4096) return 30;
-	if (prec >= 1000) return 60;
-	return 150;
+/* How many cases a block has: fewer at the large precisions and for
+ * the functions, one for a constant. */
+static int cases(int op, long prec) {
+	if (op >= PI) return 1;
+	int n = prec >= 4096 ? 30 : prec >= 1000 ? 60 : 150;
+	if (op >= EXP) n /= 3;
+	return n;
 }
 
 /* A drawn operand of precision prec: one case in sixteen a zero, an
@@ -137,6 +141,25 @@ static void put(const char *s) {
 	outlen += n;
 	out[outlen] = 0;
 	if (verbose) printf("%s\n", s);
+}
+
+/* The constants with an argument, for mpfr_round_nearest_away. */
+static int const_e(mpfr_ptr r, int unused, mpfr_rnd_t rnd) {
+	(void)unused;
+	mpfr_t one;
+	mpfr_init2(one, 2);
+	mpfr_set_ui(one, 1, MPFR_RNDN);
+	int t = mpfr_exp(r, one, rnd);
+	mpfr_clear(one);
+	return t;
+}
+static int const_pi(mpfr_ptr r, int unused, mpfr_rnd_t rnd) {
+	(void)unused;
+	return mpfr_const_pi(r, rnd);
+}
+static int const_ln2(mpfr_ptr r, int unused, mpfr_rnd_t rnd) {
+	(void)unused;
+	return mpfr_const_log2(r, rnd);
 }
 
 /* A float as the test writes it: nan, inf, -inf, 0, -0, or the
@@ -316,6 +339,61 @@ static void one(int op, long prec, int mode) {
 		put_float(r, t);
 		break;
 	}
+	case EXP: case LOG: case ATAN: case SIN: case COS: case TAN:
+		draw(a, prec);
+		/* Above 2^1100 a reduction by pi/2 asks for that many bits of
+		 * pi: such an argument is drawn again below it. */
+		if ((op == SIN || op == COS || op == TAN) && mpfr_regular_p(a) && mpfr_get_exp(a) > 1100)
+			mpfr_set_exp(a, (mpfr_exp_t)(next() % 2001) - 1000);
+		switch (op) {
+		case EXP: t = away ? mpfr_round_nearest_away(mpfr_exp, r, a) : mpfr_exp(r, a, rnd); break;
+		case LOG: t = away ? mpfr_round_nearest_away(mpfr_log, r, a) : mpfr_log(r, a, rnd); break;
+		case ATAN: t = away ? mpfr_round_nearest_away(mpfr_atan, r, a) : mpfr_atan(r, a, rnd); break;
+		case SIN: t = away ? mpfr_round_nearest_away(mpfr_sin, r, a) : mpfr_sin(r, a, rnd); break;
+		case COS: t = away ? mpfr_round_nearest_away(mpfr_cos, r, a) : mpfr_cos(r, a, rnd); break;
+		default: t = away ? mpfr_round_nearest_away(mpfr_tan, r, a) : mpfr_tan(r, a, rnd); break;
+		}
+		put_float(r, t);
+		mpfr_clear(a);
+		break;
+	case POWER: {
+		/* x and y drawn, or y a small integer, or x a fourth power and
+		 * y a quarter, or y a half-integer: the last two hold exact
+		 * powers. */
+		uint64_t k = next() % 4;
+		if (k == 2) {
+			mpfr_init2(a, prec);
+			unsigned long c = 1 + next() % 30;
+			mpfr_set_ui(a, c * c * c * c, MPFR_RNDN);
+			mpfr_mul_2si(a, a, 4 * ((long)(next() % 11) - 5), MPFR_RNDN);
+		} else {
+			draw(a, prec);
+		}
+		if (k == 0) {
+			draw(b, prec);
+		} else {
+			mpfr_init2(b, prec);
+			if (k == 1) {
+				mpfr_set_si(b, (long)(next() % 41) - 20, MPFR_RNDN);
+			} else if (k == 2) {
+				mpfr_set_si(b, (long)(next() % 17) - 8, MPFR_RNDN);
+				mpfr_div_2ui(b, b, 2, MPFR_RNDN);
+			} else {
+				mpfr_set_si(b, 2 * (long)(next() % 20) + 1, MPFR_RNDN);
+				mpfr_div_2ui(b, b, 1, MPFR_RNDN);
+			}
+		}
+		t = away ? mpfr_round_nearest_away(mpfr_pow, r, a, b) : mpfr_pow(r, a, b, rnd);
+		put_float(r, t);
+		mpfr_clears(a, b, NULL);
+		break;
+	}
+	case PI: case E: case LN2: {
+		int (*f)(mpfr_ptr, int, mpfr_rnd_t) = op == PI ? const_pi : op == E ? const_e : const_ln2;
+		t = away ? mpfr_round_nearest_away(f, r, 0) : f(r, 0, rnd);
+		put_float(r, t);
+		break;
+	}
 	case SCI: case FIXED: {
 		draw(a, prec);
 		if (op == FIXED && mpfr_regular_p(a)) mpfr_set_exp(a, (mpfr_exp_t)(next() % 91) - 30);
@@ -337,7 +415,8 @@ static void one(int op, long prec, int mode) {
 
 /* Whether op is written in mode: MPFR has no nearest-away for a
  * double, nor for its formatted output. */
-static int has(int op, int mode) {
+static int has(int op, long prec, int mode) {
+	if (prec > 4096 && op < PI) return 0;
 	return !(mode == 1 && (op == TO_F64 || op == SCI || op == FIXED));
 }
 
@@ -357,7 +436,7 @@ int main(int argc, char **argv) {
 			return 2;
 		}
 		seed(op, prec, mode);
-		for (int i = 0; i < cases(prec); i++) one(op, prec, mode);
+		for (int i = 0; i < cases(op, prec); i++) one(op, prec, mode);
 		return 0;
 	}
 	printf("# Written by scripts/mpfr_vectors.c with MPFR %s and GMP %s; do not edit.\n", mpfr_get_version(), gmp_version);
@@ -365,13 +444,13 @@ int main(int argc, char **argv) {
 	for (int op = 0; op < NOPS; op++) {
 		for (size_t p = 0; p < NPRECS; p++) {
 			for (int mode = 0; mode < 6; mode++) {
-				if (!has(op, mode)) continue;
 				long prec = precs[p];
+				if (!has(op, prec, mode)) continue;
 				seed(op, prec, mode);
 				outlen = 0;
 				if (out) out[0] = 0;
-				for (int i = 0; i < cases(prec); i++) one(op, prec, mode);
-				printf("%s %ld %s %d %016llx\n", op_names[op], prec, mode_names[mode], cases(prec),
+				for (int i = 0; i < cases(op, prec); i++) one(op, prec, mode);
+				printf("%s %ld %s %d %016llx\n", op_names[op], prec, mode_names[mode], cases(op, prec),
 				       (unsigned long long)fnv64(out ? out : "", outlen));
 			}
 		}
