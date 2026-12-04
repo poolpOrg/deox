@@ -161,6 +161,19 @@ static bool dx_scope_cancel_locked(dx_scope *s, int reason) {
 
 dx_scope *dx_scope_new(dx_size stop_elem) { return dx_scope_child(dx_task_scope(), stop_elem); }
 
+/* Whether the current task runs in s or in a scope below it: a task
+ * group's last handle dropped by one of its own tasks must not wait
+ * for itself. */
+bool dx_scope_holds_current(dx_scope *s) {
+	bool in = false;
+	for (dx_scope *x = dx_task_scope(); x != NULL; x = x->parent)
+		if (x == s) {
+			in = true;
+			break;
+		}
+	return in;
+}
+
 dx_scope *dx_scope_child(dx_scope *p, dx_size stop_elem) {
 	dx_scope *s = calloc(1, sizeof *s);
 	if (s == NULL) dx_panic_cstr("out of memory");
@@ -305,6 +318,104 @@ static void dx_wasm_sleep(int64_t ns) {
 	t->next = *p;
 	*p = t;
 	dx_wasm_park();
+}
+
+/* A channel timer (time.after, Timer, Ticker): no task, a unit sent on
+ * ch when it fires, and again every period when that is not 0. The
+ * timers wait in deadline order, beside the sleepers; one is counted
+ * once while it waits and once for its owner. */
+typedef struct dx_wasm_ctimer {
+	int64_t wake, period;
+	dx_chan *ch;
+	dx_scope *scope; /* a deadline: cancelled with DeadlineExceeded, no channel */
+	int refs;
+	bool waiting, stopped;
+	struct dx_wasm_ctimer *next;
+} dx_wasm_ctimer;
+
+static dx_wasm_ctimer *dx_wasm_ctimers;
+
+static void dx_wasm_ctimer_put(dx_wasm_ctimer *t) {
+	dx_wasm_ctimer **p = &dx_wasm_ctimers;
+	while (*p && (*p)->wake <= t->wake) p = &(*p)->next;
+	t->next = *p;
+	*p = t;
+	t->waiting = true;
+}
+
+static void dx_wasm_ctimer_unref(dx_wasm_ctimer *t) {
+	if (--t->refs > 0) return;
+	if (t->ch != NULL) dx_chan_drop(t->ch);
+	if (t->scope != NULL) dx_scope_drop(t->scope);
+	free(t);
+}
+
+/* A context's or a scope's deadline: cancels s at the Unix time at_ns,
+ * with no task. */
+void dx_scope_expire_at(dx_scope *s, int64_t at_ns) {
+	dx_wasm_ctimer *t = calloc(1, sizeof *t);
+	if (t == NULL) dx_panic_cstr("out of memory");
+	t->scope = dx_scope_copy(s);
+	t->refs = 1;
+	int64_t left = at_ns - dx_unix_ns();
+	t->wake = dx_now_ns() + (left > 0 ? left : 0);
+	dx_wasm_ctimer_put(t);
+}
+
+void *dx_timer_chan_start(int64_t ns, int64_t period, dx_chan *ch, bool owned) {
+	dx_wasm_ctimer *t = calloc(1, sizeof *t);
+	if (t == NULL) dx_panic_cstr("out of memory");
+	t->ch = dx_chan_copy(ch);
+	t->period = period;
+	t->refs = owned ? 2 : 1;
+	t->wake = dx_now_ns() + (ns > 0 ? ns : 0);
+	dx_wasm_ctimer_put(t);
+	return t;
+}
+
+void dx_timer_chan_stop(void *p, bool release) {
+	dx_wasm_ctimer *t = p;
+	t->stopped = true;
+	if (t->waiting) {
+		dx_wasm_ctimer **q = &dx_wasm_ctimers;
+		while (*q != t) q = &(*q)->next;
+		*q = t->next;
+		t->waiting = false;
+		dx_wasm_ctimer_unref(t);
+	}
+	if (release) dx_wasm_ctimer_unref(t);
+}
+
+/* Fires every channel timer whose time has come. */
+static void dx_wasm_fire_ctimers(int64_t now) {
+	while (dx_wasm_ctimers && dx_wasm_ctimers->wake <= now) {
+		dx_wasm_ctimer *t = dx_wasm_ctimers;
+		dx_wasm_ctimers = t->next;
+		t->waiting = false;
+		if (t->scope != NULL) {
+			(void)dx_scope_cancel(t->scope, 2);
+			dx_wasm_ctimer_unref(t);
+			continue;
+		}
+		char unit[16] = { 0 };
+		(void)dx_chan_try_send(t->ch, unit);
+		if (t->period > 0 && !t->stopped) {
+			t->wake += t->period;
+			if (t->wake <= now) t->wake = now + t->period;
+			dx_wasm_ctimer_put(t);
+		} else {
+			dx_wasm_ctimer_unref(t);
+		}
+	}
+}
+
+/* The first deadline of a sleeper or a channel timer, or 0 for none. */
+static int64_t dx_wasm_next_wake(void) {
+	int64_t a = dx_wasm_sleepers ? dx_wasm_sleepers->wake : 0;
+	int64_t b = dx_wasm_ctimers ? dx_wasm_ctimers->wake : 0;
+	if (a == 0) return b;
+	if (b == 0 || a < b) return a;
+	return b;
 }
 
 /* A task in a scope sleeps until its scope's stop, as time.sleep_or. */
@@ -814,15 +925,16 @@ static int dx_wasm_on_page;
 static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 	uintptr_t sp = dx_wasm_get_sp();
 	for (;;) {
-		int64_t now = dx_wasm_sleepers ? dx_now_ns() : 0;
+		int64_t now = dx_wasm_sleepers || dx_wasm_ctimers ? dx_now_ns() : 0;
 		while (dx_wasm_sleepers && dx_wasm_sleepers->wake <= now) {
 			dx_task *s = dx_wasm_sleepers;
 			dx_wasm_sleepers = s->next;
 			dx_ready(s);
 		}
+		dx_wasm_fire_ctimers(now);
 		dx_task *t = dx_wasm_runq;
 		if (t == NULL) {
-			if (dx_wasm_sleepers == NULL) {
+			if (dx_wasm_sleepers == NULL && dx_wasm_ctimers == NULL) {
 				if (dx_wasm_in_page && dx_wasm_on_page > 0) return DX_WASM_PAGE;
 				/* Every task waits on another, and nothing from outside
 				 * can come: WebAssembly here has no I/O to wait for. */
@@ -835,10 +947,10 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 			}
 #ifdef DX_SIM
 			/* The virtual clock moves to the first sleeper, at once. */
-			dx_wsim.now = dx_wasm_sleepers->wake;
+			dx_wsim.now = dx_wasm_next_wake();
 			continue;
 #endif
-			int64_t d = dx_wasm_sleepers->wake - now;
+			int64_t d = dx_wasm_next_wake() - now;
 			if (dx_wasm_in_page) return d;
 			struct timespec ts;
 			ts.tv_sec = (time_t)(d / 1000000000);

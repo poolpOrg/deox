@@ -16,6 +16,7 @@ import "crypto/rand"
 import "crypto/sha256"
 import "strings"
 import "sync"
+import "task"
 import "net/websocket"
 
 fn echo(conn: own websocket.Conn) {
@@ -100,7 +101,7 @@ fn fetch(cc: http2.ClientConn, target: string) -> Result[http.Response, Error] {
     return Ok(cc.send(http.client().outgoing(http.request("GET", target, "")?)?, chan ()())?)
 }
 
-fn many(cc: own http2.ClientConn, target: own string, want: own string, bad: own sync.AtomicInt, wg: own sync.WaitGroup) {
+fn many(cc: http2.ClientConn, target: string, want: string, bad: sync.AtomicInt, wg: sync.WaitGroup) {
     for _ in 0..5 {
         match fetch(cc, target) {
             Ok(resp) => {
@@ -124,12 +125,19 @@ fn h2(addr: string) -> Result[(), Error] {
     let wg = sync.wait_group()
     let bad = sync.atomic(0)
     wg.add(8)
-    for i in 0..8 {
-        let name = if i % 2 == 0 { "/big.bin" } else { "/small.txt" }
-        let want = if i % 2 == 0 { sha256.hex_sum(big.body) } else { sha256.hex_sum(small.body) }
-        spawn many(cc.copy(), base + name, want, bad.copy(), wg.copy())
+    with s = task.scope() {
+        for i in 0..8 {
+            let name = if i % 2 == 0 { "/big.bin" } else { "/small.txt" }
+            let target = base + name
+            let want = if i % 2 == 0 { sha256.hex_sum(big.body) } else { sha256.hex_sum(small.body) }
+            s.start(fn() {
+                many(cc, target, want, bad, wg)
+                return Ok
+            })
+        }
+        wg.wait()
+        s.wait()?
     }
-    wg.wait()
     check("40 requests from 8 tasks on one connection", bad.load() == 0)
     cc.close()
     return Ok(())

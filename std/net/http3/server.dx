@@ -7,6 +7,7 @@ import "net/http"
 import "net/quic"
 import "net/url"
 import "strings"
+import "task"
 
 /// How a server reads its clients.
 pub struct Server {
@@ -26,17 +27,29 @@ pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: ow
 }
 
 /// serve with this server's limits.
+/// The connections are tasks of a group (std/task) serve owns: when
+/// accept fails, serve waits for the connections in progress to end
+/// before it returns, and cancelling the scope serve is called in
+/// cancels them.
 pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> Result[(), Error] {
+    let conns = task.group()
     loop {
         match l.accept() {
-            Ok(c)  => { spawn conn_task(cfg.limits.copy(), c, h.copy()) }
-            Err(e) => return Err(Error.Quic(err: e))
+            Ok(c)  => {
+                let lim = cfg.limits.copy()
+                let mine = h.copy()
+                conns.start(fn() {
+                    serve_conn_with(lim.copy(), c.copy(), mine.copy())
+                })
+            }
+            Err(e) => {
+                // serve returns once the connections in progress have
+                // ended.
+                conns.wait()
+                return Err(Error.Quic(err: e))
+            }
         }
     }
-}
-
-fn conn_task[H: http.Handler + shareable + copyable](lim: own Limits, c: own quic.Conn, h: own H) {
-    serve_conn_with(lim, c, h)
 }
 
 /// Serves one connection, whose handshake agreed on h3, until it ends.
@@ -50,9 +63,21 @@ fn serve_conn_with[H: http.Handler + shareable + copyable](lim: own Limits, c: o
         Ok(_)  => { }
         Err(_) => return
     }
+    // The requests' tasks: cancelled and waited for once the
+    // connection accepts no more streams.
+    let reqs = task.group()
     loop {
         match c.accept_stream() {
-            Ok(s)  => { spawn request_task(s, h.copy(), lim.copy(), c.copy(), p.copy()) }
+            Ok(s)  => {
+                // The task's closure cannot move what it captured out,
+                // so the stream is handed over in a slot it is taken from.
+                let mut slot = Some(s)
+                let mine = h.copy()
+                let limits = lim.copy()
+                let conn = c.copy()
+                let peer = p.copy()
+                reqs.start(fn() { request_task(&slot, mine, limits, conn, peer) })
+            }
             Err(_) => return
         }
     }
@@ -65,8 +90,9 @@ fn plain(status: int) -> http.Response {
 
 // One request stream: its message read, the handler called, its
 // response written.
-fn request_task[H: http.Handler](s: own quic.Stream, h: own H, lim: own Limits, c: own quic.Conn, p: own Peer) {
-    let mut f = frames(s)
+// The stream is taken out of slot.
+fn request_task[H: http.Handler](slot: mut Option[quic.Stream], h: H, lim: Limits, c: quic.Conn, p: Peer) {
+    let mut f = frames(slot.take() or return)
     let largest = if lim.max_field_section > lim.http.max_body { lim.max_field_section } else { lim.http.max_body }
     // The HEADERS frame first; reserved and unknown frames are passed
     // over (§4.1).

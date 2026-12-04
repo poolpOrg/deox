@@ -183,6 +183,10 @@ fn (p: mut Parser) error_expected(what: string) {
         p.error_here(f"{found} is a keyword and cannot be used as a name; pick another")
         return
     }
+    if p.tok.kind == Kind.Period && what == "expression" {
+        p.error_here("a line that begins with . continues the line above it, with nothing between: move the comment above the statement")
+        return
+    }
     let shown = if p.tok.lit.len() > 0 { found + " " + go_quote(p.tok.lit) } else { found.copy() }
     p.error_here(f"expected {what}, found {shown}")
 }
@@ -1259,17 +1263,13 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
         }
         return p.parse_loop(label, label_at, attrs)
     }
-    if k == Kind.Defer || k == Kind.Errdefer {
+    if k == Kind.Onexit || k == Kind.Onerror {
         p.next()
-        return Ok(Stmt.DeferStmt(DeferStmt{ at: pos, on_err: k == Kind.Errdefer, stmt: some_stmt(p.parse_stmt()?) }))
+        return Ok(Stmt.ExitStmt(ExitStmt{ at: pos, on_err: k == Kind.Onerror, stmt: some_stmt(p.parse_stmt()?) }))
     }
     if k == Kind.Discard {
         p.next()
         return Ok(Stmt.DiscardStmt(DiscardStmt{ at: pos, x: some_expr(p.parse_expr()?) }))
-    }
-    if k == Kind.Spawn {
-        p.next()
-        return Ok(Stmt.SpawnStmt(SpawnStmt{ at: pos, call: some_expr(p.parse_expr()?) }))
     }
     if k == Kind.Unsafe {
         p.next()
@@ -1390,11 +1390,9 @@ fn (p: mut Parser) parse_with() -> Result[WithStmt, Bail] {
     return Ok(s)
 }
 
-// Whether the parser is at a select's `default:`.
-fn (p: mut Parser) at_default() -> bool {
-    return p.is_word("default") && p.peek(1).kind == Kind.Colon
-}
-
+// `select { arms }`, whose arms are written as a match's: `<-ch =>`,
+// `pat = <-ch =>`, `ch <- v =>` and `_ =>`, each with a block or one
+// statement, ended by a line break or a comma.
 fn (p: mut Parser) parse_select() -> Result[SelectStmt, Bail] {
     let mut s = SelectStmt.empty()
     s.at = p.expect(Kind.Select)?
@@ -1403,40 +1401,39 @@ fn (p: mut Parser) parse_select() -> Result[SelectStmt, Bail] {
     while !p.is(Kind.Rbrace) && !p.is(Kind.Eof) {
         let mut c = SelectCase.empty()
         c.at = p.tok.pos
-        if p.at_default() {
+        if p.is(Kind.Ident) && p.tok.lit == "_" && p.peek(1).kind == Kind.Fatarrow {
             p.next()
             c.default = true
+        } else if p.is(Kind.Larrow) {
+            p.next()
+            c.recv = some_expr(p.parse_expr()?)
+        } else if p.is(Kind.Ident) && p.peek(1).kind == Kind.Assign {
+            c.bind = some_pat(Pattern.BindPat(BindPat{ at: p.tok.pos, name: p.tok.lit.copy() }))
+            p.next()
+            p.next()
+            discard p.expect(Kind.Larrow)?
+            c.recv = some_expr(p.parse_expr()?)
+        } else if p.is(Kind.Lparen) {
+            c.bind = some_pat(p.parse_pattern()?)
+            discard p.expect(Kind.Assign)?
+            discard p.expect(Kind.Larrow)?
+            c.recv = some_expr(p.parse_expr()?)
         } else {
-            discard p.expect(Kind.Case)?
-            // `v := <-ch`, `<-ch`, `ch <- v`.
-            if p.is(Kind.Larrow) {
-                p.next()
-                c.recv = some_expr(p.parse_expr()?)
-            } else if p.is(Kind.Ident) && p.peek(1).kind == Kind.Define {
-                c.bind = some_pat(Pattern.BindPat(BindPat{ at: p.tok.pos, name: p.tok.lit.copy() }))
-                p.next()
-                p.next()
-                discard p.expect(Kind.Larrow)?
-                c.recv = some_expr(p.parse_expr()?)
-            } else if p.is(Kind.Lparen) {
-                c.bind = some_pat(p.parse_pattern()?)
-                discard p.expect(Kind.Define)?
-                discard p.expect(Kind.Larrow)?
-                c.recv = some_expr(p.parse_expr()?)
-            } else {
-                let ch = p.parse_expr()?
-                let at = p.expect(Kind.Larrow)?
-                c.send = Some(ref SendStmt{ at: at, chan_: some_expr(ch), value: some_expr(p.parse_expr()?) })
-            }
+            let ch = p.parse_expr()?
+            let at = p.expect(Kind.Larrow)?
+            c.send = Some(ref SendStmt{ at: at, chan_: some_expr(ch), value: some_expr(p.parse_expr()?) })
         }
-        discard p.expect(Kind.Colon)?
-        p.skip_newlines()
-        while !p.is(Kind.Case) && !p.at_default() && !p.is(Kind.Rbrace) && !p.is(Kind.Eof) {
+        discard p.expect(Kind.Fatarrow)?
+        if p.is(Kind.Lbrace) {
+            let b = p.parse_block()?
+            for st in b.stmts { c.body.push(st.copy()) }
+            c.end = b.end
+        } else {
             c.body.push(p.parse_stmt()?)
-            p.end_stmt()?
-            p.skip_newlines()
         }
         s.cases.push(c)
+        if !p.got(Kind.Comma) { p.end_stmt()? }
+        p.skip_newlines()
     }
     s.end = p.expect(Kind.Rbrace)?
     return Ok(s)

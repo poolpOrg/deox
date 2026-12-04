@@ -1,7 +1,8 @@
 // Ordinary differential equations: dy/dt = f(t, y) from an initial
 // value, by the classical RK4 with a fixed step, Dormand–Prince 5(4)
-// with an adaptive one, and Radau IIA of order 5 for stiff systems,
-// over f64 slices or over numbers with units (docs/numerics.md).
+// with an adaptive one, Radau IIA of order 5 for stiff systems, and BDF
+// for large stiff ones, with a dense or a sparse Jacobian, over f64
+// slices or over numbers with units (docs/numerics.md).
 //
 //   let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = -2.0 * y[0] }
 //   let sol = ode.solve(f, 0.0, 1.0, [1.0][..])?
@@ -9,10 +10,11 @@
 //
 // The right-hand side writes its derivative into `dy` rather than
 // returning a list, so a step allocates nothing. The adaptive methods
-// follow SciPy's `RK45` and `Radau` (scipy.integrate.solve_ivp): the
+// follow SciPy's `RK45`, `Radau` and `BDF` (scipy.integrate.solve_ivp): the
 // same coefficients, step size control, error norm and first step, so
 // the same tolerances take about the same steps.
 
+import "linalg/sparse"
 import "math"
 
 /// The method of an adaptive solve.
@@ -24,6 +26,10 @@ pub enum Method {
     /// Radau IIA of order 5: implicit, for stiff systems, by a Newton
     /// iteration on the Jacobian of f. SciPy's `Radau`.
     Radau
+    /// The backward differentiation formulas of orders 1 to 5,
+    /// implicit, for large stiff systems: one real matrix to factor,
+    /// dense or sparse (`Options.sparse_jac`). SciPy's `BDF`.
+    Bdf
 }
 
 /// Why a solve stopped before the end of its span.
@@ -43,8 +49,8 @@ pub enum Error {
 /// The error as a sentence.
 pub fn (e: Error) message() -> string {
     match e {
-        Error.StepTooSmall(t, h) => return f"ode: at t = {t}: the step size fell to {h}, below what f64 can step from t; the problem may be stiff: try Method.Radau"
-        Error.TooManySteps(t, n) => return f"ode: at t = {t}: {n} steps taken, Options.max_steps; the problem may be stiff: try Method.Radau"
+        Error.StepTooSmall(t, h) => return f"ode: at t = {t}: the step size fell to {h}, below what f64 can step from t; the problem may be stiff: try Method.Radau, or Method.Bdf for a large system"
+        Error.TooManySteps(t, n) => return f"ode: at t = {t}: {n} steps taken, Options.max_steps; the problem may be stiff: try Method.Radau, or Method.Bdf for a large system"
         Error.NotFinite(t)       => return f"ode: at t = {t}: f wrote a NaN or an infinity"
         Error.BadInput(msg)      => return f"ode: {msg}"
     }
@@ -86,6 +92,11 @@ pub struct Options {
     /// The times to report the states at, in order, in place of each
     /// step's; from the interpolants.
     pub t_eval: List[f64]
+    /// The pattern of the Jacobian, for BDF: its values are ignored. A
+    /// Jacobian the program gives writes the pattern's elements in its
+    /// CSR order; without one, they are found by differences in groups
+    /// of columns that share no row.
+    pub jac_pattern: Option[sparse.Csr[f64]]
 }
 
 /// The default options: Dormand–Prince, rtol 1e-3, atol 1e-6.
@@ -100,7 +111,22 @@ pub fn options() -> Options {
         first_step: 0.0,
         dense: false,
         t_eval: List[f64](),
+        jac_pattern: None,
     }
+}
+
+/// The options with BDF as the method.
+pub fn (o: own Options) bdf() -> Options {
+    let mut p = o
+    p.method = Method.Bdf
+    return p
+}
+
+/// The options with BDF's Jacobian sparse, of pattern's pattern.
+pub fn (o: own Options) sparse_jac(pattern: own sparse.Csr[f64]) -> Options {
+    let mut p = o
+    p.jac_pattern = Some(pattern)
+    return p
 }
 
 /// The options with Radau IIA as the method.
@@ -267,6 +293,30 @@ struct Core {
     vre: List[f64]
     vim: List[f64]
     sc: List[f64]
+    // BDF
+    dd: List[f64]
+    order: size
+    n_eq: size
+    q0: List[f64]
+    yp: List[f64]
+    psi: List[f64]
+    dvec: List[f64]
+    dy: List[f64]
+    fb: List[f64]
+    lu_bad: bool
+    sparse: bool
+    jptr: List[size]
+    jidx: List[size]
+    jval: List[f64]
+    mptr: List[size]
+    midx: List[size]
+    mmap: List[size]
+    cptr: List[size]
+    crow: List[size]
+    cpos: List[size]
+    group: List[size]
+    ngroups: size
+    slu: Option[sparse.Lu]
 }
 
 fn core_new(method: Method, n: size) -> Core {
@@ -289,6 +339,11 @@ fn core_new(method: Method, n: size) -> Core {
         z: List[f64].filled(3 * r, 0.0), w: List[f64].filled(3 * r, 0.0),
         dw: List[f64].filled(3 * r, 0.0), ff: List[f64].filled(3 * r, 0.0),
         vre: List[f64].filled(r, 0.0), vim: List[f64].filled(r, 0.0), sc: List[f64].filled(r, 0.0),
+        dd: List[f64](), order: 0, n_eq: 0, q0: List[f64](), yp: List[f64](), psi: List[f64](),
+        dvec: List[f64](), dy: List[f64](), fb: List[f64](), lu_bad: false, sparse: false,
+        jptr: List[size](), jidx: List[size](), jval: List[f64](), mptr: List[size](), midx: List[size](),
+        mmap: List[size](), cptr: List[size](), crow: List[size](), cpos: List[size](), group: List[size](),
+        ngroups: 0, slu: None,
     }
 }
 
@@ -398,10 +453,13 @@ fn core_start(
     if opts.first_step > 0.0 {
         c.h_abs = opts.first_step
     } else {
-        c.h_abs = first_step(&c, f, if c.method == Method.Dopri5 { 4.0 } else { 3.0 })
+        c.h_abs = first_step(&c, f, method_order(c.method))
     }
     if c.method == Method.Radau {
         radau_start(&c, f, jac, has_jac)
+    }
+    if c.method == Method.Bdf {
+        bdf_start(&c, f, jac, has_jac, opts)?
     }
     return Ok(())
 }
@@ -410,6 +468,25 @@ fn core_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut 
     match c.method {
         Method.Dopri5 => return rk_step(&c, f)
         Method.Radau  => return radau_step(&c, f, jac)
+        Method.Bdf    => return bdf_step(&c, f, jac)
+    }
+}
+
+// The order of a method's error estimate, for the first step.
+fn method_order(m: Method) -> f64 {
+    match m {
+        Method.Dopri5 => return 4.0
+        Method.Radau  => return 3.0
+        Method.Bdf    => return 1.0
+    }
+}
+
+// The degree of a method's interpolant, the q of a piece.
+fn piece_order(m: Method) -> size {
+    match m {
+        Method.Dopri5 => return 4
+        Method.Radau  => return 3
+        Method.Bdf    => return 5
     }
 }
 
@@ -418,7 +495,11 @@ fn keep_piece(c: Core, pieces: mut List[f64]) {
     let n = c.n
     pieces.push(c.t_old)
     pieces.push(c.t - c.t_old)
-    for i in 0..n { pieces.push(c.y_old[i]) }
+    if c.method == Method.Bdf {
+        for i in 0..n { pieces.push(c.q0[i]) }
+    } else {
+        for i in 0..n { pieces.push(c.y_old[i]) }
+    }
     for v in c.q { pieces.push(v) }
 }
 
@@ -429,7 +510,7 @@ fn run(
     let n = y0.len()
     let mut c = core_new(opts.method, n)
     core_start(&c, f, jac, has_jac, t0, t1, y0, opts)?
-    let order: size = if opts.method == Method.Dopri5 { 4 } else { 3 }
+    let order = piece_order(opts.method)
     let keep = opts.dense || opts.t_eval.len() > 0
     let mut pieces = List[f64]()
     let mut ts = List[f64]()
@@ -593,5 +674,5 @@ pub fn (s: Stepper) at(t: f64, out: mut []f64) {
     assert(s.c.stepped, "ode: Stepper.at before a step")
     let mut piece = List[f64]()
     keep_piece(s.c, &piece)
-    piece_eval(piece[..], s.c.n, if s.c.method == Method.Dopri5 { 4 } else { 3 }, t, &out)
+    piece_eval(piece[..], s.c.n, piece_order(s.c.method), t, &out)
 }

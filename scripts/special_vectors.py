@@ -177,11 +177,13 @@ def points_incomplete():
         x = float(a * (1 + R.uniform(-0.9, 2.0) * R.choice([0.01, 0.1, 1.0])))
         emit("gamma_p", [a, x], gp(a, x))
         emit("gamma_q", [a, x], gq(a, x))
+        emit("gamma_p_derivative", [a, x], mp.mpf(x) ** (a - 1) * mp.exp(-mp.mpf(x)) / mp.gamma(a))
     for _ in range(100):
         a = float(logu(1e-2, 1e3))
         x = float(logu(1e-3, 1e4))
         emit("gamma_p", [a, x], gp(a, x))
         emit("gamma_q", [a, x], gq(a, x))
+        emit("gamma_p_derivative", [a, x], mp.mpf(x) ** (a - 1) * mp.exp(-mp.mpf(x)) / mp.gamma(a))
     for _ in range(100):
         a = float(logu(1e-2, 1e3))
         p = float(logu(1e-100, 1.0))
@@ -197,6 +199,7 @@ def points_incomplete():
         if R.random() < 0.3:
             x = R.random()
         emit("beta_inc", [a, b, x], bi(a, b, 0, x))
+        emit("beta_inc_derivative", [a, b, x], mp.mpf(x) ** (a - 1) * (1 - mp.mpf(x)) ** (b - 1) / mp.beta(a, b))
         # 1 − I_x(a, b) as I_(1−x)(b, a): mpmath's integral from x to 1
         # cancels when it is tiny.
         emit("beta_inc_c", [a, b, x], bi(b, a, 0, 1 - mp.mpf(x)))

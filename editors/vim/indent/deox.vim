@@ -3,8 +3,8 @@
 "
 " Indentation by brackets, four spaces a level, as `deox fmt` writes
 " it: a line goes one level deeper than the line that opened the bracket
-" it sits in, a closing bracket lines up with its opener's line, and a
-" select case's body sits one level below its case. A line broken after
+" it sits in, and a closing bracket lines up with its opener's line. A
+" line broken after
 " a binary operator is not recognised; `deox fmt` is the authority.
 if exists("b:did_indent")
   finish
@@ -12,7 +12,7 @@ endif
 let b:did_indent = 1
 
 setlocal indentexpr=GetDeoxIndent(v:lnum)
-setlocal indentkeys=0{,0},0),0],!^F,o,O,0=case,0=default
+setlocal indentkeys=0{,0},0),0],!^F,o,O
 setlocal nosmartindent nocindent autoindent
 
 let b:undo_indent = "setlocal indentexpr< indentkeys< smartindent< cindent< autoindent<"
@@ -54,10 +54,5 @@ function! GetDeoxIndent(lnum) abort
   if line =~# '^\s*[})\]]'
     return base
   endif
-  let level = base + shiftwidth()
-  " In a select, cases sit one level in and their bodies one more.
-  if getline(opener) =~# '\<select\s*{\s*\%(//.*\)\=$' && line !~# '^\s*\%(case\>\|default\s*:\)'
-    return level + shiftwidth()
-  endif
-  return level
+  return base + shiftwidth()
 endfunction

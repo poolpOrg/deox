@@ -1,0 +1,286 @@
+// BDF against SciPy's on the problems testdata/scipy/bdf.py wrote into
+// bdf.txt: Robertson and Van der Pol with their dense Jacobians, and
+// the 1-D Brusselator of 1000 unknowns with its sparse Jacobian given,
+// and with only its pattern, filled by differences in groups of
+// columns. The method is SciPy's line for line, so the steps, the
+// evaluations of f and of the Jacobian and the factorizations are
+// SciPy's exactly, and the states agree to within two tolerances.
+import "linalg/sparse"
+import "math"
+import "strings"
+
+@embed("testdata/scipy/bdf.txt") let bdf_txt: string
+
+let bn: size = 500
+let balpha = 0.02
+
+fn bk() -> f64 {
+    return balpha * ((bn + 1) * (bn + 1)) as f64
+}
+
+// u at 2i, v at 2i + 1; u = 1 and v = 3 past both ends.
+fn bruss(t: f64, y: []f64, dy: mut []f64) {
+    let k = bk()
+    for i in 0..bn {
+        let u = y[2 * i]
+        let v = y[2 * i + 1]
+        let ul = if i > 0 { y[2 * i - 2] } else { 1.0 }
+        let ur = if i + 1 < bn { y[2 * i + 2] } else { 1.0 }
+        let vl = if i > 0 { y[2 * i - 1] } else { 3.0 }
+        let vr = if i + 1 < bn { y[2 * i + 3] } else { 3.0 }
+        dy[2 * i] = 1.0 + u * u * v - 4.0 * u + k * (ul - 2.0 * u + ur)
+        dy[2 * i + 1] = 3.0 * u - u * u * v + k * (vl - 2.0 * v + vr)
+    }
+}
+
+// The pattern: row 2i has columns 2i - 2, 2i, 2i + 1 and 2i + 2, row
+// 2i + 1 columns 2i - 1, 2i, 2i + 1 and 2i + 3, those inside.
+fn bruss_pattern() -> sparse.Csr[f64] {
+    let n = 2 * bn
+    let mut b = sparse.builder[f64](n, n)
+    for i in 0..bn {
+        if i > 0 { b.push(2 * i, 2 * i - 2, 1.0) }
+        b.push(2 * i, 2 * i, 1.0)
+        b.push(2 * i, 2 * i + 1, 1.0)
+        if i + 1 < bn { b.push(2 * i, 2 * i + 2, 1.0) }
+        if i > 0 { b.push(2 * i + 1, 2 * i - 1, 1.0) }
+        b.push(2 * i + 1, 2 * i, 1.0)
+        b.push(2 * i + 1, 2 * i + 1, 1.0)
+        if i + 1 < bn { b.push(2 * i + 1, 2 * i + 3, 1.0) }
+    }
+    return b.to_csr()
+}
+
+// The Jacobian's elements in the pattern's order, row by row.
+fn bruss_jac(t: f64, y: []f64, j: mut []f64) {
+    let k = bk()
+    let mut p: size = 0
+    for i in 0..bn {
+        let u = y[2 * i]
+        let v = y[2 * i + 1]
+        if i > 0 {
+            j[p] = k
+            p += 1
+        }
+        j[p] = 2.0 * u * v - 4.0 - 2.0 * k
+        j[p + 1] = u * u
+        p += 2
+        if i + 1 < bn {
+            j[p] = k
+            p += 1
+        }
+        if i > 0 {
+            j[p] = k
+            p += 1
+        }
+        j[p] = 3.0 - 2.0 * u * v
+        j[p + 1] = -u * u - 2.0 * k
+        p += 2
+        if i + 1 < bn {
+            j[p] = k
+            p += 1
+        }
+    }
+}
+
+fn bruss_y0() -> List[f64] {
+    let mut y = List[f64]()
+    for i in 0..bn {
+        let x = (i + 1) as f64 / (bn + 1) as f64
+        y.push(1.0 + math.sin(2.0 * math.pi * x))
+        y.push(3.0)
+    }
+    return y
+}
+
+fn rob(t: f64, y: []f64, dy: mut []f64) {
+    dy[0] = -0.04 * y[0] + 1e4 * y[1] * y[2]
+    dy[1] = 0.04 * y[0] - 1e4 * y[1] * y[2] - 3e7 * y[1] * y[1]
+    dy[2] = 3e7 * y[1] * y[1]
+}
+
+fn rob_jac(t: f64, y: []f64, j: mut []f64) {
+    j[0] = -0.04
+    j[1] = 1e4 * y[2]
+    j[2] = 1e4 * y[1]
+    j[3] = 0.04
+    j[4] = -1e4 * y[2] - 6e7 * y[1]
+    j[5] = -1e4 * y[1]
+    j[6] = 0.0
+    j[7] = 6e7 * y[1]
+    j[8] = 0.0
+}
+
+fn van(t: f64, y: []f64, dy: mut []f64) {
+    dy[0] = y[1]
+    dy[1] = 1000.0 * (1.0 - y[0] * y[0]) * y[1] - y[0]
+}
+
+fn van_jac(t: f64, y: []f64, j: mut []f64) {
+    j[0] = 0.0
+    j[1] = 1.0
+    j[2] = -2000.0 * y[0] * y[1] - 1.0
+    j[3] = 1000.0 * (1.0 - y[0] * y[0])
+}
+
+struct BdfCase {
+    name: string
+    rtol: f64
+    atol: f64
+    t1: f64
+    n: size
+    every: size
+    steps: int
+    nfev: int
+    njev: int
+    nlu: int
+    last: List[f64]
+    lines: List[List[f64]]
+}
+
+fn bnum(s: string) -> f64 {
+    return strings.parse_float(s) or panic(f"bdf.txt: not a number: {s}")
+}
+
+fn bdf_cases() -> List[BdfCase] {
+    let mut out = List[BdfCase]()
+    let mut c = BdfCase{ name: "", rtol: 0.0, atol: 0.0, t1: 0.0, n: 0, every: 1, steps: 0, nfev: 0, njev: 0, nlu: 0, last: List[f64](), lines: List[List[f64]]() }
+    for line in strings.lines(bdf_txt) {
+        if line.len() == 0 || strings.starts_with(line, "#") { continue }
+        let w = strings.split(line, " ")
+        let mut xs = List[f64]()
+        if w[0] != "case" {
+            for s in w[1..] { xs.push(bnum(s)) }
+        }
+        if w[0] == "case" {
+            c = BdfCase{
+                name: w[1].copy(), rtol: bnum(w[3]), atol: bnum(w[4]), t1: bnum(w[5]), n: bnum(w[6]) as size, every: bnum(w[7]) as size,
+                steps: 0,          nfev: 0,          njev: 0,          nlu: 0,         last: List[f64](),     lines: List[List[f64]](),
+            }
+        } else if w[0] == "steps" {
+            c.steps = xs[0] as int
+        } else if w[0] == "nfev" {
+            c.nfev = xs[0] as int
+        } else if w[0] == "njev" {
+            c.njev = xs[0] as int
+        } else if w[0] == "nlu" {
+            c.nlu = xs[0] as int
+        } else if w[0] == "last" {
+            c.last = xs
+        } else if w[0] == "at" {
+            c.lines.push(xs)
+        } else if w[0] == "end" {
+            out.push(c.copy())
+        }
+    }
+    return out
+}
+
+fn run_bdf(c: BdfCase) -> Result[Solution, Error] {
+    let o = options().bdf().tol(c.rtol, c.atol).dense_output()
+    if c.name == "robertson" { return solve_jac(rob, rob_jac, 0.0, c.t1, [1.0, 0.0, 0.0], o) }
+    if c.name == "vdp" { return solve_jac(van, van_jac, 0.0, c.t1, [2.0, 0.0], o) }
+    let y0 = bruss_y0()
+    if c.name == "bruss_jac" { return solve_jac(bruss, bruss_jac, 0.0, c.t1, y0[..], o.sparse_jac(bruss_pattern())) }
+    if c.name == "bruss_pattern" { return solve(bruss, 0.0, c.t1, y0[..], o.sparse_jac(bruss_pattern())) }
+    panic(f"bdf.txt: no problem {c.name}")
+}
+
+// Within two tolerances of SciPy's value, taken at the state's largest
+// component, as scipy_test.dx's.
+fn bagrees(got: f64, want: f64, state: []f64, c: BdfCase) -> bool {
+    let mut big = 0.0
+    for v in state {
+        if math.abs(v) > big { big = math.abs(v) }
+    }
+    return math.abs(got - want) <= 2.0 * (c.atol + c.rtol * big)
+}
+
+@test fn as_scipy_solves_with_bdf() {
+    let all = bdf_cases()
+    assert(all.len() == 4, f"{all.len()} cases in bdf.txt")
+    for c in all {
+        let what = f"{c.name} BDF rtol {c.rtol}"
+        let sol = run_bdf(c) or panic(f"{what}: the solve failed")
+        let st = sol.stats
+        assert(st.steps == c.steps, f"{what}: {st.steps} steps, SciPy {c.steps}")
+        assert(st.lu == c.nlu, f"{what}: {st.lu} LU, SciPy {c.nlu}")
+        if c.name == "bruss_pattern" {
+            // SciPy does not count the evaluations its differences make,
+            // and std/ode does: for each of SciPy's Jacobians, one at
+            // the point and one for each of the pattern's four groups of
+            // columns, not 1000.
+            assert(st.jac_evals == 0, "no Jacobian of the program's")
+            assert(st.f_evals == c.nfev + 5 * c.njev, f"{what}: {st.f_evals} evaluations, SciPy {c.nfev} and {c.njev} Jacobians")
+        } else {
+            assert(st.f_evals == c.nfev, f"{what}: {st.f_evals} evaluations, SciPy {c.nfev}")
+            assert(st.jac_evals == c.njev, f"{what}: {st.jac_evals} Jacobians, SciPy {c.njev}")
+        }
+        let mut k: size = 0
+        let mut i: size = 0
+        while i < c.n {
+            assert(bagrees(sol.last()[i], c.last[k], c.last[..], c), f"{what}: y[{i}] at the end is {sol.last()[i]}, SciPy {c.last[k]}")
+            i += c.every
+            k += 1
+        }
+        let mut out = List[f64].filled(c.n, 0.0)
+        for row in c.lines {
+            sol.at(row[0], &out[..])
+            let mut m: size = 0
+            let mut j: size = 0
+            while j < c.n {
+                assert(bagrees(out[j], row[m + 1], row[1..], c), f"{what}: y[{j}]({row[0]}) is {out[j]}, SciPy {row[m + 1]}")
+                j += c.every
+                m += 1
+            }
+        }
+    }
+}
+
+@test fn bdf_by_hand() {
+    let o = options().bdf().tol(1e-8, 1e-10)
+    // Decay, forwards and backwards, with a Jacobian by differences.
+    let d = solve(decay, 0.0, 1.0, [1.0][..], o) or panic("forwards")
+    close(d.last()[0], math.exp(-2.0), 1e-6, "BDF forwards")
+    let back = solve(decay, 1.0, 0.0, [math.exp(-2.0)][..], options().bdf().tol(1e-8, 1e-10)) or panic("backwards")
+    close(back.last()[0], 1.0, 1e-6, "BDF backwards")
+    // The stiff problem whose solution is cos t, with and without its
+    // Jacobian, in a few hundred steps where Dormand-Prince takes
+    // thousands.
+    let s = solve_jac(stiff, stiff_jac, 0.0, 10.0, [1.0][..], options().bdf().tol(1e-6, 1e-9)) or panic("stiff")
+    close(s.last()[0], math.cos(10.0), 1e-5, "BDF on the stiff problem")
+    let sd = solve(stiff, 0.0, 10.0, [1.0][..], options().bdf().tol(1e-6, 1e-9)) or panic("stiff by differences")
+    close(sd.last()[0], math.cos(10.0), 1e-5, "by differences")
+    assert(s.stats.steps < 1000 && sd.stats.steps == s.stats.steps, f"{s.stats.steps} and {sd.stats.steps} steps")
+    // Van der Pol by dense differences, against its Jacobian.
+    let vj = solve_jac(van, van_jac, 0.0, 300.0, [2.0, 0.0][..], options().bdf().tol(1e-6, 1e-9)) or panic("vdp")
+    let vd = solve(van, 0.0, 300.0, [2.0, 0.0][..], options().bdf().tol(1e-6, 1e-9)) or panic("vdp by differences")
+    close(vd.last()[0], vj.last()[0], 1e-4, "Van der Pol by differences")
+    assert(vd.stats.jac_evals == 0 && vj.stats.jac_evals > 0, "who made the Jacobian")
+}
+
+@test fn a_bdf_stepper_takes_solves_steps() {
+    let opts = options().bdf().tol(1e-6, 1e-9)
+    let sol = solve_jac(rob, rob_jac, 0.0, 100.0, [1.0, 0.0, 0.0][..], opts) or panic("solve")
+    let mut s = stepper_jac(rob, rob_jac, 0.0, 100.0, [1.0, 0.0, 0.0][..], options().bdf().tol(1e-6, 1e-9)) or panic("stepper")
+    let mut i: size = 0
+    let mut mid = List[f64].filled(3, 0.0)
+    while !s.done() {
+        s.step_jac(rob, rob_jac) or panic("step")
+        i += 1
+        assert(s.t() == sol.t(i), f"step {i} at {s.t()}, solve's at {sol.t(i)}")
+        for k in 0..(3 as size) { assert(s.y()[k] == sol.y(i)[k], "the same state") }
+        // The interpolant at the step's end is its state, to rounding.
+        s.at(s.t(), &mid[..])
+        for k in 0..(3 as size) { close(mid[k], s.y()[k], 1e-12, "the interpolant at the end") }
+    }
+    assert(s.stats().steps == sol.stats.steps, "the same count")
+}
+
+@test fn a_pattern_of_the_wrong_size() {
+    let small = sparse.builder[f64](2, 2).to_csr()
+    match solve(rob, 0.0, 1.0, [1.0, 0.0, 0.0][..], options().bdf().sparse_jac(small)) {
+        Err(e) => assert(e.message() == "ode: sparse_jac's pattern is 2 by 2 for 3 components", e.message())
+        Ok(_)  => panic("a 2 by 2 pattern for 3 components")
+    }
+}

@@ -1,17 +1,21 @@
+import "task"
 import "time"
 
 pub fn first_done(delays_ms: List[int], timeout_ms: int) -> Option[size] {
     let done = chan size(delays_ms.len() + 1)
+    // The tasks still asleep when the function returns are cancelled
+    // and joined as the group is dropped.
+    let g = task.group()
     for i in 0..delays_ms.len() {
         let d = delays_ms[i]
         let done = done.copy()
-        spawn fn() {
+        g.start(fn() {
             time.sleep(time.milliseconds(d))
             done <- i
-        }
+        })
     }
     select {
-        case v := <-done: return v
-        case <-time.after(time.milliseconds(timeout_ms)): return None
+        v = <-done => return v
+        <-time.after(time.milliseconds(timeout_ms)) => return None
     }
 }

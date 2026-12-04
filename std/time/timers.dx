@@ -1,8 +1,8 @@
 @build(os != "none")
 
-// The timers and tickers of time, which deliver on channels from tasks
-// of their own, and sleeping that a channel can cut short: for a
-// target that has tasks.
+// The timers and tickers of time, which the runtime delivers on
+// channels with no task behind them, and sleeping that a channel can
+// cut short: for a target that has tasks.
 
 @builtin fn sleep_or_ns(ns: int, stop: chan ()) -> bool
 
@@ -15,76 +15,69 @@ pub fn sleep_or(d: Duration, stop: chan ()) -> bool {
     return sleep_or_ns(d as int, stop)
 }
 
-fn fire(d: Duration, out: own chan ()) {
-    sleep(d)
-    out <- ()
-}
+// timer_start starts a timer in the runtime that sends a unit on ch
+// after ns, then every period when it is not 0; no task is behind it.
+// An owned timer is called off with timer_stop, as often as wanted, and
+// given back with release, once; another frees itself when it has fired. The result is the runtime's timer.
+@builtin fn timer_start(ns: int, period: int, ch: chan (), owned: bool) -> u64
+@builtin fn timer_stop(t: u64, release: bool)
 
 /// A channel that receives once, after d: a timeout arm for select.
-/// The task behind it sleeps for all of d whether or not anyone still
-/// listens; a timeout that is usually not reached is better a Timer,
-/// stopped when it is no longer wanted.
+/// The runtime keeps the timer until it has fired, whether or not
+/// anyone still listens, at the cost of a few words and no task; a
+/// timeout that is usually not reached may be a Timer, dropped when it
+/// is no longer wanted.
 pub fn after(d: Duration) -> chan () {
     let ch = chan ()(1)
-    spawn fire(d, ch.copy())
+    discard timer_start(d as int, 0, ch, false)
     return ch
 }
 
-/// A channel that receives once, after d, unless stop() is called
-/// first.
+/// A channel that receives once, after d, unless the Timer is stopped
+/// or dropped first.
 pub struct Timer {
     /// Receives a unit when the time has passed.
     pub c: chan ()
-    stop_ch: chan ()
-}
-
-fn fire_unless(d: Duration, out: own chan (), stop_ch: own chan ()) {
-    if sleep_or(d, stop_ch) { out <- () }
+    t: u64
 }
 
 /// A Timer whose channel receives after d.
 pub fn timer(d: Duration) -> Timer {
     let c = chan ()(1)
-    let stop_ch = chan ()(1)
-    spawn fire_unless(d, c.copy(), stop_ch.copy())
-    return Timer{ c: c, stop_ch: stop_ch }
+    return Timer{ c: c.copy(), t: timer_start(d as int, 0, c, true) }
 }
 
-/// Calls the timer off: the task behind it ends at once and what it
-/// held is freed, and nothing is sent if nothing was yet. Once only.
+/// Calls the timer off: nothing is sent if nothing was yet. Dropping
+/// the Timer does the same.
 pub fn (t: Timer) stop() {
-    close(t.stop_ch)
+    timer_stop(t.t, false)
 }
 
-/// A channel that receives every d until stop() is called. A tick the
-/// receiver has not collected yet is skipped rather than queued.
+fn (t: own Timer) drop() {
+    timer_stop(t.t, true)
+}
+
+/// A channel that receives every d until the Ticker is stopped or
+/// dropped. A tick the receiver has not collected yet is skipped
+/// rather than queued.
 pub struct Ticker {
     /// Receives a unit at each tick.
     pub c: chan ()
-    stop_ch: chan ()
-}
-
-fn run_ticker(d: Duration, out: own chan (), stop_ch: own chan ()) {
-    loop {
-        if !sleep_or(d, stop_ch) { return }
-        select {
-            case out <- (): { }
-            default:        { }
-        }
-    }
+    t: u64
 }
 
 /// A Ticker whose channel receives every d, the first time after d.
-/// The task behind it runs until stop() is called, even when the
-/// Ticker is dropped.
 pub fn tick(d: Duration) -> Ticker {
     let c = chan ()(1)
-    let stop_ch = chan ()(1)
-    spawn run_ticker(d, c.copy(), stop_ch.copy())
-    return Ticker{ c: c, stop_ch: stop_ch }
+    let period = if d as int > 0 { d as int } else { 1 }
+    return Ticker{ c: c.copy(), t: timer_start(period, period, c, true) }
 }
 
-/// Ends the ticks; the task behind them exits at once.
+/// Ends the ticks. Dropping the Ticker does the same.
 pub fn (t: Ticker) stop() {
-    close(t.stop_ch)
+    timer_stop(t.t, false)
+}
+
+fn (t: own Ticker) drop() {
+    timer_stop(t.t, true)
 }

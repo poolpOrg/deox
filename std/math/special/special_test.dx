@@ -50,6 +50,8 @@ fn eval(name: string, a: []f64) -> f64 {
     if name == "beta_inc" { return beta_inc(a[0], a[1], a[2]) }
     if name == "beta_inc_c" { return beta_inc_c(a[0], a[1], a[2]) }
     if name == "beta_inc_inv" { return beta_inc_inv(a[0], a[1], a[2]) }
+    if name == "gamma_p_derivative" { return gamma_p_derivative(a[0], a[1]) }
+    if name == "beta_inc_derivative" { return beta_inc_derivative(a[0], a[1], a[2]) }
     panic(f"no function {name}")
 }
 
@@ -75,6 +77,8 @@ fn per_log(name: string) -> bool {
         "beta_inc",
         "beta_inc_c",
         "beta_inc_inv",
+        "gamma_p_derivative",
+        "beta_inc_derivative",
     ] {
         if name == n { return true }
     }
@@ -92,6 +96,7 @@ fn bound(name: string) -> f64 {
         ("bessel_k", 14.0), ("bessel_k_scaled", 14.0),
         ("gamma_p", 12.0), ("gamma_q", 24.0), ("gamma_p_inv", 1.0), ("gamma_q_inv", 1.0),
         ("beta_inc", 80.0), ("beta_inc_c", 60.0), ("beta_inc_inv", 18.0),
+        ("gamma_p_derivative", 5.0), ("beta_inc_derivative", 12.0),
     ]
     for (n, b) in table {
         if n == name { return b }

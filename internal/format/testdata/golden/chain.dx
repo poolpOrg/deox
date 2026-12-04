@@ -1,0 +1,8 @@
+fn main() {
+    let names = users
+        .filter(fn(u) => u.active)
+        .map(fn(u) => u.name)
+    let n = xs.len()
+    onexit print("done")
+    onerror print("failed")
+}

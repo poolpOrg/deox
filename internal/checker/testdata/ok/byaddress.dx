@@ -2,8 +2,10 @@
 // is reached gives it the same value: a direct call with a local, a
 // field, an element, a temporary, a package-level let mut, the object
 // behind a handle; a function value, a method value, an interface, a
-// closure, a spawned call, a generic instance; and the helpers behind
+// closure, a call in a task, a generic instance; and the helpers behind
 // ==, <, a Map key and an f-string.
+import "task"
+
 struct State {
     w: [8]u64
     n: int
@@ -72,7 +74,7 @@ fn fold_after_bump(b: Block) -> u64 {
 fn two(a: Block, b: Block, s: State, k: u64) -> u64 { return a.fold() + b.fold() * 2 + sum(s) + k }
 
 fn deferred(s: State) -> u64 {
-    defer print(f"deferred {s.name}")
+    onexit print(f"deferred {s.name}")
     return sum(s)
 }
 
@@ -90,7 +92,7 @@ fn apply(f: fn(State) -> u64, s: State) -> u64 { return f(s) }
 
 fn through(x: Summed) -> u64 { return x.total() }
 
-fn on_task(b: Block, out: own chan u64) { out <- b.fold() }
+fn on_task(b: Block, out: chan u64) { out <- b.fold() }
 
 fn main() {
     let s = state(1)
@@ -123,8 +125,14 @@ fn main() {
     // A deferred statement, recursion, a generic instance, a task.
     print(f"{deferred(h.s)} {walk(s, 50)} {pick(b, h.b, false).fold()}")
     let out = chan u64(1)
-    spawn on_task(b, out.copy())
-    print(f"{<-out or 0}")
+    with sc = task.scope() {
+        sc.start(fn() {
+            on_task(b, out)
+            return Ok
+        })
+        print(f"{<-out or 0}")
+        sc.wait() or panic("on_task failed")
+    }
     h.s.n += 1
     print(f"{sum(h.s)} {h.s}")
 }

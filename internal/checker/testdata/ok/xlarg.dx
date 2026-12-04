@@ -76,7 +76,7 @@ fn rename(n: ref mut Node, s: string) { n.name = s.copy() }
 fn main() {
     let h = mk(1)
     let k = h.copy()
-    defer print(f"deferred {reads(h.a.name, k)}")
+    onexit print(f"deferred {reads(h.a.name, k)}")
     print(f"{reads(h.a.name, k)}")
     print(f"{keeps(h.a.name, k)}")
     print(set_read(&h.a, h.b.name))

@@ -1,6 +1,7 @@
-// Moves, borrows, copies, with, defer, channels, select, Result flow.
+// Moves, borrows, copies, with, onexit, channels, select, Result flow.
 import "os"
 import "io"
+import "task"
 
 enum AppError {
     Io(io.Error)
@@ -16,7 +17,7 @@ fn (e: AppError) message() -> string {
 
 fn read(path: string) -> Result[string, AppError] {
     let f = os.open(path)?
-    defer f.close()
+    onexit f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(AppError.Bad(reason: "empty")) }
     return Ok(text)
@@ -40,7 +41,7 @@ fn boxed() -> Result[(), Error] {
     return Ok(())
 }
 
-fn worker(jobs: own chan int, out: own chan int) {
+fn worker(jobs: chan int, out: chan int) {
     loop {
         let j = <-jobs or break
         out <- j * 2
@@ -62,7 +63,8 @@ fn main() -> Result[(), Error] {
     let p = pick(built, "z", 1)
     print(f"{n1} {n2} {n3} {n4} {fl} {p}")
 
-    with f = os.open("a")? {
+    {
+        let f = os.open("a")?
         let text = f.read_all()?
         print(text)
     }
@@ -71,18 +73,23 @@ fn main() -> Result[(), Error] {
     let out = chan int(4)
     let j2 = jobs.copy()
     let o2 = out.copy()
-    spawn worker(j2, o2)
+    let tasks = task.group()
+    tasks.start(fn() { worker(j2, o2) })
     jobs <- 1
     jobs <- 2
     select {
-        case v := <-out:
+        v = <-out => {
             print(f"{v or 0}")
-        case jobs <- 3:
+        }
+        jobs <- 3 => {
             print("sent")
-        case <-out:
+        }
+        <-out => {
             print("got one")
-        default:
+        }
+        _ => {
             print("nothing")
+        }
     }
     close(jobs)
 
