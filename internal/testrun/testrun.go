@@ -102,6 +102,9 @@ type Options struct {
 	// (TestCtValgrind). Only the tests: not the fuzz functions' corpora,
 	// the simulated runs, the benchmarks or the @ct_test timings.
 	Exec []string
+	// ExecFuzz runs the fuzz functions' corpora under Exec as well: for an
+	// emulator of instructions the machine lacks (TestSha512UnderSDE).
+	ExecFuzz bool
 	// Run, when not empty, runs only the tests whose name it matches.
 	Run *regexp.Regexp
 	// Lines generates the C with #line directives, so that what names
@@ -404,7 +407,12 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		res.Names = append(res.Names, name)
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		cmd := exec.CommandContext(ctx, bin, append([]string{"--run-fuzz", name}, files...)...)
+		var fargv []string
+		if opts.ExecFuzz {
+			fargv = append(fargv, opts.Exec...)
+		}
+		fargv = append(append(fargv, bin, "--run-fuzz", name), files...)
+		cmd := exec.CommandContext(ctx, fargv[0], fargv[1:]...)
 		cmd.Dir = dir
 		if opts.Cover {
 			cmd.Env = append(os.Environ(), "DEOX_COVERDIR="+coverDir)
