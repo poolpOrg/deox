@@ -1037,6 +1037,11 @@ a shape mismatch is in std/tensor.
 10. **The site:** the physics sections of htdocs/for-you.html and
     htdocs/personas.html lose "sparse matrices, and BDF".
 
+    *Done.* for-you.html's physicist names BDF among the ODE solvers
+    and the sparse LU, CG and GMRES, and its "Not yet" keeps only step
+    9's ordering; personas.html's ODE claim says BDF takes SciPy's
+    steps, evaluations and factorizations exactly.
+
 ## Open questions
 
 - **States of mixed units.** A state struct, `struct Orbit { r:
