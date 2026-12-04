@@ -116,8 +116,9 @@ can take one, add to it and return it.
   by side in each category. `.stacked()` piles them up instead.
 - **Histogram**: `histogram(values: []f64, bins: Bins)`. `Bins` is
   `Bins.Count(n)`, `Bins.Width(w)` or `Bins.Edges(e)`, and `Bins.Auto`
-  by default, which is the Freedman–Diaconis rule, falling back to
-  Sturges' when the interquartile range is zero. A bin is closed on the
+  by default, which is NumPy's "auto" rule, from std/stats: the
+  narrower of the Freedman–Diaconis and Sturges widths. std/stats
+  counts the bins (`stats.histogram`). A bin is closed on the
   left and open on the right, as NumPy's are, and the last bin is
   closed on both sides. NaNs are left out and counted, and
   `chart.dropped()` says how many.

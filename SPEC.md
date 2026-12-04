@@ -3373,7 +3373,8 @@ and a rounding are named, a null in an operand a null in the result;
 of I64 and F64 four lanes at a time; a stable `sort` by several
 columns, nulls last unless told; `group_by` and `agg`, the groups in
 the order of their first row whatever the hash, with `count`, `sum`,
-`min`, `max`, `mean`, `mean_dec`, `first`, `last` and `n_unique`,
+`min`, `max`, `mean`, `mean_dec`, `variance`, `std_dev`, `median`,
+`quantile`, `first`, `last` and `n_unique`,
 nulls skipped; `join` on key columns, `Inner`, `Left`, `Semi` or
 `Anti`, the rows in this frame's order and a null key matching
 nothing; `read_csv` with a schema, `read_csv_infer`, which reads a
