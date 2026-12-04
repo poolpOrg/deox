@@ -382,7 +382,7 @@ prints its version, in a scratchpad venv.
    checked by `cancel(expand(a - b))` being zero over pairs that SymPy
    says are equal as rational functions.
 
-   *Done, the first part:* `diff`, `diff_n`, `subs`, `subs1`, `has`,
+   *In part:* `diff`, `diff_n`, `subs`, `subs1`, `has`,
    `eval_exact`, `eval_f64`, `eval_c64` and `lambdify`. `series` and
    the rational-function operations are the parts still to come.
    `scripts/sym_calculus_vectors.py` draws 2,000 expressions from step
