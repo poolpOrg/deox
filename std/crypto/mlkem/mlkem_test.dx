@@ -583,7 +583,7 @@ fn decapsulation_takes_the_same_time(b: string) -> Result[(), Error] {
     let ek = decapsulation_key768("sixty-four bytes of seed, which is d and then z, for one key....")?.encapsulation_key()
     match ek.encapsulate_derand("short") {
         Err(KeyLength(want, got)) => assert(want == 32 && got == 5, "the lengths")
-        _ => panic("m of 5 bytes")
+        _                         => panic("m of 5 bytes")
     }
     let (k, c) = ek.encapsulate_derand("thirty-two bytes of message m...")?
     let dk = decapsulation_key768("sixty-four bytes of seed, which is d and then z, for one key....")?

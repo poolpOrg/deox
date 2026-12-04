@@ -367,11 +367,11 @@ pub fn derive_key_pair(kem: Kem, ikm: string) -> Result[(string, string), Error]
     }
     let prk = labeled_extract(kem_kdf, suite, "", "dkp_prk", ikm)
     match kem {
-        X25519 => {
+        X25519         => {
             let sk = labeled_expand(kem_kdf, suite, prk, "sk", "", 32)?
             return Ok((sk.copy(), public_of(kem, sk)?))
         }
-        P256 => {
+        P256           => {
             for counter in 0..256 {
                 let sk = labeled_expand(kem_kdf, suite, prk, "candidate", one(counter as size), 32)?
                 // The bitmask of P-256 is 0xff: the candidate is whole.
@@ -420,16 +420,16 @@ pub fn public_of(kem: Kem, sk: string) -> Result[string, Error] {
 fn dh(kem: Kem, sk: string, pk: string) -> Result[string, Error] {
     check_length("the public key", pk, kem.public_size())?
     return match kem {
-        X25519 => {
+        X25519         => {
             match x25519.shared(sk, pk) {
-                Ok(s) => Ok(s)
+                Ok(s)  => Ok(s)
                 Err(e) => match e {
                     LowOrder => Err(LowOrder)
                     _        => Err(InvalidKey(detail: e.message()))
                 }
             }
         }
-        P256 => p256_dh(sk, pk)
+        P256           => p256_dh(sk, pk)
         MlKem768X25519 => Err(InvalidKey(detail: "MLKEM768-X25519 is not a Diffie-Hellman KEM"))
     }
 }
