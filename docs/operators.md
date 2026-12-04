@@ -593,9 +593,11 @@ panic.
   `div_floor`, `div_euclid`, `div_ceil`). A `div` stays the promise of
   an exact division: `ntheory.Mod[M]` keeps one and panics on a divisor
   that has no inverse, which only a composite `M` has
-  (docs/polynomials.md). Still open: `Complex[T]`'s `div` truncates
-  over an integer `T`, so the Gaussian integers are a field to the
-  marker.
+  (docs/polynomials.md). *Settled* for `Complex[T]` too: its `div` and
+  `unscale` are declared `where T: field`, a method of some instances
+  only (SPEC §11.8), so `Complex[f64]` is a field and `Complex[int]`,
+  the Gaussian integers, a ring, whose Euclidean division is
+  `div_round` and `%` (`rem`).
 - **Small integers in ring code.** `T.one() + T.one()` is how `2` is
   written; a `T.from_int(n)` would be shorter and is one more function
   every ring must have.

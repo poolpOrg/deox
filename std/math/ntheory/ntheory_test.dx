@@ -1,0 +1,128 @@
+// Known answers for the number theory over the integers: primes and
+// pseudoprimes, factoring by each method, the symbols, square roots
+// and the Chinese remainder theorem. vectors_test.dx holds SymPy's
+// answers over drawn cases.
+
+fn b(s: string) -> bigint.Int { return bigint.parse(s) or panic(f"not an integer: {s}") }
+
+fn i(x: int) -> bigint.Int { return bigint.from_int(x) }
+
+fn text(fs: List[(bigint.Int, u32)]) -> string {
+    let mut sb = strbuf()
+    for k in 0..fs.len() {
+        if k > 0 { sb.push(" ") }
+        sb.push(f"{fs[k].0}^{fs[k].1}")
+    }
+    return sb.into_string()
+}
+
+@test fn primes_u64() {
+    let mut count = 0
+    for n in 0..10000 { if is_prime_u64(n as u64) { count += 1 } }
+    assert(count == 1229, f"1229 primes below 10^4, not {count}")
+    // Strong pseudoprimes to the first bases, and Carmichael numbers.
+    for n in [
+        2047 as u64,
+        1373653,
+        25326001,
+        3215031751,
+        2152302898747,
+        3474749660383,
+        341550071728321,
+        3825123056546413051,
+        561,
+        41041,
+        825265,
+    ] {
+        assert(!is_prime_u64(n), f"{n} is composite")
+    }
+    assert(is_prime_u64(18446744073709551557) && !is_prime_u64(18446744073709551615), "around 2^64")
+    assert(is_prime_u64(2) && is_prime_u64(3) && !is_prime_u64(1) && !is_prime_u64(0), "the smallest")
+}
+
+@test fn primes_big() {
+    let m127 = bigint.one().shl(127).sub(bigint.one())
+    assert(is_prime(m127.copy()) && !is_prime(bigint.one().shl(128).add(bigint.one())), "2^127 - 1 and F7")
+    assert(is_prime(b("18446744073709551557")) && is_prime(b("18446744073709551629")), "either side of 2^64")
+    assert(!is_prime(i(-7)) && !is_prime(i(1)) && !is_prime(i(0)), "not above 1")
+    // A square of a prime above 2^32: its Lucas test must fail.
+    let p = b("4294967311")
+    assert(!is_prime(p.mul(p)), "the square of a prime")
+    // The product of two primes above 2^64 that is a strong pseudoprime
+    // to base 2 (Arnault's 397-digit one is too long here; this is
+    // F. Arnault's smaller strong pseudoprime to the bases below 200).
+    assert(!is_prime(b("318665857834031151167461")), "a strong pseudoprime to bases 2 to 37")
+}
+
+@test fn next_and_prev() {
+    assert(next_prime(i(-5)) == i(2) && next_prime(i(2)) == i(3) && next_prime(i(13)) == i(17), "next_prime")
+    assert(prev_prime(i(2)) == None && prev_prime(i(3)) == Some(i(2)) && prev_prime(i(17)) == Some(i(13)), "prev_prime")
+    assert(next_prime(b("18446744073709551557")) == b("18446744073709551629"), "across 2^64")
+}
+
+@test fn sieve() {
+    let ps = primes_below(1000000)
+    assert(ps.len() == 78498 && ps[0] == 2 && ps[ps.len() - 1] == 999983, "78498 primes below 10^6")
+    let mut sum: u64 = 0
+    for p in ps { sum += p }
+    assert(sum == 37550402023, f"their sum, {sum}")
+    assert(primes_below(2).len() == 0 && primes_below(3).len() == 1 && primes_below(10).len() == 4, "the smallest")
+    assert(primes_below(65537).len() == 6542 && primes_below(65538).len() == 6543, "a bound that is prime")
+}
+
+@test fn factoring() {
+    assert(text(factor(i(-360))) == "2^3 3^2 5^1" && factor(i(1)).len() == 0 && factor(i(-1)).len() == 0, "small")
+    assert(text(factor(bigint.one().shl(64).add(bigint.one()))) == "274177^1 67280421310721^1", "F6, by rho")
+    assert(text(factor(b("4294967311").pow(3))) == "4294967311^3", "a cube, as a power")
+    assert(text(factor(b("1000000007").mul(b("998244353")).mul(b("18446744073709551557")))) == "998244353^1 1000000007^1 18446744073709551557^1", "two by rho and one above 2^64")
+    assert(text(factor(bigint.one().shl(128).add(bigint.one()))) == "59649589127497217^1 5704689200685129054721^1", "F7, by ECM")
+    let fs = factor_u64(18446744073709551615)
+    assert(fs.len() == 7 && fs[6].0 == 6700417, "2^64 - 1")
+    assert(factor_u64(1).len() == 0 && factor_u64(18446744073709551557).len() == 1, "1 and a prime")
+}
+
+@test fn symbols() {
+    assert(jacobi(i(1001), i(9907)) == -1 && jacobi(i(19), i(45)) == 1 && jacobi(i(8), i(21)) == -1 && jacobi(i(5), i(21)) == 1, "Jacobi")
+    assert(jacobi(i(-1), i(7)) == -1 && jacobi(i(0), i(7)) == 0 && jacobi(i(14), i(21)) == 0, "negative and shared factors")
+    assert(kronecker(i(3), i(-8)) == -1 && kronecker(i(-3), i(-8)) == 1 && kronecker(i(5), i(0)) == 0 && kronecker(i(-1), i(0)) == 1, "Kronecker")
+    assert(kronecker(i(3), i(2)) == -1 && kronecker(i(7), i(2)) == 1 && kronecker(i(4), i(6)) == 0, "Kronecker at 2")
+}
+
+@test fn square_roots() {
+    assert(sqrt_mod(i(2), i(7)) == Some(i(3)) && sqrt_mod(i(4), i(7)) == Some(i(2)) && sqrt_mod(i(3), i(7)) == None, "modulo 7")
+    assert(sqrt_mod(i(0), i(7)) == Some(i(0)) && sqrt_mod(i(1), i(2)) == Some(i(1)) && sqrt_mod(i(-3), i(7)) == Some(i(2)), "edges")
+    let p = b("18446744073709551557")
+    let r = sqrt_mod(i(5), p.copy())
+    match r {
+        Some(x) => assert(x.mul(x).rem(p) == i(5), "a root modulo a 64-bit prime")
+        None    => assert(jacobi(i(5), p.copy()) == -1, "5 is no square there")
+    }
+    // p ≡ 1 mod 2^k exercises Tonelli-Shanks' loop: 2^64 - 2^32 + 1.
+    let q = b("18446744069414584321")
+    assert(sqrt_mod(i(5), q.copy()) == Some(b("4828663060389951155")), "SymPy's root of 5 modulo the Goldilocks prime")
+    assert(sqrt_mod(i(7), q.copy()) == None && sqrt_mod(i(3), q.copy()) == Some(b("281474976579584")), "7 is no square there, 3 is")
+}
+
+@test fn chinese_remainders() {
+    let r = crt([i(2), i(3), i(2)][..], [i(3), i(5), i(7)][..])
+    assert(r == Some((i(23), i(105))), "the classic")
+    assert(crt([i(3), i(8)][..], [i(4), i(6)][..]) == None, "inconsistent, moduli not coprime")
+    assert(crt([i(1), i(3)][..], [i(4), i(6)][..]) == Some((i(9), i(12))), "consistent, moduli not coprime")
+    assert(crt([i(-1)][..], [i(5)][..]) == Some((i(4), i(5))), "a negative residue")
+    let none = List[bigint.Int]()
+    assert(crt(none[..], none[..]) == Some((i(0), i(1))), "nothing")
+}
+
+@test fn derived() {
+    let ds = divisors(i(-60))
+    assert(ds.len() == 12 && ds[0] == i(1) && ds[11] == i(60), "the divisors of 60")
+    assert(totient(i(1)) == i(1) && totient(i(36)) == i(12) && totient(b("4294967311")) == b("4294967310"), "totient")
+    assert(moebius(i(1)) == 1 && moebius(i(30)) == -1 && moebius(i(12)) == 0 && moebius(i(35)) == 1, "Möbius")
+}
+
+@test fn random_primes() {
+    for bits in [2 as size, 3, 17, 64, 65, 256] {
+        let p = random_prime(bits)
+        assert(p.bit_len() == bits && is_prime(p.copy()), f"a prime of {bits} bits, {p}")
+    }
+}

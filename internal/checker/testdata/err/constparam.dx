@@ -8,4 +8,14 @@ fn bad[N: size, T](buf: [N]u8, x: own T) {
     discard x
 }
 
-fn main() { }
+struct Wide[M: u64] { v: u64 }
+
+fn wide[M: u64]() -> u64 { return M }
+
+fn takes(w: Wide[9223372036854775808]) { }  // ERROR "the constant 9223372036854775808 is beyond 9223372036854775807 (2^63 - 1), the largest a constant argument holds"
+
+fn main() {
+    let a: Wide[9223372036854775807] = Wide[9223372036854775807]{ v: 0 }
+    let c = wide[18446744073709551615]()  // ERROR "the constant 18446744073709551615 is beyond 9223372036854775807 (2^63 - 1), the largest a constant argument holds"
+    discard a
+}
