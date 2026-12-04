@@ -56,6 +56,7 @@ fn raw(h: string) -> string {
                 refused += 1
             }
             Err(KeyLength(got)) => assert(f[1] == "invalid" && got == 57, f"{what}: a key of {got} bytes")
+            Err(e)              => panic(f"{what}: {e.message()}")
         }
     }
     assert(refused == 11, f"{refused} refused as LowOrder")
@@ -87,5 +88,31 @@ fn shared_takes_the_same_time_whatever_the_secret(secret: string) -> Result[(), 
     // the ladder runs in full.
     let peer = raw("3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b43027d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609")
     discard shared(secret, peer)?
+    return Ok
+}
+
+// RFC 8410's PKCS #8 and SubjectPublicKeyInfo, and their PEM: there and
+// back, and what is not one refused.
+@test fn keys_in_der_and_pem() -> Result[(), Error] {
+    let (secret, _) = generate()
+    let public = public_key(secret)?
+    assert(private_from_der(private_der(secret)?)? == secret, "PKCS #8 and back")
+    assert(public_from_der(public_der(public)?)? == public, "SubjectPublicKeyInfo and back")
+    assert(private_from_pem(private_pem(secret)?)? == secret, "PEM and back")
+    assert(public_from_pem(public_pem(public)?)? == public, "a public PEM and back")
+    assert(strings.starts_with(private_pem(secret)?, "-----BEGIN PRIVATE KEY-----\n"), "the private label")
+    let der = public_der(public)?
+    match public_from_der(der[0..der.len() - 1]) {
+        Err(Encoding) => { }
+        _             => panic("a short SubjectPublicKeyInfo")
+    }
+    match private_from_der(public_der(public)?) {
+        Err(Encoding) => { }
+        _             => panic("a public key as a private one")
+    }
+    match public_from_pem(private_pem(secret)?) {
+        Err(Encoding) => { }
+        _             => panic("a PRIVATE KEY block as a public key")
+    }
     return Ok
 }

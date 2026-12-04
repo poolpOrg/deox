@@ -1,5 +1,7 @@
 import "crypto/ecdsa"
 import "crypto/ed25519"
+import "crypto/ed448"
+import "crypto/x448"
 import "encoding/hex"
 import "os"
 import "crypto/pkey"
@@ -395,5 +397,47 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
         }
     }
     assert(checked > 0, "no root was verified")
+    return Ok
+}
+
+// RFC 8410's forms of X448 and Ed448 keys, as std writes them, are what
+// libcrypto reads: it takes the kind from the algorithm, and the public
+// key it derives from the secret is the one std computes.
+@test fn x448_and_ed448_keys_are_libcryptos() -> Result[(), Error] {
+    let (secret, public) = x448.generate()
+    let k = pkey.private_from_der(x448.private_der(secret) or panic("x448 DER"))?
+    match k.kind()? {
+        X448  => { }
+        other => panic(f"an X448 key is {other.name()}")
+    }
+    let want = x448.public_der(public) or panic("x448 SPKI")
+    assert(k.public_der()? == want, "libcrypto's X448 public key")
+    let (seed, epub) = ed448.generate()
+    let e = ed448_key(seed)?
+    match e.kind()? {
+        Ed448 => { }
+        other => panic(f"an Ed448 key is {other.name()}")
+    }
+    let ewant = ed448.public_der(epub) or panic("ed448 SPKI")
+    assert(e.public_der()? == ewant, "libcrypto's Ed448 public key")
+    return Ok
+}
+
+// A certificate signed with an Ed448 key: its algorithm, its public key,
+// and its signature, which ed448 verifies over the TBSCertificate.
+@test fn an_ed448_certificate() -> Result[(), Error] {
+    let (seed, epub) = ed448.generate()
+    let cert = self_signed(template("ed448", 1), ed448_key(seed)?)?
+    assert(cert.signature_algorithm == "ED448", cert.signature_algorithm)
+    match cert.public_key()? {
+        Ed448(key) => assert(key == epub, "the certificate's key")
+        _          => panic("an Ed448 key")
+    }
+    let der = cert.der()
+    let outer = pkey.tlv(der, 0) or panic("a certificate")
+    let tbs = pkey.tlv(der, outer.start) or panic("a TBSCertificate")
+    let alg = pkey.tlv(der, tbs.end) or panic("an algorithm")
+    let sig = pkey.tlv(der, alg.end) or panic("a signature")
+    assert(ed448.verify(epub, der[outer.start..tbs.end], der[sig.start + 1..sig.end]), "the signature, by ed448")
     return Ok
 }

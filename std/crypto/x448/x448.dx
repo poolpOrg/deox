@@ -26,8 +26,15 @@
 // outcome of the check for a point of low order. The keys, strings,
 // are not wiped from memory, and side channels other than time are out
 // of scope.
+//
+// For files and for other tools, `private_der` and `public_der` (with
+// `_pem` forms) write a secret as PKCS #8 and a public key as
+// SubjectPublicKeyInfo (RFC 8410), which is what `openssl genpkey
+// -algorithm X448` writes and reads, and `private_from_der` and
+// `public_from_der` read them.
 import "crypto/curve448"
 import "crypto/subtle"
+import "encoding/pem"
 
 /// The size in bytes of a secret, of a public key and of a shared
 /// secret.
@@ -41,6 +48,13 @@ pub enum Error {
     /// The shared secret is all zeros: the peer's public key is a
     /// point of low order, not a key.
     LowOrder
+    /// The bytes are not the encoding of an X448 key that this package
+    /// reads: PKCS #8 without attributes for a secret,
+    /// SubjectPublicKeyInfo for a public key.
+    Encoding
+    /// The text is not PEM, or its block has another label than the
+    /// key wanted.
+    Pem(err: pem.Error)
 }
 
 /// The error as one line starting with "x448: ".
@@ -48,6 +62,8 @@ pub fn (e: Error) message() -> string {
     return match e {
         KeyLength(got) => f"x448: a key is {key_size} bytes, not {got}"
         LowOrder       => "x448: the peer's public key is a point of low order"
+        Encoding       => "x448: not an X448 key in PKCS #8 or SubjectPublicKeyInfo"
+        Pem(err)       => f"x448: {err.message()}"
     }
 }
 
@@ -84,4 +100,62 @@ pub fn shared(secret: string, peer_public: string) -> Result[string, Error] {
     // not, and the comparison reads them all.
     if declassify(subtle.equal_secrets(out[..], zeros[..])) != 0 { return Err(LowOrder) }
     return Ok(text(out))
+}
+
+// RFC 8410: PrivateKeyInfo, version 0, the algorithm id-X448 (1.3.101.111) without
+// parameters, and the key as an OCTET STRING in an OCTET STRING;
+// SubjectPublicKeyInfo with the key as a BIT STRING. The bytes are those
+// `openssl genpkey -algorithm X448` writes.
+let pkcs8_prefix = "\x30\x46\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x6f\x04\x3a\x04\x38"
+let spki_prefix = "\x30\x42\x30\x05\x06\x03\x2b\x65\x6f\x03\x39\x00"
+
+/// The secret as DER: PKCS #8, as RFC 8410 writes an X448 key.
+pub fn private_der(secret: string) -> Result[string, Error] {
+    if secret.len() != key_size { return Err(KeyLength(got: secret.len())) }
+    return Ok(pkcs8_prefix + secret)
+}
+
+/// The public key as DER: SubjectPublicKeyInfo.
+pub fn public_der(public: string) -> Result[string, Error] {
+    if public.len() != key_size { return Err(KeyLength(got: public.len())) }
+    return Ok(spki_prefix + public)
+}
+
+/// The secret of a PKCS #8 encoding. Only the plain form is read:
+/// version 0, no attributes and no public key attached.
+pub fn private_from_der(der: string) -> Result[string, Error] {
+    if der.len() != pkcs8_prefix.len() + key_size || der[0..pkcs8_prefix.len()] != pkcs8_prefix {
+        return Err(Encoding)
+    }
+    return Ok(der[pkcs8_prefix.len()..].copy())
+}
+
+/// The public key of a SubjectPublicKeyInfo encoding.
+pub fn public_from_der(der: string) -> Result[string, Error] {
+    if der.len() != spki_prefix.len() + key_size || der[0..spki_prefix.len()] != spki_prefix {
+        return Err(Encoding)
+    }
+    return Ok(der[spki_prefix.len()..].copy())
+}
+
+/// The secret as PEM: a "PRIVATE KEY" block of `private_der`.
+pub fn private_pem(secret: string) -> Result[string, Error] {
+    return Ok(pem.encode("PRIVATE KEY", private_der(secret)?)?)
+}
+
+/// The public key as PEM: a "PUBLIC KEY" block of `public_der`.
+pub fn public_pem(public: string) -> Result[string, Error] {
+    return Ok(pem.encode("PUBLIC KEY", public_der(public)?)?)
+}
+
+/// The secret of the first "PRIVATE KEY" block of a PEM text.
+pub fn private_from_pem(text: string) -> Result[string, Error] {
+    let der = pem.find(text, "PRIVATE KEY")? or return Err(Encoding)
+    return private_from_der(der)
+}
+
+/// The public key of the first "PUBLIC KEY" block of a PEM text.
+pub fn public_from_pem(text: string) -> Result[string, Error] {
+    let der = pem.find(text, "PUBLIC KEY")? or return Err(Encoding)
+    return public_from_der(der)
 }

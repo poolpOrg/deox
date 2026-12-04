@@ -99,3 +99,29 @@ fn sign_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error]
     discard sign(seed, "a fixed message")?
     return Ok
 }
+
+// RFC 8410's PKCS #8 and SubjectPublicKeyInfo, and their PEM: there and
+// back, and what is not one refused.
+@test fn keys_in_der_and_pem() -> Result[(), Error] {
+    let (seed, _) = generate()
+    let public = public_key(seed)?
+    assert(private_from_der(private_der(seed)?)? == seed, "PKCS #8 and back")
+    assert(public_from_der(public_der(public)?)? == public, "SubjectPublicKeyInfo and back")
+    assert(private_from_pem(private_pem(seed)?)? == seed, "PEM and back")
+    assert(public_from_pem(public_pem(public)?)? == public, "a public PEM and back")
+    assert(strings.starts_with(private_pem(seed)?, "-----BEGIN PRIVATE KEY-----\n"), "the private label")
+    let der = public_der(public)?
+    match public_from_der(der[0..der.len() - 1]) {
+        Err(Encoding) => { }
+        _             => panic("a short SubjectPublicKeyInfo")
+    }
+    match private_from_der(public_der(public)?) {
+        Err(Encoding) => { }
+        _             => panic("a public key as a private one")
+    }
+    match public_from_pem(private_pem(seed)?) {
+        Err(Encoding) => { }
+        _             => panic("a PRIVATE KEY block as a public key")
+    }
+    return Ok
+}
