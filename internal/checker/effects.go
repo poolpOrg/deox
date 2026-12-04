@@ -38,7 +38,7 @@ const (
 	// Realtime says that the function keeps the three others, and that
 	// nothing it reaches moves a count (a copy() of a counted value; a
 	// release is refused by NoAlloc), takes a lock (a select with a
-	// default arm; Mutex's builtins are not declared @realtime) or makes
+	// `_` arm; Mutex's builtins are not declared @realtime) or makes
 	// a system call (no builtin is declared @realtime that makes one).
 	Realtime
 )
@@ -326,19 +326,17 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 		}
 	}
-	// What js.promise and std/js's run are given runs as a task of its
-	// own, as what a spawn starts does: it is not this function's reach.
+	// What js.promise and std/js's run are given, and what a task
+	// scope's or a group's start is given, runs as a task of its own:
+	// it is not this function's reach.
 	detached := map[*ast.FuncLit]bool{}
 	walkChildren(ef.body(), func(n any) bool {
 		if fl, ok := n.(*ast.FuncLit); ok && detached[fl] {
 			return false
 		}
 		switch x := n.(type) {
-		case *ast.SpawnStmt:
-			spawned[unparenExpr(x.Call)] = true
-			ef.add(x.At, NoAlloc, "spawns a task, which allocates the task and its stack", "spawn it from a function that is not @noalloc")
 		case *ast.CallExpr:
-			if ci := c.info.Calls[x]; ci != nil && ci.Fn != nil && ci.Fn.Pkg != nil && ci.Fn.Pkg.Path == "js" && ci.Fn.Recv == nil && (ci.Fn.Name() == "promise" || ci.Fn.Name() == "run") {
+			if ci := c.info.Calls[x]; ci != nil && ci.Fn != nil && ci.Fn.Pkg != nil && (ci.Fn.Pkg.Path == "js" && ci.Fn.Recv == nil && (ci.Fn.Name() == "promise" || ci.Fn.Name() == "run") || isTaskSpawn(ci.Fn) || isGroupStart(ci.Fn)) {
 				for _, a := range ci.Args {
 					if fl, ok := unparenExpr(a).(*ast.FuncLit); ok {
 						detached[fl] = true
@@ -356,7 +354,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 		case *ast.UnaryExpr:
 			if x.Op == token.LARROW {
-				ef.add(x.At, NoBlock, "receives from a channel, and a receive may park the task", "receive in a select with a default arm")
+				ef.add(x.At, NoBlock, "receives from a channel, and a receive may park the task", "receive in a select with a `_` arm")
 			}
 			e.opCall(ef, x)
 		case *ast.BinaryExpr:
@@ -380,14 +378,14 @@ func (e *effectsPass) collect(ef *effectFunc) {
 				ef.release(x.At, fmt.Sprintf("replaces a %s, and releasing the old one may free it", t), "change it in place, or swap it out to the caller")
 			}
 		case *ast.SendStmt:
-			ef.add(x.At, NoBlock, "sends on a channel, and a send may park the task", "send in a select with a default arm")
+			ef.add(x.At, NoBlock, "sends on a channel, and a send may park the task", "send in a select with a `_` arm")
 		case *ast.SelectStmt:
 			hasDefault := false
 			for _, cs := range x.Cases {
 				hasDefault = hasDefault || cs.Default
 			}
 			if !hasDefault {
-				ef.add(x.At, NoBlock, "selects with no default arm, which parks the task until a case is ready", "add a default arm")
+				ef.add(x.At, NoBlock, "selects with no `_` arm, which parks the task until an arm is ready", "add a `_ =>` arm")
 			} else {
 				ef.sources = append(ef.sources, effectSource{pos: x.At, breaks: Realtime,
 					what: "selects on channels, which takes each one's lock", fix: "share the data through an atomic"})
@@ -396,7 +394,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			if it := c.info.Iters[x]; it != nil {
 				switch {
 				case it.Kind == IterChan:
-					ef.add(x.At, NoBlock, "ranges over a channel, and each receive may park the task", "receive in a select with a default arm")
+					ef.add(x.At, NoBlock, "ranges over a channel, and each receive may park the task", "receive in a select with a `_` arm")
 				case it.Kind == IterNext && it.NextFn != nil:
 					e.callee(ef, x.Iter.Pos(), it.NextFn, "calls %s for each round")
 				}

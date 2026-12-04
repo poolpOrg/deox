@@ -1,6 +1,6 @@
 # The FFT: a design sketch
 
-Status: being built. Steps 1 to 3 of "How it would be built" are
+Status: built. Steps 1 to 4 of "How it would be built" are
 done: `std/fft` has the transforms of any length, in one dimension
 and over the axes of tensors, with `Simd` passes and a benchmark
 against NumPy. Each step's *Done* paragraph says how it is tested. It is written to find out what deoxlang needs so that a physicist or an
@@ -436,6 +436,12 @@ Each step stands alone, with its own test, and is one pull request:
    and was not downloaded.
 4. **The site.** The physics sections of for-you.html and
    personas.html.
+
+   *Done.* for-you.html's physicist has a line on `std/fft`, and its
+   "Not yet" names the DCT and DST, special functions (#559) and a
+   cache of plans for the n-dimensional calls; personas.html's game,
+   physics and HPC section has a claim with the accuracy and the
+   times of step 3.
 
 ## Open questions
 

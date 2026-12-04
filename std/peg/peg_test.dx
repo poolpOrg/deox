@@ -1,4 +1,5 @@
 import "encoding/json"
+import "task"
 
 // "ok", or the grammar's error.
 fn compiles(grammar: string) -> string {
@@ -286,9 +287,11 @@ fn match_on_a_task(g: own Grammar, text: own string, out: own chan bool) {
 @test fn a_grammar_serves_many_inputs_and_tasks() {
     let g = must("S <- [a-z]+ (',' [a-z]+)*")
     let out = chan bool(4)
+    let tasks = task.group()
     for i in 0..4 {
         let text = if i % 2 == 0 { "ab,cd" } else { "ab,,cd" }
-        spawn match_on_a_task(g.copy(), text.copy(), out.copy())
+        let (gr, o) = (g.copy(), out.copy())
+        tasks.start(fn() { match_on_a_task(gr.copy(), text.copy(), o.copy()) })
     }
     let mut yes = 0
     for _ in 0..4 {

@@ -2,7 +2,7 @@
 
 Status: being extended. Steps 1 to 4 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
-tested; steps 5 to 9 add sparse matrices, their solvers and BDF
+tested; steps 5 to 10 add sparse matrices, their solvers and BDF
 for large stiff systems ([#557](https://github.com/poolpOrg/deox/issues/557)),
 in "Large and sparse systems" below. It says which ODE solvers the standard library would have and
 how a program calls them over `f64` slices and over numbers with
@@ -419,7 +419,7 @@ misspelt one is caught by the build lacking what it wanted.
 
 ## Large and sparse systems
 
-Steps 5 to 9 ([#557](https://github.com/poolpOrg/deox/issues/557))
+Steps 5 to 10 ([#557](https://github.com/poolpOrg/deox/issues/557))
 reach the systems the first four left out: a discretised PDE, a
 circuit or a chemical network of thousands of unknowns, whose
 matrices are mostly zeros. A dense `n × n` matrix of 10,000 unknowns
@@ -912,6 +912,62 @@ a shape mismatch is in std/tensor.
    iterations of CG and GMRES beside SciPy's, `Singular` and
    `NotConverged` with their messages; timed against SciPy's `splu`.
 
+   *Done.* `sparse.lu(a)` and `lu_with(a, ordering, threshold)` on a
+   `Csc[f64]` give an `Lu` with `solve`, `refactor`, `nnz` and
+   `ordering`; `cg` and `gmres` take any `Operator` (`n()` and
+   `apply(x, y)`, which `Csr` now has) and any `Preconditioner`
+   (`solve(r, z)`): `none()`, `Jacobi.of(a)` and `Ilu0.of(a)`, with a
+   `Tol` from `tol(rtol, atol)` and its `restart` and `max_iter`, and
+   return a `Solved` of `x`, `iterations` and `residual`. The `Error`
+   is `Singular(column)`, `ZeroDiagonal(row)`, for Jacobi and ILU(0),
+   and `NotConverged(iterations, residual)`. Where it differs from the
+   sketch:
+   - **The ordering is exact minimum degree, not AMD.** It eliminates
+     the node of fewest neighbours on the elimination graph of
+     `Aᵀ + A`, the lowest of equals, and makes its neighbours a clique,
+     with each degree exact: the ordering AMD approximates to be
+     faster. Its fill is within 2% of SuperLU's `MMD_AT_PLUS_A` on the
+     test's 20 by 20 Laplacian and 9% below it on the circuit-like
+     matrix, but 20% to 25% above it on Laplacians of 100 and 200
+     squared. And it is slow: on the 200 by 200 grid, 40,000 unknowns,
+     the ordering takes 556 ms of `lu`'s 760, where SciPy's `splu`
+     takes 60 ms in all. The factorization alone, 204 ms, is about
+     three times SuperLU's supernodal one. AMD's quotient graph is the
+     open question below.
+   - **`refactor` keeps the ordering and chooses the pivots again** by
+     the same threshold, rather than keeping the pivots where they are
+     still good enough: the same work, and no second rule.
+   - **`NotConverged` does not carry the last iterate**, as an `Error`
+     holds the numbers that explain it; a program that wants it with
+     fewer iterations sets `max_iter` and reads the residual.
+   - **Each solver is SciPy's line for line**: CG's loop and its
+     strict test `‖r‖ < atol`; GMRES preconditioned on the left, with
+     Givens rotations as LAPACK's `dlartg`, `max_iter` counting
+     restarts, and SciPy's adaptive tolerance for the inner iterations.
+     So the iterations are SciPy's exactly, not to a tolerance.
+
+   Tested by `scipy_solve_test.dx`, which reads
+   `testdata/scipy/solve.txt`, written by `testdata/scipy/solve.py`
+   with SciPy 1.16.3 and NumPy 2.3.5: the five-point Laplacian of a 20
+   by 20 grid, an upwind convection-diffusion matrix on the same grid,
+   and a circuit-like unsymmetric matrix of 300 with three couplings a
+   row. The LU's solutions agree with `splu`'s within `1e-12` of their
+   largest, and its fill is held to at most a quarter over SuperLU's
+   `MMD_AT_PLUS_A` (7,458 to 7,344, 7,458 to 7,344 and 9,713 to
+   10,615; COLAMD gives 10,048, 10,048 and 13,044). CG with no
+   preconditioner, Jacobi and ILU(0) on the Laplacian, and GMRES with
+   each on all three, take SciPy's iterations exactly, 11 to 130, and
+   agree with its solutions within `1e-8`; ILU(0) is computed in the
+   script, as SciPy has none. Halving GMRES's inner tolerance makes the
+   test fail, at 133 iterations to 130. `lu_test.dx` holds the rest:
+   the 30 by 30 Laplacian solved to `1e-12` with less than half the
+   natural order's fill (20,702 to 54,058), pivoting off a zero
+   diagonal, the threshold at 0.1 and 1, `refactor` with new values,
+   each error's message, ILU(0) of a tridiagonal matrix being its LU,
+   so that GMRES takes one iteration, `NotConverged` and `b = 0`, and
+   CG over a matrix-free `Operator`. All of it under both backends
+   and `-effects`.
+
 8. **BDF:** `ode.options().bdf()` in std/ode, as SciPy's `BDF`, with a
    dense or a sparse Jacobian and `sparse_jac(pattern)`. Tested
    against SciPy on Robertson, its steps and evaluations, and on a
@@ -919,8 +975,67 @@ a shape mismatch is in std/tensor.
    unknowns, with a sparse Jacobian; the counts of evaluations that
    grouped differences save.
 
-9. **The site:** the physics sections of htdocs/for-you.html and
-   htdocs/personas.html lose "sparse matrices, and BDF".
+   *Done.* `Method.Bdf`, `options().bdf()` and `sparse_jac(pattern)`,
+   an `Options.jac_pattern` of a `sparse.Csr[f64]` whose values are
+   ignored, with `solve`, `solve_jac`, the stepper and dense output as
+   for the other methods. std/ode/bdf.dx is SciPy's `BDF` line for
+   line: `compute_R` and `change_D`, `solve_bdf_system` with its four
+   iterations and its stopping rule, the step's loop with its new
+   Jacobian at the prediction when Newton fails, and the choice of the
+   order from the three error estimates. Where it differs from the
+   sketch:
+   - **A sparse Jacobian of the program's is the pattern's values.**
+     The `jac` that `solve_jac` takes for a dense Jacobian, which
+     writes n × n numbers row by row, writes the pattern's elements in
+     its CSR order for a sparse one, so one signature serves both and
+     the solver keeps a single list of values, with no matrix built a
+     step.
+   - **The groups of columns are greedy in column order**, where
+     SciPy's `group_columns` takes the columns in a random order of
+     seed 0. On the Brusselator's pattern both make four groups.
+   - **The Newton matrix keeps its ordering**: the first LU orders it
+     and each later one is `refactor`, where SciPy's `splu` orders
+     every matrix again.
+   - **The dense output is in the power basis** of the step's `x`, as
+     std/ode's other interpolants are, converted from SciPy's product
+     form, so it agrees with SciPy's to rounding, not to the bit.
+   - **The sparse path allocates**: each LU builds its matrix and each
+     Newton iteration's solve returns a new list. The dense path, as
+     Radau's, does not.
+
+   Tested by `bdf_test.dx`, which reads `testdata/scipy/bdf.txt`,
+   written by `testdata/scipy/bdf.py` with SciPy 1.16.3 and NumPy
+   2.3.5: Robertson to `t = 1e5` and Van der Pol at μ = 1000 to 3000
+   with their dense Jacobians, and the 1-D Brusselator of Hairer and
+   Wanner on 500 points, 1000 unknowns, to `t = 10`, with its sparse
+   Jacobian given and again with only its pattern. The steps, the
+   evaluations of f and of the Jacobian, and the LU factorizations
+   are SciPy's exactly in all four (327, 1848 and 224 steps; 68, 419
+   and 42 LU), not within 2% as the Radau comparison allows. With only
+   the pattern, each of the two Jacobians costs five evaluations, the
+   point and four groups, where columns one at a time would cost
+   1000; SciPy does not count those, and the test checks that std/ode
+   counts them. The states at the end and from the interpolants at ten
+   times, every 50th component of the Brusselator, agree within two
+   tolerances. Changing Newton's iterations from 4 to 5 makes the test
+   fail, at 330 steps to 327. By hand: decay forwards and backwards,
+   the stiff problem whose solution is `cos t` with its Jacobian and by
+   differences in the same steps, Van der Pol by dense differences
+   against its Jacobian, a stepper taking `solve`'s steps with its
+   interpolant at each step's end within `1e-12` of the state, and a
+   pattern of the wrong size. Under both backends and `-effects`. The
+   Brusselator takes 61 ms with its Jacobian and 58 ms with only its
+   pattern, under `-O`; SciPy's `BDF` takes 44 and 57.
+
+9. **AMD:** the ordering of step 7 replaced by Amestoy, Davis and
+   Duff's approximate minimum degree on a quotient graph, with
+   element absorption and mass elimination, for its speed on large
+   grids and a fill nearer SuperLU's (Open questions, "AMD's quotient
+   graph"). Tested against SciPy's fill and timed against `splu` as
+   step 7 was.
+
+10. **The site:** the physics sections of htdocs/for-you.html and
+    htdocs/personas.html lose "sparse matrices, and BDF".
 
 ## Open questions
 
@@ -940,9 +1055,16 @@ a shape mismatch is in std/tensor.
   build that asks, as BLAS is for std/linalg: faster, supernodal and
   threaded, and with the bits of a library. Worth it once step 7's
   LU has been timed against SciPy's.
-- **AMD or COLAMD on matrices far from symmetric.** Step 7 compares
-  its fill with SciPy's on a circuit-like matrix; if AMD on `Aᵀ + A`
-  is much worse there, COLAMD becomes an option of `lu`.
+- **AMD's quotient graph.** Step 7's exact minimum degree takes most
+  of `lu`'s time on a large grid and fills a quarter more than
+  SuperLU's multiple minimum degree there. Amestoy, Davis and Duff's
+  AMD, on a quotient graph with approximate degrees, element
+  absorption and mass elimination, is the known answer, and a longer
+  piece of code.
+- **AMD or COLAMD on matrices far from symmetric.** On step 7's
+  circuit-like matrix the symmetric ordering fills less than COLAMD
+  and than SuperLU's MMD; a matrix much further from symmetric may
+  still call for COLAMD as an option of `lu`.
 - **Complex sparse matrices**, for frequency-domain circuits and
   Helmholtz problems: `T: float` becomes a bound that `Complex[f64]`
   meets, which the dense std/linalg does not have either.

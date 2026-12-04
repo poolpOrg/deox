@@ -1,4 +1,5 @@
 import "os"
+import "task"
 
 struct Holder { name: string }
 
@@ -23,7 +24,7 @@ fn local_borrow() -> borrow string {              // ERROR "has no borrowed para
 fn main() {
     let a = "hello"
     let n = takes(a)
-    let m = takes(a)                                // ERROR "was moved at line 25"
+    let m = takes(a)                                // ERROR "was moved at line 26"
     let h = Holder{ name: "n" }
     let moved_field = h.name                        // ERROR "cannot move a field"
     let b = "world"
@@ -42,9 +43,8 @@ fn main() {
     let ch = chan string(1)
     let bor = view[0]
     ch <- bor                                       // ERROR "cannot send a borrow"
-    spawn fn() { print(bor) }                       // ERROR "which is a borrow"
-    let lent = "lent"
-    spawn lend(lent)                                // ERROR "by borrow, but the task may outlive it"
+    let g = task.group()
+    g.start(fn() { print(bor) })                    // ERROR "which is a borrow"
     let d = "d"
     let closure = fn() => takes(d)                  // ERROR "cannot move d out of a closure"
     print(d)                                        // ERROR "was moved at line 49"

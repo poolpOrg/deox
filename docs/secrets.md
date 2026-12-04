@@ -361,12 +361,15 @@ whatever instructions the CPU has. Checked here:
   in `ctr512` in the wide kernel's loop, was reported in `ctr512` on
   this machine. With `DEOX_CPU=-avx512` it was not, because the kernel
   then does not run.
-- *A false negative to settle first.* The same plant indexed by a
-  round-key byte was reported at `-O0` and missed at `-O2`. The key's
-  shadow is intact where `expand` reads the key's words, and clean in
-  the round keys it builds from them in the next loop. Whether that is
-  MemorySanitizer's or the shape of the code is not known. It has to be
-  understood before a pass of this check means anything for keys.
+- *A false negative, and its cause.* The same plant indexed by a
+  round-key byte was reported at `-O0` and missed at `-O2`. At `-O2`,
+  clang merges `expand`'s two 32-bit loads of each round key's words
+  into one vector load and puts a `freeze` on it, and MemorySanitizer
+  takes a frozen value to be defined: the round keys came out of
+  `expand` public. MemorySanitizer runs at the end of the optimisation
+  passes, after the merge; `-mllvm -sanitizer-early-opt-ep` runs it at
+  their start, before the merge, and with it the plant is reported and
+  the 18 packages still report nothing.
 - *Cost.* clang with its MemorySanitizer runtime, from the
   distribution's packages. The 18 packages took 82 s against 38 s for
   a plain `-O` run; most of both is compiling. It covers the C backend
@@ -393,6 +396,64 @@ in a 512-bit kernel. The work, in order:
 4. Explain the `-O2` loss of the key's taint.
 5. Write `memcheck_` tests long enough for the wide kernels.
 6. Add a planted leak in a wide kernel, which must be reported.
+
+*Done* (step 2 of #561), all six:
+
+- CI's fast job prints the runner's CPU and which of the wide kernels'
+  instructions it has, beside the C compiler's version.
+- Built with `-DDX_CT_MSAN` under `-fsanitize=memory`,
+  `dx_rt_ct_poison` and `dx_rt_ct_unpoison` are `__msan_poison` and
+  `__msan_unpoison`, and the generated marks are compiled in as they
+  are under `DX_CT_VALGRIND`.
+- In any build under MemorySanitizer, the barrier passes the shadow
+  around its assembly statement (`dx_ct_barrier_u64` in `deox_core.h`),
+  and `cpu.aeskeygenassist` is `DX_AESKEYGEN`, whose result is as
+  secret as its operand. Elsewhere both are what they were.
+- The loss at `-O2` is the `freeze` above, and the build runs
+  MemorySanitizer early.
+- `aes`'s `memcheck_modes` goes to 256 and 300 bytes, which reach the
+  CTR kernels. `aesgcm`'s `memcheck_seal_and_open` already went to 300.
+- `TestCtMsan` (internal/testrun) runs `std/internal/ct`'s fixtures,
+  where the two leaks must be reported and the quiet tests must not,
+  and every package's `memcheck_` tests, which must report nothing.
+  On a CPU with AVX-512 and VAES, it also runs `aes`'s `memcheck_modes`
+  over a copy of std whose `ctr512` stores at an address made from a
+  round-key byte, which must be reported. Without the early pass, it is
+  not. The test runs when `DEOX_CT_MSAN` is set.
+
+**In CI** (step 3 of #561). The `ct-msan` job of ci.yml runs
+`TestCtMsan` with clang 18, the `ubuntu-24.04` image's, on every pull
+request and every push to main, beside `TestCtValgrind`. A probe of
+the runner found an AMD EPYC 7763: AES-NI, PCLMULQDQ, AVX2, VAES and
+VPCLMULQDQ, and no AVX-512. So, plainly:
+
+- CI's runners check the 256-bit kernels on the real CPU: `ctr256`,
+  `ctrle256` and `ghash256` of `aesgcm_hw`, ChaCha20's `blocks8` and
+  Poly1305's `poly4`. The `memcheck_` tests reach them: `chacha20`'s
+  now goes to 600 and 1100 bytes, and `poly1305`'s and
+  `chacha20poly1305`'s to 1100, which reach the 16-block kernels on a
+  machine with AVX-512 too. Valgrind runs none of the VAES ones. The
+  self-check that must fire there is a leak planted in `ctr256` by a
+  round key (`TestCtMsan/planted256`).
+- CI's runners do not run the 512-bit kernels: `ctr512`, `seal512`,
+  `ghash512` and `ctrle512`, `blocks16` and `poly8`. Those are checked
+  by `@ct_test`, by review, and by `TestCtMsan` on any machine with
+  AVX-512 and VAES, with clang and its MemorySanitizer runtime, from
+  the repository's root:
+
+  ```
+  DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
+  ```
+
+  There `TestCtMsan/planted`, the leak planted in `ctr512`, must pass
+  and not skip: it is reported, so the 512-bit kernels ran under the
+  instrument. The job allows that plant's skip only on a CPU without
+  AVX-512.
+
+The 512-bit kernels are left out of CI by choice, and documented so
+here and in docs/threat-model.md. A self-hosted runner with AVX-512,
+Intel's SDE (an emulator, and a download) under the tests, or the
+taint pass over the IR would each close the gap; none is planned.
 
 If the runners lack AVX-512, the 512-bit kernels need a machine that
 has it (a self-hosted runner, the author's call) or the IR taint pass,

@@ -159,7 +159,7 @@ function, not the package: `tar.reader` needs no grant and
 
 Not capabilities: `print`, the standard streams a process is given,
 `os.args()`, `os.exit`, `os.pid`, the monotonic `time.now`,
-`time.sleep`, `spawn` and channels.
+`time.sleep`, starting a task (std/task) and channels.
 
 A table entry stops the walk. `sqlite.open` and `sqlite.open_memory`
 both call C's `sqlite3_open_v2`; the table says that the first uses

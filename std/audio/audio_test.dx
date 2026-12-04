@@ -4,6 +4,7 @@
 
 import "math"
 import "strings"
+import "task"
 import "time"
 
 // A ramp: each sample one more than the last, so that a test sees
@@ -115,7 +116,8 @@ struct Note {
     let (tx, rx) = ring[u64](16)
     let done = chan u64(1)
     let send = done.copy()
-    spawn fn() {
+    let g = task.group()
+    g.start(fn() {
         let mut sum: u64 = 0
         let mut got = 0
         while got < 10000 {
@@ -128,7 +130,7 @@ struct Note {
             }
         }
         send <- sum
-    }
+    })
     let mut v: u64 = 1
     while v <= 10000 {
         if tx.push(v) { v += 1 } else { time.sleep(0) }

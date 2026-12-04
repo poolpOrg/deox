@@ -372,7 +372,7 @@ In order, each step shipping on its own:
    because with constant arguments the path taken is the one the
    program would take at start-up. A builtin, a foreign function, a
    package-level `mut`, a value that is not a constant, a float, a
-   string, a closure, `defer`, a call through an interface, a trap, a
+   string, a closure, `onexit`, a call through an interface, a trap, a
    call nested more than 1000 deep, more than 256 MiB of aggregates or
    more than 10^7 steps leaves the value to the initialiser, as
    before. The budget is set from the measurement this step asked for:

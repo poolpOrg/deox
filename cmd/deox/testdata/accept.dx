@@ -12,14 +12,15 @@ import "context"
 import "net/http"
 import "net"
 import "os"
+import "task"
 import "time"
 
 fn hello(req: http.Request) -> http.Response {
     return http.response(200, "hello\n")
 }
 
-fn run(l: own net.Listener, ctx: own context.Context, done: own chan string) {
-    match http.serve_ctx(l, http.fn_handler(hello), ctx) {
+fn run(l: own net.Listener, ctx: context.Context, done: chan string) {
+    match http.serve_ctx(l, http.fn_handler(hello), ctx.copy()) {
         Ok(_)  => done <- "server stopped"
         Err(e) => done <- f"server failed: {e.message()}"
     }
@@ -32,7 +33,14 @@ fn main() -> Result[(), Error] {
     let addr = l.addr()
     let ctx = context.with_cancel(context.background())
     let done = chan string(1)
-    spawn run(l, ctx.copy(), done.copy())
+    // The server is a task of a group; the closure cannot move what it
+    // captured out, so the listener is handed over in a slot.
+    let server = task.group()
+    let mut slot = Some(l)
+    let (stop, said) = (ctx.copy(), done.copy())
+    server.start(fn() {
+        if let Some(l) = slot.take() { run(l, stop, said) }
+    })
 
     // One descriptor kept back, so that the last connection is made
     // when the server has none left to accept it with.
@@ -89,8 +97,8 @@ fn main() -> Result[(), Error] {
         return Ok
     }
     select {
-        case said := <-done: print(said or "nothing")
-        default:             print("server still up")
+        said = <-done => print(said or "nothing")
+        _             => print("server still up")
     }
     while let Some(c) = held.pop() { c.close() }
     time.sleep(100 * time.millisecond)

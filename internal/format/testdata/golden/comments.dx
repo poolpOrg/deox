@@ -70,16 +70,18 @@ fn build(
     }
     select {  // waits
         // a value
-        case v := <-results: handle(v)  // handled
+        v = <-results => handle(v)  // handled
         // sending
-        case out <- v: sent()
-        case <-done:  // stop
+        out <- v => sent()
+        <-done => {  // stop
             return p
-        case <-tick: { }
+        }
+        <-tick => {}
         // nothing ready
-        default:
+        _ => {
             a += 1
             continue
+        }
         // end of cases
     }
     if a > 0 { return p }  // positive

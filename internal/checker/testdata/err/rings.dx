@@ -1,4 +1,5 @@
 // What a ring or a field bound refuses, in the body and at the call.
+import "math/bigint"
 import "math/decimal"
 
 fn h[T: ring](a: T, b: T) -> T { return a * b + a }
@@ -29,6 +30,9 @@ unit m
 
 fn main() {
     let a = f(7, 2)  // ERROR "int does not satisfy field: an integer is no field: its / truncates"
+    let b = bigint.from_int(7)
+    let c = f(b, b)  // ERROR "bigint.Int does not satisfy field: it is a ring and no field, as it has no div: its quotients are named by how they round, div_ceil, div_euclid, div_floor, div_trunc; bound the parameter by ring"
+    let g = b / b    // ERROR "cannot apply / to values of type bigint.Int; it has no div, and names the operation by its kind: div_ceil, div_euclid, div_floor, div_trunc"
     let d = decimal.from_int(1)
     let e = h(d, d)                  // ERROR "decimal.Decimal does not satisfy ring: its add returns Result[decimal.Decimal, decimal.Error], and an operator returns the type itself, -> decimal.Decimal; call the method and handle the result, a.add(b)?"
     let p = h(P{ x: 1 }, P{ x: 2 })  // ERROR "P does not satisfy ring: it has no method add; a ring has the operators' methods, fn (a: P) add(b: P) -> P"

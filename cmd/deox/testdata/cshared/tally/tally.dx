@@ -1,5 +1,6 @@
 // The second library of TestCShared, loaded into one host with
 // testdata/carchive/greet, each with a runtime of its own.
+import "task"
 
 fn primes(n: int) -> List[int] {
     let mut out = List[int]()
@@ -26,7 +27,7 @@ fn count() -> int {
     return table.len() as int
 }
 
-fn add(from: int, out: own chan int) {
+fn add(from: int, out: chan int) {
     out <- table[from as size] + table[(from + 1) as size]
 }
 
@@ -35,12 +36,18 @@ fn add(from: int, out: own chan int) {
 @export("tally_sum")
 fn sum() -> int {
     let parts = chan int(5)
-    for k in 0..5 {
-        spawn add(2 * k, parts.copy())
-    }
     let mut total = 0
-    for _ in 0..5 {
-        total += (<-parts) or 0
+    with s = task.scope() {
+        for k in 0..5 {
+            s.start(fn() {
+                add(2 * k, parts)
+                return Ok
+            })
+        }
+        for _ in 0..5 {
+            total += (<-parts) or 0
+        }
+        s.wait() or panic("tally_sum: a part failed")
     }
     return total
 }
