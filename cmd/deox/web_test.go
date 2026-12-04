@@ -84,6 +84,12 @@ process.exitCode = r.code;
 // gave it, writes others, and fetches from a server.
 func TestWeb(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWeb(t, backend) })
+	}
+}
+
+func testWeb(t *testing.T, backend string) {
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
 		t.Skip("no binaryen, for Asyncify")
 	}
@@ -94,7 +100,7 @@ func TestWeb(t *testing.T) {
 	site := func(t *testing.T, src, name string) string {
 		t.Helper()
 		out := filepath.Join(dir, name)
-		if o, errs, code := cli(t, cache, dir, "", "web", "-o", out, src); code != 0 {
+		if o, errs, code := cli(t, cache, dir, "", "web", "-backend="+backend, "-o", out, src); code != 0 {
 			t.Fatalf("deox web %s: exit %d\n%s%s", name, code, o, errs)
 		}
 		for _, f := range []string{"app.wasm", "deox_host.js", "index.html"} {
