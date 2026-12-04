@@ -1,8 +1,8 @@
 # Polynomials and number theory: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built" are done: this page, std/math/ntheory, and std/math/poly
-with its factoring and roots. It is written to find
+Status: built. Steps 1 to 5 of "How it would be built" are done:
+this page, std/math/ntheory, std/math/poly with its factoring and
+roots, and the site's lines on them. It is written to find
 out what a mathematician needs beyond the exact numbers std already
 has, `bigint.Int`, `rational.Rational` and `complex.Complex[T]`, to do
 algebra and number theory: integers modulo n as a ring that generic
@@ -539,6 +539,13 @@ cleared before it is made. Every test runs under both backends.
 5. **The site.** The maths sections of htdocs/for-you.html and
    htdocs/personas.html: what is in, with its sources, and what still
    is not.
+
+   *Done.* personas.html's mathematicians have a claim for
+   std/math/ntheory and one for std/math/poly, the complex numbers'
+   `/` only over a field, and a "Not yet a fit" that names what is
+   still out: symbolic expressions (#469), exact matrices and lattice
+   reduction (#556), and polynomials in several variables factored.
+   for-you.html's mathematician links to the two claims.
 
 ## Open questions
 
