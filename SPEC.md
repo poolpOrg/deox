@@ -3016,6 +3016,7 @@ with the first sentence of its documentation:
 - `math/bigint`: Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.
 - `math/complex`: Complex numbers over any number type: Complex[T], a real and an imaginary part.
 - `math/decimal`: Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.
+- `math/ntheory`: Number theory: the integers modulo M as a ring, Mod[M], and what is computed over the integers: primality, primes, factoring, the Chinese remainder theorem, Jacobi symbols and square roots modulo a prime.
 - `math/random`: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.
 - `math/rational`: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.
 - `math/special`: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).

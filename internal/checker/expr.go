@@ -2746,7 +2746,7 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		if a.Kind == token.INT {
 			v, ok := intConst(a.Lit)
 			if !ok {
-				c.errorf(a.Pos(), "the constant %s is not a size", a.Lit)
+				c.errorf(a.Pos(), "%s", notConstArg(a.Lit))
 			}
 			c.info.Types[a] = types.Typ[types.Size] // for hover
 			return &types.ConstValue{Val: v}
