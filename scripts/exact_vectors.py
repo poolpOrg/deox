@@ -20,8 +20,16 @@ import sympy
 from sympy import GF, QQ
 from sympy.polys.matrices import DomainMatrix
 from sympy.polys.matrices.exceptions import DMNonInvertibleMatrixError
+from sympy.polys.matrices.normalforms import hermite_normal_form, invariant_factors
 
 SYMPY = '1.14.0'
+
+# SymPy 1.14's lll rounds mu to the nearest integer with math.floor,
+# which takes a PythonMPQ through a float: past 2^53 the integer is
+# wrong, the basis is not reduced, and lll fails its own assertion.
+# Its algorithm is kept, with the floor exact.
+import sympy.polys.matrices.lll as _lll
+_lll.mfloor = lambda q: q.numerator // q.denominator
 M64 = (1 << 64) - 1
 BLOCK = 50
 FNV0 = 0xcbf29ce484222325
@@ -173,12 +181,64 @@ def gf_case(p, maxn):
     return case
 
 
+ZZ_BITS = [1, 2, 4, 8, 16, 64]
+
+
+def zz_dm(rows):
+    from sympy import ZZ
+    return DomainMatrix([[ZZ(e) for e in row] for row in rows], (len(rows), len(rows[0])), ZZ)
+
+
+def zz_text(rows):
+    """The results agrees_test.dx writes for a matrix of integers: the
+    matrix, its determinant for a square one, its Hermite normal form,
+    its invariant factors, and the LLL basis of its rows where they are
+    no more than its columns, or None where they are dependent."""
+    nr, nc = len(rows), len(rows[0])
+    dm = zz_dm(rows)
+    lift = lambda m: [[int(e) for e in row] for row in m.to_list()]
+    parts = [mat_text(rows, str)]
+    if nr == nc:
+        parts.append(str(int(dm.det())))
+    h = hermite_normal_form(dm)
+    parts.append(mat_text(lift(h), str) if h.shape[1] > 0 else '[]')
+    parts.append(' '.join(str(int(d)) for d in invariant_factors(dm)))
+    if nr <= nc:
+        # Dependent rows are decided by the rank: SymPy 1.14's lll
+        # notices them only where it divides by a zero length, and
+        # fails its own assertion on a dependent last row.
+        if dm.convert_to(QQ).rank() < nr:
+            parts.append('None')
+        else:
+            parts.append(mat_text(lift(dm.lll()), str))
+    return ' | '.join(parts)
+
+
+def zz_case(maxn):
+    def case(r):
+        entry = lambda r: r.int(ZZ_BITS[r.below(len(ZZ_BITS))])
+        return zz_text(draw(r, entry, lambda a, x, b, y: a * x + b * y, maxn))
+    return case
+
+
+def zzdet_case(r):
+    """A square matrix of 12 to 16 rows, past det_int's switch to the
+    multimodular determinant, entries of up to 64 bits: its
+    determinant alone."""
+    n = 12 + r.below(5)
+    bits = ZZ_BITS[r.below(len(ZZ_BITS))]
+    rows = [[r.int(bits) for _ in range(n)] for _ in range(n)]
+    return mat_text(rows, str) + ' | ' + str(int(zz_dm(rows).det()))
+
+
 KINDS = [
     ('qq', 0x5561, 400, qq_case),
     ('gf2', 0x5562, 300, gf_case(2, 6)),
     ('gf7', 0x5563, 300, gf_case(7, 6)),
     ('gfbig', 0x5564, 200, gf_case(1000000007, 6)),
     ('gf61', 0x5565, 200, gf_case((1 << 61) - 1, 6)),
+    ('zz', 0x5566, 400, zz_case(5)),
+    ('zzdet', 0x5567, 40, zzdet_case),
 ]
 
 
