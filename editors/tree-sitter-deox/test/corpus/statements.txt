@@ -274,18 +274,16 @@ fn f() {
             (break_expression)))))))
 
 ====================
-defer, discard, spawn, unsafe, with
+onexit, onerror, discard, unsafe, with
 ====================
 
 fn f() {
-    defer close(fd)
-    errdefer log(f"failed {path}")
+    onexit close(fd)
+    onerror log(f"failed {path}")
     discard risky()
-    spawn worker(jobs)
-    spawn fn() { worker(jobs) }
     unsafe { let p = SSL_new(ctx.raw); if p == nil { return None } }
-    with db = pool.acquire()?, tx = db.begin()? {
-        tx.commit()?
+    with s = task.scope(), a = arena.new() {
+        s.wait()?
     }
 }
 
@@ -296,13 +294,13 @@ fn f() {
     (identifier)
     (parameters)
     (block
-      (defer_statement
+      (exit_statement
         (expression_statement
           (call_expression
             (identifier)
             (arguments
               (identifier)))))
-      (defer_statement
+      (exit_statement
         (expression_statement
           (call_expression
             (identifier)
@@ -315,20 +313,6 @@ fn f() {
         (call_expression
           (identifier)
           (arguments)))
-      (spawn_statement
-        (call_expression
-          (identifier)
-          (arguments
-            (identifier))))
-      (spawn_statement
-        (closure_expression
-          (closure_parameters)
-          (block
-            (expression_statement
-              (call_expression
-                (identifier)
-                (arguments
-                  (identifier)))))))
       (unsafe_block
         (block
           (let_declaration
@@ -351,20 +335,18 @@ fn f() {
       (with_statement
         (with_binding
           (identifier)
-          (try_expression
-            (call_expression
-              (selector_expression
-                (identifier)
-                (field_identifier))
-              (arguments))))
+          (call_expression
+            (selector_expression
+              (identifier)
+              (field_identifier))
+            (arguments)))
         (with_binding
           (identifier)
-          (try_expression
-            (call_expression
-              (selector_expression
-                (identifier)
-                (field_identifier))
-              (arguments))))
+          (call_expression
+            (selector_expression
+              (identifier)
+              (field_identifier))
+            (arguments)))
         (block
           (expression_statement
             (try_expression
@@ -385,13 +367,14 @@ fn f() {
     jobs <- job
     let j = <-jobs
     select {
-        case v := <-results: handle(v)
-        case (a, b) := <-pairs:
-            use(a)
-            use(b)
-        case out <- v:       sent()
-        case <-done:         return
-        default:             continue
+        v = <-results => handle(v)
+        p = <-pairs => {
+            use(p.0)
+            use(p.1)
+        }
+        out <- v      => sent()
+        <-done        => return
+        _             => continue
     }
 }
 
@@ -434,8 +417,8 @@ fn f() {
         (unary_expression
           (identifier)))
       (select_statement
-        (select_case
-          (identifier)
+        (select_arm
+          (binding_pattern)
           (unary_expression
             (identifier))
           (expression_statement
@@ -443,23 +426,27 @@ fn f() {
               (identifier)
               (arguments
                 (identifier)))))
-        (select_case
-          (tuple_expression
-            (identifier)
-            (identifier))
+        (select_arm
+          (binding_pattern)
           (unary_expression
             (identifier))
           (expression_statement
-            (call_expression
-              (identifier)
-              (arguments
-                (identifier))))
-          (expression_statement
-            (call_expression
-              (identifier)
-              (arguments
-                (identifier)))))
-        (select_case
+            (block
+              (expression_statement
+                (call_expression
+                  (identifier)
+                  (arguments
+                    (selector_expression
+                      (identifier)
+                      (tuple_index)))))
+              (expression_statement
+                (call_expression
+                  (identifier)
+                  (arguments
+                    (selector_expression
+                      (identifier)
+                      (tuple_index))))))))
+        (select_arm
           (send_statement
             (identifier)
             (identifier))
@@ -467,12 +454,13 @@ fn f() {
             (call_expression
               (identifier)
               (arguments))))
-        (select_case
+        (select_arm
           (unary_expression
             (identifier))
           (expression_statement
             (return_expression)))
-        (default_case
+        (select_arm
+          (wildcard_pattern)
           (expression_statement
             (continue_expression)))))))
 
@@ -643,3 +631,33 @@ fn f() {
             (expression_statement
               (break_expression
                 (label)))))))))
+
+================================================================================
+A chain split before its dots
+================================================================================
+
+fn f() {
+    let n = xs
+        .filter(keep)
+        .len()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (selector_expression
+            (call_expression
+              (selector_expression
+                (identifier)
+                (field_identifier))
+              (arguments
+                (identifier)))
+            (field_identifier))
+          (arguments))))))

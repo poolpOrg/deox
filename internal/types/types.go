@@ -918,6 +918,9 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 				if b := AssocOf(n, x.Name); b != nil {
 					return b
 				}
+				if b := inferAssoc(n, x.Param, x.Name); b != nil {
+					return b
+				}
 			}
 			if tp, ok := r.(*TypeParam); ok {
 				return &AssocRef{Param: tp, Name: x.Name}
@@ -1038,6 +1041,51 @@ func AssocOf(n *Named, name string) Type {
 		return nil
 	}
 	return n.Origin().assoc[name]
+}
+
+// inferAssoc finds the associated type name of n, a type p was bound
+// to, from n's methods, as the checker's bound check does when it sees
+// n passed for p: the type unified with name in the signature of each
+// method of p's bound that declares it. A type reached only through a
+// result, Tape[Host[f64]] of a function returning Tape[Host[T]], has
+// had no bound check of its own. Recorded on n.
+func inferAssoc(n *Named, p *TypeParam, name string) Type {
+	for _, bn := range p.InterfaceBounds() {
+		it, ok := bn.Underlying().(*Interface)
+		if !ok {
+			continue
+		}
+		ap := it.AssocParams[name]
+		if ap == nil {
+			continue
+		}
+		binds := map[*TypeParam]Type{}
+		for _, m := range it.Methods {
+			f := n.Method(m.Name)
+			if f == nil {
+				return nil
+			}
+			have := n.MethodSig(f)
+			if len(have.Params) != len(m.Sig.Params) {
+				return nil
+			}
+			for i := range m.Sig.Params {
+				Unify(m.Sig.Params[i].Type, have.Params[i].Type, binds)
+			}
+			if m.Sig.Result != nil && have.Result != nil {
+				Unify(m.Sig.Result, have.Result, binds)
+			}
+		}
+		if b, ok := binds[ap]; ok {
+			for an, aq := range it.AssocParams {
+				if v, ok := binds[aq]; ok {
+					n.SetAssoc(an, v)
+				}
+			}
+			return b
+		}
+	}
+	return nil
 }
 
 // SetAssoc records a concrete associated type on a named type, on the

@@ -484,8 +484,24 @@ func TestPrograms(t *testing.T) {
 			wantOut: "41\n80\n1 2 3 0\n",
 		},
 		{
-			file:      "deferborrow.dx",
+			file:      "onexitborrow.dx",
 			wantOut:   "work noisy-2-with-a-long-name\ndefer sees noisy-1-with-a-long-name 2\ndefer item item-1-with-a-long-name\ndefer first item-1-with-a-long-name\n0\nwork noisy-1-with-a-long-name\ndefer sees noisy-1-with-a-long-name 1\ndefer item item-1-with-a-long-name\ndefer first item-1-with-a-long-name\n0\nwork noisy-2-with-a-long-name\ndefer sees noisy-1-with-a-long-name 2\ndefer item item-1-with-a-long-name\ndefer first item-1-with-a-long-name\ndrop noisy-2-with-a-long-name\ndrop noisy-1-with-a-long-name\n",
+			wantExit:  -1,
+			wantPanic: "boom",
+		},
+		{
+			// SPEC §11.14: drops and onexits interleaved, on every exit;
+			// an onexit after `let g = task.group()` wakes g's task
+			// before g's drop joins it.
+			file: "onexitorder.dx",
+			wantOut: "body\ndrop c\nexit 2\ndrop b\nexit 1\ndrop a\n--\n" +
+				"drop b\nexit 1\ndrop a\n--\n" +
+				"body\nexit 2\ndrop b\nexit 1\ndrop a\n--\n" +
+				"drop m0\nexit l0\ndrop l0\ndrop m1\nexit l1\ndrop l1\n--\n" +
+				"drop qy\nexit q\ndrop qx\ndrop qa\n--\n" +
+				"drop qy\nexit q\ndrop qx\nonerror\ndrop qa\n--\n" +
+				"serve returns\ndrop after onexit\nclose stop\naccept: cancelled\ndrop before g\nserved\n--\n" +
+				"exit p0\ndrop p0\nexit p1\ndrop p1\ndrop outer\n",
 			wantExit:  -1,
 			wantPanic: "boom",
 		},
@@ -500,10 +516,6 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "arrayloop.dx",
 			wantOut: "1\n2\n23\n9\n1\n2\n3\n9\n1\n7\n7\n7\n",
-		},
-		{
-			file:    "spawnvalue.dx",
-			wantOut: "8\n20\n21\n60\n55\n61\n72\n",
 		},
 		{
 			file:    "backendsagree.dx",
@@ -735,15 +747,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "5 16\n5 4\n3\n35\n1a\n2b\n10 7 true false\n6 4 99\n1 9 0\n6 11 30\n",
 		},
 		{
-			file:    "spawnmethod.dx",
-			wantOut: "alpha 1 beta 2\n7 3\n",
-		},
-		{
 			file:    "corners.dx",
 			wantOut: "a é true 2 4\n15 18 9\n3 2\n3 later 1\n340282366920938463463374607431768211455 -170141183460469231731687303715884105727 18446744073709551615 511 10 18446744073709551616 340282366920938463463374607431768211454 9223372036854775808 -170141183460469231731687303715884105726 55340232221128654848\n",
 		},
 		{
-			file:      "errdefer.dx",
+			file:      "onerror.dx",
 			wantOut:   "inner defer\ndefer 0\nok 1\ninner errdefer\ninner defer\nerrdefer 1\ndefer 1\nerr explicit\ninner defer\nerrdefer 2\ndefer 2\nerr negative\ninner defer\ndefer 3\nok 3\ninner defer\nerrdefer 4\ndefer 4\nerr negative\nfind done\nfind done\nfind failed\n6 -1\n",
 			wantExit:  -1,
 			wantPanic: "boom",
@@ -790,6 +798,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "fortemp.dx",
 			wantOut: "true false 0\n3 is over 2\n3 0\n26 0\ndog\ncat with 9 lives\ndog\n",
+		},
+		{
+			file:    "whiletemp.dx",
+			wantOut: "read p0\ndrop p0\nread p1\ndrop p1\nread p2\ndrop p2\nrounds 2\n",
 		},
 		{
 			file:    "errors.dx",
@@ -1364,6 +1376,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
 		},
 		{
+			file:      "sparseshape.dx",
+			wantOut:   "1 1\n",
+			wantExit:  -1,
+			wantPanic: "sparse: matmul of 2 by 3 and 2 by 3: A's columns are not B's rows",
+		},
+		{
 			file:      "gradstale.dx",
 			wantOut:   "[3 3]\n",
 			wantExit:  -1,
@@ -1576,6 +1594,7 @@ func TestPrograms(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
 			slowProgram(t, tc.file)
+			skipSections(t, tc.file)
 			// Each program is checked, built and run on its own, in a
 			// directory of its own: they run side by side.
 			t.Parallel()
@@ -1881,11 +1900,11 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
-		{file: "../checker/testdata/ok/spawnvalue.dx", must: true},
 		{file: "../checker/testdata/ok/mutslice.dx", must: true},
 		{file: "../checker/testdata/ok/arrayloop.dx", must: true},
 		{file: "../checker/testdata/ok/trivarg.dx", must: true},
-		{file: "../checker/testdata/ok/deferborrow.dx", must: true},
+		{file: "../checker/testdata/ok/onexitborrow.dx", must: true},
+		{file: "../checker/testdata/ok/onexitorder.dx", must: true},
 		{file: "../checker/testdata/ok/closuremut.dx", must: true},
 		{file: "../checker/testdata/ok/namednum.dx", must: true},
 		{file: "../checker/testdata/ok/sliceborrow.dx", must: true},
@@ -1913,10 +1932,9 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/cbwait.dx", must: true},
 		{file: "../checker/testdata/ok/floatstructs.dx", must: true},
 		{file: "../checker/testdata/ok/panics.dx", must: true},
-		{file: "../checker/testdata/ok/panicdefer.dx", must: true},
-		{file: "../checker/testdata/ok/errdefer.dx", must: true},
+		{file: "../checker/testdata/ok/paniconexit.dx", must: true},
+		{file: "../checker/testdata/ok/onerror.dx", must: true},
 		{file: "../checker/testdata/ok/corners.dx", must: true},
-		{file: "../checker/testdata/ok/spawnmethod.dx", must: true},
 		{file: "../checker/testdata/ok/iterators.dx", must: true},
 		{file: "../checker/testdata/ok/orderedmap.dx", must: true},
 		{file: "../checker/testdata/ok/textops.dx", must: true},
@@ -1999,6 +2017,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/shapes.dx", must: true},
 		{file: "../checker/testdata/ok/rewrap.dx", must: true},
 		{file: "../checker/testdata/ok/fortemp.dx", must: true},
+		{file: "../checker/testdata/ok/whiletemp.dx", must: true},
 		{file: "../checker/testdata/ok/condmethods.dx", must: true},
 		{file: "../../examples/maze.dx", args: []string{"selftest"}, must: true},
 		{file: "../checker/testdata/ok/bytelit.dx", must: true},
@@ -2067,6 +2086,7 @@ func TestLLVMBackend(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {
 			slowProgram(t, tc.file)
+			skipSections(t, tc.file)
 			t.Parallel()
 			src, err := os.ReadFile(tc.file)
 			if err != nil {

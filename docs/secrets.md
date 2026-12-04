@@ -1,10 +1,10 @@
 # Secret types: a design sketch
 
-Status: built. All ten steps of "How it would be built" are done (the
-type and its rules, value barriers, `subtle`'s secret forms, the
+Status: built. All eleven steps of "How it would be built" are done
+(the type and its rules, value barriers, `subtle`'s secret forms, the
 wipe, `@ct_test`, the constant-time packages over secrets, secrets in
 foreign declarations, secrets in vectors and in the CPU's
-instructions), and their *Done* paragraphs say what was built and how
+instructions, and the stack scrubbed), and their *Done* paragraphs say what was built and how
 it is tested. What is left is under "Open questions". It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
@@ -174,7 +174,8 @@ a store the backends emit where storage that holds a secret ends:
 - **A local array or struct** that holds a secret is overwritten with
   zeros at the end of its scope, by every path out of it. A scalar
   local is not: it lives in a register, or in a slot that the next
-  frame reuses, and wiping it would force it into memory.
+  frame reuses, and wiping it would force it into memory. The stack
+  it leaves is scrubbed where the function returns (step 11).
 - **A `List[Secret[T]]`** is wiped when it is dropped, its whole
   capacity, and when it grows: `dx_list_grow` gets a variant that
   wipes the buffer it leaves, which is the gap `subtle.wipe_list`
@@ -276,6 +277,189 @@ and a noisy machine fails tests that would pass on a quiet one, which
 is why `-ct` is asked for and not run by default. Without it, `deox
 test` calls each `@ct_test` function once per class as a plain test,
 as a `@fuzz` function runs over its corpus.
+
+## The wide kernels on the real CPU
+
+`TestCtValgrind` runs on Valgrind's emulated CPU, which has AES-NI,
+PCLMULQDQ and AVX2 but not AVX-512, VAES or VPCLMULQDQ. So the widest
+kernels of AES-GCM (`ctr512`, `ghash512`, `seal512`), Poly1305 (`poly8`)
+and ChaCha20 (`blocks16`) are held only by `@ct_test` and by review
+(#561). Three ways to reach them were weighed. The figures below are
+from one machine with all three instruction sets (Zen 5, clang 23),
+with the prototype kept beside the issue rather than in the tree.
+
+**A taint pass over the generated code.** Read the LLVM IR that the
+LLVM backend emits, and the IR that clang makes of the C backend's
+output (`-S -emit-llvm` at `-O2`). Follow secrets from where they enter
+through every instruction, and refuse a `br`, a `switch` or an address
+computed from one.
+
+- *It catches* every path, whatever the tests feed in, and needs no
+  particular CPU: a runner without AVX-512 still checks the 512-bit
+  kernels.
+- *It misses* what instruction selection does after the IR. LLVM's
+  conversion of `cmov` back into branches comes after it, and
+  `TestSecretNoBranch` stays the check of that. It also misses gcc's
+  output, which has no IR.
+- *It costs* a reader of textual IR and a points-to analysis. The
+  kernels take public types (`Simd[u8, 64]`, `u64`, `[5]u64`), because
+  `Secret` stops at their parameters, and their keys cross the heap (the
+  `ref Keys` of `aesgcm_hw`, a `strbuf`). So secrecy has to be seeded at
+  the callers and followed through memory across functions. A pass
+  that is imprecise there refuses public lengths stored beside secrets,
+  and one that is precise is a large piece of work. In CI it costs a
+  compile, seconds, on any runner.
+
+**A trace on the real CPU.** Run the tests under a tracer and compare
+the branches and addresses of two runs that differ only in their
+secrets, as Microwalk does with Pin.
+
+- *Intel PT* needs an Intel CPU and access to its trace unit, which
+  GitHub's runners (virtual machines) do not give. It is out.
+- *Pin* and *DynamoRIO* instrument the binary and decode AVX-512. They
+  catch what the tests run, in machine code, after every compiler pass.
+  They are tools to download (Pin is Intel's and closed, DynamoRIO is
+  BSD), they slow the tests by one or two orders of magnitude, and
+  comparing traces needs inputs whose public parts are identical.
+  Intel's SDE, built on Pin, emulates AVX-512 on a CPU without it.
+
+**MemorySanitizer, as ctgrind on the real CPU.** This is the third way,
+which the issue does not name. `ct.poison` and `ct.unpoison` become
+`__msan_poison` and `__msan_unpoison` in a build with
+`-fsanitize=memory`. The tests that `TestCtValgrind` runs then report
+a branch or an address that depends on a secret, at full speed, on
+whatever instructions the CPU has. Checked here:
+
+- *Propagation through the intrinsics.* A secret's shadow passes
+  through `vaesenc`, `vaesenclast` and `vaesdec` at 128, 256 and 512
+  bits, `vpclmulqdq` at all three widths, `vpshufb`, `vpermq`, the
+  masked adds, `vpmadd52luq`, `vpmuludq`, shifts, rotates and
+  reductions. Two intrinsics are checked strictly instead: a secret
+  operand is reported, and the result is then treated as public.
+  - `aeskeygenassist`, which `aesgcm_hw`'s key expansion uses, gave
+    1,242 false reports in `aesgcm` alone. A wrapper that copies the
+    operand's shadow onto the result silences them.
+  - `vpternlog` is the other, but only as an intrinsic. deox emits none,
+    and the one an `-O2` build gets comes from instruction selection,
+    after MemorySanitizer has run.
+- *The value barrier.* `dx_ct_barrier_u64`'s empty `__asm__` is checked
+  strictly too, which gave 24 false reports in `poly1305`. Keeping the
+  shadow across it (save, unpoison, the barrier, copy the shadow back)
+  silences them.
+- *Flags.* clang's default since 16, `-fsanitize-memory-param-retval`,
+  reports a poisoned argument at the call. It has to be off, so that a
+  report is made where a secret is branched on or used as an address,
+  as in Memcheck. With `-fsanitize-recover=memory` and
+  `halt_on_error=0`, every report is printed.
+- *What it found.* `std/internal/ct`'s fixtures were reported (the
+  branch and the index), and its quiet tests were not. With the two
+  wrappers, the 18 packages with `memcheck_` tests ran with no report.
+  The runtime's threads, tasks and C library calls gave none either,
+  although `docs/assurance.md` turned MemorySanitizer down because it
+  expects an instrumented libc: the interceptors were enough here.
+- *A planted leak.* A store whose index is a byte of the message, put
+  in `ctr512` in the wide kernel's loop, was reported in `ctr512` on
+  this machine. With `DEOX_CPU=-avx512` it was not, because the kernel
+  then does not run.
+- *A false negative, and its cause.* The same plant indexed by a
+  round-key byte was reported at `-O0` and missed at `-O2`. At `-O2`,
+  clang merges `expand`'s two 32-bit loads of each round key's words
+  into one vector load and puts a `freeze` on it, and MemorySanitizer
+  takes a frozen value to be defined: the round keys came out of
+  `expand` public. MemorySanitizer runs at the end of the optimisation
+  passes, after the merge; `-mllvm -sanitizer-early-opt-ep` runs it at
+  their start, before the merge, and with it the plant is reported and
+  the 18 packages still report nothing.
+- *Cost.* clang with its MemorySanitizer runtime, from the
+  distribution's packages. The 18 packages took 82 s against 38 s for
+  a plain `-O` run; most of both is compiling. It covers the C backend
+  as clang compiles it. Instrumenting the LLVM backend's IR the same
+  way was not tried.
+
+**What all three share.** The tests have to reach the kernels. The
+256- and 512-bit kernels take 256 bytes at a time, and `aes`'s
+`memcheck_modes` stops at 64 bytes, so it never calls `ctr512` (that
+plant needed a 300-byte test). A dynamic check also covers the 512-bit
+kernels only on a CPU that has AVX-512, VAES and VPCLMULQDQ. Whether
+GitHub's `ubuntu-24.04` runners do is not known here, and step 2's
+first job is to print it.
+
+**The choice.** MemorySanitizer is proposed for step 2. It reuses
+`TestCtValgrind`'s marks and tests, runs at native speed on the real
+instructions, needs no tool beyond clang, and caught the planted leak
+in a 512-bit kernel. The work, in order:
+
+1. Print the runner's CPU flags.
+2. Map `poison` and `unpoison` to MemorySanitizer in a sanitized build.
+3. Add the `aeskeygenassist` and barrier wrappers, each in that build
+   only.
+4. Explain the `-O2` loss of the key's taint.
+5. Write `memcheck_` tests long enough for the wide kernels.
+6. Add a planted leak in a wide kernel, which must be reported.
+
+*Done* (step 2 of #561), all six:
+
+- CI's fast job prints the runner's CPU and which of the wide kernels'
+  instructions it has, beside the C compiler's version.
+- Built with `-DDX_CT_MSAN` under `-fsanitize=memory`,
+  `dx_rt_ct_poison` and `dx_rt_ct_unpoison` are `__msan_poison` and
+  `__msan_unpoison`, and the generated marks are compiled in as they
+  are under `DX_CT_VALGRIND`.
+- In any build under MemorySanitizer, the barrier passes the shadow
+  around its assembly statement (`dx_ct_barrier_u64` in `deox_core.h`),
+  and `cpu.aeskeygenassist` is `DX_AESKEYGEN`, whose result is as
+  secret as its operand. Elsewhere both are what they were.
+- The loss at `-O2` is the `freeze` above, and the build runs
+  MemorySanitizer early.
+- `aes`'s `memcheck_modes` goes to 256 and 300 bytes, which reach the
+  CTR kernels. `aesgcm`'s `memcheck_seal_and_open` already went to 300.
+- `TestCtMsan` (internal/testrun) runs `std/internal/ct`'s fixtures,
+  where the two leaks must be reported and the quiet tests must not,
+  and every package's `memcheck_` tests, which must report nothing.
+  On a CPU with AVX-512 and VAES, it also runs `aes`'s `memcheck_modes`
+  over a copy of std whose `ctr512` stores at an address made from a
+  round-key byte, which must be reported. Without the early pass, it is
+  not. The test runs when `DEOX_CT_MSAN` is set.
+
+**In CI** (step 3 of #561). The `ct-msan` job of ci.yml runs
+`TestCtMsan` with clang 18, the `ubuntu-24.04` image's, on every pull
+request and every push to main, beside `TestCtValgrind`. A probe of
+the runner found an AMD EPYC 7763: AES-NI, PCLMULQDQ, AVX2, VAES and
+VPCLMULQDQ, and no AVX-512. So, plainly:
+
+- CI's runners check the 256-bit kernels on the real CPU: `ctr256`,
+  `ctrle256` and `ghash256` of `aesgcm_hw`, ChaCha20's `blocks8` and
+  Poly1305's `poly4`. The `memcheck_` tests reach them: `chacha20`'s
+  now goes to 600 and 1100 bytes, and `poly1305`'s and
+  `chacha20poly1305`'s to 1100, which reach the 16-block kernels on a
+  machine with AVX-512 too. Valgrind runs none of the VAES ones. The
+  self-check that must fire there is a leak planted in `ctr256` by a
+  round key (`TestCtMsan/planted256`).
+- CI's runners do not run the 512-bit kernels: `ctr512`, `seal512`,
+  `ghash512` and `ctrle512`, `blocks16` and `poly8`. Those are checked
+  by `@ct_test`, by review, and by `TestCtMsan` on any machine with
+  AVX-512 and VAES, with clang and its MemorySanitizer runtime, from
+  the repository's root:
+
+  ```
+  DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
+  ```
+
+  There `TestCtMsan/planted`, the leak planted in `ctr512`, must pass
+  and not skip: it is reported, so the 512-bit kernels ran under the
+  instrument. The job allows that plant's skip only on a CPU without
+  AVX-512.
+
+The 512-bit kernels are left out of CI by choice, and documented so
+here and in docs/threat-model.md. A self-hosted runner with AVX-512,
+Intel's SDE (an emulator, and a download) under the tests, or the
+taint pass over the IR would each close the gap; none is planned.
+
+If the runners lack AVX-512, the 512-bit kernels need a machine that
+has it (a self-hosted runner, the author's call) or the IR taint pass,
+which needs no particular CPU, as a second check. The trace tools are
+not proposed: they catch what MemorySanitizer catches, slower, behind a
+download.
 
 ## Generics, tasks and foreign code
 
@@ -645,7 +829,6 @@ Each step stands alone, with its own test:
    pointer to secrets where C wants a `*u8`; `TestSecretForeign`
    (internal/cgen/secret_test.go) has `getentropy`, declared to take a
    `*mut Secret[u8]`, fill an array of secrets under both backends.
-
 9. **Secrets in vectors.** `Simd[Secret[T], N]` and
    `Mask[Secret[T], N]`, with the lane-wise forms of the rules above
    and nothing else; `chacha20`'s four-block rounds over them, with no
@@ -703,6 +886,14 @@ Each step stands alone, with its own test:
    secret lanes with every allowed operation, run by
    `TestSimdLowerings` in both forms of the C backend under every C
    compiler present and by `TestLLVMBackend`.
+
+   What the open question left of vectors, settled for #463: the lane
+   comparisons stay refused. A comparison of secret lanes would give a
+   `Mask[Secret[T], N]` whose one safe use is `choose`, and no package
+   needs one: `chacha20`, `aes` and `sha3` only add, rotate, shift and
+   combine bits. They are built, with `choose` as the only way to use
+   their mask, when a package asks. Until then the refusal says they
+   are not built yet and names this step's heading.
 10. **Secrets in the CPU's instructions.** `@ct` on the intrinsics of
    std/internal/cpu whose instruction runs in constant time, each
    marked by hand: such an intrinsic takes secret lanes where its
@@ -760,18 +951,97 @@ Each step stands alone, with its own test:
    outputs of keys of 16, 24 and 32 bytes agree with the portable code
    under qemu on `max`, `cortex-a57` and `cortex-a53`.
 
+   The SHA instructions the open question left were settled by #545
+   for SHA-3: `eor3`, `rax1`, `xar` and `bcax` are on Arm's list of
+   data-independent-time instructions (DDI0601 2026-09, register DIT,
+   field DIT), are marked `@ct`, and `sha3`'s arm64 Keccak holds its
+   state in `Simd[Secret[u64], 2]` with no `declassify`. The SHA-1,
+   SHA-256 and SHA-512 instructions are on the same list but stay
+   unmarked: `sha1`, `sha256` and `sha512` hold their state as public
+   words, not as secrets, so no caller would pass them secret lanes.
+   Marking them comes with moving those packages' state to secrets.
+
+11. **The stack scrubbed.** A function that held a secret in a local
+   clears its frame on return, in both backends, tested by reading
+   the stack after a call in a test-only build.
+
+   *Done* (internal/cgen/scrub.go, `deox_core.h`). A function holds a
+   secret when its receiver, a parameter, its result, a local or any
+   value it computes has a type that holds one. Each such function is
+   a body, `NAME_sb` in C and `@ll_NAME` in IR, behind an entry under
+   its name. A function that holds secrets calls another's `NAME_sb`;
+   every other caller, a function value, an interface's table and a
+   drop call the entry. So a chain of them is scrubbed once, where a
+   caller that holds none enters it, and the bodies still inline into
+   each other. Where a function is also behind a `@nopanic` chain's
+   entry or the sanitizer's, `NAME_sb` is that entry; where the LLVM
+   backend made it IR, `NAME_sb` is a C thunk without the scrub, and
+   the IR of a caller that holds secrets reaches a C one's `NAME_sb`
+   through its bridge.
+
+   Each body's prologue lowers a thread-local mark, `dx_scrub_low`, to
+   its stack pointer. A body whose stack, with every call under it, is
+   bounded within 512 bytes by an estimate from the source (an
+   unchecked leaf or what a `@nopanic` function reaches; parameters,
+   result and locals once and 8 bytes an expression) has no mark: a
+   field multiplication inlines a dozen such helpers, and a mark in
+   each cost curve25519 a quarter of its time. The entry sets the mark
+   to its own stack pointer, calls the body below a pad of 512 bytes,
+   through a pointer the compiler cannot follow so that the body is
+   not inlined into it, lets the pad go, zeroes the registers a call
+   may clobber (an empty function under `zero_call_used_regs("all")`),
+   and zeroes the stack from below its own frame down to 1 KiB under
+   the deepest mark (`dx_scrub_leave`). The registers come first
+   because the dynamic linker, binding the C library's wipe on its
+   first call, saves them all below the area wiped: the test found the
+   one secret left there. A mark outside the stack the entry runs on,
+   left by a task that moved to another thread, is replaced by 16 KiB.
+   The mark compares two addresses, which are public, and may compile
+   to a branch or a select; `TestSecretNoBranch` compiles its
+   functions without it.
+
+   Tests: `TestStackScrub` (internal/cgen/scrub_test.go) builds a
+   function that keeps 48 secrets live at once, more than either
+   architecture has registers, each computed from the one before
+   through a second function, under both backends; the test's C puts
+   in a probe that scans the 16 KiB below its caller's frame for any
+   of them after the call. None is found; with the scrub taken out of
+   the entries, the control, 41 are under the C backend and 34 under
+   LLVM. It also holds that `derive` calls `chain`'s `NAME_sb` and
+   `main` derive's entry. `TestSecretWipe`, `TestSecretHasher` and
+   `TestSecretNoBranch` read the bodies. The constant-time packages'
+   `@ct_test`s pass under `-ct` in both backends.
+
+   The price, in instructions, against main, amd64: 600,000 calls of
+   `chacha20poly1305.seal`, `poly1305.sum` and `aes.ctr` on 64 bytes
+   and 2,000 of `x25519.shared` and `ed25519.sign`, from a `main` that
+   holds no secret, so that every call is scrubbed (about 5 KiB each):
+   4.3 per cent more under the C backend, 5.6 under LLVM. The same
+   calls from a `main` that holds a cipher, scrubbed once: 0.9 and 2.3.
+   2,000 `x25519.shared` and `ed25519` signatures by a `Signer`: 2.1
+   and 3.5, the marks. 50 times `chacha20.xor` and `aes` CTR over
+   1 MiB: 1.4 and 1.1 per cent fewer.
+
+   What the open question left of the stack, settled for #463, as two
+   rules kept rather than two things to build:
+
+   - *The reach.* A function that holds no secret, called from one
+     that does, is not marked, and is reached by the scrub only within
+     the 1 KiB of slack under the deepest mark. Marking every function
+     a secret one calls would put the mark in the C library and in
+     every generic helper, where the price is paid by code that never
+     sees a secret. What such a function keeps beyond the slack is the
+     registers it saved, and docs/threat-model.md lists it as a known
+     gap.
+   - *The price.* The scrub runs where a function that holds no
+     secret calls one that does, so a program pays it per call at that
+     boundary and nowhere inside. A loop that encrypts small messages
+     pays it once if the function holding the loop holds the key or
+     the cipher, as the 0.9 per cent above against 4.3 shows. There is
+     no attribute to turn the scrub off.
+
 ## Open questions
 
-- **Secrets in vectors.** Settled by steps 9 and 10. What is left:
-  comparisons of secret lanes, which no package needs yet, and the
-  SHA-3 instructions of arm64, bitwise and so constant time, which
-  `@ct` would let `sha3` take secret lanes into, as it does `aes`.
-
-- **Scalars and the stack.** Wiping aggregates and not scalars leaves
-  spilled registers in frames below. A stack scrub at the boundary of
-  a package (zero the stack below the caller after `x25519` returns,
-  as libsodium's `sodium_stackzero` does) would reach them; whether it
-  is a rule or a call is open.
 - **Division by a public constant.** `s % 16` on a secret is a mask
   and `s / 16` a shift; both compilers lower division by other
   constants to multiplications at `-O2`, and not at `-O0`. Allowing

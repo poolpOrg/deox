@@ -15,14 +15,14 @@ import (
 
 // The lines of testdata/debug.dx the tests name.
 const (
-	linePanic     = "20" // inner: panic(...)
-	lineCallInner = "30" // outer: let r = inner(s, names)
-	lineWorker    = "35" // worker: let v = outer(n)
-	lineMainCall  = "47" // main: let m = outer(5)
-	lineSpawnCall = "50" // main: spawn worker(...)
-	lineClosure   = "53" // the spawned closure: let w = outer(9)
-	lineApplyBody = "58" // the closure f: return outer(n)
-	lineApply     = "60" // main: let m = f(4)
+	linePanic     = "21" // inner: panic(...)
+	lineCallInner = "31" // outer: let r = inner(s, names)
+	lineWorker    = "36" // worker: let v = outer(n)
+	lineMainCall  = "49" // main: let m = outer(5)
+	lineTaskCall  = "53" // main: tasks.start(fn() { worker(...) })
+	lineClosure   = "56" // the task's closure: let w = outer(9)
+	lineApplyBody = "61" // the closure f: return outer(n)
+	lineApply     = "63" // main: let m = f(4)
 )
 
 var (
@@ -172,7 +172,7 @@ func runPanic(t *testing.T, bin string, env []string, args ...string) string {
 // TestPanicTrace checks the stack trace of a panic (SPEC §7.6): the
 // frames of the panicking task, innermost first, with file and line in a
 // debug build and names alone in a release build, in the main task, in a
-// spawned function and in a spawned closure.
+// function a group's task calls and in a group's task's closure.
 func TestPanicTrace(t *testing.T) {
 	cache := sharedCache(t)
 	debug, src := buildProgram(t, cache, "-g")
@@ -185,9 +185,9 @@ func TestPanicTrace(t *testing.T) {
 		{"main", "panic: boom n=6\n", []string{
 			at("main.inner", linePanic), at("main.outer", lineCallInner), at("main.main", lineMainCall)}},
 		{"task", "panic: boom n=8\n", []string{
-			at("main.inner", linePanic), at("main.outer", lineCallInner), at("main.worker", lineWorker), at("<spawn>", lineSpawnCall)}},
+			at("main.inner", linePanic), at("main.outer", lineCallInner), at("main.worker", lineWorker), at("<closure>", lineTaskCall)}},
 		{"closure", "panic: boom n=10\n", []string{
-			at("main.inner", linePanic), at("main.outer", lineCallInner), at("<spawn>", lineClosure)}},
+			at("main.inner", linePanic), at("main.outer", lineCallInner), at("<closure>", lineClosure)}},
 		{"apply", "panic: boom n=5\n", []string{
 			at("main.inner", linePanic), at("main.outer", lineCallInner), at("<closure>", lineApplyBody), at("main.main", lineApply)}},
 	}
@@ -328,13 +328,13 @@ func TestGDB(t *testing.T) {
 		" in dxe_main_f_outer (p_n=7) at " + src + ":" + lineCallInner, // a frame up the task's stack
 		" in dxe_main_f_worker (",
 		file + ":" + lineWorker,
-		file + ":" + lineSpawnCall, // the task's entry, on the spawn statement
-		"total_1 = 16",             // info locals
-		"label_2_live = true",      // the frame struct, with its owned local
-		"$1 = 16",                  // print total_1
-		"$2 = 3",                   // print f_.label_2.len: "n=8"
-		"$3 = {m_x = 7, m_y = 1}",  // print p_2 in outer: fields are m_<name>
-		"$4 = 7",                   // print p_2.m_x
+		file + ":" + lineTaskCall, // the task's closure, which calls worker
+		"total_1 = 16",            // info locals
+		"label_2_live = true",     // the frame struct, with its owned local
+		"$1 = 16",                 // print total_1
+		"$2 = 3",                  // print f_.label_2.len: "n=8"
+		"$3 = {m_x = 7, m_y = 1}", // print p_2 in outer: fields are m_<name>
+		"$4 = 7",                  // print p_2.m_x
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("gdb output lacks %q", want)

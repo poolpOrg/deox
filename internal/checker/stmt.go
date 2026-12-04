@@ -274,7 +274,7 @@ func (c *Checker) stmt(s ast.Stmt) {
 		c.pushScope()
 		c.stmts(s.Stmts)
 		c.popScope()
-	case *ast.DeferStmt:
+	case *ast.ExitStmt:
 		c.deferStmt(s)
 	case *ast.DiscardStmt:
 		op := c.expr(s.X, nil)
@@ -283,9 +283,6 @@ func (c *Checker) stmt(s ast.Stmt) {
 		} else if isOpen(op) {
 			c.reportOpen(s.X.Pos(), op, bindOpenFix)
 		}
-	case *ast.SpawnStmt:
-		c.hosted(s.At, "spawn")
-		c.spawnStmt(s)
 	case *ast.WithStmt:
 		c.withStmt(s)
 	case *ast.UnsafeStmt:
@@ -1314,7 +1311,7 @@ func hasBreakExpr(e ast.Expr, depth int, label string) bool {
 // ---------------------------------------------------------------------------
 // defer, spawn, with, select
 
-func (c *Checker) deferStmt(s *ast.DeferStmt) {
+func (c *Checker) deferStmt(s *ast.ExitStmt) {
 	// A deferred statement runs at block exit, so its moves happen then.
 	saved := c.snapshot()
 	c.stmt(s.Stmt)
@@ -1326,24 +1323,14 @@ func (c *Checker) deferStmt(s *ast.DeferStmt) {
 	c.restore(saved)
 }
 
-func (c *Checker) spawnStmt(s *ast.SpawnStmt) {
-	switch s.Call.(type) {
-	case *ast.CallExpr, *ast.FuncLit:
-	default:
-		c.errorf(s.At, "spawn takes a call or a closure")
+// isRegionType reports whether with may bind a value of type t: a task
+// scope, whose tasks end at the brace, or an arena, whose values do.
+func isRegionType(t types.Type) bool {
+	if _, ok := isTaskType(t, "Scope"); ok {
+		return true
 	}
-	c.spawning = true
-	c.escaping = true
-	op := c.expr(s.Call, nil)
-	c.spawning = false
-	if call, ok := s.Call.(*ast.CallExpr); ok && op.mode != invalid {
-		c.checkSpawnCall(s, call)
-	}
-	if fl, ok := s.Call.(*ast.FuncLit); ok {
-		if sig, ok := op.typ.(*types.Signature); ok && len(sig.Params) != 0 {
-			c.errorf(fl.At, "a spawned closure takes no parameters")
-		}
-	}
+	n, ok := t.(*types.Named)
+	return ok && n.Obj != nil && n.Obj.Pkg != nil && n.Obj.Pkg.Path == "arena" && n.Obj.Name() == "Arena"
 }
 
 func (c *Checker) withStmt(s *ast.WithStmt) {
@@ -1358,6 +1345,9 @@ func (c *Checker) withStmt(s *ast.WithStmt) {
 			continue
 		}
 		t := c.assignTo(op, nil, "with", op.pos)
+		if !isRegionType(t) && t != types.Typ[types.Invalid] {
+			c.errorf(b.At, "with binds a task scope or an arena, a region nothing may leave; %s is a %s: bind it with let %s = ..., and it is dropped when the block ends (SPEC §2.8)", b.Name, t, b.Name)
+		}
 		if op.borrowed {
 			c.errorf(b.At, "with needs an owned value to release at block exit; %s is a borrow", b.Name)
 		}

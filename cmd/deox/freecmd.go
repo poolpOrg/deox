@@ -96,7 +96,8 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	}
 	joiner = append(joiner, objs...)
 	if o, err := exec.Command(joiner[0], joiner[1:]...).CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "joining the objects for %s failed:\n%s", tgt, o)
+		// The tool's error as well: one that is not there says nothing.
+		fmt.Fprintf(os.Stderr, "joining the objects for %s failed: %v\n%s", tgt, err, o)
 		os.Exit(1)
 	}
 }

@@ -1,0 +1,146 @@
+// std/fft's cases for bench/fft/run.py: in check mode, a few bins of
+// each, to compare with NumPy's; in bench mode, the best time of one
+// transform over a budget of milliseconds. The inputs are residues, the
+// same numbers bench/fft/py/fft.py makes. A one-dimensional case
+// transforms with a plan made before the clock starts, as NumPy and
+// SciPy keep theirs in a cache; the n-dimensional functions make their
+// plans in each call.
+
+import "fft"
+import "math"
+import "math/complex"
+import "os"
+import "strings"
+import "tensor"
+import "time"
+
+fn re_at(j: size) -> f64 {
+    return ((j * 7919) % 1009) as f64 / 1009.0 - 0.5
+}
+
+fn im_at(j: size) -> f64 {
+    return ((j * 104729) % 997) as f64 / 997.0 - 0.5
+}
+
+// name, the shape as one number per axis.
+fn cases() -> List[(string, List[size])] {
+    let mut c = List[(string, List[size])]()
+    for n in [1024 as size, 4096, 65536, 1048576, 1000, 6000, 1009, 65537] {
+        let mut s = List[size]()
+        s.push(n)
+        c.push(("complex", s))
+    }
+    for n in [4096 as size, 1048576] {
+        let mut s = List[size]()
+        s.push(n)
+        c.push(("real", s))
+    }
+    let mut a = List[size]()
+    a.push(512)
+    a.push(512)
+    c.push(("complex2", a))
+    let mut b = List[size]()
+    b.push(1024)
+    b.push(1024)
+    c.push(("real2", b))
+    let mut d = List[size]()
+    d.push(64)
+    d.push(64)
+    d.push(64)
+    c.push(("complex3", d))
+    return c
+}
+
+// The input of a case: interleaved for a 1-D complex one, real parts
+// then imaginary parts for a tensor, reals for a real one.
+struct Input {
+    cs: List[complex.Complex[f64]]
+    rs: List[f64]
+    z: fft.ComplexTensor[f64]
+    t: tensor.Tensor[f64]
+    cp: fft.Plan[f64]
+    rp: fft.RealPlan[f64]
+}
+
+fn input(name: string, shape: []size) -> Input {
+    let mut n: size = 1
+    for d in shape { n *= d }
+    let mut cs = List[complex.Complex[f64]]()
+    let mut rs = List[f64]()
+    let mut ims = List[f64]()
+    for j in 0..n {
+        rs.push(re_at(j))
+        ims.push(im_at(j))
+        if name == "complex" { cs.push(complex.of(re_at(j), im_at(j))) }
+    }
+    let t = tensor.from[f64](rs[..], shape)
+    let z = fft.of_parts(t.copy(), tensor.from_list[f64](ims, shape))
+    let one = if name == "complex" || name == "real" { n } else { 1 }
+    return Input{ cs: cs, rs: rs, z: z, t: t, cp: fft.Plan[f64].new(one), rp: fft.RealPlan[f64].new(one) }
+}
+
+// The transform of a case, as (re, im) of every output.
+fn once(name: string, shape: []size, inp: Input) -> (List[f64], List[f64]) {
+    let mut re = List[f64]()
+    let mut im = List[f64]()
+    if name == "complex" {
+        let mut ys = inp.cs.copy()
+        let mut scratch = List[f64].filled(inp.cp.scratch_len(), 0.0)
+        inp.cp.forward_with(&ys[..], &scratch[..])
+        for y in ys {
+            re.push(y.re)
+            im.push(y.im)
+        }
+    } else if name == "real" {
+        let mut ys = List[complex.Complex[f64]].filled(inp.rp.bins(), complex.of(0.0, 0.0))
+        let mut scratch = List[f64].filled(inp.rp.scratch_len(), 0.0)
+        inp.rp.forward_with(inp.rs[..], &ys[..], &scratch[..])
+        for y in ys {
+            re.push(y.re)
+            im.push(y.im)
+        }
+    } else if name == "real2" {
+        let fft.ComplexTensor{ re: zr, im: zi } = fft.forward_real_n(inp.t)
+        re = zr.into_list()
+        im = zi.into_list()
+    } else {
+        let fft.ComplexTensor{ re: zr, im: zi } = fft.forward_n(inp.z)
+        re = zr.into_list()
+        im = zi.into_list()
+    }
+    return (re, im)
+}
+
+fn shape_text(shape: []size) -> string {
+    let mut parts = List[string]()
+    for d in shape { parts.push(f"{d}") }
+    return strings.join(parts, "x")
+}
+
+fn main() {
+    let args = os.args()
+    let mode = if args.len() > 1 { args[1] } else { "check" }
+    let budget = if args.len() > 2 { (strings.parse_float(args[2]) or panic("MS")) * 1000000.0 } else { 300000000.0 }
+    for (name, shape) in cases() {
+        let inp = input(name, shape[..])
+        let key = f"{name} {shape_text(shape[..])}"
+        if mode == "check" {
+            let (re, im) = once(name, shape[..], inp)
+            let mut line = key
+            for k in [1, re.len() / 3, re.len() - 1] { line = line + f" {re[k]:.17g} {im[k]:.17g}" }
+            print(line)
+            continue
+        }
+        let mut iters = 0
+        let mut best = math.inf()
+        let start = time.now()
+        while iters == 0 || (time.now() - start) as f64 < budget {
+            let t0 = time.now()
+            discard once(name, shape[..], inp)
+            let dt = (time.now() - t0) as f64 / 1e9
+            if dt < best { best = dt }
+            iters += 1
+        }
+        print(f"{key} {best:.6g}")
+    }
+}

@@ -1,5 +1,6 @@
 import "io"
 import "net"
+import "task"
 import "time"
 
 @test fn a_watch_keeps_a_deadline_for_another_protocol() {
@@ -52,7 +53,9 @@ fn ended(r: Result[string, io.Error]) -> bool {
     near.set_stop(w.reading())
     // A task with something to say ends the read; the connection and
     // its deadlines are as they were.
-    spawn nudge_soon(w.copy())
+    let g = task.group()
+    let nudged = w.copy()
+    g.start(fn() { nudge_soon(nudged.copy()) })
     assert(ended(near.read(16)), "the nudge ended the read")
     assert(w.arm(time.second) && w.disarm(), "the connection is not over")
     // A nudge with no read waiting ends the next one, once.

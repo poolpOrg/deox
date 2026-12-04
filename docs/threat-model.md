@@ -150,7 +150,12 @@ By promise, the timing tests in the table. Beyond them, by kind:
   that depends on one: `aes`, `aesgcm`, `aesgcmsiv`, `aeskw`, `blake2`,
   `blake3`, `chacha20`, `chacha20poly1305`, `ed25519`, `hkdf`, `hmac`,
   `pbkdf2`, `poly1305`, `sha256`, `sha3`, `sha512`, `subtle` and
-  `x25519`.
+  `x25519`. Valgrind's CPU has no VAES and no AVX-512, so
+  `TestCtMsan` runs the same tests under MemorySanitizer on the real
+  CPU, with a leak planted in a wide AES kernel that must be reported.
+  CI's `ct-msan` job runs it on runners with VAES and no AVX-512: it
+  checks the 256-bit kernels of AES-GCM, ChaCha20 and Poly1305
+  (docs/secrets.md, "The wide kernels on the real CPU").
 - **Fuzzing.** The `@fuzz` functions in the `fuzz_test.dx` of
   thirteen packages, with their corpora under `testdata/fuzz`: the
   parsers of `x509`, `pkey`, `password` and `bcrypt` never panic and
@@ -189,14 +194,26 @@ By promise, the timing tests in the table. Beyond them, by kind:
 
 ## The known gaps
 
-- **Scalars on the stack.** The wipe clears aggregates, not scalars:
-  a spilled register can stay in a frame below the caller after a
-  function returns (docs/secrets.md, "Scalars and the stack").
-- **Secrets in SHA-3's instructions.** `sha3`'s arm64 path lets its
-  state into the lanes of `eor3` and its kin through a `declassify`,
-  since those instructions are not marked `@ct`; `aes` and `chacha20`
-  hold theirs in secret lanes, which the checker follows
-  (docs/secrets.md, steps 9 and 10).
+- **The scrub's reach.** A function that holds secrets has its stack
+  zeroed when it returns to one that holds none (docs/secrets.md,
+  step 11), down to 1 KiB under the deepest frame of a function that
+  holds secrets. A function that holds none, called from one that
+  does, and deeper than that, keeps in its frame what it saved of its
+  caller's registers. A task that parks inside such a function and
+  wakes on another thread is scrubbed by a fixed 16 KiB.
+- **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
+  the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
+  `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run
+  there. They are checked by `@ct_test`, by review, and by `TestCtMsan`
+  on any machine with AVX-512 and VAES, with clang and its
+  MemorySanitizer runtime, from the repository's root:
+
+  ```
+  DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
+  ```
+
+  where `TestCtMsan/planted` must pass, not skip. This is left out of CI
+  by choice.
 - **One machine.** The timing figures of docs/assurance.md, step 6,
   are from one desktop with one backend. GitHub's shared runners are
   too noisy for `-ct`, and no quiet runner runs it.

@@ -1,0 +1,303 @@
+// The distributions against SciPy, in ulps, and their samples by their
+// moments and goodness of fit.
+//
+// testdata/stats.txt is what scripts/stats_vectors.py writes: each
+// value as mpmath computes the definition at 50 digits, and as
+// scipy.stats answers. A value's error is |got − want| in ulps of
+// mpmath's value, or of 1 for a log density, which goes through zero;
+// a density, a cdf, an sf and a quantile, which are exponentials of sums
+// of logarithms or go through the incomplete gamma and beta functions,
+// are measured per unit of |log v|, as those are (std/math/special's
+// tests). Every value is also within 1e−9 of
+// SciPy's, and a quantile of a discrete distribution, an integer, is
+// SciPy's.
+
+import "math"
+import "math/random"
+import "strings"
+
+@embed("testdata/stats.txt") let vectors: string
+
+fn number(s: string) -> f64 {
+    if s == "nan" { return math.nan() }
+    if s == "inf" { return math.inf() }
+    if s == "-inf" { return -math.inf() }
+    match strings.parse_float(s) {
+        Some(x) => return x
+        None    => panic(f"not a number: {s}")
+    }
+}
+
+fn ulp(v: f64) -> f64 {
+    let a = math.abs(v)
+    return f64.from_bits(f64.to_bits(a) + 1) - a
+}
+
+fn params_of(name: string) -> size {
+    if name == "exponential" || name == "chi_squared" || name == "student_t" || name == "poisson" { return 1 }
+    return 2
+}
+
+fn continuous(name: string, p: []f64) -> Continuous {
+    if name == "normal" { return normal(p[0], p[1]) or panic("normal") }
+    if name == "log_normal" { return log_normal(p[0], p[1]) or panic("log_normal") }
+    if name == "uniform" { return uniform(p[0], p[1]) or panic("uniform") }
+    if name == "exponential" { return exponential(p[0]) or panic("exponential") }
+    if name == "gamma" { return gamma(p[0], p[1]) or panic("gamma") }
+    if name == "beta" { return beta(p[0], p[1]) or panic("beta") }
+    if name == "chi_squared" { return chi_squared(p[0]) or panic("chi_squared") }
+    return student_t(p[0]) or panic("student_t")
+}
+
+fn discrete(name: string, p: []f64) -> Discrete {
+    if name == "binomial" { return binomial(p[0] as int, p[1]) or panic("binomial") }
+    return poisson(p[0]) or panic("poisson")
+}
+
+// The error in ulps of got against want: 0 when both are the same
+// NaN or infinity.
+fn err_of(got: f64, want: f64, floor: f64) -> f64 {
+    if math.is_nan(want) { return if math.is_nan(got) { 0.0 } else { math.inf() } }
+    if math.is_inf(want) { return if got == want { 0.0 } else { math.inf() } }
+    if math.is_nan(got) { return math.inf() }
+    return math.abs(got - want) / ulp(math.fmax(math.abs(want), floor))
+}
+
+// got within 1e−9 of SciPy's sp, relatively, or 1e−15 near 0, or both
+// the same NaN or infinity.
+fn agree(got: f64, sp: f64, line: string) {
+    if math.is_nan(sp) || math.is_inf(sp) {
+        assert((math.is_nan(sp) && math.is_nan(got)) || got == sp, f"{line}: {got}, SciPy's {sp}")
+        return
+    }
+    assert(math.abs(got - sp) <= 1.0e-9 * math.abs(sp) + 1.0e-15, f"{line}: {got}, SciPy's {sp}")
+}
+
+// The bounds in ulps by function, docs/special.md's table: the largest
+// error measured here, with room.
+fn bound(fn_name: string) -> f64 {
+    let table = [
+        ("mean", 2.0), ("var", 2.0), ("pdf", 6.0), ("logpdf", 4.0), ("pmf", 14.0), ("logpmf", 8.0),
+        ("cdf", 100.0), ("sf", 56.0), ("ppf", 18.0), ("isf", 18.0),
+    ]
+    for (n, b) in table {
+        if n == fn_name { return b }
+    }
+    panic(f"no bound for {fn_name}")
+}
+
+@test fn against_scipy() {
+    let mut keys = List[string]()
+    let mut worst = Map[string, f64]()
+    let mut at = Map[string, string]()
+    for line in strings.lines(vectors) {
+        if line == "" || strings.starts_with(line, "#") { continue }
+        let w = strings.split(line, " ")
+        let name = w[0].copy()
+        let np = params_of(name)
+        let mut ps = List[f64]()
+        for i in 1..1 + np { ps.push(number(w[i])) }
+        let f = w[1 + np].copy()
+        let arg = number(w[2 + np])
+        let want = number(w[3 + np])
+        let sp = number(w[4 + np])
+        let mut err = 0.0
+        if name == "binomial" || name == "poisson" {
+            let d = discrete(name, ps[..])
+            let k = arg as int
+            if f == "ppf" || f == "isf" {
+                let got = if f == "ppf" { d.quantile(arg) } else { d.quantile_sf(arg) }
+                assert(got == want as int, f"{line}: {got}")
+                continue
+            }
+            let got = if f == "pmf" { d.pmf(k) } else if f == "logpmf" { d.log_pmf(k) } else if f == "cdf" { d.cdf(k) } else if f == "sf" { d.sf(k) } else if f == "mean" { d.mean() } else { d.variance() }
+            agree(got, sp, line)
+            err = err_of(got, want, if f == "logpmf" { 1.0 } else { 1.0e-300 })
+            if f == "pmf" || f == "cdf" || f == "sf" { err /= math.fmax(1.0, math.abs(math.log(math.abs(want)))) }
+        } else {
+            let d = continuous(name, ps[..])
+            let got = if f == "pdf" {
+                d.pdf(arg)
+            } else if f == "logpdf" {
+                d.log_pdf(arg)
+            } else if f == "cdf" {
+                d.cdf(arg)
+            } else if f == "sf" {
+                d.sf(arg)
+            } else if f == "ppf" {
+                d.quantile(arg)
+            } else if f == "isf" {
+                d.quantile_sf(arg)
+            } else if f == "mean" {
+                d.mean()
+            } else {
+                d.variance()
+            }
+            agree(got, sp, line)
+            err = err_of(got, want, if f == "logpdf" { 1.0 } else { 1.0e-300 })
+            if f == "pdf" || f == "cdf" || f == "sf" || f == "ppf" || f == "isf" { err /= math.fmax(1.0, math.abs(math.log(math.abs(want)))) }
+        }
+        let key = f"{name} {f}"
+        match worst.get(key) {
+            Some(v) => {
+                if err > v {
+                    worst.insert(key.copy(), err)
+                    at.insert(key.copy(), line.copy())
+                }
+            }
+            None    => {
+                keys.push(key.copy())
+                worst.insert(key.copy(), err)
+                at.insert(key.copy(), line.copy())
+            }
+        }
+    }
+    for k in keys {
+        let v = worst.get(k) or 0.0
+        let where = at.get(k) or ""
+        print(f"{k}: worst {v:.3} ulps at {where}")
+        let f = strings.split(k, " ")[1].copy()
+        assert(v <= bound(f), f"{k}: {v} ulps over the bound {bound(f)}")
+    }
+}
+
+// The Kolmogorov–Smirnov statistic of xs against cdf: the largest gap
+// between the sample's distribution and the cdf.
+fn ks(xs: List[f64], d: Continuous) -> f64 {
+    let mut v = xs.copy()
+    v.sort(fn(a, b) => a < b)
+    let n = v.len() as f64
+    let mut worst = 0.0
+    for i in 0..v.len() {
+        let c = d.cdf(v[i])
+        worst = math.fmax(worst, math.fmax((i + 1) as f64 / n - c, c - i as f64 / n))
+    }
+    return worst
+}
+
+// Samples at a fixed seed, so that the test is the same every run: the
+// mean within five deviations of the sample mean, and the KS statistic
+// under 2.2/√n, which a correct sampler exceeds once in ten thousand
+// seeds.
+@test fn continuous_samples() {
+    let n: size = 20000
+    let cases = [
+        ("normal", [0.0, 1.0]), ("normal", [-3.0, 0.25]), ("log_normal", [0.5, 0.75]), ("uniform", [
+            -2.0,
+            5.0,
+        ]),
+        ("exponential", [0.3, 0.0]), ("gamma", [0.3, 2.0]), ("gamma", [1.0, 1.0]), ("gamma", [
+            7.5,
+            0.5,
+        ]),
+        ("beta", [0.5, 0.5]), ("beta", [2.0, 9.0]), ("chi_squared", [3.0, 0.0]), ("student_t", [
+            1.0,
+            0.0,
+        ]),
+        ("student_t", [5.0, 0.0]),
+    ]
+    let mut seed: u64 = 1
+    for (name, ps) in cases {
+        let d = continuous(name, ps[..])
+        let mut r = random.seed(seed)
+        seed += 1
+        let mut xs = List[f64]()
+        let mut sum = 0.0
+        for _ in 0..n {
+            let x = d.sample(&r)
+            xs.push(x)
+            sum += x
+        }
+        let mean = sum / n as f64
+        let vv = d.variance()
+        if !math.is_inf(vv) && !math.is_nan(vv) {
+            let tol = 5.0 * math.sqrt(vv / n as f64)
+            assert(math.abs(mean - d.mean()) <= tol, f"{name}: a sample mean of {mean}, against {d.mean()} ± {tol}")
+        }
+        let dks = ks(xs, d)
+        assert(dks <= 2.2 / math.sqrt(n as f64), f"{name} {ps[0]} {ps[1]}: a KS statistic of {dks}")
+    }
+}
+
+// The counts of each k against n·pmf(k), within five deviations, for
+// every k expected five times or more.
+@test fn discrete_samples() {
+    let n: size = 20000
+    let cases = [
+        ("binomial", [20.0, 0.3]),
+        ("binomial", [1000.0, 0.4]),
+        ("binomial", [5.0, 0.99]),
+        ("binomial", [100000.0, 0.02]),
+        ("poisson", [3.2, 0.0]),
+        ("poisson", [100.0, 0.0]),
+        ("poisson", [0.01, 0.0]),
+        ("poisson", [12.0, 0.0]),
+    ]
+    let mut seed: u64 = 100
+    for (name, ps) in cases {
+        let d = discrete(name, ps[..])
+        let mut r = random.seed(seed)
+        seed += 1
+        let mut counts = Map[int, int]()
+        let mut sum = 0.0
+        for _ in 0..n {
+            let k = d.sample(&r)
+            counts.insert(k, (counts.get(k) or 0) + 1)
+            sum += k as f64
+        }
+        let mean = sum / n as f64
+        let tol = 5.0 * math.sqrt(d.variance() / n as f64)
+        assert(math.abs(mean - d.mean()) <= tol, f"{name} {ps[0]} {ps[1]}: a sample mean of {mean}, against {d.mean()} ± {tol}")
+        let lo = d.quantile(1.0e-6)
+        let hi = d.quantile_sf(1.0e-6)
+        for k in lo..hi + 1 {
+            let p = d.pmf(k)
+            let e = n as f64 * p
+            if e < 5.0 { continue }
+            let got = (counts.get(k) or 0) as f64
+            assert(math.abs(got - e) <= 5.0 * math.sqrt(e * (1.0 - p)), f"{name} {ps[0]} {ps[1]}: {got} of {k}, against {e}")
+        }
+    }
+}
+
+fn failed[T](r: own Result[T, Error]) -> bool {
+    match r {
+        Ok(_)  => return false
+        Err(_) => return true
+    }
+}
+
+@test fn parameters() {
+    let bads = [
+        failed(normal(0.0, 0.0)), failed(normal(math.nan(), 1.0)), failed(log_normal(0.0, -1.0)),
+        failed(uniform(1.0, 1.0)), failed(uniform(0.0, math.inf())), failed(exponential(0.0)),
+        failed(gamma(-1.0, 1.0)), failed(gamma(1.0, 0.0)), failed(beta(0.0, 1.0)), failed(chi_squared(math.inf())),
+        failed(student_t(0.0)), failed(binomial(-1, 0.5)), failed(binomial(3, 1.5)), failed(poisson(0.0)),
+    ]
+    for i in 0..bads.len() { assert(bads[i], f"case {i} accepted a bad parameter") }
+    match gamma(2.0, -3.0) {
+        Ok(_)  => panic("accepted")
+        Err(e) => assert(e.message() == "stats: the parameter scale cannot be -3", e.message())
+    }
+    // A probability outside [0, 1] has a quantile of NaN, or −1 for a
+    // discrete distribution; points outside the support, the values the
+    // definition gives.
+    let g = gamma(2.0, 1.0) or panic("g")
+    assert(math.is_nan(g.quantile(1.5)) && g.pdf(-1.0) == 0.0 && g.cdf(-1.0) == 0.0 && g.sf(-1.0) == 1.0, "gamma outside")
+    let b = binomial(10, 0.5) or panic("b")
+    assert(b.quantile(-0.1) == -1 && b.pmf(11) == 0.0 && b.cdf(10) == 1.0 && b.sf(-1) == 1.0 && b.quantile(0.0) == -1 && b.quantile(1.0) == 10, "binomial outside")
+    let t = student_t(1.0) or panic("t")
+    assert(math.is_inf(t.mean()) && math.is_nan(t.variance()) && t.quantile(0.5) == 0.0 && t.cdf(0.0) == 0.5, "Cauchy")
+}
+
+// The interfaces, as a function over any distribution would take them.
+fn median_of(d: Continuous) -> f64 {
+    return d.quantile(0.5)
+}
+
+@test fn interfaces() {
+    assert(median_of(normal(3.0, 2.0) or panic("n")) == 3.0, "a Normal is Continuous")
+    assert(math.abs(median_of(exponential(2.0) or panic("e")) - math.log(2.0) / 2.0) < 1.0e-16, "an Exponential is Continuous")
+    let p: Discrete = poisson(4.0) or panic("p")
+    assert(p.quantile(0.5) == 4, "a Poisson is Discrete")
+}

@@ -44,7 +44,7 @@ fn main() {
     let s = Wrap[string]{ v: "a" }
     discard s.twice()  // ERROR "Wrap[string] has no method twice: Wrap.twice is declared only where T: ring, and string does not satisfy ring: a ring is a number, or a type of the program's own with the methods add, sub, mul and neg and the functions T.zero() and T.one()"
     let k = N[int]{ v: 7 }
-    let q = k / k      // ERROR "cannot apply / to values of type N[int]; N.div is declared only where T: field, and int does not satisfy field: an integer is no field: its / truncates, which is not the inverse of *; bound the parameter by ring, or convert to a float"
+    let q = k / k       // ERROR "cannot apply / to values of type N[int]; N.div is declared only where T: field, and int does not satisfy field: an integer is no field: its / truncates, which is not the inverse of *; bound the parameter by ring, or convert to a float"
     discard doubled(s)  // ERROR "Wrap[string] does not satisfy Doubles: it has no method twice here: Wrap.twice is declared only where T: ring"
-    let h = half(k)    // ERROR "N[int] does not satisfy field: it has no method div here: N.div is declared only where T: field, and int does not satisfy field: an integer is no field: its / truncates, which is not the inverse of *; bound the parameter by ring, or convert to a float"
+    let h = half(k)     // ERROR "N[int] does not satisfy field: it has no method div here: N.div is declared only where T: field, and int does not satisfy field: an integer is no field: its / truncates, which is not the inverse of *; bound the parameter by ring, or convert to a float"
 }

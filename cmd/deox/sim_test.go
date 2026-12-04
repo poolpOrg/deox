@@ -17,25 +17,26 @@ import (
 // channel, twenty consumers that select between the two, ten counters
 // under one lock. Every line is a decision of the scheduler's.
 const simProgram = `import "sync"
+import "task"
 
-fn produce(id: int, out: own chan int, wg: own sync.WaitGroup) {
+fn produce(id: int, out: chan int, wg: sync.WaitGroup) {
     for i in 0..3 {
         out <- id * 10 + i
     }
     wg.done()
 }
 
-fn consume(id: int, a: own chan int, b: own chan int, wg: own sync.WaitGroup) {
+fn consume(id: int, a: chan int, b: chan int, wg: sync.WaitGroup) {
     for _ in 0..3 {
         select {
-            case v := <-a: print(f"consumer {id} took {v or -1} from a")
-            case v := <-b: print(f"consumer {id} took {v or -1} from b")
+            v = <-a => print(f"consumer {id} took {v or -1} from a")
+            v = <-b => print(f"consumer {id} took {v or -1} from b")
         }
     }
     wg.done()
 }
 
-fn count(id: int, cell: own sync.Mutex[int], wg: own sync.WaitGroup) {
+fn count(id: int, cell: sync.Mutex[int], wg: sync.WaitGroup) {
     for _ in 0..5 {
         cell.lock(fn(n) {
             n += 1
@@ -51,11 +52,34 @@ fn main() {
     let cell = sync.mutex(0)
     let wg = sync.wait_group()
     wg.add(50)
-    for id in 0..10 { spawn produce(id, a.copy(), wg.copy()) }
-    for id in 10..20 { spawn produce(id, b.copy(), wg.copy()) }
-    for id in 0..20 { spawn consume(id, a.copy(), b.copy(), wg.copy()) }
-    for id in 0..10 { spawn count(id, cell.copy(), wg.copy()) }
-    wg.wait()
+    with s = task.scope() {
+        for id in 0..10 {
+            s.start(fn() {
+                produce(id, a, wg)
+                return Ok
+            })
+        }
+        for id in 10..20 {
+            s.start(fn() {
+                produce(id, b, wg)
+                return Ok
+            })
+        }
+        for id in 0..20 {
+            s.start(fn() {
+                consume(id, a, b, wg)
+                return Ok
+            })
+        }
+        for id in 0..10 {
+            s.start(fn() {
+                count(id, cell, wg)
+                return Ok
+            })
+        }
+        wg.wait()
+        s.wait() or panic("a task failed")
+    }
     print(f"total {cell.get(fn(n) => n)}")
 }
 `
@@ -141,9 +165,10 @@ func TestSimRepeats(t *testing.T) {
 // out of the process, to an address and to a name.
 const simNetProgram = `import "net"
 import "runtime/sim"
+import "task"
 import "time"
 
-fn serve(l: own net.Listener) {
+fn serve(l: mut net.Listener) {
     let c = l.accept() or panic("accept")
     let msg = c.read(64) or panic("read")
     discard c.write("echo " + msg)
@@ -153,7 +178,9 @@ fn main() -> Result[(), Error] {
     sim.network().latency(5 * time.millisecond, 5 * time.millisecond)
     let l = net.listen("a:7000")?
     print(f"listening on {l.addr()}")
-    spawn serve(l)
+    let server = task.group()
+    let mut listener = l
+    server.start(fn() { serve(&listener) })
     let t0 = time.now()
     let c = net.dial("a:7000")?
     print(f"dialed after {time.since(t0).millis()} ms")
@@ -198,9 +225,10 @@ example.com:80: not found
 // them from 50 ms to 550 ms holds back what b writes at 110 ms.
 const simPartitionProgram = `import "net"
 import "runtime/sim"
+import "task"
 import "time"
 
-fn serve(l: own net.Listener, t0: int) {
+fn serve(l: mut net.Listener, t0: int) {
     let c = l.accept() or panic("accept")
     loop {
         let msg = c.read(64) or break
@@ -209,7 +237,7 @@ fn serve(l: own net.Listener, t0: int) {
     }
 }
 
-fn client(t0: int, done: own chan ()) {
+fn client(t0: int, done: chan ()) {
     let c = net.dial("a:7000") or panic("dial")
     print(f"b dialed a at {(time.now() - t0) / 1000000} ms")
     discard c.write("one")
@@ -224,13 +252,18 @@ fn main() {
     let nw = sim.network()
     nw.latency(5 * time.millisecond, 5 * time.millisecond)
     let t0 = time.now()
+    // A task started in sim.host's function is a task of that host.
+    let tasks = task.group()
     sim.host("a", fn() {
-        let l = net.listen(":7000") or panic("listen")
+        let mut l = net.listen(":7000") or panic("listen")
         print(f"a listens on {l.addr()}")
-        spawn serve(l, t0)
+        tasks.start(fn() { serve(&l, t0) })
     })
     let done = chan ()()
-    sim.host("b", fn() { spawn client(t0, done.copy()) })
+    sim.host("b", fn() {
+        let d = done.copy()
+        tasks.start(fn() { client(t0, d) })
+    })
     time.sleep(50 * time.millisecond)
     nw.partition("a", "b")
     time.sleep(500 * time.millisecond)
@@ -500,13 +533,17 @@ func TestSimReports(t *testing.T) {
 		fails     bool
 		want      []string
 	}{
-		{"deadlock", `fn wait_on(c: own chan int) {
+		{"deadlock", `import "task"
+
+fn wait_on(c: chan int) {
     print(f"{<-c or -1}")
 }
 
 fn main() {
     let c = chan int()
-    spawn wait_on(c.copy())
+    let g = task.group()
+    let w = c.copy()
+    g.start(fn() { wait_on(w) })
     print(f"{<-c or -1}")
 }
 `, true, []string{
@@ -514,7 +551,6 @@ fn main() {
 			"\ntask 1 (main) [chan receive on 0x",
 			"]:\n  at main.main\n",
 			"\ntask 2 [chan receive on 0x",
-			"]:\n  at main.wait_on\n",
 			"panic: every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=12)\n",
 		}},
 		{"clock loop", `import "time"
@@ -541,22 +577,26 @@ fn main() {
 }
 `, false, []string{"an hour passed, 0\n"}},
 		{"dump_tasks", `import "runtime"
+import "task"
 import "time"
 
 fn napper() {
     time.sleep(10 * time.second)
+    print("woke")
 }
 
 fn main() {
-    spawn napper()
+    let g = task.group()
+    g.start(fn() { napper() })
     time.sleep(1 * time.millisecond)
     runtime.dump_tasks()
     print("after the dump")
 }
 `, false, []string{
 			// Which frames of the sleeper are left depends on the C
-			// compiler: napper and time.sleep end in a call, which gcc
-			// makes a jump, and clang may inline napper into its spawn.
+			// compiler: time.sleep ends in a call, which gcc makes a
+			// jump, and clang may inline napper into its closure; napper
+			// prints after its sleep, so that one frame at least is left.
 			"task dump: 2 tasks, 1 worker\n\ntask 1 (main) [runnable]:\n  at main.main\n\ntask 2 [sleep]:\n  at ",
 			"after the dump\n",
 		}},
@@ -719,6 +759,7 @@ import "crypto/x509"
 import "io"
 import "net/quic"
 import "runtime/sim"
+import "task"
 import "time"
 
 fn alpn() -> List[string] {
@@ -727,34 +768,35 @@ fn alpn() -> List[string] {
     return l
 }
 
-fn echo(s: own quic.Stream) {
-    let mut st = s
+fn echo(st: mut quic.Stream) {
     let data = io.read_all(&st) or return
     discard st.write(data)
     st.close_write()
 }
 
-fn serve_conn(c: own quic.Conn) {
+fn serve_conn(c: mut quic.Conn) {
+    let streams = task.group()
     loop {
-        let s = c.accept_stream() or return
-        spawn echo(s)
+        let mut s = c.accept_stream() or return
+        streams.start(fn() { echo(&s) })
     }
 }
 
-fn server(leaf: own string, key: own string, ready: own chan string) {
+fn server(leaf: string, key: string, ready: chan string) {
     let mut chain = List[x509.Certificate]()
     chain.push(x509.parse(leaf) or panic("the certificate"))
     let k = pkey.private_from_der(key) or panic("the key")
     let cfg = quic.ServerConfig{ chain: chain, key: k, alpn: alpn(), params: quic.params() }
     let l = quic.listen("0.0.0.0:4433", cfg) or panic("listen")
     ready <- l.addr()
+    let conns = task.group()
     loop {
-        let c = l.accept() or return
-        spawn serve_conn(c)
+        let mut c = l.accept() or return
+        conns.start(fn() { serve_conn(&c) })
     }
 }
 
-fn client(addr: own string, root: own string, t0: int, done: own chan ()) {
+fn client(addr: string, root: string, t0: int, done: chan ()) {
     let mut roots = x509.pool()
     roots.add(x509.parse(root) or panic("the root"))
     let mut cfg = quic.config(alpn())
@@ -790,11 +832,19 @@ fn main() {
     let leaf_der = leaf.der()
     let root_der = root.der()
     let ready = chan string(1)
-    sim.host("server", fn() { spawn server(leaf_der.copy(), key_der.copy(), ready.copy()) })
+    // A task started in sim.host's function is a task of that host.
+    let tasks = task.group()
+    sim.host("server", fn() {
+        let (leaf, key, r) = (leaf_der.copy(), key_der.copy(), ready.copy())
+        tasks.start(fn() { server(leaf, key, r) })
+    })
     let addr = (<-ready) or panic("no address")
     let done = chan ()(1)
     let t0 = time.now()
-    sim.host("client", fn() { spawn client(addr.copy(), root_der.copy(), t0, done.copy()) })
+    sim.host("client", fn() {
+        let (a, root, d) = (addr.copy(), root_der.copy(), done.copy())
+        tasks.start(fn() { client(a, root, t0, d) })
+    })
     time.sleep(150 * time.millisecond)
     nw.partition("client", "server")
     time.sleep(2 * time.second)

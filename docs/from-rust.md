@@ -48,7 +48,7 @@ which the test suite compiles.
 | `Rc<RefCell<Node>>` | `ref mut Node` |
 | `Weak<RefCell<Node>>`, `Rc::downgrade(&root)` | `Option[weak mut Node]`, `Some(weak root)` |
 | `child.borrow_mut().value += 1;` | `child.value += 1` |
-| `thread::spawn(move \|\| { tx.send(..) })` | `spawn fn() { ch <- "from a task" }` |
+| `thread::scope(\|s\| { s.spawn(\|\| ..); })` | `with s = task.scope() {`, `s.start(fn() {`, `s.wait()` |
 
 ## Three things that will surprise you
 
@@ -78,8 +78,9 @@ exclusivity check that `RefCell` makes is made by the runtime, which
 panics on a change made while a borrow through another handle is alive.
 Cycles of `ref mut` are collected. A `ref T` is immutable and may cross
 tasks, with atomic counts only once it has. And concurrency has no
-colour: `spawn` starts a stackful task, every blocking call parks the
-task, and there is no `async`, no `await` and no executor to pick.
+colour: `s.start` in a task scope, or `g.start` in a task group,
+starts a stackful task, every blocking call parks the task, and there
+is no `async`, no `await` and no executor to pick.
 
 Smaller differences: integer overflow panics in every build, not only
 in debug; `x[i]` on a string is a byte; `match x` on a variable borrows

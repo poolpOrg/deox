@@ -28,7 +28,6 @@ fn main() {
     a += b + c
     bump(c)
     let xs: List[int] = []
-    spawn fn() { }()
     let s = strings.trim("  x  ", " ")
     print(f"{a} {xs.len()} {s}")
 }
@@ -45,7 +44,6 @@ fn main() {
     a += b + c
     bump(&c)
     let xs: List[int] = List[int]()
-    spawn fn() { }
     let s = strings.trim("  x  ", " ")
     print(f"{a} {xs.len()} {s}")
 }
@@ -56,7 +54,6 @@ main.dx:8: Write let mut for mut
 main.dx:9: Declare c with let mut
 main.dx:12: Pass it as a mutable borrow: add &
 main.dx:13: Write List[int]()
-main.dx:14: Spawn the closure: remove the ()
 `
 	path := filepath.Join(dir, "main.dx")
 	if err := os.WriteFile(path, []byte(before), 0o644); err != nil {
@@ -540,6 +537,16 @@ fn main() {
 	}
 }
 
+// asanOptions is what a program built with AddressSanitizer runs
+// under: its leak checker, where there is one. ASan on macOS has none,
+// and a program asked for it there aborts before main.
+func asanOptions() string {
+	if runtime.GOOS == "darwin" {
+		return "ASAN_OPTIONS=detect_leaks=0"
+	}
+	return "ASAN_OPTIONS=detect_leaks=1"
+}
+
 // TestBuildValues builds and runs a decoder that makes a struct field
 // by field (docs/reflection.md, step 4): T{ for f in fields[T] { ... } },
 // a nested struct through fn Self.decode, and failures part way, which
@@ -635,7 +642,7 @@ fn main() {
 		t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
 	}
 	run := exec.Command(bin)
-	run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	run.Env = append(os.Environ(), asanOptions())
 	if rout, err := run.CombinedOutput(); err != nil || string(rout) != want {
 		t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
 	}
@@ -1113,7 +1120,7 @@ fn main() {
 		t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
 	}
 	run := exec.Command(bin)
-	run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	run.Env = append(os.Environ(), asanOptions())
 	if rout, err := run.CombinedOutput(); err != nil || string(rout) != want {
 		t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
 	}

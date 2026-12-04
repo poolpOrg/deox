@@ -8,6 +8,7 @@ import "net"
 import "os"
 import "os/process"
 import "strings"
+import "task"
 import "time"
 import "crypto/tls"
 
@@ -131,6 +132,18 @@ fn serve_door(l: own net.Listener, door: own Door) {
     discard http.serve(l, door)
 }
 
+// Runs serve_site on l as a task of g.
+fn start_site(g: task.Group, l: own tls.Listener, site: own Site) {
+    let mut listener = Some(l)
+    g.start(fn() { if let Some(l) = listener.take() { serve_site(l, site.copy()) } })
+}
+
+// Runs mute on l as a task of g, until stop is closed.
+fn start_mute(g: task.Group, l: own net.Listener, stop: own chan ()) {
+    let mut listener = Some(l)
+    g.start(fn() { if let Some(l) = listener.take() { mute(l, stop.copy()) } })
+}
+
 @test fn client_and_server_talk() -> Result[(), Error] {
     let dir = pki() or return Ok
     let plain = net.listen("127.0.0.1:0") or panic("listen")
@@ -139,8 +152,11 @@ fn serve_door(l: own net.Listener, door: own Door) {
     let addr = l.addr()
     let port = port_of(addr)
     let base = f"https://localhost:{port}"
-    spawn serve_site(l, Site{ plain: plain_base.copy(), other: f"https://127.0.0.1:{port}" })
-    spawn serve_door(plain, Door{ secure: base.copy() })
+    let g = task.group()
+    start_site(g, l, Site{ plain: plain_base.copy(), other: f"https://127.0.0.1:{port}" })
+    let mut door = Some(plain)
+    let secure = base.copy()
+    g.start(fn() { if let Some(l) = door.take() { serve_door(l, Door{ secure: secure.copy() }) } })
 
     let c = trusting(dir)?
     let home = c.get(base + "/")?
@@ -211,7 +227,8 @@ fn serve_door(l: own net.Listener, door: own Door) {
     let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let port = port_of(l.addr())
-    spawn serve_site(l, Site{ plain: "", other: "" })
+    let g = task.group()
+    start_site(g, l, Site{ plain: "", other: "" })
 
     // The default client trusts the system's roots, which do not know
     // the test authority.
@@ -229,7 +246,7 @@ fn serve_door(l: own net.Listener, door: own Door) {
     // is for other.example, reached as localhost.
     let other = listen("127.0.0.1:0", tls.server_config(dir + "/other.pem", dir + "/server.key"))?
     let other_port = port_of(other.addr())
-    spawn serve_site(other, Site{ plain: "", other: "" })
+    start_site(g, other, Site{ plain: "", other: "" })
     let c = trusting(dir)?
     match c.get(f"https://localhost:{other_port}/") {
         Ok(resp) => panic(f"fetched under the wrong name: {resp.status}")
@@ -287,7 +304,10 @@ fn serve_fn_ctx(l: own tls.Listener, ctx: own context.Context) -> Result[(), Err
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let port = port_of(l.addr())
     let done = chan string(1)
-    spawn serve_until(l, ctx.copy(), done.copy())
+    let g = task.group()
+    let mut listener = Some(l)
+    let (cx, d) = (ctx.copy(), done.copy())
+    g.start(fn() { if let Some(l) = listener.take() { serve_until(l, cx.copy(), d.copy()) } })
     assert(c.get(f"https://localhost:{port}/")?.body == "hello from a function", "a function serves")
     ctx.cancel()
     assert((<-done or "nothing") == "stopped", "serve_ctx returned Ok when its context ended")
@@ -296,7 +316,7 @@ fn serve_fn_ctx(l: own tls.Listener, ctx: own context.Context) -> Result[(), Err
     let stop = chan ()(1)
     let silent = net.listen("127.0.0.1:0") or panic("listen")
     let silent_port = port_of(silent.addr())
-    spawn mute(silent, stop.copy())
+    start_mute(g, silent, stop.copy())
     let before = time.now()
     let hurry = context.with_timeout(context.background(), 50 * time.millisecond)
     match c.get_ctx(hurry, f"https://localhost:{silent_port}/") {
@@ -369,14 +389,17 @@ fn rest_of(c: mut tls.Conn) -> string {
     hasty.http.header_timeout = time.second
     let lh = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let addr = lh.addr()
-    spawn serve_strict(lh, hasty)
+    let g = task.group()
+    let mut hasty_listener = Some(lh)
+    g.start(fn() { if let Some(l) = hasty_listener.take() { serve_strict(l, hasty.copy()) } })
     let mut srv = server()
     srv.http.limits.max_line = 256
     srv.http.limits.max_body = 16
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let strict_addr = l.addr()
     let port = port_of(strict_addr)
-    spawn serve_strict(l, srv)
+    let mut strict_listener = Some(l)
+    g.start(fn() { if let Some(l) = strict_listener.take() { serve_strict(l, srv.copy()) } })
     let mut cfg = tls.config()
     cfg.roots_file = dir + "/ca.pem"
     let ctx = tls.client_context(cfg)?
@@ -429,7 +452,8 @@ fn rest_of(c: mut tls.Conn) -> string {
     let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let port = port_of(l.addr())
-    spawn serve_site(l, Site{ plain: "", other: "" })
+    let g = task.group()
+    start_site(g, l, Site{ plain: "", other: "" })
     let mut c = trusting(dir)?
     c.http.limits.max_body = 1000
     match c.get(f"https://localhost:{port}/big") {
@@ -449,7 +473,7 @@ fn rest_of(c: mut tls.Conn) -> string {
     let stop = chan ()(1)
     let silent = net.listen("127.0.0.1:0") or panic("listen")
     let silent_port = port_of(silent.addr())
-    spawn mute(silent, stop.copy())
+    start_mute(g, silent, stop.copy())
     c.http.timeout = 100 * time.millisecond
     let before = time.now()
     match c.get(f"https://localhost:{silent_port}/") {

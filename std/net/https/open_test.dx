@@ -23,10 +23,10 @@ fn (f: mut Feed) next(stop: chan ()) -> Result[Option[string], http.Error] {
     if f.made > 4 { return Ok(None) }
     if f.made > 1 {
         select {
-            case <-f.turn:
-                { }
-            case <-stop:
+            <-f.turn => {}
+            <-stop => {
                 return Ok(None)
+            }
         }
     }
     if f.path == "/lines" {
@@ -54,6 +54,12 @@ fn serve_live(l: own tls.Listener, h: own Live) {
     discard serve(l, h)
 }
 
+// Runs serve_live on l as a task of g.
+fn start_live(g: task.Group, l: own tls.Listener, h: own Live) {
+    let mut listener = Some(l)
+    g.start(fn() { if let Some(l) = listener.take() { serve_live(l, h.copy()) } })
+}
+
 // A client of the test's authority that speaks HTTP/2 when h2 is true
 // and HTTP/1.1 alone otherwise.
 fn speaking(dir: string, h2: bool) -> Result[Client, Error] {
@@ -68,7 +74,8 @@ fn speaking(dir: string, h2: bool) -> Result[Client, Error] {
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let base = f"https://localhost:{port_of(l.addr())}"
     let turn = chan ()(1)
-    spawn serve_live(l, Live{ turn: turn.copy() })
+    let g = task.group()
+    start_live(g, l, Live{ turn: turn.copy() })
     for h2 in [true, false] {
         let proto = if h2 { "HTTP/2" } else { "HTTP/1.1" }
         let mut c = speaking(dir, h2)?
@@ -119,7 +126,8 @@ fn speaking(dir: string, h2: bool) -> Result[Client, Error] {
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let base = f"https://localhost:{port_of(l.addr())}"
     let turn = chan ()(1)
-    spawn serve_live(l, Live{ turn: turn.copy() })
+    let g = task.group()
+    start_live(g, l, Live{ turn: turn.copy() })
     for h2 in [true, false] {
         let c = speaking(dir, h2)?
         let ctx = context.with_timeout(context.background(), 300 * time.millisecond)
@@ -176,7 +184,8 @@ fn wait_on(c: Client, target: string, ended: sync.AtomicInt) -> Result[int, Fail
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let target = f"https://localhost:{port_of(l.addr())}/lines"
     let turn = chan ()(1)
-    spawn serve_live(l, Live{ turn: turn.copy() })
+    let g = task.group()
+    start_live(g, l, Live{ turn: turn.copy() })
     for h2 in [true, false] {
         let c = speaking(dir, h2)?
         let ended = sync.atomic(0)

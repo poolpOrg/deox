@@ -8,14 +8,14 @@ fn (g: own Guard) drop() { print(f"drop {g.name}") }
 
 fn inner(n: int) -> int {
     let g = Guard{ name: "inner" }
-    defer print("inner deferred")
+    onexit print("inner deferred")
     if n > 2 { panic(f"too big: {n}") }
     return n
 }
 
 fn outer(n: int) -> int {
     let g = Guard{ name: "outer" }
-    defer print("outer deferred")
+    onexit print("outer deferred")
     {
         let h = Guard{ name: "block" }
         print(f"block {h.name}")
@@ -26,7 +26,7 @@ fn outer(n: int) -> int {
 }
 
 fn main() {
-    defer print("main deferred")
+    onexit print("main deferred")
     print(f"{outer(1)}")
     print(f"{outer(3)}")
     print("unreachable")

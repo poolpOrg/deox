@@ -40,7 +40,7 @@ suite compiles.
 | `char *` you must `free` | `string`, and `strbuf` to build one: `buf.push(name)` |
 | `snprintf(line, n, "%s: %5ld 0x%lx %.2f", ...)` | `f"{name}: {x:5} 0x{big:x} {ratio:.2f}"` |
 | `FILE *f = fopen(path, "w"); if (!f) return -1;` | `let f = os.create("/tmp/deox-from-c.txt")?` |
-| `goto cleanup;` | `defer discard os.remove("/tmp/deox-from-c.txt")` |
+| `goto cleanup;` | `onexit discard os.remove("/tmp/deox-from-c.txt")` |
 | `c = (uint8_t)(c + data[i]);` | `c = u8.wrapping_add(c, data[i])` |
 | `#include <math.h>` and `-lm` | `link "m"` and `extern "c" fn sqrt(x: f64) -> f64` |
 | `struct timeval` from a header | `@c struct Timeval {` |
@@ -63,7 +63,7 @@ the owner goes out of scope, destructors included, in a known order.
 Using a value after it was moved or while something still borrows it
 is a compile error, so use-after-free and double free are not states
 the program can reach. What the `goto cleanup` idiom does by hand is
-`defer`. Shared ownership, when you need it, is a counted handle
+`onexit`. Shared ownership, when you need it, is a counted handle
 (`ref`, `ref mut`), not a convention in a comment.
 
 **Arithmetic does not do things silently.** There are no implicit

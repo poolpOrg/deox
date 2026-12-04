@@ -9,6 +9,7 @@
 // caller gives, its length the result.
 import "ffi"
 import "strings"
+import "task"
 
 /// What both apps show for the name typed in.
 pub fn greeting(name: string) -> string {
@@ -32,12 +33,18 @@ fn part(from: int, to: int, out: own chan int) {
 /// library's scheduler, and the thread waits for it.
 pub fn total(n: int) -> int {
     let parts = chan int(4)
-    for k in 0..4 {
-        spawn part(n * k / 4, n * (k + 1) / 4, parts.copy())
-    }
     let mut sum = 0
-    for _ in 0..4 {
-        sum += (<-parts) or 0
+    with s = task.scope() {
+        for k in 0..4 {
+            s.start(fn() {
+                part(n * k / 4, n * (k + 1) / 4, parts.copy())
+                return Ok
+            })
+        }
+        for _ in 0..4 {
+            sum += (<-parts) or 0
+        }
+        s.wait() or panic("greet: a part failed")
     }
     return sum
 }

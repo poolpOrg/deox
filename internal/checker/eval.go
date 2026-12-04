@@ -867,6 +867,15 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		if v, ok := ev.info.Uses[x].(*types.Var); ok {
 			return ev.varValue(x, v)
 		}
+		// A constant parameter, N in [N: size], is the number the
+		// instance binds it to, as the checker types it (SPEC §3.1).
+		if tn, ok := ev.info.Uses[x].(*types.TypeName); ok {
+			if tp, ok := tn.Type.(*types.TypeParam); ok && tp.IsConst() {
+				if cv, ok := ev.subst(tp).(*types.ConstValue); ok {
+					return ev.intConst(x, big.NewInt(cv.Val), tp.Bounds[0])
+				}
+			}
+		}
 		return ev.fail(x, "%s is not a value the evaluator holds", x.Name)
 	case *ast.SelectorExpr:
 		return ev.selector(x, want)

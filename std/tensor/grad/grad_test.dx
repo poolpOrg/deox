@@ -19,19 +19,19 @@ fn positive(shape: []size, seed: u64) -> tensor.Tensor[f64] {
 
 // The loss checked: sum(out * w), w fixed noise of out's shape, so that
 // every element of out has a gradient of its own.
-fn weighted(g: mut Tape[f64], out: Var) -> Var {
+fn weighted(g: mut Tape[Host[f64]], out: Var) -> Var {
     let w = g.input(noise(g.value(out).shape(), 99))
     return g.sum(g.mul(out, w))
 }
 
 // The loss of build over the inputs, with the gradient of each.
-fn run(inputs: []tensor.Tensor[f64], build: fn(mut Tape[f64], []Var) -> Var) -> (f64, List[tensor.Tensor[f64]]) {
-    let mut g = Tape[f64].new()
+fn run(inputs: []tensor.Tensor[f64], build: fn(mut Tape[Host[f64]], []Var) -> Var) -> (f64, List[tensor.Tensor[f64]]) {
+    let mut g = host[f64]()
     let mut vs = List[Var]()
     for t in inputs { vs.push(g.param(t.copy())) }
     let out = build(&g, vs[..])
     let loss = weighted(&g, out)
-    g.backward(loss)
+    must(g.backward(loss))
     let mut grads = List[tensor.Tensor[f64]]()
     for v in vs { grads.push(g.grad(v).copy()) }
     return (g.value(loss).data()[0], grads)
@@ -39,7 +39,7 @@ fn run(inputs: []tensor.Tensor[f64], build: fn(mut Tape[f64], []Var) -> Var) -> 
 
 // Each input's gradient from the tape against (f(x + h) - f(x - h)) / 2h
 // for every element.
-fn check(name: string, inputs: []tensor.Tensor[f64], build: fn(mut Tape[f64], []Var) -> Var) {
+fn check(name: string, inputs: []tensor.Tensor[f64], build: fn(mut Tape[Host[f64]], []Var) -> Var) {
     let (_, grads) = run(inputs, build)
     let h = 1e-6
     for i in 0..inputs.len() {
@@ -139,7 +139,7 @@ fn one(a: own tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
 // hidden units, then one output, by mean squared error and SGD.
 @test fn learns_xor() {
     let mut rng = random.seed(42)
-    let mut g = Tape[f32].new()
+    let mut g = host[f32]()
     let w1 = g.param(tensor.randn[f32]([2, 8], &rng))
     let b1 = g.param(tensor.zeros[f32]([8]))
     let w2 = g.param(tensor.randn[f32]([8, 1], &rng))
@@ -155,8 +155,8 @@ fn one(a: own tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
         let h = g.tanh(g.add_rows(g.matmul(x, w1), b1))
         let out = g.add_rows(g.matmul(h, w2), b2)
         let loss = g.mse(out, g.input(ys.copy()))
-        g.backward(loss)
-        g.step_sgd(0.2)
+        must(g.backward(loss))
+        must(g.step_sgd(0.2))
         last = g.value(loss).data()[0]
         if step == 0 { first = last }
         if step == 1999 {
@@ -169,24 +169,24 @@ fn one(a: own tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
 }
 
 @test fn an_unreached_param_has_zeros() {
-    let mut g = Tape[f64].new()
+    let mut g = host[f64]()
     let a = g.param(noise([2], 30))
     let b = g.param(noise([3], 31))
-    g.backward(g.sum(a))
+    must(g.backward(g.sum(a)))
     assert(g.grad(b).sum() == 0.0 && g.grad(a).sum() == 2.0, "zeros where the loss does not reach")
 }
 
 @test fn rewind_keeps_params() {
-    let mut g = Tape[f64].new()
+    let mut g = host[f64]()
     let w = g.param(tensor.ones[f64]([2]))
     let m = g.mark()
     let x = g.input(tensor.full[f64]([2], 3.0))
-    g.backward(g.sum(g.mul(w, x)))
-    g.step_sgd(0.5)
+    must(g.backward(g.sum(g.mul(w, x))))
+    must(g.step_sgd(0.5))
     g.rewind(m)
     assert(g.value(w).data()[0] == -0.5, "the step changed the param")
     let y = g.input(tensor.ones[f64]([2]))
-    g.backward(g.sum(g.mul(w, y)))
+    must(g.backward(g.sum(g.mul(w, y))))
     assert(g.grad(w).data()[1] == 1.0, "the param's gradient after a rewind")
 }
 
@@ -194,8 +194,8 @@ fn one(a: own tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
 // panic with, read from the functions that make the messages;
 // ok/gradstale.dx is a program that dies of the first.
 @test fn refusals() {
-    let mut g = Tape[f64].new()
-    let mut h = Tape[f64].new()
+    let mut g = host[f64]()
+    let mut h = host[f64]()
     let m = g.mark()
     let x = g.input(tensor.ones[f64]([2]))
     assert(g.refusal(x, "neg") == None, "a live Var")
@@ -211,5 +211,14 @@ fn eq_msg(got: Option[string], want: string) {
     match got {
         Some(m) => assert(m == want, f"got {m}, want {want}")
         None    => panic(f"no refusal, want {want}")
+    }
+}
+
+// What a host tape's backward and step_sgd return, which is never an
+// error.
+fn must(r: own Result[(), Error]) {
+    match own r {
+        Ok(_)  => { }
+        Err(e) => panic(e.message())
     }
 }

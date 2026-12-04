@@ -4,9 +4,10 @@
 // parks.
 import "strings"
 import "sync"
+import "task"
 import "time"
 
-fn first(cell: own sync.Mutex[List[string]], held: own chan (), go_on: own chan (), done: own sync.WaitGroup) {
+fn first(cell: sync.Mutex[List[string]], held: chan (), go_on: chan (), done: sync.WaitGroup) {
     cell.lock(fn(log) {
         held <- ()
         discard <-go_on
@@ -16,7 +17,7 @@ fn first(cell: own sync.Mutex[List[string]], held: own chan (), go_on: own chan 
     done.done()
 }
 
-fn second(cell: own sync.Mutex[List[string]], done: own sync.WaitGroup) {
+fn second(cell: sync.Mutex[List[string]], done: sync.WaitGroup) {
     cell.lock(fn(log) { log.push("second") })
     done.done()
 }
@@ -27,12 +28,21 @@ fn main() {
     let go_on = chan ()(1)
     let done = sync.wait_group()
     done.add(2)
-    spawn first(cell.copy(), held.copy(), go_on.copy(), done.copy())
-    discard <-held
-    spawn second(cell.copy(), done.copy())
-    // Long enough for second to find the lock held and park.
-    time.sleep(50 * time.millisecond)
-    go_on <- ()
-    done.wait()
+    with s = task.scope() {
+        s.start(fn() {
+            first(cell, held, go_on, done)
+            return Ok
+        })
+        discard <-held
+        s.start(fn() {
+            second(cell, done)
+            return Ok
+        })
+        // Long enough for second to find the lock held and park.
+        time.sleep(50 * time.millisecond)
+        go_on <- ()
+        done.wait()
+        s.wait() or panic("barge: a task failed")
+    }
     print(cell.get(fn(log) { return strings.join(log, ", ") }))
 }

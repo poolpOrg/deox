@@ -1,0 +1,154 @@
+// Γ, log Γ, ψ and B.
+
+import "math"
+
+/// Γ(x). NaN at the negative integers and at −∞, ±∞ at ±0 with the
+/// zero's sign, and +∞ past 171.62, where it overflows.
+pub fn gamma(x: f64) -> f64 {
+    if math.is_nan(x) || x == -math.inf() { return math.nan() }
+    if x == 0.0 { return math.copysign(math.inf(), x) }
+    if x < 0.0 && x == math.floor(x) { return math.nan() }
+    if x > 171.62437695630271 { return math.inf() }
+    if x < 0.0 {
+        // Γ(x)·Γ(−x) = −π / (x·sin(πx)), and −x is exact where 1 − x
+        // would be rounded.
+        let g = gamma(-x)
+        return -math.pi / (x * sinpi(x) * g)
+    }
+    if x < 1.0 { return gamma_12(x + 1.0) / x }
+    if x <= 2.0 { return gamma_12(x) }
+    if x < 13.0 {
+        // Γ(x) = Γ(f)·f·(f + 1)···(x − 1), f in [1, 2).
+        let n = math.floor(x) - 1.0
+        let f = x - n
+        let mut g = gamma_12(f)
+        let mut k = f
+        while k < x - 0.5 {
+            g *= k
+            k += 1.0
+        }
+        return g
+    }
+    // Stirling: √(2π)·x^(x − 1/2)·e^(−x)·e^δ(x), the power split in two
+    // halves past 143 so that neither overflows.
+    let e = math.exp(stirling_delta(x))
+    let ex = math.exp(x)
+    if x > 143.0 {
+        let v = math.pow(x, 0.5 * x - 0.25)
+        return 2.5066282746310002 * (v * (v / ex)) * e
+    }
+    return 2.5066282746310002 * (math.pow(x, x - 0.5) / ex) * e
+}
+
+fn gamma_12(x: f64) -> f64 {
+    return cheb(gamma_12_c[..], to_unit(x, 1.0, 2.0))
+}
+
+/// log |Γ(x)|. +∞ at the poles, 0 and the negative integers.
+pub fn lgamma(x: f64) -> f64 {
+    if math.is_nan(x) { return x }
+    if math.is_inf(x) { return math.inf() }
+    if x <= 0.0 {
+        if x == math.floor(x) { return math.inf() }
+        // log|Γ(x)| = log(π / |x·sin(πx)|) − log Γ(−x).
+        return math.log(math.pi / math.abs(x * sinpi(x))) - lgamma(-x)
+    }
+    if x < 0.5 { return lgamma_mid(x + 1.0) - math.log(x) }
+    if x <= 3.0 { return lgamma_mid(x) }
+    if x < 10.0 {
+        // log Γ(f) + log(f·(f + 1)···(x − 1)), f in [2, 3).
+        let n = math.floor(x) - 2.0
+        let f = x - n
+        let mut p = 1.0
+        let mut k = f
+        while k < x - 0.5 {
+            p *= k
+            k += 1.0
+        }
+        return lgamma_mid(f) + math.log(p)
+    }
+    // (x − 1/2)·(log x − 1) − 1/2 + log √(2π) + δ(x).
+    return (x - 0.5) * (math.log(x) - 1.0) + (ln_sqrt_2pi - 0.5) + stirling_delta(x)
+}
+
+// log Γ(x) on [0.5, 3]: the factors of its zeros at 1 and 2 times a
+// smooth function, so that it is accurate near them.
+fn lgamma_mid(x: f64) -> f64 {
+    return (x - 1.0) * (x - 2.0) * cheb(lgamma_mid_c[..], to_unit(x, 0.5, 3.0))
+}
+
+/// The sign of Γ(x), 1 or −1, which lgamma leaves out; 1 at the poles,
+/// as C's signgam.
+pub fn lgamma_sign(x: f64) -> f64 {
+    if x > 0.0 || x == math.floor(x) || math.is_nan(x) { return 1.0 }
+    return if sinpi(x) < 0.0 { -1.0 } else { 1.0 }
+}
+
+/// ψ(x) = Γ′(x)/Γ(x), the digamma function. NaN at 0 and the negative
+/// integers.
+pub fn digamma(x: f64) -> f64 {
+    if math.is_nan(x) { return x }
+    if x == math.inf() { return x }
+    if x <= 0.0 {
+        if x == math.floor(x) { return math.nan() }
+        // ψ(x) = ψ(1 − x) − π·cot(πx), and ψ(1 − x) = ψ(−x) − 1/x.
+        return digamma(-x) - 1.0 / x - math.pi * cospi(x) / sinpi(x)
+    }
+    if x < 1.0 { return digamma_12(x + 1.0) - 1.0 / x }
+    if x <= 2.0 { return digamma_12(x) }
+    if x < 10.0 {
+        // ψ(f) + 1/f + 1/(f + 1) + ... + 1/(x − 1), f in [1, 2).
+        let n = math.floor(x) - 1.0
+        let f = x - n
+        let mut s = 0.0
+        let mut k = x - 1.0
+        while k > f - 0.5 {
+            s += 1.0 / k
+            k -= 1.0
+        }
+        return digamma_12(f) + s
+    }
+    // log x − 1/(2x) − Σ B(2k)/(2k·x^(2k)).
+    let w = 1.0 / (x * x)
+    let mut s = 0.0
+    let mut k = psi_asym.len()
+    while k > 0 {
+        k -= 1
+        s = s * w + psi_asym[k]
+    }
+    return math.log(x) - 0.5 / x - s * w
+}
+
+// ψ on [1, 2]: the factor of its zero x0 times a smooth function.
+fn digamma_12(x: f64) -> f64 {
+    return ((x - x0_hi) - x0_lo) * cheb(digamma_12_c[..], to_unit(x, 1.0, 2.0))
+}
+
+/// B(a, b) = Γ(a)·Γ(b)/Γ(a + b), for a and b positive; NaN otherwise.
+pub fn beta(a: f64, b: f64) -> f64 {
+    if !(a > 0.0) || !(b > 0.0) { return math.nan() }
+    // Γ(a + b) moves by ψ(a + b) times the rounding of a + b, which
+    // lbeta's forms for a large argument avoid.
+    if a < 10.0 && b < 10.0 { return gamma(a) * (gamma(b) / gamma(a + b)) }
+    return math.exp(lbeta(a, b))
+}
+
+/// log B(a, b), for a and b positive; NaN otherwise. Without the
+/// cancellation of log Γ(a) + log Γ(b) − log Γ(a + b) when one or both
+/// are large: Stirling's corrections instead, as R's lbeta.
+pub fn lbeta(a: f64, b: f64) -> f64 {
+    if !(a > 0.0) || !(b > 0.0) { return math.nan() }
+    let p = math.fmin(a, b)
+    let q = math.fmax(a, b)
+    if math.is_inf(q) { return -math.inf() }
+    if p >= 10.0 {
+        let corr = stirling_delta(p) + stirling_delta(q) - stirling_delta(p + q)
+        return -0.5 * math.log(q) + ln_sqrt_2pi + corr + (p - 0.5) * math.log(p / (p + q)) + q * math.log1p(-p / (p + q))
+    }
+    if q >= 10.0 {
+        let corr = stirling_delta(q) - stirling_delta(p + q)
+        return lgamma(p) + corr + p - p * math.log(p + q) + (q - 0.5) * math.log1p(-p / (p + q))
+    }
+    if p + q < 171.0 { return math.log(gamma(p) * (gamma(q) / gamma(p + q))) }
+    return lgamma(p) + lgamma(q) - lgamma(p + q)
+}

@@ -1,9 +1,11 @@
 // Under Memcheck (TestCtValgrind, docs/assurance.md): the secrets
 // poisoned, what is public made defined before it is compared.
+// 600 bytes reach blocks8 (AVX2) and 1100 blocks16 (AVX-512), where
+// the CPU has them (TestCtMsan).
 import "internal/ct"
 
 @test fn memcheck_streams() {
-    for n in [0, 1, 63, 64, 65, 300] {
+    for n in [0, 1, 63, 64, 65, 300, 600, 1100] {
         let key = ct.bytes(1, 32)
         let msg = ct.bytes(3, n as size)
         ct.poison(key)

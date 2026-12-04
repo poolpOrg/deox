@@ -1,0 +1,118 @@
+// std/linalg/sparse against SciPy's scipy.sparse: the same triplets
+// built into CSR and CSC, and the products with a vector, a sparse
+// matrix and a dense one, and the transpose, whose results
+// testdata/scipy/make.py wrote into scipy.txt. Each is SciPy's bit for
+// bit: the conversions and the transpose move numbers, and the products
+// add in SciPy's order.
+import "strings"
+import "tensor"
+
+@embed("testdata/scipy/scipy.txt") let scipy_txt: string
+
+struct Case {
+    name: string
+    rows: size
+    cols: size
+    bcols: size
+    lines: Map[string, List[f64]]
+}
+
+fn cases() -> List[Case] {
+    let mut out = List[Case]()
+    let mut c = Case{ name: "", rows: 0, cols: 0, bcols: 0, lines: Map[string, List[f64]]() }
+    for line in strings.lines(scipy_txt) {
+        if line.len() == 0 || strings.starts_with(line, "#") { continue }
+        let w = strings.split(line, " ")
+        if w[0] == "case" {
+            c = Case{ name: w[1].copy(), rows: count(w[2]), cols: count(w[3]), bcols: count(w[4]), lines: Map[string, List[f64]]() }
+        } else if w[0] == "end" {
+            out.push(c.copy())
+        } else {
+            let mut xs = List[f64]()
+            for s in w[1..] {
+                xs.push(strings.parse_float(s) or panic(f"scipy.txt: not a number: {s}"))
+            }
+            c.lines.insert(w[0].copy(), xs)
+        }
+    }
+    return out
+}
+
+fn count(s: string) -> size {
+    return (strings.parse_int(s) or panic(f"scipy.txt: not a count: {s}")) as size
+}
+
+fn (c: Case) get(key: string) -> borrow List[f64] {
+    match c.lines.get(key) {
+        Some(xs) => return xs
+        None     => panic(f"scipy.txt: case {c.name} has no {key}")
+    }
+}
+
+fn build(c: Case, p: string, rows: size, cols: size) -> Coo[f64] {
+    let mut b = builder[f64](rows, cols)
+    let is = c.get(f"{p}_i")
+    let js = c.get(f"{p}_j")
+    let vs = c.get(f"{p}_v")
+    for k in 0..vs.len() { b.push(is[k] as size, js[k] as size, vs[k]) }
+    return b
+}
+
+fn same(what: string, got: []f64, want: []f64) {
+    if got.len() != want.len() {
+        panic(f"{what}: {got.len()} numbers, and SciPy's {want.len()}")
+    }
+    for k in 0..want.len() {
+        if f64.to_bits(got[k]) != f64.to_bits(want[k]) {
+            panic(f"{what}: number {k} is {got[k]}, and SciPy's {want[k]}")
+        }
+    }
+}
+
+fn sizes(xs: []size) -> List[f64] {
+    let mut out = List[f64]()
+    for x in xs { out.push(x as f64) }
+    return out
+}
+
+fn indices(xs: []u32) -> List[f64] {
+    let mut out = List[f64]()
+    for x in xs { out.push(x as f64) }
+    return out
+}
+
+fn same_csr(what: string, a: Csr[f64], c: Case, key: string) {
+    same(f"{what}: indptr", sizes(a.indptr())[..], c.get(f"{key}_ptr")[..])
+    same(f"{what}: indices", indices(a.indices())[..], c.get(f"{key}_idx")[..])
+    same(f"{what}: values", a.values(), c.get(f"{key}_val")[..])
+}
+
+@test fn as_scipy_builds_and_multiplies() {
+    let all = cases()
+    assert(all.len() == 6, f"{all.len()} cases in scipy.txt")
+    for c in all {
+        let what = c.name
+        let coo = build(c, "a", c.rows, c.cols)
+        let a = coo.to_csr()
+        same_csr(f"{what}: to_csr", a, c, "csr")
+        let csc = coo.to_csc()
+        same(f"{what}: to_csc: indptr", sizes(csc.indptr())[..], c.get("csc_ptr")[..])
+        same(f"{what}: to_csc: indices", indices(csc.indices())[..], c.get("csc_idx")[..])
+        same(f"{what}: to_csc: values", csc.values(), c.get("csc_val")[..])
+        // The CSC from the CSR, as SciPy's tocsc, is the same.
+        let flipped = a.to_csc()
+        same(f"{what}: Csr.to_csc", flipped.values(), c.get("csc_val")[..])
+        same_csr(f"{what}: Csc.to_csr", csc.to_csr(), c, "csr")
+        let x = c.get("x")
+        same(f"{what}: matvec", a.matvec(x[..])[..], c.get("ax")[..])
+        same(f"{what}: Csc.matvec", csc.matvec(x[..])[..], c.get("ax")[..])
+        let b = build(c, "b", c.cols, c.bcols).to_csr()
+        same_csr(f"{what}: matmul", a.matmul(b), c, "ab")
+        let d = tensor.from(c.get("d")[..], [c.cols, 3])
+        let ad = a.matmul_dense(d)
+        assert(ad.shape_text() == f"[{c.rows}, 3]", ad.shape_text())
+        same(f"{what}: matmul_dense", ad.data(), c.get("ad")[..])
+        same_csr(f"{what}: transpose", a.transpose(), c, "at")
+        same_csr(f"{what}: Csc.transpose", csc.transpose().to_csr(), c, "at")
+    }
+}
