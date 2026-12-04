@@ -34,12 +34,13 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>bigfloat.md</b></nav>
 <main>
 <h1 id="arbitrary-precision-floats-a-design-sketch"><a href="#arbitrary-precision-floats-a-design-sketch">Arbitrary-precision floats: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, this page and the arithmetic; their <em>Done</em>
-paragraphs say what was built and how it is tested. It is written
-to find out what deoxlang needs so that a mathematician can compute
-with floats at any precision and know what each result means, as MPFR
-users do: which bits are right, and how the last one was rounded.</p>
+<p>Status: built, in four steps: this page, the arithmetic, the
+functions and the site. Each <em>Done</em> paragraph says what was built and
+how it is tested. It was written to find out what deoxlang needs so
+that a mathematician can compute with floats at any precision and know
+what each result means, as MPFR users do: which bits are right, and
+how the last one was rounded. It needed one change to the compiler, a
+size parameter read when the program is built.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/555">#555</a>.</p>
 <p>It adds no syntax and no checker rule. <code>std/math/bigfloat</code> is library
 code over <code>bigint.Int</code>, and it meets the operators through the shapes
@@ -268,8 +269,8 @@ Lindemann–Weierstrass, so it is never a tie and never on a rounding
 boundary. What has no bound is the time, as in MPFR: an argument whose
 value lies very near a boundary needs many guard bits. That is rare,
 and the test vectors seek such arguments out.</p>
-<p>The constants are generic functions, <code>bigfloat.pi[256]()</code>, computed
-once per precision a program uses and kept.</p>
+<p>The constants are associated functions, <code>Float[256].pi()</code>. Whether
+to keep them once computed, per precision, is an open question.</p>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <pre class="code">bigfloat: not a number at byte 3; write 1.25, -7e-3, 0x1.8p3, inf or nan
 bigfloat: the precision is 0 bits; a Float[P] has P from 1 to 2147483647
@@ -398,7 +399,8 @@ MPFR's time at 256, 4096 and 65536 bits, and <code>div</code> 10.5, 3.8 and
 6.5 times. The causes were not profiled. At 65536 bits,
 <code>bigint.Int</code> multiplies by Karatsuba and GMP by Toom–Cook.</p>
 </li>
-<li><strong>Functions.</strong> <code>exp</code>, <code>log</code>, <code>pow(x, y)</code>, <code>sin</code>, <code>cos</code>, <code>tan</code> and
+<li>
+<p><strong>Functions.</strong> <code>exp</code>, <code>log</code>, <code>pow(x, y)</code>, <code>sin</code>, <code>cos</code>, <code>tan</code> and
 <code>atan</code>, with their <code>_round</code> forms, by Ziv's strategy over the core
 whose precision is an argument, and <code>pi</code>, <code>e</code> and <code>ln2</code>. The same
 generator writes std/math/bigfloat/testdata/functions.txt: drawn
@@ -406,10 +408,94 @@ arguments, arguments of every size for the trigonometric reduction
 (up to 2¹⁰⁰⁰), the exact cases of <code>pow</code>, and the hard cases of
 CRlibm's and CORE-MATH's tables for <code>f64</code> evaluated at 53 bits. The
 test compares bit for bit. The constants are compared with MPFR's
-at each precision up to 10⁵ bits.</li>
-<li><strong>The site.</strong> The maths sections of htdocs/for-you.html and
+at each precision up to 10⁵ bits.</p>
+<p><em>Done.</em> std/math/bigfloat/fns.dx and interval.dx: <code>exp</code>, <code>log</code>,
+<code>sin</code>, <code>cos</code>, <code>tan</code>, <code>atan</code> and <code>power(y)</code>, each with its <code>_round</code>
+form, and <code>Float[P].pi()</code>, <code>e()</code> and <code>ln2()</code> with theirs. Where it
+differs from the design above:</p>
+<ul>
+<li><em>Names.</em> The general power is <code>x.power(y)</code>, since <code>pow(n: u64)</code>
+is <code>**</code>'s. The constants are associated functions, as the
+conversions are.</li>
+<li><em>The constants are not kept.</em> Each call computes them again.</li>
+<li><em>The tests reach 10⁴ bits for the constants, not 10⁵.</em> Machin's
+series at 10⁵ bits takes minutes here.</li>
+<li><em>No hard-case tables.</em> CRlibm's and CORE-MATH's lists of the
+hardest arguments for <code>f64</code> were not fetched, since that is data
+from outside the repository. The drawn arguments reach the ends of
+the range and the exact cases instead, and the tables are an open
+question.</li>
+</ul>
+<p>Each function computes an interval that holds the exact value, at
+w bits with every operation rounded down or up, and doubles w until
+both ends round alike (<code>ziv</code>, <code>iv_decide</code>). An end is rounded as a
+value just inside it, since the exact value is strictly inside:
+without that, an end that is itself representable, 1 below 1 +
+2^-2000, never decides a rounding up.</p>
+<ul>
+<li><code>exp</code> takes x = k ln 2 + r, halves r about √w / 2 times, sums its
+Taylor series and squares back.</li>
+<li><code>log</code> takes the 2^s-th root of x scaled near 1 and sums the series
+of 2 atanh((y − 1)/(y + 1)), plus k ln 2.</li>
+<li><code>sin</code>, <code>cos</code> and <code>tan</code> reduce by π/2 with π to the bits x's
+exponent asks for, then sum the two series.</li>
+<li><code>atan</code> takes 1/x above 1, halves the angle √w / 2 times by atan a
+= 2 atan(a/(1 + √(1 + a²))), and sums its series.</li>
+<li>π is Machin's, ln 2 is 2 atanh(1/3), and e is <code>exp(1)</code>.</li>
+</ul>
+<p>An argument whose square is below 2^-w gets a bracket on its known
+side instead of a series widened on both: 1 + x &lt; eˣ &lt; 1 + x + x²,
+x − x³ &lt; sin x &lt; x &lt; tan x &lt; x + x³, 1 − x² &lt; cos x &lt; 1 and
+x − x³ &lt; atan x &lt; x, mirrored below zero. A sum widened on both
+sides of the 1 or the x it is a hair from never decides.</p>
+<p><code>power</code> follows C99's pow, as MPFR has it, at the special values:
+x^±0 and 1^y are 1, NaN among them; (−1)^±∞ is 1; a negative x to a
+y that is not an integer is NaN; and the zeros and infinities go by
+whether y is an odd integer. An integer y goes by <code>pow(n)</code>, or for a
+negative n by bounds of 1/xⁿ, and exactly for a power of two. A
+y = n/2^k with k ≥ 1 is exact when x is a 2^k-th power of a dyadic
+number, found by k exact square roots. Every other power is
+e^(y log x), by Ziv, with 2^±62 as the limit beyond which the
+result is out of the range.</p>
+<p>Tests: the generator, scripts/mpfr_vectors.c, gains <code>exp</code>, <code>log</code>,
+<code>power</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>atan</code>, <code>pi</code>, <code>e</code> and <code>ln2</code>, in
+std/math/bigfloat/testdata/mpfr.txt beside step 2's operations,
+1931 blocks in all.</p>
+<ul>
+<li>The functions are drawn as step 2's operands are, with the ends of
+the exponent range. The trigonometric arguments are kept below
+2¹¹⁰⁰, since above it MPFR's reduction too wants that many bits
+of π.</li>
+<li><code>power</code> draws x and y, or a small integer y, or x a fourth power
+with y a quarter, or a half-integer y, so the exact cases come up.</li>
+<li>The constants are drawn at 1 to 4096 bits and at 10000.</li>
+</ul>
+<p>All blocks agree with MPFR 4.2.2, ternary values included. On one
+desktop that takes 11 s under the LLVM backend and 1 min 48 s under
+C, whose tests build without optimisation.</p>
+<p>std/math/bigfloat/fns_test.dx holds:</p>
+<ul>
+<li>Python's <code>math</code> at 53 bits, <code>sin(1e22)</code> among them;</li>
+<li>the special arguments;</li>
+<li>pow's special values and its exact powers, with a ternary value
+of 0;</li>
+<li>e^(2^-2000), sin, tan and atan of it, rounded on the side the
+brackets give;</li>
+<li>sin² + cos² = 1, log(exp x) = x and tan = sin/cos, at 256 bits.</li>
+</ul>
+</li>
+<li>
+<p><strong>The site.</strong> The maths sections of htdocs/for-you.html and
 htdocs/personas.html say what the package gives, and what it
-leaves out: special functions are #559.</li>
+leaves out: special functions are #559.</p>
+<p><em>Done.</em> The line on <code>Float[P]</code> in the Mathematician section of
+htdocs/for-you.html, and the claim "Floats of any precision" of the
+Mathematicians in htdocs/personas.html, now name the functions and
+the constants, and the "Not yet" line no longer lists them. The
+claim shows e^π − π to 200 bits rounded down; its code is in
+htdocs/snippets/maths.dx, which htdocs/check.py checks. #559 came
+first: the special functions are in <code>std/math/special</code>, over <code>f64</code>.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
@@ -427,6 +513,11 @@ above.</li>
 <code>div</code> (its <em>Done</em> paragraph). Whether to close the gap with a faster
 <code>bigint</code> multiplication, or with limbs of its own in the core, is
 open.</li>
+<li><strong>Hard cases.</strong> CRlibm's and CORE-MATH's tables of the hardest
+arguments for <code>f64</code> would test the functions where Ziv's loop works
+hardest. Fetching them needs a decision about outside data.</li>
+<li><strong>Constants kept.</strong> π, e and ln 2 are computed on each call. A cache
+per precision would need package state that tasks share.</li>
 <li><strong>Units.</strong> <code>Float[P]</code> carries no unit. Whether a user type may take
 one, as <code>f64[U]</code> does, is a question for docs/units.md.</li>
 </ul>

@@ -53,6 +53,9 @@ sign of the rounded result minus the exact one, 0 when it is exact.</p>
 the type where it stands, when the program is built: <code>x * 0.1</code> is x
 times the nearest Float[P] to a tenth. Operands of two precisions do
 not mix; x.at[Q]() rounds x to another.</p>
+<p>exp, log, sin, cos, tan, atan and power(y), and the constants
+Float[P].pi(), e() and ln2(), are correctly rounded in every mode
+too, by Ziv&#39;s strategy (fns.dx).</p>
 <p>The values are MPFR&#39;s: signed zeros, infinities, NaN, and finite
 numbers 0.m × 2^exp with exp from 2 - 2^62 to 2^62 - 1 (exponent()),
 and no subnormals. 1 / 0 is an infinity and 0 / 0 a NaN, as IEEE 754
@@ -62,6 +65,21 @@ precision of 0 bits.</p>
 any size as an integer and a power of two, rounded once. Float[P]
 calls it with P (bigfloat.dx); the functions of docs/bigfloat.md&#39;s
 step 3 will raise the precision in it until a rounding is decided.</p>
+<p>The elementary functions and the constants, correctly rounded in
+every mode by Ziv&#39;s strategy (docs/bigfloat.md, step 3): an interval
+that holds the exact value is computed at w bits, and w doubled
+until both its ends round alike. The exact cases are decided first:
+exp(0), log(1), sin(0) and the like, and the powers x^y that are
+dyadic. Every other value of these functions at a dyadic argument is
+irrational: transcendental for exp, log and the trigonometric ones
+(Lindemann–Weierstrass), and for x^y with y = n/2^k an algebraic
+number that is not dyadic, or a dyadic one of more bits than any
+rounding looks at. None is a tie or on a boundary, so the loop ends.</p>
+<p>Bounds for Ziv&#39;s strategy (docs/bigfloat.md, step 3): a working
+value of any sign, m × 2^e with no exponent range, rounded down or up
+to w bits by each operation, and intervals of two of them that hold
+the exact value of a function. The functions of fns.dx evaluate an
+interval at w bits and round it when both its ends round alike.</p>
 <p>Text: parse, and the four formats, each exact or correctly rounded
 at any exponent. A decimal digit of a value at a position past what
 exact arithmetic reaches in reasonable memory, 10^65536 or 2^(2^20),
@@ -124,6 +142,26 @@ is found by Ziv&#39;s strategy over bounds of the power of ten.</p>
 <li><a href="#Float.to_f64_round"><code>pub fn (x: Float[P]) to_f64_round(mode: Rounding) -&gt; (f64, int)</code></a></li>
 <li><a href="#Float.to_bigint"><code>pub fn (x: Float[P]) to_bigint(mode: Rounding) -&gt; Option[bigint.Int]</code></a></li>
 <li><a href="#Float.to_rational"><code>pub fn (x: Float[P]) to_rational() -&gt; Result[rational.Rational, Error]</code></a></li>
+<li><a href="#Float.exp"><code>pub fn (x: Float[P]) exp() -&gt; Float[P]</code></a></li>
+<li><a href="#Float.exp_round"><code>pub fn (x: Float[P]) exp_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
+<li><a href="#Float.log"><code>pub fn (x: Float[P]) log() -&gt; Float[P]</code></a></li>
+<li><a href="#Float.log_round"><code>pub fn (x: Float[P]) log_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
+<li><a href="#Float.sin"><code>pub fn (x: Float[P]) sin() -&gt; Float[P]</code></a></li>
+<li><a href="#Float.sin_round"><code>pub fn (x: Float[P]) sin_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
+<li><a href="#Float.cos"><code>pub fn (x: Float[P]) cos() -&gt; Float[P]</code></a></li>
+<li><a href="#Float.cos_round"><code>pub fn (x: Float[P]) cos_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
+<li><a href="#Float.tan"><code>pub fn (x: Float[P]) tan() -&gt; Float[P]</code></a></li>
+<li><a href="#Float.tan_round"><code>pub fn (x: Float[P]) tan_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
+<li><a href="#Float.atan"><code>pub fn (x: Float[P]) atan() -&gt; Float[P]</code></a></li>
+<li><a href="#Float.atan_round"><code>pub fn (x: Float[P]) atan_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
+<li><a href="#Float.power"><code>pub fn (x: Float[P]) power(y: Float[P]) -&gt; Float[P]</code></a></li>
+<li><a href="#Float.power_round"><code>pub fn (x: Float[P]) power_round(y: Float[P], mode: Rounding) -&gt; (Float[P], int)</code></a></li>
+<li><a href="#Float.pi"><code>pub fn Float[P].pi() -&gt; Float[P]</code></a></li>
+<li><a href="#Float.pi_round"><code>pub fn Float[P].pi_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
+<li><a href="#Float.e"><code>pub fn Float[P].e() -&gt; Float[P]</code></a></li>
+<li><a href="#Float.e_round"><code>pub fn Float[P].e_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
+<li><a href="#Float.ln2"><code>pub fn Float[P].ln2() -&gt; Float[P]</code></a></li>
+<li><a href="#Float.ln2_round"><code>pub fn Float[P].ln2_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
 <li><a href="#Float.parse"><code>pub fn Float[P].parse(s: string) -&gt; Result[Float[P], Error]</code></a></li>
 <li><a href="#Float.parse_round"><code>pub fn Float[P].parse_round(s: string, mode: Rounding) -&gt; Result[(Float[P], int), Error]</code></a></li>
 <li><a href="#Float.format"><code>pub fn (x: Float[P]) format() -&gt; string</code></a></li>
@@ -420,6 +458,111 @@ own precision; an infinity beyond the largest double.</p>
 <pre>pub fn (x: <a href="#Float">Float</a>[P]) to_rational() -&gt; <a href="prelude.html#Result">Result</a>[<a href="math.rational.html#Rational">rational.Rational</a>, <a href="#Error">Error</a>]</pre>
 <p>The exact value of x as a rational; NotFinite for a NaN or an
 infinity.</p>
+</div>
+<h4 id="Float.exp"><a href="#Float.exp">fn (Float) exp</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) exp() -&gt; <a href="#Float">Float</a>[P]</pre>
+<p>e^x, rounded to nearest: +inf to +inf, -inf to +0, NaN to NaN.</p>
+</div>
+<h4 id="Float.exp_round"><a href="#Float.exp_round">fn (Float) exp_round</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) exp_round(mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
+<p>e^x rounded in mode, and the ternary value.</p>
+</div>
+<h4 id="Float.log"><a href="#Float.log">fn (Float) log</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) log() -&gt; <a href="#Float">Float</a>[P]</pre>
+<p>The natural logarithm, rounded to nearest: -inf at ±0, NaN below
+zero, and +0 at 1 exactly.</p>
+</div>
+<h4 id="Float.log_round"><a href="#Float.log_round">fn (Float) log_round</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) log_round(mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
+<p>The natural logarithm rounded in mode, and the ternary value.</p>
+</div>
+<h4 id="Float.sin"><a href="#Float.sin">fn (Float) sin</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) sin() -&gt; <a href="#Float">Float</a>[P]</pre>
+<p>The sine, rounded to nearest at any argument: the reduction by π/2
+is done with π to as many bits as x&#39;s size asks for.</p>
+</div>
+<h4 id="Float.sin_round"><a href="#Float.sin_round">fn (Float) sin_round</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) sin_round(mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
+<p>The sine rounded in mode, and the ternary value.</p>
+</div>
+<h4 id="Float.cos"><a href="#Float.cos">fn (Float) cos</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) cos() -&gt; <a href="#Float">Float</a>[P]</pre>
+<p>The cosine, rounded to nearest.</p>
+</div>
+<h4 id="Float.cos_round"><a href="#Float.cos_round">fn (Float) cos_round</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) cos_round(mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
+<p>The cosine rounded in mode, and the ternary value.</p>
+</div>
+<h4 id="Float.tan"><a href="#Float.tan">fn (Float) tan</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) tan() -&gt; <a href="#Float">Float</a>[P]</pre>
+<p>The tangent, rounded to nearest.</p>
+</div>
+<h4 id="Float.tan_round"><a href="#Float.tan_round">fn (Float) tan_round</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) tan_round(mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
+<p>The tangent rounded in mode, and the ternary value.</p>
+</div>
+<h4 id="Float.atan"><a href="#Float.atan">fn (Float) atan</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) atan() -&gt; <a href="#Float">Float</a>[P]</pre>
+<p>The arc tangent, in [-π/2, π/2], rounded to nearest.</p>
+</div>
+<h4 id="Float.atan_round"><a href="#Float.atan_round">fn (Float) atan_round</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) atan_round(mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
+<p>The arc tangent rounded in mode, and the ternary value.</p>
+</div>
+<h4 id="Float.power"><a href="#Float.power">fn (Float) power</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) power(y: <a href="#Float">Float</a>[P]) -&gt; <a href="#Float">Float</a>[P]</pre>
+<p>x to the power y, rounded once to nearest, with C99&#39;s values at the
+special ones as MPFR has them: x^±0 and 1^y are 1, a NaN among them;
+a negative x to a y that is not an integer is NaN. An exact power,
+4^0.5 or 8^(-1/3)&#39;s like, is exact.</p>
+</div>
+<h4 id="Float.power_round"><a href="#Float.power_round">fn (Float) power_round</a></h4>
+<div class="method">
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) power_round(y: <a href="#Float">Float</a>[P], mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
+<p>x to the power y rounded once in mode, and the ternary value.</p>
+</div>
+<h4 id="Float.pi"><a href="#Float.pi">fn Float.pi</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Float">Float</a>[P].pi() -&gt; <a href="#Float">Float</a>[P]</pre>
+<p>π, rounded to nearest.</p>
+</div>
+<h4 id="Float.pi_round"><a href="#Float.pi_round">fn Float.pi_round</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Float">Float</a>[P].pi_round(mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
+<p>π rounded in mode, and the ternary value.</p>
+</div>
+<h4 id="Float.e"><a href="#Float.e">fn Float.e</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Float">Float</a>[P].e() -&gt; <a href="#Float">Float</a>[P]</pre>
+<p>e, rounded to nearest.</p>
+</div>
+<h4 id="Float.e_round"><a href="#Float.e_round">fn Float.e_round</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Float">Float</a>[P].e_round(mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
+<p>e rounded in mode, and the ternary value.</p>
+</div>
+<h4 id="Float.ln2"><a href="#Float.ln2">fn Float.ln2</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Float">Float</a>[P].ln2() -&gt; <a href="#Float">Float</a>[P]</pre>
+<p>ln 2, rounded to nearest.</p>
+</div>
+<h4 id="Float.ln2_round"><a href="#Float.ln2_round">fn Float.ln2_round</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Float">Float</a>[P].ln2_round(mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
+<p>ln 2 rounded in mode, and the ternary value.</p>
 </div>
 <h4 id="Float.parse"><a href="#Float.parse">fn Float.parse</a></h4>
 <div class="method">
