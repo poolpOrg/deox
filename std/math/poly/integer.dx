@@ -1,0 +1,90 @@
+// Polynomials over the integers, whose coefficients have no `/`:
+// content, primitive part, the gcd by subresultants, and the resultant
+// and discriminant through the rationals.
+
+import "math/bigint"
+import "math/rational"
+
+/// The gcd of the coefficients, never negative; zero for the zero
+/// polynomial. SymPy's content.
+pub fn content(p: Poly[bigint.Int]) -> bigint.Int {
+    let mut g = bigint.zero()
+    for c in p.cs { g = g.gcd(c) }
+    return g
+}
+
+/// p divided by its content, the leading coefficient keeping its sign:
+/// SymPy's primitive().
+pub fn primitive_part(p: Poly[bigint.Int]) -> Poly[bigint.Int] {
+    let g = content(p)
+    if g.is_zero() || g == bigint.one() { return p.copy() }
+    let mut v = List[bigint.Int]()
+    for c in p.cs { v.push(c.div_trunc(g)) }
+    return from_list(v)
+}
+
+fn positive_lead(p: Poly[bigint.Int]) -> Poly[bigint.Int] {
+    return if p.lead().sign() < 0 { p.neg() } else { p.copy() }
+}
+
+/// The greatest common divisor of a and b over the integers, its
+/// leading coefficient positive: the gcd of the contents times that of
+/// the primitive parts, found by the subresultant remainder sequence,
+/// whose divisions are exact. Zero when both are zero. SymPy's gcd
+/// over ZZ.
+pub fn gcd_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -> Poly[bigint.Int] {
+    if a.is_zero() { return positive_lead(b) }
+    if b.is_zero() { return positive_lead(a) }
+    let c = content(a).gcd(content(b))
+    let mut x = primitive_part(a)
+    let mut y = primitive_part(b)
+    if x.degree() < y.degree() {
+        let t = x
+        x = y
+        y = t
+    }
+    let mut g = bigint.one()
+    let mut h = bigint.one()
+    while true {
+        let delta = (x.degree() - y.degree()) as u64
+        let (_, r) = pseudo_div_rem(x, y)
+        if r.is_zero() { break }
+        if r.degree() == 0 {
+            // Coprime primitive parts: the gcd is the content's.
+            return constant(c)
+        }
+        let d = g.mul(h.pow(delta))
+        let mut v = List[bigint.Int]()
+        for k in r.cs { v.push(k.div_trunc(d)) }
+        x = y
+        y = from_list(v)
+        g = x.lead()
+        // h = g^delta / h^(delta - 1), an exact division.
+        if delta == 0 {
+            // h stays.
+        } else {
+            h = g.pow(delta).div_trunc(h.pow(delta - 1))
+        }
+    }
+    return positive_lead(primitive_part(y)).scale(c)
+}
+
+fn rationals(p: Poly[bigint.Int]) -> Poly[rational.Rational] {
+    return p.map(fn(c: bigint.Int) -> rational.Rational { return rational.from_bigint(c) })
+}
+
+fn integer(r: rational.Rational) -> bigint.Int {
+    if !r.is_integer() { panic(f"poly: {r} is not an integer") }
+    return r.num().copy()
+}
+
+/// The resultant of a and b over the integers, an integer: computed
+/// over the rationals, where every quotient is exact.
+pub fn resultant_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -> bigint.Int {
+    return integer(resultant(rationals(a), rationals(b)))
+}
+
+/// The discriminant of p over the integers, an integer.
+pub fn discriminant_int(p: Poly[bigint.Int]) -> bigint.Int {
+    return integer(discriminant(rationals(p)))
+}

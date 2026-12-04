@@ -3017,6 +3017,7 @@ with the first sentence of its documentation:
 - `math/complex`: Complex numbers over any number type: Complex[T], a real and an imaginary part.
 - `math/decimal`: Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.
 - `math/ntheory`: Number theory: the integers modulo M as a ring, Mod[M], and what is computed over the integers: primality, primes, factoring, the Chinese remainder theorem, Jacobi symbols and square roots modulo a prime.
+- `math/poly`: Polynomials in one variable over any ring: Poly[T], dense, its coefficients from the constant term up.
 - `math/random`: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.
 - `math/rational`: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.
 - `math/special`: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).
@@ -5680,7 +5681,9 @@ declared (§3.1, §6.3):
   `rational.Rational` is one. `bigint.Int` is a ring and no field: its
   quotient would truncate, as an integer's does, so it has no `div` and
   no `/`, and names each quotient by how it rounds, `div_trunc`,
-  `div_floor`, `div_euclid` and `div_ceil`.
+  `div_floor`, `div_euclid` and `div_ceil`. `complex.Complex[T]` is a
+  field where `T` is one: its `div` is a method of those instances only
+  (§11.8), and over an integer `T` its quotient is `div_round`.
   `decimal.Decimal` is not, as its `add` can fail. `numeric` implies
   `ring` and `floating` implies `field`. A body bounded by `ring` alone
   has no literals, `T.zero()` is written for `0`, and each instance
