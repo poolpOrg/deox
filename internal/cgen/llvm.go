@@ -532,6 +532,19 @@ func (l *llGen) i128ByAddr(v string) string {
 	return p
 }
 
+// strDataOff is offsetof(dx_strbuf, data): the header, the length (a
+// size, aligned as the target aligns it in a struct), then the bytes.
+// 24 on the 64-bit targets, arm and wasm32, 20 on i386; the C unit
+// checks it once.
+func (l *llGen) strDataOff() int64 {
+	off := roundUp(l.hdrSize(), l.sizeAlign()) + 8
+	if _, ok := l.bridges["strdata"]; !ok {
+		l.bridges["strdata"] = ""
+		fmt.Fprintf(&l.g.funcs, "_Static_assert(offsetof(dx_strbuf, data) == %d, \"llvm layout: dx_strbuf.data\");\n", off)
+	}
+	return off
+}
+
 // lenOff is the offset of the first `size` after a pointer at 0, in a
 // builtin record (types.Layout): a slice's len, a string's off, a
 // List's len; the next one is 8 bytes on.
@@ -1217,6 +1230,37 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	l.fn = nil
 }
 
+// thunkScalar is the C type a thunk declares an IR function's scalar
+// parameter or result with: its own, but a 16-bit float's bits, which
+// the IR takes as an i16, where C's is a struct that i386 returns
+// through memory. A 128-bit integer, a struct where C has no __int128,
+// is refused there, as a bridge refuses it (bridgeScalar).
+func (l *llGen) thunkScalar(t types.Type) string {
+	if b := basicOf(t); b != nil && b.IsHalf() {
+		return "uint16_t"
+	}
+	if l.scalar(t) == "i128" && !l.hasInt128() {
+		l.errorf("the LLVM backend does not pass a 128-bit integer between C and IR on %s yet: build with the C backend (docs/microcontrollers.md, open questions)", l.g.info.Target)
+	}
+	return l.g.cType(t)
+}
+
+// toThunk is name, a C value of t, as thunkScalar declares it.
+func (l *llGen) toThunk(t types.Type, name string) string {
+	if b := basicOf(t); b != nil && b.IsHalf() {
+		return name + ".bits"
+	}
+	return name
+}
+
+// fromThunk is v, of thunkScalar's type, as t's C type.
+func (l *llGen) fromThunk(t types.Type, v string) string {
+	if b := basicOf(t); b != nil && b.IsHalf() {
+		return fmt.Sprintf("((%s){ %s })", l.g.cType(t), v)
+	}
+	return v
+}
+
 // cThunkFor emits the C face of an IR function: a prototype of the IR
 // body and a static C function under the instance's name with the C
 // convention, so generated C calls it without knowing.
@@ -1237,8 +1281,8 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 			irParams = append(irParams, fmt.Sprintf("%s *%s", ct, name))
 			args = append(args, "&"+name)
 		default:
-			irParams = append(irParams, fmt.Sprintf("%s %s", ct, name))
-			args = append(args, name)
+			irParams = append(irParams, fmt.Sprintf("%s %s", l.thunkScalar(p.Type), name))
+			args = append(args, l.toThunk(p.Type, name))
 		}
 	}
 	if sig.Recv != nil {
@@ -1253,7 +1297,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	}
 	irRet := "void"
 	if sig.Result != nil && !isUnit(sig.Result) && !isNeverT(sig.Result) && l.isScalar(sig.Result) {
-		irRet = l.g.cType(sig.Result)
+		irRet = l.thunkScalar(sig.Result)
 	}
 	fmt.Fprintf(&l.g.protos, "%s ll_%s(%s);\n", irRet, inst.name, ps)
 	call := fmt.Sprintf("ll_%s(%s)", inst.name, strings.Join(args, ", "))
@@ -1264,7 +1308,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	case sig.Result != nil && isUnit(sig.Result):
 		body = fmt.Sprintf("%s; return (%s){0};", call, l.g.cType(sig.Result))
 	case irRet != "void":
-		body = "return " + call + ";"
+		body = "return " + l.fromThunk(sig.Result, call) + ";"
 	default:
 		body = call + ";"
 	}
@@ -2825,7 +2869,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			lenV = l.tmp()
 			l.emit("%s = load i64, ptr %s", lenV, l.gep(base, l.lenOff()+8))
 			data := l.tmp()
-			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 24", data, buf)
+			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %d", data, buf, l.strDataOff())
 			items = l.tmp()
 			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %s", items, data, off)
 			elem = types.Typ[types.U8]

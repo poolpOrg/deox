@@ -156,19 +156,34 @@ them stays as it is. Only what is a pointer's width changes.
      `double` is not the x87's, and armv7's VFP, hard floats and
      Thumb-2. The C unit has them; wasm32's IR now gets
      `-msimd128` as its C does.
+   - **A string's bytes.** They start where `dx_strbuf` puts them:
+     after the header and the length, which i386 aligns to 4, so at 20
+     there and 24 elsewhere (`strDataOff`, asserted in the C unit).
+     The IR had 24 written in. CI's first run caught it: sum's
+     digests on i386 were read 4 bytes off.
+   - **16-bit floats across a thunk.** The C thunk of an IR function
+     now passes and returns a 16-bit float as its `uint16_t` bits.
+     C's `dx_f16` is a struct, which i386 Linux returns through
+     memory where the IR returned an `i16` in a register. An IR
+     function that returns a byte or a half word extends it
+     (`zeroext`, `signext`), as C callers on x86 expect.
    - **128-bit integers.** A 32-bit C compiler has no `__int128`, and
      `dx_i128` is a struct there, so an `i128` cannot cross a bridge as
      one.
      - Printing one, and rounding one to a 16-bit float, now pass it by
        address on those targets.
-     - Any other bridge that would pass one is refused when the program
-       is built, saying to use the C backend (Open questions).
+     - Any other bridge, or a C thunk, that would pass one is refused
+       when the program is built, saying to use the C backend (Open
+       questions).
 
    Tested by `TestCrossBuildRuns/linux/386` and `/linux/arm`, which now
    build sum, pipe, sim, debug, simd, floatstructs, tensorkernels, half
    and simdhalf with both backends. Each is held to the native build's
    output, under qemu-arm, or natively through the i686 C library, in
    CI's driver job.
+
+   CI's first run failed on i386 for the two reasons above, and
+   passed on arm.
 
    By hand, without the cross C libraries, for both targets: the IR of
    those programs and of csv, md, gz and diff compiles, and calls
