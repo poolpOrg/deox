@@ -55,7 +55,7 @@ fn laws[T: numeric](name: string) {
     let z = of(1.5, -2.0)
     assert(z * 2.0 == of(3.0, -4.0) && 2.0 * z == z * 2.0, "z * 2.0 and 2.0 * z scale")
     assert(z / 2.0 == of(0.75, -1.0), "z / 2.0 unscales")
-    assert(of(7, -7) / 2 == of(3, -3), "over the integers the parts truncate")
+    assert(of(7, -7).div_round(of(2, 0)) == of(4, -4) && of(5, -5).div_round(of(2, 0)) == of(3, -3), "over the integers a quotient rounds, a tie away from zero")
     let mut w = of(1.0 as f32, 1.0 as f32)
     w *= 4.0
     w /= 2.0
@@ -97,4 +97,17 @@ fn laws[T: numeric](name: string) {
     let z = of(1.0, 2.0)
     assert(z + 1 == of(2.0, 2.0) && 1 - z == of(0.0, -2.0) && z * 2 == of(2.0, 4.0) && z / 2 == of(0.5, 1.0), "a literal on either side")
     assert(z != 0 && z - z == 0 && of(3, 4) * of(3, -4) == 25, "comparisons")
+}
+
+@test fn gaussian_division() {
+    let mut r = random.seed(469)
+    for _ in 0..2000 {
+        let a = of(r.between(-1000, 1000), r.between(-1000, 1000))
+        let b = of(r.between(-50, 50), r.between(-50, 50))
+        if b == Complex[int].zero() { continue }
+        let (q, rem) = a.div_rem(b)
+        assert(q * b + rem == a && a % b == rem && a.div_round(b) == q, f"a == q*b + r, {a} by {b}")
+        assert(2 * rem.norm() <= b.norm(), f"norm(r) is at most norm(b) / 2, {a} by {b}: {rem}")
+    }
+    assert(of(1.0, 2.0).div_round(of(3.0, -1.0)) == of(1.0, 2.0) / of(3.0, -1.0), "over the floats it is the quotient")
 }

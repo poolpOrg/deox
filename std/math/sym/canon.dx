@@ -1,0 +1,611 @@
+// The canonical form: every expression is built by make_add, make_mul,
+// make_pow or make_fn, which apply SymPy's automatic evaluation.
+
+import "math/bigint"
+import "math/rational"
+
+/// (c, rest) with e == c rest, c the rational coefficient: SymPy's
+/// as_coeff_Mul. A number is (itself, 1).
+fn split_coeff(e: Expr) -> (rational.Rational, Expr) {
+    match e.node {
+        Num(r)  => return (r.copy(), numi(1))
+        Mul(fs) => {
+            match fs[0].node {
+                Num(c) => {
+                    if fs.len() == 2 { return (c.copy(), fs[1].copy()) }
+                    let mut rest = List[Expr]()
+                    for k in 1..fs.len() { rest.push(fs[k].copy()) }
+                    return (c.copy(), raw_mul(rest))
+                }
+                _      => return (q(1), e.copy())
+            }
+        }
+        _       => return (q(1), e.copy())
+    }
+}
+
+/// k rest, for a rest with no coefficient of its own that is no sum.
+fn scaled(k: rational.Rational, rest: Expr) -> Expr {
+    if k.is_zero() { return numi(0) }
+    if is_numi(rest, 1) { return num(k) }
+    if k == q(1) { return rest.copy() }
+    let mut v = List[Expr]()
+    v.push(num(k))
+    match rest.node {
+        Mul(fs) => {
+            for f in fs { v.push(f.copy()) }
+        }
+        _       => v.push(rest.copy())
+    }
+    return raw_mul(v)
+}
+
+fn find(xs: []Expr, x: Expr) -> Option[size] {
+    for i in 0..xs.len() {
+        if xs[i] == x { return Some(i) }
+    }
+    return None
+}
+
+// ---------------------------------------------------------------------
+// Sums
+
+/// The sum of xs: flattened, like terms collected by their rational
+/// coefficients, zero terms dropped, a sum of one term that term.
+fn make_add(xs: []Expr) -> Expr {
+    let mut rests = List[Expr]()
+    let mut ks = List[rational.Rational]()
+    let mut flat = List[Expr]()
+    for x in xs {
+        match x.node {
+            Add(ts) => {
+                for t in ts { flat.push(t.copy()) }
+            }
+            _       => flat.push(x.copy())
+        }
+    }
+    for t in flat {
+        let (k, rest) = split_coeff(t)
+        match find(rests[..], rest) {
+            Some(i) => {
+                let s = ks[i] + k
+                ks[i] = s
+            }
+            None    => {
+                rests.push(rest)
+                ks.push(k)
+            }
+        }
+    }
+    let mut out = List[Expr]()
+    for i in 0..rests.len() {
+        if !ks[i].is_zero() { out.push(scaled(ks[i], rests[i])) }
+    }
+    if out.len() == 0 { return numi(0) }
+    if out.len() == 1 { return out[0].copy() }
+    return raw_add(print_order(out[..]))
+}
+
+// ---------------------------------------------------------------------
+// Products
+
+/// (base, exponent) of a factor: exp(a) is e**a.
+fn base_exp(f: Expr) -> (Expr, Expr) {
+    match f.node {
+        Pow(ps)  => return (ps[0].copy(), ps[1].copy())
+        Fn(g, a) => {
+            if func_index(g) == func_index(Exp) { return (cst(E), a[0].copy()) }
+            return (f.copy(), numi(1))
+        }
+        Const(c) => {
+            if const_index(c) == const_index(E) { return (cst(E), numi(1)) }
+            return (f.copy(), numi(1))
+        }
+        _        => return (f.copy(), numi(1))
+    }
+}
+
+fn positive_num(e: Expr) -> bool {
+    return match e.node {
+        Num(r) => r.sign() > 0
+        _      => false
+    }
+}
+
+/// The product of xs: flattened, the numbers multiplied, and the powers
+/// of one base whose exponents share a term collected, x * x**2 being
+/// x**3 and exp(x) * exp(2*x) exp(3*x), as SymPy collects them; powers
+/// of positive rationals to one exponent multiplied, sqrt(2)*sqrt(3)
+/// being sqrt(6); and a rational times a sum distributed over it.
+fn make_mul(xs: []Expr) -> Expr {
+    let mut flat = List[Expr]()
+    for x in xs {
+        match x.node {
+            Mul(fs) => {
+                for f in fs { flat.push(f.copy()) }
+            }
+            _       => flat.push(x.copy())
+        }
+    }
+    let mut c = q(1)
+    let mut bases = List[Expr]()
+    let mut terms = List[Expr]()
+    let mut ks = List[rational.Rational]()
+    for f in flat {
+        match f.node {
+            Num(r) => {
+                c = c * r
+                continue
+            }
+            _      => { }
+        }
+        let (b, ex) = base_exp(f)
+        let (k, t) = split_coeff(ex)
+        let mut at: Option[size] = None
+        for j in 0..bases.len() {
+            if bases[j] == b && terms[j] == t {
+                at = Some(j)
+                break
+            }
+        }
+        match at {
+            Some(j) => {
+                let s = ks[j] + k
+                ks[j] = s
+            }
+            None    => {
+                bases.push(b)
+                terms.push(t)
+                ks.push(k)
+            }
+        }
+    }
+    if c.is_zero() { return numi(0) }
+    let mut powers = List[Expr]()
+    for j in 0..bases.len() {
+        if ks[j].is_zero() { continue }
+        let ex = if is_numi(terms[j], 1) { num(ks[j]) } else if ks[j] == q(1) { terms[j].copy() } else { make_mul(pair(num(ks[j]), terms[j])[..]) }
+        powers.push(make_pow(bases[j], ex))
+    }
+    // Powers of positive rationals to one exponent, multiplied.
+    let mut merged = List[Expr]()
+    let mut used = List[bool].filled(powers.len(), false)
+    for j in 0..powers.len() {
+        if used[j] { continue }
+        let (b, ex) = base_exp(powers[j])
+        if !is_pow(powers[j]) || !positive_num(b) {
+            merged.push(powers[j].copy())
+            continue
+        }
+        let mut prod = num_of(b) or panic("unreachable")
+        let mut many = false
+        for k in j + 1..powers.len() {
+            if used[k] || !is_pow(powers[k]) { continue }
+            let (b2, ex2) = base_exp(powers[k])
+            if positive_num(b2) && ex2 == ex {
+                prod = prod * (num_of(b2) or panic("unreachable"))
+                used[k] = true
+                many = true
+            }
+        }
+        if many { merged.push(make_pow(num(prod), ex)) } else { merged.push(powers[j].copy()) }
+    }
+    let mut out = List[Expr]()
+    let mut again = false
+    for p in merged {
+        match p.node {
+            Num(r)  => c = c * r
+            Mul(fs) => {
+                again = true
+                for f in fs {
+                    match f.node {
+                        Num(r) => c = c * r
+                        _      => out.push(f.copy())
+                    }
+                }
+            }
+            _       => out.push(p.copy())
+        }
+    }
+    if again {
+        out.push(num(c))
+        return make_mul(out[..])
+    }
+    if out.len() == 0 { return num(c) }
+    if out.len() == 1 {
+        if c == q(1) { return out[0].copy() }
+        if is_add(out[0]) {
+            let mut ts = List[Expr]()
+            for t in parts(out[0]) { ts.push(make_mul(pair(num(c), t)[..])) }
+            return make_add(ts[..])
+        }
+    }
+    let sorted = sort_factors(out[..])
+    if c == q(1) { return raw_mul(sorted) }
+    let mut v = List[Expr]()
+    v.push(num(c))
+    for f in sorted { v.push(f.copy()) }
+    return raw_mul(v)
+}
+
+// ---------------------------------------------------------------------
+// Powers
+
+/// base**exp: x**0 is 1, x**1 is x, 1**x is 1, e**x is exp(x); a power
+/// of a power, of exp, or of a product, to an integer, multiplied out;
+/// a positive coefficient taken out of a product to a rational power;
+/// i**n by n modulo 4; and a rational to a rational evaluated.
+fn make_pow(b: Expr, ex: Expr) -> Expr {
+    if is_numi(ex, 0) { return numi(1) }
+    if is_numi(ex, 1) { return b.copy() }
+    if is_numi(b, 1) { return numi(1) }
+    let int_ex = is_int(ex)
+    match b.node {
+        Num(rb)  => {
+            match ex.node {
+                Num(re) => return num_pow(rb, re)
+                _       => { }
+            }
+            return raw_pow(b, ex)
+        }
+        Const(c) => {
+            if const_index(c) == const_index(E) { return make_fn(Exp, ex) }
+            if const_index(c) == const_index(I) && int_ex {
+                let n = (num_of(ex) or panic("unreachable")).num().rem_euclid(bigint.from_int(4)).to_int() or panic("unreachable")
+                return match n {
+                    0 => numi(1)
+                    1 => cst(I)
+                    2 => numi(-1)
+                    _ => raw_mul(pair(numi(-1), cst(I)))
+                }
+            }
+            return raw_pow(b, ex)
+        }
+        Pow(ps)  => {
+            if int_ex { return make_pow(ps[0], make_mul(pair(ps[1], ex)[..])) }
+            return raw_pow(b, ex)
+        }
+        Fn(f, a) => {
+            if int_ex && func_index(f) == func_index(Exp) { return make_fn(Exp, make_mul(pair(a[0], ex)[..])) }
+            return raw_pow(b, ex)
+        }
+        Mul(fs)  => {
+            if int_ex {
+                let mut v = List[Expr]()
+                for f in fs { v.push(make_pow(f, ex)) }
+                return make_mul(v[..])
+            }
+            if is_num(ex) {
+                let (c, rest) = split_coeff(b)
+                if c.sign() > 0 && c != q(1) { return make_mul(pair(make_pow(num(c), ex), make_pow(rest, ex))[..]) }
+                if c.sign() < 0 && c != q(-1) {
+                    return make_mul(pair(make_pow(num(-c), ex), make_pow(make_mul(pair(numi(-1), rest)[..]), ex))[..])
+                }
+            }
+            return raw_pow(b, ex)
+        }
+        _        => return raw_pow(b, ex)
+    }
+}
+
+/// rb**re for rationals: exact for an integer exponent; for a
+/// fractional one, the integer part of the exponent taken out and the
+/// perfect powers of the base, a rational base split into its
+/// numerator and denominator, and a negative one into i's power when
+/// the exponent is a half-integer.
+fn num_pow(rb: rational.Rational, re: rational.Rational) -> Expr {
+    if re.is_integer() {
+        if rb.is_zero() && re.sign() < 0 { panic("sym: division by zero; use checked_div to get None instead") }
+        let n = re.num().to_i64() or panic(f"sym: the exponent {re} is too large")
+        return num(rb.powi(n))
+    }
+    if rb.is_zero() {
+        if re.sign() < 0 { panic("sym: division by zero; use checked_div to get None instead") }
+        return numi(0)
+    }
+    if rb == q(1) { return numi(1) }
+    if rb.sign() < 0 {
+        if re.den() == bigint.from_int(2) {
+            let ipow = make_pow(cst(I), num(rational.from_bigint(re.num().copy())))
+            if rb == q(-1) { return ipow }
+            return make_mul(pair(num_pow(-rb, re), ipow)[..])
+        }
+        return raw_pow(num(rb), num(re))
+    }
+    if !rb.is_integer() {
+        let p = rational.from_bigint(rb.num().copy())
+        let d = rational.from_bigint(rb.den().copy())
+        return make_mul(pair(num_pow(p, re), num_pow(d, -re.copy()))[..])
+    }
+    // A positive integer to a fraction: n**k * n**(a/d), 0 < a < d.
+    let k = re.floor()
+    let f = re - rational.from_bigint(k.copy())
+    let mut c = rational.from_bigint(rb.num().copy()).powi(k.to_i64() or panic(f"sym: the exponent {re} is too large"))
+    let a = f.num().to_i64() or panic("unreachable")
+    let d = f.den().to_i64() or panic(f"sym: the exponent {re} is too large")
+    let fs = factor_small(rb.num().copy())
+    let mut out = bigint.one()
+    let mut primes = List[bigint.Int]()
+    let mut rems = List[i64]()
+    for (p, v) in fs {
+        let t = v * a
+        out = out.mul(p.pow((t / d) as u64))
+        if t % d != 0 {
+            primes.push(p.copy())
+            rems.push(t % d)
+        }
+    }
+    c = c * rational.from_bigint(out)
+    if primes.len() == 0 { return num(c) }
+    let mut same = true
+    for r in rems { if r != rems[0] { same = false } }
+    let mut base = bigint.one()
+    let mut ex = qq(1, 1)
+    if same {
+        for p in primes { base = base.mul(p) }
+        ex = rational.from_int(rems[0] as int) / rational.from_int(d as int)
+    } else {
+        let mut g = d
+        for r in rems { g = gcd64(g, r) }
+        for i in 0..primes.len() { base = base.mul(primes[i].pow((rems[i] / g) as u64)) }
+        ex = qq(1, 1) / rational.from_int((d / g) as int)
+    }
+    let pw = raw_pow(num(rational.from_bigint(base)), num(ex))
+    if c == q(1) { return pw }
+    return raw_mul(pair(num(c), pw))
+}
+
+fn gcd64(a: i64, b: i64) -> i64 {
+    let mut x = a
+    let mut y = b
+    while y != 0 {
+        let t = x % y
+        x = y
+        y = t
+    }
+    return x
+}
+
+/// The prime factors of n > 1 with their multiplicities, by trial
+/// division up to 2^20; what remains above that is taken as a prime,
+/// which can leave a square of a large prime under a root.
+fn factor_small(n: bigint.Int) -> List[(bigint.Int, i64)] {
+    let mut out = List[(bigint.Int, i64)]()
+    let mut m = n.copy()
+    let mut p: u64 = 2
+    while p < (1 << 20) {
+        let bp = bigint.from_u64(p)
+        if bp.mul(bp.copy()).compare(m) > 0 { break }
+        let mut v: i64 = 0
+        while m.rem(bp).is_zero() {
+            m = m.div_trunc(bp)
+            v += 1
+        }
+        if v > 0 { out.push((bp, v)) }
+        p = if p == 2 { 3 } else { p + 2 }
+    }
+    if m.compare(bigint.one()) > 0 { out.push((m, 1)) }
+    return out
+}
+
+// ---------------------------------------------------------------------
+// Functions
+
+/// Whether -e has the simpler sign, SymPy's could_extract_minus_sign: a
+/// negative number, a product with a negative coefficient, or a sum
+/// with more such terms than not, or as many and -e first by the sort
+/// key.
+fn minus_first(e: Expr) -> bool {
+    match e.node {
+        Num(r)  => return r.sign() < 0
+        Mul(fs) => {
+            return match fs[0].node {
+                Num(c) => c.sign() < 0
+                _      => false
+            }
+        }
+        Add(ts) => {
+            let mut negs: size = 0
+            for t in ts {
+                if minus_first(t) { negs += 1 }
+            }
+            let poss = ts.len() - negs
+            if poss > negs { return false }
+            if poss < negs { return true }
+            return cmp(e, neg(e)) < 0
+        }
+        _       => return false
+    }
+}
+
+/// q with e == q pi, for zero, pi and a rational multiple of it.
+fn pi_coeff(e: Expr) -> Option[rational.Rational] {
+    if is_numi(e, 0) { return Some(q(0)) }
+    if is_const(e, Pi) { return Some(q(1)) }
+    let (c, rest) = split_coeff(e)
+    if is_const(rest, Pi) { return Some(c) }
+    return None
+}
+
+fn sqrt_of(n: int) -> Expr { return make_pow(numi(n), num(qq(1, 2))) }
+
+/// k sqrt(n) / d.
+fn surd(k: int, n: int, d: int) -> Expr { return make_mul(pair(num(qq(k, d)), sqrt_of(n))[..]) }
+
+fn pi_times(n: int, d: int) -> Expr { return make_mul(pair(num(qq(n, d)), cst(Pi))[..]) }
+
+/// sin(q pi) for q with denominator 1, 2, 3, 4 or 6.
+fn sin_pi(qv: rational.Rational) -> Option[Expr] {
+    let two = q(2)
+    let mut r = qv - two * rational.from_bigint((qv / two).floor())
+    let mut negate = false
+    if r >= q(1) {
+        r = r - q(1)
+        negate = true
+    }
+    if r > qq(1, 2) { r = q(1) - r }
+    let v = if r.is_zero() { numi(0) } else if r == qq(1, 6) { num(qq(1, 2)) } else if r == qq(1, 4) { surd(1, 2, 2) } else if r == qq(1, 3) { surd(1, 3, 2) } else if r == qq(1, 2) { numi(1) } else { return None }
+    return Some(if negate { neg(v) } else { v })
+}
+
+fn tan_pi(qv: rational.Rational) -> Option[Expr] {
+    let r = qv - rational.from_bigint(qv.floor())
+    if r.is_zero() { return Some(numi(0)) }
+    if r == qq(1, 6) { return Some(surd(1, 3, 3)) }
+    if r == qq(1, 4) { return Some(numi(1)) }
+    if r == qq(1, 3) { return Some(sqrt_of(3)) }
+    if r == qq(1, 2) { panic(f"sym: tan({qv}*pi) is infinite") }
+    if r == qq(2, 3) { return Some(neg(sqrt_of(3))) }
+    if r == qq(3, 4) { return Some(numi(-1)) }
+    if r == qq(5, 6) { return Some(surd(-1, 3, 3)) }
+    return None
+}
+
+/// The angle in [0, pi/2] whose sine is v, for the special values.
+fn asin_value(v: Expr) -> Option[Expr] {
+    if is_numi(v, 0) { return Some(numi(0)) }
+    if is_numi(v, 1) { return Some(pi_times(1, 2)) }
+    if v == num(qq(1, 2)) { return Some(pi_times(1, 6)) }
+    if v == surd(1, 2, 2) { return Some(pi_times(1, 4)) }
+    if v == surd(1, 3, 2) { return Some(pi_times(1, 3)) }
+    return None
+}
+
+fn one_minus_sq(x: Expr) -> Expr {
+    return make_add(pair(numi(1), neg(make_pow(x, numi(2))))[..])
+}
+
+fn one_plus_sq(x: Expr) -> Expr {
+    return make_add(pair(make_pow(x, numi(2)), numi(1))[..])
+}
+
+fn half() -> Expr { return num(qq(1, 2)) }
+
+fn odd(f: Func) -> bool {
+    return match f {
+        Sin | Tan | Asin | Atan | Sinh | Tanh | Asinh | Atanh => true
+        _ => false
+    }
+}
+
+fn even(f: Func) -> bool {
+    return match f {
+        Cos | Cosh => true
+        _          => false
+    }
+}
+
+/// f(a), evaluated at the exact special values and by parity as SymPy
+/// evaluates it.
+fn make_fn(f: Func, a: Expr) -> Expr {
+    let arg0 = if is_fn(a) { parts(a)[0].copy() } else { numi(0) }
+    match f {
+        Exp => {
+            if is_numi(a, 0) { return numi(1) }
+            if is_numi(a, 1) { return cst(E) }
+            if is_func(a, Log) { return arg0 }
+            // exp(c log(x)) is x**c for a rational c.
+            let (c, rest) = split_coeff(a)
+            if is_func(rest, Log) { return make_pow(parts(rest)[0], num(c)) }
+            return raw_fn(f, a)
+        }
+        Log => {
+            if is_numi(a, 1) { return numi(0) }
+            if is_numi(a, 0) { panic("sym: log(0) is infinite") }
+            if is_const(a, E) { return numi(1) }
+            match a.node {
+                Num(r) => {
+                    if r.sign() < 0 { return make_add(pair(make_fn(Log, num(-r.copy())), make_mul(pair(cst(I), cst(Pi))[..]))[..]) }
+                    if r.num() == bigint.one() { return neg(make_fn(Log, num(rational.from_bigint(r.den().copy())))) }
+                    return raw_fn(f, a)
+                }
+                _      => { }
+            }
+            if is_func(a, Exp) && is_num(arg0) { return arg0 }
+            return raw_fn(f, a)
+        }
+        _   => { }
+    }
+    // The trigonometric and hyperbolic functions and their inverses.
+    match f {
+        Sin | Cos | Tan => {
+            match pi_coeff(a) {
+                Some(qv) => {
+                    let v = match f {
+                        Sin => sin_pi(qv)
+                        Cos => sin_pi(qv + qq(1, 2))
+                        _   => tan_pi(qv)
+                    }
+                    match v {
+                        Some(x) => return x.copy()
+                        None    => { }
+                    }
+                }
+                None     => { }
+            }
+        }
+        _               => { }
+    }
+    if odd(f) && minus_first(a) { return neg(make_fn(f, neg(a))) }
+    if even(f) && minus_first(a) { return make_fn(f, neg(a)) }
+    match f {
+        Sin           => {
+            if is_func(a, Asin) { return arg0 }
+            if is_func(a, Acos) { return sqrt(one_minus_sq(arg0)) }
+            if is_func(a, Atan) { return make_mul(pair(arg0, make_pow(one_plus_sq(arg0), num(qq(-1, 2))))[..]) }
+        }
+        Cos           => {
+            if is_func(a, Acos) { return arg0 }
+            if is_func(a, Asin) { return sqrt(one_minus_sq(arg0)) }
+            if is_func(a, Atan) { return make_pow(one_plus_sq(arg0), num(qq(-1, 2))) }
+        }
+        Tan           => {
+            if is_func(a, Atan) { return arg0 }
+            if is_func(a, Asin) { return make_mul(pair(arg0, make_pow(one_minus_sq(arg0), num(qq(-1, 2))))[..]) }
+            if is_func(a, Acos) { return make_mul(pair(sqrt(one_minus_sq(arg0)), make_pow(arg0, numi(-1)))[..]) }
+        }
+        Sinh          => {
+            if is_numi(a, 0) { return numi(0) }
+            if is_func(a, Asinh) { return arg0 }
+        }
+        Cosh          => {
+            if is_numi(a, 0) { return numi(1) }
+            if is_func(a, Acosh) { return arg0 }
+        }
+        Tanh          => {
+            if is_numi(a, 0) { return numi(0) }
+            if is_func(a, Atanh) { return arg0 }
+        }
+        Asin          => {
+            match asin_value(a) {
+                Some(v) => return v
+                None    => { }
+            }
+        }
+        Acos          => {
+            // acos(v) = pi/2 - asin(v), at the special values.
+            match asin_value(a) {
+                Some(v) => return make_add(pair(pi_times(1, 2), neg(v))[..])
+                None    => { }
+            }
+            if is_numi(a, -1) { return cst(Pi) }
+            if a == num(qq(-1, 2)) { return pi_times(2, 3) }
+            if a == surd(-1, 2, 2) { return pi_times(3, 4) }
+            if a == surd(-1, 3, 2) { return pi_times(5, 6) }
+        }
+        Atan          => {
+            if is_numi(a, 0) { return numi(0) }
+            if is_numi(a, 1) { return pi_times(1, 4) }
+            if a == sqrt_of(3) { return pi_times(1, 3) }
+            if a == surd(1, 3, 3) { return pi_times(1, 6) }
+        }
+        Asinh | Atanh => {
+            if is_numi(a, 0) { return numi(0) }
+        }
+        Acosh         => {
+            if is_numi(a, 1) { return numi(0) }
+        }
+        _             => { }
+    }
+    return raw_fn(f, a)
+}

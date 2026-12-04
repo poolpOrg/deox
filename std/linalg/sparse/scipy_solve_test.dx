@@ -82,7 +82,7 @@ fn iterations(what: string, got: size, want: f64) {
         close(f"{c.name}: lu", f.solve(b[..])[..], c.get("x")[..], 1e-12)
         let mmd = c.get("nnz_mmd")[0] as size
         let colamd = c.get("nnz_colamd")[0] as size
-        assert(f.nnz() * 4 < mmd * 5, f"{c.name}: a fill of {f.nnz()}, more than a quarter over SuperLU's {mmd}")
+        assert(f.nnz() * 100 <= mmd * 101, f"{c.name}: a fill of {f.nnz()}, more than 1% over SuperLU's {mmd}")
         let t = tol(1e-10, 0.0)
         let jac = Jacobi.of(a)?
         let ilu = Ilu0.of(a)?
