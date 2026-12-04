@@ -1,11 +1,12 @@
 # Arbitrary-precision floats: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, this page, the arithmetic and the functions;
-their *Done* paragraphs say what was built and how it is tested. It is written
-to find out what deoxlang needs so that a mathematician can compute
-with floats at any precision and know what each result means, as MPFR
-users do: which bits are right, and how the last one was rounded.
+Status: built, in four steps: this page, the arithmetic, the
+functions and the site. Each *Done* paragraph says what was built and
+how it is tested. It was written to find out what deoxlang needs so
+that a mathematician can compute with floats at any precision and know
+what each result means, as MPFR users do: which bits are right, and
+how the last one was rounded. It needed one change to the compiler, a
+size parameter read when the program is built.
 
 Issue: [#555](https://github.com/poolpOrg/deox/issues/555).
 
@@ -485,6 +486,12 @@ Each step stands alone, with its own test, run under both backends.
 4. **The site.** The maths sections of htdocs/for-you.html and
    htdocs/personas.html say what the package gives, and what it
    leaves out: special functions are #559.
+
+   *Done.* The Mathematician section of htdocs/for-you.html gains a
+   line on `Float[P]`, and the Mathematicians of htdocs/personas.html a
+   claim, "Floats of any precision", with e^π − π to 200 bits rounded
+   down. Its code is in htdocs/snippets/maths.dx, which htdocs/check.py
+   checks. Both name #559 for the special functions.
 
 ## Open questions
 

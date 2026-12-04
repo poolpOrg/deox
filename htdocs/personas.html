@@ -606,6 +606,13 @@ fn thirds() -&gt; bool {
     let r: rational.Rational = 1 / 3
     return r * 2 + r == 1
 }</pre><p class="src">Source: <a href="std/math.rational.html">std/math/rational</a> · <a href="docs/rational-complex.html">docs/rational-complex.md, steps 1 and 4</a></p></li>
+<li class="claim"><h4>Floats of any precision.</h4><p><code>math/bigfloat</code> is <code>Float[P]</code>, a float with P bits of significand, with MPFR's values and its six roundings. The four operations, square roots, <code>exp</code>, <code>log</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>atan</code>, <code>power</code>, π, e and ln 2 are each correctly rounded, and each says which way it rounded. Every one is checked against MPFR bit for bit, from 1 bit to 4096. Special functions such as gamma and erf are not there yet (<a href="https://github.com/poolpOrg/deox/issues/559">#559</a>).</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// e^π - π to 200 bits, the subtraction rounded down: correctly
+// rounded, as MPFR rounds it, so 19.999099979... and not 20.
+fn almost_twenty() -&gt; bool {
+    let pi = bigfloat.Float[200].pi()
+    let (x, _) = pi.exp().sub_round(pi, bigfloat.Rounding.Down)
+    return x &lt; 20 &amp;&amp; x &gt; 19.999
+}</pre><p class="src">Source: <a href="std/math.bigfloat.html">std/math/bigfloat</a> · <a href="docs/bigfloat.html">docs/bigfloat.md</a></p></li>
 <li class="claim"><h4>Numbers written as numbers.</h4><p>A big integer, a rational, a decimal or a complex number takes a literal as written, converted exactly when the program is built, and a literal beside one of its values in an operator takes its type. A type of your own does the same with a <code>from_literal</code>.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// Big integers and complex numbers are written as numbers too.
 fn literals() -&gt; bool {
     let p: bigint.Int = (1 &lt;&lt; 255) - 19
