@@ -1,0 +1,260 @@
+// diff, subs, eval_f64, eval_c64 and lambdify against SymPy
+// (scripts/sym_calculus_vectors.py).
+
+import "math"
+import "math/complex"
+import "math/rational"
+import "strings"
+
+fn point() -> Map[string, f64] {
+    let mut m = Map[string, f64]()
+    m["x"] = 0.75
+    m["y"] = -1.25
+    m["z"] = 2.5
+    return m
+}
+
+fn cpoint() -> Map[string, complex.Complex[f64]] {
+    let mut m = Map[string, complex.Complex[f64]]()
+    m["x"] = complex.of(0.75, 0.0)
+    m["y"] = complex.of(-1.25, 0.0)
+    m["z"] = complex.of(2.5, 0.0)
+    return m
+}
+
+fn swap() -> Map[string, Expr] {
+    let mut m = Map[string, Expr]()
+    m["x"] = symbol("y") + 1
+    m["y"] = 2 * symbol("x")
+    return m
+}
+
+fn real(s: string) -> f64 { return (rational.parse(s) or panic(f"not a number: {s}")).to_f64() }
+
+let unit_roundoff: f64 = 1.1102230246251565e-16
+
+fn dfunc(f: Func, z: f64) -> f64 {
+    return match f {
+        Exp   => math.exp(z)
+        Log   => 1.0 / z
+        Sin   => math.cos(z)
+        Cos   => -math.sin(z)
+        Tan   => 1.0 + math.tan(z) * math.tan(z)
+        Asin  => 1.0 / math.sqrt(1.0 - z * z)
+        Acos  => -1.0 / math.sqrt(1.0 - z * z)
+        Atan  => 1.0 / (1.0 + z * z)
+        Sinh  => math.cosh(z)
+        Cosh  => math.sinh(z)
+        Tanh  => 1.0 - math.tanh(z) * math.tanh(z)
+        Asinh => 1.0 / math.sqrt(z * z + 1.0)
+        Acosh => 1.0 / math.sqrt(z * z - 1.0)
+        Atanh => 1.0 / (1.0 - z * z)
+    }
+}
+
+/// e's value as eval_f64 computes it, and a first-order bound on its
+/// rounding error: each operation's own rounding, half a unit in the
+/// last place, or one for a library function, and its operands' errors
+/// carried through its derivatives.
+fn bound(e: Expr, env: Map[string, f64]) -> (f64, f64) {
+    let u = unit_roundoff
+    match e.node {
+        Num(r)   => {
+            let v = r.to_f64()
+            return (v, math.abs(v) * u)
+        }
+        Sym(n)   => return (env.get(n) or panic("unbound"), 0.0)
+        Const(_) => {
+            let v = eval_f64(e, env) or panic("const")
+            return (v, math.abs(v) * u)
+        }
+        Add(ts)  => {
+            let mut v = 0.0
+            let mut b = 0.0
+            for i in 0..ts.len() {
+                let (vi, bi) = bound(ts[i], env)
+                v += vi
+                b += bi
+                if i > 0 { b += math.abs(v) * u }
+            }
+            return (v, b)
+        }
+        Mul(fs)  => {
+            let mut v = 1.0
+            let mut b = 0.0
+            for i in 0..fs.len() {
+                let (vi, bi) = bound(fs[i], env)
+                b = b * math.abs(vi) + math.abs(v) * bi
+                v *= vi
+                if i > 0 { b += math.abs(v) * u }
+            }
+            return (v, b)
+        }
+        Pow(ps)  => {
+            let (bv, bb) = bound(ps[0], env)
+            let (xv, xb) = bound(ps[1], env)
+            let v = pow_f64(bv, xv)
+            let dbase = if bv == 0.0 { 0.0 } else { math.abs(xv * v / bv) }
+            let dexp = if bv == 0.0 { 0.0 } else { math.abs(v * math.log(math.abs(bv))) }
+            return (v, dbase * bb + dexp * xb + 2.0 * u * math.abs(v))
+        }
+        Fn(f, a) => {
+            let (z, zb) = bound(a[0], env)
+            let v = func_f64(f, z)
+            return (v, math.abs(dfunc(f, z)) * zb + 2.0 * u * math.abs(v))
+        }
+    }
+}
+
+/// The error of got against want, in units of want's last place.
+fn ulps(got: f64, want: f64) -> f64 {
+    if got == want { return 0.0 }
+    let u = math.abs(want) * 2.220446049250313e-16
+    let unit = if u > 0.0 { u } else { 4.9e-324 }
+    return math.abs(got - want) / unit
+}
+
+@test fn calculus_agrees_with_sympy() {
+    let mut bad: size = 0
+    let mut over: size = 0
+    let mut evals: size = 0
+    let mut within: size = 0
+    let mut through: size = 0
+    let mut complexes: size = 0
+    for line in calculus_cases {
+        let fs = strings.split(line, "\t")
+        let e = parse(fs[0]) or panic(f"{fs[0]}: does not parse")
+        let de = diff(e, symbol("x"))
+        let want = parse(fs[1]) or panic(f"{fs[1]}: does not parse")
+        if de != want || de.format() != fs[1] {
+            bad += 1
+            if bad <= 15 { print(f"diff {fs[0]}: {de.format()}, SymPy's {fs[1]}") }
+        }
+        if fs[5] != "-" {
+            let k = (strings.parse_int(fs[5][..1]) or panic("k")) as u32
+            let want_k = fs[5][2..]
+            let dk = diff_n(e, symbol("x"), k)
+            if dk.format() != want_k || dk != (parse(want_k) or panic(f"{want_k}: does not parse")) {
+                bad += 1
+                if bad <= 15 { print(f"diff {k} {fs[0]}: {dk.format()}, SymPy's {want_k}") }
+            }
+        }
+        if fs[2] != "-" {
+            let s = subs(e, swap())
+            if s.format() != fs[2] {
+                bad += 1
+                if bad <= 15 { print(f"subs {fs[0]}: {s.format()}, SymPy's {fs[2]}") }
+            }
+        }
+        for k in 0..(2 as size) {
+            let ex = if k == 0 { e.copy() } else { de.copy() }
+            let v = fs[3 + k]
+            if v == "-" { continue }
+            evals += 1
+            if strings.starts_with(v, "c ") {
+                complexes += 1
+                let ri = strings.split(v, " ")
+                let want = complex.of(real(ri[1]), real(ri[2]))
+                let got = eval_c64(ex, cpoint()) or panic("eval_c64")
+                let err = complex.abs(got - want)
+                if err > 1e-12 * (1.0 + complex.abs(want)) {
+                    over += 1
+                    if over <= 10 { print(f"complex value {ex.format()}: {got.re} {got.im}, SymPy's {v}") }
+                }
+                continue
+            }
+            let want = real(v)
+            let got = eval_f64(ex, point()) or panic("eval")
+            if got != got {
+                // A real value through a complex one, acos(3/2)**2:
+                // NaN in f64, and eval_c64's.
+                through += 1
+                let c = eval_c64(ex, cpoint()) or panic("eval_c64")
+                if complex.abs(c - complex.of(want, 0.0)) > 1e-12 * (1.0 + math.abs(want)) {
+                    over += 1
+                    if over <= 10 { print(f"value {ex.format()} through C: {c.re} {c.im}, SymPy's {v}") }
+                }
+                continue
+            }
+            let (bv, b) = bound(ex, point())
+            assert(bv == got || (bv != bv && got != got), "bound evaluates as eval_f64 does")
+            // SymPy's value rounded to f64 is half an ulp off at most.
+            let slack = b + 2.0 * math.abs(want) * unit_roundoff
+            if !(math.abs(got - want) <= slack) {
+                over += 1
+                if over <= 10 { print(f"value {ex.format()}: {got}, SymPy's {v}, beyond the bound {b}") }
+            }
+            if ulps(got, want) <= 4.0 { within += 1 }
+            let free = lambdify(ex, ["x", "y", "z"])
+            let lv = free([0.75, -1.25, 2.5])
+            if !(lv == got || (lv != lv && got != got)) {
+                over += 1
+                if over <= 10 { print(f"lambdify {ex.format()}: {lv}, eval_f64 {got}") }
+            }
+        }
+    }
+    print(f"{evals} values: {complexes} complex, {through} real through C, and {within} of the other {evals - complexes - through} within 4 ulps")
+    assert(bad == 0, f"{bad} cases differ from SymPy's")
+    assert(over == 0, f"{over} values beyond their bound")
+}
+
+fn sx() -> Expr { return symbol("x") }
+
+fn sy() -> Expr { return symbol("y") }
+
+fn pp(s: string) -> Expr { return parse(s) or panic(f"parse {s}") }
+
+fn derives(s: string, want: string) {
+    let got = diff(pp(s), sx())
+    assert(got.format() == want, f"d/dx {s}: {got.format()}, not {want}")
+}
+
+@test fn derivatives() {
+    // Each expectation SymPy 1.14's str of diff(e, x).
+    derives("x**x", "x**x*(log(x) + 1)")
+    derives("log(x)/x", "-log(x)/x**2 + x**(-2)")
+    derives("atan(1/x)", "-1/(x**2*(1 + x**(-2)))")
+    derives("tan(x)", "tan(x)**2 + 1")
+    derives("acosh(x)", "1/(sqrt(x - 1)*sqrt(x + 1))")
+    derives("y**2", "0")
+    derives("pi", "0")
+    let three = diff_n(pp("sin(x)*x**2"), sx(), 3)
+    assert(three.format() == "-x**2*cos(x) - 6*x*sin(x) + 6*cos(x)", f"{three}")
+    assert(diff_n(pp("exp(x*y)"), sx(), 2).format() == "y**2*exp(x*y)", "diff_n")
+    assert(diff_n(sx(), sx(), 0) == sx(), "diff_n 0")
+}
+
+@test fn substitution() {
+    let e = pp("x**2*y + sin(x*y)")
+    assert(subs(e, swap()).format() == "2*x*(y + 1)**2 + sin(2*x*(y + 1))", f"{subs(e, swap())}")
+    assert(subs1(e, sy(), integer(0)).format() == "0", "y = 0")
+    assert(e.has(sy()) && !e.has(symbol("z")), "has")
+    assert(eval_exact(pp("(1/3 + 1/6)**2")) == Some(rational.from_int(1) / rational.from_int(4)), "eval_exact")
+    assert(eval_exact(pp("sqrt(2)")).is_none() && eval_exact(sx()).is_none(), "not rational")
+}
+
+@test fn evaluation() {
+    let env = point()
+    assert((eval_f64(pp("x**2 + 1"), env) or panic("eval")) == 1.5625, "eval_f64")
+    match eval_f64(pp("x + w"), env) {
+        Ok(v)  => assert(false, f"{v}")
+        Err(e) => assert(e.message() == "sym: eval_f64 needs a value for w", e.message())
+    }
+    match eval_f64(pp("x + I"), env) {
+        Ok(v)  => assert(false, f"{v}")
+        Err(e) => assert(e.message() == "sym: eval_f64 met i; a complex value needs eval_c64", e.message())
+    }
+    // On the cuts, the side SymPy takes: asin(2) = pi/2 - 1.3169...i.
+    let cuts: [3](string, f64, f64) = [
+        ("asin(2)", 1.5707963267948966, -1.3169578969248166),
+        ("acos(-2)", 3.141592653589793, -1.3169578969248166),
+        ("atanh(-2)", -0.5493061443340548, 1.5707963267948966),
+    ]
+    for (s, re, im) in cuts {
+        let z = eval_c64(pp(s), cpoint()) or panic("eval_c64")
+        assert(math.abs(z.re - re) < 1e-15 && math.abs(z.im - im) < 1e-15, f"{s}: {z.re} {z.im}")
+    }
+    let f = lambdify(pp("x**2 + y*sin(x)"), ["x", "y"])
+    assert(f([3.0, 0.0]) == 9.0, "lambdify")
+    assert(f([0.75, -1.25]) == (eval_f64(pp("x**2 + y*sin(x)"), env) or panic("eval")), "the same bits")
+}

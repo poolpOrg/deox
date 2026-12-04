@@ -845,7 +845,10 @@ buffers, and small-vector types; well short of type-level programming.
 Inside the function the parameter is a value too: where an expression
 is wanted, `N` is the constant it stands for, of the type it was
 declared with, so `for i in 0..N`, `N / 2` and `f(N)` are written as
-with any `int`. It is passed on like any parameter, by name in
+with any `int`. A constant argument is any value of the parameter's
+type and no other: `Mod[M: u64]` takes 2^64 − 59, in decimal or in hex,
+and `Small[N: u8]` refuses 256. It is passed on like any parameter, by
+name in
 
 `zeroed[N]()` or by an array of that length. It is no place, and an
 array length is still a literal or a parameter, not an expression:
@@ -2965,6 +2968,7 @@ with the first sentence of its documentation:
 - `crypto/ed25519`: Ed25519 (RFC 8032): signatures on curve25519.
 - `crypto/hkdf`: HKDF (RFC 5869): keys derived from a secret that is already strong, over any hash.
 - `crypto/hmac`: HMAC (RFC 2104, FIPS 198-1): a message authentication code from any hash and a secret key.
+- `crypto/hpke`: HPKE, hybrid public key encryption (RFC 9180): a sender who knows a recipient's public key seals messages that only the holder of its private key opens, with no exchange before the first one.
 - `crypto/md5`: MD5 (RFC 1321), for the formats and protocols that still carry it: a one-shot sum and a streaming Hasher that is also an io.Writer.
 - `crypto/mldsa`: ML-DSA (FIPS 204): the signature over module lattices that NIST standardised from Dilithium, at its three parameter sets, ML-DSA-44, ML-DSA-65 and ML-DSA-87.
 - `crypto/mlkem`: ML-KEM (FIPS 203): the key encapsulation mechanism over module lattices that NIST standardised from Kyber, at its three parameter sets, ML-KEM-512, ML-KEM-768 and ML-KEM-1024.
@@ -3022,6 +3026,7 @@ with the first sentence of its documentation:
 - `math/random`: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.
 - `math/rational`: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.
 - `math/special`: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).
+- `math/sym`: Symbolic expressions (docs/symbolic.md): Expr, an exact expression in symbols, rationals, π, e and i, and the elementary functions, always in a canonical form.
 - `net`: TCP and UDP sockets.
 - `net/http`: HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.
 - `net/http2`: HTTP/2 (RFC 9113) with HPACK (RFC 7541): the same requests, responses and handlers as `http`, many at a time over one connection.

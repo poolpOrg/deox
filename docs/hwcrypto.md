@@ -856,6 +856,34 @@ After #72, #456 carries three more steps:
    backend, from 0.63 and 0.98, with OpenSSL 1.2 times ahead where it
    was 2.3 (bench/RESULTS.md, "SHA-512 on AVX2 and BMI2").
 
+14. **Four Keccaks on AVX2.** (#535, step 6.) ML-KEM's and ML-DSA's
+   samplers squeeze many SHAKE streams of one seed, each told apart by
+   an index or two; four of them run at once, a stream a lane.
+
+   *Done.* crypto/internal/keccak4 absorbs four streams of one seed and
+   a suffix each, in one block, and squeezes them a block at a time,
+   secret or, from a public seed, public. Its permutation is sha3's
+   `keccak_portable` on `Simd[Secret[u64], 4]`, compiled for `avx2`
+   (`permute_avx2`) and without it (`permute_portable`, on what the C
+   compiler has: two xmm halves on amd64 without AVX2, NEON elsewhere),
+   chosen at run time. ML-KEM makes the matrix and the noise four
+   streams at a time (`sample_ntt4`, `sample_cbds`), and ML-DSA the
+   rows of the matrix, the bounded secrets and ExpandMask's vectors
+   (`row`, `sample_boundeds`, `expand_mask`); the one-stream samplers
+   stay as the references the tests hold them to. Tested by
+   `streams_are_shake` against sha3 at both rates, for seeds of 0 to
+   133 bytes and suffixes of 0 to 2, secret and public, by
+   `permutations_agree` and a fuzz target, by
+   `batched_samplers_are_the_references` in both packages, by
+   `TestCpuKernels` under `-avx2` and `none`, by
+   `TestWideKernelsRegisters`, which finds `vpxor` on ymm in
+   `permute_avx2`, and by new memcheck tests in mlkem and mldsa, which
+   bring keccak4 under TestCtValgrind. Four permutations take 320 ns on
+   AVX2 and 760 without it, where four one-block SHAKE calls of sha3
+   take 1.4 µs. The same step made SampleInBall cheaper and sha3's
+   rounds a loop (bench/RESULTS.md, "ML-DSA and ML-KEM: four Keccaks
+   and a cheaper SampleInBall").
+
 ## Open questions
 
 - **The wide instructions.** *Settled by #456, step 8:* VAES and
