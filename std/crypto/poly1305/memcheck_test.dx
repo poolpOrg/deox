@@ -1,9 +1,11 @@
 // Under Memcheck (TestCtValgrind, docs/assurance.md): the secrets
 // poisoned, what is public made defined before it is compared.
+// 300 bytes reach poly4 (AVX2) and 1100 poly8 (AVX-512), where the
+// CPU has them (TestCtMsan).
 import "internal/ct"
 
 @test fn memcheck_sum_and_verify() {
-    for n in [0, 1, 15, 16, 17, 300] {
+    for n in [0, 1, 15, 16, 17, 300, 1100] {
         let key = ct.bytes(1, 32)
         let msg = ct.bytes(3, n as size)
         ct.poison(key)

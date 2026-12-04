@@ -38,7 +38,7 @@ fn main() {
     let a = bigint.parse("-123456789012345678901234567890") or bigint.zero()
     let b = bigint.from_int(987654321)
     let (qf, rf) = a.div_rem_floor(b)
-    print(f"floor {qf} {rf} trunc {a.div(b)} {a.rem(b)} euclid {a.div_euclid(b)} {a.rem_euclid(b)}")
+    print(f"floor {qf} {rf} trunc {a.div_trunc(b)} {a.rem(b)} euclid {a.div_euclid(b)} {a.rem_euclid(b)}")
     print(f"gcd {f.gcd(m.mul(bigint.from_int(1000)))} sqrt {f.sqrt() or bigint.zero()} hex {a.to_hex()} and {a.bit_and(bigint.from_int(0xFFFF))}")
     print(f"order {a < b} {a == a.neg().neg()} {b.compare(a)}")
 

@@ -610,11 +610,8 @@ func (k *kernelPass) walk(fn *types.Func) {
 	}
 	walkChildren(fd.decl.Body, func(n any) bool {
 		switch x := n.(type) {
-		case *ast.DeferStmt:
-			refuse(x.At, "a kernel cannot defer: an invocation has nothing to release; write the statement where the function ends")
-			return false
-		case *ast.SpawnStmt:
-			refuse(x.At, "a kernel cannot spawn a task: its invocations are its parallelism")
+		case *ast.ExitStmt:
+			refuse(x.At, "a kernel has no onexit or onerror: an invocation has nothing to release; write the statement where the function ends")
 			return false
 		case *ast.SendStmt, *ast.SelectStmt:
 			refuse(n.(ast.Node).Pos(), "a kernel has no channels: it writes its results into a mut []T buffer")

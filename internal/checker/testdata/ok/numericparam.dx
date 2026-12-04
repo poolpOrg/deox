@@ -1,6 +1,8 @@
 // A type parameter bounded by numeric is a number: it is copied as a
 // number is, it may cross to another task, and T() is its zero
 // (SPEC §3.1, §11.2), and it formats in an f-string.
+import "task"
+
 type Celsius = f64
 
 type Kelvin = f64
@@ -41,12 +43,19 @@ fn (g: Grid[T]) row_sum(i: size) -> T {
     return acc
 }
 
-fn send_sum[T: numeric](xs: own List[T], out: own chan T) { out <- sum(xs) }
+fn send_sum[T: numeric](xs: List[T], out: chan T) { out <- sum(xs) }
 
 fn sum_in_task[T: numeric](xs: own List[T]) -> T {
     let out = chan T(1)
-    spawn send_sum(xs, out.copy())
-    return <-out or T()
+    with s = task.scope() {
+        s.start(fn() {
+            send_sum(xs, out)
+            return Ok
+        })
+        let v = <-out or T()
+        s.wait() or panic("send_sum failed")
+        return v
+    }
 }
 
 fn main() {

@@ -552,8 +552,8 @@ type LoopStmt struct {
 	Body    *Block
 }
 
-// DeferStmt is `defer stmt` or `errdefer stmt`.
-type DeferStmt struct {
+// ExitStmt is `onexit stmt` or `onerror stmt`.
+type ExitStmt struct {
 	At    token.Pos
 	OnErr bool
 	Stmt  Stmt
@@ -563,12 +563,6 @@ type DeferStmt struct {
 type DiscardStmt struct {
 	At token.Pos
 	X  Expr
-}
-
-// SpawnStmt is `spawn call`.
-type SpawnStmt struct {
-	At   token.Pos
-	Call Expr
 }
 
 // WithBinding is one `name = value` in a with header.
@@ -646,18 +640,19 @@ type AsmItem struct {
 	Opts   []*AsmWord
 }
 
-// SelectCase is one `case` of a select. Exactly one of Recv or Send is set,
+// SelectCase is one arm of a select. Exactly one of Recv or Send is set,
 // or Default is true.
 type SelectCase struct {
 	At      token.Pos
 	Default bool
-	Bind    Pattern // for `case v := <-ch`; nil for `case <-ch`
+	Bind    Pattern // for `v = <-ch =>`; nil for `<-ch =>`
 	Recv    Expr    // the channel received from
 	Send    *SendStmt
 	Body    []Stmt
+	End     token.Pos // the closing brace of a body written as a block; zero for one statement
 }
 
-// SelectStmt is `select { cases }`.
+// SelectStmt is `select { arms }`.
 type SelectStmt struct {
 	At    token.Pos
 	Cases []*SelectCase
@@ -676,9 +671,8 @@ func (s *IfStmt) Pos() token.Pos       { return s.At }
 func (s *ForStmt) Pos() token.Pos      { return s.At }
 func (s *WhileStmt) Pos() token.Pos    { return s.At }
 func (s *LoopStmt) Pos() token.Pos     { return s.At }
-func (s *DeferStmt) Pos() token.Pos    { return s.At }
+func (s *ExitStmt) Pos() token.Pos     { return s.At }
 func (s *DiscardStmt) Pos() token.Pos  { return s.At }
-func (s *SpawnStmt) Pos() token.Pos    { return s.At }
 func (s *WithStmt) Pos() token.Pos     { return s.At }
 func (s *UnsafeStmt) Pos() token.Pos   { return s.At }
 func (s *AsmStmt) Pos() token.Pos      { return s.At }
@@ -698,9 +692,8 @@ func (*IfStmt) stmtNode()       {}
 func (*ForStmt) stmtNode()      {}
 func (*WhileStmt) stmtNode()    {}
 func (*LoopStmt) stmtNode()     {}
-func (*DeferStmt) stmtNode()    {}
+func (*ExitStmt) stmtNode()     {}
 func (*DiscardStmt) stmtNode()  {}
-func (*SpawnStmt) stmtNode()    {}
 func (*WithStmt) stmtNode()     {}
 func (*UnsafeStmt) stmtNode()   {}
 func (*AsmStmt) stmtNode()      {}

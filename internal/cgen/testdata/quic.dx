@@ -8,6 +8,7 @@ import "crypto/x509"
 import "io"
 import "net/quic"
 import "os"
+import "task"
 
 fn alpn() -> List[string] {
     let mut l = List[string]()
@@ -21,8 +22,7 @@ fn pattern(k: int, n: int) -> string {
     return sb.into_string()
 }
 
-fn echo(s: own quic.Stream) {
-    let mut st = s
+fn echo(st: mut quic.Stream) {
     match io.read_all(&st) {
         Ok(data) => {
             discard st.write(data)
@@ -32,10 +32,16 @@ fn echo(s: own quic.Stream) {
     }
 }
 
-fn serve_conn(c: own quic.Conn) {
+// Every stream is a task of the connection's group, every connection a
+// task of the server's.
+fn serve_conn(c: mut quic.Conn) {
+    let streams = task.group()
     loop {
         match c.accept_stream() {
-            Ok(s)  => { spawn echo(s) }
+            Ok(s)  => {
+                let mut st = s
+                streams.start(fn() { echo(&st) })
+            }
             Err(_) => return
         }
     }
@@ -45,9 +51,13 @@ fn serve(addr: string, cert: string, key: string) {
     let cfg = quic.load_server_config(cert, key, alpn()) or panic("the server's certificate")
     let l = quic.listen(addr, cfg) or panic("listen")
     print(f"listening {l.addr()}")
+    let conns = task.group()
     loop {
         match l.accept() {
-            Ok(c)  => { spawn serve_conn(c) }
+            Ok(c)  => {
+                let mut conn = c
+                conns.start(fn() { serve_conn(&conn) })
+            }
             Err(e) => {
                 print(f"FAIL accept: {e.message()}")
                 return

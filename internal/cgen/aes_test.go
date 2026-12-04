@@ -90,8 +90,18 @@ func TestAesKernelsNoSelect(t *testing.T) {
 }
 
 // asmOf is the code of the function whose label ends in _name, to the
-// next function's label or the end of the section.
+// next function's label or the end of the section: the body behind the
+// scrubbing entry, name_sb, when the function holds secrets (scrub.go),
+// as bodyText reads it in C.
 func asmOf(asm, name string) string {
+	if body := asmLabel(asm, name+"_sb"); body != "" {
+		return body
+	}
+	return asmLabel(asm, name)
+}
+
+// asmLabel is asmOf for the one label that ends in _name.
+func asmLabel(asm, name string) string {
 	var sb strings.Builder
 	in := false
 	for _, line := range strings.Split(asm, "\n") {
@@ -122,7 +132,9 @@ func asmOf(asm, name string) string {
 // by clang at -O2 for amd64 from a freestanding build's C: each has its
 // instruction on the registers of its width, ymm or zmm, which is what
 // says a Simd[u8, 32] or a Simd[u8, 64] is one register in a @cpu
-// function compiled for vaes, vclmul and avx512.
+// function compiled for vaes, vclmul and avx512; and gcm128, @cpu("aes",
+// "clmul"), shuffles its bytes with pshufb, which `aes` brings SSSE3 for;
+// and SHA-512's compress_avx2 rotates with BMI2's rorx.
 func TestWideKernelsRegisters(t *testing.T) {
 	clang, err := exec.LookPath(clangPath())
 	if err != nil {
@@ -141,9 +153,14 @@ func TestWideKernelsRegisters(t *testing.T) {
 			{"ctr512", "vaesenc", "%zmm"}, {"ctr256", "vaesenc", "%ymm"},
 			{"ghash512", "vpclmulqdq", "%zmm"}, {"ghash256", "vpclmulqdq", "%ymm"},
 			{"seal512", "vaesenc", "%zmm"}, {"seal512", "vpclmulqdq", "%zmm"},
+			{"open512", "vaesenc", "%zmm"}, {"open512", "vpclmulqdq", "%zmm"},
+			{"seal256", "vaesenc", "%ymm"}, {"seal256", "vpclmulqdq", "%ymm"},
+			{"open256", "vaesenc", "%ymm"}, {"open256", "vpclmulqdq", "%ymm"},
+			{"gcm128", "pshufb", "%xmm"},
 			{"ctrle512", "vaesenc", "%zmm"}, {"ctrle256", "vaesenc", "%ymm"},
 		},
 		"crypto/internal/polyval": {{"blocks512", "vpclmulqdq", "%zmm"}, {"blocks256", "vpclmulqdq", "%ymm"}},
+		"crypto/sha512":           {{"compress_avx2", "rorx", "%r"}},
 	}
 	for pkg, ks := range kernels {
 		info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true}, filepath.Join(std, pkg))

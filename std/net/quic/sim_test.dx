@@ -8,6 +8,7 @@ import "crypto/pkey"
 import "crypto/x509"
 import "io"
 import "runtime/sim"
+import "task"
 import "time"
 
 // The server's end, on host "server": its certificate and key as DER,
@@ -64,12 +65,19 @@ fn an_echo_under_loss_latency_and_a_partition() {
     let key = p.key.private_der() or panic("the key's DER")
     let root = p.root.der()
     let ready = chan string(1)
-    sim.host("server", fn() { spawn sim_server(leaf.copy(), key.copy(), ready.copy()) })
+    let g = task.group()
+    sim.host("server", fn() {
+        let (lf, k, r) = (leaf.copy(), key.copy(), ready.copy())
+        g.start(fn() { sim_server(lf.copy(), k.copy(), r.copy()) })
+    })
     let addr = (<-ready) or panic("the server's address")
     assert(addr == "server:4433", f"listening on {addr}")
     let out = chan Result[int, string](1)
     let t0 = time.now()
-    sim.host("client", fn() { spawn sim_client(addr.copy(), root.copy(), out.copy()) })
+    sim.host("client", fn() {
+        let (a, r, o) = (addr.copy(), root.copy(), out.copy())
+        g.start(fn() { sim_client(a.copy(), r.copy(), o.copy()) })
+    })
     // Cut the two apart for two seconds while the streams are going.
     time.sleep(150 * time.millisecond)
     nw.partition("client", "server")

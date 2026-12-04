@@ -27,6 +27,16 @@ pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: s
     return 0
 }
 
+/// Nothing done.
+pub fn open(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut strbuf) -> size {
+    return 0
+}
+
+/// false: the caller's portable code does it all.
+pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: size, out: mut strbuf, seal: bool, aad_bits: u64, bits: u64) -> bool {
+    return false
+}
+
 /// false: no AES instructions here.
 pub fn ctr32le(k: ref Keys, block: string, data: string, out: mut strbuf) -> bool {
     return false

@@ -99,6 +99,51 @@ error lifts into. A scope with a typed error is written
 `task.Scope[FetchError].new()`, a function on a generic type as in
 SYNTAX.md §6.
 
+### Groups: tasks a value owns
+
+A scope ends at a brace, and some tasks must not: a server's
+connection outlives the call that accepted it, a client's reader the
+call that dialed. Those belong to a **task group**, a `task.Group`
+held by `let` or in a field of what owns them:
+
+```dx fragment
+struct Server {
+    conns: task.Group
+}
+
+fn (s: Server) accept_one(conn: own Conn) {
+    s.conns.start(fn() { serve(conn) })
+}
+```
+
+- `g.start(f)` runs `f`, a `fn()`, as a task of the group. The closure
+  captures by move and what it captures must be shareable: the task
+  outlives the call. It owns its captures until it ends and moves none
+  out, so a file it reads is lent, `drain(&f, out)`, and closed when
+  the task ends.
+- `g.wait()` parks until the tasks started so far have ended, without
+  cancelling them; `g.cancel()` cancels them without waiting.
+- Copies of a group are one group. When the last is dropped its tasks
+  are cancelled and joined, so nothing a group starts outlives what
+  owns it. The last copy dropped by one of the group's own tasks
+  cancels the others and does not wait for itself.
+- A group is a child of the scope it is made in: cancelling the scope
+  cancels the group's tasks.
+- What stops a group's task that waits on something other than the
+  group, a listener or a connection whose `set_stop` channel it is,
+  must run before the group is dropped. An `onexit` does when it is
+  written after the `let g` (SPEC §11.14): `let g = task.group();
+  g.start(...); onexit close(stop)` closes `stop`, then drops `g`,
+  which joins a task that has woken. Written before the `let g`, the
+  same `onexit` runs after the drop, which waits on a task nothing
+  wakes, and the block never ends. A group in a field is dropped with
+  what holds it, so the `onexit` goes after that `let`.
+
+There is no detached task: every task belongs to a scope or a group
+(#608). The timers of `std/time` need neither: `time.after`,
+`time.timer` and `time.tick` are sent on by the runtime's timer heap,
+with no task behind them.
+
 ### `with`, not a keyword
 
 A keyword (`scope s { ... }`) was weighed: the block could be a value,
@@ -203,8 +248,8 @@ completes at once, in the way its type already allows:
   `let j = <-jobs or break` ends.
 - A send that would wait drops its value and returns.
 - `time.sleep` returns early; `time.sleep_or` returns false.
-- A `select` that would wait takes its `case <-task.done():` arm, else
-  its `default:`, else its first receive arm with `None`.
+- A `select` that would wait takes its `<-task.done() =>` arm, else
+  its `_` arm, else its first receive arm with `None`.
 - `WaitGroup.wait` and `Mutex.lock` still wait: they guard state the
   task may be in the middle of changing.
 
@@ -246,12 +291,12 @@ scope that runs for days does not grow. A handler that should not take
 the server down returns `Ok` after logging its error (see Open
 questions).
 
-## Errors, defer, panics
+## Errors, onexit, panics
 
 - `s.wait()?` that propagates is an exit through an error (§7.7): the
-  block's `errdefer`s run. A child's own `defer`s and `errdefer`s run
+  block's `onerror`s run. A child's own `onexit`s and `onerror`s run
   in the child, as in any function.
-- A `defer` in the `with` body runs before the scope's join; what a
+- An `onexit` in the `with` body runs before the scope's join; what a
   child borrows is frozen, so it cannot be touched there.
 - A panic in a child aborts the process (§7.6); the scope does not
   catch it.
@@ -462,7 +507,7 @@ Each step stands alone, with its own test:
    from it (`task.done()`, a new builtin returning the task's stop, or
    outside a scope a channel never closed), and when the stop fires
    takes the first receive, or with only sends the first send, whose
-   value it drops: the checker holds that a `select` without `default`
+   value it drops: the checker holds that a `select` without a `_` arm
    takes an arm, so one always does. A `select` with no case still
    waits for ever. `dx_sleep_ns` in a scope and `dx_sleep_or` wait on
    the timer and up to two channels (`dx_sleep_on`); on WebAssembly
@@ -590,7 +635,7 @@ Each step stands alone, with its own test:
    siblings needs more than a pointer. And a child started from inside
    another child moves what it captures, by the rule above.
    The LLVM backend's `select` dropped the temporaries its cases made
-   before the select ran: `case <-task.done():` read a freed channel
+   before the select ran: `<-task.done() =>` read a freed channel
    under AddressSanitizer. It now drops them once the select has
    chosen.
    Tested by `TestScopedBorrows` (`internal/checker/scopes_test.go`),

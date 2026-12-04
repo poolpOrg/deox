@@ -24,7 +24,9 @@ fn tag_with(first: u32, seed: u64) -> string {
 
 fn agree(key: string, tag: string, data: string) {
     let soft = aes.new(key) or panic("key")
-    assert(enc_of(key).ctr(tag, data) == ctr_blocks(soft, tag, data), f"the paths agree on {data.len()} bytes")
+    let mut slow = strbuf()
+    ctr_blocks(soft, tag, data, &slow)
+    assert(enc_of(key).ctr(tag, data) == slow.into_string(), f"the paths agree on {data.len()} bytes")
 }
 
 @fuzz fn ctr_paths_agree(data: string) {

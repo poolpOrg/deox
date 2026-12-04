@@ -12,8 +12,9 @@ Issue: [#556](https://github.com/poolpOrg/deox/issues/556).
 It takes the rings of docs/rational-complex.md (`bigint.Int`,
 `rational.Rational`) and of docs/polynomials.md
 ([#554](https://github.com/poolpOrg/deox/issues/554): `ntheory.Mod[M]`,
-`poly.Poly[T]`), and shares the latter's first open question, whether
-the `field` bound promises an exact `/`.
+`poly.Poly[T]`), and shared the latter's first open question, whether
+the `field` bound promises an exact `/`, which is now settled: it does,
+and `bigint.Int` has no `/` (SPEC §11.1).
 
 ## Why
 
@@ -121,16 +122,16 @@ rings it runs over:
 |---|---|---|---|
 | `det_ring` | `ring` | Berkowitz, no division, O(n^4) | any: `Poly[T]`, `Mod[M]` with M composite |
 | `charpoly` | `ring` | Berkowitz | any; the result is a `Poly[T]` |
-| `det` | `field` | Bareiss, fraction-free, O(n^3) | integers, rationals, GF(p) |
+| `det` | `field` | Bareiss, fraction-free, O(n^3) | rationals, GF(p) |
 | `rref`, `rank`, `nullspace`, `inverse`, `solve` | `field` | Gauss–Jordan | rationals, GF(p) |
-| `hnf`, `snf`, `lll` | over `bigint.Int` | below | the integers |
+| `det_int`, `hnf`, `snf`, `lll` | over `bigint.Int` | below | the integers |
 
 - **Bareiss** divides at each step by the previous pivot, and the
-  division is always exact. So it needs `/` only where a quotient is
-  exact, which is why it is right over `bigint.Int` even though that
-  `/` truncates in general. With row swaps for a zero pivot, it is the
-  determinant for the integers, the rationals (on numerators and a
-  common denominator, which keeps every entry an integer) and GF(p).
+  division is always exact. With row swaps for a zero pivot, it is the
+  determinant over GF(p) and over the rationals, on numerators and a
+  common denominator, which keeps every entry an integer. Over
+  `bigint.Int`, which has no `/`, the same algorithm is `det_int`, its
+  exact divisions written `div_trunc`.
 - **Gauss–Jordan** needs a true field. Over the rationals it reduces
   to a fraction-free form first and divides once per row at the end,
   as SymPy's `rref` over `QQ` does, so the entries grow no more than
@@ -144,11 +145,10 @@ rings it runs over:
   variables zero, `None` when the system has none, and the nullspace
   gives the rest.
 
-These functions refuse a ring whose `/` is not exact when they find
-it: a pivot that does not divide exactly panics with a message naming
-`det` and `hnf` as the integer paths. That is the runtime check
-docs/polynomials.md settles on for `div_rem`, until its first open
-question is decided for both sketches.
+A `field` bound promises an exact `/`, so these functions check
+nothing of their own. `bigint.Int` is no field and cannot be passed to
+them, and its checker error names the integer paths. Over a composite
+`M`, `Mod[M]`'s `/` panics at the first pivot with no inverse.
 
 ### Over the integers
 
@@ -160,8 +160,8 @@ question is decided for both sketches.
   row, as FLINT's is. `Mod[M]` carries its modulus in the type, so
   these primes, chosen while the program runs, use private word-size
   routines that take the modulus as an argument; the public type stays
-  as #554 designs it. `det` on `bigint.Int` switches to this past a size
-  that step 3 measures against Bareiss.
+  as #554 designs it. `det_int` switches to this from Bareiss past a
+  size that step 3 measures.
 - **Hermite normal form.** `hnf(a) -> Matrix[bigint.Int]`, in SymPy's
   convention (`hermite_normal_form`: columns, as Cohen's algorithm
   2.4.5), so the result compares with SymPy's as it is. For a square
@@ -186,7 +186,6 @@ question is decided for both sketches.
 ```
 exact: shapes 2x3 and 2x3 do not multiply; the columns of the left must be the rows of the right
 exact: det of a 2x3 matrix; a determinant needs a square matrix
-exact: the pivot 3 does not divide 7 exactly in rref; over the integers use det or hnf
 ```
 
 A singular matrix is an answer, not an error: `inverse` and `solve`
@@ -227,8 +226,8 @@ scratchpad venv.
    `Mod[M]`. Identities beside the vectors: `a * inverse(a)` is the
    identity, `a * v` is zero for each nullspace vector, and `det` equals
    `det_ring`.
-3. **Over the integers.** Bareiss and the multimodular `det` over
-   `bigint.Int`, with the size where one gives way to the other
+3. **Over the integers.** `det_int`, Bareiss and the multimodular
+   determinant over `bigint.Int`, with the size where one gives way to the other
    measured; `hnf` and `snf` with their transforms; and `lll` if it
    stays small. Test: SymPy's `det`, `hermite_normal_form` and
    `smith_normal_form` over drawn integer matrices, among them
@@ -240,10 +239,11 @@ scratchpad venv.
 
 ## Open questions
 
-- **`field` and an exact `/`.** The same question as
-  docs/polynomials.md's first. This sketch leans on it more:
-  Gauss–Jordan over `bigint.Int` is wrong where Bareiss over it is
-  right, and both are bounded by `field`.
+- **`field` and an exact `/`.** *Settled*, as docs/polynomials.md's
+  first open question says: a `div` promises an exact division, and
+  `bigint.Int` has none. So Gauss–Jordan, which would be wrong over the
+  integers, cannot be called on them, and their determinant is
+  `det_int`.
 - **Exact matrices over `Complex[Rational]`.** Out while `Complex` is
   bounded by `numeric` (docs/rational-complex.md's last open question).
 - **Interop with `Tensor`.** `from_tensor` and `to_tensor` copy. A

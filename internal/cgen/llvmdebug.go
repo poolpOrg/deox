@@ -229,7 +229,6 @@ func (l *llGen) dbgSuffix(format string) string {
 
 var (
 	llClosureName = regexp.MustCompile(`^dxc_fnll([0-9]+)$`)
-	llSpawnName   = regexp.MustCompile(`^dxc_thunkll([0-9]+)$`)
 )
 
 // dbgDefine closes the subprogram of the function being assembled under
@@ -253,8 +252,6 @@ func (l *llGen) dbgDefine(name string) string {
 		}
 	case llClosureName.MatchString(name):
 		source = "<closure " + llClosureName.FindStringSubmatch(name)[1] + ">"
-	case llSpawnName.MatchString(name):
-		source = "<spawn " + llSpawnName.FindStringSubmatch(name)[1] + ">"
 	}
 	if l.fn.inst != nil && l.dbg.open[l.fn.inst] == st {
 		delete(l.dbg.open, l.fn.inst)

@@ -115,7 +115,7 @@ jobs:
           # system too. The go package may be older than go.mod asks
           # for: it then fetches the toolchain that is.
           prepare: |
-            pkg install -y go git bash
+            pkg install -y go git bash sqlite3
           run: |
             set -e
             freebsd-version
@@ -142,7 +142,7 @@ jobs:
             fn main() {
                 let out = chan int(100)
                 for i in 0..100 { spawn work(i, out.copy()) }
-                var sum = 0
+                let mut sum = 0
                 for _ in 0..100 { sum += (<-out) or 0 }
                 print(f"tasks: {sum}")
             }
@@ -176,12 +176,14 @@ jobs:
               done
               grep -q 'stop reason' lldb.out || echo "ten runs of tasks under lldb: none stopped"
             fi
-            for unit in std/*/ examples/*.dx examples/hello; do
+            # Every directory of std that holds a package: some, like
+            # std/crypto, hold only packages below them.
+            for unit in $(find std -name '*.dx' -exec dirname {} \; | sort -u) examples/*.dx examples/hello; do
               ./deox check "$unit" > /dev/null || { echo "deox check $unit failed"; status=1; }
             done
             # Three packages by the driver itself, with everything they
             # say: what a failure of the whole run looks like up close.
-            for pkg in hex os net; do
+            for pkg in strings os net; do
               echo "=== deox test std/$pkg"
               ./deox test "std/$pkg" 2>&1 | head -60 || true
             done

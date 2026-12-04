@@ -30,7 +30,7 @@ func TestEffects(t *testing.T) {
 		"nap":     0,
 		"say":     0,
 		"work":    both,
-		"fine":    NoBlock, // a push and a spawn allocate
+		"fine":    NoBlock, // a push allocates
 		"through": 0,
 		"apply":   both,    // f is transparent: checked where it is passed
 		"closes":  NoAlloc, // the closure it passes to apply receives
@@ -43,7 +43,6 @@ func TestEffects(t *testing.T) {
 		"middle2": NoBlock,
 		"boxes":   NoBlock,
 		"chans":   NoBlock,
-		"spawns":  NoBlock,
 		"formats": NoBlock,
 		"concat":  NoBlock,
 		"owns":    NoBlock,
@@ -55,7 +54,6 @@ func TestEffects(t *testing.T) {
 		"lifts":   NoBlock,
 		"escapes": NoBlock,
 		"upper":   NoBlock,
-		"spawner": NoBlock,
 		"finds":   both, // memchr is declared with all four
 		"rfinds":  0,    // memrchr with none
 	}

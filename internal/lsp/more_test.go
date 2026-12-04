@@ -338,7 +338,7 @@ func TestCompletionOfWords(t *testing.T) {
 	// Where a statement starts: keywords beside the names in scope.
 	src = "fn main() {\n    let total = 1\n    \n}\n"
 	items = complete(src, "    \n", 4)
-	for _, want := range []string{"while", "match", "defer", "with", "total", "print"} {
+	for _, want := range []string{"while", "match", "onexit", "with", "total", "print"} {
 		if _, ok := items[want]; !ok {
 			t.Errorf("at a statement: %q is missing", want)
 		}
@@ -376,9 +376,6 @@ func TestCodeActions(t *testing.T) {
 		{"a let that is changed",
 			"fn main() {\n    let x = 1\n    x = 2\n    print(f\"{x}\")\n}\n",
 			"x = 2", "Declare x with let mut", "    let mut x = 1\n    x = 2\n"},
-		{"a spawned call of a closure",
-			"fn main() {\n    spawn fn() { print(\"a\") }()\n}\n",
-			"spawn", "remove the ()", "    spawn fn() { print(\"a\") }\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

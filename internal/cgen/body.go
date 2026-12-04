@@ -69,6 +69,11 @@ type fnState struct {
 	// (nopanic.go): no stack check, no frame registration, and its
 	// calls of others of the kind go to their bodies.
 	noPanic bool
+	// scrub says the function holds secrets (scrub.go): its prologue
+	// marks the stack it reaches, it is the body behind an entry that
+	// scrubs, and its calls of others that hold secrets go to their
+	// bodies.
+	scrub bool
 	// mutSlice is set while a slice is taken to be written through,
 	// &xs[a..b]: what it views is located as a place.
 	mutSlice int
@@ -459,9 +464,19 @@ func (g *Gen) emitCleanups(from int) {
 }
 
 func (g *Gen) tmp(prefix string) string {
-	g.tmpN++
-	return fmt.Sprintf("%s%d", prefix, g.tmpN)
+	for {
+		g.tmpN++
+		name := fmt.Sprintf("%s%d", prefix, g.tmpN)
+		if !cPredefined[name] {
+			return name
+		}
+	}
 }
+
+// cPredefined are the names a prefix and a count can spell that a C
+// compiler defines as macros for some target: i386 is 1 on 32-bit x86,
+// where a loop index named so does not compile.
+var cPredefined = map[string]bool{"i386": true, "i486": true, "i586": true, "i686": true}
 
 // newLocal declares a C local for a deoxlang variable. Owned locals
 // and locals a defer mentions go in the frame.
@@ -612,7 +627,7 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 		g.popScope()
 		g.fn.indent--
 		g.w("}")
-	case *ast.DeferStmt:
+	case *ast.ExitStmt:
 		g.fn.deferN++
 		armed := g.frameSlot("bool", fmt.Sprintf("d%d_armed", g.fn.deferN))
 		g.w("%s = 1;", armed)
@@ -622,8 +637,6 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 		g.addCleanup(cleanup{defer_: s.Stmt, armed: armed, onErr: s.OnErr})
 	case *ast.DiscardStmt:
 		g.genExprStmt(s.X)
-	case *ast.SpawnStmt:
-		g.genSpawn(s)
 	case *ast.WithStmt:
 		g.genWith(s)
 	case *ast.UnsafeStmt:
@@ -1440,8 +1453,19 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 		g.w("}")
 		g.bindPattern(s.Let, st, subj, owned)
 	} else {
+		// The condition is computed into a bool before its temporaries
+		// are dropped, as an if's is: dropping them first freed what a
+		// call in the condition was passed, while (!f(x.copy())), before
+		// the call read it.
+		g.pushTemps()
 		cond := g.genExpr(s.Cond, false)
-		g.flushTemps()
+		if len(g.fn.temps) > 0 {
+			cv := g.tmp("c")
+			g.w("bool %s = %s;", cv, cond)
+			cond = cv
+			g.flushTemps()
+		}
+		g.popTemps()
 		g.w("if (!(%s)) goto %s;", cond, sc.brk)
 	}
 	g.fxRound(round)
@@ -1594,218 +1618,6 @@ func (g *Gen) genSelect(s *ast.SelectStmt) {
 
 // ---------------------------------------------------------------------------
 // spawn and closures
-
-func (g *Gen) genSpawn(s *ast.SpawnStmt) {
-	switch call := s.Call.(type) {
-	case *ast.FuncLit:
-		ci := g.info.Closures[call]
-		g.emitThunk(ci.Captures, func() { g.genBlockStmts(call.Body.Stmts) }, call.Body != nil, call)
-	case *ast.CallExpr:
-		// spawn f(a, b) or spawn x.m(a, b): evaluate the receiver and
-		// the arguments now, call in the task.
-		info := g.info.Calls[call]
-		if info != nil && info.Kind == checker.CallValue {
-			// spawn f(a, b) with f a function value: the value and
-			// the arguments are evaluated now, and the task calls
-			// through the value. The checker has seen that the value
-			// is shareable, so it has no environment to own.
-			sig := types.Subst(info.Sig, g.currentBinds()).(*types.Signature)
-			inst := g.fnValueCaller(sig)
-			vals := []string{g.genExpr(call.Fun, false)}
-			typs := []types.Type{sig}
-			for i, p := range sig.Params {
-				vals = append(vals, g.coerce(g.genExpr(info.Args[i], true), g.typeOf(info.Args[i]), p.Type))
-				typs = append(typs, p.Type)
-			}
-			g.emitThunkCall(inst, vals, typs)
-			return
-		}
-		if info == nil || (info.Kind != checker.CallFunc && info.Kind != checker.CallMethod) || info.Dynamic || info.Derefs > 0 {
-			g.unsupported("spawning this call")
-			return
-		}
-		var inst *fnInst
-		var vals []string
-		var typs []types.Type
-		if info.Kind == checker.CallMethod && info.Recv != nil {
-			inst = g.methodInstance(g.typeOf(info.Recv), info.Fn.Name(), info.Fn, info.Binds)
-			recv := inst.sig.Recv
-			if recv.Mode != ast.Own && !isTrivial(recv.Type) {
-				g.unsupported("spawning a method call on a borrowed receiver")
-				return
-			}
-			vals = append(vals, g.genExpr(info.Recv, true))
-			typs = append(typs, recv.Type)
-		} else {
-			inst = g.instance(info.Fn, info.Binds)
-		}
-		for i, p := range inst.sig.Params {
-			if p.Mode != ast.Own && !isTrivial(p.Type) {
-				g.unsupported("spawning a call with borrowed arguments")
-				return
-			}
-			vals = append(vals, g.genExpr(info.Args[i], true))
-			typs = append(typs, p.Type)
-		}
-		g.emitThunkCall(inst, vals, typs)
-	default:
-		g.unsupported("spawning this expression")
-	}
-}
-
-// emitThunk builds the environment struct and task entry for a closure.
-func (g *Gen) emitThunk(captures []*types.Var, body func(), _ bool, lit *ast.FuncLit) {
-	g.thunkN++
-	env := fmt.Sprintf("dxc_env%d", g.thunkN)
-	thunk := fmt.Sprintf("dxc_thunk%d", g.thunkN)
-	var def strings.Builder
-	fmt.Fprintf(&def, "struct %s {", env)
-	type cap struct {
-		v    *types.Var
-		src  *cvar
-		t    types.Type
-		name string
-	}
-	var caps []cap
-	for i, v := range captures {
-		src := g.fn.vars[v]
-		if src == nil {
-			g.errorf("internal: captured variable %s has no C local", v.Name())
-			continue
-		}
-		t := g.subst(v.Type)
-		c := cap{v: v, src: src, t: t, name: fmt.Sprintf("c%d", i)}
-		caps = append(caps, c)
-		fmt.Fprintf(&def, " %s %s;", g.cType(t), c.name)
-	}
-	if len(caps) == 0 {
-		def.WriteString(" char _;")
-	}
-	def.WriteString(" };\n")
-	g.typeDefs.WriteString(def.String())
-	// Fill the environment: moves clear the source's flag.
-	e := g.tmp("env")
-	g.w("struct %s *%s = malloc(sizeof *%s);", env, e, e)
-	for _, c := range caps {
-		src := c.src.name
-		if c.src.ptr {
-			src = "(*" + src + ")"
-		}
-		g.w("%s->%s = %s;", e, c.name, src)
-		if c.src.owned && !c.v.Borrowed {
-			g.w("%s = 0;", c.src.live)
-		}
-		if fn := g.shareFn(c.t); fn != "" && !c.v.Borrowed {
-			g.w("%s(&%s->%s);", fn, e, c.name)
-		}
-	}
-	g.w("dx_spawn(%s, %s);", thunk, e)
-	// The entry function: captures become owned locals.
-	outer := g.fn
-	fs := newFnState(outer.inst)
-	g.begin(fs, outer.file, outer.pos)
-	g.fn = fs
-	g.pushScope(false, "")
-	g.w("struct %s *env = p;", env)
-	if lit != nil && lit.Body != nil {
-		fs.frameVars = g.deferVars(lit.Body)
-	}
-	for _, c := range caps {
-		cv := g.newLocal(c.v, c.t)
-		cv.owned = cv.owned && !c.v.Borrowed
-		g.declLocal(cv, "env->"+c.name)
-		if cv.owned {
-			g.w("%s = 1;", cv.live)
-			g.addCleanup(cleanup{v: cv})
-		}
-	}
-	g.w("free(env);")
-	body()
-	g.popScope()
-	g.w("@POP@")
-	g.fn = outer
-	fmt.Fprintf(&g.protos, "static void %s(void *p);\n", thunk)
-	g.funcs.WriteString(g.assemble("static void "+thunk+"(void *p)", fs, thunk))
-}
-
-// fnValueCaller returns a C function that calls a function value of
-// type sig with the arguments that follow it: what a task spawned on
-// `f(a, b)` runs, for both backends. The value is taken as bits and
-// not dropped: a function value that crosses tasks owns nothing.
-func (g *Gen) fnValueCaller(sig *types.Signature) *fnInst {
-	hsig := &types.Signature{Result: sig.Result}
-	hsig.Params = append(hsig.Params, &types.Param{Name: "f", Type: sig, Mode: ast.Own})
-	hsig.Params = append(hsig.Params, sig.Params...)
-	key := "callfn:" + g.typeKey(sig)
-	name, ok := g.helpers[key]
-	if !ok {
-		name = g.uniqueName("dxh_callfn_" + g.mangle(sig))
-		g.helpers[key] = name
-		params := []string{g.cType(sig) + " p_f"}
-		args := []string{"p_f.env"}
-		for i, p := range sig.Params {
-			params = append(params, fmt.Sprintf("%s p_%d", g.paramCType(p), i))
-			args = append(args, fmt.Sprintf("p_%d", i))
-		}
-		ret := ""
-		if sig.Result != nil {
-			ret = "return "
-		}
-		header := fmt.Sprintf("static %s %s(%s)", g.resultCType(sig), name, strings.Join(params, ", "))
-		fmt.Fprintf(&g.protos, "%s;\n", header)
-		fmt.Fprintf(&g.funcs, "%s {\n\t%sp_f.fn(%s);\n}\n\n", header, ret, strings.Join(args, ", "))
-	}
-	return &fnInst{name: name, sig: hsig}
-}
-
-// emitThunkCall builds a task that calls inst with evaluated arguments.
-func (g *Gen) emitThunkCall(inst *fnInst, vals []string, typs []types.Type) {
-	g.thunkN++
-	env := fmt.Sprintf("dxc_env%d", g.thunkN)
-	thunk := fmt.Sprintf("dxc_thunk%d", g.thunkN)
-	var def strings.Builder
-	fmt.Fprintf(&def, "struct %s {", env)
-	for i, t := range typs {
-		fmt.Fprintf(&def, " %s a%d;", g.cType(t), i)
-	}
-	if len(typs) == 0 {
-		def.WriteString(" char _;")
-	}
-	def.WriteString(" };\n")
-	g.typeDefs.WriteString(def.String())
-	e := g.tmp("env")
-	g.w("struct %s *%s = malloc(sizeof *%s);", env, e, e)
-	for i, v := range vals {
-		g.w("%s->a%d = %s;", e, i, v)
-		if fn := g.shareFn(typs[i]); fn != "" {
-			g.w("%s(&%s->a%d);", fn, e, i)
-		}
-	}
-	g.w("dx_spawn(%s, %s);", thunk, e)
-	var args []string
-	for i := range typs {
-		args = append(args, fmt.Sprintf("env->a%d", i))
-	}
-	var body strings.Builder
-	fmt.Fprintf(&body, "static void %s(void *p) {\n\tstruct %s *env = p;\n", thunk, env)
-	if inst.sig.Result != nil {
-		fmt.Fprintf(&body, "\t%s r = %s(%s);\n", g.cType(inst.sig.Result), g.entryV(inst), strings.Join(args, ", "))
-		if d := g.dropStmt(inst.sig.Result, "r"); d != "" {
-			fmt.Fprintf(&body, "\t%s\n", d)
-		}
-	} else {
-		fmt.Fprintf(&body, "\t%s(%s);\n", g.entryV(inst), strings.Join(args, ", "))
-	}
-	body.WriteString("\tfree(env);\n}\n")
-	fmt.Fprintf(&g.protos, "static void %s(void *p);\n", thunk)
-	if g.debug {
-		// The task's entry is the spawn statement's line.
-		g.funcs.WriteString(onLine(g.fn.file, g.fn.pos, body.String()) + lineReset + "\n\n")
-		return
-	}
-	body.WriteString("\n")
-	g.funcs.WriteString(body.String())
-}
 
 // ---------------------------------------------------------------------------
 // Places
@@ -3975,6 +3787,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	callee := inst.name
 	if g.noPanicDirect(inst) {
 		callee += "_np" // its bound is in this function's (nopanic.go)
+	} else if g.scrubBody(inst) {
+		callee += "_sb" // scrubbed where this function is entered (scrub.go)
 	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
 	if g.cpuIntrinsic(inst.fn) {
@@ -4962,6 +4776,9 @@ func (g *Gen) assemble(header string, fs *fnState, name string) string {
 	if !fs.noPanic && !(fs.noCheck && !fs.hasFrame) {
 		sb.WriteString("\tDX_STACK_CHECK();\n")
 	}
+	if fs.scrub && g.scrubMarks(fs.inst) {
+		sb.WriteString("\tDX_SCRUB_MARK();\n")
+	}
 	if fs.hasFrame && fs.noPanic {
 		// Nothing below it unwinds: the frame holds what the body
 		// keeps there, and no handler is registered.
@@ -5036,7 +4853,7 @@ func (g *Gen) unwindText(fs *fnState) string {
 func (g *Gen) deferVars(body *ast.Block) map[*types.Var]bool {
 	vars := map[*types.Var]bool{}
 	walkNodes(body, func(n any) {
-		d, ok := n.(*ast.DeferStmt)
+		d, ok := n.(*ast.ExitStmt)
 		if !ok {
 			return
 		}

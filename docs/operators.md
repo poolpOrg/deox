@@ -510,8 +510,8 @@ Each step stands alone, with its own test:
    `zero`, a string, a unit, a literal, `/` on a ring, `%`, an unbounded
    parameter passed on). SPEC §3.1 and §11.1 and SYNTAX.md say the
    rule. A type's `div` is taken as a field's division whatever it
-   rounds to, so `bigint.Int`, whose `div` truncates, is a `field` by
-   this rule; see the open questions.
+   rounds to, so `bigint.Int`, whose `div` truncated, was a `field` by
+   this rule until it lost `div`; see the open questions.
 7. **`std/math/rational` and `std/math/complex`**, a field over
    `bigint.Int` and a field over `f64` with `scale` by `f64`. Test: a
    generic Gaussian elimination solving the same systems exactly over
@@ -585,10 +585,17 @@ panic.
 - **Returned mutable borrows beyond `index_mut`.** The rule is general;
   a `get_mut` that returns `borrow mut Option[V]` is the next candidate.
 - **A user type's `div` as a field's.** By the rule of step 6 a type
-  with `div` is a field, and `bigint.Int` has one, which truncates: an
-  algorithm correct over a field gives wrong answers over it, as over
-  `int`, which the markers refuse. A field could ask for a method only
-  a field has (`inv`, or `recip`), or a type could say so.
+  with `div` is a field, and `bigint.Int` had one, which truncated: an
+  algorithm correct over a field gave wrong answers over it, as over
+  `int`, which the markers refuse. *Settled* for bigint (issues #554
+  and #556): `bigint.Int` has no `div` and so no `/`, and is a ring as
+  `int` is, its quotients named by how they round (`div_trunc`,
+  `div_floor`, `div_euclid`, `div_ceil`). A `div` stays the promise of
+  an exact division: `ntheory.Mod[M]` keeps one and panics on a divisor
+  that has no inverse, which only a composite `M` has
+  (docs/polynomials.md). Still open: `Complex[T]`'s `div` truncates
+  over an integer `T`, so the Gaussian integers are a field to the
+  marker.
 - **Small integers in ring code.** `T.one() + T.one()` is how `2` is
   written; a `T.from_int(n)` would be shorter and is one more function
   every ring must have.

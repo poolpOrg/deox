@@ -1,17 +1,16 @@
 import "sync"
+import "task"
 
 pub fn count(tasks: int, each: int) -> int {
     let total = sync.mutex(0)
-    let wg = sync.wait_group()
-    wg.add(tasks)
-    for _ in 0..tasks {
-        let total = total.copy()
-        let wg = wg.copy()
-        spawn fn() {
-            for _ in 0..each { total.lock(fn(n) { n += 1 }) }
-            wg.done()
+    with s = task.scope() {
+        for _ in 0..tasks {
+            s.start(fn() {
+                for _ in 0..each { total.lock(fn(n) { n += 1 }) }
+                return Ok
+            })
         }
+        s.wait() or panic("a task failed")
     }
-    wg.wait()
     return total.get(fn(n) => n)
 }

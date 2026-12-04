@@ -161,7 +161,11 @@ func debugSourceName(inst *fnInst) string {
 			if keys[i].Index != keys[j].Index {
 				return keys[i].Index < keys[j].Index
 			}
-			return keys[i].Name < keys[j].Name
+			if keys[i].Name != keys[j].Name {
+				return keys[i].Name < keys[j].Name
+			}
+			// Tied, as a method's T and its receiver's: by the binding.
+			return inst.binds[keys[i]].String() < inst.binds[keys[j]].String()
 		})
 		var parts []string
 		for _, tp := range keys {
