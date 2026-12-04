@@ -196,7 +196,7 @@ The rules the program above follows:
   suffix: its type comes from where it stands. SPEC §4.2.
 
 The keywords are `fn let mut pub if else for while loop match return
-break continue spawn select case chan defer errdefer unsafe asm extern
+break continue select chan onexit onerror unsafe asm extern
 own ref weak discard or true false nil`, and `var` is reserved. These are
 keywords only where a declaration or clause expects them, and names
 elsewhere: `type struct enum interface import unit with from in link
@@ -460,7 +460,7 @@ fn main() -> Result[(), Error] {
     print(f"{total(lines)?}")
     if let Err(e) = read_config("/nonexistent/app.conf") { print(e.message()) }
     discard parse("7")  // dropping a Result is said out loud
-    defer print("deferred: runs at the end of the block")
+    onexit print("deferred: runs at the end of the block")
     return Ok
 }
 ```
@@ -487,9 +487,10 @@ deferred: runs at the end of the block
 - `panic("why")` is for bugs: the program stops with the message and
   a trace.
   `assert(cond, "why")` panics when the condition is false.
-- `defer f()` runs at the end of the block; `errdefer` only when it
-  leaves through an error. `with x = open()? { ... }` drops `x` at the
-  brace and forbids moving it out.
+- `onexit f()` runs at the end of the block; `onerror` only when it
+  leaves through an error. A value with a destructor, a file, is
+  dropped when its block ends: `let f = os.open(p)?` closes `f` there.
+  `with` binds a task scope or an arena, whose region nothing leaves.
 
 ## 5. Concurrency
 
@@ -502,12 +503,13 @@ fn square(n: int) -> Result[int, Error] { return Ok(n * n) }
 fn main() -> Result[(), Error] {
     let jobs = chan int(10)  // buffered channel
     let results = chan int(10)
+    let g = task.group()  // its tasks end when g is dropped
     for _ in 0..3 {
         let jobs = jobs.copy()
         let results = results.copy()
-        spawn fn() {  // captures by move
+        g.start(fn() {  // captures by move
             while let Some(j) = <-jobs { results <- j * 10 }
-        }
+        })
     }
     for i in 1..=4 { jobs <- i }
     close(jobs)
@@ -516,8 +518,8 @@ fn main() -> Result[(), Error] {
     print(f"sum {sum}")
 
     select {
-        case v := <-results:                      print(f"late {v or 0}")
-        case <-time.after(10 * time.millisecond): print("timeout")
+        v = <-results                       => print(f"late {v or 0}")
+        <-time.after(10 * time.millisecond) => print("timeout")
     }
 
     with s = task.scope() {  // children end at the brace
@@ -536,16 +538,20 @@ timeout
 25
 ```
 
-- `spawn f(x)` or `spawn fn() { ... }` starts a task; it moves what it
-  captures, and only `shareable` values may cross. Tasks are green: a
-  blocking call parks the task, and there is no `async` or `await`.
+- Every task is started in a task scope or a task group, both from
+  `import "task"`. Tasks are green: a blocking call parks the task, and
+  there is no `async` or `await`. Only `shareable` values may cross.
 - `chan T(n)` is buffered, `chan T()` not. `ch <- v` sends,
   `<-ch` receives an `Option` that is `None` once the channel is closed
   and drained, `close(ch)` closes, and `ch.copy()` is another end.
-- `select` waits on several cases; `default:` makes it not wait.
-- A task scope from `import "task"` joins its children at the brace:
+- `select` waits on several arms; a `_ =>` arm makes it not wait.
+- A task scope joins its children at the brace:
   `s.start(fn() { ... })` returns a handle whose `take()` is the
   value, and `s.wait()?` returns the first error and cancels the rest.
+  A child borrows what was declared before the `with`.
+- A task group, `let g = task.group()`, holds tasks that run in the
+  background: `g.start(fn() { ... })` captures by move, and the tasks
+  are cancelled and joined when the last copy of `g` is dropped.
 - Shared mutable state is a `sync.mutex(v)`, or better a channel. Two
   tasks changing one list does not compile.
 

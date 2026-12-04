@@ -576,7 +576,7 @@ Each step stands alone, with its own test:
    a slot of the frame that the panic handler reaches, which LLVM
    could not keep in a register. A value of lanes alone has nothing to
    drop, and is a plain alloca now (`lanesOnly` in
-   internal/cgen/llvmsimd.go), unless a `defer` mentions it; under the
+   internal/cgen/llvmsimd.go), unless an `onexit` mentions it; under the
    LLVM backend the four-block path had been ten times slower than C.
    Tested by the vectors of chacha20 and chacha20poly1305, unchanged,
    under both backends, and by `four_blocks_at_once_are_four_blocks`,

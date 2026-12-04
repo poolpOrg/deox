@@ -4,6 +4,7 @@ import "io"
 import "net"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 // ---------------------------------------------------------------------------
@@ -28,16 +29,19 @@ fn (e: Echo) handle(req: http.Request) -> http.Response {
 }
 
 // A server on a free port that echoes on /echo until the context it
-// returns is cancelled.
-fn serve_echo(opts: Options) -> Result[(string, context.Context), Error] {
+// returns is cancelled, or the group it returns is dropped.
+fn serve_echo(opts: Options) -> Result[(string, context.Context, task.Group), Error] {
     let ctx = context.with_cancel(context.background())
     let l = match net.listen("127.0.0.1:0") {
         Ok(l)  => l
         Err(e) => return Err(Io(err: e))
     }
     let addr = l.addr()
-    spawn serve_until(l, Echo{ opts: opts.copy() }, ctx.copy())
-    return Ok((addr, ctx))
+    let g = task.group()
+    let mut listener = Some(l)
+    let (h, cx) = (Echo{ opts: opts.copy() }, ctx.copy())
+    g.start(fn() { if let Some(l) = listener.take() { serve_until(l, h.copy(), cx.copy()) } })
+    return Ok((addr, ctx, g))
 }
 
 fn serve_until(l: own net.Listener, h: own Echo, ctx: own context.Context) {
@@ -59,7 +63,7 @@ fn kind(e: Error) -> string {
 // End to end
 
 @test fn echoes_text_and_binary() -> Result[(), Error] {
-    let (addr, ctx) = serve_echo(options())?
+    let (addr, ctx, server) = serve_echo(options())?
     let mut c = dial(f"ws://{addr}/echo", options())?
     assert(c.subprotocol() == "" && !c.is_compressed(), "nothing negotiated by default")
     c.write_text("hello")?
@@ -95,7 +99,10 @@ fn kind(e: Error) -> string {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let seen = chan string(4)
-    spawn serve_until_seen(l, seen.copy())
+    let g = task.group()
+    let mut listener = Some(l)
+    let out = seen.copy()
+    g.start(fn() { if let Some(l) = listener.take() { serve_until_seen(l, out.copy()) } })
 
     // The client closes: the server's read reports the code and reason.
     let a = dial(f"ws://{addr}/a", options())?
@@ -142,6 +149,7 @@ fn kind(e: Error) -> string {
 
 struct Closer : http.Handler {
     seen: chan string
+    tasks: task.Group
 }
 
 fn (h: Closer) handle(req: http.Request) -> http.Response {
@@ -149,10 +157,12 @@ fn (h: Closer) handle(req: http.Request) -> http.Response {
         Ok(agreed) => agreed
         Err(e)     => return e.response()
     }
+    let mut slot = Some(pending)
+    let seen = h.seen.copy()
     if req.path() == "/a" {
-        spawn report_end(pending, h.seen.copy())
+        h.tasks.start(fn() { if let Some(p) = slot.take() { report_end(p, seen.copy()) } })
     } else {
-        spawn close_first(pending, h.seen.copy())
+        h.tasks.start(fn() { if let Some(p) = slot.take() { close_first(p, seen.copy()) } })
     }
     return resp
 }
@@ -174,13 +184,13 @@ fn close_first(p: own Pending, seen: own chan string) {
 }
 
 fn serve_until_seen(l: own net.Listener, seen: own chan string) {
-    discard http.serve(l, Closer{ seen: seen })
+    discard http.serve(l, Closer{ seen: seen, tasks: task.group() })
 }
 
 @test fn messages_come_and_go_in_fragments() -> Result[(), Error] {
     let mut small = options()
     small.frame_size = 7
-    let (addr, ctx) = serve_echo(small)?
+    let (addr, ctx, server) = serve_echo(small)?
     let mut c = dial(f"ws://{addr}/echo", small)?
     let long = strings.repeat("0123456789", 20)
     c.write_text(long)?
@@ -213,8 +223,8 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
 @test fn compression_is_used_when_both_ask() -> Result[(), Error] {
     let mut packed = options()
     packed.compression = true
-    let (addr, ctx) = serve_echo(packed)?
-    let (plain_addr, plain_ctx) = serve_echo(options())?
+    let (addr, ctx, server) = serve_echo(packed)?
+    let (plain_addr, plain_ctx, plain_server) = serve_echo(options())?
     let text = strings.repeat("the same words again and again. ", 400)
     for takeover in [true, false] {
         let mut mine = packed.copy()
@@ -250,7 +260,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
     tight.max_message = 1000
     tight.max_frame = 600
     tight.compression = true
-    let (addr, ctx) = serve_echo(tight)?
+    let (addr, ctx, server) = serve_echo(tight)?
     let mut roomy = options()
     // A frame past the server's limit.
     let mut a = dial(f"ws://{addr}/echo", roomy)?
@@ -281,7 +291,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
     // The reader's own limit: the error names it.
     let mut d_opts = options()
     d_opts.max_message = 10
-    let (plain, plain_ctx) = serve_echo(options())?
+    let (plain, plain_ctx, plain_server) = serve_echo(options())?
     let mut d = dial(f"ws://{plain}/echo", d_opts)?
     d.write_text("eleven byte")?
     match d.read() {
@@ -300,11 +310,15 @@ fn send_numbers(tx: own Sender, who: int, n: int, wg: own sync.WaitGroup) {
 }
 
 @test fn one_task_reads_while_others_write() -> Result[(), Error] {
-    let (addr, ctx) = serve_echo(options())?
+    let (addr, ctx, server) = serve_echo(options())?
     let mut c = dial(f"ws://{addr}/echo", options())?
     let wg = sync.wait_group()
     wg.add(4)
-    for who in 0..4 { spawn send_numbers(c.sender(), who, 50, wg.copy()) }
+    let senders = task.group()
+    for who in 0..4 {
+        let (tx, w) = (c.sender(), wg.copy())
+        senders.start(fn() { send_numbers(tx.copy(), who, 50, w.copy()) })
+    }
     let mut next = [4]int{}
     for _ in 0..200 {
         let m = match c.read()? {
@@ -457,7 +471,7 @@ fn refusal(extra: string, opts: Options) -> string {
 }
 
 // A server that answers a handshake with a canned response.
-fn canned(l: own net.Listener, answer: own string, n: int) {
+fn canned(l: net.Listener, answer: own string, n: int) {
     for _ in 0..n {
         let c = l.accept() or return
         let mut r = io.buffered(c)
@@ -483,7 +497,9 @@ fn dial_error(addr: string, opts: Options) -> string {
     for (answer, want) in answers {
         let l = net.listen("127.0.0.1:0")?
         let addr = l.addr()
-        spawn canned(l, answer.copy(), 1)
+        let g = task.group()
+        let text = answer.copy()
+        g.start(fn() { canned(l, text.copy(), 1) })
         assert(dial_error(addr, options()) == want, dial_error(addr, options()))
     }
     // A server that says nothing: the handshake has its own timeout.
@@ -507,7 +523,7 @@ fn dial_error(addr: string, opts: Options) -> string {
             Err(e) => assert(kind(e) == want, kind(e))
         }
     }
-    let (addr, served) = serve_echo(options())?
+    let (addr, served, server) = serve_echo(options())?
     let mut own_host = options()
     own_host.headers.add("Sec-WebSocket-Key", "mine")
     assert(dial_error(addr, own_host) == "websocket: header Sec-WebSocket-Key belongs to the handshake", dial_error(addr, own_host))
@@ -545,7 +561,9 @@ fn serve_proto(l: own net.Listener) {
 @test fn both_ends_agree_on_a_subprotocol() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
-    spawn serve_proto(l)
+    let g = task.group()
+    let mut listener = Some(l)
+    g.start(fn() { if let Some(l) = listener.take() { serve_proto(l) } })
     let mut o = options()
     o.subprotocols.push("v1")
     o.subprotocols.push("v2")

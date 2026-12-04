@@ -88,14 +88,11 @@ pub enum Kind {
     Return
     Break
     Continue
-    Spawn
     Select
-    Case
-    Default
     Chan
     With
-    Defer
-    Errdefer
+    Onexit
+    Onerror
     Unsafe
     Asm
     Extern
@@ -202,14 +199,11 @@ pub fn (k: Kind) name() -> string {
         Return    => "return"
         Break     => "break"
         Continue  => "continue"
-        Spawn     => "spawn"
         Select    => "select"
-        Case      => "case"
-        Default   => "default"
         Chan      => "chan"
         With      => "with"
-        Defer     => "defer"
-        Errdefer  => "errdefer"
+        Onexit    => "onexit"
+        Onerror   => "onerror"
         Unsafe    => "unsafe"
         Asm       => "asm"
         Extern    => "extern"
@@ -280,12 +274,10 @@ pub fn lookup(word: string) -> Kind {
         "return"   => Return
         "break"    => Break
         "continue" => Continue
-        "spawn"    => Spawn
         "select"   => Select
-        "case"     => Case
         "chan"     => Chan
-        "defer"    => Defer
-        "errdefer" => Errdefer
+        "onexit"   => Onexit
+        "onerror"  => Onerror
         "unsafe"   => Unsafe
         "asm"      => Asm
         "extern"   => Extern

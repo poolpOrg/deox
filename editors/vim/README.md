@@ -102,8 +102,7 @@ augroup END
   place, types, numbers, strings, raw strings, f-strings with their
   interpolations highlighted as code, runes, attributes, comments and
   `///` doc comments.
-- `indent/deox.vim`: indentation by brackets, with a select case's
-  body one level below its case. A line broken after a binary operator
+- `indent/deox.vim`: indentation by brackets. A line broken after a binary operator
   is not indented further; `deox fmt` is the authority on layout.
 
 Neovim's tree-sitter highlighting uses the grammar in

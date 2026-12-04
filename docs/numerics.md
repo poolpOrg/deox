@@ -2,7 +2,7 @@
 
 Status: being extended. Steps 1 to 4 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
-tested; steps 5 to 9 add sparse matrices, their solvers and BDF
+tested; steps 5 to 10 add sparse matrices, their solvers and BDF
 for large stiff systems ([#557](https://github.com/poolpOrg/deox/issues/557)),
 in "Large and sparse systems" below. It says which ODE solvers the standard library would have and
 how a program calls them over `f64` slices and over numbers with
@@ -419,7 +419,7 @@ misspelt one is caught by the build lacking what it wanted.
 
 ## Large and sparse systems
 
-Steps 5 to 9 ([#557](https://github.com/poolpOrg/deox/issues/557))
+Steps 5 to 10 ([#557](https://github.com/poolpOrg/deox/issues/557))
 reach the systems the first four left out: a discretised PDE, a
 circuit or a chemical network of thousands of unknowns, whose
 matrices are mostly zeros. A dense `n × n` matrix of 10,000 unknowns
@@ -975,8 +975,67 @@ a shape mismatch is in std/tensor.
    unknowns, with a sparse Jacobian; the counts of evaluations that
    grouped differences save.
 
-9. **The site:** the physics sections of htdocs/for-you.html and
-   htdocs/personas.html lose "sparse matrices, and BDF".
+   *Done.* `Method.Bdf`, `options().bdf()` and `sparse_jac(pattern)`,
+   an `Options.jac_pattern` of a `sparse.Csr[f64]` whose values are
+   ignored, with `solve`, `solve_jac`, the stepper and dense output as
+   for the other methods. std/ode/bdf.dx is SciPy's `BDF` line for
+   line: `compute_R` and `change_D`, `solve_bdf_system` with its four
+   iterations and its stopping rule, the step's loop with its new
+   Jacobian at the prediction when Newton fails, and the choice of the
+   order from the three error estimates. Where it differs from the
+   sketch:
+   - **A sparse Jacobian of the program's is the pattern's values.**
+     The `jac` that `solve_jac` takes for a dense Jacobian, which
+     writes n × n numbers row by row, writes the pattern's elements in
+     its CSR order for a sparse one, so one signature serves both and
+     the solver keeps a single list of values, with no matrix built a
+     step.
+   - **The groups of columns are greedy in column order**, where
+     SciPy's `group_columns` takes the columns in a random order of
+     seed 0. On the Brusselator's pattern both make four groups.
+   - **The Newton matrix keeps its ordering**: the first LU orders it
+     and each later one is `refactor`, where SciPy's `splu` orders
+     every matrix again.
+   - **The dense output is in the power basis** of the step's `x`, as
+     std/ode's other interpolants are, converted from SciPy's product
+     form, so it agrees with SciPy's to rounding, not to the bit.
+   - **The sparse path allocates**: each LU builds its matrix and each
+     Newton iteration's solve returns a new list. The dense path, as
+     Radau's, does not.
+
+   Tested by `bdf_test.dx`, which reads `testdata/scipy/bdf.txt`,
+   written by `testdata/scipy/bdf.py` with SciPy 1.16.3 and NumPy
+   2.3.5: Robertson to `t = 1e5` and Van der Pol at μ = 1000 to 3000
+   with their dense Jacobians, and the 1-D Brusselator of Hairer and
+   Wanner on 500 points, 1000 unknowns, to `t = 10`, with its sparse
+   Jacobian given and again with only its pattern. The steps, the
+   evaluations of f and of the Jacobian, and the LU factorizations
+   are SciPy's exactly in all four (327, 1848 and 224 steps; 68, 419
+   and 42 LU), not within 2% as the Radau comparison allows. With only
+   the pattern, each of the two Jacobians costs five evaluations, the
+   point and four groups, where columns one at a time would cost
+   1000; SciPy does not count those, and the test checks that std/ode
+   counts them. The states at the end and from the interpolants at ten
+   times, every 50th component of the Brusselator, agree within two
+   tolerances. Changing Newton's iterations from 4 to 5 makes the test
+   fail, at 330 steps to 327. By hand: decay forwards and backwards,
+   the stiff problem whose solution is `cos t` with its Jacobian and by
+   differences in the same steps, Van der Pol by dense differences
+   against its Jacobian, a stepper taking `solve`'s steps with its
+   interpolant at each step's end within `1e-12` of the state, and a
+   pattern of the wrong size. Under both backends and `-effects`. The
+   Brusselator takes 61 ms with its Jacobian and 58 ms with only its
+   pattern, under `-O`; SciPy's `BDF` takes 44 and 57.
+
+9. **AMD:** the ordering of step 7 replaced by Amestoy, Davis and
+   Duff's approximate minimum degree on a quotient graph, with
+   element absorption and mass elimination, for its speed on large
+   grids and a fill nearer SuperLU's (Open questions, "AMD's quotient
+   graph"). Tested against SciPy's fill and timed against `splu` as
+   step 7 was.
+
+10. **The site:** the physics sections of htdocs/for-you.html and
+    htdocs/personas.html lose "sparse matrices, and BDF".
 
 ## Open questions
 

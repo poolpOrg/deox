@@ -78,6 +78,24 @@ func TestNewlineInsertion(t *testing.T) {
 	expect(t, "x /* same */ y", token.IDENT, token.IDENT, token.NEWLINE)
 }
 
+func TestLineContinuation(t *testing.T) {
+	// A line that begins with a selector's dot continues the one above,
+	// blank lines between included.
+	expect(t, "xs\n  .len()\n", token.IDENT, token.PERIOD, token.IDENT, token.LPAREN, token.RPAREN, token.NEWLINE)
+	expect(t, "xs\n\n  .a\n  .b\n", token.IDENT, token.PERIOD, token.IDENT, token.PERIOD, token.IDENT, token.NEWLINE)
+	// A comment between does not continue, and neither does a range.
+	expect(t, "xs\n// c\n.a\n", token.IDENT, token.NEWLINE, token.PERIOD, token.IDENT, token.NEWLINE)
+	expect(t, "xs\n..a\n", token.IDENT, token.NEWLINE, token.DOTDOT, token.IDENT, token.NEWLINE)
+}
+
+func TestScopeExitKeywords(t *testing.T) {
+	expect(t, "onexit f()\nonerror g()\n",
+		token.ONEXIT, token.IDENT, token.LPAREN, token.RPAREN, token.NEWLINE,
+		token.ONERROR, token.IDENT, token.LPAREN, token.RPAREN, token.NEWLINE)
+	// The old spellings are names now.
+	expect(t, "defer", token.IDENT, token.NEWLINE)
+}
+
 func TestNumbers(t *testing.T) {
 	toks, errs := All([]byte("42 0xff 0o755 0b1010 1_000 2.5e-3 1e9"))
 	if len(errs) != 0 {

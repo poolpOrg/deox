@@ -1,0 +1,17 @@
+// A task started in a group outlives the call that starts it: its
+// closure captures by move, and what it captures must be shareable
+// (SPEC §6.1, §6.3), as a spawned closure's must.
+import "task"
+
+struct Counter {
+    n: int
+}
+
+fn main() {
+    let g = task.group()
+    let h = ref mut Counter{ n: 0 }
+    g.start(fn() { h.n += 1 })  // ERROR "spawned task captures h of type ref mut Counter, which is not shareable"
+    let out = chan int(1)
+    g.start(fn() { out <- 1 })
+    print(f"{<-out or 0}")  // ERROR "out was moved"
+}

@@ -925,6 +925,18 @@ typedef struct dx_timer {
 	dx_task *task;
 	int at;             /* its index in the heap, -1 when not in it */
 	struct dx_sel *sel; /* shared with a channel waiter in dx_sleep_or, else NULL */
+	/* A channel timer (time.after, Timer, Ticker) has no task: it sends a
+	 * unit on ch, without waiting, each time it fires, and fires again
+	 * period later when period is not 0. It is malloc'd and counted:
+	 * one count while it is in the heap or firing, one for its owner. */
+	dx_chan *ch;
+	int64_t period;
+	int refs;     /* under dx_timer_mu */
+	bool stopped; /* under dx_timer_mu: the owner called it off */
+	/* A deadline timer (a context's, a scope's within) has neither: it
+	 * cancels scope with DeadlineExceeded when it fires, then frees
+	 * itself. */
+	dx_scope *scope;
 } dx_timer;
 
 struct dx_task {
@@ -1999,6 +2011,21 @@ static bool dx_scope_cancel_locked(dx_scope *s, int reason) {
 }
 
 dx_scope *dx_scope_new(dx_size stop_elem) { return dx_scope_child(dx_task_scope(), stop_elem); }
+
+/* Whether the current task runs in s or in a scope below it: a task
+ * group's last handle dropped by one of its own tasks must not wait
+ * for itself. */
+bool dx_scope_holds_current(dx_scope *s) {
+	pthread_mutex_lock(&dx_scope_mu);
+	bool in = false;
+	for (dx_scope *x = dx_task_scope(); x != NULL; x = x->parent)
+		if (x == s) {
+			in = true;
+			break;
+		}
+	pthread_mutex_unlock(&dx_scope_mu);
+	return in;
+}
 
 dx_scope *dx_scope_child(dx_scope *p, dx_size stop_elem) {
 	dx_scope *s = calloc(1, sizeof *s);
@@ -4279,7 +4306,11 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	}
 	pthread_mutex_t **mus = small ? mbuf : malloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
-	dx_park(DX_WAIT_SELECT, (void *)(uintptr_t)n, mus, nl);
+	/* A send or a receive in a task of a scope or a group waits on its
+	 * channel and on the task's stop: it is shown as the send or the
+	 * receive it is, not as a select the program did not write. */
+	if (stop != NULL && n == 1) dx_park(cases[0].dir == 1 ? DX_WAIT_CHAN_SEND : DX_WAIT_CHAN_RECV, cases[0].c, mus, nl);
+	else dx_park(DX_WAIT_SELECT, (void *)(uintptr_t)n, mus, nl);
 	/* Woken: one case fired. Withdraw the other waiters. */
 	for (int j = 0; j < nl; j++) pthread_mutex_lock(&locks[j]->mu);
 	int chosen = sel.index;
@@ -6485,6 +6516,56 @@ static bool dx_timer_claim(dx_timer *t) {
 
 static __thread bool dx_on_timer_thread;
 
+/* Lets go of one count of a channel timer, under dx_timer_mu; the last
+ * frees it, and returns its channel for the caller to drop once the
+ * lock is released, else NULL. */
+static dx_chan *dx_timer_unref(dx_timer *t) {
+	if (--t->refs > 0) return NULL;
+	dx_chan *ch = t->ch;
+	free(t);
+	return ch;
+}
+
+/* Fires t, which was just taken out of the heap, under dx_timer_mu: a
+ * sleeper is readied; a channel timer sends its unit with the lock
+ * released, since a send takes the channel's lock, which is taken
+ * before dx_timer_mu elsewhere, then goes back in the heap a period on
+ * unless it was stopped meanwhile. */
+static void dx_timer_fire(dx_timer *t, int64_t now) {
+	if (t->scope != NULL) {
+		dx_scope *s = t->scope;
+		free(t);
+		pthread_mutex_unlock(&dx_timer_mu);
+		(void)dx_scope_cancel(s, 2);
+		dx_scope_drop(s);
+		pthread_mutex_lock(&dx_timer_mu);
+		return;
+	}
+	if (t->ch == NULL) {
+		/* A sleep that a channel ended first is left to its task. */
+		if (dx_timer_claim(t)) dx_ready(t->task);
+		return;
+	}
+	dx_chan *ch = t->ch;
+	pthread_mutex_unlock(&dx_timer_mu);
+	char unit[16] = { 0 };
+	(void)dx_chan_try_send(ch, unit);
+	pthread_mutex_lock(&dx_timer_mu);
+	if (t->period > 0 && !t->stopped) {
+		t->deadline += t->period;
+		/* A tick that is late by more than a period is skipped. */
+		if (t->deadline <= now) t->deadline = now + t->period;
+		(void)dx_timer_push(t);
+		return;
+	}
+	dx_chan *last = dx_timer_unref(t);
+	if (last != NULL) {
+		pthread_mutex_unlock(&dx_timer_mu);
+		dx_chan_drop(last);
+		pthread_mutex_lock(&dx_timer_mu);
+	}
+}
+
 /* Asks the monitor to look: work was queued and no worker is idle. Once
  * it is looking it keeps on for as long as that is so, and this is a
  * load. */
@@ -6513,8 +6594,7 @@ static void *dx_timer_main(void *p) {
 		if (dx_ntimers > 0 && dx_timers[0]->deadline <= now) {
 			dx_timer *t = dx_timers[0];
 			dx_timer_remove(t);
-			/* A sleep that a channel ended first is left to its task. */
-			if (dx_timer_claim(t)) dx_ready(t->task);
+			dx_timer_fire(t, now);
 			continue;
 		}
 		if (atomic_exchange(&dx_mon.kicked, 0)) scan_at = now;
@@ -6668,6 +6748,61 @@ static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
 	return passed;
 }
 
+/* time.after, Timer and Ticker: a timer that sends a unit on ch after
+ * ns, and every period after that when period is not 0, with no task
+ * behind it. ch is a buffered channel of units; a unit the receiver has
+ * not taken yet is not doubled. With owned, the caller keeps a count,
+ * given back by dx_timer_chan_stop; without, the timer frees itself
+ * once it has fired, and must not repeat. */
+void *dx_timer_chan_start(int64_t ns, int64_t period, dx_chan *ch, bool owned) {
+	dx_timer *t = calloc(1, sizeof *t);
+	if (t == NULL) dx_panic_cstr("out of memory");
+	/* The timer thread sends on ch: its count moves atomically. */
+	dx_chan_share(ch);
+	t->ch = dx_chan_copy(ch);
+	t->period = period;
+	t->at = -1;
+	t->refs = owned ? 2 : 1;
+	t->deadline = DX_TIMER_NOW() + (ns > 0 ? ns : 0);
+	pthread_mutex_lock(&dx_timer_mu);
+	if (dx_timer_push(t)) pthread_cond_signal(&dx_timer_cv);
+	pthread_mutex_unlock(&dx_timer_mu);
+	return t;
+}
+
+/* Cancels s with DeadlineExceeded once the Unix time at_ns has passed,
+ * from the timer heap, with no task: the deadline of a context and of a
+ * scope's within. A scope done before then is not cancelled again; the
+ * timer holds a count on it until it fires. */
+void dx_scope_expire_at(dx_scope *s, int64_t at_ns) {
+	dx_timer *t = calloc(1, sizeof *t);
+	if (t == NULL) dx_panic_cstr("out of memory");
+	t->scope = dx_scope_copy(s);
+	t->at = -1;
+	int64_t left = at_ns - dx_unix_ns();
+	t->deadline = DX_TIMER_NOW() + (left > 0 ? left : 0);
+	pthread_mutex_lock(&dx_timer_mu);
+	if (dx_timer_push(t)) pthread_cond_signal(&dx_timer_cv);
+	pthread_mutex_unlock(&dx_timer_mu);
+}
+
+/* Calls an owned channel timer off: it fires no more. With release,
+ * the owner's count is given back too, which the owner does once, last;
+ * without, it may be called any number of times. */
+void dx_timer_chan_stop(void *p, bool release) {
+	dx_timer *t = p;
+	pthread_mutex_lock(&dx_timer_mu);
+	t->stopped = true;
+	dx_chan *last = NULL;
+	if (t->at >= 0) {
+		dx_timer_remove(t);
+		last = dx_timer_unref(t);
+	}
+	if (release && last == NULL) last = dx_timer_unref(t);
+	pthread_mutex_unlock(&dx_timer_mu);
+	if (last != NULL) dx_chan_drop(last);
+}
+
 #ifdef DX_SIM
 /* ------------------------------------------------------------------ */
 /* The simulated scheduler (docs/simulation.md, step 1)                */
@@ -6694,8 +6829,7 @@ static void dx_sim_fire_timers(void) {
 	while (dx_ntimers > 0 && dx_timers[0]->deadline <= now) {
 		dx_timer *t = dx_timers[0];
 		dx_timer_remove(t);
-		/* A sleep that a channel ended first is left to its task. */
-		if (dx_timer_claim(t)) dx_ready(t->task);
+		dx_timer_fire(t, now);
 	}
 	pthread_mutex_unlock(&dx_timer_mu);
 }

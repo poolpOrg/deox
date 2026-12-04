@@ -131,7 +131,7 @@ List[int] = [0, 1, 4, 9, 16]
   `?` works on any error. An input that ends through an error prints
   `error:` and the message, as a `main` would (SPEC §11.15), and is
   dropped from the session: its block exits through an error, so its
-  own values are dropped and its `errdefer`s run (§7.7). What it moved
+  own values are dropped and its `onerror`s run (§7.7). What it moved
   out of an earlier input's values stays moved.
 - **A session value is a local**, as in a script: any type, `?`
   allowed, and not visible to a function, which is told to take it as

@@ -2,6 +2,7 @@ import "crypto/sha3"
 import "encoding/base64"
 import "encoding/hex"
 import "strings"
+import "task"
 
 fn raw(h: string) -> string {
     if h == "-" { return "" }
@@ -502,7 +503,7 @@ fn rounding_at(r: u32, g2: u32) {
     }
 }
 
-fn sign_in_a_task(sk: own PrivateKey87, out: own chan string) {
+fn sign_in_a_task(sk: PrivateKey87, out: own chan string) {
     out <- sk.sign("from a task", "") or "failed"
 }
 
@@ -512,7 +513,9 @@ fn sign_in_a_task(sk: own PrivateKey87, out: own chan string) {
     let sk = generate87()
     let pk = sk.public_key()
     let done = chan string(1)
-    spawn sign_in_a_task(sk, done.copy())
+    let g = task.group()
+    let to = done.copy()
+    g.start(fn() { sign_in_a_task(sk, to.copy()) })
     let sig = (<-done) or panic("the task sends its signature")
     assert(pk.verify("from a task", sig, ""), "the task's signature verifies")
 }

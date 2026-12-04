@@ -125,7 +125,7 @@ The language does not change; what a freestanding target can reach
 does. Under `os == "none"` the checker reports, as an error with its
 fix, a use of:
 
-- `spawn`, `chan`, `select`, receive and send. Concurrency is the
+- Starting a task, `chan`, `select`, receive and send. Concurrency is the
   host's: it runs its own scheduler, and calls into deoxlang code from
   whichever context it likes.
 - Any standard package marked hosted. `os`, `net`, `process`, `time`

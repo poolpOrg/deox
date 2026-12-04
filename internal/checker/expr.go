@@ -3873,6 +3873,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		c.errorf(e.At, "calling through a C function pointer needs an unsafe block (SPEC §9)")
 	}
 	taskSpawn := isTaskSpawn(callee.fn)
+	groupStart := isGroupStart(callee.fn)
 	// Bind arguments to parameters.
 	params := sig.Params
 	bound := make([]ast.Expr, len(params))
@@ -4046,6 +4047,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
 				c.spawning, c.startingTask = spawning, false
 				c.startScope, c.startInLoop = nil, false
+			} else if isClosure && groupStart {
+				// A group's task outlives the call: its body captures by
+				// move, and what it captures must be shareable, as a
+				// spawned closure's (spawn.go). Like a scope's task, it
+				// owns its captures until it ends and moves none of them
+				// out: its environment drops them.
+				spawning := c.spawning
+				c.spawning, c.startingTask = true, true
+				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+				c.spawning, c.startingTask = spawning, false
 			} else {
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
 				if lit, ok := unparenExpr(bound[i]).(*ast.FuncLit); ok && isTaskLaunch(callee.fn) {
