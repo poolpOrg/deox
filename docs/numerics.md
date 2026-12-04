@@ -1034,6 +1034,51 @@ a shape mismatch is in std/tensor.
    graph"). Tested against SciPy's fill and timed against `splu` as
    step 7 was.
 
+   *Done.* std/linalg/sparse/amd.dx is SuiteSparse's `amd_2` and its
+   postorder, from the published algorithm, with AMD's defaults:
+   approximate external degrees bounded by what is left, supervariables
+   found by a hash, mass elimination, aggressive absorption, garbage
+   collection of the quotient graph's lists, and the rows of more than
+   10 √n neighbours, 16 at least, ordered last. `Ordering.MinDegree`
+   is now `Ordering.Amd`, still the default. Where it differs from the
+   sketch:
+   - **Its fill is SuperLU's MMD's, not below it.** On step 7's
+     matrices it is 7,404 to `MMD_AT_PLUS_A`'s 7,344 on the 20 by 20
+     Laplacian and the convection-diffusion matrix (exact minimum
+     degree gave 7,458), and 9,715 to 10,615 on the circuit-like one.
+     On the 100 by 100 and 200 by 200 grids, numbered row by row, it is
+     11% over (412,664 to 371,346, and 2,163,822 to 1,952,434), where
+     exact minimum degree was 20% to 25% over. That gap is MMD's luck
+     with the row-by-row numbering: on the 100 by 100 grid numbered
+     at random, by four seeds, MMD fills 416,198 to 433,220 and AMD
+     413,058 to 422,682, below MMD in three and 0.1% over in the
+     fourth; on 20 by 20 and 30 by 30
+     grids numbered at random, AMD is below MMD in 8 of 12 and within
+     3% in the others. The test holds AMD to within 1% of MMD on step
+     7's three matrices.
+   - **The ordering is no longer the time.** On the 200 by 200 grid,
+     40,000 unknowns, `lu` takes 163 to 175 ms, of which the ordering
+     takes 12 to 20, where it took 760 with 556 in the exact minimum
+     degree; SciPy's `splu` takes 55 to 65 ms on the same machine. What
+     is left is the factorization, left-looking and column by column,
+     about two and a half times SuperLU's supernodal one (Open
+     questions, "SuiteSparse or SuperLU under `-with`").
+
+   Tested by `scipy_solve_test.dx`, its bound on the fill tightened
+   from a quarter over SuperLU's to 1%, and by `lu_test.dx`: the 30 by
+   30 Laplacian's fill held at 20,462 (MMD's is 20,196); the order
+   with the least room AMD runs in, where garbage collection compacts
+   the lists twice, the same as with room to spare, on that grid and
+   on an unsymmetric matrix; and a matrix of 400 with a row and column
+   joined to all, rows joined to none and two components, whose order
+   is a permutation with the dense node last and whose LU solves.
+   Turning off supervariables makes both tests fail, at 20,870. Mass
+   elimination and aggressive absorption save work, not fill, and on
+   a grid run 3 times and once in 7,509 pivots; turning either off
+   leaves the order's fill as it is on every matrix above, so the
+   tests see them only through the permutations and solves being
+   right. Under both backends and `-effects`.
+
 10. **The site:** the physics sections of htdocs/for-you.html and
     htdocs/personas.html lose "sparse matrices, and BDF".
 
@@ -1050,17 +1095,14 @@ a shape mismatch is in std/tensor.
   the ground. The stepper lets a program do this itself; is it
   common enough for `Options`?
 - **Large and sparse systems.** Designed in "Large and sparse
-  systems", as steps 5 to 8; the questions they leave follow.
+  systems", as steps 5 to 10; the questions they leave follow.
 - **SuiteSparse or SuperLU under `-with`.** UMFPACK or SuperLU in a
   build that asks, as BLAS is for std/linalg: faster, supernodal and
-  threaded, and with the bits of a library. Worth it once step 7's
-  LU has been timed against SciPy's.
-- **AMD's quotient graph.** Step 7's exact minimum degree takes most
-  of `lu`'s time on a large grid and fills a quarter more than
-  SuperLU's multiple minimum degree there. Amestoy, Davis and Duff's
-  AMD, on a quotient graph with approximate degrees, element
-  absorption and mass elimination, is the known answer, and a longer
-  piece of code.
+  threaded, and with the bits of a library. Since step 9 the
+  ordering is quick and the left-looking factorization is what is
+  left: two and a half times `splu` on a 200 by 200 grid.
+- **AMD's quotient graph.** Settled by step 9: AMD orders a 200 by
+  200 grid in under 20 ms, with fill on par with SuperLU's MMD.
 - **AMD or COLAMD on matrices far from symmetric.** On step 7's
   circuit-like matrix the symmetric ordering fills less than COLAMD
   and than SuperLU's MMD; a matrix much further from symmetric may
