@@ -1,0 +1,274 @@
+import "crypto/sha3"
+import "encoding/hex"
+import "strings"
+
+fn raw(h: string) -> string {
+    if h == "-" { return "" }
+    return hex.decode(h) or panic(f"not hex: {h}")
+}
+
+fn num(s: string) -> size {
+    let n = strings.parse_int(s) or panic(f"not a number: {s}")
+    return n as size
+}
+
+fn kem_of(s: string) -> Kem {
+    return match s {
+        "P256" => Kem.P256
+        _      => Kem.X25519
+    }
+}
+
+fn kdf_of(s: string) -> Kdf {
+    return match s {
+        "Sha256" => Kdf.Sha256
+        _        => Kdf.Sha512
+    }
+}
+
+fn aead_of(s: string) -> Aead {
+    return match s {
+        "Aes128Gcm"        => Aead.Aes128Gcm
+        "Aes256Gcm"        => Aead.Aes256Gcm
+        "ChaCha20Poly1305" => Aead.ChaCha20Poly1305
+        _                  => Aead.ExportOnly
+    }
+}
+
+// One line of rfc9180: its fields by name, after the four ids.
+struct Vector {
+    suite: Suite
+    info: string
+    ikm_r: string
+    ikm_e: string
+    ikm_s: string
+    sk_r: string
+    pk_r: string
+    sk_e: string
+    pk_e: string
+    sk_s: string
+    pk_s: string
+    psk: string
+    psk_id: string
+    enc: string
+    shared: string
+    key: string
+    base_nonce: string
+    exporter: string
+}
+
+fn vector(n: size) -> Vector {
+    let f = strings.split(rfc9180[n], " ")
+    return Vector{
+        suite: Suite{ kem: kem_of(f[1]), kdf: kdf_of(f[2]), aead: aead_of(f[3]) },
+        info: raw(f[4]), ikm_r: raw(f[5]), ikm_e: raw(f[6]), ikm_s: raw(f[7]),
+        sk_r: raw(f[8]), pk_r: raw(f[9]), sk_e: raw(f[10]), pk_e: raw(f[11]),
+        sk_s: raw(f[12]), pk_s: raw(f[13]), psk: raw(f[14]), psk_id: raw(f[15]),
+        enc: raw(f[16]), shared: raw(f[17]), key: raw(f[18]), base_nonce: raw(f[19]),
+        exporter: raw(f[20]),
+    }
+}
+
+// The two sides of a vector's exchange.
+fn sides(v: Vector) -> Result[(Context, Context), Error] {
+    let (enc, s) = sender_with(v.suite, v.pk_r, v.info, Options{ psk: v.psk.copy(), psk_id: v.psk_id.copy(), sender_private: v.sk_s.copy(), sender_public: "" }, v.sk_e, v.pk_e)?
+    assert(enc == v.enc, "enc")
+    let r = recipient(v.suite, v.enc, v.sk_r, v.info, Options{ psk: v.psk.copy(), psk_id: v.psk_id.copy(), sender_private: "", sender_public: v.pk_s.copy() })?
+    return Ok((s, r))
+}
+
+@test fn rfc9180_key_schedules() -> Result[(), Error] {
+    for n in 0..rfc9180.len() {
+        let v = vector(n)
+        let what = f"RFC 9180 vector {n}, mode {strings.split(rfc9180[n], " ")[0]}, {v.suite.kem.name()}"
+        let (sk_r, pk_r) = derive_key_pair(v.suite.kem, v.ikm_r)?
+        assert(sk_r == v.sk_r && pk_r == v.pk_r, f"{what}: the recipient's key pair")
+        let (sk_e, pk_e) = derive_key_pair(v.suite.kem, v.ikm_e)?
+        assert(sk_e == v.sk_e && pk_e == v.pk_e, f"{what}: the ephemeral key pair")
+        if v.ikm_s.len() > 0 {
+            let (sk_s, pk_s) = derive_key_pair(v.suite.kem, v.ikm_s)?
+            assert(sk_s == v.sk_s && pk_s == v.pk_s, f"{what}: the sender's key pair")
+        }
+        let (shared, enc) = encap(v.suite.kem, v.pk_r, v.sk_e, v.pk_e, v.sk_s)?
+        assert(shared == v.shared && enc == v.enc, f"{what}: encap")
+        assert(decap(v.suite.kem, v.enc, v.sk_r, v.pk_s)? == v.shared, f"{what}: decap")
+        let (s, r) = sides(v)?
+        for c in [s, r] {
+            assert(c.key == v.key && c.base_nonce == v.base_nonce && c.exporter == v.exporter, f"{what}: the key schedule")
+        }
+    }
+    return Ok
+}
+
+@test fn rfc9180_messages() -> Result[(), Error] {
+    for line in rfc9180_seal {
+        let f = strings.split(line, " ")
+        let n = num(f[0])
+        let v = vector(n)
+        let (s0, r0) = sides(v)?
+        let mut s = s0
+        let mut r = r0
+        let pt = raw(f[1])
+        assert(s.nonce() == raw(f[2]), f"RFC 9180 vector {n}: the first nonce")
+        let mut all = strbuf()
+        for i in 0..257 {
+            let aad = f"Count-{i}"
+            let ct = s.seal(aad, pt)?
+            if i == 0 { assert(ct == raw(f[3]), f"RFC 9180 vector {n}: the first ciphertext") }
+            assert(r.open(aad, ct)? == pt, f"RFC 9180 vector {n}: message {i} opened")
+            all.push(ct)
+        }
+        assert(hex.encode(sha3.sum(all.into_string())) == f[4], f"RFC 9180 vector {n}: the 257 ciphertexts")
+        assert(s.sequence() == 257 && r.sequence() == 257, f"RFC 9180 vector {n}: the sequence numbers")
+    }
+    return Ok
+}
+
+@test fn rfc9180_exports() -> Result[(), Error] {
+    for line in rfc9180_export {
+        let f = strings.split(line, " ")
+        let n = num(f[0])
+        let (s, r) = sides(vector(n))?
+        let want = raw(f[3])
+        assert(s.export(raw(f[1]), num(f[2]))? == want, f"RFC 9180 vector {n}: the sender's export")
+        assert(r.export(raw(f[1]), num(f[2]))? == want, f"RFC 9180 vector {n}: the recipient's export")
+    }
+    return Ok
+}
+
+let all_kems: [2]Kem = [Kem.X25519, Kem.P256]
+let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
+
+@test fn every_suite_seals_and_opens() -> Result[(), Error] {
+    for kem in all_kems {
+        for kdf in [Kdf.Sha256, Kdf.Sha512] {
+            for aead in all_aeads {
+                let suite = Suite{ kem: kem, kdf: kdf, aead: aead }
+                let (sk, pk) = generate(kem)?
+                let (enc, sealed) = seal(suite, pk, "info", "aad", "a message")?
+                assert(open(suite, enc, sk, "info", "aad", sealed)? == "a message", f"{kem.name()}: opened")
+                match open(suite, enc, sk, "info", "other aad", sealed) {
+                    Err(Open) => {}
+                    _ => panic("another aad is refused")
+                }
+                match open(suite, enc, sk, "other info", "aad", sealed) {
+                    Err(Open) => {}
+                    _ => panic("another info is refused")
+                }
+            }
+        }
+    }
+    return Ok
+}
+
+@test fn messages_open_in_order_only() -> Result[(), Error] {
+    let suite = Suite{ kem: Kem.X25519, kdf: Kdf.Sha256, aead: Aead.ChaCha20Poly1305 }
+    let (sk, pk) = generate(suite.kem)?
+    let (enc, s0) = sender(suite, pk, "", base())?
+    let mut s = s0
+    let first = s.seal("", "one")?
+    let second = s.seal("", "two")?
+    let mut r = recipient(suite, enc, sk, "", base())?
+    match r.open("", second) {
+        Err(Open) => {}
+        _ => panic("the second message is not the first")
+    }
+    assert(r.sequence() == 0, "a refused message leaves the sequence number")
+    assert(r.open("", first)? == "one" && r.open("", second)? == "two", "in order")
+    return Ok
+}
+
+@test fn the_modes_authenticate() -> Result[(), Error] {
+    let suite = Suite{ kem: Kem.P256, kdf: Kdf.Sha256, aead: Aead.Aes128Gcm }
+    let (sk_r, pk_r) = generate(suite.kem)?
+    let (sk_s, pk_s) = generate(suite.kem)?
+    let (_, other) = generate(suite.kem)?
+    let opts = Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: sk_s.copy(), sender_public: "" }
+    let (enc, s0) = sender(suite, pk_r, "", opts)?
+    let mut s = s0
+    let sealed = s.seal("", "from s")?
+    let mut r = recipient(suite, enc, sk_r, "", Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: "", sender_public: pk_s.copy() })?
+    assert(r.open("", sealed)? == "from s", "auth_psk")
+    let mut wrong = recipient(suite, enc, sk_r, "", Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: "", sender_public: other.copy() })?
+    match wrong.open("", sealed) {
+        Err(Open) => {}
+        _ => panic("another sender's key")
+    }
+    let mut no_psk = recipient(suite, enc, sk_r, "", Options{ psk: "", psk_id: "", sender_private: "", sender_public: pk_s.copy() })?
+    match no_psk.open("", sealed) {
+        Err(Open) => {}
+        _ => panic("no pre-shared key")
+    }
+    return Ok
+}
+
+@test fn what_is_wrong_is_refused() -> Result[(), Error] {
+    let suite = Suite{ kem: Kem.X25519, kdf: Kdf.Sha256, aead: Aead.Aes256Gcm }
+    let (sk, pk) = generate(suite.kem)?
+    match sender(suite, pk, "", Options{ psk: "key", psk_id: "", sender_private: "", sender_public: "" }) {
+        Err(PskInputs) => {}
+        _ => panic("a pre-shared key without its id")
+    }
+    match seal(suite, pk[0..31], "", "", "m") {
+        Err(KeyLength(_, want, got)) => assert(want == 32 && got == 31, "the lengths")
+        _ => panic("a short public key")
+    }
+    let zeros = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    match seal(suite, zeros, "", "", "m") {
+        Err(LowOrder) => {}
+        _ => panic("a public key of small order")
+    }
+    match open(suite, zeros, sk, "", "", "sealed message of some length") {
+        Err(LowOrder) => {}
+        _ => panic("an enc of small order")
+    }
+    let p = Suite{ kem: Kem.P256, kdf: Kdf.Sha256, aead: Aead.Aes128Gcm }
+    let (_, ppk) = generate(p.kem)?
+    let mut bad = strbuf()
+    bad.push(ppk[0..64])
+    bad.push_byte(ppk[64] ^ 1)
+    match seal(p, bad.into_string(), "", "", "m") {
+        Err(InvalidKey(_)) => {}
+        _ => panic("a point that is not on P-256")
+    }
+    match derive_key_pair(Kem.X25519, "short") {
+        Err(KeyLength(_, _, _)) => {}
+        _ => panic("ikm under 32 bytes")
+    }
+    let e = Suite{ kem: Kem.X25519, kdf: Kdf.Sha512, aead: Aead.ExportOnly }
+    let (enc, s0) = sender(e, pk, "", base())?
+    let mut s = s0
+    match s.seal("", "m") {
+        Err(NoAead) => {}
+        _ => panic("an export-only context seals nothing")
+    }
+    match s.export("", 255 * 64 + 1) {
+        Err(TooLong(_)) => {}
+        _ => panic("an export longer than the KDF gives")
+    }
+    let r = recipient(e, enc, sk, "", base())?
+    assert(s.export("ctx", 255 * 64)? == r.export("ctx", 255 * 64)?, "the longest export")
+    let (enc2, c0) = sender(suite, pk, "", base())?
+    let mut c = c0
+    c.seq = 0xFFFF_FFFF_FFFF_FFFE
+    let last = c.seal("", "m")?
+    match c.seal("", "m") {
+        Err(MessageLimit) => {}
+        _ => panic("a sequence number that would wrap")
+    }
+    let mut rc = recipient(suite, enc2, sk, "", base())?
+    rc.seq = 0xFFFF_FFFF_FFFF_FFFE
+    assert(rc.open("", last)? == "m", "the last message opens")
+    return Ok
+}
+
+// The recipient's side of DHKEM(X25519) takes the same time whatever
+// its private key holds (deox test -ct): X25519, then HKDF over
+// inputs of fixed lengths.
+@ct_test(32)
+fn recipient_takes_the_same_time_whatever_the_key(sk: string) -> Result[(), Error] {
+    let suite = Suite{ kem: Kem.X25519, kdf: Kdf.Sha256, aead: Aead.ChaCha20Poly1305 }
+    let enc = "\x09\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    discard recipient(suite, enc, sk, "info", base())?
+    return Ok
+}

@@ -1,0 +1,514 @@
+// HPKE, hybrid public key encryption (RFC 9180): a sender who knows a
+// recipient's public key seals messages that only the holder of its
+// private key opens, with no exchange before the first one.
+//
+//   let suite = hpke.Suite{ kem: hpke.Kem.X25519, kdf: hpke.Kdf.Sha256, aead: hpke.Aead.ChaCha20Poly1305 }
+//   let (sk, pk) = hpke.generate(suite.kem)?                  // the recipient's
+//   let (enc, sealed) = hpke.seal(suite, pk, "app v1", "", "hello")?
+//   let text = hpke.open(suite, enc, sk, "app v1", "", sealed)?
+//
+// The sender sends enc, the encapsulated key, with the first message.
+// `seal` and `open` are for one message; `sender` and `recipient` set
+// up a context that seals or opens a sequence of them in order, and
+// exports secrets bound to the exchange (`export`). The info string
+// binds the keys to the application, as hkdf's does: two applications
+// that use different ones never share a key.
+//
+// The suite names the three parts, as the RFC's registries number
+// them: a KEM, DHKEM(X25519, HKDF-SHA256) or DHKEM(P-256,
+// HKDF-SHA256); a KDF, HKDF-SHA256 or HKDF-SHA512; and an AEAD,
+// AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 or none, for a context
+// that only exports. A P-256 key goes through the system's libcrypto
+// (`ecdh`) and is `Unsupported` where there is none; X25519 is std's
+// own, in constant time.
+//
+// The modes of the RFC are chosen by `Options`: a pre-shared key with
+// its id (`psk`, `psk_id`) authenticates the sender as one who holds
+// it, and the sender's private key (`sender_private`, with
+// `sender_public` on the recipient's side) as the holder of that key
+// pair. With neither, the base mode, anyone may have sent the message.
+//
+// Keys are strings of their encoded bytes: 32 for X25519, a scalar of
+// 32 bytes and an uncompressed point of 65 for P-256. A context's
+// sequence number is its own; a message opened out of order fails.
+// Nothing here is wiped from memory.
+
+import "crypto/aead"
+import "crypto/aesgcm"
+import "crypto/chacha20poly1305"
+import "crypto/hkdf"
+import "crypto/sha256"
+import "crypto/sha512"
+import "crypto/x25519"
+
+/// A KEM of RFC 9180's registry.
+pub enum Kem {
+    /// DHKEM(P-256, HKDF-SHA256), 0x0010.
+    P256
+    /// DHKEM(X25519, HKDF-SHA256), 0x0020.
+    X25519
+}
+
+/// A KDF of RFC 9180's registry.
+pub enum Kdf {
+    /// HKDF-SHA256, 0x0001.
+    Sha256
+    /// HKDF-SHA512, 0x0003.
+    Sha512
+}
+
+/// An AEAD of RFC 9180's registry.
+pub enum Aead {
+    /// AES-128-GCM, 0x0001.
+    Aes128Gcm
+    /// AES-256-GCM, 0x0002.
+    Aes256Gcm
+    /// ChaCha20-Poly1305, 0x0003.
+    ChaCha20Poly1305
+    /// None: a context that exports secrets and seals nothing, 0xFFFF.
+    ExportOnly
+}
+
+/// A KEM, a KDF and an AEAD: what both sides agree on.
+pub struct Suite {
+    /// The key encapsulation: how the sender and the recipient come to
+    /// share a secret.
+    pub kem: Kem
+    /// The key derivation, from that secret to the context's keys.
+    pub kdf: Kdf
+    /// The cipher that seals the messages.
+    pub aead: Aead
+}
+
+/// The mode's inputs beyond the base mode's. Empty strings leave a
+/// part out: a pre-shared key and its id go together, and the sender's
+/// key pair authenticates it (`sender_private` for the sender,
+/// `sender_public` for the recipient).
+pub struct Options {
+    /// A key both sides hold beforehand, of 32 bytes or more of
+    /// entropy, or empty.
+    pub psk: string
+    /// The id of the pre-shared key, empty when there is none.
+    pub psk_id: string
+    /// The sender's private key, on the sender's side of the auth
+    /// modes, or empty.
+    pub sender_private: string
+    /// The sender's public key, on the recipient's side of the auth
+    /// modes, or empty.
+    pub sender_public: string
+}
+
+/// Why a key could not be made or used, or a message sealed or opened.
+pub enum Error {
+    /// A key or an encapsulated key does not have the KEM's length;
+    /// `want` is its length.
+    KeyLength(what: string, want: size, got: size)
+    /// The key is not one of the KEM's: a point not on the curve, or a
+    /// scalar out of range.
+    InvalidKey(detail: string)
+    /// The Diffie-Hellman result is all zeros, as it is for a public
+    /// key of small order.
+    LowOrder
+    /// A pre-shared key without its id, or an id without its key.
+    PskInputs
+    /// Too many messages under one context: its sequence number would
+    /// wrap.
+    MessageLimit
+    /// An export or a derived key longer than the KDF gives.
+    TooLong(asked: size)
+    /// The message is not authentic, or is not the next one of the
+    /// context: no plaintext is returned.
+    Open
+    /// A context of an `ExportOnly` suite seals and opens nothing.
+    NoAead
+    /// The KEM needs the system's libcrypto, which this build has not.
+    Unsupported(kem: string)
+    /// The sealing failed in the AEAD.
+    Seal(detail: string)
+    /// No key in the 256 candidates of DeriveKeyPair: it does not
+    /// happen but with a broken KDF.
+    DeriveKeyPair
+}
+
+/// The error as one line.
+pub fn (e: Error) message() -> string {
+    return match e {
+        KeyLength(what, want, got) => f"{what} is {got} bytes, where the KEM's is {want}"
+        InvalidKey(detail)         => f"not a key of the KEM: {detail}"
+        LowOrder                   => "the Diffie-Hellman result is zero: a public key of small order"
+        PskInputs                  => "a pre-shared key and its id are given together or not at all"
+        MessageLimit               => "the context has sealed or opened as many messages as it may"
+        TooLong(asked)             => f"{asked} bytes is longer than the KDF can derive"
+        Open                       => "the message is not authentic, or not the context's next"
+        NoAead                     => "an ExportOnly context seals and opens nothing"
+        Unsupported(kem)           => f"{kem} needs the system's libcrypto, which this build has not"
+        Seal(detail)               => f"sealing failed: {detail}"
+        DeriveKeyPair              => "DeriveKeyPair found no key"
+    }
+}
+
+/// The KEM's identifier in the registry.
+pub fn (k: Kem) id() -> u16 {
+    return match k {
+        P256   => 0x0010
+        X25519 => 0x0020
+    }
+}
+
+/// The KEM's name: "DHKEM(X25519, HKDF-SHA256)".
+pub fn (k: Kem) name() -> string {
+    return match k {
+        P256   => "DHKEM(P-256, HKDF-SHA256)"
+        X25519 => "DHKEM(X25519, HKDF-SHA256)"
+    }
+}
+
+/// The length of an encapsulated key and of a public key: Nenc, Npk.
+pub fn (k: Kem) public_size() -> size {
+    return match k {
+        P256   => 65
+        X25519 => 32
+    }
+}
+
+/// The length of a private key: Nsk.
+pub fn (k: Kem) private_size() -> size {
+    return 32
+}
+
+/// The KDF's identifier in the registry.
+pub fn (k: Kdf) id() -> u16 {
+    return match k {
+        Sha256 => 0x0001
+        Sha512 => 0x0003
+    }
+}
+
+/// The AEAD's identifier in the registry.
+pub fn (a: Aead) id() -> u16 {
+    return match a {
+        Aes128Gcm        => 0x0001
+        Aes256Gcm        => 0x0002
+        ChaCha20Poly1305 => 0x0003
+        ExportOnly       => 0xFFFF
+    }
+}
+
+// Nh, the KDF's digest; Nk and Nn, the AEAD's key and nonce.
+fn (k: Kdf) nh() -> size {
+    return match k {
+        Sha256 => 32
+        Sha512 => 64
+    }
+}
+
+fn (a: Aead) nk() -> size {
+    return match a {
+        Aes128Gcm        => 16
+        Aes256Gcm        => 32
+        ChaCha20Poly1305 => 32
+        ExportOnly       => 0
+    }
+}
+
+let nn: size = 12
+
+// I2OSP(v, 2) and I2OSP(v, 1).
+fn two(v: size) -> string {
+    let mut sb = strbuf()
+    sb.push_byte(u8.truncate(v >> 8))
+    sb.push_byte(u8.truncate(v))
+    return sb.into_string()
+}
+
+fn one(v: size) -> string {
+    let mut sb = strbuf()
+    sb.push_byte(v as u8)
+    return sb.into_string()
+}
+
+// --- Labeled HKDF (RFC 9180, 4) -------------------------------------
+
+// The suite_id of a KEM, "KEM" || I2OSP(kem_id, 2), or of the whole
+// suite, "HPKE" || the three ids.
+fn kem_suite(k: Kem) -> string {
+    return "KEM" + two(k.id() as size)
+}
+
+fn hpke_suite(s: Suite) -> string {
+    return "HPKE" + two(s.kem.id() as size) + two(s.kdf.id() as size) + two(s.aead.id() as size)
+}
+
+fn extract(k: Kdf, salt: string, ikm: string) -> string {
+    return match k {
+        Sha256 => hkdf.extract(sha256.hash, salt, ikm)
+        Sha512 => hkdf.extract(sha512.hash, salt, ikm)
+    }
+}
+
+fn expand(k: Kdf, prk: string, info: string, n: size) -> Result[string, Error] {
+    let r = match k {
+        Sha256 => hkdf.expand(sha256.hash, prk, info, n)
+        Sha512 => hkdf.expand(sha512.hash, prk, info, n)
+    }
+    return Ok(r or return Err(TooLong(asked: n)))
+}
+
+fn labeled_extract(k: Kdf, suite: string, salt: string, label: string, ikm: string) -> string {
+    return extract(k, salt, "HPKE-v1" + suite + label + ikm)
+}
+
+fn labeled_expand(k: Kdf, suite: string, prk: string, label: string, info: string, n: size) -> Result[string, Error] {
+    if n > 0xFFFF { return Err(TooLong(asked: n)) }
+    return expand(k, prk, two(n) + "HPKE-v1" + suite + label + info, n)
+}
+
+// --- DHKEM (RFC 9180, 4.1) -------------------------------------------
+
+// Both DHKEMs here extract and expand with HKDF-SHA256, and their
+// shared secret is 32 bytes.
+let kem_kdf: Kdf = Kdf.Sha256
+let n_secret: size = 32
+
+fn check_length(what: string, s: string, want: size) -> Result[(), Error] {
+    if s.len() != want { return Err(KeyLength(what: what.copy(), want: want, got: s.len())) }
+    return Ok
+}
+
+/// The key pair of 32 bytes or more of input keying material
+/// (DeriveKeyPair): the same ikm gives the same pair. A key from
+/// `generate` is drawn so; this is for keys derived from a secret the
+/// caller holds, and for tests.
+pub fn derive_key_pair(kem: Kem, ikm: string) -> Result[(string, string), Error] {
+    if ikm.len() < 32 { return Err(KeyLength(what: "the input keying material", want: 32, got: ikm.len())) }
+    let suite = kem_suite(kem)
+    let prk = labeled_extract(kem_kdf, suite, "", "dkp_prk", ikm)
+    match kem {
+        X25519 => {
+            let sk = labeled_expand(kem_kdf, suite, prk, "sk", "", 32)?
+            return Ok((sk.copy(), public_of(kem, sk)?))
+        }
+        P256 => {
+            for counter in 0..256 {
+                let sk = labeled_expand(kem_kdf, suite, prk, "candidate", one(counter as size), 32)?
+                // The bitmask of P-256 is 0xff: the candidate is whole.
+                if below_order(sk) {
+                    return Ok((sk.copy(), public_of(kem, sk)?))
+                }
+            }
+            return Err(DeriveKeyPair)
+        }
+    }
+}
+
+// The order of P-256, big-endian.
+let p256_order = "\xff\xff\xff\xff\x00\x00\x00\x00\xff\xff\xff\xff\xff\xff\xff\xff\xbc\xe6\xfa\xad\xa7\x17\x9e\x84\xf3\xb9\xca\xc2\xfc\x63\x25\x51"
+
+// Whether the scalar, 32 bytes big-endian, is neither zero nor at or
+// above the order. Every byte is read whatever it holds; that a
+// candidate is rejected is the one thing the RFC lets be known.
+fn below_order(sk: string) -> bool {
+    let mut lt: u32 = 0
+    let mut gt: u32 = 0
+    let mut nonzero: u32 = 0
+    for i in 0..32 as size {
+        let a = sk[i] as u32
+        let b = p256_order[i] as u32
+        let undecided = 1 ^ (lt | gt)
+        lt = lt | (undecided & ((u32.wrapping_sub(a, b) >> 31) & 1))
+        gt = gt | (undecided & ((u32.wrapping_sub(b, a) >> 31) & 1))
+        nonzero = nonzero | a
+    }
+    return lt == 1 && nonzero != 0
+}
+
+/// The public key of a private key of the KEM.
+pub fn public_of(kem: Kem, sk: string) -> Result[string, Error] {
+    check_length("the private key", sk, kem.private_size())?
+    return match kem {
+        X25519 => Ok(x25519.public_key(sk) or return Err(InvalidKey(detail: "an X25519 key is 32 bytes")))
+        P256   => p256_public(sk)
+    }
+}
+
+// DH(sk, pk) of the KEM.
+fn dh(kem: Kem, sk: string, pk: string) -> Result[string, Error] {
+    check_length("the public key", pk, kem.public_size())?
+    return match kem {
+        X25519 => {
+            match x25519.shared(sk, pk) {
+                Ok(s) => Ok(s)
+                Err(e) => match e {
+                    LowOrder => Err(LowOrder)
+                    _        => Err(InvalidKey(detail: e.message()))
+                }
+            }
+        }
+        P256 => p256_dh(sk, pk)
+    }
+}
+
+fn extract_and_expand(kem: Kem, dh: string, kem_context: string) -> Result[string, Error] {
+    let suite = kem_suite(kem)
+    let prk = labeled_extract(kem_kdf, suite, "", "eae_prk", dh)
+    return labeled_expand(kem_kdf, suite, prk, "shared_secret", kem_context, n_secret)
+}
+
+// Encap and AuthEncap from the ephemeral key pair (sk_e, pk_e): the
+// shared secret and enc. sk_s is empty for Encap.
+fn encap(kem: Kem, pk_r: string, sk_e: string, pk_e: string, sk_s: string) -> Result[(string, string), Error] {
+    let mut d = dh(kem, sk_e, pk_r)?
+    let mut context = pk_e + pk_r
+    if sk_s.len() > 0 {
+        d = d + dh(kem, sk_s, pk_r)?
+        context = context + public_of(kem, sk_s)?
+    }
+    return Ok((extract_and_expand(kem, d, context)?, pk_e.copy()))
+}
+
+// Decap and AuthDecap: the shared secret. pk_s is empty for Decap.
+fn decap(kem: Kem, enc: string, sk_r: string, pk_s: string) -> Result[string, Error] {
+    check_length("the encapsulated key", enc, kem.public_size())?
+    let mut d = dh(kem, sk_r, enc)?
+    let mut context = enc + public_of(kem, sk_r)?
+    if pk_s.len() > 0 {
+        d = d + dh(kem, sk_r, pk_s)?
+        context = context + pk_s
+    }
+    return extract_and_expand(kem, d, context)
+}
+
+// --- The key schedule (RFC 9180, 5.1) ---------------------------------
+
+/// A context: the keys of one exchange, on the sender's side or the
+/// recipient's, and the sequence number of its next message.
+pub struct Context {
+    suite: Suite
+    key: string
+    base_nonce: string
+    seq: u64
+    exporter: string
+}
+
+// The mode: 0 base, 1 psk, 2 auth, 3 auth_psk.
+fn mode(psk: bool, auth: bool) -> size {
+    return (if psk { 1 } else { 0 }) + (if auth { 2 } else { 0 })
+}
+
+fn key_schedule(s: Suite, m: size, shared: string, info: string, psk: string, psk_id: string) -> Result[Context, Error] {
+    if (psk.len() == 0) != (psk_id.len() == 0) { return Err(PskInputs) }
+    let suite = hpke_suite(s)
+    let psk_id_hash = labeled_extract(s.kdf, suite, "", "psk_id_hash", psk_id)
+    let info_hash = labeled_extract(s.kdf, suite, "", "info_hash", info)
+    let context = one(m) + psk_id_hash + info_hash
+    let secret = labeled_extract(s.kdf, suite, shared, "secret", psk)
+    let mut key = ""
+    let mut base_nonce = ""
+    if s.aead != Aead.ExportOnly {
+        key = labeled_expand(s.kdf, suite, secret, "key", context, s.aead.nk())?
+        base_nonce = labeled_expand(s.kdf, suite, secret, "base_nonce", context, nn)?
+    }
+    let exporter = labeled_expand(s.kdf, suite, secret, "exp", context, s.kdf.nh())?
+    return Ok(Context{ suite: s, key: key, base_nonce: base_nonce, seq: 0, exporter: exporter })
+}
+
+// The sender's side from an ephemeral key pair: enc and the context.
+fn sender_with(s: Suite, pk_r: string, info: string, opts: Options, sk_e: string, pk_e: string) -> Result[(string, Context), Error] {
+    check_length("the recipient's public key", pk_r, s.kem.public_size())?
+    let auth = opts.sender_private.len() > 0
+    if auth { check_length("the sender's private key", opts.sender_private, s.kem.private_size())? }
+    let (shared, enc) = encap(s.kem, pk_r, sk_e, pk_e, opts.sender_private)?
+    let c = key_schedule(s, mode(opts.psk.len() > 0, auth), shared, info, opts.psk, opts.psk_id)?
+    return Ok((enc, c))
+}
+
+/// The recipient's side of an exchange: the context that opens what
+/// the sender of enc seals, under the recipient's private key sk_r,
+/// in the mode `opts` names.
+pub fn recipient(s: Suite, enc: string, sk_r: string, info: string, opts: Options) -> Result[Context, Error] {
+    check_length("the recipient's private key", sk_r, s.kem.private_size())?
+    let auth = opts.sender_public.len() > 0
+    if auth { check_length("the sender's public key", opts.sender_public, s.kem.public_size())? }
+    let shared = decap(s.kem, enc, sk_r, opts.sender_public)?
+    return key_schedule(s, mode(opts.psk.len() > 0, auth), shared, info, opts.psk, opts.psk_id)
+}
+
+/// The base mode's options: no pre-shared key, no sender's key.
+pub fn base() -> Options {
+    return Options{ psk: "", psk_id: "", sender_private: "", sender_public: "" }
+}
+
+/// One message opened, under the recipient's private key: the base
+/// mode's single shot.
+pub fn open(s: Suite, enc: string, sk_r: string, info: string, aad: string, sealed: string) -> Result[string, Error] {
+    let mut c = recipient(s, enc, sk_r, info, base())?
+    return c.open(aad, sealed)
+}
+
+// --- Encryption and export (RFC 9180, 5.2 and 5.3) --------------------
+
+// base_nonce XOR I2OSP(seq, Nn).
+fn (c: Context) nonce() -> string {
+    let mut sb = strbuf()
+    for i in 0..nn {
+        let shift = 8 * (nn - 1 - i)
+        let b: u8 = if shift < 64 { u8.truncate(c.seq >> (shift as u64)) } else { 0 }
+        sb.push_byte(c.base_nonce[i] ^ b)
+    }
+    return sb.into_string()
+}
+
+fn (c: mut Context) next() -> Result[(), Error] {
+    if c.seq == 0xFFFF_FFFF_FFFF_FFFF { return Err(MessageLimit) }
+    c.seq += 1
+    return Ok
+}
+
+/// The next message sealed with aad, which is authenticated and not
+/// encrypted. The recipient opens messages in the order they were
+/// sealed.
+pub fn (c: mut Context) seal(aad: string, plaintext: string) -> Result[string, Error] {
+    if c.suite.aead == Aead.ExportOnly { return Err(NoAead) }
+    if c.seq == 0xFFFF_FFFF_FFFF_FFFF { return Err(MessageLimit) }
+    let n = c.nonce()
+    let r = match c.suite.aead {
+        Aes128Gcm        => aesgcm.seal(c.key, n, plaintext, aad)
+        Aes256Gcm        => aesgcm.seal(c.key, n, plaintext, aad)
+        ChaCha20Poly1305 => chacha20poly1305.seal(c.key, n, plaintext, aad)
+        ExportOnly       => return Err(NoAead)
+    }
+    let out = r or return Err(Seal(detail: "the AEAD refused the message"))
+    c.next()?
+    return Ok(out)
+}
+
+/// The next message opened, with the aad it was sealed with. A
+/// message that is not authentic, or not the next, is `Open`, and the
+/// sequence number does not move.
+pub fn (c: mut Context) open(aad: string, sealed: string) -> Result[string, Error] {
+    if c.suite.aead == Aead.ExportOnly { return Err(NoAead) }
+    if c.seq == 0xFFFF_FFFF_FFFF_FFFF { return Err(MessageLimit) }
+    let n = c.nonce()
+    let r: Result[string, aead.Error] = match c.suite.aead {
+        Aes128Gcm        => aesgcm.open(c.key, n, sealed, aad)
+        Aes256Gcm        => aesgcm.open(c.key, n, sealed, aad)
+        ChaCha20Poly1305 => chacha20poly1305.open(c.key, n, sealed, aad)
+        ExportOnly       => return Err(NoAead)
+    }
+    let out = r or return Err(Open)
+    c.next()?
+    return Ok(out)
+}
+
+/// A secret of n bytes bound to the exchange and to exporter_context:
+/// both sides export the same. At most 255 digests of the KDF.
+pub fn (c: Context) export(exporter_context: string, n: size) -> Result[string, Error] {
+    if n > 255 * c.suite.kdf.nh() { return Err(TooLong(asked: n)) }
+    return labeled_expand(c.suite.kdf, hpke_suite(c.suite), c.exporter, "sec", exporter_context, n)
+}
+
+/// The context's sequence number: how many messages it has sealed or
+/// opened.
+pub fn (c: Context) sequence() -> u64 {
+    return c.seq
+}

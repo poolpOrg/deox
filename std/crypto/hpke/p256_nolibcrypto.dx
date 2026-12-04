@@ -1,0 +1,11 @@
+// Without a libcrypto, P-256 is Unsupported.
+
+@build(os == "none" || os == "wasi")
+
+fn p256_public(sk: string) -> Result[string, Error] {
+    return Err(Unsupported(kem: Kem.P256.name()))
+}
+
+fn p256_dh(sk: string, pk: string) -> Result[string, Error] {
+    return Err(Unsupported(kem: Kem.P256.name()))
+}

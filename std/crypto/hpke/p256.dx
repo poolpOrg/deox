@@ -1,0 +1,21 @@
+// DHKEM(P-256) through ecdh, the system's libcrypto.
+
+@build(os != "none" && os != "wasi")
+import "crypto/ecdh"
+
+fn p256_key(sk: string) -> Result[ecdh.PrivateKey, Error] {
+    return Ok(ecdh.private_from_scalar(ecdh.Curve.P256, sk) or return Err(InvalidKey(detail: "a P-256 scalar is neither zero nor at or above the order")))
+}
+
+fn p256_public(sk: string) -> Result[string, Error] {
+    let k = p256_key(sk)?
+    return Ok(k.public_key() or return Err(InvalidKey(detail: "the library made no point of the scalar")))
+}
+
+// The x coordinate of sk times pk; a point that is not on the curve,
+// or is not uncompressed, is refused.
+fn p256_dh(sk: string, pk: string) -> Result[string, Error] {
+    if pk[0] != 0x04 { return Err(InvalidKey(detail: "a P-256 public key is an uncompressed point, 0x04 then x and y")) }
+    let k = p256_key(sk)?
+    return Ok(k.shared(pk) or return Err(InvalidKey(detail: "the point is not on P-256")))
+}
