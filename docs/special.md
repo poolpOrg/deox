@@ -1,6 +1,6 @@
 # Special functions, distributions and statistics: a design sketch
 
-Status: being built. Steps 1 to 4 of "How it would be built" are
+Status: built. Steps 1 to 5 of "How it would be built" are
 done: `std/math/special` has the functions of the table below, each
 measured against mpmath, with its largest error in the table under
 "Accuracy", and `std/stats` has the ten distributions, measured
@@ -533,6 +533,13 @@ Each step stands alone, with its own test, and is one pull request:
    backends and with -O.
 5. **The site.** The physics and data sections of for-you.html and
    personas.html.
+
+   *Done.* for-you.html's physicist and data scientist have a line
+   each on the special functions' worst errors, the distributions and
+   the statistics, and the data scientist one on std/frame's
+   aggregates; personas.html's physics section has claims for all
+   three, and its fintech section's note on dataframes names the new
+   aggregates.
 
 ## Open questions
 
