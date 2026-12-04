@@ -54,6 +54,7 @@ type Gen struct {
 	cbEarly     map[string]bool            // trampolines declared ahead of static data
 	halfABI     bool                       // a 16-bit float crosses into C by value (halfabi.go)
 	packedFns   map[*ast.FuncDecl]bool     // llKeepsInC's answers
+	cpuInlined  map[*types.Func]bool       // what @cpu functions inline (placement.go)
 	gpuModules  map[*types.Func]*gpuModule // each kernel's SPIR-V, or why there is none (kernel.go)
 	groupThunks map[string]bool            // the gpu.cpu() group thunks written (kernel.go)
 	plainThunks map[*fnInst]string         // closure code of named functions used as values
