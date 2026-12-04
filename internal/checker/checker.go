@@ -1505,12 +1505,12 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	case *ast.ConstType:
 		// Only a constant parameter takes it; checkTypeArg says so of
 		// any other.
-		v, ok := intConst(t.Lit)
-		if !ok || v < 0 {
+		v, ok := bigConst(t.Lit)
+		if !ok || v.Sign() < 0 {
 			c.errorf(t.At, "the constant %s is not a size", t.Lit)
 			return types.Typ[types.Invalid]
 		}
-		return &types.ConstValue{Val: v}
+		return types.NewConst(v)
 	case *ast.BoundParam:
 		c.errorf(t.At, "%s: ... names the element of a type in an alternative of a fields[...] bound or in an arm of a match type, List[%s: Codec], and nowhere else", t.Name, t.Name)
 		return types.Typ[types.Invalid]
@@ -1717,15 +1717,24 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		return
 	}
 	if tp.IsConst() {
-		if _, ok := arg.(*types.ConstValue); !ok {
+		cv, ok := arg.(*types.ConstValue)
+		if !ok {
 			if _, ok := arg.(*types.TypeParam); !ok {
 				c.errorf(pos, "%s is a constant parameter of type %s; pass an integer constant", tp.Name, tp.Bounds[0])
+			}
+			return
+		}
+		// Any value of its type, a u64's whole range among them.
+		if b, ok := types.Underlying(tp.Bounds[0]).(*types.Basic); ok && b.IsInteger() {
+			lo, hi := intRange(b)
+			if n := cv.Int(); n.Cmp(lo) < 0 || n.Cmp(hi) > 0 {
+				c.errorf(pos, "%s is a constant parameter of type %s, which does not hold %s%s", tp.Name, tp.Bounds[0], n, widerHint(n, b))
 			}
 		}
 		return
 	}
 	if cv, ok := arg.(*types.ConstValue); ok {
-		c.errorf(pos, "%s is a type parameter, and %d is a constant; pass a type", tp.Name, cv.Val)
+		c.errorf(pos, "%s is a type parameter, and %s is a constant; pass a type", tp.Name, cv)
 		return
 	}
 	if c.deferBounds {

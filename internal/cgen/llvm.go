@@ -2592,7 +2592,8 @@ func (l *llGen) ident(x *ast.Ident) llVal {
 	case *types.TypeName:
 		// A constant parameter used as a value.
 		if n, t, ok := constParam(o, l.fn.inst.binds); ok {
-			return llVal{t: t, v: strconv.FormatInt(n, 10)}
+			// A decimal of any width: LLVM reads it into the type's bits.
+			return llVal{t: t, v: n.String()}
 		}
 		l.errorf("%s: the llvm backend does not support %s here yet", x.At, x.Name)
 	default:
