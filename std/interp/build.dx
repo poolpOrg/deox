@@ -1,0 +1,278 @@
+// The interpolants' coefficients: SciPy's linear PPoly, CubicSpline and
+// PchipInterpolator, by way of CubicHermiteSpline for the cubics.
+
+import "math"
+
+/// How a cubic spline ends.
+pub enum Bc {
+    /// The third derivative continuous across the second and the
+    /// second-last points: the default, as SciPy's.
+    NotAKnot
+    /// The second derivative 0 at both ends.
+    Natural
+    /// The first derivative given at the start and at the end; 0 and 0
+    /// is SciPy's "clamped".
+    Clamped(d0: f64, dn: f64)
+}
+
+fn checked(xs: []f64, ys: []f64) -> Result[(), Error] {
+    if xs.len() != ys.len() { return Err(Error.Lengths(xs.len(), ys.len())) }
+    if xs.len() < 2 { return Err(Error.TooFew(xs.len())) }
+    for i in 0..xs.len() {
+        if math.is_nan(xs[i]) || math.is_inf(xs[i]) || math.is_nan(ys[i]) || math.is_inf(ys[i]) {
+            return Err(Error.NotFinite(i))
+        }
+        if i > 0 && !(xs[i] - xs[i - 1] > 0.0) { return Err(Error.Unsorted(i)) }
+    }
+    return Ok(())
+}
+
+fn copy_of(x: []f64) -> List[f64] {
+    let mut l = List[f64].with_capacity(x.len())
+    for v in x { l.push(v) }
+    return l
+}
+
+/// The broken line through the points, each piece y[i] + slope (x -
+/// x[i]), extended past the ends.
+pub fn linear(xs: []f64, ys: []f64) -> Result[Piecewise, Error] {
+    checked(xs, ys)?
+    let n = xs.len()
+    let mut c = List[f64].with_capacity(2 * (n - 1))
+    for i in 0..(n - 1) {
+        c.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]))
+        c.push(ys[i])
+    }
+    return Ok(Piecewise{ x: copy_of(xs), c: c, k: 1 })
+}
+
+// SciPy's CubicHermiteSpline: the cubic on each piece through its ends
+// with slopes d.
+fn hermite(xs: []f64, ys: []f64, d: []f64) -> Piecewise {
+    let n = xs.len()
+    let mut c = List[f64].with_capacity(4 * (n - 1))
+    for i in 0..(n - 1) {
+        let dx = xs[i + 1] - xs[i]
+        let slope = (ys[i + 1] - ys[i]) / dx
+        let t = (d[i] + d[i + 1] - 2.0 * slope) / dx
+        c.push(t / dx)
+        c.push((slope - d[i]) / dx - t)
+        c.push(d[i])
+        c.push(ys[i])
+    }
+    return Piecewise{ x: copy_of(xs), c: c, k: 3 }
+}
+
+/// The monotone cubic of SciPy's PchipInterpolator: each slope the
+/// weighted harmonic mean of the secants around it, 0 where they
+/// change sign or one is 0, and SciPy's one-sided slopes at the ends,
+/// so that monotone data give a monotone curve with no overshoot.
+pub fn pchip(xs: []f64, ys: []f64) -> Result[Piecewise, Error] {
+    checked(xs, ys)?
+    let n = xs.len()
+    let mut hk = List[f64].with_capacity(n - 1)
+    let mut mk = List[f64].with_capacity(n - 1)
+    for i in 0..(n - 1) {
+        hk.push(xs[i + 1] - xs[i])
+        mk.push((ys[i + 1] - ys[i]) / hk[i])
+    }
+    let mut dk = List[f64].filled(n, 0.0)
+    if n == 2 {
+        dk[0] = mk[0]
+        dk[1] = mk[0]
+        return Ok(hermite(xs, ys, dk[..]))
+    }
+    for i in 1..(n - 1) {
+        let m0 = mk[i - 1]
+        let m1 = mk[i]
+        if npsign(m1) != npsign(m0) || m1 == 0.0 || m0 == 0.0 {
+            dk[i] = 0.0
+        } else {
+            let w1 = 2.0 * hk[i] + hk[i - 1]
+            let w2 = hk[i] + 2.0 * hk[i - 1]
+            let whmean = (w1 / m0 + w2 / m1) / (w1 + w2)
+            dk[i] = 1.0 / whmean
+        }
+    }
+    dk[0] = edge(hk[0], hk[1], mk[0], mk[1])
+    dk[n - 1] = edge(hk[n - 2], hk[n - 3], mk[n - 2], mk[n - 3])
+    return Ok(hermite(xs, ys, dk[..]))
+}
+
+fn npsign(x: f64) -> f64 {
+    if x > 0.0 { return 1.0 }
+    if x < 0.0 { return -1.0 }
+    return x
+}
+
+// SciPy's PchipInterpolator._edge_case: the one-sided three-point
+// slope, 0 where its sign is not the first secant's, and three times
+// the secant where the secants change sign and it is steeper than that.
+fn edge(h0: f64, h1: f64, m0: f64, m1: f64) -> f64 {
+    let d = ((2.0 * h0 + h1) * m0 - h0 * m1) / (h0 + h1)
+    if npsign(d) != npsign(m0) { return 0.0 }
+    if npsign(m0) != npsign(m1) && math.abs(d) > 3.0 * math.abs(m0) { return 3.0 * m0 }
+    return d
+}
+
+/// The cubic spline through the points, with continuous first and
+/// second derivatives, its ends by bc, as SciPy's CubicSpline: its
+/// slopes from a tridiagonal system solved as LAPACK's dgtsv does, with
+/// partial pivoting, and for three points with not-a-knot ends, the
+/// one parabola through them.
+pub fn cubic(xs: []f64, ys: []f64, bc: Bc = Bc.NotAKnot) -> Result[Piecewise, Error] {
+    checked(xs, ys)?
+    let n = xs.len()
+    let mut dx = List[f64].with_capacity(n - 1)
+    let mut slope = List[f64].with_capacity(n - 1)
+    for i in 0..(n - 1) {
+        dx.push(xs[i + 1] - xs[i])
+        slope.push((ys[i + 1] - ys[i]) / dx[i])
+    }
+    // (order, value) of each end, as SciPy's validated bc; order 0 is
+    // not-a-knot.
+    let mut start = (0, 0.0)
+    let mut end = (0, 0.0)
+    match bc {
+        Bc.NotAKnot      => { }
+        Bc.Natural       => {
+            start = (2, 0.0)
+            end = (2, 0.0)
+        }
+        Bc.Clamped(a, b) => {
+            start = (1, a)
+            end = (1, b)
+        }
+    }
+    if n == 2 {
+        if start.0 == 0 { start = (1, slope[0]) }
+        if end.0 == 0 { end = (1, slope[0]) }
+    }
+    let mut s = List[f64].filled(n, 0.0)
+    if n == 3 && start.0 == 0 && end.0 == 0 {
+        // The parabola: three equations, by an LU with partial
+        // pivoting as LAPACK's dgesv.
+        let mut a = [1.0, 1.0, 0.0, dx[1], 2.0 * (dx[0] + dx[1]), dx[0], 0.0, 1.0, 1.0]
+        let mut b = [2.0 * slope[0], 3.0 * (dx[0] * slope[1] + dx[1] * slope[0]), 2.0 * slope[1]]
+        gesv3(&a, &b)
+        for i in 0..(3 as size) { s[i] = b[i] }
+        return Ok(hermite(xs, ys, s[..]))
+    }
+    // The tridiagonal system: du above the diagonal d, dl below.
+    let mut d = List[f64].filled(n, 0.0)
+    let mut du = List[f64].filled(n - 1, 0.0)
+    let mut dl = List[f64].filled(n - 1, 0.0)
+    for i in 1..(n - 1) {
+        d[i] = 2.0 * (dx[i - 1] + dx[i])
+        du[i] = dx[i - 1]
+        dl[i - 1] = dx[i]
+        s[i] = 3.0 * (dx[i] * slope[i - 1] + dx[i - 1] * slope[i])
+    }
+    if start.0 == 0 {
+        let dd = xs[2] - xs[0]
+        d[0] = dx[1]
+        du[0] = dd
+        s[0] = ((dx[0] + 2.0 * dd) * dx[1] * slope[0] + dx[0] * dx[0] * slope[1]) / dd
+    } else if start.0 == 1 {
+        d[0] = 1.0
+        du[0] = 0.0
+        s[0] = start.1
+    } else {
+        d[0] = 2.0 * dx[0]
+        du[0] = dx[0]
+        s[0] = -0.5 * start.1 * dx[0] * dx[0] + 3.0 * (ys[1] - ys[0])
+    }
+    if end.0 == 0 {
+        let dd = xs[n - 1] - xs[n - 3]
+        d[n - 1] = dx[n - 3]
+        dl[n - 2] = dd
+        s[n - 1] = (dx[n - 2] * dx[n - 2] * slope[n - 3] + (2.0 * dd + dx[n - 2]) * dx[n - 3] * slope[n - 2]) / dd
+    } else if end.0 == 1 {
+        d[n - 1] = 1.0
+        dl[n - 2] = 0.0
+        s[n - 1] = end.1
+    } else {
+        d[n - 1] = 2.0 * dx[n - 2]
+        dl[n - 2] = dx[n - 2]
+        s[n - 1] = 0.5 * end.1 * dx[n - 2] * dx[n - 2] + 3.0 * (ys[n - 1] - ys[n - 2])
+    }
+    gtsv(&dl, &d, &du, &s)
+    return Ok(hermite(xs, ys, s[..]))
+}
+
+// LAPACK's dgtsv for one right-hand side: Gaussian elimination with
+// partial pivoting on the tridiagonal (dl, d, du), b becoming the
+// solution. The system has full rank here, its diagonal dominant.
+fn gtsv(dl: mut List[f64], d: mut List[f64], du: mut List[f64], b: mut List[f64]) {
+    let n = d.len()
+    let mut du2 = List[f64].filled(n, 0.0)
+    for i in 0..(n - 1) {
+        if math.abs(d[i]) >= math.abs(dl[i]) {
+            // No interchange.
+            let fact = dl[i] / d[i]
+            d[i + 1] = d[i + 1] - fact * du[i]
+            b[i + 1] = b[i + 1] - fact * b[i]
+            dl[i] = 0.0
+        } else {
+            // Rows i and i + 1 interchanged.
+            let fact = d[i] / dl[i]
+            d[i] = dl[i]
+            let temp = d[i + 1]
+            d[i + 1] = du[i] - fact * temp
+            if i + 1 < n - 1 {
+                dl[i] = du[i + 1]
+                du[i + 1] = -fact * dl[i]
+            }
+            du[i] = temp
+            let tb = b[i]
+            b[i] = b[i + 1]
+            b[i + 1] = tb - fact * b[i + 1]
+        }
+        du2[i] = 0.0
+    }
+    // Back substitution with U.
+    b[n - 1] = b[n - 1] / d[n - 1]
+    if n > 1 { b[n - 2] = (b[n - 2] - du[n - 2] * b[n - 1]) / d[n - 2] }
+    let mut i = n - 2
+    while i > 0 {
+        i -= 1
+        b[i] = (b[i] - du[i] * b[i + 1] - dl[i] * b[i + 2]) / d[i]
+    }
+}
+
+// LAPACK's dgesv on a 3 × 3 row-major a: dgetrf's partial pivoting,
+// the column scaled by the pivot's reciprocal, then dgetrs.
+fn gesv3(a: mut [9]f64, b: mut [3]f64) {
+    for k in 0..(2 as size) {
+        let mut p = k
+        for i in (k + 1)..(3 as size) {
+            if math.abs(a[i * 3 + k]) > math.abs(a[p * 3 + k]) { p = i }
+        }
+        if p != k {
+            for j in 0..(3 as size) {
+                let t = a[k * 3 + j]
+                a[k * 3 + j] = a[p * 3 + j]
+                a[p * 3 + j] = t
+            }
+            let t = b[k]
+            b[k] = b[p]
+            b[p] = t
+        }
+        let r = 1.0 / a[k * 3 + k]
+        for i in (k + 1)..(3 as size) { a[i * 3 + k] = a[i * 3 + k] * r }
+        for i in (k + 1)..(3 as size) {
+            for j in (k + 1)..(3 as size) { a[i * 3 + j] = a[i * 3 + j] - a[i * 3 + k] * a[k * 3 + j] }
+        }
+    }
+    // dtrsm's column order: L forward, then U backward, each b[k]
+    // finished and then taken from the rows it reaches.
+    for k in 0..(3 as size) {
+        for i in (k + 1)..(3 as size) { b[i] = b[i] - b[k] * a[i * 3 + k] }
+    }
+    let mut k: size = 3
+    while k > 0 {
+        k -= 1
+        b[k] = b[k] / a[k * 3 + k]
+        for i in 0..k { b[i] = b[i] - b[k] * a[i * 3 + k] }
+    }
+}
