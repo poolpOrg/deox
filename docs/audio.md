@@ -106,9 +106,9 @@ shape:
 
 - **The state is moved in.** `audio.output[R: Render + shareable](cfg,
   r: own R) -> Result[Stream[R], Error]` takes the state as its owner
-  and gives it to the audio thread, as `spawn` gives a task what it
-  captures (SPEC §6.3). The callback borrows it, `mut`, for each
-  buffer: a borrow moves no count, so `@realtime` keeps. `stop` waits
+  and gives it to the audio thread, as a task group gives a task what
+  its closure captures (SPEC §6.3). The callback borrows it, `mut`,
+  for each buffer: a borrow moves no count, so `@realtime` keeps. `stop` waits
   for the device to stop and hands the state back, with whatever the
   callback left in it.
 - **The interface carries the effect.** `interface Render {

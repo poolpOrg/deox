@@ -1,0 +1,337 @@
+// The mixed radix transform: Stockham's passes over split real and
+// imaginary parts, for b lines at once.
+//
+// A Core of n transforms b sequences of n interleaved in memory, the
+// element j of line q at j·b + q, which is a Stockham transform that
+// starts at the stride b. Its buffer w holds four regions of n·b: the
+// real parts of the two buffers the passes go between, at 0 and n·b,
+// then their imaginary parts at 2·n·b and 3·n·b. Each pass computes,
+// for each position p and each of the s sequences q, one butterfly,
+// and the s sequences are contiguous: simd_f64.dx and simd_f32.dx
+// compute four or eight of them at once in Simd lanes, with the same
+// operations in the same order as the functions here, so a vector
+// pass gives the scalar pass's bits.
+
+// A forward transform of n by Stockham's passes, unscaled: n's radices
+// and the twiddles e^(−2πi·k/n) for k < n, their real and imaginary
+// parts apart. vector is false only for the tests that hold the vector
+// passes to these.
+struct Core[T: float] {
+    n: size
+    rs: List[size]
+    twr: List[T]
+    twi: List[T]
+    vector: bool
+}
+
+fn core[T: float](n: size) -> Core[T] {
+    let mut twr = List[T].with_capacity(n)
+    let mut twi = List[T].with_capacity(n)
+    for k in 0..n {
+        let w = root(k as u64, n as u64)
+        twr.push(w.re as T)
+        twi.push(w.im as T)
+    }
+    return Core[T]{ n: n, rs: radices(n), twr: twr, twi: twi, vector: true }
+}
+
+// The geometry of one pass: x's real parts at xo and y's at yo, the
+// imaginary parts im after each, the stride s, and m = l/r.
+struct Pass {
+    xo: size
+    yo: size
+    im: size
+    s: size
+    m: size
+}
+
+// The forward transform, unscaled, of the b lines of n at the start of
+// w, which is 4·n·b long at least.
+fn run_core[T: float](c: Core[T], w: mut []T, b: size) {
+    let nb = c.n * b
+    let mut l = c.n
+    let mut s = b
+    let mut at: size = 0
+    let mut other = nb
+    for r in c.rs {
+        let g = Pass{ xo: at, yo: other, im: 2 * nb, s: s, m: l / r }
+        match type T {
+            f64 => if c.vector { pass_f64(c, &w, g, r, l) } else { pass(c, &w, g, r, l) }
+            f32 => if c.vector { pass_f32(c, &w, g, r, l) } else { pass(c, &w, g, r, l) }
+            _   => pass(c, &w, g, r, l)
+        }
+        let t = at
+        at = other
+        other = t
+        l /= r
+        s *= r
+    }
+    if at != 0 {
+        for i in 0..nb {
+            w[i] = w[at + i]
+            w[2 * nb + i] = w[2 * nb + at + i]
+        }
+    }
+}
+
+// One pass of radix r over a transform of length l, scalar: for each
+// p < l/r and each sequence q < s, the r-point transform of the inputs
+// at q + s·(p + t·m) for t < r, each output u times e^(−2πi·p·u/l),
+// written at q + s·(r·p + u). A twiddle of l is the table's at
+// k·(n/l).
+fn pass[T: float](c: Core[T], w: mut []T, g: Pass, r: size, l: size) {
+    for p in 0..g.m {
+        for q in 0..g.s { butterfly(c, &w, g, r, l, p, q) }
+    }
+}
+
+// The butterfly at p and q, for any radix: what a vector pass does for
+// the sequences past the last full vector.
+fn butterfly[T: float](c: Core[T], w: mut []T, g: Pass, r: size, l: size, p: size, q: size) {
+    let step = c.n / l
+    if r == 2 {
+        bf2(&w, g, p, q, c.twr[p * step], c.twi[p * step])
+    } else if r == 4 {
+        bf4(&w, g, p, q, c.twr[p * step], c.twi[p * step], c.twr[2 * p * step], c.twi[2 * p * step], c.twr[3 * p * step], c.twi[3 * p * step])
+    } else if r == 3 {
+        bf3(&w, g, p, q, c.twr[c.n / 3], c.twi[c.n / 3], c.twr[p * step], c.twi[p * step], c.twr[2 * p * step], c.twi[2 * p * step])
+    } else if r == 5 {
+        let t = Twiddles5[T]{
+            c1: c.twr[c.n / 5],       s1: -c.twi[c.n / 5],      c2: c.twr[2 * c.n / 5],   s2: -c.twi[2 * c.n / 5],
+            w1r: c.twr[p * step],     w1i: c.twi[p * step],     w2r: c.twr[2 * p * step], w2i: c.twi[2 * p * step],
+            w3r: c.twr[3 * p * step], w3i: c.twi[3 * p * step], w4r: c.twr[4 * p * step], w4i: c.twi[4 * p * step],
+        }
+        bf5(&w, g, p, q, t)
+    } else {
+        bfr(c, &w, g, r, l, p, q)
+    }
+}
+
+fn bf2[T: float](w: mut []T, g: Pass, p: size, q: size, wr: T, wi: T) {
+    let s = g.s
+    let i0 = g.xo + q + s * p
+    let i1 = i0 + s * g.m
+    let o = g.yo + q + s * 2 * p
+    let a0r = w[i0]
+    let a0i = w[g.im + i0]
+    let a1r = w[i1]
+    let a1i = w[g.im + i1]
+    w[o] = a0r + a1r
+    w[g.im + o] = a0i + a1i
+    let dr = a0r - a1r
+    let di = a0i - a1i
+    if p == 0 {
+        w[o + s] = dr
+        w[g.im + o + s] = di
+    } else {
+        w[o + s] = dr * wr - di * wi
+        w[g.im + o + s] = dr * wi + di * wr
+    }
+}
+
+fn bf4[T: float](w: mut []T, g: Pass, p: size, q: size, w1r: T, w1i: T, w2r: T, w2i: T, w3r: T, w3i: T) {
+    let s = g.s
+    let i0 = g.xo + q + s * p
+    let i1 = i0 + s * g.m
+    let i2 = i1 + s * g.m
+    let i3 = i2 + s * g.m
+    let a0r = w[i0]
+    let a0i = w[g.im + i0]
+    let a1r = w[i1]
+    let a1i = w[g.im + i1]
+    let a2r = w[i2]
+    let a2i = w[g.im + i2]
+    let a3r = w[i3]
+    let a3i = w[g.im + i3]
+    let t0r = a0r + a2r
+    let t0i = a0i + a2i
+    let t1r = a0r - a2r
+    let t1i = a0i - a2i
+    let t2r = a1r + a3r
+    let t2i = a1i + a3i
+    // (a1 − a3)·(−i)
+    let t3r = a1i - a3i
+    let t3i = -(a1r - a3r)
+    let o = g.yo + q + s * 4 * p
+    w[o] = t0r + t2r
+    w[g.im + o] = t0i + t2i
+    let y1r = t1r + t3r
+    let y1i = t1i + t3i
+    let y2r = t0r - t2r
+    let y2i = t0i - t2i
+    let y3r = t1r - t3r
+    let y3i = t1i - t3i
+    if p == 0 {
+        w[o + s] = y1r
+        w[g.im + o + s] = y1i
+        w[o + 2 * s] = y2r
+        w[g.im + o + 2 * s] = y2i
+        w[o + 3 * s] = y3r
+        w[g.im + o + 3 * s] = y3i
+    } else {
+        w[o + s] = y1r * w1r - y1i * w1i
+        w[g.im + o + s] = y1r * w1i + y1i * w1r
+        w[o + 2 * s] = y2r * w2r - y2i * w2i
+        w[g.im + o + 2 * s] = y2r * w2i + y2i * w2r
+        w[o + 3 * s] = y3r * w3r - y3i * w3i
+        w[g.im + o + 3 * s] = y3r * w3i + y3i * w3r
+    }
+}
+
+// ω = e^(−2πi/3) = half + i·b.
+fn bf3[T: float](w: mut []T, g: Pass, p: size, q: size, half: T, b: T, w1r: T, w1i: T, w2r: T, w2i: T) {
+    let s = g.s
+    let i0 = g.xo + q + s * p
+    let i1 = i0 + s * g.m
+    let i2 = i1 + s * g.m
+    let a0r = w[i0]
+    let a0i = w[g.im + i0]
+    let a1r = w[i1]
+    let a1i = w[g.im + i1]
+    let a2r = w[i2]
+    let a2i = w[g.im + i2]
+    let tr = a1r + a2r
+    let ti = a1i + a2i
+    let midr = a0r + half * tr
+    let midi = a0i + half * ti
+    // i·b·(a1 − a2)
+    let ddr = a1r - a2r
+    let ddi = a1i - a2i
+    let dr = -b * ddi
+    let di = b * ddr
+    let o = g.yo + q + s * 3 * p
+    w[o] = a0r + tr
+    w[g.im + o] = a0i + ti
+    let y1r = midr + dr
+    let y1i = midi + di
+    let y2r = midr - dr
+    let y2i = midi - di
+    if p == 0 {
+        w[o + s] = y1r
+        w[g.im + o + s] = y1i
+        w[o + 2 * s] = y2r
+        w[g.im + o + 2 * s] = y2i
+    } else {
+        w[o + s] = y1r * w1r - y1i * w1i
+        w[g.im + o + s] = y1r * w1i + y1i * w1r
+        w[o + 2 * s] = y2r * w2r - y2i * w2i
+        w[g.im + o + 2 * s] = y2r * w2i + y2i * w2r
+    }
+}
+
+// The constants of a radix 5 butterfly, ω = e^(−2πi/5) = c1 − i·s1 and
+// ω² = c2 − i·s2, and the twiddles of its outputs 1 to 4.
+struct Twiddles5[T: float] {
+    c1: T
+    s1: T
+    c2: T
+    s2: T
+    w1r: T
+    w1i: T
+    w2r: T
+    w2i: T
+    w3r: T
+    w3i: T
+    w4r: T
+    w4i: T
+}
+
+fn bf5[T: float](w: mut []T, g: Pass, p: size, q: size, k: Twiddles5[T]) {
+    let s = g.s
+    let i0 = g.xo + q + s * p
+    let i1 = i0 + s * g.m
+    let i2 = i1 + s * g.m
+    let i3 = i2 + s * g.m
+    let i4 = i3 + s * g.m
+    let a0r = w[i0]
+    let a0i = w[g.im + i0]
+    let a1r = w[i1]
+    let a1i = w[g.im + i1]
+    let a2r = w[i2]
+    let a2i = w[g.im + i2]
+    let a3r = w[i3]
+    let a3i = w[g.im + i3]
+    let a4r = w[i4]
+    let a4i = w[g.im + i4]
+    let t1r = a1r + a4r
+    let t1i = a1i + a4i
+    let t2r = a2r + a3r
+    let t2i = a2i + a3i
+    let t3r = a1r - a4r
+    let t3i = a1i - a4i
+    let t4r = a2r - a3r
+    let t4i = a2i - a3i
+    let m1r = a0r + (k.c1 * t1r + k.c2 * t2r)
+    let m1i = a0i + (k.c1 * t1i + k.c2 * t2i)
+    let m2r = a0r + (k.c2 * t1r + k.c1 * t2r)
+    let m2i = a0i + (k.c2 * t1i + k.c1 * t2i)
+    // (s1·t3 + s2·t4)·(−i) and (s2·t3 − s1·t4)·(−i)
+    let n1r = k.s1 * t3i + k.s2 * t4i
+    let n1i = -(k.s1 * t3r + k.s2 * t4r)
+    let n2r = k.s2 * t3i - k.s1 * t4i
+    let n2i = -(k.s2 * t3r - k.s1 * t4r)
+    let o = g.yo + q + s * 5 * p
+    w[o] = a0r + (t1r + t2r)
+    w[g.im + o] = a0i + (t1i + t2i)
+    let y1r = m1r + n1r
+    let y1i = m1i + n1i
+    let y2r = m2r + n2r
+    let y2i = m2i + n2i
+    let y3r = m2r - n2r
+    let y3i = m2i - n2i
+    let y4r = m1r - n1r
+    let y4i = m1i - n1i
+    if p == 0 {
+        w[o + s] = y1r
+        w[g.im + o + s] = y1i
+        w[o + 2 * s] = y2r
+        w[g.im + o + 2 * s] = y2i
+        w[o + 3 * s] = y3r
+        w[g.im + o + 3 * s] = y3i
+        w[o + 4 * s] = y4r
+        w[g.im + o + 4 * s] = y4i
+    } else {
+        w[o + s] = y1r * k.w1r - y1i * k.w1i
+        w[g.im + o + s] = y1r * k.w1i + y1i * k.w1r
+        w[o + 2 * s] = y2r * k.w2r - y2i * k.w2i
+        w[g.im + o + 2 * s] = y2r * k.w2i + y2i * k.w2r
+        w[o + 3 * s] = y3r * k.w3r - y3i * k.w3i
+        w[g.im + o + 3 * s] = y3r * k.w3i + y3i * k.w3r
+        w[o + 4 * s] = y4r * k.w4r - y4i * k.w4i
+        w[g.im + o + 4 * s] = y4r * k.w4i + y4i * k.w4r
+    }
+}
+
+// Any other radix: the r-point transform by its definition, with
+// ω^j = e^(−2πi·j/r) from the table.
+fn bfr[T: float](c: Core[T], w: mut []T, g: Pass, r: size, l: size, p: size, q: size) {
+    let s = g.s
+    let step = c.n / l
+    let rstep = c.n / r
+    let x0 = g.xo + q + s * p
+    let o = g.yo + q + s * r * p
+    for u in 0..r {
+        let mut accr = w[x0]
+        let mut acci = w[g.im + x0]
+        let mut e: size = 0
+        for t in 1..r {
+            e += u
+            if e >= r { e -= r }
+            let xr = w[x0 + s * t * g.m]
+            let xi = w[g.im + x0 + s * t * g.m]
+            let tr = c.twr[e * rstep]
+            let ti = c.twi[e * rstep]
+            accr = accr + (xr * tr - xi * ti)
+            acci = acci + (xr * ti + xi * tr)
+        }
+        if p == 0 || u == 0 {
+            w[o + s * u] = accr
+            w[g.im + o + s * u] = acci
+        } else {
+            let tr = c.twr[p * u * step]
+            let ti = c.twi[p * u * step]
+            w[o + s * u] = accr * tr - acci * ti
+            w[g.im + o + s * u] = accr * ti + acci * tr
+        }
+    }
+}

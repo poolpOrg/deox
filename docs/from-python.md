@@ -56,7 +56,7 @@ the test suite compiles.
 | `"d" in name` | `strings.contains(name, "d")` |
 | `name[0:2]` | `name[0..2]` |
 | `open(path).read()` | `os.read_file("/etc/hostname")` |
-| `with open(path) as f:` | `with f = os.open("/etc/hostname")? {` |
+| `with open(path) as f:` | `let f = os.open("/etc/hostname")?` |
 | `json.loads(text)` | `json.parse("{\"n\": 1}")?` |
 | `assert square(4) == 16, "square"` | `assert(square(4) == 16, "square")` |
 | `sys.argv` | `os.args()` |

@@ -42,7 +42,7 @@ fn (e: CountError) format() -> string {
 
 fn count_words(path: string) -> Result[size, CountError] {
     let f = os.open(path)?
-    defer f.close()
+    onexit f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
     let mut n: size = 0
@@ -91,10 +91,11 @@ $ ./wordcount examples/*.dx
   empty-`Option` checks stay on in every build. Anything unchecked lives
   in an `unsafe` block, which grep can find.
 - **No collector.** Values have one owner and are destroyed when their
-  scope ends; `defer` and `errdefer` run on the way out. Counted handles
+  scope ends; `onexit` and `onerror` run on the way out. Counted handles
   cover what outlives a scope, and arenas free a whole tree at once.
-- **Go's concurrency.** `spawn`, channels and `select` over cheap
-  stackful tasks on a pool of threads. The compiler refuses to send a
+- **Go's concurrency.** Channels and `select` over cheap stackful
+  tasks on a pool of threads, each task started in a task scope that
+  joins it or a task group that owns it. The compiler refuses to send a
   value to another task unless it can prove the value is safe to share.
 - **Errors are values.** `Result` and `Option`, `?` to pass an error
   up, `or` for a default, `wrap` for context. Ignoring a `Result` is a
@@ -167,7 +168,7 @@ builds and runs. A few to start with:
 | [`chip8.dx`](examples/chip8.dx) | a CHIP-8 emulator |
 | [`mk.dx`](examples/mk.dx) | a parallel task runner that skips what has not changed |
 | [`sum.dx`](examples/sum.dx) | SHA-256 or BLAKE3 over a tree of files, by a pool of tasks |
-| [`errors.dx`](examples/errors.dx) | a tour of `?`, `or`, `wrap`, `defer` and `errdefer` |
+| [`errors.dx`](examples/errors.dx) | a tour of `?`, `or`, `wrap`, `onexit` and `onerror` |
 | [`orbit.dx`](examples/orbit.dx) | a satellite's orbit and a throw, every quantity with its SI unit checked at compile time |
 
 ## Standard library
@@ -196,12 +197,14 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   ECDSA, ECDH and X.509 use the system's libcrypto.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
   and bzip2 to decompress; tar and zip.
-- **Numbers:** `math`, `math/bigint`, `math/decimal` for money,
-  `math/rational`, `math/complex`, `math/random`, `tensor`, n-dimensional arrays of numbers,
+- **Numbers:** `math`, `math/bigint`, `math/bigfloat`, floats of any
+  precision, `math/decimal` for money, `math/special`, `math/rational`, `math/complex`, `math/random`, `tensor`, n-dimensional arrays of numbers,
+  `linalg`, `linalg/sparse`, `ode` and `fft`, held to NumPy's and SciPy's results,
   `units/si`, the SI units that numbers carry and the compiler checks
   (`units.name` says one), and `literal`, the shapes a type takes a literal in.
 - **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
-  SPIR-V module run over them (docs/gpu.md).
+  SPIR-V module run over them (docs/gpu.md), and `tensor/device`, tensors
+  on it that the gradient tape trains (docs/tensors.md).
 
 A program links OpenSSL, libcrypto or the Vulkan loader only if it
 imports a package that needs them.

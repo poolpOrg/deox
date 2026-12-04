@@ -787,9 +787,8 @@ fn (p: mut Printer) stmt(s: Stmt) -> string {
             head + p.opt_expr(x.cond) + " " + p.opt_block(x.body)
         }
         LoopStmt(x)     => p.loop_head(x.attrs, x.label) + "loop " + p.opt_block(x.body)
-        DeferStmt(x)    => (if x.on_err { "errdefer " } else { "defer " }) + p.opt_stmt(x.stmt)
+        ExitStmt(x)     => (if x.on_err { "onerror " } else { "onexit " }) + p.opt_stmt(x.stmt)
         DiscardStmt(x)  => "discard " + p.opt_expr(x.x)
-        SpawnStmt(x)    => "spawn " + p.opt_expr(x.call)
         WithStmt(x)     => {
             let mut bs = List[string]()
             for b in x.bindings { bs.push(b.name + " = " + p.opt_expr(b.value)) }
@@ -885,26 +884,29 @@ fn (p: mut Printer) select_stmt(s: SelectStmt) -> string {
     p.last_line = s.at.line
     for c in s.cases {
         let head = if c.default {
-            "default:"
+            "_"
         } else if let Some(snd) = c.send {
-            "case " + p.opt_expr(snd.chan_) + " <- " + p.opt_expr(snd.value) + ":"
+            p.opt_expr(snd.chan_) + " <- " + p.opt_expr(snd.value)
         } else if c.bind != None {
-            "case " + p.opt_pattern(c.bind) + " := <-" + p.opt_expr(c.recv) + ":"
+            p.opt_pattern(c.bind) + " = <-" + p.opt_expr(c.recv)
         } else {
-            "case <-" + p.opt_expr(c.recv) + ":"
+            "<-" + p.opt_expr(c.recv)
         }
         p.begin(c.at.line)
         let mut done = false
-        if c.body.len() == 1 && c.body[0].lines().first == c.at.line {
+        if c.body.len() == 0 {
+            p.line(head + p.mk_body + " => {}", c.end.line)
+            done = true
+        } else if c.body.len() == 1 && c.body[0].lines().first == c.at.line {
             let st = c.body[0].copy()
             let ci = p.ci
             let last = p.last_line
             let text = p.fit_stmt(st)
             if strings.contains(text, "\n") {
-                p.line(head + " " + text, st.lines().last)
+                p.line(head + " => " + text, st.lines().last)
                 done = true
-            } else if p.pad_len() + p.width(head + " " + text) <= max_width {
-                p.line(head + p.mk_body + " " + text, st.lines().last)
+            } else if p.pad_len() + p.width(head + " => " + text) <= max_width {
+                p.line(head + p.mk_body + " => " + text, st.lines().last)
                 done = true
             } else {
                 p.ci = ci
@@ -912,10 +914,12 @@ fn (p: mut Printer) select_stmt(s: SelectStmt) -> string {
             }
         }
         if done { continue }
-        p.line(head, c.at.line)
+        p.line(head + " => {", c.at.line)
         p.indent += 1
         for st in c.body { p.stmt_item(st) }
         p.indent -= 1
+        let end = if c.end.line == 0 && c.body.len() > 0 { c.body[c.body.len() - 1].lines().last } else { c.end.line }
+        p.line("}", end)
     }
     p.flush_comments_before(s.lines().last)
     p.indent -= 1
@@ -1051,7 +1055,17 @@ fn (p: mut Printer) expr(e: Expr) -> string {
             }
         }
         IndexExpr(x)    => p.opt_expr(x.x) + "[" + p.expr_list(x.index) + "]"
-        SelectorExpr(x) => p.opt_expr(x.x) + "." + x.sel
+        SelectorExpr(x) => {
+            // A break before the dot is kept, the dot indented once.
+            if x.at.line > opt_end(x.x) {
+                p.indent += 1
+                let pad = p.pad()
+                p.indent -= 1
+                p.opt_expr(x.x) + "\n" + pad + "." + x.sel
+            } else {
+                p.opt_expr(x.x) + "." + x.sel
+            }
+        }
         StructLit(x)    => {
             let t = p.opt_expr(x.type)
             t + p.struct_fields(x)

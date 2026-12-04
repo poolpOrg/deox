@@ -433,9 +433,10 @@ func TestContextualKeywords(t *testing.T) {
 	if !d.ResultBorrow || d.ResultMut {
 		t.Fatalf("-> borrow f64: %s", ast.Sprint(d))
 	}
-	// In a select, `default:` is the default case; elsewhere default is a name.
-	d = parseOK(t, "fn f() {\n    let default = 1\n    select {\n        case <-c: default\n        default: g(default)\n    }\n}").Decls[0].(*ast.FuncDecl)
-	sel := d.Body.Stmts[1].(*ast.SelectStmt)
+	// A select's `_ =>` arm is taken when nothing is ready; case and
+	// default are names.
+	d = parseOK(t, "fn f() {\n    let default = 1\n    let case = 2\n    select {\n        <-c => g(case)\n        _ => g(default)\n    }\n}").Decls[0].(*ast.FuncDecl)
+	sel := d.Body.Stmts[2].(*ast.SelectStmt)
 	if len(sel.Cases) != 2 || !sel.Cases[1].Default || len(sel.Cases[0].Body) != 1 {
 		t.Fatalf("select: %s", ast.Sprint(sel))
 	}

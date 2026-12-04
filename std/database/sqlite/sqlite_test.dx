@@ -8,6 +8,7 @@ import "os"
 import "database/sql"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 fn outcome[T](r: Result[T, sql.Error]) -> string {
@@ -301,7 +302,9 @@ fn tick_until(stop: own sync.AtomicInt, ticks: own chan int) {
     let slow = "with recursive c(x) as (select 1 union all select x + 1 from c where x < 2000000000) select count(*) from c"
     let stop = sync.atomic(0)
     let ticks = chan int(1)
-    spawn tick_until(stop.copy(), ticks.copy())
+    let g = task.group()
+    let (s, t) = (stop.copy(), ticks.copy())
+    g.start(fn() { tick_until(s.copy(), t.copy()) })
     let ctx = context.with_timeout(context.background(), time.milliseconds(300))
     let started = time.now()
     let mut rows = db.query_ctx(ctx, slow, [])?

@@ -177,17 +177,19 @@ func TestWeb(t *testing.T) {
 		text := `import "io"
 import "os"
 import "strings"
+import "task"
 import "time"
 import "web"
 
 fn main() -> Result[(), io.Error] {
     let c = chan int()
+    let g = task.group()
     for i in 0..3 {
         let tx = c.copy()
-        spawn fn() {
+        g.start(fn() {
             time.sleep(time.milliseconds(20 * (3 - i)))
             tx <- i
-        }
+        })
     }
     let mut order = 0
     for _ in 0..3 { order = order * 10 + (<-c or 9) }
@@ -255,21 +257,23 @@ fn main() -> Result[(), io.Error] {
 		defer srv.Close()
 		src := filepath.Join(dir, "parks.dx")
 		text := `import "os"
+import "task"
 import "web"
 
 fn main() {
     let args = os.args()
     let base = args.get(1) or ""
     let c = chan string()
+    let g = task.group()
     for name in ["/a", "/b"] {
         let url = base + name
         let tx = c.copy()
-        spawn fn() {
+        g.start(fn() {
             match web.get(url) {
                 Ok(r)  => tx <- f"{r.status} {r.body}"
                 Err(e) => tx <- f"{e}"
             }
-        }
+        })
     }
     for _ in 0..2 { print(<-c or "closed") }
 }
@@ -347,16 +351,18 @@ export function note(x) { console.log("note " + x); }
 	// ticks meanwhile. Where the page has JSPI it prints the same.
 	t.Run("nojspi", func(t *testing.T) {
 		src := filepath.Join(dir, "sleeps.dx")
-		text := `import "time"
+		text := `import "task"
+import "time"
 
 fn main() {
     let c = chan int()
+    let g = task.group()
     for i in 0..3 {
         let tx = c.copy()
-        spawn fn() {
+        g.start(fn() {
             time.sleep(time.milliseconds(20 * (3 - i)))
             tx <- i
-        }
+        })
     }
     let mut order = 0
     for _ in 0..3 { order = order * 10 + (<-c or 9) }
@@ -603,6 +609,7 @@ live 0 of 4
 		}
 		src := filepath.Join(pkg, "app_wasi.dx")
 		text := `import "js"
+import "task"
 import "time"
 
 extern "js" fn gate() -> js.Promise[string]
@@ -624,13 +631,14 @@ fn num(r: Result[f64, js.Error]) -> string {
 fn main() {
     let done = chan int()
     let tx = done.copy()
+    let tasks = task.group()
     unsafe {
         let g = gate()
-        spawn fn() {
+        tasks.start(fn() {
             print("the other task runs")
             unsafe { open("opened by the other task") }
             tx <- 1
-        }
+        })
         print(text(g.wait()))
         let _ = <-done
         print(num(refuse(5.0).wait()))
