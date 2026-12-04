@@ -34,8 +34,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>symbolic.md</b></nav>
 <main>
 <h1 id="symbolic-maths-a-design-sketch"><a href="#symbolic-maths-a-design-sketch">Symbolic maths: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is this page; the others are not started. It is written to find
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done: this page, and std/math/sym's expressions. It is written to find
 out how small a symbolic core can be and still be useful to a
 mathematician at the REPL or in a notebook. Its pieces are expressions
 over exact numbers, a canonical form, differentiation, substitution,
@@ -97,7 +97,8 @@ assumptions, rule bases, and pattern matching.</p>
 #554's polynomials. No compiler change is foreseen.</p>
 <h3 id="the-expression-type"><a href="#the-expression-type">The expression type</a></h3>
 <pre class="code">pub struct Expr {
-    n: ref Node       // shared and immutable; copying is a count increment
+    h: u64            // the tree's hash, compared first by ==
+    node: Node
 }
 
 enum Node {
@@ -106,12 +107,14 @@ enum Node {
     Const(Constant)                // pi, e, i
     Add(List[Expr])                // two or more terms, canonical order
     Mul(List[Expr])                // two or more factors, canonical order
-    Pow(Expr, Expr)                // base, exponent
-    Fn(Func, Expr)                 // an elementary function applied
+    Pow(List[Expr])                // [base, exponent]
+    Fn(Func, List[Expr])           // an elementary function and [argument]
 }</pre>
-<p>An expression is a counted handle to an immutable node (SPEC §2.3), so
-subexpressions are shared, a copy is cheap, and a tree is a value as a
-<code>Rational</code> is. <code>Func</code> is <code>exp</code>, <code>log</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>asin</code>,
+<p>An expression is a value, as a <code>Rational</code> is, whose tree recurses
+only through lists, the recursive value types of SPEC §11.7. Once
+#608 puts a recursive field in a counted buffer (its step 9), a copy
+is a count increment and subexpressions are shared. Until then a copy
+copies the tree; step 2's <em>Done</em> paragraph records the cost. <code>Func</code> is <code>exp</code>, <code>log</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>asin</code>,
 <code>acos</code>, <code>atan</code>, <code>sinh</code>, <code>cosh</code>, <code>tanh</code>, and their inverses; <code>sqrt(x)</code>
 is <code>Pow(x, 1/2)</code>, as in SymPy. <code>Constant</code> is <code>pi</code>, <code>e</code>, to which
 <code>exp(1)</code> evaluates as SymPy's <code>E</code> does, and <code>i</code>, the imaginary unit,
@@ -295,7 +298,8 @@ prints its version, in a scratchpad venv.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Expressions.</strong> std/math/sym with <code>Expr</code>, the canonical form, the
+<li>
+<p><strong>Expressions.</strong> std/math/sym with <code>Expr</code>, the canonical form, the
 constructors and operators, <code>from_literal</code>, <code>parse</code>, <code>format</code> and
 <code>latex</code>. Test: <code>scripts/sym_vectors.py</code> builds expressions from a
 grammar with SymPy's automatic evaluation and writes the input text
@@ -303,7 +307,89 @@ and SymPy's <code>str</code> and <code>latex</code> of each. The test parses the
 with <code>sym.parse</code>, and holds the canonical form to <code>parse</code> of
 SymPy's <code>str</code>, which is order-blind. It also holds <code>parse(format(e))
 == e</code> over all of them, and <code>latex</code> to SymPy's on the cases where
-the term order agrees.</li>
+the term order agrees.</p>
+<p><em>Done.</em> std/math/sym holds <code>Expr</code> and these:</p>
+<ul>
+<li>the constructors <code>symbol</code>, <code>symbols</code>, <code>number</code>, <code>integer</code>, <code>pi</code>,
+<code>e</code>, <code>i</code>, <code>pow</code>, <code>sqrt</code>, <code>apply</code> and one function per <code>Func</code>;</li>
+<li>the operators, with <code>checked_div</code>, and <code>zero</code>, <code>one</code> and
+<code>from_literal</code>, so <code>Expr</code> is a field to the bound;</li>
+<li><code>parse</code>, <code>format</code>, <code>latex</code> and <code>hash</code>.</li>
+</ul>
+<p><code>scripts/sym_vectors.py</code> draws 3,000 expressions from its grammar,
+and all 3,000 agree with SymPy 1.14.0 on every count:</p>
+<ul>
+<li>the canonical form of the input is that of SymPy's <code>str</code>;</li>
+<li><code>format</code> writes SymPy's <code>str</code> exactly, the term order included;</li>
+<li><code>latex</code> writes SymPy's <code>latex</code> exactly;</li>
+<li><code>format</code> reads back as the same expression.</li>
+</ul>
+<p>So the test holds all four on every case, not only where the term
+order agrees. sym_test.dx holds the rules the grammar keeps out
+(powers of rationals, i, logarithms of negatives, compositions of a
+function with its inverse) to SymPy's <code>str</code> of each.</p>
+<p>It differs from this page in these places:</p>
+<ul>
+<li>
+<p><strong>The tree recurses through lists,</strong> not a <code>ref Node</code>. That is
+#608's model, and nothing here changes when its step 9 lands.
+Until then a copy copies the tree. Measured with <code>deox test -bench</code>
+on x86-64 (bench_test.dx), on an expression of 890 nodes:</p>
+<ul>
+<li>copying it takes 36 µs;</li>
+<li>adding a symbol to it takes 0.36 ms, most of which is collecting
+and ordering its 100 terms again;</li>
+<li>building it takes 1.8 ms.</li>
+</ul>
+</li>
+<li><strong>Powers of one base are collected as SymPy collects them:</strong> when
+their exponents share a term. So <code>x*x**2</code> is <code>x**3</code>, <code>exp(x)*exp(2*x)</code>
+is <code>exp(3*x)</code>, and <code>x*x**y</code> stays. Powers of positive rationals
+to one exponent multiply: <code>2**x*3**x</code> is <code>6**x</code> and
+<code>sqrt(2)*sqrt(3)</code> is <code>sqrt(6)</code>. A positive coefficient leaves a
+product under a fractional power: <code>sqrt(2*x)</code> is
+<code>sqrt(2)*sqrt(x)</code>.</li>
+<li>
+<p><strong>More of SymPy's evaluation is in:</strong></p>
+<ul>
+<li><code>exp(c*log(x))</code> is <code>x**c</code>;</li>
+<li><code>log(exp(r))</code> is <code>r</code> for a rational <code>r</code>;</li>
+<li><code>log(1/n)</code> is <code>-log(n)</code>, and <code>log(-n)</code> is <code>log(n) + I*pi</code>;</li>
+<li>the inverse functions take their special values;</li>
+<li><code>sin(acos(x))</code> and the other compositions of a trigonometric
+function with an inverse take their algebraic forms.</li>
+</ul>
+</li>
+<li>
+<p><strong>Left out:</strong></p>
+<ul>
+<li><code>sin</code> and <code>cos</code> of <code>q*pi</code> for denominators other than 1, 2, 3,
+4 and 6, which SymPy writes with nested radicals;</li>
+<li>multiples of <code>pi</code> peeled out of a sum, <code>cos(x + pi)</code> being
+<code>-cos(x)</code>;</li>
+<li><code>i</code> inside a function, <code>cos(I*x)</code> being <code>cosh(x)</code>;</li>
+<li>a quotient by a Gaussian rational made real, <code>1/(2 + I)</code> being
+<code>(2 - I)/5</code>.</li>
+</ul>
+<p>Each stays as it is. <code>tan</code> at an odd multiple of <code>pi/2</code> and
+<code>log(0)</code>, SymPy's <code>zoo</code>, panic. A root of an integer has its
+perfect powers taken out by trial division up to 2^20, and what
+remains is taken as prime.</p>
+</li>
+<li>**The constants are written <code>pi</code>, <code>E</code> and <code>I</code>,** SymPy's names,
+and <code>symbol</code> refuses those names and the functions'.</li>
+<li>**<code>parse</code> reads a product as one product, as SymPy prints it.**
+So <code>x/(2*(x + y))</code> is x times 1/2 times 1/(x + y), which is the
+product SymPy prints that way, and <code>parse(format(e)) == e</code>
+holds. Written as code, the operators apply one at a time, as
+sympify's do, and <code>x/(2*(x + y))</code> divides by <code>2*x + 2*y</code>. The
+grammar writes <code>(a)*((b)**-1)</code> and <code>(-1)*(a)</code> for its quotients
+and negations, which read the same either way.</li>
+<li><strong>A number's hash comes from its limbs,</strong> not its text, because a
+literal's conversion runs in the compiler, whose evaluator does
+not compare <code>bigint.Int</code> yet.</li>
+</ul>
+</li>
 <li><strong>Calculus and substitution.</strong> <code>diff</code>, <code>subs</code>, <code>eval_exact</code>,
 <code>eval_f64</code>, <code>eval_c64</code>, <code>lambdify</code>, <code>series</code>, and <code>expand</code>,
 <code>factor</code>, <code>cancel</code>, <code>together</code>, <code>collect</code> and <code>simplify</code> through

@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>math/sym · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package sym</h1>
+<p><code>import &quot;math/sym&quot;</code></p>
+<p>Symbolic expressions (docs/symbolic.md): Expr, an exact expression
+in symbols, rationals, π, e and i, and the elementary functions,
+always in a canonical form.</p>
+<pre><code>let x = sym.symbol(&#34;x&#34;)
+let y = sym.symbol(&#34;y&#34;)
+let e = x**2 + 1/3*x - 2          // literals are exact rationals
+x + y == y + x                    // true: one canonical form
+x * x**2                          // x**3
+2*(x + y)                         // 2*x + 2*y
+sym.sin(sym.pi()/6)               // 1/2
+sym.sqrt(sym.integer(8))          // 2*sqrt(2)
+sym.parse(&#34;x**2 + 2*x*y&#34;)         // Ok(x**2 + 2*x*y)
+e.format()                        // x**2 + x/3 - 2
+e.latex()                         // x^{2} + \frac{x}{3} - 2</code></pre>
+<p>The canonical form is SymPy&#39;s automatic evaluation for the nodes
+here, and the tests hold it to SymPy&#39;s (scripts/sym_vectors.py): sums
+and products are flattened, their numbers combined, like terms
+collected by their rational coefficients and powers of one base by
+their exponents, a number distributed over a sum it multiplies, a
+rational power of a rational evaluated where it is exact and its
+perfect powers taken out otherwise, and the functions evaluated at
+their exact special values and by their parity. Every symbol is
+complex, so a rule applies only where it holds for every complex
+value: (x**2)**(1/2) and log(exp(x)) stay as they are.</p>
+<p>format writes SymPy&#39;s str, the syntax parse reads, and latex SymPy&#39;s
+latex: the terms of a sum in SymPy&#39;s order for its printing, and
+the factors of a product by SymPy&#39;s sort key. <code>==</code> compares
+canonical forms, so it is SymPy&#39;s structural equality: (x + 1)**2 is
+not x**2 + 2*x + 1.</p>
+<p>An Expr is a value. Its tree is held through lists, so until #608&#39;s
+counted buffers (SPEC §11.7) copying one copies its tree.</p>
+<p>The canonical form: every expression is built by make_add, make_mul,
+make_pow or make_fn, which apply SymPy&#39;s automatic evaluation.</p>
+<p>The two orders of SymPy that the canonical form and the text keep:
+the sort key, which orders the factors of a product, and the
+printing order of a sum&#39;s terms, by their monomials in lexicographic
+order and then by their numeric coefficients.</p>
+<p>Text: format writes SymPy&#39;s str, which parse reads back, and latex
+SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#symbol"><code>pub fn symbol(name: string) -&gt; Expr</code></a></li>
+<li><a href="#symbols"><code>pub fn symbols(names: string) -&gt; List[Expr]</code></a></li>
+<li><a href="#number"><code>pub fn number(r: rational.Rational) -&gt; Expr</code></a></li>
+<li><a href="#integer"><code>pub fn integer(n: int) -&gt; Expr</code></a></li>
+<li><a href="#pi"><code>pub fn pi() -&gt; Expr</code></a></li>
+<li><a href="#e"><code>pub fn e() -&gt; Expr</code></a></li>
+<li><a href="#i"><code>pub fn i() -&gt; Expr</code></a></li>
+<li><a href="#pow"><code>pub fn pow(base: Expr, exp: Expr) -&gt; Expr</code></a></li>
+<li><a href="#sqrt"><code>pub fn sqrt(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#apply"><code>pub fn apply(f: Func, x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#exp"><code>pub fn exp(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#log"><code>pub fn log(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#sin"><code>pub fn sin(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#cos"><code>pub fn cos(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#tan"><code>pub fn tan(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#asin"><code>pub fn asin(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#acos"><code>pub fn acos(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#atan"><code>pub fn atan(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#sinh"><code>pub fn sinh(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#cosh"><code>pub fn cosh(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#tanh"><code>pub fn tanh(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#asinh"><code>pub fn asinh(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#acosh"><code>pub fn acosh(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#atanh"><code>pub fn atanh(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Expr, Error]</code></a></li>
+<li><a href="#Constant"><code>pub enum Constant { ... }</code></a></li>
+<li><a href="#Func"><code>pub enum Func { ... }</code></a>
+<ul>
+<li><a href="#Func.name"><code>pub fn (f: Func) name() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Expr"><code>pub struct Expr { ... }</code></a>
+<ul>
+<li><a href="#Expr.zero"><code>pub fn Expr.zero() -&gt; Expr</code></a></li>
+<li><a href="#Expr.one"><code>pub fn Expr.one() -&gt; Expr</code></a></li>
+<li><a href="#Expr.from_literal"><code>pub fn Expr.from_literal(lit: literal.Rational) -&gt; Result[Expr, Error]</code></a></li>
+<li><a href="#Expr.add"><code>pub fn (a: Expr) add(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.sub"><code>pub fn (a: Expr) sub(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.mul"><code>pub fn (a: Expr) mul(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.neg"><code>pub fn (a: Expr) neg() -&gt; Expr</code></a></li>
+<li><a href="#Expr.checked_div"><code>pub fn (a: Expr) checked_div(b: Expr) -&gt; Option[Expr]</code></a></li>
+<li><a href="#Expr.div"><code>pub fn (a: Expr) div(b: Expr) -&gt; Expr</code></a></li>
+<li><a href="#Expr.pow"><code>pub fn (a: Expr) pow(n: u64) -&gt; Expr</code></a></li>
+<li><a href="#Expr.hash"><code>pub fn (a: Expr) hash() -&gt; u64</code></a></li>
+<li><a href="#Expr.format"><code>pub fn (e: Expr) format() -&gt; string</code></a></li>
+<li><a href="#Expr.latex"><code>pub fn (e: Expr) latex() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="symbol"><a href="#symbol">fn symbol</a></h3>
+<pre>pub fn symbol(name: string) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The symbol of this name, a letter or underscore and then letters,
+digits and underscores. Panics on another name, or on one that
+parse reads as a constant or a function (pi, E, I, sin, ...).</p>
+<h3 id="symbols"><a href="#symbols">fn symbols</a></h3>
+<pre>pub fn symbols(names: string) -&gt; <a href="prelude.html#List">List</a>[<a href="#Expr">Expr</a>]</pre>
+<p>The symbols of the names, separated by spaces: symbols(&#34;x y z&#34;).</p>
+<h3 id="number"><a href="#number">fn number</a></h3>
+<pre>pub fn number(r: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The rational r.</p>
+<h3 id="integer"><a href="#integer">fn integer</a></h3>
+<pre>pub fn integer(n: int) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The integer n.</p>
+<h3 id="pi"><a href="#pi">fn pi</a></h3>
+<pre>pub fn pi() -&gt; <a href="#Expr">Expr</a></pre>
+<p>π.</p>
+<h3 id="e"><a href="#e">fn e</a></h3>
+<pre>pub fn e() -&gt; <a href="#Expr">Expr</a></pre>
+<p>e, the base of the natural logarithm.</p>
+<h3 id="i"><a href="#i">fn i</a></h3>
+<pre>pub fn i() -&gt; <a href="#Expr">Expr</a></pre>
+<p>i, the imaginary unit.</p>
+<h3 id="pow"><a href="#pow">fn pow</a></h3>
+<pre>pub fn pow(base: <a href="#Expr">Expr</a>, exp: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>base to the power exp, both expressions.</p>
+<h3 id="sqrt"><a href="#sqrt">fn sqrt</a></h3>
+<pre>pub fn sqrt(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The square root, x**(1/2).</p>
+<h3 id="apply"><a href="#apply">fn apply</a></h3>
+<pre>pub fn apply(f: <a href="#Func">Func</a>, x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>f applied to x.</p>
+<h3 id="exp"><a href="#exp">fn exp</a></h3>
+<pre>pub fn exp(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>e to the x.</p>
+<h3 id="log"><a href="#log">fn log</a></h3>
+<pre>pub fn log(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The natural logarithm of x.</p>
+<h3 id="sin"><a href="#sin">fn sin</a></h3>
+<pre>pub fn sin(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The sine of x.</p>
+<h3 id="cos"><a href="#cos">fn cos</a></h3>
+<pre>pub fn cos(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The cosine of x.</p>
+<h3 id="tan"><a href="#tan">fn tan</a></h3>
+<pre>pub fn tan(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The tangent of x.</p>
+<h3 id="asin"><a href="#asin">fn asin</a></h3>
+<pre>pub fn asin(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The inverse sine of x.</p>
+<h3 id="acos"><a href="#acos">fn acos</a></h3>
+<pre>pub fn acos(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The inverse cosine of x.</p>
+<h3 id="atan"><a href="#atan">fn atan</a></h3>
+<pre>pub fn atan(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The inverse tangent of x.</p>
+<h3 id="sinh"><a href="#sinh">fn sinh</a></h3>
+<pre>pub fn sinh(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The hyperbolic sine of x.</p>
+<h3 id="cosh"><a href="#cosh">fn cosh</a></h3>
+<pre>pub fn cosh(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The hyperbolic cosine of x.</p>
+<h3 id="tanh"><a href="#tanh">fn tanh</a></h3>
+<pre>pub fn tanh(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The hyperbolic tangent of x.</p>
+<h3 id="asinh"><a href="#asinh">fn asinh</a></h3>
+<pre>pub fn asinh(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The inverse hyperbolic sine of x.</p>
+<h3 id="acosh"><a href="#acosh">fn acosh</a></h3>
+<pre>pub fn acosh(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The inverse hyperbolic cosine of x.</p>
+<h3 id="atanh"><a href="#atanh">fn atanh</a></h3>
+<pre>pub fn atanh(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The inverse hyperbolic tangent of x.</p>
+<h3 id="parse"><a href="#parse">fn parse</a></h3>
+<pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Expr">Expr</a>, <a href="#Error">Error</a>]</pre>
+<p>The expression the text writes, in deoxlang&#39;s syntax, which is
+SymPy&#39;s: + - * / and ** with Python&#39;s precedence, so -x**2 is
+-(x**2) and 2**-1 a half; parentheses; names, which are symbols
+except pi, E and I; the functions sqrt, exp, log, sin, cos, tan,
+asin, acos, atan, sinh, cosh, tanh, asinh, acosh and atanh; and
+decimal numbers, read exactly, 0.1 being 1/10.</p>
+<h2>Types</h2>
+<h3 id="Constant"><a href="#Constant">enum Constant</a></h3>
+<pre>pub enum Constant {
+    /// π, written pi.
+    Pi
+    /// e, the base of the natural logarithm, written E.
+    E
+    /// i, the imaginary unit, i**2 == -1, written I.
+    I
+}</pre>
+<p>A constant of the expressions.</p>
+<h3 id="Func"><a href="#Func">enum Func</a></h3>
+<pre>pub enum Func {
+    /// exp, e to the x.
+    Exp
+    /// log, the natural logarithm.
+    Log
+    /// sin.
+    Sin
+    /// cos.
+    Cos
+    /// tan.
+    Tan
+    /// asin, the inverse of sin.
+    Asin
+    /// acos, the inverse of cos.
+    Acos
+    /// atan, the inverse of tan.
+    Atan
+    /// sinh.
+    Sinh
+    /// cosh.
+    Cosh
+    /// tanh.
+    Tanh
+    /// asinh, the inverse of sinh.
+    Asinh
+    /// acosh, the inverse of cosh.
+    Acosh
+    /// atanh, the inverse of tanh.
+    Atanh
+}</pre>
+<p>An elementary function.</p>
+<h4 id="Func.name"><a href="#Func.name">fn (Func) name</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Func">Func</a>) name() -&gt; string</pre>
+<p>The function&#39;s name, as it is written.</p>
+</div>
+<h3 id="Expr"><a href="#Expr">struct Expr</a></h3>
+<pre>pub struct Expr {
+    // private fields omitted
+}</pre>
+<p>A symbolic expression, in canonical form.</p>
+<h4 id="Expr.zero"><a href="#Expr.zero">fn Expr.zero</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Expr">Expr</a>.zero() -&gt; <a href="#Expr">Expr</a></pre>
+<p>0.</p>
+</div>
+<h4 id="Expr.one"><a href="#Expr.one">fn Expr.one</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Expr">Expr</a>.one() -&gt; <a href="#Expr">Expr</a></pre>
+<p>1.</p>
+</div>
+<h4 id="Expr.from_literal"><a href="#Expr.from_literal">fn Expr.from_literal</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Expr">Expr</a>.from_literal(lit: <a href="literal.html#Rational">literal.Rational</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Expr">Expr</a>, <a href="#Error">Error</a>]</pre>
+<p>A numeric literal, exactly: <code>x**2 + 1/3*x</code> holds a third.</p>
+</div>
+<h4 id="Expr.add"><a href="#Expr.add">fn (Expr) add</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) add(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>a + b.</p>
+</div>
+<h4 id="Expr.sub"><a href="#Expr.sub">fn (Expr) sub</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) sub(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>a - b.</p>
+</div>
+<h4 id="Expr.mul"><a href="#Expr.mul">fn (Expr) mul</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) mul(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>a b.</p>
+</div>
+<h4 id="Expr.neg"><a href="#Expr.neg">fn (Expr) neg</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) neg() -&gt; <a href="#Expr">Expr</a></pre>
+<p>-a.</p>
+</div>
+<h4 id="Expr.checked_div"><a href="#Expr.checked_div">fn (Expr) checked_div</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) checked_div(b: <a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Expr">Expr</a>]</pre>
+<p>a / b, or None when b is zero.</p>
+</div>
+<h4 id="Expr.div"><a href="#Expr.div">fn (Expr) div</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) div(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>a / b, exact as a symbolic quotient is. Panics when b is zero.</p>
+</div>
+<h4 id="Expr.pow"><a href="#Expr.pow">fn (Expr) pow</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) pow(n: u64) -&gt; <a href="#Expr">Expr</a></pre>
+<p>a to the n, which is <code>a ** n</code>.</p>
+</div>
+<h4 id="Expr.hash"><a href="#Expr.hash">fn (Expr) hash</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) hash() -&gt; u64</pre>
+<p>The hash of the canonical form.</p>
+</div>
+<h4 id="Expr.format"><a href="#Expr.format">fn (Expr) format</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Expr">Expr</a>) format() -&gt; string</pre>
+<p>The expression in SymPy&#39;s str: x**2 + 2*x*y + y**2, sqrt(2)/2,
+exp(x), pi, E, I. parse reads it back as the same expression.</p>
+</div>
+<h4 id="Expr.latex"><a href="#Expr.latex">fn (Expr) latex</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Expr">Expr</a>) latex() -&gt; string</pre>
+<p>The expression in SymPy&#39;s LaTeX: x^{2} + \frac{x}{3}, \sqrt{2},
+\sin{\left(x \right)}, e^{x}, \pi, i.</p>
+</div>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The text is not an expression: at this byte offset, this was
+    /// expected.
+    Syntax(at: size, want: string)
+    /// A literal that is no rational: its reason.
+    Literal(why: string)
+}</pre>
+<p>Why parse or a literal gave no expression.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as a sentence.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
