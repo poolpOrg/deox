@@ -46,6 +46,10 @@ import "crypto/subtle"
 // most). The inputs of a multiplication may be up to 2^54, which is
 // the sum of four reduced elements, so sums need no reduction before
 // they are multiplied; a subtraction reduces its result.
+//
+// The operations are `@inline`: called, each took its operands and
+// gave its five limbs back through memory, and the ladder spent most
+// of its time in those copies and the calls.
 
 struct Fe {
     v: [5]Secret[u64]
@@ -62,20 +66,24 @@ fn fe_one() -> Fe {
 // The product of two 64-bit words. It cannot overflow 128 bits, and it
 // is spelled as a wrapping multiplication so that it never compiles to
 // an overflow check, which would be a branch on secret data.
+@inline
 fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] {
     return u128.wrapping_mul(a as u128, b as u128)
 }
 
+@inline
 fn sum5(a: Secret[u128], b: Secret[u128], c: Secret[u128], d: Secret[u128], e: Secret[u128]) -> Secret[u128] {
     return u128.wrapping_add(u128.wrapping_add(u128.wrapping_add(u128.wrapping_add(a, b), c), d), e)
 }
 
+@inline
 fn sum3(a: Secret[u128], b: Secret[u128], c: Secret[u128]) -> Secret[u128] {
     return u128.wrapping_add(u128.wrapping_add(a, b), c)
 }
 
 // Carries five columns into reduced limbs: what leaves the top comes
 // back at the bottom nineteen times over, since 2^255 = 19.
+@inline
 fn fe_carry(c0: Secret[u128], c1in: Secret[u128], c2in: Secret[u128], c3in: Secret[u128], c4in: Secret[u128]) -> Fe {
     let mask: u64 = 0x7_FFFF_FFFF_FFFF
     let c1 = u128.wrapping_add(c1in, c0 >> 51)
@@ -95,6 +103,7 @@ fn fe_carry(c0: Secret[u128], c1in: Secret[u128], c2in: Secret[u128], c3in: Secr
 }
 
 // Carries limbs of up to 64 bits into reduced ones.
+@inline
 fn fe_reduce(l0: Secret[u64], l1: Secret[u64], l2: Secret[u64], l3: Secret[u64], l4: Secret[u64]) -> Fe {
     let mask: u64 = 0x7_FFFF_FFFF_FFFF
     return Fe{ v: [
@@ -107,6 +116,7 @@ fn fe_reduce(l0: Secret[u64], l1: Secret[u64], l2: Secret[u64], l3: Secret[u64],
 }
 
 // f + g, not reduced: the limbs add.
+@inline
 fn fe_add(f: Fe, g: Fe) -> Fe {
     return Fe{ v: [
         u64.wrapping_add(f.v[0], g.v[0]),
@@ -119,6 +129,7 @@ fn fe_add(f: Fe, g: Fe) -> Fe {
 
 // f - g, reduced. 16p is added first, limb by limb, so that no limb
 // goes below zero while those of g are below 2^55.
+@inline
 fn fe_sub(f: Fe, g: Fe) -> Fe {
     let p0: u64 = 0x7F_FFFF_FFFF_FED0  // 16 * (2^51 - 19)
     let pn: u64 = 0x7F_FFFF_FFFF_FFF0  // 16 * (2^51 - 1)
@@ -139,6 +150,7 @@ fn fe_neg(f: Fe) -> Fe {
 // 2^54 by 19 * 2^54, below 2^115, and the top column, which has no 19
 // in it, is below 2^111, so that what it carries out times 19 fits a
 // word.
+@inline
 fn fe_mul(f: Fe, g: Fe) -> Fe {
     let f0 = f.v[0]
     let f1 = f.v[1]
@@ -181,6 +193,7 @@ fn fe_mul(f: Fe, g: Fe) -> Fe {
 }
 
 // f * f, reduced, under the bounds of fe_mul.
+@inline
 fn fe_sq(f: Fe) -> Fe {
     let f0 = f.v[0]
     let f1 = f.v[1]
@@ -225,6 +238,7 @@ fn fe_sqn(f: Fe, n: int) -> Fe {
 }
 
 // f * k for a small constant k, reduced.
+@inline
 fn fe_mul_small(f: Fe, k: u64) -> Fe {
     return fe_carry(m(f.v[0], k), m(f.v[1], k), m(f.v[2], k), m(f.v[3], k), m(f.v[4], k))
 }
@@ -367,6 +381,7 @@ fn fe_select(f: Fe, g: Fe, pick: Secret[u64]) -> Fe {
 
 // Exchanges f and g when swap is 1 and leaves them when it is 0, by a
 // mask: the same reads and writes either way.
+@inline
 fn fe_cswap(f: mut Fe, g: mut Fe, swap: Secret[u64]) {
     let mask = subtle.barrier(u64.wrapping_sub(0, swap))
     for i in 0..5 as size {
@@ -387,6 +402,31 @@ fn public32(b: [32]Secret[u8]) -> [32]u8 {
 // ---------------------------------------------------------------------------
 // The Montgomery ladder.
 
+// One step of the ladder: (x2, z2) doubled and (x3, z3) the sum of
+// the two points, with x1 the difference. The intermediate values are
+// the parameters of the functions below rather than locals: a local
+// field element is wiped where its scope ends, which keeps it in
+// memory, while a parameter of an inlined function stays in registers.
+@inline
+fn ladder_step(x1: Fe, x2: Fe, z2: Fe, x3: Fe, z3: Fe) -> (Fe, Fe, Fe, Fe) {
+    return ladder_ab(x1, fe_add(x2, z2), fe_sub(x2, z2), fe_add(x3, z3), fe_sub(x3, z3))
+}
+
+@inline
+fn ladder_ab(x1: Fe, a: Fe, b: Fe, c: Fe, d: Fe) -> (Fe, Fe, Fe, Fe) {
+    return ladder_sq(x1, fe_sq(a), fe_sq(b), fe_mul(d, a), fe_mul(c, b))
+}
+
+@inline
+fn ladder_sq(x1: Fe, aa: Fe, bb: Fe, da: Fe, cb: Fe) -> (Fe, Fe, Fe, Fe) {
+    return ladder_e(aa, bb, fe_sub(aa, bb), fe_sq(fe_add(da, cb)), fe_mul(x1, fe_sq(fe_sub(da, cb))))
+}
+
+@inline
+fn ladder_e(aa: Fe, bb: Fe, e: Fe, x3: Fe, z3: Fe) -> (Fe, Fe, Fe, Fe) {
+    return (fe_mul(aa, bb), fe_mul(e, fe_add(aa, fe_mul_small(e, 121665))), x3, z3)
+}
+
 /// X25519 of RFC 7748 §5: the u-coordinate of `scalar` times the point
 /// whose u-coordinate is `u`. The scalar is clamped as the RFC says,
 /// the top bit of `u` is ignored and a `u` of p or more is taken
@@ -397,36 +437,40 @@ pub fn x25519(scalar: [32]Secret[u8], u: [32]Secret[u8]) -> [32]Secret[u8] {
     let mut k = scalar
     k[0] = k[0] & 248
     k[31] = (k[31] & 127) | 64
-    let x1 = fe_from_bytes(u)
+    let (x2, z2) = montgomery_ladder(k, fe_from_bytes(u))
+    return fe_to_bytes(fe_mul(x2, fe_invert(z2)))
+}
+
+// The ladder over the clamped scalar k, from its bit 254 down: the
+// projective coordinates of k times the point of u-coordinate x1.
+// `@nopanic`, so that it calls the bodies of the field operations
+// directly, which the point operations' `@realtime` makes `@nopanic`
+// too: from a function that may panic, the LLVM backend calls a body
+// that large out of line, behind a check of its stack. Its index and
+// shift are masked, and its subtraction wraps, for the same reason.
+@nopanic
+fn montgomery_ladder(k: [32]Secret[u8], x1: Fe) -> (Fe, Fe) {
     let mut x2 = fe_one()
     let mut z2 = fe_zero()
     let mut x3 = x1
     let mut z3 = fe_one()
     let mut swap: Secret[u64] = 0
     for i in 0..255 as size {
-        let t = 254 - i
-        let bit = (k[t >> 3] >> u8.truncate(t & 7)) as u64 & 1
+        let t = size.wrapping_sub(254, i)
+        let bit = (k[(t >> 3) & 31] >> (u8.truncate(t) & 7)) as u64 & 1
         swap = swap ^ bit
         fe_cswap(&x2, &x3, swap)
         fe_cswap(&z2, &z3, swap)
         swap = bit
-        let a = fe_add(x2, z2)
-        let aa = fe_sq(a)
-        let b = fe_sub(x2, z2)
-        let bb = fe_sq(b)
-        let e = fe_sub(aa, bb)
-        let c = fe_add(x3, z3)
-        let d = fe_sub(x3, z3)
-        let da = fe_mul(d, a)
-        let cb = fe_mul(c, b)
-        x3 = fe_sq(fe_add(da, cb))
-        z3 = fe_mul(x1, fe_sq(fe_sub(da, cb)))
-        x2 = fe_mul(aa, bb)
-        z2 = fe_mul(e, fe_add(aa, fe_mul_small(e, 121665)))
+        let (nx2, nz2, nx3, nz3) = ladder_step(x1, x2, z2, x3, z3)
+        x2 = nx2
+        z2 = nz2
+        x3 = nx3
+        z3 = nz3
     }
     fe_cswap(&x2, &x3, swap)
     fe_cswap(&z2, &z3, swap)
-    return fe_to_bytes(fe_mul(x2, fe_invert(z2)))
+    return (x2, z2)
 }
 
 /// X25519 of the base point, u = 9: the public key of a secret. The

@@ -20,6 +20,10 @@
 // times the nearest Float[P] to a tenth. Operands of two precisions do
 // not mix; x.at[Q]() rounds x to another.
 //
+// exp, log, sin, cos, tan, atan and power(y), and the constants
+// Float[P].pi(), e() and ln2(), are correctly rounded in every mode
+// too, by Ziv's strategy (fns.dx).
+//
 // The values are MPFR's: signed zeros, infinities, NaN, and finite
 // numbers 0.m × 2^exp with exp from 2 - 2^62 to 2^62 - 1 (exponent()),
 // and no subnormals. 1 / 0 is an infinity and 0 / 0 a NaN, as IEEE 754

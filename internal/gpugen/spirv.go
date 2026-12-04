@@ -9,6 +9,7 @@ import (
 // specification, version 1.3).
 const (
 	opName                  = 5
+	opExtension             = 10
 	opExtInstImport         = 11
 	opExtInst               = 12
 	opTypeFloat             = 22
@@ -108,6 +109,9 @@ const (
 	capShader  = 1
 	capInt64   = 11
 	capFloat64 = 10
+	// SPV_KHR_float_controls: a float of the width may be -0, an
+	// infinity or a NaN, which a driver's fast math must keep.
+	capSignedZeroInfNanPreserve = 4466
 
 	glslSqrt = 31
 
@@ -126,11 +130,12 @@ const (
 	decDescriptorSet = 34
 	decOffset        = 35
 
-	builtinGlobalInvocationID = 28
-	execGLCompute             = 5
-	modeLocalSize             = 17
-	scopeDevice               = 1
-	scopeWorkgroup            = 2
+	builtinGlobalInvocationID    = 28
+	execGLCompute                = 5
+	modeLocalSize                = 17
+	modeSignedZeroInfNanPreserve = 4461
+	scopeDevice                  = 1
+	scopeWorkgroup               = 2
 	// AcquireRelease | WorkgroupMemory: a barrier's writes to the
 	// group's memory before it are seen after it.
 	semanticsGroup = 0x8 | 0x100
@@ -141,7 +146,8 @@ const (
 type module struct {
 	next   uint32
 	caps   []uint32
-	ext    []uint32
+	exts   []uint32 // OpExtension
+	ext    []uint32 // OpExtInstImport
 	entry  []uint32
 	modes  []uint32
 	names  []uint32
@@ -292,6 +298,7 @@ func (m *module) words() []uint32 {
 	out := []uint32{0x07230203, 0x00010300, 0, m.next, 0}
 	inst(&out, opCapability, capShader)
 	out = append(out, m.caps...)
+	out = append(out, m.exts...)
 	out = append(out, m.ext...)
 	inst(&out, opMemoryModel, 0, 1) // Logical, GLSL450
 	out = append(out, m.entry...)

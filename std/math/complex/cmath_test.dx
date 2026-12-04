@@ -8,8 +8,8 @@ import "strings"
 @embed("testdata/cmath.txt") let vectors: string
 
 @test fn division() {
-    assert(of(3, 4) / of(1, 2) == of(2, 0), "Gaussian integers: (11-2i)/5, each part truncated")
-    assert(of(6, 8) / of(3, 4) == of(2, 0) && of(-5, 10) / of(1, 2) == of(3, 4), "exact Gaussian quotients")
+    assert(of(3, 4).div_round(of(1, 2)) == of(2, 0) && of(3, 4) % of(1, 2) == of(1, 0), "Gaussian integers: (11-2i)/5 rounded, and the remainder")
+    assert(of(6, 8).div_round(of(3, 4)) == of(2, 0) && of(-5, 10).div_round(of(1, 2)) == of(3, 4), "exact Gaussian quotients")
     assert(of(1.0, 2.0) / of(3.0, 4.0) == of(0.44, 0.08), "(11+2i)/25")
     assert(of(1.0, 2.0) / of(1.0, 2.0) == Complex[f64].one(), "a number over itself")
     let z = of(1.5 as f32, -2.0 as f32)

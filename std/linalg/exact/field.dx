@@ -1,0 +1,154 @@
+// Over a field: the determinant by Bareiss's elimination, and the
+// reduced row echelon form by Gauss and Jordan's, from which rank,
+// nullspace, inverse and solve follow. A field's `/` is exact (SPEC
+// §11.1), so nothing here checks a quotient; over ntheory.Mod[M] with
+// M composite, the first pivot with no inverse panics.
+
+/// The determinant of a square matrix, by Bareiss's fraction-free
+/// elimination with a row swap for a zero pivot: each step's division,
+/// by the previous pivot, is exact, so over the rationals the entries
+/// grow as the minors do and no more. The 0 x 0 determinant is one.
+pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -> T {
+    square(a, "det", "a determinant")
+    let n = a.nr
+    if n == 0 { return T.one() }
+    let mut m = a.es.copy()
+    let mut negate = false
+    let mut prev = T.one()
+    for k in 0..n - 1 {
+        let mut p = k
+        while p < n && m[p * n + k] == T.zero() { p += 1 }
+        if p == n { return T.zero() }
+        if p != k {
+            swap_rows(&m, n, p, k)
+            negate = !negate
+        }
+        let pivot = m[k * n + k].copy()
+        for i in k + 1..n {
+            let f = m[i * n + k].copy()
+            for j in k + 1..n {
+                let v = (m[i * n + j] * pivot - f * m[k * n + j]) / prev
+                m[i * n + j] = v
+            }
+        }
+        prev = pivot
+    }
+    let d = m[n * n - 1].copy()
+    return if negate { -d } else { d }
+}
+
+fn swap_rows[T: ring + equatable + copyable + formattable](m: mut List[T], cols: size, a: size, b: size) {
+    for j in 0..cols {
+        let t = m[a * cols + j].copy()
+        m[a * cols + j] = m[b * cols + j].copy()
+        m[b * cols + j] = t
+    }
+}
+
+/// The reduced row echelon form of a and its pivot columns, in
+/// increasing order: each pivot is one, the only entry not zero in its
+/// column, and each row's lies right of the row above's. Gauss and
+/// Jordan's elimination, the first entry not zero in a column its
+/// pivot. The form is unique, so it is SymPy's rref's.
+pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -> (Matrix[T], List[size]) {
+    let nr = a.nr
+    let nc = a.nc
+    let mut m = a.es.copy()
+    let mut pivots = List[size]()
+    let mut r: size = 0
+    for c in 0..nc {
+        if r == nr { break }
+        let mut p = r
+        while p < nr && m[p * nc + c] == T.zero() { p += 1 }
+        if p == nr { continue }
+        if p != r { swap_rows(&m, nc, p, r) }
+        let inv = T.one() / m[r * nc + c]
+        m[r * nc + c] = T.one()
+        for j in c + 1..nc {
+            let v = m[r * nc + j] * inv
+            m[r * nc + j] = v
+        }
+        for i in 0..nr {
+            if i == r { continue }
+            let f = m[i * nc + c].copy()
+            if f == T.zero() { continue }
+            m[i * nc + c] = T.zero()
+            for j in c + 1..nc {
+                let v = m[i * nc + j] - f * m[r * nc + j]
+                m[i * nc + j] = v
+            }
+        }
+        pivots.push(c)
+        r += 1
+    }
+    return (shaped(nr, nc, m), pivots)
+}
+
+/// The rank: the number of pivots of the reduced row echelon form.
+pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -> size {
+    let (_, pivots) = rref(a)
+    return pivots.len()
+}
+
+/// A basis of the nullspace, the x with a x = 0: one column vector for
+/// each column of a that has no pivot, with a one in that column's
+/// place and zeros in the other free columns', in the order of the
+/// columns, as SymPy's nullspace gives them. Empty when a has full
+/// column rank.
+pub fn nullspace[T: field + equatable + copyable + formattable](a: Matrix[T]) -> List[Matrix[T]] {
+    let (r, pivots) = rref(a)
+    let mut out = List[Matrix[T]]()
+    let mut next: size = 0
+    for f in 0..a.nc {
+        if next < pivots.len() && pivots[next] == f {
+            next += 1
+            continue
+        }
+        let mut v = zeros[T](a.nc, 1)
+        v.es[f] = T.one()
+        for i in 0..pivots.len() { v.es[pivots[i]] = -r.es[i * a.nc + f].copy() }
+        out.push(v)
+    }
+    return out
+}
+
+/// [a | b], the columns of b right of a's.
+fn beside[T: ring + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -> Matrix[T] {
+    let nc = a.nc + b.nc
+    let mut v = List[T].with_capacity(a.nr * nc)
+    for i in 0..a.nr {
+        for j in 0..a.nc { v.push(a.es[i * a.nc + j].copy()) }
+        for j in 0..b.nc { v.push(b.es[i * b.nc + j].copy()) }
+    }
+    return shaped(a.nr, nc, v)
+}
+
+/// The inverse of a square matrix, or None when it is singular: the
+/// reduced row echelon form of [a | I] is [I | a⁻¹].
+pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -> Option[Matrix[T]] {
+    square(a, "inverse", "an inverse")
+    let n = a.nr
+    let (r, pivots) = rref(beside(a, identity[T](n)))
+    if n > 0 && (pivots.len() < n || pivots[n - 1] != n - 1) { return None }
+    let mut v = List[T].with_capacity(n * n)
+    for i in 0..n {
+        for j in 0..n { v.push(r.es[i * 2 * n + n + j].copy()) }
+    }
+    return Some(shaped(n, n, v))
+}
+
+/// An x with a x = b, b having as many rows as a and any number of
+/// columns, or None when there is none: the free variables are zero,
+/// and nullspace gives the rest of the solutions.
+pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -> Option[Matrix[T]] {
+    if a.nr != b.nr { panic(f"exact: solve of a {a.nr}x{a.nc} system with a {b.nr}x{b.nc} right side; both need the same rows") }
+    let (r, pivots) = rref(beside(a, b))
+    let w = a.nc + b.nc
+    let mut x = zeros[T](a.nc, b.nc)
+    for i in 0..pivots.len() {
+        // A pivot in b's columns is a row 0 = 1: no solution.
+        if pivots[i] >= a.nc { return None }
+        for j in 0..b.nc { x.es[pivots[i] * b.nc + j] = r.es[i * w + a.nc + j].copy() }
+    }
+    return Some(x)
+}

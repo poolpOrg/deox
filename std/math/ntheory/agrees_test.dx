@@ -1,0 +1,209 @@
+// The comparison with SymPy: vectors_test.dx holds SymPy's answers for
+// the edge numbers, and a checksum for each block of the cases this
+// file draws again, as scripts/ntheory_vectors.py draws them.
+
+import "strings"
+struct Xor {
+    s: u64
+}
+
+fn (r: mut Xor) next() -> u64 {
+    let mut s = r.s
+    s = s ^ (s << 13)
+    s = s ^ (s >> 7)
+    s = s ^ (s << 17)
+    r.s = s
+    return s
+}
+
+/// A number of exactly b bits: its top bit set.
+fn (r: mut Xor) bits(b: size) -> bigint.Int {
+    let mut x = bigint.zero()
+    for _ in 0..(b + 63) / 64 { x = x.shl(64).add(bigint.from_u64(r.next())) }
+    let mask = bigint.one().shl(b).sub(bigint.one())
+    return x.bit_and(mask).with_bit(b - 1, true)
+}
+
+fn (r: mut Xor) pick(xs: []size) -> size {
+    return xs[(r.next() % xs.len() as u64) as size]
+}
+
+fn (r: mut Xor) signed(x: own bigint.Int) -> bigint.Int {
+    return if r.next() & 1 == 1 { x.neg() } else { x }
+}
+
+fn flag(b: bool) -> string { return if b { "true" } else { "false" } }
+
+fn factor_text(n: bigint.Int) -> string {
+    let mut sb = strbuf()
+    let fs = factor(n)
+    for k in 0..fs.len() {
+        if k > 0 { sb.push(" ") }
+        sb.push(f"{fs[k].0}^{fs[k].1}")
+    }
+    return sb.into_string()
+}
+
+fn opt(x: Option[bigint.Int]) -> string {
+    return match x {
+        Some(v) => f"{v}"
+        None    => "none"
+    }
+}
+
+let prime_bits: [22]size = [
+    2,
+    3,
+    5,
+    8,
+    13,
+    16,
+    17,
+    31,
+    32,
+    33,
+    48,
+    63,
+    64,
+    65,
+    66,
+    80,
+    96,
+    127,
+    128,
+    129,
+    160,
+    200,
+]
+let symbol_bits: [11]size = [1, 2, 3, 8, 32, 63, 64, 65, 100, 128, 200]
+let sqrt_bits: [13]size = [2, 3, 4, 8, 16, 31, 32, 33, 61, 64, 65, 96, 128]
+let crt_bits: [10]size = [1, 2, 3, 8, 16, 32, 63, 64, 65, 80]
+let factor_bits: [15]size = [1, 2, 8, 16, 24, 32, 40, 48, 56, 63, 64, 65, 72, 80, 90]
+
+fn prime_case(r: mut Xor) -> string {
+    let b = r.pick(prime_bits[..])
+    let k = r.next() % 4
+    let n = if k == 0 {
+        next_prime(r.bits(b))
+    } else if k == 1 && b >= 4 {
+        let p = next_prime(r.bits(b / 2))
+        p.mul(next_prime(r.bits(b - b / 2)))
+    } else {
+        r.bits(b)
+    }
+    let prev = if n > bigint.from_int(2) { opt(prev_prime(n.copy())) } else { "none" }
+    return f"{n} {flag(is_prime(n.copy()))} {next_prime(n.copy())} {prev}"
+}
+
+fn symbol_case(r: mut Xor) -> string {
+    let ab = r.bits(r.pick(symbol_bits[..]))
+    let a = r.signed(ab.sub(bigint.from_u64(r.next() & 1)))
+    let nb = r.bits(r.pick(symbol_bits[..]))
+    let n = r.signed(nb.sub(bigint.from_u64(r.next() & 1)))
+    let mut text = f"{a} {n} {kronecker(a.copy(), n.copy())}"
+    if n.sign() > 0 && n.is_odd() { text = text + f" {jacobi(a.copy(), n.copy())}" }
+    return text
+}
+
+fn sqrt_case(r: mut Xor) -> string {
+    let p = next_prime(r.bits(r.pick(sqrt_bits[..])))
+    let mut a = r.signed(r.bits(r.pick(sqrt_bits[..])))
+    if r.next() % 2 == 0 { a = a.mul(a).rem_euclid(p.mul(bigint.from_int(3))) }
+    return f"{a} {p} {opt(sqrt_mod(a.copy(), p.copy()))}"
+}
+
+fn crt_case(r: mut Xor) -> string {
+    let k = 1 + (r.next() % 4) as size
+    let common = if r.next() % 3 == 0 { r.bits(1 + (r.next() % 8) as size) } else { bigint.one() }
+    let mut ms = List[bigint.Int]()
+    for _ in 0..k { ms.push(r.bits(r.pick(crt_bits[..])).mul(common)) }
+    let mut rs = List[bigint.Int]()
+    for _ in 0..k { rs.push(r.signed(r.bits(r.pick(crt_bits[..])))) }
+    if r.next() % 2 == 0 {
+        let x = r.bits(80)
+        rs = List[bigint.Int]()
+        for m in ms { rs.push(x.rem_euclid(m)) }
+    }
+    let mut sb = strbuf()
+    for i in 0..k {
+        if i > 0 { sb.push(" ") }
+        sb.push(f"{rs[i]}")
+    }
+    sb.push(" /")
+    for m in ms { sb.push(f" {m}") }
+    match crt(rs[..], ms[..]) {
+        Some((x, l)) => sb.push(f" {x} {l}")
+        None         => sb.push(" none")
+    }
+    return sb.into_string()
+}
+
+fn factor_case(r: mut Xor) -> string {
+    let b = r.pick(factor_bits[..])
+    let k = r.next() % 4
+    let m = if k == 0 {
+        let p = next_prime(r.bits(if b / 3 > 2 { b / 3 } else { 2 }))
+        p.pow(1 + r.next() % 3)
+    } else if k == 1 {
+        let c = if b < 32 { b } else { 32 }
+        let x = r.bits(c)
+        x.mul(r.bits(c))
+    } else {
+        r.bits(b)
+    }
+    let n = r.signed(m)
+    let a = n.abs()
+    return f"{n} {factor_text(n.copy())} {totient(a.copy())} {moebius(a.copy())} {divisors(a.copy()).len()}"
+}
+
+fn mix(h: u64, s: string) -> u64 {
+    let mut v = h
+    for i in 0..s.len() { v = u64.wrapping_mul(v ^ s[i] as u64, 0x100000001b3) }
+    return v
+}
+
+/// Draws count cases of one kind from seed and compares the checksum of
+/// each block of 50 with SymPy's.
+fn agree(name: string, seed: u64, count: size, sums: []u64, draw: fn(mut Xor) -> string) {
+    let mut r = Xor{ s: seed }
+    let mut h: u64 = 0xcbf29ce484222325
+    let mut block: size = 0
+    let mut bad: size = 0
+    for i in 0..count {
+        h = mix(h, draw(&r) + "\n")
+        if (i + 1) % 50 == 0 || i + 1 == count {
+            if h != sums[block] {
+                print(f"{name}: cases {block * 50}..{i + 1} differ from SymPy's")
+                bad += 1
+            }
+            block += 1
+            h = 0xcbf29ce484222325
+        }
+    }
+    assert(block == sums.len(), f"{name}: every block was compared")
+    assert(bad == 0, f"{name}: {bad} blocks differ from SymPy's")
+}
+
+@test fn edges_agree_with_sympy() {
+    for line in edge_cases {
+        let parts = strings.split(line, " ")
+        let n = bigint.parse(parts[0]) or panic(f"not an integer: {parts[0]}")
+        let want_prime = parts[1] == "true"
+        assert(is_prime(n.copy()) == want_prime, f"is_prime({n}) is {want_prime}")
+        let mut ws = List[string]()
+        for k in 2..parts.len() { ws.push(parts[k].copy()) }
+        let want = strings.join(ws, " ")
+        let got = factor_text(n.copy())
+        assert(got == want, f"factor({n}): {got}, not {want}")
+    }
+}
+
+@test fn primes_agree_with_sympy() { agree("prime", 0x5554, prime_count, prime_sums[..], prime_case) }
+
+@test fn symbols_agree_with_sympy() { agree("symbol", 0x5555, symbol_count, symbol_sums[..], symbol_case) }
+
+@test fn roots_agree_with_sympy() { agree("sqrt", 0x5556, sqrt_count, sqrt_sums[..], sqrt_case) }
+
+@test fn crt_agrees_with_sympy() { agree("crt", 0x5557, crt_count, crt_sums[..], crt_case) }
+
+@test fn factors_agree_with_sympy() { agree("factor", 0x5558, factor_count, factor_sums[..], factor_case) }

@@ -20,16 +20,19 @@ import "math"
 import "math/random"
 import "math/special"
 
-/// Why a distribution cannot be made.
+/// Why a distribution or a histogram cannot be made.
 pub enum Error {
     /// The parameter named is outside its range.
     Parameter(name: string, value: f64)
+    /// A histogram's bins cannot be made; why says what to change.
+    Histogram(why: string)
 }
 
 /// The error as a sentence.
 pub fn (e: Error) message() -> string {
     match e {
         Error.Parameter(n, v) => return f"stats: the parameter {n} cannot be {v}"
+        Error.Histogram(why)  => return f"stats.histogram: {why}"
     }
 }
 
