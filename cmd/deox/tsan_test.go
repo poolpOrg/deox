@@ -63,6 +63,7 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	}
 	quiet, racy, order := build("quiet", tsanQuietProgram), build("racy", tsanRacyProgram), build("order", tsanLockOrderProgram)
 	handoff := build("handoff", tsanHandoffProgram)
+	deadline := build("deadline", tsanDeadlineProgram)
 	for i := 0; i < 3; i++ {
 		out, err := exec.Command(quiet).CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
@@ -82,6 +83,15 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 		out, err := cmd.CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "4800") {
 			t.Fatalf("procs handed on from foreign calls, run %d: %v\n%s", i+1, err, out)
+		}
+	}
+	// Deadlines that fire on the timer's thread as the task drops the
+	// contexts they belong to. Before the timer's scope was shared, the
+	// two threads moved its count as a plain integer (#608 step 4b).
+	for i := 0; i < 3; i++ {
+		out, err := exec.Command(deadline).CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "done true") {
+			t.Fatalf("deadlines fired beside their contexts' drops, run %d: %v\n%s", i+1, err, out)
 		}
 	}
 	out, err := exec.Command(racy).CombinedOutput()
@@ -151,6 +161,22 @@ fn main() {
     let mut total = 0
     for _ in 0..tasks { total += <-out or 0 }
     print(f"{relayed} {total}")
+}
+`
+
+const tsanDeadlineProgram = `import "context"
+import "time"
+
+fn main() {
+    let mut fired = 0
+    for i in 0..400 {
+        let parent = context.with_timeout(context.background(), time.microseconds(i % 40))
+        let c = context.with_timeout(parent, time.microseconds((i * 7) % 40))
+        if i % 3 == 0 { time.sleep(time.microseconds(30)) }
+        if c.is_done() { fired += 1 }
+    }
+    time.sleep(time.milliseconds(5))
+    print(f"done {fired > 0}")
 }
 `
 
