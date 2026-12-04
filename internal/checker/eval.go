@@ -872,7 +872,7 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		if tn, ok := ev.info.Uses[x].(*types.TypeName); ok {
 			if tp, ok := tn.Type.(*types.TypeParam); ok && tp.IsConst() {
 				if cv, ok := ev.subst(tp).(*types.ConstValue); ok {
-					return ev.intConst(x, big.NewInt(cv.Val), tp.Bounds[0])
+					return ev.intConst(x, cv.Int(), tp.Bounds[0])
 				}
 			}
 		}
