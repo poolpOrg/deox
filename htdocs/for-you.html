@@ -117,11 +117,12 @@ fn half() -&gt; Result[bool, Error] {
 <li><code>Simd[f64, 4]</code> vectors, <code>f16</code>, and <code>m[i, j]</code> on your matrix type (<a href="docs/simd.html">docs/simd.md</a>, <a href="docs/f16.html">docs/f16.md</a>).</li>
 <li>Complex numbers and n-dimensional arrays (<a href="std/math.complex.html">math/complex</a>, <a href="std/tensor.html">tensor</a>).</li>
 <li>Line, scatter, bar and histogram charts, of slices, a tensor or a frame's columns, written as SVG or PNG and shown in a notebook (<a href="std/plot.html">plot</a>, <a href="docs/plotting.html">docs/plotting.md</a>).</li>
-<li>ODE solvers: RK4, adaptive Dormand–Prince and Radau IIA for stiff systems, the last two as SciPy's, taking its steps 80 to 240 times faster, and over units, a derivative in metres where metres per second are due refused when built (<a href="std/ode.html">ode</a>, <a href="docs/numerics.html">docs/numerics.md</a>).</li>
+<li>ODE solvers: RK4, adaptive Dormand–Prince, and Radau IIA and BDF for stiff systems, BDF with a dense or a sparse Jacobian or only its pattern, all three as SciPy's, taking its steps 80 to 240 times faster, and over units, a derivative in metres where metres per second are due refused when built (<a href="std/ode.html">ode</a>, <a href="docs/numerics.html">docs/numerics.md</a>).</li>
 <li>Linear algebra: <code>gemm</code>, <code>solve</code>, <code>eigh</code> and <code>eig</code> on tensors, in deox with the same bits everywhere, or on OpenBLAS or Accelerate with <code>deox build -with blas</code>, which <code>Tensor.matmul</code> uses too (<a href="std/linalg.html">linalg</a>, <a href="docs/numerics.html">docs/numerics.md</a>).</li>
 <li>FFTs of any length, complex and real, in <code>f32</code> and <code>f64</code>, over slices or the axes of a tensor, with NumPy's conventions and its three normalizations: as accurate as NumPy's own, the same bits under both backends, and 1.1 to 2.2 times NumPy's time in one dimension (<a href="std/fft.html">fft</a>, <a href="docs/fft.html">docs/fft.md</a>).</li>
 <li>Special functions: gamma and its logarithm, digamma, beta, erf and erfc and their inverses, Bessel functions of integer order, and the incomplete gamma and beta functions and their inverses, each with its largest error in ulps against mpmath written down and tested (<a href="std/math.special.html">math/special</a>, <a href="docs/special.html#accuracy">docs/special.md</a>).</li>
 <li>Sparse matrices in COO, CSR and CSC, a sparse LU, and CG and GMRES with Jacobi or ILU(0), which take SciPy's iterations exactly (<a href="std/linalg.sparse.html">linalg/sparse</a>).</li>
+<li>Ten distributions, normal, log-normal, uniform, exponential, gamma, beta, chi-squared, Student's t, binomial and Poisson, with their densities, cdfs, quantiles and samples, held to mpmath and within 1e-9 of SciPy (<a href="std/stats.html">stats</a>, <a href="docs/special.html#how-it-would-be-built">docs/special.md</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">unit m
 unit s
@@ -129,7 +130,7 @@ unit s
 fn speed(d: f64[m], t: f64[s]) -&gt; f64[m / s] {
     return d / t
 }</pre>
-  <p class="notfit"><b>Not yet:</b> BDF for large stiff systems (<a href="docs/numerics.html#how-it-would-be-built">docs/numerics.md</a>); probability distributions (<a href="https://github.com/poolpOrg/deox/issues/559">#559</a>); the discrete cosine and sine transforms, and a cache of plans for the n-dimensional FFTs (<a href="docs/fft.html#open-questions">docs/fft.md</a>).</p>
+  <p class="notfit"><b>Not yet:</b> an ordering for the sparse LU as fast as SuperLU's on large grids (<a href="docs/numerics.html#how-it-would-be-built">docs/numerics.md, step 9</a>); the discrete cosine and sine transforms, and a cache of plans for the n-dimensional FFTs (<a href="docs/fft.html#open-questions">docs/fft.md</a>).</p>
   <p class="back"><a href="personas.html#games">The long version: game, physics and HPC →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
@@ -141,6 +142,7 @@ fn speed(d: f64[m], t: f64[s]) -&gt; f64[m / s] {
 <li>CSV read straight into structs, Parquet read and written, and JSON (<a href="std/encoding.csv.html">encoding/csv</a>, <a href="std/encoding.parquet.html">encoding/parquet</a>, <a href="std/encoding.json.html">encoding/json</a>).</li>
 <li>SQLite and SQL rows scanned into structs (<a href="std/database.sql.html">database/sql</a>).</li>
 <li>Charts of a frame's columns, line, scatter, bar and histogram, as SVG or PNG, and shown inline in the deox kernel (<a href="std/plot.html">plot</a>).</li>
+<li>Ten probability distributions with their quantiles and samples, held to mpmath and SciPy (<a href="std/stats.html">stats</a>).</li>
   </ul>
   <pre class="code" data-lang="dx" data-from="htdocs/snippets/jobs.dx">// Typed columns, exact decimals, and the struct at both ends.
 fn big_trades(trades: List[Trade]) -&gt; Result[frame.Frame, Error] {
