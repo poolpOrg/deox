@@ -1,0 +1,169 @@
+// The ring laws over Poly[int], Poly[Mod[7]], Poly[Rational] and
+// Poly[Poly[int]], Karatsuba against the schoolbook product, the
+// identities of division and the gcds, and the text. agrees_test.dx
+// compares with SymPy.
+
+import "math/bigint"
+import "math/ntheory"
+import "math/random"
+import "math/rational"
+
+/// x, under a name a local x does not hide.
+fn the_x[T: ring + equatable + copyable + formattable]() -> Poly[T] { return x[T]() }
+
+fn ints(r: mut random.Rng, deg: int) -> Poly[int] {
+    let mut v = List[int]()
+    for _ in 0..(deg + 1) { v.push(r.between(-9, 9)) }
+    return from_list(v)
+}
+
+fn mods(r: mut random.Rng, deg: int) -> Poly[ntheory.Mod[7]] {
+    let mut v = List[ntheory.Mod[7]]()
+    for _ in 0..(deg + 1) { v.push(ntheory.from_int[7](r.between(0, 6))) }
+    return from_list(v)
+}
+
+fn rats(r: mut random.Rng, deg: int) -> Poly[rational.Rational] {
+    let mut v = List[rational.Rational]()
+    for _ in 0..(deg + 1) {
+        let q = rational.from_ratio(bigint.from_int(r.between(-9, 9)), bigint.from_int(r.between(1, 5))) or rational.Rational.zero()
+        v.push(q)
+    }
+    return from_list(v)
+}
+
+fn nested(r: mut random.Rng, deg: int) -> Poly[Poly[int]] {
+    let mut v = List[Poly[int]]()
+    for _ in 0..(deg + 1) { v.push(ints(&r, r.between(-1, 2))) }
+    return from_list(v)
+}
+
+fn laws[T: ring + equatable + copyable + formattable](name: string, a: Poly[T], b: Poly[T], c: Poly[T]) {
+    let zero = Poly[T].zero()
+    let one = Poly[T].one()
+    assert(a + b == b + a && a * b == b * a, f"{name}: commutative, {a} {b}")
+    assert((a + b) + c == a + (b + c) && (a * b) * c == a * (b * c), f"{name}: associative")
+    assert(a * (b + c) == a * b + a * c, f"{name}: distributive")
+    assert(a + zero == a && a * one == a && a * zero == zero && a - a == zero, f"{name}: identities, {a}")
+    if !a.is_zero() && !b.is_zero() {
+        // Over GF(7) and the others here, no zero divisors: degrees add.
+        assert((a * b).degree() == a.degree() + b.degree(), f"{name}: degrees add, {a} {b}")
+    }
+    assert(a.pow(3) == a * a * a && a ** 0 == one, f"{name}: powers")
+    assert((a * b).derivative() == a.derivative() * b + a * b.derivative(), f"{name}: Leibniz, {a} {b}")
+    assert(a.compose(b).derivative() == a.derivative().compose(b) * b.derivative(), f"{name}: the chain rule")
+}
+
+@test fn ring_laws() {
+    let mut r = random.seed(5543)
+    for _ in 0..200 {
+        laws("int", ints(&r, r.between(-1, 6)), ints(&r, r.between(-1, 6)), ints(&r, r.between(-1, 6)))
+        laws("mod 7", mods(&r, r.between(-1, 6)), mods(&r, r.between(-1, 6)), mods(&r, r.between(-1, 6)))
+        laws("rational", rats(&r, r.between(-1, 5)), rats(&r, r.between(-1, 5)), rats(&r, r.between(-1, 5)))
+    }
+    for _ in 0..30 {
+        laws("nested", nested(&r, r.between(-1, 3)), nested(&r, r.between(-1, 3)), nested(&r, r.between(-1, 3)))
+    }
+}
+
+@test fn karatsuba() {
+    let mut r = random.seed(5544)
+    for _ in 0..20 {
+        let a = ints(&r, r.between(30, 120))
+        let b = ints(&r, r.between(30, 120))
+        assert(from_list(product(a.cs[..], b.cs[..])) == from_list(schoolbook(a.cs[..], b.cs[..])), "Karatsuba is the schoolbook product")
+    }
+}
+
+@test fn evaluation() {
+    let x = x[int]()
+    let p = x.pow(3) - x.scale(2) + constant(1)
+    assert(p.eval(2) == 5 && p.eval(0) == 1 && p.eval(-1) == 2, "p(2), p(0), p(-1)")
+    assert(p.derivative() == x.pow(2).scale(3) - constant(2), "p'")
+    assert(p.compose(x + constant(1)).eval(1) == p.eval(2), "p(x + 1) at 1")
+    assert(from_roots([1, 2, 3][..]) == of([-6, 11, -6, 1][..]), "from the roots")
+    assert(Poly[int].zero().degree() == -1 && p.degree() == 3 && p.lead() == 1 && p.coeff(9) == 0, "degree and coefficients")
+    let m = x.map(fn(c: int) -> f64 { return c as f64 })
+    assert(m.eval(0.5) == 0.5, "mapped to f64")
+    // Over GF(7), the derivative of x^7 vanishes.
+    let y = the_x[ntheory.Mod[7]]()
+    assert(y.pow(7).derivative().is_zero() && (y.pow(7) - y).eval(ntheory.of[7](3)) == ntheory.Mod[7].zero(), "Fermat as a polynomial")
+}
+
+@test fn division() {
+    let mut r = random.seed(5545)
+    for _ in 0..300 {
+        let a = rats(&r, r.between(-1, 8))
+        let b = rats(&r, r.between(0, 5))
+        if b.is_zero() { continue }
+        let (q, rem) = div_rem(a, b)
+        assert(q * b + rem == a && rem.degree() < b.degree(), f"a == q*b + r, {a} by {b}")
+        let ai = ints(&r, r.between(-1, 8))
+        let bi = ints(&r, r.between(0, 5))
+        if bi.is_zero() { continue }
+        let (pq, pr) = pseudo_div_rem(ai, bi)
+        let n = if ai.degree() >= bi.degree() { ai.degree() - bi.degree() + 1 } else { 0 }
+        let mut lc = 1
+        for _ in 0..n { lc = lc * bi.lead() }
+        assert(ai.scale(lc) == pq * bi + pr && pr.degree() < bi.degree(), f"lc^k a == q*b + r, {ai} by {bi}")
+        let monic_b = bi + monomial(1, (bi.degree() + 1) as size)
+        let (mq, mr) = div_rem_monic(ai, monic_b)
+        assert(mq * monic_b + mr == ai && mr.degree() < monic_b.degree(), "by a monic divisor")
+    }
+}
+
+@test fn gcds() {
+    let mut r = random.seed(5546)
+    for _ in 0..200 {
+        let c = rats(&r, r.between(0, 3))
+        let a = rats(&r, r.between(-1, 4)) * c
+        let b = rats(&r, r.between(-1, 4)) * c
+        let g = gcd(a, b)
+        let (g2, s, t) = ext_gcd(a, b)
+        assert(g == g2 && s * a + t * b == g, f"Bézout, {a} and {b}")
+        if !g.is_zero() {
+            assert(g.is_monic(), "monic")
+            let (_, ra) = div_rem(a, g)
+            let (_, rb) = div_rem(b, g)
+            assert(ra.is_zero() && rb.is_zero(), "divides both")
+            if !c.is_zero() {
+                let (_, rc) = div_rem(g, c)
+                assert(rc.is_zero(), f"the planted factor divides the gcd, {c} {g}")
+            }
+        }
+    }
+    let x = x[bigint.Int]()
+    let two = bigint.from_int(2)
+    let one = constant(bigint.one())
+    let a = (x + one).scale(two.copy()).mul(x - one)
+    let b = (x + one).scale(bigint.from_int(-4)).mul(x + one.scale(two))
+    assert(gcd_int(a, b) == (x + one).scale(two), "gcd_int with contents")
+    assert(content(a) == two && primitive_part(a.neg()).lead() == bigint.from_int(-1), "content and primitive part")
+    assert(gcd_int(Poly[bigint.Int].zero(), b) == b.neg(), "with zero, the lead made positive")
+}
+
+@test fn resultants() {
+    let x = x[rational.Rational]()
+    let one = constant(rational.Rational.one())
+    // res(x^2 + 1, x - 2) = 2^2 + 1 = 5; disc(x^2 + bx + c) = b² - 4c.
+    assert(resultant(x * x + one, x - one.scale(rational.from_int(2))) == rational.from_int(5), "a resultant")
+    assert(discriminant(x * x + x.scale(rational.from_int(3)) + one) == rational.from_int(5), "a discriminant")
+    let xi = the_x[bigint.Int]()
+    let p = xi.pow(3) - xi + constant(bigint.one())
+    assert(discriminant_int(p) == bigint.from_int(-23), "the discriminant of x^3 - x + 1 is -23")
+    assert(resultant_int(p, p.derivative()) == bigint.from_int(23), "and its resultant with p', the sign flipped for degree 3")
+}
+
+@test fn text() {
+    let x = x[int]()
+    assert(f"{x.pow(3) - x.scale(2) + constant(1)}" == "x**3 - 2*x + 1", "integers")
+    assert(f"{x.neg() + constant(-1)}" == "-x - 1" && f"{Poly[int].zero()}" == "0" && f"{constant(-7)}" == "-7", "signs, zero, a constant")
+    assert(x.scale(5).format_in("t") == "5*t", "another variable")
+    let y = the_x[ntheory.Mod[7]]()
+    assert(f"{y.neg() + y.pow(2)}" == "x**2 + 6*x", "residues have no sign")
+    let q = the_x[rational.Rational]().scale(rational.from_ratio(bigint.from_int(-1), bigint.from_int(3)) or rational.Rational.zero())
+    assert(f"{q}" == "-1/3*x", "a rational coefficient")
+    let z = the_x[Poly[int]]()
+    let w = z.scale(x + constant(1)) + constant(x.neg())
+    assert(f"{w}" == "(x + 1)*x - x", "a polynomial coefficient in parentheses")
+}

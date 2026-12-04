@@ -187,14 +187,6 @@ func TestPanicTraceInline(t *testing.T) {
 			"  at main.mid (" + src + ":9)\n" +
 			"  at main.outer (" + src + ":13)\n" +
 			"  at main.main (" + src + ":18)\n"
-		if backend == "c" {
-			// There @inline is always_inline, without optimisation
-			// too: mid has no frame, and its line is outer's.
-			want = "panic: too many\n" +
-				"  at main.limit (" + src + ":4)\n" +
-				"  at main.outer (" + src + ":9)\n" +
-				"  at main.main (" + src + ":18)\n"
-		}
 		if got != want {
 			t.Errorf("%s: trace:\n%s\nwant:\n%s", backend, got, want)
 		}

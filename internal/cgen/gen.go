@@ -2104,12 +2104,14 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 			g.scrubProto(inst)
 			return inst
 		}
-	} else if plainFunc(fn) && (g.pkg == nil || fn.Pkg.IsMain && !fnAttr(fn, "inline")) {
+	} else if plainFunc(fn) && (g.pkg == nil || fn.Pkg.IsMain || fnAttr(fn, "inline")) {
 		// A program built as one unit, as the LLVM backend builds every
-		// program, or a function of the main package: the function is
-		// static, and still goes by the name it has under separate
-		// compilation, so that a panic trace and a profile read
-		// package.function whichever way it was built.
+		// program, a function of the main package, or an @inline one,
+		// a static copy in each unit that calls it: the function goes
+		// by the name it has under separate compilation, so that a
+		// panic trace and a profile read package.function whichever way
+		// it was built. Without optimisation an @inline function keeps
+		// its frame (DX_INLINE), and the trace names it.
 		inst.name = externalName(fn)
 	}
 	if fn.Extern == "js" {
@@ -2217,8 +2219,9 @@ func (g *Gen) signatureC(inst *fnInst) string {
 var leafSink func(name string, need int)
 
 // inlineAttrC spells @inline and @cold for the C compiler (SYNTAX §16).
-// @inline is always_inline, which also holds without optimisation; a
-// function that reaches itself cannot be inlined into itself, and
+// @inline is always_inline where the C compiler optimises (DX_INLINE,
+// deox.h) and the hint alone at -O0, where inlining would sum every
+// call's locals into the caller's frame; a function that reaches itself cannot be inlined into itself, and
 // there the attribute is the hint `inline` only. @cold keeps the
 // function out of line and out of the way of the hot code; @noinline
 // only keeps it out of line.
@@ -2238,7 +2241,7 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 	case fnAttr(inst.fn, "inline") && g.recursive(inst.fn):
 		return "inline "
 	case fnAttr(inst.fn, "inline"):
-		return "inline __attribute__((always_inline)) "
+		return "DX_INLINE "
 	case fnAttr(inst.fn, "cold"):
 		return "__attribute__((cold, noinline)) "
 	case fnAttr(inst.fn, "noinline"):

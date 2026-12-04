@@ -1,0 +1,411 @@
+// Factoring: trial division, Pollard's rho in Brent's form, and
+// Lenstra's elliptic curve method on Montgomery curves.
+
+import "math"
+import "math/bigint"
+
+/// The prime factors of n in increasing order, each with its
+/// multiplicity: 360 gives [(2, 3), (3, 2), (5, 1)]. 1 gives an empty
+/// list. Panics when n is zero.
+pub fn factor_u64(n: u64) -> List[(u64, u32)] {
+    if n == 0 { panic("ntheory: factor of zero") }
+    let mut ps = List[u64]()
+    let m = trial_u64(n, &ps)
+    if m > 1 { split_u64(m, &ps) }
+    return group_u64(ps)
+}
+
+/// Divides n by the small primes, pushing each it finds, and returns
+/// what is left, which has no prime factor below 4096.
+fn trial_u64(n: u64, ps: mut List[u64]) -> u64 {
+    let mut m = n
+    for p in small_primes {
+        if p * p > m { break }
+        while m % p == 0 {
+            ps.push(p)
+            m = m / p
+        }
+    }
+    if m > 1 && m < 4096 * 4096 {
+        // Nothing below 4096 divides it, so it is prime.
+        ps.push(m)
+        return 1
+    }
+    return m.copy()
+}
+
+/// Pushes the prime factors of m, which is above 1.
+fn split_u64(m: u64, ps: mut List[u64]) {
+    if is_prime_u64(m) {
+        ps.push(m)
+        return
+    }
+    let mut c: u64 = 1
+    while true {
+        let d = rho_u64(m, c)
+        if d != m {
+            split_u64(d, &ps)
+            split_u64(m / d, &ps)
+            return
+        }
+        c += 1
+    }
+}
+
+fn gcd_u64(a: u64, b: u64) -> u64 {
+    let mut x = a
+    let mut y = b
+    while y != 0 {
+        let t = x % y
+        x = y
+        y = t
+    }
+    return x
+}
+
+/// A factor of the composite n by Brent's form of Pollard's rho with
+/// f(y) = y² + c, or n when this c fails.
+fn rho_u64(n: u64, c: u64) -> u64 {
+    if n % 2 == 0 { return 2 }
+    let f = fn(y: u64) -> u64 { return ((y as u128 * y as u128 + c as u128) % n as u128) as u64 }
+    let mut y: u64 = 2
+    let mut x: u64 = 2
+    let mut ys: u64 = 2
+    let mut r: u64 = 1
+    let mut q: u64 = 1
+    let mut g: u64 = 1
+    let m: u64 = 128
+    while g == 1 {
+        x = y
+        for _ in 0..r { y = f(y) }
+        let mut k: u64 = 0
+        while k < r && g == 1 {
+            ys = y
+            let steps = if m < r - k { m } else { r - k }
+            for _ in 0..steps {
+                y = f(y)
+                q = mulmod(q, if x > y { x - y } else { y - x }, n)
+            }
+            g = gcd_u64(q, n)
+            k += m
+        }
+        r *= 2
+    }
+    if g == n {
+        // The batch overshot: step one at a time from its start.
+        while true {
+            ys = f(ys)
+            g = gcd_u64(if x > ys { x - ys } else { ys - x }, n)
+            if g > 1 { break }
+        }
+    }
+    return g
+}
+
+fn group_u64(ps: own List[u64]) -> List[(u64, u32)] {
+    let mut s = ps
+    s.sort(fn(a, b) { return a < b })
+    let mut out = List[(u64, u32)]()
+    for p in s {
+        let k = out.len()
+        if k > 0 && out[k - 1].0 == p {
+            out[k - 1] = (p, out[k - 1].1 + 1)
+        } else {
+            out.push((p, 1))
+        }
+    }
+    return out
+}
+
+/// The prime factors of |n| in increasing order, each with its
+/// multiplicity: -360 gives [(2, 3), (3, 2), (5, 1)]. 1 and -1 give an
+/// empty list. Panics when n is zero. Trial division by the primes
+/// below 4096, then for what is left Pollard's rho in Brent's form,
+/// and past that Lenstra's ECM with bounds that rise with each curve,
+/// as GMP-ECM's table does: a factor of 20 digits takes seconds, one
+/// of 30 minutes or more, and a number that is the product of two
+/// large primes of like size takes as long as its smaller one does.
+pub fn factor(n: bigint.Int) -> List[(bigint.Int, u32)] {
+    if n.is_zero() { panic("ntheory: factor of zero") }
+    let mut m = n.abs()
+    let mut ps = List[bigint.Int]()
+    for p in small_primes {
+        let bp = big(p)
+        if bp.mul(bp) > m { break }
+        while true {
+            let (q, r) = m.div_rem(bp)
+            if !r.is_zero() { break }
+            ps.push(bp.copy())
+            m = q
+        }
+    }
+    let mut work = List[(bigint.Int, u32)]()
+    if m != bigint.one() { work.push((m, 1)) }
+    let mut out = List[(bigint.Int, u32)]()
+    for p in ps { out.push((p.copy(), 1)) }
+    while work.len() > 0 {
+        let (c, e) = work.pop() or panic("unreachable")
+        match small(c.copy()) {
+            Some(v) => {
+                for (p, k) in factor_u64(v) { out.push((big(p), k * e)) }
+                continue
+            }
+            None    => { }
+        }
+        if is_prime(c.copy()) {
+            out.push((c, e))
+            continue
+        }
+        let (root, k) = perfect_power(c.copy())
+        if k > 1 {
+            work.push((root, e * k))
+            continue
+        }
+        let d = find_factor(c.copy())
+        let other = c.div_trunc(d)
+        work.push((d, e))
+        work.push((other, e))
+    }
+    out.sort(fn(a, b) { return a.0 < b.0 })
+    let mut grouped = List[(bigint.Int, u32)]()
+    for (p, e) in out {
+        let k = grouped.len()
+        if k > 0 && grouped[k - 1].0 == p {
+            grouped[k - 1] = (p.copy(), grouped[k - 1].1 + e)
+        } else {
+            grouped.push((p.copy(), e))
+        }
+    }
+    return grouped
+}
+
+/// (r, k) with r^k == m and k the largest such, (m, 1) when m is no
+/// perfect power.
+fn perfect_power(m: bigint.Int) -> (bigint.Int, u32) {
+    let bits = m.bit_len() as u64
+    let mut best = m.copy()
+    let mut bk: u32 = 1
+    let mut k: u64 = 2
+    while k <= bits {
+        let r = m.nth_root(k) or bigint.zero()
+        if r.pow(k) == m {
+            best = r
+            bk = k as u32
+        }
+        k += 1
+    }
+    if bk > 1 {
+        // The root may be a power itself: 2^12 found as (2^6)^2 first is
+        // then (2, 12) by the largest k, which the loop keeps.
+        return (best, bk)
+    }
+    return (m.copy(), 1)
+}
+
+/// A proper factor of the composite m, no perfect power, above 2^64:
+/// rho for a while, then ECM until a curve finds one.
+fn find_factor(m: bigint.Int) -> bigint.Int {
+    // Rho finds a factor p in about √p steps, so a short run catches
+    // those up to 10^8 or so, past trial division's; ECM is quicker
+    // beyond.
+    match rho_big(m.copy(), 1, 1 << 13) {
+        Some(d) => return d
+        None    => { }
+    }
+    let mut sigma: u64 = 6 + (small(m.rem(big(1000003))) or 0)
+    // GMP-ECM's bounds for factors of 15, 20, 25, 30, 35, 40 and 45
+    // digits, and the curves each is expected to take.
+    let b1s = [2000 as u64, 11000, 50000, 250000, 1000000, 3000000, 11000000]
+    let curves = [25, 90, 300, 700, 1800, 5100, 10600]
+    for level in 0..7 {
+        for _ in 0..curves[level as size] {
+            sigma += 1
+            match ecm_curve(m.copy(), sigma, b1s[level as size]) {
+                Some(d) => return d
+                None    => { }
+            }
+        }
+    }
+    // Past 45 digits: more curves at the last bounds, without end.
+    while true {
+        sigma += 1
+        match ecm_curve(m.copy(), sigma, b1s[6]) {
+            Some(d) => return d
+            None    => { }
+        }
+    }
+    return m.copy()
+}
+
+/// Brent's rho over bigint.Int, up to `limit` steps: a proper factor,
+/// or None.
+fn rho_big(n: bigint.Int, c: u64, limit: u64) -> Option[bigint.Int] {
+    let bc = big(c)
+    let mut y = two()
+    let mut x = two()
+    let mut ys = two()
+    let mut r: u64 = 1
+    let mut q = bigint.one()
+    let mut g = bigint.one()
+    let m: u64 = 128
+    let mut steps: u64 = 0
+    while g == bigint.one() {
+        if steps > limit { return None }
+        x = y.copy()
+        for _ in 0..r { y = y.mul(y).add(bc).rem(n) }
+        let mut k: u64 = 0
+        while k < r && g == bigint.one() {
+            ys = y.copy()
+            let batch = if m < r - k { m } else { r - k }
+            for _ in 0..batch {
+                y = y.mul(y).add(bc).rem(n)
+                q = q.mul(x.sub(y).abs()).rem(n)
+            }
+            g = q.gcd(n)
+            k += m
+            steps += batch
+        }
+        r *= 2
+    }
+    if g == n {
+        while true {
+            ys = ys.mul(ys).add(bc).rem(n)
+            g = x.sub(ys).abs().gcd(n)
+            if g != bigint.one() { break }
+        }
+    }
+    if g == n { return None }
+    return Some(g)
+}
+
+// ---------------------------------------------------------------------
+// ECM on Montgomery curves B y² = x³ + A x² + x, in the coordinates
+// (X : Z), with a24 = (A + 2) / 4.
+
+struct Curve {
+    n: bigint.Int
+    a24: bigint.Int
+}
+
+struct Pt {
+    x: bigint.Int
+    z: bigint.Int
+}
+
+fn (c: Curve) md(a: bigint.Int) -> bigint.Int { return a.rem_euclid(c.n) }
+
+fn (c: Curve) dbl(p: Pt) -> Pt {
+    let s = c.md(p.x.add(p.z))
+    let d = c.md(p.x.sub(p.z))
+    let t1 = c.md(s.mul(s))
+    let t2 = c.md(d.mul(d))
+    let t3 = c.md(t1.sub(t2))
+    return Pt{ x: c.md(t1.mul(t2)), z: c.md(t3.mul(t2.add(c.md(c.a24.mul(t3))))) }
+}
+
+/// p + q, given p - q.
+fn (c: Curve) add(p: Pt, q: Pt, diff: Pt) -> Pt {
+    let u = c.md(p.x.sub(p.z).mul(q.x.add(q.z)))
+    let v = c.md(p.x.add(p.z).mul(q.x.sub(q.z)))
+    let s = c.md(u.add(v))
+    let d = c.md(u.sub(v))
+    return Pt{ x: c.md(diff.z.mul(s.mul(s))), z: c.md(diff.x.mul(d.mul(d))) }
+}
+
+/// k p by Montgomery's ladder, k at least 1.
+fn (c: Curve) times(k: u64, p: Pt) -> Pt {
+    let mut r0 = p.copy()
+    let mut r1 = c.dbl(p)
+    let mut i = 63 - (math.leading_zeros(k) as u64)
+    while i > 0 {
+        i -= 1
+        if (k >> i) & 1 == 1 {
+            r0 = c.add(r1, r0, p)
+            r1 = c.dbl(r1)
+        } else {
+            r1 = c.add(r0, r1, p)
+            r0 = c.dbl(r0)
+        }
+    }
+    return r0
+}
+
+/// One curve, by Suyama's parametrisation from sigma, with stage 1 to
+/// b1 and stage 2 to 50 b1: a proper factor of n, or None.
+fn ecm_curve(n: bigint.Int, sigma: u64, b1: u64) -> Option[bigint.Int] {
+    let s = big(sigma)
+    let u = s.mul(s).sub(big(5)).rem_euclid(n)
+    let v = s.shl(2).rem_euclid(n)
+    let u3 = u.mul(u).mul(u).rem(n)
+    let vmu = v.sub(u).rem_euclid(n)
+    let num = vmu.mul(vmu).mul(vmu).mul(u.mul(big(3)).add(v)).rem(n)
+    let den = big(16).mul(u3).mul(v).rem(n)
+    let inv = match den.mod_inv(n) {
+        Some(i) => i
+        None    => {
+            let g = den.gcd(n)
+            if g != bigint.one() && g != n { return Some(g) }
+            return None
+        }
+    }
+    let c = Curve{ n: n.copy(), a24: num.mul(inv).rem(n) }
+    let mut p = Pt{ x: u3, z: v.mul(v).mul(v).rem(n) }
+    // Stage 1: every prime power up to b1.
+    for q in primes_below(b1 + 1) {
+        let mut qk = q
+        while qk <= b1 / q { qk *= q }
+        p = c.times(qk, p)
+    }
+    let g1 = p.z.gcd(n)
+    if g1 == n { return None }
+    if g1 != bigint.one() { return Some(g1) }
+    // Stage 2: a prime l from b1 up to 50 b1, as l = k w ± j with j
+    // coprime to w, by the product of X(kwQ) Z(jQ) - X(jQ) Z(kwQ).
+    let b2 = 50 * b1
+    let w: u64 = 210
+    let q2 = c.dbl(p)
+    let mut js = List[u64]()
+    let mut jp = List[Pt]()
+    let mut prev = p.copy()  // (j - 2) Q, starting at -Q's X, Z = Q's
+    let mut cur = p.copy()   // j Q
+    let mut j: u64 = 1
+    while j < w / 2 {
+        if gcd_u64(j, w) == 1 {
+            js.push(j)
+            jp.push(cur.copy())
+        }
+        let next = if j == 1 { c.add(q2, cur, cur) } else { c.add(cur, q2, prev) }
+        prev = cur
+        cur = next
+        j += 2
+    }
+    let wq = c.times(w, p)
+    let mut k = b1 / w
+    if k == 0 { k = 1 }
+    let mut gprev = if k == 1 { p.copy() } else { c.times((k - 1) * w, p) }
+    let mut gk = c.times(k * w, p)
+    if k == 1 {
+        // gprev stands for 0 Q in the recurrence below, which has no
+        // (X : Z); restart from 1 w and 2 w instead.
+        gprev = wq.copy()
+        gk = c.dbl(wq)
+        k = 2
+    }
+    let mut acc = bigint.one()
+    while k * w <= b2 + w {
+        for i in 0..js.len() {
+            let jj = js[i]
+            if is_prime_u64(k * w - jj) || is_prime_u64(k * w + jj) {
+                let t = gk.x.mul(jp[i].z).sub(jp[i].x.mul(gk.z))
+                acc = acc.mul(t).rem_euclid(n)
+            }
+        }
+        let next = c.add(gk, wq, gprev)
+        gprev = gk
+        gk = next
+        k += 1
+    }
+    let g2 = acc.gcd(n)
+    if g2 != bigint.one() && g2 != n { return Some(g2) }
+    return None
+}

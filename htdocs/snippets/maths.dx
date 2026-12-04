@@ -1,5 +1,6 @@
 // Snippets for the "Mathematicians" section of personas.html.
 // htdocs/check.py runs `deox check` on this file.
+import "math/bigfloat"
 import "math/bigint"
 import "math/complex"
 import "math/rational"
@@ -30,4 +31,12 @@ fn literals() -> bool {
     let p: bigint.Int = (1 << 255) - 19
     let z: complex.Complex[f64] = 2.5
     return p.is_prime() && z * z + 1 == 7.25
+}
+
+// e^π - π to 200 bits, the subtraction rounded down: correctly
+// rounded, as MPFR rounds it, so 19.999099979... and not 20.
+fn almost_twenty() -> bool {
+    let pi = bigfloat.Float[200].pi()
+    let (x, _) = pi.exp().sub_round(pi, bigfloat.Rounding.Down)
+    return x < 20 && x > 19.999
 }

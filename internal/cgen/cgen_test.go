@@ -792,6 +792,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "ok 3\nerror: main: outer: middle: bad\n",
 		},
 		{
+			file:    "condmethods.dx",
+			wantOut: "42 3 <21> 1.5 3\n1 1.5 49 1.5\n",
+		},
+		{
 			file:    "fortemp.dx",
 			wantOut: "true false 0\n3 is over 2\n3 0\n26 0\ndog\ncat with 9 lives\ndog\n",
 		},
@@ -1709,7 +1713,7 @@ func TestSeparateCompilation(t *testing.T) {
 				// its body, so that the C compiler can inline it there.
 				holders := 0
 				for _, u := range units {
-					if strings.Contains(u.C, "inline __attribute__((always_inline)) dx_int") && strings.Contains(u.C, "util_double_(dx_int p_x) {") {
+					if strings.Contains(u.C, "DX_INLINE dx_int dxe_") && strings.Contains(u.C, "util_f_double_(dx_int p_x) {") {
 						holders++
 					}
 				}
@@ -2018,6 +2022,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/rewrap.dx", must: true},
 		{file: "../checker/testdata/ok/fortemp.dx", must: true},
 		{file: "../checker/testdata/ok/whiletemp.dx", must: true},
+		{file: "../checker/testdata/ok/condmethods.dx", must: true},
 		{file: "../../examples/maze.dx", args: []string{"selftest"}, must: true},
 		{file: "../checker/testdata/ok/bytelit.dx", must: true},
 		{file: "../checker/testdata/ok/panicflags.dx", must: true},

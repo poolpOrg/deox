@@ -1,7 +1,8 @@
 # Polynomials and number theory: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is this page; the others are not started. It is written to find
+Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+would be built" are done: this page, std/math/ntheory, and std/math/poly
+with its factoring and roots. It is written to find
 out what a mathematician needs beyond the exact numbers std already
 has, `bigint.Int`, `rational.Rational` and `complex.Complex[T]`, to do
 algebra and number theory: integers modulo n as a ring that generic
@@ -355,6 +356,77 @@ cleared before it is made. Every test runs under both backends.
    squares, products of two 30-digit primes), and the test compares
    them by block as bigint's vectors do. `primes_below(10^7)` is
    checked by its count and checksum.
+
+   *Done.* std/math/ntheory holds `Mod[M]` and every function above,
+   with three differences from this page:
+   - **The modulus was below 2^63 at first, not 2^64.** The compiler
+     held a constant argument in an `int64` whatever the parameter's
+     type, so `Mod[18446744073709551557]` was refused, and
+     `Mod[2^63 - 25]` stood in for it in the tests. #594 made a
+     constant argument take its type's whole range, and the tests now
+     have `Mod[2^64 - 59]` and `Mod[2^64 - 1]` beside it.
+   - **`crt`'s second value is the lcm of the moduli,** as SymPy's
+     `solve_congruence` gives it. SymPy's `crt` gives their product
+     where they are not coprime, so the vectors come from
+     `solve_congruence`.
+   - **No sieve to 10^7.** `primes_below(10^6)` is checked by its
+     count, 78498, and its sum.
+
+   Two changes to the compiler came with it:
+   - The evaluator binds a constant parameter used as a value, so
+     `Mod[M].from_literal` reads `M`: `let a: Mod[7] = 10` is 3, and
+     `a * 2 + 1` converts its literals.
+   - A use-after-free in the C backend, found here and fixed in its own
+     PR (fix/while-cond-temps): a `while` condition's temporaries were
+     dropped before the condition was tested, so `while
+     !is_prime(c.copy())` read freed limbs.
+
+   `Mod[M]` multiplies in `u128` and reduces with `%`, which is fast
+   enough that Montgomery's form is left for when a profile asks.
+   `is_prime` is Miller–Rabin with Sinclair's seven bases below 2^64,
+   and BPSW above. Its strong Lucas test uses Selfridge's parameters,
+   doubling and adding by the bits of n + 1. It refuses a perfect
+   square first, as Selfridge's search for D needs.
+
+   `factor` works in stages:
+   - trial division by the 564 primes below 4096, which the compiler
+     sieves into a `const`;
+   - Brent's rho, over `u128` products below 2^64;
+   - above 2^64, 8192 rho steps, then ECM on Montgomery curves from
+     Suyama's parametrisation. ECM's stage 1 bound rises through
+     GMP-ECM's levels for 15 to 45 digits, and stage 2 runs to 50 times
+     it, by baby and giant steps of 210. Every draw is seeded from the
+     number, so a run repeats.
+
+   A perfect power is taken apart by `nth_root` before ECM, which
+   cannot split one. `random_prime` is in a file built only for
+   targets with an operating system, as bigint's random functions are.
+
+   The tests:
+   - std/math/ntheory/mod_test.dx holds the laws over `Mod[2]`,
+     `Mod[7]`, `Mod[2^61 - 1]`, `Mod[2^63 - 25]`, `Mod[2^64 - 59]`,
+     `Mod[9]`, `Mod[10^6]`, `Mod[2^63 - 1]` and `Mod[2^64 - 1]`, Fermat's little theorem for the
+     primes, the non-units of a composite refused, the literals, and
+     the generic elimination over `Mod[10^9 + 7]`.
+   - ntheory_test.dx holds known answers: pseudoprimes to the
+     Miller–Rabin bases, 2^127 - 1, F6 by rho and F7 by ECM, Jacobi and
+     Kronecker symbols, roots modulo 2^64 - 2^32 + 1, CRT with moduli
+     that are not coprime, and random primes of 2 to 256 bits.
+   - agrees_test.dx compares with SymPy 1.14.0 through vectors_test.dx,
+     which scripts/ntheory_vectors.py writes. It holds 50 edge numbers,
+     with their primality and factors: Carmichael numbers, eight
+     Chernick numbers above 2^64, strong Lucas pseudoprimes, strong
+     pseudoprimes to base 2, prime powers past 2^64, Mersenne and Fermat
+     numbers, and a 15-digit factor beside a 25-digit one. It also holds
+     checksums of 600 drawn cases of `is_prime`, `next_prime` and
+     `prev_prime`, 1000 of `kronecker` and `jacobi`, 400 of `sqrt_mod`,
+     500 of `crt`, and 300 of `factor`, `totient`, `moebius` and
+     `divisors`.
+
+   All pass under both backends, in about 10 seconds under LLVM.
+   Products of two 30-digit primes are left out: ECM takes minutes on
+   them. That cost is this page's open question about a quadratic
+   sieve.
 3. **Polynomials.** std/math/poly with `Poly[T]`, arithmetic,
    division, gcds, resultants, evaluation, composition, the derivative
    and printing. Test: the ring laws over `Poly[int]`, `Poly[Mod[7]]`,
@@ -363,6 +435,49 @@ cleared before it is made. Every test runs under both backends.
    `gcd_int` against SymPy's `gcd` over drawn pairs with a planted
    common factor; `resultant` and `discriminant` against SymPy's; the
    text against SymPy's `str` with `^` written `**`.
+
+   *Done.* std/math/poly holds `Poly[T]` with the functions above and
+   `monic`. It differs from this page in five places:
+   - **The bound adds `formattable`:** `Poly[T: ring + equatable +
+     copyable + formattable]`, since `format` is a method and a method
+     is for every `T`. Every ring here has a text.
+   - **There is no `hash`,** for the same reason, so a `Poly` is no
+     `Map` key. A method that exists only where `T` is `hashable`
+     needs the conditional methods the issue's Complex question asks
+     for.
+   - **`resultant_int` and `discriminant_int` work through the
+     rationals,** where every quotient is exact, rather than through
+     the subresultants. `gcd_int` does use the subresultant sequence.
+   - **Karatsuba starts at 32 coefficients,** where it is already 12%
+     faster than the schoolbook product over 64-bit `bigint.Int`
+     coefficients, and twice as fast at 128.
+   - **No literals beside a `Poly`:** `x**3 - 2*x + 1` is written
+     `x.pow(3) - x.scale(2) + poly.constant(1)`. The open question
+     stays open.
+
+   SymPy 1.14's `resultant` gives the wrong sign when the first
+   polynomial has the lower degree and both degrees are odd: it
+   disagrees with its own Sylvester determinant. So the vectors take it
+   the other way round, with the sign the definition gives, and
+   `poly.resultant` matches the determinant.
+
+   The tests:
+   - std/math/poly/poly_test.dx holds the ring laws, the Leibniz and
+     chain rules over `Poly[int]`, `Poly[Mod[7]]`, `Poly[Rational]` and
+     `Poly[Poly[int]]`; Karatsuba against the schoolbook product; the
+     identities of `div_rem`, `pseudo_div_rem`, `div_rem_monic` and
+     `ext_gcd`, with planted common factors; the derivative of x^7
+     over GF(7); and the text, signs and parentheses included.
+   - agrees_test.dx compares with SymPy through vectors_test.dx, which
+     scripts/poly_vectors.py writes. It holds checksums of 400 cases
+     over ZZ (product, difference, derivative, composition,
+     evaluation, `pseudo_div_rem`, `gcd_int`, `content`,
+     `resultant_int`, `discriminant_int`), 400 over QQ (product,
+     `div_rem`, `gcd`, `ext_gcd`, `resultant`, `discriminant`), and 200
+     each over GF(2), GF(7) and GF(10^9 + 7). Coefficients run to 130
+     bits.
+
+   All pass under both backends.
 4. **Factoring and roots.** Square-free factorization, `factor_mod`,
    `factor` and `factor_q`, `rational_roots`, `real_roots` and
    `refine`. Test: SymPy's `factor_list` over drawn products of known
@@ -372,6 +487,55 @@ cleared before it is made. Every test runs under both backends.
    the real roots, each interval holding exactly one root by SymPy's
    `count_roots`, and refined intervals that hold SymPy's `nroots` to
    the asked width.
+
+   *Done.* std/math/poly gains `square_free`, `square_free_mod`,
+   `factor_mod`, `square_free_int`, `factor`, `factor_q`,
+   `rational_roots`, `real_roots` and `refine`. How they work:
+   - **GF(p).** Factoring modulo a prime runs on a small internal
+     arithmetic over GF(p) with p a value below 2^63 (zp.dx). Zassenhaus
+     needs a prime it picks while it runs, which `Mod[M]` cannot be, so
+     `factor_mod[M]` converts its polynomial to that form and back.
+     The equal-degree splitting draws from a generator seeded from the
+     polynomial, so a run repeats. Over GF(2) it splits by the trace
+     map.
+   - **The integers.** Zassenhaus' algorithm tries the first five of
+     the primes below 100 that keep the square-free part square-free,
+     and keeps the one with the fewest factors. It lifts them by
+     quadratic Hensel steps along a binary tree (von zur Gathen and
+     Gerhard, 15.10 and 15.17) past twice a Mignotte-style bound times
+     the leading coefficient. It then tries products in increasing
+     size, a candidate dividing when it does over the rationals, since
+     it is primitive. A factor x is taken out first.
+   - **The factors' order.** Factors come by degree, then by their
+     coefficients from the highest down, an order of this package's.
+     The tests sort SymPy's lists the same way.
+   - **Real roots.** One Descartes test, on any rational interval
+     through the Möbius map, serves both isolation (bisection from
+     Cauchy's bound) and refinement. So an endpoint that is another
+     root, a midpoint met earlier, needs no care. `real_roots` gives
+     the distinct roots, without multiplicities.
+
+   The tests:
+   - std/math/poly/factor_test.dx holds known answers: the
+     Swinnerton-Dyer polynomials of 2, 3, 5 and of 2, 3, 5, 7 (8
+     factors modulo every prime) irreducible, and beside a factor;
+     multiplicities; factors whose leading coefficient is not one;
+     x^7 + 1 = (x + 1)^7 over GF(7) and the p-th roots of Musser's
+     algorithm; x^16 - x over GF(2) and x^9 - x over GF(3); and roots,
+     √2 to 30 digits among them.
+   - agrees_test.dx compares with SymPy's `factor_list` over 200 drawn
+     products of factors with multiplicities and a signed content, and
+     200 polynomials each over GF(2), GF(3) and GF(7), 100 over
+     GF(10^9 + 7). It also compares `roots(f, filter='Q')` and the
+     number of real roots over 200 more.
+   - `hard_real_roots` isolates the real roots of six polynomials:
+     Wilkinson's of degree 10, Mignotte's x^7 - 2(50x - 1)^2 (two roots
+     3·10^-8 apart), Chebyshev's T8, x^5 - x - 1, (x^2 - 2)(x^2 - 3),
+     and a double root beside a simple one 10^-4 away. It refines each
+     interval to 10^-25 and checks that it holds SymPy's root to 30
+     digits.
+
+   All 24 tests pass under both backends.
 5. **The site.** The maths sections of htdocs/for-you.html and
    htdocs/personas.html: what is in, with its sources, and what still
    is not.

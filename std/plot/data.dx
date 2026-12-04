@@ -3,6 +3,7 @@
 
 import "frame"
 import "math"
+import "stats"
 import "tensor"
 
 // A histogram's bins: n + 1 edges and n counts, and how many values
@@ -13,95 +14,44 @@ struct Binned {
     dropped: size
 }
 
-// The q quantile of sorted, interpolated as NumPy's default is.
-fn quantile(sorted: List[f64], q: f64) -> f64 {
-    let pos = q * (sorted.len() - 1) as f64
-    let lo = math.floor(pos) as size
-    if lo + 1 >= sorted.len() { return sorted[sorted.len() - 1] }
-    let frac = pos - lo as f64
-    return sorted[lo] + (sorted[lo + 1] - sorted[lo]) * frac
-}
-
+// The bins of a histogram, counted by stats.histogram: Auto is NumPy's
+// "auto" rule, which std/stats has. What plot refuses it says in its
+// own words first.
 fn count_bins(values: []f64, bins: Bins) -> Result[Binned, Error] {
-    let mut kept = List[f64]()
-    let mut dropped: size = 0
+    let mut finite_values: size = 0
     for v in values {
-        if finite(v) { kept.push(v) } else { dropped += 1 }
+        if finite(v) { finite_values += 1 }
     }
-    let mut edges = List[f64]()
-    match bins {
+    let sb = match bins {
         Edges(e) => {
             if e.len() < 2 { return Err(Invalid("plot.histogram: Bins.Edges needs two edges at least")) }
             for k in 1..e.len() {
                 if !(e[k] > e[k - 1]) { return Err(Invalid(f"plot.histogram: edge {k} is {e[k]}, not above edge {k - 1}, {e[k - 1]}: edges must increase")) }
             }
-            for x in e { edges.push(x) }
+            stats.Bins.Edges(e.copy())
         }
-        _        => {
-            if kept.len() == 0 { return Err(Empty(f"plot.histogram: all {values.len()} values are NaN: there is nothing to count")) }
-            let mut sorted = kept.copy()
-            sorted.sort(fn(a, b) => a < b)
-            let lo = sorted[0]
-            let hi = sorted[sorted.len() - 1]
-            if hi == lo {
-                edges.push(lo - 0.5)
-                edges.push(hi + 0.5)
-            } else {
-                let mut n: size = 1
-                match bins {
-                    Count(k) => {
-                        if k == 0 { return Err(Invalid("plot.histogram: Bins.Count(0); give one bin at least")) }
-                        n = k
-                    }
-                    Width(w) => {
-                        if !(w > 0.0) { return Err(Invalid(f"plot.histogram: Bins.Width({w}); give a width above 0")) }
-                        n = math.ceil((hi - lo) / w) as size
-                        if n == 0 { n = 1 }
-                    }
-                    _        => {
-                        let iqr = quantile(sorted, 0.75) - quantile(sorted, 0.25)
-                        let count = sorted.len() as f64
-                        if iqr > 0.0 {
-                            let w = 2.0 * iqr / math.pow(count, 1.0 / 3.0)
-                            n = math.ceil((hi - lo) / w) as size
-                        } else {
-                            n = math.ceil(math.log2(count)) as size + 1
-                        }
-                        if n == 0 { n = 1 }
-                    }
-                }
-                match bins {
-                    Width(w) => {
-                        for k in 0..n + 1 { edges.push(lo + k as f64 * w) }
-                    }
-                    _        => {
-                        for k in 0..n + 1 { edges.push(if k == n { hi } else { lo + k as f64 * (hi - lo) / n as f64 }) }
-                    }
-                }
-            }
+        Count(k) => {
+            if finite_values == 0 { return Err(Empty(f"plot.histogram: all {values.len()} values are NaN: there is nothing to count")) }
+            if k == 0 { return Err(Invalid("plot.histogram: Bins.Count(0); give one bin at least")) }
+            stats.Bins.Count(k)
+        }
+        Width(w) => {
+            if finite_values == 0 { return Err(Empty(f"plot.histogram: all {values.len()} values are NaN: there is nothing to count")) }
+            if !(w > 0.0) { return Err(Invalid(f"plot.histogram: Bins.Width({w}); give a width above 0")) }
+            stats.Bins.Width(w)
+        }
+        Auto     => {
+            if finite_values == 0 { return Err(Empty(f"plot.histogram: all {values.len()} values are NaN: there is nothing to count")) }
+            stats.Bins.Auto
         }
     }
-    let nb = edges.len() - 1
-    let mut counts = List[f64]()
-    for _ in 0..nb { counts.push(0.0) }
-    let first = edges[0]
-    let last = edges[nb]
-    for v in kept {
-        if v < first || v > last {
-            dropped += 1
-            continue
-        }
-        // The bin whose left edge is the last at or below v; the last
-        // bin is closed on the right.
-        let mut a: size = 0
-        let mut b: size = nb
-        while b - a > 1 {
-            let mid = (a + b) / 2
-            if edges[mid] <= v { a = mid } else { b = mid }
-        }
-        counts[a] += 1.0
+    let h = match stats.histogram(values, sb) {
+        Ok(h)  => h
+        Err(e) => return Err(Invalid(f"plot.histogram: {e.message()}"))
     }
-    return Ok(Binned{ edges: edges, counts: counts, dropped: dropped })
+    let mut counts = List[f64].with_capacity(h.counts.len())
+    for c in h.counts { counts.push(c as f64) }
+    return Ok(Binned{ edges: h.edges.copy(), counts: counts, dropped: h.dropped })
 }
 
 // The values of a column of numbers, a null as NaN.

@@ -1,4 +1,5 @@
 import "math/decimal"
+import "stats"
 
 struct Trade {
     pub account: Option[string]
@@ -183,9 +184,9 @@ fn pts() -> Frame {
 
 @test fn group_errors() {
     let f = pts()
-    let cases: [9](Expr, string) = [
+    let cases: [10](Expr, string) = [
         (col("a").sum() + lit_i64(1), "frame: col(\"a\").sum() is an aggregate, which needs groups; write it in group_by(...).agg([...])"),
-        (col("a"), "frame: col(\"a\") is not an aggregate; agg takes count, sum, min, max, mean, mean_dec, first, last or n_unique of an expression, as col(\"a\").first()"),
+        (col("a"), "frame: col(\"a\") is not an aggregate; agg takes count, sum, min, max, mean, mean_dec, variance, std_dev, median, quantile, first, last or n_unique of an expression, as col(\"a\").first()"),
         (col("b").sum(), "frame: sum of str in col(\"b\").sum(); sum takes a number, and count counts values"),
         (col("d").mean(), "frame: mean of decimal[38,2] in col(\"d\").mean(); a decimal's mean has to be rounded: col(\"d\").mean_dec(2, decimal.Rounding.HalfEven)"),
         (col("b").mean(), "frame: mean of str in col(\"b\").mean(); mean takes a number"),
@@ -193,6 +194,7 @@ fn pts() -> Frame {
         (col("d").mean_dec(39, decimal.Rounding.Up), "frame: scale 39 in col(\"d\").mean_dec(39, decimal.Rounding.Up); a decimal's scale is at most 38"),
         (col("x").gt(lit_f64(0.0)).max(), "frame: max of bool in col(\"x\").gt(lit_f64(0.0)).max(); a bool has no order, count the trues with col(\"x\").gt(lit_f64(0.0)).cast_i64().sum()"),
         (col("a").sum().sum(), "frame: col(\"a\").sum() is an aggregate, which needs groups; write it in group_by(...).agg([...])"),
+        (col("d").median(), "frame: median of decimal[38,2] in col(\"d\").median(); median takes an i64 or an f64, and cast_f64 makes one"),
     ]
     for (e, want) in cases {
         match f.group_by(["b"]).agg([e.copy()]) {
@@ -247,6 +249,50 @@ fn pts() -> Frame {
     assert(sorted.len() == rows.len(), "every row")
     for i in 0..rows.len() {
         assert(sorted[i].symbol == by_hand[i].symbol && sorted[i].qty == by_hand[i].qty && sorted[i].price.equals(by_hand[i].price), f"row {i}")
+    }
+    return Ok(())
+}
+
+// The aggregates std/stats computes: the values of each group that are
+// not null, through stats, and null where there are too few.
+@test fn statistics_of_groups() -> Result[(), Error] {
+    let rows = trades()
+    let f = trade_frame()
+    let g = f.group_by(["symbol"]).agg([
+        col("fee").variance().alias("var1"),
+        col("fee").variance(0).alias("var0"),
+        col("qty").std_dev().alias("sd"),
+        col("fee").median().alias("median"),
+        col("qty").quantile(0.9).alias("q90"),
+        col("qty").quantile(1.5).alias("bad_q"),
+    ])?
+    let sym = g.column("symbol")?
+    for i in 0..g.height() {
+        let mut fees = List[f64]()
+        let mut qty = List[f64]()
+        for r in rows {
+            if r.symbol != sym.str_at(i) { continue }
+            if let Some(x) = r.fee { fees.push(x) }
+            qty.push(r.qty as f64)
+        }
+        let same = fn(a: f64, b: f64) -> bool { return f64.to_bits(a) == f64.to_bits(b) }
+        assert(same(g.cols[1].fval(i), stats.variance(fees[..], 1)), f"var1 of {sym.str_at(i)}")
+        assert(same(g.cols[2].fval(i), stats.variance(fees[..], 0)), f"var0 of {sym.str_at(i)}")
+        assert(same(g.cols[3].fval(i), stats.std_dev(qty[..], 1)), f"sd of {sym.str_at(i)}")
+        assert(same(g.cols[4].fval(i), stats.median(fees[..])), f"median of {sym.str_at(i)}")
+        assert(same(g.cols[5].fval(i), stats.quantile(qty[..], 0.9)), f"q90 of {sym.str_at(i)}")
+        assert(g.cols[6].null(i), f"bad_q of {sym.str_at(i)}")
+    }
+    // A group of one value has no sample variance; a NaN propagates.
+    let p = pts().group_by(["a"]).agg([
+        col("x").variance().alias("v"),
+        col("x").median().alias("m"),
+        col("x").variance(0).alias("v0"),
+    ])?
+    let a = p.column("a")?
+    for i in 0..p.height() {
+        if !a.null(i) && a.ival(i) == 2 { assert(p.cols[1].null(i) && p.cols[2].fval(i) == 0.0 && p.cols[3].fval(i) == 0.0, "a group of one") }
+        if a.null(i) { assert(p.cols[2].fval(i) != p.cols[2].fval(i), "NaN propagates") }
     }
     return Ok(())
 }

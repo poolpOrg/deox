@@ -29,6 +29,13 @@ func intConst(lit string) (int64, bool) {
 	return v, err == nil
 }
 
+// notConstArg says why lit is no constant argument: it is no integer
+// at all. An integer that its parameter's type does not hold is
+// refused by checkTypeArg, which knows the type.
+func notConstArg(lit string) string {
+	return fmt.Sprintf("the constant %s is not a size", lit)
+}
+
 // numberLit returns the numeric literal under parentheses and minus
 // signs, or nil.
 func numberLit(e ast.Expr) *ast.BasicLit {
