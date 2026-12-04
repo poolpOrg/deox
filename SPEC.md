@@ -2968,6 +2968,7 @@ with the first sentence of its documentation:
 - `crypto/ed25519`: Ed25519 (RFC 8032): signatures on curve25519.
 - `crypto/hkdf`: HKDF (RFC 5869): keys derived from a secret that is already strong, over any hash.
 - `crypto/hmac`: HMAC (RFC 2104, FIPS 198-1): a message authentication code from any hash and a secret key.
+- `crypto/hpke`: HPKE, hybrid public key encryption (RFC 9180): a sender who knows a recipient's public key seals messages that only the holder of its private key opens, with no exchange before the first one.
 - `crypto/md5`: MD5 (RFC 1321), for the formats and protocols that still carry it: a one-shot sum and a streaming Hasher that is also an io.Writer.
 - `crypto/mldsa`: ML-DSA (FIPS 204): the signature over module lattices that NIST standardised from Dilithium, at its three parameter sets, ML-DSA-44, ML-DSA-65 and ML-DSA-87.
 - `crypto/mlkem`: ML-KEM (FIPS 203): the key encapsulation mechanism over module lattices that NIST standardised from Kyber, at its three parameter sets, ML-KEM-512, ML-KEM-768 and ML-KEM-1024.
