@@ -614,6 +614,13 @@ fn thirds() -&gt; bool {
     let r: rational.Rational = 1 / 3
     return r * 2 + r == 1
 }</pre><p class="src">Source: <a href="std/math.rational.html">std/math/rational</a> · <a href="docs/rational-complex.html">docs/rational-complex.md, steps 1 and 4</a></p></li>
+<li class="claim"><h4>Floats of any precision.</h4><p><code>math/bigfloat</code> is <code>Float[P]</code>, a float with P bits of significand, with MPFR's values and its six roundings. The four operations, <code>fma</code>, square roots, <code>exp</code>, <code>log</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>atan</code>, <code>power</code>, π, e and ln 2 are each correctly rounded, each says which way it rounded, and text is parsed and printed exactly. Its tests draw the same operands as a C program built against MPFR and compare every result bit for bit, the ternary value included, at 1 to 4096 bits.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// e^π - π to 200 bits, the subtraction rounded down: correctly
+// rounded, as MPFR rounds it, so 19.999099979... and not 20.
+fn almost_twenty() -&gt; bool {
+    let pi = bigfloat.Float[200].pi()
+    let (x, _) = pi.exp().sub_round(pi, bigfloat.Rounding.Down)
+    return x &lt; 20 &amp;&amp; x &gt; 19.999
+}</pre><p class="src">Source: <a href="std/math.bigfloat.html">std/math/bigfloat</a> · <a href="docs/bigfloat.html">docs/bigfloat.md</a></p></li>
 <li class="claim"><h4>Numbers written as numbers.</h4><p>A big integer, a rational, a decimal or a complex number takes a literal as written, converted exactly when the program is built, and a literal beside one of its values in an operator takes its type. A type of your own does the same with a <code>from_literal</code>.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// Big integers and complex numbers are written as numbers too.
 fn literals() -&gt; bool {
     let p: bigint.Int = (1 &lt;&lt; 255) - 19
@@ -633,7 +640,6 @@ fn area(r: f64) -&gt; f64
 deox&gt; let a = area(2.0)
 a: f64 = 12.5664</pre><p class="src">Source: <a href="docs/repl.html">docs/repl.md</a> · <a href="editors/jupyter/README.html">the Jupyter kernel</a></p></li>
 <li class="claim"><h4>Complex numbers, and algebra over a field.</h4><p><code>math/complex</code> is <code>Complex[T]</code> over any number type, with <code>/</code>, <code>abs</code>, <code>arg</code> and <code>polar</code> on floats, its <code>tan</code> and <code>tanh</code> within 3 ulps of Python's. <code>**</code> raises to a power, and the <code>ring</code> and <code>field</code> bounds let one Gaussian elimination solve over rationals and floats alike.</p><p class="src">Source: <a href="docs/rational-complex.html">docs/rational-complex.md</a> · <a href="docs/operators.html">docs/operators.md</a></p></li>
-<li class="claim"><h4>Floats of any precision.</h4><p><code>math/bigfloat</code> is <code>Float[P]</code>, a float of P bits whose exponent reaches 2⁶²: <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>fma</code>, <code>sqrt</code> and integer powers, each correctly rounded in any of six modes, and parsed and printed exactly. Its tests draw the same operands as a C program built against MPFR and compare every result bit for bit, with the ternary value that says which way it rounded, at 1 to 4096 bits.</p><p class="src">Source: <a href="std/math.bigfloat.html">std/math/bigfloat</a> · <a href="docs/bigfloat.html#how-it-would-be-built">docs/bigfloat.md, step 2</a></p></li>
   </ul>
   
   <p class="notfit"><b>Not yet a fit if</b> you need symbolic maths: there is no computer algebra system. The REPL has not been run on Windows yet.</p>
