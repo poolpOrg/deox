@@ -14,6 +14,7 @@
 
 import "math"
 import "math/decimal"
+import "stats"
 
 enum Op {
     Add
@@ -54,6 +55,23 @@ fn (a: Agg) name() -> string {
     }
 }
 
+// The aggregates std/stats computes, over the values as f64.
+enum Stat {
+    Variance
+    StdDev
+    Median
+    Quantile
+}
+
+fn (s: Stat) name() -> string {
+    return match s {
+        Variance => "variance"
+        StdDev   => "std_dev"
+        Median   => "median"
+        Quantile => "quantile"
+    }
+}
+
 enum Lit {
     I(x: i64)
     F(x: f64)
@@ -81,6 +99,7 @@ enum Node {
     Alias(a: Expr, name: string)
     Aggregate(op: Agg, a: Expr)
     MeanDec(a: Expr, scale: u32, mode: decimal.Rounding)
+    Statistic(op: Stat, a: Expr, ddof: int, q: f64)
 }
 
 /// An expression over the columns of a frame. + - * / and unary - are
@@ -284,6 +303,32 @@ pub fn (a: Expr) mean_dec(scale: u32, mode: decimal.Rounding) -> Expr {
     return mk(MeanDec(a: a.copy(), scale: scale, mode: mode))
 }
 
+/// The variance of an I64 or F64 in a group, an F64: the sum of the
+/// squared deviations over n − ddof, by stats.variance. ddof 1, the
+/// default as in Polars, is the sample variance; null when the group
+/// has no more than ddof values that are not null.
+pub fn (a: Expr) variance(ddof: int = 1) -> Expr {
+    return mk(Statistic(op: Variance, a: a.copy(), ddof: ddof, q: 0.0))
+}
+
+/// The standard deviation of an I64 or F64 in a group, the square
+/// root of variance(ddof).
+pub fn (a: Expr) std_dev(ddof: int = 1) -> Expr {
+    return mk(Statistic(op: StdDev, a: a.copy(), ddof: ddof, q: 0.0))
+}
+
+/// The median of an I64 or F64 in a group, an F64: the mean of the two
+/// middle values when there is an even number of them.
+pub fn (a: Expr) median() -> Expr {
+    return mk(Statistic(op: Median, a: a.copy(), ddof: 0, q: 0.5))
+}
+
+/// The q quantile of an I64 or F64 in a group, an F64, by NumPy's
+/// linear method, stats.quantile's; null for a q outside [0, 1].
+pub fn (a: Expr) quantile(q: f64) -> Expr {
+    return mk(Statistic(op: Quantile, a: a.copy(), ddof: 0, q: q))
+}
+
 /// The value of the group's first row, null or not.
 pub fn (a: Expr) first() -> Expr {
     return mk(Aggregate(op: First, a: a.copy()))
@@ -329,24 +374,25 @@ pub fn (t: Then) otherwise(b: Expr) -> Expr {
 /// as another that is ==.
 pub fn (a: Expr) equals(b: Expr) -> bool {
     return match a.n {
-        Col(x)             => match b.n { Col(y) => x == y, _ => false }
-        Const(x)           => match b.n { Const(y) => x == y, _ => false }
-        Bin(o, x, y)       => match b.n { Bin(p, u, v) => o == p && x.equals(u) && y.equals(v), _ => false }
-        Neg(x)             => match b.n { Neg(u) => x.equals(u), _ => false }
-        Not(x)             => match b.n { Not(u) => x.equals(u), _ => false }
-        Abs(x)             => match b.n { Abs(u) => x.equals(u), _ => false }
-        IsNull(x)          => match b.n { IsNull(u) => x.equals(u), _ => false }
-        FillNull(x, y)     => match b.n { FillNull(u, v) => x.equals(u) && y.equals(v), _ => false }
-        CastI64(x)         => match b.n { CastI64(u) => x.equals(u), _ => false }
-        CastF64(x)         => match b.n { CastF64(u) => x.equals(u), _ => false }
-        CastDec(x, s, m)   => match b.n { CastDec(u, t, k) => x.equals(u) && s == t && m == k, _ => false }
-        CastStr(x)         => match b.n { CastStr(u) => x.equals(u), _ => false }
-        RoundDec(x, s, m)  => match b.n { RoundDec(u, t, k) => x.equals(u) && s == t && m == k, _ => false }
-        DivDec(x, y, s, m) => match b.n { DivDec(u, v, t, k) => x.equals(u) && y.equals(v) && s == t && m == k, _ => false }
-        Cond(c, x, y)      => match b.n { Cond(d, u, v) => c.equals(d) && x.equals(u) && y.equals(v), _ => false }
-        Alias(x, s)        => match b.n { Alias(u, t) => x.equals(u) && s == t, _ => false }
-        Aggregate(o, x)    => match b.n { Aggregate(p, u) => o == p && x.equals(u), _ => false }
-        MeanDec(x, s, m)   => match b.n { MeanDec(u, t, k) => x.equals(u) && s == t && m == k, _ => false }
+        Col(x)                => match b.n { Col(y) => x == y, _ => false }
+        Const(x)              => match b.n { Const(y) => x == y, _ => false }
+        Bin(o, x, y)          => match b.n { Bin(p, u, v) => o == p && x.equals(u) && y.equals(v), _ => false }
+        Neg(x)                => match b.n { Neg(u) => x.equals(u), _ => false }
+        Not(x)                => match b.n { Not(u) => x.equals(u), _ => false }
+        Abs(x)                => match b.n { Abs(u) => x.equals(u), _ => false }
+        IsNull(x)             => match b.n { IsNull(u) => x.equals(u), _ => false }
+        FillNull(x, y)        => match b.n { FillNull(u, v) => x.equals(u) && y.equals(v), _ => false }
+        CastI64(x)            => match b.n { CastI64(u) => x.equals(u), _ => false }
+        CastF64(x)            => match b.n { CastF64(u) => x.equals(u), _ => false }
+        CastDec(x, s, m)      => match b.n { CastDec(u, t, k) => x.equals(u) && s == t && m == k, _ => false }
+        CastStr(x)            => match b.n { CastStr(u) => x.equals(u), _ => false }
+        RoundDec(x, s, m)     => match b.n { RoundDec(u, t, k) => x.equals(u) && s == t && m == k, _ => false }
+        DivDec(x, y, s, m)    => match b.n { DivDec(u, v, t, k) => x.equals(u) && y.equals(v) && s == t && m == k, _ => false }
+        Cond(c, x, y)         => match b.n { Cond(d, u, v) => c.equals(d) && x.equals(u) && y.equals(v), _ => false }
+        Alias(x, s)           => match b.n { Alias(u, t) => x.equals(u) && s == t, _ => false }
+        Aggregate(o, x)       => match b.n { Aggregate(p, u) => o == p && x.equals(u), _ => false }
+        MeanDec(x, s, m)      => match b.n { MeanDec(u, t, k) => x.equals(u) && s == t && m == k, _ => false }
+        Statistic(o, x, d, q) => match b.n { Statistic(p, u, e, r) => o == p && x.equals(u) && d == e && q == r, _ => false }
     }
 }
 
@@ -403,30 +449,35 @@ fn dec_text(coeff: i128, scale: u32) -> string {
 /// (col("a") + lit_i64(1)).gt(col("b")).
 pub fn (e: Expr) format() -> string {
     return match e.n {
-        Col(name)          => f"col(\"{name}\")"
-        Const(v)           => match v {
+        Col(name)              => f"col(\"{name}\")"
+        Const(v)               => match v {
             I(x)    => f"lit_i64({x})"
             F(x)    => f"lit_f64({float_text(x)})"
             S(x)    => f"lit_str(\"{x}\")"
             B(x)    => if x { "lit_bool(true)" } else { "lit_bool(false)" }
             D(c, s) => f"lit_dec(\"{dec_text(c, s)}\")?"
         }
-        Bin(op, a, b)      => if op.arith() { f"{a.operand()} {op.symbol()} {b.operand()}" } else { f"{a.receiver()}.{op.symbol()}({b})" }
-        Neg(a)             => f"-{a.receiver()}"
-        Not(a)             => f"{a.receiver()}.not()"
-        Abs(a)             => f"{a.receiver()}.abs()"
-        IsNull(a)          => f"{a.receiver()}.is_null()"
-        FillNull(a, b)     => f"{a.receiver()}.fill_null({b})"
-        CastI64(a)         => f"{a.receiver()}.cast_i64()"
-        CastF64(a)         => f"{a.receiver()}.cast_f64()"
-        CastDec(a, s, m)   => f"{a.receiver()}.cast_dec({s}, decimal.Rounding.{rounding_name(m)})"
-        CastStr(a)         => f"{a.receiver()}.cast_str()"
-        RoundDec(a, s, m)  => f"{a.receiver()}.round_dec({s}, decimal.Rounding.{rounding_name(m)})"
-        DivDec(a, b, s, m) => f"{a.receiver()}.div_dec({b}, {s}, decimal.Rounding.{rounding_name(m)})"
-        Cond(mask, a, b)   => f"when({mask}).then({a}).otherwise({b})"
-        Alias(a, name)     => f"{a.receiver()}.alias(\"{name}\")"
-        Aggregate(op, a)   => f"{a.receiver()}.{op.name()}()"
-        MeanDec(a, s, m)   => f"{a.receiver()}.mean_dec({s}, decimal.Rounding.{rounding_name(m)})"
+        Bin(op, a, b)          => if op.arith() { f"{a.operand()} {op.symbol()} {b.operand()}" } else { f"{a.receiver()}.{op.symbol()}({b})" }
+        Neg(a)                 => f"-{a.receiver()}"
+        Not(a)                 => f"{a.receiver()}.not()"
+        Abs(a)                 => f"{a.receiver()}.abs()"
+        IsNull(a)              => f"{a.receiver()}.is_null()"
+        FillNull(a, b)         => f"{a.receiver()}.fill_null({b})"
+        CastI64(a)             => f"{a.receiver()}.cast_i64()"
+        CastF64(a)             => f"{a.receiver()}.cast_f64()"
+        CastDec(a, s, m)       => f"{a.receiver()}.cast_dec({s}, decimal.Rounding.{rounding_name(m)})"
+        CastStr(a)             => f"{a.receiver()}.cast_str()"
+        RoundDec(a, s, m)      => f"{a.receiver()}.round_dec({s}, decimal.Rounding.{rounding_name(m)})"
+        DivDec(a, b, s, m)     => f"{a.receiver()}.div_dec({b}, {s}, decimal.Rounding.{rounding_name(m)})"
+        Cond(mask, a, b)       => f"when({mask}).then({a}).otherwise({b})"
+        Alias(a, name)         => f"{a.receiver()}.alias(\"{name}\")"
+        Aggregate(op, a)       => f"{a.receiver()}.{op.name()}()"
+        MeanDec(a, s, m)       => f"{a.receiver()}.mean_dec({s}, decimal.Rounding.{rounding_name(m)})"
+        Statistic(op, a, d, q) => match op {
+            Variance | StdDev => f"{a.receiver()}.{op.name()}({d})"
+            Median            => f"{a.receiver()}.median()"
+            Quantile          => f"{a.receiver()}.quantile({q})"
+        }
     }
 }
 
@@ -453,24 +504,25 @@ fn (e: Expr) receiver() -> string {
 /// names, its alias, or "literal".
 pub fn (e: Expr) output_name() -> string {
     return match e.n {
-        Col(name)          => name.copy()
-        Const(_)           => "literal"
-        Bin(_, a, _)       => a.output_name()
-        Neg(a)             => a.output_name()
-        Not(a)             => a.output_name()
-        Abs(a)             => a.output_name()
-        IsNull(a)          => a.output_name()
-        FillNull(a, _)     => a.output_name()
-        CastI64(a)         => a.output_name()
-        CastF64(a)         => a.output_name()
-        CastDec(a, _, _)   => a.output_name()
-        CastStr(a)         => a.output_name()
-        RoundDec(a, _, _)  => a.output_name()
-        DivDec(a, _, _, _) => a.output_name()
-        Cond(_, a, _)      => a.output_name()
-        Alias(_, name)     => name.copy()
-        Aggregate(_, a)    => a.output_name()
-        MeanDec(a, _, _)   => a.output_name()
+        Col(name)             => name.copy()
+        Const(_)              => "literal"
+        Bin(_, a, _)          => a.output_name()
+        Neg(a)                => a.output_name()
+        Not(a)                => a.output_name()
+        Abs(a)                => a.output_name()
+        IsNull(a)             => a.output_name()
+        FillNull(a, _)        => a.output_name()
+        CastI64(a)            => a.output_name()
+        CastF64(a)            => a.output_name()
+        CastDec(a, _, _)      => a.output_name()
+        CastStr(a)            => a.output_name()
+        RoundDec(a, _, _)     => a.output_name()
+        DivDec(a, _, _, _)    => a.output_name()
+        Cond(_, a, _)         => a.output_name()
+        Alias(_, name)        => name.copy()
+        Aggregate(_, a)       => a.output_name()
+        MeanDec(a, _, _)      => a.output_name()
+        Statistic(_, a, _, _) => a.output_name()
     }
 }
 
@@ -512,70 +564,70 @@ fn cast_hint(a: Expr, ta: Type, b: Expr, tb: Type) -> string {
 
 fn (e: Expr) kind_in(f: Frame) -> Result[Type, Error] {
     return match e.n {
-        Col(name)          => {
+        Col(name)             => {
             let i = f.index_of(name) or return Err(f.no_column(name))
             Ok(f.cols[i].kind)
         }
-        Const(v)           => Ok(match v {
+        Const(v)              => Ok(match v {
             I(_)    => Type.I64
             F(_)    => Type.F64
             S(_)    => Type.Str
             B(_)    => Type.Bool
             D(_, s) => Type.Dec(scale: s)
         })
-        Bin(op, a, b)      => bin_kind(e, op, a, b, a.kind_in(f)?, b.kind_in(f)?)
-        Neg(a)             => {
+        Bin(op, a, b)         => bin_kind(e, op, a, b, a.kind_in(f)?, b.kind_in(f)?)
+        Neg(a)                => {
             let t = a.kind_in(f)?
             if !numeric(t) { return Err(mistyped(f"- of {t.name()} in {e}; negate a number")) }
             Ok(t)
         }
-        Abs(a)             => {
+        Abs(a)                => {
             let t = a.kind_in(f)?
             if !numeric(t) { return Err(mistyped(f"abs of {t.name()} in {e}; abs takes a number")) }
             Ok(t)
         }
-        Not(a)             => {
+        Not(a)                => {
             let t = a.kind_in(f)?
             if !same_kind(t, Bool) { return Err(mistyped(f"not of {t.name()} in {e}; not takes a bool mask, as a comparison gives")) }
             Ok(Type.Bool)
         }
-        IsNull(a)          => {
+        IsNull(a)             => {
             discard a.kind_in(f)?
             Ok(Type.Bool)
         }
-        FillNull(a, b)     => {
+        FillNull(a, b)        => {
             let ta = a.kind_in(f)?
             let tb = b.kind_in(f)?
             let t = unify(ta, tb) or return Err(mistyped(f"fill_null of {ta.name()} with {tb.name()} in {e}; {cast_hint(a, ta, b, tb)}"))
             Ok(t)
         }
-        CastI64(a)         => {
+        CastI64(a)            => {
             let t = a.kind_in(f)?
             if same_kind(t, Str) { return Err(mistyped(f"cast_i64 of str in {e}; a cast does not parse text, a schema does when the text is read")) }
             Ok(Type.I64)
         }
-        CastF64(a)         => {
+        CastF64(a)            => {
             let t = a.kind_in(f)?
             if same_kind(t, Str) || same_kind(t, Time) { return Err(mistyped(f"cast_f64 of {t.name()} in {e}; cast_f64 takes a number or a bool")) }
             Ok(Type.F64)
         }
-        CastDec(a, s, _)   => {
+        CastDec(a, s, _)      => {
             let t = a.kind_in(f)?
             if !numeric(t) { return Err(mistyped(f"cast_dec of {t.name()} in {e}; cast_dec takes a number")) }
             if s > 38 { return Err(mistyped(f"scale {s} in {e}; a decimal's scale is at most 38")) }
             Ok(Type.Dec(scale: s))
         }
-        CastStr(a)         => {
+        CastStr(a)            => {
             discard a.kind_in(f)?
             Ok(Type.Str)
         }
-        RoundDec(a, s, _)  => {
+        RoundDec(a, s, _)     => {
             let t = a.kind_in(f)?
             if !same_kind(t, Dec(scale: 0)) { return Err(mistyped(f"round_dec of {t.name()} in {e}; round_dec takes a decimal, and cast_dec makes one")) }
             if s > 38 { return Err(mistyped(f"scale {s} in {e}; a decimal's scale is at most 38")) }
             Ok(Type.Dec(scale: s))
         }
-        DivDec(a, b, s, _) => {
+        DivDec(a, b, s, _)    => {
             let ta = a.kind_in(f)?
             let tb = b.kind_in(f)?
             let ok = (same_kind(ta, I64) || same_kind(ta, Dec(scale: 0))) && (same_kind(tb, I64) || same_kind(tb, Dec(scale: 0)))
@@ -583,7 +635,7 @@ fn (e: Expr) kind_in(f: Frame) -> Result[Type, Error] {
             if s > 38 { return Err(mistyped(f"scale {s} in {e}; a decimal's scale is at most 38")) }
             Ok(Type.Dec(scale: s))
         }
-        Cond(mask, a, b)   => {
+        Cond(mask, a, b)      => {
             let tm = mask.kind_in(f)?
             if !same_kind(tm, Bool) { return Err(mistyped(f"when of {tm.name()} in {e}; when takes a bool mask, as a comparison gives")) }
             let ta = a.kind_in(f)?
@@ -591,9 +643,10 @@ fn (e: Expr) kind_in(f: Frame) -> Result[Type, Error] {
             let t = unify(ta, tb) or return Err(mistyped(f"then is {ta.name()} and otherwise is {tb.name()} in {e}; {cast_hint(a, ta, b, tb)}"))
             Ok(t)
         }
-        Alias(a, _)        => a.kind_in(f)
-        Aggregate(_, _)    => Err(mistyped(f"{e} is an aggregate, which needs groups; write it in group_by(...).agg([...])"))
-        MeanDec(_, _, _)   => Err(mistyped(f"{e} is an aggregate, which needs groups; write it in group_by(...).agg([...])"))
+        Alias(a, _)           => a.kind_in(f)
+        Aggregate(_, _)       => Err(mistyped(f"{e} is an aggregate, which needs groups; write it in group_by(...).agg([...])"))
+        MeanDec(_, _, _)      => Err(mistyped(f"{e} is an aggregate, which needs groups; write it in group_by(...).agg([...])"))
+        Statistic(_, _, _, _) => Err(mistyped(f"{e} is an aggregate, which needs groups; write it in group_by(...).agg([...])"))
     }
 }
 

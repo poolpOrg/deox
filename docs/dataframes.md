@@ -255,7 +255,10 @@ Typing is Polars's, with what deoxlang already says about numbers:
   nulls last unless told otherwise.
 - `group_by(keys).agg(exprs)`: a hash group-by on the key columns. The
   aggregates are `count`, `sum`, `min`, `max`, `mean` (and `mean_dec`),
-  `first`, `last` and `n_unique`. Nulls are skipped, as SQL's are; the
+  `variance(ddof)` and `std_dev(ddof)` (ddof 1 by default, as in
+  Polars), `median`, `quantile(q)` (NumPy's linear method), `first`,
+  `last` and `n_unique`. The four statistics are std/stats's,
+  over the values as f64. Nulls are skipped, as SQL's are; the
   sum of nothing is null. **The groups come out in the order of their
   first row**, whatever the hash: a `Map` is walked in a different
   order on each run (§8.2), and a report that changes order between two
