@@ -65,3 +65,37 @@ fn same(a: Poly, b: Poly, what: string) {
         same(w, secret_poly(a), f"inverse of ntt {n}")
     }
 }
+
+@bench fn ntt_on_lanes(n: int) {
+    let mut f = secret_poly(poly_n(5))
+    for _ in 0..n { ntt(&f) }
+}
+
+@bench fn ntt_scalar_code(n: int) {
+    let mut f = secret_poly(poly_n(5))
+    for _ in 0..n { ntt_scalar(&f) }
+}
+
+@bench fn inverse_ntt_on_lanes(n: int) {
+    let mut f = secret_poly(poly_n(5))
+    for _ in 0..n { inverse_ntt(&f) }
+}
+
+@bench fn inverse_ntt_scalar_code(n: int) {
+    let mut f = secret_poly(poly_n(5))
+    for _ in 0..n { inverse_ntt_scalar(&f) }
+}
+
+@bench fn mul_acc_public_on_lanes(n: int) {
+    let a = poly_n(5)
+    let b = secret_poly(poly_n(6))
+    let mut acc = secret_poly(poly_n(7))
+    for _ in 0..n { mul_acc_public(&acc, a, b) }
+}
+
+@bench fn mul_acc_public_scalar_code(n: int) {
+    let a = poly_n(5)
+    let b = secret_poly(poly_n(6))
+    let mut acc = secret_poly(poly_n(7))
+    for _ in 0..n { mul_acc_public_scalar(&acc, a, b) }
+}

@@ -1420,11 +1420,13 @@ lack: `aes`, `clmul`, `sha1`, `sha2` and `sha512` on amd64, and those and
 `sha3` on arm64, the features std/internal/cpu asks about
 (docs/hwcrypto.md). The function is declared in a file that builds for
 one architecture, by its name (`_amd64.dx`) or by `@build`, and is a
-function by name: not a method, a value, `@inline`, `@test`, `@bench`,
-`@fuzz`, `@ct_test` or `@export`, nor `main`. Inside, it calls the
-intrinsics of std/internal/cpu that need its features, and other `@cpu`
-functions whose features it has, with no test; a closure in it is
-compiled without them. A call from a function that lacks one of the
+function by name: not a method, a value, `@test`, `@bench`, `@fuzz`,
+`@ct_test` or `@export`, nor `main`. Inside, it calls the intrinsics of
+std/internal/cpu that need its features, and other `@cpu` functions
+whose features it has, with no test; a closure in it is compiled
+without them. A `@cpu` function that is `@inline` becomes part of each
+caller, and is called, as an intrinsic is, only from functions
+compiled with its features: a helper of a kernel. A call from a function that lacks one of the
 callee's features tests the CPU first and panics if the CPU lacks it
 (SPEC §2.6), unless it is under `if cpu.X()` for each one. A build
 whose C compiler cannot compile them, tcc's or the portable form,

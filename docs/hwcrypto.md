@@ -195,8 +195,11 @@ is the architecture's:
   has no test (`Info.CpuProven`, as `Info.LanesInBounds`).
 - **Not** a closure, a method value or a function pointer: a `@cpu`
   function is called by name, so that every way in passes the test.
-  `@inline` is refused on one, since inlining it into a caller without
-  the features is what the C compilers refuse.
+  One that is `@inline` becomes part of its caller, and is called, as
+  an intrinsic is, only from a `@cpu` function with its features:
+  inlining it into a caller without them is what the C compilers
+  refuse, and between two functions of the same features what they do
+  (ML-DSA's NTT on AVX2, step 15).
 - **Effects.** A `@cpu` function may be `@noalloc` and `@nopanic`
   (docs/effects.md) like any other; the test on entry is a panic, so
   a `@nopanic` caller must call it under the proving `if`.
@@ -312,8 +315,9 @@ error: sha3 is not a feature of amd64; on amd64 the features are aes,
 error: blocks_ni is @cpu("sha2") and cannot be a value: a call by name
        tests the CPU, a pointer would not; wrap it in a function that
        calls it
-error: @inline and @cpu: a @cpu function is compiled with features its
-       callers may lack, and cannot be inlined into them; remove @inline
+error: mul32_avx2 is @inline and @cpu("avx2"): it becomes part of
+       ntt, which is not compiled with it; add @cpu("avx2") before fn
+       ntt, or remove @inline
 error: the third argument of cpu.clmul is a literal, 0x00, 0x01, 0x10
        or 0x11: it is encoded in the instruction
 ```
@@ -798,8 +802,9 @@ After #72, #456 carries three more steps:
    time. They now fold the lanes with shuffles and reduce on 64-bit
    lanes of a `Simd[u64, 2]`, the state staying in a vector from one
    group to the next; the steps are `reduce`'s, a word at a time, and
-   are written in each kernel, since a `@cpu` function cannot be
-   `@inline` and gcc does not inline a helper of another target. The
+   are written in each kernel, since a `@cpu` function could not be
+   `@inline` then (step 15 allows it) and gcc does not inline a helper
+   of another target. The
    stitched kernel itself is generated in one shape four times, `seal`
    and `open` on 512- and 256-bit registers: the blocks and ciphertext
    are locals and the rounds that carry a GHASH product are written
