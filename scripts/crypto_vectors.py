@@ -41,10 +41,10 @@ scripts/mldsa_vectors.py:
 
     python3 -I scripts/crypto_vectors.py mldsa ACVP COMMIT WYCHEPROOF COMMIT
 
-and those of std/crypto/hpke, from RFC 9180's test vectors, by
-scripts/hpke_vectors.py:
+and those of std/crypto/hpke, from RFC 9180's test vectors and
+draft-ietf-hpke-pq's, by scripts/hpke_vectors.py:
 
-    python3 -I scripts/crypto_vectors.py hpke VECTORS COMMIT
+    python3 -I scripts/crypto_vectors.py hpke VECTORS COMMIT PQVECTORS PQCOMMIT
 
 The NIST CAVP response files and the RFC 7539 appendix vectors are read
 from the cryptography_vectors module (pip install cryptography-vectors), which

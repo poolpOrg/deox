@@ -7,6 +7,10 @@ fn raw(h: string) -> string {
     return hex.decode(h) or panic(f"not hex: {h}")
 }
 
+fn hashed(s: string) -> string {
+    return hex.encode(sha3.sum(s))
+}
+
 fn num(s: string) -> size {
     let n = strings.parse_int(s) or panic(f"not a number: {s}")
     return n as size
@@ -14,15 +18,18 @@ fn num(s: string) -> size {
 
 fn kem_of(s: string) -> Kem {
     return match s {
-        "P256" => Kem.P256
-        _      => Kem.X25519
+        "P256"           => Kem.P256
+        "MlKem768X25519" => Kem.MlKem768X25519
+        _                => Kem.X25519
     }
 }
 
 fn kdf_of(s: string) -> Kdf {
     return match s {
-        "Sha256" => Kdf.Sha256
-        _        => Kdf.Sha512
+        "Sha256"   => Kdf.Sha256
+        "Shake128" => Kdf.Shake128
+        "Shake256" => Kdf.Shake256
+        _          => Kdf.Sha512
     }
 }
 
@@ -71,7 +78,7 @@ fn vector(n: size) -> Vector {
 
 // The two sides of a vector's exchange.
 fn sides(v: Vector) -> Result[(Context, Context), Error] {
-    let (enc, s) = sender_with(v.suite, v.pk_r, v.info, Options{ psk: v.psk.copy(), psk_id: v.psk_id.copy(), sender_private: v.sk_s.copy(), sender_public: "" }, v.sk_e, v.pk_e)?
+    let (enc, s) = sender_with(v.suite, v.pk_r, v.info, Options{ psk: v.psk.copy(), psk_id: v.psk_id.copy(), sender_private: v.sk_s.copy(), sender_public: "" }, v.ikm_e)?
     assert(enc == v.enc, "enc")
     let r = recipient(v.suite, v.enc, v.sk_r, v.info, Options{ psk: v.psk.copy(), psk_id: v.psk_id.copy(), sender_private: "", sender_public: v.pk_s.copy() })?
     return Ok((s, r))
@@ -89,7 +96,7 @@ fn sides(v: Vector) -> Result[(Context, Context), Error] {
             let (sk_s, pk_s) = derive_key_pair(v.suite.kem, v.ikm_s)?
             assert(sk_s == v.sk_s && pk_s == v.pk_s, f"{what}: the sender's key pair")
         }
-        let (shared, enc) = encap(v.suite.kem, v.pk_r, v.sk_e, v.pk_e, v.sk_s)?
+        let (shared, enc) = encap(v.suite.kem, v.pk_r, v.ikm_e, v.sk_s)?
         assert(shared == v.shared && enc == v.enc, f"{what}: encap")
         assert(decap(v.suite.kem, v.enc, v.sk_r, v.pk_s)? == v.shared, f"{what}: decap")
         let (s, r) = sides(v)?
@@ -270,5 +277,127 @@ fn recipient_takes_the_same_time_whatever_the_key(sk: string) -> Result[(), Erro
     let suite = Suite{ kem: Kem.X25519, kdf: Kdf.Sha256, aead: Aead.ChaCha20Poly1305 }
     let enc = "\x09\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
     discard recipient(suite, enc, sk, "info", base())?
+    return Ok
+}
+
+// --- draft-ietf-hpke-pq (vectors_test.dx, hpke_pq) ------------------------
+
+// The two sides of a line of hpke_pq, after its checks of the key pair,
+// enc and the key schedule.
+fn pq_sides(n: size) -> Result[(Context, Context), Error] {
+    let f = strings.split(hpke_pq[n], " ")
+    let suite = Suite{ kem: kem_of(f[1]), kdf: kdf_of(f[2]), aead: aead_of(f[3]) }
+    let what = f"draft-ietf-hpke-pq vector {n}, {suite.kem.name()}"
+    let (sk_r, pk_r) = derive_key_pair(suite.kem, raw(f[5]))?
+    assert(sk_r == raw(f[7]) && hashed(pk_r) == f[10], f"{what}: the recipient's key pair")
+    let (shared, enc) = encap(suite.kem, pk_r, raw(f[6]), "")?
+    assert(hashed(enc) == f[11] && shared == raw(f[12]), f"{what}: encap")
+    assert(decap(suite.kem, enc, sk_r, "")? == shared, f"{what}: decap")
+    let opts = Options{ psk: raw(f[8]), psk_id: raw(f[9]), sender_private: "", sender_public: "" }
+    let (enc2, s) = sender_with(suite, pk_r, raw(f[4]), opts, raw(f[6]))?
+    let r = recipient(suite, enc2, sk_r, raw(f[4]), Options{ psk: raw(f[8]), psk_id: raw(f[9]), sender_private: "", sender_public: "" })?
+    assert(s.key == raw(f[13]) && s.base_nonce == raw(f[14]) && s.exporter == raw(f[15]), f"{what}: the sender's key schedule")
+    assert(r.key == raw(f[13]) && r.base_nonce == raw(f[14]) && r.exporter == raw(f[15]), f"{what}: the recipient's key schedule")
+    return Ok((s, r))
+}
+
+@test fn draft_pq_key_schedules() -> Result[(), Error] {
+    for n in 0..hpke_pq.len() { discard pq_sides(n)? }
+    return Ok
+}
+
+@test fn draft_pq_messages() -> Result[(), Error] {
+    for line in hpke_pq_seal {
+        let f = strings.split(line, " ")
+        let n = num(f[0])
+        let (s0, r0) = pq_sides(n)?
+        let mut s = s0
+        let mut r = r0
+        let seq = num(f[1]) as u64
+        s.seq = seq
+        r.seq = seq
+        let ct = s.seal(raw(f[2]), raw(f[3]))?
+        assert(ct == raw(f[4]), f"draft-ietf-hpke-pq vector {n}: message {seq} sealed")
+        assert(r.open(raw(f[2]), ct)? == raw(f[3]), f"draft-ietf-hpke-pq vector {n}: message {seq} opened")
+    }
+    return Ok
+}
+
+@test fn draft_pq_exports() -> Result[(), Error] {
+    for line in hpke_pq_export {
+        let f = strings.split(line, " ")
+        let n = num(f[0])
+        let (s, r) = pq_sides(n)?
+        let want = raw(f[3])
+        assert(s.export(raw(f[1]), num(f[2]))? == want && r.export(raw(f[1]), num(f[2]))? == want, f"draft-ietf-hpke-pq vector {n}: an export")
+    }
+    return Ok
+}
+
+@test fn the_hybrid_seals_and_opens() -> Result[(), Error] {
+    for kdf in [Kdf.Sha256, Kdf.Shake256, Kdf.Shake128] {
+        for aead in [Aead.Aes128Gcm, Aead.ChaCha20Poly1305] {
+            let suite = Suite{ kem: Kem.MlKem768X25519, kdf: kdf, aead: aead }
+            let (sk, pk) = generate(suite.kem)?
+            assert(sk.len() == 32 && pk.len() == 1216, "the key sizes")
+            let (enc, sealed) = seal(suite, pk, "info", "aad", "a message")?
+            assert(enc.len() == 1120, "enc's size")
+            assert(open(suite, enc, sk, "info", "aad", sealed)? == "a message", "opened")
+            let psk = Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: "", sender_public: "" }
+            let (enc2, s0) = sender(suite, pk, "", psk)?
+            let mut s = s0
+            let m = s.seal("", "with a psk")?
+            let mut r = recipient(suite, enc2, sk, "", Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: "", sender_public: "" })?
+            assert(r.open("", m)? == "with a psk", "the psk mode")
+            let mut wrong = recipient(suite, enc2, sk, "", base())?
+            match wrong.open("", m) {
+                Err(Open) => {}
+                _ => panic("no psk where the sender used one")
+            }
+        }
+    }
+    return Ok
+}
+
+@test fn the_hybrid_refuses_auth_and_bad_lengths() -> Result[(), Error] {
+    let suite = Suite{ kem: Kem.MlKem768X25519, kdf: Kdf.Shake256, aead: Aead.Aes256Gcm }
+    let (sk, pk) = generate(suite.kem)?
+    match sender(suite, pk, "", Options{ psk: "", psk_id: "", sender_private: sk.copy(), sender_public: "" }) {
+        Err(NoAuth(_)) => {}
+        _ => panic("a sender's key with the hybrid")
+    }
+    match recipient(suite, "enc", sk, "", Options{ psk: "", psk_id: "", sender_private: "", sender_public: pk.copy() }) {
+        Err(NoAuth(_)) => {}
+        _ => panic("a sender's public key with the hybrid")
+    }
+    match open(suite, pk[0..1120], sk, "", "", "sealed message, long enough....") {
+        Err(Open) => {}
+        _ => panic("an enc of another key: implicit rejection, then Open")
+    }
+    match open(suite, pk[0..1119], sk, "", "", "sealed") {
+        Err(KeyLength(_, want, got)) => assert(want == 1120 && got == 1119, "enc's length")
+        _ => panic("a short enc")
+    }
+    match seal(suite, pk[0..1215], "", "", "m") {
+        Err(KeyLength(_, want, got)) => assert(want == 1216 && got == 1215, "the public key's length")
+        _ => panic("a short public key")
+    }
+    return Ok
+}
+
+// The recipient's side of MLKEM768-X25519 takes the same time whatever
+// the enc it is given (deox test -ct): zero bytes leave a valid enc, which
+// ML-KEM-768 accepts, random ones change it, which ML-KEM rejects
+// implicitly and X25519 takes as another point, as mlkem's own test of
+// decapsulation does. The seed is fixed: it also makes ML-KEM's public
+// matrix, whose sampling takes the time its rejections take.
+@ct_test(1120)
+fn the_hybrid_recipient_takes_the_same_time_whatever_the_enc(b: string) -> Result[(), Error] {
+    let suite = Suite{ kem: Kem.MlKem768X25519, kdf: Kdf.Shake256, aead: Aead.ChaCha20Poly1305 }
+    let (sk, pk) = derive_key_pair(suite.kem, "thirty-two bytes of ikm for one key")?
+    let (_, enc) = encap(suite.kem, pk, "sixty-four bytes of randomness, ML-KEM's m and then X25519's....", "")?
+    let mut sb = strbuf()
+    for i in 0..enc.len() { sb.push_byte(enc[i] ^ b[i]) }
+    discard recipient(suite, sb.into_string(), sk, "info", base())?
     return Ok
 }
