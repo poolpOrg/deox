@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>exactlinalg.md</b></nav>
 <main>
 <h1 id="exact-linear-algebra-a-design-sketch"><a href="#exact-linear-algebra-a-design-sketch">Exact linear algebra: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done: this page, and std/linalg/exact over fields. It is written to find
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done: this page, std/linalg/exact over fields, and
+over the integers. It is written to find
 out where exact linear algebra lives beside std/linalg's floating-point
 routines, what a matrix over a ring looks like when <code>Tensor</code> is for
 numbers only, and which algorithms keep exact arithmetic fast enough:
@@ -286,14 +287,87 @@ add:</p>
 </li>
 </ol>
 <ol>
-<li><strong>Over the integers.</strong> <code>det_int</code>, Bareiss and the multimodular
+<li>
+<p><strong>Over the integers.</strong> <code>det_int</code>, Bareiss and the multimodular
 determinant over <code>bigint.Int</code>, with the size where one gives way to the other
 measured; <code>hnf</code> and <code>snf</code> with their transforms; and <code>lll</code> if it
 stays small. Test: SymPy's <code>det</code>, <code>hermite_normal_form</code> and
 <code>smith_normal_form</code> over drawn integer matrices, among them
 singular, unimodular and Hilbert-like ones with large entries. The
 transforms are checked by their products and determinants of ±1, and
-<code>lll</code> by its conditions and the unchanged lattice.</li>
+<code>lll</code> by its conditions and the unchanged lattice.</p>
+<p><em>Done.</em> std/linalg/exact/integer.dx holds <code>det_int</code>, <code>det_bareiss</code>
+and <code>det_multimodular</code>, <code>hnf</code>, <code>hnf_with_transform</code> and
+<code>hnf_modulo</code>, <code>snf</code> and <code>snf_with_transforms</code>, and <code>lll</code> and
+<code>lll_with_transform</code>. It differs from this page in five places:</p>
+<ul>
+<li>**The switch to the multimodular determinant depends on the
+entries' size as well as the rows.** Measured on random matrices
+of 4 to 256 bits, the two cross at about 10 rows for entries of up
+to 8 bits, 16 for 16 bits, 32 for 32 bits and 40 above. Bareiss's
+entries grow with the rows, and the primes' work grows with the
+entries. <code>det_int</code> follows that table, and <code>det_bareiss</code> and
+<code>det_multimodular</code> are public for a caller who knows better.</li>
+<li><strong>No early termination.</strong> The primes, the largest below 2^62,
+are as many as Hadamard's bound asks, so the result is proved,
+not likely. Most of the multimodular time is the eliminations'
+<code>u128</code> remainders, which Montgomery's form would cut.</li>
+<li>**<code>hnf</code> reduces a square matrix of full rank modulo its
+determinant,** <code>hnf_modulo</code> (Cohen's 2.4.8, SymPy's path with <code>D</code>),
+and uses Cohen's 2.4.5 otherwise. Both give SymPy's
+<code>hermite_normal_form</code>. <code>hnf_with_transform(a)</code> gives h and a
+unimodular u with a * u equal to h preceded by zero columns, whose
+columns of u span the kernel.</li>
+<li>**<code>lll</code> is SymPy's algorithm,** over the rationals (Cohen's
+2.6.3), not de Weger's integral one, so its basis is SymPy's to
+the entry. delta has no default, since a default parameter cannot
+be a <code>Rational</code>. Rows that are linearly dependent give <code>None</code>.</li>
+<li>**SymPy 1.14's <code>lll</code> is wrong past 2^53.** It rounds with
+<code>math.floor</code>, which takes its <code>PythonMPQ</code> through a float, and on
+entries near 2^63 its basis is not reduced and it fails its own
+assertion. It also misses a dependent last row. The script runs
+its algorithm with the floor made exact, and decides dependence by
+the rank.</li>
+</ul>
+<p><code>snf_with_transforms</code> follows SymPy's <code>smith_normal_decomp</code>:
+invariant factors d1 | d2 | ..., zeros past the rank, and s * a * t
+their diagonal.</p>
+<p>The tests:</p>
+<ul>
+<li>scripts/exact_vectors.py draws 400 integer matrices up to 5x5,
+with entries of 1 to 64 bits and a third of them rank-deficient.
+For each, <code>det</code>, <code>hermite_normal_form</code>, <code>invariant_factors</code> and
+<code>lll</code> (rows no more than columns) must match SymPy's. It also
+draws 40 square matrices of 12 to 16 rows for <code>det</code>, which reach
+both of <code>det_int</code>'s paths.</li>
+<li>
+<p>Beside each drawn case, agrees_test.dx checks what holds whatever
+SymPy says:</p>
+<ul>
+<li>the four determinants agree;</li>
+<li>a * u is [0 | h], with u unimodular, and <code>hnf_modulo</code> by the
+product of the pivots gives h too;</li>
+<li>s * a * t is the diagonal of the factors, each dividing the next,
+with s and t unimodular;</li>
+<li>an LLL basis is t * a for a unimodular t, with the same Hermite
+form as the input's rows.</li>
+</ul>
+</li>
+<li>
+<p>integer_test.dx has:</p>
+<ul>
+<li>SymPy's docstring examples;</li>
+<li>a unimodular product of elementary matrices;</li>
+<li>the Hilbert matrix of order 8 scaled by lcm(1..15), against
+SymPy's determinant, factors and Hermite form;</li>
+<li>a 40x40 determinant of 32-bit entries, about twenty primes,
+against Bareiss, and the same matrix made singular;</li>
+<li>empty and zero matrices, and dependent rows for <code>lll</code>.</li>
+</ul>
+</li>
+</ul>
+<p>All of it runs under both backends and with -O.</p>
+</li>
 <li><strong>The site.</strong> The maths sections of htdocs/for-you.html and
 htdocs/personas.html.</li>
 </ol>

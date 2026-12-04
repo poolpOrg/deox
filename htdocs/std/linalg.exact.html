@@ -57,14 +57,28 @@ them polynomials and residues modulo a composite.</p>
 are private, so its shape always matches its entries. It is no ring
 itself, having no zero of no shape. A shape that does not fit panics
 with both shapes in the message, as a Tensor&#39;s does.</p>
+<p>Over the integers, which have no exact <code>/</code>, integer.dx has det_int,
+the Hermite and Smith normal forms with their transforms, and LLL.</p>
 <p>The tests compare det, rank, rref, nullspace, inverse and charpoly
-with SymPy&#39;s DomainMatrix over the rationals and over GF(p)
+with SymPy&#39;s DomainMatrix over the rationals and over GF(p), and
+det, hermite_normal_form, invariant_factors and lll over the integers
 (scripts/exact_vectors.py).</p>
 <p>Over a field: the determinant by Bareiss&#39;s elimination, and the
 reduced row echelon form by Gauss and Jordan&#39;s, from which rank,
 nullspace, inverse and solve follow. A field&#39;s <code>/</code> is exact (SPEC
 §11.1), so nothing here checks a quotient; over ntheory.Mod[M] with
 M composite, the first pivot with no inverse panics.</p>
+<p>Over the integers (docs/exactlinalg.md, step 3): the determinant of
+a matrix of bigint.Int, by Bareiss&#39;s fraction-free elimination or,
+past a size, modulo word-sized primes put together by the Chinese
+remainder theorem; the Hermite and Smith normal forms, in SymPy&#39;s
+conventions and with their transforms; and LLL&#39;s reduction of a
+lattice basis, as SymPy&#39;s.</p>
+<pre><code>let h = exact.hnf(a)                         // SymPy&#39;s hermite_normal_form
+let (h, u) = exact.hnf_with_transform(a)     // a * u is [0 | h]
+let ds = exact.snf(a)                        // the invariant factors
+let (ds, s, t) = exact.snf_with_transforms(a)   // s * a * t is diagonal
+let b = exact.lll(basis, q(3, 4))            // None for dependent rows</code></pre>
 <p>Over any ring: Berkowitz&#39;s algorithm, which never divides, for the
 characteristic polynomial and so the determinant of a matrix over
 polynomials, over residues modulo a composite, or over the integers.</p>
@@ -84,6 +98,16 @@ polynomials, over residues modulo a composite, or over the integers.</p>
 <li><a href="#nullspace"><code>pub fn nullspace[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; List[Matrix[T]]</code></a></li>
 <li><a href="#inverse"><code>pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; Option[Matrix[T]]</code></a></li>
 <li><a href="#solve"><code>pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -&gt; Option[Matrix[T]]</code></a></li>
+<li><a href="#det_int"><code>pub fn det_int(a: Matrix[bigint.Int]) -&gt; bigint.Int</code></a></li>
+<li><a href="#det_bareiss"><code>pub fn det_bareiss(a: Matrix[bigint.Int]) -&gt; bigint.Int</code></a></li>
+<li><a href="#det_multimodular"><code>pub fn det_multimodular(a: Matrix[bigint.Int]) -&gt; bigint.Int</code></a></li>
+<li><a href="#hnf"><code>pub fn hnf(a: Matrix[bigint.Int]) -&gt; Matrix[bigint.Int]</code></a></li>
+<li><a href="#hnf_with_transform"><code>pub fn hnf_with_transform(a: Matrix[bigint.Int]) -&gt; (Matrix[bigint.Int], Matrix[bigint.Int])</code></a></li>
+<li><a href="#hnf_modulo"><code>pub fn hnf_modulo(a: Matrix[bigint.Int], d: bigint.Int) -&gt; Matrix[bigint.Int]</code></a></li>
+<li><a href="#snf"><code>pub fn snf(a: Matrix[bigint.Int]) -&gt; List[bigint.Int]</code></a></li>
+<li><a href="#snf_with_transforms"><code>pub fn snf_with_transforms(a: Matrix[bigint.Int]) -&gt; (List[bigint.Int], Matrix[bigint.Int], Matrix[bigint.Int])</code></a></li>
+<li><a href="#lll"><code>pub fn lll(a: Matrix[bigint.Int], delta: rational.Rational) -&gt; Option[Matrix[bigint.Int]]</code></a></li>
+<li><a href="#lll_with_transform"><code>pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -&gt; Option[(Matrix[bigint.Int], Matrix[bigint.Int])]</code></a></li>
 <li><a href="#charpoly"><code>pub fn charpoly[T: ring + equatable + copyable + formattable](a: Matrix[T]) -&gt; poly.Poly[T]</code></a></li>
 <li><a href="#det_ring"><code>pub fn det_ring[T: ring + equatable + copyable + formattable](a: Matrix[T]) -&gt; T</code></a></li>
 <li><a href="#Matrix"><code>pub struct Matrix[T: ring + equatable + copyable + formattable] { ... }</code></a>
@@ -171,6 +195,63 @@ reduced row echelon form of [a | I] is [I | a⁻¹].</p>
 <p>An x with a x = b, b having as many rows as a and any number of
 columns, or None when there is none: the free variables are zero,
 and nullspace gives the rest of the solutions.</p>
+<h3 id="det_int"><a href="#det_int">fn det_int</a></h3>
+<pre>pub fn det_int(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
+<p>The determinant of a square matrix of integers: by Bareiss&#39;s
+fraction-free elimination, every division exact, for a small
+matrix; for a large one, from 10 rows of small entries to 40 of
+large ones, modulo primes below 2^62, as many as Hadamard&#39;s bound
+says, put together by ntheory.crt. The 0 x 0 determinant is one.</p>
+<h3 id="det_bareiss"><a href="#det_bareiss">fn det_bareiss</a></h3>
+<pre>pub fn det_bareiss(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
+<p>The determinant by Bareiss&#39;s elimination alone, whatever the size.</p>
+<h3 id="det_multimodular"><a href="#det_multimodular">fn det_multimodular</a></h3>
+<pre>pub fn det_multimodular(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
+<p>The determinant modulo primes alone, whatever the size: Hadamard&#39;s
+bound H, the product of the rows&#39; lengths, says that |det| ≤ H, so
+primes whose product passes 2H fix it.</p>
+<h3 id="hnf"><a href="#hnf">fn hnf</a></h3>
+<pre>pub fn hnf(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]</pre>
+<p>The Hermite normal form of the lattice spanned by the columns of a,
+as SymPy&#39;s hermite_normal_form gives it (Cohen&#39;s algorithm 2.4.5):
+as many columns as the rank, upper triangular from the bottom row
+up, each pivot positive and the entries right of it in its row
+reduced into [0, pivot). A square matrix of full rank is reduced
+modulo its determinant (hnf_modulo), which keeps the entries small.</p>
+<h3 id="hnf_with_transform"><a href="#hnf_with_transform">fn hnf_with_transform</a></h3>
+<pre>pub fn hnf_with_transform(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; (<a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>])</pre>
+<p>The Hermite normal form h and a unimodular u, of determinant ±1,
+with a * u equal to h preceded by a.cols() − h.cols() columns of
+zeros, whose columns of u span the kernel of a.</p>
+<h3 id="hnf_modulo"><a href="#hnf_modulo">fn hnf_modulo</a></h3>
+<pre>pub fn hnf_modulo(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], d: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]</pre>
+<p>The Hermite normal form of a matrix of full row rank, as many
+columns as rows at least, computed modulo d, a positive multiple of
+the determinant of its lattice (Domich, Kannan and Trotter; Cohen&#39;s
+algorithm 2.4.8), as SymPy&#39;s hermite_normal_form with D gives it.
+Panics when a has fewer columns than rows or d is not positive; the
+result is not the normal form when d is not such a multiple.</p>
+<h3 id="snf"><a href="#snf">fn snf</a></h3>
+<pre>pub fn snf(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="prelude.html#List">List</a>[<a href="math.bigint.html#Int">bigint.Int</a>]</pre>
+<p>The invariant factors of a, d1 | d2 | ..., min(rows, cols) of them,
+each one positive or, past the rank, zero: the diagonal of its Smith
+normal form, as SymPy&#39;s invariant_factors gives it.</p>
+<h3 id="snf_with_transforms"><a href="#snf_with_transforms">fn snf_with_transforms</a></h3>
+<pre>pub fn snf_with_transforms(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; (<a href="prelude.html#List">List</a>[<a href="math.bigint.html#Int">bigint.Int</a>], <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>])</pre>
+<p>The invariant factors and unimodular s and t, of determinant ±1,
+with s * a * t the rows x cols matrix with them on its diagonal, as
+SymPy&#39;s smith_normal_decomp gives them.</p>
+<h3 id="lll"><a href="#lll">fn lll</a></h3>
+<pre>pub fn lll(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], delta: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]]</pre>
+<p>The LLL reduction of the lattice basis in the rows of a, with the
+Lovász constant delta in (1/4, 1), 3/4 as usual: SymPy&#39;s lll, the
+algorithm of Lenstra, Lenstra and Lovász over the rationals (Cohen&#39;s
+2.6.3), so the basis is SymPy&#39;s to the entry. None when the rows are
+linearly dependent. Panics when a has more rows than columns or
+delta is out of range.</p>
+<h3 id="lll_with_transform"><a href="#lll_with_transform">fn lll_with_transform</a></h3>
+<pre>pub fn lll_with_transform(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], delta: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; <a href="prelude.html#Option">Option</a>[(<a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>])]</pre>
+<p>The reduced basis b and the unimodular t with t * a = b.</p>
 <h3 id="charpoly"><a href="#charpoly">fn charpoly</a></h3>
 <pre>pub fn charpoly[T: ring + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="math.poly.html#Poly">poly.Poly</a>[T]</pre>
 <p>The characteristic polynomial det(x I - a) of a square matrix, monic
