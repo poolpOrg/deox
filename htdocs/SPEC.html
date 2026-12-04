@@ -5701,7 +5701,11 @@ fails on.</p>
 the reverse of the order they were declared, interleaved: an <code>onexit</code>
 written after <code>let a</code> and before <code>let b</code> runs after <code>b</code> is dropped and
 before <code>a</code> is. This is true on every exit: falling off the end,
-<code>return</code>, <code>break</code>, <code>continue</code>, <code>?</code>, and a panic's unwinding (§7.6).</p>
+<code>return</code>, <code>break</code>, <code>continue</code>, <code>?</code>, and a panic's unwinding (§7.6).
+So an <code>onexit</code> that wakes a task of a <code>task.Group</code>, by closing the
+stop channel of a listener it accepts on say, is written after the
+group's <code>let</code>: it then runs before the group's drop, which cancels and
+waits for its tasks. Written before it, it runs after that wait.</p>
 <ul>
 <li>A struct drops its fields in declaration order, after its own <code>drop</code>
 has run; a tuple and an array drop their elements first to last; a

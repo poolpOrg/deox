@@ -147,6 +147,15 @@ owns it. The last copy dropped by one of the group's own tasks
 cancels the others and does not wait for itself.</li>
 <li>A group is a child of the scope it is made in: cancelling the scope
 cancels the group's tasks.</li>
+<li>What stops a group's task that waits on something other than the
+group, a listener or a connection whose <code>set_stop</code> channel it is,
+must run before the group is dropped. An <code>onexit</code> does when it is
+written after the <code>let g</code> (SPEC §11.14): <code>let g = task.group();
+g.start(...); onexit close(stop)</code> closes <code>stop</code>, then drops <code>g</code>,
+which joins a task that has woken. Written before the <code>let g</code>, the
+same <code>onexit</code> runs after the drop, which waits on a task nothing
+wakes, and the block never ends. A group in a field is dropped with
+what holds it, so the <code>onexit</code> goes after that <code>let</code>.</li>
 </ul>
 <p>There is no detached task: every task belongs to a scope or a group
 (#608). The timers of <code>std/time</code> need neither: <code>time.after</code>,
