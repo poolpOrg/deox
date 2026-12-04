@@ -40,7 +40,9 @@ fn ramp(n: size) -> List[f64] {
     let nat = lu_with(a.to_csc(), Ordering.Natural, 0.1)?
     let y = nat.solve(b[..])
     assert(residual(a, y[..], b[..]) < 1e-12, "natural")
-    assert(f.nnz() * 2 < nat.nnz(), f"min degree's fill {f.nnz()} against natural's {nat.nnz()}")
+    assert(f.nnz() * 2 < nat.nnz(), f"AMD's fill {f.nnz()} against natural's {nat.nnz()}")
+    // SuperLU's MMD_AT_PLUS_A fills 20,196.
+    assert(f.nnz() == 20462, f"AMD's fill {f.nnz()}, not 20,462")
     return Ok(())
 }
 
@@ -176,5 +178,71 @@ fn (r: Rod) apply(x: []f64, y: mut []f64) {
     let mut y = zeros(64)
     rod.apply(r.x[..], &y[..])
     for i in 0..(64 as size) { assert(math.abs(y[i] - rhs[i]) < 1e-9, f"row {i}") }
+    return Ok(())
+}
+
+fn is_permutation(p: []size, n: size) -> bool {
+    if p.len() != n { return false }
+    let mut seen = List[bool]()
+    for _ in 0..n { seen.push(false) }
+    for k in p {
+        if k >= n || seen[k] { return false }
+        seen[k] = true
+    }
+    return true
+}
+
+// With the least room AMD runs in, the order is the same: the room
+// only decides when garbage collection compacts the lists, which it
+// does here.
+@test fn amd_compacts_without_changing_the_order() {
+    let grid = laplacian(30).to_csc()
+    let mut b = builder[f64](300, 300)
+    for i in 0..(300 as size) {
+        b.push(i, i, 10.0)
+        b.push(i, (i * 37 + 11) % 300, 1.0)
+        b.push((i * 53 + 7) % 300, i, -1.0)
+        b.push(i, (i * i + 3) % 300, 0.5)
+    }
+    let circuit = b.to_csc()
+    for a in [grid, circuit] {
+        let (n, _) = a.shape()
+        let tight = amd_room(a, true)
+        let room = amd_room(a, false)
+        assert(is_permutation(tight[..], n), "tight: not a permutation")
+        for k in 0..n {
+            assert(tight[k] == room[k], f"position {k}: {tight[k]} with the least room, {room[k]} with more")
+        }
+    }
+}
+
+// Rows of no neighbours, a dense row and column, and two components:
+// the order is a permutation, the dense node last, and the LU solves.
+@test fn amd_on_empty_dense_and_split_graphs() -> Result[(), Error] {
+    let n: size = 400
+    let mut b = builder[f64](n, n)
+    for i in 0..n {
+        b.push(i, i, 1000.0)
+        // Node 7 is joined to all, more than AMD's dense threshold of
+        // 10 √n = 200; nodes 100 to 149 to no one; the rest two paths,
+        // the even nodes and the odd.
+        if i != 7 {
+            b.push(7, i, 1.0)
+            b.push(i, 7, 1.0)
+        }
+        if (i < 100 || i >= 150) && i + 2 < n && (i + 2 < 100 || i + 2 >= 150) {
+            b.push(i, i + 2, -1.0)
+            b.push(i + 2, i, -1.0)
+        }
+    }
+    let a = b.to_csc()
+    let p = amd(a)
+    assert(is_permutation(p[..], n), "not a permutation")
+    assert(p[n - 1] == 7, f"the dense node is at {p[n - 1]}, not last")
+    let f = lu(a)?
+    let rhs = ramp(n)
+    let x = f.solve(rhs[..])
+    let csr = a.to_csr()
+    assert(residual(csr, x[..], rhs[..]) < 1e-10, f"residual {residual(csr, x[..], rhs[..])}")
     return Ok(())
 }
