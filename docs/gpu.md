@@ -175,7 +175,7 @@ without payloads, arithmetic, the casts of §4.4, `math`'s functions on
 one number, and calls of other functions that keep the same rules,
 which are inlined, since SPIR-V has no recursion and the checker
 refuses a cycle. It has no `List`, string, `Map`, box, closure,
-interface, `defer`, allocation, foreign call, `spawn`, channel, panic
+interface, `onexit`, allocation, foreign call, task, channel, panic
 other than the checks, or package-level `var`; a package-level `let`
 of static data (SPEC §11.12) is a constant of the module.
 

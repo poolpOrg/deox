@@ -129,7 +129,7 @@ is a list of pointers, trivially copyable.
   arena.
 
 An arena is not shareable (§6.3): it is used by one task, so the bump
-needs no atomics. Its borrows cannot be captured by a spawn in any case.
+needs no atomics. Its borrows cannot be captured by a task in any case.
 
 ## Changing what was made
 

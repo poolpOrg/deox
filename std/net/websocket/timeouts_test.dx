@@ -1,12 +1,14 @@
 import "net/http"
 import "net"
 import "strings"
+import "task"
 import "time"
 
 // A server whose connections write without end on /flood and neither
 // read nor write on /mute; how each ended is sent to seen.
 struct Stubborn : http.Handler {
     seen: chan string
+    tasks: task.Group
 }
 
 fn (h: Stubborn) handle(req: http.Request) -> http.Response {
@@ -16,10 +18,12 @@ fn (h: Stubborn) handle(req: http.Request) -> http.Response {
         Ok(agreed) => agreed
         Err(e)     => return e.response()
     }
+    let mut slot = Some(pending)
+    let seen = h.seen.copy()
     if req.path() == "/flood" {
-        spawn flood(pending, h.seen.copy())
+        h.tasks.start(fn() { if let Some(p) = slot.take() { flood(p, seen.copy()) } })
     } else {
-        spawn mute(pending, h.seen.copy())
+        h.tasks.start(fn() { if let Some(p) = slot.take() { mute(p, seen.copy()) } })
     }
     return resp
 }
@@ -48,14 +52,17 @@ fn mute(p: own Pending, seen: own chan string) {
 }
 
 fn serve_stubborn(l: own net.Listener, seen: own chan string) {
-    discard http.serve(l, Stubborn{ seen: seen })
+    discard http.serve(l, Stubborn{ seen: seen, tasks: task.group() })
 }
 
 @test fn a_peer_that_stops_reading_is_dropped() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let seen = chan string(1)
-    spawn serve_stubborn(l, seen.copy())
+    let g = task.group()
+    let mut listener = Some(l)
+    let out = seen.copy()
+    g.start(fn() { if let Some(l) = listener.take() { serve_stubborn(l, out.copy()) } })
     // The client connects and reads nothing: the server's writes fill
     // the buffers between them, and its write timeout ends the wait.
     let c = dial(f"ws://{addr}/flood", options())?
@@ -69,7 +76,10 @@ fn serve_stubborn(l: own net.Listener, seen: own chan string) {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let held = chan string()
-    spawn serve_stubborn(l, held.copy())
+    let g = task.group()
+    let mut listener = Some(l)
+    let out = held.copy()
+    g.start(fn() { if let Some(l) = listener.take() { serve_stubborn(l, out.copy()) } })
     let mut o = options()
     o.close_timeout = 40 * time.millisecond
     let c = dial(f"ws://{addr}/mute", o)?

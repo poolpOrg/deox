@@ -98,6 +98,25 @@ fn (l: Lexer) needs_newline() -> bool {
     }
 }
 
+// Whether the next line that holds code begins with a selector's dot,
+// which continues the expression before the line break. Blank lines
+// between are passed over, a comment is not; `..` and `..=` do not
+// continue.
+fn (l: Lexer) continues_with_dot() -> bool {
+    let mut i = l.off
+    while i < l.src.len() {
+        let c = l.src[i]
+        if c == 0x20 || c == 0x09 || c == 0x0d || c == 0x0a {
+            i += 1
+        } else if c == 0x2e {
+            return i + 1 >= l.src.len() || l.src[i + 1] != 0x2e
+        } else {
+            return false
+        }
+    }
+    return false
+}
+
 /// The next token. At the end of the input, EOF for ever, after a
 /// newline if one is pending.
 pub fn (l: mut Lexer) next() -> Token {
@@ -118,7 +137,7 @@ pub fn (l: mut Lexer) next() -> Token {
         let c = l.src[l.off]
         if c == 0x0a {
             l.advance(1)
-            if l.needs_newline() { return l.emit(Kind.Newline, "", pos) }
+            if l.needs_newline() && !l.continues_with_dot() { return l.emit(Kind.Newline, "", pos) }
             continue
         }
         // Comments; the first line of a file may be a script's #! line.
@@ -145,7 +164,7 @@ pub fn (l: mut Lexer) next() -> Token {
                 l.advance(1)
             }
             l.comments.push(Comment{ pos: pos, text: l.src[start..l.off].copy(), block: true })
-            if saw_newline && l.needs_newline() { return l.emit(Kind.Newline, "", pos) }
+            if saw_newline && l.needs_newline() && !l.continues_with_dot() { return l.emit(Kind.Newline, "", pos) }
             continue
         }
         // f-strings and raw strings.

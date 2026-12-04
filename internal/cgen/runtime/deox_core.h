@@ -58,6 +58,25 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a litt
 #define DX_CPU_TARGET(t)
 #endif
 #if DX_CPU_KERNELS && defined(__x86_64__)
+/* AESKEYGENASSIST (cpu.aeskeygenassist). MemorySanitizer checks its
+ * operand strictly, as if it branched on it, and takes the result to
+ * be public: under it the result is as secret as any byte of the
+ * operand (TestCtMsan). Every other AES and CLMUL intrinsic passes the
+ * shadow through as it is. */
+#if defined(__has_feature)
+#if __has_feature(memory_sanitizer)
+#include <sanitizer/msan_interface.h>
+#define DX_AESKEYGEN(a, imm) __extension__({ \
+	__typeof__(a) dx_kg_a = (a), dx_kg_s = dx_kg_a; \
+	__msan_unpoison(&dx_kg_a, sizeof dx_kg_a); \
+	__typeof__(a) dx_kg_r = __builtin_ia32_aeskeygenassist128(dx_kg_a, imm); \
+	if (__msan_test_shadow(&dx_kg_s, sizeof dx_kg_s) >= 0) __msan_poison(&dx_kg_r, sizeof dx_kg_r); \
+	dx_kg_r; })
+#endif
+#endif
+#ifndef DX_AESKEYGEN
+#define DX_AESKEYGEN(a, imm) __builtin_ia32_aeskeygenassist128(a, imm)
+#endif
 /* The operand types of the compilers' __builtin_ia32 intrinsics. */
 typedef long long dx_v2di __attribute__((vector_size(16)));
 typedef int dx_v4si __attribute__((vector_size(16)));
@@ -1889,9 +1908,26 @@ size_t dx_arena_used(const dx_arena *a);
  * WebAssembly engine makes no promise about time, so wasm has none;
  * DX_CT_NO_BARRIER takes them out, for the test that shows they are
  * needed. */
+#if defined(__has_feature)
+#if __has_feature(memory_sanitizer)
+#define DX_MSAN 1
+#include <sanitizer/msan_interface.h>
+#endif
+#endif
 static inline uint64_t dx_ct_barrier_u64(uint64_t x) {
 #if !defined(DX_CT_NO_BARRIER) && !defined(__wasm__)
+#if defined(DX_MSAN)
+	/* MemorySanitizer checks an assembly statement's operands, as if
+	 * it branched on them: the barrier would be reported on every
+	 * secret mask, and its result taken to be public. It passes the
+	 * shadow around the statement instead (TestCtMsan). */
+	uint64_t shadow = x;
+	__msan_unpoison(&x, sizeof x);
 	__asm__("" : "+r"(x));
+	__msan_copy_shadow(&x, &shadow, sizeof x);
+#else
+	__asm__("" : "+r"(x));
+#endif
 #endif
 	return x;
 }

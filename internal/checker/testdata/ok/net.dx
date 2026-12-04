@@ -1,8 +1,9 @@
 // An echo server and its client in one program. Every wait parks the
 // task, so this runs with a single worker thread.
 import "net"
+import "task"
 
-fn serve(l: own net.Listener, done: own chan int) {
+fn serve(l: mut net.Listener, done: chan int) {
     let conn = l.accept() or return
     loop {
         let data = conn.read(1024) or break
@@ -17,7 +18,9 @@ fn main() -> Result[(), Error] {
     let addr = l.addr()
     let done = chan int(1)
     let dc = done.copy()
-    spawn serve(l, dc)
+    let tasks = task.group()
+    let mut listener = l
+    tasks.start(fn() { serve(&listener, dc) })
     let c = net.dial(addr)?
     c.write("ping")?
     let reply = c.read(1024)?

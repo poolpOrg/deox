@@ -96,10 +96,12 @@ fn leaves_early(tty: own os.File) -> bool {
     args.push(f"{os.pid()}")
     discard process.command("kill", args).run()?
     select {
-        case <-changes:
+        <-changes => {
             discard 0
-        case <-time.after(time.seconds(5)):
+        }
+        <-time.after(time.seconds(5)) => {
             panic("no SIGWINCH in five seconds")
+        }
     }
     return Ok
 }

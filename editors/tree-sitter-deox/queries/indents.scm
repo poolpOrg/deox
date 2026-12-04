@@ -23,12 +23,6 @@
   (struct_pattern)
 ] @indent.begin
 
-; A case's statements sit one level below it.
-[
-  (select_case)
-  (default_case)
-] @indent.begin
-
 [
   "}"
   "]"

@@ -123,8 +123,8 @@ fn leave_early(ended: sync.AtomicInt) -> Result[(), Fail] {
         Err(e) => panic(e.message())
     }
     select {
-        case <-done(): panic("task.done() closed outside a scope")
-        default:       { }
+        <-done() => panic("task.done() closed outside a scope")
+        _        => {}
     }
     let t0 = time.now()
     time.sleep(2 * time.millisecond)
@@ -160,22 +160,22 @@ fn woke(n: sync.AtomicInt, ok: bool, what: string) -> Result[int, Fail] {
         let (n3, c3, f3) = (woken.copy(), never.copy(), full.copy())
         s.start(fn() {
             select {
-                case f3 <- "never taken": panic("a send nobody receives went through")
-                case v := <-c3:           return woke(n3, v == None, "select's first receive")
+                f3 <- "never taken" => panic("a send nobody receives went through")
+                v = <-c3            => return woke(n3, v == None, "select's first receive")
             }
         })
         let (n4, c4) = (woken.copy(), never.copy())
         s.start(fn() {
             select {
-                case <-c4:     panic("a receive nobody sends to went through")
-                case <-done(): return woke(n4, cancelled(), "select's task.done() arm")
+                <-c4     => panic("a receive nobody sends to went through")
+                <-done() => return woke(n4, cancelled(), "select's task.done() arm")
             }
         })
         let (n5, f5) = (woken.copy(), full.copy())
         s.start(fn() {
             // Its one send is taken, and its value dropped.
             select {
-                case f5 <- f"offered by {5}": return woke(n5, cancelled(), "a select of sends only")
+                f5 <- f"offered by {5}" => return woke(n5, cancelled(), "a select of sends only")
             }
         })
         let n6 = woken.copy()
@@ -552,4 +552,65 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
             Err(e) => panic(e.message())
         }
     }
+}
+
+@test fn a_group_runs_its_tasks_and_waits_for_them() {
+    let out = chan int(4)
+    let g = group()
+    for i in 0..4 {
+        let c = out.copy()
+        g.start(fn() { c <- i + 1 })
+    }
+    g.wait()
+    let mut sum = 0
+    for _ in 0..4 { sum += <-out or 0 }
+    assert(sum == 10, f"the four tasks sent {sum}, not 10")
+    assert(!g.is_cancelled(), "a group nobody cancelled says it is cancelled")
+}
+
+@test fn dropping_a_group_cancels_and_joins_its_tasks() {
+    let ended = chan bool(1)
+    {
+        let g = group()
+        let c = ended.copy()
+        // Would sleep an hour: cancelled by the drop, it returns early.
+        g.start(fn() {
+            time.sleep(time.hours(1))
+            c <- cancelled()
+        })
+    }
+    // The drop has waited: the task has already said how it ended.
+    select {
+        was = <-ended => assert(was or false, "the task of a dropped group was not cancelled")
+        _             => panic("the drop of a group returned before its task had ended")
+    }
+}
+
+@test fn a_group_cancelled_stops_waiting_tasks() {
+    let g = group()
+    let jobs = chan int(1)
+    let got = chan int(1)
+    let c = got.copy()
+    let j = jobs.copy()
+    g.start(fn() { c <- (<-j) or -1 })
+    g.cancel()
+    g.wait()
+    assert((<-got or 0) == -1, "a cancelled receive did not give None")
+    assert(g.is_cancelled(), "a cancelled group does not say so")
+}
+
+@test fn a_group_dropped_by_its_own_task_does_not_wait_for_itself() {
+    let done = chan ()(1)
+    let tell = done.copy()
+    {
+        let g = group()
+        let mine = g.copy()
+        g.start(fn() {
+            // Holds the last copy once the block below has dropped its own.
+            time.sleep(20 * time.millisecond)
+            discard mine
+            tell <- ()
+        })
+    }
+    discard <-done
 }

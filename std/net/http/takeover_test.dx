@@ -3,18 +3,27 @@ import "io"
 import "net"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 // A handler that takes the connection over on /take and answers in
-// capitals from then on; "bye" ends it from this side.
-struct Taker : Handler { }
+// capitals from then on; "bye" ends it from this side. The connections
+// it takes are served by tasks of its group.
+struct Taker : Handler {
+    tasks: task.Group
+}
+
+fn taker() -> Taker {
+    return Taker{ tasks: task.group() }
+}
 
 fn (t: Taker) handle(req: Request) -> Response {
     if req.path() != "/take" { return response(200, "plain") }
     let mut resp = response(101, "")
     resp.headers.set("Upgrade", "shout")
     resp.headers.set("Connection", "Upgrade")
-    spawn shout(resp.take_over())
+    let mut taking = Some(resp.take_over())
+    t.tasks.start(fn() { if let Some(taken) = taking.take() { shout(taken) } })
     return resp
 }
 
@@ -41,7 +50,7 @@ fn read_n(c: net.Conn, n: size) -> string {
 }
 
 fn serve_then_tell(l: own net.Listener, ctx: own context.Context, over: own chan ()) {
-    discard serve_ctx(l, Taker{}, ctx)
+    discard serve_ctx(l, taker(), ctx)
     over <- ()
 }
 
@@ -50,7 +59,10 @@ fn serve_then_tell(l: own net.Listener, ctx: own context.Context, over: own chan
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let over = chan ()(1)
-    spawn serve_then_tell(l, ctx.copy(), over.copy())
+    let g = task.group()
+    let mut listener = Some(l)
+    let (cx, o) = (ctx.copy(), over.copy())
+    g.start(fn() { if let Some(l) = listener.take() { serve_then_tell(l, cx.copy(), o.copy()) } })
 
     // An ordinary request first, on the same connection: taking over
     // is one response's doing, not the connection's.
@@ -91,13 +103,13 @@ fn serve_then_tell(l: own net.Listener, ctx: own context.Context, over: own chan
         None    => { }
     }
     let one = Scripted{ answer: "GET /take HTTP/1.1\r\nHost: h\r\n\r\n", pos: 0, asked: "" }
-    let served = srv.serve_stream(one, Taker{}, keeper.watch())
+    let served = srv.serve_stream(one, taker(), keeper.watch())
     assert(strings.starts_with(served.asked, "HTTP/1.1 500 "), served.asked)
     keeper.stop()
 }
 
 // The far end of a Raw in a test: answers every piece with its length.
-fn count_back(conn: own net.Conn, n: int) {
+fn count_back(conn: net.Conn, n: int) {
     for _ in 0..n {
         let piece = conn.read(65536) or return
         if piece.len() == 0 { return }
@@ -105,7 +117,7 @@ fn count_back(conn: own net.Conn, n: int) {
     }
 }
 
-fn accept_one(l: own net.Listener, far: own chan net.Conn) {
+fn accept_one(l: net.Listener, far: own chan net.Conn) {
     far <- (l.accept() or return)
 }
 
@@ -125,7 +137,9 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let far = chan net.Conn(1)
-    spawn accept_one(l, far.copy())
+    let g = task.group()
+    let accepted = far.copy()
+    g.start(fn() { accept_one(l, accepted.copy()) })
     let near = take(net.dial(addr)?, "first")
     let peer = <-far or panic("no connection")
     let never = chan ()()
@@ -135,7 +149,8 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
     // without losing anything.
     let stop = chan ()(1)
     let parked = chan string(1)
-    spawn recv_once(near.copy(), stop.copy(), parked.copy())
+    let (r, s, out) = (near.copy(), stop.copy(), parked.copy())
+    g.start(fn() { recv_once(r.copy(), s.copy(), out.copy()) })
     near.send("ping", never)?
     assert(peer.read(10)? == "ping", "a send while a recv waits")
     stop <- ()
@@ -148,7 +163,8 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
     wg.add(4)
     for i in 0..4 {
         let word = strings.repeat(f"{i}", 1000)
-        spawn send_many(near.copy(), word, wg.copy())
+        let (r, w) = (near.copy(), wg.copy())
+        g.start(fn() { send_many(r.copy(), word.copy(), w.copy()) })
     }
     let mut seen = strbuf()
     while seen.len() < 80000 {
@@ -164,7 +180,7 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
     }
 
     // A send that cannot finish is given up with the connection.
-    spawn count_back(peer, 1)
+    g.start(fn() { count_back(peer, 1) })
     near.send("abc", never)?
     assert(near.recv(never)? == "3;", "the far end answers")
     let late = chan ()(1)
@@ -194,7 +210,10 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let over = chan ()(1)
-    spawn serve_then_tell(l, ctx.copy(), over.copy())
+    let g = task.group()
+    let mut listener = Some(l)
+    let (cx, o) = (ctx.copy(), over.copy())
+    g.start(fn() { if let Some(l) = listener.take() { serve_then_tell(l, cx.copy(), o.copy()) } })
     let c = net.dial(addr)?
     c.write("GET /take HTTP/1.1\r\nHost: h\r\n\r\nx")?
     let switched = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: shout\r\nConnection: Upgrade\r\n\r\n"

@@ -2,8 +2,9 @@
 // (docs/simulation.md, step 3): deox test runs each under the seeds 1
 // to N without being told to.
 import "sync"
+import "task"
 
-fn deposit(balance: own sync.Mutex[int], audit: own chan int, wg: own sync.WaitGroup) {
+fn deposit(balance: sync.Mutex[int], audit: chan int, wg: sync.WaitGroup) {
     let n = balance.get(fn(v) => v)
     audit <- n
     balance.lock(fn(v) { v = n + 1 })
@@ -12,13 +13,13 @@ fn deposit(balance: own sync.Mutex[int], audit: own chan int, wg: own sync.WaitG
 
 // The update made under the lock, from what the lock holds: no
 // interleaving loses one.
-fn deposit_locked(balance: own sync.Mutex[int], audit: own chan int, wg: own sync.WaitGroup) {
+fn deposit_locked(balance: sync.Mutex[int], audit: chan int, wg: sync.WaitGroup) {
     balance.lock(fn(v) { v += 1 })
     audit <- 1
     wg.done()
 }
 
-fn audit(seen: own chan int) {
+fn audit(seen: chan int) {
     for _ in 0..2 {
         let _ = <-seen
     }
@@ -29,15 +30,27 @@ fn bank(locked: bool) -> int {
     let seen = chan int()
     let wg = sync.wait_group()
     wg.add(2)
-    spawn audit(seen.copy())
-    for _ in 0..2 {
-        if locked {
-            spawn deposit_locked(balance.copy(), seen.copy(), wg.copy())
-        } else {
-            spawn deposit(balance.copy(), seen.copy(), wg.copy())
+    with s = task.scope() {
+        s.start(fn() {
+            audit(seen)
+            return Ok
+        })
+        for _ in 0..2 {
+            if locked {
+                s.start(fn() {
+                    deposit_locked(balance, seen, wg)
+                    return Ok
+                })
+            } else {
+                s.start(fn() {
+                    deposit(balance, seen, wg)
+                    return Ok
+                })
+            }
         }
+        wg.wait()
+        s.wait() or panic("a task failed")
     }
-    wg.wait()
     return balance.get(fn(v) => v)
 }
 

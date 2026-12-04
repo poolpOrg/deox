@@ -310,8 +310,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude..declassify":
 		// A secret has the representation of what it holds. What is
 		// declassified is public: defined to Memcheck in TestCtValgrind's
-		// build (docs/assurance.md), and nothing more anywhere else.
-		body = fmt.Sprintf("%s v = p_s;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_unpoison(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result))
+		// build and to MemorySanitizer in TestCtMsan's (docs/assurance.md),
+		// and nothing more anywhere else.
+		body = fmt.Sprintf("%s v = p_s;\n#if defined(DX_CT_VALGRIND) || defined(DX_CT_MSAN)\n\tdx_rt_ct_unpoison(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result))
 	case "prelude..replace":
 		body = fmt.Sprintf("%s old = *p_place; *p_place = p_v; return old;", g.cType(sig.Params[0].Type))
 	case "prelude.List.swap":
@@ -351,14 +352,15 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_random_bytes(p_n);"
 	case "ct..poison", "ct..unpoison":
 		// Memcheck's marks (docs/assurance.md), compiled in only for
-		// TestCtValgrind's build: elsewhere each is nothing.
-		body = "\n#if defined(DX_CT_VALGRIND)\n\tif (p_s.len > 0) dx_rt_ct_" + fn.Name() + "(dx_str_data(p_s), p_s.len);\n#endif\n"
+		// TestCtValgrind's build, or MemorySanitizer's for TestCtMsan's:
+		// elsewhere each is nothing.
+		body = "\n#if defined(DX_CT_VALGRIND) || defined(DX_CT_MSAN)\n\tif (p_s.len > 0) dx_rt_ct_" + fn.Name() + "(dx_str_data(p_s), p_s.len);\n#endif\n"
 	case "ct..undefined", "ct..defined":
 		mark := "poison"
 		if fn.Name() == "defined" {
 			mark = "unpoison"
 		}
-		body = fmt.Sprintf("%s v = p_x;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_%s(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result), mark)
+		body = fmt.Sprintf("%s v = p_x;\n#if defined(DX_CT_VALGRIND) || defined(DX_CT_MSAN)\n\tdx_rt_ct_%s(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result), mark)
 	case "subtle..wipe":
 		// T is trivial: it holds no pointer, and all zeros is a value.
 		body = "dx_rt_wipe(p_x, sizeof *p_x);"
@@ -596,6 +598,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return self.p != NULL ? (dx_int)dx_scope_deadline(self.p) : 0;"
 	case "task.Node.shorten", "context.Node.shorten":
 		body = "if (self.p != NULL) dx_scope_shorten(self.p, (int64_t)p_at_ns);"
+	case "task.Node.expire_at", "context.Node.expire_at":
+		body = "if (self.p != NULL) dx_scope_expire_at(self.p, (int64_t)p_at_ns);"
+	case "task.Node.holds_current":
+		body = "return self.p != NULL && dx_scope_holds_current(self.p);"
 	case "task.Node.end", "context.Node.end":
 		body = "if (self.p != NULL) dx_scope_end(self.p);"
 	case "task.Node.stop", "context.Node.stop":
@@ -934,6 +940,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_sleep_ns(p_ns);"
 	case "time..sleep_or_ns":
 		body = "return dx_sleep_or(p_ns, p_stop);"
+	case "time..timer_start":
+		body = "return (uint64_t)(uintptr_t)dx_timer_chan_start(p_ns, p_period, p_ch, p_owned);"
+	case "time..timer_stop":
+		body = "dx_timer_chan_stop((void *)(uintptr_t)p_t, p_release);"
 	case "strings..fields":
 		body = fmt.Sprintf("return (%s){ dx_str_copy(p_s), 0 };", g.cType(sig.Result))
 	case "strings.Fields.count":
