@@ -1,7 +1,8 @@
 # Symbolic maths: a design sketch
 
 Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done: this page, and std/math/sym's expressions. It is written to find
+would be built" are done, this page and std/math/sym's expressions, and
+step 3's calculus, substitution and evaluation. It is written to find
 out how small a symbolic core can be and still be useful to a
 mathematician at the REPL or in a notebook. Its pieces are expressions
 over exact numbers, a canonical form, differentiation, substitution,
@@ -380,6 +381,55 @@ prints its version, in a scratchpad venv.
    at drawn points; and the promise of "What simplification promises",
    checked by `cancel(expand(a - b))` being zero over pairs that SymPy
    says are equal as rational functions.
+
+   *In part:* `diff`, `diff_n`, `subs`, `subs1`, `has`,
+   `eval_exact`, `eval_f64`, `eval_c64` and `lambdify`. `series` and
+   the rational-function operations are the parts still to come.
+   `scripts/sym_calculus_vectors.py` draws 2,000 expressions from step
+   2's grammar, and on every one:
+   - `diff` by x is SymPy's, form and text;
+   - a second or third derivative is SymPy's `e.diff(x)` taken that
+     many times;
+   - `subs` of {x: y + 1, y: 2*x} is SymPy's `xreplace`;
+   - the expression and its derivative are evaluated at x = 3/4,
+     y = -5/4, z = 5/2.
+
+   Of the 4,000 values:
+   - **3,661 are real in f64.** Each is within its own first-order
+     rounding-error bound of SymPy's 30-digit value: the bound carries
+     every operand's error through each operation, in the order
+     `eval_f64` computes, as the test computes it. 3,638 are within 4
+     ulps. The rest lose digits to cancellation, as any evaluation in
+     f64 in that order does.
+   - **333 are complex.** `eval_c64` gives them to 1e-12.
+   - **6 are real through a complex value,** `acos(3/2)**2` for one.
+     `eval_f64` gives NaN for them, and `eval_c64` the value.
+   - **`lambdify`** gives `eval_f64`'s value bit for bit.
+
+   It differs from this page in four places:
+   - **`diff_n(e, x, n)` is n first derivatives.** That is
+     SymPy's `e.diff(x).diff(x)...`, the same function as SymPy's
+     `diff(e, x, n)`, but not its form. For n above 1, SymPy's applies
+     `factor_terms(signsimp(...))` to the result. It also applies it to
+     each factor of a product that it differentiates more than once,
+     even with `simplify=False`. That comes with this step's
+     `factor_terms`, among the rational-function operations.
+   - **Each derivative is formed as SymPy forms it.** A product's
+     derivative has each term as one product of all the factors, the
+     product rule of `Mul._eval_derivative_n_times`, so
+     `-(x - 1)*asinh(2*x)` keeps its sum where multiplying left to
+     right would distribute the -1. A power's derivative is
+     `self*(dexp*log(base) + dbase*exp/base)`, multiplied in that
+     order, and each function's derivative is its `fdiff`.
+   - **`eval_c64` takes SymPy's side of a branch cut** along the real
+     axis: `asin`, `acos` and `atanh` of a real number above 1 from
+     below, `asin(2)` being `pi/2 - 1.3169...*I`, where C's complex
+     functions take it from above.
+   - **`subs` is SymPy's `xreplace`:** every symbol of the map replaced
+     at once, and each node with a replaced part formed again. Its
+     `subs`, which also matches subexpressions algebraically, is out,
+     as this page says.
+
 4. **Notebook.** `mime_bundle` on `Expr` and `Series`, with `text/latex`.
    Test: `TestJupyter`'s client runs a cell that differentiates, and
    its `execute_result` holds the LaTeX beside the text; the REPL test

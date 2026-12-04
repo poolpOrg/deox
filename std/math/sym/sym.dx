@@ -109,6 +109,10 @@ pub enum Error {
     Syntax(at: size, want: string)
     /// A literal that is no rational: its reason.
     Literal(why: string)
+    /// An evaluation, by its name, met a symbol with no value.
+    Unbound(by: string, name: string)
+    /// eval_f64 met i, whose value is no f64.
+    NotReal
 }
 
 /// The error as a sentence.
@@ -116,6 +120,8 @@ pub fn (e: Error) message() -> string {
     return match e {
         Syntax(at, want) => f"sym: not an expression at byte {at}: {want}"
         Literal(why)     => f"sym: {why}"
+        Unbound(by, n)   => f"sym: {by} needs a value for {n}"
+        NotReal          => "sym: eval_f64 met i; a complex value needs eval_c64"
     }
 }
 

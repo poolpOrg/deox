@@ -359,12 +359,12 @@ cleared before it is made. Every test runs under both backends.
 
    *Done.* std/math/ntheory holds `Mod[M]` and every function above,
    with three differences from this page:
-   - **The modulus is below 2^63, not 2^64.** The compiler holds a
-     constant argument in an `int64` whatever the parameter's type, so
-     `Mod[18446744073709551557]` is refused. It now gets a message
-     saying so, where it got "is not a size". `Mod[2^63 - 25]`, the
-     largest prime below 2^63, stands in for `Mod[2^64 - 59]` in the
-     tests. Holding a `u64` constant is a compiler change of its own.
+   - **The modulus was below 2^63 at first, not 2^64.** The compiler
+     held a constant argument in an `int64` whatever the parameter's
+     type, so `Mod[18446744073709551557]` was refused, and
+     `Mod[2^63 - 25]` stood in for it in the tests. #594 made a
+     constant argument take its type's whole range, and the tests now
+     have `Mod[2^64 - 59]` and `Mod[2^64 - 1]` beside it.
    - **`crt`'s second value is the lcm of the moduli,** as SymPy's
      `solve_congruence` gives it. SymPy's `crt` gives their product
      where they are not coprime, so the vectors come from
@@ -404,8 +404,8 @@ cleared before it is made. Every test runs under both backends.
 
    The tests:
    - std/math/ntheory/mod_test.dx holds the laws over `Mod[2]`,
-     `Mod[7]`, `Mod[2^61 - 1]`, `Mod[2^63 - 25]`, `Mod[9]`,
-     `Mod[10^6]` and `Mod[2^63 - 1]`, Fermat's little theorem for the
+     `Mod[7]`, `Mod[2^61 - 1]`, `Mod[2^63 - 25]`, `Mod[2^64 - 59]`,
+     `Mod[9]`, `Mod[10^6]`, `Mod[2^63 - 1]` and `Mod[2^64 - 1]`, Fermat's little theorem for the
      primes, the non-units of a composite refused, the literals, and
      the generic elimination over `Mod[10^9 + 7]`.
    - ntheory_test.dx holds known answers: pseudoprimes to the
