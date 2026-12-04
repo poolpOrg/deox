@@ -1,6 +1,10 @@
 import "crypto/hmac"
 import "crypto/sha256"
+import "crypto/sha3"
 import "crypto/sha512"
+import "encoding/base64"
+import "encoding/hex"
+import "strings"
 
 fn noise(seed: u64, n: size) -> string {
     let mut sb = strbuf()
@@ -101,7 +105,8 @@ fn round_trip(set: Set) {
 
 // A signature of a small set takes seconds in a test build: one each
 // of the 128s sets, that it verifies and that a changed one does not.
-// NIST's vectors hold the others (vectors_test.dx).
+// NIST's vectors check the fast sets' signatures (vectors_test.dx) and
+// sign with no small set: this is what signs with them.
 @test fn the_small_sets_sign_and_verify() {
     for set in [Set.Sha2_128s, Set.Shake128s] {
         let n = set.seed_size()
@@ -112,10 +117,6 @@ fn round_trip(set: Set) {
         assert(pk.verify("msg", sig, ""), f"{set.name()}: verifies")
         assert(!pk.verify("msh", sig, ""), f"{set.name()}: another message")
     }
-}
-
-@test fn the_other_fast_sets_sign_and_verify() {
-    for set in [Set.Sha2_192f, Set.Sha2_256f, Set.Shake192f, Set.Shake256f] { round_trip(set) }
 }
 
 @test fn what_is_wrong_is_refused() {
@@ -182,4 +183,114 @@ fn fors_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error]
     let b = sk.sign("msg", "") or panic("sign")
     assert(a != b, "two signatures of one message differ")
     assert(verify(Set.Shake128f, sk.public_key().bytes(), "msg", a, "") && sk.public_key().verify("msg", b, ""), "both verify")
+}
+
+// --- NIST's ACVP (vectors_test.dx) -------------------------------------
+
+fn raw(h: string) -> string {
+    if h == "-" { return "" }
+    return hex.decode(h) or panic(f"not hex: {h}")
+}
+
+fn b64(s: string) -> string {
+    if s == "-" { return "" }
+    return base64.decode(s) or panic(f"not base64: {s}")
+}
+
+fn hashed(s: string) -> string {
+    return hex.encode(sha3.sum(s))
+}
+
+fn num(s: string) -> size {
+    let n = strings.parse_int(s) or panic(f"not a number: {s}")
+    return n as size
+}
+
+fn set_of(name: string) -> Set {
+    for s in all_sets {
+        if s.name() == name { return s }
+    }
+    panic(f"no set {name}")
+}
+
+fn addrnd(f: string) -> Option[string] {
+    if f == "-" { return None }
+    return Some(raw(f))
+}
+
+// M' of a case: the message, framed with the context for ext.
+fn message_of(f: List[string], kind: size, ctx: size, msg: size) -> Result[string, Error] {
+    if f[kind] == "ext" { return framed(b64(f[msg]), b64(f[ctx])) }
+    return Ok(b64(f[msg]))
+}
+
+// base with the changes of a acvp_verify line.
+fn changed(base: string, changes: string) -> string {
+    let mut b = List[u8]()
+    for i in 0..base.len() { b.push(base[i]) }
+    if changes == "-" { return bytes_of(b) }
+    if strings.starts_with(changes, "all:") { return b64(strings.trim_prefix(changes, "all:")) }
+    for part in strings.split(changes, ",") {
+        if strings.starts_with(part, "L:") {
+            let l = num(strings.trim_prefix(part, "L:"))
+            if l < b.len() { b.truncate(l) }
+        } else if strings.starts_with(part, "+") {
+            let more = b64(strings.trim_prefix(part, "+"))
+            for i in 0..more.len() { b.push(more[i]) }
+        } else {
+            let kv = strings.split(part, "=")
+            b[num(kv[0])] = raw(kv[1])[0]
+        }
+    }
+    return bytes_of(b)
+}
+
+@test fn acvp_key_generation() -> Result[(), Error] {
+    for line in acvp_keygen {
+        let f = strings.split(line, " ")
+        let set = set_of(f[0])
+        let n = set.seed_size()
+        let want = raw(f[2])
+        let sk = keygen_internal(set, want[0..n], want[n..2 * n], want[2 * n..3 * n])?
+        assert(sk.bytes() == want, f"ACVP keyGen {f[1]}: sk")
+        assert(sk.public_key().bytes() == want[2 * n..4 * n], f"ACVP keyGen {f[1]}: pk")
+        discard private_key(set, want)?
+    }
+    return Ok
+}
+
+@test fn acvp_signing() -> Result[(), Error] {
+    for line in acvp_sign {
+        let f = strings.split(line, " ")
+        let set = set_of(f[0])
+        let sk = private_key(set, raw(f[3]))?
+        let m = message_of(f, 2, 5, 6)?
+        let sig = sk.sign_internal(m, addrnd(f[4]))?
+        assert(hashed(sig) == f[7], f"ACVP sigGen {f[1]}: the signature")
+        assert(sk.public_key().verify_internal(m, sig), f"ACVP sigGen {f[1]}: verifies")
+        if f[2] == "ext" && f[4] == "-" {
+            assert(sk.public_key().verify(b64(f[6]), sig, b64(f[5])), f"ACVP sigGen {f[1]}: verifies in its context")
+        }
+    }
+    return Ok
+}
+
+@test fn acvp_verification() -> Result[(), Error] {
+    for line in acvp_verify {
+        let f = strings.split(line, " ")
+        let set = set_of(f[0])
+        let sk = private_key(set, raw(f[4]))?
+        let m = message_of(f, 2, 6, 7)?
+        let sig = if strings.starts_with(f[8], "all:") { changed("", f[8]) } else {
+            changed(sk.sign_internal(m, addrnd(f[5]))?, f[8])
+        }
+        assert(hashed(sig) == f[9], f"ACVP sigVer {f[1]}: the signature rebuilt")
+        let want = f[3] == "1"
+        let pk = sk.public_key()
+        assert(pk.verify_internal(m, sig) == want, f"ACVP sigVer {f[1]}: of M'")
+        if f[2] == "ext" {
+            assert(verify(set, pk.bytes(), b64(f[7]), sig, b64(f[6])) == want, f"ACVP sigVer {f[1]}: from bytes")
+        }
+    }
+    return Ok
 }
