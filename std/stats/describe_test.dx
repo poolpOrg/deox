@@ -1,0 +1,300 @@
+// The statistics against NumPy and against their exact values.
+//
+// testdata/describe.txt is what scripts/describe_vectors.py writes. Its
+// samples are made here as the script makes them, from MINSTD, so that
+// a million values need not be written out. A sum, a mean, a variance,
+// a covariance and a correlation are measured in ulps of the exact
+// value, computed by mpmath; a minimum, a maximum, a median, a quantile
+// by each method and a histogram are NumPy's bits.
+
+import "math"
+import "strings"
+import "tensor"
+
+@embed("testdata/describe.txt") let describe_vectors: string
+
+// A sample as scripts/describe_vectors.py makes it.
+fn make_sample(n: size, lo: string, w: f64, seed: int) -> List[f64] {
+    let m: int = 2147483647
+    let mut x = seed
+    let mut out = List[f64].with_capacity(n)
+    for i in 0..n {
+        x = 48271 * x % m
+        let u = x as f64 / m as f64
+        if lo == "scales" {
+            let mut p = 1.0
+            let mut k = (i % 64) as int - 32
+            while k > 0 {
+                p *= 2.0
+                k -= 1
+            }
+            while k < 0 {
+                p /= 2.0
+                k += 1
+            }
+            out.push((2.0 * u - 1.0) * p)
+        } else if lo == "ties" {
+            out.push(math.floor(10.0 * u))
+        } else {
+            out.push(number(lo) + w * u)
+        }
+    }
+    return out
+}
+
+fn method_of(name: string) -> Method {
+    if name == "inverted_cdf" { return Method.InvertedCdf }
+    if name == "averaged_inverted_cdf" { return Method.AveragedInvertedCdf }
+    if name == "closest_observation" { return Method.ClosestObservation }
+    if name == "interpolated_inverted_cdf" { return Method.InterpolatedInvertedCdf }
+    if name == "hazen" { return Method.Hazen }
+    if name == "weibull" { return Method.Weibull }
+    if name == "linear" { return Method.Linear }
+    if name == "median_unbiased" { return Method.MedianUnbiased }
+    if name == "normal_unbiased" { return Method.NormalUnbiased }
+    if name == "lower" { return Method.Lower }
+    if name == "higher" { return Method.Higher }
+    if name == "midpoint" { return Method.Midpoint }
+    if name == "nearest" { return Method.Nearest }
+    panic(f"no method {name}")
+}
+
+fn bins_of(label: string) -> Bins {
+    if label == "auto" { return Bins.Auto }
+    if label == "fd" { return Bins.FreedmanDiaconis }
+    if label == "sturges" { return Bins.Sturges }
+    if strings.starts_with(label, "edges:") {
+        let mut e = List[f64]()
+        for s in strings.split(strings.trim_prefix(label, "edges:"), ",") { e.push(number(s)) }
+        return Bins.Edges(e)
+    }
+    return Bins.Count(number(label) as size)
+}
+
+// The same bits, NaN equal to NaN.
+fn same(a: f64, b: f64) -> bool {
+    return f64.to_bits(a) == f64.to_bits(b) || (math.is_nan(a) && math.is_nan(b))
+}
+
+// The bounds in ulps of the exact value, docs/special.md's: the largest
+// error measured here, with room.
+fn describe_bound(what: string) -> f64 {
+    let table = [
+        ("sum", 1.0),
+        ("mean", 1.0),
+        ("var", 2.0),
+        ("std", 2.0),
+        ("cov", 2.0),
+        ("corr", 3.0),
+    ]
+    for (n, b) in table {
+        if n == what { return b }
+    }
+    panic(f"no bound for {what}")
+}
+
+@test fn against_numpy() {
+    let mut names = List[string]()
+    let mut samples = List[List[f64]]()
+    let mut keys = List[string]()
+    let mut worst = Map[string, f64]()
+    let mut at = Map[string, string]()
+    for line in strings.lines(describe_vectors) {
+        if line == "" || strings.starts_with(line, "#") { continue }
+        let w = strings.split(line, " ")
+        let what = w[0].copy()
+        if what == "data" {
+            names.push(w[1].copy())
+            samples.push(make_sample(number(w[2]) as size, w[3], number(w[4]), number(w[5]) as int))
+            continue
+        }
+        let xs = samples[names.index_of(w[1]) or panic(f"no sample {w[1]}")][..]
+        if what == "min" || what == "max" || what == "median" {
+            let got = if what == "min" { min(xs) } else if what == "max" { max(xs) } else { median(xs) }
+            assert(same(got, number(w[2])), f"{line}: {got}")
+            continue
+        }
+        if what == "quantile" {
+            let got = quantile_with(xs, number(w[3]), method_of(w[2]))
+            assert(same(got, number(w[4])), f"{line}: {got}")
+            continue
+        }
+        if what == "hist" {
+            let h = histogram(xs, bins_of(w[2])) or panic(f"{line}: refused")
+            let mut k: size = 3
+            let mut counts = List[size]()
+            while w[k] != "|" {
+                counts.push(number(w[k]) as size)
+                k += 1
+            }
+            assert(h.counts.len() == counts.len(), f"{line}: {h.counts.len()} bins")
+            for i in 0..counts.len() { assert(h.counts[i] == counts[i], f"{line}: bin {i} has {h.counts[i]}") }
+            for i in 0..h.edges.len() { assert(same(h.edges[i], number(w[k + 1 + i])), f"{line}: edge {i} is {h.edges[i]}") }
+            let mut counted: size = 0
+            for c in counts { counted += c }
+            assert(h.dropped == xs.len() - counted, f"{line}: dropped {h.dropped}")
+            continue
+        }
+        // A value against the exact one, in ulps, and against NumPy's.
+        let mut want = 0.0
+        let mut np = 0.0
+        let mut got = 0.0
+        if what == "sum" || what == "mean" {
+            got = if what == "sum" { sum(xs) } else { mean(xs) }
+            want = number(w[2])
+            np = number(w[3])
+        } else if what == "var" || what == "std" {
+            let ddof = number(w[2]) as int
+            got = if what == "var" { variance(xs, ddof) } else { std_dev(xs, ddof) }
+            want = number(w[3])
+            np = number(w[4])
+        } else {
+            let ys = samples[names.index_of(w[2]) or panic(f"no sample {w[2]}")][..]
+            if what == "cov" {
+                got = covariance(xs, ys, number(w[3]) as int)
+                want = number(w[4])
+                np = number(w[5])
+            } else {
+                got = correlation(xs, ys)
+                want = number(w[3])
+                np = number(w[4])
+            }
+        }
+        let err = if want == 0.0 { if got == 0.0 { 0.0 } else { math.inf() } } else { math.abs(got - want) / ulp(want) }
+        // NumPy's own sums are pairwise; it is within a few ulps more.
+        let np_err = if want == 0.0 { 0.0 } else { math.abs(np - want) / ulp(math.abs(want)) }
+        let key = what.copy()
+        match worst.get(key) {
+            Some(v) => {
+                if err > v {
+                    worst.insert(key.copy(), err)
+                    at.insert(key.copy(), f"{line} (got {got}, NumPy {np_err:.2} ulps)")
+                }
+            }
+            None    => {
+                keys.push(key.copy())
+                worst.insert(key.copy(), err)
+                at.insert(key.copy(), f"{line} (got {got}, NumPy {np_err:.2} ulps)")
+            }
+        }
+    }
+    for k in keys {
+        let v = worst.get(k) or 0.0
+        let where = at.get(k) or ""
+        print(f"{k}: worst {v:.3} ulps at {where}")
+        assert(v <= describe_bound(k), f"{k}: {v} ulps over the bound {describe_bound(k)}")
+    }
+}
+
+@test fn edges_of_the_statistics() {
+    let none = List[f64]()
+    let e = none[..]
+    assert(sum(e) == 0.0 && math.is_nan(mean(e)) && math.is_nan(variance(e, 0)), "empty")
+    assert(math.is_nan(min(e)) && math.is_nan(max(e)) && math.is_nan(median(e)) && math.is_nan(quantile(e, 0.5)), "empty order statistics")
+    let xs = [1.0, 2.0, 4.0]
+    assert(math.is_nan(variance(xs[..], 3)) && math.is_nan(std_dev(xs[..], 4)), "a ddof at least the length")
+    assert(math.abs(variance(xs[..], 2) - 14.0 / 3.0) < 1.0e-15 && math.abs(variance(xs[..], 0) - 14.0 / 9.0) < 1.0e-15, f"{variance(xs[..], 2)}")
+    assert(math.is_nan(quantile(xs[..], -0.1)) && math.is_nan(quantile(xs[..], 1.5)) && math.is_nan(quantile(xs[..], math.nan())), "q outside [0, 1]")
+    let qs = quantiles(xs[..], [0.0, 0.5, 1.0, 2.0])
+    assert(qs[0] == 1.0 && qs[1] == 2.0 && qs[2] == 4.0 && math.is_nan(qs[3]), "quantiles")
+    // A NaN propagates; an infinity is a value.
+    let with_nan = [1.0, math.nan(), 4.0]
+    assert(math.is_nan(sum(with_nan[..])) && math.is_nan(mean(with_nan[..])) && math.is_nan(min(with_nan[..])), "NaN")
+    assert(math.is_nan(max(with_nan[..])) && math.is_nan(median(with_nan[..])) && math.is_nan(quantile(with_nan[..], 0.1)), "NaN order")
+    let with_inf = [1.0, math.inf(), 4.0]
+    assert(sum(with_inf[..]) == math.inf() && max(with_inf[..]) == math.inf() && median(with_inf[..]) == 4.0, "inf")
+    assert(math.is_nan(sum([math.inf(), -math.inf()][..])), "inf − inf")
+    // Neumaier's sum keeps what a plain sum loses.
+    assert(sum([1.0e100, 1.0, -1.0e100][..]) == 1.0, f"{sum([1.0e100, 1.0, -1.0e100][..])}")
+    // Correlation: exact lines, no spread.
+    let ys = [3.0, 5.0, 9.0]
+    let (up, down) = (correlation(xs[..], ys[..]), correlation(xs[..], [-1.0, -2.0, -4.0][..]))
+    assert(up <= 1.0 && 1.0 - up < 1.0e-15 && down >= -1.0 && down + 1.0 < 1.0e-15, f"lines: {up}, {down}")
+    assert(math.is_nan(correlation(xs[..], [2.0, 2.0, 2.0][..])), "no spread")
+    assert(covariance(xs[..], ys[..], 1) == 2.0 * variance(xs[..], 1), "covariance")
+    assert(math.is_nan(covariance(xs[..], ys[..], 3)), "covariance ddof")
+}
+
+@test fn the_nan_forms_skip_nan() {
+    let xs = [3.0, math.nan(), 1.0, 7.0, math.nan(), 2.0]
+    let ys = [3.0, 1.0, 7.0, 2.0]
+    assert(nan_sum(xs[..]) == sum(ys[..]) && nan_mean(xs[..]) == mean(ys[..]), "sum, mean")
+    assert(nan_variance(xs[..], 1) == variance(ys[..], 1) && nan_std_dev(xs[..], 0) == std_dev(ys[..], 0), "spread")
+    assert(nan_min(xs[..]) == 1.0 && nan_max(xs[..]) == 7.0 && nan_median(xs[..]) == 2.5, "order")
+    assert(nan_quantile(xs[..], 0.25) == quantile(ys[..], 0.25), "quantile")
+    assert(nan_quantile_with(xs[..], 0.4, Method.Nearest) == quantile_with(ys[..], 0.4, Method.Nearest), "nearest")
+    let all = [math.nan(), math.nan()]
+    assert(nan_sum(all[..]) == 0.0 && math.is_nan(nan_mean(all[..])), "all NaN")
+}
+
+@test fn along_an_axis_is_each_line() {
+    let shape = [3 as size, 4, 5]
+    let xs = make_sample(60, "ties", 1.0, 99)
+    let t = tensor.from(xs[..], shape[..])
+    for axis in (0 as size)..3 {
+        let rs = [
+            sum_along(t, axis),                              mean_along(t, axis), variance_along(t, axis, 1), std_dev_along(t, axis, 0),
+            min_along(t, axis),                              max_along(t, axis),  median_along(t, axis),      quantile_along(t, axis, 0.3),
+            quantile_along_with(t, axis, 0.3, Method.Hazen),
+        ]
+        let mut dims = List[size]()
+        for k in (0 as size)..3 {
+            if k != axis { dims.push(shape[k]) }
+        }
+        for r in rs {
+            assert(r.shape().len() == 2 && r.shape()[0] == dims[0] && r.shape()[1] == dims[1], f"axis {axis}: {r.shape_text()}")
+        }
+        for a in 0..dims[0] {
+            for b in 0..dims[1] {
+                let mut line = List[f64]()
+                for k in 0..shape[axis] {
+                    let mut ix = List[size]()
+                    let mut j: size = 0
+                    for d in (0 as size)..3 {
+                        if d == axis {
+                            ix.push(k)
+                        } else {
+                            ix.push(if j == 0 { a } else { b })
+                            j += 1
+                        }
+                    }
+                    line.push(t.at(ix[..]))
+                }
+                let l = line[..]
+                let want = [
+                    sum(l), mean(l), variance(l, 1), std_dev(l, 0), min(l), max(l), median(l), quantile(l, 0.3),
+                    quantile_with(l, 0.3, Method.Hazen),
+                ]
+                for i in 0..rs.len() { assert(same(rs[i].at([a, b][..]), want[i]), f"axis {axis} [{a}, {b}] statistic {i}") }
+            }
+        }
+    }
+}
+
+@test fn histogram_bins_and_refusals() {
+    let xs = [0.5, 1.0, 1.5, 2.0, math.nan(), math.inf(), 2.0]
+    let h = histogram(xs[..], Bins.Width(0.5)) or panic("width")
+    assert(h.edges.len() == 4 && h.edges[0] == 0.5 && h.edges[3] == 2.0, f"{h.edges.len()} edges")
+    assert(h.counts[0] == 1 && h.counts[1] == 1 && h.counts[2] == 3 && h.dropped == 2, "width counts")
+    let c = histogram([4.0, 4.0][..], Bins.Count(2)) or panic("a point")
+    assert(c.edges[0] == 3.5 && c.edges[2] == 4.5 && c.counts[1] == 2, "a point widened by 1/2")
+    let none = List[f64]()
+    let z = histogram(none[..], Bins.Auto) or panic("empty")
+    assert(z.counts.len() == 1 && z.edges[0] == 0.0 && z.edges[1] == 1.0, "empty is [0, 1]")
+    let mut one_edge = List[f64]()
+    one_edge.push(1.0)
+    let mut flat_edges = one_edge.copy()
+    flat_edges.push(1.0)
+    let refused = [
+        (Bins.Count(0), "stats.histogram: Bins.Count(0); give one bin at least"),
+        (Bins.Width(0.0), "stats.histogram: Bins.Width(0); give a width above 0"),
+        (Bins.Edges(one_edge), "stats.histogram: Bins.Edges needs two edges at least"),
+        (Bins.Edges(flat_edges), "stats.histogram: edge 1 is 1, not above edge 0, 1: edges must increase"),
+    ]
+    for (b, want) in refused {
+        match histogram(xs[..], b) {
+            Ok(_)  => panic(f"accepted: {want}")
+            Err(e) => assert(e.message() == want, e.message())
+        }
+    }
+}

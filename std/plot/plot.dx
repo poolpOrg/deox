@@ -48,8 +48,8 @@ pub enum Marker {
 /// left and open on the right, as NumPy's are, and the last is closed
 /// on both sides.
 pub enum Bins {
-    /// The Freedman-Diaconis rule, or Sturges' when the interquartile
-    /// range is zero.
+    /// NumPy's "auto" rule, stats.Bins.Auto: the narrower of the
+    /// Freedman–Diaconis and Sturges widths.
     Auto
     /// n bins of one width from the least value to the greatest.
     Count(n: size)
