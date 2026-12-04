@@ -1705,7 +1705,7 @@ func TestSeparateCompilation(t *testing.T) {
 				// its body, so that the C compiler can inline it there.
 				holders := 0
 				for _, u := range units {
-					if strings.Contains(u.C, "inline __attribute__((always_inline)) dx_int") && strings.Contains(u.C, "util_double_(dx_int p_x) {") {
+					if strings.Contains(u.C, "DX_INLINE dx_int dxe_") && strings.Contains(u.C, "util_f_double_(dx_int p_x) {") {
 						holders++
 					}
 				}
