@@ -888,6 +888,43 @@ After #72, #456 carries three more steps:
    take 1.4 µs. The same step made SampleInBall cheaper and sha3's
    rounds a loop (bench/RESULTS.md, "ML-DSA and ML-KEM: four Keccaks
    and a cheaper SampleInBall").
+15. **The NTTs on AVX2 and NEON.** (#535, step 6.) ML-KEM's and
+   ML-DSA's NTT, its inverse and the products in its form, on lanes.
+
+   *Done.* Each package has a lanes.dx: ML-KEM's on `Simd[Secret[u32],
+   8]`, with Montgomery's reduction on 16 bits, whose steps fit a lane
+   of 32, and twiddle factors in that form; ML-DSA's on
+   `Simd[Secret[u64], 4]`, the scalar code's reduction on 32 bits, each
+   product of two 32-bit halves one instruction: `cpu.mul32_256`
+   (VPMULUDQ), now `@ct`, in the AVX2 copy, and a product of masked
+   halves elsewhere, which clang makes UMULL on arm64 and gcc does not
+   make VPMULUDQ. A group of sixteen (eight) coefficients is two
+   vectors, the even ones and the odd ones, as a load of the
+   coefficients reads as lanes of twice their width; the butterflies
+   that pair whole groups take the vectors as they are, and the last
+   three pair lanes of one group through shuffles of its two vectors,
+   ending even and odd again, which is what ML-KEM's products pair. The
+   AVX2 copies are the same code compiled for `avx2` (mlkem_amd64.dx,
+   mldsa_amd64.dx, the latter generated with `_avx2` on the names that
+   reach a product); elsewhere the C compiler's vectors, NEON on arm64.
+   Two changes of the language made the helpers cheap: a `@cpu`
+   function may be `@inline`, called only from functions with its
+   features, so that gcc inlines a kernel's helpers; and `Simd`'s
+   splat, bitwise, wrapping, saturating and truncating builtins are
+   `@nopanic`, as is a lane shift the bounds pass proves, so that the
+   helpers are `@nopanic` and an inlined copy does not lower the stack
+   scrub's mark, a load and a store of a thread-local each, which had
+   cost half the time. The scalar code stays, as the reference
+   `lanes_are_the_scalar_code` holds the lanes to in both packages,
+   coefficient for coefficient on 64 polynomials each with the edges,
+   under gcc and the LLVM backend, with and without AVX2 (`TestCpuKernels`'
+   masks); `TestWideKernelsRegisters` finds VPMULUDQ and VPMULLD on ymm
+   in the AVX2 kernels; and the signatures and shared secrets of eight
+   seeds hash alike on amd64 and on arm64 under qemu's user emulation
+   (`-cpu max` and `cortex-a57`), whose object multiplies with UMULL
+   and `mul .4s`. ML-DSA-65 signs in 447 µs under gcc, from 722, and
+   ML-KEM-768 decapsulates in 17 µs, from 32 (bench/RESULTS.md, "ML-DSA
+   and ML-KEM: the NTTs on lanes").
 
 ## Open questions
 
