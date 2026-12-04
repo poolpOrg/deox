@@ -74,7 +74,7 @@
   <div class="tbl text"><table>
 <thead><tr><th>language</th><th>concurrency</th><th>errors</th></tr></thead>
 <tbody>
-<tr><td><b>deox</b></td><td>Stackful tasks on a pool of threads, channels, <code>select</code>, task scopes that join and cancel; a task waiting on I/O holds no thread</td><td><code>Result</code> and <code>Option</code>, <code>?</code>, <code>or</code>, <code>wrap</code>, <code>defer</code> and <code>errdefer</code>; an ignored <code>Result</code> is a compile error; a panic ends the process</td></tr>
+<tr><td><b>deox</b></td><td>Stackful tasks on a pool of threads, channels, <code>select</code> written as a <code>match</code>; every task in a scope that joins and cancels or a group its owner ends, none detached; a task waiting on I/O holds no thread</td><td><code>Result</code> and <code>Option</code>, <code>?</code>, <code>or</code>, <code>wrap</code>, <code>onexit</code> and <code>onerror</code>; an ignored <code>Result</code> is a compile error; a panic ends the process</td></tr>
 <tr><td>C</td><td>Threads</td><td>Return codes and <code>errno</code></td></tr>
 <tr><td>C++</td><td>Threads; stackless coroutines since C++20</td><td>Exceptions; <code>std::expected</code> since C++23</td></tr>
 <tr><td>Rust</td><td>Threads; <code>async</code>/<code>await</code>, with the runtime from a crate</td><td><code>Result</code> and <code>?</code>; an unused <code>Result</code> is a warning; panics</td></tr>

@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>math/ntheory · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package ntheory</h1>
+<p><code>import &quot;math/ntheory&quot;</code></p>
+<p>Number theory: the integers modulo M as a ring, Mod[M], and what is
+computed over the integers: primality, primes, factoring, the
+Chinese remainder theorem, Jacobi symbols and square roots modulo a
+prime.</p>
+<pre><code>let a: ntheory.Mod[1000000007] = 123456789
+let b = a ** 1000000005 * a                     // 1, by Fermat
+ntheory.is_prime(bigint.from_int(1).shl(127).sub(bigint.one()))   // true
+ntheory.factor(bigint.from_int(-360))           // [(2, 3), (3, 2), (5, 1)]
+ntheory.crt(rs, ms)                             // Some((x, lcm))</code></pre>
+<p>Mod[M] carries its modulus in its type, a constant below 2^63, so
+<code>Mod[M].zero()</code> and <code>Mod[M].one()</code> know it, and generic code over a
+ring or a field runs over it: a Gaussian elimination bounded by
+field solves over GF(p) as it does over the rationals. Its <code>/</code>
+multiplies by the inverse and panics on a divisor with none, which
+only a composite M has besides zero (docs/polynomials.md).</p>
+<p>The functions over bigint.Int answer what SymPy&#39;s sympy.ntheory
+answers, and the tests compare the two over drawn cases
+(scripts/ntheory_vectors.py). is_prime is exact below 2^64 and BPSW
+above, which no known composite passes; it draws nothing, so its
+answer is the same on every run and every machine. bigint&#39;s own
+is_prime draws its bases from the operating system instead, which is
+what to use when an adversary chose the number. factor is trial
+division, Pollard&#39;s rho in Brent&#39;s form, then Lenstra&#39;s ECM, each
+seeded from the number, so a run is the same each time; how long it
+takes grows with the size of the second largest prime factor.</p>
+<p>Nothing here runs in constant time: no secrets.</p>
+<p>Factoring: trial division, Pollard&#39;s rho in Brent&#39;s form, and
+Lenstra&#39;s elliptic curve method on Montgomery curves.</p>
+<p>Mod[M]: the integers modulo M, with M in the type.</p>
+<p>Primality and primes: Miller-Rabin over u64, BPSW above, and a
+segmented sieve of Eratosthenes.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#crt"><code>pub fn crt(rs: []bigint.Int, ms: []bigint.Int) -&gt; Option[(bigint.Int, bigint.Int)]</code></a></li>
+<li><a href="#jacobi"><code>pub fn jacobi(a: bigint.Int, n: bigint.Int) -&gt; int</code></a></li>
+<li><a href="#kronecker"><code>pub fn kronecker(a: bigint.Int, n: bigint.Int) -&gt; int</code></a></li>
+<li><a href="#sqrt_mod"><code>pub fn sqrt_mod(a: bigint.Int, p: bigint.Int) -&gt; Option[bigint.Int]</code></a></li>
+<li><a href="#divisors"><code>pub fn divisors(n: bigint.Int) -&gt; List[bigint.Int]</code></a></li>
+<li><a href="#totient"><code>pub fn totient(n: bigint.Int) -&gt; bigint.Int</code></a></li>
+<li><a href="#moebius"><code>pub fn moebius(n: bigint.Int) -&gt; int</code></a></li>
+<li><a href="#factor_u64"><code>pub fn factor_u64(n: u64) -&gt; List[(u64, u32)]</code></a></li>
+<li><a href="#factor"><code>pub fn factor(n: bigint.Int) -&gt; List[(bigint.Int, u32)]</code></a></li>
+<li><a href="#of"><code>pub fn of[M: u64](x: u64) -&gt; Mod[M]</code></a></li>
+<li><a href="#from_int"><code>pub fn from_int[M: u64](x: int) -&gt; Mod[M]</code></a></li>
+<li><a href="#from_bigint"><code>pub fn from_bigint[M: u64](x: bigint.Int) -&gt; Mod[M]</code></a></li>
+<li><a href="#is_prime_u64"><code>pub fn is_prime_u64(n: u64) -&gt; bool</code></a></li>
+<li><a href="#is_prime"><code>pub fn is_prime(n: bigint.Int) -&gt; bool</code></a></li>
+<li><a href="#next_prime"><code>pub fn next_prime(n: bigint.Int) -&gt; bigint.Int</code></a></li>
+<li><a href="#prev_prime"><code>pub fn prev_prime(n: bigint.Int) -&gt; Option[bigint.Int]</code></a></li>
+<li><a href="#primes_below"><code>pub fn primes_below(n: u64) -&gt; List[u64]</code></a></li>
+<li><a href="#random_prime"><code>pub fn random_prime(bits: size) -&gt; bigint.Int</code></a></li>
+<li><a href="#Mod"><code>pub struct Mod[M: u64] { ... }</code></a>
+<ul>
+<li><a href="#Mod.from_literal"><code>pub fn Mod[M].from_literal(lit: literal.Integer) -&gt; Result[Mod[M], Error]</code></a></li>
+<li><a href="#Mod.zero"><code>pub fn Mod[M].zero() -&gt; Mod[M]</code></a></li>
+<li><a href="#Mod.one"><code>pub fn Mod[M].one() -&gt; Mod[M]</code></a></li>
+<li><a href="#Mod.value"><code>pub fn (a: Mod[M]) value() -&gt; u64</code></a></li>
+<li><a href="#Mod.modulus"><code>pub fn (a: Mod[M]) modulus() -&gt; u64</code></a></li>
+<li><a href="#Mod.format"><code>pub fn (a: Mod[M]) format() -&gt; string</code></a></li>
+<li><a href="#Mod.hash"><code>pub fn (a: Mod[M]) hash() -&gt; u64</code></a></li>
+<li><a href="#Mod.add"><code>pub fn (a: Mod[M]) add(b: Mod[M]) -&gt; Mod[M]</code></a></li>
+<li><a href="#Mod.sub"><code>pub fn (a: Mod[M]) sub(b: Mod[M]) -&gt; Mod[M]</code></a></li>
+<li><a href="#Mod.neg"><code>pub fn (a: Mod[M]) neg() -&gt; Mod[M]</code></a></li>
+<li><a href="#Mod.mul"><code>pub fn (a: Mod[M]) mul(b: Mod[M]) -&gt; Mod[M]</code></a></li>
+<li><a href="#Mod.inv"><code>pub fn (a: Mod[M]) inv() -&gt; Option[Mod[M]]</code></a></li>
+<li><a href="#Mod.checked_div"><code>pub fn (a: Mod[M]) checked_div(b: Mod[M]) -&gt; Option[Mod[M]]</code></a></li>
+<li><a href="#Mod.div"><code>pub fn (a: Mod[M]) div(b: Mod[M]) -&gt; Mod[M]</code></a></li>
+<li><a href="#Mod.pow"><code>pub fn (a: Mod[M]) pow(e: u64) -&gt; Mod[M]</code></a></li>
+<li><a href="#Mod.powi"><code>pub fn (a: Mod[M]) powi(e: i64) -&gt; Option[Mod[M]]</code></a></li>
+</ul>
+</li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="crt"><a href="#crt">fn crt</a></h3>
+<pre>pub fn crt(rs: []<a href="math.bigint.html#Int">bigint.Int</a>, ms: []<a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[(<a href="math.bigint.html#Int">bigint.Int</a>, <a href="math.bigint.html#Int">bigint.Int</a>)]</pre>
+<p>The x with <code>x mod ms[i] == rs[i] mod ms[i]</code> for every i, from 0 up
+to the lcm of the moduli, and that lcm: <code>Some((x, lcm))</code>. The
+moduli need not be coprime. None when the congruences disagree.
+No congruence at all gives <code>Some((0, 1))</code>. Panics when the two
+lists differ in length or a modulus is not above zero. SymPy&#39;s
+<code>solve_congruence</code>; its <code>crt(ms, rs)</code> gives the same x but the
+product of the moduli where they are not coprime.</p>
+<h3 id="jacobi"><a href="#jacobi">fn jacobi</a></h3>
+<pre>pub fn jacobi(a: <a href="math.bigint.html#Int">bigint.Int</a>, n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; int</pre>
+<p>The Jacobi symbol (a/n), -1, 0 or 1, for an odd n above zero; for a
+prime n it is the Legendre symbol, 1 when a is a nonzero square
+modulo n. Panics for an even n or one not above zero; kronecker
+takes any n.</p>
+<h3 id="kronecker"><a href="#kronecker">fn kronecker</a></h3>
+<pre>pub fn kronecker(a: <a href="math.bigint.html#Int">bigint.Int</a>, n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; int</pre>
+<p>The Kronecker symbol (a/n), which extends the Jacobi symbol to any
+n: (a/0) is 1 when a is 1 or -1 and 0 otherwise, (a/-1) is -1 for a
+negative a, and (a/2) is 0 for an even a, 1 when a is 1 or 7 modulo
+8 and -1 when it is 3 or 5.</p>
+<h3 id="sqrt_mod"><a href="#sqrt_mod">fn sqrt_mod</a></h3>
+<pre>pub fn sqrt_mod(a: <a href="math.bigint.html#Int">bigint.Int</a>, p: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="math.bigint.html#Int">bigint.Int</a>]</pre>
+<p>The least x from 0 up to p with <code>x*x mod p == a mod p</code>, for a prime
+p, by Tonelli and Shanks. None when a is not a square modulo p.
+Panics when p is not prime. SymPy&#39;s <code>sqrt_mod(a, p)</code>.</p>
+<h3 id="divisors"><a href="#divisors">fn divisors</a></h3>
+<pre>pub fn divisors(n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="prelude.html#List">List</a>[<a href="math.bigint.html#Int">bigint.Int</a>]</pre>
+<p>The divisors of n above zero, in increasing order. Panics when n is
+zero.</p>
+<h3 id="totient"><a href="#totient">fn totient</a></h3>
+<pre>pub fn totient(n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
+<p>Euler&#39;s totient of n: how many integers from 1 up to n are coprime
+to it. Panics when n is not above zero.</p>
+<h3 id="moebius"><a href="#moebius">fn moebius</a></h3>
+<pre>pub fn moebius(n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; int</pre>
+<p>The Möbius function of n: 0 when a square divides n, else -1 or 1
+as n has an odd or an even number of prime factors. Panics when n
+is not above zero.</p>
+<h3 id="factor_u64"><a href="#factor_u64">fn factor_u64</a></h3>
+<pre>pub fn factor_u64(n: u64) -&gt; <a href="prelude.html#List">List</a>[(u64, u32)]</pre>
+<p>The prime factors of n in increasing order, each with its
+multiplicity: 360 gives [(2, 3), (3, 2), (5, 1)]. 1 gives an empty
+list. Panics when n is zero.</p>
+<h3 id="factor"><a href="#factor">fn factor</a></h3>
+<pre>pub fn factor(n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="prelude.html#List">List</a>[(<a href="math.bigint.html#Int">bigint.Int</a>, u32)]</pre>
+<p>The prime factors of |n| in increasing order, each with its
+multiplicity: -360 gives [(2, 3), (3, 2), (5, 1)]. 1 and -1 give an
+empty list. Panics when n is zero. Trial division by the primes
+below 4096, then for what is left Pollard&#39;s rho in Brent&#39;s form,
+and past that Lenstra&#39;s ECM with bounds that rise with each curve,
+as GMP-ECM&#39;s table does: a factor of 20 digits takes seconds, one
+of 30 minutes or more, and a number that is the product of two
+large primes of like size takes as long as its smaller one does.</p>
+<h3 id="of"><a href="#of">fn of</a></h3>
+<pre>pub fn of[M: u64](x: u64) -&gt; <a href="#Mod">Mod</a>[M]</pre>
+<p>x modulo M.</p>
+<h3 id="from_int"><a href="#from_int">fn from_int</a></h3>
+<pre>pub fn from_int[M: u64](x: int) -&gt; <a href="#Mod">Mod</a>[M]</pre>
+<p>x modulo M, a negative x taken to its residue from 0 up to M, as
+Python&#39;s <code>%</code> does: -1 is M - 1.</p>
+<h3 id="from_bigint"><a href="#from_bigint">fn from_bigint</a></h3>
+<pre>pub fn from_bigint[M: u64](x: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="#Mod">Mod</a>[M]</pre>
+<p>x modulo M, a negative x taken to its residue from 0 up to M.</p>
+<h3 id="is_prime_u64"><a href="#is_prime_u64">fn is_prime_u64</a></h3>
+<pre>pub fn is_prime_u64(n: u64) -&gt; bool</pre>
+<p>Whether n is prime, exactly: Miller-Rabin with the seven bases of
+Jim Sinclair, which no composite below 2^64 passes.</p>
+<h3 id="is_prime"><a href="#is_prime">fn is_prime</a></h3>
+<pre>pub fn is_prime(n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; bool</pre>
+<p>Whether n is prime: exactly below 2^64 by is_prime_u64, and above it
+by BPSW, a strong probable-prime test to base 2 and a strong Lucas
+test with Selfridge&#39;s parameters. No composite is known to pass
+BPSW, and none exists below 2^64. Negative numbers, 0 and 1 are not
+prime.</p>
+<h3 id="next_prime"><a href="#next_prime">fn next_prime</a></h3>
+<pre>pub fn next_prime(n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
+<p>The least prime above n: 2 for any n below 2. SymPy&#39;s <code>nextprime</code>.</p>
+<h3 id="prev_prime"><a href="#prev_prime">fn prev_prime</a></h3>
+<pre>pub fn prev_prime(n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="math.bigint.html#Int">bigint.Int</a>]</pre>
+<p>The greatest prime below n, or None when n is 2 or less. SymPy&#39;s
+<code>prevprime</code>.</p>
+<h3 id="primes_below"><a href="#primes_below">fn primes_below</a></h3>
+<pre>pub fn primes_below(n: u64) -&gt; <a href="prelude.html#List">List</a>[u64]</pre>
+<p>The primes below n, in increasing order, by a sieve of
+Eratosthenes over the odd numbers, in segments of 2^15 so the
+memory it touches is the segment&#39;s and the list&#39;s.</p>
+<h3 id="random_prime"><a href="#random_prime">fn random_prime</a></h3>
+<pre>pub fn random_prime(bits: size) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
+<p>A prime of exactly <code>bits</code> bits, drawn uniformly among the odd
+numbers of that size by the operating system&#39;s generator until
+is_prime says yes. Panics when bits is below 2.</p>
+<h2>Types</h2>
+<h3 id="Mod"><a href="#Mod">struct Mod</a></h3>
+<pre>pub struct Mod[M: u64] {
+    // private fields omitted
+}</pre>
+<p>An integer modulo M, from 0 up to M, M excluded. The modulus is a
+constant parameter of the type, so <code>Mod[7]</code> and <code>Mod[11]</code> are two
+types and adding one to the other is refused when the program is
+built. <code>Mod[M].zero()</code> and <code>Mod[M].one()</code> know M, so Mod[M] is a
+ring, and a field to the bound: its <code>/</code> multiplies by the inverse,
+and panics on a divisor that has none, which only a composite M
+has. A modulus below 2 panics at the first value made.</p>
+<h4 id="Mod.from_literal"><a href="#Mod.from_literal">fn Mod.from_literal</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Mod">Mod</a>[M].from_literal(lit: <a href="literal.html#Integer">literal.Integer</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Mod">Mod</a>[M], <a href="#Error">Error</a>]</pre>
+<p>A literal of a Mod, where one is wanted: <code>let a: Mod[7] = 10</code> is 3,
+and -1 is 6. The compiler calls this when the program is built
+(docs/literals.md).</p>
+</div>
+<h4 id="Mod.zero"><a href="#Mod.zero">fn Mod.zero</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Mod">Mod</a>[M].zero() -&gt; <a href="#Mod">Mod</a>[M]</pre>
+<p>0, the identity of <code>+</code>.</p>
+</div>
+<h4 id="Mod.one"><a href="#Mod.one">fn Mod.one</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Mod">Mod</a>[M].one() -&gt; <a href="#Mod">Mod</a>[M]</pre>
+<p>1, the identity of <code>*</code>.</p>
+</div>
+<h4 id="Mod.value"><a href="#Mod.value">fn (Mod) value</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) value() -&gt; u64</pre>
+<p>The residue, from 0 up to M.</p>
+</div>
+<h4 id="Mod.modulus"><a href="#Mod.modulus">fn (Mod) modulus</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) modulus() -&gt; u64</pre>
+<p>The modulus, M.</p>
+</div>
+<h4 id="Mod.format"><a href="#Mod.format">fn (Mod) format</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) format() -&gt; string</pre>
+<p>The residue in decimal, &#34;3&#34;.</p>
+</div>
+<h4 id="Mod.hash"><a href="#Mod.hash">fn (Mod) hash</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) hash() -&gt; u64</pre>
+<p>A hash of the residue, so a Mod is a Map key.</p>
+</div>
+<h4 id="Mod.add"><a href="#Mod.add">fn (Mod) add</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) add(b: <a href="#Mod">Mod</a>[M]) -&gt; <a href="#Mod">Mod</a>[M]</pre>
+<p>a + b modulo M.</p>
+</div>
+<h4 id="Mod.sub"><a href="#Mod.sub">fn (Mod) sub</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) sub(b: <a href="#Mod">Mod</a>[M]) -&gt; <a href="#Mod">Mod</a>[M]</pre>
+<p>a - b modulo M.</p>
+</div>
+<h4 id="Mod.neg"><a href="#Mod.neg">fn (Mod) neg</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) neg() -&gt; <a href="#Mod">Mod</a>[M]</pre>
+<p>-a modulo M.</p>
+</div>
+<h4 id="Mod.mul"><a href="#Mod.mul">fn (Mod) mul</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) mul(b: <a href="#Mod">Mod</a>[M]) -&gt; <a href="#Mod">Mod</a>[M]</pre>
+<p>a * b modulo M.</p>
+</div>
+<h4 id="Mod.inv"><a href="#Mod.inv">fn (Mod) inv</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) inv() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Mod">Mod</a>[M]]</pre>
+<p>The inverse of a: b with <code>a * b == 1</code>, by the extended Euclidean
+algorithm. None when a and M share a factor, which for a prime M
+means a is zero.</p>
+</div>
+<h4 id="Mod.checked_div"><a href="#Mod.checked_div">fn (Mod) checked_div</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) checked_div(b: <a href="#Mod">Mod</a>[M]) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Mod">Mod</a>[M]]</pre>
+<p>a / b, a times the inverse of b. None when b has no inverse.</p>
+</div>
+<h4 id="Mod.div"><a href="#Mod.div">fn (Mod) div</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) div(b: <a href="#Mod">Mod</a>[M]) -&gt; <a href="#Mod">Mod</a>[M]</pre>
+<p>a / b, a times the inverse of b. Panics when b has no inverse,
+which only a composite M has besides zero; checked_div returns
+None instead.</p>
+</div>
+<h4 id="Mod.pow"><a href="#Mod.pow">fn (Mod) pow</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) pow(e: u64) -&gt; <a href="#Mod">Mod</a>[M]</pre>
+<p>a to the power e, by squaring. <code>x ** 0</code> is 1.</p>
+</div>
+<h4 id="Mod.powi"><a href="#Mod.powi">fn (Mod) powi</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) powi(e: i64) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Mod">Mod</a>[M]]</pre>
+<p>a to the power e, a negative e taking the inverse first. None when
+e is negative and a has no inverse.</p>
+</div>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The literal is not an integer.
+    Syntax
+}</pre>
+<p>Why a literal is no Mod.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as a sentence.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

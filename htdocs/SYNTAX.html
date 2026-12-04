@@ -403,6 +403,7 @@ writes the type's arguments or leaves them to inference, from the
 arguments and from the type wanted:</p>
 <pre class="code">fn Stack[T].of(x: T) -&gt; Stack[T]
 fn Stack[T].repeat(x: T, n: int) -&gt; Stack[T] where T: copyable
+fn (s: Stack[T]) total() -&gt; T where T: ring   // a method of some instances only (SPEC §11.8)
 fn Stack[T].mapped[U](from: List[U], f: fn(U) -&gt; T) -&gt; Stack[T]
 
 let a = Stack[int].of(7)

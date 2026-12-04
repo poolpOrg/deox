@@ -346,6 +346,11 @@ on the I/O thread once per stream (open questions).</li>
 the ALSA backend and its stream tests are built <code>os != "android"</code>,
 and Android gets the backend that returns <code>Unsupported</code> until
 AAudio is written.</li>
+<li>iOS, which a <code>_darwin</code> file builds for, has neither the default
+output unit nor the CoreAudio framework: the CoreAudio backend is
+built <code>os != "ios"</code>, and iOS and its simulator get the backend
+that returns <code>Unsupported</code> until one on the RemoteIO unit is
+written.</li>
 </ul>
 <p>It is tested by <code>std/audio/audio_test.dx</code> and
 <code>stream_test_linux.dx</code>. They cover offline blocks and their order,

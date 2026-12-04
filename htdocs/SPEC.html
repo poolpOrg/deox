@@ -2791,6 +2791,7 @@ with the first sentence of its documentation:</p>
 <li><code>math/bigint</code>: Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.</li>
 <li><code>math/complex</code>: Complex numbers over any number type: Complex[T], a real and an imaginary part.</li>
 <li><code>math/decimal</code>: Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.</li>
+<li><code>math/ntheory</code>: Number theory: the integers modulo M as a ring, Mod[M], and what is computed over the integers: primality, primes, factoring, the Chinese remainder theorem, Jacobi symbols and square roots modulo a prime.</li>
 <li><code>math/random</code>: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.</li>
 <li><code>math/rational</code>: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.</li>
 <li><code>math/special</code>: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).</li>
@@ -5559,6 +5560,18 @@ holds a function (SYNTAX §6). On a generic type the receiver's brackets
 declare the type's parameters under new names: <code>fn (b: Box[T]) m()</code>.
 There are no methods for one instantiation, <code>fn (b: Box[int]) m()</code>
 declaring a parameter named <code>int</code>.</p>
+<p><strong>A method may be for some instances only.</strong> A <code>where</code> on the
+receiver type's parameters, <code>fn (a: Complex[T]) div(b: Complex[T]) -&gt;
+Complex[T] where T: field</code>, narrows them for that method alone. Its
+body is checked with the narrower bound. The method exists on the
+instances whose arguments meet it, and on a parameter of generic code
+whose own bounds imply it. Elsewhere it is absent, and a call, an
+operator, a <code>ring</code> or <code>field</code> bound and an interface that want it
+say which bound the argument misses. It is built only for the
+instances that call it. The methods the language looks for by name, <code>drop</code>,
+<code>equals</code>, <code>hash</code>, <code>compare</code>, <code>format</code>, <code>message</code>, <code>index</code>,
+<code>index_mut</code> and <code>update</code>, are had or not by every instance, and
+cannot be narrowed.</p>
 <p>A type satisfies an interface when it has each of the interface's
 methods with the same name, parameter types and modes, and result, and
 a receiver that fits the mode the interface asks for: a borrowed

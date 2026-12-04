@@ -34,8 +34,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>polynomials.md</b></nav>
 <main>
 <h1 id="polynomials-and-number-theory-a-design-sketch"><a href="#polynomials-and-number-theory-a-design-sketch">Polynomials and number theory: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is this page; the others are not started. It is written to find
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done: this page, and std/math/ntheory. It is written to find
 out what a mathematician needs beyond the exact numbers std already
 has, <code>bigint.Int</code>, <code>rational.Rational</code> and <code>complex.Complex[T]</code>, to do
 algebra and number theory: integers modulo n as a ring that generic
@@ -351,7 +351,8 @@ cleared before it is made. Every test runs under both backends.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Integers mod n and number theory.</strong> std/math/ntheory with <code>Mod[M]</code>
+<li>
+<p><strong>Integers mod n and number theory.</strong> std/math/ntheory with <code>Mod[M]</code>
 and every function above. Test: the ring and field laws over
 <code>Mod[2]</code>, <code>Mod[7]</code>, <code>Mod[2^61 - 1]</code> and <code>Mod[2^64 - 59]</code> on drawn
 triples, inverses over a composite modulus with the non-units
@@ -362,7 +363,80 @@ results of <code>crt</code>, <code>jacobi</code>, <code>kronecker</code>, <code>
 (Carmichael numbers, strong pseudoprimes to many bases, prime
 squares, products of two 30-digit primes), and the test compares
 them by block as bigint's vectors do. <code>primes_below(10^7)</code> is
-checked by its count and checksum.</li>
+checked by its count and checksum.</p>
+<p><em>Done.</em> std/math/ntheory holds <code>Mod[M]</code> and every function above,
+with three differences from this page:</p>
+<ul>
+<li><strong>The modulus is below 2^63, not 2^64.</strong> The compiler holds a
+constant argument in an <code>int64</code> whatever the parameter's type, so
+<code>Mod[18446744073709551557]</code> is refused. It now gets a message
+saying so, where it got "is not a size". <code>Mod[2^63 - 25]</code>, the
+largest prime below 2^63, stands in for <code>Mod[2^64 - 59]</code> in the
+tests. Holding a <code>u64</code> constant is a compiler change of its own.</li>
+<li>**<code>crt</code>'s second value is the lcm of the moduli,** as SymPy's
+<code>solve_congruence</code> gives it. SymPy's <code>crt</code> gives their product
+where they are not coprime, so the vectors come from
+<code>solve_congruence</code>.</li>
+<li><strong>No sieve to 10^7.</strong> <code>primes_below(10^6)</code> is checked by its
+count, 78498, and its sum.</li>
+</ul>
+<p>Two changes to the compiler came with it:</p>
+<ul>
+<li>The evaluator binds a constant parameter used as a value, so
+<code>Mod[M].from_literal</code> reads <code>M</code>: <code>let a: Mod[7] = 10</code> is 3, and
+<code>a * 2 + 1</code> converts its literals.</li>
+<li>A use-after-free in the C backend, found here and fixed in its own
+PR (fix/while-cond-temps): a <code>while</code> condition's temporaries were
+dropped before the condition was tested, so <code>while
+!is_prime(c.copy())</code> read freed limbs.</li>
+</ul>
+<p><code>Mod[M]</code> multiplies in <code>u128</code> and reduces with <code>%</code>, which is fast
+enough that Montgomery's form is left for when a profile asks.
+<code>is_prime</code> is Miller–Rabin with Sinclair's seven bases below 2^64,
+and BPSW above. Its strong Lucas test uses Selfridge's parameters,
+doubling and adding by the bits of n + 1. It refuses a perfect
+square first, as Selfridge's search for D needs.</p>
+<p><code>factor</code> works in stages:</p>
+<ul>
+<li>trial division by the 564 primes below 4096, which the compiler
+sieves into a <code>const</code>;</li>
+<li>Brent's rho, over <code>u128</code> products below 2^64;</li>
+<li>above 2^64, 8192 rho steps, then ECM on Montgomery curves from
+Suyama's parametrisation. ECM's stage 1 bound rises through
+GMP-ECM's levels for 15 to 45 digits, and stage 2 runs to 50 times
+it, by baby and giant steps of 210. Every draw is seeded from the
+number, so a run repeats.</li>
+</ul>
+<p>A perfect power is taken apart by <code>nth_root</code> before ECM, which
+cannot split one. <code>random_prime</code> is in a file built only for
+targets with an operating system, as bigint's random functions are.</p>
+<p>The tests:</p>
+<ul>
+<li>std/math/ntheory/mod_test.dx holds the laws over <code>Mod[2]</code>,
+<code>Mod[7]</code>, <code>Mod[2^61 - 1]</code>, <code>Mod[2^63 - 25]</code>, <code>Mod[9]</code>,
+<code>Mod[10^6]</code> and <code>Mod[2^63 - 1]</code>, Fermat's little theorem for the
+primes, the non-units of a composite refused, the literals, and
+the generic elimination over <code>Mod[10^9 + 7]</code>.</li>
+<li>ntheory_test.dx holds known answers: pseudoprimes to the
+Miller–Rabin bases, 2^127 - 1, F6 by rho and F7 by ECM, Jacobi and
+Kronecker symbols, roots modulo 2^64 - 2^32 + 1, CRT with moduli
+that are not coprime, and random primes of 2 to 256 bits.</li>
+<li>agrees_test.dx compares with SymPy 1.14.0 through vectors_test.dx,
+which scripts/ntheory_vectors.py writes. It holds 50 edge numbers,
+with their primality and factors: Carmichael numbers, eight
+Chernick numbers above 2^64, strong Lucas pseudoprimes, strong
+pseudoprimes to base 2, prime powers past 2^64, Mersenne and Fermat
+numbers, and a 15-digit factor beside a 25-digit one. It also holds
+checksums of 600 drawn cases of <code>is_prime</code>, <code>next_prime</code> and
+<code>prev_prime</code>, 1000 of <code>kronecker</code> and <code>jacobi</code>, 400 of <code>sqrt_mod</code>,
+500 of <code>crt</code>, and 300 of <code>factor</code>, <code>totient</code>, <code>moebius</code> and
+<code>divisors</code>.</li>
+</ul>
+<p>All pass under both backends, in about 10 seconds under LLVM.
+Products of two 30-digit primes are left out: ECM takes minutes on
+them. That cost is this page's open question about a quadratic
+sieve.</p>
+</li>
 <li>
 <p><strong>Polynomials.</strong> std/math/poly with <code>Poly[T]</code>, arithmetic,
 division, gcds, resultants, evaluation, composition, the derivative
