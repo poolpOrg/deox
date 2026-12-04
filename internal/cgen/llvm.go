@@ -548,15 +548,26 @@ func (l *llGen) allocFn(name string) string {
 	return name + "_ext"
 }
 
-// freeStackMargin is DX_STACK_MARGIN of the freestanding runtime
-// (deox_free.h), which wasi/wasm32 and none/ARCH build with.
-const freeStackMargin = 8 * 1024
+// freeStackFloor loads the lowest address a frame may reach on the
+// freestanding runtime: dx_stack_limit and dx_stack_margin, added. It
+// returns the sum.
+func (l *llGen) freeStackFloor(emit func(string, ...any)) string {
+	ip := l.intptr()
+	l.declare("dx_stack_limit", "@dx_stack_limit = external global "+ip)
+	l.declare("dx_stack_margin", "@dx_stack_margin = external constant "+ip)
+	lim, mar, sum := l.tmp(), l.tmp(), l.tmp()
+	emit("%s = load %s, ptr @dx_stack_limit", lim, ip)
+	emit("%s = load %s, ptr @dx_stack_margin", mar, ip)
+	emit("%s = add %s %s, %s", sum, ip, lim, mar)
+	return sum
+}
 
 // stackCheck writes the prologue's check (SPEC §6.1) at probe, the
 // address of an alloca of the frame, going on at label start: deox.h's
 // DX_STACK_CHECK on a hosted target, the stack's mask and the strip
 // check behind it, and deox_free.h's on wasi/wasm32 and none/ARCH,
-// where the host sets the stack's limit. emit and block write an
+// where the host sets the stack's limit and its margin is the one the
+// runtime was compiled with (dx_stack_margin). emit and block write an
 // instruction and start a block, so that the leaf's check, built as
 // text, writes the same.
 func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block func(string)) {
@@ -565,11 +576,8 @@ func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block
 	p, c := l.tmp(), l.tmp()
 	emit("%s = ptrtoint ptr %s to %s", p, probe, ip)
 	if l.g.info.Target.FreeRuntime() {
-		l.declare("dx_stack_limit", "@dx_stack_limit = external global "+ip)
-		lim, b := l.tmp(), l.tmp()
-		emit("%s = load %s, ptr @dx_stack_limit", lim, ip)
-		emit("%s = add %s %s, %d", b, ip, lim, freeStackMargin)
-		emit("%s = icmp ult %s %s, %s", c, ip, p, b)
+		floor := l.freeStackFloor(emit)
+		emit("%s = icmp ult %s %s, %s", c, ip, p, floor)
 		emit("br i1 %s, label %%stack.over, label %%%s", c, start)
 	} else {
 		l.declare("dx_stack_mask", "@dx_stack_mask = external global "+ip)

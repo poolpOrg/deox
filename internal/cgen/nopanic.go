@@ -225,14 +225,13 @@ func (l *llGen) noPanicCall(fn *types.Func) string {
 		// deox_free.h's DX_STACK_NEED: the limit the host set, with the
 		// margin and the need above it.
 		ip := l.intptr()
-		l.declare("dx_stack_limit", "@dx_stack_limit = external global "+ip)
 		l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
 		probe := l.allocaPlain("i8", 1, "np.probe")
-		p, lim, b, c := l.tmp(), l.tmp(), l.tmp(), l.tmp()
+		p, b, c := l.tmp(), l.tmp(), l.tmp()
 		over, ok := l.label("np.over"), l.label("np.ok")
 		l.emit("%s = ptrtoint ptr %s to %s", p, probe, ip)
-		l.emit("%s = load %s, ptr @dx_stack_limit", lim, ip)
-		l.emit("%s = add %s %s, %d", b, ip, lim, freeStackMargin+need)
+		floor := l.freeStackFloor(l.emit)
+		l.emit("%s = add %s %s, %d", b, ip, floor, need)
 		l.emit("%s = icmp ult %s %s, %s", c, ip, p, b)
 		l.emit("br i1 %s, label %%%s, label %%%s", c, over, ok)
 		l.block(over)
