@@ -5077,11 +5077,16 @@ func (g *Gen) genCarry(x *ast.CallExpr, ci *checker.CallInfo) string {
 	if ci.Conv == "sub_borrow" {
 		op = "sub"
 	}
-	va, vb, vc, vs, vr := g.tmp("a"), g.tmp("b"), g.tmp("c"), g.tmp("s"), g.tmp("r")
-	return fmt.Sprintf("({ %[1]s %[2]s = %[7]s; %[1]s %[3]s = %[8]s; %[1]s %[4]s = (%[1]s)(%[9]s) & 1; %[1]s %[5]s, %[6]s; "+
-		"bool o1_%[6]s = __builtin_%[10]s_overflow(%[2]s, %[3]s, &%[5]s); bool o2_%[6]s = __builtin_%[10]s_overflow(%[5]s, %[4]s, &%[6]s); "+
-		"(%[11]s){ ._0 = %[6]s, ._1 = (%[1]s)(o1_%[6]s | o2_%[6]s) }; })",
-		ct, va, vb, vc, vs, vr, v[0], v[1], v[2], op, g.cType(g.typeOf(x)))
+	fn := "dx_addc_"
+	if op == "sub" {
+		fn = "dx_subb_"
+	}
+	fn += types.Underlying(t).(*types.Basic).Name
+	vo, vr := g.tmp("o"), g.tmp("r")
+	// The runtime's, which are the add-with-carry builtins where the C
+	// compiler has them (deox_core.h).
+	return fmt.Sprintf("({ %[1]s %[2]s; %[1]s %[3]s = %[4]s(%[5]s, %[6]s, %[7]s, &%[2]s); (%[8]s){ ._0 = %[3]s, ._1 = %[2]s }; })",
+		ct, vo, vr, fn, v[0], v[1], v[2], g.cType(g.typeOf(x)))
 }
 
 // genPow is T.pow(a, n) and its kin, through the runtime's power by

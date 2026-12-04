@@ -161,6 +161,8 @@ var cpuKernels = []struct {
 	{"crypto/chacha20", []string{"", "-avx512", "-avx512,-avx2"}},
 	{"crypto/poly1305", []string{"", "-avx2"}},
 	{"crypto/chacha20poly1305", []string{"", "-avx512", "-avx512,-avx2"}},
+	{"crypto/curve25519", []string{"", "-adx", "-bmi2", "none"}},
+	{"crypto/x25519", []string{"", "-adx", "none"}},
 }
 
 // TestCpuKernels runs each package of cpuKernels under each of its

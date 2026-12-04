@@ -134,7 +134,8 @@ func asmLabel(asm, name string) string {
 // says a Simd[u8, 32] or a Simd[u8, 64] is one register in a @cpu
 // function compiled for vaes, vclmul and avx512; and gcm128, @cpu("aes",
 // "clmul"), shuffles its bytes with pshufb, which `aes` brings SSSE3 for;
-// and SHA-512's compress_avx2 rotates with BMI2's rorx.
+// and SHA-512's compress_avx2 rotates with BMI2's rorx; X25519's
+// ladder in radix 2^64 has ADX's two carry chains.
 func TestWideKernelsRegisters(t *testing.T) {
 	clang, err := exec.LookPath(clangPath())
 	if err != nil {
@@ -161,6 +162,9 @@ func TestWideKernelsRegisters(t *testing.T) {
 		},
 		"crypto/internal/polyval": {{"blocks512", "vpclmulqdq", "%zmm"}, {"blocks256", "vpclmulqdq", "%ymm"}},
 		"crypto/sha512":           {{"compress_avx2", "rorx", "%r"}},
+		// The ladder in radix 2^64, its asm blocks inlined: both carry
+		// chains of the products.
+		"crypto/curve25519": {{"x25519_adx", "adcx", "r"}, {"x25519_adx", "adox", "r"}, {"x25519_adx", "mulx", "r"}},
 	}
 	for pkg, ks := range kernels {
 		info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true}, filepath.Join(std, pkg))
@@ -181,6 +185,10 @@ func TestWideKernelsRegisters(t *testing.T) {
 			t.Fatal(err)
 		}
 		args := append([]string{"--target=x86_64-linux-gnu", "-std=gnu11", "-O2", "-S", "-o", "-", "-I" + dir}, target.FreestandingFlags(tg)...)
+		// curve25519's asm blocks are in Intel's syntax, which makes
+		// the listing Intel's too; the others' registers are read in
+		// AT&T's.
+		args = append(args, AsmFlags(tg, c)...)
 		out, err := exec.Command(clang, append(args, in)...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("clang %s: %v\n%s", pkg, err, out)
