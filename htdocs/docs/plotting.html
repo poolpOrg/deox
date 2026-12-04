@@ -136,8 +136,9 @@ one bar per label, in the order given. Several bar series stand side
 by side in each category. <code>.stacked()</code> piles them up instead.</li>
 <li><strong>Histogram</strong>: <code>histogram(values: []f64, bins: Bins)</code>. <code>Bins</code> is
 <code>Bins.Count(n)</code>, <code>Bins.Width(w)</code> or <code>Bins.Edges(e)</code>, and <code>Bins.Auto</code>
-by default, which is the Freedman–Diaconis rule, falling back to
-Sturges' when the interquartile range is zero. A bin is closed on the
+by default, which is NumPy's "auto" rule, from std/stats: the
+narrower of the Freedman–Diaconis and Sturges widths. std/stats
+counts the bins (<code>stats.histogram</code>). A bin is closed on the
 left and open on the right, as NumPy's are, and the last bin is
 closed on both sides. NaNs are left out and counted, and
 <code>chart.dropped()</code> says how many.</li>

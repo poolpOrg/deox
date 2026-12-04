@@ -3149,7 +3149,8 @@ and a rounding are named, a null in an operand a null in the result;
 of I64 and F64 four lanes at a time; a stable <code>sort</code> by several
 columns, nulls last unless told; <code>group_by</code> and <code>agg</code>, the groups in
 the order of their first row whatever the hash, with <code>count</code>, <code>sum</code>,
-<code>min</code>, <code>max</code>, <code>mean</code>, <code>mean_dec</code>, <code>first</code>, <code>last</code> and <code>n_unique</code>,
+<code>min</code>, <code>max</code>, <code>mean</code>, <code>mean_dec</code>, <code>variance</code>, <code>std_dev</code>, <code>median</code>,
+<code>quantile</code>, <code>first</code>, <code>last</code> and <code>n_unique</code>,
 nulls skipped; <code>join</code> on key columns, <code>Inner</code>, <code>Left</code>, <code>Semi</code> or
 <code>Anti</code>, the rows in this frame's order and a null key matching
 nothing; <code>read_csv</code> with a schema, <code>read_csv_infer</code>, which reads a

@@ -270,7 +270,10 @@ columns. Floats sort in IEEE 754's total order, <code>NaN</code> after <code>+in
 nulls last unless told otherwise.</li>
 <li><code>group_by(keys).agg(exprs)</code>: a hash group-by on the key columns. The
 aggregates are <code>count</code>, <code>sum</code>, <code>min</code>, <code>max</code>, <code>mean</code> (and <code>mean_dec</code>),
-<code>first</code>, <code>last</code> and <code>n_unique</code>. Nulls are skipped, as SQL's are; the
+<code>variance(ddof)</code> and <code>std_dev(ddof)</code> (ddof 1 by default, as in
+Polars), <code>median</code>, <code>quantile(q)</code> (NumPy's linear method), <code>first</code>,
+<code>last</code> and <code>n_unique</code>. The four statistics are std/stats's,
+over the values as f64. Nulls are skipped, as SQL's are; the
 sum of nothing is null. **The groups come out in the order of their
 first row**, whatever the hash: a <code>Map</code> is walked in a different
 order on each run (§8.2), and a report that changes order between two

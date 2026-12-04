@@ -215,6 +215,10 @@ overview says what a field may be.</p>
 <li><a href="#Expr.max"><code>pub fn (a: Expr) max() -&gt; Expr</code></a></li>
 <li><a href="#Expr.mean"><code>pub fn (a: Expr) mean() -&gt; Expr</code></a></li>
 <li><a href="#Expr.mean_dec"><code>pub fn (a: Expr) mean_dec(scale: u32, mode: decimal.Rounding) -&gt; Expr</code></a></li>
+<li><a href="#Expr.variance"><code>pub fn (a: Expr) variance(ddof: int = 1) -&gt; Expr</code></a></li>
+<li><a href="#Expr.std_dev"><code>pub fn (a: Expr) std_dev(ddof: int = 1) -&gt; Expr</code></a></li>
+<li><a href="#Expr.median"><code>pub fn (a: Expr) median() -&gt; Expr</code></a></li>
+<li><a href="#Expr.quantile"><code>pub fn (a: Expr) quantile(q: f64) -&gt; Expr</code></a></li>
 <li><a href="#Expr.first"><code>pub fn (a: Expr) first() -&gt; Expr</code></a></li>
 <li><a href="#Expr.last"><code>pub fn (a: Expr) last() -&gt; Expr</code></a></li>
 <li><a href="#Expr.n_unique"><code>pub fn (a: Expr) n_unique() -&gt; Expr</code></a></li>
@@ -756,6 +760,32 @@ mean_dec, since it has to be rounded.</p>
 <pre>pub fn (a: <a href="#Expr">Expr</a>) mean_dec(scale: u32, mode: <a href="math.decimal.html#Rounding">decimal.Rounding</a>) -&gt; <a href="#Expr">Expr</a></pre>
 <p>The mean of a Dec or I64 in a group, exact and then rounded to the
 given scale as mode says.</p>
+</div>
+<h4 id="Expr.variance"><a href="#Expr.variance">fn (Expr) variance</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) variance(ddof: int = 1) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The variance of an I64 or F64 in a group, an F64: the sum of the
+squared deviations over n − ddof, by stats.variance. ddof 1, the
+default as in Polars, is the sample variance; null when the group
+has no more than ddof values that are not null.</p>
+</div>
+<h4 id="Expr.std_dev"><a href="#Expr.std_dev">fn (Expr) std_dev</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) std_dev(ddof: int = 1) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The standard deviation of an I64 or F64 in a group, the square
+root of variance(ddof).</p>
+</div>
+<h4 id="Expr.median"><a href="#Expr.median">fn (Expr) median</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) median() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The median of an I64 or F64 in a group, an F64: the mean of the two
+middle values when there is an even number of them.</p>
+</div>
+<h4 id="Expr.quantile"><a href="#Expr.quantile">fn (Expr) quantile</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Expr">Expr</a>) quantile(q: f64) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The q quantile of an I64 or F64 in a group, an F64, by NumPy&#39;s
+linear method, stats.quantile&#39;s; null for a q outside [0, 1].</p>
 </div>
 <h4 id="Expr.first"><a href="#Expr.first">fn (Expr) first</a></h4>
 <div class="method">

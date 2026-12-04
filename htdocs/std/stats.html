@@ -50,6 +50,23 @@ probability outside [0, 1] has a quantile of NaN, as in SciPy. The
 cdf and the quantiles go through std/math/special&#39;s incomplete gamma
 and beta functions, and the samples take a random.Rng, so that a
 seed fixes them.</p>
+<p>The statistics of a sample: sums, moments, order statistics, the
+correlation of two samples and a histogram, over slices of f64, and
+the same along an axis of a tensor (docs/special.md).</p>
+<pre><code>let m = stats.mean(xs)
+let v = stats.variance(xs, 1)          // ddof 1, the sample variance
+let q = stats.quantile(xs, 0.9)        // NumPy&#39;s default method, linear
+let h = stats.histogram(xs, stats.Bins.Auto)?</code></pre>
+<p>The conventions are NumPy&#39;s: ddof, the thirteen methods of a
+quantile and the bins of a histogram give the numbers numpy.var,
+numpy.quantile and numpy.histogram give. A NaN propagates, and the
+nan_ forms skip it, as numpy.nanmean does. A statistic of an empty
+slice is NaN, and so is a variance whose ddof is at least the
+length.</p>
+<p>The sums are Neumaier&#39;s, and the variance and the covariance take
+two passes, the second corrected by the sum of the deviations, so
+that a large offset under a small spread loses nothing to the
+offset.</p>
 <p>The binomial and Poisson distributions.</p>
 <p>Their probabilities are Loader&#39;s saddle-point forms (R&#39;s dbinom and
 dpois): e^(−δ(k) − bd0(k, λ))/√(2πk) for the Poisson, where δ is
@@ -69,6 +86,38 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#beta"><code>pub fn beta(a: f64, b: f64) -&gt; Result[Beta, Error]</code></a></li>
 <li><a href="#chi_squared"><code>pub fn chi_squared(k: f64) -&gt; Result[ChiSquared, Error]</code></a></li>
 <li><a href="#student_t"><code>pub fn student_t(nu: f64) -&gt; Result[StudentT, Error]</code></a></li>
+<li><a href="#sum"><code>pub fn sum(xs: []f64) -&gt; f64</code></a></li>
+<li><a href="#mean"><code>pub fn mean(xs: []f64) -&gt; f64</code></a></li>
+<li><a href="#variance"><code>pub fn variance(xs: []f64, ddof: int) -&gt; f64</code></a></li>
+<li><a href="#std_dev"><code>pub fn std_dev(xs: []f64, ddof: int) -&gt; f64</code></a></li>
+<li><a href="#min"><code>pub fn min(xs: []f64) -&gt; f64</code></a></li>
+<li><a href="#max"><code>pub fn max(xs: []f64) -&gt; f64</code></a></li>
+<li><a href="#covariance"><code>pub fn covariance(xs: []f64, ys: []f64, ddof: int) -&gt; f64</code></a></li>
+<li><a href="#correlation"><code>pub fn correlation(xs: []f64, ys: []f64) -&gt; f64</code></a></li>
+<li><a href="#median"><code>pub fn median(xs: []f64) -&gt; f64</code></a></li>
+<li><a href="#quantile"><code>pub fn quantile(xs: []f64, q: f64) -&gt; f64</code></a></li>
+<li><a href="#quantile_with"><code>pub fn quantile_with(xs: []f64, q: f64, method: Method) -&gt; f64</code></a></li>
+<li><a href="#quantiles"><code>pub fn quantiles(xs: []f64, qs: []f64) -&gt; List[f64]</code></a></li>
+<li><a href="#quantiles_with"><code>pub fn quantiles_with(xs: []f64, qs: []f64, method: Method) -&gt; List[f64]</code></a></li>
+<li><a href="#nan_sum"><code>pub fn nan_sum(xs: []f64) -&gt; f64</code></a></li>
+<li><a href="#nan_mean"><code>pub fn nan_mean(xs: []f64) -&gt; f64</code></a></li>
+<li><a href="#nan_variance"><code>pub fn nan_variance(xs: []f64, ddof: int) -&gt; f64</code></a></li>
+<li><a href="#nan_std_dev"><code>pub fn nan_std_dev(xs: []f64, ddof: int) -&gt; f64</code></a></li>
+<li><a href="#nan_min"><code>pub fn nan_min(xs: []f64) -&gt; f64</code></a></li>
+<li><a href="#nan_max"><code>pub fn nan_max(xs: []f64) -&gt; f64</code></a></li>
+<li><a href="#nan_median"><code>pub fn nan_median(xs: []f64) -&gt; f64</code></a></li>
+<li><a href="#nan_quantile"><code>pub fn nan_quantile(xs: []f64, q: f64) -&gt; f64</code></a></li>
+<li><a href="#nan_quantile_with"><code>pub fn nan_quantile_with(xs: []f64, q: f64, method: Method) -&gt; f64</code></a></li>
+<li><a href="#histogram"><code>pub fn histogram(xs: []f64, bins: Bins) -&gt; Result[Histogram, Error]</code></a></li>
+<li><a href="#sum_along"><code>pub fn sum_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#mean_along"><code>pub fn mean_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#variance_along"><code>pub fn variance_along(t: tensor.Tensor[f64], axis: size, ddof: int) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#std_dev_along"><code>pub fn std_dev_along(t: tensor.Tensor[f64], axis: size, ddof: int) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#min_along"><code>pub fn min_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#max_along"><code>pub fn max_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#median_along"><code>pub fn median_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#quantile_along"><code>pub fn quantile_along(t: tensor.Tensor[f64], axis: size, q: f64) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#quantile_along_with"><code>pub fn quantile_along_with(t: tensor.Tensor[f64], axis: size, q: f64, method: Method) -&gt; tensor.Tensor[f64]</code></a></li>
 <li><a href="#binomial"><code>pub fn binomial(n: int, p: f64) -&gt; Result[Binomial, Error]</code></a></li>
 <li><a href="#poisson"><code>pub fn poisson(lambda: f64) -&gt; Result[Poisson, Error]</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -190,6 +239,9 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#StudentT.samples"><code>pub fn (d: StudentT) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
 </ul>
 </li>
+<li><a href="#Method"><code>pub enum Method { ... }</code></a></li>
+<li><a href="#Bins"><code>pub enum Bins { ... }</code></a></li>
+<li><a href="#Histogram"><code>pub struct Histogram { ... }</code></a></li>
 <li><a href="#Binomial"><code>pub struct Binomial { ... }</code></a>
 <ul>
 <li><a href="#Binomial.pmf"><code>pub fn (d: Binomial) pmf(k: int) -&gt; f64</code></a></li>
@@ -244,6 +296,121 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <h3 id="student_t"><a href="#student_t">fn student_t</a></h3>
 <pre>pub fn student_t(nu: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#StudentT">StudentT</a>, <a href="#Error">Error</a>]</pre>
 <p>Student&#39;s t distribution; nu must be positive and finite.</p>
+<h3 id="sum"><a href="#sum">fn sum</a></h3>
+<pre>pub fn sum(xs: []f64) -&gt; f64</pre>
+<p>The sum of xs, by Neumaier&#39;s compensated summation: within an ulp
+or so of the exact sum whatever the order of the values. 0 for an
+empty slice.</p>
+<h3 id="mean"><a href="#mean">fn mean</a></h3>
+<pre>pub fn mean(xs: []f64) -&gt; f64</pre>
+<p>The mean of xs: NaN for an empty slice.</p>
+<h3 id="variance"><a href="#variance">fn variance</a></h3>
+<pre>pub fn variance(xs: []f64, ddof: int) -&gt; f64</pre>
+<p>The variance of xs about their mean, the sum of the squared
+deviations over n − ddof: ddof 0 is the variance of xs as a
+population, NumPy&#39;s default, and 1 the unbiased sample variance.
+NaN for an empty slice or a ddof at least the length.</p>
+<h3 id="std_dev"><a href="#std_dev">fn std_dev</a></h3>
+<pre>pub fn std_dev(xs: []f64, ddof: int) -&gt; f64</pre>
+<p>The standard deviation, the square root of variance(xs, ddof).</p>
+<h3 id="min"><a href="#min">fn min</a></h3>
+<pre>pub fn min(xs: []f64) -&gt; f64</pre>
+<p>The least of xs: NaN for an empty slice or one with a NaN.</p>
+<h3 id="max"><a href="#max">fn max</a></h3>
+<pre>pub fn max(xs: []f64) -&gt; f64</pre>
+<p>The greatest of xs: NaN for an empty slice or one with a NaN.</p>
+<h3 id="covariance"><a href="#covariance">fn covariance</a></h3>
+<pre>pub fn covariance(xs: []f64, ys: []f64, ddof: int) -&gt; f64</pre>
+<p>The covariance of two samples of one length, the sum of the
+products of their deviations over n − ddof: ddof 1 is
+numpy.cov&#39;s default. NaN for empty samples or a ddof at least the
+length; panics when the lengths differ.</p>
+<h3 id="correlation"><a href="#correlation">fn correlation</a></h3>
+<pre>pub fn correlation(xs: []f64, ys: []f64) -&gt; f64</pre>
+<p>Pearson&#39;s correlation of two samples of one length, in [−1, 1], as
+numpy.corrcoef gives it: NaN when either has no spread or they are
+empty; panics when the lengths differ.</p>
+<h3 id="median"><a href="#median">fn median</a></h3>
+<pre>pub fn median(xs: []f64) -&gt; f64</pre>
+<p>The median of xs, the mean of the two middle values when there is
+an even number of them: NaN for an empty slice or one with a NaN.</p>
+<h3 id="quantile"><a href="#quantile">fn quantile</a></h3>
+<pre>pub fn quantile(xs: []f64, q: f64) -&gt; f64</pre>
+<p>The q quantile of xs, q in [0, 1], by NumPy&#39;s default method,
+linear: NaN for an empty slice, one with a NaN, or a q outside
+[0, 1].</p>
+<h3 id="quantile_with"><a href="#quantile_with">fn quantile_with</a></h3>
+<pre>pub fn quantile_with(xs: []f64, q: f64, method: <a href="#Method">Method</a>) -&gt; f64</pre>
+<p>The q quantile of xs by the method given, with the bits
+numpy.quantile(xs, q, method=...) gives.</p>
+<h3 id="quantiles"><a href="#quantiles">fn quantiles</a></h3>
+<pre>pub fn quantiles(xs: []f64, qs: []f64) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<p>The quantiles of xs at each of qs by the linear method, sorting xs
+once.</p>
+<h3 id="quantiles_with"><a href="#quantiles_with">fn quantiles_with</a></h3>
+<pre>pub fn quantiles_with(xs: []f64, qs: []f64, method: <a href="#Method">Method</a>) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<p>The quantiles of xs at each of qs by the method given.</p>
+<h3 id="nan_sum"><a href="#nan_sum">fn nan_sum</a></h3>
+<pre>pub fn nan_sum(xs: []f64) -&gt; f64</pre>
+<p>The sum of the values that are not NaN: 0 when there are none.</p>
+<h3 id="nan_mean"><a href="#nan_mean">fn nan_mean</a></h3>
+<pre>pub fn nan_mean(xs: []f64) -&gt; f64</pre>
+<p>The mean of the values that are not NaN: NaN when there are none.</p>
+<h3 id="nan_variance"><a href="#nan_variance">fn nan_variance</a></h3>
+<pre>pub fn nan_variance(xs: []f64, ddof: int) -&gt; f64</pre>
+<p>The variance of the values that are not NaN.</p>
+<h3 id="nan_std_dev"><a href="#nan_std_dev">fn nan_std_dev</a></h3>
+<pre>pub fn nan_std_dev(xs: []f64, ddof: int) -&gt; f64</pre>
+<p>The standard deviation of the values that are not NaN.</p>
+<h3 id="nan_min"><a href="#nan_min">fn nan_min</a></h3>
+<pre>pub fn nan_min(xs: []f64) -&gt; f64</pre>
+<p>The least of the values that are not NaN.</p>
+<h3 id="nan_max"><a href="#nan_max">fn nan_max</a></h3>
+<pre>pub fn nan_max(xs: []f64) -&gt; f64</pre>
+<p>The greatest of the values that are not NaN.</p>
+<h3 id="nan_median"><a href="#nan_median">fn nan_median</a></h3>
+<pre>pub fn nan_median(xs: []f64) -&gt; f64</pre>
+<p>The median of the values that are not NaN.</p>
+<h3 id="nan_quantile"><a href="#nan_quantile">fn nan_quantile</a></h3>
+<pre>pub fn nan_quantile(xs: []f64, q: f64) -&gt; f64</pre>
+<p>The q quantile of the values that are not NaN, by the linear method.</p>
+<h3 id="nan_quantile_with"><a href="#nan_quantile_with">fn nan_quantile_with</a></h3>
+<pre>pub fn nan_quantile_with(xs: []f64, q: f64, method: <a href="#Method">Method</a>) -&gt; f64</pre>
+<p>The q quantile of the values that are not NaN, by the method given.</p>
+<h3 id="histogram"><a href="#histogram">fn histogram</a></h3>
+<pre>pub fn histogram(xs: []f64, bins: <a href="#Bins">Bins</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Histogram">Histogram</a>, <a href="#Error">Error</a>]</pre>
+<p>The histogram of xs over the bins given, whose counts and edges are
+numpy.histogram&#39;s. A NaN or an infinity is not counted, where NumPy
+refuses the sample. Error.Histogram for Count(0), a width not above
+0, or edges that do not increase.</p>
+<h3 id="sum_along"><a href="#sum_along">fn sum_along</a></h3>
+<pre>pub fn sum_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<p>The sums along an axis, which the result does not have, each by
+Neumaier&#39;s summation. Panics when t has no such axis.</p>
+<h3 id="mean_along"><a href="#mean_along">fn mean_along</a></h3>
+<pre>pub fn mean_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<p>The means along an axis, which the result does not have.</p>
+<h3 id="variance_along"><a href="#variance_along">fn variance_along</a></h3>
+<pre>pub fn variance_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size, ddof: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<p>The variances along an axis, each over n − ddof.</p>
+<h3 id="std_dev_along"><a href="#std_dev_along">fn std_dev_along</a></h3>
+<pre>pub fn std_dev_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size, ddof: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<p>The standard deviations along an axis, each over n − ddof.</p>
+<h3 id="min_along"><a href="#min_along">fn min_along</a></h3>
+<pre>pub fn min_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<p>The least values along an axis.</p>
+<h3 id="max_along"><a href="#max_along">fn max_along</a></h3>
+<pre>pub fn max_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<p>The greatest values along an axis.</p>
+<h3 id="median_along"><a href="#median_along">fn median_along</a></h3>
+<pre>pub fn median_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<p>The medians along an axis.</p>
+<h3 id="quantile_along"><a href="#quantile_along">fn quantile_along</a></h3>
+<pre>pub fn quantile_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size, q: f64) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<p>The q quantiles along an axis, by the linear method.</p>
+<h3 id="quantile_along_with"><a href="#quantile_along_with">fn quantile_along_with</a></h3>
+<pre>pub fn quantile_along_with(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size, q: f64, method: <a href="#Method">Method</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<p>The q quantiles along an axis, by the method given.</p>
 <h3 id="binomial"><a href="#binomial">fn binomial</a></h3>
 <pre>pub fn binomial(n: int, p: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Binomial">Binomial</a>, <a href="#Error">Error</a>]</pre>
 <p>The binomial distribution; n must be at least 0 and p in [0, 1].</p>
@@ -255,8 +422,10 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <pre>pub enum Error {
     /// The parameter named is outside its range.
     Parameter(name: string, value: f64)
+    /// A histogram&#39;s bins cannot be made; why says what to change.
+    Histogram(why: string)
 }</pre>
-<p>Why a distribution cannot be made.</p>
+<p>Why a distribution or a histogram cannot be made.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
 <div class="method">
 <pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
@@ -766,6 +935,72 @@ shape k/2 and scale 2.</p>
 <pre>pub fn (d: <a href="#StudentT">StudentT</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
 <p>n samples, drawn with r.</p>
 </div>
+<h3 id="Method"><a href="#Method">enum Method</a></h3>
+<pre>pub enum Method {
+    /// The least value whose empirical cdf reaches q (type 1).
+    InvertedCdf
+    /// Type 1 with the two values averaged where the cdf is flat (type 2).
+    AveragedInvertedCdf
+    /// The nearest value, the even one at a tie (type 3).
+    ClosestObservation
+    /// A linear interpolation of the empirical cdf (type 4).
+    InterpolatedInvertedCdf
+    /// The piecewise linear function through the midpoints of the steps (type 5).
+    Hazen
+    /// The mean of the order statistic&#39;s distribution (type 6).
+    Weibull
+    /// Its mode (type 7), NumPy&#39;s default and R&#39;s.
+    Linear
+    /// About its median, whatever the distribution (type 8).
+    MedianUnbiased
+    /// About its mean, for a normal sample (type 9).
+    NormalUnbiased
+    /// The value at or below the linear method&#39;s position.
+    Lower
+    /// The value at or above it.
+    Higher
+    /// The mean of those two.
+    Midpoint
+    /// The nearer of the two, the even position at a tie.
+    Nearest
+}</pre>
+<p>How a quantile between two values of the sorted sample is taken:
+the methods of numpy.quantile, which are the nine of Hyndman and
+Fan (1996) and four older ones.</p>
+<h3 id="Bins"><a href="#Bins">enum Bins</a></h3>
+<pre>pub enum Bins {
+    /// NumPy&#39;s &#34;auto&#34;: the narrower of the Freedman–Diaconis and the
+    /// Sturges widths, the first kept to half the range over √n at
+    /// least, so that a small interquartile range does not make
+    /// millions of bins.
+    Auto
+    /// The Freedman–Diaconis width, 2·IQR/∛n, NumPy&#39;s &#34;fd&#34;.
+    FreedmanDiaconis
+    /// Sturges&#39; width, the range over log2(n) + 1, NumPy&#39;s &#34;sturges&#34;.
+    Sturges
+    /// n bins of one width from the least value to the greatest.
+    Count(n: size)
+    /// Bins of width w from the least value, the last reaching the
+    /// greatest.
+    Width(w: f64)
+    /// The bins between consecutive edges, which must increase; a
+    /// value outside them is not counted.
+    Edges(e: <a href="prelude.html#List">List</a>[f64])
+}</pre>
+<p>How a histogram&#39;s values are put into bins. A bin is closed on the
+left and open on the right, as NumPy&#39;s are, and the last is closed
+on both sides.</p>
+<h3 id="Histogram"><a href="#Histogram">struct Histogram</a></h3>
+<pre>pub struct Histogram {
+    /// How many values are in each bin.
+    pub counts: <a href="prelude.html#List">List</a>[size]
+    /// The bins&#39; edges, in increasing order.
+    pub edges: <a href="prelude.html#List">List</a>[f64]
+    /// The values not counted.
+    pub dropped: size
+}</pre>
+<p>A histogram: the edges of its bins, one more than the counts, and
+how many values were left out, NaN or ±∞ or outside the edges.</p>
 <h3 id="Binomial"><a href="#Binomial">struct Binomial</a></h3>
 <pre>pub struct Binomial {
     /// The number of trials.

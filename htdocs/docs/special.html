@@ -34,11 +34,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>special.md</b></nav>
 <main>
 <h1 id="special-functions-distributions-and-statistics-a-design-sketch"><a href="#special-functions-distributions-and-statistics-a-design-sketch">Special functions, distributions and statistics: a design sketch</a></h1>
-<p>Status: being built. Steps 1 to 3 of "How it would be built" are
+<p>Status: being built. Steps 1 to 4 of "How it would be built" are
 done: <code>std/math/special</code> has the functions of the table below, each
 measured against mpmath, with its largest error in the table under
 "Accuracy", and <code>std/stats</code> has the ten distributions, measured
-against mpmath and SciPy. Each step's <em>Done</em> paragraph says how it is tested. It is
+against mpmath and SciPy, and the statistics, measured against NumPy
+and mpmath. Each step's <em>Done</em> paragraph says how it is tested. It is
 written to find out what deoxlang needs so that a physicist, an
 engineer or a data scientist can evaluate a gamma function or a Bessel
 function, ask a distribution for its quantile or draw from it, and
@@ -318,37 +319,37 @@ let m = stats.mean(xs)
 let v = stats.variance(xs, 1)          // ddof 1, the sample variance
 let q = stats.quantile(xs, 0.9)        // NumPy's default method, linear
 let r = stats.correlation(xs, ys)
-let h = stats.histogram(xs, stats.Bins.Count(20))</pre>
+let h = stats.histogram(xs, stats.Bins.Count(20))?</pre>
 <ul>
 <li>**Over slices of <code>f64</code>** first: <code>sum</code> (Neumaier's compensated sum),
-<code>mean</code>, <code>variance(xs, ddof)</code> and <code>std_dev(xs, ddof)</code> (Welford's
-one-pass algorithm), <code>min</code>, <code>max</code>, <code>median</code>, <code>quantile(xs, q)</code> and
-<code>quantiles(xs, qs)</code>, <code>covariance</code> and <code>correlation</code> (Pearson's, in one
-pass), and <code>histogram</code>.</li>
+<code>mean</code>, <code>variance(xs, ddof)</code> and <code>std_dev(xs, ddof)</code> (two passes,
+below), <code>min</code>, <code>max</code>, <code>median</code>, <code>quantile(xs, q)</code> and
+<code>quantiles(xs, qs)</code>, <code>covariance(xs, ys, ddof)</code> and <code>correlation</code>
+(Pearson's), and <code>histogram</code>.</li>
 <li><strong>A quantile has a method.</strong> <code>quantile_with(xs, q, stats.Method.Linear)</code>
 offers the methods NumPy offers. The default is NumPy's default,
 <code>linear</code> (Hyndman and Fan's type 7), so the numbers are those of
 <code>numpy.quantile</code>.</li>
 <li><strong>A histogram</strong> returns its counts and the edges of its bins, as
 <code>numpy.histogram</code> does. Its bins are <code>Count(n)</code>, <code>Width(w)</code>,
-<code>Edges(...)</code> or <code>Auto</code>. std/plot's Freedman–Diaconis rule moves here,
-and std/plot calls it.</li>
+<code>Edges(...)</code>, <code>Auto</code>, <code>FreedmanDiaconis</code> or <code>Sturges</code>. std/plot's
+binning moves here, and std/plot calls it.</li>
 <li><strong>Over tensors:</strong> <code>stats.mean_along(t, axis)</code>, <code>variance_along</code>,
 <code>quantile_along</code> and the others, a tensor with that axis removed.
 std/tensor keeps its own <code>sum</code> and <code>mean</code>.</li>
-<li><strong>Over a frame's columns:</strong> std/frame gains the aggregates <code>std</code>,
-<code>var</code>, <code>median</code> and <code>quantile(q)</code> beside <code>sum</code> and <code>mean</code>, computed
+<li><strong>Over a frame's columns:</strong> std/frame gains the aggregates
+<code>std_dev</code>, <code>variance</code>, <code>median</code> and <code>quantile(q)</code> beside <code>sum</code> and
+<code>mean</code>, computed
 by <code>stats</code> over the column's values. A frame's nulls are skipped, as
 Polars skips them.</li>
 <li><strong>A NaN propagates</strong> over a slice or a tensor: the mean of a slice
 with a NaN is NaN, as in NumPy. <code>nan_mean</code> and the other <code>nan_</code>
 forms skip them, as NumPy's <code>nanmean</code> does.</li>
-<li><strong>Numerically stable</strong>, with no promise of exact bits: Welford's
-variance, Neumaier's sum and the one-pass covariance agree with a
-two-pass computation in long double to a bound that step 4 writes
-down. They are tested against NumPy's results, whose own sums are
-pairwise, so the bound is a few ulps of the sum's magnitude, not
-zero.</li>
+<li><strong>Numerically stable</strong>, with no promise of exact bits: Neumaier's
+sum, and a variance and a covariance in two passes whose second is
+corrected by the sum of the deviations. Against the exact values,
+computed by mpmath, they are within the bounds step 4 writes down.
+The order statistics are NumPy's bits.</li>
 </ul>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <ul>
@@ -502,11 +503,62 @@ is less accurate than the fraction in 1 − x for a large a. That
 fallback is now kept to a &lt; 10, and step 2's table is unchanged
 by it.</p>
 </li>
-<li><strong>Statistics.</strong> The functions over slices, their <code>_along</code> forms
+<li>
+<p><strong>Statistics.</strong> The functions over slices, their <code>_along</code> forms
 over tensors and the aggregates of std/frame, against NumPy's
 <code>mean</code>, <code>var</code>, <code>quantile</code> (each method), <code>corrcoef</code> and <code>histogram</code>,
 with inputs built to break a naive algorithm: a large offset with a
-small spread, and a million values.</li>
+small spread, and a million values.</p>
+<p><em>Done.</em> std/stats/describe.dx has the functions over slices, their
+<code>nan_</code> forms, the <code>_along</code> forms over a <code>Tensor[f64]</code>, the thirteen
+methods of <code>numpy.quantile</code> as <code>Method</code>, and <code>histogram</code>.
+std/frame's <code>agg</code> takes <code>variance(ddof)</code>, <code>std_dev(ddof)</code>,
+<code>median()</code> and <code>quantile(q)</code>, and std/plot's histogram bins through
+<code>stats.histogram</code>.</p>
+<p>Four things differ from the sketch:</p>
+<ul>
+<li>The variance and the covariance take two passes, not Welford's
+one. The slice is in memory, and the second pass, with Neumaier's
+sums and the sum of the deviations taken out, is within an ulp of
+the exact value.</li>
+<li>std/frame's aggregates are <code>variance</code> and <code>std_dev</code>, since <code>var</code>
+is a keyword. Their ddof is 1 by default, as Polars's is; the
+functions of std/stats take it with no default.</li>
+<li><code>Bins.Auto</code> is NumPy 2.3's "auto": the narrower of the
+Freedman–Diaconis and Sturges widths, the first kept to half the
+range over √n at least. std/plot's own rule, Freedman–Diaconis
+falling back to Sturges', is gone. Its golden histogram did not
+change.</li>
+<li>A histogram leaves out a NaN or an infinity and counts it in
+<code>dropped</code>, where NumPy refuses the sample.</li>
+</ul>
+<p>The tests (std/stats/describe_test.dx), against
+testdata/describe.txt from scripts/describe_vectors.py:</p>
+<ul>
+<li>17 samples, made in the test and in the script from one generator,
+MINSTD, so that a million values need not be written out. Among
+them are 1e9 + u, a large offset with a small spread; 10⁶ values
+of 1e6 + 10⁻³·u; values of every magnitude from 2⁻³² to 2³¹;
+samples with ties; and samples of one to ten values.</li>
+<li>The minimum, the maximum, the median, each of the thirteen
+quantile methods at 13 values of q, and 19 histograms
+(<code>auto</code>, <code>fd</code>, <code>sturges</code>, counts and edges) are NumPy's bits.</li>
+<li>The sum, the mean, the variance and the standard deviation
+(ddof 0 and 1), the covariance and the correlation, in ulps of the
+exact value from mpmath at 60 digits. The largest errors are 0,
+1, 1, 1, 1 and 2 ulps; the bounds are 1, 1, 2, 2, 2 and 3. NumPy's
+covariance of the offset samples is 270,000 ulps from the exact
+value, and its correlation of the million values 58,000, since
+its covariance is not corrected.</li>
+<li>The empty slice, a ddof at least the length, a q outside [0, 1],
+NaN and ±∞, the <code>nan_</code> forms, each <code>_along</code> form against the
+slice form on each line of a 3×4×5 tensor, and what <code>histogram</code>
+refuses.</li>
+</ul>
+<p>std/frame's group_test.dx checks the four aggregates against the
+functions of std/stats on each group. All of it runs under both
+backends and with -O.</p>
+</li>
 <li><strong>The site.</strong> The physics and data sections of for-you.html and
 personas.html.</li>
 </ol>

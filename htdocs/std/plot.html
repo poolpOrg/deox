@@ -235,8 +235,8 @@ in the form 1e6.</p>
 <p>The shape of a scatter&#39;s markers.</p>
 <h3 id="Bins"><a href="#Bins">enum Bins</a></h3>
 <pre>pub enum Bins {
-    /// The Freedman-Diaconis rule, or Sturges&#39; when the interquartile
-    /// range is zero.
+    /// NumPy&#39;s &#34;auto&#34; rule, stats.Bins.Auto: the narrower of the
+    /// Freedman–Diaconis and Sturges widths.
     Auto
     /// n bins of one width from the least value to the greatest.
     Count(n: size)
