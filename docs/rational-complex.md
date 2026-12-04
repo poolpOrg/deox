@@ -360,9 +360,12 @@ Each step stands alone, with its own test:
    relative 1e-9 over `f64` and `Complex[f64]`; `r ** 3` there is
    `Rational.pow`. `Complex[T]` is a ring by its `add`, `sub`, `mul`,
    `neg`, `Complex[T].zero()` and `Complex[T].one()`, and a field by its
-   `div`, Gaussian integers included, whose `div` truncates, as
-   `bigint.Int`'s did before it lost `div` (docs/operators.md, step 6
-   and the open questions). It gains `pow(n:
+   `div`. The Gaussian integers were a field too then, by a `div` that
+   truncated. Since methods may be for some instances only (SPEC
+   §11.8), `div` and `unscale` are declared `where T: field`, so
+   `Complex[int]` is a ring, with `div_round` and `rem` (`%`) for the
+   Euclidean division of the Gaussian integers (docs/operators.md, the
+   open questions). It gains `pow(n:
    u64)`, by squaring, so `z ** n` is exact over the integers.
    std/math/complex/rings_test.dx runs a ring-bounded Horner over
    `Complex[int]` and `Complex[f64]`, Cramer's rule bounded by `field`

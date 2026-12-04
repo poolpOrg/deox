@@ -19,9 +19,21 @@ import (
 
 // intConst reads an integer literal as written: decimal, 0x, 0o or 0b,
 // with _ separators.
+// bigConst is the value of an integer literal of any width.
+func bigConst(lit string) (*big.Int, bool) {
+	return new(big.Int).SetString(strings.ReplaceAll(lit, "_", ""), 0)
+}
+
 func intConst(lit string) (int64, bool) {
 	v, err := strconv.ParseInt(strings.ReplaceAll(lit, "_", ""), 0, 64)
 	return v, err == nil
+}
+
+// notConstArg says why lit is no constant argument: it is no integer
+// at all. An integer that its parameter's type does not hold is
+// refused by checkTypeArg, which knows the type.
+func notConstArg(lit string) string {
+	return fmt.Sprintf("the constant %s is not a size", lit)
 }
 
 // numberLit returns the numeric literal under parentheses and minus

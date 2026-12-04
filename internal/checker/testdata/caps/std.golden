@@ -17,6 +17,9 @@ context.with_timeout clock
 crypto/bcrypt.hash random
 crypto/bcrypt.hash_truncated random
 crypto/ed25519.generate random
+crypto/hpke.generate random
+crypto/hpke.seal random
+crypto/hpke.sender random
 crypto/mldsa.PrivateKey44.sign random
 crypto/mldsa.PrivateKey65.sign random
 crypto/mldsa.PrivateKey87.sign random
@@ -71,6 +74,7 @@ math/bigint.Int.is_probable_prime random
 math/bigint.random_below random
 math/bigint.random_bits random
 math/bigint.random_range random
+math/ntheory.random_prime random
 math/random.entropy random
 math/random.entropy_bytes random
 math/random.new random
