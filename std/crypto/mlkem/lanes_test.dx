@@ -1,0 +1,67 @@
+// lanes.dx's NTT, inverse NTT and products against the scalar code,
+// coefficient for coefficient, on polynomials of every coefficient
+// below q, the edges among them, from a counter through a mixer.
+
+fn mix(i: u64) -> u64 {
+    let mut z = u64.wrapping_add(u64.wrapping_mul(i, 0x9e3779b97f4a7c15), 0x9e3779b97f4a7c15)
+    z = u64.wrapping_mul(z ^ (z >> 30), 0xbf58476d1ce4e5b9)
+    z = u64.wrapping_mul(z ^ (z >> 27), 0x94d049bb133111eb)
+    return z ^ (z >> 31)
+}
+
+// Polynomial n: uniform below q, or all at one of the edges.
+fn poly_n(n: u64) -> [256]u16 {
+    let mut a = [256]u16{}
+    for c in 0..256 as size {
+        a[c] = match n % 8 {
+            0 => 0
+            1 => q - 1
+            2 => if c % 2 == 0 { q - 1 } else { 0 }
+            _ => u16.truncate(mix(n * 256 + c as u64) % q as u64)
+        }
+    }
+    return a
+}
+
+fn secret_poly(a: [256]u16) -> Poly {
+    let mut f = zero()
+    for c in 0..256 as size { f.c[c] = a[c] }
+    return f
+}
+
+fn same(a: Poly, b: Poly, what: string) {
+    for c in 0..256 as size { assert(declassify(a.c[c]) == declassify(b.c[c]), f"{what}: coefficient {c}") }
+}
+
+@test fn lanes_are_the_scalar_code() {
+    for n in 0..64 as u64 {
+        let a = poly_n(n)
+        let b = secret_poly(poly_n(n + 101))
+        let acc = secret_poly(poly_n(n + 7))
+        let mut f = secret_poly(a)
+        let mut g = f
+        ntt(&f)
+        ntt_scalar(&g)
+        same(f, g, f"ntt {n}")
+        let mut h = secret_poly(a)
+        let mut k = h
+        inverse_ntt(&h)
+        inverse_ntt_scalar(&k)
+        same(h, k, f"inverse_ntt {n}")
+        let mut x = acc
+        let mut y = acc
+        mul_acc_public(&x, a, b)
+        mul_acc_public_scalar(&y, a, b)
+        same(x, y, f"mul_acc_public {n}")
+        let mut u = acc
+        let mut v = acc
+        mul_acc(&u, secret_poly(a), b)
+        mul_acc_scalar(&v, secret_poly(a), b)
+        same(u, v, f"mul_acc {n}")
+        // The inverse undoes the NTT.
+        let mut w = secret_poly(a)
+        ntt(&w)
+        inverse_ntt(&w)
+        same(w, secret_poly(a), f"inverse of ntt {n}")
+    }
+}

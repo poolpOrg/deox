@@ -196,7 +196,7 @@ let gammas: [128]u16 = [
 ]
 
 // Algorithm 9, NTT, in place.
-fn ntt(f: mut Poly) {
+fn ntt_scalar(f: mut Poly) {
     let mut k: size = 1
     let mut len: size = 128
     while len >= 2 {
@@ -216,7 +216,7 @@ fn ntt(f: mut Poly) {
 }
 
 // Algorithm 10, NTT^-1, in place.
-fn inverse_ntt(f: mut Poly) {
+fn inverse_ntt_scalar(f: mut Poly) {
     let mut k: size = 127
     let mut len: size = 2
     while len <= 128 {
@@ -238,7 +238,7 @@ fn inverse_ntt(f: mut Poly) {
 }
 
 // acc + a × b in the NTT form (Algorithm 11), where a is public.
-fn mul_acc_public(acc: mut Poly, a: [256]u16, b: Poly) {
+fn mul_acc_public_scalar(acc: mut Poly, a: [256]u16, b: Poly) {
     for i in 0..128 as size {
         let a0 = a[2 * i]
         let a1 = a[2 * i + 1]
@@ -250,7 +250,7 @@ fn mul_acc_public(acc: mut Poly, a: [256]u16, b: Poly) {
 }
 
 // acc + a × b in the NTT form, both secret.
-fn mul_acc(acc: mut Poly, a: Poly, b: Poly) {
+fn mul_acc_scalar(acc: mut Poly, a: Poly, b: Poly) {
     for i in 0..128 as size {
         let a0 = a.c[2 * i]
         let a1 = a.c[2 * i + 1]
