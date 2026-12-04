@@ -1,7 +1,7 @@
 # Polynomials and number theory: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done: this page, and std/math/ntheory. It is written to find
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done: this page, std/math/ntheory and std/math/poly. It is written to find
 out what a mathematician needs beyond the exact numbers std already
 has, `bigint.Int`, `rational.Rational` and `complex.Complex[T]`, to do
 algebra and number theory: integers modulo n as a ring that generic
@@ -434,6 +434,49 @@ cleared before it is made. Every test runs under both backends.
    `gcd_int` against SymPy's `gcd` over drawn pairs with a planted
    common factor; `resultant` and `discriminant` against SymPy's; the
    text against SymPy's `str` with `^` written `**`.
+
+   *Done.* std/math/poly holds `Poly[T]` with the functions above and
+   `monic`. It differs from this page in five places:
+   - **The bound adds `formattable`:** `Poly[T: ring + equatable +
+     copyable + formattable]`, since `format` is a method and a method
+     is for every `T`. Every ring here has a text.
+   - **There is no `hash`,** for the same reason, so a `Poly` is no
+     `Map` key. A method that exists only where `T` is `hashable`
+     needs the conditional methods the issue's Complex question asks
+     for.
+   - **`resultant_int` and `discriminant_int` work through the
+     rationals,** where every quotient is exact, rather than through
+     the subresultants. `gcd_int` does use the subresultant sequence.
+   - **Karatsuba starts at 32 coefficients,** where it is already 12%
+     faster than the schoolbook product over 64-bit `bigint.Int`
+     coefficients, and twice as fast at 128.
+   - **No literals beside a `Poly`:** `x**3 - 2*x + 1` is written
+     `x.pow(3) - x.scale(2) + poly.constant(1)`. The open question
+     stays open.
+
+   SymPy 1.14's `resultant` gives the wrong sign when the first
+   polynomial has the lower degree and both degrees are odd: it
+   disagrees with its own Sylvester determinant. So the vectors take it
+   the other way round, with the sign the definition gives, and
+   `poly.resultant` matches the determinant.
+
+   The tests:
+   - std/math/poly/poly_test.dx holds the ring laws, the Leibniz and
+     chain rules over `Poly[int]`, `Poly[Mod[7]]`, `Poly[Rational]` and
+     `Poly[Poly[int]]`; Karatsuba against the schoolbook product; the
+     identities of `div_rem`, `pseudo_div_rem`, `div_rem_monic` and
+     `ext_gcd`, with planted common factors; the derivative of x^7
+     over GF(7); and the text, signs and parentheses included.
+   - agrees_test.dx compares with SymPy through vectors_test.dx, which
+     scripts/poly_vectors.py writes. It holds checksums of 400 cases
+     over ZZ (product, difference, derivative, composition,
+     evaluation, `pseudo_div_rem`, `gcd_int`, `content`,
+     `resultant_int`, `discriminant_int`), 400 over QQ (product,
+     `div_rem`, `gcd`, `ext_gcd`, `resultant`, `discriminant`), and 200
+     each over GF(2), GF(7) and GF(10^9 + 7). Coefficients run to 130
+     bits.
+
+   All pass under both backends.
 4. **Factoring and roots.** Square-free factorization, `factor_mod`,
    `factor` and `factor_q`, `rational_roots`, `real_roots` and
    `refine`. Test: SymPy's `factor_list` over drawn products of known
