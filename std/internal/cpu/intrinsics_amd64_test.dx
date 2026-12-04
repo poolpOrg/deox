@@ -97,3 +97,41 @@ fn sha1_four(group: u8, abcd: Simd[u32, 4], we: Simd[u32, 4]) -> Simd[u32, 4] {
 @test fn sha1_rounds_and_schedule() {
     if sha1() { sha1_holds() }
 }
+
+// VSHA512RNDS2: two rounds on a, b, e and f in abef's lanes 3, 2, 1
+// and 0, c, d, g and h in cdgh's, with wk's lanes 0 and 1.
+fn sha512_two(cdgh: Simd[u64, 4], abef: Simd[u64, 4], wk: Simd[u64, 2]) -> Simd[u64, 4] {
+    let mut s: [8]u64 = [abef[3], abef[2], cdgh[3], cdgh[2], abef[1], abef[0], cdgh[1], cdgh[0]]
+    for i in 0 as size..2 {
+        let ch = (s[4] & s[5]) ^ (~s[4] & s[6])
+        let maj = (s[0] & s[1]) ^ (s[0] & s[2]) ^ (s[1] & s[2])
+        let t = add64(add64(add64(s[7], big1_64(s[4])), ch), wk[i])
+        let a = add64(add64(t, big0_64(s[0])), maj)
+        s = [a, s[0], s[1], s[2], add64(s[3], t), s[4], s[5], s[6]]
+    }
+    return [s[5], s[4], s[1], s[0]]
+}
+
+@cpu("sha512") fn sha512_holds() {
+    for i in 0 as u64..16 {
+        let a = qwords(3 * i)
+        let b = qwords(3 * i + 1)
+        let wk = dwords(3 * i + 2)
+        assert(sha512rnds2(a, b, wk) == sha512_two(a, b, wk), "sha512rnds2 is two rounds")
+        let m1: Simd[u64, 4] = [
+            add64(a[0], small0_64(a[1])),
+            add64(a[1], small0_64(a[2])),
+            add64(a[2], small0_64(a[3])),
+            add64(a[3], small0_64(wk[0])),
+        ]
+        assert(sha512msg1(a, wk) == m1, "sha512msg1 is w[i] + σ0(w[i + 1])")
+        let w16 = add64(a[0], small1_64(b[2]))
+        let w17 = add64(a[1], small1_64(b[3]))
+        let m2: Simd[u64, 4] = [w16, w17, add64(a[2], small1_64(w16)), add64(a[3], small1_64(w17))]
+        assert(sha512msg2(a, b) == m2, "sha512msg2 adds σ1(w[i - 2])")
+    }
+}
+
+@test fn sha512_rounds_and_schedule() {
+    if sha512() { sha512_holds() }
+}

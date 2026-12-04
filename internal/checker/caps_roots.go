@@ -201,7 +201,8 @@ var stdRoots = map[string]map[Cap]string{
 			aeskeygenassist aesmc bcax clmul64 eor3 rax1 sha1c sha1h sha1m
 			sha1msg1 sha1msg2 sha1nexte sha1p sha1rnds4 sha1su0 sha1su1
 			sha256h sha256h2 sha256msg1 sha256msg2 sha256rnds2 sha256su0
-			sha256su1 sha512h sha512h2 sha512su0 sha512su1 xar`,
+			sha256su1 sha512h sha512h2 sha512su0 sha512su1 xar
+			sha512rnds2 sha512msg1 sha512msg2`,
 	},
 	"internal/ct": {
 		// Memcheck's marks, nothing outside TestCtValgrind's build

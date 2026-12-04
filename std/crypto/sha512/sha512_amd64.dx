@@ -1,4 +1,6 @@
-// SHA-512 on AVX2 and BMI2 (#535 step 4; docs/hwcrypto.md, step 13),
+// SHA-512 on Intel's SHA512 instructions where the CPU has them, at
+// the end of the file, and otherwise on AVX2 and BMI2 (#535 step 4;
+// docs/hwcrypto.md, step 13),
 // as OpenSSL's sha512-x86_64 has it where the CPU has no SHA512
 // instructions: the message schedule two words at a time in vector
 // registers, each word with its round constant added and stored to a
@@ -11,9 +13,14 @@
 import "ffi"
 import "internal/cpu"
 
-// blocks_fast folds the n blocks from data[at] into st with the kernel,
-// where the CPU has AVX2 and BMI2, and says whether it did.
+// blocks_fast folds the n blocks from data[at] into st with a kernel,
+// Intel's SHA512 instructions where the CPU has them and AVX2 and BMI2
+// where it has those, and says whether it did.
 fn blocks_fast(st: mut [8]u64, data: string, at: size, n: size) -> bool {
+    if cpu.sha512() {
+        blocks_ni(&st, data, at, n)
+        return true
+    }
     if cpu.avx2() && cpu.bmi2() {
         blocks_avx2(&st, data, at, n)
         return true
@@ -21,10 +28,12 @@ fn blocks_fast(st: mut [8]u64, data: string, at: size, n: size) -> bool {
     return false
 }
 
-// compress1 folds one buffered block into st, with the kernel where the
-// CPU has it: a short message is one such block.
+// compress1 folds one buffered block into st, with a kernel where the
+// CPU has one: a short message is one such block.
 fn compress1(st: mut [8]u64, m: [16]u64) {
-    if cpu.avx2() && cpu.bmi2() {
+    if cpu.sha512() {
+        compress_ni(&st, m)
+    } else if cpu.avx2() && cpu.bmi2() {
         let mut w = [8]Simd[u64, 2]{}
         for i in 0..8 as size { w[i] = pair(m, i) }
         compress_avx2(&st, w)
@@ -225,4 +234,137 @@ let k3: [48]Simd[u64, 2] = pairs48()
     st[5] = u64.wrapping_add(st[5], x5)
     st[6] = u64.wrapping_add(st[6], x6)
     st[7] = u64.wrapping_add(st[7], x7)
+}
+
+// SHA-512 on Intel's SHA512 instructions (#456 step 3; docs/hwcrypto.md,
+// step 10), as SHA-256 on SHA-NI is in std/crypto/sha256: the state in
+// two registers across the blocks, abef holding a, b, e and f in lanes
+// 3 to 0 and cdgh c, d, g and h, the schedule four words to a
+// register.
+
+// The round constants four to a vector.
+fn quads() -> [20]Simd[u64, 4] {
+    let mut q = [20]Simd[u64, 4]{}
+    for i in 0..20 as size { q[i] = [k[4 * i], k[4 * i + 1], k[4 * i + 2], k[4 * i + 3]] }
+    return q
+}
+
+let k4: [20]Simd[u64, 4] = quads()
+
+type Bytes32 = [32]u8
+
+// The n blocks from at are within data, which the callers check: each
+// four words are one load and one byte shuffle.
+@cpu("sha512") fn blocks_ni(st: mut [8]u64, data: string, at: size, n: size) {
+    let mut abef: Simd[u64, 4] = [st[5], st[4], st[1], st[0]]
+    let mut cdgh: Simd[u64, 4] = [st[7], st[6], st[3], st[2]]
+    let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at
+    for b in 0..n {
+        let mut w = [4]Simd[u64, 4]{}
+        unsafe {
+            for i in 0..4 as size {
+                let v = (*ffi.ptr_at[Bytes32](base + 128 * b + 32 * i) as [32]u8) as Simd[u8, 32]
+                w[i] = Simd[u64, 4].from_bits(v.shuffle([
+                    7,
+                    6,
+                    5,
+                    4,
+                    3,
+                    2,
+                    1,
+                    0,
+                    15,
+                    14,
+                    13,
+                    12,
+                    11,
+                    10,
+                    9,
+                    8,
+                    23,
+                    22,
+                    21,
+                    20,
+                    19,
+                    18,
+                    17,
+                    16,
+                    31,
+                    30,
+                    29,
+                    28,
+                    27,
+                    26,
+                    25,
+                    24,
+                ]))
+            }
+        }
+        let (x, y) = rounds_ni(abef, cdgh, w[0], w[1], w[2], w[3])
+        abef = x
+        cdgh = y
+    }
+    store_ni(&st, abef, cdgh)
+}
+
+@cpu("sha512") fn compress_ni(st: mut [8]u64, m: [16]u64) {
+    let abef: Simd[u64, 4] = [st[5], st[4], st[1], st[0]]
+    let cdgh: Simd[u64, 4] = [st[7], st[6], st[3], st[2]]
+    let (x, y) = rounds_ni(abef, cdgh, [m[0], m[1], m[2], m[3]], [m[4], m[5], m[6], m[7]], [
+        m[8],
+        m[9],
+        m[10],
+        m[11],
+    ], [
+        m[12],
+        m[13],
+        m[14],
+        m[15],
+    ])
+    store_ni(&st, x, y)
+}
+
+fn store_ni(st: mut [8]u64, abef: Simd[u64, 4], cdgh: Simd[u64, 4]) {
+    st[0] = abef[3]
+    st[1] = abef[2]
+    st[2] = cdgh[3]
+    st[3] = cdgh[2]
+    st[4] = abef[1]
+    st[5] = abef[0]
+    st[6] = cdgh[1]
+    st[7] = cdgh[0]
+}
+
+// The 80 rounds of one block of message words w0 to w15, four in each
+// of m0 to m3, and the state added back. Each sha512rnds2 is two rounds,
+// with the constants and words of lanes 0 and 1; the state it gives is
+// the new abef, and the old abef the new cdgh. The schedule's next four
+// words come from w[t - 16] to w[t - 13] and w[t - 12] (sha512msg1),
+// w[t - 7] to w[t - 4] across m2 and m3, and w[t - 2] and w[t - 1]
+// (sha512msg2); the last four turns make words no round reads.
+@cpu("sha512") fn rounds_ni(abef0: Simd[u64, 4], cdgh0: Simd[u64, 4], w0: Simd[u64, 4], w4: Simd[u64, 4], w8: Simd[u64, 4], w12: Simd[u64, 4]) -> (Simd[u64, 4], Simd[u64, 4]) {
+    let mut abef = abef0
+    let mut cdgh = cdgh0
+    let mut m0 = w0
+    let mut m1 = w4
+    let mut m2 = w8
+    let mut m3 = w12
+    for r in 0..20 as size {
+        let wk = Simd[u64, 4].wrapping_add(m0, k4[r])
+        let x = cpu.sha512rnds2(cdgh, abef, wk.shuffle([0, 1]))
+        cdgh = abef
+        abef = cpu.sha512rnds2(cdgh, x, wk.shuffle([2, 3]))
+        cdgh = x
+        let next = cpu.sha512msg2(Simd[u64, 4].wrapping_add(cpu.sha512msg1(m0, m1.shuffle([0, 1])), m2.shuffle_with(m3, [
+            1,
+            2,
+            3,
+            4,
+        ])), m3)
+        m0 = m1
+        m1 = m2
+        m2 = m3
+        m3 = next
+    }
+    return (Simd[u64, 4].wrapping_add(abef, abef0), Simd[u64, 4].wrapping_add(cdgh, cdgh0))
 }
