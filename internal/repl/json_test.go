@@ -137,6 +137,48 @@ func TestJSONDisplay(t *testing.T) {
 	}
 }
 
+// TestJSONSymbolic checks that an expression of std/math/sym is shown
+// with its LaTeX as text/latex, which the Jupyter kernel renders: the
+// mime_bundle path of TestJSONDisplay, with nothing of its own in the
+// REPL (docs/symbolic.md, step 4).
+func TestJSONSymbolic(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	dir := t.TempDir()
+	sink, err := os.Create(filepath.Join(dir, "sink"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	s.Start(compiler(t), sink, sink)
+	s.Capture()
+	b, _ := json.Marshal(map[string]string{"input": "import \"math/sym\"\nlet x = sym.symbol(\"x\")\nx * x + sym.sin(x)\n"})
+	var out strings.Builder
+	RunJSON(s, strings.NewReader(string(b)+"\n"), &out, nil)
+	var got []map[string]any
+	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err != nil {
+			t.Fatalf("a reply that is not JSON: %s", l)
+		}
+		got = append(got, m)
+	}
+	want := []map[string]any{
+		{"shown": "x: sym.Expr = x", "data": map[string]any{"text/latex": "$$x$$"}},
+		{"shown": "sym.Expr = x**2 + sin(x)", "data": map[string]any{"text/latex": "$$x^{2} + \\sin{\\left(x \\right)}$$"}},
+		{"done": true, "input": 3.0},
+		{"done": true, "quit": true},
+	}
+	if len(got) < 1 || !reflect.DeepEqual(got[1:], want) {
+		var b strings.Builder
+		for _, m := range got {
+			j, _ := json.Marshal(m)
+			b.WriteString(string(j) + "\n")
+		}
+		t.Errorf("replies\n%s", b.String())
+	}
+}
+
 // TestInterruptPhases checks what Interrupt does where an input is: an
 // input still being built is marked, and is then not run; between
 // inputs nothing happens.

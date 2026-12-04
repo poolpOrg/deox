@@ -115,6 +115,16 @@ fn str_mul(e: Expr) -> string {
 /// \sin{\left(x \right)}, e^{x}, \pi, i.
 pub fn (e: Expr) latex() -> string { return tex(e) }
 
+/// What a notebook shows the expression as: its LaTeX between $$, as
+/// text/latex, which Jupyter renders with MathJax. The REPL and the
+/// Jupyter kernel call it for a shown value, as they call a chart's
+/// (docs/plotting.md, step 4), and show its text beside it.
+pub fn (e: Expr) mime_bundle() -> Map[string, string] {
+    let mut m = Map[string, string]()
+    m.insert("text/latex", "$$" + tex(e) + "$$")
+    return m
+}
+
 fn tex(e: Expr) -> string { return tex_exp(e, "") }
 
 fn tex_paren(e: Expr, level: int) -> string {

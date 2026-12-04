@@ -1,0 +1,15 @@
+// A constant argument outside its parameter's type.
+struct Mod[M: u64] {
+    v: u64
+}
+
+struct Small[N: u8] {
+    v: u64
+}
+
+fn main() {
+    let a = Mod[18446744073709551616]{ v: 1 } // ERROR "M is a constant parameter of type u64, which does not hold 18446744073709551616; use u128, which holds it"
+    let b = Small[256]{ v: 1 } // ERROR "N is a constant parameter of type u8, which does not hold 256; use u16, which holds it"
+    let c = Small[255]{ v: 1 }
+    print(f"{a.v} {b.v} {c.v}")
+}

@@ -13,6 +13,58 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-30, crypto: ML-DSA and ML-KEM: four Keccaks and a cheaper SampleInBall
+
+#535 step 6 (docs/hwcrypto.md, step 14). Before (curve25519-inline at
+4a173c1b) and after were timed in the same run, best of 5 at 300 ms
+each, AMD Ryzen AI Max+ 395, Linux 7.2, gcc 16.2, OpenSSL 3.6.5; the
+load average was 11.9 at the start and 7.4 at the end, from other work
+on the machine:
+
+| operation | OpenSSL (µs) | C before | C after | LLVM before | LLVM after | C after / OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| ML-DSA-65 key generation | 114.4 | 165.3 | 117.3 | 129.1 | 109.0 | 1.0× |
+| ML-DSA-65 sign | 556.5 | 1,488.1 | 654.0 | 1,140.3 | 673.4 | 1.2× |
+| ML-DSA-65 verify | 106.1 | 128.5 | 85.6 | 97.5 | 80.2 | 0.8× |
+| ML-KEM-768 key generation | 27.9 | 41.3 | 29.5 | 32.3 | 23.8 | 1.1× |
+| ML-KEM-768 encapsulation | 17.9 | 25.2 | 20.6 | 22.8 | 18.1 | 1.2× |
+| ML-KEM-768 decapsulation | 27.9 | 37.4 | 31.1 | 32.9 | 28.3 | 1.1× |
+
+`bench/crypto/run.py --runs 5 --ms 300` then agreed on all 45 outputs
+and gave the same figures within the noise of that load (ML-DSA-65
+signing 554.6, 696.4 and 636.1 µs for OpenSSL, C and LLVM).
+
+What each change is, and why:
+
+- **SampleInBall by the places of the signs.** Signing's SampleInBall
+  is constant time in c̃, which is secret until the signature is kept:
+  for each of the 264 bytes of its two blocks it read c_j by masks over
+  the 256 coefficients and wrote all 256 under masks, half of signing's
+  time (27% in it and 22% in an uninlined `subtle.choose_secret` under
+  gcc). It now keeps where the t-th sign stands: a byte that is taken
+  moves the sign at j, if any, to i and puts the new one at j, 64 places
+  under masks, and c is written from the places once. It is 11% of
+  signing now. `challenges_agree` holds it to verification's
+  SampleInBall over 600 challenges.
+- **sha3's rounds a loop.** A loop of 24 literal turns is unrolled in
+  full (DX_UNROLL_FULL), and gcc made of `keccak_portable` 6,716
+  instructions with 1,939 stack accesses, where clang kept the loop in
+  373. With a bound that is not a literal it is a loop under gcc too, of
+  421: ML-DSA key generation 172 to 145 µs, signing 1,014 to 842.
+- **Four Keccaks at once.** ML-KEM's matrix and noise and ML-DSA's
+  matrix rows, bounded secrets and ExpandMask's vectors are SHAKE
+  streams of one seed and an index; crypto/internal/keccak4 runs four,
+  a lane each of `Simd[Secret[u64], 4]`, on AVX2. Four permutations
+  take 320 ns, where four one-block SHAKE calls take 1.4 µs; ML-DSA
+  signing remakes its rows of Â in each attempt, some 150 permutations,
+  and went 842 to 695 µs, key generation 145 to 119.
+- **CBD by words.** ML-KEM's centred binomial sampling summed its bits
+  one at a time, 15% of encapsulation; it sums a word's bits in pairs
+  or threes by masks, as the reference implementation does.
+
+What is left: ML-DSA signing's inverse NTT (27% of it) and ML-KEM's
+NTTs and products, on AVX2 and NEON, the rest of this step.
+
 ## 2026-11-30, crypto: Curve25519's field operations inlined
 
 #535 step 5: X25519 and Ed25519 with curve25519's field operations

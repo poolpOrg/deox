@@ -1,0 +1,160 @@
+// Differentiation and substitution, each building its result as
+// SymPy 1.14 does, so the canonical form, which depends on the order
+// sums and products are formed in, is SymPy's.
+
+import "math/rational"
+
+// ---------------------------------------------------------------------
+// diff
+
+fn mul2(a: Expr, b: Expr) -> Expr { return make_mul(pair(a, b)[..]) }
+
+fn add2(a: Expr, b: Expr) -> Expr { return make_add(pair(a, b)[..]) }
+
+fn inv(a: Expr) -> Expr { return make_pow(a, numi(-1)) }
+
+/// The derivative of f at its argument a, f(a) being e: SymPy's fdiff,
+/// formed as it forms it.
+fn fdiff(f: Func, a: Expr, e: Expr) -> Expr {
+    let sq = make_pow(a, numi(2))
+    return match f {
+        Exp   => e.copy()
+        Log   => inv(a)
+        Sin   => make_fn(Cos, a)
+        Cos   => neg(make_fn(Sin, a))
+        Tan   => add2(numi(1), make_pow(e, numi(2)))
+        Asin  => inv(sqrt(add2(numi(1), neg(sq))))
+        Acos  => mul2(numi(-1), inv(sqrt(add2(numi(1), neg(sq)))))
+        Atan  => inv(add2(numi(1), sq))
+        Sinh  => make_fn(Cosh, a)
+        Cosh  => make_fn(Sinh, a)
+        Tanh  => add2(numi(1), neg(make_pow(make_fn(Tanh, a), numi(2))))
+        Asinh => inv(sqrt(add2(sq, numi(1))))
+        Acosh => inv(mul2(sqrt(add2(a, numi(-1))), sqrt(add2(a, numi(1)))))
+        Atanh => inv(add2(numi(1), neg(sq)))
+    }
+}
+
+/// The derivative of e by the symbol named s, SymPy's diff(e, s):
+/// Derivative evaluated by _eval_derivative_n_times once, which for a
+/// product is the product rule with each term one product, and for
+/// anything else the node's own rule.
+fn d(e: Expr, s: string) -> Expr {
+    match e.node {
+        Num(_) | Const(_) => return numi(0)
+        Sym(n)            => return if n == s { numi(1) } else { numi(0) }
+        Add(ts)           => {
+            let mut v = List[Expr]()
+            for t in ts { v.push(d(t, s)) }
+            return make_add(v[..])
+        }
+        Mul(fs)           => {
+            // Each term one product of all the factors, the i-th
+            // differentiated, so a sum among them keeps its parentheses.
+            let mut terms = List[Expr]()
+            for i in 0..fs.len() {
+                let di = d(fs[i], s)
+                if is_numi(di, 0) { continue }
+                let mut v = List[Expr]()
+                for j in 0..fs.len() { v.push(if j == i { di.copy() } else { fs[j].copy() }) }
+                terms.push(make_mul(v[..]))
+            }
+            if terms.len() == 0 { return numi(0) }
+            return make_add(terms[..])
+        }
+        Pow(ps)           => {
+            // self * (dexp * log(base) + dbase * exp / base)
+            let db = d(ps[0], s)
+            let dx = d(ps[1], s)
+            let t1 = mul2(dx, make_fn(Log, ps[0]))
+            let t2 = mul2(mul2(db, ps[1]), inv(ps[0]))
+            return mul2(e, add2(t1, t2))
+        }
+        Fn(f, a)          => {
+            let da = d(a[0], s)
+            if is_numi(da, 0) { return numi(0) }
+            return mul2(fdiff(f, a[0], e), da)
+        }
+    }
+}
+
+/// The derivative of e by the symbol x, by the rules for each node and
+/// the chain rule, formed as SymPy's diff forms it. Panics when x is not
+/// a symbol.
+pub fn diff(e: Expr, x: Expr) -> Expr {
+    return match x.node {
+        Sym(n) => d(e, n)
+        _      => panic(f"sym: diff needs a symbol to differentiate by, not {x}")
+    }
+}
+
+/// The n-th derivative of e by the symbol x, as n first derivatives:
+/// SymPy's e.diff(x).diff(x)..., the same function as SymPy's
+/// diff(e, x, n), which also applies factor_terms to it. Panics when x
+/// is not a symbol.
+pub fn diff_n(e: Expr, x: Expr, n: u32) -> Expr {
+    let mut r = e.copy()
+    for _ in 0..n { r = diff(r, x) }
+    return r
+}
+
+// ---------------------------------------------------------------------
+// subs
+
+/// e with every symbol named in m replaced at once by its expression,
+/// each node with a replaced part formed again: structural, as SymPy's
+/// xreplace, on symbols only.
+pub fn subs(e: Expr, m: Map[string, Expr]) -> Expr {
+    match e.node {
+        Sym(n)            => {
+            return match m.get(n) {
+                Some(v) => v.copy()
+                None    => e.copy()
+            }
+        }
+        Num(_) | Const(_) => return e.copy()
+        _                 => { }
+    }
+    let ps = parts(e)
+    let mut v = List[Expr]()
+    let mut changed = false
+    for p in ps {
+        let r = subs(p, m)
+        if r != p { changed = true }
+        v.push(r)
+    }
+    if !changed { return e.copy() }
+    return match e.node {
+        Add(_)   => make_add(v[..])
+        Mul(_)   => make_mul(v[..])
+        Pow(_)   => make_pow(v[0], v[1])
+        Fn(f, _) => make_fn(f, v[0])
+        _        => e.copy()
+    }
+}
+
+/// e with the symbol x replaced by v.
+pub fn subs1(e: Expr, x: Expr, v: Expr) -> Expr {
+    let name = match x.node {
+        Sym(n) => n.copy()
+        _      => panic(f"sym: subs replaces a symbol, not {x}")
+    }
+    let mut m = Map[string, Expr]()
+    m[name] = v.copy()
+    return subs(e, m)
+}
+
+/// Whether e holds the symbol x.
+pub fn (e: Expr) has(x: Expr) -> bool {
+    if e == x { return true }
+    for p in parts(e) {
+        if p.has(x) { return true }
+    }
+    return false
+}
+
+/// The rational value of an expression of numbers that is rational:
+/// None for one with a symbol, a function or an irrational power. The
+/// canonical form evaluates every rational expression, so that is a
+/// number node.
+pub fn eval_exact(e: Expr) -> Option[rational.Rational] { return num_of(e) }
