@@ -395,3 +395,15 @@ pub fn (p: MPoly) format_in(names: []string) -> string {
     }
     return out
 }
+
+/// The partial derivative by variable v.
+pub fn (p: MPoly) derivative(v: size) -> MPoly {
+    let mut ts = List[Term]()
+    for t in p.ts {
+        if t.e[v] == 0 { continue }
+        let mut e = t.e.copy()
+        e[v] -= 1
+        ts.push(Term{ e: e, c: t.c * rational.from_int(t.e[v] as int) })
+    }
+    return from_terms(p.n, ts)
+}

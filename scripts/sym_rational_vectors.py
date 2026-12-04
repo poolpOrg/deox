@@ -7,7 +7,20 @@ mul and multinomial hints, which is std/math/sym's expand: exp(a + b),
     python3 -m venv v && v/bin/pip install sympy==1.14.0
     v/bin/python scripts/sym_rational_vectors.py > std/math/sym/rational_vectors_test.dx
 
-Each case is the input and SymPy's str of its expansion, by a tab.
+Each case of rational_cases is the input and SymPy's str of its
+expansion, by a tab.
+
+Each case of ratfunc_cases is, by tabs: the input; its value at
+x = 3/10 + 7/10*I, y = -11/10 + 2/5*I, z = 3/5 - 13/10*I as its real and
+imaginary parts, to 20 digits; and SymPy's str of its cancel, together,
+factor and collect by x. sym's are its own normal forms, so the test
+holds them to the input's value, and SymPy's texts serve for the
+promise that cancel(expand(a - b)) is zero for the two and for the share
+of texts that agree.
+
+Each case of factor1_cases is a rational function in x alone with
+rational coefficients and SymPy's str of its factor, which sym's
+matches exactly.
 """
 
 import random
@@ -20,10 +33,77 @@ import sym_vectors as g
 SYMPY = '1.14.0'
 COUNT = 2000
 SEED = 4695
+RAT_COUNT = 800
+FACTOR1_COUNT = 300
+
+X, Y, Z = sympy.symbols('x y z')
+I = sympy.I
+POINT = {X: sympy.Rational(3, 10) + sympy.Rational(7, 10) * I,
+         Y: sympy.Rational(-11, 10) + sympy.Rational(2, 5) * I,
+         Z: sympy.Rational(3, 5) - sympy.Rational(13, 10) * I}
 
 
 def expand(e):
     return sympy.expand(e, power_exp=False, power_base=False, log=False)
+
+
+def value(e):
+    v = sympy.N(e.xreplace(POINT), 20)
+    if not v.is_number or v.has(sympy.zoo, sympy.nan, sympy.oo):
+        return None
+    re, im = v.as_real_imag()
+    return '%s %s' % (sympy.sstr(sympy.N(re, 20)), sympy.sstr(sympy.N(im, 20)))
+
+
+def ratfunc_cases():
+    r = random.Random(SEED + 1)
+    cases = []
+    seen = set()
+    while len(cases) < RAT_COUNT:
+        text = g.gen(r, r.randint(1, 3))
+        if text in seen:
+            continue
+        seen.add(text)
+        e = sympy.sympify(text)
+        if not g.ok(e) or e.is_number:
+            continue
+        v = value(e)
+        if v is None:
+            continue
+        outs = [sympy.cancel(e), sympy.together(e), sympy.factor(e), sympy.collect(e, X)]
+        if not all(g.ok(o) for o in outs):
+            continue
+        cases.append('\t'.join([text, v] + [str(o) for o in outs]))
+    return cases
+
+
+def small(r, deg):
+    return sum(r.randint(-6, 6) * X**k for k in range(deg)) + r.randint(1, 4) * X**deg
+
+
+def factor1_cases():
+    r = random.Random(SEED + 2)
+    cases = []
+    while len(cases) < FACTOR1_COUNT:
+        num = 1
+        for _ in range(r.randint(1, 3)):
+            num *= small(r, r.randint(1, 3)) ** r.randint(1, 2)
+        den = 1
+        if r.random() < 0.4:
+            den = small(r, r.randint(1, 2))
+        c = sympy.Rational(r.choice([-6, -2, -1, 1, 3, 5]), r.choice([1, 1, 2, 3]))
+        e = c * sympy.expand(num) / sympy.expand(den)
+        if e.is_number:
+            continue
+        cases.append('\t'.join([str(e), str(sympy.factor(e))]))
+    return cases
+
+
+def write(out, name, cases):
+    out.write('\nlet %s: [%d]string = [\n' % (name, len(cases)))
+    for c in cases:
+        out.write('    "%s",\n' % g.escape(c).replace('\t', '\\t'))
+    out.write(']\n')
 
 
 def main():
@@ -49,11 +129,13 @@ def main():
     out.write('// To regenerate, from the root of the repository, in a venv with\n')
     out.write('// sympy==%s:\n//\n' % SYMPY)
     out.write('//     python scripts/sym_rational_vectors.py > std/math/sym/rational_vectors_test.dx\n//\n')
-    out.write('// Each case: the input and its expansion, by a tab.\n\n')
-    out.write('let rational_cases: [%d]string = [\n' % len(cases))
-    for c in cases:
-        out.write('    "%s",\n' % g.escape(c).replace('\t', '\\t'))
-    out.write(']\n')
+    out.write('// rational_cases: the input and its expansion; ratfunc_cases: the\n')
+    out.write('// input, its value at a complex point, and SymPy\'s cancel, together,\n')
+    out.write('// factor and collect by x; factor1_cases: a rational function in x\n')
+    out.write('// and its factor. Fields by tabs.\n')
+    write(out, 'rational_cases', cases)
+    write(out, 'ratfunc_cases', ratfunc_cases())
+    write(out, 'factor1_cases', factor1_cases())
 
 
 if __name__ == '__main__':
