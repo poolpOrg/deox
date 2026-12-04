@@ -1368,6 +1368,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "0 4 5\n3 1 false 9 3 2 9\n6 3 true 18 6 5 216\n",
 		},
 		{
+			file:    "carry.dx",
+			wantOut: "0 0 0 1 1\n2 18282773015276577824 1 1 0\n4294967295 1 4294967295 1\n3 0 1 1 4294967295 1\n18446744073709551615 1\n",
+		},
+		{
 			file:    "numericparam.dx",
 			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
 		},
@@ -2039,6 +2043,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/floatkey.dx", must: true},
 		{file: "../checker/testdata/ok/unrollnest.dx", must: true},
 		{file: "../checker/testdata/ok/constparam.dx", must: true},
+		{file: "../checker/testdata/ok/carry.dx", must: true},
 		{file: "../checker/testdata/ok/numericparam.dx", must: true},
 		{file: "../checker/testdata/ok/matchtypeparam.dx", must: true},
 		{file: "../checker/testdata/ok/tensorkernels.dx", must: true},

@@ -147,6 +147,7 @@ idea:
 | `avx512` | AVX-512 F, BW and VL (`CPUID.7.0:EBX[16, 30, 31]`), with the zmm state saved (`XCR0[7:5]`) | none |
 | `avx2` | AVX2 (`CPUID.7.0:EBX[5]`), with the ymm state saved (`XCR0[2:1]`) | none |
 | `bmi2` | BMI2 (`CPUID.7.0:EBX[8]`): `rorx`, `shlx`, `mulx` | none |
+| `adx` | ADX (`CPUID.7.0:EBX[19]`): `adcx`, `adox`, two carry chains | none |
 
 A name also implies what its kernels need beside it: on amd64, `aes`,
 `sha1` and `sha2` imply SSSE3 and SSE4.1 (`pshufb`, `palignr`,

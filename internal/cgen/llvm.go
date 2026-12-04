@@ -3792,6 +3792,35 @@ func (l *llGen) smulo128(a, b string) (r, ov string) {
 	return r, ov
 }
 
+// carryOp is T.add_carry(a, b, c) and T.sub_borrow(a, b, c): two
+// llvm.uadd.with.overflow (or usub) calls, whose overflow bits, or'd,
+// are the carry out, the pattern LLVM selects ADC and SBB for.
+func (l *llGen) carryOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
+	t := l.g.subst(ci.ConvType)
+	ty := l.scalar(t)
+	a := l.coerce(l.expr(ci.Args[0], t), t)
+	b := l.coerce(l.expr(ci.Args[1], t), t)
+	c := l.coerce(l.expr(ci.Args[2], t), t)
+	op := "add"
+	if ci.Conv == "sub_borrow" {
+		op = "sub"
+	}
+	c1 := l.tmp()
+	l.emit("%s = and %s %s, 1", c1, ty, c.v)
+	s, o1 := l.overflowOp("u", op, ty, a.v, b.v)
+	r, o2 := l.overflowOp("u", op, ty, s, c1)
+	o := l.tmp()
+	l.emit("%s = or i1 %s, %s", o, o1, o2)
+	out := l.tmp()
+	l.emit("%s = zext i1 %s to %s", out, o, ty)
+	pt := l.g.subst(l.g.typeOf(x))
+	lo := l.layoutOf(pt)
+	p := l.allocaFor(pt, "carry")
+	l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.fields[0].off))
+	l.emit("store %s %s, ptr %s", ty, out, l.gep(p, lo.fields[1].off))
+	return llVal{t: pt, v: p, tmp: l.newTemp(pt, p)}
+}
+
 // intOp is the arithmetic that does not trap: wrapping, saturating
 // and checked addition, subtraction and multiplication.
 func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
@@ -4087,6 +4116,8 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		return l.convert(v, t, ci.Conv, x.At)
 	case checker.CallIntOp:
 		return l.intOp(x, ci)
+	case checker.CallCarry:
+		return l.carryOp(x, ci)
 	case checker.CallEnumOp:
 		return l.enumOp(x, ci)
 	case checker.CallBitsOp:

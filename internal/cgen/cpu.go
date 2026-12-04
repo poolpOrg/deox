@@ -28,7 +28,7 @@ import (
 var cpuTargets = map[string]map[string]string{
 	"amd64": {"aes": "aes,ssse3,sse4.1", "clmul": "pclmul", "sha1": "sha,ssse3,sse4.1", "sha2": "sha,ssse3,sse4.1", "sha512": "avx",
 		"vaes": "vaes,avx2", "vclmul": "vpclmulqdq,avx2", "avx512": "avx512f,avx512bw,avx512vl", "avx2": "avx2",
-		"bmi2": "bmi2"},
+		"bmi2": "bmi2", "adx": "adx"},
 	"arm64": {"aes": "+aes", "clmul": "+aes", "sha1": "+sha2", "sha2": "+sha2", "sha512": "+sha3", "sha3": "+sha3"},
 }
 
