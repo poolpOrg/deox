@@ -174,7 +174,7 @@ package edits only that file and leaves the lists alone: two that each
 added one used to change neighbouring rows and conflict. After a push
 to main, .github/workflows/lists.yml writes the lists again and, when
 they changed, opens or updates one pull request from the branch
-lists/refresh, which merges itself once its checks pass.
+lists/refresh, which is merged like any other once its checks pass.
 `go test ./internal/lists` fails on main when a list is not what the
 files say, and names the command; on a pull request it skips.
 `go run ./internal/lists` still writes them on a desk, to see them.
