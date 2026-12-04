@@ -1,0 +1,397 @@
+// MPoly: sparse polynomials in several variables over the rationals,
+// for std/math/sym's rational functions (docs/symbolic.md), whose
+// number of variables is known only when the program runs. A term is
+// an exponent vector and a coefficient; the terms are kept in graded
+// reverse lexicographic order, the highest first, none with a zero
+// coefficient, so each polynomial has one representation and `==`
+// compares them.
+
+import "math/bigint"
+import "math/rational"
+import "strings"
+
+/// A term: the exponent of each variable, and the coefficient.
+struct Term {
+    e: List[u32]
+    c: rational.Rational
+}
+
+/// A polynomial in n variables with rational coefficients.
+pub struct MPoly {
+    n: size
+    ts: List[Term]
+}
+
+fn degree_of(e: []u32) -> u64 {
+    let mut d: u64 = 0
+    for x in e { d += x as u64 }
+    return d
+}
+
+/// Whether exponents a come before b, the highest first in graded
+/// reverse lexicographic order: by total degree, then the one whose last
+/// differing exponent is smaller.
+fn before(a: []u32, b: []u32) -> bool {
+    let da = degree_of(a)
+    let db = degree_of(b)
+    if da != db { return da > db }
+    let mut i = a.len()
+    while i > 0 {
+        i -= 1
+        if a[i] != b[i] { return a[i] < b[i] }
+    }
+    return false
+}
+
+fn same(a: []u32, b: []u32) -> bool {
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    return true
+}
+
+/// The polynomial of these terms, in any order, like terms added and
+/// zeros dropped.
+fn from_terms(n: size, ts: own List[Term]) -> MPoly {
+    let mut v = ts
+    v.sort(fn(a, b) { return before(a.e[..], b.e[..]) })
+    let mut out = List[Term]()
+    for t in v {
+        if out.len() > 0 && same(out[out.len() - 1].e[..], t.e[..]) {
+            let k = out.len() - 1
+            let s = out[k].c + t.c
+            out[k].c = s
+        } else {
+            out.push(t.copy())
+        }
+    }
+    let mut nz = List[Term]()
+    for t in out {
+        if !t.c.is_zero() { nz.push(t.copy()) }
+    }
+    return MPoly{ n: n, ts: nz }
+}
+
+fn zeros(n: size) -> List[u32] { return List[u32].filled(n, 0) }
+
+/// The zero polynomial in n variables.
+pub fn mzero(n: size) -> MPoly { return MPoly{ n: n, ts: List[Term]() } }
+
+/// The constant c in n variables.
+pub fn mconst(n: size, c: rational.Rational) -> MPoly {
+    let mut ts = List[Term]()
+    ts.push(Term{ e: zeros(n), c: c.copy() })
+    return from_terms(n, ts)
+}
+
+/// The variable i of n.
+pub fn mvar(n: size, i: size) -> MPoly {
+    let mut e = zeros(n)
+    e[i] = 1
+    let mut ts = List[Term]()
+    ts.push(Term{ e: e, c: rational.one() })
+    return MPoly{ n: n, ts: ts }
+}
+
+/// The monomial c x^e.
+pub fn mterm(c: rational.Rational, e: []u32) -> MPoly {
+    let mut v = List[u32]()
+    for x in e { v.push(x) }
+    let mut ts = List[Term]()
+    ts.push(Term{ e: v, c: c.copy() })
+    return from_terms(e.len(), ts)
+}
+
+/// The number of variables.
+pub fn (p: MPoly) nvars() -> size { return p.n }
+
+/// Whether p is zero.
+pub fn (p: MPoly) is_zero() -> bool { return p.ts.len() == 0 }
+
+/// The number of terms.
+pub fn (p: MPoly) len() -> size { return p.ts.len() }
+
+/// Term i, the highest first: its exponents and coefficient.
+pub fn (p: MPoly) term(i: size) -> (List[u32], rational.Rational) { return (p.ts[i].e.copy(), p.ts[i].c.copy()) }
+
+/// The constant term.
+pub fn (p: MPoly) constant() -> rational.Rational {
+    if p.ts.len() > 0 && degree_of(p.ts[p.ts.len() - 1].e[..]) == 0 { return p.ts[p.ts.len() - 1].c.copy() }
+    return rational.zero()
+}
+
+/// The leading coefficient, in graded reverse lexicographic order; zero
+/// for zero.
+pub fn (p: MPoly) lead() -> rational.Rational {
+    if p.ts.len() == 0 { return rational.zero() }
+    return p.ts[0].c.copy()
+}
+
+/// The degree in variable i, -1 for zero.
+pub fn (p: MPoly) degree(i: size) -> int {
+    let mut d = -1
+    for t in p.ts {
+        if (t.e[i] as int) > d { d = t.e[i] as int }
+    }
+    return d
+}
+
+fn check(a: MPoly, b: MPoly) {
+    if a.n != b.n { panic(f"poly: polynomials in {a.n} and {b.n} variables") }
+}
+
+/// p + q.
+pub fn (p: MPoly) add(q: MPoly) -> MPoly {
+    check(p, q)
+    let mut ts = p.ts.copy()
+    for t in q.ts { ts.push(t.copy()) }
+    return from_terms(p.n, ts)
+}
+
+/// -p.
+pub fn (p: MPoly) neg() -> MPoly {
+    let mut ts = List[Term]()
+    for t in p.ts { ts.push(Term{ e: t.e.copy(), c: -t.c.copy() }) }
+    return MPoly{ n: p.n, ts: ts }
+}
+
+/// p - q.
+pub fn (p: MPoly) sub(q: MPoly) -> MPoly { return p.add(q.neg()) }
+
+/// p times the rational k.
+pub fn (p: MPoly) scale(k: rational.Rational) -> MPoly {
+    if k.is_zero() { return mzero(p.n) }
+    let mut ts = List[Term]()
+    for t in p.ts { ts.push(Term{ e: t.e.copy(), c: t.c * k }) }
+    return MPoly{ n: p.n, ts: ts }
+}
+
+/// p q.
+pub fn (p: MPoly) mul(q: MPoly) -> MPoly {
+    check(p, q)
+    let mut ts = List[Term]()
+    for a in p.ts {
+        for b in q.ts {
+            let mut e = zeros(p.n)
+            for i in 0..p.n { e[i] = a.e[i] + b.e[i] }
+            ts.push(Term{ e: e, c: a.c * b.c })
+        }
+    }
+    return from_terms(p.n, ts)
+}
+
+/// p to the n, `p ** n`.
+pub fn (p: MPoly) pow(k: u64) -> MPoly {
+    let mut r = mconst(p.n, rational.one())
+    let mut b = p.copy()
+    let mut e = k
+    while e > 0 {
+        if e & 1 == 1 { r = r.mul(b) }
+        e = e >> 1
+        if e > 0 { b = b.mul(b) }
+    }
+    return r
+}
+
+/// (q, r) with p = q d + r, by repeated division by d's leading term;
+/// r has no term its leading monomial divides. d is not zero.
+pub fn (p: MPoly) div_rem(d: MPoly) -> (MPoly, MPoly) {
+    check(p, d)
+    if d.is_zero() { panic("poly: division by the zero polynomial") }
+    let mut q = List[Term]()
+    let mut r = List[Term]()
+    let mut rest = p.copy()
+    let le = d.ts[0].e.copy()
+    let lc = d.ts[0].c.copy()
+    while !rest.is_zero() {
+        let t = rest.ts[0].copy()
+        let mut divides = true
+        for i in 0..p.n {
+            if t.e[i] < le[i] { divides = false }
+        }
+        if !divides {
+            r.push(t.copy())
+            let mut tail = List[Term]()
+            for i in 1..rest.ts.len() { tail.push(rest.ts[i].copy()) }
+            rest = MPoly{ n: p.n, ts: tail }
+            continue
+        }
+        let mut e = zeros(p.n)
+        for i in 0..p.n { e[i] = t.e[i] - le[i] }
+        let c = t.c / lc
+        let m = mterm(c, e[..])
+        q.push(Term{ e: e, c: c.copy() })
+        rest = rest.sub(m.mul(d))
+    }
+    return (from_terms(p.n, q), from_terms(p.n, r))
+}
+
+/// p / d when d divides p exactly, else None.
+pub fn (p: MPoly) divide(d: MPoly) -> Option[MPoly] {
+    let (q, r) = p.div_rem(d)
+    if !r.is_zero() { return None }
+    return Some(q)
+}
+
+// ---------------------------------------------------------------------
+// The greatest common divisor
+
+/// The coefficients of p as a polynomial in variable v: the i-th that of
+/// v^i, a polynomial in the same variables without v.
+fn in_var(p: MPoly, v: size) -> List[MPoly] {
+    let d = p.degree(v)
+    let mut cs = List[List[Term]]()
+    for _ in 0..(d + 1) { cs.push(List[Term]()) }
+    for t in p.ts {
+        let mut e = t.e.copy()
+        let k = e[v] as size
+        e[v] = 0
+        cs[k].push(Term{ e: e, c: t.c.copy() })
+    }
+    let mut out = List[MPoly]()
+    for c in cs { out.push(from_terms(p.n, c.copy())) }
+    return out
+}
+
+fn from_var(cs: []MPoly, v: size, n: size) -> MPoly {
+    let mut ts = List[Term]()
+    for k in 0..cs.len() {
+        for t in cs[k].ts {
+            let mut e = t.e.copy()
+            e[v] = k as u32
+            ts.push(Term{ e: e, c: t.c.copy() })
+        }
+    }
+    return from_terms(n, ts)
+}
+
+/// The gcd of the numerators over the lcm of the denominators of p's
+/// coefficients, signed as p's leading coefficient: p is its content
+/// times a polynomial with coprime integer coefficients and a positive
+/// leading one.
+pub fn (p: MPoly) content() -> rational.Rational {
+    if p.is_zero() { return rational.one() }
+    let mut g = bigint.zero()
+    let mut l = bigint.one()
+    for t in p.ts {
+        g = g.gcd(t.c.num().copy())
+        let d = t.c.den().copy()
+        l = l.mul(d.copy()).div_trunc(l.gcd(d))
+    }
+    let c = rational.from_ratio(g, l) or panic("unreachable")
+    return if p.lead().sign() < 0 { -c } else { c }
+}
+
+/// p over its content: coprime integer coefficients, the leading one
+/// positive.
+pub fn (p: MPoly) primitive() -> MPoly {
+    if p.is_zero() { return p.copy() }
+    return p.scale(rational.one() / p.content())
+}
+
+fn uses(p: MPoly, v: size) -> bool { return p.degree(v) > 0 }
+
+/// The gcd of polynomials in the variables after v, as a polynomial in
+/// all of them: primitive, or zero when both are.
+fn gcd_from(a: MPoly, b: MPoly, v: size) -> MPoly {
+    if a.is_zero() { return b.primitive() }
+    if b.is_zero() { return a.primitive() }
+    // The first variable from v on that either uses.
+    let mut m = v
+    while m < a.n && !uses(a, m) && !uses(b, m) { m += 1 }
+    if m == a.n { return mconst(a.n, rational.one()) }
+    // Contents in the variables after m, then the primitive parts'
+    // remainder sequence in m.
+    let ca = content_in(a, m)
+    let cb = content_in(b, m)
+    let c = gcd_from(ca, cb, m + 1)
+    let mut f = (a.divide(ca) or panic("unreachable")).primitive()
+    let mut g = (b.divide(cb) or panic("unreachable")).primitive()
+    if f.degree(m) < g.degree(m) {
+        let t = f
+        f = g
+        g = t
+    }
+    while g.degree(m) > 0 {
+        let r = prem(f, g, m)
+        f = g
+        if r.is_zero() {
+            g = mzero(a.n)
+            break
+        }
+        g = (r.divide(content_in(r, m)) or panic("unreachable")).primitive()
+    }
+    let h = if g.is_zero() { f } else { mconst(a.n, rational.one()) }
+    return c.mul(h).primitive()
+}
+
+/// The gcd, over the variables after v, of p's coefficients as a
+/// polynomial in v.
+fn content_in(p: MPoly, v: size) -> MPoly {
+    let cs = in_var(p, v)
+    let mut g = mzero(p.n)
+    for c in cs {
+        if c.is_zero() { continue }
+        g = gcd_from(g, c, v + 1)
+        if g.len() == 1 && degree_of(g.ts[0].e[..]) == 0 { break }
+    }
+    return g
+}
+
+/// The pseudo-remainder of f by g in variable v: lc(g)^(df - dg + 1) f
+/// mod g.
+fn prem(f: MPoly, g: MPoly, v: size) -> MPoly {
+    let dg = g.degree(v)
+    let gs = in_var(g, v)
+    let lc = gs[dg as size].copy()
+    let mut r = f.copy()
+    let mut k = f.degree(v) - dg + 1
+    while !r.is_zero() && r.degree(v) >= dg {
+        let rs = in_var(r, v)
+        let dr = r.degree(v)
+        let lr = rs[dr as size].copy()
+        let mut e = zeros(f.n)
+        e[v] = (dr - dg) as u32
+        let shift = mterm(rational.one(), e[..])
+        r = r.mul(lc).sub(lr.mul(shift).mul(g))
+        k -= 1
+    }
+    while k > 0 {
+        r = r.mul(lc)
+        k -= 1
+    }
+    return r
+}
+
+/// The greatest common divisor, primitive: coprime integer coefficients
+/// and a positive leading one, by recursion on the variables with
+/// contents and primitive remainder sequences. gcd(0, 0) is 0.
+pub fn mgcd(a: MPoly, b: MPoly) -> MPoly {
+    check(a, b)
+    if a.is_zero() && b.is_zero() { return mzero(a.n) }
+    return gcd_from(a, b, 0)
+}
+
+/// The polynomial in variables named by names, the highest term first:
+/// 3*x**2*y - x + 1/2.
+pub fn (p: MPoly) format_in(names: []string) -> string {
+    if p.is_zero() { return "0" }
+    let mut out = ""
+    for i in 0..p.ts.len() {
+        let t = p.ts[i].copy()
+        let mut parts = List[string]()
+        let c = t.c.abs()
+        let mono = degree_of(t.e[..]) > 0
+        if c != rational.one() || !mono { parts.push(f"{c}") }
+        for j in 0..p.n {
+            if t.e[j] == 1 { parts.push(names[j].copy()) } else if t.e[j] > 1 { parts.push(f"{names[j]}**{t.e[j]}") }
+        }
+        let body = strings.join(parts, "*")
+        if i == 0 {
+            out = if t.c.sign() < 0 { "-" + body } else { body }
+        } else {
+            out = out + (if t.c.sign() < 0 { " - " } else { " + " }) + body
+        }
+    }
+    return out
+}
