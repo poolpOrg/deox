@@ -1,0 +1,174 @@
+// The comparison with SymPy: vectors_test.dx holds a checksum for each
+// block of the cases this file draws again, as scripts/poly_vectors.py
+// draws them, over polynomials with integer, rational and residue
+// coefficients.
+
+import "math/bigint"
+import "math/ntheory"
+import "math/rational"
+import "strings"
+
+struct Xor {
+    s: u64
+}
+
+fn (r: mut Xor) next() -> u64 {
+    let mut s = r.s
+    s = s ^ (s << 13)
+    s = s ^ (s >> 7)
+    s = s ^ (s << 17)
+    r.s = s
+    return s
+}
+
+fn (r: mut Xor) below(n: u64) -> u64 { return r.next() % n }
+
+/// A signed integer of up to bits bits, zero one time in four.
+fn (r: mut Xor) int(bits: size) -> bigint.Int {
+    if r.below(4) == 0 { return bigint.zero() }
+    let mut x = bigint.zero()
+    for _ in 0..(bits + 63) / 64 { x = x.shl(64).add(bigint.from_u64(r.next())) }
+    x = x.bit_and(bigint.one().shl(bits).sub(bigint.one()))
+    return if r.next() & 1 == 1 { x.neg() } else { x }
+}
+
+let coeff_bits: [8]size = [1, 2, 4, 8, 32, 64, 70, 130]
+
+fn zz_coeff(r: mut Xor) -> bigint.Int {
+    return r.int(coeff_bits[r.below(8) as size])
+}
+
+fn qq_coeff(r: mut Xor) -> rational.Rational {
+    let num = r.int(coeff_bits[r.below(4) as size])
+    let den = bigint.from_u64(1 + r.below(12))
+    return rational.from_ratio(num, den) or panic("a zero denominator")
+}
+
+fn zz_poly(r: mut Xor, maxdeg: u64) -> Poly[bigint.Int] {
+    let n = r.below(maxdeg + 2)
+    let mut v = List[bigint.Int]()
+    for _ in 0..n { v.push(zz_coeff(&r)) }
+    return from_list(v)
+}
+
+fn qq_poly(r: mut Xor, maxdeg: u64) -> Poly[rational.Rational] {
+    let n = r.below(maxdeg + 2)
+    let mut v = List[rational.Rational]()
+    for _ in 0..n { v.push(qq_coeff(&r)) }
+    return from_list(v)
+}
+
+fn gf_poly[M: u64](r: mut Xor, maxdeg: u64) -> Poly[ntheory.Mod[M]] {
+    let n = r.below(maxdeg + 2)
+    let mut v = List[ntheory.Mod[M]]()
+    for _ in 0..n { v.push(ntheory.of[M](r.next() % M)) }
+    return from_list(v)
+}
+
+fn join(parts: List[string]) -> string { return strings.join(parts, " | ") }
+
+fn zz_case(r: mut Xor) -> string {
+    let a = zz_poly(&r, 8)
+    let b = zz_poly(&r, 6)
+    let v = r.int(16)
+    let mut p = List[string]()
+    p.push(f"{a}")
+    p.push(f"{b}")
+    p.push(f"{a * b}")
+    p.push(f"{a - b}")
+    p.push(f"{a.derivative()}")
+    p.push(f"{a.compose(b)}")
+    p.push(f"{a.eval(v)}")
+    if !b.is_zero() {
+        let (q, rem) = pseudo_div_rem(a, b)
+        p.push(f"{q}")
+        p.push(f"{rem}")
+    }
+    p.push(f"{gcd_int(a, b)}")
+    p.push(f"{content(a)}")
+    p.push(f"{resultant_int(a, b)}")
+    p.push(f"{discriminant_int(a)}")
+    return join(p)
+}
+
+fn qq_case(r: mut Xor) -> string {
+    let a = qq_poly(&r, 7)
+    let b = qq_poly(&r, 5)
+    let mut p = List[string]()
+    p.push(f"{a}")
+    p.push(f"{b}")
+    p.push(f"{a * b}")
+    if !b.is_zero() {
+        let (q, rem) = div_rem(a, b)
+        p.push(f"{q}")
+        p.push(f"{rem}")
+    }
+    let (h, s, t) = ext_gcd(a, b)
+    p.push(f"{gcd(a, b)}")
+    p.push(f"{h}")
+    p.push(f"{s}")
+    p.push(f"{t}")
+    p.push(f"{resultant(a, b)}")
+    p.push(f"{discriminant(a)}")
+    return join(p)
+}
+
+fn gf_case[M: u64](r: mut Xor) -> string {
+    let a = gf_poly[M](&r, 8)
+    let b = gf_poly[M](&r, 6)
+    let mut p = List[string]()
+    p.push(f"{a * b}")
+    p.push(f"{a.derivative()}")
+    if !b.is_zero() {
+        let (q, rem) = div_rem(a, b)
+        p.push(f"{q}")
+        p.push(f"{rem}")
+    }
+    p.push(f"{gcd(a, b)}")
+    p.push(f"{resultant(a, b)}")
+    return join(p)
+}
+
+fn gf2_case(r: mut Xor) -> string { return gf_case[2](&r) }
+
+fn gf7_case(r: mut Xor) -> string { return gf_case[7](&r) }
+
+fn gfbig_case(r: mut Xor) -> string { return gf_case[1000000007](&r) }
+
+fn mix(h: u64, s: string) -> u64 {
+    let mut v = h
+    for i in 0..s.len() { v = u64.wrapping_mul(v ^ s[i] as u64, 0x100000001b3) }
+    return v
+}
+
+/// Draws count cases of one kind from seed and compares the checksum of
+/// each block of 50 with SymPy's.
+fn agree(name: string, seed: u64, count: size, sums: []u64, draw: fn(mut Xor) -> string) {
+    let mut r = Xor{ s: seed }
+    let mut h: u64 = 0xcbf29ce484222325
+    let mut block: size = 0
+    let mut bad: size = 0
+    for i in 0..count {
+        h = mix(h, draw(&r) + "\n")
+        if (i + 1) % 50 == 0 || i + 1 == count {
+            if h != sums[block] {
+                print(f"{name}: cases {block * 50}..{i + 1} differ from SymPy's")
+                bad += 1
+            }
+            block += 1
+            h = 0xcbf29ce484222325
+        }
+    }
+    assert(block == sums.len(), f"{name}: every block was compared")
+    assert(bad == 0, f"{name}: {bad} blocks differ from SymPy's")
+}
+
+@test fn integers_agree_with_sympy() { agree("zz", 0x5541, zz_count, zz_sums[..], zz_case) }
+
+@test fn rationals_agree_with_sympy() { agree("qq", 0x5542, qq_count, qq_sums[..], qq_case) }
+
+@test fn gf2_agrees_with_sympy() { agree("gf2", 0x5543, gf2_count, gf2_sums[..], gf2_case) }
+
+@test fn gf7_agrees_with_sympy() { agree("gf7", 0x5544, gf7_count, gf7_sums[..], gf7_case) }
+
+@test fn gf_large_agrees_with_sympy() { agree("gfbig", 0x5545, gfbig_count, gfbig_sums[..], gfbig_case) }

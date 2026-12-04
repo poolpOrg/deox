@@ -440,6 +440,7 @@ arguments and from the type wanted:
 ```
 fn Stack[T].of(x: T) -> Stack[T]
 fn Stack[T].repeat(x: T, n: int) -> Stack[T] where T: copyable
+fn (s: Stack[T]) total() -> T where T: ring   // a method of some instances only (SPEC §11.8)
 fn Stack[T].mapped[U](from: List[U], f: fn(U) -> T) -> Stack[T]
 
 let a = Stack[int].of(7)

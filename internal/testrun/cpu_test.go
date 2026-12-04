@@ -119,7 +119,7 @@ func TestCpuWord(t *testing.T) {
 		{"none", "", ""},
 		{"-aes", want("aes"), ""},
 		{"-aes,-sha2,-sha3", want("aes", "sha2", "sha3"), ""},
-		{"-clmul,bogus,+aes", want("clmul"), `DEOX_CPU: "bogus" is not -aes, -clmul, -sha1, -sha2, -sha512, -sha3, -vaes, -vclmul, -avx512, -avx2, -bmi2 or none; it is ignored`},
+		{"-clmul,bogus,+aes", want("clmul"), `DEOX_CPU: "bogus" is not -aes, -clmul, -sha1, -sha2, -sha512, -sha3, -vaes, -vclmul, -avx512, -avx2, -bmi2, -adx or none; it is ignored`},
 	} {
 		t.Run("DEOX_CPU="+c.env, func(t *testing.T) {
 			t.Setenv("DEOX_CPU", c.env) // empty takes nothing away

@@ -1,0 +1,646 @@
+// The elementary functions and the constants, correctly rounded in
+// every mode by Ziv's strategy (docs/bigfloat.md, step 3): an interval
+// that holds the exact value is computed at w bits, and w doubled
+// until both its ends round alike. The exact cases are decided first:
+// exp(0), log(1), sin(0) and the like, and the powers x^y that are
+// dyadic. Every other value of these functions at a dyadic argument is
+// irrational: transcendental for exp, log and the trigonometric ones
+// (Lindemann–Weierstrass), and for x^y with y = n/2^k an algebraic
+// number that is not dyadic, or a dyadic one of more bits than any
+// rounding looks at. None is a tie or on a boundary, so the loop ends.
+import "math/bigint"
+
+enum Fn {
+    Exp
+    Log
+    Sin
+    Cos
+    Tan
+    Atan
+    Pi
+    E
+    Ln2
+}
+
+fn isqrt_size(n: size) -> size {
+    let mut r: size = 1
+    while (r + 1) * (r + 1) <= n { r += 1 }
+    return r
+}
+
+// log2(e) to 64 bits, times 2^63.
+let log2e_63: u64 = 0xB8AA3B295C17F0BC
+
+// e^x for |x| below 2^63, at w bits: x = k ln 2 + r, r halved s
+// times, the Taylor series of e^r, squared back s times, times 2^k.
+fn exp_iv(x: W, w: size) -> Iv {
+    if x.m.is_zero() { return iv(wi(1)) }
+    let s = isqrt_size(w) / 2 + 2
+    let ww = w + 2 * s + 20
+    if w_top(x) < -(ww as i128) / 2 {
+        // So small that e^x is a hair from 1 + x, and a sum widened on
+        // both sides would never leave 1: 1 + x < e^x < 1 + x + x².
+        let one = wi(1)
+        let x2 = w_mul(x, x, ww, true)
+        // x + x² first: for x below zero it stays below zero, and the
+        // sum stays below 1.
+        return Iv{ lo: w_add(one, x, ww, false), hi: w_add(one, w_add(x, x2, ww, true), ww, true) }
+    }
+    // k = x log2(e), roughly: any k gives a right answer, a good one a
+    // small r.
+    let neg = x.m.is_negative()
+    let km = round_int(neg, x.m.abs().mul(bigint.from_u64(log2e_63)), x.e - 63, Rounding.HalfEven)
+    let k = if neg { km.neg() } else { km }
+    let kb = k.bit_len()
+    let mut r = iv(x)
+    if !k.is_zero() {
+        let l = ln2_iv(ww + kb + 8)
+        r = iv_sub(r, iv_mul(iv(wb(k)), l, ww + kb + 8), ww)
+    }
+    let rs = iv_shift(r, -(s as i128))
+    let mut sum = iv(wi(1))
+    let mut t = iv(wi(1))
+    let mut i: int = 0
+    loop {
+        i += 1
+        t = iv_div_int(iv_mul(t, rs, ww), bigint.from_int(i), ww)
+        sum = iv_add(sum, t, ww)
+        if w_top(iv_mag(t)) < -(ww as i128) - 4 { break }
+    }
+    // What is left is at most twice the last term, |rs| being below 1.
+    sum = iv_widen(sum, w_shift(iv_mag(t), 1), ww)
+    for _ in 0..s { sum = iv_mul(sum, sum, ww) }
+    let kk = k.to_i128() or panic("bigfloat: exp's k")
+    return iv_shift(sum, kk)
+}
+
+// 1/sqrt(2) to 64 bits.
+let inv_sqrt2_64: u64 = 0xB504F333F9DE6484
+
+// log x for x above 0 and not 1, at w bits: x = y 2^k with y near 1,
+// y's 2^s-th root, and the series of 2 atanh((y - 1)/(y + 1)).
+fn log_iv(x: W, w: size) -> Iv {
+    let s = isqrt_size(w) / 2 + 1
+    let ww = w + s + 20
+    let t = w_top(x)
+    let mut y = w_shift(x, -t)
+    let mut k = t
+    if w_cmp(y, W{ m: bigint.from_u64(inv_sqrt2_64), e: -64 }) < 0 {
+        y = w_shift(y, 1)
+        k -= 1
+    }
+    let mut yv = iv(y)
+    for _ in 0..s { yv = iv_sqrt(yv, ww) }
+    let one = iv(wi(1))
+    let z = iv_div(iv_sub(yv, one, ww), iv_add(yv, one, ww), ww)
+    let z2 = iv_sqr(z, ww)
+    let mut p = z.copy()
+    let mut sum = z.copy()
+    let mut term = z.copy()
+    let mut i: int = 0
+    loop {
+        let st = w_top(iv_mag(sum))
+        let tt = w_top(iv_mag(term))
+        if tt < st - ww as i128 - 4 || tt < -4 * ww as i128 { break }
+        i += 1
+        p = iv_mul(p, z2, ww)
+        term = iv_div_int(p, bigint.from_int(2 * i + 1), ww)
+        sum = iv_add(sum, term, ww)
+    }
+    // The rest is below the last term, z^2 being small.
+    sum = iv_widen(sum, iv_mag(term), ww)
+    let mut l = iv_shift(sum, s as i128 + 1)
+    if k != 0 {
+        let kw = W{ m: bigint.from_i128(k), e: 0 }
+        let kb = kw.m.bit_len()
+        l = iv_add(l, iv_mul(iv(kw), ln2_iv(ww + kb + 8), ww + kb + 8), ww)
+    }
+    return l
+}
+
+// x², which is never below zero.
+fn iv_sqr(x: Iv, w: size) -> Iv {
+    if iv_holds_zero(x) {
+        let m = iv_mag(x)
+        return Iv{ lo: wz(), hi: w_mul(m, m, w, true) }
+    }
+    let a = w_abs(x.lo)
+    let b = w_abs(x.hi)
+    let lo = w_min(a, b)
+    let hi = w_max(a, b)
+    return Iv{ lo: w_mul(lo, lo, w, false), hi: w_mul(hi, hi, w, true) }
+}
+
+// The Taylor series of sin r (first 0) or cos r (first 1), with |r|
+// below 1, and the rest bounded by the last term.
+fn trig_series(r: Iv, cosine: bool, w: size) -> Iv {
+    let r2 = iv_neg(iv_sqr(r, w))
+    let mut t = if cosine { iv(wi(1)) } else { r.copy() }
+    let mut sum = t.copy()
+    let mut i: int = 0
+    loop {
+        let st = w_top(iv_mag(sum))
+        let tt = w_top(iv_mag(t))
+        if tt < st - w as i128 - 4 || tt < -4 * w as i128 { break }
+        i += 1
+        let d = if cosine { (2 * i - 1) * (2 * i) } else { (2 * i) * (2 * i + 1) }
+        t = iv_div_int(iv_mul(t, r2, w), bigint.from_int(d), w)
+        sum = iv_add(sum, t, w)
+    }
+    return iv_widen(sum, iv_mag(t), w)
+}
+
+// sin, cos or tan of x, not zero, at w bits: x = k π/2 + r with |r|
+// at most π/4, π known to the bits x's size asks for, and the series
+// of sin r and cos r, by k mod 4.
+fn trig_iv(f: Fn, x: W, w: size) -> Iv {
+    let ww = w + 20
+    if w_top(x) < -(ww as i128) / 2 {
+        // Tiny: sin x and tan x are a hair from x, cos x from 1, on a
+        // known side: x - x³ < sin x < x < tan x < x + x³ and
+        // 1 - x² < cos x < 1, for x above zero, mirrored below.
+        let x3 = w_abs(w_mul(w_mul(x, x, ww, true), x, ww, true))
+        let neg = x.m.is_negative()
+        let a = w_abs(x)
+        let v = match f {
+            Sin => Iv{ lo: w_sub(a, x3, ww, false), hi: a.copy() }
+            Tan => Iv{ lo: a.copy(), hi: w_add(a, x3, ww, true) }
+            _   => {
+                let one = wi(1)
+                return Iv{ lo: w_sub(one, w_mul(x, x, ww, true), ww, false), hi: one }
+            }
+        }
+        if neg { return iv_neg(v) }
+        return v
+    }
+    let mut r = iv(x)
+    let mut q: int = 0
+    if w_top(x) > -1 {
+        let big = if w_top(x) > 0 { w_top(x) as size } else { 0 }
+        let pb = ww + big + 16
+        let half_pi = iv_shift(pi_iv(pb), -1)
+        let approx = w_div(x, half_pi.lo, pb, false)
+        let neg = approx.m.is_negative()
+        let km = round_int(neg, approx.m.abs(), approx.e, Rounding.HalfEven)
+        let k = if neg { km.neg() } else { km }
+        q = k.rem_euclid(bigint.from_int(4)).to_int() or 0
+        if !k.is_zero() { r = iv_sub(r, iv_mul(iv(wb(k)), half_pi, pb), pb) }
+    }
+    let s = trig_series(r, false, ww)
+    let c = trig_series(r, true, ww)
+    let (sn, cs) = match q {
+        0 => (s.copy(), c.copy())
+        1 => (c.copy(), iv_neg(s))
+        2 => (iv_neg(s), iv_neg(c))
+        _ => (iv_neg(c), s.copy())
+    }
+    return match f {
+        Sin => sn
+        Cos => cs
+        _   => {
+            // tan: an interval of cos that holds zero is too wide; one
+            // that cannot decide sends Ziv's loop on.
+            if iv_holds_zero(cs) {
+                Iv{ lo: wi(-1), hi: wi(1) }
+            } else {
+                iv_div(sn, cs, ww)
+            }
+        }
+    }
+}
+
+// atan x for x not zero: atan(1/|x|) when |x| is above 1, the argument
+// halved s times by atan(a) = 2 atan(a / (1 + sqrt(1 + a²))), and the
+// series.
+fn atan_iv(x: W, w: size) -> Iv {
+    let s = isqrt_size(w) / 2 + 1
+    let ww = w + s + 20
+    let neg = x.m.is_negative()
+    let a = w_abs(x)
+    if w_top(x) < -(ww as i128) / 2 {
+        // Tiny: x - x³ < atan x < x for x above zero.
+        let a3 = w_mul(w_mul(a, a, ww, true), a, ww, true)
+        let v = Iv{ lo: w_sub(a, a3, ww, false), hi: a.copy() }
+        if neg { return iv_neg(v) }
+        return v
+    }
+    let inv = w_cmp(a, wi(1)) > 0
+    let one = iv(wi(1))
+    let mut v = if inv { iv_div(one, iv(a), ww) } else { iv(a) }
+    for _ in 0..s {
+        v = iv_div(v, iv_add(one, iv_sqrt(iv_add(one, iv_sqr(v, ww), ww), ww), ww), ww)
+    }
+    let v2 = iv_neg(iv_sqr(v, ww))
+    let mut p = v.copy()
+    let mut sum = v.copy()
+    let mut term = v.copy()
+    let mut i: int = 0
+    loop {
+        let st = w_top(iv_mag(sum))
+        let tt = w_top(iv_mag(term))
+        if tt < st - ww as i128 - 4 || tt < -4 * ww as i128 { break }
+        i += 1
+        p = iv_mul(p, v2, ww)
+        term = iv_div_int(p, bigint.from_int(2 * i + 1), ww)
+        sum = iv_add(sum, term, ww)
+    }
+    sum = iv_shift(iv_widen(sum, iv_mag(term), ww), s as i128)
+    if inv { sum = iv_sub(iv_shift(pi_iv(ww), -1), sum, ww) }
+    if neg { return iv_neg(sum) }
+    return sum
+}
+
+// The interval of f at w bits, f of a finite nonzero argument x (or of
+// none, for a constant).
+fn approx(f: Fn, x: W, w: size) -> Iv {
+    return match f {
+        Exp  => exp_iv(x, w)
+        Log  => log_iv(x, w)
+        Sin  => trig_iv(f, x, w)
+        Cos  => trig_iv(f, x, w)
+        Tan  => trig_iv(f, x, w)
+        Atan => atan_iv(x, w)
+        Pi   => pi_iv(w)
+        E    => exp_iv(wi(1), w)
+        Ln2  => ln2_iv(w)
+    }
+}
+
+// Ziv's loop.
+fn ziv(f: Fn, x: W, prec: size, mode: Rounding) -> Rounded {
+    let mut w = prec + 32
+    loop {
+        match iv_decide(approx(f, x, w), prec, mode) {
+            Some(r) => { return r }
+            None    => { }
+        }
+        w *= 2
+    }
+}
+
+fn one_num() -> Num { return finite(false, bigint.one(), 0) }
+
+// f(a) rounded, with MPFR's values at the special arguments.
+fn fn_num(f: Fn, a: Num, prec: size, mode: Rounding) -> Rounded {
+    match f {
+        Pi  => { return ziv(f, wz(), prec, mode) }
+        E   => { return ziv(f, wz(), prec, mode) }
+        Ln2 => { return ziv(f, wz(), prec, mode) }
+        _   => { }
+    }
+    if is_nan_k(a.kind) { return exact(nan_num()) }
+    if is_inf_k(a.kind) {
+        return match f {
+            Exp  => exact(if a.neg { special(Kind.Zero, false) } else { special(Kind.Inf, false) })
+            Log  => exact(if a.neg { nan_num() } else { special(Kind.Inf, false) })
+            Atan => {
+                let r = ziv(Fn.Pi, wz(), prec + 0, mode_for(mode, a.neg))
+                halve(r, a.neg, prec, mode)
+            }
+            _    => exact(nan_num())
+        }
+    }
+    if is_zero_k(a.kind) {
+        return match f {
+            Exp => round_num(one_num(), prec, mode)
+            Cos => round_num(one_num(), prec, mode)
+            Log => exact(special(Kind.Inf, true))
+            _   => exact(special(Kind.Zero, a.neg))
+        }
+    }
+    match f {
+        Log => {
+            if a.neg { return exact(nan_num()) }
+            if a.m.bit_len() as i128 + a.e == 1 && a.m.trailing_zeros() == Some(a.m.bit_len() - 1) {
+                return exact(special(Kind.Zero, false))
+            }
+        }
+        Exp => {
+            // Beyond 2^63 the result is far out of range.
+            if top(a) > 63 { return out_of_range(false, !a.neg, prec, mode) }
+        }
+        _   => { }
+    }
+    return ziv(f, w_of(a), prec, mode)
+}
+
+// The mode that rounds |v| as mode rounds v, for a v of sign neg.
+fn mode_for(mode: Rounding, neg: bool) -> Rounding {
+    if !neg { return mode }
+    return match mode {
+        Ceiling => Rounding.Floor
+        Floor   => Rounding.Ceiling
+        _       => mode
+    }
+}
+
+// π rounded in the mode that rounds ±π/2 as wanted, halved, signed:
+// halving is exact, so ±π/2 rounds as ±π does.
+fn halve(r: Rounded, neg: bool, prec: size, mode: Rounding) -> Rounded {
+    let t = if neg { -r.t } else { r.t }
+    return finish(neg, r.num.m.copy(), r.num.e - 1, t, prec, mode)
+}
+
+// ---------------------------------------------------------------------
+// Powers
+
+// Whether a Finite value is an integer, and whether an odd one.
+fn int_kind(y: Num) -> (bool, bool) {
+    let tz = y.m.trailing_zeros() or 0
+    let low = tz as i128 + y.e
+    return (low >= 0, low == 0)
+}
+
+// The integer a Finite integer value is.
+fn to_int(y: Num) -> bigint.Int {
+    let m = if y.e >= 0 { y.m.shl(y.e as size) } else { y.m.shr((-y.e) as size) }
+    if y.neg { return m.neg() }
+    return m
+}
+
+// 2^n with the sign neg, rounded: exact, but for the range.
+fn pow2_num(neg: bool, n: bigint.Int, prec: size, mode: Rounding) -> Rounded {
+    match n.to_i128() {
+        Ok(e)  => {
+            if e < emin - 8 { return out_of_range(neg, false, prec, mode) }
+            if e > emax + 8 { return out_of_range(neg, true, prec, mode) }
+            return round(neg, bigint.one(), e, false, prec, mode)
+        }
+        Err(_) => { return out_of_range(neg, n.sign() > 0, prec, mode) }
+    }
+}
+
+// x^n for x above zero and not 1 and an integer n not zero, the result
+// signed neg.
+fn pow_int(x: Num, n: bigint.Int, neg: bool, prec: size, mode: Rounding) -> Rounded {
+    let tz = x.m.trailing_zeros() or 0
+    let odd = x.m.shr(tz)
+    if odd == bigint.one() {
+        // x = 2^j: exactly 2^(j n).
+        let j = bigint.from_i128(x.e + tz as i128)
+        return pow2_num(neg, j.mul(n), prec, mode)
+    }
+    if n.sign() > 0 {
+        match n.to_u64() {
+            Ok(k)  => {
+                let r = pow_num(finite(false, x.m.copy(), x.e), k, prec, mode_for(mode, neg))
+                return signed(r, neg, prec, mode)
+            }
+            Err(_) => { }
+        }
+    } else {
+        match n.neg().to_u64() {
+            Ok(k)  => { return pow_recip(odd, x.e + tz as i128, k, neg, prec, mode) }
+            Err(_) => { }
+        }
+    }
+    return pow_exp(x, finite(n.is_negative(), n.abs(), 0), neg, prec, mode)
+}
+
+// A magnitude rounded in mode_for(mode, neg), given the sign neg.
+fn signed(r: Rounded, neg: bool, prec: size, mode: Rounding) -> Rounded {
+    if !neg { return r.copy() }
+    if !is_finite_k(r.num.kind) { return Rounded{ num: special(r.num.kind, true), t: -r.t } }
+    return Rounded{ num: finite(true, r.num.m.copy(), r.num.e), t: -r.t }
+}
+
+// 1 / (m 2^e)^k, m odd and above 1: never exact, by Ziv over the
+// bounds of the power.
+fn pow_recip(m: bigint.Int, e: i128, k: u64, neg: bool, prec: size, mode: Rounding) -> Rounded {
+    let x = top(finite(false, m.copy(), e))
+    if (x - 1) * k as i128 > -emin + 8 { return out_of_range(neg, false, prec, mode) }
+    if x * (k as i128) < -emax - 8 { return out_of_range(neg, true, prec, mode) }
+    let mut w = prec + 64
+    loop {
+        let (lo, lo_e) = pow_bound(m, e, k, w, false)
+        let (hi, hi_e) = pow_bound(m, e, k, w, true)
+        let one = wi(1)
+        let a = w_div(one, W{ m: hi, e: hi_e }, w, false)
+        let b = w_div(one, W{ m: lo, e: lo_e }, w, true)
+        let v = if neg { Iv{ lo: w_neg(b), hi: w_neg(a) } } else { Iv{ lo: a, hi: b } }
+        match iv_decide(v, prec, mode) {
+            Some(r) => { return r }
+            None    => { }
+        }
+        w *= 2
+    }
+}
+
+// x^y = e^(y log x), x above zero and not 1, by Ziv; the result signed
+// neg. Not exact: the callers have taken the exact cases out.
+fn pow_exp(x: Num, y: Num, neg: bool, prec: size, mode: Rounding) -> Rounded {
+    let limit = W{ m: bigint.one(), e: 62 }
+    let mut w = prec + 32
+    loop {
+        let l = log_iv(w_of(x), w)
+        let t = iv_mul(iv(w_of(y)), l, w + 16)
+        // Beyond ±2^62 the result is out of range, whichever way.
+        if w_cmp(t.lo, limit) >= 0 { return out_of_range(neg, true, prec, mode) }
+        if w_cmp(t.hi, w_neg(limit)) <= 0 { return out_of_range(neg, false, prec, mode) }
+        let two63 = W{ m: bigint.one(), e: 63 }
+        if w_cmp(w_abs(t.lo), two63) < 0 && w_cmp(w_abs(t.hi), two63) < 0 {
+            let a = exp_iv(t.lo, w)
+            let b = exp_iv(t.hi, w)
+            let v = Iv{ lo: a.lo.copy(), hi: b.hi.copy() }
+            let sv = if neg { iv_neg(v) } else { v }
+            match iv_decide(sv, prec, mode) {
+                Some(r) => { return r }
+                None    => { }
+            }
+        }
+        w *= 2
+    }
+}
+
+// x^y with the special values of C99's pow, as MPFR has them.
+fn power_num(x: Num, y: Num, prec: size, mode: Rounding) -> Rounded {
+    let one = round_num(one_num(), prec, mode)
+    if is_zero_k(y.kind) { return one }
+    let x_is_one = is_finite_k(x.kind) && !x.neg && top(x) == 1 && x.m.trailing_zeros() == Some(x.m.bit_len() - 1)
+    if x_is_one { return one }
+    if is_nan_k(x.kind) || is_nan_k(y.kind) { return exact(nan_num()) }
+    let (y_int, y_odd) = if is_finite_k(y.kind) { int_kind(y) } else { (false, false) }
+    if is_inf_k(y.kind) {
+        if is_finite_k(x.kind) || is_zero_k(x.kind) {
+            // |x| against 1.
+            let c = if is_zero_k(x.kind) { -1 } else { cmp_mag(x, one_num()) }
+            if c == 0 { return one }
+            let big = (c > 0) != y.neg
+            return exact(special(if big { Kind.Inf } else { Kind.Zero }, false))
+        }
+        // x infinite.
+        return exact(special(if y.neg { Kind.Zero } else { Kind.Inf }, false))
+    }
+    if is_inf_k(x.kind) {
+        let neg = x.neg && y_odd
+        return exact(special(if y.neg { Kind.Zero } else { Kind.Inf }, neg))
+    }
+    if is_zero_k(x.kind) {
+        let neg = x.neg && y_odd
+        return exact(special(if y.neg { Kind.Inf } else { Kind.Zero }, neg))
+    }
+    if x.neg && !y_int { return exact(nan_num()) }
+    let neg = x.neg && y_odd
+    let ax = finite(false, x.m.copy(), x.e)
+    if y_int && top(y) > 64 {
+        // |y| is 2^64 or more: a power of two is out of range, anything
+        // else is no tie and goes by Ziv.
+        let xtz = ax.m.trailing_zeros() or 0
+        if ax.m.shr(xtz) == bigint.one() {
+            let j = ax.e + xtz as i128
+            return out_of_range(neg, (j > 0) != y.neg, prec, mode)
+        }
+        return pow_exp(ax, y, neg, prec, mode)
+    }
+    if y_int { return pow_int(ax, to_int(y), neg, prec, mode) }
+    // y = n / 2^k, n odd, k at least 1: x^y is dyadic when x is a
+    // 2^k-th power of a dyadic number.
+    let tz = y.m.trailing_zeros() or 0
+    let n = y.m.shr(tz)
+    let k = -(y.e + tz as i128)
+    let sn = if y.neg { n.neg() } else { n.copy() }
+    let xtz = ax.m.trailing_zeros() or 0
+    let odd = ax.m.shr(xtz)
+    let f = ax.e + xtz as i128
+    if k < 64 {
+        let kk = k as u64
+        let step: i128 = 1 << (kk as i128)
+        if f % step == 0 && (odd.bit_len() as i128 >= step || odd == bigint.one()) {
+            // The root, by k square roots, each exact or not at all.
+            let mut r = odd.copy()
+            let mut ok = true
+            for _ in 0..kk {
+                let s = r.sqrt() or panic("bigfloat: the root of a positive integer")
+                if s.mul(s) != r {
+                    ok = false
+                    break
+                }
+                r = s
+            }
+            if ok {
+                let base = finite(false, r, f / step)
+                if top(base) == 1 && base.m.trailing_zeros() == Some(base.m.bit_len() - 1) { return one }
+                return pow_int(base, sn, false, prec, mode)
+            }
+        }
+    }
+    return pow_exp(ax, y, false, prec, mode)
+}
+
+// ---------------------------------------------------------------------
+// The functions of Float[P]
+
+/// e^x, rounded to nearest: +inf to +inf, -inf to +0, NaN to NaN.
+pub fn (x: Float[P]) exp() -> Float[P] {
+    let (r, _) = x.exp_round(Rounding.HalfEven)
+    return r
+}
+
+/// e^x rounded in mode, and the ternary value.
+pub fn (x: Float[P]) exp_round(mode: Rounding) -> (Float[P], int) {
+    return from_rounded[P](fn_num(Fn.Exp, x.num(), prec_of[P](), mode))
+}
+
+/// The natural logarithm, rounded to nearest: -inf at ±0, NaN below
+/// zero, and +0 at 1 exactly.
+pub fn (x: Float[P]) log() -> Float[P] {
+    let (r, _) = x.log_round(Rounding.HalfEven)
+    return r
+}
+
+/// The natural logarithm rounded in mode, and the ternary value.
+pub fn (x: Float[P]) log_round(mode: Rounding) -> (Float[P], int) {
+    return from_rounded[P](fn_num(Fn.Log, x.num(), prec_of[P](), mode))
+}
+
+/// The sine, rounded to nearest at any argument: the reduction by π/2
+/// is done with π to as many bits as x's size asks for.
+pub fn (x: Float[P]) sin() -> Float[P] {
+    let (r, _) = x.sin_round(Rounding.HalfEven)
+    return r
+}
+
+/// The sine rounded in mode, and the ternary value.
+pub fn (x: Float[P]) sin_round(mode: Rounding) -> (Float[P], int) {
+    return from_rounded[P](fn_num(Fn.Sin, x.num(), prec_of[P](), mode))
+}
+
+/// The cosine, rounded to nearest.
+pub fn (x: Float[P]) cos() -> Float[P] {
+    let (r, _) = x.cos_round(Rounding.HalfEven)
+    return r
+}
+
+/// The cosine rounded in mode, and the ternary value.
+pub fn (x: Float[P]) cos_round(mode: Rounding) -> (Float[P], int) {
+    return from_rounded[P](fn_num(Fn.Cos, x.num(), prec_of[P](), mode))
+}
+
+/// The tangent, rounded to nearest.
+pub fn (x: Float[P]) tan() -> Float[P] {
+    let (r, _) = x.tan_round(Rounding.HalfEven)
+    return r
+}
+
+/// The tangent rounded in mode, and the ternary value.
+pub fn (x: Float[P]) tan_round(mode: Rounding) -> (Float[P], int) {
+    return from_rounded[P](fn_num(Fn.Tan, x.num(), prec_of[P](), mode))
+}
+
+/// The arc tangent, in [-π/2, π/2], rounded to nearest.
+pub fn (x: Float[P]) atan() -> Float[P] {
+    let (r, _) = x.atan_round(Rounding.HalfEven)
+    return r
+}
+
+/// The arc tangent rounded in mode, and the ternary value.
+pub fn (x: Float[P]) atan_round(mode: Rounding) -> (Float[P], int) {
+    return from_rounded[P](fn_num(Fn.Atan, x.num(), prec_of[P](), mode))
+}
+
+/// x to the power y, rounded once to nearest, with C99's values at the
+/// special ones as MPFR has them: x^±0 and 1^y are 1, a NaN among them;
+/// a negative x to a y that is not an integer is NaN. An exact power,
+/// 4^0.5 or 8^(-1/3)'s like, is exact.
+pub fn (x: Float[P]) power(y: Float[P]) -> Float[P] {
+    let (r, _) = x.power_round(y, Rounding.HalfEven)
+    return r
+}
+
+/// x to the power y rounded once in mode, and the ternary value.
+pub fn (x: Float[P]) power_round(y: Float[P], mode: Rounding) -> (Float[P], int) {
+    return from_rounded[P](power_num(x.num(), y.num(), prec_of[P](), mode))
+}
+
+/// π, rounded to nearest.
+pub fn Float[P].pi() -> Float[P] {
+    let (r, _) = Float[P].pi_round(Rounding.HalfEven)
+    return r
+}
+
+/// π rounded in mode, and the ternary value.
+pub fn Float[P].pi_round(mode: Rounding) -> (Float[P], int) {
+    return from_rounded[P](fn_num(Fn.Pi, nan_num(), prec_of[P](), mode))
+}
+
+/// e, rounded to nearest.
+pub fn Float[P].e() -> Float[P] {
+    let (r, _) = Float[P].e_round(Rounding.HalfEven)
+    return r
+}
+
+/// e rounded in mode, and the ternary value.
+pub fn Float[P].e_round(mode: Rounding) -> (Float[P], int) {
+    return from_rounded[P](fn_num(Fn.E, nan_num(), prec_of[P](), mode))
+}
+
+/// ln 2, rounded to nearest.
+pub fn Float[P].ln2() -> Float[P] {
+    let (r, _) = Float[P].ln2_round(Rounding.HalfEven)
+    return r
+}
+
+/// ln 2 rounded in mode, and the ternary value.
+pub fn Float[P].ln2_round(mode: Rounding) -> (Float[P], int) {
+    return from_rounded[P](fn_num(Fn.Ln2, nan_num(), prec_of[P](), mode))
+}

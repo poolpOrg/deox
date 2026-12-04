@@ -71,6 +71,7 @@ math/bigint.Int.is_probable_prime random
 math/bigint.random_below random
 math/bigint.random_bits random
 math/bigint.random_range random
+math/ntheory.random_prime random
 math/random.entropy random
 math/random.entropy_bytes random
 math/random.new random
