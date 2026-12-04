@@ -1,4 +1,6 @@
-// CoreAudio's backend: the default output AudioUnit, whose render
+@build(os != "ios")
+
+// CoreAudio's backend on macOS: the default output AudioUnit, whose render
 // callback CoreAudio calls on its own real-time I/O thread. That thread
 // runs the callback as a guest (SPEC §9). CoreAudio asks for a number
 // of frames of its own each time, so the callback hands out what is
@@ -8,6 +10,9 @@
 // Input on macOS needs the HAL output unit with input enabled and a
 // pull of the input bus (AudioUnitRender), which is not written yet:
 // input returns Unsupported here.
+//
+// iOS has neither the default output unit nor the CoreAudio framework,
+// and gets none_other.dx until a backend on its RemoteIO unit is written.
 //
 // The declarations are those of AudioToolbox's AudioComponent.h,
 // AUComponent.h and AudioOutputUnit.h and of CoreAudioTypes.h, kept to
