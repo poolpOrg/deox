@@ -877,6 +877,34 @@ memcheck test (Valgrind has AVX2 and BMI2), and by
 SHA-512 hashes 16 KiB at 1.20 GB/s under gcc and 1.17 under the LLVM
 backend, from 0.63 and 0.98, with OpenSSL 1.2 times ahead where it
 was 2.3 (bench/RESULTS.md, "SHA-512 on AVX2 and BMI2").</p>
+<ol>
+<li><strong>Four Keccaks on AVX2.</strong> (#535, step 6.) ML-KEM's and ML-DSA's
+samplers squeeze many SHAKE streams of one seed, each told apart by
+an index or two; four of them run at once, a stream a lane.</li>
+</ol>
+<p><em>Done.</em> crypto/internal/keccak4 absorbs four streams of one seed and
+a suffix each, in one block, and squeezes them a block at a time,
+secret or, from a public seed, public. Its permutation is sha3's
+<code>keccak_portable</code> on <code>Simd[Secret[u64], 4]</code>, compiled for <code>avx2</code>
+(<code>permute_avx2</code>) and without it (<code>permute_portable</code>, on what the C
+compiler has: two xmm halves on amd64 without AVX2, NEON elsewhere),
+chosen at run time. ML-KEM makes the matrix and the noise four
+streams at a time (<code>sample_ntt4</code>, <code>sample_cbds</code>), and ML-DSA the
+rows of the matrix, the bounded secrets and ExpandMask's vectors
+(<code>row</code>, <code>sample_boundeds</code>, <code>expand_mask</code>); the one-stream samplers
+stay as the references the tests hold them to. Tested by
+<code>streams_are_shake</code> against sha3 at both rates, for seeds of 0 to
+133 bytes and suffixes of 0 to 2, secret and public, by
+<code>permutations_agree</code> and a fuzz target, by
+<code>batched_samplers_are_the_references</code> in both packages, by
+<code>TestCpuKernels</code> under <code>-avx2</code> and <code>none</code>, by
+<code>TestWideKernelsRegisters</code>, which finds <code>vpxor</code> on ymm in
+<code>permute_avx2</code>, and by new memcheck tests in mlkem and mldsa, which
+bring keccak4 under TestCtValgrind. Four permutations take 320 ns on
+AVX2 and 760 without it, where four one-block SHAKE calls of sha3
+take 1.4 µs. The same step made SampleInBall cheaper and sha3's
+rounds a loop (bench/RESULTS.md, "ML-DSA and ML-KEM: four Keccaks
+and a cheaper SampleInBall").</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>The wide instructions.</strong> <em>Settled by #456, step 8:</em> VAES and

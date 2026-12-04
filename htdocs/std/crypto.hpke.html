@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/hpke · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package hpke</h1>
+<p><code>import &quot;crypto/hpke&quot;</code></p>
+<p>HPKE, hybrid public key encryption (RFC 9180): a sender who knows a
+recipient&#39;s public key seals messages that only the holder of its
+private key opens, with no exchange before the first one.</p>
+<pre><code>let suite = hpke.Suite{ kem: hpke.Kem.X25519, kdf: hpke.Kdf.Sha256, aead: hpke.Aead.ChaCha20Poly1305 }
+let (sk, pk) = hpke.generate(suite.kem)?                  // the recipient&#39;s
+let (enc, sealed) = hpke.seal(suite, pk, &#34;app v1&#34;, &#34;&#34;, &#34;hello&#34;)?
+let text = hpke.open(suite, enc, sk, &#34;app v1&#34;, &#34;&#34;, sealed)?</code></pre>
+<p>The sender sends enc, the encapsulated key, with the first message.
+<code>seal</code> and <code>open</code> are for one message; <code>sender</code> and <code>recipient</code> set
+up a context that seals or opens a sequence of them in order, and
+exports secrets bound to the exchange (<code>export</code>). The info string
+binds the keys to the application, as hkdf&#39;s does: two applications
+that use different ones never share a key.</p>
+<p>The suite names the three parts, as the RFC&#39;s registries number
+them: a KEM, DHKEM(X25519, HKDF-SHA256) or DHKEM(P-256,
+HKDF-SHA256); a KDF, HKDF-SHA256 or HKDF-SHA512; and an AEAD,
+AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 or none, for a context
+that only exports. A P-256 key goes through the system&#39;s libcrypto
+(<code>ecdh</code>) and is <code>Unsupported</code> where there is none; X25519 is std&#39;s
+own, in constant time.</p>
+<p>The modes of the RFC are chosen by <code>Options</code>: a pre-shared key with
+its id (<code>psk</code>, <code>psk_id</code>) authenticates the sender as one who holds
+it, and the sender&#39;s private key (<code>sender_private</code>, with
+<code>sender_public</code> on the recipient&#39;s side) as the holder of that key
+pair. With neither, the base mode, anyone may have sent the message.</p>
+<p>Keys are strings of their encoded bytes: 32 for X25519, a scalar of
+32 bytes and an uncompressed point of 65 for P-256. A context&#39;s
+sequence number is its own; a message opened out of order fails.
+Nothing here is wiped from memory.</p>
+<p>DHKEM(P-256) through ecdh, the system&#39;s libcrypto, which Android&#39;s NDK
+has not.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#derive_key_pair"><code>pub fn derive_key_pair(kem: Kem, ikm: string) -&gt; Result[(string, string), Error]</code></a></li>
+<li><a href="#public_of"><code>pub fn public_of(kem: Kem, sk: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#recipient"><code>pub fn recipient(s: Suite, enc: string, sk_r: string, info: string, opts: Options) -&gt; Result[Context, Error]</code></a></li>
+<li><a href="#base"><code>pub fn base() -&gt; Options</code></a></li>
+<li><a href="#open"><code>pub fn open(s: Suite, enc: string, sk_r: string, info: string, aad: string, sealed: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#generate"><code>pub fn generate(kem: Kem) -&gt; Result[(string, string), Error]</code></a></li>
+<li><a href="#sender"><code>pub fn sender(s: Suite, pk_r: string, info: string, opts: Options) -&gt; Result[(string, Context), Error]</code></a></li>
+<li><a href="#seal"><code>pub fn seal(s: Suite, pk_r: string, info: string, aad: string, plaintext: string) -&gt; Result[(string, string), Error]</code></a></li>
+<li><a href="#Kem"><code>pub enum Kem { ... }</code></a>
+<ul>
+<li><a href="#Kem.id"><code>pub fn (k: Kem) id() -&gt; u16</code></a></li>
+<li><a href="#Kem.name"><code>pub fn (k: Kem) name() -&gt; string</code></a></li>
+<li><a href="#Kem.public_size"><code>pub fn (k: Kem) public_size() -&gt; size</code></a></li>
+<li><a href="#Kem.private_size"><code>pub fn (k: Kem) private_size() -&gt; size</code></a></li>
+</ul>
+</li>
+<li><a href="#Kdf"><code>pub enum Kdf { ... }</code></a>
+<ul>
+<li><a href="#Kdf.id"><code>pub fn (k: Kdf) id() -&gt; u16</code></a></li>
+</ul>
+</li>
+<li><a href="#Aead"><code>pub enum Aead { ... }</code></a>
+<ul>
+<li><a href="#Aead.id"><code>pub fn (a: Aead) id() -&gt; u16</code></a></li>
+</ul>
+</li>
+<li><a href="#Suite"><code>pub struct Suite { ... }</code></a></li>
+<li><a href="#Options"><code>pub struct Options { ... }</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Context"><code>pub struct Context { ... }</code></a>
+<ul>
+<li><a href="#Context.seal"><code>pub fn (c: mut Context) seal(aad: string, plaintext: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Context.open"><code>pub fn (c: mut Context) open(aad: string, sealed: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Context.export"><code>pub fn (c: Context) export(exporter_context: string, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Context.sequence"><code>pub fn (c: Context) sequence() -&gt; u64</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="derive_key_pair"><a href="#derive_key_pair">fn derive_key_pair</a></h3>
+<pre>pub fn derive_key_pair(kem: <a href="#Kem">Kem</a>, ikm: string) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<p>The key pair of 32 bytes or more of input keying material
+(DeriveKeyPair): the same ikm gives the same pair. A key from
+<code>generate</code> is drawn so; this is for keys derived from a secret the
+caller holds, and for tests.</p>
+<h3 id="public_of"><a href="#public_of">fn public_of</a></h3>
+<pre>pub fn public_of(kem: <a href="#Kem">Kem</a>, sk: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The public key of a private key of the KEM.</p>
+<h3 id="recipient"><a href="#recipient">fn recipient</a></h3>
+<pre>pub fn recipient(s: <a href="#Suite">Suite</a>, enc: string, sk_r: string, info: string, opts: <a href="#Options">Options</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Context">Context</a>, <a href="#Error">Error</a>]</pre>
+<p>The recipient&#39;s side of an exchange: the context that opens what
+the sender of enc seals, under the recipient&#39;s private key sk_r,
+in the mode <code>opts</code> names.</p>
+<h3 id="base"><a href="#base">fn base</a></h3>
+<pre>pub fn base() -&gt; <a href="#Options">Options</a></pre>
+<p>The base mode&#39;s options: no pre-shared key, no sender&#39;s key.</p>
+<h3 id="open"><a href="#open">fn open</a></h3>
+<pre>pub fn open(s: <a href="#Suite">Suite</a>, enc: string, sk_r: string, info: string, aad: string, sealed: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>One message opened, under the recipient&#39;s private key: the base
+mode&#39;s single shot.</p>
+<h3 id="generate"><a href="#generate">fn generate</a></h3>
+<pre>pub fn generate(kem: <a href="#Kem">Kem</a>) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<p>A new key pair of the KEM: the private key and the public key.</p>
+<h3 id="sender"><a href="#sender">fn sender</a></h3>
+<pre>pub fn sender(s: <a href="#Suite">Suite</a>, pk_r: string, info: string, opts: <a href="#Options">Options</a>) -&gt; <a href="prelude.html#Result">Result</a>[(string, <a href="#Context">Context</a>), <a href="#Error">Error</a>]</pre>
+<p>The sender&#39;s side of an exchange with the holder of pk_r: enc, the
+encapsulated key the recipient needs, and the context that seals
+for it, in the mode <code>opts</code> names. The ephemeral key is new each
+time.</p>
+<h3 id="seal"><a href="#seal">fn seal</a></h3>
+<pre>pub fn seal(s: <a href="#Suite">Suite</a>, pk_r: string, info: string, aad: string, plaintext: string) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<p>One message sealed for the holder of pk_r, in the base mode: enc
+and the sealed message, which <code>open</code> takes.</p>
+<h2>Types</h2>
+<h3 id="Kem"><a href="#Kem">enum Kem</a></h3>
+<pre>pub enum Kem {
+    /// DHKEM(P-256, HKDF-SHA256), 0x0010.
+    P256
+    /// DHKEM(X25519, HKDF-SHA256), 0x0020.
+    X25519
+}</pre>
+<p>A KEM of RFC 9180&#39;s registry.</p>
+<h4 id="Kem.id"><a href="#Kem.id">fn (Kem) id</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#Kem">Kem</a>) id() -&gt; u16</pre>
+<p>The KEM&#39;s identifier in the registry.</p>
+</div>
+<h4 id="Kem.name"><a href="#Kem.name">fn (Kem) name</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#Kem">Kem</a>) name() -&gt; string</pre>
+<p>The KEM&#39;s name: &#34;DHKEM(X25519, HKDF-SHA256)&#34;.</p>
+</div>
+<h4 id="Kem.public_size"><a href="#Kem.public_size">fn (Kem) public_size</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#Kem">Kem</a>) public_size() -&gt; size</pre>
+<p>The length of an encapsulated key and of a public key: Nenc, Npk.</p>
+</div>
+<h4 id="Kem.private_size"><a href="#Kem.private_size">fn (Kem) private_size</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#Kem">Kem</a>) private_size() -&gt; size</pre>
+<p>The length of a private key: Nsk.</p>
+</div>
+<h3 id="Kdf"><a href="#Kdf">enum Kdf</a></h3>
+<pre>pub enum Kdf {
+    /// HKDF-SHA256, 0x0001.
+    Sha256
+    /// HKDF-SHA512, 0x0003.
+    Sha512
+}</pre>
+<p>A KDF of RFC 9180&#39;s registry.</p>
+<h4 id="Kdf.id"><a href="#Kdf.id">fn (Kdf) id</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#Kdf">Kdf</a>) id() -&gt; u16</pre>
+<p>The KDF&#39;s identifier in the registry.</p>
+</div>
+<h3 id="Aead"><a href="#Aead">enum Aead</a></h3>
+<pre>pub enum Aead {
+    /// AES-128-GCM, 0x0001.
+    Aes128Gcm
+    /// AES-256-GCM, 0x0002.
+    Aes256Gcm
+    /// ChaCha20-Poly1305, 0x0003.
+    ChaCha20Poly1305
+    /// None: a context that exports secrets and seals nothing, 0xFFFF.
+    ExportOnly
+}</pre>
+<p>An AEAD of RFC 9180&#39;s registry.</p>
+<h4 id="Aead.id"><a href="#Aead.id">fn (Aead) id</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Aead">Aead</a>) id() -&gt; u16</pre>
+<p>The AEAD&#39;s identifier in the registry.</p>
+</div>
+<h3 id="Suite"><a href="#Suite">struct Suite</a></h3>
+<pre>pub struct Suite {
+    /// The key encapsulation: how the sender and the recipient come to
+    /// share a secret.
+    pub kem: <a href="#Kem">Kem</a>
+    /// The key derivation, from that secret to the context&#39;s keys.
+    pub kdf: <a href="#Kdf">Kdf</a>
+    /// The cipher that seals the messages.
+    pub aead: <a href="#Aead">Aead</a>
+}</pre>
+<p>A KEM, a KDF and an AEAD: what both sides agree on.</p>
+<h3 id="Options"><a href="#Options">struct Options</a></h3>
+<pre>pub struct Options {
+    /// A key both sides hold beforehand, of 32 bytes or more of
+    /// entropy, or empty.
+    pub psk: string
+    /// The id of the pre-shared key, empty when there is none.
+    pub psk_id: string
+    /// The sender&#39;s private key, on the sender&#39;s side of the auth
+    /// modes, or empty.
+    pub sender_private: string
+    /// The sender&#39;s public key, on the recipient&#39;s side of the auth
+    /// modes, or empty.
+    pub sender_public: string
+}</pre>
+<p>The mode&#39;s inputs beyond the base mode&#39;s. Empty strings leave a
+part out: a pre-shared key and its id go together, and the sender&#39;s
+key pair authenticates it (<code>sender_private</code> for the sender,
+<code>sender_public</code> for the recipient).</p>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// A key or an encapsulated key does not have the KEM&#39;s length;
+    /// `want` is its length.
+    KeyLength(what: string, want: size, got: size)
+    /// The key is not one of the KEM&#39;s: a point not on the curve, or a
+    /// scalar out of range.
+    InvalidKey(detail: string)
+    /// The Diffie-Hellman result is all zeros, as it is for a public
+    /// key of small order.
+    LowOrder
+    /// A pre-shared key without its id, or an id without its key.
+    PskInputs
+    /// Too many messages under one context: its sequence number would
+    /// wrap.
+    MessageLimit
+    /// An export or a derived key longer than the KDF gives.
+    TooLong(asked: size)
+    /// The message is not authentic, or is not the next one of the
+    /// context: no plaintext is returned.
+    Open
+    /// A context of an `ExportOnly` suite seals and opens nothing.
+    NoAead
+    /// The KEM needs the system&#39;s libcrypto, which this build has not.
+    Unsupported(kem: string)
+    /// The sealing failed in the AEAD.
+    Seal(detail: string)
+    /// No key in the 256 candidates of DeriveKeyPair: it does not
+    /// happen but with a broken KDF.
+    DeriveKeyPair
+}</pre>
+<p>Why a key could not be made or used, or a message sealed or opened.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line.</p>
+</div>
+<h3 id="Context"><a href="#Context">struct Context</a></h3>
+<pre>pub struct Context {
+    // private fields omitted
+}</pre>
+<p>A context: the keys of one exchange, on the sender&#39;s side or the
+recipient&#39;s, and the sequence number of its next message.</p>
+<h4 id="Context.seal"><a href="#Context.seal">fn (Context) seal</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Context">Context</a>) seal(aad: string, plaintext: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The next message sealed with aad, which is authenticated and not
+encrypted. The recipient opens messages in the order they were
+sealed.</p>
+</div>
+<h4 id="Context.open"><a href="#Context.open">fn (Context) open</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Context">Context</a>) open(aad: string, sealed: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The next message opened, with the aad it was sealed with. A
+message that is not authentic, or not the next, is <code>Open</code>, and the
+sequence number does not move.</p>
+</div>
+<h4 id="Context.export"><a href="#Context.export">fn (Context) export</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Context">Context</a>) export(exporter_context: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>A secret of n bytes bound to the exchange and to exporter_context:
+both sides export the same. At most 255 digests of the KDF.</p>
+</div>
+<h4 id="Context.sequence"><a href="#Context.sequence">fn (Context) sequence</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Context">Context</a>) sequence() -&gt; u64</pre>
+<p>The context&#39;s sequence number: how many messages it has sealed or
+opened.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

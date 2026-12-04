@@ -66,8 +66,13 @@ canonical forms, so it is SymPy&#39;s structural equality: (x + 1)**2 is
 not x**2 + 2*x + 1.</p>
 <p>An Expr is a value. Its tree is held through lists, so until #608&#39;s
 counted buffers (SPEC §11.7) copying one copies its tree.</p>
+<p>Differentiation and substitution, each building its result as
+SymPy 1.14 does, so the canonical form, which depends on the order
+sums and products are formed in, is SymPy&#39;s.</p>
 <p>The canonical form: every expression is built by make_add, make_mul,
 make_pow or make_fn, which apply SymPy&#39;s automatic evaluation.</p>
+<p>Numeric evaluation: in f64, in Complex[f64], and through lambdify a
+tree flattened once into a stack program for a hot loop.</p>
 <p>The two orders of SymPy that the canonical form and the text keep:
 the sort key, which orders the factors of a product, and the
 printing order of a sum&#39;s terms, by their monomials in lexicographic
@@ -100,6 +105,14 @@ SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <li><a href="#asinh"><code>pub fn asinh(x: Expr) -&gt; Expr</code></a></li>
 <li><a href="#acosh"><code>pub fn acosh(x: Expr) -&gt; Expr</code></a></li>
 <li><a href="#atanh"><code>pub fn atanh(x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#diff"><code>pub fn diff(e: Expr, x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#diff_n"><code>pub fn diff_n(e: Expr, x: Expr, n: u32) -&gt; Expr</code></a></li>
+<li><a href="#subs"><code>pub fn subs(e: Expr, m: Map[string, Expr]) -&gt; Expr</code></a></li>
+<li><a href="#subs1"><code>pub fn subs1(e: Expr, x: Expr, v: Expr) -&gt; Expr</code></a></li>
+<li><a href="#eval_exact"><code>pub fn eval_exact(e: Expr) -&gt; Option[rational.Rational]</code></a></li>
+<li><a href="#eval_f64"><code>pub fn eval_f64(e: Expr, env: Map[string, f64]) -&gt; Result[f64, Error]</code></a></li>
+<li><a href="#eval_c64"><code>pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -&gt; Result[complex.Complex[f64], Error]</code></a></li>
+<li><a href="#lambdify"><code>pub fn lambdify(e: Expr, vars: []string) -&gt; fn([]f64) -&gt; f64</code></a></li>
 <li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Expr, Error]</code></a></li>
 <li><a href="#Constant"><code>pub enum Constant { ... }</code></a></li>
 <li><a href="#Func"><code>pub enum Func { ... }</code></a>
@@ -120,6 +133,7 @@ SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <li><a href="#Expr.div"><code>pub fn (a: Expr) div(b: Expr) -&gt; Expr</code></a></li>
 <li><a href="#Expr.pow"><code>pub fn (a: Expr) pow(n: u64) -&gt; Expr</code></a></li>
 <li><a href="#Expr.hash"><code>pub fn (a: Expr) hash() -&gt; u64</code></a></li>
+<li><a href="#Expr.has"><code>pub fn (e: Expr) has(x: Expr) -&gt; bool</code></a></li>
 <li><a href="#Expr.format"><code>pub fn (e: Expr) format() -&gt; string</code></a></li>
 <li><a href="#Expr.latex"><code>pub fn (e: Expr) latex() -&gt; string</code></a></li>
 </ul>
@@ -205,6 +219,50 @@ parse reads as a constant or a function (pi, E, I, sin, ...).</p>
 <h3 id="atanh"><a href="#atanh">fn atanh</a></h3>
 <pre>pub fn atanh(x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
 <p>The inverse hyperbolic tangent of x.</p>
+<h3 id="diff"><a href="#diff">fn diff</a></h3>
+<pre>pub fn diff(e: <a href="#Expr">Expr</a>, x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The derivative of e by the symbol x, by the rules for each node and
+the chain rule, formed as SymPy&#39;s diff forms it. Panics when x is not
+a symbol.</p>
+<h3 id="diff_n"><a href="#diff_n">fn diff_n</a></h3>
+<pre>pub fn diff_n(e: <a href="#Expr">Expr</a>, x: <a href="#Expr">Expr</a>, n: u32) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The n-th derivative of e by the symbol x, as n first derivatives:
+SymPy&#39;s e.diff(x).diff(x)..., the same function as SymPy&#39;s
+diff(e, x, n), which also applies factor_terms to it. Panics when x
+is not a symbol.</p>
+<h3 id="subs"><a href="#subs">fn subs</a></h3>
+<pre>pub fn subs(e: <a href="#Expr">Expr</a>, m: <a href="prelude.html#Map">Map</a>[string, <a href="#Expr">Expr</a>]) -&gt; <a href="#Expr">Expr</a></pre>
+<p>e with every symbol named in m replaced at once by its expression,
+each node with a replaced part formed again: structural, as SymPy&#39;s
+xreplace, on symbols only.</p>
+<h3 id="subs1"><a href="#subs1">fn subs1</a></h3>
+<pre>pub fn subs1(e: <a href="#Expr">Expr</a>, x: <a href="#Expr">Expr</a>, v: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>e with the symbol x replaced by v.</p>
+<h3 id="eval_exact"><a href="#eval_exact">fn eval_exact</a></h3>
+<pre>pub fn eval_exact(e: <a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="math.rational.html#Rational">rational.Rational</a>]</pre>
+<p>The rational value of an expression of numbers that is rational:
+None for one with a symbol, a function or an irrational power. The
+canonical form evaluates every rational expression, so that is a
+number node.</p>
+<h3 id="eval_f64"><a href="#eval_f64">fn eval_f64</a></h3>
+<pre>pub fn eval_f64(e: <a href="#Expr">Expr</a>, env: <a href="prelude.html#Map">Map</a>[string, f64]) -&gt; <a href="prelude.html#Result">Result</a>[f64, <a href="#Error">Error</a>]</pre>
+<p>The value of e in f64, each symbol&#39;s value from env: the terms of a
+sum added and the factors of a product multiplied in order, the
+functions by std/math. A symbol env has no value for, and i, which
+needs eval_c64, are errors; a real power or function of a value
+outside its domain is NaN.</p>
+<h3 id="eval_c64"><a href="#eval_c64">fn eval_c64</a></h3>
+<pre>pub fn eval_c64(e: <a href="#Expr">Expr</a>, env: <a href="prelude.html#Map">Map</a>[string, <a href="math.complex.html#Complex">complex.Complex</a>[f64]]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="math.complex.html#Complex">complex.Complex</a>[f64], <a href="#Error">Error</a>]</pre>
+<p>The value of e in Complex[f64], each symbol&#39;s value from env, the
+functions on their principal branches by std/math/complex, and on a
+cut along the real axis on the side SymPy takes. A symbol env has no
+value for is an error.</p>
+<h3 id="lambdify"><a href="#lambdify">fn lambdify</a></h3>
+<pre>pub fn lambdify(e: <a href="#Expr">Expr</a>, vars: []string) -&gt; fn([]f64) -&gt; f64</pre>
+<p>e as a function of the variables named, in that order: the tree
+flattened once into a stack program, which evaluates as eval_f64
+does, to the same bits, without walking the tree. Panics on a
+symbol not among vars, and on i.</p>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
 <pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Expr">Expr</a>, <a href="#Error">Error</a>]</pre>
 <p>The expression the text writes, in deoxlang&#39;s syntax, which is
@@ -321,6 +379,11 @@ decimal numbers, read exactly, 0.1 being 1/10.</p>
 <pre>pub fn (a: <a href="#Expr">Expr</a>) hash() -&gt; u64</pre>
 <p>The hash of the canonical form.</p>
 </div>
+<h4 id="Expr.has"><a href="#Expr.has">fn (Expr) has</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Expr">Expr</a>) has(x: <a href="#Expr">Expr</a>) -&gt; bool</pre>
+<p>Whether e holds the symbol x.</p>
+</div>
 <h4 id="Expr.format"><a href="#Expr.format">fn (Expr) format</a></h4>
 <div class="method">
 <pre>pub fn (e: <a href="#Expr">Expr</a>) format() -&gt; string</pre>
@@ -340,6 +403,10 @@ exp(x), pi, E, I. parse reads it back as the same expression.</p>
     Syntax(at: size, want: string)
     /// A literal that is no rational: its reason.
     Literal(why: string)
+    /// An evaluation, by its name, met a symbol with no value.
+    Unbound(by: string, name: string)
+    /// eval_f64 met i, whose value is no f64.
+    NotReal
 }</pre>
 <p>Why parse or a literal gave no expression.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>

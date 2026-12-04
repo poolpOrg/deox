@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/internal/keccak4 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package keccak4</h1>
+<p><code>import &quot;crypto/internal/keccak4&quot;</code></p>
+<p>Four SHAKE streams at once (FIPS 202), for the samplers of ML-KEM and
+ML-DSA, which expand one seed into many polynomials, each from the
+seed and an index or two: SHAKE128(ρ ‖ j ‖ i) for the matrix,
+SHAKE256(σ ‖ N) or SHAKE256(ρ′ ‖ r) for the secrets and masks. Four
+of them are absorbed and squeezed together, each in one lane of a
+<code>Simd[Secret[u64], 4]</code>, so that one permutation serves four.</p>
+<pre><code>let mut s = keccak4.absorb(keccak4.shake128_rate, seed[..], suffixes, 2)
+let mut blocks = [4][168]Secret[u8]{}
+s.squeeze(&amp;blocks)                       // the first block of each</code></pre>
+<p>On amd64 with AVX2 the permutation runs on 256-bit registers, one
+lane per stream (keccak4_amd64.dx), and elsewhere on the same
+vectors in the portable form, which the C compilers split into what
+the machine has. Both are sha3&#39;s keccak_portable with its lanes made
+vectors, the same text twice, since a <code>@cpu</code> function cannot share
+an <code>@inline</code> helper with one compiled without AVX2; paths_test.dx
+holds them to each other and the streams to sha3&#39;s.</p>
+<p>The state is secret lanes, as sha3&#39;s is: the permutation is xors,
+rotations and bitwise logic, and the streams&#39; bytes leave as secrets
+or, from <code>squeeze_public</code>, through one <code>declassify</code> for a seed that
+is public. Inputs are short: the seed and its suffix are absorbed in
+one block, which every caller&#39;s is.</p>
+<p>The permutation on AVX2&#39;s 256-bit registers, one stream a lane, where
+the CPU has it (std/internal/cpu.avx2(), DEOX_CPU=-avx2 to leave it).</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#shake128_rate"><code>pub let shake128_rate: size = 168</code></a></li>
+<li><a href="#shake256_rate"><code>pub let shake256_rate: size = 136</code></a></li>
+<li><a href="#absorb"><code>pub fn absorb(rate: size, seed: []Secret[u8], suffixes: [4][2]u8, n: size) -&gt; State</code></a></li>
+<li><a href="#State"><code>pub struct State { ... }</code></a>
+<ul>
+<li><a href="#State.squeeze"><code>pub fn (s: mut State) squeeze(out: mut [4][168]Secret[u8])</code></a></li>
+<li><a href="#State.squeeze_public"><code>pub fn (s: mut State) squeeze_public(out: mut [4][168]u8)</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="shake128_rate"><a href="#shake128_rate">let shake128_rate</a></h3>
+<pre>pub let shake128_rate: size = 168</pre>
+<p>The rate of SHAKE128 in bytes.</p>
+<h3 id="shake256_rate"><a href="#shake256_rate">let shake256_rate</a></h3>
+<pre>pub let shake256_rate: size = 136</pre>
+<p>The rate of SHAKE256 in bytes.</p>
+<h2>Functions</h2>
+<h3 id="absorb"><a href="#absorb">fn absorb</a></h3>
+<pre>pub fn absorb(rate: size, seed: []<a href="prelude.html#Secret">Secret</a>[u8], suffixes: [4][2]u8, n: size) -&gt; <a href="#State">State</a></pre>
+<p>The four streams SHAKE(seed ‖ suffixes[k][0..n]) for k in 0..4, of
+SHAKE128 for a rate of 168 and SHAKE256 for 136. The seed and a
+suffix fit one block with the padding: seed.len() + n &lt; rate.</p>
+<h2>Types</h2>
+<h3 id="State"><a href="#State">struct State</a></h3>
+<pre>pub struct State {
+    // private fields omitted
+}</pre>
+<p>Four SHAKE streams with their input absorbed, each block squeezed
+in turn.</p>
+<h4 id="State.squeeze"><a href="#State.squeeze">fn (State) squeeze</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#State">State</a>) squeeze(out: mut [4][168]<a href="prelude.html#Secret">Secret</a>[u8])</pre>
+<p>The next block of each stream, rate bytes, into out[k].</p>
+</div>
+<h4 id="State.squeeze_public"><a href="#State.squeeze_public">fn (State) squeeze_public</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#State">State</a>) squeeze_public(out: mut [4][168]u8)</pre>
+<p>squeeze, for streams from a public seed: the blocks as public bytes.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

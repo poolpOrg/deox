@@ -368,12 +368,12 @@ checked by its count and checksum.</p>
 <p><em>Done.</em> std/math/ntheory holds <code>Mod[M]</code> and every function above,
 with three differences from this page:</p>
 <ul>
-<li><strong>The modulus is below 2^63, not 2^64.</strong> The compiler holds a
-constant argument in an <code>int64</code> whatever the parameter's type, so
-<code>Mod[18446744073709551557]</code> is refused. It now gets a message
-saying so, where it got "is not a size". <code>Mod[2^63 - 25]</code>, the
-largest prime below 2^63, stands in for <code>Mod[2^64 - 59]</code> in the
-tests. Holding a <code>u64</code> constant is a compiler change of its own.</li>
+<li><strong>The modulus was below 2^63 at first, not 2^64.</strong> The compiler
+held a constant argument in an <code>int64</code> whatever the parameter's
+type, so <code>Mod[18446744073709551557]</code> was refused, and
+<code>Mod[2^63 - 25]</code> stood in for it in the tests. #594 made a
+constant argument take its type's whole range, and the tests now
+have <code>Mod[2^64 - 59]</code> and <code>Mod[2^64 - 1]</code> beside it.</li>
 <li>**<code>crt</code>'s second value is the lcm of the moduli,** as SymPy's
 <code>solve_congruence</code> gives it. SymPy's <code>crt</code> gives their product
 where they are not coprime, so the vectors come from
@@ -414,8 +414,8 @@ targets with an operating system, as bigint's random functions are.</p>
 <p>The tests:</p>
 <ul>
 <li>std/math/ntheory/mod_test.dx holds the laws over <code>Mod[2]</code>,
-<code>Mod[7]</code>, <code>Mod[2^61 - 1]</code>, <code>Mod[2^63 - 25]</code>, <code>Mod[9]</code>,
-<code>Mod[10^6]</code> and <code>Mod[2^63 - 1]</code>, Fermat's little theorem for the
+<code>Mod[7]</code>, <code>Mod[2^61 - 1]</code>, <code>Mod[2^63 - 25]</code>, <code>Mod[2^64 - 59]</code>,
+<code>Mod[9]</code>, <code>Mod[10^6]</code>, <code>Mod[2^63 - 1]</code> and <code>Mod[2^64 - 1]</code>, Fermat's little theorem for the
 primes, the non-units of a composite refused, the literals, and
 the generic elimination over <code>Mod[10^9 + 7]</code>.</li>
 <li>ntheory_test.dx holds known answers: pseudoprimes to the
