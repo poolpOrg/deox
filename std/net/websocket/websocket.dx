@@ -59,6 +59,7 @@ import "crypto/rand"
 import "crypto/sha1"
 import "strings"
 import "sync"
+import "task"
 import "time"
 import "net/url"
 
@@ -489,16 +490,19 @@ pub struct Conn {
     // Why the connection is over, once it is.
     failed: Option[Error]
     pong_count: sync.AtomicInt
+    // The task that keeps the write timeout, cancelled and joined when
+    // the connection is dropped.
+    tasks: task.Group
 }
 
 // Closes a connection whose write has waited too long for its peer.
-fn watchdog(raw: own http.Raw, limit: time.Duration) {
+fn watchdog(raw: http.Raw, limit: time.Duration) {
     let mut tick = time.nanoseconds(limit.nanos() / 4)
     if tick < 5 * time.millisecond { tick = 5 * time.millisecond }
     if tick > 2 * time.second { tick = 2 * time.second }
     loop {
         time.sleep(tick)
-        if raw.is_done() { return }
+        if raw.is_done() || task.cancelled() { return }
         if raw.stalled() > limit {
             raw.close()
             return
@@ -516,7 +520,12 @@ fn connect(raw: own http.Raw, server: bool, opts: Options, proto: string, agreed
         pack.takeover = if server { !a.server_no_takeover } else { !a.client_no_takeover }
         unpack.takeover = if server { !a.client_no_takeover } else { !a.server_no_takeover }
     }
-    if opts.write_timeout > 0 as time.Duration { spawn watchdog(raw.copy(), opts.write_timeout) }
+    let tasks = task.group()
+    if opts.write_timeout > 0 as time.Duration {
+        let watched = raw.copy()
+        let limit = opts.write_timeout
+        tasks.start(fn() { watchdog(watched, limit) })
+    }
     let tx = Sender{
         raw: raw.copy(),
         box: sync.mutex(Outbox{ packer: pack, packing: compressed, streaming: false }),
@@ -549,6 +558,7 @@ fn connect(raw: own http.Raw, server: bool, opts: Options, proto: string, agreed
         unpacker: unpack,
         failed: None,
         pong_count: sync.atomic(0),
+        tasks: tasks,
     }
 }
 
@@ -899,13 +909,15 @@ pub fn (p: own Pending) wait() -> Option[Conn] {
 
 /// Checks that req asks for a WebSocket connection that opts allows,
 /// and makes the 101 response that agrees to it. The handler returns
-/// the response and hands the Pending to the task that will speak:
+/// the response and hands the Pending to the task that will speak,
+/// started in a task.Group the handler holds:
 ///
 ///   let (resp, pending) = match websocket.accept(req, opts) {
 ///       Ok(agreed) => agreed
 ///       Err(e)     => return e.response()
 ///   }
-///   spawn chat(pending)
+///   let mut slot = Some(pending)
+///   h.tasks.start(fn() { if let Some(p) = slot.take() { chat(p) } })
 ///   return resp
 ///
 /// upgrade does all of this. The request must be a GET of HTTP/1.1
@@ -988,7 +1000,16 @@ fn serve_with[F: fn(own Conn) + shareable + copyable](p: own Pending, f: own F) 
 pub fn upgrade[F: fn(own Conn) + shareable + copyable](req: http.Request, opts: Options, f: own F) -> http.Response {
     match accept(req, opts) {
         Ok((resp, pending)) => {
-            spawn serve_with(pending, f)
+            // The task outlives the handler, which returns the 101 before
+            // the connection is handed over: it holds a copy of its group,
+            // which ends with it, or with the scope the handler runs in.
+            let tasks = task.group()
+            let held = tasks.copy()
+            let mut slot = Some(pending)
+            tasks.start(fn() {
+                if held.is_cancelled() { return }
+                if let Some(p) = slot.take() { serve_with(p, f.copy()) }
+            })
             return resp
         }
         Err(e)              => return e.response()

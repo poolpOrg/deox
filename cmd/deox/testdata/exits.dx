@@ -5,10 +5,15 @@
 //
 //   exits sleep     main returns while a task sleeps in C for a minute
 //   exits spin      main returns while a task loops without parking
-//   exits code      os.exit(7) from a spawned task, main waiting on it
+//   exits code      os.exit(7) from another task, main waiting on it
 //   exits both      main returns while another task calls os.exit(9)
+//
+// The tasks are started in a group and each holds a copy of it, so that
+// main's copy is not the last: main returns without cancelling them or
+// waiting for them.
 
 import "os"
+import "task"
 import "time"
 
 extern "c" fn sleep(seconds: u32) -> u32
@@ -29,18 +34,26 @@ fn main() {
     let args = os.args()
     let mode = args.get(1) or ""
     let ready = chan ()()
+    let g = task.group()
     if mode == "sleep" {
-        for _ in 0..3 { spawn nap() }
+        for _ in 0..3 {
+            let held = g.copy()
+            g.start(fn() { if !held.is_cancelled() { nap() } })
+        }
     } else if mode == "spin" {
-        for i in 0..3 { spawn fn() { discard spin(i) } }
+        for i in 0..3 {
+            let held = g.copy()
+            g.start(fn() { if !held.is_cancelled() { discard spin(i) } })
+        }
     } else if mode == "code" {
-        spawn fn() {
+        g.start(fn() {
             print("leaving")
             os.exit(7)
-        }
+        })
         discard <-ready
     } else if mode == "both" {
-        spawn fn() { os.exit(9) }
+        let held = g.copy()
+        g.start(fn() { if !held.is_cancelled() { os.exit(9) } })
     }
     // Long enough for the tasks to be where they will stay.
     time.sleep(20 * time.millisecond)

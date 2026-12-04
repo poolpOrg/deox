@@ -5,6 +5,7 @@
 // usleep are main_thread_linux_test.dx's.
 
 import "ffi"
+import "task"
 
 // Computes without parking for a while, so that runnable tasks wait in
 // the queues while the test's task is in C.
@@ -17,7 +18,11 @@ fn busy(n: u64, done: own chan u64) {
 @test fn a_task_keeps_its_thread_after_a_long_foreign_call() {
     let tasks = 64
     let done = chan u64(tasks as size)
-    for i in 0..tasks { spawn busy(i as u64, done.copy()) }
+    let g = task.group()
+    for i in 0..tasks {
+        let to = done.copy()
+        g.start(fn() { busy(i as u64, to.copy()) })
+    }
     let mut moved = 0
     for _ in 0..10 {
         let mut before = 0 as ffi.c_int

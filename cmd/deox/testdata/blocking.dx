@@ -13,6 +13,7 @@ import "ffi"
 import "os"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
@@ -20,7 +21,7 @@ extern "c" fn sleep(seconds: u32) -> u32
 extern "c" fn abs(x: ffi.c_int) -> ffi.c_int
 extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
-fn due(at: int, late: own chan int) {
+fn due(at: int, late: chan int) {
     time.sleep(time.milliseconds(50))
     late <- time.millis(time.now() - at)
 }
@@ -28,12 +29,18 @@ fn due(at: int, late: own chan int) {
 fn timer() {
     let late = chan int(1)
     let from = time.now()
-    spawn due(from, late.copy())
-    unsafe { discard usleep(1000000 as ffi.c_uint) }
-    print(f"woke after {<-late or -1} ms, call returned after {time.since(from).millis()} ms")
+    with s = task.scope() {
+        s.start(fn() {
+            due(from, late)
+            return Ok
+        })
+        unsafe { discard usleep(1000000 as ffi.c_uint) }
+        print(f"woke after {<-late or -1} ms, call returned after {time.since(from).millis()} ms")
+        s.wait() or panic("timer: a task failed")
+    }
 }
 
-fn nap(done: own sync.WaitGroup) {
+fn nap(done: sync.WaitGroup) {
     unsafe { discard usleep(100000 as ffi.c_uint) }
     done.done()
 }
@@ -51,8 +58,16 @@ fn many(n: int) {
     let done = sync.wait_group()
     let from = time.now()
     done.add(n)
-    for _ in 0..n { spawn nap(done.copy()) }
-    done.wait()
+    with s = task.scope() {
+        for _ in 0..n {
+            s.start(fn() {
+                nap(done)
+                return Ok
+            })
+        }
+        done.wait()
+        s.wait() or panic("many: a task failed")
+    }
     print(f"{n} calls took {time.since(from).millis()} ms on {threads()} threads")
 }
 
@@ -62,6 +77,8 @@ fn long_nap() {
 
 let mut compared = 0
 let mut noted = 0
+// The tasks by_value starts, from whatever thread qsort calls it on.
+let notes = task.group()
 
 fn note() { noted += 1 }
 
@@ -69,7 +86,7 @@ fn note() { noted += 1 }
 // queues: it counts, and now and then starts a task.
 fn by_value(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
     compared += 1
-    if compared % 65536 == 0 { spawn note() }
+    if compared % 65536 == 0 { notes.start(fn() { note() }) }
     unsafe {
         let x = *ffi.as_ptr[ffi.c_int](a)
         let y = *ffi.as_ptr[ffi.c_int](b)
@@ -79,7 +96,7 @@ fn by_value(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
     }
 }
 
-fn ticker(stop: own sync.AtomicInt, worst: own chan int) {
+fn ticker(stop: sync.AtomicInt, worst: chan int) {
     let mut late = 0
     let mut ticks = 0
     while stop.load() == 0 {
@@ -97,25 +114,31 @@ fn callback() {
     let n = 2000000 as size
     let stop = sync.atomic(0)
     let worst = chan int(2)
-    spawn ticker(stop.copy(), worst.copy())
-    let mut xs = List[ffi.c_int]()
-    let mut x: u32 = 12345
-    for _ in 0..n {
-        x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
-        xs.push((x >> 8) as ffi.c_int)
+    with s = task.scope() {
+        s.start(fn() {
+            ticker(stop, worst)
+            return Ok
+        })
+        let mut xs = List[ffi.c_int]()
+        let mut x: u32 = 12345
+        for _ in 0..n {
+            x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
+            xs.push((x >> 8) as ffi.c_int)
+        }
+        unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), n, 4, by_value) }
+        let mut sorted = true
+        for i in 1..n {
+            if xs[i - 1] > xs[i] { sorted = false }
+        }
+        stop.store(1)
+        let late = <-worst or -1
+        let ticks = <-worst or -1
+        print(f"sorted {sorted}, {compared / 65536} tasks started and {noted} ran, {ticks} ticks, the latest {late} ms late")
+        s.wait() or panic("callback: a task failed")
     }
-    unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), n, 4, by_value) }
-    let mut sorted = true
-    for i in 1..n {
-        if xs[i - 1] > xs[i] { sorted = false }
-    }
-    stop.store(1)
-    let late = <-worst or -1
-    let ticks = <-worst or -1
-    print(f"sorted {sorted}, {compared / 65536} tasks started and {noted} ran, {ticks} ticks, the latest {late} ms late")
 }
 
-fn syncer(path: own string, done: own chan int) {
+fn syncer(path: string, done: chan int) {
     let f = os.create(path) or panic("create")
     let from = time.now()
     let mut rounds = 0
@@ -132,12 +155,25 @@ fn fsync() {
     let stop = sync.atomic(0)
     let worst = chan int(2)
     let done = chan int(1)
-    spawn ticker(stop.copy(), worst.copy())
-    spawn syncer(f"{dir}/data", done.copy())
-    let rounds = <-done or -1
-    stop.store(1)
-    let late = <-worst or -1
-    let ticks = <-worst or -1
+    let path = f"{dir}/data"
+    let mut rounds = -1
+    let mut late = -1
+    let mut ticks = -1
+    with s = task.scope() {
+        s.start(fn() {
+            ticker(stop, worst)
+            return Ok
+        })
+        s.start(fn() {
+            syncer(path, done)
+            return Ok
+        })
+        rounds = <-done or -1
+        stop.store(1)
+        late = <-worst or -1
+        ticks = <-worst or -1
+        s.wait() or panic("fsync: a task failed")
+    }
     discard os.remove_all(dir)
     print(f"{rounds} syncs in 300 ms, {ticks} ticks, the latest {late} ms late")
 }
@@ -161,7 +197,11 @@ fn main() {
     } else if mode == "many" {
         many(n)
     } else if mode == "exit" {
-        spawn long_nap()
+        // The task holds a copy of its group, so that main's is not the
+        // last: main returns without cancelling it or waiting for it.
+        let g = task.group()
+        let held = g.copy()
+        g.start(fn() { if !held.is_cancelled() { long_nap() } })
         time.sleep(time.milliseconds(20))
         print("main returns")
     } else if mode == "callback" {

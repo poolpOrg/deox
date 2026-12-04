@@ -133,8 +133,8 @@ Three changes to that policy:
 - The next task is drawn from the runnable ones by the seed, not
   taken from the head of the queue.
 - `dx_rand` is seeded from `N`, and draws only for `select`.
-- **Yield points.** A lock, an unlock, an `AtomicInt` operation and a
-  `spawn` may yield, with a probability the seed draws per run. This is
+- **Yield points.** A lock, an unlock, an `AtomicInt` operation and the
+  start of a task may yield, with a probability the seed draws per run. This is
   what makes the claim of the previous section true: two tasks that
   update an atomic between parks interleave there in a parallel run,
   and the simulator must be able to interleave them too.

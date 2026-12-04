@@ -5,6 +5,7 @@ import "io"
 import "net/http"
 import "net"
 import "time"
+import "task"
 
 fn slow_or_quick(req: http.Request) -> http.Response {
     if req.path() == "/slow" { time.sleep(300 * time.millisecond) }
@@ -41,7 +42,12 @@ fn main() -> Result[(), Error] {
     let server = context.with_cancel(root)
     let l3 = net.listen("127.0.0.1:0")?
     let base = "http://" + l3.addr()
-    spawn http.serve_ctx(l3, http.fn_handler(slow_or_quick), server.copy())
+    let tasks = task.group()
+    let mut slot = Some(l3)
+    let stop = server.copy()
+    tasks.start(fn() {
+        if let Some(l) = slot.take() { discard http.serve_ctx(l, http.fn_handler(slow_or_quick), stop.copy()) }
+    })
     print((http.get(base + "/quick")?).body)
     let short = context.with_timeout(root, 30 * time.millisecond)
     match http.get_ctx(short, base + "/slow") {

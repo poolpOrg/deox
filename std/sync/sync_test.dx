@@ -1,3 +1,5 @@
+import "task"
+
 fn count_up(m: own Mutex[int], w: own WaitGroup) {
     for _ in 0..1000 {
         m.lock(fn(v) { v += 1 })
@@ -9,10 +11,13 @@ fn count_up(m: own Mutex[int], w: own WaitGroup) {
     let m = mutex(0)
     let w = wait_group()
     w.add(8)
-    for _ in 0..8 {
-        spawn count_up(m.copy(), w.copy())
+    with s = task.scope() {
+        for _ in 0..8 {
+            s.start(fn() { count_up(m.copy(), w.copy()); return Ok })
+        }
+        w.wait()
+        s.wait() or panic("the counting tasks failed")
     }
-    w.wait()
     assert(m.get(fn(v) => v) == 8000, f"count {m.get(fn(v) => v)}")
     let old = m.swap(1)
     assert(old == 8000 && m.get(fn(v) => v) == 1, "swap")
@@ -36,10 +41,13 @@ fn bump(a: own AtomicInt, w: own WaitGroup) {
     let a = atomic(0)
     let w = wait_group()
     w.add(8)
-    for _ in 0..8 {
-        spawn bump(a.copy(), w.copy())
+    with s = task.scope() {
+        for _ in 0..8 {
+            s.start(fn() { bump(a.copy(), w.copy()); return Ok })
+        }
+        w.wait()
+        s.wait() or panic("the counting tasks failed")
     }
-    w.wait()
     assert(a.load() == 8000, f"count {a.load()}")
     assert(a.compare_swap(8000, 1) && !a.compare_swap(8000, 2) && a.load() == 1, "compare and swap")
     a.store(5)
@@ -73,8 +81,11 @@ fn set_up(o: own Once, runs: own AtomicInt, seen: own AtomicInt, w: own WaitGrou
     let seen = atomic(0)
     let w = wait_group()
     w.add(16)
-    for _ in 0..16 { spawn set_up(o.copy(), runs.copy(), seen.copy(), w.copy()) }
-    w.wait()
+    with s = task.scope() {
+        for _ in 0..16 { s.start(fn() { set_up(o.copy(), runs.copy(), seen.copy(), w.copy()); return Ok }) }
+        w.wait()
+        s.wait() or panic("the tasks failed")
+    }
     assert(runs.load() == 1, f"ran {runs.load()} times")
     assert(seen.load() == 1600, f"{seen.load()} of 1600 calls returned after it had run")
     o.run(fn() { discard runs.add(1) })

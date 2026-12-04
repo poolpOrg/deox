@@ -9,6 +9,7 @@ import "os"
 import "os/process"
 import "strings"
 import "sync"
+import "task"
 import "crypto/tls"
 import "net/websocket"
 
@@ -97,7 +98,10 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     let colon = strings.last_index(addr, ":") or 0
     let port = addr[colon..].copy()
     let ctx = context.with_cancel(context.background())
-    spawn serve_tls(l, ctx.copy())
+    let g = task.group()
+    let mut listener = Some(l)
+    let served = ctx.copy()
+    g.start(fn() { if let Some(l) = listener.take() { serve_tls(l, served.copy()) } })
 
     let mut trusting = tls.config()
     trusting.roots_file = dir + "/ca.pem"
@@ -112,7 +116,8 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     // carries both directions.
     let wg = sync.wait_group()
     wg.add(1)
-    spawn send_numbers(c.sender(), 30, wg.copy())
+    let (tx, w) = (c.sender(), wg.copy())
+    g.start(fn() { send_numbers(tx.copy(), 30, w.copy()) })
     for i in 0..30 {
         assert(strings.starts_with(text_of(c.read()?), f"T:{i}:"), "messages from the other task, in order")
     }
@@ -158,7 +163,10 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
     let ctx = context.with_cancel(context.background())
-    spawn serve_plain(l, ctx.copy())
+    let g = task.group()
+    let mut listener = Some(l)
+    let served = ctx.copy()
+    g.start(fn() { if let Some(l) = listener.take() { serve_plain(l, served.copy()) } })
     let mut c = dial(f"ws://{addr}/", websocket.options())?
     c.write_text("plain")?
     assert(text_of(c.read()?) == "T:plain", "ws:// through wss.dial")

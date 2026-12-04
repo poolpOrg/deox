@@ -1,5 +1,6 @@
 import "net"
 import "net/http"
+import "task"
 import "time"
 
 // Three events, one when the client has read the one before, then
@@ -34,7 +35,10 @@ fn (h: Events) handle(req: http.Request) -> http.Response {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
     let turn = chan ()(1)
-    spawn http.serve(l, Events{ turn: turn.copy() })
+    let g = task.group()
+    let mut listener = Some(l)
+    let h = Events{ turn: turn.copy() }
+    g.start(fn() { if let Some(l) = listener.take() { discard http.serve(l, h.copy()) } })
     let req = http.request("GET", f"http://{addr}/stream", "") or panic("request")
     let resp = http.client().open_until(req, time.after(5 * time.second)) or panic("open")
     assert((resp.headers.get("content-type") or "?") == "text/event-stream", "the type")

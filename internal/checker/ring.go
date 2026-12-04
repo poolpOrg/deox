@@ -133,6 +133,15 @@ func (c *Checker) notRing(t types.Type, field bool) string {
 		}
 		fn, ok := c.operatorMethod(t, name, arity)
 		switch {
+		case fn == nil && name == "div" && !c.sameOwner(n):
+			// Every ring method is there: the type is a ring whose
+			// package left out /, as bigint.Int's does, so a field
+			// algorithm cannot run over it.
+			msg := "it is a ring and no field, as it has no div"
+			if alts := operationsByKind(n, t, "div"); alts != "" {
+				msg += ": its quotients are named by how they round, " + alts
+			}
+			return msg + "; bound the parameter by ring"
 		case fn == nil:
 			return fmt.Sprintf("it has no method %s; a %s has the operators' methods, %s", name, what, shape)
 		case !ok:
