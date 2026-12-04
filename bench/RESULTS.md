@@ -13,6 +13,55 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-05, crypto: AES-GCM's 512-bit kernels on 32 blocks a turn
+
+#535, AES-GCM's schedule. The stitched kernels on 512-bit registers,
+`seal512` and `open512`, now run eight vectors of four blocks a turn
+where they ran four, with Karatsuba's three carry-less products a block
+where the schoolbook takes four, and the GHASH state in a 512-bit
+register; std/crypto/internal/aesgcm_hw's comment says why each. On the
+kernels alone (hw_amd64_test.dx's benchmarks, best of five, one core,
+1 MiB, the output buffer reused), sealing went from 61.7 to 50.8 µs and
+opening from 61.8 to 52.9, CTR alone being 41 and GHASH alone 51.
+
+Through `aesgcm.Cipher.seal` on 1 MiB, best of three runs of 3,000 seals
+on one core, each seal allocating its output as the API does:
+
+| build | main (µs) | this (µs) |
+|---|---:|---:|
+| C backend | 56.2 | 52.2 |
+| LLVM backend | 64.5 | 48.0 |
+
+`bench/crypto/run.py --runs 5 --ms 300`, before (main at a8cb81d6) and
+after, one run each, AMD Ryzen AI Max+ 395, Linux 7.2, load average 2.7
+to 1.2; both agreed on all 45 outputs. Its AES-GCM rows, GB/s:
+
+| operation | OpenSSL | C before | C after | LLVM before | LLVM after |
+|---|---:|---:|---:|---:|---:|
+| AES-128-GCM seal 16 KiB | 26.9 | 16.8 | 17.4 | 15.7 | 17.5 |
+| AES-128-GCM seal 1 MiB | 30.2 | 18.1 | 18.5 | 17.4 | 20.1 |
+| AES-256-GCM seal 16 KiB | 23.6 | 14.6 | 15.9 | 14.3 | 16.0 |
+| AES-256-GCM seal 1 MiB | 26.7 | 16.0 | 16.7 | 15.6 | 18.2 |
+
+The C backend's gain is smaller in run.py's rows than through the API
+alone, 2 to 9% against 7%, within what one run of each varies by; the
+LLVM backend's is 13 to 16%. The other rows of the two runs are within
+3% of each other.
+
+What was measured on the way, for the next step. On this core VAESENC on
+zmm issues two a cycle with a latency of five, and VPCLMULQDQ on zmm one
+every two cycles with a latency of six; the two overlap. CTR alone on
+eight vectors a turn runs at 28.7 GB/s, a little under OpenSSL's whole
+GCM, and the stitched kernel takes about 125 cycles a turn of 32 blocks
+where the instructions it issues need about 50: neither the products'
+count (Karatsuba alone gained 8%), nor the chain from one turn's state to
+the next (cut, the time did not move), nor memory (64 KiB runs at the
+same rate) is what is left. Sixteen vectors a turn made the AES part 13%
+faster and the whole slower, the ciphertext going through the stack.
+What is left looks like the overlap of one turn's last rounds and
+stores with the next one's first rounds, which OpenSSL's code arranges
+by hand: a schedule to write, not a count to cut.
+
 ## 2026-11-30, crypto: ML-DSA and ML-KEM: four Keccaks and a cheaper SampleInBall
 
 #535 step 6 (docs/hwcrypto.md, step 14). Before (curve25519-inline at
