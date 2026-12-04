@@ -169,13 +169,15 @@ line, and is made from the files it lists:
 - a package's line, from the first sentence of its overview, the `//`
   comment that opens `std/PATH/NAME.dx`.
 
-So a pull request that adds a sketch, finishes one of its steps or
-adds a package edits only that file, runs `go run ./internal/lists`,
-and commits what it writes with it. `go test ./internal/lists`, in the
-prose job and in the fast one, fails when a list is not what the files
-say, and names the command. The rows are sorted by file name and by
-import path, so two pull requests that each add one change different
-lines, and merge without a conflict unless their rows are neighbours.
+A pull request that adds a sketch, finishes one of its steps or adds a
+package edits only that file and leaves the lists alone: two that each
+added one used to change neighbouring rows and conflict. After a push
+to main, .github/workflows/lists.yml writes the lists again and, when
+they changed, opens or updates one pull request from the branch
+lists/refresh, which merges itself once its checks pass.
+`go test ./internal/lists` fails on main when a list is not what the
+files say, and names the command; on a pull request it skips.
+`go run ./internal/lists` still writes them on a desk, to see them.
 
 ## Adding a standard package
 
@@ -192,9 +194,9 @@ lines, and merge without a conflict unless their rows are neighbours.
    without a comment (`TestStd`); the second for a package without a
    test file or with a failing test; the third if the formatter's
    output for a file does not parse back to the same tree.
-5. Run `go run ./internal/lists`, which adds the package to SPEC.md
-   §8.2's list with the first sentence of its overview, and say what
-   it is in the README, in a sentence.
+5. Say what it is in the README, in a sentence. SPEC.md §8.2's list
+   gets the package, with the first sentence of its overview, after
+   the pull request merges (.github/workflows/lists.yml).
 
 Nothing registers a package: `stdlib.go` embeds the whole `std/` tree,
 and an import path without a dot in its first element resolves there.
