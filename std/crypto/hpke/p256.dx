@@ -1,6 +1,7 @@
-// DHKEM(P-256) through ecdh, the system's libcrypto.
+// DHKEM(P-256) through ecdh, the system's libcrypto, which Android's NDK
+// has not.
 
-@build(os != "none" && os != "wasi")
+@build(os != "none" && os != "wasi" && os != "android")
 import "crypto/ecdh"
 
 fn p256_key(sk: string) -> Result[ecdh.PrivateKey, Error] {

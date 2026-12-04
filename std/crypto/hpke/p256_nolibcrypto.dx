@@ -1,6 +1,7 @@
-// Without a libcrypto, P-256 is Unsupported.
+// Without a libcrypto, P-256 is Unsupported: none, wasi and Android,
+// whose NDK has none.
 
-@build(os == "none" || os == "wasi")
+@build(os == "none" || os == "wasi" || os == "android")
 
 fn p256_public(sk: string) -> Result[string, Error] {
     return Err(Unsupported(kem: Kem.P256.name()))

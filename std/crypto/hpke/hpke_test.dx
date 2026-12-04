@@ -77,9 +77,19 @@ fn sides(v: Vector) -> Result[(Context, Context), Error] {
     return Ok((s, r))
 }
 
+// Whether this build has the KEM: P-256 is Unsupported without a
+// libcrypto (none, wasi, Android), and its cases are left out there.
+fn has(kem: Kem) -> bool {
+    match derive_key_pair(kem, "thirty-two bytes of ikm, no fewer") {
+        Err(Unsupported(_)) => return false
+        _                   => return true
+    }
+}
+
 @test fn rfc9180_key_schedules() -> Result[(), Error] {
     for n in 0..rfc9180.len() {
         let v = vector(n)
+        if !has(v.suite.kem) { continue }
         let what = f"RFC 9180 vector {n}, mode {strings.split(rfc9180[n], " ")[0]}, {v.suite.kem.name()}"
         let (sk_r, pk_r) = derive_key_pair(v.suite.kem, v.ikm_r)?
         assert(sk_r == v.sk_r && pk_r == v.pk_r, f"{what}: the recipient's key pair")
@@ -105,6 +115,7 @@ fn sides(v: Vector) -> Result[(Context, Context), Error] {
         let f = strings.split(line, " ")
         let n = num(f[0])
         let v = vector(n)
+        if !has(v.suite.kem) { continue }
         let (s0, r0) = sides(v)?
         let mut s = s0
         let mut r = r0
@@ -128,7 +139,9 @@ fn sides(v: Vector) -> Result[(Context, Context), Error] {
     for line in rfc9180_export {
         let f = strings.split(line, " ")
         let n = num(f[0])
-        let (s, r) = sides(vector(n))?
+        let v = vector(n)
+        if !has(v.suite.kem) { continue }
+        let (s, r) = sides(v)?
         let want = raw(f[3])
         assert(s.export(raw(f[1]), num(f[2]))? == want, f"RFC 9180 vector {n}: the sender's export")
         assert(r.export(raw(f[1]), num(f[2]))? == want, f"RFC 9180 vector {n}: the recipient's export")
@@ -141,6 +154,7 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
 
 @test fn every_suite_seals_and_opens() -> Result[(), Error] {
     for kem in all_kems {
+        if !has(kem) { continue }
         for kdf in [Kdf.Sha256, Kdf.Sha512] {
             for aead in all_aeads {
                 let suite = Suite{ kem: kem, kdf: kdf, aead: aead }
@@ -148,12 +162,12 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
                 let (enc, sealed) = seal(suite, pk, "info", "aad", "a message")?
                 assert(open(suite, enc, sk, "info", "aad", sealed)? == "a message", f"{kem.name()}: opened")
                 match open(suite, enc, sk, "info", "other aad", sealed) {
-                    Err(Open) => {}
-                    _ => panic("another aad is refused")
+                    Err(Open) => { }
+                    _         => panic("another aad is refused")
                 }
                 match open(suite, enc, sk, "other info", "aad", sealed) {
-                    Err(Open) => {}
-                    _ => panic("another info is refused")
+                    Err(Open) => { }
+                    _         => panic("another info is refused")
                 }
             }
         }
@@ -170,8 +184,8 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
     let second = s.seal("", "two")?
     let mut r = recipient(suite, enc, sk, "", base())?
     match r.open("", second) {
-        Err(Open) => {}
-        _ => panic("the second message is not the first")
+        Err(Open) => { }
+        _         => panic("the second message is not the first")
     }
     assert(r.sequence() == 0, "a refused message leaves the sequence number")
     assert(r.open("", first)? == "one" && r.open("", second)? == "two", "in order")
@@ -180,6 +194,12 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
 
 @test fn the_modes_authenticate() -> Result[(), Error] {
     let suite = Suite{ kem: Kem.P256, kdf: Kdf.Sha256, aead: Aead.Aes128Gcm }
+    if !has(suite.kem) {
+        match generate(suite.kem) {
+            Err(Unsupported(_)) => return Ok
+            _                   => panic("P-256 is either there or Unsupported")
+        }
+    }
     let (sk_r, pk_r) = generate(suite.kem)?
     let (sk_s, pk_s) = generate(suite.kem)?
     let (_, other) = generate(suite.kem)?
@@ -191,13 +211,13 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
     assert(r.open("", sealed)? == "from s", "auth_psk")
     let mut wrong = recipient(suite, enc, sk_r, "", Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: "", sender_public: other.copy() })?
     match wrong.open("", sealed) {
-        Err(Open) => {}
-        _ => panic("another sender's key")
+        Err(Open) => { }
+        _         => panic("another sender's key")
     }
     let mut no_psk = recipient(suite, enc, sk_r, "", Options{ psk: "", psk_id: "", sender_private: "", sender_public: pk_s.copy() })?
     match no_psk.open("", sealed) {
-        Err(Open) => {}
-        _ => panic("no pre-shared key")
+        Err(Open) => { }
+        _         => panic("no pre-shared key")
     }
     return Ok
 }
@@ -206,8 +226,8 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
     let suite = Suite{ kem: Kem.X25519, kdf: Kdf.Sha256, aead: Aead.Aes256Gcm }
     let (sk, pk) = generate(suite.kem)?
     match sender(suite, pk, "", Options{ psk: "key", psk_id: "", sender_private: "", sender_public: "" }) {
-        Err(PskInputs) => {}
-        _ => panic("a pre-shared key without its id")
+        Err(PskInputs) => { }
+        _              => panic("a pre-shared key without its id")
     }
     match seal(suite, pk[0..31], "", "", "m") {
         Err(KeyLength(_, want, got)) => assert(want == 32 && got == 31, "the lengths")
@@ -215,36 +235,38 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
     }
     let zeros = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
     match seal(suite, zeros, "", "", "m") {
-        Err(LowOrder) => {}
-        _ => panic("a public key of small order")
+        Err(LowOrder) => { }
+        _             => panic("a public key of small order")
     }
     match open(suite, zeros, sk, "", "", "sealed message of some length") {
-        Err(LowOrder) => {}
-        _ => panic("an enc of small order")
+        Err(LowOrder) => { }
+        _             => panic("an enc of small order")
     }
     let p = Suite{ kem: Kem.P256, kdf: Kdf.Sha256, aead: Aead.Aes128Gcm }
-    let (_, ppk) = generate(p.kem)?
-    let mut bad = strbuf()
-    bad.push(ppk[0..64])
-    bad.push_byte(ppk[64] ^ 1)
-    match seal(p, bad.into_string(), "", "", "m") {
-        Err(InvalidKey(_)) => {}
-        _ => panic("a point that is not on P-256")
+    if has(p.kem) {
+        let (_, ppk) = generate(p.kem)?
+        let mut bad = strbuf()
+        bad.push(ppk[0..64])
+        bad.push_byte(ppk[64] ^ 1)
+        match seal(p, bad.into_string(), "", "", "m") {
+            Err(InvalidKey(_)) => { }
+            _                  => panic("a point that is not on P-256")
+        }
     }
     match derive_key_pair(Kem.X25519, "short") {
-        Err(KeyLength(_, _, _)) => {}
-        _ => panic("ikm under 32 bytes")
+        Err(KeyLength(_, _, _)) => { }
+        _                       => panic("ikm under 32 bytes")
     }
     let e = Suite{ kem: Kem.X25519, kdf: Kdf.Sha512, aead: Aead.ExportOnly }
     let (enc, s0) = sender(e, pk, "", base())?
     let mut s = s0
     match s.seal("", "m") {
-        Err(NoAead) => {}
-        _ => panic("an export-only context seals nothing")
+        Err(NoAead) => { }
+        _           => panic("an export-only context seals nothing")
     }
     match s.export("", 255 * 64 + 1) {
-        Err(TooLong(_)) => {}
-        _ => panic("an export longer than the KDF gives")
+        Err(TooLong(_)) => { }
+        _               => panic("an export longer than the KDF gives")
     }
     let r = recipient(e, enc, sk, "", base())?
     assert(s.export("ctx", 255 * 64)? == r.export("ctx", 255 * 64)?, "the longest export")
@@ -253,8 +275,8 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
     c.seq = 0xFFFF_FFFF_FFFF_FFFE
     let last = c.seal("", "m")?
     match c.seal("", "m") {
-        Err(MessageLimit) => {}
-        _ => panic("a sequence number that would wrap")
+        Err(MessageLimit) => { }
+        _                 => panic("a sequence number that would wrap")
     }
     let mut rc = recipient(suite, enc2, sk, "", base())?
     rc.seq = 0xFFFF_FFFF_FFFF_FFFE
