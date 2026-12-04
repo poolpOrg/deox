@@ -5681,7 +5681,9 @@ declared (§3.1, §6.3):
   `rational.Rational` is one. `bigint.Int` is a ring and no field: its
   quotient would truncate, as an integer's does, so it has no `div` and
   no `/`, and names each quotient by how it rounds, `div_trunc`,
-  `div_floor`, `div_euclid` and `div_ceil`.
+  `div_floor`, `div_euclid` and `div_ceil`. `complex.Complex[T]` is a
+  field where `T` is one: its `div` is a method of those instances only
+  (§11.8), and over an integer `T` its quotient is `div_round`.
   `decimal.Decimal` is not, as its `add` can fail. `numeric` implies
   `ring` and `floating` implies `field`. A body bounded by `ring` alone
   has no literals, `T.zero()` is written for `0`, and each instance
