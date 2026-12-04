@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>math/poly · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package poly</h1>
+<p><code>import &quot;math/poly&quot;</code></p>
+<p>Polynomials in one variable over any ring: Poly[T], dense, its
+coefficients from the constant term up.</p>
+<pre><code>let x = poly.x[int]()
+let p = x.pow(3) - x.scale(2) + poly.constant(1)    // x**3 - 2*x + 1
+p.eval(2)                                             // 5
+p.derivative()                                        // 3*x**2 - 2
+let q = poly.of[Rational](cs)                         // from coefficients
+let (quo, rem) = poly.div_rem(a, b)                   // over a field
+poly.gcd(a, b)                                        // monic, over a field
+poly.gcd_int(a, b)                                    // over bigint.Int</code></pre>
+<p>T is any ring of the operator bounds (SPEC §11.1) that compares with
+<code>==</code>, copies and has a text: the built-in numbers, bigint.Int, rational.Rational,
+complex.Complex[T], ntheory.Mod[M], and Poly[T] itself, which is a
+ring, so Poly[Poly[T]] is a polynomial in two variables.</p>
+<p>A Poly is a value: every operation returns a new one. The last
+coefficient is never zero, the zero polynomial having none, so each
+polynomial has one representation and <code>==</code> compares them. The degree
+of the zero polynomial is -1, as PARI&#39;s and FLINT&#39;s are.</p>
+<p>Division has no operator: a method is declared for every T, and over
+a ring that is no field a quotient need not exist. div_rem, gcd,
+ext_gcd, resultant and discriminant are functions bounded by field;
+pseudo_div_rem and div_rem_monic work over any ring; content,
+primitive_part, gcd_int, resultant_int and discriminant_int are over
+the integers. The tests compare them with SymPy&#39;s
+(scripts/poly_vectors.py).</p>
+<p>format writes deoxlang&#39;s syntax, x**3 - 2*x + 1, which is SymPy&#39;s
+str for integer coefficients.</p>
+<p>Factoring: square_free (Yun&#39;s, over the rationals or the floats),
+square_free_mod and factor_mod over GF(p) (Musser&#39;s, then
+distinct-degree factorization and Cantor and Zassenhaus&#39; splitting),
+square_free_int, factor and factor_q over the integers and the
+rationals (Zassenhaus&#39; algorithm with Hensel lifting). Roots:
+rational_roots, and real_roots, which isolates each real root in an
+interval with rational ends by Descartes&#39; rule of signs, and refine,
+which narrows one to any width, exactly.</p>
+<p>Division with remainder, gcds and resultants: over a field by
+Euclid, and over any ring by pseudo-division.</p>
+<p>Factoring: square-free decomposition, irreducible factors over GF(p)
+by Cantor and Zassenhaus, and over the integers and the rationals by
+Zassenhaus&#39; algorithm with Hensel lifting.</p>
+<p>Polynomials over the integers, whose coefficients have no <code>/</code>:
+content, primitive part, the gcd by subresultants, and the resultant
+and discriminant through the rationals.</p>
+<p>Roots: the rational roots, and the real roots isolated exactly and
+refined to any width, by Descartes&#39; rule of signs with bisection.</p>
+<p>Polynomials over GF(p) with p a value, below 2^63: what factor_mod
+works in, and what factoring over the integers needs for a prime it
+picks while it runs, which Mod[M] cannot be. A polynomial is its
+coefficients from the constant term up, each from 0 up to p, with no
+trailing zero.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#of"><code>pub fn of[T: ring + equatable + copyable + formattable](cs: []T) -&gt; Poly[T]</code></a></li>
+<li><a href="#from_list"><code>pub fn from_list[T: ring + equatable + copyable + formattable](cs: own List[T]) -&gt; Poly[T]</code></a></li>
+<li><a href="#x"><code>pub fn x[T: ring + equatable + copyable + formattable]() -&gt; Poly[T]</code></a></li>
+<li><a href="#constant"><code>pub fn constant[T: ring + equatable + copyable + formattable](c: T) -&gt; Poly[T]</code></a></li>
+<li><a href="#monomial"><code>pub fn monomial[T: ring + equatable + copyable + formattable](c: T, n: size) -&gt; Poly[T]</code></a></li>
+<li><a href="#from_roots"><code>pub fn from_roots[T: ring + equatable + copyable + formattable](rs: []T) -&gt; Poly[T]</code></a></li>
+<li><a href="#div_rem"><code>pub fn div_rem[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -&gt; (Poly[T], Poly[T])</code></a></li>
+<li><a href="#div_rem_monic"><code>pub fn div_rem_monic[T: ring + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -&gt; (Poly[T], Poly[T])</code></a></li>
+<li><a href="#pseudo_div_rem"><code>pub fn pseudo_div_rem[T: ring + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -&gt; (Poly[T], Poly[T])</code></a></li>
+<li><a href="#gcd"><code>pub fn gcd[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -&gt; Poly[T]</code></a></li>
+<li><a href="#monic"><code>pub fn monic[T: field + equatable + copyable + formattable](p: Poly[T]) -&gt; Poly[T]</code></a></li>
+<li><a href="#ext_gcd"><code>pub fn ext_gcd[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -&gt; (Poly[T], Poly[T], Poly[T])</code></a></li>
+<li><a href="#resultant"><code>pub fn resultant[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -&gt; T</code></a></li>
+<li><a href="#discriminant"><code>pub fn discriminant[T: field + equatable + copyable + formattable](p: Poly[T]) -&gt; T</code></a></li>
+<li><a href="#square_free"><code>pub fn square_free[T: field + equatable + copyable + formattable](f: Poly[T]) -&gt; List[(Poly[T], u32)]</code></a></li>
+<li><a href="#square_free_mod"><code>pub fn square_free_mod[M: u64](f: Poly[ntheory.Mod[M]]) -&gt; List[(Poly[ntheory.Mod[M]], u32)]</code></a></li>
+<li><a href="#factor_mod"><code>pub fn factor_mod[M: u64](f: Poly[ntheory.Mod[M]]) -&gt; (ntheory.Mod[M], List[(Poly[ntheory.Mod[M]], u32)])</code></a></li>
+<li><a href="#square_free_int"><code>pub fn square_free_int(f: Poly[bigint.Int]) -&gt; (bigint.Int, List[(Poly[bigint.Int], u32)])</code></a></li>
+<li><a href="#factor"><code>pub fn factor(f: Poly[bigint.Int]) -&gt; (bigint.Int, List[(Poly[bigint.Int], u32)])</code></a></li>
+<li><a href="#factor_q"><code>pub fn factor_q(f: Poly[rational.Rational]) -&gt; (rational.Rational, List[(Poly[rational.Rational], u32)])</code></a></li>
+<li><a href="#content"><code>pub fn content(p: Poly[bigint.Int]) -&gt; bigint.Int</code></a></li>
+<li><a href="#primitive_part"><code>pub fn primitive_part(p: Poly[bigint.Int]) -&gt; Poly[bigint.Int]</code></a></li>
+<li><a href="#gcd_int"><code>pub fn gcd_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -&gt; Poly[bigint.Int]</code></a></li>
+<li><a href="#resultant_int"><code>pub fn resultant_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -&gt; bigint.Int</code></a></li>
+<li><a href="#discriminant_int"><code>pub fn discriminant_int(p: Poly[bigint.Int]) -&gt; bigint.Int</code></a></li>
+<li><a href="#rational_roots"><code>pub fn rational_roots(f: Poly[rational.Rational]) -&gt; List[rational.Rational]</code></a></li>
+<li><a href="#real_roots"><code>pub fn real_roots(f: Poly[rational.Rational]) -&gt; List[(rational.Rational, rational.Rational)]</code></a></li>
+<li><a href="#refine"><code>pub fn refine(f: Poly[rational.Rational], iv: (rational.Rational, rational.Rational), eps: rational.Rational) -&gt; (rational.Rational, rational.Rational)</code></a></li>
+<li><a href="#Poly"><code>pub struct Poly[T: ring + equatable + copyable + formattable] { ... }</code></a>
+<ul>
+<li><a href="#Poly.zero"><code>pub fn Poly[T].zero() -&gt; Poly[T]</code></a></li>
+<li><a href="#Poly.one"><code>pub fn Poly[T].one() -&gt; Poly[T]</code></a></li>
+<li><a href="#Poly.degree"><code>pub fn (p: Poly[T]) degree() -&gt; int</code></a></li>
+<li><a href="#Poly.coeff"><code>pub fn (p: Poly[T]) coeff(i: size) -&gt; T</code></a></li>
+<li><a href="#Poly.coeffs"><code>pub fn (p: Poly[T]) coeffs() -&gt; borrow []T</code></a></li>
+<li><a href="#Poly.lead"><code>pub fn (p: Poly[T]) lead() -&gt; T</code></a></li>
+<li><a href="#Poly.is_zero"><code>pub fn (p: Poly[T]) is_zero() -&gt; bool</code></a></li>
+<li><a href="#Poly.is_monic"><code>pub fn (p: Poly[T]) is_monic() -&gt; bool</code></a></li>
+<li><a href="#Poly.add"><code>pub fn (p: Poly[T]) add(q: Poly[T]) -&gt; Poly[T]</code></a></li>
+<li><a href="#Poly.sub"><code>pub fn (p: Poly[T]) sub(q: Poly[T]) -&gt; Poly[T]</code></a></li>
+<li><a href="#Poly.neg"><code>pub fn (p: Poly[T]) neg() -&gt; Poly[T]</code></a></li>
+<li><a href="#Poly.scale"><code>pub fn (p: Poly[T]) scale(k: T) -&gt; Poly[T]</code></a></li>
+<li><a href="#Poly.mul"><code>pub fn (p: Poly[T]) mul(q: Poly[T]) -&gt; Poly[T]</code></a></li>
+<li><a href="#Poly.pow"><code>pub fn (p: Poly[T]) pow(n: u64) -&gt; Poly[T]</code></a></li>
+<li><a href="#Poly.eval"><code>pub fn (p: Poly[T]) eval(v: T) -&gt; T</code></a></li>
+<li><a href="#Poly.compose"><code>pub fn (p: Poly[T]) compose(q: Poly[T]) -&gt; Poly[T]</code></a></li>
+<li><a href="#Poly.derivative"><code>pub fn (p: Poly[T]) derivative() -&gt; Poly[T]</code></a></li>
+<li><a href="#Poly.map"><code>pub fn (p: Poly[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -&gt; U) -&gt; Poly[U]</code></a></li>
+<li><a href="#Poly.format"><code>pub fn (p: Poly[T]) format() -&gt; string</code></a></li>
+<li><a href="#Poly.format_in"><code>pub fn (p: Poly[T]) format_in(v: string) -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="of"><a href="#of">fn of</a></h3>
+<pre>pub fn of[T: ring + equatable + copyable + formattable](cs: []T) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>The polynomial with these coefficients, the constant term first;
+trailing zeros are dropped.</p>
+<h3 id="from_list"><a href="#from_list">fn from_list</a></h3>
+<pre>pub fn from_list[T: ring + equatable + copyable + formattable](cs: own <a href="prelude.html#List">List</a>[T]) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>The polynomial with these coefficients, taken.</p>
+<h3 id="x"><a href="#x">fn x</a></h3>
+<pre>pub fn x[T: ring + equatable + copyable + formattable]() -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>The variable, x.</p>
+<h3 id="constant"><a href="#constant">fn constant</a></h3>
+<pre>pub fn constant[T: ring + equatable + copyable + formattable](c: T) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>The constant polynomial c.</p>
+<h3 id="monomial"><a href="#monomial">fn monomial</a></h3>
+<pre>pub fn monomial[T: ring + equatable + copyable + formattable](c: T, n: size) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>c x^n.</p>
+<h3 id="from_roots"><a href="#from_roots">fn from_roots</a></h3>
+<pre>pub fn from_roots[T: ring + equatable + copyable + formattable](rs: []T) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>The monic polynomial whose roots are rs: (x - r1)(x - r2)...</p>
+<h3 id="div_rem"><a href="#div_rem">fn div_rem</a></h3>
+<pre>pub fn div_rem[T: field + equatable + copyable + formattable](a: <a href="#Poly">Poly</a>[T], b: <a href="#Poly">Poly</a>[T]) -&gt; (<a href="#Poly">Poly</a>[T], <a href="#Poly">Poly</a>[T])</pre>
+<p>(q, r) with <code>a == q*b + r</code> and the degree of r below that of b, by
+Euclid&#39;s division by b&#39;s leading coefficient. Panics when b is zero.</p>
+<h3 id="div_rem_monic"><a href="#div_rem_monic">fn div_rem_monic</a></h3>
+<pre>pub fn div_rem_monic[T: ring + equatable + copyable + formattable](a: <a href="#Poly">Poly</a>[T], b: <a href="#Poly">Poly</a>[T]) -&gt; (<a href="#Poly">Poly</a>[T], <a href="#Poly">Poly</a>[T])</pre>
+<p>(q, r) with <code>a == q*b + r</code>, for a monic b, over any ring: no
+division is needed. Panics when b is not monic.</p>
+<h3 id="pseudo_div_rem"><a href="#pseudo_div_rem">fn pseudo_div_rem</a></h3>
+<pre>pub fn pseudo_div_rem[T: ring + equatable + copyable + formattable](a: <a href="#Poly">Poly</a>[T], b: <a href="#Poly">Poly</a>[T]) -&gt; (<a href="#Poly">Poly</a>[T], <a href="#Poly">Poly</a>[T])</pre>
+<p>(q, r) with <code>lc(b)^(deg a - deg b + 1) * a == q*b + r</code> and the degree
+of r below that of b, over any ring: SymPy&#39;s pdiv. When a&#39;s degree is
+below b&#39;s, (0, a). Panics when b is zero.</p>
+<h3 id="gcd"><a href="#gcd">fn gcd</a></h3>
+<pre>pub fn gcd[T: field + equatable + copyable + formattable](a: <a href="#Poly">Poly</a>[T], b: <a href="#Poly">Poly</a>[T]) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>The greatest common divisor of a and b, monic, by Euclid&#39;s
+algorithm; zero when both are zero.</p>
+<h3 id="monic"><a href="#monic">fn monic</a></h3>
+<pre>pub fn monic[T: field + equatable + copyable + formattable](p: <a href="#Poly">Poly</a>[T]) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>p divided by its leading coefficient; zero stays zero.</p>
+<h3 id="ext_gcd"><a href="#ext_gcd">fn ext_gcd</a></h3>
+<pre>pub fn ext_gcd[T: field + equatable + copyable + formattable](a: <a href="#Poly">Poly</a>[T], b: <a href="#Poly">Poly</a>[T]) -&gt; (<a href="#Poly">Poly</a>[T], <a href="#Poly">Poly</a>[T], <a href="#Poly">Poly</a>[T])</pre>
+<p>(g, s, t) with g the monic gcd of a and b and <code>s*a + t*b == g</code>, by
+the extended Euclidean algorithm. Both zero give three zeros.</p>
+<h3 id="resultant"><a href="#resultant">fn resultant</a></h3>
+<pre>pub fn resultant[T: field + equatable + copyable + formattable](a: <a href="#Poly">Poly</a>[T], b: <a href="#Poly">Poly</a>[T]) -&gt; T</pre>
+<p>The resultant of a and b: the product of b over a&#39;s roots, times
+lc(a)^deg b, zero when they share a root; by Euclid&#39;s algorithm.
+Zero when either is zero, as SymPy&#39;s.</p>
+<h3 id="discriminant"><a href="#discriminant">fn discriminant</a></h3>
+<pre>pub fn discriminant[T: field + equatable + copyable + formattable](p: <a href="#Poly">Poly</a>[T]) -&gt; T</pre>
+<p>The discriminant of p, (-1)^(n(n-1)/2) res(p, p&#39;) / lc(p) for p of
+degree n: zero when p has a repeated root. 1 for a polynomial of
+degree one, and 0 for a constant, as SymPy&#39;s.</p>
+<h3 id="square_free"><a href="#square_free">fn square_free</a></h3>
+<pre>pub fn square_free[T: field + equatable + copyable + formattable](f: <a href="#Poly">Poly</a>[T]) -&gt; <a href="prelude.html#List">List</a>[(<a href="#Poly">Poly</a>[T], u32)]</pre>
+<p>The square-free decomposition of f over a field of characteristic
+zero, the rationals or the floats, by Yun&#39;s algorithm: (g, k) with
+the g monic, square-free and coprime, and f its leading coefficient
+times the product of the g^k, by increasing k. Over GF(p) use
+square_free_mod, as a zero derivative there does not mean a
+constant. Zero and constants give an empty list.</p>
+<h3 id="square_free_mod"><a href="#square_free_mod">fn square_free_mod</a></h3>
+<pre>pub fn square_free_mod[M: u64](f: <a href="#Poly">Poly</a>[<a href="math.ntheory.html#Mod">ntheory.Mod</a>[M]]) -&gt; <a href="prelude.html#List">List</a>[(<a href="#Poly">Poly</a>[<a href="math.ntheory.html#Mod">ntheory.Mod</a>[M]], u32)]</pre>
+<p>The square-free decomposition of f over GF(M), M prime, by Musser&#39;s
+algorithm: (g, k) with the g monic, square-free and coprime, and f
+its leading coefficient times the product of the g^k, in order of k.
+Panics when M is not prime.</p>
+<h3 id="factor_mod"><a href="#factor_mod">fn factor_mod</a></h3>
+<pre>pub fn factor_mod[M: u64](f: <a href="#Poly">Poly</a>[<a href="math.ntheory.html#Mod">ntheory.Mod</a>[M]]) -&gt; (<a href="math.ntheory.html#Mod">ntheory.Mod</a>[M], <a href="prelude.html#List">List</a>[(<a href="#Poly">Poly</a>[<a href="math.ntheory.html#Mod">ntheory.Mod</a>[M]], u32)])</pre>
+<p>The factorization of f over GF(M), M prime: its leading coefficient
+and its monic irreducible factors, each with its multiplicity,
+ordered by degree and then by the coefficients from the highest down.
+Square-free decomposition, distinct-degree factorization, then
+Cantor and Zassenhaus&#39; equal-degree splitting, with the trace map
+over GF(2). The splitting draws, from a generator seeded from f, so
+a run repeats. Zero gives (0, []). Panics when M is not prime.</p>
+<h3 id="square_free_int"><a href="#square_free_int">fn square_free_int</a></h3>
+<pre>pub fn square_free_int(f: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; (<a href="math.bigint.html#Int">bigint.Int</a>, <a href="prelude.html#List">List</a>[(<a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>], u32)])</pre>
+<p>The square-free decomposition of f over the integers: its content,
+signed so that the parts have positive leading coefficients, and
+(g, k) with the g primitive, square-free and coprime, by increasing
+k: SymPy&#39;s sqf_list.</p>
+<h3 id="factor"><a href="#factor">fn factor</a></h3>
+<pre>pub fn factor(f: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; (<a href="math.bigint.html#Int">bigint.Int</a>, <a href="prelude.html#List">List</a>[(<a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>], u32)])</pre>
+<p>The factorization of f over the integers: its content, signed so
+that the factors have positive leading coefficients, and its
+irreducible primitive factors, each with its multiplicity, ordered
+by degree and then by the coefficients from the highest down: what
+SymPy&#39;s factor_list gives. Zassenhaus&#39; algorithm: each square-free
+part is factored modulo a prime for which it stays square-free, the
+factors are lifted by Hensel&#39;s lemma past Mignotte&#39;s bound on the
+coefficients of a factor, and products of them are tried in
+increasing size. The recombination is exponential in the number of
+factors modulo p, which Swinnerton-Dyer polynomials make large.</p>
+<h3 id="factor_q"><a href="#factor_q">fn factor_q</a></h3>
+<pre>pub fn factor_q(f: <a href="#Poly">Poly</a>[<a href="math.rational.html#Rational">rational.Rational</a>]) -&gt; (<a href="math.rational.html#Rational">rational.Rational</a>, <a href="prelude.html#List">List</a>[(<a href="#Poly">Poly</a>[<a href="math.rational.html#Rational">rational.Rational</a>], u32)])</pre>
+<p>The factorization of f over the rationals: its leading coefficient
+and its monic irreducible factors with their multiplicities, in
+factor&#39;s order: SymPy&#39;s factor_list over QQ.</p>
+<h3 id="content"><a href="#content">fn content</a></h3>
+<pre>pub fn content(p: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
+<p>The gcd of the coefficients, never negative; zero for the zero
+polynomial. SymPy&#39;s content.</p>
+<h3 id="primitive_part"><a href="#primitive_part">fn primitive_part</a></h3>
+<pre>pub fn primitive_part(p: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]</pre>
+<p>p divided by its content, the leading coefficient keeping its sign:
+SymPy&#39;s primitive().</p>
+<h3 id="gcd_int"><a href="#gcd_int">fn gcd_int</a></h3>
+<pre>pub fn gcd_int(a: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>], b: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]</pre>
+<p>The greatest common divisor of a and b over the integers, its
+leading coefficient positive: the gcd of the contents times that of
+the primitive parts, found by the subresultant remainder sequence,
+whose divisions are exact. Zero when both are zero. SymPy&#39;s gcd
+over ZZ.</p>
+<h3 id="resultant_int"><a href="#resultant_int">fn resultant_int</a></h3>
+<pre>pub fn resultant_int(a: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>], b: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
+<p>The resultant of a and b over the integers, an integer: computed
+over the rationals, where every quotient is exact.</p>
+<h3 id="discriminant_int"><a href="#discriminant_int">fn discriminant_int</a></h3>
+<pre>pub fn discriminant_int(p: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
+<p>The discriminant of p over the integers, an integer.</p>
+<h3 id="rational_roots"><a href="#rational_roots">fn rational_roots</a></h3>
+<pre>pub fn rational_roots(f: <a href="#Poly">Poly</a>[<a href="math.rational.html#Rational">rational.Rational</a>]) -&gt; <a href="prelude.html#List">List</a>[<a href="math.rational.html#Rational">rational.Rational</a>]</pre>
+<p>The distinct rational roots of f, in increasing order: the roots of
+its factors of degree one over the rationals. A zero f panics.</p>
+<h3 id="real_roots"><a href="#real_roots">fn real_roots</a></h3>
+<pre>pub fn real_roots(f: <a href="#Poly">Poly</a>[<a href="math.rational.html#Rational">rational.Rational</a>]) -&gt; <a href="prelude.html#List">List</a>[(<a href="math.rational.html#Rational">rational.Rational</a>, <a href="math.rational.html#Rational">rational.Rational</a>)]</pre>
+<p>An isolating interval for each distinct real root of f, in increasing
+order: (lo, hi) with lo below hi holds exactly one root, inside, and
+(r, r) is the root r itself. Bisection from Cauchy&#39;s bound with
+Descartes&#39; rule of signs, so every endpoint is exact. A zero f panics.</p>
+<h3 id="refine"><a href="#refine">fn refine</a></h3>
+<pre>pub fn refine(f: <a href="#Poly">Poly</a>[<a href="math.rational.html#Rational">rational.Rational</a>], iv: (<a href="math.rational.html#Rational">rational.Rational</a>, <a href="math.rational.html#Rational">rational.Rational</a>), eps: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; (<a href="math.rational.html#Rational">rational.Rational</a>, <a href="math.rational.html#Rational">rational.Rational</a>)</pre>
+<p>The interval iv of real_roots, for the same f, narrowed by bisection
+until it is at most eps wide: the root is known to that width,
+exactly. A root met at a midpoint gives (r, r). eps must be above
+zero.</p>
+<h2>Types</h2>
+<h3 id="Poly"><a href="#Poly">struct Poly</a></h3>
+<pre>pub struct Poly[T: ring + equatable + copyable + formattable] {
+    // private fields omitted
+}</pre>
+<p>A polynomial in one variable with coefficients in T.</p>
+<h4 id="Poly.zero"><a href="#Poly.zero">fn Poly.zero</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Poly">Poly</a>[T].zero() -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>0, the identity of <code>+</code>.</p>
+</div>
+<h4 id="Poly.one"><a href="#Poly.one">fn Poly.one</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Poly">Poly</a>[T].one() -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>1, the identity of <code>*</code>.</p>
+</div>
+<h4 id="Poly.degree"><a href="#Poly.degree">fn (Poly) degree</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) degree() -&gt; int</pre>
+<p>The degree, -1 for the zero polynomial.</p>
+</div>
+<h4 id="Poly.coeff"><a href="#Poly.coeff">fn (Poly) coeff</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) coeff(i: size) -&gt; T</pre>
+<p>The coefficient of x^i, zero past the degree.</p>
+</div>
+<h4 id="Poly.coeffs"><a href="#Poly.coeffs">fn (Poly) coeffs</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) coeffs() -&gt; borrow []T</pre>
+<p>The coefficients, the constant term first.</p>
+</div>
+<h4 id="Poly.lead"><a href="#Poly.lead">fn (Poly) lead</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) lead() -&gt; T</pre>
+<p>The leading coefficient, zero for the zero polynomial.</p>
+</div>
+<h4 id="Poly.is_zero"><a href="#Poly.is_zero">fn (Poly) is_zero</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) is_zero() -&gt; bool</pre>
+<p>Whether p is the zero polynomial.</p>
+</div>
+<h4 id="Poly.is_monic"><a href="#Poly.is_monic">fn (Poly) is_monic</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) is_monic() -&gt; bool</pre>
+<p>Whether the leading coefficient is one.</p>
+</div>
+<h4 id="Poly.add"><a href="#Poly.add">fn (Poly) add</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) add(q: <a href="#Poly">Poly</a>[T]) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>p + q.</p>
+</div>
+<h4 id="Poly.sub"><a href="#Poly.sub">fn (Poly) sub</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) sub(q: <a href="#Poly">Poly</a>[T]) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>p - q.</p>
+</div>
+<h4 id="Poly.neg"><a href="#Poly.neg">fn (Poly) neg</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) neg() -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>-p.</p>
+</div>
+<h4 id="Poly.scale"><a href="#Poly.scale">fn (Poly) scale</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) scale(k: T) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>Each coefficient times k: <code>p * k</code> and <code>k * p</code>.</p>
+</div>
+<h4 id="Poly.mul"><a href="#Poly.mul">fn (Poly) mul</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) mul(q: <a href="#Poly">Poly</a>[T]) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>p q.</p>
+</div>
+<h4 id="Poly.pow"><a href="#Poly.pow">fn (Poly) pow</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) pow(n: u64) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>p to the n, which is <code>p ** n</code>, by squaring; <code>p ** 0</code> is one.</p>
+</div>
+<h4 id="Poly.eval"><a href="#Poly.eval">fn (Poly) eval</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) eval(v: T) -&gt; T</pre>
+<p>p(v), by Horner&#39;s rule.</p>
+</div>
+<h4 id="Poly.compose"><a href="#Poly.compose">fn (Poly) compose</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) compose(q: <a href="#Poly">Poly</a>[T]) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>p(q), the polynomial p with q in place of x, by Horner&#39;s rule.</p>
+</div>
+<h4 id="Poly.derivative"><a href="#Poly.derivative">fn (Poly) derivative</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) derivative() -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<p>The derivative, dp/dx. Over GF(p) the term of a degree that p
+divides vanishes.</p>
+</div>
+<h4 id="Poly.map"><a href="#Poly.map">fn (Poly) map</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -&gt; U) -&gt; <a href="#Poly">Poly</a>[U]</pre>
+<p>The polynomial whose coefficients are f of p&#39;s: a polynomial over
+the integers reduced modulo a prime, or one over the rationals
+carried to f64.</p>
+</div>
+<h4 id="Poly.format"><a href="#Poly.format">fn (Poly) format</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) format() -&gt; string</pre>
+<p>The polynomial in deoxlang&#39;s syntax, x**3 - 2*x + 1.</p>
+</div>
+<h4 id="Poly.format_in"><a href="#Poly.format_in">fn (Poly) format_in</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) format_in(v: string) -&gt; string</pre>
+<p>The polynomial in deoxlang&#39;s syntax with the variable named v,
+highest degree first: each coefficient as its own format writes it,
+a one left out and a leading minus written as subtraction, so no
+order on T is needed; a coefficient whose text has a sign past its
+first character, a complex number or a polynomial, in parentheses.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

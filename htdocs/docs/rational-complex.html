@@ -369,9 +369,12 @@ their solutions from <code>fractions</code>, exactly over <code>Rational</code>,
 relative 1e-9 over <code>f64</code> and <code>Complex[f64]</code>; <code>r ** 3</code> there is
 <code>Rational.pow</code>. <code>Complex[T]</code> is a ring by its <code>add</code>, <code>sub</code>, <code>mul</code>,
 <code>neg</code>, <code>Complex[T].zero()</code> and <code>Complex[T].one()</code>, and a field by its
-<code>div</code>, Gaussian integers included, whose <code>div</code> truncates, as
-<code>bigint.Int</code>'s did before it lost <code>div</code> (docs/operators.md, step 6
-and the open questions). It gains <code>pow(n:
+<code>div</code>. The Gaussian integers were a field too then, by a <code>div</code> that
+truncated. Since methods may be for some instances only (SPEC
+§11.8), <code>div</code> and <code>unscale</code> are declared <code>where T: field</code>, so
+<code>Complex[int]</code> is a ring, with <code>div_round</code> and <code>rem</code> (<code>%</code>) for the
+Euclidean division of the Gaussian integers (docs/operators.md, the
+open questions). It gains <code>pow(n:
 u64)</code>, by squaring, so <code>z ** n</code> is exact over the integers.
 std/math/complex/rings_test.dx runs a ring-bounded Horner over
 <code>Complex[int]</code> and <code>Complex[f64]</code>, Cramer's rule bounded by <code>field</code>

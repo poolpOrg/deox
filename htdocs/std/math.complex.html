@@ -47,14 +47,18 @@ an operator, converted when the program is built: exact over an
 integer part type, which refuses a fraction, and the nearest double
 over f64.
 A Complex is a value with two public fields, re and im, and no
-invariant to keep. <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> and unary <code>-</code> are its
-operations, through add, sub, mul, div and neg; <code>z * k</code>, <code>k * z</code> and
-<code>z / k</code>, with k of the part type, scale both parts, through scale
-and unscale; <code>z ** n</code>, with n a u64, is pow. <code>==</code> compares the
+invariant to keep. <code>+</code>, <code>-</code>, <code>*</code> and unary <code>-</code> are its operations,
+through add, sub, mul and neg, and <code>/</code> too where the parts are a
+field, through div; <code>z * k</code> and <code>k * z</code>, with k of the part type,
+scale both parts, through scale, and so does <code>z / k</code> over a field,
+through unscale; <code>z ** n</code>, with n a u64, is pow. <code>==</code> compares the
 parts, so over floats a number that holds a NaN is not equal to
 itself, as in IEEE 754.</p>
 <p>The parts are of any numeric type: Complex[f64] and Complex[f32] for
-computing, Complex[int] for the Gaussian integers. Each operation is
+computing, Complex[int] for the Gaussian integers. Over an integer
+type a Complex is a ring and no field: it has no <code>/</code>, and
+div_round and <code>%</code> (rem) are the Euclidean division of the Gaussian
+integers. Each operation is
 the part type&#39;s arithmetic, so over an integer type it traps where
 that type overflows, and the negation of a Complex over an unsigned
 type traps unless it is zero.</p>
@@ -115,9 +119,12 @@ digits near the branch cuts, near 1 and at the ends of the range.</p>
 <li><a href="#Complex.neg"><code>pub fn (a: Complex[T]) neg() -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.conj"><code>pub fn (a: Complex[T]) conj() -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.norm"><code>pub fn (a: Complex[T]) norm() -&gt; T</code></a></li>
-<li><a href="#Complex.div"><code>pub fn (a: Complex[T]) div(b: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.div"><code>pub fn (a: Complex[T]) div(b: Complex[T]) -&gt; Complex[T] where T: field</code></a></li>
+<li><a href="#Complex.div_round"><code>pub fn (a: Complex[T]) div_round(b: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.rem"><code>pub fn (a: Complex[T]) rem(b: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.div_rem"><code>pub fn (a: Complex[T]) div_rem(b: Complex[T]) -&gt; (Complex[T], Complex[T])</code></a></li>
 <li><a href="#Complex.scale"><code>pub fn (a: Complex[T]) scale(k: T) -&gt; Complex[T]</code></a></li>
-<li><a href="#Complex.unscale"><code>pub fn (a: Complex[T]) unscale(k: T) -&gt; Complex[T]</code></a></li>
+<li><a href="#Complex.unscale"><code>pub fn (a: Complex[T]) unscale(k: T) -&gt; Complex[T] where T: field</code></a></li>
 <li><a href="#Complex.pow"><code>pub fn (a: Complex[T]) pow(n: u64) -&gt; Complex[T]</code></a></li>
 <li><a href="#Complex.format"><code>pub fn (a: Complex[T]) format() -&gt; string</code></a></li>
 </ul>
@@ -280,14 +287,34 @@ fraction; over f64 it is the double nearest it, as <code>let x: f64 =
 </div>
 <h4 id="Complex.div"><a href="#Complex.div">fn (Complex) div</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) div(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
-<p>The quotient, a / b, by the textbook formula a·conj(b) / norm(b):
-over the Gaussian integers each part truncates, and a zero b traps;
-over the floats a zero b gives NaN parts, and norm(b) overflows,
-making the quotient zero or NaN, once a part of b is beyond about
-1e154 (Python scales b first and does not). A method is the same for
-every T (SPEC §11.8), which is why <code>/</code> cannot take the float
-algorithm.</p>
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) div(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T] where T: field</pre>
+<p>The quotient, a / b, by the textbook formula a·conj(b) / norm(b),
+where T is a field: over the floats a zero b gives NaN parts, and
+norm(b) overflows, making the quotient zero or NaN, once a part of b
+is beyond about 1e154 (Python scales b first and does not). Over an
+integer T, the Gaussian integers, there is no <code>/</code>, as a quotient
+would have to round: div_round says how, and rem is what is left.</p>
+</div>
+<h4 id="Complex.div_round"><a href="#Complex.div_round">fn (Complex) div_round</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) div_round(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The Gaussian quotient of a by b: each part of the exact quotient
+a·conj(b) / norm(b) rounded to the nearest integer, a tie away from
+zero, so that <code>a == q*b + r</code> with norm(r) at most norm(b) / 2, the
+Euclidean division of the Gaussian integers. Over a float T, where
+the quotient is exact, it is a / b. A zero b traps over an integer
+T.</p>
+</div>
+<h4 id="Complex.rem"><a href="#Complex.rem">fn (Complex) rem</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) rem(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The remainder of div_round, a - q*b: <code>a % b</code> over the Gaussian
+integers, with norm(r) at most norm(b) / 2.</p>
+</div>
+<h4 id="Complex.div_rem"><a href="#Complex.div_rem">fn (Complex) div_rem</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) div_rem(b: <a href="#Complex">Complex</a>[T]) -&gt; (<a href="#Complex">Complex</a>[T], <a href="#Complex">Complex</a>[T])</pre>
+<p>(div_round, rem) together.</p>
 </div>
 <h4 id="Complex.scale"><a href="#Complex.scale">fn (Complex) scale</a></h4>
 <div class="method">
@@ -296,9 +323,10 @@ algorithm.</p>
 </div>
 <h4 id="Complex.unscale"><a href="#Complex.unscale">fn (Complex) unscale</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) unscale(k: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
-<p>Both parts divided by k, which is <code>a / k</code>. Over an integer type the
-parts truncate, and a zero k traps.</p>
+<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) unscale(k: T) -&gt; <a href="#Complex">Complex</a>[T] where T: field</pre>
+<p>Both parts divided by k, which is <code>a / k</code>, where T is a field: over
+an integer type the parts would truncate, which div_round by of(k,
+0) says.</p>
 </div>
 <h4 id="Complex.pow"><a href="#Complex.pow">fn (Complex) pow</a></h4>
 <div class="method">

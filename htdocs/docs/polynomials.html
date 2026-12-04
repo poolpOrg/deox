@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>polynomials.md</b></nav>
 <main>
 <h1 id="polynomials-and-number-theory-a-design-sketch"><a href="#polynomials-and-number-theory-a-design-sketch">Polynomials and number theory: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done: this page, and std/math/ntheory. It is written to find
+<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+would be built" are done: this page, std/math/ntheory, and std/math/poly
+with its factoring and roots. It is written to find
 out what a mathematician needs beyond the exact numbers std already
 has, <code>bigint.Int</code>, <code>rational.Rational</code> and <code>complex.Complex[T]</code>, to do
 algebra and number theory: integers modulo n as a ring that generic
@@ -448,8 +449,52 @@ and printing. Test: the ring laws over <code>Poly[int]</code>, <code>Poly[Mod[7]
 common factor;</code>resultant<code>and</code>discriminant<code>against SymPy's; the
 text against SymPy's</code>str<code>with</code>^<code>written</code>**`.</li>
 </ul>
+<p><em>Done.</em> std/math/poly holds <code>Poly[T]</code> with the functions above and
+<code>monic</code>. It differs from this page in five places:</p>
+<ul>
+<li>**The bound adds <code>formattable</code>:** <code>Poly[T: ring + equatable +
+copyable + formattable]</code>, since <code>format</code> is a method and a method
+is for every <code>T</code>. Every ring here has a text.</li>
+<li>**There is no <code>hash</code>,** for the same reason, so a <code>Poly</code> is no
+<code>Map</code> key. A method that exists only where <code>T</code> is <code>hashable</code>
+needs the conditional methods the issue's Complex question asks
+for.</li>
+<li>**<code>resultant_int</code> and <code>discriminant_int</code> work through the
+rationals,** where every quotient is exact, rather than through
+the subresultants. <code>gcd_int</code> does use the subresultant sequence.</li>
+<li><strong>Karatsuba starts at 32 coefficients,</strong> where it is already 12%
+faster than the schoolbook product over 64-bit <code>bigint.Int</code>
+coefficients, and twice as fast at 128.</li>
+<li>**No literals beside a <code>Poly</code>:** <code>x**3 - 2*x + 1</code> is written
+<code>x.pow(3) - x.scale(2) + poly.constant(1)</code>. The open question
+stays open.</li>
+</ul>
+<p>SymPy 1.14's <code>resultant</code> gives the wrong sign when the first
+polynomial has the lower degree and both degrees are odd: it
+disagrees with its own Sylvester determinant. So the vectors take it
+the other way round, with the sign the definition gives, and
+<code>poly.resultant</code> matches the determinant.</p>
+<p>The tests:</p>
+<ul>
+<li>std/math/poly/poly_test.dx holds the ring laws, the Leibniz and
+chain rules over <code>Poly[int]</code>, <code>Poly[Mod[7]]</code>, <code>Poly[Rational]</code> and
+<code>Poly[Poly[int]]</code>; Karatsuba against the schoolbook product; the
+identities of <code>div_rem</code>, <code>pseudo_div_rem</code>, <code>div_rem_monic</code> and
+<code>ext_gcd</code>, with planted common factors; the derivative of x^7
+over GF(7); and the text, signs and parentheses included.</li>
+<li>agrees_test.dx compares with SymPy through vectors_test.dx, which
+scripts/poly_vectors.py writes. It holds checksums of 400 cases
+over ZZ (product, difference, derivative, composition,
+evaluation, <code>pseudo_div_rem</code>, <code>gcd_int</code>, <code>content</code>,
+<code>resultant_int</code>, <code>discriminant_int</code>), 400 over QQ (product,
+<code>div_rem</code>, <code>gcd</code>, <code>ext_gcd</code>, <code>resultant</code>, <code>discriminant</code>), and 200
+each over GF(2), GF(7) and GF(10^9 + 7). Coefficients run to 130
+bits.</li>
+</ul>
+<p>All pass under both backends.</p>
 </li>
-<li><strong>Factoring and roots.</strong> Square-free factorization, <code>factor_mod</code>,
+<li>
+<p><strong>Factoring and roots.</strong> Square-free factorization, <code>factor_mod</code>,
 <code>factor</code> and <code>factor_q</code>, <code>rational_roots</code>, <code>real_roots</code> and
 <code>refine</code>. Test: SymPy's <code>factor_list</code> over drawn products of known
 factors modulo several primes (2 and 3 among them) and over the
@@ -457,7 +502,58 @@ integers, Swinnerton-Dyer polynomials of 3 and 4 square roots for
 recombination, Wilkinson's polynomial and Mignotte's polynomial for
 the real roots, each interval holding exactly one root by SymPy's
 <code>count_roots</code>, and refined intervals that hold SymPy's <code>nroots</code> to
-the asked width.</li>
+the asked width.</p>
+<p><em>Done.</em> std/math/poly gains <code>square_free</code>, <code>square_free_mod</code>,
+<code>factor_mod</code>, <code>square_free_int</code>, <code>factor</code>, <code>factor_q</code>,
+<code>rational_roots</code>, <code>real_roots</code> and <code>refine</code>. How they work:</p>
+<ul>
+<li><strong>GF(p).</strong> Factoring modulo a prime runs on a small internal
+arithmetic over GF(p) with p a value below 2^63 (zp.dx). Zassenhaus
+needs a prime it picks while it runs, which <code>Mod[M]</code> cannot be, so
+<code>factor_mod[M]</code> converts its polynomial to that form and back.
+The equal-degree splitting draws from a generator seeded from the
+polynomial, so a run repeats. Over GF(2) it splits by the trace
+map.</li>
+<li><strong>The integers.</strong> Zassenhaus' algorithm tries the first five of
+the primes below 100 that keep the square-free part square-free,
+and keeps the one with the fewest factors. It lifts them by
+quadratic Hensel steps along a binary tree (von zur Gathen and
+Gerhard, 15.10 and 15.17) past twice a Mignotte-style bound times
+the leading coefficient. It then tries products in increasing
+size, a candidate dividing when it does over the rationals, since
+it is primitive. A factor x is taken out first.</li>
+<li><strong>The factors' order.</strong> Factors come by degree, then by their
+coefficients from the highest down, an order of this package's.
+The tests sort SymPy's lists the same way.</li>
+<li><strong>Real roots.</strong> One Descartes test, on any rational interval
+through the Möbius map, serves both isolation (bisection from
+Cauchy's bound) and refinement. So an endpoint that is another
+root, a midpoint met earlier, needs no care. <code>real_roots</code> gives
+the distinct roots, without multiplicities.</li>
+</ul>
+<p>The tests:</p>
+<ul>
+<li>std/math/poly/factor_test.dx holds known answers: the
+Swinnerton-Dyer polynomials of 2, 3, 5 and of 2, 3, 5, 7 (8
+factors modulo every prime) irreducible, and beside a factor;
+multiplicities; factors whose leading coefficient is not one;
+x^7 + 1 = (x + 1)^7 over GF(7) and the p-th roots of Musser's
+algorithm; x^16 - x over GF(2) and x^9 - x over GF(3); and roots,
+√2 to 30 digits among them.</li>
+<li>agrees_test.dx compares with SymPy's <code>factor_list</code> over 200 drawn
+products of factors with multiplicities and a signed content, and
+200 polynomials each over GF(2), GF(3) and GF(7), 100 over
+GF(10^9 + 7). It also compares <code>roots(f, filter='Q')</code> and the
+number of real roots over 200 more.</li>
+<li><code>hard_real_roots</code> isolates the real roots of six polynomials:
+Wilkinson's of degree 10, Mignotte's x^7 - 2(50x - 1)^2 (two roots
+3·10^-8 apart), Chebyshev's T8, x^5 - x - 1, (x^2 - 2)(x^2 - 3),
+and a double root beside a simple one 10^-4 away. It refines each
+interval to 10^-25 and checks that it holds SymPy's root to 30
+digits.</li>
+</ul>
+<p>All 24 tests pass under both backends.</p>
+</li>
 <li><strong>The site.</strong> The maths sections of htdocs/for-you.html and
 htdocs/personas.html: what is in, with its sources, and what still
 is not.</li>

@@ -2792,6 +2792,7 @@ with the first sentence of its documentation:</p>
 <li><code>math/complex</code>: Complex numbers over any number type: Complex[T], a real and an imaginary part.</li>
 <li><code>math/decimal</code>: Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.</li>
 <li><code>math/ntheory</code>: Number theory: the integers modulo M as a ring, Mod[M], and what is computed over the integers: primality, primes, factoring, the Chinese remainder theorem, Jacobi symbols and square roots modulo a prime.</li>
+<li><code>math/poly</code>: Polynomials in one variable over any ring: Poly[T], dense, its coefficients from the constant term up.</li>
 <li><code>math/random</code>: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.</li>
 <li><code>math/rational</code>: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.</li>
 <li><code>math/special</code>: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).</li>
@@ -5401,7 +5402,9 @@ it also has <code>div</code>, which a <code>field</code> body takes as an exact 
 <code>rational.Rational</code> is one. <code>bigint.Int</code> is a ring and no field: its
 quotient would truncate, as an integer's does, so it has no <code>div</code> and
 no <code>/</code>, and names each quotient by how it rounds, <code>div_trunc</code>,
-<code>div_floor</code>, <code>div_euclid</code> and <code>div_ceil</code>.
+<code>div_floor</code>, <code>div_euclid</code> and <code>div_ceil</code>. <code>complex.Complex[T]</code> is a
+field where <code>T</code> is one: its <code>div</code> is a method of those instances only
+(§11.8), and over an integer <code>T</code> its quotient is <code>div_round</code>.
 <code>decimal.Decimal</code> is not, as its <code>add</code> can fail. <code>numeric</code> implies
 <code>ring</code> and <code>floating</code> implies <code>field</code>. A body bounded by <code>ring</code> alone
 has no literals, <code>T.zero()</code> is written for <code>0</code>, and each instance

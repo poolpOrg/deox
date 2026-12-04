@@ -584,9 +584,11 @@ and #556): <code>bigint.Int</code> has no <code>div</code> and so no <code>/</co
 <code>div_floor</code>, <code>div_euclid</code>, <code>div_ceil</code>). A <code>div</code> stays the promise of
 an exact division: <code>ntheory.Mod[M]</code> keeps one and panics on a divisor
 that has no inverse, which only a composite <code>M</code> has
-(docs/polynomials.md). Still open: <code>Complex[T]</code>'s <code>div</code> truncates
-over an integer <code>T</code>, so the Gaussian integers are a field to the
-marker.</li>
+(docs/polynomials.md). <em>Settled</em> for <code>Complex[T]</code> too: its <code>div</code> and
+<code>unscale</code> are declared <code>where T: field</code>, a method of some instances
+only (SPEC §11.8), so <code>Complex[f64]</code> is a field and <code>Complex[int]</code>,
+the Gaussian integers, a ring, whose Euclidean division is
+<code>div_round</code> and <code>%</code> (<code>rem</code>).</li>
 <li><strong>Small integers in ring code.</strong> <code>T.one() + T.one()</code> is how <code>2</code> is
 written; a <code>T.from_int(n)</code> would be shorter and is one more function
 every ring must have.</li>
