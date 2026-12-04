@@ -1,4 +1,4 @@
-// errdefer runs only when its block exits through an error: a ? that
+// onerror runs only when its block exits through an error: a ? that
 // propagates, or a return of an Err. Not on Ok, not on a plain exit,
 // not on a panic.
 enum E {
@@ -11,11 +11,11 @@ fn step(n: int) -> Result[int, E] {
 }
 
 fn work(n: int, how: int) -> Result[int, E] {
-    defer print(f"defer {how}")
-    errdefer print(f"errdefer {how}")
+    onexit print(f"defer {how}")
+    onerror print(f"errdefer {how}")
     {
-        defer print("inner defer")
-        errdefer print("inner errdefer")
+        onexit print("inner defer")
+        onerror print("inner errdefer")
         if how == 1 { return Err(E.Bad(msg: "explicit")) }
     }
     if how == 2 { return step(-1) }
@@ -25,15 +25,15 @@ fn work(n: int, how: int) -> Result[int, E] {
 }
 
 fn find(x: int) -> Option[int] {
-    errdefer print("find failed")
-    defer print("find done")
+    onerror print("find failed")
+    onexit print("find done")
     let v = (if x < 0 { None } else { Some(x) })?
     return Some(v * 2)
 }
 
 fn boom() {
-    defer print("boom defer")
-    errdefer print("boom errdefer")
+    onexit print("boom defer")
+    onerror print("boom errdefer")
     panic("boom")
 }
 

@@ -189,7 +189,7 @@ fn main() {
 A game wants nothing more. Its loop is on the first thread for as
 long as it runs; a task that computes the next level or loads a file
 runs anywhere and hands its result over a channel, which the loop
-reads between frames with `select` and `default`. A GL or Metal
+reads between frames with `select` and a `_` arm. A GL or Metal
 context, per thread, is made and used inside `f`, so it is the first
 thread's. SDL's callbacks, an event watch or `SDL_AppIterate`, run on
 the thread SDL calls them on, which is the first one when SDL is

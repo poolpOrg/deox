@@ -239,9 +239,8 @@ pub enum Stmt {
     ForStmt(ForStmt)
     WhileStmt(WhileStmt)
     LoopStmt(LoopStmt)
-    DeferStmt(DeferStmt)
+    ExitStmt(ExitStmt)
     DiscardStmt(DiscardStmt)
-    SpawnStmt(SpawnStmt)
     WithStmt(WithStmt)
     UnsafeStmt(UnsafeStmt)
     AsmStmt(AsmStmt)
@@ -263,9 +262,8 @@ fn (e: Stmt) dump(depth: int, sb: mut strbuf) {
         ForStmt(n)      => n.dump(depth, &sb)
         WhileStmt(n)    => n.dump(depth, &sb)
         LoopStmt(n)     => n.dump(depth, &sb)
-        DeferStmt(n)    => n.dump(depth, &sb)
+        ExitStmt(n)     => n.dump(depth, &sb)
         DiscardStmt(n)  => n.dump(depth, &sb)
-        SpawnStmt(n)    => n.dump(depth, &sb)
         WithStmt(n)     => n.dump(depth, &sb)
         UnsafeStmt(n)   => n.dump(depth, &sb)
         AsmStmt(n)      => n.dump(depth, &sb)
@@ -288,9 +286,8 @@ fn (e: Stmt) walk_lines(s: mut Span) {
         ForStmt(n)      => n.walk_lines(&s)
         WhileStmt(n)    => n.walk_lines(&s)
         LoopStmt(n)     => n.walk_lines(&s)
-        DeferStmt(n)    => n.walk_lines(&s)
+        ExitStmt(n)     => n.walk_lines(&s)
         DiscardStmt(n)  => n.walk_lines(&s)
-        SpawnStmt(n)    => n.walk_lines(&s)
         WithStmt(n)     => n.walk_lines(&s)
         UnsafeStmt(n)   => n.walk_lines(&s)
         AsmStmt(n)      => n.walk_lines(&s)
@@ -321,9 +318,8 @@ pub fn (e: Stmt) pos() -> Pos {
         ForStmt(n)      => n.pos()
         WhileStmt(n)    => n.pos()
         LoopStmt(n)     => n.pos()
-        DeferStmt(n)    => n.pos()
+        ExitStmt(n)     => n.pos()
         DiscardStmt(n)  => n.pos()
-        SpawnStmt(n)    => n.pos()
         WithStmt(n)     => n.pos()
         UnsafeStmt(n)   => n.pos()
         AsmStmt(n)      => n.pos()
@@ -3271,42 +3267,42 @@ fn (n: LoopStmt) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
-/// DeferStmt is `defer stmt` or `errdefer stmt`.
-pub struct DeferStmt {
+/// ExitStmt is `onexit stmt` or `onerror stmt`.
+pub struct ExitStmt {
     pub at: Pos
     pub on_err: bool
     pub stmt: Option[ref Stmt]
 }
 
-/// A DeferStmt whose fields are all zero, nil or empty, for the parser to
+/// A ExitStmt whose fields are all zero, nil or empty, for the parser to
 /// fill in.
-pub fn DeferStmt.empty() -> DeferStmt {
-    return DeferStmt{
+pub fn ExitStmt.empty() -> ExitStmt {
+    return ExitStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
         on_err: false,
         stmt: None,
     }
 }
 
-/// Where the DeferStmt begins, as its Pos() says.
-pub fn (n: DeferStmt) pos() -> Pos {
+/// Where the ExitStmt begins, as its Pos() says.
+pub fn (n: ExitStmt) pos() -> Pos {
     return n.at
 }
 
-fn (n: DeferStmt) walk_lines(s: mut Span) {
+fn (n: ExitStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
     if let Some(c) = n.stmt { c.walk_lines(&s) }
 }
 
-/// The first and last source lines the DeferStmt spans.
-pub fn (n: DeferStmt) lines() -> Span {
+/// The first and last source lines the ExitStmt spans.
+pub fn (n: ExitStmt) lines() -> Span {
     let mut s = Span{ first: 0, last: 0 }
     n.walk_lines(&s)
     return s
 }
 
-fn (n: DeferStmt) dump(depth: int, sb: mut strbuf) {
-    sb.push("(DeferStmt")
+fn (n: ExitStmt) dump(depth: int, sb: mut strbuf) {
+    sb.push("(ExitStmt")
     if n.on_err { sb.push(" OnErr=true") }
     if let Some(x) = n.stmt {
         line(&sb, depth + 1)
@@ -3353,48 +3349,6 @@ fn (n: DiscardStmt) dump(depth: int, sb: mut strbuf) {
     if let Some(x) = n.x {
         line(&sb, depth + 1)
         sb.push("X: ")
-        x.dump(depth + 1, &sb)
-    }
-    sb.push(")")
-}
-
-/// SpawnStmt is `spawn call`.
-pub struct SpawnStmt {
-    pub at: Pos
-    pub call: Option[ref Expr]
-}
-
-/// A SpawnStmt whose fields are all zero, nil or empty, for the parser to
-/// fill in.
-pub fn SpawnStmt.empty() -> SpawnStmt {
-    return SpawnStmt{
-        at: Pos{ line: 0, col: 0, offset: 0 },
-        call: None,
-    }
-}
-
-/// Where the SpawnStmt begins, as its Pos() says.
-pub fn (n: SpawnStmt) pos() -> Pos {
-    return n.at
-}
-
-fn (n: SpawnStmt) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-    if let Some(c) = n.call { c.walk_lines(&s) }
-}
-
-/// The first and last source lines the SpawnStmt spans.
-pub fn (n: SpawnStmt) lines() -> Span {
-    let mut s = Span{ first: 0, last: 0 }
-    n.walk_lines(&s)
-    return s
-}
-
-fn (n: SpawnStmt) dump(depth: int, sb: mut strbuf) {
-    sb.push("(SpawnStmt")
-    if let Some(x) = n.call {
-        line(&sb, depth + 1)
-        sb.push("Call: ")
         x.dump(depth + 1, &sb)
     }
     sb.push(")")
@@ -3800,7 +3754,7 @@ fn (n: AsmItem) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
-/// SelectCase is one `case` of a select. Exactly one of Recv or Send is set,
+/// SelectCase is one arm of a select. Exactly one of Recv or Send is set,
 /// or Default is true.
 pub struct SelectCase {
     pub at: Pos
@@ -3809,6 +3763,7 @@ pub struct SelectCase {
     pub recv: Option[ref Expr]
     pub send: Option[ref SendStmt]
     pub body: List[Stmt]
+    pub end: Pos
 }
 
 /// A SelectCase whose fields are all zero, nil or empty, for the parser to
@@ -3821,6 +3776,7 @@ pub fn SelectCase.empty() -> SelectCase {
         recv: None,
         send: None,
         body: List[Stmt](),
+        end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
@@ -3830,6 +3786,7 @@ fn (n: SelectCase) walk_lines(s: mut Span) {
     if let Some(c) = n.recv { c.walk_lines(&s) }
     if let Some(c) = n.send { c.walk_lines(&s) }
     for c in n.body { c.walk_lines(&s) }
+    s.see(n.end.line)
 }
 
 /// The first and last source lines the SelectCase spans.
@@ -3870,7 +3827,7 @@ fn (n: SelectCase) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
-/// SelectStmt is `select { cases }`.
+/// SelectStmt is `select { arms }`.
 pub struct SelectStmt {
     pub at: Pos
     pub cases: List[SelectCase]

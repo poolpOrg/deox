@@ -1,4 +1,4 @@
-// A select case keeps a one-statement body on its line when it was
+// A select arm keeps a one-statement body on its line when it was
 // written there; a loop label takes no blank line.
 
 fn pump(results: chan int, out: chan int, done: chan (), stop: chan ()) {
@@ -6,36 +6,42 @@ fn pump(results: chan int, out: chan int, done: chan (), stop: chan ()) {
     outer:
     loop {
         select {
-            case v := <-results: handle(v)
-            case out <- n:       sent()
-            case <-done:         return
-            default:             continue outer
+            v = <-results => handle(v)
+            out <- n      => sent()
+            <-done        => return
+            _             => continue outer
         }
     }
 }
 
 fn wait(ctx: Context, child: Context, pid: int) {
     select {
-        case <-ctx.done():   child.finish(ctx.state.load())
-        case <-child.done(): { }
+        <-ctx.done()   => child.finish(ctx.state.load())
+        <-child.done() => {}
     }
     select {
-        case <-ctx.done():
+        <-ctx.done() => {
             child.finish(1)
-        case <-child.done(): {
+        }
+        <-child.done() => {
             discard kill(pid)
             child.finish(2)
         }
-        case <-after(10 * millisecond):
+        <-after(10 * millisecond) => {
             log("late")
             child.finish(3)
-        default:
+        }
+        _ => {}
     }
     select {
-        case r := <-a_channel_with_a_long_name:
+        r = <-a_channel_with_a_long_name => {
             assert(r == 1, "a body that would carry its line past the hundredth column moves below")
-        case <-stop: { n += 1; return }
-        default:     { }
+        }
+        <-stop => {
+            n += 1
+            return
+        }
+        _ => {}
     }
     let x = 1
     scan:

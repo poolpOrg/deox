@@ -1,0 +1,542 @@
+// BDF, as SciPy's BDF has it, line for line: the numerical
+// differentiation formulas of orders 1 to 5 with Klopfenstein and
+// Shampine's κ, a quasi-constant step whose history is held as
+// backward differences and rescaled when the step changes, the order
+// raised or lowered by the error estimates of the orders around it,
+// and a simplified Newton iteration on I - c J, factored once and kept
+// while it converges. The Jacobian is dense, factored by std/linalg's
+// lu_in, or sparse, of the pattern Options.sparse_jac gives, factored
+// by std/linalg/sparse's lu; by differences, a sparse one is found in
+// groups of columns that share no row, as SciPy's jac_sparsity does.
+
+import "linalg"
+import "linalg/sparse"
+import "math"
+
+let max_order: size = 5
+let bdf_newton_maxiter = 4
+let min_factor = 0.2
+let max_factor = 10.0
+
+let kappa = [0.0, -0.1850, -1.0 / 9.0, -0.0823, -0.0415, 0.0]
+
+// gamma[k] = 1 + 1/2 + ... + 1/k, alpha[k] = (1 - kappa[k]) gamma[k],
+// error_const[k] = kappa[k] gamma[k] + 1 / (k + 1).
+fn gamma_of(k: size) -> f64 {
+    let mut s = 0.0
+    for i in 1..k + 1 { s = s + 1.0 / i as f64 }
+    return s
+}
+
+fn alpha_of(k: size) -> f64 {
+    return (1.0 - kappa[k]) * gamma_of(k)
+}
+
+fn error_const_of(k: size) -> f64 {
+    return kappa[k] * gamma_of(k) + 1.0 / (k + 1) as f64
+}
+
+// The rows of D, the backward differences: D[k] is c.dd[k * n..].
+fn bdf_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool, opts: Options) -> Result[(), Error] {
+    let n = c.n
+    c.has_jac = has_jac
+    let eps = 2.220446049250313e-16
+    let a = 10.0 * eps / c.rtol
+    let r = math.sqrt(c.rtol)
+    let b = if r < 0.03 { r } else { 0.03 }
+    c.newton_tol = if a > b { a } else { b }
+    c.dd = List[f64].filled((max_order + 3) * n, 0.0)
+    for i in 0..n {
+        c.dd[i] = c.y[i]
+        c.dd[n + i] = c.fy[i] * c.h_abs * c.dir
+    }
+    c.order = 1
+    c.n_eq = 0
+    c.have_lu = false
+    c.yp = List[f64].filled(n, 0.0)
+    c.psi = List[f64].filled(n, 0.0)
+    c.dvec = List[f64].filled(n, 0.0)
+    c.dy = List[f64].filled(n, 0.0)
+    c.fb = List[f64].filled(n, 0.0)
+    c.sc = List[f64].filled(n, 0.0)
+    c.q = List[f64].filled(max_order * n, 0.0)
+    c.q0 = List[f64].filled(n, 0.0)
+    match opts.jac_pattern {
+        Some(p) => {
+            let (rows, cols) = p.shape()
+            if rows != n || cols != n {
+                return Err(Error.BadInput(f"sparse_jac's pattern is {rows} by {cols} for {n} components"))
+            }
+            sparse_setup(&c, p)
+        }
+        None    => {
+            c.sparse = false
+            c.jac = List[f64].filled(n * n, 0.0)
+            c.lu_re = List[f64].filled(n * n, 0.0)
+            c.piv_re = List[size].filled(n, 0)
+            c.vre = List[f64].filled(n, 0.0)
+        }
+    }
+    for i in 0..n { c.yp[i] = c.y[i] }
+    bdf_jac(&c, f, jac, c.t)
+    return Ok(())
+}
+
+// The pattern's structure: J's values in its CSR order, the Newton
+// matrix's pattern, J's with the diagonal, and where each of its
+// elements is in J; J's columns, for differences, and their groups.
+fn sparse_setup(c: mut Core, p: sparse.Csr[f64]) {
+    let n = c.n
+    c.sparse = true
+    c.jptr.clear()
+    c.jidx.clear()
+    for x in p.indptr() { c.jptr.push(x) }
+    for x in p.indices() { c.jidx.push(x as size) }
+    let nnz = c.jidx.len()
+    c.jval = List[f64].filled(nnz, 0.0)
+    // I - c J: J's pattern and the diagonal, by rows.
+    c.mptr.clear()
+    c.midx.clear()
+    c.mmap.clear()
+    c.mptr.push(0)
+    for i in 0..n {
+        let mut put_diag = false
+        for q in c.jptr[i]..c.jptr[i + 1] {
+            let j = c.jidx[q]
+            if !put_diag && j > i {
+                c.midx.push(i)
+                c.mmap.push(nnz)
+                put_diag = true
+            }
+            if j == i { put_diag = true }
+            c.midx.push(j)
+            c.mmap.push(q)
+        }
+        if !put_diag {
+            c.midx.push(i)
+            c.mmap.push(nnz)
+        }
+        c.mptr.push(c.midx.len())
+    }
+    // J's columns: for column j, its rows and their places in jval.
+    let mut count = List[size].filled(n + 1, 0)
+    for q in 0..nnz { count[c.jidx[q] + 1] += 1 }
+    for j in 0..n { count[j + 1] += count[j] }
+    c.cptr = count.copy()
+    c.crow = List[size].filled(nnz, 0)
+    c.cpos = List[size].filled(nnz, 0)
+    let mut at = count.copy()
+    for i in 0..n {
+        for q in c.jptr[i]..c.jptr[i + 1] {
+            let j = c.jidx[q]
+            c.crow[at[j]] = i
+            c.cpos[at[j]] = q
+            at[j] += 1
+        }
+    }
+    // Groups of columns that share no row, greedily in column order.
+    let none = n + 1
+    c.group = List[size].filled(n, none)
+    let mut mark = List[size].filled(n, none)
+    let mut g: size = 0
+    let mut left = n
+    while left > 0 {
+        for j in 0..n {
+            if c.group[j] != none { continue }
+            let mut free = true
+            for q in c.cptr[j]..c.cptr[j + 1] {
+                if mark[c.crow[q]] == g { free = false }
+            }
+            if !free { continue }
+            c.group[j] = g
+            left -= 1
+            for q in c.cptr[j]..c.cptr[j + 1] { mark[c.crow[q]] = g }
+        }
+        g += 1
+    }
+    c.ngroups = g
+    c.vre = List[f64].filled(n, 0.0)
+}
+
+// The Jacobian at (t, c.yp): the program's, dense or in the pattern's
+// order, or forward differences with Hairer's increments, by groups of
+// columns when it is sparse.
+fn bdf_jac(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t: f64) {
+    let n = c.n
+    if c.has_jac {
+        if c.sparse {
+            jac(t, c.yp[..], &c.jval[..])
+        } else {
+            jac(t, c.yp[..], &c.jac[..])
+        }
+        c.stats.jac_evals += 1
+        return
+    }
+    let eps = 2.220446049250313e-16
+    // c.dy keeps the point while c.yp takes the increments.
+    for i in 0..n { c.dy[i] = c.yp[i] }
+    f(t, c.yp[..], &c.fb[..])
+    c.stats.f_evals += 1
+    if !c.sparse {
+        for j in 0..n {
+            let yj = c.yp[j]
+            let delta = math.sqrt(eps * math.fmax(math.abs(yj), 1e-5))
+            c.yp[j] = yj + delta
+            f(t, c.yp[..], &c.vre[..])
+            c.yp[j] = yj
+            for i in 0..n { c.jac[i * n + j] = (c.vre[i] - c.fb[i]) / delta }
+        }
+        c.stats.f_evals += n as int
+        return
+    }
+    for g in 0..c.ngroups {
+        for j in 0..n {
+            if c.group[j] == g {
+                let yj = c.yp[j]
+                c.yp[j] = yj + math.sqrt(eps * math.fmax(math.abs(yj), 1e-5))
+            }
+        }
+        f(t, c.yp[..], &c.vre[..])
+        for j in 0..n {
+            if c.group[j] != g { continue }
+            // The increment again, from the value before it.
+            let yj = c.dy[j]
+            let delta = c.yp[j] - yj
+            c.yp[j] = yj
+            for q in c.cptr[j]..c.cptr[j + 1] {
+                let i = c.crow[q]
+                c.jval[c.cpos[q]] = (c.vre[i] - c.fb[i]) / delta
+            }
+        }
+    }
+    c.stats.f_evals += c.ngroups as int
+}
+
+// Factors I - cc J.
+fn bdf_lu(c: mut Core, cc: f64) {
+    let n = c.n
+    c.stats.lu += 1
+    c.have_lu = true
+    c.lu_bad = false
+    if !c.sparse {
+        for i in 0..n {
+            for j in 0..n {
+                c.lu_re[i * n + j] = (if i == j { 1.0 } else { 0.0 }) - cc * c.jac[i * n + j]
+            }
+        }
+        discard linalg.lu_in(&c.lu_re[..], &c.piv_re[..], n)
+        return
+    }
+    let nnz = c.jval.len()
+    let mut b = sparse.builder[f64](n, n)
+    for i in 0..n {
+        for p in c.mptr[i]..c.mptr[i + 1] {
+            let j = c.midx[p]
+            let q = c.mmap[p]
+            let jv = if q == nnz { 0.0 } else { c.jval[q] }
+            b.push(i, j, (if i == j { 1.0 } else { 0.0 }) - cc * jv)
+        }
+    }
+    let m = b.to_csc()
+    let ok = match mut c.slu {
+        Some(f) => {
+            match f.refactor(m) {
+                Ok(_)  => true
+                Err(_) => false
+            }
+        }
+        None    => {
+            match own sparse.lu(m) {
+                Ok(f)  => {
+                    c.slu = Some(f)
+                    true
+                }
+                Err(_) => false
+            }
+        }
+    }
+    // A singular matrix gives a Newton that does not converge, which
+    // halves the step, as a zero pivot does in the dense LU.
+    c.lu_bad = !ok
+}
+
+// c.dy = (I - cc J)⁻¹ c.dy.
+fn bdf_solve(c: mut Core) {
+    let n = c.n
+    if c.lu_bad {
+        for i in 0..n { c.dy[i] = 0.0 / 0.0 }
+        return
+    }
+    if !c.sparse {
+        linalg.lu_solve_in(c.lu_re[..], c.piv_re[..], n, &c.dy[..])
+        return
+    }
+    let x = match c.slu {
+        Some(f) => f.solve(c.dy[..])
+        None    => List[f64].filled(n, 0.0 / 0.0)
+    }
+    for i in 0..n { c.dy[i] = x[i] }
+}
+
+// SciPy's compute_R: the (order + 1) square matrix of the cumulative
+// products down the columns of M, M[0] all ones and
+// M[i][j] = (i - 1 - factor j) / i.
+fn compute_r(order: size, factor: f64) -> List[f64] {
+    let k = order + 1
+    let mut r = List[f64].filled(k * k, 0.0)
+    for j in 0..k { r[j] = 1.0 }
+    for i in 1..k {
+        for j in 0..k {
+            let m = if j == 0 { 0.0 } else { (i as f64 - 1.0 - factor * j as f64) / i as f64 }
+            r[i * k + j] = r[(i - 1) * k + j] * m
+        }
+    }
+    return r
+}
+
+// D[:order + 1] = (R U)ᵀ D[:order + 1], R for factor and U for 1:
+// the differences of the same polynomial over steps factor times as
+// long.
+fn change_d(c: mut Core, order: size, factor: f64) {
+    let n = c.n
+    let k = order + 1
+    let r = compute_r(order, factor)
+    let u = compute_r(order, 1.0)
+    let mut ru = List[f64].filled(k * k, 0.0)
+    for i in 0..k {
+        for j in 0..k {
+            let mut s = 0.0
+            for m in 0..k { s = s + r[i * k + m] * u[m * k + j] }
+            ru[i * k + j] = s
+        }
+    }
+    let mut col = List[f64].filled(k, 0.0)
+    for x in 0..n {
+        for i in 0..k { col[i] = c.dd[i * n + x] }
+        for j in 0..k {
+            let mut s = 0.0
+            for i in 0..k { s = s + ru[i * k + j] * col[i] }
+            c.dd[j * n + x] = s
+        }
+    }
+}
+
+// SciPy's solve_bdf_system from c.yp: whether Newton converged and in
+// how many iterations, the solution in c.y_new and its difference from
+// the prediction in c.dvec.
+fn bdf_newton(c: mut Core, f: fn(f64, []f64, mut []f64), t_new: f64, cc: f64) -> (bool, int) {
+    let n = c.n
+    for i in 0..n {
+        c.y_new[i] = c.yp[i]
+        c.dvec[i] = 0.0
+    }
+    let mut old = 0.0
+    let mut have_old = false
+    let mut k = 0
+    while k < bdf_newton_maxiter {
+        f(t_new, c.y_new[..], &c.fb[..])
+        c.stats.f_evals += 1
+        if !finite(c.fb[..]) { return (false, k + 1) }
+        for i in 0..n { c.dy[i] = cc * c.fb[i] - c.psi[i] - c.dvec[i] }
+        bdf_solve(&c)
+        let mut s = 0.0
+        for i in 0..n {
+            let v = c.dy[i] / c.sc[i]
+            s = s + v * v
+        }
+        let dy_norm = if n == 0 { 0.0 } else { math.sqrt(s / n as f64) }
+        let have_rate = have_old
+        let rate = if have_old { dy_norm / old } else { 0.0 }
+        if have_rate && (rate >= 1.0 || math.pow(rate, (bdf_newton_maxiter - k) as f64) / (1.0 - rate) * dy_norm > c.newton_tol) {
+            return (false, k + 1)
+        }
+        for i in 0..n {
+            c.y_new[i] = c.y_new[i] + c.dy[i]
+            c.dvec[i] = c.dvec[i] + c.dy[i]
+        }
+        if dy_norm == 0.0 || (have_rate && rate / (1.0 - rate) * dy_norm < c.newton_tol) {
+            return (true, k + 1)
+        }
+        old = dy_norm
+        have_old = true
+        k += 1
+    }
+    return (false, k)
+}
+
+// The rms of c.dd's row k times e, over c.sc.
+fn row_norm(c: Core, k: size, e: f64) -> f64 {
+    let n = c.n
+    if n == 0 { return 0.0 }
+    let mut s = 0.0
+    for i in 0..n {
+        let v = e * c.dd[k * n + i] / c.sc[i]
+        s = s + v * v
+    }
+    return math.sqrt(s / n as f64)
+}
+
+fn bdf_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+    let n = c.n
+    let t = c.t
+    let min_step = 10.0 * spacing(t, c.dir)
+    let mut h_abs = c.h_abs
+    if c.h_abs > c.max_step {
+        h_abs = c.max_step
+        change_d(&c, c.order, c.max_step / c.h_abs)
+        c.n_eq = 0
+    } else if c.h_abs < min_step {
+        h_abs = min_step
+        change_d(&c, c.order, min_step / c.h_abs)
+        c.n_eq = 0
+    }
+    let order = c.order
+    let mut current_jac = false
+    let mut t_new = t
+    let mut n_iter = 0
+    let mut error_norm = 0.0
+    let mut safety = 0.0
+    loop {
+        if h_abs < min_step { return Err(Error.StepTooSmall(t, h_abs)) }
+        let mut h = h_abs * c.dir
+        t_new = t + h
+        if c.dir * (t_new - c.t_bound) > 0.0 {
+            t_new = c.t_bound
+            change_d(&c, order, math.abs(t_new - t) / h_abs)
+            c.n_eq = 0
+            c.have_lu = false
+        }
+        h = t_new - t
+        h_abs = math.abs(h)
+        for i in 0..n {
+            let mut s = 0.0
+            for k in 0..order + 1 { s = s + c.dd[k * n + i] }
+            c.yp[i] = s
+            c.sc[i] = c.atol[i] + c.rtol * math.abs(s)
+        }
+        let alpha = alpha_of(order)
+        for i in 0..n {
+            let mut s = 0.0
+            for k in 1..order + 1 { s = s + c.dd[k * n + i] * gamma_of(k) }
+            c.psi[i] = s / alpha
+        }
+        let cc = h / alpha
+        let mut converged = false
+        while !converged {
+            if !c.have_lu { bdf_lu(&c, cc) }
+            let (ok, it) = bdf_newton(&c, f, t_new, cc)
+            converged = ok
+            n_iter = it
+            if !converged {
+                if current_jac { break }
+                // A new Jacobian at the prediction, which bdf_newton
+                // left in c.yp.
+                bdf_jac(&c, f, jac, t_new)
+                c.have_lu = false
+                current_jac = true
+            }
+        }
+        if !converged {
+            h_abs = h_abs * 0.5
+            change_d(&c, order, 0.5)
+            c.n_eq = 0
+            c.have_lu = false
+            c.stats.rejected += 1
+            continue
+        }
+        safety = 0.9 * (2.0 * bdf_newton_maxiter as f64 + 1.0) / (2.0 * bdf_newton_maxiter as f64 + n_iter as f64)
+        let ec = error_const_of(order)
+        let mut s = 0.0
+        for i in 0..n {
+            c.sc[i] = c.atol[i] + c.rtol * math.abs(c.y_new[i])
+            let v = ec * c.dvec[i] / c.sc[i]
+            s = s + v * v
+        }
+        error_norm = if n == 0 { 0.0 } else { math.sqrt(s / n as f64) }
+        if error_norm > 1.0 {
+            let factor = math.fmax(min_factor, safety * math.pow(error_norm, -1.0 / (order + 1) as f64))
+            h_abs = h_abs * factor
+            change_d(&c, order, factor)
+            c.n_eq = 0
+            c.stats.rejected += 1
+            continue
+        }
+        break
+    }
+    c.n_eq += 1
+    c.t_old = t
+    for i in 0..n { c.y_old[i] = c.y[i] }
+    c.t = t_new
+    for i in 0..n { c.y[i] = c.y_new[i] }
+    c.h_abs = h_abs
+    c.stats.steps += 1
+    c.stepped = true
+    // D[order + 2] = d - D[order + 1], D[order + 1] = d, and each row
+    // below plus the one above it, from the top.
+    for i in 0..n {
+        c.dd[(order + 2) * n + i] = c.dvec[i] - c.dd[(order + 1) * n + i]
+        c.dd[(order + 1) * n + i] = c.dvec[i]
+    }
+    let mut k = order + 1
+    while k > 0 {
+        k -= 1
+        for i in 0..n { c.dd[k * n + i] = c.dd[k * n + i] + c.dd[(k + 1) * n + i] }
+    }
+    if c.n_eq >= order + 1 {
+        let inf = math.inf()
+        let error_m_norm = if order > 1 { row_norm(c, order, error_const_of(order - 1)) } else { inf }
+        let error_p_norm = if order < max_order { row_norm(c, order + 2, error_const_of(order + 1)) } else { inf }
+        let norms = [error_m_norm, error_norm, error_p_norm]
+        let mut best: size = 0
+        let mut big = -1.0
+        for m in 0..3 {
+            let fm = math.pow(norms[m as size], -1.0 / (order + m as size) as f64)
+            if fm > big {
+                big = fm
+                best = m as size
+            }
+        }
+        let new_order = order + best - 1
+        c.order = new_order
+        let factor = math.fmin(max_factor, safety * big)
+        c.h_abs = c.h_abs * factor
+        change_d(&c, new_order, factor)
+        c.n_eq = 0
+        c.have_lu = false
+    }
+    bdf_dense(&c)
+    if !finite(c.y[..]) { return Err(Error.NotFinite(c.t)) }
+    return Ok(())
+}
+
+// The last step's interpolant, SciPy's BdfDenseOutput, in the power
+// basis of x = (t - t_old) / (t - t_old): D[0] plus D[j] times the
+// product over i < j of (t - (t_new - i h)) / ((i + 1) h), h the step
+// the differences are now for.
+fn bdf_dense(c: mut Core) {
+    let n = c.n
+    let big_h = c.t - c.t_old
+    let h = c.h_abs * c.dir
+    let mut poly = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..n {
+        c.q0[i] = c.dd[i]
+        for m in 0..max_order { c.q[i * max_order + m] = 0.0 }
+    }
+    for j in 1..c.order + 1 {
+        let ii = (j - 1) as f64
+        let a = big_h / (h * (ii + 1.0))
+        let b = (h * ii - big_h) / (h * (ii + 1.0))
+        // poly *= (a x + b).
+        let mut d = j
+        while d > 0 {
+            poly[d] = poly[d] * b + poly[d - 1] * a
+            d -= 1
+        }
+        poly[0] = poly[0] * b
+        for i in 0..n {
+            let dj = c.dd[j * n + i]
+            c.q0[i] = c.q0[i] + dj * poly[0]
+            for m in 0..j { c.q[i * max_order + m] = c.q[i * max_order + m] + dj * poly[m + 1] }
+        }
+    }
+}

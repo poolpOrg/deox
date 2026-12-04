@@ -98,14 +98,11 @@ const (
 	RETURN
 	BREAK
 	CONTINUE
-	SPAWN
 	SELECT
-	CASE
-	DEFAULT
 	CHAN
 	WITH
-	DEFER
-	ERRDEFER
+	ONEXIT
+	ONERROR
 	UNSAFE
 	ASM
 	EXTERN
@@ -145,9 +142,9 @@ var names = [...]string{
 	FN: "fn", LET: "let", VAR: "var", PUB: "pub", STRUCT: "struct", ENUM: "enum",
 	INTERFACE: "interface", TYPE: "type", UNIT: "unit", CONST: "const", IMPORT: "import", IF: "if", ELSE: "else",
 	FOR: "for", WHILE: "while", LOOP: "loop", MATCH: "match", RETURN: "return",
-	BREAK: "break", CONTINUE: "continue", SPAWN: "spawn", SELECT: "select",
-	CASE: "case", DEFAULT: "default", CHAN: "chan", WITH: "with",
-	DEFER: "defer", ERRDEFER: "errdefer", UNSAFE: "unsafe", ASM: "asm", EXTERN: "extern",
+	BREAK: "break", CONTINUE: "continue", SELECT: "select",
+	CHAN: "chan", WITH: "with",
+	ONEXIT: "onexit", ONERROR: "onerror", UNSAFE: "unsafe", ASM: "asm", EXTERN: "extern",
 	LINK: "link", OWN: "own", BORROW: "borrow", REF: "ref", MUT: "mut", WEAK: "weak",
 	FROM: "from", DISCARD: "discard", ORKW: "or", IN: "in", WHERE: "where",
 	TRUE: "true", FALSE: "false", NIL: "nil",
@@ -166,7 +163,7 @@ func init() {
 	keywords = make(map[string]Kind)
 	for k := keywordBeg + 1; k < keywordEnd; k++ {
 		switch k {
-		case WITH, FROM, IN, LINK, BORROW, DEFAULT, WHERE:
+		case WITH, FROM, IN, LINK, BORROW, WHERE:
 			// Contextual: the parser recognises the word where the
 			// grammar expects it, and it is an identifier elsewhere.
 			// Each is wanted in one position only, and no name can

@@ -1,9 +1,10 @@
 # Special functions, distributions and statistics: a design sketch
 
-Status: being built. Steps 1 and 2 of "How it would be built" are
+Status: being built. Steps 1 to 3 of "How it would be built" are
 done: `std/math/special` has the functions of the table below, each
 measured against mpmath, with its largest error in the table under
-"Accuracy". Each step's *Done* paragraph says how it is tested. It is
+"Accuracy", and `std/stats` has the ten distributions, measured
+against mpmath and SciPy. Each step's *Done* paragraph says how it is tested. It is
 written to find out what deoxlang needs so that a physicist, an
 engineer or a data scientist can evaluate a gamma function or a Bessel
 function, ask a distribution for its quantile or draw from it, and
@@ -126,7 +127,9 @@ The functions, each over `f64`, with what they follow:
 | `bessel_i(n, x)`, `bessel_k(n, x)` | modified Bessel functions of integer order, and `bessel_i_scaled`, `bessel_k_scaled` (times e^−x and e^x) that do not overflow |
 | `gamma_p(a, x)`, `gamma_q(a, x)` | the regularised incomplete gamma functions, P and Q = 1 − P |
 | `gamma_p_inv(a, p)`, `gamma_q_inv(a, q)` | their inverses in x |
+| `gamma_p_derivative(a, x)` | ∂P/∂x = x^(a−1)·e^(−x)/Γ(a), the gamma distribution's density (step 3) |
 | `beta_inc(a, b, x)`, `beta_inc_c(a, b, x)`, `beta_inc_inv(a, b, p)` | the regularised incomplete beta function I_x(a, b), 1 − I_x(a, b) computed as itself, and the inverse |
+| `beta_inc_derivative(a, b, x)` | ∂I_x/∂x = x^(a−1)·(1 − x)^(b−1)/B(a, b), the beta distribution's density (step 3) |
 
 - **The approximations follow Cephes's splits, with expansions of
   their own.** Each smooth part is a Chebyshev expansion that
@@ -215,9 +218,11 @@ scripts/special_vectors.py with mpmath 1.3.0), on x86-64 with glibc:
 | `gamma_p` | a in [1e−2, 1e4], x near a and on a log scale | per log | 8 | 12 |
 | `gamma_q` | the same | per log | 15.8 | 24 |
 | `gamma_p_inv`, `gamma_q_inv` | a in [1e−2, 1e3], p in [1e−100, 1] | per log | 0.24 | 1 |
+| `gamma_p_derivative` | as `gamma_p` | per log | 3 | 5 |
 | `beta_inc` | a, b in [1e−2, 1e4], x near the mean and uniform | per log | 54 | 80 |
 | `beta_inc_c` | the same | per log | 39 | 60 |
 | `beta_inc_inv` | a, b in [0.1, 1e3], p in [1e−30, 1] | per log | 12 | 18 |
+| `beta_inc_derivative` | as `beta_inc` | per log | 7.9 | 12 |
 
 The largest errors of the Bessel functions are at order 50 and small
 x, after fifty steps of a recurrence. Those of `gamma_q`, `beta_inc`
@@ -404,6 +409,71 @@ Each step stands alone, with its own test, and is one pull request:
    The samples are tested by their moments and by a Kolmogorov–Smirnov
    test against the cdf, at fixed seeds, so that a test does not fail
    at random.
+   *Done.* `std/stats` has the ten distributions, each a struct made
+   by a function that returns `Result[_, stats.Error]`. Each has the
+   methods above, `samples(&rng, n)` among them, and they come under
+   the interfaces `Continuous` and `Discrete`
+   (std/stats/stats.dx, discrete.dx). std/math/special gained
+   `gamma_p_derivative` and `beta_inc_derivative` for the gamma's and
+   the beta's densities. Without them, e^((k − 1)·log y − y − log Γ(k))
+   lost up to 300 ulps to its large terms.
+
+   The binomial and the Poisson probabilities are Loader's
+   saddle-point forms. Their quantiles are a search on the cdf, as
+   SciPy's are: −1 for p = 0, and −1 for a p outside [0, 1], where
+   SciPy's is NaN, which an int has not.
+
+   Three things differ from the sketch:
+
+   - The binomial's samples above n·p = 30 use Devroye's recursion on
+     the order statistics, a beta variate and a halving of n at each
+     step, rather than BTPE.
+   - Student's t mean for ν ≤ 1 is +∞, as SciPy's is, not NaN.
+   - The reference is mpmath's, not SciPy's. SciPy's sf is 1 − cdf
+     for the uniform and the beta, and loses up to 75,000 ulps in
+     their tails, so scripts/stats_vectors.py computes each value from
+     its definition in mpmath at 50 digits and keeps SciPy's beside
+     it. A quantile there is a bisection on mpmath's cdf.
+
+   The tests (std/stats/stats_test.dx):
+
+   - Every distribution, at two or three parameter sets each, at its
+     quantiles from 1e−12 to 1 − 1e−6 (3,300 values), within a bound
+     of mpmath and within 1e−9 of SciPy. A discrete distribution's
+     quantile, an integer, is SciPy's.
+   - The samples at fixed seeds: the sample mean within five
+     deviations of the mean, and the Kolmogorov–Smirnov statistic under
+     2.2/√n for the continuous ones. For the discrete ones, every
+     count expected five times or more within five deviations.
+   - The parameters each constructor refuses, the values outside the
+     support, and the two interfaces.
+
+   They run under both backends and with -O.
+
+   The measured errors, in ulps, against mpmath:
+
+   | | pdf, pmf | log pdf | cdf | sf | quantile | quantile of sf |
+   |---|---:|---:|---:|---:|---:|---:|
+   | normal | 1 | 2 | 1.5 | 1.3 | 5 | 2 |
+   | log-normal | 3 | 2 | 2 | 1.7 | 3 | 1.5 |
+   | uniform | 0 | 0 | 0 | 1 | 5.2 | 7 |
+   | exponential | 0.2 | 1 | 0 | 0.2 | 0.7 | 0.4 |
+   | gamma | 2 | 1.3 | 1.7 | 3.9 | 13 | 13 |
+   | beta | 4 | 3 | 7 | 13 | 5.7 | 6.3 |
+   | chi-squared | 1 | 1 | 4 | 5.8 | 13 | 13 |
+   | Student's t | 1.4 | 1 | 7.8 | 7 | 4.5 | 4.5 |
+   | binomial | 10 | 6 | 75 | 38 | exact | exact |
+   | Poisson | 6.7 | 6 | 7 | 4.9 | exact | exact |
+
+   Each is per unit of |log v|, except the log density, which is in
+   ulps of the larger of it and 1. The bounds are 6, 4, 100, 56, 18
+   and 18, and 14 for a pmf. The binomial's cdf near its mean at
+   n = 1000 is the largest: I_x(a, b) for a and b of several hundred,
+   through a continued fraction of that many terms. Measuring it
+   showed that step 2's fallback to the fraction in x past the mean
+   is less accurate than the fraction in 1 − x for a large a. That
+   fallback is now kept to a < 10, and step 2's table is unchanged
+   by it.
 4. **Statistics.** The functions over slices, their `_along` forms
    over tensors and the aggregates of std/frame, against NumPy's
    `mean`, `var`, `quantile` (each method), `corrcoef` and `histogram`,

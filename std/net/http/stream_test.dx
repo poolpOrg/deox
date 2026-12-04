@@ -3,6 +3,7 @@ import "io"
 import "net"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 // What the producers of these tests share with the test: turn lets
@@ -54,10 +55,10 @@ fn (p: mut Pieces) next(stop: chan ()) -> Result[Option[string], Error] {
             if p.made > 1 {
                 p.rig.waiting <- ()
                 select {
-                    case <-stop:
+                    <-stop => {
                         p.rig.stopped <- ()
-                    case <-time.after(10 * time.second):
-                        { }
+                    }
+                    <-time.after(10 * time.second) => {}
                 }
                 return Ok(None)
             }
@@ -77,17 +78,21 @@ fn (s: Streams) handle(req: Request) -> Response {
     return resp
 }
 
-// A server of Streams under cfg, its address, and its rig.
-fn start(cfg: own Server) -> Result[(string, Rig), Error] {
+// A server of Streams under cfg, its address, its rig, and the group it
+// runs in, which stops it when it is dropped.
+fn start(cfg: own Server) -> Result[(string, Rig, task.Group), Error] {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let r = rig()
-    spawn cfg.serve(l, Streams{ rig: r.copy() })
-    return Ok((addr, r))
+    let g = task.group()
+    let mut listener = Some(l)
+    let h = Streams{ rig: r.copy() }
+    g.start(fn() { if let Some(l) = listener.take() { discard cfg.serve(l, h.copy()) } })
+    return Ok((addr, r, g))
 }
 
 @test fn each_piece_is_read_before_the_next_is_made() -> Result[(), Error] {
-    let (addr, r) = start(server())?
+    let (addr, r, server_tasks) = start(server())?
     // A server that held the body back would leave this read waiting
     // for a turn it is not given: the stop bounds that.
     let resp = client().open_until(request("GET", f"http://{addr}/lines", "")?, time.after(5 * time.second))?
@@ -106,7 +111,7 @@ fn start(cfg: own Server) -> Result[(string, Rig), Error] {
 }
 
 @test fn a_stream_frames_for_its_peer() -> Result[(), Error] {
-    let (addr, r) = start(server())?
+    let (addr, r, server_tasks) = start(server())?
     // HTTP/1.1, twice on one connection: chunks, an empty piece sent as
     // nothing, the trailers after the last chunk, and the connection
     // kept.
@@ -137,7 +142,7 @@ fn start(cfg: own Server) -> Result[(string, Rig), Error] {
 @test fn a_peer_that_stops_reading_is_let_go() -> Result[(), Error] {
     let mut cfg = server()
     cfg.write_timeout = 200 * time.millisecond
-    let (addr, r) = start(cfg)?
+    let (addr, r, server_tasks) = start(cfg)?
     let resp = client().open(request("GET", f"http://{addr}/flood", "")?)?
     let mut body = resp.into_body()
     discard body.read(1)?
@@ -156,7 +161,7 @@ fn start(cfg: own Server) -> Result[(string, Rig), Error] {
 }
 
 @test fn a_producer_that_fails_cuts_the_body_short() -> Result[(), Error] {
-    let (addr, _) = start(server())?
+    let (addr, _, server_tasks) = start(server())?
     let resp = client().open(request("GET", f"http://{addr}/fail", "")?)?
     match resp.text() {
         Ok(text) => panic(f"read [{text}] as a whole body")
@@ -170,24 +175,27 @@ fn start(cfg: own Server) -> Result[(string, Rig), Error] {
     let addr = l.addr()
     let r = rig()
     let ctx = context.with_cancel(context.background())
-    spawn server().serve_ctx(l, Streams{ rig: r.copy() }, ctx.copy())
+    let g = task.group()
+    let mut listener = Some(l)
+    let (h, c) = (Streams{ rig: r.copy() }, ctx.copy())
+    g.start(fn() { if let Some(l) = listener.take() { discard server().serve_ctx(l, h.copy(), c.copy()) } })
     let resp = client().open(request("GET", f"http://{addr}/sleep", "")?)?
     let mut body = io.buffered(resp.into_body())
     assert((body.read_line()? or "") == "tick", "the first piece")
     // Stopped between two pieces, the server asks for no further one:
     // the producer must be waiting before the stop comes.
     select {
-        case <-r.waiting:
-            { }
-        case <-time.after(5 * time.second):
+        <-r.waiting => {}
+        <-time.after(5 * time.second) => {
             panic("the producer was not asked for a second piece")
+        }
     }
     ctx.cancel()
     select {
-        case <-r.stopped:
-            { }
-        case <-time.after(5 * time.second):
+        <-r.stopped => {}
+        <-time.after(5 * time.second) => {
             panic("the producer did not see the server stop")
+        }
     }
     match body.read_line() {
         Ok(_)  => panic("the body ended as if whole")
@@ -248,7 +256,9 @@ fn (t: Trailed) handle(req: Request) -> Response {
 @test fn a_producer_gives_the_trailers_at_the_end() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
-    spawn serve(l, Trailed{})
+    let g = task.group()
+    let mut listener = Some(l)
+    g.start(fn() { if let Some(l) = listener.take() { discard serve(l, Trailed{}) } })
     let resp = client().get(f"http://{addr}/")?
     assert(resp.body == "piece 1\npiece 2\npiece 3\n", resp.body)
     assert((resp.trailers.get("x-own") or "?") == "yes" && (resp.trailers.get("x-count") or "?") == "3", "the response's trailers, then the producer's")
