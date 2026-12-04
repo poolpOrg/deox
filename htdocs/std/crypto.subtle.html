@@ -137,14 +137,16 @@ two differ in length.</p>
 <p>The bytes of a xored with those of b. None when the two differ in
 length.</p>
 <h3 id="barrier"><a href="#barrier">fn barrier</a></h3>
-<pre>pub fn barrier[T](x: <a href="prelude.html#Secret">Secret</a>[T]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
+<pre>@realtime
+pub fn barrier[T](x: <a href="prelude.html#Secret">Secret</a>[T]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
 <p>x itself, through a value barrier: an empty assembly statement that
 no compiler sees through, so that what it knows of x, that it is a
 mask of all ones or zero, it no longer knows, and cannot turn the
 arithmetic on x into a branch or a conditional move. It costs no
 instruction; both backends write it in place of a call.</p>
 <h3 id="mask_of"><a href="#mask_of">fn mask_of</a></h3>
-<pre>pub fn mask_of[T](m: <a href="prelude.html#Secret">Secret</a>[size]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
+<pre>@realtime
+pub fn mask_of[T](m: <a href="prelude.html#Secret">Secret</a>[size]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
 <p>The mask m, all ones or zero, carried to a secret of another width,
 through a barrier: narrowed it keeps its low bits, widened to 128
 bits it is all ones or zero still. m is what a comparison of
