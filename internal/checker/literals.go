@@ -24,6 +24,17 @@ func intConst(lit string) (int64, bool) {
 	return v, err == nil
 }
 
+// notConstArg says why lit is no constant argument: a constant
+// parameter holds an int64 whatever its declared type, so an integer
+// past 2^63 - 1 is refused with that said, and anything else is no
+// size.
+func notConstArg(lit string) string {
+	if _, err := strconv.ParseUint(strings.ReplaceAll(lit, "_", ""), 0, 64); err == nil {
+		return fmt.Sprintf("the constant %s is beyond 9223372036854775807 (2^63 - 1), the largest a constant argument holds", lit)
+	}
+	return fmt.Sprintf("the constant %s is not a size", lit)
+}
+
 // numberLit returns the numeric literal under parentheses and minus
 // signs, or nil.
 func numberLit(e ast.Expr) *ast.BasicLit {

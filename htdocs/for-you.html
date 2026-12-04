@@ -92,7 +92,7 @@
   <h3 class="ph">What matters to you</h3>
   <ul class="road">
 <li>Exact numbers: big integers (<a href="std/math.bigint.html">math/bigint</a>), rationals in lowest terms (<a href="std/math.rational.html">math/rational</a>), and complex numbers over any number type, Gaussian integers included (<a href="std/math.complex.html">math/complex</a>).</li>
-<li>Floats of any precision, <code>Float[P]</code> with P bits, correctly rounded in six modes and held bit for bit to MPFR, its ternary value included (<a href="std/math.bigfloat.html">math/bigfloat</a>, <a href="docs/bigfloat.html">docs/bigfloat.md</a>).</li>
+<li>Floats of any precision, <code>Float[P]</code> with P bits, correctly rounded in six modes and held bit for bit to MPFR, its ternary value included: arithmetic, square roots, <code>exp</code>, <code>log</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>atan</code>, powers, and π, e and ln 2 (<a href="std/math.bigfloat.html">math/bigfloat</a>, <a href="docs/bigfloat.html">docs/bigfloat.md</a>).</li>
 <li>Literals as written: <code>let x: Rational = 1 / 3</code> is a third, <code>(1 &lt;&lt; 255) - 19</code> a big integer, and <code>r * 2</code> converts the 2 when the program is built (<a href="docs/literals.html">docs/literals.md</a>).</li>
 <li>Integer arithmetic that traps on overflow instead of wrapping, and powers by name: <code>T.pow</code>, <code>checked_pow</code>, <code>wrapping_pow</code> (<a href="docs/operators.html">docs/operators.md</a>).</li>
 <li>Your own operators, <code>m[i, j]</code> indexing and <code>**</code> on your types, and <code>ring</code> and <code>field</code> bounds, so one Gaussian elimination solves over rationals and floats. A big integer is a ring and no field: it has no <code>/</code>, and its quotients say how they round, <code>div_trunc</code>, <code>div_floor</code>, <code>div_euclid</code> and <code>div_ceil</code> (<a href="docs/operators.html">docs/operators.md</a>).</li>
@@ -104,7 +104,7 @@ fn half() -&gt; Result[bool, Error] {
     let sixth = third / rational.from_int(2)
     return Ok(third + sixth == rational.parse(&quot;1/2&quot;)?)
 }</pre>
-  <p class="notfit"><b>Not yet:</b> a computer algebra system or symbolic maths, and <code>Float[P]</code>'s elementary functions and constants (<a href="docs/bigfloat.html#how-it-would-be-built">docs/bigfloat.md</a>). A Jupyter kernel runs <code>deox repl</code> in a notebook.</p>
+  <p class="notfit"><b>Not yet:</b> a computer algebra system or symbolic maths. A Jupyter kernel runs <code>deox repl</code> in a notebook.</p>
   <p class="back"><a href="personas.html#maths">The long version: mathematicians →</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 

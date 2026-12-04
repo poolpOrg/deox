@@ -633,6 +633,17 @@ Each step stands alone, with its own test:
    differs from the twice-rounded one (0) and 4096 more. On MoltenVK,
    as on RADV, every result is `gpu.cpu()`'s, bit for bit.
 
+   MoltenVK compiles Metal with fast math unless a shader says
+   otherwise, and fast math need not keep a signed zero: on the macOS
+   runner std/tensor/device's `neg_scale_and_relu_are_the_processors`
+   got 0 for `-0 * 0.37`. So a kernel on floats asks, for each width it
+   computes on, that its signed zeros, infinities and NaNs be kept
+   (SPV_KHR_float_controls' `SignedZeroInfNanPreserve`, which MoltenVK's
+   default honours), and `open` enables `VK_KHR_shader_float_controls`
+   where the device offers it, as Vulkan 1.1 needs.
+   `TestFloatsKeepSignedZeros` (internal/gpugen) holds the modules to
+   it.
+
    Metal has no f64, so a kernel on f64s is the `Error` it is on any
    device without `shaderFloat64`. The fast forms' test leaves its f64
    half to such a device, and gpugen's float and vector programs,

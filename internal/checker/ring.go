@@ -105,6 +105,14 @@ func (c *Checker) notRing(t types.Type, field bool) string {
 	case types.IsNumeric(t) && types.HasUnit(t):
 		return fmt.Sprintf("a number with a unit is not a %s, as a product of two of them has another unit; strip the unit, x as %s", what, types.WithUnit(types.Underlying(t).(*types.Basic), nil))
 	case types.IsNumericMarker(t):
+		if _, isParam := t.(*types.TypeParam); isParam && types.IsRingParam(t, field) {
+			// numeric + field: a parameter bounded by both, which only
+			// the float types meet.
+			return ""
+		}
+		if _, isParam := t.(*types.TypeParam); isParam && field && !types.IsFloatMarker(t) {
+			return "it may be an integer, whose / truncates, which is not the inverse of *; bound it by float"
+		}
 		if field && !types.IsFloatMarker(t) {
 			return "an integer is no field: its / truncates, which is not the inverse of *; bound the parameter by ring, or convert to a float"
 		}
@@ -133,6 +141,8 @@ func (c *Checker) notRing(t types.Type, field bool) string {
 		}
 		fn, ok := c.operatorMethod(t, name, arity)
 		switch {
+		case fn == nil && c.unmetMethod(t, name) != "":
+			return fmt.Sprintf("it has no method %s here: %s", name, c.unmetMethod(t, name))
 		case fn == nil && name == "div" && !c.sameOwner(n):
 			// Every ring method is there: the type is a ring whose
 			// package left out /, as bigint.Int's does, so a field

@@ -1845,6 +1845,11 @@ type Func struct {
 	Extern  string
 	Recv    *Named // the type this is a method on, nil for a function
 	Pub     bool
+	// RecvWhere narrows the receiver type's parameters for this method
+	// alone, fn (a: Complex[T]) div(b: Complex[T]) -> Complex[T] where
+	// T: float: the method exists only on the instances whose arguments
+	// meet these bounds (SPEC §11.8).
+	RecvWhere []RecvBound
 	// DefaultOf is set on the function the checker declares to evaluate
 	// a parameter's default: "connect(timeout)", what a trace calls it.
 	DefaultOf string
@@ -1852,6 +1857,13 @@ type Func struct {
 
 func (f *Func) Pos() token.Pos { return f.pos }
 func (f *Func) Name() string   { return f.name }
+
+// RecvBound is one clause of a method's where on its receiver type's
+// parameter: Param must also satisfy Bounds.
+type RecvBound struct {
+	Param  *TypeParam
+	Bounds []Type
+}
 
 // NewFunc creates a function object.
 func NewFunc(name string, pos token.Pos, sig *Signature) *Func {

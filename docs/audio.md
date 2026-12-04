@@ -173,7 +173,10 @@ keeps for its next call, and cannot park. Two things change for audio:
   `deox.c`), which is an allocation and an `mmap` on the audio thread,
   at the moment the first buffer is due. Step 2 makes the guest before
   the device starts and lets the first call adopt it, so that no call
-  from the audio thread allocates, the first included.
+  from the audio thread allocates, the first included. The guest is
+  freed when its thread exits, by a key's destructor; before, each
+  stream's thread left its guest behind, which LeakSanitizer reported
+  of the input stream (`TestGuestsGoWithTheirThreads`, cmd/deox).
 - **The thread's priority is the system's.** CoreAudio's I/O thread is
   a real-time thread already. On Linux a thread std makes is not:
   step 2 asks for `SCHED_FIFO` with `pthread_setschedparam`, which
@@ -333,6 +336,11 @@ thread is no task of the plug-in's.
      the ALSA backend and its stream tests are built `os != "android"`,
      and Android gets the backend that returns `Unsupported` until
      AAudio is written.
+   - iOS, which a `_darwin` file builds for, has neither the default
+     output unit nor the CoreAudio framework: the CoreAudio backend is
+     built `os != "ios"`, and iOS and its simulator get the backend
+     that returns `Unsupported` until one on the RemoteIO unit is
+     written.
 
    It is tested by `std/audio/audio_test.dx` and
    `stream_test_linux.dx`. They cover offline blocks and their order,
