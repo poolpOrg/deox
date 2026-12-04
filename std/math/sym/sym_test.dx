@@ -1,0 +1,181 @@
+// The rules beyond agrees_test.dx's grammar, each expectation SymPy
+// 1.14's str, or latex, of the same input.
+
+import "math/rational"
+
+fn x() -> Expr { return symbol("x") }
+
+fn y() -> Expr { return symbol("y") }
+
+fn p(s: string) -> Expr { return parse(s) or panic(f"parse {s}") }
+
+fn same(s: string, want: string) {
+    let e = p(s)
+    assert(e.format() == want, f"{s}: {e.format()}, not {want}")
+    assert(p(want) == e, f"{want} reads back as {s}")
+}
+
+@test fn basics() {
+    assert(x() + y() == y() + x(), "commutes")
+    assert(f"{x() * x() ** 2}" == "x**3", "powers")
+    same("2*(x + y)", "2*x + 2*y")
+    // Code applies one operator at a time, and 2*(x + y) distributes;
+    // parse reads the product as SymPy prints it, whole.
+    assert(f"{x() / (integer(2) * (x() + y()))}" == "x/(2*x + 2*y)", "operators")
+    same("x/(2*(x+y))", "x/(2*(x + y))")
+    same("x/(2*x + 2*y)", "x/(2*x + 2*y)")
+    same("(x+1)*(x+1)", "(x + 1)**2")
+    same("(x+1)**2*(x+1)", "(x + 1)**3")
+    same("x**2*x**-2", "1")
+    same("x**y*x", "x*x**y")
+    same("x**(2*y)*x**y", "x**(3*y)")
+    same("(x**y)**2", "x**(2*y)")
+    same("(x**2)**y", "(x**2)**y")
+    same("(x**2)**(1/2)", "sqrt(x**2)")
+    same("sqrt(x)*sqrt(x)", "x")
+    same("x**(1/2)*x", "x**(3/2)")
+    same("1**x", "1")
+    same("0**x", "0**x")
+    same("2**x*3**x", "6**x")
+    same("(2*x)**y", "(2*x)**y")
+    same("(2*x)**2", "4*x**2")
+    same("(1/x)**y", "(1/x)**y")
+}
+
+@test fn numbers_to_powers() {
+    same("sqrt(8)", "2*sqrt(2)")
+    same("sqrt(12)", "2*sqrt(3)")
+    same("1/sqrt(2)", "sqrt(2)/2")
+    same("2/sqrt(3)", "2*sqrt(3)/3")
+    same("sqrt(2)*sqrt(3)", "sqrt(6)")
+    same("sqrt(2)*sqrt(6)", "2*sqrt(3)")
+    same("sqrt(2)**3", "2*sqrt(2)")
+    same("2**(1/2)*2**(1/3)", "2**(5/6)")
+    same("12**(1/3)", "12**(1/3)")
+    same("4**(1/3)", "2**(2/3)")
+    same("12**(2/3)", "2*18**(1/3)")
+    same("(2/3)**(1/2)", "sqrt(6)/3")
+    same("(-2)**(3/2)", "-2*sqrt(2)*I")
+    same("(-1)**(1/3)", "(-1)**(1/3)")
+    same("(2*x)**(1/3)", "2**(1/3)*x**(1/3)")
+    same("(2*x*y)**(1/2)", "sqrt(2)*sqrt(x*y)")
+    same("(-x*y)**(1/2)", "sqrt(-x*y)")
+    same("(-2*x)**(1/2)", "sqrt(2)*sqrt(-x)")
+    same("(x/2)**(1/2)", "sqrt(2)*sqrt(x)/2")
+    same("0.25*x + 1.5", "x/4 + 3/2")
+}
+
+@test fn the_imaginary_unit() {
+    same("I**2", "-1")
+    same("I**3", "-I")
+    same("1/I", "-I")
+    same("(1+I)**2", "(1 + I)**2")
+    same("2*I*x + 1", "2*I*x + 1")
+    same("x + I", "x + I")
+    assert(i() * i() == integer(-1), "i squared")
+}
+
+@test fn exponentials_and_logarithms() {
+    same("E**x", "exp(x)")
+    same("E*E", "exp(2)")
+    same("E**2*E", "exp(3)")
+    same("exp(x)*exp(2*x)", "exp(3*x)")
+    same("exp(x)*exp(-x)", "1")
+    same("exp(x)*exp(y)", "exp(x)*exp(y)")
+    same("exp(x)/exp(y)", "exp(x)*exp(-y)")
+    same("exp(x)**2", "exp(2*x)")
+    same("exp(x)**y", "exp(x)**y")
+    same("exp(log(x))", "x")
+    same("exp(2*log(x))", "x**2")
+    same("exp(-log(x))", "1/x")
+    same("log(exp(x))", "log(exp(x))")
+    same("log(exp(2))", "2")
+    same("log(1/2)", "-log(2)")
+    same("log(-2)", "log(2) + I*pi")
+    same("log(-1)", "I*pi")
+    same("3/exp(2)", "3*exp(-2)")
+}
+
+@test fn special_values_and_parity() {
+    same("sin(pi/3)", "sqrt(3)/2")
+    same("tan(pi/6)", "sqrt(3)/3")
+    same("sin(7*pi/6)", "-1/2")
+    same("cos(5*pi/4)", "-sqrt(2)/2")
+    same("atan(1)", "pi/4")
+    same("acos(-1/2)", "2*pi/3")
+    same("atan(-sqrt(3))", "-pi/3")
+    same("asin(sqrt(3)/2)", "pi/3")
+    same("sin(-2)", "-sin(2)")
+    same("cos(-2*x)", "cos(2*x)")
+    same("sin(y-x)", "-sin(x - y)")
+    same("sin(x-y)", "sin(x - y)")
+    same("sin(1-x)", "-sin(x - 1)")
+    same("acos(-x)", "acos(-x)")
+    same("sinh(-x)", "-sinh(x)")
+    same("cosh(-x)", "cosh(x)")
+    same("sin(asin(x))", "x")
+    same("sin(acos(x))", "sqrt(1 - x**2)")
+    same("sin(atan(x))", "x/sqrt(x**2 + 1)")
+    same("tan(acos(x))", "sqrt(1 - x**2)/x")
+}
+
+@test fn latex() {
+    let cases: [13](string, string) = [
+        ("x**2 + 2*x*y + y**2", "x^{2} + 2 x y + y^{2}"),
+        ("sqrt(2)/2", "\\frac{\\sqrt{2}}{2}"),
+        ("sin(x)**2", "\\sin^{2}{\\left(x \\right)}"),
+        ("log(x)**2", "\\log{\\left(x \\right)}^{2}"),
+        ("exp(x)**y", "\\left(e^{x}\\right)^{y}"),
+        ("asin(x)**2", "\\operatorname{asin}^{2}{\\left(x \\right)}"),
+        ("2**x*3**y", "2^{x} 3^{y}"),
+        ("2*3**x", "2 \\cdot 3^{x}"),
+        ("sqrt(2)*3**(1/3)", "\\sqrt{2} \\sqrt[3]{3}"),
+        ("3*exp(-2)", "\\frac{3}{e^{2}}"),
+        ("-x/2 + I*pi", "- \\frac{x}{2} + i \\pi"),
+        ("(x + y)**2*(x - y)", "\\left(x - y\\right) \\left(x + y\\right)^{2}"),
+        ("x**(3/2)*y", "x^{\\frac{3}{2}} y"),
+    ]
+    for (s, want) in cases {
+        let got = p(s).latex()
+        assert(got == want, f"{s}: {got}, not {want}")
+    }
+}
+
+@test fn building() {
+    let xs = symbols("a b  c")
+    assert(xs.len() == 3 && f"{xs[2]}" == "c", "symbols")
+    let e = x() ** 2 + 1 / 3 * x() - 2
+    assert(e.format() == "x**2 + x/3 - 2", f"literals are exact: {e}")
+    assert(sqrt(integer(8)) == p("2*sqrt(2)"), "sqrt")
+    assert(sin(pi() / 6) == number(rational.from_int(1) / rational.from_int(2)), "sin(pi/6)")
+    assert(pow(x(), y()).format() == "x**y", "pow")
+    assert(x().checked_div(integer(0)).is_none(), "checked_div by zero")
+    assert(x().hash() == symbol("x").hash() && (x() + y()).hash() == (y() + x()).hash(), "hash")
+    assert(apply(Atan, integer(1)) == pi() / 4, "apply")
+}
+
+fn ratio[T: field + equatable + copyable](a: T, b: T) -> T { return a / b }
+
+@test fn a_field() {
+    // Generic code over a field takes an Expr.
+    let r = ratio(x() ** 2 - 1, x() + 1)
+    assert(r.format() == "(x**2 - 1)/(x + 1)", f"{r}: no cancellation, as SymPy's")
+    assert(Expr.zero() + x() == x() && Expr.one() * x() == x(), "zero and one")
+}
+
+@test fn parse_errors() {
+    let bad: [6](string, string) = [
+        ("x +", "sym: not an expression at byte 3: a name, a number or ("),
+        ("2*(x", "sym: not an expression at byte 4: a )"),
+        ("x y", "sym: not an expression at byte 2: an operator or the end"),
+        ("foo(x)", "sym: not an expression at byte 0: a function, not foo"),
+        ("x/0", "sym: not an expression at byte 2: a divisor that is not zero"),
+        ("log(0)", "sym: not an expression at byte 4: an argument of log that is not zero"),
+    ]
+    for (s, want) in bad {
+        match parse(s) {
+            Ok(e)  => assert(false, f"{s} parsed as {e}")
+            Err(e) => assert(e.message() == want, f"{s}: {e.message()}")
+        }
+    }
+}
