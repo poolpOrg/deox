@@ -200,7 +200,9 @@ By promise, the timing tests in the table. Beyond them, by kind:
   holds secrets. A function that holds none, called from one that
   does, and deeper than that, keeps in its frame what it saved of its
   caller's registers. A task that parks inside such a function and
-  wakes on another thread is scrubbed by a fixed 16 KiB.
+  wakes on another thread is scrubbed by a fixed 16 KiB. The scrub is
+  checked on Linux only: `TestStackScrub`'s scan does not see the
+  stack on macOS, where it skips.
 - **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
   the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
   `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run
