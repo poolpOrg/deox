@@ -1,0 +1,50 @@
+// A method of some instances only is absent from the others, and says
+// why where it is wanted: a call, an operator, a field bound and an
+// interface. The methods the language finds by name cannot be narrowed.
+struct Wrap[T] {
+    v: T
+}
+
+fn (w: Wrap[T]) twice() -> T where T: ring { return w.v + w.v }
+
+fn (w: Wrap[T]) hash() -> u64 where T: hashable { return 0 }  // ERROR "hash is a method the language looks for by name, which a type has or has not for every instance; it cannot be narrowed by a where on T"
+
+struct N[T: numeric] {
+    v: T
+}
+
+fn N[T].zero() -> N[T] { return N[T]{ v: T() } }
+
+fn N[T].one() -> N[T] { return N[T]{ v: T.one() } }
+
+fn (a: N[T]) add(b: N[T]) -> N[T] { return N[T]{ v: a.v + b.v } }
+
+fn (a: N[T]) sub(b: N[T]) -> N[T] { return N[T]{ v: a.v - b.v } }
+
+fn (a: N[T]) mul(b: N[T]) -> N[T] { return N[T]{ v: a.v * b.v } }
+
+fn (a: N[T]) neg() -> N[T] { return N[T]{ v: -a.v } }
+
+fn (a: N[T]) div(b: N[T]) -> N[T] where T: field { return N[T]{ v: a.v / b.v } }
+
+// Another method's body has T as the type declares it, without the
+// where: numeric, no field.
+fn (a: N[T]) halve() -> N[T] { return a / N[T].one() }  // ERROR "cannot apply / to values of type N[T]; N.div is declared only where T: field, and T does not satisfy field: it may be an integer, whose / truncates, which is not the inverse of *; bound it by float"
+
+fn half[T: field](x: T) -> T { return x / x }
+
+interface Doubles {
+    type Item
+    fn twice() -> Item
+}
+
+fn doubled[D: Doubles](d: D) -> D.Item { return d.twice() }
+
+fn main() {
+    let s = Wrap[string]{ v: "a" }
+    discard s.twice()  // ERROR "Wrap[string] has no method twice: Wrap.twice is declared only where T: ring, and string does not satisfy ring: a ring is a number, or a type of the program's own with the methods add, sub, mul and neg and the functions T.zero() and T.one()"
+    let k = N[int]{ v: 7 }
+    let q = k / k       // ERROR "cannot apply / to values of type N[int]; N.div is declared only where T: field, and int does not satisfy field: an integer is no field: its / truncates, which is not the inverse of *; bound the parameter by ring, or convert to a float"
+    discard doubled(s)  // ERROR "Wrap[string] does not satisfy Doubles: it has no method twice here: Wrap.twice is declared only where T: ring"
+    let h = half(k)     // ERROR "N[int] does not satisfy field: it has no method div here: N.div is declared only where T: field, and int does not satisfy field: an integer is no field: its / truncates, which is not the inverse of *; bound the parameter by ring, or convert to a float"
+}

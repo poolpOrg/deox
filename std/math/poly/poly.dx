@@ -1,0 +1,367 @@
+// Polynomials in one variable over any ring: Poly[T], dense, its
+// coefficients from the constant term up.
+//
+//   let x = poly.x[int]()
+//   let p = x.pow(3) - x.scale(2) + poly.constant(1)    // x**3 - 2*x + 1
+//   p.eval(2)                                             // 5
+//   p.derivative()                                        // 3*x**2 - 2
+//   let q = poly.of[Rational](cs)                         // from coefficients
+//   let (quo, rem) = poly.div_rem(a, b)                   // over a field
+//   poly.gcd(a, b)                                        // monic, over a field
+//   poly.gcd_int(a, b)                                    // over bigint.Int
+//
+// T is any ring of the operator bounds (SPEC §11.1) that compares with
+// `==`, copies and has a text: the built-in numbers, bigint.Int, rational.Rational,
+// complex.Complex[T], ntheory.Mod[M], and Poly[T] itself, which is a
+// ring, so Poly[Poly[T]] is a polynomial in two variables.
+//
+// A Poly is a value: every operation returns a new one. The last
+// coefficient is never zero, the zero polynomial having none, so each
+// polynomial has one representation and `==` compares them. The degree
+// of the zero polynomial is -1, as PARI's and FLINT's are.
+//
+// Division has no operator: a method is declared for every T, and over
+// a ring that is no field a quotient need not exist. div_rem, gcd,
+// ext_gcd, resultant and discriminant are functions bounded by field;
+// pseudo_div_rem and div_rem_monic work over any ring; content,
+// primitive_part, gcd_int, resultant_int and discriminant_int are over
+// the integers. The tests compare them with SymPy's
+// (scripts/poly_vectors.py).
+//
+// format writes deoxlang's syntax, x**3 - 2*x + 1, which is SymPy's
+// str for integer coefficients.
+
+/// A polynomial in one variable with coefficients in T.
+pub struct Poly[T: ring + equatable + copyable + formattable] {
+    // cs[i] is the coefficient of x^i; the last is never zero.
+    cs: List[T]
+}
+
+fn trimmed[T: ring + equatable + copyable + formattable](cs: own List[T]) -> Poly[T] {
+    let mut v = cs
+    while v.len() > 0 && v[v.len() - 1] == T.zero() { discard v.pop() }
+    return Poly[T]{ cs: v }
+}
+
+/// The polynomial with these coefficients, the constant term first;
+/// trailing zeros are dropped.
+pub fn of[T: ring + equatable + copyable + formattable](cs: []T) -> Poly[T] {
+    let mut v = List[T]()
+    for c in cs { v.push(c.copy()) }
+    return trimmed(v)
+}
+
+/// The polynomial with these coefficients, taken.
+pub fn from_list[T: ring + equatable + copyable + formattable](cs: own List[T]) -> Poly[T] {
+    return trimmed(cs)
+}
+
+/// The variable, x.
+pub fn x[T: ring + equatable + copyable + formattable]() -> Poly[T] {
+    return monomial(T.one(), 1)
+}
+
+/// The constant polynomial c.
+pub fn constant[T: ring + equatable + copyable + formattable](c: T) -> Poly[T] {
+    let mut v = List[T]()
+    v.push(c.copy())
+    return trimmed(v)
+}
+
+/// c x^n.
+pub fn monomial[T: ring + equatable + copyable + formattable](c: T, n: size) -> Poly[T] {
+    let mut v = List[T]()
+    for _ in 0..n { v.push(T.zero()) }
+    v.push(c.copy())
+    return trimmed(v)
+}
+
+/// The monic polynomial whose roots are rs: (x - r1)(x - r2)...
+pub fn from_roots[T: ring + equatable + copyable + formattable](rs: []T) -> Poly[T] {
+    let mut p = Poly[T].one()
+    for r in rs { p = p.mul(x[T]().sub(constant(r.copy()))) }
+    return p
+}
+
+/// 0, the identity of `+`.
+pub fn Poly[T].zero() -> Poly[T] {
+    return Poly[T]{ cs: List[T]() }
+}
+
+/// 1, the identity of `*`.
+pub fn Poly[T].one() -> Poly[T] {
+    return constant(T.one())
+}
+
+// ---------------------------------------------------------------------
+// Reading
+
+/// The degree, -1 for the zero polynomial.
+pub fn (p: Poly[T]) degree() -> int {
+    return (p.cs.len() as int) - 1
+}
+
+/// The coefficient of x^i, zero past the degree.
+pub fn (p: Poly[T]) coeff(i: size) -> T {
+    if i < p.cs.len() { return p.cs[i].copy() }
+    return T.zero()
+}
+
+/// The coefficients, the constant term first.
+pub fn (p: Poly[T]) coeffs() -> borrow []T {
+    return p.cs[..]
+}
+
+/// The leading coefficient, zero for the zero polynomial.
+pub fn (p: Poly[T]) lead() -> T {
+    if p.cs.len() == 0 { return T.zero() }
+    return p.cs[p.cs.len() - 1].copy()
+}
+
+/// Whether p is the zero polynomial.
+pub fn (p: Poly[T]) is_zero() -> bool { return p.cs.len() == 0 }
+
+/// Whether the leading coefficient is one.
+pub fn (p: Poly[T]) is_monic() -> bool { return p.cs.len() > 0 && p.lead() == T.one() }
+
+// ---------------------------------------------------------------------
+// Arithmetic
+
+/// p + q.
+pub fn (p: Poly[T]) add(q: Poly[T]) -> Poly[T] {
+    let n = if p.cs.len() > q.cs.len() { p.cs.len() } else { q.cs.len() }
+    let mut v = List[T]()
+    for i in 0..n { v.push(p.coeff(i) + q.coeff(i)) }
+    return trimmed(v)
+}
+
+/// p - q.
+pub fn (p: Poly[T]) sub(q: Poly[T]) -> Poly[T] {
+    let n = if p.cs.len() > q.cs.len() { p.cs.len() } else { q.cs.len() }
+    let mut v = List[T]()
+    for i in 0..n { v.push(p.coeff(i) - q.coeff(i)) }
+    return trimmed(v)
+}
+
+/// -p.
+pub fn (p: Poly[T]) neg() -> Poly[T] {
+    let mut v = List[T]()
+    for c in p.cs { v.push(-c.copy()) }
+    return trimmed(v)
+}
+
+/// Each coefficient times k: `p * k` and `k * p`.
+pub fn (p: Poly[T]) scale(k: T) -> Poly[T] {
+    let mut v = List[T]()
+    for c in p.cs { v.push(c.copy() * k.copy()) }
+    return trimmed(v)
+}
+
+/// The degree below which multiplication is the schoolbook product,
+/// and above which Karatsuba's.
+let karatsuba_from: size = 32
+
+/// p q.
+pub fn (p: Poly[T]) mul(q: Poly[T]) -> Poly[T] {
+    if p.cs.len() == 0 || q.cs.len() == 0 { return Poly[T].zero() }
+    return trimmed(product(p.cs[..], q.cs[..]))
+}
+
+fn schoolbook[T: ring + equatable + copyable + formattable](a: []T, b: []T) -> List[T] {
+    let mut v = List[T]()
+    if a.len() == 0 || b.len() == 0 { return v }
+    for _ in 0..(a.len() + b.len() - 1) { v.push(T.zero()) }
+    for i in 0..a.len() {
+        if a[i] == T.zero() { continue }
+        for j in 0..b.len() {
+            let t = v[i + j] + a[i] * b[j]
+            v[i + j] = t
+        }
+    }
+    return v
+}
+
+/// The coefficients of the product, a.len() + b.len() - 1 of them,
+/// trailing zeros kept.
+fn product[T: ring + equatable + copyable + formattable](a: []T, b: []T) -> List[T] {
+    if a.len() < karatsuba_from || b.len() < karatsuba_from { return schoolbook(a, b) }
+    // a = a0 + a1 x^m, b = b0 + b1 x^m:
+    // ab = a0 b0 + ((a0 + a1)(b0 + b1) - a0 b0 - a1 b1) x^m + a1 b1 x^2m.
+    let m = (if a.len() > b.len() { a.len() } else { b.len() }) / 2
+    let (a0, a1) = split(a, m)
+    let (b0, b1) = split(b, m)
+    let z0 = product(a0[..], b0[..])
+    let z2 = product(a1[..], b1[..])
+    let z1 = product(sum(a0[..], a1[..])[..], sum(b0[..], b1[..])[..])
+    let mut v = List[T]()
+    for _ in 0..(a.len() + b.len() - 1) { v.push(T.zero()) }
+    for i in 0..z0.len() {
+        let t = v[i] + z0[i]
+        v[i] = t
+        let u = v[i + m] - z0[i]
+        v[i + m] = u
+    }
+    for i in 0..z2.len() {
+        let t = v[i + 2 * m] + z2[i]
+        v[i + 2 * m] = t
+        let u = v[i + m] - z2[i]
+        v[i + m] = u
+    }
+    for i in 0..z1.len() {
+        if i + m < v.len() {
+            let t = v[i + m] + z1[i]
+            v[i + m] = t
+        }
+    }
+    return v
+}
+
+fn split[T: ring + equatable + copyable + formattable](a: []T, m: size) -> (List[T], List[T]) {
+    let mut lo = List[T]()
+    let mut hi = List[T]()
+    for i in 0..a.len() {
+        if i < m { lo.push(a[i].copy()) } else { hi.push(a[i].copy()) }
+    }
+    return (lo, hi)
+}
+
+fn sum[T: ring + equatable + copyable + formattable](a: []T, b: []T) -> List[T] {
+    let n = if a.len() > b.len() { a.len() } else { b.len() }
+    let mut v = List[T]()
+    for i in 0..n {
+        let x = if i < a.len() { a[i].copy() } else { T.zero() }
+        let y = if i < b.len() { b[i].copy() } else { T.zero() }
+        v.push(x + y)
+    }
+    return v
+}
+
+/// p to the n, which is `p ** n`, by squaring; `p ** 0` is one.
+pub fn (p: Poly[T]) pow(n: u64) -> Poly[T] {
+    let mut r = Poly[T].one()
+    let mut b = p.copy()
+    let mut k = n
+    while k > 0 {
+        if k & 1 == 1 { r = r.mul(b) }
+        k = k >> 1
+        if k > 0 { b = b.mul(b) }
+    }
+    return r
+}
+
+// ---------------------------------------------------------------------
+// Evaluation and composition
+
+/// p(v), by Horner's rule.
+pub fn (p: Poly[T]) eval(v: T) -> T {
+    let mut acc = T.zero()
+    let mut i = p.cs.len()
+    while i > 0 {
+        i -= 1
+        acc = acc * v + p.cs[i]
+    }
+    return acc
+}
+
+/// p(q), the polynomial p with q in place of x, by Horner's rule.
+pub fn (p: Poly[T]) compose(q: Poly[T]) -> Poly[T] {
+    let mut acc = Poly[T].zero()
+    let mut i = p.cs.len()
+    while i > 0 {
+        i -= 1
+        acc = acc.mul(q).add(constant(p.cs[i].copy()))
+    }
+    return acc
+}
+
+/// n c: c added to itself n times, by doubling, as a ring has no
+/// conversion from an integer.
+fn times[T: ring + equatable + copyable + formattable](c: T, n: size) -> T {
+    let mut r = T.zero()
+    let mut b = c.copy()
+    let mut k = n
+    while k > 0 {
+        if k & 1 == 1 { r = r + b }
+        k = k >> 1
+        if k > 0 { b = b + b }
+    }
+    return r
+}
+
+/// The derivative, dp/dx. Over GF(p) the term of a degree that p
+/// divides vanishes.
+pub fn (p: Poly[T]) derivative() -> Poly[T] {
+    let mut v = List[T]()
+    for i in 1..p.cs.len() { v.push(times(p.cs[i].copy(), i)) }
+    return trimmed(v)
+}
+
+/// The polynomial whose coefficients are f of p's: a polynomial over
+/// the integers reduced modulo a prime, or one over the rationals
+/// carried to f64.
+pub fn (p: Poly[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -> U) -> Poly[U] {
+    let mut v = List[U]()
+    for c in p.cs { v.push(f(c.copy())) }
+    return trimmed(v)
+}
+
+// ---------------------------------------------------------------------
+// Text
+
+/// The polynomial in deoxlang's syntax, x**3 - 2*x + 1.
+pub fn (p: Poly[T]) format() -> string {
+    return p.format_in("x")
+}
+
+/// The polynomial in deoxlang's syntax with the variable named v,
+/// highest degree first: each coefficient as its own format writes it,
+/// a one left out and a leading minus written as subtraction, so no
+/// order on T is needed; a coefficient whose text has a sign past its
+/// first character, a complex number or a polynomial, in parentheses.
+pub fn (p: Poly[T]) format_in(v: string) -> string {
+    if p.cs.len() == 0 { return "0" }
+    let mut sb = strbuf()
+    let mut first = true
+    let mut i = p.cs.len()
+    while i > 0 {
+        i -= 1
+        let c = p.cs[i].copy()
+        if c == T.zero() { continue }
+        let mut neg = false
+        let mut text = f"{c}"
+        if text.len() > 1 && text[0] == '-' as u8 && !compound(text[1..]) {
+            neg = true
+            text = text[1..].copy()
+        }
+        if compound(text[..]) { text = f"({text})" }
+        if first {
+            if neg { sb.push("-") }
+        } else {
+            sb.push(if neg { " - " } else { " + " })
+        }
+        first = false
+        let unit = text == "1"
+        if i == 0 {
+            sb.push(text)
+            continue
+        }
+        if !unit {
+            sb.push(text)
+            sb.push("*")
+        }
+        sb.push(v)
+        if i > 1 { sb.push(f"**{i}") }
+    }
+    return sb.into_string()
+}
+
+/// Whether a coefficient's text is a sum or a difference, which needs
+/// parentheses beside a power of x: a sign past the first character
+/// that is not an exponent's.
+fn compound(t: string) -> bool {
+    for k in 1..t.len() {
+        let ch = t[k]
+        if (ch == '+' as u8 || ch == '-' as u8) && t[k - 1] != 'e' as u8 && t[k - 1] != 'E' as u8 { return true }
+    }
+    return false
+}

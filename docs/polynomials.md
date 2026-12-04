@@ -1,7 +1,7 @@
 # Polynomials and number theory: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is this page; the others are not started. It is written to find
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built" are done: this page, std/math/ntheory and std/math/poly. It is written to find
 out what a mathematician needs beyond the exact numbers std already
 has, `bigint.Int`, `rational.Rational` and `complex.Complex[T]`, to do
 algebra and number theory: integers modulo n as a ring that generic
@@ -355,6 +355,77 @@ cleared before it is made. Every test runs under both backends.
    squares, products of two 30-digit primes), and the test compares
    them by block as bigint's vectors do. `primes_below(10^7)` is
    checked by its count and checksum.
+
+   *Done.* std/math/ntheory holds `Mod[M]` and every function above,
+   with three differences from this page:
+   - **The modulus is below 2^63, not 2^64.** The compiler holds a
+     constant argument in an `int64` whatever the parameter's type, so
+     `Mod[18446744073709551557]` is refused. It now gets a message
+     saying so, where it got "is not a size". `Mod[2^63 - 25]`, the
+     largest prime below 2^63, stands in for `Mod[2^64 - 59]` in the
+     tests. Holding a `u64` constant is a compiler change of its own.
+   - **`crt`'s second value is the lcm of the moduli,** as SymPy's
+     `solve_congruence` gives it. SymPy's `crt` gives their product
+     where they are not coprime, so the vectors come from
+     `solve_congruence`.
+   - **No sieve to 10^7.** `primes_below(10^6)` is checked by its
+     count, 78498, and its sum.
+
+   Two changes to the compiler came with it:
+   - The evaluator binds a constant parameter used as a value, so
+     `Mod[M].from_literal` reads `M`: `let a: Mod[7] = 10` is 3, and
+     `a * 2 + 1` converts its literals.
+   - A use-after-free in the C backend, found here and fixed in its own
+     PR (fix/while-cond-temps): a `while` condition's temporaries were
+     dropped before the condition was tested, so `while
+     !is_prime(c.copy())` read freed limbs.
+
+   `Mod[M]` multiplies in `u128` and reduces with `%`, which is fast
+   enough that Montgomery's form is left for when a profile asks.
+   `is_prime` is Miller–Rabin with Sinclair's seven bases below 2^64,
+   and BPSW above. Its strong Lucas test uses Selfridge's parameters,
+   doubling and adding by the bits of n + 1. It refuses a perfect
+   square first, as Selfridge's search for D needs.
+
+   `factor` works in stages:
+   - trial division by the 564 primes below 4096, which the compiler
+     sieves into a `const`;
+   - Brent's rho, over `u128` products below 2^64;
+   - above 2^64, 8192 rho steps, then ECM on Montgomery curves from
+     Suyama's parametrisation. ECM's stage 1 bound rises through
+     GMP-ECM's levels for 15 to 45 digits, and stage 2 runs to 50 times
+     it, by baby and giant steps of 210. Every draw is seeded from the
+     number, so a run repeats.
+
+   A perfect power is taken apart by `nth_root` before ECM, which
+   cannot split one. `random_prime` is in a file built only for
+   targets with an operating system, as bigint's random functions are.
+
+   The tests:
+   - std/math/ntheory/mod_test.dx holds the laws over `Mod[2]`,
+     `Mod[7]`, `Mod[2^61 - 1]`, `Mod[2^63 - 25]`, `Mod[9]`,
+     `Mod[10^6]` and `Mod[2^63 - 1]`, Fermat's little theorem for the
+     primes, the non-units of a composite refused, the literals, and
+     the generic elimination over `Mod[10^9 + 7]`.
+   - ntheory_test.dx holds known answers: pseudoprimes to the
+     Miller–Rabin bases, 2^127 - 1, F6 by rho and F7 by ECM, Jacobi and
+     Kronecker symbols, roots modulo 2^64 - 2^32 + 1, CRT with moduli
+     that are not coprime, and random primes of 2 to 256 bits.
+   - agrees_test.dx compares with SymPy 1.14.0 through vectors_test.dx,
+     which scripts/ntheory_vectors.py writes. It holds 50 edge numbers,
+     with their primality and factors: Carmichael numbers, eight
+     Chernick numbers above 2^64, strong Lucas pseudoprimes, strong
+     pseudoprimes to base 2, prime powers past 2^64, Mersenne and Fermat
+     numbers, and a 15-digit factor beside a 25-digit one. It also holds
+     checksums of 600 drawn cases of `is_prime`, `next_prime` and
+     `prev_prime`, 1000 of `kronecker` and `jacobi`, 400 of `sqrt_mod`,
+     500 of `crt`, and 300 of `factor`, `totient`, `moebius` and
+     `divisors`.
+
+   All pass under both backends, in about 10 seconds under LLVM.
+   Products of two 30-digit primes are left out: ECM takes minutes on
+   them. That cost is this page's open question about a quadratic
+   sieve.
 3. **Polynomials.** std/math/poly with `Poly[T]`, arithmetic,
    division, gcds, resultants, evaluation, composition, the derivative
    and printing. Test: the ring laws over `Poly[int]`, `Poly[Mod[7]]`,
@@ -363,6 +434,49 @@ cleared before it is made. Every test runs under both backends.
    `gcd_int` against SymPy's `gcd` over drawn pairs with a planted
    common factor; `resultant` and `discriminant` against SymPy's; the
    text against SymPy's `str` with `^` written `**`.
+
+   *Done.* std/math/poly holds `Poly[T]` with the functions above and
+   `monic`. It differs from this page in five places:
+   - **The bound adds `formattable`:** `Poly[T: ring + equatable +
+     copyable + formattable]`, since `format` is a method and a method
+     is for every `T`. Every ring here has a text.
+   - **There is no `hash`,** for the same reason, so a `Poly` is no
+     `Map` key. A method that exists only where `T` is `hashable`
+     needs the conditional methods the issue's Complex question asks
+     for.
+   - **`resultant_int` and `discriminant_int` work through the
+     rationals,** where every quotient is exact, rather than through
+     the subresultants. `gcd_int` does use the subresultant sequence.
+   - **Karatsuba starts at 32 coefficients,** where it is already 12%
+     faster than the schoolbook product over 64-bit `bigint.Int`
+     coefficients, and twice as fast at 128.
+   - **No literals beside a `Poly`:** `x**3 - 2*x + 1` is written
+     `x.pow(3) - x.scale(2) + poly.constant(1)`. The open question
+     stays open.
+
+   SymPy 1.14's `resultant` gives the wrong sign when the first
+   polynomial has the lower degree and both degrees are odd: it
+   disagrees with its own Sylvester determinant. So the vectors take it
+   the other way round, with the sign the definition gives, and
+   `poly.resultant` matches the determinant.
+
+   The tests:
+   - std/math/poly/poly_test.dx holds the ring laws, the Leibniz and
+     chain rules over `Poly[int]`, `Poly[Mod[7]]`, `Poly[Rational]` and
+     `Poly[Poly[int]]`; Karatsuba against the schoolbook product; the
+     identities of `div_rem`, `pseudo_div_rem`, `div_rem_monic` and
+     `ext_gcd`, with planted common factors; the derivative of x^7
+     over GF(7); and the text, signs and parentheses included.
+   - agrees_test.dx compares with SymPy through vectors_test.dx, which
+     scripts/poly_vectors.py writes. It holds checksums of 400 cases
+     over ZZ (product, difference, derivative, composition,
+     evaluation, `pseudo_div_rem`, `gcd_int`, `content`,
+     `resultant_int`, `discriminant_int`), 400 over QQ (product,
+     `div_rem`, `gcd`, `ext_gcd`, `resultant`, `discriminant`), and 200
+     each over GF(2), GF(7) and GF(10^9 + 7). Coefficients run to 130
+     bits.
+
+   All pass under both backends.
 4. **Factoring and roots.** Square-free factorization, `factor_mod`,
    `factor` and `factor_q`, `rational_roots`, `real_roots` and
    `refine`. Test: SymPy's `factor_list` over drawn products of known
