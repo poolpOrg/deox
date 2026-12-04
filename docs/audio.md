@@ -333,6 +333,11 @@ thread is no task of the plug-in's.
      the ALSA backend and its stream tests are built `os != "android"`,
      and Android gets the backend that returns `Unsupported` until
      AAudio is written.
+   - iOS, which a `_darwin` file builds for, has neither the default
+     output unit nor the CoreAudio framework: the CoreAudio backend is
+     built `os != "ios"`, and iOS and its simulator get the backend
+     that returns `Unsupported` until one on the RemoteIO unit is
+     written.
 
    It is tested by `std/audio/audio_test.dx` and
    `stream_test_linux.dx`. They cover offline blocks and their order,

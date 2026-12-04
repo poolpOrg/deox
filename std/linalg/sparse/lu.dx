@@ -1,9 +1,9 @@
 // A sparse LU (docs/numerics.md, "Solving"): the columns ordered by
-// minimum degree on the pattern of Aᵀ + A, then factored left-looking,
-// column by column, as CSparse's cs_lu, each column a sparse triangular
-// solve whose pattern a depth-first search finds, with partial
-// pivoting that keeps the diagonal while it is within threshold of the
-// largest.
+// approximate minimum degree on the pattern of Aᵀ + A (amd.dx), then
+// factored left-looking, column by column, as CSparse's cs_lu, each
+// column a sparse triangular solve whose pattern a depth-first search
+// finds, with partial pivoting that keeps the diagonal while it is
+// within threshold of the largest.
 
 import "math"
 
@@ -31,8 +31,9 @@ pub fn (e: Error) message() -> string {
 
 /// How lu orders the columns before it factors.
 pub enum Ordering {
-    /// Minimum degree on the pattern of Aᵀ + A: the default.
-    MinDegree
+    /// Approximate minimum degree (AMD) on the pattern of Aᵀ + A: the
+    /// default.
+    Amd
     /// The columns as they are.
     Natural
 }
@@ -55,10 +56,10 @@ pub struct Lu {
     threshold: f64
 }
 
-/// The LU of a, square, with the columns in minimum degree order and a
+/// The LU of a, square, with the columns in AMD order and a
 /// pivot threshold of 0.1. Panics on a matrix that is not square.
 pub fn lu(a: Csc[f64]) -> Result[Lu, Error] {
-    return lu_with(a, Ordering.MinDegree, 0.1)
+    return lu_with(a, Ordering.Amd, 0.1)
 }
 
 /// The LU of a with the given ordering and pivot threshold, from 0 to
@@ -75,8 +76,8 @@ pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -> Result[Lu, Er
         panic(f"sparse: a pivot threshold of {threshold}: it is from 0 to 1")
     }
     let q = match ordering {
-        Ordering.MinDegree => min_degree(a)
-        Ordering.Natural   => {
+        Ordering.Amd     => amd(a)
+        Ordering.Natural => {
             let mut l = List[size]()
             for k in 0..rows { l.push(k) }
             l
@@ -279,130 +280,6 @@ fn (f: Lu) reach(ap: []size, ai: []u32, col: size, xi: mut List[size], marked: m
                 head -= 1
             }
         }
-    }
-    return top
-}
-
-// --- The ordering ---------------------------------------------------
-
-// The columns in minimum degree order on the graph of Aᵀ + A, its
-// diagonal left out: at each step the node of fewest neighbours,
-// the lowest of equals, is eliminated, and its neighbours become a
-// clique. Exact degrees, on the elimination graph, which approximate
-// minimum degree (AMD) approximates to be faster.
-fn min_degree(a: Csc[f64]) -> List[size] {
-    let (n, _) = a.shape()
-    let ap = a.indptr()
-    let ai = a.indices()
-    // The pattern of Aᵀ + A, without the diagonal, as sorted lists.
-    let mut adj = List[List[u32]].with_capacity(n)
-    for _ in 0..n { adj.push(List[u32]()) }
-    for j in 0..n {
-        for p in ap[j]..ap[j + 1] {
-            let i = ai[p] as size
-            if i == j { continue }
-            adj[i].push(j as u32)
-            adj[j].push(i as u32)
-        }
-    }
-    let mut stamp = List[size].with_capacity(n)
-    for _ in 0..n { stamp.push(0) }
-    let mut now: size = 0
-    for i in 0..n {
-        // Sorted, without repeats.
-        adj[i].sort(fn(x: u32, y: u32) => x < y)
-        now += 1
-        let mut l = List[u32]()
-        for v in adj[i] {
-            let vi = v as size
-            if stamp[vi] != now {
-                stamp[vi] = now
-                l.push(v)
-            }
-        }
-        adj[i] = l
-    }
-    let mut gone = List[bool].with_capacity(n)
-    let mut heap = Heap{ keys: List[(size, size)]() }
-    for i in 0..n {
-        gone.push(false)
-        heap.push((adj[i].len(), i))
-    }
-    let mut order = List[size].with_capacity(n)
-    while order.len() < n {
-        let (d, v) = heap.pop()
-        if gone[v] || d != adj[v].len() { continue }
-        gone[v] = true
-        order.push(v)
-        let nbrs = adj[v].copy()
-        for u in nbrs {
-            let ui = u as size
-            // u's neighbours: its own and v's, but v and those gone.
-            now += 1
-            stamp[ui] = now
-            let mut l = List[u32]()
-            for w in adj[ui] {
-                let wi = w as size
-                if !gone[wi] && stamp[wi] != now {
-                    stamp[wi] = now
-                    l.push(w)
-                }
-            }
-            for w in nbrs {
-                let wi = w as size
-                if !gone[wi] && stamp[wi] != now {
-                    stamp[wi] = now
-                    l.push(w)
-                }
-            }
-            adj[ui] = l
-            heap.push((adj[ui].len(), ui))
-        }
-        adj[v] = List[u32]()
-    }
-    return order
-}
-
-// A binary heap of (degree, node), the least first; stale entries are
-// skipped where they are popped.
-struct Heap {
-    keys: List[(size, size)]
-}
-
-fn less(a: (size, size), b: (size, size)) -> bool {
-    return a.0 < b.0 || (a.0 == b.0 && a.1 < b.1)
-}
-
-fn (h: mut Heap) push(k: (size, size)) {
-    h.keys.push(k)
-    let mut i = h.keys.len() - 1
-    while i > 0 {
-        let parent = (i - 1) / 2
-        if !less(h.keys[i], h.keys[parent]) { break }
-        let t = h.keys[i]
-        h.keys[i] = h.keys[parent]
-        h.keys[parent] = t
-        i = parent
-    }
-}
-
-fn (h: mut Heap) pop() -> (size, size) {
-    let top = h.keys[0]
-    let last = h.keys.pop() or panic("sparse: the ordering's heap is empty")
-    if h.keys.len() == 0 { return top }
-    h.keys[0] = last
-    let mut i: size = 0
-    while true {
-        let l = 2 * i + 1
-        let r = l + 1
-        let mut m = i
-        if l < h.keys.len() && less(h.keys[l], h.keys[m]) { m = l }
-        if r < h.keys.len() && less(h.keys[r], h.keys[m]) { m = r }
-        if m == i { break }
-        let t = h.keys[i]
-        h.keys[i] = h.keys[m]
-        h.keys[m] = t
-        i = m
     }
     return top
 }

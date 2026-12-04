@@ -29,6 +29,13 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		c.errorf(d.At, "extern function %s cannot have a body", d.Name)
 		return
 	}
+	// A method of some instances only is checked with the receiver
+	// type's parameters narrowed as its where says, for its body alone.
+	for _, rb := range fd.obj.RecvWhere {
+		saved := rb.Param.Bounds
+		rb.Param.Bounds = append(append([]types.Type(nil), saved...), rb.Bounds...)
+		defer func() { rb.Param.Bounds = saved }()
+	}
 	scope := types.NewScope(fd.scope)
 	scope.Depth = 1
 	fs := newFuncState(nil, fd.obj.Sig, scope, fd.obj)

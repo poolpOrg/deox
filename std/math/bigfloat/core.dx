@@ -369,14 +369,21 @@ fn pow_bound(m: bigint.Int, e: i128, n: u64, w: size, up: bool) -> (bigint.Int, 
 
 // Which way a magnitude's bounds lo < exact < hi round: the rounded
 // magnitude and the ternary value, or None when they round apart or
-// the rounding is not decided by them.
+// the rounding is not decided by them. Each end is rounded as a value
+// just inside it, since the exact value is strictly inside: an end
+// that is itself representable, 1 below 1 + 2^-1000, must not decide
+// a rounding up.
 fn decide(neg: bool, lo: bigint.Int, lo_e: i128, hi: bigint.Int, hi_e: i128, prec: size, mode: Rounding) -> Option[(bigint.Int, i128, int)] {
     if lo == hi && lo_e == hi_e {
-        // Exact: every product fitted.
+        // Exact: every operation fitted.
         return Some(round_bits(neg, lo, lo_e, false, prec, mode))
     }
-    let (a, ae, _) = round_bits(neg, lo, lo_e, false, prec, mode)
-    let (b, be, _) = round_bits(neg, hi, hi_e, false, prec, mode)
+    // Shifted so that each has prec + 2 bits or more under the sticky
+    // bit, however few bits the end has.
+    let sa: size = if lo.bit_len() + 2 >= prec + 2 { 2 } else { prec + 2 - lo.bit_len() }
+    let sb: size = if hi.bit_len() >= prec { 3 } else { prec + 3 - hi.bit_len() }
+    let (a, ae, _) = round_bits(neg, lo.shl(sa), lo_e - sa as i128, true, prec, mode)
+    let (b, be, _) = round_bits(neg, hi.shl(sb).sub(bigint.one()), hi_e - sb as i128, true, prec, mode)
     if a != b || ae != be { return None }
     // The rounded magnitude against the bounds: at or below lo, it is
     // below the exact value; at or above hi, above.
