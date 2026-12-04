@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>32-bit targets under LLVM, and more microcontrollers: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>microcontrollers.md</b></nav>
+<main>
+<h1 id="32-bit-targets-under-llvm-and-more-microcontrollers-a-design-sketch"><a href="#32-bit-targets-under-llvm-and-more-microcontrollers-a-design-sketch">32-bit targets under LLVM, and more microcontrollers: a design sketch</a></h1>
+<p>Status: being built. Step 1 of "How it would be built" is done: the
+LLVM backend builds for <code>wasi/wasm32</code>. Each step's <em>Done</em> paragraph
+says what was built and how it is tested. It is written to find out
+what deoxlang needs to be a fit for more microcontrollers than the
+Cortex-M4 and the <code>rv32imac</code> it builds for today, and for the LLVM
+backend to build for every 32-bit target the C backend builds for.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/462">#462</a>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>Two kinds of 32-bit target are built and tested today, all under the
+C backend alone (docs/targets.md):</p>
+<ul>
+<li><strong>Hosted:</strong> <code>linux/arm</code> and <code>linux/386</code>.</li>
+<li><strong>Freestanding:</strong> <code>none/arm</code> (a Cortex-M4) and <code>none/riscv32</code>
+(<code>rv32imac</code>), each run under qemu, not on a board; and
+<code>wasi/wasm32</code>.</li>
+</ul>
+<p>The LLVM backend refused all of them, because its IR laid memory out
+with 64-bit pointers. That leaves out:</p>
+<ul>
+<li>embedded readers, who want the backend whose IR LLVM optimises
+across the whole unit;</li>
+<li>the system and command-line readers of 32-bit Linux.</li>
+</ul>
+<p>The microcontrollers readers ask for most are not on the list either:
+the ESP32 family, the Cortex-M0+ and the M33.</p>
+<h2 id="what-is-64-bit-in-the-llvm-backend"><a href="#what-is-64-bit-in-the-llvm-backend">What is 64-bit in the LLVM backend</a></h2>
+<p>The backend keeps the C convention out of the IR (internal/cgen/llvm.go):</p>
+<ul>
+<li>every C function the IR calls is reached through a bridge that takes
+aggregates by pointer and scalars as <code>int64_t</code>, <code>double</code> or a
+pointer;</li>
+<li>an aggregate lives in memory, laid out as the C compiler lays out its
+C type;</li>
+<li>the C unit checks each such layout with <code>_Static_assert</code>.</li>
+</ul>
+<p>What assumed 64-bit pointers sat beside that convention:</p>
+<ul>
+<li><strong>Layouts.</strong> Each type's layout was taken from <code>types.LayoutOf</code>,
+which is the 64-bit targets'. A pointer was 8 bytes as a scalar.</li>
+<li>
+<p><strong>Fixed offsets.</strong> Some offsets were written as numbers:</p>
+<ul>
+<li>the length of a slice, a string or a list, after its pointer;</li>
+<li>the words of a closure, an interface value and a map;</li>
+<li>the slots of an interface's table;</li>
+<li><code>dx_hdr</code>'s exclusivity field, and the header's size before a boxed
+value;</li>
+<li><code>dx_pad</code>'s frame, and <code>dx_sel_case</code>.</li>
+</ul>
+</li>
+<li>
+<p><strong>The stack check.</strong> The prologue's check was the hosted runtime's,
+<code>dx_stack_mask</code> and <code>dx_stack_strip</code>, in <code>i64</code>.</p>
+<ul>
+<li>A freestanding runtime (<code>deox_free.h</code>) checks against
+<code>dx_stack_limit</code>, which the host sets, instead.</li>
+<li>A <code>@nopanic</code> call's check had the same two forms.</li>
+</ul>
+</li>
+<li><strong>The allocator.</strong> A closure's environment came from
+<code>dx_malloc_ext(i64)</code>, which only the hosted runtime defines.</li>
+</ul>
+<p><code>size</code>, <code>int</code> and <code>offset</code> are 64 bits on every target (docs/targets.md,
+"32-bit: what <code>size</code> and <code>offset</code> are"), so every <code>i64</code> that is one of
+them stays as it is. Only what is a pointer's width changes.</p>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<ol>
+<li>
+<p>**The LLVM backend for <code>wasi/wasm32</code>.** Each layout is taken at the
+target's pointer width and struct alignment. The fixed offsets
+become the target's, and the stack checks become the freestanding
+runtime's on <code>wasi</code> and <code>none</code>.</p>
+<ul>
+<li><strong>The build:</strong> <code>deox build</code>, <code>deox test</code> and <code>deox web</code> take
+<code>-backend=llvm</code> for <code>wasi/wasm32</code>. The IR unit is compiled by the
+same clang as the C unit and linked into the module.</li>
+<li><strong>The test:</strong> every wasm test of cmd/deox under both backends.</li>
+</ul>
+<p><em>Done.</em> The changes, by part:</p>
+<ul>
+<li><strong>Layouts.</strong> <code>llGen.layoutOf</code> takes <code>types.LayoutForABI</code> at the
+target's <code>PointerBits</code> and <code>MaxScalarAlign</code>, and a pointer is
+<code>ptrBytes()</code> wide as a scalar. The C unit's <code>_Static_assert</code>s,
+which hold the IR's layouts to the C compiler's, now check
+wasm32's figures.</li>
+<li>
+<p><strong>Records.</strong> The words of the builtin records are found by two
+helpers:</p>
+<ul>
+<li><code>lenOff()</code> is the first <code>size</code> after a pointer: 8 on wasm32,
+where an <code>i64</code> is aligned to 8, and 4 on i386.</li>
+<li><code>ptrBytes()</code> strides the closure's words, an interface value's
+table, a map's second pointer, an interface's slots and
+<code>dx_sel_case</code>.</li>
+</ul>
+</li>
+<li><strong>Headers.</strong> <code>dx_hdr</code> is <code>hdrSize()</code>: a <code>dx_count</code> of a pointer's
+width, then 8 bytes. Its <code>xl</code> sits one pointer in.</li>
+<li>
+<p><strong>The stack check.</strong> <code>stackCheck</code> writes the prologue's check for
+a function, a closure and a leaf.</p>
+<ul>
+<li><strong>Freestanding runtime</strong> (<code>deox_free.h</code>, <code>target.FreeRuntime</code>):
+the check is <code>dx_stack_limit</code> plus its 8 KiB margin, and
+<code>noPanicCall</code> uses the same check with the bound added.</li>
+<li><strong>Hosted:</strong> the check is the mask and the strip, in a pointer's
+integer type.</li>
+</ul>
+</li>
+<li><strong>The allocator.</strong> A closure's environment comes from <code>dx_malloc</code>
+and <code>dx_free</code>, which are functions in the freestanding runtime,
+and from their <code>_ext</code> twins in the hosted one.</li>
+<li><strong>JavaScript.</strong> An <code>extern "js"</code> function is called directly from
+its bridge, as the C backend calls it, not through the foreign
+call's wrapper.</li>
+<li><strong>Debug builds.</strong> A <code>-g</code> build's IR carries its debug metadata,
+without ELF's <code>.type</code> aliases, which wasm has no use for.</li>
+</ul>
+<p><code>internal/wasmbuild</code> compiles the IR unit (<code>Options.LL</code>) and links it
+beside the program's C unit. <code>deox web</code> takes <code>-backend</code>.</p>
+<p>Tested by <code>TestWasm</code> (release and <code>-g</code>), <code>TestWasmTests</code>,
+<code>TestWasmExamples</code>, <code>TestWasmSystem</code>, <code>TestWasmTasks</code>, <code>TestWeb</code> and
+<code>TestSimdWasm</code>. Each now runs under both backends:</p>
+<ul>
+<li>the freestanding program and its panic;</li>
+<li>a package's tests, with std/stats and std/encoding/json;</li>
+<li>the selftests of diff, md, csv and gz against the native build's,
+and tar's archive;</li>
+<li>WASI's arguments, clock, randomness and exit status;</li>
+<li>pipe, wordcount, and a program of tasks, channels, a select and a
+panic;</li>
+<li>every case of the page and the JavaScript calls under node;</li>
+<li>Simd and its half floats.</li>
+</ul>
+<p>By hand: <code>deox test -backend=llvm -target wasi/wasm32</code> over every
+package of std/ that has tests.</p>
+<ul>
+<li>130 of 131 pass.</li>
+<li>std/js fails to list its tests under either backend, since its
+tests need the page's JavaScript, which wasmtime does not give.</li>
+<li>The sweep found the table's slot stride, which only an interface
+call reaches; the std/stats case of <code>TestWasmTests</code> holds it.</li>
+</ul>
+</li>
+<li>
+<p>**<code>linux/386</code> and <code>linux/arm</code>.** The refusal in cmd/deox goes.</p>
+<ul>
+<li><strong>i386:</strong> an <code>i64</code> is aligned to 4 in a struct, which <code>lenOff()</code>
+already follows. The bridges' <code>int64_t</code> arguments are passed on
+the stack there, as the C compiler passes them.</li>
+<li><strong>The test:</strong> <code>TestCrossBuildRuns</code> builds each program with both
+backends for those targets, where it now holds the refusal. CI's
+driver job has the cross C libraries and qemu-arm.</li>
+</ul>
+</li>
+<li>
+<p>**<code>none/arm</code> and <code>none/riscv32</code>.** The refusal of
+<code>buildFreestanding</code> goes, and the IR unit is compiled with the
+target's <code>FreeArchFlags</code>, then joined into the relocatable object
+with the C units.</p>
+<ul>
+<li><strong>The test:</strong> <code>TestFreestanding/arm</code> and <code>/riscv32</code> under both
+backends, in CI, which has the bare-metal gcc's libgcc.</li>
+</ul>
+</li>
+<li>
+<p><strong>More microcontrollers, the RISC-V ESP32s first.</strong></p>
+<ul>
+<li>
+<p><strong>The ESP32s:</strong></p>
+<ul>
+<li>The ESP32-C6 and H2 are <code>rv32imac</code>, as <code>none/riscv32</code> is. They
+need a target each, a linker script for the memory map, and the
+ESP-IDF second-stage bootloader's image format.</li>
+<li>The C3 is <code>rv32imc</code>, without the A extension: its atomics are
+interrupts off on its single core.</li>
+</ul>
+</li>
+<li><strong>The Cortex-Ms:</strong> the Cortex-M0+ (<code>thumbv6m</code>) and the M33
+(<code>thumbv8m.main</code>).</li>
+<li><strong>The test:</strong> a blink under qemu's riscv32 <code>virt</code> machine, and the
+C3's atomics under <code>qemu-riscv32 -cpu rv32,a=false</code>. Upstream qemu
+has no ESP32 machine. Espressif's fork does, and using it would be
+a download to decide on.</li>
+<li><strong>Left out:</strong> the Xtensa ESP32s (the original, the S2 and the S3)
+wait for LLVM's Xtensa backend, under an issue of their own if
+wanted.</li>
+</ul>
+</li>
+<li><strong>A real board.</strong> One cheap board (an RP2040, or an STM32 Nucleo),
+with the steps to flash it, run and written down by hand. CI keeps
+qemu.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li>
+<p><strong>The margin of a freestanding stack.</strong> The IR's check is 8 KiB above
+<code>dx_stack_limit</code>, which is <code>deox_free.h</code>'s default <code>DX_STACK_MARGIN</code>.</p>
+<ul>
+<li>A host may raise the margin through <code>$DEOX_CFLAGS</code>, which the C
+unit sees and the IR does not.</li>
+<li>Whether the IR should read the margin from the C unit, as a
+constant it exports, is open until a host asks.</li>
+</ul>
+</li>
+<li><strong>The site.</strong> htdocs/targets.html lists what each target is built
+with. It says nothing of the backends yet, and should once step 2
+lands.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

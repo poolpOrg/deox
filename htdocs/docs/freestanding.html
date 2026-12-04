@@ -486,8 +486,9 @@ file, a task, a random key), which are skipped and say so.
 bits on wasm32, a <code>uint64_t</code> wider than C's <code>size_t</code>, so a program
 means the same there as everywhere, and pointers are 32 bits
 (<code>target.PointerBits</code>, <code>SizeBits</code>). Calling C is refused for now,
-since ffi's C types are the 64-bit systems'. The LLVM backend is not
-used. A recursion that exhausts the engine's own call stack ends in
+since ffi's C types are the 64-bit systems'. The LLVM backend was
+not used then; it builds for wasm32 since docs/microcontrollers.md,
+step 1. A recursion that exhausts the engine's own call stack ends in
 wasmtime's trap for it, which is safe; the shadow stack in linear
 memory is what the prologue check guards.</p>
 </li>
