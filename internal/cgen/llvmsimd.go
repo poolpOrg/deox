@@ -481,7 +481,7 @@ func (l *llGen) lanesAt(x *ast.CallExpr, s vecShape, hdr, i string) string {
 	l.emit("%s = load ptr, ptr %s%s", items, hdr, l.tbaa("header"))
 	if !l.g.info.LanesInBounds[x] {
 		n := l.tmp()
-		l.emit("%s = load i64, ptr %s%s", n, l.gep(hdr, 8), l.tbaa("header"))
+		l.emit("%s = load i64, ptr %s%s", n, l.gep(hdr, l.lenOff()), l.tbaa("header"))
 		past := l.tmp()
 		l.emit("%s = icmp ugt i64 %s, %s", past, i, n)
 		room := l.tmp()

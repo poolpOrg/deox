@@ -8,4 +8,15 @@ fn bad[N: size, T](buf: [N]u8, x: own T) {
     discard x
 }
 
-fn main() { }
+struct Wide[M: u64] { v: u64 }
+
+fn wide[M: u64]() -> u64 { return M }
+
+fn takes(w: Wide[18446744073709551616]) { }  // ERROR "M is a constant parameter of type u64, which does not hold 18446744073709551616; use u128, which holds it"
+
+fn main() {
+    let a: Wide[9223372036854775807] = Wide[9223372036854775807]{ v: 0 }
+    let c = wide[18446744073709551615]()
+    discard a
+    discard c
+}

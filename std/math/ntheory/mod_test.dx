@@ -1,0 +1,160 @@
+// Mod[M]: the ring and field laws over small and word-sized moduli,
+// prime and composite, inverses, literals, and generic code over it.
+
+import "math/random"
+
+fn draw[M: u64](r: mut random.Rng) -> Mod[M] {
+    // Edge residues one time in four: 0, 1, M - 1, M / 2.
+    match r.below(16) {
+        0 => return of[M](0)
+        1 => return of[M](1)
+        2 => return of[M](M - 1)
+        3 => return of[M](M / 2)
+        _ => return of[M](r.next())
+    }
+}
+
+fn laws[M: u64](prime: bool) {
+    let mut r = random.seed(u64.wrapping_add(554, M))
+    let zero = Mod[M].zero()
+    let one = Mod[M].one()
+    for _ in 0..2000 {
+        let a = draw[M](&r)
+        let b = draw[M](&r)
+        let c = draw[M](&r)
+        assert(a.value() < M && b.value() < M, f"mod {M}: reduced")
+        assert(a + b == b + a && a * b == b * a, f"mod {M}: commutative, {a} {b}")
+        assert((a + b) + c == a + (b + c) && (a * b) * c == a * (b * c), f"mod {M}: associative, {a} {b} {c}")
+        assert(a * (b + c) == a * b + a * c, f"mod {M}: distributive, {a} {b} {c}")
+        assert(a + zero == a && a * one == a && a * zero == zero, f"mod {M}: identities, {a}")
+        assert(a + -a == zero && a - b == a + -b && -(-a) == a, f"mod {M}: negation, {a} {b}")
+        // The product agrees with a wide one taken here.
+        let wide = ((a.value() as u128 * b.value() as u128) % M as u128) as u64
+        assert((a * b).value() == wide, f"mod {M}: product, {a} {b}")
+        match b.inv() {
+            Some(i) => {
+                assert(b * i == one, f"mod {M}: inverse of {b}")
+                assert(a / b * b == a && (a.checked_div(b) or zero) == a / b, f"mod {M}: division by {b}")
+            }
+            None    => assert(!prime || b == zero, f"mod {M}: {b} has an inverse modulo a prime")
+        }
+        if prime && a != zero {
+            // Fermat: a^(M-1) is 1.
+            assert(a ** (M - 1) == one, f"mod {M}: Fermat, {a}")
+        }
+    }
+}
+
+@test fn ring_2() { laws[2](true) }
+
+@test fn ring_7() { laws[7](true) }
+
+@test fn ring_mersenne61() { laws[2305843009213693951](true) }
+
+@test fn ring_below_2_63() { laws[9223372036854775783](true) }
+
+// The largest prime below 2^64, and 2^64 − 1 = 3·5·17·257·641·65537·6700417:
+// moduli past 2^63, which a constant parameter of type u64 holds (#594).
+@test fn ring_below_2_64() { laws[18446744073709551557](true) }
+
+@test fn ring_2_64_minus_1() { laws[18446744073709551615](false) }
+
+@test fn ring_composite() {
+    laws[9](false)
+    laws[1000000](false)
+    laws[9223372036854775807](false)
+}
+
+@test fn inverses_of_a_composite() {
+    let six = of[9](6)
+    assert(six.inv() == None && six.checked_div(of[9](3)) == None, "6 and 3 are no units modulo 9")
+    assert(of[9](2).inv() == Some(of[9](5)) && of[9](4) / of[9](2) == of[9](2), "2 is a unit modulo 9")
+    assert(of[9](0).inv() == None, "zero has no inverse")
+    assert(of[10](3).powi(-1) == Some(of[10](7)) && of[10](2).powi(-1) == None, "a negative power")
+}
+
+@test fn construction() {
+    assert(from_int[7](-1) == of[7](6) && from_int[7](-7) == of[7](0) && from_int[7](15) == of[7](1), "from_int reduces as Python's %")
+    assert(from_bigint[7](bigint.from_int(-15)) == of[7](6), "from_bigint reduces a negative")
+    assert(from_bigint[9223372036854775783](bigint.from_int(1).shl(100)) == of[9223372036854775783](0) ** 0 * of[9223372036854775783](powmod(2, 100, 9223372036854775783)), "from_bigint of 2^100")
+    assert(of[7](3).modulus() == 7 && f"{of[7](10)}" == "3", "modulus and text")
+    let m = Map[Mod[7], string]()
+    assert(m.len() == 0 && of[7](3).hash() == of[7](10).hash(), "a Map key")
+}
+
+@test fn literals() {
+    let a: Mod[7] = 10
+    let b: Mod[7] = -1
+    assert(a == of[7](3) && b == of[7](6), "a literal is reduced")
+    assert(a * 2 + 1 == of[7](0) && 1 - a == of[7](5), "literals beside values")
+    let big: Mod[1000000007] = 123456789012345678901234567890
+    assert(big == from_bigint[1000000007](bigint.parse("123456789012345678901234567890") or bigint.zero()), "a constant wider than the modulus")
+}
+
+/// x with a x = b by Gaussian elimination over any field, as
+/// std/math/rational's gauss_test.dx writes it.
+fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Option[List[T]] {
+    let n = b.len()
+    let mut m = List[List[T]]()
+    for i in 0..n {
+        let mut row = a[i].copy()
+        row.push(b[i].copy())
+        m.push(row)
+    }
+    for k in 0..n {
+        let mut p = k
+        while p < n && m[p][k] == T.zero() { p += 1 }
+        if p == n { return None }
+        if p != k {
+            let top = m[k].copy()
+            m[k] = m[p].copy()
+            m[p] = top
+        }
+        for i in k + 1..n {
+            let f = m[i][k] / m[k][k]
+            for j in k..n + 1 {
+                let v = m[i][j] - f * m[k][j]
+                m[i][j] = v
+            }
+        }
+    }
+    let mut x = List[T]()
+    for _ in 0..n { x.push(T.zero()) }
+    for step in 0..n {
+        let i = n - 1 - step
+        let mut s = m[i][n].copy()
+        for j in i + 1..n { s = s - m[i][j] * x[j] }
+        x[i] = s / m[i][i]
+    }
+    return Some(x)
+}
+
+@test fn generic_elimination() {
+    let mut r = random.seed(556)
+    let mut solved = 0
+    for _ in 0..200 {
+        let n = (r.below(6) + 1) as size
+        let mut a = List[List[Mod[1000000007]]]()
+        for _ in 0..n {
+            let mut row = List[Mod[1000000007]]()
+            for _ in 0..n { row.push(of[1000000007](r.next())) }
+            a.push(row)
+        }
+        let mut x = List[Mod[1000000007]]()
+        for _ in 0..n { x.push(of[1000000007](r.next())) }
+        let mut b = List[Mod[1000000007]]()
+        for i in 0..n {
+            let mut s = Mod[1000000007].zero()
+            for j in 0..n { s = s + a[i][j] * x[j] }
+            b.push(s)
+        }
+        match solve(a, b) {
+            Some(y) => {
+                assert(y == x, "the solution is the one drawn")
+                solved += 1
+            }
+            None    => { }
+        }
+    }
+    assert(solved > 190, f"most drawn matrices are invertible modulo a large prime, {solved}")
+}

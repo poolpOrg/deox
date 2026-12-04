@@ -1671,6 +1671,9 @@ func (c *Checker) operatorHint(t types.Type, name, op string) string {
 	if !ok || name == "" {
 		return ""
 	}
+	if why := c.unmetMethod(t, name); why != "" {
+		return "; " + why
+	}
 	if !c.sameOwner(n) {
 		if alts := operationsByKind(n, t, name); alts != "" {
 			return fmt.Sprintf("; it has no %s, and names the operation by its kind: %s", name, alts)
@@ -2189,7 +2192,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		c.info.Selections[e] = &Selection{Kind: SelBuiltin, Recv: x.typ, Builtin: b}
 		return &operand{mode: builtinfn, builtin: b, recv: x, pos: e.At}
 	}
-	if _, ok := types.Underlying(t).(*types.Struct); ok {
+	if why := c.unmetMethod(x.typ, e.Sel); why != "" {
+		c.errorf(e.At, "%s has no method %s: %s", x.typ, e.Sel, why)
+	} else if _, ok := types.Underlying(t).(*types.Struct); ok {
 		c.errorf(e.At, "%s has no field or method %s", t, e.Sel)
 	} else {
 		c.errorf(e.At, "%s has no method %s", x.typ, e.Sel)
@@ -2744,12 +2749,13 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		return c.typeOf(a.T, c.fn.scope)
 	case *ast.BasicLit:
 		if a.Kind == token.INT {
-			v, ok := intConst(a.Lit)
+			v, ok := bigConst(a.Lit)
 			if !ok {
-				c.errorf(a.Pos(), "the constant %s is not a size", a.Lit)
+				c.errorf(a.Pos(), "%s", notConstArg(a.Lit))
+				v = new(big.Int)
 			}
 			c.info.Types[a] = types.Typ[types.Size] // for hover
-			return &types.ConstValue{Val: v}
+			return types.NewConst(v)
 		}
 		c.errorf(a.Pos(), "a type argument must be a type or an integer constant")
 		return types.Typ[types.Invalid]

@@ -221,16 +221,40 @@ func (l *llGen) noPanicCall(fn *types.Func) string {
 		return ""
 	}
 	need := l.g.noPanicNeed(fn, nil)
-	l.declare("dx_stack_mask", "@dx_stack_mask = external global i64")
+	if l.g.info.Target.FreeRuntime() {
+		// deox_free.h's DX_STACK_NEED: the limit the host set, with the
+		// margin and the need above it.
+		ip := l.intptr()
+		l.declare("dx_stack_limit", "@dx_stack_limit = external global "+ip)
+		l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
+		probe := l.allocaPlain("i8", 1, "np.probe")
+		p, lim, b, c := l.tmp(), l.tmp(), l.tmp(), l.tmp()
+		over, ok := l.label("np.over"), l.label("np.ok")
+		l.emit("%s = ptrtoint ptr %s to %s", p, probe, ip)
+		l.emit("%s = load %s, ptr @dx_stack_limit", lim, ip)
+		l.emit("%s = add %s %s, %d", b, ip, lim, freeStackMargin+need)
+		l.emit("%s = icmp ult %s %s, %s", c, ip, p, b)
+		l.emit("br i1 %s, label %%%s, label %%%s", c, over, ok)
+		l.block(over)
+		l.emit("call void @dx_stack_overflow()")
+		l.emit("unreachable")
+		l.block(ok)
+		if need > leafBudget {
+			return " noinline"
+		}
+		return ""
+	}
+	ip := l.intptr()
+	l.declare("dx_stack_mask", "@dx_stack_mask = external global "+ip)
 	l.declare("dx_stack_remaining", "declare i64 @dx_stack_remaining()")
 	l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
 	probe := l.allocaPlain("i8", 1, "np.probe")
 	p, m, a, c := l.tmp(), l.tmp(), l.tmp(), l.tmp()
 	slow, over, ok := l.label("np.slow"), l.label("np.over"), l.label("np.ok")
-	l.emit("%s = ptrtoint ptr %s to i64", p, probe)
-	l.emit("%s = load i64, ptr @dx_stack_mask", m)
-	l.emit("%s = and i64 %s, %s", a, p, m)
-	l.emit("%s = icmp ult i64 %s, %d", c, a, 65536+need)
+	l.emit("%s = ptrtoint ptr %s to %s", p, probe, ip)
+	l.emit("%s = load %s, ptr @dx_stack_mask", m, ip)
+	l.emit("%s = and %s %s, %s", a, ip, p, m)
+	l.emit("%s = icmp ult %s %s, %d", c, ip, a, 65536+need)
 	l.emit("br i1 %s, label %%%s, label %%%s", c, slow, ok)
 	l.block(slow)
 	r, short := l.tmp(), l.tmp()

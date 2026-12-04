@@ -792,6 +792,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "ok 3\nerror: main: outer: middle: bad\n",
 		},
 		{
+			file:    "condmethods.dx",
+			wantOut: "42 3 <21> 1.5 3\n1 1.5 49 1.5\n",
+		},
+		{
 			file:    "fortemp.dx",
 			wantOut: "true false 0\n3 is over 2\n3 0\n26 0\ndog\ncat with 9 lives\ndog\n",
 		},
@@ -1366,6 +1370,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "constparam.dx",
 			wantOut: "0 4 5\n3 1 false 9 3 2 9\n6 3 true 18 6 5 216\n",
+		},
+		{
+			file:    "wideconst.dx",
+			wantOut: "58 3364 18446744073709551557\n5\n340282366920938463463374607431768211455\n170141183460469231731687303715884105727\n",
 		},
 		{
 			file:    "numericparam.dx",
@@ -2014,6 +2022,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/rewrap.dx", must: true},
 		{file: "../checker/testdata/ok/fortemp.dx", must: true},
 		{file: "../checker/testdata/ok/whiletemp.dx", must: true},
+		{file: "../checker/testdata/ok/condmethods.dx", must: true},
 		{file: "../../examples/maze.dx", args: []string{"selftest"}, must: true},
 		{file: "../checker/testdata/ok/bytelit.dx", must: true},
 		{file: "../checker/testdata/ok/panicflags.dx", must: true},
@@ -2039,6 +2048,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/floatkey.dx", must: true},
 		{file: "../checker/testdata/ok/unrollnest.dx", must: true},
 		{file: "../checker/testdata/ok/constparam.dx", must: true},
+		{file: "../checker/testdata/ok/wideconst.dx", must: true},
 		{file: "../checker/testdata/ok/numericparam.dx", must: true},
 		{file: "../checker/testdata/ok/matchtypeparam.dx", must: true},
 		{file: "../checker/testdata/ok/tensorkernels.dx", must: true},

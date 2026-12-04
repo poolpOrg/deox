@@ -845,7 +845,10 @@ buffers, and small-vector types; well short of type-level programming.
 Inside the function the parameter is a value too: where an expression
 is wanted, `N` is the constant it stands for, of the type it was
 declared with, so `for i in 0..N`, `N / 2` and `f(N)` are written as
-with any `int`. It is passed on like any parameter, by name in
+with any `int`. A constant argument is any value of the parameter's
+type and no other: `Mod[M: u64]` takes 2^64 − 59, in decimal or in hex,
+and `Small[N: u8]` refuses 256. It is passed on like any parameter, by
+name in
 
 `zeroed[N]()` or by an array of that length. It is no place, and an
 array length is still a literal or a parameter, not an expression:
@@ -2965,6 +2968,7 @@ with the first sentence of its documentation:
 - `crypto/ed25519`: Ed25519 (RFC 8032): signatures on curve25519.
 - `crypto/hkdf`: HKDF (RFC 5869): keys derived from a secret that is already strong, over any hash.
 - `crypto/hmac`: HMAC (RFC 2104, FIPS 198-1): a message authentication code from any hash and a secret key.
+- `crypto/hpke`: HPKE, hybrid public key encryption (RFC 9180): a sender who knows a recipient's public key seals messages that only the holder of its private key opens, with no exchange before the first one.
 - `crypto/md5`: MD5 (RFC 1321), for the formats and protocols that still carry it: a one-shot sum and a streaming Hasher that is also an io.Writer.
 - `crypto/mldsa`: ML-DSA (FIPS 204): the signature over module lattices that NIST standardised from Dilithium, at its three parameter sets, ML-DSA-44, ML-DSA-65 and ML-DSA-87.
 - `crypto/mlkem`: ML-KEM (FIPS 203): the key encapsulation mechanism over module lattices that NIST standardised from Kyber, at its three parameter sets, ML-KEM-512, ML-KEM-768 and ML-KEM-1024.
@@ -3008,6 +3012,7 @@ with the first sentence of its documentation:
 - `js`: The page's JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).
 - `linalg`: Linear algebra over tensors of rank 2: the products gemm and gemv, a linear system by LU, and the eigenvalues of a symmetric or any square matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas (docs/numerics.md).
 - `linalg/blas`: Package blas binds the BLAS and LAPACK routines std/linalg and std/tensor call in a build with -with blas (docs/numerics.md): CBLAS's gemm and gemv, and LAPACK's getrf and getrs, syev and geev, on OpenBLAS, or Accelerate on macOS.
+- `linalg/exact`: Exact linear algebra (docs/exactlinalg.md): Matrix[T], a dense matrix over any ring, and the algorithms each ring allows.
 - `linalg/sparse`: Sparse matrices and their solvers (docs/numerics.md, "Large and sparse systems"): Coo, triplets in any order, to build one; Csr, compressed rows, and Csc, compressed columns, to compute with; a sparse LU, and conjugate gradients and GMRES.
 - `literal`: The shapes a type takes a literal in.
 - `log`: Logging: lines with a level, a time and a prefix, to stderr through the package's functions or to any io.Writer through a Logger.
@@ -3016,9 +3021,12 @@ with the first sentence of its documentation:
 - `math/bigint`: Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.
 - `math/complex`: Complex numbers over any number type: Complex[T], a real and an imaginary part.
 - `math/decimal`: Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.
+- `math/ntheory`: Number theory: the integers modulo M as a ring, Mod[M], and what is computed over the integers: primality, primes, factoring, the Chinese remainder theorem, Jacobi symbols and square roots modulo a prime.
+- `math/poly`: Polynomials in one variable over any ring: Poly[T], dense, its coefficients from the constant term up.
 - `math/random`: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.
 - `math/rational`: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.
 - `math/special`: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).
+- `math/sym`: Symbolic expressions (docs/symbolic.md): Expr, an exact expression in symbols, rationals, π, e and i, and the elementary functions, always in a canonical form.
 - `net`: TCP and UDP sockets.
 - `net/http`: HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.
 - `net/http2`: HTTP/2 (RFC 9113) with HPACK (RFC 7541): the same requests, responses and handlers as `http`, many at a time over one connection.
@@ -5679,7 +5687,9 @@ declared (§3.1, §6.3):
   `rational.Rational` is one. `bigint.Int` is a ring and no field: its
   quotient would truncate, as an integer's does, so it has no `div` and
   no `/`, and names each quotient by how it rounds, `div_trunc`,
-  `div_floor`, `div_euclid` and `div_ceil`.
+  `div_floor`, `div_euclid` and `div_ceil`. `complex.Complex[T]` is a
+  field where `T` is one: its `div` is a method of those instances only
+  (§11.8), and over an integer `T` its quotient is `div_round`.
   `decimal.Decimal` is not, as its `add` can fail. `numeric` implies
   `ring` and `floating` implies `field`. A body bounded by `ring` alone
   has no literals, `T.zero()` is written for `0`, and each instance
@@ -5856,6 +5866,19 @@ holds a function (SYNTAX §6). On a generic type the receiver's brackets
 declare the type's parameters under new names: `fn (b: Box[T]) m()`.
 There are no methods for one instantiation, `fn (b: Box[int]) m()`
 declaring a parameter named `int`.
+
+**A method may be for some instances only.** A `where` on the
+receiver type's parameters, `fn (a: Complex[T]) div(b: Complex[T]) ->
+Complex[T] where T: field`, narrows them for that method alone. Its
+body is checked with the narrower bound. The method exists on the
+instances whose arguments meet it, and on a parameter of generic code
+whose own bounds imply it. Elsewhere it is absent, and a call, an
+operator, a `ring` or `field` bound and an interface that want it
+say which bound the argument misses. It is built only for the
+instances that call it. The methods the language looks for by name, `drop`,
+`equals`, `hash`, `compare`, `format`, `message`, `index`,
+`index_mut` and `update`, are had or not by every instance, and
+cannot be narrowed.
 
 A type satisfies an interface when it has each of the interface's
 methods with the same name, parameter types and modes, and result, and

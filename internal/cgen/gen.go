@@ -1022,7 +1022,7 @@ func (g *Gen) mangle(t types.Type) string {
 		}
 		return s
 	case *types.ConstValue:
-		return fmt.Sprint(x.Val)
+		return x.String()
 	case *types.TypeParam:
 		return "T" + x.Name
 	}
@@ -2225,7 +2225,11 @@ var leafSink func(name string, need int)
 // call's locals into the caller's frame; a function that reaches itself cannot be inlined into itself, and
 // there the attribute is the hint `inline` only. @cold keeps the
 // function out of line and out of the way of the hot code; @noinline
-// only keeps it out of line.
+// only keeps it out of line. A function with a unit of its own (external)
+// keeps those two: what is called in its unit, the main package's
+// included under a -profile build, may be inlined there by the C
+// compiler as any other. It takes no `inline`, which in C changes an
+// external definition's linkage; an @inline function is never external.
 func (g *Gen) inlineAttrC(inst *fnInst) string {
 	switch {
 	case g.ll == nil && g.isProgramMain(inst.fn):
@@ -2237,16 +2241,18 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 		// LLVM backend this is the C entry of the IR definition, which
 		// keeps its own frame: the entry is better folded away.
 		return "__attribute__((noinline)) "
-	case inst.external || inst.fn == nil:
+	case inst.fn == nil:
+		return ""
+	case fnAttr(inst.fn, "cold"):
+		return "__attribute__((cold, noinline)) "
+	case fnAttr(inst.fn, "noinline"):
+		return "__attribute__((noinline)) "
+	case inst.external:
 		return ""
 	case fnAttr(inst.fn, "inline") && g.recursive(inst.fn):
 		return "inline "
 	case fnAttr(inst.fn, "inline"):
 		return "DX_INLINE "
-	case fnAttr(inst.fn, "cold"):
-		return "__attribute__((cold, noinline)) "
-	case fnAttr(inst.fn, "noinline"):
-		return "__attribute__((noinline)) "
 	}
 	return ""
 }
