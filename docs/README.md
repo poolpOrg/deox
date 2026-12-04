@@ -72,7 +72,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [A JavaScript FFI for the browser](js.md) | [#67](https://github.com/poolpOrg/deox/issues/67) | built. | 6 of 6 |
 | [Declarative binary layout](layout.md) | [#14](https://github.com/poolpOrg/deox/issues/14) | built. | 6 of 6 |
 | [Literals for user types](literals.md) | [#10](https://github.com/poolpOrg/deox/issues/10) | built. | 6 of 6 |
-| [32-bit targets under LLVM, and more microcontrollers](microcontrollers.md) | [#462](https://github.com/poolpOrg/deox/issues/462) | being built. | 1 of 5 |
+| [32-bit targets under LLVM, and more microcontrollers](microcontrollers.md) | [#462](https://github.com/poolpOrg/deox/issues/462) | being built. | 2 of 5 |
 | [iOS and Android libraries](mobile.md) | [#84](https://github.com/poolpOrg/deox/issues/84) | built. | 6 of 6 |
 | [MessagePack](msgpack.md) | [#482](https://github.com/poolpOrg/deox/issues/482) | built. | 4 of 4 |
 | [Numerics](numerics.md) | [#461](https://github.com/poolpOrg/deox/issues/461) | being extended. | 9 of 10 |

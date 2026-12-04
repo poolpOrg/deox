@@ -505,6 +505,33 @@ func (l *llGen) sizeAlign() int64 {
 	return 8
 }
 
+// memberAlign is the alignment of t as a struct's member: its own, but
+// for a scalar on a target that aligns scalars inside structs to less
+// (target.MaxScalarAlign: an i64 or a double to 4 on i386), as
+// types.LayoutForABI lays the members out.
+func (l *llGen) memberAlign(t types.Type) int64 {
+	a := l.layoutOf(t).align
+	if m := l.g.info.Target.MaxScalarAlign(); m != 0 && a > m && l.isScalar(t) {
+		return m
+	}
+	return a
+}
+
+// hasInt128 reports whether the target's C compiler has __int128,
+// which the bridges pass an i128 as: every 64-bit target, and wasm32.
+func (l *llGen) hasInt128() bool {
+	return l.g.info.Target.PointerBits() == 64 || l.g.info.Target.IsWasm()
+}
+
+// i128ByAddr stores v, an i128, in a slot of its own and returns the
+// slot, which C reads as a dx_i128 or a dx_u128: the same 16 bytes,
+// low word first, on a little-endian target.
+func (l *llGen) i128ByAddr(v string) string {
+	p := l.allocaPlain("i128", 16, "w128")
+	l.emit("store i128 %s, ptr %s, align 16", v, p)
+	return p
+}
+
 // lenOff is the offset of the first `size` after a pointer at 0, in a
 // builtin record (types.Layout): a slice's len, a string's off, a
 // List's len; the next one is 8 bytes on.
@@ -546,7 +573,13 @@ func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block
 		emit("br i1 %s, label %%stack.over, label %%%s", c, start)
 	} else {
 		l.declare("dx_stack_mask", "@dx_stack_mask = external global "+ip)
-		l.declare("dx_stack_strip", "declare preserve_mostcc i32 @dx_stack_strip() cold nounwind readonly")
+		// preserve_most where deox.h declares it so, on x86-64 and
+		// arm64; an ordinary call on the 32-bit targets, where it is one.
+		cc := ""
+		if arch := l.g.info.Target.Resolve().Arch; arch == "amd64" || arch == "arm64" {
+			cc = "preserve_mostcc "
+		}
+		l.declare("dx_stack_strip", "declare "+cc+"i32 @dx_stack_strip() cold nounwind readonly")
 		m, a := l.tmp(), l.tmp()
 		emit("%s = load %s, ptr @dx_stack_mask", m, ip)
 		emit("%s = and %s %s, %s", a, ip, p, m)
@@ -556,7 +589,7 @@ func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block
 		// Zero when the stack pointer is only at a stride boundary of a
 		// larger stack; every general register is kept across it (deox.h).
 		strip, over := l.tmp(), l.tmp()
-		emit("%s = call preserve_mostcc i32 @dx_stack_strip()", strip)
+		emit("%s = call %si32 @dx_stack_strip()", strip, cc)
 		emit("%s = icmp ne i32 %s, 0", over, strip)
 		emit("br i1 %s, label %%stack.over, label %%%s", over, start)
 	}
@@ -666,7 +699,12 @@ func (l *llGen) bridgeScalar(t types.Type) (cT, irT string) {
 		return "void *", "ptr"
 	case "i128":
 		// Too wide for the 64-bit register the other integers ride in:
-		// C's __int128 and the IR's i128 are passed alike.
+		// C's __int128 and the IR's i128 are passed alike. A 32-bit C
+		// compiler has no __int128, and dx_i128 is a struct there,
+		// which C passes as an i128 is not.
+		if !l.hasInt128() {
+			l.errorf("the LLVM backend does not pass a 128-bit integer to C on %s yet: build with the C backend (docs/microcontrollers.md, open questions)", l.g.info.Target)
+		}
 		if b := basicOf(t); b != nil && isSignedKind(b) {
 			return "__int128", "i128"
 		}
@@ -3128,8 +3166,16 @@ func (l *llGen) fstringInto(x *ast.FString, sb string) {
 				}
 			case b != nil && l.isScalar(t) && intBits(b) == 128:
 				fn := map[bool]string{true: "i128", false: "u128"}[isSignedKind(b)]
-				l.declare("dx_sb_push_"+fn, fmt.Sprintf("declare void @dx_sb_push_%s(ptr, i128)", fn))
-				l.emit("call void @dx_sb_push_%s(ptr %s, i128 %s)", fn, sb, v.v)
+				if l.hasInt128() {
+					l.declare("dx_sb_push_"+fn, fmt.Sprintf("declare void @dx_sb_push_%s(ptr, i128)", fn))
+					l.emit("call void @dx_sb_push_%s(ptr %s, i128 %s)", fn, sb, v.v)
+				} else {
+					// dx_i128 is a struct there, which C passes as it
+					// will: the value goes by address (i128ByAddr).
+					name := "dxb_rt_push_" + fn
+					l.rtBridge(name, fmt.Sprintf("void %s(dx_sb *sb, dx_%s const *v) { dx_sb_push_%s(sb, *v); }", name, fn, fn), fmt.Sprintf("declare void @%s(ptr, ptr)", name))
+					l.emit("call void @%s(ptr %s, ptr %s)", name, sb, l.i128ByAddr(v.v))
+				}
 			case b != nil && l.isScalar(t) && intBits(b) <= 64:
 				signed := isSignedKind(b)
 				wide := l.coerce(v, map[bool]types.Type{true: types.Typ[types.Int], false: types.Typ[types.Uint]}[signed]).v

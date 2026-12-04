@@ -39,13 +39,7 @@ func (l *llGen) boxValOff(elem types.Type) int64 {
 	if types.CanCycle(elem) {
 		hdr += l.ptrBytes()
 	}
-	var align int64
-	if l.isScalar(elem) {
-		_, align = l.scalarLayout(elem)
-	} else {
-		align = l.layoutOf(elem).align
-	}
-	off := roundUp(hdr, align)
+	off := roundUp(hdr, l.memberAlign(elem))
 	box := l.g.boxName(elem)
 	l.bridges[key] = strconv.FormatInt(off, 10)
 	fmt.Fprintf(&l.g.funcs, "_Static_assert(offsetof(%s, val) == %d, \"llvm layout: %s.val\");\n", box, off, box)
