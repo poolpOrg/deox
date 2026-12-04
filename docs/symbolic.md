@@ -528,6 +528,9 @@ prints its version, in a scratchpad venv.
    On 300 drawn rational functions in x alone, `factor` is SymPy's in
    form and text.
 
+   `Series` also has `latex`, SymPy's, and step 4's `mime_bundle` over
+   it, so a series shows in a notebook as an expression does.
+
 4. **Notebook.** `mime_bundle` on `Expr` and `Series`, with `text/latex`.
    Test: `TestJupyter`'s client runs a cell that differentiates, and
    its `execute_result` holds the LaTeX beside the text; the REPL test
