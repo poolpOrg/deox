@@ -1,0 +1,18 @@
+// expand against SymPy (scripts/sym_rational_vectors.py).
+
+import "strings"
+
+@test fn expand_agrees_with_sympy() {
+    let mut bad: size = 0
+    for line in rational_cases {
+        let fs = strings.split(line, "\t")
+        let e = parse(fs[0]) or panic(f"{fs[0]}: does not parse")
+        let got = expand(e)
+        let want = parse(fs[1]) or panic(f"{fs[1]}: does not parse")
+        if got != want || got.format() != fs[1] {
+            bad += 1
+            if bad <= 15 { print(f"expand {fs[0]}: {got.format()}, SymPy's {fs[1]}") }
+        }
+    }
+    assert(bad == 0, f"{bad} of {rational_cases.len()} expansions differ from SymPy's")
+}
