@@ -9,6 +9,7 @@
 // each run, and a report must not change order between two runs.
 
 import "math/decimal"
+import "stats"
 
 // The value of a float as a key: -0.0 is 0.0, and every NaN one NaN.
 fn float_key(x: f64) -> u64 {
@@ -228,8 +229,8 @@ pub fn (g: GroupBy) agg(exprs: []Expr) -> Result[Frame, Error] {
 // The type an aggregate gives over f, or why it is not one.
 fn (e: Expr) agg_kind(f: Frame) -> Result[Type, Error] {
     return match e.n {
-        Alias(a, _)      => a.agg_kind(f)
-        Aggregate(op, a) => {
+        Alias(a, _)            => a.agg_kind(f)
+        Aggregate(op, a)       => {
             let t = a.kind_in(f)?
             match op {
                 Count | NUnique => Ok(Type.I64)
@@ -249,15 +250,22 @@ fn (e: Expr) agg_kind(f: Frame) -> Result[Type, Error] {
                 }
             }
         }
-        MeanDec(a, s, _) => {
+        MeanDec(a, s, _)       => {
             let t = a.kind_in(f)?
             if !same_kind(t, I64) && !same_kind(t, Dec(scale: 0)) { return Err(mistyped(f"mean_dec of {t.name()} in {e}; mean_dec takes a decimal or an integer, and cast_dec makes one")) }
             if s > 38 { return Err(mistyped(f"scale {s} in {e}; a decimal's scale is at most 38")) }
             Ok(Type.Dec(scale: s))
         }
-        _                => {
+        Statistic(op, a, _, _) => {
+            let t = a.kind_in(f)?
+            match t {
+                I64 | F64 => Ok(Type.F64)
+                _         => Err(mistyped(f"{op.name()} of {t.name()} in {e}; {op.name()} takes an i64 or an f64, and cast_f64 makes one"))
+            }
+        }
+        _                      => {
             discard e.kind_in(f)?
-            Err(mistyped(f"{e} is not an aggregate; agg takes count, sum, min, max, mean, mean_dec, first, last or n_unique of an expression, as {e.receiver()}.first()"))
+            Err(mistyped(f"{e} is not an aggregate; agg takes count, sum, min, max, mean, mean_dec, variance, std_dev, median, quantile, first, last or n_unique of an expression, as {e.receiver()}.first()"))
         }
     }
 }
@@ -266,9 +274,9 @@ fn (e: Expr) agg_kind(f: Frame) -> Result[Type, Error] {
 fn (e: Expr) aggregate(f: Frame, groups: []List[size], kind: Type) -> Result[Column, Error] {
     let name = e.output_name()
     return match e.n {
-        Alias(a, _)      => Ok(a.aggregate(f, groups, kind)?.named(name))
-        Aggregate(op, a) => reduce(op, a.eval(f)?, groups, kind, name)
-        MeanDec(a, s, m) => {
+        Alias(a, _)            => Ok(a.aggregate(f, groups, kind)?.named(name))
+        Aggregate(op, a)       => reduce(op, a.eval(f)?, groups, kind, name)
+        MeanDec(a, s, m)       => {
             let c = a.eval(f)?
             let mut b = builder()
             for g in 0..groups.len() {
@@ -289,7 +297,32 @@ fn (e: Expr) aggregate(f: Frame, groups: []List[size], kind: Type) -> Result[Col
             }
             Ok(b.finish(name, kind))
         }
-        _                => Err(mistyped(f"{e} is not an aggregate"))
+        Statistic(op, a, d, q) => {
+            let c = a.eval(f)?
+            let mut b = builder()
+            for rows in groups {
+                let mut xs = List[f64]()
+                for i in rows {
+                    if !c.null(i) { xs.push(if same_kind(c.kind, F64) { c.fval(i) } else { c.ival(i) as f64 }) }
+                }
+                let v = match op {
+                    Variance => stats.variance(xs[..], d)
+                    StdDev   => stats.std_dev(xs[..], d)
+                    Median   => stats.median(xs[..])
+                    Quantile => stats.quantile(xs[..], q)
+                }
+                // Too few values, or a q outside [0, 1], is null; a NaN
+                // among the values is NaN.
+                let defined = match op {
+                    Variance | StdDev => xs.len() as int > d
+                    Median            => xs.len() > 0
+                    Quantile          => xs.len() > 0 && q >= 0.0 && q <= 1.0
+                }
+                b.float(if defined { v } else { 0.0 }, defined)
+            }
+            Ok(b.finish(name, kind))
+        }
+        _                      => Err(mistyped(f"{e} is not an aggregate"))
     }
 }
 
