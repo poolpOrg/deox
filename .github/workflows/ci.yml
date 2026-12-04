@@ -327,12 +327,60 @@ jobs:
       - run: scripts/test.sh ci-job driver
         env:
           SHARD: ${{ matrix.shard }}/3
+          # TestWebBrowser copies the page it built here, for the
+          # safari job, which has no WebAssembly toolchain.
+          DEOX_WEB_SITE_OUT: ${{ runner.temp }}/web-site
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-driver-${{ matrix.shard }}-log
           path: test-*.log
           retention-days: 7
+      # The shard that ran TestWebBrowser has the page; the others have
+      # nothing to upload.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-site-${{ matrix.shard }}
+          path: ${{ runner.temp }}/web-site
+          if-no-files-found: ignore
+          retention-days: 1
+
+  safari:
+    name: Safari (TestWebBrowser's page)
+    # The page the driver job built, run in Safari through safaridriver
+    # (#467): the browser half of TestWebBrowser, with DEOX_WEB_SITE. A
+    # macOS runner, so when the macos job runs.
+    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' }}
+    needs: driver
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: safari
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: web-site-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/web-site
+      - name: Safari and its WebDriver
+        # Safari and safaridriver ship with macOS; remote automation is
+        # off until safaridriver --enable, which takes an administrator.
+        run: |
+          sw_vers
+          ls "$RUNNER_TEMP/web-site"
+          /usr/bin/safaridriver --version
+          sudo /usr/bin/safaridriver --enable
+      - name: TestWebBrowser in Safari
+        env:
+          DEOX_WEB_SITE: ${{ runner.temp }}/web-site
+          DEOX_SAFARI_DRIVER: /usr/bin/safaridriver
+        run: |
+          go test ./cmd/deox -run 'TestWebBrowser$/safari$' -count=1 -v 2>&1 | tee safari.log
+          grep -q -- '--- PASS: TestWebBrowser/safari' safari.log
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
@@ -1045,7 +1093,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [lint, fast, frontend, driver, backends, blas, ct-msan, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [lint, fast, frontend, driver, safari, backends, blas, ct-msan, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
