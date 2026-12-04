@@ -1,7 +1,7 @@
 # Exact linear algebra: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is this page; the others are not started. It is written to find
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done: this page, and std/linalg/exact over fields. It is written to find
 out where exact linear algebra lives beside std/linalg's floating-point
 routines, what a matrix over a ring looks like when `Tensor` is for
 numbers only, and which algorithms keep exact arithmetic fast enough:
@@ -226,6 +226,46 @@ scratchpad venv.
    `Mod[M]`. Identities beside the vectors: `a * inverse(a)` is the
    identity, `a * v` is zero for each nullspace vector, and `det` equals
    `det_ring`.
+
+   *Done.* std/linalg/exact holds `Matrix[T]` with the construction,
+   reading and arithmetic above, `set`, `entries`, `is_zero` and
+   `shape_text`, and `det`, `det_ring`, `charpoly`, `rref`, `rank`,
+   `nullspace`, `inverse` and `solve`. It differs from this page in
+   five places:
+   - **The bound adds `formattable`,** as `Poly[T]`'s does: `format`
+     is a method, and `charpoly` returns a `Poly[T]`, which needs it.
+   - **There is no `hash`,** as `Poly` has none, until a method can be
+     declared only where `T` is `hashable`. `==` is the derived one.
+   - **`to_tensor` is a function,** `exact.to_tensor(m)`, not a method
+     bounded by `numeric`. Conditional methods (#602) are not yet on
+     this branch's base.
+   - **`from_rows` takes a `List[List[T]]`.**
+   - **`rref` is Gauss–Jordan on the entries as they are,** with no
+     fraction-free pass over the rationals. The form is unique, so the
+     result is SymPy's either way. A fraction-free pass is a measure for
+     step 3, beside `det_int`'s.
+
+   `scripts/exact_vectors.py` compares the results with SymPy 1.14.0's
+   `DomainMatrix`. It draws 400 matrices over the rationals, 300 over
+   each of GF(2) and GF(7), and 200 over each of GF(10^9+7) and
+   GF(2^61-1), up to 6x6, square or not, a third of them with a row
+   that is a combination of two others. For each it compares `det`,
+   `charpoly`, `rank`, `rref` with its pivots, `nullspace` and
+   `inverse`. Beside each case the test checks the identities: `det`
+   equals `det_ring`, `a` times its inverse is the identity on both
+   sides, `a` times each nullspace vector is zero, rank and nullity add
+   up to the columns, and a matrix with no inverse has a zero `det`.
+
+   SymPy 1.14's `DomainMatrix.nullspace` over GF(p) leaves some vectors
+   scaled by -1. The script passes `divide_last=True`, which gives the
+   convention of `Matrix.nullspace` and of this package. The unit tests
+   add:
+   - the Hilbert matrix of order 6, whose determinant is
+     1/186313420339200000 and whose inverse has integer entries;
+   - `det_ring` over `Mod[6]`, where 6 is composite;
+   - `det_ring` of x I - A over `Poly[Rational]`, which equals
+     `charpoly(A)`.
+
 3. **Over the integers.** `det_int`, Bareiss and the multimodular
    determinant over `bigint.Int`, with the size where one gives way to the other
    measured; `hnf` and `snf` with their transforms; and `lll` if it

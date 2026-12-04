@@ -123,16 +123,21 @@ func freestandingCC(t target.Target) []string {
 // buildWasm is `deox build -target wasi/wasm32`: a WebAssembly module
 // a WASI runtime runs (internal/wasmbuild).
 func buildWasm(name, out string, src []byte, debug, page bool) map[string]string {
-	if backend == "llvm" {
-		fmt.Fprintf(os.Stderr, "deox build -target %s: the LLVM backend assumes 64-bit pointers; build with the C backend (drop -backend=llvm)\n", tgt)
-		os.Exit(2)
-	}
 	info := check(name, src)
 	if libs := cgen.Links(info); len(libs) > 0 {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: the program links %s, which WebAssembly does not have\n", tgt, strings.Join(libs, ", "))
 		os.Exit(1)
 	}
-	c, err := cgen.Generate(info)
+	var c, ll string
+	var err error
+	if backend == "llvm" && debug {
+		// The IR carries its own debug metadata (llvmdebug.go).
+		c, ll, _, err = cgen.GenerateLLVMDebug(info)
+	} else if backend == "llvm" {
+		c, ll, err = cgen.GenerateLLVM(info)
+	} else {
+		c, err = cgen.Generate(info)
+	}
 	if err != nil {
 		fatal(err)
 	}
@@ -146,7 +151,7 @@ func buildWasm(name, out string, src []byte, debug, page bool) map[string]string
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".wasm"
 	}
-	if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
+	if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
 		CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Debug: debug, Page: page}); err != nil {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
 		os.Exit(1)
