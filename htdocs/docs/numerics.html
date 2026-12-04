@@ -34,12 +34,15 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>numerics.md</b></nav>
 <main>
 <h1 id="numerics-a-design-sketch"><a href="#numerics-a-design-sketch">Numerics: a design sketch</a></h1>
-<p>Status: being extended. Steps 1 to 4 of "How it would be built" are
-done, and their <em>Done</em> paragraphs say what was built and how it is
-tested; steps 5 to 10 add sparse matrices, their solvers and BDF
+<p>Status: being extended. Each step of "How it would be built" that is
+done has a <em>Done</em> paragraph saying what was built and how it is
+tested; steps 5 to 10 added sparse matrices, their solvers and BDF
 for large stiff systems (<a href="https://github.com/poolpOrg/deox/issues/557">#557</a>),
-in "Large and sparse systems" below. It says which ODE solvers the standard library would have and
-how a program calls them over <code>f64</code> slices and over numbers with
+in "Large and sparse systems" below, and steps 11 to 15 add
+quadrature, roots, minimization and interpolation
+(<a href="https://github.com/poolpOrg/deox/issues/560">#560</a>), in
+"Integrals, roots, minima and interpolants". It says which ODE
+solvers the standard library would have and how a program calls them over <code>f64</code> slices and over numbers with
 units, how BLAS and LAPACK would be reached through <code>bind</code> with
 deoxlang code in their place when the library is not there, and how
 the results would be measured, before any of it is written.</p>
@@ -102,11 +105,29 @@ Julia's <code>SparseMatrixCSC</code> is CSC only, and calls it.</li>
 <li>**Eigen's <code>SparseMatrix</code>** is CSC or CSR by a template parameter,
 with its own <code>SparseLU</code> (SuperLU's algorithm, COLAMD) and
 <code>ConjugateGradient</code> and <code>BiCGSTAB</code> beside it.</li>
+<li><strong>QUADPACK</strong> (Piessens, de Doncker and others, 1983) is what
+SciPy's <code>quad</code>, GSL's <code>gsl_integration_qags</code> and R's <code>integrate</code>
+call or follow: adaptive Gauss–Kronrod with Wynn's epsilon
+extrapolation. Julia's QuadGK is the same idea without the
+extrapolation, and Boost.Math adds tanh-sinh for endpoint
+singularities.</li>
+<li><strong>MINPACK</strong> (Moré, Garbow and Hillstrom, 1980) is Powell's hybrid
+method for systems (<code>hybrd</code>) and Levenberg–Marquardt for least
+squares (<code>lmder</code>), which SciPy's <code>root</code>, <code>fsolve</code> and
+<code>curve_fit</code> call. SciPy's <code>optimize</code> has Brent's <code>brentq</code> and
+<code>fminbound</code> beside them, and Nelder–Mead and BFGS in Python;
+Julia's Roots and Optim have the same set, and GSL its own.</li>
+<li>**SciPy's <code>interpolate</code>** holds every 1-D interpolant as a
+piecewise polynomial (<code>PPoly</code>), with <code>CubicSpline</code> and
+<code>PchipInterpolator</code> building one; GSL's <code>gsl_spline</code> and Julia's
+Interpolations have the same kinds.</li>
 <li><strong>Go's gonum</strong> has a pure Go BLAS and LAPACK, and a cgo
 implementation that a program registers by hand
 (<code>blas64.Use(netlib.Implementation{})</code>).</li>
 </ul>
-<p>What this sketch takes: SciPy's shape of call and its counts, because
+<p>What this sketch takes: SciPy's shape of call and its counts,
+and for steps 12 to 14 QUADPACK's and MINPACK's algorithms as SciPy
+calls them, because
 step 2 is tested against SciPy and step 4 benchmarked against it;
 Hairer's algorithms as SciPy uses them, so that the same tolerances
 take about the same steps; and gonum's two implementations behind one
@@ -563,6 +584,206 @@ solved by GMRES without a matrix at all. std/linalg/sparse's
 <code>gmres</code> over an <code>Operator</code> is the piece it would need (Open
 questions).</li>
 </ul>
+<h2 id="integrals-roots-minima-and-interpolants"><a href="#integrals-roots-minima-and-interpolants">Integrals, roots, minima and interpolants</a></h2>
+<p>Steps 11 to 15 (<a href="https://github.com/poolpOrg/deox/issues/560">#560</a>)
+add what a physicist or an engineer reaches for between an ODE and a
+linear system: the area under a measured or computed curve, the
+temperature where a balance is zero, the parameters that fit, and a
+smooth curve through a table. SciPy keeps them in <code>integrate</code>,
+<code>optimize</code> and <code>interpolate</code>; here they are three small packages.</p>
+<h3 id="where-they-live"><a href="#where-they-live">Where they live</a></h3>
+<ul>
+<li>**<code>std/quad</code>**: adaptive Gauss–Kronrod on a finite or infinite
+interval, and fixed Gauss–Legendre rules. It imports <code>std/math</code>.</li>
+<li>**<code>std/optimize</code>**: a root and a minimum in one variable, roots of
+systems, and minima in several. It imports <code>std/math</code>, and
+<code>std/linalg</code> for Newton's linear systems.</li>
+<li>**<code>std/interp</code>**: interpolants in one dimension, linear, cubic
+splines and PCHIP. It imports <code>std/math</code>.</li>
+</ul>
+<p>Not one package: each is a few hundred lines with nothing shared but
+<code>std/math</code>, and a program that wants a spline does not want MINPACK.
+Not in <code>std/ode</code> either, whose name would then be wrong; <code>std/quad</code>
+is SciPy's <code>integrate</code> without its ODE half, which std/ode already is.</p>
+<h3 id="quadrature"><a href="#quadrature">Quadrature</a></h3>
+<pre class="code">import "quad"
+
+let r = quad.quad(fn(x: f64) =&gt; math.exp(-x * x), 0.0, math.inf())?
+print(f"{r.value} ± {r.error} in {r.evals} evaluations")   // √π / 2
+
+let g = quad.gauss_legendre(8)
+let s = g.integrate(fn(x: f64) =&gt; x * x * x * x, -1.0, 1.0)  // 2/5, to rounding</pre>
+<ul>
+<li>**<code>quad(f, a, b, opts)</code> is QUADPACK's**, as SciPy's <code>quad</code> calls
+it: QAGS on a finite interval, the 21-point Gauss–Kronrod pair on
+each piece, the piece of largest error bisected, and Wynn's epsilon
+algorithm extrapolating the sequence of sums, which is what lets it
+integrate <code>1/√x</code> on <code>[0, 1]</code>; QAGI on an infinite or half-infinite
+one, mapped onto <code>(0, 1]</code> by <code>x = a + (1 - t) / t</code> and integrated
+by the 15-point pair. Line for line, so the tests compare the
+number of evaluations with SciPy's as well as the value, as BDF's
+compare steps.</li>
+<li><strong>Options</strong> as SciPy's defaults: <code>epsabs</code> and <code>epsrel</code> of
+<code>1.49e-8</code>, <code>limit</code> of 50 subintervals, with <code>points</code> for known
+breaks inside the interval (QAGP) left to the open questions.</li>
+<li><strong>The result</strong> is a <code>Quad</code> of <code>value</code>, <code>error</code> (QUADPACK's estimate
+of the absolute error), <code>evals</code> and <code>intervals</code>.</li>
+<li><strong>Errors</strong> are QUADPACK's <code>ier</code>, as an <code>Error</code> that keeps the best
+estimate, since a program that asked for <code>1e-12</code> may still want the
+<code>1e-9</code> it got: <code>Subdivisions(value, error)</code> (the limit reached),
+<code>RoundOff(value, error)</code>, <code>BadIntegrand(value, error)</code> (a
+singularity it cannot resolve), <code>Divergent(value, error)</code>, and
+<code>NotFinite(x)</code> for a NaN or an infinity from <code>f</code>. SciPy warns and
+returns the value; a <code>Result</code> makes the program decide, and <code>or</code>
+takes the estimate when it is good enough.</li>
+<li><strong>Fixed rules</strong>: <code>gauss_legendre(n)</code> gives a <code>Rule</code> of <code>n</code> nodes
+and weights on <code>[-1, 1]</code>, computed once by Newton's method on the
+three-term recurrence and compared with SciPy's <code>roots_legendre</code>;
+<code>rule.integrate(f, a, b)</code> maps them, as SciPy's <code>fixed_quad</code>. Exact for polynomials of
+degree <code>2n - 1</code>, and no allocation per call, for an inner loop.</li>
+<li>**<code>f</code> is called, not vectorised.** SciPy's <code>fixed_quad</code> calls <code>f</code>
+once on an array of nodes to save Python's per-call cost; a deox
+closure costs a call, so <code>f</code> takes one <code>f64</code> and returns one.</li>
+</ul>
+<h3 id="roots-and-minima"><a href="#roots-and-minima">Roots and minima</a></h3>
+<pre class="code">import "optimize"
+
+// The root of cos x = x in [0, 1], by Brent's method.
+let r = optimize.root_scalar(fn(x: f64) =&gt; math.cos(x) - x, 0.0, 1.0)?
+
+// A minimum of Rosenbrock's function from (-1.2, 1), by BFGS.
+let m = optimize.minimize(rosen, [-1.2, 1.0], optimize.bfgs().grad(rosen_grad))?
+print(f"{m.x[0]}, {m.x[1]}: f = {m.f} after {m.iterations} iterations")</pre>
+<ul>
+<li><strong>One variable.</strong> <code>root_scalar(f, a, b, opts)</code> is Brent's method on
+a bracket where <code>f</code> changes sign, as SciPy's <code>brentq</code>, with its
+<code>xtol</code> of <code>2e-12</code>, <code>rtol</code> of <code>4 ε</code> and 100 iterations.
+<code>minimize_scalar(f, a, b, opts)</code> is Brent's golden section with
+parabolic steps on a bounded interval, as SciPy's <code>bounded</code> method
+(<code>fminbound</code>), <code>xatol</code> of <code>1e-5</code>. Both are SciPy's code line for
+line, so iterations and evaluations are compared exactly.</li>
+<li>
+<p><strong>Systems.</strong> <code>root(f, x0, opts)</code> with <code>f(x, out)</code> writing <code>n</code>
+residuals, as std/ode's <code>f</code> writes <code>dy</code>. Two methods:</p>
+<ul>
+<li><strong>Newton's</strong>, with the program's Jacobian, <code>jac(x, j)</code> writing
+<code>n × n</code> numbers row by row as std/ode's <code>solve_jac</code> takes it, or
+forward differences; each step <code>std/linalg</code>'s <code>solve</code>, with
+backtracking on <code>‖f‖²</code> when the full step does not decrease it.
+SciPy has no Newton for systems (its <code>newton</code> is elementwise), so
+the test script carries its own, in NumPy, as solve.py carries
+ILU(0), and the iterations are compared with it.</li>
+<li><strong>Powell's hybrid method</strong>, MINPACK's <code>hybrd</code> and <code>hybrj</code>, which
+SciPy's <code>root(method="hybr")</code> and <code>fsolve</code> call: a dogleg between
+the Newton and the gradient step inside a trust region, with
+Broyden's rank-one updates of the QR of the Jacobian between
+evaluations of it. The default, as in SciPy, because it converges
+from further away. Line for line, with <code>nfev</code> and <code>njev</code> compared.</li>
+</ul>
+</li>
+<li>
+<p><strong>Minima in several variables.</strong> <code>minimize(f, x0, opts)</code> with <code>f(x)</code>
+returning a number:</p>
+<ul>
+<li><strong>Nelder–Mead</strong>, SciPy's: its initial simplex (5% of each
+component, <code>0.00025</code> for a zero), <code>xatol</code> and <code>fatol</code> of <code>1e-4</code>,
+<code>200 n</code> iterations, and its <code>adaptive</code> coefficients as an option.
+No derivatives, for a noisy or a non-smooth <code>f</code>.</li>
+<li><strong>BFGS</strong>, SciPy's: the inverse Hessian updated each step, the
+step by the line search of Moré and Thuente (MINPACK-2's
+<code>dcsrch</code>, SciPy's <code>line_search_wolfe1</code>), with its fallback,
+<code>gtol</code> of <code>1e-5</code> on the gradient's largest component, and the
+gradient by <code>grad(x, g)</code> or by forward differences.</li>
+</ul>
+</li>
+<li><strong>The result</strong> is <code>Root</code> or <code>Minimum</code>: <code>x</code>, <code>f</code>, <code>iterations</code>,
+<code>f_evals</code>, <code>jac_evals</code> where there is one. <strong>Errors</strong>:
+<code>NoBracket(fa, fb)</code> when <code>f(a)</code> and <code>f(b)</code> have the same sign,
+<code>NotConverged(iterations, x)</code>, <code>NotFinite(x)</code>, and for Newton
+<code>Singular(iteration)</code>. Unlike std/linalg's <code>NotConverged</code>, these
+keep the last <code>x</code>, as a minimizer's best point so far is what a
+program falls back on.</li>
+</ul>
+<h3 id="interpolation"><a href="#interpolation">Interpolation</a></h3>
+<pre class="code">import "interp"
+
+let s = interp.cubic(xs[..], ys[..], interp.Bc.NotAKnot)?
+print(f"{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}")
+let p = interp.pchip(xs[..], ys[..])?          // no overshoot
+let l = interp.linear(xs[..], ys[..])?</pre>
+<ul>
+<li>**<code>linear</code>, <code>cubic</code> and <code>pchip</code>** each give a piecewise polynomial,
+a <code>Piecewise</code> of breakpoints and per-piece coefficients in the power
+basis of <code>x - xᵢ</code>, as SciPy's <code>PPoly</code> holds them: <code>at(x)</code>,
+<code>deriv(x)</code>, <code>deriv2(x)</code>, <code>integral(a, b)</code> and <code>roots()</code> are then one
+piece of code for the three. <code>at_all(xs, out)</code> evaluates a slice.</li>
+<li><strong>Cubic splines</strong> as SciPy's <code>CubicSpline</code>, with <code>Bc.NotAKnot</code> by
+default, <code>Bc.Natural</code> and <code>Bc.Clamped(d0, dn)</code> for the end slopes.
+The system is tridiagonal but for not-a-knot's two rows, solved by
+a banded elimination in deoxlang where SciPy calls LAPACK's
+<code>gbsv</code>, so the coefficients agree within a few ulps, not bits.</li>
+<li><strong>PCHIP</strong> as SciPy's <code>PchipInterpolator</code>: each node's slope the
+weighted harmonic mean of its neighbouring secants, zero where they
+change sign, and SciPy's one-sided end slopes, so that monotone
+data gives a monotone curve. Elementwise, so its coefficients are
+SciPy's bit for bit.</li>
+<li><strong>Outside the data</strong> the polynomial of the end piece is extended,
+as SciPy's <code>extrapolate=True</code>, its default; <code>linear</code> included,
+where <code>numpy.interp</code> holds the end values instead (Open questions).</li>
+<li><strong>Errors</strong>: <code>Unsorted(i)</code> for breakpoints not strictly increasing,
+<code>TooFew(n)</code> for fewer points than the interpolant needs, and
+<code>Lengths(nx, ny)</code>.</li>
+</ul>
+<h3 id="with-units"><a href="#with-units">With units</a></h3>
+<p>Each package has an <code>_in</code> form over units, as <code>solve_in</code> is std/ode's,
+generic only in units and so one instance with the plain code:</p>
+<pre class="code">pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y],
+    a: f64[X], b: f64[X], opts: OptionsIn[Y * X]) -&gt; Result[QuadIn[Y * X], Error]
+pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y],
+    a: f64[X], b: f64[X]) -&gt; Result[RootIn[X, Y], Error]
+pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], bc: BcIn[Y / X])
+    -&gt; Result[PiecewiseIn[X, Y], Error]</pre>
+<ul>
+<li><strong>An integral has the integrand's unit times the variable's.</strong> A
+power in watts over seconds integrates to joules, and assigning it
+to a <code>f64[si.W]</code> is a compile error. <code>epsabs</code> has the integral's
+unit and <code>epsrel</code> none.</li>
+<li><strong>A root has the variable's unit</strong>, and <code>xtol</code> with it; <code>f</code>'s unit
+is free, as only its sign is used. A minimum's <code>x</code> has the
+variable's unit and <code>f</code> the function's.</li>
+<li>**An interpolant's slope is <code>Y / X</code>, its curvature <code>Y / X**2</code>, its
+integral <code>Y * X</code>**, and a clamped spline's end slopes are <code>Y / X</code>.</li>
+<li>**Systems and minima in several variables are plain <code>f64</code>**, as
+std/ode's state is: one unit for a slice is rare among a system's
+unknowns, and the program scales at the boundary. <code>Vec2[U]</code>-like
+states are the same open question as std/ode's.</li>
+</ul>
+<p>The plain forms stay because inference does not reach into a
+closure's body: <code>quad_in(fn(x: f64) =&gt; x * x, 0.0, 1.0)</code> cannot find
+<code>Y</code> from <code>x * x</code> and asks for <code>quad_in[1, 1]</code>, while a named function
+or a closure with its result type written infers both. The plain
+<code>quad</code> is that one instance with the units written for the program.</p>
+<h3 id="testing-against-scipy"><a href="#testing-against-scipy">Testing against SciPy</a></h3>
+<p>As steps 6 to 8: a script in each package's <code>testdata/scipy</code>, naming
+SciPy and NumPy's versions, writes the cases and SciPy's answers, and
+a test reads them.</p>
+<ul>
+<li><strong>Quadrature</strong>: smooth, oscillatory, peaked and endpoint-singular
+integrands (<code>1/√x</code>, <code>log x</code>, <code>x^-0.9</code>), a Gaussian and a Lorentzian
+over <code>(-∞, ∞)</code>, an exponential over <code>[0, ∞)</code>, each at two
+tolerances; the value within SciPy's error estimate of SciPy's and
+of an exact value where there is one (mpmath to 30 digits), the
+number of evaluations exact. Gauss–Legendre nodes and weights for
+<code>n</code> of 1 to 100 within two ulps of <code>roots_legendre</code>.</li>
+<li><strong>Roots and minima</strong>: Brent's iterations exact on a dozen functions
+of Alefeld, Potra and Shi's test set; <code>hybr</code>'s <code>nfev</code> exact on
+Moré, Garbow and Hillstrom's test problems (Powell's singular
+function, Rosenbrock, Helical valley); Nelder–Mead's and BFGS's
+iterations and evaluations exact on Rosenbrock and two others.</li>
+<li><strong>Interpolation</strong>: each interpolant at 1,000 points in and beyond
+the data, its derivatives and integrals, against SciPy's: PCHIP to
+the bit, the splines within <code>1e-14</code> relative.</li>
+</ul>
 <h2 id="benchmarks"><a href="#benchmarks">Benchmarks</a></h2>
 <p>Step 4 writes <code>bench/numerics/run.py</code> beside bench/crypto's and adds a
 section to bench/RESULTS.md, in its form: the machine, the
@@ -643,6 +864,22 @@ same bits everywhere for every program, not only those that ask.</li>
 <li><strong>LAPACKE.</strong> Row-major and friendlier, but not in Accelerate, and
 the transposes it hides are three cases here.</li>
 <li>**A <code>Matrix</code> type.** Above: a second type over the same buffer.</li>
+<li><strong>One package for steps 12 to 14</strong>, SciPy's <code>scipy</code> namespace in
+one. Above, under "Where they live": three of a few hundred lines
+each, with nothing shared but <code>std/math</code>.</li>
+<li><strong>Tanh-sinh as the default quadrature</strong>, as Boost.Math and mpmath
+prefer for high precision and endpoint singularities. QUADPACK is
+what SciPy's users compare against and what step 12's tests can
+match evaluation for evaluation; tanh-sinh is an open option for
+<code>Float[P]</code> later.</li>
+<li><strong>Vectorised integrands</strong>, <code>f</code> called on a slice of nodes as
+SciPy's <code>fixed_quad</code> calls it. A deox closure costs one call per
+node, not one per interpreter round trip, so the slice saves little
+and makes every integrand write a loop.</li>
+<li><strong>More root finders</strong>: SciPy's <code>ridder</code>, <code>toms748</code>, <code>bisect</code>,
+<code>newton</code> and <code>halley</code> in one variable. Brent's method is the one
+SciPy's <code>root_scalar</code> picks for a bracket, and is never much worse
+than the others.</li>
 </ul>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <ol>
@@ -1042,6 +1279,39 @@ and the sparse LU, CG and GMRES, and its "Not yet" keeps only step
 steps, evaluations and factorizations exactly.</p>
 </li>
 </ol>
+<ol>
+<li>
+<p><strong>The sketch of #560:</strong> "Integrals, roots, minima and
+interpolants" above, the "How others do it" entries for QUADPACK,
+MINPACK and SciPy's <code>interpolate</code>, and these steps.</p>
+<p><em>Done.</em> This page's "Integrals, roots, minima and interpolants" and
+the entries above. Where what is built differs from it, the <em>Done</em>
+paragraph of that step says so.</p>
+</li>
+</ol>
+<ol>
+<li><strong>Quadrature:</strong> <code>std/quad</code> with <code>quad</code> (QUADPACK's QAGS and QAGI)
+and <code>gauss_legendre</code>, and <code>quad_in</code> over units. Tested against
+SciPy's <code>quad</code>, its values and evaluations, and <code>roots_legendre</code>.</li>
+</ol>
+<ol>
+<li><strong>Roots and minimization:</strong> <code>std/optimize</code> with <code>root_scalar</code>
+(Brent), <code>minimize_scalar</code> (bounded Brent), <code>root</code> (Newton and
+MINPACK's hybrid Powell) and <code>minimize</code> (Nelder–Mead and BFGS),
+and the <code>_in</code> forms of the first two. Tested against SciPy's
+<code>optimize</code>, iterations and evaluations exactly.</li>
+</ol>
+<ol>
+<li><strong>Interpolation:</strong> <code>std/interp</code> with <code>linear</code>, <code>cubic</code> (natural,
+clamped and not-a-knot) and <code>pchip</code>, one <code>Piecewise</code> with <code>at</code>,
+<code>deriv</code>, <code>integral</code> and <code>roots</code>, and <code>cubic_in</code> and its kin.
+Tested against SciPy's <code>CubicSpline</code> and <code>PchipInterpolator</code>.</li>
+</ol>
+<ol>
+<li><strong>The site:</strong> the physics sections of htdocs/for-you.html and
+htdocs/personas.html name quadrature, roots, minimization and
+splines.</li>
+</ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>States of mixed units.</strong> A state struct, <code>struct Orbit { r:
@@ -1070,6 +1340,31 @@ piece of code.</li>
 circuit-like matrix the symmetric ordering fills less than COLAMD
 and than SuperLU's MMD; a matrix much further from symmetric may
 still call for COLAMD as an option of <code>lu</code>.</li>
+<li><strong>Least squares.</strong> <code>curve_fit</code>, MINPACK's Levenberg–Marquardt
+(<code>lmder</code>), is what a physicist fitting a model to data calls first,
+and shares <code>hybrd</code>'s QR and trust region. Step 13 makes it a small
+addition; is it a step of its own after 13, with <code>curve_fit</code>'s
+covariance of the parameters?</li>
+<li><strong>Integrands with known breaks or weights.</strong> QUADPACK's QAGP takes
+the points where the integrand is not smooth, and QAWO and QAWF the
+oscillatory weights <code>cos ωx</code> and <code>sin ωx</code>, for a Fourier integral.
+SciPy offers both through <code>quad</code>'s <code>points</code> and <code>weight</code>. Which
+are worth porting after step 12?</li>
+<li><strong>Integrals in several dimensions.</strong> <code>dblquad</code> and <code>nquad</code> nest
+<code>quad</code>; cubature (Genz and Malik's) is better past two. Nested
+<code>quad</code> needs nothing new: is that enough?</li>
+<li><strong>Linear interpolation outside the data.</strong> Step 14 extends the end
+piece, as SciPy's <code>PPoly</code>; <code>numpy.interp</code> holds the end values, and
+a table of measurements usually wants that. An option, or a second
+function?</li>
+<li><strong>Interpolation on a grid in two or more dimensions</strong>, SciPy's
+<code>RegularGridInterpolator</code>, for a table of a function of two
+variables. Linear on a grid is small; splines in several
+dimensions are not.</li>
+<li><strong>Inference of units through a closure's body.</strong> The plain forms of
+"With units" exist because <code>quad_in(fn(x: f64) =&gt; x * x, ...)</code>
+cannot find <code>Y</code>. If the checker inferred a unit parameter from a
+closure's result, one <code>_in</code> form would serve both, in std/ode too.</li>
 <li><strong>Complex sparse matrices</strong>, for frequency-domain circuits and
 Helmholtz problems: <code>T: float</code> becomes a bound that <code>Complex[f64]</code>
 meets, which the dense std/linalg does not have either.</li>
