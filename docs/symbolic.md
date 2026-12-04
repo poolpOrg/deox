@@ -2,7 +2,7 @@
 
 Status: a sketch, being built step by step. Steps 1 and 2 of "How it
 would be built" are done, this page and std/math/sym's expressions, and
-step 3's calculus, substitution and evaluation. It is written to find
+step 3's calculus, substitution, evaluation and series. It is written to find
 out how small a symbolic core can be and still be useful to a
 mathematician at the REPL or in a notebook. Its pieces are expressions
 over exact numbers, a canonical form, differentiation, substitution,
@@ -383,8 +383,9 @@ prints its version, in a scratchpad venv.
    says are equal as rational functions.
 
    *In part:* `diff`, `diff_n`, `subs`, `subs1`, `has`,
-   `eval_exact`, `eval_f64`, `eval_c64` and `lambdify`. `series` and
-   the rational-function operations are the parts still to come.
+   `eval_exact`, `eval_f64`, `eval_c64` and `lambdify`, and in a second
+   part `series`. The rational-function operations are the part still
+   to come.
    `scripts/sym_calculus_vectors.py` draws 2,000 expressions from step
    2's grammar, and on every one:
    - `diff` by x is SymPy's, form and text;
@@ -429,6 +430,41 @@ prints its version, in a scratchpad venv.
      at once, and each node with a replaced part formed again. Its
      `subs`, which also matches subexpressions algebraically, is out,
      as this page says.
+
+   `series(e, x, at, n)` is the second part. It computes by truncated
+   power series whose coefficients are expressions:
+   - a sum, a product, a quotient (by the reciprocal's recurrence) and
+     an integer power by their arithmetic;
+   - a function, or a constant power, of a series by that function's
+     Taylor coefficients at the series' constant term, computed with
+     `diff`, composed with the rest;
+   - a power with x in its exponent as `exp(e*log(b))`.
+
+   Divisions by series that vanish at the point lose precision. The
+   computation then runs again with as many more terms as were lost,
+   so the result always reaches order n.
+   `scripts/sym_series_vectors.py` draws 600 series to order 4 from
+   step 2's grammar: 421 about 0 and 179 about 1, 43 of them Laurent
+   series with negative powers. Each has SymPy's order and, at each
+   power below it, a coefficient whose value at y = -5/4, z = 5/2 is
+   SymPy's to 1e-9. The values are compared, not the texts, because
+   two systems write a coefficient in y and z differently.
+
+   It differs from this page in four places:
+   - **`n` is an `int` and `Series` keeps its parts:** `coeff(k)`,
+     `low()`, `order()` and `polynomial()`.
+   - **A fractional power of a series that vanishes** is the zero
+     series to order floor(v*e) when that reaches n, as SymPy's
+     `O(x**4)` for `x**(9/2)`. Below n it is the Puiseux series this
+     page leaves out, and an error. A power of x to a symbolic
+     exponent, `x**y` at 0, is one too. SymPy expands it under
+     assumptions on y that an unassumed complex y does not meet.
+   - **A function of a series with a pole,** `exp(1/x)` at 0, is an
+     error: it has no Laurent expansion.
+   - **The text keeps each term a power of `x - at`:** `1/x` about 1
+     is `1 - (x - 1) + (x - 1)**2 + O((x - 1)**3, (x, 1))`, where
+     SymPy writes `2 + (x - 1)**2 - x`. About 0, and where SymPy
+     writes its terms by powers too, the texts are the same.
 
 4. **Notebook.** `mime_bundle` on `Expr` and `Series`, with `text/latex`.
    Test: `TestJupyter`'s client runs a cell that differentiates, and

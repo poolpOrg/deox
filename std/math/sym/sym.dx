@@ -113,6 +113,8 @@ pub enum Error {
     Unbound(by: string, name: string)
     /// eval_f64 met i, whose value is no f64.
     NotReal
+    /// series has no series to give: what of.
+    NoSeries(what: string)
 }
 
 /// The error as a sentence.
@@ -122,6 +124,7 @@ pub fn (e: Error) message() -> string {
         Literal(why)     => f"sym: {why}"
         Unbound(by, n)   => f"sym: {by} needs a value for {n}"
         NotReal          => "sym: eval_f64 met i; a complex value needs eval_c64"
+        NoSeries(what)   => f"sym: series of {what}"
     }
 }
 
