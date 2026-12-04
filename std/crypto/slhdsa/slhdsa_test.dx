@@ -123,26 +123,26 @@ fn round_trip(set: Set) {
     let set = Set.Shake128f
     match keygen_internal(set, "short", noise(2, 16), noise(3, 16)) {
         Err(KeyLength(want, got)) => assert(want == 16 && got == 5, "the seed's length")
-        _ => panic("a short seed is refused")
+        _                         => panic("a short seed is refused")
     }
     let sk = keygen_internal(set, noise(1, 16), noise(2, 16), noise(3, 16)) or panic("keygen")
     let mut long = strbuf()
     long.push_repeat(0, 256)
     match sk.sign_deterministic("msg", long.into_string()) {
         Err(ContextLength(got)) => assert(got == 256, "the context's length")
-        _ => panic("a long context is refused")
+        _                       => panic("a long context is refused")
     }
     let b = sk.bytes()
     let mut bad = List[u8]()
     for i in 0..b.len() { bad.push(b[i]) }
     bad[63] = bad[63] ^ 1
     match private_key(set, bytes_of(bad)) {
-        Err(Inconsistent) => {}
-        _ => panic("a key whose root is not its seeds' is refused")
+        Err(Inconsistent) => { }
+        _                 => panic("a key whose root is not its seeds' is refused")
     }
     match public_key(set, b[0..31]) {
         Err(KeyLength(want, got)) => assert(want == 32 && got == 31, "the public key's length")
-        _ => panic("a short public key is refused")
+        _                         => panic("a short public key is refused")
     }
     let pk = sk.public_key()
     let sig = sk.sign_deterministic("msg", "") or panic("sign")

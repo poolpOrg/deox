@@ -823,7 +823,7 @@ pub fn (sk: PrivateKey) sign_internal(m: string, addrnd: Option[string]) -> Resu
             if r.len() != n { return Err(KeyLength(want: n, got: r.len())) }
             for i in 0..n { opt.v[i] = r[i] }
         }
-        None => {
+        None    => {
             for i in 0..n { opt.v[i] = sk.c.pk_seed[i] }
         }
     }
