@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>linalg/exact · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package exact</h1>
+<p><code>import &quot;linalg/exact&quot;</code></p>
+<p>Exact linear algebra (docs/exactlinalg.md): Matrix[T], a dense
+matrix over any ring, and the algorithms each ring allows.</p>
+<pre><code>let a = exact.from[Rational](2, 2, [q(1), q(2), q(3), q(4)])
+exact.det(a)                       // -2, by Bareiss, over a field
+let (r, pivots) = exact.rref(a)    // reduced row echelon form
+exact.nullspace(a)                 // one column per free column
+exact.inverse(a)                   // None when a is singular
+exact.solve(a, b)                  // None when a x = b has no x
+exact.det_ring(a)                  // by Berkowitz, over any ring
+exact.charpoly(a)                  // det(x I - a), a poly.Poly[T]</code></pre>
+<p>T is any ring of the operator bounds (SPEC §11.1) that compares with
+<code>==</code>, copies and has a text, as poly.Poly&#39;s coefficients are:
+rational.Rational, ntheory.Mod[M], complex.Complex[T], poly.Poly[T],
+bigint.Int, the built-in numbers, or a ring of the program&#39;s own.
+Each function is bounded by what its algorithm needs: det, rref,
+rank, nullspace, inverse and solve divide, so they take a field;
+det_ring and charpoly never divide, so they take any ring, among
+them polynomials and residues modulo a composite.</p>
+<p>A Matrix is a value: every operation returns a new one. Its fields
+are private, so its shape always matches its entries. It is no ring
+itself, having no zero of no shape. A shape that does not fit panics
+with both shapes in the message, as a Tensor&#39;s does.</p>
+<p>The tests compare det, rank, rref, nullspace, inverse and charpoly
+with SymPy&#39;s DomainMatrix over the rationals and over GF(p)
+(scripts/exact_vectors.py).</p>
+<p>Over a field: the determinant by Bareiss&#39;s elimination, and the
+reduced row echelon form by Gauss and Jordan&#39;s, from which rank,
+nullspace, inverse and solve follow. A field&#39;s <code>/</code> is exact (SPEC
+§11.1), so nothing here checks a quotient; over ntheory.Mod[M] with
+M composite, the first pivot with no inverse panics.</p>
+<p>Over any ring: Berkowitz&#39;s algorithm, which never divides, for the
+characteristic polynomial and so the determinant of a matrix over
+polynomials, over residues modulo a composite, or over the integers.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#from"><code>pub fn from[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: []T) -&gt; Matrix[T]</code></a></li>
+<li><a href="#from_list"><code>pub fn from_list[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: own List[T]) -&gt; Matrix[T]</code></a></li>
+<li><a href="#from_rows"><code>pub fn from_rows[T: ring + equatable + copyable + formattable](rs: List[List[T]]) -&gt; Matrix[T]</code></a></li>
+<li><a href="#zeros"><code>pub fn zeros[T: ring + equatable + copyable + formattable](rows: size, cols: size) -&gt; Matrix[T]</code></a></li>
+<li><a href="#identity"><code>pub fn identity[T: ring + equatable + copyable + formattable](n: size) -&gt; Matrix[T]</code></a></li>
+<li><a href="#diagonal"><code>pub fn diagonal[T: ring + equatable + copyable + formattable](ds: []T) -&gt; Matrix[T]</code></a></li>
+<li><a href="#from_tensor"><code>pub fn from_tensor[T: numeric](t: tensor.Tensor[T]) -&gt; Matrix[T]</code></a></li>
+<li><a href="#to_tensor"><code>pub fn to_tensor[T: numeric](m: Matrix[T]) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#det"><code>pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; T</code></a></li>
+<li><a href="#rref"><code>pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; (Matrix[T], List[size])</code></a></li>
+<li><a href="#rank"><code>pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; size</code></a></li>
+<li><a href="#nullspace"><code>pub fn nullspace[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; List[Matrix[T]]</code></a></li>
+<li><a href="#inverse"><code>pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; Option[Matrix[T]]</code></a></li>
+<li><a href="#solve"><code>pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -&gt; Option[Matrix[T]]</code></a></li>
+<li><a href="#charpoly"><code>pub fn charpoly[T: ring + equatable + copyable + formattable](a: Matrix[T]) -&gt; poly.Poly[T]</code></a></li>
+<li><a href="#det_ring"><code>pub fn det_ring[T: ring + equatable + copyable + formattable](a: Matrix[T]) -&gt; T</code></a></li>
+<li><a href="#Matrix"><code>pub struct Matrix[T: ring + equatable + copyable + formattable] { ... }</code></a>
+<ul>
+<li><a href="#Matrix.rows"><code>pub fn (m: Matrix[T]) rows() -&gt; size</code></a></li>
+<li><a href="#Matrix.cols"><code>pub fn (m: Matrix[T]) cols() -&gt; size</code></a></li>
+<li><a href="#Matrix.is_square"><code>pub fn (m: Matrix[T]) is_square() -&gt; bool</code></a></li>
+<li><a href="#Matrix.shape_text"><code>pub fn (m: Matrix[T]) shape_text() -&gt; string</code></a></li>
+<li><a href="#Matrix.at"><code>pub fn (m: Matrix[T]) at(i: size, j: size) -&gt; T</code></a></li>
+<li><a href="#Matrix.set"><code>pub fn (m: mut Matrix[T]) set(i: size, j: size, x: T)</code></a></li>
+<li><a href="#Matrix.entries"><code>pub fn (m: Matrix[T]) entries() -&gt; borrow []T</code></a></li>
+<li><a href="#Matrix.row"><code>pub fn (m: Matrix[T]) row(i: size) -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.col"><code>pub fn (m: Matrix[T]) col(j: size) -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.transpose"><code>pub fn (m: Matrix[T]) transpose() -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.submatrix"><code>pub fn (m: Matrix[T]) submatrix(rs: []size, cs: []size) -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.map"><code>pub fn (m: Matrix[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -&gt; U) -&gt; Matrix[U]</code></a></li>
+<li><a href="#Matrix.is_zero"><code>pub fn (m: Matrix[T]) is_zero() -&gt; bool</code></a></li>
+<li><a href="#Matrix.add"><code>pub fn (m: Matrix[T]) add(o: Matrix[T]) -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.sub"><code>pub fn (m: Matrix[T]) sub(o: Matrix[T]) -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.neg"><code>pub fn (m: Matrix[T]) neg() -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.scale"><code>pub fn (m: Matrix[T]) scale(k: T) -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.checked_mul"><code>pub fn (m: Matrix[T]) checked_mul(o: Matrix[T]) -&gt; Option[Matrix[T]]</code></a></li>
+<li><a href="#Matrix.mul"><code>pub fn (m: Matrix[T]) mul(o: Matrix[T]) -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.pow"><code>pub fn (m: Matrix[T]) pow(n: u64) -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.format"><code>pub fn (m: Matrix[T]) format() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="from"><a href="#from">fn from</a></h3>
+<pre>pub fn from[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: []T) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>The rows x cols matrix with these entries, row by row. Panics when
+there are not rows * cols of them.</p>
+<h3 id="from_list"><a href="#from_list">fn from_list</a></h3>
+<pre>pub fn from_list[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: own <a href="prelude.html#List">List</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>The rows x cols matrix over these entries, row by row, taken. Panics
+when there are not rows * cols of them.</p>
+<h3 id="from_rows"><a href="#from_rows">fn from_rows</a></h3>
+<pre>pub fn from_rows[T: ring + equatable + copyable + formattable](rs: <a href="prelude.html#List">List</a>[<a href="prelude.html#List">List</a>[T]]) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>The matrix with these rows. Panics when they are not all as long.</p>
+<h3 id="zeros"><a href="#zeros">fn zeros</a></h3>
+<pre>pub fn zeros[T: ring + equatable + copyable + formattable](rows: size, cols: size) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>The rows x cols matrix of zeros.</p>
+<h3 id="identity"><a href="#identity">fn identity</a></h3>
+<pre>pub fn identity[T: ring + equatable + copyable + formattable](n: size) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>The n x n identity.</p>
+<h3 id="diagonal"><a href="#diagonal">fn diagonal</a></h3>
+<pre>pub fn diagonal[T: ring + equatable + copyable + formattable](ds: []T) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>The square matrix with ds on its diagonal and zeros elsewhere.</p>
+<h3 id="from_tensor"><a href="#from_tensor">fn from_tensor</a></h3>
+<pre>pub fn from_tensor[T: numeric](t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>The matrix of a tensor of rank 2, copied.</p>
+<h3 id="to_tensor"><a href="#to_tensor">fn to_tensor</a></h3>
+<pre>pub fn to_tensor[T: numeric](m: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>The tensor of shape [rows, cols] of a matrix of numbers, copied.</p>
+<h3 id="det"><a href="#det">fn det</a></h3>
+<pre>pub fn det[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; T</pre>
+<p>The determinant of a square matrix, by Bareiss&#39;s fraction-free
+elimination with a row swap for a zero pivot: each step&#39;s division,
+by the previous pivot, is exact, so over the rationals the entries
+grow as the minors do and no more. The 0 x 0 determinant is one.</p>
+<h3 id="rref"><a href="#rref">fn rref</a></h3>
+<pre>pub fn rref[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; (<a href="#Matrix">Matrix</a>[T], <a href="prelude.html#List">List</a>[size])</pre>
+<p>The reduced row echelon form of a and its pivot columns, in
+increasing order: each pivot is one, the only entry not zero in its
+column, and each row&#39;s lies right of the row above&#39;s. Gauss and
+Jordan&#39;s elimination, the first entry not zero in a column its
+pivot. The form is unique, so it is SymPy&#39;s rref&#39;s.</p>
+<h3 id="rank"><a href="#rank">fn rank</a></h3>
+<pre>pub fn rank[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; size</pre>
+<p>The rank: the number of pivots of the reduced row echelon form.</p>
+<h3 id="nullspace"><a href="#nullspace">fn nullspace</a></h3>
+<pre>pub fn nullspace[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="prelude.html#List">List</a>[<a href="#Matrix">Matrix</a>[T]]</pre>
+<p>A basis of the nullspace, the x with a x = 0: one column vector for
+each column of a that has no pivot, with a one in that column&#39;s
+place and zeros in the other free columns&#39;, in the order of the
+columns, as SymPy&#39;s nullspace gives them. Empty when a has full
+column rank.</p>
+<h3 id="inverse"><a href="#inverse">fn inverse</a></h3>
+<pre>pub fn inverse[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Matrix">Matrix</a>[T]]</pre>
+<p>The inverse of a square matrix, or None when it is singular: the
+reduced row echelon form of [a | I] is [I | a⁻¹].</p>
+<h3 id="solve"><a href="#solve">fn solve</a></h3>
+<pre>pub fn solve[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T], b: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Matrix">Matrix</a>[T]]</pre>
+<p>An x with a x = b, b having as many rows as a and any number of
+columns, or None when there is none: the free variables are zero,
+and nullspace gives the rest of the solutions.</p>
+<h3 id="charpoly"><a href="#charpoly">fn charpoly</a></h3>
+<pre>pub fn charpoly[T: ring + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="math.poly.html#Poly">poly.Poly</a>[T]</pre>
+<p>The characteristic polynomial det(x I - a) of a square matrix, monic
+of degree n, by Berkowitz&#39;s algorithm, over any ring.</p>
+<h3 id="det_ring"><a href="#det_ring">fn det_ring</a></h3>
+<pre>pub fn det_ring[T: ring + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; T</pre>
+<p>The determinant of a square matrix over any ring, by Berkowitz&#39;s
+algorithm: no division, so it runs over polynomials and over
+residues modulo a composite, in O(n^4) ring operations, where det,
+over a field, takes O(n^3). The 0 x 0 determinant is one.</p>
+<h2>Types</h2>
+<h3 id="Matrix"><a href="#Matrix">struct Matrix</a></h3>
+<pre>pub struct Matrix[T: ring + equatable + copyable + formattable] {
+    // private fields omitted
+}</pre>
+<p>A matrix with entries in T, row-major.</p>
+<h4 id="Matrix.rows"><a href="#Matrix.rows">fn (Matrix) rows</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) rows() -&gt; size</pre>
+<p>The number of rows.</p>
+</div>
+<h4 id="Matrix.cols"><a href="#Matrix.cols">fn (Matrix) cols</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) cols() -&gt; size</pre>
+<p>The number of columns.</p>
+</div>
+<h4 id="Matrix.is_square"><a href="#Matrix.is_square">fn (Matrix) is_square</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) is_square() -&gt; bool</pre>
+<p>Whether the matrix has as many rows as columns.</p>
+</div>
+<h4 id="Matrix.shape_text"><a href="#Matrix.shape_text">fn (Matrix) shape_text</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) shape_text() -&gt; string</pre>
+<p>The shape as text, 2x3.</p>
+</div>
+<h4 id="Matrix.at"><a href="#Matrix.at">fn (Matrix) at</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) at(i: size, j: size) -&gt; T</pre>
+<p>The entry in row i and column j, counted from 0.</p>
+</div>
+<h4 id="Matrix.set"><a href="#Matrix.set">fn (Matrix) set</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Matrix">Matrix</a>[T]) set(i: size, j: size, x: T)</pre>
+<p>Sets the entry in row i and column j to x.</p>
+</div>
+<h4 id="Matrix.entries"><a href="#Matrix.entries">fn (Matrix) entries</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) entries() -&gt; borrow []T</pre>
+<p>The entries, row by row.</p>
+</div>
+<h4 id="Matrix.row"><a href="#Matrix.row">fn (Matrix) row</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) row(i: size) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>Row i, as a 1 x cols matrix.</p>
+</div>
+<h4 id="Matrix.col"><a href="#Matrix.col">fn (Matrix) col</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) col(j: size) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>Column j, as a rows x 1 matrix.</p>
+</div>
+<h4 id="Matrix.transpose"><a href="#Matrix.transpose">fn (Matrix) transpose</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) transpose() -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>The transpose.</p>
+</div>
+<h4 id="Matrix.submatrix"><a href="#Matrix.submatrix">fn (Matrix) submatrix</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) submatrix(rs: []size, cs: []size) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>The matrix of the rows rs and the columns cs, in their order.</p>
+</div>
+<h4 id="Matrix.map"><a href="#Matrix.map">fn (Matrix) map</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -&gt; U) -&gt; <a href="#Matrix">Matrix</a>[U]</pre>
+<p>The matrix whose entries are f of m&#39;s: a matrix over the integers
+reduced modulo a prime, or lifted to the rationals.</p>
+</div>
+<h4 id="Matrix.is_zero"><a href="#Matrix.is_zero">fn (Matrix) is_zero</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) is_zero() -&gt; bool</pre>
+<p>Whether every entry is zero.</p>
+</div>
+<h4 id="Matrix.add"><a href="#Matrix.add">fn (Matrix) add</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) add(o: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>m + o, of the same shape.</p>
+</div>
+<h4 id="Matrix.sub"><a href="#Matrix.sub">fn (Matrix) sub</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) sub(o: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>m - o, of the same shape.</p>
+</div>
+<h4 id="Matrix.neg"><a href="#Matrix.neg">fn (Matrix) neg</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) neg() -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>-m.</p>
+</div>
+<h4 id="Matrix.scale"><a href="#Matrix.scale">fn (Matrix) scale</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) scale(k: T) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>Each entry times k.</p>
+</div>
+<h4 id="Matrix.checked_mul"><a href="#Matrix.checked_mul">fn (Matrix) checked_mul</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) checked_mul(o: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Matrix">Matrix</a>[T]]</pre>
+<p>The product m o, or None when m&#39;s columns are not o&#39;s rows.</p>
+</div>
+<h4 id="Matrix.mul"><a href="#Matrix.mul">fn (Matrix) mul</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) mul(o: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>The product m o, which is <code>m * o</code>. Panics when m&#39;s columns are not
+o&#39;s rows.</p>
+</div>
+<h4 id="Matrix.pow"><a href="#Matrix.pow">fn (Matrix) pow</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) pow(n: u64) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<p>m to the n, which is <code>m ** n</code>, by squaring; <code>m ** 0</code> is the
+identity. Panics when m is not square.</p>
+</div>
+<h4 id="Matrix.format"><a href="#Matrix.format">fn (Matrix) format</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) format() -&gt; string</pre>
+<p>The rows in brackets, [[1, 2], [3, 4]], each entry as its own format
+writes it.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

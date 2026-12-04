@@ -50,6 +50,20 @@ refused. A Csr and a Csc hold their indices sorted, and the explicit
 zeros a program pushed, as SciPy&#39;s do. Every sum is in index order,
 the order of SciPy&#39;s csr_matvec and csr_matmat, with no fma, so the
 products are SciPy&#39;s bit for bit and the same on every target.</p>
+<p>The LU&#39;s ordering: approximate minimum degree (AMD), Amestoy, Davis
+and Duff&#39;s, on the pattern of Aᵀ + A, as SuiteSparse&#39;s AMD orders it
+with its defaults: aggressive absorption on, and the rows denser
+than 10 √n, and 16 at least, ordered last.</p>
+<p>Elimination is kept on a quotient graph: each eliminated node is an
+element, and a node&#39;s list holds the elements it is in and then the
+nodes it is still adjacent to, so that eliminating never adds edges
+and the graph stays in the room of A&#39;s pattern. A node&#39;s degree is
+an upper bound, the sizes of its elements outside the new pivot&#39;s
+plus its own neighbours, not the exact count, which is what makes it
+fast. Nodes of the same elements and neighbours are merged into one,
+found by a hash, and a node whose only element is the new one is
+eliminated with the pivot, mass elimination. An element inside the
+new one is absorbed into it, as are the pivot&#39;s own elements.</p>
 <p>Iterative solvers (docs/numerics.md, &#34;Solving&#34;): conjugate gradients
 for a symmetric positive definite matrix and restarted GMRES for any
 other, each SciPy&#39;s line for line, over an Operator and with a
@@ -57,11 +71,11 @@ Preconditioner. Their dot products are sums in index order, so a
 solve is the same on every target; SciPy&#39;s are BLAS&#39;s, so the two
 agree to the tolerance and in their iterations, not in their bits.</p>
 <p>A sparse LU (docs/numerics.md, &#34;Solving&#34;): the columns ordered by
-minimum degree on the pattern of Aᵀ + A, then factored left-looking,
-column by column, as CSparse&#39;s cs_lu, each column a sparse triangular
-solve whose pattern a depth-first search finds, with partial
-pivoting that keeps the diagonal while it is within threshold of the
-largest.</p>
+approximate minimum degree on the pattern of Aᵀ + A (amd.dx), then
+factored left-looking, column by column, as CSparse&#39;s cs_lu, each
+column a sparse triangular solve whose pattern a depth-first search
+finds, with partial pivoting that keeps the diagonal while it is
+within threshold of the largest.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#builder"><code>pub fn builder[T: float](rows: size, cols: size) -&gt; Coo[T]</code></a></li>
@@ -185,7 +199,7 @@ rotations and its tolerance for the inner iterations. NotConverged
 after max_iter restarts.</p>
 <h3 id="lu"><a href="#lu">fn lu</a></h3>
 <pre>pub fn lu(a: <a href="#Csc">Csc</a>[f64]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Lu">Lu</a>, <a href="#Error">Error</a>]</pre>
-<p>The LU of a, square, with the columns in minimum degree order and a
+<p>The LU of a, square, with the columns in AMD order and a
 pivot threshold of 0.1. Panics on a matrix that is not square.</p>
 <h3 id="lu_with"><a href="#lu_with">fn lu_with</a></h3>
 <pre>pub fn lu_with(a: <a href="#Csc">Csc</a>[f64], ordering: <a href="#Ordering">Ordering</a>, threshold: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Lu">Lu</a>, <a href="#Error">Error</a>]</pre>
@@ -493,8 +507,9 @@ stored.</p>
 </div>
 <h3 id="Ordering"><a href="#Ordering">enum Ordering</a></h3>
 <pre>pub enum Ordering {
-    /// Minimum degree on the pattern of Aᵀ + A: the default.
-    MinDegree
+    /// Approximate minimum degree (AMD) on the pattern of Aᵀ + A: the
+    /// default.
+    Amd
     /// The columns as they are.
     Natural
 }</pre>

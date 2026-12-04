@@ -34,8 +34,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>exactlinalg.md</b></nav>
 <main>
 <h1 id="exact-linear-algebra-a-design-sketch"><a href="#exact-linear-algebra-a-design-sketch">Exact linear algebra: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is this page; the others are not started. It is written to find
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done: this page, and std/linalg/exact over fields. It is written to find
 out where exact linear algebra lives beside std/linalg's floating-point
 routines, what a matrix over a ring looks like when <code>Tensor</code> is for
 numbers only, and which algorithms keep exact arithmetic fast enough:
@@ -231,7 +231,8 @@ scratchpad venv.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Over fields.</strong> std/linalg/exact with <code>Matrix[T]</code>, its
+<li>
+<p><strong>Over fields.</strong> std/linalg/exact with <code>Matrix[T]</code>, its
 construction and arithmetic, <code>det</code>, <code>det_ring</code>, <code>rref</code>, <code>rank</code>,
 <code>nullspace</code>, <code>inverse</code> and <code>solve</code>, and <code>charpoly</code> once
 std/math/poly is in (#554 step 3). Test: <code>scripts/exact_vectors.py</code>
@@ -241,7 +242,50 @@ full rank and rank-deficient, and writes SymPy's <code>det</code>, <code>rank</c
 block as bigint's vectors do. Over GF(p) it needs #554 step 2's
 <code>Mod[M]</code>. Identities beside the vectors: <code>a * inverse(a)</code> is the
 identity, <code>a * v</code> is zero for each nullspace vector, and <code>det</code> equals
-<code>det_ring</code>.</li>
+<code>det_ring</code>.</p>
+<p><em>Done.</em> std/linalg/exact holds <code>Matrix[T]</code> with the construction,
+reading and arithmetic above, <code>set</code>, <code>entries</code>, <code>is_zero</code> and
+<code>shape_text</code>, and <code>det</code>, <code>det_ring</code>, <code>charpoly</code>, <code>rref</code>, <code>rank</code>,
+<code>nullspace</code>, <code>inverse</code> and <code>solve</code>. It differs from this page in
+five places:</p>
+<ul>
+<li>**The bound adds <code>formattable</code>,** as <code>Poly[T]</code>'s does: <code>format</code>
+is a method, and <code>charpoly</code> returns a <code>Poly[T]</code>, which needs it.</li>
+<li>**There is no <code>hash</code>,** as <code>Poly</code> has none, until a method can be
+declared only where <code>T</code> is <code>hashable</code>. <code>==</code> is the derived one.</li>
+<li>**<code>to_tensor</code> is a function,** <code>exact.to_tensor(m)</code>, not a method
+bounded by <code>numeric</code>. Conditional methods (#602) are not yet on
+this branch's base.</li>
+<li>**<code>from_rows</code> takes a <code>List[List[T]]</code>.**</li>
+<li>**<code>rref</code> is Gauss–Jordan on the entries as they are,** with no
+fraction-free pass over the rationals. The form is unique, so the
+result is SymPy's either way. A fraction-free pass is a measure for
+step 3, beside <code>det_int</code>'s.</li>
+</ul>
+<p><code>scripts/exact_vectors.py</code> compares the results with SymPy 1.14.0's
+<code>DomainMatrix</code>. It draws 400 matrices over the rationals, 300 over
+each of GF(2) and GF(7), and 200 over each of GF(10^9+7) and
+GF(2^61-1), up to 6x6, square or not, a third of them with a row
+that is a combination of two others. For each it compares <code>det</code>,
+<code>charpoly</code>, <code>rank</code>, <code>rref</code> with its pivots, <code>nullspace</code> and
+<code>inverse</code>. Beside each case the test checks the identities: <code>det</code>
+equals <code>det_ring</code>, <code>a</code> times its inverse is the identity on both
+sides, <code>a</code> times each nullspace vector is zero, rank and nullity add
+up to the columns, and a matrix with no inverse has a zero <code>det</code>.</p>
+<p>SymPy 1.14's <code>DomainMatrix.nullspace</code> over GF(p) leaves some vectors
+scaled by -1. The script passes <code>divide_last=True</code>, which gives the
+convention of <code>Matrix.nullspace</code> and of this package. The unit tests
+add:</p>
+<ul>
+<li>the Hilbert matrix of order 6, whose determinant is
+1/186313420339200000 and whose inverse has integer entries;</li>
+<li><code>det_ring</code> over <code>Mod[6]</code>, where 6 is composite;</li>
+<li><code>det_ring</code> of x I - A over <code>Poly[Rational]</code>, which equals
+<code>charpoly(A)</code>.</li>
+</ul>
+</li>
+</ol>
+<ol>
 <li><strong>Over the integers.</strong> <code>det_int</code>, Bareiss and the multimodular
 determinant over <code>bigint.Int</code>, with the size where one gives way to the other
 measured; <code>hnf</code> and <code>snf</code> with their transforms; and <code>lll</code> if it
