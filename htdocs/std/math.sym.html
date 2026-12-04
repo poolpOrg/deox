@@ -136,6 +136,7 @@ SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <li><a href="#Expr.has"><code>pub fn (e: Expr) has(x: Expr) -&gt; bool</code></a></li>
 <li><a href="#Expr.format"><code>pub fn (e: Expr) format() -&gt; string</code></a></li>
 <li><a href="#Expr.latex"><code>pub fn (e: Expr) latex() -&gt; string</code></a></li>
+<li><a href="#Expr.mime_bundle"><code>pub fn (e: Expr) mime_bundle() -&gt; Map[string, string]</code></a></li>
 </ul>
 </li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -395,6 +396,14 @@ exp(x), pi, E, I. parse reads it back as the same expression.</p>
 <pre>pub fn (e: <a href="#Expr">Expr</a>) latex() -&gt; string</pre>
 <p>The expression in SymPy&#39;s LaTeX: x^{2} + \frac{x}{3}, \sqrt{2},
 \sin{\left(x \right)}, e^{x}, \pi, i.</p>
+</div>
+<h4 id="Expr.mime_bundle"><a href="#Expr.mime_bundle">fn (Expr) mime_bundle</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Expr">Expr</a>) mime_bundle() -&gt; <a href="prelude.html#Map">Map</a>[string, string]</pre>
+<p>What a notebook shows the expression as: its LaTeX between $$, as
+text/latex, which Jupyter renders with MathJax. The REPL and the
+Jupyter kernel call it for a shown value, as they call a chart&#39;s
+(docs/plotting.md, step 4), and show its text beside it.</p>
 </div>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {

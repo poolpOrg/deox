@@ -34,9 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>polynomials.md</b></nav>
 <main>
 <h1 id="polynomials-and-number-theory-a-design-sketch"><a href="#polynomials-and-number-theory-a-design-sketch">Polynomials and number theory: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built" are done: this page, std/math/ntheory, and std/math/poly
-with its factoring and roots. It is written to find
+<p>Status: built. Steps 1 to 5 of "How it would be built" are done:
+this page, std/math/ntheory, std/math/poly with its factoring and
+roots, and the site's lines on them. It is written to find
 out what a mathematician needs beyond the exact numbers std already
 has, <code>bigint.Int</code>, <code>rational.Rational</code> and <code>complex.Complex[T]</code>, to do
 algebra and number theory: integers modulo n as a ring that generic
@@ -554,9 +554,17 @@ digits.</li>
 </ul>
 <p>All 24 tests pass under both backends.</p>
 </li>
-<li><strong>The site.</strong> The maths sections of htdocs/for-you.html and
+<li>
+<p><strong>The site.</strong> The maths sections of htdocs/for-you.html and
 htdocs/personas.html: what is in, with its sources, and what still
-is not.</li>
+is not.</p>
+<p><em>Done.</em> personas.html's mathematicians have a claim for
+std/math/ntheory and one for std/math/poly, the complex numbers'
+<code>/</code> only over a field, and a "Not yet a fit" that names what is
+still out: symbolic expressions (#469), exact matrices and lattice
+reduction (#556), and polynomials in several variables factored.
+for-you.html's mathematician links to the two claims.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>

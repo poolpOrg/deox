@@ -456,10 +456,30 @@ as this page says.</li>
 </li>
 </ol>
 <ol>
-<li><strong>Notebook.</strong> <code>mime_bundle</code> on <code>Expr</code> and <code>Series</code>, with <code>text/latex</code>.
+<li>
+<p><strong>Notebook.</strong> <code>mime_bundle</code> on <code>Expr</code> and <code>Series</code>, with <code>text/latex</code>.
 Test: <code>TestJupyter</code>'s client runs a cell that differentiates, and
 its <code>execute_result</code> holds the LaTeX beside the text; the REPL test
-shows the text.</li>
+shows the text.</p>
+<p><em>Done</em> for <code>Expr</code>. Nothing changed in the REPL or the kernel:
+<code>Expr</code> has <code>mime_bundle()</code>, a map with one entry, <code>text/latex</code>, its
+<code>latex()</code> between <code>$$</code>. The REPL and the kernel already call that
+method on a shown value, as they do for a <code>std/plot</code> chart, so <code>deox
+repl -json</code> carries the LaTeX as <code>"data"</code> beside the text, and the
+kernel's <code>execute_result</code> holds it beside <code>text/plain</code>. <code>Series</code>
+gets the same method with step 3, which brings it.</p>
+<p>The tests:</p>
+<ul>
+<li><code>a_notebook_shows_latex</code> in std/math/sym checks the bundle.</li>
+<li><code>TestJSONSymbolic</code> in internal/repl shows a <code>let</code> of a symbol and
+the expression x * x + sin(x), each with its <code>text/latex</code>.</li>
+<li>editors/jupyter/test_client.py runs a cell through
+<code>jupyter_client</code> whose <code>execute_result</code> is
+<code>$$x^{2} + \sin{\left(x \right)}$$</code> beside
+<code>sym.Expr = x**2 + sin(x)</code>. That runs in CI's driver job, under
+<code>TestJupyter</code>.</li>
+</ul>
+</li>
 <li><strong>The site.</strong> The maths sections of htdocs/for-you.html and
 htdocs/personas.html: "Not yet: a computer algebra system or
 symbolic maths" becomes what is in, and what is still out.</li>
