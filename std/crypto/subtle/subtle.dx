@@ -133,14 +133,14 @@ pub fn xor(a: string, b: string) -> Option[string] {
 /// mask of all ones or zero, it no longer knows, and cannot turn the
 /// arithmetic on x into a branch or a conditional move. It costs no
 /// instruction; both backends write it in place of a call.
-@builtin pub fn barrier[T](x: Secret[T]) -> Secret[T]
+@realtime @builtin pub fn barrier[T](x: Secret[T]) -> Secret[T]
 
 /// The mask m, all ones or zero, carried to a secret of another width,
 /// through a barrier: narrowed it keeps its low bits, widened to 128
 /// bits it is all ones or zero still. m is what a comparison of
 /// secrets of size gives, `i == j` on an index; another value is
 /// carried as its sign-extended low bits.
-@builtin pub fn mask_of[T](m: Secret[size]) -> Secret[T]
+@realtime @builtin pub fn mask_of[T](m: Secret[size]) -> Secret[T]
 
 /// a where the mask m is all ones and b where it is zero, without a
 /// branch: (m & a) | (~m & b), with m through a barrier. A bit of m
