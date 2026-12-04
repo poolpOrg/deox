@@ -173,7 +173,10 @@ keeps for its next call, and cannot park. Two things change for audio:
   `deox.c`), which is an allocation and an `mmap` on the audio thread,
   at the moment the first buffer is due. Step 2 makes the guest before
   the device starts and lets the first call adopt it, so that no call
-  from the audio thread allocates, the first included.
+  from the audio thread allocates, the first included. The guest is
+  freed when its thread exits, by a key's destructor; before, each
+  stream's thread left its guest behind, which LeakSanitizer reported
+  of the input stream (`TestGuestsGoWithTheirThreads`, cmd/deox).
 - **The thread's priority is the system's.** CoreAudio's I/O thread is
   a real-time thread already. On Linux a thread std makes is not:
   step 2 asks for `SCHED_FIFO` with `pthread_setschedparam`, which
