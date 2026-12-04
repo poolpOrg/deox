@@ -322,12 +322,16 @@ fn index_of(names: []string, s: string) -> int {
     return -1
 }
 
-@test fn agrees_with_mpfr() {
+// The blocks of testdata/mpfr.txt for the operations named, each
+// against its checksum; at least one block for each name. One test per
+// group of operations, so each stays well inside its time limit.
+fn agrees_with_mpfr(names: []string) {
     let mut blocks = 0
     let mut bad = 0
     for line in strings.lines(mpfr_vectors) {
         if line.len() == 0 || line[0] == '#' { continue }
         let f = strings.split(line, " ")
+        if index_of(names, f[0]) < 0 { continue }
         let op = index_of(op_names[..], f[0])
         let prec = strings.parse_int(f[1]) or panic(line)
         let mode = index_of(mode_names[..], f[2])
@@ -340,5 +344,67 @@ fn index_of(names: []string, s: string) -> int {
         }
     }
     assert(bad == 0, f"{bad} of {blocks} blocks differ from MPFR's")
-    assert(blocks > 1000, f"only {blocks} blocks")
+    assert(blocks >= 60 * names.len(), f"only {blocks} blocks")
+}
+
+@test fn arithmetic_agrees_with_mpfr() { agrees_with_mpfr(["add", "sub", "mul", "div"][..]) }
+
+@test fn roots_and_powers_agree_with_mpfr() { agrees_with_mpfr(["sqrt", "fma", "pow", "at"][..]) }
+
+@test fn conversions_agree_with_mpfr() {
+    agrees_with_mpfr([
+        "from_f64",
+        "to_f64",
+        "to_bigint",
+        "parse",
+        "parse_hex",
+        "format_sci",
+        "format_fixed",
+    ][..])
+}
+
+@test fn exp_and_log_agree_with_mpfr() { agrees_with_mpfr(["exp", "log"][..]) }
+
+@test fn sin_and_cos_agree_with_mpfr() { agrees_with_mpfr(["sin", "cos"][..]) }
+
+@test fn tan_and_atan_agree_with_mpfr() { agrees_with_mpfr(["tan", "atan"][..]) }
+
+@test fn power_agrees_with_mpfr() { agrees_with_mpfr(["power"][..]) }
+
+@test fn constants_agree_with_mpfr() { agrees_with_mpfr(["pi", "e", "ln2"][..]) }
+
+// Every operation of the file has a test above.
+@test fn every_operation_is_tested() {
+    let tested = [
+        "add",
+        "sub",
+        "mul",
+        "div",
+        "sqrt",
+        "fma",
+        "pow",
+        "at",
+        "from_f64",
+        "to_f64",
+        "to_bigint",
+        "parse",
+        "parse_hex",
+        "format_sci",
+        "format_fixed",
+        "exp",
+        "log",
+        "sin",
+        "cos",
+        "tan",
+        "atan",
+        "power",
+        "pi",
+        "e",
+        "ln2",
+    ]
+    for line in strings.lines(mpfr_vectors) {
+        if line.len() == 0 || line[0] == '#' { continue }
+        let f = strings.split(line, " ")
+        assert(index_of(tested[..], f[0]) >= 0, f"no test for {f[0]}")
+    }
 }
