@@ -2369,8 +2369,33 @@ static void dx_lib_handoff(void (*fn)(void *), void *arg);
  * their cleanups and cycles with the task as on a worker; the task is
  * under frames of C (callback is 1), so it cannot park, and the thread
  * holds no proc, so what it readies goes to the global queue. A foreign
- * call from it runs on the thread's own stack, where the call came in. */
+ * call from it runs on the thread's own stack, where the call came in.
+ * The guest goes with its thread: a key's destructor frees its task and
+ * its worker when the thread exits, which nothing else holds. */
 static __thread dx_worker *dx_guest;
+static pthread_key_t dx_guest_key;
+static pthread_once_t dx_guest_once = PTHREAD_ONCE_INIT;
+static bool dx_guest_keyed;
+
+static void dx_guest_free(void *p) {
+	dx_worker *w = p;
+	dx_task *t = w->current;
+	dx_guest = NULL;
+	free(t->gc.roots);
+	dx_tsan_gone(t);
+#ifdef DX_EFFECTS
+	(free)(t->fx);
+#endif
+	*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
+	dx_stack_free(t->stack, t->stack_size);
+	free(t);
+	free(w);
+}
+
+static void dx_guest_key_make(void) {
+	/* Without the key a guest outlives its thread, as it did before. */
+	dx_guest_keyed = pthread_key_create(&dx_guest_key, dx_guest_free) == 0;
+}
 
 static void dx_guest_call(void (*fn)(void *), void *arg) {
 	if (dx_guest == NULL) {
@@ -2381,6 +2406,8 @@ static void dx_guest_call(void (*fn)(void *), void *arg) {
 		w->current->callback = 1;
 		w->current->state = DX_RUNNING;
 		dx_guest = w;
+		pthread_once(&dx_guest_once, dx_guest_key_make);
+		if (dx_guest_keyed) (void)pthread_setspecific(dx_guest_key, w);
 	}
 	dx_task *t = dx_guest->current;
 	uintptr_t saved_sp = t->sys_sp;
