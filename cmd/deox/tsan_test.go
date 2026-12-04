@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -18,7 +19,8 @@ import (
 // the wrong thread. The second has a race, two tasks bumping one word
 // of C memory, and it is reported, between the two tasks. A third
 // takes two sync.Mutexes in both orders, which the sanitizer reports
-// as a deadlock in waiting. A fourth makes foreign calls long enough
+// as a deadlock in waiting, on Linux: on the macOS runner it reported
+// none, though the race of the second is seen there. A fourth makes foreign calls long enough
 // for the monitor to hand their procs to other threads, and must run
 // with nothing reported. Last, the tests of std/sync run under it
 // and pass with nothing reported. All of it under either backend: the
@@ -63,6 +65,7 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	}
 	quiet, racy, order := build("quiet", tsanQuietProgram), build("racy", tsanRacyProgram), build("order", tsanLockOrderProgram)
 	handoff := build("handoff", tsanHandoffProgram)
+	deadline := build("deadline", tsanDeadlineProgram)
 	for i := 0; i < 3; i++ {
 		out, err := exec.Command(quiet).CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
@@ -84,6 +87,15 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 			t.Fatalf("procs handed on from foreign calls, run %d: %v\n%s", i+1, err, out)
 		}
 	}
+	// Deadlines that fire on the timer's thread as the task drops the
+	// contexts they belong to. Before the timer's scope was shared, the
+	// two threads moved its count as a plain integer (#608 step 4b).
+	for i := 0; i < 3; i++ {
+		out, err := exec.Command(deadline).CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "done true") {
+			t.Fatalf("deadlines fired beside their contexts' drops, run %d: %v\n%s", i+1, err, out)
+		}
+	}
 	out, err := exec.Command(racy).CombinedOutput()
 	text := string(out)
 	if err == nil || !strings.Contains(text, "WARNING: ThreadSanitizer: data race") || !strings.Contains(text, "bump") {
@@ -91,9 +103,14 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	}
 	// A sync.Mutex is a lock to the sanitizer, so two taken in both
 	// orders are a deadlock it reports, though this run never waits.
-	out, err = exec.Command(order).CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "WARNING: ThreadSanitizer: lock-order-inversion") {
-		t.Fatalf("two Mutexes taken in both orders were not reported: %v\n%s", err, out)
+	// Linux only: the sanitizer of the macOS runner's clang reported no
+	// lock-order inversion of this program, under either backend, where
+	// it reports the race above (platforms run 47426357752).
+	if runtime.GOOS == "linux" {
+		out, err = exec.Command(order).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "WARNING: ThreadSanitizer: lock-order-inversion") {
+			t.Fatalf("two Mutexes taken in both orders were not reported: %v\n%s", err, out)
+		}
 	}
 	// std/sync's own tests: contended locks, waits, a lock that starves.
 	// Before the fiber switches were left out of the instrumentation
@@ -151,6 +168,22 @@ fn main() {
     let mut total = 0
     for _ in 0..tasks { total += <-out or 0 }
     print(f"{relayed} {total}")
+}
+`
+
+const tsanDeadlineProgram = `import "context"
+import "time"
+
+fn main() {
+    let mut fired = 0
+    for i in 0..400 {
+        let parent = context.with_timeout(context.background(), time.microseconds(i % 40))
+        let c = context.with_timeout(parent, time.microseconds((i * 7) % 40))
+        if i % 3 == 0 { time.sleep(time.microseconds(30)) }
+        if c.is_done() { fired += 1 }
+    }
+    time.sleep(time.milliseconds(5))
+    print(f"done {fired > 0}")
 }
 `
 

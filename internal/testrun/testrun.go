@@ -903,8 +903,8 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 		fmt.Fprintf(out, "no tests in %s\n", dir)
 		return &Result{}, nil
 	}
-	if opts.Backend == "llvm" || opts.Cover || opts.Bench {
-		return nil, fmt.Errorf("tests for %s are built by the C backend, without -cover or -bench", opts.Target)
+	if opts.Cover || opts.Bench {
+		return nil, fmt.Errorf("tests for %s are built without -cover or -bench", opts.Target)
 	}
 	wasmtime := os.Getenv("DEOX_WASMTIME")
 	if wasmtime == "" {
@@ -913,7 +913,13 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	if _, err := exec.LookPath(wasmtime); err != nil {
 		return nil, fmt.Errorf("the tests for %s run under wasmtime, and there is none: %v", opts.Target, err)
 	}
-	c, err := cgen.GenerateTests(info)
+	var c, ll string
+	var err error
+	if opts.Backend == "llvm" {
+		c, ll, err = cgen.GenerateLLVMTests(info)
+	} else {
+		c, err = cgen.GenerateTests(info)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -923,7 +929,7 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	}
 	defer os.RemoveAll(tmp)
 	bin := filepath.Join(tmp, "test.wasm")
-	if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: bin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: opts.CFlags}); err != nil {
+	if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: bin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: opts.CFlags}); err != nil {
 		return nil, err
 	}
 	list, err := exec.Command(wasmtime, "run", bin, "--list").Output()
@@ -943,7 +949,7 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	if opts.simulated() || len(info.TestSeeds) > 0 {
 		simBin = filepath.Join(tmp, "test-sim.wasm")
 		cflags := append(append([]string{}, opts.CFlags...), "-DDX_SIM")
-		if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: simBin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: cflags}); err != nil {
+		if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: simBin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: cflags}); err != nil {
 			return nil, err
 		}
 		listed, err := exec.Command(wasmtime, "run", simBin, "--list-seeds").Output()

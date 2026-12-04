@@ -283,7 +283,7 @@ func (l *llGen) dbgMetadata() string {
 	if d.declares {
 		sb.WriteString("declare void @llvm.dbg.declare(metadata, metadata, metadata)\n")
 	}
-	if os := l.g.info.Target.Family(); os != "darwin" && os != "windows" {
+	if os := l.g.info.Target.Family(); os != "darwin" && os != "windows" && !l.g.info.Target.IsWasm() {
 		// As in the C backend's debug builds (debugData): on ELF, a
 		// weak symbol without a type that is the function's source
 		// name. gdb looks a dotted name up among the symbols of the
