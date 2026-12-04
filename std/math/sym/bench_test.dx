@@ -1,0 +1,39 @@
+// What an expression costs to copy while its tree is held through
+// lists, until #608's counted buffers (SPEC §11.7) make a copy a count
+// increment: docs/symbolic.md's step 2 records the numbers.
+
+/// A mid-size expression: the 100 terms (i + 1)/(j + 1) x**i y**j
+/// sin(z) for i and j below 10, 890 nodes.
+fn mid_size() -> Expr {
+    let x = symbol("x")
+    let y = symbol("y")
+    let s = sin(symbol("z"))
+    let mut ts = List[Expr]()
+    for i in 0..10 {
+        for j in 0..10 { ts.push(integer(i + 1) / integer(j + 1) * x.pow(i as u64) * y.pow(j as u64) * s.copy()) }
+    }
+    return make_add(ts[..])
+}
+
+fn nodes(e: Expr) -> size {
+    let mut n: size = 1
+    for p in parts(e) { n += nodes(p) }
+    return n
+}
+
+@test fn mid_size_is_890_nodes() { assert(nodes(mid_size()) == 890, f"{nodes(mid_size())} nodes") }
+
+@bench fn copy_mid_size(n: int) {
+    let e = mid_size()
+    for _ in 0..n { discard e.copy() }
+}
+
+@bench fn add_to_mid_size(n: int) {
+    let e = mid_size()
+    let x = symbol("x")
+    for _ in 0..n { discard e + x }
+}
+
+@bench fn build_mid_size(n: int) {
+    for _ in 0..n { discard mid_size() }
+}
