@@ -22,6 +22,7 @@ printed by repr, which reads back to the same f64.
 """
 
 import math
+import struct
 import sys
 
 import mpmath
@@ -33,7 +34,7 @@ mpmath.mp.dps = 30
 
 # The integrands, as scipy_test.dx's integrand() writes them.
 F = {
-    "poly": lambda x: x ** 4 - 2.0 * x,
+    "poly": lambda x: x * x * x * x - 2.0 * x,
     "exp": lambda x: math.exp(x),
     "osc": lambda x: math.cos(30.0 * x),
     "peak": lambda x: 1.0 / ((x - 0.3) * (x - 0.3) + 1e-4),
@@ -141,9 +142,30 @@ def num(x):
     return repr(float(x))
 
 
+M64 = (1 << 64) - 1
+
+
+def mix(v):
+    # splitmix64's finalizer of an f64's bits.
+    z = (struct.unpack("<Q", struct.pack("<d", v))[0] + 0x9E3779B97F4A7C15) & M64
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & M64
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & M64
+    return z ^ (z >> 31)
+
+
 def quadpack(f, a, b, epsabs, epsrel, limit):
     # As scipy.integrate.quad: b < a flips, finite to _qagse, the rest
-    # to _qagie with its bound and inf.
+    # to _qagie with its bound and inf. Also the sum, mod 2^64, of
+    # mix() of every value f returned: scipy_test.dx sums its own, and
+    # where the two differ the platform's libm has given other bits.
+    seen = [0]
+    g0 = f
+
+    def f(x):
+        y = g0(x)
+        seen[0] = (seen[0] + mix(y)) & M64
+        return y
+
     flip = b < a
     a, b = min(a, b), max(a, b)
     if a != -math.inf and b != math.inf:
@@ -159,7 +181,9 @@ def quadpack(f, a, b, epsabs, epsrel, limit):
     value, err, info, ier = r
     if flip:
         value = -value
-    return value, err, info["neval"], info["last"], ier
+    # As a signed 64-bit integer, which the test reads with parse_int.
+    h = seen[0] - (1 << 64) if seen[0] >= 1 << 63 else seen[0]
+    return value, err, info["neval"], info["last"], ier, h
 
 
 def exact_rule(n):
@@ -185,9 +209,9 @@ def exact_rule(n):
 def main():
     print(f"# scipy {scipy.__version__} numpy {np.__version__} mpmath {mpmath.__version__}, by quad.py")
     for name, fn, a, b, (epsabs, epsrel), limit in CASES:
-        v, e, neval, last, ier = quadpack(F[fn], a, b, epsabs, epsrel, limit)
+        v, e, neval, last, ier, h = quadpack(F[fn], a, b, epsabs, epsrel, limit)
         print(f"case {name} {fn} {num(a)} {num(b)} {num(epsabs)} {num(epsrel)} {limit}")
-        print(f"scipy {num(v)} {num(e)} {neval} {last} {ier}")
+        print(f"scipy {num(v)} {num(e)} {neval} {last} {ier} {h}")
         if fn in EXACT and ier == 0:
             x = EXACT[fn](a, b)
             if b < a:
@@ -199,12 +223,12 @@ def main():
         for p in ps:
             for eps in (1.49e-8, 1e-10, 1e-13):
                 for limit in (50, 200):
-                    v, e, neval, last, ier = quadpack(family(name, p), a, b, eps, eps, limit)
-                    print(f"sweep {name} {num(p)} {num(a)} {num(b)} {num(eps)} {limit} {num(v)} {num(e)} {neval} {last} {ier}")
+                    v, e, neval, last, ier, h = quadpack(family(name, p), a, b, eps, eps, limit)
+                    print(f"sweep {name} {num(p)} {num(a)} {num(b)} {num(eps)} {limit} {num(v)} {num(e)} {neval} {last} {ier} {h}")
     for name, p, eps, limit in EXTRA:
         a, b = IV.get(name, (0.0, 1.0))
-        v, e, neval, last, ier = quadpack(family(name, p), a, b, eps, eps, limit)
-        print(f"sweep {name} {num(p)} {num(a)} {num(b)} {num(eps)} {limit} {num(v)} {num(e)} {neval} {last} {ier}")
+        v, e, neval, last, ier, h = quadpack(family(name, p), a, b, eps, eps, limit)
+        print(f"sweep {name} {num(p)} {num(a)} {num(b)} {num(eps)} {limit} {num(v)} {num(e)} {neval} {last} {ier} {h}")
     for n in list(range(1, 21)) + [32, 50, 64, 100]:
         x, w = exact_rule(n)
         print(f"rule {n}")

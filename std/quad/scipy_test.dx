@@ -2,8 +2,16 @@
 // testdata/scipy/quad.py wrote into quad.txt, each with QUADPACK's
 // value, error estimate, evaluations, pieces and ier, as SciPy's
 // _qagse and _qagie return them, and mpmath's exact value. quad is
-// QUADPACK line for line, so the counts and the ier are SciPy's
-// exactly and the numbers to rounding. The rules' nodes and weights
+// QUADPACK line for line, so where the integrand gives the bits it gave
+// SciPy, the counts and the ier are SciPy's exactly and the numbers
+// SciPy's to rounding. A libm other than the one the script ran on,
+// bionic's, rounds cos or pow apart in the last bit, and QUADPACK's
+// error estimate, a difference of two sums raised to the power 1.5,
+// and the extrapolation's, a difference of its last results, turn that
+// into the second digit, and at tight tolerances into another count.
+// So each integral's values are hashed as the script hashed SciPy's:
+// where the hashes agree the comparison is exact, and where they do not
+// it holds the outcome and the value to what rounding cannot move. The rules' nodes and weights
 // are mpmath's, within a few ulps, and fixed_quad's sums SciPy's within
 // what its own weights' error allows.
 import "math"
@@ -51,6 +59,13 @@ fn num(s: string) -> f64 {
     return strings.parse_float(s) or panic(f"quad.txt: not a number: {s}")
 }
 
+fn hash_of(s: string) -> u64 {
+    // quad.py writes the u64 as its signed two's complement.
+    let i = strings.parse_int(s) or panic(f"quad.txt: not a hash: {s}")
+    if i >= 0 { return i as u64 }
+    return ((i + int.max + 1) as u64) + (1 as u64 << 63)
+}
+
 fn count(s: string) -> size {
     return (strings.parse_int(s) or panic(f"quad.txt: not a count: {s}")) as size
 }
@@ -58,6 +73,54 @@ fn count(s: string) -> size {
 // Within rel of the larger, or abs.
 fn near(got: f64, want: f64, rel: f64, abs: f64) -> bool {
     return math.abs(got - want) <= math.fmax(abs, rel * math.fmax(math.abs(got), math.abs(want)))
+}
+
+// splitmix64's finalizer of an f64's bits, as quad.py's mix.
+fn mix(v: f64) -> u64 {
+    let mut z = u64.wrapping_add(f64.to_bits(v), 0x9E3779B97F4A7C15)
+    z = u64.wrapping_mul(z ^ (z >> 30), 0xBF58476D1CE4E5B9)
+    z = u64.wrapping_mul(z ^ (z >> 27), 0x94D049BB133111EB)
+    return z ^ (z >> 31)
+}
+
+// quad of f, and the sum mod 2^64 of mix() of every value f gave.
+fn hashed(f: fn(f64) -> f64, a: f64, b: f64, opts: Options) -> ((f64, f64, int, size, size), u64) {
+    let mut h: u64 = 0
+    let r = quad(fn(x: f64) -> f64 {
+        let y = f(x)
+        h = u64.wrapping_add(h, mix(y))
+        return y
+    }, a, b, opts)
+    return (outcome(r), h)
+}
+
+// Whether rounding alone can turn QUADPACK's outcome a into b: success
+// into roundoff or the extrapolation's failure, and among roundoff,
+// the extrapolation's failure and divergence, each of which compares
+// errors at the edge of what f64 resolves.
+fn rounding(a: int, b: int) -> bool {
+    let near0 = fn(i: int) => i == 0 || i == 2 || i == 4
+    let failing = fn(i: int) => i == 2 || i == 4 || i == 5
+    return (near0(a) && near0(b)) || (failing(a) && failing(b))
+}
+
+// got against SciPy's: exactly where the integrand's values were
+// SciPy's bit for bit (same), and otherwise the outcome, or two that
+// rounding decides, and both values within their estimates.
+fn against(what: string, got: (f64, f64, int, size, size), same: bool, v: f64, e: f64, evals: size, pieces: size, ier: int) {
+    if same {
+        assert(got.2 == ier, f"{what}: ier {got.2}, and SciPy's {ier}")
+        assert(near(got.0, v, 1e-13, 1e-15), f"{what}: {got.0}, and SciPy's {v}")
+        assert(near(got.1, e, 1e-9, 1e-300), f"{what}: an error of {got.1}, and SciPy's {e}")
+        if ier == 0 {
+            assert(got.3 == evals && got.4 == pieces, f"{what}: {got.3} evaluations in {got.4} pieces, and SciPy's {evals} in {pieces}")
+        }
+        return
+    }
+    assert(got.2 == ier || rounding(got.2, ier), f"{what}: ier {got.2}, and SciPy's {ier}, with this platform's libm")
+    if got.2 == 0 && ier == 0 {
+        assert(math.abs(got.0 - v) <= 2.0 * math.fmax(got.1, e) + 1e-13 * math.abs(v), f"{what}: {got.0} ± {got.1}, and SciPy's {v} ± {e}, with this platform's libm")
+    }
 }
 
 // The estimate and QUADPACK's ier of a result, 0 for Ok.
@@ -82,6 +145,7 @@ fn outcome(r: Result[Quad, Error]) -> (f64, f64, int, size, size) {
     let mut b = 0.0
     let mut opts = options()
     let mut got = (0.0, 0.0, 0, 0 as size, 0 as size)
+    let mut hash: u64 = 0
     for line in strings.lines(quad_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
@@ -91,18 +155,12 @@ fn outcome(r: Result[Quad, Error]) -> (f64, f64, int, size, size) {
             a = num(w[3])
             b = num(w[4])
             opts = options().with_tol(num(w[5]), num(w[6])).with_limit(count(w[7]))
-            got = outcome(quad(integrand(fname), a, b, opts))
+            let hg = hashed(integrand(fname), a, b, opts)
+            got = hg.0
+            hash = hg.1
         } else if w[0] == "scipy" {
-            let v = num(w[1])
-            let e = num(w[2])
             let ier = (strings.parse_int(w[5]) or panic("ier")) as int
-            assert(got.2 == ier, f"{name}: ier {got.2}, and SciPy's {ier}")
-            assert(near(got.0, v, 1e-13, 1e-15), f"{name}: {got.0}, and SciPy's {v}")
-            assert(near(got.1, e, 1e-9, 1e-300), f"{name}: an error of {got.1}, and SciPy's {e}")
-            if ier == 0 {
-                assert(got.3 == count(w[3]), f"{name}: {got.3} evaluations, and SciPy's {w[3]}")
-                assert(got.4 == count(w[4]), f"{name}: {got.4} pieces, and SciPy's {w[4]}")
-            }
+            against(name, got, hash == hash_of(w[6]), num(w[1]), num(w[2]), count(w[3]), count(w[4]), ier)
             iers.push(ier)
             cases += 1
         } else if w[0] == "exact" {
@@ -127,14 +185,9 @@ fn outcome(r: Result[Quad, Error]) -> (f64, f64, int, size, size) {
         let what = f"{w[1]} {w[2]} at {w[5]}, {w[6]} pieces"
         let eps = num(w[5])
         let opts = options().with_tol(eps, eps).with_limit(count(w[6]))
-        let got = outcome(quad(family(w[1], num(w[2])), num(w[3]), num(w[4]), opts))
+        let hg = hashed(family(w[1], num(w[2])), num(w[3]), num(w[4]), opts)
         let ier = (strings.parse_int(w[11]) or panic("ier")) as int
-        assert(got.2 == ier, f"{what}: ier {got.2}, and SciPy's {ier}")
-        assert(near(got.0, num(w[7]), 1e-13, 1e-15), f"{what}: {got.0}, and SciPy's {w[7]}")
-        assert(near(got.1, num(w[8]), 1e-9, 1e-300), f"{what}: an error of {got.1}, and SciPy's {w[8]}")
-        if ier == 0 {
-            assert(got.3 == count(w[9]) && got.4 == count(w[10]), f"{what}: {got.3} evaluations in {got.4} pieces, and SciPy's {w[9]} in {w[10]}")
-        }
+        against(what, hg.0, hg.1 == hash_of(w[12]), num(w[7]), num(w[8]), count(w[9]), count(w[10]), ier)
         n += 1
     }
     assert(n == 194, f"{n} integrals in the sweep")

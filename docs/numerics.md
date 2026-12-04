@@ -1338,7 +1338,17 @@ a shape mismatch is in std/tensor.
     and the pieces are SciPy's exactly, the value within `1e-13` of
     SciPy's and the error estimate within `1e-9`, and where mpmath
     gives the integral, the value is within the estimate of it, or of
-    rounding. A
+    rounding. That holds where the integrand's values are SciPy's bit
+    for bit, which the test checks by a hash of all of them that the
+    script also writes. On another libm, as Android's, `cos` or `pow`
+    rounds apart in the last bit, and QUADPACK's error estimate, a
+    difference of two sums to the power 1.5, and the extrapolation's,
+    a difference of its last results, carry that into their second
+    digit, and at tight tolerances into another count. There, the test
+    holds the outcome, or two that rounding alone decides, and the two
+    values within their estimates of each other; it passes so under
+    five perturbations of every value by an ulp, where the exact
+    comparison does not. A
     wider sweep of 2,976, not checked in, agreed as fully. Changing
     the estimate's exponent of 1.5, the first `small` of 0.375, the
     count of failed extrapolations before ier 5, the test for
