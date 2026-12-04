@@ -2749,12 +2749,13 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		return c.typeOf(a.T, c.fn.scope)
 	case *ast.BasicLit:
 		if a.Kind == token.INT {
-			v, ok := intConst(a.Lit)
+			v, ok := bigConst(a.Lit)
 			if !ok {
 				c.errorf(a.Pos(), "%s", notConstArg(a.Lit))
+				v = new(big.Int)
 			}
 			c.info.Types[a] = types.Typ[types.Size] // for hover
-			return &types.ConstValue{Val: v}
+			return types.NewConst(v)
 		}
 		c.errorf(a.Pos(), "a type argument must be a type or an integer constant")
 		return types.Typ[types.Invalid]

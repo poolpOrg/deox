@@ -6,6 +6,7 @@ package types
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -872,7 +873,7 @@ func Identical(a, b Type) bool {
 	case *ConstValue:
 		// The 4 of Simd[f32, 4], written in two places, is one constant.
 		y, ok := b.(*ConstValue)
-		return ok && x.Val == y.Val
+		return ok && x.Same(y)
 	case *UnitArg:
 		y, ok := b.(*UnitArg)
 		return ok && x.Vec.Equal(y.Vec)
@@ -1019,10 +1020,46 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	return t
 }
 
-// ConstValue is the binding of a constant type parameter (`N: size`).
-type ConstValue struct{ Val int64 }
+// ConstValue is the binding of a constant type parameter (`N: size`,
+// `M: u64`). A value that fits an int64 is Val, and Big is nil; one
+// that does not, past 2^63 - 1 for a u64 or an i128 or u128, is Big,
+// and Val is 0. Lengths and lanes, which are small, read Val; a value
+// reads Int.
+type ConstValue struct {
+	Val int64
+	Big *big.Int
+}
 
-func (c *ConstValue) String() string { return fmt.Sprint(c.Val) }
+// NewConst is the ConstValue of n, Val when n fits an int64.
+func NewConst(n *big.Int) *ConstValue {
+	if n.IsInt64() {
+		return &ConstValue{Val: n.Int64()}
+	}
+	return &ConstValue{Big: new(big.Int).Set(n)}
+}
+
+// Int is the value, whatever its width.
+func (c *ConstValue) Int() *big.Int {
+	if c.Big != nil {
+		return new(big.Int).Set(c.Big)
+	}
+	return big.NewInt(c.Val)
+}
+
+// Same reports whether c and o are one constant.
+func (c *ConstValue) Same(o *ConstValue) bool {
+	if c.Big == nil && o.Big == nil {
+		return c.Val == o.Val
+	}
+	return c.Int().Cmp(o.Int()) == 0
+}
+
+func (c *ConstValue) String() string {
+	if c.Big != nil {
+		return c.Big.String()
+	}
+	return fmt.Sprint(c.Val)
+}
 
 // AssocOf returns the concrete associated type named name of a type that
 // satisfies an interface declaring it, found by looking at the type's
@@ -1162,7 +1199,7 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 		return a.Vec.Equal(p.Vec)
 	case *ConstValue:
 		a, ok := actual.(*ConstValue)
-		return ok && a.Val == p.Val
+		return ok && a.Same(p)
 	case *Named:
 		a, ok := actual.(*Named)
 		if !ok || a.Origin() != p.Origin() || len(a.Args) != len(p.Args) {

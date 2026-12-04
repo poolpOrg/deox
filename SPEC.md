@@ -845,7 +845,10 @@ buffers, and small-vector types; well short of type-level programming.
 Inside the function the parameter is a value too: where an expression
 is wanted, `N` is the constant it stands for, of the type it was
 declared with, so `for i in 0..N`, `N / 2` and `f(N)` are written as
-with any `int`. It is passed on like any parameter, by name in
+with any `int`. A constant argument is any value of the parameter's
+type and no other: `Mod[M: u64]` takes 2^64 − 59, in decimal or in hex,
+and `Small[N: u8]` refuses 256. It is passed on like any parameter, by
+name in
 
 `zeroed[N]()` or by an array of that length. It is no place, and an
 array length is still a literal or a parameter, not an expression:
