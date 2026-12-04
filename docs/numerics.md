@@ -1361,7 +1361,17 @@ a shape mismatch is in std/tensor.
     evaluations run out; Newton on four of them. The outcome, the
     iterations and the evaluations are SciPy's exactly, as above, and
     the points within `1e-15` of SciPy's, relative, BFGS's with the
-    gradient within `1e-10` and Newton's within `1e-12`. Changing
+    gradient within `1e-10` and Newton's within `1e-12`. That holds
+    where the functions give the bits they gave SciPy, which the test
+    checks by a hash of their values that the script also writes: all
+    of them for Brent, Nelder–Mead and the hybrid method, and those at
+    x0 for Newton, whose later iterates LAPACK rounds apart. On another
+    libm, as Android's, `cos`, `exp` or `pow` rounds apart in the last
+    bit and the paths part from SciPy's; there the test holds the
+    outcome and the point or the minimum to the method's tolerance,
+    and passes so under five perturbations of every value by an ulp.
+    BFGS's functions call no libm function and are held everywhere.
+    Changing
     Brent's test for a short step or its tolerance, the golden section
     or the bounded tolerance, Nelder–Mead's step for a zero component,
     `wolfe1`'s first step, `dcsrch`'s extrapolation bound, the BFGS

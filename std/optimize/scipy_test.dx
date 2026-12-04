@@ -6,6 +6,16 @@
 // differences is held to SciPy's minimum and outcome, as NumPy's BLAS
 // rounds its matrix products differently and differences magnify that.
 // Newton's method is held to the script's NumPy Newton, step for step.
+//
+// All of that where the functions give the bits they gave SciPy, which
+// a hash of the values they return checks, as optimize.py hashed
+// SciPy's: all of them for Brent, Nelder–Mead and the hybrid method,
+// and those at x0 for Newton, whose later iterates LAPACK's LU rounds
+// apart. On another libm, as Android's, cos, exp or pow rounds apart in
+// the last bit, and the methods' paths part from SciPy's; there the
+// test holds the outcome and the point or the minimum to the method's
+// tolerance. BFGS's functions call no libm function, so its checks
+// hold everywhere.
 import "math"
 import "strings"
 
@@ -196,6 +206,61 @@ fn close(what: string, got: []f64, want: []f64, rel: f64) {
     }
 }
 
+// splitmix64's finalizer of an f64's bits, as optimize.py's mix.
+fn mix(v: f64) -> u64 {
+    let mut z = u64.wrapping_add(f64.to_bits(v), 0x9E3779B97F4A7C15)
+    z = u64.wrapping_mul(z ^ (z >> 30), 0xBF58476D1CE4E5B9)
+    z = u64.wrapping_mul(z ^ (z >> 27), 0x94D049BB133111EB)
+    return z ^ (z >> 31)
+}
+
+fn mix_all(h: u64, xs: []f64) -> u64 {
+    let mut s = h
+    for v in xs { s = u64.wrapping_add(s, mix(v)) }
+    return s
+}
+
+// The line's last word, the hash optimize.py wrote, a u64 as its
+// signed two's complement.
+fn hash_of(w: List[string]) -> u64 {
+    let s = w[w.len() - 1]
+    let i = strings.parse_int(s) or panic(f"optimize.txt: not a hash: {s}")
+    if i >= 0 { return i as u64 }
+    return ((i + int.max + 1) as u64) + (1 as u64 << 63)
+}
+
+fn kind_of_scalar(r: Result[Scalar, Error]) -> string {
+    match r {
+        Ok(_)  => return "ok"
+        Err(e) => return kind(e)
+    }
+}
+
+fn kind_of_min(r: Result[Minimum, Error]) -> string {
+    match r {
+        Ok(_)  => return "ok"
+        Err(e) => return kind(e)
+    }
+}
+
+fn kind_of_root(r: Result[Root, Error]) -> string {
+    match r {
+        Ok(_)  => return "ok"
+        Err(e) => return kind(e)
+    }
+}
+
+// Where this platform's libm gave other bits: the outcome, and the
+// point within tol, absolute, of SciPy's.
+fn loosely(what: string, got: string, want: string, x: []f64, xs: []f64, tol: f64) {
+    assert(got == want, f"{what}: {got}, and SciPy's {want}, with this platform's libm")
+    if got == "ok" {
+        for i in 0..xs.len() {
+            assert(math.abs(x[i] - xs[i]) <= tol, f"{what}: x[{i}] is {x[i]}, and SciPy's {xs[i]}, with this platform's libm")
+        }
+    }
+}
+
 // An error's kind as optimize.txt writes SciPy's outcome.
 fn kind(e: Error) -> string {
     match e {
@@ -226,7 +291,20 @@ fn last_x(e: Error) -> List[f64] {
         seen.insert(tag.copy(), n0 + 1)
         if w[0] == "brentq" {
             let o = root_scalar_options().with_tol(num(w[4]), 4.0 * f64.epsilon).with_max_iter(count(w[5]))
-            match root_scalar(scalar(w[1]), num(w[2]), num(w[3]), o) {
+            let sf = scalar(w[1])
+            let mut h: u64 = 0
+            let res = root_scalar(fn(x: f64) -> f64 {
+                let y = sf(x)
+                h = u64.wrapping_add(h, mix(y))
+                return y
+            }, num(w[2]), num(w[3]), o)
+            if h != hash_of(w) {
+                let x = match res { Ok(v) => v.x, Err(_) => 0.0 }
+                // Brent's bracket ends within 2 (xtol + rtol |x|).
+                loosely(what, kind_of_scalar(res), w[6], [x][..], [num(w[7])][..], 4.0 * (num(w[4]) + 4.0 * f64.epsilon * math.abs(num(w[7]))))
+                continue
+            }
+            match res {
                 Ok(r)  => {
                     assert(w[6] == "ok", f"{what}: a root, and SciPy's {w[6]}")
                     assert(r.iterations == count(w[9]) && r.f_evals == count(w[10]), f"{what}: {r.iterations} iterations, {r.f_evals} calls, and SciPy's {w[9]}, {w[10]}")
@@ -247,7 +325,19 @@ fn last_x(e: Error) -> List[f64] {
             }
         } else if w[0] == "bounded" {
             let o = minimize_scalar_options().with_xatol(num(w[4])).with_max_evals(count(w[5]))
-            match minimize_scalar(scalar(w[1]), num(w[2]), num(w[3]), o) {
+            let sf = scalar(w[1])
+            let mut h: u64 = 0
+            let res = minimize_scalar(fn(x: f64) -> f64 {
+                let y = sf(x)
+                h = u64.wrapping_add(h, mix(y))
+                return y
+            }, num(w[2]), num(w[3]), o)
+            if h != hash_of(w) {
+                let x = match res { Ok(v) => v.x, Err(_) => 0.0 }
+                loosely(what, kind_of_scalar(res), w[6], [x][..], [num(w[7])][..], 10.0 * (num(w[4]) + 1.5e-8 * math.abs(num(w[7]))))
+                continue
+            }
+            match res {
                 Ok(m)  => {
                     assert(w[6] == "ok", f"{what}: a minimum, and SciPy's {w[6]}")
                     assert(m.f_evals == count(w[9]), f"{what}: {m.f_evals} evaluations, and SciPy's {w[9]}")
@@ -265,7 +355,20 @@ fn last_x(e: Error) -> List[f64] {
             if w[3] == "1" { o = o.with_adaptive() }
             let k = 5 + n
             let xs = nums(w, k + 4, n)
-            match minimize(multi(w[1]).0, x0[..], o) {
+            let mf = multi(w[1]).0
+            let mut h: u64 = 0
+            let res = minimize(fn(x: []f64) -> f64 {
+                let y = mf(x)
+                h = u64.wrapping_add(h, mix(y))
+                return y
+            }, x0[..], o)
+            if h != hash_of(w) {
+                // The simplex stops within fatol of SciPy's minimum.
+                let fm = match res { Ok(v) => v.f, Err(_) => 0.0 }
+                loosely(what, kind_of_min(res), w[k], [fm][..], [num(w[k + 1])][..], 1e-3)
+                continue
+            }
+            match res {
                 Ok(m)  => {
                     assert(w[k] == "ok", f"{what}: a minimum, and SciPy's {w[k]}")
                     assert(m.iterations == count(w[k + 2]) && m.f_evals == count(w[k + 3]), f"{what}: {m.iterations} iterations, {m.f_evals} evaluations, and SciPy's {w[k + 2]}, {w[k + 3]}")
@@ -288,9 +391,10 @@ fn last_x(e: Error) -> List[f64] {
             let x0 = nums(w, 4, n)
             let k = 4 + n
             let xs = nums(w, k + 5, n)
-            let fg = multi(w[1])
+            let objf = multi(w[1]).0
+            let objg = multi(w[1]).1
             let grad = w[3] == "1"
-            let r = if grad { minimize_grad(fg.0, fg.1, x0[..]) } else { minimize(fg.0, x0[..], bfgs()) }
+            let r = if grad { minimize_grad(objf, objg, x0[..]) } else { minimize(objf, x0[..], bfgs()) }
             match r {
                 Ok(m)  => {
                     assert(w[k] == "ok", f"{what}: a minimum, and SciPy's {w[k]}")
@@ -321,10 +425,32 @@ fn last_x(e: Error) -> List[f64] {
             let x0 = nums(w, 5, n)
             let k = 5 + n
             let xs = nums(w, k + 3, n)
-            let fj = system(w[1])
+            let sysf = system(w[1]).0
+            let sysj = system(w[1]).1
             let o = hybr().with_max_evals(count(w[4]))
-            let r = if w[3] == "1" { root_jac(fj.0, fj.1, x0[..], o) } else { root(fj.0, x0[..], o) }
+            let mut hf: u64 = 0
+            let mut hj: u64 = 0
+            let r = if w[3] == "1" {
+                root_jac(fn(x: []f64, out: mut []f64) {
+                    sysf(x, &out)
+                    hf = mix_all(hf, out)
+                }, fn(x: []f64, j: mut []f64) {
+                    sysj(x, &j)
+                    hj = mix_all(hj, j)
+                }, x0[..], o)
+            } else {
+                root(fn(x: []f64, out: mut []f64) {
+                    sysf(x, &out)
+                    hf = mix_all(hf, out)
+                }, x0[..], o)
+            }
             let status = count(w[k])
+            if u64.wrapping_add(hf, hj) != hash_of(w) {
+                let want = if status == 1 { "ok" } else if status == 2 { "notconv" } else { "noprogress" }
+                let xr = match r { Ok(v) => v.x.copy(), Err(_) => List[f64].filled(n, 0.0) }
+                loosely(what, kind_of_root(r), want, xr[..], xs[..], 1e-6)
+                continue
+            }
             match r {
                 Ok(s)  => {
                     assert(status == 1, f"{what}: a root, and SciPy's status {status}")
@@ -349,8 +475,36 @@ fn last_x(e: Error) -> List[f64] {
             let x0 = nums(w, 4, n)
             let k = 4 + n
             let xs = nums(w, k + 4, n)
-            let fj = system(w[1])
-            let r = if w[3] == "1" { root_jac(fj.0, fj.1, x0[..], newton()) } else { root(fj.0, x0[..], newton()) }
+            let sysf = system(w[1]).0
+            let sysj = system(w[1]).1
+            let mut hf: u64 = 0
+            let mut hj: u64 = 0
+            let mut nf: size = 0
+            let mut nj: size = 0
+            // At x0 only: f, and the Jacobian or its n differences.
+            let upto = if w[3] == "1" { 1 as size } else { n + 1 }
+            let r = if w[3] == "1" {
+                root_jac(fn(x: []f64, out: mut []f64) {
+                    sysf(x, &out)
+                    nf += 1
+                    if nf <= upto { hf = mix_all(hf, out) }
+                }, fn(x: []f64, j: mut []f64) {
+                    sysj(x, &j)
+                    nj += 1
+                    if nj <= 1 { hj = mix_all(hj, j) }
+                }, x0[..], newton())
+            } else {
+                root(fn(x: []f64, out: mut []f64) {
+                    sysf(x, &out)
+                    nf += 1
+                    if nf <= upto { hf = mix_all(hf, out) }
+                }, x0[..], newton())
+            }
+            if u64.wrapping_add(hf, hj) != hash_of(w) {
+                let xr = match r { Ok(v) => v.x.copy(), Err(_) => List[f64].filled(n, 0.0) }
+                loosely(what, kind_of_root(r), w[k], xr[..], xs[..], 1e-10)
+                continue
+            }
             match r {
                 Ok(s)  => {
                     assert(w[k] == "ok", f"{what}: a root, and the script's {w[k]}")

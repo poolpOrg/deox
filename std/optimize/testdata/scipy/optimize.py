@@ -21,10 +21,21 @@ status), the point, f there and SciPy's counts:
 - newton: Newton's method of std/optimize, which SciPy has not, in
   NumPy below: iterations, evaluations of f and of the Jacobian, x.
 
+Each line but BFGS's ends with a hash of the values the functions
+returned: the sum mod 2^64, as a signed integer, of splitmix64 of their
+bits, a Jacobian's entries row by row. For Brent, Nelder-Mead and the
+hybrid method it is every value, the two calls and the one of the
+Jacobian that SciPy's wrapper makes before MINPACK left out; for Newton
+only those at x0, f and the Jacobian, as NumPy's LU rounds the later
+iterates apart from std/linalg's. scipy_test.dx hashes its own: where
+the two agree, the platform's libm gave these bits and the counts must
+be exact. BFGS's functions call no libm function.
+
 Floats are printed by repr, which reads back to the same f64.
 """
 
 import math
+import struct
 import sys
 
 import numpy as np
@@ -174,6 +185,39 @@ SYSTEMS = {"rosen": (sys_rosen, sys_rosen_j), "powell": (sys_powell, None),
            "trig": (sys_trig, None)}
 
 
+M64 = (1 << 64) - 1
+H = [0]
+
+
+def mix(v):
+    z = (struct.unpack("<Q", struct.pack("<d", float(v)))[0] + 0x9E3779B97F4A7C15) & M64
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & M64
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & M64
+    return z ^ (z >> 31)
+
+
+def hashing(f, skip=0, upto=None):
+    # f, adding mix() of each value it returns to H, after the first
+    # skip calls and up to call upto.
+    calls = [0]
+
+    def g(*a):
+        y = f(*a)
+        calls[0] += 1
+        if calls[0] > skip and (upto is None or calls[0] <= upto):
+            for v in np.ravel(np.asarray(y, dtype=float)):
+                H[0] = (H[0] + mix(v)) & M64
+        return y
+
+    return g
+
+
+def take_hash():
+    h = H[0]
+    H[0] = 0
+    return h - (1 << 64) if h >= 1 << 63 else h
+
+
 def num(x):
     return repr(float(x))
 
@@ -184,28 +228,32 @@ def nums(xs):
 
 def do_brentq(name, a, b, xtol, maxiter):
     f = SCALAR[name]
+    take_hash()
     try:
-        x, r = brentq(f, a, b, xtol=xtol, maxiter=maxiter, full_output=True, disp=False)
+        x, r = brentq(hashing(f), a, b, xtol=xtol, maxiter=maxiter, full_output=True, disp=False)
     except ValueError:
-        print(f"brentq {name} {num(a)} {num(b)} {num(xtol)} {maxiter} nobracket 0 0 0 0")
+        print(f"brentq {name} {num(a)} {num(b)} {num(xtol)} {maxiter} nobracket 0 0 0 0 {take_hash()}")
         return
+    h = take_hash()
     status = "ok" if r.converged else "notconv"
-    print(f"brentq {name} {num(a)} {num(b)} {num(xtol)} {maxiter} {status} {num(x)} {num(f(x))} {r.iterations} {r.function_calls}")
+    print(f"brentq {name} {num(a)} {num(b)} {num(xtol)} {maxiter} {status} {num(x)} {num(f(x))} {r.iterations} {r.function_calls} {h}")
 
 
 def do_bounded(name, a, b, xatol, maxfun):
-    m = minimize_scalar(SCALAR[name], bounds=(a, b), method="bounded", options={"xatol": xatol, "maxiter": maxfun})
+    take_hash()
+    m = minimize_scalar(hashing(SCALAR[name]), bounds=(a, b), method="bounded", options={"xatol": xatol, "maxiter": maxfun})
     status = {0: "ok", 1: "notconv"}[m.status]
-    print(f"bounded {name} {num(a)} {num(b)} {num(xatol)} {maxfun} {status} {num(m.x)} {num(m.fun)} {m.nfev}")
+    print(f"bounded {name} {num(a)} {num(b)} {num(xatol)} {maxfun} {status} {num(m.x)} {num(m.fun)} {m.nfev} {take_hash()}")
 
 
 def do_nm(name, x0, adaptive=False, maxfev=0):
     opts = {"adaptive": adaptive}
     if maxfev:
         opts["maxfev"] = maxfev
-    m = minimize(MULTI[name][0], x0, method="Nelder-Mead", options=opts)
+    take_hash()
+    m = minimize(hashing(MULTI[name][0]), x0, method="Nelder-Mead", options=opts)
     status = {0: "ok", 1: "notconv", 2: "notconv"}[m.status]
-    print(f"nm {name} {len(x0)} {int(adaptive)} {maxfev} {nums(x0)} {status} {num(m.fun)} {m.nit} {m.nfev} {nums(m.x)}")
+    print(f"nm {name} {len(x0)} {int(adaptive)} {maxfev} {nums(x0)} {status} {num(m.fun)} {m.nit} {m.nfev} {nums(m.x)} {take_hash()}")
 
 
 def do_bfgs(name, x0, grad):
@@ -218,9 +266,10 @@ def do_bfgs(name, x0, grad):
 def do_hybr(name, x0, jac, maxfev=0):
     f, j = SYSTEMS[name]
     opts = {"maxfev": maxfev} if maxfev else {}
-    s = root(f, x0, jac=j if jac else None, method="hybr", options=opts)
+    take_hash()
+    s = root(hashing(f, 2), x0, jac=hashing(j, 1) if jac else None, method="hybr", options=opts)
     njev = s.get("njev", 0)
-    print(f"hybr {name} {len(x0)} {int(jac)} {maxfev} {nums(x0)} {s.status} {s.nfev} {njev} {nums(s.x)}")
+    print(f"hybr {name} {len(x0)} {int(jac)} {maxfev} {nums(x0)} {s.status} {s.nfev} {njev} {nums(s.x)} {take_hash()}")
 
 
 def enorm(v):
@@ -279,8 +328,10 @@ def newton(f, j, x0, xtol=1.49012e-8, max_iter=100):
 
 def do_newton(name, x0, jac):
     f, j = SYSTEMS[name]
-    status, it, nfev, njev, x = newton(f, j if jac else None, x0)
-    print(f"newton {name} {len(x0)} {int(jac)} {nums(x0)} {status} {it} {nfev} {njev} {nums(x)}")
+    take_hash()
+    upto = 1 if jac else 1 + len(x0)
+    status, it, nfev, njev, x = newton(hashing(f, upto=upto), hashing(j, upto=1) if jac else None, x0)
+    print(f"newton {name} {len(x0)} {int(jac)} {nums(x0)} {status} {it} {nfev} {njev} {nums(x)} {take_hash()}")
 
 
 def main():
