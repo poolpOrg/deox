@@ -3,7 +3,8 @@
 // Newline handling follows Go: a NEWLINE token is emitted at the end of a
 // line when the last token on that line could end a statement (an
 // identifier, a literal, return/break/continue/nil/true/false, a closing
-// bracket, or ?). Every other line break is whitespace.
+// bracket, or ?) and the next line does not begin with a selector's dot,
+// which continues the expression. Every other line break is whitespace.
 package lexer
 
 import (
@@ -115,6 +116,27 @@ func (l *Lexer) needsNewline() bool {
 	return false
 }
 
+// continuesWithDot reports whether the next line that holds code
+// begins with a selector's dot, which continues the expression before
+// the line break: `users\n    .filter(f)` is one expression. Blank
+// lines between are passed over, a comment is not: the formatter keeps
+// a comment beside a statement, not inside one. `..` and `..=` are not
+// a selector and do not continue.
+func (l *Lexer) continuesWithDot() bool {
+	i := l.off
+	for i < len(l.src) {
+		switch c := l.src[i]; {
+		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+			i++
+		case c == '.':
+			return i+1 >= len(l.src) || l.src[i+1] != '.'
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // Next returns the next token. At end of input it returns EOF forever,
 // preceded by a NEWLINE if one is pending.
 func (l *Lexer) Next() token.Token {
@@ -139,7 +161,7 @@ func (l *Lexer) Next() token.Token {
 
 		if c == '\n' {
 			l.advance(1)
-			if l.needsNewline() {
+			if l.needsNewline() && !l.continuesWithDot() {
 				return l.emit(token.NEWLINE, "", pos)
 			}
 			continue
@@ -174,7 +196,7 @@ func (l *Lexer) Next() token.Token {
 				l.advance(1)
 			}
 			l.Comments = append(l.Comments, Comment{Pos: pos, Text: string(l.src[start:l.off]), Block: true})
-			if sawNewline && l.needsNewline() {
+			if sawNewline && l.needsNewline() && !l.continuesWithDot() {
 				return l.emit(token.NEWLINE, "", pos)
 			}
 			continue

@@ -6,7 +6,7 @@ import (
 )
 
 // TestTaskScopes holds a task scope's start (std/task, docs/scopes.md)
-// to what spawn fn() { ... } is held to: the closure captures by move,
+// to what a task's body is held to: the closure captures by move,
 // what it captures must be shareable, and a function value with an
 // environment is refused. What is allowed checks clean; what is refused
 // gives exactly the one error, which says what to write instead.

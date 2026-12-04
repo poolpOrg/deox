@@ -36,13 +36,15 @@ fn main() {
     let ch = chan int(1)
     ch <- larger(3, 4)
     select {
-        case v := <-ch: print(f"{where} {default} {d} {borrow} {v or 0}")
-        default:        print("none")
+        v = <-ch => print(f"{where} {default} {d} {borrow} {v or 0}")
+        _        => print("none")
     }
     select {
-        case v := <-ch:
+        v = <-ch => {
             print(f"{v or 0}")
-        default:
+        }
+        _ => {
             print("empty")
+        }
     }
 }

@@ -1668,13 +1668,35 @@ func exprStrings(xs []ast.Expr) []string {
 // program's own, for the error that finds none.
 func (c *Checker) operatorHint(t types.Type, name, op string) string {
 	n, ok := t.(*types.Named)
-	if !ok || name == "" || !c.sameOwner(n) {
+	if !ok || name == "" {
+		return ""
+	}
+	if !c.sameOwner(n) {
+		if alts := operationsByKind(n, t, name); alts != "" {
+			return fmt.Sprintf("; it has no %s, and names the operation by its kind: %s", name, alts)
+		}
 		return ""
 	}
 	if name == "neg" {
 		return fmt.Sprintf("; a method fn (a: %s) neg() -> %s defines %s on it", t, t, op)
 	}
 	return fmt.Sprintf("; a method fn (a: %s) %s(b: %s) -> %s defines %s on it", t, name, t, t, op)
+}
+
+// operationsByKind lists the public methods of n, of another package,
+// that do what the operator's method would and say how in their name:
+// bigint.Int has no div, and div_trunc, div_floor, div_euclid and
+// div_ceil, each of the operator's shape. "" when it has none.
+func operationsByKind(n *types.Named, t types.Type, name string) string {
+	var alts []string
+	for mn, f := range n.Methods() {
+		sig := n.MethodSig(f)
+		if f.Pub && strings.HasPrefix(mn, name+"_") && sig != nil && len(sig.Params) <= 1 && sig.Result != nil && types.Identical(sig.Result, t) {
+			alts = append(alts, mn)
+		}
+	}
+	slices.Sort(alts)
+	return strings.Join(alts, ", ")
 }
 
 // tagTest reports whether e compares a value with a variant that
@@ -3851,6 +3873,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		c.errorf(e.At, "calling through a C function pointer needs an unsafe block (SPEC §9)")
 	}
 	taskSpawn := isTaskSpawn(callee.fn)
+	groupStart := isGroupStart(callee.fn)
 	// Bind arguments to parameters.
 	params := sig.Params
 	bound := make([]ast.Expr, len(params))
@@ -4024,6 +4047,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
 				c.spawning, c.startingTask = spawning, false
 				c.startScope, c.startInLoop = nil, false
+			} else if isClosure && groupStart {
+				// A group's task outlives the call: its body captures by
+				// move, and what it captures must be shareable, as a
+				// spawned closure's (spawn.go). Like a scope's task, it
+				// owns its captures until it ends and moves none of them
+				// out: its environment drops them.
+				spawning := c.spawning
+				c.spawning, c.startingTask = true, true
+				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+				c.spawning, c.startingTask = spawning, false
 			} else {
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
 				if lit, ok := unparenExpr(bound[i]).(*ast.FuncLit); ok && isTaskLaunch(callee.fn) {

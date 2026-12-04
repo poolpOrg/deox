@@ -22,7 +22,7 @@ import (
 // inlining could reach.
 func (g *Gen) staticFuncs(p *types.Package) map[*types.Func]bool {
 	statics := map[*types.Func]bool{}
-	named := map[*types.Func]bool{} // spawned, or taken as a value
+	named := map[*types.Func]bool{} // taken as a value
 	var leaf bool
 	var walk func(v reflect.Value)
 	walk = func(v reflect.Value) {
@@ -33,13 +33,6 @@ func (g *Gen) staticFuncs(p *types.Package) map[*types.Func]bool {
 			}
 			if v.Kind() == reflect.Ptr && v.Elem().Kind() == reflect.Struct {
 				switch x := v.Interface().(type) {
-				case *ast.SpawnStmt:
-					leaf = false
-					if call, ok := x.Call.(*ast.CallExpr); ok {
-						if ci := g.info.Calls[call]; ci != nil && ci.Fn != nil && ci.Kind != checker.CallValue {
-							named[ci.Fn] = true
-						}
-					}
 				case *ast.FuncLit, *ast.SendStmt, *ast.SelectStmt, *ast.CmdLit:
 					leaf = false
 				case *ast.UnaryExpr:

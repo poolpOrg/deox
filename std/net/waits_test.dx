@@ -1,8 +1,9 @@
 import "strings"
 import "sync"
+import "task"
 import "time"
 
-fn feed(c: own Conn, over: own sync.AtomicInt) {
+fn feed(c: Conn, over: own sync.AtomicInt) {
     while over.load() == 0 {
         c.write("x") or return
         time.sleep(20 * time.microsecond)
@@ -12,8 +13,8 @@ fn feed(c: own Conn, over: own sync.AtomicInt) {
 fn kick_often(kick: own chan (), over: own sync.AtomicInt) {
     while over.load() == 0 {
         select {
-            case kick <- (): { }
-            default:         { }
+            kick <- () => {}
+            _          => {}
         }
         time.sleep(20 * time.microsecond)
     }
@@ -42,13 +43,15 @@ fn read_kicked(c: own Conn, kick: own chan (), over: own sync.AtomicInt, tally: 
     let l = listen("127.0.0.1:0")?
     let over = sync.atomic(0)
     let tally = chan (size, int)(8)
+    let tasks = task.group()
     for _ in 0..8 {
         let far = dial(l.addr())?
-        let near = l.accept()?
+        let mut near = Some(l.accept()?)
         let kick = chan ()(1)
-        spawn feed(far, over.copy())
-        spawn kick_often(kick.copy(), over.copy())
-        spawn read_kicked(near, kick, over.copy(), tally.copy())
+        let (o1, o2, o3, k, t) = (over.copy(), over.copy(), over.copy(), kick.copy(), tally.copy())
+        tasks.start(fn() { feed(far, o1.copy()) })
+        tasks.start(fn() { kick_often(kick.copy(), o2.copy()) })
+        tasks.start(fn() { if let Some(c) = near.take() { read_kicked(c, k.copy(), o3.copy(), t.copy()) } })
     }
     time.sleep(time.second)
     over.store(1)
@@ -76,7 +79,7 @@ fn write_much(c: own ref Conn, done: own chan bool) {
     }
 }
 
-fn drain(c: own Conn, want: size) {
+fn drain(c: Conn, want: size) {
     let mut left = want
     while left > 0 {
         let piece = c.read(65536) or return
@@ -97,34 +100,41 @@ fn drain(c: own Conn, want: size) {
     let near = ref l.accept()?
     let got = chan string(1)
     let done = chan bool(1)
-    spawn read_some(near.copy(), got.copy())
+    let tasks = task.group()
+    let (reader, out) = (near.copy(), got.copy())
+    tasks.start(fn() { read_some(reader.copy(), out.copy()) })
     time.sleep(20 * time.millisecond)
-    spawn write_much(near.copy(), done.copy())
+    let (writer, wrote) = (near.copy(), done.copy())
+    tasks.start(fn() { write_much(writer.copy(), wrote.copy()) })
     time.sleep(100 * time.millisecond)
     select {
-        case <-done: panic("8 MiB went into the buffers of a peer that reads nothing")
-        default:     { }
+        <-done => panic("8 MiB went into the buffers of a peer that reads nothing")
+        _      => {}
     }
     // The far end sends and reads nothing: the reader wakes, the
     // writer waits on.
     far.write("x")?
     select {
-        case s := <-got:
+        s = <-got => {
             assert((s or "?") == "x", "the reader read something else")
-        case <-time.after(5 * time.second):
+        }
+        <-time.after(5 * time.second) => {
             panic("the reader is still parked: the writer's wait replaced its own")
+        }
     }
     select {
-        case <-done: panic("the write ended with the read")
-        default:     { }
+        <-done => panic("the write ended with the read")
+        _      => {}
     }
     // And the writer is woken in its turn once the peer reads.
-    spawn drain(far, 8 << 20)
+    tasks.start(fn() { drain(far, 8 << 20) })
     select {
-        case ok := <-done:
+        ok = <-done => {
             assert(ok or false, "the write failed")
-        case <-time.after(10 * time.second):
+        }
+        <-time.after(10 * time.second) => {
             panic("the writer is still parked")
+        }
     }
     return Ok
 }
@@ -142,16 +152,22 @@ fn accept_one(l: own ref Listener, got: own chan bool) {
 @test fn four_tasks_accept_on_one_listener() -> Result[(), Error] {
     let l = ref listen("127.0.0.1:0")?
     let got = chan bool(4)
-    for _ in 0..4 { spawn accept_one(l.copy(), got.copy()) }
+    let tasks = task.group()
+    for _ in 0..4 {
+        let (lc, gc) = (l.copy(), got.copy())
+        tasks.start(fn() { accept_one(lc.copy(), gc.copy()) })
+    }
     time.sleep(20 * time.millisecond)
     let mut peers = List[Conn]()
     for i in 0..4 {
         peers.push(dial(l.addr())?)
         select {
-            case ok := <-got:
+            ok = <-got => {
                 assert(ok or false, "an accept failed")
-            case <-time.after(5 * time.second):
+            }
+            <-time.after(5 * time.second) => {
                 panic(f"connection {i} was not accepted: a task waiting on the listener was not woken")
+            }
         }
     }
     return Ok
@@ -160,7 +176,7 @@ fn accept_one(l: own ref Listener, got: own chan bool) {
 // Takes a connection, leaves what it is sent unread and drops it after
 // a while: a close over unread bytes, which the system answers with a
 // reset.
-fn drop_unread(l: own Listener, after: time.Duration) {
+fn drop_unread(l: Listener, after: time.Duration) {
     let c = l.accept() or return
     time.sleep(after)
     discard c
@@ -175,7 +191,8 @@ fn drop_unread(l: own Listener, after: time.Duration) {
     for _ in 0..5 {
         let l = listen("127.0.0.1:0")?
         let addr = l.addr()
-        spawn drop_unread(l, 30 * time.millisecond)
+        let g = task.group()
+        g.start(fn() { drop_unread(l, 30 * time.millisecond) })
         let c = dial(addr)?
         c.write("left unread")?
         match c.read(16) {

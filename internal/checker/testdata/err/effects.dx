@@ -7,7 +7,7 @@ import "time"
 import "strings"
 
 fn leaf(ch: chan int) -> int {
-    return <-ch or 0                                // ERROR "top is @noblock, but it calls middle (line 19), which calls leaf (line 14), which receives from a channel, and a receive may park the task; receive in a select with a default arm, or remove @noblock"
+    return <-ch or 0  // ERROR "top is @noblock, but it calls middle (line 19), which calls leaf (line 14), which receives from a channel, and a receive may park the task; receive in a select with a `_` arm, or remove @noblock"
 }
 
 fn middle(ch: chan int) -> int {
@@ -40,7 +40,7 @@ fn ping(ch: chan int, n: int) {
 
 @noblock
 fn pong(ch: chan int, n: int) {
-    ch <- n                                         // ERROR "ping is @noblock, but it calls pong (line 38), which sends on a channel, and a send may park the task; send in a select with a default arm, or remove @noblock" // ERROR "pong is @noblock, but it sends on a channel"
+    ch <- n  // ERROR "ping is @noblock, but it calls pong (line 38), which sends on a channel, and a send may park the task; send in a select with a `_` arm, or remove @noblock" // ERROR "pong is @noblock, but it sends on a channel"
     ping(ch, n)
 }
 
@@ -48,28 +48,27 @@ fn pong(ch: chan int, n: int) {
 // says so; a builtin likewise.
 @noblock
 fn nap() {
-    time.sleep(time.millisecond)                    // ERROR "nap is @noblock, but it calls time.sleep, which is not declared @noblock (package time); declare it there, or remove @noblock"
+    time.sleep(time.millisecond)  // ERROR "nap is @noblock, but it calls time.sleep, which is not declared @noblock (package time); declare it there, or remove @noblock"
 }
 
 @noblock
 fn say(s: string) {
-    print(s)                                        // ERROR "say is @noblock, but it calls print, a builtin that is not declared @noblock; use what the runtime declares @noblock, or remove @noblock"
+    print(s)  // ERROR "say is @noblock, but it calls print, a builtin that is not declared @noblock; use what the runtime declares @noblock, or remove @noblock"
 }
 
 fn work() { }
 
 // What never parks: arithmetic, the collections' builtins that are
-// declared @noblock, a select with a default arm, a spawn.
+// declared @noblock, a select with a `_` arm.
 @noblock
 fn fine(xs: mut List[int], ch: chan int) -> size {
     let mut n = xs.len()
     xs.push(1)
     n += strings.index("abc", "c") or 0
     select {
-        case v := <-ch: n += 1
-        default: n += 2
+        v = <-ch => n += 1
+        _        => n += 2
     }
-    spawn work()
     return n
 }
 
@@ -79,7 +78,7 @@ struct Hook { f: fn() -> int }
 
 @noblock
 fn through(h: Hook) -> int {
-    return h.f()                                    // ERROR "through is @noblock, but it calls a function value, whose effects are not known; call a named function, a borrowed fn parameter, or a value of a type parameter bounded by fn(...) + the effect, or remove @noblock"
+    return h.f()  // ERROR "through is @noblock, but it calls a function value, whose effects are not known; call a named function, a borrowed fn parameter, or a value of a type parameter bounded by fn(...) + the effect, or remove @noblock"
 }
 
 fn apply(f: fn() -> int) -> int {
@@ -89,7 +88,7 @@ fn apply(f: fn() -> int) -> int {
 // A closure written in the body is part of its reach.
 @noblock
 fn closes(ch: chan int) -> int {
-    return apply(fn() -> int { return <-ch or 0 })   // ERROR "closes is @noblock, but it receives from a channel"
+    return apply(fn() -> int { return <-ch or 0 })  // ERROR "closes is @noblock, but it receives from a channel"
 }
 
 // The drop of a value the function owns is a call too.
@@ -98,7 +97,7 @@ struct Waiter {
 }
 
 fn (w: own Waiter) drop() {
-    w.ch <- 1                                       // ERROR "waits is @noblock, but it drops a Waiter, which calls Waiter.drop (line 106), which sends on a channel"
+    w.ch <- 1  // ERROR "waits is @noblock, but it drops a Waiter, which calls Waiter.drop (line 105), which sends on a channel"
 }
 
 @noblock
@@ -111,13 +110,12 @@ interface Filter {
     @nopanic fn reset(mut)
 }
 
-
 @realtime
 fn tick() { }
 
-@noblock struct Reg { }                             // ERROR "@noblock belongs before a function, not before a struct; remove it"
+@noblock struct Reg { }  // ERROR "@noblock belongs before a function, not before a struct; remove it"
 
-@noblock(1)                                         // ERROR "@noblock takes nothing: remove the parentheses"
+@noblock(1)  // ERROR "@noblock takes nothing: remove the parentheses"
 fn args() { }
 
 // Checked effects, step 2: @noalloc promises that a function and
@@ -145,12 +143,12 @@ fn sums(xs: mut List[int], buf: mut []f32, names: List[string]) -> int {
 
 @noalloc
 fn grows(xs: mut List[int]) {
-    xs.push(1)                                      // ERROR "grows is @noalloc, but it calls List.push, and a push may grow the list; use push_within, which never grows it, or remove @noalloc"
+    xs.push(1)  // ERROR "grows is @noalloc, but it calls List.push, and a push may grow the list; use push_within, which never grows it, or remove @noalloc"
 }
 
 // The chain names each call down to the one that allocates.
 fn deep(n: int) -> ref int {
-    return ref n                                    // ERROR "boxes is @noalloc, but it calls middle2 (line 163), which calls deep (line 157), which makes a ref, which allocates its box"
+    return ref n  // ERROR "boxes is @noalloc, but it calls middle2 (line 161), which calls deep (line 155), which makes a ref, which allocates its box"
 }
 
 fn middle2(n: int) -> int {
@@ -165,33 +163,28 @@ fn boxes(n: int) -> int {
 
 @noalloc
 fn chans() {
-    let ch = chan int(1)                            // ERROR "chans is @noalloc, but it makes a channel, which allocates it"
-}
-
-@noalloc
-fn spawns() {
-    spawn quiet()                                   // ERROR "spawns is @noalloc, but it spawns a task"
+    let ch = chan int(1)  // ERROR "chans is @noalloc, but it makes a channel, which allocates it"
 }
 
 @noalloc
 fn formats(n: int) -> size {
-    let s = f"{n}"                                  // ERROR "formats is @noalloc, but it formats an f-string, which allocates the string"
+    let s = f"{n}"  // ERROR "formats is @noalloc, but it formats an f-string, which allocates the string"
     return 0
 }
 
 @noalloc
 fn concat(a: string, b: string) -> size {
-    return (a + b).len()                            // ERROR "concat is @noalloc, but it concatenates strings, which allocates the result"
+    return (a + b).len()  // ERROR "concat is @noalloc, but it concatenates strings, which allocates the result"
 }
 
 @noalloc
-fn owns(s: own string) -> size {                    // ERROR "owns is @noalloc, but it owns a string in s, and dropping it may free it; borrow it instead, or remove @noalloc"
+fn owns(s: own string) -> size {  // ERROR "owns is @noalloc, but it owns a string in s, and dropping it may free it; borrow it instead, or remove @noalloc"
     return s.len()
 }
 
 @noalloc
 fn stores(m: mut Map[int, int], k: int) {
-    m[k] = 1                                        // ERROR "stores is @noalloc, but it inserts into a map, which may grow its table"
+    m[k] = 1  // ERROR "stores is @noalloc, but it inserts into a map, which may grow its table"
 }
 
 @noalloc
@@ -213,7 +206,7 @@ fn lends(g: Gain) -> f32 {
 
 @noalloc
 fn moves(g: Gain) -> Scale {
-    return g                                        // ERROR "moves is @noalloc, but it moves a Gain into Scale, which boxes it; pass it to a borrowed parameter, which lends it without a box, or remove @noalloc"
+    return g  // ERROR "moves is @noalloc, but it moves a Gain into Scale, which boxes it; pass it to a borrowed parameter, which lends it without a box, or remove @noalloc"
 }
 
 enum Oops { Bad }
@@ -226,21 +219,18 @@ fn mayfail(n: int) -> Result[int, Oops] {
 
 @noalloc
 fn lifts(n: int) -> Result[int, Error] {
-    return Ok(mayfail(n)?)                          // ERROR "lifts is @noalloc, but it boxes the Oops into an Error on ?, which allocates the box"
+    return Ok(mayfail(n)?)  // ERROR "lifts is @noalloc, but it boxes the Oops into an Error on ?, which allocates the box"
 }
 
 @noalloc
 fn escapes(n: int) -> fn() -> int {
-    return fn() -> int { return n }                 // ERROR "escapes is @noalloc, but it makes a closure that outlives the call, whose captures are boxed"
+    return fn() -> int { return n }  // ERROR "escapes is @noalloc, but it makes a closure that outlives the call, whose captures are boxed"
 }
 
 @noalloc
 fn upper(s: string) -> size {
-    return strings.split(s, ",").len()              // ERROR "upper is @noalloc, but it calls strings.split, a builtin that is not declared @noalloc; use what the runtime declares @noalloc, or remove @noalloc"
+    return strings.split(s, ",").len()  // ERROR "upper is @noalloc, but it calls strings.split, a builtin that is not declared @noalloc; use what the runtime declares @noalloc, or remove @noalloc"
 }
-
-// @noblock and @noalloc are inferred apart: spawning keeps @noblock.
-fn spawner() { spawn quiet() }
 
 // A C function keeps an effect when its declaration says so, and none
 // otherwise (step 7); the switch to the system stack keeps every one.
@@ -258,5 +248,5 @@ fn finds(p: *ffi.c_void, n: size) -> *ffi.c_void {
 
 @noalloc
 fn rfinds(p: *ffi.c_void, n: size) -> *ffi.c_void {
-    unsafe { return memrchr(p, 0, n) }              // ERROR "rfinds is @noalloc, but it calls memrchr, a C function that is not declared @noalloc; declare it @noalloc if it keeps the promise, or remove @noalloc"
+    unsafe { return memrchr(p, 0, n) }  // ERROR "rfinds is @noalloc, but it calls memrchr, a C function that is not declared @noalloc; declare it @noalloc if it keeps the promise, or remove @noalloc"
 }

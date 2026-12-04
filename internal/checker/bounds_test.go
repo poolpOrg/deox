@@ -133,7 +133,7 @@ fn slices(xs: []int, i: size) -> int {
 }
 fn deferred(xs: List[int], i: size) -> int {
     if i < xs.len() {
-        defer print(f"{xs[i]}")                 // checked
+        onexit print(f"{xs[i]}")                 // checked
         return 1
     }
     return 0

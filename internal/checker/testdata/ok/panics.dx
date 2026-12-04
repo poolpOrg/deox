@@ -6,7 +6,7 @@ fn (g: own Guard) drop() { print(f"drop {g.name}") }
 
 fn inner(xs: List[int]) {
     let g = Guard{ name: "inner" }
-    defer print("defer inner")
+    onexit print("defer inner")
     let i: size = 10
     print(f"{xs[i]}")
     print("not reached")
@@ -14,7 +14,7 @@ fn inner(xs: List[int]) {
 
 fn main() {
     let g = Guard{ name: "main" }
-    defer print("defer main")
+    onexit print("defer main")
     let mut xs = List[int]()
     xs.push(1)
     {

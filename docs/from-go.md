@@ -43,10 +43,10 @@ suite compiles.
 | `int(b)` | `b as int` |
 | `func(x int) int { return x * 2 }` | `fn(x) => x * 2` |
 | `ch := make(chan int, 1)` | `let ch = chan int(1)` |
-| `go worker(ch)` | `spawn worker(ch.copy())` |
+| `go worker(ch)` | `g.start(fn() { worker(tx) })`, with `let g = task.group()` and `let tx = ch.copy()` |
 | `v, ok := <-ch` | `let got = <-ch or 0` |
-| `case n := <-ch:` | `case n := <-ch:` |
-| `defer fmt.Println("done")` | `defer print("done")` |
+| `case n := <-ch:` | `n = <-ch =>` |
+| `defer fmt.Println("done")` | `onexit print("done")` |
 
 Tests are `@test fn` functions in `_test.dx` files, run by `deox
 test DIR`; `deox.mod` and `deox.sum` play the parts of `go.mod` and

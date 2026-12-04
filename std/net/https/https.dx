@@ -177,14 +177,14 @@ pub fn client_with(config: tls.Config) -> Result[Client, Error] {
 /// requests in progress are done. A client that is not closed keeps
 /// them until they have been idle for a minute and a half.
 pub fn (c: Client) close() {
-    c.pool.lock(fn(open) {
-        for (_, cc) in open { cc.close() }
-        open.clear()
-    })
-    c.h3pool.lock(fn(open) {
-        for (_, cc) in open { cc.close() }
-        open.clear()
-    })
+    // The maps are taken out and dropped here, outside the locks and
+    // outside Map.clear, which is @noblock: the last copy of a
+    // connection holds the group of its tasks, whose drop waits for
+    // them.
+    let open = c.pool.swap(Map[string, http2.ClientConn]())
+    for (_, cc) in open { cc.close() }
+    let open3 = c.h3pool.swap(Map[string, http3.ClientConn]())
+    for (_, cc) in open3 { cc.close() }
 }
 
 // The HTTP/2 connection to an origin, if one is open and has not been
@@ -664,10 +664,13 @@ pub fn listen(addr: string, config: tls.Config) -> Result[tls.Listener, Error] {
 /// handler, under these limits and timeouts. A temporary failure is
 /// logged as a warning and waited out, as http's serve does. When
 /// accept fails otherwise, as it does once the listener's stop channel
-/// fires, every connection's next wait ends too.
+/// fires, every connection's next wait ends too. The connections are
+/// tasks of a group (std/task) serve owns: it returns once they have
+/// wound down, and cancelling the scope serve is called in cancels them.
 pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -> Result[(), Error] {
     let keeper = s.http.keeper()
     let mut pause = 0 as time.Duration
+    let conns = task.group()
     loop {
         let conn = match l.accept() {
             Ok(c)  => c
@@ -679,11 +682,22 @@ pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.List
                     continue
                 }
                 keeper.stop()
+                // Every connection has been told to wind down: serve
+                // returns once the last has.
+                conns.wait()
                 return Err(Tls(err: e))
             }
         }
         pause = 0 as time.Duration
-        spawn connection(conn, h.copy(), s.copy(), keeper.watch())
+        // The task's closure cannot move what it captured out, so the
+        // connection is handed over in a slot it is taken from.
+        let mut slot = Some(conn)
+        let handler = h.copy()
+        let settings = s.copy()
+        let watch = keeper.watch()
+        conns.start(fn() {
+            if let Some(c) = slot.take() { connection(c, handler.copy(), settings.copy(), watch.copy()) }
+        })
     }
 }
 

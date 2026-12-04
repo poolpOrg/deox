@@ -195,7 +195,7 @@ var stdRoots = map[string]map[Cap]string{
 	"internal/cpu": {
 		// The queries, and the intrinsics of both architectures
 		// (docs/hwcrypto.md).
-		0: `aes clmul sha1 sha2 sha3 sha512 vaes vclmul avx512 avx2
+		0: `aes clmul sha1 sha2 sha3 sha512 vaes vclmul avx512 avx2 bmi2
 			aesenc256 aesenclast256 aesenc512 aesenclast512 clmul256 clmul512 mul32_256 mul32_512
 			aesd aesdec aesdeclast aese aesenc aesenclast aesimc
 			aeskeygenassist aesmc bcax clmul64 eor3 rax1 sha1c sha1h sha1m
@@ -319,7 +319,7 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"context": {
 		// A context's node in the runtime's tree, as a task scope's.
-		0: `Node.cancel Node.reason Node.stop child root`,
+		0: `Node.cancel Node.expire_at Node.reason Node.stop child root`,
 	},
 	"sync": {
 		0: `AtomicInt.cell Mutex.get Mutex.lock Mutex.swap WaitGroup.add
@@ -327,13 +327,13 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"task": {
 		// Starting a task in a scope is free, as spawn is.
-		0: `Node.cancel Node.deadline Node.end Node.reason Node.shorten
-			Node.stop cancelled cell current done in_scope launch lift node`,
+		0: `Node.cancel Node.deadline Node.end Node.expire_at Node.holds_current Node.reason
+			Node.shorten Node.stop cancelled cell current done in_scope launch lift node`,
 	},
 	"time": {
 		// now is the monotonic clock, a timer: none.
 		CapClock: `local_offset unix_nanos`,
-		0:        `now sleep_ns sleep_or_ns`,
+		0:        `now sleep_ns sleep_or_ns timer_start timer_stop`,
 	},
 	"units": {
 		// name is a constant string the checker computes.

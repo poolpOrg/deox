@@ -1,6 +1,7 @@
-// Sparse matrices (docs/numerics.md, "Large and sparse systems"): Coo,
-// triplets in any order, to build one; Csr, compressed rows, and Csc,
-// compressed columns, to compute with.
+// Sparse matrices and their solvers (docs/numerics.md, "Large and
+// sparse systems"): Coo, triplets in any order, to build one; Csr,
+// compressed rows, and Csc, compressed columns, to compute with; a
+// sparse LU, and conjugate gradients and GMRES.
 //
 //   let mut b = sparse.builder[f64](n, n)
 //   for i in 0..n { b.push(i, i, 4.0) }
@@ -150,6 +151,16 @@ pub fn (a: Csr[T]) get(i: size, j: size) -> T {
         panic(f"sparse: get at ({i}, {j}) of a matrix of {a.rows} by {a.cols}")
     }
     return find(a.idx[..], a.val[..], a.ptr[i], a.ptr[i + 1], j)
+}
+
+/// The number of rows: the size of a square matrix, as an Operator.
+pub fn (a: Csr[T]) n() -> size {
+    return a.rows
+}
+
+/// y = A x, matvec_into's: a Csr is an Operator.
+pub fn (a: Csr[T]) apply(x: []T, y: mut []T) {
+    a.matvec_into(x, &y)
 }
 
 /// A x, for x of cols elements: each row's products summed in index

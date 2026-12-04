@@ -1,6 +1,10 @@
 # Special functions, distributions and statistics: a design sketch
 
-Status: sketched. Step 1 of "How it would be built" is done. It is
+Status: being built. Steps 1 to 3 of "How it would be built" are
+done: `std/math/special` has the functions of the table below, each
+measured against mpmath, with its largest error in the table under
+"Accuracy", and `std/stats` has the ten distributions, measured
+against mpmath and SciPy. Each step's *Done* paragraph says how it is tested. It is
 written to find out what deoxlang needs so that a physicist, an
 engineer or a data scientist can evaluate a gamma function or a Bessel
 function, ask a distribution for its quantile or draw from it, and
@@ -123,11 +127,31 @@ The functions, each over `f64`, with what they follow:
 | `bessel_i(n, x)`, `bessel_k(n, x)` | modified Bessel functions of integer order, and `bessel_i_scaled`, `bessel_k_scaled` (times e^−x and e^x) that do not overflow |
 | `gamma_p(a, x)`, `gamma_q(a, x)` | the regularised incomplete gamma functions, P and Q = 1 − P |
 | `gamma_p_inv(a, p)`, `gamma_q_inv(a, q)` | their inverses in x |
-| `beta_inc(a, b, x)`, `beta_inc_inv(a, b, p)` | the regularised incomplete beta function I_x(a, b) and its inverse |
+| `gamma_p_derivative(a, x)` | ∂P/∂x = x^(a−1)·e^(−x)/Γ(a), the gamma distribution's density (step 3) |
+| `beta_inc(a, b, x)`, `beta_inc_c(a, b, x)`, `beta_inc_inv(a, b, p)` | the regularised incomplete beta function I_x(a, b), 1 − I_x(a, b) computed as itself, and the inverse |
+| `beta_inc_derivative(a, b, x)` | ∂I_x/∂x = x^(a−1)·(1 − x)^(b−1)/B(a, b), the beta distribution's density (step 3) |
 
-- **The algorithms are Cephes's,** Boost's where Boost is the more
-  accurate, and DiDonato and Morris's for the incomplete gamma and its
-  inverse (TOMS 654). Each file names the source of its polynomials.
+- **The approximations follow Cephes's splits, with expansions of
+  their own.** Each smooth part is a Chebyshev expansion that
+  scripts/special_coeffs.py fits to mpmath's values at 50 digits
+  (std/math/special/coeffs.dx). The part is a function made smooth on
+  its interval, as Cephes makes it:
+  - log Γ divided by (x − 1)(x − 2);
+  - ψ divided by (x − x₀);
+  - J0 and J1 divided by their first zero, which is held as two
+    doubles;
+  - Y0, Y1, K0 and K1 with their logarithm taken out;
+  - x·e^(x²)·erfc(x);
+  - past 5, the amplitudes of Hankel's form for J and Y;
+  - e^(∓x)·√x times I and K.
+
+  The rest is classical:
+  - the series of I;
+  - recurrences for the higher orders: Miller's backward recurrence
+    for J and I;
+  - Legendre's continued fractions for Q and for I_x, by Lentz's
+    method;
+  - Halley's iterations for the inverses, kept in a bracket.
 - **Built on `math.exp`, `math.log` and `math.pow`.** These are the
   target C library's (SPEC §4.3: "one call has one result on a
   target"), so a special function has one result on a target, under
@@ -135,8 +159,9 @@ The functions, each over `f64`, with what they follow:
   last bit between two targets, as `math.sin` does. Bit-identical
   results everywhere would need std's own `exp` and `log`. That is an
   open question (below).
-- **`f32`** is the `f64` function rounded once, through `[T: float]`
-  forms, as std/math/complex's cmath does.
+- **`f32`** would be the `f64` function rounded once, through
+  `[T: float]` forms, as std/math/complex's cmath does. Step 2 built
+  `f64` only (its *Done* paragraph).
 - **Integer orders only** for the Bessel functions. A real order ν is
   AMOS's work, a recurrence on top of a uniform asymptotic expansion,
   and waits for a user who needs it (below).
@@ -158,6 +183,52 @@ ulp in x moves the value by more than its own size. There the promise
 is absolute, in ulps of the function's scale, and the table says so.
 This is how Boost publishes its errors, and why its tables have two
 columns.
+
+Three kinds of error are measured, each in ulps against mpmath's value
+rounded to the nearest double:
+
+- **Relative**, the default: |got − want| in ulps of the value.
+- **Absolute near zeros**: in ulps of 1 for log Γ and ψ, and of the
+  envelope √(2/(πx)) for J and Y past their order, where they
+  oscillate. Elsewhere it is relative.
+- **Per unit of |log v|** for B and the incomplete functions and their
+  inverses. Each of these is e^E for a sum E of logarithms, and E's
+  own rounding is |E|·ε. A function of value v is then within the
+  bound times max(1, |ln v|) ulps. A tail value of 1e−100 can be off
+  by 230 times the bound, as Boost's can.
+
+Step 2 measured on 4,946 points (testdata/special.txt, made by
+scripts/special_vectors.py with mpmath 1.3.0), on x86-64 with glibc:
+
+| function | domain measured | kind | largest error | bound |
+|---|---|---|---:|---:|
+| `gamma` | [−170, 171.6], with the poles' neighbourhoods | relative | 3 | 4 |
+| `lgamma` | [−1000, 1e300], with 1 ± 1e−14 and 2 ± 1e−14 | absolute near zeros | 1 | 2 |
+| `digamma` | [−1000, 1e10], with x₀ ± 1e−14 | absolute near zeros | 6.4 | 8 |
+| `beta` | a, b in [1e−3, 1e5] | per log | 3.5 | 5 |
+| `lbeta` | a, b in [1e−3, 1e5] | relative | 3 | 4 |
+| `erf` | [−6, 6], and to 1e−300 | relative | 1 | 2 |
+| `erfc` | [−3, 26.5] | relative | 3 | 4 |
+| `erfinv` | (−1, 1), and to 1 − 1e−16 | relative | 2 | 3 |
+| `erfcinv` | [1e−300, 2] | relative | 0 | 1 |
+| `bessel_j` | n of 0, 1, 2, 5, 13 and 50, x in [1e−3, 1e3], and near zeros | absolute near zeros | 17 | 24 |
+| `bessel_y` | the same | absolute near zeros | 15 | 20 |
+| `bessel_i`, `bessel_i_scaled` | the same n, x in [1e−3, 700] | relative | 15 | 20 |
+| `bessel_k`, `bessel_k_scaled` | the same | relative | 10 | 14 |
+| `gamma_p` | a in [1e−2, 1e4], x near a and on a log scale | per log | 8 | 12 |
+| `gamma_q` | the same | per log | 15.8 | 24 |
+| `gamma_p_inv`, `gamma_q_inv` | a in [1e−2, 1e3], p in [1e−100, 1] | per log | 0.24 | 1 |
+| `gamma_p_derivative` | as `gamma_p` | per log | 3 | 5 |
+| `beta_inc` | a, b in [1e−2, 1e4], x near the mean and uniform | per log | 54 | 80 |
+| `beta_inc_c` | the same | per log | 39 | 60 |
+| `beta_inc_inv` | a, b in [0.1, 1e3], p in [1e−30, 1] | per log | 12 | 18 |
+| `beta_inc_derivative` | as `beta_inc` | per log | 7.9 | 12 |
+
+The largest errors of the Bessel functions are at order 50 and small
+x, after fifty steps of a recurrence. Those of `gamma_q`, `beta_inc`
+and `beta_inc_c` are at a parameter near 0.01, where the continued
+fraction gives the complement and 1 − it cancels. Boost has series of
+their own for those corners; they are the next thing to make better.
 
 ## Distributions
 
@@ -304,6 +375,33 @@ Each step stands alone, with its own test, and is one pull request:
    scripts/special_vectors.py, which names its mpmath version. The
    largest error of each, in ulps, is written in this page. Its test
    holds it there. Under both backends.
+
+   *Done.* `std/math/special` has every function of the table, and
+   `beta_inc_c` beside `beta_inc`. They are in special.dx (the shared
+   helpers), gamma.dx, erf.dx, bessel.dx and incomplete.dx.
+
+   Two things differ from the sketch:
+
+   - The expansions are fitted by scripts/special_coeffs.py, not
+     Cephes's coefficients. The script checks each fit against mpmath
+     at 400 points, and regenerates coeffs.dx byte for byte.
+   - There are no `f32` forms yet.
+
+   The tests (std/math/special/special_test.dx):
+
+   - Every function at the 4,946 points of testdata/special.txt,
+     against its bound in the table under "Accuracy". The test prints
+     each function's largest error and where it is.
+   - The values outside each domain, at the poles and at the ends,
+     against what `<math.h>` returns: NaN, ±∞, and exact values such
+     as Γ(5) = 24 and I_x(1, 1) = x.
+
+   They run under both backends and with -O.
+
+   The measurement found a wrong reference in mpmath's own answers:
+   `erfinv(q − 1)` at 50 digits loses q when q is far below 1e−50, and
+   1 − I_x from mpmath's integral cancels. So the script takes erfcinv
+   by bisection on erfc, and 1 − I_x as I_(1−x)(b, a).
 3. **Distributions.** `std/stats`'s ten distributions and the two
    interfaces. Tests against SciPy's `scipy.stats` at many points
    (pdf or pmf, cdf, sf and quantile, by a checked-in script naming
@@ -311,6 +409,71 @@ Each step stands alone, with its own test, and is one pull request:
    The samples are tested by their moments and by a Kolmogorov–Smirnov
    test against the cdf, at fixed seeds, so that a test does not fail
    at random.
+   *Done.* `std/stats` has the ten distributions, each a struct made
+   by a function that returns `Result[_, stats.Error]`. Each has the
+   methods above, `samples(&rng, n)` among them, and they come under
+   the interfaces `Continuous` and `Discrete`
+   (std/stats/stats.dx, discrete.dx). std/math/special gained
+   `gamma_p_derivative` and `beta_inc_derivative` for the gamma's and
+   the beta's densities. Without them, e^((k − 1)·log y − y − log Γ(k))
+   lost up to 300 ulps to its large terms.
+
+   The binomial and the Poisson probabilities are Loader's
+   saddle-point forms. Their quantiles are a search on the cdf, as
+   SciPy's are: −1 for p = 0, and −1 for a p outside [0, 1], where
+   SciPy's is NaN, which an int has not.
+
+   Three things differ from the sketch:
+
+   - The binomial's samples above n·p = 30 use Devroye's recursion on
+     the order statistics, a beta variate and a halving of n at each
+     step, rather than BTPE.
+   - Student's t mean for ν ≤ 1 is +∞, as SciPy's is, not NaN.
+   - The reference is mpmath's, not SciPy's. SciPy's sf is 1 − cdf
+     for the uniform and the beta, and loses up to 75,000 ulps in
+     their tails, so scripts/stats_vectors.py computes each value from
+     its definition in mpmath at 50 digits and keeps SciPy's beside
+     it. A quantile there is a bisection on mpmath's cdf.
+
+   The tests (std/stats/stats_test.dx):
+
+   - Every distribution, at two or three parameter sets each, at its
+     quantiles from 1e−12 to 1 − 1e−6 (3,300 values), within a bound
+     of mpmath and within 1e−9 of SciPy. A discrete distribution's
+     quantile, an integer, is SciPy's.
+   - The samples at fixed seeds: the sample mean within five
+     deviations of the mean, and the Kolmogorov–Smirnov statistic under
+     2.2/√n for the continuous ones. For the discrete ones, every
+     count expected five times or more within five deviations.
+   - The parameters each constructor refuses, the values outside the
+     support, and the two interfaces.
+
+   They run under both backends and with -O.
+
+   The measured errors, in ulps, against mpmath:
+
+   | | pdf, pmf | log pdf | cdf | sf | quantile | quantile of sf |
+   |---|---:|---:|---:|---:|---:|---:|
+   | normal | 1 | 2 | 1.5 | 1.3 | 5 | 2 |
+   | log-normal | 3 | 2 | 2 | 1.7 | 3 | 1.5 |
+   | uniform | 0 | 0 | 0 | 1 | 5.2 | 7 |
+   | exponential | 0.2 | 1 | 0 | 0.2 | 0.7 | 0.4 |
+   | gamma | 2 | 1.3 | 1.7 | 3.9 | 13 | 13 |
+   | beta | 4 | 3 | 7 | 13 | 5.7 | 6.3 |
+   | chi-squared | 1 | 1 | 4 | 5.8 | 13 | 13 |
+   | Student's t | 1.4 | 1 | 7.8 | 7 | 4.5 | 4.5 |
+   | binomial | 10 | 6 | 75 | 38 | exact | exact |
+   | Poisson | 6.7 | 6 | 7 | 4.9 | exact | exact |
+
+   Each is per unit of |log v|, except the log density, which is in
+   ulps of the larger of it and 1. The bounds are 6, 4, 100, 56, 18
+   and 18, and 14 for a pmf. The binomial's cdf near its mean at
+   n = 1000 is the largest: I_x(a, b) for a and b of several hundred,
+   through a continued fraction of that many terms. Measuring it
+   showed that step 2's fallback to the fraction in x past the mean
+   is less accurate than the fraction in 1 − x for a large a. That
+   fallback is now kept to a < 10, and step 2's table is unchanged
+   by it.
 4. **Statistics.** The functions over slices, their `_along` forms
    over tensors and the aggregates of std/frame, against NumPy's
    `mean`, `var`, `quantile` (each method), `corrcoef` and `histogram`,

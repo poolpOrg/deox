@@ -46,7 +46,7 @@
 (defconst deox-keywords
   '("fn" "let" "const" "pub"
     "if" "else" "for" "while" "loop" "match" "return" "break" "continue"
-    "spawn" "select" "case" "chan" "defer" "errdefer" "unsafe" "asm" "extern"
+    "select" "chan" "onexit" "onerror" "unsafe" "asm" "extern"
     "own" "ref" "mut" "weak" "discard" "or" "as")
   "The reserved words, less the three constants.
 The words that open a declaration (type, struct, enum, interface,
@@ -119,7 +119,6 @@ A comment that opens its line with exactly three slashes is a doc comment."
       ("\\_<for\\_>[^\n]*?\\_<\\(in\\)\\_>" 1 font-lock-keyword-face)
       ("^\\s-*\\(link\\)\\s-+\"" 1 font-lock-keyword-face)
       ("->\\s-*\\(borrow\\)\\_>" 1 font-lock-keyword-face)
-      ("^\\s-*\\(default\\)\\s-*:" 1 font-lock-keyword-face)
       ("\\_<\\(where\\)\\s-+[A-Z][A-Za-z0-9_.]*\\s-*\\(?::\\|==\\)" 1 font-lock-keyword-face)
       (,(concat "[]A-Za-z0-9_)]\\s-+\\(from\\)\\s-+" ident "\\s-*\\(?:{\\|$\\|where\\_>\\)")
        1 font-lock-keyword-face)
@@ -142,8 +141,7 @@ A comment that opens its line with exactly three slashes is a doc comment."
 (defun deox--calculate-indent ()
   "The column the current line belongs at, or nil to leave it alone.
 A line sits one level in from the line that opened the innermost bracket
-around it, a closing bracket lines up with that line, and the body of a
-select case sits one level below its case."
+around it, and a closing bracket lines up with that line."
   (save-excursion
     ;; `syntax-ppss' leaves point where it parsed to, so it comes first.
     (let* ((state (syntax-ppss (line-beginning-position)))
@@ -154,15 +152,7 @@ select case sits one level below its case."
        ((or (nth 3 state) (nth 4 state)) nil)
        ((null opener) 0)
        ((looking-at "[]})]") (deox--line-indent opener))
-       (t
-        (let ((level (+ (deox--line-indent opener) deox-indent-offset)))
-          (if (and (not (looking-at "case\\_>\\|default\\s-*:"))
-                   (save-excursion
-                     (goto-char opener)
-                     (and (eq (char-after) ?{)
-                          (looking-back "\\_<select\\s-*" (line-beginning-position)))))
-              (+ level deox-indent-offset)
-            level)))))))
+       (t (+ (deox--line-indent opener) deox-indent-offset))))))
 
 (defun deox-indent-line ()
   "Indent the current line as deoxlang code."

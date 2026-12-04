@@ -2,6 +2,7 @@
 // -buildmode=c-archive and links it into host.c.
 import "ffi"
 import "net"
+import "task"
 import "time"
 
 fn squares(n: int) -> List[int] {
@@ -40,7 +41,7 @@ fn norm2(p: *Point) -> f64 {
     }
 }
 
-fn part(from: int, to: int, out: own chan int) {
+fn part(from: int, to: int, out: chan int) {
     let mut s = 0
     for i in from..to {
         s += i
@@ -53,12 +54,18 @@ fn part(from: int, to: int, out: own chan int) {
 @export("greet_sum")
 fn sum(n: int) -> int {
     let parts = chan int(4)
-    for k in 0..4 {
-        spawn part(n * k / 4, n * (k + 1) / 4, parts.copy())
-    }
     let mut total = 0
-    for _ in 0..4 {
-        total += (<-parts) or 0
+    with s = task.scope() {
+        for k in 0..4 {
+            s.start(fn() {
+                part(n * k / 4, n * (k + 1) / 4, parts)
+                return Ok
+            })
+        }
+        for _ in 0..4 {
+            total += (<-parts) or 0
+        }
+        s.wait() or panic("greet_sum: a part failed")
     }
     return total
 }

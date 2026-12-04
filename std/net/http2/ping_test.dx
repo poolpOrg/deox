@@ -2,6 +2,7 @@
 // client's PINGs.
 import "net"
 import "net/http"
+import "task"
 import "time"
 
 struct Hello : http.Handler { }
@@ -14,15 +15,18 @@ fn serve_hello(l: own net.Listener, cfg: own Server) {
     discard cfg.serve(l, Hello{})
 }
 
-// A server of Hello with min_ping_interval, and a connection to it.
-fn hello_with(min_ping: time.Duration) -> (ClientConn, string) {
+// A server of Hello with min_ping_interval, a connection to it, and the
+// group the server runs in, which stops it when it is dropped.
+fn hello_with(min_ping: time.Duration) -> (ClientConn, string, task.Group) {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
     let mut cfg = server()
     cfg.limits.min_ping_interval = min_ping
-    spawn serve_hello(l, cfg)
+    let g = task.group()
+    let mut listener = Some(l)
+    g.start(fn() { if let Some(l) = listener.take() { serve_hello(l, cfg.copy()) } })
     let conn = net.dial(addr) or panic("dial")
-    return (connect(conn, client()), f"http://{addr}")
+    return (connect(conn, client()), f"http://{addr}", g)
 }
 
 fn get_hello(cc: ClientConn, base: string) -> Result[http.Response, Error] {
@@ -31,7 +35,7 @@ fn get_hello(cc: ClientConn, base: string) -> Result[http.Response, Error] {
 }
 
 @test fn a_ping_says_the_round_trip() -> Result[(), Error] {
-    let (cc, base) = hello_with(0 as time.Duration)
+    let (cc, base, server) = hello_with(0 as time.Duration)
     for _ in 0..5 {
         let rtt = cc.ping(chan ()(1))?
         assert(rtt > 0 as time.Duration && rtt < 2 * time.second, f"a round trip of {rtt.nanos()} ns")
@@ -54,7 +58,7 @@ fn get_hello(cc: ClientConn, base: string) -> Result[http.Response, Error] {
 // and is closed at the third with ENHANCE_YOUR_CALM; the server's
 // responses clear the strikes.
 @test fn pings_sooner_than_the_least_interval_close_the_connection() -> Result[(), Error] {
-    let (cc, base) = hello_with(time.hours(1))
+    let (cc, base, server) = hello_with(time.hours(1))
     // The first PING sets the clock, the next two are strikes, and a
     // response in between clears them.
     discard cc.ping(chan ()(1))?
@@ -76,7 +80,7 @@ fn get_hello(cc: ClientConn, base: string) -> Result[http.Response, Error] {
         Err(_) => { }
     }
     // Without a least interval, PINGs are only held to max_control.
-    let (free, _) = hello_with(0 as time.Duration)
+    let (free, _, free_server) = hello_with(0 as time.Duration)
     for _ in 0..20 { discard free.ping(chan ()(1))? }
     free.close()
     return Ok

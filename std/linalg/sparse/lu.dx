@@ -1,0 +1,408 @@
+// A sparse LU (docs/numerics.md, "Solving"): the columns ordered by
+// minimum degree on the pattern of Aᵀ + A, then factored left-looking,
+// column by column, as CSparse's cs_lu, each column a sparse triangular
+// solve whose pattern a depth-first search finds, with partial
+// pivoting that keeps the diagonal while it is within threshold of the
+// largest.
+
+import "math"
+
+/// Why a solve has no answer.
+pub enum Error {
+    /// The matrix is singular, or as near it as the pivoting can tell:
+    /// this column, counted from 0, has no pivot that is not zero.
+    Singular(column: size)
+    /// A diagonal element is zero, which Jacobi divides by and ILU(0)
+    /// pivots on: this row, counted from 0.
+    ZeroDiagonal(row: size)
+    /// An iterative solver ran its iterations out with the residual's
+    /// norm still above the tolerance.
+    NotConverged(iterations: size, residual: f64)
+}
+
+/// The error as a sentence.
+pub fn (e: Error) message() -> string {
+    match e {
+        Error.Singular(c)        => return f"sparse: the matrix is singular: column {c} has no pivot that is not zero"
+        Error.ZeroDiagonal(r)    => return f"sparse: the diagonal element of row {r} is zero"
+        Error.NotConverged(n, r) => return f"sparse: no convergence in {n} iterations: the residual's norm is {r}"
+    }
+}
+
+/// How lu orders the columns before it factors.
+pub enum Ordering {
+    /// Minimum degree on the pattern of Aᵀ + A: the default.
+    MinDegree
+    /// The columns as they are.
+    Natural
+}
+
+/// The factors of P A Q = L U: L unit lower triangular and U upper
+/// triangular, both sparse, P the rows' order the pivoting chose and Q
+/// the columns' the ordering chose.
+pub struct Lu {
+    n: size
+    // q[k] is the column of A that is the k-th of A Q.
+    q: List[size]
+    // pinv[i] is the row of P A that row i of A is.
+    pinv: List[size]
+    lp: List[size]
+    li: List[size]
+    lx: List[f64]
+    up: List[size]
+    ui: List[size]
+    ux: List[f64]
+    threshold: f64
+}
+
+/// The LU of a, square, with the columns in minimum degree order and a
+/// pivot threshold of 0.1. Panics on a matrix that is not square.
+pub fn lu(a: Csc[f64]) -> Result[Lu, Error] {
+    return lu_with(a, Ordering.MinDegree, 0.1)
+}
+
+/// The LU of a with the given ordering and pivot threshold, from 0 to
+/// 1: the diagonal is the pivot while its magnitude is at least
+/// threshold times the largest in its column, and the largest is
+/// otherwise. 1 is partial pivoting, 0 the diagonal while it is not
+/// zero.
+pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -> Result[Lu, Error] {
+    let (rows, cols) = a.shape()
+    if rows != cols {
+        panic(f"sparse: lu of a matrix of {rows} by {cols}: it factors a square one")
+    }
+    if !(threshold >= 0.0 && threshold <= 1.0) {
+        panic(f"sparse: a pivot threshold of {threshold}: it is from 0 to 1")
+    }
+    let q = match ordering {
+        Ordering.MinDegree => min_degree(a)
+        Ordering.Natural   => {
+            let mut l = List[size]()
+            for k in 0..rows { l.push(k) }
+            l
+        }
+    }
+    let mut f = Lu{ n: rows, q: q, pinv: List[size](), lp: List[size](), li: List[size](), lx: List[f64](), up: List[size](), ui: List[size](), ux: List[f64](), threshold: threshold }
+    f.factor(a)?
+    return Ok(f)
+}
+
+/// The size of the matrix.
+pub fn (f: Lu) n() -> size {
+    return f.n
+}
+
+/// The elements of L and of U, their diagonals included, as SciPy's
+/// L.nnz + U.nnz: the fill.
+pub fn (f: Lu) nnz() -> size {
+    return f.lx.len() + f.ux.len()
+}
+
+/// The columns' order: ordering()[k] is the column of A factored k-th.
+pub fn (f: Lu) ordering() -> borrow []size {
+    return f.q[..]
+}
+
+/// x with A x = b. Panics on a b of another length.
+pub fn (f: Lu) solve(b: []f64) -> List[f64] {
+    if b.len() != f.n {
+        panic(f"sparse: solve with an LU of {f.n} and b of {b.len()}")
+    }
+    let mut y = List[f64].with_capacity(f.n)
+    for _ in 0..f.n { y.push(0.0) }
+    for i in 0..f.n { y[f.pinv[i]] = b[i] }
+    // L y = P b, L unit lower, its diagonal first in each column.
+    for j in 0..f.n {
+        let yj = y[j]
+        for p in f.lp[j] + 1..f.lp[j + 1] {
+            y[f.li[p]] = y[f.li[p]] - f.lx[p] * yj
+        }
+    }
+    // U z = y, U's diagonal last in each column.
+    let mut j = f.n
+    while j > 0 {
+        j -= 1
+        let last = f.up[j + 1] - 1
+        y[j] = y[j] / f.ux[last]
+        let yj = y[j]
+        for p in f.up[j]..last {
+            y[f.ui[p]] = y[f.ui[p]] - f.ux[p] * yj
+        }
+    }
+    let mut x = List[f64].with_capacity(f.n)
+    for _ in 0..f.n { x.push(0.0) }
+    for k in 0..f.n { x[f.q[k]] = y[k] }
+    return x
+}
+
+/// Factors a, of the pattern and size of the matrix f is the LU of,
+/// again: its new values, with the same ordering, which is the work a
+/// new Jacobian of the same shape asks of BDF. The pivots are chosen
+/// again by the threshold.
+pub fn (f: mut Lu) refactor(a: Csc[f64]) -> Result[(), Error] {
+    let (rows, cols) = a.shape()
+    if rows != f.n || cols != f.n {
+        panic(f"sparse: refactor of an LU of {f.n} with a matrix of {rows} by {cols}")
+    }
+    return f.factor(a)
+}
+
+// CSparse's cs_lu over a's columns in the order q.
+fn (f: mut Lu) factor(a: Csc[f64]) -> Result[(), Error] {
+    let n = f.n
+    let ap = a.indptr()
+    let ai = a.indices()
+    let av = a.values()
+    let none = n + 1
+    f.pinv.clear()
+    f.lp.clear()
+    f.li.clear()
+    f.lx.clear()
+    f.up.clear()
+    f.ui.clear()
+    f.ux.clear()
+    for _ in 0..n { f.pinv.push(none) }
+    let mut x = List[f64].with_capacity(n)
+    let mut xi = List[size].with_capacity(2 * n)
+    let mut marked = List[bool].with_capacity(n)
+    for _ in 0..n {
+        x.push(0.0)
+        marked.push(false)
+    }
+    for _ in 0..2 * n { xi.push(0) }
+    for k in 0..n {
+        f.lp.push(f.lx.len())
+        f.up.push(f.ux.len())
+        let col = f.q[k]
+        // x = L \ A(:, col), on the rows the column reaches.
+        let top = f.reach(ap, ai, col, &xi, &marked)
+        for p in top..n { x[xi[p]] = 0.0 }
+        for p in ap[col]..ap[col + 1] { x[ai[p] as size] = av[p] }
+        for px in top..n {
+            let j = xi[px]
+            let jj = f.pinv[j]
+            if jj == none { continue }
+            let xj = x[j]
+            for p in f.lp[jj] + 1..f.lp[jj + 1] {
+                x[f.li[p]] = x[f.li[p]] - f.lx[p] * xj
+            }
+        }
+        // The pivot: the largest of the rows not yet pivotal, or the
+        // diagonal if it is within the threshold of it.
+        let mut ipiv = none
+        let mut big = -1.0
+        for p in top..n {
+            let i = xi[p]
+            if f.pinv[i] == none {
+                let t = math.abs(x[i])
+                if t > big {
+                    big = t
+                    ipiv = i
+                }
+            } else {
+                f.ui.push(f.pinv[i])
+                f.ux.push(x[i])
+            }
+        }
+        if ipiv == none || big <= 0.0 {
+            return Err(Error.Singular(col))
+        }
+        if f.pinv[col] == none && x[col] != 0.0 && math.abs(x[col]) >= big * f.threshold {
+            ipiv = col
+        }
+        let pivot = x[ipiv]
+        f.ui.push(k)
+        f.ux.push(pivot)
+        f.pinv[ipiv] = k
+        f.li.push(ipiv)
+        f.lx.push(1.0)
+        for p in top..n {
+            let i = xi[p]
+            if f.pinv[i] == none {
+                f.li.push(i)
+                f.lx.push(x[i] / pivot)
+            }
+            x[i] = 0.0
+        }
+        for p in top..n { marked[xi[p]] = false }
+    }
+    f.lp.push(f.lx.len())
+    f.up.push(f.ux.len())
+    // L's rows in P's order.
+    for p in 0..f.li.len() { f.li[p] = f.pinv[f.li[p]] }
+    return Ok(())
+}
+
+// The rows that A(:, col)'s solve with the columns of L made so far
+// reaches, in a topological order, in xi[top..n]: CSparse's cs_reach,
+// a depth-first search from each row of the column through L's column
+// of each row already pivotal. xi[n..2n] is the search's stack.
+fn (f: Lu) reach(ap: []size, ai: []u32, col: size, xi: mut List[size], marked: mut List[bool]) -> size {
+    let n = f.n
+    let none = n + 1
+    let mut top = n
+    for p in ap[col]..ap[col + 1] {
+        let start = ai[p] as size
+        if marked[start] { continue }
+        // Depth-first from start: xi[n + head] holds the node at each
+        // depth and pstack, in xi below top, where its search resumes,
+        // as cs_dfs keeps them.
+        let mut head: size = 0
+        xi[n] = start
+        let mut resume = List[size]()
+        resume.push(0)
+        while true {
+            let j = xi[n + head]
+            let jj = f.pinv[j]
+            if !marked[j] {
+                marked[j] = true
+                resume[head] = if jj == none { 0 } else { f.lp[jj] + 1 }
+            }
+            let mut done = true
+            let end = if jj == none { 0 } else { f.lp[jj + 1] }
+            let mut p2 = resume[head]
+            while p2 < end {
+                let i = f.li[p2]
+                p2 += 1
+                if marked[i] { continue }
+                resume[head] = p2
+                head += 1
+                xi[n + head] = i
+                if resume.len() <= head { resume.push(0) } else { resume[head] = 0 }
+                done = false
+                break
+            }
+            if done {
+                top -= 1
+                xi[top] = j
+                if head == 0 { break }
+                head -= 1
+            }
+        }
+    }
+    return top
+}
+
+// --- The ordering ---------------------------------------------------
+
+// The columns in minimum degree order on the graph of Aᵀ + A, its
+// diagonal left out: at each step the node of fewest neighbours,
+// the lowest of equals, is eliminated, and its neighbours become a
+// clique. Exact degrees, on the elimination graph, which approximate
+// minimum degree (AMD) approximates to be faster.
+fn min_degree(a: Csc[f64]) -> List[size] {
+    let (n, _) = a.shape()
+    let ap = a.indptr()
+    let ai = a.indices()
+    // The pattern of Aᵀ + A, without the diagonal, as sorted lists.
+    let mut adj = List[List[u32]].with_capacity(n)
+    for _ in 0..n { adj.push(List[u32]()) }
+    for j in 0..n {
+        for p in ap[j]..ap[j + 1] {
+            let i = ai[p] as size
+            if i == j { continue }
+            adj[i].push(j as u32)
+            adj[j].push(i as u32)
+        }
+    }
+    let mut stamp = List[size].with_capacity(n)
+    for _ in 0..n { stamp.push(0) }
+    let mut now: size = 0
+    for i in 0..n {
+        // Sorted, without repeats.
+        adj[i].sort(fn(x: u32, y: u32) => x < y)
+        now += 1
+        let mut l = List[u32]()
+        for v in adj[i] {
+            let vi = v as size
+            if stamp[vi] != now {
+                stamp[vi] = now
+                l.push(v)
+            }
+        }
+        adj[i] = l
+    }
+    let mut gone = List[bool].with_capacity(n)
+    let mut heap = Heap{ keys: List[(size, size)]() }
+    for i in 0..n {
+        gone.push(false)
+        heap.push((adj[i].len(), i))
+    }
+    let mut order = List[size].with_capacity(n)
+    while order.len() < n {
+        let (d, v) = heap.pop()
+        if gone[v] || d != adj[v].len() { continue }
+        gone[v] = true
+        order.push(v)
+        let nbrs = adj[v].copy()
+        for u in nbrs {
+            let ui = u as size
+            // u's neighbours: its own and v's, but v and those gone.
+            now += 1
+            stamp[ui] = now
+            let mut l = List[u32]()
+            for w in adj[ui] {
+                let wi = w as size
+                if !gone[wi] && stamp[wi] != now {
+                    stamp[wi] = now
+                    l.push(w)
+                }
+            }
+            for w in nbrs {
+                let wi = w as size
+                if !gone[wi] && stamp[wi] != now {
+                    stamp[wi] = now
+                    l.push(w)
+                }
+            }
+            adj[ui] = l
+            heap.push((adj[ui].len(), ui))
+        }
+        adj[v] = List[u32]()
+    }
+    return order
+}
+
+// A binary heap of (degree, node), the least first; stale entries are
+// skipped where they are popped.
+struct Heap {
+    keys: List[(size, size)]
+}
+
+fn less(a: (size, size), b: (size, size)) -> bool {
+    return a.0 < b.0 || (a.0 == b.0 && a.1 < b.1)
+}
+
+fn (h: mut Heap) push(k: (size, size)) {
+    h.keys.push(k)
+    let mut i = h.keys.len() - 1
+    while i > 0 {
+        let parent = (i - 1) / 2
+        if !less(h.keys[i], h.keys[parent]) { break }
+        let t = h.keys[i]
+        h.keys[i] = h.keys[parent]
+        h.keys[parent] = t
+        i = parent
+    }
+}
+
+fn (h: mut Heap) pop() -> (size, size) {
+    let top = h.keys[0]
+    let last = h.keys.pop() or panic("sparse: the ordering's heap is empty")
+    if h.keys.len() == 0 { return top }
+    h.keys[0] = last
+    let mut i: size = 0
+    while true {
+        let l = 2 * i + 1
+        let r = l + 1
+        let mut m = i
+        if l < h.keys.len() && less(h.keys[l], h.keys[m]) { m = l }
+        if r < h.keys.len() && less(h.keys[r], h.keys[m]) { m = r }
+        if m == i { break }
+        let t = h.keys[i]
+        h.keys[i] = h.keys[m]
+        h.keys[m] = t
+        i = m
+    }
+    return top
+}

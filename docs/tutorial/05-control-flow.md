@@ -14,10 +14,10 @@ fn classify(n: int) -> string {
 }
 
 fn report() {
-    defer print("3. deferred: runs as report returns")
+    onexit print("3. deferred: runs as report returns")
     print("1. first")
     {
-        defer print("2. deferred: runs as the inner block ends")
+        onexit print("2. deferred: runs as the inner block ends")
     }
 }
 
@@ -175,19 +175,19 @@ matches, with `top` bound; an `else` may follow. `while let` goes round
 for as long as it matches, which makes `while let Some(v) =
 stack.pop()` drain a list.
 
-## defer
+## onexit and onerror
 
-`defer` runs a statement when the block it is written in ends, however
+`onexit` runs a statement when the block it is written in ends, however
 it ends: falling off the end, `return`, `break`, `?`, or a panic. Two
 in one block run in the reverse of the order they were written, which
 is the order to undo things in. The statement is run as written at
 that moment, so it sees the values of its variables then, not when the
-`defer` was reached. `errdefer` runs only when the block ends through
+`onexit` was reached. `onerror` runs only when the block ends through
 an error (chapter 6).
 
 ```dx fragment
 let f = os.open(path)?
-defer f.close()
+onexit f.close()
 ```
 
 Next: [structs, enums, match and errors](06-structs-enums-errors.md).

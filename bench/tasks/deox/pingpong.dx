@@ -1,5 +1,6 @@
 // Scheduler micro-benchmark: a channel ping-pong between two tasks, a
 // storm of short-lived tasks, and a fan-in through a buffered channel.
+import "task"
 import "time"
 
 fn pinger(a: own chan int, b: own chan int, n: int) {
@@ -9,13 +10,15 @@ fn pinger(a: own chan int, b: own chan int, n: int) {
     }
 }
 
-fn one(out: own chan int) { out <- 1 }
+fn one(out: chan int) { out <- 1 }
 
 fn main() {
     let rounds = 200000
     let a = chan int()
     let b = chan int()
-    spawn pinger(a.copy(), b.copy(), rounds)
+    let tasks = task.group()
+    let (pa, pb) = (a.copy(), b.copy())
+    tasks.start(fn() { pinger(pa.copy(), pb.copy(), rounds) })
     let t0 = time.now()
     for _ in 0..rounds {
         let v = <-a or break
@@ -26,7 +29,10 @@ fn main() {
     let n = 100000
     let out = chan int(1024)
     let t1 = time.now()
-    for _ in 0..n { spawn one(out.copy()) }
+    for _ in 0..n {
+        let o = out.copy()
+        tasks.start(fn() { one(o) })
+    }
     let mut sum = 0
     for _ in 0..n { sum += <-out or 0 }
     let storm = time.millis(time.now() - t1)

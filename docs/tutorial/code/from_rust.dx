@@ -1,5 +1,6 @@
 // The snippets of docs/from-rust.md, in one program that compiles.
 import "strings"
+import "task"
 
 struct Point {
     x: f64
@@ -137,7 +138,13 @@ fn main() {
     print(f"{also.norm2()} {root.children.len()} {child.value}")
 
     let ch = chan string(1)
-    spawn fn() { ch <- "from a task" }
+    with s = task.scope() {
+        s.start(fn() {
+            ch <- "from a task"
+            return Ok
+        })
+        s.wait() or panic("the task failed")
+    }
 }
 
 fn dial(addr: string, timeout: int = 30) -> int {

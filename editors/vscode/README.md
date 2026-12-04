@@ -75,7 +75,7 @@ server's, which is what `deox fmt` writes. To turn it off:
   enum interface import`, which open a declaration) are keywords in
   one position each and ordinary names elsewhere, so each is matched
   with its surroundings: `in` after a `for`, `borrow` after `->`,
-  `default` before a colon at the start of a line, `type` before the
+  `type` before the
   name it declares, and so on.
   F-strings are scoped as strings with their interpolations as code,
   nested braces and nested strings included.

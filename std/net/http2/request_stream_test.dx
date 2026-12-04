@@ -7,6 +7,7 @@ import "net"
 import "net/http"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 // A client's producer: count pieces of size bytes, or, for "lines",
@@ -27,10 +28,10 @@ fn (m: mut Maker) next(stop: chan ()) -> Result[Option[string], http.Error] {
     }
     if m.kind == "lines" {
         select {
-            case <-m.turn:
-                { }
-            case <-stop:
+            <-m.turn => {}
+            <-stop => {
                 return Ok(None)
+            }
         }
         return Ok(Some(f"ping {n}\n"))
     }
@@ -109,13 +110,16 @@ fn (r: Reader) open(req: http.Request, body: own Body) -> http.Response {
     return http.response(200, got)
 }
 
-fn start_streams() -> (ClientConn, string, Seen) {
+fn start_streams() -> (ClientConn, string, Seen, task.Group) {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
     let seen = Seen{ out: chan string(16), gate: chan ()(1) }
-    spawn serve_streams(l, Reader{ seen: seen.copy() })
+    let g = task.group()
+    let mut listener = Some(l)
+    let h = Reader{ seen: seen.copy() }
+    g.start(fn() { if let Some(l) = listener.take() { discard serve_streams(l, h.copy()) } })
     let cc = connect(net.dial(addr) or panic("dial"), client())
-    return (cc, f"http://{addr}", seen)
+    return (cc, f"http://{addr}", seen, g)
 }
 
 fn streaming(base: string, path: string, m: own Maker) -> http.Request {
@@ -124,7 +128,7 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
 }
 
 @test fn a_request_streams_to_its_handler() -> Result[(), Error] {
-    let (cc, base, seen) = start_streams()
+    let (cc, base, seen, server) = start_streams()
     // Sixteen windows up: the handler's reading gives the window back.
     let big = maker("pieces", 16384, 64)
     let resp = cc.send(streaming(base, "/count", big.copy()), chan ()(1))?
@@ -143,7 +147,7 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
 }
 
 @test fn a_message_is_answered_with_a_message() -> Result[(), Error] {
-    let (cc, base, _) = start_streams()
+    let (cc, base, _, server) = start_streams()
     let pings = maker("lines", 0, 3)
     let (head, body) = cc.open(streaming(base, "/echo", pings.copy()), time.after(5 * time.second))?
     assert(head.status == 200, f"{head.status}")
@@ -163,12 +167,14 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
 }
 
 @test fn a_slow_reader_holds_only_its_stream() -> Result[(), Error] {
-    let (cc, base, seen) = start_streams()
+    let (cc, base, seen, server) = start_streams()
     // /stall reads nothing until the gate opens: its client's producer
     // is held at the stream's window.
     let flood = maker("pieces", 1024, 100000)
     let stalled = streaming(base, "/stall", flood.copy())
-    spawn send_into(cc.copy(), stalled, chan string(1))
+    let mut sent = Some(stalled)
+    let c = cc.copy()
+    server.start(fn() { if let Some(req) = sent.take() { send_into(c.copy(), req, chan string(1)) } })
     time.sleep(300 * time.millisecond)
     let held = flood.made.load()
     assert(held < 100, f"{held} kibibytes made for a handler that reads nothing")
@@ -189,7 +195,7 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: own chan string) {
 }
 
 @test fn a_request_ends_short() -> Result[(), Error] {
-    let (cc, base, seen) = start_streams()
+    let (cc, base, seen, server) = start_streams()
     // A failing producer resets the stream: the handler reads an
     // error, and the caller gets the reset.
     let failing = maker("fail", 100, 3)
@@ -205,7 +211,9 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: own chan string) {
     let stop = chan ()(1)
     let out = chan string(1)
     let cut_req = streaming(base, "/count", lines.copy())
-    spawn send_until(cc.copy(), cut_req, stop.copy(), out.copy())
+    let mut cutting = Some(cut_req)
+    let (c, s, o) = (cc.copy(), stop.copy(), out.copy())
+    server.start(fn() { if let Some(req) = cutting.take() { send_until(c.copy(), req, s.copy(), o.copy()) } })
     lines.turn <- ()
     time.sleep(100 * time.millisecond)
     close(stop)

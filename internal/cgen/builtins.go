@@ -342,7 +342,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			fmt.Fprintf(&sb, "\tbool zero = %s;\n\tl.items = zero ? calloc(p_n, sizeof(%s)) : malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) dx_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\tif (!zero) for (dx_size i = 0; i < p_n; i++) l.items[i] = %s(&p_value);\n\tl.len = p_n;\n\treturn l;", zero, et, et, g.copyFn(lt.Args[0]))
 		}
 		body = sb.String()
-	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3", "cpu..vaes", "cpu..vclmul", "cpu..avx512", "cpu..avx2":
+	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3", "cpu..vaes", "cpu..vclmul", "cpu..avx512", "cpu..avx2", "cpu..bmi2":
 		// The runtime's word of features (docs/hwcrypto.md).
 		// A unit without kernels answers none (cpu.go).
 		body = fmt.Sprintf("return DX_CPU_KERNELS && (dx_cpu_word() & DX_CPU_%s) != 0;", strings.ToUpper(fn.Name()))
@@ -598,6 +598,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return self.p != NULL ? (dx_int)dx_scope_deadline(self.p) : 0;"
 	case "task.Node.shorten", "context.Node.shorten":
 		body = "if (self.p != NULL) dx_scope_shorten(self.p, (int64_t)p_at_ns);"
+	case "task.Node.expire_at", "context.Node.expire_at":
+		body = "if (self.p != NULL) dx_scope_expire_at(self.p, (int64_t)p_at_ns);"
+	case "task.Node.holds_current":
+		body = "return self.p != NULL && dx_scope_holds_current(self.p);"
 	case "task.Node.end", "context.Node.end":
 		body = "if (self.p != NULL) dx_scope_end(self.p);"
 	case "task.Node.stop", "context.Node.stop":
@@ -936,6 +940,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_sleep_ns(p_ns);"
 	case "time..sleep_or_ns":
 		body = "return dx_sleep_or(p_ns, p_stop);"
+	case "time..timer_start":
+		body = "return (uint64_t)(uintptr_t)dx_timer_chan_start(p_ns, p_period, p_ch, p_owned);"
+	case "time..timer_stop":
+		body = "dx_timer_chan_stop((void *)(uintptr_t)p_t, p_release);"
 	case "strings..fields":
 		body = fmt.Sprintf("return (%s){ dx_str_copy(p_s), 0 };", g.cType(sig.Result))
 	case "strings.Fields.count":

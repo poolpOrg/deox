@@ -32,6 +32,7 @@
 // function is additions, rotations and bitwise logic on 64-bit words,
 // with no table indexed by data and no branch on data. The state is
 // not wiped from memory.
+import "encoding/binary"
 import "encoding/hex"
 import "io"
 
@@ -517,11 +518,7 @@ fn compress(st: mut [8]u64, m: [16]u64) {
 // The sixteen big-endian words of a buffered block.
 fn words(b: [128]u8) -> [16]u64 {
     let mut m = [16]u64{}
-    for i in 0..16 as size {
-        let mut w: u64 = 0
-        for j in 0..8 as size { w = (w << 8) | b[8 * i + j] as u64 }
-        m[i] = w
-    }
+    for i in 0..16 as size { m[i] = binary.get_u64_be(b, 8 * i) }
     return m
 }
 
@@ -602,7 +599,7 @@ pub fn (h: Hasher) sum() -> string {
     let mut d = [64]u8{}
     h.sum_into(&d)
     let mut out = strbuf()
-    for i in 0..h.out { out.push_byte(d[i]) }
+    out.push_bytes(d[..h.out])
     return out.into_string()
 }
 
