@@ -504,16 +504,19 @@ __attribute__((weak)) double fmod(double a, double b) {
 }
 #endif /* DX_GENERAL_REGS_ONLY */
 
-#if defined(__riscv) && __riscv_xlen == 32
-/* Atomics on rv32 (docs/microcontrollers.md, step 4). A C compiler, and
- * LLVM for the IR, call __atomic_*_N where the machine has no
- * instruction for the operation: an 8-byte one on every rv32, which has
- * no 64-bit AMO, and every size on one without the A extension, such as
- * the ESP32-C3's rv32imc. Each is a plain load and store in a critical
- * section, which is atomic on a single core. They are defined under
- * their libatomic names through asm labels, since C may not define a
- * builtin's name, and their order arguments are ignored: the section
- * orders everything. */
+#if (defined(__riscv) && __riscv_xlen == 32) || defined(__arm__)
+/* Atomics on rv32 and the Cortex-Ms (docs/microcontrollers.md, step 4).
+ * A C compiler, and LLVM for the IR, call __atomic_*_N where the machine
+ * has no instruction for the operation: an 8-byte one on every rv32,
+ * which has no 64-bit AMO, and on every Cortex-M, which has no LDREXD;
+ * every size on an rv32 without the A extension, such as the
+ * ESP32-C3's rv32imc, and on ARMv6-M, the Cortex-M0+'s, which has no
+ * LDREX. Each is a plain load and store in a critical section, which is
+ * atomic on a single core. They are defined under their libatomic
+ * names through asm labels, since C may not define a builtin's name,
+ * and their order arguments are ignored: the section orders
+ * everything. */
+#if defined(__riscv)
 __attribute__((weak)) uintptr_t dx_host_critical_enter(void) {
 	uintptr_t saved;
 	__asm__ volatile("csrrci %0, mstatus, 8" : "=r"(saved) : : "memory");
@@ -523,6 +526,19 @@ __attribute__((weak)) uintptr_t dx_host_critical_enter(void) {
 __attribute__((weak)) void dx_host_critical_exit(uintptr_t saved) {
 	if (saved & 8) __asm__ volatile("csrsi mstatus, 8" : : : "memory");
 }
+#else
+/* PRIMASK masks every interrupt of configurable priority: saved, then
+ * set, then put back as it was. */
+__attribute__((weak)) uintptr_t dx_host_critical_enter(void) {
+	uintptr_t saved;
+	__asm__ volatile("mrs %0, primask\n\tcpsid i" : "=r"(saved) : : "memory");
+	return saved;
+}
+
+__attribute__((weak)) void dx_host_critical_exit(uintptr_t saved) {
+	__asm__ volatile("msr primask, %0" : : "r"(saved) : "memory");
+}
+#endif
 
 #define DX_ATOMIC_RMW(N, T, NAME, EXPR) \
 	T dx_atomic_##NAME##_##N(volatile void *p, T v, int order) __asm__("__atomic_" #NAME "_" #N); \
@@ -573,7 +589,7 @@ __attribute__((weak)) void dx_host_critical_exit(uintptr_t saved) {
 	DX_ATOMIC_RMW(N, T, fetch_nand, ~(old & v))
 
 DX_ATOMIC_N(8, uint64_t)
-#ifndef __riscv_atomic
+#if (defined(__riscv) && !defined(__riscv_atomic)) || (defined(__arm__) && !defined(__ARM_FEATURE_LDREX))
 DX_ATOMIC_N(1, uint8_t)
 DX_ATOMIC_N(2, uint16_t)
 DX_ATOMIC_N(4, uint32_t)

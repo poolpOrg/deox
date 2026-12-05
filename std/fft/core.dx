@@ -16,7 +16,7 @@
 // and the twiddles e^(−2πi·k/n) for k < n, their real and imaginary
 // parts apart. vector is false only for the tests that hold the vector
 // passes to these.
-struct Core[T: float] {
+struct Core[T: floating] {
     n: size
     rs: List[size]
     twr: List[T]
@@ -24,7 +24,7 @@ struct Core[T: float] {
     vector: bool
 }
 
-fn core[T: float](n: size) -> Core[T] {
+fn core[T: floating](n: size) -> Core[T] {
     let mut twr = List[T].with_capacity(n)
     let mut twi = List[T].with_capacity(n)
     for k in 0..n {
@@ -47,7 +47,7 @@ struct Pass {
 
 // The forward transform, unscaled, of the b lines of n at the start of
 // w, which is 4·n·b long at least.
-fn run_core[T: float](c: Core[T], w: mut []T, b: size) {
+fn run_core[T: floating](c: Core[T], w: mut []T, b: size) {
     let nb = c.n * b
     let mut l = c.n
     let mut s = b
@@ -79,7 +79,7 @@ fn run_core[T: float](c: Core[T], w: mut []T, b: size) {
 // at q + s·(p + t·m) for t < r, each output u times e^(−2πi·p·u/l),
 // written at q + s·(r·p + u). A twiddle of l is the table's at
 // k·(n/l).
-fn pass[T: float](c: Core[T], w: mut []T, g: Pass, r: size, l: size) {
+fn pass[T: floating](c: Core[T], w: mut []T, g: Pass, r: size, l: size) {
     for p in 0..g.m {
         for q in 0..g.s { butterfly(c, &w, g, r, l, p, q) }
     }
@@ -87,7 +87,7 @@ fn pass[T: float](c: Core[T], w: mut []T, g: Pass, r: size, l: size) {
 
 // The butterfly at p and q, for any radix: what a vector pass does for
 // the sequences past the last full vector.
-fn butterfly[T: float](c: Core[T], w: mut []T, g: Pass, r: size, l: size, p: size, q: size) {
+fn butterfly[T: floating](c: Core[T], w: mut []T, g: Pass, r: size, l: size, p: size, q: size) {
     let step = c.n / l
     if r == 2 {
         bf2(&w, g, p, q, c.twr[p * step], c.twi[p * step])
@@ -107,7 +107,7 @@ fn butterfly[T: float](c: Core[T], w: mut []T, g: Pass, r: size, l: size, p: siz
     }
 }
 
-fn bf2[T: float](w: mut []T, g: Pass, p: size, q: size, wr: T, wi: T) {
+fn bf2[T: floating](w: mut []T, g: Pass, p: size, q: size, wr: T, wi: T) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -129,7 +129,7 @@ fn bf2[T: float](w: mut []T, g: Pass, p: size, q: size, wr: T, wi: T) {
     }
 }
 
-fn bf4[T: float](w: mut []T, g: Pass, p: size, q: size, w1r: T, w1i: T, w2r: T, w2i: T, w3r: T, w3i: T) {
+fn bf4[T: floating](w: mut []T, g: Pass, p: size, q: size, w1r: T, w1i: T, w2r: T, w2i: T, w3r: T, w3i: T) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -179,7 +179,7 @@ fn bf4[T: float](w: mut []T, g: Pass, p: size, q: size, w1r: T, w1i: T, w2r: T, 
 }
 
 // ω = e^(−2πi/3) = half + i·b.
-fn bf3[T: float](w: mut []T, g: Pass, p: size, q: size, half: T, b: T, w1r: T, w1i: T, w2r: T, w2i: T) {
+fn bf3[T: floating](w: mut []T, g: Pass, p: size, q: size, half: T, b: T, w1r: T, w1i: T, w2r: T, w2i: T) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -221,7 +221,7 @@ fn bf3[T: float](w: mut []T, g: Pass, p: size, q: size, half: T, b: T, w1r: T, w
 
 // The constants of a radix 5 butterfly, ω = e^(−2πi/5) = c1 − i·s1 and
 // ω² = c2 − i·s2, and the twiddles of its outputs 1 to 4.
-struct Twiddles5[T: float] {
+struct Twiddles5[T: floating] {
     c1: T
     s1: T
     c2: T
@@ -236,7 +236,7 @@ struct Twiddles5[T: float] {
     w4i: T
 }
 
-fn bf5[T: float](w: mut []T, g: Pass, p: size, q: size, k: Twiddles5[T]) {
+fn bf5[T: floating](w: mut []T, g: Pass, p: size, q: size, k: Twiddles5[T]) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -304,7 +304,7 @@ fn bf5[T: float](w: mut []T, g: Pass, p: size, q: size, k: Twiddles5[T]) {
 
 // Any other radix: the r-point transform by its definition, with
 // ω^j = e^(−2πi·j/r) from the table.
-fn bfr[T: float](c: Core[T], w: mut []T, g: Pass, r: size, l: size, p: size, q: size) {
+fn bfr[T: floating](c: Core[T], w: mut []T, g: Pass, r: size, l: size, p: size, q: size) {
     let s = g.s
     let step = c.n / l
     let rstep = c.n / r

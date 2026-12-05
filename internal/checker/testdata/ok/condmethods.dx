@@ -42,7 +42,7 @@ fn half[T: field](x: T) -> T { return x / (T.one() + T.one()) }
 fn square[T: ring](x: T) -> T { return x * x }
 
 // Generic code whose own bound meets the where may call the method.
-fn halves[T: float](n: N[T]) -> N[T] { return n / N[T]{ v: T.one() + T.one() } }
+fn halves[T: floating](n: N[T]) -> N[T] { return n / N[T]{ v: T.one() + T.one() } }
 
 fn main() {
     let a = Wrap[int]{ v: 21 }
