@@ -671,12 +671,8 @@ jobs:
     # CI_PLATFORMS is set to `on`.
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
     runs-on: macos-15
-    timeout-minutes: 30
-    env:
-      # MoltenVK's Metal without fast math (docs/gpu.md, step 8): the
-      # kernels' SignedZeroInfNanPreserve alone left -0 * 0.37 at 0 on
-      # this runner, and std/tensor/device holds -0 to the processor's.
-      MVK_CONFIG_FAST_MATH_ENABLED: '0'
+    # internal/testrun is two steps of up to 25 minutes each.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -740,8 +736,15 @@ jobs:
           # runner has Intel SDE (TestSha512UnderSDE).
           ALLOW_SKIPS: '^TestCtValgrind: no valgrind|^TestSha512UnderSDE: DEOX_SDE names Intel SDE'
         # TestCtMsan runs in the ct-msan job and nowhere else, as in
-        # scripts/test.sh's Linux jobs.
-        run: scripts/ci-test.sh ./internal/testrun -timeout 20m -skip '^TestCtMsan$'
+        # scripts/test.sh's Linux jobs. TestStdPackagesEffects, the std
+        # tests again under the effects sanitizer, is the next step:
+        # with it, the package went past 20 minutes on this runner.
+        run: scripts/ci-test.sh ./internal/testrun -timeout 25m -skip '^(TestCtMsan|TestStdPackagesEffects)$'
+      - name: go test ./internal/testrun -run TestStdPackagesEffects
+        if: ${{ !cancelled() }}
+        env:
+          CI_TEST_LOG: test-macos-effects.log
+        run: scripts/ci-test.sh ./internal/testrun -timeout 25m -run '^TestStdPackagesEffects$'
       - name: Kernels on MoltenVK
         # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
         # dispatch on gpu.open() and compare with gpu.cpu(), and the
@@ -773,6 +776,7 @@ jobs:
           name: test-macos-log
           path: |
             test-macos.log
+            test-macos-effects.log
             test-sdl.log
             selftests-macos.log
           retention-days: 7
