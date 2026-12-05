@@ -1,0 +1,62 @@
+// A bare name in a pattern is a variant of the subject's enum, else a
+// binding; a constant is qualified (SPEC §2.9).
+import "compress/flate"
+
+let halt: u8 = 3
+let mut counter = 0
+let origin: (int, int) = (0, 0)
+
+enum State { Idle, Running(int), Done }
+
+fn misspelled(s: State) -> int {
+    return match s {
+        Running(pid) => pid
+        Idel         => 0                       // ERROR "`Idel` matches every State and is never used; did you mean the variant `Idle`? to match anything, write `_`"
+    }
+}
+
+fn near_a_payload(s: State) -> int {
+    return match s {
+        Idle    => 0
+        Done    => 1
+        Runing  => 2                            // ERROR "did you mean the variant `Running(...)`?"
+    }
+}
+
+fn unqualified(op: u8) -> string {
+    return match op {
+        halt => "halt"                          // ERROR "`halt` matches every u8 and is never used; to compare with the constant halt, write `Self.halt`, and to match anything, `_`"
+    }
+}
+
+fn unused(n: int) -> int {
+    return match n {
+        0     => 0
+        other => 1                              // ERROR "`other` matches every int and is never used; to match anything, write `_`"
+    }
+}
+
+fn not_constants(n: int, p: (int, int)) -> int {
+    let a = match n {
+        Self.counter       => 0                 // ERROR "Self.counter is a let mut, not a constant"
+        Self.nothing       => 1                 // ERROR "Self.nothing: this package has no constant nothing"
+        flate.nothing      => 2                 // ERROR "package flate has no exported constant nothing"
+        _                  => 3
+    }
+    let b = match p {
+        Self.origin => 0                        // ERROR "a pattern compares a number, a rune, a bool or a string"
+        _           => 1
+    }
+    return a + b
+}
+
+fn wrong_type(op: u8) -> int {
+    return match op {
+        flate.default_level => 0                // ERROR "constant flate.default_level has type int, and the subject u8"
+        _                   => 1
+    }
+}
+
+fn main() {
+    print(f"{misspelled(Idle)} {near_a_payload(Done)} {unqualified(3)} {unused(1)} {not_constants(1, (0, 0))} {wrong_type(3)}")
+}

@@ -66,9 +66,11 @@ type Info struct {
 	RingCalls map[ast.Expr]*ast.CallExpr
 	// Patterns resolves variant patterns and bare-name variant patterns.
 	Patterns map[ast.Pattern]*VariantInfo
-	// PatConsts maps a bare name in a pattern that is a package-level
-	// constant to a use of it: the pattern compares against its value.
-	PatConsts map[*ast.BindPat]*ast.Ident
+	// PatConsts maps a qualified name in a pattern that is a
+	// package-level constant, config.LIMIT or Self.LIMIT, to a use of
+	// it, an identifier or a selector: the pattern compares against
+	// its value.
+	PatConsts map[*ast.VariantPat]ast.Expr
 	// Closures describes every function literal.
 	Closures map[*ast.FuncLit]*ClosureInfo
 	// Conversions records what ? and or had to do with the error type.
@@ -476,7 +478,7 @@ func newInfo() *Info {
 		Calls:         map[*ast.CallExpr]*CallInfo{},
 		Variants:      map[ast.Expr]*VariantInfo{},
 		Patterns:      map[ast.Pattern]*VariantInfo{},
-		PatConsts:     map[*ast.BindPat]*ast.Ident{},
+		PatConsts:     map[*ast.VariantPat]ast.Expr{},
 		TagTests:      map[*ast.BinaryExpr]*TagTest{},
 		MixedCompares: map[*ast.BinaryExpr]bool{},
 		SizeOffsets:   map[ast.Node]bool{},

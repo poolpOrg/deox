@@ -43,7 +43,7 @@ fn main() {
     c = 4
     a += b + c
     bump(&c)
-    let xs: List[int] = List[int]()
+    let xs: List[int] = []
     let s = strings.trim("  x  ", " ")
     print(f"{a} {xs.len()} {s}")
 }
@@ -53,7 +53,6 @@ main.dx:7: Write let mut for var
 main.dx:8: Write let mut for mut
 main.dx:9: Declare c with let mut
 main.dx:12: Pass it as a mutable borrow: add &
-main.dx:13: Write List[int]()
 `
 	path := filepath.Join(dir, "main.dx")
 	if err := os.WriteFile(path, []byte(before), 0o644); err != nil {

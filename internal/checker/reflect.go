@@ -384,6 +384,7 @@ func (c *Checker) fieldHandle(e ast.Expr) (*types.Var, *types.FieldHandle) {
 		return nil, nil
 	}
 	c.info.Uses[id] = v
+	c.noteUse(v)
 	return v, h
 }
 

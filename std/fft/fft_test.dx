@@ -370,7 +370,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
     assert(s[0] == 3 && s[1] == 4 && s[2] == 0 && s[4] == 2, "fftshift of 5")
     let u = unshift(s[..])
     for i in (0 as size)..5 { assert(u[i] == xs[i], "ifftshift undoes fftshift") }
-    let e = shift([0, 1, 2, 3][..])
+    let e = shift([0, 1, 2, 3])
     assert(e[0] == 2 && e[3] == 1, "fftshift of 4")
     assert(good_size(1) == 1 && good_size(7) == 8 && good_size(11) == 12 && good_size(1001) == 1024 && good_size(1025) == 1080, "good sizes")
     assert(radices(240).len() == 4 && radices(1).len() == 0 && radices(1009).len() == 1, "radices")

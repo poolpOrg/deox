@@ -266,7 +266,7 @@ func (g *gen) typ(t ast.Expr) string {
 			return x.Name
 		case "Mode":
 			return "Mode"
-		case "AsmItemKind":
+		case "AsmItemKind", "CollKind":
 			return "int"
 		}
 		if g.isIface[x.Name] {

@@ -2513,11 +2513,16 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 	case *ast.StructLit:
 		return l.structLit(x)
 	case *ast.ArrayLit:
+		if inner := l.g.info.Erased[x]; inner != nil {
+			return l.expr(inner, want) // [] where a List is wanted: [T][]
+		}
 		return l.arrayLit(x, want)
 	case *ast.FString:
 		return l.fstring(x)
 	case *ast.CmdLit:
 		return l.expr(l.g.info.Erased[x], want) // the block that builds its Pipeline
+	case *ast.CollectionLit:
+		return l.expr(l.g.info.Erased[x], want) // the block that builds the collection
 	case *ast.OrExpr:
 		return l.orExpr(x, want)
 	case *ast.TupleLit:

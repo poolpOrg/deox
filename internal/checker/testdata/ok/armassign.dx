@@ -15,7 +15,7 @@ fn main() {
     let mut bad = 0
     let mut t = Tally{ hits: [0, 0, 0], last: "" }
     let out = chan int(4)
-    for s in ["a", "", "ccc"][..] {
+    for s in (["a", "", "ccc"])[..] {
         match parse(s) {
             Ok(v)  => n += v
             Err(_) => bad += 1  // counted, not reported

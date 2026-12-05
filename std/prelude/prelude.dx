@@ -586,6 +586,12 @@ pub struct Set[T: hashable + equatable] {
     m: Map[T, ()]
 }
 
+/// An empty set with room for n members: the first n inserts do not
+/// grow it. A set literal, [T]{a, b}, is made with it.
+pub fn Set[T].with_capacity(n: size) -> Set[T] {
+    return Set[T]{ m: Map[T, ()].with_capacity(n) }
+}
+
 /// Adds x; false when it was already there.
 pub fn (s: mut Set[T]) insert(x: own T) -> bool {
     if s.m.contains(x) { return false }

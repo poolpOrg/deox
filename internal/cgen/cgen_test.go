@@ -1099,7 +1099,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "patconst.dx",
-			wantOut: "halt jump op 9\ngreeted\njump x\nbound 5\n",
+			wantOut: "halt jump op 9 3\ngreeted\njump x\nbound 5\nbig\n",
 		},
 		{
 			file:    "shortcircuit.dx",
@@ -1847,6 +1847,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.dx", must: true},
 		{file: "../checker/testdata/ok/opborrows.dx", must: true},
 		{file: "../checker/testdata/ok/operators.dx", must: true},
+		{file: "../checker/testdata/ok/derivedorder.dx", must: true},
 		{file: "../checker/testdata/ok/ownerror.dx", must: true},
 		{file: "../checker/testdata/ok/nonetest.dx", must: true},
 		{file: "../checker/testdata/ok/slicemax.dx", must: true},
