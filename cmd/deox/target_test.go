@@ -778,8 +778,9 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Errorf("sum selftest for %s under %s: %v\n%s", tg, filepath.Base(runner), err, got)
 	}
 	// The same programs, built for this machine, say what the output must be.
-	// The backends that build for tg: the LLVM backend lays memory out
-	// for 64-bit pointers, and refuses a 32-bit target.
+	// The backends that build for tg: of the 32-bit targets, the LLVM
+	// backend builds for wasi/wasm32 alone so far, and refuses the
+	// others (docs/microcontrollers.md, step 2).
 	backends := []string{"c", "llvm"}
 	if tg.PointerBits() == 32 {
 		backends = []string{"c"}

@@ -41,7 +41,15 @@ func TestSecretsMLKEM(t *testing.T) {
 				}
 				text = strings.Replace(text, tc.old, tc.new, 1)
 			}
-			_, errs := Check(Config{StdRoot: stdRoot}, "mlkem.dx", []byte(text))
+			// The package's directory, with this file in place of
+			// mlkem.dx: checked as the standard library's, which may
+			// import crypto/internal.
+			dir, err := filepath.Abs(filepath.Join(stdRoot, "crypto", "mlkem"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			overlay := map[string][]byte{filepath.Join(dir, "mlkem.dx"): []byte(text)}
+			_, errs := CheckDir(Config{StdRoot: stdRoot, Overlay: overlay}, dir)
 			var msgs []string
 			for _, e := range errs {
 				msgs = append(msgs, e.Msg)

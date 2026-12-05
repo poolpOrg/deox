@@ -845,7 +845,10 @@ buffers, and small-vector types; well short of type-level programming.
 Inside the function the parameter is a value too: where an expression
 is wanted, `N` is the constant it stands for, of the type it was
 declared with, so `for i in 0..N`, `N / 2` and `f(N)` are written as
-with any `int`. It is passed on like any parameter, by name in
+with any `int`. A constant argument is any value of the parameter's
+type and no other: `Mod[M: u64]` takes 2^64 − 59, in decimal or in hex,
+and `Small[N: u8]` refuses 256. It is passed on like any parameter, by
+name in
 
 `zeroed[N]()` or by an array of that length. It is no place, and an
 array length is still a literal or a parameter, not an expression:
@@ -2967,6 +2970,7 @@ with the first sentence of its documentation:
 - `crypto/ed448`: Ed448 (RFC 8032, section 5.2): signatures on curve448.
 - `crypto/hkdf`: HKDF (RFC 5869): keys derived from a secret that is already strong, over any hash.
 - `crypto/hmac`: HMAC (RFC 2104, FIPS 198-1): a message authentication code from any hash and a secret key.
+- `crypto/hpke`: HPKE, hybrid public key encryption (RFC 9180): a sender who knows a recipient's public key seals messages that only the holder of its private key opens, with no exchange before the first one.
 - `crypto/md5`: MD5 (RFC 1321), for the formats and protocols that still carry it: a one-shot sum and a streaming Hasher that is also an io.Writer.
 - `crypto/mldsa`: ML-DSA (FIPS 204): the signature over module lattices that NIST standardised from Dilithium, at its three parameter sets, ML-DSA-44, ML-DSA-65 and ML-DSA-87.
 - `crypto/mlkem`: ML-KEM (FIPS 203): the key encapsulation mechanism over module lattices that NIST standardised from Kyber, at its three parameter sets, ML-KEM-512, ML-KEM-768 and ML-KEM-1024.
@@ -3011,6 +3015,7 @@ with the first sentence of its documentation:
 - `js`: The page's JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).
 - `linalg`: Linear algebra over tensors of rank 2: the products gemm and gemv, a linear system by LU, and the eigenvalues of a symmetric or any square matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas (docs/numerics.md).
 - `linalg/blas`: Package blas binds the BLAS and LAPACK routines std/linalg and std/tensor call in a build with -with blas (docs/numerics.md): CBLAS's gemm and gemv, and LAPACK's getrf and getrs, syev and geev, on OpenBLAS, or Accelerate on macOS.
+- `linalg/exact`: Exact linear algebra (docs/exactlinalg.md): Matrix[T], a dense matrix over any ring, and the algorithms each ring allows.
 - `linalg/sparse`: Sparse matrices and their solvers (docs/numerics.md, "Large and sparse systems"): Coo, triplets in any order, to build one; Csr, compressed rows, and Csc, compressed columns, to compute with; a sparse LU, and conjugate gradients and GMRES.
 - `literal`: The shapes a type takes a literal in.
 - `log`: Logging: lines with a level, a time and a prefix, to stderr through the package's functions or to any io.Writer through a Logger.
@@ -3024,6 +3029,7 @@ with the first sentence of its documentation:
 - `math/random`: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.
 - `math/rational`: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.
 - `math/special`: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).
+- `math/sym`: Symbolic expressions (docs/symbolic.md): Expr, an exact expression in symbols, rationals, π, e and i, and the elementary functions, always in a canonical form.
 - `net`: TCP and UDP sockets.
 - `net/http`: HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.
 - `net/http2`: HTTP/2 (RFC 9113) with HPACK (RFC 7541): the same requests, responses and handlers as `http`, many at a time over one connection.
@@ -3044,6 +3050,7 @@ with the first sentence of its documentation:
 - `peg`: Parsing expression grammars: a grammar in a string is parsed, checked, compiled to a small instruction set in the style of LPeg's parsing machine, and run over an input with an explicit stack, so neither a deep grammar nor a deep input can overflow the task's stack (docs/parsers.md).
 - `plot`: Package plot draws line, scatter, bar and histogram charts and writes them as SVG (docs/plotting.md).
 - `prelude`: The prelude is imported into every package without a name.
+- `quad`: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
 - `runtime`: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).
 - `runtime/sim`: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.

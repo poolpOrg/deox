@@ -251,15 +251,37 @@ func wasmReady(t *testing.T) {
 	}
 }
 
+// wasmBackends are the backends that build for wasi/wasm32: the LLVM
+// backend's IR takes the target's pointer width (docs/targets.md,
+// #462 step 1).
+var wasmBackends = []string{"c", "llvm"}
+
 // TestWasm builds the freestanding program for wasi/wasm32 and runs it
 // under wasmtime: it prints what it prints everywhere, and its panic
 // says the same and ends in a trap, as a hosted panic ends in an abort.
 func TestWasm(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWasm(t, backend) })
+	}
+}
+
+func testWasm(t *testing.T, backend string) {
+	for _, debug := range []bool{false, true} {
+		t.Run(map[bool]string{false: "release", true: "debug"}[debug], func(t *testing.T) { testWasmProg(t, backend, debug) })
+	}
+}
+
+// testWasmProg is TestWasm for one backend, built with -g or without.
+func testWasmProg(t *testing.T, backend string, debug bool) {
 	cache, dir := t.TempDir(), t.TempDir()
 	prog, _ := filepath.Abs("testdata/freestanding/prog.dx")
 	mod := filepath.Join(dir, "prog.wasm")
-	if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, prog); code != 0 {
+	args := []string{"build", "-backend=" + backend, "-target", "wasi/wasm32", "-o", mod}
+	if debug {
+		args = append(args, "-g")
+	}
+	if out, errs, code := cli(t, cache, dir, "", append(args, prog)...); code != 0 {
 		t.Fatalf("deox build -target wasi/wasm32: exit %d\n%s%s", code, out, errs)
 	}
 	var stdout, stderr bytes.Buffer
@@ -281,9 +303,16 @@ func TestWasm(t *testing.T) {
 }
 
 // TestWasmTests runs a package's tests under wasmtime: one that passes,
-// one that fails, each reported as the hosted tests are.
+// one that fails, each reported as the hosted tests are; and two of the
+// standard library's packages, which pass.
 func TestWasmTests(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWasmTests(t, backend) })
+	}
+}
+
+func testWasmTests(t *testing.T, backend string) {
 	cache, dir := t.TempDir(), t.TempDir()
 	pkg := filepath.Join(dir, "p")
 	if err := os.Mkdir(pkg, 0o755); err != nil {
@@ -297,10 +326,18 @@ func TestWasmTests(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "p")
+	out, errs, code := cli(t, cache, dir, "", "test", "-backend="+backend, "-target", "wasi/wasm32", "p")
 	if code != 1 || !strings.Contains(out, "ok   doubles") || !strings.Contains(out, "FAIL fails") ||
 		!strings.Contains(out, "twice one is not three") || !strings.Contains(out, "FAIL: 1 passed, 1 failed") {
 		t.Errorf("deox test -target wasi/wasm32: exit %d\n%s%s", code, out, errs)
+	}
+	// Two packages of the standard library: stats calls through
+	// interfaces' tables, json through maps and closures.
+	for _, p := range []string{"stats", "encoding/json"} {
+		std, _ := filepath.Abs(filepath.Join("..", "..", "std", p))
+		if out, errs, code := cli(t, cache, dir, "", "test", "-backend="+backend, "-target", "wasi/wasm32", std); code != 0 || !strings.Contains(out, "ok: ") {
+			t.Errorf("deox test -target wasi/wasm32 std/%s: exit %d\n%s%s", p, code, out, errs)
+		}
 	}
 }
 
@@ -340,6 +377,12 @@ func TestWasmSim(t *testing.T) {
 // neither of.)
 func TestWasmExamples(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWasmExamples(t, backend) })
+	}
+}
+
+func testWasmExamples(t *testing.T, backend string) {
 	if testing.Short() {
 		t.Skip("builds five examples twice")
 	}
@@ -352,7 +395,7 @@ func TestWasmExamples(t *testing.T) {
 		t.Helper()
 		src, _ := filepath.Abs(filepath.Join("..", "..", "examples", name+".dx"))
 		mod := filepath.Join(dir, name+".wasm")
-		if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
+		if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
 			t.Fatalf("deox build -target wasi/wasm32 %s: exit %d\n%s%s", name, code, out, errs)
 		}
 		return mod
@@ -421,6 +464,12 @@ func TestWasmExamples(t *testing.T) {
 // exit status, and an error of a file that is not there.
 func TestWasmSystem(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWasmSystem(t, backend) })
+	}
+}
+
+func testWasmSystem(t *testing.T, backend string) {
 	cache, dir := t.TempDir(), t.TempDir()
 	src := filepath.Join(dir, "sys.dx")
 	text := `import "os"
@@ -468,6 +517,12 @@ fn main() {
 // one thread; a deadlock is said to be one.
 func TestWasmTasks(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWasmTasks(t, backend) })
+	}
+}
+
+func testWasmTasks(t *testing.T, backend string) {
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
 		t.Skip("no binaryen, for Asyncify")
 	}
@@ -475,7 +530,7 @@ func TestWasmTasks(t *testing.T) {
 	build := func(src, name string) string {
 		t.Helper()
 		mod := filepath.Join(dir, name+".wasm")
-		if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
+		if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
 			t.Fatalf("deox build -target wasi/wasm32 %s: exit %d\n%s%s", name, code, out, errs)
 		}
 		return mod
