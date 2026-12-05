@@ -709,7 +709,11 @@ func TestStd(t *testing.T) {
 			reparse(t, name+"."+f.Name, f.Decl, true)
 		}
 		for _, typ := range all.Types {
-			reparse(t, name+"."+typ.Name, typ.Decl, true)
+			// A type declared elsewhere, string for the prelude's
+			// pushes, has methods here and no declaration.
+			if typ.Kind != "" {
+				reparse(t, name+"."+typ.Name, typ.Decl, true)
+			}
 			for _, m := range typ.Methods {
 				reparse(t, name+"."+typ.Name+"."+m.Name, m.Decl, true)
 			}

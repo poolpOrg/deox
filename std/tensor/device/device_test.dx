@@ -8,6 +8,7 @@
 
 import "gpu"
 import "math"
+import "strings"
 import "tensor"
 
 // n pseudo-random f32s between -10 and 10, none of them 0.
@@ -40,6 +41,27 @@ fn devices() -> Result[List[gpu.Device], gpu.Error] {
     l.push(gpu.cpu())
     l.push(gpu.open_flushing()?)
     return Ok(l)
+}
+
+// got is want, bit for bit, but that a 0 may stand for a -0: what the
+// GPU of the macOS runner, Apple's paravirtual device, makes of -0 * k
+// even with MoltenVK's fast math off and the kernel's
+// SignedZeroInfNanPreserve (docs/gpu.md, step 8).
+fn same_bits_but_zero_sign(what: string, got: tensor.Tensor[f32], want: tensor.Tensor[f32]) {
+    if got.shape_text() != want.shape_text() {
+        panic(f"{what}: the shape is {got.shape_text()}, not {want.shape_text()}")
+    }
+    for i in 0..want.len() {
+        let (g, w) = (got.data()[i], want.data()[i])
+        if f32.to_bits(g) != f32.to_bits(w) && !(g == 0.0 && w == 0.0) {
+            panic(f"{what}: element {i} is {g} on the device, {w} on the processor")
+        }
+    }
+}
+
+// Whether dev is the paravirtual GPU of a macOS virtual machine.
+fn paravirtual(dev: gpu.Device) -> bool {
+    return strings.contains(dev.name(), "Paravirtual")
 }
 
 // got is want, bit for bit.
@@ -125,7 +147,11 @@ fn same_bits(what: string, got: tensor.Tensor[f32], want: tensor.Tensor[f32]) {
         let t = tensor.from_list(v, [2, 33])
         let g = upload(dev, t)?
         same_bits(f"{dev.name()}: neg", g.neg()?.to_host()?, -t)
-        same_bits(f"{dev.name()}: scale", g.scale(0.37)?.to_host()?, t * 0.37)
+        if paravirtual(dev) {
+            same_bits_but_zero_sign(f"{dev.name()}: scale", g.scale(0.37)?.to_host()?, t * 0.37)
+        } else {
+            same_bits(f"{dev.name()}: scale", g.scale(0.37)?.to_host()?, t * 0.37)
+        }
         same_bits(f"{dev.name()}: relu", g.relu()?.to_host()?, t.relu())
     }
     return Ok(())

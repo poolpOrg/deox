@@ -985,7 +985,39 @@ func (p *Parser) parseInterface(pos token.Pos, attrs []*ast.Attr, pub bool) *ast
 // ---------------------------------------------------------------------------
 // Types
 
+// parseType parses a type and its suffixes: `T?` is Option[T] and `T!`
+// is Result[T, Error] (SPEC §1). A suffix applies to the whole type to
+// its left, prefixes included, so `chan T?` is an optional channel and
+// `[]int?` an optional slice; a function type's result takes the
+// suffix, `fn() -> int?`.
 func (p *Parser) parseType() ast.Type {
+	if p.is(token.NOT) {
+		p.errorf(p.tok.Pos, "there is no bare ! type: a function that succeeds with nothing or fails returns ()!, as in -> ()!, and one that never returns is -> never")
+		panic(bailout{})
+	}
+	return p.typeSuffixes(p.parseTypeOperand())
+}
+
+// typeSuffixes reads the ? and ! after a type, on its line.
+func (p *Parser) typeSuffixes(t ast.Type) ast.Type {
+	for {
+		switch {
+		case p.is(token.QUESTION):
+			t = &ast.OptionalType{Elem: t, End: p.tok.Pos}
+			p.next()
+		case p.is(token.NOT):
+			t = &ast.FallibleType{Elem: t, End: p.tok.Pos}
+			p.next()
+		default:
+			return t
+		}
+	}
+}
+
+// parseTypeOperand parses a type without its suffixes. The elements of
+// prefix types are operands too, so that a suffix after them applies
+// to the whole.
+func (p *Parser) parseTypeOperand() ast.Type {
 	pos := p.tok.Pos
 	p.splitPow()
 	switch p.tok.Kind {
@@ -993,7 +1025,7 @@ func (p *Parser) parseType() ast.Type {
 		if p.tok.Lit == "borrow" && startsType(p.peek(1).Kind) {
 			// borrow T: what an arena made; borrow alone is a name.
 			p.next()
-			return &ast.BorrowType{At: pos, Elem: p.parseType()}
+			return &ast.BorrowType{At: pos, Elem: p.parseTypeOperand()}
 		}
 		t := &ast.NamedType{At: pos, Path: []string{p.tok.Lit}}
 		p.next()
@@ -1022,11 +1054,11 @@ func (p *Parser) parseType() ast.Type {
 	case token.LBRACK:
 		p.next()
 		if p.got(token.RBRACK) {
-			return &ast.SliceType{At: pos, Elem: p.parseType()}
+			return &ast.SliceType{At: pos, Elem: p.parseTypeOperand()}
 		}
 		n := p.parseExpr()
 		p.expect(token.RBRACK)
-		return &ast.ArrayType{At: pos, Len: n, Elem: p.parseType()}
+		return &ast.ArrayType{At: pos, Len: n, Elem: p.parseTypeOperand()}
 	case token.LPAREN:
 		p.next()
 		t := &ast.TupleType{At: pos}
@@ -1041,18 +1073,18 @@ func (p *Parser) parseType() ast.Type {
 	case token.REF:
 		p.next()
 		mut := p.got(token.MUT)
-		return &ast.RefType{At: pos, Mut: mut, Elem: p.parseType()}
+		return &ast.RefType{At: pos, Mut: mut, Elem: p.parseTypeOperand()}
 	case token.WEAK:
 		p.next()
 		mut := p.got(token.MUT)
-		return &ast.WeakType{At: pos, Mut: mut, Elem: p.parseType()}
+		return &ast.WeakType{At: pos, Mut: mut, Elem: p.parseTypeOperand()}
 	case token.CHAN:
 		p.next()
-		return &ast.ChanType{At: pos, Elem: p.parseType()}
+		return &ast.ChanType{At: pos, Elem: p.parseTypeOperand()}
 	case token.MUL:
 		p.next()
 		mut := p.got(token.MUT)
-		return &ast.PtrType{At: pos, Mut: mut, Elem: p.parseType()}
+		return &ast.PtrType{At: pos, Mut: mut, Elem: p.parseTypeOperand()}
 	case token.AT:
 		// The effects of a C function pointer type, `@noblock extern
 		// "c" fn(...)`, which a call through it keeps.
@@ -1061,7 +1093,7 @@ func (p *Parser) parseType() ast.Type {
 			p.errorf(pos, "an attribute in a type is an effect of a C function pointer type: write it before extern \"c\" fn(...)")
 			panic(bailout{})
 		}
-		ft := p.parseType().(*ast.FuncType)
+		ft := p.parseTypeOperand().(*ast.FuncType)
 		ft.Attrs = attrs
 		ft.At = pos
 		return ft
@@ -1072,7 +1104,7 @@ func (p *Parser) parseType() ast.Type {
 			p.errorExpected("'fn' after extern in a type")
 			panic(bailout{})
 		}
-		ft := p.parseType().(*ast.FuncType)
+		ft := p.parseTypeOperand().(*ast.FuncType)
 		ft.Extern = abi
 		ft.At = pos
 		return ft
@@ -1113,6 +1145,72 @@ func (p *Parser) parseType() ast.Type {
 	}
 	p.errorExpected("type")
 	panic(bailout{})
+}
+
+// fallibleArg reads `T!` among the arguments in brackets after an
+// expression, f[int!](x), where a type is parsed as an expression: `!`
+// after one is no operator, so the expression is a type. (`T?` parses
+// as a `?` expression, which the checker reads as Option[T] there.)
+func (p *Parser) fallibleArg(x ast.Expr) ast.Expr {
+	if !p.is(token.NOT) {
+		return x
+	}
+	t := exprAsType(x)
+	if t == nil {
+		p.errorf(p.tok.Pos, "! after an expression: T! is a type, Result[T, Error], and what is before it is not one")
+		panic(bailout{})
+	}
+	return &ast.TypeExpr{T: p.typeSuffixes(t)}
+}
+
+// exprAsType is the type an expression spells, or nil: a name, pkg.Name,
+// Name[Args], a tuple of types, and T? as Option.
+func exprAsType(e ast.Expr) ast.Type {
+	switch e := e.(type) {
+	case *ast.TypeExpr:
+		return e.T
+	case *ast.Ident:
+		return &ast.NamedType{At: e.At, Path: []string{e.Name}}
+	case *ast.SelectorExpr:
+		if id, ok := e.X.(*ast.Ident); ok {
+			return &ast.NamedType{At: e.At, Path: []string{id.Name, e.Sel}}
+		}
+	case *ast.IndexExpr:
+		base, ok := exprAsType(e.X).(*ast.NamedType)
+		if !ok || len(base.Args) > 0 || base.Unit != nil {
+			return nil
+		}
+		n := &ast.NamedType{At: base.At, Path: base.Path, End: e.End}
+		for _, a := range e.Index {
+			if lit, ok := a.(*ast.BasicLit); ok && lit.Kind == token.INT {
+				n.Args = append(n.Args, &ast.ConstType{At: lit.At, Lit: lit.Lit})
+				continue
+			}
+			t := exprAsType(a)
+			if t == nil {
+				return nil
+			}
+			n.Args = append(n.Args, t)
+		}
+		return n
+	case *ast.TryExpr:
+		if t := exprAsType(e.X); t != nil {
+			return &ast.OptionalType{Elem: t, End: e.At}
+		}
+	case *ast.ParenExpr:
+		return exprAsType(e.X)
+	case *ast.TupleLit:
+		tt := &ast.TupleType{At: e.At, End: e.End}
+		for _, el := range e.Elems {
+			t := exprAsType(el)
+			if t == nil {
+				return nil
+			}
+			tt.Elems = append(tt.Elems, t)
+		}
+		return tt
+	}
+	return nil
 }
 
 // startsType reports whether a token of kind k can begin a type.
@@ -1646,7 +1744,7 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 				if p.startsTypeOnly() {
 					ix.Index = append(ix.Index, &ast.TypeExpr{T: p.parseType()})
 				} else {
-					ix.Index = append(ix.Index, p.parseExprAllowLit())
+					ix.Index = append(ix.Index, p.fallibleArg(p.parseExprAllowLit()))
 				}
 				if !p.more() {
 					break

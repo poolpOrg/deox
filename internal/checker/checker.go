@@ -226,6 +226,9 @@ type Checker struct {
 	// It belongs to the check, not the package: the functions are this
 	// check's objects, and two checks may run at once.
 	basicMethods map[types.BasicKind]map[string]*types.Func
+	// basicAssoc holds the prelude-declared functions on basic types:
+	// string.with_capacity.
+	basicAssoc map[types.BasicKind]map[string]*types.Func
 	// unitDecls maps each unit to its declaration, and unitResolving
 	// marks the aliases being resolved, to refuse a cycle (units.go).
 	unitDecls     map[*types.UnitSym]*ast.UnitDecl
@@ -341,6 +344,7 @@ func newChecker(cfg Config) *Checker {
 	cfg.Target = cfg.Target.Resolve()
 	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true, info: newInfo(),
 		basicMethods: map[types.BasicKind]map[string]*types.Func{},
+		basicAssoc:   map[types.BasicKind]map[string]*types.Func{},
 		srcs:         map[string][]byte{}, tightConv: map[*ast.CallExpr]bool{}}
 	c.info.Target = cfg.Target
 	c.universe = types.NewScope(nil)
@@ -1599,6 +1603,14 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		return &types.Chan{Elem: elem}
 	case *ast.PtrType:
 		return &types.Ptr{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
+	case *ast.OptionalType:
+		return c.preludeInst(c.optionType, []types.Type{c.typeOf(t.Elem, scope)}, []token.Pos{t.Elem.Pos()})
+	case *ast.FallibleType:
+		e := c.fallibleError(scope, t.End)
+		if e == types.Typ[types.Invalid] {
+			return e
+		}
+		return c.preludeInst(c.resultType, []types.Type{c.typeOf(t.Elem, scope), e}, []token.Pos{t.Elem.Pos(), t.End})
 	case *ast.FuncType:
 		sig := &types.Signature{Extern: t.Extern, Variadic: t.Variadic}
 		if len(t.Attrs) > 0 {
@@ -1725,6 +1737,43 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		}
 		return tn.Type
 	}
+}
+
+// preludeInst is Option[T] or Result[T, E] as T? and T! write them:
+// the prelude's own, whatever a package names Option or Result, with
+// the arguments held to the parameters' bounds as Option[T]'s are.
+func (c *Checker) preludeInst(typ *types.Named, args []types.Type, at []token.Pos) types.Type {
+	if typ == nil {
+		return types.Typ[types.Invalid]
+	}
+	for i, a := range args {
+		if a == types.Typ[types.Invalid] {
+			return a
+		}
+		c.checkTypeArg(typ.TypeParams[i], a, at[i])
+	}
+	return typ.Instantiate(args)
+}
+
+// fallibleError is the Error of a T! written in scope: the package's
+// own type of that name where it declares one, else the prelude's
+// boxed error (SPEC §1).
+func (c *Checker) fallibleError(scope *types.Scope, at token.Pos) types.Type {
+	obj, hidden := typeNamed(scope, "Error")
+	if obj == nil {
+		if hidden != nil {
+			c.errorf(at, "T! is Result[T, Error], and Error here is the %s %s, not a type; write Result[T, E] in full", kindOf(hidden), c.declaredAt(hidden))
+		} else {
+			c.errorf(at, "T! is Result[T, Error], and no type Error is in scope")
+		}
+		return types.Typ[types.Invalid]
+	}
+	tn := obj.(*types.TypeName)
+	if n, ok := tn.Type.(*types.Named); ok && len(n.TypeParams) > 0 && n.Args == nil {
+		c.errorf(at, "T! is Result[T, Error], and Error here is generic, %s; write Result[T, Error[...]] in full", c.declaredAt(tn))
+		return types.Typ[types.Invalid]
+	}
+	return tn.Type
 }
 
 func (c *Checker) boundHasAssoc(tp *types.TypeParam, name string) bool {
@@ -2082,6 +2131,15 @@ func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
 	d := fd.decl
 	own := d.Owner
 	tn, ok := p.Scope.LookupLocal(own.Path[0]).(*types.TypeName)
+	if !ok && p.Name == "prelude" && len(own.Args) == 0 {
+		// Functions on basic types live in the prelude.
+		if u, isType := c.universe.LookupLocal(own.Path[0]).(*types.TypeName); isType {
+			if b, isBasic := u.Type.(*types.Basic); isBasic {
+				c.resolveBasicAssoc(p, fd, b)
+				return
+			}
+		}
+	}
 	if !ok {
 		c.errorf(own.At, "%s is not a type declared in this package; a function is declared on a type, fn %s.%s(...), in the package that declares the type (SPEC §3.1)", own.Path[0], own.Path[0], d.Name)
 		return
@@ -2200,6 +2258,26 @@ func builtinAssoc(n *types.Named, name string) bool {
 		return true
 	}
 	return false
+}
+
+// resolveBasicAssoc attaches a prelude function to a basic type, as
+// string.with_capacity.
+func (c *Checker) resolveBasicAssoc(p *pkg, fd *funcDecl, b *types.Basic) {
+	d := fd.decl
+	var tps []*types.TypeParam
+	for i, tp := range d.TypeParams {
+		tps = append(tps, &types.TypeParam{Name: tp.Name, Index: i})
+	}
+	scope := c.typeParamScope(p.Scope, d.TypeParams, tps)
+	sig := c.signatureOf(d, scope, tps)
+	c.paramForms(p, fd, d, sig, "")
+	c.checkBorrowResult(d, sig)
+	fd.obj.Sig = sig
+	fd.scope = scope
+	if c.basicAssoc[b.Kind] == nil {
+		c.basicAssoc[b.Kind] = map[string]*types.Func{}
+	}
+	c.basicAssoc[b.Kind][d.Name] = fd.obj
 }
 
 // resolveBasicMethod attaches a prelude method to a basic type.
@@ -2510,7 +2588,10 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		case "hashable":
 			sat = types.IsHashable(t)
 		case "ordered":
-			sat = types.IsOrdered(t)
+			if why := types.WhyNotOrdered(t); why != "" {
+				return "it is not ordered" + orderReason(t, why), false
+			}
+			sat = true
 		case "numeric":
 			// A secret has no operator a bound could promise; a number
 			// with a unit has them, but not as generic code reads them.

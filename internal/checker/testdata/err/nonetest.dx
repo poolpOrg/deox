@@ -7,5 +7,5 @@ fn main() {
     print(f"{f == None} {g != None}")
     print(f"{f == g}")                              // ERROR "cannot compare values of type Option[fn(int) -> int] with ==; Option[fn(int) -> int] is compared through what it holds, which has no ==; ask which variant it is with a match, or with == None"
     let n = 3
-    print(f"{n == None}")                           // ERROR "mismatched types int and Option"
+    print(f"{n == None}")                           // ERROR "mismatched types int and T?"
 }

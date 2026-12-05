@@ -9,7 +9,7 @@ fn main() {
     let f = u8.saturating_add(a, 300)                // ERROR "does not fit in u8"
     let h: i8 = 128                                 // ERROR "does not fit in i8"
     let i: u32 = -1                                 // ERROR "does not fit in u32"
-    let g: u8 = u8.checked_add(a, a)                // ERROR "Option[u8]"
+    let g: u8 = u8.checked_add(a, a)                // ERROR "u8?"
     let n: int = 3
     let p = i64.pow(2, n)                           // ERROR "the exponent of i64.pow is a u64, not int; convert it, n as u64, which traps on a negative n"
     let q = u8.wrapping_pow(a, n - 1)               // ERROR "the exponent of u8.wrapping_pow is a u64, not int; convert it, (n - 1) as u64, which traps on a negative (n - 1)"

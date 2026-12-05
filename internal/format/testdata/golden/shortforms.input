@@ -1,0 +1,11 @@
+fn half(n: int)->int?{
+    return None
+}
+fn parse(s: string) -> int!{ return Ok(1) }
+fn main()->()!{
+    let a: List[int ?] = List[int?]()
+    let b: chan int?  = None
+    let c = f[int!, Option[int]](a)
+    let d: Result[int, Error] = Ok(1)
+    return Ok
+}

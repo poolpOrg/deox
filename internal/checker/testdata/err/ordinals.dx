@@ -159,6 +159,6 @@ fn main() {
     let k = Op.count(1)                             // ERROR "Op.count takes no arguments"
     let l = u8.truncate(Op.Add)                     // ERROR "u8.truncate takes an integer, not Op"
     let n = Op.Mul                                  // ERROR "Op has no variant Mul"
-    let o: Op = Op.from_ordinal(0)                  // ERROR "cannot use a value of type Option[Op] as Op"
+    let o: Op = Op.from_ordinal(0)                  // ERROR "cannot use a value of type Op? as Op"
     print(f"{a} {d} {e}")
 }

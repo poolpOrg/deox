@@ -197,6 +197,9 @@ type Info struct {
 	// assignment a = a + b recorded here.
 	OpCalls   map[ast.Expr]*ast.CallExpr
 	OpAssigns map[*ast.AssignStmt]*ast.AssignStmt
+	// StrAppends are the s += t on a string: the call s.push(t)
+	// recorded here, which the backends compile instead.
+	StrAppends map[*ast.AssignStmt]*ast.CallExpr
 	// IndexMuts are the m[i, j] on a user type whose element is
 	// changed: assigned, passed by &, the receiver of a mut method. The
 	// call recorded here is m.index_mut(i, j), typed as the raw pointer
@@ -478,6 +481,7 @@ func newInfo() *Info {
 		MixedCompares: map[*ast.BinaryExpr]bool{},
 		OpCalls:       map[ast.Expr]*ast.CallExpr{},
 		OpAssigns:     map[*ast.AssignStmt]*ast.AssignStmt{},
+		StrAppends:    map[*ast.AssignStmt]*ast.CallExpr{},
 		IndexMuts:     map[*ast.IndexExpr]*ast.CallExpr{},
 		PlaceReturns:  map[ast.Expr]bool{},
 		Closures:      map[*ast.FuncLit]*ClosureInfo{},
