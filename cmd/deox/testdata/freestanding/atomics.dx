@@ -1,0 +1,21 @@
+// std/atomic at every width, which rv32 does through the runtime's
+// __atomic_*_N where it has no instruction: 8 bytes everywhere, and
+// every width without the A extension (docs/microcontrollers.md, step 4).
+import "atomic"
+
+fn main() {
+    let mut b: u8 = 250
+    let mut h: i16 = -300
+    let mut w: u32 = 4_000_000_000
+    let mut d: i64 = 1 << 40
+    unsafe {
+        let b0 = atomic.fetch_add(&b, 10, atomic.Order.SeqCst)
+        let h0 = atomic.swap(&h, 7, atomic.Order.AcqRel)
+        let w_ok = atomic.compare_swap(&w, 4_000_000_000, 5, atomic.Order.SeqCst)
+        let w_no = atomic.compare_swap(&w, 4_000_000_000, 6, atomic.Order.Relaxed)
+        let d0 = atomic.fetch_add(&d, -1, atomic.Order.Acquire)
+        atomic.store(&d, atomic.load(&d, atomic.Order.Acquire) * 2, atomic.Order.Release)
+        atomic.fence(atomic.Order.SeqCst)
+        print(f"u8 {b0} {b}, i16 {h0} {h}, u32 {w_ok} {w_no} {w}, i64 {d0} {d}")
+    }
+}

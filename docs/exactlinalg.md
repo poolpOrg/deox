@@ -1,8 +1,8 @@
 # Exact linear algebra: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done: this page, std/linalg/exact over fields, and
-over the integers. It is written to find
+Status: built. Steps 1 to 4 of "How it would be built" are done:
+this page, std/linalg/exact over fields and over the integers, and
+the site's lines on them. It is written to find
 out where exact linear algebra lives beside std/linalg's floating-point
 routines, what a matrix over a ring looks like when `Tensor` is for
 numbers only, and which algorithms keep exact arithmetic fast enough:
@@ -340,6 +340,13 @@ scratchpad venv.
    All of it runs under both backends and with -O.
 4. **The site.** The maths sections of htdocs/for-you.html and
    htdocs/personas.html.
+
+   *Done.* personas.html's "Exact linear algebra" claim has steps 2
+   and 3: the field routines against SymPy on 1,400 matrices, and
+   `det_int`, `hnf`, `snf` and `lll` on 440 integer matrices, with
+   SymPy's LLL past 2^53. Lattice reduction and normal forms are off
+   its "Not yet a fit" and the mathematician's "Not yet" on
+   for-you.html.
 
 ## Open questions
 

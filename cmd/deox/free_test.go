@@ -40,6 +40,8 @@ pte present=true writable=false user=false frame=508218708140 avail=93 key=3 nx=
 `
 
 // lanesWant is what testdata/freestanding/lanes.dx prints.
+const atomicsWant = "u8 250 4, i16 -300 7, u32 true false 5, i64 1099511627776 2199023255550\n"
+
 const lanesWant = "[11, 12, 13, 14] [10, 20, 30, 40] [3, 6, 9, 12] 4\n[49, 49, 49, 49, 49, 49, 49, 49] 56 true\n"
 
 // TestFreestanding builds a program for none/ARCH and links the object
@@ -63,26 +65,31 @@ func TestFreestanding(t *testing.T) {
 	prog, _ := filepath.Abs("testdata/freestanding/prog.dx")
 	pte, _ := filepath.Abs("testdata/freestanding/pte.dx")
 	lanes, _ := filepath.Abs("testdata/freestanding/lanes.dx")
+	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
-	cases := []struct{ name, arch, cflags, want string }{
-		{"amd64", "amd64", "", freeWant},
-		{"arm64", "arm64", "", freeWant},
-		{"riscv64", "riscv64", "", freeWant},
+	cases := []struct{ name, arch, cflags, want, cpu string }{
+		{"amd64", "amd64", "", freeWant, ""},
+		{"arm64", "arm64", "", freeWant, ""},
+		{"riscv64", "riscv64", "", freeWant, ""},
 		// The microcontrollers, 32-bit, under qemu's Linux emulation,
 		// which runs a Cortex-M4's Thumb and rv32imac (docs/targets.md,
 		// step 7).
-		{"arm", "arm", "", freeWant},
-		{"riscv32", "riscv32", "", freeWant},
+		{"arm", "arm", "", freeWant, ""},
+		{"riscv32", "riscv32", "", freeWant, ""},
+		// The ESP32-C3's rv32imc, without the A extension, under a qemu
+		// CPU without it: every atomic is the runtime's __atomic_*_N
+		// (docs/microcontrollers.md, step 4).
+		{"riscv32-c3", "riscv32", "-march=rv32imc", freeWant, "rv32,a=false,zawrs=false"},
 		// A host that would have the panic leave every frame as it is.
-		{"no-cleanup", runtime.GOARCH, "-DDX_PANIC_NO_CLEANUP", strings.Replace(freeWant, "cleanup: the guard\n", "", 1)},
+		{"no-cleanup", runtime.GOARCH, "-DDX_PANIC_NO_CLEANUP", strings.Replace(freeWant, "cleanup: the guard\n", "", 1), ""},
 		// More room below a checked frame is the host's to give, less is
 		// refused when the runtime is compiled.
-		{"margin", runtime.GOARCH, "-DDX_STACK_MARGIN=65536", freeWant},
+		{"margin", runtime.GOARCH, "-DDX_STACK_MARGIN=65536", freeWant, ""},
 		// A kernel that saves no vector registers: a Simd of integers
 		// is lanes in general registers (docs/simd.md), where gcc
 		// refuses to return a vector. prog.dx computes with floats,
 		// which the flag refuses; lanes.dx is built alone.
-		{"general-regs", runtime.GOARCH, "-mgeneral-regs-only", lanesWant},
+		{"general-regs", runtime.GOARCH, "-mgeneral-regs-only", lanesWant, ""},
 	}
 	for _, c := range cases {
 		for _, backend := range []string{"c", "llvm"} {
@@ -132,6 +139,9 @@ func TestFreestanding(t *testing.T) {
 					}
 					ld = []string{"ld.lld", "-static"}
 					run = []string{emu}
+					if c.cpu != "" {
+						run = append(run, "-cpu", c.cpu)
+					}
 				}
 				hostObj := filepath.Join(dir, c.name+"-host.o")
 				args := append(append([]string{}, cc[1:]...), "-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-c", hostC, "-o", hostObj)
@@ -148,6 +158,20 @@ func TestFreestanding(t *testing.T) {
 						t.Fatalf("deox build -target none/%s %s: exit %d\n%s%s", arch, filepath.Base(src), code, bout, errs)
 					}
 					buildErrs = errs
+					if strings.Contains(c.cflags, "rv32imc") {
+						// Nothing of the A extension: no AMO, no LR or SC.
+						objdump := "riscv64-unknown-elf-objdump"
+						if p, err := exec.LookPath("llvm-objdump"); err == nil {
+							objdump = p
+						}
+						dis, err := exec.Command(objdump, "-d", obj).Output()
+						if err != nil {
+							t.Fatalf("%s: %v", objdump, err)
+						}
+						if m := regexp.MustCompile(`(?m)\t(amo[a-z]+\.[wd]|lr\.[wd]|sc\.[wd])\b`).Find(dis); m != nil {
+							t.Errorf("the object of %s for rv32imc has an A instruction: %s", filepath.Base(src), m)
+						}
+					}
 					nm := "nm"
 					if p, err := exec.LookPath("llvm-nm"); err == nil {
 						nm = p
@@ -193,8 +217,11 @@ func TestFreestanding(t *testing.T) {
 					var out bytes.Buffer
 					cmd := exec.Command(bin)
 					if run != nil {
-						cmd = exec.Command(run[0], bin)
+						cmd = exec.Command(run[0], append(run[1:], bin)...)
 					}
+					// qemu writes a core file where it runs when the
+					// program dies of a signal: not in the package.
+					cmd.Dir = dir
 					cmd.Stdout, cmd.Stderr = &out, &out
 					err = cmd.Run()
 					return out.String(), err
@@ -217,6 +244,14 @@ func TestFreestanding(t *testing.T) {
 				}
 				if out != c.want {
 					t.Errorf("the program printed:\n%s\nwant:\n%s", out, c.want)
+				}
+				if arch == "riscv32" {
+					// Every width of std/atomic, which rv32 does through
+					// the runtime where it has no instruction.
+					out, err := build(atomics, c.name+"-atomics", hooks)
+					if err != nil || out != atomicsWant {
+						t.Errorf("atomics.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, atomicsWant)
+					}
 				}
 				if c.cflags != "" {
 					return
@@ -251,6 +286,72 @@ func wasmReady(t *testing.T) {
 	probe.Stdin = strings.NewReader("int x;\n")
 	if probe.Run() != nil {
 		t.Skip("no clang for wasm32")
+	}
+}
+
+// TestRV32Atomics runs atomics.dx for none/riscv32 under qemu-riscv32,
+// built by both backends for rv32imac and for the ESP32-C3's rv32imc
+// (docs/microcontrollers.md, step 4). The latter runs on a CPU without
+// the A extension, so an AMO would end it with SIGILL. It needs no
+// bare-metal libgcc, as TestFreestanding's riscv32 cases do: the
+// program uses no floats, and the link drops the sections that would
+// call libgcc.
+func TestRV32Atomics(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the host is written for Linux's system calls")
+	}
+	for _, tool := range []string{"clang", "ld.lld"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	emu := qemuUser("riscv32")
+	if emu == "" {
+		t.Skip("no qemu-riscv32")
+	}
+	free := target.Target{OS: "none", Arch: "riscv32"}
+	cache, dir := t.TempDir(), t.TempDir()
+	src, _ := filepath.Abs("testdata/freestanding/atomics.dx")
+	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
+	host := filepath.Join(dir, "host.o")
+	args := append(append([]string{"--target=" + free.Triple()}, target.FreeArchFlags(free)...),
+		"-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-ffunction-sections", "-c", hostC, "-o", host)
+	if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+		t.Skipf("this clang does not build for riscv32: %v\n%s", err, out)
+	}
+	for _, isa := range []struct{ name, march, cpu string }{
+		{"rv32imac", "", "rv32"},
+		{"rv32imc", "-march=rv32imc", "rv32,a=false,zawrs=false"},
+	} {
+		for _, backend := range []string{"c", "llvm"} {
+			t.Run(isa.name+"/"+backend, func(t *testing.T) {
+				t.Setenv("DEOX_CFLAGS", strings.TrimSpace(isa.march+" -ffunction-sections -fdata-sections"))
+				obj, bin := filepath.Join(dir, isa.name+"-"+backend+".o"), filepath.Join(dir, isa.name+"-"+backend+".elf")
+				if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "none/riscv32", "-o", obj, src); code != 0 {
+					t.Fatalf("deox build: exit %d\n%s%s", code, out, errs)
+				}
+				if isa.march != "" {
+					if p, err := exec.LookPath("llvm-objdump"); err == nil {
+						dis, err := exec.Command(p, "-d", obj).Output()
+						if err != nil {
+							t.Fatal(err)
+						}
+						if m := regexp.MustCompile(`(?m)\t(amo[a-z]+\.[wd]|lr\.[wd]|sc\.[wd])\b`).Find(dis); m != nil {
+							t.Errorf("the object for rv32imc has an A instruction: %s", m)
+						}
+					}
+				}
+				if out, err := exec.Command("ld.lld", "-static", "--gc-sections", "-e", "_start", "-o", bin, host, obj).CombinedOutput(); err != nil {
+					t.Fatalf("linking: %v\n%s", err, out)
+				}
+				cmd := exec.Command(emu, "-cpu", isa.cpu, bin)
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				if err != nil || string(out) != atomicsWant {
+					t.Errorf("under %s -cpu %s: %v\n%s\nwant:\n%s", filepath.Base(emu), isa.cpu, err, out, atomicsWant)
+				}
+			})
+		}
 	}
 }
 
