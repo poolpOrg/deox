@@ -1,27 +1,44 @@
+// A constant in a pattern is qualified, Self.name for one of this
+// package, and compared; a bare name is a variant or a binding.
 let halt: u8 = 3
 let jump: u8 = 7
 let greeting = "hi"
 let mut counter = 0
 
+enum Op { Halt, Jump(u8) }
+
 fn name(op: u8) -> string {
     return match op {
-        halt  => "halt"
-        jump  => "jump"
-        other => f"op {other}"
+        Self.halt => "halt"
+        Self.jump => "jump"
+        other     => f"op {other}"
+    }
+}
+
+fn op(o: Op) -> u8 {
+    return match o {
+        Halt    => halt
+        Jump(n) => n
     }
 }
 
 fn main() {
-    print(f"{name(3)} {name(7)} {name(9)}")
+    print(f"{name(3)} {name(7)} {name(9)} {op(Halt)}")
     let word = "hi"
-    if let greeting = word { print("greeted") }
+    if let Self.greeting = word { print("greeted") }
     match (jump, "x") {
-        (halt, _) => print("no")
-        (jump, s) => print(f"jump {s}")
-        _         => print("neither")
+        (Self.halt, _) => print("no")
+        (Self.jump, s) => print(f"jump {s}")
+        _              => print("neither")
     }
-    // A mutable package-level value is not a constant: this binds.
+    // A bare name binds, even where a package-level value has its name;
+    // used in its arm, it is no catch-all by mistake.
     match 5 {
         counter => print(f"bound {counter}")
+    }
+    // Read in the guard only is read.
+    match 6 {
+        n if n > 5 => print("big")
+        _          => print("small")
     }
 }

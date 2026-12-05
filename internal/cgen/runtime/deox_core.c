@@ -415,16 +415,87 @@ dx_string dx_sb_into_string(dx_sb *sb) {
 	if (sb->data == NULL) return dx_str_from("", 0);
 	dx_strbuf *b = (dx_strbuf *)(sb->data - DX_SB_HDR);
 	dx_size len = sb->len;
-	if (sb->cap - len >= 64) {
+	dx_size cap = sb->cap;
+	if (cap - len >= 64) {
 		dx_strbuf *t = realloc(b, DX_SB_HDR + len + 1);
-		if (t != NULL) b = t;
+		if (t != NULL) {
+			b = t;
+			cap = len;
+		}
 	}
 	dx_hdr_init(&b->hdr);
+	b->hdr.flags = DX_GROW;
 	b->len = len;
+	b->cap = cap;
 	b->data[len] = 0;
 	sb->data = NULL;
 	sb->len = sb->cap = 0;
 	return (dx_string){b, 0, len};
+}
+
+/* dx_str_take and dx_str_put for the LLVM backend, which calls them. */
+void dx_str_take_sb(dx_string *s, dx_sb *sb) { *sb = dx_str_take(s); }
+void dx_str_put_sb(dx_string *s, dx_sb *sb) { dx_str_put(s, sb); }
+
+/* subtle.wipe_string: the bytes are zeroed where they lie when the
+ * string is the only one that holds its buffer, the whole buffer, its
+ * room too; a buffer it shares holds what the others see, and the
+ * string is given zeros of its own. */
+void dx_str_wipe(dx_string *s) {
+	if (dx_str_owns((dx_string){s->buf, 0, s->len})) {
+		/* Its len bounds only some of what was written. */
+		dx_rt_wipe(s->buf->data, s->buf->cap);
+		return;
+	}
+	if (!(s->buf->hdr.flags & DX_IMMORTAL) && __atomic_load_n(&s->buf->hdr.count, __ATOMIC_ACQUIRE) == 1) {
+		dx_rt_wipe(s->buf->data, s->buf->len);
+		return;
+	}
+	dx_size n = s->len;
+	dx_strbuf *b = malloc(sizeof(dx_strbuf) + n + 1);
+	if (b == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(&b->hdr);
+	b->hdr.flags = DX_GROW;
+	__builtin_memset(b->data, 0, n + 1);
+	b->len = n;
+	b->cap = n;
+	dx_str_drop(*s);
+	*s = (dx_string){b, 0, n};
+}
+
+void dx_str_reserve(dx_string *s, dx_size extra) {
+	dx_size len = s->len;
+	if (extra > (SIZE_MAX >> 2) - len) dx_panic_cstr("out of memory");
+	/* Doubling, as a builder's: appends a few bytes at a time stay
+	 * linear. */
+	dx_size cap = len + extra;
+	if (dx_str_owns(*s)) {
+		dx_strbuf *b = s->buf;
+		if (extra <= b->cap - len) return;
+		if (cap < b->cap * 2) cap = b->cap * 2;
+		if (cap < 64) cap = 64;
+		b = realloc(b, sizeof(dx_strbuf) + cap + 1);
+		if (b == NULL) dx_panic_cstr("out of memory");
+		b->cap = cap;
+		s->buf = b;
+		return;
+	}
+	/* A buffer of its own, sized for what is asked and, when that is
+	 * a push, for the pushes after it. */
+	if (extra != 0) {
+		if (cap < len * 2) cap = len * 2;
+		if (cap < 64) cap = 64;
+	}
+	dx_strbuf *b = malloc(sizeof(dx_strbuf) + cap + 1);
+	if (b == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(&b->hdr);
+	b->hdr.flags = DX_GROW;
+	if (len != 0) __builtin_memcpy(b->data, dx_str_data(*s), len);
+	b->len = len;
+	b->cap = cap;
+	b->data[len] = 0;
+	dx_str_drop(*s);
+	*s = (dx_string){b, 0, len};
 }
 
 dx_sb dx_sb_copy(const dx_sb *sb) {

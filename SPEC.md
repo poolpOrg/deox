@@ -578,10 +578,12 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   function that succeeds with nothing or fails returns `()!`; a bare
   `-> !` is refused, since `never` is the type of a function that does
   not return. `Result[T, E]` with an
-  error type of its own is written in full. The suffixes bind tighter
-  than anything else in a type: `List[int]?` is an optional list,
-  `List[int?]` a list of optional ints, and `T?!` a `Result` of an
-  `Option`.
+  error type of its own is written in full. A suffix applies to the
+  whole type to its left, prefixes included: `List[int]?` is an
+  optional list and `List[int?]` a list of optional ints, `chan T?` an
+  optional channel and `chan Option[T]` a channel of optional values;
+  a function type's result takes it, `fn() -> int?`; and `T?!` is a
+  `Result` of an `Option`.
 - **Interfaces are structural**, as in Go: a type satisfies an interface by
   having the methods. A type may also declare that it implements an interface
   explicitly, so the compiler checks the intent and reports the mismatch at
@@ -592,8 +594,10 @@ subject of an `if let` or a `while let` live for the whole `if`, its
 - **Equality, hashing, ordering and formatting are derived.** A struct,
   an enum or a tuple whose fields all compare has `==`; one whose fields
   all hash is `hashable`; one whose fields are all ordered is ordered,
-  field by field in declaration order (an enum by variant first, then
-  payload); and one whose fields all format formats as
+  field by field in declaration order (an enum by variant first, in
+  declaration order, then payload; an `Option` with `None` first, as in
+  Rust), where a float field orders nothing, since a derived
+  comparison has no answer for NaN; and one whose fields all format formats as
   `Point{x: 1, y: 2}`. A type that declares `equals`, `hash`, `compare`
   or `format` uses its own; a resource and a `shared T` derive
   formatting but neither equality nor ordering, which identity would
@@ -3103,14 +3107,15 @@ binary_search, insert_sorted and dedup, first, last, index_of, reverse,
 extend and truncate, Map with keys, values, clear, and update and
 upsert, which change a stored value in place, Set, Deque, Heap,
 OrderedMap (an AVL tree over index-linked nodes: insert, get, remove,
-update, upsert, first, last, each and each_range in key order), strbuf,
-which #608 step 6 merges into a `string` that grows when it is `mut`
-(push, push_byte, push_rune and push_bytes; copy_within, which appends
-bytes read from the builder itself and repeats them when the range
-passes the end, the match copy of an LZ77 decoder; push_repeat,
-truncate, reserve, remove_front, substring, as_bytes, a borrowed view
-that keeps the builder from growing while it lives; into_string hands
-the builder's memory to the string and copies nothing),
+update, upsert, first, last, each and each_range in key order), the
+pushes of a `mut` string (push, which `s += t` is, push_byte, push_rune
+and push_bytes; copy_within, which appends bytes read from the string
+itself and repeats them when the range passes the end, the match copy
+of an LZ77 decoder; push_repeat, truncate, reserve and
+`string.with_capacity`, remove_front, get, and as_bytes, a borrowed view
+that keeps the string from growing while it lives), and strbuf, the
+builder they replace, which #608 step 6 removes once std pushes to
+strings,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's

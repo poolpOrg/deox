@@ -2662,16 +2662,25 @@ func (g *Gen) eqFn(t types.Type) string {
 	return name
 }
 
-// cmpFn returns the name of a helper that orders two values of a type
-// with a compare() method: negative, zero or positive. It is empty for
-// a type that has none.
+// cmpFn returns the name of a helper that orders two values of a type:
+// negative, zero or positive. A type's compare() method decides when it
+// has one; a struct, an enum or a tuple that the checker found ordered
+// without one is compared field by field (derivedCmpFn). It is empty for
+// any other type.
 func (g *Gen) cmpFn(t types.Type) string {
 	n, ok := t.(*types.Named)
 	if !ok {
+		if _, ok := t.(*types.Tuple); ok {
+			return g.derivedCmpFn(t)
+		}
 		return ""
 	}
 	f := n.Method("compare")
 	if f == nil {
+		switch n.Underlying().(type) {
+		case *types.Struct, *types.Enum, *types.Tuple:
+			return g.derivedCmpFn(t)
+		}
 		return ""
 	}
 	key := "cmp:" + g.typeKey(t)
@@ -2685,6 +2694,86 @@ func (g *Gen) cmpFn(t types.Type) string {
 	fmt.Fprintf(&g.protos, "static int64_t %s(%s const *a, %s const *b);\n", name, ct, ct)
 	fmt.Fprintf(&g.funcs, "static int64_t %s(%s const *a, %s const *b) {\n\treturn (int64_t)%s((*a), (*b));\n}\n\n", name, ct, ct, g.entryV(inst))
 	return name
+}
+
+// derivedCmpFn returns a helper ordering two values of a struct, an
+// enum or a tuple with no compare() of its own: field by field in
+// declaration order, the first that differs deciding, and an enum by its
+// variant's place in the declaration before its payload (SPEC §3).
+func (g *Gen) derivedCmpFn(t types.Type) string {
+	key := "cmp:" + g.typeKey(t)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxh_cmp_" + g.mangle(t))
+	g.helpers[key] = name
+	ct := g.cType(t)
+	fmt.Fprintf(&g.protos, "static int64_t %s(%s const *a, %s const *b);\n", name, ct, ct)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static int64_t %s(%s const *a, %s const *b) {\n\tint64_t r_ = 0;\n", name, ct, ct)
+	field := func(ft types.Type, path string) {
+		fmt.Fprintf(&sb, "\tr_ = %s; if (r_ != 0) return r_;\n", g.cmpExpr(ft, "(*a)"+path, "(*b)"+path))
+	}
+	switch u := types.Underlying(t).(type) {
+	case *types.Tuple:
+		for i, e := range u.Elems {
+			field(e, fmt.Sprintf("._%d", i))
+		}
+	case *types.Struct:
+		for _, f := range u.Fields {
+			field(f.Type, "."+fieldC(f.Name))
+		}
+	case *types.Enum:
+		if n, ok := t.(*types.Named); ok && g.optionType != nil && n.Origin() == g.optionType {
+			// An Option orders None first, as Rust's and Swift's do,
+			// whatever the prelude's order of its variants (SPEC §3).
+			none := 0
+			for _, v := range u.Variants {
+				if v.Name == "None" {
+					none = v.Index
+				}
+			}
+			fmt.Fprintf(&sb, "\tif (a->tag != b->tag) return a->tag == %d ? -1 : 1;\n\tswitch (a->tag) {\n", none)
+		} else {
+			sb.WriteString("\tif (a->tag != b->tag) return (a->tag > b->tag) - (a->tag < b->tag);\n\tswitch (a->tag) {\n")
+		}
+		for _, v := range u.Variants {
+			if len(v.Fields) == 0 {
+				continue
+			}
+			fmt.Fprintf(&sb, "\tcase %d:\n", v.Index)
+			for i, f := range v.Fields {
+				field(f.Type, fmt.Sprintf(".u.%s.%s", variantC(v.Name), fieldName(f, i)))
+			}
+			sb.WriteString("\t\tbreak;\n")
+		}
+		sb.WriteString("\tdefault: break;\n\t}\n")
+	}
+	sb.WriteString("\treturn r_;\n}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+// cmpExpr returns a C expression ordering two lvalues of type t, a field
+// of a type that derives its order: negative, zero or positive.
+func (g *Gen) cmpExpr(t types.Type, a, b string) string {
+	if fn := g.cmpFn(t); fn != "" {
+		return fmt.Sprintf("%s(&%s, &%s)", fn, a, b)
+	}
+	x, ok := types.Underlying(t).(*types.Basic)
+	if !ok {
+		g.unsupported("ordering values of type " + t.String())
+		return "0"
+	}
+	switch {
+	case x.Kind == types.String || x.Kind == types.Bytes:
+		return fmt.Sprintf("(int64_t)dx_str_cmp(%s, %s)", a, b)
+	case x.IsHalf():
+		return fmt.Sprintf("(int64_t)((dx_%s_to_f32(%s) > dx_%s_to_f32(%s)) - (dx_%s_to_f32(%s) < dx_%s_to_f32(%s)))", x.Name, a, x.Name, b, x.Name, a, x.Name, b)
+	case wideKind(x) != "":
+		return fmt.Sprintf("(int64_t)dx_%s_cmp(%s, %s)", wideKind(x), a, b)
+	}
+	return fmt.Sprintf("(int64_t)((%s > %s) - (%s < %s))", a, b, a, b)
 }
 
 // eqExpr returns a C expression comparing two lvalues of type t.

@@ -1032,7 +1032,7 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/unwrap.dx:3:24: Option[int] has no method unwrap
+reference/code/mistakes/unwrap.dx:3:24: int? has no method unwrap
 1 error(s)
 ```
 
@@ -1047,7 +1047,7 @@ fn main() {
 
 ```text error
 reference/code/mistakes/nilopt.dx:2:26: nil exists only for raw pointers inside unsafe; use Option for an absent value
-reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as Option[int] in let
+reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? in let
 2 error(s)
 ```
 
@@ -1159,7 +1159,7 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/isresult.dx:4:15: Result[int, Error] has no method is_err
+reference/code/mistakes/isresult.dx:4:15: int! has no method is_err
 1 error(s)
 ```
 

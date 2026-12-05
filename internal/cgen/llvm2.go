@@ -131,9 +131,6 @@ func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
 	case *ast.BindPat:
 		vi := l.g.info.Patterns[p]
 		if vi == nil {
-			if id := l.g.info.PatConsts[p]; id != nil {
-				return l.equalsCond(t, ptr, l.expr(id, t), p.At)
-			}
 			return ""
 		}
 		return l.variantTagCond(vi, t, ptr)
@@ -180,6 +177,9 @@ func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
 		}
 		return cond
 	case *ast.VariantPat:
+		if use := l.g.info.PatConsts[p]; use != nil {
+			return l.equalsCond(t, ptr, l.expr(use, t), p.At)
+		}
 		vi := l.g.info.Patterns[p]
 		if vi == nil {
 			return "false"

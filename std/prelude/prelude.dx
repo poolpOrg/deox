@@ -479,6 +479,56 @@ pub struct Map[K: hashable + equatable, V] { }
 /// are dropped.
 @builtin pub fn (m: mut Map[K, V]) upsert(k: own K, init: own V, f: fn(mut V))
 
+/// A `mut` string grows (SPEC §5.1): the pushes below append to it,
+/// and `s += t` is `s.push(t)`. Its buffer is written in place when the
+/// string is the only one that has it; a string that shares its buffer,
+/// as a literal, a copy or a piece of another does, is copied on its
+/// first push, so that what the others hold does not change.
+///
+///   let mut out = ""
+///   for name in names { out += name; out.push_byte(',') }
+
+/// Appends the bytes of s.
+@noblock @builtin pub fn (b: mut string) push(s: string)
+/// Appends one byte.
+@noblock @builtin pub fn (b: mut string) push_byte(x: u8)
+/// Appends a rune as UTF-8.
+@noblock @builtin pub fn (b: mut string) push_rune(r: rune)
+/// The byte at i, or None past the end.
+@noalloc @nopanic @noblock @realtime @builtin pub fn (b: string) get(i: size) -> Option[u8]
+/// Appends the bytes of xs, an array, a List or a slice of bytes, in
+/// one copy.
+@noblock @builtin pub fn (b: mut string) push_bytes(xs: []u8)
+/// Appends n bytes read from the string itself, starting at offset
+/// `from`, as if one byte at a time: when from + n passes the end, the
+/// bytes just appended are read in turn, so the last len() - from
+/// bytes repeat. This is the match copy of an LZ77 decoder, at the
+/// cost of a memory copy. `from` must be below len(), or equal to it
+/// when n is 0; anything else panics as an index out of range does.
+@noblock @builtin pub fn (b: mut string) copy_within(from: size, n: size)
+/// Appends the byte x, n times.
+@noblock @builtin pub fn (b: mut string) push_repeat(x: u8, n: size)
+/// Drops the bytes from offset n on; a string of n bytes or fewer is
+/// left alone. The memory is kept for what is pushed next.
+@noalloc @noblock @builtin pub fn (b: mut string) truncate(n: size)
+/// Makes room for `extra` more bytes now, so that pushing them does
+/// not allocate.
+@noblock @builtin pub fn (b: mut string) reserve(extra: size)
+/// An empty string with room for n bytes: the pushes that fit in them
+/// allocate nothing, and it grows as any other past them.
+///
+///   let mut out = string.with_capacity(input.len())
+pub fn string.with_capacity(n: size) -> string {
+    let mut s = ""
+    s.reserve(n)
+    return s
+}
+/// Removes the first n bytes; n above len() panics.
+@noblock @builtin pub fn (b: mut string) remove_front(n: size)
+/// The bytes as a slice, without a copy. The slice borrows the string:
+/// nothing can be pushed while it is in use.
+@noalloc @nopanic @noblock @realtime @builtin pub fn (b: string) as_bytes() -> borrow []u8
+
 /// A growable string builder (SPEC §5.1).
 @builtin @shareable @copyable
 pub struct strbuf { }

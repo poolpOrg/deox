@@ -565,25 +565,27 @@ fn (p: mut Printer) typ_named(t: NamedType) -> string {
 
 fn (p: mut Printer) typ(t: Type) -> string {
     return match t {
-        BorrowType(x)  => "borrow " + p.opt_type(x.elem)
-        BoundParam(x)  => x.name + ": " + p.bound_list(x.bounds)
-        BoundSet(x)    => {
+        BorrowType(x)   => "borrow " + p.opt_type(x.elem)
+        BoundParam(x)   => x.name + ": " + p.bound_list(x.bounds)
+        BoundSet(x)     => {
             let mut alts = List[string]()
             for alt in x.alts { alts.push(p.bound_list(alt)) }
             strings.join(alts, " | ")
         }
-        ConstType(x)   => x.lit.copy()
-        UnitArgType(x) => opt_unit(x.unit)
-        NamedType(x)   => p.typ_named(x)
-        ArrayType(x)   => "[" + p.opt_expr(x.len) + "]" + p.opt_type(x.elem)
-        SliceType(x)   => "[]" + p.opt_type(x.elem)
-        TupleType(x)   => "(" + p.type_list(x.elems) + ")"
-        RefType(x)     => (if x.mut_ { "ref mut " } else { "ref " }) + p.opt_type(x.elem)
-        WeakType(x)    => (if x.mut_ { "weak mut " } else { "weak " }) + p.opt_type(x.elem)
-        ChanType(x)    => "chan " + p.opt_type(x.elem)
-        PtrType(x)     => (if x.mut_ { "*mut " } else { "*" }) + p.opt_type(x.elem)
-        FuncType(x)    => p.func_type(x)
-        KnownType(_)   => ""  // no source spells it
+        ConstType(x)    => x.lit.copy()
+        UnitArgType(x)  => opt_unit(x.unit)
+        NamedType(x)    => p.typ_named(x)
+        ArrayType(x)    => "[" + p.opt_expr(x.len) + "]" + p.opt_type(x.elem)
+        SliceType(x)    => "[]" + p.opt_type(x.elem)
+        TupleType(x)    => "(" + p.type_list(x.elems) + ")"
+        RefType(x)      => (if x.mut_ { "ref mut " } else { "ref " }) + p.opt_type(x.elem)
+        WeakType(x)     => (if x.mut_ { "weak mut " } else { "weak " }) + p.opt_type(x.elem)
+        ChanType(x)     => "chan " + p.opt_type(x.elem)
+        PtrType(x)      => (if x.mut_ { "*mut " } else { "*" }) + p.opt_type(x.elem)
+        FuncType(x)     => p.func_type(x)
+        OptionalType(x) => p.opt_type(x.elem) + "?"
+        FallibleType(x) => p.opt_type(x.elem) + "!"
+        KnownType(_)    => ""  // no source spells it
     }
 }
 
