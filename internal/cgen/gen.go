@@ -2580,7 +2580,19 @@ func (g *Gen) derivedCmpFn(t types.Type) string {
 			field(f.Type, "."+fieldC(f.Name))
 		}
 	case *types.Enum:
-		sb.WriteString("\tif (a->tag != b->tag) return (a->tag > b->tag) - (a->tag < b->tag);\n\tswitch (a->tag) {\n")
+		if n, ok := t.(*types.Named); ok && g.optionType != nil && n.Origin() == g.optionType {
+			// An Option orders None first, as Rust's and Swift's do,
+			// whatever the prelude's order of its variants (SPEC §3).
+			none := 0
+			for _, v := range u.Variants {
+				if v.Name == "None" {
+					none = v.Index
+				}
+			}
+			fmt.Fprintf(&sb, "\tif (a->tag != b->tag) return a->tag == %d ? -1 : 1;\n\tswitch (a->tag) {\n", none)
+		} else {
+			sb.WriteString("\tif (a->tag != b->tag) return (a->tag > b->tag) - (a->tag < b->tag);\n\tswitch (a->tag) {\n")
+		}
 		for _, v := range u.Variants {
 			if len(v.Fields) == 0 {
 				continue
