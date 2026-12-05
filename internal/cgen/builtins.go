@@ -204,7 +204,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return p_a.len == p_b.len && (p_a.len == 0 || memcmp(p_a.ptr, p_b.ptr, p_a.len) == 0);"
 	case "bytes..index_of":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_offset i = dx_bytes_index(p_hay.ptr, p_hay.len, p_needle.ptr, p_needle.len);\n\tif (i < 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
+		body = fmt.Sprintf("dx_offset i = dx_bytes_index(p_hay.ptr, p_hay.len, p_needle.ptr, p_needle.len);\n\tif (i < 0) return (%s){ .tag = DX_OPT_NONE };\n\treturn (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
 	case "bytes..common_prefix":
 		body = "return dx_common_prefix(p_a.ptr, p_b.ptr, p_a.len < p_b.len ? p_a.len : p_b.len);"
 	case "strings..common_prefix":
@@ -550,11 +550,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_cwd();"
 	case "strings..last_index":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf(`if (p_sub.len > p_s.len) return (%s){ .tag = 1 };
+		body = fmt.Sprintf(`if (p_sub.len > p_s.len) return (%s){ .tag = DX_OPT_NONE };
 	for (dx_size i = p_s.len - p_sub.len + 1; i > 0; i--) {
-		if (memcmp(dx_str_data(p_s) + i - 1, dx_str_data(p_sub), p_sub.len) == 0) return (%s){ .tag = 0, .u.v_Some = { ._0 = i - 1 } };
+		if (memcmp(dx_str_data(p_s) + i - 1, dx_str_data(p_sub), p_sub.len) == 0) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = i - 1 } };
 	}
-	return (%s){ .tag = 1 };`, rt, rt, rt)
+	return (%s){ .tag = DX_OPT_NONE };`, rt, rt, rt)
 	case "net..listen", "net..dial", "net..dial_until":
 		rt := sig.Result.(*types.Named)
 		call, stop, keep := "dx_rt_listen(p_addr, &fd)", "", "NULL"
@@ -809,7 +809,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s)self.p;", g.cType(sig.Result))
 	case "strings..index":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_offset i = dx_str_index(p_s, p_sub);\n\tif (i < 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
+		body = fmt.Sprintf("dx_offset i = dx_str_index(p_s, p_sub);\n\tif (i < 0) return (%s){ .tag = DX_OPT_NONE };\n\treturn (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
 	case "strings..contains":
 		body = "return dx_str_index(p_s, p_sub) >= 0;"
 	case "strings..starts_with":
@@ -877,26 +877,26 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_str_copy(p_b);"
 	case "strings..ascii_upper", "strings..ascii_lower":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s r;\n\tr.tag = !dx_str_case_ascii(p_s, %v, &r.u.v_Some._0);\n\treturn r;", rt, fn.Name() == "ascii_upper")
+		body = fmt.Sprintf("%s r;\n\tr.tag = dx_str_case_ascii(p_s, %v, &r.u.v_Some._0) ? DX_OPT_SOME : DX_OPT_NONE;\n\treturn r;", rt, fn.Name() == "ascii_upper")
 	case "strings..repeat":
 		body = `dx_sb sb = dx_sb_new();
 	for (dx_size i = 0; i < p_n; i++) dx_sb_push_str(&sb, p_s);
 	return dx_sb_into_string(&sb);`
 	case "strings..parse_int_base":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int_base(p_s, p_base, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int_base(p_s, p_base, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "strings..parse_float":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_float(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_float(p_s, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "strings..parse_f16", "strings..parse_bf16", "strings..parse_f32":
 		// Read exactly and rounded to odd at 53 bits, from which the
 		// narrow format rounds once (deox_parse.c).
 		rt := g.cType(sig.Result)
 		round := map[string]string{"parse_f16": "dx_f16_from_f64(v)", "parse_bf16": "dx_bf16_from_f64(v)", "parse_f32": "(dx_f32)v"}[fn.Name()]
-		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_odd(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = %s } };\n\treturn (%s){ .tag = 1 };", rt, round, rt)
+		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_odd(p_s, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = %s } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, round, rt)
 	case "strings..parse_int":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int(p_s, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "os..create":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
@@ -918,7 +918,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int e = dx_rt_remove(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..env":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_string v;\n\tif (dx_rt_getenv(p_name, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_string v;\n\tif (dx_rt_getenv(p_name, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "os..exit":
 		body = "dx_exit((int)p_code);"
 	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2",
@@ -984,7 +984,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_count_fields(self->s, &self->pos);"
 	case "strings.Fields.next":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_string out;\n\tif (dx_rt_next_field(self->s, &self->pos, &out)) return (%s){ .tag = 0, .u.v_Some = { ._0 = dx_str_copy(out) } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_string out;\n\tif (dx_rt_next_field(self->s, &self->pos, &out)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = dx_str_copy(out) } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 		// A loop that discards the element (for _ in fields) advances
 		// without the copy and the drop of each field (skipsElements).
 		fmt.Fprintf(&g.protos, "static bool %s_skip(%s *self);\n", inst.name, g.cType(sig.Recv.Type))
