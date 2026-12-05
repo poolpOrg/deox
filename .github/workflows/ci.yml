@@ -78,6 +78,39 @@ env:
   GOFLAGS: -buildvcs=false
 
 jobs:
+  # Which of the heavy jobs a pull request needs: those that test what
+  # differs from one platform or architecture to another run only when
+  # it touches what they test (scripts/ci-changes.sh --jobs). A push and
+  # a merge group run them all.
+  changes:
+    name: which heavy jobs run
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.jobs.outputs.android }}
+      arm64: ${{ steps.jobs.outputs.arm64 }}
+      windows_cross: ${{ steps.jobs.outputs.windows_cross }}
+      blas: ${{ steps.jobs.outputs.blas }}
+      ct_msan: ${{ steps.jobs.outputs.ct_msan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: jobs
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.pull_request.base.sha }}
+          # The merge commit checked out: its difference from the base is
+          # the pull request's.
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            scripts/ci-changes.sh --jobs "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+          else
+            for job in android arm64 windows_cross blas ct_msan; do echo "$job=true" >> "$GITHUB_OUTPUT"; done
+          fi
+
   lint:
     name: gofmt, vet, shellcheck
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
@@ -531,7 +564,8 @@ jobs:
   # and clang build and link it.
   blas:
     name: -with blas (std/linalg, std/tensor, std/ode on OpenBLAS)
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') && needs.changes.outputs.blas != 'false' }}
+    needs: changes
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -555,7 +589,8 @@ jobs:
 
   ct-msan:
     name: constant time on the real CPU (MemorySanitizer)
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
+    needs: changes
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     # TestCtMsan: std/crypto's memcheck_ tests under MemorySanitizer
@@ -692,8 +727,9 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CI_TEST_LOG: test-macos.log
-          # Valgrind does not run on macOS (TestCtValgrind).
-          ALLOW_SKIPS: '^TestCtValgrind: no valgrind'
+          # Valgrind does not run on macOS (TestCtValgrind), and no
+          # runner has Intel SDE (TestSha512UnderSDE).
+          ALLOW_SKIPS: '^TestCtValgrind: no valgrind|^TestSha512UnderSDE: DEOX_SDE names Intel SDE'
         run: scripts/ci-test.sh ./internal/testrun -timeout 20m
       - name: Kernels on MoltenVK
         # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
@@ -732,7 +768,8 @@ jobs:
 
   windows-cross:
     name: Windows, cross-built on Linux
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.windows_cross != 'false' }}
+    needs: changes
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
     # How a program is shipped to Windows from Linux: `deox build
@@ -775,11 +812,11 @@ jobs:
   windows:
     name: Windows (build, check, std tests, selftests)
     runs-on: windows-latest
-    needs: windows-cross
+    needs: [windows-cross, changes]
     # Billed at a multiple of a Linux minute: runs for a push to the
     # `platforms` branch or main, or on every push once the repository variable
     # CI_PLATFORMS is set to `on`.
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (!cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on')) }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (!cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on')) && needs.changes.outputs.windows_cross != 'false' }}
     timeout-minutes: 45
     # The Windows port was written on Linux, where its programs compile
     # and link and cannot be run; this job is where they run. Every step
@@ -959,7 +996,8 @@ jobs:
 
   android:
     name: Android (builds, and the tests in an emulator)
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.android != 'false' }}
+    needs: changes
     # docs/mobile.md, step 4: every example built for android/arm64 and
     # android/amd64 with the NDK the runner's image carries
     # ($ANDROID_NDK_HOME), then std's tests and the examples' selftests
@@ -1080,7 +1118,8 @@ jobs:
     # this one private the job would be skipped, and linux/arm64 covered
     # by the driver job, which cross-builds for it and runs the result
     # under qemu. A failure here fails "all checks".
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event.repository.private == false) }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event.repository.private == false) && needs.changes.outputs.arm64 != 'false' }}
+    needs: changes
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     # Three shards, run at once (SHARD in scripts/test.sh): together
@@ -1119,7 +1158,7 @@ jobs:
   all:
     name: all checks
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
-    needs: [lint, fast, frontend, driver, safari, backends, blas, ct-msan, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, fast, frontend, driver, safari, backends, blas, ct-msan, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:

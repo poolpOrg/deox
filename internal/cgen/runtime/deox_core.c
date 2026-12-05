@@ -44,8 +44,9 @@ static void dx_cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
 /* SHA-NI's and AES-NI's kernels also shuffle with SSSE3 and SSE4.1,
  * which every CPU with SHA or AES-NI has; one that says otherwise gets
  * neither. SHA512's are VEX instructions on ymm registers, which need
- * AVX and the system's saving of their state (OSXSAVE, then XCR0's bits
- * 1 and 2). VAES and VPCLMULQDQ on ymm registers are AVX2's (vaes,
+ * AVX2 and the system's saving of their state (OSXSAVE, then XCR0's
+ * bits 1 and 2), and a compiler that knows them, gcc 14 or clang 18
+ * (DX_CPU_SHA512_X86): with an older one sha512 is not reported. VAES and VPCLMULQDQ on ymm registers are AVX2's (vaes,
  * vclmul), and on zmm registers AVX-512's: avx512 is its foundation with
  * the byte and word forms and the 128- and 256-bit encodings (F, BW,
  * VL), and the system's saving of the zmm state as well (XCR0's bits 5
@@ -85,7 +86,9 @@ uint64_t dx_cpu_x86(void) {
 		if (avx2 && zmm && (r[1] & fbwvl) == fbwvl) w |= DX_CPU_AVX512;
 		if (subs >= 1) {
 			dx_cpuid(7, 1, r);
-			if ((r[0] & 1u) && ymm) w |= DX_CPU_SHA512;
+			// SHA512, on AVX2's registers, where this build's
+			// compiler can make its kernels (DX_CPU_SHA512_X86).
+			if ((r[0] & 1u) && avx2 && DX_CPU_SHA512_X86) w |= DX_CPU_SHA512;
 		}
 	}
 #endif

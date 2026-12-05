@@ -1,0 +1,113 @@
+// std/interp against SciPy's interpolate: the datasets and interpolants
+// that testdata/scipy/interp.py wrote into interp.txt, each one's
+// values and first and second derivatives at points across and beyond
+// the data, its integrals and its roots. The interpolants are built as
+// SciPy builds them and evaluated as PPoly evaluates, with no libm
+// function, so the values, derivatives and integrals are SciPy's bit
+// for bit on every platform; the roots, which SciPy finds as a
+// companion matrix's eigenvalues and std/interp by bisection, agree to
+// rounding.
+import "math"
+import "strings"
+
+@embed("testdata/scipy/interp.txt") let interp_txt: string
+
+fn num(s: string) -> f64 {
+    return strings.parse_float(s) or panic(f"interp.txt: not a number: {s}")
+}
+
+fn rest(w: List[string]) -> List[f64] {
+    let mut out = List[f64]()
+    for i in 1..w.len() {
+        if w[i].len() > 0 { out.push(num(w[i])) }
+    }
+    return out
+}
+
+fn build(kind: string, x: []f64, y: []f64) -> Piecewise {
+    let r = if kind == "linear" {
+        linear(x, y)
+    } else if kind == "pchip" {
+        pchip(x, y)
+    } else if kind == "notaknot" {
+        cubic(x, y)
+    } else if kind == "natural" {
+        cubic(x, y, Bc.Natural)
+    } else if kind == "clamped" {
+        cubic(x, y, Bc.Clamped(0.0, 0.0))
+    } else if kind == "slopes" {
+        cubic(x, y, Bc.Clamped(1.5, -2.0))
+    } else {
+        panic(f"interp.txt: no kind {kind}")
+    }
+    match r {
+        Ok(p)  => return p.copy()
+        Err(e) => panic(e.message())
+    }
+}
+
+fn same(what: string, got: f64, want: f64) {
+    // Three points with not-a-knot ends are the one parabola, which
+    // SciPy finds by LAPACK's dgesv, OpenBLAS's LU, and std/interp by
+    // the reference dgetrf's steps: 7.5e-15 apart at most.
+    if strings.starts_with(what, "three notaknot") {
+        assert(math.abs(got - want) <= 1e-13 * math.fmax(1.0, math.abs(want)), f"{what}: {got}, and SciPy's {want}")
+        return
+    }
+    let ok = f64.to_bits(got) == f64.to_bits(want) || (math.is_nan(got) && math.is_nan(want))
+    assert(ok, f"{what}: {got}, and SciPy's {want}")
+}
+
+@test fn as_scipy_interpolates() {
+    let mut data = ""
+    let mut x = List[f64]()
+    let mut y = List[f64]()
+    let mut kind = ""
+    let mut at = List[f64]()
+    let mut p = Piecewise{ x: List[f64](), c: List[f64](), k: 0 }
+    let mut kinds: size = 0
+    for line in strings.lines(interp_txt) {
+        if line.len() == 0 || strings.starts_with(line, "#") { continue }
+        let w = strings.split(line, " ")
+        if w[0] == "data" {
+            data = w[1].copy()
+        } else if w[0] == "x" {
+            x = rest(w)
+        } else if w[0] == "y" {
+            y = rest(w)
+        } else if w[0] == "kind" {
+            kind = w[1].copy()
+            p = build(kind, x[..], y[..])
+            kinds += 1
+        } else if w[0] == "at" {
+            at = rest(w)
+        } else if w[0] == "v" || w[0] == "d1" || w[0] == "d2" {
+            let want = rest(w)
+            assert(want.len() == at.len(), f"{data} {kind}: {want.len()} values for {at.len()} points")
+            for i in 0..at.len() {
+                let got = if w[0] == "v" { p.at(at[i]) } else if w[0] == "d1" { p.deriv(at[i]) } else { p.deriv2(at[i]) }
+                same(f"{data} {kind} {w[0]} at {at[i]}", got, want[i])
+            }
+        } else if w[0] == "int" {
+            let v = rest(w)
+            let mut i: size = 0
+            while i + 2 < v.len() + 1 && i < v.len() {
+                same(f"{data} {kind} integral from {v[i]} to {v[i + 1]}", p.integral(v[i], v[i + 1]), v[i + 2])
+                i += 3
+            }
+        } else if w[0] == "roots" {
+            // SciPy finds a root at a breakpoint from both pieces, the
+            // two a few ulps apart; std/interp gives it once.
+            let mut want = List[f64]()
+            for r in rest(w) {
+                if want.len() == 0 || math.abs(r - want[want.len() - 1]) > 1e-9 * math.fmax(1.0, math.abs(r)) { want.push(r) }
+            }
+            let got = p.roots()
+            assert(got.len() == want.len(), f"{data} {kind}: {got.len()} roots, and SciPy's {want.len()}")
+            for i in 0..want.len() {
+                assert(math.abs(got[i] - want[i]) <= 1e-9 * math.fmax(1.0, math.abs(want[i])), f"{data} {kind}: root {got[i]}, and SciPy's {want[i]}")
+            }
+        }
+    }
+    assert(kinds == 48, f"{kinds} interpolants in interp.txt")
+}

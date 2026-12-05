@@ -1,0 +1,87 @@
+// X448 (RFC 7748): Diffie-Hellman key agreement on curve448. Two
+// parties each make a secret and send the other its public key; both
+// then compute the same 56 bytes, which nobody who only saw the public
+// keys can.
+//
+//   let (secret, public) = x448.generate()
+//   let shared = x448.shared(secret, theirs)?           // theirs: the peer's 56 bytes
+//   let key = hkdf.derive(sha512.hash, shared, salt, "my protocol v1", 32)?
+//
+// X448 is the larger sibling of `x25519`, about 224 bits of security
+// against 128: use it where a protocol names it, or where the margin
+// is wanted. A secret and a public key are 56 bytes each, any 56
+// bytes: there is nothing to validate.
+//
+// The shared secret is not a key: pass it through `hkdf` with the two
+// public keys or a transcript in the info. Nothing here authenticates
+// the peer: `ed448` signs. `shared` refuses a result of all zeros,
+// which a peer gets by sending a point of low order, as RFC 7748
+// section 6.2 tells a protocol to check. A public key of p or more is
+// reduced, as the RFC says.
+//
+// What is promised about time: `public_key` and `shared` take the same
+// time whatever the secret and the peer's key hold; the arithmetic is
+// that of `curve448`, over secrets the checker holds to it. There are
+// two `declassify` calls: where a key leaves as a string, and the
+// outcome of the check for a point of low order. The keys, strings,
+// are not wiped from memory, and side channels other than time are out
+// of scope.
+import "crypto/curve448"
+import "crypto/subtle"
+
+/// The size in bytes of a secret, of a public key and of a shared
+/// secret.
+pub let key_size: size = 56
+
+/// What can be wrong with a key.
+pub enum Error {
+    /// A secret or a public key is not 56 bytes long; `got` is its
+    /// length.
+    KeyLength(got: size)
+    /// The shared secret is all zeros: the peer's public key is a
+    /// point of low order, not a key.
+    LowOrder
+}
+
+/// The error as one line starting with "x448: ".
+pub fn (e: Error) message() -> string {
+    return match e {
+        KeyLength(got) => f"x448: a key is {key_size} bytes, not {got}"
+        LowOrder       => "x448: the peer's public key is a point of low order"
+    }
+}
+
+fn array(s: string) -> Result[[56]Secret[u8], Error] {
+    if s.len() != key_size { return Err(KeyLength(got: s.len())) }
+    let mut out = [56]Secret[u8]{}
+    for i in 0..56 as size { out[i] = s[i] }
+    return Ok(out)
+}
+
+// The bytes as a string, which is how a key leaves.
+fn text(b: [56]Secret[u8]) -> string {
+    let mut sb = strbuf()
+    for i in 0..56 as size { sb.push_byte(declassify(b[i])) }
+    return sb.into_string()
+}
+
+/// The public key of a 56-byte secret. Constant time.
+pub fn public_key(secret: string) -> Result[string, Error] {
+    let pk = curve448.x448_base(array(secret)?)
+    let mut sb = strbuf()
+    for i in 0..56 as size { sb.push_byte(pk[i]) }
+    return Ok(sb.into_string())
+}
+
+/// The secret shared with the holder of peer_public: 56 bytes, the
+/// same that the peer computes from its secret and our public key.
+/// `LowOrder` when it would be all zeros. Constant time, the check
+/// included.
+pub fn shared(secret: string, peer_public: string) -> Result[string, Error] {
+    let out = curve448.x448(array(secret)?, array(peer_public)?)
+    let zeros = [56]Secret[u8]{}
+    // Whether the result is refused is public; which bytes it holds is
+    // not, and the comparison reads them all.
+    if declassify(subtle.equal_secrets(out[..], zeros[..])) != 0 { return Err(LowOrder) }
+    return Ok(text(out))
+}
