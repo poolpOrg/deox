@@ -37,4 +37,13 @@ fn main() {
     w += piece
     fits(&w, 0)
     print(f"{w.len()} {piece}")
+    // The strings of an empty array literal are empty, and grow.
+    let mut a = [3]string{}
+    a[1] += "x"
+    a[2].push_byte(u8.truncate(121))
+    let mut grid = [2][2]string{}
+    grid[1][0] += "g"
+    let mut pairs = [2](string, int){}
+    pairs[0].0 += "p"
+    print(f"[{a[0]}][{a[1]}][{a[2]}] [{grid[0][1]}][{grid[1][0]}] [{pairs[0].0}{pairs[1].0}{pairs[1].1}]")
 }

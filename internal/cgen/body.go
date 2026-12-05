@@ -3455,6 +3455,10 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 			// Nothing to zero: a 0 would be one element too many.
 			return g.ownedTemp(t, fmt.Sprintf("(%s){ }", g.cType(t)), consume)
 		}
+		if zeroNeedsInit(t) {
+			// [4]string{}: four empty strings, not four without a buffer.
+			return g.ownedTemp(t, g.zeroValue(t), consume)
+		}
 		return g.ownedTemp(t, fmt.Sprintf("(%s){ 0 }", g.cType(t)), consume)
 	}
 	if g.info.Borrowed[x] {
@@ -3973,8 +3977,65 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 	return "0"
 }
 
+// zeroNeedsInit reports whether t's default value is not all zero bits:
+// a string, whose default is the empty literal, or an array, a tuple or
+// a struct that holds one where it lies. Zero bits there would be a
+// string with no buffer, which nothing reads safely.
+func zeroNeedsInit(t types.Type) bool {
+	switch u := types.Underlying(t).(type) {
+	case *types.Basic:
+		return u.Kind == types.String || u.Kind == types.Bytes
+	case *types.Array:
+		return u.Len > 0 && zeroNeedsInit(u.Elem)
+	case *types.Tuple:
+		for _, e := range u.Elems {
+			if zeroNeedsInit(e) {
+				return true
+			}
+		}
+	case *types.Struct:
+		for _, f := range u.Fields {
+			if zeroNeedsInit(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // zeroValue returns the default value of t (SYNTAX.md §14).
 func (g *Gen) zeroValue(t types.Type) string {
+	return g.zeroValueAt(t, 0)
+}
+
+// zeroValueAt is zeroValue at a depth of nested arrays, which names the
+// loop of each.
+func (g *Gen) zeroValueAt(t types.Type, depth int) string {
+	if zeroNeedsInit(t) {
+		switch u := types.Underlying(t).(type) {
+		case *types.Array:
+			// Element by element: the array may be long.
+			z, i := fmt.Sprintf("z%d_", depth), fmt.Sprintf("i%d_", depth)
+			return fmt.Sprintf("({ %s %s; for (dx_size %s = 0; %s < %d; %s++) %s.a[%s] = %s; %s; })",
+				g.cType(t), z, i, i, u.Len, i, z, i, g.zeroValueAt(u.Elem, depth+1), z)
+		case *types.Tuple:
+			var parts []string
+			for i, e := range u.Elems {
+				if zeroNeedsInit(e) {
+					parts = append(parts, fmt.Sprintf("._%d = %s", i, g.zeroValueAt(e, depth)))
+				}
+			}
+			return fmt.Sprintf("(%s){ %s }", g.cType(t), strings.Join(parts, ", "))
+		case *types.Struct:
+			var parts []string
+			for i, f := range u.Fields {
+				if zeroNeedsInit(f.Type) {
+					parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(f, i), g.zeroValueAt(f.Type, depth)))
+				}
+			}
+			return fmt.Sprintf("(%s){ %s }", g.cType(t), strings.Join(parts, ", "))
+		}
+	}
 	switch u := types.Underlying(t).(type) {
 	case *types.Basic:
 		if u.Kind == types.String || u.Kind == types.Bytes {

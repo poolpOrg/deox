@@ -1373,7 +1373,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "stringgrow.dx",
-			wantOut: "ab abcd abcd[4]2\none;two;!\n0 zabcd\n",
+			wantOut: "ab abcd abcd[4]2\none;two;!\n0 zabcd\n[][x][y] [][g] [p0]\n",
 		},
 		{
 			file:    "carry.dx",

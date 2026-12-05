@@ -870,6 +870,22 @@ func (l *llGen) dropBridge(t types.Type) string {
 	return name
 }
 
+// zeroInit stores t's default value at p: zero bits, or, where t holds a
+// string, the C backend's value through a bridge (zeroNeedsInit).
+func (l *llGen) zeroInit(p string, t types.Type) {
+	if !zeroNeedsInit(t) {
+		l.memzero(p, t)
+		return
+	}
+	name := "dxb_zero_" + l.g.mangle(t)
+	if _, ok := l.bridges["zero:"+name]; !ok {
+		l.bridges["zero:"+name] = name
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *p) { *p = %s; }\n", name, l.g.cType(t), l.g.zeroValue(t))
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr)", name))
+	}
+	l.emit("call void @%s(ptr %s)", name, p)
+}
+
 // copyBridge returns the bridge copying a value of t: out, in.
 func (l *llGen) copyBridge(t types.Type) string {
 	fn := l.g.copyFn(t)
@@ -3097,7 +3113,7 @@ func (l *llGen) arrayLit(x *ast.ArrayLit, want types.Type) llVal {
 	}
 	p := l.allocaFor(t, "arr")
 	if len(x.Elems) == 0 {
-		l.memzero(p, t)
+		l.zeroInit(p, t)
 	}
 	el := l.layoutOf(arr.Elem)
 	if l.g.info.Borrowed[x] {
@@ -4291,7 +4307,7 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 			return llVal{t: t, v: map[bool]string{true: "0x0000000000000000", false: "0"}[isFloatKind(basicOf(t))]}
 		}
 		p := l.allocaFor(t, "zero")
-		l.memzero(p, t)
+		l.zeroInit(p, t)
 		return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
 	case checker.CallBuiltin:
 		return l.builtinCall(x, ci)
