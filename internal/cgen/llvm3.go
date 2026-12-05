@@ -1130,7 +1130,7 @@ func (l *llGen) sortSite(ci *checker.CallInfo, lit *ast.FuncLit) llVal {
 	}
 	fmt.Fprintf(&l.g.funcs, "static inline bool %s_less(void *ctx, %s const *a, %s const *b) { return (bool)%s(ctx, %s); }\n", name, ct, ct, body, args)
 	fmt.Fprintf(&l.g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less)\n", name, ct, name)
-	fmt.Fprintf(&l.g.funcs, "void dxb_%s(%s *l, void *env) { %s(l->items, l->len, env); }\n", name, l.g.cType(recvT), name)
+	fmt.Fprintf(&l.g.funcs, "void dxb_%s(%s *l, void *env) { %s %s(l->items, l->len, env); }\n", name, l.g.cType(recvT), l.g.listMut(recvT, "*l"), name)
 	l.declare("dxb_"+name, fmt.Sprintf("declare void @dxb_%s(ptr, ptr)", name))
 	env := l.tmp()
 	l.emit("%s = load ptr, ptr %s", env, cv.v)
@@ -1235,4 +1235,94 @@ func (l *llGen) recycleTemps() {
 		l.recycle(t.cond)
 	}
 	l.fn.temps = nil
+}
+
+// listMut makes the list or map at self its buffer's only holder
+// before a change, as the C backend's listMut does (a map's entries
+// are where a list's items are): the count is tested here,
+// and a buffer another handle shares is copied by a C helper. A list
+// whose elements the collector traces is never shared.
+func (l *llGen) listMut(t types.Type, self string) {
+	n, ok := t.(*types.Named)
+	if !ok || l.g.listMut(l.g.subst(n), "*l") == "" {
+		return // not a list or a map, or one never shared
+	}
+	n = l.g.subst(n).(*types.Named)
+	key := "lmut:" + l.g.typeKey(n)
+	name, ok := l.bridges[key]
+	if !ok {
+		l.bridgeN++
+		name = fmt.Sprintf("dxb_lmut%d", l.bridgeN)
+		l.bridges[key] = name
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *l) { %s }\n", name, l.g.cType(n), l.g.listMut(n, "*l"))
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr)", name))
+	}
+	ip := l.intptr()
+	items := l.tmp()
+	l.emit("%s = load ptr, ptr %s%s", items, self, l.tbaa("header"))
+	null := l.tmp()
+	l.emit("%s = icmp eq ptr %s, null", null, items)
+	check, plain, slow, done := l.label("lmut"), l.label("lplain"), l.label("lslow"), l.label("lown")
+	l.emit("br i1 %s, label %%%s, label %%%s", null, done, check)
+	l.block(check)
+	// The header, DX_LIST_HDR (16) bytes before the items: the count,
+	// a pointer wide, then the flags.
+	h := l.tmp()
+	l.emit("%s = getelementptr inbounds i8, ptr %s, i64 -16", h, items)
+	fp := l.tmp()
+	l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %d", fp, h, l.g.info.Target.PointerBits()/8)
+	fl := l.tmp()
+	l.emit("%s = load i16, ptr %s", fl, fp)
+	fm := l.tmp()
+	l.emit("%s = and i16 %s, 3", fm, fl) // DX_SHARED | DX_IMMORTAL
+	isPlain := l.tmp()
+	l.emit("%s = icmp eq i16 %s, 0", isPlain, fm)
+	l.emit("br i1 %s, label %%%s, label %%%s", isPlain, plain, slow)
+	l.block(plain)
+	c := l.tmp()
+	l.emit("%s = load %s, ptr %s", c, ip, h)
+	one := l.tmp()
+	l.emit("%s = icmp eq %s %s, 1", one, ip, c)
+	l.emit("br i1 %s, label %%%s, label %%%s", one, done, slow)
+	l.block(slow)
+	// Shared, crossed or immortal: the helper decides, and copies.
+	l.emit("call void @%s(ptr %s)", name, self)
+	l.emit("br label %%%s", done)
+	l.block(done)
+}
+
+// storagePath reports whether e names storage of the function or the
+// package: a variable, its fields and its elements, which a change to
+// an element is made in. A list that is a temporary is no such place,
+// and is not made unique, as in the C backend (isPlace).
+func (l *llGen) storagePath(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			sel := l.g.info.Selections[x]
+			if sel == nil {
+				return false
+			}
+			if sel.Kind == checker.SelPkgMember {
+				_, ok := sel.Obj.(*types.Var)
+				return ok
+			}
+			if sel.Kind != checker.SelField || sel.Bits != nil {
+				return false
+			}
+			e = x.X
+		case *ast.IndexExpr:
+			if _, ok := x.Index[0].(*ast.RangeExpr); ok || l.g.info.OpCalls[x] != nil {
+				return false
+			}
+			e = x.X
+		case *ast.Ident:
+			_, ok := l.g.info.Uses[x].(*types.Var)
+			return ok
+		default:
+			return false
+		}
+	}
 }

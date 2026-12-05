@@ -22,7 +22,8 @@ import (
 // as a deadlock in waiting, on Linux: on the macOS runner it reported
 // none, though the race of the second is seen there. A fourth makes foreign calls long enough
 // for the monitor to hand their procs to other threads, and must run
-// with nothing reported. Last, the tests of std/sync run under it
+// with nothing reported. A fifth shares lists and maps between tasks
+// by copying them. Last, the tests of std/sync run under it
 // and pass with nothing reported. All of it under either backend: the
 // LLVM backend's own code is instrumented as the C backend's is (#501).
 func TestThreadSanitizerSeesTasks(t *testing.T) {
@@ -66,6 +67,7 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	quiet, racy, order := build("quiet", tsanQuietProgram), build("racy", tsanRacyProgram), build("order", tsanLockOrderProgram)
 	handoff := build("handoff", tsanHandoffProgram)
 	deadline := build("deadline", tsanDeadlineProgram)
+	cow := build("cow", tsanCowProgram)
 	for i := 0; i < 3; i++ {
 		out, err := exec.Command(quiet).CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
@@ -96,6 +98,16 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 			t.Fatalf("deadlines fired beside their contexts' drops, run %d: %v\n%s", i+1, err, out)
 		}
 	}
+	// Lists and maps copied into tasks share their buffers, whose counts
+	// turn atomic as they cross; a change on either side copies the
+	// buffer first, and the drops on both sides race only on the count
+	// (#608 step 9a).
+	for i := 0; i < 3; i++ {
+		out, err := exec.Command(cow).CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "16 64 64 s0") {
+			t.Fatalf("lists and maps shared by tasks, run %d: %v\n%s", i+1, err, out)
+		}
+	}
 	out, err := exec.Command(racy).CombinedOutput()
 	text := string(out)
 	if err == nil || !strings.Contains(text, "WARNING: ThreadSanitizer: data race") || !strings.Contains(text, "bump") {
@@ -123,6 +135,43 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 		t.Errorf("std/sync under ThreadSanitizer: %v\n%s", err, out)
 	}
 }
+
+const tsanCowProgram = `import "task"
+import "time"
+
+fn main() {
+    let mut xs = List[string]()
+    for i in 0..64 { xs.push(f"s{i}") }
+    let mut m = Map[int, string]()
+    for i in 0..64 { m.insert(i, f"v{i}") }
+    let out = chan int(8)
+    let g = task.group()
+    for t in 0..32 {
+        let mine = xs.copy()
+        let table = m.copy()
+        let to = out.copy()
+        g.start(fn() {
+            let mut a = mine.copy()
+            let mut b = table.copy()
+            if t % 2 == 0 {
+                a.push("more")
+                a[0] = "changed"
+                b.insert(1000, "new")
+                b[0] = "zero"
+            }
+            if t % 5 == 0 { time.sleep(time.millisecond) }
+            to <- if a.len() > 64 && b.len() > 64 { 1 } else { 0 }
+        })
+        if t % 3 == 0 {
+            xs[1] = f"main{t}"
+            m[1] = "main"
+        }
+    }
+    let mut total = 0
+    for _ in 0..32 { total += <-out or 0 }
+    print(f"{total} {xs.len()} {m.len()} {xs[0]}")
+}
+`
 
 const tsanQuietProgram = `import "task"
 import "time"

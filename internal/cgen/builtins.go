@@ -79,12 +79,18 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("for (dx_size i = 0; i < self.len; i++) if (%s(&self.items[i], &p_x)) return %s;\n\treturn %s;", g.eqFn(et), g.optSome(sig.Result, "i"), g.optNone(sig.Result))
 	case "prelude.List.extend":
 		// The elements move; only the other list's buffer is freed.
+		// When other's buffer is shared, its elements are copied and
+		// its count dropped instead.
 		elem := sig.Recv.Type.(*types.Named).Args[0]
-		free := "free(p_other.items);"
+		free := "dx_list_free(p_other.items);"
 		if types.HoldsSecret(elem) {
-			free = fmt.Sprintf("dx_rt_wipe(p_other.items, p_other.cap * sizeof(%s));\n\tfree(p_other.items);", g.cType(elem))
+			free = fmt.Sprintf("dx_rt_wipe(p_other.items, p_other.cap * sizeof(%s));\n\tdx_list_free(p_other.items);", g.cType(elem))
 		}
-		body = fmt.Sprintf("for (dx_size i = 0; i < p_other.len; i++) {\n\t\tif (self->len == self->cap) %s((dx_list_raw *)self, sizeof(%s));\n\t\tself->items[self->len++] = p_other.items[i];\n\t}\n\t%s", listGrowFn(elem), g.cType(elem), free)
+		take := "p_other.items[i]"
+		if !isTrivial(elem) {
+			take = fmt.Sprintf("own ? p_other.items[i] : %s(&p_other.items[i])", g.copyFn(elem))
+		}
+		body = fmt.Sprintf("bool own = dx_list_unique(p_other.items);\n\tfor (dx_size i = 0; i < p_other.len; i++) {\n\t\tif (self->len == self->cap) %s((dx_list_raw *)self, sizeof(%s));\n\t\tself->items[self->len++] = %s;\n\t}\n\tif (own) { %s } else { %s }", listGrowFn(elem), g.cType(elem), take, free, g.dropStmt(sig.Params[0].Type, "p_other"))
 	case "prelude.Map.values":
 		mapT := sig.Recv.Type.(*types.Named)
 		rt := g.cType(sig.Result)
@@ -354,7 +360,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// The table at the size it would have grown to: a power of two
 		// that n entries fill to three quarters at most (mapGrow).
 		mt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s m; memset(&m, 0, sizeof m);\n\tif (p_n == 0) return m;\n\tif (p_n > SIZE_MAX / 8 / sizeof(%s_ent)) dx_panic_cstr(\"a map of more entries than memory can hold\");\n\tdx_size cap = 8;\n\twhile (cap * 3 < (p_n + 1) * 4) cap *= 2;\n\tm.ents = malloc(cap * sizeof(%s_ent)); m.used = calloc(cap, 1);\n\tif (m.ents == NULL || m.used == NULL) dx_panic_cstr(\"out of memory\");\n\tm.cap = cap;\n\treturn m;", mt, mt, mt)
+		body = fmt.Sprintf("%s m; memset(&m, 0, sizeof m);\n\tif (p_n == 0) return m;\n\tif (p_n > SIZE_MAX / 8 / sizeof(%s_ent)) dx_panic_cstr(\"a map of more entries than memory can hold\");\n\tdx_size cap = 8;\n\twhile (cap * 3 < (p_n + 1) * 4) cap *= 2;\n\tm.ents = dx_list_alloc(cap, sizeof(%s_ent), false); m.used = calloc(cap, 1);\n\tif (m.used == NULL) dx_panic_cstr(\"out of memory\");\n\tm.cap = cap;\n\treturn m;", mt, mt, mt)
 	case "prelude.List.with_capacity", "prelude.List.filled":
 		// One allocation of exactly n elements. A fill with a value
 		// that is all zero bytes asks for zeroed memory instead of
@@ -365,13 +371,13 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "%s l = { NULL, 0, 0 };\n\tif (p_n == 0) return l;\n\tif (p_n > SIZE_MAX / sizeof(%s)) dx_panic_cstr(\"a list of more elements than memory can hold\");\n", g.cType(lt), et)
 		if fn.Name() == "with_capacity" {
-			fmt.Fprintf(&sb, "\tl.items = malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) dx_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\treturn l;", et)
+			fmt.Fprintf(&sb, "\tl.items = dx_list_alloc(p_n, sizeof(%s), false);\n\tl.cap = p_n;\n\treturn l;", et)
 		} else {
 			zero := "false"
 			if isTrivial(lt.Args[0]) {
 				zero = "dx_all_zero(&p_value, sizeof p_value)"
 			}
-			fmt.Fprintf(&sb, "\tbool zero = %s;\n\tl.items = zero ? calloc(p_n, sizeof(%s)) : malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) dx_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\tif (!zero) for (dx_size i = 0; i < p_n; i++) l.items[i] = %s(&p_value);\n\tl.len = p_n;\n\treturn l;", zero, et, et, g.copyFn(lt.Args[0]))
+			fmt.Fprintf(&sb, "\tbool zero = %s;\n\tl.items = dx_list_alloc(p_n, sizeof(%s), zero);\n\tl.cap = p_n;\n\tif (!zero) for (dx_size i = 0; i < p_n; i++) l.items[i] = %s(&p_value);\n\tl.len = p_n;\n\treturn l;", zero, et, g.copyFn(lt.Args[0]))
 		}
 		body = sb.String()
 	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3", "cpu..vaes", "cpu..vclmul", "cpu..avx512", "cpu..avx2", "cpu..bmi2", "cpu..adx":
@@ -999,7 +1005,26 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		g.unsupported("the builtin " + strings.TrimPrefix(key, "."))
 		body = "abort();"
 	}
+	if (recv == "List" || recv == "Map") && pkg == "prelude" && sig.Recv != nil && sig.Recv.Mode == ast.Mut {
+		// A change: made on a buffer the list alone holds (listMut).
+		if m := g.listMut(sig.Recv.Type, "*self"); m != "" {
+			if g.uncheckedBuiltin(inst) {
+				// Without the test, for a list a loop made its own
+				// before it (hoist.go).
+				header := strings.Replace(g.signatureC(inst), inst.name+"(", inst.name+"_u(", 1)
+				fmt.Fprintf(&g.protos, "%s __attribute__((unused));\n", header)
+				fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", header, body)
+			}
+			body = m + "\n\t" + body
+			// The copy of a shared buffer is the cost of the copy that
+			// shared it, made by the caller: under the effects
+			// sanitizer it is made before the method's own frame, in
+			// the caller's (docs/effects.md).
+			g.fxPre = m
+		}
+	}
 	g.writeBuiltin(inst, body)
+	g.fxPre = ""
 }
 
 // dropLocal returns the statement dropping an own parameter at the end of
@@ -1051,8 +1076,10 @@ func (g *Gen) mapAtFn(mapT *types.Named) string {
 func (g *Gen) mapGrow(mapT *types.Named) string {
 	ent := g.cType(mapT) + "_ent"
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "if ((self->len + 1) * 4 > self->cap * 3) {\n\t\tdx_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; uint8_t *oused = self->used; dx_size ocap = self->cap;\n\t\tself->ents = malloc(ncap * sizeof(%s)); self->used = calloc(ncap, 1); self->cap = ncap;\n", ent, ent)
-	fmt.Fprintf(&sb, "\t\tfor (dx_size j_ = 0; j_ < ocap; j_++) { if (!oused[j_]) continue; dx_size i_ = (dx_size)%s(&old[j_].key) & (ncap - 1); while (self->used[i_]) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; self->used[i_] = 1; }\n\t\tfree(old); free(oused);\n\t}\n", g.hashFn(mapT.Args[0]))
+	// The map's buffer is its own here (listMut): the entries move to
+	// a new one, which keeps the old one's flags.
+	fmt.Fprintf(&sb, "if ((self->len + 1) * 4 > self->cap * 3) {\n\t\tdx_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; uint8_t *oused = self->used; dx_size ocap = self->cap;\n\t\tself->ents = dx_list_alloc(ncap, sizeof(%s), false); self->used = calloc(ncap, 1); self->cap = ncap;\n\t\tif (self->used == NULL) dx_panic_cstr(\"out of memory\");\n\t\tif (old != NULL) dx_list_hdr(self->ents)->flags = dx_list_hdr(old)->flags;\n", ent, ent)
+	fmt.Fprintf(&sb, "\t\tfor (dx_size j_ = 0; j_ < ocap; j_++) { if (!oused[j_]) continue; dx_size i_ = (dx_size)%s(&old[j_].key) & (ncap - 1); while (self->used[i_]) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; self->used[i_] = 1; }\n\t\tdx_list_free(old); free(oused);\n\t}\n", g.hashFn(mapT.Args[0]))
 	return sb.String()
 }
 

@@ -503,9 +503,16 @@ int dx_rt_list_dir(dx_string path, dx_list_raw *out) {
 	}
 	closedir(d);
 	if (len > 1) qsort(items, len, sizeof(dx_string), dx_name_cmp);
-	out->items = items;
+	/* A list's buffer is counted (dx_list_alloc). */
+	out->items = NULL;
+	if (len > 0) {
+		out->items = dx_list_alloc(len, sizeof(dx_string), false);
+		memcpy(out->items, items, len * sizeof(dx_string));
+	}
+	free(items);
 	out->len = len;
-	out->cap = cap;
+	out->cap = len;
+	(void)cap;
 	return 0;
 }
 
@@ -639,9 +646,8 @@ int dx_rt_read_dir(dx_string path, dx_list_raw *names, dx_list_raw *kinds) {
 		return 0;
 	}
 	if (len > 1) qsort(items, len, sizeof(dx_dirent), dx_dirent_cmp);
-	dx_string *ns = malloc(len * sizeof(dx_string));
-	uint8_t *ks = malloc(len);
-	if (ns == NULL || ks == NULL) dx_panic_cstr("out of memory");
+	dx_string *ns = dx_list_alloc(len, sizeof(dx_string), false);
+	uint8_t *ks = dx_list_alloc(len, 1, false);
 	for (dx_size i = 0; i < len; i++) {
 		ns[i] = items[i].name;
 		ks[i] = items[i].kind;

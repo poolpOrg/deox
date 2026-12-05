@@ -115,10 +115,10 @@ func testLiteralData(t *testing.T) {
 	for _, want := range []string{
 		`static const dxt_Price dxv_\d+ = \{ \.m_d = \{ \.m_neg = false, \.m_coeff = DX_U128_LIT\(0ULL, 1999ULL\), \.m_scale = 2 \} \};`,
 		`static const dxt_Price dxv_\d+ = \{ \.m_d = \{ \.m_neg = true, \.m_coeff = DX_U128_LIT\(0ULL, 250ULL\), \.m_scale = 2 \} \};`,
-		`static const dxt_Big dxv_\d+ = \{ \.m_x = \{ \.m_neg = false, \.m_mag = \{ \(dx_u64 \*\)dxi_\d+, 3, 3 \} \} \};`,
+		`static const dxt_Big dxv_\d+ = \{ \.m_x = \{ \.m_neg = false, \.m_mag = \{ \(dx_u64 \*\)dxi_\d+\.a, 3, 3 \} \} \};`,
 		`static const dxt_Name dxv_\d+ = \{ \.m_text = \{ \(dx_strbuf \*\)&dxl_\d+, 0, 4 \} \};`,
 		`static const dxt_Price dxg_limit(_\d+)? = \{ \.m_d = \{ \.m_neg = false, \.m_coeff = DX_U128_LIT\(669260594276348691ULL, 14143994781733811022ULL\), \.m_scale = 0 \} \};`,
-		`static const dxt_Big dxg_prime = \{ \.m_x = \{ \.m_neg = false, \.m_mag = \{ \(dx_u64 \*\)dxi_\d+, 4, 4 \} \} \};`,
+		`static const dxt_Big dxg_prime = \{ \.m_x = \{ \.m_neg = false, \.m_mag = \{ \(dx_u64 \*\)dxi_\d+\.a, 4, 4 \} \} \};`,
 	} {
 		if !regexp.MustCompile(`(?m)^` + want + `$`).MatchString(c) {
 			t.Errorf("no static data matching %s", want)
@@ -217,7 +217,7 @@ func testComputedData(t *testing.T) {
 			t.Errorf("%s is not computed by the compiler", name)
 		}
 	}
-	if init := staticInit(c, "ws"); !regexp.MustCompile(`^\{ \(dx_string \*\)dxi_\d+, 6, 6 \}$`).MatchString(init) {
+	if init := staticInit(c, "ws"); !regexp.MustCompile(`^\{ \(dx_string \*\)dxi_\d+\.a, 6, 6 \}$`).MatchString(init) {
 		t.Errorf("ws is not a list over static items: %s", init)
 	}
 	if !regexp.MustCompile(`(?m)^static \S+ dxb_\d+ = \{ \{ 1, DX_IMMORTAL, 0, 0 \}, `).MatchString(c) || strings.Contains(body, "dxg_pair = ") {

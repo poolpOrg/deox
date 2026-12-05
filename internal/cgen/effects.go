@@ -130,6 +130,11 @@ func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker
 		header = g.scrubEntryHeader(inst, header)
 	}
 	fmt.Fprintf(&sb, "%s {\n", header)
+	if g.fxPre != "" {
+		// Before the frame: what the caller is accountable for.
+		fmt.Fprintf(&sb, "\t%s\n", g.fxPre)
+		g.fxPre = ""
+	}
 	if need > 0 {
 		fmt.Fprintf(&sb, "\tDX_STACK_NEED(%d);\n", need)
 	}
