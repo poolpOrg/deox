@@ -507,16 +507,21 @@ dx_sb dx_sb_copy(const dx_sb *sb) {
 /* ------------------------------------------------------------------ */
 /* Lists                                                               */
 
+void (*dx_list_track_hook)(void *old_block, void *new_block);
+
 void *dx_list_alloc(dx_size n, dx_size elem_size, bool zero) {
 	if (n > (SIZE_MAX - DX_LIST_HDR) / elem_size) dx_panic_cstr("a list of more elements than memory can hold");
 	char *b = zero ? calloc(1, DX_LIST_HDR + n * elem_size) : malloc(DX_LIST_HDR + n * elem_size);
 	if (b == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init((dx_hdr *)b);
+	if (__builtin_expect(dx_list_track_hook != NULL, 0)) dx_list_track_hook(NULL, b);
 	return b + DX_LIST_HDR;
 }
 
 void dx_list_free(void *items) {
-	if (items != NULL) free(dx_list_hdr(items));
+	if (items == NULL) return;
+	if (__builtin_expect(dx_list_track_hook != NULL, 0)) dx_list_track_hook(dx_list_hdr(items), NULL);
+	free(dx_list_hdr(items));
 }
 
 /* Growth is a change: the list's buffer is its own (dx_list_unique)
@@ -527,8 +532,10 @@ void dx_list_grow(dx_list_raw *l, dx_size elem_size) {
 	if (l->items == NULL) {
 		l->items = dx_list_alloc(cap, elem_size, false);
 	} else {
-		char *b = realloc(dx_list_hdr(l->items), DX_LIST_HDR + cap * elem_size);
+		char *old = (char *)dx_list_hdr(l->items);
+		char *b = realloc(old, DX_LIST_HDR + cap * elem_size);
 		if (b == NULL) dx_panic_cstr("out of memory");
+		if (__builtin_expect(dx_list_track_hook != NULL, 0)) dx_list_track_hook(old, b);
 		l->items = b + DX_LIST_HDR;
 	}
 	l->cap = cap;

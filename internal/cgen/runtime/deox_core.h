@@ -1518,6 +1518,12 @@ static inline dx_hdr *dx_list_hdr(const void *items) { return (dx_hdr *)((char *
 void *dx_list_alloc(dx_size n, dx_size elem_size, bool zero);
 /* Frees the buffer whose items these are, after its last handle. */
 void dx_list_free(void *items);
+/* Told of every list buffer allocated (old NULL), moved (both) or freed
+ * (new NULL), by the start of its block, when it is set: the hosted
+ * runtime sets it under Valgrind, which otherwise reports a list still
+ * held at exit as "possibly lost", since its handle points past the
+ * header (deox.c, dx_vg_list_track). NULL anywhere else. */
+extern void (*dx_list_track_hook)(void *old_block, void *new_block);
 static inline void dx_list_inc(void *items) { if (items != NULL) dx_inc(dx_list_hdr(items)); }
 /* Whether dropping a handle drops the buffer: its count reached zero. */
 static inline bool dx_list_dec(void *items) { return items != NULL && dx_dec(dx_list_hdr(items)); }
