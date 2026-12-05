@@ -42,6 +42,8 @@ crypto/rand.fill random
 crypto/rand.hex random
 crypto/rand.uint32 random
 crypto/rand.uint64 random
+crypto/slhdsa.PrivateKey.sign random
+crypto/slhdsa.generate random
 crypto/tls.client fs
 crypto/tls.client_context fs
 crypto/tls.dial fs net

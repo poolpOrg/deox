@@ -195,8 +195,9 @@ let gammas: [128]u16 = [
     1722, 1607, 1212, 2117, 1874, 1455, 1029, 2300, 2110, 1219, 2935, 394,  885,  2444, 2154, 1175,
 ]
 
-// Algorithm 9, NTT, in place.
-fn ntt(f: mut Poly) {
+// Algorithm 9, NTT, in place, a coefficient at a time: the reference
+// lanes.dx's ntt is held to (lanes_test.dx).
+fn ntt_scalar(f: mut Poly) {
     let mut k: size = 1
     let mut len: size = 128
     while len >= 2 {
@@ -215,8 +216,9 @@ fn ntt(f: mut Poly) {
     }
 }
 
-// Algorithm 10, NTT^-1, in place.
-fn inverse_ntt(f: mut Poly) {
+// Algorithm 10, NTT^-1, in place, a coefficient at a time: the
+// reference for lanes.dx's inverse_ntt.
+fn inverse_ntt_scalar(f: mut Poly) {
     let mut k: size = 127
     let mut len: size = 2
     while len <= 128 {
@@ -237,8 +239,9 @@ fn inverse_ntt(f: mut Poly) {
     for i in 0..256 as size { f.c[i] = field_mul(f.c[i], 3303) }
 }
 
-// acc + a × b in the NTT form (Algorithm 11), where a is public.
-fn mul_acc_public(acc: mut Poly, a: [256]u16, b: Poly) {
+// acc + a × b in the NTT form (Algorithm 11), where a is public, a
+// pair of coefficients at a time: the reference for lanes.dx's.
+fn mul_acc_public_scalar(acc: mut Poly, a: [256]u16, b: Poly) {
     for i in 0..128 as size {
         let a0 = a[2 * i]
         let a1 = a[2 * i + 1]
@@ -249,8 +252,9 @@ fn mul_acc_public(acc: mut Poly, a: [256]u16, b: Poly) {
     }
 }
 
-// acc + a × b in the NTT form, both secret.
-fn mul_acc(acc: mut Poly, a: Poly, b: Poly) {
+// acc + a × b in the NTT form, both secret: the reference for
+// lanes.dx's.
+fn mul_acc_scalar(acc: mut Poly, a: Poly, b: Poly) {
     for i in 0..128 as size {
         let a0 = a.c[2 * i]
         let a1 = a.c[2 * i + 1]
