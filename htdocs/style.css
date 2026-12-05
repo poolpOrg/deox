@@ -5,7 +5,7 @@
   --paper: #f4f1ea;
   --card: #fffdf8;
   --ink: #141414;
-  --dim: #5d5a54;
+  --dim: #47443e;
   --rule: #141414;
   --accent: #2f4fd8;
   --soft: #e6e1d5;
@@ -13,19 +13,21 @@
   --px: 2px;
   --pixel: "Pixelify Sans", ui-monospace, monospace;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  /* prose: a system sans; the chrome (nav, buttons, tags, code) stays in mono */
+  --sans: "Helvetica Neue", Helvetica, Arial, "Liberation Sans", "Nimbus Sans", sans-serif;
   /* a 50% dither, the shading of a 1-bit screen */
   --dither: repeating-conic-gradient(var(--ink) 0 25%, transparent 0 50%) 0 0 / 2px 2px;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #121212; --card: #1b1b1b; --ink: #e8e4da; --dim: #a29e95;
+    --paper: #121212; --card: #1b1b1b; --ink: #e8e4da; --dim: #bab5aa;
     --rule: #e8e4da; --accent: #8fa6ff; --soft: #262626; --code-bg: #171717;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --paper: #121212; --card: #1b1b1b; --ink: #e8e4da; --dim: #a29e95;
+  --paper: #121212; --card: #1b1b1b; --ink: #e8e4da; --dim: #bab5aa;
   --rule: #e8e4da; --accent: #8fa6ff; --soft: #262626; --code-bg: #171717;
   color-scheme: dark;
 }
@@ -37,9 +39,9 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font-family: var(--mono);
-  font-size: 17px;
-  line-height: 1.6;
+  font-family: var(--sans);
+  font-size: 18px;
+  line-height: 1.55;
   overflow-x: hidden;
 }
 
@@ -73,42 +75,42 @@ code { font-family: var(--mono); font-size: .92em; background: var(--soft); padd
 }
 .brand { display: flex; align-items: center; gap: 10px; font-family: var(--pixel); font-size: 22px; font-weight: 600; color: var(--ink); text-decoration: none; }
 .brand img { image-rendering: pixelated; }
-.topbar nav { display: flex; gap: 22px; flex-wrap: wrap; justify-content: flex-end; }
-.topbar nav a { font-size: 14px; color: var(--ink); text-decoration: none; }
+.topbar nav { display: flex; gap: 4px 22px; flex-wrap: wrap; justify-content: flex-end; }
+.topbar nav a { font-family: var(--mono); font-size: 14px; color: var(--ink); text-decoration: none; }
 .topbar nav a:hover { text-decoration: underline; }
 
 /* ---------- latest ---------- */
 .ticker { border-bottom: 1px solid var(--rule); background: var(--soft); }
-.ticker p { max-width: 1080px; margin: 0 auto; padding: 8px 16px; font-size: 14px; color: var(--dim); }
-.ticker b { color: var(--paper); background: var(--ink); font-weight: 600; padding: 1px 6px; margin-right: 8px; font-family: var(--pixel); }
+.ticker p { max-width: 1080px; margin: 0 auto; padding: 8px 16px; font-size: 15px; color: var(--ink); }
+.ticker b { color: var(--paper); background: var(--ink); font-weight: 600; padding: 1px 6px; margin-right: 8px; font-family: var(--mono); }
 
 /* ---------- layout ---------- */
 main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 .section { padding: 64px 0 16px; }
 .h2 {
   display: flex; align-items: baseline; gap: 14px;
-  font-family: var(--pixel); font-weight: 600; font-size: clamp(24px, 3.4vw, 34px); line-height: 1.2;
+  font-family: var(--pixel); font-weight: 600; font-size: clamp(30px, 3.4vw, 36px); line-height: 1.2;
   margin: 0 0 8px;
 }
 .h2 span { font-family: var(--mono); font-weight: 400; font-size: 14px; color: var(--dim); }
 .h2::after { content: ""; flex: 1; height: 8px; align-self: center; background: var(--dither); opacity: .5; }
-.lede { color: var(--dim); margin: 0 0 28px; max-width: 62ch; }
-.fine { color: var(--dim); font-size: 14px; margin-top: 18px; }
+.lede { color: var(--dim); font-size: 19px; margin: 0 0 28px; max-width: 62ch; }
+.fine { color: var(--dim); font-size: 15px; margin-top: 18px; max-width: 68ch; }
 
 /* ---------- hero ---------- */
 .hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; padding: 72px 0 24px; }
-.kicker { font-size: 14px; color: var(--dim); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .12em; }
+.kicker { font-family: var(--mono); font-size: 14px; color: var(--dim); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .12em; }
 .title { margin: 0 0 20px; font-family: var(--pixel); font-weight: 600; font-size: clamp(72px, 12vw, 132px); line-height: .95; letter-spacing: -.02em; }
 .t-shadow { display: none; }
 .t-main { display: block; }
 .title-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 20px; }
 .title-row .title { margin: 0; }
 .mascot { width: 168px; height: auto; margin-bottom: 6px; filter: drop-shadow(4px 4px 0 var(--rule)); }
-.tagline { font-size: 19px; margin: 0 0 28px; max-width: 36ch; }
+.tagline { font-size: 21px; margin: 0 0 28px; max-width: 36ch; }
 .tagline em { font-style: normal; background: linear-gradient(transparent 60%, var(--soft) 60%); }
 .tagline strong { font-weight: 600; }
 .cta { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
-.stats { list-style: none; padding: 0; margin: 0; display: flex; gap: 8px 24px; flex-wrap: wrap; color: var(--dim); font-size: 15px; }
+.stats { list-style: none; padding: 0; margin: 0; display: flex; gap: 8px 24px; flex-wrap: wrap; color: var(--dim); font-family: var(--mono); font-size: 15px; }
 .stats b { font-weight: 400; color: var(--ink); margin-right: 4px; }
 
 /* ---------- buttons ---------- */
@@ -142,8 +144,8 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 /* ---------- features ---------- */
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 22px; }
 .card { padding: 20px; }
-.card h3 { font-family: var(--pixel); font-weight: 600; font-size: 20px; margin: 14px 0 6px; text-transform: capitalize; }
-.card p { margin: 0; font-size: 15px; color: var(--dim); }
+.card h3 { font-weight: 700; font-size: 19px; margin: 14px 0 6px; text-transform: capitalize; }
+.card p { margin: 0; font-size: 16px; line-height: 1.5; color: var(--dim); }
 .card p code { color: var(--ink); }
 .sprite {
   width: 36px; height: 36px; display: grid; place-items: center;
@@ -171,7 +173,7 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 :root[data-theme="dark"] .str, :root[data-theme="dark"] .num { color: #e0b060; }
 
 /* ---------- benchmarks ---------- */
-.bench { padding: 8px 20px; font-size: 14px; }
+.bench { padding: 8px 20px; font-size: 15px; }
 .row { display: grid; grid-template-columns: 28px 200px 1fr 70px 52px; gap: 14px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--soft); }
 .row:last-child { border-bottom: 0; }
 .row.head { font-weight: 600; border-bottom: var(--px) solid var(--rule); }
@@ -185,13 +187,13 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 /* ---------- standard library ---------- */
 .inv { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 22px; }
 .slot { padding: 14px 16px; }
-.slot b { display: block; font-family: var(--pixel); font-weight: 600; font-size: 18px; margin-bottom: 4px; text-transform: capitalize; }
-.slot span { color: var(--dim); font-size: 14.5px; }
+.slot b { display: block; font-weight: 700; font-size: 18px; margin-bottom: 4px; text-transform: capitalize; }
+.slot span { color: var(--dim); font-size: 16px; }
 
 /* ---------- examples ---------- */
 .examples { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 22px; }
 .examples a { display: block; padding: 14px 16px; color: var(--ink); text-decoration: none; font-weight: 600; }
-.examples a span { display: block; margin-top: 2px; font-weight: 400; font-size: 14.5px; color: var(--dim); }
+.examples a span { display: block; margin-top: 2px; font-weight: 400; font-size: 16px; color: var(--dim); }
 .examples a:hover { background: var(--soft); }
 .examples a:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--rule); }
 
@@ -203,17 +205,17 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 .copy { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--soft); padding: 8px 8px 8px 14px; margin-bottom: 22px; }
 .copy code { background: none; padding: 0; overflow-x: auto; white-space: nowrap; }
 .copy code::before { content: "$ "; color: var(--dim); }
-.guides h3 { font-family: var(--pixel); font-weight: 600; font-size: 18px; margin: 0 0 10px; }
+.guides h3 { font-weight: 700; font-size: 19px; margin: 0 0 10px; }
 .guides h3:not(:first-child) { margin-top: 24px; }
-.pill { display: inline-block; font-size: 14px; color: var(--ink); text-decoration: none; padding: 4px 12px; margin: 0 10px 12px 0; box-shadow: 2px 2px 0 var(--rule); }
+.pill { display: inline-block; font-family: var(--mono); font-size: 14px; color: var(--ink); text-decoration: none; padding: 4px 12px; margin: 0 10px 12px 0; box-shadow: 2px 2px 0 var(--rule); }
 .pill:hover { background: var(--soft); }
 
 /* ---------- footer ---------- */
-.footer { text-align: center; padding: 48px 16px 40px; margin-top: 72px; border-top: var(--px) solid var(--rule); color: var(--dim); font-size: 14px; }
+.footer { text-align: center; padding: 48px 16px 40px; margin-top: 72px; border-top: var(--px) solid var(--rule); color: var(--dim); font-size: 15px; }
 .footer p { margin: 6px 0; }
-.continue { font-family: var(--pixel); font-weight: 600; font-size: 28px; color: var(--ink); }
+.continue { font-family: var(--pixel); font-weight: 600; font-size: 30px; color: var(--ink); }
 .badges { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 18px !important; }
-.badge { font-size: 11px; padding: 2px 8px; border: 1px solid var(--rule); color: var(--ink); letter-spacing: .04em; }
+.badge { font-family: var(--mono); font-size: 12px; padding: 2px 8px; border: 1px solid var(--rule); color: var(--ink); letter-spacing: .04em; }
 
 /* ---------- who is it for (personas.html) ---------- */
 /* the pixel face draws "fi" as a ligature that reads as "A" */
@@ -221,45 +223,45 @@ h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: no
 .topbar nav a[aria-current="page"] { text-decoration: underline; text-decoration-thickness: 2px; }
 .who-intro { padding-top: 56px; }
 .h1 { font-family: var(--pixel); font-weight: 600; font-size: clamp(32px, 6vw, 56px); line-height: 1.05; margin: 0 0 16px; }
-.status { border: var(--px) solid var(--rule); background: var(--card); padding: 12px 16px; margin: 0 0 14px; max-width: 72ch; }
-.legend { color: var(--dim); font-size: 14px; margin: 0 0 8px; }
-.tag { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1px 8px; border: 1px solid var(--rule); white-space: nowrap; }
+.status { border: var(--px) solid var(--rule); background: var(--card); padding: 12px 16px; margin: 0 0 14px; max-width: 68ch; }
+.legend { color: var(--dim); font-size: 15px; margin: 0 0 8px; max-width: 68ch; }
+.tag { display: inline-block; font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1px 8px; border: 1px solid var(--rule); white-space: nowrap; }
 .tag.strong { background: var(--ink); color: var(--paper); }
 .tag.road { background: var(--card); color: var(--ink); border-style: dashed; }
-.group { font-family: var(--pixel); font-weight: 600; font-size: 22px; margin: 40px 0 16px; }
+.group { font-weight: 700; font-size: 24px; margin: 40px 0 16px; }
 .pcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 22px; margin-bottom: 8px; }
 .pcard { display: block; padding: 16px 18px; color: var(--ink); text-decoration: none; border: var(--px) solid var(--rule); background: var(--card); box-shadow: 4px 4px 0 var(--rule); }
 .pcard:hover { background: var(--soft); }
 .pcard:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--rule); }
-.pcard h3 { font-family: var(--pixel); font-weight: 600; font-size: 19px; line-height: 1.2; margin: 0 0 10px; }
-.pcard p { margin: 0 0 6px; font-size: 14.5px; }
-.pcard p span { display: inline-block; min-width: 3.6em; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+.pcard h3 { font-weight: 700; font-size: 19px; line-height: 1.25; margin: 0 0 10px; }
+.pcard p { margin: 0 0 8px; font-size: 16px; line-height: 1.5; }
+.pcard p span { display: inline-block; min-width: 4.4em; font-family: var(--mono); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
 .pcard .answer { color: var(--ink); }
 .pcard .pain { color: var(--dim); }
 
 .persona { border-top: var(--px) solid var(--rule); margin-top: 56px; padding-top: 40px; }
 .persona .h2 { margin-bottom: 10px; }
 .persona .h2::after { display: none; }
-.ph { font-family: var(--pixel); font-weight: 600; font-size: 18px; margin: 28px 0 8px; }
+.ph { font-weight: 700; font-size: 20px; margin: 28px 0 8px; }
 .problem { max-width: 68ch; margin: 0; }
 .claims { list-style: none; padding: 0; margin: 0; display: grid; gap: 22px; }
 .claim { border: var(--px) solid var(--rule); background: var(--card); box-shadow: 4px 4px 0 var(--rule); padding: 16px 18px; min-width: 0; }
-.claim h4 { margin: 0 0 4px; font-size: 16px; }
-.claim > p { margin: 0 0 12px; max-width: 72ch; }
+.claim h4 { margin: 0 0 4px; font-size: 18px; }
+.claim > p { margin: 0 0 12px; max-width: 68ch; }
 .claim pre { margin: 0 0 12px; border: 1px solid var(--rule); background: var(--code-bg); }
 .claim .code { padding: 14px 16px; font-size: 13.5px; }
 .code.sh .p { color: var(--dim); }
-.out-label { font-size: 13px; color: var(--dim); margin: 0 0 4px !important; }
+.out-label { font-size: 15px; color: var(--dim); margin: 0 0 4px !important; }
 .out { margin: 0; padding: 10px 14px; font-family: var(--mono); font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--soft) !important; }
-.figure { border-left: 6px solid var(--rule); padding: 4px 0 4px 12px; margin: 0 0 12px !important; font-size: 14.5px; }
-.src { font-size: 13px; color: var(--dim); margin: 0 !important; }
+.figure { border-left: 6px solid var(--rule); padding: 4px 0 4px 12px; margin: 0 0 12px !important; font-size: 16px; max-width: 68ch; }
+.src { font-size: 15px; color: var(--dim); margin: 0 !important; max-width: 68ch; }
 .road { margin: 0; padding-left: 20px; }
-.road li { margin-bottom: 6px; max-width: 72ch; }
+.road li { margin-bottom: 6px; max-width: 68ch; }
 .proposed { margin-top: 14px; border: var(--px) dashed var(--rule); padding: 12px 14px; background: var(--card); }
 .proposed pre { margin: 0; overflow-x: auto; font-size: 13.5px; }
-.notfit { margin: 24px 0 8px; padding: 10px 14px; background: var(--soft); max-width: 76ch; }
+.notfit { margin: 24px 0 8px; padding: 10px 14px; background: var(--soft); max-width: 70ch; }
 .starthere { margin: 0; }
-.back { margin: 16px 0 0; font-size: 13px; }
+.back { margin: 16px 0 0; font-size: 15px; }
 @media (max-width: 480px) {
   .claim, .pcard { padding: 12px 14px; }
   .claim .code { font-size: 12.5px; padding: 12px; }
@@ -267,16 +269,16 @@ h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: no
 
 /* ---------- generated pages: docs, the standard library, examples (build.py) ---------- */
 .doc main { max-width: 900px; padding-top: 24px; }
-.doc > nav { max-width: 900px; margin: 18px auto 0; padding: 0 16px; font-size: 13px; color: var(--dim); }
+.doc > nav { max-width: 900px; margin: 18px auto 0; padding: 0 16px; font-size: 15px; color: var(--dim); }
 .doc > nav a { color: var(--dim); }
 .doc > nav b { color: var(--ink); font-weight: 600; }
 .doc h1 { font-family: var(--pixel); font-weight: 600; font-size: clamp(30px, 5vw, 44px); line-height: 1.1; margin: 8px 0 20px; }
-.doc h2 { font-family: var(--pixel); font-weight: 600; font-size: 26px; line-height: 1.2; margin: 44px 0 12px; padding-bottom: 6px; border-bottom: var(--px) solid var(--rule); }
-.doc h3 { font-family: var(--pixel); font-weight: 600; font-size: 20px; margin: 32px 0 8px; }
-.doc h4 { font-size: 16px; margin: 24px 0 6px; }
+.doc h2 { font-family: var(--pixel); font-weight: 600; font-size: 30px; line-height: 1.2; margin: 44px 0 12px; padding-bottom: 6px; border-bottom: var(--px) solid var(--rule); }
+.doc h3 { font-weight: 700; font-size: 21px; margin: 32px 0 8px; }
+.doc h4 { font-size: 18px; margin: 24px 0 6px; }
 .doc h1 a, .doc h2 a, .doc h3 a, .doc h4 a { color: inherit; text-decoration: none; }
 .doc h2 a:hover::after, .doc h3 a:hover::after, .doc h4 a:hover::after { content: " #"; color: var(--dim); }
-.doc p, .doc li { max-width: 76ch; }
+.doc p, .doc li { max-width: 68ch; }
 .doc p { margin: 0 0 16px; }
 .doc pre {
   margin: 0 0 20px; padding: 16px 18px; overflow-x: auto;
@@ -285,7 +287,7 @@ h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: no
 }
 .doc pre code { background: none; padding: 0; font-size: inherit; }
 .doc pre.source { font-size: 13.5px; }
-.doc table { border-collapse: collapse; margin: 0 0 20px; font-size: 14.5px; display: block; overflow-x: auto; max-width: 100%; }
+.doc table { border-collapse: collapse; margin: 0 0 20px; font-size: 15px; display: block; overflow-x: auto; max-width: 100%; }
 .doc th, .doc td { border: 1px solid var(--rule); padding: 6px 12px; vertical-align: top; text-align: left; }
 .doc th { font-weight: 600; background: var(--soft); }
 .doc blockquote { margin: 0 0 16px; padding: 4px 0 4px 16px; border-left: 6px solid var(--rule); color: var(--dim); }
@@ -298,7 +300,7 @@ h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: no
 .doc .method { margin-left: 24px; }
 .doc .files li { padding: 8px 0; margin: 0; max-width: none; border-bottom: 1px solid var(--soft); }
 .doc .files li a { font-weight: 600; }
-.doc .files span { display: block; color: var(--dim); font-size: 14px; }
+.doc .files span { display: block; color: var(--dim); font-size: 15px; }
 .doc .actions { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 22px; }
 
 /* ---------- small screens ---------- */
@@ -306,7 +308,12 @@ h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: no
   .hero, .install { grid-template-columns: 1fr; gap: 32px; }
   .mascot { width: 120px; }
   .hero { padding-top: 48px; }
-  .topbar nav a:not(.nav-gh):not([href="personas.html"]):not([href="for-you.html"]) { display: none; }
+  /* every link stays reachable: the nav wraps under the logo, and the bar
+     scrolls away with the page instead of covering a third of a phone */
+  html { scroll-padding-top: 0; }
+  .topbar { position: static; flex-wrap: wrap; gap: 8px 16px; }
+  .topbar nav { justify-content: flex-start; gap: 6px 16px; }
+  .topbar nav a { font-size: 15px; padding: 2px 0; }
   .row { grid-template-columns: 24px 1fr 64px 48px; }
   .row .bar, .row .bar-h { display: none; }
 }
@@ -323,7 +330,7 @@ h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: no
 
 /* ---------- tables on the hand-written pages ---------- */
 .tbl { overflow-x: auto; margin: 0 0 12px; border: 1px solid var(--rule); background: var(--card); }
-.tbl table { border-collapse: collapse; font-size: 13.5px; min-width: 100%; }
+.tbl table { border-collapse: collapse; font-size: 14.5px; min-width: 100%; }
 .tbl th, .tbl td { border: 1px solid var(--rule); padding: 4px 10px; text-align: right; white-space: nowrap; vertical-align: top; }
 .tbl th { font-weight: 600; background: var(--soft); }
 .tbl th:first-child, .tbl td:first-child { text-align: left; }
@@ -334,7 +341,7 @@ h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: no
 /* ---------- the job picker (for-you.html) ---------- */
 .picker { margin: 18px 0 8px; font-size: 16px; }
 .picker select { font: inherit; color: var(--ink); background: var(--card); border: var(--px) solid var(--rule); box-shadow: 3px 3px 0 var(--rule); padding: 6px 10px; max-width: 100%; }
-.joblist { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
+.joblist { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 15px; }
 .job .h2 { margin-bottom: 4px; }
 .job .code, .job .out { margin: 0 0 12px; border: 1px solid var(--rule); }
 .job .code { padding: 14px 16px; font-size: 13.5px; background: var(--code-bg); overflow-x: auto; }
