@@ -1,0 +1,91 @@
+import "encoding/hex"
+import "strings"
+
+fn raw(h: string) -> string {
+    if h == "-" { return "" }
+    return hex.decode(h) or panic(f"not hex: {h}")
+}
+
+@test fn rfc7748_vectors() -> Result[(), Error] {
+    for line in rfc_vectors {
+        let f = strings.split(line, " ")
+        assert(shared(raw(f[0]), raw(f[1]))? == raw(f[2]), f"RFC 7748 5.2: {f[0]}")
+    }
+    return Ok
+}
+
+// The loop of RFC 7748 5.2 to 1,000: k becomes X448(k, u) and u the
+// old k.
+@test fn rfc7748_iterated() -> Result[(), Error] {
+    let mut k = raw(strings.split(rfc_vectors[2], " ")[0])
+    let mut u = k.copy()
+    for _ in 0..1000 {
+        let next = shared(k, u)?
+        u = k
+        k = next
+    }
+    assert(k == raw(rfc_iterated[0]), "after 1,000 iterations")
+    return Ok
+}
+
+@test fn rfc7748_dh() -> Result[(), Error] {
+    let f = strings.split(rfc_dh[0], " ")
+    assert(public_key(raw(f[0]))? == raw(f[1]), "Alice's public key")
+    assert(public_key(raw(f[2]))? == raw(f[3]), "Bob's public key")
+    assert(shared(raw(f[0]), raw(f[3]))? == raw(f[4]), "Alice's shared secret")
+    assert(shared(raw(f[2]), raw(f[1]))? == raw(f[4]), "Bob's shared secret")
+    return Ok
+}
+
+// Every case of Wycheproof's x448_test.json. "valid" must give the
+// shared secret; "invalid" (a public key of 57 bytes) must be refused;
+// "acceptable" must give it too, or be refused as `LowOrder` where the
+// secret is zero, which RFC 7748 6.2 tells a protocol to check.
+@test fn wycheproof_cases() {
+    let mut refused = 0
+    for line in wycheproof {
+        let f = strings.split(line, " ")
+        let what = f"Wycheproof case {f[0]} ({f[2]})"
+        match shared(raw(f[3]), raw(f[4])) {
+            Ok(s)               => {
+                assert(f[1] != "invalid", f"{what} is invalid")
+                assert(s == raw(f[5]), f"{what}: the shared secret")
+            }
+            Err(LowOrder)       => {
+                assert(f[1] == "acceptable" && strings.contains(f[2], "ZeroSharedSecret"), f"{what}: refused as LowOrder")
+                refused += 1
+            }
+            Err(KeyLength(got)) => assert(f[1] == "invalid" && got == 57, f"{what}: a key of {got} bytes")
+        }
+    }
+    assert(refused == 11, f"{refused} refused as LowOrder")
+}
+
+@test fn generate_makes_keys_that_agree() -> Result[(), Error] {
+    let (a, pa) = generate()
+    let (b, pb) = generate()
+    assert(a != b && pa.len() == 56, "two fresh keys")
+    assert(shared(a, pb)? == shared(b, pa)?, "both sides agree")
+    match shared("short", pb) {
+        Err(KeyLength(got)) => assert(got == 5, "the length")
+        _                   => panic("a short secret")
+    }
+    return Ok
+}
+
+// public_key and shared take the same time whatever the secret and the
+// peer's key hold (deox test -ct).
+@ct_test(56)
+fn public_key_takes_the_same_time(secret: string) -> Result[(), Error] {
+    discard public_key(secret)?
+    return Ok
+}
+
+@ct_test(56)
+fn shared_takes_the_same_time_whatever_the_secret(secret: string) -> Result[(), Error] {
+    // Bob's public key of RFC 7748 6.2: a point of the curve, so that
+    // the ladder runs in full.
+    let peer = raw("3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b43027d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609")
+    discard shared(secret, peer)?
+    return Ok
+}
