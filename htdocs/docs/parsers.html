@@ -117,7 +117,7 @@ the compiler must know (SYNTAX.md §16).</li>
 <tr><td>a file in the binary</td><td><code>include_bytes!</code>, <code>include_str!</code></td><td><code>@embed("PATH")</code></td><td>done</td></tr>
 <tr><td>a literal of a library's type</td><td><code>dec!(19.99)</code>, C++'s <code>19.99_d</code></td><td>the literal itself, <code>let p: Decimal = 19.99</code></td><td>in progress (#10)</td></tr>
 <tr><td>a little language in a string, checked at build time</td><td><code>regex!</code>, <code>sqlx::query!</code>, <code>html!</code></td><td>a <code>const</code> that calls the language's own parser: an error in the text is a build error that names it (below, "Grammars at build time")</td><td>done for <code>std/peg</code> (#76)</td></tr>
-<tr><td>a command line</td><td><code>cmd!</code> (xshell, duct)</td><td><code>cmd"..."</code>, split at compile time</td><td>sketched (#20)</td></tr>
+<tr><td>a command line</td><td><code>cmd!</code> (xshell, duct)</td><td><code>process.command("...")</code>, split at compile time</td><td>sketched (#20)</td></tr>
 <tr><td>code for one platform</td><td><code>#ifdef</code>, <code>cfg!</code></td><td><code>@build(...)</code> and platform file names (SPEC §8.5)</td><td>done</td></tr>
 <tr><td>a generic function over numbers</td><td><code>MAX(a, b)</code>, <code>impl Trait for</code> each integer type by <code>macro_rules!</code></td><td>a generic function with a bound (SPEC §3.1)</td><td>done</td></tr>
 <tr><td>layout</td><td><code>offsetof</code>, <code>container_of</code>, bitfield macros</td><td><code>@offset</code>, <code>@size</code>, <code>@bits</code> (docs/layout.md)</td><td>in progress (#14)</td></tr>

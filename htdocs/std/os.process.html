@@ -97,15 +97,18 @@ let head = process.pipeline(stages).output()?</code></pre>
 <pre>pub fn quote(s: string) -&gt; string</pre>
 <p>s quoted for a POSIX shell: one word that the shell reads back as s,
 whatever it holds. It is for what a shell within splits, the script
-of sh -c and the command ssh runs on the remote host; a cmd literal&#39;s
-own interpolations need no quoting.</p>
+of sh -c and the command ssh runs on the remote host; a command
+literal&#39;s own interpolations need no quoting.</p>
 <p>Example:
 assert(quote(&#34;it&#39;s&#34;) == &#34;&#39;it&#39;\\&#39;&#39;s&#39;&#34;, &#34;quote&#34;)</p>
 <h3 id="command"><a href="#command">fn command</a></h3>
 <pre>pub fn command(cmd: string, args: own <a href="prelude.html#List">List</a>[string]) -&gt; <a href="#Command">Command</a></pre>
 <p>A Command for cmd with args, in the current directory and
 environment, with a pipe on each standard stream; set the fields of
-the result to change them.</p>
+the result to change them. With one argument, a string literal
+written in place, process.command(&#34;...&#34;) is a command literal
+instead: a Pipeline whose text is split into words when the program
+is compiled (docs/commands.md).</p>
 <h3 id="start"><a href="#start">fn start</a></h3>
 <pre>pub fn start(cmd: string, args: <a href="prelude.html#List">List</a>[string]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Child">Child</a>, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Starts cmd with args in the current directory and environment.</p>

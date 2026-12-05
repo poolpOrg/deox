@@ -194,7 +194,7 @@ passing over every <code>.dx</code> file and every error case.</p>
 <ul>
 <li><strong>The lexer</strong> (<code>lexer.dx</code>, <code>token.dx</code>) is ported from
 <code>internal/lexer</code>: newline insertion, comments kept on the side,
-f-strings and cmd literals, escapes, every message. <code>goquote.dx</code>
+f-strings and command literals, escapes, every message. <code>goquote.dx</code>
 is Go's <code>%q</code>, which the dump and the lexer's messages use.
 <code>dxfront tokens</code> prints what <code>deox tokens</code> prints, and the two are
 byte-identical over the repository and over cases of each lexical

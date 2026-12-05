@@ -1734,8 +1734,13 @@ differ: <code>unicode.normalize</code> makes them the same when the program
 asks, and <code>unicode.graphemes</code> counts what the reader counts.</li>
 </ul>
 <h3 id="54-command-literals"><a href="#54-command-literals">5.4 Command literals</a></h3>
-<p>A command literal, <code>cmd"..."</code> (SYNTAX §19b), is a value of type
-<code>process.Pipeline</code> and needs <code>import "os/process"</code>; building it runs
+<p>A command literal, <code>process.command("...")</code> (SYNTAX §19b), the
+one-argument form of <code>os/process</code>'s <code>command</code> under whatever name the
+package is imported as, is a value of type <code>process.Pipeline</code>, where
+<code>process.command(cmd, args)</code> is a <code>process.Command</code>. Its argument is a
+string literal written in place; any other argument is refused, since
+the literal is split at compile time, and so is the old spelling,
+<code>cmd"..."</code>. Building it runs
 nothing, and its methods run it (§8.2, docs/commands.md). Its text is
 split into stages, words and redirections when the program is
 compiled, from the text alone: a value interpolated is one argument
@@ -3048,7 +3053,7 @@ Io, or Exit with the status and the last 4 KiB of the stage's standard
 error, which is copied to the program's own as it arrives; an argument
 holding a NUL is refused; a stage that cannot open a file of its
 streams is Io, naming the file; a Pipeline is written as a command
-literal, cmd"a {x} | b &gt; {f}", §5.4; docs/commands.md);
+literal, process.command("a {x} | b &gt; {f}"), §5.4; docs/commands.md);
 <code>context</code> (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that

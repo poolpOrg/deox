@@ -94,13 +94,16 @@ fix it (SPEC §1 goal 5). Errors are values that <code>?</code> lifts and boxes
 line quoted argument by argument, refusing a <code>.bat</code> or <code>.cmd</code> that
 <code>cmd.exe</code> would read by its own rules (<code>deox_os_windows.c</code>).</p>
 <h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
-<p>A <strong>command literal</strong> is <code>cmd"..."</code>. It is a value of type
-<code>process.Pipeline</code> and needs <code>import "os/process"</code>. Building it runs
-nothing; a method runs it.</p>
-<pre class="code" data-lang="dx">cmd"tar -czf {out} -C {dir} {..files}".run()?
-let head = cmd"git rev-parse --short HEAD".output()?
-let n = cmd"journalctl -u app --since today | grep -c ERROR".output()?
-cmd"pg_dump {db} &gt; {path} 2&gt;&gt; {log}".run()?</pre>
+<p>A <strong>command literal</strong> is <code>process.command("...")</code>: <code>os/process</code>'s
+<code>command</code> with one argument, a string literal written in place. It is
+a value of type <code>process.Pipeline</code>, where the two-argument
+<code>process.command(cmd, args)</code> is a <code>process.Command</code> built at run time,
+and it needs <code>import "os/process"</code>. Building it runs nothing; a method
+runs it.</p>
+<pre class="code" data-lang="dx">process.command("tar -czf {out} -C {dir} {..files}").run()?
+let head = process.command("git rev-parse --short HEAD").output()?
+let n = process.command("journalctl -u app --since today | grep -c ERROR").output()?
+process.command("pg_dump {db} &gt; {path} 2&gt;&gt; {log}").run()?</pre>
 <p>The text of the literal is split into words when the program is
 compiled. An interpolation <code>{x}</code> is exactly one argument, whatever <code>x</code>
 holds; <code>{..xs}</code> is as many arguments as <code>xs</code> has elements, none
@@ -109,8 +112,16 @@ What an interpolation holds is never split again, never expanded, and
 never read as an operator. No shell runs. So no value can become an
 option it was not written as, a second command, or a redirection: the
 structure of the command is the literal's text, fixed at compile time.</p>
-<p><code>cmd</code> is a prefix as <code>r</code> and <code>f</code> are, only directly before a quote,
-and stays an ordinary name elsewhere.</p>
+<p>The package is named as it is imported, <code>proc.command("...")</code> under
+<code>import proc "os/process"</code>. The argument must be the literal itself:
+<code>process.command(s)</code>, <code>process.command(f"ls {x}")</code> and
+<code>process.command("ls " + x)</code> are refused, saying why, since only text
+known when the program is compiled can be split then. The lexer reads
+the string after <code>X.command(</code> with the literal's rules when its closing
+quote is followed directly by <code>)</code>, not knowing what <code>X</code> is; the checker
+confirms that <code>X</code> is <code>os/process</code>, and when it is another value, a
+method <code>command</code> of it, the string is the plain one it was written as.
+The first spelling, <code>cmd"..."</code>, is refused with this one as the fix.</p>
 <h2 id="words"><a href="#words">Words</a></h2>
 <p>On the literal's text, outside braces:</p>
 <ul>
@@ -119,20 +130,20 @@ interpolations: <code>--out={path}</code> and <code>{host}:/srv/backup/</code> a
 argument each, the text and the value joined.</li>
 <li><code>'...'</code> is text taken as it is: no interpolation, no operator, no
 escape but <code>\"</code>, the quote, which the literal's own quotes leave no
-other way to write. <code>cmd"awk '{print $1}' {file}"</code> passes awk its
+other way to write. <code>process.command("awk '{print $1}' {file}")</code> passes awk its
 program unchanged, as sh would.</li>
 <li>The escapes of a string literal apply outside single quotes (<code>\"</code>,
 <code>\\</code>, <code>\t</code>), and <code>\'</code> is an apostrophe.</li>
 <li><code>{{</code> and <code>}}</code> are braces, as in an f-string (SYNTAX.md §19).</li>
 <li>A leading <code>NAME=value</code> word sets that variable for the stage, as in
-<code>cmd"LC_ALL=C sort -u {file}"</code>; NAME is a letter or <code>_</code> followed by
+<code>process.command("LC_ALL=C sort -u {file}")</code>; NAME is a letter or <code>_</code> followed by
 letters, digits and <code>_</code>.</li>
 <li>The first other word is the program, found on PATH unless it holds
 a slash (<code>process.Command</code>'s rule). It may be interpolated:
-<code>cmd"{editor} {file}"</code>.</li>
+<code>process.command("{editor} {file}")</code>.</li>
 </ul>
 <p>An interpolation takes what an f-string takes, a number, a string or
-a <code>Formattable</code>, with a format spec: <code>cmd"chmod {mode:o} {path}"</code>.
+a <code>Formattable</code>, with a format spec: <code>process.command("chmod {mode:o} {path}")</code>.
 <code>{..xs}</code> takes a list, an array or a slice of those, and stands alone
 as a word: <code>pre{..xs}</code> is an error, and Julia's product is not
 reproduced. An empty <code>{x}</code> is an empty argument, not no argument; a
@@ -203,13 +214,13 @@ into <code>Error</code> with <code>?</code>, and takes <code>.wrap(...)</code>:<
 <p>A command literal is a use of <code>os/process</code>, so in a dependency it is
 the <code>process</code> capability of docs/capabilities.md.</p>
 <h2 id="errors-the-compiler-prints"><a href="#errors-the-compiler-prints">Errors the compiler prints</a></h2>
-<pre class="code">backup.dx:7:9: `*` in a cmd literal is not expanded, since no shell runs; to pass it as it is, quote it: '*.log'; to match files, interpolate them: {..os.glob("/var/log/*.log")?}
-backup.dx:9:22: `&amp;&amp;` joins two commands, and a cmd literal is one pipeline; write two statements, cmd"make".run()? then cmd"make install".run()?
+<pre class="code">backup.dx:7:9: `*` in a command literal is not expanded, since no shell runs; to pass it as it is, quote it: '*.log'; to match files, interpolate them: {..os.glob("/var/log/*.log")?}
+backup.dx:9:22: `&amp;&amp;` joins two commands, and a command literal is one pipeline; write two statements, process.command("make").run()? then process.command("make install").run()?
 backup.dx:11:14: `$HOME` is not expanded; write {os.env("HOME") or ""}, or quote it to pass it as it is
 backup.dx:12:18: files is a List[string], which is several arguments; write {..files}
 backup.dx:13:18: {..files} must be a word of its own; to prefix each element, build the list first
 backup.dx:15:9: `2&gt;&amp;1` before `&gt; {log}` means one thing in sh and another nowhere else; write `&gt; {log} 2&gt;&amp;1` for both streams in the file
-backup.dx:16:5: a cmd literal is a process.Pipeline; add import "os/process"</pre>
+backup.dx:16:5: process.command("...") is a command literal, a process.Pipeline; add import "os/process"</pre>
 <p>Each of <code>;</code>, <code>&amp;</code>, <code>||</code>, <code>(</code>, <code>)</code>, <code>`</code>, <code>?</code>, <code>[</code>, and <code>~</code> or <code>#</code> at
 the start of a word, gets the same kind of error: what sh would do with
 it, and the deoxlang that does that.</p>
@@ -246,8 +257,8 @@ if logs.len() == 0 {
     return Ok
 }
 let out = f"/tmp/logs-{time.unix()}.tar.gz"
-cmd"tar -czf {out} {..logs}".run().wrap("archiving logs")?
-cmd"scp -q {out} {host}:/srv/backup/".run().wrap(f"copying to {host}")?
+process.command("tar -czf {out} {..logs}").run().wrap("archiving logs")?
+process.command("scp -q {out} {host}:/srv/backup/").run().wrap(f"copying to {host}")?
 os.remove(out)?</pre>
 <ul>
 <li><code>?</code> works on any error, since the result is the boxed <code>Error</code>, and
@@ -327,7 +338,10 @@ substitutes the output, which this does not.</li>
 its values are joined into the text before the call sees it. The
 checker would have to give one function's f-string argument another
 meaning, and <code>let s = f"..."; process.cmd(s)</code> would have to be
-refused or split at run time, which is the injection again.</li>
+refused or split at run time, which is the injection again. The
+spelling kept, <code>process.command("...")</code>, is a call in form only: its
+argument is the literal's own text, not a string value, and anything
+but a literal written there is refused.</li>
 <li><strong>Splitting at run time</strong>, as <code>shlex.split</code> does: the structure is
 then whatever the text holds when it runs.</li>
 <li><strong>Running a shell with quoted values</strong>, as zx does: every quirk of
@@ -399,7 +413,7 @@ the <code>Pipeline</code> in both backends as it builds an f-string; the
 formatter and the language server keep it as written. Test:
 <code>TestCmdLiterals</code> in the checker, a table of literals and their
 stages, arguments and redirections, and every error above with its
-message; a cmd/deox test that runs <code>cmd"printf %s {x}"</code> with <code>x</code>
+message; a cmd/deox test that runs <code>process.command("printf %s {x}")</code> with <code>x</code>
 holding spaces, quotes, <code>;</code> and a leading <code>-</code>.</p>
 <p><em>Done.</em> The lexer reads <code>cmd"</code> as a <code>CMDSTRING</code> when nothing of a
 name comes before it, as it reads an f-string, except that a
@@ -438,6 +452,23 @@ spaces, quotes, <code>;</code>, <code>&amp;&amp;</code>, <code>$HOME</code>, <co
 and a leading <code>-</code>, each reaching printf as it is, and a pipe, a
 redirection to a file and two failing stages; posix_test.dx has
 the missing file.</p>
+<p><em>Renamed.</em> The literal was first spelled <code>cmd"..."</code>; it is now
+<code>process.command("...")</code>, the one-argument form of the package's
+own function, so that what builds a command reads as the package
+that runs it. The lexer reads the string after <code>X.command(</code> with
+the literal's rules, on trial: it is a <code>CMDSTRING</code> only when it
+reads without an error and <code>)</code> follows its closing quote, and
+otherwise an ordinary string, as in <code>process.command("ls", args)</code>.
+The parser makes <code>X.command(CMDSTRING)</code> a <code>CmdLit</code> whose <code>Recv</code> is
+<code>X</code>. The checker confirms that <code>X</code> is <code>os/process</code>; for another
+value it reads the text back as a plain string and checks the
+ordinary call, which <code>Call</code> then holds for the backends. A
+one-argument <code>process.command</code> whose argument is not a literal is
+refused with the reason, and a literal whose text does not read as
+one gets that error; <code>cmd"..."</code> is refused with the new spelling.
+<code>TestCommandLiteralSpelling</code> (internal/checker) has each case, and
+testdata/cmdlit.dx a method <code>command</code> called with a string that
+the literal's rules would read otherwise.</p>
 </li>
 <li><strong>Script mode.</strong> The parser accepts statements in a file whose
 first line is <code>#!</code>; the checker gives them the implicit <code>main</code>; the
