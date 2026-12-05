@@ -5,6 +5,8 @@
  * channels, which the checker has refused, and no C library. */
 #ifndef DX_H
 #define DX_H
+/* One thread: what the core keeps per thread is plain static here. */
+#define DX_FREESTANDING 1
 
 #include "deox_core.h"
 

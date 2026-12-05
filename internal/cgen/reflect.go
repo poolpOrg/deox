@@ -123,7 +123,8 @@ func (g *Gen) genFieldOp(op *checker.FieldOp) string {
 	if r.variant != nil {
 		return g.payloadField(r, g.genExpr(op.Arg, false))
 	}
-	return fmt.Sprintf("%s.%s", g.genExpr(op.Arg, false), fieldC(r.field.Name))
+	owner := g.subst(g.typeOf(op.Arg))
+	return g.fieldRead(owner, g.structFieldType(owner, r.field.Name), fmt.Sprintf("%s.%s", g.genExpr(op.Arg, false), fieldC(r.field.Name)))
 }
 
 // genMatchType emits the arm of a `match type f.type` that the field of
@@ -369,7 +370,7 @@ func (g *Gen) genFill(x *ast.StructLit, consume bool) string {
 	}
 	var parts []string
 	for i, f := range fields {
-		parts = append(parts, fmt.Sprintf(".%s = %s", fieldC(f.Name), locals[i].name))
+		parts = append(parts, fmt.Sprintf(".%s = %s", fieldC(f.Name), g.fieldInit(n, g.structFieldType(n, f.Name), locals[i].name)))
 	}
 	init := fmt.Sprintf("(%s){ %s }", g.cType(n), strings.Join(parts, ", "))
 	if len(parts) == 0 {
@@ -439,7 +440,7 @@ func (g *Gen) payloadField(r *fieldRound, x string) string {
 	if isNicheOption(g, en) {
 		return g.optPayload(en, x)
 	}
-	return fmt.Sprintf("%s.u.%s.%s", x, variantC(v.Name), fieldName(v.Fields[r.index], r.index))
+	return g.fieldRead(en, g.subst(v.Fields[r.index].Type), fmt.Sprintf("%s.u.%s.%s", x, variantC(v.Name), fieldName(v.Fields[r.index], r.index)))
 }
 
 // genVariantsFor unrolls `for v in variants[T]`, a round a variant, in
@@ -540,6 +541,12 @@ func methodSel(call *ast.CallExpr) *ast.SelectorExpr {
 // genStructFill is genFill for a struct.
 func (g *Gen) genStructFill(x *ast.StructLit, h *types.FieldHandle, n *types.Named, fields []*types.Field, handle *types.Var, consume bool) string {
 	s := x.Fill
+	if types.HasBoxedFields(n) {
+		// Each round writes its field in place; a recursive value's
+		// cells are not filled that way yet (#608 step 9f).
+		g.unsupported("a literal over fields[T] of a recursive value, " + n.String())
+		return "0"
+	}
 	cv := g.newLocal(types.NewVar("filled", s.At, n), n)
 	g.declLocal(cv, "")
 	if cv.owned {
@@ -588,7 +595,7 @@ func (g *Gen) dropMadeFn(n *types.Named) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "static void %s(%s *v, dx_size made) {\n", name, ct)
 	for i, f := range n.Underlying().(*types.Struct).Fields {
-		if drop := g.dropStmt(f.Type, "(*v)."+fieldC(f.Name)); drop != "" {
+		if drop := g.dropStmt(g.fieldT(n, f.Type), "(*v)."+fieldC(f.Name)); drop != "" {
 			fmt.Fprintf(&sb, "\tif (made > %d) { %s }\n", i, drop)
 		}
 	}

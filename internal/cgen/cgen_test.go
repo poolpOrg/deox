@@ -1856,6 +1856,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.dx", must: true},
 		{file: "../checker/testdata/ok/opborrows.dx", must: true},
 		{file: "../checker/testdata/ok/operators.dx", must: true},
+		{file: "../checker/testdata/ok/recursive.dx", must: true},
 		{file: "../checker/testdata/ok/derivedorder.dx", must: true},
 		{file: "../checker/testdata/ok/derivedformat.dx", must: true},
 		{file: "../checker/testdata/ok/ownerror.dx", must: true},

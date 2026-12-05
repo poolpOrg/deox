@@ -780,6 +780,7 @@ func (c *Checker) checkPackage(p *pkg) {
 	if c.cfg.Test && p.IsMain {
 		c.resolveDecls(p, true)
 	}
+	c.checkRecursiveTypes(p)
 	// Pass 4: package-level values, but those a length's const has
 	// checked already (evallen.go).
 	for _, vd := range p.values {

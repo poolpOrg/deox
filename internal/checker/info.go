@@ -103,6 +103,10 @@ type Info struct {
 	Packages []*types.Package
 	// Decls per package, in file order.
 	Decls map[*types.Package][]*DeclInfo
+	// BoxedFields names, for each struct or enum that holds itself by
+	// value, the fields kept in a counted cell of their own (SPEC §11.7,
+	// types.BoxedField): what deox explain and hovers show (#608 step 15).
+	BoxedFields map[*types.Named][]string
 	// StructLits records the instantiated type of each struct literal.
 	StructLits map[*ast.StructLit]*types.Named
 	// Tests are the entry package's @test functions, in a test build;
@@ -500,6 +504,7 @@ func newInfo() *Info {
 		KernelRuns:    map[*ast.CallExpr]*KernelRun{},
 		Funcs:         map[*ast.FuncDecl]*types.Func{},
 		Decls:         map[*types.Package][]*DeclInfo{},
+		BoxedFields:   map[*types.Named][]string{},
 		StructLits:    map[*ast.StructLit]*types.Named{},
 		FuncRefs:      map[ast.Expr]*types.Func{},
 		Borrowed:      map[ast.Expr]bool{},
