@@ -1751,16 +1751,6 @@ func (l *llGen) panic_(msg string) {
 }
 
 // check branches to a panic when cond holds.
-// lenRange is the !range of a length loaded for an index check: at
-// most 2^62 elements, as no address space has room for more
-// (DX_LEN_MAX in deox_core.h). An index past the check is below it, so
-// two such indices add without overflowing an int, which LLVM proves
-// by itself only of unsigned values. Metadata, not an llvm.assume,
-// which costs optimizations elsewhere in the function.
-func (l *llGen) lenRange() string {
-	return fmt.Sprintf(", !range !%d", l.metaNode(`!{i64 0, i64 4611686018427387905}`))
-}
-
 func (l *llGen) check(cond, msg string) {
 	bad, ok := l.label("bad"), l.label("ok")
 	l.emit("br i1 %s, label %%%s, label %%%s", cond, bad, ok)
@@ -2909,7 +2899,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 		items = l.tmp()
 		l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 		lenV = l.tmp()
-		l.emit("%s = load i64, ptr %s%s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"), l.lenRange())
+		l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"))
 		elem = l.g.subst(u.Elem)
 	case *types.Basic:
 		if u.Kind == types.String || u.Kind == types.Bytes {
@@ -2918,7 +2908,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			off := l.tmp()
 			l.emit("%s = load i64, ptr %s", off, l.gep(base, l.lenOff()))
 			lenV = l.tmp()
-			l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()+8), l.lenRange())
+			l.emit("%s = load i64, ptr %s", lenV, l.gep(base, l.lenOff()+8))
 			data := l.tmp()
 			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %d", data, buf, l.strDataOff())
 			items = l.tmp()
@@ -2939,7 +2929,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 			lenV = l.tmp()
-			l.emit("%s = load i64, ptr %s%s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"), l.lenRange())
+			l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"))
 			elem = l.g.subst(n.Args[0])
 		}
 		_ = u
