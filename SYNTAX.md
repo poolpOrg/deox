@@ -257,9 +257,12 @@ fn(int) -> bool  // function type; fn(own Conn) where a resource parameter is ke
 *T  *mut T       // raw pointers, unsafe regions only
 ```
 
-The suffixes bind tighter than anything else in a type: `List[int]?` is
-an optional list, `List[int?]` a list of optional ints, `T?!` a
-`Result` of an `Option`, and `shared Node?` an optional handle.
+A suffix applies to the whole type to its left, prefixes included:
+`List[int]?` is an optional list and `List[int?]` a list of optional
+ints, `chan T?` an optional channel and `chan Option[T]` a channel of
+optional values, `[]int?` an optional slice, and `shared Node?` an
+optional handle. A function type's result takes the suffix,
+`fn() -> int?`, and `T?!` is a `Result` of an `Option`.
 
 Collection literals put the element types in brackets before the
 elements (SPEC §4.2):

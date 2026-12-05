@@ -1598,6 +1598,14 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		return &types.Chan{Elem: elem}
 	case *ast.PtrType:
 		return &types.Ptr{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
+	case *ast.OptionalType:
+		return c.preludeInst(c.optionType, []types.Type{c.typeOf(t.Elem, scope)}, []token.Pos{t.Elem.Pos()})
+	case *ast.FallibleType:
+		e := c.fallibleError(scope, t.End)
+		if e == types.Typ[types.Invalid] {
+			return e
+		}
+		return c.preludeInst(c.resultType, []types.Type{c.typeOf(t.Elem, scope), e}, []token.Pos{t.Elem.Pos(), t.End})
 	case *ast.FuncType:
 		sig := &types.Signature{Extern: t.Extern, Variadic: t.Variadic}
 		if len(t.Attrs) > 0 {
@@ -1724,6 +1732,43 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		}
 		return tn.Type
 	}
+}
+
+// preludeInst is Option[T] or Result[T, E] as T? and T! write them:
+// the prelude's own, whatever a package names Option or Result, with
+// the arguments held to the parameters' bounds as Option[T]'s are.
+func (c *Checker) preludeInst(typ *types.Named, args []types.Type, at []token.Pos) types.Type {
+	if typ == nil {
+		return types.Typ[types.Invalid]
+	}
+	for i, a := range args {
+		if a == types.Typ[types.Invalid] {
+			return a
+		}
+		c.checkTypeArg(typ.TypeParams[i], a, at[i])
+	}
+	return typ.Instantiate(args)
+}
+
+// fallibleError is the Error of a T! written in scope: the package's
+// own type of that name where it declares one, else the prelude's
+// boxed error (SPEC §1).
+func (c *Checker) fallibleError(scope *types.Scope, at token.Pos) types.Type {
+	obj, hidden := typeNamed(scope, "Error")
+	if obj == nil {
+		if hidden != nil {
+			c.errorf(at, "T! is Result[T, Error], and Error here is the %s %s, not a type; write Result[T, E] in full", kindOf(hidden), c.declaredAt(hidden))
+		} else {
+			c.errorf(at, "T! is Result[T, Error], and no type Error is in scope")
+		}
+		return types.Typ[types.Invalid]
+	}
+	tn := obj.(*types.TypeName)
+	if n, ok := tn.Type.(*types.Named); ok && len(n.TypeParams) > 0 && n.Args == nil {
+		c.errorf(at, "T! is Result[T, Error], and Error here is generic, %s; write Result[T, Error[...]] in full", c.declaredAt(tn))
+		return types.Typ[types.Invalid]
+	}
+	return tn.Type
 }
 
 func (c *Checker) boundHasAssoc(tp *types.TypeParam, name string) bool {
