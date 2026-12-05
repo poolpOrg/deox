@@ -47,6 +47,20 @@ func (t Target) CFlags() []string {
 	return flags
 }
 
+// ArchFlags are the -m flags of CFlags: the machine and its calling
+// convention (i686's SSE2 floats, armv7's VFP and hard floats, wasm's
+// 128-bit vectors), which the LLVM backend's IR unit is compiled with
+// too, so that its code and the C unit's agree.
+func (t Target) ArchFlags() []string {
+	var out []string
+	for _, f := range t.CFlags() {
+		if strings.HasPrefix(f, "-m") {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // CPULevel reports whether level is an x86-64 level that deox build
 // -cpu takes: the C compiler's -march and the IR's target-cpu, which
 // the runtime checks the CPU for before main (docs/simd.md, Targets).

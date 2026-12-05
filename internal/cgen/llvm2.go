@@ -878,7 +878,7 @@ func (l *llGen) lendTo(v llVal, want types.Type) llVal {
 	if types.CanCycle(v.t) {
 		off += l.ptrBytes()
 	}
-	align := max(lo.align, l.ptrBytes())
+	align := max(l.memberAlign(v.t), l.ptrBytes())
 	size := roundUp(roundUp(off, align)+lo.size, align)
 	box := l.allocaPlain(fmt.Sprintf("[%d x i8]", size), align, "lent")
 	out := l.allocaPlain(fmt.Sprintf("[%d x i8]", l.layoutOf(tn).size), l.layoutOf(tn).align, "lentv")
@@ -1110,11 +1110,12 @@ func (l *llGen) envLayout(name string, typs []types.Type) *llLayout {
 	fmt.Fprintf(&def, "struct %s {", name)
 	for _, f := range fs {
 		fl := l.layoutOf(f.t)
-		off = roundUp(off, fl.align)
+		fa := l.memberAlign(f.t)
+		off = roundUp(off, fa)
 		lo.fields = append(lo.fields, llField{name: f.name, off: off, typ: f.t})
 		off += fl.size
-		if fl.align > align {
-			align = fl.align
+		if fa > align {
+			align = fa
 		}
 		fmt.Fprintf(&def, " %s %s;", l.g.cType(f.t), f.name)
 	}
