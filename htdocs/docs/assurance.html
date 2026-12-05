@@ -61,6 +61,7 @@ look:</p>
 <tbody>
 <tr><td>Wycheproof, every case of the file</td><td><code>TestWycheproof</code> (internal/cgen/crypto_test.go), and the same cases as tables in std (<code>scripts/crypto_vectors.py</code>)</td><td>ChaCha20-Poly1305, XChaCha20-Poly1305, AES-GCM, AES-CBC</td></tr>
 <tr><td>Wycheproof, every case of the file</td><td><code>TestWycheproofPublicKey</code> (internal/cgen/pubkey_test.go), and tables (<code>scripts/pubkey_vectors.py</code>)</td><td>X25519, Ed25519; and RSA, ECDSA, ECDH through libcrypto, where the glue is what is tested</td></tr>
+<tr><td>Wycheproof, every case of the file, and every vector of the RFCs</td><td>the <code>vectors_test.dx</code> tables (<code>scripts/c448_vectors.py</code>)</td><td>X448 (RFC 7748), Ed448 and Ed448ph (RFC 8032)</td></tr>
 <tr><td>NIST CAVP response files, RFC appendices</td><td>the <code>vectors_test.dx</code> tables, from the <code>cryptography_vectors</code> module</td><td>AES, AES-GCM, SHA-3, HKDF, Ed25519, X25519 and others</td></tr>
 <tr><td>Comparison with OpenSSL, Python and libsodium</td><td><code>TestCryptoInterop</code>, <code>TestHashesInterop</code>, <code>TestPasswordsInterop</code>, <code>TestPublicKeyInterop</code>, <code>TestPublicKeyOpenSSL</code></td><td>every cipher, hash, MAC, KDF and password hash, on inputs of awkward sizes</td></tr>
 <tr><td>No branch on a secret in the machine code</td><td><code>TestSecretNoBranch</code> (docs/secrets.md, step 2)</td><td>the masks and selections of <code>subtle</code>, under both backends, gcc and clang</td></tr>

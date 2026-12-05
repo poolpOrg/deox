@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/ed448 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package ed448</h1>
+<p><code>import &quot;crypto/ed448&quot;</code></p>
+<p>Ed448 (RFC 8032, section 5.2): signatures on curve448. A signer
+holds a 57-byte seed; anyone with the 57-byte public key can check
+that a message was signed by the holder of the seed, and nobody
+without the seed can make a signature that checks.</p>
+<pre><code>let (seed, public) = ed448.generate()
+let sig = ed448.sign(seed, msg)?                   // 114 bytes
+if ed448.verify(public, msg, sig) { ... }</code></pre>
+<p>Ed448 is the larger sibling of <code>ed25519</code>, about 224 bits of security
+against 128: use it where a protocol names it, or where the margin
+is wanted. Signing is deterministic: the same seed and message give
+the same signature, and no random number is drawn.</p>
+<p>Which signatures verify, the strict options of RFC 8032 as
+<code>ed25519</code> takes them: the signature is 114 bytes and the public key
+57; S is below the group order L, so that a signature cannot be
+altered into another valid one; A and R are canonical encodings of
+points of the curve; neither is one of the four points of small
+order; and the equation is the one without the cofactor,
+[S]B = R + [k]A.</p>
+<p>Variants. Ed448 always binds a context string, of 0 to 255 bytes:
+<code>sign</code> and <code>verify</code> take the empty one, <code>sign_ctx</code> and <code>verify_ctx</code>
+another, so that a key used by two protocols cannot have a signature
+moved between them. <code>sign_ph</code> and <code>verify_ph</code> are Ed448ph, which
+signs SHAKE256(msg, 64), for a message too large to hold twice. The
+two do not verify each other&#39;s signatures.</p>
+<p>What is promised about time: making a key and signing take the same
+time whatever the seed and the message hold; the arithmetic is that
+of <code>curve448</code>, and the scalars of signing, the secret one and the
+nonce, are secrets the checker holds to it. There is one <code>declassify</code>
+call, where S leaves as the second half of a signature. The seed and
+the prefix that makes the nonces are hashed by <code>sha3</code>, which takes
+strings, so they are held as plain bytes and kept from branches by
+that package&#39;s discipline. Verifying works on public values and takes
+time that depends on them. Seeds are not wiped from memory, and side
+channels other than time are out of scope.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#seed_size"><code>pub let seed_size: size = 57</code></a></li>
+<li><a href="#public_key_size"><code>pub let public_key_size: size = 57</code></a></li>
+<li><a href="#signature_size"><code>pub let signature_size: size = 114</code></a></li>
+<li><a href="#public_key"><code>pub fn public_key(seed: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#sign"><code>pub fn sign(seed: string, msg: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#verify"><code>pub fn verify(public: string, msg: string, sig: string) -&gt; bool</code></a></li>
+<li><a href="#sign_ctx"><code>pub fn sign_ctx(seed: string, msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#verify_ctx"><code>pub fn verify_ctx(public: string, msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
+<li><a href="#sign_ph"><code>pub fn sign_ph(seed: string, msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#verify_ph"><code>pub fn verify_ph(public: string, msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
+<li><a href="#generate"><code>pub fn generate() -&gt; (string, string)</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="seed_size"><a href="#seed_size">let seed_size</a></h3>
+<pre>pub let seed_size: size = 57</pre>
+<p>The size in bytes of a seed, the private key.</p>
+<h3 id="public_key_size"><a href="#public_key_size">let public_key_size</a></h3>
+<pre>pub let public_key_size: size = 57</pre>
+<p>The size in bytes of a public key.</p>
+<h3 id="signature_size"><a href="#signature_size">let signature_size</a></h3>
+<pre>pub let signature_size: size = 114</pre>
+<p>The size in bytes of a signature.</p>
+<h2>Functions</h2>
+<h3 id="public_key"><a href="#public_key">fn public_key</a></h3>
+<pre>pub fn public_key(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The public key of a 57-byte seed. Constant time.</p>
+<h3 id="sign"><a href="#sign">fn sign</a></h3>
+<pre>pub fn sign(seed: string, msg: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The signature of msg, 114 bytes, under the 57-byte seed: Ed448 with
+the empty context. Constant time in the seed and the message.</p>
+<h3 id="verify"><a href="#verify">fn verify</a></h3>
+<pre>pub fn verify(public: string, msg: string, sig: string) -&gt; bool</pre>
+<p>Whether sig is a signature of msg under public, with the empty
+context.</p>
+<h3 id="sign_ctx"><a href="#sign_ctx">fn sign_ctx</a></h3>
+<pre>pub fn sign_ctx(seed: string, msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The signature of msg in the context ctx, of 255 bytes at most.</p>
+<h3 id="verify_ctx"><a href="#verify_ctx">fn verify_ctx</a></h3>
+<pre>pub fn verify_ctx(public: string, msg: string, sig: string, ctx: string) -&gt; bool</pre>
+<p>Whether sig is a signature of msg in the context ctx under public.</p>
+<h3 id="sign_ph"><a href="#sign_ph">fn sign_ph</a></h3>
+<pre>pub fn sign_ph(seed: string, msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The Ed448ph signature of msg in the context ctx: of SHAKE256(msg, 64).</p>
+<h3 id="verify_ph"><a href="#verify_ph">fn verify_ph</a></h3>
+<pre>pub fn verify_ph(public: string, msg: string, sig: string, ctx: string) -&gt; bool</pre>
+<p>Whether sig is an Ed448ph signature of msg in the context ctx under
+public.</p>
+<h3 id="generate"><a href="#generate">fn generate</a></h3>
+<pre>pub fn generate() -&gt; (string, string)</pre>
+<p>A fresh seed from <code>rand</code> and its public key, in that order.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// A seed is not 57 bytes long; `got` is its length.
+    KeyLength(got: size)
+    /// A context is longer than 255 bytes; `got` is its length.
+    ContextLength(got: size)
+}</pre>
+<p>What can be wrong with a key or a context.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;ed448: &#34;.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

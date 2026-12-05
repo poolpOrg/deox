@@ -62,9 +62,11 @@
 <tr><td><a href="crypto.chacha20.html">crypto/chacha20</a></td><td>ChaCha20 (RFC 8439): a stream cipher under a 256-bit key and a 96-bit nonce, and HChaCha20 with the 192-bit nonce of XChaCha20.</td></tr>
 <tr><td><a href="crypto.chacha20poly1305.html">crypto/chacha20poly1305</a></td><td>ChaCha20-Poly1305 (RFC 8439) and XChaCha20-Poly1305: authenticated encryption with associated data under a 256-bit key.</td></tr>
 <tr><td><a href="crypto.curve25519.html">crypto/curve25519</a></td><td>The arithmetic of curve25519: the field of integers modulo 2^255 - 19, the Montgomery ladder of RFC 7748, the points of the twisted Edwards curve of RFC 8032, and the scalars modulo the order of its base point.</td></tr>
+<tr><td><a href="crypto.curve448.html">crypto/curve448</a></td><td>The arithmetic of curve448: the field of integers modulo p = 2^448 - 2^224 - 1, the Montgomery ladder of RFC 7748, the points of the Edwards curve edwards448 of RFC 8032, and the scalars modulo the order L of its base point.</td></tr>
 <tr><td><a href="crypto.ecdh.html">crypto/ecdh</a></td><td>Elliptic-curve Diffie-Hellman on the NIST curves P-256, P-384 and P-521, through the system&#39;s libcrypto: two parties each make a key, exchange public keys and compute the same secret.</td></tr>
 <tr><td><a href="crypto.ecdsa.html">crypto/ecdsa</a></td><td>ECDSA signatures on the NIST curves P-256, P-384 and P-521, through the system&#39;s libcrypto.</td></tr>
 <tr><td><a href="crypto.ed25519.html">crypto/ed25519</a></td><td>Ed25519 (RFC 8032): signatures on curve25519.</td></tr>
+<tr><td><a href="crypto.ed448.html">crypto/ed448</a></td><td>Ed448 (RFC 8032, section 5.2): signatures on curve448.</td></tr>
 <tr><td><a href="crypto.hkdf.html">crypto/hkdf</a></td><td>HKDF (RFC 5869): keys derived from a secret that is already strong, over any hash.</td></tr>
 <tr><td><a href="crypto.hmac.html">crypto/hmac</a></td><td>HMAC (RFC 2104, FIPS 198-1): a message authentication code from any hash and a secret key.</td></tr>
 <tr><td><a href="crypto.hpke.html">crypto/hpke</a></td><td>HPKE, hybrid public key encryption (RFC 9180): a sender who knows a recipient&#39;s public key seals messages that only the holder of its private key opens, with no exchange before the first one.</td></tr>
@@ -90,6 +92,7 @@
 <tr><td><a href="crypto.subtle.html">crypto/subtle</a></td><td>Operations on secrets that take the same time whatever the secrets are: comparison, selection and xor of byte strings; and the erasing of a secret from memory.</td></tr>
 <tr><td><a href="crypto.tls.html">crypto/tls</a></td><td>TLS over a net.Conn, as a binding to the system&#39;s OpenSSL: the protocol is the library&#39;s, this package is the ownership, the scheduling and the errors around it.</td></tr>
 <tr><td><a href="crypto.x25519.html">crypto/x25519</a></td><td>X25519 (RFC 7748): Diffie-Hellman key agreement on curve25519.</td></tr>
+<tr><td><a href="crypto.x448.html">crypto/x448</a></td><td>X448 (RFC 7748): Diffie-Hellman key agreement on curve448.</td></tr>
 <tr><td><a href="crypto.x509.html">crypto/x509</a></td><td>X.509 certificates, through the system&#39;s libcrypto: reading one, verifying a chain, and making certificates and signing requests, enough for a private certificate authority.</td></tr>
 <tr><td><a href="database.sql.html">database/sql</a></td><td>A small interface to SQL databases, the same over every driver: queries with parameters, rows with typed columns, prepared statements, transactions that cannot be left open, errors as values.</td></tr>
 <tr><td><a href="database.sqlite.html">database/sqlite</a></td><td>SQLite, as a driver for <code>sql</code>: a binding to the system&#39;s libsqlite3 through the FFI.</td></tr>
@@ -114,6 +117,7 @@
 <tr><td><a href="hash.xxhash.html">hash/xxhash</a></td><td>xxHash: the fast 32-bit and 64-bit checksums of LZ4 and Zstandard frames.</td></tr>
 <tr><td><a href="internal.cpu.html">internal/cpu</a></td><td>The instructions this CPU has for cryptography, for the standard library&#39;s packages that choose between a kernel on them and their portable code (docs/hwcrypto.md).</td></tr>
 <tr><td><a href="internal.ct.html">internal/ct</a></td><td>Marks for Valgrind&#39;s Memcheck, for the test that runs the standard library&#39;s cryptography with its secrets marked (docs/assurance.md, the Valgrind run).</td></tr>
+<tr><td><a href="interp.html">interp</a></td><td>Interpolation in one dimension: linear, cubic splines with not-a-knot, natural or clamped ends, and PCHIP, each a piecewise polynomial with its value, derivatives, integral and roots, over f64 or over numbers with units (docs/numerics.md).</td></tr>
 <tr><td><a href="io.html">io</a></td><td>Reader and Writer, the two interfaces bytes move through, the error of the operating system&#39;s I/O calls, and buffering over either.</td></tr>
 <tr><td><a href="js.html">js</a></td><td>The page&#39;s JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).</td></tr>
 <tr><td><a href="linalg.html">linalg</a></td><td>Linear algebra over tensors of rank 2: the products gemm and gemv, a linear system by LU, and the eigenvalues of a symmetric or any square matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas (docs/numerics.md).</td></tr>

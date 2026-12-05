@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/x448 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package x448</h1>
+<p><code>import &quot;crypto/x448&quot;</code></p>
+<p>X448 (RFC 7748): Diffie-Hellman key agreement on curve448. Two
+parties each make a secret and send the other its public key; both
+then compute the same 56 bytes, which nobody who only saw the public
+keys can.</p>
+<pre><code>let (secret, public) = x448.generate()
+let shared = x448.shared(secret, theirs)?           // theirs: the peer&#39;s 56 bytes
+let key = hkdf.derive(sha512.hash, shared, salt, &#34;my protocol v1&#34;, 32)?</code></pre>
+<p>X448 is the larger sibling of <code>x25519</code>, about 224 bits of security
+against 128: use it where a protocol names it, or where the margin
+is wanted. A secret and a public key are 56 bytes each, any 56
+bytes: there is nothing to validate.</p>
+<p>The shared secret is not a key: pass it through <code>hkdf</code> with the two
+public keys or a transcript in the info. Nothing here authenticates
+the peer: <code>ed448</code> signs. <code>shared</code> refuses a result of all zeros,
+which a peer gets by sending a point of low order, as RFC 7748
+section 6.2 tells a protocol to check. A public key of p or more is
+reduced, as the RFC says.</p>
+<p>What is promised about time: <code>public_key</code> and <code>shared</code> take the same
+time whatever the secret and the peer&#39;s key hold; the arithmetic is
+that of <code>curve448</code>, over secrets the checker holds to it. There are
+two <code>declassify</code> calls: where a key leaves as a string, and the
+outcome of the check for a point of low order. The keys, strings,
+are not wiped from memory, and side channels other than time are out
+of scope.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#key_size"><code>pub let key_size: size = 56</code></a></li>
+<li><a href="#public_key"><code>pub fn public_key(secret: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#shared"><code>pub fn shared(secret: string, peer_public: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#generate"><code>pub fn generate() -&gt; (string, string)</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="key_size"><a href="#key_size">let key_size</a></h3>
+<pre>pub let key_size: size = 56</pre>
+<p>The size in bytes of a secret, of a public key and of a shared
+secret.</p>
+<h2>Functions</h2>
+<h3 id="public_key"><a href="#public_key">fn public_key</a></h3>
+<pre>pub fn public_key(secret: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The public key of a 56-byte secret. Constant time.</p>
+<h3 id="shared"><a href="#shared">fn shared</a></h3>
+<pre>pub fn shared(secret: string, peer_public: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The secret shared with the holder of peer_public: 56 bytes, the
+same that the peer computes from its secret and our public key.
+<code>LowOrder</code> when it would be all zeros. Constant time, the check
+included.</p>
+<h3 id="generate"><a href="#generate">fn generate</a></h3>
+<pre>pub fn generate() -&gt; (string, string)</pre>
+<p>A fresh secret from <code>rand</code> and its public key, in that order.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// A secret or a public key is not 56 bytes long; `got` is its
+    /// length.
+    KeyLength(got: size)
+    /// The shared secret is all zeros: the peer&#39;s public key is a
+    /// point of low order, not a key.
+    LowOrder
+}</pre>
+<p>What can be wrong with a key.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;x448: &#34;.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

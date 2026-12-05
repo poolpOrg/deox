@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/curve448 · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package curve448</h1>
+<p><code>import &quot;crypto/curve448&quot;</code></p>
+<p>The arithmetic of curve448: the field of integers modulo
+p = 2^448 - 2^224 - 1, the Montgomery ladder of RFC 7748, the points
+of the Edwards curve edwards448 of RFC 8032, and the scalars modulo
+the order L of its base point.</p>
+<p>Most programs do not want this package. It is the machinery that
+<code>x448</code> (key agreement) and <code>ed448</code> (signatures) are built from, and
+those are the packages to use. It is exported for them and for the
+constructions that are specified over the group itself.</p>
+<pre><code>let shared = curve448.x448(secret, peer)           // the ladder, on arrays of 56 bytes
+let point = curve448.base_mul(curve448.scalar_reduce(wide))
+let bytes = point.encode()</code></pre>
+<p>A field element is eight limbs of 56 bits, which are the seven bytes
+apiece of its encoding, with 128-bit products; 2^448 = 2^224 + 1
+modulo p, so what a product carries past the top comes back twice. A
+scalar is eight limbs of 56 bits too, reduced modulo L one bit at a
+time: shifted in, then L subtracted under a mask. That is slower than
+a Barrett reduction and plainly constant time.</p>
+<p>What is promised about time: <code>x448</code>, <code>x448_base</code>, <code>base_mul</code>,
+<code>scalar_reduce</code>, <code>scalar_mul_add</code>, <code>Scalar.bytes</code> and <code>Point.encode</code>
+take the same time whatever their inputs hold. Every operation is a
+wrapping addition, subtraction or multiplication, a shift by a
+constant or a mask; the ladder swaps with a mask, and the scalar
+multiplication adds at every bit and keeps the sum or not with a
+mask, with the complete formulas of RFC 8032 that need no case for
+the identity or for doubling. The limbs are secrets (<code>Secret[u64]</code>),
+so the checker holds the arithmetic to this, and every mask passes a
+value barrier. <code>decode</code>, <code>scalar_canonical</code>, <code>mul</code>, <code>Point.equal</code> and
+<code>Point.is_small_order</code> are for public values, a signature and a
+public key: the arithmetic is the same, and they let its results out
+where they decide. The <code>declassify</code> calls are in <code>public56</code>, where an
+encoding or a public key leaves as bytes, and in <code>decode</code>,
+<code>scalar_canonical</code>, <code>Point.equal</code> and <code>Point.is_small_order</code>, for
+their answers. Side channels other than time are out of scope.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#x448"><code>pub fn x448(scalar: [56]Secret[u8], u: [56]Secret[u8]) -&gt; [56]Secret[u8]</code></a></li>
+<li><a href="#x448_base"><code>pub fn x448_base(scalar: [56]Secret[u8]) -&gt; [56]u8</code></a></li>
+<li><a href="#scalar_reduce"><code>pub fn scalar_reduce(wide: [114]Secret[u8]) -&gt; Scalar</code></a></li>
+<li><a href="#scalar_reduce57"><code>pub fn scalar_reduce57(b: [57]Secret[u8]) -&gt; Scalar</code></a></li>
+<li><a href="#scalar_canonical"><code>pub fn scalar_canonical(b: [57]u8) -&gt; Option[Scalar]</code></a></li>
+<li><a href="#scalar_mul_add"><code>pub fn scalar_mul_add(a: Scalar, b: Scalar, c: Scalar) -&gt; Scalar</code></a></li>
+<li><a href="#identity"><code>pub fn identity() -&gt; Point</code></a></li>
+<li><a href="#base"><code>pub fn base() -&gt; Point</code></a></li>
+<li><a href="#base_mul"><code>pub fn base_mul(s: Scalar) -&gt; Point</code></a></li>
+<li><a href="#mul"><code>pub fn mul(s: Scalar, p: Point) -&gt; Point</code></a></li>
+<li><a href="#decode"><code>pub fn decode(b: [57]u8) -&gt; Option[Point]</code></a></li>
+<li><a href="#Scalar"><code>pub struct Scalar { ... }</code></a>
+<ul>
+<li><a href="#Scalar.bytes"><code>pub fn (s: Scalar) bytes() -&gt; [57]Secret[u8]</code></a></li>
+</ul>
+</li>
+<li><a href="#Point"><code>pub struct Point { ... }</code></a>
+<ul>
+<li><a href="#Point.plus"><code>pub fn (p: Point) plus(q: Point) -&gt; Point</code></a></li>
+<li><a href="#Point.negate"><code>pub fn (p: Point) negate() -&gt; Point</code></a></li>
+<li><a href="#Point.encode"><code>pub fn (p: Point) encode() -&gt; [57]u8</code></a></li>
+<li><a href="#Point.equal"><code>pub fn (p: Point) equal(q: Point) -&gt; bool</code></a></li>
+<li><a href="#Point.is_small_order"><code>pub fn (p: Point) is_small_order() -&gt; bool</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="x448"><a href="#x448">fn x448</a></h3>
+<pre>pub fn x448(scalar: [56]<a href="prelude.html#Secret">Secret</a>[u8], u: [56]<a href="prelude.html#Secret">Secret</a>[u8]) -&gt; [56]<a href="prelude.html#Secret">Secret</a>[u8]</pre>
+<p>X448 of RFC 7748, section 5: the u-coordinate of <code>scalar</code> times the
+point whose u-coordinate is <code>u</code>. The scalar is clamped as the RFC
+says (its two low bits cleared, its top bit set), and a <code>u</code> of p or
+more is taken modulo p. The result is all zeros for a point of low
+order, which the caller must refuse. Constant time in both
+arguments, and the scalar and the result are secrets.</p>
+<h3 id="x448_base"><a href="#x448_base">fn x448_base</a></h3>
+<pre>pub fn x448_base(scalar: [56]<a href="prelude.html#Secret">Secret</a>[u8]) -&gt; [56]u8</pre>
+<p>X448 of the base point, u = 5: the public key of a secret, the same
+answer as <code>x448(scalar, five)</code>. Constant time; the result is public,
+a public key.</p>
+<h3 id="scalar_reduce"><a href="#scalar_reduce">fn scalar_reduce</a></h3>
+<pre>pub fn scalar_reduce(wide: [114]<a href="prelude.html#Secret">Secret</a>[u8]) -&gt; <a href="#Scalar">Scalar</a></pre>
+<p>The 114 little-endian bytes of a SHAKE256 output modulo L, as Ed448
+reduces its hashes. Constant time.</p>
+<h3 id="scalar_reduce57"><a href="#scalar_reduce57">fn scalar_reduce57</a></h3>
+<pre>pub fn scalar_reduce57(b: [57]<a href="prelude.html#Secret">Secret</a>[u8]) -&gt; <a href="#Scalar">Scalar</a></pre>
+<p>The 57 little-endian bytes modulo L: a clamped secret scalar of
+Ed448, which may be L or more. Constant time.</p>
+<h3 id="scalar_canonical"><a href="#scalar_canonical">fn scalar_canonical</a></h3>
+<pre>pub fn scalar_canonical(b: [57]u8) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Scalar">Scalar</a>]</pre>
+<p>The scalar of 57 little-endian bytes when it is below L, as the S of
+an Ed448 signature must be, and None otherwise: so that a signature
+cannot be altered into another valid one. For a public value: its
+answer is let out.</p>
+<h3 id="scalar_mul_add"><a href="#scalar_mul_add">fn scalar_mul_add</a></h3>
+<pre>pub fn scalar_mul_add(a: <a href="#Scalar">Scalar</a>, b: <a href="#Scalar">Scalar</a>, c: <a href="#Scalar">Scalar</a>) -&gt; <a href="#Scalar">Scalar</a></pre>
+<p>a * b + c modulo L, which is S of an Ed448 signature. Constant time.</p>
+<h3 id="identity"><a href="#identity">fn identity</a></h3>
+<pre>pub fn identity() -&gt; <a href="#Point">Point</a></pre>
+<p>The identity, (0, 1).</p>
+<h3 id="base"><a href="#base">fn base</a></h3>
+<pre>pub fn base() -&gt; <a href="#Point">Point</a></pre>
+<p>The base point B of Ed448.</p>
+<h3 id="base_mul"><a href="#base_mul">fn base_mul</a></h3>
+<pre>pub fn base_mul(s: <a href="#Scalar">Scalar</a>) -&gt; <a href="#Point">Point</a></pre>
+<p>s times the base point: the public key of a secret scalar, and R
+of a signature. Constant time.</p>
+<h3 id="mul"><a href="#mul">fn mul</a></h3>
+<pre>pub fn mul(s: <a href="#Scalar">Scalar</a>, p: <a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a></pre>
+<p>s times p, for a verification: the same arithmetic as <code>base_mul</code>,
+on public values.</p>
+<h3 id="decode"><a href="#decode">fn decode</a></h3>
+<pre>pub fn decode(b: [57]u8) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Point">Point</a>]</pre>
+<p>The point of an encoding, RFC 8032, 5.2.3, or None when the bytes
+are not one: a y of p or more, bits other than the sign in the last
+byte, a y with no x on the curve, or x = 0 with the sign set. For a
+public value: its answers are let out.</p>
+<h2>Types</h2>
+<h3 id="Scalar"><a href="#Scalar">struct Scalar</a></h3>
+<pre>pub struct Scalar {
+    // private fields omitted
+}</pre>
+<p>An integer modulo L, the order of the base point: always below L.</p>
+<h4 id="Scalar.bytes"><a href="#Scalar.bytes">fn (Scalar) bytes</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Scalar">Scalar</a>) bytes() -&gt; [57]<a href="prelude.html#Secret">Secret</a>[u8]</pre>
+<p>The scalar as 57 little-endian bytes, the last zero. Constant time.</p>
+</div>
+<h3 id="Point"><a href="#Point">struct Point</a></h3>
+<pre>pub struct Point {
+    // private fields omitted
+}</pre>
+<p>A point of edwards448.</p>
+<h4 id="Point.plus"><a href="#Point.plus">fn (Point) plus</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Point">Point</a>) plus(q: <a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a></pre>
+<p>The sum of two points.</p>
+</div>
+<h4 id="Point.negate"><a href="#Point.negate">fn (Point) negate</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Point">Point</a>) negate() -&gt; <a href="#Point">Point</a></pre>
+<p>-p, (-x, y).</p>
+</div>
+<h4 id="Point.encode"><a href="#Point.encode">fn (Point) encode</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Point">Point</a>) encode() -&gt; [57]u8</pre>
+<p>The encoding of RFC 8032, 5.2.2: y as 56 little-endian bytes, then a
+byte holding the low bit of x at its top. Constant time; the
+encoding is public.</p>
+</div>
+<h4 id="Point.equal"><a href="#Point.equal">fn (Point) equal</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Point">Point</a>) equal(q: <a href="#Point">Point</a>) -&gt; bool</pre>
+<p>Whether p and q are the same point. For public values.</p>
+</div>
+<h4 id="Point.is_small_order"><a href="#Point.is_small_order">fn (Point) is_small_order</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Point">Point</a>) is_small_order() -&gt; bool</pre>
+<p>Whether p is one of the four points of small order, those that the
+cofactor 4 sends to the identity. For public values.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

@@ -125,9 +125,19 @@ fail it.</p>
 <tr><td><code>crypto/curve25519</code></td><td><code>Scalar.bytes</code></td><td><code>base_mul_takes_the_same_time</code></td></tr>
 <tr><td><code>crypto/curve25519</code></td><td><code>Point.plus</code></td><td><code>plus_takes_the_same_time</code></td></tr>
 <tr><td><code>crypto/curve25519</code></td><td><code>Point.encode</code></td><td><code>base_mul_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve448</code></td><td><code>x448</code></td><td><code>x448_takes_the_same_time_whatever_the_scalar</code>, <code>x448_takes_the_same_time_whatever_the_point</code></td></tr>
+<tr><td><code>crypto/curve448</code></td><td><code>x448_base</code></td><td><code>x448_base_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve448</code></td><td><code>scalar_reduce</code></td><td><code>base_mul_takes_the_same_time</code>, <code>scalar_mul_add_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve448</code></td><td><code>scalar_reduce57</code></td><td><code>scalar_reduce57_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve448</code></td><td><code>scalar_mul_add</code></td><td><code>scalar_mul_add_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve448</code></td><td><code>base_mul</code></td><td><code>base_mul_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve448</code></td><td><code>Scalar.bytes</code></td><td><code>base_mul_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/curve448</code></td><td><code>Point.encode</code></td><td><code>base_mul_takes_the_same_time</code></td></tr>
 <tr><td><code>crypto/ed25519</code></td><td><code>public_key</code></td><td><code>public_key_takes_the_same_time</code></td></tr>
 <tr><td><code>crypto/ed25519</code></td><td><code>sign</code></td><td><code>sign_takes_the_same_time_whatever_the_seed</code>, <code>sign_takes_the_same_time_whatever_the_message</code></td></tr>
 <tr><td><code>crypto/ed25519</code></td><td><code>Signer.sign</code></td><td><code>a_signer_signs_in_the_same_time_whatever_the_message</code></td></tr>
+<tr><td><code>crypto/ed448</code></td><td><code>public_key</code></td><td><code>public_key_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/ed448</code></td><td><code>sign</code></td><td><code>sign_takes_the_same_time_whatever_the_seed</code></td></tr>
 <tr><td><code>crypto/hmac</code></td><td><code>verify</code></td><td><code>verify_takes_the_same_time_wherever_the_tag_differs</code></td></tr>
 <tr><td><code>crypto/hmac</code></td><td><code>Mac.verify</code></td><td><code>a_mac_verifies_in_the_same_time_wherever_the_tag_differs</code></td></tr>
 <tr><td><code>crypto/hmac</code></td><td><code>equal</code></td><td><code>equal_takes_the_same_time_wherever_the_tags_differ</code></td></tr>
@@ -136,6 +146,8 @@ fail it.</p>
 <tr><td><code>crypto/subtle</code></td><td><code>equal</code></td><td><code>equal_takes_the_same_time_wherever_they_differ</code></td></tr>
 <tr><td><code>crypto/x25519</code></td><td><code>public_key</code></td><td><code>public_key_takes_the_same_time</code></td></tr>
 <tr><td><code>crypto/x25519</code></td><td><code>shared</code></td><td><code>shared_takes_the_same_time_whatever_the_secret</code>, <code>shared_takes_the_same_time_whatever_the_peer</code></td></tr>
+<tr><td><code>crypto/x448</code></td><td><code>public_key</code></td><td><code>public_key_takes_the_same_time</code></td></tr>
+<tr><td><code>crypto/x448</code></td><td><code>shared</code></td><td><code>shared_takes_the_same_time_whatever_the_secret</code></td></tr>
 </tbody>
 </table>
 <p>The tests of a comparison take their input through <code>ct.forged</code>
@@ -191,8 +203,9 @@ hold the digests, HMAC, HKDF, PBKDF2, the AEADs, X25519 and Ed25519
 to libcrypto's answers byte for byte.</li>
 <li><strong>Where review starts.</strong> The <code>declassify</code> calls, where a secret
 becomes public by design: ten in <code>curve25519</code>, eight in <code>mldsa</code>,
-six in <code>slhdsa</code>, five in <code>aes</code> and in <code>chacha20</code>, three in <code>mlkem</code>, two in
-<code>poly1305</code> and in <code>x25519</code>, and one in <code>ed25519</code> and in <code>sha3</code>. Each
+seven in <code>curve448</code>, six in <code>slhdsa</code>, five in <code>aes</code> and in
+<code>chacha20</code>, three in <code>mlkem</code>, two in <code>poly1305</code>, in <code>x25519</code> and in
+<code>x448</code>, and one in <code>ed25519</code>, in <code>ed448</code> and in <code>sha3</code>. Each
 is a claim that what it releases is public by the protocol, and is
 the first thing to read in its package.</li>
 </ul>
