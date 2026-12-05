@@ -51,7 +51,7 @@ env:
 jobs:
   prose:
     name: prose and editor support
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
       heavy: ${{ steps.changes.outputs.heavy }}
@@ -100,6 +100,11 @@ jobs:
         with:
           name: fast
           packages: gcc git libssl-dev libsqlite3-dev python3
+      # The npm packages below need Node, which the self-hosted runners'
+      # image has not; GitHub's has it, and this is then quick.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
       - name: Install tree-sitter
         if: steps.changes.outputs.heavy != 'true' && steps.changes.outputs.site_only != 'true'
         run: scripts/ci-npm.sh tree-sitter-cli@0.27.2
@@ -121,7 +126,7 @@ jobs:
     name: ${{ needs.prose.outputs.heavy == 'true' && 'prose gate (ci.yml decides)' || 'all checks' }}
     if: ${{ always() }}
     needs: [prose]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - name: The prose job passed
