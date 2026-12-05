@@ -22,7 +22,7 @@ fn qz(cs: []int) -> Poly[rational.Rational] {
 @test fn swinnerton_dyer() {
     // Irreducible over the integers, and a product of quadratics and
     // linears modulo every prime: 4, then 8 factors to recombine.
-    let sd3 = z([576, 0, -960, 0, 352, 0, -40, 0, 1][..])
+    let sd3 = z([576, 0, -960, 0, 352, 0, -40, 0, 1])
     let sd4 = z([
         46225,
         0,
@@ -41,40 +41,40 @@ fn qz(cs: []int) -> Poly[rational.Rational] {
         -136,
         0,
         1,
-    ][..])
+    ])
     for f in [sd3.copy(), sd4] {
         let (c, fs) = factor(f)
         assert(c == bigint.one() && fs.len() == 1 && fs[0].0 == f && fs[0].1 == 1, f"{f} is irreducible")
     }
     // Times x^2 - 2, which splits it from the others.
-    let (_, fs) = factor(sd3 * z([-2, 0, 1][..]))
-    assert(fs.len() == 2 && fs[0].0 == z([-2, 0, 1][..]), "beside a factor")
+    let (_, fs) = factor(sd3 * z([-2, 0, 1]))
+    assert(fs.len() == 2 && fs[0].0 == z([-2, 0, 1]), "beside a factor")
 }
 
 @test fn over_the_integers() {
-    let (c, fs) = factor(z([0, 2, 0, -2][..]))
-    assert(c == bigint.from_int(-2) && fs.len() == 3 && fs[0].0 == z([-1, 1][..]) && fs[1].0 == z([
+    let (c, fs) = factor(z([0, 2, 0, -2]))
+    assert(c == bigint.from_int(-2) && fs.len() == 3 && fs[0].0 == z([-1, 1]) && fs[1].0 == z([
         0,
         1,
-    ][..]), "-2x^3 + 2x is -2 (x - 1) x (x + 1)")
-    let p = z([-1, 1][..]).pow(2) * z([2, 1][..]).pow(3) * z([1, 0, 1][..]) * z([3, 2][..])
+    ]), "-2x^3 + 2x is -2 (x - 1) x (x + 1)")
+    let p = z([-1, 1]).pow(2) * z([2, 1]).pow(3) * z([1, 0, 1]) * z([3, 2])
     let (c2, fs2) = factor(p)
     assert(c2 == bigint.one() && fs2.len() == 4 && fs2[0].1 == 2 && fs2[1].1 == 3 && fs2[2].0 == z([
         3,
         2,
-    ][..]), "multiplicities and a leading coefficient that is not one")
-    assert(factor(z([1, 0, 0, 0, 1][..])).1.len() == 1, "x^4 + 1 splits modulo every prime and not over the integers")
+    ]), "multiplicities and a leading coefficient that is not one")
+    assert(factor(z([1, 0, 0, 0, 1])).1.len() == 1, "x^4 + 1 splits modulo every prime and not over the integers")
     let (sc, parts) = square_free_int(p.scale(bigint.from_int(-6)))
     assert(sc == bigint.from_int(-6) && parts.len() == 3 && parts[0].1 == 1 && parts[2].1 == 3, "square-free parts")
 }
 
 @test fn over_the_rationals() {
     let half = rational.from_ratio(bigint.from_int(1), bigint.from_int(2)) or rational.from_int(0)
-    let f = qz([-1, 0, 1][..]).scale(-half)
+    let f = qz([-1, 0, 1]).scale(-half)
     let (lc, fs) = factor_q(f)
-    assert(lc == -half && fs.len() == 2 && fs[0].0 == qz([-1, 1][..]) && fs[1].0 == qz([1, 1][..]), "-x^2/2 + 1/2")
-    let sq = square_free(qz([-1, 1][..]).pow(3) * qz([5, 1][..]))
-    assert(sq.len() == 2 && sq[0].0 == qz([5, 1][..]) && sq[1].1 == 3, "Yun's algorithm")
+    assert(lc == -half && fs.len() == 2 && fs[0].0 == qz([-1, 1]) && fs[1].0 == qz([1, 1]), "-x^2/2 + 1/2")
+    let sq = square_free(qz([-1, 1]).pow(3) * qz([5, 1]))
+    assert(sq.len() == 2 && sq[0].0 == qz([5, 1]) && sq[1].1 == 3, "Yun's algorithm")
 }
 
 @test fn over_finite_fields() {
@@ -101,17 +101,17 @@ fn qz(cs: []int) -> Poly[rational.Rational] {
 }
 
 @test fn roots() {
-    let f = qz([-2, 0, 1][..])
+    let f = qz([-2, 0, 1])
     let ivs = real_roots(f)
     assert(ivs.len() == 2 && ivs[0].1.sign() <= 0 && ivs[1].0.sign() >= 0, "x^2 - 2 has a root on each side of 0")
     let tiny = rational.parse("1e-30") or rational.from_int(1)
     let (lo, hi) = refine(f, ivs[1], tiny)
     assert(lo * lo < rational.from_int(2) && hi * hi > rational.from_int(2) && hi - lo <= tiny, "the square root of 2 to 30 digits")
-    let g = qz([0, -1, 0, 1][..])
+    let g = qz([0, -1, 0, 1])
     let gs = real_roots(g)
     assert(gs.len() == 3 && gs[1].0 == rational.from_int(0) && gs[1].1 == rational.from_int(0), "an exact root at a midpoint")
-    assert(real_roots(qz([1, 0, 1][..])).len() == 0 && real_roots(qz([5][..])).len() == 0, "no real roots")
-    let h = qz([6, -5, 1][..]) * qz([1, 2][..]) * qz([1, 0, 1][..])
+    assert(real_roots(qz([1, 0, 1])).len() == 0 && real_roots(qz([5])).len() == 0, "no real roots")
+    let h = qz([6, -5, 1]) * qz([1, 2]) * qz([1, 0, 1])
     let rs = rational_roots(h)
     let minus_half = rational.parse("-1/2") or rational.from_int(9)
     assert(rs.len() == 3 && rs[0] == minus_half && rs[2] == rational.from_int(3), "-1/2, 2 and 3")

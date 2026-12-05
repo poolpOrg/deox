@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"debug/elf"
 	"encoding/binary"
 	"os"
@@ -9,10 +10,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/poolpOrg/deox/internal/board"
 	"github.com/poolpOrg/deox/internal/espimage"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
@@ -77,12 +81,18 @@ func TestFreestanding(t *testing.T) {
 		// The microcontrollers, 32-bit, under qemu's Linux emulation,
 		// which runs a Cortex-M4's Thumb and rv32imac (docs/targets.md,
 		// step 7).
-		{"arm", "arm", "", freeWant, ""},
+		{"arm", "arm", "", freeWant, "cortex-m4"},
 		{"riscv32", "riscv32", "", freeWant, ""},
 		// The ESP32-C3, none-esp32c3/riscv32: rv32imc, without the A
 		// extension, under a qemu CPU without it, where every atomic is
 		// the runtime's __atomic_*_N (docs/microcontrollers.md, step 4).
 		{"esp32c3", "riscv32", "", freeWant, "rv32,a=false,zawrs=false"},
+		// The Cortex-M0+, none-cortexm0p/arm: ARMv6-M, without LDREX
+		// or a floating-point unit, on qemu's Cortex-M0, which traps an
+		// exclusive load; and the Cortex-M33, none-cortexm33/arm,
+		// ARMv8-M Mainline (docs/microcontrollers.md, step 4).
+		{"cortexm0p", "arm", "", freeWant, "cortex-m0"},
+		{"cortexm33", "arm", "", freeWant, "cortex-m33"},
 		// A host that would have the panic leave every frame as it is.
 		{"no-cleanup", runtime.GOARCH, "-DDX_PANIC_NO_CLEANUP", strings.Replace(freeWant, "cleanup: the guard\n", "", 1), ""},
 		// More room below a checked frame is the host's to give, less is
@@ -116,6 +126,10 @@ func TestFreestanding(t *testing.T) {
 						t.Skip("this test runs the other architectures under qemu, and not amd64")
 					}
 					free := target.Target{OS: "none", Arch: arch}
+					if slices.Contains(target.Boards[arch], c.name) {
+						// The host is built for the chip's or the core's ISA.
+						free.Board = c.name
+					}
 					// qemu-ARCH, or Debian's qemu-ARCH-static.
 					emu := qemuUser(map[string]string{"arm64": "aarch64", "riscv64": "riscv64", "arm": "arm", "riscv32": "riscv32"}[arch])
 					if emu == "" {
@@ -157,7 +171,7 @@ func TestFreestanding(t *testing.T) {
 				build := func(src, name, undefined string) (string, error) {
 					obj := filepath.Join(dir, backend+"-"+name+".o")
 					tgt := "none/" + arch
-					if strings.HasPrefix(c.name, "esp32") {
+					if slices.Contains(target.Boards[arch], c.name) {
 						tgt = "none-" + c.name + "/" + arch
 					}
 					bout, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", tgt, "-o", obj, src)
@@ -165,8 +179,8 @@ func TestFreestanding(t *testing.T) {
 						t.Fatalf("deox build -target %s %s: exit %d\n%s%s", tgt, filepath.Base(src), code, bout, errs)
 					}
 					buildErrs = errs
-					if c.name == "esp32c3" {
-						// Nothing of the A extension: no AMO, no LR or SC.
+					if re := noAtomicInsns[c.name]; re != nil {
+						// No instruction of the atomics the core lacks.
 						objdump := "riscv64-unknown-elf-objdump"
 						if p, err := exec.LookPath("llvm-objdump"); err == nil {
 							objdump = p
@@ -175,8 +189,8 @@ func TestFreestanding(t *testing.T) {
 						if err != nil {
 							t.Fatalf("%s: %v", objdump, err)
 						}
-						if m := regexp.MustCompile(`(?m)\t(amo[a-z]+\.[wd]|lr\.[wd]|sc\.[wd])\b`).Find(dis); m != nil {
-							t.Errorf("the object of %s for the ESP32-C3 has an A instruction: %s", filepath.Base(src), m)
+						if m := re.Find(dis); m != nil {
+							t.Errorf("the object of %s for %s has an atomic instruction it lacks: %s", filepath.Base(src), c.name, m)
 						}
 					}
 					nm := "nm"
@@ -252,9 +266,10 @@ func TestFreestanding(t *testing.T) {
 				if out != c.want {
 					t.Errorf("the program printed:\n%s\nwant:\n%s", out, c.want)
 				}
-				if arch == "riscv32" {
-					// Every width of std/atomic, which rv32 does through
-					// the runtime where it has no instruction.
+				if arch == "riscv32" || arch == "arm" {
+					// Every width of std/atomic, which rv32 and the
+					// Cortex-Ms do through the runtime where they have no
+					// instruction.
 					out, err := build(atomics, c.name+"-atomics", hooks)
 					if err != nil || out != atomicsWant {
 						t.Errorf("atomics.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, atomicsWant)
@@ -294,6 +309,14 @@ func wasmReady(t *testing.T) {
 	if probe.Run() != nil {
 		t.Skip("no clang for wasm32")
 	}
+}
+
+// noAtomicInsns are the atomic instructions a chip or core lacks, which
+// its objects must not hold: the ESP32-C3's rv32imc has no A extension
+// (AMO, LR, SC), the Cortex-M0+'s ARMv6-M no exclusive access.
+var noAtomicInsns = map[string]*regexp.Regexp{
+	"esp32c3":   regexp.MustCompile(`(?m)\t(amo[a-z]+\.[wd]|lr\.[wd]|sc\.[wd])\b`),
+	"cortexm0p": regexp.MustCompile(`(?m)\t(ldrex|strex|ldaex|stlex|clrex)[bhd]?\b`),
 }
 
 // TestRV32Atomics runs atomics.dx under qemu-riscv32, built by both
@@ -362,6 +385,273 @@ func TestRV32Atomics(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestArmAtomics runs atomics.dx under qemu-arm, built by both backends
+// for the Cortex-M4 (none/arm), the M33 and the M0+
+// (docs/microcontrollers.md, step 4), on qemu's CPU of each, with the
+// runtime's own critical section: PRIMASK, which qemu's Linux emulation
+// lets a program set. The M0+'s object must hold no exclusive access,
+// and its CPU would trap one. Each links with arm-none-eabi-gcc's
+// libgcc when it is installed; without it the M0+, with no divide
+// instruction, skips its run, and the M4 and M33 skip theirs only if
+// their link keeps a call to it.
+func TestArmAtomics(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the host is written for Linux's system calls")
+	}
+	for _, tool := range []string{"clang", "ld.lld"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	emu := qemuUser("arm")
+	if emu == "" {
+		t.Skip("no qemu-arm")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	src, _ := filepath.Abs("testdata/freestanding/atomics.dx")
+	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
+	for _, core := range []struct{ name, target, cpu string }{
+		{"cortexm4", "none/arm", "cortex-m4"},
+		{"cortexm33", "none-cortexm33/arm", "cortex-m33"},
+		{"cortexm0p", "none-cortexm0p/arm", "cortex-m0"},
+	} {
+		tg, err := target.Parse(core.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host := filepath.Join(dir, core.name+"-host.o")
+		args := append(append([]string{"--target=" + tg.Triple()}, target.FreeArchFlags(tg)...),
+			"-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-ffunction-sections", "-c", hostC, "-o", host)
+		if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+			t.Skipf("this clang does not build for %s: %v\n%s", core.target, err, out)
+		}
+		for _, backend := range []string{"c", "llvm"} {
+			t.Run(core.name+"/"+backend, func(t *testing.T) {
+				t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
+				obj, bin := filepath.Join(dir, core.name+"-"+backend+".o"), filepath.Join(dir, core.name+"-"+backend+".elf")
+				if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", core.target, "-o", obj, src); code != 0 {
+					t.Fatalf("deox build -target %s: exit %d\n%s%s", core.target, code, out, errs)
+				}
+				if re := noAtomicInsns[core.name]; re != nil {
+					p, err := exec.LookPath("llvm-objdump")
+					if err != nil {
+						t.Skip("no llvm-objdump")
+					}
+					dis, err := exec.Command(p, "-d", obj).Output()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if m := re.Find(dis); m != nil {
+						t.Errorf("the object for %s has an exclusive access: %s", core.name, m)
+					}
+				}
+				// The compiler's helpers are libgcc's, of the core's
+				// multilib, when arm-none-eabi-gcc is installed. The M0+,
+				// with no divide instruction, always calls them; the M4
+				// and M33 do where the link keeps a 64-bit division,
+				// which depends on the compiler.
+				link := []string{"-static", "--gc-sections", "-e", "_start", "-o", bin, host, obj}
+				lib := freestandingLibgcc(tg)
+				if lib != "" {
+					link = append(link, lib)
+				} else if core.name == "cortexm0p" {
+					t.Skip("no arm-none-eabi-gcc for the M0+'s libgcc, to link its run")
+				}
+				if out, err := exec.Command("ld.lld", link...).CombinedOutput(); err != nil {
+					if lib == "" && strings.Contains(string(out), "undefined symbol: __") {
+						t.Skipf("no arm-none-eabi-gcc for the libgcc this link needs:\n%s", out)
+					}
+					t.Fatalf("linking: %v\n%s", err, out)
+				}
+				cmd := exec.Command(emu, "-cpu", core.cpu, bin)
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				if err != nil || string(out) != atomicsWant {
+					t.Errorf("under %s -cpu %s: %v\n%s\nwant:\n%s", filepath.Base(emu), core.cpu, err, out, atomicsWant)
+				}
+			})
+		}
+	}
+}
+
+// blinkWant is what blink.dx prints before its panic, and the panic's
+// message, which the board host writes to the console too.
+const blinkWant = "blink true\nblink false\nblink true\npanic: integer overflow in +\n"
+
+// TestCortexMBlink builds blink.dx as firmware for each Cortex-M core
+// that has a board (internal/board), under both backends, and runs it
+// on the core's qemu machine in system mode: the M33 on mps2-an505, the
+// M0+ on microbit. The core resets through the board's vector table,
+// which must sit where the machine finds it, and the program prints
+// through semihosting; its panic must reach the console and end qemu
+// with the status of a run-time error. atomics.dx then runs through the
+// runtime's PRIMASK section, and fpu.dx on the M33's floating-point
+// unit, which the board turns on at reset, where they link without
+// libgcc, or with the bare-metal gcc's (docs/microcontrollers.md,
+// step 4).
+func TestCortexMBlink(t *testing.T) {
+	for _, tool := range []string{"clang", "ld.lld", "qemu-system-arm"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	blink, _ := filepath.Abs("testdata/freestanding/blink.dx")
+	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
+	fpu, _ := filepath.Abs("testdata/freestanding/fpu.dx")
+	// Where each machine's core finds its vector table at reset (qemu's
+	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
+	for core, vtor := range map[string]uint32{"cortexm33": 0x1000_0000, "cortexm0p": 0} {
+		chip, err := board.Lookup(core)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tg, err := target.Parse("none-" + core + "/arm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, backend := range []string{"c", "llvm"} {
+			t.Run(core+"/"+backend, func(t *testing.T) {
+				run := func(src, name string) (string, int) {
+					t.Helper()
+					bin := filepath.Join(dir, core+"-"+backend+"-"+name+".elf")
+					if out, errs, code := cli(t, cache, dir, "", "build", "-buildmode=firmware", "-backend="+backend, "-target", "none-"+core+"/arm", "-o", bin, src); code != 0 {
+						t.Fatalf("deox build -buildmode=firmware %s: exit %d\n%s%s", name, code, out, errs)
+					}
+					f, err := elf.Open(bin)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer f.Close()
+					// The vector table: the initial stack pointer, at the
+					// top of the board's RAM, then the reset handler, a
+					// Thumb address, which is the ELF's entry.
+					vec := f.Section(".vectors")
+					if vec == nil || vec.Addr != uint64(vtor) {
+						t.Fatalf("no vector table at %#x: %v", vtor, vec)
+					}
+					words, err := vec.Data()
+					if err != nil || len(words) < 8 {
+						t.Fatalf("the vector table: %v", err)
+					}
+					sp, reset := binary.LittleEndian.Uint32(words), binary.LittleEndian.Uint32(words[4:])
+					if ram := chip.Region("ram"); uint64(sp) != ram.End() {
+						t.Errorf("the initial stack pointer is %#x, and ram ends at %#x", sp, ram.End())
+					}
+					if reset&1 == 0 || uint64(reset&^1) != f.Entry&^1 {
+						t.Errorf("the reset vector is %#x, the entry %#x", reset, f.Entry)
+					}
+					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+					defer cancel()
+					cmd := exec.CommandContext(ctx, "qemu-system-arm", "-M", chip.Machine, "-display", "none", "-serial", "none", "-monitor", "none",
+						"-semihosting-config", "enable=on,target=native", "-kernel", bin)
+					cmd.Dir = dir
+					out, err := cmd.CombinedOutput()
+					code := 0
+					if ee, ok := err.(*exec.ExitError); ok {
+						code = ee.ExitCode()
+					} else if err != nil {
+						t.Fatalf("qemu-system-arm -M %s: %v\n%s", chip.Machine, err, out)
+					}
+					return string(out), code
+				}
+				if out, code := run(blink, "blink"); out != blinkWant || code != 1 {
+					t.Errorf("blink.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, blinkWant)
+				}
+				if core == "cortexm0p" && freestandingLibgcc(tg) == "" {
+					t.Skip("no arm-none-eabi-gcc for the M0+'s libgcc, which atomics.dx's digits and fpu.dx's soft floats need")
+				}
+				if out, code := run(atomics, "atomics"); out != atomicsWant || code != 0 {
+					t.Errorf("atomics.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, atomicsWant)
+				}
+				if out, code := run(fpu, "fpu"); out != "fpu true true\n" || code != 0 {
+					t.Errorf("fpu.dx on %s: exit %d\n%s\nwant exit 0 and fpu true true", chip.Machine, code, out)
+				}
+			})
+		}
+	}
+}
+
+// TestRV32VirtBlink runs the ESP32-C3's firmware path on an emulated
+// machine: blink.dx and atomics.dx, built by both backends for
+// none-esp32c3/riscv32, linked under the C3's script with the C3's board
+// host, its figures those of qemu's riscv32 virt machine (board.Virt:
+// a 16550 for the UART, SiFive's test device to end it), and run by
+// qemu-system-riscv32 on a CPU without the A extension. The entry sets
+// the stack and zeroes .bss in machine mode, and the runtime's atomics
+// take its own critical section, mstatus.MIE, which user-mode qemu
+// never runs. blink.dx's panic must reach the UART and end the machine
+// with status 1; atomics.dx must print what a hosted build does and end
+// it with 0 (docs/microcontrollers.md, step 4).
+func TestRV32VirtBlink(t *testing.T) {
+	for _, tool := range []string{"clang", "ld.lld", "qemu-system-riscv32"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	tg, err := target.Parse("none-esp32c3/riscv32")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chip := board.Virt()
+	cache, dir := t.TempDir(), t.TempDir()
+	script, hostC, host := filepath.Join(dir, "virt.ld"), filepath.Join(dir, "virt.c"), filepath.Join(dir, "virt.o")
+	if err := os.WriteFile(script, []byte(chip.Script()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hostC, []byte(chip.Host()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := append(append([]string{"--target=" + tg.Triple()}, target.FreeArchFlags(tg)...),
+		"-std=gnu11", "-O2", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-ffunction-sections", "-fdata-sections", "-c", hostC, "-o", host)
+	if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+		t.Skipf("this clang does not build for riscv32: %v\n%s", err, out)
+	}
+	libgcc := freestandingLibgcc(tg)
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
+			run := func(name string) (string, int) {
+				t.Helper()
+				src, _ := filepath.Abs("testdata/freestanding/" + name + ".dx")
+				obj, bin := filepath.Join(dir, backend+"-"+name+".o"), filepath.Join(dir, backend+"-"+name+".elf")
+				if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", tg.String(), "-o", obj, src); code != 0 {
+					t.Fatalf("deox build %s: exit %d\n%s%s", name, code, out, errs)
+				}
+				link := []string{"-static", "--gc-sections", "-T", script, "-o", bin, host, obj}
+				if libgcc != "" {
+					link = append(link, libgcc)
+				}
+				if out, err := exec.Command("ld.lld", link...).CombinedOutput(); err != nil {
+					if libgcc == "" && strings.Contains(string(out), "undefined symbol: __") {
+						t.Skipf("no riscv64-unknown-elf-gcc for the libgcc this link needs:\n%s", out)
+					}
+					t.Fatalf("linking %s: %v\n%s", name, err, out)
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "qemu-system-riscv32", "-M", chip.Machine, "-cpu", "rv32,a=false,zawrs=false", "-bios", "none",
+					"-display", "none", "-serial", "stdio", "-monitor", "none", "-kernel", bin)
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				code := 0
+				if ee, ok := err.(*exec.ExitError); ok {
+					code = ee.ExitCode()
+				} else if err != nil {
+					t.Fatalf("qemu-system-riscv32 -M %s: %v\n%s", chip.Machine, err, out)
+				}
+				return string(out), code
+			}
+			if out, code := run("blink"); out != blinkWant || code != 1 {
+				t.Errorf("blink.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, blinkWant)
+			}
+			if out, code := run("atomics"); out != atomicsWant || code != 0 {
+				t.Errorf("atomics.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, atomicsWant)
+			}
+		})
 	}
 }
 

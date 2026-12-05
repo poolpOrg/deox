@@ -240,29 +240,29 @@ fn bagrees(got: f64, want: f64, state: []f64, c: BdfCase) -> bool {
 @test fn bdf_by_hand() {
     let o = options().bdf().tol(1e-8, 1e-10)
     // Decay, forwards and backwards, with a Jacobian by differences.
-    let d = solve(decay, 0.0, 1.0, [1.0][..], o) or panic("forwards")
+    let d = solve(decay, 0.0, 1.0, [1.0], o) or panic("forwards")
     close(d.last()[0], math.exp(-2.0), 1e-6, "BDF forwards")
-    let back = solve(decay, 1.0, 0.0, [math.exp(-2.0)][..], options().bdf().tol(1e-8, 1e-10)) or panic("backwards")
+    let back = solve(decay, 1.0, 0.0, [math.exp(-2.0)], options().bdf().tol(1e-8, 1e-10)) or panic("backwards")
     close(back.last()[0], 1.0, 1e-6, "BDF backwards")
     // The stiff problem whose solution is cos t, with and without its
     // Jacobian, in a few hundred steps where Dormand-Prince takes
     // thousands.
-    let s = solve_jac(stiff, stiff_jac, 0.0, 10.0, [1.0][..], options().bdf().tol(1e-6, 1e-9)) or panic("stiff")
+    let s = solve_jac(stiff, stiff_jac, 0.0, 10.0, [1.0], options().bdf().tol(1e-6, 1e-9)) or panic("stiff")
     close(s.last()[0], math.cos(10.0), 1e-5, "BDF on the stiff problem")
-    let sd = solve(stiff, 0.0, 10.0, [1.0][..], options().bdf().tol(1e-6, 1e-9)) or panic("stiff by differences")
+    let sd = solve(stiff, 0.0, 10.0, [1.0], options().bdf().tol(1e-6, 1e-9)) or panic("stiff by differences")
     close(sd.last()[0], math.cos(10.0), 1e-5, "by differences")
     assert(s.stats.steps < 1000 && sd.stats.steps == s.stats.steps, f"{s.stats.steps} and {sd.stats.steps} steps")
     // Van der Pol by dense differences, against its Jacobian.
-    let vj = solve_jac(van, van_jac, 0.0, 300.0, [2.0, 0.0][..], options().bdf().tol(1e-6, 1e-9)) or panic("vdp")
-    let vd = solve(van, 0.0, 300.0, [2.0, 0.0][..], options().bdf().tol(1e-6, 1e-9)) or panic("vdp by differences")
+    let vj = solve_jac(van, van_jac, 0.0, 300.0, [2.0, 0.0], options().bdf().tol(1e-6, 1e-9)) or panic("vdp")
+    let vd = solve(van, 0.0, 300.0, [2.0, 0.0], options().bdf().tol(1e-6, 1e-9)) or panic("vdp by differences")
     close(vd.last()[0], vj.last()[0], 1e-4, "Van der Pol by differences")
     assert(vd.stats.jac_evals == 0 && vj.stats.jac_evals > 0, "who made the Jacobian")
 }
 
 @test fn a_bdf_stepper_takes_solves_steps() {
     let opts = options().bdf().tol(1e-6, 1e-9)
-    let sol = solve_jac(rob, rob_jac, 0.0, 100.0, [1.0, 0.0, 0.0][..], opts) or panic("solve")
-    let mut s = stepper_jac(rob, rob_jac, 0.0, 100.0, [1.0, 0.0, 0.0][..], options().bdf().tol(1e-6, 1e-9)) or panic("stepper")
+    let sol = solve_jac(rob, rob_jac, 0.0, 100.0, [1.0, 0.0, 0.0], opts) or panic("solve")
+    let mut s = stepper_jac(rob, rob_jac, 0.0, 100.0, [1.0, 0.0, 0.0], options().bdf().tol(1e-6, 1e-9)) or panic("stepper")
     let mut i: size = 0
     let mut mid = List[f64].filled(3, 0.0)
     while !s.done() {
@@ -279,7 +279,7 @@ fn bagrees(got: f64, want: f64, state: []f64, c: BdfCase) -> bool {
 
 @test fn a_pattern_of_the_wrong_size() {
     let small = sparse.builder[f64](2, 2).to_csr()
-    match solve(rob, 0.0, 1.0, [1.0, 0.0, 0.0][..], options().bdf().sparse_jac(small)) {
+    match solve(rob, 0.0, 1.0, [1.0, 0.0, 0.0], options().bdf().sparse_jac(small)) {
         Err(e) => assert(e.message() == "ode: sparse_jac's pattern is 2 by 2 for 3 components", e.message())
         Ok(_)  => panic("a 2 by 2 pattern for 3 components")
     }

@@ -127,6 +127,11 @@ type Checker struct {
 	// from_literal, converted after the check (evallit.go).
 	literals []*Literal
 
+	// catchAlls are the bindings that are a whole match arm's pattern
+	// while their arms are checked, each true once it is read
+	// (unused.go).
+	catchAlls map[*types.Var]bool
+
 	fn *funcState // current function, nil at package level
 
 	// scriptFn is the main written for a script, scriptReturn the
@@ -197,16 +202,23 @@ type Checker struct {
 	reach       map[types.Type]*mutReach
 	globalReach *mutReach
 
-	resultType      *types.Named  // prelude Result
-	optionType      *types.Named  // prelude Option
-	subjectTuple    *ast.TupleLit // the tuple being checked as the subject of a match
-	refutable       bool          // checking a pattern that may fail to match
-	patMut          bool          // checking the pattern of a match mut: bindings name parts of the subject
-	patPart         int           // and the number of that match, for the parts of an element (borrow.go)
-	partIDs         map[ast.Expr]int
-	listType        *types.Named // prelude List
-	secretType      *types.Named // prelude Secret
-	mapType         *types.Named // prelude Map
+	resultType   *types.Named  // prelude Result
+	optionType   *types.Named  // prelude Option
+	subjectTuple *ast.TupleLit // the tuple being checked as the subject of a match
+	refutable    bool          // checking a pattern that may fail to match
+	patMut       bool          // checking the pattern of a match mut: bindings name parts of the subject
+	patPart      int           // and the number of that match, for the parts of an element (borrow.go)
+	partIDs      map[ast.Expr]int
+	listType     *types.Named // prelude List
+	secretType   *types.Named // prelude Secret
+	mapType      *types.Named // prelude Map
+	setType      *types.Named // prelude Set
+	// collArgs names what each element of a collection literal is, for
+	// the messages of the call its lowering passes it to (collit.go).
+	collArgs map[ast.Expr]string
+	// knownTypes resolve the types a collection literal's lowering
+	// stands in for its collection (collit.go).
+	knownTypes      map[*ast.KnownType]func() types.Type
 	errorType       *types.Named // prelude Error interface
 	formattableType *types.Named // prelude Formattable interface
 
@@ -576,7 +588,7 @@ func (c *Checker) declareUniverse() {
 		tn.Type = types.Typ[types.Int]
 		c.universe.Insert(name, tn)
 	}
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "floating", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
 		n.SetUnderlying(&types.Interface{Marker: marker})
@@ -1321,6 +1333,9 @@ func (c *Checker) typeParamScope(parent *types.Scope, decls []*ast.TypeParam, tp
 func (c *Checker) checkBound(tp *types.TypeParam, bound types.Type, pos token.Pos) {
 	switch b := bound.(type) {
 	case *types.Basic:
+		if b.Kind == types.Invalid {
+			return // reported where it was named
+		}
 		if !b.IsInteger() {
 			c.errorf(pos, "a constant parameter must have an integer type, not %s", b)
 		}
@@ -1350,6 +1365,9 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 	case *ast.StructDecl:
 		n := p.Scope.LookupLocal(d.Name).(*types.TypeName).Type.(*types.Named)
 		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
+		if p.Name == "prelude" && d.Name == "Set" {
+			c.setType = n
+		}
 		if n.Attrs["builtin"] {
 			// The prelude's vectors are plain bits, copied as a number
 			// is (docs/simd.md).
@@ -1500,6 +1518,12 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 
 func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	switch t := t.(type) {
+	case *ast.KnownType:
+		// A type the checker resolves for a literal's lowering.
+		if f := c.knownTypes[t]; f != nil {
+			return f()
+		}
+		return types.Typ[types.Invalid]
 	case *ast.NamedType:
 		return c.namedTypeOf(t, scope)
 	case *ast.BorrowType:
@@ -1622,6 +1646,8 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		if obj == nil {
 			if hidden != nil {
 				c.errorf(t.At, "%s is not a type: it is the %s %s", t.Path[0], kindOf(hidden), c.declaredAt(hidden))
+			} else if t.Path[0] == "float" {
+				c.errorf(t.At, "undefined type float: the bound of the float types is floating, [T: floating]")
 			} else if !c.checkWidthType(t) {
 				c.errorf(t.At, "undefined type %s", t.Path[0])
 			}
@@ -1781,10 +1807,10 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 				fix = "encode it as bytes in a Buffer[u8]"
 			}
 			c.errorf(pos, "gpu.Buffer[T] holds plain values: %s is not one; %s", arg, fix)
-		case marker == "float" && types.HasUnit(arg):
-			c.errorf(pos, "%s does not satisfy float: a number with a unit is not float, as it is not numeric; strip the unit, x as %s (docs/units.md)", arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
-		case marker == "float":
-			c.errorf(pos, "%s does not satisfy float: float is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0", arg)
+		case marker == "floating" && types.HasUnit(arg):
+			c.errorf(pos, "%s does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as %s (docs/units.md)", arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
+		case marker == "floating":
+			c.errorf(pos, "%s does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0", arg)
 		default:
 			c.errorf(pos, "%s does not satisfy %s: %s", arg, iface, missing)
 		}
@@ -1794,8 +1820,8 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		// it than its own bound gives.
 		var bounds []string
 		for _, b := range atp.Bounds {
-			if b.String() == "numeric" && strings.Contains(strings.Join(markers, " "), "float") {
-				continue // float says numeric too
+			if b.String() == "numeric" && strings.Contains(strings.Join(markers, " "), "floating") {
+				continue // floating says numeric too
 			}
 			bounds = append(bounds, b.String())
 		}
@@ -2489,7 +2515,7 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			// A secret has no operator a bound could promise; a number
 			// with a unit has them, but not as generic code reads them.
 			sat = types.IsNumericMarker(t) && !types.IsSecret(t)
-		case "float":
+		case "floating":
 			sat = types.IsFloatMarker(t)
 		case "ring", "field":
 			if why := c.notRing(t, it.Marker == "field"); why != "" {

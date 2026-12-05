@@ -70,15 +70,18 @@ line quoted argument by argument, refusing a `.bat` or `.cmd` that
 
 ## The idea
 
-A **command literal** is `cmd"..."`. It is a value of type
-`process.Pipeline` and needs `import "os/process"`. Building it runs
-nothing; a method runs it.
+A **command literal** is `process.command("...")`: `os/process`'s
+`command` with one argument, a string literal written in place. It is
+a value of type `process.Pipeline`, where the two-argument
+`process.command(cmd, args)` is a `process.Command` built at run time,
+and it needs `import "os/process"`. Building it runs nothing; a method
+runs it.
 
 ```dx fragment
-cmd"tar -czf {out} -C {dir} {..files}".run()?
-let head = cmd"git rev-parse --short HEAD".output()?
-let n = cmd"journalctl -u app --since today | grep -c ERROR".output()?
-cmd"pg_dump {db} > {path} 2>> {log}".run()?
+process.command("tar -czf {out} -C {dir} {..files}").run()?
+let head = process.command("git rev-parse --short HEAD").output()?
+let n = process.command("journalctl -u app --since today | grep -c ERROR").output()?
+process.command("pg_dump {db} > {path} 2>> {log}").run()?
 ```
 
 The text of the literal is split into words when the program is
@@ -90,8 +93,16 @@ never read as an operator. No shell runs. So no value can become an
 option it was not written as, a second command, or a redirection: the
 structure of the command is the literal's text, fixed at compile time.
 
-`cmd` is a prefix as `r` and `f` are, only directly before a quote,
-and stays an ordinary name elsewhere.
+The package is named as it is imported, `proc.command("...")` under
+`import proc "os/process"`. The argument must be the literal itself:
+`process.command(s)`, `process.command(f"ls {x}")` and
+`process.command("ls " + x)` are refused, saying why, since only text
+known when the program is compiled can be split then. The lexer reads
+the string after `X.command(` with the literal's rules when its closing
+quote is followed directly by `)`, not knowing what `X` is; the checker
+confirms that `X` is `os/process`, and when it is another value, a
+method `command` of it, the string is the plain one it was written as.
+The first spelling, `cmd"..."`, is refused with this one as the fix.
 
 ## Words
 
@@ -102,20 +113,20 @@ On the literal's text, outside braces:
   argument each, the text and the value joined.
 - `'...'` is text taken as it is: no interpolation, no operator, no
   escape but `\"`, the quote, which the literal's own quotes leave no
-  other way to write. `cmd"awk '{print $1}' {file}"` passes awk its
+  other way to write. `process.command("awk '{print $1}' {file}")` passes awk its
   program unchanged, as sh would.
 - The escapes of a string literal apply outside single quotes (`\"`,
   `\\`, `\t`), and `\'` is an apostrophe.
 - `{{` and `}}` are braces, as in an f-string (SYNTAX.md §19).
 - A leading `NAME=value` word sets that variable for the stage, as in
-  `cmd"LC_ALL=C sort -u {file}"`; NAME is a letter or `_` followed by
+  `process.command("LC_ALL=C sort -u {file}")`; NAME is a letter or `_` followed by
   letters, digits and `_`.
 - The first other word is the program, found on PATH unless it holds
   a slash (`process.Command`'s rule). It may be interpolated:
-  `cmd"{editor} {file}"`.
+  `process.command("{editor} {file}")`.
 
 An interpolation takes what an f-string takes, a number, a string or
-a `Formattable`, with a format spec: `cmd"chmod {mode:o} {path}"`.
+a `Formattable`, with a format spec: `process.command("chmod {mode:o} {path}")`.
 `{..xs}` takes a list, an array or a slice of those, and stands alone
 as a word: `pre{..xs}` is an error, and Julia's product is not
 reproduced. An empty `{x}` is an empty argument, not no argument; a
@@ -200,13 +211,13 @@ the `process` capability of docs/capabilities.md.
 ## Errors the compiler prints
 
 ```
-backup.dx:7:9: `*` in a cmd literal is not expanded, since no shell runs; to pass it as it is, quote it: '*.log'; to match files, interpolate them: {..os.glob("/var/log/*.log")?}
-backup.dx:9:22: `&&` joins two commands, and a cmd literal is one pipeline; write two statements, cmd"make".run()? then cmd"make install".run()?
+backup.dx:7:9: `*` in a command literal is not expanded, since no shell runs; to pass it as it is, quote it: '*.log'; to match files, interpolate them: {..os.glob("/var/log/*.log")?}
+backup.dx:9:22: `&&` joins two commands, and a command literal is one pipeline; write two statements, process.command("make").run()? then process.command("make install").run()?
 backup.dx:11:14: `$HOME` is not expanded; write {os.env("HOME") or ""}, or quote it to pass it as it is
 backup.dx:12:18: files is a List[string], which is several arguments; write {..files}
 backup.dx:13:18: {..files} must be a word of its own; to prefix each element, build the list first
 backup.dx:15:9: `2>&1` before `> {log}` means one thing in sh and another nowhere else; write `> {log} 2>&1` for both streams in the file
-backup.dx:16:5: a cmd literal is a process.Pipeline; add import "os/process"
+backup.dx:16:5: process.command("...") is a command literal, a process.Pipeline; add import "os/process"
 ```
 
 Each of `;`, `&`, `||`, `(`, `)`, `` ` ``, `?`, `[`, and `~` or `#` at
@@ -252,8 +263,8 @@ if logs.len() == 0 {
     return Ok
 }
 let out = f"/tmp/logs-{time.unix()}.tar.gz"
-cmd"tar -czf {out} {..logs}".run().wrap("archiving logs")?
-cmd"scp -q {out} {host}:/srv/backup/".run().wrap(f"copying to {host}")?
+process.command("tar -czf {out} {..logs}").run().wrap("archiving logs")?
+process.command("scp -q {out} {host}:/srv/backup/").run().wrap(f"copying to {host}")?
 os.remove(out)?
 ```
 
@@ -338,7 +349,10 @@ use `__int128`, which tcc lacks, so builds fall back to `cc -O0`
   its values are joined into the text before the call sees it. The
   checker would have to give one function's f-string argument another
   meaning, and `let s = f"..."; process.cmd(s)` would have to be
-  refused or split at run time, which is the injection again.
+  refused or split at run time, which is the injection again. The
+  spelling kept, `process.command("...")`, is a call in form only: its
+  argument is the literal's own text, not a string value, and anything
+  but a literal written there is refused.
 - **Splitting at run time**, as `shlex.split` does: the structure is
   then whatever the text holds when it runs.
 - **Running a shell with quoted values**, as zx does: every quirk of
@@ -409,7 +423,7 @@ Each step stands alone, with its own test:
    formatter and the language server keep it as written. Test:
    `TestCmdLiterals` in the checker, a table of literals and their
    stages, arguments and redirections, and every error above with its
-   message; a cmd/deox test that runs `cmd"printf %s {x}"` with `x`
+   message; a cmd/deox test that runs `process.command("printf %s {x}")` with `x`
    holding spaces, quotes, `;` and a leading `-`.
 
    *Done.* The lexer reads `cmd"` as a `CMDSTRING` when nothing of a
@@ -449,6 +463,24 @@ Each step stands alone, with its own test:
    and a leading `-`, each reaching printf as it is, and a pipe, a
    redirection to a file and two failing stages; posix_test.dx has
    the missing file.
+
+   *Renamed.* The literal was first spelled `cmd"..."`; it is now
+   `process.command("...")`, the one-argument form of the package's
+   own function, so that what builds a command reads as the package
+   that runs it. The lexer reads the string after `X.command(` with
+   the literal's rules, on trial: it is a `CMDSTRING` only when it
+   reads without an error and `)` follows its closing quote, and
+   otherwise an ordinary string, as in `process.command("ls", args)`.
+   The parser makes `X.command(CMDSTRING)` a `CmdLit` whose `Recv` is
+   `X`. The checker confirms that `X` is `os/process`; for another
+   value it reads the text back as a plain string and checks the
+   ordinary call, which `Call` then holds for the backends. A
+   one-argument `process.command` whose argument is not a literal is
+   refused with the reason, and a literal whose text does not read as
+   one gets that error; `cmd"..."` is refused with the new spelling.
+   `TestCommandLiteralSpelling` (internal/checker) has each case, and
+   testdata/cmdlit.dx a method `command` called with a string that
+   the literal's rules would read otherwise.
 3. **Script mode.** The parser accepts statements in a file whose
    first line is `#!`; the checker gives them the implicit `main`; the
    driver runs any file that starts with `#!` (cmd/deox/help.go).

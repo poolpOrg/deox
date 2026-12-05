@@ -1,0 +1,15 @@
+// The bound of the float types is floating (#608 step 5); float is not
+// a bound.
+fn half[T: float](x: T) -> int {  // ERROR "undefined type float: the bound of the float types is floating, [T: floating]"
+    return 0
+}
+
+fn twice[T: floating](x: T) -> T {
+    return x + x
+}
+
+fn main() {
+    let n: int = 3
+    let a = twice(n)                // ERROR "int does not satisfy floating"
+    print(f"{twice(1.5 as f32)} {a}")
+}

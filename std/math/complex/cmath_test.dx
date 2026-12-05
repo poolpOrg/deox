@@ -83,7 +83,7 @@ fn cases() -> List[Case] {
     return out
 }
 
-fn run[T: float](name: string, a: Complex[T], b: Complex[T]) -> Complex[T] {
+fn run[T: floating](name: string, a: Complex[T], b: Complex[T]) -> Complex[T] {
     if name == "acos" { return acos(a) }
     if name == "acosh" { return acosh(a) }
     if name == "asin" { return asin(a) }

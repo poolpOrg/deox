@@ -56,6 +56,11 @@
 (struct_pattern
   type: (identifier) @type)
 
+; The types of a collection literal, [string, int]{...}, which the
+; grammar reads as names.
+(collection_types
+  (identifier) @type)
+
 (enum_variant
   name: (identifier) @constructor)
 
@@ -154,7 +159,7 @@
 (string_literal) @string
 (raw_string_literal) @string
 (fstring_literal) @string
-(cmd_literal) @string
+(command_string) @string
 (spread) @operator
 (escape_sequence) @string.escape
 (format_spec) @string.special

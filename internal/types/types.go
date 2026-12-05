@@ -1751,7 +1751,7 @@ func IsNumericMarker(t Type) bool {
 	return IsNumeric(t) && !HasUnit(t)
 }
 
-// IsFloatMarker reports whether t satisfies the float marker: a
+// IsFloatMarker reports whether t satisfies the floating marker: a
 // built-in float type, f16, bf16, f32 or f64, or a type declared over
 // one, with no unit.
 func IsFloatMarker(t Type) bool {
@@ -1762,7 +1762,7 @@ func IsFloatMarker(t Type) bool {
 	case *Basic:
 		return x.IsFloat() && !x.IsUntyped()
 	case *TypeParam:
-		return hasMarker(x, "float")
+		return hasMarker(x, "floating")
 	case *Named:
 		if b, ok := x.Underlying().(*Basic); ok {
 			return b.IsFloat()
@@ -1800,8 +1800,8 @@ func hasMarker(tp *TypeParam, marker string) bool {
 // is a number type.
 func MarkerImplies(has, want string) bool {
 	switch has {
-	case "float":
-		return want == "float" || want == "numeric" || want == "ring" || want == "field"
+	case "floating":
+		return want == "floating" || want == "numeric" || want == "ring" || want == "field"
 	case "numeric":
 		return want == "numeric" || want == "ring"
 	case "field":
@@ -1889,7 +1889,7 @@ type Func struct {
 	Pub     bool
 	// RecvWhere narrows the receiver type's parameters for this method
 	// alone, fn (a: Complex[T]) div(b: Complex[T]) -> Complex[T] where
-	// T: float: the method exists only on the instances whose arguments
+	// T: floating: the method exists only on the instances whose arguments
 	// meet these bounds (SPEC §11.8).
 	RecvWhere []RecvBound
 	// DefaultOf is set on the function the checker declares to evaluate

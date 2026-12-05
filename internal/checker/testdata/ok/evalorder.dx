@@ -157,5 +157,5 @@ fn main() {
     let mut pr = Pair{ name: f"pair-{n}", count: 0 }
     print(f"{pr.name == count_up(&pr.count)}")
     print("nested")
-    print(f"{three(t("a", 1) + t("b", 2), [t("c", 3), t("d", 4)][t("e", 1) as size], t("f", 5) * n)}")
+    print(f"{three(t("a", 1) + t("b", 2), ([t("c", 3), t("d", 4)])[t("e", 1) as size], t("f", 5) * n)}")
 }

@@ -175,8 +175,8 @@ pub const halt_pair: (u8, u8) = (halt, halt + 1)
 
 fn op_name(op: u8) -> string {
     return match op {
-        halt => "halt"
-        _    => "other"
+        Self.halt => "halt"
+        _         => "other"
     }
 }
 

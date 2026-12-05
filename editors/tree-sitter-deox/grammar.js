@@ -101,8 +101,14 @@ module.exports = grammar({
     [$._expression, $._struct_type],
     // `[n]` is a one-element array literal, or the length of `[n]T{...}`.
     [$.array_literal, $.array_type],
-    // `[]` is the empty literal, or opens the slice type of `[]T{...}`.
+    // `[]` is the empty literal, or the empty types of `[]{...}`; and
+    // `[a, b]` is an array literal or the types of a collection literal.
+    [$.array_literal, $.collection_types],
+    // `[[]` begins an array literal of an empty one, or the slice type
+    // among a collection literal's types, `[[]u8][...]`.
     [$.array_literal, $.slice_type],
+    [$.array_type, $.array_literal, $.collection_types],
+    [$.slice_type, $.array_literal, $.collection_types],
     // A line break after an if block ends the statement, or precedes
     // the else that begins the next line.
     [$.if_expression],
@@ -112,6 +118,9 @@ module.exports = grammar({
     // At a script's top level an attribute is the file's, or a loop's,
     // `@bound(n)`, which the next line decides.
     [$.source_file, $.for_statement, $.while_statement, $.loop_statement, $.labeled_statement],
+    // `p.command(` begins a command literal, or the call of a method
+    // command; the string after it decides, and the literal wins a tie.
+    [$._expression, $.command_literal],
   ],
 
   rules: {
@@ -641,7 +650,7 @@ module.exports = grammar({
       $.string_literal,
       $.raw_string_literal,
       $.fstring_literal,
-      $.cmd_literal,
+      $.command_literal,
       $.rune_literal,
       $.boolean_literal,
       $.nil_literal,
@@ -650,6 +659,7 @@ module.exports = grammar({
       $.tuple_expression,
       $.array_literal,
       $.typed_array_literal,
+      $.collection_literal,
       $.struct_literal,
       $.closure_expression,
       $.if_expression,
@@ -687,11 +697,40 @@ module.exports = grammar({
 
     array_literal: $ => seq('[', commaSep($._expression), ']'),
 
-    // []u8{1, 2}, [4]u8{}, [2][3]u8{...}
+    // [4]u8{}, [2][3]u8{...}
     typed_array_literal: $ => seq(
-      field('type', choice($.slice_type, $.array_type)),
+      field('type', $.array_type),
       field('body', $.array_elements),
     ),
+
+    // [int][1, 2], [string]{"a"}, [string, int]{"a": 1}, and with the
+    // types left out []{"a"} and []{"a": 1} (SPEC §4.2). `[A][B]` at
+    // the start of an expression is a list, never an array literal
+    // indexed; but where an array literal reads as well before a brace,
+    // `for x in [a, b] {`, it is one: the brace opens the block.
+    collection_literal: $ => choice(
+      prec.dynamic(1, seq(field('types', $.collection_types), field('body', $.list_elements))),
+      prec.dynamic(-1, seq(field('types', $.collection_types), field('body', choice($.set_elements, $.map_entries)))),
+    ),
+
+    // The types are read as the expressions a name, pkg.T and List[T]
+    // also are, so that `[a, b]` stays an array literal until what
+    // follows says otherwise; the forms no expression has are types.
+    collection_types: $ => seq('[', commaSep(choice(
+      $._expression,
+      $.slice_type,
+      $.ref_type,
+      $.chan_type,
+      $.function_type,
+    )), ']'),
+
+    list_elements: $ => seq('[', commaSep($._expression), ']'),
+
+    set_elements: $ => seq('{', commaSep1($._expression), '}'),
+
+    map_entries: $ => seq('{', commaSep($.map_entry), '}'),
+
+    map_entry: $ => seq(field('key', $._expression), ':', field('value', $._expression)),
 
     array_elements: $ => seq('{', commaSep($._expression), '}'),
 
@@ -919,8 +958,9 @@ module.exports = grammar({
 
     _pattern: $ => choice(
       $.wildcard_pattern,
-      // A bare name binds, unless it names a constant or a variant
-      // that carries nothing: only the checker can tell.
+      // A bare name binds, unless it names a variant that carries
+      // nothing: only the checker can tell. A constant is qualified,
+      // Self.LIMIT or config.LIMIT, a variant_pattern here.
       alias($.identifier, $.binding_pattern),
       $.variant_pattern,
       $.struct_pattern,
@@ -1059,10 +1099,23 @@ module.exports = grammar({
 
     format_spec: _ => token.immediate(/[^{}"\n]+/),
 
-    // cmd"tar -czf {out} {..files}": a command literal (SYNTAX.md
-    // §19b). A single-quoted part is text, braces included.
-    cmd_literal: $ => seq(
-      'cmd"',
+    // process.command("tar -czf {out} {..files}"): a command literal
+    // (SYNTAX.md §19b), the one-argument form of os/process's command,
+    // under any name the package is imported as. A single-quoted part
+    // is text, braces included. The compiler reads the string this way
+    // only when ) follows it directly, and checks that the name is
+    // os/process; a method command on another value reads the same.
+    command_literal: $ => prec.dynamic(1, seq(
+      field('package', $.identifier),
+      '.',
+      alias('command', $.field_identifier),
+      '(',
+      $.command_string,
+      token.immediate(')'),
+    )),
+
+    command_string: $ => seq(
+      '"',
       repeat(choice(
         alias(token.immediate(prec(1, /[^"\\{}'\n]+/)), $.string_content),
         alias(token.immediate(/'([^'"\n]|\\")*'/), $.string_content),

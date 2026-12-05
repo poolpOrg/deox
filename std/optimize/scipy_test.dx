@@ -301,7 +301,7 @@ fn last_x(e: Error) -> List[f64] {
             if h != hash_of(w) {
                 let x = match res { Ok(v) => v.x, Err(_) => 0.0 }
                 // Brent's bracket ends within 2 (xtol + rtol |x|).
-                loosely(what, kind_of_scalar(res), w[6], [x][..], [num(w[7])][..], 4.0 * (num(w[4]) + 4.0 * f64.epsilon * math.abs(num(w[7]))))
+                loosely(what, kind_of_scalar(res), w[6], [x], [num(w[7])], 4.0 * (num(w[4]) + 4.0 * f64.epsilon * math.abs(num(w[7]))))
                 continue
             }
             match res {
@@ -334,7 +334,7 @@ fn last_x(e: Error) -> List[f64] {
             }, num(w[2]), num(w[3]), o)
             if h != hash_of(w) {
                 let x = match res { Ok(v) => v.x, Err(_) => 0.0 }
-                loosely(what, kind_of_scalar(res), w[6], [x][..], [num(w[7])][..], 10.0 * (num(w[4]) + 1.5e-8 * math.abs(num(w[7]))))
+                loosely(what, kind_of_scalar(res), w[6], [x], [num(w[7])], 10.0 * (num(w[4]) + 1.5e-8 * math.abs(num(w[7]))))
                 continue
             }
             match res {
@@ -345,7 +345,7 @@ fn last_x(e: Error) -> List[f64] {
                 }
                 Err(e) => {
                     assert(kind(e) == w[6], f"{what}: {e.message()}, and SciPy's {w[6]}")
-                    close(what, last_x(e)[..], [num(w[7])][..], 1e-15)
+                    close(what, last_x(e)[..], [num(w[7])], 1e-15)
                 }
             }
         } else if w[0] == "nm" {
@@ -365,7 +365,7 @@ fn last_x(e: Error) -> List[f64] {
             if h != hash_of(w) {
                 // The simplex stops within fatol of SciPy's minimum.
                 let fm = match res { Ok(v) => v.f, Err(_) => 0.0 }
-                loosely(what, kind_of_min(res), w[k], [fm][..], [num(w[k + 1])][..], 1e-3)
+                loosely(what, kind_of_min(res), w[k], [fm], [num(w[k + 1])], 1e-3)
                 continue
             }
             match res {

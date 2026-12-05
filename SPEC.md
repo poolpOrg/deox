@@ -584,7 +584,9 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   types have a short form: `T?` is `Option[T]` and `T!` is
   `Result[T, Error]`, with `Error` as it is named where the type is
   written: the boxed error of §7.1, or a package's own `Error`. A
-  result type `!` alone is `()!`. `Result[T, E]` with an
+  function that succeeds with nothing or fails returns `()!`; a bare
+  `-> !` is refused, since `never` is the type of a function that does
+  not return. `Result[T, E]` with an
   error type of its own is written in full. The suffixes bind tighter
   than anything else in a type: `List[int]?` is an optional list,
   `List[int?]` a list of optional ints, and `T?!` a `Result` of an
@@ -1441,8 +1443,9 @@ with its type, `[3]int{1, 2, 3}`, and `[4]u8{}` is zeroed.
 `Map[K, V].with_capacity(n)` and `string.with_capacity(n)` make room
 for n elements or bytes without growing.
 
-Implementation status: #608 step 8. Until then `[1, 2, 3]` is an
-array where nothing is wanted, and the other forms do not parse.
+Implementation status: #608 step 8. The forms with their types,
+`[]{...}`, and `[]` where a `List` is wanted are in; `[1, 2, 3]` where
+nothing is wanted is still an array until step 8b.
 
 **A type of the program's own takes literals through one function on
 the type**, `fn T.from_literal(lit: K) -> Result[T, E]` (docs/literals.md).
@@ -1881,8 +1884,13 @@ detail the type does not expose.
 
 ### 5.4 Command literals
 
-A command literal, `cmd"..."` (SYNTAX §19b), is a value of type
-`process.Pipeline` and needs `import "os/process"`; building it runs
+A command literal, `process.command("...")` (SYNTAX §19b), the
+one-argument form of `os/process`'s `command` under whatever name the
+package is imported as, is a value of type `process.Pipeline`, where
+`process.command(cmd, args)` is a `process.Command`. Its argument is a
+string literal written in place; any other argument is refused, since
+the literal is split at compile time, and so is the old spelling,
+`cmd"..."`. Building it runs
 nothing, and its methods run it (§8.2, docs/commands.md). Its text is
 split into stages, words and redirections when the program is
 compiled, from the text alone: a value interpolated is one argument
@@ -3289,7 +3297,7 @@ Io, or Exit with the status and the last 4 KiB of the stage's standard
 error, which is copied to the program's own as it arrives; an argument
 holding a NUL is refused; a stage that cannot open a file of its
 streams is Io, naming the file; a Pipeline is written as a command
-literal, cmd"a {x} | b > {f}", §5.4; docs/commands.md);
+literal, process.command("a {x} | b > {f}"), §5.4; docs/commands.md);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that
@@ -5500,8 +5508,10 @@ later steps.
   same way, as a qualifier of `none`: `none-esp32c3/riscv32`,
   `none-esp32c6/riscv32` and `none-esp32h2/riscv32` are `none/riscv32`
   for file selection and `@build`, with the chip's ISA, `rv32imc` on
-  the C3 and `rv32imac` on the C6 and the H2, and their own cache keys
-  (docs/microcontrollers.md, step 4). Before compiling for another target the
+  the C3 and `rv32imac` on the C6 and the H2, and their own cache keys;
+  a Cortex-M core is named the same way, `none-cortexm0p/arm` (ARMv6-M,
+  soft floats) and `none-cortexm33/arm` (ARMv8-M Mainline), where
+  `none/arm` alone is the Cortex-M4 (docs/microcontrollers.md, step 4). Before compiling for another target the
   driver compiles a three-line probe that includes the headers the
   runtime needs and checks that they are the target's own (a clang with
   no sysroot reads this machine's `/usr/include` for any target, which

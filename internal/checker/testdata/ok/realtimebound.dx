@@ -54,5 +54,5 @@ fn depth(n: u8) -> u8 {
 
 fn main() {
     let mut c = Countdown{ left: 5 }
-    print(f"{sum([1.0, 2.0][..])} {settle(100.0)} {drain(&c)} {depth(200)}")
+    print(f"{sum([1.0, 2.0])} {settle(100.0)} {drain(&c)} {depth(200)}")
 }

@@ -161,7 +161,7 @@ The functions, each over `f64`, with what they follow:
   results everywhere would need std's own `exp` and `log`. That is an
   open question (below).
 - **`f32`** would be the `f64` function rounded once, through
-  `[T: float]` forms, as std/math/complex's cmath does. Step 2 built
+  `[T: floating]` forms, as std/math/complex's cmath does. Step 2 built
   `f64` only (its *Done* paragraph).
 - **Integer orders only** for the Bessel functions. A real order ν is
   AMOS's work, a recurrence on top of a uniform asymptotic expansion,

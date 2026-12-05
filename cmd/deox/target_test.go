@@ -72,11 +72,15 @@ func TestTriples(t *testing.T) {
 		"none-esp32c3/riscv32": {"riscv32-unknown-none", "riscv32-freestanding-none"},
 		"none-esp32c6/riscv32": {"riscv32-unknown-none", "riscv32-freestanding-none"},
 		"none-esp32h2/riscv32": {"riscv32-unknown-none", "riscv32-freestanding-none"},
-		"wasi/wasm32":          {"wasm32-wasip1", "wasm32-wasi"},
-		"android/amd64":        {"x86_64-linux-android29", ""},
-		"android/arm64":        {"aarch64-linux-android29", ""},
-		"ios/arm64":            {"arm64-apple-ios15.0", ""},
-		"iossimulator/arm64":   {"arm64-apple-ios15.0-simulator", ""},
+		// The Cortex-M cores: each its own architecture, the M0+ with
+		// no floating-point unit and so the soft-float EABI.
+		"none-cortexm0p/arm": {"thumbv6m-unknown-none-eabi", "thumb-freestanding-eabi"},
+		"none-cortexm33/arm": {"thumbv8m.main-unknown-none-eabihf", "thumb-freestanding-eabihf"},
+		"wasi/wasm32":        {"wasm32-wasip1", "wasm32-wasi"},
+		"android/amd64":      {"x86_64-linux-android29", ""},
+		"android/arm64":      {"aarch64-linux-android29", ""},
+		"ios/arm64":          {"arm64-apple-ios15.0", ""},
+		"iossimulator/arm64": {"arm64-apple-ios15.0-simulator", ""},
 	}
 	for s, w := range want {
 		tg, err := target.Parse(s)
@@ -94,37 +98,51 @@ func TestTriples(t *testing.T) {
 			t.Errorf("%s: %d-bit pointers and a %d-bit size", s, tg.PointerBits(), tg.SizeBits())
 		}
 	}
-	if len(want) != len(target.All())+4+len(target.Boards["riscv32"]) {
-		t.Errorf("the table has %d targets, the compiler knows %d, four musl variants and %d chips", len(want), len(target.All()), len(target.Boards["riscv32"]))
+	boards := 0
+	for _, bs := range target.Boards {
+		boards += len(bs)
+	}
+	if len(want) != len(target.All())+4+boards {
+		t.Errorf("the table has %d targets, the compiler knows %d, four musl variants and %d chips and cores", len(want), len(target.All()), boards)
 	}
 	if tg, err := target.Parse("linux-gnu/arm64"); err != nil || tg.String() != "linux/arm64" {
 		t.Errorf("linux-gnu/arm64: %v %v", tg, err)
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "windows/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32", "android/riscv64", "android/wasm32", "android-musl/arm64", "ios/amd64", "iossimulator/amd64", "ios-musl/arm64", "none-esp32s3/riscv32", "none-esp32c3/arm", "none-esp32c3/riscv64", "linux-esp32c3/riscv32", "none-musl/riscv32", "none-/riscv32"} {
+	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "windows/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32", "android/riscv64", "android/wasm32", "android-musl/arm64", "ios/amd64", "iossimulator/amd64", "ios-musl/arm64", "none-esp32s3/riscv32", "none-esp32c3/arm", "none-esp32c3/riscv64", "linux-esp32c3/riscv32", "none-musl/riscv32", "none-/riscv32", "none-cortexm0p/riscv32", "none-esp32c3/arm", "none-cortexm7/arm", "linux-cortexm33/arm"} {
 		if tg, err := target.Parse(bad); err == nil {
 			t.Errorf("%q was accepted as %s", bad, tg)
 		}
 	}
 }
 
-// TestChipFlags checks that a chip of none/riscv32 builds for its own
-// ISA: the ESP32-C3 without the A extension, the C6 and H2 with it
-// (docs/microcontrollers.md, step 4), and that the chip keeps its own
-// objects in the cache while its files are none/riscv32's.
+// TestChipFlags checks that a chip or core of a freestanding target
+// builds for its own ISA: the ESP32-C3 without the A extension, the C6
+// and H2 with it, the Cortex-M0+ for ARMv6-M with soft floats, the M33
+// for ARMv8-M Mainline with FPv5 (docs/microcontrollers.md, step 4); and
+// that it keeps its own objects in the cache while its files are its
+// architecture's.
 func TestChipFlags(t *testing.T) {
-	for chip, march := range map[string]string{"esp32c3": "-march=rv32imc", "esp32c6": "-march=rv32imac", "esp32h2": "-march=rv32imac"} {
-		tg, err := target.Parse("none-" + chip + "/riscv32")
+	for _, c := range []struct{ board, arch, flag string }{
+		{"esp32c3", "riscv32", "-march=rv32imc"},
+		{"esp32c6", "riscv32", "-march=rv32imac"},
+		{"esp32h2", "riscv32", "-march=rv32imac"},
+		{"cortexm0p", "arm", "-mcpu=cortex-m0plus"},
+		{"cortexm0p", "arm", "-mfloat-abi=soft"},
+		{"cortexm33", "arm", "-mcpu=cortex-m33"},
+		{"cortexm33", "arm", "-mfpu=fpv5-sp-d16"},
+	} {
+		tg, err := target.Parse("none-" + c.board + "/" + c.arch)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Contains(target.FreeArchFlags(tg), march) || !slices.Contains(tg.ArchFlags(), march) {
-			t.Errorf("%s: %v and %v, want %s in both", tg, target.FreeArchFlags(tg), tg.ArchFlags(), march)
+		if !slices.Contains(target.FreeArchFlags(tg), c.flag) || !slices.Contains(tg.ArchFlags(), c.flag) {
+			t.Errorf("%s: %v and %v, want %s in both", tg, target.FreeArchFlags(tg), tg.ArchFlags(), c.flag)
 		}
-		if !tg.IsFreestanding() || tg.OS != "none" || tg.Arch != "riscv32" {
-			t.Errorf("%s is not none/riscv32 for its files: %+v", tg, tg)
+		if !tg.IsFreestanding() || tg.OS != "none" || tg.Arch != c.arch {
+			t.Errorf("%s is not none/%s for its files: %+v", tg, c.arch, tg)
 		}
-		if objectKey(tg, "clang", nil, "", "x") == objectKey(target.Target{OS: "none", Arch: "riscv32"}, "clang", nil, "", "x") {
-			t.Errorf("%s shares none/riscv32's objects", tg)
+		if objectKey(tg, "clang", nil, "", "x") == objectKey(target.Target{OS: "none", Arch: c.arch}, "clang", nil, "", "x") {
+			t.Errorf("%s shares none/%s's objects", tg, c.arch)
 		}
 	}
 }

@@ -487,7 +487,7 @@ let d = a.matmul_dense(t)              // by a Tensor[f64] of rank 2
   pointers, may pass 2³² on a large machine. SciPy chooses `int32` or
   `int64` by the size; one type keeps the code single.
 - **The elements are `f64`, and `f32` by the same code**, generic over
-  `T: float`. Complex elements, for a frequency-domain circuit, wait
+  `T: floating`. Complex elements, for a frequency-domain circuit, wait
   for someone to ask (Open questions).
 - **A matrix is not a tensor.** `Csr` is its own type in its own
   package, as `device.Tensor` is (docs/tensors.md): an operation of a
@@ -1627,7 +1627,7 @@ a shape mismatch is in std/tensor.
   cannot find `Y`. If the checker inferred a unit parameter from a
   closure's result, one `_in` form would serve both, in std/ode too.
 - **Complex sparse matrices**, for frequency-domain circuits and
-  Helmholtz problems: `T: float` becomes a bound that `Complex[f64]`
+  Helmholtz problems: `T: floating` becomes a bound that `Complex[f64]`
   meets, which the dense std/linalg does not have either.
 - **A Newton–Krylov BDF**, CVODE's: GMRES on the Newton system with
   the Jacobian only as products by differences. For systems too large

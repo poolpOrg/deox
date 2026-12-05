@@ -211,7 +211,12 @@ and `none-esp32h2/riscv32` (`target.Boards`). The program and its
 files are `none/riscv32`'s, `@build` and file selection included; the
 chip picks the ISA (`rv32imc` for the C3, which has no A extension,
 `rv32imac` for the C6 and the H2) and keeps its objects apart in the
-cache. A chip is known only on the architecture it is built on, so
+cache. A Cortex-M core is a qualifier of `none/arm` the same way:
+`none-cortexm0p/arm` is the Cortex-M0+ (`thumbv6m-unknown-none-eabi`:
+ARMv6-M, no floating-point unit, no exclusive access) and
+`none-cortexm33/arm` the Cortex-M33 (`thumbv8m.main-unknown-none-eabihf`,
+single-precision FPv5); `none/arm` alone stays the Cortex-M4. A chip
+or core is known only on the architecture it is built on, so
 `none-esp32c3/arm` is refused, as `linux-musl` is on systems other
 than Linux. docs/microcontrollers.md, step 4, adds what each chip's
 memory map and boot image need.

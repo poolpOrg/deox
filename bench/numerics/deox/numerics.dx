@@ -36,13 +36,13 @@ fn matrix(n: size, kind: string) -> tensor.Tensor[f64] {
             xs.push(v)
         }
     }
-    return tensor.from_list(xs, [n, n][..])
+    return tensor.from_list(xs, [n, n])
 }
 
 fn vector(n: size) -> tensor.Tensor[f64] {
     let mut xs = List[f64].with_capacity(n)
     for i in 0..n { xs.push(entry(i, 3)) }
-    return tensor.from_list(xs, [n][..])
+    return tensor.from_list(xs, [n])
 }
 
 let mu = 0.012277471
@@ -135,31 +135,31 @@ fn inputs(name: string, n: size) -> Inputs {
     if name == "gemm" { return Inputs{ a: matrix(n, ""), b: matrix(n, "t") } }
     if name == "gemv" { return Inputs{ a: matrix(n, ""), b: vector(n) } }
     if name == "solve" {
-        let ones = tensor.from_list(List[f64].filled(n, 1.0), [n][..])
+        let ones = tensor.from_list(List[f64].filled(n, 1.0), [n])
         return Inputs{ a: matrix(n, "dom"), b: ones }
     }
-    if name == "eigh" { return Inputs{ a: matrix(n, "sym"), b: tensor.zeros[f64]([0][..]) } }
-    return Inputs{ a: tensor.zeros[f64]([0][..]), b: tensor.zeros[f64]([0][..]) }
+    if name == "eigh" { return Inputs{ a: matrix(n, "sym"), b: tensor.zeros[f64]([0]) } }
+    return Inputs{ a: tensor.zeros[f64]([0]), b: tensor.zeros[f64]([0]) }
 }
 
 fn once(name: string, n: size, inp: Inputs) -> Run {
     let mut big = ode.options()
     big.max_steps = 10000000
     if name == "gemm" {
-        let c = linalg.gemm(1.0, inp.a, inp.b, 0.0, tensor.zeros[f64]([n, n][..]))
-        return Run{ out: three(sum(c), c.at([0, 0][..]), c.at([n - 1, n - 1][..])), steps: 0, evals: 0 }
+        let c = linalg.gemm(1.0, inp.a, inp.b, 0.0, tensor.zeros[f64]([n, n]))
+        return Run{ out: three(sum(c), c.at([0, 0]), c.at([n - 1, n - 1])), steps: 0, evals: 0 }
     }
     if name == "gemv" {
-        let y = linalg.gemv(1.0, inp.a, inp.b, 0.0, tensor.zeros[f64]([n][..]))
-        return Run{ out: three(sum(y), y.at([0][..]), y.at([n - 1][..])), steps: 0, evals: 0 }
+        let y = linalg.gemv(1.0, inp.a, inp.b, 0.0, tensor.zeros[f64]([n]))
+        return Run{ out: three(sum(y), y.at([0]), y.at([n - 1])), steps: 0, evals: 0 }
     }
     if name == "solve" {
         let x = linalg.solve(inp.a, inp.b) or panic("singular")
-        return Run{ out: three(sum(x), x.at([0][..]), x.at([n - 1][..])), steps: 0, evals: 0 }
+        return Run{ out: three(sum(x), x.at([0]), x.at([n - 1])), steps: 0, evals: 0 }
     }
     if name == "eigh" {
         let e = linalg.eigh(inp.a) or panic("eigh")
-        return Run{ out: three(sum(e.values), e.values.at([0][..]), e.values.at([n - 1][..])), steps: 0, evals: 0 }
+        return Run{ out: three(sum(e.values), e.values.at([0]), e.values.at([n - 1])), steps: 0, evals: 0 }
     }
     if name == "arenstorf-6" {
         return of_solution(ode.solve(arenstorf, 0.0, arenstorf_t, arenstorf_y0[..], big.tol(1e-6, 1e-9)) or panic("solve"))
@@ -168,15 +168,15 @@ fn once(name: string, n: size, inp: Inputs) -> Run {
         return of_solution(ode.solve(arenstorf, 0.0, arenstorf_t, arenstorf_y0[..], big.tol(1e-10, 1e-12)) or panic("solve"))
     }
     if name == "lorenz" {
-        return of_solution(ode.solve(lorenz, 0.0, 20.0, [1.0, 1.0, 1.0][..], big.tol(1e-8, 1e-10)) or panic("solve"))
+        return of_solution(ode.solve(lorenz, 0.0, 20.0, [1.0, 1.0, 1.0], big.tol(1e-8, 1e-10)) or panic("solve"))
     }
     if name == "robertson" {
         let o = big.tol(1e-6, 1e-10).radau()
-        return of_solution(ode.solve_jac(robertson, robertson_jac, 0.0, 1e11, [1.0, 0.0, 0.0][..], o) or panic("solve"))
+        return of_solution(ode.solve_jac(robertson, robertson_jac, 0.0, 1e11, [1.0, 0.0, 0.0], o) or panic("solve"))
     }
     if name == "vdp" {
         let o = big.tol(1e-6, 1e-9).radau()
-        return of_solution(ode.solve_jac(vdp, vdp_jac, 0.0, 3000.0, [2.0, 0.0][..], o) or panic("solve"))
+        return of_solution(ode.solve_jac(vdp, vdp_jac, 0.0, 3000.0, [2.0, 0.0], o) or panic("solve"))
     }
     if name == "rk4" {
         // One period of the Arenstorf orbit in n fixed steps.

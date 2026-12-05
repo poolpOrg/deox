@@ -292,8 +292,6 @@ func (b *indexer) visit(n any, parents []any) {
 			b.local(n.At, n.Name, v, n, parents)
 		} else if vi := info.Patterns[n]; vi != nil {
 			b.add(b.t.offsetOf(n.At), n.Name, func() *target { return sn.variantTarget(vi.Enum, vi.Variant.Name) })
-		} else if id := info.PatConsts[n]; id != nil {
-			b.add(b.t.offsetOf(n.At), n.Name, func() *target { return b.identTarget(id, nil) })
 		}
 	case *ast.VariantPat:
 		offs := b.pathOffsets(n.At, n.Path)
@@ -302,6 +300,12 @@ func (b *indexer) visit(n any, parents []any) {
 		}
 		last := len(n.Path) - 1
 		b.add(offs[last], n.Path[last], func() *target {
+			switch use := info.PatConsts[n].(type) {
+			case *ast.Ident:
+				return b.identTarget(use, nil)
+			case *ast.SelectorExpr:
+				return b.selectorTarget(use)
+			}
 			if vi := info.Patterns[n]; vi != nil {
 				return sn.variantTarget(vi.Enum, vi.Variant.Name)
 			}

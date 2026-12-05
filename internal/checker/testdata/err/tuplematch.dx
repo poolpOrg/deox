@@ -17,7 +17,7 @@ fn mutate_under_a_borrow(s: S) {
 
 fn whole_tuple_binding(s: S, t: S) {
     match (s.e, t.e) {
-        pair => { }                                 // ERROR "element by element"
+        pair => { }                                 // ERROR "element by element" // ERROR "`pair` matches every"
     }
 }
 

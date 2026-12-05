@@ -1093,7 +1093,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "patconst.dx",
-			wantOut: "halt jump op 9\ngreeted\njump x\nbound 5\n",
+			wantOut: "halt jump op 9 3\ngreeted\njump x\nbound 5\nbig\n",
 		},
 		{
 			file:    "shortcircuit.dx",

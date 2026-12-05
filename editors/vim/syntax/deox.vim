@@ -56,8 +56,9 @@ syn match deoxEscape contained "\\\%([ntr\\0\"']\|x\x\{2}\|u{\x\{1,6}}\)"
 syn region deoxString start=+"+ skip=+\\\\\|\\"+ end=+"+ contains=deoxEscapeError,deoxEscape,@Spell
 syn region deoxRawString start=+\<r"+ end=+"+
 syn region deoxFString start=+\<f"+ skip=+\\\\\|\\"+ end=+"+ contains=deoxEscapeError,deoxEscape,deoxInterpolation,deoxBraceEscape
-" A command literal: an f-string whose single-quoted parts are text.
-syn region deoxCmdString start=+\<cmd"+ skip=+\\\\\|\\"+ end=+"+ contains=deoxEscapeError,deoxEscape,deoxInterpolation,deoxBraceEscape,deoxCmdQuoted
+" A command literal, the string of X.command("..."): an f-string whose
+" single-quoted parts are text.
+syn region deoxCmdString start=+\.command(\zs"+ skip=+\\\\\|\\"+ end=+"+ contains=deoxEscapeError,deoxEscape,deoxInterpolation,deoxBraceEscape,deoxCmdQuoted
 syn region deoxCmdQuoted start=+'+ skip=+\\"+ end=+'+ contained
 " An interpolation holds any expression, strings and braces included.
 syn region deoxInterpolation matchgroup=deoxInterpolationDelimiter start=+{+ end=+}+ contained contains=ALLBUT,deoxInterpolation,deoxEscape,deoxEscapeError,deoxBraceEscape,deoxTodo
