@@ -16,8 +16,8 @@ import (
 // beside it the host that runs it in a page (runtime/deox_host.js) and
 // a page that does, into a directory any static server can serve.
 func webCommand(args []string, stdout, stderr io.Writer) int {
-	const use = "usage: deox web [-g] [-o DIR] [-sysroot DIR] PATH"
-	dir, debug := "web", false
+	const use = "usage: deox web [-g] [-backend=c|llvm] [-o DIR] [-sysroot DIR] PATH"
+	dir, debug, be := "web", false, "c"
 	sysroot = os.Getenv("DEOX_SYSROOT")
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
 		if v, n, ok := flagValue(args, "-o"); ok {
@@ -26,6 +26,8 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 			sysroot, args = v, args[n:]
 		} else if args[0] == "-g" {
 			debug, args = true, args[1:]
+		} else if v, ok := strings.CutPrefix(args[0], "-backend="); ok && (v == "c" || v == "llvm") {
+			be, args = v, args[1:]
 		} else {
 			fmt.Fprintf(stderr, "deox web: unknown flag %s\n%s\n", args[0], use)
 			return 2
@@ -52,7 +54,7 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "deox web: %v\n", err)
 		return 1
 	}
-	tgt, backend = target.Target{OS: "wasi", Arch: "wasm32"}, "c"
+	tgt, backend = target.Target{OS: "wasi", Arch: "wasm32"}, be
 	// The JS files of the program's extern "js" functions, at the path
 	// the module imports each from, under js/ (docs/js.md).
 	for mod, from := range buildWasm(name, filepath.Join(dir, "app.wasm"), src, debug, true) {

@@ -488,8 +488,9 @@ The steps, after the first three of the freestanding build:
    bits on wasm32, a `uint64_t` wider than C's `size_t`, so a program
    means the same there as everywhere, and pointers are 32 bits
    (`target.PointerBits`, `SizeBits`). Calling C is refused for now,
-   since ffi's C types are the 64-bit systems'. The LLVM backend is not
-   used. A recursion that exhausts the engine's own call stack ends in
+   since ffi's C types are the 64-bit systems'. The LLVM backend was
+   not used then; it builds for wasm32 since docs/microcontrollers.md,
+   step 1. A recursion that exhausts the engine's own call stack ends in
    wasmtime's trap for it, which is safe; the shadow stack in linear
    memory is what the prologue check guards.
 2. **Files, clocks and randomness** through WASI, so that `os` and

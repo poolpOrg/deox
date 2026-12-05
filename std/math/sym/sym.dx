@@ -1,0 +1,533 @@
+// Symbolic expressions (docs/symbolic.md): Expr, an exact expression
+// in symbols, rationals, π, e and i, and the elementary functions,
+// always in a canonical form.
+//
+//   let x = sym.symbol("x")
+//   let y = sym.symbol("y")
+//   let e = x**2 + 1/3*x - 2          // literals are exact rationals
+//   x + y == y + x                    // true: one canonical form
+//   x * x**2                          // x**3
+//   2*(x + y)                         // 2*x + 2*y
+//   sym.sin(sym.pi()/6)               // 1/2
+//   sym.sqrt(sym.integer(8))          // 2*sqrt(2)
+//   sym.parse("x**2 + 2*x*y")         // Ok(x**2 + 2*x*y)
+//   e.format()                        // x**2 + x/3 - 2
+//   e.latex()                         // x^{2} + \frac{x}{3} - 2
+//
+// The canonical form is SymPy's automatic evaluation for the nodes
+// here, and the tests hold it to SymPy's (scripts/sym_vectors.py): sums
+// and products are flattened, their numbers combined, like terms
+// collected by their rational coefficients and powers of one base by
+// their exponents, a number distributed over a sum it multiplies, a
+// rational power of a rational evaluated where it is exact and its
+// perfect powers taken out otherwise, and the functions evaluated at
+// their exact special values and by their parity. Every symbol is
+// complex, so a rule applies only where it holds for every complex
+// value: (x**2)**(1/2) and log(exp(x)) stay as they are.
+//
+// format writes SymPy's str, the syntax parse reads, and latex SymPy's
+// latex: the terms of a sum in SymPy's order for its printing, and
+// the factors of a product by SymPy's sort key. `==` compares
+// canonical forms, so it is SymPy's structural equality: (x + 1)**2 is
+// not x**2 + 2*x + 1.
+//
+// An Expr is a value. Its tree is held through lists, so until #608's
+// counted buffers (SPEC §11.7) copying one copies its tree.
+
+import "literal"
+import "math/bigint"
+import "math/rational"
+
+/// A constant of the expressions.
+pub enum Constant {
+    /// π, written pi.
+    Pi
+    /// e, the base of the natural logarithm, written E.
+    E
+    /// i, the imaginary unit, i**2 == -1, written I.
+    I
+}
+
+/// An elementary function.
+pub enum Func {
+    /// exp, e to the x.
+    Exp
+    /// log, the natural logarithm.
+    Log
+    /// sin.
+    Sin
+    /// cos.
+    Cos
+    /// tan.
+    Tan
+    /// asin, the inverse of sin.
+    Asin
+    /// acos, the inverse of cos.
+    Acos
+    /// atan, the inverse of tan.
+    Atan
+    /// sinh.
+    Sinh
+    /// cosh.
+    Cosh
+    /// tanh.
+    Tanh
+    /// asinh, the inverse of sinh.
+    Asinh
+    /// acosh, the inverse of cosh.
+    Acosh
+    /// atanh, the inverse of tanh.
+    Atanh
+}
+
+enum Node {
+    Num(rational.Rational)
+    Sym(string)
+    Const(Constant)
+    // Two terms or more, in printing order.
+    Add(List[Expr])
+    // Two factors or more, by sort key: a rational coefficient first
+    // when it is not one.
+    Mul(List[Expr])
+    // [base, exponent].
+    Pow(List[Expr])
+    // The function and [argument].
+    Fn(Func, List[Expr])
+}
+
+/// A symbolic expression, in canonical form.
+pub struct Expr {
+    // The hash of the tree, which `==` compares first.
+    h: u64
+    node: Node
+}
+
+/// Why parse or a literal gave no expression.
+pub enum Error {
+    /// The text is not an expression: at this byte offset, this was
+    /// expected.
+    Syntax(at: size, want: string)
+    /// A literal that is no rational: its reason.
+    Literal(why: string)
+    /// An evaluation, by its name, met a symbol with no value.
+    Unbound(by: string, name: string)
+    /// eval_f64 met i, whose value is no f64.
+    NotReal
+}
+
+/// The error as a sentence.
+pub fn (e: Error) message() -> string {
+    return match e {
+        Syntax(at, want) => f"sym: not an expression at byte {at}: {want}"
+        Literal(why)     => f"sym: {why}"
+        Unbound(by, n)   => f"sym: {by} needs a value for {n}"
+        NotReal          => "sym: eval_f64 met i; a complex value needs eval_c64"
+    }
+}
+
+// ---------------------------------------------------------------------
+// The nodes, hashed
+
+fn fnv(h: u64, x: u64) -> u64 { return u64.wrapping_mul(h ^ x, 0x100000001b3) }
+
+fn fnv_text(h: u64, s: string) -> u64 {
+    let mut v = h
+    for i in 0..s.len() { v = fnv(v, s[i] as u64) }
+    return v
+}
+
+fn fnv_list(h: u64, xs: []Expr) -> u64 {
+    let mut v = h
+    for x in xs { v = fnv(v, x.h) }
+    return v
+}
+
+let seed: u64 = 0xcbf29ce484222325
+
+fn const_index(c: Constant) -> u64 {
+    return match c {
+        Pi => 0
+        E  => 1
+        I  => 2
+    }
+}
+
+fn func_index(f: Func) -> u64 {
+    return match f {
+        Exp   => 0
+        Log   => 1
+        Sin   => 2
+        Cos   => 3
+        Tan   => 4
+        Asin  => 5
+        Acos  => 6
+        Atan  => 7
+        Sinh  => 8
+        Cosh  => 9
+        Tanh  => 10
+        Asinh => 11
+        Acosh => 12
+        Atanh => 13
+    }
+}
+
+/// The function's name, as it is written.
+pub fn (f: Func) name() -> string {
+    return match f {
+        Exp   => "exp"
+        Log   => "log"
+        Sin   => "sin"
+        Cos   => "cos"
+        Tan   => "tan"
+        Asin  => "asin"
+        Acos  => "acos"
+        Atan  => "atan"
+        Sinh  => "sinh"
+        Cosh  => "cosh"
+        Tanh  => "tanh"
+        Asinh => "asinh"
+        Acosh => "acosh"
+        Atanh => "atanh"
+    }
+}
+
+fn hash_node(n: Node) -> u64 {
+    return match n {
+        Num(r)   => hash_q(r)
+        Sym(s)   => fnv_text(fnv(seed, 2), s)
+        Const(c) => fnv(fnv(seed, 3), const_index(c))
+        Add(ts)  => fnv_list(fnv(seed, 4), ts[..])
+        Mul(fs)  => fnv_list(fnv(seed, 5), fs[..])
+        Pow(ps)  => fnv_list(fnv(seed, 6), ps[..])
+        Fn(f, a) => fnv_list(fnv(fnv(seed, 7), func_index(f)), a[..])
+    }
+}
+
+/// A rational's hash from its limbs and sign, which a literal's
+/// conversion can compute while the program is built.
+fn hash_q(r: rational.Rational) -> u64 {
+    let h = fnv(seed, if r.num().is_negative() { 9 } else { 1 })
+    return fnv_text(fnv(fnv_text(h, r.num().to_bytes_le()), 0x2f), r.den().to_bytes_le())
+}
+
+fn mk(n: own Node) -> Expr {
+    let h = hash_node(n)
+    return Expr{ h: h, node: n }
+}
+
+// The raw constructors take their parts as canonical and in order.
+
+fn num(r: rational.Rational) -> Expr { return mk(Num(r.copy())) }
+
+fn q(n: int) -> rational.Rational { return rational.from_int(n) }
+
+fn qq(n: int, d: int) -> rational.Rational { return rational.from_int(n) / rational.from_int(d) }
+
+fn numi(n: int) -> Expr { return num(q(n)) }
+
+fn cst(c: Constant) -> Expr { return mk(Const(c)) }
+
+fn raw_add(ts: own List[Expr]) -> Expr { return mk(Add(ts)) }
+
+fn raw_mul(fs: own List[Expr]) -> Expr { return mk(Mul(fs)) }
+
+fn raw_pow(b: Expr, e: Expr) -> Expr {
+    let mut v = List[Expr]()
+    v.push(b.copy())
+    v.push(e.copy())
+    return mk(Pow(v))
+}
+
+fn raw_fn(f: Func, a: Expr) -> Expr {
+    let mut v = List[Expr]()
+    v.push(a.copy())
+    return mk(Fn(f, v))
+}
+
+fn pair(a: Expr, b: Expr) -> List[Expr] {
+    let mut v = List[Expr]()
+    v.push(a.copy())
+    v.push(b.copy())
+    return v
+}
+
+// ---------------------------------------------------------------------
+// Reading the nodes
+
+fn num_of(e: Expr) -> Option[rational.Rational] {
+    return match e.node {
+        Num(r) => Some(r.copy())
+        _      => None
+    }
+}
+
+fn is_num(e: Expr) -> bool {
+    return match e.node {
+        Num(_) => true
+        _      => false
+    }
+}
+
+fn is_int(e: Expr) -> bool {
+    return match e.node {
+        Num(r) => r.is_integer()
+        _      => false
+    }
+}
+
+fn is_numi(e: Expr, n: int) -> bool {
+    return match e.node {
+        Num(r) => r == q(n)
+        _      => false
+    }
+}
+
+fn is_const(e: Expr, c: Constant) -> bool {
+    return match e.node {
+        Const(d) => const_index(d) == const_index(c)
+        _        => false
+    }
+}
+
+fn is_add(e: Expr) -> bool {
+    return match e.node {
+        Add(_) => true
+        _      => false
+    }
+}
+
+fn is_mul(e: Expr) -> bool {
+    return match e.node {
+        Mul(_) => true
+        _      => false
+    }
+}
+
+fn is_pow(e: Expr) -> bool {
+    return match e.node {
+        Pow(_) => true
+        _      => false
+    }
+}
+
+fn is_fn(e: Expr) -> bool {
+    return match e.node {
+        Fn(_, _) => true
+        _        => false
+    }
+}
+
+/// The parts of a sum, product, power or function, in order; nothing
+/// for an atom.
+fn parts(e: Expr) -> List[Expr] {
+    return match e.node {
+        Add(ts)  => ts.copy()
+        Mul(fs)  => fs.copy()
+        Pow(ps)  => ps.copy()
+        Fn(_, a) => a.copy()
+        _        => List[Expr]()
+    }
+}
+
+/// The function of a function node.
+fn func_of(e: Expr) -> Option[Func] {
+    return match e.node {
+        Fn(f, _) => Some(f)
+        _        => None
+    }
+}
+
+fn is_func(e: Expr, f: Func) -> bool {
+    return match func_of(e) {
+        Some(g) => func_index(g) == func_index(f)
+        None    => false
+    }
+}
+
+/// Whether e has no symbol in it: a number, exact or not.
+fn is_number(e: Expr) -> bool {
+    return match e.node {
+        Sym(_)   => false
+        Num(_)   => true
+        Const(_) => true
+        _        => {
+            for p in parts(e) {
+                if !is_number(p) { return false }
+            }
+            true
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// Building
+
+let reserved: [18]string = [
+    "pi",
+    "E",
+    "I",
+    "sqrt",
+    "exp",
+    "log",
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "sinh",
+    "cosh",
+    "tanh",
+    "asinh",
+    "acosh",
+    "atanh",
+]
+
+fn is_name(s: string) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let b = s[i]
+        let letter = (b >= 'a' as u8 && b <= 'z' as u8) || (b >= 'A' as u8 && b <= 'Z' as u8) || b == '_' as u8
+        let digit = b >= '0' as u8 && b <= '9' as u8
+        if !letter && !(digit && i > 0) { return false }
+    }
+    return true
+}
+
+/// The symbol of this name, a letter or underscore and then letters,
+/// digits and underscores. Panics on another name, or on one that
+/// parse reads as a constant or a function (pi, E, I, sin, ...).
+pub fn symbol(name: string) -> Expr {
+    if !is_name(name) { panic(f"sym: {name} is not a name for a symbol") }
+    for r in reserved {
+        if r == name { panic(f"sym: {name} names a constant or a function, not a symbol") }
+    }
+    return mk(Sym(name.copy()))
+}
+
+/// The symbols of the names, separated by spaces: symbols("x y z").
+pub fn symbols(names: string) -> List[Expr] {
+    let mut out = List[Expr]()
+    let mut start: size = 0
+    for i in 0..names.len() + 1 {
+        if i == names.len() || names[i] == ' ' as u8 {
+            if i > start { out.push(symbol(names[start..i])) }
+            start = i + 1
+        }
+    }
+    return out
+}
+
+/// The rational r.
+pub fn number(r: rational.Rational) -> Expr { return num(r) }
+
+/// The integer n.
+pub fn integer(n: int) -> Expr { return numi(n) }
+
+/// π.
+pub fn pi() -> Expr { return cst(Pi) }
+
+/// e, the base of the natural logarithm.
+pub fn e() -> Expr { return cst(E) }
+
+/// i, the imaginary unit.
+pub fn i() -> Expr { return cst(I) }
+
+/// 0.
+pub fn Expr.zero() -> Expr { return numi(0) }
+
+/// 1.
+pub fn Expr.one() -> Expr { return numi(1) }
+
+/// A numeric literal, exactly: `x**2 + 1/3*x` holds a third.
+pub fn Expr.from_literal(lit: literal.Rational) -> Result[Expr, Error] {
+    match rational.Rational.from_literal(lit) {
+        Ok(r)  => return Ok(num(r))
+        Err(e) => return Err(Literal(e.message()))
+    }
+}
+
+/// base to the power exp, both expressions.
+pub fn pow(base: Expr, exp: Expr) -> Expr { return make_pow(base, exp) }
+
+/// The square root, x**(1/2).
+pub fn sqrt(x: Expr) -> Expr { return make_pow(x, num(qq(1, 2))) }
+
+/// f applied to x.
+pub fn apply(f: Func, x: Expr) -> Expr { return make_fn(f, x) }
+
+/// e to the x.
+pub fn exp(x: Expr) -> Expr { return make_fn(Exp, x) }
+
+/// The natural logarithm of x.
+pub fn log(x: Expr) -> Expr { return make_fn(Log, x) }
+
+/// The sine of x.
+pub fn sin(x: Expr) -> Expr { return make_fn(Sin, x) }
+
+/// The cosine of x.
+pub fn cos(x: Expr) -> Expr { return make_fn(Cos, x) }
+
+/// The tangent of x.
+pub fn tan(x: Expr) -> Expr { return make_fn(Tan, x) }
+
+/// The inverse sine of x.
+pub fn asin(x: Expr) -> Expr { return make_fn(Asin, x) }
+
+/// The inverse cosine of x.
+pub fn acos(x: Expr) -> Expr { return make_fn(Acos, x) }
+
+/// The inverse tangent of x.
+pub fn atan(x: Expr) -> Expr { return make_fn(Atan, x) }
+
+/// The hyperbolic sine of x.
+pub fn sinh(x: Expr) -> Expr { return make_fn(Sinh, x) }
+
+/// The hyperbolic cosine of x.
+pub fn cosh(x: Expr) -> Expr { return make_fn(Cosh, x) }
+
+/// The hyperbolic tangent of x.
+pub fn tanh(x: Expr) -> Expr { return make_fn(Tanh, x) }
+
+/// The inverse hyperbolic sine of x.
+pub fn asinh(x: Expr) -> Expr { return make_fn(Asinh, x) }
+
+/// The inverse hyperbolic cosine of x.
+pub fn acosh(x: Expr) -> Expr { return make_fn(Acosh, x) }
+
+/// The inverse hyperbolic tangent of x.
+pub fn atanh(x: Expr) -> Expr { return make_fn(Atanh, x) }
+
+// ---------------------------------------------------------------------
+// Operators
+
+/// a + b.
+pub fn (a: Expr) add(b: Expr) -> Expr { return make_add(pair(a, b)[..]) }
+
+/// a - b.
+pub fn (a: Expr) sub(b: Expr) -> Expr { return make_add(pair(a, neg(b))[..]) }
+
+/// a b.
+pub fn (a: Expr) mul(b: Expr) -> Expr { return make_mul(pair(a, b)[..]) }
+
+/// -a.
+pub fn (a: Expr) neg() -> Expr { return neg(a) }
+
+/// a / b, or None when b is zero.
+pub fn (a: Expr) checked_div(b: Expr) -> Option[Expr] {
+    if is_numi(b, 0) { return None }
+    return Some(make_mul(pair(a, make_pow(b, numi(-1)))[..]))
+}
+
+/// a / b, exact as a symbolic quotient is. Panics when b is zero.
+pub fn (a: Expr) div(b: Expr) -> Expr {
+    return a.checked_div(b) or panic("sym: division by zero; use checked_div to get None instead")
+}
+
+/// a to the n, which is `a ** n`.
+pub fn (a: Expr) pow(n: u64) -> Expr { return make_pow(a, num(rational.from_bigint(bigint.from_u64(n)))) }
+
+/// The hash of the canonical form.
+pub fn (a: Expr) hash() -> u64 { return a.h }
+
+fn neg(a: Expr) -> Expr { return make_mul(pair(numi(-1), a)[..]) }
