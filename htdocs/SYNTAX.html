@@ -1200,11 +1200,13 @@ lack: <code>aes</code>, <code>clmul</code>, <code>sha1</code>, <code>sha2</code>
 <code>sha3</code> on arm64, the features std/internal/cpu asks about
 (docs/hwcrypto.md). The function is declared in a file that builds for
 one architecture, by its name (<code>_amd64.dx</code>) or by <code>@build</code>, and is a
-function by name: not a method, a value, <code>@inline</code>, <code>@test</code>, <code>@bench</code>,
-<code>@fuzz</code>, <code>@ct_test</code> or <code>@export</code>, nor <code>main</code>. Inside, it calls the
-intrinsics of std/internal/cpu that need its features, and other <code>@cpu</code>
-functions whose features it has, with no test; a closure in it is
-compiled without them. A call from a function that lacks one of the
+function by name: not a method, a value, <code>@test</code>, <code>@bench</code>, <code>@fuzz</code>,
+<code>@ct_test</code> or <code>@export</code>, nor <code>main</code>. Inside, it calls the intrinsics of
+std/internal/cpu that need its features, and other <code>@cpu</code> functions
+whose features it has, with no test; a closure in it is compiled
+without them. A <code>@cpu</code> function that is <code>@inline</code> becomes part of each
+caller, and is called, as an intrinsic is, only from functions
+compiled with its features: a helper of a kernel. A call from a function that lacks one of the
 callee's features tests the CPU first and panics if the CPU lacks it
 (SPEC §2.6), unless it is under <code>if cpu.X()</code> for each one. A build
 whose C compiler cannot compile them, tcc's or the portable form,

@@ -98,6 +98,32 @@ ML-DSA-87 fits in a task&#39;s stack. The strings a key leaves as are
 not wiped.</p>
 <p>This is portable code with no SIMD; the field elements are u32 in
 [0, q), multiplied by Montgomery reduction, as in Go&#39;s.</p>
+<p>ML-DSA&#39;s NTT and its inverse on four lanes of 64 bits (#535, step
+6): AVX2&#39;s ymm registers where the CPU has them (mldsa_amd64.dx), and
+elsewhere what the C compiler makes of a Simd[u64, 4], two NEON q
+registers on arm64.</p>
+<p>A coefficient is below q, 23 bits, and the reduction is the scalar
+code&#39;s, Montgomery&#39;s on 32 bits: x 2^-32 mod q for x below q 2^32, as
+(x + t q) / 2^32 with t the low 32 bits of x (-q^-1). Each product is
+of two numbers of 32 bits into 64, which is one instruction on both
+architectures (VPMULUDQ, UMULL): <code>mul32</code> here, a product of the low
+halves, and cpu.mul32_256 in the AVX2 copy, which gcc does not make
+of the masked product. The results are brought below q as the scalar
+code&#39;s are, and the two agree coefficient for coefficient
+(lanes_test.dx).</p>
+<p>Eight coefficients are two vectors, the even ones in one and the odd
+ones in the other, which is how a load of eight 32-bit coefficients
+reads as four 64-bit lanes. The butterflies at a distance of 8 or
+more pair whole vectors; those at 4, 2 and 1 pair coefficients of
+one group of eight, which shuffles of its two vectors line up lane
+for lane, and the last of them pairs the even vector with the odd.</p>
+<p>The NTT on AVX2&#39;s 256-bit registers where the CPU has them
+(std/internal/cpu.avx2(), DEOX_CPU=-avx2 to leave them), and on
+SSE2&#39;s two halves where it has not. ntt_avx2 and inverse_ntt_avx2 are
+lanes.dx&#39;s ntt_lanes and inverse_ntt_lanes with each product of low
+halves VPMULUDQ, which gcc does not make of mul32&#39;s masked product
+(cpu.mul32_256): the same text, with <code>_avx2</code> on the names of the
+functions that reach a product.</p>
 <p>The three parameter sets, each a pair of key types over the
 dimensions K and L of mldsa.dx.</p>
 <h2>Index</h2>

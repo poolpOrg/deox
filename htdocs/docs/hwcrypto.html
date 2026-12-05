@@ -216,8 +216,11 @@ approach applies: a call inside <code>if cpu.sha2() { }</code> is proven and
 has no test (<code>Info.CpuProven</code>, as <code>Info.LanesInBounds</code>).</li>
 <li><strong>Not</strong> a closure, a method value or a function pointer: a <code>@cpu</code>
 function is called by name, so that every way in passes the test.
-<code>@inline</code> is refused on one, since inlining it into a caller without
-the features is what the C compilers refuse.</li>
+One that is <code>@inline</code> becomes part of its caller, and is called, as
+an intrinsic is, only from a <code>@cpu</code> function with its features:
+inlining it into a caller without them is what the C compilers
+refuse, and between two functions of the same features what they do
+(ML-DSA's NTT on AVX2, step 15).</li>
 <li><strong>Effects.</strong> A <code>@cpu</code> function may be <code>@noalloc</code> and <code>@nopanic</code>
 (docs/effects.md) like any other; the test on entry is a panic, so
 a <code>@nopanic</code> caller must call it under the proving <code>if</code>.</li>
@@ -326,8 +329,9 @@ error: sha3 is not a feature of amd64; on amd64 the features are aes,
 error: blocks_ni is @cpu("sha2") and cannot be a value: a call by name
        tests the CPU, a pointer would not; wrap it in a function that
        calls it
-error: @inline and @cpu: a @cpu function is compiled with features its
-       callers may lack, and cannot be inlined into them; remove @inline
+error: mul32_avx2 is @inline and @cpu("avx2"): it becomes part of
+       ntt, which is not compiled with it; add @cpu("avx2") before fn
+       ntt, or remove @inline
 error: the third argument of cpu.clmul is a literal, 0x00, 0x01, 0x10
        or 0x11: it is encoded in the instruction</pre>
 <h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
@@ -819,8 +823,9 @@ forward from a 64-byte store, and that wait was half of <code>seal512</code>'s
 time. They now fold the lanes with shuffles and reduce on 64-bit
 lanes of a <code>Simd[u64, 2]</code>, the state staying in a vector from one
 group to the next; the steps are <code>reduce</code>'s, a word at a time, and
-are written in each kernel, since a <code>@cpu</code> function cannot be
-<code>@inline</code> and gcc does not inline a helper of another target. The
+are written in each kernel, since a <code>@cpu</code> function could not be
+<code>@inline</code> then (step 15 allows it) and gcc does not inline a helper
+of another target. The
 stitched kernel itself is generated in one shape four times, <code>seal</code>
 and <code>open</code> on 512- and 256-bit registers: the blocks and ciphertext
 are locals and the rounds that carry a GHASH product are written
@@ -905,6 +910,45 @@ AVX2 and 760 without it, where four one-block SHAKE calls of sha3
 take 1.4 µs. The same step made SampleInBall cheaper and sha3's
 rounds a loop (bench/RESULTS.md, "ML-DSA and ML-KEM: four Keccaks
 and a cheaper SampleInBall").</p>
+<ol>
+<li><strong>The NTTs on AVX2 and NEON.</strong> (#535, step 6.) ML-KEM's and
+ML-DSA's NTT, its inverse and the products in its form, on lanes.</li>
+</ol>
+<p><em>Done.</em> Each package has a lanes.dx: ML-KEM's on <code>Simd[Secret[u32],
+8]</code>, with Montgomery's reduction on 16 bits, whose steps fit a lane
+of 32, and twiddle factors in that form; ML-DSA's on
+<code>Simd[Secret[u64], 4]</code>, the scalar code's reduction on 32 bits, each
+product of two 32-bit halves one instruction: <code>cpu.mul32_256</code>
+(VPMULUDQ), now <code>@ct</code>, in the AVX2 copy, and a product of masked
+halves elsewhere, which clang makes UMULL on arm64 and gcc does not
+make VPMULUDQ. A group of sixteen (eight) coefficients is two
+vectors, the even ones and the odd ones, as a load of the
+coefficients reads as lanes of twice their width; the butterflies
+that pair whole groups take the vectors as they are, and the last
+three pair lanes of one group through shuffles of its two vectors,
+ending even and odd again, which is what ML-KEM's products pair. The
+AVX2 copies are the same code compiled for <code>avx2</code> (mlkem_amd64.dx,
+mldsa_amd64.dx, the latter generated with <code>_avx2</code> on the names that
+reach a product); elsewhere the C compiler's vectors, NEON on arm64.
+Two changes of the language made the helpers cheap: a <code>@cpu</code>
+function may be <code>@inline</code>, called only from functions with its
+features, so that gcc inlines a kernel's helpers; and <code>Simd</code>'s
+splat, bitwise, wrapping, saturating and truncating builtins are
+<code>@nopanic</code>, as is a lane shift the bounds pass proves, so that the
+helpers are <code>@nopanic</code> and an inlined copy does not lower the stack
+scrub's mark, a load and a store of a thread-local each, which had
+cost half the time. The scalar code stays, as the reference
+<code>lanes_are_the_scalar_code</code> holds the lanes to in both packages,
+coefficient for coefficient on 64 polynomials each with the edges,
+under gcc and the LLVM backend, with and without AVX2 (<code>TestCpuKernels</code>'
+masks); <code>TestWideKernelsRegisters</code> finds VPMULUDQ and VPMULLD on ymm
+in the AVX2 kernels; and the signatures and shared secrets of eight
+seeds hash alike on amd64 and on arm64 under qemu's user emulation
+(<code>-cpu max</code> and <code>cortex-a57</code>), whose object multiplies with UMULL
+and <code>mul .4s</code>. ML-DSA-65 signs in 451 µs under gcc, from 661, and
+ML-KEM-768 decapsulates in 17.5 µs, from 31.4, every operation of
+both now ahead of OpenSSL's (bench/RESULTS.md, "ML-DSA and ML-KEM:
+the NTTs on lanes").</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>The wide instructions.</strong> <em>Settled by #456, step 8:</em> VAES and

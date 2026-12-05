@@ -44,6 +44,60 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-04-crypto-ml-dsa-and-ml-kem-the-ntts-on-lanes"><a href="#2026-12-04-crypto-ml-dsa-and-ml-kem-the-ntts-on-lanes">2026-12-04, crypto: ML-DSA and ML-KEM: the NTTs on lanes</a></h2>
+<p>#535 step 6, its second part (docs/hwcrypto.md, step 15). Before
+(mldsa-keccak4 at 687d2f10) and after were each a run of
+<code>bench/crypto/run.py --runs 5 --ms 300</code>, one after the other, AMD Ryzen
+AI Max+ 395, Linux 7.2; both agreed on all 45 outputs. The load average
+was 5.4 at the start, 7.0 between the runs and 29.9 at the end, from
+other work on the machine, so the second run's figures are if anything
+high:</p>
+<table>
+<thead>
+<tr><th>operation</th><th style="text-align:right">OpenSSL (µs)</th><th style="text-align:right">C before</th><th style="text-align:right">C after</th><th style="text-align:right">LLVM before</th><th style="text-align:right">LLVM after</th><th style="text-align:right">C after / OpenSSL</th></tr>
+</thead>
+<tbody>
+<tr><td>ML-DSA-65 key generation</td><td style="text-align:right">115.0</td><td style="text-align:right">117.4</td><td style="text-align:right">84.7</td><td style="text-align:right">109.8</td><td style="text-align:right">84.7</td><td style="text-align:right">0.7×</td></tr>
+<tr><td>ML-DSA-65 sign</td><td style="text-align:right">565.9</td><td style="text-align:right">660.9</td><td style="text-align:right">450.7</td><td style="text-align:right">663.1</td><td style="text-align:right">452.9</td><td style="text-align:right">0.8×</td></tr>
+<tr><td>ML-DSA-65 verify</td><td style="text-align:right">106.4</td><td style="text-align:right">86.6</td><td style="text-align:right">60.1</td><td style="text-align:right">80.2</td><td style="text-align:right">61.9</td><td style="text-align:right">0.6×</td></tr>
+<tr><td>ML-KEM-768 key generation</td><td style="text-align:right">28.0</td><td style="text-align:right">27.7</td><td style="text-align:right">20.0</td><td style="text-align:right">23.8</td><td style="text-align:right">22.1</td><td style="text-align:right">0.7×</td></tr>
+<tr><td>ML-KEM-768 encapsulation</td><td style="text-align:right">17.9</td><td style="text-align:right">20.4</td><td style="text-align:right">10.8</td><td style="text-align:right">18.2</td><td style="text-align:right">14.5</td><td style="text-align:right">0.6×</td></tr>
+<tr><td>ML-KEM-768 decapsulation</td><td style="text-align:right">27.7</td><td style="text-align:right">31.4</td><td style="text-align:right">17.5</td><td style="text-align:right">28.4</td><td style="text-align:right">22.9</td><td style="text-align:right">0.6×</td></tr>
+</tbody>
+</table>
+<p>OpenSSL's column is the second run's; the first's was within 4% of it.
+Every operation of both is now faster than OpenSSL's under gcc.</p>
+<p>What each change is, and why:</p>
+<ul>
+<li><strong>The NTTs on lanes.</strong> ML-KEM's NTT, inverse NTT and products on
+eight lanes of 32 bits, with Montgomery's reduction on 16 bits;
+ML-DSA's on four lanes of 64 bits, each product of two 32-bit halves
+one VPMULUDQ on AVX2 (cpu.mul32_256, now <code>@ct</code>) and one UMULL on
+arm64. Alone, on this core under gcc: ML-KEM's NTT 1,500 to 510 ns,
+its inverse 1,290 to 400, a product 456 to 168; ML-DSA's NTT 1,880 to
+560, its inverse 2,050 to 450.</li>
+<li><strong>No mark in each inlined helper.</strong> The first version took 1,050 ns
+for ML-KEM's NTT, and the LLVM backend's was slower than the scalar
+code: every inlined helper that held a secret lowered the stack
+scrub's mark, a load and a store of one thread-local, a hundred times
+an NTT in one chain through memory. The helpers are <code>@nopanic</code> now,
+whose small stacks need no mark, which needed <code>Simd</code>'s wrapping,
+bitwise and splat builtins declared <code>@nopanic</code> and a lane shift the
+bounds pass proves counted as one that cannot trap. A tuple of
+secrets is a local that is wiped, in memory: the butterflies return
+no tuples.</li>
+<li>**<code>@inline</code> on a <code>@cpu</code> function.** gcc does not inline a helper of
+another target, and ML-DSA's AVX2 helpers, which must be <code>@cpu</code> for
+VPMULUDQ, were calls: 1,230 ns for the NTT. A <code>@cpu</code> function may now
+be <code>@inline</code>, called only from functions with its features; 560.</li>
+<li><strong>The products with the inverse NTT.</strong> ML-DSA's <code>product</code> multiplies
+and runs the inverse NTT on the same vectors, and its
+<code>mul_acc_public</code>, 9% of signing after the NTTs, is on lanes too.</li>
+</ul>
+<p>What is left: signing is SampleInBall (22%) and the four Keccaks (20%)
+now. ML-KEM under the LLVM backend gains less than under gcc (22.9
+against 17.5 µs to decapsulate), which a later look at its code for the
+shuffles may find.</p>
 <h2 id="2026-11-30-crypto-ml-dsa-and-ml-kem-four-keccaks-and-a-cheaper-sampleinball"><a href="#2026-11-30-crypto-ml-dsa-and-ml-kem-four-keccaks-and-a-cheaper-sampleinball">2026-11-30, crypto: ML-DSA and ML-KEM: four Keccaks and a cheaper SampleInBall</a></h2>
 <p>#535 step 6 (docs/hwcrypto.md, step 14). Before (curve25519-inline at
 4a173c1b) and after were timed in the same run, best of 5 at 300 ms

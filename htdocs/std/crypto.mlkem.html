@@ -89,6 +89,31 @@ scope ends, as every aggregate of secrets is; the strings it leaves
 as are not.</p>
 <p>This is portable code with no SIMD; the field elements are u16 in
 [0, q), as in Go&#39;s crypto/mlkem.</p>
+<p>ML-KEM&#39;s NTT, its inverse and its products in the NTT form on eight
+lanes of 32 bits (#535, step 6): AVX2&#39;s ymm registers where the CPU
+has them (mlkem_amd64.dx), and elsewhere what the C compiler makes of
+a Simd[u32, 8], NEON&#39;s two q registers on arm64.</p>
+<p>A coefficient is below 2^12, a product of two below 2^24, and the
+reduction is Montgomery&#39;s on 16 bits, whose every step fits a lane
+of 32: x 2^-16 mod q for x below q 2^16, as (x + t q) / 2^16 with t
+the low sixteen bits of x (-q^-1). The twiddle factors are taken in
+that form, z 2^16 mod q, so that the reduction of z b is z b mod q,
+which the scalar code gets by Barrett&#39;s; each result is brought below
+q as the scalar code&#39;s are, and the two agree coefficient for
+coefficient (lanes_test.dx).</p>
+<p>Sixteen coefficients are two vectors, the even ones in one and the
+odd ones in the other, which is how a load of sixteen 16-bit
+coefficients reads as eight 32-bit lanes: the low halves are the
+even coefficients. The butterflies at a distance of 16 or more pair
+whole vectors. Those at 8, 4 and 2 pair coefficients of one group of
+sixteen, which two shuffles of its two vectors line up lane for lane
+before each; after the last the group is even and odd again, and
+the products of the NTT form, which pair coefficient 2i with 2i + 1,
+take the two vectors as they are.</p>
+<p>The NTT and the products in its form on AVX2&#39;s 256-bit registers
+where the CPU has them (std/internal/cpu.avx2(), DEOX_CPU=-avx2 to
+leave them), and on SSE2&#39;s two halves where it has not: lanes.dx&#39;s
+code, compiled for each.</p>
 <p>The three parameter sets, each a pair of key types over the rank
 K of mlkem.dx.</p>
 <h2>Index</h2>

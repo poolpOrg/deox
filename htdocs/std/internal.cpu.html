@@ -228,14 +228,17 @@ pub fn clmul512(a: <a href="prelude.html#Simd">Simd</a>[u64, 8], b: <a href="pre
 <p>clmul64 on each of the four 128-bit quarters of a and b (VPCLMULQDQ
 on a zmm register).</p>
 <h3 id="mul32_256"><a href="#mul32_256">fn mul32_256</a></h3>
-<pre>@cpu(&#34;avx2&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;avx2&#34;) @ct @noalloc @nopanic @noblock
 pub fn mul32_256(a: <a href="prelude.html#Simd">Simd</a>[u64, 4], b: <a href="prelude.html#Simd">Simd</a>[u64, 4]) -&gt; <a href="prelude.html#Simd">Simd</a>[u64, 4]</pre>
 <p>The product of the low 32 bits of each lane of a and of b, each
 lane&#39;s 64 bits whole (VPMULUDQ on a ymm register): the high halves
 are not read. The multiply of Poly1305&#39;s vector kernels, whose limbs
-are 26 bits.</p>
+are 26 bits, and of ML-DSA&#39;s NTT. @ct: an integer multiply of
+vector lanes takes the same time whatever the operands, on every
+core that has it, as the constant-time code of OpenSSL and of the
+reference ML-DSA and ML-KEM on AVX2 takes it to.</p>
 <h3 id="mul32_512"><a href="#mul32_512">fn mul32_512</a></h3>
-<pre>@cpu(&#34;avx512&#34;) @noalloc @nopanic @noblock
+<pre>@cpu(&#34;avx512&#34;) @ct @noalloc @nopanic @noblock
 pub fn mul32_512(a: <a href="prelude.html#Simd">Simd</a>[u64, 8], b: <a href="prelude.html#Simd">Simd</a>[u64, 8]) -&gt; <a href="prelude.html#Simd">Simd</a>[u64, 8]</pre>
 <p>mul32_256 on eight lanes (VPMULUDQ on a zmm register).</p>
 <h3 id="sha256rnds2"><a href="#sha256rnds2">fn sha256rnds2</a></h3>
