@@ -5952,6 +5952,10 @@ literal outside its package needs every field visible.
 
 A method with one of these names and another signature is not an
 operator method, and using the operator says which signature it needs.
+A type needs none of `equals`, `compare`, `hash` or `format` for its
+operator when its fields have them: it derives them (§3), and declares
+one only to mean something else, as a number type whose
+representation is not its value does.
 
 Implementation status: in, except that the checker only tests that
 `equals` and `compare` exist; another signature reaches the C compiler.
