@@ -108,7 +108,12 @@ extern uintptr_t dx_stack_limit;                  /* the current stack's limit, 
 
 As built (`runtime/deox_free.h`), the stack's limit is a variable the
 host sets rather than a function it defines, and the write takes the
-stream, 1 or 2, so a host can tell print from eprint. The host calls
+stream, 1 or 2, so a host can tell print from eprint. On rv32 the
+runtime's atomics also run in a critical section,
+`uintptr_t dx_host_critical_enter(void)` and
+`void dx_host_critical_exit(uintptr_t)`, which the runtime defines
+weakly for one core in machine mode, and a host may define otherwise
+(docs/microcontrollers.md, step 4). The host calls
 `void dx_start(void)`, which runs the packages' initialisers and main.
 
 `free` and `realloc` take the size because a kernel allocator usually
