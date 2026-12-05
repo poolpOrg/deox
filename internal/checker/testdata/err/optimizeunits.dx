@@ -1,0 +1,23 @@
+// What std/optimize's root_scalar_in refuses (docs/numerics.md): a
+// root, a time, taken for a length, and a tolerance in metres where
+// the variable is in seconds.
+import "optimize"
+import si "units/si"
+
+fn height(t: f64[si.s]) -> f64[si.m] {
+    return 20.0 * si.m / si.s * t - 4.905 * si.m / si.s / si.s * t * t
+}
+
+fn length() {
+    let r = optimize.root_scalar_in(height, 1.0 * si.s, 10.0 * si.s, 1e-12 * si.s) or panic("root")
+    let x: f64[si.m] = r.x  // ERROR "cannot use a value of type f64[s] as f64[m] in let"
+}
+
+fn tolerance() {
+    let r = optimize.root_scalar_in(height, 1.0 * si.s, 10.0 * si.s, 1e-12 * si.m) or panic("root")  // ERROR "cannot use untyped float[m] constant as f64[s] in argument xtol of root_scalar_in"
+}
+
+fn main() {
+    length()
+    tolerance()
+}

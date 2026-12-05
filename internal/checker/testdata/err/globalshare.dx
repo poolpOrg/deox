@@ -1,6 +1,6 @@
 // Every task can reach a package-level value: a let must be shareable,
-// as what a spawned task captures must be, and a mut trivially
-// copyable.
+// as what a task started in a scope or group captures must be, and a
+// mut trivially copyable.
 import "sync"
 
 struct M {

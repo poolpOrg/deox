@@ -39,13 +39,7 @@ func (l *llGen) boxValOff(elem types.Type) int64 {
 	if types.CanCycle(elem) {
 		hdr += l.ptrBytes()
 	}
-	var align int64
-	if l.isScalar(elem) {
-		_, align = l.scalarLayout(elem)
-	} else {
-		align = l.layoutOf(elem).align
-	}
-	off := roundUp(hdr, align)
+	off := roundUp(hdr, l.memberAlign(elem))
 	box := l.g.boxName(elem)
 	l.bridges[key] = strconv.FormatInt(off, 10)
 	fmt.Fprintf(&l.g.funcs, "_Static_assert(offsetof(%s, val) == %d, \"llvm layout: %s.val\");\n", box, off, box)
@@ -909,6 +903,16 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		// clang 18 zeroed and clang 23 does not: every function here
 		// may be called from the C unit.
 		ret = "zeroext i1"
+	}
+	if (ret == "i8" || ret == "i16") && fn.retT != nil {
+		// The same for a byte or a half word, which C's callers on x86
+		// read extended to the register (clang relies on it), and for a
+		// 16-bit float's bits, which a thunk returns as a uint16_t.
+		if b := basicOf(fn.retT); b != nil && isSignedKind(b) && !b.IsHalf() {
+			ret = "signext " + ret
+		} else {
+			ret = "zeroext " + ret
+		}
 	}
 	fmt.Fprintf(&l.funcs, "define %s%s @%s(%s)%s {\nentry:\n\t%%frame = alloca [%d x i8], align 16\n%s%s}\n\n", linkage, ret, name, strings.Join(params, ", "), fn.attrs+l.dbgDefine(name), size, fn.entry.String(), body)
 	if hasPad {
