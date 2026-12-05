@@ -155,13 +155,10 @@
         },
         {
           "name": "string.interpolated.command.deox",
-          "begin": "\\b(cmd)(\")",
+          "begin": "(?<=\\.command\\()(\")",
           "end": "\"",
           "beginCaptures": {
             "1": {
-              "name": "storage.type.string.deox"
-            },
-            "2": {
               "name": "punctuation.definition.string.begin.deox"
             }
           },

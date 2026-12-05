@@ -416,7 +416,10 @@ func (e *effectsPass) collect(ef *effectFunc) {
 				}
 			}
 		case *ast.CmdLit:
-			ef.add(x.At, NoAlloc, "builds a cmd literal's Pipeline, which allocates its lists", "build it outside the function")
+			if x.Call != nil {
+				break
+			}
+			ef.add(x.At, NoAlloc, "builds a command literal's Pipeline, which allocates its lists", "build it outside the function")
 		case *ast.CollectionLit:
 			ef.add(x.At, NoAlloc, "builds a collection literal, which allocates", "build it outside the function")
 		case *ast.TryExpr:

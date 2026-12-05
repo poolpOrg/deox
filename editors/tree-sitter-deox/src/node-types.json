@@ -86,11 +86,11 @@
         "named": true
       },
       {
-        "type": "cmd_literal",
+        "type": "collection_literal",
         "named": true
       },
       {
-        "type": "collection_literal",
+        "type": "command_literal",
         "named": true
       },
       {
@@ -1110,29 +1110,6 @@
     }
   },
   {
-    "type": "cmd_literal",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "escape_sequence",
-          "named": true
-        },
-        {
-          "type": "interpolation",
-          "named": true
-        },
-        {
-          "type": "string_content",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "collection_literal",
     "named": true,
     "fields": {
@@ -1192,6 +1169,59 @@
         },
         {
           "type": "slice_type",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "command_literal",
+    "named": true,
+    "fields": {
+      "package": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "command_string",
+          "named": true
+        },
+        {
+          "type": "field_identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "command_string",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "escape_sequence",
+          "named": true
+        },
+        {
+          "type": "interpolation",
+          "named": true
+        },
+        {
+          "type": "string_content",
           "named": true
         }
       ]
@@ -4278,10 +4308,6 @@
   },
   {
     "type": "chan",
-    "named": false
-  },
-  {
-    "type": "cmd\"",
     "named": false
   },
   {

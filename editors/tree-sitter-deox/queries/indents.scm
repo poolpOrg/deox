@@ -47,5 +47,5 @@
   (string_literal)
   (raw_string_literal)
   (fstring_literal)
-  (cmd_literal)
+  (command_string)
 ] @indent.auto

@@ -1,0 +1,20 @@
+// Floating point on a Cortex-M's unit (cmd/deox/free_test.go,
+// TestCortexMBlink): the board host turns it on at reset, without which
+// the first instruction of it faults. Its start comes through a
+// volatile read, which the compiler cannot fold, and the sum is
+// compared, so that no digit needs printing.
+import "volatile"
+
+fn main() {
+    let mut n: u32 = 1
+    let mut x: f32 = 0.5
+    unsafe {
+        x = volatile.read(&n) as f32 * 0.5
+    }
+    let mut sum: f32 = 0.0
+    for _ in 0..10 {
+        sum += x
+        x = x * 1.5
+    }
+    print(f"fpu {sum > 56.0} {sum < 57.0}")
+}

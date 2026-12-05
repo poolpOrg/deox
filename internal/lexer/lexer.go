@@ -35,11 +35,14 @@ type Comment struct {
 }
 
 type Lexer struct {
-	src    []byte
-	off    int // current byte offset
-	line   int
-	col    int
-	last   token.Kind // last emitted token kind, for newline insertion
+	src  []byte
+	off  int // current byte offset
+	line int
+	col  int
+	last token.Kind // last emitted token kind, for newline insertion
+	// recent are the last four tokens emitted, the latest last: a
+	// string after X.command( may be a command literal.
+	recent [4]token.Token
 	errors []*Error
 	// Comments collects every comment in source order.
 	Comments []Comment
@@ -100,7 +103,35 @@ func (l *Lexer) advance(n int) {
 
 func (l *Lexer) emit(kind token.Kind, lit string, pos token.Pos) token.Token {
 	l.last = kind
-	return token.Token{Kind: kind, Lit: lit, Pos: pos}
+	t := token.Token{Kind: kind, Lit: lit, Pos: pos}
+	copy(l.recent[:], l.recent[1:])
+	l.recent[3] = t
+	return t
+}
+
+// afterCommand reports whether the tokens before a string are
+// X.command(, where a string closed directly by ) is a command literal
+// (docs/commands.md).
+func (l *Lexer) afterCommand() bool {
+	r := l.recent
+	return r[0].Kind == token.IDENT && r[1].Kind == token.PERIOD && r[2].Kind == token.IDENT && r[2].Lit == "command" && r[3].Kind == token.LPAREN
+}
+
+// tryCmdString scans the string at pos as a command literal's body.
+// It is one only when it reads without an error and its closing quote
+// is followed directly by ): otherwise nothing is consumed and ok is
+// false, and the string is an ordinary one, as in
+// process.command("ls", args) or a method of that name on any other
+// value. The checker reads the body back as a plain string when X
+// turns out not to be os/process.
+func (l *Lexer) tryCmdString(pos token.Pos) (token.Token, bool) {
+	off, line, col, src, nerr, last, recent := l.off, l.line, l.col, l.src, len(l.errors), l.last, l.recent
+	t := l.scanCmdString(pos)
+	if len(l.errors) == nerr && l.peekByte(0) == ')' {
+		return t, true
+	}
+	l.off, l.line, l.col, l.src, l.errors, l.last, l.recent = off, line, col, src, l.errors[:nerr], last, recent
+	return token.Token{}, false
 }
 
 // needsNewline reports whether a line break after the last token is a
@@ -210,11 +241,12 @@ func (l *Lexer) Next() token.Token {
 			}
 			return l.scanRawString(pos)
 		}
-		// A command literal, cmd"...": the prefix only directly
-		// before the quote, so cmd stays a name elsewhere.
+		// The command literal's old spelling, cmd"...": read as one,
+		// so that what follows parses, and refused with the new one.
 		if c == 'c' && l.peekByte(1) == 'm' && l.peekByte(2) == 'd' && l.peekByte(3) == '"' && (l.off == 0 || !isIdentByte(l.src[l.off-1])) {
+			l.errorf(pos, "a command literal is written process.command(\"...\"), with os/process imported; cmd\"...\" is its old spelling")
 			l.advance(3)
-			return l.scanCmdString(pos)
+			return l.scanCmdString(l.pos())
 		}
 
 		switch {
@@ -231,6 +263,11 @@ func (l *Lexer) Next() token.Token {
 		case isDigit(c):
 			return l.scanNumber(pos)
 		case c == '"':
+			if l.afterCommand() {
+				if t, ok := l.tryCmdString(pos); ok {
+					return t
+				}
+			}
 			return l.scanString(pos)
 		case c == '\'':
 			return l.scanRune(pos)
@@ -426,6 +463,28 @@ func (l *Lexer) scanCmdString(pos token.Pos) token.Token {
 	return l.scanInterpolated(pos, token.CMDSTRING)
 }
 
+// PlainString reports whether body, between quotes, reads as an
+// ordinary string literal whose text is body.
+func PlainString(body string) bool {
+	l := New([]byte("\"" + body + "\""))
+	t, rest := l.Next(), l.Next()
+	if rest.Kind == token.NEWLINE {
+		rest = l.Next()
+	}
+	return len(l.errors) == 0 && t.Kind == token.STRING && t.Lit == body && rest.Kind == token.EOF
+}
+
+// CmdError is the first error in body read as a command literal's
+// text, or "" when there is none.
+func CmdError(body string) string {
+	l := New([]byte("\"" + body + "\""))
+	l.scanCmdString(l.pos())
+	if len(l.errors) > 0 {
+		return l.errors[0].Msg
+	}
+	return ""
+}
+
 func (l *Lexer) scanInterpolated(pos token.Pos, kind token.Kind) token.Token {
 	l.advance(1) // opening quote
 	start := l.off
@@ -434,7 +493,7 @@ func (l *Lexer) scanInterpolated(pos token.Pos, kind token.Kind) token.Token {
 	for {
 		if l.off >= len(l.src) || (depth == 0 && l.src[l.off] == '\n') {
 			if kind == token.CMDSTRING {
-				l.errorf(pos, "unterminated cmd literal")
+				l.errorf(pos, "unterminated command literal")
 			} else {
 				l.errorf(pos, "unterminated f-string literal")
 			}
@@ -475,7 +534,7 @@ func (l *Lexer) scanInterpolated(pos token.Pos, kind token.Kind) token.Token {
 				}
 				what := "f-string"
 				if kind == token.CMDSTRING {
-					what = "cmd literal"
+					what = "command literal"
 				}
 				l.errorf(pos, "unmatched '}' in %s; write '}}' for a literal brace", what)
 				l.advance(1)
