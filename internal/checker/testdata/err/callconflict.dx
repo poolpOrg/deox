@@ -7,5 +7,5 @@ fn main() {
     let mut text = "t"
     let view = text[..1]
     sb.push(view)
-    text = "u"                                      // ERROR "cannot assign to text while view borrows"
+    text = "u"
 }

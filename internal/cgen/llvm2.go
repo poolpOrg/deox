@@ -1162,13 +1162,18 @@ func (l *llGen) captures(vars []*types.Var) ([]llCapture, []types.Type) {
 
 // fillEnv copies the captures into an environment; move says the
 // sources give their values up.
-func (l *llGen) fillEnv(env string, lo *llLayout, caps []llCapture, move bool, byRef bool) {
+func (l *llGen) fillEnv(env string, lo *llLayout, caps []llCapture, move bool, byRef bool, copies map[*types.Var]bool) {
 	for i := range caps {
 		caps[i].off = lo.fields[i].off
 		c := caps[i]
 		dst := l.gep(env, c.off)
 		if byRef || c.ref {
 			l.emit("store ptr %s, ptr %s", c.src.ptr, dst)
+			continue
+		}
+		if copies[c.v] {
+			// A value: the closure's own copy, and the variable stays.
+			l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(c.t), dst, c.src.ptr)
 			continue
 		}
 		if l.isScalar(c.t) {
@@ -1223,7 +1228,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	default:
 		env = l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, "env")
 	}
-	l.fillEnv(env, lo, caps, ci.Escapes, !ci.Escapes)
+	l.fillEnv(env, lo, caps, ci.Escapes, !ci.Escapes, ci.Copies)
 	if ci.Task && ci.Escapes {
 		// The body of a task of a scope: what it captures crosses.
 		for i, c := range caps {
@@ -1252,7 +1257,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 				}
 				continue
 			}
-			if !c.v.Borrowed {
+			if !c.v.Borrowed || ci.Copies[c.v] {
 				if ds := l.g.dropStmt(c.t, fmt.Sprintf("env->c%d", i)); ds != "" {
 					d.WriteString(" " + ds)
 				}

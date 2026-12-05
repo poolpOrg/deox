@@ -13,6 +13,22 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-05, values copied implicitly
+
+#608 step 9c, on top of 9b below. A value taken where ownership is
+taken is copied there, unless that is its variable's last use. The
+suite's programs were written for moves, so copies appear only where
+errors stood before: within 0.1% of 9b everywhere, and the 5% gate
+against main before 9a holds.
+
+| program | C | LLVM |
+|---|---:|---:|
+| sieve | +0.0% | +0.0% |
+| hashmap | +0.6% | +2.6% |
+| dispatch | +0.0% | +0.3% |
+| lists | -64.5% | -65.0% |
+| the others | within ±0.4% | within ±0.1% |
+
 ## 2026-12-05, lists and maps: the count tested once before a loop
 
 #608 step 9b, on top of 9a below.

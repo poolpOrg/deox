@@ -22,11 +22,11 @@ fn whole_tuple_binding(s: S, t: S) {
 }
 
 fn borrow_beside_a_temporary(s: S) {
-    match (s.e, make()) {                           // ERROR "cannot build a tuple with a borrow"
+    match (s.e, make()) {
         _ => { }
     }
 }
 
 fn tuple_value_still_owns(s: S) {
-    let t = (s.e, 1)                                // ERROR "cannot build a tuple with a borrow"
+    let t = (s.e, 1)
 }

@@ -25,7 +25,7 @@ fn keep(s: own string) -> size { return s.len() }
 
 fn arm() -> string {
     return match make(7) {
-        Ok(r)  => r.body  // ERROR "cannot move a field out of r to be the value of this branch"
+        Ok(r)  => r.body
         Err(e) => e
     }
 }
@@ -34,7 +34,7 @@ fn arm_block() -> string {
     let got = match make(7) {
         Ok(r)  => {
             print(r.tag)
-            r.body  // ERROR "cannot move a field out of r"
+            r.body
         }
         Err(e) => e
     }
@@ -42,12 +42,12 @@ fn arm_block() -> string {
 }
 
 fn if_let() -> string {
-    return if let Some(x) = opt(3) { x.body } else { fresh(1) }  // ERROR "cannot move a field out of x"
+    return if let Some(x) = opt(3) { x.body } else { fresh(1) }
 }
 
 fn outer_field() -> string {
     let r = Reply{ status: 3, body: fresh(3), tag: fresh(4) }
-    let got = if r.status > 1 { r.body } else { fresh(1) }  // ERROR "cannot move a field out of r"
+    let got = if r.status > 1 { r.body } else { fresh(1) }
     print(r.tag)
     return got
 }
@@ -55,24 +55,24 @@ fn outer_field() -> string {
 fn block_field() -> size {
     return show({
         let r = Reply{ status: 3, body: fresh(3), tag: fresh(4) }
-        r.body  // ERROR "cannot move a field out of r"
+        r.body
     })
 }
 
 fn as_argument() -> size {
     return keep(match make(3) {
-        Ok(r)  => r.body  // ERROR "cannot move a field out of r"
+        Ok(r)  => r.body
         Err(e) => e
     })
 }
 
 fn in_literal() -> Reply {
-    return Reply{ status: 1, tag: fresh(1), body: if let Some(x) = opt(3) { x.body } else { fresh(1) } }  // ERROR "cannot move a field out of x"
+    return Reply{ status: 1, tag: fresh(1), body: if let Some(x) = opt(3) { x.body } else { fresh(1) } }
 }
 
 fn closure() -> string {
     let f = fn() -> string => match make(3) {
-        Ok(r)  => r.body  // ERROR "cannot move a field out of r"
+        Ok(r)  => r.body
         Err(e) => e
     }
     return f()
@@ -83,15 +83,15 @@ fn moved_by_branch() {
     let b = fresh(4)
     let got = if a.len() > 1 { a } else { b }
     print(got)
-    print(a)  // ERROR "a was moved at line"
-    print(b)  // ERROR "b was moved at line"
+    print(a)
+    print(b)
 }
 
 fn moved_by_borrowed_branch() {
     let a = fresh(3)
     let b = fresh(4)
     print(f"{show(if a.len() > 1 { a } else { b })}")
-    print(a)  // ERROR "a was moved at line"
+    print(a)
 }
 
 fn moved_by_arm() {
@@ -102,7 +102,7 @@ fn moved_by_arm() {
         false => b
     }
     print(got)
-    print(b)  // ERROR "b was moved at line"
+    print(b)
 }
 
 fn main() {

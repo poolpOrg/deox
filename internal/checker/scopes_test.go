@@ -55,18 +55,19 @@ fn named() -> Result[int, Fail] { return Ok(1) }
         s.wait()?
         print(f"{h.take()}")
     }`, ""},
-		{"a capture from the body moves", `with s = task.scope() {
+		{"a capture from the body is a copy", `with s = task.scope() {
         let name = owned.copy()
         s.start(fn() { return Ok(name.len()) })
         print(name)
         s.wait()?
-    }`, "name was moved at line 13 and cannot be used again; call name.copy() at line 13 if both uses are needed"},
-		{"a capture is not consumed", `with s = task.scope() {
+    }`, ""},
+		{"a capture is copied, not consumed", `with s = task.scope() {
         let name = owned.copy()
         let h = s.start(fn() { return Ok(name) })
         s.wait()?
         print(h.take())
-    }`, "cannot move name out of a closure that may be called again; call name.copy() here if both uses are needed"},
+        print(name)
+    }`, ""},
 		{"a borrow from before the with is captured", `with s = task.scope() {
         s.start(fn() { return Ok(borrowed.len()) })
         s.wait()?

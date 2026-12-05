@@ -2158,6 +2158,21 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 	if lit := g.info.Literals[e]; lit != nil {
 		return g.genLiteral(lit, consume)
 	}
+	if consume && g.valueCopy(e) {
+		// A value taken where its source stays: read, then copied.
+		t := g.typeOf(e)
+		v := g.genExpr(e, false)
+		if isTrivial(t) {
+			return v
+		}
+		// Copied now, into a value of its own: what follows, as the
+		// drop of an assignment's old value (x = x), may free the
+		// source.
+		c, d := g.tmp("vc"), g.tmp("vd")
+		g.w("%s %s = %s;", g.cType(t), c, v)
+		g.w("%s %s = %s(&%s);", g.cType(t), d, g.copyFn(t), c)
+		return d
+	}
 	if g.fn.reading > 0 {
 		// An operand inside a place that is read is its own
 		// expression: what it changes is checked.
@@ -4760,9 +4775,14 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		if c.src.ptr {
 			src = "(*" + src + ")"
 		}
-		g.w("%s->%s = %s;", e, c.name, src)
-		if c.src.owned && !c.v.Borrowed {
-			g.w("%s = 0;", c.src.live)
+		if ci.Copies[c.v] {
+			// A value: the closure's own copy, and the variable stays.
+			g.w("%s->%s = %s(&%s);", e, c.name, g.copyFn(c.t), src)
+		} else {
+			g.w("%s->%s = %s;", e, c.name, src)
+			if c.src.owned && !c.v.Borrowed {
+				g.w("%s = 0;", c.src.live)
+			}
 		}
 		if fn := g.shareFn(c.t); fn != "" && ci.Task {
 			// The body of a task of a scope: what it captures, and a
@@ -4784,7 +4804,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 				}
 				continue
 			}
-			if !c.v.Borrowed {
+			if !c.v.Borrowed || ci.Copies[c.v] {
 				if ds := g.dropStmt(c.t, "env->"+c.name); ds != "" {
 					d.WriteString(" " + ds)
 				}

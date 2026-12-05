@@ -229,7 +229,7 @@ fn take(n: own Names) {
 fn indexing() {
     let names = Names{ items: List[string]() }
     let who = names[0]
-    take(names)                                     // ERROR "cannot move names while who borrows from it"
+    take(names)
     print(who)
     let again = Names{ items: List[string]() }
     again[0] = "x"                                  // ERROR "Names has index but no index_mut, so again[0] is read and not assigned; declare fn (m: mut Names) index_mut(i: size) -> borrow mut string"

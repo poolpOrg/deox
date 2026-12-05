@@ -1,0 +1,103 @@
+// Values are copied where they are taken (SPEC §2.1, #608 step 9c): a
+// variable, a field, a borrowed parameter or a package-level value given
+// away stays as it was; a let of an element stops freezing the list once
+// the list changes; a closure keeps a copy of what it captures.
+import "task"
+
+let GREETING = "hello"
+let NUMS = [int][1, 2, 3]
+
+struct P { name: string, tags: List[string] }
+
+fn keep(s: string) -> string {
+    let k = s
+    return k
+}
+
+fn names(p: P) -> List[string] {
+    let t = p.tags
+    return t
+}
+
+
+fn make(prefix: string) -> fn(string) -> string {
+    return fn(s: string) -> string { return f"{prefix}{s}" }
+}
+
+fn taken() {
+    let a = [string]["x", "y"]
+    let b = a
+    let mut c = a
+    c.push("z")
+    print(f"{a.len()} {b.len()} {c.len()}")
+    let p = P{ name: "n", tags: a }
+    let q = p
+    print(f"{p.name} {q.name} {p.tags.len()}")
+    let t = names(p)
+    let n = p.name
+    print(f"{t.len()} {n} {keep(n)} {n}")
+    let g = GREETING
+    let mut ns = NUMS
+    ns.push(4)
+    print(f"{g} {ns.len()} {NUMS.len()}")
+    let mut all = List[List[string]]()
+    for i in 0..3 {
+        all.push(a)
+    }
+    print(f"{all.len()} {a.len()}")
+    let last = a
+    print(f"{last.len()}")
+}
+
+fn unfrozen() {
+    let mut xs = [string]["a", "b"]
+    let e = xs[0]
+    xs.push("c")
+    xs[0] = "changed"
+    print(f"{e} {xs[0]} {xs.len()}")
+    let mut p = P{ name: "n", tags: xs }
+    let t = p.tags
+    let nm = p.name
+    p.tags.push("d")
+    p.name = "m"
+    print(f"{t.len()} {p.tags.len()} {nm} {p.name}")
+    let mut m = Map[string, List[int]]()
+    m.insert("k", [int][1])
+    let v = m["k"]
+    m["k"].push(2)
+    let _ = m.remove("k")
+    print(f"{v.len()} {m.len()}")
+    let s = "hello world"
+    let w = s[0..5]
+    print(f"{w}")
+}
+
+fn captured() -> Result[(), Error] {
+    let name = [string]["a", "b"]
+    let p = make("pre-")
+    let f = fn() -> int { return name.len() as int }
+    print(f"{p("x")} {f()} {name.len()}")
+    let g = task.group()
+    let out = chan int(4)
+    let to = out.copy()
+    let mut tags = [string]["t"]
+    g.start(fn() { to <- name.len() as int + tags.len() as int })
+    tags.push("u")
+    print(f"{<-out or 0} {tags.len()} {name[0]}")
+    with s = task.scope() {
+        let h = s.start(fn() { return Ok(name) })
+        s.wait()?
+        print(f"{h.take().len()} {name.len()}")
+    }
+    return Ok
+}
+
+fn main() -> Result[(), Error] {
+    taken()
+    unfrozen()
+    captured()?
+    let mut me = f"self{1}"
+    me = me
+    print(me)
+    return Ok
+}

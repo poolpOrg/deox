@@ -1603,6 +1603,92 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 	return false
 }
 
+// IsValue reports whether t is a value (SPEC §2.1, #608 step 9): a type
+// that behaves as a copy wherever it goes, so that assigning, passing,
+// returning or storing it copies it implicitly, and the source stays
+// usable. It is a copyable type made only of values: the numbers, bool,
+// rune, string, bytes, channels, plain function values, and the lists,
+// maps, structs, enums, tuples, arrays, Options and Results of values.
+// What is not one moves:
+//
+//   - a resource, a type with a destructor or one that holds a type
+//     with one, Secret included (a key is never copied implicitly);
+//   - a ref, a weak handle and the counted handles of std (sync's
+//     Mutex, AtomicInt and WaitGroup, a task scope's node, the
+//     simulator's network), copied with .copy() until step 12 makes
+//     them shared handles;
+//   - a slice, a borrow, and a raw pointer;
+//   - a C string, which owns C memory;
+//   - a strbuf, whose copy allocates;
+//   - an interface value, whose box may hold a resource;
+//   - a type parameter, unless bounded copyable.
+func IsValue(t Type) bool { return isValue(t, map[*Named]bool{}) }
+
+func isValue(t Type, seen map[*Named]bool) bool {
+	switch x := t.(type) {
+	case *Basic:
+		return x.Kind != Never
+	case *Chan:
+		return true
+	case *Signature:
+		return x.Plain
+	case *Array:
+		return isValue(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if !isValue(e, seen) {
+				return false
+			}
+		}
+		return true
+	case *Opaque:
+		switch x.Name {
+		case "List", "Map", "Simd", "Mask", "Fields":
+			return x.Copyable
+		}
+		return false
+	case *TypeParam:
+		return hasMarker(x, "copyable") || hasMarker(x, "trivial") || hasMarker(x, "numeric")
+	case *Named:
+		if seen[x] {
+			return true
+		}
+		seen[x] = true
+		if x.Method("drop") != nil || IsSecret(x) || SecretLanes(x) {
+			return false
+		}
+		if o, ok := x.Underlying().(*Opaque); ok {
+			if !isValue(o, seen) {
+				return false
+			}
+			for _, a := range x.Args {
+				if !isValue(a, seen) {
+					return false
+				}
+			}
+			return true
+		}
+		return isValue(x.Underlying(), seen)
+	case *Struct:
+		for _, f := range x.Fields {
+			if !isValue(f.Type, seen) {
+				return false
+			}
+		}
+		return true
+	case *Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if !isValue(f.Type, seen) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
 // IsEquatable reports whether == is defined on t.
 func IsEquatable(t Type) bool { return isEquatable(t, map[*Named]bool{}) }
 

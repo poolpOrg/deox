@@ -151,6 +151,13 @@ type Info struct {
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
+	// ValueCopies marks the expressions of a value type used where
+	// ownership is taken (SPEC §2.1, #608 step 9c): the value is
+	// copied there, and its source stays usable. ValueMoves marks those
+	// of them that are the last use of an owned variable, which the
+	// backends move instead, as a copy that nothing reads afterwards.
+	ValueCopies map[ast.Expr]bool
+	ValueMoves  map[ast.Expr]bool
 	// MatchDeref marks a match, if-let or while-let subject that is a
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
@@ -416,6 +423,10 @@ type ClosureInfo struct {
 	// that what the task stored there is marked shared when the task
 	// ends, before its scope's wait returns.
 	ByRef map[*types.Var]bool
+	// Copies are the captures of values that the closure keeps a copy
+	// of (#608 step 9c): the variable stays where it was, the
+	// environment holds a copy, and the environment's drop drops it.
+	Copies map[*types.Var]bool
 	// mutated are the captures the body assigns, mutates or moves.
 	mutated map[*types.Var]bool
 }
@@ -503,6 +514,8 @@ func newInfo() *Info {
 		StructLits:    map[*ast.StructLit]*types.Named{},
 		FuncRefs:      map[ast.Expr]*types.Func{},
 		Borrowed:      map[ast.Expr]bool{},
+		ValueCopies:   map[ast.Expr]bool{},
+		ValueMoves:    map[ast.Expr]bool{},
 		InBounds:      map[*ast.IndexExpr]bool{},
 		LanesInBounds: map[*ast.CallExpr]bool{},
 		CpuFeatures:   map[*types.Func]uint64{},
