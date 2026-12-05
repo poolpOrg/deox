@@ -160,7 +160,8 @@ void dx_free(void *p) {
 	for (int i = 0; i < 64; i++) {
 		if (live[i].p != p) continue;
 		const unsigned char *b = p;
-		for (size_t j = 0; j < live[i].n; j++) set += b[j] != 0;
+		/* The header, before the items, holds a count and no secret. */
+		for (size_t j = DX_LIST_HDR; j < live[i].n; j++) set += b[j] != 0;
 		freed++;
 		live[i].p = NULL;
 		free(p);
