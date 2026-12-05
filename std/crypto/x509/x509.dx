@@ -14,7 +14,7 @@
 // values in UTC; the names of the subjectAltName extension; key usage,
 // extended key usage and the basic constraints; the name of the
 // signature algorithm; and the public key, which `public_key` hands
-// over as an `rsa`, `ecdsa` or `ed25519` key. `fingerprint` is the
+// over as an `rsa`, `ecdsa`, `ed25519` or `ed448` key. `fingerprint` is the
 // SHA-256 of the DER.
 //
 // Verifying. `verify` builds a chain from the certificate through the
@@ -38,9 +38,10 @@
 // certificate and key, and `request` makes a signing request (PKCS #10)
 // that `sign_request` turns into a certificate after `parse_request`
 // has checked its signature. Keys are `pkey.Key` values: `pkey()` of an
-// `rsa` or `ecdsa` private key, or `ed25519_key(seed)`. The signature
-// hash follows the key: SHA-256 for RSA and P-256, SHA-384 for P-384,
-// SHA-512 for P-521, and none to choose for Ed25519. Serial numbers
+// `rsa` or `ecdsa` private key, or `ed25519_key(seed)` or
+// `ed448_key(seed)`. The signature hash follows the key: SHA-256 for RSA
+// and P-256, SHA-384 for P-384, SHA-512 for P-521, and none to choose
+// for Ed25519 and Ed448. Serial numbers
 // are 16 random bytes unless the template gives one.
 //
 // With `tls`: write `cert.pem()` and the key's PEM to files and name
@@ -54,6 +55,7 @@
 
 @build(os != "none" && os != "wasi")
 import "crypto/ed25519"
+import "crypto/ed448"
 import "crypto/ecdsa"
 import "ffi"
 import "encoding/hex"
@@ -650,6 +652,8 @@ pub enum PublicKey {
     Ecdsa(key: ecdsa.PublicKey)
     /// An Ed25519 key: its 32 bytes, as `ed25519.verify` takes them.
     Ed25519(key: string)
+    /// An Ed448 key: its 57 bytes, as `ed448.verify` takes them.
+    Ed448(key: string)
 }
 
 /// What a certificate says.
@@ -898,9 +902,13 @@ fn typed_key(spki: string) -> Result[PublicKey, Error] {
             if parts.key.len() != 32 { return Err(Encoding(what: "an Ed25519 key", detail: "")) }
             return Ok(Ed25519(key: parts.key.copy()))
         }
+        Ed448        => {
+            if parts.key.len() != 57 { return Err(Encoding(what: "an Ed448 key", detail: "")) }
+            return Ok(Ed448(key: parts.key.copy()))
+        }
         Rsa | RsaPss => return Ok(Rsa(key: rsa.public_from_der(spki)?))
         Ec           => return Ok(Ecdsa(key: ecdsa.public_from_der(spki)?))
-        other        => return Err(Key(err: pkey.Error.WrongKey(want: "an RSA, EC or Ed25519 key", got: other.name())))
+        other        => return Err(Key(err: pkey.Error.WrongKey(want: "an RSA, EC, Ed25519 or Ed448 key", got: other.name())))
     }
 }
 
@@ -1152,6 +1160,15 @@ pub fn ed25519_key(seed: string) -> Result[pkey.Key, Error] {
     return Ok(pkey.private_from_der(der)?)
 }
 
+/// The key of an Ed448 seed, to sign certificates with.
+pub fn ed448_key(seed: string) -> Result[pkey.Key, Error] {
+    let der = match ed448.private_der(seed) {
+        Ok(d)  => d
+        Err(e) => return Err(Input(what: e.message()))
+    }
+    return Ok(pkey.private_from_der(der)?)
+}
+
 // One extension: the library's number for it, whether it is critical,
 // and its value in DER.
 struct Extension {
@@ -1272,6 +1289,7 @@ fn signing_hash(key: pkey.Key) -> Result[string, Error] {
     match key.kind()? {
         Rsa     => return Ok("sha256")
         Ed25519 => return Ok("")
+        Ed448   => return Ok("")
         Ec      => {
             return Ok(match key.curve()? {
                 P256 => "sha256"
@@ -1279,7 +1297,7 @@ fn signing_hash(key: pkey.Key) -> Result[string, Error] {
                 P521 => "sha512"
             })
         }
-        other   => return Err(Key(err: pkey.Error.WrongKey(want: "an RSA, EC or Ed25519 key", got: other.name())))
+        other   => return Err(Key(err: pkey.Error.WrongKey(want: "an RSA, EC, Ed25519 or Ed448 key", got: other.name())))
     }
 }
 
