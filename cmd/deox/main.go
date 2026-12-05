@@ -260,10 +260,6 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
 		os.Exit(2)
 	}
-	if backend == "llvm" && tgt.PointerBits() == 32 {
-		fmt.Fprintf(os.Stderr, "the LLVM backend does not build for %s yet: of the 32-bit targets it builds for wasi/wasm32 (docs/microcontrollers.md); build with the C backend (drop -backend=llvm)\n", tgt)
-		os.Exit(2)
-	}
 	info := check(name, src)
 	lastInfo = info
 	if library {
@@ -641,7 +637,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			if debug {
 				irLevel = "-O0"
 			}
-			irFlags := append([]string{irLevel}, sectionFlags...)
+			irFlags := append(append([]string{irLevel}, sectionFlags...), tc.target.ArchFlags()...)
 			if cpuLevel != "" {
 				irFlags = append(irFlags, "-march="+cpuLevel)
 			}

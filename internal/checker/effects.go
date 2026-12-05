@@ -482,6 +482,15 @@ func (e *effectsPass) opCall(ef *effectFunc, x ast.Expr) bool {
 	if call == nil {
 		return false
 	}
+	// A shift of a Simd's lanes by a count the bounds pass proved below
+	// their width (Info.SafeOps) cannot trap, as the same shift of a
+	// number cannot (arith): the builtin it calls has nothing else to
+	// it.
+	if b, ok := x.(*ast.BinaryExpr); ok && (b.Op == token.SHL || b.Op == token.SHR) && e.c.info.SafeOps[x] {
+		if _, _, simd := types.SimdShape(e.c.info.Types[b.X]); simd {
+			return true
+		}
+	}
 	e.call(ef, call)
 	return true
 }

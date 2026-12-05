@@ -1,7 +1,8 @@
 # 32-bit targets under LLVM, and more microcontrollers: a design sketch
 
-Status: being built. Step 1 of "How it would be built" is done: the
-LLVM backend builds for `wasi/wasm32`. Each step's *Done* paragraph
+Status: being built. Steps 1 and 2 of "How it would be built" are
+done: the LLVM backend builds for `wasi/wasm32`, `linux/386` and
+`linux/arm`. Each step's *Done* paragraph
 says what was built and how it is tested. It is written to find out
 what deoxlang needs to be a fit for more microcontrollers than the
 Cortex-M4 and the `rv32imac` it builds for today, and for the LLVM
@@ -136,6 +137,60 @@ them stays as it is. Only what is a pointer's width changes.
    - **The test:** `TestCrossBuildRuns` builds each program with both
      backends for those targets, where it now holds the refusal. CI's
      driver job has the cross C libraries and qemu-arm.
+
+   *Done.* The refusal is gone, and with it the last 32-bit target the
+   driver refused: `none/*` and `wasi/wasm32` take their own paths
+   before it. The changes, by part:
+
+   - **Member alignment.** A scalar member of a closure's environment
+     or of a box is aligned as i386 aligns it in a struct, to 4 for an
+     `i64` or a `double` (`memberAlign`), as the layouts of step 1
+     already were.
+   - **The strip call.** `dx_stack_strip` is called with LLVM's
+     `preserve_most` convention only where deox.h declares it so, on
+     x86-64 and arm64. Elsewhere it is an ordinary C function, which a
+     `preserve_most` call would have trusted to keep registers it does
+     not. That held for riscv64 too, which the IR built for before.
+   - **Machine flags.** The IR unit is compiled with the target's `-m`
+     flags (`target.ArchFlags`): i686's SSE2 floats, so that a
+     `double` is not the x87's, and armv7's VFP, hard floats and
+     Thumb-2. The C unit has them; wasm32's IR now gets
+     `-msimd128` as its C does.
+   - **A string's bytes.** They start where `dx_strbuf` puts them:
+     after the header and the length, which i386 aligns to 4, so at 20
+     there and 24 elsewhere (`strDataOff`, asserted in the C unit).
+     The IR had 24 written in. CI's first run caught it: sum's
+     digests on i386 were read 4 bytes off.
+   - **16-bit floats across a thunk.** The C thunk of an IR function
+     now passes and returns a 16-bit float as its `uint16_t` bits.
+     C's `dx_f16` is a struct, which i386 Linux returns through
+     memory where the IR returned an `i16` in a register. An IR
+     function that returns a byte or a half word extends it
+     (`zeroext`, `signext`), as C callers on x86 expect.
+   - **128-bit integers.** A 32-bit C compiler has no `__int128`, and
+     `dx_i128` is a struct there, so an `i128` cannot cross a bridge as
+     one.
+     - Printing one, and rounding one to a 16-bit float, now pass it by
+       address on those targets.
+     - Any other bridge, or a C thunk, that would pass one is refused
+       when the program is built, saying to use the C backend (Open
+       questions).
+
+   Tested by `TestCrossBuildRuns/linux/386` and `/linux/arm`, which now
+   build sum, pipe, sim, debug, simd, floatstructs, tensorkernels, half
+   and simdhalf with both backends. Each is held to the native build's
+   output, under qemu-arm, or natively through the i686 C library, in
+   CI's driver job.
+
+   CI's first run failed on i386 for the two reasons above, and
+   passed on arm.
+
+   By hand, without the cross C libraries, for both targets: the IR of
+   those programs and of csv, md, gz and diff compiles, and calls
+   nothing but the runtime, libgcc's 64-bit division and conversions,
+   and libm. For i686, the C unit of each, read against the system's
+   headers, passes every `_Static_assert` that holds the IR's layouts
+   to the C compiler's.
 3. **`none/arm` and `none/riscv32`.** The refusal of
    `buildFreestanding` goes, and the IR unit is compiled with the
    target's `FreeArchFlags`, then joined into the relocatable object
@@ -164,6 +219,14 @@ them stays as it is. Only what is a pointer's width changes.
 
 ## Open questions
 
+- **A 128-bit integer through a bridge on 386 and arm.** It is
+  refused there, but for printing and for the 16-bit floats (step 2).
+  - Passing it by address everywhere a bridge takes or returns a
+    scalar would lift the refusal. That is 23 places in the backend,
+    for a type few programs pass to C.
+  - Whether to do that, or to give the 32-bit C units a `__int128` of
+    their own, is open until a program asks.
+
 - **The margin of a freestanding stack.** The IR's check is 8 KiB above
   `dx_stack_limit`, which is `deox_free.h`'s default `DX_STACK_MARGIN`.
   - A host may raise the margin through `$DEOX_CFLAGS`, which the C
@@ -171,5 +234,4 @@ them stays as it is. Only what is a pointer's width changes.
   - Whether the IR should read the margin from the C unit, as a
     constant it exports, is open until a host asks.
 - **The site.** htdocs/targets.html lists what each target is built
-  with. It says nothing of the backends yet, and should once step 2
-  lands.
+  with. It says nothing of the backends yet.
