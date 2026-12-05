@@ -1,10 +1,10 @@
 fn words(n: int) -> List[string] {
     let mut ws = List[string]()
     for i in 0..n {
-        let mut b = strbuf()
+        let mut b = ""
         for _ in 0..(i % 7) { b.push("x") }
         b.push(f"{i}")
-        ws.push(b.into_string())
+        ws.push(b)
     }
     return ws
 }

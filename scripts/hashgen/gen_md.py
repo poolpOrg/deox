@@ -267,9 +267,9 @@ pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
 pub fn (h: Hasher) sum() -> string {
     var d = [64]u8{}
     h.sum_into(&d)
-    var out = strbuf()
+    var out = ""
     for i in 0..digest_size { out.push_byte(d[i]) }
-    return out.into_string()
+    return out
 }
 
 /// Writes the digest of everything fed so far to the front of out and

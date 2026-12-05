@@ -21,12 +21,12 @@ struct Name {
 }
 
 fn lower(s: string) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..s.len() {
         let b = s[i]
         if b >= 'A' && b <= 'Z' { out.push_byte(b + 32) } else { out.push_byte(b) }
     }
-    return out.into_string()
+    return out
 }
 
 fn (n: Name) hash() -> u64 {

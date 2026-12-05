@@ -28,7 +28,7 @@ fn main() {
     let mut m = ordered_map[Ver, string]()
     m.insert(Ver{ major: 2, minor: 0 }, "two")
     m.insert(Ver{ major: 1, minor: 0 }, "one")
-    let mut keys = strbuf()
+    let mut keys = ""
     m.each(fn(k: Ver, v: string) { print(f"{k.major}.{k.minor} {v}") })
     print(f"{top.major}.{top.minor}")
 }

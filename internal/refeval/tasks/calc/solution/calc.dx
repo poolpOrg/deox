@@ -20,9 +20,9 @@ fn (p: mut Parser) peek() -> Option[u8] {
 }
 
 fn (p: Parser) unexpected() -> Error {
-    let mut b = strbuf()
+    let mut b = ""
     b.push_byte(p.src[p.i])
-    return fail(f"unexpected '{b.into_string()}' at {p.i}")
+    return fail(f"unexpected '{b}' at {p.i}")
 }
 
 fn (p: mut Parser) expr() -> Result[int, Error] {

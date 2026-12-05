@@ -97,10 +97,10 @@ fn (p: mut Printer) write(s: string) {
 
 // What was written since mark, taken out of the output.
 fn (p: mut Printer) take(mark: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in mark..p.buf.len() { sb.push(p.buf[i]) }
     p.buf.truncate(mark)
-    return sb.into_string()
+    return sb
 }
 
 fn (p: Printer) pad() -> string {
@@ -461,7 +461,7 @@ fn (e: UnitExpr) text() -> string {
 }
 
 fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     if !in_interface { sb.push(pub_word(d.pub_)) }
     if d.extern_.len() > 0 { sb.push("extern " + go_quote(d.extern_) + " ") }
     sb.push("fn ")
@@ -507,7 +507,7 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
         sb.push(" where " + strings.join(cs, ", "))
     }
     if let Some(b) = d.body { sb.push(" " + b.show(&p)) }
-    return sb.into_string()
+    return sb
 }
 
 fn (p: mut Printer) param(prm: Param) -> string {
@@ -590,7 +590,7 @@ fn (p: mut Printer) typ(t: Type) -> string {
 }
 
 fn (p: mut Printer) func_type(t: FuncType) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for a in t.attrs { sb.push(p.attr(a) + " ") }
     if t.extern_.len() > 0 { sb.push("extern " + go_quote(t.extern_) + " ") }
     let mut params = List[string]()
@@ -598,7 +598,7 @@ fn (p: mut Printer) func_type(t: FuncType) -> string {
     if t.variadic { params.push("...") }
     sb.push("fn(" + strings.join(params, ", ") + ")")
     if let Some(r) = t.result { sb.push(" -> " + r.show(&p)) }
-    return sb.into_string()
+    return sb
 }
 
 // ---------------------------------------------------------------------
@@ -998,7 +998,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
         Ident(x)         => x.name.copy()
         BasicLit(x)      => lit_text(x)
         FString(x)       => {
-            let mut sb = strbuf()
+            let mut sb = ""
             sb.push("f\"")
             for part in x.parts {
                 if let Some(v) = part.x {
@@ -1010,12 +1010,12 @@ fn (p: mut Printer) expr(e: Expr) -> string {
                 }
             }
             sb.push("\"")
-            sb.into_string()
+            sb
         }
         CmdLit(x)        => {
             // The text is kept as written: its quotes and spaces are the
             // command's.
-            let mut sb = strbuf()
+            let mut sb = ""
             if let Some(r) = x.recv {
                 sb.push(r.show(&p))
                 sb.push(".command(\"")
@@ -1035,7 +1035,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
             }
             sb.push("\"")
             if x.recv.is_some() { sb.push(")") }
-            sb.into_string()
+            sb
         }
         UnaryExpr(x)     => x.op.name() + p.opt_expr(x.x)
         BinaryExpr(x)    => {
@@ -1255,7 +1255,7 @@ fn (p: mut Printer) list(open: string, close: string, spaced: bool, open_line: i
         return text
     }
     let mut rows = List[Row]()
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(open)
     if !forced { sb.push(p.open_trail(open_line, elems[0].first)) }
     sb.push("\n")
@@ -1328,7 +1328,7 @@ fn (p: mut Printer) list(open: string, close: string, spaced: bool, open_line: i
     sb.push(tail)
     p.indent -= 1
     sb.push(p.pad() + close)
-    return sb.into_string()
+    return sb
 }
 
 fn (p: mut Printer) arm_body(arm: MatchArm) -> string {

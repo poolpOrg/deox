@@ -122,7 +122,7 @@ fn argmax(xs: []f32) -> size {
 // Text with the bytes that are not printable ASCII escaped, as
 // examples/llama writes it.
 fn escaped(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() {
         let c = s[i]
         if c == '\\' {
@@ -138,16 +138,16 @@ fn escaped(s: string) -> string {
             sb.push_byte(digits[(c & 15) as size])
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 fn ids(xs: []i32) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..xs.len() {
         if i > 0 { sb.push(" ") }
         sb.push(f"{xs[i]}")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn generate(path: string, prompt: string, count: size) -> Result[(), string] {
@@ -161,7 +161,7 @@ fn generate(path: string, prompt: string, count: size) -> Result[(), string] {
     print(f"prompt: {ids(toks[..])}")
     let mut logits = decode(ctx, model, &toks)?
     let mut made = List[i32]()
-    let mut text = strbuf()
+    let mut text = ""
     for _ in 0..count {
         let next = argmax(logits[..]) as i32
         made.push(next)
@@ -174,7 +174,7 @@ fn generate(path: string, prompt: string, count: size) -> Result[(), string] {
         logits = decode(ctx, model, &one)?
     }
     print(f"tokens: {ids(made[..])}")
-    print(f"text: {escaped(text.into_string())}")
+    print(f"text: {escaped(text)}")
     return Ok(())
 }
 

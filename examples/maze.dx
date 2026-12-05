@@ -204,12 +204,12 @@ fn draw(m: Maze, path: List[size]) -> string {
     let mut on = List[bool]()
     for _ in 0..m.w * m.h { on.push(false) }
     for cell in path { on[cell] = true }
-    let mut out = strbuf()
+    let mut out = ""
     out.push(strings.repeat("+--", m.w))
     out.push("+\n")
     for y in 0..m.h {
-        let mut row = strbuf()
-        let mut floor = strbuf()
+        let mut row = ""
+        let mut floor = ""
         row.push("|")
         floor.push("+")
         for x in 0..m.w {
@@ -218,12 +218,12 @@ fn draw(m: Maze, path: List[size]) -> string {
             row.push(if m.is_open(cell, East) { " " } else { "|" })
             floor.push(if m.is_open(cell, South) { "  +" } else { "--+" })
         }
-        out.push(row.into_string())
+        out.push(row)
         out.push("\n")
-        out.push(floor.into_string())
+        out.push(floor)
         out.push("\n")
     }
-    return out.into_string()
+    return out
 }
 
 fn solve(w: size, h: size, seed: u64) {

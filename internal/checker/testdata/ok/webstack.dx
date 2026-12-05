@@ -88,9 +88,9 @@ fn sum(cc: http2.ClientConn, base: string, numbers: string) -> Result[string, Er
 }
 
 fn adder(cc: http2.ClientConn, base: string, n: int, out: chan (int, string), wg: sync.WaitGroup) {
-    let mut numbers = strbuf()
+    let mut numbers = ""
     for i in 0..n + 1 { numbers.push(f"{i} ") }
-    out <- (n, sum(cc, base, numbers.into_string()) or "failed")
+    out <- (n, sum(cc, base, numbers) or "failed")
     wg.done()
 }
 

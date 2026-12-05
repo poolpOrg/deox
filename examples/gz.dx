@@ -43,30 +43,30 @@ fn unpack(src: string, dst: string) -> Result[(), gzip.Error] {
 // noise is n bytes from a linear congruential generator.
 fn noise(seed: u64, n: size) -> string {
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 // prose is about n bytes of words picked by the same generator.
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("it was the best of times worst age wisdom foolishness epoch belief incredulity season light darkness spring hope winter despair we had everything before us nothing", " ")
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[(state >> 33) as size % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
-    return sb.into_string()
+    return sb
 }
 
 // row compresses data at four levels and checks that each comes back.
 fn row(name: string, data: string) -> ()! {
-    let mut sizes = strbuf()
+    let mut sizes = ""
     let mut exact = true
     for level in [0, 1, 6, 9] {
         let packed = flate.deflate(data, level)
@@ -75,7 +75,7 @@ fn row(name: string, data: string) -> ()! {
     }
     let file = gzip.compress(data, 6)
     exact = exact && gzip.decompress(file)? == data && zlib.decompress(zlib.compress(data, 6))? == data
-    print(f"{name:-15}{data.len():8}{sizes.into_string()}{file.len():8}  {hash.crc32(data):08x}  {exact}")
+    print(f"{name:-15}{data.len():8}{sizes}{file.len():8}  {hash.crc32(data):08x}  {exact}")
     return Ok
 }
 
@@ -93,13 +93,13 @@ fn selftest() -> ()! {
     print("")
     print("input              bytes  stored level 1 level 6 level 9    gzip  crc-32    exact")
     let text = prose(1, 100000)
-    let mut every = strbuf()
+    let mut every = ""
     for b in 0..256 { every.push_byte(b as u8) }
     row("empty", "")?
     row("one byte", "A")?
     row("same byte", strings.repeat("a", 100000))?
     row("text", text)?
-    row("every byte", every.into_string())?
+    row("every byte", every)?
     row("noise", noise(2026, 50000))?
     row("text and noise", text[..20000] + noise(7, 3000) + text[..20000])?
     row("past the window", noise(3, 40000) + text + noise(3, 40000))?

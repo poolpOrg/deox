@@ -3,7 +3,7 @@ struct Bad { }
 fn (b: Bad) message() -> string { return "not a run-length encoding" }
 
 pub fn encode(s: string) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     let mut i: size = 0
     while i < s.len() {
         let c = s[i]
@@ -13,11 +13,11 @@ pub fn encode(s: string) -> string {
         out.push_byte(c)
         i = j
     }
-    return out.into_string()
+    return out
 }
 
 pub fn decode(s: string) -> Result[string, Error] {
-    let mut out = strbuf()
+    let mut out = ""
     let mut n: size = 0
     let mut digits = false
     for i in 0..s.len() {
@@ -33,5 +33,5 @@ pub fn decode(s: string) -> Result[string, Error] {
         digits = false
     }
     if digits { return Err(Bad{}) }
-    return Ok(out.into_string())
+    return Ok(out)
 }
