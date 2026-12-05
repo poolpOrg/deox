@@ -29,6 +29,7 @@ look:
 | --- | --- | --- |
 | Wycheproof, every case of the file | `TestWycheproof` (internal/cgen/crypto_test.go), and the same cases as tables in std (`scripts/crypto_vectors.py`) | ChaCha20-Poly1305, XChaCha20-Poly1305, AES-GCM, AES-CBC |
 | Wycheproof, every case of the file | `TestWycheproofPublicKey` (internal/cgen/pubkey_test.go), and tables (`scripts/pubkey_vectors.py`) | X25519, Ed25519; and RSA, ECDSA, ECDH through libcrypto, where the glue is what is tested |
+| Wycheproof, every case of the file, and every vector of the RFCs | the `vectors_test.dx` tables (`scripts/c448_vectors.py`) | X448 (RFC 7748), Ed448 and Ed448ph (RFC 8032) |
 | NIST CAVP response files, RFC appendices | the `vectors_test.dx` tables, from the `cryptography_vectors` module | AES, AES-GCM, SHA-3, HKDF, Ed25519, X25519 and others |
 | Comparison with OpenSSL, Python and libsodium | `TestCryptoInterop`, `TestHashesInterop`, `TestPasswordsInterop`, `TestPublicKeyInterop`, `TestPublicKeyOpenSSL` | every cipher, hash, MAC, KDF and password hash, on inputs of awkward sizes |
 | No branch on a secret in the machine code | `TestSecretNoBranch` (docs/secrets.md, step 2) | the masks and selections of `subtle`, under both backends, gcc and clang |

@@ -331,6 +331,10 @@ const (
 	CallConversion
 	CallDefault
 	CallIntOp // T.wrapping_add(a, b) and its kin: Conv names the operation
+	// CallCarry is T.add_carry(a, b, c) or T.sub_borrow(a, b, c), Conv
+	// naming which, on a u32 or u64 ConvType: the sum or difference and
+	// the carry out, a pair of T.
+	CallCarry
 	// CallEnumOp is an enum ordinal operation. Conv "ordinal" is the
 	// conversion ConvType(e) of an enum to an integer; "from_ordinal"
 	// and "count" are E.from_ordinal(n) and E.count() on the enum
