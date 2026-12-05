@@ -2800,6 +2800,13 @@ func (g *Gen) pushPadded(sb string, t types.Type, val, lit string, n int) {
 }
 
 func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
+	if g.derivesFormat(t) {
+		// A struct, an enum, a collection or bytes, through its derived
+		// helper (derivefmt.go), which reads a copy of the value.
+		v := g.tmp("fv")
+		g.w("{ %s %s = %s; %s(&%s, &%s); }", g.cType(t), v, val, g.fmtFn(t), sb, v)
+		return
+	}
 	switch u := t.(type) {
 	case *types.Basic:
 		switch {

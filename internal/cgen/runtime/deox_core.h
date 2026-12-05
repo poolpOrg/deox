@@ -1258,6 +1258,13 @@ void dx_sb_push_uint(dx_sb *sb, dx_uint v);
 void dx_sb_push_f64(dx_sb *sb, dx_f64 v);
 void dx_sb_push_bool(dx_sb *sb, dx_bool v);
 void dx_sb_push_rune(dx_sb *sb, dx_rune r);
+/* What a derived format writes of a field (SPEC §3): a string or a rune
+ * as its literal is written, in quotes with \", \\, \n, \r, \t and
+ * \xHH for the other control characters; bytes in lowercase hex. The
+ * session's display of a string (deox_repl.c) is the same. */
+void dx_sb_push_quoted(dx_sb *sb, dx_string s);
+void dx_sb_push_quoted_rune(dx_sb *sb, dx_rune r);
+void dx_sb_push_hex(dx_sb *sb, dx_string b);
 /* Formatted pushes for f-string specs: [0|-][width][.prec][d|x|X|o|b|f|e|g].
  * The spec is passed without its leading colon. */
 void dx_sb_push_fmt_int(dx_sb *sb, dx_int v, const char *spec, dx_size speclen);

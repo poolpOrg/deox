@@ -1625,11 +1625,21 @@ left, and the type is `x`, `X`, `o`, or `b` for integers in another base,
 `f`, `e`, or `g` for floats; `.prec` is digits for floats and a maximum
 length for strings. `{255:08x}` is `000000ff`, `{3.14159:.2f}` is `3.14`,
 `{"ab":-4}` is `ab  `. An interpolated value must be a number, a string,
-or satisfy `Formattable`; the compiler reports the type that does not.
+bytes, or satisfy `Formattable`, which a struct, an enum, a tuple, an
+array, a slice and a collection do when their parts do; the compiler
+reports the type that does not, and the part in the way.
 
 Without a spec: an integer is decimal; a `bool` is `true` or `false`; a
-`rune` is its character in UTF-8; a string is its bytes; a type with
-`format()` is what it returns. A float is the shortest decimal that
+`rune` is its character in UTF-8; a string is its bytes; `bytes` are
+lowercase hex; a type with `format()` is what it returns. A type without
+one derives its format from its parts (SPEC §3): `Point{x: 1, y: -2}`
+for a struct, its name without its type arguments and every field,
+private ones too; `Circle(1)` or `Dot` for an enum's variant, `Some(3)`
+and `None` for an `Option`; `(1, "a")` for a tuple; `[1, 2]` for a
+`List`, an array or a slice; `{1, 2}` for a `Set` and `{"a": 1}` for a
+`Map`, in the order they iterate. Inside one, a string or a rune is
+written as its literal is, quoted and escaped, `Person{name: "Ann",
+initial: 'A'}`, and a part with its own `format()` is that text. A float is the shortest decimal that
 reads back as the same value, as Go's `strconv` and Rust's `Display`
 print it, in plain notation when its exponent is between -4 and 20 and
 with `e` otherwise; `NaN`, `+Inf` and `-Inf` are spelled so. With

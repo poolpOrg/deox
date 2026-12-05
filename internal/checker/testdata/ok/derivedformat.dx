@@ -1,0 +1,55 @@
+// Formatting derived for a struct, an enum, a tuple and the collections
+// whose parts format (SPEC §3, #608 step 13): the type's name without
+// its type arguments, a string or a rune inside quoted as its literal
+// is, bytes in hex, and a declared format() still deciding. Run under
+// both backends (cgen's TestLLVMBackend); each check panics with what
+// it expected.
+import "strings"
+
+struct Point { x: int, y: int }
+struct Person { name: string, initial: rune, tags: List[string], ok: bool, score: f64 }
+enum Shape { Circle(int), Rect(int, int), Dot }
+struct Pair[T] { a: T, b: T }
+struct Wrap { p: Point, s: Shape, t: (int, string), o: Option[int], r: Result[int, string] }
+struct Money { cents: int }
+struct Till { cash: Money, raw: bytes }
+struct Empty { }
+enum Tree { Leaf(int), Node(List[Tree]) }
+
+// Money formats itself: the derived format of what holds it uses this.
+fn (m: Money) format() -> string { return f"${m.cents / 100}.{m.cents % 100}" }
+
+fn check(got: string, want: string) {
+    if got != want { panic(f"got {got}, want {want}") }
+}
+
+fn main() {
+    check(f"{Point{ x: 1, y: -2 }}", "Point{x: 1, y: -2}")
+    let mut tags = List[string]()
+    tags.push("a\"b")
+    tags.push("c\nd\\")
+    check(f"{Person{ name: "Ann", initial: '\'', tags: tags, ok: true, score: 1.5 }}", "Person{name: \"Ann\", initial: '\\'', tags: [\"a\\\"b\", \"c\\nd\\\\\"], ok: true, score: 1.5}")
+    check(f"{Shape.Circle(1)} {Shape.Rect(1, 2)} {Shape.Dot}", "Circle(1) Rect(1, 2) Dot")
+    check(f"{Pair[string]{ a: "x", b: "y" }}", "Pair{a: \"x\", b: \"y\"}")
+    let none: Option[int] = None
+    let err: Result[int, string] = Err("no")
+    check(f"{Wrap{ p: Point{ x: 0, y: 0 }, s: Shape.Dot, t: (7, "x"), o: Some(3), r: Ok(1) }}", "Wrap{p: Point{x: 0, y: 0}, s: Dot, t: (7, \"x\"), o: Some(3), r: Ok(1)}")
+    check(f"{none} {err}", "None Err(\"no\")")
+    let mut s = Set[string]()
+    s.insert("m")
+    let mut m = Map[string, int]()
+    m.insert("k", 9)
+    check(f"{s} {m} {(1, "a")}", "{\"m\"} {\"k\": 9} (1, \"a\")")
+    let arr: [3]u8 = [1, 2, 3]
+    check(f"{arr} {arr[..]}", "[1, 2, 3] [1, 2, 3]")
+    check(f"{Till{ cash: Money{ cents: 1234 }, raw: strings.to_bytes("\u{1}ab") }}", "Till{cash: $12.34, raw: 016162}")
+    check(f"{strings.to_bytes("hi")}", "6869")
+    check(f"{Empty{}}", "Empty{}")
+    let mut kids = List[Tree]()
+    kids.push(Tree.Leaf(1))
+    kids.push(Tree.Node(List[Tree]()))
+    check(f"{Tree.Node(kids)}", "Node([Leaf(1), Node([])])")
+    check(f"[{Point{ x: 1, y: 2 }:20}]", "[   Point{x: 1, y: 2}]")
+    check(f"{"bare"}", "bare")
+    print("derived format: ok")
+}
