@@ -2130,7 +2130,7 @@ func (l *llGen) sliceExpr(x *ast.IndexExpr, r *ast.RangeExpr) llVal {
 		l.emit("%s = load i64, ptr %s", length, l.gep(base, l.lenOff()+8))
 	case *types.Opaque:
 		if n, ok := xt.(*types.Named); ok && n.Obj.Name() == "List" {
-			if l.fn.placing > 0 && l.fn.reading == 0 && l.storagePath(x.X) && l.g.changeable(x.X) {
+			if l.fn.placing > 0 && l.fn.reading == 0 && l.storagePath(x.X) && l.g.changeable(x.X) && !l.g.hoistedKey(l.fn.uniq, x.X) {
 				// A view to write through: the buffer is made the
 				// list's own first.
 				l.listMut(xt, base)

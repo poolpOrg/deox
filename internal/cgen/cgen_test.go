@@ -1521,7 +1521,7 @@ func TestPrograms(t *testing.T) {
 		{
 			// #608 step 9a: lists and maps share their buffers by count.
 			file:    "cowlists.dx",
-			wantOut: "push a: 1 2 3\npush b: 1 2 3 4\nstore a: 1 2 3\nstore c: 10 7 3\npop a: 1 2 3\nsort a: 1 2 3\nsort e: 3 2 1\nslice a: 1 2 3\nslice f: 99 2 3\nmisc a: 1 2 3\nextend h: 1 2 3 1 2 3\nextend a: 1 2 3\ntable: 1 2 3\nt: 7 2 3\ntable2: 1 2 3\nx 2 changed 3\n2 1 6 2\na: x=1 y=2\nb: x=10 y=7 z=3\na2: x=1 y=2\na3: x=1 y=2\nd: w=7 x=42 y=2\na4: x=1 y=2\nbig 102\nsets 1 2\nnested 2 1\ncycles 10 11 21\ncycles 0\n",
+			wantOut: "push a: 1 2 3\npush b: 1 2 3 4\nstore a: 1 2 3\nstore c: 10 7 3\npop a: 1 2 3\nsort a: 1 2 3\nsort e: 3 2 1\nslice a: 1 2 3\nslice f: 99 2 3\nmisc a: 1 2 3\nextend h: 1 2 3 1 2 3\nextend a: 1 2 3\ntable: 1 2 3\nt: 7 2 3\ntable2: 1 2 3\nx 2 changed 3\n2 1 6 2\nloop xs: 10 11 12 10 11 12\nloop copy: 1 2 3\nloop copy: 10 2 3 10\nloop copy: 10 11 3 10 11\nkept: 0 6\nys: 0 0\nclosure saved: 1 8\nzs: 1 1\nfresh: 0 1 9\nfresh: 1 1 9\nbase: 1 1\ngrid0: 10 1\nbefore0: 1\nbumped: 6 7 5\nwcopy: 1 2\nm: a=1 k0=0 k1=1 k2=2\nm2: a=1\na: x=1 y=2\nb: x=10 y=7 z=3\na2: x=1 y=2\na3: x=1 y=2\nd: w=7 x=42 y=2\na4: x=1 y=2\nbig 102\nsets 1 2\nnested 2 1\ncycles 10 11 21\ncycles 0\n",
 		},
 		{
 			file:     "panics.dx",

@@ -1008,6 +1008,13 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	if (recv == "List" || recv == "Map") && pkg == "prelude" && sig.Recv != nil && sig.Recv.Mode == ast.Mut {
 		// A change: made on a buffer the list alone holds (listMut).
 		if m := g.listMut(sig.Recv.Type, "*self"); m != "" {
+			if g.uncheckedBuiltin(inst) {
+				// Without the test, for a list a loop made its own
+				// before it (hoist.go).
+				header := strings.Replace(g.signatureC(inst), inst.name+"(", inst.name+"_u(", 1)
+				fmt.Fprintf(&g.protos, "%s __attribute__((unused));\n", header)
+				fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", header, body)
+			}
 			body = m + "\n\t" + body
 			// The copy of a shared buffer is the cost of the copy that
 			// shared it, made by the caller: under the effects

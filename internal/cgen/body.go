@@ -77,6 +77,9 @@ type fnState struct {
 	// mutSlice is set while a slice is taken to be written through,
 	// &xs[a..b]: what it views is located as a place.
 	mutSlice int
+	// uniq counts the lists and maps, by hoistKey, whose buffer the
+	// loops being generated made their own before them (hoist.go).
+	uniq map[string]int
 
 	// The frame: owned locals, drop flags, defer flags, and any local a
 	// deferred statement mentions live in a struct whose address the
@@ -614,11 +617,11 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 	case *ast.IfStmt:
 		g.genIf(s, "")
 	case *ast.ForStmt:
-		g.genFor(s)
+		g.hoistC(s, func() { g.genFor(s) })
 	case *ast.WhileStmt:
-		g.genWhile(s)
+		g.hoistC(s, func() { g.genWhile(s) })
 	case *ast.LoopStmt:
-		g.genLoop(s)
+		g.hoistC(s, func() { g.genLoop(s) })
 	case *ast.Block:
 		g.w("{")
 		g.fn.indent++
@@ -1761,7 +1764,7 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		}
 		idx := g.indexValue(x.Index[0])
 		at := g.elementAt(g.typeOf(x.X), base, idx, g.indexProven(x))
-		if g.fn.reading == 0 && (g.isPlace(x.X) || g.throughHandle(x.X)) && g.changeable(x.X) {
+		if g.fn.reading == 0 && (g.isPlace(x.X) || g.throughHandle(x.X)) && g.changeable(x.X) && !g.hoistedKey(g.fn.uniq, x.X) {
 			// An element to change, or to lend to a change: the list's
 			// buffer is made its own first (listMut).
 			if m := g.listMut(g.typeOf(x.X), base); m != "" {
@@ -3342,7 +3345,7 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		bt = g.tmp("b")
 		g.w("%s *%s = &%s;", g.cType(xt), bt, g.genPlace(x.X))
 		bt = "(*" + bt + ")"
-		if m := g.listMut(xt, bt); m != "" {
+		if m := g.listMut(xt, bt); m != "" && !g.hoistedKey(g.fn.uniq, x.X) {
 			g.w("%s", m) // written through: a buffer of its own
 		}
 		g.fn.mutSlice++
@@ -3830,7 +3833,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		args[0] = rp
 	}
 	callee := inst.name
-	if g.noPanicDirect(inst) {
+	if ci.Kind == checker.CallMethod && ci.Derefs == 0 && xlField == nil && g.uncheckedBuiltin(inst) && g.hoistedKey(g.fn.uniq, stripAnd(ci.Recv)) {
+		callee += "_u" // a list made its own before the loop (hoist.go)
+	} else if g.noPanicDirect(inst) {
 		callee += "_np" // its bound is in this function's (nopanic.go)
 	} else if g.scrubBody(inst) {
 		callee += "_sb" // scrubbed where this function is entered (scrub.go)

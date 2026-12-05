@@ -14,6 +14,17 @@ struct Node {
 
 fn fill(s: mut []int) { s[0] = 99 }
 
+struct Keeper { kept: List[int] }
+
+fn apply(f: fn() -> List[int]) -> List[int] { return f() }
+
+fn keep(k: mut Keeper, xs: List[int]) { k.kept = xs.copy() }
+
+fn bump(xs: mut List[int], n: int) {
+    for i in 0..xs.len() { xs[i] += n }
+    xs.push(n)
+}
+
 fn show(name: string, xs: List[int]) {
     let mut out = f"{name}:"
     for x in xs { out = f"{out} {x}" }
@@ -133,8 +144,75 @@ fn cycles() {
     print(f"cycles {runtime.live_boxes()}")
 }
 
+// Loops test a list's count once, before them, when nothing in them
+// can share its buffer (#608 step 9b); these share it, and must not.
+fn loops() {
+    let mut xs = [int][1, 2, 3]
+    let mut copies = List[List[int]]()
+    let n = xs.len()
+    let mut v = 10
+    for i in 0..n {
+        copies.push(xs.copy())
+        xs[i] = v
+        xs.push(v)
+        v += 1
+    }
+    show("loop xs", xs)
+    for c in copies { show("loop copy", c) }
+
+    let mut k = Keeper{ kept: List[int]() }
+    let mut ys = [int][5, 6]
+    for i in 0..ys.len() {
+        keep(&k, ys)
+        ys[i] = 0
+    }
+    show("kept", k.kept)
+    show("ys", ys)
+
+    let mut zs = [int][7, 8]
+    let mut saved = List[int]()
+    for i in 0..zs.len() {
+        saved = apply(fn() -> List[int] { return zs.copy() })
+        zs[i] = 1
+    }
+    show("closure saved", saved)
+    show("zs", zs)
+
+    let base = [int][1, 1]
+    for i in 0..2 {
+        let mut fresh = base.copy()
+        fresh[0] = i
+        fresh.push(9)
+        show("fresh", fresh)
+    }
+    show("base", base)
+
+    let mut grid = [List[int]][[int][1], [int][2]]
+    let before = grid.copy()
+    for r in 0..grid.len() {
+        for c in 0..grid[r].len() { grid[r][c] *= 10 }
+        grid[r].push(1)
+    }
+    show("grid0", grid[0])
+    show("before0", before[0])
+
+    let mut ws = [int][1, 2]
+    let wcopy = ws.copy()
+    bump(&ws, 5)
+    show("bumped", ws)
+    show("wcopy", wcopy)
+
+    let mut m = Map[string, int]()
+    m.insert("a", 1)
+    let m2 = m.copy()
+    for i in 0..3 { m.insert(f"k{i}", i) }
+    showm("m", m)
+    showm("m2", m2)
+}
+
 fn main() {
     lists()
+    loops()
     maps()
     cycles()
 }
