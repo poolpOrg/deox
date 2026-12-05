@@ -1,0 +1,4 @@
+# esptool 5.7.0 elf2image --chip esp32c3, written by gen.sh: ELF, the image's SHA-256, its length.
+c3-c.elf 020f0e6caa8c70cde23b01695438e9df4be22434e6506ed930083188a91f099f 68848
+c3-llvm.elf 6303cb74e50e85df68c727bfc034ae97e9bf904a2c201fe93bfb781ea29116fa 68960
+synth.elf a6f4454d3653b0644ed9fa8746af455a754da88ef584693ede4e4f5b13dbd68c 131776

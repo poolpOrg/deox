@@ -61,6 +61,30 @@ __attribute__((noreturn, used)) void board_main(void) {
 	for (;;) __asm__ volatile("wfi");
 }
 
+/* The app descriptor, esp_app_desc_t, that the second-stage bootloader
+ * and esptool read at the start of the image's first flash segment: 256
+ * bytes, as esptool 5.7.0 reads them (cmds.py, _parse_app_info). The
+ * image writer puts the ELF's SHA-256 into app_elf_sha256. No time or
+ * date, so that the same program gives the same image. */
+struct esp_app_desc {
+	uint32_t magic_word, secure_version, reserv1[2];
+	char version[32], project_name[32], time[16], date[16], idf_ver[32];
+	unsigned char app_elf_sha256[32];
+	unsigned short min_efuse_blk_rev_full, max_efuse_blk_rev_full;
+	unsigned char mmu_page_size, reserv3[3];
+	uint32_t reserv2[18];
+};
+_Static_assert(sizeof(struct esp_app_desc) == 256, "esp_app_desc_t is 256 bytes");
+_Static_assert(__builtin_offsetof(struct esp_app_desc, app_elf_sha256) == 0x90, "the image writer patches the ELF's hash at 0x90");
+
+__attribute__((section(".flash.appdesc"), used)) const struct esp_app_desc esp_app_desc = {
+	.magic_word = 0xABCD5432u,
+	.version = "1",
+	.project_name = "deox",
+	.max_efuse_blk_rev_full = 0xFFFF,
+	.mmu_page_size = 16, /* log2 of the 64 KB block */
+};
+
 /* The entry the bootloader jumps to, in iram: the stack, then C. No gp:
  * the link does not relax against it. */
 __attribute__((section(".iram.entry"), naked, noreturn)) void _start(void) {

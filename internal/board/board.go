@@ -52,6 +52,12 @@ type Chip struct {
 //   - Flash is mapped through the cache at 0x4200_0000 to 0x427F_FFFF
 //     on the instruction bus and 0x3C00_0000 to 0x3C7F_FFFF on the data
 //     bus, read-only, 8 MB each, in 64 KB blocks (Table 3.3-2).
+//     irom and drom start 0x20 into their first block: an app image
+//     (internal/espimage) must put a flash segment's data at a file
+//     offset equal to its address modulo the 64 KB block, and its
+//     24-byte header and the first segment's 8-byte header put drom's
+//     data at 0x20, where the bootloader looks for the app descriptor
+//     (esptool 5.7.0, bin_image.py and cmds.py, elf2image).
 //   - UART Controller 0 is at 0x6000_0000 (Table 3.3-3). UART_FIFO_REG
 //     is at 0x0000 and UART_STATUS_REG at 0x001C (section 26.6);
 //     UART_TXFIFO_CNT is bits 25:16 of the latter (Register 26.19); the
@@ -62,8 +68,8 @@ var esp32c3 = Chip{
 	Regions: []Region{
 		{"iram", "rx", 0x4038_0000, 64 << 10},
 		{"dram", "rw", 0x3FC9_0000, 256 << 10},
-		{"irom", "rx", 0x4200_0000, 8 << 20},
-		{"drom", "r", 0x3C00_0000, 8 << 20},
+		{"irom", "rx", 0x4200_0020, 8<<20 - 0x20},
+		{"drom", "r", 0x3C00_0020, 8<<20 - 0x20},
 	},
 	Stack:        32 << 10,
 	UART:         0x6000_0000,
