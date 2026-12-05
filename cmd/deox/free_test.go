@@ -393,9 +393,10 @@ func TestRV32Atomics(t *testing.T) {
 // (docs/microcontrollers.md, step 4), on qemu's CPU of each, with the
 // runtime's own critical section: PRIMASK, which qemu's Linux emulation
 // lets a program set. The M0+'s object must hold no exclusive access,
-// and its CPU would trap one. The M4's and M33's need no bare-metal
-// libgcc; the M0+, with no divide instruction, calls libgcc's, and its
-// run waits for arm-none-eabi-gcc where it is missing.
+// and its CPU would trap one. Each links with arm-none-eabi-gcc's
+// libgcc when it is installed; without it the M0+, with no divide
+// instruction, skips its run, and the M4 and M33 skip theirs only if
+// their link keeps a call to it.
 func TestArmAtomics(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
@@ -447,15 +448,22 @@ func TestArmAtomics(t *testing.T) {
 						t.Errorf("the object for %s has an exclusive access: %s", core.name, m)
 					}
 				}
+				// The compiler's helpers are libgcc's, of the core's
+				// multilib, when arm-none-eabi-gcc is installed. The M0+,
+				// with no divide instruction, always calls them; the M4
+				// and M33 do where the link keeps a 64-bit division,
+				// which depends on the compiler.
 				link := []string{"-static", "--gc-sections", "-e", "_start", "-o", bin, host, obj}
-				if core.name == "cortexm0p" {
-					lib := freestandingLibgcc(tg)
-					if lib == "" {
-						t.Skip("no arm-none-eabi-gcc for the M0+'s libgcc, to link its run")
-					}
+				lib := freestandingLibgcc(tg)
+				if lib != "" {
 					link = append(link, lib)
+				} else if core.name == "cortexm0p" {
+					t.Skip("no arm-none-eabi-gcc for the M0+'s libgcc, to link its run")
 				}
 				if out, err := exec.Command("ld.lld", link...).CombinedOutput(); err != nil {
+					if lib == "" && strings.Contains(string(out), "undefined symbol: __") {
+						t.Skipf("no arm-none-eabi-gcc for the libgcc this link needs:\n%s", out)
+					}
 					t.Fatalf("linking: %v\n%s", err, out)
 				}
 				cmd := exec.Command(emu, "-cpu", core.cpu, bin)
