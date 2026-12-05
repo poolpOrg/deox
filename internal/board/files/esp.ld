@@ -18,6 +18,13 @@ SECTIONS
 		*(.text .text.*)
 	} > irom
 
+	/* The app descriptor first in drom, where the image's first flash
+	 * segment starts (internal/espimage). */
+	.flash.appdesc : ALIGN(16)
+	{
+		KEEP(*(.flash.appdesc))
+	} > drom
+
 	.rodata : ALIGN(16)
 	{
 		*(.rodata .rodata.* .srodata .srodata.*)
