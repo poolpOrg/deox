@@ -1435,9 +1435,9 @@ with its type, `[3]int{1, 2, 3}`, and `[4]u8{}` is zeroed.
 `Map[K, V].with_capacity(n)` and `string.with_capacity(n)` make room
 for n elements or bytes without growing.
 
-Implementation status: #608 step 8. The forms with their types,
-`[]{...}`, and `[]` where a `List` is wanted are in; `[1, 2, 3]` where
-nothing is wanted is still an array until step 8b.
+Implementation status: #608 step 8. Every form above is in; the
+constructor calls `List[T]()`, `Set[T]()` and `Map[K, V]()` still
+work until step 8c removes them.
 
 **A type of the program's own takes literals through one function on
 the type**, `fn T.from_literal(lit: K) -> Result[T, E]` (docs/literals.md).

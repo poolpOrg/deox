@@ -18,7 +18,7 @@ let bdf_newton_maxiter = 4
 let min_factor = 0.2
 let max_factor = 10.0
 
-let kappa = [0.0, -0.1850, -1.0 / 9.0, -0.0823, -0.0415, 0.0]
+let kappa: [6]f64 = [0.0, -0.1850, -1.0 / 9.0, -0.0823, -0.0415, 0.0]
 
 // gamma[k] = 1 + 1/2 + ... + 1/k, alpha[k] = (1 - kappa[k]) gamma[k],
 // error_const[k] = kappa[k] gamma[k] + 1 / (k + 1).
@@ -486,7 +486,7 @@ fn bdf_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut [
         let inf = math.inf()
         let error_m_norm = if order > 1 { row_norm(c, order, error_const_of(order - 1)) } else { inf }
         let error_p_norm = if order < max_order { row_norm(c, order + 2, error_const_of(order + 1)) } else { inf }
-        let norms = [error_m_norm, error_norm, error_p_norm]
+        let norms: [3]f64 = [error_m_norm, error_norm, error_p_norm]
         let mut best: size = 0
         let mut big = -1.0
         for m in 0..3 {
@@ -517,7 +517,7 @@ fn bdf_dense(c: mut Core) {
     let n = c.n
     let big_h = c.t - c.t_old
     let h = c.h_abs * c.dir
-    let mut poly = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let mut poly: [6]f64 = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     for i in 0..n {
         c.q0[i] = c.dd[i]
         for m in 0..max_order { c.q[i * max_order + m] = 0.0 }
