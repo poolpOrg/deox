@@ -3151,6 +3151,11 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		}
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
 	}
+	if g.info.IndexAdds[x] {
+		// An index the bounds check that follows refuses if this
+		// overflows (Info.IndexAdds): added as unsigned, which wraps.
+		return fmt.Sprintf("((%s)((uint64_t)(%s) + (uint64_t)(%s)))", g.cType(t), a, b)
+	}
 	expr := g.arith(x.Op, t, a, b)
 	if bt, ok := types.Underlying(t).(*types.Basic); ok && (bt.Kind == types.String || bt.Kind == types.Bytes) {
 		return g.ownedTemp(t, expr, consume)

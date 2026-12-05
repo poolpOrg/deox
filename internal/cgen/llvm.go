@@ -1734,6 +1734,16 @@ func (l *llGen) panic_(msg string) {
 }
 
 // check branches to a panic when cond holds.
+// lenRange is the !range of a length loaded for an index check: at
+// most 2^62 elements, as no address space has room for more
+// (DX_LEN_MAX in deox_core.h). An index past the check is below it, so
+// two such indices add without overflowing an int, which LLVM proves
+// by itself only of unsigned values. Metadata, not an llvm.assume,
+// which costs optimizations elsewhere in the function.
+func (l *llGen) lenRange() string {
+	return fmt.Sprintf(", !range !%d", l.metaNode(`!{i64 0, i64 4611686018427387905}`))
+}
+
 func (l *llGen) check(cond, msg string) {
 	bad, ok := l.label("bad"), l.label("ok")
 	l.emit("br i1 %s, label %%%s, label %%%s", cond, bad, ok)
@@ -2280,8 +2290,18 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 		l.emit("br i1 %s, label %%%s, label %%%s", last, done, step)
 		l.block(step)
 	}
+	// The step is taken only below hi, so it cannot overflow: nsw for a
+	// signed counter, nuw for an unsigned one or one from a constant lo
+	// of at least zero, which LLVM needs to see past a second test of
+	// the bound and to know the counter is never negative.
+	wrap := "nsw"
+	if b := basicOf(et); b != nil && !isSignedKind(b) {
+		wrap = "nuw"
+	} else if lo != "" && lo[0] >= '0' && lo[0] <= '9' {
+		wrap = "nuw nsw"
+	}
 	inc := l.tmp()
-	l.emit("%s = add %s %s, 1", inc, ty, again)
+	l.emit("%s = add %s %s %s, 1", inc, wrap, ty, again)
 	l.emit("store %s %s, ptr %s", ty, inc, iv)
 	l.backEdge(s, head)
 	l.block(done)
@@ -2865,7 +2885,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 		items = l.tmp()
 		l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 		lenV = l.tmp()
-		l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"))
+		l.emit("%s = load i64, ptr %s%s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"), l.lenRange())
 		elem = l.g.subst(u.Elem)
 	case *types.Basic:
 		if u.Kind == types.String || u.Kind == types.Bytes {
@@ -2874,7 +2894,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			off := l.tmp()
 			l.emit("%s = load i64, ptr %s", off, l.gep(base, l.lenOff()))
 			lenV = l.tmp()
-			l.emit("%s = load i64, ptr %s", lenV, l.gep(base, l.lenOff()+8))
+			l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()+8), l.lenRange())
 			data := l.tmp()
 			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %d", data, buf, l.strDataOff())
 			items = l.tmp()
@@ -2890,7 +2910,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 			lenV = l.tmp()
-			l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"))
+			l.emit("%s = load i64, ptr %s%s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"), l.lenRange())
 			elem = l.g.subst(n.Args[0])
 		}
 		_ = u
@@ -3539,6 +3559,13 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		cmp := map[token.Kind]string{token.LSS: "slt", token.LEQ: "sle", token.GTR: "sgt", token.GEQ: "sge"}[x.Op]
 		l.emit("%s = icmp %s i64 %s, 0", c, cmp, r)
 		return llVal{t: types.Typ[types.Bool], v: c}
+	}
+	if l.g.info.IndexAdds[x] {
+		// An index the bounds check that follows refuses if this
+		// overflows (Info.IndexAdds): a plain add, which wraps.
+		r := l.tmp()
+		l.emit("%s = add %s %s, %s", r, l.scalar(opT), a.v, b.v)
+		return llVal{t: opT, v: r}
 	}
 	return l.binary(x.Op, a, b, opT, x.At)
 }

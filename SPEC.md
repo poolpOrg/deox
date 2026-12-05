@@ -250,7 +250,11 @@ fail, which changes nothing a program can observe. The proofs are:
   a remainder, a right shift or a `&` of one, a conversion of one, or
   `v -= k` as the first change of `v` under an `if` or a `while` that
   says `v >= k`, and nothing takes `&v` or changes `v` in a closure.
-  `xs[xs.len() - 1]` keeps its check, as `xs` may be empty.
+  `xs[xs.len() - 1]` keeps its check, as `xs` may be empty. An index
+  `a + b` that keeps its check, with `a` or `b` at least zero in that
+  sense, can overflow only past `int.max`, to below zero, which the
+  check refuses: its trap says the index is out of range, and the sum
+  has no check of its own.
 - **A load or a store of `N` lanes** (`Simd[T, N].load(xs, v)`,
   `x.store(&xs, v)`, below) is the `N` indices `v` to `v + N - 1` at
   once, under the same facts: proven by `v + k < xs.len()` with `k` of
