@@ -2196,12 +2196,12 @@ fn finish(last: mut [128]u64, n: size) -> string {
     }
     let mut tag = List[u8]()
     long_hash(bytes, n, &tag)
-    let mut out = strbuf()
+    let mut out = ""
     for k in 0..n { out.push_byte(tag[k]) }
     subtle.wipe(&bytes)
     subtle.wipe(&last)
     subtle.wipe_list(&tag)
-    return out.into_string()
+    return out
 }
 
 // The lanes in turn, in one buffer.

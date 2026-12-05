@@ -134,7 +134,7 @@ fn finish(m: mut poly1305.Mac, aad_len: size, n: size) -> string {
 // cache: each call of the MAC's vector kernel takes its powers of r into
 // lanes and sums its lanes at the end, which a call a group made a fifth
 // of sealing's time.
-fn crypt(st: [16]Secret[u32], data: string, out: mut strbuf, m: mut poly1305.Mac, auth: bool) {
+fn crypt(st: [16]Secret[u32], data: string, out: mut string, m: mut poly1305.Mac, auth: bool) {
     let n = data.len()
     let mut blk = [1024]u8{}
     let mut at: size = 0
@@ -165,11 +165,11 @@ fn seal_with(st: [16]Secret[u32], plaintext: string, aad: string) -> Result[stri
     let n = plaintext.len()
     if n as u64 > max_plaintext { return Err(aead.Error.TooLong) }
     let mut m = mac_of(st, aad)
-    let mut out = strbuf()
+    let mut out = ""
     out.reserve(n + overhead)
     crypt(st, plaintext, &out, &m, true)
     out.push(finish(&m, aad.len(), n))
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 fn open_with(st: [16]Secret[u32], sealed: string, aad: string) -> Result[string, aead.Error] {
@@ -181,10 +181,10 @@ fn open_with(st: [16]Secret[u32], sealed: string, aad: string) -> Result[string,
     let mut m = mac_of(st, aad)
     m.update(sealed[..n])
     if !hmac.equal(finish(&m, aad.len(), n), sealed[n..]) { return Err(aead.Error.Authentication) }
-    let mut out = strbuf()
+    let mut out = ""
     out.reserve(n)
     crypt(st, sealed[..n], &out, &m, false)
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// Encrypts plaintext under a 32-byte key and a 12-byte nonce and

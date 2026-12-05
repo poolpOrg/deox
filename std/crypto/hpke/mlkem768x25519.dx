@@ -28,16 +28,16 @@ fn secret_of(s: string, at: size) -> [32]Secret[u8] {
 }
 
 fn public_text(b: [32]u8) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..32 as size { sb.push_byte(b[i]) }
-    return sb.into_string()
+    return sb
 }
 
 // The shared secret of X25519 leaves as the KEM's does: as bytes.
 fn secret_text(b: [32]Secret[u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..32 as size { sb.push_byte(declassify(b[i])) }
-    return sb.into_string()
+    return sb
 }
 
 // expandDecapsKeyG: the seed through SHAKE256 to 96 bytes, ML-KEM-768's

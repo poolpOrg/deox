@@ -364,7 +364,7 @@ fn parse(buf: string, bit0: size, tt: mut List[u32], most: size) -> (int, size, 
 // the result to out, stopping once out holds `limit` bytes or more.
 // It returns the position, the bytes left, the last byte and how many
 // times it has come in a row, and the CRC.
-fn unwind(out: mut strbuf, tt: List[u32], pos0: size, left0: size, last0: size, same0: size, crc0: u32, limit: size) -> (size, size, size, size, u32) {
+fn unwind(out: mut string, tt: List[u32], pos0: size, left0: size, last0: size, same0: size, crc0: u32, limit: size) -> (size, size, size, size, u32) {
     let mut pos = pos0
     let mut left = left0
     let mut last = last0
@@ -490,7 +490,7 @@ pub fn (r: mut Reader[R]) read_some(max: size) -> Result[string, Error] {
         let have = r.buf.len() - r.bit / 8
         let here = r.taken + r.bit / 8
         if r.state == at_bytes {
-            let mut out = strbuf()
+            let mut out = ""
             let (pos, left, last, same, crc) = unwind(&out, r.tt, r.pos, r.left, r.last, r.same, r.crc, if max < 65536 { max } else { 65536 })
             r.pos = pos
             r.left = left
@@ -502,7 +502,7 @@ pub fn (r: mut Reader[R]) read_some(max: size) -> Result[string, Error] {
                 r.stream_crc = (r.stream_crc << 1 | r.stream_crc >> 31) ^ r.block_crc
                 r.state = at_block
             }
-            r.ready = out.into_string()
+            r.ready = out
             continue
         }
         if r.state == at_end { return Ok("") }

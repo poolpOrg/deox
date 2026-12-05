@@ -57,12 +57,12 @@ fn pki() -> Option[string] {
         "basicConstraints = CA:FALSE",
         "subjectAltName = DNS:other.example",
     ]
-    let mut cnf = strbuf()
+    let mut cnf = ""
     for line in lines {
         cnf.push(line)
         cnf.push("\n")
     }
-    os.write_file(dir + "/cnf", cnf.into_string()) or panic("writing the openssl configuration")
+    os.write_file(dir + "/cnf", cnf) or panic("writing the openssl configuration")
     let key = "-newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -config cnf"
     openssl(dir, f"req -x509 {key} -keyout ca.key -out ca.pem -days 2 -subj /O=DeoxTest/CN=TestCA -extensions ca_ext")
     openssl(dir, f"req -new {key} -keyout server.key -out server.csr -subj /O=DeoxTest/CN=localhost")

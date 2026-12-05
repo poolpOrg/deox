@@ -30,7 +30,7 @@ fn kind(e: Error) -> string {
 // The records as text: each in brackets, fields joined by |, with \r
 // and \n shown.
 fn show(recs: []List[string]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for rec in recs {
         sb.push("[")
         for i in 0..rec.len() {
@@ -39,7 +39,7 @@ fn show(recs: []List[string]) -> string {
         }
         sb.push("]")
     }
-    return sb.into_string()
+    return sb
 }
 
 struct Opts {
@@ -232,14 +232,14 @@ fn any_count() -> Opts {
 }
 
 fn written(recs: []List[string], d: u8, crlf: bool) -> string {
-    let mut w = writer(StringSink{ sb: strbuf() })
+    let mut w = writer(StringSink{ sb: "" })
     w.delimiter = d
     w.crlf = crlf
     match w.write_all(recs) {
         Ok(_)  => { }
         Err(e) => return kind(e)
     }
-    return w.into_sink().sb.into_string()
+    return w.into_sink().sb
 }
 
 // Records from a spec: records split by /, fields by |.

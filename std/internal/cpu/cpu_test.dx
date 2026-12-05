@@ -2,7 +2,7 @@ import "os"
 
 // The features this process has, by name, in the order of the package.
 fn have() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let all = [
         ("aes", aes()),
         ("clmul", clmul()),
@@ -17,7 +17,7 @@ fn have() -> string {
             sb.push(name)
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 // internal/testrun's TestCpuWord sets DEOX_CPU_WANT to what the host

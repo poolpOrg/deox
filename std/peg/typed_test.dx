@@ -78,10 +78,10 @@ const _ = check_choice[Atom](lang_at_build, "Atom")
 
 // The AST written back, with every node shown.
 fn show_expr(e: Arith) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(show_atom(e.first))
     for t in e.rest { sb.push(f" {t.op} {show_atom(t.atom)}") }
-    return sb.into_string()
+    return sb
 }
 
 fn show_atom(a: Atom) -> string {
@@ -90,20 +90,20 @@ fn show_atom(a: Atom) -> string {
         Neg(digits)  => f"neg({digits})"
         Var(name)    => f"var({name})"
         Group(items) => {
-            let mut sb = strbuf()
+            let mut sb = ""
             sb.push("(")
             for (i, e) in enumerate(items.copy().into_iter()) {
                 if i > 0 { sb.push(", ") }
                 sb.push(show_expr(e))
             }
             sb.push(")")
-            sb.into_string()
+            sb
         }
     }
 }
 
 fn show(p: Program) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(f"uses {p.uses.len()}:")
     for u in p.uses { sb.push(f" {u}") }
     sb.push("\n")
@@ -123,7 +123,7 @@ fn show(p: Program) -> string {
         }
         sb.push("\n")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn decoded(input: string) -> string {

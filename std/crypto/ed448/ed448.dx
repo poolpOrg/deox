@@ -89,9 +89,9 @@ fn wide(s: string) -> [114]Secret[u8] {
 }
 
 fn public57(b: [57]u8) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..57 as size { sb.push_byte(b[i]) }
-    return sb.into_string()
+    return sb
 }
 
 // The secret scalar, the prefix of the nonces and the public key of a
@@ -111,12 +111,12 @@ fn expand(seed: string) -> Result[(curve448.Scalar, string, string), Error] {
 
 // dom4(f, c) of RFC 8032, 5.2.
 fn dom4(phflag: u8, context: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("SigEd448")
     sb.push_byte(phflag)
     sb.push_byte(context.len() as u8)
     sb.push(context)
-    return sb.into_string()
+    return sb
 }
 
 /// The public key of a 57-byte seed. Constant time.
@@ -134,10 +134,10 @@ fn sign_variant(seed: string, phflag: u8, context: string, m: string) -> Result[
     let big_r = public57(curve448.base_mul(r).encode())
     let k = curve448.scalar_reduce(wide(sha3.shake256(d + big_r + public + m, 114)))
     let s = curve448.scalar_mul_add(k, a, r).bytes()
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(big_r)
     for i in 0..57 as size { sb.push_byte(declassify(s[i])) }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 // Verifying, RFC 8032, 5.2.7, with the strict options of the package

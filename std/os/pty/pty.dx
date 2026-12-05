@@ -125,13 +125,13 @@ pub fn (s: Session) read(max: size) -> Result[string, io.Error] {
 
 /// Everything the child writes until it is gone.
 pub fn (s: Session) read_all() -> Result[string, io.Error] {
-    let mut out = strbuf()
+    let mut out = ""
     loop {
         let chunk = s.master.read(4096)?
         if chunk.len() == 0 { break }
         out.push(chunk)
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// Writes data as if typed to the child.

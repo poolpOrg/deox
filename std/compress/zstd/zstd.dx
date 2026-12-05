@@ -410,7 +410,7 @@ fn read_huf(t: mut Tables, data: string, at: size, end: size) -> Option[size] {
 // huf_stream decodes count symbols from the Huffman stream at
 // s[lo..hi), which is read from its end, onto out. False when the
 // stream does not hold exactly that.
-fn huf_stream(out: mut strbuf, tab: List[u16], mb: u64, s: string, lo: size, hi: size, count: size) -> bool {
+fn huf_stream(out: mut string, tab: List[u16], mb: u64, s: string, lo: size, hi: size, count: size) -> bool {
     if hi <= lo || s[hi - 1] == 0 { return false }
     let p = hi - 1
     let acc = s[p] as u64
@@ -420,7 +420,7 @@ fn huf_stream(out: mut strbuf, tab: List[u16], mb: u64, s: string, lo: size, hi:
 // huf_rest goes on with a stream of huf_stream from where it is: p the
 // lowest byte loaded, acc and have its bit buffer, left the symbols to
 // go. Four streams decoded together hand each its end through this.
-fn huf_rest(out: mut strbuf, tab: List[u16], mb: u64, s: string, lo: size, p0: size, acc0: u64, have0: u64, left0: size) -> bool {
+fn huf_rest(out: mut string, tab: List[u16], mb: u64, s: string, lo: size, p0: size, acc0: u64, have0: u64, left0: size) -> bool {
     let mut p = p0
     let mut acc = acc0
     let mut have = have0
@@ -476,7 +476,7 @@ fn huf_rest(out: mut strbuf, tab: List[u16], mb: u64, s: string, lo: size, p0: s
 // other, so the processor runs them side by side where one stream at a
 // time waits on every load. The second to fourth are gathered beside
 // out and appended after the first; huf_rest takes each to its end.
-fn huf4(out: mut strbuf, tab: List[u16], mb: u64, s: string, b0: size, b1: size, b2: size, b3: size, b4: size, each: size, last: size) -> bool {
+fn huf4(out: mut string, tab: List[u16], mb: u64, s: string, b0: size, b1: size, b2: size, b3: size, b4: size, each: size, last: size) -> bool {
     if b1 <= b0 || s[b1 - 1] == 0 || b2 <= b1 || s[b2 - 1] == 0 || b3 <= b2 || s[b3 - 1] == 0 || b4 <= b3 || s[b4 - 1] == 0 { return false }
     let mask = (1 as u64 << mb) - 1
     let mut p1 = b1 - 1
@@ -493,9 +493,9 @@ fn huf4(out: mut strbuf, tab: List[u16], mb: u64, s: string, b0: size, b1: size,
     let mut h4 = highbit(a4)
     let mut left = each
     let mut left4 = last
-    let mut o2 = strbuf.with_capacity(each)
-    let mut o3 = strbuf.with_capacity(each)
-    let mut o4 = strbuf.with_capacity(last)
+    let mut o2 = string.with_capacity(each)
+    let mut o3 = string.with_capacity(each)
+    let mut o4 = string.with_capacity(last)
     let mut c1: [256]u8 = [256]u8{}
     let mut c2: [256]u8 = [256]u8{}
     let mut c3: [256]u8 = [256]u8{}
@@ -631,10 +631,10 @@ fn literals(t: mut Tables, blk: string, end: size, at: size) -> Result[(string, 
     } else if t.huf_bits == 0 {
         return corrupt(at, "literals reuse a Huffman table that was never sent")
     }
-    let mut out = strbuf()
+    let mut out = ""
     if format == 0 {
         if !huf_stream(&out, t.huf, t.huf_bits, blk, from, stop, regen) { return corrupt(at, "a bad Huffman stream") }
-        return Ok((out.into_string(), stop))
+        return Ok((out, stop))
     }
     // Four streams: the lengths of the first three, then the streams.
     if stop - from < 10 { return corrupt(at, "four Huffman streams in too few bytes") }
@@ -649,7 +649,7 @@ fn literals(t: mut Tables, blk: string, end: size, at: size) -> Result[(string, 
     if !huf4(&out, t.huf, t.huf_bits, blk, from, from + n1, from + n1 + n2, from + n1 + n2 + n3, stop, each, regen - 3 * each) {
         return corrupt(at, "a bad Huffman stream")
     }
-    return Ok((out.into_string(), stop))
+    return Ok((out, stop))
 }
 
 // set_table reads the table of one kind of code, in the mode the
@@ -697,7 +697,7 @@ fn set_table(t: mut Tables, kind: int, mode: size, blk: string, from: size, end:
     return Ok(used)
 }
 
-// Decoded bytes go onto one strbuf, the window: a match is a copy
+// Decoded bytes go onto one string, the window: a match is a copy
 // within it (copy_within), which repeats what it writes when it
 // overlaps. decompress decodes into the buffer that becomes its
 // result; a Reader keeps the window a frame may reach and moves it
@@ -730,7 +730,7 @@ fn run_message(code: int) -> string {
 // literals lits, onto out. floor is the offset in out of the oldest
 // byte a match may reach. It returns one of the codes above and the
 // three repeat offsets.
-fn run(out: mut strbuf, floor: size, blk: string, lo: size, lits: string, ll: List[u64], of: List[u64], ml: List[u64], ll_log: u64, of_log: u64, ml_log: u64, nseq: size, r1: size, r2: size, r3: size) -> (int, size, size, size) {
+fn run(out: mut string, floor: size, blk: string, lo: size, lits: string, ll: List[u64], of: List[u64], ml: List[u64], ll_log: u64, of_log: u64, ml_log: u64, nseq: size, r1: size, r2: size, r3: size) -> (int, size, size, size) {
     // The bit stream is read from its end. acc holds the bits loaded
     // so far, of which the lowest `have` are still unread; the next
     // to read are the highest of those.
@@ -891,7 +891,7 @@ fn run(out: mut strbuf, floor: size, blk: string, lo: size, lits: string, ll: Li
 
 // block decodes one compressed block onto out, where matches reach
 // back to the offset floor at the oldest.
-fn block(t: mut Tables, out: mut strbuf, floor: size, blk: string, at: size) -> Result[(), Error] {
+fn block(t: mut Tables, out: mut string, floor: size, blk: string, at: size) -> Result[(), Error] {
     let end = blk.len()
     let (lits, lit_end) = literals(&t, blk, end, at)?
     let mut q = lit_end
@@ -1077,7 +1077,7 @@ pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
 /// dictionary is given, whose frames are decoded behind a copy of it
 /// and then moved.
 pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Result[string, Error] {
-    let mut out = strbuf()
+    let mut out = ""
     let mut sums = List[Span]()
     let mut at: size = 0
     let n = data.len()
@@ -1108,7 +1108,7 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
         // goes, and reaches back to its own first byte at the oldest.
         // With one it is decoded apart, behind the dictionary's
         // content, where matches find it.
-        let mut apart = strbuf()
+        let mut apart = ""
         if prefix > 0 { apart.push(d.content) }
         let floor = if prefix > 0 { 0 } else { total }
         let biggest = if f.window < block_max { f.window } else { block_max }
@@ -1144,7 +1144,7 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
         }
         if f.has_size && so_far != f.content { return corrupt(at, f"the frame holds {so_far} bytes and announces {f.content}") }
         if prefix > 0 {
-            let all = apart.into_string()
+            let all = apart
             out.push(all[prefix..])
         }
         if f.checksum {
@@ -1154,7 +1154,7 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
         }
     }
     // The checksums are taken over the string, which costs no copy.
-    let all = out.into_string()
+    let all = out
     for f in sums {
         if u32.truncate(xxhash.sum64(all[f.from..f.to], 0)) != f.sum { return Err(Checksum) }
     }
@@ -1200,7 +1200,7 @@ pub struct Reader[R: io.Reader] {
     window_max: size
     /// The decoded bytes matches may still reach, and `base`, how
     /// many bytes of output came before them and have been let go.
-    win: strbuf
+    win: string
     base: size
     /// The position of the first byte a match may reach, and of the
     /// first byte not yet moved to ready.
@@ -1223,7 +1223,7 @@ pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
 
 /// reader with a window limit and a dictionary (no_dict() for none).
 pub fn reader_with[R: io.Reader](r: own R, window_max: size, d: Dict) -> Reader[R] {
-    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: Frame{ len: 0, window: 0, has_size: false, content: 0, checksum: false, dict_id: 0 }, t: tables(), d: d.copy(), window_max: window_max, win: strbuf(), base: 0, floor: 0, given: 0, produced: 0, sum: xxhash.new64(0), ready: List[string](), ready_at: 0, frames: 0, why: "" }
+    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: Frame{ len: 0, window: 0, has_size: false, content: 0, checksum: false, dict_id: 0 }, t: tables(), d: d.copy(), window_max: window_max, win: "", base: 0, floor: 0, given: 0, produced: 0, sum: xxhash.new64(0), ready: List[string](), ready_at: 0, frames: 0, why: "" }
 }
 
 // more reads from the source behind what is unread; false at its end.
@@ -1253,7 +1253,7 @@ fn (r: Reader[R]) total() -> size {
 fn (r: mut Reader[R]) collect() {
     let total = r.total()
     if r.given < total {
-        let piece = r.win.substring(r.given - r.base, r.win.len())
+        let piece = r.win[r.given - r.base..r.win.len()].copy()
         r.given = total
         if r.frame.checksum { r.sum.update(piece) }
         r.ready.push(piece)

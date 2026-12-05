@@ -47,7 +47,7 @@ pub fn (l: Level) name() -> string {
 /// One line: the time in RFC 3339 when stamped, the level, the prefix
 /// and the message.
 pub fn format(level: Level, prefix: string, msg: string, stamped: bool) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     if stamped {
         sb.push(time.now_utc().format())
         sb.push(" ")
@@ -60,7 +60,7 @@ pub fn format(level: Level, prefix: string, msg: string, stamped: bool) -> strin
     }
     sb.push(msg)
     sb.push("\n")
-    return sb.into_string()
+    return sb
 }
 
 /// A logger over a Writer: lines below its level are dropped.

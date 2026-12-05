@@ -29,13 +29,13 @@ fn variants() -> [2]Variant {
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.dx runs.
 fn input(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x: u32 = 0x20261119
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
     }
-    return sb.into_string()
+    return sb
 }
 
 let big_size: size = 3 * 1024 * 1024 + 17

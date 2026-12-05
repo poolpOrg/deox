@@ -662,10 +662,10 @@ fn decode(b: string, at: size, d: size) -> [256]u32 {
 // Secret bytes as a string, where they leave the package: the
 // signature, the seed, a key's bytes.
 fn reveal(b: []Secret[u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.reserve(b.len())
     for i in 0..b.len() { sb.push_byte(declassify(b[i])) }
-    return sb.into_string()
+    return sb
 }
 
 fn secret_bytes(s: string, at: size, n: size) -> List[Secret[u8]] {
@@ -810,7 +810,7 @@ fn make_key[K: size, L: size](rho: [32]u8, key: []Secret[u8], s1: [L]Poly, s2: [
     let mut s1m = [L]Poly{}
     for j in 0..L { s1m[j] = ntt_montgomery(s1[j]) }
     let mut t0 = [K]Poly{}
-    let mut pk = strbuf()
+    let mut pk = ""
     pk.push_bytes(rho[..])
     let mut acc: u32 = 0
     let mut held: size = 0
@@ -828,7 +828,7 @@ fn make_key[K: size, L: size](rho: [32]u8, key: []Secret[u8], s1: [L]Poly, s2: [
             }
         }
     }
-    let pkb = pk.into_string()
+    let pkb = pk
     let tr = shake256_64(pkb)
     let mut enc = List[Secret[u8]]()
     for i in 0..32 as size { enc.push(rho[i]) }
@@ -951,12 +951,12 @@ fn (sk: Sk[K, L]) public_key() -> Pk[K, L] {
 // length, and the message.
 fn formatted(msg: string, ctx: string) -> Result[string, Error] {
     if ctx.len() > 255 { return Err(ContextLength(got: ctx.len())) }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(0)
     sb.push_byte(u8.truncate(ctx.len()))
     sb.push(ctx)
     sb.push(msg)
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 // μ = H(tr || M', 64).
@@ -979,7 +979,7 @@ fn accepted(m: Secret[u32]) -> bool {
 
 // The hint, made public with the signature it is part of, packed as
 // HintBitPack (Algorithm 20) appended to sb.
-fn pack_hint(h: []Secret[u32], k: size, omega: size, sb: mut strbuf) {
+fn pack_hint(h: []Secret[u32], k: size, omega: size, sb: mut string) {
     let mut pos = List[u8]()
     let mut ends = List[u8]()
     for i in 0..k {
@@ -1012,11 +1012,11 @@ fn (sk: Sk[K, L]) sign_mu(mu: [64]u8, rnd: [32]Secret[u8]) -> string {
             let mut sig = List[Secret[u8]]()
             for i in 0..ct_size(K) { sig.push(cand.ct[i]) }
             for j in 0..L { encode(centred(cand.z[j], gamma1(K)), z_bits(K), &sig) }
-            let mut sb = strbuf()
+            let mut sb = ""
             sb.reserve(sig_size(K, L))
             sb.push(reveal(sig[..]))
             pack_hint(cand.h[0..256 * K], K, omega(K), &sb)
-            return sb.into_string()
+            return sb
         }
     }
 }

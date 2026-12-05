@@ -231,7 +231,7 @@ fn draw_float(r: mut Xor) -> f64 {
 }
 
 fn draw_text(r: mut Xor) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     if r.next() & 1 == 1 { sb.push("-") }
     let mut whole = r.next() % 6
     let frac = r.next() % 6
@@ -242,7 +242,7 @@ fn draw_text(r: mut Xor) -> string {
         for _ in 0..frac { sb.push(f"{r.next() % 10}") }
     }
     if r.next() % 3 == 0 { sb.push(f"e{(r.next() % 41) as int - 20}") }
-    return sb.into_string()
+    return sb
 }
 
 fn float_text(a: Rational) -> string {
@@ -256,7 +256,7 @@ fn float_text(a: Rational) -> string {
 
 // The text of every result for one case, as the script writes it.
 fn case_text(a: Rational, c: Rational, x: f64, t: string, k: u64) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(f"{a + c} {a - c} {a * c}")
     if c.is_zero() {
         sb.push(" div0")
@@ -272,7 +272,7 @@ fn case_text(a: Rational, c: Rational, x: f64, t: string, k: u64) -> string {
     // What needs no second opinion.
     assert(parse(f"{a}") == Ok(a.copy()) && a + c - c == a && a - a == zero(), "text reads back, and a + c - c is a")
     assert((a + c).hash() == (c + a).hash() && (a < c) == (a.compare(c) < 0), "hash and order")
-    return sb.into_string()
+    return sb
 }
 
 fn mix(x: u64, s: string) -> u64 {

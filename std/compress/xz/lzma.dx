@@ -110,7 +110,7 @@ fn lz_message(code: int) -> string {
 // it is long: the range coder's state lives in locals, and decoding a
 // bit is written out wherever one is decoded, since a call for each
 // bit would cost more than the bit.
-fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string], dropped: size, floor: size, dict: size, inp: string, ip0: size, last: bool, soft: size, hard: size) -> (strbuf, int, size, size) {
+fn run(p: mut List[u16], c: mut Coder, cur0: own string, chunks: mut List[string], dropped: size, floor: size, dict: size, inp: string, ip0: size, last: bool, soft: size, hard: size) -> (string, int, size, size) {
     let mut cur = cur0
     let mut cbase = (dropped + chunks.len()) << 14
     let n = inp.len()
@@ -226,8 +226,8 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
             cur.push_byte(u8.truncate(sym))
             made += 1
             if cur.len() == 16384 {
-                chunks.push(cur.into_string())
-                cur = strbuf()
+                chunks.push(cur)
+                cur = ""
                 cbase += 16384
             }
             state = if state < 4 { 0 } else if state < 10 { state - 3 } else { state - 6 }
@@ -304,8 +304,8 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
                     cur.push_byte(b)
                     made += 1
                     if cur.len() == 16384 {
-                        chunks.push(cur.into_string())
-                        cur = strbuf()
+                        chunks.push(cur)
+                        cur = ""
                         cbase += 16384
                     }
                     state = if state < 7 { 9 } else { 11 }
@@ -597,8 +597,8 @@ fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string
             src += k
             rest -= k
             if cur.len() == 16384 {
-                chunks.push(cur.into_string())
-                cur = strbuf()
+                chunks.push(cur)
+                cur = ""
                 cbase += 16384
             }
         }

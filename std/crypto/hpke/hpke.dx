@@ -312,16 +312,16 @@ let nn: size = 12
 
 // I2OSP(v, 2) and I2OSP(v, 1).
 fn two(v: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(u8.truncate(v >> 8))
     sb.push_byte(u8.truncate(v))
-    return sb.into_string()
+    return sb
 }
 
 fn one(v: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(v as u8)
-    return sb.into_string()
+    return sb
 }
 
 // --- Labeled HKDF (RFC 9180, 4) -------------------------------------
@@ -607,13 +607,13 @@ pub fn open(s: Suite, enc: string, sk_r: string, info: string, aad: string, seal
 
 // base_nonce XOR I2OSP(seq, Nn).
 fn (c: Context) nonce() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..nn {
         let shift = 8 * (nn - 1 - i)
         let b: u8 = if shift < 64 { u8.truncate(c.seq >> (shift as u64)) } else { 0 }
         sb.push_byte(c.base_nonce[i] ^ b)
     }
-    return sb.into_string()
+    return sb
 }
 
 fn (c: mut Context) next() -> Result[(), Error] {

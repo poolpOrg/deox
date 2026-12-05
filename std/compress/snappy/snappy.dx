@@ -76,7 +76,7 @@ pub fn decode_max(data: string, max: size) -> Result[string, Error] {
     let (want, start) = preamble(data)?
     if want > max as u64 { return Err(TooLarge(length: want, limit: max)) }
     let total = want as size
-    let mut out = strbuf.with_capacity(total)
+    let mut out = string.with_capacity(total)
     let n = data.len()
     let mut p = start
     while p < n {
@@ -130,13 +130,13 @@ pub fn decode_max(data: string, max: size) -> Result[string, Error] {
         }
     }
     if out.len() != total { return corrupt(n, f"the block holds {out.len()} bytes where it states {total}") }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 // The block size of the reference: matches stay within one.
 let block_size: size = 65536
 
-fn push_literal(out: mut strbuf, s: string) {
+fn push_literal(out: mut string, s: string) {
     let n = s.len() - 1
     if n < 60 {
         out.push_byte((n << 2) as u8)
@@ -153,7 +153,7 @@ fn push_literal(out: mut strbuf, s: string) {
 }
 
 // One copy of 4 to 64 bytes: a 1-byte offset where it fits.
-fn push_copy(out: mut strbuf, offset: size, len: size) {
+fn push_copy(out: mut string, offset: size, len: size) {
     if len < 12 && offset < 2048 {
         out.push_byte(u8.truncate(((offset >> 8) << 5) | ((len - 4) << 2) | 1))
         out.push_byte(u8.truncate(offset))
@@ -166,7 +166,7 @@ fn push_copy(out: mut strbuf, offset: size, len: size) {
 
 // A match of any length, as copies of at most 64 bytes, the last never
 // shorter than 4.
-fn push_match(out: mut strbuf, offset: size, len: size) {
+fn push_match(out: mut string, offset: size, len: size) {
     let mut rest = len
     while rest >= 68 {
         push_copy(&out, offset, 64)
@@ -180,7 +180,7 @@ fn push_match(out: mut strbuf, offset: size, len: size) {
 }
 
 // Compresses buf[from..to), one block, onto out.
-fn pack(out: mut strbuf, buf: string, from: size, to: size, table: mut List[u32]) {
+fn pack(out: mut string, buf: string, from: size, to: size, table: mut List[u32]) {
     for i in 0..table.len() { table[i] = 0 }
     let mut anchor = from
     // The reference starts no match within 15 bytes of the end.
@@ -220,7 +220,7 @@ fn pack(out: mut strbuf, buf: string, from: size, to: size, table: mut List[u32]
 /// data is shorter than 4 GiB.
 pub fn encode(data: string) -> string {
     if data.len() > 0xFFFFFFFF { panic("snappy: a block holds less than 4 GiB") }
-    let mut out = strbuf.with_capacity(32 + data.len() + data.len() / 6)
+    let mut out = string.with_capacity(32 + data.len() + data.len() / 6)
     let mut n = data.len()
     while n >= 128 {
         out.push_byte(u8.truncate(n | 128))
@@ -234,7 +234,7 @@ pub fn encode(data: string) -> string {
         pack(&out, data, from, to, &table)
         from = to
     }
-    return out.into_string()
+    return out
 }
 
 /// The most bytes encode makes of n: the reference's bound.

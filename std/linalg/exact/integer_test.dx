@@ -12,12 +12,12 @@ fn zm(rows: size, cols: size, es: []int) -> Matrix[bigint.Int] {
 }
 
 fn factors(a: Matrix[bigint.Int]) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     for d in snf(a) {
         if out.len() > 0 { out.push(" ") }
         out.push(f"{d}")
     }
-    return out.into_string()
+    return out
 }
 
 @test fn sympy_examples() {

@@ -427,13 +427,13 @@ pub fn (p: Pipeline) capture() -> Result[Output, io.Error] {
         Err(Io(_, err))      => return Err(err)
         Err(Exit(_, _, why)) => return Err(io.Error.data(why))
     }
-    let mut errs = strbuf()
+    let mut errs = ""
     for e in ran.stderrs { errs.push(e) }
     let status = match failed(ran.statuses) {
         Some(i) => ran.statuses[i]
         None    => 0
     }
-    return Ok(Output{ status: status, stdout: ran.stdout.copy(), stderr: errs.into_string() })
+    return Ok(Output{ status: status, stdout: ran.stdout.copy(), stderr: errs })
 }
 
 // What a pipeline left once every stage had ended.
