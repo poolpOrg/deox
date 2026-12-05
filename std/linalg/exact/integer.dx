@@ -1,0 +1,645 @@
+// Over the integers (docs/exactlinalg.md, step 3): the determinant of
+// a matrix of bigint.Int, by Bareiss's fraction-free elimination or,
+// past a size, modulo word-sized primes put together by the Chinese
+// remainder theorem; the Hermite and Smith normal forms, in SymPy's
+// conventions and with their transforms; and LLL's reduction of a
+// lattice basis, as SymPy's.
+//
+//   let h = exact.hnf(a)                         // SymPy's hermite_normal_form
+//   let (h, u) = exact.hnf_with_transform(a)     // a * u is [0 | h]
+//   let ds = exact.snf(a)                        // the invariant factors
+//   let (ds, s, t) = exact.snf_with_transforms(a)   // s * a * t is diagonal
+//   let b = exact.lll(basis, q(3, 4))            // None for dependent rows
+
+import "math/bigint"
+import "math/ntheory"
+import "math/rational"
+
+// ---------------------------------------------------------------------
+// The determinant
+
+// The number of rows from which det_int works modulo primes, by the
+// size of the largest entry: where the two were measured to cross on
+// random matrices of 4 to 256 bits (docs/exactlinalg.md, step 3).
+// Bareiss's entries grow with the rows, and the primes' work with the
+// entries' size.
+fn multimodular_from(bits: size) -> size {
+    if bits <= 8 { return 10 }
+    if bits <= 16 { return 16 }
+    if bits <= 32 { return 32 }
+    return 40
+}
+
+/// The determinant of a square matrix of integers: by Bareiss's
+/// fraction-free elimination, every division exact, for a small
+/// matrix; for a large one, from 10 rows of small entries to 40 of
+/// large ones, modulo primes below 2^62, as many as Hadamard's bound
+/// says, put together by ntheory.crt. The 0 x 0 determinant is one.
+pub fn det_int(a: Matrix[bigint.Int]) -> bigint.Int {
+    square(a, "det_int", "a determinant")
+    let mut bits: size = 0
+    for e in a.es {
+        let b = e.bit_len()
+        if b > bits { bits = b }
+    }
+    if a.nr >= multimodular_from(bits) { return det_multimodular(a) }
+    return det_bareiss(a)
+}
+
+/// The determinant by Bareiss's elimination alone, whatever the size.
+pub fn det_bareiss(a: Matrix[bigint.Int]) -> bigint.Int {
+    square(a, "det_bareiss", "a determinant")
+    let n = a.nr
+    if n == 0 { return bigint.one() }
+    let mut m = a.es.copy()
+    let mut sign = false
+    let mut prev = bigint.one()
+    for k in 0..n - 1 {
+        if m[k * n + k].is_zero() {
+            // A row below with an entry in this column, swapped up.
+            let mut p = k + 1
+            while p < n && m[p * n + k].is_zero() { p += 1 }
+            if p == n { return bigint.zero() }
+            for j in 0..n { m.swap(k * n + j, p * n + j) }
+            sign = !sign
+        }
+        for i in k + 1..n {
+            for j in k + 1..n {
+                let v = m[i * n + j].mul(m[k * n + k]).sub(m[i * n + k].mul(m[k * n + j]))
+                m[i * n + j] = v.div_trunc(prev)
+            }
+        }
+        prev = m[k * n + k].copy()
+    }
+    let d = m[n * n - 1].copy()
+    return if sign { d.neg() } else { d }
+}
+
+/// The determinant modulo primes alone, whatever the size: Hadamard's
+/// bound H, the product of the rows' lengths, says that |det| ≤ H, so
+/// primes whose product passes 2H fix it.
+pub fn det_multimodular(a: Matrix[bigint.Int]) -> bigint.Int {
+    square(a, "det_multimodular", "a determinant")
+    let n = a.nr
+    if n == 0 { return bigint.one() }
+    // H² is the product of the rows' squared lengths; the product M of
+    // the primes is enough when M² > 4·H².
+    let mut h2 = bigint.one()
+    for i in 0..n {
+        let mut s = bigint.zero()
+        for j in 0..n { s = s.add(a.es[i * n + j].mul(a.es[i * n + j])) }
+        if s.is_zero() { return bigint.zero() }
+        h2 = h2.mul(s)
+    }
+    let need = h2.shl(2)
+    let mut rs = List[bigint.Int]()
+    let mut ms = List[bigint.Int]()
+    let mut prod = bigint.one()
+    let mut p: u64 = (1 << 62) - 1
+    while prod.mul(prod).compare(need) <= 0 {
+        p = prime_below(p)
+        rs.push(bigint.from_u64(det_mod(a, p)))
+        let bp = bigint.from_u64(p)
+        ms.push(bp.copy())
+        prod = prod.mul(bp)
+    }
+    let (x, m) = ntheory.crt(rs[..], ms[..]) or panic("exact: distinct primes are coprime")
+    // The residue nearest zero.
+    return if x.shl(1).compare(m) > 0 { x.sub(m) } else { x }
+}
+
+// The largest prime below p.
+fn prime_below(p: u64) -> u64 {
+    let mut q = p - 1
+    while !ntheory.is_prime_u64(q) { q -= 1 }
+    return q
+}
+
+fn mulmod(a: u64, b: u64, p: u64) -> u64 {
+    return ((a as u128 * b as u128) % p as u128) as u64
+}
+
+fn powmod(a: u64, e: u64, p: u64) -> u64 {
+    let mut r: u64 = 1
+    let mut b = a
+    let mut k = e
+    while k > 0 {
+        if k & 1 == 1 { r = mulmod(r, b, p) }
+        b = mulmod(b, b, p)
+        k >>= 1
+    }
+    return r
+}
+
+// The determinant modulo the prime p, below 2^62, by elimination over
+// GF(p): the private word-sized routine that takes the modulus as an
+// argument, which Mod[M], whose modulus is in its type, cannot.
+fn det_mod(a: Matrix[bigint.Int], p: u64) -> u64 {
+    let n = a.nr
+    let bp = bigint.from_u64(p)
+    let mut m = List[u64].with_capacity(n * n)
+    for e in a.es { m.push(e.rem_euclid(bp).to_u64() or 0) }
+    let mut d: u64 = 1
+    for k in 0..n {
+        let mut piv = k
+        while piv < n && m[piv * n + k] == 0 { piv += 1 }
+        if piv == n { return 0 }
+        if piv != k {
+            for j in 0..n { m.swap(k * n + j, piv * n + j) }
+            d = p - d
+        }
+        let x = m[k * n + k]
+        d = mulmod(d, x, p)
+        let inv = powmod(x, p - 2, p)
+        for i in k + 1..n {
+            let f = mulmod(m[i * n + k], inv, p)
+            if f == 0 { continue }
+            for j in k..n {
+                let t = mulmod(f, m[k * n + j], p)
+                let v = m[i * n + j]
+                m[i * n + j] = if v >= t { v - t } else { v + p - t }
+            }
+        }
+    }
+    return d % p
+}
+
+// ---------------------------------------------------------------------
+// The Hermite normal form
+
+// The rows of a matrix, to work on in place.
+fn rows_of(a: Matrix[bigint.Int]) -> List[List[bigint.Int]] {
+    let mut out = List[List[bigint.Int]]()
+    for i in 0..a.nr {
+        let mut r = List[bigint.Int]()
+        for j in 0..a.nc { r.push(a.es[i * a.nc + j].copy()) }
+        out.push(r)
+    }
+    return out
+}
+
+fn matrix_of(rows: List[List[bigint.Int]], nc: size) -> Matrix[bigint.Int] {
+    let mut es = List[bigint.Int]()
+    for r in rows {
+        for e in r { es.push(e.copy()) }
+    }
+    return from_list(rows.len(), nc, es)
+}
+
+fn ident_rows(n: size) -> List[List[bigint.Int]] {
+    let mut out = List[List[bigint.Int]]()
+    for i in 0..n {
+        let mut r = List[bigint.Int]()
+        for j in 0..n { r.push(if i == j { bigint.one() } else { bigint.zero() }) }
+        out.push(r)
+    }
+    return out
+}
+
+// Columns i and j of m become a·(col i) + b·(col j) and c·(col i) +
+// d·(col j), as SymPy's add_columns: with i = j, the column is c·e.
+fn add_columns(m: mut List[List[bigint.Int]], i: size, j: size, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
+    for k in 0..m.len() {
+        let e = m[k][i].copy()
+        m[k][i] = a.mul(e).add(b.mul(m[k][j]))
+        m[k][j] = c.mul(e).add(d.mul(m[k][j]))
+    }
+}
+
+fn add_rows(m: mut List[List[bigint.Int]], i: size, j: size, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
+    for k in 0..m[0].len() {
+        let e = m[i][k].copy()
+        m[i][k] = a.mul(e).add(b.mul(m[j][k]))
+        m[j][k] = c.mul(e).add(d.mul(m[j][k]))
+    }
+}
+
+// x, y and g = gcd(a, b) with x·a + y·b = g, as SymPy's _gcdex: where
+// a divides b, y is 0 and x is the sign of a.
+fn gcdex(a: bigint.Int, b: bigint.Int) -> (bigint.Int, bigint.Int, bigint.Int) {
+    let (g, x, y) = a.ext_gcd(b)
+    if !a.is_zero() && b.mod_floor(a).is_zero() {
+        return (if a.is_negative() { bigint.from_int(-1) } else { bigint.one() }, bigint.zero(), a.abs())
+    }
+    return (x, y, g)
+}
+
+// SymPy's _hermite_normal_form (Cohen's algorithm 2.4.5, on columns),
+// with the column operations done on u too when it is given.
+fn hnf_rows(a: Matrix[bigint.Int], u: mut List[List[bigint.Int]], track: bool) -> (List[List[bigint.Int]], size) {
+    let m = a.nr
+    let n = a.nc
+    let mut x = rows_of(a)
+    let mut k = n
+    let mut i = m
+    while i > 0 {
+        i -= 1
+        if k == 0 { break }
+        k -= 1
+        let mut j = k
+        while j > 0 {
+            j -= 1
+            if !x[i][j].is_zero() {
+                let (uu, vv, d) = gcdex(x[i][k], x[i][j])
+                let r = x[i][k].div_floor(d)
+                let s = x[i][j].div_floor(d)
+                add_columns(&x, k, j, uu.copy(), vv.copy(), s.neg(), r.copy())
+                if track { add_columns(&u, k, j, uu, vv, s.neg(), r) }
+            }
+        }
+        let mut b = x[i][k].copy()
+        if b.is_negative() {
+            add_columns(&x, k, k, bigint.from_int(-1), bigint.zero(), bigint.from_int(-1), bigint.zero())
+            if track { add_columns(&u, k, k, bigint.from_int(-1), bigint.zero(), bigint.from_int(-1), bigint.zero()) }
+            b = b.neg()
+        }
+        if b.is_zero() {
+            k += 1
+        } else {
+            for jj in k + 1..n {
+                let q = x[i][jj].div_floor(b)
+                add_columns(&x, jj, k, bigint.one(), q.neg(), bigint.zero(), bigint.one())
+                if track { add_columns(&u, jj, k, bigint.one(), q.neg(), bigint.zero(), bigint.one()) }
+            }
+        }
+    }
+    return (x, k)
+}
+
+// The columns from k on.
+fn columns_from(x: List[List[bigint.Int]], k: size, n: size) -> Matrix[bigint.Int] {
+    let mut es = List[bigint.Int]()
+    for r in x {
+        for j in k..n { es.push(r[j].copy()) }
+    }
+    return from_list(x.len(), n - k, es)
+}
+
+/// The Hermite normal form of the lattice spanned by the columns of a,
+/// as SymPy's hermite_normal_form gives it (Cohen's algorithm 2.4.5):
+/// as many columns as the rank, upper triangular from the bottom row
+/// up, each pivot positive and the entries right of it in its row
+/// reduced into [0, pivot). A square matrix of full rank is reduced
+/// modulo its determinant (hnf_modulo), which keeps the entries small.
+pub fn hnf(a: Matrix[bigint.Int]) -> Matrix[bigint.Int] {
+    if a.nr == a.nc && a.nr > 0 {
+        let d = det_int(a)
+        if !d.is_zero() { return hnf_modulo(a, d.abs()) }
+    }
+    let mut none = List[List[bigint.Int]]()
+    let (x, k) = hnf_rows(a, &none, false)
+    return columns_from(x, k, a.nc)
+}
+
+/// The Hermite normal form h and a unimodular u, of determinant ±1,
+/// with a * u equal to h preceded by a.cols() − h.cols() columns of
+/// zeros, whose columns of u span the kernel of a.
+pub fn hnf_with_transform(a: Matrix[bigint.Int]) -> (Matrix[bigint.Int], Matrix[bigint.Int]) {
+    let mut u = ident_rows(a.nc)
+    let (x, k) = hnf_rows(a, &u, true)
+    return (columns_from(x, k, a.nc), matrix_of(u, a.nc))
+}
+
+fn symmetric_residue(a: bigint.Int, m: bigint.Int) -> bigint.Int {
+    let r = a.mod_floor(m)
+    return if r.shl(1).compare(m) > 0 { r.sub(m) } else { r }
+}
+
+fn add_columns_mod(m: mut List[List[bigint.Int]], md: bigint.Int, i: size, j: size, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
+    for k in 0..m.len() {
+        let e = m[k][i].copy()
+        m[k][i] = symmetric_residue(a.mul(e).add(b.mul(m[k][j])), md)
+        m[k][j] = symmetric_residue(c.mul(e).add(d.mul(m[k][j])), md)
+    }
+}
+
+/// The Hermite normal form of a matrix of full row rank, as many
+/// columns as rows at least, computed modulo d, a positive multiple of
+/// the determinant of its lattice (Domich, Kannan and Trotter; Cohen's
+/// algorithm 2.4.8), as SymPy's hermite_normal_form with D gives it.
+/// Panics when a has fewer columns than rows or d is not positive; the
+/// result is not the normal form when d is not such a multiple.
+pub fn hnf_modulo(a: Matrix[bigint.Int], d: bigint.Int) -> Matrix[bigint.Int] {
+    let m = a.nr
+    let n = a.nc
+    if n < m { panic(f"exact: hnf_modulo of a {a.shape_text()} matrix; it needs at least as many columns as rows") }
+    if d.sign() <= 0 { panic(f"exact: hnf_modulo by {d}; the modulus is a positive multiple of the lattice's determinant") }
+    let mut x = rows_of(a)
+    let mut w = List[List[bigint.Int]]()
+    for _ in 0..m { w.push(List[bigint.Int].filled(m, bigint.zero())) }
+    let mut k = n
+    let mut r = d.copy()
+    let mut i = m
+    while i > 0 {
+        i -= 1
+        k -= 1
+        let mut j = k
+        while j > 0 {
+            j -= 1
+            if !x[i][j].is_zero() {
+                let (uu, vv, g) = gcdex(x[i][k], x[i][j])
+                let rr = x[i][k].div_floor(g)
+                let s = x[i][j].div_floor(g)
+                add_columns_mod(&x, r.copy(), k, j, uu, vv, s.neg(), rr)
+            }
+        }
+        let mut b = x[i][k].copy()
+        if b.is_zero() {
+            x[i][k] = r.copy()
+            b = r.copy()
+        }
+        let (uu, _, g) = gcdex(b, r)
+        for ii in 0..m { w[ii][i] = uu.mul(x[ii][k]).mod_floor(r) }
+        if w[i][i].is_zero() { w[i][i] = r.copy() }
+        for jj in i + 1..m {
+            let q = w[i][jj].div_floor(w[i][i])
+            add_columns(&w, jj, i, bigint.one(), q.neg(), bigint.zero(), bigint.one())
+        }
+        r = r.div_floor(g)
+    }
+    return matrix_of(w, m)
+}
+
+// ---------------------------------------------------------------------
+// The Smith normal form
+
+// SymPy's _smith_normal_decomp: the invariant factors of m, and with
+// full the transforms s and t, s · m · t the diagonal of them.
+fn smith(m: mut List[List[bigint.Int]], rows: size, cols: size, full: bool) -> (List[bigint.Int], List[List[bigint.Int]], List[List[bigint.Int]]) {
+    let mut s = ident_rows(rows)
+    let mut t = ident_rows(cols)
+    let none = List[bigint.Int]()
+    if rows == 0 || cols == 0 { return (none, s, t) }
+    // A pivot that is not zero in the first column, else the first row.
+    let mut found = false
+    for i in 0..rows {
+        if !m[i][0].is_zero() {
+            if i != 0 {
+                m.swap(0, i)
+                if full { s.swap(0, i) }
+            }
+            found = true
+            break
+        }
+    }
+    if !found {
+        for j in 0..cols {
+            if !m[0][j].is_zero() {
+                if j != 0 {
+                    for r in 0..rows { m[r].swap(0, j) }
+                    if full {
+                        for r in 0..cols { t[r].swap(0, j) }
+                    }
+                }
+                break
+            }
+        }
+    }
+    loop {
+        let mut busy = false
+        for j in 1..cols {
+            if !m[0][j].is_zero() { busy = true }
+        }
+        for i in 1..rows {
+            if !m[i][0].is_zero() { busy = true }
+        }
+        if !busy { break }
+        // Clear the column, then the row.
+        let mut pivot = m[0][0].copy()
+        for j in 1..rows {
+            if m[j][0].is_zero() { continue }
+            let (d, r) = m[j][0].div_rem_floor(pivot)
+            if r.is_zero() {
+                add_rows(&m, 0, j, bigint.one(), bigint.zero(), d.neg(), bigint.one())
+                if full { add_rows(&s, 0, j, bigint.one(), bigint.zero(), d.neg(), bigint.one()) }
+            } else {
+                let (a, b, g) = zz_gcdex(pivot, m[j][0])
+                let d0 = m[j][0].div_trunc(g)
+                let dj = pivot.div_trunc(g)
+                add_rows(&m, 0, j, a.copy(), b.copy(), d0.copy(), dj.neg())
+                if full { add_rows(&s, 0, j, a, b, d0, dj.neg()) }
+                pivot = g
+            }
+        }
+        pivot = m[0][0].copy()
+        for j in 1..cols {
+            if m[0][j].is_zero() { continue }
+            let (d, r) = m[0][j].div_rem_floor(pivot)
+            if r.is_zero() {
+                add_columns(&m, 0, j, bigint.one(), bigint.zero(), d.neg(), bigint.one())
+                if full { add_columns(&t, 0, j, bigint.one(), bigint.zero(), d.neg(), bigint.one()) }
+            } else {
+                let (a, b, g) = zz_gcdex(pivot, m[0][j])
+                let d0 = m[0][j].div_trunc(g)
+                let dj = pivot.div_trunc(g)
+                add_columns(&m, 0, j, a.copy(), b.copy(), d0.copy(), dj.neg())
+                if full { add_columns(&t, 0, j, a, b, d0, dj.neg()) }
+                pivot = g
+            }
+        }
+    }
+    if m[0][0].is_negative() {
+        m[0][0] = m[0][0].neg()
+        if full {
+            for k in 0..rows { s[0][k] = s[0][k].neg() }
+        }
+    }
+    let mut invs = List[bigint.Int]()
+    if rows > 1 && cols > 1 {
+        let mut lower = List[List[bigint.Int]]()
+        for i in 1..rows {
+            let mut r = List[bigint.Int]()
+            for j in 1..cols { r.push(m[i][j].copy()) }
+            lower.push(r)
+        }
+        let (iv, ss, ts) = smith(&lower, rows - 1, cols - 1, full)
+        invs = iv
+        if full {
+            // s = [[1, 0], [0, ss]] · s and t = t · [[1, 0], [0, ts]].
+            let mut ns = List[List[bigint.Int]]()
+            ns.push(s[0].copy())
+            for i in 0..rows - 1 {
+                let mut r = List[bigint.Int]()
+                for k in 0..rows {
+                    let mut acc = bigint.zero()
+                    for l in 0..rows - 1 { acc = acc.add(ss[i][l].mul(s[l + 1][k])) }
+                    r.push(acc)
+                }
+                ns.push(r)
+            }
+            s = ns
+            let mut nt = List[List[bigint.Int]]()
+            for i in 0..cols {
+                let mut r = List[bigint.Int]()
+                r.push(t[i][0].copy())
+                for k in 0..cols - 1 {
+                    let mut acc = bigint.zero()
+                    for l in 0..cols - 1 { acc = acc.add(t[i][l + 1].mul(ts[l][k])) }
+                    r.push(acc)
+                }
+                nt.push(r)
+            }
+            t = nt
+        }
+    }
+    let mut result = List[bigint.Int]()
+    if !m[0][0].is_zero() {
+        result.push(m[0][0].copy())
+        for v in invs { result.push(v.copy()) }
+        // One pass that makes each factor divide the next, as SymPy's.
+        for i in 0..result.len() - 1 {
+            let a = result[i].copy()
+            let b = result[i + 1].copy()
+            if !b.is_zero() && !b.mod_floor(a).is_zero() {
+                let (x, y, d) = zz_gcdex(a, b)
+                let alpha = a.div_floor(d)
+                if full {
+                    let beta = b.div_floor(d)
+                    add_rows(&s, i, i + 1, bigint.one(), bigint.zero(), x, bigint.one())
+                    add_columns(&t, i, i + 1, bigint.one(), y, bigint.zero(), bigint.one())
+                    add_rows(&s, i, i + 1, bigint.one(), alpha.neg(), bigint.zero(), bigint.one())
+                    add_columns(&t, i, i + 1, bigint.one(), bigint.zero(), beta.neg(), bigint.one())
+                    add_rows(&s, i, i + 1, bigint.zero(), bigint.one(), bigint.from_int(-1), bigint.zero())
+                }
+                result[i + 1] = b.mul(alpha)
+                result[i] = d
+            } else {
+                break
+            }
+        }
+    } else {
+        if full {
+            if rows > 1 {
+                let first = s.remove(0)
+                s.push(first)
+            }
+            if cols > 1 {
+                for r in 0..cols {
+                    let first = t[r].remove(0)
+                    t[r].push(first)
+                }
+            }
+        }
+        for v in invs { result.push(v.copy()) }
+        result.push(m[0][0].copy())
+    }
+    return (result, s, t)
+}
+
+// SymPy's ZZ.gcdex: x, y and g = gcd(a, b) ≥ 0 with x·a + y·b = g.
+fn zz_gcdex(a: bigint.Int, b: bigint.Int) -> (bigint.Int, bigint.Int, bigint.Int) {
+    let (g, x, y) = a.ext_gcd(b)
+    return (x, y, g)
+}
+
+/// The invariant factors of a, d1 | d2 | ..., min(rows, cols) of them,
+/// each one positive or, past the rank, zero: the diagonal of its Smith
+/// normal form, as SymPy's invariant_factors gives it.
+pub fn snf(a: Matrix[bigint.Int]) -> List[bigint.Int] {
+    let mut m = rows_of(a)
+    let (ds, _, _) = smith(&m, a.nr, a.nc, false)
+    return ds
+}
+
+/// The invariant factors and unimodular s and t, of determinant ±1,
+/// with s * a * t the rows x cols matrix with them on its diagonal, as
+/// SymPy's smith_normal_decomp gives them.
+pub fn snf_with_transforms(a: Matrix[bigint.Int]) -> (List[bigint.Int], Matrix[bigint.Int], Matrix[bigint.Int]) {
+    let mut m = rows_of(a)
+    let (ds, s, t) = smith(&m, a.nr, a.nc, true)
+    return (ds, matrix_of(s, a.nr), matrix_of(t, a.nc))
+}
+
+// ---------------------------------------------------------------------
+// LLL
+
+/// The LLL reduction of the lattice basis in the rows of a, with the
+/// Lovász constant delta in (1/4, 1), 3/4 as usual: SymPy's lll, the
+/// algorithm of Lenstra, Lenstra and Lovász over the rationals (Cohen's
+/// 2.6.3), so the basis is SymPy's to the entry. None when the rows are
+/// linearly dependent. Panics when a has more rows than columns or
+/// delta is out of range.
+pub fn lll(a: Matrix[bigint.Int], delta: rational.Rational) -> Option[Matrix[bigint.Int]] {
+    let (b, _) = lll_with_transform(a, delta)?
+    return Some(b)
+}
+
+/// The reduced basis b and the unimodular t with t * a = b.
+pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -> Option[(Matrix[bigint.Int], Matrix[bigint.Int])] {
+    let quarter = rational.from_ratio(bigint.one(), bigint.from_int(4)) or panic("4")
+    let half = rational.from_ratio(bigint.one(), bigint.from_int(2)) or panic("2")
+    if delta.compare(quarter) <= 0 || delta.compare(rational.one()) >= 0 { panic(f"exact: lll with delta {delta}; delta lies in (1/4, 1)") }
+    let m = a.nr
+    let n = a.nc
+    if m > n { panic(f"exact: lll of a {a.shape_text()} matrix; a basis has no more rows than columns") }
+    let mut y = rows_of(a)
+    let mut tr = ident_rows(m)
+    let mut ystar = List[List[rational.Rational]]()
+    let mut mu = List[List[rational.Rational]]()
+    let mut gstar = List[rational.Rational]()
+    for _ in 0..m { mu.push(List[rational.Rational].filled(m, rational.zero())) }
+    for i in 0..m {
+        let mut v = List[rational.Rational]()
+        for z in 0..n { v.push(rational.from_bigint(y[i][z])) }
+        for j in 0..i {
+            let mut dot = rational.zero()
+            for z in 0..n { dot = dot + rational.from_bigint(y[i][z]) * ystar[j][z] }
+            if gstar[j].is_zero() { return None }
+            mu[i][j] = dot / gstar[j]
+            for z in 0..n { v[z] = v[z] - mu[i][j] * ystar[j][z] }
+        }
+        let mut g = rational.zero()
+        for z in 0..n { g = g + v[z] * v[z] }
+        // A length of zero is a row in the span of those before it.
+        if g.is_zero() { return None }
+        ystar.push(v)
+        gstar.push(g)
+    }
+    let mut k: size = 1
+    while k < m {
+        if mu[k][k - 1].abs().compare(half) > 0 { lll_reduce(&y, &mu, &tr, k, k - 1, half) }
+        let lhs = gstar[k].copy()
+        let rhs = (delta - mu[k][k - 1] * mu[k][k - 1]) * gstar[k - 1]
+        if lhs.compare(rhs) >= 0 {
+            let mut l = k - 1
+            while l > 0 {
+                l -= 1
+                if mu[k][l].abs().compare(half) > 0 { lll_reduce(&y, &mu, &tr, k, l, half) }
+            }
+            k += 1
+        } else {
+            let nu = mu[k][k - 1].copy()
+            let alpha = gstar[k] + nu * nu * gstar[k - 1]
+            if alpha.is_zero() { return None }
+            let beta = gstar[k - 1] / alpha
+            mu[k][k - 1] = nu * beta
+            gstar[k] = gstar[k] * beta
+            gstar[k - 1] = alpha
+            y.swap(k, k - 1)
+            tr.swap(k, k - 1)
+            for z in 0..k - 1 {
+                let t = mu[k][z].copy()
+                mu[k][z] = mu[k - 1][z].copy()
+                mu[k - 1][z] = t
+            }
+            for i in k + 1..m {
+                let xi = mu[i][k].copy()
+                mu[i][k] = mu[i][k - 1] - nu * xi
+                mu[i][k - 1] = mu[k][k - 1] * mu[i][k] + xi
+            }
+            k = if k > 1 { k - 1 } else { 1 }
+        }
+    }
+    return Some((matrix_of(y, n), matrix_of(tr, m)))
+}
+
+// Row r of y less the nearest integer to mu[r][c] times row c, and mu
+// and the transform with it.
+fn lll_reduce(y: mut List[List[bigint.Int]], mu: mut List[List[rational.Rational]], tr: mut List[List[bigint.Int]], r: size, c: size, half: rational.Rational) {
+    let q = (mu[r][c] + half).floor()
+    let qq = rational.from_bigint(q)
+    for z in 0..y[r].len() { y[r][z] = y[r][z].sub(q.mul(y[c][z])) }
+    for z in 0..c { mu[r][z] = mu[r][z] - qq * mu[c][z] }
+    mu[r][c] = mu[r][c] - qq
+    for z in 0..tr[r].len() { tr[r][z] = tr[r][z].sub(q.mul(tr[c][z])) }
+}

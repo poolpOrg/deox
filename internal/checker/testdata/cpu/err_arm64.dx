@@ -37,7 +37,13 @@ fn no_attr(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16] {
 
 @cpu(aes) fn bare() { }  // ERROR "@cpu names features as string literals"
 
-@cpu("aes") @inline fn inlined() { }  // ERROR "@inline and @cpu: a @cpu function is compiled with features its callers may lack, and cannot be inlined into them; remove @inline"
+@cpu("aes") @inline fn inlined() { }
+
+@cpu("aes", "clmul") fn inlines() { inlined() }
+
+fn lacks() { inlined() }  // ERROR "inlined is @inline and @cpu("
+
+@cpu("clmul") fn lacks_aes() { inlined() }  // ERROR "it becomes part of lacks_aes, which is not compiled with it; add "
 
 @cpu("aes") @test fn tested() { }  // ERROR "@test and @cpu: a @test function is called through a pointer, which would not test the CPU; call a @cpu function from it"
 

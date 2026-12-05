@@ -471,7 +471,12 @@ Each step is one pull request, with its tests:
    expected. The test takes the browser from `DEOX_BROWSER` or finds
    one by its usual names, and skips without one; ci.yml's driver job
    sets `DEOX_BROWSER` to the runner image's Google Chrome, which it
-   has preinstalled, so the job requires it. `deox audit` lists an
+   has preinstalled, so the job requires it. Since #467 it loads the
+   page in WebKitGTK too, through WebKitWebDriver and a WebDriver
+   client of its own (cmd/deox/webdriver_test.go), on an Xvfb display
+   it starts where there is none: the driver job installs Ubuntu's
+   `webkit2gtk-driver` and `xvfb` and sets `DEOX_WEBKIT_DRIVER`, so
+   it requires that half as well. `deox audit` lists an
    `extern "js"` declaration with the file the page loads it from
    (caps.go), for the targets that build it; `TestAuditJS` checks a
    page program's audit against testdata/audit/page.golden.
