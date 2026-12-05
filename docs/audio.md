@@ -363,7 +363,7 @@ thread is no task of the plug-in's.
    over an iterator break `@realtime` alone, and the error, at the
    loop, says to bound its rounds or loop over a range; a `for` over
    a range or a collection is bounded by it. `@bound(n)`, `n` a
-   constant size above 0 (a literal, a `const` or a package-level
+   constant int above 0 (a literal, a `const` or a package-level
    `let`), is the first attribute a statement takes: before a loop, on
    its line or the lines above and before its label, it promises at
    most `n` rounds; before a function, at most `n` calls of itself

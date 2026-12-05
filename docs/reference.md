@@ -1051,18 +1051,18 @@ reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? 
 2 error(s)
 ```
 
-An index is a `size`: `xs[i as size]`, or declare `i: size`.
+An index is an `int`: `xs[i as int]`, or declare `i: int`.
 
 ```dx fails=reference/code/mistakes/intsize.dx
 fn main() {
     let xs = [1, 2, 3]
-    let i: int = 1
+    let i: u32 = 1
     print(f"{xs[i]}")
 }
 ```
 
 ```text error
-reference/code/mistakes/intsize.dx:4:17: cannot use a value of type int as size in index
+reference/code/mistakes/intsize.dx:4:17: cannot use a value of type u32 as int in index
 1 error(s)
 ```
 
