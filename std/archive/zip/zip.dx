@@ -270,6 +270,14 @@ fn bytes_at(src: io.ReaderAt, at: size, n: size) -> string! {
     return Ok(got)
 }
 
+// zip64_field is the eight-byte field at q of extra, or None when it
+// is past what a length holds.
+fn zip64_field(extra: string, q: size) -> Option[size] {
+    let v = binary.u64_le(extra, q)
+    if v > int.max as u64 { return None }
+    return Some(v as size)
+}
+
 /// Reads the archive in the first n bytes of src, which it keeps to
 /// read the members from: a file, a string, a section of either. The
 /// directory is read and checked now, with every member's local
@@ -319,6 +327,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Archive! {
         let big = EndRecord64.read(bytes_at(src, r, EndRecord64.wire_size)?, 0) or return bad(r, "the ZIP64 end record is missing")
         if big.sig != sig_end64 { return bad(r, "the ZIP64 end record is missing") }
         disks = big.disk != 0 || big.cd_disk != 0 || big.disk_count != big.count
+        if big.count > at || big.cd_size > at || big.cd_off > at { return bad(r, "the ZIP64 end record gives a directory past the file") }
         count = big.count as size
         cd_size = big.cd_size as size
         cd_off = big.cd_off as size
@@ -375,17 +384,17 @@ fn parse(src: own io.ReaderAt, n: size) -> Archive! {
                 let stop = x + 4 + len
                 if usize == 0xFFFFFFFF {
                     if stop - q < 8 { return bad(cd_start + p, "a ZIP64 field is cut short") }
-                    usize = binary.u64_le(extra, q) as size
+                    usize = zip64_field(extra, q) or return bad(cd_start + p, "a ZIP64 field past what a length holds")
                     q += 8
                 }
                 if csize == 0xFFFFFFFF {
                     if stop - q < 8 { return bad(cd_start + p, "a ZIP64 field is cut short") }
-                    csize = binary.u64_le(extra, q) as size
+                    csize = zip64_field(extra, q) or return bad(cd_start + p, "a ZIP64 field past what a length holds")
                     q += 8
                 }
                 if off == 0xFFFFFFFF {
                     if stop - q < 8 { return bad(cd_start + p, "a ZIP64 field is cut short") }
-                    off = binary.u64_le(extra, q) as size
+                    off = zip64_field(extra, q) or return bad(cd_start + p, "a ZIP64 field past what a length holds")
                 }
             } else if id == 0x5455 && len >= 5 && extra[x + 4] & 1 != 0 {
                 // A signed 32-bit count of seconds.

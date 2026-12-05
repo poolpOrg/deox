@@ -97,16 +97,15 @@ a u8 holds 0 to 255; i64.max is 9223372036854775807
 |---|---|---|
 | `i8` `i16` `i32` `i64` `i128` | signed integers of that many bits | `i8.min` to `i8.max`, and so on |
 | `u8` `u16` `u32` `u64` `u128` | unsigned integers | 0 to `u8.max`, and so on |
-| `int` | the everyday signed integer, 64 bits | `int.min` to `int.max` |
+| `int` | the everyday signed integer, and lengths, indices and counts, 64 bits | `int.min` to `int.max` |
 | `uint` | the everyday unsigned integer, 64 bits | 0 to `uint.max` |
-| `size` | lengths, indices and counts, unsigned 64 bits | 0 to `size.max` |
-| `offset` | differences and positions that may be negative, signed 64 bits | `offset.min` to `offset.max` |
 | `f32` `f64` | IEEE 754 floats, 32 and 64 bits | `f64.max`, `f64.epsilon` |
 
-`int`, `uint`, `size` and `offset` are distinct types, not names for
-`i64` and `u64`: a length is a `size` and an `int` is converted to be
-one. `xs.len()` is a `size`, and `for i in 0..xs.len()` makes `i` one,
-so indexing needs no conversion.
+`int` and `uint` are distinct types, not names for `i64` and `u64`.
+A length is an `int`: `xs.len()` is one, and `for i in 0..xs.len()`
+makes `i` one, so indexing needs no conversion. An index below zero
+is out of range, as one past the end is. `size` and `offset` are,
+for now, other names of `int`.
 
 A number literal has no type of its own. It takes the one it is used
 as, `let b: u16 = 65535`, and must fit:

@@ -218,7 +218,7 @@ pub fn (h: Headers) each(f: fn(string, string)) {
     }
 }
 
-fn (h: Headers) write_to(sb: mut strbuf) {
+fn (h: Headers) write_to(sb: mut string) {
     for i in 0..h.names.len() {
         sb.push(h.names.get(i) or "")
         sb.push(": ")
@@ -734,14 +734,14 @@ fn (c: mut Cursor) next_chunked[R: io.Reader](r: mut io.BufReader[R], max: size)
 // chunked one.
 fn read_framed[R: io.Reader](r: mut io.BufReader[R], f: Framing, lim: Limits, trailers: mut Headers) -> Result[string, Error] {
     let mut c = cursor(f, lim, lim.max_body)
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let piece = c.next(&r, 65536)?
         if piece.len() == 0 { break }
         sb.push(piece)
     }
     trailers = c.trailers.copy()
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 /// The body of one message as it arrives, read from the buffered
@@ -925,7 +925,7 @@ fn needs_body(method: string) -> bool {
 /// it is given: check_request says whether that is fit to send, and
 /// write_request asks it first.
 pub fn format_request(req: Request) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(req.method)
     sb.push(" ")
     sb.push(req.url.request_uri())
@@ -945,7 +945,7 @@ pub fn format_request(req: Request) -> string {
     }
     sb.push("\r\n")
     sb.push(req.body)
-    return sb.into_string()
+    return sb
 }
 
 /// Whether a request can be sent as one request and nothing else: a
@@ -1000,7 +1000,7 @@ pub fn format_response(resp: Response, head: bool) -> string {
 // false, one of HTTP/1.0 that does not: a streaming response's head
 // then has no framing, and its body ends with the connection.
 fn format_message(resp: Response, head: bool, chunks: bool) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(f"HTTP/1.1 {resp.status} {resp.reason}\r\n")
     let bodiless = resp.status == 204 || resp.status == 304 || resp.status < 200
     let streams = resp.is_streaming()
@@ -1030,7 +1030,7 @@ fn format_message(resp: Response, head: bool, chunks: bool) -> string {
     } else if !head && !bodiless {
         sb.push(resp.body)
     }
-    return sb.into_string()
+    return sb
 }
 
 // Whether a field may not be a trailer, because it frames, routes or
@@ -1422,13 +1422,13 @@ pub fn (r: own Incoming[S]) text() -> Result[string, Error] {
         _         => { }
     }
     b.at.cap = if max > size.max - b.at.taken { size.max } else { b.at.taken + max }
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let piece = b.next(65536)?
         if piece.len() == 0 { break }
         sb.push(piece)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 /// send that returns once the head of the last response is in, with
@@ -1857,13 +1857,13 @@ fn stream_body[S: io.Reader + io.Writer](r: mut io.BufReader[S], resp: Response,
         if !written { return false }
     }
     if !chunks { return true }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("0\r\n")
     resp.trailers.write_to(&sb)
     resp.produced_trailers().write_to(&sb)
     sb.push("\r\n")
     if !w.arm(cfg.write_timeout) { return false }
-    let sent = io.write_source(&r, sb.into_string())
+    let sent = io.write_source(&r, sb)
     return w.disarm() && match sent {
         Ok(_)  => true
         Err(_) => false

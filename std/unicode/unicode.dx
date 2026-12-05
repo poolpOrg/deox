@@ -277,7 +277,7 @@ let to_title_case: int = 2
 // sequence is copied as it is: a string is bytes (SPEC §5.1), and
 // changing case must not destroy the ones that are not text.
 fn convert(s: string, mode: int) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i < s.len() {
         let b = s[i]
@@ -309,7 +309,7 @@ fn convert(s: string, mode: int) -> string {
             sb.push_rune(title(r))
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 /// s in upper case: every rune mapped by upper, and the few that have

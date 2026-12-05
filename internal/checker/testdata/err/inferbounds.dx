@@ -1,0 +1,80 @@
+// A call whose type argument lacks a bound a non-pub function's body
+// asks is refused at the call, naming the line of the body that asks
+// (SPEC §3.1, #608 step 14).
+
+struct Conn {
+    fd: int
+}
+
+fn (c: own Conn) drop() {}
+
+struct Opaque {
+    f: fn() -> int
+}
+
+struct Bag {
+    xs: List[int]
+}
+
+struct Box[T] {
+    items: List[T]
+}
+
+fn (b: Box[T]) has(x: T) -> bool {
+    for y in b.items {
+        if y == x { return true }
+    }
+    return false
+}
+
+fn twice[T](x: T) -> (T, T) { return (x.copy(), x.copy()) }
+
+fn same[T](a: T, b: T) -> bool { return a == b }
+
+fn first[T](xs: []T) -> T {
+    let mut m = xs[0].copy()
+    for x in xs {
+        if x < m { m = x.copy() }
+    }
+    return m
+}
+
+fn set_of[T](x: T) -> Set[T] {
+    let mut s = Set[T]()
+    s.insert(x.copy())
+    return s
+}
+
+fn sum[T](a: T, b: T) -> T { return a + b }
+
+fn shown[T](x: T) -> string { return f"{x}" }
+
+// The bound comes through a call.
+fn pair[T](x: T) -> (T, T) { return twice(x) }
+
+// A pub function states its bounds: one too weak for the private
+// function it calls is refused in its body.
+pub fn too_weak[T: copyable](x: T) -> bool {
+    return same(x, x)                               // ERROR "T may be any type here, and this needs it to be equatable; bound it: [T: copyable + equatable]"
+}
+
+// A pub function's bare T can only be moved.
+pub fn bare[T](a: T, b: T) -> bool {
+    return a == b                                   // ERROR "cannot compare values of type T with =="
+}
+
+fn main() {
+    let c = Conn{ fd: 1 }
+    let o = Opaque{ f: fn() -> int { return 1 } }
+    let bags = [Bag{ xs: List[int]() }]
+    discard twice(c)                                // ERROR "twice asks T: copyable at inferbounds.dx:30, and Conn does not satisfy copyable"
+    discard pair(Conn{ fd: 2 })                     // ERROR "pair asks T: copyable at inferbounds.dx:53, passing it to twice, which asks it at inferbounds.dx:30, and Conn does not satisfy copyable"
+    discard same(o, o)                              // ERROR "same asks T: equatable at inferbounds.dx:32, and Opaque does not satisfy equatable"
+    discard first(bags[..])                         // ERROR "first asks T: ordered at inferbounds.dx:37, and Bag does not satisfy ordered"
+    discard set_of(Bag{ xs: List[int]() })          // ERROR "set_of asks T: hashable at inferbounds.dx:42"
+    discard sum("a", "b")                           // ERROR "sum asks T: ring at inferbounds.dx:48"
+    discard shown(o)                                // ERROR "shown asks T: formattable at inferbounds.dx:50"
+    let mut items = List[Opaque]()
+    let b = Box[Opaque]{ items: items }
+    discard b.has(o)                                // ERROR "Box.has is declared only where T: equatable (its body asks T: equatable at inferbounds.dx:25)"
+}

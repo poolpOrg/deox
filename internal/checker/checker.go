@@ -29,6 +29,9 @@ type Error struct {
 	Pos  token.Pos
 	Msg  string
 	Fix  *token.Fix // the change the message spells out, if it is mechanical
+	// needs are the markers a type parameter whose bounds are being
+	// inferred lacked for the check that failed (infer.go).
+	needs *needs
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s:%s: %s", e.File, e.Pos, e.Msg) }
@@ -127,6 +130,11 @@ type Checker struct {
 	// from_literal, converted after the check (evallit.go).
 	literals []*Literal
 
+	// infer is the state of inferred bounds (infer.go), and
+	// recvLearned where a method's body asks what it was inferred to
+	// need of its receiver type's parameters.
+	infer       inferState
+	recvLearned map[*types.Func]map[string]*boundOrigin
 	// catchAlls are the bindings that are a whole match arm's pattern
 	// while their arms are checked, each true once it is read
 	// (unused.go).
@@ -592,6 +600,11 @@ func (c *Checker) declareUniverse() {
 		_ = k
 		c.universe.Insert(b.Name, tn)
 	}
+	for _, name := range []string{"size", "offset"} {
+		tn := types.NewTypeName(name, token.Pos{}, nil)
+		tn.Type = types.Typ[types.Int]
+		c.universe.Insert(name, tn)
+	}
 	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "floating", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
@@ -780,6 +793,9 @@ func (c *Checker) checkPackage(p *pkg) {
 	if c.cfg.Test && p.IsMain {
 		c.resolveDecls(p, true)
 	}
+	// The bounds of the non-pub generic functions are inferred from
+	// their bodies, which a call checks first (infer.go).
+	c.collectInferred(p)
 	// Pass 4: package-level values, but those a length's const has
 	// checked already (evallen.go).
 	for _, vd := range p.values {
@@ -800,6 +816,7 @@ func (c *Checker) checkPackage(p *pkg) {
 			fd.checking = false
 		}
 	}
+	c.checkRecursive()
 	// Pass 6: kernels and what they reach (kernel.go), and effects,
 	// over the package's call graph (effects.go).
 	c.checkKernels(p)
@@ -876,9 +893,17 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 		c.resolveSignature(p, fd)
 	}
 	c.deferBounds = false
+	// A signature of a non-pub generic function may ask a bound of its
+	// parameters, -> Set[T]: that is learned as the body's are.
+	c.collectInferred(p)
+	savedActive := c.infer.active
+	c.infer.active = c.infer.owners
+	n := len(c.errors)
 	for _, check := range c.pendingBounds {
 		check()
 	}
+	c.infer.active = savedActive
+	c.learnFromSignatures(n)
 	c.pendingBounds = nil
 	for _, fd := range p.funcs {
 		if c.deferredFile(p, fd.file) == late && fd.decl.Receiver != nil && fd.decl.Name == "hash" {
@@ -1830,6 +1855,9 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		})
 		return
 	}
+	if !c.ensureOwner(tp, arg, pos) {
+		return
+	}
 	if fb := tp.FieldsBound(); fb != nil {
 		c.checkFieldsArg(tp, fb, arg, pos)
 	}
@@ -1842,11 +1870,16 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 			continue
 		}
 		marker := iface.Underlying().(*types.Interface).Marker
+		asked := ""
+		if a := c.askedAt(tp, marker); a != "" {
+			asked = a + ", and "
+		}
+		before := len(c.errors)
 		switch {
 		case bare && marker != "":
 			markers = append(markers, marker)
 		case marker == "hashable":
-			c.errorf(pos, "%s", c.whyNotHashable(arg))
+			c.errorf(pos, "%s%s", asked, c.whyNotHashable(arg))
 			unhashable = true
 		case marker == "equatable" && (unhashable || !types.IsHashable(arg)) && hasMarkerBound(tp, "hashable"):
 			// One cause, one error: what cannot be hashed is reported
@@ -1858,11 +1891,16 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 			}
 			c.errorf(pos, "gpu.Buffer[T] holds plain values: %s is not one; %s", arg, fix)
 		case marker == "floating" && types.HasUnit(arg):
-			c.errorf(pos, "%s does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as %s (docs/units.md)", arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
+			c.errorf(pos, "%s%s does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as %s (docs/units.md)", asked, arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
 		case marker == "floating":
-			c.errorf(pos, "%s does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0", arg)
+			c.errorf(pos, "%s%s does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0", asked, arg)
 		default:
-			c.errorf(pos, "%s does not satisfy %s: %s", arg, iface, missing)
+			c.errorf(pos, "%s%s does not satisfy %s: %s", asked, arg, iface, missing)
+		}
+		if marker != "" && len(c.errors) > before {
+			// A type that holds a parameter being inferred, List[T]
+			// for a hashable one: T is asked the marker too.
+			c.attachNeeds(arg, []string{marker}, tp)
 		}
 	}
 	if atp, ok := arg.(*types.TypeParam); ok && len(markers) > 0 {
@@ -1877,6 +1915,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		}
 		bounds = append(bounds, markers...)
 		c.errorf(pos, "%s may be any type here, and this needs it to be %s; bound it: [%s: %s]", atp.Name, strings.Join(markers, " and "), atp.Name, strings.Join(bounds, " + "))
+		c.attachNeeds(atp, markers, tp)
 	}
 	if sb := tp.SignatureBound(); sb != nil {
 		ok := types.Identical(arg, sb)
@@ -2519,6 +2558,7 @@ func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
 // checked meets a bound its own bounds imply; in the method's own body,
 // the type's parameter carries the where's bounds (checkBody).
 func (c *Checker) unmetWhere(n *types.Named, f *types.Func) string {
+	c.ensureMethod(f)
 	if len(f.RecvWhere) == 0 {
 		return ""
 	}
@@ -2540,6 +2580,11 @@ func (c *Checker) unmetWhere(n *types.Named, f *types.Func) string {
 			}
 			if why, ok := c.implements(arg, iface); !ok {
 				head := fmt.Sprintf("%s.%s is declared only where %s: %s", n.Obj.Name(), f.Name(), rb.Param.Name, b)
+				if it, ok := iface.Underlying().(*types.Interface); ok {
+					if asked := c.askedAtRecv(f, rb.Param, it.Marker); asked != "" {
+						head += " (" + asked + ")"
+					}
+				}
 				if why == "it is not "+b.String() {
 					return fmt.Sprintf("%s, and %s is not %s", head, arg, b)
 				}

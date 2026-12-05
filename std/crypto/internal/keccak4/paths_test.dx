@@ -19,8 +19,8 @@ fn check(rate: size, seedlen: size, n: size, salt: size) {
     let mut s = absorb(rate, seed[0..seedlen], suf, n)
     let mut p = absorb(rate, seed[0..seedlen], suf, n)
     let blocks: size = 3
-    let mut got = [4]strbuf{}
-    let mut pub_got = [4]strbuf{}
+    let mut got = [4]string{}
+    let mut pub_got = [4]string{}
     for _ in 0..blocks {
         let mut out = [4][168]Secret[u8]{}
         let mut pout = [4][168]u8{}
@@ -34,13 +34,13 @@ fn check(rate: size, seedlen: size, n: size, salt: size) {
         }
     }
     for k in 0..4 as size {
-        let mut msg = strbuf()
+        let mut msg = ""
         for i in 0..seedlen { msg.push_byte(declassify(seed[i])) }
         for i in 0..n { msg.push_byte(suf[k][i]) }
-        let m = msg.into_string()
+        let m = msg
         let want = if rate == shake128_rate { sha3.shake128(m, blocks * rate) } else { sha3.shake256(m, blocks * rate) }
-        let a = got[k].copy().into_string()
-        let b = pub_got[k].copy().into_string()
+        let a = got[k].copy()
+        let b = pub_got[k].copy()
         assert(a == want, f"stream {k} of rate {rate}, seed {seedlen}, suffix {n}, salt {salt}")
         assert(b == want, f"public stream {k} of rate {rate}, seed {seedlen}, suffix {n}, salt {salt}")
     }

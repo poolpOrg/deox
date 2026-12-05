@@ -83,7 +83,7 @@ fn named() -> Result[int, Fail] { return Ok(1) }
     with s = task.scope() {
         s.start(work)
         s.wait()?
-    }`, "start starts a task on work, a function value of type fn() -> size! that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: s.start(fn() { ... })"},
+    }`, "start starts a task on work, a function value of type fn() -> int! that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: s.start(fn() { ... })"},
 	}
 	for _, tc := range cases {
 		checkScopeCase(t, tc.name, head+fn+"    "+tc.body+"\n    return Ok\n}\nfn main() {}\n", tc.want)
@@ -323,8 +323,9 @@ fn fold(xs: []u8) -> u64 { return xs.len() as u64 }
 	for _, tc := range cases {
 		checkScopeCase(t, tc.name, head+fn+"    "+tc.body+"\n    return Ok\n}\nfn main() {}\n", tc.want)
 	}
+	// A pub function states its bounds; a private one's are inferred.
 	const generic = `import "task"
-fn count[T](xs: List[T]) -> Result[size, Error] {
+pub fn count[T](xs: List[T]) -> Result[size, Error] {
     with s = task.scope() {
         let h = s.start(fn() { return Ok(xs.len()) })
         s.wait()?

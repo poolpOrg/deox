@@ -37,13 +37,13 @@ fn fake_open(key: string, nonce: string, sealed: string, aad: string) -> string!
     let mut list = List[Aead]()
     list.push(new("One", 4, 2, 16, fake_seal, fake_open))
     list.push(new("Two", 4, 3, 16, fake_seal, fake_open))
-    let mut names = strbuf()
+    let mut names = ""
     for a in list {
         names.push(a.name)
         names.push(" ")
         assert((a.seal("kkkk", "n", "p", "") or "").len() > 0, "each one seals")
     }
-    assert(names.into_string() == "One Two ", "both are there")
+    assert(names == "One Two ", "both are there")
 }
 
 @test fn every_error_has_a_message_of_its_own() {

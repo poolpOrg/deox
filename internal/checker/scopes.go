@@ -284,7 +284,7 @@ func (c *Checker) scopeShareable(v *types.Var, pos token.Pos) bool {
 	if types.IsTrivial(v.Type) || (types.IsShareable(v.Type) && !unsharedParam(v.Type)) {
 		return true
 	}
-	c.errorf(pos, "the task borrows %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once. Put it in a sync.mutex, or move it into one task", v.Name(), v.Type)
+	c.needf(v.Type, "shareable", pos, "the task borrows %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once. Put it in a sync.mutex, or move it into one task", v.Name(), v.Type)
 	return false
 }
 

@@ -30,7 +30,7 @@ fn read_in_pieces(text: string, step: size, piece: size) -> string {
         Err(e)  => return e.message()
     }
     let mut body = b
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let got = match body.next(piece) {
             Ok(got) => got
@@ -41,7 +41,7 @@ fn read_in_pieces(text: string, step: size, piece: size) -> string {
         sb.push(got)
     }
     assert(body.finished(), "finished at the end")
-    return sb.into_string()
+    return sb
 }
 
 @test fn a_body_is_read_in_pieces_of_any_size() {

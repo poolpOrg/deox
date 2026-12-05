@@ -544,7 +544,7 @@ runtime.live_boxes() - base
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	// The ten of the first xs, hidden and alive, and the two of the
 	// second: not the one shown, nor the one of the input that failed.
-	if last := lines[len(lines)-1]; last != "size = 12" {
+	if last := lines[len(lines)-1]; last != "int = 12" {
 		t.Errorf("boxes alive at the end: %s, want 12\n%s", last, out)
 	}
 }

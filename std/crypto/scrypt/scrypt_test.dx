@@ -5,13 +5,13 @@ import "strings"
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.dx runs.
 fn input(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x: u32 = 0x20261119
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
     }
-    return sb.into_string()
+    return sb
 }
 
 // A List of the numbers, so that the loops over them are not unrolled.
@@ -98,7 +98,7 @@ fn refused(r: string!, want: string) -> bool {
     assert(refused(derive_within("pw", "salt", 1024, 8, 1, 32, 1 << 20), "1052672 bytes of memory, and the cap is 1048576"), "over a cap given")
     assert(!refused(derive_within("pw", "salt", 1024, 8, 1, 32, 1052672), ""), "exactly a cap given")
     assert(memory(1024, 8, 1) == 1024 * (1024 + 4) && memory(16384, 8, 1) == 1024 * (16384 + 4), "the memory of the usual parameters")
-    assert(memory(1 as size << 62, 1 << 20, 4) == 0xFFFF_FFFF_FFFF_FFFF, "memory saturates")
+    assert(memory(1 as size << 62, 1 << 20, 4) == int.max, "memory saturates")
     assert(match check(16, 8, 1, 32, default_max_memory) { Ok(_) => true, Err(_) => false }, "check accepts what derive would")
     assert(match check(16, 8, 1, 32, 100) { Ok(_) => false, Err(_) => true }, "check refuses what derive would")
     assert(derive_within("pw", "salt", 16, 8, 1, 32, 1 << 20) == derive("pw", "salt", 16, 8, 1, 32), "the cap changes nothing else")

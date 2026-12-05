@@ -27,23 +27,23 @@ fn unhex(s: string) -> string {
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[(state >> 33) as size % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
-    return sb.into_string()
+    return sb
 }
 
 fn noise(seed: u64, n: size) -> string {
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn outcome(r: string!) -> string {
@@ -105,7 +105,7 @@ fn dict_fails(r: Dict!) -> bool {
 }
 
 fn inputs() -> List[string] {
-    let mut every = strbuf()
+    let mut every = ""
     for i in 0..768 { every.push_byte(u8.truncate(i)) }
     let mut out = List[string]()
     out.push("")
@@ -115,7 +115,7 @@ fn inputs() -> List[string] {
     out.push(prose(6, 70000))
     out.push(strings.repeat("a", 300000))
     out.push(strings.repeat("ab", 70000) + strings.repeat("xyz", 30000))
-    out.push(every.into_string())
+    out.push(every)
     out.push(noise(3, 150000))
     // Text with repeats inside the window and far outside a block.
     out.push(strings.repeat(prose(8, 90000) + noise(4, 3000), 3))
@@ -160,7 +160,7 @@ fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
 
 // Mem gathers what is written to it.
 struct Mem {
-    sb: strbuf
+    sb: string
 }
 
 fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
@@ -169,13 +169,13 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
 }
 
 fn read_all(r: mut Reader[Src]) -> string! {
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let piece = r.read_some(5000)?
         if piece.len() == 0 { break }
         sb.push(piece)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 @test fn a_reader_decodes_what_trickles_in() -> ()! {
@@ -216,7 +216,7 @@ fn read_all(r: mut Reader[Src]) -> string! {
 
 @test fn a_writer_makes_one_frame() -> ()! {
     let text = prose(13, 3000000)
-    let mut w = writer(Mem{ sb: strbuf() }, 1)
+    let mut w = writer(Mem{ sb: "" }, 1)
     let mut at: size = 0
     let mut step: size = 1
     while at < text.len() {
@@ -229,29 +229,29 @@ fn read_all(r: mut Reader[Src]) -> string! {
     w.flush()?
     w.close()?
     w.write("ignored")?
-    let packed = w.sink().sb.copy().into_string()
+    let packed = w.sink().sb.copy()
     assert(decompress(packed)? == text, "what a Writer wrote")
     assert(packed.len() < text.len() / 2, "and it shrank")
     // A flush makes what was written readable at once.
-    let mut f = writer(Mem{ sb: strbuf() }, 3)
+    let mut f = writer(Mem{ sb: "" }, 3)
     f.write("first")?
     f.flush()?
-    let mut r = reader(Src{ data: f.sink().sb.copy().into_string(), pos: 0, step: 1 << 30 })
+    let mut r = reader(Src{ data: f.sink().sb.copy(), pos: 0, step: 1 << 30 })
     assert(r.read_some(100)? == "first", "after a flush")
     // An empty Writer is an empty frame.
-    let mut e = writer(Mem{ sb: strbuf() }, 3)
+    let mut e = writer(Mem{ sb: "" }, 3)
     e.close()?
-    assert(decompress(e.sink().sb.copy().into_string())? == "", "nothing written")
+    assert(decompress(e.sink().sb.copy())? == "", "nothing written")
     return Ok
 }
 
 // patched is data with the byte at `at` changed.
 fn patched(data: string, at: size, flip: u8) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(data[..at])
     sb.push_byte(data[at] ^ flip)
     sb.push(data[at + 1..])
-    return sb.into_string()
+    return sb
 }
 
 @test fn bad_frames_are_errors() -> ()! {
@@ -287,7 +287,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
 fn survive(data: string, d: Dict) -> bool {
     let whole = decompress_with(data, 1 << 20, 1 << 23, d)
     let mut r = reader_with(Src{ data: data.copy(), pos: 0, step: 1 << 30 }, 1 << 23, d)
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut ok = true
     loop {
         match r.read_some(1 << 16) {
@@ -303,7 +303,7 @@ fn survive(data: string, d: Dict) -> bool {
     }
     match whole {
         Ok(s)  => {
-            assert(ok && s == sb.into_string(), "the two decoders disagree on a frame both accept")
+            assert(ok && s == sb, "the two decoders disagree on a frame both accept")
             return true
         }
         Err(_) => {
@@ -379,7 +379,7 @@ fn (g: mut Rng) next(n: size) -> size {
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: mut Rng, good: string) -> string {
     let n = good.len()
-    let mut sb = strbuf()
+    let mut sb = ""
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -411,7 +411,7 @@ fn mutate(g: mut Rng, good: string) -> string {
             for i in 0..n { sb.push_byte(bytes[i]) }
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn random_mutations_are_survived() {

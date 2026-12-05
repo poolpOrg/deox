@@ -57,12 +57,12 @@ import "strings"
 // The sums take eight bytes at a step; byte by byte is the definition.
 @test fn crc_in_steps_of_eight_is_crc_byte_by_byte() {
     let mut state: u64 = 2026
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..1000 {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
     }
-    let data = sb.into_string()
+    let data = sb
     for n in [0, 1, 7, 8, 9, 15, 16, 17, 63, 64, 65, 999, 1000] {
         let mut slow32: u32 = 0xFFFFFFFF
         let mut slow64: u64 = 0xFFFFFFFFFFFFFFFF

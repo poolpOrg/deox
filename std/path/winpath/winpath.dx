@@ -99,7 +99,7 @@ pub fn volume(p: string) -> string {
 
 /// p with every slash made a backslash.
 pub fn from_slash(p: string) -> string {
-    let mut b = strbuf()
+    let mut b = ""
     for i in 0..p.len() {
         if p[i] == '/' {
             b.push_byte('\\')
@@ -107,12 +107,12 @@ pub fn from_slash(p: string) -> string {
             b.push_byte(p[i])
         }
     }
-    return b.into_string()
+    return b
 }
 
 /// p with every backslash made a slash.
 pub fn to_slash(p: string) -> string {
-    let mut b = strbuf()
+    let mut b = ""
     for i in 0..p.len() {
         if p[i] == '\\' {
             b.push_byte('/')
@@ -120,7 +120,7 @@ pub fn to_slash(p: string) -> string {
             b.push_byte(p[i])
         }
     }
-    return b.into_string()
+    return b
 }
 
 /// Whether p names the same file whatever the current directory and
@@ -198,7 +198,7 @@ fn first_has_colon(p: string) -> bool {
 
 // add_elem appends an element to a path being joined in b, whose last
 // byte so far is last.
-fn add_elem(b: mut strbuf, last: mut u8, e: string) {
+fn add_elem(b: mut string, last: mut u8, e: string) {
     let mut s: size = 0
     if b.len() > 0 {
         if is_sep(last) {
@@ -224,11 +224,11 @@ fn add_elem(b: mut strbuf, last: mut u8, e: string) {
 /// result; an empty element is ignored, and "" is returned when all
 /// are. A list is spread: join(..parts).
 pub fn join(elems: ..string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut last: u8 = 0
     for e in elems { add_elem(&sb, &last, e) }
     if sb.len() == 0 { return "" }
-    return clean(sb.into_string())
+    return clean(sb)
 }
 
 /// The last element of p, trailing separators and the volume set
@@ -327,7 +327,7 @@ pub fn rel(base_dir: string, target: string) -> Option[string] {
     if b[b0..elem_end(b, b0)] == ".." { return None }
     if b0 == bl { return Some(t[t0..].copy()) }
     // What is left of the base is climbed out of, an element at a time.
-    let mut out = strbuf()
+    let mut out = ""
     out.push("..")
     for k in b0..bl {
         if b[k] == '\\' { out.push("\\..") }
@@ -336,5 +336,5 @@ pub fn rel(base_dir: string, target: string) -> Option[string] {
         out.push_byte('\\')
         out.push(t[t0..])
     }
-    return Some(out.into_string())
+    return Some(out)
 }
