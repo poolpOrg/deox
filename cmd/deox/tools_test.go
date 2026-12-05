@@ -43,7 +43,7 @@ fn main() {
     c = 4
     a += b + c
     bump(&c)
-    let xs: List[int] = List[int]()
+    let xs: List[int] = []
     let s = strings.trim("  x  ", " ")
     print(f"{a} {xs.len()} {s}")
 }
@@ -53,7 +53,6 @@ main.dx:7: Write let mut for var
 main.dx:8: Write let mut for mut
 main.dx:9: Declare c with let mut
 main.dx:12: Pass it as a mutable borrow: add &
-main.dx:13: Write List[int]()
 `
 	path := filepath.Join(dir, "main.dx")
 	if err := os.WriteFile(path, []byte(before), 0o644); err != nil {
@@ -134,7 +133,7 @@ func TestScript(t *testing.T) {
 // top-level let is refused with what to do instead.
 func testScriptStatements(t *testing.T, cache string) {
 	dir, bin := t.TempDir(), t.TempDir()
-	src := "#!/usr/bin/env deox\nimport \"os\"\nimport \"os/process\"\n\nfn shout(s: string) -> string {\n    return f\"{s}!\"\n}\n\nlet argv = os.args()\nfor a in argv[1..] {\n    print(shout(a))\n}\ncmd\"true\".run()?\nif argv.len() > 2 {\n    return Ok\n}\nlet text = os.read_file(\"/nonexistent/x\")?\nprint(text)\n"
+	src := "#!/usr/bin/env deox\nimport \"os\"\nimport \"os/process\"\n\nfn shout(s: string) -> string {\n    return f\"{s}!\"\n}\n\nlet argv = os.args()\nfor a in argv[1..] {\n    print(shout(a))\n}\nprocess.command(\"true\").run()?\nif argv.len() > 2 {\n    return Ok\n}\nlet text = os.read_file(\"/nonexistent/x\")?\nprint(text)\n"
 	if err := os.WriteFile(filepath.Join(bin, "shout"), []byte(src), 0o755); err != nil {
 		t.Fatal(err)
 	}

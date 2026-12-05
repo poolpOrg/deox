@@ -860,6 +860,8 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		return c.fstring(e)
 	case *ast.CmdLit:
 		return c.cmdLit(e, want)
+	case *ast.CollectionLit:
+		return c.collectionLit(e, want)
 	case *ast.ParenExpr:
 		return c.expr(e.X, want)
 	case *ast.UnaryExpr:
@@ -958,6 +960,7 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 		return c.invalidOp(e.At)
 	}
 	c.info.Uses[e] = obj
+	c.noteUse(obj)
 	switch o := obj.(type) {
 	case *types.Var:
 		if o.Type == nil && c.lens != nil && len(c.lens.stack) > 0 {
@@ -1937,6 +1940,14 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
 		}
+		if b, isBasic := x.typ.(*types.Basic); isBasic && c.basicAssoc[b.Kind][e.Sel] != nil {
+			fn := c.basicAssoc[b.Kind][e.Sel]
+			if fn.Sig == nil {
+				return c.invalidOp(e.At)
+			}
+			c.info.Selections[e] = &Selection{Kind: SelPkgMember, Obj: fn}
+			return &operand{mode: funcref, fn: fn, sig: fn.Sig, typ: fn.Sig, pos: e.At}
+		}
 		if ok && e.Sel == "from_bits" && types.IsSimd(n) {
 			// The float lanes whose encodings a Simd of integers holds.
 			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}
@@ -2783,6 +2794,9 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		return types.Typ[types.Invalid]
 	case *ast.ParenExpr:
 		return c.typeArg(a.X)
+	case *ast.TryExpr:
+		// f[int?](x): T? where a type is parsed as an expression.
+		return c.preludeInst(c.optionType, []types.Type{c.typeArg(a.X)}, []token.Pos{a.X.Pos()})
 	case *ast.TupleLit:
 		t := &types.Tuple{}
 		for _, el := range a.Elems {
@@ -2997,6 +3011,9 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 
 func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	if op, ok := c.variantIs(e); ok {
+		return op
+	}
+	if op, ok := c.commandArg(e); ok {
 		return op
 	}
 	if op, ok := c.fieldGet(e); ok {
@@ -3640,7 +3657,7 @@ func (c *Checker) variantValueWant(callee *operand, e *ast.CallExpr, inst *types
 			continue
 		}
 		c.fixOpen(op, f.Type)
-		c.assignTo(op, f.Type, inst.String()+"."+v.Name, op.pos)
+		c.assignTo(op, f.Type, types.LongString(inst)+"."+v.Name, op.pos)
 		c.consume(op, "construct "+v.Name)
 		payload = op
 	}
@@ -4321,8 +4338,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				continue
 			}
 			if p.Mode == ast.Own {
-				c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
-				c.consume(op, "pass "+p.Name+" by own")
+				c.assignTo(op, p.Type, c.argContext(bound[i], p.Name, name), op.pos)
+				c.consume(op, c.ownContext(bound[i], p.Name))
 				if c.spawning && !types.IsShareable(op.typ) {
 					c.errorf(op.pos, "cannot pass a value of type %s to a task started in a scope or group; it is not shareable (SPEC §6.3): tasks run on other threads at once", op.typ)
 				} else if _, lit := unparenExpr(bound[i]).(*ast.FuncLit); taskSpawn && !lit && !types.IsShareable(op.typ) {
@@ -5205,8 +5222,8 @@ func (c *Checker) mutSubject(e ast.Expr, subj *operand, st types.Type, form stri
 // subjectPattern checks a pattern against a subject. The bindings of a
 // tuple of borrows borrow from the variable of their own element.
 func (c *Checker) subjectPattern(p ast.Pattern, t types.Type, borrowed bool, subj *operand) {
-	// Only here may a pattern fail, so only here is a name that is a
-	// package-level constant compared rather than bound.
+	// Only here may a pattern fail, so only here is a qualified name
+	// that is a package-level constant compared.
 	c.refutable = true
 	defer func() { c.refutable = false }()
 	defer func() { c.patDerefs = nil }()
@@ -5269,10 +5286,15 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 			// An array literal where a slice is borrowed (sliceArg).
 			elem = u.Elem
 		}
-		if len(e.Elems) == 0 && c.isList(want) {
-			// No literal becomes a List, so the empty one does not either.
-			c.fixf(e.At, c.emptyFix(e, fmt.Sprintf("%s()", want)), "[] is the empty array, and an array literal does not become a List; write %s() for an empty list", want)
-			return c.invalidOp(e.At)
+		if len(e.Elems) == 0 && e.Type == nil && c.isList(want) {
+			// [] where a List is wanted is the empty list, [T][] (SPEC
+			// §4.2), and is compiled as that literal.
+			lit, ok := c.info.Erased[e].(*ast.CollectionLit)
+			if !ok {
+				lit = &ast.CollectionLit{At: e.At, Kind: ast.ListColl, Open: e.At, End: e.End}
+				c.info.Erased[e] = lit
+			}
+			return c.collectionLit(lit, want)
 		}
 	}
 	if length >= 0 && int64(len(e.Elems)) > length && len(e.Elems) != 0 {
@@ -5327,7 +5349,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		c.consume(op, "build an array")
 	}
 	if elem == nil {
-		c.errorf(e.At, "[] has no element type here: nothing says what it holds; write [0]T{}, or use it where an array or a slice of a known type is wanted")
+		c.fixf(e.At, c.emptyFix(e, "[T][]"), "[] has no element type here: nothing says what it holds; write [T][] for an empty List[T], or use it where a list, an array or a slice of a known type is wanted")
 		return c.invalidOp(e.At)
 	}
 	if lenParam != nil {
@@ -5848,6 +5870,7 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		c.patMut, c.patPart = mut, c.partID(e.Subject)
 		c.subjectPattern(arm.Pattern, st, bindBorrow, subj)
 		c.patMut = false
+		catchAll := c.watchCatchAll(arm.Pattern)
 		if arm.Guard != nil {
 			c.armGuard(arm)
 		}
@@ -5857,6 +5880,7 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		} else {
 			op = c.expr(arm.Body, want)
 		}
+		c.unusedCatchAll(catchAll, st)
 		c.yieldOwned(op)
 		if op.mode == value && isResultType(op.typ, c.resultType) && want == nil {
 			// A statement-position match that yields a Result silently is
@@ -6151,28 +6175,84 @@ func (c *Checker) controlExpr(e *ast.ControlExpr) *operand {
 // ---------------------------------------------------------------------------
 // Patterns
 
-// constPattern reports whether a bare name in a refutable pattern is a
-// constant to compare against: a package-level let of a number, a rune,
-// a bool or a string, of the subject's type. It returns a use of that
-// value for the backends to read; anything else is a binding.
-func (c *Checker) constPattern(p *ast.BindPat, t types.Type) *ast.Ident {
-	if !c.refutable {
-		return nil
+// qualifiedConst reports whether a qualified name in a pattern,
+// config.LIMIT or Self.LIMIT, is a constant to compare against: a
+// package-level let or const of a number, a rune, a bool or a string,
+// of the subject's type, of the package named or of this one (SPEC
+// §2.9). A bare name is never one: it is a variant or a binding. It
+// returns, when ok, a use of the constant for the backends to read, or
+// nil after an error; a name that is not a constant is left to the
+// variant patterns.
+func (c *Checker) qualifiedConst(p *ast.VariantPat, t types.Type) (use ast.Expr, ok bool) {
+	if len(p.Path) != 2 || p.End.IsValid() {
+		return nil, false
 	}
-	pv, ok := c.fn.scope.Lookup(p.Name).(*types.Var)
-	if !ok || pv.Pkg == nil || pv.Mutable || !types.Identical(pv.Type, t) {
-		return nil
+	head, name := p.Path[0], p.Path[1]
+	var pv *types.Var
+	var shown string
+	if head == "Self" {
+		// Self is a type only in an interface's declarations; where it
+		// is an enum with this variant, the variant wins.
+		if tn, _ := typeNamed(c.fn.scope, "Self"); tn != nil {
+			if n, isNamed := tn.(*types.TypeName).Type.(*types.Named); isNamed {
+				if en, isEnum := n.Underlying().(*types.Enum); isEnum && en.Lookup(name) != nil {
+					return nil, false
+				}
+			}
+		}
+		for s := c.fn.scope; s != nil && pv == nil; s = s.Parent {
+			if v, isVar := s.LookupLocal(name).(*types.Var); isVar && v.Pkg != nil {
+				pv = v
+			}
+		}
+		if pv == nil {
+			c.errorf(p.At, "Self.%s: this package has no constant %s", name, name)
+			return nil, true
+		}
+		id := &ast.Ident{At: p.At, Name: name}
+		c.info.Uses[id] = pv
+		c.info.Types[id] = pv.Type
+		use, shown = id, "Self."+name
+	} else {
+		pn, isPkg := c.fn.scope.Lookup(head).(*types.PkgName)
+		if !isPkg {
+			return nil, false
+		}
+		obj := pn.Pkg.Scope.LookupLocal(name)
+		if _, isVariant := obj.(*types.VariantName); isVariant {
+			return nil, false
+		}
+		v, isVar := obj.(*types.Var)
+		if !isVar || !isExported(obj) {
+			c.errorf(p.At, "package %s has no exported constant %s", head, name)
+			return nil, true
+		}
+		pv = v
+		sel := &ast.SelectorExpr{At: p.At, X: &ast.Ident{At: p.At, Name: head}, Sel: name}
+		if op := c.expr(sel, nil); op.mode == invalid {
+			return nil, true
+		}
+		use, shown = sel, head+"."+name
 	}
-	if c.secretPattern(p.At, t) {
-		return nil
+	switch {
+	case !c.refutable:
+		// Where a pattern must always match, the check of that says so.
+		return nil, true
+	case pv.Mutable:
+		c.errorf(p.At, "%s is a let mut, not a constant, and a pattern compares only with a constant; compare in a guard: x if x == %s", shown, shown)
+		return nil, true
+	case c.secretPattern(p.At, t):
+		return nil, true
 	}
 	if _, basic := types.Underlying(t).(*types.Basic); !basic {
-		return nil
+		c.errorf(p.At, "%s compares with a constant, and a pattern compares a number, a rune, a bool or a string, not a %s; compare in a guard: x if x == %s", shown, t, shown)
+		return nil, true
 	}
-	id := &ast.Ident{At: p.At, Name: p.Name}
-	c.info.Uses[id] = pv
-	c.info.Types[id] = pv.Type
-	return id
+	if !types.Identical(pv.Type, t) {
+		c.errorf(p.At, "constant %s has type %s, and the subject %s", shown, pv.Type, t)
+		return nil, true
+	}
+	return use, true
 }
 
 // pattern checks p against type t, declaring its bindings in the current
@@ -6206,10 +6286,6 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 				c.info.Patterns[p] = &VariantInfo{Enum: n, Variant: vn.Variant}
 				return 0
 			}
-		}
-		if id := c.constPattern(p, t); id != nil {
-			c.info.PatConsts[p] = id
-			return 0
 		}
 		c.bindWhole(p, t, borrowed, from)
 		return 1
@@ -6296,6 +6372,12 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 		}
 		return count
 	case *ast.VariantPat:
+		if use, ok := c.qualifiedConst(p, t); ok {
+			if use != nil {
+				c.info.PatConsts[p] = use
+			}
+			return 0
+		}
 		en, v := c.resolveVariantPat(p, t)
 		if v == nil {
 			return 0
@@ -6492,9 +6574,6 @@ func (c *Checker) irrefutable(p ast.Pattern, t types.Type) bool {
 	case *ast.WildcardPat:
 		return true
 	case *ast.BindPat:
-		if c.info.PatConsts[p] != nil {
-			return false
-		}
 		if n, ok := t.(*types.Named); ok {
 			if en, ok := n.Underlying().(*types.Enum); ok && en.Lookup(p.Name) != nil {
 				return len(en.Variants) == 1
@@ -6575,7 +6654,7 @@ func (c *Checker) floatBits(callee *operand, e *ast.CallExpr) *operand {
 	if x.mode == invalid {
 		return x
 	}
-	c.assignTo(x, from, t.String()+"."+name, x.pos)
+	c.assignTo(x, from, types.LongString(t)+"."+name, x.pos)
 	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: to, Args: []ast.Expr{e.Args[0].Value}, Conv: callee.conv}
 	return &operand{mode: value, typ: to, pos: e.At}
 }

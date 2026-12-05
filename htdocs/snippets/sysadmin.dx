@@ -19,8 +19,8 @@ fn head() -> Result[string, Error] {
 // Command literals: split into words when built, each {x} exactly one
 // argument, whatever it holds. No shell runs.
 fn backup(out: string, dir: string, files: List[string]) -> Result[string, Error] {
-    cmd"tar -czf {out} -C {dir} {..files}".run()?
-    let head = cmd"git rev-parse --short HEAD".output()?
+    process.command("tar -czf {out} -C {dir} {..files}").run()?
+    let head = process.command("git rev-parse --short HEAD").output()?
     return Ok(head)
 }
 

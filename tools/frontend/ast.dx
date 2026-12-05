@@ -146,6 +146,7 @@ pub enum Type {
     ConstType(ConstType)
     UnitArgType(UnitArgType)
     NamedType(NamedType)
+    KnownType(KnownType)
     ArrayType(ArrayType)
     SliceType(SliceType)
     TupleType(TupleType)
@@ -153,6 +154,8 @@ pub enum Type {
     WeakType(WeakType)
     ChanType(ChanType)
     FuncType(FuncType)
+    OptionalType(OptionalType)
+    FallibleType(FallibleType)
     PtrType(PtrType)
     BorrowType(BorrowType)
     BoundSet(BoundSet)
@@ -161,39 +164,45 @@ pub enum Type {
 
 fn (e: Type) dump(depth: int, sb: mut strbuf) {
     match e {
-        ConstType(n)   => n.dump(depth, &sb)
-        UnitArgType(n) => n.dump(depth, &sb)
-        NamedType(n)   => n.dump(depth, &sb)
-        ArrayType(n)   => n.dump(depth, &sb)
-        SliceType(n)   => n.dump(depth, &sb)
-        TupleType(n)   => n.dump(depth, &sb)
-        RefType(n)     => n.dump(depth, &sb)
-        WeakType(n)    => n.dump(depth, &sb)
-        ChanType(n)    => n.dump(depth, &sb)
-        FuncType(n)    => n.dump(depth, &sb)
-        PtrType(n)     => n.dump(depth, &sb)
-        BorrowType(n)  => n.dump(depth, &sb)
-        BoundSet(n)    => n.dump(depth, &sb)
-        BoundParam(n)  => n.dump(depth, &sb)
+        ConstType(n)    => n.dump(depth, &sb)
+        UnitArgType(n)  => n.dump(depth, &sb)
+        NamedType(n)    => n.dump(depth, &sb)
+        KnownType(n)    => n.dump(depth, &sb)
+        ArrayType(n)    => n.dump(depth, &sb)
+        SliceType(n)    => n.dump(depth, &sb)
+        TupleType(n)    => n.dump(depth, &sb)
+        RefType(n)      => n.dump(depth, &sb)
+        WeakType(n)     => n.dump(depth, &sb)
+        ChanType(n)     => n.dump(depth, &sb)
+        FuncType(n)     => n.dump(depth, &sb)
+        OptionalType(n) => n.dump(depth, &sb)
+        FallibleType(n) => n.dump(depth, &sb)
+        PtrType(n)      => n.dump(depth, &sb)
+        BorrowType(n)   => n.dump(depth, &sb)
+        BoundSet(n)     => n.dump(depth, &sb)
+        BoundParam(n)   => n.dump(depth, &sb)
     }
 }
 
 fn (e: Type) walk_lines(s: mut Span) {
     match e {
-        ConstType(n)   => n.walk_lines(&s)
-        UnitArgType(n) => n.walk_lines(&s)
-        NamedType(n)   => n.walk_lines(&s)
-        ArrayType(n)   => n.walk_lines(&s)
-        SliceType(n)   => n.walk_lines(&s)
-        TupleType(n)   => n.walk_lines(&s)
-        RefType(n)     => n.walk_lines(&s)
-        WeakType(n)    => n.walk_lines(&s)
-        ChanType(n)    => n.walk_lines(&s)
-        FuncType(n)    => n.walk_lines(&s)
-        PtrType(n)     => n.walk_lines(&s)
-        BorrowType(n)  => n.walk_lines(&s)
-        BoundSet(n)    => n.walk_lines(&s)
-        BoundParam(n)  => n.walk_lines(&s)
+        ConstType(n)    => n.walk_lines(&s)
+        UnitArgType(n)  => n.walk_lines(&s)
+        NamedType(n)    => n.walk_lines(&s)
+        KnownType(n)    => n.walk_lines(&s)
+        ArrayType(n)    => n.walk_lines(&s)
+        SliceType(n)    => n.walk_lines(&s)
+        TupleType(n)    => n.walk_lines(&s)
+        RefType(n)      => n.walk_lines(&s)
+        WeakType(n)     => n.walk_lines(&s)
+        ChanType(n)     => n.walk_lines(&s)
+        FuncType(n)     => n.walk_lines(&s)
+        OptionalType(n) => n.walk_lines(&s)
+        FallibleType(n) => n.walk_lines(&s)
+        PtrType(n)      => n.walk_lines(&s)
+        BorrowType(n)   => n.walk_lines(&s)
+        BoundSet(n)     => n.walk_lines(&s)
+        BoundParam(n)   => n.walk_lines(&s)
     }
 }
 
@@ -207,20 +216,23 @@ pub fn (e: Type) lines() -> Span {
 /// Where the node begins, as its Pos() says.
 pub fn (e: Type) pos() -> Pos {
     return match e {
-        ConstType(n)   => n.pos()
-        UnitArgType(n) => n.pos()
-        NamedType(n)   => n.pos()
-        ArrayType(n)   => n.pos()
-        SliceType(n)   => n.pos()
-        TupleType(n)   => n.pos()
-        RefType(n)     => n.pos()
-        WeakType(n)    => n.pos()
-        ChanType(n)    => n.pos()
-        FuncType(n)    => n.pos()
-        PtrType(n)     => n.pos()
-        BorrowType(n)  => n.pos()
-        BoundSet(n)    => n.pos()
-        BoundParam(n)  => n.pos()
+        ConstType(n)    => n.pos()
+        UnitArgType(n)  => n.pos()
+        NamedType(n)    => n.pos()
+        KnownType(n)    => n.pos()
+        ArrayType(n)    => n.pos()
+        SliceType(n)    => n.pos()
+        TupleType(n)    => n.pos()
+        RefType(n)      => n.pos()
+        WeakType(n)     => n.pos()
+        ChanType(n)     => n.pos()
+        FuncType(n)     => n.pos()
+        OptionalType(n) => n.pos()
+        FallibleType(n) => n.pos()
+        PtrType(n)      => n.pos()
+        BorrowType(n)   => n.pos()
+        BoundSet(n)     => n.pos()
+        BoundParam(n)   => n.pos()
     }
 }
 
@@ -342,6 +354,7 @@ pub enum Expr {
     StructLit(StructLit)
     TupleLit(TupleLit)
     ArrayLit(ArrayLit)
+    CollectionLit(CollectionLit)
     ParenExpr(ParenExpr)
     FuncLit(FuncLit)
     IfExpr(IfExpr)
@@ -358,61 +371,63 @@ pub enum Expr {
 
 fn (e: Expr) dump(depth: int, sb: mut strbuf) {
     match e {
-        Ident(n)        => n.dump(depth, &sb)
-        BasicLit(n)     => n.dump(depth, &sb)
-        FString(n)      => n.dump(depth, &sb)
-        CmdLit(n)       => n.dump(depth, &sb)
-        UnaryExpr(n)    => n.dump(depth, &sb)
-        BinaryExpr(n)   => n.dump(depth, &sb)
-        RangeExpr(n)    => n.dump(depth, &sb)
-        CallExpr(n)     => n.dump(depth, &sb)
-        IndexExpr(n)    => n.dump(depth, &sb)
-        SelectorExpr(n) => n.dump(depth, &sb)
-        StructLit(n)    => n.dump(depth, &sb)
-        TupleLit(n)     => n.dump(depth, &sb)
-        ArrayLit(n)     => n.dump(depth, &sb)
-        ParenExpr(n)    => n.dump(depth, &sb)
-        FuncLit(n)      => n.dump(depth, &sb)
-        IfExpr(n)       => n.dump(depth, &sb)
-        MatchExpr(n)    => n.dump(depth, &sb)
-        BlockExpr(n)    => n.dump(depth, &sb)
-        TryExpr(n)      => n.dump(depth, &sb)
-        OrExpr(n)       => n.dump(depth, &sb)
-        ControlExpr(n)  => n.dump(depth, &sb)
-        RefExpr(n)      => n.dump(depth, &sb)
-        WeakExpr(n)     => n.dump(depth, &sb)
-        ChanExpr(n)     => n.dump(depth, &sb)
-        TypeExpr(n)     => n.dump(depth, &sb)
+        Ident(n)         => n.dump(depth, &sb)
+        BasicLit(n)      => n.dump(depth, &sb)
+        FString(n)       => n.dump(depth, &sb)
+        CmdLit(n)        => n.dump(depth, &sb)
+        UnaryExpr(n)     => n.dump(depth, &sb)
+        BinaryExpr(n)    => n.dump(depth, &sb)
+        RangeExpr(n)     => n.dump(depth, &sb)
+        CallExpr(n)      => n.dump(depth, &sb)
+        IndexExpr(n)     => n.dump(depth, &sb)
+        SelectorExpr(n)  => n.dump(depth, &sb)
+        StructLit(n)     => n.dump(depth, &sb)
+        TupleLit(n)      => n.dump(depth, &sb)
+        ArrayLit(n)      => n.dump(depth, &sb)
+        CollectionLit(n) => n.dump(depth, &sb)
+        ParenExpr(n)     => n.dump(depth, &sb)
+        FuncLit(n)       => n.dump(depth, &sb)
+        IfExpr(n)        => n.dump(depth, &sb)
+        MatchExpr(n)     => n.dump(depth, &sb)
+        BlockExpr(n)     => n.dump(depth, &sb)
+        TryExpr(n)       => n.dump(depth, &sb)
+        OrExpr(n)        => n.dump(depth, &sb)
+        ControlExpr(n)   => n.dump(depth, &sb)
+        RefExpr(n)       => n.dump(depth, &sb)
+        WeakExpr(n)      => n.dump(depth, &sb)
+        ChanExpr(n)      => n.dump(depth, &sb)
+        TypeExpr(n)      => n.dump(depth, &sb)
     }
 }
 
 fn (e: Expr) walk_lines(s: mut Span) {
     match e {
-        Ident(n)        => n.walk_lines(&s)
-        BasicLit(n)     => n.walk_lines(&s)
-        FString(n)      => n.walk_lines(&s)
-        CmdLit(n)       => n.walk_lines(&s)
-        UnaryExpr(n)    => n.walk_lines(&s)
-        BinaryExpr(n)   => n.walk_lines(&s)
-        RangeExpr(n)    => n.walk_lines(&s)
-        CallExpr(n)     => n.walk_lines(&s)
-        IndexExpr(n)    => n.walk_lines(&s)
-        SelectorExpr(n) => n.walk_lines(&s)
-        StructLit(n)    => n.walk_lines(&s)
-        TupleLit(n)     => n.walk_lines(&s)
-        ArrayLit(n)     => n.walk_lines(&s)
-        ParenExpr(n)    => n.walk_lines(&s)
-        FuncLit(n)      => n.walk_lines(&s)
-        IfExpr(n)       => n.walk_lines(&s)
-        MatchExpr(n)    => n.walk_lines(&s)
-        BlockExpr(n)    => n.walk_lines(&s)
-        TryExpr(n)      => n.walk_lines(&s)
-        OrExpr(n)       => n.walk_lines(&s)
-        ControlExpr(n)  => n.walk_lines(&s)
-        RefExpr(n)      => n.walk_lines(&s)
-        WeakExpr(n)     => n.walk_lines(&s)
-        ChanExpr(n)     => n.walk_lines(&s)
-        TypeExpr(n)     => n.walk_lines(&s)
+        Ident(n)         => n.walk_lines(&s)
+        BasicLit(n)      => n.walk_lines(&s)
+        FString(n)       => n.walk_lines(&s)
+        CmdLit(n)        => n.walk_lines(&s)
+        UnaryExpr(n)     => n.walk_lines(&s)
+        BinaryExpr(n)    => n.walk_lines(&s)
+        RangeExpr(n)     => n.walk_lines(&s)
+        CallExpr(n)      => n.walk_lines(&s)
+        IndexExpr(n)     => n.walk_lines(&s)
+        SelectorExpr(n)  => n.walk_lines(&s)
+        StructLit(n)     => n.walk_lines(&s)
+        TupleLit(n)      => n.walk_lines(&s)
+        ArrayLit(n)      => n.walk_lines(&s)
+        CollectionLit(n) => n.walk_lines(&s)
+        ParenExpr(n)     => n.walk_lines(&s)
+        FuncLit(n)       => n.walk_lines(&s)
+        IfExpr(n)        => n.walk_lines(&s)
+        MatchExpr(n)     => n.walk_lines(&s)
+        BlockExpr(n)     => n.walk_lines(&s)
+        TryExpr(n)       => n.walk_lines(&s)
+        OrExpr(n)        => n.walk_lines(&s)
+        ControlExpr(n)   => n.walk_lines(&s)
+        RefExpr(n)       => n.walk_lines(&s)
+        WeakExpr(n)      => n.walk_lines(&s)
+        ChanExpr(n)      => n.walk_lines(&s)
+        TypeExpr(n)      => n.walk_lines(&s)
     }
 }
 
@@ -426,31 +441,32 @@ pub fn (e: Expr) lines() -> Span {
 /// Where the node begins, as its Pos() says.
 pub fn (e: Expr) pos() -> Pos {
     return match e {
-        Ident(n)        => n.pos()
-        BasicLit(n)     => n.pos()
-        FString(n)      => n.pos()
-        CmdLit(n)       => n.pos()
-        UnaryExpr(n)    => n.pos()
-        BinaryExpr(n)   => n.pos()
-        RangeExpr(n)    => n.pos()
-        CallExpr(n)     => n.pos()
-        IndexExpr(n)    => n.pos()
-        SelectorExpr(n) => n.pos()
-        StructLit(n)    => n.pos()
-        TupleLit(n)     => n.pos()
-        ArrayLit(n)     => n.pos()
-        ParenExpr(n)    => n.pos()
-        FuncLit(n)      => n.pos()
-        IfExpr(n)       => n.pos()
-        MatchExpr(n)    => n.pos()
-        BlockExpr(n)    => n.pos()
-        TryExpr(n)      => n.pos()
-        OrExpr(n)       => n.pos()
-        ControlExpr(n)  => n.pos()
-        RefExpr(n)      => n.pos()
-        WeakExpr(n)     => n.pos()
-        ChanExpr(n)     => n.pos()
-        TypeExpr(n)     => n.pos()
+        Ident(n)         => n.pos()
+        BasicLit(n)      => n.pos()
+        FString(n)       => n.pos()
+        CmdLit(n)        => n.pos()
+        UnaryExpr(n)     => n.pos()
+        BinaryExpr(n)    => n.pos()
+        RangeExpr(n)     => n.pos()
+        CallExpr(n)      => n.pos()
+        IndexExpr(n)     => n.pos()
+        SelectorExpr(n)  => n.pos()
+        StructLit(n)     => n.pos()
+        TupleLit(n)      => n.pos()
+        ArrayLit(n)      => n.pos()
+        CollectionLit(n) => n.pos()
+        ParenExpr(n)     => n.pos()
+        FuncLit(n)       => n.pos()
+        IfExpr(n)        => n.pos()
+        MatchExpr(n)     => n.pos()
+        BlockExpr(n)     => n.pos()
+        TryExpr(n)       => n.pos()
+        OrExpr(n)        => n.pos()
+        ControlExpr(n)   => n.pos()
+        RefExpr(n)       => n.pos()
+        WeakExpr(n)      => n.pos()
+        ChanExpr(n)      => n.pos()
+        TypeExpr(n)      => n.pos()
     }
 }
 
@@ -2134,6 +2150,42 @@ fn (n: NamedType) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
+/// KnownType is a type the checker resolves itself, standing in the
+/// code it builds for a literal (a CollectionLit's lowering), which no
+/// source spells.
+pub struct KnownType {
+    pub at: Pos
+}
+
+/// A KnownType whose fields are all zero, nil or empty, for the parser to
+/// fill in.
+pub fn KnownType.empty() -> KnownType {
+    return KnownType{
+        at: Pos{ line: 0, col: 0, offset: 0 },
+    }
+}
+
+/// Where the KnownType begins, as its Pos() says.
+pub fn (n: KnownType) pos() -> Pos {
+    return n.at
+}
+
+fn (n: KnownType) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+}
+
+/// The first and last source lines the KnownType spans.
+pub fn (n: KnownType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
+fn (n: KnownType) dump(depth: int, sb: mut strbuf) {
+    sb.push("(KnownType")
+    sb.push(")")
+}
+
 /// ArrayType is `[N]T`.
 pub struct ArrayType {
     pub at: Pos
@@ -2485,6 +2537,94 @@ fn (n: FuncType) dump(depth: int, sb: mut strbuf) {
     if let Some(x) = n.result {
         line(&sb, depth + 1)
         sb.push("Result: ")
+        x.dump(depth + 1, &sb)
+    }
+    sb.push(")")
+}
+
+/// OptionalType is `T?`, Option[T]. The suffix applies to the whole
+/// type to its left: `chan T?` is an optional channel (SPEC §1).
+pub struct OptionalType {
+    pub elem: Option[ref Type]
+    pub end: Pos
+}
+
+/// A OptionalType whose fields are all zero, nil or empty, for the parser to
+/// fill in.
+pub fn OptionalType.empty() -> OptionalType {
+    return OptionalType{
+        elem: None,
+        end: Pos{ line: 0, col: 0, offset: 0 },
+    }
+}
+
+/// Where the OptionalType begins, as its Pos() says.
+pub fn (n: OptionalType) pos() -> Pos {
+    if let Some(c) = n.elem { return c.pos() }
+    return Pos{ line: 0, col: 0, offset: 0 }
+}
+
+fn (n: OptionalType) walk_lines(s: mut Span) {
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the OptionalType spans.
+pub fn (n: OptionalType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
+fn (n: OptionalType) dump(depth: int, sb: mut strbuf) {
+    sb.push("(OptionalType")
+    if let Some(x) = n.elem {
+        line(&sb, depth + 1)
+        sb.push("Elem: ")
+        x.dump(depth + 1, &sb)
+    }
+    sb.push(")")
+}
+
+/// FallibleType is `T!`, Result[T, Error] with Error as it is named
+/// where the type is written: the package's own, else the prelude's.
+pub struct FallibleType {
+    pub elem: Option[ref Type]
+    pub end: Pos
+}
+
+/// A FallibleType whose fields are all zero, nil or empty, for the parser to
+/// fill in.
+pub fn FallibleType.empty() -> FallibleType {
+    return FallibleType{
+        elem: None,
+        end: Pos{ line: 0, col: 0, offset: 0 },
+    }
+}
+
+/// Where the FallibleType begins, as its Pos() says.
+pub fn (n: FallibleType) pos() -> Pos {
+    if let Some(c) = n.elem { return c.pos() }
+    return Pos{ line: 0, col: 0, offset: 0 }
+}
+
+fn (n: FallibleType) walk_lines(s: mut Span) {
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the FallibleType spans.
+pub fn (n: FallibleType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
+fn (n: FallibleType) dump(depth: int, sb: mut strbuf) {
+    sb.push("(FallibleType")
+    if let Some(x) = n.elem {
+        line(&sb, depth + 1)
+        sb.push("Elem: ")
         x.dump(depth + 1, &sb)
     }
     sb.push(")")
@@ -4112,32 +4252,49 @@ fn (n: CmdPart) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
-/// CmdLit is `cmd"..."`, a process.Pipeline (docs/commands.md). Raw is
-/// the text between the quotes, as written.
+/// CmdLit is `process.command("...")`, a process.Pipeline
+/// (docs/commands.md): Recv is what is before .command, which the
+/// checker confirms is os/process; nil for the old spelling, cmd"...".
+/// Start is where it begins, At the opening quote, Raw the text between
+/// the quotes as written, and End the closing parenthesis. When Recv turns out to be another
+/// value, the checker sets Call to the ordinary call it is, Raw read
+/// back as a plain string, and clears Recv and Parts.
 pub struct CmdLit {
+    pub start: Pos
+    pub recv: Option[ref Expr]
     pub at: Pos
     pub raw: string
     pub parts: List[CmdPart]
+    pub end: Pos
+    pub call: Option[ref CallExpr]
 }
 
 /// A CmdLit whose fields are all zero, nil or empty, for the parser to
 /// fill in.
 pub fn CmdLit.empty() -> CmdLit {
     return CmdLit{
+        start: Pos{ line: 0, col: 0, offset: 0 },
+        recv: None,
         at: Pos{ line: 0, col: 0, offset: 0 },
         raw: "",
         parts: List[CmdPart](),
+        end: Pos{ line: 0, col: 0, offset: 0 },
+        call: None,
     }
 }
 
 /// Where the CmdLit begins, as its Pos() says.
 pub fn (n: CmdLit) pos() -> Pos {
-    return n.at
+    return n.start
 }
 
 fn (n: CmdLit) walk_lines(s: mut Span) {
+    s.see(n.start.line)
+    if let Some(c) = n.recv { c.walk_lines(&s) }
     s.see(n.at.line)
     for c in n.parts { c.walk_lines(&s) }
+    s.see(n.end.line)
+    if let Some(c) = n.call { c.walk_lines(&s) }
 }
 
 /// The first and last source lines the CmdLit spans.
@@ -4149,6 +4306,11 @@ pub fn (n: CmdLit) lines() -> Span {
 
 fn (n: CmdLit) dump(depth: int, sb: mut strbuf) {
     sb.push("(CmdLit")
+    if let Some(x) = n.recv {
+        line(&sb, depth + 1)
+        sb.push("Recv: ")
+        x.dump(depth + 1, &sb)
+    }
     if n.raw.len() > 0 {
         sb.push(" Raw=")
         sb.push(go_quote(n.raw))
@@ -4162,6 +4324,11 @@ fn (n: CmdLit) dump(depth: int, sb: mut strbuf) {
             e0.dump((depth + 1) + 1, &sb)
         }
         sb.push("]")
+    }
+    if let Some(x) = n.call {
+        line(&sb, depth + 1)
+        sb.push("Call: ")
+        x.dump(depth + 1, &sb)
     }
     sb.push(")")
 }
@@ -4711,8 +4878,8 @@ fn (n: TupleLit) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
-/// ArrayLit is `[a, b, c]`, or `[N]T{a, b}` / `[]T{a, b}` with an explicit
-/// type; `[N]T{}` is a zeroed array.
+/// ArrayLit is `[a, b, c]`, or `[N]T{a, b}` with an explicit type;
+/// `[N]T{}` is a zeroed array.
 pub struct ArrayLit {
     pub at: Pos
     pub type: Option[ref Type]
@@ -4762,6 +4929,91 @@ fn (n: ArrayLit) dump(depth: int, sb: mut strbuf) {
         sb.push("Elems: ")
         sb.push("[")
         for e0 in n.elems {
+            line(&sb, (depth + 1) + 1)
+            e0.dump((depth + 1) + 1, &sb)
+        }
+        sb.push("]")
+    }
+    sb.push(")")
+}
+
+/// CollectionLit is a list, set or map literal (SPEC §4.2): `[T][a, b]`,
+/// `[T]{a, b}` and `[K, V]{k: v}`, or `[]{a, b}` and `[]{k: v}` with the
+/// types left out, when Types is nil. Elems are a list's or a set's
+/// elements and a map's keys; Values are a map's values.
+pub struct CollectionLit {
+    pub at: Pos
+    pub kind: int
+    pub types: List[Type]
+    pub elems: List[Expr]
+    pub values: List[Expr]
+    pub open: Pos
+    pub end: Pos
+}
+
+/// A CollectionLit whose fields are all zero, nil or empty, for the parser to
+/// fill in.
+pub fn CollectionLit.empty() -> CollectionLit {
+    return CollectionLit{
+        at: Pos{ line: 0, col: 0, offset: 0 },
+        kind: 0,
+        types: List[Type](),
+        elems: List[Expr](),
+        values: List[Expr](),
+        open: Pos{ line: 0, col: 0, offset: 0 },
+        end: Pos{ line: 0, col: 0, offset: 0 },
+    }
+}
+
+/// Where the CollectionLit begins, as its Pos() says.
+pub fn (n: CollectionLit) pos() -> Pos {
+    return n.at
+}
+
+fn (n: CollectionLit) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.types { c.walk_lines(&s) }
+    for c in n.elems { c.walk_lines(&s) }
+    for c in n.values { c.walk_lines(&s) }
+    s.see(n.open.line)
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the CollectionLit spans.
+pub fn (n: CollectionLit) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
+fn (n: CollectionLit) dump(depth: int, sb: mut strbuf) {
+    sb.push("(CollectionLit")
+    if n.kind != 0 { sb.push(f" Kind={n.kind}") }
+    if n.types.len() > 0 {
+        line(&sb, depth + 1)
+        sb.push("Types: ")
+        sb.push("[")
+        for e0 in n.types {
+            line(&sb, (depth + 1) + 1)
+            e0.dump((depth + 1) + 1, &sb)
+        }
+        sb.push("]")
+    }
+    if n.elems.len() > 0 {
+        line(&sb, depth + 1)
+        sb.push("Elems: ")
+        sb.push("[")
+        for e0 in n.elems {
+            line(&sb, (depth + 1) + 1)
+            e0.dump((depth + 1) + 1, &sb)
+        }
+        sb.push("]")
+    }
+    if n.values.len() > 0 {
+        line(&sb, depth + 1)
+        sb.push("Values: ")
+        sb.push("[")
+        for e0 in n.values {
             line(&sb, (depth + 1) + 1)
             e0.dump((depth + 1) + 1, &sb)
         }

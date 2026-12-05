@@ -66,9 +66,11 @@ type Info struct {
 	RingCalls map[ast.Expr]*ast.CallExpr
 	// Patterns resolves variant patterns and bare-name variant patterns.
 	Patterns map[ast.Pattern]*VariantInfo
-	// PatConsts maps a bare name in a pattern that is a package-level
-	// constant to a use of it: the pattern compares against its value.
-	PatConsts map[*ast.BindPat]*ast.Ident
+	// PatConsts maps a qualified name in a pattern that is a
+	// package-level constant, config.LIMIT or Self.LIMIT, to a use of
+	// it, an identifier or a selector: the pattern compares against
+	// its value.
+	PatConsts map[*ast.VariantPat]ast.Expr
 	// Closures describes every function literal.
 	Closures map[*ast.FuncLit]*ClosureInfo
 	// Conversions records what ? and or had to do with the error type.
@@ -197,6 +199,9 @@ type Info struct {
 	// assignment a = a + b recorded here.
 	OpCalls   map[ast.Expr]*ast.CallExpr
 	OpAssigns map[*ast.AssignStmt]*ast.AssignStmt
+	// StrAppends are the s += t on a string: the call s.push(t)
+	// recorded here, which the backends compile instead.
+	StrAppends map[*ast.AssignStmt]*ast.CallExpr
 	// IndexMuts are the m[i, j] on a user type whose element is
 	// changed: assigned, passed by &, the receiver of a mut method. The
 	// call recorded here is m.index_mut(i, j), typed as the raw pointer
@@ -254,7 +259,7 @@ type Info struct {
 	Units map[*types.UnitSym]*DeclInfo
 	// Warnings are what the checker saw that may be a mistake and is
 	// not an error: the build goes on (SPEC §10, Warnings). The first is the lint
-	// of a cmd literal's interpolation into a shell within (cmdlint.go).
+	// of a command literal's interpolation into a shell within (cmdlint.go).
 	Warnings []*Error
 }
 
@@ -473,12 +478,13 @@ func newInfo() *Info {
 		Calls:         map[*ast.CallExpr]*CallInfo{},
 		Variants:      map[ast.Expr]*VariantInfo{},
 		Patterns:      map[ast.Pattern]*VariantInfo{},
-		PatConsts:     map[*ast.BindPat]*ast.Ident{},
+		PatConsts:     map[*ast.VariantPat]ast.Expr{},
 		TagTests:      map[*ast.BinaryExpr]*TagTest{},
 		MixedCompares: map[*ast.BinaryExpr]bool{},
 		SizeOffsets:   map[ast.Node]bool{},
 		OpCalls:       map[ast.Expr]*ast.CallExpr{},
 		OpAssigns:     map[*ast.AssignStmt]*ast.AssignStmt{},
+		StrAppends:    map[*ast.AssignStmt]*ast.CallExpr{},
 		IndexMuts:     map[*ast.IndexExpr]*ast.CallExpr{},
 		PlaceReturns:  map[ast.Expr]bool{},
 		Closures:      map[*ast.FuncLit]*ClosureInfo{},

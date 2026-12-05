@@ -282,6 +282,8 @@ func callsFunc(info *Info, e ast.Expr) bool {
 		return anyCalls(info, x.Elems)
 	case *ast.ArrayLit:
 		return anyCalls(info, x.Elems)
+	case *ast.CollectionLit:
+		return anyCalls(info, x.Elems) || anyCalls(info, x.Values)
 	case *ast.StructLit:
 		for _, f := range x.Fields {
 			if callsFunc(info, f.Value) {
@@ -900,6 +902,9 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		}
 		return v
 	case *ast.ArrayLit:
+		if inner := ev.info.Erased[x]; inner != nil {
+			return ev.expr(inner, want) // [] where a List is wanted: [T][]
+		}
 		t, ok := ev.typeOf(x, want).(*types.Array)
 		if !ok {
 			return ev.fail(x, "only arrays are evaluated at build time yet")
@@ -925,6 +930,11 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		return v
 	case *ast.StructLit:
 		return ev.structLit(x)
+	case *ast.CollectionLit:
+		if inner := ev.info.Erased[x]; inner != nil {
+			return ev.expr(inner, want) // the block that builds the collection
+		}
+		return ev.fail(x, "a collection literal that was not checked")
 	case *ast.FString:
 		return ev.fstring(x)
 	case *ast.RefExpr:
@@ -1846,6 +1856,11 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 				return ev.preludeMethod(x, ci, fn)
 			}
 		}
+		if fn.Builtin && fn.Recv == nil && fn.Sig != nil && fn.Sig.Recv != nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" {
+			if b, ok := fn.Sig.Recv.Type.(*types.Basic); ok && b.Kind == types.String && fn.Name() != "as_bytes" {
+				return ev.preludeMethod(x, ci, fn)
+			}
+		}
 		// What the arguments call runs first, as in the program, so
 		// that os.args().len() is refused for os.args.
 		if ci.Recv != nil && ev.callsAny(ci.Recv) && ev.expr(ci.Recv, nil) == nil {
@@ -2104,7 +2119,7 @@ func (ev *evaluator) bind(p ast.Pattern, v *Value, t types.Type, own bool) bool 
 		return true
 	case *ast.BindPat:
 		vr := ev.info.Defs[p]
-		if vr == nil || ev.info.Patterns[p] != nil || ev.info.PatConsts[p] != nil {
+		if vr == nil || ev.info.Patterns[p] != nil {
 			ev.fail(p, "a pattern the evaluator does not bind")
 			return false
 		}
@@ -2159,6 +2174,10 @@ func (ev *evaluator) bind(p ast.Pattern, v *Value, t types.Type, own bool) bool 
 }
 
 func (ev *evaluator) assign(s *ast.AssignStmt) {
+	if call := ev.info.StrAppends[s]; call != nil {
+		ev.expr(call, nil) // s += t on a string: s.push(t)
+		return
+	}
 	if plain := ev.info.OpAssigns[s]; plain != nil {
 		ev.assign(plain)
 		return
@@ -2477,15 +2496,6 @@ func (ev *evaluator) match1(p ast.Pattern, v *Value, t types.Type) bool {
 		if vi := ev.info.Patterns[p]; vi != nil {
 			return v.Tag == vi.Variant.Index
 		}
-		if id := ev.info.PatConsts[p]; id != nil {
-			k, ok := intKindOf(t)
-			if !ok && !evalBool(t) {
-				ev.fail(p, "a pattern constant of type %s", t)
-				return false
-			}
-			c := ev.expr(id, t)
-			return c != nil && cmpInt(c.Bits, k.signed, v.Bits, k.signed) == 0
-		}
 		vr := ev.info.Defs[p]
 		if vr == nil || vr.MutBind {
 			ev.fail(p, "a binding the evaluator does not make")
@@ -2537,6 +2547,15 @@ func (ev *evaluator) match1(p ast.Pattern, v *Value, t types.Type) bool {
 		}
 		return true
 	case *ast.VariantPat:
+		if use := ev.info.PatConsts[p]; use != nil {
+			k, ok := intKindOf(t)
+			if !ok && !evalBool(t) {
+				ev.fail(p, "a pattern constant of type %s", t)
+				return false
+			}
+			c := ev.expr(use, t)
+			return c != nil && cmpInt(c.Bits, k.signed, v.Bits, k.signed) == 0
+		}
 		vi := ev.info.Patterns[p]
 		if vi == nil {
 			ev.fail(p, "an unresolved variant pattern")

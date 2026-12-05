@@ -117,7 +117,7 @@ pub fn (s: SolutionIn[U, T]) at(t: f64[T], out: mut []f64[U]) {
 ///         dx[0] = 0.0 - si.g0 * t
 ///     }
 ///     let opts = ode.options_in[si.m, si.s](1e-9 * si.m).with_rtol(1e-9)
-///     let sol = ode.solve_in(fall, 0.0 * si.s, 1.0 * si.s, [10.0 * si.m][..], opts) or panic("solve")
+///     let sol = ode.solve_in(fall, 0.0 * si.s, 1.0 * si.s, [10.0 * si.m], opts) or panic("solve")
 ///     let want = 10.0 * si.m - 0.5 * si.g0 * (1.0 * si.s) * (1.0 * si.s)
 ///     assert(math.abs((sol.last()[0] - want) as f64) < 1e-9, "the height after a second")
 pub fn solve_in[U: unit, T: unit](

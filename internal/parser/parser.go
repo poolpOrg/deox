@@ -985,7 +985,39 @@ func (p *Parser) parseInterface(pos token.Pos, attrs []*ast.Attr, pub bool) *ast
 // ---------------------------------------------------------------------------
 // Types
 
+// parseType parses a type and its suffixes: `T?` is Option[T] and `T!`
+// is Result[T, Error] (SPEC §1). A suffix applies to the whole type to
+// its left, prefixes included, so `chan T?` is an optional channel and
+// `[]int?` an optional slice; a function type's result takes the
+// suffix, `fn() -> int?`.
 func (p *Parser) parseType() ast.Type {
+	if p.is(token.NOT) {
+		p.errorf(p.tok.Pos, "there is no bare ! type: a function that succeeds with nothing or fails returns ()!, as in -> ()!, and one that never returns is -> never")
+		panic(bailout{})
+	}
+	return p.typeSuffixes(p.parseTypeOperand())
+}
+
+// typeSuffixes reads the ? and ! after a type, on its line.
+func (p *Parser) typeSuffixes(t ast.Type) ast.Type {
+	for {
+		switch {
+		case p.is(token.QUESTION):
+			t = &ast.OptionalType{Elem: t, End: p.tok.Pos}
+			p.next()
+		case p.is(token.NOT):
+			t = &ast.FallibleType{Elem: t, End: p.tok.Pos}
+			p.next()
+		default:
+			return t
+		}
+	}
+}
+
+// parseTypeOperand parses a type without its suffixes. The elements of
+// prefix types are operands too, so that a suffix after them applies
+// to the whole.
+func (p *Parser) parseTypeOperand() ast.Type {
 	pos := p.tok.Pos
 	p.splitPow()
 	switch p.tok.Kind {
@@ -993,7 +1025,7 @@ func (p *Parser) parseType() ast.Type {
 		if p.tok.Lit == "borrow" && startsType(p.peek(1).Kind) {
 			// borrow T: what an arena made; borrow alone is a name.
 			p.next()
-			return &ast.BorrowType{At: pos, Elem: p.parseType()}
+			return &ast.BorrowType{At: pos, Elem: p.parseTypeOperand()}
 		}
 		t := &ast.NamedType{At: pos, Path: []string{p.tok.Lit}}
 		p.next()
@@ -1022,11 +1054,11 @@ func (p *Parser) parseType() ast.Type {
 	case token.LBRACK:
 		p.next()
 		if p.got(token.RBRACK) {
-			return &ast.SliceType{At: pos, Elem: p.parseType()}
+			return &ast.SliceType{At: pos, Elem: p.parseTypeOperand()}
 		}
 		n := p.parseExpr()
 		p.expect(token.RBRACK)
-		return &ast.ArrayType{At: pos, Len: n, Elem: p.parseType()}
+		return &ast.ArrayType{At: pos, Len: n, Elem: p.parseTypeOperand()}
 	case token.LPAREN:
 		p.next()
 		t := &ast.TupleType{At: pos}
@@ -1041,18 +1073,18 @@ func (p *Parser) parseType() ast.Type {
 	case token.REF:
 		p.next()
 		mut := p.got(token.MUT)
-		return &ast.RefType{At: pos, Mut: mut, Elem: p.parseType()}
+		return &ast.RefType{At: pos, Mut: mut, Elem: p.parseTypeOperand()}
 	case token.WEAK:
 		p.next()
 		mut := p.got(token.MUT)
-		return &ast.WeakType{At: pos, Mut: mut, Elem: p.parseType()}
+		return &ast.WeakType{At: pos, Mut: mut, Elem: p.parseTypeOperand()}
 	case token.CHAN:
 		p.next()
-		return &ast.ChanType{At: pos, Elem: p.parseType()}
+		return &ast.ChanType{At: pos, Elem: p.parseTypeOperand()}
 	case token.MUL:
 		p.next()
 		mut := p.got(token.MUT)
-		return &ast.PtrType{At: pos, Mut: mut, Elem: p.parseType()}
+		return &ast.PtrType{At: pos, Mut: mut, Elem: p.parseTypeOperand()}
 	case token.AT:
 		// The effects of a C function pointer type, `@noblock extern
 		// "c" fn(...)`, which a call through it keeps.
@@ -1061,7 +1093,7 @@ func (p *Parser) parseType() ast.Type {
 			p.errorf(pos, "an attribute in a type is an effect of a C function pointer type: write it before extern \"c\" fn(...)")
 			panic(bailout{})
 		}
-		ft := p.parseType().(*ast.FuncType)
+		ft := p.parseTypeOperand().(*ast.FuncType)
 		ft.Attrs = attrs
 		ft.At = pos
 		return ft
@@ -1072,7 +1104,7 @@ func (p *Parser) parseType() ast.Type {
 			p.errorExpected("'fn' after extern in a type")
 			panic(bailout{})
 		}
-		ft := p.parseType().(*ast.FuncType)
+		ft := p.parseTypeOperand().(*ast.FuncType)
 		ft.Extern = abi
 		ft.At = pos
 		return ft
@@ -1113,6 +1145,72 @@ func (p *Parser) parseType() ast.Type {
 	}
 	p.errorExpected("type")
 	panic(bailout{})
+}
+
+// fallibleArg reads `T!` among the arguments in brackets after an
+// expression, f[int!](x), where a type is parsed as an expression: `!`
+// after one is no operator, so the expression is a type. (`T?` parses
+// as a `?` expression, which the checker reads as Option[T] there.)
+func (p *Parser) fallibleArg(x ast.Expr) ast.Expr {
+	if !p.is(token.NOT) {
+		return x
+	}
+	t := exprAsType(x)
+	if t == nil {
+		p.errorf(p.tok.Pos, "! after an expression: T! is a type, Result[T, Error], and what is before it is not one")
+		panic(bailout{})
+	}
+	return &ast.TypeExpr{T: p.typeSuffixes(t)}
+}
+
+// exprAsType is the type an expression spells, or nil: a name, pkg.Name,
+// Name[Args], a tuple of types, and T? as Option.
+func exprAsType(e ast.Expr) ast.Type {
+	switch e := e.(type) {
+	case *ast.TypeExpr:
+		return e.T
+	case *ast.Ident:
+		return &ast.NamedType{At: e.At, Path: []string{e.Name}}
+	case *ast.SelectorExpr:
+		if id, ok := e.X.(*ast.Ident); ok {
+			return &ast.NamedType{At: e.At, Path: []string{id.Name, e.Sel}}
+		}
+	case *ast.IndexExpr:
+		base, ok := exprAsType(e.X).(*ast.NamedType)
+		if !ok || len(base.Args) > 0 || base.Unit != nil {
+			return nil
+		}
+		n := &ast.NamedType{At: base.At, Path: base.Path, End: e.End}
+		for _, a := range e.Index {
+			if lit, ok := a.(*ast.BasicLit); ok && lit.Kind == token.INT {
+				n.Args = append(n.Args, &ast.ConstType{At: lit.At, Lit: lit.Lit})
+				continue
+			}
+			t := exprAsType(a)
+			if t == nil {
+				return nil
+			}
+			n.Args = append(n.Args, t)
+		}
+		return n
+	case *ast.TryExpr:
+		if t := exprAsType(e.X); t != nil {
+			return &ast.OptionalType{Elem: t, End: e.At}
+		}
+	case *ast.ParenExpr:
+		return exprAsType(e.X)
+	case *ast.TupleLit:
+		tt := &ast.TupleType{At: e.At, End: e.End}
+		for _, el := range e.Elems {
+			t := exprAsType(el)
+			if t == nil {
+				return nil
+			}
+			tt.Elems = append(tt.Elems, t)
+		}
+		return tt
+	}
+	return nil
 }
 
 // startsType reports whether a token of kind k can begin a type.
@@ -1579,6 +1677,29 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 			}
 			x = &ast.SelectorExpr{At: pos, X: x, Sel: p.expectIdent()}
 		case token.LPAREN:
+			if sel, ok := x.(*ast.SelectorExpr); ok && sel.Sel == "command" && p.peek(1).Kind == token.CMDSTRING {
+				// X.command("..."), a command literal: the lexer made
+				// the string one only when ) follows it directly.
+				p.next()
+				at, lit := p.tok.Pos, p.tok.Lit
+				p.next()
+				nerr := len(p.errors)
+				cl := p.parseCmdLit(at, lit)
+				cl.Start, cl.Recv = sel.X.Pos(), sel.X
+				cl.End = p.tok.Pos
+				p.expect(token.RPAREN)
+				if len(p.errors) > nerr && lexer.PlainString(lit) {
+					// An interpolation that is not code: a plain string
+					// to a method command of another value, which the
+					// checker tells apart; for os/process it reports
+					// the errors again (CmdLitError).
+					p.errors = p.errors[:nerr]
+					x = &ast.CallExpr{At: pos, Fun: x, Args: []*ast.Arg{{At: at, Value: &ast.BasicLit{At: at, Kind: token.STRING, Lit: lit}}}, End: cl.End}
+					continue
+				}
+				x = cl
+				continue
+			}
 			p.next()
 			c := &ast.CallExpr{At: pos, Fun: x}
 			p.skipNewlines()
@@ -1623,7 +1744,7 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 				if p.startsTypeOnly() {
 					ix.Index = append(ix.Index, &ast.TypeExpr{T: p.parseType()})
 				} else {
-					ix.Index = append(ix.Index, p.parseExprAllowLit())
+					ix.Index = append(ix.Index, p.fallibleArg(p.parseExprAllowLit()))
 				}
 				if !p.more() {
 					break
@@ -1822,12 +1943,18 @@ func (p *Parser) parsePrimary() ast.Expr {
 		}
 		return &ast.ParenExpr{At: pos, X: first, End: p.expect(token.RPAREN)}
 	case token.LBRACK:
-		// `[]T{...}` and `[N]T{...}` are typed array literals: the bracket
-		// is followed by a type, which an untyped literal `[a, b]` never is.
-		// Alone, `[]` is the empty literal: nothing that begins a type can
-		// follow an expression on its line.
+		// `[T][a, b]`, `[T]{a, b}`, `[K, V]{k: v}` and `[]{...}` are
+		// collection literals, told apart from an array literal by the
+		// token after the first group (collectionAhead).
+		if p.collectionAhead() {
+			return p.parseCollectionLit(pos)
+		}
+		// Alone, `[]` is the empty literal: nothing that begins a type
+		// can follow an expression on its line, so `[]T{...}` is the
+		// slice literal, which is gone.
 		if p.peek(1).Kind == token.RBRACK {
 			if startsType(p.peek(2).Kind) {
+				p.errorf(pos, "[]T{...} is gone: write [T][...] for a List, or [N]T{...} for an array")
 				return p.parseTypedArrayLit(pos)
 			}
 			p.next()
@@ -1891,42 +2018,151 @@ func (p *Parser) startsTypeAfterBracket() bool {
 	return false
 }
 
+// kindAt is the kind of the token i ahead of the current one, which is
+// 0.
+func (p *Parser) kindAt(i int) token.Kind {
+	if i == 0 {
+		return p.tok.Kind
+	}
+	return p.peek(i).Kind
+}
+
+// skipGroup is the index just past the bracketed group that starts i
+// tokens ahead, and false when the file ends inside it.
+func (p *Parser) skipGroup(i int) (int, bool) {
+	depth := 0
+	for {
+		switch p.kindAt(i) {
+		case token.LBRACK, token.LPAREN, token.LBRACE:
+			depth++
+		case token.RBRACK, token.RPAREN, token.RBRACE:
+			depth--
+		case token.EOF:
+			return i, false
+		}
+		i++
+		if depth == 0 {
+			return i, true
+		}
+	}
+}
+
+// collectionAhead reports whether the `[` here opens a collection
+// literal (SYNTAX.md): its group is followed by a `[`, as in
+// `[int][1, 2]`, unless that begins the rest of an array type, as in
+// `[2][3]u8{}`; or by a brace, `[int]{1, 2}` and `[]{"a": 1}`, unless
+// a block may follow here, in a header, where the brace opens it.
+func (p *Parser) collectionAhead() bool {
+	j, ok := p.skipGroup(0)
+	if !ok {
+		return false
+	}
+	switch p.kindAt(j) {
+	case token.LBRACE:
+		return p.exprLevel >= 0
+	case token.LBRACK:
+		return p.peek(1).Kind != token.RBRACK && !p.arrayTypeAt(j)
+	}
+	return false
+}
+
+// parseCollectionLit parses `[T][a, b]`, `[T]{a, b}`, `[K, V]{k: v}` or
+// `[]{...}`, which collectionAhead has found here.
+func (p *Parser) parseCollectionLit(pos token.Pos) ast.Expr {
+	c := &ast.CollectionLit{At: pos}
+	if k := p.peek(1).Kind; k != token.RBRACK && !startsType(k) {
+		// `[3]{1, 2}` or `[1, 2][i]`: values where the types go.
+		p.errorf(pos, "[...]{...} and [...][...] are collection literals, whose brackets name the element types: [T][a, b], [T]{a, b}, [K, V]{k: v}; an array is written [N]T{a, b}, and an array literal is indexed in parentheses, ([a, b])[i]")
+		j, _ := p.skipGroup(0)
+		for ; j > 0; j-- {
+			p.next()
+		}
+	} else {
+		p.next()
+		for !p.is(token.RBRACK) && !p.is(token.EOF) {
+			c.Types = append(c.Types, p.parseType())
+			if !p.more() {
+				break
+			}
+		}
+		p.expect(token.RBRACK)
+	}
+	old := p.exprLevel
+	p.exprLevel = 0
+	defer func() { p.exprLevel = old }()
+	c.Open = p.tok.Pos
+	if p.got(token.LBRACK) {
+		c.Kind = ast.ListColl
+		p.skipNewlines()
+		for !p.is(token.RBRACK) && !p.is(token.EOF) {
+			c.Elems = append(c.Elems, p.parseExprAllowLit())
+			if !p.more() {
+				break
+			}
+		}
+		c.End = p.expect(token.RBRACK)
+		if len(c.Types) > 1 {
+			p.errorf(pos, "a list has one element type, and this one names %d; a map is written [K, V]{k: v}, and an array literal is indexed in parentheses, ([a, b])[i]", len(c.Types))
+		}
+		return c
+	}
+	p.expect(token.LBRACE)
+	p.skipNewlines()
+	c.Kind = ast.SetColl
+	if len(c.Types) == 2 {
+		c.Kind = ast.MapColl
+	}
+	for i := 0; !p.is(token.RBRACE) && !p.is(token.EOF); i++ {
+		x := p.parseExprAllowLit()
+		if i == 0 && len(c.Types) == 0 && p.is(token.COLON) {
+			c.Kind = ast.MapColl
+		}
+		c.Elems = append(c.Elems, x)
+		if c.Kind == ast.MapColl {
+			if !p.is(token.COLON) {
+				p.errorf(x.Pos(), "a map's entries are written key: value")
+			} else {
+				p.next()
+				c.Values = append(c.Values, p.parseExprAllowLit())
+			}
+		} else if p.is(token.COLON) {
+			if len(c.Types) == 1 {
+				p.errorf(p.tok.Pos, "[T]{...} is a set, whose elements have no values; a map is written [K, V]{k: v}")
+			} else {
+				p.errorf(p.tok.Pos, "this set's first element has no value; a map's entries are each written key: value")
+			}
+			p.next()
+			p.parseExprAllowLit()
+		}
+		if !p.got(token.COMMA) {
+			p.skipNewlines()
+			break
+		}
+		p.skipNewlines()
+	}
+	c.End = p.expect(token.RBRACE)
+	switch {
+	case len(c.Types) > 2:
+		p.errorf(pos, "this literal names %d types: a set has one, [T]{a, b}, and a map two, [K, V]{k: v}", len(c.Types))
+	case len(c.Types) == 0 && len(c.Elems) == 0:
+		p.errorf(pos, "an empty set or map says what it holds: write [T]{} or [K, V]{}")
+	}
+	return c
+}
+
 // arrayTypeAhead decides what a `[` right after a one-element `[x]`
-// begins: the element type of a typed literal, `[2][3]u8{...}`, or an
-// index or slice of the literal, `[x][0]` and `[x][..]`. It looks past
-// the bracket groups: a type goes on with a name or a type keyword,
-// where an expression has an operator or ends. An empty `[]` is a slice
-// type, since an index is never empty.
-func (p *Parser) arrayTypeAhead() bool {
-	kind := func(i int) token.Kind {
-		if i == 0 {
-			return p.tok.Kind
-		}
-		return p.peek(i).Kind
-	}
-	// skip moves past the bracketed group that starts at i.
-	skip := func(i int) (int, bool) {
-		depth := 0
-		for {
-			switch kind(i) {
-			case token.LBRACK, token.LPAREN, token.LBRACE:
-				depth++
-			case token.RBRACK, token.RPAREN, token.RBRACE:
-				depth--
-			case token.EOF:
-				return i, false
-			}
-			i++
-			if depth == 0 {
-				return i, true
-			}
-		}
-	}
-	i := 0
+// begins: the element type of a typed literal, `[2][3]u8{...}`, or the
+// elements of a list, `[x][0]`.
+func (p *Parser) arrayTypeAhead() bool { return p.arrayTypeAt(0) }
+
+// arrayTypeAt decides whether the `[` i tokens ahead begins the rest of
+// an array type. It looks past the bracket groups: a type goes on with
+// a name or a type keyword, where an expression has an operator or
+// ends.
+func (p *Parser) arrayTypeAt(i int) bool {
+	kind := p.kindAt
+	skip := p.skipGroup
 	for kind(i) == token.LBRACK {
-		if kind(i+1) == token.RBRACK {
-			return true
-		}
 		var ok bool
 		if i, ok = skip(i); !ok {
 			return false
@@ -2173,8 +2409,8 @@ func (p *Parser) interpolated(pos token.Pos, inner string, off int, what string)
 // written, and its interpolations (docs/commands.md). A single-quoted
 // part is text, braces included; the checker splits the text into
 // words and operators.
-func (p *Parser) parseCmdLit(pos token.Pos, body string) ast.Expr {
-	cl := &ast.CmdLit{At: pos, Raw: body}
+func (p *Parser) parseCmdLit(pos token.Pos, body string) *ast.CmdLit {
+	cl := &ast.CmdLit{Start: pos, At: pos, Raw: body}
 	start := 0
 	flush := func(end int) {
 		if end > start {
@@ -2221,7 +2457,7 @@ func (p *Parser) parseCmdLit(pos token.Pos, body string) ast.Expr {
 				part.Spec = inner[k+1:]
 				inner = inner[:k]
 			}
-			part.X = p.interpolated(pos, inner, 4+off, "in cmd literal: ")
+			part.X = p.interpolated(pos, inner, 1+off, "in command literal: ")
 			cl.Parts = append(cl.Parts, part)
 			i = j - 1
 			start = j
@@ -2229,6 +2465,21 @@ func (p *Parser) parseCmdLit(pos token.Pos, body string) ast.Expr {
 	}
 	flush(len(body))
 	return cl
+}
+
+// CmdLitError is the first error in body read as a command literal's
+// text and parsed, its interpolations included, or "" when there is
+// none.
+func CmdLitError(body string) string {
+	if msg := lexer.CmdError(body); msg != "" {
+		return msg
+	}
+	p := &Parser{file: "", lex: lexer.New(nil)}
+	p.parseCmdLit(token.Pos{Line: 1, Col: 1}, body)
+	if len(p.errors) > 0 {
+		return p.errors[0].Msg
+	}
+	return ""
 }
 
 // skipQuoted returns the index of the quote that closes the string or

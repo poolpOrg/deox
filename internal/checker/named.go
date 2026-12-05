@@ -139,6 +139,8 @@ func (c *Checker) namesType(e ast.Expr) bool {
 		return true
 	case *ast.ParenExpr:
 		return c.namesType(x.X)
+	case *ast.TryExpr:
+		return c.namesType(x.X)
 	case *ast.TupleLit:
 		for _, el := range x.Elems {
 			if !c.namesType(el) {

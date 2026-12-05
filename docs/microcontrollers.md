@@ -386,6 +386,30 @@ them stays as it is. Only what is a pointer's width changes.
    That the bootloader accepts the image, and that the app it loads
    runs, waits for a board (step 5).
 
+   The C3's firmware path on an emulated machine. Upstream qemu has no
+   ESP32, but its riscv32 `virt` machine runs the same ISA, so
+   `board.Virt` puts virt's figures under the C3's own script and host:
+   the script's four regions carved out of virt's RAM in the C3's
+   order, a 16550 for the UART (`UART_16550`), and SiFive's test device
+   to end the machine (`EXIT_BASE`), which the host writes the program's
+   status to where a chip would wait for an interrupt. The figures are
+   virt's own device tree (`-M virt,dumpdtb=`, qemu 11.1.1): RAM at
+   `0x8000_0000`, the ns16550a at `0x1000_0000`, the test device at
+   `0x10_0000`. No target names virt: it is the C3's board with
+   another machine's addresses, for the test.
+
+   Tested by `TestRV32VirtBlink`: blink.dx and atomics.dx, built by both
+   backends for `none-esp32c3/riscv32`, linked with that board and run
+   by `qemu-system-riscv32 -M virt -bios none` on a CPU without the A
+   extension. The C3's entry sets the stack in machine mode and its
+   host zeroes `.bss` and calls `dx_start`. atomics.dx takes the
+   runtime's own critical section, `mstatus.MIE`, which the user-mode
+   tests replace, and must end the machine with status 0. blink.dx's
+   panic must reach the UART and end it with 1. Making every exit a
+   pass fails it, and so does leaving the stack unset, by the test's
+   timeout. What virt cannot show is the ESP32's own memory map and
+   UART, and its bootloader: those wait for a board.
+
    Part 5 is built. `none-cortexm0p/arm` is the Cortex-M0+: ARMv6-M
    (`thumbv6m-unknown-none-eabi`, `-mcpu=cortex-m0plus`), with no
    floating-point unit, so soft floats, and no exclusive access.

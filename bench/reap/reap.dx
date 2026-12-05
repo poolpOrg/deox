@@ -11,7 +11,7 @@ import "time"
 let n = strings.parse_int(os.args().get(1) or "1000") or 1000
 let start = time.now()
 for _ in 0..n {
-    cmd"true".run()?
+    process.command("true").run()?
 }
 let d = time.since(start)
 print(f"{n} runs of true: {d.millis()} ms, {d.nanos() / n / 1000} us each")

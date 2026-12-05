@@ -184,7 +184,7 @@ Each one that blocks a step becomes its own issue, as the guidance of
    *Done,* in three parts, and one change of plan.
    - **The lexer** (`lexer.dx`, `token.dx`) is ported from
      `internal/lexer`: newline insertion, comments kept on the side,
-     f-strings and cmd literals, escapes, every message. `goquote.dx`
+     f-strings and command literals, escapes, every message. `goquote.dx`
      is Go's `%q`, which the dump and the lexer's messages use.
      `dxfront tokens` prints what `deox tokens` prints, and the two are
      byte-identical over the repository and over cases of each lexical

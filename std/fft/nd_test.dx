@@ -154,7 +154,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
         let mut data = List[f64]()
         for _ in 0..n { data.push(g.next()) }
         let x = tensor.from_list[f64](data.copy(), sh[..])
-        let z = forward_real_axes(x, [1][..])
+        let z = forward_real_axes(x, [1])
         let bins = sh[1] / 2 + 1
         for k in 0..sh[0] {
             let want = forward_real(data[k * sh[1]..(k + 1) * sh[1]])
@@ -163,7 +163,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
                 assert(z.re.data()[i] == want[j].re && z.im.data()[i] == want[j].im, f"rfft of row {k} of {sh[0]}x{sh[1]}, bin {j}")
             }
         }
-        let back = inverse_real_axes(z, [1][..], sh[1])
+        let back = inverse_real_axes(z, [1], sh[1])
         for k in 0..sh[0] {
             let mut spec = List[complex.Complex[f64]]()
             for j in 0..bins { spec.push(complex.of(z.re.data()[k * bins + j], z.im.data()[k * bins + j])) }
@@ -203,18 +203,18 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
 
 @test fn tensor_round_trips_and_helpers() {
     let mut g = Lcg{ s: 99 }
-    let x = complex_tensor(&g, [6, 10, 7][..])
+    let x = complex_tensor(&g, [6, 10, 7])
     let back = inverse_n(forward_n(x))
     for i in 0..x.re.len() {
         assert(math.abs(back.re.data()[i] - x.re.data()[i]) < 1.0e-14 && math.abs(back.im.data()[i] - x.im.data()[i]) < 1.0e-14, "fftn round trip")
     }
     let r = x.re.copy()
     let k = forward_real_n(r)
-    let rb = inverse_real_n(k, [6, 10, 7][..])
+    let rb = inverse_real_n(k, [6, 10, 7])
     for i in 0..r.len() { assert(math.abs(rb.data()[i] - r.data()[i]) < 1.0e-14, "rfftn round trip") }
     // Along axis 0, then the others, is along all of them in that order.
     let all = forward_n(x)
-    let parts = forward_axes(forward_axes(x, [0][..]), [1, 2][..])
+    let parts = forward_axes(forward_axes(x, [0]), [1, 2])
     for i in 0..all.re.len() { assert(all.re.data()[i] == parts.re.data()[i], "axes in two calls") }
     // mul, conj, power and abs.
     let p = x.mul(x.conj())
@@ -224,7 +224,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
         assert(math.abs(p.re.data()[i] - pw.data()[i]) < 1.0e-15 && math.abs(p.im.data()[i]) < 1.0e-15, "z·conj(z) is |z|²")
         assert(math.abs(ab.data()[i] * ab.data()[i] - pw.data()[i]) < 1.0e-15, "abs² is power")
     }
-    let twice = x.mul_real(tensor.full[f64]([7][..], 2.0)).scale(0.5)
+    let twice = x.mul_real(tensor.full[f64]([7], 2.0)).scale(0.5)
     for i in 0..x.re.len() { assert(twice.re.data()[i] == x.re.data()[i], "mul_real broadcast, scale") }
 }
 

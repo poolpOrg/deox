@@ -746,6 +746,10 @@ func (p *printer) typ(t ast.Type) string {
 		return "weak " + p.typ(t.Elem)
 	case *ast.ChanType:
 		return "chan " + p.typ(t.Elem)
+	case *ast.OptionalType:
+		return p.typ(t.Elem) + "?"
+	case *ast.FallibleType:
+		return p.typ(t.Elem) + "!"
 	case *ast.PtrType:
 		if t.Mut {
 			return "*mut " + p.typ(t.Elem)
@@ -1202,7 +1206,11 @@ func (p *printer) expr(e ast.Expr) string {
 		// The text is kept as written: its quotes and spaces are the
 		// command's.
 		var sb strings.Builder
-		sb.WriteString(`cmd"`)
+		if e.Recv != nil {
+			sb.WriteString(p.expr(e.Recv) + `.command("`)
+		} else {
+			sb.WriteString(`cmd"`)
+		}
 		for _, part := range e.Parts {
 			if part.X == nil {
 				sb.WriteString(part.Text)
@@ -1219,6 +1227,9 @@ func (p *printer) expr(e ast.Expr) string {
 			sb.WriteString("}")
 		}
 		sb.WriteString(`"`)
+		if e.Recv != nil {
+			sb.WriteString(")")
+		}
 		return sb.String()
 	case *ast.UnaryExpr:
 		return e.Op.String() + p.expr(e.X)
@@ -1289,6 +1300,27 @@ func (p *printer) expr(e ast.Expr) string {
 			return p.typ(e.Type) + p.list("{", "}", true, endLine(e.Type), e.End, e, elems)
 		}
 		return p.list("[", "]", false, e.At.Line, e.End, e, elems)
+	case *ast.CollectionLit:
+		var elems []elem
+		for i, x := range e.Elems {
+			first, last := lines(x)
+			if e.Kind == ast.MapColl && i < len(e.Values) {
+				v := e.Values[i]
+				_, last = lines(v)
+				elems = append(elems, elem{first, last, func() string { return p.expr(x) + ": " + p.expr(v) }})
+				continue
+			}
+			elems = append(elems, elem{first, last, func() string { return p.expr(x) }})
+		}
+		var ts []string
+		for _, t := range e.Types {
+			ts = append(ts, p.typ(t))
+		}
+		head := "[" + strings.Join(ts, ", ") + "]"
+		if e.Kind == ast.ListColl {
+			return head + p.list("[", "]", false, e.Open.Line, e.End, e, elems)
+		}
+		return head + p.list("{", "}", false, e.Open.Line, e.End, e, elems)
 	case *ast.ParenExpr:
 		return "(" + p.expr(e.X) + ")"
 	case *ast.FuncLit:

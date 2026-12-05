@@ -26,7 +26,7 @@ fn names() -> string {
     let c = guard().fd
     let d = guard().name                      // ERROR "this borrows a temporary that is destroyed at the end of the statement"
     discard keep(guard().name)                // ERROR "cannot pass s by own with a borrowed value"
-    discard keep([plain(), plain()][0].name)  // ERROR "cannot pass s by own with a borrowed value"
+    discard keep(([plain(), plain()])[0].name)  // ERROR "cannot pass s by own with a borrowed value"
     if c > 0 { return guard().name }          // ERROR "cannot return a borrow as an owned value"
     return f"{a}{b}{d}"
 }

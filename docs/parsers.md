@@ -88,7 +88,7 @@ Case by case:
 | a file in the binary | `include_bytes!`, `include_str!` | `@embed("PATH")` | done |
 | a literal of a library's type | `dec!(19.99)`, C++'s `19.99_d` | the literal itself, `let p: Decimal = 19.99` | in progress (#10) |
 | a little language in a string, checked at build time | `regex!`, `sqlx::query!`, `html!` | a `const` that calls the language's own parser: an error in the text is a build error that names it (below, "Grammars at build time") | done for `std/peg` (#76) |
-| a command line | `cmd!` (xshell, duct) | `cmd"..."`, split at compile time | sketched (#20) |
+| a command line | `cmd!` (xshell, duct) | `process.command("...")`, split at compile time | sketched (#20) |
 | code for one platform | `#ifdef`, `cfg!` | `@build(...)` and platform file names (SPEC §8.5) | done |
 | a generic function over numbers | `MAX(a, b)`, `impl Trait for` each integer type by `macro_rules!` | a generic function with a bound (SPEC §3.1) | done |
 | layout | `offsetof`, `container_of`, bitfield macros | `@offset`, `@size`, `@bits` (docs/layout.md) | in progress (#14) |

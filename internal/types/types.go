@@ -580,86 +580,159 @@ func Underlying(t Type) Type {
 // ---------------------------------------------------------------------------
 // String
 
-func (t *Array) String() string {
-	if t.LenParam != nil {
-		return fmt.Sprintf("[%s]%s", t.LenParam.Name, t.Elem)
-	}
-	if t.Pending != nil {
-		return fmt.Sprintf("[%s]%s", t.Pending.Name, t.Elem)
-	}
-	return fmt.Sprintf("[%d]%s", t.Len, t.Elem)
-}
-func (t *Slice) String() string { return "[]" + t.Elem.String() }
-func (t *Tuple) String() string { return "(" + typeListString(t.Elems) + ")" }
-func (t *Ref) String() string {
-	if t.Mut {
-		return "ref mut " + t.Elem.String()
-	}
-	return "ref " + t.Elem.String()
-}
-func (t *Weak) String() string {
-	if t.Mut {
-		return "weak mut " + t.Elem.String()
-	}
-	return "weak " + t.Elem.String()
-}
-func (t *Chan) String() string { return "chan " + t.Elem.String() }
-func (t *Ptr) String() string {
-	if t.Arena {
-		return "borrow " + t.Elem.String()
-	}
-	if t.Mut {
-		return "*mut " + t.Elem.String()
-	}
-	return "*" + t.Elem.String()
-}
-func (t *Signature) String() string {
-	var sb strings.Builder
-	sb.WriteString(EffectsString(t.Effects))
-	if t.Extern != "" {
-		fmt.Fprintf(&sb, "extern %q ", t.Extern)
-	}
-	sb.WriteString("fn(")
-	for i, p := range t.Params {
-		if i > 0 {
-			sb.WriteString(", ")
-		}
-		if p.Mode != ast.Borrow {
-			sb.WriteString(p.Mode.String() + " ")
-		}
-		sb.WriteString(p.Type.String())
-	}
-	if t.Variadic {
-		sb.WriteString(", ...")
-	}
-	sb.WriteString(")")
-	if t.Result != nil {
-		sb.WriteString(" -> ")
-		if t.ResultMut {
-			sb.WriteString("borrow mut ")
-		} else if t.ResultBorrow && !IsArenaView(t.Result) {
-			// borrow Node and Option[borrow Node] say so themselves.
-			sb.WriteString("borrow ")
-		}
-		sb.WriteString(t.Result.String())
-	}
-	return sb.String()
-}
+func (t *Array) String() string     { return typeString(t, false) }
+func (t *Slice) String() string     { return typeString(t, false) }
+func (t *Tuple) String() string     { return typeString(t, false) }
+func (t *Ref) String() string       { return typeString(t, false) }
+func (t *Weak) String() string      { return typeString(t, false) }
+func (t *Chan) String() string      { return typeString(t, false) }
+func (t *Ptr) String() string       { return typeString(t, false) }
+func (t *Signature) String() string { return typeString(t, false) }
 func (t *Struct) String() string    { return "struct{...}" }
 func (t *Enum) String() string      { return "enum{...}" }
 func (t *Interface) String() string { return "interface{...}" }
 func (t *AssocRef) String() string  { return t.Param.Name + "." + t.Name }
 func (t *Opaque) String() string    { return t.Name }
 func (t *TypeParam) String() string { return t.Name }
-func (t *Named) String() string {
+func (t *Named) String() string     { return typeString(t, false) }
+
+// LongString is t as String writes it but with Option and Result in
+// full, wherever they are: Option[int], not int?. Source that is made
+// to be compiled in some package uses it, since there a T! would name
+// that package's Error rather than the prelude's.
+func LongString(t Type) string { return typeString(t, true) }
+
+// typeString writes t, with the short forms of SPEC §1 unless long:
+// Option[T] as T?, and Result[T, Error] with the prelude's boxed Error
+// as T!. A suffix applies to the whole type to its left, so an Option
+// that is the element of []T, [N]T, chan T, ref T, weak T, *T or
+// borrow T is written in full there ([]Option[int], since []int? is an
+// optional slice), and so is one of a function type, whose result
+// would take the suffix.
+func typeString(t Type, long bool) string {
+	switch t := t.(type) {
+	case nil:
+		return "?"
+	case *Array:
+		if t.LenParam != nil {
+			return fmt.Sprintf("[%s]%s", t.LenParam.Name, elemString(t.Elem, long))
+		}
+		if t.Pending != nil {
+			return fmt.Sprintf("[%s]%s", t.Pending.Name, elemString(t.Elem, long))
+		}
+		return fmt.Sprintf("[%d]%s", t.Len, elemString(t.Elem, long))
+	case *Slice:
+		return "[]" + elemString(t.Elem, long)
+	case *Tuple:
+		return "(" + typeListOf(t.Elems, long) + ")"
+	case *Ref:
+		if t.Mut {
+			return "ref mut " + elemString(t.Elem, long)
+		}
+		return "ref " + elemString(t.Elem, long)
+	case *Weak:
+		if t.Mut {
+			return "weak mut " + elemString(t.Elem, long)
+		}
+		return "weak " + elemString(t.Elem, long)
+	case *Chan:
+		return "chan " + elemString(t.Elem, long)
+	case *Ptr:
+		if t.Arena {
+			return "borrow " + elemString(t.Elem, long)
+		}
+		if t.Mut {
+			return "*mut " + elemString(t.Elem, long)
+		}
+		return "*" + elemString(t.Elem, long)
+	case *Signature:
+		var sb strings.Builder
+		sb.WriteString(EffectsString(t.Effects))
+		if t.Extern != "" {
+			fmt.Fprintf(&sb, "extern %q ", t.Extern)
+		}
+		sb.WriteString("fn(")
+		for i, p := range t.Params {
+			if i > 0 {
+				sb.WriteString(", ")
+			}
+			if p.Mode != ast.Borrow {
+				sb.WriteString(p.Mode.String() + " ")
+			}
+			sb.WriteString(typeString(p.Type, long))
+		}
+		if t.Variadic {
+			sb.WriteString(", ...")
+		}
+		sb.WriteString(")")
+		if t.Result != nil {
+			sb.WriteString(" -> ")
+			if t.ResultMut {
+				sb.WriteString("borrow mut ")
+			} else if t.ResultBorrow && !IsArenaView(t.Result) {
+				// borrow Node and Option[borrow Node] say so themselves.
+				sb.WriteString("borrow ")
+			}
+			sb.WriteString(typeString(t.Result, long))
+		}
+		return sb.String()
+	case *Named:
+		if !long {
+			if suffix, elem := shortForm(t); suffix != "" {
+				return typeString(elem, false) + suffix
+			}
+		}
+		return namedString(t, long)
+	}
+	return t.String()
+}
+
+// namedString is a named type with its arguments, in full at the top.
+func namedString(t *Named, long bool) string {
 	s := t.Obj.Name()
 	if t.Obj.Pkg != nil && t.Obj.Pkg.Name != "prelude" && !t.Obj.Pkg.IsMain {
 		s = t.Obj.Pkg.Name + "." + s
 	}
 	if len(t.Args) > 0 {
-		s += "[" + typeListString(t.Args) + "]"
+		s += "[" + typeListOf(t.Args, long) + "]"
 	}
 	return s
+}
+
+// elemString is the element of a prefix type, an Option or a Result
+// written in full when its short form would take in the prefix.
+func elemString(t Type, long bool) string {
+	if n, ok := t.(*Named); ok && !long {
+		if suffix, _ := shortForm(n); suffix != "" {
+			return namedString(n, false)
+		}
+	}
+	return typeString(t, long)
+}
+
+// shortForm says how n is written short: "?" and its element for an
+// Option, "!" and its value for a Result of the prelude's Error, and ""
+// for anything else, a function type's Option among them.
+func shortForm(n *Named) (string, Type) {
+	if n.Obj == nil || n.Obj.Pkg == nil || n.Obj.Pkg.Name != "prelude" || len(n.Args) == 0 {
+		return "", nil
+	}
+	if _, ok := n.Args[0].(*Signature); ok {
+		return "", nil
+	}
+	switch n.Obj.Name() {
+	case "Option":
+		if len(n.Args) == 1 {
+			return "?", n.Args[0]
+		}
+	case "Result":
+		if len(n.Args) == 2 {
+			if e, ok := n.Args[1].(*Named); ok && len(e.Args) == 0 && e.Obj != nil && e.Obj.Name() == "Error" && e.Obj.Pkg != nil && e.Obj.Pkg.Name == "prelude" {
+				return "!", n.Args[0]
+			}
+		}
+	}
+	return "", nil
 }
 
 // KeyString returns a string that identifies t's representation,
@@ -774,13 +847,15 @@ func unitKey(v UnitVec) string {
 	return sb.String()
 }
 
-func typeListString(ts []Type) string {
+func typeListString(ts []Type) string { return typeListOf(ts, false) }
+
+func typeListOf(ts []Type, long bool) string {
 	parts := make([]string, len(ts))
 	for i, t := range ts {
 		if t == nil {
 			parts[i] = "?"
 		} else {
-			parts[i] = t.String()
+			parts[i] = typeString(t, long)
 		}
 	}
 	return strings.Join(parts, ", ")

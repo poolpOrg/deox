@@ -496,3 +496,85 @@ fn f() {
         (unary_expression
           (unary_expression
             (identifier)))))))
+
+====================
+collection literals: a list, a set and a map, with their types or without
+====================
+
+fn main() {
+    let a = [int][1, 2]
+    let b = [string]{"a", "b"}
+    let c = [string, int]{"ann": 31}
+    let d = [int][]
+    let e = []{"a", "b"}
+    let f = []{"a": 1}
+    let g = [[]u8][]
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (identifier))
+          (list_elements
+            (integer_literal)
+            (integer_literal))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (identifier))
+          (set_elements
+            (string_literal
+              (string_content))
+            (string_literal
+              (string_content)))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (identifier)
+            (identifier))
+          (map_entries
+            (map_entry
+              (string_literal
+                (string_content))
+              (integer_literal)))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (identifier))
+          (list_elements)))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types)
+          (set_elements
+            (string_literal
+              (string_content))
+            (string_literal
+              (string_content)))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types)
+          (map_entries
+            (map_entry
+              (string_literal
+                (string_content))
+              (integer_literal)))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (slice_type
+              (type_identifier)))
+          (list_elements))))))

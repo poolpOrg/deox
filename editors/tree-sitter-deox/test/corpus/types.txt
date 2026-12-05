@@ -177,3 +177,60 @@ fn f() {
             (chan_type
               (type_identifier)))
           (arguments))))))
+
+================================================================================
+Optional and fallible types
+================================================================================
+
+fn f(a: chan int?, b: []int?, c: fn() -> int?, d: List[int?!], e: ref Node!) -> ()! {
+    let x = g[int!, string?](a)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (optional_type
+          (chan_type
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (optional_type
+          (slice_type
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (function_type
+          (optional_type
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (fallible_type
+              (optional_type
+                (type_identifier))))))
+      (parameter
+        (identifier)
+        (fallible_type
+          (ref_type
+            (type_identifier)))))
+    (fallible_type
+      (tuple_type))
+    (block
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (identifier)
+            (fallible_type
+              (identifier))
+            (try_expression
+              (identifier)))
+          (arguments
+            (identifier)))))))

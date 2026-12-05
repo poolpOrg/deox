@@ -575,10 +575,12 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   function that succeeds with nothing or fails returns `()!`; a bare
   `-> !` is refused, since `never` is the type of a function that does
   not return. `Result[T, E]` with an
-  error type of its own is written in full. The suffixes bind tighter
-  than anything else in a type: `List[int]?` is an optional list,
-  `List[int?]` a list of optional ints, and `T?!` a `Result` of an
-  `Option`.
+  error type of its own is written in full. A suffix applies to the
+  whole type to its left, prefixes included: `List[int]?` is an
+  optional list and `List[int?]` a list of optional ints, `chan T?` an
+  optional channel and `chan Option[T]` a channel of optional values;
+  a function type's result takes it, `fn() -> int?`; and `T?!` is a
+  `Result` of an `Option`.
 - **Interfaces are structural**, as in Go: a type satisfies an interface by
   having the methods. A type may also declare that it implements an interface
   explicitly, so the compiler checks the intent and reports the mismatch at
@@ -1427,8 +1429,9 @@ with its type, `[3]int{1, 2, 3}`, and `[4]u8{}` is zeroed.
 `Map[K, V].with_capacity(n)` and `string.with_capacity(n)` make room
 for n elements or bytes without growing.
 
-Implementation status: #608 step 8. Until then `[1, 2, 3]` is an
-array where nothing is wanted, and the other forms do not parse.
+Implementation status: #608 step 8. The forms with their types,
+`[]{...}`, and `[]` where a `List` is wanted are in; `[1, 2, 3]` where
+nothing is wanted is still an array until step 8b.
 
 **A type of the program's own takes literals through one function on
 the type**, `fn T.from_literal(lit: K) -> Result[T, E]` (docs/literals.md).
@@ -1867,8 +1870,13 @@ detail the type does not expose.
 
 ### 5.4 Command literals
 
-A command literal, `cmd"..."` (SYNTAX §19b), is a value of type
-`process.Pipeline` and needs `import "os/process"`; building it runs
+A command literal, `process.command("...")` (SYNTAX §19b), the
+one-argument form of `os/process`'s `command` under whatever name the
+package is imported as, is a value of type `process.Pipeline`, where
+`process.command(cmd, args)` is a `process.Command`. Its argument is a
+string literal written in place; any other argument is refused, since
+the literal is split at compile time, and so is the old spelling,
+`cmd"..."`. Building it runs
 nothing, and its methods run it (§8.2, docs/commands.md). Its text is
 split into stages, words and redirections when the program is
 compiled, from the text alone: a value interpolated is one argument
@@ -3097,14 +3105,15 @@ binary_search, insert_sorted and dedup, first, last, index_of, reverse,
 extend and truncate, Map with keys, values, clear, and update and
 upsert, which change a stored value in place, Set, Deque, Heap,
 OrderedMap (an AVL tree over index-linked nodes: insert, get, remove,
-update, upsert, first, last, each and each_range in key order), strbuf,
-which #608 step 6 merges into a `string` that grows when it is `mut`
-(push, push_byte, push_rune and push_bytes; copy_within, which appends
-bytes read from the builder itself and repeats them when the range
-passes the end, the match copy of an LZ77 decoder; push_repeat,
-truncate, reserve, remove_front, substring, as_bytes, a borrowed view
-that keeps the builder from growing while it lives; into_string hands
-the builder's memory to the string and copies nothing),
+update, upsert, first, last, each and each_range in key order), the
+pushes of a `mut` string (push, which `s += t` is, push_byte, push_rune
+and push_bytes; copy_within, which appends bytes read from the string
+itself and repeats them when the range passes the end, the match copy
+of an LZ77 decoder; push_repeat, truncate, reserve and
+`string.with_capacity`, remove_front, get, and as_bytes, a borrowed view
+that keeps the string from growing while it lives), and strbuf, the
+builder they replace, which #608 step 6 removes once std pushes to
+strings,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's
@@ -3275,7 +3284,7 @@ Io, or Exit with the status and the last 4 KiB of the stage's standard
 error, which is copied to the program's own as it arrives; an argument
 holding a NUL is refused; a stage that cannot open a file of its
 streams is Io, naming the file; a Pipeline is written as a command
-literal, cmd"a {x} | b > {f}", §5.4; docs/commands.md);
+literal, process.command("a {x} | b > {f}"), §5.4; docs/commands.md);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that

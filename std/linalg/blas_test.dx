@@ -13,11 +13,11 @@ import "linalg/blas"
 @test fn lapack_solve_against_the_deoxlang_lu() {
     let n: size = 9
     let a = mat(n, n, spread)
-    let b = tensor.from_list(List[f64].filled(n, 1.0), [n][..])
+    let b = tensor.from_list(List[f64].filled(n, 1.0), [n])
     let x = solve(a, b) or panic("dgesv")
     let f = lu(a) or panic("lu")
     let y = f.solve(b)
-    for i in 0..n { near(x.at([i][..]), y.at([i][..]), 1e-10, f"x[{i}]") }
+    for i in 0..n { near(x.at([i]), y.at([i]), 1e-10, f"x[{i}]") }
 }
 
 @test fn lapack_eigenvalues_against_the_deoxlang_ones() {
@@ -25,7 +25,7 @@ import "linalg/blas"
     let s = mat(n, n, second_difference)
     let l = eigh(s) or panic("dsyev")
     let p = portable_eigh(s) or panic("tql2")
-    for k in 0..n { near(l.values.at([k][..]), p.values.at([k][..]), 1e-13, f"eigh {k}") }
+    for k in 0..n { near(l.values.at([k]), p.values.at([k]), 1e-13, f"eigh {k}") }
     let a = mat(7, 7, spread)
     let el = eig(a) or panic("dgeev")
     let ep = portable_eig(a) or panic("hqr2")

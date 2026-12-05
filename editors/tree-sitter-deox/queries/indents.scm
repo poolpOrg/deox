@@ -12,6 +12,9 @@
   (field_initializer_list)
   (array_elements)
   (array_literal)
+  (list_elements)
+  (set_elements)
+  (map_entries)
   (arguments)
   (parameters)
   (closure_parameters)
@@ -44,5 +47,5 @@
   (string_literal)
   (raw_string_literal)
   (fstring_literal)
-  (cmd_literal)
+  (command_string)
 ] @indent.auto
