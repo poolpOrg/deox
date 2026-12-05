@@ -118,6 +118,7 @@ func (c *Checker) variantHandle(e ast.Node) (*types.Var, *types.VariantHandle) {
 	}
 	if id != nil {
 		c.info.Uses[id] = v
+		c.noteUse(v)
 	}
 	return v, h
 }

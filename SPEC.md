@@ -589,8 +589,10 @@ subject of an `if let` or a `while let` live for the whole `if`, its
 - **Equality, hashing, ordering and formatting are derived.** A struct,
   an enum or a tuple whose fields all compare has `==`; one whose fields
   all hash is `hashable`; one whose fields are all ordered is ordered,
-  field by field in declaration order (an enum by variant first, then
-  payload); and one whose fields all format formats as
+  field by field in declaration order (an enum by variant first, in
+  declaration order, then payload; an `Option` with `None` first, as in
+  Rust), where a float field orders nothing, since a derived
+  comparison has no answer for NaN; and one whose fields all format formats as
   `Point{x: 1, y: 2}`, an enum's variant as `Circle(1)`, a tuple as
   `(1, "a")` and a `List`, a `Set` and a `Map` as `[1, 2]`, `{1, 2}` and
   `{"a": 1}`, a string or a rune inside quoted and `bytes` in hex
@@ -1430,8 +1432,9 @@ with its type, `[3]int{1, 2, 3}`, and `[4]u8{}` is zeroed.
 `Map[K, V].with_capacity(n)` and `string.with_capacity(n)` make room
 for n elements or bytes without growing.
 
-Implementation status: #608 step 8. Until then `[1, 2, 3]` is an
-array where nothing is wanted, and the other forms do not parse.
+Implementation status: #608 step 8. The forms with their types,
+`[]{...}`, and `[]` where a `List` is wanted are in; `[1, 2, 3]` where
+nothing is wanted is still an array until step 8b.
 
 **A type of the program's own takes literals through one function on
 the type**, `fn T.from_literal(lit: K) -> Result[T, E]` (docs/literals.md).

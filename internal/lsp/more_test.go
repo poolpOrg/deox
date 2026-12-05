@@ -1120,3 +1120,31 @@ fn main() { discard count(Good{ tags: List[Tag]() }) }
 	}
 	c.finish()
 }
+
+// TestDefinitionOfPatternConstant goes from a constant compared in a
+// pattern, Self.halt, to its declaration (SPEC §2.9).
+func TestDefinitionOfPatternConstant(t *testing.T) {
+	src := `let halt: u8 = 3
+fn name(op: u8) -> string {
+    return match op {
+        Self.halt => "halt"
+        _         => "other"
+    }
+}
+fn main() { print(name(3)) }
+`
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("the test program does not check: %+v", ds)
+	}
+	var loc *Location
+	c.must("textDocument/definition", where(path, at(t, src, "halt =>", 0, 0)), &loc)
+	start := at(t, src, "halt: u8", 0, 0)
+	if loc == nil || loc.URI != uriOf(path) || loc.Range.Start != start {
+		t.Errorf("definition of Self.halt: %+v, want the let at %+v", loc, start)
+	}
+	c.finish()
+}

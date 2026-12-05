@@ -5,7 +5,7 @@
 //
 //   let doc = js.global().get("document")
 //   doc.set("title", js.Value.from_string("hello"))
-//   let ps = doc.call("querySelectorAll", [js.Value.from_string("p")][..])?
+//   let ps = doc.call("querySelectorAll", [js.Value.from_string("p")])?
 //   let n = ps.get("length").as_f64() or 0.0
 //
 // What a property access or a call throws is a panic, but for call and

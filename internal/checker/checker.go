@@ -127,6 +127,11 @@ type Checker struct {
 	// from_literal, converted after the check (evallit.go).
 	literals []*Literal
 
+	// catchAlls are the bindings that are a whole match arm's pattern
+	// while their arms are checked, each true once it is read
+	// (unused.go).
+	catchAlls map[*types.Var]bool
+
 	fn *funcState // current function, nil at package level
 
 	// scriptFn is the main written for a script, scriptReturn the
@@ -197,16 +202,23 @@ type Checker struct {
 	reach       map[types.Type]*mutReach
 	globalReach *mutReach
 
-	resultType      *types.Named  // prelude Result
-	optionType      *types.Named  // prelude Option
-	subjectTuple    *ast.TupleLit // the tuple being checked as the subject of a match
-	refutable       bool          // checking a pattern that may fail to match
-	patMut          bool          // checking the pattern of a match mut: bindings name parts of the subject
-	patPart         int           // and the number of that match, for the parts of an element (borrow.go)
-	partIDs         map[ast.Expr]int
-	listType        *types.Named // prelude List
-	secretType      *types.Named // prelude Secret
-	mapType         *types.Named // prelude Map
+	resultType   *types.Named  // prelude Result
+	optionType   *types.Named  // prelude Option
+	subjectTuple *ast.TupleLit // the tuple being checked as the subject of a match
+	refutable    bool          // checking a pattern that may fail to match
+	patMut       bool          // checking the pattern of a match mut: bindings name parts of the subject
+	patPart      int           // and the number of that match, for the parts of an element (borrow.go)
+	partIDs      map[ast.Expr]int
+	listType     *types.Named // prelude List
+	secretType   *types.Named // prelude Secret
+	mapType      *types.Named // prelude Map
+	setType      *types.Named // prelude Set
+	// collArgs names what each element of a collection literal is, for
+	// the messages of the call its lowering passes it to (collit.go).
+	collArgs map[ast.Expr]string
+	// knownTypes resolve the types a collection literal's lowering
+	// stands in for its collection (collit.go).
+	knownTypes      map[*ast.KnownType]func() types.Type
 	errorType       *types.Named // prelude Error interface
 	formattableType *types.Named // prelude Formattable interface
 
@@ -1348,6 +1360,9 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 	case *ast.StructDecl:
 		n := p.Scope.LookupLocal(d.Name).(*types.TypeName).Type.(*types.Named)
 		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
+		if p.Name == "prelude" && d.Name == "Set" {
+			c.setType = n
+		}
 		if n.Attrs["builtin"] {
 			// The prelude's vectors are plain bits, copied as a number
 			// is (docs/simd.md).
@@ -1498,6 +1513,12 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 
 func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	switch t := t.(type) {
+	case *ast.KnownType:
+		// A type the checker resolves for a literal's lowering.
+		if f := c.knownTypes[t]; f != nil {
+			return f()
+		}
+		return types.Typ[types.Invalid]
 	case *ast.NamedType:
 		return c.namedTypeOf(t, scope)
 	case *ast.BorrowType:
@@ -2484,7 +2505,10 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		case "hashable":
 			sat = types.IsHashable(t)
 		case "ordered":
-			sat = types.IsOrdered(t)
+			if why := types.WhyNotOrdered(t); why != "" {
+				return "it is not ordered" + orderReason(t, why), false
+			}
+			sat = true
 		case "numeric":
 			// A secret has no operator a bound could promise; a number
 			// with a unit has them, but not as generic code reads them.

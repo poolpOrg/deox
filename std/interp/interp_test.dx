@@ -10,10 +10,10 @@ fn xs6() -> List[f64] {
 
 @test fn bad_points_say_why() {
     let cases: [4](Result[Piecewise, Error], string) = [
-        (cubic([0.0, 1.0][..], [1.0][..]), "interp: 2 xs and 1 ys: one y for each x"),
-        (pchip([0.0][..], [1.0][..]), "interp: 1 points: an interpolant needs 2 at least"),
-        (linear([0.0, 2.0, 1.0][..], [1.0, 2.0, 3.0][..]), "interp: xs[2] is not above xs[1]: the xs increase strictly"),
-        (cubic([0.0, 1.0, 2.0][..], [1.0, math.nan(), 3.0][..]), "interp: point 1 is not finite"),
+        (cubic([0.0, 1.0], [1.0]), "interp: 2 xs and 1 ys: one y for each x"),
+        (pchip([0.0], [1.0]), "interp: 1 points: an interpolant needs 2 at least"),
+        (linear([0.0, 2.0, 1.0], [1.0, 2.0, 3.0]), "interp: xs[2] is not above xs[1]: the xs increase strictly"),
+        (cubic([0.0, 1.0, 2.0], [1.0, math.nan(), 3.0]), "interp: point 1 is not finite"),
     ]
     for c in cases {
         match c.0 {
@@ -81,18 +81,18 @@ fn xs6() -> List[f64] {
 }
 
 @test fn linear_is_the_broken_line_extended() -> Result[(), Error] {
-    let l = linear([0.0, 1.0, 3.0][..], [1.0, 3.0, 2.0][..])?
+    let l = linear([0.0, 1.0, 3.0], [1.0, 3.0, 2.0])?
     assert(l.at(0.5) == 2.0 && l.at(2.0) == 2.5 && l.at(-1.0) == -1.0 && l.at(5.0) == 1.0, f"{l.at(0.5)} {l.at(2.0)} {l.at(-1.0)} {l.at(5.0)}")
     assert(l.deriv(0.5) == 2.0 && l.deriv2(0.5) == 0.0 && l.degree() == 1, f"{l.deriv(0.5)}")
     assert(math.is_nan(l.at(math.nan())), "NaN")
     let mut out = [0.0, 0.0, 0.0]
-    l.at_all([0.5, 2.0, 5.0][..], &out[..])
+    l.at_all([0.5, 2.0, 5.0], &out[..])
     assert(out[0] == 2.0 && out[1] == 2.5 && out[2] == 1.0, f"{out[0]} {out[1]} {out[2]}")
     return Ok(())
 }
 
 @test fn integrals_add_and_reverse() -> Result[(), Error] {
-    let p = pchip(xs6()[..], [1.0, 0.2, -0.4, 0.3, 1.2, 0.9][..])?
+    let p = pchip(xs6()[..], [1.0, 0.2, -0.4, 0.3, 1.2, 0.9])?
     let whole = p.integral(-1.0, 4.0)
     let parts = p.integral(-1.0, 0.7) + p.integral(0.7, 2.0) + p.integral(2.0, 4.0)
     assert(math.abs(whole - parts) < 1e-13, f"{whole} and {parts}")
@@ -118,7 +118,7 @@ fn xs6() -> List[f64] {
     // The same numbers as without units.
     let mut ys = List[f64]()
     for h in hs { ys.push(h / si.m) }
-    let plain = cubic([0.0, 1.0, 2.0, 3.0, 4.0][..], ys[..])?
+    let plain = cubic([0.0, 1.0, 2.0, 3.0, 4.0], ys[..])?
     assert(area / (si.m * si.s) == plain.integral(0.0, 4.0) && s.plain().degree() == 3, f"{area / (si.m * si.s)}")
     let r = s.roots()
     assert(r.len() == 1 && r[0] / si.s == 0.0, f"{r.len()} roots")

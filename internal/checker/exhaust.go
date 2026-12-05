@@ -121,11 +121,6 @@ func (x *exhaust) lower(p ast.Pattern, t types.Type) *mpat {
 			}
 			return &mpat{kind: mCtor, key: "v:" + vi.Variant.Name}
 		}
-		if x.c.info.PatConsts[p] != nil {
-			// Its value is not looked at, so a constant never completes
-			// a type's constructors, not even a bool's.
-			return &mpat{kind: mCtor, key: "const:" + p.Name}
-		}
 		return wildPat
 	case *ast.LitPat:
 		if p.Lit.Lit == "true" || p.Lit.Lit == "false" {
@@ -168,6 +163,11 @@ func (x *exhaust) lower(p ast.Pattern, t types.Type) *mpat {
 		}
 		return m
 	case *ast.VariantPat:
+		if x.c.info.PatConsts[p] != nil {
+			// Its value is not looked at, so a constant never completes
+			// a type's constructors, not even a bool's.
+			return &mpat{kind: mCtor, key: "const:" + strings.Join(p.Path, ".")}
+		}
 		vi := x.c.info.Patterns[p]
 		if vi == nil || len(p.Args) != len(vi.Variant.Fields) {
 			x.bad = true

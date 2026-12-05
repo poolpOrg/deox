@@ -37,8 +37,8 @@ fn mix32(x: u32) -> u32 {
 
 fn name(op: u8) -> string {
     return match op {
-        halt => "halt"
-        _    => "other"
+        Self.halt => "halt"
+        _         => "other"
     }
 }
 

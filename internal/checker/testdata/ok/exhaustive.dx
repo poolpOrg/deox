@@ -72,10 +72,10 @@ fn deep(o: Option[Result[(Side, bool), int]]) -> int {
 // A constant in a pattern is compared, so the arms after it are reached.
 fn constant(n: int, s: Side) -> string {
     return match (n, s) {
-        (zero, A) => "zero a"
-        (1, _)    => "one"
-        (_, A)    => "a"
-        (_, B)    => "b"
+        (Self.zero, A) => "zero a"
+        (1, _)         => "one"
+        (_, A)         => "a"
+        (_, B)         => "b"
     }
 }
 
