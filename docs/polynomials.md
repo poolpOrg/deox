@@ -1,8 +1,8 @@
 # Polynomials and number theory: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 4 of "How it
-would be built" are done: this page, std/math/ntheory, and std/math/poly
-with its factoring and roots. It is written to find
+Status: built. Steps 1 to 5 of "How it would be built" are done:
+this page, std/math/ntheory, std/math/poly with its factoring and
+roots, and the site's lines on them. It is written to find
 out what a mathematician needs beyond the exact numbers std already
 has, `bigint.Int`, `rational.Rational` and `complex.Complex[T]`, to do
 algebra and number theory: integers modulo n as a ring that generic
@@ -360,12 +360,12 @@ cleared before it is made. Every test runs under both backends.
 
    *Done.* std/math/ntheory holds `Mod[M]` and every function above,
    with three differences from this page:
-   - **The modulus is below 2^63, not 2^64.** The compiler holds a
-     constant argument in an `int64` whatever the parameter's type, so
-     `Mod[18446744073709551557]` is refused. It now gets a message
-     saying so, where it got "is not a size". `Mod[2^63 - 25]`, the
-     largest prime below 2^63, stands in for `Mod[2^64 - 59]` in the
-     tests. Holding a `u64` constant is a compiler change of its own.
+   - **The modulus was below 2^63 at first, not 2^64.** The compiler
+     held a constant argument in an `int64` whatever the parameter's
+     type, so `Mod[18446744073709551557]` was refused, and
+     `Mod[2^63 - 25]` stood in for it in the tests. #594 made a
+     constant argument take its type's whole range, and the tests now
+     have `Mod[2^64 - 59]` and `Mod[2^64 - 1]` beside it.
    - **`crt`'s second value is the lcm of the moduli,** as SymPy's
      `solve_congruence` gives it. SymPy's `crt` gives their product
      where they are not coprime, so the vectors come from
@@ -405,8 +405,8 @@ cleared before it is made. Every test runs under both backends.
 
    The tests:
    - std/math/ntheory/mod_test.dx holds the laws over `Mod[2]`,
-     `Mod[7]`, `Mod[2^61 - 1]`, `Mod[2^63 - 25]`, `Mod[9]`,
-     `Mod[10^6]` and `Mod[2^63 - 1]`, Fermat's little theorem for the
+     `Mod[7]`, `Mod[2^61 - 1]`, `Mod[2^63 - 25]`, `Mod[2^64 - 59]`,
+     `Mod[9]`, `Mod[10^6]`, `Mod[2^63 - 1]` and `Mod[2^64 - 1]`, Fermat's little theorem for the
      primes, the non-units of a composite refused, the literals, and
      the generic elimination over `Mod[10^9 + 7]`.
    - ntheory_test.dx holds known answers: pseudoprimes to the
@@ -540,6 +540,13 @@ cleared before it is made. Every test runs under both backends.
 5. **The site.** The maths sections of htdocs/for-you.html and
    htdocs/personas.html: what is in, with its sources, and what still
    is not.
+
+   *Done.* personas.html's mathematicians have a claim for
+   std/math/ntheory and one for std/math/poly, the complex numbers'
+   `/` only over a field, and a "Not yet a fit" that names what is
+   still out: symbolic expressions (#469), exact matrices and lattice
+   reduction (#556), and polynomials in several variables factored.
+   for-you.html's mathematician links to the two claims.
 
 ## Open questions
 

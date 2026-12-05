@@ -25,6 +25,16 @@ void *dx_host_realloc(void *p, size_t old, size_t size, size_t align);
 __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len);
 void dx_host_write(int fd, const char *p, size_t len);
 
+#if defined(__riscv) && __riscv_xlen == 32
+/* A critical section, which the runtime's atomics on rv32 run in
+ * (deox_free.c): enter returns what exit restores. The runtime's are
+ * weak, for a single core in machine mode: they clear and restore
+ * mstatus.MIE. A host that runs elsewhere (in user mode, or on more
+ * than one core) defines its own. */
+uintptr_t dx_host_critical_enter(void);
+void dx_host_critical_exit(uintptr_t saved);
+#endif
+
 /* The entry point the host calls in place of main: it runs the
  * initialisers of the program's packages, then its main function. A
  * panic does not return from it: it ends in dx_host_panic. */
@@ -42,6 +52,8 @@ extern uintptr_t dx_stack_limit;
  * runs on the stack it interrupts), through $DEOX_CFLAGS; never less
  * than a leaf, which is not checked, may use (SPEC §6.1). */
 _Static_assert(DX_STACK_MARGIN >= 8 * 1024, "DX_STACK_MARGIN is below the 8 KiB an unchecked leaf may use");
+/* The margin, for the LLVM backend's IR (llvm.go, stackCheck). */
+extern const uintptr_t dx_stack_margin;
 __attribute__((noreturn)) void dx_stack_overflow(void);
 #define DX_STACK_CHECK() do { if (__builtin_expect((uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN, 0)) dx_stack_overflow(); } while (0)
 /* The check before entering what a @nopanic function reaches, which

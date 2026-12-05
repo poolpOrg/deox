@@ -1,7 +1,8 @@
 # Exact linear algebra: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done: this page, and std/linalg/exact over fields. It is written to find
+Status: built. Steps 1 to 4 of "How it would be built" are done:
+this page, std/linalg/exact over fields and over the integers, and
+the site's lines on them. It is written to find
 out where exact linear algebra lives beside std/linalg's floating-point
 routines, what a matrix over a ring looks like when `Tensor` is for
 numbers only, and which algorithms keep exact arithmetic fast enough:
@@ -274,8 +275,78 @@ scratchpad venv.
    singular, unimodular and Hilbert-like ones with large entries. The
    transforms are checked by their products and determinants of ±1, and
    `lll` by its conditions and the unchanged lattice.
+
+   *Done.* std/linalg/exact/integer.dx holds `det_int`, `det_bareiss`
+   and `det_multimodular`, `hnf`, `hnf_with_transform` and
+   `hnf_modulo`, `snf` and `snf_with_transforms`, and `lll` and
+   `lll_with_transform`. It differs from this page in five places:
+   - **The switch to the multimodular determinant depends on the
+     entries' size as well as the rows.** Measured on random matrices
+     of 4 to 256 bits, the two cross at about 10 rows for entries of up
+     to 8 bits, 16 for 16 bits, 32 for 32 bits and 40 above. Bareiss's
+     entries grow with the rows, and the primes' work grows with the
+     entries. `det_int` follows that table, and `det_bareiss` and
+     `det_multimodular` are public for a caller who knows better.
+   - **No early termination.** The primes, the largest below 2^62,
+     are as many as Hadamard's bound asks, so the result is proved,
+     not likely. Most of the multimodular time is the eliminations'
+     `u128` remainders, which Montgomery's form would cut.
+   - **`hnf` reduces a square matrix of full rank modulo its
+     determinant,** `hnf_modulo` (Cohen's 2.4.8, SymPy's path with `D`),
+     and uses Cohen's 2.4.5 otherwise. Both give SymPy's
+     `hermite_normal_form`. `hnf_with_transform(a)` gives h and a
+     unimodular u with a * u equal to h preceded by zero columns, whose
+     columns of u span the kernel.
+   - **`lll` is SymPy's algorithm,** over the rationals (Cohen's
+     2.6.3), not de Weger's integral one, so its basis is SymPy's to
+     the entry. delta has no default, since a default parameter cannot
+     be a `Rational`. Rows that are linearly dependent give `None`.
+   - **SymPy 1.14's `lll` is wrong past 2^53.** It rounds with
+     `math.floor`, which takes its `PythonMPQ` through a float, and on
+     entries near 2^63 its basis is not reduced and it fails its own
+     assertion. It also misses a dependent last row. The script runs
+     its algorithm with the floor made exact, and decides dependence by
+     the rank.
+
+   `snf_with_transforms` follows SymPy's `smith_normal_decomp`:
+   invariant factors d1 | d2 | ..., zeros past the rank, and s * a * t
+   their diagonal.
+
+   The tests:
+   - scripts/exact_vectors.py draws 400 integer matrices up to 5x5,
+     with entries of 1 to 64 bits and a third of them rank-deficient.
+     For each, `det`, `hermite_normal_form`, `invariant_factors` and
+     `lll` (rows no more than columns) must match SymPy's. It also
+     draws 40 square matrices of 12 to 16 rows for `det`, which reach
+     both of `det_int`'s paths.
+   - Beside each drawn case, agrees_test.dx checks what holds whatever
+     SymPy says:
+     - the four determinants agree;
+     - a * u is [0 | h], with u unimodular, and `hnf_modulo` by the
+       product of the pivots gives h too;
+     - s * a * t is the diagonal of the factors, each dividing the next,
+       with s and t unimodular;
+     - an LLL basis is t * a for a unimodular t, with the same Hermite
+       form as the input's rows.
+   - integer_test.dx has:
+     - SymPy's docstring examples;
+     - a unimodular product of elementary matrices;
+     - the Hilbert matrix of order 8 scaled by lcm(1..15), against
+       SymPy's determinant, factors and Hermite form;
+     - a 40x40 determinant of 32-bit entries, about twenty primes,
+       against Bareiss, and the same matrix made singular;
+     - empty and zero matrices, and dependent rows for `lll`.
+
+   All of it runs under both backends and with -O.
 4. **The site.** The maths sections of htdocs/for-you.html and
    htdocs/personas.html.
+
+   *Done.* personas.html's "Exact linear algebra" claim has steps 2
+   and 3: the field routines against SymPy on 1,400 matrices, and
+   `det_int`, `hnf`, `snf` and `lll` on 440 integer matrices, with
+   SymPy's LLL past 2^53. Lattice reduction and normal forms are off
+   its "Not yet a fit" and the mathematician's "Not yet" on
+   for-you.html.
 
 ## Open questions
 

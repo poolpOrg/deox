@@ -24,8 +24,12 @@
 // itself, having no zero of no shape. A shape that does not fit panics
 // with both shapes in the message, as a Tensor's does.
 //
+// Over the integers, which have no exact `/`, integer.dx has det_int,
+// the Hermite and Smith normal forms with their transforms, and LLL.
+//
 // The tests compare det, rank, rref, nullspace, inverse and charpoly
-// with SymPy's DomainMatrix over the rationals and over GF(p)
+// with SymPy's DomainMatrix over the rationals and over GF(p), and
+// det, hermite_normal_form, invariant_factors and lll over the integers
 // (scripts/exact_vectors.py).
 
 import "strings"

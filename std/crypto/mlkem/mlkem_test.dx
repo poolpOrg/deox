@@ -76,6 +76,8 @@ fn acvp_encaps_case[K: size](f: List[string]) -> Result[(), Error] {
     let (k, c) = ek.encaps(secrets(raw(f[3])))
     assert(hashed(c) == f[4], f"ACVP encapsulation {f[1]}: c")
     assert(hex.encode(reveal(k[..])) == f[5], f"ACVP encapsulation {f[1]}: K")
+    let (k2, c2) = encapsulate_with(ek, raw(f[3]))?
+    assert(hashed(c2) == f[4] && hex.encode(k2) == f[5], f"ACVP encapsulation {f[1]}: encapsulate_derand")
     return Ok
 }
 
@@ -575,4 +577,47 @@ fn decapsulation_takes_the_same_time(b: string) -> Result[(), Error] {
     for i in 0..c.len() { sb.push_byte(c[i] ^ b[i]) }
     discard dk.decapsulate(sb.into_string())?
     return Ok
+}
+
+@test fn encapsulate_derand_takes_32_bytes() -> Result[(), Error] {
+    let ek = decapsulation_key768("sixty-four bytes of seed, which is d and then z, for one key....")?.encapsulation_key()
+    match ek.encapsulate_derand("short") {
+        Err(KeyLength(want, got)) => assert(want == 32 && got == 5, "the lengths")
+        _                         => panic("m of 5 bytes")
+    }
+    let (k, c) = ek.encapsulate_derand("thirty-two bytes of message m...")?
+    let dk = decapsulation_key768("sixty-four bytes of seed, which is d and then z, for one key....")?
+    assert(dk.decapsulate(c)? == k, "the derandomized secret decapsulates")
+    return Ok
+}
+
+// The samplers four at a time give what the one-stream references
+// give: the matrix entry by entry, and every counter's noise at each eta.
+@test fn batched_samplers_are_the_references() {
+    for t in 0..6 as size {
+        let mut rho = [32]u8{}
+        for i in 0..32 as size { rho[i] = u8.truncate(i * 29 + t * 101 + 3) }
+        let a = expand[3](rho)
+        for i in 0..3 as size {
+            for j in 0..3 as size {
+                let want = sample_ntt(rho, u8.truncate(j), u8.truncate(i))
+                for c in 0..256 as size { assert(a[i][j][c] == want[c], f"entry ({i}, {j}) of matrix {t}") }
+            }
+        }
+        let b = expand[4](rho)
+        let want = sample_ntt(rho, 3, 2)
+        for c in 0..256 as size { assert(b[2][3][c] == want[c], f"entry (2, 3) of the 4x4 matrix {t}") }
+        let mut seed = [32]Secret[u8]{}
+        for i in 0..32 as size { seed[i] = u8.truncate(i * 13 + t * 7) }
+        let mut etas = [9]size{}
+        for n in 0..9 as size { etas[n] = if (n + t) % 3 == 0 { 3 } else { 2 } }
+        let counts: [5]size = [1, 4, 5, 7, 9]
+        for count in counts {
+            let got = sample_cbds(seed, etas, count)
+            for n in 0..count {
+                let one = sample_cbd(seed, u8.truncate(n), etas[n])
+                for c in 0..256 as size { assert(declassify(got[n].c[c]) == declassify(one.c[c]), f"noise {n} of {count}, eta {etas[n]}") }
+            }
+        }
+    }
 }

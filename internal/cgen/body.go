@@ -2486,9 +2486,13 @@ func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 		// instance was made for.
 		if n, t, ok := constParam(o, g.currentBinds()); ok {
 			if k := wideKind(t); k != "" {
-				return wideLit(k, big.NewInt(int64(n)))
+				return wideLit(k, n)
 			}
-			return fmt.Sprintf("((%s)%dLL)", g.cType(t), n)
+			if !n.IsInt64() {
+				// Past a signed long long: spelled unsigned, as C wants.
+				return fmt.Sprintf("((%s)%sULL)", g.cType(t), n)
+			}
+			return fmt.Sprintf("((%s)%sLL)", g.cType(t), n)
 		}
 	}
 	g.unsupported("identifier " + x.Name)
@@ -2534,16 +2538,16 @@ func (g *Gen) genExprHint(e ast.Expr, hint types.Type, consume bool) string {
 
 // constParam returns the value and the type of the constant parameter
 // that o names, in the instance being generated.
-func constParam(o *types.TypeName, binds map[*types.TypeParam]types.Type) (int64, types.Type, bool) {
+func constParam(o *types.TypeName, binds map[*types.TypeParam]types.Type) (*big.Int, types.Type, bool) {
 	tp, ok := o.Type.(*types.TypeParam)
 	if !ok || !tp.IsConst() {
-		return 0, nil, false
+		return nil, nil, false
 	}
 	cv, ok := binds[tp].(*types.ConstValue)
 	if !ok {
-		return 0, nil, false
+		return nil, nil, false
 	}
-	return cv.Val, tp.Bounds[0], true
+	return cv.Int(), tp.Bounds[0], true
 }
 
 // genLitTyped renders a literal; hint supplies the type when the literal
@@ -3626,6 +3630,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.convExprMode(g.typeOf(ci.Args[0]), t, v, ci.Conv)
 	case checker.CallIntOp:
 		return g.genIntOp(x, ci)
+	case checker.CallCarry:
+		return g.genCarry(x, ci)
 	case checker.CallEnumOp:
 		return g.genEnumOp(x, ci)
 	case checker.CallBitsOp:
@@ -5062,6 +5068,24 @@ func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 		bound = fmt.Sprintf("(%s != %s ? %s : %s)", neg(va), neg(vb), lo, hi)
 	}
 	return fmt.Sprintf("%s%s ? %s : %s; })", head, over, bound, vr)
+}
+
+// genCarry is T.add_carry(a, b, c) and T.sub_borrow(a, b, c): two
+// overflow builtins, which compilers turn into ADC and SBB, and the
+// carry out of either, with no branch.
+func (g *Gen) genCarry(x *ast.CallExpr, ci *checker.CallInfo) string {
+	t := g.subst(ci.ConvType)
+	ct := g.cType(t)
+	v := g.inOrder(ci.Args, func(i int) string { return g.genExpr(ci.Args[i], false) })
+	op := "add"
+	if ci.Conv == "sub_borrow" {
+		op = "sub"
+	}
+	va, vb, vc, vs, vr := g.tmp("a"), g.tmp("b"), g.tmp("c"), g.tmp("s"), g.tmp("r")
+	return fmt.Sprintf("({ %[1]s %[2]s = %[7]s; %[1]s %[3]s = %[8]s; %[1]s %[4]s = (%[1]s)(%[9]s) & 1; %[1]s %[5]s, %[6]s; "+
+		"bool o1_%[6]s = __builtin_%[10]s_overflow(%[2]s, %[3]s, &%[5]s); bool o2_%[6]s = __builtin_%[10]s_overflow(%[5]s, %[4]s, &%[6]s); "+
+		"(%[11]s){ ._0 = %[6]s, ._1 = (%[1]s)(o1_%[6]s | o2_%[6]s) }; })",
+		ct, va, vb, vc, vs, vr, v[0], v[1], v[2], op, g.cType(g.typeOf(x)))
 }
 
 // genPow is T.pow(a, n) and its kin, through the runtime's power by

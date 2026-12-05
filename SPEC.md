@@ -845,7 +845,10 @@ buffers, and small-vector types; well short of type-level programming.
 Inside the function the parameter is a value too: where an expression
 is wanted, `N` is the constant it stands for, of the type it was
 declared with, so `for i in 0..N`, `N / 2` and `f(N)` are written as
-with any `int`. It is passed on like any parameter, by name in
+with any `int`. A constant argument is any value of the parameter's
+type and no other: `Mod[M: u64]` takes 2^64 − 59, in decimal or in hex,
+and `Small[N: u8]` refuses 256. It is passed on like any parameter, by
+name in
 
 `zeroed[N]()` or by an array of that length. It is no place, and an
 array length is still a literal or a parameter, not an expression:
@@ -1493,6 +1496,13 @@ language pleasant to write.
   `u8.saturating_add(a, b)` clamps to the type's range, and
   `i32.checked_sub(a, b)` is an `Option[i32]`, `None` where the others
   would differ from the true result. Both operands have the type named.
+- **Multi-word arithmetic** has the carry: `u64.add_carry(a, b, c)` is
+  the pair `(s, o)` of `a + b + c` modulo 2^64 and its carry out, 0 or
+  1, and `u64.sub_borrow(a, b, c)` the pair of `a − b − c` and its
+  borrow out, so that a chain over the words of two numbers adds or
+  subtracts them, as Go's `bits.Add64` does. Only `c`'s low bit counts.
+  `u32` has them too, and no other type. The three operands have the
+  type named, and the compilers make a chain of them ADC or SBB.
 - An integer power is named on the type too: `i64.pow(x, n)` is `x`
   multiplied by itself `n` times, `1` for `n == 0`, and traps on
   overflow as `*` does; `wrapping_pow`, `saturating_pow` and
@@ -1683,7 +1693,8 @@ output, except through `declassify(s)`, the prelude function that
 gives the `T` inside. Code that handles keys is held by the checker to
 the rules constant-time code is written by (docs/secrets.md):
 
-- `& | ^ ~` on secrets, the wrapping forms of §4.3 but the power, and
+- `& | ^ ~` on secrets, the wrapping forms of §4.3 but the power,
+  `add_carry` and `sub_borrow` (a pair of secrets), and
   shifts by a public count give secrets. A shift by a secret count is an error.
 - `+ - *` and unary `-` on a secret are errors, whose message gives the
   wrapping form: the trap is a branch on the operands. So are the
@@ -2960,11 +2971,14 @@ with the first sentence of its documentation:
 - `crypto/chacha20`: ChaCha20 (RFC 8439): a stream cipher under a 256-bit key and a 96-bit nonce, and HChaCha20 with the 192-bit nonce of XChaCha20.
 - `crypto/chacha20poly1305`: ChaCha20-Poly1305 (RFC 8439) and XChaCha20-Poly1305: authenticated encryption with associated data under a 256-bit key.
 - `crypto/curve25519`: The arithmetic of curve25519: the field of integers modulo 2^255 - 19, the Montgomery ladder of RFC 7748, the points of the twisted Edwards curve of RFC 8032, and the scalars modulo the order of its base point.
+- `crypto/curve448`: The arithmetic of curve448: the field of integers modulo p = 2^448 - 2^224 - 1, the Montgomery ladder of RFC 7748, the points of the Edwards curve edwards448 of RFC 8032, and the scalars modulo the order L of its base point.
 - `crypto/ecdh`: Elliptic-curve Diffie-Hellman on the NIST curves P-256, P-384 and P-521, through the system's libcrypto: two parties each make a key, exchange public keys and compute the same secret.
 - `crypto/ecdsa`: ECDSA signatures on the NIST curves P-256, P-384 and P-521, through the system's libcrypto.
 - `crypto/ed25519`: Ed25519 (RFC 8032): signatures on curve25519.
+- `crypto/ed448`: Ed448 (RFC 8032, section 5.2): signatures on curve448.
 - `crypto/hkdf`: HKDF (RFC 5869): keys derived from a secret that is already strong, over any hash.
 - `crypto/hmac`: HMAC (RFC 2104, FIPS 198-1): a message authentication code from any hash and a secret key.
+- `crypto/hpke`: HPKE, hybrid public key encryption (RFC 9180): a sender who knows a recipient's public key seals messages that only the holder of its private key opens, with no exchange before the first one.
 - `crypto/md5`: MD5 (RFC 1321), for the formats and protocols that still carry it: a one-shot sum and a streaming Hasher that is also an io.Writer.
 - `crypto/mldsa`: ML-DSA (FIPS 204): the signature over module lattices that NIST standardised from Dilithium, at its three parameter sets, ML-DSA-44, ML-DSA-65 and ML-DSA-87.
 - `crypto/mlkem`: ML-KEM (FIPS 203): the key encapsulation mechanism over module lattices that NIST standardised from Kyber, at its three parameter sets, ML-KEM-512, ML-KEM-768 and ML-KEM-1024.
@@ -2979,9 +2993,11 @@ with the first sentence of its documentation:
 - `crypto/sha256`: SHA-256 and SHA-224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer, so a Reader can be copied into it.
 - `crypto/sha3`: SHA-3 (FIPS 202): the four fixed-length hashes SHA3-224, SHA3-256, SHA3-384 and SHA3-512, the two extendable-output functions SHAKE128 and SHAKE256, and from SP 800-185 their customisable form cSHAKE and the MAC built on it, KMAC.
 - `crypto/sha512`: SHA-512 and the three hashes cut from it, SHA-384, SHA-512/256 and SHA-512/224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer.
+- `crypto/slhdsa`: SLH-DSA (FIPS 205): the stateless hash-based signature NIST standardised from SPHINCS+, at its twelve parameter sets, SHA2 and SHAKE at 128, 192 and 256 bits, each small (s) or fast (f).
 - `crypto/subtle`: Operations on secrets that take the same time whatever the secrets are: comparison, selection and xor of byte strings; and the erasing of a secret from memory.
 - `crypto/tls`: TLS over a net.Conn, as a binding to the system's OpenSSL: the protocol is the library's, this package is the ownership, the scheduling and the errors around it.
 - `crypto/x25519`: X25519 (RFC 7748): Diffie-Hellman key agreement on curve25519.
+- `crypto/x448`: X448 (RFC 7748): Diffie-Hellman key agreement on curve448.
 - `crypto/x509`: X.509 certificates, through the system's libcrypto: reading one, verifying a chain, and making certificates and signing requests, enough for a private certificate authority.
 - `database/sql`: A small interface to SQL databases, the same over every driver: queries with parameters, rows with typed columns, prepared statements, transactions that cannot be left open, errors as values.
 - `database/sqlite`: SQLite, as a driver for `sql`: a binding to the system's libsqlite3 through the FFI.
@@ -3004,6 +3020,7 @@ with the first sentence of its documentation:
 - `gpu`: GPU compute through Vulkan (docs/gpu.md): a device, buffers of device memory, and a dispatch of a SPIR-V module over them.
 - `hash`: Hashing: FNV-1a over bytes, the runtime's own hash of any value a Map can key on, and the checksums of the compression formats, CRC-32, CRC-64 and Adler-32.
 - `hash/xxhash`: xxHash: the fast 32-bit and 64-bit checksums of LZ4 and Zstandard frames.
+- `interp`: Interpolation in one dimension: linear, cubic splines with not-a-knot, natural or clamped ends, and PCHIP, each a piecewise polynomial with its value, derivatives, integral and roots, over f64 or over numbers with units (docs/numerics.md).
 - `io`: Reader and Writer, the two interfaces bytes move through, the error of the operating system's I/O calls, and buffering over either.
 - `js`: The page's JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).
 - `linalg`: Linear algebra over tensors of rank 2: the products gemm and gemv, a linear system by LU, and the eigenvalues of a symmetric or any square matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas (docs/numerics.md).
@@ -3034,6 +3051,7 @@ with the first sentence of its documentation:
 - `net/websocket`: WebSocket (RFC 6455): messages in both directions over one connection that starts as an HTTP request.
 - `net/wss`: WebSocket over TLS: a client for wss:// URLs, which is `websocket` with `tls` underneath, in a package of its own so that a program that serves WebSocket or dials ws:// imports `websocket` and links no TLS library.
 - `ode`: Ordinary differential equations: dy/dt = f(t, y) from an initial value, by the classical RK4 with a fixed step, Dormand–Prince 5(4) with an adaptive one, Radau IIA of order 5 for stiff systems, and BDF for large stiff ones, with a dense or a sparse Jacobian, over f64 slices or over numbers with units (docs/numerics.md).
+- `optimize`: Roots and minima: Brent's method for a root and a bounded minimum of a function of one variable, Newton's method and Powell's hybrid method for a root of a system, and Nelder–Mead and BFGS for a minimum of a function of several, as SciPy's optimize, over f64 or, in one variable, over numbers with units (docs/numerics.md).
 - `os`: The operating system: files and directories, the arguments and the environment, the standard streams, signals, and ending the process.
 - `os/process`: Child processes: run one to completion with its output captured, spawn one and talk to it through its standard streams, or run a pipeline of them, wired as a shell wires `a | b > f`, where a failure in any stage is an Error.
 - `os/pty`: Pseudo-terminals: a pair of ends, a master a program holds and a slave that is a terminal to whatever runs on it.
@@ -3043,6 +3061,7 @@ with the first sentence of its documentation:
 - `peg`: Parsing expression grammars: a grammar in a string is parsed, checked, compiled to a small instruction set in the style of LPeg's parsing machine, and run over an input with an explicit stack, so neither a deep grammar nor a deep input can overflow the task's stack (docs/parsers.md).
 - `plot`: Package plot draws line, scatter, bar and histogram charts and writes them as SVG (docs/plotting.md).
 - `prelude`: The prelude is imported into every package without a name.
+- `quad`: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
 - `runtime`: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).
 - `runtime/sim`: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.

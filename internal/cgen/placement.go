@@ -199,9 +199,13 @@ func (g *Gen) unalignedC(t types.Type) string {
 // alignment, and the C compiler knows better. The struct's layout is
 // the same in both units, which the C unit asserts. A @cpu or a
 // @clones function is compiled for its features or its levels by the
-// C compiler's target attribute (cpu.go, clones.go).
+// C compiler's target attribute (cpu.go, clones.go), and so is what it
+// inlines (inlinedByCpu).
 func (g *Gen) llKeepsInC(fn *types.Func) bool {
 	if fnAttr(fn, "section") || fnAttr(fn, "export") || g.cpuFeatures(fn) != 0 || len(g.info.Clones[fn]) > 0 {
+		return true
+	}
+	if g.inlinedByCpu(fn) {
 		return true
 	}
 	if g.packedFns == nil {
@@ -218,6 +222,43 @@ func (g *Gen) llKeepsInC(fn *types.Func) bool {
 	})
 	g.packedFns[fn.Decl] = found
 	return found
+}
+
+// inlinedByCpu reports whether fn is @inline and a @cpu function
+// reaches it through calls of @inline functions: in the C unit it
+// inlines into the @cpu function and is compiled with its features, as
+// under the C backend; in IR it would be a call from the C unit,
+// compiled without them, which made ML-KEM's NTT on AVX2 a third slower
+// under the LLVM backend than under gcc. A caller in IR calls the C copy.
+func (g *Gen) inlinedByCpu(fn *types.Func) bool {
+	if g.cpuInlined == nil {
+		g.cpuInlined = map[*types.Func]bool{}
+		var visit func(f *types.Func)
+		visit = func(f *types.Func) {
+			walkNodes(f.Decl.Body, func(n any) {
+				x, ok := n.(*ast.CallExpr)
+				if !ok {
+					return
+				}
+				ci := g.info.Calls[x]
+				if ci == nil || ci.Fn == nil {
+					return
+				}
+				c := ci.Fn
+				if g.cpuInlined[c] || !fnAttr(c, "inline") || c.Builtin || c.Decl == nil || c.Decl.Body == nil || generic(c) {
+					return
+				}
+				g.cpuInlined[c] = true
+				visit(c)
+			})
+		}
+		for f := range g.info.CpuFeatures {
+			if f.Decl != nil && f.Decl.Body != nil {
+				visit(f)
+			}
+		}
+	}
+	return g.cpuInlined[fn]
 }
 
 // packedIn reports whether t is a @packed struct, or a pointer, a ref

@@ -872,7 +872,7 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		if tn, ok := ev.info.Uses[x].(*types.TypeName); ok {
 			if tp, ok := tn.Type.(*types.TypeParam); ok && tp.IsConst() {
 				if cv, ok := ev.subst(tp).(*types.ConstValue); ok {
-					return ev.intConst(x, big.NewInt(cv.Val), tp.Bounds[0])
+					return ev.intConst(x, cv.Int(), tp.Bounds[0])
 				}
 			}
 		}
@@ -1582,6 +1582,8 @@ func (ev *evaluator) call(x *ast.CallExpr, want types.Type) *Value {
 		return ev.conversion(x, ci)
 	case CallIntOp:
 		return ev.intOpCall(x, ci)
+	case CallCarry:
+		return ev.carryCall(x, ci)
 	case CallDefault:
 		return ev.zero(x, ev.subst(ci.ConvType))
 	case CallFunc, CallMethod:
@@ -1694,6 +1696,63 @@ func (ev *evaluator) intOpCall(x *ast.CallExpr, ci *CallInfo) *Value {
 		return &Value{Bits: r}
 	}
 	return ev.checkedOption(x, &Value{Bits: r}, fits)
+}
+
+// carryCall is T.add_carry(a, b, c) or T.sub_borrow(a, b, c): the
+// result and the carry out, c's low bit the one that counts.
+func (ev *evaluator) carryCall(x *ast.CallExpr, ci *CallInfo) *Value {
+	t := ev.subst(ci.ConvType)
+	k, ok := intKindOf(t)
+	if !ok || len(ci.Args) != 3 {
+		return ev.fail(x, "%s.%s is not evaluated at build time yet", t, ci.Conv)
+	}
+	a, b, c := ev.expr(ci.Args[0], t), ev.expr(ci.Args[1], t), ev.expr(ci.Args[2], t)
+	if a == nil || b == nil || c == nil {
+		return nil
+	}
+	r, out := carryWord(ci.Conv, k.bits, a.Bits, b.Bits, c.Bits)
+	v := &Value{Elems: ev.alloc(x, 2)}
+	if v.Elems == nil {
+		return nil
+	}
+	v.Elems[0], v.Elems[1] = &Value{Bits: r}, &Value{Bits: out}
+	return v
+}
+
+// carryWord is add_carry or sub_borrow on words of bits bits, 32 or
+// 64: the result and the carry or borrow out.
+func carryWord(op string, bits uint, a, b, c uint64) (uint64, uint64) {
+	c &= 1
+	if bits == 32 {
+		if op == "add_carry" {
+			s := a + b + c
+			return s & 0xffffffff, s >> 32
+		}
+		d := a - b - c
+		return d & 0xffffffff, (d >> 32) & 1
+	}
+	if op == "add_carry" {
+		s := a + b
+		o := uint64(0)
+		if s < a {
+			o = 1
+		}
+		r := s + c
+		if r < s {
+			o = 1
+		}
+		return r, o
+	}
+	d := a - b
+	o := uint64(0)
+	if a < b {
+		o = 1
+	}
+	r := d - c
+	if d < c {
+		o = 1
+	}
+	return r, o
 }
 
 // checkedOption is the Option a checked operation gives: Some(r) when

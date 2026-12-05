@@ -505,6 +505,46 @@ func (l *llGen) sizeAlign() int64 {
 	return 8
 }
 
+// memberAlign is the alignment of t as a struct's member: its own, but
+// for a scalar on a target that aligns scalars inside structs to less
+// (target.MaxScalarAlign: an i64 or a double to 4 on i386), as
+// types.LayoutForABI lays the members out.
+func (l *llGen) memberAlign(t types.Type) int64 {
+	a := l.layoutOf(t).align
+	if m := l.g.info.Target.MaxScalarAlign(); m != 0 && a > m && l.isScalar(t) {
+		return m
+	}
+	return a
+}
+
+// hasInt128 reports whether the target's C compiler has __int128,
+// which the bridges pass an i128 as: every 64-bit target, and wasm32.
+func (l *llGen) hasInt128() bool {
+	return l.g.info.Target.PointerBits() == 64 || l.g.info.Target.IsWasm()
+}
+
+// i128ByAddr stores v, an i128, in a slot of its own and returns the
+// slot, which C reads as a dx_i128 or a dx_u128: the same 16 bytes,
+// low word first, on a little-endian target.
+func (l *llGen) i128ByAddr(v string) string {
+	p := l.allocaPlain("i128", 16, "w128")
+	l.emit("store i128 %s, ptr %s, align 16", v, p)
+	return p
+}
+
+// strDataOff is offsetof(dx_strbuf, data): the header, the length (a
+// size, aligned as the target aligns it in a struct), then the bytes.
+// 24 on the 64-bit targets, arm and wasm32, 20 on i386; the C unit
+// checks it once.
+func (l *llGen) strDataOff() int64 {
+	off := roundUp(l.hdrSize(), l.sizeAlign()) + 8
+	if _, ok := l.bridges["strdata"]; !ok {
+		l.bridges["strdata"] = ""
+		fmt.Fprintf(&l.g.funcs, "_Static_assert(offsetof(dx_strbuf, data) == %d, \"llvm layout: dx_strbuf.data\");\n", off)
+	}
+	return off
+}
+
 // lenOff is the offset of the first `size` after a pointer at 0, in a
 // builtin record (types.Layout): a slice's len, a string's off, a
 // List's len; the next one is 8 bytes on.
@@ -521,15 +561,26 @@ func (l *llGen) allocFn(name string) string {
 	return name + "_ext"
 }
 
-// freeStackMargin is DX_STACK_MARGIN of the freestanding runtime
-// (deox_free.h), which wasi/wasm32 and none/ARCH build with.
-const freeStackMargin = 8 * 1024
+// freeStackFloor loads the lowest address a frame may reach on the
+// freestanding runtime: dx_stack_limit and dx_stack_margin, added. It
+// returns the sum.
+func (l *llGen) freeStackFloor(emit func(string, ...any)) string {
+	ip := l.intptr()
+	l.declare("dx_stack_limit", "@dx_stack_limit = external global "+ip)
+	l.declare("dx_stack_margin", "@dx_stack_margin = external constant "+ip)
+	lim, mar, sum := l.tmp(), l.tmp(), l.tmp()
+	emit("%s = load %s, ptr @dx_stack_limit", lim, ip)
+	emit("%s = load %s, ptr @dx_stack_margin", mar, ip)
+	emit("%s = add %s %s, %s", sum, ip, lim, mar)
+	return sum
+}
 
 // stackCheck writes the prologue's check (SPEC §6.1) at probe, the
 // address of an alloca of the frame, going on at label start: deox.h's
 // DX_STACK_CHECK on a hosted target, the stack's mask and the strip
 // check behind it, and deox_free.h's on wasi/wasm32 and none/ARCH,
-// where the host sets the stack's limit. emit and block write an
+// where the host sets the stack's limit and its margin is the one the
+// runtime was compiled with (dx_stack_margin). emit and block write an
 // instruction and start a block, so that the leaf's check, built as
 // text, writes the same.
 func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block func(string)) {
@@ -538,15 +589,18 @@ func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block
 	p, c := l.tmp(), l.tmp()
 	emit("%s = ptrtoint ptr %s to %s", p, probe, ip)
 	if l.g.info.Target.FreeRuntime() {
-		l.declare("dx_stack_limit", "@dx_stack_limit = external global "+ip)
-		lim, b := l.tmp(), l.tmp()
-		emit("%s = load %s, ptr @dx_stack_limit", lim, ip)
-		emit("%s = add %s %s, %d", b, ip, lim, freeStackMargin)
-		emit("%s = icmp ult %s %s, %s", c, ip, p, b)
+		floor := l.freeStackFloor(emit)
+		emit("%s = icmp ult %s %s, %s", c, ip, p, floor)
 		emit("br i1 %s, label %%stack.over, label %%%s", c, start)
 	} else {
 		l.declare("dx_stack_mask", "@dx_stack_mask = external global "+ip)
-		l.declare("dx_stack_strip", "declare preserve_mostcc i32 @dx_stack_strip() cold nounwind readonly")
+		// preserve_most where deox.h declares it so, on x86-64 and
+		// arm64; an ordinary call on the 32-bit targets, where it is one.
+		cc := ""
+		if arch := l.g.info.Target.Resolve().Arch; arch == "amd64" || arch == "arm64" {
+			cc = "preserve_mostcc "
+		}
+		l.declare("dx_stack_strip", "declare "+cc+"i32 @dx_stack_strip() cold nounwind readonly")
 		m, a := l.tmp(), l.tmp()
 		emit("%s = load %s, ptr @dx_stack_mask", m, ip)
 		emit("%s = and %s %s, %s", a, ip, p, m)
@@ -556,7 +610,7 @@ func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block
 		// Zero when the stack pointer is only at a stride boundary of a
 		// larger stack; every general register is kept across it (deox.h).
 		strip, over := l.tmp(), l.tmp()
-		emit("%s = call preserve_mostcc i32 @dx_stack_strip()", strip)
+		emit("%s = call %si32 @dx_stack_strip()", strip, cc)
 		emit("%s = icmp ne i32 %s, 0", over, strip)
 		emit("br i1 %s, label %%stack.over, label %%%s", over, start)
 	}
@@ -666,7 +720,12 @@ func (l *llGen) bridgeScalar(t types.Type) (cT, irT string) {
 		return "void *", "ptr"
 	case "i128":
 		// Too wide for the 64-bit register the other integers ride in:
-		// C's __int128 and the IR's i128 are passed alike.
+		// C's __int128 and the IR's i128 are passed alike. A 32-bit C
+		// compiler has no __int128, and dx_i128 is a struct there,
+		// which C passes as an i128 is not.
+		if !l.hasInt128() {
+			l.errorf("the LLVM backend does not pass a 128-bit integer to C on %s yet: build with the C backend (docs/microcontrollers.md, open questions)", l.g.info.Target)
+		}
 		if b := basicOf(t); b != nil && isSignedKind(b) {
 			return "__int128", "i128"
 		}
@@ -1179,6 +1238,37 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	l.fn = nil
 }
 
+// thunkScalar is the C type a thunk declares an IR function's scalar
+// parameter or result with: its own, but a 16-bit float's bits, which
+// the IR takes as an i16, where C's is a struct that i386 returns
+// through memory. A 128-bit integer, a struct where C has no __int128,
+// is refused there, as a bridge refuses it (bridgeScalar).
+func (l *llGen) thunkScalar(t types.Type) string {
+	if b := basicOf(t); b != nil && b.IsHalf() {
+		return "uint16_t"
+	}
+	if l.scalar(t) == "i128" && !l.hasInt128() {
+		l.errorf("the LLVM backend does not pass a 128-bit integer between C and IR on %s yet: build with the C backend (docs/microcontrollers.md, open questions)", l.g.info.Target)
+	}
+	return l.g.cType(t)
+}
+
+// toThunk is name, a C value of t, as thunkScalar declares it.
+func (l *llGen) toThunk(t types.Type, name string) string {
+	if b := basicOf(t); b != nil && b.IsHalf() {
+		return name + ".bits"
+	}
+	return name
+}
+
+// fromThunk is v, of thunkScalar's type, as t's C type.
+func (l *llGen) fromThunk(t types.Type, v string) string {
+	if b := basicOf(t); b != nil && b.IsHalf() {
+		return fmt.Sprintf("((%s){ %s })", l.g.cType(t), v)
+	}
+	return v
+}
+
 // cThunkFor emits the C face of an IR function: a prototype of the IR
 // body and a static C function under the instance's name with the C
 // convention, so generated C calls it without knowing.
@@ -1199,8 +1289,8 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 			irParams = append(irParams, fmt.Sprintf("%s *%s", ct, name))
 			args = append(args, "&"+name)
 		default:
-			irParams = append(irParams, fmt.Sprintf("%s %s", ct, name))
-			args = append(args, name)
+			irParams = append(irParams, fmt.Sprintf("%s %s", l.thunkScalar(p.Type), name))
+			args = append(args, l.toThunk(p.Type, name))
 		}
 	}
 	if sig.Recv != nil {
@@ -1215,7 +1305,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	}
 	irRet := "void"
 	if sig.Result != nil && !isUnit(sig.Result) && !isNeverT(sig.Result) && l.isScalar(sig.Result) {
-		irRet = l.g.cType(sig.Result)
+		irRet = l.thunkScalar(sig.Result)
 	}
 	fmt.Fprintf(&l.g.protos, "%s ll_%s(%s);\n", irRet, inst.name, ps)
 	call := fmt.Sprintf("ll_%s(%s)", inst.name, strings.Join(args, ", "))
@@ -1226,7 +1316,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	case sig.Result != nil && isUnit(sig.Result):
 		body = fmt.Sprintf("%s; return (%s){0};", call, l.g.cType(sig.Result))
 	case irRet != "void":
-		body = "return " + call + ";"
+		body = "return " + l.fromThunk(sig.Result, call) + ";"
 	default:
 		body = call + ";"
 	}
@@ -2650,7 +2740,8 @@ func (l *llGen) ident(x *ast.Ident) llVal {
 	case *types.TypeName:
 		// A constant parameter used as a value.
 		if n, t, ok := constParam(o, l.fn.inst.binds); ok {
-			return llVal{t: t, v: strconv.FormatInt(n, 10)}
+			// A decimal of any width: LLVM reads it into the type's bits.
+			return llVal{t: t, v: n.String()}
 		}
 		l.errorf("%s: the llvm backend does not support %s here yet", x.At, x.Name)
 	default:
@@ -2787,7 +2878,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			lenV = l.tmp()
 			l.emit("%s = load i64, ptr %s", lenV, l.gep(base, l.lenOff()+8))
 			data := l.tmp()
-			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 24", data, buf)
+			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %d", data, buf, l.strDataOff())
 			items = l.tmp()
 			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %s", items, data, off)
 			elem = types.Typ[types.U8]
@@ -3128,8 +3219,16 @@ func (l *llGen) fstringInto(x *ast.FString, sb string) {
 				}
 			case b != nil && l.isScalar(t) && intBits(b) == 128:
 				fn := map[bool]string{true: "i128", false: "u128"}[isSignedKind(b)]
-				l.declare("dx_sb_push_"+fn, fmt.Sprintf("declare void @dx_sb_push_%s(ptr, i128)", fn))
-				l.emit("call void @dx_sb_push_%s(ptr %s, i128 %s)", fn, sb, v.v)
+				if l.hasInt128() {
+					l.declare("dx_sb_push_"+fn, fmt.Sprintf("declare void @dx_sb_push_%s(ptr, i128)", fn))
+					l.emit("call void @dx_sb_push_%s(ptr %s, i128 %s)", fn, sb, v.v)
+				} else {
+					// dx_i128 is a struct there, which C passes as it
+					// will: the value goes by address (i128ByAddr).
+					name := "dxb_rt_push_" + fn
+					l.rtBridge(name, fmt.Sprintf("void %s(dx_sb *sb, dx_%s const *v) { dx_sb_push_%s(sb, *v); }", name, fn, fn), fmt.Sprintf("declare void @%s(ptr, ptr)", name))
+					l.emit("call void @%s(ptr %s, ptr %s)", name, sb, l.i128ByAddr(v.v))
+				}
 			case b != nil && l.isScalar(t) && intBits(b) <= 64:
 				signed := isSignedKind(b)
 				wide := l.coerce(v, map[bool]types.Type{true: types.Typ[types.Int], false: types.Typ[types.Uint]}[signed]).v
@@ -3850,6 +3949,35 @@ func (l *llGen) smulo128(a, b string) (r, ov string) {
 	return r, ov
 }
 
+// carryOp is T.add_carry(a, b, c) and T.sub_borrow(a, b, c): two
+// llvm.uadd.with.overflow (or usub) calls, whose overflow bits, or'd,
+// are the carry out, the pattern LLVM selects ADC and SBB for.
+func (l *llGen) carryOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
+	t := l.g.subst(ci.ConvType)
+	ty := l.scalar(t)
+	a := l.coerce(l.expr(ci.Args[0], t), t)
+	b := l.coerce(l.expr(ci.Args[1], t), t)
+	c := l.coerce(l.expr(ci.Args[2], t), t)
+	op := "add"
+	if ci.Conv == "sub_borrow" {
+		op = "sub"
+	}
+	c1 := l.tmp()
+	l.emit("%s = and %s %s, 1", c1, ty, c.v)
+	s, o1 := l.overflowOp("u", op, ty, a.v, b.v)
+	r, o2 := l.overflowOp("u", op, ty, s, c1)
+	o := l.tmp()
+	l.emit("%s = or i1 %s, %s", o, o1, o2)
+	out := l.tmp()
+	l.emit("%s = zext i1 %s to %s", out, o, ty)
+	pt := l.g.subst(l.g.typeOf(x))
+	lo := l.layoutOf(pt)
+	p := l.allocaFor(pt, "carry")
+	l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.fields[0].off))
+	l.emit("store %s %s, ptr %s", ty, out, l.gep(p, lo.fields[1].off))
+	return llVal{t: pt, v: p, tmp: l.newTemp(pt, p)}
+}
+
 // intOp is the arithmetic that does not trap: wrapping, saturating
 // and checked addition, subtraction and multiplication.
 func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
@@ -4145,6 +4273,8 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		return l.convert(v, t, ci.Conv, x.At)
 	case checker.CallIntOp:
 		return l.intOp(x, ci)
+	case checker.CallCarry:
+		return l.carryOp(x, ci)
 	case checker.CallEnumOp:
 		return l.enumOp(x, ci)
 	case checker.CallBitsOp:
