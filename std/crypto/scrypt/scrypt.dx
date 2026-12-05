@@ -470,7 +470,7 @@ pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, 
     let mut m = List.filled((n + 2) * w, 0 as u32)
     let x = n * w
     let y = x + w
-    let mut mixed = strbuf()
+    let mut mixed = ""
     for i in 0..p {
         let at = 128 * r * i
         for k in 0..w {
@@ -487,7 +487,7 @@ pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, 
         }
     }
     subtle.wipe_list(&m)
-    let salt2 = mixed.into_string()
+    let salt2 = mixed
     let key = pbkdf2.derive(sha256.hash, password, salt2, 1, len) or panic("scrypt: a PBKDF2 output in range")
     return Ok(key)
 }

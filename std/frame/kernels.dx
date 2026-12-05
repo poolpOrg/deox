@@ -362,7 +362,7 @@ fn (c: Column) gather(keep: []size) -> Column {
             }
         }
         Str        => {
-            let mut text = strbuf()
+            let mut text = ""
             buf.offsets = List[u32].with_capacity(n + 1)
             buf.offsets.push(0)
             for i in keep {
@@ -370,7 +370,7 @@ fn (c: Column) gather(keep: []size) -> Column {
                 text.push(c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size])
                 buf.offsets.push(text.len() as u32)
             }
-            buf.text = text.into_string()
+            buf.text = text
         }
     }
     if c.nulls == 0 { return column_of(c.name, c.kind, buf, List[u64](), n, 0) }

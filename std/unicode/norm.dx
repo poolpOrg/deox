@@ -221,7 +221,7 @@ fn (r: mut Run) compose() {
 }
 
 // Writes the run out, normalised, and empties it.
-fn (r: mut Run) flush(out: mut strbuf) {
+fn (r: mut Run) flush(out: mut string) {
     if r.buf.len() == 0 { return }
     if !r.ordered { r.order() }
     if r.composes && r.buf.len() > 1 { r.compose() }
@@ -231,7 +231,7 @@ fn (r: mut Run) flush(out: mut strbuf) {
 }
 
 // Adds a code point that has no decomposition.
-fn (r: mut Run) add(c: u32, p: u64, out: mut strbuf) {
+fn (r: mut Run) add(c: u32, p: u64, out: mut string) {
     let cc = (p & 0xFF) as u32
     if cc == 0 {
         // A starter ends the run before it, unless it may compose with
@@ -247,7 +247,7 @@ fn (r: mut Run) add(c: u32, p: u64, out: mut strbuf) {
 }
 
 // Adds any code point, decomposed.
-fn (r: mut Run) add_rune(c: u32, out: mut strbuf) {
+fn (r: mut Run) add_rune(c: u32, out: mut string) {
     if c < 0xA0 {
         r.flush(&out)
         r.buf.push(c)
@@ -282,7 +282,7 @@ fn (r: mut Run) add_rune(c: u32, out: mut strbuf) {
 }
 
 // Feeds the whole of s through the run.
-fn (r: mut Run) feed(s: string, out: mut strbuf) {
+fn (r: mut Run) feed(s: string, out: mut string) {
     let mut i: size = 0
     let n = s.len()
     while i < n {
@@ -324,10 +324,10 @@ fn is_ascii(s: string) -> bool {
 pub fn normalize(s: string, form: Form) -> string {
     if is_ascii(s) { return s.copy() }
     let mut r = new_run(form)
-    let mut out = strbuf()
+    let mut out = ""
     r.feed(s, &out)
     r.flush(&out)
-    return out.into_string()
+    return out
 }
 
 /// Whether s is already in the given form: `normalize(s, form) == s`,
@@ -422,22 +422,22 @@ fn cut_length(s: string) -> size {
 /// The last run stays inside until more text or finish shows where it
 /// ends.
 pub fn (z: mut Normalizer) write(piece: string) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     let text = if z.cut.len() > 0 { z.cut + piece } else { piece.copy() }
     let keep = cut_length(text)
     let whole = text.len() - keep
     z.cut = text[whole..].copy()
     z.run.feed(text[..whole], &out)
-    return out.into_string()
+    return out
 }
 
 /// Ends the text and returns the rest of the output. The Normalizer is
 /// then ready for another text.
 pub fn (z: mut Normalizer) finish() -> string {
-    let mut out = strbuf()
+    let mut out = ""
     z.run.flush(&out)
     // A sequence the text ended inside is not UTF-8: it passes through.
     out.push(z.cut)
     z.cut = ""
-    return out.into_string()
+    return out
 }

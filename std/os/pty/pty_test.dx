@@ -24,11 +24,11 @@ fn standard() -> term.Size {
 }
 
 // Reads until the output so far ends with what is wanted, or ends.
-fn read_until(s: Session, seen: mut strbuf, want: string) -> Result[bool, io.Error] {
+fn read_until(s: Session, seen: mut string, want: string) -> Result[bool, io.Error] {
     loop {
-        let mut have = strbuf()
+        let mut have = ""
         for i in 0..seen.len() { have.push_byte(seen.get(i) or 0) }
-        if strings.contains(have.into_string(), want) { return Ok(true) }
+        if strings.contains(have, want) { return Ok(true) }
         let chunk = s.read(4096)?
         if chunk.len() == 0 { return Ok(false) }
         seen.push(chunk)
@@ -39,14 +39,14 @@ fn read_until(s: Session, seen: mut strbuf, want: string) -> Result[bool, io.Err
     let mut s = start(sh("tty; stty size; read x; echo got:$x"), standard())?
     let name = s.slave_name()
     assert(strings.starts_with(name, "/dev/"), f"the slave is a device: {name}")
-    let mut seen = strbuf()
+    let mut seen = ""
     assert(read_until(s, &seen, "24 80\r\n")?, "the child says where it is and how large")
     s.write("hello\n")?
     let rest = s.read_all()?
     seen.push(rest)
     // The whole transcript: the terminal's name, its size, the echo of
     // what was typed, the answer; line breaks as a terminal sends them.
-    let transcript = seen.into_string()
+    let transcript = seen
     assert(transcript == f"{name}\r\n24 80\r\nhello\r\ngot:hello\r\n", f"the transcript is {transcript}")
     assert(s.wait()? == 0, "and the child exits 0")
     assert(s.read(100)? == "", "after the end, the end again")
@@ -55,12 +55,12 @@ fn read_until(s: Session, seen: mut strbuf, want: string) -> Result[bool, io.Err
 
 @test fn the_child_is_told_of_a_resize() -> Result[(), io.Error] {
     let mut s = start(sh("trap 'stty size; exit 3' WINCH; echo ready; while :; do sleep 0.02; done"), standard())?
-    let mut seen = strbuf()
+    let mut seen = ""
     assert(read_until(s, &seen, "ready\r\n")?, "the child is running")
     assert((s.size()?).rows == 24 && (s.size()?).cols == 80, "the size it was started with")
     s.resize(term.Size{ rows: 40, cols: 120 })?
     seen.push(s.read_all()?)
-    assert(strings.contains(seen.into_string(), "40 120\r\n"), "SIGWINCH arrived and the new size is the terminal's")
+    assert(strings.contains(seen, "40 120\r\n"), "SIGWINCH arrived and the new size is the terminal's")
     assert(s.wait()? == 3, "the child's own exit code")
     return Ok
 }

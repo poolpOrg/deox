@@ -81,7 +81,7 @@ fn color_of(v: string) -> Option[Rgb] {
 
 fn unescape(s: string) -> string {
     if !strings.contains(s, "&") { return s.copy() }
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i < s.len() {
         if s[i] == '&' {
@@ -94,7 +94,7 @@ fn unescape(s: string) -> string {
         sb.push_byte(s[i])
         i += 1
     }
-    return sb.into_string()
+    return sb
 }
 
 // The elements of svg, in order.

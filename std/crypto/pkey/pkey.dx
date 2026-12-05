@@ -183,7 +183,7 @@ pub fn (e: Error) message() -> string {
 /// The queue belongs to the thread, so this runs right after the call
 /// that failed. For the packages built on this one.
 pub fn drain_errors() -> string {
-    let mut out = strbuf()
+    let mut out = ""
     unsafe {
         let mut buf = [256]ffi.c_char{}
         loop {
@@ -194,7 +194,7 @@ pub fn drain_errors() -> string {
             out.push(ffi.from_cstring(&buf[0]))
         }
     }
-    return out.into_string()
+    return out
 }
 
 fn library(what: string) -> Error {
@@ -255,7 +255,7 @@ fn (b: own MemBio) drop() {
 
 // What the BIO holds, as a string.
 fn (b: MemBio) take() -> string {
-    let mut out = strbuf()
+    let mut out = ""
     unsafe {
         let mut buf = [512]u8{}
         loop {
@@ -265,7 +265,7 @@ fn (b: MemBio) take() -> string {
         }
         ERR_clear_error()
     }
-    return out.into_string()
+    return out
 }
 
 // C memory for what the library writes.
@@ -326,7 +326,7 @@ pub fn tlv(s: string, at: size) -> Tlv? {
 /// The DER of an element: the tag, the length in the fewest bytes and
 /// the contents.
 pub fn der(tag: u8, contents: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(tag)
     let n = contents.len()
     if n < 0x80 {
@@ -338,7 +338,7 @@ pub fn der(tag: u8, contents: string) -> string {
         for i in 0..count { sb.push_byte(u8.truncate(n >> (8 * (count - 1 - i)))) }
     }
     sb.push(contents)
-    return sb.into_string()
+    return sb
 }
 
 // Whether s is exactly one element with the tag: no bytes after it.
@@ -992,10 +992,10 @@ pub fn (k: Key) scalar() -> string! {
     let d = tlv(p8, one.end) or return Err(bad_pkcs8())
     if inner.tag != 0x30 || d.tag != 0x04 || d.end - d.start > c.size() { return Err(bad_pkcs8()) }
     // Left-padded: the scalar is of the curve's size whatever its value.
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..c.size() - (d.end - d.start) { sb.push_byte(0) }
     sb.push(p8[d.start..d.end])
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 /// The fixed-width form of an ECDSA signature, r then s, each the
@@ -1007,7 +1007,7 @@ pub fn signature_to_raw(curve: Curve, sig: string) -> string? {
     let n = curve.size()
     let outer = tlv(sig, 0)?
     if outer.tag != 0x30 || outer.end != sig.len() { return None }
-    let mut out = strbuf()
+    let mut out = ""
     let mut at = outer.start
     for _ in 0..2 {
         let t = tlv(sig, at)?
@@ -1025,7 +1025,7 @@ pub fn signature_to_raw(curve: Curve, sig: string) -> string? {
         at = t.end
     }
     if at != outer.end { return None }
-    return Some(out.into_string())
+    return Some(out)
 }
 
 /// The DER form of an ECDSA signature from its fixed-width form. None
@@ -1033,7 +1033,7 @@ pub fn signature_to_raw(curve: Curve, sig: string) -> string? {
 pub fn signature_to_der(curve: Curve, sig: string) -> string? {
     let n = curve.size()
     if sig.len() != 2 * n { return None }
-    let mut body = strbuf()
+    let mut body = ""
     for half in 0..2 as size {
         let mut from = half * n
         let end = from + n
@@ -1041,5 +1041,5 @@ pub fn signature_to_der(curve: Curve, sig: string) -> string? {
         let lead = if sig[from] & 0x80 != 0 { "\x00" } else { "" }
         body.push(der(0x02, lead + sig[from..end]))
     }
-    return Some(der(0x30, body.into_string()))
+    return Some(der(0x30, body))
 }

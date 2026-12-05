@@ -637,12 +637,12 @@ fn fits(s: []size, out: []size) -> bool {
 }
 
 fn shape_string(shape: []size) -> string {
-    let mut s = strbuf()
+    let mut s = ""
     s.push("[")
     for i in 0..shape.len() {
         if i > 0 { s.push(", ") }
         s.push(f"{shape[i]}")
     }
     s.push("]")
-    return s.into_string()
+    return s
 }

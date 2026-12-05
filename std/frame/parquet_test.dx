@@ -57,12 +57,12 @@ struct PqRow {
 }
 
 fn strings_join(xs: []string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..xs.len() {
         if i > 0 { sb.push(" ") }
         sb.push(xs[i])
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn parquet_errors() {
@@ -116,8 +116,8 @@ fn strings_join(xs: []string) -> string {
     let again = t.to_parquet()?
     let u = read_parquet(io.string_reader(again), again.len() as u64)?
     assert(u.format() == t.format(), u.format())
-    let mut sink = Sink{ sb: strbuf() }
+    let mut sink = Sink{ sb: "" }
     t.write_parquet(&sink)?
-    assert(sink.sb.copy().into_string() == again, "write_parquet writes to_parquet")
+    assert(sink.sb.copy() == again, "write_parquet writes to_parquet")
     return Ok(())
 }

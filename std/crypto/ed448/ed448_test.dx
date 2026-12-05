@@ -7,9 +7,9 @@ fn raw(h: string) -> string {
 }
 
 fn flipped(s: string, at: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() { sb.push_byte(if i == at { s[i] ^ 1 } else { s[i] }) }
-    return sb.into_string()
+    return sb
 }
 
 // Every vector of RFC 8032 7.4 and 7.5: the public key of the seed,
@@ -56,9 +56,9 @@ fn flipped(s: string, at: size) -> string {
         _                   => panic("a short seed")
     }
     let (seed, public) = generate()
-    let mut long = strbuf()
+    let mut long = ""
     long.push_repeat(0, 256)
-    match sign_ctx(seed, "m", long.into_string()) {
+    match sign_ctx(seed, "m", long) {
         Err(ContextLength(got)) => assert(got == 256, "the context's length")
         _                       => panic("a context of 256 bytes")
     }
@@ -67,22 +67,22 @@ fn flipped(s: string, at: size) -> string {
     assert(!verify(public, "m", sig[0..113]), "a short signature")
     assert(!verify(public[0..56], "m", sig), "a short public key")
     // The identity as R, or as A, is refused: a point of small order.
-    let mut identity = strbuf()
+    let mut identity = ""
     identity.push_byte(1)
     identity.push_repeat(0, 56)
-    let id = identity.into_string()
+    let id = identity
     assert(!verify(id, "m", sig), "the identity as the public key")
     assert(!verify(public, "m", id + sig[57..114]), "the identity as R")
     // S + L is refused: no malleability.
     let l = raw("f34458ab92c27823558fc58d72c26c219036d6ae49db4ec4e923ca7cffffffffffffffffffffffffffffffffffffffffffffffffffffff3f00")
-    let mut s_plus_l = strbuf()
+    let mut s_plus_l = ""
     let mut carry: u32 = 0
     for i in 0..57 as size {
         let t = sig[57 + i] as u32 + l[i] as u32 + carry
         s_plus_l.push_byte(u8.truncate(t))
         carry = t >> 8
     }
-    assert(!verify(public, "m", sig[0..57] + s_plus_l.into_string()), "S + L")
+    assert(!verify(public, "m", sig[0..57] + s_plus_l), "S + L")
     return Ok
 }
 

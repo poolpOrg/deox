@@ -22,13 +22,13 @@ pub let default_level: int = 3
 // A bit stream written forward, lowest bit first, which a decoder
 // reads from its end.
 struct BitW {
-    sb: strbuf
+    sb: string
     acc: u64
     n: u64
 }
 
 fn bitw() -> BitW {
-    return BitW{ sb: strbuf(), acc: 0, n: 0 }
+    return BitW{ sb: "", acc: 0, n: 0 }
 }
 
 // add appends the low `bits` bits of v, at most 56.
@@ -49,7 +49,7 @@ fn (w: own BitW) finish() -> string {
     let BitW{ sb, acc, n } = last
     let mut out = sb
     if n > 0 { out.push_byte(u8.truncate(acc)) }
-    return out.into_string()
+    return out
 }
 
 // An FSE table for encoding: the states in the order their symbols
@@ -225,7 +225,7 @@ fn write_ncount(norm: List[int], log: u64) -> string {
     let BitW{ sb, acc, n } = w
     let mut out = sb
     if n > 0 { out.push_byte(u8.truncate(acc)) }
-    return out.into_string()
+    return out
 }
 
 // table_log is the accuracy an FSE table gets for n symbols of an
@@ -324,7 +324,7 @@ fn huf_code_lengths(freq: [256]u32) -> [256]u8 {
 }
 
 // huf_encode writes the bytes of s[from..to) as one Huffman stream.
-fn huf_encode(out: mut strbuf, s: string, from: size, to: size, code: [256]u16, len: [256]u8) {
+fn huf_encode(out: mut string, s: string, from: size, to: size, code: [256]u16, len: [256]u8) {
     let mut acc: u64 = 0
     let mut n: u64 = 0
     // The decoder reads backwards, so the last byte is written first.
@@ -396,25 +396,25 @@ fn huf_weights(weights: List[u8]) -> string? {
         }
     }
     if packed.len() > 0 && packed.len() < 128 && (n > 128 || packed.len() < (n + 1) / 2) {
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push_byte(packed.len() as u8)
         sb.push(packed)
-        return Some(sb.into_string())
+        return Some(sb)
     }
     if n > 128 { return None }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte((127 + n) as u8)
     let mut i: size = 0
     while i < n {
         sb.push_byte(weights[i] << 4 | (if i + 1 < n { weights[i + 1] } else { 0 }))
         i += 2
     }
-    return Some(sb.into_string())
+    return Some(sb)
 }
 
 // push_literals writes the literals section: Huffman-coded when that
 // saves enough, one repeated byte, or as they are.
-fn push_literals(out: mut strbuf, lits: string) {
+fn push_literals(out: mut string, lits: string) {
     let n = lits.len()
     let mut freq = [256]u32{}
     for i in 0..n { freq[lits[i] as size] += 1 }
@@ -465,12 +465,12 @@ fn push_literals(out: mut strbuf, lits: string) {
                         }
                     }
                 }
-                let mut body = strbuf()
+                let mut body = ""
                 body.push(tree)
                 let four = n >= 256
                 if four {
                     let each = (n + 3) / 4
-                    let mut streams = strbuf()
+                    let mut streams = ""
                     let mut mark = [4]size{}
                     for k in 0..4 as size {
                         let from = k * each
@@ -486,7 +486,7 @@ fn push_literals(out: mut strbuf, lits: string) {
                         body.push_byte(u8.truncate((mark[1] - mark[0]) >> 8))
                         body.push_byte(u8.truncate(mark[2] - mark[1]))
                         body.push_byte(u8.truncate((mark[2] - mark[1]) >> 8))
-                        body.push(streams.into_string())
+                        body.push(streams)
                     }
                 } else {
                     huf_encode(&body, lits, 0, n, code, lens)
@@ -517,7 +517,7 @@ fn push_literals(out: mut strbuf, lits: string) {
                         out.push_byte(u8.truncate(v >> 24))
                         out.push_byte(u8.truncate(v >> 32))
                     }
-                    out.push(body.into_string())
+                    out.push(body)
                     return
                 }
             }
@@ -568,7 +568,7 @@ fn cost(count: []u32, norm: []int, log: u64) -> u64? {
 
 // The sequences of one block, as the match finder found them.
 struct Seqs {
-    lit: strbuf
+    lit: string
     ll: List[u32]
     ml: List[u32]
     /// The offset as the format codes it: 1 to 3 for a repeat offset,
@@ -580,7 +580,7 @@ struct Seqs {
 // predefined (0), one code repeated (1), or a table of its own (2),
 // which it writes to head. The result is the mode and the table to
 // encode with; a repeated code needs none.
-fn pick_table(head: mut strbuf, codes: List[u8], alphabet: size, most: u64, preset: []int, preset_log: u64) -> (size, CTable) {
+fn pick_table(head: mut string, codes: List[u8], alphabet: size, most: u64, preset: []int, preset_log: u64) -> (size, CTable) {
     let mut count = List[u32]()
     for _ in 0..alphabet { count.push(0) }
     let mut top: size = 0
@@ -606,7 +606,7 @@ fn pick_table(head: mut strbuf, codes: List[u8], alphabet: size, most: u64, pres
 }
 
 // push_sequences writes the sequences section.
-fn push_sequences(out: mut strbuf, q: Seqs) {
+fn push_sequences(out: mut string, q: Seqs) {
     let n = q.ll.len()
     if n < 128 {
         out.push_byte(n as u8)
@@ -627,12 +627,12 @@ fn push_sequences(out: mut strbuf, q: Seqs) {
         mlc.push(ml_code(q.ml[i] as u64) as u8)
         ofc.push(highbit(q.of[i] as u64) as u8)
     }
-    let mut head = strbuf()
+    let mut head = ""
     let (ll_mode, ll_t) = pick_table(&head, llc, 36, 9, ll_default, 6)
     let (of_mode, of_t) = pick_table(&head, ofc, 32, 8, of_default, 5)
     let (ml_mode, ml_t) = pick_table(&head, mlc, 53, 9, ml_default, 6)
     out.push_byte((ll_mode << 6 | of_mode << 4 | ml_mode << 2) as u8)
-    out.push(head.into_string())
+    out.push(head)
     // The decoder reads the stream from its end, so the last sequence
     // is written first; a code sent as "one repeated" has no state.
     let mut w = bitw()
@@ -977,7 +977,7 @@ fn (c: mut Comp) scan(q: mut Seqs, buf: string, low: size, from: size, to: size)
 
 // push_block writes buf[from..to) as one block: compressed when that
 // is smaller, one repeated byte, or raw.
-fn (c: mut Comp) push_block(out: mut strbuf, buf: string, low: size, from: size, to: size, last: bool) {
+fn (c: mut Comp) push_block(out: mut string, buf: string, low: size, from: size, to: size, last: bool) {
     let n = to - from
     let fin: size = if last { 1 } else { 0 }
     let mut same = n > 0
@@ -998,19 +998,19 @@ fn (c: mut Comp) push_block(out: mut strbuf, buf: string, low: size, from: size,
     let r1 = c.rep1
     let r2 = c.rep2
     let r3 = c.rep3
-    let mut q = Seqs{ lit: strbuf(), ll: List[u32](), ml: List[u32](), of: List[u32]() }
+    let mut q = Seqs{ lit: "", ll: List[u32](), ml: List[u32](), of: List[u32]() }
     let anchor = c.scan(&q, buf, low, from, to)
     q.lit.push(buf[anchor..to])
-    let mut body = strbuf()
+    let mut body = ""
     let Seqs{ lit, ll, ml, of } = q
-    push_literals(&body, lit.into_string())
-    push_sequences(&body, Seqs{ lit: strbuf(), ll: ll, ml: ml, of: of })
+    push_literals(&body, lit)
+    push_sequences(&body, Seqs{ lit: "", ll: ll, ml: ml, of: of })
     if n > 0 && body.len() < n {
         let head = fin | 2 << 1 | body.len() << 3
         out.push_byte(u8.truncate(head))
         out.push_byte(u8.truncate(head >> 8))
         out.push_byte(u8.truncate(head >> 16))
-        out.push(body.into_string())
+        out.push(body)
         return
     }
     // A raw block leaves a decoder's repeat offsets where they were.
@@ -1026,7 +1026,7 @@ fn (c: mut Comp) push_block(out: mut strbuf, buf: string, low: size, from: size,
 
 // start writes the frame header. A frame whose whole content is known
 // and fits the window says so and needs no window of its own.
-fn (c: mut Comp) start(out: mut strbuf, known: size?) {
+fn (c: mut Comp) start(out: mut string, known: size?) {
     c.started = true
     out.push("\x28\xb5\x2f\xfd")
     let n = known or 0
@@ -1060,7 +1060,7 @@ fn (c: mut Comp) start(out: mut strbuf, known: size?) {
 
 // add compresses data onto out as whole blocks, after what came
 // before; last ends the frame.
-fn (c: mut Comp) add(out: mut strbuf, data: string, last: bool) {
+fn (c: mut Comp) add(out: mut string, data: string, last: bool) {
     if !c.started { c.start(&out, None) }
     c.sum.update(data)
     // Positions are kept in 32 bits: long before they wrap, forget
@@ -1097,7 +1097,7 @@ fn (c: mut Comp) add(out: mut strbuf, data: string, last: bool) {
 /// level is default_level, 3.
 pub fn compress(data: string, level: int) -> string {
     let mut c = comp(level)
-    let mut out = strbuf()
+    let mut out = ""
     c.start(&out, Some(data.len()))
     // In pieces, so that positions fit the 32 bits the tables keep.
     let piece: size = 1 << 30
@@ -1108,7 +1108,7 @@ pub fn compress(data: string, level: int) -> string {
         at = end
         if at == data.len() { break }
     }
-    return out.into_string()
+    return out
 }
 
 /// Zstandard data written through an io.Writer, compressed as it is
@@ -1129,13 +1129,13 @@ pub fn writer[W: io.Writer](w: own W, level: int) -> Writer[W] {
 }
 
 fn (w: mut Writer[W]) emit(last: bool) -> Result[(), io.Error] {
-    let mut out = strbuf()
+    let mut out = ""
     let data = strings.join(w.pending, "")
     w.pending.clear()
     w.held = 0
     if data.len() > 0 || last { w.c.add(&out, data, last) }
     if out.len() == 0 { return Ok }
-    return w.dst.write(out.into_string())
+    return w.dst.write(out)
 }
 
 /// Compresses data onto the frame. It reaches the sink when a window

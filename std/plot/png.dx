@@ -25,19 +25,19 @@ fn crc(table: List[u32], data: string) -> u32 {
     return c ^ 0xffffffff
 }
 
-fn push_u32(sb: mut strbuf, v: u32) {
+fn push_u32(sb: mut string, v: u32) {
     sb.push_byte((v >> 24) as u8)
     sb.push_byte(((v >> 16) & 0xff) as u8)
     sb.push_byte(((v >> 8) & 0xff) as u8)
     sb.push_byte((v & 0xff) as u8)
 }
 
-fn chunk(out: mut strbuf, table: List[u32], kind: string, data: string) {
+fn chunk(out: mut string, table: List[u32], kind: string, data: string) {
     push_u32(&out, data.len() as u32)
-    let mut body = strbuf()
+    let mut body = ""
     body.push(kind)
     body.push(data)
-    let b = body.into_string()
+    let b = body
     out.push(b)
     push_u32(&out, crc(table, b))
 }
@@ -63,7 +63,7 @@ fn paeth(a: int, b: int, c: int) -> int {
 fn encode_png(w: int, h: int, rgb: List[u8]) -> string {
     let table = crc_table()
     let stride = (w * 3) as size
-    let mut raw = strbuf()
+    let mut raw = ""
     for y in 0..h as size {
         raw.push_byte(4)
         for i in 0..stride {
@@ -74,9 +74,9 @@ fn encode_png(w: int, h: int, rgb: List[u8]) -> string {
             raw.push_byte(((x - paeth(a, b, c)) & 0xff) as u8)
         }
     }
-    let mut out = strbuf()
+    let mut out = ""
     out.push("\x89PNG\r\n\x1a\n")
-    let mut ihdr = strbuf()
+    let mut ihdr = ""
     push_u32(&ihdr, w as u32)
     push_u32(&ihdr, h as u32)
     // 8 bits per sample, RGB, deflate, no other filter method, no
@@ -86,8 +86,8 @@ fn encode_png(w: int, h: int, rgb: List[u8]) -> string {
     ihdr.push_byte(0)
     ihdr.push_byte(0)
     ihdr.push_byte(0)
-    chunk(&out, table, "IHDR", ihdr.into_string())
-    chunk(&out, table, "IDAT", zlib.compress(raw.into_string(), 6))
+    chunk(&out, table, "IHDR", ihdr)
+    chunk(&out, table, "IDAT", zlib.compress(raw, 6))
     chunk(&out, table, "IEND", "")
-    return out.into_string()
+    return out
 }
