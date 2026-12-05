@@ -155,6 +155,69 @@ void dx_rt_ct_unpoison(const void *p, dx_size n) {
 }
 #endif
 
+/* Under Valgrind, the blocks of the lists and maps that are alive, by
+ * their start (dx_list_track_hook). A list's handle points at its
+ * items, DX_LIST_HDR bytes into the block, and a block that only such a
+ * pointer reaches is "possibly lost" to Memcheck's leak check: a list a
+ * package-level value or a task still holds at exit would be reported,
+ * though it is as reachable as any. This set of the starts, which a
+ * global reaches, makes each one "still reachable", which is what it is.
+ * It is an open-addressed table, grown at half full, behind a spin
+ * lock: Valgrind runs one thread at a time, but takes them in turns at
+ * any instruction. Natively it is never used. */
+static struct {
+	void **slot;
+	size_t cap, n;
+	int lock;
+} dx_vg_lists;
+
+static size_t dx_vg_list_at(void **slot, size_t cap, void *b) {
+	size_t i = ((uintptr_t)b >> 4) & (cap - 1);
+	while (slot[i] != NULL && slot[i] != b) i = (i + 1) & (cap - 1);
+	return i;
+}
+
+static void dx_vg_list_track(void *old_block, void *new_block) {
+	while (__atomic_exchange_n(&dx_vg_lists.lock, 1, __ATOMIC_ACQUIRE)) {
+	}
+	if (old_block != NULL && dx_vg_lists.cap > 0) {
+		/* Removed by moving the rest of its cluster back, so that a
+		 * search never stops at the hole. */
+		size_t i = dx_vg_list_at(dx_vg_lists.slot, dx_vg_lists.cap, old_block);
+		if (dx_vg_lists.slot[i] == old_block) {
+			dx_vg_lists.slot[i] = NULL;
+			dx_vg_lists.n--;
+			for (size_t j = (i + 1) & (dx_vg_lists.cap - 1); dx_vg_lists.slot[j] != NULL; j = (j + 1) & (dx_vg_lists.cap - 1)) {
+				void *b = dx_vg_lists.slot[j];
+				dx_vg_lists.slot[j] = NULL;
+				dx_vg_lists.slot[dx_vg_list_at(dx_vg_lists.slot, dx_vg_lists.cap, b)] = b;
+			}
+		}
+	}
+	if (new_block != NULL) {
+		if ((dx_vg_lists.n + 1) * 2 > dx_vg_lists.cap) {
+			/* The C library's own: dx_malloc would count it. */
+			size_t cap = dx_vg_lists.cap ? dx_vg_lists.cap * 2 : 1024;
+			void **slot = (calloc)(cap, sizeof *slot);
+			if (slot != NULL) {
+				for (size_t i = 0; i < dx_vg_lists.cap; i++)
+					if (dx_vg_lists.slot[i] != NULL) slot[dx_vg_list_at(slot, cap, dx_vg_lists.slot[i])] = dx_vg_lists.slot[i];
+				(free)(dx_vg_lists.slot);
+				dx_vg_lists.slot = slot;
+				dx_vg_lists.cap = cap;
+			}
+		}
+		if (dx_vg_lists.cap > 0 && (dx_vg_lists.n + 1) * 2 <= dx_vg_lists.cap) {
+			size_t i = dx_vg_list_at(dx_vg_lists.slot, dx_vg_lists.cap, new_block);
+			if (dx_vg_lists.slot[i] == NULL) {
+				dx_vg_lists.slot[i] = new_block;
+				dx_vg_lists.n++;
+			}
+		}
+	}
+	__atomic_store_n(&dx_vg_lists.lock, 0, __ATOMIC_RELEASE);
+}
+
 /* Tells Valgrind of a stack, and returns the name it gives it; natively
  * nothing and 0. */
 static unsigned long dx_vg_stack_register(void *stack, dx_size size) {
@@ -3047,6 +3110,7 @@ bool dx_is_main_thread(void) {
  * a library's start (dx_lib_start) both need first. */
 static dx_size dx_stack_sizes(void) {
 	dx_valgrind = DX_VALGRIND_REQUEST(0, DX_VG_RUNNING_ON_VALGRIND, 0, 0) != 0;
+	if (dx_valgrind) dx_list_track_hook = dx_vg_list_track;
 	/* A power of two, at least twice the check margin: DEOX_STACK
 	 * rounds up. */
 	dx_sched.stack_size = 256 * 1024;
@@ -7124,9 +7188,16 @@ int dx_rt_list_dir(dx_string path, dx_list_raw *out) {
 	}
 	closedir(d);
 	if (len > 1) qsort(items, len, sizeof(dx_string), dx_name_cmp);
-	out->items = items;
+	/* A list's buffer is counted (dx_list_alloc). */
+	out->items = NULL;
+	if (len > 0) {
+		out->items = dx_list_alloc(len, sizeof(dx_string), false);
+		memcpy(out->items, items, len * sizeof(dx_string));
+	}
+	free(items);
 	out->len = len;
-	out->cap = cap;
+	out->cap = len;
+	(void)cap;
 	return 0;
 }
 
@@ -7597,9 +7668,8 @@ int dx_rt_read_dir(dx_string path, dx_list_raw *names, dx_list_raw *kinds) {
 		return 0;
 	}
 	if (len > 1) qsort(items, len, sizeof(dx_dirent), dx_dirent_cmp);
-	dx_string *ns = malloc(len * sizeof(dx_string));
-	uint8_t *ks = malloc(len);
-	if (ns == NULL || ks == NULL) dx_panic_cstr("out of memory");
+	dx_string *ns = dx_list_alloc(len, sizeof(dx_string), false);
+	uint8_t *ks = dx_list_alloc(len, 1, false);
 	for (dx_size i = 0; i < len; i++) {
 		ns[i] = items[i].name;
 		ks[i] = items[i].kind;

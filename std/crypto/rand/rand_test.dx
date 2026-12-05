@@ -52,7 +52,7 @@ import "io"
     assert(set > 200, f"{set} of 300 bytes are not zero")
 }
 
-@test fn the_reader_never_runs_short() -> Result[(), Error] {
+@test fn the_reader_never_runs_short() -> ()! {
     let mut r = reader()
     let sizes: [5]size = [0, 1, 257, 4096, 100000]
     for n in sizes {

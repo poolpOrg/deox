@@ -19,7 +19,7 @@ fn flipped(s: string, at: size, bit: u8) -> string {
     return sb.into_string()
 }
 
-fn refused(o: Option[string]) -> bool {
+fn refused(o: string?) -> bool {
     return match o {
         Some(_) => false
         None    => true

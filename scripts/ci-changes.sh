@@ -44,10 +44,12 @@ set -uo pipefail
 # (docs/**/code/*.dx) are inputs of the backends' suite and are not
 # here, nor are README.md and SPEC.md, which the driver's and the
 # backends' tests read. The website under htdocs/ is checked by
-# `scripts/test.sh ci-job prose`, which rebuilds it from the tree.
+# `scripts/test.sh ci-job prose`, which rebuilds it from the tree; the
+# server's scripts and configuration under deploy/ are run by no test.
 patterns='docs/**/*.md
 editors/**
 htdocs/**
+deploy/**
 CONTRIBUTING.md
 SYNTAX.md
 LICENSE

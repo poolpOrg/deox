@@ -8,7 +8,7 @@
 
 import "crypto/mlkem"
 
-fn mlkem_public(kem: Kem, seed: string) -> Result[string, Error] {
+fn mlkem_public(kem: Kem, seed: string) -> string! {
     check_length("the private key", seed, 64)?
     return match kem {
         MlKem512  => Ok((mlkem.decapsulation_key512(seed) or return Err(InvalidKey(detail: "ML-KEM-512 refused the seed"))).encapsulation_key().bytes())
@@ -20,7 +20,7 @@ fn mlkem_public(kem: Kem, seed: string) -> Result[string, Error] {
 
 // EncapsDerand: the shared secret and enc. An encapsulation key that
 // fails FIPS 203's modulus check is refused.
-fn mlkem_encap(kem: Kem, pk: string, m: string) -> Result[(string, string), Error] {
+fn mlkem_encap(kem: Kem, pk: string, m: string) -> (string, string)! {
     check_length("the recipient's public key", pk, kem.public_size())?
     check_length("the encapsulation randomness", m, 32)?
     let bad = Error.InvalidKey(detail: f"not an {kem.name()} encapsulation key")
@@ -34,7 +34,7 @@ fn mlkem_encap(kem: Kem, pk: string, m: string) -> Result[(string, string), Erro
 }
 
 // Decaps: the shared secret of enc under the seed.
-fn mlkem_decap(kem: Kem, enc: string, seed: string) -> Result[string, Error] {
+fn mlkem_decap(kem: Kem, enc: string, seed: string) -> string! {
     check_length("the encapsulated key", enc, kem.enc_size())?
     check_length("the private key", seed, 64)?
     let bad = Error.InvalidKey(detail: f"{kem.name()} refused the seed")

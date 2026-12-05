@@ -6,7 +6,7 @@ fn powers(h0: u64, h1: u64) -> [4]Simd[u64, 2] {
     return [4]Simd[u64, 2]{}
 }
 
-fn powers_wide(h0: u64, h1: u64) -> Option[ref Wide] {
+fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
     return None
 }
 

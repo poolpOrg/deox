@@ -977,6 +977,7 @@ type llFn struct {
 	xlTemps     map[checker.XlOp][]llXlTemp // the borrows counted for each operation until it is evaluated
 	placing     int                         // inside place(): the address of something that may be changed
 	reading     int                         // inside exprBase() on its own: the address of something only read
+	uniq        map[string]int              // lists made their own before the loops being emitted (hoist.go)
 	loops       []llLoop
 	term        bool
 	retT        types.Type
@@ -1824,11 +1825,11 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	case *ast.IfStmt:
 		l.ifStmt(s)
 	case *ast.WhileStmt:
-		l.whileStmt(s)
+		l.hoistLL(s, func() { l.whileStmt(s) })
 	case *ast.LoopStmt:
-		l.loopStmt(s)
+		l.hoistLL(s, func() { l.loopStmt(s) })
 	case *ast.ForStmt:
-		l.forStmt(s)
+		l.hoistLL(s, func() { l.forStmt(s) })
 	case *ast.BreakStmt:
 		l.jump(s.Label, true)
 	case *ast.ContinueStmt:
@@ -2882,6 +2883,9 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 	xt := l.typeOf(x.X)
 	base := l.exprBase(x.X)
 	if n, ok := xt.(*types.Named); ok && isMapType(xt) {
+		if l.fn.placing > 0 && l.fn.reading == 0 && l.storagePath(x.X) && l.g.changeable(x.X) && !l.g.hoistedKey(l.fn.uniq, x.X) {
+			l.listMut(xt, base) // a value to change, in a table of its own
+		}
 		// One probe in the C helper; the key goes by address.
 		kt := l.g.subst(n.Args[0])
 		k := l.lendTo(l.expr(x.Index[0], kt), kt)
@@ -2927,6 +2931,11 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			items, lenV, elem = base, strconv.FormatInt(n, 10), lane
 		}
 		if n, ok := xt.(*types.Named); ok && n.Obj.Name() == "List" {
+			if l.fn.placing > 0 && l.fn.reading == 0 && l.storagePath(x.X) && l.g.changeable(x.X) && !l.g.hoistedKey(l.fn.uniq, x.X) {
+				// An element to change: the buffer is made the
+				// list's own first.
+				l.listMut(xt, base)
+			}
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 			lenV = l.tmp()
@@ -4717,6 +4726,9 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		}
 	}
 	el := l.layoutOf(et)
+	if !l.g.hoistedKey(l.fn.uniq, stripAnd(ci.Recv)) {
+		l.listMut(recvT, self)
+	}
 	lenP, capP := l.gep(self, l.lenOff()), l.gep(self, l.lenOff()+8)
 	hdr := l.tbaa("header")
 	n1 := l.tmp()
@@ -4777,6 +4789,9 @@ func (l *llGen) listPop(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	et := l.g.subst(n.Args[0])
 	rt := l.g.subst(l.typeOf(x))
 	self := l.place(stripAnd(ci.Recv))
+	if !l.g.hoistedKey(l.fn.uniq, stripAnd(ci.Recv)) {
+		l.listMut(l.typeOf(ci.Recv), self)
+	}
 	lenP := l.gep(self, l.lenOff())
 	n1 := l.tmp()
 	l.emit("%s = load i64, ptr %s", n1, lenP)

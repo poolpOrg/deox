@@ -9,7 +9,7 @@ import "io"
 import "os"
 import "strings"
 
-@test fn owners_are_restored_when_asked_and_permitted() -> Result[(), Error] {
+@test fn owners_are_restored_when_asked_and_permitted() -> ()! {
     let base = scratch("owner")?
     let me = os.stat(base)?
     let packed = owned_archive(4242, 4343)?
@@ -39,7 +39,7 @@ import "strings"
     return Ok
 }
 
-@test fn an_atomic_extraction_replaces_files_whole() -> Result[(), Error] {
+@test fn an_atomic_extraction_replaces_files_whole() -> ()! {
     let base = scratch("atomic")?
     let out = base + "/out"
     os.mkdir_all(out + "/d")?

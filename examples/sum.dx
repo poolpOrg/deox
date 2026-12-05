@@ -202,7 +202,7 @@ fn selftest() -> Result[(), io.Error] {
     return Ok
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     if args.len() == 2 && (args.get(1) or "") == "selftest" {
         selftest()?

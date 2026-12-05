@@ -13,7 +13,7 @@ fn fresh[K: size, L: size]() -> Sk[K, L] {
     return keygen[K, L](xi)
 }
 
-fn hedged[K: size, L: size](sk: Sk[K, L], msg: string, ctx: string) -> Result[string, Error] {
+fn hedged[K: size, L: size](sk: Sk[K, L], msg: string, ctx: string) -> string! {
     let r = rand.bytes(32)
     let mut rnd = [32]Secret[u8]{}
     for i in 0..32 as size { rnd[i] = r[i] }
@@ -29,7 +29,7 @@ pub fn generate44() -> PrivateKey44 {
 /// 32 fresh bytes of `rand` (FIPS 204 §3.4), so that two signatures of
 /// one message differ. `ContextLength` for a context of more than 255
 /// bytes.
-pub fn (sk: PrivateKey44) sign(msg: string, ctx: string) -> Result[string, Error] {
+pub fn (sk: PrivateKey44) sign(msg: string, ctx: string) -> string! {
     return hedged(sk.k, msg, ctx)
 }
 
@@ -42,7 +42,7 @@ pub fn generate65() -> PrivateKey65 {
 /// 32 fresh bytes of `rand` (FIPS 204 §3.4), so that two signatures of
 /// one message differ. `ContextLength` for a context of more than 255
 /// bytes.
-pub fn (sk: PrivateKey65) sign(msg: string, ctx: string) -> Result[string, Error] {
+pub fn (sk: PrivateKey65) sign(msg: string, ctx: string) -> string! {
     return hedged(sk.k, msg, ctx)
 }
 
@@ -55,6 +55,6 @@ pub fn generate87() -> PrivateKey87 {
 /// 32 fresh bytes of `rand` (FIPS 204 §3.4), so that two signatures of
 /// one message differ. `ContextLength` for a context of more than 255
 /// bytes.
-pub fn (sk: PrivateKey87) sign(msg: string, ctx: string) -> Result[string, Error] {
+pub fn (sk: PrivateKey87) sign(msg: string, ctx: string) -> string! {
     return hedged(sk.k, msg, ctx)
 }

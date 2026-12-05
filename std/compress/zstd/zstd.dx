@@ -80,7 +80,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: size, why: string) -> Result[T, Error] {
+fn corrupt[T](at: size, why: string) -> T! {
     return Err(Corrupt(at: at, why: why.copy()))
 }
 
@@ -156,7 +156,7 @@ fn peek_bits(data: string, end: size, bit: size, n: u64) -> u64 {
 // read_ncount parses a distribution in the FSE table description at
 // data[at..end]: a count for each symbol, -1 for "less than one", the
 // accuracy log, and the bytes the description took.
-fn read_ncount(data: string, at: size, end: size, max_sym: size, max_log: u64) -> Option[(List[int], u64, size)] {
+fn read_ncount(data: string, at: size, end: size, max_sym: size, max_log: u64) -> (List[int], u64, size)? {
     if at >= end { return None }
     let mut bit = at * 8
     let log = peek_bits(data, end, bit, 4) + 5
@@ -207,7 +207,7 @@ fn read_ncount(data: string, at: size, end: size, max_sym: size, max_log: u64) -
 // build_fse lays a distribution out as a decoding table of 1 << log
 // states: each entry is the base of the next state << 16, the bits to
 // read for it << 8, and the symbol.
-fn build_fse(norm: []int, log: u64) -> Option[List[u32]] {
+fn build_fse(norm: []int, log: u64) -> List[u32]? {
     let n = 1 as size << log
     let mut tab = List[u32]()
     for _ in 0..n { tab.push(0) }
@@ -252,7 +252,7 @@ fn build_fse(norm: []int, log: u64) -> Option[List[u32]] {
 // the sequence decoder reads in one load: the code's base value << 32,
 // the next state's base << 16, the bits to read for the state << 8,
 // and the extra bits of the code.
-fn seq_table(tab: List[u32], kind: int) -> Option[List[u64]] {
+fn seq_table(tab: List[u32], kind: int) -> List[u64]? {
     let mut out = List[u64]()
     for e in tab {
         let sym = (e & 0xFF) as size
@@ -303,7 +303,7 @@ fn tables() -> Tables {
 
 // fse_weights decodes the Huffman weights an FSE stream holds at
 // data[at..end], two states taking turns.
-fn fse_weights(data: string, at: size, end: size) -> Option[List[u8]] {
+fn fse_weights(data: string, at: size, end: size) -> List[u8]? {
     let (norm, log, used) = read_ncount(data, at, end, 12, 6) or return None
     let tab = build_fse(norm, log) or return None
     let lo = at + used
@@ -353,7 +353,7 @@ fn fse_weights(data: string, at: size, end: size) -> Option[List[u8]] {
 
 // read_huf reads a Huffman tree description at data[at..end] into t
 // and returns the bytes it took.
-fn read_huf(t: mut Tables, data: string, at: size, end: size) -> Option[size] {
+fn read_huf(t: mut Tables, data: string, at: size, end: size) -> size? {
     if at >= end { return None }
     let hb = data[at] as size
     let mut weights = List[u8]()
@@ -575,7 +575,7 @@ fn huf4(out: mut strbuf, tab: List[u16], mb: u64, s: string, b0: size, b1: size,
 
 // literals decodes the literals section at the start of blk[..end]
 // and returns the literals and the bytes the section took.
-fn literals(t: mut Tables, blk: string, end: size, at: size) -> Result[(string, size), Error] {
+fn literals(t: mut Tables, blk: string, end: size, at: size) -> (string, size)! {
     if end == 0 { return corrupt(at, "a compressed block without literals") }
     let b0 = blk[0] as size
     let kind = b0 & 3
@@ -654,7 +654,7 @@ fn literals(t: mut Tables, blk: string, end: size, at: size) -> Result[(string, 
 
 // set_table reads the table of one kind of code, in the mode the
 // block names, at blk[from..end]; returns the bytes it took.
-fn set_table(t: mut Tables, kind: int, mode: size, blk: string, from: size, end: size, at: size) -> Result[size, Error] {
+fn set_table(t: mut Tables, kind: int, mode: size, blk: string, from: size, end: size, at: size) -> size! {
     let mut used: size = 0
     let mut tab = List[u64]()
     let mut log: u64 = 0
@@ -891,7 +891,7 @@ fn run(out: mut strbuf, floor: size, blk: string, lo: size, lits: string, ll: Li
 
 // block decodes one compressed block onto out, where matches reach
 // back to the offset floor at the oldest.
-fn block(t: mut Tables, out: mut strbuf, floor: size, blk: string, at: size) -> Result[(), Error] {
+fn block(t: mut Tables, out: mut strbuf, floor: size, blk: string, at: size) -> ()! {
     let end = blk.len()
     let (lits, lit_end) = literals(&t, blk, end, at)?
     let mut q = lit_end
@@ -959,7 +959,7 @@ pub fn no_dict() -> Dict {
 /// Corrupt says what is wrong with them; anything else is content as
 /// it is.
 @noblock
-pub fn dict(data: string) -> Result[Dict, Error] {
+pub fn dict(data: string) -> Dict! {
     if data.len() < 8 || !strings.starts_with(data, "\x37\xa4\x30\xec") {
         return Ok(Dict{ id: 0, content: data.copy(), start: tables(), formatted: false })
     }
@@ -1015,7 +1015,7 @@ struct Frame {
 
 // frame_header parses the header at data[at..]; None when data ends
 // inside it.
-fn frame_header(data: string, at: size) -> Result[Option[Frame], Error] {
+fn frame_header(data: string, at: size) -> Frame?! {
     let n = data.len() - at
     if n < 5 { return Ok(None) }
     let d = data[at + 4] as size
@@ -1047,7 +1047,7 @@ fn frame_header(data: string, at: size) -> Result[Option[Frame], Error] {
 
 // skippable is the length of the skippable frame at data[at..], which
 // has at least eight bytes; None when it is not one.
-fn skippable(data: string, at: size) -> Option[size] {
+fn skippable(data: string, at: size) -> size? {
     if data[at] & 0xF0 != 0x50 || data[at + 1] != 0x2A || data[at + 2] != 0x4D || data[at + 3] != 0x18 { return None }
     return Some(data[at + 4] as size | data[at + 5] as size << 8 | data[at + 6] as size << 16 | data[at + 7] as size << 24)
 }
@@ -1061,12 +1061,12 @@ fn is_frame(data: string, at: size) -> bool {
 /// it records them. Anything that is not a frame is an error. The
 /// output is limited to default_max_output bytes and each frame's
 /// window to default_window_max.
-pub fn decompress(data: string) -> Result[string, Error] {
+pub fn decompress(data: string) -> string! {
     return decompress_with(data, default_max_output, default_window_max, no_dict())
 }
 
 /// decompress with a limit of max bytes of output in all.
-pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
+pub fn decompress_max(data: string, max: size) -> string! {
     return decompress_with(data, max, default_window_max, no_dict())
 }
 
@@ -1077,7 +1077,7 @@ pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
 /// the string returned: nothing else of that size is held, unless a
 /// dictionary is given, whose frames are decoded behind a copy of it
 /// and then moved.
-pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Result[string, Error] {
+pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> string! {
     let mut out = strbuf()
     let mut sums = List[Span]()
     let mut at: size = 0
@@ -1228,7 +1228,7 @@ pub fn reader_with[R: io.Reader](r: own R, window_max: size, d: Dict) -> Reader[
 }
 
 // more reads from the source behind what is unread; false at its end.
-fn (r: mut Reader[R]) more() -> Result[bool, Error] {
+fn (r: mut Reader[R]) more() -> bool! {
     if r.src_ended { return Ok(false) }
     let piece = r.src.read(chunk)?
     if piece.len() == 0 {
@@ -1278,7 +1278,7 @@ fn (r: Reader[R]) truncated() -> Error {
 // step decodes the next thing in the input: a frame header, a block,
 // a checksum; or, when the input read so far does not hold it whole,
 // hands out what is decoded and then reads more.
-fn (r: mut Reader[R]) step() -> Result[(), Error] {
+fn (r: mut Reader[R]) step() -> ()! {
     let have = r.buf.len() - r.pos
     let here = r.taken + r.pos
     if r.skip > 0 {
@@ -1382,7 +1382,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
 /// a frame may be returned before its checksum has been read, so the
 /// data is known to be good only once the end has been reached. A max
 /// of 0 reads nothing and returns "" at once (io.Reader).
-pub fn (r: mut Reader[R]) read_some(max: size) -> Result[string, Error] {
+pub fn (r: mut Reader[R]) read_some(max: size) -> string! {
     if max == 0 { return Ok("") }
     loop {
         if r.ready_at < r.ready.len() {

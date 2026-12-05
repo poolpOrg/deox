@@ -88,7 +88,7 @@ fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
 
 // H^1 to H^16 in Wide's order, where the CPU has the wide carry-less
 // multiplication.
-fn powers_wide(h0: u64, h1: u64) -> Option[ref Wide] {
+fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
     if !(cpu.clmul() && cpu.vclmul()) { return None }
     let mut q = [16]Simd[u64, 2]{}
     powers16(h0, h1, &q)

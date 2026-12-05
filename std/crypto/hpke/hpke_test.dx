@@ -84,7 +84,7 @@ fn vector(n: size) -> Vector {
 }
 
 // The two sides of a vector's exchange.
-fn sides(v: Vector) -> Result[(Context, Context), Error] {
+fn sides(v: Vector) -> (Context, Context)! {
     let (enc, s) = sender_with(v.suite, v.pk_r, v.info, Options{ psk: v.psk.copy(), psk_id: v.psk_id.copy(), sender_private: v.sk_s.copy(), sender_public: "" }, v.ikm_e)?
     assert(enc == v.enc, "enc")
     let r = recipient(v.suite, v.enc, v.sk_r, v.info, Options{ psk: v.psk.copy(), psk_id: v.psk_id.copy(), sender_private: "", sender_public: v.pk_s.copy() })?
@@ -100,7 +100,7 @@ fn has(kem: Kem) -> bool {
     }
 }
 
-@test fn rfc9180_key_schedules() -> Result[(), Error] {
+@test fn rfc9180_key_schedules() -> ()! {
     for n in 0..rfc9180.len() {
         let v = vector(n)
         if !has(v.suite.kem) { continue }
@@ -124,7 +124,7 @@ fn has(kem: Kem) -> bool {
     return Ok
 }
 
-@test fn rfc9180_messages() -> Result[(), Error] {
+@test fn rfc9180_messages() -> ()! {
     for line in rfc9180_seal {
         let f = strings.split(line, " ")
         let n = num(f[0])
@@ -149,7 +149,7 @@ fn has(kem: Kem) -> bool {
     return Ok
 }
 
-@test fn rfc9180_exports() -> Result[(), Error] {
+@test fn rfc9180_exports() -> ()! {
     for line in rfc9180_export {
         let f = strings.split(line, " ")
         let n = num(f[0])
@@ -166,7 +166,7 @@ fn has(kem: Kem) -> bool {
 let all_kems: [2]Kem = [Kem.X25519, Kem.P256]
 let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
 
-@test fn every_suite_seals_and_opens() -> Result[(), Error] {
+@test fn every_suite_seals_and_opens() -> ()! {
     for kem in all_kems {
         if !has(kem) { continue }
         for kdf in [Kdf.Sha256, Kdf.Sha512] {
@@ -189,7 +189,7 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
     return Ok
 }
 
-@test fn messages_open_in_order_only() -> Result[(), Error] {
+@test fn messages_open_in_order_only() -> ()! {
     let suite = Suite{ kem: Kem.X25519, kdf: Kdf.Sha256, aead: Aead.ChaCha20Poly1305 }
     let (sk, pk) = generate(suite.kem)?
     let (enc, s0) = sender(suite, pk, "", base())?
@@ -206,7 +206,7 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
     return Ok
 }
 
-@test fn the_modes_authenticate() -> Result[(), Error] {
+@test fn the_modes_authenticate() -> ()! {
     let suite = Suite{ kem: Kem.P256, kdf: Kdf.Sha256, aead: Aead.Aes128Gcm }
     if !has(suite.kem) {
         match generate(suite.kem) {
@@ -236,7 +236,7 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
     return Ok
 }
 
-@test fn what_is_wrong_is_refused() -> Result[(), Error] {
+@test fn what_is_wrong_is_refused() -> ()! {
     let suite = Suite{ kem: Kem.X25519, kdf: Kdf.Sha256, aead: Aead.Aes256Gcm }
     let (sk, pk) = generate(suite.kem)?
     match sender(suite, pk, "", Options{ psk: "key", psk_id: "", sender_private: "", sender_public: "" }) {
@@ -302,7 +302,7 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
 // its private key holds (deox test -ct): X25519, then HKDF over
 // inputs of fixed lengths.
 @ct_test(32)
-fn recipient_takes_the_same_time_whatever_the_key(sk: string) -> Result[(), Error] {
+fn recipient_takes_the_same_time_whatever_the_key(sk: string) -> ()! {
     let suite = Suite{ kem: Kem.X25519, kdf: Kdf.Sha256, aead: Aead.ChaCha20Poly1305 }
     let enc = "\x09\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
     discard recipient(suite, enc, sk, "info", base())?
@@ -313,7 +313,7 @@ fn recipient_takes_the_same_time_whatever_the_key(sk: string) -> Result[(), Erro
 
 // The two sides of a line of hpke_pq, after its checks of the key pair,
 // enc and the key schedule.
-fn pq_sides(n: size) -> Result[(Context, Context), Error] {
+fn pq_sides(n: size) -> (Context, Context)! {
     let f = strings.split(hpke_pq[n], " ")
     let suite = Suite{ kem: kem_of(f[1]), kdf: kdf_of(f[2]), aead: aead_of(f[3]) }
     let what = f"draft-ietf-hpke-pq vector {n}, {suite.kem.name()}"
@@ -335,14 +335,14 @@ fn pq_has(n: size) -> bool {
     return has(kem_of(strings.split(hpke_pq[n], " ")[1]))
 }
 
-@test fn draft_pq_key_schedules() -> Result[(), Error] {
+@test fn draft_pq_key_schedules() -> ()! {
     for n in 0..hpke_pq.len() {
         if pq_has(n) { discard pq_sides(n)? }
     }
     return Ok
 }
 
-@test fn draft_pq_messages() -> Result[(), Error] {
+@test fn draft_pq_messages() -> ()! {
     for line in hpke_pq_seal {
         let f = strings.split(line, " ")
         let n = num(f[0])
@@ -360,7 +360,7 @@ fn pq_has(n: size) -> bool {
     return Ok
 }
 
-@test fn draft_pq_exports() -> Result[(), Error] {
+@test fn draft_pq_exports() -> ()! {
     for line in hpke_pq_export {
         let f = strings.split(line, " ")
         let n = num(f[0])
@@ -372,7 +372,7 @@ fn pq_has(n: size) -> bool {
     return Ok
 }
 
-@test fn the_hybrid_seals_and_opens() -> Result[(), Error] {
+@test fn the_hybrid_seals_and_opens() -> ()! {
     for kdf in [Kdf.Sha256, Kdf.Shake256, Kdf.Shake128] {
         for aead in [Aead.Aes128Gcm, Aead.ChaCha20Poly1305] {
             let suite = Suite{ kem: Kem.MlKem768X25519, kdf: kdf, aead: aead }
@@ -397,7 +397,7 @@ fn pq_has(n: size) -> bool {
     return Ok
 }
 
-@test fn the_hybrid_refuses_auth_and_bad_lengths() -> Result[(), Error] {
+@test fn the_hybrid_refuses_auth_and_bad_lengths() -> ()! {
     let suite = Suite{ kem: Kem.MlKem768X25519, kdf: Kdf.Shake256, aead: Aead.Aes256Gcm }
     let (sk, pk) = generate(suite.kem)?
     match sender(suite, pk, "", Options{ psk: "", psk_id: "", sender_private: sk.copy(), sender_public: "" }) {
@@ -423,7 +423,7 @@ fn pq_has(n: size) -> bool {
     return Ok
 }
 
-@test fn the_mlkem_kems_seal_and_open() -> Result[(), Error] {
+@test fn the_mlkem_kems_seal_and_open() -> ()! {
     for kem in [Kem.MlKem512, Kem.MlKem768, Kem.MlKem1024] {
         for kdf in [Kdf.Sha256, Kdf.Sha384, Kdf.Shake256] {
             let suite = Suite{ kem: kem, kdf: kdf, aead: Aead.Aes256Gcm }
@@ -453,7 +453,7 @@ fn pq_has(n: size) -> bool {
 // decapsulation does. The seed is fixed: it also makes ML-KEM's public
 // matrix, whose sampling takes the time its rejections take.
 @ct_test(1120)
-fn the_hybrid_recipient_takes_the_same_time_whatever_the_enc(b: string) -> Result[(), Error] {
+fn the_hybrid_recipient_takes_the_same_time_whatever_the_enc(b: string) -> ()! {
     let suite = Suite{ kem: Kem.MlKem768X25519, kdf: Kdf.Shake256, aead: Aead.ChaCha20Poly1305 }
     let (sk, pk) = derive_key_pair(suite.kem, "thirty-two bytes of ikm for one key")?
     let (_, enc) = encap(suite.kem, pk, "sixty-four bytes of randomness, ML-KEM's m and then X25519's....", "")?

@@ -35,7 +35,7 @@ pub struct Polyval {
     // H^16 down to H for the 512- and 256-bit carry-less multiplication
     // (polyval_amd64.dx), made the first time they are wanted; None until
     // then and where the CPU has not it.
-    wide: Option[ref Wide]
+    wide: ref Wide?
 }
 
 // The powers of H for the wide kernels: vector v of p512 holds H^(16 - 4v)

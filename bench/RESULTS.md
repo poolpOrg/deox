@@ -13,6 +13,70 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-05, lists and maps: the count tested once before a loop
+
+#608 step 9b, on top of 9a below.
+- A loop that changes a list or a map, and does nothing else in it that
+  could share the buffer, tests the count once, before the loop.
+  "Nothing else" means: every use of the list's variable in the loop is
+  an element access or a builtin method of List or Map.
+- In the loop, element stores skip the test, and builtin methods call
+  their twins that leave it out.
+
+The same programs and the same measure as 9a: millions of user-mode
+instructions, against main before 9a.
+
+| program | C before | C after | | LLVM before | LLVM after | |
+|---|---:|---:|---:|---:|---:|---:|
+| binarytrees | 1,880M | 1,880M | +0.0% | 2,210M | 2,210M | +0.0% |
+| nbody | 556M | 554M | -0.4% | 519M | 519M | +0.0% |
+| mandelbrot | 453M | 452M | -0.3% | 399M | 399M | +0.1% |
+| sieve | 650M | 650M | +0.0% | 658M | 658M | -0.0% |
+| hashmap | 377M | 380M | +0.6% | 418M | 429M | +2.7% |
+| strings | 4,993M | 4,996M | +0.1% | 5,026M | 5,026M | +0.0% |
+| dispatch | 960M | 961M | +0.0% | 1,103M | 1,107M | +0.3% |
+| lisp | 606M | 606M | +0.0% | 623M | 623M | -0.0% |
+| dot | 28,661M | 27,849M | -2.8% | 22,816M | 22,818M | +0.0% |
+| lists | 8,524M | 3,025M | -64.5% | 8,519M | 2,978M | -65.0% |
+
+sieve is back where it was. hashmap's LLVM build still pays the test
+on each insert: the LLVM backend calls the builtin through its
+bridge, which keeps the test.
+
+## 2026-12-05, lists and maps: counted buffers, copied on the first change
+
+#608 step 9a. A List's buffer and a Map's table are counted, so a
+`.copy()` raises a count where it used to copy every element. A
+change through a list or map whose buffer is shared copies it first,
+so every change now tests the count. The suite's deoxlang programs,
+under both backends, in millions of user-mode instructions (`perf
+stat -e instructions:u`). The machine's load average was 60 to 90
+from other work, which made wall times vary by 2x, so instruction
+counts are what was compared. Every output is the same.
+
+| program | C before | C after | | LLVM before | LLVM after | |
+|---|---:|---:|---:|---:|---:|---:|
+| binarytrees | 1,880M | 1,880M | -0.0% | 2,210M | 2,210M | -0.0% |
+| nbody | 556M | 553M | -0.5% | 519M | 518M | -0.2% |
+| mandelbrot | 453M | 451M | -0.5% | 399M | 399M | -0.1% |
+| sieve | 650M | 1,226M | +88.4% | 658M | 1,204M | +83.0% |
+| hashmap | 377M | 390M | +3.5% | 418M | 429M | +2.5% |
+| strings | 4,993M | 4,996M | +0.1% | 5,026M | 5,026M | +0.0% |
+| dispatch | 960M | 979M | +1.9% | 1,103M | 1,125M | +2.0% |
+| lisp | 606M | 606M | +0.0% | 623M | 623M | -0.0% |
+| dot | 28,661M | 27,850M | -2.8% | 22,816M | 22,819M | +0.0% |
+| lists | 8,524M | 4,510M | -47.1% | 8,519M | 3,884M | -54.4% |
+
+- `lists` (new, bench/lists) gains from copies that no longer copy
+  their elements.
+- `sieve` loses the most: its inner loop is one store into a list of
+  bools, and each store now loads and tests the count. Neither
+  compiler can lift that test out of the loop, because a store of a
+  byte may alias the header. Step 9b tests once, before such a loop,
+  for a list that takes no copy in it.
+- `hashmap` and `dispatch` pay the test on each insert and on each
+  store.
+
 ## 2026-12-05, crypto: ChaCha20-Poly1305's MAC in 64 KiB pieces, Poly1305 on sixteen lanes
 
 #535, ChaCha20-Poly1305, on top of the shuffle change below. Sealing fed

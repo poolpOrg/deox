@@ -39,12 +39,12 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: size, why: string) -> Result[T, Error] {
+fn corrupt[T](at: size, why: string) -> T! {
     return Err(Corrupt(at: at, why: why.copy()))
 }
 
 // The varint at the start of data and the bytes it takes.
-fn preamble(data: string) -> Result[(u64, size), Error] {
+fn preamble(data: string) -> (u64, size)! {
     let mut v: u64 = 0
     let mut shift: u64 = 0
     for i in 0..5 as size {
@@ -60,19 +60,19 @@ fn preamble(data: string) -> Result[(u64, size), Error] {
 
 /// The length of what a block holds, as it states it, without decoding
 /// it.
-pub fn decoded_len(data: string) -> Result[size, Error] {
+pub fn decoded_len(data: string) -> size! {
     let (n, _) = preamble(data)?
     return Ok(n as size)
 }
 
 /// The data a block holds, at most default_max_output bytes of it.
-pub fn decode(data: string) -> Result[string, Error] {
+pub fn decode(data: string) -> string! {
     return decode_max(data, default_max_output)
 }
 
 /// The data a block holds; TooLarge, before anything is allocated,
 /// when the block states more than max bytes.
-pub fn decode_max(data: string, max: size) -> Result[string, Error] {
+pub fn decode_max(data: string, max: size) -> string! {
     let (want, start) = preamble(data)?
     if want > max as u64 { return Err(TooLarge(length: want, limit: max)) }
     let total = want as size

@@ -7,7 +7,7 @@ import "io"
 import "os"
 import "regex"
 
-fn grep(re: regex.Regex, lines: mut io.BufReader[os.File], label: string) -> Result[int, Error] {
+fn grep(re: regex.Regex, lines: mut io.BufReader[os.File], label: string) -> int! {
     let mut hits = 0
     while let Some(line) = lines.read_line()? {
         if re.is_match(line) {
@@ -39,7 +39,7 @@ fn show(re: regex.Regex, text: string) -> string {
     }
 }
 
-fn selftest() -> Result[(), Error] {
+fn selftest() -> ()! {
     let mut cases = List[(string, string)]()
     cases.push(("abc", "xxabcxx"))
     cases.push(("a.c", "abc"))
@@ -83,7 +83,7 @@ fn selftest() -> Result[(), Error] {
     return Ok
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     if args.len() >= 2 && (args.get(1) or "") == "selftest" {
         selftest()?

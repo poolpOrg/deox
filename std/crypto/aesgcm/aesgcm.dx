@@ -102,10 +102,10 @@ pub struct Cipher {
     // H^16 down to H for the 512- and 256-bit carry-less
     // multiplication where the CPU has it (std/crypto/internal/aesgcm_hw,
     // #456), None where it has not.
-    wide: Option[ref aesgcm_hw.Powers]
+    wide: ref aesgcm_hw.Powers?
     // The round keys of the same, for sealing with CTR and GHASH in one
     // loop.
-    keys: Option[ref aesgcm_hw.Keys]
+    keys: ref aesgcm_hw.Keys?
 }
 
 fn convert[T](r: own Result[T, aes.Error]) -> Result[T, aead.Error] {

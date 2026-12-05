@@ -1,6 +1,5 @@
 // Mod[M]: the integers modulo M, with M in the type.
 
-import "hash"
 import "literal"
 import "math/bigint"
 
@@ -86,9 +85,6 @@ pub fn (a: Mod[M]) modulus() -> u64 { return M }
 
 /// The residue in decimal, "3".
 pub fn (a: Mod[M]) format() -> string { return f"{a.v}" }
-
-/// A hash of the residue, so a Mod is a Map key.
-pub fn (a: Mod[M]) hash() -> u64 { return hash.of(a.v) }
 
 /// a + b modulo M.
 pub fn (a: Mod[M]) add(b: Mod[M]) -> Mod[M] {
