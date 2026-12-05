@@ -388,8 +388,13 @@ func (g *Gen) simdShuffle(t types.Type, ci *checker.CallInfo) string {
 	}
 	lanes.WriteString(" } }")
 	lane, _ := g.simdShape(from)
-	if lane.IsHalf() || types.IsMask(from) {
-		// Their lanes are not a vector of the compiler's (halfSimdDef).
+	if lane.IsHalf() || types.IsMask(from) || int64(len(ci.Lanes)) != n {
+		// Half-float lanes and masks are not a vector of the compiler's
+		// (halfSimdDef). A shuffle to another number of lanes stays lane
+		// by lane: gcc built a 512-bit vector from a 128-bit one through
+		// the stack, a store of 16 bytes into one of 64 that the load
+		// after waited on, on AES-GCM's chain from one group to the
+		// next.
 		fmt.Fprintf(&b, "%s; })", lanes.String())
 		return b.String()
 	}
