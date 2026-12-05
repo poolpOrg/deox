@@ -299,7 +299,7 @@ func TestGDB(t *testing.T) {
 		t.Skip("no gdb")
 	}
 	bin, src := buildProgram(t, sharedCache(t), "-g")
-	cmd := exec.Command(gdb, "-batch", "-nx",
+	cmd := exec.Command(gdb, "-batch", "-nx", "-iex", gdbKeepASLR,
 		"-ex", "break "+src+":"+linePanic,
 		"-ex", "run task",
 		"-ex", "bt",
@@ -353,6 +353,7 @@ func TestLLDB(t *testing.T) {
 	}
 	bin, src := buildProgram(t, sharedCache(t), "-g")
 	cmd := exec.Command(lldb, "-b", "-x",
+		"-o", lldbKeepASLR,
 		"-o", "breakpoint set -f "+src+" -l "+linePanic,
 		"-o", "run task",
 		"-o", "bt",
