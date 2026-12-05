@@ -1,9 +1,9 @@
 # Symbolic maths: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, and step 3: this page, std/math/sym's
-expressions, and calculus, substitution, evaluation, series and the
-rational-function operations, with std/math/poly's MPoly. It is written to find
+Status: built. Every step of "How it would be built" is done: this
+page, std/math/sym's expressions, calculus, substitution, evaluation,
+series and the rational-function operations, with std/math/poly's
+MPoly, LaTeX in a notebook, and the site. It was written to find
 out how small a symbolic core can be and still be useful to a
 mathematician at the REPL or in a notebook. Its pieces are expressions
 over exact numbers, a canonical form, differentiation, substitution,
@@ -556,6 +556,13 @@ prints its version, in a scratchpad venv.
 5. **The site.** The maths sections of htdocs/for-you.html and
    htdocs/personas.html: "Not yet: a computer algebra system or
    symbolic maths" becomes what is in, and what is still out.
+
+   *Done.* personas.html has two claims, `#maths-symbolic-expressions`
+   and `#maths-derivatives-series-rational`, the second with
+   htdocs/snippets/symbolic.dx, and its "Not yet" line names what is
+   still out: integration, equation solving and limits, assumptions,
+   trigonometric simplification and full factoring in several
+   variables. for-you.html's mathematician links to both.
 
 ## Open questions
 
