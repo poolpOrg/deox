@@ -87,11 +87,11 @@ fn authentication(r: Result[string, aead.Error]) -> bool {
 }
 
 fn flip(s: string, bit: size) -> string {
-    let mut b = strbuf()
+    let mut b = ""
     for i in 0..s.len() {
         b.push_byte(if i == bit / 8 { s[i] ^ u8.truncate(1 << (bit % 8)) } else { s[i] })
     }
-    return b.into_string()
+    return b
 }
 
 @test fn what_open_refuses() {

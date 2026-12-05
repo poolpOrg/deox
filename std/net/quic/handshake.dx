@@ -157,9 +157,9 @@ fn mac(suite: Suite, key: string, msg: string) -> string {
 }
 
 fn zeros_of(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n { sb.push_byte(0) }
-    return sb.into_string()
+    return sb
 }
 
 // Derive-Secret (RFC 8446 §7.1) over the hash of the transcript so far.
@@ -207,12 +207,12 @@ fn finished_data(suite: Suite, base: string, transcript: string) -> string {
 
 // What a CertificateVerify signs (RFC 8446 §4.4.3).
 fn signed_content(suite: Suite, server: bool, transcript: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..(64 as size) { sb.push_byte(0x20) }
     sb.push(if server { "TLS 1.3, server CertificateVerify" } else { "TLS 1.3, client CertificateVerify" })
     sb.push_byte(0)
     sb.push(digest(suite, transcript))
-    return sb.into_string()
+    return sb
 }
 
 // The hash a signature scheme signs with, as libcrypto names it.
@@ -249,29 +249,29 @@ fn signature_valid(key: x509.PublicKey, scheme: u16, content: string, sig: strin
 
 // Appends a handshake message: its type, its length in three bytes,
 // and its body.
-fn put_message(sb: mut strbuf, kind: u8, body: string) {
+fn put_message(sb: mut string, kind: u8, body: string) {
     sb.push_byte(kind)
     put_u24(&sb, body.len())
     sb.push(body)
 }
 
-fn put_u24(sb: mut strbuf, n: size) {
+fn put_u24(sb: mut string, n: size) {
     sb.push_byte(u8.truncate(n >> 16))
     sb.push_byte(u8.truncate(n >> 8))
     sb.push_byte(u8.truncate(n))
 }
 
-fn put_vec8(sb: mut strbuf, s: string) {
+fn put_vec8(sb: mut string, s: string) {
     sb.push_byte(u8.truncate(s.len()))
     sb.push(s)
 }
 
-fn put_vec16(sb: mut strbuf, s: string) {
+fn put_vec16(sb: mut string, s: string) {
     binary.push_u16_be(&sb, u16.truncate(s.len()))
     sb.push(s)
 }
 
-fn put_ext(sb: mut strbuf, kind: u16, body: string) {
+fn put_ext(sb: mut string, kind: u16, body: string) {
     binary.push_u16_be(&sb, kind)
     put_vec16(&sb, body)
 }
@@ -399,14 +399,14 @@ fn read_alpn(block: string) -> Result[List[string], Error] {
 }
 
 fn alpn_ext(protocols: List[string]) -> string {
-    let mut list = strbuf()
+    let mut list = ""
     for p in protocols {
         if p.len() == 0 || p.len() > 255 { panic(f"quic: an ALPN protocol of {p.len()} bytes, not 1 to 255") }
         put_vec8(&list, p)
     }
-    let mut sb = strbuf()
-    put_vec16(&sb, list.into_string())
-    return sb.into_string()
+    let mut sb = ""
+    put_vec16(&sb, list)
+    return sb
 }
 
 // A ClientHello's fields, as a server reads them (RFC 8446 §4.1.2).
@@ -617,49 +617,49 @@ pub fn client_handshake(config: own ClientConfig) -> Result[Handshake, Error] {
     }
     h.p256 = Some(p256)
 
-    let mut exts = strbuf()
+    let mut exts = ""
     if h.name.len() > 0 && x509.ip_bytes(h.name) == None {
-        let mut names = strbuf()
+        let mut names = ""
         names.push_byte(0)
         put_vec16(&names, h.name)
-        let mut sni = strbuf()
-        put_vec16(&sni, names.into_string())
-        put_ext(&exts, ext_server_name, sni.into_string())
+        let mut sni = ""
+        put_vec16(&sni, names)
+        put_ext(&exts, ext_server_name, sni)
     }
-    let mut groups = strbuf()
+    let mut groups = ""
     binary.push_u16_be(&groups, 4)
     binary.push_u16_be(&groups, group_x25519)
     binary.push_u16_be(&groups, group_p256)
-    put_ext(&exts, ext_supported_groups, groups.into_string())
-    let mut algs = strbuf()
+    put_ext(&exts, ext_supported_groups, groups)
+    let mut algs = ""
     binary.push_u16_be(&algs, u16.truncate(2 * schemes.len()))
     for s in schemes { binary.push_u16_be(&algs, s) }
-    put_ext(&exts, ext_signature_algorithms, algs.into_string())
+    put_ext(&exts, ext_signature_algorithms, algs)
     put_ext(&exts, ext_alpn, alpn_ext(h.offered_alpn))
     put_ext(&exts, ext_supported_versions, "\x02\x03\x04")
-    let mut shares = strbuf()
+    let mut shares = ""
     if config.x25519_share {
         binary.push_u16_be(&shares, group_x25519)
         put_vec16(&shares, public)
     }
     binary.push_u16_be(&shares, group_p256)
     put_vec16(&shares, p256_public)
-    let mut ks = strbuf()
-    put_vec16(&ks, shares.into_string())
-    put_ext(&exts, ext_key_share, ks.into_string())
+    let mut ks = ""
+    put_vec16(&ks, shares)
+    put_ext(&exts, ext_key_share, ks)
     put_ext(&exts, ext_quic_params, h.local_params)
 
-    let mut body = strbuf()
+    let mut body = ""
     binary.push_u16_be(&body, 0x0303)
     body.push(rand.bytes(32))
     body.push_byte(0)
     binary.push_u16_be(&body, u16.truncate(2 * config.suites.len()))
     for s in config.suites { binary.push_u16_be(&body, s) }
     body.push("\x01\x00")
-    put_vec16(&body, exts.into_string())
-    let mut msg = strbuf()
-    put_message(&msg, client_hello, body.into_string())
-    let hello = msg.into_string()
+    put_vec16(&body, exts)
+    let mut msg = ""
+    put_message(&msg, client_hello, body)
+    let hello = msg
     h.transcript = hello.copy()
     h.send(Level.Initial, hello)
     return Ok(h)
@@ -1007,22 +1007,22 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> Result[(), E
     }
 
     // ServerHello, at the Initial level.
-    let mut exts = strbuf()
-    let mut ks = strbuf()
+    let mut exts = ""
+    let mut ks = ""
     binary.push_u16_be(&ks, group)
     put_vec16(&ks, public)
-    put_ext(&exts, ext_key_share, ks.into_string())
+    put_ext(&exts, ext_key_share, ks)
     put_ext(&exts, ext_supported_versions, "\x03\x04")
-    let mut sh = strbuf()
+    let mut sh = ""
     binary.push_u16_be(&sh, 0x0303)
     sh.push(rand.bytes(32))
     put_vec8(&sh, hello.session_id)
     binary.push_u16_be(&sh, suite_code(suite))
     sh.push_byte(0)
-    put_vec16(&sh, exts.into_string())
-    let mut m = strbuf()
-    put_message(&m, server_hello, sh.into_string())
-    let sh_msg = m.into_string()
+    put_vec16(&sh, exts)
+    let mut m = ""
+    put_message(&m, server_hello, sh)
+    let sh_msg = m
     h.transcript = h.transcript + msg
     h.transcript = h.transcript + sh_msg
     h.send(Level.Initial, sh_msg)
@@ -1031,50 +1031,50 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> Result[(), E
 
     // EncryptedExtensions, Certificate, CertificateVerify and Finished,
     // at the Handshake level.
-    let mut flight = strbuf()
-    let mut ee = strbuf()
+    let mut flight = ""
+    let mut ee = ""
     let mut alpn_one = List[string]()
     alpn_one.push(h.alpn.copy())
     put_ext(&ee, ext_alpn, alpn_ext(alpn_one))
     put_ext(&ee, ext_quic_params, h.local_params)
-    let mut eeb = strbuf()
-    put_vec16(&eeb, ee.into_string())
-    h.push_message(&flight, encrypted_extensions, eeb.into_string())
+    let mut eeb = ""
+    put_vec16(&eeb, ee)
+    h.push_message(&flight, encrypted_extensions, eeb)
     if h.ask_certificate {
-        let mut cr = strbuf()
+        let mut cr = ""
         cr.push_byte(0)
-        let mut algs = strbuf()
+        let mut algs = ""
         binary.push_u16_be(&algs, 2)
         binary.push_u16_be(&algs, 0x0807)
-        let mut crx = strbuf()
-        put_ext(&crx, ext_signature_algorithms, algs.into_string())
-        put_vec16(&cr, crx.into_string())
-        h.push_message(&flight, certificate_request, cr.into_string())
+        let mut crx = ""
+        put_ext(&crx, ext_signature_algorithms, algs)
+        put_vec16(&cr, crx)
+        h.push_message(&flight, certificate_request, cr)
     }
 
-    let mut list = strbuf()
+    let mut list = ""
     for der in h.chain {
         put_u24(&list, der.len())
         list.push(der)
         binary.push_u16_be(&list, 0)
     }
-    let mut cert = strbuf()
+    let mut cert = ""
     cert.push_byte(0)
-    let list_s = list.into_string()
+    let list_s = list
     put_u24(&cert, list_s.len())
     cert.push(list_s)
-    h.push_message(&flight, certificate, cert.into_string())
+    h.push_message(&flight, certificate, cert)
 
     let content = signed_content(suite, true, h.transcript)
     let sig = h.sign(scheme, content)?
-    let mut cv = strbuf()
+    let mut cv = ""
     binary.push_u16_be(&cv, scheme)
     put_vec16(&cv, sig)
-    h.push_message(&flight, certificate_verify, cv.into_string())
+    h.push_message(&flight, certificate_verify, cv)
 
     let verify = finished_data(suite, h.schedule.server_hs, h.transcript)
     h.push_message(&flight, finished, verify)
-    h.send(Level.Handshake, flight.into_string())
+    h.send(Level.Handshake, flight)
     h.schedule.application(suite, h.transcript)
     h.events.push(Event.Secrets(level: Level.Application, suite: suite, read: h.schedule.client_ap.copy(), write: h.schedule.server_ap.copy()))
     h.expect = if h.ask_certificate { Expect.ClientCertificate } else { Expect.ClientFinished }
@@ -1104,10 +1104,10 @@ fn suite_code(s: Suite) -> u16 {
 }
 
 // Appends a message to a flight and to the transcript.
-fn (h: mut Handshake) push_message(flight: mut strbuf, kind: u8, body: string) {
-    let mut m = strbuf()
+fn (h: mut Handshake) push_message(flight: mut string, kind: u8, body: string) {
+    let mut m = ""
     put_message(&m, kind, body)
-    let s = m.into_string()
+    let s = m
     h.transcript = h.transcript + s
     flight.push(s)
 }
@@ -1321,20 +1321,20 @@ fn (h: mut Handshake) on_server_finished(msg: string, body: string) -> Result[()
     if !hmac.equal(want, body) { return Err(alert(decrypt_error, "the server's Finished does not verify")) }
     h.transcript = h.transcript + msg
     h.schedule.application(h.suite, h.transcript)
-    let mut flight = strbuf()
+    let mut flight = ""
     match h.cert_requested.copy() {
         Some(context) => {
             // No certificate of the client's (RFC 8446 §4.4.2.4).
-            let mut c = strbuf()
+            let mut c = ""
             put_vec8(&c, context)
             put_u24(&c, 0)
-            h.push_message(&flight, certificate, c.into_string())
+            h.push_message(&flight, certificate, c)
         }
         None          => { }
     }
     let verify = finished_data(h.suite, h.schedule.client_hs, h.transcript)
     h.push_message(&flight, finished, verify)
-    h.send(Level.Handshake, flight.into_string())
+    h.send(Level.Handshake, flight)
     h.events.push(Event.Secrets(level: Level.Application, suite: h.suite, read: h.schedule.server_ap.copy(), write: h.schedule.client_ap.copy()))
     h.expect = Expect.Done
     h.events.push(Event.Complete)

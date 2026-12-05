@@ -450,7 +450,7 @@ fn hex_digit(b: u8) -> int {
     return -1
 }
 
-fn push_utf8(sb: mut strbuf, code: int) {
+fn push_utf8(sb: mut string, code: int) {
     if code < 0x80 {
         sb.push_byte(code as u8)
     } else if code < 0x800 {
@@ -472,7 +472,7 @@ fn push_utf8(sb: mut strbuf, code: int) {
 // Strings
 
 // An escape after its backslash, in a basic string.
-fn escape(s: string, pos: mut size, sb: mut strbuf) -> Result[(), Error] {
+fn escape(s: string, pos: mut size, sb: mut string) -> Result[(), Error] {
     if pos >= s.len() { return fail(s, pos, "a string is not closed") }
     let e = s[pos]
     pos += 1
@@ -503,13 +503,13 @@ fn escape(s: string, pos: mut size, sb: mut strbuf) -> Result[(), Error] {
 fn basic_string(s: string, pos: mut size) -> Result[string, Error] {
     let start = pos
     pos += 1
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         if pos >= s.len() || s[pos] == '\n' || s[pos] == '\r' { return fail(s, start, "a string is not closed on its line") }
         let c = s[pos]
         if c == '"' {
             pos += 1
-            return Ok(sb.into_string())
+            return Ok(sb)
         }
         if c == '\\' {
             pos += 1
@@ -550,7 +550,7 @@ fn multi_basic(s: string, pos: mut size) -> Result[string, Error] {
     let start = pos
     pos += 3
     pos += newline_at(s, pos)
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         if pos >= s.len() { return fail(s, start, "a multi-line string is not closed") }
         let c = s[pos]
@@ -560,7 +560,7 @@ fn multi_basic(s: string, pos: mut size) -> Result[string, Error] {
                 if n > 5 { return fail(s, pos + 5, "too many quotes at the end of a multi-line string") }
                 for _ in 0..n - 3 { sb.push_byte('"') }
                 pos += n
-                return Ok(sb.into_string())
+                return Ok(sb)
             }
             for _ in 0..n { sb.push_byte('"') }
             pos += n
@@ -601,7 +601,7 @@ fn multi_literal(s: string, pos: mut size) -> Result[string, Error] {
     let start = pos
     pos += 3
     pos += newline_at(s, pos)
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         if pos >= s.len() { return fail(s, start, "a multi-line string is not closed") }
         let c = s[pos]
@@ -611,7 +611,7 @@ fn multi_literal(s: string, pos: mut size) -> Result[string, Error] {
                 if n > 5 { return fail(s, pos + 5, "too many quotes at the end of a multi-line string") }
                 for _ in 0..n - 3 { sb.push_byte('\'') }
                 pos += n
-                return Ok(sb.into_string())
+                return Ok(sb)
             }
             for _ in 0..n { sb.push_byte('\'') }
             pos += n
@@ -666,12 +666,12 @@ fn key(s: string, pos: mut size) -> Result[List[string], Error] {
 }
 
 fn dotted(parts: List[string]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..parts.len() {
         if i > 0 { sb.push(".") }
         write_key(parts.get(i) or "", &sb)
     }
-    return sb.into_string()
+    return sb
 }
 
 // ---------------------------------------------------------------------
@@ -681,7 +681,7 @@ fn dotted(parts: List[string]) -> string {
 // underscore between two of them; the digits, without the underscores.
 fn digits(s: string, from: size, end: size, base: int) -> Option[string] {
     if from >= end { return None }
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i = from
     while i < end {
         let b = s[i]
@@ -694,7 +694,7 @@ fn digits(s: string, from: size, end: size, base: int) -> Option[string] {
         }
         i += 1
     }
-    return Some(sb.into_string())
+    return Some(sb)
 }
 
 fn is_digit_of(b: u8, base: int) -> bool {
@@ -727,7 +727,7 @@ fn number(s: string, start: size, end: size) -> Result[Value, Error] {
         let n = strings.parse_int(text) or return fail(s, start, f"{tok} is outside the range of a 64-bit integer")
         return Ok(Integer(n as i64))
     }
-    let mut text = strbuf()
+    let mut text = ""
     if neg { text.push("-") }
     text.push(int_part)
     if s[j] == '.' {
@@ -751,7 +751,7 @@ fn number(s: string, start: size, end: size) -> Result[Value, Error] {
         j = end
     }
     if j != end { return fail(s, start, f"{tok} is not a number TOML has") }
-    let x = strings.parse_float(text.into_string()) or return fail(s, start, f"{tok} is not a number TOML has")
+    let x = strings.parse_float(text) or return fail(s, start, f"{tok} is not a number TOML has")
     if x != x || x == 1.0 / 0.0 || x == -1.0 / 0.0 { return fail(s, start, f"{tok} is too large for a 64-bit float") }
     return Ok(Float(x))
 }

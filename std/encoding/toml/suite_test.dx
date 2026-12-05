@@ -86,9 +86,9 @@ fn differ(v: Value, j: json.Value, path: string) -> Option[string] {
         _           => false
     }
     if ok { return None }
-    let mut sb = strbuf()
+    let mut sb = ""
     write_inline(v, &sb)
-    return Some(f"{path}: {sb.into_string()} where the JSON has {typ} {text:?}")
+    return Some(f"{path}: {sb} where the JSON has {typ} {text:?}")
 }
 
 // The cases toml-test lists for TOML 1.0.0.
@@ -136,12 +136,12 @@ fn cases() -> List[string] {
         }
     }
     assert(valid > 100 && invalid > 100, f"{valid} valid and {invalid} invalid cases: the list was not read")
-    let mut msg = strbuf()
+    let mut msg = ""
     for i in 0..failed.len() {
         if i < 40 {
             msg.push(failed.get(i) or "")
             msg.push("\n")
         }
     }
-    assert(failed.len() == 0, f"{failed.len()} of {valid + invalid} cases fail:\n{msg.into_string()}")
+    assert(failed.len() == 0, f"{failed.len()} of {valid + invalid} cases fail:\n{msg}")
 }

@@ -38,12 +38,12 @@ type Port = u16
 
 fn hex(xs: []u8) -> string {
     let digits = "0123456789abcdef"
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..xs.len() {
         sb.push_byte(digits[(xs[i] >> 4) as size])
         sb.push_byte(digits[(xs[i] & 15) as size])
     }
-    return sb.into_string()
+    return sb
 }
 
 fn run() -> Option[()] {
@@ -56,7 +56,7 @@ fn run() -> Option[()] {
         words: [1, 0x0203, 0xFFFF], grid: [[-1, 2], [3, -128]],
         pair: Pair{ a: 0x0102, b: 0x0304 }, pairs: [Pair{ a: 5, b: 6 }, Pair{ a: 7, b: 8 }],
     }
-    let mut sb = strbuf()
+    let mut sb = ""
     r.push(&sb)
     print(f"{Record.wire_size} {sb.len()}")
     print(hex(sb.as_bytes()))
@@ -65,7 +65,7 @@ fn run() -> Option[()] {
 
     let mut buf = [72]u8{}
     r.put(&buf[..], 6)
-    let s = sb.into_string()
+    let s = sb
     let again = Record.read(s, 0)?
     let shifted = Record.get(buf[..], 6)?
     print(f"{again == r} {shifted == r} {Record.get(buf[..], 8).is_none()} {Record.read(s, 1).is_none()}")

@@ -146,25 +146,25 @@ fn qpack_writer(st: mut quic.SendStream, ch: chan string, done: chan ()) {
 // and so open, for as long.
 fn start(c: quic.Conn, lim: Limits, is_server: bool, p: Peer) -> Result[(), quic.ConnError] {
     let mut ctl = c.open_uni()?
-    let mut first = strbuf()
+    let mut first = ""
     quic.put_varint(&first, stream_control)
     first.push(settings_frame(lim))
-    match ctl.write(first.into_string()) {
+    match ctl.write(first) {
         Ok(_)  => { }
         Err(_) => return Err(c.closure() or quic.ConnError.Cancelled)
     }
     if lim.qpack_capacity > 0 {
         let mut enc = c.open_uni()?
         let mut dec = c.open_uni()?
-        let mut t = strbuf()
+        let mut t = ""
         quic.put_varint(&t, stream_qpack_encoder)
-        match enc.write(t.into_string()) {
+        match enc.write(t) {
             Ok(_)  => { }
             Err(_) => return Err(c.closure() or quic.ConnError.Cancelled)
         }
-        let mut t2 = strbuf()
+        let mut t2 = ""
         quic.put_varint(&t2, stream_qpack_decoder)
-        match dec.write(t2.into_string()) {
+        match dec.write(t2) {
             Ok(_)  => { }
             Err(_) => return Err(c.closure() or quic.ConnError.Cancelled)
         }

@@ -1259,7 +1259,7 @@ struct Span {
 // Puts the fields written after start into number order.
 fn reorder(w: mut Writer, start: size, spans: mut List[Span]) {
     spans.sort(fn(a: Span, b: Span) -> bool { return a.num < b.num })
-    let all = replace(&w.buf, strbuf()).into_string()
+    let all = replace(&w.buf, "")
     w.buf.push(all[0..start])
     let body = all[start..all.len()]
     for sp in spans { w.buf.push(body[sp.from..sp.to]) }
@@ -1351,7 +1351,7 @@ fn text(data: string, s: Spec, it: Option[Item]) -> Result[string, Error] {
 fn joined(data: string, items: List[Item], num: u32) -> string {
     let mut n = 0
     let mut one = ""
-    let mut sb = strbuf()
+    let mut sb = ""
     for it in items {
         if it.num == num && it.t == Wire.Len {
             n += 1
@@ -1359,7 +1359,7 @@ fn joined(data: string, items: List[Item], num: u32) -> string {
             if n == 1 { one = p.copy() } else if n == 2 { sb.push(one); sb.push(p) } else { sb.push(p) }
         }
     }
-    return if n < 2 { one } else { sb.into_string() }
+    return if n < 2 { one } else { sb }
 }
 
 // Every element of a list of numbers of wire type t: those written

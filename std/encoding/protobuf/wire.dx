@@ -74,12 +74,12 @@ pub let max_field: u32 = 536870911
 ///   w.varint(7)
 ///   let wire = w.into_string()
 pub struct Writer {
-    buf: strbuf
+    buf: string
 }
 
 /// An empty Writer.
 pub fn writer() -> Writer {
-    return Writer{ buf: strbuf() }
+    return Writer{ buf: "" }
 }
 
 /// The bytes written so far.
@@ -90,7 +90,7 @@ pub fn (w: Writer) len() -> size {
 /// Everything written, as a string of bytes.
 pub fn (w: own Writer) into_string() -> string {
     let Writer{ buf } = w
-    return buf.into_string()
+    return buf
 }
 
 /// Writes the tag of field num with wire type t. A num of 0 or past

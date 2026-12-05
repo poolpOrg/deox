@@ -471,9 +471,9 @@ pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
 pub fn (h: Hasher) sum() -> string {
     let mut d = [64]u8{}
     h.sum_into(&d)
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..h.out { out.push_byte(d[i]) }
-    return out.into_string()
+    return out
 }
 
 /// Writes the digest of everything fed so far to the front of out and
@@ -530,20 +530,20 @@ pub fn new_shake256() -> Shake {
 fn left_encode(x: u64) -> string {
     let mut n: size = 1
     while n < 8 && x >> (8 * n) as u64 != 0 { n += 1 }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(u8.truncate(n))
     for i in 0..n { sb.push_byte(u8.truncate(x >> (8 * (n - 1 - i)) as u64)) }
-    return sb.into_string()
+    return sb
 }
 
 // right_encode: the same bytes before their count.
 fn right_encode(x: u64) -> string {
     let mut n: size = 1
     while n < 8 && x >> (8 * n) as u64 != 0 { n += 1 }
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..n { sb.push_byte(u8.truncate(x >> (8 * (n - 1 - i)) as u64)) }
     sb.push_byte(u8.truncate(n))
-    return sb.into_string()
+    return sb
 }
 
 // encode_string, absorbed: the length of s in bits, then s.
@@ -658,7 +658,7 @@ pub struct Output {
 
 /// The next n bytes of the output.
 pub fn (o: mut Output) take(n: size) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     out.reserve(n)
     let mut left = n
     while left > 0 {
@@ -679,7 +679,7 @@ pub fn (o: mut Output) take(n: size) -> string {
         }
     }
     o.pos = u64.wrapping_add(o.pos, n as u64)
-    return out.into_string()
+    return out
 }
 
 /// take, as the io.Reader interface spells it: max bytes each time,

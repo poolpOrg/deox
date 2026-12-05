@@ -6,27 +6,27 @@ import "crypto/aes"
 import "encoding/binary"
 
 fn noise(seed: u64, n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x = seed
     for _ in 0..n {
         x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn tag_with(first: u32, seed: u64) -> string {
-    let mut b = strbuf()
+    let mut b = ""
     binary.push_u32_le(&b, first)
     b.push(noise(seed, 12))
-    return b.into_string()
+    return b
 }
 
 fn agree(key: string, tag: string, data: string) {
     let soft = aes.new(key) or panic("key")
-    let mut slow = strbuf()
+    let mut slow = ""
     ctr_blocks(soft, tag, data, &slow)
-    assert(enc_of(key).ctr(tag, data) == slow.into_string(), f"the paths agree on {data.len()} bytes")
+    assert(enc_of(key).ctr(tag, data) == slow, f"the paths agree on {data.len()} bytes")
 }
 
 @fuzz fn ctr_paths_agree(data: string) {

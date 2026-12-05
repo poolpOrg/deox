@@ -43,7 +43,7 @@ fn over(data: string) -> Reader[Src] {
 
 // Mem gathers what is written to it.
 struct Mem {
-    sb: strbuf
+    sb: string
 }
 
 fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
@@ -75,7 +75,7 @@ fn sum(data: string) -> string {
 
 // listing_of reads a whole archive: one line per member, or the error.
 fn listing_of(r: mut Reader[Src]) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     loop {
         let h = match r.next() {
             Ok(Some(h)) => h
@@ -90,7 +90,7 @@ fn listing_of(r: mut Reader[Src]) -> string {
         if h.link.len() > 0 { out.push(f" -> {h.link}") }
         if h.kind == Kind.Char || h.kind == Kind.Block { out.push(f" dev {h.dev_major},{h.dev_minor}") }
         for (k, v) in h.pax { out.push(f" [{k}={v}]") }
-        let mut body = strbuf()
+        let mut body = ""
         let mut bad = ""
         loop {
             match r.read_some(4096) {
@@ -106,7 +106,7 @@ fn listing_of(r: mut Reader[Src]) -> string {
                 }
             }
         }
-        if body.len() > 0 { out.push(f" sum {sum(body.into_string())}") }
+        if body.len() > 0 { out.push(f" sum {sum(body)}") }
         out.push("\n")
         if bad.len() > 0 {
             out.push(bad)
@@ -114,7 +114,7 @@ fn listing_of(r: mut Reader[Src]) -> string {
             break
         }
     }
-    return out.into_string()
+    return out
 }
 
 fn listing(data: string) -> string {
@@ -150,12 +150,12 @@ fn has_line(list: string, line: string) -> bool {
 }
 
 @test fn reads_sparse_members_as_their_content() {
-    let mut want = strbuf()
+    let mut want = ""
     want.push("start")
     want.push(strings.repeat("\0", (1 << 20) - 5))
     want.push("middle")
     want.push(strings.repeat("\0", (2 << 20) - 6))
-    let digest = sum(want.into_string())
+    let digest = sum(want)
     assert(digest == "3145728:653266687", digest)
     for (name, fixture) in [
         ("gnu", sparse_gnu.copy()),
@@ -179,7 +179,7 @@ fn has_line(list: string, line: string) -> bool {
 // sample is an archive with one member of each kind a Writer writes,
 // and the fields that need a PAX header.
 fn sample() -> Result[string, Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     let mut d = dir("top")
     d.mtime = 1700000000
     w.write_header(d)?
@@ -214,7 +214,7 @@ fn sample() -> Result[string, Error] {
     big.pax.push(("SCHILY.xattr.user.k", "v=1\n"))
     w.add(big, "abc")?
     w.close()?
-    return Ok(w.sink().sb.copy().into_string())
+    return Ok(w.sink().sb.copy())
 }
 
 fn sample_listing() -> string {
@@ -250,14 +250,14 @@ fn refusal(r: Result[(), Error]) -> string {
 }
 
 @test fn into_inner_ends_the_archive_and_gives_the_output_back() -> Result[(), Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     w.write_header(file("f", 3))?
     w.write_some("abc")?
     let mem = w.into_inner()?
     // One header block, one block of content, and the two blocks of
     // zeros that end an archive: closed once, by into_inner.
     assert(mem.sb.len() == 4 * 512, "the archive is whole, and ended once")
-    let mut short = writer(Mem{ sb: strbuf() })
+    let mut short = writer(Mem{ sb: "" })
     short.write_header(file("g", 10))?
     let why = match short.into_inner() {
         Ok(_)  => "accepted"
@@ -268,7 +268,7 @@ fn refusal(r: Result[(), Error]) -> string {
 }
 
 @test fn a_writer_refuses_misuse() -> Result[(), Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     assert(refusal(w.write_header(file("", 0))) == "tar: a member without a name", "no name")
     assert(refusal(w.write_header(file("a\0b", 0))) == "tar: a NUL byte in a name of a\0b", "NUL")
     let mut neg = file("n", 0)
@@ -296,28 +296,28 @@ fn refusal(r: Result[(), Error]) -> string {
     // A member cut inside its bytes.
     let cut = listing(good[..2048 + 5])
     assert(strings.ends_with(cut, "top/hello.txt sum 5:1617\ntar: the archive ends early, at byte 2053\n"), cut)
-    let mut flipped = strbuf()
+    let mut flipped = ""
     flipped.push(good[..5])
     flipped.push_byte(good[5] ^ 1)
     flipped.push(good[6..])
-    assert(listing(flipped.into_string()) == "tar: bad header at byte 0: the checksum does not match\n", "a flipped bit")
+    assert(listing(flipped) == "tar: bad header at byte 0: the checksum does not match\n", "a flipped bit")
     assert(listing(strings.repeat("this is not an archive\n", 40)) == "tar: bad header at byte 0: the checksum is not an octal number\n", "text")
     assert(listing(good[..512] + strings.repeat("\0", 512) + good[512..]) == "d0755 0/0 / 0 1700000000.000000000 top/\ntar: bad header at byte 512: a block of zeros in the middle of the archive\n", "zeros in the middle")
     // A PAX header that claims two megabytes is refused before any of
     // it is read.
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     let mut x = file("PaxHeaders/x", 2 << 20)
     x.kind = Other
     x.typeflag = 'V'
     w.write_header(x)?
-    let raw = w.sink().sb.copy().into_string()
-    let mut fixed = strbuf()
+    let raw = w.sink().sb.copy()
+    let mut fixed = ""
     fixed.push(raw[..148])
     // 'x' for 'V' moves the checksum by 34.
     let old = strings.parse_int_base(raw[148..154], 8) or 0
     fixed.push(f"{old + 34:06o}\0 x")
     fixed.push(raw[157..512])
-    let claimed = listing(fixed.into_string())
+    let claimed = listing(fixed)
     assert(claimed == "tar: the extended header at byte 0 is 2097152 bytes, over the limit of 1048576\n", claimed)
     return Ok
 }
@@ -325,7 +325,7 @@ fn refusal(r: Result[(), Error]) -> string {
 // tree describes a directory: every path below it with its kind, mode,
 // time in seconds and content, and where each link points.
 fn tree(root: string) -> Result[string, io.Error] {
-    let mut out = strbuf()
+    let mut out = ""
     for p in os.walk(root)? {
         let info = os.lstat(p)?
         let rel = p[root.len() + 1..]
@@ -337,7 +337,7 @@ fn tree(root: string) -> Result[string, io.Error] {
             out.push(f"-{info.mode & 0o7777:04o} {info.modified / 1000000000} {rel} {sum(os.read_file(p)?)}\n")
         }
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 fn scratch(name: string) -> Result[string, io.Error] {
@@ -348,9 +348,9 @@ fn scratch(name: string) -> Result[string, io.Error] {
 }
 
 fn failures(rep: Report) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     for f in rep.failed { out.push(f"{f.name}: {f.why}\n") }
-    return out.into_string()
+    return out
 }
 
 @test fn creates_and_extracts_a_tree() -> Result[(), Error] {
@@ -389,19 +389,19 @@ fn failures(rep: Report) -> string {
     assert(os.stat(base + "/out/hello.txt")?.modified == os.stat(src + "/hello.txt")?.modified, "times to the nanosecond")
 
     // With the default umask, and fixed times: a reproducible archive.
-    let mut w1 = writer(Mem{ sb: strbuf() })
+    let mut w1 = writer(Mem{ sb: "" })
     discard create(&w1, src, create_options())?
     w1.close()?
-    let fixed = w1.sink().sb.copy().into_string()
+    let fixed = w1.sink().sb.copy()
     discard os.set_modified(src + "/empty", 5)
-    let mut w2 = writer(Mem{ sb: strbuf() })
+    let mut w2 = writer(Mem{ sb: "" })
     discard create(&w2, src, create_options())?
     w2.close()?
-    assert(w2.sink().sb.copy().into_string() == fixed, "fixed times give the same bytes")
-    let mut names = strbuf()
+    assert(w2.sink().sb.copy() == fixed, "fixed times give the same bytes")
+    let mut names = ""
     let mut lr = over(fixed)
     while let Some(h) = lr.next()? { names.push(f"{h.name} {h.mtime}\n") }
-    assert(names.into_string() == "empty 0\ngreeting 0\nhello.txt 0\nsub/ 0\nsub/deep/ 0\nsub/deep/big 0\nsub/run.sh 0\nsub/up 0\n", "members in name order")
+    assert(names == "empty 0\ngreeting 0\nhello.txt 0\nsub/ 0\nsub/deep/ 0\nsub/deep/big 0\nsub/run.sh 0\nsub/up 0\n", "members in name order")
     let mut r2 = over(fixed)
     let rep2 = extract(&r2, base + "/masked", options())?
     assert(rep2.failed.len() == 0, failures(rep2))
@@ -412,7 +412,7 @@ fn failures(rep: Report) -> string {
 
 // hostile is an archive of the given members: (kind, name, link).
 fn hostile(members: [](Kind, string, string)) -> Result[string, Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     for (kind, name, link) in members {
         let mut h = file(name, 0)
         h.kind = kind
@@ -423,7 +423,7 @@ fn hostile(members: [](Kind, string, string)) -> Result[string, Error] {
         w.add(h, if kind == Kind.File { "gotcha\n" } else { "" })?
     }
     w.close()?
-    return Ok(w.sink().sb.copy().into_string())
+    return Ok(w.sink().sb.copy())
 }
 
 // attempt extracts a hostile archive into a fresh jail and says what
@@ -439,10 +439,10 @@ fn attempt(base: string, members: [](Kind, string, string)) -> Result[string, Er
 
 @test fn extraction_is_capped() -> Result[(), Error] {
     let base = scratch("caps")?
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     for i in 0..5 { w.add(file(f"f{i}", 0), strings.repeat("z", 1000))? }
     w.close()?
-    let archive = w.sink().sb.copy().into_string()
+    let archive = w.sink().sb.copy()
     let mut few = options()
     few.max_entries = 3
     let mut r = over(archive)
@@ -517,11 +517,11 @@ fn fuzz_inputs() -> Result[List[string], Error] {
             // Zero blocks hold nothing to break.
             if good[i] == 0 && i % 512 > 8 && (i + 1 >= good.len() || good[i + 1] == 0) && good[i - 1] == 0 { continue }
             for flip in [0xFF, 0x80, 0x01] {
-                let mut bad = strbuf()
+                let mut bad = ""
                 bad.push(good[..i])
                 bad.push_byte(good[i] ^ flip as u8)
                 bad.push(good[i + 1..])
-                discard survive(bad.into_string())
+                discard survive(bad)
                 runs += 1
             }
         }
@@ -551,7 +551,7 @@ fn (g: mut Rng) next(n: size) -> size {
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: mut Rng, good: string) -> string {
     let n = good.len()
-    let mut sb = strbuf()
+    let mut sb = ""
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -583,7 +583,7 @@ fn mutate(g: mut Rng, good: string) -> string {
             for i in 0..n { sb.push_byte(bytes[i]) }
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn random_mutations_are_survived() -> Result[(), Error] {
@@ -631,18 +631,18 @@ fn mutate(g: mut Rng, good: string) -> string {
 
     // The first name in archive order holds the content; the others
     // are links to it and carry none.
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     let mut o = create_options()
     o.owners = true
     assert(create(&w, src, o)? == 5, "five members")
     w.close()?
-    let packed = w.sink().sb.copy().into_string()
-    let mut seen = strbuf()
+    let packed = w.sink().sb.copy()
+    let mut seen = ""
     let mut r = over(packed)
     while let Some(h) = r.next()? {
         seen.push(f"{kind_letter(h.kind)} {h.name} {h.size} [{h.link}] {h.uid == my_uid && h.gid == my_gid}\n")
     }
-    same(seen.into_string(), "- a_before 10000 [] true\n- alone 8 [] true\nh b_first 0 [a_before] true\nd sub/ 0 [] true\nh sub/second 0 [a_before] true\n")
+    same(seen, "- a_before 10000 [] true\n- alone 8 [] true\nh b_first 0 [a_before] true\nd sub/ 0 [] true\nh sub/second 0 [a_before] true\n")
     assert(packed.len() < 10000 + 512 * 12, "the content is stored once")
 
     // Extracted, the three names are one file again.
@@ -659,24 +659,24 @@ fn mutate(g: mut Rng, good: string) -> string {
     plain.hard_links = false
     plain.uid = 7
     plain.gid = 8
-    let mut w2 = writer(Mem{ sb: strbuf() })
+    let mut w2 = writer(Mem{ sb: "" })
     discard create(&w2, src, plain)?
     w2.close()?
-    let mut seen2 = strbuf()
-    let mut r3 = over(w2.sink().sb.copy().into_string())
+    let mut seen2 = ""
+    let mut r3 = over(w2.sink().sb.copy())
     while let Some(h) = r3.next()? { seen2.push(f"{kind_letter(h.kind)} {h.name} {h.size} {h.uid}:{h.gid}\n") }
-    same(seen2.into_string(), "- a_before 10000 7:8\n- alone 8 7:8\n- b_first 10000 7:8\nd sub/ 0 7:8\n- sub/second 10000 7:8\n")
+    same(seen2, "- a_before 10000 7:8\n- alone 8 7:8\n- b_first 10000 7:8\nd sub/ 0 7:8\n- sub/second 10000 7:8\n")
 
     // A second tree added to the same archive links to the first.
-    let mut w3 = writer(Mem{ sb: strbuf() })
+    let mut w3 = writer(Mem{ sb: "" })
     discard w3.add_tree(src + "/alone", "x/alone", create_options())?
     discard w3.add_tree(src + "/b_first", "x/one", create_options())?
     discard w3.add_tree(src + "/sub", "y", create_options())?
     w3.close()?
-    let mut seen3 = strbuf()
-    let mut r4 = over(w3.sink().sb.copy().into_string())
+    let mut seen3 = ""
+    let mut r4 = over(w3.sink().sb.copy())
     while let Some(h) = r4.next()? { seen3.push(f"{kind_letter(h.kind)} {h.name} [{h.link}]\n") }
-    same(seen3.into_string(), "- x/alone []\n- x/one []\nd y/ []\nh y/second [x/one]\n")
+    same(seen3, "- x/alone []\n- x/one []\nd y/ []\nh y/second [x/one]\n")
     os.remove_all(base)?
     return Ok
 }
@@ -684,7 +684,7 @@ fn mutate(g: mut Rng, good: string) -> string {
 // An archive of one file and one directory owned by uid:gid, and a
 // symbolic link.
 fn owned_archive(uid: int, gid: int) -> Result[string, Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     let mut d = dir("d/")
     d.uid = uid
     d.gid = gid
@@ -699,14 +699,14 @@ fn owned_archive(uid: int, gid: int) -> Result[string, Error] {
     l.gid = gid
     w.write_header(l)?
     w.close()?
-    return Ok(w.sink().sb.copy().into_string())
+    return Ok(w.sink().sb.copy())
 }
 
 // A tree's listing without the times of its directories: one the
 // archive has no member for is made now, and two extractions may fall
 // on either side of a second.
 fn untimed(listing: string) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     for line in strings.split(listing, "\n") {
         let parts = strings.split(line, " ")
         if line.len() > 0 && line[0] == 'd' && parts.len() >= 3 {
@@ -717,7 +717,7 @@ fn untimed(listing: string) -> string {
         }
         out.push("\n")
     }
-    return out.into_string()
+    return out
 }
 
 @test fn a_truncated_compressed_archive_says_what_ended() -> Result[(), Error] {

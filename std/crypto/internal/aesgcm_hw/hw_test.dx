@@ -7,9 +7,9 @@ import "encoding/hex"
 
 @test fn keys_of_other_lengths_are_none() {
     for n in [0, 15, 17, 33] {
-        let mut s = strbuf()
+        let mut s = ""
         for _ in 0..n { s.push_byte(1) }
-        assert(keys(s.into_string()).is_none(), f"a key of {n} bytes")
+        assert(keys(s).is_none(), f"a key of {n} bytes")
     }
 }
 
@@ -39,20 +39,20 @@ fn last_round_key(key: string, want: string) {
 }
 
 fn bytes_of(seed: u64, n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x = seed
     for _ in 0..n {
         x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn siv_block(first: u32, rest: string) -> string {
-    let mut b = strbuf()
+    let mut b = ""
     for i in 0..4 as u32 { b.push_byte(u8.truncate(first >> (8 * i))) }
     b.push(rest)
-    return b.into_string()
+    return b
 }
 
 // ctr32le of the whole equals ctr32le of a prefix of whole blocks and
@@ -64,20 +64,20 @@ fn siv_block(first: u32, rest: string) -> string {
         let k = keys(bytes_of(kl as u64, kl as size)) or return
         for first in [0 as u32, 0xFFFF_FFF5] {
             let data = bytes_of(first as u64 + 3, 1100)
-            let mut whole = strbuf()
+            let mut whole = ""
             assert(ctr32le(k, siv_block(first, rest), data, &whole), "ctr32le where keys gave keys")
-            let all = whole.into_string()
-            let mut zeros = strbuf()
+            let all = whole
+            let mut zeros = ""
             for _ in 0..1100 { zeros.push_byte(0) }
-            let mut ks = strbuf()
-            discard ctr32le(k, siv_block(first, rest), zeros.into_string(), &ks)
-            let stream = ks.into_string()
+            let mut ks = ""
+            discard ctr32le(k, siv_block(first, rest), zeros, &ks)
+            let stream = ks
             for i in 0..1100 as size { assert(all[i] == data[i] ^ stream[i], "the keystream does not depend on the data") }
             for split in [0, 16, 256, 272, 512, 768, 1024, 1088] {
-                let mut a = strbuf()
+                let mut a = ""
                 discard ctr32le(k, siv_block(first, rest), data[..split], &a)
                 discard ctr32le(k, siv_block(u32.wrapping_add(first, u32.truncate(split / 16)), rest), data[split..], &a)
-                assert(a.into_string() == all, f"a split at {split} from {first}")
+                assert(a == all, f"a split at {split} from {first}")
             }
         }
     }
