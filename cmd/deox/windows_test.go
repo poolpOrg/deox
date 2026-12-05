@@ -346,7 +346,10 @@ func TestWindowsStdTests(t *testing.T) {
 				t.Fatal(err)
 			}
 			obj := filepath.Join(dir, "prog.o")
-			if out, err := exec.Command(cc, append(append([]string{}, flags...), "-c", "-I", rtDir, "-o", obj, src)...).CombinedOutput(); err != nil {
+			// The dialect of its inline assembly, as deox build gives it
+			// (cgen.AsmFlags).
+			cflags := append(append([]string{}, flags...), cgen.AsmFlags(windows, c)...)
+			if out, err := exec.Command(cc, append(cflags, "-c", "-I", rtDir, "-o", obj, src)...).CombinedOutput(); err != nil {
 				t.Fatalf("std/%s: the tests do not compile for %s: %v\n%s", pkg, windows, err, firstLines(string(out), 30))
 			}
 			if libs == nil && len(cgen.Links(info)) > 0 {
