@@ -572,7 +572,9 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   types have a short form: `T?` is `Option[T]` and `T!` is
   `Result[T, Error]`, with `Error` as it is named where the type is
   written: the boxed error of §7.1, or a package's own `Error`. A
-  result type `!` alone is `()!`. `Result[T, E]` with an
+  function that succeeds with nothing or fails returns `()!`; a bare
+  `-> !` is refused, since `never` is the type of a function that does
+  not return. `Result[T, E]` with an
   error type of its own is written in full. The suffixes bind tighter
   than anything else in a type: `List[int]?` is an optional list,
   `List[int?]` a list of optional ints, and `T?!` a `Result` of an
