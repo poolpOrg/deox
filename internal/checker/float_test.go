@@ -23,7 +23,7 @@ fn half[T: floating](x: T) -> T {
 }
 fn sum[T: numeric](a: T, b: T) -> T { return a + b }
 fn via[T: floating](x: T) -> T { return sum(x, x) }
-fn widen[T: numeric](x: T) -> T { return half(x) }
+pub fn widen[T: numeric](x: T) -> T { return half(x) }
 fn f(a: f32, b: f64, c: f16, d: bf16, r: Ratio, n: int, k: Count, m: f64[m]) {
 `
 	cases := []struct {
@@ -46,8 +46,8 @@ fn f(a: f32, b: f64, c: f16, d: bf16, r: Ratio, n: int, k: Count, m: f64[m]) {
 			for _, e := range errs {
 				msgs = append(msgs, e.Msg)
 			}
-			// widen passes a numeric T where float is asked: the one
-			// error every case shares, said once.
+			// widen, a pub function, passes a numeric T where float is
+			// asked: the one error every case shares, said once.
 			want := []string{"T may be any type here, and this needs it to be floating; bound it: [T: floating]"}
 			if tc.want != "" {
 				want = append(want, tc.want)
