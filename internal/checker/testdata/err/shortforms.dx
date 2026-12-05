@@ -1,0 +1,29 @@
+// T! is Result[T, Error] with Error as it is named where the type is
+// written: here the package's own, not the prelude's boxed one. The
+// short forms print as such, and an Option of a slice's element in
+// full, since chan int? is an optional channel.
+enum Error {
+    Bad
+}
+
+fn (e: Error) message() -> string { return "bad" }
+
+fn f() -> int! {
+    return Err(Bad)
+}
+
+fn g() -> Result[int, prelude.Error] { return Ok(1) }
+
+fn main() {
+    let own_error: Result[int, Error] = f()
+    let x: int = f()  // ERROR "cannot use a value of type Result[int, Error] as int"
+    let y: int = g()  // ERROR "cannot use a value of type int! as int"
+    let o: int?? = None
+    let z: int = o  // ERROR "cannot use a value of type int?? as int"
+    let c: chan int? = None
+    let d: chan Option[int]? = None
+    let w: int = c  // ERROR "cannot use a value of type chan int? as int"
+    let k: int = d  // ERROR "cannot use a value of type chan Option[int]? as int"
+    let l: List[int?!] = List[int?!]()
+    let v: int = l  // ERROR "cannot use a value of type List[Result[int?, Error]] as int"
+}

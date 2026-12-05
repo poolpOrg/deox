@@ -2035,6 +2035,14 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
 		}
+		if b, isBasic := x.typ.(*types.Basic); isBasic && c.basicAssoc[b.Kind][e.Sel] != nil {
+			fn := c.basicAssoc[b.Kind][e.Sel]
+			if fn.Sig == nil {
+				return c.invalidOp(e.At)
+			}
+			c.info.Selections[e] = &Selection{Kind: SelPkgMember, Obj: fn}
+			return &operand{mode: funcref, fn: fn, sig: fn.Sig, typ: fn.Sig, pos: e.At}
+		}
 		if ok && e.Sel == "from_bits" && types.IsSimd(n) {
 			// The float lanes whose encodings a Simd of integers holds.
 			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}
@@ -2881,6 +2889,9 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		return types.Typ[types.Invalid]
 	case *ast.ParenExpr:
 		return c.typeArg(a.X)
+	case *ast.TryExpr:
+		// f[int?](x): T? where a type is parsed as an expression.
+		return c.preludeInst(c.optionType, []types.Type{c.typeArg(a.X)}, []token.Pos{a.X.Pos()})
 	case *ast.TupleLit:
 		t := &types.Tuple{}
 		for _, el := range a.Elems {
@@ -3741,7 +3752,7 @@ func (c *Checker) variantValueWant(callee *operand, e *ast.CallExpr, inst *types
 			continue
 		}
 		c.fixOpen(op, f.Type)
-		c.assignTo(op, f.Type, inst.String()+"."+v.Name, op.pos)
+		c.assignTo(op, f.Type, types.LongString(inst)+"."+v.Name, op.pos)
 		c.consume(op, "construct "+v.Name)
 		payload = op
 	}
@@ -6738,7 +6749,7 @@ func (c *Checker) floatBits(callee *operand, e *ast.CallExpr) *operand {
 	if x.mode == invalid {
 		return x
 	}
-	c.assignTo(x, from, t.String()+"."+name, x.pos)
+	c.assignTo(x, from, types.LongString(t)+"."+name, x.pos)
 	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: to, Args: []ast.Expr{e.Args[0].Value}, Conv: callee.conv}
 	return &operand{mode: value, typ: to, pos: e.At}
 }

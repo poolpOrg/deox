@@ -82,7 +82,7 @@ func Func(info *checker.Info, pkg *types.Package, src []byte, fd *ast.FuncDecl, 
 func Spell(t types.Type, pkg *types.Package) string {
 	n, ok := t.(*types.Named)
 	if !ok {
-		return t.String()
+		return types.LongString(t)
 	}
 	s := n.Obj.Name()
 	if p := n.Obj.Pkg; p != nil && p != pkg && p.Name != "prelude" {

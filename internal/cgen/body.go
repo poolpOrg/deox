@@ -794,6 +794,10 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 }
 
 func (g *Gen) genAssign(s *ast.AssignStmt) {
+	if call := g.info.StrAppends[s]; call != nil {
+		g.genExprStmt(call) // s += t on a string: s.push(t)
+		return
+	}
 	if plain := g.info.OpAssigns[s]; plain != nil {
 		g.genAssign(plain) // a += b on a type with its own add(): a = a + b
 		return
@@ -2722,7 +2726,7 @@ func (g *Gen) litObject(s string) int {
 		if g.bridge {
 			linkage = "" // the IR refers to literals by name
 		}
-		fmt.Fprintf(&g.lits, "%sstruct { dx_hdr hdr; dx_size len; char data[%d]; } dxl_%d = { {0, DX_IMMORTAL, 0}, %d, \"%s\" };\n", linkage, len(s)+1, idx, len(s), esc.String())
+		fmt.Fprintf(&g.lits, "%sstruct { dx_hdr hdr; dx_size len; dx_size cap; char data[%d]; } dxl_%d = { {0, DX_IMMORTAL, 0}, %d, %d, \"%s\" };\n", linkage, len(s)+1, idx, len(s), len(s), esc.String())
 	}
 	return idx
 }
@@ -3463,6 +3467,10 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 			// Nothing to zero: a 0 would be one element too many.
 			return g.ownedTemp(t, fmt.Sprintf("(%s){ }", g.cType(t)), consume)
 		}
+		if zeroNeedsInit(t) {
+			// [4]string{}: four empty strings, not four without a buffer.
+			return g.ownedTemp(t, g.zeroValue(t), consume)
+		}
 		return g.ownedTemp(t, fmt.Sprintf("(%s){ 0 }", g.cType(t)), consume)
 	}
 	if g.info.Borrowed[x] {
@@ -3693,6 +3701,18 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			g.genFStringInto(fs, g.genPlace(ci.Recv)+".sb")
 			return ""
 		}
+	}
+	// s.push(f"...") on a string formats straight into s's buffer, as a
+	// builder's, unless the f-string reads s, whose buffer the pushes
+	// may move.
+	if g.stringPushFString(ci) != nil {
+		fs := ci.Args[0].(*ast.FString)
+		place := g.genPlace(ci.Recv)
+		sb := g.tmp("sb")
+		g.w("dx_sb %s = dx_str_take(&%s);", sb, place)
+		g.genFStringInto(fs, sb)
+		g.w("dx_str_put(&%s, &%s);", place, sb)
+		return ""
 	}
 	// xs.sort(fn(a, b) => ...) with a closure literal: a sort specialised
 	// to this call site, whose comparison is a direct call the C
@@ -3969,8 +3989,65 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 	return "0"
 }
 
+// zeroNeedsInit reports whether t's default value is not all zero bits:
+// a string, whose default is the empty literal, or an array, a tuple or
+// a struct that holds one where it lies. Zero bits there would be a
+// string with no buffer, which nothing reads safely.
+func zeroNeedsInit(t types.Type) bool {
+	switch u := types.Underlying(t).(type) {
+	case *types.Basic:
+		return u.Kind == types.String || u.Kind == types.Bytes
+	case *types.Array:
+		return u.Len > 0 && zeroNeedsInit(u.Elem)
+	case *types.Tuple:
+		for _, e := range u.Elems {
+			if zeroNeedsInit(e) {
+				return true
+			}
+		}
+	case *types.Struct:
+		for _, f := range u.Fields {
+			if zeroNeedsInit(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // zeroValue returns the default value of t (SYNTAX.md §14).
 func (g *Gen) zeroValue(t types.Type) string {
+	return g.zeroValueAt(t, 0)
+}
+
+// zeroValueAt is zeroValue at a depth of nested arrays, which names the
+// loop of each.
+func (g *Gen) zeroValueAt(t types.Type, depth int) string {
+	if zeroNeedsInit(t) {
+		switch u := types.Underlying(t).(type) {
+		case *types.Array:
+			// Element by element: the array may be long.
+			z, i := fmt.Sprintf("z%d_", depth), fmt.Sprintf("i%d_", depth)
+			return fmt.Sprintf("({ %s %s; for (dx_size %s = 0; %s < %d; %s++) %s.a[%s] = %s; %s; })",
+				g.cType(t), z, i, i, u.Len, i, z, i, g.zeroValueAt(u.Elem, depth+1), z)
+		case *types.Tuple:
+			var parts []string
+			for i, e := range u.Elems {
+				if zeroNeedsInit(e) {
+					parts = append(parts, fmt.Sprintf("._%d = %s", i, g.zeroValueAt(e, depth)))
+				}
+			}
+			return fmt.Sprintf("(%s){ %s }", g.cType(t), strings.Join(parts, ", "))
+		case *types.Struct:
+			var parts []string
+			for i, f := range u.Fields {
+				if zeroNeedsInit(f.Type) {
+					parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(f, i), g.zeroValueAt(f.Type, depth)))
+				}
+			}
+			return fmt.Sprintf("(%s){ %s }", g.cType(t), strings.Join(parts, ", "))
+		}
+	}
 	switch u := types.Underlying(t).(type) {
 	case *types.Basic:
 		if u.Kind == types.String || u.Kind == types.Bytes {
@@ -4884,6 +4961,53 @@ func (g *Gen) deferVars(body *ast.Block) map[*types.Var]bool {
 		})
 	})
 	return vars
+}
+
+// stringPushFString is the f-string of s.push(f"...") on a string that
+// can be formatted into s's buffer: one that does not read the variable
+// s is rooted at. Nil for any other call.
+func (g *Gen) stringPushFString(ci *checker.CallInfo) *ast.FString {
+	if ci.Kind != checker.CallMethod || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Recv != nil || ci.Fn.Pkg == nil ||
+		ci.Fn.Pkg.Name != "prelude" || ci.Fn.Name() != "push" || ci.Derefs != 0 || ci.Sig == nil || ci.Sig.Recv == nil {
+		return nil
+	}
+	if b, ok := ci.Sig.Recv.Type.(*types.Basic); !ok || b.Kind != types.String {
+		return nil
+	}
+	fs, ok := ci.Args[0].(*ast.FString)
+	if !ok {
+		return nil
+	}
+	root := ci.Recv
+	for {
+		switch r := root.(type) {
+		case *ast.ParenExpr:
+			root = r.X
+			continue
+		case *ast.SelectorExpr:
+			root = r.X
+			continue
+		case *ast.UnaryExpr:
+			root = r.X
+			continue
+		}
+		break
+	}
+	id, ok := root.(*ast.Ident)
+	if !ok || g.info.Uses[id] == nil {
+		return nil
+	}
+	v := g.info.Uses[id]
+	reads := false
+	walkNodes(fs, func(n any) {
+		if i, ok := n.(*ast.Ident); ok && g.info.Uses[i] == v {
+			reads = true
+		}
+	})
+	if reads {
+		return nil
+	}
+	return fs
 }
 
 // walkNodes visits every struct pointer reachable from n through fields,

@@ -44,6 +44,11 @@ func (e *effectsPass) traps(ef *effectFunc) {
 			if !ok {
 				break
 			}
+			if call := c.info.StrAppends[x]; call != nil {
+				// s += t on a string is the call s.push(t).
+				e.trapCall(ef, call)
+				break
+			}
 			if repl := c.info.OpAssigns[x]; repl != nil {
 				// v += w on a vector is v = v + w, whose operator
 				// stands in no source of its own.

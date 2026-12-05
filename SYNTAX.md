@@ -257,9 +257,12 @@ fn(int) -> bool  // function type; fn(own Conn) where a resource parameter is ke
 *T  *mut T       // raw pointers, unsafe regions only
 ```
 
-The suffixes bind tighter than anything else in a type: `List[int]?` is
-an optional list, `List[int?]` a list of optional ints, `T?!` a
-`Result` of an `Option`, and `shared Node?` an optional handle.
+A suffix applies to the whole type to its left, prefixes included:
+`List[int]?` is an optional list and `List[int?]` a list of optional
+ints, `chan T?` an optional channel and `chan Option[T]` a channel of
+optional values, `[]int?` an optional slice, and `shared Node?` an
+optional handle. A function type's result takes the suffix,
+`fn() -> int?`, and `T?!` is a `Result` of an `Option`.
 
 Collection literals put the element types in brackets before the
 elements (SPEC §4.2):
@@ -1247,7 +1250,8 @@ fallback  or
   and work through a handle and on a named tuple type.
 - No `++` or `--`. Assignment and compound assignment (`+= -= *= /= %=
   <<= >>= &= |= ^=`) are statements, not expressions. A match arm may be
-  one (§8); nothing else that takes an expression does.
+  one (§8); nothing else that takes an expression does. On a string,
+  `s += t` is `s.push(t)`: it appends to a `mut` string (SPEC §5.3).
 - `..` is exclusive, `..=` inclusive. A range binds looser than arithmetic,
   so `0..n+1` is `0..(n+1)`.
 - `or` is lowest and right-associative, so `a or b or c` tries each in
