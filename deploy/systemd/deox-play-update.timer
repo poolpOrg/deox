@@ -1,10 +1,10 @@
 [Unit]
-Description=Rebuild the deox playground from main, daily
+Description=Rebuild the deox playground when main changes, checked every minute
 
 [Timer]
-OnCalendar=*-*-* 04:20
-RandomizedDelaySec=30min
-Persistent=true
+OnBootSec=2min
+OnUnitInactiveSec=1min
+AccuracySec=5s
 
 [Install]
 WantedBy=timers.target
