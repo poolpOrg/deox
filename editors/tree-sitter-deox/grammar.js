@@ -101,8 +101,14 @@ module.exports = grammar({
     [$._expression, $._struct_type],
     // `[n]` is a one-element array literal, or the length of `[n]T{...}`.
     [$.array_literal, $.array_type],
-    // `[]` is the empty literal, or opens the slice type of `[]T{...}`.
+    // `[]` is the empty literal, or the empty types of `[]{...}`; and
+    // `[a, b]` is an array literal or the types of a collection literal.
+    [$.array_literal, $.collection_types],
+    // `[[]` begins an array literal of an empty one, or the slice type
+    // among a collection literal's types, `[[]u8][...]`.
     [$.array_literal, $.slice_type],
+    [$.array_type, $.array_literal, $.collection_types],
+    [$.slice_type, $.array_literal, $.collection_types],
     // A line break after an if block ends the statement, or precedes
     // the else that begins the next line.
     [$.if_expression],
@@ -663,6 +669,7 @@ module.exports = grammar({
       $.tuple_expression,
       $.array_literal,
       $.typed_array_literal,
+      $.collection_literal,
       $.struct_literal,
       $.closure_expression,
       $.if_expression,
@@ -700,11 +707,40 @@ module.exports = grammar({
 
     array_literal: $ => seq('[', commaSep($._expression), ']'),
 
-    // []u8{1, 2}, [4]u8{}, [2][3]u8{...}
+    // [4]u8{}, [2][3]u8{...}
     typed_array_literal: $ => seq(
-      field('type', choice($.slice_type, $.array_type)),
+      field('type', $.array_type),
       field('body', $.array_elements),
     ),
+
+    // [int][1, 2], [string]{"a"}, [string, int]{"a": 1}, and with the
+    // types left out []{"a"} and []{"a": 1} (SPEC §4.2). `[A][B]` at
+    // the start of an expression is a list, never an array literal
+    // indexed; but where an array literal reads as well before a brace,
+    // `for x in [a, b] {`, it is one: the brace opens the block.
+    collection_literal: $ => choice(
+      prec.dynamic(1, seq(field('types', $.collection_types), field('body', $.list_elements))),
+      prec.dynamic(-1, seq(field('types', $.collection_types), field('body', choice($.set_elements, $.map_entries)))),
+    ),
+
+    // The types are read as the expressions a name, pkg.T and List[T]
+    // also are, so that `[a, b]` stays an array literal until what
+    // follows says otherwise; the forms no expression has are types.
+    collection_types: $ => seq('[', commaSep(choice(
+      $._expression,
+      $.slice_type,
+      $.ref_type,
+      $.chan_type,
+      $.function_type,
+    )), ']'),
+
+    list_elements: $ => seq('[', commaSep($._expression), ']'),
+
+    set_elements: $ => seq('{', commaSep1($._expression), '}'),
+
+    map_entries: $ => seq('{', commaSep($.map_entry), '}'),
+
+    map_entry: $ => seq(field('key', $._expression), ':', field('value', $._expression)),
 
     array_elements: $ => seq('{', commaSep($._expression), '}'),
 

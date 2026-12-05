@@ -35,18 +35,18 @@ fn close(got: f64, want: f64, tol: f64, what: string) {
 
 @test fn exponential_decay() {
     let want = math.exp(-2.0)
-    let d = solve(decay, 0.0, 1.0, [1.0][..], options().tol(1e-10, 1e-12)) or panic("solve")
+    let d = solve(decay, 0.0, 1.0, [1.0], options().tol(1e-10, 1e-12)) or panic("solve")
     close(d.last()[0], want, 1e-9, "Dormand-Prince")
-    let r = solve(decay, 0.0, 1.0, [1.0][..], options().radau().tol(1e-10, 1e-12)) or panic("solve")
+    let r = solve(decay, 0.0, 1.0, [1.0], options().radau().tol(1e-10, 1e-12)) or panic("solve")
     close(r.last()[0], want, 1e-9, "Radau")
     assert(d.t(0) == 0.0 && d.t(d.len() - 1) == 1.0, "the span's ends are reported")
     assert(d.stats.steps as size == d.len() - 1, "a time per step and t0")
 }
 
 @test fn backwards_in_time() {
-    let d = solve(decay, 1.0, 0.0, [math.exp(-2.0)][..], options().tol(1e-10, 1e-12)) or panic("solve")
+    let d = solve(decay, 1.0, 0.0, [math.exp(-2.0)], options().tol(1e-10, 1e-12)) or panic("solve")
     close(d.last()[0], 1.0, 1e-9, "Dormand-Prince")
-    let r = solve(decay, 1.0, 0.0, [math.exp(-2.0)][..], options().radau().tol(1e-10, 1e-12)) or panic("solve")
+    let r = solve(decay, 1.0, 0.0, [math.exp(-2.0)], options().radau().tol(1e-10, 1e-12)) or panic("solve")
     close(r.last()[0], 1.0, 1e-9, "Radau")
 }
 
@@ -55,7 +55,7 @@ fn close(got: f64, want: f64, tol: f64, what: string) {
     let t1 = 2000.0 * math.pi
     let mut o = options().tol(1e-11, 1e-13)
     o.max_steps = 1000000
-    let sol = solve(oscillator, 0.0, t1, [1.0, 0.0][..], o) or panic("solve")
+    let sol = solve(oscillator, 0.0, t1, [1.0, 0.0], o) or panic("solve")
     let y = sol.last()
     close(y[0] * y[0] + y[1] * y[1], 1.0, 1e-6, "the energy")
     close(y[0], 1.0, 1e-5, "x after a thousand periods")
@@ -73,8 +73,8 @@ fn close(got: f64, want: f64, tol: f64, what: string) {
 
 @test fn rk4_is_of_order_four() {
     // The error at t = 1 of y' = -2y, with h and h / 2: a ratio of 2**4.
-    let a = rk4(decay, 0.0, [1.0][..], 0.02, 50)
-    let b = rk4(decay, 0.0, [1.0][..], 0.01, 100)
+    let a = rk4(decay, 0.0, [1.0], 0.02, 50)
+    let b = rk4(decay, 0.0, [1.0], 0.01, 100)
     assert(a.len() == 51 && b.len() == 101, "n + 1 states")
     let want = math.exp(-2.0)
     let ratio = math.abs(a[50] - want) / math.abs(b[100] - want)
@@ -83,16 +83,16 @@ fn close(got: f64, want: f64, tol: f64, what: string) {
 
 @test fn radau_on_a_stiff_problem() {
     let o = options().tol(1e-6, 1e-9)
-    let r = solve_jac(stiff, stiff_jac, 0.0, 10.0, [1.0][..], o.radau()) or panic("radau")
+    let r = solve_jac(stiff, stiff_jac, 0.0, 10.0, [1.0], o.radau()) or panic("radau")
     close(r.last()[0], math.cos(10.0), 1e-5, "Radau")
-    let d = solve(stiff, 0.0, 10.0, [1.0][..], options().tol(1e-6, 1e-9)) or panic("dopri")
+    let d = solve(stiff, 0.0, 10.0, [1.0], options().tol(1e-6, 1e-9)) or panic("dopri")
     close(d.last()[0], math.cos(10.0), 1e-5, "Dormand-Prince")
     // Dormand-Prince is held to the fast mode's stability limit, about
     // 3.3 / 1000 a step; Radau steps with the solution.
     assert(d.stats.steps > 10 * r.stats.steps, f"{d.stats.steps} steps against Radau's {r.stats.steps}")
     assert(r.stats.jac_evals > 0 && r.stats.lu > 0, "Radau used the Jacobian")
     // And with differences of f for the Jacobian.
-    let fd = solve(stiff, 0.0, 10.0, [1.0][..], options().radau().tol(1e-6, 1e-9)) or panic("radau")
+    let fd = solve(stiff, 0.0, 10.0, [1.0], options().radau().tol(1e-6, 1e-9)) or panic("radau")
     close(fd.last()[0], math.cos(10.0), 1e-5, "Radau by differences")
     assert(fd.stats.jac_evals == 0, "no Jacobian was given")
 }
@@ -100,20 +100,20 @@ fn close(got: f64, want: f64, tol: f64, what: string) {
 @test fn dense_output_and_t_eval() {
     let ts = [0.25, 0.5, 0.75, 1.0]
     let opts = options().tol(1e-10, 1e-12).dense_output()
-    let sol = solve(oscillator, 0.0, 1.0, [0.0, 1.0][..], opts) or panic("solve")
+    let sol = solve(oscillator, 0.0, 1.0, [0.0, 1.0], opts) or panic("solve")
     let mut out = [0.0, 0.0]
     for t in ts {
         sol.at(t, &out[..])
         close(out[0], math.sin(t), 1e-8, f"sin({t}) from the interpolant")
         close(out[1], math.cos(t), 1e-8, f"cos({t}) from the interpolant")
     }
-    let ev = solve(oscillator, 0.0, 1.0, [0.0, 1.0][..], options().tol(1e-10, 1e-12).at_times(ts[..])) or panic("solve")
+    let ev = solve(oscillator, 0.0, 1.0, [0.0, 1.0], options().tol(1e-10, 1e-12).at_times(ts[..])) or panic("solve")
     assert(ev.len() == 4, f"{ev.len()} times for 4")
     for i in 0..four {
         close(ev.t(i), ts[i], 0.0, "the time asked for")
         close(ev.y(i)[0], math.sin(ts[i]), 1e-8, "sin at t_eval")
     }
-    let rd = solve(oscillator, 0.0, 1.0, [0.0, 1.0][..], options().radau().tol(1e-10, 1e-12).dense_output()) or panic("solve")
+    let rd = solve(oscillator, 0.0, 1.0, [0.0, 1.0], options().radau().tol(1e-10, 1e-12).dense_output()) or panic("solve")
     for t in ts {
         rd.at(t, &out[..])
         close(out[0], math.sin(t), 1e-7, f"sin({t}) from Radau's interpolant")
@@ -122,8 +122,8 @@ fn close(got: f64, want: f64, tol: f64, what: string) {
 
 @test fn a_stepper_takes_solves_steps() {
     let opts = options().tol(1e-8, 1e-10)
-    let sol = solve(kepler, 0.0, 3.0, [0.5, 0.0, 0.0, math.sqrt(3.0)][..], opts) or panic("solve")
-    let mut s = stepper(kepler, 0.0, 3.0, [0.5, 0.0, 0.0, math.sqrt(3.0)][..], options().tol(1e-8, 1e-10)) or panic("stepper")
+    let sol = solve(kepler, 0.0, 3.0, [0.5, 0.0, 0.0, math.sqrt(3.0)], opts) or panic("solve")
+    let mut s = stepper(kepler, 0.0, 3.0, [0.5, 0.0, 0.0, math.sqrt(3.0)], options().tol(1e-8, 1e-10)) or panic("stepper")
     let mut i: size = 0
     while !s.done() {
         s.step(kepler) or panic("step")
@@ -146,27 +146,27 @@ fn writes_nan(t: f64, y: []f64, dy: mut []f64) {
 @test fn errors_say_what_stopped_the_solve() {
     let mut few = options()
     few.max_steps = 3
-    match solve(oscillator, 0.0, 100.0, [1.0, 0.0][..], few) {
+    match solve(oscillator, 0.0, 100.0, [1.0, 0.0], few) {
         Err(Error.TooManySteps(t, n)) => assert(n == 3 && t > 0.0, f"stopped at {t} after {n}")
         _ => panic("want TooManySteps")
     }
-    match solve(writes_nan, 0.0, 1.0, [0.0][..]) {
+    match solve(writes_nan, 0.0, 1.0, [0.0]) {
         Err(Error.NotFinite(t)) => assert(t <= 1.0, "a time in the span")
         _                       => panic("want NotFinite")
     }
     // y = 1 / (1 - t) from y(0) = 1, infinite at t = 1.
-    match solve(blows_up, 0.0, 2.0, [1.0][..]) {
+    match solve(blows_up, 0.0, 2.0, [1.0]) {
         Err(Error.StepTooSmall(t, h)) => close(t, 1.0, 1e-2, "where the step collapsed")
         Err(Error.NotFinite(t)) => close(t, 1.0, 1e-2, "where f overflowed")
         _                       => panic("want the step to collapse near t = 1")
     }
     let mut bad = options()
     bad.atol_each.push(1e-6)
-    match solve(oscillator, 0.0, 1.0, [1.0, 0.0][..], bad) {
+    match solve(oscillator, 0.0, 1.0, [1.0, 0.0], bad) {
         Err(e) => assert(e.message() == "ode: atol_each has 1 tolerances for 2 components", e.message())
         _      => panic("want BadInput")
     }
-    match solve(oscillator, 0.0, 1.0, [1.0, 0.0][..], options().at_times([2.0][..])) {
+    match solve(oscillator, 0.0, 1.0, [1.0, 0.0], options().at_times([2.0])) {
         Err(Error.BadInput(msg)) => assert(msg == "t_eval holds 2, outside [0, 1]", msg)
         _                        => panic("want BadInput")
     }

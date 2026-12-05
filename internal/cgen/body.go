@@ -2196,6 +2196,8 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		return g.genFString(x, consume)
 	case *ast.CmdLit:
 		return g.genExpr(g.info.Erased[x], consume) // the block that builds its Pipeline
+	case *ast.CollectionLit:
+		return g.genExpr(g.info.Erased[x], consume) // the block that builds the collection
 	case *ast.UnaryExpr:
 		return g.genUnary(x, consume)
 	case *ast.BinaryExpr:
@@ -2211,6 +2213,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	case *ast.TupleLit:
 		return g.genTupleLit(x, consume)
 	case *ast.ArrayLit:
+		if inner := g.info.Erased[x]; inner != nil {
+			return g.genExpr(inner, consume) // [] where a List is wanted: [T][]
+		}
 		return g.genArrayLit(x, consume)
 	case *ast.TryExpr:
 		return g.genTry(x, consume)

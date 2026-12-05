@@ -1,0 +1,17 @@
+fn main() {
+    let a = [ int ][1,2,3]
+    let b = [string]{ "a","b" }
+    let c = [string,int]{"ann":31,   "bob": 2}
+    let d = [int][ ]
+    let e = []{ "a": 1 }
+    let f = [List[int]][[int][1], [int][2, 3]]
+    let ages = [string, int]{
+        "ann": 31,   // the first
+        "bob": 42,
+    }
+    let grid = [List[u8]][
+        [u8][1, 2],
+        [u8][3, 4],
+    ]
+    let g = ([1, 2])[0]
+}

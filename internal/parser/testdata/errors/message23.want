@@ -1,1 +1,1 @@
-! after an expression: T! is a type, Result[T, Error], and what is before it is not one
+t.dx:2:13: []T{...} is gone: write [T][...] for a List, or [N]T{...} for an array

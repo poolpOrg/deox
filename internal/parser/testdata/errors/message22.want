@@ -1,1 +1,1 @@
-there is no bare ! type: a function that succeeds with nothing or fails returns ()!, as in -> ()!, and one that never returns is -> never
+t.dx:2:13: [...]{...} and [...][...] are collection literals, whose brackets name the element types: [T][a, b], [T]{a, b}, [K, V]{k: v}; an array is written [N]T{a, b}, and an array literal is indexed in parentheses, ([a, b])[i]

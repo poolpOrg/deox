@@ -9,9 +9,9 @@ fn main() {
     let wrong_unit = fn(t: f64[si.s], x: []f64[si.m], dx: mut []f64[si.m]) {
         dx[0] = x[0]
     }
-    let a = ode.solve_in(wrong_unit, 0.0 * si.s, 1.0 * si.s, [1.0 * si.m][..], opts)  // ERROR "cannot use a value of type fn(f64[s], []f64[m], mut []f64[m]) as fn(f64[T], []f64[U], mut []f64[U/T])" // ERROR "as fn(f64[s], []f64[m], mut []f64[m/s]) in argument f of solve_in"
+    let a = ode.solve_in(wrong_unit, 0.0 * si.s, 1.0 * si.s, [1.0 * si.m], opts)  // ERROR "cannot use a value of type fn(f64[s], []f64[m], mut []f64[m]) as fn(f64[T], []f64[U], mut []f64[U/T])" // ERROR "as fn(f64[s], []f64[m], mut []f64[m/s]) in argument f of solve_in"
     let per_second = fn(t: f64[si.s], x: []f64[si.m], dx: mut []f64[si.m / si.s]) {
         dx[0] = x[0] / (1.0 * si.s)
     }
-    let b = ode.solve_in(per_second, 0.0 * si.h, 1.0 * si.h, [1.0 * si.m][..], opts)  // ERROR "cannot use untyped float[h] constant as f64[s] in argument t0" // ERROR "cannot use untyped float[h] constant as f64[s] in argument t1"
+    let b = ode.solve_in(per_second, 0.0 * si.h, 1.0 * si.h, [1.0 * si.m], opts)  // ERROR "cannot use untyped float[h] constant as f64[s] in argument t0" // ERROR "cannot use untyped float[h] constant as f64[s] in argument t1"
 }

@@ -12,7 +12,7 @@ import si "units/si"
         dx[1] = 0.0 - w * w * x[0] * ref_t
     }
     let opts = options_in[si.m, si.s](1e-12 * si.m).with_rtol(1e-10)
-    let sol = solve_in(spring, 0.0 * si.s, 1.0 * si.s, [1.0 * si.m, 0.0 * si.m][..], opts) or panic("solve")
+    let sol = solve_in(spring, 0.0 * si.s, 1.0 * si.s, [1.0 * si.m, 0.0 * si.m], opts) or panic("solve")
     let want = math.cos(2.0)
     let got = sol.last()[0] as f64
     assert(math.abs(got - want) < 1e-8, f"x(1 s) = {got} m, want {want}")
