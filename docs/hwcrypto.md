@@ -937,10 +937,12 @@ After #72, #456 carries three more steps:
   the C compiler's target, which makes a 64-byte vector one register.
   The frequency story is the CPU's: no core this was measured on slows
   for them, and a program that wants none of it says `DEOX_CPU=-avx512`.
-- **Stitching.** AES-GCM interleaves the AES rounds of one group of
-  blocks with the GHASH of the previous one, which is where OpenSSL's
-  last factor of two lies. It is a kernel to write, not a language
-  question, once step 6 has numbers.
+- **Stitching.** *Settled by steps 9 and 12:* AES-GCM's CTR and GHASH
+  run in one loop over the wide registers, and GHASH is reduced in
+  vector registers with the blocks kept in locals. It was a kernel to
+  write, not a language question: OpenSSL is 1.3 to 1.6 times ahead
+  after it, from 3.3 (bench/RESULTS.md, "AES-GCM stitched" and
+  "AES-GCM in registers").
 - **`Secret` lanes.** *Settled by docs/secrets.md, steps 9 and 10:*
   `Simd[Secret[T], N]`, which a `@ct` intrinsic takes. The SHA-3
   instructions of arm64 (`eor3`, `rax1`, `xar`, `bcax`) are bitwise
