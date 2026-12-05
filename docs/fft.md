@@ -236,9 +236,9 @@ pub struct ComplexTensor[T: floating] {
     pub im: tensor.Tensor[T]
 }
 
-let rho = tensor.zeros[f64]([256, 256][..])           // a charge density
+let rho = tensor.zeros[f64]([256, 256])           // a charge density
 let k = fft.forward_real_n(rho)                       // ComplexTensor, [256, 129]
-let phi = fft.inverse_real_n(k.mul_real(green), [256, 256][..])
+let phi = fft.inverse_real_n(k.mul_real(green), [256, 256])
 ```
 
 - **Two real tensors of one shape** are what the vector kernels want

@@ -203,14 +203,14 @@ fn describe_bound(what: string) -> f64 {
     assert(math.is_nan(max(with_nan[..])) && math.is_nan(median(with_nan[..])) && math.is_nan(quantile(with_nan[..], 0.1)), "NaN order")
     let with_inf = [1.0, math.inf(), 4.0]
     assert(sum(with_inf[..]) == math.inf() && max(with_inf[..]) == math.inf() && median(with_inf[..]) == 4.0, "inf")
-    assert(math.is_nan(sum([math.inf(), -math.inf()][..])), "inf − inf")
+    assert(math.is_nan(sum([math.inf(), -math.inf()])), "inf − inf")
     // Neumaier's sum keeps what a plain sum loses.
-    assert(sum([1.0e100, 1.0, -1.0e100][..]) == 1.0, f"{sum([1.0e100, 1.0, -1.0e100][..])}")
+    assert(sum([1.0e100, 1.0, -1.0e100]) == 1.0, f"{sum([1.0e100, 1.0, -1.0e100])}")
     // Correlation: exact lines, no spread.
     let ys = [3.0, 5.0, 9.0]
-    let (up, down) = (correlation(xs[..], ys[..]), correlation(xs[..], [-1.0, -2.0, -4.0][..]))
+    let (up, down) = (correlation(xs[..], ys[..]), correlation(xs[..], [-1.0, -2.0, -4.0]))
     assert(up <= 1.0 && 1.0 - up < 1.0e-15 && down >= -1.0 && down + 1.0 < 1.0e-15, f"lines: {up}, {down}")
-    assert(math.is_nan(correlation(xs[..], [2.0, 2.0, 2.0][..])), "no spread")
+    assert(math.is_nan(correlation(xs[..], [2.0, 2.0, 2.0])), "no spread")
     assert(covariance(xs[..], ys[..], 1) == 2.0 * variance(xs[..], 1), "covariance")
     assert(math.is_nan(covariance(xs[..], ys[..], 3)), "covariance ddof")
 }
@@ -265,7 +265,7 @@ fn describe_bound(what: string) -> f64 {
                     sum(l), mean(l), variance(l, 1), std_dev(l, 0), min(l), max(l), median(l), quantile(l, 0.3),
                     quantile_with(l, 0.3, Method.Hazen),
                 ]
-                for i in 0..rs.len() { assert(same(rs[i].at([a, b][..]), want[i]), f"axis {axis} [{a}, {b}] statistic {i}") }
+                for i in 0..rs.len() { assert(same(rs[i].at([a, b]), want[i]), f"axis {axis} [{a}, {b}] statistic {i}") }
             }
         }
     }
@@ -276,7 +276,7 @@ fn describe_bound(what: string) -> f64 {
     let h = histogram(xs[..], Bins.Width(0.5)) or panic("width")
     assert(h.edges.len() == 4 && h.edges[0] == 0.5 && h.edges[3] == 2.0, f"{h.edges.len()} edges")
     assert(h.counts[0] == 1 && h.counts[1] == 1 && h.counts[2] == 3 && h.dropped == 2, "width counts")
-    let c = histogram([4.0, 4.0][..], Bins.Count(2)) or panic("a point")
+    let c = histogram([4.0, 4.0], Bins.Count(2)) or panic("a point")
     assert(c.edges[0] == 3.5 && c.edges[2] == 4.5 && c.counts[1] == 2, "a point widened by 1/2")
     let none = List[f64]()
     let z = histogram(none[..], Bins.Auto) or panic("empty")

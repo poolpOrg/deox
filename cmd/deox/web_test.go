@@ -546,16 +546,16 @@ fn main() {
         print(show(maybe(false)))
     }
     let m = js.global().get("Math")
-    print(show(m.call("max", [js.Value.from_f64(2.0), js.Value.from_f64(7.0)][..])))
+    print(show(m.call("max", [js.Value.from_f64(2.0), js.Value.from_f64(7.0)])))
     print(show(m.call("nope", none[..])))
-    match js.global().get("Date").new([js.Value.from_f64(5.0)][..]) {
+    match js.global().get("Date").new([js.Value.from_f64(5.0)]) {
         Ok(d) => print(show(d.call("getTime", none[..])))
         Err(e) => print(e.message())
     }
     let s = js.Value.from_string("héllo")
     let text = s.as_string() or ""
     print(f"{text} {s.as_f64() == None} {s.as_bool() == None} {js.Value.from_bool(true).as_bool() or false}")
-    let back = js.Value.from_bytes([1 as u8, 2, 3][..]).bytes() or List[u8]()
+    let back = js.Value.from_bytes([1 as u8, 2, 3]).bytes() or List[u8]()
     print(f"{back.len()} {back[2]} {s.bytes() == None}")
     let a = js.array()
     a.push(o.copy())

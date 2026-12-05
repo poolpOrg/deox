@@ -42,6 +42,6 @@ fn main() {
     if os.args().len() > 1 {
         // An integer's * traps on overflow in a ring as anywhere.
         let n: i64 = 9223372036854775807
-        print(f"{horner([n, 1][..], n)}")
+        print(f"{horner([n, 1], n)}")
     }
 }

@@ -114,6 +114,8 @@ func (g *Gen) unrollCost(v reflect.Value, depth int) int64 {
 			cost = 4 * int64(len(x.Parts))
 		case *ast.CmdLit:
 			cost = 16 + 4*int64(len(x.Parts))
+		case *ast.CollectionLit:
+			cost = 16 + 4*int64(len(x.Elems))
 		case *ast.FuncLit:
 			cost = 16
 		}

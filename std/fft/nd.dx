@@ -1,8 +1,8 @@
 // Transforms in several dimensions, over a pair of real tensors.
 //
-//   let rho = tensor.zeros[f64]([256, 256][..])
+//   let rho = tensor.zeros[f64]([256, 256])
 //   let k = fft.forward_real_n(rho)                // [256, 129]
-//   let phi = fft.inverse_real_n(k.mul_real(green), [256, 256][..])
+//   let phi = fft.inverse_real_n(k.mul_real(green), [256, 256])
 //
 // A transform along an axis is the plan of its length applied to each
 // line of that axis. The lines are taken sixteen at a time, gathered
