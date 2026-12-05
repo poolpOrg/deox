@@ -1206,7 +1206,11 @@ func (p *printer) expr(e ast.Expr) string {
 		// The text is kept as written: its quotes and spaces are the
 		// command's.
 		var sb strings.Builder
-		sb.WriteString(`cmd"`)
+		if e.Recv != nil {
+			sb.WriteString(p.expr(e.Recv) + `.command("`)
+		} else {
+			sb.WriteString(`cmd"`)
+		}
 		for _, part := range e.Parts {
 			if part.X == nil {
 				sb.WriteString(part.Text)
@@ -1223,6 +1227,9 @@ func (p *printer) expr(e ast.Expr) string {
 			sb.WriteString("}")
 		}
 		sb.WriteString(`"`)
+		if e.Recv != nil {
+			sb.WriteString(")")
+		}
 		return sb.String()
 	case *ast.UnaryExpr:
 		return e.Op.String() + p.expr(e.X)

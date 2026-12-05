@@ -9,7 +9,7 @@ import (
 	"github.com/poolpOrg/deox/internal/types"
 )
 
-// The lint for shells within (docs/commands.md): a cmd literal hands
+// The lint for shells within (docs/commands.md): a command literal hands
 // each interpolation to its program as one argument, but a shell run
 // with -c splits and expands its script, and ssh joins its arguments
 // into a command line the remote shell splits. An interpolation there

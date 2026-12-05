@@ -1677,6 +1677,29 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 			}
 			x = &ast.SelectorExpr{At: pos, X: x, Sel: p.expectIdent()}
 		case token.LPAREN:
+			if sel, ok := x.(*ast.SelectorExpr); ok && sel.Sel == "command" && p.peek(1).Kind == token.CMDSTRING {
+				// X.command("..."), a command literal: the lexer made
+				// the string one only when ) follows it directly.
+				p.next()
+				at, lit := p.tok.Pos, p.tok.Lit
+				p.next()
+				nerr := len(p.errors)
+				cl := p.parseCmdLit(at, lit)
+				cl.Start, cl.Recv = sel.X.Pos(), sel.X
+				cl.End = p.tok.Pos
+				p.expect(token.RPAREN)
+				if len(p.errors) > nerr && lexer.PlainString(lit) {
+					// An interpolation that is not code: a plain string
+					// to a method command of another value, which the
+					// checker tells apart; for os/process it reports
+					// the errors again (CmdLitError).
+					p.errors = p.errors[:nerr]
+					x = &ast.CallExpr{At: pos, Fun: x, Args: []*ast.Arg{{At: at, Value: &ast.BasicLit{At: at, Kind: token.STRING, Lit: lit}}}, End: cl.End}
+					continue
+				}
+				x = cl
+				continue
+			}
 			p.next()
 			c := &ast.CallExpr{At: pos, Fun: x}
 			p.skipNewlines()
@@ -2271,8 +2294,8 @@ func (p *Parser) interpolated(pos token.Pos, inner string, off int, what string)
 // written, and its interpolations (docs/commands.md). A single-quoted
 // part is text, braces included; the checker splits the text into
 // words and operators.
-func (p *Parser) parseCmdLit(pos token.Pos, body string) ast.Expr {
-	cl := &ast.CmdLit{At: pos, Raw: body}
+func (p *Parser) parseCmdLit(pos token.Pos, body string) *ast.CmdLit {
+	cl := &ast.CmdLit{Start: pos, At: pos, Raw: body}
 	start := 0
 	flush := func(end int) {
 		if end > start {
@@ -2319,7 +2342,7 @@ func (p *Parser) parseCmdLit(pos token.Pos, body string) ast.Expr {
 				part.Spec = inner[k+1:]
 				inner = inner[:k]
 			}
-			part.X = p.interpolated(pos, inner, 4+off, "in cmd literal: ")
+			part.X = p.interpolated(pos, inner, 1+off, "in command literal: ")
 			cl.Parts = append(cl.Parts, part)
 			i = j - 1
 			start = j
@@ -2327,6 +2350,21 @@ func (p *Parser) parseCmdLit(pos token.Pos, body string) ast.Expr {
 	}
 	flush(len(body))
 	return cl
+}
+
+// CmdLitError is the first error in body read as a command literal's
+// text and parsed, its interpolations included, or "" when there is
+// none.
+func CmdLitError(body string) string {
+	if msg := lexer.CmdError(body); msg != "" {
+		return msg
+	}
+	p := &Parser{file: "", lex: lexer.New(nil)}
+	p.parseCmdLit(token.Pos{Line: 1, Col: 1}, body)
+	if len(p.errors) > 0 {
+		return p.errors[0].Msg
+	}
+	return ""
 }
 
 // skipQuoted returns the index of the quote that closes the string or

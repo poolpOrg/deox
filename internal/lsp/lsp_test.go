@@ -389,7 +389,7 @@ func TestDiagnostics(t *testing.T) {
 	}
 
 	// A warning is a diagnostic of its own severity.
-	lint := "import \"os/process\"\n\nfn main() -> Result[(), Error] {\n    let x = \"ls\"\n    cmd\"sh -c {x}\".run()?\n    return Ok\n}\n"
+	lint := "import \"os/process\"\n\nfn main() -> Result[(), Error] {\n    let x = \"ls\"\n    process.command(\"sh -c {x}\").run()?\n    return Ok\n}\n"
 	c.change(path, 4, lint)
 	ds = c.diagnostics(path)
 	if len(ds) != 1 || ds[0].Severity != 2 || ds[0].Range.Start != at(t, lint, "{x}", 0, 0) || !strings.Contains(ds[0].Message, "process.quote(x)") {

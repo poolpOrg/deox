@@ -126,7 +126,7 @@ pub fn (k: Kind) name() -> string {
         String    => "string"
         Rawstring => "raw string"
         Fstring   => "f-string"
-        Cmdstring => "cmd literal"
+        Cmdstring => "command literal"
         Rune      => "rune"
         Add       => "+"
         Sub       => "-"

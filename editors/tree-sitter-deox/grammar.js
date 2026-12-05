@@ -112,6 +112,9 @@ module.exports = grammar({
     // At a script's top level an attribute is the file's, or a loop's,
     // `@bound(n)`, which the next line decides.
     [$.source_file, $.for_statement, $.while_statement, $.loop_statement, $.labeled_statement],
+    // `p.command(` begins a command literal, or the call of a method
+    // command; the string after it decides, and the literal wins a tie.
+    [$._expression, $.command_literal],
   ],
 
   rules: {
@@ -651,7 +654,7 @@ module.exports = grammar({
       $.string_literal,
       $.raw_string_literal,
       $.fstring_literal,
-      $.cmd_literal,
+      $.command_literal,
       $.rune_literal,
       $.boolean_literal,
       $.nil_literal,
@@ -1074,10 +1077,23 @@ module.exports = grammar({
 
     format_spec: _ => token.immediate(/[^{}"\n]+/),
 
-    // cmd"tar -czf {out} {..files}": a command literal (SYNTAX.md
-    // §19b). A single-quoted part is text, braces included.
-    cmd_literal: $ => seq(
-      'cmd"',
+    // process.command("tar -czf {out} {..files}"): a command literal
+    // (SYNTAX.md §19b), the one-argument form of os/process's command,
+    // under any name the package is imported as. A single-quoted part
+    // is text, braces included. The compiler reads the string this way
+    // only when ) follows it directly, and checks that the name is
+    // os/process; a method command on another value reads the same.
+    command_literal: $ => prec.dynamic(1, seq(
+      field('package', $.identifier),
+      '.',
+      alias('command', $.field_identifier),
+      '(',
+      $.command_string,
+      token.immediate(')'),
+    )),
+
+    command_string: $ => seq(
+      '"',
       repeat(choice(
         alias(token.immediate(prec(1, /[^"\\{}'\n]+/)), $.string_content),
         alias(token.immediate(/'([^'"\n]|\\")*'/), $.string_content),

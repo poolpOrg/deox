@@ -61,29 +61,29 @@ func parseCmd(t *testing.T, lit string) *ast.CmdLit {
 // checker gives for one, with its fix.
 func TestCmdLiterals(t *testing.T) {
 	for _, c := range []struct{ lit, want string }{
-		{`cmd"tar -czf {out} -C {dir} {..files}"`, `"tar" "-czf" "{out}" "-C" "{dir}" "{..files}"`},
-		{`cmd"git rev-parse --short HEAD"`, `"git" "rev-parse" "--short" "HEAD"`},
-		{`cmd"  ls	-l  "`, `"ls" "-l"`},
-		{`cmd"rsync --out={path} {host}:/srv/backup/"`, `"rsync" "--out={path}" "{host}:/srv/backup/"`},
-		{`cmd"awk '{print $1}' {file}"`, `"awk" "{print $1}" "{file}"`},
-		{`cmd"echo 'a b' '' it\'s \"q\" a\tb"`, `"echo" "a b" "" "it's" "\"q\"" "a\tb"`},
-		{`cmd"echo 'say \"hi\"' 'x\y'"`, `"echo" "say \"hi\"" "x\\y"`},
-		{`cmd"echo {{}} {{x}}"`, `"echo" "{}" "{x}"`},
-		{`cmd"LC_ALL=C sort -u {file}"`, `env "LC_ALL=C" "sort" "-u" "{file}"`},
-		{`cmd"A=1 _B={v} env X=y"`, `env "A=1" env "_B={v}" "env" "X=y"`},
-		{`cmd"'A=1' env"`, `"A=1" "env"`},
-		{`cmd"{editor} {file}"`, `"{editor}" "{file}"`},
-		{`cmd"chmod {mode:o} {path}"`, `"chmod" "{mode:o}" "{path}"`},
-		{`cmd"journalctl -u app --since today | grep -c ERROR"`, `"journalctl" "-u" "app" "--since" "today" | "grep" "-c" "ERROR"`},
-		{`cmd"pg_dump {db} > {path} 2>> {log}"`, `"pg_dump" "{db}" > "{path}" 2>> "{log}"`},
-		{`cmd"make 2>&1 | tee build.log"`, `"make" 2>&1 | "tee" "build.log"`},
-		{`cmd"make > {log} 2>&1"`, `"make" > "{log}" 2>&1`},
-		{`cmd"grep x 2>/dev/null <in.txt >>out.txt"`, `"grep" "x" 2> "/dev/null" < "in.txt" >> "out.txt"`},
-		{`cmd"echo a2>f"`, `"echo" "a2" > "f"`},
-		{`cmd"echo '2>f' 2 '|' '<'"`, `"echo" "2>f" "2" "|" "<"`},
-		{`cmd"a|b|c"`, `"a" | "b" | "c"`},
-		{`cmd"echo x={..xs}"`, ``},
-		{`cmd"echo ~x a~ a#b"`, ``},
+		{`process.command("tar -czf {out} -C {dir} {..files}")`, `"tar" "-czf" "{out}" "-C" "{dir}" "{..files}"`},
+		{`process.command("git rev-parse --short HEAD")`, `"git" "rev-parse" "--short" "HEAD"`},
+		{`process.command("  ls	-l  ")`, `"ls" "-l"`},
+		{`process.command("rsync --out={path} {host}:/srv/backup/")`, `"rsync" "--out={path}" "{host}:/srv/backup/"`},
+		{`process.command("awk '{print $1}' {file}")`, `"awk" "{print $1}" "{file}"`},
+		{`process.command("echo 'a b' '' it\'s \"q\" a\tb")`, `"echo" "a b" "" "it's" "\"q\"" "a\tb"`},
+		{`process.command("echo 'say \"hi\"' 'x\y'")`, `"echo" "say \"hi\"" "x\\y"`},
+		{`process.command("echo {{}} {{x}}")`, `"echo" "{}" "{x}"`},
+		{`process.command("LC_ALL=C sort -u {file}")`, `env "LC_ALL=C" "sort" "-u" "{file}"`},
+		{`process.command("A=1 _B={v} env X=y")`, `env "A=1" env "_B={v}" "env" "X=y"`},
+		{`process.command("'A=1' env")`, `"A=1" "env"`},
+		{`process.command("{editor} {file}")`, `"{editor}" "{file}"`},
+		{`process.command("chmod {mode:o} {path}")`, `"chmod" "{mode:o}" "{path}"`},
+		{`process.command("journalctl -u app --since today | grep -c ERROR")`, `"journalctl" "-u" "app" "--since" "today" | "grep" "-c" "ERROR"`},
+		{`process.command("pg_dump {db} > {path} 2>> {log}")`, `"pg_dump" "{db}" > "{path}" 2>> "{log}"`},
+		{`process.command("make 2>&1 | tee build.log")`, `"make" 2>&1 | "tee" "build.log"`},
+		{`process.command("make > {log} 2>&1")`, `"make" > "{log}" 2>&1`},
+		{`process.command("grep x 2>/dev/null <in.txt >>out.txt")`, `"grep" "x" 2> "/dev/null" < "in.txt" >> "out.txt"`},
+		{`process.command("echo a2>f")`, `"echo" "a2" > "f"`},
+		{`process.command("echo '2>f' 2 '|' '<'")`, `"echo" "2>f" "2" "|" "<"`},
+		{`process.command("a|b|c")`, `"a" | "b" | "c"`},
+		{`process.command("echo x={..xs}")`, ``},
+		{`process.command("echo ~x a~ a#b")`, ``},
 	} {
 		e := parseCmd(t, c.lit)
 		items, errs := splitCmd(e)
@@ -107,41 +107,41 @@ func TestCmdLiterals(t *testing.T) {
 
 	head := "import \"os\"\nimport \"os/process\"\n\nfn main() -> Result[(), Error] {\n    let files = List[string]()\n    let log = \"build.log\"\n    let n = 3\n    let p = "
 	for _, c := range []struct{ lit, want string }{
-		{`cmd"ls *.log"`, "8:20: `*` in a cmd literal is not expanded, since no shell runs; to pass it as it is, quote it: '*.log'; to match files, interpolate them: {..os.glob(\"*.log\")?}"},
-		{`cmd"ls a?"`, "8:21: `?` in a cmd literal is not expanded, since no shell runs; to pass it as it is, quote it: 'a?'; to match files, interpolate them: {..os.glob(\"a?\")?}"},
-		{`cmd"ls [ab]"`, "8:20: `[` in a cmd literal is not expanded, since no shell runs; to pass it as it is, quote it: '[ab]'; to match files, interpolate them: {..os.glob(\"[ab]\")?}"},
-		{`cmd"make && make install"`, "8:22: `&&` joins two commands, and a cmd literal is one pipeline; write two statements, cmd\"make\".run()? then cmd\"make install\".run()?"},
-		{`cmd"make || true"`, "8:22: `||` runs a second command when the first fails, and a cmd literal is one pipeline; write if cmd\"make\".status()? != 0 { cmd\"true\".run()? }"},
-		{`cmd"make; make install"`, "8:21: `;` ends a command in sh, and a cmd literal is one pipeline; write two statements, cmd\"make\".run()? then cmd\"make install\".run()?"},
-		{`cmd"sleep 1 &"`, "8:25: `&` runs a command in the background in sh, and no shell runs; quote it to pass it as it is, '&', or run the pipeline in a task of its own"},
-		{`cmd"echo $HOME"`, "8:22: `$HOME` is not expanded; write {os.env(\"HOME\") or \"\"}, or quote it to pass it as it is: '$HOME'"},
-		{`cmd"echo $(date)"`, "8:22: `$(...)` substitutes a command's output in sh, and no shell runs; run it first, let out = cmd\"...\".output()?, and interpolate {out}"},
-		{`cmd"echo ${HOME}"`, "8:22: `${HOME}` is not expanded; write {os.env(\"HOME\") or \"\"}, or quote it to pass it as it is: '${HOME}'"},
-		{`cmd"echo $"`, "8:22: `$` is not expanded; quote it to pass it as it is: '$'"},
-		{"cmd\"echo `date`\"", "8:22: `` ` `` substitutes a command's output in sh, and no shell runs; run it first, let out = cmd\"...\".output()?, and interpolate {out}"},
-		{`cmd"echo (a)"`, "8:22: `(` groups commands in sh, and no shell runs; quote it to pass it as it is: '('"},
-		{`cmd"cat ~/.profile"`, "8:21: `~` is not expanded; write {os.env(\"HOME\") or \"\"}, or quote it to pass it as it is: '~'"},
-		{`cmd"echo #x"`, "8:22: `#` starts a comment in sh; quote it to pass it as it is: '#'"},
-		{`cmd"tar {files}"`, "8:22: files is a List[string], which is several arguments; write {..files}"},
-		{`cmd"tar pre{..files}"`, "8:24: {..files} must be a word of its own; to prefix each element, build the list first"},
-		{`cmd"tar {..files}x"`, "8:30: {..files} must be a word of its own; to prefix each element, build the list first"},
-		{`cmd"echo {..n}"`, "8:25: {..n} spreads a list, an array or a slice into arguments, and n is a int; write {n} for one argument"},
-		{`cmd"{..files} x"`, "8:17: {..files} cannot be the program: the program is one word; write it on its own before the arguments"},
-		{`cmd"echo {main}"`, "8:23: cannot pass a value of type fn() -> ()! as an argument; an argument is a number, a string, or a value with a format() -> string method"},
-		{`cmd"make 2>&1 > {log}"`, "8:22: `2>&1` before `> {log}` means one thing in sh and another nowhere else; write `> {log} 2>&1` for both streams in the file"},
-		{`cmd"make 2>&1 2>&1"`, "8:27: standard error is redirected twice in this command; keep one of 2>&1 and 2>&1"},
-		{`cmd"make > a > b"`, "8:26: standard output is redirected twice in this command; keep one of > and >"},
-		{`cmd"make 2>&2"`, "8:22: only 2>&1 joins standard error to another stream: standard error goes to a file, to standard output, or to this program's own"},
-		{`cmd"make >&2"`, "8:22: `>&` is not read: standard output goes to a file, the next stage, or this program's own; to join standard error to it, write 2>&1"},
-		{`cmd"make |& tee"`, "8:22: `|&` is not read; write 2>&1 | to send standard error down the pipe too"},
-		{`cmd"cat <<EOF"`, "8:21: a here-document is not read; give the text to the first stage with .input(text)"},
-		{`cmd"make >"`, "8:22: `>` needs a path after it: write > {path}"},
-		{`cmd"make > {..files}"`, "8:24: the path after `>` is one word; write {files}"},
-		{`cmd"a | | b"`, "8:21: `|` needs a command on each side"},
-		{`cmd"a |"`, "8:19: `|` needs a command on each side"},
-		{`cmd"X=1"`, "8:20: this cmd literal sets a variable or a stream but names no program; write the program after them"},
-		{`cmd""`, "8:17: a cmd literal is a command; write the program and its arguments between the quotes"},
-		{`cmd"echo 'x"`, "8:22: this ' is not closed; end the quoted text with another '"},
+		{`process.command("ls *.log")`, "8:33: `*` in a command literal is not expanded, since no shell runs; to pass it as it is, quote it: '*.log'; to match files, interpolate them: {..os.glob(\"*.log\")?}"},
+		{`process.command("ls a?")`, "8:34: `?` in a command literal is not expanded, since no shell runs; to pass it as it is, quote it: 'a?'; to match files, interpolate them: {..os.glob(\"a?\")?}"},
+		{`process.command("ls [ab]")`, "8:33: `[` in a command literal is not expanded, since no shell runs; to pass it as it is, quote it: '[ab]'; to match files, interpolate them: {..os.glob(\"[ab]\")?}"},
+		{`process.command("make && make install")`, "8:35: `&&` joins two commands, and a command literal is one pipeline; write two statements, process.command(\"make\").run()? then process.command(\"make install\").run()?"},
+		{`process.command("make || true")`, "8:35: `||` runs a second command when the first fails, and a command literal is one pipeline; write if process.command(\"make\").status()? != 0 { process.command(\"true\").run()? }"},
+		{`process.command("make; make install")`, "8:34: `;` ends a command in sh, and a command literal is one pipeline; write two statements, process.command(\"make\").run()? then process.command(\"make install\").run()?"},
+		{`process.command("sleep 1 &")`, "8:38: `&` runs a command in the background in sh, and no shell runs; quote it to pass it as it is, '&', or run the pipeline in a task of its own"},
+		{`process.command("echo $HOME")`, "8:35: `$HOME` is not expanded; write {os.env(\"HOME\") or \"\"}, or quote it to pass it as it is: '$HOME'"},
+		{`process.command("echo $(date)")`, "8:35: `$(...)` substitutes a command's output in sh, and no shell runs; run it first, let out = process.command(\"...\").output()?, and interpolate {out}"},
+		{`process.command("echo ${HOME}")`, "8:35: `${HOME}` is not expanded; write {os.env(\"HOME\") or \"\"}, or quote it to pass it as it is: '${HOME}'"},
+		{`process.command("echo $")`, "8:35: `$` is not expanded; quote it to pass it as it is: '$'"},
+		{"process.command(\"echo `date`\")", "8:35: `` ` `` substitutes a command's output in sh, and no shell runs; run it first, let out = process.command(\"...\").output()?, and interpolate {out}"},
+		{`process.command("echo (a)")`, "8:35: `(` groups commands in sh, and no shell runs; quote it to pass it as it is: '('"},
+		{`process.command("cat ~/.profile")`, "8:34: `~` is not expanded; write {os.env(\"HOME\") or \"\"}, or quote it to pass it as it is: '~'"},
+		{`process.command("echo #x")`, "8:35: `#` starts a comment in sh; quote it to pass it as it is: '#'"},
+		{`process.command("tar {files}")`, "8:35: files is a List[string], which is several arguments; write {..files}"},
+		{`process.command("tar pre{..files}")`, "8:37: {..files} must be a word of its own; to prefix each element, build the list first"},
+		{`process.command("tar {..files}x")`, "8:43: {..files} must be a word of its own; to prefix each element, build the list first"},
+		{`process.command("echo {..n}")`, "8:38: {..n} spreads a list, an array or a slice into arguments, and n is a int; write {n} for one argument"},
+		{`process.command("{..files} x")`, "8:30: {..files} cannot be the program: the program is one word; write it on its own before the arguments"},
+		{`process.command("echo {main}")`, "8:36: cannot pass a value of type fn() -> ()! as an argument; an argument is a number, a string, or a value with a format() -> string method"},
+		{`process.command("make 2>&1 > {log}")`, "8:35: `2>&1` before `> {log}` means one thing in sh and another nowhere else; write `> {log} 2>&1` for both streams in the file"},
+		{`process.command("make 2>&1 2>&1")`, "8:40: standard error is redirected twice in this command; keep one of 2>&1 and 2>&1"},
+		{`process.command("make > a > b")`, "8:39: standard output is redirected twice in this command; keep one of > and >"},
+		{`process.command("make 2>&2")`, "8:35: only 2>&1 joins standard error to another stream: standard error goes to a file, to standard output, or to this program's own"},
+		{`process.command("make >&2")`, "8:35: `>&` is not read: standard output goes to a file, the next stage, or this program's own; to join standard error to it, write 2>&1"},
+		{`process.command("make |& tee")`, "8:35: `|&` is not read; write 2>&1 | to send standard error down the pipe too"},
+		{`process.command("cat <<EOF")`, "8:34: a here-document is not read; give the text to the first stage with .input(text)"},
+		{`process.command("make >")`, "8:35: `>` needs a path after it: write > {path}"},
+		{`process.command("make > {..files}")`, "8:37: the path after `>` is one word; write {files}"},
+		{`process.command("a | | b")`, "8:34: `|` needs a command on each side"},
+		{`process.command("a |")`, "8:32: `|` needs a command on each side"},
+		{`process.command("X=1")`, "8:33: this command literal sets a variable or a stream but names no program; write the program after them"},
+		{`process.command("")`, "8:30: a command literal is a command; write the program and its arguments between the quotes"},
+		{`process.command("echo 'x")`, "8:35: this ' is not closed; end the quoted text with another '"},
 	} {
 		src := head + c.lit + "\n    discard p\n    return Ok\n}\n"
 		_, errs := Check(Config{StdRoot: stdRoot}, "cmd.dx", []byte(src))
@@ -156,7 +156,7 @@ func TestCmdLiterals(t *testing.T) {
 
 	// Without os/process imported.
 	for _, c := range []struct{ src, want string }{
-		{"fn main() {\n    let p = cmd\"ls\"\n}\n", "2:13: a cmd literal is a process.Pipeline; add import \"os/process\""},
+		{"fn main() {\n    let p = process.command(\"ls\")\n}\n", "2:13: process.command(\"...\") is a command literal, a process.Pipeline; add import \"os/process\""},
 	} {
 		_, errs := Check(Config{StdRoot: stdRoot}, "cmd.dx", []byte(c.src))
 		var got []string
@@ -183,7 +183,7 @@ fn main() -> Result[(), Error] {
     let xs = ["a", "b"]
     let ns = List[int]()
     let h = Host{ name: "backup" }
-    let p: proc.Pipeline = cmd"{cmd} -l {..xs} {..ns} {h}:/srv {1.5} {true} {'r'} {..xs[1..]}"
+    let p: proc.Pipeline = proc.command("{cmd} -l {..xs} {..ns} {h}:/srv {1.5} {true} {'r'} {..xs[1..]}")
     p.run()?
     print(cmd)
     return Ok
@@ -204,19 +204,19 @@ func TestCmdShellLint(t *testing.T) {
 		lit  string
 		want string // the warning, "" for none
 	}{
-		{`cmd"sh -c {x}"`, "7:15: {x}: sh -c runs this argument as a script, where a shell splits and expands; quote it for a POSIX shell, {process.quote(x)}"},
-		{`cmd"/bin/bash -ec {f"ls {x}"}"`, `{f"ls {x}"}: bash -c runs this argument`},
-		{`cmd"sudo -u app sh -c {x}"`, "{x}: sh -c runs"},
-		{`cmd"ssh {h} {x}"`, "{x}: ssh joins the arguments after the host"},
-		{`cmd"ssh -p 2222 -o BatchMode=yes {h} ls {..xs}"`, "{..xs}: ssh joins the arguments after the host into a command line that the remote shell splits and expands; quote each element for a POSIX shell with process.quote"},
-		{`cmd"sh -c 'echo hi'"`, ""},
-		{`cmd"sh -c 'echo $1' sh {x}"`, ""},
-		{`cmd"sh -c {process.quote(x)}"`, ""},
-		{`cmd"sh -c {f"ls {process.quote(x)} {process.quote(h)}"}"`, ""},
-		{`cmd"ssh {h} ls {process.quote(x)}"`, ""},
-		{`cmd"ssh {h}"`, ""},
-		{`cmd"echo sh {x}"`, ""},
-		{`cmd"grep -c {x} f"`, ""},
+		{`process.command("sh -c {x}")`, "7:28: {x}: sh -c runs this argument as a script, where a shell splits and expands; quote it for a POSIX shell, {process.quote(x)}"},
+		{`process.command("/bin/bash -ec {f"ls {x}"}")`, `{f"ls {x}"}: bash -c runs this argument`},
+		{`process.command("sudo -u app sh -c {x}")`, "{x}: sh -c runs"},
+		{`process.command("ssh {h} {x}")`, "{x}: ssh joins the arguments after the host"},
+		{`process.command("ssh -p 2222 -o BatchMode=yes {h} ls {..xs}")`, "{..xs}: ssh joins the arguments after the host into a command line that the remote shell splits and expands; quote each element for a POSIX shell with process.quote"},
+		{`process.command("sh -c 'echo hi'")`, ""},
+		{`process.command("sh -c 'echo $1' sh {x}")`, ""},
+		{`process.command("sh -c {process.quote(x)}")`, ""},
+		{`process.command("sh -c {f"ls {process.quote(x)} {process.quote(h)}"}")`, ""},
+		{`process.command("ssh {h} ls {process.quote(x)}")`, ""},
+		{`process.command("ssh {h}")`, ""},
+		{`process.command("echo sh {x}")`, ""},
+		{`process.command("grep -c {x} f")`, ""},
 	} {
 		src := "import \"os/process\"\n\nfn main() -> Result[(), Error] {\n    let x = \"a\"\n    let h = \"b\"\n    let xs = [\"c\"]\n    " + c.lit + ".run()?\n    return Ok\n}\n"
 		info, errs := Check(Config{StdRoot: stdRoot}, "lint.dx", []byte(src))
@@ -233,6 +233,43 @@ func TestCmdShellLint(t *testing.T) {
 			t.Errorf("%s: warned %v", c.lit, got)
 		case c.want != "" && (len(got) != 1 || !strings.Contains(got[0], c.want)):
 			t.Errorf("%s: warnings %v, want one with %q", c.lit, got, c.want)
+		}
+	}
+}
+
+// TestCommandLiteralSpelling: process.command with one argument is the
+// command literal, under any name os/process is imported as; with one
+// argument that is not a literal written in place it is refused, with
+// the reason; the old spelling cmd"..." is refused with the new one;
+// process.command(cmd, args) is still a Command; and a method command
+// on another value is an ordinary call, its string a plain one.
+func TestCommandLiteralSpelling(t *testing.T) {
+	head := "import p \"os/process\"\n\nstruct Db { name: string }\n\nfn (d: Db) command(q: string) -> string { return q.copy() }\n\nfn main() -> Result[(), Error] {\n    let x = \"ls\"\n    let d = Db{ name: \"db\" }\n    "
+	for _, c := range []struct{ body, want string }{
+		{`let a: p.Pipeline = p.command("ls -l {x}")`, ""},
+		{`let a: p.Command = p.command("ls", List[string]())`, ""},
+		{`let a: string = d.command("select '{x}' {{}}")`, ""},
+		{`let a: string = d.command("{x}")`, ""},
+		{`let a = p.command(x)`, "10:23: p.command with one argument is a command literal: the argument is a string literal written in place, which is split into words at compile time so that each value stays one argument; for a command built at run time, use p.command(cmd, args)"},
+		{`let a = p.command(f"ls {x}")`, "10:23: p.command with one argument is a command literal"},
+		{`let a = p.command("ls " + x)`, "10:23: p.command with one argument is a command literal"},
+		{`let a = p.command("echo }")`, "10:23: unmatched '}' in command literal; write '}}' for a literal brace"},
+		{`let a = cmd"ls"`, "10:13: a command literal is written process.command(\"...\"), with os/process imported; cmd\"...\" is its old spelling"},
+		{`let a: string = d.command("{f("a")}")`, "10:31: this string is read as a command literal's text"},
+		{`let a: string = d.command("select {a b}")`, ""},
+		{`let a = p.command("echo {a b}")`, "10:23: in command literal: "},
+	} {
+		src := head + c.body + "\n    discard a\n    return Ok\n}\n"
+		_, errs := Check(Config{StdRoot: stdRoot}, "cmd.dx", []byte(src))
+		var got []string
+		for _, e := range errs {
+			got = append(got, e.Pos.String()+": "+e.Msg)
+		}
+		switch {
+		case c.want == "" && len(got) != 0:
+			t.Errorf("%s: %v", c.body, got)
+		case c.want != "" && (len(got) == 0 || !strings.HasPrefix(got[0], c.want)):
+			t.Errorf("%s:\n got %q\nwant %q", c.body, got, c.want)
 		}
 	}
 }

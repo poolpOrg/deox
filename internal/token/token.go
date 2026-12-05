@@ -126,7 +126,7 @@ const (
 var names = [...]string{
 	EOF: "EOF", NEWLINE: "newline", ILLEGAL: "ILLEGAL",
 	IDENT: "identifier", INT: "integer", FLOAT: "float", STRING: "string",
-	RAWSTRING: "raw string", FSTRING: "f-string", CMDSTRING: "cmd literal", RUNE: "rune",
+	RAWSTRING: "raw string", FSTRING: "f-string", CMDSTRING: "command literal", RUNE: "rune",
 
 	ADD: "+", SUB: "-", MUL: "*", POW: "**", QUO: "/", REM: "%", SHL: "<<", SHR: ">>",
 	AND: "&", OR: "|", XOR: "^", TILDE: "~", NOT: "!", LAND: "&&", LOR: "||",
