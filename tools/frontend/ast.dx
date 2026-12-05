@@ -4112,32 +4112,49 @@ fn (n: CmdPart) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
-/// CmdLit is `cmd"..."`, a process.Pipeline (docs/commands.md). Raw is
-/// the text between the quotes, as written.
+/// CmdLit is `process.command("...")`, a process.Pipeline
+/// (docs/commands.md): Recv is what is before .command, which the
+/// checker confirms is os/process; nil for the old spelling, cmd"...".
+/// Start is where it begins, At the opening quote, Raw the text between
+/// the quotes as written, and End the closing parenthesis. When Recv turns out to be another
+/// value, the checker sets Call to the ordinary call it is, Raw read
+/// back as a plain string, and clears Recv and Parts.
 pub struct CmdLit {
+    pub start: Pos
+    pub recv: Option[ref Expr]
     pub at: Pos
     pub raw: string
     pub parts: List[CmdPart]
+    pub end: Pos
+    pub call: Option[ref CallExpr]
 }
 
 /// A CmdLit whose fields are all zero, nil or empty, for the parser to
 /// fill in.
 pub fn CmdLit.empty() -> CmdLit {
     return CmdLit{
+        start: Pos{ line: 0, col: 0, offset: 0 },
+        recv: None,
         at: Pos{ line: 0, col: 0, offset: 0 },
         raw: "",
         parts: List[CmdPart](),
+        end: Pos{ line: 0, col: 0, offset: 0 },
+        call: None,
     }
 }
 
 /// Where the CmdLit begins, as its Pos() says.
 pub fn (n: CmdLit) pos() -> Pos {
-    return n.at
+    return n.start
 }
 
 fn (n: CmdLit) walk_lines(s: mut Span) {
+    s.see(n.start.line)
+    if let Some(c) = n.recv { c.walk_lines(&s) }
     s.see(n.at.line)
     for c in n.parts { c.walk_lines(&s) }
+    s.see(n.end.line)
+    if let Some(c) = n.call { c.walk_lines(&s) }
 }
 
 /// The first and last source lines the CmdLit spans.
@@ -4149,6 +4166,11 @@ pub fn (n: CmdLit) lines() -> Span {
 
 fn (n: CmdLit) dump(depth: int, sb: mut strbuf) {
     sb.push("(CmdLit")
+    if let Some(x) = n.recv {
+        line(&sb, depth + 1)
+        sb.push("Recv: ")
+        x.dump(depth + 1, &sb)
+    }
     if n.raw.len() > 0 {
         sb.push(" Raw=")
         sb.push(go_quote(n.raw))
@@ -4162,6 +4184,11 @@ fn (n: CmdLit) dump(depth: int, sb: mut strbuf) {
             e0.dump((depth + 1) + 1, &sb)
         }
         sb.push("]")
+    }
+    if let Some(x) = n.call {
+        line(&sb, depth + 1)
+        sb.push("Call: ")
+        x.dump(depth + 1, &sb)
     }
     sb.push(")")
 }

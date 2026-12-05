@@ -257,7 +257,7 @@ type Info struct {
 	Units map[*types.UnitSym]*DeclInfo
 	// Warnings are what the checker saw that may be a mistake and is
 	// not an error: the build goes on (SPEC §10, Warnings). The first is the lint
-	// of a cmd literal's interpolation into a shell within (cmdlint.go).
+	// of a command literal's interpolation into a shell within (cmdlint.go).
 	Warnings []*Error
 }
 

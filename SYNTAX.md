@@ -97,8 +97,8 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   arm over a byte.
 - String literals: `"..."` with escapes, on one line; `r"..."` raw: no
   escapes, may span lines, cannot hold a `"`; `f"..."` with `{expr}`
-  interpolation (§19); `cmd"..."`, a command (§19b). The prefix is one
-  only directly before the quote: `cmd` is an ordinary name elsewhere.
+  interpolation (§19). The string of `process.command("...")`, closed
+  directly by its `)`, is a command (§19b).
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue select chan onexit onerror unsafe asm extern
   own shared discard or true false nil`. Using one
@@ -795,7 +795,7 @@ fn port_of(cfg: Config) -> int? {                   // Option[int]
     return cfg.port
 }
 
-fn main() -> ! {                                    // Result[(), Error]
+fn main() -> ()! {                                  // Result[(), Error]
     let cfg = load("app.conf").wrap("loading config")?   // boxed, with context
     let port = port_of(cfg) or 8080                      // default
     let db = connect(cfg.db) or panic("db is required")  // failure is a bug
@@ -806,8 +806,10 @@ fn main() -> ! {                                    // Result[(), Error]
 
 `T?` is `Option[T]` and `T!` is `Result[T, Error]`, with `Error` as it is
 named where the type is written: the prelude's boxed error, or the
-package's own `Error` type where it declares one. A result type `!`
-alone is `()!`, a function that succeeds with nothing or fails.
+package's own `Error` type where it declares one. A function that
+succeeds with nothing or fails returns `()!`. There is no bare `!`:
+`-> !` is refused, since in Rust it says the function never returns,
+which deox writes `-> never`.
 `Result[T, E]` with any other error type is written in full.
 
 `or` accepts a value, `return ...`, `break`, `continue`, or `panic(...)`.
@@ -1176,7 +1178,7 @@ fn count_words(path: string) -> Result[int, CountError] {
     return Ok(n)
 }
 
-fn main() -> ! {
+fn main() -> ()! {
     let args = os.args()
     let mut counts = [task.Handle[(string, Result[int, CountError])]][]
     with s = task.scope() {
@@ -1636,18 +1638,28 @@ the target's and not the program's.)
 
 ## 19b. Command literals
 
-`cmd"..."` is a command to run, a `process.Pipeline` (SPEC §5.4). Its
-text is split into words when the program is compiled, and nothing
+`process.command("...")`, `os/process`'s `command` with one argument,
+a string literal written in place, is a command to run, a
+`process.Pipeline` (SPEC §5.4); with two, `process.command(cmd, args)`,
+it is a `process.Command` built at run time. The literal's text is
+split into words when the program is compiled, and nothing
 interpolated is split again:
 
 ```
-cmd"tar -czf {out} -C {dir} {..files}".run()?
-let head = cmd"git rev-parse --short HEAD".output()?
-cmd"journalctl -u app --since today | grep -c ERROR".output()?
-cmd"pg_dump {db} > {path} 2>> {log}".run()?
-cmd"LC_ALL=C sort -u {file}".run()?
-cmd"awk '{print $1}' {file}".run()?
+process.command("tar -czf {out} -C {dir} {..files}").run()?
+let head = process.command("git rev-parse --short HEAD").output()?
+process.command("journalctl -u app --since today | grep -c ERROR").output()?
+process.command("pg_dump {db} > {path} 2>> {log}").run()?
+process.command("LC_ALL=C sort -u {file}").run()?
+process.command("awk '{print $1}' {file}").run()?
 ```
+
+- The package is named as it is imported: `import proc "os/process"`
+  makes it `proc.command("...")`.
+- The argument is a string literal, written in place: a variable, an
+  f-string or a concatenation there is refused, since only text known
+  when the program is compiled can be split then. A method `command`
+  of any other value is an ordinary call, its string a plain one.
 
 - Spaces and tabs separate words. Text and interpolations written
   together are one word: `--out={path}`, `{host}:/srv/backup/`.
@@ -1671,7 +1683,8 @@ cmd"awk '{print $1}' {file}".run()?
   `)`, `<<`, `|&`, `>&`, and `~` or `#` at the start of a word. Quoted,
   each is text.
 
-A command literal is one line, as a string is.
+A command literal is one line, as a string is. `cmd"..."` is its old
+spelling, refused with `process.command("...")` as the fix.
 
 ## 20. Enum variants
 

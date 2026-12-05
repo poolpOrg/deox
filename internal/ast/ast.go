@@ -747,12 +747,21 @@ type CmdPart struct {
 	Spec   string
 }
 
-// CmdLit is `cmd"..."`, a process.Pipeline (docs/commands.md). Raw is
-// the text between the quotes, as written.
+// CmdLit is `process.command("...")`, a process.Pipeline
+// (docs/commands.md): Recv is what is before .command, which the
+// checker confirms is os/process; nil for the old spelling, cmd"...".
+// Start is where it begins, At the opening quote, Raw the text between
+// the quotes as written, and End the closing parenthesis. When Recv turns out to be another
+// value, the checker sets Call to the ordinary call it is, Raw read
+// back as a plain string, and clears Recv and Parts.
 type CmdLit struct {
+	Start token.Pos
+	Recv  Expr
 	At    token.Pos
 	Raw   string
 	Parts []*CmdPart
+	End   token.Pos
+	Call  *CallExpr
 }
 
 // UnaryExpr is `op x`: - ! ~ & * <-.
@@ -960,7 +969,7 @@ type TypeExpr struct{ T Type }
 func (e *Ident) Pos() token.Pos        { return e.At }
 func (e *BasicLit) Pos() token.Pos     { return e.At }
 func (e *FString) Pos() token.Pos      { return e.At }
-func (e *CmdLit) Pos() token.Pos       { return e.At }
+func (e *CmdLit) Pos() token.Pos       { return e.Start }
 func (e *UnaryExpr) Pos() token.Pos    { return e.At }
 func (e *BinaryExpr) Pos() token.Pos   { return e.At }
 func (e *RangeExpr) Pos() token.Pos    { return e.At }

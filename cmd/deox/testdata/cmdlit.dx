@@ -1,32 +1,41 @@
 // The arguments of this program reach printf exactly as they are, each
-// one argument, through a cmd literal: TestCmdLiteralArguments.
+// one argument, through a command literal: TestCmdLiteralArguments.
 import "os"
 import "os/process"
+
+struct Shell { name: string }
+
+// A method named command on another value is an ordinary call: its
+// string is the plain one it reads as, braces and quotes included.
+fn (s: Shell) command(line: string) -> string { return f"{s.name}: {line}" }
 
 fn main() -> Result[(), Error] {
     let args = os.args()
     let x = args[1].copy()
     // One interpolation is one argument, whatever it holds.
-    cmd"printf '<%s>\n' {x}".run()?
+    process.command("printf '<%s>\n' {x}").run()?
     // A spread is as many arguments as there are elements, none
     // re-split; text beside a value is one argument with it.
-    cmd"printf '<%s>\n' --opt={x} {..args[2..]}".run()?
+    process.command("printf '<%s>\n' --opt={x} {..args[2..]}").run()?
     // A pipe, the output kept, and a redirection to a file.
-    let up = cmd"printf %s {x} | tr a-z A-Z".output()?
+    let up = process.command("printf %s {x} | tr a-z A-Z").output()?
     print(f"[{up}]")
     let path = f"{os.temp_dir()}/cmdlit-{os.pid()}.txt"
-    cmd"printf %s {x} > {path}".run()?
-    cmd"cat {path}".run()?
+    process.command("printf %s {x} > {path}").run()?
+    process.command("cat {path}").run()?
     print("")
     os.remove(path)?
     // A failing stage is the error, with the end of its standard error.
-    match cmd"sh -c 'echo nope >&2; exit 3' 2>/dev/null | cat".run() {
+    match process.command("sh -c 'echo nope >&2; exit 3' 2>/dev/null | cat").run() {
         Ok(_)  => print("no error")
         Err(e) => print(e.message())
     }
-    match cmd"sh -c 'echo nope >&2; exit 3'".run() {
+    match process.command("sh -c 'echo nope >&2; exit 3'").run() {
         Ok(_)  => print("no error")
         Err(e) => print(e.message())
     }
+    let sh = Shell{ name: "sh" }
+    print(sh.command("echo {x} 'y' \\ \"z\""))
+    print(sh.command("select {a b}"))
     return Ok
 }

@@ -572,7 +572,9 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   types have a short form: `T?` is `Option[T]` and `T!` is
   `Result[T, Error]`, with `Error` as it is named where the type is
   written: the boxed error of §7.1, or a package's own `Error`. A
-  result type `!` alone is `()!`. `Result[T, E]` with an
+  function that succeeds with nothing or fails returns `()!`; a bare
+  `-> !` is refused, since `never` is the type of a function that does
+  not return. `Result[T, E]` with an
   error type of its own is written in full. The suffixes bind tighter
   than anything else in a type: `List[int]?` is an optional list,
   `List[int?]` a list of optional ints, and `T?!` a `Result` of an
@@ -1862,8 +1864,13 @@ detail the type does not expose.
 
 ### 5.4 Command literals
 
-A command literal, `cmd"..."` (SYNTAX §19b), is a value of type
-`process.Pipeline` and needs `import "os/process"`; building it runs
+A command literal, `process.command("...")` (SYNTAX §19b), the
+one-argument form of `os/process`'s `command` under whatever name the
+package is imported as, is a value of type `process.Pipeline`, where
+`process.command(cmd, args)` is a `process.Command`. Its argument is a
+string literal written in place; any other argument is refused, since
+the literal is split at compile time, and so is the old spelling,
+`cmd"..."`. Building it runs
 nothing, and its methods run it (§8.2, docs/commands.md). Its text is
 split into stages, words and redirections when the program is
 compiled, from the text alone: a value interpolated is one argument
@@ -3271,7 +3278,7 @@ Io, or Exit with the status and the last 4 KiB of the stage's standard
 error, which is copied to the program's own as it arrives; an argument
 holding a NUL is refused; a stage that cannot open a file of its
 streams is Io, naming the file; a Pipeline is written as a command
-literal, cmd"a {x} | b > {f}", §5.4; docs/commands.md);
+literal, process.command("a {x} | b > {f}"), §5.4; docs/commands.md);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that

@@ -288,6 +288,14 @@ fn some_type(t: own Type) -> Option[ref Type] {
     return Some(ref t)
 }
 
+// Whether x is a selector .command, before a command literal's (.
+fn is_command_sel(x: Expr) -> bool {
+    return match x {
+        SelectorExpr(s) => s.sel == "command"
+        _               => false
+    }
+}
+
 fn some_expr(e: own Expr) -> Option[ref Expr] {
     return Some(ref e)
 }
@@ -1589,6 +1597,36 @@ fn (p: mut Parser) parse_postfix(start: own Expr) -> Result[Expr, Bail] {
                 continue
             }
             x = Expr.SelectorExpr(SelectorExpr{ at: pos, x: some_expr(x), sel: p.expect_ident()? })
+        } else if k == Kind.Lparen && is_command_sel(x) && p.peek(1).kind == Kind.Cmdstring {
+            // X.command("..."), a command literal: the lexer made the
+            // string one only when ) follows it directly.
+            p.next()
+            let at = p.tok.pos
+            let lit = p.tok.lit.copy()
+            p.next()
+            let nerr = p.errors.len()
+            let mut cl = p.parse_cmd_lit(at, lit)
+            match x {
+                SelectorExpr(s) => {
+                    if let Some(r) = s.x { cl.start = r.pos() }
+                    cl.recv = s.x.copy()
+                }
+                _               => { }
+            }
+            cl.end = p.expect(Kind.Rparen)?
+            if p.errors.len() > nerr && plain_string(lit) {
+                // An interpolation that is not code: a plain string to
+                // a method command of another value.
+                p.errors.truncate(nerr)
+                let mut c = CallExpr.empty()
+                c.at = pos
+                c.fun = some_expr(x)
+                c.args.push(Arg{ at: at, name: "", value: some_expr(Expr.BasicLit(BasicLit{ at: at, kind: Kind.String, lit: lit.copy() })), spread: false })
+                c.end = cl.end
+                x = Expr.CallExpr(c)
+            } else {
+                x = Expr.CmdLit(cl)
+            }
         } else if k == Kind.Lparen {
             p.next()
             let mut c = CallExpr.empty()
@@ -2109,7 +2147,7 @@ fn (p: mut Parser) parse_arm_body() -> Result[Expr, Bail] {
 }
 
 // ---------------------------------------------------------------------
-// f-strings and cmd literals
+// f-strings and command literals
 
 // The index of the quote that closes the literal opening at s[i], or
 // s.len(); a backslash escapes what follows, but in a raw string.
@@ -2236,7 +2274,10 @@ fn (p: mut Parser) interpolated(pos: Pos, inner: string, off: int, what: string)
 // A command literal: its text as written, and its interpolations
 // (docs/commands.md). A single-quoted part is text, braces included.
 fn (p: mut Parser) parse_cmd_lit(pos: Pos, body: string) -> CmdLit {
-    let mut cl = CmdLit{ at: pos, raw: body.copy(), parts: List[CmdPart]() }
+    let mut cl = CmdLit.empty()
+    cl.start = pos
+    cl.at = pos
+    cl.raw = body.copy()
     let mut start: size = 0
     let mut quoted = false
     let mut i: size = 0
@@ -2270,7 +2311,7 @@ fn (p: mut Parser) parse_cmd_lit(pos: Pos, body: string) -> CmdLit {
                 part.spec = inner[k as size + 1..].copy()
                 inner = inner[..k as size].copy()
             }
-            part.x = some_expr(p.interpolated(pos, inner, 4 + off as int, "in cmd literal: "))
+            part.x = some_expr(p.interpolated(pos, inner, 1 + off as int, "in command literal: "))
             cl.parts.push(part)
             i = j - 1
             start = j
