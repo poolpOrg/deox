@@ -60,27 +60,77 @@ func webkitDriver(t *testing.T) string {
 	return ""
 }
 
-// TestWebBrowser builds examples/web with deox web, serves it with a
-// greeting beside it, and loads it in a headless Chromium and in
-// WebKitGTK, which run it to its end with ?arg=selftest: it fetches the
-// greeting and counts three clicks on its button, and the page's final
-// DOM is what that leaves (docs/js.md, step 6; #467).
-func TestWebBrowser(t *testing.T) {
-	wasmReady(t)
-	if _, err := exec.LookPath("wasm-opt"); err != nil {
-		t.Skip("no binaryen, for Asyncify")
+// safariDriver is Safari's WebDriver for TestWebBrowser, only where
+// DEOX_SAFARI_DRIVER names it: safaridriver answers only once
+// `safaridriver --enable` has allowed remote automation, which the
+// macOS CI job does and a developer's Mac usually has not.
+func safariDriver(t *testing.T) string {
+	d := os.Getenv("DEOX_SAFARI_DRIVER")
+	if d == "" {
+		t.Skip("Safari runs where DEOX_SAFARI_DRIVER names safaridriver, after safaridriver --enable")
 	}
-	src, err := filepath.Abs("../../examples/web")
+	if _, err := os.Stat(d); err != nil {
+		t.Fatalf("DEOX_SAFARI_DRIVER is %s: %v", d, err)
+	}
+	return d
+}
+
+// copyTree copies the files of a directory into another, made.
+func copyTree(t *testing.T, from, to string) {
+	err := filepath.WalkDir(from, func(p string, e os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, p)
+		if e.IsDir() {
+			return os.MkdirAll(filepath.Join(to, rel), 0o755)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(to, rel), b, 0o644)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, dir := t.TempDir(), t.TempDir()
-	site := filepath.Join(dir, "site")
-	if o, errs, code := cli(t, cache, dir, "", "web", "-o", site, src); code != 0 {
-		t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
-	}
-	if err := os.WriteFile(filepath.Join(site, "greeting.txt"), []byte("hello from the server\n"), 0o644); err != nil {
-		t.Fatal(err)
+}
+
+// TestWebBrowser builds examples/web with deox web, serves it with a
+// greeting beside it, and loads it in a headless Chromium, in WebKitGTK
+// and in Safari, which run it to its end with ?arg=selftest: it fetches
+// the greeting and counts three clicks on its button, and the page's
+// final DOM is what that leaves (docs/js.md, step 6; #467).
+//
+// DEOX_WEB_SITE names a site already built, with its greeting, which is
+// served instead: the macOS job has no WebAssembly toolchain, and runs
+// Safari against the page the driver job built, which
+// DEOX_WEB_SITE_OUT asks the test to copy out.
+func TestWebBrowser(t *testing.T) {
+	dir := t.TempDir()
+	site := os.Getenv("DEOX_WEB_SITE")
+	if site == "" {
+		wasmReady(t)
+		if _, err := exec.LookPath("wasm-opt"); err != nil {
+			t.Skip("no binaryen, for Asyncify")
+		}
+		src, err := filepath.Abs("../../examples/web")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cache := t.TempDir()
+		site = filepath.Join(dir, "site")
+		if o, errs, code := cli(t, cache, dir, "", "web", "-o", site, src); code != 0 {
+			t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
+		}
+		if err := os.WriteFile(filepath.Join(site, "greeting.txt"), []byte("hello from the server\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out := os.Getenv("DEOX_WEB_SITE_OUT"); out != "" {
+			copyTree(t, site, out)
+		}
+	} else if _, err := os.Stat(filepath.Join(site, "greeting.txt")); err != nil {
+		t.Fatalf("DEOX_WEB_SITE is %s, with no greeting.txt: %v", site, err)
 	}
 	// What the page asked for, and what it logged: all a page that
 	// never ran leaves to go on.
@@ -110,6 +160,13 @@ func TestWebBrowser(t *testing.T) {
 		// virtual time budget may run out while the page waits on what
 		// it does not count.
 		dom, logged := drive(t, chrome, filepath.Join(dir, "profile"), url)
+		defer report(t, logged)
+		checkPage(t, dom)
+	})
+	t.Run("safari", func(t *testing.T) {
+		wd := startWebDriver(t, safariDriver(t), func(port int) []string { return []string{"--port", fmt.Sprint(port)} }, map[string]any{"browserName": "safari"}, false)
+		defer wd.stop()
+		dom, logged := driveWebDriver(t, wd, url)
 		defer report(t, logged)
 		checkPage(t, dom)
 	})
