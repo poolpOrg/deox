@@ -174,13 +174,10 @@
   <ul class="road">
 <li>A branch, an index or a division on a secret does not compile: <a href="personas.html#crypto-branch-secret-compile-error"><code>Secret[T]</code></a>.</li>
 <li>Secrets wiped where they end, the stack included: <a href="personas.html#crypto-secrets-wiped-way-out">wiped on the way out</a>.</li>
-<li>Primitives in deox, ML-KEM and ML-DSA among them, on the CPU's instructions: <a href="personas.html#crypto-written-deox-branch-free">written in deox</a>, <a href="performance.html#loses">against OpenSSL</a>.</li>
+<li>Primitives in deox on the CPU's instructions, ML-KEM and ML-DSA faster than OpenSSL: <a href="personas.html#crypto-written-deox-branch-free">written in deox</a>, <a href="performance.html#loses">against OpenSSL</a>.</li>
+<li>SLH-DSA at its twelve sets, X448 and Ed448, and HPKE with the MLKEM768-X25519 hybrid, held to NIST's, Wycheproof's and the RFCs' vectors: <a href="personas.html#crypto-slhdsa-x448-ed448"><code>slhdsa</code>, <code>x448</code>, <code>ed448</code></a>, <a href="personas.html#crypto-hpke-post-quantum-hybrid"><code>hpke</code></a>.</li>
 <li>Timing tests, fuzzing against libcrypto, Valgrind and MemorySanitizer: <a href="personas.html#crypto-measured-fuzzed-followed">measured, fuzzed and followed</a>.</li>
 <li>A threat model written for an auditor: <a href="personas.html#crypto-built-to-be-audited">built to be audited</a>.</li>
-  </ul>
-  <h3 class="ph">Planned</h3>
-  <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> SHA-512 on Intel's instructions.</li>
   </ul>
   <p class="notfit"><b>Not yet:</b> audited code, or AES-GCM at OpenSSL's speed <a href="personas.html#crypto-not-yet">(where it stands)</a>.</p>
   <p class="back"><a href="personas.html#crypto">The evidence: cryptographers and security engineers →</a> · <a href="#jobs">↑ All jobs</a></p>

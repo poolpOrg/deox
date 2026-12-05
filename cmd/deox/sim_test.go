@@ -113,7 +113,8 @@ func buildSim(t *testing.T, src string) string {
 // every run, and each run is a new process with its own layout, so
 // two runs agreeing already shows that no address steers a decision;
 // on Linux the third run is started with randomisation off as well,
-// through setarch, where it is installed. macOS gives a process no
+// through setarch, where it is installed and allowed to (a container's
+// seccomp profile may refuse it). macOS gives a process no
 // supported way to start a child without it (the flag posix_spawn
 // takes for that is private), so there the two runs with it on are
 // what the test has.
@@ -140,12 +141,14 @@ func TestSimRepeats(t *testing.T) {
 		t.Errorf("seed 7 run twice gave two interleavings:\n%s\n--- and ---\n%s", seven, again)
 	}
 	if runtime.GOOS == "linux" {
-		if setarch, err := exec.LookPath("setarch"); err == nil {
-			if off := run("7", setarch, "-R"); off != seven {
-				t.Errorf("seed 7 with address-space randomisation off gave another interleaving:\n%s\n--- and ---\n%s", seven, off)
-			}
-		} else {
+		if setarch, err := exec.LookPath("setarch"); err != nil {
 			t.Logf("no setarch: the run with address-space randomisation off is not made")
+		} else if out, err := exec.Command(setarch, "-R", "true").CombinedOutput(); err != nil {
+			// A container's seccomp profile (Docker's default) refuses
+			// the personality call setarch -R makes.
+			t.Logf("setarch -R cannot run here (%v: %s): the run with address-space randomisation off is not made", err, strings.TrimSpace(string(out)))
+		} else if off := run("7", setarch, "-R"); off != seven {
+			t.Errorf("seed 7 with address-space randomisation off gave another interleaving:\n%s\n--- and ---\n%s", seven, off)
 		}
 	}
 	if eight := run("8"); eight == seven {

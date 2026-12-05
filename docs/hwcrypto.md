@@ -1,8 +1,8 @@
 # Crypto at hardware speed: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 9 of "How it
-would be built" are done, and their *Done* paragraphs say what was
-built and how it is tested; step 10, #456's last, is not. It is
+Status: built. Steps 1 to 15 of "How it would be built" are done,
+and their *Done* paragraphs say what was built and how it is tested;
+#456 and #535 are closed. It is
 written to find out whether the standard library's hashes and ciphers
 can use the instructions processors have for them, SHA-NI, AES-NI and
 PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
