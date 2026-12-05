@@ -41,10 +41,10 @@ scripts/mldsa_vectors.py:
 
     python3 -I scripts/crypto_vectors.py mldsa ACVP COMMIT WYCHEPROOF COMMIT
 
-and those of std/crypto/hpke, from RFC 9180's test vectors, by
-scripts/hpke_vectors.py:
+and those of std/crypto/hpke, from RFC 9180's test vectors and
+draft-ietf-hpke-pq's, by scripts/hpke_vectors.py:
 
-    python3 -I scripts/crypto_vectors.py hpke VECTORS COMMIT
+    python3 -I scripts/crypto_vectors.py hpke VECTORS COMMIT PQVECTORS PQCOMMIT
 
 and those of std/crypto/slhdsa, from ACVP, by scripts/slhdsa_vectors.py:
 

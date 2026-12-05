@@ -14,8 +14,7 @@ pub fn generate(kem: Kem) -> Result[(string, string), Error] {
 /// for it, in the mode `opts` names. The ephemeral key is new each
 /// time.
 pub fn sender(s: Suite, pk_r: string, info: string, opts: Options) -> Result[(string, Context), Error] {
-    let (sk_e, pk_e) = generate(s.kem)?
-    return sender_with(s, pk_r, info, opts, sk_e, pk_e)
+    return sender_with(s, pk_r, info, opts, rand.bytes(s.kem.nrandom()))
 }
 
 /// One message sealed for the holder of pk_r, in the base mode: enc

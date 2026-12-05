@@ -727,6 +727,14 @@ fn (ek: Ek[K]) encaps(m: [32]Secret[u8]) -> ([32]Secret[u8], string) {
     return (k, reveal(c[..]))
 }
 
+// Encaps_internal of a message m given whole, 32 bytes: what the sets'
+// encapsulate_derand call.
+fn encapsulate_with[K: size](ek: Ek[K], m: string) -> Result[(string, string), Error] {
+    if m.len() != 32 { return Err(KeyLength(want: 32, got: m.len())) }
+    let (k, c) = ek.encaps(secret32(m, 0))
+    return Ok((reveal(k[..]), c))
+}
+
 // Algorithm 18, ML-KEM.Decaps_internal, of a ciphertext of the right
 // length: the shared secret when the ciphertext re-encrypts to itself,
 // and J(z || c) when it does not, picked by a mask.

@@ -133,8 +133,9 @@ time is a property of the whole package rather than of one function
 have timing tests too: `aes` (the key schedule, a block either way,
 CTR and CBC), `chacha20` (by key and by data), `poly1305.sum`,
 `mlkem`'s decapsulation, `mldsa`'s signing attempt, `hpke`'s
-recipient over X25519, and `slhdsa`'s key generation and FORS
-signature, whatever SK.seed holds.
+recipient over X25519 and, by the enc it is given, over
+MLKEM768-X25519, and `slhdsa`'s key generation and FORS signature,
+whatever SK.seed holds.
 
 What is verified and what is refused is each function's doc comment.
 The AEADs and `hmac` refuse a tag of the wrong length at once, since
