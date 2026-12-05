@@ -1,0 +1,71 @@
+// Roots and minima: Brent's method for a root and a bounded minimum of
+// a function of one variable, Newton's method and Powell's hybrid
+// method for a root of a system, and Nelder–Mead and BFGS for a
+// minimum of a function of several, as SciPy's optimize, over f64 or,
+// in one variable, over numbers with units (docs/numerics.md).
+//
+//   let r = optimize.root_scalar(fn(x: f64) => math.cos(x) - x, 0.0, 1.0)?
+//   print(f"{r.x}")                            // 0.739085...
+//
+// Each method is SciPy's code line for line, so it takes SciPy's
+// iterations and evaluations: brentq, fminbound, MINPACK's hybrd and
+// hybrj, and SciPy's Nelder–Mead and BFGS with Moré and Thuente's line
+// search. A system's function writes its residuals into a slice, as
+// std/ode's right-hand side writes its derivative.
+
+/// Why there is no root or minimum.
+pub enum Error {
+    /// f(a) and f(b) have the same sign, so [a, b] brackets no root.
+    NoBracket(fa: f64, fb: f64)
+    /// The limit of iterations or evaluations was reached; x is the
+    /// last point, or the best.
+    NotConverged(evals: size, x: List[f64])
+    /// The method stopped making progress before the tolerance, after
+    /// this many evaluations: the line search found no step, or the
+    /// hybrid method's steps no longer reduce the residuals. x is the
+    /// last point.
+    NoProgress(evals: size, x: List[f64])
+    /// Newton's linear system was singular at this iteration.
+    Singular(iteration: size)
+    /// f was NaN or infinite at x.
+    NotFinite(x: List[f64])
+}
+
+/// The error as a sentence.
+pub fn (e: Error) message() -> string {
+    match e {
+        Error.NoBracket(fa, fb)  => return f"optimize: f(a) = {fa} and f(b) = {fb} have the same sign: the interval brackets no root"
+        Error.NotConverged(n, x) => return f"optimize: no convergence after {n} evaluations, at {point(x)}"
+        Error.NoProgress(n, x)   => return f"optimize: no more progress after {n} evaluations, at {point(x)}"
+        Error.Singular(i)        => return f"optimize: Newton's system is singular at iteration {i}"
+        Error.NotFinite(x)       => return f"optimize: f is not finite at {point(x)}"
+    }
+}
+
+fn point(x: []f64) -> string {
+    if x.len() == 1 { return f"{x[0]}" }
+    let mut s = "["
+    for i in 0..x.len() {
+        if i > 0 { s = s + ", " }
+        s = s + f"{x[i]}"
+    }
+    return s + "]"
+}
+
+fn one(x: f64) -> List[f64] {
+    let mut l = List[f64]()
+    l.push(x)
+    return l
+}
+
+/// A root or a minimum of a function of one variable.
+pub struct Scalar {
+    /// The point.
+    pub x: f64
+    /// f at it.
+    pub f: f64
+    /// The iterations taken.
+    pub iterations: size
+    /// The evaluations of f.
+    pub f_evals: size
+}

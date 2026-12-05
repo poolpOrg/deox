@@ -108,7 +108,7 @@ func Build(o Options) error {
 		if err := os.WriteFile(filepath.Join(tmp, "prog.ll"), []byte(o.LL), 0o644); err != nil {
 			return err
 		}
-		args := []string{"--target=" + t.Triple(), level, "-Wno-override-module"}
+		args := append([]string{"--target=" + t.Triple(), level, "-Wno-override-module"}, t.ArchFlags()...)
 		if o.Debug {
 			args = append(args, "-g")
 		}
