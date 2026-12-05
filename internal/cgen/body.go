@@ -4310,16 +4310,6 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 			}
 			return fmt.Sprintf("%s.tag == %d", path, vi.Variant.Index)
 		}
-		if id := g.info.PatConsts[p]; id != nil {
-			val := g.genExpr(id, false)
-			if b, ok := types.Underlying(t).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
-				return fmt.Sprintf("dx_str_eq(%s, %s)", path, val)
-			}
-			if k := wideKind(t); k != "" {
-				return fmt.Sprintf("dx_%s_cmp(%s, %s) == 0", k, path, val)
-			}
-			return fmt.Sprintf("%s == %s", path, val)
-		}
 		return "1"
 	case *ast.LitPat:
 		if k := wideKind(t); k != "" {
@@ -4380,6 +4370,16 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 		}
 		return "(" + strings.Join(conds, " && ") + ")"
 	case *ast.VariantPat:
+		if use := g.info.PatConsts[p]; use != nil {
+			val := g.genExpr(use, false)
+			if b, ok := types.Underlying(t).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
+				return fmt.Sprintf("dx_str_eq(%s, %s)", path, val)
+			}
+			if k := wideKind(t); k != "" {
+				return fmt.Sprintf("dx_%s_cmp(%s, %s) == 0", k, path, val)
+			}
+			return fmt.Sprintf("%s == %s", path, val)
+		}
 		vi := g.info.Patterns[p]
 		if vi == nil {
 			return "0"
