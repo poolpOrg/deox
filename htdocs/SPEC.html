@@ -527,10 +527,12 @@ written: the boxed error of §7.1, or a package's own <code>Error</code>. A
 function that succeeds with nothing or fails returns <code>()!</code>; a bare
 <code>-&gt; !</code> is refused, since <code>never</code> is the type of a function that does
 not return. <code>Result[T, E]</code> with an
-error type of its own is written in full. The suffixes bind tighter
-than anything else in a type: <code>List[int]?</code> is an optional list,
-<code>List[int?]</code> a list of optional ints, and <code>T?!</code> a <code>Result</code> of an
-<code>Option</code>.</li>
+error type of its own is written in full. A suffix applies to the
+whole type to its left, prefixes included: <code>List[int]?</code> is an
+optional list and <code>List[int?]</code> a list of optional ints, <code>chan T?</code> an
+optional channel and <code>chan Option[T]</code> a channel of optional values;
+a function type's result takes it, <code>fn() -&gt; int?</code>; and <code>T?!</code> is a
+<code>Result</code> of an <code>Option</code>.</li>
 <li><strong>Interfaces are structural</strong>, as in Go: a type satisfies an interface by
 having the methods. A type may also declare that it implements an interface
 explicitly, so the compiler checks the intent and reports the mismatch at

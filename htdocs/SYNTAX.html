@@ -266,9 +266,12 @@ chan T
 fn(int) -&gt; bool  // function type; fn(own Conn) where a resource parameter is kept
 
 *T  *mut T       // raw pointers, unsafe regions only</pre>
-<p>The suffixes bind tighter than anything else in a type: <code>List[int]?</code> is
-an optional list, <code>List[int?]</code> a list of optional ints, <code>T?!</code> a
-<code>Result</code> of an <code>Option</code>, and <code>shared Node?</code> an optional handle.</p>
+<p>A suffix applies to the whole type to its left, prefixes included:
+<code>List[int]?</code> is an optional list and <code>List[int?]</code> a list of optional
+ints, <code>chan T?</code> an optional channel and <code>chan Option[T]</code> a channel of
+optional values, <code>[]int?</code> an optional slice, and <code>shared Node?</code> an
+optional handle. A function type's result takes the suffix,
+<code>fn() -&gt; int?</code>, and <code>T?!</code> is a <code>Result</code> of an <code>Option</code>.</p>
 <p>Collection literals put the element types in brackets before the
 elements (SPEC §4.2):</p>
 <pre class="code">[int][1, 2, 3]            // List[int]

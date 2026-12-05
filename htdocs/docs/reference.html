@@ -878,7 +878,7 @@ reference/code/mistakes/forc.dx:3:1: expected declaration, found }
     let m = Map[string, int]()
     print(f"{m.get("a").unwrap()}")
 }</pre>
-<pre class="code">reference/code/mistakes/unwrap.dx:3:24: Option[int] has no method unwrap
+<pre class="code">reference/code/mistakes/unwrap.dx:3:24: int? has no method unwrap
 1 error(s)</pre>
 <p>There is no <code>nil</code> but for raw pointers: <code>None</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
@@ -886,7 +886,7 @@ reference/code/mistakes/forc.dx:3:1: expected declaration, found }
     print(f"{p or 0}")
 }</pre>
 <pre class="code">reference/code/mistakes/nilopt.dx:2:26: nil exists only for raw pointers inside unsafe; use Option for an absent value
-reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as Option[int] in let
+reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? in let
 2 error(s)</pre>
 <p>An index is a <code>size</code>: <code>xs[i as size]</code>, or declare <code>i: size</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
@@ -949,7 +949,7 @@ reference/code/mistakes/orprec.dx:3:24: cannot use a value of type bool as int i
 fn main() {
     if half(4).is_err() { print("odd") }
 }</pre>
-<pre class="code">reference/code/mistakes/isresult.dx:4:15: Result[int, Error] has no method is_err
+<pre class="code">reference/code/mistakes/isresult.dx:4:15: int! has no method is_err
 1 error(s)</pre>
 <p>A generic type's function is <code>fn Stack[T].new()</code>, called <code>Stack[int].new()</code>.</p>
 <pre class="code" data-lang="dx">struct Stack[T] { items: List[T] }
