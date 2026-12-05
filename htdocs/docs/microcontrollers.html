@@ -297,8 +297,8 @@ targets and docs/targets.md will say. The C6 and H2 are
 <code>rv32imac</code>, as <code>none/riscv32</code> is. The C3 is <code>rv32imc</code>, without
 the A extension.</li>
 <li><strong>A linker script per chip,</strong> for its memory map, and a board
-host, behind <code>deox build -image</code>. A test holds the linked ELF's
-sections to the chip's regions.</li>
+host, behind <code>deox build -buildmode=firmware</code>, which writes the
+linked ELF. A test holds the ELF's sections to the chip's regions.</li>
 <li><strong>The ESP-IDF app image</strong> that the second-stage bootloader loads,
 written by internal/espimage and held byte for byte to esptool's
 <code>elf2image</code> on the same ELF. esptool runs from a pinned version in
@@ -351,12 +351,72 @@ the C3's object holds no AMO, LR or SC and runs on a CPU without A,
 and the C6's and H2's run on one with it. <code>TestFreestanding</code>'s C3
 case builds for <code>none-esp32c3/riscv32</code>, prog.dx and pte.dx included,
 in CI.</p>
+<p>Part 3 is built for the ESP32-C3. internal/board holds each chip's
+memory map, its UART, and the document they come from. From them it
+writes a linker script (files/esp.ld under the chip's <code>MEMORY</code>) and a
+board host (files/esp_host.c under the chip's UART figures). <code>deox
+build -buildmode=firmware -target none-esp32c3/riscv32</code> builds the
+program's object with a section per function and datum, compiles the
+host, and links the two with ld.lld under the script into an ELF,
+with the bare-metal gcc's libgcc when it is installed.</p>
+<p>The C3's figures, from the ESP32-C3 Technical Reference Manual,
+version 1.4:</p>
+<table>
+<thead>
+<tr><th>What</th><th>Where</th><th>The manual</th></tr>
+</thead>
+<tbody>
+<tr><td>Internal SRAM 1, 384 KB</td><td><code>0x3FC8_0000</code>–<code>0x3FCD_FFFF</code> on the data bus, <code>0x4038_0000</code>–<code>0x403D_FFFF</code> on the instruction bus, the same memory in the same order</td><td>Table 3.3-1, section 3.3.2</td></tr>
+<tr><td>Flash through the cache, 8 MB a bus, 64 KB blocks</td><td><code>0x4200_0000</code>–<code>0x427F_FFFF</code> (instructions), <code>0x3C00_0000</code>–<code>0x3C7F_FFFF</code> (data, read-only)</td><td>Table 3.3-2, section 3.3.3.1</td></tr>
+<tr><td>UART Controller 0</td><td><code>0x6000_0000</code></td><td>Table 3.3-3</td></tr>
+<tr><td><code>UART_FIFO_REG</code>, <code>UART_STATUS_REG</code></td><td>offsets <code>0x0000</code>, <code>0x001C</code></td><td>section 26.6</td></tr>
+<tr><td><code>UART_TXFIFO_CNT</code></td><td>bits 25:16 of <code>UART_STATUS_REG</code></td><td>Register 26.19</td></tr>
+<tr><td>Writing the TX FIFO</td><td>through APB, at <code>UART_FIFO_REG</code></td><td>Register 26.20</td></tr>
+<tr><td>The TX FIFO</td><td>128 bytes by default</td><td><code>UART_TX_SIZE</code>, Register 26.2</td></tr>
+</tbody>
+</table>
+<p>The script puts the entry (<code>.iram.text</code>) in the first 64 KB of
+SRAM 1 through the instruction bus. Code goes to flash on the
+instruction bus and read-only data to flash on the data bus. Data,
+bss, the heap and a 32 KB stack go to the 256 KB of SRAM 1 after
+those 64 KB, through the data bus, so the two never use the same
+SRAM. The last 64 KB of SRAM 1 are left to the second-stage
+bootloader, which runs from SRAM while it loads the app (Open
+questions). The host's entry sets the stack, zeroes bss, gives the
+runtime the stack's limit and calls <code>dx_start</code>. <code>dx_host_write</code>
+waits for room in the TX FIFO and writes to it. Allocation is a
+bump over the heap, and a panic prints and waits for an interrupt.</p>
+<p>Tested by <code>TestESP32Link</code>, which builds atomics.dx as the C3's
+firmware under both backends and holds the ELF to the manual's
+regions, written into the test and not read from internal/board.
+Every allocated section must lie in the region where it may be:
+code on the instruction bus, read-only data in flash on the data
+bus, and the rest in SRAM. The entry must be in SRAM on the
+instruction bus, the stack's top in SRAM on the data bus, and the
+SRAM that iram uses apart from the SRAM that dram uses: moving dram
+onto iram's SRAM fails the test. <code>-buildmode=firmware</code> for
+<code>none/riscv32</code>, which names no chip, is refused. Nothing here runs
+the firmware: upstream qemu has no ESP32 machine, so that waits for
+a board (step 5).</p>
+<p>The C6 and H2 have chip targets (part 2) but no board yet: their
+memory maps and UARTs wait for their technical reference manuals to
+be read, so <code>-buildmode=firmware</code> refuses them until then.</p>
 </li>
 <li><strong>A real board.</strong> One cheap board (an RP2040, or an STM32 Nucleo),
 with the steps to flash it, run and written down by hand. CI keeps
 qemu.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>The second-stage bootloader's SRAM.</strong> The bootloader runs from
+SRAM while it loads the app's segments, so the app must not load
+into what it uses. The C3's script leaves the last 64 KB of SRAM 1
+to it, which the manual does not give: how much the bootloader needs
+is open until a board (step 5) shows it.</li>
+<li><strong>Watchdogs.</strong> Whether the bootloader leaves a watchdog running that
+the program must feed or turn off, which the manual's watchdog
+chapters would say, is open until a board shows a reset.</li>
+</ul>
 <ul>
 <li>
 <p><strong>A 128-bit integer through a bridge on 386 and arm.</strong> It is
