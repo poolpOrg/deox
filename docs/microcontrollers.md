@@ -239,8 +239,8 @@ them stays as it is. Only what is a pointer's width changes.
       `rv32imac`, as `none/riscv32` is. The C3 is `rv32imc`, without
       the A extension.
    3. **A linker script per chip,** for its memory map, and a board
-      host, behind `deox build -image`. A test holds the linked ELF's
-      sections to the chip's regions.
+      host, behind `deox build -buildmode=firmware`, which writes the
+      linked ELF. A test holds the ELF's sections to the chip's regions.
    4. **The ESP-IDF app image** that the second-stage bootloader loads,
       written by internal/espimage and held byte for byte to esptool's
       `elf2image` on the same ELF. esptool runs from a pinned version in
@@ -297,11 +297,71 @@ them stays as it is. Only what is a pointer's width changes.
    and the C6's and H2's run on one with it. `TestFreestanding`'s C3
    case builds for `none-esp32c3/riscv32`, prog.dx and pte.dx included,
    in CI.
+
+   Part 3 is built for the ESP32-C3. internal/board holds each chip's
+   memory map, its UART, and the document they come from. From them it
+   writes a linker script (files/esp.ld under the chip's `MEMORY`) and a
+   board host (files/esp_host.c under the chip's UART figures). `deox
+   build -buildmode=firmware -target none-esp32c3/riscv32` builds the
+   program's object with a section per function and datum, compiles the
+   host, and links the two with ld.lld under the script into an ELF,
+   with the bare-metal gcc's libgcc when it is installed.
+
+   The C3's figures, from the ESP32-C3 Technical Reference Manual,
+   version 1.4:
+
+   | What | Where | The manual |
+   |---|---|---|
+   | Internal SRAM 1, 384 KB | `0x3FC8_0000`–`0x3FCD_FFFF` on the data bus, `0x4038_0000`–`0x403D_FFFF` on the instruction bus, the same memory in the same order | Table 3.3-1, section 3.3.2 |
+   | Flash through the cache, 8 MB a bus, 64 KB blocks | `0x4200_0000`–`0x427F_FFFF` (instructions), `0x3C00_0000`–`0x3C7F_FFFF` (data, read-only) | Table 3.3-2, section 3.3.3.1 |
+   | UART Controller 0 | `0x6000_0000` | Table 3.3-3 |
+   | `UART_FIFO_REG`, `UART_STATUS_REG` | offsets `0x0000`, `0x001C` | section 26.6 |
+   | `UART_TXFIFO_CNT` | bits 25:16 of `UART_STATUS_REG` | Register 26.19 |
+   | Writing the TX FIFO | through APB, at `UART_FIFO_REG` | Register 26.20 |
+   | The TX FIFO | 128 bytes by default | `UART_TX_SIZE`, Register 26.2 |
+
+   The script puts the entry (`.iram.text`) in the first 64 KB of
+   SRAM 1 through the instruction bus. Code goes to flash on the
+   instruction bus and read-only data to flash on the data bus. Data,
+   bss, the heap and a 32 KB stack go to the 256 KB of SRAM 1 after
+   those 64 KB, through the data bus, so the two never use the same
+   SRAM. The last 64 KB of SRAM 1 are left to the second-stage
+   bootloader, which runs from SRAM while it loads the app (Open
+   questions). The host's entry sets the stack, zeroes bss, gives the
+   runtime the stack's limit and calls `dx_start`. `dx_host_write`
+   waits for room in the TX FIFO and writes to it. Allocation is a
+   bump over the heap, and a panic prints and waits for an interrupt.
+
+   Tested by `TestESP32Link`, which builds atomics.dx as the C3's
+   firmware under both backends and holds the ELF to the manual's
+   regions, written into the test and not read from internal/board.
+   Every allocated section must lie in the region where it may be:
+   code on the instruction bus, read-only data in flash on the data
+   bus, and the rest in SRAM. The entry must be in SRAM on the
+   instruction bus, the stack's top in SRAM on the data bus, and the
+   SRAM that iram uses apart from the SRAM that dram uses: moving dram
+   onto iram's SRAM fails the test. `-buildmode=firmware` for
+   `none/riscv32`, which names no chip, is refused. Nothing here runs
+   the firmware: upstream qemu has no ESP32 machine, so that waits for
+   a board (step 5).
+
+   The C6 and H2 have chip targets (part 2) but no board yet: their
+   memory maps and UARTs wait for their technical reference manuals to
+   be read, so `-buildmode=firmware` refuses them until then.
 5. **A real board.** One cheap board (an RP2040, or an STM32 Nucleo),
    with the steps to flash it, run and written down by hand. CI keeps
    qemu.
 
 ## Open questions
+
+- **The second-stage bootloader's SRAM.** The bootloader runs from
+  SRAM while it loads the app's segments, so the app must not load
+  into what it uses. The C3's script leaves the last 64 KB of SRAM 1
+  to it, which the manual does not give: how much the bootloader needs
+  is open until a board (step 5) shows it.
+- **Watchdogs.** Whether the bootloader leaves a watchdog running that
+  the program must feed or turn off, which the manual's watchdog
+  chapters would say, is open until a board shows a reset.
 
 - **A 128-bit integer through a bridge on 386 and arm.** It is
   refused there, but for printing and for the 16-bit floats (step 2).
