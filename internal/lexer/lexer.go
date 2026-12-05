@@ -135,13 +135,14 @@ func (l *Lexer) tryCmdString(pos token.Pos) (token.Token, bool) {
 }
 
 // needsNewline reports whether a line break after the last token is a
-// statement terminator.
+// statement terminator. A `!` ends a type, `T!`, where a line may end:
+// as an operator it is a prefix one, which a line does not end on.
 func (l *Lexer) needsNewline() bool {
 	switch l.last {
 	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING,
 		token.FSTRING, token.CMDSTRING, token.RUNE, token.RETURN, token.BREAK, token.CONTINUE,
 		token.NIL, token.TRUE, token.FALSE, token.RPAREN, token.RBRACK,
-		token.RBRACE, token.QUESTION:
+		token.RBRACE, token.QUESTION, token.NOT:
 		return true
 	}
 	return false
