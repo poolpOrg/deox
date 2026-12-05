@@ -963,14 +963,6 @@ fn main() {
 <pre class="code">reference/code/mistakes/genericnew.dx:3:4: Stack has 1 type parameter(s): name each of them, as in fn Stack[T].new(...)
 reference/code/mistakes/genericnew.dx:6:18: Stack has no function new; one is declared as fn Stack.new(...) in the package of Stack
 2 error(s)</pre>
-<p>An array literal is not a <code>List</code>: <code>List[int]()</code>, then <code>push</code>.</p>
-<pre class="code" data-lang="dx">fn main() {
-    let mut xs: List[int] = [1, 2, 3]
-    xs.push(4)
-    print(f"{xs.len()}")
-}</pre>
-<pre class="code">reference/code/mistakes/arraylist.dx:2:29: cannot use a value of type [3]int as List[int] in let
-1 error(s)</pre>
 <p>A map keeps its key: <code>m[w.copy()] = ...</code> with a borrowed <code>w</code>.</p>
 <pre class="code" data-lang="dx">fn count(words: []string) -&gt; Map[string, int] {
     let mut m = Map[string, int]()
