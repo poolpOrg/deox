@@ -777,7 +777,7 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		}
 		en := g.subst(vi.Enum).(*types.Named)
 		if pt, ok := g.optNiche(en); ok {
-			if vi.Variant.Index == 0 && len(p.Args) == 1 {
+			if vi.Variant.Name == "Some" && len(p.Args) == 1 {
 				g.bindPattern(p.Args[0], pt, path, owned)
 			}
 			return
@@ -832,10 +832,6 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			// first.
 			r := g.tmp("r")
 			g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, g.genExpr(s.RHS, false))
-			if g.info.SizeOffsets[s] {
-				g.w("%s = %s(%s, %s);", target, sizeOffsetFn(s.Op), target, r)
-				return
-			}
 			g.w("%s = %s;", target, g.arith(opOf(s.Op), cv.typ, target, r))
 			return
 		}
@@ -886,10 +882,6 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		rhs := g.genExpr(s.RHS, false)
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, rhs)
 		g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
-		if g.info.SizeOffsets[s] {
-			g.w("*%s = %s(*%s, %s);", p, sizeOffsetFn(s.Op), p, r)
-			return
-		}
 		g.w("*%s = %s;", p, g.arith(opOf(s.Op), t, "(*"+p+")", r))
 		return
 	}
@@ -2914,7 +2906,7 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 		if _, ok := g.optNiche(optT); ok {
 			g.w("if (!dx_chan_recv(%s, &%s)) %s = NULL;", ch, o, o)
 		} else {
-			g.w("if (dx_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = 0; else %s.tag = 1;", ch, o, o, o)
+			g.w("if (dx_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = DX_OPT_SOME; else %s.tag = DX_OPT_NONE;", ch, o, o, o)
 		}
 		_ = ct
 		return g.resultTemp(o, optT, consume)
@@ -3043,15 +3035,6 @@ func userCompares(t types.Type, op token.Kind) bool {
 	return n.Method("compare") != nil
 }
 
-// sizeOffsetFn is the runtime function of size + offset or size -
-// offset, an operator or its compound assignment.
-func sizeOffsetFn(op token.Kind) string {
-	if op == token.SUB || op == token.SUB_ASSIGN {
-		return "dx_sub_size_offset"
-	}
-	return "dx_add_size_offset"
-}
-
 // mixedCompare compares two integers of different types by their
 // values. Both widen to a type that holds each exactly: a 64-bit one
 // when neither is wider (docs/targets.md, step 5), else a 128-bit one.
@@ -3143,7 +3126,7 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		is := fmt.Sprintf("(%s.tag == %d)", v, tt.Variant.Variant.Index)
 		if isNicheOption(g, en) {
 			is = g.optIsNone(en, v)
-			if tt.Variant.Variant.Index == 0 {
+			if tt.Variant.Variant.Name == "Some" {
 				is = g.optIsSome(en, v)
 			}
 		}
@@ -3154,10 +3137,6 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	}
 	if g.info.MixedCompares[x] {
 		return g.mixedCompare(x)
-	}
-	if g.info.SizeOffsets[x] {
-		a := g.pin(g.genExpr(x.X, false), x.X, x.Y)
-		return fmt.Sprintf("%s(%s, %s)", sizeOffsetFn(x.Op), a, g.genExpr(x.Y, false))
 	}
 	a := g.pin(g.genExprHint(x.X, t, false), x.X, x.Y)
 	b := g.genExprHint(x.Y, t, false)
@@ -4421,7 +4400,7 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 	case *ast.BindPat:
 		if vi := g.info.Patterns[p]; vi != nil {
 			if en := g.subst(vi.Enum); isNicheOption(g, en) {
-				if vi.Variant.Index == 0 {
+				if vi.Variant.Name == "Some" {
 					return g.optIsSome(en, path)
 				}
 				return g.optIsNone(en, path)
@@ -4504,7 +4483,7 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 		}
 		en := g.subst(vi.Enum).(*types.Named)
 		if pt, ok := g.optNiche(en); ok {
-			if vi.Variant.Index != 0 {
+			if vi.Variant.Name != "Some" {
 				return g.optIsNone(en, path)
 			}
 			conds := []string{g.optIsSome(en, path)}

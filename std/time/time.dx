@@ -114,11 +114,11 @@ pub fn (d: Duration) format() -> string {
         let h = secs / 3600
         let m = (secs / 60) % 60
         let s = secs % 60
-        let mut sb = strbuf()
+        let mut sb = ""
         if h > 0 { sb.push(f"{h}h") }
         if m > 0 { sb.push(f"{m}m") }
         if s > 0 { sb.push(f"{s}s") }
-        return sb.into_string()
+        return sb
     }
     if n >= 1000000000 { return f"{n as f64 / 1000000000.0:.3g}s" }
     if n >= 1000000 { return f"{n as f64 / 1000000.0:.3g}ms" }
@@ -291,7 +291,7 @@ fn pad2(n: int) -> string {
 /// is not zero and the fraction of a second when there is one; what an
 /// f-string shows for a Date.
 pub fn (d: Date) format() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     if d.year < 0 { sb.push("-") }
     let y = if d.year < 0 { 0 - d.year } else { d.year }
     if y < 1000 { sb.push(if y < 10 { "000" } else if y < 100 { "00" } else { "0" }) }
@@ -310,17 +310,17 @@ pub fn (d: Date) format() -> string {
         sb.push(if d.offset < 0 { "-" } else { "+" })
         sb.push(f"{pad2(off / 3600)}:{pad2((off / 60) % 60)}")
     }
-    return sb.into_string()
+    return sb
 }
 
 /// The date only: 2026-11-18.
 pub fn (d: Date) format_date() -> string {
     let y = if d.year < 0 { 0 - d.year } else { d.year }
-    let mut sb = strbuf()
+    let mut sb = ""
     if d.year < 0 { sb.push("-") }
     if y < 1000 { sb.push(if y < 10 { "000" } else if y < 100 { "00" } else { "0" }) }
     sb.push(f"{y}-{pad2(d.month)}-{pad2(d.day)}")
-    return sb.into_string()
+    return sb
 }
 
 fn digits(s: string, at: size, n: size) -> Option[int] {

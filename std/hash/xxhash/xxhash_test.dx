@@ -2,12 +2,12 @@
 // answers below were computed over.
 fn noise(n: size) -> string {
     let mut state: u64 = 2026
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 // The sums of the first n bytes of noise, by the reference

@@ -254,7 +254,7 @@ fn (e: Error) as_io() -> io.Error {
 // when it parks, so this runs right after the call that failed, before
 // anything that can wait.
 fn drain_errors() -> string {
-    let mut out = strbuf()
+    let mut out = ""
     unsafe {
         let mut buf = [256]ffi.c_char{}
         loop {
@@ -265,7 +265,7 @@ fn drain_errors() -> string {
             out.push(ffi.from_cstring(&buf[0]))
         }
     }
-    return out.into_string()
+    return out
 }
 
 fn config_error(what: string) -> Error {
@@ -311,7 +311,7 @@ fn (b: own MemBio) drop() {
 
 // What the BIO holds, as a string.
 fn (b: MemBio) take() -> string {
-    let mut out = strbuf()
+    let mut out = ""
     unsafe {
         let mut buf = [256]u8{}
         loop {
@@ -320,7 +320,7 @@ fn (b: MemBio) take() -> string {
             out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), n as size))
         }
     }
-    return out.into_string()
+    return out
 }
 
 // An SSL and the two memory BIOs it owns: the library reads the
@@ -493,7 +493,7 @@ pub fn server_config(cert_file: string, key_file: string) -> Config {
 // The protocols in the form the wire and the library want: each name
 // behind its length.
 fn alpn_wire(names: List[string]) -> string! {
-    let mut sb = strbuf()
+    let mut sb = ""
     for name in names {
         if name.len() == 0 || name.len() > 255 { return Err(Config(detail: f"ALPN protocol of {name.len()} bytes")) }
         for i in 0..name.len() {
@@ -502,12 +502,12 @@ fn alpn_wire(names: List[string]) -> string! {
         sb.push_byte(name.len() as u8)
         sb.push(name)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 // The groups as the library takes them, joined by colons.
 fn groups_list(names: List[string]) -> string! {
-    let mut sb = strbuf()
+    let mut sb = ""
     for name in names {
         if name.len() == 0 { return Err(Config(detail: "an empty group name")) }
         for i in 0..name.len() {
@@ -516,7 +516,7 @@ fn groups_list(names: List[string]) -> string! {
         if sb.len() > 0 { sb.push_byte(':') }
         sb.push(name)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 // The library calls this in a server's handshake with the client's
@@ -1211,14 +1211,14 @@ fn time_text(t: *ASN1_TIME) -> string {
 
 fn ip_text(raw: string) -> string {
     if raw.len() == 4 { return f"{raw[0]}.{raw[1]}.{raw[2]}.{raw[3]}" }
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i + 1 < raw.len() {
         if i > 0 { sb.push(":") }
         sb.push(f"{raw[i] as int << 8 | raw[i + 1] as int:x}")
         i += 2
     }
-    return sb.into_string()
+    return sb
 }
 
 /// The certificate the peer presented, or None when it sent none: a

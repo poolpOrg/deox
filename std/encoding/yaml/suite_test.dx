@@ -88,9 +88,9 @@ fn json_stream(text: string) -> Result[List[json.Value], json.Error] {
 
 // Why v is not the value j describes, at path, or None when it is.
 fn differ(v: Value, j: json.Value, path: string) -> Option[string] {
-    let mut sb = strbuf()
+    let mut sb = ""
     write_flow(v, &sb)
-    let shown = sb.into_string()
+    let shown = sb
     match v {
         Null      => {
             if j.is_null() { return None }
@@ -195,12 +195,12 @@ fn differ_docs(docs: List[Value], want: List[json.Value]) -> Option[string] {
         }
     }
     assert(ok > 200 && errors > 80 && out > 50, f"{ok} in the subset, {errors} errors, {out} left out: the cases were not read")
-    let mut msg = strbuf()
+    let mut msg = ""
     for i in 0..failed.len() {
         if i < 60 {
             msg.push(failed.get(i) or "")
             msg.push("\n")
         }
     }
-    assert(failed.len() == 0, f"{failed.len()} of {ok + errors + out} cases fail ({ok} in the subset, {errors} errors, {out} left out):\n{msg.into_string()}")
+    assert(failed.len() == 0, f"{failed.len()} of {ok + errors + out} cases fail ({ok} in the subset, {errors} errors, {out} left out):\n{msg}")
 }

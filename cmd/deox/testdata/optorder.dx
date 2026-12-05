@@ -1,0 +1,27 @@
+// Options the runtime and the generators make, each way: a parse that
+// fails and one that works, a search that finds nothing, an environment
+// variable that is not set, a checked add that overflows, a list popped
+// empty and an index past the end, a channel read after it closed, and
+// ? passing a None on (cmd/deox/optorder_test.go, TestOptionOrder).
+import "os"
+import "strings"
+
+fn first_digit(s: string) -> Option[int] {
+    let i = strings.index(s, "1")?
+    return strings.parse_int(s[i..i + 1])
+}
+
+fn main() {
+    print(f"{strings.parse_int("x")} {strings.parse_int("42")} {strings.parse_int_base("ff", 16)}")
+    print(f"{strings.index("abc", "z")} {strings.index("abc", "c")}")
+    print(f"{os.env("DEOX_SURELY_NOT_SET")}")
+    let big: u8 = 250
+    print(f"{u8.checked_add(big, 10)} {u8.checked_add(big, 5)}")
+    let mut xs = List[int]()
+    print(f"{xs.pop()} {xs.get(3)}")
+    xs.push(7)
+    print(f"{xs.pop()} {xs.pop()}")
+    print(f"{first_digit("a1b")} {first_digit("abc")}")
+    let o: Option[int] = None
+    print(f"{o or 9} {Some(1) or 9}")
+}

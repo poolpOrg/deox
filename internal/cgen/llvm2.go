@@ -255,7 +255,7 @@ func (l *llGen) variantTagCond(vi *checker.VariantInfo, t types.Type, ptr string
 		h := l.tmp()
 		l.emit("%s = load ptr, ptr %s", h, ptr)
 		c := l.tmp()
-		if vi.Variant.Index == 0 {
+		if vi.Variant.Name == "Some" {
 			l.emit("%s = icmp ne ptr %s, null", c, h)
 		} else {
 			l.emit("%s = icmp eq ptr %s, null", c, h)
@@ -335,7 +335,7 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		}
 		en := l.g.subst(vi.Enum).(*types.Named)
 		if pt, ok := l.g.optNiche(en); ok {
-			if vi.Variant.Index == 0 && len(p.Args) == 1 {
+			if vi.Variant.Name == "Some" && len(p.Args) == 1 {
 				l.bindPattern(p.Args[0], pt, ptr, owned)
 			}
 			return
@@ -719,7 +719,7 @@ func (l *llGen) whileLet(s *ast.WhileStmt) {
 func (l *llGen) variantValue(vi *checker.VariantInfo, args []ast.Expr, pos token.Pos) llVal {
 	en := l.g.subst(vi.Enum).(*types.Named)
 	if pt, ok := l.g.optNiche(en); ok {
-		if vi.Variant.Index != 0 {
+		if vi.Variant.Name != "Some" {
 			return llVal{t: en, v: "null"}
 		}
 		v := l.expr(args[0], pt)
@@ -758,8 +758,13 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 	lo := l.layoutOf(xt)
 	tag := l.tmp()
 	l.emit("%s = load i32, ptr %s", tag, xv.v)
+	// What goes on: Some, as the prelude declares it, or Ok.
+	good := 0
+	if isOption {
+		good = l.g.optTag("Some")
+	}
 	bad := l.tmp()
-	l.emit("%s = icmp ne i32 %s, 0", bad, tag)
+	l.emit("%s = icmp ne i32 %s, %d", bad, tag, good)
 	fail, okb := l.label("tryfail"), l.label("tryok")
 	moved := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
 	if moved {
@@ -774,7 +779,12 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 	if _, rniche := l.g.optNiche(rt); rniche {
 		l.emit("store ptr null, ptr %s", rv)
 	} else {
-		l.emit("store i32 1, ptr %s", rv)
+		// None, as the prelude declares it, or Err.
+		bad := 1
+		if rt.Origin() == l.g.optionType {
+			bad = l.g.optTag("None")
+		}
+		l.emit("store i32 %d, ptr %s", bad, rv)
 		if !isOption {
 			rlo := l.layoutOf(rt)
 			errSlot := l.gep(rv, rlo.unionOff+rlo.variants["Err"][0].off)
@@ -1723,7 +1733,7 @@ func (l *llGen) recvExpr(x *ast.UnaryExpr) llVal {
 	isOk := l.tmp()
 	l.emit("%s = icmp ne i64 %s, 0", isOk, ok)
 	tag := l.tmp()
-	l.emit("%s = select i1 %s, i32 0, i32 1", tag, isOk)
+	l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, isOk, l.g.optTag("Some"), l.g.optTag("None"))
 	l.emit("store i32 %s, ptr %s", tag, p)
 	return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 }
@@ -1843,7 +1853,7 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 					olo := l.layoutOf(optT)
 					o := l.allocaFor(optT, "o")
 					tag := l.tmp()
-					l.emit("%s = select i1 %s, i32 0, i32 1", tag, isOk)
+					l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, isOk, l.g.optTag("Some"), l.g.optTag("None"))
 					l.emit("store i32 %s, ptr %s", tag, o)
 					l.memcpy(l.gep(o, olo.unionOff+olo.variants["Some"][0].off), slots[i], et)
 					l.bindPattern(cs.Bind, optT, o, true)
@@ -2048,7 +2058,7 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 			tag := l.tmp()
 			l.emit("%s = load i32, ptr %s", tag, o.v)
 			isSome = l.tmp()
-			l.emit("%s = icmp eq i32 %s, 0", isSome, tag)
+			l.emit("%s = icmp eq i32 %s, %d", isSome, tag, l.g.optTag("Some"))
 			payload = l.gep(o.v, olo.unionOff+olo.variants["Some"][0].off)
 		}
 		if o.tmp != nil {

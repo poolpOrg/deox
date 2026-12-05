@@ -36,13 +36,13 @@
 /// the tests that mark them.
 pub fn bytes(seed: u64, n: size) -> string {
     let mut x = seed * 2 + 1
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         x = u64.wrapping_mul(x, 6364136223846793005)
         x = u64.wrapping_add(x, 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 /// want with its first bytes xored with x and its last byte flipped,
@@ -53,12 +53,12 @@ pub fn bytes(seed: u64, n: size) -> string {
 /// most one byte shorter than want.
 pub fn forged(want: string, x: string) -> string {
     assert(want.len() > 0 && x.len() < want.len(), "forged: x must be shorter than want")
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..want.len() {
         let mut b = want[i]
         if i < x.len() { b = b ^ x[i] }
         if i == want.len() - 1 { b = b ^ 1 }
         sb.push_byte(b)
     }
-    return sb.into_string()
+    return sb
 }

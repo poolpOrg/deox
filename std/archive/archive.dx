@@ -142,7 +142,7 @@ pub fn check_name(name: string) -> Result[string, string] {
         if name[i] == 0 { return Err("a NUL byte in the name") }
         if name[i] == '\\' { return Err("a backslash in the name") }
     }
-    let mut out = strbuf()
+    let mut out = ""
     let mut at: size = 0
     while at <= name.len() {
         let mut end = at
@@ -155,5 +155,5 @@ pub fn check_name(name: string) -> Result[string, string] {
         }
         at = end + 1
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }

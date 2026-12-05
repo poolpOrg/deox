@@ -464,7 +464,7 @@ pub fn temp_dir() -> string {
 // A name made from pattern: its last * replaced by sixteen hex digits
 // of the system's randomness, which are appended when it has none.
 fn temp_name(pattern: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let star = strings.last_index(pattern, "*")
     match star {
         Some(i) => sb.push(pattern[..i])
@@ -476,7 +476,7 @@ fn temp_name(pattern: string) -> string {
         x >>= 4
     }
     if let Some(i) = star { sb.push(pattern[i + 1..]) }
-    return sb.into_string()
+    return sb
 }
 
 fn temp_parent(dir: string) -> string {
@@ -669,12 +669,12 @@ pub fn read_lines(path: string) -> Result[List[string], io.Error] {
 
 /// Writes lines to a file, each ending in a newline.
 pub fn write_lines(path: string, lines: List[string]) -> Result[(), io.Error] {
-    let mut sb = strbuf()
+    let mut sb = ""
     for l in lines {
         sb.push(l)
         sb.push("\n")
     }
-    return write_file(path, sb.into_string())
+    return write_file(path, sb)
 }
 
 /// The paths in a directory whose names match a pattern, sorted: the

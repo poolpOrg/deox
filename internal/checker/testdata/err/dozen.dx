@@ -21,7 +21,7 @@ fn unhashable_key() {
     let mut m = Map[Step, int]()                    // ERROR "Step cannot be hashed, so it cannot be a key of a Map"
 }
 
-fn bare_comparison[T](a: T, b: T) -> bool {
+pub fn bare_comparison[T](a: T, b: T) -> bool {
     return a == b                                   // ERROR "bound it: [T: equatable]"
 }
 

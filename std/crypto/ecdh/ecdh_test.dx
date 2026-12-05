@@ -94,11 +94,11 @@ fn scalar(h: string, n: size) -> string {
     let key = generate(P256)?
     let other = generate(P384)?
     let point = generate(P256)?.public_key()?
-    let mut off = strbuf()
+    let mut off = ""
     off.push(point[0..64])
     off.push_byte(point[64] ^ 1)
     for bad in [
-        off.into_string(),
+        off,
         "",
         point[0..64].copy(),
         point + "\x00",

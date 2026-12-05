@@ -146,7 +146,7 @@ pub struct File[R: io.ReaderAt] {
 
 /// The bytes of src from offset, exactly n of them.
 fn read_exactly[R: io.ReaderAt](src: R, offset: u64, n: size) -> Result[string, Error] {
-    let mut out = strbuf.with_capacity(n)
+    let mut out = string.with_capacity(n)
     while out.len() < n {
         let s = match src.read_at(n - out.len(), offset + out.len() as u64) {
             Ok(s)  => s
@@ -155,7 +155,7 @@ fn read_exactly[R: io.ReaderAt](src: R, offset: u64, n: size) -> Result[string, 
         if s.len() == 0 { return corrupt(offset as size + out.len(), "the file ends early") }
         out.push(s)
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 fn u32_at(s: string, at: size) -> u32 {

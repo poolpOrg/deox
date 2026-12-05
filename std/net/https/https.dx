@@ -467,14 +467,14 @@ pub fn (r: own Incoming) text() -> Result[string, Error] {
         if declared.len() > 19 || (declared.len() > 0 && parse_size(declared) > max) { return Err(Http(err: http.Error.BodyTooLarge(limit: max))) }
     }
     let mut b = r.into_body()
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let piece = b.next(65536)?
         if piece.len() == 0 { break }
         if sb.len() + piece.len() > max { return Err(Http(err: http.Error.BodyTooLarge(limit: max))) }
         sb.push(piece)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 // The digits of s as a number; size.max for what is not digits, which

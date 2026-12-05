@@ -88,7 +88,7 @@ pub fn (r: mut Rng) gaussian() -> f64 {
 
 /// n random bytes from the generator.
 pub fn (r: mut Rng) bytes(n: size) -> bytes {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut left = n
     while left > 0 {
         let mut word = r.next()
@@ -100,7 +100,7 @@ pub fn (r: mut Rng) bytes(n: size) -> bytes {
             k += 1
         }
     }
-    return strings.to_bytes(sb.into_string())
+    return strings.to_bytes(sb)
 }
 
 let hexdigits = "0123456789abcdef"
@@ -115,7 +115,7 @@ pub fn (r: mut Rng) uuid() -> string {
 // of the seventh, the variant in the top two bits of the ninth, and
 // the other 122 bits as they came.
 fn uuid_of(raw: bytes) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..raw.len() {
         let mut b = raw[i]
         if i == 6 { b = (b & 0x0F) | 0x40 }
@@ -124,5 +124,5 @@ fn uuid_of(raw: bytes) -> string {
         sb.push_byte(hexdigits[(b >> 4) as size])
         sb.push_byte(hexdigits[(b & 0x0F) as size])
     }
-    return sb.into_string()
+    return sb
 }

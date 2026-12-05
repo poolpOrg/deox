@@ -421,7 +421,7 @@ pub fn compile(pat: string) -> Result[Regex, Error] {
 // or asserts, Saves passed over. Empty when the first thing a match
 // does is not one fixed byte.
 fn literal_prefix(prog: Program) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut pc: size = 0
     while pc < prog.insts.len() {
         match prog.insts[pc] {
@@ -431,7 +431,7 @@ fn literal_prefix(prog: Program) -> string {
         }
         pc += 1
     }
-    return sb.into_string()
+    return sb
 }
 
 // first_bytes marks in first every byte a match can begin with,
@@ -848,7 +848,7 @@ pub fn (re: Regex) replace(text: string, with: string) -> string {
 
 /// text with every match replaced by what f makes of it.
 pub fn (re: Regex) replace_with(text: string, f: fn(Match) -> string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut last: size = 0
     for m in re.find_all(text) {
         sb.push(text[last..m.start])
@@ -856,7 +856,7 @@ pub fn (re: Regex) replace_with(text: string, f: fn(Match) -> string) -> string 
         last = m.end
     }
     sb.push(text[last..])
-    return sb.into_string()
+    return sb
 }
 
 /// The pieces of text between its matches.

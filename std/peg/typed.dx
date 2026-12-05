@@ -163,12 +163,12 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
     }
     let mut names = List[string]()
     for v in variants[T] { names.push(v.name.copy()) }
-    let mut alts = strbuf()
+    let mut alts = ""
     for i in 0..names.len() {
         if i > 0 { alts.push(" / ") }
         alts.push(f"{names.get(i) or ""}:...")
     }
-    return Err(Mismatch(path: "", msg: f"is {what(t, n)}, with no child labelled {one_of(names)}; label each alternative of its rule with a variant's name, {alts.into_string()}"))
+    return Err(Mismatch(path: "", msg: f"is {what(t, n)}, with no child labelled {one_of(names)}; label each alternative of its rule with a variant's name, {alts}"))
 }
 
 /// For a node that %prec made for an operator, the left operand, the

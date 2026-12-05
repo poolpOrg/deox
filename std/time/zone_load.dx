@@ -11,7 +11,7 @@ fn read_bounded(path: string) -> Result[string, ZoneError] {
         Err(e) => return Err(Io(path.copy(), e))
     }
     onexit f.close()
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let chunk = match f.read(65536) {
             Ok(c)  => c
@@ -21,7 +21,7 @@ fn read_bounded(path: string) -> Result[string, ZoneError] {
         sb.push(chunk)
         if sb.len() > max_tzif { return Err(Malformed(f"{path} is larger than {max_tzif} bytes")) }
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 /// The zone the IANA database calls name, such as `Europe/Paris`,

@@ -1,0 +1,518 @@
+package checker
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
+)
+
+// Inferred bounds (SPEC §3.1, docs: #608 step 14). A function or a
+// method that is not pub writes its type parameters bare, and the
+// compiler infers each marker bound from what the body does with the
+// parameter. The body is checked as any other; where a check fails
+// because a parameter being inferred lacks a marker (a copy asks
+// copyable, == equatable, a Set's element hashable and equatable, +
+// ring, a task's capture shareable...), the error carries that need.
+// The needs are learned as bounds, and the body is checked again with
+// them, until it asks for nothing new: what is left are its own
+// errors. A call is then checked against the bounds learned, as
+// against bounds written, the message naming the line of the body that
+// asks for each.
+//
+// Only the markers are inferred: a method called on a T still asks
+// for an interface bound, written. A pub declaration states its
+// bounds, and a private type writes them too.
+
+// need is a marker a type parameter being inferred lacks, for the
+// check an error reports; via is the bound of a callee that asked for
+// it, when the error is a call's.
+type need struct {
+	tp     *types.TypeParam
+	marker string
+	via    *types.TypeParam
+}
+
+// needs is an error's list of needs; a pointer, so Error stays
+// comparable.
+type needs []need
+
+// boundOrigin is where a body asks for a marker it was inferred to
+// need: the error the bare parameter met there, and the callee's
+// parameter that asked for it, if the body passed it on.
+type boundOrigin struct {
+	file string
+	pos  token.Pos
+	via  *types.TypeParam
+}
+
+// ownedParam is a type parameter whose bounds are inferred, and the
+// declaration that does.
+type ownedParam struct {
+	fd *funcDecl
+	p  *pkg
+	// recv is set for a parameter of a method's receiver type: what is
+	// learned narrows the method, as a where would, not the type.
+	recv bool
+}
+
+// inferState is the checker's state for inferred bounds.
+type inferState struct {
+	// owners are the type parameters of the package's non-pub generic
+	// functions and methods, by parameter, for the functions' own; a
+	// receiver type's parameters are the method's to infer only while
+	// it is checked (active).
+	owners map[*types.TypeParam]ownedParam
+	// active are the parameters being inferred now: those of the
+	// bodies being checked, innermost last.
+	active map[*types.TypeParam]ownedParam
+	// origins says where each learned bound was asked for.
+	origins map[*types.TypeParam]map[string]*boundOrigin
+	// checkedLog lists the bodies checked, in order: a body checked
+	// again with what it was found to need undoes the bodies its first
+	// check reached.
+	checkedLog []*funcDecl
+	// recursive are the calls of a body that was being checked when
+	// the call was reached, whose bounds were not all known then; they
+	// are checked once every body is.
+	recursive []recursiveCall
+}
+
+type recursiveCall struct {
+	tp   *types.TypeParam
+	arg  types.Type
+	pos  token.Pos
+	file string
+}
+
+func (c *Checker) inferInit() {
+	if c.infer.owners == nil {
+		c.infer.owners = map[*types.TypeParam]ownedParam{}
+		c.infer.active = map[*types.TypeParam]ownedParam{}
+		c.infer.origins = map[*types.TypeParam]map[string]*boundOrigin{}
+	}
+}
+
+// collectInferred records the type parameters of p's non-pub generic
+// functions, whose bounds are inferred.
+func (c *Checker) collectInferred(p *pkg) {
+	c.inferInit()
+	for _, fd := range p.funcs {
+		if fd.decl.Pub || fd.obj.Sig == nil {
+			continue
+		}
+		for _, tp := range c.ownParams(fd) {
+			c.infer.owners[tp] = ownedParam{fd: fd, p: p}
+		}
+	}
+}
+
+// ownParams are fd's own type parameters that can be inferred: not a
+// receiver type's, not a constant's, not a unit's.
+func (c *Checker) ownParams(fd *funcDecl) []*types.TypeParam {
+	var out []*types.TypeParam
+	for _, tp := range fd.obj.Sig.TypeParams {
+		if tp.Unit != nil || tp.IsConst() || c.ofReceiverType(fd.obj, tp) {
+			continue
+		}
+		out = append(out, tp)
+	}
+	return out
+}
+
+func (c *Checker) ofReceiverType(fn *types.Func, tp *types.TypeParam) bool {
+	if fn.Recv == nil {
+		return false
+	}
+	for _, r := range fn.Recv.Origin().TypeParams {
+		if r == tp {
+			return true
+		}
+	}
+	return false
+}
+
+// inferredParams are the parameters whose bounds fd's body infers: its
+// own, and, for a non-pub method, its receiver type's.
+func (c *Checker) inferredParams(p *pkg, fd *funcDecl) map[*types.TypeParam]ownedParam {
+	if fd.decl.Pub || fd.obj.Sig == nil || c.infer.owners == nil {
+		return nil
+	}
+	out := map[*types.TypeParam]ownedParam{}
+	for _, tp := range c.ownParams(fd) {
+		out[tp] = ownedParam{fd: fd, p: p}
+	}
+	fn := fd.obj
+	if fn.Recv != nil && fn.Sig.Recv != nil && !conditionalExempt[fn.Name()] {
+		for _, tp := range fn.Recv.Origin().TypeParams {
+			if tp.Unit == nil && !tp.IsConst() {
+				out[tp] = ownedParam{fd: fd, p: p, recv: true}
+			}
+		}
+	}
+	return out
+}
+
+// checkBody checks fd's body, learning the bounds of the parameters it
+// infers until it asks for nothing new.
+func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
+	c.inferInit()
+	c.infer.checkedLog = append(c.infer.checkedLog, fd)
+	params := c.inferredParams(p, fd)
+	if len(params) == 0 {
+		c.checkBodyOnce(p, fd)
+		return
+	}
+	saved := c.infer.active
+	c.infer.active = map[*types.TypeParam]ownedParam{}
+	for k, v := range saved {
+		c.infer.active[k] = v
+	}
+	for k, v := range params {
+		c.infer.active[k] = v
+	}
+	defer func() { c.infer.active = saved }()
+	for {
+		m := c.markState()
+		c.checkBodyOnce(p, fd)
+		if !c.learn(fd, params, m.errors) {
+			return
+		}
+		c.rollback(m, fd)
+	}
+}
+
+// stateMark is how far the checker's lists reached before a body's
+// check, to undo it.
+type stateMark struct {
+	errors, warnings, literals, fnPtrConvs, fieldArgs, pending, checked, recursive int
+}
+
+func (c *Checker) markState() stateMark {
+	return stateMark{
+		errors:     len(c.errors),
+		warnings:   len(c.info.Warnings),
+		literals:   len(c.literals),
+		fnPtrConvs: len(c.fnPtrConvs),
+		fieldArgs:  len(c.fieldArgs),
+		pending:    len(c.pendingBounds),
+		checked:    len(c.infer.checkedLog),
+		recursive:  len(c.infer.recursive),
+	}
+}
+
+// rollback undoes a check of fd's body: what it recorded, and the
+// bodies it checked on the way, which are checked again when reached,
+// with what they learned kept.
+func (c *Checker) rollback(m stateMark, fd *funcDecl) {
+	c.errors = c.errors[:m.errors]
+	c.info.Warnings = c.info.Warnings[:m.warnings]
+	c.literals = c.literals[:m.literals]
+	c.fnPtrConvs = c.fnPtrConvs[:m.fnPtrConvs]
+	c.fieldArgs = c.fieldArgs[:m.fieldArgs]
+	c.pendingBounds = c.pendingBounds[:m.pending]
+	c.infer.recursive = c.infer.recursive[:m.recursive]
+	for _, other := range c.infer.checkedLog[m.checked:] {
+		if other != fd {
+			other.checked = false
+		}
+	}
+	c.infer.checkedLog = c.infer.checkedLog[:m.checked]
+	c.infer.checkedLog = append(c.infer.checkedLog, fd)
+}
+
+// learn adds to the parameters of params the markers the errors from
+// index from on ask of them, and reports whether any is new.
+func (c *Checker) learn(fd *funcDecl, params map[*types.TypeParam]ownedParam, from int) bool {
+	learned := false
+	for _, e := range c.errors[from:] {
+		if e.needs == nil {
+			continue
+		}
+		for _, n := range *e.needs {
+			op, ok := params[n.tp]
+			if !ok || c.hasLearned(fd, op, n.tp, n.marker) {
+				continue
+			}
+			bound := c.markerType(n.marker)
+			if op.recv {
+				fd.obj.RecvWhere = append(fd.obj.RecvWhere, types.RecvBound{Param: n.tp, Bounds: []types.Type{bound}})
+			} else {
+				n.tp.Bounds = append(n.tp.Bounds, bound)
+			}
+			if c.infer.origins[n.tp] == nil {
+				c.infer.origins[n.tp] = map[string]*boundOrigin{}
+			}
+			if op.recv {
+				// The receiver type's parameter is every method's: its
+				// origins are this method's, kept under its name.
+				c.recvOrigins(fd)[recvKey(n.tp, n.marker)] = &boundOrigin{file: e.File, pos: e.Pos, via: n.via}
+			} else {
+				c.infer.origins[n.tp][n.marker] = &boundOrigin{file: e.File, pos: e.Pos, via: n.via}
+			}
+			learned = true
+		}
+	}
+	return learned
+}
+
+func recvKey(tp *types.TypeParam, marker string) string { return tp.Name + ":" + marker }
+
+// recvOrigins are the origins of a method's bounds on its receiver
+// type's parameters.
+func (c *Checker) recvOrigins(fd *funcDecl) map[string]*boundOrigin {
+	if c.recvLearned == nil {
+		c.recvLearned = map[*types.Func]map[string]*boundOrigin{}
+	}
+	m := c.recvLearned[fd.obj]
+	if m == nil {
+		m = map[string]*boundOrigin{}
+		c.recvLearned[fd.obj] = m
+	}
+	return m
+}
+
+// hasLearned reports whether tp already has marker for fd's body: as a
+// bound, its own or a where's.
+func (c *Checker) hasLearned(fd *funcDecl, op ownedParam, tp *types.TypeParam, marker string) bool {
+	if hasMarkerBound(tp, marker) {
+		return true
+	}
+	if op.recv {
+		for _, rb := range fd.obj.RecvWhere {
+			if rb.Param != tp {
+				continue
+			}
+			for _, b := range rb.Bounds {
+				if n, ok := b.(*types.Named); ok {
+					if it, ok := n.Underlying().(*types.Interface); ok && types.MarkerImplies(it.Marker, marker) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// markerType is the marker interface of that name.
+func (c *Checker) markerType(marker string) types.Type {
+	return c.universe.LookupLocal(marker).(*types.TypeName).Type
+}
+
+// needf reports an error that a check of a value of type t failed for
+// lack of marker; when t holds parameters being inferred, the error
+// carries the need, which the body's check learns.
+func (c *Checker) needf(t types.Type, marker string, pos token.Pos, format string, args ...any) {
+	c.errorf(pos, format, args...)
+	c.attachNeeds(t, []string{marker}, nil)
+}
+
+// attachNeeds marks the last error as asking markers of every
+// parameter being inferred that t holds.
+func (c *Checker) attachNeeds(t types.Type, markers []string, via *types.TypeParam) {
+	if len(c.infer.active) == 0 || len(c.errors) == 0 {
+		return
+	}
+	var ns needs
+	for tp := range c.infer.active {
+		if !holdsParam(t, tp) {
+			continue
+		}
+		for _, m := range markers {
+			ns = append(ns, need{tp: tp, marker: m, via: via})
+		}
+	}
+	if len(ns) > 0 {
+		c.errors[len(c.errors)-1].needs = &ns
+	}
+}
+
+// holdsParam reports whether t holds the parameter tp.
+func holdsParam(t types.Type, tp *types.TypeParam) bool {
+	return mentionsParam(t, func(x *types.TypeParam) bool { return x == tp })
+}
+
+// ensureOwner checks the body of the declaration that infers tp's
+// bounds before a call is checked against them; false when that body
+// is being checked, a recursion, whose call is checked once every body
+// is.
+func (c *Checker) ensureOwner(tp *types.TypeParam, arg types.Type, pos token.Pos) bool {
+	op, ok := c.infer.owners[tp]
+	if !ok {
+		return true
+	}
+	if op.fd.checking {
+		if _, own := c.infer.active[tp]; own && types.Identical(arg, tp) {
+			return true // the parameter passed on to itself
+		}
+		c.infer.recursive = append(c.infer.recursive, recursiveCall{tp: tp, arg: arg, pos: pos, file: c.file})
+		return false
+	}
+	c.ensureBody(op.p, op.fd)
+	return true
+}
+
+// ensureMethod checks the body of a non-pub method before a call of it
+// is checked against the bounds it infers on its receiver's type.
+func (c *Checker) ensureMethod(f *types.Func) {
+	if c.infer.owners == nil {
+		return
+	}
+	fd, p := c.funcDeclOf(f)
+	if fd == nil || fd.decl.Pub || fd.checking {
+		return
+	}
+	c.ensureBody(p, fd)
+}
+
+// checkRecursive checks the calls made while their callee's body was
+// being checked, now that every body is, and learns again from what
+// they find, until nothing changes.
+func (c *Checker) checkRecursive() {
+	for round := 0; len(c.infer.recursive) > 0 && round < 16; round++ {
+		calls := c.infer.recursive
+		c.infer.recursive = nil
+		redo := map[*funcDecl]*pkg{}
+		for _, rc := range calls {
+			savedFile, savedActive := c.file, c.infer.active
+			c.file = rc.file
+			// A parameter of the caller is inferred still: a need of it
+			// is learned, and its body checked again.
+			c.infer.active = map[*types.TypeParam]ownedParam{}
+			for tp, op := range c.infer.owners {
+				if holdsParam(rc.arg, tp) {
+					c.infer.active[tp] = op
+				}
+			}
+			n := len(c.errors)
+			c.checkTypeArg(rc.tp, rc.arg, rc.pos)
+			kept := c.errors[:n]
+			for _, e := range c.errors[n:] {
+				learnedOne := false
+				if e.needs != nil {
+					for _, nd := range *e.needs {
+						op := c.infer.active[nd.tp]
+						if op.fd != nil && !c.hasLearned(op.fd, op, nd.tp, nd.marker) {
+							nd.tp.Bounds = append(nd.tp.Bounds, c.markerType(nd.marker))
+							if c.infer.origins[nd.tp] == nil {
+								c.infer.origins[nd.tp] = map[string]*boundOrigin{}
+							}
+							c.infer.origins[nd.tp][nd.marker] = &boundOrigin{file: e.File, pos: e.Pos, via: nd.via}
+							redo[op.fd] = op.p
+							learnedOne = true
+						}
+					}
+				}
+				if !learnedOne {
+					kept = append(kept, e)
+				}
+			}
+			c.errors = kept
+			c.file, c.infer.active = savedFile, savedActive
+		}
+		for fd, p := range redo {
+			// Its errors from the first check go; the check again
+			// brings back those it still has.
+			c.dropErrorsOf(fd)
+			fd.checked = false
+			c.ensureBody(p, fd)
+		}
+	}
+}
+
+// dropErrorsOf removes the errors reported in fd's body.
+func (c *Checker) dropErrorsOf(fd *funcDecl) {
+	lo, hi := fd.decl.At.Offset, fd.decl.Body.End.Offset
+	kept := c.errors[:0]
+	for _, e := range c.errors {
+		if e.File == fd.file && e.Pos.Offset >= lo && e.Pos.Offset <= hi {
+			continue
+		}
+		kept = append(kept, e)
+	}
+	c.errors = kept
+}
+
+// askedAt says where the declaration that infers tp's bounds asks for
+// marker: "" when the bound is written.
+func (c *Checker) askedAt(tp *types.TypeParam, marker string) string {
+	o := c.infer.origins[tp][marker]
+	op, ok := c.infer.owners[tp]
+	if o == nil || !ok {
+		return ""
+	}
+	return fmt.Sprintf("%s asks %s: %s at %s%s", op.fd.obj.Name(), tp.Name, marker, o.where(), c.through(o, marker))
+}
+
+// askedAtRecv is askedAt for a method's bound on its receiver type's
+// parameter.
+func (c *Checker) askedAtRecv(f *types.Func, tp *types.TypeParam, marker string) string {
+	o := c.recvLearned[f][recvKey(tp, marker)]
+	if o == nil {
+		return ""
+	}
+	return fmt.Sprintf("its body asks %s: %s at %s%s", tp.Name, marker, o.where(), c.through(o, marker))
+}
+
+// through names the callee a learned bound came from, and where that
+// callee asks for it.
+func (c *Checker) through(o *boundOrigin, marker string) string {
+	if o.via == nil {
+		return ""
+	}
+	op, ok := c.infer.owners[o.via]
+	if !ok {
+		return ""
+	}
+	if inner := c.infer.origins[o.via][marker]; inner != nil {
+		return fmt.Sprintf(", passing it to %s, which asks it at %s", op.fd.obj.Name(), inner.where())
+	}
+	return fmt.Sprintf(", passing it to %s", op.fd.obj.Name())
+}
+
+func (o *boundOrigin) where() string {
+	return fmt.Sprintf("%s:%d", filepath.Base(o.file), o.pos.Line)
+}
+
+// arithMarker is the bound an arithmetic operator asks of a parameter:
+// field for /, and ring for the others, which a number meets too.
+func arithMarker(op token.Kind) string {
+	if op == token.QUO {
+		return "field"
+	}
+	return "ring"
+}
+
+// learnFromSignatures learns the bounds the errors from index from on
+// ask of the parameters of non-pub generic functions, reported while
+// their signatures were checked, and drops those errors.
+func (c *Checker) learnFromSignatures(from int) {
+	kept := c.errors[:from]
+	for _, e := range c.errors[from:] {
+		if e.needs == nil {
+			kept = append(kept, e)
+			continue
+		}
+		all := true
+		for _, n := range *e.needs {
+			op, ok := c.infer.owners[n.tp]
+			if !ok {
+				all = false
+				continue
+			}
+			if !c.hasLearned(op.fd, op, n.tp, n.marker) {
+				n.tp.Bounds = append(n.tp.Bounds, c.markerType(n.marker))
+				if c.infer.origins[n.tp] == nil {
+					c.infer.origins[n.tp] = map[string]*boundOrigin{}
+				}
+				c.infer.origins[n.tp][n.marker] = &boundOrigin{file: e.File, pos: e.Pos, via: n.via}
+			}
+		}
+		if !all {
+			kept = append(kept, e)
+		}
+	}
+	c.errors = kept
+}

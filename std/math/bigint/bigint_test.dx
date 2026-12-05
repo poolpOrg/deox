@@ -344,7 +344,7 @@ fn draw(r: mut Xor) -> Int {
 
 // The text of every result for one case, as the script writes it.
 fn case_text(a: Int, b: Int, c: Int, k: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(f"{a.add(b).to_hex()} {a.sub(b).to_hex()} {a.mul(b).to_hex()} {a.compare(b)}")
     if b.is_zero() {
         sb.push(" div0")
@@ -388,7 +388,7 @@ fn case_text(a: Int, b: Int, c: Int, k: size) -> string {
     assert(a.add(b).sub(b) == a && a.add(b).hash() == b.add(a).hash(), "a + b - b is a")
     assert(a + b - b == a && s * a + t * b == g, "and with operators")
     assert(a.shl(k).shr(k) == a && a.bit_xor(b).bit_xor(b) == a && a.bit_and(b).bit_or(a.bit_xor(b)) == a.bit_or(b), "bit identities")
-    return sb.into_string()
+    return sb
 }
 
 fn mix(x: u64, s: string) -> u64 {
@@ -481,7 +481,7 @@ fn mix(x: u64, s: string) -> u64 {
     let alphabet = "0123456789abcdefABCDEFzZ+-_ .xX\x00\xff\n"
     let mut accepted: size = 0
     for round in 0..20000 {
-        let mut sb = strbuf()
+        let mut sb = ""
         let len = (r.next() % 80) as size
         if r.next() % 3 == 0 { sb.push_byte('-') }
         for _ in 0..len {
@@ -491,7 +491,7 @@ fn mix(x: u64, s: string) -> u64 {
                 sb.push_byte('0' as u8 + (r.next() % 10) as u8)
             }
         }
-        let s = sb.into_string()
+        let s = sb
         let base = (r.next() % 40) as int
         match parse_base(s, base) {
             Ok(v)  => {
@@ -503,9 +503,9 @@ fn mix(x: u64, s: string) -> u64 {
     }
     assert(accepted > 1000, "some of them are numbers")
     // A long text costs a multiplication, not its length squared.
-    let mut long = strbuf()
+    let mut long = ""
     for i in 0..200000 { long.push_byte('1' as u8 + (i % 9) as u8) }
-    let v = parse(long.into_string()) or panic("digits")
+    let v = parse(long) or panic("digits")
     assert(v.bit_len() == 664383, "200 000 digits")
 }
 
