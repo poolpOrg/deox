@@ -25,15 +25,19 @@ the server, and builds the playground.
 ## Updating
 
 - **The site** updates itself. `.github/workflows/site.yml` builds it
-  from main and commits it to the branch `site`; `deox-site.timer`
-  pulls that branch every five minutes into `/srv/deox/site`, and nginx
-  serves its `htdocs/`. To pull now: `systemctl start deox-site`.
-- **The playground** is rebuilt from main daily by
-  `deox-play-update.timer`, when main has moved. To rebuild now, after
-  a merge that changes the compiler or `cmd/deox-play`:
-  `/opt/deox/bin/update-playground` (`-f` builds even when main has not
-  moved). It compiles a hello world through the new service, and puts
-  the previous binaries back when that fails.
+  from main on every push and every quarter of an hour, and commits it
+  to the branch `site`; `deox-site.timer` pulls that branch every minute
+  into `/srv/deox/site`, and nginx serves its `htdocs/`. To pull now:
+  `systemctl start deox-site`.
+- **The playground** updates itself too. `deox-play-update.timer` looks
+  at main every minute, and rebuilds `deox` and `deox-play` when
+  something they are built from changed (anything but `docs/`,
+  `htdocs/`, `examples/`, `bench/`, `editors/`, `deploy/`, `scripts/`,
+  `.github/` and Markdown). The build runs at idle priority, beside the
+  service, and takes a few minutes on the server's one CPU. It compiles
+  a hello world through the new service, and puts the previous binaries
+  back when that fails; that commit is then left alone until main moves
+  again. To rebuild now: `/opt/deox/bin/update-playground -f`.
 - **The configuration** here: run `setup.sh` again (above).
 
 ## TLS

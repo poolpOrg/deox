@@ -1,12 +1,16 @@
-# Rebuilds the playground's compiler and service from main when main
-# has moved, and restarts the service (deploy/update-playground.sh, installed
-# as /opt/deox/bin/update-playground).
+# Rebuilds the playground's compiler and service from main when what
+# they are built from has changed, and restarts the service
+# (deploy/update-playground.sh, installed as /opt/deox/bin/update-playground).
 [Unit]
-Description=Rebuild the deox playground from main
+Description=Rebuild the deox playground when main changes
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
 ExecStart=/opt/deox/bin/update-playground
-Nice=10
+# The build shares the one CPU with the service it rebuilds: it takes
+# what the service leaves.
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
