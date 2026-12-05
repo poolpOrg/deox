@@ -679,8 +679,9 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CI_TEST_LOG: test-macos.log
-          # Valgrind does not run on macOS (TestCtValgrind).
-          ALLOW_SKIPS: '^TestCtValgrind: no valgrind'
+          # Valgrind does not run on macOS (TestCtValgrind), and no
+          # runner has Intel SDE (TestSha512UnderSDE).
+          ALLOW_SKIPS: '^TestCtValgrind: no valgrind|^TestSha512UnderSDE: DEOX_SDE names Intel SDE'
         run: scripts/ci-test.sh ./internal/testrun -timeout 20m
       - name: Kernels on MoltenVK
         # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which

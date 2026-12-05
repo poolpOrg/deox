@@ -24,10 +24,11 @@
 // password needs pbkdf2 or better. `sum(key + msg)` with the full
 // 64-byte digest is not a MAC either; hmac is.
 //
-// Where the processor has ARMv8.2's SHA512 instructions, the blocks
-// are compressed by them (docs/hwcrypto.md); otherwise, and on amd64
-// for now, this is portable scalar code with the 80 rounds written out and the
-// state held in locals; it uses no SIMD. Its control flow and memory
+// Where the processor has SHA-512's instructions, ARMv8.2's SHA512 or
+// Intel's, the blocks are compressed by them, and on amd64 without them
+// by a kernel on AVX2 and BMI2 (docs/hwcrypto.md); otherwise this is
+// portable scalar code with the 80 rounds written out and the state
+// held in locals; it uses no SIMD. Its control flow and memory
 // access depend on the length of the input and never on its bytes: the
 // function is additions, rotations and bitwise logic on 64-bit words,
 // with no table indexed by data and no branch on data. The state is

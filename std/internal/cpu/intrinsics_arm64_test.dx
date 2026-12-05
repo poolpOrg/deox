@@ -112,11 +112,6 @@ fn sha1_rounds(group: u8, abcd: Simd[u32, 4], e0: u32, wk: Simd[u32, 4]) -> Simd
     if sha1() { sha1_holds() }
 }
 
-fn big0_64(x: u64) -> u64 { return rotr64(x, 28) ^ rotr64(x, 34) ^ rotr64(x, 39) }
-fn big1_64(x: u64) -> u64 { return rotr64(x, 14) ^ rotr64(x, 18) ^ rotr64(x, 41) }
-fn small0_64(x: u64) -> u64 { return rotr64(x, 1) ^ rotr64(x, 8) ^ (x >> 7) }
-fn small1_64(x: u64) -> u64 { return rotr64(x, 19) ^ rotr64(x, 61) ^ (x >> 6) }
-
 @cpu("sha512") fn sha512_holds() {
     for i in 0 as u64..16 {
         let x = dwords(3 * i)

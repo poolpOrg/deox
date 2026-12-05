@@ -1,0 +1,268 @@
+// Interpolation in one dimension: linear, cubic splines with
+// not-a-knot, natural or clamped ends, and PCHIP, each a piecewise
+// polynomial with its value, derivatives, integral and roots, over f64
+// or over numbers with units (docs/numerics.md).
+//
+//   let s = interp.cubic(xs[..], ys[..])?
+//   print(f"{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}")
+//
+// The interpolants are SciPy's: CubicSpline, its tridiagonal system
+// solved by LAPACK's dgtsv as SciPy's solve_banded calls it, and
+// PchipInterpolator, each held as SciPy's PPoly holds it, the
+// coefficients of each piece in powers of x - x[i], and evaluated as
+// PPoly evaluates, so that the numbers are SciPy's bit for bit. Outside
+// the data the end pieces are extended, as PPoly's default.
+
+import "math"
+
+/// Why there is no interpolant.
+pub enum Error {
+    /// The xs and ys are of these lengths, not one.
+    Lengths(nx: size, ny: size)
+    /// Fewer points than the interpolant needs, 2.
+    TooFew(n: size)
+    /// xs[i] is not above xs[i - 1]: they are strictly increasing.
+    Unsorted(i: size)
+    /// xs[i] or ys[i] is NaN or infinite.
+    NotFinite(i: size)
+}
+
+/// The error as a sentence.
+pub fn (e: Error) message() -> string {
+    match e {
+        Error.Lengths(nx, ny) => return f"interp: {nx} xs and {ny} ys: one y for each x"
+        Error.TooFew(n)       => return f"interp: {n} points: an interpolant needs 2 at least"
+        Error.Unsorted(i)     => return f"interp: xs[{i}] is not above xs[{i - 1}]: the xs increase strictly"
+        Error.NotFinite(i)    => return f"interp: point {i} is not finite"
+    }
+}
+
+/// A piecewise polynomial of degree k on the breakpoints x[0] < ... <
+/// x[n - 1]: on [x[i], x[i + 1]], Σ c[i][m] (x - x[i])^(k - m), the
+/// highest power first, as SciPy's PPoly.
+pub struct Piecewise {
+    x: List[f64]
+    // Piece i's k + 1 coefficients at c[i (k + 1) ..].
+    c: List[f64]
+    k: size
+}
+
+/// The breakpoints.
+pub fn (p: Piecewise) breakpoints() -> borrow []f64 {
+    return p.x[..]
+}
+
+/// The degree of the pieces: 1 for linear, 3 for the cubics.
+pub fn (p: Piecewise) degree() -> size {
+    return p.k
+}
+
+/// The coefficients of piece i, the highest power first.
+pub fn (p: Piecewise) coefficients(i: size) -> borrow []f64 {
+    return p.c[(i * (p.k + 1))..((i + 1) * (p.k + 1))]
+}
+
+/// The value at x; beyond the breakpoints, the end piece's. NaN at NaN.
+pub fn (p: Piecewise) at(x: f64) -> f64 {
+    return p.eval(x, 0)
+}
+
+/// The first derivative at x.
+pub fn (p: Piecewise) deriv(x: f64) -> f64 {
+    return p.eval(x, 1)
+}
+
+/// The second derivative at x.
+pub fn (p: Piecewise) deriv2(x: f64) -> f64 {
+    return p.eval(x, 2)
+}
+
+/// The values at xs, into out, of the same length.
+pub fn (p: Piecewise) at_all(xs: []f64, out: mut []f64) {
+    if xs.len() != out.len() {
+        panic(f"interp: at_all of {xs.len()} xs into {out.len()} values")
+    }
+    for i in 0..xs.len() { out[i] = p.eval(xs[i], 0) }
+}
+
+// SciPy's find_interval: i with x[i] <= v < x[i + 1], the last piece at
+// x[n - 1], and beyond the ends the end pieces; none for NaN.
+fn (p: Piecewise) interval(v: f64) -> Option[size] {
+    let n = p.x.len()
+    let a = p.x[0]
+    let b = p.x[n - 1]
+    if !(a <= v && v <= b) {
+        if v < a { return Some(0) }
+        if v > b { return Some(n - 2) }
+        return None
+    }
+    if v == b { return Some(n - 2) }
+    let mut low: size = 0
+    let mut high: size = n - 2
+    while low < high {
+        let mid = (low + high) / 2
+        if v < p.x[mid] {
+            high = mid
+        } else if v >= p.x[mid + 1] {
+            low = mid + 1
+        } else {
+            low = mid
+            break
+        }
+    }
+    return Some(low)
+}
+
+fn (p: Piecewise) eval(v: f64, dx: size) -> f64 {
+    match p.interval(v) {
+        None    => return math.nan()
+        Some(i) => return p.poly(i, v - p.x[i], dx as int)
+    }
+}
+
+// SciPy's evaluate_poly1: piece i's derivative of order dx at s, or
+// for dx -1 its antiderivative from 0, as the sum of the terms in
+// ascending powers, the power of s built by multiplying.
+fn (p: Piecewise) poly(i: size, s: f64, dx: int) -> f64 {
+    let n = p.k + 1
+    let base = i * n
+    let mut res = 0.0
+    let mut z = 1.0
+    if dx < 0 {
+        for _ in 0..((-dx) as size) { z = z * s }
+    }
+    for kpu in 0..n {
+        let kp = kpu as int
+        let mut prefactor = 1.0
+        if dx > 0 {
+            if kp < dx { continue }
+            let mut k = kp
+            while k > kp - dx {
+                prefactor = prefactor * (k as f64)
+                k -= 1
+            }
+        } else if dx < 0 {
+            let mut k = kp
+            while k < kp - dx {
+                prefactor = prefactor / ((k + 1) as f64)
+                k += 1
+            }
+        }
+        res = res + p.c[base + n - kpu - 1] * z * prefactor
+        if kp < (n as int) - 1 && kp >= dx { z = z * s }
+    }
+    return res
+}
+
+/// The integral from a to b, the end pieces extended beyond the
+/// breakpoints; negated for b < a, as SciPy's PPoly.integrate.
+pub fn (p: Piecewise) integral(a0: f64, b0: f64) -> f64 {
+    let mut a = a0
+    let mut b = b0
+    let mut sign = 1.0
+    if b < a {
+        a = b0
+        b = a0
+        sign = -1.0
+    }
+    let ia = match p.interval(a) { Some(i) => i, None => return math.nan() }
+    let ib = match p.interval(b) { Some(i) => i, None => return math.nan() }
+    // SciPy's order: from the start's antiderivative, negated, through
+    // each whole piece, to the end's.
+    let mut out = -p.poly(ia, a - p.x[ia], -1)
+    for i in ia..ib {
+        out = out + p.poly(i, p.x[i + 1] - p.x[i], -1)
+    }
+    out = out + p.poly(ib, b - p.x[ib], -1)
+    return out * sign
+}
+
+/// The xs in [x[0], x[n - 1]] where the polynomial is 0, ascending, each
+/// once: on each piece, the real roots of its polynomial, by bisection
+/// between the turning points of the piece to the last bit. A piece
+/// that is 0 throughout has none.
+pub fn (p: Piecewise) roots() -> List[f64] {
+    let mut out = List[f64]()
+    let n = p.x.len()
+    for i in 0..(n - 1) {
+        let h = p.x[i + 1] - p.x[i]
+        // The turning points of the piece within (0, h), where its
+        // derivative, of degree k - 1, is 0, split it into monotone
+        // parts.
+        let mut cuts = List[f64]()
+        cuts.push(0.0)
+        for t in p.turning(i, h) { cuts.push(t) }
+        cuts.push(h)
+        for j in 0..(cuts.len() - 1) {
+            let lo = cuts[j]
+            let hi = cuts[j + 1]
+            let flo = p.poly(i, lo, 0)
+            let fhi = p.poly(i, hi, 0)
+            let mut r = math.nan()
+            if flo == 0.0 {
+                r = lo
+            } else if (flo < 0.0) != (fhi < 0.0) && fhi != 0.0 {
+                r = p.bisect(i, lo, hi, flo)
+            } else if fhi == 0.0 && j + 2 == cuts.len() {
+                r = hi
+            }
+            if !math.is_nan(r) {
+                let xr = p.x[i] + r
+                let last = if out.len() > 0 { out[out.len() - 1] } else { -math.inf() }
+                if !(math.abs(xr - last) <= 4.0 * f64.epsilon * math.fmax(1.0, math.abs(xr))) {
+                    out.push(xr)
+                }
+            }
+        }
+    }
+    return out
+}
+
+// The roots of piece i's derivative strictly inside (0, h), ascending.
+fn (p: Piecewise) turning(i: size, h: f64) -> List[f64] {
+    let mut out = List[f64]()
+    if p.k < 2 { return out }
+    let base = i * (p.k + 1)
+    // The derivative 3 c0 s² + 2 c1 s + c2 of a cubic.
+    let qa = 3.0 * p.c[base]
+    let qb = 2.0 * p.c[base + 1]
+    let qc = p.c[base + 2]
+    let mut ts = List[f64]()
+    if qa == 0.0 {
+        if qb != 0.0 { ts.push(-qc / qb) }
+    } else {
+        let d = qb * qb - 4.0 * qa * qc
+        if d >= 0.0 {
+            let q = -0.5 * (qb + (if qb >= 0.0 { math.sqrt(d) } else { -math.sqrt(d) }))
+            if q != 0.0 {
+                ts.push(q / qa)
+                ts.push(qc / q)
+            } else {
+                ts.push(0.0)
+            }
+        }
+    }
+    ts.sort(fn(a: f64, b: f64) => a < b)
+    for t in ts {
+        if t > 0.0 && t < h { out.push(t) }
+    }
+    return out
+}
+
+// Bisection on [lo, hi] of piece i, where f(lo), of sign flo, and f(hi)
+// differ in sign, until the bracket is two neighbours.
+fn (p: Piecewise) bisect(i: size, lo0: f64, hi0: f64, flo: f64) -> f64 {
+    let mut lo = lo0
+    let mut hi = hi0
+    let neg = flo < 0.0
+    while true {
+        let mid = lo + (hi - lo) / 2.0
+        if mid <= lo || mid >= hi { break }
+        let fm = p.poly(i, mid, 0)
+        if fm == 0.0 { return mid }
+        if (fm < 0.0) == neg { lo = mid } else { hi = mid }
+    }
+    // The end of smaller magnitude.
+    if math.abs(p.poly(i, lo, 0)) <= math.abs(p.poly(i, hi, 0)) { return lo }
+    return hi
+}

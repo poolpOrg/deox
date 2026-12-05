@@ -55,6 +55,11 @@ skips_android='^TestAndroidExamples/android/(amd64|arm64)/(grid|llamacpp): impor
 # the same Unicode version. The generated lists are checked on main, not
 # on a pull request (internal/lists, TestListsAreCurrent).
 skips_fast=': the tables are Unicode |^TestListsAreCurrent: on a pull request'
+# Intel's SHA512 kernel is tested under Intel's Software Development
+# Emulator, which no runner has: TestSha512UnderSDE runs where DEOX_SDE
+# names sde64, on a desk (docs/hwcrypto.md, step 10).
+skips_sde='^TestSha512UnderSDE: DEOX_SDE names Intel SDE'
+skips_fast="$skips_fast|$skips_sde"
 # gdb and lldb are installed and their tests must run. TestGDBCore
 # needs the kernel to write a core file into the working directory,
 # which a runner whose core_pattern pipes to a collector does not.
@@ -599,7 +604,7 @@ job_native() {
 		echo "hello does not build, or does not say hello"
 		status=1
 	fi
-	run_tests native "${NATIVE_SKIPS:-}" ./internal/testrun -timeout 30m || status=1
+	run_tests native "${NATIVE_SKIPS:+$NATIVE_SKIPS|}$skips_sde" ./internal/testrun -timeout 30m || status=1
 	scripts/selftests.sh "$driver" 2>&1 | tee selftests.log || status=1
 	return $status
 }
