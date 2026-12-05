@@ -130,10 +130,10 @@ fn finish(m: mut poly1305.Mac, aad_len: size, n: size) -> string {
 
 // data XORed with the keystream from block 1 on, appended to out, a
 // group of up to sixteen blocks at a time through blk; with auth, what
-// was appended is fed to m from out every sixteen groups, 16 KiB, while
-// it is in the cache: each call of the MAC's vector kernel takes its
-// powers of r into lanes and sums its lanes at the end, which a call a
-// group made a fifth of sealing's time.
+// was appended is fed to m from out every 64 KiB, while it is in the
+// cache: each call of the MAC's vector kernel takes its powers of r into
+// lanes and sums its lanes at the end, which a call a group made a fifth
+// of sealing's time.
 fn crypt(st: [16]Secret[u32], data: string, out: mut strbuf, m: mut poly1305.Mac, auth: bool) {
     let n = data.len()
     let mut blk = [1024]u8{}
@@ -148,7 +148,7 @@ fn crypt(st: [16]Secret[u32], data: string, out: mut strbuf, m: mut poly1305.Mac
         out.push_bytes(blk[..64 * k])
         at += 64 * k
         counter += k as u64
-        if auth && at - fed >= 16384 {
+        if auth && at - fed >= 65536 {
             m.update_bytes(out.as_bytes()[base + fed..base + at])
             fed = at
         }

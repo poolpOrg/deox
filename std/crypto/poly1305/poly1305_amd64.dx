@@ -51,20 +51,33 @@ fn powers_to(m: mut Mac, want: size) {
 
 // The whole groups of blocks of data from at, of the n blocks there,
 // folded into the Mac by the vector kernel: sixteen at a time on AVX-512
-// from 64 blocks on, eight from 32, else four, with only the powers of r
+// from 128 blocks on, eight from 32, else four, with only the powers of r
 // that one needs: how many blocks it did, all but the last few.
 fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
-    let sixteen = n >= 64 && cpu.avx512()
+    let sixteen = n >= 128 && cpu.avx512()
     let eight = !sixteen && n >= 32 && cpu.avx512()
-    let want: size = if sixteen { 16 } else if eight { 8 } else { 4 }
+    let want: size = if sixteen || eight { 8 } else { 4 }
     if m.have_powers < want { powers_to(&m, want) }
     let h = limbs(declassify(m.h[0]), declassify(m.h[1]), declassify(m.h[2]))
     let mut done: size = 0
     let mut out = h
     if sixteen {
+        // r^9 to r^16 made here, from r^8, rather than kept in the Mac,
+        // which every message makes and wipes: a call is one a 16 KiB
+        // piece of ChaCha20-Poly1305 at most, from 128 blocks.
         let mut r = [16][5]u64{}
-        for k in 0..16 as size {
+        for k in 0..8 as size {
             for i in 0..5 as size { r[k][i] = declassify(m.powers[k][i]) }
+        }
+        let l = r[7]
+        let mut x: [3]Secret[u64] = [
+            l[0] | (l[1] << 26) | (l[2] << 52),
+            (l[2] >> 12) | (l[3] << 14) | (l[4] << 40),
+            l[4] >> 24,
+        ]
+        for k in 8..16 as size {
+            absorb(&x, m.r0, m.r1, m.s1, 0, 0, 0)
+            r[k] = limbs(declassify(x[0]), declassify(x[1]), declassify(x[2]))
         }
         out = poly16(h, r, data, at, n / 16)
         done = n / 16 * 16

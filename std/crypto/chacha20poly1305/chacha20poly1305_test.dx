@@ -332,14 +332,14 @@ fn a_long_seal_takes_the_same_time(k: string) {
     discard seal(k, "twelve bytes", strings.repeat("a message of public bytes. ", 60), "aad")
 }
 
-// Sealing feeds the MAC from what it appended, 16 KiB at a time
+// Sealing feeds the MAC from what it appended, 64 KiB at a time
 // (crypt): the tag at lengths around those pieces is the one the MAC
 // gives over the whole ciphertext at once.
 @test fn the_tag_is_the_whole_ciphertexts() {
     let key = noise(5, 32)
     let nonce = noise(6, 12)
     let st = state_of(key, nonce) or panic("state")
-    let lengths: [9]size = [16320, 16383, 16384, 16385, 16448, 32767, 32768, 32832, 50001]
+    let lengths: [9]size = [16385, 65472, 65535, 65536, 65537, 65600, 131071, 131072, 200001]
     for n in lengths {
         let pt = noise(n as u64, n)
         let aad = noise(n as u64 + 1, n % 37)
