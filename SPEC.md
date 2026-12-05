@@ -604,7 +604,8 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   (docs/secrets.md). A type that declares `equals`, `hash`, `compare`
   or `format` uses its own; a resource and a `shared T` derive
   formatting but neither equality nor ordering, which identity would
-  make ambiguous. Nothing is written to get the derived behaviour.
+  make ambiguous, nor so hashing, which goes with equality: a resource
+  that is a key declares `equals` and `hash`. Nothing is written to get the derived behaviour.
 
 ### 3.1 Generics
 
