@@ -702,9 +702,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			// as % and the others are in an expression.
 			c.errorf(s.At, "%s needs an integer target, not %s", s.Op, lhs.typ)
 		}
-		if (s.Op == token.ADD_ASSIGN || s.Op == token.SUB_ASSIGN) && sizeAndOffset(lhs.typ, rhs.typ) {
-			c.info.SizeOffsets[s] = true
-		} else if !c.assignable(rhs, lhs.typ) {
+		if !c.assignable(rhs, lhs.typ) {
 			c.errorf(rhs.pos, "cannot use %s with %s of type %s", c.describe(rhs), s.Op, lhs.typ)
 		} else if rhs.isUntyped() {
 			c.recordType(rhs, lhs.typ)

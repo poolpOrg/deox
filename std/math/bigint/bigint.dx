@@ -429,7 +429,9 @@ pub fn (x: Int) to_uint() -> Result[uint, Error] {
 
 /// x as a size, or an error when it is negative or too large.
 pub fn (x: Int) to_size() -> Result[size, Error] {
-    return Ok(x.to_u64()? as size)
+    let v = x.to_u64()?
+    if v > int.max as u64 { return Err(Range) }
+    return Ok(v as size)
 }
 
 /// x as a u32, or an error when it is negative or too large.

@@ -170,7 +170,7 @@ func (e *effectsPass) trapCall(ef *effectFunc, x *ast.CallExpr) {
 			return
 		}
 		from, to := c.info.Types[ci.Args[0]], ci.ConvType
-		if !convMayTrap(from, to) {
+		if !convMayTrap(from, to) || c.info.SafeOps[x] {
 			return
 		}
 		fix := fmt.Sprintf("write %s.truncate(%s) or %s.saturate(%s)", to, operandText(ci.Args[0]), to, operandText(ci.Args[0]))
@@ -265,8 +265,13 @@ func (e *effectsPass) trapIndex(ef *effectFunc, x *ast.IndexExpr) {
 		return
 	}
 	i := operandText(x.Index[0])
+	guard := fmt.Sprintf("%s >= %s.len()", i, base)
+	if !isUnsigned(c.info.Types[x.Index[0]]) {
+		// An int may be below zero as well as past the end.
+		guard = fmt.Sprintf("%s < 0 || %s", i, guard)
+	}
 	ef.trap(x.At, fmt.Sprintf("indexes %s with %s, which the checker cannot prove in range", base, i),
-		fmt.Sprintf("loop over 0..%s.len(), or write if %s >= %s.len() { return } before it", base, i, base))
+		fmt.Sprintf("loop over 0..%s.len(), or write if %s { return } before it", base, guard))
 }
 
 // recursion refuses @nopanic to every function on a cycle of calls:

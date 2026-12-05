@@ -1991,13 +1991,6 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		return
 	}
 	// A compound assignment: read, operate, write.
-	if l.g.info.SizeOffsets[s] {
-		rhs := l.expr(s.RHS, nil)
-		ptr := l.place(target)
-		cur := llVal{t: t, v: l.load(t, ptr)}
-		l.store(t, ptr, l.sizeOffset(s.Op, cur, rhs).v)
-		return
-	}
 	rhs := l.expr(s.RHS, t)
 	ptr := l.place(target)
 	cur := llVal{t: t, v: l.load(t, ptr)}
@@ -3509,10 +3502,6 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 	if l.g.info.MixedCompares[x] {
 		return l.mixedCompare(x)
 	}
-	if l.g.info.SizeOffsets[x] {
-		a := l.expr(x.X, nil)
-		return l.sizeOffset(x.Op, a, l.expr(x.Y, nil))
-	}
 	// The operand type: the typed side, else the context, else int.
 	rt := l.typeOf(x)
 	lt, rtt := l.rawType(x.X), l.rawType(x.Y)
@@ -3665,32 +3654,6 @@ func (l *llGen) mixedCompare(x *ast.BinaryExpr) llVal {
 	out := l.tmp()
 	l.emit("%s = select i1 %s, i1 %t, i1 %s", out, isNeg, k, r)
 	return llVal{t: types.Typ[types.Bool], v: out}
-}
-
-// sizeOffset is size + offset or size - offset, an operator or its
-// compound assignment: the wrapped result, and a trap when the true
-// one is not a size. Moving by a non-negative amount, it wraps
-// forward past a and below it; moving by a negative amount, backward
-// above it.
-func (l *llGen) sizeOffset(op token.Kind, a, b llVal) llVal {
-	sub := op == token.SUB || op == token.SUB_ASSIGN
-	r := l.tmp()
-	name, sym := "add", "+"
-	if sub {
-		name, sym = "sub", "-"
-	}
-	l.emit("%s = %s i64 %s, %s", r, name, a.v, b.v)
-	neg, lt, gt, ov := l.tmp(), l.tmp(), l.tmp(), l.tmp()
-	l.emit("%s = icmp slt i64 %s, 0", neg, b.v)
-	l.emit("%s = icmp ult i64 %s, %s", lt, r, a.v)
-	l.emit("%s = icmp ugt i64 %s, %s", gt, r, a.v)
-	if sub {
-		l.emit("%s = select i1 %s, i1 %s, i1 %s", ov, neg, lt, gt)
-	} else {
-		l.emit("%s = select i1 %s, i1 %s, i1 %s", ov, neg, gt, lt)
-	}
-	l.check(ov, "integer overflow in "+sym)
-	return llVal{t: types.Typ[types.Size], v: r}
 }
 
 // secretCmp is a comparison of secrets of the integer type elem, a mask
