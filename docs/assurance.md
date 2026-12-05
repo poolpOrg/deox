@@ -319,7 +319,7 @@ Each step is one pull request, with its tests:
    `wyPublicKeyPatterns`) and those `wyNotRun` gives a reason for, by
    the start of their names; a file in neither, a file run by name
    that is missing, and a pattern or prefix that matches nothing are
-   each an error. At the pinned commit it is 186 files run and 173 not,
+   each an error. At the pinned commit it is 188 files run and 171 not,
    each with its reason. `TestWycheproofMacs` runs the 22 files of
    HMAC (eleven hashes), HKDF (four), PBKDF2 (five) and KMAC (two),
    2,370 cases, through testdata/macs.dx, which also computes each tag

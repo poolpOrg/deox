@@ -60,6 +60,8 @@ var wyByTable = []struct{ prefix, table string }{
 	{"mldsa_44_sign_", "std/crypto/mldsa/vectors_test.dx, by scripts/crypto_vectors.py mldsa"},
 	{"mldsa_65_sign_", "std/crypto/mldsa/vectors_test.dx, by scripts/crypto_vectors.py mldsa"},
 	{"mldsa_87_sign_", "std/crypto/mldsa/vectors_test.dx, by scripts/crypto_vectors.py mldsa"},
+	{"x448_test.json", "std/crypto/x448/vectors_test.dx, by scripts/crypto_vectors.py c448"},
+	{"ed448_test.json", "std/crypto/ed448/vectors_test.dx, by scripts/crypto_vectors.py c448"},
 	{"hpke_", "std/crypto/hpke/vectors_test.dx, by scripts/crypto_vectors.py hpke"},
 }
 
@@ -86,7 +88,7 @@ var wyNotRun = []struct {
 	{[]string{"ec_prime_order_curves_"}, "curves given by their parameters: ecdsa and ecdh name theirs"},
 	{[]string{"ecdh_brainpool", "ecdh_secp224r1", "ecdh_secp256k1", "ecdh_sect", "ecdsa_brainpool", "ecdsa_secp160", "ecdsa_secp192", "ecdsa_secp224", "ecdsa_secp256k1"},
 		"curves ecdsa and ecdh do not offer: they have P-256, P-384 and P-521"},
-	{[]string{"ed448_", "x448"}, "Ed448 and X448: no package"},
+	{[]string{"x448_asn_", "x448_jwk_", "x448_pem_"}, "X448 keys in DER, PEM and JWK: testdata/pubkey.dx reads x25519's, not yet x448's, and std has no JOSE"},
 	{[]string{"json_web_"}, "JOSE: no package"},
 	{[]string{"morus"}, "MORUS: no package"},
 	{[]string{"pbes2_"}, "PBES2 (PKCS #5 encryption): std has PBKDF2 and AES-CBC, not the scheme"},
