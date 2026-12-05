@@ -595,7 +595,13 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   declaration order, then payload; an `Option` with `None` first, as in
   Rust), where a float field orders nothing, since a derived
   comparison has no answer for NaN; and one whose fields all format formats as
-  `Point{x: 1, y: 2}`. A type that declares `equals`, `hash`, `compare`
+  `Point{x: 1, y: 2}`, an enum's variant as `Circle(1)`, a tuple as
+  `(1, "a")` and a `List`, a `Set` and a `Map` as `[1, 2]`, `{1, 2}` and
+  `{"a": 1}`, a string or a rune inside quoted and `bytes` in hex
+  (SYNTAX §19). The derived format belongs to the type, so it shows
+  every field, private ones too; a type that hides something declares
+  its own, and a `Secret`, or what holds one, does not format at all
+  (docs/secrets.md). A type that declares `equals`, `hash`, `compare`
   or `format` uses its own; a resource and a `shared T` derive
   formatting but neither equality nor ordering, which identity would
   make ambiguous. Nothing is written to get the derived behaviour.
