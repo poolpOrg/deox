@@ -195,13 +195,14 @@ var stdRoots = map[string]map[Cap]string{
 	"internal/cpu": {
 		// The queries, and the intrinsics of both architectures
 		// (docs/hwcrypto.md).
-		0: `aes clmul sha1 sha2 sha3 sha512 vaes vclmul avx512 avx2 bmi2
+		0: `aes clmul sha1 sha2 sha3 sha512 vaes vclmul avx512 avx2 bmi2 adx
 			aesenc256 aesenclast256 aesenc512 aesenclast512 clmul256 clmul512 mul32_256 mul32_512
 			aesd aesdec aesdeclast aese aesenc aesenclast aesimc
 			aeskeygenassist aesmc bcax clmul64 eor3 rax1 sha1c sha1h sha1m
 			sha1msg1 sha1msg2 sha1nexte sha1p sha1rnds4 sha1su0 sha1su1
 			sha256h sha256h2 sha256msg1 sha256msg2 sha256rnds2 sha256su0
-			sha256su1 sha512h sha512h2 sha512su0 sha512su1 xar`,
+			sha256su1 sha512h sha512h2 sha512su0 sha512su1 xar
+			sha512rnds2 sha512msg1 sha512msg2`,
 	},
 	"internal/ct": {
 		// Memcheck's marks, nothing outside TestCtValgrind's build

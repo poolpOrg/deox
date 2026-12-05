@@ -1,0 +1,91 @@
+import "math/complex"
+import "math/rational"
+import "strings"
+
+fn ser_text(s: string, n: int) -> string {
+    return match series(pp(s), sx(), integer(0), n) {
+        Ok(r)  => r.format()
+        Err(e) => e.message()
+    }
+}
+
+@test fn small_series() {
+    for (s, want) in [
+        ("exp(x)", "1 + x + x**2/2 + O(x**3)"),
+        ("sin(x)", "x - x**3/6 + O(x**4)"),
+        ("1/sinh(x)", "1/x - x/6 + O(x**2)"),
+        ("log(x)", "sym: series of log(x) about 0 needs a logarithm or a Puiseux series, which is not built"),
+    ] {
+        let n = if s == "sin(x)" { 4 } else if s == "1/sinh(x)" { 2 } else { 3 }
+        let got = ser_text(s, n)
+        assert(got == want, f"{s}: {got}")
+    }
+}
+
+fn yz() -> Map[string, complex.Complex[f64]] {
+    let mut m = Map[string, complex.Complex[f64]]()
+    m["y"] = complex.of(-1.25, 0.0)
+    m["z"] = complex.of(2.5, 0.0)
+    return m
+}
+
+fn num_c(s: string) -> f64 { return (rational.parse(s) or panic(f"not a number: {s}")).to_f64() }
+
+/// Each case's series agrees with SymPy's: the same order, and at each
+/// power below it a coefficient of the same value at y = -5/4, z = 5/2.
+@test fn series_agree_with_sympy() {
+    let mut bad: size = 0
+    for line in series_cases {
+        let fs = strings.split(line, "\t")
+        let e = pp(fs[0])
+        let at = pp(fs[1])
+        let order = (strings.parse_int(fs[2]) or panic("order")) as int
+        let mut want = Map[int, complex.Complex[f64]]()
+        for i in 3..fs.len() {
+            let w = strings.split(fs[i], " ")
+            want[(strings.parse_int(w[0]) or panic("power")) as int] = complex.of(num_c(w[1]), num_c(w[2]))
+        }
+        let s = match series(e, sx(), at, 4) {
+            Ok(s)    => s
+            Err(err) => {
+                bad += 1
+                if bad <= 15 { print(f"{fs[0]} about {fs[1]}: {err.message()}") }
+                continue
+            }
+        }
+        let mut why = ""
+        if order != 4 && order != s.order() { why = f"order {s.order()}, SymPy's {order}" }
+        let mut k = if s.low() < -6 { s.low() } else { -6 }
+        while k < 4 && why == "" {
+            let w = want.get(k) or complex.of(0.0, 0.0)
+            let got = eval_c64(s.coeff(k), yz()) or panic("eval_c64")
+            if complex.abs(got - w) > 1e-9 * (1.0 + complex.abs(w)) { why = f"power {k}: {got.re} {got.im}, SymPy's {w.re} {w.im}" }
+            k += 1
+        }
+        if why != "" {
+            bad += 1
+            if bad <= 15 { print(f"{fs[0]} about {fs[1]}: {why}; {s.format()}") }
+        }
+    }
+    assert(bad == 0, f"{bad} of {series_cases.len()} series differ from SymPy's")
+}
+
+fn ser_at(s: string, at: int, n: int) -> string {
+    return match series(pp(s), sx(), integer(at), n) {
+        Ok(r)  => r.format()
+        Err(e) => e.message()
+    }
+}
+
+@test fn series_text_and_edges() {
+    // SymPy's text where it writes powers of x - 1 term by term.
+    assert(ser_at("exp(x)", 1, 3) == "E + E*(x - 1) + E*(x - 1)**2/2 + O((x - 1)**3, (x, 1))", ser_at("exp(x)", 1, 3))
+    assert(ser_at("1/x", 1, 3) == "1 - (x - 1) + (x - 1)**2 + O((x - 1)**3, (x, 1))", ser_at("1/x", 1, 3))
+    assert(ser_at("cos(x)", 0, 1) == "1 + O(x)", ser_at("cos(x)", 0, 1))
+    assert(ser_at("x**(9/2)", 0, 4) == "O(x**4)", ser_at("x**(9/2)", 0, 4))
+    assert(ser_at("x**(3/2)", 0, 4) == "sym: series of x**(3/2) about 0 needs a Puiseux series, which is not built", ser_at("x**(3/2)", 0, 4))
+    assert(ser_at("exp(1/x)", 0, 3) == "sym: series of exp(1/x) at a pole of its argument, which has no Laurent expansion", ser_at("exp(1/x)", 0, 3))
+    let s = series(pp("1/(x**2*sin(x))"), sx(), integer(0), 2) or panic("series")
+    assert(s.low() == -3 && s.coeff(-3) == integer(1) && s.coeff(-1) == pp("1/6") && s.order() == 2, s.format())
+    assert(s.polynomial() == pp("x**(-3) + 1/(6*x) + 7*x/360"), f"{s.polynomial()}")
+}

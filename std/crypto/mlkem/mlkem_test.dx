@@ -76,6 +76,8 @@ fn acvp_encaps_case[K: size](f: List[string]) -> Result[(), Error] {
     let (k, c) = ek.encaps(secrets(raw(f[3])))
     assert(hashed(c) == f[4], f"ACVP encapsulation {f[1]}: c")
     assert(hex.encode(reveal(k[..])) == f[5], f"ACVP encapsulation {f[1]}: K")
+    let (k2, c2) = encapsulate_with(ek, raw(f[3]))?
+    assert(hashed(c2) == f[4] && hex.encode(k2) == f[5], f"ACVP encapsulation {f[1]}: encapsulate_derand")
     return Ok
 }
 
@@ -574,6 +576,18 @@ fn decapsulation_takes_the_same_time(b: string) -> Result[(), Error] {
     let mut sb = strbuf()
     for i in 0..c.len() { sb.push_byte(c[i] ^ b[i]) }
     discard dk.decapsulate(sb.into_string())?
+    return Ok
+}
+
+@test fn encapsulate_derand_takes_32_bytes() -> Result[(), Error] {
+    let ek = decapsulation_key768("sixty-four bytes of seed, which is d and then z, for one key....")?.encapsulation_key()
+    match ek.encapsulate_derand("short") {
+        Err(KeyLength(want, got)) => assert(want == 32 && got == 5, "the lengths")
+        _                         => panic("m of 5 bytes")
+    }
+    let (k, c) = ek.encapsulate_derand("thirty-two bytes of message m...")?
+    let dk = decapsulation_key768("sixty-four bytes of seed, which is d and then z, for one key....")?
+    assert(dk.decapsulate(c)? == k, "the derandomized secret decapsulates")
     return Ok
 }
 

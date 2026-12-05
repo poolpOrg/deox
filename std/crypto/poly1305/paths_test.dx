@@ -1,6 +1,6 @@
 // The vector kernel against the scalar code (poly1305_amd64.dx): the
 // same tag from the same blocks, from an accumulator that is not zero,
-// at every length the kernel takes to 80 blocks, under keys whose r
+// at every length the kernels take to 160 blocks, under keys whose r
 // has its bits set. On amd64 the tests also run under DEOX_CPU=-avx2
 // (internal/testrun's TestCpuKernels), where the kernel takes nothing.
 import "encoding/binary"
@@ -37,7 +37,7 @@ fn agree(key: string, first: string, data: string) {
     // r with every bit the clamp allows, and the accumulator's top
     // limb at its highest, as well as noise.
     let full = "\xff\xff\xff\x0f\xfc\xff\xff\x0f\xfc\xff\xff\x0f\xfc\xff\xff\x0f" + noise_bytes(9, 16)
-    for len in 0..81 as size {
+    for len in 0..161 as size {
         agree(noise_bytes(len as u64, 32), noise_bytes(len as u64 + 200, 16), noise_bytes(len as u64 + 100, 16 * len))
         agree(full, "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff", strings.repeat("\xff", 16 * len))
     }

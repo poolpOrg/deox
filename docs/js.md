@@ -476,7 +476,13 @@ Each step is one pull request, with its tests:
    client of its own (cmd/deox/webdriver_test.go), on an Xvfb display
    it starts where there is none: the driver job installs Ubuntu's
    `webkit2gtk-driver` and `xvfb` and sets `DEOX_WEBKIT_DRIVER`, so
-   it requires that half as well. `deox audit` lists an
+   it requires that half as well. And in Safari, through safaridriver
+   and the same client, where `DEOX_SAFARI_DRIVER` names it: the
+   driver job keeps the page it built (`DEOX_WEB_SITE_OUT`) as an
+   artifact, and ci.yml's safari job, on a macOS runner when the macos
+   job runs, enables safaridriver and serves that page
+   (`DEOX_WEB_SITE`), with no WebAssembly toolchain of its own.
+   `deox audit` lists an
    `extern "js"` declaration with the file the page loads it from
    (caps.go), for the targets that build it; `TestAuditJS` checks a
    page program's audit against testdata/audit/page.golden.

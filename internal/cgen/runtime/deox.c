@@ -300,7 +300,7 @@ static const struct { const char *name; uint64_t bit; } dx_cpu_names[] = {
 	{ "aes", DX_CPU_AES }, { "clmul", DX_CPU_CLMUL }, { "sha1", DX_CPU_SHA1 },
 	{ "sha2", DX_CPU_SHA2 }, { "sha512", DX_CPU_SHA512 }, { "sha3", DX_CPU_SHA3 },
 	{ "vaes", DX_CPU_VAES }, { "vclmul", DX_CPU_VCLMUL }, { "avx512", DX_CPU_AVX512 },
-	{ "avx2", DX_CPU_AVX2 }, { "bmi2", DX_CPU_BMI2 },
+	{ "avx2", DX_CPU_AVX2 }, { "bmi2", DX_CPU_BMI2 }, { "adx", DX_CPU_ADX },
 };
 
 uint64_t dx_cpu_probe(void) {
@@ -3473,6 +3473,7 @@ static bool dx_bt_demangle(const char *sym, dx_bt_buf *b) {
 #if defined(__linux__) && defined(__ELF__)
 #include <elf.h>
 #include <link.h>
+#include <sys/auxv.h>
 #define DX_BT_ELF 1
 /* The executable's own class: ELF64, or ELF32 on a 32-bit target
  * (ElfW is link.h's). */
@@ -3501,32 +3502,33 @@ static int dx_bt_base(struct dl_phdr_info *info, size_t size, void *data) {
 	return 1; /* the first object is the executable */
 }
 
-/* Opens the file whose mapping holds this code, as /proc/self/maps
- * names it: the executable, even when the dynamic linker was run as a
- * command (ld-linux.so.2 PROGRAM) and /proc/self/exe is the linker. */
+/* Opens the executable. /proc/self/exe is it, except when the dynamic
+ * linker was run as a command (ld-linux.so.2 PROGRAM): then it is the
+ * linker, and AT_EXECFN, which glibc's linker points at the program,
+ * names another file, which is opened instead. AT_EXECFN alone would
+ * not do: it is the path as given to execve, often relative, and the
+ * program may have changed directory since. /proc/self/maps would
+ * name the file in every case, but qemu's user-mode emulator (8.2,
+ * Ubuntu 24.04's) often crashes building that file while other threads
+ * of the program map or unmap memory. */
 static int dx_bt_open_self(void) {
-	FILE *f = fopen("/proc/self/maps", "re");
-	if (f == NULL) return -1;
-	uintptr_t here = (uintptr_t)dx_bt_base;
-	char line[1024];
-	int fd = -1;
-	while (fgets(line, sizeof line, f) != NULL) {
-		unsigned long lo, hi;
-		int off = 0;
-		if (sscanf(line, "%lx-%lx %*s %*s %*s %*s %n", &lo, &hi, &off) != 2 || off == 0) continue;
-		if (here < lo || here >= hi || line[off] != '/') continue;
-		line[off + strcspn(line + off, "\n")] = '\0';
-		fd = open(line + off, O_RDONLY | O_CLOEXEC);
-		break;
+	int fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+	const char *execfn = (const char *)getauxval(AT_EXECFN);
+	struct stat self, named;
+	if (fd >= 0 && execfn != NULL && fstat(fd, &self) == 0 && stat(execfn, &named) == 0 &&
+	    (self.st_dev != named.st_dev || self.st_ino != named.st_ino)) {
+		int prog = open(execfn, O_RDONLY | O_CLOEXEC);
+		if (prog >= 0) {
+			close(fd);
+			fd = prog;
+		}
 	}
-	fclose(f);
 	return fd;
 }
 
 static bool dx_bt_open(dx_bt_image *im) {
 	memset(im, 0, sizeof *im);
 	int fd = dx_bt_open_self();
-	if (fd < 0) fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
 	if (fd < 0) return false;
 	struct stat st;
 	if (fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(ElfW(Ehdr))) {

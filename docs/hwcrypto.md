@@ -147,6 +147,7 @@ idea:
 | `avx512` | AVX-512 F, BW and VL (`CPUID.7.0:EBX[16, 30, 31]`), with the zmm state saved (`XCR0[7:5]`) | none |
 | `avx2` | AVX2 (`CPUID.7.0:EBX[5]`), with the ymm state saved (`XCR0[2:1]`) | none |
 | `bmi2` | BMI2 (`CPUID.7.0:EBX[8]`): `rorx`, `shlx`, `mulx` | none |
+| `adx` | ADX (`CPUID.7.0:EBX[19]`): `adcx`, `adox`, two carry chains | none |
 
 A name also implies what its kernels need beside it: on amd64, `aes`,
 `sha1` and `sha2` imply SSSE3 and SSE4.1 (`pshufb`, `palignr`,
@@ -755,6 +756,31 @@ After #72, #456 carries three more steps:
    1 MiB (bench/RESULTS.md, "AES-GCM stitched").
 10. **SHA-512 on Intel.** VSHA512RNDS2, once an intrinsic or the inline
    assembly of #64 can reach it, tested as step 7.
+
+   *Done.* (#456, step 3.) std/internal/cpu has `sha512rnds2`,
+   `sha512msg1` and `sha512msg2` on amd64, the C compilers' builtins of
+   VSHA512RNDS2, VSHA512MSG1 and VSHA512MSG2, and std/crypto/sha512 a
+   kernel on them in sha512_amd64.dx, `blocks_ni` and `compress_ni`, as
+   SHA-256's on SHA-NI: the state as abef and cdgh across the blocks,
+   two rounds an instruction, the schedule four words to a ymm register.
+   It is chosen before the AVX2 and BMI2 kernel of step 13 where the CPU
+   reports SHA512. Only gcc 14 and clang 18 (Apple's 17) know the
+   instructions: with an older compiler a `@cpu("sha512")` function on
+   amd64 is its panic (`DX_CPU_SHA512_X86` in deox_core.h), its target
+   attribute leaves the word out (`DX_T_SHA512`), and the runtime does
+   not report sha512, so that nothing calls it. No machine this was
+   written on has the instructions, so it was tested under Intel's
+   Software Development Emulator, version 10.13.1 (2026-07-28), as an
+   Arrow Lake (`sde64 -arl`): `TestSha512UnderSDE`, which runs when
+   `DEOX_SDE` names sde64, runs std/internal/cpu's tests, which hold the
+   three intrinsics to their models from the SHA-512 standard and find
+   sha512 reported, and std/crypto/sha512's vectors, its paths tests
+   against the portable code at every length and offset tried, and its
+   fuzz corpus (`Options.ExecFuzz`), all under the emulator; with the
+   kernel's round words swapped, five of them fail there and none
+   natively. `TestWideKernelsRegisters` finds VSHA512RNDS2 and
+   VSHA512MSG2 on ymm in `rounds_ni`. Not in this step: figures, which
+   an emulator's mean nothing of.
 11. **ChaCha20-Poly1305 on SIMD.** (#535, step 2.) ChaCha20 on sixteen
    blocks at once in 512-bit registers and eight in 256-bit ones,
    Poly1305 on four and eight blocks at once in 26-bit limbs, and the

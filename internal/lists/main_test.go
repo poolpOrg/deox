@@ -11,7 +11,14 @@ import (
 // TestListsAreCurrent fails when a generated section of the tree is not
 // what `go run ./internal/lists` would write: a sketch or a package was
 // added, renamed or changed without it.
+//
+// Not on a pull request: two of them that each add a package would each
+// change the same lines, and conflict. The lists are brought up to date
+// on main after merges, and the test runs there.
 func TestListsAreCurrent(t *testing.T) {
+	if os.Getenv("GITHUB_EVENT_NAME") == "pull_request" {
+		t.Skip("on a pull request: the lists are made on main after it merges")
+	}
 	root := filepath.Join("..", "..")
 	for _, s := range sections {
 		text, err := os.ReadFile(filepath.Join(root, s.file))

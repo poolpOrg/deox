@@ -50,7 +50,10 @@ func hostCPU(t *testing.T) (have map[string]bool, ok bool) {
 			have["clmul"] = flags["pclmulqdq"]
 			have["sha1"] = flags["sha_ni"] && shuffles
 			have["sha2"] = flags["sha_ni"] && shuffles
-			have["sha512"] = flags["sha512"] && flags["avx"]
+			// The build's compiler must know SHA512 as well, which
+			// gcc 13 does not (deox_core.h); a machine with it is
+			// tested with a newer one.
+			have["sha512"] = flags["sha512"] && flags["avx2"]
 		case "arm64":
 			for _, n := range []string{"aes", "sha1", "sha2", "sha512", "sha3"} {
 				have[n] = flags[n]
@@ -119,7 +122,7 @@ func TestCpuWord(t *testing.T) {
 		{"none", "", ""},
 		{"-aes", want("aes"), ""},
 		{"-aes,-sha2,-sha3", want("aes", "sha2", "sha3"), ""},
-		{"-clmul,bogus,+aes", want("clmul"), `DEOX_CPU: "bogus" is not -aes, -clmul, -sha1, -sha2, -sha512, -sha3, -vaes, -vclmul, -avx512, -avx2, -bmi2 or none; it is ignored`},
+		{"-clmul,bogus,+aes", want("clmul"), `DEOX_CPU: "bogus" is not -aes, -clmul, -sha1, -sha2, -sha512, -sha3, -vaes, -vclmul, -avx512, -avx2, -bmi2, -adx or none; it is ignored`},
 	} {
 		t.Run("DEOX_CPU="+c.env, func(t *testing.T) {
 			t.Setenv("DEOX_CPU", c.env) // empty takes nothing away

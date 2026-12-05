@@ -606,3 +606,45 @@ Each step is one pull request, and stands alone with its own tests.
   `x509`'s, and so OpenSSL's.
 - **ML-KEM-512.** Included above because it is free; if nothing ever
   uses it, it is three types and a table to maintain.
+
+## HPKE's post-quantum suites
+
+`std/crypto/hpke` (#562) has RFC 9180's suites and, besides, the
+KEM MLKEM768-X25519 (0x647a) and the one-stage KDFs SHAKE128 (0x0010)
+and SHAKE256 (0x0011) of draft-ietf-hpke-pq-05. These are drafts, not
+RFCs, and may change before they are: a key or a message of these
+suites is what the revisions below make, and a later version of the
+package that follows a later revision may not read it. What it follows:
+
+- draft-ietf-hpke-pq-05, for the KEM's place in HPKE: its
+  DeriveKeyPair, a 32-byte seed from SHAKE256's LabeledDerive whatever
+  the suite's KDF, and the encapsulation's 64 bytes of randomness; and
+  for the KDFs' identifiers. It gives the hybrid KEMs no auth modes
+  (its 7.2), so with MLKEM768-X25519 a sender's key is `NoAuth`: the
+  base and psk modes only.
+- draft-ietf-hpke-hpke-03, the revision of HPKE that draft builds on,
+  for LabeledDerive, lengthPrefixed and the one-stage key schedule and
+  export (CombineSecrets_OneStage, Export_OneStage). Its two-stage key
+  schedule is RFC 9180's.
+- draft-irtf-cfrg-concrete-hybrid-kems-03 (4.2) and
+  draft-irtf-cfrg-hybrid-kems-12 (5.5, and appendix A for the
+  derandomized encapsulation), for the KEM: ML-KEM-768 and X25519 in
+  the CG framework, the seed through SHAKE256 to ML-KEM's d and z and
+  X25519's scalar, and SHA3-256 over ss_PQ, ss_T, ct_T, ek_T and the
+  label `\.//^\` to combine, which is X-Wing. Nothing is refused on
+  decapsulation: a tampered ciphertext gives ML-KEM's implicit
+  rejection secret, and that goes into the combination.
+
+`mlkem` gained `encapsulate_derand`, ML-KEM.Encaps_internal of a given
+m, which the hybrid's encapsulation calls and which every ACVP
+encapsulation case of `mlkem`'s tables now also goes through.
+`scripts/crypto_vectors.py hpke` reads the draft's test-vectors.json
+(github.com/hpkewg/hpke-pq at its tag draft-ietf-hpke-pq-05,
+6433c8fce0b8) beside RFC 9180's: the three vectors of what the package
+has, MLKEM768-X25519 under HKDF-SHA256 and under SHAKE256 and
+DHKEM(P-256) under SHAKE128, each derived, encapsulated, scheduled,
+sealed and opened at its ten sequence numbers and exported five
+times; the draft's ten others (ML-KEM alone, the P-256 and P-384
+hybrids, TurboSHAKE) are counted as not run. The hybrid's recipient is
+a `@ct_test` over the enc it is given, as `mlkem`'s decapsulation is:
+|t| of 0.5 in fifteen seconds.
