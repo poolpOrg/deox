@@ -37,8 +37,15 @@
 // that package's discipline. Verifying works on public values and takes
 // time that depends on them. Seeds are not wiped from memory, and side
 // channels other than time are out of scope.
+//
+// For files and for other tools, `private_der` and `public_der` (with
+// `_pem` forms) write a seed as PKCS #8 and a public key as
+// SubjectPublicKeyInfo (RFC 8410), which is what `openssl genpkey
+// -algorithm ed448` writes and reads, and `private_from_der` and
+// `public_from_der` read them.
 import "crypto/curve448"
 import "crypto/sha3"
+import "encoding/pem"
 
 /// The size in bytes of a seed, the private key.
 pub let seed_size: size = 57
@@ -51,17 +58,27 @@ pub let signature_size: size = 114
 
 /// What can be wrong with a key or a context.
 pub enum Error {
-    /// A seed is not 57 bytes long; `got` is its length.
+    /// A seed or a public key is not 57 bytes long; `got` is its
+    /// length.
     KeyLength(got: size)
     /// A context is longer than 255 bytes; `got` is its length.
     ContextLength(got: size)
+    /// The bytes are not the encoding of an Ed448 key that this package
+    /// reads: PKCS #8 without attributes for a seed,
+    /// SubjectPublicKeyInfo for a public key.
+    Encoding
+    /// The text is not PEM, or its block has another label than the
+    /// key wanted.
+    Pem(err: pem.Error)
 }
 
 /// The error as one line starting with "ed448: ".
 pub fn (e: Error) message() -> string {
     return match e {
-        KeyLength(got)     => f"ed448: a seed is {seed_size} bytes, not {got}"
+        KeyLength(got)     => f"ed448: a key is {seed_size} bytes, not {got}"
         ContextLength(got) => f"ed448: a context is 255 bytes at most, not {got}"
+        Encoding           => "ed448: not an Ed448 key in PKCS #8 or SubjectPublicKeyInfo"
+        Pem(err)           => f"ed448: {err.message()}"
     }
 }
 
@@ -174,4 +191,62 @@ pub fn sign_ph(seed: string, msg: string, ctx: string) -> Result[string, Error] 
 /// public.
 pub fn verify_ph(public: string, msg: string, sig: string, ctx: string) -> bool {
     return verify_variant(public, 1, ctx, sha3.shake256(msg, 64), sig)
+}
+
+// RFC 8410: PrivateKeyInfo, version 0, the algorithm id-Ed448 (1.3.101.113) without
+// parameters, and the key as an OCTET STRING in an OCTET STRING;
+// SubjectPublicKeyInfo with the key as a BIT STRING. The bytes are those
+// `openssl genpkey -algorithm Ed448` writes.
+let pkcs8_prefix = "\x30\x47\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x71\x04\x3b\x04\x39"
+let spki_prefix = "\x30\x43\x30\x05\x06\x03\x2b\x65\x71\x03\x3a\x00"
+
+/// The seed as DER: PKCS #8, as RFC 8410 writes an Ed448 key.
+pub fn private_der(seed: string) -> Result[string, Error] {
+    if seed.len() != seed_size { return Err(KeyLength(got: seed.len())) }
+    return Ok(pkcs8_prefix + seed)
+}
+
+/// The public key as DER: SubjectPublicKeyInfo.
+pub fn public_der(public: string) -> Result[string, Error] {
+    if public.len() != public_key_size { return Err(KeyLength(got: public.len())) }
+    return Ok(spki_prefix + public)
+}
+
+/// The seed of a PKCS #8 encoding. Only the plain form is read:
+/// version 0, no attributes and no public key attached.
+pub fn private_from_der(der: string) -> Result[string, Error] {
+    if der.len() != pkcs8_prefix.len() + seed_size || der[0..pkcs8_prefix.len()] != pkcs8_prefix {
+        return Err(Encoding)
+    }
+    return Ok(der[pkcs8_prefix.len()..].copy())
+}
+
+/// The public key of a SubjectPublicKeyInfo encoding.
+pub fn public_from_der(der: string) -> Result[string, Error] {
+    if der.len() != spki_prefix.len() + seed_size || der[0..spki_prefix.len()] != spki_prefix {
+        return Err(Encoding)
+    }
+    return Ok(der[spki_prefix.len()..].copy())
+}
+
+/// The seed as PEM: a "PRIVATE KEY" block of `private_der`.
+pub fn private_pem(seed: string) -> Result[string, Error] {
+    return Ok(pem.encode("PRIVATE KEY", private_der(seed)?)?)
+}
+
+/// The public key as PEM: a "PUBLIC KEY" block of `public_der`.
+pub fn public_pem(public: string) -> Result[string, Error] {
+    return Ok(pem.encode("PUBLIC KEY", public_der(public)?)?)
+}
+
+/// The seed of the first "PRIVATE KEY" block of a PEM text.
+pub fn private_from_pem(text: string) -> Result[string, Error] {
+    let der = pem.find(text, "PRIVATE KEY")? or return Err(Encoding)
+    return private_from_der(der)
+}
+
+/// The public key of the first "PUBLIC KEY" block of a PEM text.
+pub fn public_from_pem(text: string) -> Result[string, Error] {
+    let der = pem.find(text, "PUBLIC KEY")? or return Err(Encoding)
+    return public_from_der(der)
 }

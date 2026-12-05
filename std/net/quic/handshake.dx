@@ -232,6 +232,9 @@ fn scheme_hash(scheme: u16) -> string {
 fn signature_valid(key: x509.PublicKey, scheme: u16, content: string, sig: string) -> bool {
     return match key {
         Ed25519(k) => scheme == 0x0807 && ed25519.verify(k, content, sig)
+        // ed448 (0x0808) is not among the schemes offered: a peer's
+        // Ed448 certificate is refused.
+        Ed448(_)   => false
         Ecdsa(k)   => {
             let curve_ok = match k.curve() {
                 P256 => scheme == 0x0403
