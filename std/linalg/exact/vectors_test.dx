@@ -59,3 +59,22 @@ let gf61_sums: [4]u64 = [
     0x1aa7b955fe5a27c4,
     0x9efe35253105b86e,
 ]
+
+// 400 drawn zz cases, seeded with 0x5566.
+let zz_count: size = 400
+let zz_sums: [8]u64 = [
+    0x5f4ce932ebdb773a,
+    0x61274a821372f848,
+    0x3ba2fe43e0ca3b7d,
+    0x7e70afcf6d67fcc5,
+    0xb2eae3a2746cb633,
+    0x469ee86264422936,
+    0x9eb3618f7f2c601c,
+    0xa0a31c9edb321502,
+]
+
+// 40 drawn zzdet cases, seeded with 0x5567.
+let zzdet_count: size = 40
+let zzdet_sums: [1]u64 = [
+    0x9d8172b5d4f5532f,
+]

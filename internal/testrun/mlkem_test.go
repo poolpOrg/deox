@@ -79,23 +79,8 @@ func TestMLKEMAccumulated(t *testing.T) {
 		t.Skip("no C compiler")
 	}
 	t.Parallel()
-	const root = "../../std"
 	const n = 10000
-	dir := t.TempDir()
-	src := filepath.Join(root, "crypto", "mlkem")
-	files, err := filepath.Glob(filepath.Join(src, "*.dx"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range files {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, filepath.Base(f)), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	root, dir := stdWithCopy(t, "crypto/mlkem")
 	long := `@test fn long768() { print(f"768 {accumulated[3](10000)}") }
 @test fn long1024() { print(f"1024 {accumulated[4](10000)}") }
 `
@@ -117,4 +102,45 @@ func TestMLKEMAccumulated(t *testing.T) {
 			t.Errorf("ML-KEM-%s over %d rounds: Go's crypto/mlkem says %s, and the run printed:\n%s", name, n, want, out.String())
 		}
 	}
+}
+
+// stdWithCopy copies the standard library, without the testdata of
+// any package but pkg, to a temporary directory that a test may add
+// files to: the package stays the standard library's, so that its
+// imports of crypto/internal are allowed. It returns the copy's root
+// and pkg's directory in it.
+func stdWithCopy(t *testing.T, pkg string) (string, string) {
+	t.Helper()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	err = filepath.WalkDir(std, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(std, path)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "testdata" && filepath.Dir(rel) != filepath.FromSlash(pkg) {
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(filepath.Join(root, rel), 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(root, rel), data, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, filepath.Join(root, filepath.FromSlash(pkg))
 }

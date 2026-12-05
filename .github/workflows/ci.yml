@@ -217,7 +217,9 @@ jobs:
       # TestFreestanding links none/arm and none/riscv32 with; file(1)
       # to look at what was built; the Vulkan loader, Mesa's lavapipe and
       # SPIRV-Tools for TestVulkan; python3-venv for TestJupyter's
-      # modules. What is built for Windows is the windows-cross job's.
+      # modules; WebKitGTK's WebDriver and Xvfb, the display its
+      # MiniBrowser needs, for TestWebBrowser's WebKit half (#467). What
+      # is built for Windows is the windows-cross job's.
       - uses: ./.github/actions/apt
         with:
           name: driver
@@ -230,6 +232,7 @@ jobs:
             qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
             gcc-arm-none-eabi gcc-riscv64-unknown-elf
             clang-20 lld-20 libclang-rt-20-dev-wasm32
+            webkit2gtk-driver xvfb
             libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
       # The wasi/wasm32 tests: wasmtime runs the modules; the wasi-sdk
       # 26 sysroot is wasi-libc for wasm32-wasip1 (Ubuntu's predates
@@ -285,14 +288,20 @@ jobs:
           node --version
           clang-20 --version
           ls "$WASI_SYSROOT/lib"
-      # TestWebBrowser drives examples/web in a headless Chromium: the
-      # runner image's Google Chrome, which the test then requires
-      # rather than skips without.
-      - name: A headless browser
+      # TestWebBrowser drives examples/web in a headless Chromium, the
+      # runner image's Google Chrome, and in WebKitGTK's MiniBrowser
+      # through WebKitWebDriver, on an Xvfb display the test starts:
+      # both of which the test then requires rather than skips without.
+      - name: The browsers
         run: |
           chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
           "$chrome" --version
           echo "DEOX_BROWSER=$chrome" >> "$GITHUB_ENV"
+          webkit=$(command -v WebKitWebDriver)
+          "$webkit" --help | head -1
+          command -v Xvfb
+          dpkg -L libwebkit2gtk-4.1-0 webkit2gtk-driver | grep -E 'MiniBrowser|WebKitWebDriver' || true
+          echo "DEOX_WEBKIT_DRIVER=$webkit" >> "$GITHUB_ENV"
       - name: Restore the Jupyter modules
         id: jupyter
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -261,7 +261,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		os.Exit(2)
 	}
 	if backend == "llvm" && tgt.PointerBits() == 32 {
-		fmt.Fprintf(os.Stderr, "the LLVM backend does not build for %s: its IR lays memory out with 64-bit pointers (docs/targets.md); build with the C backend (drop -backend=llvm)\n", tgt)
+		fmt.Fprintf(os.Stderr, "the LLVM backend does not build for %s yet: of the 32-bit targets it builds for wasi/wasm32 (docs/microcontrollers.md); build with the C backend (drop -backend=llvm)\n", tgt)
 		os.Exit(2)
 	}
 	info := check(name, src)
