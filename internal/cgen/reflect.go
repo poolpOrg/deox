@@ -418,7 +418,7 @@ func (g *Gen) roundOf(h *types.FieldHandle) *variantRound {
 // variantTest is the C condition that the enum value at x is variant v.
 func (g *Gen) variantTest(en *types.Named, v *types.Variant, x string) string {
 	if isNicheOption(g, en) {
-		if v.Index == 0 {
+		if v.Name == "Some" {
 			return g.optIsSome(en, x)
 		}
 		return g.optIsNone(en, x)

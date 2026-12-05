@@ -102,10 +102,12 @@ function may do with a `T`. A generic function is compiled once for
 each type it is used with, so there is no run-time cost, and the type
 arguments are inferred at the call: `best(players)`.
 
-A bare `T` can only be moved. Anything more is asked for in the bound.
+In a `pub` function, a bare `T` can only be moved, and anything more is
+asked for in the bound. A private function leaves the built-in bounds
+below unwritten: the compiler reads them from its body.
 
 ```dx fails=code/09_bound.dx
-fn is_sorted[T](xs: []T) -> bool {
+pub fn is_sorted[T](xs: []T) -> bool {
     for i in 1..xs.len() {
         if xs[i - 1] > xs[i] { return false }
     }
