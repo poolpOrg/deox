@@ -1,0 +1,25 @@
+@build(os != "none")
+
+// What takes its randomness from the system (std/crypto/rand), which a
+// target with no system does not have: there, make a key from seeds
+// with `keygen_internal` and sign deterministically.
+
+import "crypto/rand"
+
+/// A fresh private key of the set from 3n bytes of `rand`: SK.seed,
+/// SK.prf and PK.seed.
+pub fn generate(set: Set) -> PrivateKey {
+    let n = params(set).n
+    let b = rand.bytes(3 * n)
+    return keygen(set, node_of(b, 0, n), node_of(b, n, n), seed_of(b, 2 * n, n))
+}
+
+/// The signature of msg in the context ctx, hedged with n fresh bytes
+/// of `rand` (FIPS 205 §9.2), so that two signatures of one message
+/// differ. `ContextLength` for a context of more than 255 bytes.
+pub fn (sk: PrivateKey) sign(msg: string, ctx: string) -> Result[string, Error] {
+    let m = framed(msg, ctx)?
+    let n = sk.c.p.n
+    let r = rand.bytes(n)
+    return Ok(sign_with(sk.c, m, node_of(r, 0, n)))
+}

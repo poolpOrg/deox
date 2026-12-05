@@ -43,17 +43,33 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
+// webkitDriver is WebKitGTK's WebDriver for TestWebBrowser:
+// DEOX_WEBKIT_DRIVER, which the CI job sets and the test then
+// requires, or WebKitWebDriver on the PATH.
+func webkitDriver(t *testing.T) string {
+	if d := os.Getenv("DEOX_WEBKIT_DRIVER"); d != "" {
+		if _, err := os.Stat(d); err != nil {
+			t.Fatalf("DEOX_WEBKIT_DRIVER is %s: %v", d, err)
+		}
+		return d
+	}
+	if p, err := exec.LookPath("WebKitWebDriver"); err == nil {
+		return p
+	}
+	t.Skip("no WebKitWebDriver: set DEOX_WEBKIT_DRIVER")
+	return ""
+}
+
 // TestWebBrowser builds examples/web with deox web, serves it with a
-// greeting beside it, and loads it in a headless Chromium, which runs
-// it to its end with ?arg=selftest: it fetches the greeting and counts
-// three clicks on its button, and the page's final DOM is what that
-// leaves (docs/js.md, step 6).
+// greeting beside it, and loads it in a headless Chromium and in
+// WebKitGTK, which run it to its end with ?arg=selftest: it fetches the
+// greeting and counts three clicks on its button, and the page's final
+// DOM is what that leaves (docs/js.md, step 6; #467).
 func TestWebBrowser(t *testing.T) {
 	wasmReady(t)
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
 		t.Skip("no binaryen, for Asyncify")
 	}
-	chrome := browser(t)
 	src, err := filepath.Abs("../../examples/web")
 	if err != nil {
 		t.Fatal(err)
@@ -79,17 +95,36 @@ func TestWebBrowser(t *testing.T) {
 		mu.Unlock()
 	}))
 	defer srv.Close()
-	// Chromium runs the page under DevTools, and the test waits in real
-	// time for its status to say how the program ended: a virtual time
-	// budget may run out while the page waits on what it does not count.
-	dom, logged := drive(t, chrome, filepath.Join(dir, "profile"), srv.URL+"/?arg=selftest")
-	defer func() {
+	url := srv.URL + "/?arg=selftest"
+	report := func(t *testing.T, logged string) {
 		if t.Failed() {
 			mu.Lock()
 			defer mu.Unlock()
 			t.Logf("the page asked for:\n%s\nthe page logged:\n%s", strings.Join(asked, "\n"), logged)
 		}
-	}()
+	}
+	t.Run("chromium", func(t *testing.T) {
+		chrome := browser(t)
+		// Chromium runs the page under DevTools, and the test waits in
+		// real time for its status to say how the program ended: a
+		// virtual time budget may run out while the page waits on what
+		// it does not count.
+		dom, logged := drive(t, chrome, filepath.Join(dir, "profile"), url)
+		defer report(t, logged)
+		checkPage(t, dom)
+	})
+	t.Run("webkitgtk", func(t *testing.T) {
+		wd := startWebDriver(t, webkitDriver(t), func(port int) []string { return []string{fmt.Sprintf("--port=%d", port)} }, map[string]any{}, true)
+		defer wd.stop()
+		dom, logged := driveWebDriver(t, wd, url)
+		defer report(t, logged)
+		checkPage(t, dom)
+	})
+}
+
+// checkPage holds the page's final DOM to what the selftest leaves: the
+// greeting fetched, three clicks counted, and the program's status 0.
+func checkPage(t *testing.T, dom string) {
 	app := regexp.MustCompile(`<div id="app">.*?</div>`).FindString(dom)
 	want := `<div id="app"><h1>A counter</h1><p id="greeting">hello from the server</p><p id="count">3</p><button id="more">more</button></div>`
 	if app != want {
