@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"debug/elf"
 	"encoding/binary"
 	"os"
@@ -12,7 +13,9 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/poolpOrg/deox/internal/board"
 	"github.com/poolpOrg/deox/internal/espimage"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
@@ -362,6 +365,90 @@ func TestRV32Atomics(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// blinkWant is what blink.dx prints before its panic, and the panic's
+// message, which the board host writes to the console too.
+const blinkWant = "blink true\nblink false\nblink true\npanic: integer overflow in +\n"
+
+// TestRV32VirtBlink runs the ESP32-C3's firmware path on an emulated
+// machine: blink.dx and atomics.dx, built by both backends for
+// none-esp32c3/riscv32, linked under the C3's script with the C3's board
+// host, its figures those of qemu's riscv32 virt machine (board.Virt:
+// a 16550 for the UART, SiFive's test device to end it), and run by
+// qemu-system-riscv32 on a CPU without the A extension. The entry sets
+// the stack and zeroes .bss in machine mode, and the runtime's atomics
+// take its own critical section, mstatus.MIE, which user-mode qemu
+// never runs. blink.dx's panic must reach the UART and end the machine
+// with status 1; atomics.dx must print what a hosted build does and end
+// it with 0 (docs/microcontrollers.md, step 4).
+func TestRV32VirtBlink(t *testing.T) {
+	for _, tool := range []string{"clang", "ld.lld", "qemu-system-riscv32"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	tg, err := target.Parse("none-esp32c3/riscv32")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chip := board.Virt()
+	cache, dir := t.TempDir(), t.TempDir()
+	script, hostC, host := filepath.Join(dir, "virt.ld"), filepath.Join(dir, "virt.c"), filepath.Join(dir, "virt.o")
+	if err := os.WriteFile(script, []byte(chip.Script()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hostC, []byte(chip.Host()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := append(append([]string{"--target=" + tg.Triple()}, target.FreeArchFlags(tg)...),
+		"-std=gnu11", "-O2", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-ffunction-sections", "-fdata-sections", "-c", hostC, "-o", host)
+	if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+		t.Skipf("this clang does not build for riscv32: %v\n%s", err, out)
+	}
+	libgcc := freestandingLibgcc(tg)
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
+			run := func(name string) (string, int) {
+				t.Helper()
+				src, _ := filepath.Abs("testdata/freestanding/" + name + ".dx")
+				obj, bin := filepath.Join(dir, backend+"-"+name+".o"), filepath.Join(dir, backend+"-"+name+".elf")
+				if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", tg.String(), "-o", obj, src); code != 0 {
+					t.Fatalf("deox build %s: exit %d\n%s%s", name, code, out, errs)
+				}
+				link := []string{"-static", "--gc-sections", "-T", script, "-o", bin, host, obj}
+				if libgcc != "" {
+					link = append(link, libgcc)
+				}
+				if out, err := exec.Command("ld.lld", link...).CombinedOutput(); err != nil {
+					if libgcc == "" && strings.Contains(string(out), "undefined symbol: __") {
+						t.Skipf("no riscv64-unknown-elf-gcc for the libgcc this link needs:\n%s", out)
+					}
+					t.Fatalf("linking %s: %v\n%s", name, err, out)
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "qemu-system-riscv32", "-M", chip.Machine, "-cpu", "rv32,a=false,zawrs=false", "-bios", "none",
+					"-display", "none", "-serial", "stdio", "-monitor", "none", "-kernel", bin)
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				code := 0
+				if ee, ok := err.(*exec.ExitError); ok {
+					code = ee.ExitCode()
+				} else if err != nil {
+					t.Fatalf("qemu-system-riscv32 -M %s: %v\n%s", chip.Machine, err, out)
+				}
+				return string(out), code
+			}
+			if out, code := run("blink"); out != blinkWant || code != 1 {
+				t.Errorf("blink.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, blinkWant)
+			}
+			if out, code := run("atomics"); out != atomicsWant || code != 0 {
+				t.Errorf("atomics.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, atomicsWant)
+			}
+		})
 	}
 }
 

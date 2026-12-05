@@ -36,7 +36,12 @@ type Chip struct {
 	UART, FIFO, Status        uint64
 	TxCountShift, TxCountMask uint64
 	TxFIFO                    uint64
-	Source                    string // the document and its tables
+	// A 16550 for the UART at UART instead, and the address of a device
+	// whose write ends the machine, or 0: qemu's virt has both.
+	UART16550 bool
+	Exit      uint64
+	Machine   string // the qemu machine (-M) a board is, or ""
+	Source    string // the document and its tables
 }
 
 // The ESP32-C3. Figures from the ESP32-C3 Technical Reference Manual,
@@ -82,6 +87,35 @@ var esp32c3 = Chip{
 }
 
 var chips = map[string]Chip{"esp32c3": esp32c3}
+
+// qemuVirt is qemu's riscv32 virt machine under the ESP32-C3's script and
+// host, which no target names: what TestRV32VirtBlink runs the C3's
+// firmware path on. Its figures are the machine's own device tree
+// (qemu-system-riscv32 -M virt,dumpdtb=, qemu 11.1.1): 128 MB of RAM
+// at 0x8000_0000 (memory@80000000), an ns16550a at 0x1000_0000
+// (serial@10000000, the chosen stdout-path), and SiFive's test device
+// at 0x10_0000 (test@100000, whose poweroff value is 0x5555). The
+// script's four regions are carved out of the RAM in the C3's order;
+// qemu's -kernel loads each where it links, as the bootloader would.
+var qemuVirt = Chip{
+	Name: "qemuvirt",
+	Regions: []Region{
+		{"iram", "rx", 0x8000_0000, 64 << 10},
+		{"dram", "rw", 0x8021_0000, 1 << 20},
+		{"irom", "rx", 0x8001_0000, 1 << 20},
+		{"drom", "r", 0x8011_0000, 1 << 20},
+	},
+	Stack:     32 << 10,
+	UART:      0x1000_0000,
+	UART16550: true,
+	Exit:      0x10_0000,
+	Machine:   "virt",
+	Source:    "qemu 11.1.1's riscv32 virt, its device tree (dumpdtb)",
+}
+
+// Virt is qemu's riscv32 virt machine as a board for the ESP32-C3's
+// script and host, for a test to run the chip's firmware path on.
+func Virt() Chip { return qemuVirt }
 
 // Lookup returns the chip a target's Board names, or an error that
 // says which chips can be built as firmware.
@@ -131,6 +165,12 @@ func (c Chip) Host() string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "/* The board host of %s, from internal/board. Figures: %s. */\n", c.Name, c.Source)
 	fmt.Fprintf(&sb, "#define UART_BASE 0x%Xu\n#define UART_FIFO_OFF 0x%Xu\n#define UART_STATUS_OFF 0x%Xu\n", c.UART, c.FIFO, c.Status)
+	if c.UART16550 {
+		sb.WriteString("#define UART_16550 1\n")
+	}
+	if c.Exit != 0 {
+		fmt.Fprintf(&sb, "#define EXIT_BASE 0x%Xu\n", c.Exit)
+	}
 	fmt.Fprintf(&sb, "#define UART_TXCNT_SHIFT %d\n#define UART_TXCNT_MASK 0x%Xu\n#define UART_TXFIFO %d\n", c.TxCountShift, c.TxCountMask, c.TxFIFO)
 	sb.WriteString(host)
 	return sb.String()

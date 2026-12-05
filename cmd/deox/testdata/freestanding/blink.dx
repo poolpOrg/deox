@@ -1,0 +1,18 @@
+// A blink for a board with no LED (cmd/deox/free_test.go,
+// TestCortexMBlink): three lines to the console, then a panic, whose
+// message must reach the console too and whose exit the machine reports
+// as an error (docs/microcontrollers.md, step 4). It prints no integer,
+// whose digits an ARMv6-M divides by libgcc's call: the M0+'s firmware
+// links without the bare-metal gcc.
+fn main() {
+    let mut on = false
+    for _ in 0..3 {
+        on = !on
+        print(f"blink {on}")
+    }
+    let mut level: u8 = 254
+    for _ in 0..3 {
+        level += 1
+    }
+    print(f"never {level == 0}")
+}
