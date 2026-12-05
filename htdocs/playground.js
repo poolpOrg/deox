@@ -1,0 +1,357 @@
+// deox.cc/playground: the program goes to the service at api/ (cmd/deox-play),
+// which answers with a WebAssembly module or the compiler's errors; the
+// module runs here through the host the service serves (deox_host.js),
+// with the files of the panel under / and the arguments of the box.
+// Examples come from examples/index.json, which build.py writes with each
+// one's preset from presets.json: its arguments, files and standard input.
+
+const API = "api";
+const DEFAULT = "examples/hello/hello.dx";
+const TEXT_LIMIT = 256 * 1024; // a file the program wrote is shown as text below this
+
+const $ = (id) => document.getElementById(id);
+const src = $("src"), out = $("out"), status = $("status"), args = $("args"), stdin = $("stdin");
+const select = $("example"), runButton = $("run"), fmtButton = $("fmt"), shareButton = $("share");
+const filesBox = $("files"), filesSummary = $("files-summary");
+
+let examples = [];
+let host = null;
+let running = false;
+// The files under /: name -> { text } or { bytes }, and whether the last run wrote it.
+const files = new Map();
+const written = new Set();
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder("utf-8", { fatal: true });
+
+// ---- the program's source: an example, a shared link, or the last one typed ----
+
+const b64 = {
+  encode: (s) => btoa(String.fromCharCode(...encoder.encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
+  decode: (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))),
+};
+
+function setSource(text, name) {
+  src.value = text;
+  $("src-name").textContent = name;
+  try { localStorage.setItem("playground.src", text); localStorage.setItem("playground.name", name); } catch {}
+}
+
+function applyPreset(e) {
+  const p = (e && e.preset) || {};
+  args.value = p.args ?? (e && /\bselftest\b/.test(src.value) ? "selftest" : "");
+  stdin.value = p.stdin ?? "";
+  files.clear();
+  written.clear();
+  for (const [name, text] of Object.entries(p.files ?? {})) files.set(name, { text });
+  renderFiles();
+}
+
+async function loadExample(file) {
+  const r = await fetch(file);
+  if (!r.ok) throw new Error(`${file}: ${r.status}`);
+  setSource(await r.text(), file.split("/").pop());
+  applyPreset(examples.find((e) => e.file === file));
+  const url = new URL(location);
+  url.searchParams.set("example", file);
+  url.hash = "";
+  history.replaceState(null, "", url);
+}
+
+async function loadExamples() {
+  try {
+    examples = await (await fetch("examples/index.json")).json();
+  } catch {
+    select.innerHTML = '<option value="">no examples: run build.py</option>';
+    return;
+  }
+  select.innerHTML = "";
+  for (const kind of ["example", "snippet"]) {
+    const group = document.createElement("optgroup");
+    group.label = kind === "example" ? "examples/" : "from the pages";
+    for (const e of examples.filter((e) => e.kind === kind)) {
+      const o = document.createElement("option");
+      o.value = e.file;
+      o.textContent = e.wasm ? (e.title ? `${e.name} — ${e.title}` : e.name) : `${e.name} (not for the browser${e.why ? ": " + e.why : ""})`;
+      o.disabled = !e.wasm;
+      group.append(o);
+    }
+    select.append(group);
+  }
+  const custom = document.createElement("option");
+  custom.value = "";
+  custom.textContent = "your program";
+  select.prepend(custom);
+}
+
+async function initialSource() {
+  const params = new URLSearchParams(location.search);
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.get("state")) {
+    try {
+      const s = JSON.parse(b64.decode(hash.get("state")));
+      setSource(s.src || "", s.name || "shared.dx");
+      args.value = s.args || "";
+      stdin.value = s.stdin || "";
+      files.clear();
+      for (const [name, text] of Object.entries(s.files || {})) files.set(name, { text });
+      renderFiles();
+      select.value = "";
+      return;
+    } catch {}
+  }
+  const example = params.get("example");
+  if (example) {
+    try { await loadExample(example); select.value = example; return; } catch (e) { say(String(e), true); }
+  }
+  let saved = null;
+  try { saved = localStorage.getItem("playground.src"); } catch {}
+  if (saved) {
+    let name = "main.dx";
+    try { name = localStorage.getItem("playground.name") || name; } catch {}
+    setSource(saved, name);
+    applyPreset(examples.find((e) => e.file.endsWith("/" + name)));
+    select.value = "";
+    return;
+  }
+  try { await loadExample(DEFAULT); select.value = DEFAULT; } catch (e) { say(String(e), true); }
+}
+
+// ---- the files panel ----
+
+function renderFiles() {
+  filesBox.textContent = "";
+  for (const [name, f] of files) {
+    const row = document.createElement("div");
+    row.className = "file" + (written.has(name) ? " written" : "");
+    const head = document.createElement("div");
+    head.className = "file-head";
+    const nameInput = document.createElement("input");
+    nameInput.value = name;
+    nameInput.spellcheck = false;
+    nameInput.setAttribute("aria-label", "File name");
+    nameInput.addEventListener("change", () => {
+      const to = nameInput.value.trim().replace(/^\/+/, "");
+      if (!to || to === name) { nameInput.value = name; return; }
+      files.delete(name);
+      files.set(to, f);
+      renderFiles();
+    });
+    const note = document.createElement("span");
+    note.textContent = f.bytes ? `${f.bytes.length} bytes, binary` : written.has(name) ? "written by the program" : "";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "btn btn-small";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => { files.delete(name); written.delete(name); renderFiles(); });
+    head.append(nameInput, note);
+    if (f.bytes) {
+      const a = document.createElement("a");
+      a.className = "btn btn-small";
+      a.textContent = "Download";
+      a.download = name.split("/").pop();
+      a.href = URL.createObjectURL(new Blob([f.bytes]));
+      head.append(a);
+    }
+    head.append(remove);
+    row.append(head);
+    if (!f.bytes) {
+      const body = document.createElement("textarea");
+      body.className = "editor small";
+      body.spellcheck = false;
+      body.value = f.text;
+      body.setAttribute("aria-label", `The content of ${name}`);
+      body.addEventListener("input", () => { f.text = body.value; written.delete(name); row.classList.remove("written"); note.textContent = ""; });
+      row.append(body);
+    }
+    filesBox.append(row);
+  }
+  filesSummary.textContent = files.size === 0 ? "Files (none)" : `Files (${files.size})`;
+}
+
+function addFile() {
+  let name = "new.txt", k = 1;
+  while (files.has(name)) name = `new${++k}.txt`;
+  files.set(name, { text: "" });
+  renderFiles();
+  $("files-panel").open = true;
+  const inputs = filesBox.querySelectorAll("input");
+  inputs[inputs.length - 1].focus();
+}
+
+// The files as the program left them: what it wrote or changed replaces
+// what the panel had, as text when it reads as text.
+function takeFiles(result) {
+  let n = 0;
+  for (const [path, data] of Object.entries(result)) {
+    const name = path.replace(/^\/+/, "");
+    const had = files.get(name);
+    if (had && had.text !== undefined && encoder.encode(had.text).length === data.length) {
+      let same = true;
+      const was = encoder.encode(had.text);
+      for (let i = 0; i < data.length && same; i++) same = was[i] === data[i];
+      if (same) continue;
+    }
+    if (had && had.bytes && had.bytes.length === data.length && had.bytes.every((b, i) => b === data[i])) continue;
+    let entry = { bytes: data };
+    if (data.length <= TEXT_LIMIT && !data.includes(0)) {
+      try { entry = { text: decoder.decode(data) }; } catch {}
+    }
+    files.set(name, entry);
+    written.add(name);
+    n++;
+  }
+  for (const name of [...files.keys()]) {
+    if (!(("/" + name) in result) && !(name in result)) { files.delete(name); written.delete(name); }
+  }
+  renderFiles();
+  return n;
+}
+
+// ---- arguments: split on spaces, with quotes for an argument that has one ----
+
+function argv() {
+  const list = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let m;
+  while ((m = re.exec(args.value))) list.push(m[1] ?? m[2] ?? m[3]);
+  return list;
+}
+
+// ---- output ----
+
+function clear() { out.textContent = ""; }
+function append(text, cls) {
+  const s = document.createElement("span");
+  if (cls) s.className = cls;
+  s.textContent = text;
+  out.append(s);
+  out.scrollTop = out.scrollHeight;
+}
+function say(text, isError) {
+  status.textContent = text;
+  status.classList.toggle("err", !!isError);
+}
+
+// ---- compile and run ----
+
+async function compile(source) {
+  const t0 = performance.now();
+  let r;
+  try {
+    r = await fetch(`${API}/compile`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: source });
+  } catch (e) {
+    throw new Error("the playground service is not reachable; the program cannot be compiled here");
+  }
+  const ms = Math.round(performance.now() - t0);
+  if (r.status === 422) return { errors: await r.text(), ms };
+  if (!r.ok) throw new Error(`compiling failed: ${r.status} ${(await r.text()).trim()}`);
+  return { wasm: await r.arrayBuffer(), ms, cached: r.headers.get("X-Cache") === "hit" };
+}
+
+async function run() {
+  if (running) return;
+  running = true;
+  runButton.disabled = true;
+  clear();
+  say("compiling…");
+  try {
+    const c = await compile(src.value);
+    if (c.errors) {
+      append(c.errors, "err");
+      say(`the compiler refused it (${c.ms} ms)`, true);
+      return;
+    }
+    if (!host) host = await import(`./${API}/host.js`);
+    say(`compiled in ${c.ms} ms${c.cached ? ", cached" : ""}; running…`);
+    const name = $("src-name").textContent.replace(/\.dx$/, "") || "main";
+    const input = {};
+    for (const [n, f] of files) input["/" + n] = f.bytes ?? f.text;
+    const t0 = performance.now();
+    const r = await host.run(c.wasm, {
+      args: [name, ...argv()],
+      stdin: stdin.value,
+      files: input,
+      stdout: (t) => append(t, ""),
+      stderr: (t) => append(t, "err"),
+    });
+    const ms = Math.round(performance.now() - t0);
+    const wrote = takeFiles(r.files || {});
+    const parts = [`compiled in ${c.ms} ms${c.cached ? " (cached)" : ""}`, `ran in ${ms} ms`, `exited with status ${r.code}`];
+    if (wrote) parts.push(`wrote ${wrote} file${wrote > 1 ? "s" : ""}: see the files panel`);
+    if (!r.jspi) parts.push("this browser cannot suspend WebAssembly: a sleep waits in a loop, and fetch fails");
+    say(parts.join(", "), r.code !== 0);
+  } catch (e) {
+    append(String(e.message || e) + "\n", "err");
+    say("could not run the program", true);
+  } finally {
+    running = false;
+    runButton.disabled = false;
+  }
+}
+
+async function format() {
+  let r;
+  try {
+    r = await fetch(`${API}/fmt`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: src.value });
+  } catch {
+    say("the playground service is not reachable", true);
+    return;
+  }
+  const text = await r.text();
+  if (r.status === 422) {
+    clear();
+    append(text, "err");
+    say("deox fmt refused it", true);
+    return;
+  }
+  if (!r.ok) { say(`formatting failed: ${r.status}`, true); return; }
+  const at = src.selectionStart;
+  setSource(text, $("src-name").textContent);
+  src.selectionStart = src.selectionEnd = Math.min(at, text.length);
+  say("formatted as deox fmt would");
+}
+
+async function share() {
+  const state = { src: src.value, name: $("src-name").textContent, args: args.value, stdin: stdin.value, files: {} };
+  for (const [n, f] of files) if (f.text !== undefined) state.files[n] = f.text;
+  const url = new URL(location);
+  url.search = "";
+  url.hash = "state=" + b64.encode(JSON.stringify(state));
+  history.replaceState(null, "", url);
+  try {
+    await navigator.clipboard.writeText(url.toString());
+    say("the address of this program, with its arguments and files, is in the clipboard");
+  } catch {
+    say("the address bar now holds this program, with its arguments and files");
+  }
+}
+
+// ---- wiring ----
+
+runButton.addEventListener("click", run);
+fmtButton.addEventListener("click", format);
+shareButton.addEventListener("click", share);
+$("add-file").addEventListener("click", addFile);
+select.addEventListener("change", async () => {
+  if (!select.value) return;
+  try { await loadExample(select.value); clear(); say("loaded, with its arguments and files; run it"); } catch (e) { say(String(e), true); }
+});
+src.addEventListener("input", () => {
+  select.value = "";
+  try { localStorage.setItem("playground.src", src.value); } catch {}
+});
+src.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && !e.shiftKey) {
+    e.preventDefault();
+    const [a, b] = [src.selectionStart, src.selectionEnd];
+    src.setRangeText("    ", a, b, "end");
+    src.dispatchEvent(new Event("input"));
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
+});
+
+await loadExamples();
+await initialSource();

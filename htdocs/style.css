@@ -267,6 +267,44 @@ h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: no
   .claim .code { font-size: 12.5px; padding: 12px; }
 }
 
+/* ---------- playground (playground.html) ---------- */
+.play-intro { padding: 48px 0 20px; }
+.play kbd { font-family: var(--mono); font-size: .85em; border: 1px solid var(--rule); padding: 0 .35em; box-shadow: 1px 1px 0 var(--rule); }
+.play-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 18px; margin: 0 0 22px; }
+.play-bar label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--dim); min-width: 0; }
+.play-bar select, .play-bar input {
+  font-family: var(--mono); font-size: 14px; color: var(--ink); background: var(--card);
+  border: var(--px) solid var(--rule); border-radius: 0; padding: 6px 10px; box-shadow: 2px 2px 0 var(--rule); max-width: 100%;
+}
+.play-bar select { max-width: 420px; }
+.play-bar input { width: 360px; }
+main.wide { max-width: 1480px; }
+.play-grid { display: grid; grid-template-columns: 3fr 2fr; gap: 22px; align-items: stretch; }
+.play-grid .term { display: flex; flex-direction: column; min-height: max(560px, calc(100vh - 300px)); }
+.editor {
+  display: block; width: 100%; min-height: 480px; flex: 1; resize: vertical; margin: 0; border: 0; border-radius: 0; outline: 0;
+  color: var(--ink); background: var(--code-bg); font-family: var(--mono); font-size: 15px; line-height: 1.55; tab-size: 4; padding: 18px 20px;
+}
+.editor:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.editor.small { min-height: 120px; flex: none; border: var(--px) solid var(--rule); box-shadow: 4px 4px 0 var(--rule); font-size: 14px; }
+.term-body.out { flex: 1; min-height: 0; overflow-y: auto; }
+.play-inputs { display: grid; grid-template-columns: 3fr 2fr; gap: 22px; margin-top: 22px; }
+.play-panel summary { cursor: pointer; font-family: var(--pixel); font-weight: 600; font-size: 20px; margin-bottom: 8px; }
+.play-panel .fine { margin: 0 0 14px; }
+.file { margin: 0 0 18px; }
+.file-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+.file-head input {
+  font-family: var(--mono); font-size: 14px; font-weight: 600; color: var(--ink); background: var(--card);
+  border: var(--px) solid var(--rule); border-radius: 0; padding: 4px 10px; box-shadow: 2px 2px 0 var(--rule); width: 220px; max-width: 100%;
+}
+.file-head span { font-size: 13px; color: var(--dim); flex: 1; }
+.file.written .file-head span { color: var(--ink); }
+.file.written .editor.small { box-shadow: 4px 4px 0 var(--accent); }
+.out .err, .status.err { color: #b42318; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .out .err, :root:not([data-theme="light"]) .status.err { color: #ff7b72; } }
+:root[data-theme="dark"] .out .err, :root[data-theme="dark"] .status.err { color: #ff7b72; }
+.status { padding: 6px 20px; border-top: var(--px) solid var(--rule); font-size: 13px; color: var(--dim); background: var(--soft); }
+
 /* ---------- generated pages: docs, the standard library, examples (build.py) ---------- */
 .doc main { max-width: 900px; padding-top: 24px; }
 .doc > nav { max-width: 900px; margin: 18px auto 0; padding: 0 16px; font-size: 15px; color: var(--dim); }
@@ -305,8 +343,12 @@ h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: no
 
 /* ---------- small screens ---------- */
 @media (max-width: 860px) {
-  .hero, .install { grid-template-columns: 1fr; gap: 32px; }
+  .hero, .install, .play-grid, .play-inputs { grid-template-columns: 1fr; gap: 32px; }
   .mascot { width: 120px; }
+  .play-grid .term { min-height: 0; }
+  .editor { min-height: 360px; }
+  .term-body.out { min-height: 200px; max-height: 60vh; }
+  .play-bar input, .play-bar select { width: 100%; max-width: none; }
   .hero { padding-top: 48px; }
   /* every link stays reachable: the nav wraps under the logo, and the bar
      scrolls away with the page instead of covering a third of a phone */

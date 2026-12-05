@@ -1,0 +1,56 @@
+{
+  "_": "What the playground runs each example with: its arguments, the files it finds under /, and its standard input. build.py folds this into examples/index.json. The files named in \"shared\" are given to every example that lists them in \"use\". \"browser\": false keeps an example out of the browser when `deox check` passes but `deox web` cannot build it, with \"why\".",
+  "shared": {
+    "poem.txt": "The platypus, when evening falls,\nputs down the laptop, leaves the halls,\nand swims a while, and thinks of none\nof all the builds it has begun.\n\nThe river does not run a test.\nThe river does not know the rest.\nIt only carries, cold and wide,\nwhatever floats along its side.\n",
+    "notes.txt": "deox notes\n\n- a value has one owner, and the owner drops it at the end of its scope\n- a ref borrows, a weak may be gone, an own moves\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
+  },
+  "examples/asm.dx": {
+    "args": "run fact.s",
+    "files": {
+      "fact.s": "; 10 factorial on the register machine: r0 counts down,\n; r1 holds the product, r2 is the constant 1.\n    li r0, 10\n    li r1, 1\n    li r2, 1\nloop:\n    cmp r0, r2\n    jlt done\n    mul r1, r0\n    sub r0, r2\n    jmp loop\ndone:\n    print r1\n    halt\n"
+    }
+  },
+  "examples/big.dx": { "args": "fact 60" },
+  "examples/calc.dx": {
+    "browser": false,
+    "why": "links libm, which WebAssembly does not have",
+    "args": "",
+    "stdin": "x = 6 * 7\nx\nf(a, b) = a ^ 2 + b\nf(3, 4)\nsqrt(2)\nx / 0\nmax(x, 100) - min(1, 2)\n"
+  },
+  "examples/chip8.dx": { "args": "selftest" },
+  "examples/csv.dx": {
+    "args": "crew.csv --where role=engineer --sort age --desc --select name,age,city",
+    "files": {
+      "crew.csv": "name,role,age,city,note\nAda,engineer,36,London,\"wrote \"\"the\"\" notes\"\nGrace,admiral,85,\"Arlington, VA\",\nLinus,engineer,54,Portland,\nMargaret,engineer,9,Boston,\nÉmile,mathematician,,Paris,\nKen,engineer,81,Berkeley,unix\n"
+    }
+  },
+  "examples/diff.dx": {
+    "args": "old.txt new.txt",
+    "files": {
+      "old.txt": "fn main() {\n    let name = \"world\"\n    print(f\"hello, {name}\")\n    print(\"done\")\n}\n",
+      "new.txt": "fn main() {\n    let name = \"deox\"\n    print(f\"hello, {name}\")\n    print(f\"bye, {name}\")\n    print(\"done\")\n}\n"
+    }
+  },
+  "examples/gz.dx": { "args": "c poem.txt poem.txt.gz", "use": ["poem.txt"] },
+  "examples/maze.dx": { "args": "30 10 7" },
+  "examples/md.dx": {
+    "args": "page.md",
+    "files": {
+      "page.md": "# A page\n\nA paragraph with `code`, **strong** words and *emphasis*,\nand a [link](https://deox.cc).\n\n- one\n- two\n\n1. first\n2. second\n\n> a quote\n\n```\nfn main() {\n    print(\"hello\")\n}\n```\n\n---\n\nA backslash hides a \\*star\\*.\n"
+    }
+  },
+  "examples/pack.dx": { "args": "c notes.txt notes.pack", "use": ["notes.txt"] },
+  "examples/pipe.dx": { "args": "-workers 4 -limit 200" },
+  "examples/rx.dx": { "args": "the\\s+\\w+er poem.txt notes.txt", "use": ["poem.txt", "notes.txt"] },
+  "examples/sim.dx": { "args": "-tills 2 -customers 12 -seed 3 -v" },
+  "examples/sum.dx": { "args": "poem.txt notes.txt", "use": ["poem.txt", "notes.txt"] },
+  "examples/tar.dx": { "args": "c texts.tar poem.txt notes.txt", "use": ["poem.txt", "notes.txt"] },
+  "examples/tpl.dx": {
+    "args": "page.txt data.json",
+    "files": {
+      "page.txt": "Hello, {{ user.name }}! Welcome to {{ site | upper }}.\n{% if user.admin %}\nYou are an admin; your first language is {{ user.langs.0 }}.\n{% else %}\nYou are a guest.\n{% end %}\n{% for order in orders %}\nOrder {{ order.id }}{% if order.paid %} (paid){% end %}:\n  {% for item in order.items %}\n  - {{ item.n }} x {{ item.what }}\n  {% end %}\n{% end %}\nTotal: {{ total }}, raw: {{ user.langs | json }}\n",
+      "data.json": "{\n  \"site\": \"deox\",\n  \"user\": {\"name\": \"Ada\", \"admin\": true, \"langs\": [\"en\", \"fr\"]},\n  \"total\": 41.5,\n  \"orders\": [\n    {\"id\": 7, \"items\": [{\"what\": \"tea\", \"n\": 2}, {\"what\": \"cup\", \"n\": 1}], \"paid\": true},\n    {\"id\": 8, \"items\": [], \"paid\": false}\n  ]\n}\n"
+    }
+  },
+  "examples/wordcount.dx": { "args": "poem.txt notes.txt", "use": ["poem.txt", "notes.txt"] }
+}
