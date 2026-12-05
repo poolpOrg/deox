@@ -1374,6 +1374,13 @@ conversions are: <code>u64.wrapping_mul(a, b)</code> keeps the low bits,
 <code>u8.saturating_add(a, b)</code> clamps to the type's range, and
 <code>i32.checked_sub(a, b)</code> is an <code>Option[i32]</code>, <code>None</code> where the others
 would differ from the true result. Both operands have the type named.</li>
+<li><strong>Multi-word arithmetic</strong> has the carry: <code>u64.add_carry(a, b, c)</code> is
+the pair <code>(s, o)</code> of <code>a + b + c</code> modulo 2^64 and its carry out, 0 or
+1, and <code>u64.sub_borrow(a, b, c)</code> the pair of <code>a − b − c</code> and its
+borrow out, so that a chain over the words of two numbers adds or
+subtracts them, as Go's <code>bits.Add64</code> does. Only <code>c</code>'s low bit counts.
+<code>u32</code> has them too, and no other type. The three operands have the
+type named, and the compilers make a chain of them ADC or SBB.</li>
 <li>An integer power is named on the type too: <code>i64.pow(x, n)</code> is <code>x</code>
 multiplied by itself <code>n</code> times, <code>1</code> for <code>n == 0</code>, and traps on
 overflow as <code>*</code> does; <code>wrapping_pow</code>, <code>saturating_pow</code> and
@@ -1563,7 +1570,8 @@ output, except through <code>declassify(s)</code>, the prelude function that
 gives the <code>T</code> inside. Code that handles keys is held by the checker to
 the rules constant-time code is written by (docs/secrets.md):</p>
 <ul>
-<li><code>&amp; | ^ ~</code> on secrets, the wrapping forms of §4.3 but the power, and
+<li><code>&amp; | ^ ~</code> on secrets, the wrapping forms of §4.3 but the power,
+<code>add_carry</code> and <code>sub_borrow</code> (a pair of secrets), and
 shifts by a public count give secrets. A shift by a secret count is an error.</li>
 <li><code>+ - *</code> and unary <code>-</code> on a secret are errors, whose message gives the
 wrapping form: the trap is a branch on the operands. So are the

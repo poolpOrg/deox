@@ -170,6 +170,7 @@ idea:</p>
 <tr><td><code>avx512</code></td><td>AVX-512 F, BW and VL (<code>CPUID.7.0:EBX[16, 30, 31]</code>), with the zmm state saved (<code>XCR0[7:5]</code>)</td><td>none</td></tr>
 <tr><td><code>avx2</code></td><td>AVX2 (<code>CPUID.7.0:EBX[5]</code>), with the ymm state saved (<code>XCR0[2:1]</code>)</td><td>none</td></tr>
 <tr><td><code>bmi2</code></td><td>BMI2 (<code>CPUID.7.0:EBX[8]</code>): <code>rorx</code>, <code>shlx</code>, <code>mulx</code></td><td>none</td></tr>
+<tr><td><code>adx</code></td><td>ADX (<code>CPUID.7.0:EBX[19]</code>): <code>adcx</code>, <code>adox</code>, two carry chains</td><td>none</td></tr>
 </tbody>
 </table>
 <p>A name also implies what its kernels need beside it: on amd64, <code>aes</code>,

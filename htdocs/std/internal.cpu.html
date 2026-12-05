@@ -79,6 +79,7 @@ marked yet.</p>
 <li><a href="#avx512"><code>pub fn avx512() -&gt; bool</code></a></li>
 <li><a href="#avx2"><code>pub fn avx2() -&gt; bool</code></a></li>
 <li><a href="#bmi2"><code>pub fn bmi2() -&gt; bool</code></a></li>
+<li><a href="#adx"><code>pub fn adx() -&gt; bool</code></a></li>
 <li><a href="#aesenc"><code>pub fn aesenc(s: Simd[u8, 16], k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
 <li><a href="#aesenclast"><code>pub fn aesenclast(s: Simd[u8, 16], k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
 <li><a href="#aesdec"><code>pub fn aesdec(s: Simd[u8, 16], k: Simd[u8, 16]) -&gt; Simd[u8, 16]</code></a></li>
@@ -168,6 +169,13 @@ pub fn bmi2() -&gt; bool</pre>
 <p>Whether the CPU has BMI2, on amd64: rotations and shifts by a count
 that leave the flags alone (rorx, shlx) and mulx, which the C
 compiler uses in a @cpu(&#34;bmi2&#34;) function&#39;s ordinary arithmetic.</p>
+<h3 id="adx"><a href="#adx">fn adx</a></h3>
+<pre>@nopanic @noblock
+pub fn adx() -&gt; bool</pre>
+<p>Whether the CPU has ADX, on amd64: adcx and adox, additions with a
+carry that each touch one flag, so that two carry chains run
+interleaved; the C compiler may use them in a @cpu(&#34;adx&#34;)
+function&#39;s u64.add_carry.</p>
 <h3 id="aesenc"><a href="#aesenc">fn aesenc</a></h3>
 <pre>@cpu(&#34;aes&#34;) @ct @noalloc @nopanic @noblock
 pub fn aesenc(s: <a href="prelude.html#Simd">Simd</a>[u8, 16], k: <a href="prelude.html#Simd">Simd</a>[u8, 16]) -&gt; <a href="prelude.html#Simd">Simd</a>[u8, 16]</pre>

@@ -34,9 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>microcontrollers.md</b></nav>
 <main>
 <h1 id="32-bit-targets-under-llvm-and-more-microcontrollers-a-design-sketch"><a href="#32-bit-targets-under-llvm-and-more-microcontrollers-a-design-sketch">32-bit targets under LLVM, and more microcontrollers: a design sketch</a></h1>
-<p>Status: being built. Steps 1 and 2 of "How it would be built" are
-done: the LLVM backend builds for <code>wasi/wasm32</code>, <code>linux/386</code> and
-<code>linux/arm</code>. Each step's <em>Done</em> paragraph
+<p>Status: being built. Steps 1 to 3 of "How it would be built" are
+done: the LLVM backend builds for every 32-bit target the C backend
+builds for, and for every <code>none/ARCH</code>. Each step's <em>Done</em> paragraph
 says what was built and how it is tested. It is written to find out
 what deoxlang needs to be a fit for more microcontrollers than the
 Cortex-M4 and the <code>rv32imac</code> it builds for today, and for the LLVM
@@ -138,8 +138,9 @@ width, then 8 bytes. Its <code>xl</code> sits one pointer in.</li>
 a function, a closure and a leaf.</p>
 <ul>
 <li><strong>Freestanding runtime</strong> (<code>deox_free.h</code>, <code>target.FreeRuntime</code>):
-the check is <code>dx_stack_limit</code> plus its 8 KiB margin, and
-<code>noPanicCall</code> uses the same check with the bound added.</li>
+the check is <code>dx_stack_limit</code> plus its margin, 8 KiB until
+step 3 read the runtime's own, and <code>noPanicCall</code> uses the same
+check with the bound added.</li>
 <li><strong>Hosted:</strong> the check is the mask and the strip, in a pointer's
 integer type.</li>
 </ul>
@@ -254,6 +255,34 @@ with the C units.</p>
 <li><strong>The test:</strong> <code>TestFreestanding/arm</code> and <code>/riscv32</code> under both
 backends, in CI, which has the bare-metal gcc's libgcc.</li>
 </ul>
+<p><em>Done.</em> <code>buildFreestanding</code> generates the IR unit beside the C one
+(with its debug metadata for <code>-g</code>). <code>freestandingIR</code> compiles it
+for every <code>none/ARCH</code>, the 64-bit ones too, and the joined object
+holds it:</p>
+<ul>
+<li>clang compiles it for the target's triple, with the machine's
+flags (<code>target.ArchFlags</code>: the Cortex-M4's FPU and hard floats,
+<code>rv32imac</code> and <code>ilp32</code>) and the <code>-m</code> flags of <code>$DEOX_CFLAGS</code>, so
+that a kernel's <code>-mgeneral-regs-only</code> holds for the IR too;</li>
+<li>every function keeps a frame pointer, as the C units do with
+<code>-fno-omit-frame-pointer</code>;</li>
+<li>every function is <code>nounwind</code>. A panic unwinds by the pad stack,
+and arm's EHABI would otherwise make the object name
+<code>__aeabi_unwind_cpp_pr1</code>, which no host links.</li>
+</ul>
+<p>The freestanding runtime exports its margin as <code>dx_stack_margin</code>,
+and the IR's checks, the prologue's and a <code>@nopanic</code> call's, load
+it. A host that raises <code>DX_STACK_MARGIN</code> through <code>$DEOX_CFLAGS</code>
+raises it for the IR as well, which settles the open question of
+step 1.</p>
+<p>Tested by <code>TestFreestanding</code>, whose every case now runs under both
+backends: the program, its panic through <code>dx_host_panic</code>, pte.dx
+and the object's undefined symbols. Locally that is amd64, arm64
+and riscv64, the two last under qemu, plus <code>no-cleanup</code>, <code>margin</code>
+and <code>general-regs</code>. CI, which has the bare-metal gcc's libgcc, also
+runs <code>arm</code> and <code>riscv32</code> under qemu-arm and qemu-riscv32.</p>
+<p>By hand: the <code>-g</code> build's object for amd64, arm and riscv32 leaves
+undefined only the hooks and the compiler's helpers.</p>
 </li>
 <li>
 <p><strong>More microcontrollers, the RISC-V ESP32s first.</strong></p>
@@ -298,16 +327,6 @@ their own, is open until a program asks.</li>
 </li>
 </ul>
 <ul>
-<li>
-<p><strong>The margin of a freestanding stack.</strong> The IR's check is 8 KiB above
-<code>dx_stack_limit</code>, which is <code>deox_free.h</code>'s default <code>DX_STACK_MARGIN</code>.</p>
-<ul>
-<li>A host may raise the margin through <code>$DEOX_CFLAGS</code>, which the C
-unit sees and the IR does not.</li>
-<li>Whether the IR should read the margin from the C unit, as a
-constant it exports, is open until a host asks.</li>
-</ul>
-</li>
 <li><strong>The site.</strong> htdocs/targets.html lists what each target is built
 with. It says nothing of the backends yet.</li>
 </ul>
