@@ -159,6 +159,49 @@ faster and the whole slower, the ciphertext going through the stack.
 What is left looks like the overlap of one turn's last rounds and
 stores with the next one's first rounds, which OpenSSL's code arranges
 by hand: a schedule to write, not a count to cut.</p>
+<h2 id="2026-12-04-crypto-x25519-in-radix-264-on-mulx-and-adx"><a href="#2026-12-04-crypto-x25519-in-radix-264-on-mulx-and-adx">2026-12-04, crypto: X25519 in radix 2^64 on MULX and ADX</a></h2>
+<p>#584 step 2: X25519's ladder in radix 2^64 where the CPU has ADX and
+BMI2, its field operations in inline assembly with ADX's two carry
+chains, against the ladder in radix 2^51 of the section below, which
+runs under <code>DEOX_CPU=-adx</code>. Both were timed on the same build,
+<code>bench/crypto/run.py --runs 5 --ms 300</code>, AMD Ryzen AI Max+ 395, Linux
+7.2, gcc 16.2, OpenSSL 3.6.5; the load average was 13.4 at the start,
+6.4 between the runs and 3.6 at the end, from other work on the
+machine. Every run agreed on all 45 outputs.</p>
+<table>
+<thead>
+<tr><th>operation</th><th style="text-align:right">OpenSSL (µs)</th><th style="text-align:right">C, radix 2^51</th><th style="text-align:right">C, radix 2^64</th><th style="text-align:right">LLVM, radix 2^51</th><th style="text-align:right">LLVM, radix 2^64</th><th style="text-align:right">C / OpenSSL</th></tr>
+</thead>
+<tbody>
+<tr><td>X25519 shared secret</td><td style="text-align:right">19.8</td><td style="text-align:right">22.8</td><td style="text-align:right">19.3</td><td style="text-align:right">25.7</td><td style="text-align:right">19.8</td><td style="text-align:right">1.0×</td></tr>
+</tbody>
+</table>
+<p>Ed25519 is unchanged (its points use the radix 2^51 field): signing at
+17.8, 14.5 and 13.8 µs and verification at 50.2, 48.5 and 47.3
+(OpenSSL, C, LLVM).</p>
+<p>What it took, in the order it was measured:</p>
+<ul>
+<li><strong>The product alone in assembly</strong> (MULX with ADCX and ADOX), the
+operands copied into locals for the block to take their addresses,
+and the sums in <code>u64.add_carry</code> chains: 28.6 µs under gcc, slower
+than radix 2^51. The copies were secret locals, wiped at the end of
+each call, and the inversion squared through them.</li>
+<li><strong>The operands where the ladder keeps them</strong>, through raw pointers,
+the ladder's intermediates declared once outside its loop, the
+inversion in place, and a squaring of its own, ten MULX where a
+product has sixteen: LLVM 20.3 µs, gcc still 24.</li>
+<li>**The sum, the difference, the product by 121665 and the swap in
+assembly too.** gcc made the limbs' copies sixteen-byte vector loads
+from the blocks' eight-byte stores, which do not forward, and broke
+some carry chains into SETB and a subtraction: perf gave 2.65
+instructions a cycle against OpenSSL's 3.4, on fewer instructions.
+The reduction folded on the two chains, as OpenSSL's does, changed
+nothing measurable.</li>
+<li><strong>The step's products interleaved</strong>, each square beside a product it
+does not wait for and the two late squarings together, as OpenSSL
+orders them: 96,800 cycles an operation against OpenSSL's 99,200,
+and the table above.</li>
+</ul>
 <h2 id="2026-12-04-crypto-ml-kems-ntt-on-avx2-under-the-llvm-backend"><a href="#2026-12-04-crypto-ml-kems-ntt-on-avx2-under-the-llvm-backend">2026-12-04, crypto: ML-KEM's NTT on AVX2 under the LLVM backend</a></h2>
 <p>A follow-up to #535 step 6. Under the LLVM backend a <code>@cpu</code> function
 is compiled by the C compiler, for its features, and the <code>@inline</code>

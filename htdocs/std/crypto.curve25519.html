@@ -49,7 +49,10 @@ itself.</p>
 let point = curve25519.base_mul(curve25519.scalar_reduce(wide))
 let bytes = point.encode()</code></pre>
 <p>A field element is five limbs of 51 bits with 128-bit products, and
-a scalar five limbs of 52 bits in Montgomery form. What is promised
+a scalar five limbs of 52 bits in Montgomery form. On amd64 CPUs with
+ADX and BMI2, <code>x25519</code> runs its ladder over four limbs of 64 bits
+instead, multiplied in assembly with MULX and ADX&#39;s two carry chains
+(fe64_amd64.dx), and its tests hold it to the ladder in radix 2^51. What is promised
 about time: <code>x25519</code>, <code>x25519_base</code>, <code>base_mul</code>, <code>scalar_reduce</code>,
 <code>scalar_mul_add</code>, <code>Scalar.bytes</code> and <code>Point.encode</code> take the same
 time whatever their inputs hold. They have no branch on and no table
@@ -71,6 +74,26 @@ answer of <code>Point.equal</code>, the four outcomes of <code>decode</code>, an
 <code>is_small_order</code>. Field elements and scalars held in locals are
 wiped where their scope ends; the arrays the caller passes are not,
 and side channels other than time are out of scope.</p>
+<p>X25519&#39;s field in radix 2^64 on MULX and ADX (#584 step 2), as
+OpenSSL&#39;s x25519-x86_64 has it: an element is four 64-bit limbs, a
+number below 2^256 that is p = 2^255 − 19 times something plus the
+element, and 2^256 is 38 modulo p, so a carry out of the top limb is
+folded back in as 38. A product is a 4 by 4 schoolbook in one asm
+block: each row of it is two carry chains run together, ADCX adding
+the low halves of MULX&#39;s products on the carry flag and ADOX the high
+halves on the overflow flag, which C cannot write (neither gcc nor
+clang emits ADCX or ADOX, even from _addcarryx_u64). The square, the
+sum, the difference, the product by 121665 and the swap are blocks
+too, each reading and writing its operands where the ladder keeps
+them, through raw pointers: the C compilers made the limbs&#39; copies
+sixteen-byte vector loads, which do not forward from the blocks&#39;
+eight-byte stores, and the step took 15% longer.</p>
+<p>What is promised about time is the radix 2^51 code&#39;s: no branch on
+and no address made of a secret. The blocks&#39; instructions are MULX,
+ADCX, ADOX, ADD, ADC, SUB, SBB, AND, IMUL, XOR and MOV, each of which
+takes the same time whatever its operands on the CPUs that have ADX,
+and their addresses are those of the operands&#39; arrays; the swap is a
+mask.</p>
 <p>The constants of curve25519, computed when the package is compiled
 (docs/consteval.md) by the package&#39;s own arithmetic, from the
 definitions of RFC 7748 and RFC 8032: p = 2^255 - 19,

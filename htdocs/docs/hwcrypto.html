@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>hwcrypto.md</b></nav>
 <main>
 <h1 id="crypto-at-hardware-speed-a-design-sketch"><a href="#crypto-at-hardware-speed-a-design-sketch">Crypto at hardware speed: a design sketch</a></h1>
-<p>Status: built. Steps 1 to 15 of "How it would be built" are done,
+<p>Status: built. Steps 1 to 16 of "How it would be built" are done,
 and their <em>Done</em> paragraphs say what was built and how it is tested;
 #456 and #535 are closed. It is
 written to find out whether the standard library's hashes and ciphers
@@ -976,6 +976,33 @@ and <code>mul .4s</code>. ML-DSA-65 signs in 451 µs under gcc, from 661, and
 ML-KEM-768 decapsulates in 17.5 µs, from 31.4, every operation of
 both now ahead of OpenSSL's (bench/RESULTS.md, "ML-DSA and ML-KEM:
 the NTTs on lanes").</p>
+<ol>
+<li><strong>X25519 in radix 2^64 on MULX and ADX.</strong> (#584.) Curve25519's
+field as four 64-bit limbs, its product with ADX's two carry chains
+as OpenSSL's x25519-x86_64 has it, and add-with-carry builtins for
+multi-word arithmetic in deoxlang itself.</li>
+</ol>
+<p><em>Done.</em> Step 1 is <code>u64.add_carry</code> and <code>u64.sub_borrow</code>, with
+<code>u32</code> forms (SPEC §4.3), and a feature of its own, <code>adx</code>
+(<code>CPUID.7.0:EBX[19]</code>). Neither gcc nor clang emits ADCX or ADOX from
+C, not even from <code>_addcarryx_u64</code>, so step 2 writes the field in
+inline assembly (docs/asm.md): std/crypto/curve25519/fe64_amd64.dx
+has the product, the square, the sum, the difference, the product by
+121665 and the swap as blocks over raw pointers to the limbs, and
+<code>x25519_adx</code>, <code>@cpu("adx", "bmi2")</code>, the ladder over them, which
+<code>x25519</code> runs where the CPU has both. An element is below 2^256 and
+reduced modulo p only when it is encoded. The swap takes its mask
+through a pointer: MemorySanitizer reports a secret passed to a
+block in a register. Tested against Python's integers on the field
+vectors and on elements up to 2^256 − 1, which only this field
+holds; the ladder against the radix 2^51 one on the edges of u and
+on seeded inputs, and by a fuzz target; by <code>TestCpuKernels</code> under
+<code>-adx</code>, <code>-bmi2</code> and <code>none</code>; by the <code>@ct_test</code>s of curve25519 and
+x25519, by TestCtMsan, and by the memcheck test under Valgrind,
+which has ADX; and by <code>TestWideKernelsRegisters</code>, which finds ADCX,
+ADOX and MULX in <code>x25519_adx</code>. X25519 takes 19.3 µs under gcc and
+19.8 under LLVM, from 22.8 and 25.7, against OpenSSL's 19.8
+(bench/RESULTS.md, "X25519 in radix 2^64 on MULX and ADX").</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>The wide instructions.</strong> <em>Settled by #456, step 8:</em> VAES and
