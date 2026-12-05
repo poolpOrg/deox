@@ -254,10 +254,10 @@ fn (c: Cipher) tag(mask: string, ciphertext: string, aad: string) -> string {
 fn finish(y: [2]u64, mask: string) -> string {
     let t1 = y[1] ^ word(mask, 0)
     let t0 = y[0] ^ word(mask, 8)
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..8 as u64 { out.push_byte(u8.truncate(t1 >> (56 - 8 * i))) }
     for i in 0..8 as u64 { out.push_byte(u8.truncate(t0 >> (56 - 8 * i))) }
-    return out.into_string()
+    return out
 }
 
 // The first counter block, J0 of SP 800-38D §7.1, as two big-endian
@@ -277,10 +277,10 @@ fn (c: Cipher) first_block(nonce: string) -> (u64, u64) {
 }
 
 fn block_bytes(high: u64, low: u64) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..8 as u64 { out.push_byte(u8.truncate(high >> (56 - 8 * i))) }
     for i in 0..8 as u64 { out.push_byte(u8.truncate(low >> (56 - 8 * i))) }
-    return out.into_string()
+    return out
 }
 
 // CTR as GCM counts: only the last 32 bits of the counter block go up,
@@ -320,14 +320,14 @@ pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result
             // stitched kernel, then the rest, the lengths and the tag
             // through the four-block one, all appended to the result,
             // which is allocated once, at its size.
-            let mut out = strbuf()
+            let mut out = ""
             out.reserve(n + overhead)
             let mut y: [2]u64 = [0, 0]
             c.absorb(&y, aad)
             let mut done: size = 0
             if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, plaintext, &out) }
             if aesgcm_hw.gcm(k, c.hp, high, low, &y, plaintext, done, &out, true, aad.len() as u64 << 3, n as u64 << 3) {
-                return Ok(out.into_string())
+                return Ok(out)
             }
         }
     }
@@ -341,7 +341,7 @@ pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result
     }
     let mask = convert(c.block.encrypt_block(block_bytes(high, low)))?
     let next = next_block(low)
-    let mut out = strbuf()
+    let mut out = ""
     out.reserve(n + overhead)
     let mut y: [2]u64 = [0, 0]
     c.absorb(&y, aad)
@@ -355,7 +355,7 @@ pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result
     out.push(rest)
     c.mix(&y, aad.len() as u64 << 3, n as u64 << 3)
     out.push(finish(y, mask))
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// The plaintext of what `seal` returned, given the same nonce and
@@ -376,7 +376,7 @@ pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[st
             // hashed and decrypted at once into a result allocated at
             // its size, which is returned only if the tag is right, and
             // dropped if not.
-            let mut out = strbuf()
+            let mut out = ""
             out.reserve(n)
             let mut y: [2]u64 = [0, 0]
             c.absorb(&y, aad)
@@ -388,7 +388,7 @@ pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[st
                 // on where the tags differ.
                 let t = sealed[n..]
                 if !ct.defined(((y[1] ^ word(t, 0)) | (y[0] ^ word(t, 8))) == 0) { return Err(aead.Error.Authentication) }
-                return Ok(out.into_string())
+                return Ok(out)
             }
         }
     }

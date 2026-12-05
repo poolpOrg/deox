@@ -22,7 +22,7 @@ fn unhex(s: string) -> string {
 
 // Mem gathers what is written to it.
 struct Mem {
-    sb: strbuf
+    sb: string
 }
 
 fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
@@ -31,7 +31,7 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
 }
 
 fn built(w: Writer[Mem]) -> string {
-    return w.sink().sb.copy().into_string()
+    return w.sink().sb.copy()
 }
 
 fn same(got: string, want: string) {
@@ -52,7 +52,7 @@ fn listing(data: string) -> string {
         Ok(a)  => a
         Err(e) => return e.message() + "\n"
     }
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..a.entries.len() {
         let e = a.entries[i]
         let kind = if e.is_dir { "d" } else if e.is_symlink { "l" } else { "-" }
@@ -72,7 +72,7 @@ fn listing(data: string) -> string {
         out.push("\n")
     }
     if a.comment.len() > 0 { out.push(f"comment: {a.comment}") }
-    return out.into_string()
+    return out
 }
 
 @test fn reads_info_zip() {
@@ -89,7 +89,7 @@ fn listing(data: string) -> string {
 }
 
 fn sample() -> Result[string, Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     let mut dated = member("top/hello.txt")
     dated.modified = 1700000000
     dated.mode = 0o640
@@ -128,7 +128,7 @@ let sample_listing: string = "-0640 8 15/220 1700000000 top/hello.txt (a comment
 }
 
 @test fn writes_zip64_for_many_members() -> Result[(), Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     for i in 0..70000 { w.add(member(f"m{i}"), "")? }
     w.close()?
     let archive = built(w)
@@ -146,7 +146,7 @@ fn refusal(r: Result[(), Error]) -> string {
 }
 
 @test fn a_writer_refuses_misuse() -> Result[(), Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     same(refusal(w.add(member(""), "x")), "zip: a member without a name")
     let mut odd = member("o")
     odd.method = 12
@@ -199,12 +199,12 @@ fn twice() -> string {
     let cd = strings.index(good, "PK\x01\x02") or 0
     let eocd = good.len() - 22
     let entry = good[cd..eocd]
-    let mut end = strbuf()
+    let mut end = ""
     end.push("PK\x05\x06\x00\x00\x00\x00\x02\x00\x02\x00")
     binary.push_u32_le(&end, (2 * entry.len()) as u32)
     binary.push_u32_le(&end, cd as u32)
     end.push("\x00\x00")
-    return good[..cd] + entry + entry + end.into_string()
+    return good[..cd] + entry + entry + end
 }
 
 @test fn overlapping_members_are_refused() {
@@ -219,15 +219,15 @@ fn scratch(name: string) -> Result[string, io.Error] {
 }
 
 fn failures(rep: Report) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     for f in rep.failed { out.push(f"{f.name}: {f.why}\n") }
-    return out.into_string()
+    return out
 }
 
 // tree describes a directory: every path below it with its kind, mode,
 // time and content, and where each link points.
 fn tree(root: string) -> Result[string, io.Error] {
-    let mut out = strbuf()
+    let mut out = ""
     for p in os.walk(root)? {
         let info = os.lstat(p)?
         let rel = p[root.len() + 1..]
@@ -239,13 +239,13 @@ fn tree(root: string) -> Result[string, io.Error] {
             out.push(f"-{info.mode & 0o7777:04o} {info.modified / 1000000000} {rel} {sum(os.read_file(p)?)}\n")
         }
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 // hostile is an archive of the given members: ('f' file, 'd'
 // directory, 'l' link; name; link target).
 fn hostile(members: [](u8, string, string)) -> Result[string, Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     for (kind, name, link) in members {
         if kind == 'd' {
             let mut m = member(name)
@@ -278,7 +278,7 @@ fn refusal_of(r: Result[Report, Error]) -> string {
 
 @test fn extraction_is_capped() -> Result[(), Error] {
     let base = scratch("caps")?
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     for i in 0..5 { w.add(member(f"f{i}"), strings.repeat("z", 1000))? }
     w.close()?
     let a = read(built(w))?
@@ -333,11 +333,11 @@ fn fuzz_inputs() -> Result[List[string], Error] {
         assert(survive(good) > 0, "the input itself reads")
         for i in 0..good.len() {
             for flip in [0xFF, 0x80, 0x01] {
-                let mut bad = strbuf()
+                let mut bad = ""
                 bad.push(good[..i])
                 bad.push_byte(good[i] ^ flip as u8)
                 bad.push(good[i + 1..])
-                discard survive(bad.into_string())
+                discard survive(bad)
                 runs += 1
             }
         }
@@ -364,7 +364,7 @@ fn (g: mut Rng) next(n: size) -> size {
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: mut Rng, good: string) -> string {
     let n = good.len()
-    let mut sb = strbuf()
+    let mut sb = ""
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -396,7 +396,7 @@ fn mutate(g: mut Rng, good: string) -> string {
             for i in 0..n { sb.push_byte(bytes[i]) }
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn random_mutations_are_survived() -> Result[(), Error] {
@@ -431,7 +431,7 @@ fn mutate(g: mut Rng, good: string) -> string {
 
 // What an archive lists and holds, as one string.
 fn summary(a: Archive) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(f"[{a.comment}]")
     for i in 0..a.entries.len() {
         let e = a.entries[i]
@@ -441,7 +441,7 @@ fn summary(a: Archive) -> string {
             Err(e)   => sb.push(f"!{e.message()}")
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn a_file_is_read_where_it_lies() -> Result[(), Error] {
@@ -497,7 +497,7 @@ fn summary(a: Archive) -> string {
 @test fn io_writer_carries_the_reason() {
     // Bytes written through io.Writer with no member begun: the
     // refusal is an io.Error.Data that says so.
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     match w.write("stray") {
         Err(Data(why)) => {
             assert(strings.starts_with(why, "zip: "), why)
@@ -510,7 +510,7 @@ fn summary(a: Archive) -> string {
 // A central directory of count members, for the benchmarks, which
 // time what they set up too: written directly, as it costs little.
 fn directory_of(count: int) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..count {
         let name = f"dir/member-{i}.txt"
         CentralHeader{
@@ -520,7 +520,7 @@ fn directory_of(count: int) -> string {
         }.push(&sb)
         sb.push(name)
     }
-    return sb.into_string()
+    return sb
 }
 
 // The directory walked as parse walks it, its headers read as @wire
@@ -557,7 +557,7 @@ fn directory_of(count: int) -> string {
 
 // A whole archive of a thousand members opened from memory.
 @bench fn read_directory(n: int) {
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     for i in 0..1000 { w.add(member(f"dir/member-{i}.txt"), "x") or panic("cannot add") }
     w.close() or panic("cannot close")
     let data = built(w)

@@ -88,13 +88,13 @@ fn req_for(base: string, path: string) -> http.Request {
 
 // The rest of a body, by next.
 fn rest(b: mut Body) -> Result[string, Error] {
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let piece = b.next(65536)?
         if piece.len() == 0 { break }
         sb.push(piece)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 // Opens path, takes one byte of its body, waits, and drops the body:

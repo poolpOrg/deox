@@ -129,9 +129,9 @@ struct Widths {
 }
 
 fn mac(first: int) -> bytes {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..32 { sb.push_byte((first + i) as u8) }
-    return strings.to_bytes(sb.into_string())
+    return strings.to_bytes(sb)
 }
 
 // A List of one value.
@@ -142,12 +142,12 @@ fn one(x: own Value) -> List[Value] {
 }
 
 fn hex(b: bytes) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..b.len() {
         sb.push_byte(digits[(b[i] >> 4) as size])
         sb.push_byte(digits[(b[i] & 15) as size])
     }
-    return sb.into_string()
+    return sb
 }
 
 // What encode_struct writes is the bytes Go wrote.

@@ -3479,7 +3479,11 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		l.pushScope()
 		subj, owned, st := l.subject(tt.Value, false)
 		is := l.variantTagCond(tt.Variant, st, subj)
-		l.dropUnbound(st, subj, owned)
+		if owned && !isTrivial(st) {
+			// A temporary looked at is dropped with the statement, as
+			// the C backend drops it, not as soon as its tag is read.
+			l.newTemp(st, subj)
+		}
 		l.popScope()
 		if x.Op == token.NEQ {
 			not := l.tmp()

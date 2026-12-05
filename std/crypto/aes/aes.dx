@@ -454,7 +454,7 @@ fn load16(s: string, at: size) -> Simd[u8, 16] {
 }
 
 // A block of a result leaves as a string, as push_word's word does.
-fn push16(out: mut strbuf, b: Simd[Secret[u8], 16]) {
+fn push16(out: mut string, b: Simd[Secret[u8], 16]) {
     let q = Simd[u64, 2].from_bits(declassify(b))
     binary.push_u64_le(&out, q[0])
     binary.push_u64_le(&out, q[1])
@@ -478,7 +478,7 @@ fn word(s: string, at: size) -> Secret[u32] {
 
 // A word of a result leaves as a string: ciphertext, or plaintext for
 // the caller.
-fn push_word(out: mut strbuf, w: Secret[u32]) {
+fn push_word(out: mut string, w: Secret[u32]) {
     binary.push_u32_le(&out, declassify(w))
 }
 
@@ -642,16 +642,16 @@ pub fn (c: Cipher) encrypt_block(block: string) -> Result[string, Error] {
         let mut b = [8]Simd[Secret[u8], 16]{}
         b[0] = load16(block, 0)
         hw_enc(c, &b, 1)
-        let mut out = strbuf()
+        let mut out = ""
         push16(&out, b[0])
-        return Ok(out.into_string())
+        return Ok(out)
     }
     let mut w = [16]Secret[u32]{}
     for i in 0..4 as size { w[i] = word(block, 4 * i) }
     c.encrypt_words(&w)
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..4 as size { push_word(&out, w[i]) }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// One block of 16 bytes, decrypted: the inverse of `encrypt_block`.
@@ -661,16 +661,16 @@ pub fn (c: Cipher) decrypt_block(block: string) -> Result[string, Error] {
         let mut b = [8]Simd[Secret[u8], 16]{}
         b[0] = load16(block, 0)
         hw_dec(c, &b, 1)
-        let mut out = strbuf()
+        let mut out = ""
         push16(&out, b[0])
-        return Ok(out.into_string())
+        return Ok(out)
     }
     let mut w = [16]Secret[u32]{}
     for i in 0..4 as size { w[i] = word(block, 4 * i) }
     c.decrypt_words(&w)
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..4 as size { push_word(&out, w[i]) }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// CTR mode: data XORed with the keystream that starts at the counter
@@ -695,7 +695,7 @@ fn (c: Cipher) ctr_portable(start_hi: u64, start_lo: u64, data: string) -> strin
     let mut hi = start_hi
     let mut lo = start_lo
     let n = data.len()
-    let mut out = strbuf()
+    let mut out = ""
     let mut at: size = 0
     let mut w = [16]Secret[u32]{}
     // Four blocks of output are put together as sixteen word stores
@@ -728,7 +728,7 @@ fn (c: Cipher) ctr_portable(start_hi: u64, start_lo: u64, data: string) -> strin
             }
         }
     }
-    return out.into_string()
+    return out
 }
 
 // CTR on the CPU's instructions, eight counter blocks at a time from
@@ -737,7 +737,7 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
     let mut hi = start_hi
     let mut lo = start_lo
     let n = data.len()
-    let mut out = strbuf()
+    let mut out = ""
     out.reserve(n)
     // Groups of sixteen blocks on the wide instructions, where the CPU
     // has them; the counter moves on past them.
@@ -768,7 +768,7 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
             }
         }
     }
-    return out.into_string()
+    return out
 }
 
 /// `ctr` under a key of 16, 24 or 32 bytes, for a single call.
@@ -789,14 +789,14 @@ pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> Result[string, 
     if iv.len() != block_size { return Err(IvLength(got: iv.len())) }
     let n = plaintext.len()
     let pad = block_size - n % block_size
-    let mut padded = strbuf()
+    let mut padded = ""
     padded.push(plaintext)
     for _ in 0..pad { padded.push_byte(u8.truncate(pad)) }
-    let data = padded.into_string()
+    let data = padded
     if hw() {
         // One block at a time, as CBC encryption must be.
         let mut prev: Simd[Secret[u8], 16] = load16(iv, 0)
-        let mut out = strbuf()
+        let mut out = ""
         let mut b = [8]Simd[Secret[u8], 16]{}
         let mut at: size = 0
         while at < data.len() {
@@ -806,10 +806,10 @@ pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> Result[string, 
             push16(&out, prev)
             at += block_size
         }
-        return Ok(out.into_string())
+        return Ok(out)
     }
     let mut prev: [4]Secret[u32] = [word(iv, 0), word(iv, 4), word(iv, 8), word(iv, 12)]
-    let mut out = strbuf()
+    let mut out = ""
     let mut at: size = 0
     // Each block needs the one before it encrypted, so the four slots
     // of the state go unused: one block at a time.
@@ -823,7 +823,7 @@ pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> Result[string, 
         }
         at += block_size
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// The inverse of `cbc_encrypt`: the plaintext of a ciphertext under a
@@ -849,7 +849,7 @@ pub fn (c: Cipher) cbc_decrypt(iv: string, ciphertext: string) -> Result[string,
 fn (c: Cipher) cbc_decrypt_hw(iv: string, ciphertext: string) -> string {
     let n = ciphertext.len()
     let mut prev = load16(iv, 0)
-    let mut out = strbuf()
+    let mut out = ""
     out.reserve(n)
     let mut at: size = 0
     let mut b = [8]Simd[Secret[u8], 16]{}
@@ -868,13 +868,13 @@ fn (c: Cipher) cbc_decrypt_hw(iv: string, ciphertext: string) -> string {
         prev = ct[count - 1]
         at += block_size * count
     }
-    return out.into_string()
+    return out
 }
 
 fn (c: Cipher) cbc_decrypt_portable(iv: string, ciphertext: string) -> string {
     let n = ciphertext.len()
     let mut prev: [4]Secret[u32] = [word(iv, 0), word(iv, 4), word(iv, 8), word(iv, 12)]
-    let mut out = strbuf()
+    let mut out = ""
     let mut at: size = 0
     while at < n {
         // Up to four blocks at once: decryption does not chain.
@@ -893,7 +893,7 @@ fn (c: Cipher) cbc_decrypt_portable(iv: string, ciphertext: string) -> string {
         for i in 0..4 as size { prev[i] = ct[4 * (count - 1) + i] }
         at += block_size * count
     }
-    return out.into_string()
+    return out
 }
 
 // The plaintext of a padded CBC decryption without its PKCS#7 padding,

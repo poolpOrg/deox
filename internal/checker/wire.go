@@ -64,7 +64,7 @@ func (c *Checker) resolveWire(p *pkg, d *ast.StructDecl, n *types.Named) {
 	opt := c.optionType.Instantiate([]types.Type{n})
 	size := types.Typ[types.Size]
 	bytes := &types.Slice{Elem: types.Typ[types.U8]}
-	sb := c.prelude.Scope.LookupLocal("strbuf").(*types.TypeName).Type
+	sb := types.Typ[types.String]
 	recv := &types.Param{Name: "self", Mode: ast.Borrow, Type: n}
 	derive := func(name string, sig *types.Signature, effects ...string) {
 		decl := &ast.FuncDecl{At: a.At, Name: name, Pub: d.Pub}

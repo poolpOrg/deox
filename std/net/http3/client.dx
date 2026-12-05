@@ -62,10 +62,10 @@ pub fn (cc: ClientConn) send(req: http.Request) -> Result[http.Response, Error] 
     fields.push(Field{ name: ":path", value: req.url.request_uri() })
     regular_fields(&fields, req.headers)
     if req.body.len() > 0 && !req.headers.contains("Content-Length") { fields.push(Field{ name: "content-length", value: f"{req.body.len()}" }) }
-    let mut out = strbuf()
+    let mut out = ""
     put_frame(&out, frame_headers, cc.p.q.encode(fields))
     put_data(&out, req.body)
-    match s.write(out.into_string()) {
+    match s.write(out) {
         Ok(_)  => { }
         Err(e) => return Err(read_failure(e))
     }
@@ -118,7 +118,7 @@ pub fn (cc: ClientConn) send(req: http.Request) -> Result[http.Response, Error] 
         }
     }
     let hd = final_head or return Err(Error.Protocol(code: h3_message_error, reason: "no response"))
-    let mut body = strbuf()
+    let mut body = ""
     let mut trailers = http.headers()
     let mut trailed = false
     loop {
@@ -167,7 +167,7 @@ pub fn (cc: ClientConn) send(req: http.Request) -> Result[http.Response, Error] 
     if declared >= 0 && req.method != "HEAD" && status != 204 && status != 304 && declared != body.len() as int {
         return Err(Error.Protocol(code: h3_message_error, reason: f"a body of {body.len()} bytes, not the {declared} of its content-length"))
     }
-    let mut resp = http.response(status, body.into_string())
+    let mut resp = http.response(status, body)
     resp.headers = hd.headers.copy()
     resp.trailers = trailers
     return Ok(resp)
