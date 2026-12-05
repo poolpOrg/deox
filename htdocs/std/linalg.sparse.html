@@ -78,15 +78,15 @@ finds, with partial pivoting that keeps the diagonal while it is
 within threshold of the largest.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#builder"><code>pub fn builder[T: float](rows: size, cols: size) -&gt; Coo[T]</code></a></li>
-<li><a href="#from_dense"><code>pub fn from_dense[T: float](t: tensor.Tensor[T], drop: T) -&gt; Csr[T]</code></a></li>
+<li><a href="#builder"><code>pub fn builder[T: floating](rows: size, cols: size) -&gt; Coo[T]</code></a></li>
+<li><a href="#from_dense"><code>pub fn from_dense[T: floating](t: tensor.Tensor[T], drop: T) -&gt; Csr[T]</code></a></li>
 <li><a href="#tol"><code>pub fn tol(rtol: f64, atol: f64) -&gt; Tol</code></a></li>
 <li><a href="#none"><code>pub fn none() -&gt; Identity</code></a></li>
 <li><a href="#cg"><code>pub fn cg[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -&gt; Result[Solved, Error]</code></a></li>
 <li><a href="#gmres"><code>pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -&gt; Result[Solved, Error]</code></a></li>
 <li><a href="#lu"><code>pub fn lu(a: Csc[f64]) -&gt; Result[Lu, Error]</code></a></li>
 <li><a href="#lu_with"><code>pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -&gt; Result[Lu, Error]</code></a></li>
-<li><a href="#Coo"><code>pub struct Coo[T: float] { ... }</code></a>
+<li><a href="#Coo"><code>pub struct Coo[T: floating] { ... }</code></a>
 <ul>
 <li><a href="#Coo.push"><code>pub fn (b: mut Coo[T]) push(i: size, j: size, v: T)</code></a></li>
 <li><a href="#Coo.len"><code>pub fn (b: Coo[T]) len() -&gt; size</code></a></li>
@@ -95,7 +95,7 @@ within threshold of the largest.</p>
 <li><a href="#Coo.to_csc"><code>pub fn (b: Coo[T]) to_csc() -&gt; Csc[T]</code></a></li>
 </ul>
 </li>
-<li><a href="#Csr"><code>pub struct Csr[T: float] { ... }</code></a>
+<li><a href="#Csr"><code>pub struct Csr[T: floating] { ... }</code></a>
 <ul>
 <li><a href="#Csr.shape"><code>pub fn (a: Csr[T]) shape() -&gt; (size, size)</code></a></li>
 <li><a href="#Csr.nnz"><code>pub fn (a: Csr[T]) nnz() -&gt; size</code></a></li>
@@ -114,7 +114,7 @@ within threshold of the largest.</p>
 <li><a href="#Csr.matmul_dense"><code>pub fn (a: Csr[T]) matmul_dense(d: tensor.Tensor[T]) -&gt; tensor.Tensor[T]</code></a></li>
 </ul>
 </li>
-<li><a href="#Csc"><code>pub struct Csc[T: float] { ... }</code></a>
+<li><a href="#Csc"><code>pub struct Csc[T: floating] { ... }</code></a>
 <ul>
 <li><a href="#Csc.shape"><code>pub fn (a: Csc[T]) shape() -&gt; (size, size)</code></a></li>
 <li><a href="#Csc.nnz"><code>pub fn (a: Csc[T]) nnz() -&gt; size</code></a></li>
@@ -172,11 +172,11 @@ within threshold of the largest.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="builder"><a href="#builder">fn builder</a></h3>
-<pre>pub fn builder[T: float](rows: size, cols: size) -&gt; <a href="#Coo">Coo</a>[T]</pre>
+<pre>pub fn builder[T: floating](rows: size, cols: size) -&gt; <a href="#Coo">Coo</a>[T]</pre>
 <p>An empty matrix of rows by cols to push triplets into. Panics on a
 dimension past 4294967295, which a u32 index cannot reach.</p>
 <h3 id="from_dense"><a href="#from_dense">fn from_dense</a></h3>
-<pre>pub fn from_dense[T: float](t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], drop: T) -&gt; <a href="#Csr">Csr</a>[T]</pre>
+<pre>pub fn from_dense[T: floating](t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], drop: T) -&gt; <a href="#Csr">Csr</a>[T]</pre>
 <p>The matrix of t, a tensor of rank 2, keeping each element whose
 magnitude is above drop: every one but the zeros for a drop of 0.</p>
 <h3 id="tol"><a href="#tol">fn tol</a></h3>
@@ -210,7 +210,7 @@ otherwise. 1 is partial pivoting, 0 the diagonal while it is not
 zero.</p>
 <h2>Types</h2>
 <h3 id="Coo"><a href="#Coo">struct Coo</a></h3>
-<pre>pub struct Coo[T: float] {
+<pre>pub struct Coo[T: floating] {
     // private fields omitted
 }</pre>
 <p>A matrix being built: triplets (i, j, v), in any order and with
@@ -245,7 +245,7 @@ pushed.</p>
 were pushed.</p>
 </div>
 <h3 id="Csr"><a href="#Csr">struct Csr</a></h3>
-<pre>pub struct Csr[T: float] {
+<pre>pub struct Csr[T: floating] {
     // private fields omitted
 }</pre>
 <p>A matrix of rows by cols stored by rows: row i&#39;s column indices,
@@ -335,7 +335,7 @@ element&#39;s products summed in the order of A&#39;s columns, as SciPy&#39;s
 csr_matvecs; of rank 1, matvec&#39;s.</p>
 </div>
 <h3 id="Csc"><a href="#Csc">struct Csc</a></h3>
-<pre>pub struct Csc[T: float] {
+<pre>pub struct Csc[T: floating] {
     // private fields omitted
 }</pre>
 <p>A matrix of rows by cols stored by columns: column j&#39;s row indices,

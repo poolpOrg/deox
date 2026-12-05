@@ -247,7 +247,7 @@ value, under the C backend and LLVM, built with and without -O.</li>
 <p>A tensor of <code>Complex[T]</code> does not exist: <code>Tensor[T: numeric]</code> takes
 the built-in numbers, and <code>Complex</code> is a struct. The n-dimensional
 transforms work on a pair of real tensors instead:</p>
-<pre class="code">pub struct ComplexTensor[T: float] {
+<pre class="code">pub struct ComplexTensor[T: floating] {
     pub re: tensor.Tensor[T]
     pub im: tensor.Tensor[T]
 }

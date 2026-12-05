@@ -478,7 +478,7 @@ refused by <code>builder</code>, with the size; the number of elements, the
 pointers, may pass 2³² on a large machine. SciPy chooses <code>int32</code> or
 <code>int64</code> by the size; one type keeps the code single.</li>
 <li>**The elements are <code>f64</code>, and <code>f32</code> by the same code**, generic over
-<code>T: float</code>. Complex elements, for a frequency-domain circuit, wait
+<code>T: floating</code>. Complex elements, for a frequency-domain circuit, wait
 for someone to ask (Open questions).</li>
 <li><strong>A matrix is not a tensor.</strong> <code>Csr</code> is its own type in its own
 package, as <code>device.Tensor</code> is (docs/tensors.md): an operation of a
@@ -1632,7 +1632,7 @@ dimensions are not.</li>
 cannot find <code>Y</code>. If the checker inferred a unit parameter from a
 closure's result, one <code>_in</code> form would serve both, in std/ode too.</li>
 <li><strong>Complex sparse matrices</strong>, for frequency-domain circuits and
-Helmholtz problems: <code>T: float</code> becomes a bound that <code>Complex[f64]</code>
+Helmholtz problems: <code>T: floating</code> becomes a bound that <code>Complex[f64]</code>
 meets, which the dense std/linalg does not have either.</li>
 <li><strong>A Newton–Krylov BDF</strong>, CVODE's: GMRES on the Newton system with
 the Jacobian only as products by differences. For systems too large

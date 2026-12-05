@@ -84,8 +84,8 @@ the end of a process under AddressSanitizer reports it.</p>
 <li><a href="#open_flushing"><code>pub fn open_flushing() -&gt; Result[Device, Error]</code></a></li>
 <li><a href="#open_named"><code>pub fn open_named(name: string) -&gt; Result[Device, Error]</code></a></li>
 <li><a href="#cpu"><code>pub fn cpu() -&gt; Device</code></a></li>
-<li><a href="#fast_div"><code>pub fn fast_div[T: float](a: T, b: T) -&gt; T</code></a></li>
-<li><a href="#fast_sqrt"><code>pub fn fast_sqrt[T: float](x: T) -&gt; T</code></a></li>
+<li><a href="#fast_div"><code>pub fn fast_div[T: floating](a: T, b: T) -&gt; T</code></a></li>
+<li><a href="#fast_sqrt"><code>pub fn fast_sqrt[T: floating](x: T) -&gt; T</code></a></li>
 <li><a href="#atomic_add"><code>pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
 <li><a href="#atomic_sub"><code>pub fn atomic_sub[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
 <li><a href="#atomic_min"><code>pub fn atomic_min[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
@@ -155,13 +155,13 @@ memory. It is what a GPU&#39;s results are compared with, and what a
 program falls back to without one. It runs no SPIR-V module.</p>
 <h3 id="fast_div"><a href="#fast_div">fn fast_div</a></h3>
 <pre>@noalloc @nopanic @noblock
-pub fn fast_div[T: float](a: T, b: T) -&gt; T</pre>
+pub fn fast_div[T: floating](a: T, b: T) -&gt; T</pre>
 <p>a / b as the device divides: on a Vulkan device within the 2.5 ULP
 Vulkan allows, faster than a kernel&#39;s /, which is correctly rounded
 there; on the processor, a / b. T is f32 or f64.</p>
 <h3 id="fast_sqrt"><a href="#fast_sqrt">fn fast_sqrt</a></h3>
 <pre>@noalloc @nopanic @noblock
-pub fn fast_sqrt[T: float](x: T) -&gt; T</pre>
+pub fn fast_sqrt[T: floating](x: T) -&gt; T</pre>
 <p>The square root of x as the device takes it: on a Vulkan device
 what its driver makes it, faster than math.sqrt, which is correctly
 rounded there; on the processor, math.sqrt(x). T is f32 or f64.</p>

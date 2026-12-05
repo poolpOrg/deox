@@ -194,7 +194,7 @@ side. <code>format()</code> writes <code>1+2i</code>, and <code>-0</code> and <c
 <p>How "over the floats" is expressed was the first open question, and
 is settled (on issue #81): <code>Complex</code> is bounded by <code>numeric</code>, so
 Gaussian integers and <code>Complex[Rational]</code> stay in; the elementary
-functions are package functions over <code>Complex[T: float]</code>, a new
+functions are package functions over <code>Complex[T: floating]</code>, a new
 marker beside <code>numeric</code> (§11.1), <code>complex.exp(z)</code> as Go's
 <code>cmplx.Exp(z)</code>; and <code>/</code>, a method, is on <code>Complex[T]</code> for every <code>T</code>,
 by the textbook <code>a * conj(b) / norm(b)</code>: exact for rationals,
@@ -291,8 +291,8 @@ enough that every float result is exact; <code>z * 2.0</code>, <code>2.0 * z</co
 </li>
 <li>
 <p><strong>The float functions and division.</strong> <code>/</code>, <code>abs</code>, <code>arg</code>, <code>polar</code>,
-<code>rect</code>, and the elementary functions over <code>Complex[T: float]</code>, which
-adds the <code>float</code> marker to internal/types and the checker, with a
+<code>rect</code>, and the elementary functions over <code>Complex[T: floating]</code>, which
+adds the <code>floating</code> marker to internal/types and the checker, with a
 test of its own. Test:
 <code>scripts/cmath_vectors.py</code> writes the values <code>cmath</code> gives over a
 grid of finite points, the axes, the branch cuts with both signs of
