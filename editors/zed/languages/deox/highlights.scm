@@ -154,7 +154,7 @@
 (string_literal) @string
 (raw_string_literal) @string
 (fstring_literal) @string
-(cmd_literal) @string
+(command_string) @string
 (spread) @operator
 (escape_sequence) @string.escape
 (format_spec) @string.special

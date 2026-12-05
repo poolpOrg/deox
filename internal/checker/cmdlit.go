@@ -13,7 +13,8 @@ import (
 	"github.com/poolpOrg/deox/internal/types"
 )
 
-// Command literals (docs/commands.md). cmd"tar -czf {out} {..files}" is
+// Command literals (docs/commands.md).
+// process.command("tar -czf {out} {..files}") is
 // split into words and operators here, from the literal's text alone,
 // and lowered to a block that builds the process.Pipeline with the
 // package's own functions: Info.Erased maps the literal to the block,
@@ -175,7 +176,7 @@ func splitCmd(e *ast.CmdLit) ([]cmdItem, []cmdError) {
 				}
 			case c == '|':
 				if i+1 < len(s) && s[i+1] == '|' {
-					errorf(off, "`||` runs a second command when the first fails, and a cmd literal is one pipeline; write if cmd\"%s\".status()? != 0 { cmd\"%s\".run()? }", before(off), after(off+2))
+					errorf(off, "`||` runs a second command when the first fails, and a command literal is one pipeline; write if process.command(\"%s\").status()? != 0 { process.command(\"%s\").run()? }", before(off), after(off+2))
 					i++
 					continue
 				}
@@ -205,15 +206,15 @@ func splitCmd(e *ast.CmdLit) ([]cmdItem, []cmdError) {
 				}
 			case c == '&':
 				if i+1 < len(s) && s[i+1] == '&' {
-					errorf(off, "`&&` joins two commands, and a cmd literal is one pipeline; write two statements, cmd\"%s\".run()? then cmd\"%s\".run()?", before(off), after(off+2))
+					errorf(off, "`&&` joins two commands, and a command literal is one pipeline; write two statements, process.command(\"%s\").run()? then process.command(\"%s\").run()?", before(off), after(off+2))
 					i++
 					continue
 				}
 				errorf(off, "`&` runs a command in the background in sh, and no shell runs; quote it to pass it as it is, '&', or run the pipeline in a task of its own")
 			case c == ';':
-				errorf(off, "`;` ends a command in sh, and a cmd literal is one pipeline; write two statements, cmd\"%s\".run()? then cmd\"%s\".run()?", before(off), after(off+1))
+				errorf(off, "`;` ends a command in sh, and a command literal is one pipeline; write two statements, process.command(\"%s\").run()? then process.command(\"%s\").run()?", before(off), after(off+1))
 			case c == '`':
-				errorf(off, "`` ` `` substitutes a command's output in sh, and no shell runs; run it first, let out = cmd\"...\".output()?, and interpolate {out}")
+				errorf(off, "`` ` `` substitutes a command's output in sh, and no shell runs; run it first, let out = process.command(\"...\").output()?, and interpolate {out}")
 			case c == '$':
 				name := 0
 				for i+1+name < len(s) && isNameByte(s[i+1+name], name == 0) {
@@ -229,13 +230,13 @@ func splitCmd(e *ast.CmdLit) ([]cmdItem, []cmdError) {
 					errorf(off, "`$%s` is not expanded; write {os.env(\"%s\") or \"\"}, or quote it to pass it as it is: '$%s'", v, v, v)
 					i += name
 				case i+1 < len(s) && s[i+1] == '(':
-					errorf(off, "`$(...)` substitutes a command's output in sh, and no shell runs; run it first, let out = cmd\"...\".output()?, and interpolate {out}")
+					errorf(off, "`$(...)` substitutes a command's output in sh, and no shell runs; run it first, let out = process.command(\"...\").output()?, and interpolate {out}")
 				default:
 					errorf(off, "`$` is not expanded; quote it to pass it as it is: '$'")
 				}
 			case c == '*' || c == '?' || c == '[':
 				run := bareRun(off)
-				errorf(off, "`%c` in a cmd literal is not expanded, since no shell runs; to pass it as it is, quote it: '%s'; to match files, interpolate them: {..os.glob(\"%s\")?}", c, run, run)
+				errorf(off, "`%c` in a command literal is not expanded, since no shell runs; to pass it as it is, quote it: '%s'; to match files, interpolate them: {..os.glob(\"%s\")?}", c, run, run)
 			case c == '(' || c == ')':
 				errorf(off, "`%c` groups commands in sh, and no shell runs; quote it to pass it as it is: '%c'", c, c)
 			case (c == '~' || c == '#') && atStart:
@@ -357,9 +358,9 @@ func cmdStages(raw string, items []cmdItem) ([]*cmdStage, []cmdError) {
 			case len(stages) > 0 || off < len(raw):
 				errorf(off, "`|` needs a command on each side")
 			case len(st.env) > 0 || len(st.redirect) > 0:
-				errorf(off, "this cmd literal sets a variable or a stream but names no program; write the program after them")
+				errorf(off, "this command literal sets a variable or a stream but names no program; write the program after them")
 			default:
-				errorf(off, "a cmd literal is a command; write the program and its arguments between the quotes")
+				errorf(off, "a command literal is a command; write the program and its arguments between the quotes")
 			}
 		}
 		stages = append(stages, st)
@@ -454,15 +455,32 @@ func isEnvWord(it *cmdItem) bool {
 
 // cmdLit checks a command literal: its text is split, the block that
 // builds its Pipeline is made and checked, and Info.Erased maps the
-// literal to the block.
+// literal to the block. A literal whose Recv is not os/process is the
+// ordinary call it reads as, with its text a plain string.
 func (c *Checker) cmdLit(e *ast.CmdLit, want types.Type) *operand {
-	at := func(off int) token.Pos {
-		return token.Pos{Line: e.At.Line, Col: e.At.Col + 4 + off, Offset: e.At.Offset + 4 + off}
+	if e.Call != nil {
+		return c.expr(e.Call, want)
 	}
-	pkg := c.processName()
-	if pkg == "" {
-		c.errorf(e.At, "a cmd literal is a process.Pipeline; add import \"os/process\"")
+	at := func(off int) token.Pos {
+		return token.Pos{Line: e.At.Line, Col: e.At.Col + 1 + off, Offset: e.At.Offset + 1 + off}
+	}
+	if e.Recv == nil {
+		c.errorf(e.At, "a command literal is written process.command(\"...\"), with os/process imported; cmd\"...\" is its old spelling")
 		return c.invalidOp(e.At)
+	}
+	pkg := ""
+	if id, ok := e.Recv.(*ast.Ident); ok {
+		if pn, ok := c.fn.scope.Lookup(id.Name).(*types.PkgName); ok && pn.Pkg.Path == "os/process" {
+			pkg = id.Name
+			c.info.Uses[id] = pn
+		}
+	}
+	if id, ok := e.Recv.(*ast.Ident); ok && pkg == "" && id.Name == "process" && c.fn.scope.Lookup(id.Name) == nil {
+		c.errorf(id.At, "process.command(\"...\") is a command literal, a process.Pipeline; add import \"os/process\"")
+		return c.invalidOp(e.At)
+	}
+	if pkg == "" {
+		return c.cmdCall(e, want)
 	}
 	items, errs := splitCmd(e)
 	var stages []*cmdStage
@@ -488,17 +506,53 @@ func (c *Checker) cmdLit(e *ast.CmdLit, want types.Type) *operand {
 	return &operand{mode: value, typ: op.typ, pos: e.At}
 }
 
-// processName is the name os/process is imported under where the
-// literal is, or "" when it is not.
-func (c *Checker) processName() string {
-	for s := c.fn.scope; s != nil; s = s.Parent {
-		for name, o := range s.Names() {
-			if pn, ok := o.(*types.PkgName); ok && pn.Pkg.Path == "os/process" && c.fn.scope.Lookup(name) == o {
-				return name
-			}
-		}
+// cmdCall checks X.command("...") where X is not os/process: the
+// lexer read the string as a command literal's body, not knowing what
+// X is, and it is read back here as the plain string it was written
+// as. Call takes the literal's place, for the backends too.
+func (c *Checker) cmdCall(e *ast.CmdLit, want types.Type) *operand {
+	if !lexer.PlainString(e.Raw) {
+		c.errorf(e.At, "this string is read as a command literal's text, which it is only after process.command(; as a plain string it does not read: give it to a let first")
+		return c.invalidOp(e.At)
 	}
-	return ""
+	e.Call = &ast.CallExpr{
+		At:   e.Recv.Pos(),
+		Fun:  &ast.SelectorExpr{At: e.Recv.Pos(), X: e.Recv, Sel: "command"},
+		Args: []*ast.Arg{{At: e.At, Value: &ast.BasicLit{At: e.At, Kind: token.STRING, Lit: e.Raw}}},
+		End:  e.End,
+	}
+	e.Recv, e.Parts = nil, nil
+	c.info.Erased[e] = e.Call
+	return c.expr(e.Call, want)
+}
+
+// commandArg refuses process.command with one argument that is not a
+// string literal written in place: the literal is split into words
+// at compile time, and that is what keeps a value one argument. A
+// plain string there is a literal whose text did not read as one.
+func (c *Checker) commandArg(e *ast.CallExpr) (*operand, bool) {
+	sel, ok := e.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel != "command" || len(e.Args) != 1 || e.Args[0].Name != "" {
+		return nil, false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return nil, false
+	}
+	if pn, ok := c.fn.scope.Lookup(id.Name).(*types.PkgName); !ok || pn.Pkg.Path != "os/process" {
+		return nil, false
+	}
+	a := e.Args[0]
+	if lit, ok := a.Value.(*ast.BasicLit); ok && lit.Kind == token.STRING && !a.Spread {
+		if err := parser.CmdLitError(lit.Lit); err != "" {
+			c.errorf(lit.At, "%s", err)
+		} else {
+			c.errorf(lit.At, "the closing quote of a command literal is followed directly by )")
+		}
+		return c.invalidOp(e.At), true
+	}
+	c.errorf(a.At, "%s.command with one argument is a command literal: the argument is a string literal written in place, which is split into words at compile time so that each value stays one argument; for a command built at run time, use %s.command(cmd, args)", id.Name, id.Name)
+	return c.invalidOp(e.At), true
 }
 
 // lowerCmd makes the block that builds the literal's Pipeline: a
@@ -550,7 +604,7 @@ func (c *Checker) lowerCmd(e *ast.CmdLit, pkg string, stages []*cmdStage) *ast.B
 	fmt.Fprintf(&src, "%s.pipeline(cmd__s)\n}\n}\n", pkg)
 	f, err := parser.ParseFile("cmd", []byte(src.String()))
 	if err != nil || len(f.Decls) != 1 {
-		panic(fmt.Sprintf("cmd literal: the lowered block does not parse: %v\n%s", err, src.String()))
+		panic(fmt.Sprintf("command literal: the lowered block does not parse: %v\n%s", err, src.String()))
 	}
 	block := f.Decls[0].(*ast.FuncDecl).Body.Stmts[0].(*ast.LetStmt).Value.(*ast.BlockExpr)
 	// Every node of the block is at the literal, and its names, which

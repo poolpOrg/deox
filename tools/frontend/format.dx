@@ -1013,7 +1013,12 @@ fn (p: mut Printer) expr(e: Expr) -> string {
             // The text is kept as written: its quotes and spaces are the
             // command's.
             let mut sb = strbuf()
-            sb.push("cmd\"")
+            if let Some(r) = x.recv {
+                sb.push(r.show(&p))
+                sb.push(".command(\"")
+            } else {
+                sb.push("cmd\"")
+            }
             for part in x.parts {
                 if let Some(v) = part.x {
                     sb.push("{")
@@ -1026,6 +1031,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
                 }
             }
             sb.push("\"")
+            if x.recv.is_some() { sb.push(")") }
             sb.into_string()
         }
         UnaryExpr(x)    => x.op.name() + p.opt_expr(x.x)

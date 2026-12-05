@@ -28,6 +28,15 @@ pub struct Lexer {
     col: int
     // The last token's kind, for inserting newlines.
     last: Kind
+    // The kinds of the last four tokens, the latest last, and whether
+    // the one before the latest is the name command: a string after
+    // X.command( may be a command literal.
+    k0: Kind
+    k1: Kind
+    k2: Kind
+    k3: Kind
+    named2: bool
+    named3: bool
     pub errors: List[LexError]
     pub comments: List[Comment]
     // The offset of src[0] in the file it is part of.
@@ -36,7 +45,7 @@ pub struct Lexer {
 
 /// A lexer over src.
 pub fn lexer(src: string) -> Lexer {
-    return Lexer{ src: src.copy(), off: 0, line: 1, col: 1, last: Kind.Newline, errors: List[LexError](), comments: List[Comment](), base: 0 }
+    return Lexer{ src: src.copy(), off: 0, line: 1, col: 1, last: Kind.Newline, k0: Kind.Newline, k1: Kind.Newline, k2: Kind.Newline, k3: Kind.Newline, named2: false, named3: false, errors: List[LexError](), comments: List[Comment](), base: 0 }
 }
 
 /// A lexer over src, part of a larger file, whose positions start at
@@ -87,10 +96,59 @@ fn (l: mut Lexer) advance(n: size) {
 
 fn (l: mut Lexer) emit(kind: Kind, lit: string, pos: Pos) -> Token {
     l.last = kind
+    l.k0 = l.k1
+    l.k1 = l.k2
+    l.k2 = l.k3
+    l.k3 = kind
+    l.named2 = l.named3
+    l.named3 = kind == Kind.Ident && lit == "command"
     return Token{ kind: kind, lit: lit.copy(), pos: pos }
 }
 
+// Whether the tokens before a string are X.command(, where a string
+// closed directly by ) is a command literal (docs/commands.md).
+fn (l: Lexer) after_command() -> bool {
+    return l.k0 == Kind.Ident && l.k1 == Kind.Period && l.k2 == Kind.Ident && l.named2 && l.k3 == Kind.Lparen
+}
+
+// The string at pos scanned as a command literal's body: one only when
+// it reads without an error and ) follows its closing quote directly;
+// otherwise nothing is consumed and the result is None.
+fn (l: mut Lexer) try_cmd_string(pos: Pos) -> Option[Token] {
+    let off = l.off
+    let line = l.line
+    let col = l.col
+    let src = l.src.copy()
+    let nerr = l.errors.len()
+    let (last, k0, k1, k2, k3, named2, named3) = (l.last, l.k0, l.k1, l.k2, l.k3, l.named2, l.named3)
+    let t = l.scan_interpolated(pos, Kind.Cmdstring)
+    if l.errors.len() == nerr && l.peek(0) == 0x29 { return Some(t) }
+    l.off = off
+    l.line = line
+    l.col = col
+    l.src = src
+    l.errors.truncate(nerr)
+    l.last = last
+    l.k0 = k0
+    l.k1 = k1
+    l.k2 = k2
+    l.k3 = k3
+    l.named2 = named2
+    l.named3 = named3
+    return None
+}
+
 // Whether a line break after the last token ends a statement.
+/// Whether body, between quotes, reads as an ordinary string literal
+/// whose text is body.
+pub fn plain_string(body: string) -> bool {
+    let mut l = lexer("\"" + body + "\"")
+    let t = l.next()
+    let mut rest = l.next()
+    if rest.kind == Kind.Newline { rest = l.next() }
+    return l.errors.len() == 0 && t.kind == Kind.String && t.lit == body && rest.kind == Kind.Eof
+}
+
 fn (l: Lexer) needs_newline() -> bool {
     return match l.last {
         Ident | Int | Float | String | Rawstring | Fstring | Cmdstring | Rune | Return | Break | Continue | Nil | True | False | Rparen | Rbrack | Rbrace | Question => true
@@ -173,10 +231,12 @@ pub fn (l: mut Lexer) next() -> Token {
             if c == 0x66 { return l.scan_interpolated(pos, Kind.Fstring) }
             return l.scan_raw_string(pos)
         }
-        // A command literal: the prefix only right before the quote.
+        // The command literal's old spelling, cmd"...": read as one,
+        // so that what follows parses, and refused with the new one.
         if c == 0x63 && l.peek(1) == 0x6d && l.peek(2) == 0x64 && l.peek(3) == 0x22 && (l.off == 0 || !is_ident_byte(l.src[l.off - 1])) {
+            l.error(pos, "a command literal is written process.command(\"...\"), with os/process imported; cmd\"...\" is its old spelling")
             l.advance(3)
-            return l.scan_interpolated(pos, Kind.Cmdstring)
+            return l.scan_interpolated(l.pos(), Kind.Cmdstring)
         }
         if is_letter(c) {
             // A byte above ASCII starts a name only when its character
@@ -188,7 +248,15 @@ pub fn (l: mut Lexer) next() -> Token {
             return l.scan_ident(pos)
         }
         if is_digit(c) { return l.scan_number(pos) }
-        if c == 0x22 { return l.scan_string(pos) }
+        if c == 0x22 {
+            if l.after_command() {
+                match l.try_cmd_string(pos) {
+                    Some(t) => return t
+                    None    => { }
+                }
+            }
+            return l.scan_string(pos)
+        }
         if c == 0x27 { return l.scan_rune(pos) }
         return l.scan_operator(pos)
     }
@@ -381,9 +449,9 @@ fn (l: mut Lexer) drop_byte() {
     l.src = l.src[..l.off] + l.src[l.off + 1..]
 }
 
-// An f-string or a cmd literal: braces nest and may hold strings, and
+// An f-string or a command literal: braces nest and may hold strings, and
 // the text between the quotes is kept as it is for the parser to split
-// (SYNTAX.md §19). In a cmd literal, a single-quoted part outside the
+// (SYNTAX.md §19). In a command literal, a single-quoted part outside the
 // braces is text, braces included, in which \" is the quote.
 fn (l: mut Lexer) scan_interpolated(pos: Pos, kind: Kind) -> Token {
     l.advance(1)
@@ -393,7 +461,7 @@ fn (l: mut Lexer) scan_interpolated(pos: Pos, kind: Kind) -> Token {
     let cmd = kind == Kind.Cmdstring
     loop {
         if l.off >= l.src.len() || (depth == 0 && l.src[l.off] == 0x0a) {
-            l.error(pos, if cmd { "unterminated cmd literal" } else { "unterminated f-string literal" })
+            l.error(pos, if cmd { "unterminated command literal" } else { "unterminated f-string literal" })
             let lit = l.src[start..l.off].copy()
             return l.emit(kind, lit, pos)
         }
@@ -429,7 +497,7 @@ fn (l: mut Lexer) scan_interpolated(pos: Pos, kind: Kind) -> Token {
                     l.advance(2)
                     continue
                 }
-                let what = if cmd { "cmd literal" } else { "f-string" }
+                let what = if cmd { "command literal" } else { "f-string" }
                 l.error(pos, f"unmatched '}}' in {what}; write '}}}}' for a literal brace")
                 l.advance(1)
                 continue
