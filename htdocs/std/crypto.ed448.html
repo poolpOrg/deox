@@ -69,6 +69,11 @@ strings, so they are held as plain bytes and kept from branches by
 that package&#39;s discipline. Verifying works on public values and takes
 time that depends on them. Seeds are not wiped from memory, and side
 channels other than time are out of scope.</p>
+<p>For files and for other tools, <code>private_der</code> and <code>public_der</code> (with
+<code>_pem</code> forms) write a seed as PKCS #8 and a public key as
+SubjectPublicKeyInfo (RFC 8410), which is what <code>openssl genpkey
+-algorithm ed448</code> writes and reads, and <code>private_from_der</code> and
+<code>public_from_der</code> read them.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#seed_size"><code>pub let seed_size: size = 57</code></a></li>
@@ -81,6 +86,14 @@ channels other than time are out of scope.</p>
 <li><a href="#verify_ctx"><code>pub fn verify_ctx(public: string, msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
 <li><a href="#sign_ph"><code>pub fn sign_ph(seed: string, msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
 <li><a href="#verify_ph"><code>pub fn verify_ph(public: string, msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
+<li><a href="#private_der"><code>pub fn private_der(seed: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#public_der"><code>pub fn public_der(public: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#private_from_der"><code>pub fn private_from_der(der: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#public_from_der"><code>pub fn public_from_der(der: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#private_pem"><code>pub fn private_pem(seed: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#public_pem"><code>pub fn public_pem(public: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#private_from_pem"><code>pub fn private_from_pem(text: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#public_from_pem"><code>pub fn public_from_pem(text: string) -&gt; Result[string, Error]</code></a></li>
 <li><a href="#generate"><code>pub fn generate() -&gt; (string, string)</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -123,16 +136,49 @@ context.</p>
 <pre>pub fn verify_ph(public: string, msg: string, sig: string, ctx: string) -&gt; bool</pre>
 <p>Whether sig is an Ed448ph signature of msg in the context ctx under
 public.</p>
+<h3 id="private_der"><a href="#private_der">fn private_der</a></h3>
+<pre>pub fn private_der(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The seed as DER: PKCS #8, as RFC 8410 writes an Ed448 key.</p>
+<h3 id="public_der"><a href="#public_der">fn public_der</a></h3>
+<pre>pub fn public_der(public: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The public key as DER: SubjectPublicKeyInfo.</p>
+<h3 id="private_from_der"><a href="#private_from_der">fn private_from_der</a></h3>
+<pre>pub fn private_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The seed of a PKCS #8 encoding. Only the plain form is read:
+version 0, no attributes and no public key attached.</p>
+<h3 id="public_from_der"><a href="#public_from_der">fn public_from_der</a></h3>
+<pre>pub fn public_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The public key of a SubjectPublicKeyInfo encoding.</p>
+<h3 id="private_pem"><a href="#private_pem">fn private_pem</a></h3>
+<pre>pub fn private_pem(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The seed as PEM: a &#34;PRIVATE KEY&#34; block of <code>private_der</code>.</p>
+<h3 id="public_pem"><a href="#public_pem">fn public_pem</a></h3>
+<pre>pub fn public_pem(public: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The public key as PEM: a &#34;PUBLIC KEY&#34; block of <code>public_der</code>.</p>
+<h3 id="private_from_pem"><a href="#private_from_pem">fn private_from_pem</a></h3>
+<pre>pub fn private_from_pem(text: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The seed of the first &#34;PRIVATE KEY&#34; block of a PEM text.</p>
+<h3 id="public_from_pem"><a href="#public_from_pem">fn public_from_pem</a></h3>
+<pre>pub fn public_from_pem(text: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The public key of the first &#34;PUBLIC KEY&#34; block of a PEM text.</p>
 <h3 id="generate"><a href="#generate">fn generate</a></h3>
 <pre>pub fn generate() -&gt; (string, string)</pre>
 <p>A fresh seed from <code>rand</code> and its public key, in that order.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
-    /// A seed is not 57 bytes long; `got` is its length.
+    /// A seed or a public key is not 57 bytes long; `got` is its
+    /// length.
     KeyLength(got: size)
     /// A context is longer than 255 bytes; `got` is its length.
     ContextLength(got: size)
+    /// The bytes are not the encoding of an Ed448 key that this package
+    /// reads: PKCS #8 without attributes for a seed,
+    /// SubjectPublicKeyInfo for a public key.
+    Encoding
+    /// The text is not PEM, or its block has another label than the
+    /// key wanted.
+    Pem(err: <a href="encoding.pem.html#Error">pem.Error</a>)
 }</pre>
 <p>What can be wrong with a key or a context.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>

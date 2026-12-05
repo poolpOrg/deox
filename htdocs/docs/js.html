@@ -480,7 +480,13 @@ page in WebKitGTK too, through WebKitWebDriver and a WebDriver
 client of its own (cmd/deox/webdriver_test.go), on an Xvfb display
 it starts where there is none: the driver job installs Ubuntu's
 <code>webkit2gtk-driver</code> and <code>xvfb</code> and sets <code>DEOX_WEBKIT_DRIVER</code>, so
-it requires that half as well. <code>deox audit</code> lists an
+it requires that half as well. And in Safari, through safaridriver
+and the same client, where <code>DEOX_SAFARI_DRIVER</code> names it: the
+driver job keeps the page it built (<code>DEOX_WEB_SITE_OUT</code>) as an
+artifact, and ci.yml's safari job, on a macOS runner when the macos
+job runs, enables safaridriver and serves that page
+(<code>DEOX_WEB_SITE</code>), with no WebAssembly toolchain of its own.
+<code>deox audit</code> lists an
 <code>extern "js"</code> declaration with the file the page loads it from
 (caps.go), for the targets that build it; <code>TestAuditJS</code> checks a
 page program's audit against testdata/audit/page.golden.</p>

@@ -75,6 +75,57 @@ two runs is within 4%; on 1 MiB alone, ChaCha20 went from 153 to 128
 µs and Poly1305's vector kernel 147 to 137. With #663's AES-GCM kernels,
 whose state stays in a 512-bit register, the change costs their seal
 2.5% under gcc on 1 MiB (52.2 to 53.7 µs) and nothing under LLVM.</p>
+<h2 id="2026-12-05-crypto-aes-gcms-512-bit-kernels-on-32-blocks-a-turn"><a href="#2026-12-05-crypto-aes-gcms-512-bit-kernels-on-32-blocks-a-turn">2026-12-05, crypto: AES-GCM's 512-bit kernels on 32 blocks a turn</a></h2>
+<p>#535, AES-GCM's schedule. The stitched kernels on 512-bit registers,
+<code>seal512</code> and <code>open512</code>, now run eight vectors of four blocks a turn
+where they ran four, with Karatsuba's three carry-less products a block
+where the schoolbook takes four, and the GHASH state in a 512-bit
+register; std/crypto/internal/aesgcm_hw's comment says why each. On the
+kernels alone (hw_amd64_test.dx's benchmarks, best of five, one core,
+1 MiB, the output buffer reused), sealing went from 61.7 to 50.8 µs and
+opening from 61.8 to 52.9, CTR alone being 41 and GHASH alone 51.</p>
+<p>Through <code>aesgcm.Cipher.seal</code> on 1 MiB, best of three runs of 3,000 seals
+on one core, each seal allocating its output as the API does:</p>
+<table>
+<thead>
+<tr><th>build</th><th style="text-align:right">main (µs)</th><th style="text-align:right">this (µs)</th></tr>
+</thead>
+<tbody>
+<tr><td>C backend</td><td style="text-align:right">56.2</td><td style="text-align:right">52.2</td></tr>
+<tr><td>LLVM backend</td><td style="text-align:right">64.5</td><td style="text-align:right">48.0</td></tr>
+</tbody>
+</table>
+<p><code>bench/crypto/run.py --runs 5 --ms 300</code>, before (main at a8cb81d6) and
+after, one run each, AMD Ryzen AI Max+ 395, Linux 7.2, load average 2.7
+to 1.2; both agreed on all 45 outputs. Its AES-GCM rows, GB/s:</p>
+<table>
+<thead>
+<tr><th>operation</th><th style="text-align:right">OpenSSL</th><th style="text-align:right">C before</th><th style="text-align:right">C after</th><th style="text-align:right">LLVM before</th><th style="text-align:right">LLVM after</th></tr>
+</thead>
+<tbody>
+<tr><td>AES-128-GCM seal 16 KiB</td><td style="text-align:right">26.9</td><td style="text-align:right">16.8</td><td style="text-align:right">17.4</td><td style="text-align:right">15.7</td><td style="text-align:right">17.5</td></tr>
+<tr><td>AES-128-GCM seal 1 MiB</td><td style="text-align:right">30.2</td><td style="text-align:right">18.1</td><td style="text-align:right">18.5</td><td style="text-align:right">17.4</td><td style="text-align:right">20.1</td></tr>
+<tr><td>AES-256-GCM seal 16 KiB</td><td style="text-align:right">23.6</td><td style="text-align:right">14.6</td><td style="text-align:right">15.9</td><td style="text-align:right">14.3</td><td style="text-align:right">16.0</td></tr>
+<tr><td>AES-256-GCM seal 1 MiB</td><td style="text-align:right">26.7</td><td style="text-align:right">16.0</td><td style="text-align:right">16.7</td><td style="text-align:right">15.6</td><td style="text-align:right">18.2</td></tr>
+</tbody>
+</table>
+<p>The C backend's gain is smaller in run.py's rows than through the API
+alone, 2 to 9% against 7%, within what one run of each varies by; the
+LLVM backend's is 13 to 16%. The other rows of the two runs are within
+3% of each other.</p>
+<p>What was measured on the way, for the next step. On this core VAESENC on
+zmm issues two a cycle with a latency of five, and VPCLMULQDQ on zmm one
+every two cycles with a latency of six; the two overlap. CTR alone on
+eight vectors a turn runs at 28.7 GB/s, a little under OpenSSL's whole
+GCM, and the stitched kernel takes about 125 cycles a turn of 32 blocks
+where the instructions it issues need about 50: neither the products'
+count (Karatsuba alone gained 8%), nor the chain from one turn's state to
+the next (cut, the time did not move), nor memory (64 KiB runs at the
+same rate) is what is left. Sixteen vectors a turn made the AES part 13%
+faster and the whole slower, the ciphertext going through the stack.
+What is left looks like the overlap of one turn's last rounds and
+stores with the next one's first rounds, which OpenSSL's code arranges
+by hand: a schedule to write, not a count to cut.</p>
 <h2 id="2026-12-04-crypto-ml-dsa-and-ml-kem-the-ntts-on-lanes"><a href="#2026-12-04-crypto-ml-dsa-and-ml-kem-the-ntts-on-lanes">2026-12-04, crypto: ML-DSA and ML-KEM: the NTTs on lanes</a></h2>
 <p>#535 step 6, its second part (docs/hwcrypto.md, step 15). Before
 (mldsa-keccak4 at 687d2f10) and after were each a run of

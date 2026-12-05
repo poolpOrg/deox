@@ -49,7 +49,7 @@ certificate; the serial number in hex; the validity as <code>time.Date</code>
 values in UTC; the names of the subjectAltName extension; key usage,
 extended key usage and the basic constraints; the name of the
 signature algorithm; and the public key, which <code>public_key</code> hands
-over as an <code>rsa</code>, <code>ecdsa</code> or <code>ed25519</code> key. <code>fingerprint</code> is the
+over as an <code>rsa</code>, <code>ecdsa</code>, <code>ed25519</code> or <code>ed448</code> key. <code>fingerprint</code> is the
 SHA-256 of the DER.</p>
 <p>Verifying. <code>verify</code> builds a chain from the certificate through the
 intermediates given to a root of the Pool and checks every signature
@@ -71,9 +71,10 @@ that needs it must do it.</p>
 certificate and key, and <code>request</code> makes a signing request (PKCS #10)
 that <code>sign_request</code> turns into a certificate after <code>parse_request</code>
 has checked its signature. Keys are <code>pkey.Key</code> values: <code>pkey()</code> of an
-<code>rsa</code> or <code>ecdsa</code> private key, or <code>ed25519_key(seed)</code>. The signature
-hash follows the key: SHA-256 for RSA and P-256, SHA-384 for P-384,
-SHA-512 for P-521, and none to choose for Ed25519. Serial numbers
+<code>rsa</code> or <code>ecdsa</code> private key, or <code>ed25519_key(seed)</code> or
+<code>ed448_key(seed)</code>. The signature hash follows the key: SHA-256 for RSA
+and P-256, SHA-384 for P-384, SHA-512 for P-521, and none to choose
+for Ed25519 and Ed448. Serial numbers
 are 16 random bytes unless the template gives one.</p>
 <p>With <code>tls</code>: write <code>cert.pem()</code> and the key&#39;s PEM to files and name
 them in <code>tls.server_config</code>; <code>tls</code> takes paths, not values.</p>
@@ -94,6 +95,7 @@ functions are declared. Errors carry the library&#39;s own reason.</p>
 <li><a href="#verify_options"><code>pub fn verify_options(roots: own Pool, name: string) -&gt; VerifyOptions</code></a></li>
 <li><a href="#template_at"><code>pub fn template_at(common_name: string, days: int, now: int) -&gt; Template</code></a></li>
 <li><a href="#ed25519_key"><code>pub fn ed25519_key(seed: string) -&gt; Result[pkey.Key, Error]</code></a></li>
+<li><a href="#ed448_key"><code>pub fn ed448_key(seed: string) -&gt; Result[pkey.Key, Error]</code></a></li>
 <li><a href="#self_signed"><code>pub fn self_signed(t: Template, key: pkey.Key) -&gt; Result[Certificate, Error]</code></a></li>
 <li><a href="#sign"><code>pub fn sign(t: Template, public: pkey.Key, issuer: Certificate, issuer_key: pkey.Key) -&gt; Result[Certificate, Error]</code></a></li>
 <li><a href="#parse_request"><code>pub fn parse_request(der: string) -&gt; Result[Request, Error]</code></a></li>
@@ -180,6 +182,9 @@ must come out the same every time.</p>
 <h3 id="ed25519_key"><a href="#ed25519_key">fn ed25519_key</a></h3>
 <pre>pub fn ed25519_key(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="crypto.pkey.html#Key">pkey.Key</a>, <a href="#Error">Error</a>]</pre>
 <p>The key of an Ed25519 seed, to sign certificates with.</p>
+<h3 id="ed448_key"><a href="#ed448_key">fn ed448_key</a></h3>
+<pre>pub fn ed448_key(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="crypto.pkey.html#Key">pkey.Key</a>, <a href="#Error">Error</a>]</pre>
+<p>The key of an Ed448 seed, to sign certificates with.</p>
 <h3 id="self_signed"><a href="#self_signed">fn self_signed</a></h3>
 <pre>pub fn self_signed(t: <a href="#Template">Template</a>, key: <a href="crypto.pkey.html#Key">pkey.Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Certificate">Certificate</a>, <a href="#Error">Error</a>]</pre>
 <p>A certificate for the template, signed with its own key: a root of
@@ -288,6 +293,8 @@ nothing here checks it.</p>
     Ecdsa(key: <a href="crypto.ecdsa.html#PublicKey">ecdsa.PublicKey</a>)
     /// An Ed25519 key: its 32 bytes, as `ed25519.verify` takes them.
     Ed25519(key: string)
+    /// An Ed448 key: its 57 bytes, as `ed448.verify` takes them.
+    Ed448(key: string)
 }</pre>
 <p>The public key of a certificate or a request.</p>
 <h3 id="Certificate"><a href="#Certificate">struct Certificate</a></h3>

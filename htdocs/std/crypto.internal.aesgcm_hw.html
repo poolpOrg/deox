@@ -89,7 +89,7 @@ instructions the CPU has, as many groups as data holds: the bytes it
 did, which the caller goes on from.</p>
 <h3 id="powers"><a href="#powers">fn powers</a></h3>
 <pre>pub fn powers(h1: u64, h0: u64) -&gt; <a href="prelude.html#Option">Option</a>[ref <a href="#Powers">Powers</a>]</pre>
-<p>H^1 to H^16 in Powers&#39; order, where the CPU has the wide instructions.</p>
+<p>H^1 to H^32 in Powers&#39; order, where the CPU has the wide instructions.</p>
 <h3 id="ghash"><a href="#ghash">fn ghash</a></h3>
 <pre>pub fn ghash(p: ref <a href="#Powers">Powers</a>, y: mut [2]u64, data: string, at: size, n: size) -&gt; size</pre>
 <p>The whole groups of sixteen blocks of the n blocks of data from at, folded into
@@ -97,11 +97,12 @@ y on the wide instructions where the CPU has them: how many blocks it
 did, which the four-block kernel goes on from.</p>
 <h3 id="seal"><a href="#seal">fn seal</a></h3>
 <pre>pub fn seal(k: ref <a href="#Keys">Keys</a>, p: ref <a href="#Powers">Powers</a>, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut <a href="prelude.html#strbuf">strbuf</a>) -&gt; size</pre>
-<p>GCM&#39;s seal of the whole groups of sixteen blocks of data on the
-widest instructions the CPU has, CTR and GHASH stitched: the counter
+<p>GCM&#39;s seal of the whole turns of data on the widest instructions the
+CPU has, 32 blocks a turn on 512-bit registers and sixteen on 256-bit
+ones, CTR and GHASH stitched: the counter
 blocks from hi:lo, of which only the low 32 bits move, as GCM
 counts, each ciphertext appended to out and folded into the GHASH
-state y. It does no more groups than the low 32 bits of the counter
+state y. It does no more turns than the low 32 bits of the counter
 take without wrapping, and the bytes it did come back, which the
 caller goes on from with gcm. Elsewhere it does nothing.</p>
 <h3 id="open"><a href="#open">fn open</a></h3>
@@ -140,10 +141,11 @@ in every 128-bit lane of the wide ones: made by keys.</p>
     // private fields omitted
 }</pre>
 <p>The powers of GCM&#39;s hash key H as the wide kernels take them: vector
-v of p512 holds H^(16 - 4v) to H^(13 - 4v), and of p256 H^(16 - 2v)
-and H^(15 - 2v), each as its high word and then its low one, the
-order a block&#39;s bytes read as two big-endian words without moving
-them. Made by powers.</p>
+v of p512 holds H^(16 - 4v) to H^(13 - 4v), of s512, for the
+stitched kernels&#39; turns of 32 blocks, H^(32 - 4v) to H^(29 - 4v),
+and of p256 H^(16 - 2v) and H^(15 - 2v), each as its high word and
+then its low one, the order a block&#39;s bytes read as two big-endian
+words without moving them. Made by powers.</p>
 </main>
 
 </div>
