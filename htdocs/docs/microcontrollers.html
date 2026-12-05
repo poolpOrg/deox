@@ -460,10 +460,52 @@ and M33's runs need no bare-metal libgcc and run on a developer's
 machine; the M0+, which has no divide instruction, calls libgcc's,
 so its run is CI's. <code>TestFreestanding</code> adds the <code>cortexm0p</code> and
 <code>cortexm33</code> cases, prog.dx and atomics.dx on each core's qemu CPU,
-and runs the M4's case on <code>-cpu cortex-m4</code>, in CI. Nothing here is
-a board's: no vector table, no linker script, no image. A Cortex-M
-chip's firmware, as part 3 is the C3's, would come with the chip,
-under an issue of its own.</p>
+and runs the M4's case on <code>-cpu cortex-m4</code>, in CI.</p>
+<p>The Cortex-M blink. Each core has a board, the qemu machine its test
+runs on, and <code>-buildmode=firmware</code> builds for it: the M33 on
+<code>mps2-an505</code>, Arm's MPS2 with the AN505 image, and the M0+ on
+<code>microbit</code>, whose nRF51822 is a Cortex-M0 and runs ARMv6-M. The
+memory maps are qemu 11.1.1's model of each machine (<code>info mtree</code>,
+<code>info qtree</code>), which is what the test runs on:</p>
+<table>
+<thead>
+<tr><th>Machine</th><th>Code, and the vector table</th><th>RAM</th></tr>
+</thead>
+<tbody>
+<tr><td><code>mps2-an505</code></td><td>4 MB at <code>0x1000_0000</code>, the secure alias of SSRAM 0, where the core resets in the secure state (<code>INITSVTOR0_RST</code>)</td><td>2 MB of SSRAM 1 at its secure alias <code>0x3800_0000</code>; a 64 KB stack</td></tr>
+<tr><td><code>microbit</code></td><td>256 KB of flash at 0</td><td>16 KB of SRAM at <code>0x2000_0000</code>; a 12 KB stack, the 8 KB margin under a frame</td></tr>
+</tbody>
+</table>
+<p>The board's script puts the vector table first, then code, read-only
+data and <code>.data</code>'s image, and <code>.data</code>, <code>.bss</code>, a bump heap and the
+stack in RAM. Its host (files/cortexm_host.c) holds the table: the
+stack's top, the reset handler, and a handler for every fault, which
+says so and exits with an error. At reset it turns on the
+floating-point unit where the code uses one (CPACR), copies <code>.data</code>
+and zeroes <code>.bss</code>, gives the runtime the stack's limit and calls
+<code>dx_start</code>. It writes through Arm semihosting (<code>SYS_WRITE0</code>, and
+<code>SYS_WRITEC</code> for a NUL), and ends with <code>SYS_EXIT</code>: an application's
+exit when the program returns, a run-time error when it panics,
+which qemu reports as status 0 and 1. A board on a real chip would
+write to a UART instead, as the C3's does.</p>
+<p>Tested by <code>TestCortexMBlink</code>, which builds each program as each
+core's firmware under both backends, checks that the vector table
+is where the machine resets to (its stack pointer the top of RAM,
+its reset vector the entry, in Thumb), and runs it under
+<code>qemu-system-arm -M MACHINE -semihosting-config enable=on</code>:</p>
+<ul>
+<li>blink.dx prints three lines and overflows a <code>u8</code>: the panic's
+message must reach the console and qemu must exit 1;</li>
+<li>atomics.dx, through the runtime's PRIMASK section, must exit 0;</li>
+<li>fpu.dx sums floats from a volatile read, which the compiler
+cannot fold, on the M33's floating-point unit.</li>
+</ul>
+<p>blink.dx prints no integer, whose digits ARMv6-M divides by libgcc's
+call, so both cores run it on a developer's machine. The M0+'s
+atomics.dx and fpu.dx need the bare-metal gcc's libgcc, so they run
+in CI. The checks fail without the table's KEEP, without the copy of
+<code>.data</code>, with a panic's exit made 0, or with the floating-point unit
+left off.</p>
 </li>
 <li><strong>A real board.</strong> One cheap board (an RP2040, or an STM32 Nucleo),
 with the steps to flash it, run and written down by hand. CI keeps
