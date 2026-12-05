@@ -62,9 +62,9 @@ compute four or eight of them at once in Simd lanes, with the same
 operations in the same order as the functions here, so a vector
 pass gives the scalar pass&#39;s bits.</p>
 <p>Transforms in several dimensions, over a pair of real tensors.</p>
-<pre><code>let rho = tensor.zeros[f64]([256, 256][..])
+<pre><code>let rho = tensor.zeros[f64]([256, 256])
 let k = fft.forward_real_n(rho)                // [256, 129]
-let phi = fft.inverse_real_n(k.mul_real(green), [256, 256][..])</code></pre>
+let phi = fft.inverse_real_n(k.mul_real(green), [256, 256])</code></pre>
 <p>A transform along an axis is the plan of its length applied to each
 line of that axis. The lines are taken sixteen at a time, gathered
 so that element j of the k-th line of the group is at j·16 + k, which

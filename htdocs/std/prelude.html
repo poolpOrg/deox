@@ -184,6 +184,7 @@ target has, and to a loop over the lanes where it has none.</p>
 </li>
 <li><a href="#Set"><code>pub struct Set[T: hashable + equatable] { ... }</code></a>
 <ul>
+<li><a href="#Set.with_capacity"><code>pub fn Set[T].with_capacity(n: size) -&gt; Set[T]</code></a></li>
 <li><a href="#Set.insert"><code>pub fn (s: mut Set[T]) insert(x: own T) -&gt; bool</code></a></li>
 <li><a href="#Set.contains"><code>pub fn (s: Set[T]) contains(x: T) -&gt; bool</code></a></li>
 <li><a href="#Set.remove"><code>pub fn (s: mut Set[T]) remove(x: T) -&gt; bool</code></a></li>
@@ -879,6 +880,12 @@ builder: nothing can be pushed while it is in use.</p>
     // private fields omitted
 }</pre>
 <p>A set of values, kept in a Map with unit values.</p>
+<h4 id="Set.with_capacity"><a href="#Set.with_capacity">fn Set.with_capacity</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Set">Set</a>[T].with_capacity(n: size) -&gt; <a href="#Set">Set</a>[T]</pre>
+<p>An empty set with room for n members: the first n inserts do not
+grow it. A set literal, [T]{a, b}, is made with it.</p>
+</div>
 <h4 id="Set.insert"><a href="#Set.insert">fn (Set) insert</a></h4>
 <div class="method">
 <pre>pub fn (s: mut <a href="#Set">Set</a>[T]) insert(x: own T) -&gt; bool</pre>

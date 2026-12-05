@@ -1307,8 +1307,9 @@ with its type, <code>[3]int{1, 2, 3}</code>, and <code>[4]u8{}</code> is zeroed.
 <code>List.filled(n, x)</code> is n copies of x, and <code>List[T].with_capacity(n)</code>,
 <code>Map[K, V].with_capacity(n)</code> and <code>string.with_capacity(n)</code> make room
 for n elements or bytes without growing.</p>
-<p>Implementation status: #608 step 8. Until then <code>[1, 2, 3]</code> is an
-array where nothing is wanted, and the other forms do not parse.</p>
+<p>Implementation status: #608 step 8. The forms with their types,
+<code>[]{...}</code>, and <code>[]</code> where a <code>List</code> is wanted are in; <code>[1, 2, 3]</code> where
+nothing is wanted is still an array until step 8b.</p>
 <p>**A type of the program's own takes literals through one function on
 the type**, <code>fn T.from_literal(lit: K) -&gt; Result[T, E]</code> (docs/literals.md).
 Its parameter type <code>K</code> is one of four shapes and says which constants

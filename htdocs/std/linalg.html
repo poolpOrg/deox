@@ -39,8 +39,8 @@
 linear system by LU, and the eigenvalues of a symmetric or any square
 matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas
 (docs/numerics.md).</p>
-<pre><code>let a = tensor.from[f64]([4.0, 1.0, 1.0, 3.0][..], [2, 2][..])
-let x = linalg.solve(a, tensor.from[f64]([1.0, 2.0][..], [2][..]))?</code></pre>
+<pre><code>let a = tensor.from[f64]([4.0, 1.0, 1.0, 3.0], [2, 2])
+let x = linalg.solve(a, tensor.from[f64]([1.0, 2.0], [2]))?</code></pre>
 <p>A matrix is a row-major Tensor of rank 2, a vector one of rank 1. The
 deoxlang code gives the same bits on every target and under both
 backends; a build with -with blas gives BLAS&#39;s, which differ in the
@@ -88,9 +88,9 @@ algorithms count down past 0.</p>
 <p>alpha a b + beta c: BLAS&#39;s gemm, on new storage. a is m by k, b k by
 n and c m by n.</p>
 <p>Example:
-let a = tensor.from[f64]([1.0, 2.0, 3.0, 4.0][..], [2, 2][..])
-let c = linalg.gemm(1.0, a, a, 0.0, tensor.zeros[f64]([2, 2][..]))
-assert(c.at([1, 1][..]) == 22.0, &#34;3 * 2 + 4 * 4&#34;)</p>
+let a = tensor.from[f64]([1.0, 2.0, 3.0, 4.0], [2, 2])
+let c = linalg.gemm(1.0, a, a, 0.0, tensor.zeros[f64]([2, 2]))
+assert(c.at([1, 1]) == 22.0, &#34;3 * 2 + 4 * 4&#34;)</p>
 <h3 id="gemm_t"><a href="#gemm_t">fn gemm_t</a></h3>
 <pre>pub fn gemm_t[T: numeric](ta: bool, tb: bool, alpha: T, a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], b: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], beta: T, c: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
 <p>alpha op(a) op(b) + beta c, op(x) the transpose of x when its flag
@@ -108,9 +108,9 @@ pivot is zero.</p>
 <p>x with a x = b, a square and b a vector or a matrix of columns: by
 LU with partial pivoting, LAPACK&#39;s dgesv in a build with -with blas.</p>
 <p>Example:
-let a = tensor.from[f64]([2.0, 1.0, 1.0, 3.0][..], [2, 2][..])
-let x = linalg.solve(a, tensor.from[f64]([3.0, 4.0][..], [2][..])) or panic(&#34;singular&#34;)
-assert(math.abs(x.at([0][..]) - 1.0) &lt; 1e-12 &amp;&amp; math.abs(x.at([1][..]) - 1.0) &lt; 1e-12, &#34;x = (1, 1)&#34;)</p>
+let a = tensor.from[f64]([2.0, 1.0, 1.0, 3.0], [2, 2])
+let x = linalg.solve(a, tensor.from[f64]([3.0, 4.0], [2])) or panic(&#34;singular&#34;)
+assert(math.abs(x.at([0]) - 1.0) &lt; 1e-12 &amp;&amp; math.abs(x.at([1]) - 1.0) &lt; 1e-12, &#34;x = (1, 1)&#34;)</p>
 <h3 id="lu_in"><a href="#lu_in">fn lu_in</a></h3>
 <pre>pub fn lu_in(a: mut []f64, piv: mut []size, n: size) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
 <p>Factors the n by n row-major a in place, P a = L U with L&#39;s unit
@@ -136,9 +136,9 @@ imaginary parts in two slices.</p>
 a build with -with blas. Only a&#39;s lower triangle is read by dsyev,
 and all of it by the deoxlang code, so a should be symmetric.</p>
 <p>Example:
-let a = tensor.from[f64]([2.0, 1.0, 1.0, 2.0][..], [2, 2][..])
+let a = tensor.from[f64]([2.0, 1.0, 1.0, 2.0], [2, 2])
 let e = linalg.eigh(a) or panic(&#34;eigh&#34;)
-assert(math.abs(e.values.at([0][..]) - 1.0) &lt; 1e-12 &amp;&amp; math.abs(e.values.at([1][..]) - 3.0) &lt; 1e-12, &#34;1 and 3&#34;)</p>
+assert(math.abs(e.values.at([0]) - 1.0) &lt; 1e-12 &amp;&amp; math.abs(e.values.at([1]) - 3.0) &lt; 1e-12, &#34;1 and 3&#34;)</p>
 <h3 id="eig"><a href="#eig">fn eig</a></h3>
 <pre>pub fn eig(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Eig">Eig</a>, <a href="#Error">Error</a>]</pre>
 <p>The eigenvalues and eigenvectors of any square a: LAPACK&#39;s dgeev in
@@ -146,7 +146,7 @@ a build with -with blas. Each vector is of unit length; one of a
 complex eigenvalue is defined up to a complex factor, which differs
 between the two builds.</p>
 <p>Example:
-let r = tensor.from[f64]([0.0, -1.0, 1.0, 0.0][..], [2, 2][..])
+let r = tensor.from[f64]([0.0, -1.0, 1.0, 0.0], [2, 2])
 let e = linalg.eig(r) or panic(&#34;eig&#34;)
 assert(math.abs(e.values[0].im - 1.0) &lt; 1e-12 &amp;&amp; math.abs(e.values[1].im + 1.0) &lt; 1e-12, &#34;i and -i&#34;)</p>
 <h2>Types</h2>
