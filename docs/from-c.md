@@ -37,7 +37,7 @@ suite compiles.
 | `(enum op)code`, unchecked | `Op.from_ordinal(code) or Halt` |
 | a tagged union and a `switch` on the tag | `enum Token {` and `match t {` |
 | `long (*f)(long)` | `f: fn(int) -> int` |
-| `char *` you must `free` | `string`, and `strbuf` to build one: `buf.push(name)` |
+| `char *` you must `free` | `string`, which a `let mut` one grows: `buf.push(name)` |
 | `snprintf(line, n, "%s: %5ld 0x%lx %.2f", ...)` | `f"{name}: {x:5} 0x{big:x} {ratio:.2f}"` |
 | `FILE *f = fopen(path, "w"); if (!f) return -1;` | `let f = os.create("/tmp/deox-from-c.txt")?` |
 | `goto cleanup;` | `onexit discard os.remove("/tmp/deox-from-c.txt")` |

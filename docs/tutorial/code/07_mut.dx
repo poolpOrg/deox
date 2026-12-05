@@ -1,9 +1,9 @@
-fn add_header(buf: mut strbuf, key: string, value: string) {
+fn add_header(buf: mut string, key: string, value: string) {
     buf.push(f"{key}: {value}\n")
 }
 
 fn main() {
-    let mut buf = strbuf()
+    let mut buf = ""
     add_header(buf, "Host", "example.org")
-    print(buf.into_string())
+    print(buf)
 }

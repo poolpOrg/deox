@@ -40,9 +40,9 @@ fn main() {
     let s = "naïve café"
     print(f"{s.len()} bytes, {strings.rune_count(s)} runes, starts with {s[0..2]}")
     if s[0] == 'n' { print("s[0] is the byte 'n'") }
-    let mut upper = strbuf()
+    let mut upper = ""
     for r in strings.runes(s) { upper.push_rune(strings.rune_upper(r)) }
-    print(upper.into_string())
+    print(upper)
 
     // Iterator adapters are lazy; collect makes a List.
     let squares: List[int] = collect(map(filter(range(1, 10), fn(x) => x % 2 == 1), fn(x) => x * x))
@@ -133,9 +133,9 @@ fn main() {
     // A view to write through: part of a list, passed with &.
     let mut xs = List.filled(6, 7)
     zero(&xs[1..4])
-    let mut text = strbuf.with_capacity(16)
+    let mut text = string.with_capacity(16)
     for x in xs { text.push(f"{x}") }
-    print(text.into_string())
+    print(text)
 }
 ```
 
@@ -156,8 +156,8 @@ the `Option` holds.
 through: `zero` takes a `mut []int` and never sees the list.
 
 `List[string].with_capacity(8)` is an empty list with room for eight
-pushes, and `strbuf.with_capacity(16)` a builder with room for sixteen
-bytes: nothing is allocated again until they are used up.
+pushes, and `string.with_capacity(16)` an empty string with room for
+sixteen bytes: nothing is allocated again until they are used up.
 
 ## Strings are bytes
 
@@ -169,9 +169,11 @@ byte to a character needs no conversion.
 Decoding into runes (code points) is explicit: `strings.runes(s)`
 iterates them and `strings.rune_count(s)` counts them.
 
-Text is assembled in a `strbuf`: `push`, `push_byte`, `push_rune`, then
-`into_string()`, which consumes the buffer. `+` concatenates two
-strings, and an f-string is often clearer than either.
+Text is assembled by pushing to a `let mut` string: `s += t`, which is
+`s.push(t)`, `push_byte` and `push_rune`. The string grows in place
+while it is the only one that holds its bytes, and is copied on its
+first push otherwise. `+` makes a new string of two, and an f-string
+is often clearer than either.
 
 ## Iterators
 

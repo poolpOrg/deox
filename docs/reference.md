@@ -248,8 +248,8 @@ register layouts), `@section("name")`, `@export("name")`, `@arena`,
 int uint            64 bits, the ordinary integers
 size offset         unsigned and signed 64 bits: lengths, indices, file offsets
 i8..i128 u8..u128   fixed widths;  f32 f64;  bool;  rune;  never
-string              immutable UTF-8 bytes; s.len() is bytes, s[i] a u8, s[a..b] a substring
-strbuf              a growable string builder: push, push_byte, into_string
+string              UTF-8 bytes; s.len() is bytes, s[i] a u8, s[a..b] a substring;
+                    a mut one grows: s += t, s.push_byte(b), s.push_rune(r)
 bytes               bytes that need not be text
 [4]u8  []u8         an array (length in the type), a slice (a borrowed view)
 List[T]  Map[K, V]  Set[T]  Deque[T]  Heap[T]  OrderedMap[K, V]
@@ -302,13 +302,13 @@ struct Node {
 }
 
 fn length(s: string) -> size { return s.len() }           // borrows s
-fn append(buf: mut strbuf, s: string) { buf.push(s) }     // lent to change it
+fn append(buf: mut string, s: string) { buf.push(s) }     // lent to change it
 fn consume(s: own string) -> size { return s.len() }      // moved in
 fn first(xs: []string) -> borrow string { return xs[0] }  // a borrow out of xs
 
 fn main() {
     let s = "hello"
-    let mut buf = strbuf()
+    let mut buf = ""
     append(&buf, s)  // & marks the mutable borrow at the call
     print(f"{length(s)} {buf.len()}")
 
@@ -377,9 +377,9 @@ fn main() {
     let mut seen = Set[string]()
     discard seen.insert("x")
 
-    let mut sb = strbuf()
+    let mut sb = ""
     for w in strings.split("a,b,c", ",") { sb.push(w); sb.push(";") }
-    let text = sb.into_string()
+    let text = sb
     print(f"{text} {text[0..1]} {text[0] == 'a'} {strings.join(keys, "+")}")
 
     let odd: List[int] = collect(filter(range(0, 10), fn(x) => x % 2 == 1))
@@ -406,7 +406,7 @@ a;b;c; a true ada+alan
 - A `Map` or `Set` is walked in no fixed order: sort the keys, or use
   an `OrderedMap`, walked with `m.each(fn(k, v) { ... })`, not `for`.
 - A string is bytes: `for r in strings.runes(s)` decodes runes, and
-  `strings.rune_count(s)` counts them. Build strings in a `strbuf`.
+  `strings.rune_count(s)` counts them. Build a string by pushing to a `let mut` one: `s += t`, `s.push_byte(b)`.
 - `range`, `map`, `filter`, `take`, `enumerate`, `zip` are lazy adapters
   over an iterator, written as functions; `collect`, `fold`, `count`,
   `any`, `all` consume one. `xs.into_iter()` makes a list an iterator.
@@ -562,7 +562,7 @@ its last element, `json.parse`. `deox doc PKG` prints a package's
 documentation and `deox doc PKG NAME` one declaration; `deox doc std`
 lists the packages. Always in scope (the prelude): `print`, `eprint`,
 `panic`, `assert`, `replace`, `swap`, `close`, the collections, `Option`,
-`Result`, `Error`, `strbuf`, and the iterator functions.
+`Result`, `Error`, a `mut` string's pushes, and the iterator functions.
 
 Beyond what the signatures say: `m[k] = v` sets a key, `opt or default`
 and `r or default` unwrap with a fallback, `r?` returns the error. The
@@ -574,8 +574,8 @@ List.insert List.remove List.contains List.index_of List.sort
 List.map List.extend List.reverse List.clear List.truncate
 List.into_iter Map.insert Map.get Map.contains Map.remove Map.len
 Map.keys Map.values Map.update Map.upsert Set.insert Set.contains
-Set.remove Set.len Set.items strbuf.push strbuf.push_byte
-strbuf.push_rune strbuf.len strbuf.into_string Option.is_some
+Set.remove Set.len Set.items string.push string.push_byte
+string.push_rune string.reserve Option.is_some
 Option.is_none Option.take Result.wrap range map filter enumerate
 zip fold collect any all -->
 ```text
@@ -611,11 +611,10 @@ fn (s: Set[T]) contains(x: T) -> bool  // Whether x is a member.
 fn (s: mut Set[T]) remove(x: T) -> bool  // Removes x; false when it was not there.
 fn (s: Set[T]) len() -> size  // The number of members.
 fn (s: Set[T]) items() -> List[T]  // The members, copied, in no particular order.
-fn (b: mut strbuf) push(s: string)  // Appends the bytes of s.
-fn (b: mut strbuf) push_byte(x: u8)  // Appends one byte.
-fn (b: mut strbuf) push_rune(r: rune)  // Appends a rune as UTF-8.
-fn (b: strbuf) len() -> size  // The bytes so far.
-fn (b: own strbuf) into_string() -> string  // Everything pushed, as a string.
+fn (b: mut string) push(s: string)  // Appends the bytes of s.
+fn (b: mut string) push_byte(x: u8)  // Appends one byte.
+fn (b: mut string) push_rune(r: rune)  // Appends a rune as UTF-8.
+fn (b: mut string) reserve(extra: size)  // Makes room for `extra` more bytes now, so that pushing them does not allocate.
 fn (o: Option[T]) is_some() -> bool  // Whether a value is there.
 fn (o: Option[T]) is_none() -> bool  // Whether no value is there: `o == None`.
 fn (o: mut Option[T]) take() -> Option[T]  // Leaves None in the option and returns what it held: the payload moves out of a field without a flag or a copy.
