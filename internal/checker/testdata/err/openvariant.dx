@@ -11,7 +11,7 @@ fn pick[T](a: Option[T], b: Option[T]) -> Option[T] {
 }
 
 fn main() {
-    let xs = [None, None]  // ERROR "this None does not say what it holds, and no other element does"
+    let xs = [None, None]  // ERROR "this list's elements do not say what it holds; write its types, as in [T][...]"
     let t = (1, None)  // ERROR "this None does not say what it holds, and nothing here does"
     let ys: [2]Option[int] = [None, Some("s")]  // ERROR "cannot use a value of type string as int in Option[int].Some"
     let zs = [Some(1), None, Some("s")]  // ERROR "cannot use a value of type string as int in Option[int].Some"

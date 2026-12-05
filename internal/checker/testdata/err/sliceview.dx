@@ -131,7 +131,7 @@ fn stored() {
     let mut xs = ints(4)
     let o = Some(xs[..])           // ERROR "cannot be kept in an enum value"
     let t = (xs[..], 1)            // ERROR "cannot be kept in a tuple"
-    let a = [xs[..]]               // ERROR "cannot be kept in an array"
+    let a = [xs[..]]               // ERROR "cannot be kept in a generic type"
     let r = ref xs[..]             // ERROR "cannot be kept in a counted object"
     let mut all = List[[]int]()    // ERROR "cannot be kept in a generic type"
     let ch = chan []int(1)         // ERROR "cannot be kept in a channel"

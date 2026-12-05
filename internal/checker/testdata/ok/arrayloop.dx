@@ -5,7 +5,7 @@ struct S {
 }
 
 fn main() {
-    let mut a = [1, 2, 3, 4]
+    let mut a: [4]int = [1, 2, 3, 4]
     for x in a {
         a[3] = 9
         a[2] += 10

@@ -131,7 +131,7 @@ fn quiet() { }
 @noalloc
 fn sums(xs: mut List[int], buf: mut []f32, names: List[string]) -> int {
     let mut n = 0
-    let a = [1, 2, 3]
+    let a: [3]int = [1, 2, 3]
     for i in 0..a.len() { n += a[i] }
     for i in 0..buf.len() { buf[i] = buf[i] * 2.0 }
     for s in names { n += s.len() as int }
