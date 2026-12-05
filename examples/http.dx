@@ -47,7 +47,7 @@ fn (s: Site) handle(req: http.Request) -> http.Response {
     return http.response(404, "not found")
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let inbox = chan Msg(64)
     // The server and the counter run in a group: when main returns, the
     // group is dropped, which cancels them and waits for them to end.

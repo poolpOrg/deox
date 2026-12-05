@@ -55,7 +55,7 @@ fn noise(seed: u64, n: size) -> string {
     return sb
 }
 
-fn integrity(r: Result[string, Error]) -> bool {
+fn integrity(r: string!) -> bool {
     return match r {
         Err(Integrity) => true
         _              => false
@@ -99,7 +99,7 @@ fn flip(s: string, bit: size) -> string {
     }
 }
 
-fn input_length(r: Result[string, Error]) -> bool {
+fn input_length(r: string!) -> bool {
     return match r {
         Err(InputLength(_)) => true
         _                   => false
@@ -138,25 +138,25 @@ fn input_length(r: Result[string, Error]) -> bool {
 // refused almost always and accepted, by chance, never (deox test -ct);
 // nor that of a wrap on the key.
 @ct_test(24)
-fn unwrap_takes_the_same_time_whatever_the_input(wrapped: string) -> Result[(), Error] {
+fn unwrap_takes_the_same_time_whatever_the_input(wrapped: string) -> ()! {
     discard unwrap("a key of sixteen", wrapped)
     return Ok
 }
 
 @ct_test(24)
-fn unwrap_pad_takes_the_same_time_whatever_the_input(wrapped: string) -> Result[(), Error] {
+fn unwrap_pad_takes_the_same_time_whatever_the_input(wrapped: string) -> ()! {
     discard unwrap_pad("a key of sixteen", wrapped)
     return Ok
 }
 
 @ct_test(32)
-fn wrap_takes_the_same_time_whatever_the_key(key: string) -> Result[(), Error] {
+fn wrap_takes_the_same_time_whatever_the_key(key: string) -> ()! {
     discard wrap("a key of sixteen", key)?
     return Ok
 }
 
 @ct_test(20)
-fn wrap_pad_takes_the_same_time_whatever_the_secret(secret: string) -> Result[(), Error] {
+fn wrap_pad_takes_the_same_time_whatever_the_secret(secret: string) -> ()! {
     discard wrap_pad("a key of sixteen", secret)?
     return Ok
 }

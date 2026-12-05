@@ -45,7 +45,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](why: own string) -> Result[T, Error] {
+fn corrupt[T](why: own string) -> T! {
     return Err(Corrupt(why: why))
 }
 
@@ -108,7 +108,7 @@ let clen_root: size = 7
 // is over-subscribed is refused, and so is an incomplete one, except
 // the single one-bit code the format allows a block with one distance
 // (strict refuses that too: the code length code has no such case).
-fn build(tab: mut List[u32], lens: List[u8], from: size, n: size, root: size, strict: bool) -> Result[(), Error] {
+fn build(tab: mut List[u32], lens: List[u8], from: size, n: size, root: size, strict: bool) -> ()! {
     let mut count = [16]size{}
     for i in 0..n { count[lens[from + i] as size] += 1 }
     count[0] = 0
@@ -235,7 +235,7 @@ pub fn (z: Inflater) unread() -> string {
 /// holds limit bytes or a few more. out must keep the last 32 KiB this
 /// decoder has produced, at its end; what lies before them may be
 /// anything, or dropped between calls.
-pub fn (z: mut Inflater) run(out: mut string, limit: size) -> Result[Progress, Error] {
+pub fn (z: mut Inflater) run(out: mut string, limit: size) -> Progress! {
     loop {
         if z.state == st_done { return Ok(Done) }
         if out.len() >= limit { return Ok(Full) }
@@ -265,7 +265,7 @@ fn (z: mut Inflater) fill() {
 
 // take removes n bits, at most 32, or returns None when the input
 // fed so far does not hold them.
-fn (z: mut Inflater) take(n: u64) -> Option[u64] {
+fn (z: mut Inflater) take(n: u64) -> u64? {
     if z.nbits < n {
         z.fill()
         if z.nbits < n { return None }
@@ -293,7 +293,7 @@ fn (z: mut Inflater) end_block() {
 // header reads a block header, tables included. When the input is
 // short it leaves the decoder where it was and returns false, so the
 // header is read again from its first bit once more has been fed.
-fn (z: mut Inflater) header() -> Result[bool, Error] {
+fn (z: mut Inflater) header() -> bool! {
     let pos = z.pos
     let bits = z.bits
     let nbits = z.nbits
@@ -307,7 +307,7 @@ fn (z: mut Inflater) header() -> Result[bool, Error] {
     return Ok(whole)
 }
 
-fn (z: mut Inflater) read_header() -> Result[bool, Error] {
+fn (z: mut Inflater) read_header() -> bool! {
     let h = z.take(3) or return Ok(false)
     z.last = h & 1 == 1
     let kind = h >> 1
@@ -406,7 +406,7 @@ fn (z: mut Inflater) copy_stored(out: mut string, limit: size) -> bool {
 // before each symbol and a whole symbol with its match is at most 48
 // bits, so only the end of the input can leave a symbol incomplete;
 // the decoder then stays at that symbol's first bit.
-fn (z: mut Inflater) codes(out: mut string, limit: size) -> Result[bool, Error] {
+fn (z: mut Inflater) codes(out: mut string, limit: size) -> bool! {
     let inp = z.inp.copy()
     let n = inp.len()
     let mut pos = z.pos
@@ -541,13 +541,13 @@ fn (z: mut Inflater) codes(out: mut string, limit: size) -> Result[bool, Error] 
 
 /// Decodes one DEFLATE stream, which must be all of data. The output
 /// is limited to default_max_output bytes.
-pub fn inflate(data: string) -> Result[string, Error] {
+pub fn inflate(data: string) -> string! {
     return inflate_max(data, default_max_output)
 }
 
 /// inflate with a limit of max bytes of output, past which the result
 /// is TooLarge.
-pub fn inflate_max(data: string, max: size) -> Result[string, Error] {
+pub fn inflate_max(data: string, max: size) -> string! {
     let mut out = ""
     let used = inflate_into(&out, data, max)?
     if used != data.len() { return corrupt("data follows the end of the stream") }
@@ -557,7 +557,7 @@ pub fn inflate_max(data: string, max: size) -> Result[string, Error] {
 /// Decodes the DEFLATE stream at the start of data, appending at most
 /// max bytes to out, and returns how many bytes of data the stream
 /// took: what a container format needs to find its trailer.
-pub fn inflate_into(out: mut string, data: string, max: size) -> Result[size, Error] {
+pub fn inflate_into(out: mut string, data: string, max: size) -> size! {
     let mut z = inflater()
     z.feed(data)
     z.end_input()

@@ -252,7 +252,7 @@ fn selftest() {
     print(f"halted after {ran} instructions: {m.halted}")
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     if args.len() >= 2 && (args.get(1) or "") == "selftest" {
         selftest()

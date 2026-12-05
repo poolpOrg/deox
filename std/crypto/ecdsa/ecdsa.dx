@@ -290,12 +290,12 @@ pub fn (k: PublicKey) verify_raw(hash: string, msg: string, sig: string) -> Resu
 /// The fixed-width form of a signature in DER, or None when the bytes
 /// are not the one DER encoding of two positive numbers that fit the
 /// curve.
-pub fn signature_to_raw(curve: Curve, sig: string) -> Option[string] {
+pub fn signature_to_raw(curve: Curve, sig: string) -> string? {
     return pkey.signature_to_raw(curve.of(), sig)
 }
 
 /// The DER form of a fixed-width signature, or None when it is not
 /// twice the size of the curve.
-pub fn signature_to_der(curve: Curve, sig: string) -> Option[string] {
+pub fn signature_to_der(curve: Curve, sig: string) -> string? {
     return pkey.signature_to_der(curve.of(), sig)
 }

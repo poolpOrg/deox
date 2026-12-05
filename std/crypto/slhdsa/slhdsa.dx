@@ -737,7 +737,7 @@ pub struct PublicKey {
 
 /// slh_keygen_internal (Algorithm 18): the key of three n-byte seeds,
 /// SK.seed, SK.prf and PK.seed, as NIST's tests give them.
-pub fn keygen_internal(set: Set, sk_seed: string, sk_prf: string, pk_seed: string) -> Result[PrivateKey, Error] {
+pub fn keygen_internal(set: Set, sk_seed: string, sk_prf: string, pk_seed: string) -> PrivateKey! {
     let p = params(set)
     if sk_seed.len() != p.n { return Err(KeyLength(want: p.n, got: sk_seed.len())) }
     if sk_prf.len() != p.n { return Err(KeyLength(want: p.n, got: sk_prf.len())) }
@@ -757,7 +757,7 @@ fn keygen(set: Set, sk_seed: Node, sk_prf: Node, pk_seed: [32]u8) -> PrivateKey 
 /// The private key of its 4n bytes, SK.seed || SK.prf || PK.seed ||
 /// PK.root. `Inconsistent` when PK.root is not the root the seeds
 /// make, which takes as long as key generation.
-pub fn private_key(set: Set, b: string) -> Result[PrivateKey, Error] {
+pub fn private_key(set: Set, b: string) -> PrivateKey! {
     let p = params(set)
     if b.len() != 4 * p.n { return Err(KeyLength(want: 4 * p.n, got: b.len())) }
     let sk = keygen(set, node_of(b, 0, p.n), node_of(b, p.n, p.n), seed_of(b, 2 * p.n, p.n))
@@ -770,7 +770,7 @@ pub fn private_key(set: Set, b: string) -> Result[PrivateKey, Error] {
 }
 
 /// The public key of its 2n bytes, PK.seed || PK.root.
-pub fn public_key(set: Set, b: string) -> Result[PublicKey, Error] {
+pub fn public_key(set: Set, b: string) -> PublicKey! {
     let p = params(set)
     if b.len() != 2 * p.n { return Err(KeyLength(want: 2 * p.n, got: b.len())) }
     return Ok(PublicKey{ set: set, b: b.copy() })
@@ -815,7 +815,7 @@ fn bytes_of(b: List[u8]) -> string {
 /// addrnd, n bytes, for the hedged form, or None for the deterministic
 /// one, which uses PK.seed. NIST's tests call it; a program signs with
 /// `sign` or `sign_deterministic`.
-pub fn (sk: PrivateKey) sign_internal(m: string, addrnd: Option[string]) -> Result[string, Error] {
+pub fn (sk: PrivateKey) sign_internal(m: string, addrnd: string?) -> string! {
     let n = sk.c.p.n
     let mut opt = zero_node()
     match addrnd {
@@ -878,7 +878,7 @@ pub fn (pk: PublicKey) verify_internal(m: string, sig: string) -> bool {
 
 // M' of Algorithms 22 and 24: a zero byte, the context's length and the
 // context before the message.
-fn framed(msg: string, ctx: string) -> Result[string, Error] {
+fn framed(msg: string, ctx: string) -> string! {
     if ctx.len() > 255 { return Err(ContextLength(got: ctx.len())) }
     let mut sb = strbuf()
     sb.push_byte(0)
@@ -892,7 +892,7 @@ fn framed(msg: string, ctx: string) -> Result[string, Error] {
 /// takes the place of addrnd (FIPS 205 §9.2), so a key and a message
 /// give one signature. `ContextLength` for a context of more than 255
 /// bytes.
-pub fn (sk: PrivateKey) sign_deterministic(msg: string, ctx: string) -> Result[string, Error] {
+pub fn (sk: PrivateKey) sign_deterministic(msg: string, ctx: string) -> string! {
     let m = framed(msg, ctx)?
     return sk.sign_internal(m, None)
 }

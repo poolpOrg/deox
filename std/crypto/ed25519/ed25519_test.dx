@@ -18,7 +18,7 @@ fn kind(e: Error) -> string {
 
 // RFC 8032 §7.1 to §7.3: the public key of each seed, the signature,
 // and that it verifies under its own variant and context only.
-@test fn rfc8032_vectors() -> Result[(), Error] {
+@test fn rfc8032_vectors() -> ()! {
     let mut plain = 0
     let mut ctx = 0
     let mut ph = 0
@@ -56,7 +56,7 @@ fn kind(e: Error) -> string {
 }
 
 // The vectors of the Ed25519 paper: messages of 0 to 127 bytes.
-@test fn paper_vectors_sign_and_verify() -> Result[(), Error] {
+@test fn paper_vectors_sign_and_verify() -> ()! {
     for line in paper_vectors {
         let f = strings.split(line, " ")
         let seed = raw(f[0])
@@ -141,7 +141,7 @@ fn kind(e: Error) -> string {
     assert(verdicts == "XXXVXXXXXXXX", verdicts)
 }
 
-@test fn generated_keys_sign() -> Result[(), Error] {
+@test fn generated_keys_sign() -> ()! {
     let (seed, public) = generate()
     let (other, other_public) = generate()
     assert(seed.len() == 32 && public.len() == 32 && seed != other, "two fresh keys")
@@ -155,7 +155,7 @@ fn kind(e: Error) -> string {
     return Ok
 }
 
-@test fn key_forms() -> Result[(), Error] {
+@test fn key_forms() -> ()! {
     let f = strings.split(rfc_vectors[0], " ")
     let s = raw(f[2])
     let public = raw(f[3])
@@ -189,7 +189,7 @@ fn kind(e: Error) -> string {
     return Ok
 }
 
-@test fn contexts() -> Result[(), Error] {
+@test fn contexts() -> ()! {
     let (seed, public) = generate()
     let long = strings.repeat("c", 255)
     let sig = sign_ctx(seed, "m", long)?
@@ -212,7 +212,7 @@ fn kind(e: Error) -> string {
 
 // The first key of RFC 8032 as RFC 8410 encodes it; the bytes are
 // checked against openssl and Python by the compiler's tests.
-@test fn der_and_pem_round_trip() -> Result[(), Error] {
+@test fn der_and_pem_round_trip() -> ()! {
     let f = strings.split(rfc_vectors[0], " ")
     let s = raw(f[2])
     let public = raw(f[3])
@@ -270,26 +270,26 @@ fn kind(e: Error) -> string {
 // The time of a public key does not depend on the seed, nor that of a
 // signature on the seed or on the message (deox test -ct).
 @ct_test(32)
-fn public_key_takes_the_same_time(seed: string) -> Result[(), Error] {
+fn public_key_takes_the_same_time(seed: string) -> ()! {
     discard public_key(seed)?
     return Ok
 }
 
 @ct_test(32)
-fn sign_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error] {
+fn sign_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
     discard sign(seed, "a message of public bytes")?
     return Ok
 }
 
 @ct_test(64)
-fn sign_takes_the_same_time_whatever_the_message(msg: string) -> Result[(), Error] {
+fn sign_takes_the_same_time_whatever_the_message(msg: string) -> ()! {
     discard sign("a seed of thirty-two bytes......", msg)?
     return Ok
 }
 
 // A Signer made once signs in the same time whatever the message.
 @ct_test(64)
-fn a_signer_signs_in_the_same_time_whatever_the_message(msg: string) -> Result[(), Error] {
+fn a_signer_signs_in_the_same_time_whatever_the_message(msg: string) -> ()! {
     let s = signer("a seed of thirty-two bytes......")?
     discard s.sign(msg)
     return Ok

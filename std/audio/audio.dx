@@ -101,7 +101,7 @@ pub interface Capture {
     @realtime fn capture(mut, input: []f32, channels: size)
 }
 
-fn (c: Config) check() -> Result[(), Error] {
+fn (c: Config) check() -> ()! {
     if c.rate == 0 { return Err(Error.Config(why: "the rate is 0 frames a second")) }
     if c.channels == 0 { return Err(Error.Config(why: "a frame of 0 channels holds nothing")) }
     if c.frames == 0 { return Err(Error.Config(why: "a block of 0 frames holds nothing")) }
@@ -114,7 +114,7 @@ fn (c: Config) check() -> Result[(), Error] {
 /// Runs r on the calling task for frames frames of cfg's channels,
 /// a block of cfg.frames at a time, as a device would, and returns the
 /// samples, interleaved. The last block is cut to what was asked.
-pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: size) -> Result[List[f32], Error] {
+pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: size) -> List[f32]! {
     cfg.check()?
     let ch = cfg.channels as size
     let mut block = List[f32].filled(cfg.frames as size * ch, 0.0)
@@ -194,7 +194,7 @@ pub struct Stream[R] {
     d: *mut Driver
 }
 
-fn open[R](cfg: Config, r: own R, run: own fn(*mut ffi.c_void), output: bool) -> Result[Stream[R], Error] {
+fn open[R](cfg: Config, r: own R, run: own fn(*mut ffi.c_void), output: bool) -> Stream[R]! {
     cfg.check()?
     let ch = cfg.channels as size
     let samples = cfg.frames as size * ch
@@ -231,13 +231,13 @@ fn open[R](cfg: Config, r: own R, run: own fn(*mut ffi.c_void), output: bool) ->
 
 /// Opens an output stream of cfg on its device and starts it: r's
 /// render fills every block from now until stop.
-pub fn output[R: Render + shareable](cfg: Config, r: own R) -> Result[Stream[R], Error] {
+pub fn output[R: Render + shareable](cfg: Config, r: own R) -> Stream[R]! {
     return open(cfg, r, fn(p: *mut ffi.c_void) { render_step[R](p) }, true)
 }
 
 /// Opens an input stream of cfg on its device and starts it: r's
 /// capture takes every block from now until stop.
-pub fn input[R: Capture + shareable](cfg: Config, r: own R) -> Result[Stream[R], Error] {
+pub fn input[R: Capture + shareable](cfg: Config, r: own R) -> Stream[R]! {
     return open(cfg, r, fn(p: *mut ffi.c_void) { capture_step[R](p) }, false)
 }
 
@@ -397,7 +397,7 @@ pub fn (p: Producer[T]) push(v: own T) -> bool {
 
 /// Pops the oldest value; None when the ring is empty.
 @realtime
-pub fn (c: Consumer[T]) pop() -> Option[T] {
+pub fn (c: Consumer[T]) pop() -> T? {
     unsafe {
         let tail = atomic.load(counter(c.mem, tail_at), atomic.Order.Relaxed)
         let head = atomic.load(counter(c.mem, head_at), atomic.Order.Acquire)

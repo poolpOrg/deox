@@ -20,7 +20,7 @@ fn secrets(s: string) -> [32]Secret[u8] {
     return secret32(s, 0)
 }
 
-fn ok[T](r: Result[T, Error]) -> bool {
+fn ok[T](r: T!) -> bool {
     return match r {
         Ok(_)  => true
         Err(_) => false
@@ -70,7 +70,7 @@ fn acvp_keygen_case[K: size](f: List[string]) {
     }
 }
 
-fn acvp_encaps_case[K: size](f: List[string]) -> Result[(), Error] {
+fn acvp_encaps_case[K: size](f: List[string]) -> ()! {
     let ek = parse_ek_whole[K](raw(f[2]))?
     assert(ek.bytes() == raw(f[2]), f"ACVP encapsulation {f[1]}: the key's bytes")
     let (k, c) = ek.encaps(secrets(raw(f[3])))
@@ -81,7 +81,7 @@ fn acvp_encaps_case[K: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-@test fn acvp_encapsulation() -> Result[(), Error] {
+@test fn acvp_encapsulation() -> ()! {
     for line in acvp_encaps {
         let f = fields(line)
         match rank(f[0]) {
@@ -93,7 +93,7 @@ fn acvp_encaps_case[K: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-fn acvp_decaps_case[K: size](f: List[string]) -> Result[(), Error] {
+fn acvp_decaps_case[K: size](f: List[string]) -> ()! {
     let dk = from_expanded[K](raw(f[2]))?
     assert(dk.seed() == None, f"ACVP decapsulation {f[1]}: no seed")
     assert(dk.expanded() == raw(f[2]), f"ACVP decapsulation {f[1]}: the key's bytes")
@@ -101,7 +101,7 @@ fn acvp_decaps_case[K: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-@test fn acvp_decapsulation() -> Result[(), Error] {
+@test fn acvp_decapsulation() -> ()! {
     for line in acvp_decaps {
         let f = fields(line)
         match rank(f[0]) {
@@ -156,13 +156,13 @@ fn zeros(n: size) -> string {
     return sb.into_string()
 }
 
-fn wy_keygen_case[K: size](f: List[string]) -> Result[(), Error] {
+fn wy_keygen_case[K: size](f: List[string]) -> ()! {
     let dk = from_seed[K](raw(f[2]))?
     assert(hashed(dk.ek.bytes()) == f[3] && hashed(dk.expanded()) == f[4], f"Wycheproof keygen {f[1]}")
     return Ok
 }
 
-@test fn wycheproof_key_generation() -> Result[(), Error] {
+@test fn wycheproof_key_generation() -> ()! {
     for line in wycheproof_keygen {
         let f = fields(line)
         match rank(f[0]) {
@@ -175,7 +175,7 @@ fn wy_keygen_case[K: size](f: List[string]) -> Result[(), Error] {
 }
 
 // The encapsulation key a wycheproof_encaps line names.
-fn wy_ek[K: size](set: string, form: string) -> Result[string, Error] {
+fn wy_ek[K: size](set: string, form: string) -> string! {
     if strings.starts_with(form, "seed:") {
         return Ok(from_seed[K](wy_seed(set, form[5..]))?.ek.bytes())
     }
@@ -198,7 +198,7 @@ fn wy_ek[K: size](set: string, form: string) -> Result[string, Error] {
     return Ok(raw(form))
 }
 
-fn wy_encaps_case[K: size](f: List[string]) -> Result[(), Error] {
+fn wy_encaps_case[K: size](f: List[string]) -> ()! {
     let b = wy_ek[K](f[0], f[3])?
     let parsed = parse_ek_whole[K](b)
     if f[2] == "invalid" {
@@ -211,7 +211,7 @@ fn wy_encaps_case[K: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-@test fn wycheproof_encapsulation() -> Result[(), Error] {
+@test fn wycheproof_encapsulation() -> ()! {
     for line in wycheproof_encaps {
         let f = fields(line)
         match rank(f[0]) {
@@ -223,7 +223,7 @@ fn wy_encaps_case[K: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-fn wy_decaps_case[K: size](f: List[string]) -> Result[(), Error] {
+fn wy_decaps_case[K: size](f: List[string]) -> ()! {
     let seed = wy_seed(f[0], f[3])
     if seed.len() != seed_size {
         assert(f[2] == "invalid", f"Wycheproof decaps {f[1]}: a seed of {seed.len()} bytes")
@@ -266,7 +266,7 @@ fn wy_decaps_case[K: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-@test fn wycheproof_decapsulation() -> Result[(), Error] {
+@test fn wycheproof_decapsulation() -> ()! {
     for line in wycheproof_decaps {
         let f = fields(line)
         match rank(f[0]) {
@@ -278,7 +278,7 @@ fn wy_decaps_case[K: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-fn wy_expanded_case[K: size](f: List[string]) -> Result[(), Error] {
+fn wy_expanded_case[K: size](f: List[string]) -> ()! {
     let dk = from_expanded[K](raw(f[3]))
     if f[2] == "invalid" {
         let ok = match dk {
@@ -292,7 +292,7 @@ fn wy_expanded_case[K: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-@test fn wycheproof_expanded_keys() -> Result[(), Error] {
+@test fn wycheproof_expanded_keys() -> ()! {
     for line in wycheproof_expanded {
         let f = fields(line)
         match rank(f[0]) {
@@ -306,7 +306,7 @@ fn wy_expanded_case[K: size](f: List[string]) -> Result[(), Error] {
 
 // --- CCTV --------------------------------------------------------------
 
-fn strcmp_case[K: size](f: List[string]) -> Result[(), Error] {
+fn strcmp_case[K: size](f: List[string]) -> ()! {
     let dk = from_expanded[K](raw(f[1]))?
     assert(hex.encode(dk.decapsulate(raw(f[2]))?) == f[3], f"CCTV strcmp ML-KEM-{f[0]}")
     return Ok
@@ -314,7 +314,7 @@ fn strcmp_case[K: size](f: List[string]) -> Result[(), Error] {
 
 // A ciphertext that matches the re-encryption up to a zero byte, and
 // differs after it, is rejected.
-@test fn cctv_strcmp_vectors() -> Result[(), Error] {
+@test fn cctv_strcmp_vectors() -> ()! {
     for line in cctv_strcmp {
         let f = fields(line)
         match rank(f[0]) {
@@ -343,7 +343,7 @@ fn with_coefficient(b: string, i: size, v: u16) -> string {
     return sb.into_string()
 }
 
-fn modulus_case[K: size](f: List[string]) -> Result[(), Error] {
+fn modulus_case[K: size](f: List[string]) -> ()! {
     let base = raw(f[1])
     discard parse_ek_whole[K](base)?
     for d in strings.split(f[2], ",") {
@@ -360,7 +360,7 @@ fn modulus_case[K: size](f: List[string]) -> Result[(), Error] {
 
 // Every value from q to 4095, and every place, refused by the check of
 // FIPS 203 §7.2.
-@test fn cctv_modulus_check() -> Result[(), Error] {
+@test fn cctv_modulus_check() -> ()! {
     for line in cctv_modulus {
         let f = fields(line)
         match rank(f[0]) {
@@ -497,7 +497,7 @@ fn accumulated[K: size](n: size) -> string {
 
 // --- The public API ------------------------------------------------------
 
-@test fn round_trips() -> Result[(), Error] {
+@test fn round_trips() -> ()! {
     let dk = generate768()
     let ek = encapsulation_key768(dk.encapsulation_key().bytes())?
     assert(ek.bytes().len() == encapsulation_key_size768, "an encapsulation key's size")
@@ -570,7 +570,7 @@ fn accumulated[K: size](n: size) -> string {
 // onto a ciphertext of ML-KEM-768 under a fixed key, so zeros leave it
 // as it was and random bytes give the implicit rejection.
 @ct_test(1088)
-fn decapsulation_takes_the_same_time(b: string) -> Result[(), Error] {
+fn decapsulation_takes_the_same_time(b: string) -> ()! {
     let dk = keygen[3](secrets(strings.repeat("d", 32)), secrets(strings.repeat("z", 32)))
     let (_, c) = dk.ek.encaps(secrets(strings.repeat("m", 32)))
     let mut sb = strbuf()
@@ -579,7 +579,7 @@ fn decapsulation_takes_the_same_time(b: string) -> Result[(), Error] {
     return Ok
 }
 
-@test fn encapsulate_derand_takes_32_bytes() -> Result[(), Error] {
+@test fn encapsulate_derand_takes_32_bytes() -> ()! {
     let ek = decapsulation_key768("sixty-four bytes of seed, which is d and then z, for one key....")?.encapsulation_key()
     match ek.encapsulate_derand("short") {
         Err(KeyLength(want, got)) => assert(want == 32 && got == 5, "the lengths")

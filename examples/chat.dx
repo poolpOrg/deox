@@ -354,7 +354,7 @@ fn play[N: size](clients: mut List[Client], script: [N](int, string)) -> Result[
     return Ok
 }
 
-fn selftest() -> Result[(), Error] {
+fn selftest() -> ()! {
     let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
@@ -410,7 +410,7 @@ fn selftest() -> Result[(), Error] {
     return Ok
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     let mode = (args.get(1) or "").copy()
     if args.len() == 2 && mode == "selftest" { return selftest() }

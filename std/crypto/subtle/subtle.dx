@@ -111,7 +111,7 @@ pub fn choose_u64(pick: u64, a: u64, b: u64) -> u64 {
 /// way in both cases: every byte of both is read, and there is no
 /// branch on pick, of which only the low bit counts. None when the
 /// two differ in length.
-pub fn choose(pick: u64, a: string, b: string) -> Option[string] {
+pub fn choose(pick: u64, a: string, b: string) -> string? {
     if a.len() != b.len() { return None }
     let m = u8.truncate(mask(pick))
     let mut out = strbuf()
@@ -121,7 +121,7 @@ pub fn choose(pick: u64, a: string, b: string) -> Option[string] {
 
 /// The bytes of a xored with those of b. None when the two differ in
 /// length.
-pub fn xor(a: string, b: string) -> Option[string] {
+pub fn xor(a: string, b: string) -> string? {
     if a.len() != b.len() { return None }
     let mut out = strbuf()
     for i in 0..a.len() { out.push_byte(a[i] ^ b[i]) }

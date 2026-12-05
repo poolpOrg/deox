@@ -10,7 +10,7 @@ import "strings"
 
 /// Opens the archive in the file at path: reads and checks its
 /// directory, and leaves the members in the file until they are read.
-pub fn open(path: string) -> Result[Archive, Error] {
+pub fn open(path: string) -> Archive! {
     let f = os.open(path)?
     let n = f.size()?
     return read_from(f, n)
@@ -116,7 +116,7 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: mut Report, dirs: m
 /// that is refused (the rules are the archive package's), fails its
 /// checksum, is encrypted, or fails in the file system is listed in
 /// the Report with the reason, and the extraction goes on.
-pub fn extract(a: Archive, dest: string, o: Options) -> Result[Report, Error] {
+pub fn extract(a: Archive, dest: string, o: Options) -> Report! {
     if a.entries.len() > o.max_entries { return Err(Limit(why: f"the archive has {a.entries.len()} members, over the limit of {o.max_entries}")) }
     let mut total: size = 0
     for e in a.entries {

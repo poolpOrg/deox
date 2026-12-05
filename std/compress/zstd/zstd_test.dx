@@ -46,7 +46,7 @@ fn noise(seed: u64, n: size) -> string {
     return sb.into_string()
 }
 
-fn outcome(r: Result[string, Error]) -> string {
+fn outcome(r: string!) -> string {
     return match r {
         Ok(s)  => f"accepted, {s.len()} bytes"
         Err(e) => e.message()
@@ -57,7 +57,7 @@ fn same(got: string, want: string) {
     assert(got == want, got)
 }
 
-@test fn reads_frames_from_zstd() -> Result[(), Error] {
+@test fn reads_frames_from_zstd() -> ()! {
     assert(decompress(unhex(by_zstd_19))? == prose(1, 3000), "level 19: Huffman literals, tables of its own")
     assert(decompress(unhex(by_zstd_1))? == prose(1, 3000), "level 1, without a checksum")
     assert(decompress(unhex(by_zstd_empty))? == "", "an empty frame")
@@ -71,7 +71,7 @@ fn same(got: string, want: string) {
     return Ok
 }
 
-@test fn reads_frames_that_need_a_dictionary() -> Result[(), Error] {
+@test fn reads_frames_that_need_a_dictionary() -> ()! {
     let d = dict(unhex(trained_dict))?
     assert(d.id != 0, "a trained dictionary has an id")
     assert(decompress_with(unhex(by_zstd_dict), 1 << 20, default_window_max, d)? == prose(7, 1000), "a trained dictionary")
@@ -90,14 +90,14 @@ fn same(got: string, want: string) {
     return Ok
 }
 
-fn fails(r: Result[string, Error]) -> bool {
+fn fails(r: string!) -> bool {
     return match r {
         Ok(_)  => false
         Err(_) => true
     }
 }
 
-fn dict_fails(r: Result[Dict, Error]) -> bool {
+fn dict_fails(r: Dict!) -> bool {
     return match r {
         Ok(_)  => false
         Err(_) => true
@@ -125,7 +125,7 @@ fn inputs() -> List[string] {
     return out
 }
 
-@test fn round_trips_at_every_level() -> Result[(), Error] {
+@test fn round_trips_at_every_level() -> ()! {
     for data in inputs() {
         for level in 1..10 {
             let packed = compress(data, level)
@@ -168,7 +168,7 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
     return Ok
 }
 
-fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
+fn read_all(r: mut Reader[Src]) -> string! {
     let mut sb = strbuf()
     loop {
         let piece = r.read_some(5000)?
@@ -178,7 +178,7 @@ fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
     return Ok(sb.into_string())
 }
 
-@test fn a_reader_decodes_what_trickles_in() -> Result[(), Error] {
+@test fn a_reader_decodes_what_trickles_in() -> ()! {
     let text = strings.repeat(prose(8, 90000) + noise(4, 3000), 3)
     let packed = compress(text, 3) + unhex(by_zstd_19) + compress("", 1)
     for step in [1, 13, 4096, 1 << 30] {
@@ -214,7 +214,7 @@ fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
     return Ok
 }
 
-@test fn a_writer_makes_one_frame() -> Result[(), Error] {
+@test fn a_writer_makes_one_frame() -> ()! {
     let text = prose(13, 3000000)
     let mut w = writer(Mem{ sb: strbuf() }, 1)
     let mut at: size = 0
@@ -254,7 +254,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
     return sb.into_string()
 }
 
-@test fn bad_frames_are_errors() -> Result[(), Error] {
+@test fn bad_frames_are_errors() -> ()! {
     let good = unhex(by_zstd_19)
     same(outcome(decompress("")), "zstd: the data ends early, at byte 0, inside frame 1")
     same(outcome(decompress("this is not a frame")), "zstd: not a zstd frame (at byte 0)")
@@ -347,7 +347,7 @@ fn fuzz_inputs() -> List[string] {
     assert(accepted < runs / 5, f"{accepted} of {runs} damaged frames were accepted")
 }
 
-@test fn a_smashed_dictionary_frame_is_survived() -> Result[(), Error] {
+@test fn a_smashed_dictionary_frame_is_survived() -> ()! {
     let d = dict(unhex(trained_dict))?
     let good = unhex(by_zstd_dict)
     assert(survive(good, d), "the frame decodes with its dictionary")
