@@ -1021,7 +1021,7 @@ func (g *Gen) mangle(t types.Type) string {
 		}
 		return s
 	case *types.ConstValue:
-		return fmt.Sprint(x.Val)
+		return x.String()
 	case *types.TypeParam:
 		return "T" + x.Name
 	}

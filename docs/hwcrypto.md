@@ -195,8 +195,11 @@ is the architecture's:
   has no test (`Info.CpuProven`, as `Info.LanesInBounds`).
 - **Not** a closure, a method value or a function pointer: a `@cpu`
   function is called by name, so that every way in passes the test.
-  `@inline` is refused on one, since inlining it into a caller without
-  the features is what the C compilers refuse.
+  One that is `@inline` becomes part of its caller, and is called, as
+  an intrinsic is, only from a `@cpu` function with its features:
+  inlining it into a caller without them is what the C compilers
+  refuse, and between two functions of the same features what they do
+  (ML-DSA's NTT on AVX2, step 15).
 - **Effects.** A `@cpu` function may be `@noalloc` and `@nopanic`
   (docs/effects.md) like any other; the test on entry is a panic, so
   a `@nopanic` caller must call it under the proving `if`.
@@ -312,8 +315,9 @@ error: sha3 is not a feature of amd64; on amd64 the features are aes,
 error: blocks_ni is @cpu("sha2") and cannot be a value: a call by name
        tests the CPU, a pointer would not; wrap it in a function that
        calls it
-error: @inline and @cpu: a @cpu function is compiled with features its
-       callers may lack, and cannot be inlined into them; remove @inline
+error: mul32_avx2 is @inline and @cpu("avx2"): it becomes part of
+       ntt, which is not compiled with it; add @cpu("avx2") before fn
+       ntt, or remove @inline
 error: the third argument of cpu.clmul is a literal, 0x00, 0x01, 0x10
        or 0x11: it is encoded in the instruction
 ```
@@ -823,8 +827,9 @@ After #72, #456 carries three more steps:
    time. They now fold the lanes with shuffles and reduce on 64-bit
    lanes of a `Simd[u64, 2]`, the state staying in a vector from one
    group to the next; the steps are `reduce`'s, a word at a time, and
-   are written in each kernel, since a `@cpu` function cannot be
-   `@inline` and gcc does not inline a helper of another target. The
+   are written in each kernel, since a `@cpu` function could not be
+   `@inline` then (step 15 allows it) and gcc does not inline a helper
+   of another target. The
    stitched kernel itself is generated in one shape four times, `seal`
    and `open` on 512- and 256-bit registers: the blocks and ciphertext
    are locals and the rounds that carry a GHASH product are written
@@ -908,6 +913,44 @@ After #72, #456 carries three more steps:
    take 1.4 µs. The same step made SampleInBall cheaper and sha3's
    rounds a loop (bench/RESULTS.md, "ML-DSA and ML-KEM: four Keccaks
    and a cheaper SampleInBall").
+15. **The NTTs on AVX2 and NEON.** (#535, step 6.) ML-KEM's and
+   ML-DSA's NTT, its inverse and the products in its form, on lanes.
+
+   *Done.* Each package has a lanes.dx: ML-KEM's on `Simd[Secret[u32],
+   8]`, with Montgomery's reduction on 16 bits, whose steps fit a lane
+   of 32, and twiddle factors in that form; ML-DSA's on
+   `Simd[Secret[u64], 4]`, the scalar code's reduction on 32 bits, each
+   product of two 32-bit halves one instruction: `cpu.mul32_256`
+   (VPMULUDQ), now `@ct`, in the AVX2 copy, and a product of masked
+   halves elsewhere, which clang makes UMULL on arm64 and gcc does not
+   make VPMULUDQ. A group of sixteen (eight) coefficients is two
+   vectors, the even ones and the odd ones, as a load of the
+   coefficients reads as lanes of twice their width; the butterflies
+   that pair whole groups take the vectors as they are, and the last
+   three pair lanes of one group through shuffles of its two vectors,
+   ending even and odd again, which is what ML-KEM's products pair. The
+   AVX2 copies are the same code compiled for `avx2` (mlkem_amd64.dx,
+   mldsa_amd64.dx, the latter generated with `_avx2` on the names that
+   reach a product); elsewhere the C compiler's vectors, NEON on arm64.
+   Two changes of the language made the helpers cheap: a `@cpu`
+   function may be `@inline`, called only from functions with its
+   features, so that gcc inlines a kernel's helpers; and `Simd`'s
+   splat, bitwise, wrapping, saturating and truncating builtins are
+   `@nopanic`, as is a lane shift the bounds pass proves, so that the
+   helpers are `@nopanic` and an inlined copy does not lower the stack
+   scrub's mark, a load and a store of a thread-local each, which had
+   cost half the time. The scalar code stays, as the reference
+   `lanes_are_the_scalar_code` holds the lanes to in both packages,
+   coefficient for coefficient on 64 polynomials each with the edges,
+   under gcc and the LLVM backend, with and without AVX2 (`TestCpuKernels`'
+   masks); `TestWideKernelsRegisters` finds VPMULUDQ and VPMULLD on ymm
+   in the AVX2 kernels; and the signatures and shared secrets of eight
+   seeds hash alike on amd64 and on arm64 under qemu's user emulation
+   (`-cpu max` and `cortex-a57`), whose object multiplies with UMULL
+   and `mul .4s`. ML-DSA-65 signs in 451 µs under gcc, from 661, and
+   ML-KEM-768 decapsulates in 17.5 µs, from 31.4, every operation of
+   both now ahead of OpenSSL's (bench/RESULTS.md, "ML-DSA and ML-KEM:
+   the NTTs on lanes").
 
 ## Open questions
 
@@ -919,10 +962,12 @@ After #72, #456 carries three more steps:
   the C compiler's target, which makes a 64-byte vector one register.
   The frequency story is the CPU's: no core this was measured on slows
   for them, and a program that wants none of it says `DEOX_CPU=-avx512`.
-- **Stitching.** AES-GCM interleaves the AES rounds of one group of
-  blocks with the GHASH of the previous one, which is where OpenSSL's
-  last factor of two lies. It is a kernel to write, not a language
-  question, once step 6 has numbers.
+- **Stitching.** *Settled by steps 9 and 12:* AES-GCM's CTR and GHASH
+  run in one loop over the wide registers, and GHASH is reduced in
+  vector registers with the blocks kept in locals. It was a kernel to
+  write, not a language question: OpenSSL is 1.3 to 1.6 times ahead
+  after it, from 3.3 (bench/RESULTS.md, "AES-GCM stitched" and
+  "AES-GCM in registers").
 - **`Secret` lanes.** *Settled by docs/secrets.md, steps 9 and 10:*
   `Simd[Secret[T], N]`, which a `@ct` intrinsic takes. The SHA-3
   instructions of arm64 (`eor3`, `rax1`, `xar`, `bcax`) are bitwise
