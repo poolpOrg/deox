@@ -556,7 +556,8 @@ its own, and a <code>Secret</code>, or what holds one, does not format at all
 (docs/secrets.md). A type that declares <code>equals</code>, <code>hash</code>, <code>compare</code>
 or <code>format</code> uses its own; a resource and a <code>shared T</code> derive
 formatting but neither equality nor ordering, which identity would
-make ambiguous. Nothing is written to get the derived behaviour.</li>
+make ambiguous, nor so hashing, which goes with equality: a resource
+that is a key declares <code>equals</code> and <code>hash</code>. Nothing is written to get the derived behaviour.</li>
 </ul>
 <h3 id="31-generics"><a href="#31-generics">3.1 Generics</a></h3>
 <p>**Bounds are interfaces, written inline, with a <code>where</code> escape.** A type
