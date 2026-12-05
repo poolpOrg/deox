@@ -68,6 +68,25 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a litt
 #define DX_CPU_KERNELS 0
 #define DX_CPU_TARGET(t)
 #endif
+/* Intel's SHA-512 instructions (cpu.sha512rnds2, sha512msg1,
+ * sha512msg2) are gcc 14's and clang 18's, Apple's clang 17's: with an
+ * older compiler a @cpu function that needs sha512 on amd64 is its
+ * panic, and cpu.sha512() answers false there (dx_cpu_x86), so that
+ * nothing calls it. Its target attribute names sha512 through
+ * DX_T_SHA512, which such a compiler does not see. */
+#if DX_CPU_KERNELS && defined(__x86_64__) && \
+	((defined(__apple_build_version__) && __clang_major__ >= 17) || \
+	 (defined(__clang__) && !defined(__apple_build_version__) && __clang_major__ >= 18) || \
+	 (!defined(__clang__) && __GNUC__ >= 14))
+#define DX_CPU_SHA512_X86 1
+#define DX_T_SHA512 ",sha512"
+#define DX_VSHA512RNDS2(a, b, c) __builtin_ia32_vsha512rnds2((dx_v4di)(a), (dx_v4di)(b), (dx_v2di)(c))
+#define DX_VSHA512MSG1(a, b) __builtin_ia32_vsha512msg1((dx_v4di)(a), (dx_v2di)(b))
+#define DX_VSHA512MSG2(a, b) __builtin_ia32_vsha512msg2((dx_v4di)(a), (dx_v4di)(b))
+#else
+#define DX_CPU_SHA512_X86 0
+#define DX_T_SHA512 ""
+#endif
 #if DX_CPU_KERNELS && defined(__x86_64__)
 /* AESKEYGENASSIST (cpu.aeskeygenassist). MemorySanitizer checks its
  * operand strictly, as if it branched on it, and takes the result to

@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -22,11 +23,12 @@ import (
 // cpuTargets are the target attribute's words for each feature, by
 // architecture. On amd64, SHA's and AES's kernels need SSSE3's and
 // SSE4.1's shuffles, which every CPU with SHA or AES-NI has (without
-// them gcc writes a byte shuffle a byte at a time); sha512 asks for AVX's state,
-// and no intrinsic of the package needs more. On arm64 the words are
+// them gcc writes a byte shuffle a byte at a time); sha512 is Intel's
+// SHA512 with AVX's state, whose word only gcc 14 and clang 18 know, and
+// which cpuTargetC writes as DX_T_SHA512 (deox_core.h). On arm64 the words are
 // extensions, joined with no separator, which gcc and clang both read.
 var cpuTargets = map[string]map[string]string{
-	"amd64": {"aes": "aes,ssse3,sse4.1", "clmul": "pclmul", "sha1": "sha,ssse3,sse4.1", "sha2": "sha,ssse3,sse4.1", "sha512": "avx",
+	"amd64": {"aes": "aes,ssse3,sse4.1", "clmul": "pclmul", "sha1": "sha,ssse3,sse4.1", "sha2": "sha,ssse3,sse4.1", "sha512": "avx,avx2,sha512",
 		"vaes": "vaes,avx2", "vclmul": "vpclmulqdq,avx2", "avx512": "avx512f,avx512bw,avx512vl", "avx2": "avx2",
 		"bmi2": "bmi2"},
 	"arm64": {"aes": "+aes", "clmul": "+aes", "sha1": "+sha2", "sha2": "+sha2", "sha512": "+sha3", "sha3": "+sha3"},
@@ -53,8 +55,15 @@ func (g *Gen) cpuTargetC(inst *fnInst) string {
 	}
 	var out []string
 	seen := map[string]bool{}
+	sha512 := false
 	for _, n := range checker.CpuNames(mask) {
 		for _, w := range strings.Split(words[n], ",") {
+			if w == "sha512" && sep == "," {
+				// Not a word an older compiler knows: the header's
+				// macro adds it where the compiler does.
+				sha512 = true
+				continue
+			}
 			if w != "" && !seen[w] {
 				seen[w] = true
 				out = append(out, w)
@@ -63,6 +72,9 @@ func (g *Gen) cpuTargetC(inst *fnInst) string {
 	}
 	if len(out) == 0 {
 		return ""
+	}
+	if sha512 {
+		return fmt.Sprintf("DX_CPU_TARGET(%q DX_T_SHA512) ", strings.Join(out, sep))
 	}
 	return fmt.Sprintf("DX_CPU_TARGET(%q) ", strings.Join(out, sep))
 }
@@ -75,7 +87,12 @@ func (g *Gen) cpuBody(inst *fnInst, header, text string) string {
 		return text
 	}
 	msg := fmt.Sprintf("this build has no kernels for @cpu functions, and %s is one: test %s before calling it", inst.fn.Name(), cpuTestText(mask))
-	return fmt.Sprintf("#if DX_CPU_KERNELS\n%s#else\n%s {\n\tdx_panic_cstr(%s);\n}\n#endif\n\n", text, header, cString(msg))
+	cond := "DX_CPU_KERNELS"
+	if g.info.Target.Resolve().Arch == "amd64" && slices.Contains(checker.CpuNames(mask), "sha512") {
+		// Intel's SHA512 needs gcc 14 or clang 18 (deox_core.h).
+		cond += " && DX_CPU_SHA512_X86"
+	}
+	return fmt.Sprintf("#if %s\n%s#else\n%s {\n\tdx_panic_cstr(%s);\n}\n#endif\n\n", cond, text, header, cString(msg))
 }
 
 // cpuTestText is the test a caller writes for the features of mask.
@@ -176,6 +193,10 @@ func (g *Gen) cpuInstrC(name string, a []string) string {
 			return fmt.Sprintf("DX_V%s(%s.a, %s.a, %s)", strings.ToUpper(name), a[0], a[1], a[2])
 		case "mul32_256":
 			return fmt.Sprintf("DX_PMULUDQ256(%s.a, %s.a)", a[0], a[1])
+		case "sha512rnds2":
+			return fmt.Sprintf("DX_VSHA512RNDS2(%s.a, %s.a, %s.a)", a[0], a[1], a[2])
+		case "sha512msg1", "sha512msg2":
+			return fmt.Sprintf("DX_V%s(%s.a, %s.a)", strings.ToUpper(name), a[0], a[1])
 		case "mul32_512":
 			return fmt.Sprintf("DX_PMULUDQ512(%s.a, %s.a)", a[0], a[1])
 		}
