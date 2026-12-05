@@ -88,7 +88,10 @@ what the compiler and the runtime need, and self-hosting.</p>
 checker and the backends still implement the earlier one, with <code>own</code>,
 <code>.copy()</code>, <code>-&gt; borrow T</code>, <code>ref</code>, <code>ref mut</code> and <code>weak</code>, until #608's
 steps 9 to 12. Where this section and the code disagree, this section
-is the target and the code is the debt.</p>
+is the target and the code is the debt. Lists and maps already keep
+their buffers as §2.2 says, counted and copied on the first change
+through a shared one, so a <code>.copy()</code> of either costs an increment;
+assigning one still moves it, until step 9c.</p>
 <h3 id="21-values-resources-and-shared-objects"><a href="#21-values-resources-and-shared-objects">2.1 Values, resources and shared objects</a></h3>
 <p>Every type is one of three kinds, which the compiler infers from what
 the type is made of. Nothing declares it.</p>

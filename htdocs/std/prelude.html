@@ -477,7 +477,8 @@ wanted; the way back is <code>declassify</code> (docs/secrets.md).</p>
 <h3 id="List"><a href="#List">struct List</a></h3>
 <pre>@shareable @copyable
 pub struct List[T] { }</pre>
-<p>A growable, uniquely owned sequence.</p>
+<p>A growable sequence. Its buffer is counted: a copy shares it, and
+the first change made through one of the copies copies it (SPEC §2.2).</p>
 <h4 id="List.with_capacity"><a href="#List.with_capacity">fn List.with_capacity</a></h4>
 <div class="method">
 <pre>@noblock
@@ -710,7 +711,8 @@ at the end.</p>
 <h3 id="Map"><a href="#Map">struct Map</a></h3>
 <pre>@shareable @copyable
 pub struct Map[K: hashable + equatable, V] { }</pre>
-<p>A hash map. A key is hashed and then compared, so its type is
+<p>A hash map, its table counted and copied on write as a List&#39;s
+buffer is. A key is hashed and then compared, so its type is
 hashable and equatable. m[k] is the value of a key that is there, to
 read or to change in place, and panics on a key that is not;
 m[k] = v inserts or replaces; get() is the lookup that may find

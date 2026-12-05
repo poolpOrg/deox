@@ -45,6 +45,75 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-05-lists-and-maps-the-count-tested-once-before-a-loop"><a href="#2026-12-05-lists-and-maps-the-count-tested-once-before-a-loop">2026-12-05, lists and maps: the count tested once before a loop</a></h2>
+<p>#608 step 9b, on top of 9a below.</p>
+<ul>
+<li>A loop that changes a list or a map, and does nothing else in it that
+could share the buffer, tests the count once, before the loop.
+"Nothing else" means: every use of the list's variable in the loop is
+an element access or a builtin method of List or Map.</li>
+<li>In the loop, element stores skip the test, and builtin methods call
+their twins that leave it out.</li>
+</ul>
+<p>The same programs and the same measure as 9a: millions of user-mode
+instructions, against main before 9a.</p>
+<table>
+<thead>
+<tr><th>program</th><th style="text-align:right">C before</th><th style="text-align:right">C after</th><th style="text-align:right"></th><th style="text-align:right">LLVM before</th><th style="text-align:right">LLVM after</th><th style="text-align:right"></th></tr>
+</thead>
+<tbody>
+<tr><td>binarytrees</td><td style="text-align:right">1,880M</td><td style="text-align:right">1,880M</td><td style="text-align:right">+0.0%</td><td style="text-align:right">2,210M</td><td style="text-align:right">2,210M</td><td style="text-align:right">+0.0%</td></tr>
+<tr><td>nbody</td><td style="text-align:right">556M</td><td style="text-align:right">554M</td><td style="text-align:right">-0.4%</td><td style="text-align:right">519M</td><td style="text-align:right">519M</td><td style="text-align:right">+0.0%</td></tr>
+<tr><td>mandelbrot</td><td style="text-align:right">453M</td><td style="text-align:right">452M</td><td style="text-align:right">-0.3%</td><td style="text-align:right">399M</td><td style="text-align:right">399M</td><td style="text-align:right">+0.1%</td></tr>
+<tr><td>sieve</td><td style="text-align:right">650M</td><td style="text-align:right">650M</td><td style="text-align:right">+0.0%</td><td style="text-align:right">658M</td><td style="text-align:right">658M</td><td style="text-align:right">-0.0%</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">377M</td><td style="text-align:right">380M</td><td style="text-align:right">+0.6%</td><td style="text-align:right">418M</td><td style="text-align:right">429M</td><td style="text-align:right">+2.7%</td></tr>
+<tr><td>strings</td><td style="text-align:right">4,993M</td><td style="text-align:right">4,996M</td><td style="text-align:right">+0.1%</td><td style="text-align:right">5,026M</td><td style="text-align:right">5,026M</td><td style="text-align:right">+0.0%</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">960M</td><td style="text-align:right">961M</td><td style="text-align:right">+0.0%</td><td style="text-align:right">1,103M</td><td style="text-align:right">1,107M</td><td style="text-align:right">+0.3%</td></tr>
+<tr><td>lisp</td><td style="text-align:right">606M</td><td style="text-align:right">606M</td><td style="text-align:right">+0.0%</td><td style="text-align:right">623M</td><td style="text-align:right">623M</td><td style="text-align:right">-0.0%</td></tr>
+<tr><td>dot</td><td style="text-align:right">28,661M</td><td style="text-align:right">27,849M</td><td style="text-align:right">-2.8%</td><td style="text-align:right">22,816M</td><td style="text-align:right">22,818M</td><td style="text-align:right">+0.0%</td></tr>
+<tr><td>lists</td><td style="text-align:right">8,524M</td><td style="text-align:right">3,025M</td><td style="text-align:right">-64.5%</td><td style="text-align:right">8,519M</td><td style="text-align:right">2,978M</td><td style="text-align:right">-65.0%</td></tr>
+</tbody>
+</table>
+<p>sieve is back where it was. hashmap's LLVM build still pays the test
+on each insert: the LLVM backend calls the builtin through its
+bridge, which keeps the test.</p>
+<h2 id="2026-12-05-lists-and-maps-counted-buffers-copied-on-the-first-change"><a href="#2026-12-05-lists-and-maps-counted-buffers-copied-on-the-first-change">2026-12-05, lists and maps: counted buffers, copied on the first change</a></h2>
+<p>#608 step 9a. A List's buffer and a Map's table are counted, so a
+<code>.copy()</code> raises a count where it used to copy every element. A
+change through a list or map whose buffer is shared copies it first,
+so every change now tests the count. The suite's deoxlang programs,
+under both backends, in millions of user-mode instructions (<code>perf
+stat -e instructions:u</code>). The machine's load average was 60 to 90
+from other work, which made wall times vary by 2x, so instruction
+counts are what was compared. Every output is the same.</p>
+<table>
+<thead>
+<tr><th>program</th><th style="text-align:right">C before</th><th style="text-align:right">C after</th><th style="text-align:right"></th><th style="text-align:right">LLVM before</th><th style="text-align:right">LLVM after</th><th style="text-align:right"></th></tr>
+</thead>
+<tbody>
+<tr><td>binarytrees</td><td style="text-align:right">1,880M</td><td style="text-align:right">1,880M</td><td style="text-align:right">-0.0%</td><td style="text-align:right">2,210M</td><td style="text-align:right">2,210M</td><td style="text-align:right">-0.0%</td></tr>
+<tr><td>nbody</td><td style="text-align:right">556M</td><td style="text-align:right">553M</td><td style="text-align:right">-0.5%</td><td style="text-align:right">519M</td><td style="text-align:right">518M</td><td style="text-align:right">-0.2%</td></tr>
+<tr><td>mandelbrot</td><td style="text-align:right">453M</td><td style="text-align:right">451M</td><td style="text-align:right">-0.5%</td><td style="text-align:right">399M</td><td style="text-align:right">399M</td><td style="text-align:right">-0.1%</td></tr>
+<tr><td>sieve</td><td style="text-align:right">650M</td><td style="text-align:right">1,226M</td><td style="text-align:right">+88.4%</td><td style="text-align:right">658M</td><td style="text-align:right">1,204M</td><td style="text-align:right">+83.0%</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">377M</td><td style="text-align:right">390M</td><td style="text-align:right">+3.5%</td><td style="text-align:right">418M</td><td style="text-align:right">429M</td><td style="text-align:right">+2.5%</td></tr>
+<tr><td>strings</td><td style="text-align:right">4,993M</td><td style="text-align:right">4,996M</td><td style="text-align:right">+0.1%</td><td style="text-align:right">5,026M</td><td style="text-align:right">5,026M</td><td style="text-align:right">+0.0%</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">960M</td><td style="text-align:right">979M</td><td style="text-align:right">+1.9%</td><td style="text-align:right">1,103M</td><td style="text-align:right">1,125M</td><td style="text-align:right">+2.0%</td></tr>
+<tr><td>lisp</td><td style="text-align:right">606M</td><td style="text-align:right">606M</td><td style="text-align:right">+0.0%</td><td style="text-align:right">623M</td><td style="text-align:right">623M</td><td style="text-align:right">-0.0%</td></tr>
+<tr><td>dot</td><td style="text-align:right">28,661M</td><td style="text-align:right">27,850M</td><td style="text-align:right">-2.8%</td><td style="text-align:right">22,816M</td><td style="text-align:right">22,819M</td><td style="text-align:right">+0.0%</td></tr>
+<tr><td>lists</td><td style="text-align:right">8,524M</td><td style="text-align:right">4,510M</td><td style="text-align:right">-47.1%</td><td style="text-align:right">8,519M</td><td style="text-align:right">3,884M</td><td style="text-align:right">-54.4%</td></tr>
+</tbody>
+</table>
+<ul>
+<li><code>lists</code> (new, bench/lists) gains from copies that no longer copy
+their elements.</li>
+<li><code>sieve</code> loses the most: its inner loop is one store into a list of
+bools, and each store now loads and tests the count. Neither
+compiler can lift that test out of the loop, because a store of a
+byte may alias the header. Step 9b tests once, before such a loop,
+for a list that takes no copy in it.</li>
+<li><code>hashmap</code> and <code>dispatch</code> pay the test on each insert and on each
+store.</li>
+</ul>
 <h2 id="2026-12-05-crypto-chacha20-poly1305s-mac-in-64-kib-pieces-poly1305-on-sixteen-lanes"><a href="#2026-12-05-crypto-chacha20-poly1305s-mac-in-64-kib-pieces-poly1305-on-sixteen-lanes">2026-12-05, crypto: ChaCha20-Poly1305's MAC in 64 KiB pieces, Poly1305 on sixteen lanes</a></h2>
 <p>#535, ChaCha20-Poly1305, on top of the shuffle change below. Sealing fed
 Poly1305 a group of sixteen blocks at a time, 1 KiB, and each call of
