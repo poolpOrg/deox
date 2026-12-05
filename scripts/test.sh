@@ -52,8 +52,14 @@ driver_ios='^TestIOSExamples$'
 skips_android='^TestAndroidExamples/android/(amd64|arm64)/(grid|llamacpp): imports a C header there is none of here|^TestAndroidExamples/android/(amd64|arm64)/gtk: a GTK 4 window, which android/(amd64|arm64) has no GTK for'
 
 # The unicode tables are checked against Go's own only when both are
-# the same Unicode version.
-skips_fast=': the tables are Unicode '
+# the same Unicode version. The generated lists are checked on main, not
+# on a pull request (internal/lists, TestListsAreCurrent).
+skips_fast=': the tables are Unicode |^TestListsAreCurrent: on a pull request'
+# Intel's SHA512 kernel is tested under Intel's Software Development
+# Emulator, which no runner has: TestSha512UnderSDE runs where DEOX_SDE
+# names sde64, on a desk (docs/hwcrypto.md, step 10).
+skips_sde='^TestSha512UnderSDE: DEOX_SDE names Intel SDE'
+skips_fast="$skips_fast|$skips_sde"
 # gdb and lldb are installed and their tests must run. TestGDBCore
 # needs the kernel to write a core file into the working directory,
 # which a runner whose core_pattern pipes to a collector does not.
@@ -67,7 +73,7 @@ skips_fast=': the tables are Unicode '
 # wasmtime, a WASI sysroot, binaryen and node. No job installs zig, which
 # TestBuildWithoutCC builds with when it is there, and frameworks are
 # macOS's.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^TestLinkFramework: frameworks are macOS'
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^TestLinkFramework: frameworks are macOS|^TestWebBrowser/safari: Safari runs where DEOX_SAFARI_DRIVER'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
@@ -598,7 +604,7 @@ job_native() {
 		echo "hello does not build, or does not say hello"
 		status=1
 	fi
-	run_tests native "${NATIVE_SKIPS:-}" ./internal/testrun -timeout 30m || status=1
+	run_tests native "${NATIVE_SKIPS:+$NATIVE_SKIPS|}$skips_sde" ./internal/testrun -timeout 30m || status=1
 	scripts/selftests.sh "$driver" 2>&1 | tee selftests.log || status=1
 	return $status
 }

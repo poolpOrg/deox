@@ -1,7 +1,8 @@
 # Symbolic maths: a design sketch
 
 Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done: this page, and std/math/sym's expressions. It is written to find
+would be built" are done, this page and std/math/sym's expressions, and
+step 3's calculus, substitution, evaluation and series. It is written to find
 out how small a symbolic core can be and still be useful to a
 mathematician at the REPL or in a notebook. Its pieces are expressions
 over exact numbers, a canonical form, differentiation, substitution,
@@ -380,10 +381,113 @@ prints its version, in a scratchpad venv.
    at drawn points; and the promise of "What simplification promises",
    checked by `cancel(expand(a - b))` being zero over pairs that SymPy
    says are equal as rational functions.
+
+   *In part:* `diff`, `diff_n`, `subs`, `subs1`, `has`,
+   `eval_exact`, `eval_f64`, `eval_c64` and `lambdify`, and in a second
+   part `series`. The rational-function operations are the part still
+   to come.
+   `scripts/sym_calculus_vectors.py` draws 2,000 expressions from step
+   2's grammar, and on every one:
+   - `diff` by x is SymPy's, form and text;
+   - a second or third derivative is SymPy's `e.diff(x)` taken that
+     many times;
+   - `subs` of {x: y + 1, y: 2*x} is SymPy's `xreplace`;
+   - the expression and its derivative are evaluated at x = 3/4,
+     y = -5/4, z = 5/2.
+
+   Of the 4,000 values:
+   - **3,661 are real in f64.** Each is within its own first-order
+     rounding-error bound of SymPy's 30-digit value: the bound carries
+     every operand's error through each operation, in the order
+     `eval_f64` computes, as the test computes it. 3,638 are within 4
+     ulps. The rest lose digits to cancellation, as any evaluation in
+     f64 in that order does.
+   - **333 are complex.** `eval_c64` gives them to 1e-12.
+   - **6 are real through a complex value,** `acos(3/2)**2` for one.
+     `eval_f64` gives NaN for them, and `eval_c64` the value.
+   - **`lambdify`** gives `eval_f64`'s value bit for bit.
+
+   It differs from this page in four places:
+   - **`diff_n(e, x, n)` is n first derivatives.** That is
+     SymPy's `e.diff(x).diff(x)...`, the same function as SymPy's
+     `diff(e, x, n)`, but not its form. For n above 1, SymPy's applies
+     `factor_terms(signsimp(...))` to the result. It also applies it to
+     each factor of a product that it differentiates more than once,
+     even with `simplify=False`. That comes with this step's
+     `factor_terms`, among the rational-function operations.
+   - **Each derivative is formed as SymPy forms it.** A product's
+     derivative has each term as one product of all the factors, the
+     product rule of `Mul._eval_derivative_n_times`, so
+     `-(x - 1)*asinh(2*x)` keeps its sum where multiplying left to
+     right would distribute the -1. A power's derivative is
+     `self*(dexp*log(base) + dbase*exp/base)`, multiplied in that
+     order, and each function's derivative is its `fdiff`.
+   - **`eval_c64` takes SymPy's side of a branch cut** along the real
+     axis: `asin`, `acos` and `atanh` of a real number above 1 from
+     below, `asin(2)` being `pi/2 - 1.3169...*I`, where C's complex
+     functions take it from above.
+   - **`subs` is SymPy's `xreplace`:** every symbol of the map replaced
+     at once, and each node with a replaced part formed again. Its
+     `subs`, which also matches subexpressions algebraically, is out,
+     as this page says.
+
+   `series(e, x, at, n)` is the second part. It computes by truncated
+   power series whose coefficients are expressions:
+   - a sum, a product, a quotient (by the reciprocal's recurrence) and
+     an integer power by their arithmetic;
+   - a function, or a constant power, of a series by that function's
+     Taylor coefficients at the series' constant term, computed with
+     `diff`, composed with the rest;
+   - a power with x in its exponent as `exp(e*log(b))`.
+
+   Divisions by series that vanish at the point lose precision. The
+   computation then runs again with as many more terms as were lost,
+   so the result always reaches order n.
+   `scripts/sym_series_vectors.py` draws 600 series to order 4 from
+   step 2's grammar: 421 about 0 and 179 about 1, 43 of them Laurent
+   series with negative powers. Each has SymPy's order and, at each
+   power below it, a coefficient whose value at y = -5/4, z = 5/2 is
+   SymPy's to 1e-9. The values are compared, not the texts, because
+   two systems write a coefficient in y and z differently.
+
+   It differs from this page in four places:
+   - **`n` is an `int` and `Series` keeps its parts:** `coeff(k)`,
+     `low()`, `order()` and `polynomial()`.
+   - **A fractional power of a series that vanishes** is the zero
+     series to order floor(v*e) when that reaches n, as SymPy's
+     `O(x**4)` for `x**(9/2)`. Below n it is the Puiseux series this
+     page leaves out, and an error. A power of x to a symbolic
+     exponent, `x**y` at 0, is one too. SymPy expands it under
+     assumptions on y that an unassumed complex y does not meet.
+   - **A function of a series with a pole,** `exp(1/x)` at 0, is an
+     error: it has no Laurent expansion.
+   - **The text keeps each term a power of `x - at`:** `1/x` about 1
+     is `1 - (x - 1) + (x - 1)**2 + O((x - 1)**3, (x, 1))`, where
+     SymPy writes `2 + (x - 1)**2 - x`. About 0, and where SymPy
+     writes its terms by powers too, the texts are the same.
+
 4. **Notebook.** `mime_bundle` on `Expr` and `Series`, with `text/latex`.
    Test: `TestJupyter`'s client runs a cell that differentiates, and
    its `execute_result` holds the LaTeX beside the text; the REPL test
    shows the text.
+
+   *Done* for `Expr`. Nothing changed in the REPL or the kernel:
+   `Expr` has `mime_bundle()`, a map with one entry, `text/latex`, its
+   `latex()` between `$$`. The REPL and the kernel already call that
+   method on a shown value, as they do for a `std/plot` chart, so `deox
+   repl -json` carries the LaTeX as `"data"` beside the text, and the
+   kernel's `execute_result` holds it beside `text/plain`. `Series`
+   gets the same method with step 3, which brings it.
+
+   The tests:
+   - `a_notebook_shows_latex` in std/math/sym checks the bundle.
+   - `TestJSONSymbolic` in internal/repl shows a `let` of a symbol and
+     the expression x * x + sin(x), each with its `text/latex`.
+   - editors/jupyter/test_client.py runs a cell through
+     `jupyter_client` whose `execute_result` is
+     `$$x^{2} + \sin{\left(x \right)}$$` beside
+     `sym.Expr = x**2 + sin(x)`. That runs in CI's driver job, under
+     `TestJupyter`.
 5. **The site.** The maths sections of htdocs/for-you.html and
    htdocs/personas.html: "Not yet: a computer algebra system or
    symbolic maths" becomes what is in, and what is still out.

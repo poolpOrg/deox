@@ -70,3 +70,9 @@
 /// that leave the flags alone (rorx, shlx) and mulx, which the C
 /// compiler uses in a @cpu("bmi2") function's ordinary arithmetic.
 @nopanic @noblock @builtin pub fn bmi2() -> bool
+
+/// Whether the CPU has ADX, on amd64: adcx and adox, additions with a
+/// carry that each touch one flag, so that two carry chains run
+/// interleaved; the C compiler may use them in a @cpu("adx")
+/// function's u64.add_carry.
+@nopanic @noblock @builtin pub fn adx() -> bool

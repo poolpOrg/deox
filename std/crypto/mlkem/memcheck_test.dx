@@ -1,0 +1,22 @@
+// Under Memcheck (TestCtValgrind, docs/assurance.md): the seed poisoned,
+// so that key generation, the samplers four at a time and decapsulation
+// are held to it; what is public made defined before it is compared.
+import "internal/ct"
+
+@test fn memcheck_key_exchange() {
+    for s in 1..3 as u64 {
+        let seed = ct.bytes(s, 64)
+        ct.poison(seed)
+        let dk = decapsulation_key768(seed) or panic("a seed of 64 bytes")
+        let ek = dk.encapsulation_key()
+        let ekb = ek.bytes()
+        ct.unpoison(ekb)
+        let (shared, c) = ek.encapsulate()
+        ct.unpoison(shared)
+        ct.unpoison(c)
+        let back = dk.decapsulate(c) or panic("a ciphertext of the right length")
+        ct.unpoison(back)
+        assert(back == shared, "both ends agree")
+        ct.unpoison(seed)
+    }
+}

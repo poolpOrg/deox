@@ -1,0 +1,90 @@
+// MLKEM768-X25519 (draft-irtf-cfrg-concrete-hybrid-kems-03, section
+// 4.2): ML-KEM-768 and X25519 in the CG framework of
+// draft-irtf-cfrg-hybrid-kems-12 (section 5.5), with SHAKE256 to expand
+// the seed and SHA3-256 to combine, which is X-Wing. The private key is
+// the 32-byte seed; the public key is ML-KEM's encapsulation key, 1184
+// bytes, then X25519's, 32; enc is ML-KEM's ciphertext, 1088 bytes,
+// then X25519's ephemeral public key, 32.
+
+import "crypto/curve25519"
+import "crypto/mlkem"
+import "crypto/sha3"
+
+// The combiner's label, \.//^\ in ASCII.
+let hybrid_label = "\x5c\x2e\x2f\x2f\x5e\x5c"
+let hybrid_ek_pq: size = 1184
+let hybrid_ct_pq: size = 1088
+
+struct Expanded {
+    dk: mlkem.DecapsulationKey768
+    sk_t: [32]Secret[u8]
+    ek_t: string
+}
+
+fn secret_of(s: string, at: size) -> [32]Secret[u8] {
+    let mut out = [32]Secret[u8]{}
+    for i in 0..32 as size { out[i] = s[at + i] }
+    return out
+}
+
+fn public_text(b: [32]u8) -> string {
+    let mut sb = strbuf()
+    for i in 0..32 as size { sb.push_byte(b[i]) }
+    return sb.into_string()
+}
+
+// The shared secret of X25519 leaves as the KEM's does: as bytes.
+fn secret_text(b: [32]Secret[u8]) -> string {
+    let mut sb = strbuf()
+    for i in 0..32 as size { sb.push_byte(declassify(b[i])) }
+    return sb.into_string()
+}
+
+// expandDecapsKeyG: the seed through SHAKE256 to 96 bytes, ML-KEM-768's
+// d and z, then X25519's scalar, used as it is (RandomScalar of the
+// Curve25519 group is the identity).
+fn hybrid_expand(seed: string) -> Result[Expanded, Error] {
+    if seed.len() != 32 { return Err(KeyLength(what: "the private key", want: 32, got: seed.len())) }
+    let full = sha3.shake256(seed, 96)
+    let dk = mlkem.decapsulation_key768(full[0..64]) or return Err(InvalidKey(detail: "ML-KEM-768 refused the seed"))
+    let sk_t = secret_of(full, 64)
+    return Ok(Expanded{ dk: dk, sk_t: sk_t, ek_t: public_text(curve25519.x25519_base(sk_t)) })
+}
+
+fn hybrid_public(seed: string) -> Result[string, Error] {
+    let e = hybrid_expand(seed)?
+    return Ok(e.dk.encapsulation_key().bytes() + e.ek_t)
+}
+
+// C2PRICombiner: SHA3-256 of ss_PQ, ss_T, ct_T, ek_T and the label.
+fn hybrid_combine(ss_pq: string, ss_t: string, ct_t: string, ek_t: string) -> string {
+    return sha3.sum(ss_pq + ss_t + ct_t + ek_t + hybrid_label)
+}
+
+// EncapsDerand with 64 bytes of randomness: the first 32 are ML-KEM's
+// m, the last 32 X25519's ephemeral scalar (draft-irtf-cfrg-hybrid-kems-12,
+// appendix A). The shared secret and enc.
+fn hybrid_encap(pk: string, randomness: string) -> Result[(string, string), Error] {
+    check_length("the recipient's public key", pk, hybrid_ek_pq + 32)?
+    check_length("the encapsulation randomness", randomness, 64)?
+    let ek_pq = mlkem.encapsulation_key768(pk[0..hybrid_ek_pq]) or return Err(InvalidKey(detail: "not an ML-KEM-768 encapsulation key"))
+    let ek_t = pk[hybrid_ek_pq..pk.len()]
+    let (ss_pq, ct_pq) = ek_pq.encapsulate_derand(randomness[0..32]) or return Err(InvalidKey(detail: "ML-KEM-768 refused the randomness"))
+    let sk_e = secret_of(randomness, 32)
+    let ct_t = public_text(curve25519.x25519_base(sk_e))
+    let ss_t = secret_text(curve25519.x25519(sk_e, secret_of(ek_t, 0)))
+    return Ok((hybrid_combine(ss_pq, ss_t, ct_t, ek_t), ct_pq + ct_t))
+}
+
+// Decaps: the shared secret of enc under the seed. A tampered ML-KEM
+// ciphertext gives ML-KEM's implicit rejection secret, and a point of
+// low order X25519's zeros: the combination is a secret nobody else
+// computes, as the framework specifies, and nothing is refused.
+fn hybrid_decap(enc: string, seed: string) -> Result[string, Error] {
+    check_length("the encapsulated key", enc, hybrid_ct_pq + 32)?
+    let e = hybrid_expand(seed)?
+    let ss_pq = e.dk.decapsulate(enc[0..hybrid_ct_pq]) or return Err(InvalidKey(detail: "not an ML-KEM-768 ciphertext"))
+    let ct_t = enc[hybrid_ct_pq..enc.len()]
+    let ss_t = secret_text(curve25519.x25519(e.sk_t, secret_of(ct_t, 0)))
+    return Ok(hybrid_combine(ss_pq, ss_t, ct_t, e.ek_t))
+}

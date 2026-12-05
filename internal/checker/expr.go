@@ -1979,6 +1979,14 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			}
 			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
 		}
+		if e.Sel == "add_carry" || e.Sel == "sub_borrow" {
+			// Multi-word arithmetic on the carry flag (SPEC §4.3).
+			if b, ok := types.Underlying(x.typ).(*types.Basic); !ok || (b.Kind != types.U32 && b.Kind != types.U64) {
+				c.errorf(e.At, "%s.%s: only u32 and u64 have %s; a word of a multi-word number is one of them", x.typ, e.Sel, e.Sel)
+				return c.invalidOp(e.At)
+			}
+			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
+		}
 		if _, _, ok := IntOp(e.Sel); ok {
 			// The arithmetic that does not trap (SPEC §4.3).
 			if !types.IsInteger(x.typ) {
@@ -2749,12 +2757,13 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		return c.typeOf(a.T, c.fn.scope)
 	case *ast.BasicLit:
 		if a.Kind == token.INT {
-			v, ok := intConst(a.Lit)
+			v, ok := bigConst(a.Lit)
 			if !ok {
 				c.errorf(a.Pos(), "%s", notConstArg(a.Lit))
+				v = new(big.Int)
 			}
 			c.info.Types[a] = types.Typ[types.Size] // for hover
-			return &types.ConstValue{Val: v}
+			return types.NewConst(v)
 		}
 		c.errorf(a.Pos(), "a type argument must be a type or an integer constant")
 		return types.Typ[types.Invalid]
@@ -3154,6 +3163,50 @@ func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 	return &operand{mode: value, typ: t, pos: e.At}
 }
 
+// carryOp handles T.add_carry(a, b, carry) and T.sub_borrow(a, b,
+// borrow), T a u32 or a u64: three operands of type T, the carry's low
+// bit the one that counts, and a pair (T, T) of the result and the
+// carry out, 0 or 1. They are straight-line code, so a secret operand
+// gives a pair of secrets.
+func (c *Checker) carryOp(callee *operand, e *ast.CallExpr) *operand {
+	t := callee.typ
+	if len(e.Args) != 3 || e.Args[0].Name != "" || e.Args[1].Name != "" || e.Args[2].Name != "" {
+		c.errorf(e.At, "%s.%s takes three operands: two words and a carry of 0 or 1", t, callee.conv)
+		for _, a := range e.Args {
+			c.expr(a.Value, nil)
+		}
+		return c.invalidOp(e.At)
+	}
+	args := make([]ast.Expr, 3)
+	secret := false
+	for i, a := range e.Args {
+		x := c.valueExpr(a.Value, t, "operand")
+		if x.mode == invalid {
+			return x
+		}
+		if types.IsSecret(x.typ) {
+			if !types.Identical(types.SecretElem(x.typ), t) {
+				c.errorf(x.pos, "cannot use %s as an operand of %s.%s: the operands are %s, or %s", x.typ, t, callee.conv, t, c.secretOf(t))
+				return c.invalidOp(e.At)
+			}
+			secret = true
+			args[i] = a.Value
+			continue
+		}
+		c.assignTo(x, t, fmt.Sprintf("operand of %s.%s", t, callee.conv), x.pos)
+		if x.isUntyped() {
+			c.recordType(x, t)
+		}
+		args[i] = a.Value
+	}
+	c.info.Calls[e] = &CallInfo{Kind: CallCarry, ConvType: t, Args: args, Conv: callee.conv}
+	elem := t
+	if secret {
+		elem = c.secretOf(t)
+	}
+	return &operand{mode: value, typ: &types.Tuple{Elems: []types.Type{elem, elem}}, pos: e.At}
+}
+
 // conversion handles T(x) and T(), and T.truncate(x) and T.saturate(x).
 func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) *operand {
 	if callee.conv == "rescale" {
@@ -3161,6 +3214,9 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	}
 	if _, _, ok := IntOp(callee.conv); ok {
 		return c.intOp(callee, e)
+	}
+	if callee.conv == "add_carry" || callee.conv == "sub_borrow" {
+		return c.carryOp(callee, e)
 	}
 	if EnumOp(callee.conv) {
 		return c.enumOp(callee, e)
@@ -4254,7 +4310,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
 				c.consume(op, "pass "+p.Name+" by own")
 				if c.spawning && !types.IsShareable(op.typ) {
-					c.errorf(op.pos, "cannot pass a value of type %s to a spawned task; it is not shareable (SPEC §6.3)", op.typ)
+					c.errorf(op.pos, "cannot pass a value of type %s to a task started in a scope or group; it is not shareable (SPEC §6.3): tasks run on other threads at once", op.typ)
 				} else if _, lit := unparenExpr(bound[i]).(*ast.FuncLit); taskSpawn && !lit && !types.IsShareable(op.typ) {
 					c.errorf(op.pos, "%s starts a task on %s, a function value of type %s that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: %s(fn() { ... })", name, exprString(bound[i]), op.typ, exprString(e.Fun))
 				}
@@ -4270,7 +4326,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			}
 			if c.spawning && (!types.IsTrivial(p.Type) || isView(p.Type)) {
 				// A slice copies freely and is a borrow all the same.
-				c.errorf(op.pos, "spawn passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(op.expr), name, p.Name)
+				c.errorf(op.pos, "a task started in a scope or group passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(op.expr), name, p.Name)
 			}
 			continue
 		}
@@ -5437,7 +5493,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		}
 		c.checkNotMoved(v, pos)
 		if spawning && !types.IsShareable(v.Type) {
-			c.errorf(pos, "spawned task captures %s of type %s, which is not shareable (SPEC §6.3)", v.Name(), v.Type)
+			c.errorf(pos, "a task started in a scope or group captures %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once", v.Name(), v.Type)
 		}
 		c.markMoved(v, pos)
 	}

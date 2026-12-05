@@ -1,0 +1,331 @@
+// Series: the Taylor or Laurent expansion of an expression about a
+// point, by arithmetic on truncated power series whose coefficients
+// are expressions, composing each function's own Taylor series rather
+// than differentiating the whole expression n times.
+
+import "math/rational"
+import "strings"
+
+/// A truncated power series in t = x - at: the coefficients of t^v,
+/// t^(v+1) and on, known below t^p, nothing known from t^p on.
+struct Ser {
+    v: int
+    cs: List[Expr]
+    p: int
+}
+
+fn coeff_of(s: Ser, k: int) -> Expr {
+    if k < s.v || k >= s.v + (s.cs.len() as int) { return numi(0) }
+    return s.cs[(k - s.v) as size].copy()
+}
+
+/// The series with its leading zero coefficients dropped.
+fn norm(s: own Ser) -> Ser {
+    let mut v = s.v
+    let mut start: size = 0
+    while start < s.cs.len() && is_numi(s.cs[start], 0) {
+        start += 1
+        v += 1
+    }
+    let mut cs = List[Expr]()
+    for i in start..s.cs.len() { cs.push(s.cs[i].copy()) }
+    return Ser{ v: v, cs: cs, p: s.p }
+}
+
+fn sconst(c: Expr, p: int) -> Ser {
+    let mut cs = List[Expr]()
+    if p > 0 { cs.push(c.copy()) }
+    return norm(Ser{ v: 0, cs: cs, p: p })
+}
+
+fn ser_from(v: int, p: int, f: fn(int) -> Expr) -> Ser {
+    let mut cs = List[Expr]()
+    let mut k = v
+    while k < p {
+        cs.push(f(k))
+        k += 1
+    }
+    return norm(Ser{ v: v, cs: cs, p: p })
+}
+
+fn sadd(a: Ser, b: Ser) -> Ser {
+    let p = if a.p < b.p { a.p } else { b.p }
+    let v = if a.v < b.v { a.v } else { b.v }
+    let mut cs = List[Expr]()
+    let mut k = v
+    while k < p {
+        cs.push(add2(coeff_of(a, k), coeff_of(b, k)))
+        k += 1
+    }
+    return norm(Ser{ v: v, cs: cs, p: p })
+}
+
+fn sscale(a: Ser, c: Expr) -> Ser {
+    let mut cs = List[Expr]()
+    for x in a.cs { cs.push(mul2(x, c)) }
+    return norm(Ser{ v: a.v, cs: cs, p: a.p })
+}
+
+fn smul(a: Ser, b: Ser) -> Ser {
+    let v = a.v + b.v
+    let p1 = a.p + b.v
+    let p2 = b.p + a.v
+    let p = if p1 < p2 { p1 } else { p2 }
+    let mut cs = List[Expr]()
+    let mut k = v
+    while k < p {
+        let mut terms = List[Expr]()
+        for i in 0..a.cs.len() {
+            let kb = k - a.v - (i as int)
+            if kb >= b.v && kb < b.v + (b.cs.len() as int) { terms.push(mul2(a.cs[i], b.cs[(kb - b.v) as size])) }
+        }
+        cs.push(if terms.len() == 0 { numi(0) } else { make_add(terms[..]) })
+        k += 1
+    }
+    return norm(Ser{ v: v, cs: cs, p: p })
+}
+
+/// 1/a, by the recurrence b_0 = 1/c, b_k = -(1/c) sum a_j b_(k-j).
+fn sinv(a: Ser) -> Result[Ser, Error] {
+    if a.cs.len() == 0 { return Err(NoSeries("a quotient by a series that vanishes to its precision")) }
+    let c = a.cs[0].copy()
+    let ic = make_pow(c, numi(-1))
+    let r = a.p - a.v
+    let mut bs = List[Expr]()
+    for k in 0..r {
+        if k == 0 {
+            bs.push(ic.copy())
+            continue
+        }
+        let mut terms = List[Expr]()
+        for j in 1..k + 1 {
+            if (j as size) < a.cs.len() { terms.push(mul2(a.cs[j as size], bs[(k - j) as size])) }
+        }
+        let s = if terms.len() == 0 { numi(0) } else { make_add(terms[..]) }
+        bs.push(neg(mul2(ic, s)))
+    }
+    return Ok(norm(Ser{ v: -a.v, cs: bs, p: -a.v + r }))
+}
+
+/// a**n for an integer n, by repeated products; a negative n through
+/// sinv.
+fn spow_int(a: Ser, n: int) -> Result[Ser, Error] {
+    let m = if n < 0 { -n } else { n }
+    if m == 0 { return Ok(sconst(numi(1), a.p - a.v)) }
+    let mut r = Ser{ v: a.v, cs: a.cs.copy(), p: a.p }
+    for _ in 1..m { r = smul(r, a) }
+    if n < 0 { return sinv(r) }
+    return Ok(r)
+}
+
+/// The Taylor coefficients f^(k)(a0)/k! of g, a function of the symbol
+/// u, at a0, k below n.
+fn taylor(g: Expr, u: Expr, a0: Expr, n: int) -> List[Expr] {
+    let mut out = List[Expr]()
+    let mut d_k = g.copy()
+    let mut fact = 1
+    for k in 0..n {
+        if k > 0 {
+            d_k = diff(d_k, u)
+            fact *= k
+        }
+        out.push(mul2(subs1(d_k, u, a0), num(qq(1, fact))))
+    }
+    return out
+}
+
+/// g(a), g a function of u analytic at a's constant term a0: the sum of
+/// g's Taylor coefficients at a0 times the powers of a - a0.
+fn compose(g: Expr, u: Expr, a: Ser, what: Expr) -> Result[Ser, Error] {
+    if a.v < 0 { return Err(NoSeries(f"{what.format()} at a pole of its argument, which has no Laurent expansion")) }
+    let a0 = coeff_of(a, 0)
+    let s1 = sadd(a, sconst(neg(a0), a.p))
+    let n = a.p
+    let cs = taylor(g, u, a0, if n > 0 { n } else { 0 })
+    let mut r = sconst(numi(0), n)
+    let mut pw = sconst(numi(1), n)
+    for k in 0..cs.len() {
+        if k > 0 { pw = smul(pw, s1) }
+        if !is_numi(cs[k], 0) { r = sadd(r, sscale(pw, cs[k])) }
+    }
+    return Ok(r)
+}
+
+/// Whether f is singular at the number a0, where its series would need
+/// a logarithm or a Puiseux series.
+fn singular(f: Func, a0: Expr) -> bool {
+    return match f {
+        Log => is_numi(a0, 0)
+        Asin | Acos | Atanh | Acosh => is_numi(a0, 1) || is_numi(a0, -1)
+        _   => false
+    }
+}
+
+fn ser(e: Expr, x: string, at: Expr, n: int) -> Result[Ser, Error] {
+    if !has_name(e, x) { return Ok(sconst(e, n)) }
+    match e.node {
+        Sym(_)   => {
+            let mut cs = List[Expr]()
+            cs.push(at.copy())
+            cs.push(numi(1))
+            return Ok(norm(Ser{ v: 0, cs: cs, p: if n > 2 { n } else { 2 } }))
+        }
+        Add(ts)  => {
+            let mut r = ser(ts[0], x, at, n)?
+            for i in 1..ts.len() { r = sadd(r, ser(ts[i], x, at, n)?) }
+            return Ok(r)
+        }
+        Mul(fs)  => {
+            let mut r = ser(fs[0], x, at, n)?
+            for i in 1..fs.len() { r = smul(r, ser(fs[i], x, at, n)?) }
+            return Ok(r)
+        }
+        Pow(ps)  => {
+            if has_name(ps[1], x) {
+                // b**e = exp(e log(b)).
+                return ser(make_fn(Exp, mul2(ps[1], make_fn(Log, ps[0]))), x, at, n)
+            }
+            let b = ser(ps[0], x, at, n)?
+            if is_int(ps[1]) {
+                let k = (num_of(ps[1]) or panic("unreachable")).num().to_int() or return Err(NoSeries(f"{e.format()}, a power too large"))
+                return spow_int(b, k)
+            }
+            if b.v != 0 {
+                // A fractional power of a series that vanishes: t**(v e)
+                // times a series, O(t**floor(v e)) when that is all the
+                // integer powers asked for; a Puiseux series otherwise.
+                match num_of(ps[1]) {
+                    Some(r) => {
+                        let low = (r * rational.from_int(b.v)).floor().to_int() or return Err(NoSeries(f"{e.format()}, a power too large"))
+                        if r.sign() > 0 && low >= n { return Ok(Ser{ v: low, cs: List[Expr](), p: low }) }
+                    }
+                    None    => { }
+                }
+                return Err(NoSeries(f"{e.format()} about {at.format()} needs a Puiseux series, which is not built"))
+            }
+            let u = mk(Sym("_u"))
+            return compose(make_pow(u, ps[1]), u, b, e)
+        }
+        Fn(f, a) => {
+            let s = ser(a[0], x, at, n)?
+            if s.v > 0 && singular(f, numi(0)) || s.v == 0 && s.cs.len() > 0 && singular(f, s.cs[0]) {
+                return Err(NoSeries(f"{e.format()} about {at.format()} needs a logarithm or a Puiseux series, which is not built"))
+            }
+            let u = mk(Sym("_u"))
+            return compose(make_fn(f, u), u, s, e)
+        }
+        _        => return Ok(sconst(e, n))
+    }
+}
+
+/// A Taylor or Laurent series: its coefficients from the lowest power
+/// of (x - at) up, and its order, the power of its O term.
+pub struct Series {
+    x: Expr
+    at: Expr
+    low: int
+    cs: List[Expr]
+    order: int
+}
+
+/// The series of e in the symbol x about at, to order n: the terms of
+/// (x - at) to the powers below n, and O((x - at)**n). Laurent series
+/// are in, so a pole of e at at gives terms of negative powers; a
+/// logarithm of x or a fractional power of it at the point, which needs
+/// a Puiseux series, is an error, and so is an essential singularity.
+pub fn series(e: Expr, x: Expr, at: Expr, n: int) -> Result[Series, Error] {
+    let name = match x.node {
+        Sym(s) => s.copy()
+        _      => panic(f"sym: series needs a symbol, not {x}")
+    }
+    let mut work = n
+    for _ in 0..8 {
+        let r = ser(e, name, at, work)?
+        if r.p >= n {
+            let mut cs = List[Expr]()
+            let mut k = r.v
+            while k < n {
+                cs.push(coeff_of(r, k))
+                k += 1
+            }
+            let s = norm(Ser{ v: r.v, cs: cs, p: n })
+            return Ok(Series{ x: x.copy(), at: at.copy(), low: s.v, cs: s.cs.copy(), order: n })
+        }
+        // Divisions by series that vanish at the point lose precision:
+        // work to as many more terms.
+        work += n - r.p
+    }
+    return Err(NoSeries(f"{e.format()} to order {n}: its precision does not converge"))
+}
+
+/// The coefficient of (x - at)**k, zero below the lowest power. Panics
+/// at or beyond the order, where nothing is known.
+pub fn (s: Series) coeff(k: int) -> Expr {
+    if k >= s.order { panic(f"sym: the coefficient of power {k} of a series of order {s.order}") }
+    if k < s.low || k >= s.low + (s.cs.len() as int) { return numi(0) }
+    return s.cs[(k - s.low) as size].copy()
+}
+
+/// The power of the O term.
+pub fn (s: Series) order() -> int { return s.order }
+
+/// The lowest power with a coefficient that is not zero, the order when
+/// there is none.
+pub fn (s: Series) low() -> int { return if s.cs.len() == 0 { s.order } else { s.low } }
+
+fn shift(s: Series) -> Expr { return if is_numi(s.at, 0) { s.x.copy() } else { add2(s.x, neg(s.at)) } }
+
+/// The series without its O term, as an expression.
+pub fn (s: Series) polynomial() -> Expr {
+    let mut ts = List[Expr]()
+    for i in 0..s.cs.len() { ts.push(mul2(s.cs[i], make_pow(shift(s), integer(s.low + i as int)))) }
+    if ts.len() == 0 { return numi(0) }
+    return make_add(ts[..])
+}
+
+/// c (x - at)**k as text, the product kept whole so -1*(x - 1) is
+/// -(x - 1), not 1 - x: a term of the series, not a canonical form.
+fn term_text(c: Expr, t: Expr, k: int) -> string {
+    if k == 0 { return c.format() }
+    let pw = if k == 1 { t.copy() } else { raw_pow(t, integer(k)) }
+    if is_numi(c, 1) { return if is_add(pw) { "(" + pw.format() + ")" } else { pw.format() } }
+    let (n, rest) = split_coeff(c)
+    let mut v = List[Expr]()
+    if n != q(1) { v.push(num(n)) }
+    for f in factors(rest) { v.push(f.copy()) }
+    v.push(pw)
+    return raw_mul(v).format()
+}
+
+/// The terms from the lowest power up, then the O term as SymPy writes
+/// it: 1 + x + x**2/2 + O(x**3), or O((x - 1)**3, (x, 1)) about 1.
+pub fn (s: Series) format() -> string {
+    let mut out = ""
+    for i in 0..s.cs.len() {
+        if is_numi(s.cs[i], 0) { continue }
+        let t = term_text(s.cs[i], shift(s), s.low + i as int)
+        if out == "" {
+            out = t
+        } else if strings.starts_with(t, "-") {
+            out = out + " - " + t[1..]
+        } else {
+            out = out + " + " + t
+        }
+    }
+    let o = make_pow(shift(s), integer(s.order)).format()
+    let big = if is_numi(s.at, 0) { f"O({o})" } else { f"O({o}, ({s.x.format()}, {s.at.format()}))" }
+    if out == "" { return big }
+    return out + " + " + big
+}
+
+/// Whether e holds the symbol named s.
+fn has_name(e: Expr, s: string) -> bool {
+    match e.node {
+        Sym(n) => return n == s
+        _      => { }
+    }
+    for p in parts(e) {
+        if has_name(p, s) { return true }
+    }
+    return false
+}

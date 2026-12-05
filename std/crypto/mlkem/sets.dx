@@ -70,6 +70,16 @@ pub fn (ek: EncapsulationKey512) bytes() -> string {
     return ek.k.bytes()
 }
 
+/// The shared secret and the ciphertext for the 32 bytes m in place of
+/// fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,
+/// Algorithm 17), which NIST's tests and a hybrid KEM's derandomized
+/// encapsulation call. A program encapsulates with `encapsulate`; m
+/// must be secret and never used twice. `KeyLength` when m is not 32
+/// bytes.
+pub fn (ek: EncapsulationKey512) encapsulate_derand(m: string) -> Result[(string, string), Error] {
+    return encapsulate_with(ek.k, m)
+}
+
 /// An ML-KEM-768 decapsulation key: the receiver's half, secret.
 pub struct DecapsulationKey768 {
     k: Dk[3]
@@ -139,6 +149,16 @@ pub fn (ek: EncapsulationKey768) bytes() -> string {
     return ek.k.bytes()
 }
 
+/// The shared secret and the ciphertext for the 32 bytes m in place of
+/// fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,
+/// Algorithm 17), which NIST's tests and a hybrid KEM's derandomized
+/// encapsulation call. A program encapsulates with `encapsulate`; m
+/// must be secret and never used twice. `KeyLength` when m is not 32
+/// bytes.
+pub fn (ek: EncapsulationKey768) encapsulate_derand(m: string) -> Result[(string, string), Error] {
+    return encapsulate_with(ek.k, m)
+}
+
 /// An ML-KEM-1024 decapsulation key: the receiver's half, secret.
 pub struct DecapsulationKey1024 {
     k: Dk[4]
@@ -206,4 +226,14 @@ pub fn (dk: DecapsulationKey1024) decapsulate(ct: string) -> Result[string, Erro
 /// The key as 1568 bytes, to send.
 pub fn (ek: EncapsulationKey1024) bytes() -> string {
     return ek.k.bytes()
+}
+
+/// The shared secret and the ciphertext for the 32 bytes m in place of
+/// fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,
+/// Algorithm 17), which NIST's tests and a hybrid KEM's derandomized
+/// encapsulation call. A program encapsulates with `encapsulate`; m
+/// must be secret and never used twice. `KeyLength` when m is not 32
+/// bytes.
+pub fn (ek: EncapsulationKey1024) encapsulate_derand(m: string) -> Result[(string, string), Error] {
+    return encapsulate_with(ek.k, m)
 }

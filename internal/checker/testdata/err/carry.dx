@@ -1,0 +1,10 @@
+// What T.add_carry and T.sub_borrow refuse.
+fn main() {
+    let (a, b) = i64.add_carry(1, 2, 0) // ERROR "i64.add_carry: only u32 and u64 have add_carry; a word of a multi-word number is one of them"
+    let (c, d) = u64.add_carry(1, 2) // ERROR "u64.add_carry takes three operands: two words and a carry of 0 or 1"
+    let x: u32 = 5
+    let (e, f) = u64.sub_borrow(x, 2, 0) // ERROR "cannot use a value of type u32 as u64 in operand of u64.sub_borrow"
+    let s: Secret[u32] = 7
+    discard u64.add_carry(s, 2, 0) // ERROR "cannot use Secret[u32] as an operand of u64.add_carry: the operands are u64, or Secret[u64]"
+    print(f"{a} {b} {c} {d} {e} {f}")
+}
