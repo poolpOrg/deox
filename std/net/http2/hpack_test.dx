@@ -25,15 +25,15 @@ fn bytes(digits: string) -> string {
 
 @test fn integers_take_the_rfcs_forms() {
     // RFC 7541 C.1: 10 in five bits, 1337 in five bits, 42 in eight.
-    let mut a = strbuf()
+    let mut a = ""
     write_int(&a, 0, 5, 10)
-    assert(a.into_string() == "\x0a", "10 with a prefix of 5 bits")
-    let mut b = strbuf()
+    assert(a == "\x0a", "10 with a prefix of 5 bits")
+    let mut b = ""
     write_int(&b, 0, 5, 1337)
-    assert(b.into_string() == "\x1f\x9a\x0a", "1337 with a prefix of 5 bits")
-    let mut c = strbuf()
+    assert(b == "\x1f\x9a\x0a", "1337 with a prefix of 5 bits")
+    let mut c = ""
     write_int(&c, 0, 8, 42)
-    assert(c.into_string() == "\x2a", "42 with a prefix of 8 bits")
+    assert(c == "\x2a", "42 with a prefix of 8 bits")
     assert((read_int("\x1f\x9a\x0a", 0, 5) or panic("1337")) == (1337, 3), "1337 read back")
     assert((read_int("\xea", 0, 5) or panic("10")) == (10, 1), "the bits above the prefix are not the integer's")
     // Every prefix, across the boundaries of each length.
@@ -56,9 +56,9 @@ fn bytes(digits: string) -> string {
             2097152,
             0x7fffffff,
         ] {
-            let mut sb = strbuf()
+            let mut sb = ""
             write_int(&sb, 0, n as u8, v as size)
-            let wire = sb.into_string()
+            let wire = sb
             assert((read_int(wire, 0, n as u8) or panic("round trip")) == (v as size, wire.len()), f"{v} with a prefix of {n} bits")
         }
     }
@@ -84,7 +84,7 @@ fn bytes(digits: string) -> string {
 
 @test fn huffman_round_trips_and_refuses_bad_padding() {
     let h = huffman()
-    let mut all = strbuf()
+    let mut all = ""
     for b in 0..256 { all.push_byte(b as u8) }
     let texts = [
         "",
@@ -94,19 +94,19 @@ fn bytes(digits: string) -> string {
         "custom-key",
         "Mon, 21 Oct 2013 20:13:21 GMT",
         "\x00\xff\x7f\x80",
-        all.into_string(),
+        all,
     ]
     for t in texts {
-        let mut sb = strbuf()
+        let mut sb = ""
         huffman_encode(&sb, t)
-        let coded = sb.into_string()
+        let coded = sb
         assert(coded.len() == huffman_len(t), "the length is known before the bytes")
         assert((h.decode(coded) or panic("decoding what was encoded")) == t, "round trip")
     }
     // RFC 7541 C.4.1: www.example.com.
-    let mut sb = strbuf()
+    let mut sb = ""
     huffman_encode(&sb, "www.example.com")
-    assert(sb.into_string() == bytes("f1e3 c2e5 f23a 6ba0 ab90 f4ff"), "the RFC's code for www.example.com")
+    assert(sb == bytes("f1e3 c2e5 f23a 6ba0 ab90 f4ff"), "the RFC's code for www.example.com")
     // "a" is 00011: three bits of padding. Each way to get it wrong.
     assert((h.decode("\x1f") or "?") == "a", "padded with ones")
     for (bad, why) in [
@@ -123,18 +123,18 @@ fn bytes(digits: string) -> string {
         }
     }
     // Two five-bit symbols and six bits left that hold a third.
-    let mut three = strbuf()
+    let mut three = ""
     huffman_encode(&three, "ace")
-    assert((h.decode(three.into_string()) or "?") == "ace", "a symbol in the last bits")
+    assert((h.decode(three) or "?") == "ace", "a symbol in the last bits")
     // Random strings, decoded a second time from the same decoder.
     let mut r = random.seed(7541)
     for _ in 0..500 {
-        let mut text = strbuf()
+        let mut text = ""
         for _ in 0..r.below(40) { text.push_byte(u8.truncate(r.next())) }
-        let t = text.into_string()
-        let mut coded = strbuf()
+        let t = text
+        let mut coded = ""
         huffman_encode(&coded, t)
-        assert((h.decode(coded.into_string()) or panic("random text")) == t, "random round trip")
+        assert((h.decode(coded) or panic("random text")) == t, "random round trip")
     }
 }
 
@@ -185,10 +185,10 @@ fn bytes(digits: string) -> string {
     // 20 KiB on the wire for 80 MB of headers.
     let mut d = decoder(4096)
     let big = strings.repeat("v", 4000)
-    let mut first = strbuf()
+    let mut first = ""
     first.push("\x40\x01b\x7f\xa1\x1e")
     first.push(big)
-    assert(decoded(&d, first.into_string()) == "b=" + big, "the entry")
+    assert(decoded(&d, first) == "b=" + big, "the entry")
     let bomb = strings.repeat("\xbe", 20000)
     let got = d.decode(bomb, 65536) or panic("the bomb decodes")
     assert(d.overflow && got.len() == 16, f"{got.len()} fields kept of 20000, overflow {d.overflow}")
@@ -220,10 +220,10 @@ fn bytes(digits: string) -> string {
         let mut fields = List[Field]()
         for _ in 0..r.between(1, 12) {
             let name = names[r.below(10) as size]
-            let mut value = strbuf()
+            let mut value = ""
             for _ in 0..r.below(if name == "x-long" { 5000 } else { 30 }) { value.push_byte(r.between(32, 126) as u8) }
             // A value from a few, so that entries repeat and are found.
-            let v = if r.chance(0.5) { f"v{r.below(4)}" } else { value.into_string() }
+            let v = if r.chance(0.5) { f"v{r.below(4)}" } else { value }
             fields.push(Field{ name: name.copy(), value: v, sensitive: name == "authorization" })
         }
         if round % 37 == 5 {

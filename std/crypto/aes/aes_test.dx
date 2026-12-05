@@ -10,13 +10,13 @@ fn unhex(s: string) -> string {
 // n bytes that depend on the seed, the same on every run.
 fn noise(seed: u64, n: size) -> string {
     let mut x = seed * 2 + 1
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         x = u64.wrapping_mul(x, 6364136223846793005)
         x = u64.wrapping_add(x, 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn must(r: Result[string, Error]) -> string {
@@ -150,9 +150,9 @@ fn check_blocks(name: string, lines: []string) {
                 next[15 - j] = u8.truncate(v)
                 carry = v >> 8
             }
-            let mut sb = strbuf()
+            let mut sb = ""
             for j in 0..16 as size { sb.push_byte(next[j]) }
-            counter = sb.into_string()
+            counter = sb
         }
     }
 }
@@ -274,14 +274,14 @@ fn check_cbc(name: string, lines: []string) {
         let plain = noise(i as u64, 32 - end.len()) + end
         // CBC by hand: each block XORed with the one before, encrypted.
         let mut prev = iv.copy()
-        let mut ct = strbuf()
+        let mut ct = ""
         for b in 0..2 as size {
-            let mut x = strbuf()
+            let mut x = ""
             for j in 0..16 as size { x.push_byte(plain[16 * b + j] ^ prev[j]) }
-            prev = must(c.encrypt_block(x.into_string()))
+            prev = must(c.encrypt_block(x))
             ct.push(prev)
         }
-        match c.cbc_decrypt(iv, ct.into_string()) {
+        match c.cbc_decrypt(iv, ct) {
             Err(Padding) => { }
             Ok(_)        => panic(f"a plaintext ending in {endings[i]} is not padded")
             Err(e)       => panic(f"a plaintext ending in {endings[i]}: {e.message()}")
@@ -365,10 +365,10 @@ fn check_cbc(name: string, lines: []string) {
     let iv = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
     let stream = must(c.ctr(iv, strings.repeat("\x00", 16 * 9)))
     for b in 0..9 as size {
-        let mut counter = strbuf()
+        let mut counter = ""
         for _ in 0..15 { counter.push_byte(0) }
         counter.push_byte(u8.truncate(b))
-        assert(stream[16 * b..16 * b + 16] == must(c.encrypt_block(counter.into_string())), f"block {b} of the keystream")
+        assert(stream[16 * b..16 * b + 16] == must(c.encrypt_block(counter)), f"block {b} of the keystream")
     }
 }
 

@@ -93,28 +93,28 @@ let zeros = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
 // the instructions one call over zero bytes encrypts them all.
 fn (c: Cipher) derive(nonce: string) -> (string, string) {
     let blocks = if c.key_len == 32 { 6 } else { 4 } as size
-    let mut stream = strbuf()
-    let mut zero = strbuf()
+    let mut stream = ""
+    let mut zero = ""
     for _ in 0..blocks { zero.push(zeros) }
-    let mut first = strbuf()
+    let mut first = ""
     binary.push_u32_le(&first, 0)
     first.push(nonce)
-    let done = if let Some(k) = c.kgk_hw { aesgcm_hw.ctr32le(k, first.into_string(), zero.into_string(), &stream) } else { false }
+    let done = if let Some(k) = c.kgk_hw { aesgcm_hw.ctr32le(k, first, zero, &stream) } else { false }
     if !done {
         for i in 0..blocks as u32 {
-            let mut b = strbuf()
+            let mut b = ""
             binary.push_u32_le(&b, i)
             b.push(nonce)
-            stream.push(encrypt(c.kgk, b.into_string()))
+            stream.push(encrypt(c.kgk, b))
         }
     }
-    let all = stream.into_string()
-    let mut auth = strbuf()
-    let mut enc = strbuf()
+    let all = stream
+    let mut auth = ""
+    let mut enc = ""
     for i in 0..blocks {
         if i < 2 { auth.push(all[16 * i..16 * i + 8]) } else { enc.push(all[16 * i..16 * i + 8]) }
     }
-    return (auth.into_string(), enc.into_string())
+    return (auth, enc)
 }
 
 // The encryption key of a message: on the CPU's AES instructions where
@@ -134,8 +134,8 @@ fn enc_of(key: string) -> Enc {
 // encryption.
 fn (e: Enc) block(b: string) -> string {
     if let Some(k) = e.hw {
-        let mut out = strbuf()
-        if aesgcm_hw.ctr32le(k, b, zeros, &out) { return out.into_string() }
+        let mut out = ""
+        if aesgcm_hw.ctr32le(k, b, zeros, &out) { return out }
     }
     if let Some(c) = e.soft { return encrypt(c, b) }
     return ""
@@ -150,13 +150,13 @@ fn tag(auth: string, enc: Enc, nonce: string, plaintext: string, aad: string) ->
     p.absorb(plaintext)
     p.absorb_block(aad.len() as u64 << 3, plaintext.len() as u64 << 3)
     let s = p.sum()
-    let mut b = strbuf()
+    let mut b = ""
     for i in 0..16 as size {
         let n = if i < 12 { nonce[i] } else { 0 }
         let x = s[i] ^ n
         b.push_byte(if i == 15 { x & 0x7F } else { x })
     }
-    return enc.block(b.into_string())
+    return enc.block(b)
 }
 
 // CTR as AES-GCM-SIV counts: the counter block is the tag with its last
@@ -166,36 +166,36 @@ fn tag(auth: string, enc: Enc, nonce: string, plaintext: string, aad: string) ->
 // (std/crypto/internal/aesgcm_hw); otherwise a block at a time through
 // aes.
 fn (e: Enc) ctr(tag: string, data: string) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     out.reserve(data.len())
     e.ctr_into(tag, data, &out)
-    return out.into_string()
+    return out
 }
 
 // ctr, appended to out: seal's ciphertext goes straight into its
 // result, which the tag then ends, with no copy of the message.
-fn (e: Enc) ctr_into(tag: string, data: string, out: mut strbuf) {
+fn (e: Enc) ctr_into(tag: string, data: string, out: mut string) {
     if let Some(k) = e.hw {
-        let mut block = strbuf()
+        let mut block = ""
         block.push(tag[0..15])
         block.push_byte(tag[15] | 0x80)
-        if aesgcm_hw.ctr32le(k, block.into_string(), data, &out) { return }
+        if aesgcm_hw.ctr32le(k, block, data, &out) { return }
     }
     if let Some(c) = e.soft { ctr_blocks(c, tag, data, &out) }
 }
 
-fn ctr_blocks(enc: aes.Cipher, tag: string, data: string, out: mut strbuf) {
+fn ctr_blocks(enc: aes.Cipher, tag: string, data: string, out: mut string) {
     let mut first = binary.u32_le(tag, 0)
-    let mut rest = strbuf()
+    let mut rest = ""
     rest.push(tag[4..15])
     rest.push_byte(tag[15] | 0x80)
-    let tail = rest.into_string()
+    let tail = rest
     let mut at: size = 0
     while at < data.len() {
-        let mut b = strbuf()
+        let mut b = ""
         binary.push_u32_le(&b, first)
         b.push(tail)
-        let ks = encrypt(enc, b.into_string())
+        let ks = encrypt(enc, b)
         let end = if at + 16 > data.len() { data.len() } else { at + 16 }
         for i in at..end { out.push_byte(data[i] ^ ks[i - at]) }
         first = u32.wrapping_add(first, 1)
@@ -212,11 +212,11 @@ pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result
     let (auth, key) = c.derive(nonce)
     let enc = enc_of(key)
     let t = tag(auth, enc, nonce, plaintext, aad)
-    let mut out = strbuf()
+    let mut out = ""
     out.reserve(plaintext.len() + overhead)
     enc.ctr_into(t, plaintext, &out)
     out.push(t)
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// The plaintext of what `seal` returned, given the same nonce and

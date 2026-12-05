@@ -24,7 +24,7 @@
 // a List of one of them, or a type that encodes or decodes itself: a
 // nested struct says so with a line each,
 //
-//   fn (p: Point) encode_json(out: mut strbuf) { json.encode_to(p, &out) }
+//   fn (p: Point) encode_json(out: mut string) { json.encode_to(p, &out) }
 //   fn Point.decode_json(v: json.Value) -> Result[Point, json.Error] { return json.from_value(v) }
 //
 // and an Option or a List of such a type is taken as well. Decoding
@@ -36,10 +36,10 @@
 // left out of a struct that is decoded: decoding it is an error.
 
 /// A type that writes itself as JSON, which encode then takes as a
-/// field: fn (p: Point) encode_json(out: mut strbuf) { json.encode_to(p, &out) }.
+/// field: fn (p: Point) encode_json(out: mut string) { json.encode_to(p, &out) }.
 pub interface Encode {
     /// Writes the value as JSON into out.
-    fn encode_json(out: mut strbuf)
+    fn encode_json(out: mut string)
 }
 
 /// A type that reads itself from a Value, which decode then takes as a
@@ -53,13 +53,13 @@ pub interface Decode {
 /// each named by its json tag or its own name, a tag of "-" leaving it
 /// out.
 pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     encode_to(v, &sb)
-    return sb.into_string()
+    return sb
 }
 
 /// encode, written into out.
-pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T, out: mut strbuf) {
+pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T, out: mut string) {
     out.push("{")
     let mut first = true
     for f in fields[T] {

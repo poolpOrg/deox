@@ -189,7 +189,7 @@ The compiler derives, for a `@wire` struct `T`:
 - `T.read(s: string, at: size) -> Option[T]` and `T.get(xs: []u8, at:
   size) -> Option[T]`, `None` when fewer than `T.wire_size` bytes follow
   `at`;
-- `v.push(sb: mut strbuf)`, which appends the byte form, and `v.put(xs:
+- `v.push(sb: mut string)`, which appends the byte form, and `v.put(xs:
   mut []u8, at: size)`, which writes it and, out of range, panics and
   writes nothing, as `binary.put_u16_be` does.
 

@@ -164,16 +164,16 @@ fn packer(level: int, takeover: bool) -> Packer {
 // The compressed form of a piece of a message; it may be empty, the
 // bits waiting for the next piece.
 fn (p: mut Packer) part(data: string) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     p.d.add(&out, data, false)
-    return out.into_string()
+    return out
 }
 
 // The end of a message: what is still to be sent of it.
 fn (p: mut Packer) finish() -> string {
-    let mut out = strbuf()
+    let mut out = ""
     p.d.sync(&out)
-    let all = out.into_string()
+    let all = out
     if !p.takeover { p.d = flate.deflater(p.level) }
     return all[..all.len() - flush_tail.len()].copy()
 }
@@ -200,7 +200,7 @@ fn unpacker(takeover: bool) -> Unpacker {
 // TooLarge when it would be longer than max, which is found out
 // without producing more than max bytes and a few.
 fn (u: mut Unpacker) message(data: string, max: size) -> Result[string, Error] {
-    let mut out = strbuf()
+    let mut out = ""
     out.push(u.tail)
     let base = out.len()
     u.z.feed(data)
@@ -217,7 +217,7 @@ fn (u: mut Unpacker) message(data: string, max: size) -> Result[string, Error] {
         // A block marked as the last: the stream starts over.
         Done      => ended = true
     }
-    let all = out.into_string()
+    let all = out
     let text = all[base..].copy()
     if ended || !u.takeover {
         u.z = flate.inflater()

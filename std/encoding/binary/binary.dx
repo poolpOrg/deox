@@ -1,5 +1,5 @@
 // Fixed-width integers as bytes, little- and big-endian: appended to
-// a strbuf, read from a string at an offset, read from and written to
+// a string, read from a string at an offset, read from and written to
 // a slice of bytes. Each is one unaligned load or store, with one
 // bounds check.
 //
@@ -8,17 +8,17 @@
 //   binary.put_u64_le(&block[8..16], 0, counter)
 
 /// Appends v to sb as two bytes, least significant first.
-@noblock @builtin pub fn push_u16_le(sb: mut strbuf, v: u16)
+@noblock @builtin pub fn push_u16_le(sb: mut string, v: u16)
 /// Appends v to sb as two bytes, most significant first.
-@noblock @builtin pub fn push_u16_be(sb: mut strbuf, v: u16)
+@noblock @builtin pub fn push_u16_be(sb: mut string, v: u16)
 /// Appends v to sb as four bytes, least significant first.
-@noblock @builtin pub fn push_u32_le(sb: mut strbuf, v: u32)
+@noblock @builtin pub fn push_u32_le(sb: mut string, v: u32)
 /// Appends v to sb as four bytes, most significant first.
-@noblock @builtin pub fn push_u32_be(sb: mut strbuf, v: u32)
+@noblock @builtin pub fn push_u32_be(sb: mut string, v: u32)
 /// Appends v to sb as eight bytes, least significant first.
-@noblock @builtin pub fn push_u64_le(sb: mut strbuf, v: u64)
+@noblock @builtin pub fn push_u64_le(sb: mut string, v: u64)
 /// Appends v to sb as eight bytes, most significant first.
-@noblock @builtin pub fn push_u64_be(sb: mut strbuf, v: u64)
+@noblock @builtin pub fn push_u64_be(sb: mut string, v: u64)
 
 /// The two bytes at `at`, little-endian; out of range panics.
 @noalloc @noblock @builtin pub fn u16_le(s: string, at: size) -> u16

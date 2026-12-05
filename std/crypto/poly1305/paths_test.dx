@@ -7,13 +7,13 @@ import "encoding/binary"
 import "strings"
 
 fn noise_bytes(seed: u64, n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x = seed
     for _ in 0..n {
         x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 // The tag of a block of `first`, then data's whole blocks, both ways.
