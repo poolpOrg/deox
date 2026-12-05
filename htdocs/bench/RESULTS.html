@@ -159,6 +159,32 @@ faster and the whole slower, the ciphertext going through the stack.
 What is left looks like the overlap of one turn's last rounds and
 stores with the next one's first rounds, which OpenSSL's code arranges
 by hand: a schedule to write, not a count to cut.</p>
+<h2 id="2026-12-04-crypto-ml-kems-ntt-on-avx2-under-the-llvm-backend"><a href="#2026-12-04-crypto-ml-kems-ntt-on-avx2-under-the-llvm-backend">2026-12-04, crypto: ML-KEM's NTT on AVX2 under the LLVM backend</a></h2>
+<p>A follow-up to #535 step 6. Under the LLVM backend a <code>@cpu</code> function
+is compiled by the C compiler, for its features, and the <code>@inline</code>
+functions it called were compiled into the IR: ML-KEM's <code>ntt_avx2</code>
+called <code>ntt_groups</code>, <code>inverse_ntt_groups</code> and <code>mul_acc_groups</code> across
+the two units, compiled without AVX2, and decapsulation took 22.8 µs
+where gcc's took 17.0. What a <code>@cpu</code> function reaches through <code>@inline</code>
+calls now stays in the C unit (<code>inlinedByCpu</code>, internal/cgen/placement.go),
+where it inlines into the kernel as under the C backend; a caller in IR
+calls the C copy. Before (mldsa-ntt at e0284caa) and after were each a
+run of <code>bench/crypto/run.py --runs 5 --ms 300</code>, one after the other,
+AMD Ryzen AI Max+ 395, Linux 7.2; both agreed on all 45 outputs, and
+the load average went from 15.4 to 6.0 over the first and to 2.5 over
+the second:</p>
+<table>
+<thead>
+<tr><th>operation</th><th style="text-align:right">OpenSSL (µs)</th><th style="text-align:right">LLVM before</th><th style="text-align:right">LLVM after</th><th style="text-align:right">C before</th><th style="text-align:right">C after</th></tr>
+</thead>
+<tbody>
+<tr><td>ML-KEM-768 key generation</td><td style="text-align:right">27.7</td><td style="text-align:right">21.3</td><td style="text-align:right">16.9</td><td style="text-align:right">19.8</td><td style="text-align:right">19.3</td></tr>
+<tr><td>ML-KEM-768 encapsulation</td><td style="text-align:right">17.7</td><td style="text-align:right">14.3</td><td style="text-align:right">8.8</td><td style="text-align:right">10.7</td><td style="text-align:right">10.5</td></tr>
+<tr><td>ML-KEM-768 decapsulation</td><td style="text-align:right">27.3</td><td style="text-align:right">22.8</td><td style="text-align:right">15.0</td><td style="text-align:right">17.0</td><td style="text-align:right">16.6</td></tr>
+</tbody>
+</table>
+<p>The other rows of both runs are within 5% of each other, under both
+backends.</p>
 <h2 id="2026-12-04-crypto-ml-dsa-and-ml-kem-the-ntts-on-lanes"><a href="#2026-12-04-crypto-ml-dsa-and-ml-kem-the-ntts-on-lanes">2026-12-04, crypto: ML-DSA and ML-KEM: the NTTs on lanes</a></h2>
 <p>#535 step 6, its second part (docs/hwcrypto.md, step 15). Before
 (mldsa-keccak4 at 687d2f10) and after were each a run of
