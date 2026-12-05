@@ -778,15 +778,9 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Errorf("sum selftest for %s under %s: %v\n%s", tg, filepath.Base(runner), err, got)
 	}
 	// The same programs, built for this machine, say what the output must be.
-	// The backends that build for tg: the LLVM backend lays memory out
-	// for 64-bit pointers, and refuses a 32-bit target.
+	// The backends that build for tg: both, the LLVM backend's IR laid
+	// out at the target's pointer width (docs/microcontrollers.md, step 2).
 	backends := []string{"c", "llvm"}
-	if tg.PointerBits() == 32 {
-		backends = []string{"c"}
-		if out, err := deox(t, cache, nil, "build", "-backend=llvm", "-target", tg.String(), "-o", filepath.Join(dir, "refused"), "../../examples/sum.dx"); err == nil || !strings.Contains(out, "the LLVM backend does not build for "+tg.String()) {
-			t.Errorf("-backend=llvm for %s: %v\n%s", tg, err, out)
-		}
-	}
 	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm", "floatstructs", "tensorkernels", "simd"} {
 		if ex == "inlineasm" && (tg.Arch == "arm" || tg.Arch == "386") {
 			continue // no asm architecture yet (docs/asm.md)

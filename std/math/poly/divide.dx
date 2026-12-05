@@ -1,0 +1,149 @@
+// Division with remainder, gcds and resultants: over a field by
+// Euclid, and over any ring by pseudo-division.
+
+fn zero_divisor() -> never { panic("poly: division by the zero polynomial") }
+
+/// (q, r) with `a == q*b + r` and the degree of r below that of b, by
+/// Euclid's division by b's leading coefficient. Panics when b is zero.
+pub fn div_rem[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -> (Poly[T], Poly[T]) {
+    if b.is_zero() { zero_divisor() }
+    let inv = T.one() / b.lead()
+    return divide(a, b, inv)
+}
+
+/// a divided by b with inv the inverse of b's leading coefficient.
+fn divide[T: ring + equatable + copyable + formattable](a: Poly[T], b: Poly[T], inv: T) -> (Poly[T], Poly[T]) {
+    let da = a.cs.len()
+    let db = b.cs.len()
+    if da < db { return (Poly[T].zero(), a.copy()) }
+    let mut r = a.cs.copy()
+    let mut q = List[T]()
+    for _ in 0..(da - db + 1) { q.push(T.zero()) }
+    let mut k = da - db + 1
+    while k > 0 {
+        k -= 1
+        let c = r[k + db - 1] * inv
+        if c == T.zero() { continue }
+        for j in 0..db {
+            let t = r[k + j] - c * b.cs[j]
+            r[k + j] = t
+        }
+        q[k] = c
+    }
+    r.truncate(db - 1)
+    return (from_list(q), from_list(r))
+}
+
+/// (q, r) with `a == q*b + r`, for a monic b, over any ring: no
+/// division is needed. Panics when b is not monic.
+pub fn div_rem_monic[T: ring + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -> (Poly[T], Poly[T]) {
+    if !b.is_monic() { panic(f"poly: div_rem_monic needs a monic divisor, not {b}") }
+    return divide(a, b, T.one())
+}
+
+/// (q, r) with `lc(b)^(deg a - deg b + 1) * a == q*b + r` and the degree
+/// of r below that of b, over any ring: SymPy's pdiv. When a's degree is
+/// below b's, (0, a). Panics when b is zero.
+pub fn pseudo_div_rem[T: ring + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -> (Poly[T], Poly[T]) {
+    if b.is_zero() { zero_divisor() }
+    let db = b.degree()
+    if a.degree() < db { return (Poly[T].zero(), a.copy()) }
+    let lc = b.lead()
+    let mut q = Poly[T].zero()
+    let mut r = a.copy()
+    let mut n = a.degree() - db + 1
+    while r.degree() >= db {
+        let t = monomial(r.lead(), (r.degree() - db) as size)
+        q = q.scale(lc.copy()).add(t)
+        r = r.scale(lc.copy()).sub(t.mul(b))
+        n -= 1
+    }
+    let mut c = T.one()
+    for _ in 0..n { c = c * lc }
+    return (q.scale(c.copy()), r.scale(c))
+}
+
+/// The greatest common divisor of a and b, monic, by Euclid's
+/// algorithm; zero when both are zero.
+pub fn gcd[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -> Poly[T] {
+    let mut x = a.copy()
+    let mut y = b.copy()
+    while !y.is_zero() {
+        let (_, r) = div_rem(x, y)
+        x = y
+        y = r
+    }
+    return monic(x)
+}
+
+/// p divided by its leading coefficient; zero stays zero.
+pub fn monic[T: field + equatable + copyable + formattable](p: Poly[T]) -> Poly[T] {
+    if p.is_zero() { return p.copy() }
+    return p.scale(T.one() / p.lead())
+}
+
+/// (g, s, t) with g the monic gcd of a and b and `s*a + t*b == g`, by
+/// the extended Euclidean algorithm. Both zero give three zeros.
+pub fn ext_gcd[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -> (Poly[T], Poly[T], Poly[T]) {
+    let mut r0 = a.copy()
+    let mut r1 = b.copy()
+    let mut s0 = Poly[T].one()
+    let mut s1 = Poly[T].zero()
+    let mut t0 = Poly[T].zero()
+    let mut t1 = Poly[T].one()
+    while !r1.is_zero() {
+        let (q, r) = div_rem(r0, r1)
+        r0 = r1
+        r1 = r
+        let s2 = s0.sub(q.mul(s1))
+        s0 = s1
+        s1 = s2
+        let t2 = t0.sub(q.mul(t1))
+        t0 = t1
+        t1 = t2
+    }
+    if r0.is_zero() { return (Poly[T].zero(), Poly[T].zero(), Poly[T].zero()) }
+    let k = T.one() / r0.lead()
+    return (r0.scale(k.copy()), s0.scale(k.copy()), t0.scale(k))
+}
+
+fn power[T: ring + equatable + copyable + formattable](c: T, n: int) -> T {
+    let mut r = T.one()
+    for _ in 0..n { r = r * c }
+    return r
+}
+
+/// The resultant of a and b: the product of b over a's roots, times
+/// lc(a)^deg b, zero when they share a root; by Euclid's algorithm.
+/// Zero when either is zero, as SymPy's.
+pub fn resultant[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -> T {
+    if a.is_zero() || b.is_zero() { return T.zero() }
+    let mut x = a.copy()
+    let mut y = b.copy()
+    let mut res = T.one()
+    while true {
+        let dx = x.degree()
+        let dy = y.degree()
+        if dx == 0 { return res * power(x.lead(), dy) }
+        if dy == 0 { return res * power(y.lead(), dx) }
+        let (_, r) = div_rem(x, y)
+        if r.is_zero() { return T.zero() }
+        // res(x, y) = (-1)^(dx dy) lc(y)^(dx - dr) res(y, r).
+        res = res * power(y.lead(), dx - r.degree())
+        if (dx * dy) % 2 == 1 { res = -res }
+        x = y
+        y = r
+    }
+    return res
+}
+
+/// The discriminant of p, (-1)^(n(n-1)/2) res(p, p') / lc(p) for p of
+/// degree n: zero when p has a repeated root. 1 for a polynomial of
+/// degree one, and 0 for a constant, as SymPy's.
+pub fn discriminant[T: field + equatable + copyable + formattable](p: Poly[T]) -> T {
+    let n = p.degree()
+    if n <= 0 { return T.zero() }
+    let mut d = resultant(p, p.derivative()) / p.lead()
+    if (n * (n - 1) / 2) % 2 == 1 { d = -d }
+    return d
+}

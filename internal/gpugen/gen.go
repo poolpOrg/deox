@@ -350,6 +350,30 @@ func (g *gen) module() {
 		g.pending = g.pending[1:]
 		g.function(fn)
 	}
+	g.preserveFloats(main)
+}
+
+// preserveFloats asks that the kernel's floats keep their signed zeros,
+// infinities and NaNs, as the processor's do: a driver may otherwise
+// compile it with fast math, which need not. MoltenVK does by default,
+// and gave 0 for -0 * 0.37 on Metal (docs/gpu.md, step 8).
+func (g *gen) preserveFloats(main uint32) {
+	m := g.m
+	widths := []uint32{}
+	if g.f32 != 0 {
+		widths = append(widths, 32)
+	}
+	if g.f64 != 0 {
+		widths = append(widths, 64)
+	}
+	if len(widths) == 0 {
+		return
+	}
+	inst(&m.caps, opCapability, capSignedZeroInfNanPreserve)
+	inst(&m.exts, opExtension, str("SPV_KHR_float_controls")...)
+	for _, w := range widths {
+		inst(&m.modes, opExecutionMode, main, modeSignedZeroInfNanPreserve, w)
+	}
 }
 
 // sharedVar declares the workgroup memory of a shared parameter.

@@ -1,0 +1,24 @@
+// What std/quad's quad_in refuses (docs/numerics.md): an integral of
+// watts over seconds taken for watts, and bounds in hours where the
+// integrand takes seconds.
+import "math"
+import "quad"
+import si "units/si"
+
+fn power(t: f64[si.s]) -> f64[si.W] {
+    return 100.0 * si.W * math.exp(-(t / si.s))
+}
+
+fn energy() {
+    let e = quad.quad_in(power, 0.0 * si.s, 1.0 * si.s, quad.options_in()) or panic("quad")
+    let w: f64[si.W] = e.value  // ERROR "cannot use a value of type f64[kg*m**2/s**2] as f64[kg*m**2/s**3] in let"
+}
+
+fn hours() {
+    let h = quad.quad_in(power, 0.0 * si.h, 1.0 * si.h, quad.options_in()) or panic("quad")  // ERROR "cannot use untyped float[h] constant as f64[s] in argument a of quad_in" // ERROR "cannot use untyped float[h] constant as f64[s] in argument b of quad_in"
+}
+
+fn main() {
+    energy()
+    hours()
+}

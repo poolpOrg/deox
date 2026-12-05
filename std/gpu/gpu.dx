@@ -336,9 +336,23 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
         want.shaderFloat64 = have.shaderFloat64
         core.float64 = have.shaderFloat64 != 0
         // A portability driver's device (MoltenVK's) is created with
-        // the extension that says the program knows it is one.
+        // the extension that says the program knows it is one. Kernels
+        // ask that their floats keep -0, infinities and NaNs
+        // (SPV_KHR_float_controls), which Vulkan 1.1 has as an
+        // extension: without it MoltenVK compiles them with Metal's
+        // fast math, and -0 * 0.37 was 0 (docs/gpu.md, step 8).
         let subset = ffi.to_cstring("VK_KHR_portability_subset")
-        let mut exts: [1]*ffi.c_char = [subset.ptr()]
+        let controls = ffi.to_cstring("VK_KHR_shader_float_controls")
+        let mut exts: [2]*ffi.c_char = [subset.ptr(), controls.ptr()]
+        let offers = device_extensions(core.phys)
+        let mut n_exts: u32 = 0
+        if offered(offers[..], "VK_KHR_portability_subset") {
+            n_exts = 1
+        }
+        if offered(offers[..], "VK_KHR_shader_float_controls") {
+            exts[n_exts as size] = controls.ptr()
+            n_exts += 1
+        }
         let mut dci = VkDeviceCreateInfo{
             sType: VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
             pNext: nil,
@@ -351,8 +365,8 @@ fn open_device(name: Option[string]) -> Result[Device, Error] {
             ppEnabledExtensionNames: nil,
             pEnabledFeatures: &want,
         }
-        if offered(device_extensions(core.phys)[..], "VK_KHR_portability_subset") {
-            dci.enabledExtensionCount = 1
+        if n_exts > 0 {
+            dci.enabledExtensionCount = n_exts
             dci.ppEnabledExtensionNames = &exts[0]
         }
         let r = vkCreateDevice(core.phys, &dci, nil, &core.device)

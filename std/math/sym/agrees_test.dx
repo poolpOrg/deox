@@ -1,0 +1,30 @@
+// The comparison with SymPy (scripts/sym_vectors.py), case by case:
+// the input, parsed, is the canonical form of SymPy's str of it,
+// parsed; format writes SymPy's str and latex SymPy's latex; and format
+// reads back as the same expression.
+
+import "strings"
+
+@test fn expressions_agree_with_sympy() {
+    let mut bad: size = 0
+    for line in sym_cases {
+        let f = strings.split(line, "\t")
+        let e = parse(f[0]) or panic(f"{f[0]}: does not parse")
+        let s = parse(f[1]) or panic(f"{f[1]}: SymPy's str does not parse")
+        let mut why = ""
+        if e != s {
+            why = f"{e.format()}, not SymPy's form"
+        } else if e.format() != f[1] {
+            why = f"format {e.format()}"
+        } else if e.latex() != f[2] {
+            why = f"latex {e.latex()}, SymPy's {f[2]}"
+        } else if (parse(e.format()) or panic("unreachable")) != e {
+            why = "format does not read back as itself"
+        }
+        if why != "" {
+            bad += 1
+            if bad <= 20 { print(f"{f[0]}: {why}; SymPy's {f[1]}") }
+        }
+    }
+    assert(bad == 0, f"{bad} of {sym_cases.len()} cases differ from SymPy's")
+}

@@ -1,0 +1,288 @@
+// Exact linear algebra (docs/exactlinalg.md): Matrix[T], a dense
+// matrix over any ring, and the algorithms each ring allows.
+//
+//   let a = exact.from[Rational](2, 2, [q(1), q(2), q(3), q(4)])
+//   exact.det(a)                       // -2, by Bareiss, over a field
+//   let (r, pivots) = exact.rref(a)    // reduced row echelon form
+//   exact.nullspace(a)                 // one column per free column
+//   exact.inverse(a)                   // None when a is singular
+//   exact.solve(a, b)                  // None when a x = b has no x
+//   exact.det_ring(a)                  // by Berkowitz, over any ring
+//   exact.charpoly(a)                  // det(x I - a), a poly.Poly[T]
+//
+// T is any ring of the operator bounds (SPEC §11.1) that compares with
+// `==`, copies and has a text, as poly.Poly's coefficients are:
+// rational.Rational, ntheory.Mod[M], complex.Complex[T], poly.Poly[T],
+// bigint.Int, the built-in numbers, or a ring of the program's own.
+// Each function is bounded by what its algorithm needs: det, rref,
+// rank, nullspace, inverse and solve divide, so they take a field;
+// det_ring and charpoly never divide, so they take any ring, among
+// them polynomials and residues modulo a composite.
+//
+// A Matrix is a value: every operation returns a new one. Its fields
+// are private, so its shape always matches its entries. It is no ring
+// itself, having no zero of no shape. A shape that does not fit panics
+// with both shapes in the message, as a Tensor's does.
+//
+// Over the integers, which have no exact `/`, integer.dx has det_int,
+// the Hermite and Smith normal forms with their transforms, and LLL.
+//
+// The tests compare det, rank, rref, nullspace, inverse and charpoly
+// with SymPy's DomainMatrix over the rationals and over GF(p), and
+// det, hermite_normal_form, invariant_factors and lll over the integers
+// (scripts/exact_vectors.py).
+
+import "strings"
+import "tensor"
+
+/// A matrix with entries in T, row-major.
+pub struct Matrix[T: ring + equatable + copyable + formattable] {
+    nr: size
+    nc: size
+    // nr * nc entries, row by row.
+    es: List[T]
+}
+
+fn shaped[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: own List[T]) -> Matrix[T] {
+    return Matrix[T]{ nr: rows, nc: cols, es: es }
+}
+
+// ---------------------------------------------------------------------
+// Construction
+
+/// The rows x cols matrix with these entries, row by row. Panics when
+/// there are not rows * cols of them.
+pub fn from[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: []T) -> Matrix[T] {
+    let mut v = List[T].with_capacity(es.len())
+    for e in es { v.push(e.copy()) }
+    return from_list(rows, cols, v)
+}
+
+/// The rows x cols matrix over these entries, row by row, taken. Panics
+/// when there are not rows * cols of them.
+pub fn from_list[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: own List[T]) -> Matrix[T] {
+    if es.len() != rows * cols { panic(f"exact: {es.len()} entries do not fill a {rows}x{cols} matrix") }
+    return shaped(rows, cols, es)
+}
+
+/// The matrix with these rows. Panics when they are not all as long.
+pub fn from_rows[T: ring + equatable + copyable + formattable](rs: List[List[T]]) -> Matrix[T] {
+    let cols = if rs.len() > 0 { rs[0].len() } else { 0 }
+    let mut v = List[T].with_capacity(rs.len() * cols)
+    for i in 0..rs.len() {
+        if rs[i].len() != cols { panic(f"exact: row {i} has {rs[i].len()} entries, and row 0 has {cols}") }
+        for e in rs[i] { v.push(e.copy()) }
+    }
+    return shaped(rs.len(), cols, v)
+}
+
+/// The rows x cols matrix of zeros.
+pub fn zeros[T: ring + equatable + copyable + formattable](rows: size, cols: size) -> Matrix[T] {
+    let mut v = List[T].with_capacity(rows * cols)
+    for _ in 0..rows * cols { v.push(T.zero()) }
+    return shaped(rows, cols, v)
+}
+
+/// The n x n identity.
+pub fn identity[T: ring + equatable + copyable + formattable](n: size) -> Matrix[T] {
+    let mut m = zeros[T](n, n)
+    for i in 0..n { m.es[i * n + i] = T.one() }
+    return m
+}
+
+/// The square matrix with ds on its diagonal and zeros elsewhere.
+pub fn diagonal[T: ring + equatable + copyable + formattable](ds: []T) -> Matrix[T] {
+    let n = ds.len()
+    let mut m = zeros[T](n, n)
+    for i in 0..n { m.es[i * n + i] = ds[i].copy() }
+    return m
+}
+
+/// The matrix of a tensor of rank 2, copied.
+pub fn from_tensor[T: numeric](t: tensor.Tensor[T]) -> Matrix[T] {
+    if t.rank() != 2 { panic(f"exact: a tensor of shape {t.shape_text()} is no matrix; a matrix has rank 2") }
+    return from(t.shape()[0], t.shape()[1], t.data())
+}
+
+/// The tensor of shape [rows, cols] of a matrix of numbers, copied.
+pub fn to_tensor[T: numeric](m: Matrix[T]) -> tensor.Tensor[T] {
+    return tensor.from(m.es[..], [m.nr, m.nc])
+}
+
+// ---------------------------------------------------------------------
+// Reading
+
+/// The number of rows.
+pub fn (m: Matrix[T]) rows() -> size { return m.nr }
+
+/// The number of columns.
+pub fn (m: Matrix[T]) cols() -> size { return m.nc }
+
+/// Whether the matrix has as many rows as columns.
+pub fn (m: Matrix[T]) is_square() -> bool { return m.nr == m.nc }
+
+/// The shape as text, 2x3.
+pub fn (m: Matrix[T]) shape_text() -> string { return f"{m.nr}x{m.nc}" }
+
+fn (m: Matrix[T]) check(what: string, i: size, j: size) {
+    if i >= m.nr || j >= m.nc { panic(f"exact: {what} ({i}, {j}) of a {m.nr}x{m.nc} matrix") }
+}
+
+/// The entry in row i and column j, counted from 0.
+pub fn (m: Matrix[T]) at(i: size, j: size) -> T {
+    m.check("at", i, j)
+    return m.es[i * m.nc + j].copy()
+}
+
+/// Sets the entry in row i and column j to x.
+pub fn (m: mut Matrix[T]) set(i: size, j: size, x: T) {
+    m.check("set", i, j)
+    m.es[i * m.nc + j] = x.copy()
+}
+
+/// The entries, row by row.
+pub fn (m: Matrix[T]) entries() -> borrow []T { return m.es[..] }
+
+/// Row i, as a 1 x cols matrix.
+pub fn (m: Matrix[T]) row(i: size) -> Matrix[T] {
+    if i >= m.nr { panic(f"exact: row {i} of a {m.nr}x{m.nc} matrix") }
+    return from(1, m.nc, m.es[i * m.nc..(i + 1) * m.nc])
+}
+
+/// Column j, as a rows x 1 matrix.
+pub fn (m: Matrix[T]) col(j: size) -> Matrix[T] {
+    if j >= m.nc { panic(f"exact: column {j} of a {m.nr}x{m.nc} matrix") }
+    let mut v = List[T].with_capacity(m.nr)
+    for i in 0..m.nr { v.push(m.es[i * m.nc + j].copy()) }
+    return shaped(m.nr, 1, v)
+}
+
+/// The transpose.
+pub fn (m: Matrix[T]) transpose() -> Matrix[T] {
+    let mut v = List[T].with_capacity(m.es.len())
+    for j in 0..m.nc {
+        for i in 0..m.nr { v.push(m.es[i * m.nc + j].copy()) }
+    }
+    return shaped(m.nc, m.nr, v)
+}
+
+/// The matrix of the rows rs and the columns cs, in their order.
+pub fn (m: Matrix[T]) submatrix(rs: []size, cs: []size) -> Matrix[T] {
+    let mut v = List[T].with_capacity(rs.len() * cs.len())
+    for i in rs {
+        for j in cs {
+            m.check("submatrix", i, j)
+            v.push(m.es[i * m.nc + j].copy())
+        }
+    }
+    return shaped(rs.len(), cs.len(), v)
+}
+
+/// The matrix whose entries are f of m's: a matrix over the integers
+/// reduced modulo a prime, or lifted to the rationals.
+pub fn (m: Matrix[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -> U) -> Matrix[U] {
+    let mut v = List[U].with_capacity(m.es.len())
+    for e in m.es { v.push(f(e.copy())) }
+    return shaped(m.nr, m.nc, v)
+}
+
+/// Whether every entry is zero.
+pub fn (m: Matrix[T]) is_zero() -> bool {
+    for e in m.es {
+        if e != T.zero() { return false }
+    }
+    return true
+}
+
+// ---------------------------------------------------------------------
+// Arithmetic
+
+fn (m: Matrix[T]) same_shape(o: Matrix[T], op: string) {
+    if m.nr != o.nr || m.nc != o.nc { panic(f"exact: shapes {m.nr}x{m.nc} and {o.nr}x{o.nc} do not {op}; both sides need the same shape") }
+}
+
+/// m + o, of the same shape.
+pub fn (m: Matrix[T]) add(o: Matrix[T]) -> Matrix[T] {
+    m.same_shape(o, "add")
+    let mut v = List[T].with_capacity(m.es.len())
+    for k in 0..m.es.len() { v.push(m.es[k] + o.es[k]) }
+    return shaped(m.nr, m.nc, v)
+}
+
+/// m - o, of the same shape.
+pub fn (m: Matrix[T]) sub(o: Matrix[T]) -> Matrix[T] {
+    m.same_shape(o, "subtract")
+    let mut v = List[T].with_capacity(m.es.len())
+    for k in 0..m.es.len() { v.push(m.es[k] - o.es[k]) }
+    return shaped(m.nr, m.nc, v)
+}
+
+/// -m.
+pub fn (m: Matrix[T]) neg() -> Matrix[T] {
+    let mut v = List[T].with_capacity(m.es.len())
+    for e in m.es { v.push(-e.copy()) }
+    return shaped(m.nr, m.nc, v)
+}
+
+/// Each entry times k.
+pub fn (m: Matrix[T]) scale(k: T) -> Matrix[T] {
+    let mut v = List[T].with_capacity(m.es.len())
+    for e in m.es { v.push(e.copy() * k.copy()) }
+    return shaped(m.nr, m.nc, v)
+}
+
+/// The product m o, or None when m's columns are not o's rows.
+pub fn (m: Matrix[T]) checked_mul(o: Matrix[T]) -> Option[Matrix[T]] {
+    if m.nc != o.nr { return None }
+    let mut v = List[T].with_capacity(m.nr * o.nc)
+    for i in 0..m.nr {
+        for j in 0..o.nc {
+            let mut s = T.zero()
+            for k in 0..m.nc { s = s + m.es[i * m.nc + k] * o.es[k * o.nc + j] }
+            v.push(s)
+        }
+    }
+    return Some(shaped(m.nr, o.nc, v))
+}
+
+/// The product m o, which is `m * o`. Panics when m's columns are not
+/// o's rows.
+pub fn (m: Matrix[T]) mul(o: Matrix[T]) -> Matrix[T] {
+    return m.checked_mul(o) or panic(f"exact: shapes {m.nr}x{m.nc} and {o.nr}x{o.nc} do not multiply; the columns of the left must be the rows of the right")
+}
+
+/// m to the n, which is `m ** n`, by squaring; `m ** 0` is the
+/// identity. Panics when m is not square.
+pub fn (m: Matrix[T]) pow(n: u64) -> Matrix[T] {
+    square(m, "pow", "a power")
+    let mut r = identity[T](m.nr)
+    let mut b = m.copy()
+    let mut e = n
+    while e > 0 {
+        if e & 1 == 1 { r = r.mul(b) }
+        e = e >> 1
+        if e > 0 { b = b.mul(b) }
+    }
+    return r
+}
+
+/// Panics unless m is square: "exact: det of a 2x3 matrix; a
+/// determinant needs a square matrix".
+fn square[T: ring + equatable + copyable + formattable](m: Matrix[T], op: string, what: string) {
+    if m.nr != m.nc { panic(f"exact: {op} of a {m.nr}x{m.nc} matrix; {what} needs a square matrix") }
+}
+
+// ---------------------------------------------------------------------
+// Text
+
+/// The rows in brackets, [[1, 2], [3, 4]], each entry as its own format
+/// writes it.
+pub fn (m: Matrix[T]) format() -> string {
+    let mut rs = List[string]()
+    for i in 0..m.nr {
+        let mut es = List[string]()
+        for j in 0..m.nc { es.push(f"{m.es[i * m.nc + j]}") }
+        rs.push("[" + strings.join(es, ", ") + "]")
+    }
+    return "[" + strings.join(rs, ", ") + "]"
+}

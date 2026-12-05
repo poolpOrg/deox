@@ -1,0 +1,778 @@
+// Numerical integration of a function of one variable: adaptive
+// Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS
+// and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules,
+// over f64 or over numbers with units (docs/numerics.md).
+//
+//   let r = quad.quad(fn(x: f64) => math.exp(-x * x), 0.0, math.inf())?
+//   print(f"{r.value} ± {r.error}")            // √π / 2
+//
+// quad is QUADPACK's code line for line, so it takes the evaluations
+// SciPy's quad takes, and returns the same estimates to rounding: the
+// 21-point Kronrod rule and its 10-point Gauss rule on each piece of a
+// finite interval, the piece of largest error bisected, and Wynn's
+// epsilon algorithm extrapolating the sums, which is what integrates
+// an endpoint singularity such as 1/√x; on an infinite interval, the
+// map x = a + (1 - t) / t onto (0, 1] and the 15-point pair.
+
+import "math"
+
+/// How `quad` stops: when its error estimate is at most `epsabs` or
+/// `epsrel` times the integral, or when it has made `limit` pieces.
+pub struct Options {
+    /// The absolute tolerance, 1.49e-8 by default, as SciPy's.
+    pub epsabs: f64
+    /// The relative tolerance, 1.49e-8 by default.
+    pub epsrel: f64
+    /// The most pieces the interval is cut into, 50 by default.
+    pub limit: size
+}
+
+/// SciPy's defaults: `epsabs` and `epsrel` of 1.49e-8, 50 pieces.
+pub fn options() -> Options {
+    return Options{ epsabs: 1.49e-8, epsrel: 1.49e-8, limit: 50 }
+}
+
+/// The options with these tolerances.
+pub fn (o: own Options) with_tol(epsabs: f64, epsrel: f64) -> Options {
+    let mut p = o
+    p.epsabs = epsabs
+    p.epsrel = epsrel
+    return p
+}
+
+/// The options with this many pieces at most.
+pub fn (o: own Options) with_limit(limit: size) -> Options {
+    let mut p = o
+    p.limit = limit
+    return p
+}
+
+/// An integral.
+pub struct Quad {
+    /// The integral.
+    pub value: f64
+    /// QUADPACK's estimate of the absolute error of `value`.
+    pub error: f64
+    /// The evaluations of the integrand.
+    pub evals: size
+    /// The pieces the interval was cut into.
+    pub intervals: size
+}
+
+/// Why `quad` has no integral within the tolerances. All but `NotFinite`
+/// carry the best estimate and its error, as QUADPACK returns them with
+/// its `ier`, for a program content with less than it asked.
+pub enum Error {
+    /// `limit` pieces were not enough (QUADPACK's ier 1): a singularity
+    /// or a discontinuity inside the interval, or a tolerance too
+    /// tight; more pieces, or splitting the interval there, may help.
+    Subdivisions(value: f64, error: f64)
+    /// Rounding stopped the error from falling to the tolerance (ier
+    /// 2): it is as small as it gets.
+    RoundOff(value: f64, error: f64)
+    /// The integrand behaves too badly at some point to resolve (ier
+    /// 3).
+    BadIntegrand(value: f64, error: f64)
+    /// The extrapolation does not converge (ier 4): rounding in its
+    /// table.
+    NoConvergence(value: f64, error: f64)
+    /// The integral diverges, or converges too slowly to tell (ier 5).
+    Divergent(value: f64, error: f64)
+    /// The integrand is NaN or infinite at this point.
+    NotFinite(x: f64)
+}
+
+/// The error as a sentence.
+pub fn (e: Error) message() -> string {
+    match e {
+        Error.Subdivisions(v, r)  => return f"quad: {v} ± {r}: the limit of pieces was reached first; split the interval where the integrand is not smooth, or raise the limit"
+        Error.RoundOff(v, r)      => return f"quad: {v} ± {r}: rounding keeps the error above the tolerance"
+        Error.BadIntegrand(v, r)  => return f"quad: {v} ± {r}: the integrand behaves too badly at a point of the interval"
+        Error.NoConvergence(v, r) => return f"quad: {v} ± {r}: the extrapolation does not converge"
+        Error.Divergent(v, r)     => return f"quad: {v} ± {r}: the integral diverges, or converges too slowly"
+        Error.NotFinite(x)        => return f"quad: the integrand is not finite at {x}"
+    }
+}
+
+/// The integral of f from a to b, either or both infinite, by
+/// QUADPACK's QAGS on a finite interval and QAGI on an infinite one.
+/// An interval from b to a, b < a, is the integral from a to b
+/// negated, as SciPy's. Panics on a NaN bound, on tolerances that are
+/// both at most 0 or a relative one below 50 ε, and on a limit of 0.
+pub fn quad(f: fn(f64) -> f64, a: f64, b: f64, opts: Options = options()) -> Result[Quad, Error] {
+    if math.is_nan(a) || math.is_nan(b) {
+        panic(f"quad: an interval from {a} to {b}")
+    }
+    let eps = f64.epsilon
+    if opts.epsabs <= 0.0 && opts.epsrel < math.fmax(50.0 * eps, 0.5e-28) {
+        panic(f"quad: tolerances of {opts.epsabs} and {opts.epsrel}: one must be above 0, and the relative one at least 50 ε")
+    }
+    if opts.limit == 0 {
+        panic("quad: a limit of 0 pieces")
+    }
+    if b < a {
+        return match quad(f, b, a, opts) {
+            Ok(q)  => Ok(Quad{ value: -q.value, error: q.error, evals: q.evals, intervals: q.intervals })
+            Err(e) => Err(negated(e))
+        }
+    }
+    let inf = math.inf()
+    let mut k = Kernel{ infinite: false, boun: 0.0, inf: 0, fv1: List[f64](), fv2: List[f64](), bad: false, at: 0.0 }
+    for _ in 0..10 {
+        k.fv1.push(0.0)
+        k.fv2.push(0.0)
+    }
+    if a == -inf && b == inf {
+        k.infinite = true
+        k.inf = 2
+        return qags(f, &k, 0.0, 1.0, opts)
+    }
+    if b == inf {
+        if a == inf { return Ok(Quad{ value: 0.0, error: 0.0, evals: 0, intervals: 0 }) }
+        k.infinite = true
+        k.boun = a
+        k.inf = 1
+        return qags(f, &k, 0.0, 1.0, opts)
+    }
+    if a == -inf {
+        if b == -inf { return Ok(Quad{ value: 0.0, error: 0.0, evals: 0, intervals: 0 }) }
+        k.infinite = true
+        k.boun = b
+        k.inf = -1
+        return qags(f, &k, 0.0, 1.0, opts)
+    }
+    return qags(f, &k, a, b, opts)
+}
+
+fn negated(e: Error) -> Error {
+    match e {
+        Error.Subdivisions(v, r)  => return Error.Subdivisions(-v, r)
+        Error.RoundOff(v, r)      => return Error.RoundOff(-v, r)
+        Error.BadIntegrand(v, r)  => return Error.BadIntegrand(-v, r)
+        Error.NoConvergence(v, r) => return Error.NoConvergence(-v, r)
+        Error.Divergent(v, r)     => return Error.Divergent(-v, r)
+        Error.NotFinite(x)        => return Error.NotFinite(x)
+    }
+}
+
+// --- The rules ------------------------------------------------------
+
+// The least normal f64, QUADPACK's uflow, d1mach(1).
+let tiny: f64 = 2.2250738585072014e-308
+
+// The 21-point Kronrod rule's abscissae on [0, 1], descending, the
+// even ones (counted from 1) the 10-point Gauss rule's, and its
+// weights; the Gauss rule's weights. QUADPACK's dqk21.
+let xgk21: [11]f64 = [
+    0.995657163025808080735527280689003, 0.973906528517171720077964012084452,
+    0.930157491355708226001207180059508, 0.865063366688984510732096688423493,
+    0.780817726586416897063717578345042, 0.679409568299024406234327365114874,
+    0.562757134668604683339000099272694, 0.433395394129247190799265943165784,
+    0.294392862701460198131126603103866, 0.148874338981631210884826001129720,
+    0.0,
+]
+let wgk21: [11]f64 = [
+    0.011694638867371874278064396062192, 0.032558162307964727478818972459390,
+    0.054755896574351996031381300244580, 0.075039674810919952767043140916190,
+    0.093125454583697605535065465083366, 0.109387158802297641899210590325805,
+    0.123491976262065851077208983060460, 0.134709217311473325928054001771707,
+    0.142775938577060080797094273138717, 0.147739104901338491374841515972068,
+    0.149445554002916905664936468389821,
+]
+let wg10: [5]f64 = [
+    0.066671344308688137593568809893332, 0.149451349150580593145776339657697,
+    0.219086362515982043995534934228163, 0.269266719309996355091226921569469,
+    0.295524224714752870173892994651338,
+]
+
+// The 15-point Kronrod rule and the 7-point Gauss rule within it, the
+// Gauss weights 0 at the Kronrod-only abscissae. QUADPACK's dqk15i.
+let xgk15: [8]f64 = [
+    0.991455371120812639206854697526329, 0.949107912342758524526189684047851,
+    0.864864423359769072789712788640926, 0.741531185599394439863864773280788,
+    0.586087235467691130294144845693013, 0.405845151377397166906606412076961,
+    0.207784955007898467600689403773245, 0.0,
+]
+let wgk15: [8]f64 = [
+    0.022935322010529224963732008058970, 0.063092092629978553290700663189204,
+    0.104790010322250183839876322541518, 0.140653259715525918745189590510238,
+    0.169004726639267902826583426598550, 0.190350578064785409913256402421014,
+    0.204432940075298892414161999234649, 0.209482141084727828012999174891714,
+]
+let wg7: [8]f64 = [
+    0.0, 0.129484966168869693270611432679082,
+    0.0, 0.279705391489276667901467771423780,
+    0.0, 0.381830050505118944950369775488975,
+    0.0, 0.417959183673469387755102040816327,
+]
+
+// Which rule, and for QAGI the bound and the direction: inf 1 for
+// (boun, ∞), -1 for (-∞, boun), 2 for (-∞, ∞) with boun 0. fv1 and
+// fv2 are the rule's values, kept between calls so that a call
+// allocates nothing; bad and at record the first point where f was
+// not finite.
+struct Kernel {
+    infinite: bool
+    boun: f64
+    inf: int
+    fv1: List[f64]
+    fv2: List[f64]
+    bad: bool
+    at: f64
+}
+
+// One rule's estimate on [a, b]: QUADPACK's result, abserr, resabs
+// and resasc.
+struct Est {
+    result: f64
+    abserr: f64
+    resabs: f64
+    resasc: f64
+}
+
+fn (k: mut Kernel) call(f: fn(f64) -> f64, x: f64) -> f64 {
+    let y = f(x)
+    if !k.bad && (math.is_nan(y) || math.is_inf(y)) {
+        k.bad = true
+        k.at = x
+    }
+    return y
+}
+
+fn (k: mut Kernel) rule(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
+    if k.infinite { return k.qk15i(f, a, b) }
+    return k.qk21(f, a, b)
+}
+
+// The error estimate both rules finish with, QUADPACK's.
+fn finish(resk: f64, resg: f64, hlgth: f64, resabs: f64, resasc: f64) -> Est {
+    let epmach = f64.epsilon
+    let uflow = tiny
+    let mut abserr = math.abs((resk - resg) * hlgth)
+    if resasc != 0.0 && abserr != 0.0 {
+        abserr = resasc * math.fmin(1.0, math.pow(200.0 * abserr / resasc, 1.5))
+    }
+    if resabs > uflow / (50.0 * epmach) {
+        abserr = math.fmax((epmach * 50.0) * resabs, abserr)
+    }
+    return Est{ result: resk * hlgth, abserr: abserr, resabs: resabs, resasc: resasc }
+}
+
+// QUADPACK's dqk21.
+fn (k: mut Kernel) qk21(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
+    let centr = 0.5 * (a + b)
+    let hlgth = 0.5 * (b - a)
+    let dhlgth = math.abs(hlgth)
+    let mut resg = 0.0
+    let fc = k.call(f, centr)
+    let mut resk = wgk21[10] * fc
+    let mut resabs = math.abs(resk)
+    for j in 0..(5 as size) {
+        let jtw = 2 * j + 1
+        let absc = hlgth * xgk21[jtw]
+        let fval1 = k.call(f, centr - absc)
+        let fval2 = k.call(f, centr + absc)
+        k.fv1[jtw] = fval1
+        k.fv2[jtw] = fval2
+        let fsum = fval1 + fval2
+        resg = resg + wg10[j] * fsum
+        resk = resk + wgk21[jtw] * fsum
+        resabs = resabs + wgk21[jtw] * (math.abs(fval1) + math.abs(fval2))
+    }
+    for j in 0..(5 as size) {
+        let jtwm1 = 2 * j
+        let absc = hlgth * xgk21[jtwm1]
+        let fval1 = k.call(f, centr - absc)
+        let fval2 = k.call(f, centr + absc)
+        k.fv1[jtwm1] = fval1
+        k.fv2[jtwm1] = fval2
+        let fsum = fval1 + fval2
+        resk = resk + wgk21[jtwm1] * fsum
+        resabs = resabs + wgk21[jtwm1] * (math.abs(fval1) + math.abs(fval2))
+    }
+    let reskh = resk * 0.5
+    let mut resasc = wgk21[10] * math.abs(fc - reskh)
+    for j in 0..(10 as size) {
+        resasc = resasc + wgk21[j] * (math.abs(k.fv1[j] - reskh) + math.abs(k.fv2[j] - reskh))
+    }
+    return finish(resk, resg, hlgth, resabs * dhlgth, resasc * dhlgth)
+}
+
+// QUADPACK's dqk15i: the 15-point pair on [a, b] within (0, 1], each
+// t standing for x = boun + dinf (1 - t) / t, and for inf 2 for -x too.
+fn (k: mut Kernel) qk15i(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
+    let dinf = if k.inf < 1 { k.inf as f64 } else { 1.0 }
+    let centr = 0.5 * (a + b)
+    let hlgth = 0.5 * (b - a)
+    let tabsc1 = k.boun + dinf * (1.0 - centr) / centr
+    let mut fval1 = k.call(f, tabsc1)
+    if k.inf == 2 { fval1 = fval1 + k.call(f, -tabsc1) }
+    let fc = (fval1 / centr) / centr
+    let mut resg = wg7[7] * fc
+    let mut resk = wgk15[7] * fc
+    let mut resabs = math.abs(resk)
+    for j in 0..(7 as size) {
+        let absc = hlgth * xgk15[j]
+        let absc1 = centr - absc
+        let absc2 = centr + absc
+        let t1 = k.boun + dinf * (1.0 - absc1) / absc1
+        let t2 = k.boun + dinf * (1.0 - absc2) / absc2
+        let mut v1 = k.call(f, t1)
+        let mut v2 = k.call(f, t2)
+        if k.inf == 2 { v1 = v1 + k.call(f, -t1) }
+        if k.inf == 2 { v2 = v2 + k.call(f, -t2) }
+        v1 = (v1 / absc1) / absc1
+        v2 = (v2 / absc2) / absc2
+        k.fv1[j] = v1
+        k.fv2[j] = v2
+        let fsum = v1 + v2
+        resg = resg + wg7[j] * fsum
+        resk = resk + wgk15[j] * fsum
+        resabs = resabs + wgk15[j] * (math.abs(v1) + math.abs(v2))
+    }
+    let reskh = resk * 0.5
+    let mut resasc = wgk15[7] * math.abs(fc - reskh)
+    for j in 0..(7 as size) {
+        resasc = resasc + wgk15[j] * (math.abs(k.fv1[j] - reskh) + math.abs(k.fv2[j] - reskh))
+    }
+    return finish(resk, resg, hlgth, resabs * hlgth, resasc * hlgth)
+}
+
+// --- The adaptive driver --------------------------------------------
+
+// QUADPACK's dqagse, and with the 15-point infinite rule on (0, 1]
+// its dqagie, which differs from it in nothing else but the count of
+// evaluations. The lists are numbered from 1, as QUADPACK's, slot 0
+// unused, so that the code reads as the Fortran does.
+fn qags(f: fn(f64) -> f64, k: mut Kernel, a: f64, b: f64, opts: Options) -> Result[Quad, Error] {
+    let epmach = f64.epsilon
+    let uflow = tiny
+    let oflow = f64.max
+    let epsabs = opts.epsabs
+    let epsrel = opts.epsrel
+    let limit = opts.limit
+    let mut alist = List[f64].with_capacity(limit + 1)
+    let mut blist = List[f64].with_capacity(limit + 1)
+    let mut rlist = List[f64].with_capacity(limit + 1)
+    let mut elist = List[f64].with_capacity(limit + 1)
+    let mut iord = List[size].with_capacity(limit + 1)
+    for _ in 0..(limit + 1) {
+        alist.push(0.0)
+        blist.push(0.0)
+        rlist.push(0.0)
+        elist.push(0.0)
+        iord.push(0)
+    }
+    let mut rlist2 = List[f64].with_capacity(53)
+    for _ in 0..53 { rlist2.push(0.0) }
+    let mut res3la: [4]f64 = [0.0, 0.0, 0.0, 0.0]
+    let mut ier: int = 0
+    alist[1] = a
+    blist[1] = b
+
+    // The first approximation.
+    let mut ierro: int = 0
+    let e0 = k.rule(f, a, b)
+    if k.bad { return Err(Error.NotFinite(k.at)) }
+    let mut result = e0.result
+    let mut abserr = e0.abserr
+    let defabs = e0.resabs
+    let resabs0 = e0.resasc
+    let dres = math.abs(result)
+    let mut errbnd = math.fmax(epsabs, epsrel * dres)
+    let mut last: size = 1
+    rlist[1] = result
+    elist[1] = abserr
+    iord[1] = 1
+    if abserr <= 100.0 * epmach * defabs && abserr > errbnd { ier = 2 }
+    if limit == 1 { ier = 1 }
+    if ier != 0 || (abserr <= errbnd && abserr != resabs0) || abserr == 0.0 {
+        return done(k, ier, result, abserr, last)
+    }
+
+    // Initialization.
+    rlist2[1] = result
+    let mut errmax = abserr
+    let mut maxerr: size = 1
+    let mut area = result
+    let mut errsum = abserr
+    abserr = oflow
+    let mut nrmax: size = 1
+    let mut nres: size = 0
+    let mut numrl2: size = 2
+    let mut ktmin: size = 0
+    let mut extrap = false
+    let mut noext = false
+    let mut iroff1: size = 0
+    let mut iroff2: size = 0
+    let mut iroff3: size = 0
+    let mut ksgn: int = -1
+    if dres >= (1.0 - 50.0 * epmach) * defabs { ksgn = 1 }
+    let mut small = 0.0
+    let mut erlarg = 0.0
+    let mut ertest = 0.0
+    let mut correc = 0.0
+    // Where the loop leaves: 100 to the final result's tests, 115 to
+    // the sum of the pieces.
+    let mut exit: int = 100
+
+    last = 2
+    while last <= limit {
+        // Bisect the piece of largest error.
+        let a1 = alist[maxerr]
+        let b1 = 0.5 * (alist[maxerr] + blist[maxerr])
+        let a2 = b1
+        let b2 = blist[maxerr]
+        let erlast = errmax
+        let e1 = k.rule(f, a1, b1)
+        let e2 = k.rule(f, a2, b2)
+        if k.bad { return Err(Error.NotFinite(k.at)) }
+        let area1 = e1.result
+        let error1 = e1.abserr
+        let defab1 = e1.resasc
+        let area2 = e2.result
+        let error2 = e2.abserr
+        let defab2 = e2.resasc
+        // Improve the previous approximations to the integral and the
+        // error, and test for accuracy.
+        let area12 = area1 + area2
+        let erro12 = error1 + error2
+        errsum = errsum + erro12 - errmax
+        area = area + area12 - rlist[maxerr]
+        if defab1 != error1 && defab2 != error2 {
+            if math.abs(rlist[maxerr] - area12) <= 1.0e-5 * math.abs(area12) && erro12 >= 0.99 * errmax {
+                if extrap { iroff2 += 1 } else { iroff1 += 1 }
+            }
+            if last > 10 && erro12 > errmax { iroff3 += 1 }
+        }
+        rlist[maxerr] = area1
+        rlist[last] = area2
+        errbnd = math.fmax(epsabs, epsrel * math.abs(area))
+        // Rounding, the limit of pieces, and a piece too small to cut.
+        if iroff1 + iroff2 >= 10 || iroff3 >= 20 { ier = 2 }
+        if iroff2 >= 5 { ierro = 3 }
+        if last == limit { ier = 1 }
+        if math.fmax(math.abs(a1), math.abs(b2)) <= (1.0 + 100.0 * epmach) * (math.abs(a2) + 1000.0 * uflow) { ier = 4 }
+        // Append the new pieces to the lists.
+        if error2 > error1 {
+            alist[maxerr] = a2
+            alist[last] = a1
+            blist[last] = b1
+            rlist[maxerr] = area2
+            rlist[last] = area1
+            elist[maxerr] = error2
+            elist[last] = error1
+        } else {
+            alist[last] = a2
+            blist[maxerr] = b1
+            blist[last] = b2
+            elist[maxerr] = error1
+            elist[last] = error2
+        }
+        // Keep the order of the errors, for the next piece to bisect.
+        let s = qpsrt(limit, last, maxerr, nrmax, elist[..], &iord)
+        maxerr = s.0
+        errmax = s.1
+        nrmax = s.2
+        if errsum <= errbnd {
+            exit = 115
+            break
+        }
+        if ier != 0 { break }
+        if last == 2 {
+            small = math.abs(b - a) * 0.375
+            erlarg = errsum
+            ertest = errbnd
+            rlist2[2] = area
+            last += 1
+            continue
+        }
+        if noext {
+            last += 1
+            continue
+        }
+        erlarg = erlarg - erlast
+        if math.abs(b1 - a1) > small { erlarg = erlarg + erro12 }
+        if !extrap {
+            // Is the piece to bisect next the smallest?
+            if math.abs(blist[maxerr] - alist[maxerr]) > small {
+                last += 1
+                continue
+            }
+            extrap = true
+            nrmax = 2
+        }
+        let mut go90 = false
+        if ierro != 3 && erlarg > ertest {
+            // The smallest piece has the largest error. Before
+            // bisecting, lower the sum of the errors over the larger
+            // pieces, erlarg, and extrapolate.
+            let id = nrmax
+            let mut jupbnd = last
+            if last > 2 + limit / 2 { jupbnd = limit + 3 - last }
+            let mut kk = id
+            while kk <= jupbnd {
+                maxerr = iord[nrmax]
+                errmax = elist[maxerr]
+                if math.abs(blist[maxerr] - alist[maxerr]) > small {
+                    go90 = true
+                    break
+                }
+                nrmax += 1
+                kk += 1
+            }
+        }
+        if go90 {
+            last += 1
+            continue
+        }
+        // Extrapolate.
+        numrl2 += 1
+        rlist2[numrl2] = area
+        let el = qelg(numrl2, &rlist2, &res3la, nres)
+        numrl2 = el.n
+        nres = el.nres
+        let reseps = el.result
+        let abseps = el.abserr
+        ktmin += 1
+        if ktmin > 5 && abserr < 1.0e-3 * errsum { ier = 5 }
+        if abseps < abserr {
+            ktmin = 0
+            abserr = abseps
+            result = reseps
+            correc = erlarg
+            ertest = math.fmax(epsabs, epsrel * math.abs(reseps))
+            if abserr <= ertest { break }
+        }
+        // Prepare to bisect the smallest piece.
+        if numrl2 == 1 { noext = true }
+        if ier == 5 { break }
+        maxerr = iord[1]
+        errmax = elist[maxerr]
+        nrmax = 1
+        extrap = false
+        small = small * 0.5
+        erlarg = errsum
+        last += 1
+    }
+    if last > limit { last = limit }
+
+    // The final result and error estimate.
+    let mut sum = exit == 115
+    if !sum {
+        if abserr == oflow {
+            sum = true
+        } else if ier + ierro != 0 {
+            if ierro == 3 { abserr = abserr + correc }
+            if ier == 0 { ier = 3 }
+            if result != 0.0 && area != 0.0 {
+                if abserr / math.abs(result) > errsum / math.abs(area) { sum = true }
+            } else if abserr > errsum {
+                sum = true
+            } else if area == 0.0 {
+                return done(k, ier, result, abserr, last)
+            }
+        }
+        if !sum {
+            // Divergence.
+            if !(ksgn == -1 && math.fmax(math.abs(result), math.abs(area)) <= defabs * 0.01) {
+                if 0.01 > result / area || result / area > 100.0 || errsum > math.abs(area) { ier = 6 }
+            }
+            return done(k, ier, result, abserr, last)
+        }
+    }
+    result = 0.0
+    for kk in 1..(last + 1) { result = result + rlist[kk] }
+    abserr = errsum
+    return done(k, ier, result, abserr, last)
+}
+
+// The result, with QUADPACK's ier, shifted down past 2 as its label
+// 130 does, as an Error.
+fn done(k: Kernel, ier0: int, result: f64, abserr: f64, last: size) -> Result[Quad, Error] {
+    let mut evals = 42 * last - 21
+    if k.infinite {
+        evals = 30 * last - 15
+        if k.inf == 2 { evals = 2 * evals }
+    }
+    let ier = if ier0 > 2 { ier0 - 1 } else { ier0 }
+    match ier {
+        0 => return Ok(Quad{ value: result, error: abserr, evals: evals, intervals: last })
+        1 => return Err(Error.Subdivisions(result, abserr))
+        2 => return Err(Error.RoundOff(result, abserr))
+        3 => return Err(Error.BadIntegrand(result, abserr))
+        4 => return Err(Error.NoConvergence(result, abserr))
+        _ => return Err(Error.Divergent(result, abserr))
+    }
+}
+
+// QUADPACK's dqpsrt: keeps iord[1..] the pieces in descending order
+// of error, as far as the pieces that can still be bisected before
+// the limit, after piece maxerr's error fell and piece last was
+// added. Returns the new maxerr, its error, and nrmax.
+fn qpsrt(limit: size, last: size, maxerr0: size, nrmax0: size, elist: []f64, iord: mut List[size]) -> (size, f64, size) {
+    let mut nrmax = nrmax0
+    if last <= 2 {
+        iord[1] = 1
+        iord[2] = 2
+    } else {
+        let maxerr = maxerr0
+        let errmax = elist[maxerr]
+        // The error of maxerr fell: move it down from nrmax.
+        if nrmax != 1 {
+            let ido = nrmax - 1
+            for _ in 0..ido {
+                let isucc = iord[nrmax - 1]
+                if errmax <= elist[isucc] { break }
+                iord[nrmax] = isucc
+                nrmax -= 1
+            }
+        }
+        // Insert maxerr by descending error, then last.
+        let mut jupbn = last
+        if last > limit / 2 + 2 { jupbn = limit + 3 - last }
+        let errmin = elist[last]
+        let jbnd = jupbn - 1
+        let ibeg = nrmax + 1
+        let mut placed = false
+        let mut i = ibeg
+        while i <= jbnd {
+            let isucc = iord[i]
+            if errmax >= elist[isucc] {
+                // Insert errmin by traversing the list bottom-up.
+                iord[i - 1] = maxerr
+                let mut kk = jbnd
+                let mut put = false
+                for _ in i..(jbnd + 1) {
+                    let isucc2 = iord[kk]
+                    if errmin < elist[isucc2] {
+                        iord[kk + 1] = last
+                        put = true
+                        break
+                    }
+                    iord[kk + 1] = isucc2
+                    kk -= 1
+                }
+                if !put { iord[i] = last }
+                placed = true
+                break
+            }
+            iord[i - 1] = isucc
+            i += 1
+        }
+        if !placed {
+            iord[jbnd] = maxerr
+            iord[jupbn] = last
+        }
+    }
+    let m = iord[nrmax]
+    return (m, elist[m], nrmax)
+}
+
+// What qelg gives back: the table's new length, the count of calls,
+// and the extrapolated limit with its error.
+struct Elg {
+    n: size
+    nres: size
+    result: f64
+    abserr: f64
+}
+
+// QUADPACK's dqelg: Wynn's epsilon algorithm on the sums
+// epstab[1..n], the table kept in epstab and the last three results
+// in res3la[1..3].
+fn qelg(n0: size, epstab: mut List[f64], res3la: mut [4]f64, nres0: size) -> Elg {
+    let epmach = f64.epsilon
+    let oflow = f64.max
+    let mut n = n0
+    let nres = nres0 + 1
+    let mut abserr = oflow
+    let mut result = epstab[n]
+    if n < 3 {
+        abserr = math.fmax(abserr, 5.0 * epmach * math.abs(result))
+        return Elg{ n: n, nres: nres, result: result, abserr: abserr }
+    }
+    let limexp: size = 50
+    epstab[n + 2] = epstab[n]
+    let newelm = (n - 1) / 2
+    epstab[n] = oflow
+    let num = n
+    let mut k1 = n
+    for i in 1..(newelm + 1) {
+        let k2 = k1 - 1
+        let k3 = k1 - 2
+        let mut res = epstab[k1 + 2]
+        let e0 = epstab[k3]
+        let e1 = epstab[k2]
+        let e2 = res
+        let e1abs = math.abs(e1)
+        let delta2 = e2 - e1
+        let err2 = math.abs(delta2)
+        let tol2 = math.fmax(math.abs(e2), e1abs) * epmach
+        let delta3 = e1 - e0
+        let err3 = math.abs(delta3)
+        let tol3 = math.fmax(e1abs, math.abs(e0)) * epmach
+        if err2 <= tol2 && err3 <= tol3 {
+            // e0, e1 and e2 are equal to within rounding: converged.
+            result = res
+            abserr = err2 + err3
+            abserr = math.fmax(abserr, 5.0 * epmach * math.abs(result))
+            return Elg{ n: n, nres: nres, result: result, abserr: abserr }
+        }
+        let e3 = epstab[k1]
+        epstab[k1] = e1
+        let delta1 = e1 - e3
+        let err1 = math.abs(delta1)
+        let tol1 = math.fmax(e1abs, math.abs(e3)) * epmach
+        // Two elements very close, or the table irregular: drop part
+        // of the table by shortening n.
+        let mut cut = err1 <= tol1 || err2 <= tol2 || err3 <= tol3
+        let mut ss = 0.0
+        if !cut {
+            ss = 1.0 / delta1 + 1.0 / delta2 - 1.0 / delta3
+            let epsinf = math.abs(ss * e1)
+            if epsinf <= 1.0e-4 { cut = true }
+        }
+        if cut {
+            n = i + i - 1
+            break
+        }
+        // A new element, and perhaps a better result.
+        res = e1 + 1.0 / ss
+        epstab[k1] = res
+        k1 = k1 - 2
+        let error = err2 + math.abs(res - e2) + err3
+        if error <= abserr {
+            abserr = error
+            result = res
+        }
+    }
+    // Shift the table.
+    if n == limexp { n = 2 * (limexp / 2) - 1 }
+    let mut ib: size = 1
+    if (num / 2) * 2 == num { ib = 2 }
+    let ie = newelm + 1
+    for _ in 0..ie {
+        let ib2 = ib + 2
+        epstab[ib] = epstab[ib2]
+        ib = ib2
+    }
+    if num != n {
+        let mut indx = num - n + 1
+        for i in 1..(n + 1) {
+            epstab[i] = epstab[indx]
+            indx += 1
+        }
+    }
+    if nres < 4 {
+        res3la[nres] = result
+        abserr = oflow
+    } else {
+        abserr = math.abs(result - res3la[3]) + math.abs(result - res3la[2]) + math.abs(result - res3la[1])
+        res3la[1] = res3la[2]
+        res3la[2] = res3la[3]
+        res3la[3] = result
+    }
+    abserr = math.fmax(abserr, 5.0 * epmach * math.abs(result))
+    return Elg{ n: n, nres: nres, result: result, abserr: abserr }
+}

@@ -57,6 +57,7 @@
 //
 // This is portable code with no SIMD; the field elements are u16 in
 // [0, q), as in Go's crypto/mlkem.
+import "crypto/internal/keccak4"
 import "crypto/sha3"
 import "crypto/subtle"
 
@@ -194,8 +195,9 @@ let gammas: [128]u16 = [
     1722, 1607, 1212, 2117, 1874, 1455, 1029, 2300, 2110, 1219, 2935, 394,  885,  2444, 2154, 1175,
 ]
 
-// Algorithm 9, NTT, in place.
-fn ntt(f: mut Poly) {
+// Algorithm 9, NTT, in place, a coefficient at a time: the reference
+// lanes.dx's ntt is held to (lanes_test.dx).
+fn ntt_scalar(f: mut Poly) {
     let mut k: size = 1
     let mut len: size = 128
     while len >= 2 {
@@ -214,8 +216,9 @@ fn ntt(f: mut Poly) {
     }
 }
 
-// Algorithm 10, NTT^-1, in place.
-fn inverse_ntt(f: mut Poly) {
+// Algorithm 10, NTT^-1, in place, a coefficient at a time: the
+// reference for lanes.dx's inverse_ntt.
+fn inverse_ntt_scalar(f: mut Poly) {
     let mut k: size = 127
     let mut len: size = 2
     while len <= 128 {
@@ -236,8 +239,9 @@ fn inverse_ntt(f: mut Poly) {
     for i in 0..256 as size { f.c[i] = field_mul(f.c[i], 3303) }
 }
 
-// acc + a × b in the NTT form (Algorithm 11), where a is public.
-fn mul_acc_public(acc: mut Poly, a: [256]u16, b: Poly) {
+// acc + a × b in the NTT form (Algorithm 11), where a is public, a
+// pair of coefficients at a time: the reference for lanes.dx's.
+fn mul_acc_public_scalar(acc: mut Poly, a: [256]u16, b: Poly) {
     for i in 0..128 as size {
         let a0 = a[2 * i]
         let a1 = a[2 * i + 1]
@@ -248,8 +252,9 @@ fn mul_acc_public(acc: mut Poly, a: [256]u16, b: Poly) {
     }
 }
 
-// acc + a × b in the NTT form, both secret.
-fn mul_acc(acc: mut Poly, a: Poly, b: Poly) {
+// acc + a × b in the NTT form, both secret: the reference for
+// lanes.dx's.
+fn mul_acc_scalar(acc: mut Poly, a: Poly, b: Poly) {
     for i in 0..128 as size {
         let a0 = a.c[2 * i]
         let a1 = a.c[2 * i + 1]
@@ -269,6 +274,8 @@ fn add_to(acc: mut Poly, b: Poly) {
 // Algorithm 7, SampleNTT: a polynomial in the NTT form, uniform, from
 // SHAKE128 of the public seed and two indices, by rejecting the 12-bit
 // candidates of q or more. The seed is public, and so is every branch.
+// expand runs four at a time (sample_ntt4); this one is the reference
+// the tests hold that to.
 fn sample_ntt(rho: [32]u8, j: u8, i: u8) -> [256]u16 {
     let mut x = sha3.new_shake128()
     x.update_bytes(rho[..])
@@ -279,19 +286,49 @@ fn sample_ntt(rho: [32]u8, j: u8, i: u8) -> [256]u16 {
     let mut n: size = 0
     while n < 256 {
         let b = o.take(168)
-        let mut k: size = 0
-        while k < 168 && n < 256 {
-            let d1 = b[k] as u16 | ((b[k + 1] as u16 & 15) << 8)
-            let d2 = (b[k + 1] as u16 >> 4) | (b[k + 2] as u16 << 4)
-            if d1 < q {
-                f[n] = d1
-                n += 1
-            }
-            if d2 < q && n < 256 {
-                f[n] = d2
-                n += 1
-            }
-            k += 3
+        let mut blk = [168]u8{}
+        for k in 0..168 as size { blk[k] = b[k] }
+        take_ntt(blk, &f, &n)
+    }
+    return f
+}
+
+// The candidates of one block of SampleNTT's stream into f, from its
+// n-th coefficient on, until the block or f ends.
+fn take_ntt(b: [168]u8, f: mut [256]u16, n: mut size) {
+    let mut k: size = 0
+    while k < 168 && n < 256 {
+        let d1 = b[k] as u16 | ((b[k + 1] as u16 & 15) << 8)
+        let d2 = (b[k + 1] as u16 >> 4) | (b[k + 2] as u16 << 4)
+        if d1 < q {
+            f[n] = d1
+            n += 1
+        }
+        if d2 < q && n < 256 {
+            f[n] = d2
+            n += 1
+        }
+        k += 3
+    }
+}
+
+// SampleNTT of four index pairs at once, from four SHAKE128 streams
+// squeezed together (crypto/internal/keccak4); the first `count` are
+// wanted, and the stream stops when they are full.
+fn sample_ntt4(rho: [32]u8, idx: [4][2]u8, count: size) -> [4][256]u16 {
+    let mut seed = [32]Secret[u8]{}
+    for i in 0..32 as size { seed[i] = rho[i] }
+    let mut s = keccak4.absorb(keccak4.shake128_rate, seed[..], idx, 2)
+    let mut f = [4][256]u16{}
+    let mut n = [4]size{}
+    let mut done = false
+    while !done {
+        let mut b = [4][168]u8{}
+        s.squeeze_public(&b)
+        done = true
+        for k in 0..count {
+            take_ntt(b[k], &f[k], &n[k])
+            if n[k] < 256 { done = false }
         }
     }
     return f
@@ -300,30 +337,78 @@ fn sample_ntt(rho: [32]u8, j: u8, i: u8) -> [256]u16 {
 // Algorithm 8 over PRF_eta (§4.1): a polynomial with small coefficients,
 // from SHAKE256 of a secret seed and a counter. Each coefficient is the
 // count of eta bits less the count of the next eta, by arithmetic.
+// The samplers run four at a time (sample_cbds); this one is the
+// reference the tests hold them to.
 fn sample_cbd(seed: [32]Secret[u8], n: u8, eta: size) -> Poly {
     let mut x = sha3.new_shake256()
     x.update_secret(seed[..])
     let nb: [1]u8 = [n]
     x.update_bytes(nb[..])
     let mut o = x.xof()
-    let mut buf = [192]Secret[u8]{}
+    let mut buf = [272]Secret[u8]{}
     o.read_secret(&buf[0..64 * eta])
+    return cbd(buf, eta)
+}
+
+// CBD_eta of the first 64 eta bytes of buf. The bits of a word are
+// summed in pairs (eta 2) or threes (eta 3) by masks, as the reference
+// implementation does, and each coefficient is then one field of the
+// sums less the next: bit 2 eta k + m of the stream is the m-th bit
+// of coefficient k's first count for m below eta, of its second after.
+fn cbd(buf: [272]Secret[u8], eta: size) -> Poly {
     let mut f = zero()
-    let mut bit: size = 0
-    for i in 0..256 as size {
-        let mut a: Secret[u16] = 0
-        let mut b: Secret[u16] = 0
-        for _ in 0..eta {
-            a = u16.wrapping_add(a, (buf[bit / 8] >> (bit % 8) as u8) as u16 & 1)
-            bit += 1
+    if eta == 2 {
+        for i in 0..32 as size {
+            let t = buf[4 * i] as u32 | (buf[4 * i + 1] as u32 << 8) | (buf[4 * i + 2] as u32 << 16) | (buf[4 * i + 3] as u32 << 24)
+            let d = u32.wrapping_add(t & 0x5555_5555, (t >> 1) & 0x5555_5555)
+            for j in 0..8 as size {
+                let a = u16.truncate((d >> (4 * j) as u32) & 3)
+                let b = u16.truncate((d >> (4 * j + 2) as u32) & 3)
+                f.c[8 * i + j] = field_sub(a, b)
+            }
         }
-        for _ in 0..eta {
-            b = u16.wrapping_add(b, (buf[bit / 8] >> (bit % 8) as u8) as u16 & 1)
-            bit += 1
+    } else {
+        for i in 0..64 as size {
+            let t = buf[3 * i] as u32 | (buf[3 * i + 1] as u32 << 8) | (buf[3 * i + 2] as u32 << 16)
+            let d = u32.wrapping_add(u32.wrapping_add(t & 0x24_9249, (t >> 1) & 0x24_9249), (t >> 2) & 0x24_9249)
+            for j in 0..4 as size {
+                let a = u16.truncate((d >> (6 * j) as u32) & 7)
+                let b = u16.truncate((d >> (6 * j + 3) as u32) & 7)
+                f.c[4 * i + j] = field_sub(a, b)
+            }
         }
-        f.c[i] = field_sub(a, b)
     }
     return f
+}
+
+// sample_cbd(seed, n, etas[n]) for n in 0..count, at most 9, four
+// counters at once from four SHAKE256 streams squeezed together. A
+// stream gives 64 eta bytes: one block of 136, or two for eta 3.
+fn sample_cbds(seed: [32]Secret[u8], etas: [9]size, count: size) -> [9]Poly {
+    let mut out = [9]Poly{}
+    let mut g: size = 0
+    while g < count {
+        let mut idx = [4][2]u8{}
+        let mut blocks: size = 1
+        for k in 0..4 as size {
+            idx[k][0] = u8.truncate(g + k)
+            if g + k < count && 64 * etas[g + k] > keccak4.shake256_rate { blocks = 2 }
+        }
+        let mut s = keccak4.absorb(keccak4.shake256_rate, seed[..], idx, 1)
+        let mut buf = [4][272]Secret[u8]{}
+        for b in 0..blocks {
+            let mut blk = [4][168]Secret[u8]{}
+            s.squeeze(&blk)
+            for k in 0..4 as size {
+                for i in 0..136 as size { buf[k][136 * b + i] = blk[k][i] }
+            }
+        }
+        for k in 0..4 as size {
+            if g + k < count { out[g + k] = cbd(buf[k], etas[g + k]) }
+        }
+        g += 4
+    }
+    return out
 }
 
 // --- Encodings -------------------------------------------------------
@@ -488,10 +573,22 @@ struct Dk[K: size] {
     seeded: bool
 }
 
+// The matrix Â of ρ, its entries four at a time.
 fn expand[K: size](rho: [32]u8) -> [K][K][256]u16 {
     let mut a = [K][K][256]u16{}
-    for i in 0..K {
-        for j in 0..K { a[i][j] = sample_ntt(rho, u8.truncate(j), u8.truncate(i)) }
+    let mut e: size = 0
+    while e < K * K {
+        let mut idx = [4][2]u8{}
+        let mut count: size = K * K - e
+        if count > 4 { count = 4 }
+        for k in 0..count {
+            // Entry (i, j) is SampleNTT(ρ ‖ j ‖ i).
+            idx[k][0] = u8.truncate((e + k) % K)
+            idx[k][1] = u8.truncate((e + k) / K)
+        }
+        let f = sample_ntt4(rho, idx, count)
+        for k in 0..count { a[(e + k) / K][(e + k) % K] = f[k] }
+        e += count
     }
     return a
 }
@@ -538,14 +635,17 @@ fn keygen[K: size](d: [32]Secret[u8], z: [32]Secret[u8]) -> Dk[K] {
     let mut sigma = [32]Secret[u8]{}
     for i in 0..32 as size { sigma[i] = rs[32 + i] }
     let a = expand[K](rho)
+    let mut etas = [9]size{}
+    for i in 0..2 * K { etas[i] = eta1(K) }
+    let mut noise = sample_cbds(sigma, etas, 2 * K)
     let mut s = [K]Poly{}
     for i in 0..K {
-        s[i] = sample_cbd(sigma, u8.truncate(i), eta1(K))
+        s[i] = noise[i]
         ntt(&s[i])
     }
     let mut t = [K][256]u16{}
     for i in 0..K {
-        let mut acc = sample_cbd(sigma, u8.truncate(K + i), eta1(K))
+        let mut acc = noise[K + i]
         ntt(&acc)
         for j in 0..K { mul_acc_public(&acc, a[i][j], s[j]) }
         t[i] = public_poly(acc)
@@ -559,23 +659,28 @@ fn keygen[K: size](d: [32]Secret[u8], z: [32]Secret[u8]) -> Dk[K] {
 // secrets: in decapsulation it is computed from a secret message and
 // must stay secret until it is compared.
 fn (ek: Ek[K]) encrypt(m: [32]Secret[u8], r: [32]Secret[u8], out: mut List[Secret[u8]]) {
+    // y, e1 and e2 of the algorithm: counters 0 to 2K.
+    let mut etas = [9]size{}
+    for i in 0..K { etas[i] = eta1(K) }
+    for i in K..2 * K + 1 { etas[i] = 2 }
+    let mut noise = sample_cbds(r, etas, 2 * K + 1)
     let mut y = [K]Poly{}
     for i in 0..K {
-        y[i] = sample_cbd(r, u8.truncate(i), eta1(K))
+        y[i] = noise[i]
         ntt(&y[i])
     }
     for i in 0..K {
         let mut u = zero()
         for j in 0..K { mul_acc_public(&u, ek.a[j][i], y[j]) }
         inverse_ntt(&u)
-        add_to(&u, sample_cbd(r, u8.truncate(K + i), 2))
+        add_to(&u, noise[K + i])
         for c in 0..256 as size { u.c[c] = compress(u.c[c], du(K)) }
         encode(u, du(K), &out)
     }
     let mut v = zero()
     for i in 0..K { mul_acc_public(&v, ek.t[i], y[i]) }
     inverse_ntt(&v)
-    add_to(&v, sample_cbd(r, u8.truncate(2 * K), 2))
+    add_to(&v, noise[2 * K])
     for c in 0..256 as size {
         let bit = (m[c / 8] >> (c % 8) as u8) as u16 & 1
         v.c[c] = compress(field_add(v.c[c], decompress(bit, 1)), dv(K))
