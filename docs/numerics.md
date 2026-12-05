@@ -1,10 +1,10 @@
 # Numerics: a design sketch
 
-Status: being extended. Each step of "How it would be built" that is
+Status: built. Each step of "How it would be built" that is
 done has a *Done* paragraph saying what was built and how it is
 tested; steps 5 to 10 added sparse matrices, their solvers and BDF
 for large stiff systems ([#557](https://github.com/poolpOrg/deox/issues/557)),
-in "Large and sparse systems" below, and steps 11 to 15 add
+in "Large and sparse systems" below, and steps 11 to 15 added
 quadrature, roots, minimization and interpolation
 ([#560](https://github.com/poolpOrg/deox/issues/560)), in
 "Integrals, roots, minima and interpolants". It says which ODE
@@ -1569,6 +1569,12 @@ a shape mismatch is in std/tensor.
 15. **The site:** the physics sections of htdocs/for-you.html and
     htdocs/personas.html name quadrature, roots, minimization and
     splines.
+
+    *Done.* personas.html's game, physics and HPC section has
+    "Integrals, roots and splines", with SciPy's counts and the
+    figures of steps 12 to 14, and an integral of watts over seconds
+    refused as watts (htdocs/snippets/numerics.dx and
+    numerics_refused.dx); for-you.html's physicist links it.
 
 ## Open questions
 

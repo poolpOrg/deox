@@ -1,0 +1,34 @@
+// Snippets for the "Integrals, roots and splines" claim in the "Game,
+// physics and HPC developers" section of personas.html. htdocs/check.py
+// runs `deox check` on this file.
+import "interp"
+import "math"
+import "quad"
+import si "units/si"
+
+// A power in watts, decaying over seconds.
+fn power(t: f64[si.s]) -> f64[si.W] {
+    return 100.0 * si.W * math.exp(-(t / si.s))
+}
+
+// Watts over seconds integrate to joules: QUADPACK's QAGI, as SciPy's
+// quad, with the tolerance in joules.
+fn energy() -> Result[f64[si.J], Error] {
+    let e = quad.quad_in(power, 0.0 * si.s, math.inf() as f64[si.s], quad.options_in[si.J]())?
+    return Ok(e.value)
+}
+
+// A spline through heights over time: its slope is in m/s, its
+// curvature in m/s², the area under it in m·s.
+fn speed(ts: []f64[si.s], hs: []f64[si.m], t: f64[si.s]) -> Result[f64[si.m / si.s], Error] {
+    let s = interp.cubic_in(ts, hs)?
+    return Ok(s.deriv(t))
+}
+
+fn main() {
+    let ts: [3]f64[si.s] = [0.0 * si.s, 1.0 * si.s, 2.0 * si.s]
+    let hs: [3]f64[si.m] = [0.0 * si.m, 15.0 * si.m, 20.0 * si.m]
+    let e = energy() or panic("quad")
+    let v = speed(ts[..], hs[..], 1.0 * si.s) or panic("interp")
+    print(f"{e / si.J} J, {v / (si.m / si.s)} m/s")
+}
