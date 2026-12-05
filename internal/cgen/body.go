@@ -829,10 +829,6 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			// first.
 			r := g.tmp("r")
 			g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, g.genExpr(s.RHS, false))
-			if g.info.SizeOffsets[s] {
-				g.w("%s = %s(%s, %s);", target, sizeOffsetFn(s.Op), target, r)
-				return
-			}
 			g.w("%s = %s;", target, g.arith(opOf(s.Op), cv.typ, target, r))
 			return
 		}
@@ -883,10 +879,6 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		rhs := g.genExpr(s.RHS, false)
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, rhs)
 		g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
-		if g.info.SizeOffsets[s] {
-			g.w("*%s = %s(*%s, %s);", p, sizeOffsetFn(s.Op), p, r)
-			return
-		}
 		g.w("*%s = %s;", p, g.arith(opOf(s.Op), t, "(*"+p+")", r))
 		return
 	}
@@ -3014,15 +3006,6 @@ func userCompares(t types.Type, op token.Kind) bool {
 	return n.Method("compare") != nil
 }
 
-// sizeOffsetFn is the runtime function of size + offset or size -
-// offset, an operator or its compound assignment.
-func sizeOffsetFn(op token.Kind) string {
-	if op == token.SUB || op == token.SUB_ASSIGN {
-		return "dx_sub_size_offset"
-	}
-	return "dx_add_size_offset"
-}
-
 // mixedCompare compares two integers of different types by their
 // values. Both widen to a type that holds each exactly: a 64-bit one
 // when neither is wider (docs/targets.md, step 5), else a 128-bit one.
@@ -3125,10 +3108,6 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	}
 	if g.info.MixedCompares[x] {
 		return g.mixedCompare(x)
-	}
-	if g.info.SizeOffsets[x] {
-		a := g.pin(g.genExpr(x.X, false), x.X, x.Y)
-		return fmt.Sprintf("%s(%s, %s)", sizeOffsetFn(x.Op), a, g.genExpr(x.Y, false))
 	}
 	a := g.pin(g.genExprHint(x.X, t, false), x.X, x.Y)
 	b := g.genExprHint(x.Y, t, false)

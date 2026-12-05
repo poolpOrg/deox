@@ -358,7 +358,7 @@ Each step stands alone, with its own test:
    fit it (a sign test and an unsigned compare), and `i128`/`u128` as
    two words with the runtime's helpers where the C compiler has no
    `__int128` (`DX_NO_INT128`). The hash's product becomes two 64-bit
-   halves. Test: mixedints.dx, offsettrap.dx and the 128-bit programs
+   halves. Test: mixedints.dx, negindex.dx and the 128-bit programs
    of `TestPrograms` built on the host with `-DDX_NO_INT128`, the same
    output and the same traps.
 
@@ -385,7 +385,7 @@ Each step stands alone, with its own test:
    the constant-time comparisons) and the LLVM backend's C side, which
    no 32-bit target uses before step 6.
    Tested by `TestProgramsWithoutInt128`: wide128.dx, mixedints.dx,
-   offsettrap.dx, powers.dx, convert.dx, limits.dx, intops.dx,
+   negindex.dx, powers.dx, convert.dx, limits.dx, intops.dx,
    corners.dx, exactconst.dx, bits.dx, boolint.dx, ordinals.dx,
    backendsagree.dx, clayout.dx, bignum.dx and ciphers.dx, built with
    `DX_NO_INT128` and `__int128` defined to a name nothing declares,

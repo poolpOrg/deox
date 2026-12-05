@@ -55,7 +55,7 @@ fn shuffles(v: Simd[f32, 4], i: Simd[i32, 4], n: Simd[u32, 4], k: size, idx: [4]
     discard Simd[f32, 4].from_bits(i)
     discard Simd[u32, 4].from_bits(b8)              // ERROR "Simd[u32, 4].from_bits takes a Simd of 128 bits, the same bits under other lanes, and Simd[u8, 8] is not one; write Simd[u32, 4].from_bits(v) with v a Simd[u8, 16]"
     discard Simd[u8, 16].from_bits(i.lt(i))         // ERROR "and Mask[i32, 4] is not one; write Simd[u8, 16].from_bits(v) with v a Simd[u32, 4]"
-    discard Simd[u64, 2].from_bits(k)               // ERROR "Simd[u64, 2].from_bits takes a Simd of 128 bits, the same bits under other lanes, and size is not one"
+    discard Simd[u64, 2].from_bits(k)               // ERROR "Simd[u64, 2].from_bits takes a Simd of 128 bits, the same bits under other lanes, and int is not one"
     discard n.sqrt()                                // ERROR "sqrt is for float lanes, and Simd[u32, 4]'s are integers; convert first, x as Simd[f64, 4]"
     discard i.fma(i, i)                             // ERROR "fma is for float lanes, and Simd[i32, 4]'s are integers"
     discard Simd[u8, 16].splat(1).round()           // ERROR "round is for float lanes, and Simd[u8, 16]'s are integers; convert first, x as Simd[f32, 16]"
