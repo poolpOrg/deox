@@ -139,7 +139,6 @@ Unix time, as everywhere else in this package.</p>
 <li><a href="#Day.days_since"><code>pub fn (d: Day) days_since(other: Day) -&gt; int</code></a></li>
 <li><a href="#Day.add_months"><code>pub fn (d: Day) add_months(n: int) -&gt; Day</code></a></li>
 <li><a href="#Day.add_years"><code>pub fn (d: Day) add_years(n: int) -&gt; Day</code></a></li>
-<li><a href="#Day.compare"><code>pub fn (d: Day) compare(other: Day) -&gt; int</code></a></li>
 <li><a href="#Day.format"><code>pub fn (d: Day) format() -&gt; string</code></a></li>
 <li><a href="#Day.at"><code>pub fn (d: Day) at(hour: int, minute: int, second: int, offset: int) -&gt; Date</code></a></li>
 </ul>
@@ -556,12 +555,6 @@ negative, or the last day of that month when it is shorter:
 <pre>pub fn (d: <a href="#Day">Day</a>) add_years(n: int) -&gt; <a href="#Day">Day</a></pre>
 <p>The same day n years later, earlier when n is negative; the 29th
 of February becomes the 28th in a common year.</p>
-</div>
-<h4 id="Day.compare"><a href="#Day.compare">fn (Day) compare</a></h4>
-<div class="method">
-<pre>pub fn (d: <a href="#Day">Day</a>) compare(other: <a href="#Day">Day</a>) -&gt; int</pre>
-<p>Negative, zero or positive as d is before, the same as or after
-other: what &lt;, &lt;=, &gt; and &gt;= compare.</p>
 </div>
 <h4 id="Day.format"><a href="#Day.format">fn (Day) format</a></h4>
 <div class="method">

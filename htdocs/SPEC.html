@@ -5653,7 +5653,11 @@ literal outside its package needs every field visible.</p>
 </tbody>
 </table>
 <p>A method with one of these names and another signature is not an
-operator method, and using the operator says which signature it needs.</p>
+operator method, and using the operator says which signature it needs.
+A type needs none of <code>equals</code>, <code>compare</code>, <code>hash</code> or <code>format</code> for its
+operator when its fields have them: it derives them (§3), and declares
+one only to mean something else, as a number type whose
+representation is not its value does.</p>
 <p>Implementation status: in, except that the checker only tests that
 <code>equals</code> and <code>compare</code> exist; another signature reaches the C compiler.</p>
 <h3 id="1110-arithmetic"><a href="#1110-arithmetic">11.10 Arithmetic</a></h3>

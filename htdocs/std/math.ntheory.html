@@ -94,7 +94,6 @@ segmented sieve of Eratosthenes.</p>
 <li><a href="#Mod.value"><code>pub fn (a: Mod[M]) value() -&gt; u64</code></a></li>
 <li><a href="#Mod.modulus"><code>pub fn (a: Mod[M]) modulus() -&gt; u64</code></a></li>
 <li><a href="#Mod.format"><code>pub fn (a: Mod[M]) format() -&gt; string</code></a></li>
-<li><a href="#Mod.hash"><code>pub fn (a: Mod[M]) hash() -&gt; u64</code></a></li>
 <li><a href="#Mod.add"><code>pub fn (a: Mod[M]) add(b: Mod[M]) -&gt; Mod[M]</code></a></li>
 <li><a href="#Mod.sub"><code>pub fn (a: Mod[M]) sub(b: Mod[M]) -&gt; Mod[M]</code></a></li>
 <li><a href="#Mod.neg"><code>pub fn (a: Mod[M]) neg() -&gt; Mod[M]</code></a></li>
@@ -248,11 +247,6 @@ and -1 is 6. The compiler calls this when the program is built
 <div class="method">
 <pre>pub fn (a: <a href="#Mod">Mod</a>[M]) format() -&gt; string</pre>
 <p>The residue in decimal, &#34;3&#34;.</p>
-</div>
-<h4 id="Mod.hash"><a href="#Mod.hash">fn (Mod) hash</a></h4>
-<div class="method">
-<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) hash() -&gt; u64</pre>
-<p>A hash of the residue, so a Mod is a Map key.</p>
 </div>
 <h4 id="Mod.add"><a href="#Mod.add">fn (Mod) add</a></h4>
 <div class="method">

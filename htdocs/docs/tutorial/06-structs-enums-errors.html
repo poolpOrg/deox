@@ -234,6 +234,12 @@ the method of that name in the one shape the operator needs: both sides
 of the type, borrowed, and a new value of it returned. <code>-tip</code> is
 <code>neg</code>, and <code>total += price</code> is <code>total = total + price</code>. Arithmetic
 that can fail, a method that returns a <code>Result</code>, stays a method call.</p>
+<p>Equality, ordering, hashing and formatting need no method: a struct or
+an enum whose fields have them has them too. Without its <code>format()</code>,
+<code>f"{total}"</code> would print <code>Money{cents: 400}</code>, and <code>Order</code> values
+compare with <code>==</code> and <code>&lt;</code>, variant by variant and then field by field.
+<code>Money</code> declares <code>format()</code> because a price reads better as <code>4.00</code>;
+a declared method replaces the derived one.</p>
 <p>Every numeric type has its limits as constants: <code>i8.min</code>, <code>u32.max</code>,
 <code>f64.epsilon</code>.</p>
 <h2 id="there-is-no-null"><a href="#there-is-no-null">There is no null</a></h2>
