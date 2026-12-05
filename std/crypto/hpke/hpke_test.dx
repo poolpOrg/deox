@@ -19,17 +19,23 @@ fn num(s: string) -> size {
 fn kem_of(s: string) -> Kem {
     return match s {
         "P256"           => Kem.P256
+        "X25519"         => Kem.X25519
+        "MlKem512"       => Kem.MlKem512
+        "MlKem768"       => Kem.MlKem768
+        "MlKem1024"      => Kem.MlKem1024
         "MlKem768X25519" => Kem.MlKem768X25519
-        _                => Kem.X25519
+        _                => panic(f"a KEM the tests do not know: {s}")
     }
 }
 
 fn kdf_of(s: string) -> Kdf {
     return match s {
         "Sha256"   => Kdf.Sha256
+        "Sha384"   => Kdf.Sha384
+        "Sha512"   => Kdf.Sha512
         "Shake128" => Kdf.Shake128
         "Shake256" => Kdf.Shake256
-        _          => Kdf.Sha512
+        _          => panic(f"a KDF the tests do not know: {s}")
     }
 }
 
@@ -38,7 +44,8 @@ fn aead_of(s: string) -> Aead {
         "Aes128Gcm"        => Aead.Aes128Gcm
         "Aes256Gcm"        => Aead.Aes256Gcm
         "ChaCha20Poly1305" => Aead.ChaCha20Poly1305
-        _                  => Aead.ExportOnly
+        "ExportOnly"       => Aead.ExportOnly
+        _                  => panic(f"an AEAD the tests do not know: {s}")
     }
 }
 
@@ -412,6 +419,29 @@ fn pq_has(n: size) -> bool {
     match seal(suite, pk[0..1215], "", "", "m") {
         Err(KeyLength(_, want, got)) => assert(want == 1216 && got == 1215, "the public key's length")
         _ => panic("a short public key")
+    }
+    return Ok
+}
+
+@test fn the_mlkem_kems_seal_and_open() -> Result[(), Error] {
+    for kem in [Kem.MlKem512, Kem.MlKem768, Kem.MlKem1024] {
+        for kdf in [Kdf.Sha256, Kdf.Sha384, Kdf.Shake256] {
+            let suite = Suite{ kem: kem, kdf: kdf, aead: Aead.Aes256Gcm }
+            let (sk, pk) = generate(kem)?
+            assert(sk.len() == 64 && pk.len() == kem.public_size(), f"{kem.name()}: the key sizes")
+            assert(public_of(kem, sk)? == pk, f"{kem.name()}: the public key of the seed")
+            let (enc, sealed) = seal(suite, pk, "info", "aad", "a message")?
+            assert(enc.len() == kem.enc_size(), f"{kem.name()}: enc's size")
+            assert(open(suite, enc, sk, "info", "aad", sealed)? == "a message", f"{kem.name()}: opened")
+            match sender(suite, pk, "", Options{ psk: "", psk_id: "", sender_private: sk.copy(), sender_public: "" }) {
+                Err(NoAuth(_)) => { }
+                _              => panic(f"{kem.name()}: a sender's key")
+            }
+            match open(suite, enc[0..enc.len() - 1], sk, "info", "aad", sealed) {
+                Err(KeyLength(_, want, got)) => assert(want == kem.enc_size() && got == want - 1, "enc's length")
+                _ => panic(f"{kem.name()}: a short enc")
+            }
+        }
     }
     return Ok
 }

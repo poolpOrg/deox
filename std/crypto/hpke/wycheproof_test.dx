@@ -1,0 +1,89 @@
+// Project Wycheproof's HPKE files, every case: the tables are
+// wycheproof_* of vectors_test.dx. A valid case opens, or seals to the
+// file's enc and message; an invalid one is refused; and an acceptable
+// one, which the files leave to the implementation, is decided here,
+// by its flags: the package takes it, as RFC 9180 read to the letter
+// does.
+//
+//   LongInfo                    info of 1024 bytes: the package sets no
+//                               limit on info below the KDF's own.
+//   NonCanonicalEncLargeOrder   an X25519 enc with bit 255 set: RFC 7748
+//   NonCanonicalPkRmLargeOrder  masks the bit, and the key schedule hashes
+//                               the bytes as they were given.
+//   Twist                       an X25519 enc on the twist: RFC 7748 takes
+//                               any 32 bytes, and the result is not zero.
+import "strings"
+
+// The suite of a line whose KEM, KDF and AEAD are its fields 3 to 5.
+fn wy_suite(f: List[string]) -> Suite {
+    return Suite{ kem: kem_of(f[3]), kdf: kdf_of(f[4]), aead: aead_of(f[5]) }
+}
+
+fn wy_name(f: List[string]) -> string {
+    return f"Wycheproof hpke_{f[0]}, case {f[1]} ({f[2]}, {f[f.len() - 1]})"
+}
+
+@test fn wycheproof_decrypt_cases() -> Result[(), Error] {
+    for line in wycheproof_decrypt {
+        let f = strings.split(line, " ")
+        let suite = wy_suite(f)
+        if !has(suite.kem) { continue }
+        let what = wy_name(f)
+        let sk = raw(f[6])
+        assert(hashed(public_of(suite.kem, sk)?) == f[7], f"{what}: the recipient's public key")
+        match open(suite, raw(f[10]), sk, raw(f[8]), raw(f[9]), raw(f[11])) {
+            Ok(pt) => assert(f[2] != "invalid" && pt == raw(f[12]), f"{what}: opened")
+            Err(e) => assert(f[2] == "invalid", f"{what}: refused: {e.message()}")
+        }
+    }
+    return Ok
+}
+
+@test fn wycheproof_encap_cases() -> Result[(), Error] {
+    for line in wycheproof_encap {
+        let f = strings.split(line, " ")
+        let suite = wy_suite(f)
+        if !has(suite.kem) { continue }
+        let what = wy_name(f)
+        match sender_with(suite, raw(f[6]), raw(f[8]), base(), raw(f[7])) {
+            Ok((enc, c)) => {
+                assert(f[2] != "invalid", f"{what}: the key is taken")
+                let mut ctx = c
+                assert(enc == raw(f[11]) && ctx.seal(raw(f[9]), raw(f[10]))? == raw(f[12]), f"{what}: sealed")
+            }
+            Err(e)       => assert(f[2] == "invalid", f"{what}: refused: {e.message()}")
+        }
+    }
+    return Ok
+}
+
+@test fn wycheproof_sequence_cases() -> Result[(), Error] {
+    let mut at = wycheproof_sequence.len()
+    let mut ctx: Option[Context] = None
+    for line in wycheproof_sequence_open {
+        let o = strings.split(line, " ")
+        let n = num(o[0])
+        let f = strings.split(wycheproof_sequence[n], " ")
+        let suite = wy_suite(f)
+        if !has(suite.kem) { continue }
+        let what = wy_name(f)
+        if n != at {
+            let sk = raw(f[6])
+            assert(hashed(public_of(suite.kem, sk)?) == f[7], f"{what}: the recipient's public key")
+            ctx = Some(recipient(suite, raw(f[9]), sk, raw(f[8]), base())?)
+            at = n
+        }
+        let mut c = ctx or panic("a context")
+        let seq = num(o[1]) as u64
+        assert(c.sequence() == seq, f"{what}: at sequence {seq}")
+        match c.open(raw(o[3]), raw(o[4])) {
+            Ok(pt) => assert(o[2] == "valid" && pt == raw(o[5]), f"{what}: message at {seq} opened")
+            Err(e) => {
+                assert(o[2] == "invalid", f"{what}: message at {seq} refused: {e.message()}")
+                assert(c.sequence() == seq, f"{what}: a refused message leaves the sequence number")
+            }
+        }
+        ctx = Some(c)
+    }
+    return Ok
+}
