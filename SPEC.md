@@ -589,8 +589,10 @@ subject of an `if let` or a `while let` live for the whole `if`, its
 - **Equality, hashing, ordering and formatting are derived.** A struct,
   an enum or a tuple whose fields all compare has `==`; one whose fields
   all hash is `hashable`; one whose fields are all ordered is ordered,
-  field by field in declaration order (an enum by variant first, then
-  payload); and one whose fields all format formats as
+  field by field in declaration order (an enum by variant first, in
+  declaration order, then payload; an `Option` with `None` first, as in
+  Rust), where a float field orders nothing, since a derived
+  comparison has no answer for NaN; and one whose fields all format formats as
   `Point{x: 1, y: 2}`. A type that declares `equals`, `hash`, `compare`
   or `format` uses its own; a resource and a `shared T` derive
   formatting but neither equality nor ordering, which identity would

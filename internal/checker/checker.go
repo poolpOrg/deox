@@ -2505,7 +2505,10 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		case "hashable":
 			sat = types.IsHashable(t)
 		case "ordered":
-			sat = types.IsOrdered(t)
+			if why := types.WhyNotOrdered(t); why != "" {
+				return "it is not ordered" + orderReason(t, why), false
+			}
+			sat = true
 		case "numeric":
 			// A secret has no operator a bound could promise; a number
 			// with a unit has them, but not as generic code reads them.
