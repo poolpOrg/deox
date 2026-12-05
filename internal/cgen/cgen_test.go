@@ -1511,6 +1511,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "0\n1225 50\n7\ngone\n51\n",
 		},
 		{
+			// #608 step 9a: lists and maps share their buffers by count.
+			file:    "cowlists.dx",
+			wantOut: "push a: 1 2 3\npush b: 1 2 3 4\nstore a: 1 2 3\nstore c: 10 7 3\npop a: 1 2 3\nsort a: 1 2 3\nsort e: 3 2 1\nslice a: 1 2 3\nslice f: 99 2 3\nmisc a: 1 2 3\nextend h: 1 2 3 1 2 3\nextend a: 1 2 3\ntable: 1 2 3\nt: 7 2 3\ntable2: 1 2 3\nx 2 changed 3\n2 1 6 2\na: x=1 y=2\nb: x=10 y=7 z=3\na2: x=1 y=2\na3: x=1 y=2\nd: w=7 x=42 y=2\na4: x=1 y=2\nbig 102\nsets 1 2\nnested 2 1\ncycles 10 11 21\ncycles 0\n",
+		},
+		{
 			file:     "panics.dx",
 			wantOut:  "in block\ndrop scoped\ndefer inner\ndrop inner\ndefer main\ndrop main\n",
 			wantExit: -1, // any failure: the process aborts
@@ -1852,6 +1857,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.dx", must: true},
 		{file: "../checker/testdata/ok/noinline.dx", must: true},
 		{file: "../checker/testdata/ok/guards.dx", must: true},
+		{file: "../checker/testdata/ok/cowlists.dx", must: true},
 		{file: "../../docs/tutorial/code/10_handles.dx", must: true},
 		{file: "../checker/testdata/ok/tartrunc.dx", must: true},
 		{file: "../checker/testdata/ok/intoinner.dx", must: true},

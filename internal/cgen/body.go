@@ -1756,7 +1756,15 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			}
 		}
 		idx := g.indexValue(x.Index[0])
-		return g.elementAt(g.typeOf(x.X), base, idx, g.indexProven(x))
+		at := g.elementAt(g.typeOf(x.X), base, idx, g.indexProven(x))
+		if g.fn.reading == 0 && (g.isPlace(x.X) || g.throughHandle(x.X)) && g.changeable(x.X) {
+			// An element to change, or to lend to a change: the list's
+			// buffer is made its own first (listMut).
+			if m := g.listMut(g.typeOf(x.X), base); m != "" {
+				return fmt.Sprintf("(*({ %s &%s; }))", m, at)
+			}
+		}
+		return at
 	case *ast.UnaryExpr:
 		if x.Op == token.MUL {
 			return "(*" + g.genExpr(x.X, false) + ")"
@@ -2325,6 +2333,9 @@ func (g *Gen) genSortInline(ci *checker.CallInfo, lit *ast.FuncLit) {
 	fmt.Fprintf(&g.protos, "static void %s(%s *a, dx_size n, void *ctx);\n", name, ct)
 	less := g.tmp("less")
 	g.w("%s %s = %s;", fnT, less, fv)
+	if m := g.listMut(recvT, place); m != "" {
+		g.w("%s", m)
+	}
 	g.w("%s(%s.items, %s.len, &%s);", name, place, place, less)
 	if d := g.dropStmt(fnType, less); d != "" {
 		g.w("%s", d)
@@ -3327,6 +3338,9 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		bt = g.tmp("b")
 		g.w("%s *%s = &%s;", g.cType(xt), bt, g.genPlace(x.X))
 		bt = "(*" + bt + ")"
+		if m := g.listMut(xt, bt); m != "" {
+			g.w("%s", m) // written through: a buffer of its own
+		}
 		g.fn.mutSlice++
 	} else if g.isPlace(x.X) {
 		// Index the storage itself: no copy of the aggregate, and an

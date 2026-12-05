@@ -2849,6 +2849,9 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 	xt := l.typeOf(x.X)
 	base := l.exprBase(x.X)
 	if n, ok := xt.(*types.Named); ok && isMapType(xt) {
+		if l.fn.placing > 0 && l.fn.reading == 0 && l.storagePath(x.X) && l.g.changeable(x.X) {
+			l.listMut(xt, base) // a value to change, in a table of its own
+		}
 		// One probe in the C helper; the key goes by address.
 		kt := l.g.subst(n.Args[0])
 		k := l.lendTo(l.expr(x.Index[0], kt), kt)
@@ -2894,6 +2897,11 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			items, lenV, elem = base, strconv.FormatInt(n, 10), lane
 		}
 		if n, ok := xt.(*types.Named); ok && n.Obj.Name() == "List" {
+			if l.fn.placing > 0 && l.fn.reading == 0 && l.storagePath(x.X) && l.g.changeable(x.X) {
+				// An element to change: the buffer is made the
+				// list's own first.
+				l.listMut(xt, base)
+			}
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 			lenV = l.tmp()
@@ -4656,6 +4664,7 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		}
 	}
 	el := l.layoutOf(et)
+	l.listMut(recvT, self)
 	lenP, capP := l.gep(self, l.lenOff()), l.gep(self, l.lenOff()+8)
 	hdr := l.tbaa("header")
 	n1 := l.tmp()
@@ -4716,6 +4725,7 @@ func (l *llGen) listPop(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	et := l.g.subst(n.Args[0])
 	rt := l.g.subst(l.typeOf(x))
 	self := l.place(stripAnd(ci.Recv))
+	l.listMut(l.typeOf(ci.Recv), self)
 	lenP := l.gep(self, l.lenOff())
 	n1 := l.tmp()
 	l.emit("%s = load i64, ptr %s", n1, lenP)

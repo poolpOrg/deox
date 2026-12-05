@@ -436,10 +436,30 @@ dx_sb dx_sb_copy(const dx_sb *sb) {
 /* ------------------------------------------------------------------ */
 /* Lists                                                               */
 
+void *dx_list_alloc(dx_size n, dx_size elem_size, bool zero) {
+	if (n > (SIZE_MAX - DX_LIST_HDR) / elem_size) dx_panic_cstr("a list of more elements than memory can hold");
+	char *b = zero ? calloc(1, DX_LIST_HDR + n * elem_size) : malloc(DX_LIST_HDR + n * elem_size);
+	if (b == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init((dx_hdr *)b);
+	return b + DX_LIST_HDR;
+}
+
+void dx_list_free(void *items) {
+	if (items != NULL) free(dx_list_hdr(items));
+}
+
+/* Growth is a change: the list's buffer is its own (dx_list_unique)
+ * when it is called, and its header moves with it. */
 void dx_list_grow(dx_list_raw *l, dx_size elem_size) {
 	dx_size cap = l->cap ? l->cap * 2 : 8;
-	l->items = realloc(l->items, cap * elem_size);
-	if (l->items == NULL) dx_panic_cstr("out of memory");
+	if (cap > (SIZE_MAX - DX_LIST_HDR) / elem_size) dx_panic_cstr("a list of more elements than memory can hold");
+	if (l->items == NULL) {
+		l->items = dx_list_alloc(cap, elem_size, false);
+	} else {
+		char *b = realloc(dx_list_hdr(l->items), DX_LIST_HDR + cap * elem_size);
+		if (b == NULL) dx_panic_cstr("out of memory");
+		l->items = b + DX_LIST_HDR;
+	}
 	l->cap = cap;
 }
 
@@ -449,12 +469,12 @@ void dx_list_grow(dx_list_raw *l, dx_size elem_size) {
  * whole capacity, before it is freed. */
 void dx_list_grow_wipe(dx_list_raw *l, dx_size elem_size) {
 	dx_size cap = l->cap ? l->cap * 2 : 8;
-	void *items = malloc(cap * elem_size);
-	if (items == NULL) dx_panic_cstr("out of memory");
-	if (l->len) __builtin_memcpy(items, l->items, l->len * elem_size);
+	void *items = dx_list_alloc(cap, elem_size, false);
 	if (l->items != NULL) {
+		dx_list_hdr(items)->flags = dx_list_hdr(l->items)->flags;
+		if (l->len) __builtin_memcpy(items, l->items, l->len * elem_size);
 		dx_rt_wipe(l->items, l->cap * elem_size);
-		free(l->items);
+		dx_list_free(l->items);
 	}
 	l->items = items;
 	l->cap = cap;

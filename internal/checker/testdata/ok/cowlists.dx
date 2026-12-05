@@ -1,0 +1,140 @@
+// A list's and a map's buffer is shared by its copies, counted, and
+// copied by the first change made through one of them (#608 step 9a):
+// each change below leaves the other copy as it was.
+import "runtime"
+
+let TABLE = [int][1, 2, 3]
+
+struct Box { xs: List[string] }
+
+struct Node {
+    value: int
+    next: Option[ref mut Node]
+}
+
+fn fill(s: mut []int) { s[0] = 99 }
+
+fn show(name: string, xs: List[int]) {
+    let mut out = f"{name}:"
+    for x in xs { out = f"{out} {x}" }
+    print(out)
+}
+
+fn showm(name: string, m: Map[string, int]) {
+    let mut ks = m.keys()
+    ks.sort(fn(a, b) { return a < b })
+    let mut out = f"{name}:"
+    for k in ks { out = f"{out} {k}={m[k]}" }
+    print(out)
+}
+
+fn lists() {
+    let a = [int][1, 2, 3]
+    let mut b = a.copy()
+    b.push(4)
+    show("push a", a)
+    show("push b", b)
+    let mut c = a.copy()
+    c[0] = 10
+    c[1] += 5
+    show("store a", a)
+    show("store c", c)
+    let mut d = a.copy()
+    let _ = d.pop()
+    show("pop a", a)
+    let mut e = a.copy()
+    e.sort(fn(x, y) { return x > y })
+    show("sort a", a)
+    show("sort e", e)
+    let mut f = a.copy()
+    fill(&f[0..2])
+    show("slice a", a)
+    show("slice f", f)
+    let mut g = a.copy()
+    g.swap(0, 2)
+    let _ = g.remove(0)
+    g.clear()
+    show("misc a", a)
+    let mut h = a.copy()
+    h.extend(a.copy())
+    show("extend h", h)
+    show("extend a", a)
+    let mut t = TABLE.copy()
+    t[0] = 7
+    show("table", TABLE)
+    show("t", t)
+    let mut u = TABLE.copy()
+    u.push(9)
+    show("table2", TABLE)
+    let bx = Box{ xs: [string]["x", "y"] }
+    let mut by = Box{ xs: bx.xs.copy() }
+    by.xs[0] = "changed"
+    by.xs.push("z")
+    print(f"{bx.xs[0]} {bx.xs.len()} {by.xs[0]} {by.xs.len()}")
+    let mut grid = [List[int]][[int][1], [int][2]]
+    let grid2 = grid.copy()
+    grid[0].push(5)
+    grid[1][0] = 6
+    print(f"{grid[0].len()} {grid2[0].len()} {grid[1][0]} {grid2[1][0]}")
+}
+
+fn maps() {
+    let mut a = Map[string, int]()
+    a.insert("x", 1)
+    a.insert("y", 2)
+    let mut b = a.copy()
+    b.insert("z", 3)
+    b["x"] = 10
+    b["y"] += 5
+    showm("a", a)
+    showm("b", b)
+    let mut c = a.copy()
+    let _ = c.remove("x")
+    c.clear()
+    showm("a2", a)
+    let mut d = a.copy()
+    let _ = d.update("x", fn(v) { v = 42 })
+    d.upsert("w", 0, fn(v) { v += 7 })
+    showm("a3", a)
+    showm("d", d)
+    let mut big = a.copy()
+    for i in 0..100 { big.insert(f"k{i}", i) }
+    showm("a4", a)
+    print(f"big {big.len()}")
+    let mut s = Set[int]()
+    let _ = s.insert(1)
+    let mut t = s.copy()
+    let _ = t.insert(2)
+    print(f"sets {s.len()} {t.len()}")
+    let mut nested = Map[string, List[int]]()
+    nested.insert("a", [int][1])
+    let n2 = nested.copy()
+    nested["a"].push(2)
+    print(f"nested {nested["a"].len()} {n2["a"].len()}")
+}
+
+// A list of handles the collector traces is copied whole, never
+// shared: the collector counts each list's hold on its elements.
+fn cycles() {
+    let mut nodes = List[ref mut Node]()
+    for i in 0..10 {
+        let a = ref mut Node{ value: i, next: None }
+        let b = ref mut Node{ value: i, next: Some(a.copy()) }
+        a.next = Some(b.copy())
+        nodes.push(a)
+    }
+    let mut more = nodes.copy()
+    more.push(ref mut Node{ value: 99, next: None })
+    runtime.collect_cycles()
+    print(f"cycles {nodes.len()} {more.len()} {runtime.live_boxes()}")
+    more.clear()
+    nodes.clear()
+    runtime.collect_cycles()
+    print(f"cycles {runtime.live_boxes()}")
+}
+
+fn main() {
+    lists()
+    maps()
+    cycles()
+}

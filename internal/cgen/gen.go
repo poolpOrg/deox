@@ -26,6 +26,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// fxPre is a statement the next effects entry (entryC) runs before
+	// its frame is entered: a builtin's copy of a shared buffer.
+	fxPre string
 	// staticN numbers the objects frozen values are laid out in:
 	// the items of a list, a box.
 	staticN int
@@ -1696,16 +1699,21 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
+				// The buffer is counted: the last handle drops the
+				// elements and frees it (dx_list_dec).
+				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.items)) {\n", path)
 				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) { %s }\n", path, g.dropStmt(x.Args[0], path+".items[i]"))
 				if types.HoldsSecret(x.Args[0]) {
 					// Its whole capacity: what pop and truncate left
 					// past the length held secrets too.
 					fmt.Fprintf(sb, "\tdx_rt_wipe(%s.items, %s.cap * sizeof(%s));\n", path, path, g.cType(x.Args[0]))
 				}
-				fmt.Fprintf(sb, "\tfree(%s.items);\n", path)
+				fmt.Fprintf(sb, "\tdx_list_free(%s.items);\n\t}\n", path)
 			case "Map":
-				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s %s } }\n\tfree(%s.ents); free(%s.used);\n",
-					path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path, path)
+				// Counted as a list's buffer is: the entries, with the
+				// header in front of them (dx_list_alloc).
+				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) {\n\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s %s } }\n\tdx_list_free(%s.ents); free(%s.used);\n\t}\n",
+					path, path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path, path)
 			case "strbuf":
 				fmt.Fprintf(sb, "\tdx_sb_drop(&%s.sb);\n", path)
 			case "Mutex":
@@ -1855,14 +1863,23 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
-				et := g.cType(x.Args[0])
-				fmt.Fprintf(sb, "\t%s.items = malloc(sizeof(%s) * (%s.len ? %s.len : 1));\n\t%s.cap = %s.len;\n", dst, et, src, src, dst, src)
-				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) { %s.items[i] = %s(&%s.items[i]); }\n", src, dst, g.copyFn(x.Args[0]), src)
+				if !types.CanCycle(x.Args[0]) {
+					// The buffer is shared, and copied by the first
+					// change made through either (listUniqueFn).
+					fmt.Fprintf(sb, "\tdx_list_inc(%s.items);\n", src)
+					break
+				}
+				// Elements the collector traces are each counted once
+				// per list that holds them, which is what it subtracts
+				// when it walks a list: a list of them is never shared.
+				fmt.Fprintf(sb, "\t%s(&%s);\n", g.listCloneFn(x), dst)
 			case "Map":
-				et := g.cType(x) + "_ent"
-				fmt.Fprintf(sb, "\t%s.ents = malloc((%s.cap ? %s.cap : 1) * sizeof(%s));\n\t%s.used = calloc(%s.cap ? %s.cap : 1, 1);\n\tif (%s.cap) memcpy(%s.used, %s.used, %s.cap);\n", dst, src, src, et, dst, src, src, src, dst, src, src)
-				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s.ents[i].key = %s(&%s.ents[i].key); %s.ents[i].val = %s(&%s.ents[i].val); } }\n",
-					src, src, dst, g.copyFn(x.Args[0]), src, dst, g.copyFn(x.Args[1]), src)
+				if !types.CanCycle(x.Args[0]) && !types.CanCycle(x.Args[1]) {
+					// Shared, as a list's buffer is (listCopy).
+					fmt.Fprintf(sb, "\tdx_list_inc(%s.ents);\n", src)
+					break
+				}
+				fmt.Fprintf(sb, "\t%s(&%s);\n", g.mapCloneFn(x), dst)
 			case "strbuf":
 				fmt.Fprintf(sb, "\t%s.sb = dx_sb_copy(&%s.sb);\n", dst, src)
 			case "Mutex", "AtomicInt", "WaitGroup":
@@ -1876,6 +1893,131 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 			}
 		}
 	}
+}
+
+// listCloneFn returns the name of a function giving the list *l a
+// buffer of its own: a copy of its elements in a new buffer, counted
+// once, with the old buffer's count dropped. It is what a change made
+// through a list whose buffer is shared does first (listMut), and what
+// a copy of a list the collector traces does at once.
+func (g *Gen) listCloneFn(t *types.Named) string {
+	key := "listclone:" + g.typeKey(t)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxh_lclone_" + g.mangle(t))
+	g.helpers[key] = name
+	ct := g.cType(t)
+	elem := t.Args[0]
+	et := g.cType(elem)
+	fmt.Fprintf(&g.protos, "static void %s(%s *l);\n", name, ct)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static __attribute__((noinline)) void %s(%s *l) {\n", name, ct)
+	fmt.Fprintf(&sb, "\t%s old = *l;\n\tl->items = NULL; l->cap = old.len;\n", ct)
+	fmt.Fprintf(&sb, "\tif (old.len == 0) { l->cap = 0; } else {\n\tl->items = dx_list_alloc(old.len, sizeof(%s), false);\n", et)
+	if isTrivial(elem) {
+		fmt.Fprintf(&sb, "\tmemcpy(l->items, old.items, old.len * sizeof(%s));\n", et)
+	} else {
+		fmt.Fprintf(&sb, "\tfor (dx_size i = 0; i < old.len; i++) l->items[i] = %s(&old.items[i]);\n", g.copyFn(elem))
+	}
+	sb.WriteString("\t}\n")
+	if !types.CanCycle(elem) {
+		// The old buffer was shared, so this drops a count; it frees
+		// the buffer only when another task dropped the last other
+		// handle meanwhile.
+		sb.WriteString("\t" + g.dropStmt(t, "old") + "\n")
+	}
+	sb.WriteString("}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+// mapCloneFn is listCloneFn for a Map: a copy of the table, its
+// entries copied, in a buffer of its own.
+func (g *Gen) mapCloneFn(t *types.Named) string {
+	key := "mapclone:" + g.typeKey(t)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxh_mclone_" + g.mangle(t))
+	g.helpers[key] = name
+	ct := g.cType(t)
+	ent := ct + "_ent"
+	fmt.Fprintf(&g.protos, "static void %s(%s *m);\n", name, ct)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static __attribute__((noinline)) void %s(%s *m) {\n", name, ct)
+	fmt.Fprintf(&sb, "\t%s old = *m;\n\tif (old.cap == 0) return;\n", ct)
+	fmt.Fprintf(&sb, "\tm->ents = dx_list_alloc(old.cap, sizeof(%s), false);\n\tm->used = malloc(old.cap);\n\tif (m->used == NULL) dx_panic_cstr(\"out of memory\");\n\tmemcpy(m->used, old.used, old.cap);\n", ent)
+	fmt.Fprintf(&sb, "\tfor (dx_size i = 0; i < old.cap; i++) { if (old.used[i]) { m->ents[i].key = %s(&old.ents[i].key); m->ents[i].val = %s(&old.ents[i].val); } }\n",
+		g.copyFn(t.Args[0]), g.copyFn(t.Args[1]))
+	if !types.CanCycle(t.Args[0]) && !types.CanCycle(t.Args[1]) {
+		sb.WriteString("\t" + g.dropStmt(t, "old") + "\n")
+	}
+	sb.WriteString("}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+// changeable reports whether the place e may be changed: rooted at a
+// variable declared mut, a mut parameter or binding, or reached through
+// a handle or a pointer. An element of a list or a map is made unique
+// (listMut) only in such a place, so that a read that went the way of a
+// write never copies, or drops a count of, a buffer it only borrows.
+func (g *Gen) changeable(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			sel := g.info.Selections[x]
+			if sel == nil {
+				return false
+			}
+			if sel.Kind == checker.SelPkgMember {
+				v, ok := sel.Obj.(*types.Var)
+				return ok && v.Mutable
+			}
+			if sel.Raw || sel.Derefs > 0 {
+				return true
+			}
+			e = x.X
+		case *ast.IndexExpr:
+			if g.info.IndexMuts[x] != nil {
+				return true
+			}
+			e = x.X
+		case *ast.UnaryExpr:
+			return x.Op == token.MUL
+		case *ast.Ident:
+			v, ok := g.info.Uses[x].(*types.Var)
+			return ok && (v.Mutable || v.MutBind || (v.IsParam && v.Mode == ast.Mut))
+		default:
+			return false
+		}
+	}
+}
+
+// listMut returns the statement that makes the list or map at the C
+// lvalue place its buffer's only holder before a change: nothing when
+// it is, a copy of the buffer when another handle shares it.
+func (g *Gen) listMut(t types.Type, place string) string {
+	n, ok := types.Underlying(t).(*types.Opaque)
+	if !ok || (n.Name != "List" && n.Name != "Map") {
+		return ""
+	}
+	lt, ok := t.(*types.Named)
+	if !ok {
+		return ""
+	}
+	for _, a := range lt.Args {
+		if types.CanCycle(a) {
+			return "" // never shared (copyBody)
+		}
+	}
+	if n.Name == "Map" {
+		return fmt.Sprintf("if (__builtin_expect(!dx_list_unique((%s).ents), 0)) %s(&(%s));", place, g.mapCloneFn(lt), place)
+	}
+	return fmt.Sprintf("if (__builtin_expect(!dx_list_unique((%s).items), 0)) %s(&(%s));", place, g.listCloneFn(lt), place)
 }
 
 // shareFn returns the name of a function marking every counted object
@@ -1961,10 +2103,12 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
+				fmt.Fprintf(sb, "\tdx_list_share(%s.items);\n", path)
 				if fn := g.shareFn(x.Args[0]); fn != "" {
 					fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) %s(&%s.items[i]);\n", path, fn, path)
 				}
 			case "Map":
+				fmt.Fprintf(sb, "\tdx_list_share(%s.ents);\n", path)
 				kf, vf := g.shareFn(x.Args[0]), g.shareFn(x.Args[1])
 				if kf != "" || vf != "" {
 					fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) {", path, path)
