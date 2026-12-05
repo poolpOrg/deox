@@ -228,22 +228,55 @@ them stays as it is. Only what is a pointer's width changes.
 
    By hand: the `-g` build's object for amd64, arm and riscv32 leaves
    undefined only the hooks and the compiler's helpers.
-4. **More microcontrollers, the RISC-V ESP32s first.**
-   - **The ESP32s:**
-     - The ESP32-C6 and H2 are `rv32imac`, as `none/riscv32` is. They
-       need a target each, a linker script for the memory map, and the
-       ESP-IDF second-stage bootloader's image format.
-     - The C3 is `rv32imc`, without the A extension: its atomics are
-       interrupts off on its single core.
-   - **The Cortex-Ms:** the Cortex-M0+ (`thumbv6m`) and the M33
-     (`thumbv8m.main`).
-   - **The test:** a blink under qemu's riscv32 `virt` machine, and the
-     C3's atomics under `qemu-riscv32 -cpu rv32,a=false`. Upstream qemu
-     has no ESP32 machine. Espressif's fork does, and using it would be
-     a download to decide on.
-   - **Left out:** the Xtensa ESP32s (the original, the S2 and the S3)
-     wait for LLVM's Xtensa backend, under an issue of their own if
-     wanted.
+4. **More microcontrollers, the RISC-V ESP32s first.** In five parts,
+   one pull request each:
+   1. **Atomics without the instructions.** The runtime defines
+      `__atomic_*_N` on rv32, in a critical section of the host's.
+   2. **The chips as targets.** `none-esp32c3/riscv32`,
+      `none-esp32c6/riscv32` and `none-esp32h2/riscv32`: a chip is a
+      qualifier of `none`, as `musl` is of `linux`, which SPEC's list of
+      targets and docs/targets.md will say. The C6 and H2 are
+      `rv32imac`, as `none/riscv32` is. The C3 is `rv32imc`, without
+      the A extension.
+   3. **A linker script per chip,** for its memory map, and a board
+      host, behind `deox build -image`. A test holds the linked ELF's
+      sections to the chip's regions.
+   4. **The ESP-IDF app image** that the second-stage bootloader loads,
+      written by internal/espimage and held byte for byte to esptool's
+      `elf2image` on the same ELF. esptool runs from a pinned version in
+      a scratch environment, to make the known answer.
+   5. **The Cortex-M0+ (`thumbv6m`) and the M33 (`thumbv8m.main`),**
+      under `qemu-arm -cpu`.
+
+   Upstream qemu has no ESP32 machine, so nothing here shows that the
+   bootloader accepts an image or that a chip runs it: that waits for
+   a board (step 5). Espressif's qemu fork would show it, and is not
+   used. The memory maps, the chip ids and the image's fields will
+   name the Espressif document and version they come from. The Xtensa
+   ESP32s (the original, the S2 and the S3) wait for LLVM's Xtensa
+   backend, under an issue of their own if wanted.
+
+   Part 1 is built. On rv32 the runtime (deox_free.c) defines what a
+   C compiler and LLVM call where the machine has no instruction:
+   `__atomic_load`, `store`, `exchange`, `compare_exchange` and the
+   six `fetch_` operations, at 8 bytes everywhere, since rv32 has no
+   64-bit AMO, and at 1, 2 and 4 bytes too without the A extension.
+   Each is a plain load and store between `dx_host_critical_enter()`
+   and `dx_host_critical_exit()`. The runtime's own are weak, and
+   clear and restore `mstatus.MIE`, which is right on a single core in
+   machine mode; a host elsewhere defines its own. A program's 8-byte
+   atomics on `none/riscv32` no longer leave `__atomic_*_8` undefined
+   for a libatomic that the host would have had to find.
+
+   Tested by `TestRV32Atomics`: atomics.dx, every width of std/atomic,
+   built by both backends for rv32imac and for rv32imc, prints what a
+   hosted build prints under `qemu-riscv32`. The rv32imc build runs on
+   a CPU without A (`-cpu rv32,a=false,zawrs=false`), where an AMO
+   would end it with SIGILL, and its object must hold no AMO, LR or SC.
+   The test needs no bare-metal libgcc, so it runs on a developer's
+   machine. `TestFreestanding` adds the `riscv32-c3` case, prog.dx and
+   atomics.dx for rv32imc on that CPU, and atomics.dx on every rv32
+   case, in CI.
 5. **A real board.** One cheap board (an RP2040, or an STM32 Nucleo),
    with the steps to flash it, run and written down by hand. CI keeps
    qemu.
