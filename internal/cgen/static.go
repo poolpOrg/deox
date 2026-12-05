@@ -244,6 +244,9 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		if !ok || u.Name != "List" || len(n.Args) != 1 {
 			return nil
 		}
+		if _, al := sizeAlign(n.Args[0], 0); al > 16 {
+			return nil // its items would not follow a 16-byte header
+		}
 		c := &constVal{kind: constList, elem: n.Args[0], agg: true}
 		for _, el := range val.Elems {
 			if !c.add(g.constValue(el, n.Args[0])) {
@@ -845,14 +848,18 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 			sb.WriteString("{ 0, 0, 0 }")
 			return
 		}
-		// The items, an array of their own that nothing frees: a
-		// package-level value is never dropped, and a copy of it copies.
+		// The items, in a buffer of their own that nothing frees: a
+		// package-level value is never dropped. Its header is immortal,
+		// DX_LIST_HDR bytes before the items as in any list's buffer,
+		// so a copy shares it and a change copies it (dx_list_unique).
 		var items strings.Builder
 		g.writeConstList(&items, c, 1, true)
 		g.staticN++
 		name := fmt.Sprintf("dxi_%d", g.staticN)
-		fmt.Fprintf(&g.lits, "static const %s %s[%d] = %s;\n", g.cType(c.elem), name, len(c.elems), items.String())
-		fmt.Fprintf(sb, "{ (%s *)%s, %d, %d }", g.cTypeRef(c.elem), name, len(c.elems), len(c.elems))
+		et := g.cType(c.elem)
+		fmt.Fprintf(&g.lits, "static const struct { union { dx_hdr h; char pad[DX_LIST_HDR]; } h; %s a[%d]; } %s = { { { 1, DX_IMMORTAL, 0, 0 } }, %s };\n", et, len(c.elems), name, items.String())
+		fmt.Fprintf(&g.lits, "_Static_assert(offsetof(__typeof__(%s), a) == DX_LIST_HDR, \"a constant list's items follow its header\");\n", name)
+		fmt.Fprintf(sb, "{ (%s *)%s.a, %d, %d }", g.cTypeRef(c.elem), name, len(c.elems), len(c.elems))
 	case constBox:
 		// Immortal, so never counted or freed; writable, since a weak
 		// handle on it counts itself in the header.

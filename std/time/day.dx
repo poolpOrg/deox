@@ -89,12 +89,6 @@ pub fn (d: Day) add_years(n: int) -> Day {
     return d.add_months(n * 12)
 }
 
-/// Negative, zero or positive as d is before, the same as or after
-/// other: what <, <=, > and >= compare.
-pub fn (d: Day) compare(other: Day) -> int {
-    return if d.n < other.n { -1 } else if d.n > other.n { 1 } else { 0 }
-}
-
 /// ISO 8601: 2026-11-28, the year with at least four digits and a
 /// minus sign before year 0; what an f-string shows for a Day.
 pub fn (d: Day) format() -> string {

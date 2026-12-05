@@ -65,7 +65,7 @@ pub struct Cipher {
     kgk: aes.Cipher
     // The same on the CPU's AES instructions, where it has them
     // (std/crypto/internal/aesgcm_hw).
-    kgk_hw: Option[ref aesgcm_hw.Keys]
+    kgk_hw: ref aesgcm_hw.Keys?
     // 16 or 32: the length of the encryption keys derived, AES-128's or
     // AES-256's.
     key_len: size
@@ -120,8 +120,8 @@ fn (c: Cipher) derive(nonce: string) -> (string, string) {
 // The encryption key of a message: on the CPU's AES instructions where
 // it has them, in aes otherwise.
 struct Enc {
-    hw: Option[ref aesgcm_hw.Keys]
-    soft: Option[aes.Cipher]
+    hw: ref aesgcm_hw.Keys?
+    soft: aes.Cipher?
 }
 
 fn enc_of(key: string) -> Enc {

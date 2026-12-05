@@ -85,7 +85,7 @@ pub fn memory(n: size, r: size, p: size) -> size {
 /// Whether the parameters and an output of `len` bytes are in range
 /// and need no more than max_memory bytes, without computing anything:
 /// what `derive_within` checks first.
-pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -> Result[(), Error] {
+pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -> ()! {
     if r == 0 { return Err(BlockSize) }
     if p == 0 || r > 0x3FFF_FFFF || p > 0x3FFF_FFFF || r * p >= 0x4000_0000 { return Err(Parallelism(r: r, p: p)) }
     if n < 2 || n & (n - 1) != 0 { return Err(Cost(n: n, r: r)) }
@@ -452,7 +452,7 @@ fn ro_mix(m: mut List[u32], x: size, y: size, n: size, r: size) -> size {
 /// the block size r and the parallelism p: `scrypt.derive(password,
 /// salt, 32768, 8, 1, 32)`. A parameter out of range, or one that
 /// needs more than `default_max_memory` bytes, is an error.
-pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: size) -> Result[string, Error] {
+pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: size) -> string! {
     return derive_within(password, salt, n, r, p, len, default_max_memory)
 }
 
@@ -460,7 +460,7 @@ pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: si
 /// default for parameters known to be wanted, less for parameters read
 /// from somewhere that is not trusted. The call allocates
 /// `memory(n, r, p)` bytes.
-pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, len: size, max_memory: size) -> Result[string, Error] {
+pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, len: size, max_memory: size) -> string! {
     check(n, r, p, len, max_memory)?
     let w = 32 * r
     // B: p blocks of 128 r bytes from the password and the salt.

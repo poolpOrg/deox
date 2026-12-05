@@ -17,7 +17,7 @@
 @builtin pub fn equal(a: []u8, b: []u8) -> bool
 /// The offset of the first occurrence of needle in hay; an empty
 /// needle is found at 0.
-@builtin pub fn index_of(hay: []u8, needle: []u8) -> Option[size]
+@builtin pub fn index_of(hay: []u8, needle: []u8) -> size?
 /// How many bytes a and b have in common from their start: the length
 /// of a match, for a compressor. Never more than the shorter of the
 /// two, and no byte past either is read.

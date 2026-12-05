@@ -113,7 +113,7 @@ pub struct Cipher {
 /// the authenticator's key; a format that has only ChaCha20 usually
 /// starts at 0.
 @noalloc @noblock
-pub fn new(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
+pub fn new(key: string, nonce: string, counter: u32) -> Cipher! {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != nonce_size { return Err(NonceLength(got: nonce.len())) }
     return Ok(Cipher{ st: chacha.state(key, 0, nonce, 0), next: counter as u64, ks: [16]Secret[u32]{}, used: block_size })
@@ -124,7 +124,7 @@ pub fn new(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
 /// bytes of the nonce and the key give a subkey through HChaCha20, and
 /// the rest is ChaCha20 under that subkey.
 @noblock
-pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
+pub fn new_x(key: string, nonce: string, counter: u32) -> Cipher! {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != nonce_size_x { return Err(NonceLength(got: nonce.len())) }
     let subkey = hchacha20(key, nonce[..16])?
@@ -139,14 +139,14 @@ pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] 
 /// 32-byte key and a 12-byte nonce: the ciphertext of a plaintext, and
 /// the plaintext of a ciphertext. The result is as long as data.
 @noblock
-pub fn xor(key: string, nonce: string, counter: u32, data: string) -> Result[string, Error] {
+pub fn xor(key: string, nonce: string, counter: u32, data: string) -> string! {
     let mut c = new(key, nonce, counter)?
     return c.xor(data)
 }
 
 /// `xor` for XChaCha20, with a 24-byte nonce.
 @noblock
-pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -> Result[string, Error] {
+pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -> string! {
     let mut c = new_x(key, nonce, counter)?
     return c.xor(data)
 }
@@ -154,7 +154,7 @@ pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -> Result[s
 /// One 64-byte block of the keystream: the ChaCha20 block function of
 /// RFC 8439 §2.3.
 @noblock
-pub fn block(key: string, nonce: string, counter: u32) -> Result[string, Error] {
+pub fn block(key: string, nonce: string, counter: u32) -> string! {
     let mut c = new(key, nonce, counter)?
     return c.keystream(block_size)
 }
@@ -163,7 +163,7 @@ pub fn block(key: string, nonce: string, counter: u32) -> Result[string, Error] 
 /// It is the step that turns the 24-byte nonce of XChaCha20 into a key
 /// and a 12-byte nonce; `new_x` applies it.
 @noblock
-pub fn hchacha20(key: string, nonce: string) -> Result[string, Error] {
+pub fn hchacha20(key: string, nonce: string) -> string! {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != 16 { return Err(NonceLength(got: nonce.len())) }
     let mut s = chacha.state(key, binary.u32_le(nonce, 0), nonce, 4)
@@ -195,14 +195,14 @@ fn (c: mut Cipher) refill() {
 /// up. When data would pass the last block the result is
 /// `CounterOverflow` and the cipher is unchanged.
 @noblock
-pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
+pub fn (c: mut Cipher) xor(data: string) -> string! {
     return c.xor_lanes(data, true)
 }
 
 // xor, with whole blocks through the kernels and four at a time when
 // lanes holds, one at a time when not: the tests hold the two to each
 // other.
-fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error] {
+fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> string! {
     let n = data.len()
     if n as u64 > c.left() { return Err(CounterOverflow) }
     let mut out = ""
@@ -240,7 +240,7 @@ fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error]
 /// The next n bytes of the keystream themselves, which is `xor` of n
 /// zero bytes.
 @noblock
-pub fn (c: mut Cipher) keystream(n: size) -> Result[string, Error] {
+pub fn (c: mut Cipher) keystream(n: size) -> string! {
     return c.xor(strings.repeat("\x00", n))
 }
 

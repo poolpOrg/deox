@@ -463,7 +463,7 @@ fn decode(b: string, at: size, d: size) -> [256]u16 {
 
 // ByteDecode_12 of public bytes, with the modulus check of §7.2: None
 // when a coefficient is q or more.
-fn decode12(b: string, at: size) -> Option[[256]u16] {
+fn decode12(b: string, at: size) -> [256]u16? {
     let mut f = [256]u16{}
     for i in 0..128 as size {
         let x = b[at + 3 * i] as u16
@@ -612,7 +612,7 @@ fn hash_of(ek: string) -> [32]u8 {
 }
 
 // The encapsulation key of the bytes b from at, checked (§7.2).
-fn parse_ek[K: size](b: string, at: size) -> Result[Ek[K], Error] {
+fn parse_ek[K: size](b: string, at: size) -> Ek[K]! {
     let mut t = [K][256]u16{}
     for i in 0..K { t[i] = decode12(b, at + 384 * i) or return Err(Modulus) }
     let mut rho = [32]u8{}
@@ -729,7 +729,7 @@ fn (ek: Ek[K]) encaps(m: [32]Secret[u8]) -> ([32]Secret[u8], string) {
 
 // Encaps_internal of a message m given whole, 32 bytes: what the sets'
 // encapsulate_derand call.
-fn encapsulate_with[K: size](ek: Ek[K], m: string) -> Result[(string, string), Error] {
+fn encapsulate_with[K: size](ek: Ek[K], m: string) -> (string, string)! {
     if m.len() != 32 { return Err(KeyLength(want: 32, got: m.len())) }
     let (k, c) = ek.encaps(secret32(m, 0))
     return Ok((reveal(k[..]), c))
@@ -762,13 +762,13 @@ fn (dk: Dk[K]) decaps(c: string) -> [32]Secret[u8] {
     return out
 }
 
-fn from_seed[K: size](seed: string) -> Result[Dk[K], Error] {
+fn from_seed[K: size](seed: string) -> Dk[K]! {
     if seed.len() != seed_size { return Err(KeyLength(want: seed_size, got: seed.len())) }
     return Ok(keygen[K](secret32(seed, 0), secret32(seed, 32)))
 }
 
 // The expanded form of §7.1, checked as §7.3 says.
-fn from_expanded[K: size](b: string) -> Result[Dk[K], Error] {
+fn from_expanded[K: size](b: string) -> Dk[K]! {
     if b.len() != dk_size(K) { return Err(KeyLength(want: dk_size(K), got: b.len())) }
     let mut s = [K]Poly{}
     let all = secret_bytes(b, 0, 384 * K)
@@ -781,7 +781,7 @@ fn from_expanded[K: size](b: string) -> Result[Dk[K], Error] {
     return Ok(Dk[K]{ s: s, ek: ek, z: secret32(b, at + 32), d: [32]Secret[u8]{}, seeded: false })
 }
 
-fn (dk: Dk[K]) seed() -> Option[string] {
+fn (dk: Dk[K]) seed() -> string? {
     if !dk.seeded { return None }
     let mut b = List[Secret[u8]]()
     for i in 0..32 as size { b.push(dk.d[i]) }
@@ -800,13 +800,13 @@ fn (dk: Dk[K]) expanded() -> string {
     return sb.into_string()
 }
 
-fn (dk: Dk[K]) decapsulate(c: string) -> Result[string, Error] {
+fn (dk: Dk[K]) decapsulate(c: string) -> string! {
     if c.len() != ct_size(K) { return Err(CiphertextLength(want: ct_size(K), got: c.len())) }
     let k = dk.decaps(c)
     return Ok(reveal(k[..]))
 }
 
-fn parse_ek_whole[K: size](b: string) -> Result[Ek[K], Error] {
+fn parse_ek_whole[K: size](b: string) -> Ek[K]! {
     if b.len() != ek_size(K) { return Err(KeyLength(want: ek_size(K), got: b.len())) }
     return parse_ek[K](b, 0)
 }

@@ -224,7 +224,7 @@ fn worker(id: int, addr: own string, rounds: int, done: own chan Result[int, str
     done <- r
 }
 
-fn run_worker(id: int, addr: string, rounds: int) -> Result[int, Error] {
+fn run_worker(id: int, addr: string, rounds: int) -> int! {
     let mut c = connect(addr)?
     let mut good = 0
     for i in 0..rounds {
@@ -238,7 +238,7 @@ fn run_worker(id: int, addr: string, rounds: int) -> Result[int, Error] {
     return Ok(good)
 }
 
-fn load_test(addr: string, workers: int, rounds: int) -> Result[(), Error] {
+fn load_test(addr: string, workers: int, rounds: int) -> ()! {
     let done = chan Result[int, string](workers as size)
     let t0 = time.now()
     let mut good = 0
@@ -274,7 +274,7 @@ fn load_test(addr: string, workers: int, rounds: int) -> Result[(), Error] {
     return Ok
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     let cmds = chan Cmd(256)
     // The store, the sweeper and the in-process server are tasks of a

@@ -5,7 +5,7 @@
 import "crypto/rand"
 
 /// A new key pair of the KEM: the private key and the public key.
-pub fn generate(kem: Kem) -> Result[(string, string), Error] {
+pub fn generate(kem: Kem) -> (string, string)! {
     return derive_key_pair(kem, rand.bytes(32))
 }
 
@@ -13,13 +13,13 @@ pub fn generate(kem: Kem) -> Result[(string, string), Error] {
 /// encapsulated key the recipient needs, and the context that seals
 /// for it, in the mode `opts` names. The ephemeral key is new each
 /// time.
-pub fn sender(s: Suite, pk_r: string, info: string, opts: Options) -> Result[(string, Context), Error] {
+pub fn sender(s: Suite, pk_r: string, info: string, opts: Options) -> (string, Context)! {
     return sender_with(s, pk_r, info, opts, rand.bytes(s.kem.nrandom()))
 }
 
 /// One message sealed for the holder of pk_r, in the base mode: enc
 /// and the sealed message, which `open` takes.
-pub fn seal(s: Suite, pk_r: string, info: string, aad: string, plaintext: string) -> Result[(string, string), Error] {
+pub fn seal(s: Suite, pk_r: string, info: string, aad: string, plaintext: string) -> (string, string)! {
     let (enc, c) = sender(s, pk_r, info, base())?
     let mut ctx = c
     return Ok((enc, ctx.seal(aad, plaintext)?))

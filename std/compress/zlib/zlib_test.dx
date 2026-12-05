@@ -22,7 +22,7 @@ fn refused(data: string) -> string {
     }
 }
 
-@test fn known_streams() -> Result[(), Error] {
+@test fn known_streams() -> ()! {
     // What zlib itself writes for "hello" at its levels 6, 1 and 9,
     // and for nothing.
     assert(decompress(unhex("789ccb48cdc9c90700062c0215"))? == "hello", "level 6")
@@ -38,7 +38,7 @@ fn refused(data: string) -> string {
     return Ok
 }
 
-@test fn round_trips() -> Result[(), Error] {
+@test fn round_trips() -> ()! {
     let mut every = ""
     for b in 0..256 { every.push_byte(b as u8) }
     let mut inputs = List[string]()

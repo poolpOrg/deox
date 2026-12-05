@@ -178,7 +178,7 @@ fn has_line(list: string, line: string) -> bool {
 
 // sample is an archive with one member of each kind a Writer writes,
 // and the fields that need a PAX header.
-fn sample() -> Result[string, Error] {
+fn sample() -> string! {
     let mut w = writer(Mem{ sb: "" })
     let mut d = dir("top")
     d.mtime = 1700000000
@@ -224,7 +224,7 @@ fn sample_listing() -> string {
     return f"d0755 0/0 / 0 1700000000.000000000 top/\n-0644 1000/50 alice/staff 11 1700000000.500000000 top/hello.txt sum 11:5156\n-0644 0/0 / 1 0.000000000 top/{deep}leaf sum 1:120\n-0644 0/0 / 600 0.000000000 top/{n} sum 600:21816300\n-0644 0/0 / 0 0.000000000 top/naïve\nl0777 0/0 / 0 0.000000000 top/link -> hello.txt\nl0777 0/0 / 0 0.000000000 top/far -> {far}x\nh0644 0/0 / 0 0.000000000 top/hard -> top/hello.txt\nc0644 0/0 / 0 0.000000000 top/null dev 1,3\np0644 0/0 / 0 0.000000000 top/pipe\n-0644 3000000000/2097152 / 3 -2.250000000 top/ids [SCHILY.xattr.user.k=v=1\n] [comment=kept] sum 3:590\n"
 }
 
-@test fn writes_what_it_reads() -> Result[(), Error] {
+@test fn writes_what_it_reads() -> ()! {
     let archive = sample()?
     assert(listing(archive) == sample_listing(), listing(archive))
     assert(archive.len() % 512 == 0 && archive[archive.len() - 1024..] == strings.repeat("\0", 1024), "whole blocks and two of zeros")
@@ -242,14 +242,14 @@ fn same(got: string, want: string) {
     assert(got == want, got)
 }
 
-fn refusal(r: Result[(), Error]) -> string {
+fn refusal(r: ()!) -> string {
     return match r {
         Ok(_)  => "accepted"
         Err(e) => e.message()
     }
 }
 
-@test fn into_inner_ends_the_archive_and_gives_the_output_back() -> Result[(), Error] {
+@test fn into_inner_ends_the_archive_and_gives_the_output_back() -> ()! {
     let mut w = writer(Mem{ sb: "" })
     w.write_header(file("f", 3))?
     w.write_some("abc")?
@@ -267,7 +267,7 @@ fn refusal(r: Result[(), Error]) -> string {
     return Ok
 }
 
-@test fn a_writer_refuses_misuse() -> Result[(), Error] {
+@test fn a_writer_refuses_misuse() -> ()! {
     let mut w = writer(Mem{ sb: "" })
     assert(refusal(w.write_header(file("", 0))) == "tar: a member without a name", "no name")
     assert(refusal(w.write_header(file("a\0b", 0))) == "tar: a NUL byte in a name of a\0b", "NUL")
@@ -289,7 +289,7 @@ fn refusal(r: Result[(), Error]) -> string {
     return Ok
 }
 
-@test fn a_reader_refuses_bad_archives() -> Result[(), Error] {
+@test fn a_reader_refuses_bad_archives() -> ()! {
     let good = sample()?
     assert(listing("") == "" && listing(strings.repeat("\0", 1024)) == "", "empty archives")
     assert(listing(good[..700]) == "d0755 0/0 / 0 1700000000.000000000 top/\ntar: the archive ends early, at byte 700\n", listing(good[..700]))
@@ -353,7 +353,7 @@ fn failures(rep: Report) -> string {
     return out
 }
 
-@test fn creates_and_extracts_a_tree() -> Result[(), Error] {
+@test fn creates_and_extracts_a_tree() -> ()! {
     let base = scratch("tree")?
     let src = base + "/src"
     os.mkdir_all(src + "/sub/deep")?
@@ -411,7 +411,7 @@ fn failures(rep: Report) -> string {
 }
 
 // hostile is an archive of the given members: (kind, name, link).
-fn hostile(members: [](Kind, string, string)) -> Result[string, Error] {
+fn hostile(members: [](Kind, string, string)) -> string! {
     let mut w = writer(Mem{ sb: "" })
     for (kind, name, link) in members {
         let mut h = file(name, 0)
@@ -428,7 +428,7 @@ fn hostile(members: [](Kind, string, string)) -> Result[string, Error] {
 
 // attempt extracts a hostile archive into a fresh jail and says what
 // happened, and what exists beside the jail afterwards.
-fn attempt(base: string, members: [](Kind, string, string)) -> Result[string, Error] {
+fn attempt(base: string, members: [](Kind, string, string)) -> string! {
     os.remove_all(base + "/jail")?
     let mut r = over(hostile(members)?)
     let rep = extract(&r, base + "/jail", options())?
@@ -437,7 +437,7 @@ fn attempt(base: string, members: [](Kind, string, string)) -> Result[string, Er
     return Ok(f"{rep.entries} written; {failures(rep)}beside: {strings.join(names, " ")}")
 }
 
-@test fn extraction_is_capped() -> Result[(), Error] {
+@test fn extraction_is_capped() -> ()! {
     let base = scratch("caps")?
     let mut w = writer(Mem{ sb: "" })
     for i in 0..5 { w.add(file(f"f{i}", 0), strings.repeat("z", 1000))? }
@@ -459,7 +459,7 @@ fn attempt(base: string, members: [](Kind, string, string)) -> Result[string, Er
     return Ok
 }
 
-fn refusal_of(r: Result[Report, Error]) -> string {
+fn refusal_of(r: Report!) -> string {
     return match r {
         Ok(rep) => f"accepted, {rep.entries} members"
         Err(e)  => e.message()
@@ -497,7 +497,7 @@ fn trimmed(data: string) -> string {
     return data[..end].copy()
 }
 
-fn fuzz_inputs() -> Result[List[string], Error] {
+fn fuzz_inputs() -> List[string]! {
     let mut out = List[string]()
     out.push(sample()?)
     out.push(trimmed(unpack(by_python_gnu)))
@@ -509,7 +509,7 @@ fn fuzz_inputs() -> Result[List[string], Error] {
     return Ok(out)
 }
 
-@test fn every_smashed_byte_and_every_truncation_is_survived() -> Result[(), Error] {
+@test fn every_smashed_byte_and_every_truncation_is_survived() -> ()! {
     let mut runs: size = 0
     for good in fuzz_inputs()? {
         assert(survive(good) > 0, "the input itself reads")
@@ -586,7 +586,7 @@ fn mutate(g: mut Rng, good: string) -> string {
     return sb
 }
 
-@test fn random_mutations_are_survived() -> Result[(), Error] {
+@test fn random_mutations_are_survived() -> ()! {
     let mut g = Rng{ state: 2026 }
     let inputs = fuzz_inputs()?
     for _ in 0..3000 {
@@ -595,7 +595,7 @@ fn mutate(g: mut Rng, good: string) -> string {
     return Ok
 }
 
-@test fn mutated_archives_extract_inside() -> Result[(), Error] {
+@test fn mutated_archives_extract_inside() -> ()! {
     let base = scratch("fuzz")?
     let mut g = Rng{ state: 7 }
     let good = sample()?
@@ -615,7 +615,7 @@ fn mutate(g: mut Rng, good: string) -> string {
     return Ok
 }
 
-@test fn hard_links_and_owners_are_recorded_and_restored() -> Result[(), Error] {
+@test fn hard_links_and_owners_are_recorded_and_restored() -> ()! {
     let base = scratch("links")?
     let src = base + "/src"
     os.mkdir_all(src + "/sub")?
@@ -683,7 +683,7 @@ fn mutate(g: mut Rng, good: string) -> string {
 
 // An archive of one file and one directory owned by uid:gid, and a
 // symbolic link.
-fn owned_archive(uid: int, gid: int) -> Result[string, Error] {
+fn owned_archive(uid: int, gid: int) -> string! {
     let mut w = writer(Mem{ sb: "" })
     let mut d = dir("d/")
     d.uid = uid
@@ -720,7 +720,7 @@ fn untimed(listing: string) -> string {
     return out
 }
 
-@test fn a_truncated_compressed_archive_says_what_ended() -> Result[(), Error] {
+@test fn a_truncated_compressed_archive_says_what_ended() -> ()! {
     // A .tar.gz cut in half: the gzip reader's reason comes through
     // the archive reader, which reads it as an io.Reader.
     let packed = gzip.compress(sample()?, 6)

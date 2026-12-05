@@ -4,7 +4,7 @@ import "strings"
 // (format_description.txt in google/snappy): each element kind, each
 // way of writing a length, and the copies that overlap what they
 // write.
-@test fn decodes_each_element() -> Result[(), Error] {
+@test fn decodes_each_element() -> ()! {
     let cases: [10](string, string) = [
         ("\x00", ""),
         ("\x01\x00a", "a"),
@@ -98,7 +98,7 @@ fn inputs() -> List[string] {
     return out
 }
 
-@test fn round_trips() -> Result[(), Error] {
+@test fn round_trips() -> ()! {
     for data in inputs() {
         let packed = encode(data)
         assert(packed.len() <= max_encoded_len(data.len()), f"{packed.len()} bytes for {data.len()}")

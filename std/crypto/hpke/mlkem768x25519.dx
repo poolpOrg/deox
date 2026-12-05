@@ -43,7 +43,7 @@ fn secret_text(b: [32]Secret[u8]) -> string {
 // expandDecapsKeyG: the seed through SHAKE256 to 96 bytes, ML-KEM-768's
 // d and z, then X25519's scalar, used as it is (RandomScalar of the
 // Curve25519 group is the identity).
-fn hybrid_expand(seed: string) -> Result[Expanded, Error] {
+fn hybrid_expand(seed: string) -> Expanded! {
     if seed.len() != 32 { return Err(KeyLength(what: "the private key", want: 32, got: seed.len())) }
     let full = sha3.shake256(seed, 96)
     let dk = mlkem.decapsulation_key768(full[0..64]) or return Err(InvalidKey(detail: "ML-KEM-768 refused the seed"))
@@ -51,7 +51,7 @@ fn hybrid_expand(seed: string) -> Result[Expanded, Error] {
     return Ok(Expanded{ dk: dk, sk_t: sk_t, ek_t: public_text(curve25519.x25519_base(sk_t)) })
 }
 
-fn hybrid_public(seed: string) -> Result[string, Error] {
+fn hybrid_public(seed: string) -> string! {
     let e = hybrid_expand(seed)?
     return Ok(e.dk.encapsulation_key().bytes() + e.ek_t)
 }
@@ -64,7 +64,7 @@ fn hybrid_combine(ss_pq: string, ss_t: string, ct_t: string, ek_t: string) -> st
 // EncapsDerand with 64 bytes of randomness: the first 32 are ML-KEM's
 // m, the last 32 X25519's ephemeral scalar (draft-irtf-cfrg-hybrid-kems-12,
 // appendix A). The shared secret and enc.
-fn hybrid_encap(pk: string, randomness: string) -> Result[(string, string), Error] {
+fn hybrid_encap(pk: string, randomness: string) -> (string, string)! {
     check_length("the recipient's public key", pk, hybrid_ek_pq + 32)?
     check_length("the encapsulation randomness", randomness, 64)?
     let ek_pq = mlkem.encapsulation_key768(pk[0..hybrid_ek_pq]) or return Err(InvalidKey(detail: "not an ML-KEM-768 encapsulation key"))
@@ -80,7 +80,7 @@ fn hybrid_encap(pk: string, randomness: string) -> Result[(string, string), Erro
 // ciphertext gives ML-KEM's implicit rejection secret, and a point of
 // low order X25519's zeros: the combination is a secret nobody else
 // computes, as the framework specifies, and nothing is refused.
-fn hybrid_decap(enc: string, seed: string) -> Result[string, Error] {
+fn hybrid_decap(enc: string, seed: string) -> string! {
     check_length("the encapsulated key", enc, hybrid_ct_pq + 32)?
     let e = hybrid_expand(seed)?
     let ss_pq = e.dk.decapsulate(enc[0..hybrid_ct_pq]) or return Err(InvalidKey(detail: "not an ML-KEM-768 ciphertext"))

@@ -144,7 +144,7 @@ pub struct Archive {
     pub comment: string
 }
 
-fn bad[T](at: size, why: string) -> Result[T, Error] {
+fn bad[T](at: size, why: string) -> T! {
     return Err(Format(at: at, why: why.copy()))
 }
 
@@ -258,13 +258,13 @@ let sig_descriptor: u32 = 0x08074b50
 /// Reads the archive that data holds: finds and checks the central
 /// directory and every member's local header, and decompresses
 /// nothing yet.
-pub fn read(data: string) -> Result[Archive, Error] {
+pub fn read(data: string) -> Archive! {
     return read_from(io.string_reader(data), data.len() as u64)
 }
 
 // Exactly n bytes of src at offset `at`; an archive that ends before
 // them is broken there.
-fn bytes_at(src: io.ReaderAt, at: size, n: size) -> Result[string, Error] {
+fn bytes_at(src: io.ReaderAt, at: size, n: size) -> string! {
     let got = src.read_at(n, at as u64)?
     if got.len() != n { return bad(at, "the file ends inside the archive") }
     return Ok(got)
@@ -282,12 +282,12 @@ fn zip64_field(extra: string, q: size) -> Option[size] {
 /// read the members from: a file, a string, a section of either. The
 /// directory is read and checked now, with every member's local
 /// header; nothing is decompressed yet.
-pub fn read_from[R: io.ReaderAt](r: own R, n: u64) -> Result[Archive, Error] {
+pub fn read_from[R: io.ReaderAt](r: own R, n: u64) -> Archive! {
     let src: io.ReaderAt = r
     return parse(src, n as size)
 }
 
-fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
+fn parse(src: own io.ReaderAt, n: size) -> Archive! {
     if n < 22 { return bad(0, "too short to be a zip file") }
     // The end record is the last thing in the file but for a comment
     // of at most 65535 bytes; the ZIP64 locator, when there is one,
@@ -481,7 +481,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
 /// The index in entries of the member called name: the last one, when
 /// several share it, as that is the one an extraction leaves. None
 /// when there is none.
-pub fn (a: Archive) find(name: string) -> Option[size] {
+pub fn (a: Archive) find(name: string) -> size? {
     let mut i = a.entries.len()
     while i > 0 {
         i -= 1
@@ -492,7 +492,7 @@ pub fn (a: Archive) find(name: string) -> Option[size] {
 
 /// The content of the member at index i of entries, decompressed and
 /// checked against its CRC-32 and length; at most default_max bytes.
-pub fn (a: Archive) read_entry(i: size) -> Result[string, Error] {
+pub fn (a: Archive) read_entry(i: size) -> string! {
     return a.read_entry_max(i, default_max)
 }
 
@@ -500,7 +500,7 @@ pub fn (a: Archive) read_entry(i: size) -> Result[string, Error] {
 /// Limit. Nothing is decompressed for a member whose directory entry
 /// announces more, and a member that inflates past what its entry
 /// announces is Corrupt.
-pub fn (a: Archive) read_entry_max(i: size, max: size) -> Result[string, Error] {
+pub fn (a: Archive) read_entry_max(i: size, max: size) -> string! {
     if i >= a.entries.len() { return Err(Entry(why: f"no member at index {i}")) }
     let e = a.entries[i]
     if e.encrypted { return Err(Unsupported(name: e.name.copy(), why: "the member is encrypted")) }
@@ -603,7 +603,7 @@ pub fn writer[W: io.Writer](w: own W) -> Writer[W] {
     return Writer[W]{ dst: w, at: 0, done: List[Central](), open: false, cur: central(member(""), 0), d: flate.deflater(6), pending: List[string](), held: 0, closed: false, why: "", comment: "" }
 }
 
-fn check(m: Member) -> Result[(), Error] {
+fn check(m: Member) -> ()! {
     if m.name.len() == 0 { return Err(Entry(why: "a member without a name")) }
     if m.name.len() > 65535 || m.comment.len() > 65535 { return Err(Entry(why: f"a name or comment over 65535 bytes")) }
     if m.method != stored && m.method != deflated { return Err(Entry(why: f"{m.name}: compression method {m.method} is not written")) }
@@ -653,13 +653,13 @@ fn local_header(c: Central, streamed: bool) -> string {
     return sb
 }
 
-fn (w: mut Writer[W]) put(data: string) -> Result[(), Error] {
+fn (w: mut Writer[W]) put(data: string) -> ()! {
     w.dst.write(data)?
     w.at += data.len()
     return Ok
 }
 
-fn (w: mut Writer[W]) ready() -> Result[(), Error] {
+fn (w: mut Writer[W]) ready() -> ()! {
     if w.closed { return Err(Entry(why: "the archive is closed")) }
     if w.open { return Err(Entry(why: f"the member {w.cur.name} has not been ended")) }
     return Ok
@@ -679,7 +679,7 @@ fn (w: mut Writer[W]) fresh(level: int) {
 }
 
 /// Writes one member whose content is data.
-pub fn (w: mut Writer[W]) add(m: Member, data: string) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) add(m: Member, data: string) -> ()! {
     w.ready()?
     check(m)?
     let mut c = central(m, 0o100000)
@@ -706,7 +706,7 @@ pub fn (w: mut Writer[W]) add(m: Member, data: string) -> Result[(), Error] {
 /// Writes a directory member; a slash is added to the name when it
 /// has none. m.mode of 0644, the default of member, is written as
 /// 0755.
-pub fn (w: mut Writer[W]) add_dir(m: Member) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) add_dir(m: Member) -> ()! {
     w.ready()?
     check(m)?
     let mut named = m.copy()
@@ -722,7 +722,7 @@ pub fn (w: mut Writer[W]) add_dir(m: Member) -> Result[(), Error] {
 
 /// Writes a symbolic link holding target, the way Unix zip tools
 /// store one: a member whose content is the target.
-pub fn (w: mut Writer[W]) add_symlink(m: Member, target: string) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) add_symlink(m: Member, target: string) -> ()! {
     w.ready()?
     check(m)?
     let mut linked = m.copy()
@@ -742,7 +742,7 @@ pub fn (w: mut Writer[W]) add_symlink(m: Member, target: string) -> Result[(), E
 /// Starts a member whose content follows through write, in any number
 /// of pieces, until end(). Its sizes and CRC-32 are written after its
 /// data, in a data descriptor.
-pub fn (w: mut Writer[W]) begin(m: Member) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) begin(m: Member) -> ()! {
     w.ready()?
     check(m)?
     let mut c = central(m, 0o100000)
@@ -758,7 +758,7 @@ pub fn (w: mut Writer[W]) begin(m: Member) -> Result[(), Error] {
 // How much of a streamed member gathers before it is compressed.
 let gather: size = 262144
 
-fn (w: mut Writer[W]) emit(last: bool) -> Result[(), Error] {
+fn (w: mut Writer[W]) emit(last: bool) -> ()! {
     let data = strings.join(w.pending, "")
     w.pending.clear()
     w.held = 0
@@ -773,7 +773,7 @@ fn (w: mut Writer[W]) emit(last: bool) -> Result[(), Error] {
 }
 
 /// Adds data to the member begin started.
-pub fn (w: mut Writer[W]) write_some(data: string) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) write_some(data: string) -> ()! {
     if !w.open { return Err(Entry(why: "no member has been begun")) }
     if data.len() == 0 { return Ok }
     w.cur.crc = hash.crc32_update(w.cur.crc, data)
@@ -806,7 +806,7 @@ pub fn (w: Writer[W]) failure() -> string {
 
 /// Ends the member begin started: the rest of its data, then the data
 /// descriptor.
-pub fn (w: mut Writer[W]) end() -> Result[(), Error] {
+pub fn (w: mut Writer[W]) end() -> ()! {
     if !w.open { return Err(Entry(why: "no member has been begun")) }
     w.emit(true)?
     let mut sb = ""
@@ -826,7 +826,7 @@ pub fn (w: Writer[W]) sink() -> borrow W {
 /// Ends the archive: a member still open is ended, then the central
 /// directory is written, with the ZIP64 records when a size, an offset
 /// or the number of members needs them. Writes after it are refused.
-pub fn (w: mut Writer[W]) close() -> Result[(), Error] {
+pub fn (w: mut Writer[W]) close() -> ()! {
     if w.closed { return Ok }
     if w.open { w.end()? }
     w.closed = true

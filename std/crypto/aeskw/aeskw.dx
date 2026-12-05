@@ -64,7 +64,7 @@ let iv: u64 = 0xA6A6_A6A6_A6A6_A6A6
 // half is the length of the key in bytes.
 let aiv: u64 = 0xA659_59A6
 
-fn cipher(kek: string) -> Result[aes.Cipher, Error] {
+fn cipher(kek: string) -> aes.Cipher! {
     return match aes.new(kek) {
         Ok(c)  => Ok(c)
         Err(_) => Err(KeyLength(got: kek.len()))
@@ -136,7 +136,7 @@ fn bytes(a: u64, r: List[u64]) -> string {
 /// The key wrapped under kek (RFC 3394): key is 16 bytes or more and a
 /// multiple of 8, and the result is 8 bytes longer, in time that depends
 /// on the length of the key alone.
-pub fn wrap(kek: string, key: string) -> Result[string, Error] {
+pub fn wrap(kek: string, key: string) -> string! {
     let c = cipher(kek)?
     if key.len() < 16 || key.len() % 8 != 0 { return Err(InputLength(got: key.len())) }
     let mut r = words(key, 0)
@@ -146,7 +146,7 @@ pub fn wrap(kek: string, key: string) -> Result[string, Error] {
 
 /// The key that wrap wrapped under kek, or Integrity, in time that does
 /// not depend on what the wrapped value decrypts to.
-pub fn unwrap(kek: string, wrapped: string) -> Result[string, Error] {
+pub fn unwrap(kek: string, wrapped: string) -> string! {
     let c = cipher(kek)?
     if wrapped.len() < 24 || wrapped.len() % 8 != 0 { return Err(InputLength(got: wrapped.len())) }
     let mut r = words(wrapped, 8)
@@ -162,7 +162,7 @@ pub fn unwrap(kek: string, wrapped: string) -> Result[string, Error] {
 /// secret wrapped under kek with padding (RFC 5649): secret is 1 byte
 /// or more, and the result is its length rounded up to a multiple of 8,
 /// plus 8, in time that depends on the length of the secret alone.
-pub fn wrap_pad(kek: string, secret: string) -> Result[string, Error] {
+pub fn wrap_pad(kek: string, secret: string) -> string! {
     let c = cipher(kek)?
     let m = secret.len()
     if m == 0 || m as u64 > 0xFFFF_FFFF { return Err(InputLength(got: m)) }
@@ -188,7 +188,7 @@ pub fn wrap_pad(kek: string, secret: string) -> Result[string, Error] {
 /// The secret that wrap_pad wrapped under kek, or Integrity, in time
 /// that does not depend on what the wrapped value decrypts to nor on
 /// which of its checks failed.
-pub fn unwrap_pad(kek: string, wrapped: string) -> Result[string, Error] {
+pub fn unwrap_pad(kek: string, wrapped: string) -> string! {
     let c = cipher(kek)?
     let n8 = wrapped.len()
     if n8 < 16 || n8 % 8 != 0 { return Err(InputLength(got: n8)) }

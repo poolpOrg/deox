@@ -60,7 +60,10 @@ Implementation status: the design of this section is #608's; the
 checker and the backends still implement the earlier one, with `own`,
 `.copy()`, `-> borrow T`, `ref`, `ref mut` and `weak`, until #608's
 steps 9 to 12. Where this section and the code disagree, this section
-is the target and the code is the debt.
+is the target and the code is the debt. Lists and maps already keep
+their buffers as §2.2 says, counted and copied on the first change
+through a shared one, so a `.copy()` of either costs an increment;
+assigning one still moves it, until step 9c.
 
 ### 2.1 Values, resources and shared objects
 
@@ -5972,6 +5975,10 @@ literal outside its package needs every field visible.
 
 A method with one of these names and another signature is not an
 operator method, and using the operator says which signature it needs.
+A type needs none of `equals`, `compare`, `hash` or `format` for its
+operator when its fields have them: it derives them (§3), and declares
+one only to mean something else, as a number type whose
+representation is not its value does.
 
 Implementation status: in, except that the checker only tests that
 `equals` and `compare` exist; another signature reaches the C compiler.
