@@ -193,7 +193,7 @@ fn solve[T: field + copyable](a: mut [3][4]T) -> [3]T {
             for k in c..4 as size { a[r][k] = a[r][k] - f * a[c][k] }
         }
     }
-    let mut x = [T.zero(), T.zero(), T.zero()]
+    let mut x: [3]T = [T.zero(), T.zero(), T.zero()]
     let mut i: size = 3
     while i > 0 {
         i -= 1

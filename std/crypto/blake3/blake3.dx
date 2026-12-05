@@ -580,7 +580,7 @@ let stream_end: u64 = 0xFFFF_FFFF_FFFF_FFFF
 pub fn (o: mut Output) take(n: size) -> string {
     let mut left = n
     if left as u64 > stream_end - o.pos { left = (stream_end - o.pos) as size }
-    let mut out = strbuf()
+    let mut out = ""
     while left > 0 {
         let index = o.pos / 64
         if !o.fresh || o.cached_at != index {
@@ -605,7 +605,7 @@ pub fn (o: mut Output) take(n: size) -> string {
         left -= took
         o.pos += took as u64
     }
-    return out.into_string()
+    return out
 }
 
 /// take, as the io.Reader interface spells it: max bytes each time,

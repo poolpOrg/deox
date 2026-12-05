@@ -166,7 +166,7 @@ fn reasm() -> Reasm {
 fn (r: mut Reasm) insert(off: u64, data: string) -> string {
     if off + data.len() as u64 <= r.contig { return "" }
     r.chunks.push(Chunk{ off: off, data: data.copy() })
-    let mut out = strbuf()
+    let mut out = ""
     let mut moved = true
     while moved {
         moved = false
@@ -187,7 +187,7 @@ fn (r: mut Reasm) insert(off: u64, data: string) -> string {
             }
         }
     }
-    return out.into_string()
+    return out
 }
 
 // One packet number space (RFC 9000 §12.3), with the keys of its level.
@@ -1655,7 +1655,7 @@ fn (m: mut Machine) read(id: u64, max: size) -> Result[Option[string], StreamErr
         if m.closing() { return Err(StreamError.Closed) }
         return Ok(None)
     }
-    let mut out = strbuf()
+    let mut out = ""
     let mut n: size = 0
     while n < max && m.streams[id].ready.len() > 0 {
         let piece = m.streams[id].ready.remove(0)
@@ -1675,7 +1675,7 @@ fn (m: mut Machine) read(id: u64, max: size) -> Result[Option[string], StreamErr
     }
     m.window_update()
     m.signal(id)
-    return Ok(Some(out.into_string()))
+    return Ok(Some(out))
 }
 
 fn (m: mut Machine) window_update() {
@@ -1753,12 +1753,12 @@ fn (m: mut Machine) poll_send(now: int) -> Option[(string, string)] {
         if budget < datagram_size { return None }
         plans[0].1.push(Frame.Padding(n: datagram_size - used))
     }
-    let mut dgram = strbuf()
+    let mut dgram = ""
     for (i, frames, eliciting) in plans {
         dgram.push(m.seal(i, frames, eliciting))
         if m.is_client && i == 1 { m.drop_keys(0) }
     }
-    let out = dgram.into_string()
+    let out = dgram
     m.bytes_sent += out.len() as u64
     m.stats.sent += 1
     m.pacer.spend(out.len() as u64)
@@ -1766,7 +1766,7 @@ fn (m: mut Machine) poll_send(now: int) -> Option[(string, string)] {
 }
 
 fn frame_len(f: Frame) -> size {
-    let mut sb = strbuf()
+    let mut sb = ""
     f.encode(&sb)
     return sb.len()
 }
@@ -1925,7 +1925,7 @@ fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut size) {
         let frame_room = (left - 25) as u64
         if take > frame_room { take = frame_room }
         if take == 0 && !fin_due { continue }
-        let mut data = strbuf()
+        let mut data = ""
         while (data.len() as u64) < take {
             let piece = m.streams[id].out.remove(0)
             let want = (take - data.len() as u64) as size
@@ -1938,7 +1938,7 @@ fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut size) {
         }
         m.streams[id].out_len -= take
         let fin = m.streams[id].fin_queued && m.streams[id].out_len == 0
-        let f = Frame.Stream(id: id, offset: s.sent, data: data.into_string(), fin: fin)
+        let f = Frame.Stream(id: id, offset: s.sent, data: data, fin: fin)
         m.streams[id].sent += take
         m.sent_data += take
         if fin { m.streams[id].fin_sent = true }
@@ -1987,11 +1987,11 @@ fn (m: mut Machine) seal(i: size, frames: List[Frame], eliciting: bool) -> strin
 fn stateless_reset(token: string, n: size, random: fn(size) -> string) -> string {
     if n < 21 || token.len() != 16 { panic("quic: a stateless reset is 21 bytes at least, with a token of 16") }
     let r = random(n - 16)
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(0x40 | (r[0] & 0x3f))
     sb.push(r[1..])
     sb.push(token)
-    return sb.into_string()
+    return sb
 }
 
 /// The stateless reset token of this side's first connection ID: a

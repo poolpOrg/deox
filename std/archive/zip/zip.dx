@@ -512,14 +512,14 @@ pub fn (a: Archive) read_entry_max(i: size, max: size) -> Result[string, Error] 
         if e.compressed_size != e.size { return Err(Corrupt(name: e.name.copy(), why: "a stored member whose two sizes differ")) }
         content = raw
     } else if e.method == deflated {
-        let mut out = strbuf()
+        let mut out = ""
         match flate.inflate_into(&out, raw, e.size) {
             Ok(_)             => { }
             Err(TooLarge(_))  => return Err(Corrupt(name: e.name.copy(), why: f"more data than the {e.size} bytes the directory announces"))
             Err(Truncated(_)) => return Err(Corrupt(name: e.name.copy(), why: "the compressed data ends early"))
             Err(Corrupt(why)) => return Err(Corrupt(name: e.name.copy(), why: why.copy()))
         }
-        content = out.into_string()
+        content = out
     } else {
         return Err(Unsupported(name: e.name.copy(), why: f"compression method {e.method}"))
     }
@@ -612,7 +612,7 @@ fn check(m: Member) -> Result[(), Error] {
 }
 
 // timestamp is the extended timestamp field, for times it can hold.
-fn timestamp(sb: mut strbuf, modified: int) {
+fn timestamp(sb: mut string, modified: int) {
     if modified <= 0 || modified >= 2147483648 { return }
     binary.push_u16_le(&sb, 0x5455)
     binary.push_u16_le(&sb, 5)
@@ -625,7 +625,7 @@ fn timestamp(sb: mut strbuf, modified: int) {
 // ZIP64 field says they are eight bytes there.
 fn local_header(c: Central, streamed: bool) -> string {
     let big = streamed || c.csize >= 0xFFFFFFFF || c.usize >= 0xFFFFFFFF
-    let mut extra = strbuf()
+    let mut extra = ""
     if big {
         binary.push_u16_le(&extra, 1)
         binary.push_u16_le(&extra, 16)
@@ -634,7 +634,7 @@ fn local_header(c: Central, streamed: bool) -> string {
     }
     timestamp(&extra, c.modified)
     let (date, clock) = unix_to_dos(c.modified)
-    let mut sb = strbuf()
+    let mut sb = ""
     LocalHeader{
         sig: sig_local,
         needed: if big { 45 } else { 20 },
@@ -649,8 +649,8 @@ fn local_header(c: Central, streamed: bool) -> string {
         extra_len: extra.len() as u16,
     }.push(&sb)
     sb.push(c.name)
-    sb.push(extra.into_string())
-    return sb.into_string()
+    sb.push(extra)
+    return sb
 }
 
 fn (w: mut Writer[W]) put(data: string) -> Result[(), Error] {
@@ -689,9 +689,9 @@ pub fn (w: mut Writer[W]) add(m: Member, data: string) -> Result[(), Error] {
     let mut body = data.copy()
     if m.method == deflated && data.len() > 0 {
         w.fresh(m.level)
-        let mut out = strbuf()
+        let mut out = ""
         w.d.add(&out, data, true)
-        let packed = out.into_string()
+        let packed = out
         if packed.len() < data.len() { body = packed } else { c.method = stored as u16 }
     } else {
         c.method = stored as u16
@@ -766,10 +766,10 @@ fn (w: mut Writer[W]) emit(last: bool) -> Result[(), Error] {
         w.cur.csize += data.len()
         return w.put(data)
     }
-    let mut out = strbuf()
+    let mut out = ""
     w.d.add(&out, data, last)
     w.cur.csize += out.len()
-    return w.put(out.into_string())
+    return w.put(out)
 }
 
 /// Adds data to the member begin started.
@@ -809,9 +809,9 @@ pub fn (w: Writer[W]) failure() -> string {
 pub fn (w: mut Writer[W]) end() -> Result[(), Error] {
     if !w.open { return Err(Entry(why: "no member has been begun")) }
     w.emit(true)?
-    let mut sb = strbuf()
+    let mut sb = ""
     Descriptor64{ sig: sig_descriptor, crc: w.cur.crc, csize: w.cur.csize as u64, usize: w.cur.usize as u64 }.push(&sb)
-    w.put(sb.into_string())?
+    w.put(sb)?
     w.done.push(w.cur.copy())
     w.open = false
     return Ok
@@ -832,18 +832,18 @@ pub fn (w: mut Writer[W]) close() -> Result[(), Error] {
     w.closed = true
     if w.comment.len() > 65535 { return Err(Entry(why: "an archive comment over 65535 bytes")) }
     let start = w.at
-    let mut sb = strbuf()
+    let mut sb = ""
     for c in w.done {
-        let mut extra = strbuf()
+        let mut extra = ""
         let big = c.usize >= 0xFFFFFFFF || c.csize >= 0xFFFFFFFF || c.offset >= 0xFFFFFFFF
         if big {
-            let mut fields = strbuf()
+            let mut fields = ""
             if c.usize >= 0xFFFFFFFF { binary.push_u64_le(&fields, c.usize as u64) }
             if c.csize >= 0xFFFFFFFF { binary.push_u64_le(&fields, c.csize as u64) }
             if c.offset >= 0xFFFFFFFF { binary.push_u64_le(&fields, c.offset as u64) }
             binary.push_u16_le(&extra, 1)
             binary.push_u16_le(&extra, fields.len() as u16)
-            extra.push(fields.into_string())
+            extra.push(fields)
         }
         timestamp(&extra, c.modified)
         let (date, clock) = unix_to_dos(c.modified)
@@ -869,7 +869,7 @@ pub fn (w: mut Writer[W]) close() -> Result[(), Error] {
             offset: if c.offset >= 0xFFFFFFFF { 0xFFFFFFFF } else { c.offset as u32 },
         }.push(&sb)
         sb.push(c.name)
-        sb.push(extra.into_string())
+        sb.push(extra)
         sb.push(c.comment)
     }
     let len = sb.len()
@@ -901,7 +901,7 @@ pub fn (w: mut Writer[W]) close() -> Result[(), Error] {
         comment_len: w.comment.len() as u16,
     }.push(&sb)
     sb.push(w.comment)
-    return w.put(sb.into_string())
+    return w.put(sb)
 }
 
 /// Runs when a Writer goes out of scope: closes it if close() was not

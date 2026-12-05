@@ -125,7 +125,7 @@ fn closure(xs: List[int]) -> int {
 }
 fn arrays(i: size) -> int {
     if i < 0 { return 0 }
-    let a = [1, 2, 3, 4]
+    let a: [4]int = [1, 2, 3, 4]
     let mut s = a[3]                            // proven
     s += a[i & 3]                               // proven
     s += a[i % 4]                               // proven
@@ -470,7 +470,7 @@ fn main() { }
 // TestBoundsErrors checks the indices the checker proves out of range.
 func TestBoundsErrors(t *testing.T) {
 	src := `fn main() {
-    let a = [1, 2, 3]
+    let a: [3]int = [1, 2, 3]
     let xs = List.filled(3, 0)
     print(f"{a[3]}")
     for i in (0 as size)..5 { print(f"{a[i]}") }

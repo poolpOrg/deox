@@ -138,32 +138,6 @@ void dx_repl_push_field(dx_sb *sb, dx_string s) {
 	dx_sb_push_str(sb, s);
 }
 
-/* A string as the session shows it: quoted, with what would not read
- * back escaped. */
-void dx_sb_push_quoted(dx_sb *sb, dx_string s) {
-	const unsigned char *p = (const unsigned char *)dx_str_data(s);
-	dx_sb_push_byte(sb, '"');
-	for (dx_size i = 0; i < s.len; i++) {
-		unsigned char c = p[i];
-		switch (c) {
-		case '"': dx_sb_push_cstr(sb, "\\\""); break;
-		case '\\': dx_sb_push_cstr(sb, "\\\\"); break;
-		case '\n': dx_sb_push_cstr(sb, "\\n"); break;
-		case '\t': dx_sb_push_cstr(sb, "\\t"); break;
-		case '\r': dx_sb_push_cstr(sb, "\\r"); break;
-		default:
-			if (c < 0x20 || c == 0x7f) {
-				char e[8];
-				snprintf(e, sizeof e, "\\x%02x", c);
-				dx_sb_push_cstr(sb, e);
-			} else {
-				dx_sb_push_byte(sb, (char)c);
-			}
-		}
-	}
-	dx_sb_push_byte(sb, '"');
-}
-
 /* The slots of the session's functions, by key: each holds the newest
  * loaded definition, which the copies of earlier inputs call (step 4 of
  * docs/repl.md). A slot is never freed: the units stay loaded. */

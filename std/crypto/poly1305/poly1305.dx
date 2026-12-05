@@ -260,11 +260,11 @@ pub fn (m: Mac) sum() -> string {
     // A tag is public: it is sent with the message.
     let t = m.tag()
     let tag = declassify((t[1] as u128 << 64) | t[0] as u128)
-    let mut out = strbuf()
+    let mut out = ""
     out.reserve(tag_size)
     binary.push_u64_le(&out, u64.truncate(tag))
     binary.push_u64_le(&out, u64.truncate(tag >> 64))
-    return out.into_string()
+    return out
 }
 
 // The tag of everything fed so far, as two little-endian words, still

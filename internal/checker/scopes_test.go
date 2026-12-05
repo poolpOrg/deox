@@ -83,7 +83,7 @@ fn named() -> Result[int, Fail] { return Ok(1) }
     with s = task.scope() {
         s.start(work)
         s.wait()?
-    }`, "start starts a task on work, a function value of type fn() -> Result[int, Error] that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: s.start(fn() { ... })"},
+    }`, "start starts a task on work, a function value of type fn() -> int! that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: s.start(fn() { ... })"},
 	}
 	for _, tc := range cases {
 		checkScopeCase(t, tc.name, head+fn+"    "+tc.body+"\n    return Ok\n}\nfn main() {}\n", tc.want)

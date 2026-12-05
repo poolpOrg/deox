@@ -166,7 +166,7 @@ fn hex_digit(b: u8) -> int {
     return -1
 }
 
-fn push_utf8(sb: mut strbuf, code: int) {
+fn push_utf8(sb: mut string, code: int) {
     if code < 0x80 {
         sb.push_byte(code as u8)
     } else if code < 0x800 {
@@ -198,13 +198,13 @@ fn parse_hex4(s: string, pos: mut size) -> Result[int, Error] {
 
 fn parse_string(s: string, pos: mut size) -> Result[string, Error] {
     pos += 1
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         if pos >= s.len() { return fail(pos, "unterminated string") }
         let c = s[pos]
         if c == '"' {
             pos += 1
-            return Ok(sb.into_string())
+            return Ok(sb)
         }
         if c < 32 { return fail(pos, "control character in string") }
         if c >= 0x80 {
@@ -437,7 +437,7 @@ let hex_digits = "0123456789abcdef"
 // A string in its JSON spelling. Whole UTF-8 sequences go out as they
 // are, and a byte that is part of none as U+FFFD, so the output is
 // JSON whatever the string held.
-fn write_string(s: string, sb: mut strbuf) {
+fn write_string(s: string, sb: mut string) {
     sb.push_byte('"')
     let mut i: size = 0
     while i < s.len() {
@@ -464,7 +464,7 @@ fn write_string(s: string, sb: mut strbuf) {
     sb.push_byte('"')
 }
 
-fn write_number(n: f64, sb: mut strbuf) {
+fn write_number(n: f64, sb: mut string) {
     if n != n || n > 1.7976931348623157e308 || n < -1.7976931348623157e308 {
         sb.push("null")
         return
@@ -487,7 +487,7 @@ fn sorted_keys(m: Map[string, Value]) -> List[string] {
     return keys
 }
 
-fn write_items(items: List[Value], sb: mut strbuf) {
+fn write_items(items: List[Value], sb: mut string) {
     sb.push("[")
     for i in 0..items.len() {
         if i > 0 { sb.push(",") }
@@ -499,7 +499,7 @@ fn write_items(items: List[Value], sb: mut strbuf) {
     sb.push("]")
 }
 
-fn write_members(m: Map[string, Value], sb: mut strbuf) {
+fn write_members(m: Map[string, Value], sb: mut string) {
     sb.push("{")
     let keys = sorted_keys(m)
     for i in 0..keys.len() {
@@ -515,7 +515,7 @@ fn write_members(m: Map[string, Value], sb: mut strbuf) {
     sb.push("}")
 }
 
-fn write(v: Value, sb: mut strbuf) {
+fn write(v: Value, sb: mut string) {
     match v {
         Null         => sb.push("null")
         Bool(b)      => sb.push(if b { "true" } else { "false" })
@@ -531,7 +531,7 @@ fn write(v: Value, sb: mut strbuf) {
 /// are not UTF-8 as U+FFFD. It recurses once per level of nesting,
 /// which a Value from parse keeps within max_depth.
 pub fn (v: Value) encode() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     write(v, &sb)
-    return sb.into_string()
+    return sb
 }

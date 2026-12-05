@@ -139,7 +139,7 @@ let mut COUNTER: u64 = 0
     }
 }
 @kernel fn options(i: size, xs: []u32, ys: mut []u32) {
-    let o: Option[u32] = Some(xs[i])                           // ERROR "a kernel cannot hold a value of type Option[u32]: Option[u32] has a payload"
+    let o: Option[u32] = Some(xs[i])                           // ERROR "a kernel cannot hold a value of type u32?: u32? has a payload"
 }
 
 // The dispatch.

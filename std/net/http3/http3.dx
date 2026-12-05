@@ -160,22 +160,22 @@ let setting_qpack_max_table_capacity: u64 = 0x01
 let setting_max_field_section_size: u64 = 0x06
 let setting_qpack_blocked_streams: u64 = 0x07
 
-fn put_frame(sb: mut strbuf, kind: u64, payload: string) {
+fn put_frame(sb: mut string, kind: u64, payload: string) {
     quic.put_varint(&sb, kind)
     quic.put_varint(&sb, payload.len() as u64)
     sb.push(payload)
 }
 
 fn frame(kind: u64, payload: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     put_frame(&sb, kind, payload)
-    return sb.into_string()
+    return sb
 }
 
 // The SETTINGS this side sends: its field section limit, and its
 // dynamic table and blocked streams when it has them.
 fn settings_frame(lim: Limits) -> string {
-    let mut p = strbuf()
+    let mut p = ""
     quic.put_varint(&p, setting_max_field_section_size)
     quic.put_varint(&p, lim.max_field_section as u64)
     if lim.qpack_capacity > 0 {
@@ -184,7 +184,7 @@ fn settings_frame(lim: Limits) -> string {
         quic.put_varint(&p, setting_qpack_blocked_streams)
         quic.put_varint(&p, lim.qpack_blocked)
     }
-    return frame(frame_settings, p.into_string())
+    return frame(frame_settings, p)
 }
 
 // What the peer's SETTINGS say: the largest field section it takes

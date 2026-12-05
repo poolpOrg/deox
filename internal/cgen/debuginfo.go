@@ -123,7 +123,7 @@ func (g *Gen) debugVtable(name string, iface *types.Named, concrete types.Type, 
 	if g.dbg == nil {
 		g.dbg = &debugState{types: map[string]types.Type{}, vtables: map[string]debugVtable{}}
 	}
-	g.dbg.vtables[name] = debugVtable{Iface: iface.String(), Type: concrete.String(), Box: box}
+	g.dbg.vtables[name] = debugVtable{Iface: types.LongString(iface), Type: types.LongString(concrete), Box: box}
 }
 
 // debugScope marks, in the C block where a frame local is declared, that
@@ -149,7 +149,7 @@ func debugSourceName(inst *fnInst) string {
 	case fn.Recv != nil:
 		s += "." + fn.Recv.Obj.Name()
 	case fn.Sig != nil && fn.Sig.Recv != nil:
-		s += "." + fn.Sig.Recv.Type.String()
+		s += "." + types.LongString(fn.Sig.Recv.Type)
 	}
 	s += "." + fn.Name()
 	if len(inst.binds) > 0 {
@@ -165,11 +165,11 @@ func debugSourceName(inst *fnInst) string {
 				return keys[i].Name < keys[j].Name
 			}
 			// Tied, as a method's T and its receiver's: by the binding.
-			return inst.binds[keys[i]].String() < inst.binds[keys[j]].String()
+			return types.LongString(inst.binds[keys[i]]) < types.LongString(inst.binds[keys[j]])
 		})
 		var parts []string
 		for _, tp := range keys {
-			parts = append(parts, inst.binds[tp].String())
+			parts = append(parts, types.LongString(inst.binds[tp]))
 		}
 		s += "[" + strings.Join(parts, ", ") + "]"
 	}
@@ -178,15 +178,15 @@ func debugSourceName(inst *fnInst) string {
 
 // debugDescribe is the description of the C type name of t.
 func (g *Gen) debugDescribe(t types.Type) debugType {
-	d := debugType{Name: t.String()}
+	d := debugType{Name: types.LongString(t)}
 	if pt, ok := g.optNiche(t); ok {
-		d.Kind, d.Elem = "niche", pt.String()
+		d.Kind, d.Elem = "niche", types.LongString(pt)
 		return d
 	}
 	switch x := t.(type) {
 	case *types.Basic:
 		// A number with a unit: the unit, and the number it is to C.
-		d.Kind, d.Elem = "unit", types.WithUnit(x, nil).String()
+		d.Kind, d.Elem = "unit", types.LongString(types.WithUnit(x, nil))
 	case *types.Tuple:
 		d.Kind = "tuple"
 	case *types.Signature:
@@ -219,7 +219,7 @@ func (g *Gen) debugDescribe(t types.Type) debugType {
 		default:
 			d.Kind = "named"
 			if u != nil {
-				d.Elem = u.String()
+				d.Elem = types.LongString(u)
 			}
 		}
 	default:

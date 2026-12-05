@@ -164,6 +164,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "e\n3\nnone\n0.5\n",
 		},
 		{
+			file:    "shortforms.dx",
+			wantOut: "2 12 none 2 7 none 3\ntrue true true 5 2\nerr: not a number\n",
+		},
+		{
 			file:    "errclosure.dx",
 			wantOut: "3\nno\nx\nexplicit\ninner\nboxed\n1.5\nzero\n9\nempty\n7\n3\n",
 		},
@@ -1366,6 +1370,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "0 4 5\n3 1 false 9 3 2 9\n6 3 true 18 6 5 216\n",
 		},
 		{
+			file:    "stringgrow.dx",
+			wantOut: "ab abcd abcd[4]2\none;two;!\n0 zabcd\n[][x][y] [][g] [p0]\n",
+		},
+		{
 			file:    "carry.dx",
 			wantOut: "0 0 0 1 1\n2 18282773015276577824 1 1 0\n4294967295 1 4294967295 1\n3 0 1 1 4294967295 1\n18446744073709551615 1\n",
 		},
@@ -1837,6 +1845,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.dx", must: true},
 		{file: "../checker/testdata/ok/opborrows.dx", must: true},
 		{file: "../checker/testdata/ok/operators.dx", must: true},
+		{file: "../checker/testdata/ok/derivedorder.dx", must: true},
+		{file: "../checker/testdata/ok/derivedformat.dx", must: true},
 		{file: "../checker/testdata/ok/ownerror.dx", must: true},
 		{file: "../checker/testdata/ok/nonetest.dx", must: true},
 		{file: "../checker/testdata/ok/slicemax.dx", must: true},
@@ -1901,6 +1911,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/swapreplace.dx", must: true},
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
+		{file: "../checker/testdata/ok/shortforms.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
 		{file: "../checker/testdata/ok/mutslice.dx", must: true},
 		{file: "../checker/testdata/ok/arrayloop.dx", must: true},
@@ -2047,6 +2058,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/unrollnest.dx", must: true},
 		{file: "../checker/testdata/ok/constparam.dx", must: true},
 		{file: "../checker/testdata/ok/carry.dx", must: true},
+		{file: "../checker/testdata/ok/stringgrow.dx", must: true},
 		{file: "../checker/testdata/ok/wideconst.dx", must: true},
 		{file: "../checker/testdata/ok/numericparam.dx", must: true},
 		{file: "../checker/testdata/ok/matchtypeparam.dx", must: true},

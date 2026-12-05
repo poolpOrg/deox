@@ -160,8 +160,8 @@ fn (n: mut Net) advance() -> bool {
 // Ok with the time it took; Err with what went wrong.
 fn (n: mut Net) transfer(streams: size, size: size, limit: int) -> Result[int, string] {
     let mut ids = List[u64]()
-    let mut at_server = Map[u64, strbuf]()
-    let mut at_client = Map[u64, strbuf]()
+    let mut at_server = Map[u64, string]()
+    let mut at_client = Map[u64, string]()
     let mut server_done = Set[u64]()
     let mut client_done = Set[u64]()
     let mut answered = Set[u64]()
@@ -183,16 +183,16 @@ fn (n: mut Net) transfer(streams: size, size: size, limit: int) -> Result[int, s
         let moved = n.step()
         while let Some(e) = n.s.poll_event() {
             match e {
-                Opened(id) => at_server.insert(id, strbuf())
+                Opened(id) => at_server.insert(id, "")
                 _          => { }
             }
         }
         for id in at_server.keys() {
             if server_done.contains(id) { continue }
-            let mut sb = strbuf()
+            let mut sb = ""
             let ended = read_all(&n.s, id, &sb)
-            let mut acc = at_server.remove(id) or strbuf()
-            acc.push(sb.into_string())
+            let mut acc = at_server.remove(id) or ""
+            acc.push(sb)
             at_server.insert(id, acc)
             if ended { discard server_done.insert(id) }
             if !answered.contains(id) {
@@ -204,18 +204,18 @@ fn (n: mut Net) transfer(streams: size, size: size, limit: int) -> Result[int, s
         while let Some(_) = n.c.poll_event() { }
         for id in ids {
             if client_done.contains(id) { continue }
-            let mut sb = strbuf()
+            let mut sb = ""
             let ended = read_all(&n.c, id, &sb)
-            let mut acc = at_client.remove(id) or strbuf()
-            acc.push(sb.into_string())
+            let mut acc = at_client.remove(id) or ""
+            acc.push(sb)
             at_client.insert(id, acc)
             if ended { discard client_done.insert(id) }
         }
         if !moved && !n.advance() { return Err("nothing more will happen") }
     }
     for id in ids {
-        let got_s = (at_server.remove(id) or strbuf()).into_string()
-        let got_c = (at_client.remove(id) or strbuf()).into_string()
+        let got_s = (at_server.remove(id) or "")
+        let got_c = (at_client.remove(id) or "")
         if got_s != pattern(id, size, false) { return Err(f"stream {id} at the server: {got_s.len()} bytes, not what was sent") }
         if got_c != pattern(id, size, true) { return Err(f"stream {id} at the client: {got_c.len()} bytes, not what was sent") }
     }
@@ -298,9 +298,9 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     assert(p.c.cc.ssthresh < 0xffffffffffffffff, "the loss ended slow start")
     p.settle()
     discard events(&p.s)
-    let mut sb = strbuf()
+    let mut sb = ""
     assert(read_all(&p.s, id, &sb), "the stream ended")
-    assert(sb.into_string() == "part 0;part 1;part 2;part 3;part 4;", "and is whole")
+    assert(sb == "part 0;part 1;part 2;part 3;part 4;", "and is whole")
 }
 
 @test fn a_single_lost_packet_is_recovered_by_the_time_threshold() {
@@ -320,9 +320,9 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     assert(p.c.stats.lost_by_time == 1 && p.c.stats.lost_by_packets == 0, f"lost by time: {p.c.stats.lost_by_time}, by packets {p.c.stats.lost_by_packets}, probes {p.c.stats.ptos}")
     p.settle()
     discard events(&p.s)
-    let mut sb = strbuf()
+    let mut sb = ""
     assert(read_all(&p.s, id, &sb), "the stream ended")
-    assert(sb.into_string() == "first second", "and is whole")
+    assert(sb == "first second", "and is whole")
 }
 
 @test fn a_tail_loss_is_recovered_by_the_probe_timeout() {

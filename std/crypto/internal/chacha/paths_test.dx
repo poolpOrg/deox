@@ -7,13 +7,13 @@
 import "encoding/binary"
 
 fn noise(seed: u64, n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x = seed
     for _ in 0..n {
         x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn agree(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size) {
@@ -52,10 +52,10 @@ fn agree(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size) {
 // block: the first sixteen bytes of RFC 8439 §2.3.2's block, under its
 // key, nonce and counter 1, from zeros.
 @test fn a_group_is_the_block_function() {
-    let mut key = strbuf()
+    let mut key = ""
     for i in 0..32 as size { key.push_byte(u8.truncate(i)) }
     let nonce = "\x00\x00\x00\x09\x00\x00\x00\x4a\x00\x00\x00\x00"
-    let st = state(key.into_string(), 0, nonce, 0)
+    let st = state(key, 0, nonce, 0)
     let zeros = strings_of_zeros(1024)
     let mut blk = [1024]u8{}
     xor_group(st, 1, zeros, 0, 16, &blk[..], true)
@@ -81,7 +81,7 @@ fn agree(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size) {
 }
 
 fn strings_of_zeros(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n { sb.push_byte(0) }
-    return sb.into_string()
+    return sb
 }

@@ -73,10 +73,10 @@ fn cipher(kek: string) -> Result[aes.Cipher, Error] {
 
 // One AES block of two big-endian words, encrypted or decrypted.
 fn block(c: aes.Cipher, hi: u64, lo: u64, decrypt: bool) -> (u64, u64) {
-    let mut b = strbuf()
+    let mut b = ""
     binary.push_u64_be(&b, hi)
     binary.push_u64_be(&b, lo)
-    let s = b.into_string()
+    let s = b
     // Sixteen bytes are a block, which neither call refuses.
     let out = if decrypt { c.decrypt_block(s) or "" } else { c.encrypt_block(s) or "" }
     return (binary.u64_be(out, 0), binary.u64_be(out, 8))
@@ -127,10 +127,10 @@ fn words(s: string, at: size) -> List[u64] {
 }
 
 fn bytes(a: u64, r: List[u64]) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     binary.push_u64_be(&out, a)
     for w in r { binary.push_u64_be(&out, w) }
-    return out.into_string()
+    return out
 }
 
 /// The key wrapped under kek (RFC 3394): key is 16 bytes or more and a
@@ -154,9 +154,9 @@ pub fn unwrap(kek: string, wrapped: string) -> Result[string, Error] {
     // One comparison of the whole check value: its outcome is the
     // answer, public from here, to TestCtValgrind as well.
     if marks.defined(a ^ iv) != 0 { return Err(Integrity) }
-    let mut out = strbuf()
+    let mut out = ""
     for w in r { binary.push_u64_be(&out, w) }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// secret wrapped under kek with padding (RFC 5649): secret is 1 byte
@@ -166,19 +166,19 @@ pub fn wrap_pad(kek: string, secret: string) -> Result[string, Error] {
     let c = cipher(kek)?
     let m = secret.len()
     if m == 0 || m as u64 > 0xFFFF_FFFF { return Err(InputLength(got: m)) }
-    let mut padded = strbuf()
+    let mut padded = ""
     padded.push(secret)
     while padded.len() % 8 != 0 { padded.push_byte(0) }
-    let p = padded.into_string()
+    let p = padded
     let a = (aiv << 32) | m as u64
     if p.len() == 8 {
         // One block: the check value and the secret, encrypted once
         // (RFC 5649, 4.1).
         let (hi, lo) = block(c, a, binary.u64_be(p, 0), false)
-        let mut out = strbuf()
+        let mut out = ""
         binary.push_u64_be(&out, hi)
         binary.push_u64_be(&out, lo)
-        return Ok(out.into_string())
+        return Ok(out)
     }
     let mut r = words(p, 0)
     let first = wrap_words(c, a, &r)
@@ -220,8 +220,8 @@ pub fn unwrap_pad(kek: string, wrapped: string) -> Result[string, Error] {
     // The verdict is the answer, and with it the length: public from
     // here, to TestCtValgrind as well (docs/assurance.md).
     if marks.defined(bad) != 0 { return Err(Integrity) }
-    let mut out = strbuf()
+    let mut out = ""
     for w in r { binary.push_u64_be(&out, w) }
-    let s = out.into_string()
+    let s = out
     return Ok(s[0..marks.defined(m) as size].copy())
 }

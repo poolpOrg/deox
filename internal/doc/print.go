@@ -291,6 +291,12 @@ func (p *printer) typ(t ast.Type) {
 	case *ast.ChanType:
 		p.text("chan ")
 		p.typ(t.Elem)
+	case *ast.OptionalType:
+		p.typ(t.Elem)
+		p.text("?")
+	case *ast.FallibleType:
+		p.typ(t.Elem)
+		p.text("!")
 	case *ast.PtrType:
 		p.text("*")
 		if t.Mut {

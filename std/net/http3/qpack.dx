@@ -315,7 +315,7 @@ fn huffman() -> Huffman {
 // it: the end-of-string symbol inside the string, padding of more
 // than seven bits, or padding that is not ones (RFC 7541 §5.2).
 fn (h: Huffman) decode(data: string) -> Result[string, string] {
-    let mut out = strbuf()
+    let mut out = ""
     let mut acc: u64 = 0
     let mut have: u64 = 0
     let mut node: size = 0
@@ -364,7 +364,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
     if node != 0 {
         if !ones || depth > 7 { return Err("huffman: a string that ends inside a code") }
         if have > 0 { return Err("huffman: padding longer than seven bits") }
-        return Ok(out.into_string())
+        return Ok(out)
     }
     // Fewer than eight bits may still hold a last symbol: they are
     // looked up as if ones followed, which is what padding is.
@@ -376,7 +376,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
         acc &= (1 as u64 << have) - 1
     }
     if have > 0 && acc != (1 as u64 << have) - 1 { return Err("huffman: padding that is not ones") }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 // How many bytes the Huffman code of s takes.
@@ -387,7 +387,7 @@ fn huffman_len(s: string) -> size {
 }
 
 // Appends the Huffman code of s, padded with ones.
-fn huffman_encode(sb: mut strbuf, s: string) {
+fn huffman_encode(sb: mut string, s: string) {
     let mut acc: u64 = 0
     let mut have: u64 = 0
     for i in 0..s.len() {
@@ -436,7 +436,7 @@ fn read_int(block: string, at: size, n: u8) -> Result[(u64, size), string] {
     }
 }
 
-fn write_int(sb: mut strbuf, first: u8, n: u8, value: u64) {
+fn write_int(sb: mut string, first: u8, n: u8, value: u64) {
     let full = (1 as u64 << n as u64) - 1
     if value < full {
         sb.push_byte(first | value as u8)
@@ -465,7 +465,7 @@ fn read_string(h: Huffman, block: string, at: size, n: u8) -> Result[(string, si
 
 // A string literal, Huffman-coded when that is shorter: first holds the
 // bits of the instruction above the Huffman flag.
-fn write_string(sb: mut strbuf, first: u8, n: u8, s: string) {
+fn write_string(sb: mut string, first: u8, n: u8, s: string) {
     let coded = huffman_len(s)
     if coded < s.len() {
         write_int(&sb, first | (1 << n), n, coded as u64)
@@ -493,7 +493,7 @@ fn static_find(name: string, value: string) -> (Option[size], Option[size]) {
 // of 0: each an index into the static table, a literal with a static
 // name, or a literal with its name.
 fn encode_section(fields: List[Field]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(0)
     sb.push_byte(0)
     for f in fields {
@@ -511,7 +511,7 @@ fn encode_section(fields: List[Field]) -> string {
             write_string(&sb, 0, 7, f.value)
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 // The lines of a field section, or why it does not decode, which
@@ -876,9 +876,9 @@ fn (d: QDecoder) dynamic(abs: u64, ric: u64) -> Result[Field, string] {
 fn (d: mut QDecoder) section_ack(stream_id: u64, ric: u64) -> string {
     if ric == 0 { return "" }
     if ric > d.known { d.known = ric }
-    let mut sb = strbuf()
+    let mut sb = ""
     write_int(&sb, 0x80, 7, stream_id)
-    return sb.into_string()
+    return sb
 }
 
 // An Insert Count Increment for what came since the encoder last heard
@@ -887,17 +887,17 @@ fn (d: mut QDecoder) increment() -> string {
     if d.table.inserted <= d.known { return "" }
     let n = d.table.inserted - d.known
     d.known = d.table.inserted
-    let mut sb = strbuf()
+    let mut sb = ""
     write_int(&sb, 0x00, 6, n)
-    return sb.into_string()
+    return sb
 }
 
 // A Stream Cancellation (§4.4.2), for a request stream reset before its
 // section was decoded.
 fn stream_cancellation(stream_id: u64) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     write_int(&sb, 0x40, 6, stream_id)
-    return sb.into_string()
+    return sb
 }
 
 // The encoding side of a connection's QPACK: the peer's table as this
@@ -924,13 +924,13 @@ fn (e: mut QEncoder) allow(peer_max: u64, mine: size) {
 // A section of fields, and the instructions for the peer's table that
 // go on the encoder stream first.
 fn (e: mut QEncoder) encode(fields: List[Field]) -> (string, string) {
-    let mut ins = strbuf()
+    let mut ins = ""
     if !e.started && e.table.max_capacity > 0 {
         e.started = true
         write_int(&ins, 0x20, 5, e.table.max_capacity as u64)
         e.table.capacity = e.table.max_capacity
     }
-    let mut lines = strbuf()
+    let mut lines = ""
     // Every reference is below what the peer acknowledged: the Base and
     // the Required Insert Count are known.
     let base = e.known
@@ -970,15 +970,15 @@ fn (e: mut QEncoder) encode(fields: List[Field]) -> (string, string) {
         }
         write_string(&lines, 0, 7, f.value)
     }
-    let mut sb = strbuf()
+    let mut sb = ""
     write_int(&sb, 0, 8, encode_ric(ric, e.table.max_capacity))
     if ric == 0 {
         sb.push_byte(0)
     } else {
         write_int(&sb, 0, 7, base - ric)
     }
-    sb.push(lines.into_string())
-    return (ins.into_string(), sb.into_string())
+    sb.push(lines)
+    return (ins, sb)
 }
 
 // The peer's decoder stream (§4.4): what it acknowledged. An Err closes

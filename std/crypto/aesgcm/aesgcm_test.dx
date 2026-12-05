@@ -13,20 +13,20 @@ fn unhex(s: string) -> string {
 // n bytes that depend on the seed, the same on every run.
 fn noise(seed: u64, n: size) -> string {
     let mut x = seed * 2 + 1
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         x = u64.wrapping_mul(x, 6364136223846793005)
         x = u64.wrapping_add(x, 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 // s with one bit flipped.
 fn flip(s: string, bit: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (1 as u8 << (bit % 8) as u8) } else { s[j] }) }
-    return sb.into_string()
+    return sb
 }
 
 fn must(r: Result[string, aead.Error]) -> string {

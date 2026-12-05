@@ -284,9 +284,9 @@ pub fn poly_key(st: [16]Secret[u32]) -> string {
     s[12] = 0
     let mut ks = [16]Secret[u32]{}
     block_words(s, &ks)
-    let mut out = strbuf()
+    let mut out = ""
     out.reserve(32)
     // The key leaves as a string, as a key comes in.
     for i in 0..8 as size { binary.push_u32_le(&out, declassify(ks[i])) }
-    return out.into_string()
+    return out
 }

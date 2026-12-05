@@ -18,23 +18,23 @@ fn unhex(s: string) -> string {
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[(state >> 33) as size % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
-    return sb.into_string()
+    return sb
 }
 
 fn noise(seed: u64, n: size) -> string {
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn refused(data: string) -> string {
@@ -69,14 +69,14 @@ fn refused(data: string) -> string {
 }
 
 @test fn round_trips() -> Result[(), Error] {
-    let mut every = strbuf()
+    let mut every = ""
     for b in 0..256 { every.push_byte(b as u8) }
     let mut inputs = List[string]()
     inputs.push("")
     inputs.push("x")
     inputs.push(strings.repeat("run ", 50000))
     inputs.push(prose(1, 200000))
-    inputs.push(every.into_string())
+    inputs.push(every)
     inputs.push(noise(2, 100000))
     for data in inputs {
         for level in [0, 1, 6, 9] {
@@ -143,11 +143,11 @@ fn refused(data: string) -> string {
     // by the checksum.
     let mut at: size = 10
     while at < n {
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push(good[..at])
         sb.push_byte(good[at] ^ 0x10)
         sb.push(good[at + 1..])
-        let damaged = sb.into_string()
+        let damaged = sb
         if let Ok(_) = decompress(damaged) { assert(false, f"a flipped bit in byte {at} went unnoticed") }
         at += 37
     }
@@ -193,14 +193,14 @@ fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
 
 fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] {
     let mut r = reader(Trickle{ data: file.copy(), pos: 0, step: step })
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let piece = r.read_some(ask)?
         if piece.len() == 0 { break }
         assert(piece.len() <= ask, "no more than was asked for")
         sb.push(piece)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 @test fn reader_streams() -> Result[(), Error] {

@@ -10,13 +10,13 @@ fn unhex(s: string) -> string {
 // n bytes that depend on the seed, the same on every run.
 fn noise(seed: u64, n: size) -> string {
     let mut x = seed * 2 + 1
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         x = u64.wrapping_mul(x, 6364136223846793005)
         x = u64.wrapping_add(x, 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn must(r: Result[string, Error]) -> string {
@@ -85,7 +85,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
     let data = noise(2, 70001)
     let whole = must(xor_x(key, noise(3, 24), 0, data))
     let mut c = new_x(key, noise(3, 24), 0) or panic("the lengths are right")
-    let mut out = strbuf()
+    let mut out = ""
     let mut at: size = 0
     let mut step: size = 1
     while at < data.len() {
@@ -94,7 +94,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
         at = end
         step = step * 7 % 263 + 1
     }
-    assert(out.into_string() == whole, "XChaCha20 in pieces")
+    assert(out == whole, "XChaCha20 in pieces")
 }
 
 @test fn every_length_round_trips() {
@@ -254,14 +254,14 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 @test fn every_bit_of_key_and_nonce_changes_the_stream() {
     let base = must(block(key, nonce, 0))
     for i in 0..8 * key_size {
-        let mut k = strbuf()
+        let mut k = ""
         for j in 0..key_size { k.push_byte(if j == i / 8 { key[j] ^ (1 as u8 << (i % 8) as u8) } else { key[j] }) }
-        assert(must(block(k.into_string(), nonce, 0)) != base, f"bit {i} of the key")
+        assert(must(block(k, nonce, 0)) != base, f"bit {i} of the key")
     }
     for i in 0..8 * nonce_size {
-        let mut n = strbuf()
+        let mut n = ""
         for j in 0..nonce_size { n.push_byte(if j == i / 8 { nonce[j] ^ (1 as u8 << (i % 8) as u8) } else { nonce[j] }) }
-        assert(must(block(key, n.into_string(), 0)) != base, f"bit {i} of the nonce")
+        assert(must(block(key, n, 0)) != base, f"bit {i} of the nonce")
     }
 }
 

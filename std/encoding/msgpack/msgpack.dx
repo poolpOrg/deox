@@ -391,7 +391,7 @@ pub fn decode(data: bytes) -> Result[Value, Error] {
 // ---------------------------------------------------------------------
 // Encoding
 
-fn put_be(out: mut strbuf, v: u64, n: size) {
+fn put_be(out: mut string, v: u64, n: size) {
     let mut i = n
     while i > 0 {
         i -= 1
@@ -399,7 +399,7 @@ fn put_be(out: mut strbuf, v: u64, n: size) {
     }
 }
 
-fn put_uint(out: mut strbuf, n: u64) {
+fn put_uint(out: mut string, n: u64) {
     if n <= 0x7F { out.push_byte(n as u8) }
     else if n <= 0xFF { out.push_byte(0xCC); put_be(&out, n, 1) }
     else if n <= 0xFFFF { out.push_byte(0xCD); put_be(&out, n, 2) }
@@ -407,7 +407,7 @@ fn put_uint(out: mut strbuf, n: u64) {
     else { out.push_byte(0xCF); put_be(&out, n, 8) }
 }
 
-fn put_int(out: mut strbuf, n: i64) {
+fn put_int(out: mut string, n: i64) {
     if n >= 0 as i64 { return put_uint(&out, n as u64) }
     let u = u64.truncate(n)
     if n >= -32 as i64 { out.push_byte(u8.truncate(u)) }
@@ -418,32 +418,32 @@ fn put_int(out: mut strbuf, n: i64) {
 }
 
 // A header for a str, a bin, an array or a map of n: the smallest form.
-fn put_str_header(out: mut strbuf, n: size) {
+fn put_str_header(out: mut string, n: size) {
     if n <= 31 { out.push_byte(0xA0 | n as u8) }
     else if n <= 0xFF { out.push_byte(0xD9); put_be(&out, n as u64, 1) }
     else if n <= 0xFFFF { out.push_byte(0xDA); put_be(&out, n as u64, 2) }
     else { out.push_byte(0xDB); put_be(&out, n as u64, 4) }
 }
 
-fn put_bin_header(out: mut strbuf, n: size) {
+fn put_bin_header(out: mut string, n: size) {
     if n <= 0xFF { out.push_byte(0xC4); put_be(&out, n as u64, 1) }
     else if n <= 0xFFFF { out.push_byte(0xC5); put_be(&out, n as u64, 2) }
     else { out.push_byte(0xC6); put_be(&out, n as u64, 4) }
 }
 
-fn put_array_header(out: mut strbuf, n: size) {
+fn put_array_header(out: mut string, n: size) {
     if n <= 15 { out.push_byte(0x90 | n as u8) }
     else if n <= 0xFFFF { out.push_byte(0xDC); put_be(&out, n as u64, 2) }
     else { out.push_byte(0xDD); put_be(&out, n as u64, 4) }
 }
 
-fn put_map_header(out: mut strbuf, n: size) {
+fn put_map_header(out: mut string, n: size) {
     if n <= 15 { out.push_byte(0x80 | n as u8) }
     else if n <= 0xFFFF { out.push_byte(0xDE); put_be(&out, n as u64, 2) }
     else { out.push_byte(0xDF); put_be(&out, n as u64, 4) }
 }
 
-fn put_ext(out: mut strbuf, kind: i8, data: bytes) {
+fn put_ext(out: mut string, kind: i8, data: bytes) {
     let n = data.len()
     if n == 1 { out.push_byte(0xD4) }
     else if n == 2 { out.push_byte(0xD5) }
@@ -458,7 +458,7 @@ fn put_ext(out: mut strbuf, kind: i8, data: bytes) {
 }
 
 // The timestamp in the smallest of its three sizes.
-fn put_timestamp(out: mut strbuf, seconds: i64, nanos: u32) {
+fn put_timestamp(out: mut string, seconds: i64, nanos: u32) {
     if nanos == 0 as u32 && seconds >= 0 as i64 && seconds <= 0xFFFFFFFF as i64 {
         out.push_byte(0xD6)
         out.push_byte(0xFF)
@@ -476,7 +476,7 @@ fn put_timestamp(out: mut strbuf, seconds: i64, nanos: u32) {
     }
 }
 
-fn write(v: Value, out: mut strbuf) {
+fn write(v: Value, out: mut string) {
     match v {
         Nil                 => out.push_byte(0xC0)
         Bool(b)             => out.push_byte(if b { 0xC3 } else { 0xC2 })
@@ -526,7 +526,7 @@ fn write(v: Value, out: mut strbuf) {
 /// It recurses once per level of nesting, which a decoded Value keeps
 /// within max_depth.
 pub fn encode(v: Value) -> bytes {
-    let mut out = strbuf()
+    let mut out = ""
     write(v, &out)
-    return strings.to_bytes(out.into_string())
+    return strings.to_bytes(out)
 }
