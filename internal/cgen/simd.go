@@ -368,22 +368,41 @@ func (g *Gen) simdShuffle(t types.Type, ci *checker.CallInfo) string {
 	if len(ci.Args) == 2 {
 		fmt.Fprintf(&b, "%s b_ = %s; ", st, g.genExpr(ci.Args[1], false))
 	}
-	fmt.Fprintf(&b, "(%s){ .a = { ", g.cType(t))
+	var lanes, idx strings.Builder
+	fmt.Fprintf(&lanes, "(%s){ .a = { ", g.cType(t))
 	for i, l := range ci.Lanes {
 		if i > 0 {
-			b.WriteString(", ")
+			lanes.WriteString(", ")
+			idx.WriteString(", ")
 		}
 		if l >= n*int64(len(ci.Args)) {
 			// Generic in N, the checker could not see it.
 			g.errorf("a shuffle of %s takes lane %d, which is not there", from, l)
 		}
 		if l < n {
-			fmt.Fprintf(&b, "a_.a[%d]", l)
+			fmt.Fprintf(&lanes, "a_.a[%d]", l)
 		} else {
-			fmt.Fprintf(&b, "b_.a[%d]", l-n)
+			fmt.Fprintf(&lanes, "b_.a[%d]", l-n)
 		}
+		fmt.Fprintf(&idx, "%d", l)
 	}
-	b.WriteString(" } }; })")
+	lanes.WriteString(" } }")
+	lane, _ := g.simdShape(from)
+	if lane.IsHalf() || types.IsMask(from) || int64(len(ci.Lanes)) != n {
+		// Half-float lanes and masks are not a vector of the compiler's
+		// (halfSimdDef). A shuffle to another number of lanes stays lane
+		// by lane: gcc built a 512-bit vector from a 128-bit one through
+		// the stack, a store of 16 bytes into one of 64 that the load
+		// after waited on, on AES-GCM's chain from one group to the
+		// next.
+		fmt.Fprintf(&b, "%s; })", lanes.String())
+		return b.String()
+	}
+	second := "a_.a"
+	if len(ci.Args) == 2 {
+		second = "b_.a"
+	}
+	fmt.Fprintf(&b, "DX_SHUF((%s), ((%s){ .a = __builtin_shufflevector(a_.a, %s, %s) })); })", lanes.String(), g.cType(t), second, idx.String())
 	return b.String()
 }
 

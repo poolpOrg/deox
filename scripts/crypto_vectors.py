@@ -50,6 +50,11 @@ and those of std/crypto/slhdsa, from ACVP, by scripts/slhdsa_vectors.py:
 
     python3 -I scripts/crypto_vectors.py slhdsa ACVP COMMIT
 
+and those of std/crypto/x448 and std/crypto/ed448, from RFC 7748, RFC 8032
+and Wycheproof, by scripts/c448_vectors.py:
+
+    python3 -I scripts/crypto_vectors.py c448 WYCHEPROOF COMMIT RFCS
+
 The NIST CAVP response files and the RFC 7539 appendix vectors are read
 from the cryptography_vectors module (pip install cryptography-vectors), which
 packages them unchanged.
@@ -424,10 +429,10 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] in ("pubkey", "pq", "mldsa", "hpke", "slhdsa"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("pubkey", "pq", "mldsa", "hpke", "slhdsa", "c448"):
         import importlib.util
 
-        half = {"pubkey": "pubkey_vectors", "pq": "pq_vectors", "mldsa": "mldsa_vectors", "hpke": "hpke_vectors", "slhdsa": "slhdsa_vectors"}[sys.argv[1]]
+        half = {"pubkey": "pubkey_vectors", "pq": "pq_vectors", "mldsa": "mldsa_vectors", "hpke": "hpke_vectors", "slhdsa": "slhdsa_vectors", "c448": "c448_vectors"}[sys.argv[1]]
         spec = importlib.util.spec_from_file_location(
             half, os.path.join(os.path.dirname(os.path.abspath(__file__)), half + ".py"))
         mod = importlib.util.module_from_spec(spec)

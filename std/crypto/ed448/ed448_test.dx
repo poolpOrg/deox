@@ -1,0 +1,101 @@
+import "encoding/hex"
+import "strings"
+
+fn raw(h: string) -> string {
+    if h == "-" { return "" }
+    return hex.decode(h) or panic(f"not hex: {h}")
+}
+
+fn flipped(s: string, at: size) -> string {
+    let mut sb = strbuf()
+    for i in 0..s.len() { sb.push_byte(if i == at { s[i] ^ 1 } else { s[i] }) }
+    return sb.into_string()
+}
+
+// Every vector of RFC 8032 7.4 and 7.5: the public key of the seed,
+// the signature, which verifies, and which does not once a bit of it or
+// of the message is flipped.
+@test fn rfc8032_vectors() -> Result[(), Error] {
+    for line in rfc_vectors {
+        let f = strings.split(line, " ")
+        let (seed, public, msg, ctx, want) = (raw(f[1]), raw(f[2]), raw(f[3]), raw(f[4]), raw(f[5]))
+        let what = f"RFC 8032 {f[0]}, {msg.len()} bytes"
+        assert(public_key(seed)? == public, f"{what}: the public key")
+        let ph = f[0] == "Ed448ph"
+        let sig = if ph { sign_ph(seed, msg, ctx)? } else { sign_ctx(seed, msg, ctx)? }
+        assert(sig == want, f"{what}: the signature")
+        let ok = if ph { verify_ph(public, msg, sig, ctx) } else { verify_ctx(public, msg, sig, ctx) }
+        assert(ok, f"{what}: verifies")
+        assert(!verify_ctx(public, msg, flipped(sig, 60), ctx) && !verify_ph(public, msg, flipped(sig, 60), ctx), f"{what}: a flipped bit of S")
+        if !ph && ctx.len() == 0 {
+            assert(sign(seed, msg)? == want && verify(public, msg, sig), f"{what}: sign and verify")
+            assert(!verify(public, msg + "x", sig), f"{what}: another message")
+            assert(!verify_ctx(public, msg, sig, "ctx"), f"{what}: another context")
+            assert(!verify_ph(public, msg, sig, ""), f"{what}: as Ed448ph")
+        }
+    }
+    return Ok
+}
+
+// Every case of Wycheproof's ed448_test.json: "valid" must verify and
+// "invalid" must not.
+@test fn wycheproof_cases() {
+    let mut valid = 0
+    for line in wycheproof {
+        let f = strings.split(line, " ")
+        let ok = verify(raw(f[3]), raw(f[4]), raw(f[5]))
+        assert(ok == (f[1] == "valid"), f"Wycheproof case {f[0]} ({f[2]}) is {f[1]}")
+        if ok { valid += 1 }
+    }
+    assert(valid == 17, f"{valid} valid")
+}
+
+@test fn what_is_wrong_is_refused() -> Result[(), Error] {
+    match sign("short", "m") {
+        Err(KeyLength(got)) => assert(got == 5, "the length")
+        _                   => panic("a short seed")
+    }
+    let (seed, public) = generate()
+    let mut long = strbuf()
+    long.push_repeat(0, 256)
+    match sign_ctx(seed, "m", long.into_string()) {
+        Err(ContextLength(got)) => assert(got == 256, "the context's length")
+        _                       => panic("a context of 256 bytes")
+    }
+    let sig = sign(seed, "m")?
+    assert(verify(public, "m", sig), "a fresh key signs")
+    assert(!verify(public, "m", sig[0..113]), "a short signature")
+    assert(!verify(public[0..56], "m", sig), "a short public key")
+    // The identity as R, or as A, is refused: a point of small order.
+    let mut identity = strbuf()
+    identity.push_byte(1)
+    identity.push_repeat(0, 56)
+    let id = identity.into_string()
+    assert(!verify(id, "m", sig), "the identity as the public key")
+    assert(!verify(public, "m", id + sig[57..114]), "the identity as R")
+    // S + L is refused: no malleability.
+    let l = raw("f34458ab92c27823558fc58d72c26c219036d6ae49db4ec4e923ca7cffffffffffffffffffffffffffffffffffffffffffffffffffffff3f00")
+    let mut s_plus_l = strbuf()
+    let mut carry: u32 = 0
+    for i in 0..57 as size {
+        let t = sig[57 + i] as u32 + l[i] as u32 + carry
+        s_plus_l.push_byte(u8.truncate(t))
+        carry = t >> 8
+    }
+    assert(!verify(public, "m", sig[0..57] + s_plus_l.into_string()), "S + L")
+    return Ok
+}
+
+// Making a key and signing take the same time whatever the seed holds,
+// and signing whatever the message holds (deox test -ct).
+@ct_test(57)
+fn public_key_takes_the_same_time(seed: string) -> Result[(), Error] {
+    discard public_key(seed)?
+    return Ok
+}
+
+@ct_test(57)
+fn sign_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error] {
+    discard sign(seed, "a fixed message")?
+    return Ok
+}

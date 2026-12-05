@@ -1,0 +1,177 @@
+// Ed448 (RFC 8032, section 5.2): signatures on curve448. A signer
+// holds a 57-byte seed; anyone with the 57-byte public key can check
+// that a message was signed by the holder of the seed, and nobody
+// without the seed can make a signature that checks.
+//
+//   let (seed, public) = ed448.generate()
+//   let sig = ed448.sign(seed, msg)?                   // 114 bytes
+//   if ed448.verify(public, msg, sig) { ... }
+//
+// Ed448 is the larger sibling of `ed25519`, about 224 bits of security
+// against 128: use it where a protocol names it, or where the margin
+// is wanted. Signing is deterministic: the same seed and message give
+// the same signature, and no random number is drawn.
+//
+// Which signatures verify, the strict options of RFC 8032 as
+// `ed25519` takes them: the signature is 114 bytes and the public key
+// 57; S is below the group order L, so that a signature cannot be
+// altered into another valid one; A and R are canonical encodings of
+// points of the curve; neither is one of the four points of small
+// order; and the equation is the one without the cofactor,
+// [S]B = R + [k]A.
+//
+// Variants. Ed448 always binds a context string, of 0 to 255 bytes:
+// `sign` and `verify` take the empty one, `sign_ctx` and `verify_ctx`
+// another, so that a key used by two protocols cannot have a signature
+// moved between them. `sign_ph` and `verify_ph` are Ed448ph, which
+// signs SHAKE256(msg, 64), for a message too large to hold twice. The
+// two do not verify each other's signatures.
+//
+// What is promised about time: making a key and signing take the same
+// time whatever the seed and the message hold; the arithmetic is that
+// of `curve448`, and the scalars of signing, the secret one and the
+// nonce, are secrets the checker holds to it. There is one `declassify`
+// call, where S leaves as the second half of a signature. The seed and
+// the prefix that makes the nonces are hashed by `sha3`, which takes
+// strings, so they are held as plain bytes and kept from branches by
+// that package's discipline. Verifying works on public values and takes
+// time that depends on them. Seeds are not wiped from memory, and side
+// channels other than time are out of scope.
+import "crypto/curve448"
+import "crypto/sha3"
+
+/// The size in bytes of a seed, the private key.
+pub let seed_size: size = 57
+
+/// The size in bytes of a public key.
+pub let public_key_size: size = 57
+
+/// The size in bytes of a signature.
+pub let signature_size: size = 114
+
+/// What can be wrong with a key or a context.
+pub enum Error {
+    /// A seed is not 57 bytes long; `got` is its length.
+    KeyLength(got: size)
+    /// A context is longer than 255 bytes; `got` is its length.
+    ContextLength(got: size)
+}
+
+/// The error as one line starting with "ed448: ".
+pub fn (e: Error) message() -> string {
+    return match e {
+        KeyLength(got)     => f"ed448: a seed is {seed_size} bytes, not {got}"
+        ContextLength(got) => f"ed448: a context is 255 bytes at most, not {got}"
+    }
+}
+
+fn wide(s: string) -> [114]Secret[u8] {
+    let mut out = [114]Secret[u8]{}
+    for i in 0..114 as size { out[i] = s[i] }
+    return out
+}
+
+fn public57(b: [57]u8) -> string {
+    let mut sb = strbuf()
+    for i in 0..57 as size { sb.push_byte(b[i]) }
+    return sb.into_string()
+}
+
+// The secret scalar, the prefix of the nonces and the public key of a
+// seed (RFC 8032, 5.2.5): SHAKE256 of the seed to 114 bytes, the first
+// half clamped.
+fn expand(seed: string) -> Result[(curve448.Scalar, string, string), Error] {
+    if seed.len() != seed_size { return Err(KeyLength(got: seed.len())) }
+    let h = sha3.shake256(seed, 114)
+    let mut s = [57]Secret[u8]{}
+    for i in 0..57 as size { s[i] = h[i] }
+    s[0] = s[0] & 0xFC
+    s[56] = 0
+    s[55] = s[55] | 0x80
+    let a = curve448.scalar_reduce57(s)
+    return Ok((a, h[57..114].copy(), public57(curve448.base_mul(a).encode())))
+}
+
+// dom4(f, c) of RFC 8032, 5.2.
+fn dom4(phflag: u8, context: string) -> string {
+    let mut sb = strbuf()
+    sb.push("SigEd448")
+    sb.push_byte(phflag)
+    sb.push_byte(context.len() as u8)
+    sb.push(context)
+    return sb.into_string()
+}
+
+/// The public key of a 57-byte seed. Constant time.
+pub fn public_key(seed: string) -> Result[string, Error] {
+    let (_, _, a) = expand(seed)?
+    return Ok(a)
+}
+
+// Signing, RFC 8032, 5.2.6, of m as the variant gives it.
+fn sign_variant(seed: string, phflag: u8, context: string, m: string) -> Result[string, Error] {
+    if context.len() > 255 { return Err(ContextLength(got: context.len())) }
+    let (a, prefix, public) = expand(seed)?
+    let d = dom4(phflag, context)
+    let r = curve448.scalar_reduce(wide(sha3.shake256(d + prefix + m, 114)))
+    let big_r = public57(curve448.base_mul(r).encode())
+    let k = curve448.scalar_reduce(wide(sha3.shake256(d + big_r + public + m, 114)))
+    let s = curve448.scalar_mul_add(k, a, r).bytes()
+    let mut sb = strbuf()
+    sb.push(big_r)
+    for i in 0..57 as size { sb.push_byte(declassify(s[i])) }
+    return Ok(sb.into_string())
+}
+
+// Verifying, RFC 8032, 5.2.7, with the strict options of the package
+// comment.
+fn verify_variant(public: string, phflag: u8, context: string, m: string, sig: string) -> bool {
+    if public.len() != public_key_size || sig.len() != signature_size || context.len() > 255 { return false }
+    let mut ab = [57]u8{}
+    let mut rb = [57]u8{}
+    let mut sbytes = [57]u8{}
+    for i in 0..57 as size {
+        ab[i] = public[i]
+        rb[i] = sig[i]
+        sbytes[i] = sig[57 + i]
+    }
+    let a = curve448.decode(ab) or return false
+    let r = curve448.decode(rb) or return false
+    if a.is_small_order() || r.is_small_order() { return false }
+    let s = curve448.scalar_canonical(sbytes) or return false
+    let k = curve448.scalar_reduce(wide(sha3.shake256(dom4(phflag, context) + sig[0..57] + public + m, 114)))
+    return curve448.base_mul(s).equal(r.plus(curve448.mul(k, a)))
+}
+
+/// The signature of msg, 114 bytes, under the 57-byte seed: Ed448 with
+/// the empty context. Constant time in the seed and the message.
+pub fn sign(seed: string, msg: string) -> Result[string, Error] {
+    return sign_variant(seed, 0, "", msg)
+}
+
+/// Whether sig is a signature of msg under public, with the empty
+/// context.
+pub fn verify(public: string, msg: string, sig: string) -> bool {
+    return verify_variant(public, 0, "", msg, sig)
+}
+
+/// The signature of msg in the context ctx, of 255 bytes at most.
+pub fn sign_ctx(seed: string, msg: string, ctx: string) -> Result[string, Error] {
+    return sign_variant(seed, 0, ctx, msg)
+}
+
+/// Whether sig is a signature of msg in the context ctx under public.
+pub fn verify_ctx(public: string, msg: string, sig: string, ctx: string) -> bool {
+    return verify_variant(public, 0, ctx, msg, sig)
+}
+
+/// The Ed448ph signature of msg in the context ctx: of SHAKE256(msg, 64).
+pub fn sign_ph(seed: string, msg: string, ctx: string) -> Result[string, Error] {
+    return sign_variant(seed, 1, ctx, sha3.shake256(msg, 64))
+}
+
+/// Whether sig is an Ed448ph signature of msg in the context ctx under
+/// public.
+pub fn verify_ph(public: string, msg: string, sig: string, ctx: string) -> bool {
+    return verify_variant(public, 1, ctx, sha3.shake256(msg, 64), sig)
+}
