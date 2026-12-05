@@ -25,12 +25,18 @@ pub struct Keys {
 }
 
 /// The powers of GCM's hash key H as the wide kernels take them: vector
-/// v of p512 holds H^(16 - 4v) to H^(13 - 4v), and of p256 H^(16 - 2v)
-/// and H^(15 - 2v), each as its high word and then its low one, the
-/// order a block's bytes read as two big-endian words without moving
-/// them. Made by powers.
+/// v of p512 holds H^(16 - 4v) to H^(13 - 4v), of s512, for the
+/// stitched kernels' turns of 32 blocks, H^(32 - 4v) to H^(29 - 4v),
+/// and of p256 H^(16 - 2v) and H^(15 - 2v), each as its high word and
+/// then its low one, the order a block's bytes read as two big-endian
+/// words without moving them. Made by powers.
 pub struct Powers {
     p512: [4]Simd[u64, 8]
+    s512: [8]Simd[u64, 8]
+    // s512's powers with their two words xored, in both words of each
+    // lane: the second factor of Karatsuba's middle product, which takes
+    // three carry-less products a block where the schoolbook takes four.
+    k512: [8]Simd[u64, 8]
     p256: [8]Simd[u64, 4]
 }
 
