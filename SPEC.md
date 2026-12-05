@@ -575,10 +575,12 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   function that succeeds with nothing or fails returns `()!`; a bare
   `-> !` is refused, since `never` is the type of a function that does
   not return. `Result[T, E]` with an
-  error type of its own is written in full. The suffixes bind tighter
-  than anything else in a type: `List[int]?` is an optional list,
-  `List[int?]` a list of optional ints, and `T?!` a `Result` of an
-  `Option`.
+  error type of its own is written in full. A suffix applies to the
+  whole type to its left, prefixes included: `List[int]?` is an
+  optional list and `List[int?]` a list of optional ints, `chan T?` an
+  optional channel and `chan Option[T]` a channel of optional values;
+  a function type's result takes it, `fn() -> int?`; and `T?!` is a
+  `Result` of an `Option`.
 - **Interfaces are structural**, as in Go: a type satisfies an interface by
   having the methods. A type may also declare that it implements an interface
   explicitly, so the compiler checks the intent and reports the mismatch at

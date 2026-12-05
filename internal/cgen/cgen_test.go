@@ -164,6 +164,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "e\n3\nnone\n0.5\n",
 		},
 		{
+			file:    "shortforms.dx",
+			wantOut: "2 12 none 2 7 none 3\ntrue true true\nerr: not a number\n",
+		},
+		{
 			file:    "errclosure.dx",
 			wantOut: "3\nno\nx\nexplicit\ninner\nboxed\n1.5\nzero\n9\nempty\n7\n3\n",
 		},
@@ -1912,6 +1916,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/swapreplace.dx", must: true},
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
+		{file: "../checker/testdata/ok/shortforms.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
 		{file: "../checker/testdata/ok/mutslice.dx", must: true},
 		{file: "../checker/testdata/ok/arrayloop.dx", must: true},

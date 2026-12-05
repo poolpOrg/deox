@@ -1,0 +1,5 @@
+fn f() {
+    let x = List[int!]()
+    let y = g[(int, string)!](x)
+    let z = h[parse()!]()
+}
