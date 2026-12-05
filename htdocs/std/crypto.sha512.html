@@ -57,10 +57,11 @@ pbkdf2.</p>
 <p>It is not a password hash: it is fast on purpose, so a stored
 password needs pbkdf2 or better. <code>sum(key + msg)</code> with the full
 64-byte digest is not a MAC either; hmac is.</p>
-<p>Where the processor has ARMv8.2&#39;s SHA512 instructions, the blocks
-are compressed by them (docs/hwcrypto.md); otherwise, and on amd64
-for now, this is portable scalar code with the 80 rounds written out and the
-state held in locals; it uses no SIMD. Its control flow and memory
+<p>Where the processor has SHA-512&#39;s instructions, ARMv8.2&#39;s SHA512 or
+Intel&#39;s, the blocks are compressed by them, and on amd64 without them
+by a kernel on AVX2 and BMI2 (docs/hwcrypto.md); otherwise this is
+portable scalar code with the 80 rounds written out and the state
+held in locals; it uses no SIMD. Its control flow and memory
 access depend on the length of the input and never on its bytes: the
 function is additions, rotations and bitwise logic on 64-bit words,
 with no table indexed by data and no branch on data. The state is
@@ -69,7 +70,9 @@ not wiped from memory.</p>
 docs/hwcrypto.md, step 7): the round constants two at a time, the
 message words of a block, and the portable compression of whole
 blocks it is held to.</p>
-<p>SHA-512 on AVX2 and BMI2 (#535 step 4; docs/hwcrypto.md, step 13),
+<p>SHA-512 on Intel&#39;s SHA512 instructions where the CPU has them, at
+the end of the file, and otherwise on AVX2 and BMI2 (#535 step 4;
+docs/hwcrypto.md, step 13),
 as OpenSSL&#39;s sha512-x86_64 has it where the CPU has no SHA512
 instructions: the message schedule two words at a time in vector
 registers, each word with its round constant added and stored to a

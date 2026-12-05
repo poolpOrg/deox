@@ -97,6 +97,9 @@ marked yet.</p>
 <li><a href="#sha256rnds2"><code>pub fn sha256rnds2(cdgh: Simd[u32, 4], abef: Simd[u32, 4], wk: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
 <li><a href="#sha256msg1"><code>pub fn sha256msg1(a: Simd[u32, 4], b: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
 <li><a href="#sha256msg2"><code>pub fn sha256msg2(a: Simd[u32, 4], b: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
+<li><a href="#sha512rnds2"><code>pub fn sha512rnds2(cdgh: Simd[u64, 4], abef: Simd[u64, 4], wk: Simd[u64, 2]) -&gt; Simd[u64, 4]</code></a></li>
+<li><a href="#sha512msg1"><code>pub fn sha512msg1(a: Simd[u64, 4], b: Simd[u64, 2]) -&gt; Simd[u64, 4]</code></a></li>
+<li><a href="#sha512msg2"><code>pub fn sha512msg2(a: Simd[u64, 4], b: Simd[u64, 4]) -&gt; Simd[u64, 4]</code></a></li>
 <li><a href="#sha1rnds4"><code>pub fn sha1rnds4(abcd: Simd[u32, 4], we: Simd[u32, 4], f: u8) -&gt; Simd[u32, 4]</code></a></li>
 <li><a href="#sha1nexte"><code>pub fn sha1nexte(a: Simd[u32, 4], b: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
 <li><a href="#sha1msg1"><code>pub fn sha1msg1(a: Simd[u32, 4], b: Simd[u32, 4]) -&gt; Simd[u32, 4]</code></a></li>
@@ -257,6 +260,26 @@ pub fn sha256msg1(a: <a href="prelude.html#Simd">Simd</a>[u32, 4], b: <a href="p
 pub fn sha256msg2(a: <a href="prelude.html#Simd">Simd</a>[u32, 4], b: <a href="prelude.html#Simd">Simd</a>[u32, 4]) -&gt; <a href="prelude.html#Simd">Simd</a>[u32, 4]</pre>
 <p>The second half of SHA-256&#39;s message schedule for four words
 (SHA256MSG2).</p>
+<h3 id="sha512rnds2"><a href="#sha512rnds2">fn sha512rnds2</a></h3>
+<pre>@cpu(&#34;sha512&#34;) @noalloc @nopanic @noblock
+pub fn sha512rnds2(cdgh: <a href="prelude.html#Simd">Simd</a>[u64, 4], abef: <a href="prelude.html#Simd">Simd</a>[u64, 4], wk: <a href="prelude.html#Simd">Simd</a>[u64, 2]) -&gt; <a href="prelude.html#Simd">Simd</a>[u64, 4]</pre>
+<p>Two rounds of SHA-512 (VSHA512RNDS2): cdgh holds c, d, g and h in
+lanes 3 to 0, abef a, b, e and f, and lanes 0 and 1 of wk the next
+two message words with their round constants added. The new abef;
+the old abef is the new cdgh. As sha256rnds2, on 64-bit words.</p>
+<h3 id="sha512msg1"><a href="#sha512msg1">fn sha512msg1</a></h3>
+<pre>@cpu(&#34;sha512&#34;) @noalloc @nopanic @noblock
+pub fn sha512msg1(a: <a href="prelude.html#Simd">Simd</a>[u64, 4], b: <a href="prelude.html#Simd">Simd</a>[u64, 2]) -&gt; <a href="prelude.html#Simd">Simd</a>[u64, 4]</pre>
+<p>The first half of SHA-512&#39;s message schedule for four words
+(VSHA512MSG1): w[i] + σ0(w[i + 1]) for the words w[i] of a, lanes 0 to
+3, the last one&#39;s w[i + 1] lane 0 of b.</p>
+<h3 id="sha512msg2"><a href="#sha512msg2">fn sha512msg2</a></h3>
+<pre>@cpu(&#34;sha512&#34;) @noalloc @nopanic @noblock
+pub fn sha512msg2(a: <a href="prelude.html#Simd">Simd</a>[u64, 4], b: <a href="prelude.html#Simd">Simd</a>[u64, 4]) -&gt; <a href="prelude.html#Simd">Simd</a>[u64, 4]</pre>
+<p>The second half of SHA-512&#39;s message schedule for four words
+(VSHA512MSG2): a&#39;s lanes plus σ1 of the word two before each, lanes
+2 and 3 of b for the first two and the first two results for the
+others.</p>
 <h3 id="sha1rnds4"><a href="#sha1rnds4">fn sha1rnds4</a></h3>
 <pre>@cpu(&#34;sha1&#34;) @noalloc @nopanic @noblock
 pub fn sha1rnds4(abcd: <a href="prelude.html#Simd">Simd</a>[u32, 4], we: <a href="prelude.html#Simd">Simd</a>[u32, 4], f: u8) -&gt; <a href="prelude.html#Simd">Simd</a>[u32, 4]</pre>
