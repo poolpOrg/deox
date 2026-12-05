@@ -2983,6 +2983,7 @@ with the first sentence of its documentation:
 - `crypto/sha256`: SHA-256 and SHA-224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer, so a Reader can be copied into it.
 - `crypto/sha3`: SHA-3 (FIPS 202): the four fixed-length hashes SHA3-224, SHA3-256, SHA3-384 and SHA3-512, the two extendable-output functions SHAKE128 and SHAKE256, and from SP 800-185 their customisable form cSHAKE and the MAC built on it, KMAC.
 - `crypto/sha512`: SHA-512 and the three hashes cut from it, SHA-384, SHA-512/256 and SHA-512/224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer.
+- `crypto/slhdsa`: SLH-DSA (FIPS 205): the stateless hash-based signature NIST standardised from SPHINCS+, at its twelve parameter sets, SHA2 and SHAKE at 128, 192 and 256 bits, each small (s) or fast (f).
 - `crypto/subtle`: Operations on secrets that take the same time whatever the secrets are: comparison, selection and xor of byte strings; and the erasing of a secret from memory.
 - `crypto/tls`: TLS over a net.Conn, as a binding to the system's OpenSSL: the protocol is the library's, this package is the ownership, the scheduling and the errors around it.
 - `crypto/x25519`: X25519 (RFC 7748): Diffie-Hellman key agreement on curve25519.

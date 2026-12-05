@@ -120,9 +120,10 @@ comparison that stops at the first difference shows. The ciphers whose
 time is a property of the whole package rather than of one function
 have timing tests too: `aes` (the key schedule, a block either way,
 CTR and CBC), `chacha20` (by key and by data), `poly1305.sum`,
-`mlkem`'s decapsulation, `mldsa`'s signing attempt and `hpke`'s
+`mlkem`'s decapsulation, `mldsa`'s signing attempt, `hpke`'s
 recipient over X25519 and, by the enc it is given, over
-MLKEM768-X25519.
+MLKEM768-X25519, and `slhdsa`'s key generation and FORS signature,
+whatever SK.seed holds.
 
 What is verified and what is refused is each function's doc comment.
 The AEADs and `hmac` refuse a tag of the wrong length at once, since
@@ -169,7 +170,7 @@ By promise, the timing tests in the table. Beyond them, by kind:
   to libcrypto's answers byte for byte.
 - **Where review starts.** The `declassify` calls, where a secret
   becomes public by design: ten in `curve25519`, eight in `mldsa`,
-  five in `aes` and in `chacha20`, three in `mlkem`, two in
+  six in `slhdsa`, five in `aes` and in `chacha20`, three in `mlkem`, two in
   `poly1305` and in `x25519`, and one in `ed25519` and in `sha3`. Each
   is a claim that what it releases is public by the protocol, and is
   the first thing to read in its package.
